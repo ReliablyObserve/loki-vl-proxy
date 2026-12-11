@@ -491,6 +491,25 @@ func TestRefillFirstPage_OverFetchWithinBudget(t *testing.T) {
 		}
 	}
 	p := lineFieldsProxy(t, "http://127.0.0.1:1", "buffered")
+	// Only a level filter over rows whose stored level the answer can hide reads pages up front; any other
+	// label filter, or a stage that reads the line's level, keeps the request's limit on its first read
+	// (the windowed route's whole-limit window reads, TestQueryRangeWindow_FullLimitReadEdgeCases).
+	for query, want := range map[string]bool{
+		`{app=~"rec|proj|copy"} | level="warn"`:   true,
+		`{app="rec"} | level=~"warn|error"`:       true,
+		`{app="rec"} | json msg | level="warn"`:   true,
+		`{app="rec"} | level=""`:                  false,
+		`{app="rec"} | json | level="warn"`:       false,
+		`{app="rec"} | json level | level="warn"`: false,
+		`{app="rec"} | user="u1"`:                 false,
+		`{app="rec"} | detected_level="warn"`:     false,
+		o1Query:                                   false,
+		`{app="rec"}`:                             false,
+	} {
+		if got := p.lineFieldExposure(query).filtersHiddenStoredLevel(); got != want {
+			t.Errorf("%s: pages up front %v, want %v", query, got, want)
+		}
+	}
 	exposure := p.lineFieldExposure(`{app=~"rec|proj|copy"} | level="warn"`)
 	from := time.Date(2026, 10, 1, 17, 0, 0, 0, time.UTC)
 	page := besideLinePage(30, from)

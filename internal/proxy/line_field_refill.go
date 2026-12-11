@@ -27,16 +27,18 @@ const (
 )
 
 // refillFirstPages is how many pages of the -label-filter-refill-max-pages
-// budget the first read of a log query whose label filters may drop rows
-// takes up front: one page plus two refill pages, so a window where at least
-// one matched row in three is kept fills its limit with one VictoriaLogs call.
+// budget the first read of a log query whose level filter may drop rows
+// whose stored level the answer hides (filtersHiddenStoredLevel) takes up
+// front: one page plus two refill pages, so a window where at least one
+// matched row in three is kept fills its limit with one VictoriaLogs call.
 const refillFirstPages = 3
 
 // vlRowFetch posts one VictoriaLogs log query with the given parameters.
 type vlRowFetch func(ctx context.Context, params url.Values) (*http.Response, error)
 
 // refillFirstPageLimit is the row limit of the first VictoriaLogs read of a
-// log query whose label filters may drop rows (refillLineFieldRows): limit
+// log query whose level filter may drop rows whose stored level the answer
+// hides (filtersHiddenStoredLevel, refillLineFieldRows): limit
 // rows and up to refillFirstPages-1 of the refill pages
 // -label-filter-refill-max-pages allows, so the read stays inside the
 // documented (1 + N) x limit rows. refillLineFieldRows counts the pages it

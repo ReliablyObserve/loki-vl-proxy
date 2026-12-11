@@ -1387,9 +1387,11 @@ func (p *Proxy) readQueryRangeRows(
 	params.Set("end", strconv.FormatInt(endNs, 10))
 	params.Set("limit", strconv.Itoa(limit))
 	refills := p.queryRangeRefillsRows(shape)
-	if refills {
-		// The first read takes part of the refill budget up front
-		// (refillFirstPageLimit); rows counts every row it answered.
+	if refills && shape.exposure.filtersHiddenStoredLevel() {
+		// A level filter over rows whose stored level the answer can hide
+		// takes part of the refill budget up front (refillFirstPageLimit);
+		// rows counts every row it answered. Any other filter reads the
+		// window's limit, the limit its cache entry is read with.
 		params.Set("limit", strconv.Itoa(p.refillFirstPageLimit(limit)))
 	}
 

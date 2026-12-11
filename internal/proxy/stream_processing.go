@@ -91,11 +91,12 @@ func (p *Proxy) proxyLogQuery(w http.ResponseWriter, r *http.Request, logsqlQuer
 	}
 	params.Set("limit", sanitizeLimit(limit, p.requestQueryLimits(r.Context()).MaxEntriesLimitPerQuery))
 	// Rows a Loki label filter would not match are dropped before the limit
-	// is applied to the response; the first read takes part of the refill
-	// budget up front (refillFirstPageLimit), further pages fill the rest.
+	// is applied to the response; further pages fill the rest. A level filter
+	// over rows whose stored level the answer can hide takes part of the
+	// refill budget up front (refillFirstPageLimit).
 	exposure := p.lineFieldExposure(r.FormValue("query"))
 	limitValue, _ := strconv.Atoi(params.Get("limit"))
-	if exposure.filtersLineFields() {
+	if exposure.filtersHiddenStoredLevel() {
 		params.Set("limit", strconv.Itoa(p.refillFirstPageLimit(limitValue)))
 	}
 

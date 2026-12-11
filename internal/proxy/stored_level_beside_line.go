@@ -79,6 +79,25 @@ func (e *lineFieldExposure) storedBesideLine(line []byte, name string, stream ma
 	return !jsonLineHoldsField(line, name)
 }
 
+// filtersHiddenStoredLevel reports whether a label filter on level may drop a
+// row (filtersLineFields) whose stored level the answer can hide
+// (hidesStoredLineLevelFJ): no stage reads the line's level, so a row that
+// VictoriaLogs matches by its stored level can be dropped. Only such a query
+// reads refill pages up front (refillFirstPageLimit); any other label filter
+// is decided by VictoriaLogs for almost every row, and its first read keeps
+// the request's limit.
+func (e *lineFieldExposure) filtersHiddenStoredLevel() bool {
+	if e == nil || e.jsonAll || e.names.has("level") {
+		return false
+	}
+	for _, f := range e.filters {
+		if f.name == "level" && !f.matchesEmpty {
+			return true
+		}
+	}
+	return false
+}
+
 // hidesStoredLineLevelFJ reports a VictoriaLogs row whose stored level the
 // answer hides because its line holds the level (hidesStoredLevel, or the
 // placeholder line's rule) and the row stores no field beside the line

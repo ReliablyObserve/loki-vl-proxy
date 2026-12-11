@@ -903,13 +903,11 @@ func TestLogQuery_LabelFilterOnLineFieldFillsLimit(t *testing.T) {
 
 // TestLabelFilterRefillMaxPages: -label-filter-refill-max-pages bounds the
 // further pages a filtered log page reads; 0 reads none, so the page keeps
-// only the rows the first page held. The first read takes up to two of those
-// pages up front (refillFirstPageLimit: limit x (1 + min(N, 2)) rows), so a
-// response still reads at most (1 + N) x limit rows plus the rows a later
-// page reads again at its boundary. The three newest rows are JSON lines the
-// filter drops: the first read of three rows holds them all, and one further
-// page, which holds the rows read at its boundary plus the limit, reaches the
-// newest plain line.
+// only the rows the first page held. The three newest rows are JSON lines
+// the filter drops; a further page holds the rows read at its boundary plus
+// the limit, so two further pages reach the newest plain line. A filter on
+// user takes no page up front (filtersHiddenStoredLevel): the first read asks
+// for the request's limit.
 //
 // conformance: profiles/label-filter-on-line-field
 func TestLabelFilterRefillMaxPages(t *testing.T) {
@@ -933,10 +931,9 @@ func TestLabelFilterRefillMaxPages(t *testing.T) {
 		firstLimit int64
 	}{
 		{0, "[]", 1, 1},
-		{1, "[]", 1, 2},
-		{2, "[]", 1, 3},
-		{3, "[plain line 2]", 2, 3},
-		{8, "[plain line 2]", 2, 3},
+		{1, "[]", 2, 1},
+		{2, "[plain line 2]", 3, 1},
+		{8, "[plain line 2]", 3, 1},
 		{-1, "[]", 1, 1}, // a negative value reads no further page, like 0
 	} {
 		p, err := New(Config{BackendURL: srv.URL, Cache: cache.NewDisabled(), LogLevel: "error", EmitStructuredMetadata: true,
