@@ -15,6 +15,19 @@ description: |
   against the real VictoriaLogs through test/oracle/vl serve with
   LVP_RUN_ORACLES=1; the live tail is not served by the oracle and is covered
   by the proxy's parameter test only).
+
+  What a tombstone costs VictoriaLogs on a 24h read (BenchmarkDeleteTombstoneVictoriaLogsRead,
+  the same oracle, 180,000 rows in five streams, warm, medians of three runs, v1.49.0 and
+  v1.54.0 alike): nothing for a word no block holds (the bloom exits every block) and for
+  the newest-1,000-lines read, which touches the newest blocks only; about 1.3x on a stats
+  read for a tombstone on another stream; about 2.2x on the day's stats and hits reads
+  (2.0 ms to 4.4 ms, 2.6 ms to 5.5 ms) for the delete handler's shape, a _time range of one
+  hour and a word a third of that hour's rows hold, because the blocks that hold the word are
+  read row by row; the word alone without the _time range about 4.8x (9.9 ms), the _time range
+  alone about 1.5x; two tombstones add up; a tombstone most rows match halves the read (fewer
+  rows reach the stats). In this data set a block holds about five hours of a stream (8,192
+  rows per block, 36,000 rows per stream per day), so the _time range skips few blocks; on a
+  tier whose blocks cover seconds to minutes of ingest the range skips most of them.
 proxy_usage: |
   Delete tombstones (delete_tombstones.go): while a tenant has a running
   VictoriaLogs delete task, every read of rows of a query, query_range or tail
