@@ -19,7 +19,8 @@ why: |
   a bounded number of rows without Loki's partial JSON parse in LogsQL, which VictoriaLogs does not have. Past the
   bound the proxy answers as it did before the census: one read that stops past the bound
   (logsql JSONMark.FailingObjectTimes) tells, and the marks stay unconfirmed: the template route answers its prefix's
-  pipeline error (400), the JSON route answers without the error. It is never slower or other than before the census.
+  pipeline error (400), the JSON route answers without the error. That costs two short reads more than before the
+  census: the oldest-row read of the first window and the bounded read.
   Below the bound, or for failing lines that open no object, the proxy answers Loki's 200.
 
   Recorded with Loki's engine (test/oracle/loki, Loki 3.7.x) and VictoriaLogs v1.49.0 and v1.54.0 on a stream of
