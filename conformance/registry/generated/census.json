@@ -1829,6 +1829,8 @@
     "internal/cache/peer_push_buffer_test.go | shutdown-releases-background-work",
     "internal/cache/peer_push_filter_hot_test.go | cache-key-credential-digest",
     "internal/cache/peer_push_filter_hot_test.go | peer-cache-replication",
+    "internal/cache/peer_push_pending_test.go | peer-cache-push-replay",
+    "internal/cache/peer_push_pending_test.go | peer-cache-replication",
     "internal/cache/peer_replication_test.go | peer-cache-push-replay",
     "internal/cache/peer_replication_test.go | peer-cache-read-hedge",
     "internal/cache/peer_replication_test.go | peer-cache-replication",
@@ -4655,7 +4657,7 @@
       "operator": 18
     },
     "claiming_tests": {
-      "go": 1136,
+      "go": 1137,
       "playwright": 3
     },
     "page_kinds": {
