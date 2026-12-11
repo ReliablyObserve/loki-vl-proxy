@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -268,4 +269,135 @@ func TestDeleteCreateHeldToTasksPerTenant(t *testing.T) {
 			t.Fatalf("%d tombstones after the create, want 3", n)
 		}
 	})
+}
+
+// The stored generation is asked of the peers once per tenant per process; the minute's re-reads after that stay in
+// this replica's memory and disk, so the request path never waits on a peer for it. A generation written by another
+// replica is still found by the first read.
+//
+// conformance: semantics/delete-hides-rows-at-once
+func TestDeleteTombstoneGenerationReadAsksPeersOnce(t *testing.T) {
+	nodes := newTombstoneRing(t, 3)
+	a, b := nodes[0], nodes[1]
+	tenantB := vlTenant{Account: "200", Project: "0"}
+	peerCalls := func(n *tombstoneNode) int64 { return n.pc.PeerHits.Load() + n.pc.PeerMisses.Load() }
+	expire := func(n *tombstoneNode) {
+		d := n.p.deleteTombstones
+		d.mu.Lock()
+		if cur, ok := d.gen[tenantB]; ok {
+			cur.readAt = 0
+			d.gen[tenantB] = cur
+		}
+		d.mu.Unlock()
+	}
+	// A tenant with no delete known anywhere: one peer lookup on first sight, none on the minutes after.
+	before := peerCalls(b)
+	if g := b.p.deleteTombstones.generation(tenantB); g != 0 {
+		t.Fatalf("generation %d, want 0", g)
+	}
+	if got := peerCalls(b) - before; got != 1 {
+		t.Fatalf("first sight: %d peer calls, want 1", got)
+	}
+	for i := 0; i < 3; i++ {
+		expire(b)
+		if g := b.p.deleteTombstones.generation(tenantB); g != 0 {
+			t.Fatalf("generation %d, want 0", g)
+		}
+	}
+	if got := peerCalls(b) - before; got != 1 {
+		t.Fatalf("three minute re-reads: %d peer calls in all, want the first sight's 1", got)
+	}
+	// A generation another replica wrote (write-through to the key's owner) is found by a replica that sees the
+	// tenant for the first time, through its one peer read, and kept on the minutes after without a peer.
+	a.p.deleteTombstones.add(&deleteTombstone{Tenant: tenantB, TaskID: "1794790000000000050", Filter: `{app="nginx"} "late"`})
+	var fresh, owner *tombstoneNode
+	for _, n := range nodes {
+		if n.pc.IsOwner(deleteTombstoneGenKey(tenantB)) {
+			owner = n
+		}
+	}
+	for _, n := range nodes[1:] {
+		n.p.deleteTombstones.mu.Lock()
+		delete(n.p.deleteTombstones.gen, tenantB) // as a fresh process: no memo
+		n.p.deleteTombstones.mu.Unlock()
+		if n != owner {
+			fresh = n
+		}
+	}
+	if fresh == nil || owner == nil {
+		t.Skip("the ring did not leave a non-owner to read from")
+	}
+	// The write-through to the key's owner runs in the background; the fresh read comes after it landed.
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if _, ok := owner.c.GetLocal(deleteTombstoneGenKey(tenantB)); ok {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the generation did not reach the key's owner")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	before = peerCalls(fresh)
+	if g := fresh.p.deleteTombstones.generation(tenantB); g != 1794790000000000050 {
+		t.Fatalf("a fresh replica read generation %d, want the one the first replica wrote", g)
+	}
+	if got := peerCalls(fresh) - before; got != 1 {
+		t.Fatalf("fresh replica's first sight: %d peer calls, want 1", got)
+	}
+	expire(fresh)
+	if g := fresh.p.deleteTombstones.generation(tenantB); g != 1794790000000000050 || peerCalls(fresh)-before != 1 {
+		t.Fatalf("the minute after: generation %d, %d peer calls in all, want the generation kept and 1", g, peerCalls(fresh)-before)
+	}
+}
+
+// The creating replica pushes its tombstone again on each sync round while the task runs: a peer that refused the
+// first push holds the task after the next round, without reading VictoriaLogs' list; replicas that hold it already
+// keep one copy; a retired task is not pushed again.
+//
+// conformance: semantics/delete-hides-rows-at-once
+func TestDeleteTombstoneCreatorPushesAgainEachSyncRound(t *testing.T) {
+	nodes := newTombstoneRing(t, 3)
+	first, second, third := nodes[0], nodes[1], nodes[2]
+	// The third replica answers the first push without acting on it (a push lost on the way, as a crash between
+	// receipt and hold loses it; a peer that refuses outright is skipped by the breaker until its cooldown, and the
+	// next round's push after that lands the same way).
+	live := third.handler.Load()
+	third.handler.Store(ptrHandler(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })))
+	createTombstoneDelete(t, first.vl, first.addr(), `{app="nginx"} |= "error"`)
+	waitTombstones(t, []*tombstoneNode{first, second}, 1, "after the create, on the replicas that were up")
+	if n := third.p.deleteTombstones.count(); n != 0 {
+		t.Fatalf("the replica that lost the push holds %d tombstones", n)
+	}
+	if own := first.p.deleteTombstones.createdHere(); len(own) != 1 || own[0].TaskID != tombstoneTaskID {
+		t.Fatalf("the creator's own tombstones: %+v", own)
+	}
+	if own := second.p.deleteTombstones.createdHere(); len(own) != 0 {
+		t.Fatalf("a receiver counts a pushed tombstone as its own: %+v", own)
+	}
+	third.handler.Store(live)
+	// The creator's next sync round (the list still names the task) pushes it again; the third replica's own list
+	// stays empty, so only the push can bring it the task.
+	third.vl.set("[]", 0)
+	listed := `[{"task_id":"` + tombstoneTaskID + `","tenant_ids":[{"account_id":100,"project_id":1}],"filter":"x","start_time":"2026-11-13T12:00:00Z"}]`
+	first.vl.set(listed, 0)
+	deadline := time.Now().Add(5 * time.Second)
+	for third.p.deleteTombstones.count() == 0 {
+		if err := first.p.syncDeleteTombstones(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the repeated push did not reach the replica that lost the first one")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	waitTombstones(t, nodes, 1, "after the repeated push")
+	// Once the task is gone from the list the creator retires it and pushes nothing more.
+	first.vl.set("[]", 0)
+	if err := first.p.syncDeleteTombstones(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if own := first.p.deleteTombstones.createdHere(); len(own) != 0 {
+		t.Fatalf("a retired task is still pushed again: %+v", own)
+	}
 }

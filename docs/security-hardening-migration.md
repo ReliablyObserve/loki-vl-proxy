@@ -166,7 +166,11 @@ What remains:
   expire. With tombstones on (the default with the delete API) the rows of a
   running task are hidden at once on every replica and the tenant's cache
   identity carries its delete generation, so an answer cached before the delete
-  is not read again on any replica that knows of the delete; the cold tier's
+  is not read again on any replica that knows of the delete (a replica
+  unreachable for the whole life of a task and the sync round after it keeps
+  serving that tenant's pre-delete answers until they expire: five minutes for
+  log and metric answers, an hour for the extent cache, the settled TTLs where
+  set; `POST /admin/cache/flush?peers=1` closes it at once); the cold tier's
   reads, a merged multi-tenant answer (`a|b`) and an index stats flight that
   started before the delete do not carry the tombstones (short windows: a 10s
   TTL, one flight). Settled answers kept with `-cache-answer-settled-ttl-<class>`

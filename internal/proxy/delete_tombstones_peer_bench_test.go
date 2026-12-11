@@ -37,8 +37,20 @@ func BenchmarkDeleteTombstoneGenerationRecheck(b *testing.B) {
 		ctx := n.p.withRequestScope(r).Context()
 		return func() { _ = n.p.deleteScopeForOrg(ctx, "team-b") }
 	}
-	// expire makes the next scope read re-read the stored generation, as the minute's end does.
+	// expire makes the next scope read re-read the stored generation, as the minute's end does (the memo entry
+	// stays, with its peersAsked mark); forget makes the next read a first sight (one peer read).
 	expire := func(n *tombstoneNode) func() {
+		d := n.p.deleteTombstones
+		return func() {
+			d.mu.Lock()
+			if cur, ok := d.gen[tenant]; ok {
+				cur.readAt = 0
+				d.gen[tenant] = cur
+			}
+			d.mu.Unlock()
+		}
+	}
+	forget := func(n *tombstoneNode) func() {
 		d := n.p.deleteTombstones
 		return func() {
 			d.mu.Lock()
@@ -53,7 +65,7 @@ func BenchmarkDeleteTombstoneGenerationRecheck(b *testing.B) {
 		name string
 		node *tombstoneNode
 	}{{"non-owner", other}, {"owner", owner}} {
-		scope, reset, calls := ctxOf(c.node), expire(c.node), peerCalls(c.node)
+		scope, reset, first, calls := ctxOf(c.node), expire(c.node), forget(c.node), peerCalls(c.node)
 		b.Run(c.name+"/memo-fresh", func(b *testing.B) {
 			b.ReportAllocs()
 			scope()
@@ -68,6 +80,16 @@ func BenchmarkDeleteTombstoneGenerationRecheck(b *testing.B) {
 			start := calls()
 			for b.Loop() {
 				reset()
+				scope()
+			}
+			b.ReportMetric(float64(calls()-start)/float64(b.N), "peer_calls/op")
+		})
+		b.Run(c.name+"/first-sight", func(b *testing.B) {
+			// The one peer read per tenant per process.
+			b.ReportAllocs()
+			start := calls()
+			for b.Loop() {
+				first()
 				scope()
 			}
 			b.ReportMetric(float64(calls()-start)/float64(b.N), "peer_calls/op")

@@ -51,6 +51,21 @@ import (
 // (g1, D) while the task runs and (g1, none) after, never back, so an answer
 // cached before the delete is not read again, and one computed under the
 // tombstone, which is correct, ages out under its own key.
+//
+// How a replica learns the generation: from its own delete handler, from a
+// push (the task id is the generation; the receiver stores it in its own
+// cache) and from the task list. The creating replica pushes its tombstone
+// again on each sync round while the task runs, so a peer that was down at
+// the first push hears it once it is back. The stored generation is read
+// again every deleteTombstoneGenRecheck from this replica's memory and disk
+// alone, and from the peers once per tenant per process (the first request
+// that names the tenant), so the request path never waits on a peer for it
+// after that. What this does not cover, documented in registry case
+// semantics/delete-hides-rows-at-once: a replica unreachable for the whole
+// life of a task and the sync round after it keeps the old generation and
+// may serve answers it or the peer tier cached before the delete, until they
+// expire (the extent cache's hour, the answer cache's five minutes, settled
+// answers as long as the operator keeps them).
 
 const (
 	// DefaultDeleteTombstoneSyncInterval is how often a replica reads VictoriaLogs' active delete tasks.
@@ -103,6 +118,9 @@ type deleteTombstone struct {
 	Expires int64    `json:"x"`           // unix ms
 	// Retired marks a pushed retirement (a cancel): the task id is dropped.
 	Retired bool `json:"r,omitempty"`
+	// local marks a tombstone this replica's delete handler created: it is pushed again on each sync round while
+	// the task runs, so a peer that missed the first push hears it (never serialized).
+	local bool
 }
 
 // deleteTombstones is a replica's set of tombstones, by VictoriaLogs tenant,
@@ -126,6 +144,9 @@ type deleteTombstones struct {
 type deleteGen struct {
 	gen    int64
 	readAt int64
+	// peersAsked: the stored generation was read through the peer tier once (the first sight of the tenant in
+	// this process); later re-reads stay local.
+	peersAsked bool
 }
 
 func newDeleteTombstones(c *cache.Cache, maxAge time.Duration) *deleteTombstones {
@@ -253,8 +274,10 @@ func deleteTombstoneGenKey(tenant vlTenant) string {
 }
 
 // generation is the tenant's delete generation, 0 for a tenant with no delete
-// this replica or the cache knows of. The cache is read at most once per
-// deleteTombstoneGenRecheck.
+// this replica or the cache knows of. The stored generation is read at most
+// once per deleteTombstoneGenRecheck, from this replica's memory and disk;
+// the peer tier is asked once per tenant per process, the first time the
+// tenant is seen (a fresh node learns of a past delete), never on the minute.
 func (d *deleteTombstones) generation(tenant vlTenant) int64 {
 	if d == nil {
 		return 0
@@ -268,7 +291,14 @@ func (d *deleteTombstones) generation(tenant vlTenant) int64 {
 	}
 	var stored int64
 	if d.c != nil {
-		if raw, found := d.c.Get(deleteTombstoneGenKey(tenant)); found {
+		var raw []byte
+		var found bool
+		if ok && cur.peersAsked {
+			raw, found = d.c.GetLocal(deleteTombstoneGenKey(tenant))
+		} else {
+			raw, found = d.c.Get(deleteTombstoneGenKey(tenant))
+		}
+		if found {
 			stored, _ = strconv.ParseInt(string(raw), 10, 64)
 		}
 	}
@@ -279,10 +309,31 @@ func (d *deleteTombstones) generation(tenant vlTenant) int64 {
 		delete(d.scopes, tenant)
 	}
 	cur.readAt = now.UnixNano()
+	cur.peersAsked = true
 	d.boundGenMemoLocked(tenant)
 	d.gen[tenant] = cur
 	d.mu.Unlock()
 	return cur.gen
+}
+
+// createdHere is the tenant-independent list of this replica's own live tombstones (createDelete), the ones it
+// pushes again on each sync round.
+func (d *deleteTombstones) createdHere() []*deleteTombstone {
+	if d == nil {
+		return nil
+	}
+	now := cache.Now().UnixMilli()
+	var out []*deleteTombstone
+	d.mu.RLock()
+	for _, set := range d.byTenant {
+		for _, t := range set {
+			if t.local && t.Expires > now {
+				out = append(out, t)
+			}
+		}
+	}
+	d.mu.RUnlock()
+	return out
 }
 
 // active is the tenant's live tombstones, by task id.
@@ -657,6 +708,13 @@ func (p *Proxy) syncDeleteTombstones(ctx context.Context) error {
 	if p.deleteTombstones == nil {
 		return nil
 	}
+	// This replica's own tombstones go out again while their tasks run (whatever the list read does), so a peer
+	// that was down or whose breaker was open at the first push hears them once it is back.
+	defer func() {
+		for _, t := range p.deleteTombstones.createdHere() {
+			p.pushDeleteTombstone(ctx, t)
+		}
+	}()
 	start := time.Now()
 	body, err := p.vlDeleteCall(ctx, http.MethodGet, vlDeleteActiveTasksPath, nil)
 	if err != nil {

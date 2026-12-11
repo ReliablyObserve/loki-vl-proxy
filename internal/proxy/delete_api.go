@@ -277,7 +277,7 @@ func (p *Proxy) createDelete(r *http.Request) error {
 	if p.deleteTombstones != nil && task.TaskID != "" {
 		now := cache.Now()
 		ts := &deleteTombstone{Tenant: vlTenantID, TaskID: task.TaskID, Filter: filter, Query: r.FormValue("query"),
-			Start: req.start.UnixNano(), End: req.end.UnixNano(), Created: now.UnixMilli(), Expires: now.Add(p.deleteTombstones.maxAge).UnixMilli()}
+			Start: req.start.UnixNano(), End: req.end.UnixNano(), Created: now.UnixMilli(), Expires: now.Add(p.deleteTombstones.maxAge).UnixMilli(), local: true}
 		p.deleteTombstones.add(ts)
 		p.pushDeleteTombstone(r.Context(), ts)
 	}

@@ -35,6 +35,23 @@ why: |
   delete requests, a known difference); tasks VictoriaLogs lists are held whatever their number, since refusing one
   would show deleted rows (TestDeleteCreateHeldToTasksPerTenant).
 
+  How a replica learns the generation, and the window it does not: from its own delete handler, from a push (the
+  task id is the generation, stored in the receiver's own cache) and from the task list; the creating replica
+  pushes its tombstone again on each sync round while the task runs. The stored generation is re-read every
+  minute from the replica's memory and disk alone, and from the peers once per tenant per process (the first
+  request naming the tenant), so the request path never waits on a peer for it after that
+  (BenchmarkDeleteTombstoneGenerationRecheck: 184 ns from the memo, 24 ns for the local re-read, against one peer
+  round trip of about 55 us per tenant per minute per replica before). Not covered: a replica unreachable for the
+  whole life of a task and for the creating replica's sync round after it (it heard no push and its own sync never
+  listed the task) keeps the old generation and serves, for that tenant only, the answers it or the peer tier
+  cached before the delete until they expire: five minutes for query and query_range answers, ten seconds for
+  volume and index stats, one hour for the extent cache's buckets of past windows
+  (-query-range-extent-cache-ttl), and as long as the operator set for settled answers
+  (-cache-answer-settled-ttl-<class>, off by default; their epoch fence is in the same position on that replica).
+  POST /admin/cache/flush?peers=1 closes it at once; the replica's next delete of the tenant, or the entries'
+  expiry, closes it otherwise. Loki's results cache has a window of its own: it is moved past a delete when the
+  compactor processes the request, after the cancellation period.
+
   Recorded as documented behaviour where Loki's timing cannot be pinned: the proxy hides at once, Loki between at
   once and a few minutes. The stack test (planned, test/e2e-compat, semantics group) deletes through the proxy and
   through Loki on the same data and checks that the proxy hides the rows at once, that both answers are equal once
