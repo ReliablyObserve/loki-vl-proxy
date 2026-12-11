@@ -14,6 +14,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and the tests and benchmarks that build such a label function import it from there too. No answer, request or cache
   key changes.
 
+### Fixed
+
+- A ranking, sort, stddev or stdvar over a binary operation whose range vectors carry an offset on some sides only, and
+  any binary operation whose range vectors carry different offsets, answer as Loki answers instead of the proxy's 500:
+  `sort(rate({namespace="prod"}[5m]) / rate({namespace="prod"}[5m] offset 1h))`,
+  `topk(1, rate({app="x"}[5m] offset 1h) + rate({app="x"}[5m]))` and
+  `rate({app="a"}[5m] offset 1h) + rate({app="b"}[5m] offset 2h)` read each range vector at its own offset, each side
+  sent as a query of its own (semantics/sort-offset-ratio-evaluation-failure,
+  semantics/offset-different-per-range-vector).
+
 ## [2.458.0] - 2026-12-11
 
 ### Fixed
