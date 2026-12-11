@@ -1002,7 +1002,7 @@
     "semantics/matcher-keep-stream-label-residual | gap:fixed",
     "semantics/matcher-keep-stream-label-residual | query",
     "semantics/max-by-unwrap-range-missing-points | compare:observed",
-    "semantics/max-by-unwrap-range-missing-points | gap:open",
+    "semantics/max-by-unwrap-range-missing-points | gap:fixed",
     "semantics/max-by-unwrap-range-missing-points | query",
     "semantics/metadata-answered-as-parsed-after-extraction-list | compare:observed",
     "semantics/metadata-answered-as-parsed-after-extraction-list | gap:open",
@@ -2188,6 +2188,8 @@
     "internal/proxy/detected_fields_partial_test.go | semantics/detected-fields-scan-budget-answer",
     "internal/proxy/detected_fields_partial_test.go | semantics/error-layer-silent-success",
     "internal/proxy/detected_followups_test.go | semantics/error-layer-silent-success",
+    "internal/proxy/detected_labels_count_oracle_test.go | drilldown/detected-labels-sampled-cardinality",
+    "internal/proxy/detected_labels_count_test.go | drilldown/detected-labels-sampled-cardinality",
     "internal/proxy/detected_labels_whole_window_test.go | drilldown/detected-labels-sampled-cardinality",
     "internal/proxy/detected_level_cache_scope_test.go | semantics/json-metric-detected-level-derivation",
     "internal/proxy/detected_level_filter_test.go | loki_api_v1_query_range",
@@ -3504,6 +3506,8 @@
     "internal/proxy/upstream_bad_request_test.go | semantics/vl-refusal-is-plan-defect",
     "internal/proxy/vector_agg_fold_loki_test.go | metric-series-identity",
     "internal/proxy/vector_agg_fold_loki_test.go | semantics/non-sum-vector-aggregation-unreduced",
+    "internal/proxy/vector_agg_fold_stream_test.go | loki_api_v1_query_range",
+    "internal/proxy/vector_agg_fold_stream_test.go | semantics/max-by-unwrap-range-missing-points",
     "internal/proxy/vector_agg_fold_test.go | metric-series-identity",
     "internal/proxy/vector_agg_fold_test.go | semantics/non-sum-vector-aggregation-unreduced",
     "internal/proxy/vector_agg_log_selector_test.go | loki_api_v1_query",
@@ -4647,7 +4651,7 @@
       "operator": 18
     },
     "claiming_tests": {
-      "go": 1135,
+      "go": 1138,
       "playwright": 3
     },
     "page_kinds": {

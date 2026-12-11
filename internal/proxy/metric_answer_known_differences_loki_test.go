@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -54,6 +55,9 @@ type knownDiffCase struct {
 	cases   string
 	known   *knownDiffDigest // nil: the proxy answers as Loki does
 	because string
+	// reads, when above 0, is how many reads of the lines (stats and row queries) a control makes: the request is
+	// answered at its own step from one read, never read again at a coarser one.
+	reads int
 }
 
 // knownDiffCases are the rows. A known row names its registry case and the proxy's answer today (status, series,
@@ -65,15 +69,14 @@ func knownDiffCases() []knownDiffCase {
 	lineLabels := []string{"_msg", "app", "detected_level", "env", "service_name"}
 	return []knownDiffCase{
 		{id: "max-by-min-1h", query: "max by (route) (" + inner + ")", span: knownDiffSpan1h, cases: "control"},
-		{id: "max-by-min-3h", query: "max by (route) (" + inner + ")", span: knownDiffSpan3h, cases: "semantics/max-by-unwrap-range-missing-points",
-			because: "200 with half of Loki's 2,700,000 points, no error (#2131)",
-			known: &knownDiffDigest{samples2072Digest: samples2072Digest{Status: 200, Series: 250, Samples: 1_350_000,
-				SHA256: "f4acbb58dafc1f41f00909c632d28e70ce71dc0b153bd2c804e64309c13e1a5b"}, Labels: []string{"route"}}},
+		// Issue #2131: the folded answer (about 85 MB) passes -backend-max-buffered-response-bytes, so it streams; it was
+		// answered at a 2 s step instead, half of Loki's points (semantics/max-by-unwrap-range-missing-points).
+		{id: "max-by-min-3h", query: "max by (route) (" + inner + ")", span: knownDiffSpan3h, cases: "control", reads: 1},
 		{id: "min-by-route-1h", query: inner + " by (route)", span: knownDiffSpan1h, cases: "control"},
 		// The stack session answered this one 400 (the operand bound) where Loki answers 200; in front of the emulator
 		// the proxy streams Loki's answer, so the row holds that and the stack's answer stays open in
 		// semantics/max-by-unwrap-range-missing-points.
-		{id: "min-by-route-3h", query: inner + " by (route)", span: knownDiffSpan3h, cases: "control"},
+		{id: "min-by-route-3h", query: inner + " by (route)", span: knownDiffSpan3h, cases: "control", reads: 1},
 		{id: "topk-15m", query: "topk(5, " + maxRange + ")", span: knownDiffSpan15m, cases: "semantics/unwrap-wrapper-line-series-identity-logfmt",
 			because: "series named by the line (_msg): the series limit answers 400 where Loki answers 109 series",
 			known:   &knownDiffDigest{samples2072Digest: samples2072Digest{Status: 400}, Error: seriesLimit}},
@@ -257,6 +260,9 @@ func TestMetricAnswerKnownDifferencesMatchRecorded(t *testing.T) {
 			defer front.Close()
 			hreq, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, front.URL+path+req.Form, nil)
 			hreq.Header.Set("X-Scope-OrgID", "0")
+			emu.Mu.Lock()
+			callsBefore := len(emu.Calls)
+			emu.Mu.Unlock()
 			resp, err := front.Client().Do(hreq)
 			if err != nil {
 				t.Fatal(err)
@@ -273,6 +279,15 @@ func TestMetricAnswerKnownDifferencesMatchRecorded(t *testing.T) {
 				if !equal {
 					t.Fatalf("proxy %+v, Loki %+v", got, want)
 				}
+				// Loki's answer as it is: no step raised, no warning.
+				if adjusted := resp.Header.Get(stepAdjustedHeader); adjusted != "" || bytes.Contains(body, []byte(`"warnings"`)) {
+					t.Fatalf("answered with a step adjustment %q or a warning: %.200s", adjusted, body)
+				}
+				if c.reads > 0 {
+					if n := knownDiffReads(emu, callsBefore); n != c.reads {
+						t.Fatalf("%d reads of the lines, want %d", n, c.reads)
+					}
+				}
 				return
 			}
 			known := *c.known
@@ -285,6 +300,20 @@ func TestMetricAnswerKnownDifferencesMatchRecorded(t *testing.T) {
 			}
 		})
 	}
+}
+
+// knownDiffReads counts the reads of the lines (stats and row queries) the emulator received from call from on.
+func knownDiffReads(emu *vlemu.Emulator, from int) int {
+	emu.Mu.Lock()
+	defer emu.Mu.Unlock()
+	n := 0
+	for _, c := range emu.Calls[from:] {
+		switch c.Path {
+		case "/select/logsql/query", "/select/logsql/stats_query", "/select/logsql/stats_query_range":
+			n++
+		}
+	}
+	return n
 }
 
 func knownDiffSame(a, b knownDiffDigest) bool {

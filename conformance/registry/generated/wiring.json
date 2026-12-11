@@ -264,6 +264,8 @@
       "test/e2e-ui/tests/client-detection.spec.ts"
     ],
     "drilldown/detected-labels-sampled-cardinality": [
+      "internal/proxy/detected_labels_count_oracle_test.go",
+      "internal/proxy/detected_labels_count_test.go",
       "internal/proxy/detected_labels_whole_window_test.go",
       "test/e2e-compat/drilldown_detected_labels_window_test.go"
     ],
@@ -932,6 +934,7 @@
       "internal/proxy/unwrap_convert_test.go",
       "internal/proxy/unwrap_extent_cache_test.go",
       "internal/proxy/unwrap_samples_test.go",
+      "internal/proxy/vector_agg_fold_stream_test.go",
       "internal/proxy/vector_agg_log_selector_test.go",
       "internal/proxy/window_phase_filter_test.go",
       "internal/translator/extracted_suffix_test.go",
@@ -2690,7 +2693,8 @@
       "test/e2e-compat/marker_text_test.go"
     ],
     "semantics/max-by-unwrap-range-missing-points": [
-      "internal/proxy/metric_answer_known_differences_loki_test.go"
+      "internal/proxy/metric_answer_known_differences_loki_test.go",
+      "internal/proxy/vector_agg_fold_stream_test.go"
     ],
     "semantics/metadata-answered-as-parsed-after-extraction-list": [
       "internal/querycorpus/plan_loki_vl_diff_test.go"
@@ -4963,6 +4967,12 @@
     "internal/proxy/detected_followups_test.go": [
       "semantics/error-layer-silent-success"
     ],
+    "internal/proxy/detected_labels_count_oracle_test.go": [
+      "drilldown/detected-labels-sampled-cardinality"
+    ],
+    "internal/proxy/detected_labels_count_test.go": [
+      "drilldown/detected-labels-sampled-cardinality"
+    ],
     "internal/proxy/detected_labels_whole_window_test.go": [
       "drilldown/detected-labels-sampled-cardinality"
     ],
@@ -7227,6 +7237,10 @@
       "metric-series-identity",
       "semantics/non-sum-vector-aggregation-unreduced"
     ],
+    "internal/proxy/vector_agg_fold_stream_test.go": [
+      "loki_api_v1_query_range",
+      "semantics/max-by-unwrap-range-missing-points"
+    ],
     "internal/proxy/vector_agg_fold_test.go": [
       "metric-series-identity",
       "semantics/non-sum-vector-aggregation-unreduced"
@@ -9244,7 +9258,7 @@
       "semantics/record-shapes-match-loki"
     ]
   },
-  "tests_with_markers": 1138,
+  "tests_with_markers": 1141,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",

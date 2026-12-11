@@ -660,14 +660,15 @@ func TestBufferedBoundNeverAnswersTheSamples500(t *testing.T) {
 		q string
 		// held: the answer, or an operand of it, is held whole; streams: the answer streams past the stream
 		// threshold with the default bounds (a union's answer, label_replace's and an aggregation's operand are held
-		// whole: they are read; VictoriaLogs' stats answer of an aggregation is read within the buffered bound).
+		// whole: they are read; VictoriaLogs' stats answer of an aggregation is read within the buffered bound, and
+		// the groups the aggregation folds from it stream, issue #2131).
 		held, streams bool
 	}
 	queries := map[string]query{
 		"bare unwrap":   {`avg_over_time(` + sel + ` | unwrap amount [40s])`, false, true},
 		"bare quantile": {`quantile_over_time(0.9, ` + sel + ` | unwrap amount [1m])`, false, true},
 		"by route":      {`max_over_time(` + sel + ` | unwrap amount [40s]) by (route)`, false, true},
-		"aggregation":   {`sum by (route) (avg_over_time(` + sel + ` | unwrap amount [40s]))`, false, false},
+		"aggregation":   {`sum by (route) (avg_over_time(` + sel + ` | unwrap amount [40s]))`, false, true},
 		"quantile by":   {`quantile_over_time(0.5, ` + sel + ` | unwrap amount [1m]) by (req)`, false, true},
 		"first, 1m":     {`first_over_time(` + sel + ` | unwrap amount [1m])`, false, true},
 		// A number on a range metric holds no operand (binary_scalar_root.go): the range metric's answer streams.
