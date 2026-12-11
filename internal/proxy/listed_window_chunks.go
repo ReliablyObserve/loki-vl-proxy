@@ -307,8 +307,12 @@ func (p *Proxy) writeListedWindowChunks(w http.ResponseWriter, r *http.Request, 
 }
 
 // writeFoldedChunks answers the groups the chunks folded into sink: streamed past the bound where the request lets a
-// folded answer stream (answerStreamForFold), else written whole or refused past the bound.
+// folded answer stream (answerStreamForFold), else written whole or refused past the bound. The chunks' reads are
+// done, so a request no route armed is armed here, as the bucket matrix builder's is (armEvaluatedAnswer).
 func (p *Proxy) writeFoldedChunks(w http.ResponseWriter, ctx context.Context, sink *matrixFoldSink, fold *matrixFold, maxBytes int) {
+	if finish := p.armEvaluatedAnswer(ctx, w); finish != nil {
+		defer finish()
+	}
 	stream := p.answerStreamForFold(ctx, w)
 	body, err := sink.finish(fold, maxBytes, stream)
 	if stream != nil && stream.started {
