@@ -714,6 +714,65 @@ func TestJSONErrorCensusDecidesWithoutPaging(t *testing.T) {
 // failing row of the first window is read beside the metric's stats read (startJSONEarlyOldest). When Loki fails on
 // it, the request answers Loki's 400 at once and stops the stats read, which here would take seconds; a clean range
 // answers the metric's 200 after the same early read, which found no failing row.
+// slowStatsJSONMarkFakeVL serves fake; with slow, its stats reads answer only after 5 s (or when cancelled).
+func slowStatsJSONMarkFakeVL(t *testing.T, fake *jsonMarkFakeVL, slow bool) string {
+	t.Helper()
+	inner := newJSONMarkFakeVL(t, fake)
+	outer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if slow && strings.HasPrefix(r.URL.Path, "/select/logsql/stats_query") {
+			select {
+			case <-time.After(5 * time.Second):
+			case <-r.Context().Done():
+				return
+			}
+		}
+		body, _ := io.ReadAll(r.Body)
+		req, _ := http.NewRequestWithContext(r.Context(), r.Method, inner.URL+r.URL.RequestURI(), strings.NewReader(string(body)))
+		req.Header = r.Header.Clone()
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		defer resp.Body.Close()
+		w.WriteHeader(resp.StatusCode)
+		_, _ = io.Copy(w, resp.Body)
+	}))
+	t.Cleanup(outer.Close)
+	return outer.URL
+}
+
+// The early read's error is written before the metric's read is stopped, so the stopped read's own failure is not
+// the request's: the error cache holds Loki's error and a repeat answers it without a VictoriaLogs call.
+func TestJSONEarlyOldestErrorIsHeld(t *testing.T) {
+	at := time.Unix(1700000000, 0)
+	start := at.Add(30 * time.Second)
+	fake := &jsonMarkFakeVL{at: at, line: "plain text line"}
+	p, h := newFlightProxy(t, slowStatsJSONMarkFakeVL(t, fake, true), nil)
+	p.backendHeavyQueryMinRange = 6 * time.Hour
+	v := url.Values{"query": {`sort(rate({app="pay"} | json [1m]))`}, "start": {strconv.FormatInt(start.UnixNano(), 10)}, "end": {strconv.FormatInt(start.Add(7*time.Hour).UnixNano(), 10)}, "step": {"60"}}
+	send := func() *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range?"+v.Encode(), nil)
+		req.Header.Set("X-Scope-OrgID", "team-a")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec
+	}
+	first := send()
+	if first.Code != http.StatusBadRequest {
+		t.Fatalf("status %d, want 400: %s", first.Code, first.Body.String())
+	}
+	before, _ := fake.snapshot()
+	again := send()
+	after, _ := fake.snapshot()
+	if again.Code != http.StatusBadRequest || again.Body.String() != first.Body.String() {
+		t.Fatalf("repeat %d %q, want the first answer %q", again.Code, again.Body.String(), first.Body.String())
+	}
+	if len(after) != len(before) {
+		t.Errorf("the repeat read VictoriaLogs: %q", after[len(before):])
+	}
+}
+
 func TestJSONEarlyOldestDecidesBeforeTheStatsRead(t *testing.T) {
 	at := time.Unix(1700000000, 0)
 	const query = `sort(rate({app="pay"} | json [1m]))`
@@ -732,29 +791,7 @@ func TestJSONEarlyOldestDecidesBeforeTheStatsRead(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			start := at.Add(30 * time.Second) // the first window, (start-1m, start], holds the fake's line at `at`
 			fake := &jsonMarkFakeVL{at: at, line: tc.line}
-			inner := newJSONMarkFakeVL(t, fake)
-			outer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if tc.slow && strings.HasPrefix(r.URL.Path, "/select/logsql/stats_query") {
-					select {
-					case <-time.After(5 * time.Second):
-					case <-r.Context().Done():
-						return
-					}
-				}
-				body, _ := io.ReadAll(r.Body)
-				req, _ := http.NewRequestWithContext(r.Context(), r.Method, inner.URL+r.URL.RequestURI(), strings.NewReader(string(body)))
-				req.Header = r.Header.Clone()
-				resp, err := http.DefaultClient.Do(req)
-				if err != nil {
-					w.WriteHeader(http.StatusBadGateway)
-					return
-				}
-				defer resp.Body.Close()
-				w.WriteHeader(resp.StatusCode)
-				_, _ = io.Copy(w, resp.Body)
-			}))
-			t.Cleanup(outer.Close)
-			p := newTestProxy(t, outer.URL)
+			p := newTestProxy(t, slowStatsJSONMarkFakeVL(t, fake, tc.slow))
 			p.backendHeavyQueryMinRange = 6 * time.Hour
 			v := url.Values{"query": {query}, "start": {strconv.FormatInt(start.UnixNano(), 10)}, "end": {strconv.FormatInt(start.Add(7*time.Hour).UnixNano(), 10)}, "step": {"60"}}
 			rec := httptest.NewRecorder()

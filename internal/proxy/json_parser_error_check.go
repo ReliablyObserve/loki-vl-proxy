@@ -494,9 +494,9 @@ func (p *Proxy) startJSONParserErrorCheck(w http.ResponseWriter, r *http.Request
 	_, binary := expr.(*logqlpkg.BinOpExpr)
 	early := isRange && !binary && len(probes) == 1 && p.backendHeavyQueryMinRange > 0 && end.Sub(start)+probes[0].window >= p.backendHeavyQueryMinRange
 	if early {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithCancel(ctx)
-		c.cancel = cancel
+		var cancel context.CancelCauseFunc
+		ctx, cancel = context.WithCancelCause(ctx)
+		c.cancel = func() { cancel(errCheckDecided) }
 	}
 	ctx = context.WithValue(ctx, unwrapCheckKey{}, c)
 	l := &unwrapLookupWriter{p: p, ctx: ctx, parent: r.Context(), check: c, out: w, header: http.Header{}, query: logql}
@@ -536,8 +536,11 @@ func (c *unwrapCheck) startJSONEarlyOldest(ctx context.Context, p *Proxy) {
 				j.found = append(j.found, f)
 			}
 			j.mu.Unlock()
-			if !stopped {
-				c.cancel() // the metric's read: Loki's error is known
+			if w := c.writer; !stopped && w != nil {
+				// Loki's error is known: the writer sends it with the client's context, then stops the metric's read.
+				w.mu.Lock()
+				w.decide()
+				w.mu.Unlock()
 			}
 		}
 	})
@@ -549,6 +552,11 @@ func (c *unwrapCheck) startJSONEarlyOldest(ctx context.Context, p *Proxy) {
 		cancel()
 	}
 }
+
+// errCheckDecided is the cause of a request's context the check cancelled once it decided the request's answer (Loki's
+// error, written by the writer with the client's context): the route's own failure on that context (its read stopped)
+// answers nothing and is not recorded (noteFailureAnswered).
+var errCheckDecided = errors.New("the request's answer was decided by its check")
 
 // jsonEarlyOldestDelay is how long a heavy request's stats read has before the early oldest-row read is sent: about
 // the floor of a stats read VictoriaLogs answers (18 ms measured on v1.54), so a read the proxy's window cache
@@ -932,8 +940,8 @@ func (j *jsonErrorCheck) confirmAnswer(ctx context.Context, p *Proxy, c *unwrapC
 // looked up yet; once it found an error, that error stands.
 func (j *jsonErrorCheck) confirm(ctx context.Context, p *Proxy, c *unwrapCheck) *orderedJSONPipelineError {
 	if j.stopEarly != nil {
-		// The early read of the first window (startJSONEarlyOldest) decides only while the metric's read runs: by now
-		// that read answered, its marks confirmed as they came, or the early read stopped it and holds its error.
+		// The early read of the first window (startJSONEarlyOldest) decides only while the metric's read runs: once
+		// the writer decides, that read answered (its marks confirmed as they came) or the early read found the error.
 		j.stopEarly()
 	}
 	j.mu.Lock()
