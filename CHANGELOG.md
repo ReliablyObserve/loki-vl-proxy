@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Under `-label-style=underscores`, a label filter on the underscore name of a stored dotted field with no `-field-mapping` pair (`svc_tier` for `svc.tier`) now reads that field. A metric over such a filter answered an empty 200 while the log list showed lines, and the filter with no parser before it, or `!=""` after `| json`, kept no line ([#2070](https://github.com/ReliablyObserve/loki-vl-proxy/issues/2070)). Cached answers of such filters are read from VictoriaLogs once after the upgrade.
+
 ## [2.456.0] - 2026-12-10
 
 ### Security
@@ -71,7 +75,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Under `-label-style=underscores`, a label filter on the underscore name of a stored dotted field with no `-field-mapping` pair (`svc_tier` for `svc.tier`) now reads that field. A metric over such a filter answered an empty 200 while the log list showed lines, and the filter with no parser before it, or `!=""` after `| json`, kept no line ([#2070](https://github.com/ReliablyObserve/loki-vl-proxy/issues/2070)). Cached answers of such filters are read from VictoriaLogs once after the upgrade.
 - The background listing of a tenant's stream label names had a 1 s deadline. The listing is several VictoriaLogs calls, so a slow call cut it off: the names stayed unknown or old (a filter or grouping on a stream label after a parser then read the parsed value, unlike Loki), and every call in flight was abandoned and recorded as an upstream `504` or `499`. The listing is now one `stream_field_names` call over the hour, within the background timeout of the other detached metadata refreshes; no query waits for it, as before. A listing stopped by shutdown is not logged as a failure.
 - A coalesced VictoriaLogs call whose last waiter left at the call's own deadline could be recorded as an upstream `499` (a client cancel that never happened) instead of `504`. The call now ends at its deadline. A read whose context ended before it was sent is no longer sent or recorded as an upstream `504` or `499`.
 - `/labels` and the other label listings no longer wait for a slow row count of the label inventory. New flags `-inventory-count-budget` (default `2s`) and `-inventory-count-slow-for` (default `5m`), Helm `extraArgs`, both in the limits registry and the limit resolver. A validation count is cut only once it runs longer than the listing it replaces (owner decision 2026-12-09): it waits the budget plus the time the scope's last VictoriaLogs listing took (kept in each replica's memory; with none known, a listing already running is waited for, else the budget alone applies), so a backend where every call is slow keeps its counts. Past that the count is stopped and counted as `loki_vl_proxy_internal_operation_total{operation="backend_call_abandoned"}` and `loki_vl_proxy_limit_hits_total{limit="inventory-count-budget",outcome="fallback"}` (not as an upstream failure), the bucket is listed without a count, and the tenant's counts of that query are not started again for `-inventory-count-slow-for`. On a large tenant such a count can take far longer than the listing it validates, and `/labels` could answer `504` at the client's timeout. Answers are unchanged while counts answer within the budget. While a scope's counts are slow, cached buckets inside `-max-metadata-cache-freshness` are listed again once their last read is `-inventory-count-slow-for` old, so a stream backfilled into such a bucket appears within that time instead of on the next request.
