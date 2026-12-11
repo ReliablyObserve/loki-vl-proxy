@@ -322,6 +322,7 @@ type proxyRuntimeConfig struct {
 	jsonErrorCheckMaxHits               int
 	jsonErrorCheckMaxLookups            int
 	jsonErrorCheckLookupRows            int
+	jsonErrorCheckCensusRows            int
 	jsonErrorCheckMemoMaxEntries        int
 	jsonErrorCheckMemoMaxBytes          int
 	jsonErrorCheckMemoMaxTextBytes      int
@@ -764,6 +765,7 @@ func run(
 	jsonErrorCheckMaxHits := fs.Int("json-error-check-max-hits", proxy.DefaultJSONErrorCheckMaxHits, "Maximum spans of data time one request records as holding a line the JSON parser error check must confirm; later spans are not recorded. 0 uses the built-in default of 256")
 	jsonErrorCheckMaxLookups := fs.Int("json-error-check-max-lookups", proxy.DefaultJSONErrorCheckMaxLookups, "Maximum VictoriaLogs lookups one request spends confirming JSON parser error marks; past it the marks stay unconfirmed and the answer is not cached. 0 uses the built-in default of 8")
 	jsonErrorCheckLookupRows := fs.Int("json-error-check-lookup-rows", proxy.DefaultJSONErrorCheckLookupRows, "Maximum marked rows one JSON parser error lookup reads from VictoriaLogs. 0 uses the built-in default of 8")
+	jsonErrorCheckCensusRows := fs.Int("json-error-check-census-rows", proxy.DefaultJSONErrorCheckCensusRows, "Maximum groups and rows one census of the JSON parser error check reads from VictoriaLogs: the read that decides whether any failing line reaches the sample once a lookup read none the pipeline keeps. Past it the check answers as before the census and counts a fallback limit hit (Loki has no such limit). 0 uses the built-in default of 1000")
 	jsonErrorCheckMemoMaxEntries := fs.Int("json-error-check-memo-max-entries", proxy.DefaultJSONErrorCheckMemoMaxEntries, "Maximum marked query texts the JSON parser error check remembers per process; a full memo is cleared. 0 uses the built-in default of 4096")
 	jsonErrorCheckMemoMaxBytes := fs.Int("json-error-check-memo-max-bytes", proxy.DefaultJSONErrorCheckMemoMaxBytes, "Maximum bytes of marked query texts the JSON parser error check remembers per process; a full memo is cleared. 0 uses the built-in default of 16777216 (16 MiB)")
 	jsonErrorCheckMemoMaxTextBytes := fs.Int("json-error-check-memo-max-text-bytes", proxy.DefaultJSONErrorCheckMemoMaxTextBytes, "Maximum length of a query text the JSON parser error check remembers; a longer text is marked on every read. 0 uses the built-in default of 65536 (64 KiB)")
@@ -1430,6 +1432,7 @@ func run(
 			jsonErrorCheckMaxHits:               *jsonErrorCheckMaxHits,
 			jsonErrorCheckMaxLookups:            *jsonErrorCheckMaxLookups,
 			jsonErrorCheckLookupRows:            *jsonErrorCheckLookupRows,
+			jsonErrorCheckCensusRows:            *jsonErrorCheckCensusRows,
 			jsonErrorCheckMemoMaxEntries:        *jsonErrorCheckMemoMaxEntries,
 			jsonErrorCheckMemoMaxBytes:          *jsonErrorCheckMemoMaxBytes,
 			jsonErrorCheckMemoMaxTextBytes:      *jsonErrorCheckMemoMaxTextBytes,
@@ -3017,6 +3020,7 @@ func buildProxyConfig(cfg proxyRuntimeConfig) (proxy.Config, error) {
 			JSONErrorCheckMaxHits:             cfg.jsonErrorCheckMaxHits,
 			JSONErrorCheckMaxLookups:          cfg.jsonErrorCheckMaxLookups,
 			JSONErrorCheckLookupRows:          cfg.jsonErrorCheckLookupRows,
+			JSONErrorCheckCensusRows:          cfg.jsonErrorCheckCensusRows,
 			JSONErrorCheckMemoMaxEntries:      cfg.jsonErrorCheckMemoMaxEntries,
 			JSONErrorCheckMemoMaxBytes:        cfg.jsonErrorCheckMemoMaxBytes,
 			JSONErrorCheckMemoMaxTextBytes:    cfg.jsonErrorCheckMemoMaxTextBytes,
@@ -3106,6 +3110,7 @@ func validateExecutionLimits(cfg proxyRuntimeConfig) error {
 		{"-json-error-check-max-hits", cfg.jsonErrorCheckMaxHits},
 		{"-json-error-check-max-lookups", cfg.jsonErrorCheckMaxLookups},
 		{"-json-error-check-lookup-rows", cfg.jsonErrorCheckLookupRows},
+		{"-json-error-check-census-rows", cfg.jsonErrorCheckCensusRows},
 		{"-json-error-check-memo-max-entries", cfg.jsonErrorCheckMemoMaxEntries},
 		{"-json-error-check-memo-max-bytes", cfg.jsonErrorCheckMemoMaxBytes},
 		{"-json-error-check-memo-max-text-bytes", cfg.jsonErrorCheckMemoMaxTextBytes},
