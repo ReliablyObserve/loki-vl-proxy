@@ -550,10 +550,21 @@ func (p *Proxy) admitBackendRequest(ctx context.Context, path string, params url
 				rt.mu.Unlock()
 			}
 		}
+		if !isHeavyQueryQueueFull(err) {
+			// The caller's context ended while the call waited for its slot: the same error, marked as a wait.
+			err = &admissionWaitError{err: err}
+		}
 		return nil, err
 	}
 	return &backendAdmission{release: release, scan: token}, nil
 }
+
+// admissionWaitError is the error of a call whose context ended while it waited for a heavy-query or metadata-scan
+// slot (the cap, not VictoriaLogs, held it back). It reads and unwraps as the context's error.
+type admissionWaitError struct{ err error }
+
+func (e *admissionWaitError) Error() string { return e.err.Error() }
+func (e *admissionWaitError) Unwrap() error { return e.err }
 
 // admissionDeadline is how long an admission of the request may wait for its slot, and the request's earlier
 // rejection, which fails it fast. A request's heavy calls share the first one's deadline; its inventory bucket scans
