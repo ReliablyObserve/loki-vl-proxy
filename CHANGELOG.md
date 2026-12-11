@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- A new gauge, `loki_vl_proxy_peer_cache_push_pending`, counts the pushes to peers that are queued or being sent, replayed pushes included. A push in the push buffer is counted by `loki_vl_proxy_peer_cache_push_buffer_entries` instead. It is 0 once every write a replica made has reached its replicas or the buffer.
+
+### Fixed
+
+- The three-replica fleet cache proof (`TestFleetPeerCacheProof`) failed intermittently at `-peer-replication-factor=2` on a loaded host (issue #2144). Its settle step waited only for the count of delivered pushes to stop changing. A push still queued or being sent does not move that count, so the next replica was read before the copies written elsewhere reached it. The read then answered from the extent buckets as a partial settled-steps answer, not a hit. The proof now also waits for the new gauge to reach 0. The proxy's answers and reads are unchanged.
+
 ## [2.458.0] - 2026-12-11
 
 ### Fixed
