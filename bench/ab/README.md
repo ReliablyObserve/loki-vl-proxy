@@ -420,7 +420,10 @@ and `-probes.json`.
   own with a nil-pointer panic in the pattern ingester's push tee
   (grafana/loki#23075) and Docker restarts it; a pass that spans that restart
   stops the run as not completed, with `measure-<profile>-backends.json` and
-  both backends' log tails. A seed during which Loki exited is done again on a
+  both backends' log tails. A seed during which Loki exited, or whose push Loki
+  answered with its push deadline (a 5xx naming `DeadlineExceeded`, seen while
+  the ingester flushed a seed checkpoint; the generator exits with
+  `LOKI_PUSH_DEADLINE_EXIT`, 75), is done again on a
   fresh stack (`down -v`, `up`), at most `SEED_ATTEMPTS` (3) times
   (`stack.Stack.seed_fresh`; `meta.json` `seed_attempts`, evidence per attempt
   in `seed-<profile>[-attemptN]-*`): nothing is pushed twice to a stack, so

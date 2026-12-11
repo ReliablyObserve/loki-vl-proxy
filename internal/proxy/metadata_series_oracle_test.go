@@ -277,12 +277,13 @@ func TestStructuredMetadataSeriesMatchLoki(t *testing.T) {
 			if didStream {
 				streamedCount++
 			}
-			// Only the bare range functions' answers and a range `without` the builder folds stream; every answer some
-			// code reads back stays buffered.
-			bare := strings.HasPrefix(r.query, "count_over_time(") || strings.HasPrefix(r.query, "rate(") || strings.HasPrefix(r.query, "bytes_over_time(") ||
-				strings.Contains(r.query, " without (") && !r.instant
-			if didStream && (!bare || strings.Contains(r.query, ">")) {
-				t.Errorf("%s %s: an answer read back streamed", v.version, r.target)
+			// A range answer streams at the top of the request only: the bare range functions', a range `without` the
+			// builder folds, and the binary expressions, aggregations and bucket answers the proxy evaluates (#2072). An
+			// instant answer stays buffered, and so does every answer some code reads back (a binary operand, a union's
+			// answer): those write to a capture, not through the stream's links, and one that streamed would not equal
+			// Loki's below.
+			if didStream && r.instant {
+				t.Errorf("%s %s: an instant answer streamed", v.version, r.target)
 			}
 			if part.Code != http.StatusOK {
 				t.Errorf("%s %s: streaming proxy answered %d %s", v.version, r.target, part.Code, part.Body.String())

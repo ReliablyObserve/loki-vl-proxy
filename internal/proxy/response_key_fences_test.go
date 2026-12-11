@@ -267,6 +267,8 @@ func TestResponseKeyFencesByteIdentical(t *testing.T) {
 			// The ordered logfmt evaluator fence (semantics/ordered-logfmt-escaped-quote) follows it.
 			logfmtEvaluator := orderedLogfmtEvaluatorResponseKeyVersion(query, containsWord(query, "logfmt", spelledOtherwise(query)))
 			added += logfmtEvaluator
+			// The template function fence (semantics/line-format-template-functions) ends the query chains.
+			added += templateFunctionResponseKeyVersion(query)
 			oldCompatQuery += added
 			oldCompatRange += added
 			oldInner += added
@@ -287,7 +289,7 @@ func TestResponseKeyFencesByteIdentical(t *testing.T) {
 				detectedLevelMutationResponseVersion, keepMetadataProjectionResponseVersion, ipLabelFilterResponseVersion, repeatedLabelFilterResponseVersion, keywordLabelResponseVersion,
 				streamLevelSeriesResponseVersion, rankOverBinaryResponseVersion, rankOverBinaryLabelReplaceResponseVersion, unpackMetricResponseVersion,
 				markerBytesLabelValueResponseVersion, numericEqualityResponseVersion, numericSumStatsResponseVersion, skippedParsersResponseVersion,
-				levelAfterStageResponseVersion, otelLabelAfterParserResponseVersion, orderedLogfmtEvaluatorResponseVersion, storedSpellingResponseVersion,
+				levelAfterStageResponseVersion, otelLabelAfterParserResponseVersion, orderedLogfmtEvaluatorResponseVersion, templateFunctionResponseVersion, storedSpellingResponseVersion,
 			} {
 				if strings.Contains(oldInner, f) {
 					fired[f] = true
@@ -295,7 +297,8 @@ func TestResponseKeyFencesByteIdentical(t *testing.T) {
 			}
 
 			// The full keys, built by the real key builders, keep the old chain.
-			if query == "" || shape.name == "query_range_nostep" {
+			// A template that calls now is kept out of the answer caches (semantics/line-format-template-functions).
+			if query == "" || shape.name == "query_range_nostep" || queryCallsNow(query) {
 				continue
 			}
 			if key, ok := p.compatCacheKey(endpoint, r); !ok {

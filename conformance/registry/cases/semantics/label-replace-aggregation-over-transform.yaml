@@ -1,10 +1,9 @@
 id: semantics/label-replace-aggregation-over-transform
-title: An aggregation over a label_replace fails on the proxy and answers on Loki (open)
+title: An aggregation over a label_replace fails on the proxy and answers on Loki (fixed)
 proves:
   - loki_api_v1_query
   - loki_api_v1_query_range
 consumer: explore
-evidence: needs recording
 why: |
   `sum by (svc_short) (label_replace(sum by (service_name) (rate({env="production"}[5m])),
   "svc_short", "$1", "service_name", "(.*)-.*"))` is a valid Loki query: the vector
@@ -17,6 +16,15 @@ why: |
   difference is not new: the transform is parsed for the outermost expression of a
   query, and one that sits under another aggregation is not run in the proxy.
   An aggregation that does not read the new label is not affected.
+
+  Fixed: the plan names the shape (lower.AggregatedLabelReplace: vector
+  aggregations, ranks included, over a label_replace), and the proxy answers
+  the label_replace alone through its own route (a nested request of the
+  call, Loki's 400 for a regexp that does not compile included), then applies
+  the aggregations over its series, innermost first
+  (serveAggregatedLabelReplace in label_replace_aggregation.go). A
+  label_replace at the root over a metric the template pipeline evaluator
+  answers is answered the same way (serveTemplateLabelReplace).
 request:
   method: GET
   path: /loki/api/v1/query
@@ -26,17 +34,20 @@ request:
     X-Scope-OrgID: "0"
     X-Loki-Response-Encoding-Flags: categorize-labels
 compare:
-  mode: observed
+  mode: exact
   fields: [status, series labels, values]
   expect: |
     One series per svc_short, as Loki answers, on query and query_range.
 gap:
-  status: open
+  status: fixed
+  fixed_by: "this change"
   impact: explore-visible
   effort: M
-  area: 'internal/proxy proxy.go (handleQuery, handleQueryRange: markers are parsed once, for the outermost expression), vector_matching.go (labelTransforms)'
+  area: 'internal/queryplan/lower route_rank.go (AggregatedLabelReplace), internal/proxy label_replace_aggregation.go, proxy.go (handleQuery, handleQueryRange)'
   loki: 'a vector aggregation groups what label_replace yields'
   proxy: '400 from the proxy (instant) or from VictoriaLogs (range): the aggregation is not evaluated over the transformed series'
-  planned_test: 'TestCompat_AggregationOverLabelReplace (test/e2e-compat, group semantics)'
+  planned_test: 'TestAggregationOverLabelReplaceMatchesLoki (Loki''s recorded engine answers, VictoriaLogs v1.49.0 and v1.54.0 through the serve oracle; internal/proxy)'
+  visual: none
+  visual_reason: 'the answer is a metric; the answers are compared with Loki''s engine over the same lines and on a stack'
   clusters:
     - "de40f093"

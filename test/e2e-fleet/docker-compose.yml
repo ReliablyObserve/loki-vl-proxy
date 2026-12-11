@@ -120,6 +120,8 @@ services:
       # FLEET_PROXY_EXTRA_ARG=-peer-replication-factor=1 on a build that has
       # replication; the default repeats a flag above, a no-op on any build.
       - "${FLEET_PROXY_EXTRA_ARG:--log-level=debug}"
+      # The fleet flight is off by default; the test that proves it runs with FLEET_FLIGHT_ARG=-fleet-flight=true.
+      - "${FLEET_FLIGHT_ARG:--log-level=debug}"
     volumes:
       - /cache
     depends_on:
@@ -187,6 +189,8 @@ services:
       # FLEET_PROXY_EXTRA_ARG=-peer-replication-factor=1 on a build that has
       # replication; the default repeats a flag above, a no-op on any build.
       - "${FLEET_PROXY_EXTRA_ARG:--log-level=debug}"
+      # The fleet flight is off by default; the test that proves it runs with FLEET_FLIGHT_ARG=-fleet-flight=true.
+      - "${FLEET_FLIGHT_ARG:--log-level=debug}"
     volumes:
       - /cache
     depends_on:
@@ -254,6 +258,8 @@ services:
       # FLEET_PROXY_EXTRA_ARG=-peer-replication-factor=1 on a build that has
       # replication; the default repeats a flag above, a no-op on any build.
       - "${FLEET_PROXY_EXTRA_ARG:--log-level=debug}"
+      # The fleet flight is off by default; the test that proves it runs with FLEET_FLIGHT_ARG=-fleet-flight=true.
+      - "${FLEET_FLIGHT_ARG:--log-level=debug}"
     volumes:
       - /cache
     depends_on:

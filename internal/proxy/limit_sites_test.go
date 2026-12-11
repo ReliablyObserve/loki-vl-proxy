@@ -57,6 +57,16 @@ var limitInternalCapacities = map[string]string{
 	// The memo of structured-metadata series filters (metadata_series.go): a full memo drops an expired or the oldest entry;
 	// a filter missing from it is built again, so no request is refused and no answer changes.
 	"seriesSpecCacheMax": "memo size of rebuilt series filters",
+	// The largest failed answer a request flight holds or hands to a follower (error_flights.go); the fleet flight's
+	// owner relays a failure up to it (fleet_flight.go). A larger failure is not shared: the follower or the asking
+	// replica answers the request itself, with the same answer, so no client answer changes.
+	"errorFlightMaxAnswerBytes": "largest failed answer a flight shares; a larger one is answered by each request itself",
+	// The sources a replica keeps a request rate for as the owner of fleet flight keys (fleet_flight_guard.go): past it
+	// the sources share one rate, so a peer is held to a common budget at worst and no answer changes.
+	"fleetFlightMaxSources": "size of the per-source rate table of the fleet flight route",
+	// The byte count of a trunc read from counts and short lines (template_trunc_bytes.go): a larger trunc is read
+	// entry by entry, with the same answer.
+	"templateTruncMaxBytes": "the largest trunc a regular expression finds the short lines of (RE2 repeats at most 1000 times)",
 	// The memo of projected unpack trees and texts (numeric_unpack_projection.go): a text past it is built again from
 	// its tree, so no request is refused and no answer changes.
 	"numericProjectionMemoMax": "memo size of projected unpack trees and texts",
@@ -299,6 +309,8 @@ func limitspecIDName(id limitspec.ID) string {
 		limitspec.JSONErrorMemoTextBytes: "JSONErrorMemoTextBytes",
 		limitspec.MetadataSeriesReadRows: "MetadataSeriesReadRows",
 		limitspec.QuerySeries:            "QuerySeries",
+		limitspec.TemplateFunctionBytes:  "TemplateFunctionBytes",
+		limitspec.TemplateRegexpWork:     "TemplateRegexpWork",
 		limitspec.InventoryCountBudget:   "InventoryCountBudget",
 		limitspec.InventoryCountSlowFor:  "InventoryCountSlowFor",
 	}
