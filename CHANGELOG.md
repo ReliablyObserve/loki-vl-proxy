@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Under `-label-style=underscores`, a label filter on the underscore name of a stored dotted field with no `-field-mapping` pair (`svc_tier` for `svc.tier`) now reads that field. A metric over such a filter answered an empty 200 while the log list showed lines, and the filter with no parser before it, or `!=""` after `| json`, kept no line ([#2070](https://github.com/ReliablyObserve/loki-vl-proxy/issues/2070)). Cached answers of such filters are read from VictoriaLogs once after the upgrade.
 
+### Performance
+
+- `/loki/api/v1/detected_labels` on VictoriaLogs v1.51 and later counts the labels in one stats call instead of listing every stream of the window: the label names come from the metadata inventory's memory (the buckets `/labels` kept in the shared read cache, no VictoriaLogs call), and each label's cardinality from `stats count_uniq(label)` over the window, with `service_name` derived per row from the stream label sources. The answer is the same (labels and cardinalities equal the stream listing's on VictoriaLogs v1.54.0). On 2500 streams over 6 h the count took 17 ms where the stream listing took 68 ms and returned 278 KB. The line scan still supplies `level` and `service_name` where no stream label carries them, as before. A window whose names the inventory does not hold, two stored fields under one label name and VictoriaLogs before v1.51 keep the listing (one call, as before); a rejected count query falls back to it.
+
 ## [2.459.0] - 2026-12-11
 
 ### Added
