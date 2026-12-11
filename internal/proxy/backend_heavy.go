@@ -533,6 +533,8 @@ func (p *Proxy) admitBackendRequest(ctx context.Context, path string, params url
 		outcome, queueOutcome = "rejected", metrics.HeavyQueueRejected
 	default:
 		outcome, queueOutcome = "canceled", metrics.HeavyQueueCanceled
+		// The caller's context ended while the call waited for its slot: the same error, marked as a wait.
+		err = &admissionWaitError{err: err}
 	}
 	waited := time.Since(waitStart)
 	p.observeInternalOperation(ctx, operation, outcome, waited)
@@ -549,10 +551,6 @@ func (p *Proxy) admitBackendRequest(ctx context.Context, path string, params url
 				rt.heavyAdmissionRejected = err
 				rt.mu.Unlock()
 			}
-		}
-		if !isHeavyQueryQueueFull(err) {
-			// The caller's context ended while the call waited for its slot: the same error, marked as a wait.
-			err = &admissionWaitError{err: err}
 		}
 		return nil, err
 	}

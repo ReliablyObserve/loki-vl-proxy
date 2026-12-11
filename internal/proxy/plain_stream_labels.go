@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/lokierr"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translate"
 )
 
@@ -379,8 +380,9 @@ func streamLabelNamesRefreshReason(err error) string {
 	var waited *admissionWaitError
 	var status *upstreamStatusError
 	var netErr net.Error
+	typed, _ := lokierr.As(err)
 	switch {
-	case isHeavyQueryQueueFull(err):
+	case typed != nil && typed.Kind() == lokierr.KindQueueFull:
 		return "admission_queue_full"
 	case errors.As(err, &waited):
 		return "admission_wait"

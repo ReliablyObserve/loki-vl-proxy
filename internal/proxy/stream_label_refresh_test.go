@@ -295,7 +295,7 @@ func TestStreamLabelNamesRefreshReason(t *testing.T) {
 		err  error
 		want string
 	}{
-		{&heavyQueryQueueFullError{maxConcurrent: 1, queueWait: time.Second}, "admission_queue_full"},
+		{(&heavyQueryLimiter{capacity: 1, queueWait: time.Second}).queueFull(), "admission_queue_full"},
 		{&admissionWaitError{err: context.DeadlineExceeded}, "admission_wait"},
 		{&admissionWaitError{err: context.Canceled}, "admission_wait"},
 		{errBreakerOpen, "breaker_open"},
