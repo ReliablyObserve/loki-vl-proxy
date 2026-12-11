@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The query translation, the delete filter and the lowering shadow name the tenant's stream labels through
+  `internal/translate` (`WithStreamLabels`, `LabelTranslateFunc`) instead of the string translator's aliases of them,
+  and the tests and benchmarks that build such a label function import it from there too. No answer, request or cache
+  key changes.
+
 ### Fixed
 
 - `min_over_time`, `max_over_time`, `first_over_time` and `last_over_time` of an unwrapped label without a conversion now answer Loki's last digits on every route. Affected were a `by` clause at a step of the range or longer (`min_over_time({...} | logfmt | unwrap v [1m]) by (pod)`), an instant query, `first_over_time` and `last_over_time` on any window, a vector aggregation over them (`max by (pod) (min_over_time(...))`, `min(min_over_time(...))`) and the same aggregation at a step shorter than the range. These reads took VictoriaLogs' minimum, maximum or picked row of the value its math pipe converted, which can be one unit in the last place off for a value of 17 significant digits (`0.42857142857142855` was written `0.4285714285714286`). They now keep the picked row with the value's text, and the proxy parses that text and writes the number as Loki does (`5.0` as `5`, `-0` as `0`). Two values that VictoriaLogs reads as the same number may still answer either text. `sum_over_time` still reads the converted values.

@@ -19,6 +19,7 @@ import (
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/querycorpus"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/querycorpus/plancorpus"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/physical"
+	translatepkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/translate"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translator"
 )
 
@@ -60,7 +61,7 @@ func planCorpus(t *testing.T) []string {
 // planProfile is one way the proxy translates a query: the options that change what the translator writes.
 type planProfile struct {
 	name     string
-	labelFn  translator.LabelTranslateFunc
+	labelFn  translatepkg.LabelTranslateFunc
 	stream   map[string]bool
 	caps     logsql.Capabilities
 	keepLine bool
@@ -72,7 +73,7 @@ type planProfile struct {
 func planProfiles() []planProfile {
 	identity := func(s string) string { return s }
 	underscores := proxy.NewLabelTranslator(proxy.LabelStyleUnderscores, nil).ToVL
-	streamLabels := translator.WithStreamLabels(underscores, []string{"app", "namespace", "service_name", "env", "cluster", "pod"})
+	streamLabels := translatepkg.WithStreamLabels(underscores, []string{"app", "namespace", "service_name", "env", "cluster", "pod"})
 	fields := map[string]bool{"app": true, "namespace": true, "env": true, "service_name": true, "cluster": true, "job": true, "level": true, "container": true, "pod": true}
 	v54, v49 := logsql.CapabilitiesFor("v1.54.0"), logsql.CapabilitiesFor("v1.49.0")
 	noScan := v54
