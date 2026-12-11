@@ -1,0 +1,84 @@
+id: quality/mixed-explicit-order-guard-cost
+title: The explicit JSON-then-logfmt grouped count does not pay for guards its parser order does not need
+pending: true
+proves:
+  - parser-json
+  - parser-logfmt
+  - loki_api_v1_query_range
+consumer: explore
+why: |
+  `sum by (user_id) (count_over_time({app="api-gateway",env="production"} | json user_id="[\"user_id\"]" | logfmt | drop __error__, __error_details__ | user_id!="" [5m]))`
+  (bench/ab shapes.json set mixed-parser-metrics, "explicit JSON then logfmt
+  grouped count") answered its 6h cold request in 2.84-3.99x Loki's time on
+  every daily run from 2026-12-02 to 2026-12-11 (0.562 s against 0.141 s on
+  2026-12-11, six VictoriaLogs calls). Almost all of it is the one native
+  count (`stats_query_range`) over the window's rows, and most of that is
+  VictoriaLogs evaluating the row class's guards on every row. Measured with
+  VictoriaLogs v1.54.0 run in process on the A/B generator's api-gateway rows
+  (315,000 rows in 6h, step 10 s), VictoriaLogs CPU per request:
+  - the certified explicit count as the base sends it: 4.33 s;
+  - without the printable-ASCII message grammar: 2.88 s;
+  - without the JSON hazard guard: 3.33-3.39 s;
+  - without both: 1.94 s; the prepare pipes alone: 1.25-1.33 s.
+  Two of those guards are not needed by the explicit order:
+  - The JSON hazard guard (NaN, Inf, a leading + or ., an exponent without
+    digits) protects the bare order, whose full JSON parse rejects such a
+    value where VictoriaLogs reads a number. Loki's explicit parser reads the
+    value at the named path and steps over every other value without reading
+    its type, so those values elsewhere in the line change nothing in Loki,
+    and the target itself is held to a quoted categorical string.
+  - The printable-ASCII grammar bounds the packed envelope at two bytes per
+    character and keeps ' < = \ out. For the explicit order the certified
+    count now holds the message to an object (`^\{` and `\}$`) without
+    ' < = \ or a control character, and bounds the envelope at four bytes per
+    character (UTF-8 is copied as it is by pack_json; the length guard counts
+    characters). The message and stream lengths that bound it are read beside
+    the field-name listing, so a window the fixed bounds certify takes no step
+    in series before the scan; a window whose lengths do not fit four bytes per
+    character keeps the grammar.
+  The bare order keeps both guards. With them gone the explicit count costs
+  VictoriaLogs 2.13 s of CPU (-51%); in process the cold 6h request went from
+  1.42 s to 0.90 s (p50 of nine true-cold rounds, both builds restarted per
+  round, same VictoriaLogs). The remaining cost is the prepare pipes (copy,
+  replace, the sentinel splice and the one unpack) and the serial calls, which
+  this change does not touch.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'sum by (user_id) (count_over_time({app="api-gateway",env="production"} | json user_id="[\"user_id\"]" | logfmt | drop __error__, __error_details__ | user_id!="" [5m]))'
+    start: now-6h
+    end: now
+    step: "10"
+  headers:
+    X-Scope-OrgID: "0"
+  precondition: |
+    The log generator's api-gateway JSON lines (bench/ab stack seed).
+  verify:
+    met_by: stack
+    evidence: "bench/ab/shapes.json set mixed-parser-metrics shape 'explicit JSON then logfmt grouped count' (case_id mixed_parser_explicit_group) measures this request at 1h, 6h and 24h, cold and warm."
+compare:
+  mode: exact
+  fields: [status, series_labels, values]
+  expect: |
+    HTTP 200 with Loki's series and values, unchanged from the base; the
+    native count sends neither the hazard guard nor the printable-ASCII
+    grammar for a window whose bounds fit the object form.
+gap:
+  status: open
+  impact: explore-visible
+  visual: none
+  visual_reason: 'a latency change: every answer and every panel is the base''s'
+  effort: M
+  area: 'internal/proxy/ordered_json_mixed_class.go newMixedJSONRowClassGuards; internal/proxy/ordered_json_mixed_fieldset.go certifiedFor, mixedCertExplicitMessageGuards; internal/proxy/ordered_json_mixed_stats.go collectMixedStatsWithClass, mixedClassCertificate'
+  loki: 'one pass of the explicit JSON parser and logfmt per line'
+  proxy: 'the native count evaluates the row class on every row of the window; the guards the explicit order does not need are gone, the prepare pipes and the serial listing, scan and re-listing stay'
+  planned_test: 'proxy TestOrderedMixedStatsExplicitHazardRowsMatchRecordedLoki (recorded Loki engine answers, VictoriaLogs v1.49.0 and v1.54.0 recorded and replayed), TestMixedJSONRowClassExplicitOrderDropsTheKeyTextAndHazardGuards, TestMixedJSONRowClassExplicitCertifiedMessageGuards, TestOrderedMixedCertificateMemoLifecycle, TestOrderedMixedStatsCertifiedClassMatchesFullClass (LVP_RUN_ORACLES=1), BenchmarkMixedJSONRowClassCertifiedQuery; bench/ab set mixed-parser-metrics'
+  clusters: []
+perf:
+  max_ratio: 2.0
+  target_ratio: 1.0
+  modes: [cold, warm, refresh]
+  locked: false
+  locked_since: null
+  effort_exception: null

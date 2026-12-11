@@ -367,6 +367,10 @@
     "quality/metadata-bounded-staleness | gap:owner-kept",
     "quality/metrics-duration-buckets-and-endpoint-label | compare:exact",
     "quality/metrics-duration-buckets-and-endpoint-label | gap:fixed",
+    "quality/mixed-explicit-order-guard-cost | compare:exact",
+    "quality/mixed-explicit-order-guard-cost | gap:open",
+    "quality/mixed-explicit-order-guard-cost | perf",
+    "quality/mixed-explicit-order-guard-cost | query",
     "quality/numeric-filter-unpack-projection | compare:exact",
     "quality/numeric-filter-unpack-projection | gap:fixed",
     "quality/numeric-filter-unpack-projection | perf",
@@ -2827,8 +2831,12 @@
     "internal/proxy/ordered_json_metric_test.go | semantics/two-parsers-keep-one",
     "internal/proxy/ordered_json_mixed_cert_memo_test.go | semantics/two-parsers-keep-one",
     "internal/proxy/ordered_json_mixed_certificate_oracle_test.go | semantics/two-parsers-keep-one",
+    "internal/proxy/ordered_json_mixed_class_bench_test.go | quality/mixed-explicit-order-guard-cost",
     "internal/proxy/ordered_json_mixed_class_oracle_test.go | semantics/two-parsers-keep-one",
+    "internal/proxy/ordered_json_mixed_class_test.go | quality/mixed-explicit-order-guard-cost",
     "internal/proxy/ordered_json_mixed_class_test.go | semantics/two-parsers-keep-one",
+    "internal/proxy/ordered_json_mixed_explicit_hazard_test.go | quality/mixed-explicit-order-guard-cost",
+    "internal/proxy/ordered_json_mixed_explicit_hazard_test.go | semantics/two-parsers-keep-one",
     "internal/proxy/ordered_json_mixed_keys_oracle_test.go | semantics/two-parsers-keep-one",
     "internal/proxy/ordered_json_mixed_keys_test.go | semantics/two-parsers-keep-one",
     "internal/proxy/ordered_json_mixed_shape_oracle_test.go | semantics/two-parsers-keep-one",
@@ -4639,12 +4647,12 @@
       "any": 61,
       "api": 131,
       "drilldown": 81,
-      "explore": 331,
+      "explore": 332,
       "grafana-datasource": 4,
       "operator": 18
     },
     "claiming_tests": {
-      "go": 1134,
+      "go": 1136,
       "playwright": 3
     },
     "page_kinds": {
@@ -4663,10 +4671,10 @@
       "pipeline_error": 7,
       "ranked_values": 2
     },
-    "shape_covers_distinct": 147,
+    "shape_covers_distinct": 148,
     "shapes_path_only": 10,
     "unwired_items": 164,
-    "wired_items": 612
+    "wired_items": 613
   },
   "gates": [
     "A/B shape selection",
