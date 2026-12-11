@@ -512,11 +512,12 @@ func (p *Proxy) startJSONParserErrorCheck(w http.ResponseWriter, r *http.Request
 // known before the metric's read answers, and that read is stopped: Loki stops at its first failing sample. Otherwise
 // the read's answer serves the lookup of the same span. It is one lookup of the request's budget, on a range of at
 // least -backend-heavy-query-min-range, whose metric read costs far more than one window's oldest row. It is sent
-// after jsonEarlyOldestDelay, so a stats read the proxy answers from its caches decides first and it is never sent.
+// after jsonEarlyOldestDelay, so a stats read the proxy answers from its caches decides first and it is never sent;
+// at once when the same request (query and tenant) failed with a JSON parser error lately (jsonRecentKey).
 func (c *unwrapCheck) startJSONEarlyOldest(ctx context.Context, p *Proxy) {
 	j := c.json
 	ctx, cancel := context.WithCancel(ctx)
-	timer := time.AfterFunc(jsonEarlyOldestDelay, func() {
+	timer := time.AfterFunc(c.jsonEarlyDelay(ctx, p), func() {
 		if int64(j.lookups.Add(1)) > j.Value(limitspec.JSONErrorLookups) { // -json-error-check-max-lookups
 			return
 		}
@@ -551,6 +552,21 @@ func (c *unwrapCheck) startJSONEarlyOldest(ctx context.Context, p *Proxy) {
 		timer.Stop()
 		cancel()
 	}
+}
+
+// jsonEarlyDelay is how long the early read waits for the metric's read: jsonEarlyOldestDelay, or nothing when the
+// same request (query and tenant) failed with a JSON parser error lately, as its first window likely fails again.
+func (c *unwrapCheck) jsonEarlyDelay(ctx context.Context, p *Proxy) time.Duration {
+	if p.unwrapRecentErrors.seen(c.jsonRecentKey(ctx, p)) {
+		return 0
+	}
+	return jsonEarlyOldestDelay
+}
+
+// jsonRecentKey names the request's query and tenant in the recent-error set (unwrapRecentErrors) for a JSON parser
+// error the check decided on a request with an early read: the next such request sends that read at once.
+func (c *unwrapCheck) jsonRecentKey(ctx context.Context, p *Proxy) string {
+	return p.contextScopeFingerprint(ctx) + "\x00" + c.query + "\x00\x00json"
 }
 
 // errCheckDecided is the cause of a request's context the check cancelled once it decided the request's answer (Loki's

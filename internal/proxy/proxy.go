@@ -1148,7 +1148,7 @@ type Proxy struct {
 	planClock                             func() time.Time
 	planValidationHook                    func()
 	backendHeavyQueryMinRange             time.Duration
-	unwrapRecentErrors                    unwrapRecent  // queries that met an unwrap conversion error lately
+	unwrapRecentErrors                    unwrapRecent  // queries that met an unwrap conversion or JSON parser error lately
 	statsQueryRangeInterQueryDelay        time.Duration // min pause between consecutive individual VL stats calls
 	drilldownCoalescer                    *DrilldownBurstCoalescer
 	tailAllowedOrigins                    map[string]struct{}

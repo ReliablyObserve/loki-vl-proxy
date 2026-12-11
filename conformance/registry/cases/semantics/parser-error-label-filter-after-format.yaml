@@ -37,9 +37,9 @@ why: |
   the oldest failing row of its span's first window (row_min of _time, no sort of the span's rows): when the stages
   keep it, it is the earliest kept row and decides (the lookup page of that one instant then picks among the failing
   rows of other streams sharing it, as a lookup did; a raw row's mark, one instant, is read by that page alone). On a range of at least -backend-heavy-query-min-range that read
-  runs beside the metric's stats read (sent once the stats read has not answered for 25 ms, stopped once that read
-  answers), and a kept row answers Loki's 400 at once and stops the stats read, as Loki
-  stops at its first failing sample. When the stages drop that row, one read that stops past
+  runs beside the metric's stats read (sent once the stats read has not answered for 25 ms, at once when the same
+  query of the same tenant failed so lately, stopped once that read answers), and a kept row answers Loki's 400 at
+  once, then stops the stats read, as Loki stops at its first failing sample; that 400 is held by the error cache. When the stages drop that row, one read that stops past
   -json-error-check-census-rows counts the span's lines cut inside their object first: past the bound the census
   cannot decide (semantics/parser-error-tail-past-census-bound, open) and the request answers as before the census
   without any page or census read. A full lookup page

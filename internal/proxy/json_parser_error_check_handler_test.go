@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -758,9 +759,13 @@ func TestJSONEarlyOldestErrorIsHeld(t *testing.T) {
 		h.ServeHTTP(rec, req)
 		return rec
 	}
+	began := time.Now()
 	first := send()
 	if first.Code != http.StatusBadRequest {
 		t.Fatalf("status %d, want 400: %s", first.Code, first.Body.String())
+	}
+	if took := time.Since(began); took > 3*time.Second {
+		t.Errorf("answered in %v: the stats read was waited for", took)
 	}
 	before, _ := fake.snapshot()
 	again := send()
@@ -770,6 +775,42 @@ func TestJSONEarlyOldestErrorIsHeld(t *testing.T) {
 	}
 	if len(after) != len(before) {
 		t.Errorf("the repeat read VictoriaLogs: %q", after[len(before):])
+	}
+}
+
+// A request whose check decided a JSON parser error makes the next request of the same query and tenant send its
+// early read at once; another query or tenant still waits jsonEarlyOldestDelay.
+func TestJSONEarlyOldestAtOnceAfterARecentError(t *testing.T) {
+	at := time.Unix(1700000000, 0)
+	start := at.Add(30 * time.Second)
+	const query = `sort(rate({app="pay"} | json [1m]))`
+	fake := &jsonMarkFakeVL{at: at, line: "plain text line"}
+	p, h := newFlightProxy(t, slowStatsJSONMarkFakeVL(t, fake, true), nil)
+	p.backendHeavyQueryMinRange = 6 * time.Hour
+	delay := func(q, tenant string) time.Duration {
+		ctx := context.WithValue(context.Background(), orgIDKey, tenant)
+		c := &unwrapCheck{query: q}
+		return c.jsonEarlyDelay(ctx, p)
+	}
+	if d := delay(query, "team-a"); d != jsonEarlyOldestDelay {
+		t.Fatalf("delay before an error %v", d)
+	}
+	v := url.Values{"query": {query}, "start": {strconv.FormatInt(start.UnixNano(), 10)}, "end": {strconv.FormatInt(start.Add(7*time.Hour).UnixNano(), 10)}, "step": {"60"}}
+	req := httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range?"+v.Encode(), nil)
+	req.Header.Set("X-Scope-OrgID", "team-a")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status %d, want 400: %s", rec.Code, rec.Body.String())
+	}
+	if d := delay(query, "team-a"); d != 0 {
+		t.Errorf("delay after the error %v, want 0", d)
+	}
+	if d := delay(`sort(rate({app="web"} | json [1m]))`, "team-a"); d != jsonEarlyOldestDelay {
+		t.Errorf("another query's delay %v", d)
+	}
+	if d := delay(query, "team-b"); d != jsonEarlyOldestDelay {
+		t.Errorf("another tenant's delay %v", d)
 	}
 }
 
