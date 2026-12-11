@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/cache"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/testutil/vlemu"
 )
 
@@ -247,4 +248,78 @@ func TestVectorAggregationFoldStreamMatchesBufferedOnRandomWindows(t *testing.T)
 		t.Fatal("no random answer passed the bound")
 	}
 	t.Logf("%d of 24 answers streamed", streamed)
+}
+
+// A folded answer under the bound is kept as before: the same request again reads nothing from VictoriaLogs (the
+// arming the chunk writer now does changes no cached answer). One past the bound streams and is not kept, as no
+// streamed answer is: the request again reads VictoriaLogs and answers the same bytes.
+//
+// conformance: semantics/max-by-unwrap-range-missing-points
+func TestVectorAggregationFoldRepeatReads(t *testing.T) {
+	rows := foldStreamRows()
+	for _, c := range []struct {
+		name, query string
+		step        int
+		kept        bool
+	}{
+		{"max by min, under the bound", "max by (route) (min_over_time(" + foldStreamSel + " | unwrap v [1m]))", 15, true},
+		{"sum without, under the bound", "sum without (env) (max_over_time(" + foldStreamSel + " | unwrap v [1m]))", 15, true},
+		{"max by two levels, under the bound", "max by (env) (max by (route, env) (min_over_time(" + foldStreamSel + " | unwrap v [1m])))", 15, true},
+		{"max by min, past the bound", "max by (route) (min_over_time(" + foldStreamSel + " | unwrap v [1m]))", 1, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			emu := &vlemu.Emulator{T: t, Rows: rows, Field: "v", Version: "v1.54.0"}
+			backend := httptest.NewServer(emu.Handler())
+			defer backend.Close()
+			cfg := Config{LabelStyle: LabelStyleUnderscores, MetadataFieldMode: MetadataFieldModeTranslated}
+			cfg.BackendURL, cfg.LogLevel, cfg.BackendMinVersion, cfg.BackendVersionCheckTimeout = backend.URL, "error", "v1.49.0", time.Second
+			cfg.StreamedAnswerWriteTimeout = 60 * time.Second
+			cfg.ExecutionLimits.BackendMaxBufferedResponseBytes = foldStreamBound
+			cfg.Cache = cache.New(time.Minute, 10000)
+			defer cfg.Cache.Close()
+			p, err := New(cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer closeTestProxy(p)
+			if err := p.ValidateBackendVersionCompatibility(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			mux := http.NewServeMux()
+			p.RegisterRoutes(mux)
+			front := httptest.NewServer(mux)
+			defer front.Close()
+			form := url.Values{"query": {c.query}, "start": {strconv.FormatInt(foldStreamStart*int64(time.Second), 10)},
+				"end": {strconv.FormatInt((foldStreamStart+foldStreamSpan)*int64(time.Second), 10)}, "step": {strconv.Itoa(c.step)}}
+			ask := func() ([]byte, int) {
+				emu.Mu.Lock()
+				from := len(emu.Calls)
+				emu.Mu.Unlock()
+				req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, front.URL+"/loki/api/v1/query_range?"+form.Encode(), nil)
+				req.Header.Set("X-Scope-OrgID", "0")
+				resp, err := front.Client().Do(req)
+				if err != nil {
+					t.Fatal(err)
+				}
+				body, _ := io.ReadAll(resp.Body)
+				_ = resp.Body.Close()
+				if resp.StatusCode != http.StatusOK || resp.Header.Get(stepAdjustedHeader) != "" {
+					t.Fatalf("%d, step adjusted %q: %.300s", resp.StatusCode, resp.Header.Get(stepAdjustedHeader), body)
+				}
+				p.statsExtentStores.wait()
+				return body, knownDiffReads(emu, from)
+			}
+			first, cold := ask()
+			second, again := ask()
+			if cold == 0 || !foldStreamSameAnswer(second, first) {
+				t.Fatalf("cold reads %d; the repeat answered differently", cold)
+			}
+			if over := len(first) > foldStreamBound; over == c.kept {
+				t.Fatalf("answer of %d bytes, bound %d: the row expects kept=%v", len(first), foldStreamBound, c.kept)
+			}
+			if c.kept && again != 0 || !c.kept && again == 0 {
+				t.Fatalf("repeat read VictoriaLogs %d times (cold %d); kept=%v", again, cold, c.kept)
+			}
+		})
+	}
 }
