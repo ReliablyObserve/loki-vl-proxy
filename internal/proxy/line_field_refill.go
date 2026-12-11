@@ -122,6 +122,20 @@ func (p *Proxy) refillLineFieldRows(ctx context.Context, first io.Reader, params
 	}
 }
 
+// filledLineFieldPage ends filterLineFieldPage once the limit is filled:
+// refillLineFieldRows reads no further page, so the rest of an over-fetched
+// page (refillFirstPageLimit) is read without decoding. A counting reader
+// still sees every row and the connection is reused.
+func filledLineFieldPage(page io.Reader, read, kept, badRows int, oldest, newest time.Time) (int, int, time.Time, time.Time, map[string]struct{}, error) {
+	if badRows > 0 {
+		return 0, 0, time.Time{}, time.Time{}, nil, errVLBodyNotJSON
+	}
+	if _, err := io.Copy(io.Discard, page); err != nil {
+		return 0, 0, time.Time{}, time.Time{}, nil, err
+	}
+	return read, kept, oldest, newest, nil, nil
+}
+
 // vlNanoTimeLayout writes a VictoriaLogs time bound with all nine
 // fractional digits, so the bound is not rounded to a coarser precision.
 const vlNanoTimeLayout = "2006-01-02T15:04:05.000000000Z"
@@ -206,14 +220,8 @@ func (p *Proxy) filterLineFieldPage(page io.Reader, seen map[string]struct{}, bo
 		out.Write(line)
 		out.WriteByte('\n')
 		kept++
-		if kept >= want && badRows == 0 {
-			// The limit is filled and refillLineFieldRows stops here: the rest
-			// of an over-fetched page is read without decoding, so a counting
-			// reader still sees every row and the connection is reused.
-			if _, err = io.Copy(io.Discard, page); err != nil {
-				return 0, 0, time.Time{}, time.Time{}, nil, err
-			}
-			return read, kept, oldest, newest, nil, nil
+		if kept >= want {
+			return filledLineFieldPage(page, read, kept, badRows, oldest, newest)
 		}
 	}
 	if err = scanner.Err(); err != nil {
