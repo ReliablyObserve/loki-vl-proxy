@@ -14,7 +14,8 @@ why: |
   proxy answered no level and kept no line (Loki 3.7.10, VictoriaLogs v1.49.0 and v1.54.0, 2026-12-05).
 
   The proxy now tells the two apart by the row: when the row stores a field that is no key of its line (not an
-  internal field, a stream field, the level fields or a name the query's stages write), the pipeline stored the
+  internal field, a stream field, the level fields, a name the query's stages write or a reserved double-underscore
+  name such as the proxy's own scratch fields), the pipeline stored the
   record's attributes beside the line, and the stored level is the record's structured metadata
   (storesFieldsBesideLine). A row whose every stored field is a key of its line (the level copied alone, or with the
   other keys) keeps the earlier reading. The rule reads the row only; a row that holds both a level copied from the

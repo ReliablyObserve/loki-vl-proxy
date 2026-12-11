@@ -65,10 +65,12 @@ func (e *lineFieldExposure) besideLineDecided(line []byte) (decided, beside bool
 }
 
 // storedBesideLine reports a stored field name that is no key of the line:
-// not internal, a stream field, the level fields or a name the query's
-// stages write (e.names).
+// not internal, a stream field, the level fields, a name the query's stages
+// write (e.names) or a reserved double-underscore name (the proxy's own
+// scratch fields, such as the window phase of a range metric's read, and the
+// parse error fields), which no record stores as its metadata.
 func (e *lineFieldExposure) storedBesideLine(line []byte, name string, stream map[string]string) bool {
-	if name == "" || name == "level" || name == detectedLevelLabel || isVLInternalField(name) || e.names.has(name) {
+	if name == "" || name == "level" || name == detectedLevelLabel || strings.HasPrefix(name, "__") || isVLInternalField(name) || e.names.has(name) {
 		return false
 	}
 	if _, onStream := stream[name]; onStream {

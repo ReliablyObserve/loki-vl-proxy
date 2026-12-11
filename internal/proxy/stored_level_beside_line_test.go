@@ -117,6 +117,7 @@ func TestStoresFieldsBesideLine(t *testing.T) {
 	}{
 		{[]string{"_time", "_msg", "_stream", "app", "level", "detected_level", "msg"}, false},
 		{[]string{"obj.a", "o.k"}, false},
+		{[]string{"__lvp_window_phase", "__error__", "__lxsv_app"}, false},
 		{[]string{"msg", "attr.itemID"}, true},
 		{[]string{"code.line.number"}, true},
 		{[]string{"attr"}, true},
@@ -251,6 +252,8 @@ func TestHidesMetricRowLevel(t *testing.T) {
 		want                 bool
 	}{
 		{``, "warn", `{app="a"}`, true},
+		// The window phase the proxy's own range-metric read adds is no field of the record.
+		{`,"__lvp_window_phase":"22708499968"`, "warn", `{app="a"}`, true},
 		{`,"attr.x":"1"`, "warn", `{app="a"}`, false},
 		{``, "warn", `{app="a",level="warn"}`, false},
 		{``, "", `{app="a"}`, false},
