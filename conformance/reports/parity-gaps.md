@@ -348,7 +348,7 @@ Last run: 2026-12-05T14:28:37Z on `80dba6e0`, window [1796474820, 1796478420].
 | `semantics/lower-bound-exclusive` — the raw-row range evaluator reads the window (t-range, t] for every range function (fixed) | #885 | 0 | 0 |
 | `semantics/marker-text-in-query-strings` — A string in a query that holds the proxy's post-processing marker text is matched as text | #1189 | 0 | 0 |
 | `semantics/matcher-keep-logfmt-filter-row-and-label-loss` — Matcher keep followed by keep-empty logfmt and a label filter loses a parsed label and a retained line (fixed) | #1776 | 0 | 0 |
-| `semantics/max-by-unwrap-range-missing-points` — A vector aggregation over min_over_time of an unwrapped label answers every one of Loki's points on a 3h range at a 1 s step | #NNNN | 0 | 0 |
+| `semantics/max-by-unwrap-range-missing-points` — A vector aggregation over min_over_time of an unwrapped label answers every one of Loki's points on a 3h range at a 1 s step | #2161 | 0 | 0 |
 | `semantics/metric-answer-samples-loki-maximum` — A metric answer the proxy evaluates holds Loki's largest answer (500 series at 11,000 points) and is held to its samples bound alike on e... | #2099 | 0 | 0 |
 | `semantics/nested-aggregation-outer-by-native-routes` — A vector aggregation over another one keeps every level's own by on the native routes (fixed) | #746 | 0 | 0 |
 | `semantics/non-sum-vector-aggregation-unreduced` — max, min, count and avg over a range function are one series per group on query_range, like Loki (fixed) | #734 | 0 | 0 |

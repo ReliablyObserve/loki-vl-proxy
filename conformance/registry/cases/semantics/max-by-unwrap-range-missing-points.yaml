@@ -48,7 +48,7 @@ compare:
     missing.
 gap:
   status: fixed
-  fixed_by: "#NNNN"
+  fixed_by: "#2161"
   visual: none
   visual_reason: 'Grafana drew the series with gaps where points were missing; with every point present it draws them whole, as for Loki'
   impact: explore-visible
