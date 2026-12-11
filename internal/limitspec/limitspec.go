@@ -34,6 +34,10 @@ const (
 	JSONErrorMemoEntries
 	JSONErrorMemoBytes
 	JSONErrorMemoTextBytes
+	// JSONErrorCensusRows bounds the groups and rows one census of the JSON parser error check reads (-json-error-check-
+	// census-rows): the read that decides whether any failing line reaches the sample once a lookup page held none.
+	// Unlike the other bounds of the check it answers Loki's limit error: its answer is the request's status.
+	JSONErrorCensusRows
 	// MetadataSeriesReadRows bounds the rows one VictoriaLogs read that takes Loki's structured-metadata series identity
 	// may group (-structured-metadata-series-max-read-rows): a larger read is sent in slices, one that cannot be sliced
 	// answers Loki's limit error.
@@ -110,6 +114,7 @@ var specs = [Count]struct {
 	JSONErrorMemoEntries:   {"json_error_check_memo_max_entries", UnitEntries},
 	JSONErrorMemoBytes:     {"json_error_check_memo_max_bytes", UnitBytes},
 	JSONErrorMemoTextBytes: {"json_error_check_memo_max_text_bytes", UnitBytes},
+	JSONErrorCensusRows:    {"json_error_check_census_rows", UnitRows},
 	MetadataSeriesReadRows: {"structured_metadata_series_max_read_rows", UnitRows},
 	QuerySeries:            {"max_stats_query_series", UnitSeries},
 	TemplateFunctionBytes:  {"template_function_max_bytes", UnitBytes},

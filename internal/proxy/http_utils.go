@@ -556,6 +556,7 @@ func (p *Proxy) fail(w http.ResponseWriter, r *http.Request, err error) int {
 // writeFailure writes err in shape (unless err's message has a shape of its
 // own) and logs it; it returns the status written.
 func (p *Proxy) writeFailure(w http.ResponseWriter, ctx context.Context, err error, shape errorShape) int {
+	noteTemplatePrefixError(ctx, err)
 	var (
 		status int
 		text   string
@@ -597,6 +598,9 @@ func (p *Proxy) writeFailure(w http.ResponseWriter, ctx context.Context, err err
 // bound's flag (answeredLimitFlag). The error layer calls it as it writes the answer; the step layer calls it when it
 // answers a failure it held after all (answerHeldFailure), so every route that answers a limit failure counts it here.
 func (p *Proxy) noteFailureAnswered(ctx context.Context, status int, text string, err error, typed *lokierr.Error) {
+	if ctx != nil && errors.Is(context.Cause(ctx), errCheckDecided) {
+		return // the check decided the request's answer, then stopped the read this failure comes from
+	}
 	p.logRequestError(ctx, status, text, err, typed)
 	recordFlightFailure(ctx, err, status, typed)
 	if status == lokierr.StatusClientClosedRequest || status == http.StatusGatewayTimeout {

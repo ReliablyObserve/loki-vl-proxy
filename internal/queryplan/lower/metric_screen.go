@@ -500,6 +500,10 @@ func (s *metricScan) keyword(q, w string, j int) (done, ok bool) {
 	switch w {
 	case "topk", "bottomk", "sort", "sort_desc", "stddev", "stdvar", "vector", "bool", "line_format", "decolorize", "unpack":
 		return true, false
+	case "label_format":
+		// Its quoted strings are templates: one the lowering does not write as text (a function, a pipe) is left to
+		// the translator (translate.FormatTemplate), as the log screen leaves it.
+		s.template = true
 	case "regexp", "pattern":
 		// A parser written with no blank before its quoted expression (`|pattern"<_> <m>"`) is the one with the blank to
 		// Loki and the plan (semantics/translator-copies-unspaced-parser): the plan writes the spaced spelling's text.
