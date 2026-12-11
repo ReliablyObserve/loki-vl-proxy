@@ -136,6 +136,7 @@
       "JSONErrorCheckMemoMaxEntries": 4096,
       "JSONErrorCheckMemoMaxBytes": 16777216,
       "JSONErrorCheckMemoMaxTextBytes": 65536,
+      "JSONErrorCheckCensusRows": 1000,
       "InventoryCountBudget": 2000000000,
       "InventoryCountSlowFor": 300000000000
     },

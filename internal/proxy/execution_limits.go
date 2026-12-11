@@ -49,6 +49,7 @@ const (
 	DefaultJSONErrorCheckMemoMaxEntries   = 4096     // -json-error-check-memo-max-entries
 	DefaultJSONErrorCheckMemoMaxBytes     = 16777216 // -json-error-check-memo-max-bytes
 	DefaultJSONErrorCheckMemoMaxTextBytes = 65536    // -json-error-check-memo-max-text-bytes
+	DefaultJSONErrorCheckCensusRows       = 1000     // -json-error-check-census-rows
 	// DefaultLabelValuesMaxResponseBytes matches the per-response budget of
 	// -backend-max-buffered-response-bytes: 16x Loki's default gRPC message
 	// limit (4 MiB), about 1.4 million values of a high-churn pod label.
@@ -115,6 +116,7 @@ type executionLimits struct {
 	JSONErrorCheckMemoMaxEntries   int
 	JSONErrorCheckMemoMaxBytes     int
 	JSONErrorCheckMemoMaxTextBytes int
+	JSONErrorCheckCensusRows       int
 	// MetadataSeriesReadRows is -structured-metadata-series-max-read-rows: 0 sends every read whole.
 	MetadataSeriesReadRows int
 	// TemplateFunctionBytes is -template-function-max-bytes.
@@ -170,6 +172,7 @@ type ExecutionLimitsConfig struct {
 	JSONErrorCheckMemoMaxEntries   int
 	JSONErrorCheckMemoMaxBytes     int
 	JSONErrorCheckMemoMaxTextBytes int
+	JSONErrorCheckCensusRows       int
 	// InventoryCountBudget and InventoryCountSlowFor: 0 selects the default, a negative value turns it off.
 	InventoryCountBudget  time.Duration
 	InventoryCountSlowFor time.Duration
@@ -211,6 +214,7 @@ func defaultExecutionLimits() executionLimits {
 		JSONErrorCheckMemoMaxEntries:   DefaultJSONErrorCheckMemoMaxEntries,
 		JSONErrorCheckMemoMaxBytes:     DefaultJSONErrorCheckMemoMaxBytes,
 		JSONErrorCheckMemoMaxTextBytes: DefaultJSONErrorCheckMemoMaxTextBytes,
+		JSONErrorCheckCensusRows:       DefaultJSONErrorCheckCensusRows,
 		MetadataSeriesReadRows:         defaultSeriesMetadataMaxReadRows,
 		TemplateFunctionBytes:          DefaultTemplateFunctionMaxBytes,
 		TemplateRegexpWork:             DefaultTemplateRegexpMaxWork,
@@ -260,6 +264,7 @@ func resolveExecutionLimits(cfg ExecutionLimitsConfig) executionLimits {
 	set(&limits.JSONErrorCheckMemoMaxEntries, cfg.JSONErrorCheckMemoMaxEntries)
 	set(&limits.JSONErrorCheckMemoMaxBytes, cfg.JSONErrorCheckMemoMaxBytes)
 	set(&limits.JSONErrorCheckMemoMaxTextBytes, cfg.JSONErrorCheckMemoMaxTextBytes)
+	set(&limits.JSONErrorCheckCensusRows, cfg.JSONErrorCheckCensusRows)
 	set(&limits.SeriesResponseBytes, cfg.SeriesMaxResponseBytes)
 	// Unset, the node and depth limits are the query length limit in effect: a query is at most that many bytes and
 	// has at most as many nodes and levels as bytes (logql.Complexity), so the derived limits never refuse a query.

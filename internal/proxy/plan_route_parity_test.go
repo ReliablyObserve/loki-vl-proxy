@@ -236,6 +236,10 @@ func newRouteProxy(t *testing.T, stub *routeStub, compat bool) (*Proxy, *http.Se
 		t.Fatal(err)
 	}
 	p.client.Transport = &vlCallCounter{inner: stub, host: p.backend.Host}
+	// The early oldest-row read of a heavy JSON metric request (startJSONEarlyOldest) waits jsonEarlyOldestDelay for
+	// the stats read, so whether it is sent depends on the runner's speed: its timer never fires here, as on a run
+	// whose stats reads answer within the delay, which the digests were recorded with.
+	p.jsonEarlyTimer = func(time.Duration, func()) func() bool { return func() bool { return true } }
 	mux := http.NewServeMux()
 	p.RegisterRoutes(mux)
 	return p, mux

@@ -308,6 +308,7 @@ func limitspecIDName(id limitspec.ID) string {
 		limitspec.JSONErrorMemoEntries:   "JSONErrorMemoEntries",
 		limitspec.JSONErrorMemoBytes:     "JSONErrorMemoBytes",
 		limitspec.JSONErrorMemoTextBytes: "JSONErrorMemoTextBytes",
+		limitspec.JSONErrorCensusRows:    "JSONErrorCensusRows",
 		limitspec.MetadataSeriesReadRows: "MetadataSeriesReadRows",
 		limitspec.QuerySeries:            "QuerySeries",
 		limitspec.TemplateFunctionBytes:  "TemplateFunctionBytes",
