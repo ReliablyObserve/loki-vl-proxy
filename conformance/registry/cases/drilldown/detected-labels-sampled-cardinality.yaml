@@ -30,9 +30,11 @@ why: |
   window's last 5 minutes, so a service quiet for 5 minutes lost its labels.
   On VictoriaLogs v1.51+ (the coalesce pipe), the stream labels are now
   counted instead of listed:
-  the label names come from the metadata inventory (stream_field_names over
-  sealed buckets kept in the shared read cache) and every label's cardinality
-  from one stats call, `stats count_uniq(label) ...` over the window, with
+  the label names come from the metadata inventory's memory (the
+  stream_field_names buckets /labels kept in the shared read cache, no
+  VictoriaLogs call; a window the inventory does not hold keeps the listing,
+  which is one call, so the names never cost a call) and every label's
+  cardinality from one stats call, `stats count_uniq(label) ...` over the window, with
   service_name derived per row from the stream label sources in
   deriveServiceName's order. count_uniq counts a label's distinct non-empty
   values (verified on VictoriaLogs v1.49.0 and v1.54.0), the number the

@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translate"
@@ -17,10 +18,10 @@ import (
 const detectedLabelsDerivedServiceName = "lvp_detected_service_name"
 
 // detectLabelCardinalities answers /detected_labels from one count read: the
-// query's stream label names come from the metadata inventory
-// (fetchStreamFieldNamesCached: sealed buckets kept in the shared read cache,
-// so a moved window reads only its edges), and every label's cardinality from
-// one stats call, `stats count_uniq(label) ...`, over the window. count_uniq
+// query's stream label names come from the metadata inventory's memory
+// (streamFieldNamesFromMemory: the sealed buckets /labels kept in the shared
+// read cache, no VictoriaLogs call), and every label's cardinality from one
+// stats call, `stats count_uniq(label) ...`, over the window. count_uniq
 // counts a label's distinct non-empty values over the window's rows, which
 // are the values of the window's streams: the number the stream listing
 // (/select/logsql/streams) gave, without the listing. VictoriaLogs answers
@@ -39,8 +40,9 @@ const detectedLabelsDerivedServiceName = "lvp_detected_service_name"
 // answer degraded, as the listing path does (keepAnswerNearNow).
 //
 // ok is false when the answer needs the listing path: VictoriaLogs before the
-// coalesce pipe, no stream label names, or two stored fields listed under one
-// label name.
+// coalesce pipe, no stream label names in memory (a cold window reads the
+// listing, one call, as before), or two stored fields listed under one label
+// name.
 func (p *Proxy) detectLabelCardinalities(ctx context.Context, query, start, end string, lineLimit int) ([]map[string]interface{}, bool, error) {
 	caps := p.logsqlCapabilities()
 	if !caps.PipeCoalesce || !p.supportsStreamMetadataEndpoints() {
@@ -59,9 +61,11 @@ func (p *Proxy) detectLabelCardinalities(ctx context.Context, query, start, end 
 		if end != "" {
 			params.Set("end", end)
 		}
-		names, err := p.fetchStreamFieldNamesCached(ctx, params)
-		if err != nil {
-			return nil, false, err
+		names, ok := p.streamFieldNamesFromMemory(ctx, params)
+		if !ok {
+			// The names would cost a VictoriaLogs call, and a listing of the
+			// window's streams is one call; the count read saves nothing then.
+			return nil, false, nil
 		}
 		if len(names) == 0 {
 			continue
@@ -76,6 +80,36 @@ func (p *Proxy) detectLabelCardinalities(ctx context.Context, query, start, end 
 		return formatDetectedLabelCardinalities(cardinality), true, nil
 	}
 	return nil, false, nil
+}
+
+// streamFieldNamesFromMemory is the window's stream label names from the
+// bucket entries of the metadata inventory in memory, as the names-only
+// /labels listing reads them (answerNamesFromMemory), without a VictoriaLogs
+// call and without starting background work. ok is false when the inventory
+// does not hold the window or the window is not one it buckets. A holding
+// bucket can list names the same UTC day holds outside the window: such a
+// label counts no value in the window and drops out of the answer.
+func (p *Proxy) streamFieldNamesFromMemory(ctx context.Context, params url.Values) ([]string, bool) {
+	const path = "/select/logsql/stream_field_names"
+	now := time.Now()
+	ctx = withNamesOnlyListing(ctx)
+	plan, ok := p.inventoryPlan(path, params, now)
+	if !ok {
+		return nil, false
+	}
+	base := p.inventoryKeyBase(ctx, path, params)
+	if _, oversize := p.inventoryListingMarker(ctx, base); oversize {
+		return nil, false
+	}
+	items, miss, _ := p.answerNamesFromMemory(path, base, plan, now)
+	if miss != "" {
+
+		return nil, false
+	}
+	p.observeInternalOperation(ctx, "metadata_inventory", "memory", time.Since(now))
+	names := listingValues(items)
+	p.labelsFor(ctx).LearnFieldAliases(names)
+	return names, true
 }
 
 // supplementDetectedLabelCounts adds the labels the listing path takes from

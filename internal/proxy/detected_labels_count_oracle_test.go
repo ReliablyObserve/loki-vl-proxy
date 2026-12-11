@@ -78,7 +78,7 @@ func TestDetectedLabelsCountReadMatchesTheListingOnVictoriaLogs(t *testing.T) {
 		fwd.ServeHTTP(w, r)
 	}))
 	defer counted.Close()
-	p, err := New(Config{BackendURL: counted.URL, Cache: cache.New(time.Minute, 10000), LogLevel: "error"})
+	p, err := New(Config{BackendURL: counted.URL, Cache: cache.New(time.Minute, 10000), LogLevel: "error", MetadataMaxStaleness: 10 * time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,6 +90,7 @@ func TestDetectedLabelsCountReadMatchesTheListingOnVictoriaLogs(t *testing.T) {
 		start := end.Add(-time.Duration(30+rng.Intn(6*60)) * time.Minute)
 		query := selectors[rng.Intn(len(selectors))]
 		s, e := strconv.FormatInt(start.UnixNano(), 10), strconv.FormatInt(end.UnixNano(), 10)
+		warmStreamNames(t, p, query, s, e)
 		before := stats.Load()
 		got, ok, err := p.detectLabelCardinalities(context.Background(), query, s, e, detectedFieldsSampleLimit)
 		if err != nil {
