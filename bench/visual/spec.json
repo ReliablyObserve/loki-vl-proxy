@@ -1432,6 +1432,24 @@
    ]
   },
   {
+   "id": "explore-stored-spelling-filter",
+   "kind": "explore",
+   "query": "sum by (detected_level) (count_over_time({service_name=\"checkout-svc\"} | trace_id=~\"[0-7].*\" [1m]))",
+   "covers": [
+    "semantics/underscore-label-filter-on-stored-dotted-field",
+    "loki_api_v1_query_range"
+   ]
+  },
+  {
+   "id": "explore-stored-spelling-filter-after-json",
+   "kind": "explore",
+   "query": "sum by (detected_level) (count_over_time({service_name=\"checkout-svc\"} | json | trace_id=~\"[0-7].*\" | drop __error__, __error_details__ [1m]))",
+   "covers": [
+    "semantics/underscore-label-filter-on-stored-dotted-field",
+    "loki_api_v1_query_range"
+   ]
+  },
+  {
    "id": "explore-unwrap-rate-sum",
    "kind": "explore",
    "query": "sum(rate({service_name=\"payment-service\"} | logfmt | unwrap amount [5m]))",
