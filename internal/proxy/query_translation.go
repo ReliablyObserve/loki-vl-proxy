@@ -644,7 +644,7 @@ func (p *Proxy) translateQueryOpts(ctx context.Context, logql string, keepLine b
 		if p.queryPlanLowering {
 			prof := p.loweringProfile(labelFn, streamFieldsMap, caps, keepLine)
 			prof = lt.withAliases(prof)
-			prof.StoredSpellings = lt != nil && lt.style == LabelStyleUnderscores
+			prof = lt.withStoredSpellings(prof)
 			// A root identity over a range longer than the step writes its series hash ahead of the gate.
 			prof.IdentityAhead = ahead
 			prof.RootIdentity = rootIdentity
