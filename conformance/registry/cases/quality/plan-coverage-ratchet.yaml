@@ -12,7 +12,8 @@ why: |
   reason), and a row whose handler answer differs from Loki's is listed in the delegated known-differences set: an
   open item, never a pass. The counts only move one way: rows compared and routed only rise; rows excluded,
   delegated, not on the plan, and rows that differ only fall. A new delegated row is allowed only for an open or
-  documented case, named in the pull request body. Every test that skips without LVP_RUN_ORACLES=1 is run by a
+  documented case, named in the pull request body ("Plan coverage growth:" line), and the required conformance job holds
+  every pull request's section to its base commit's. Every test that skips without LVP_RUN_ORACLES=1 is run by a
   workflow or listed local-only with its reason, and the list only shrinks.
 request:
   scope: test
@@ -30,6 +31,6 @@ gap:
   area: 'internal/querycorpus plan_loki_vl_metric_diff_test.go, plan_coverage_ratchet_test.go, oracle_tests_ci_test.go; conformance/registry/oracle-tests.json'
   loki: 'n/a (test coverage)'
   proxy: 'delegated metric rows were not compared with Loki; coverage counts could grow'
-  planned_test: 'TestPlanMatchesLokiOnMetricQueries, TestMetricCoverageDirections, TestMetricCoverageAgainstBase, TestOracleTestsRunInCIOrAreListed (internal/querycorpus)'
+  planned_test: 'TestPlanMatchesLokiOnMetricQueries, TestMetricCoverageDirections, TestMetricCoverageAgainstBase, TestOracleTestsRunInCIOrAreListed (internal/querycorpus); CI step "Plan coverage against the base commit" (conformance job) runs TestMetricCoverageAgainstBase against the base query-plan.json; scripts/ci/tests/test_check_local_proof_pr.py holds the growth-line parser'
   note: 'Planner/AST: test-only. The rows the handler answers differently from Loki are the delegated known-differences set; each class names its open case.'
   clusters: []

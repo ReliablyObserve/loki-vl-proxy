@@ -1,6 +1,7 @@
 import contextlib
 import io
 import os
+import re
 import unittest
 from unittest import mock
 
@@ -59,6 +60,113 @@ class ProblemTest(unittest.TestCase):
     def test_plain_heading_and_subsections_pass(self):
         text = "## Local proof\n\n### Load\n\n240 x 200\n"
         self.assertIsNone(gate.problem(text, TEMPLATE))
+
+
+class GrowthCaseTest(unittest.TestCase):
+    CASE = "semantics/delegated-metric-rows-differ-from-loki"
+
+    def test_no_line_is_no_growth(self):
+        for text in ("", "## Summary\n\n- a change\n", "Plan coverage growth", "plan coverage growth: a/b"):
+            with self.subTest(text=text):
+                self.assertEqual("", gate.growth_case(text))
+
+    def test_none_is_no_growth(self):
+        for value in ("none", "None", "none (the section only moves toward the plan)", "NONE.", "none: x"):
+            with self.subTest(value=value):
+                self.assertEqual("", gate.growth_case(f"Plan coverage growth: {value}\n"))
+
+    def test_a_case_id_is_returned(self):
+        for text in (
+            f"Plan coverage growth: {self.CASE}",
+            f"Plan coverage growth:{self.CASE}  ",
+            f"- Plan coverage growth: {self.CASE}",
+            f"## Summary\n\nPlan coverage growth: {self.CASE}\r\n\r\n## Local proof\n",
+            "Plan coverage growth: a/b",
+            "Plan coverage growth: a1/b_2-c/d3",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(text.split("growth:")[1].strip().splitlines()[0].strip(), gate.growth_case(text))
+
+    def test_anything_else_is_rejected(self):
+        for value in (
+            "x; rm -rf /", "$(id)", "`id`", "${{ secrets.X }}", "a/b c", "a/b\tc", "a/b;c", "a/b&&c", "a/b|c",
+            "a", "/a/b", "a/b/", "a//b", "A/b", "a/B", "-a/b", "a/-b", "a/b.yaml", "../a/b", "a/../b", "a/b\\c",
+            "'a/b'", '"a/b"', "`a/b`", "a/b, c/d", "a/b c/d", "a/\u0430b", "a/b\u200b", "a/b\x00", "a/b\rc",
+            "owner/x -run .", "n", "(none)", "",
+        ):
+            with self.subTest(value=value):
+                with self.assertRaises(gate.GrowthError):
+                    gate.growth_case(f"Plan coverage growth: {value}\n")
+
+    def test_a_case_that_starts_with_none_is_a_case(self):
+        self.assertEqual("nonesuch/x", gate.growth_case("Plan coverage growth: nonesuch/x"))
+
+    def test_two_lines_are_rejected(self):
+        for text in (
+            f"Plan coverage growth: {self.CASE}\nPlan coverage growth: {self.CASE}",
+            f"Plan coverage growth: none\nPlan coverage growth: {self.CASE}",
+            "Plan coverage growth: none\n\n- Plan coverage growth: none",
+        ):
+            with self.subTest(text=text):
+                with self.assertRaises(gate.GrowthError):
+                    gate.growth_case(text)
+
+    def test_comments_and_fences_do_not_count(self):
+        self.assertEqual("", gate.growth_case("<!-- Plan coverage growth: x; id -->\n"))
+        self.assertEqual("", gate.growth_case("<!-- never closed\nPlan coverage growth: $(id)\n"))
+        self.assertEqual("", gate.growth_case("```\nPlan coverage growth: $(id)\n```\n"))
+        self.assertEqual("a/b", gate.growth_case("```\nPlan coverage growth: x y\n```\nPlan coverage growth: a/b\n"))
+
+    def test_a_marker_in_the_middle_of_a_line_does_not_count(self):
+        self.assertEqual("", gate.growth_case("see the Plan coverage growth: $(id) line\n"))
+
+    def test_random_bodies_never_return_an_unsafe_value(self):
+        # The id reaches a command line: whatever the body, the result is empty or one plain case id.
+        import random
+        rng = random.Random(7)
+        alphabet = "Plan coverage growth:\n\r `$();|&<>'\"\\/-_ab01#*-!\t\u0430\u200b"
+        safe = re.compile(r"[a-z0-9][a-z0-9_-]*(?:/[a-z0-9][a-z0-9_-]*)+")
+        for _ in range(3000):
+            text = "".join(rng.choice(alphabet) for _ in range(rng.randint(0, 80)))
+            if rng.random() < 0.5:
+                text = "Plan coverage growth: " + text
+            try:
+                got = gate.growth_case(text)
+            except gate.GrowthError:
+                continue
+            self.assertTrue(got == "" or safe.fullmatch(got), repr(text))
+
+
+class GrowthMainTest(unittest.TestCase):
+    def run_main(self, argv, **env):
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.dict(os.environ, env, clear=True), mock.patch("sys.argv", ["x", *argv]), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = gate.main()
+        return code, out.getvalue(), err.getvalue()
+
+    def test_print_mode(self):
+        self.assertEqual((0, "\n", ""), self.run_main(["--print-growth-case"], PR_BODY="Plan coverage growth: none (x)"))
+        self.assertEqual((0, "\n", ""), self.run_main(["--print-growth-case"]))
+        self.assertEqual((0, "a/b\n", ""), self.run_main(["--print-growth-case"], PR_BODY="Plan coverage growth: a/b"))
+
+    def test_print_mode_rejects_a_bad_line_with_exit_2(self):
+        code, out, err = self.run_main(["--print-growth-case"], PR_BODY="Plan coverage growth: $(id)")
+        self.assertEqual((2, ""), (code, out))
+        self.assertIn("must be", err)
+
+    def test_print_mode_runs_for_a_draft_and_an_automation_author(self):
+        env = {"PR_BODY": "Plan coverage growth: a/b", "PR_AUTHOR": "dependabot[bot]", "PR_DRAFT": "true"}
+        self.assertEqual((0, "a/b\n", ""), self.run_main(["--print-growth-case"], **env))
+
+    def test_default_mode_fails_a_bad_growth_line(self):
+        env = {"PR_AUTHOR": "someone", "PR_DRAFT": "false"}
+        bad = body("- gate ok") + "\nPlan coverage growth: x; rm -rf /\n"
+        self.assertEqual(1, self.run_main([], PR_BODY=bad, **env)[0])
+        good = body("- gate ok") + "\nPlan coverage growth: none (nothing grows)\n"
+        self.assertEqual(0, self.run_main([], PR_BODY=good, **env)[0])
+        named = body("- gate ok") + "\nPlan coverage growth: a/b\n"
+        self.assertEqual(0, self.run_main([], PR_BODY=named, **env)[0])
 
 
 class MainTest(unittest.TestCase):

@@ -20,6 +20,13 @@ import (
 // The line is restored after the unpack when a later pipe reads it. A raw-row read sets Flag to "1" on a marked line
 // and deletes the sentinel, the line restored.
 //
+// A filter pipe after the unpack (before the stats) keeps a marked line that opens a JSON object (ObjectPrefix) though
+// the filter drops it: VictoriaLogs' unpack extracts nothing from a line cut inside its object, where Loki's parser
+// keeps the keys before the cut, so the filter cannot decide such a line. A stats query counts it in a marked group
+// only; a raw-row read sets Flag to "2" on it, a line that must take the check and count nowhere. The exemption runs
+// only on the lines the filter drops and the sentinel left unset (a line VictoriaLogs parses pays one field check), and
+// its regular expression only on those led by whitespace.
+//
 // The query's own text is kept as written: the mark is inserted at the offsets of the tokens the scanner finds, so
 // every reader of the text (a prune of a level chain, a cache key) sees the pipes it sent before.
 type JSONMark struct {
@@ -314,7 +321,12 @@ func (m JSONMark) markStats(query string) (string, string) {
 				return "", RefusedFields
 			}
 			stats = true
-		case PipeMath, PipeFilter:
+		case PipeMath:
+		case PipeFilter:
+			if !stats {
+				// A cut object the filter drops stays, marked, for the check (the sentinel is unset on it).
+				k.exemptFilter(i, And(Not(FieldAny(m.Sentinel)), ObjectPrefix()))
+			}
 		case PipeFields:
 			if stats {
 				return "", RefusedAfter
@@ -368,12 +380,20 @@ func (m JSONMark) markRows(query string) (string, string) {
 	if !k.markUnpack(m) {
 		return "", RefusedFields
 	}
+	flag := func(v string) FilterExpr { return FieldExact(m.Flag, v) }
 	for i := k.at + 1; i < len(k.q.Pipes); i++ {
 		switch k.q.Pipes[i].(type) {
 		case PipeStats:
 			return "", RefusedDropped
 		case PipeFields:
 			k.keepField(i, m.Flag) // a keep stage: the mark stays on the row
+		case PipeFilter:
+			// A cut object the filter drops stays with Flag "2": the check takes it, the read counts it nowhere.
+			if expr, ok := k.exemptFilter(i, flag("2")); ok {
+				lo, _ := k.pipeText(i)
+				k.inserts = append(k.inserts, insert{lo, "| format if (" + flag("1").String() + " AND NOT (" + expr + ") AND (" +
+					ObjectPrefix().String() + ")) \"2\" as " + m.Flag + " "})
+			}
 		}
 	}
 	tail := append(append(m.parsed("_msg"), m.restore()...),
@@ -389,6 +409,90 @@ func (m JSONMark) markRows(query string) (string, string) {
 // object, as stored: the validity is read on a copy of the line, and the copy, the sentinel and drop fields are
 // deleted. ok is false when base does not parse.
 func (m JSONMark) Lookup(base string, limit int, drop ...string) (string, bool) {
+	return m.failing(base, nil, []Pipe{PipeSort{By: []SortField{{Field: "_time"}}}, PipeLimit{N: limit}}, drop)
+}
+
+// ObjectPrefix is ObjectLine for the lines a filter drops: an exact prefix filter for a line that opens with a brace,
+// and ObjectLine's regular expression only for a line led by JSON whitespace (a stack trace's continuation lines and
+// other indented lines open no object and stay dropped). VictoriaLogs runs each branch on the rows still undecided,
+// so the expression runs only on lines that the filter drops, VictoriaLogs could not parse and whitespace leads.
+func ObjectPrefix() FilterExpr {
+	var space FilterExpr
+	for _, prefix := range []string{" ", "\t", "\r", "\n"} {
+		f := FieldFilter{Field: "_msg", Op: FieldOpExactPrefix, Value: prefix}
+		if space == nil {
+			space = f
+		} else {
+			space = Or(space, f)
+		}
+	}
+	return Or(FieldFilter{Field: "_msg", Op: FieldOpExactPrefix, Value: "{"}, And(space, ObjectLine()))
+}
+
+// exemptFilter makes filter pipe i keep, beside the lines it keeps, the lines exempt keeps: "(F) or (exempt)". It
+// returns F's text; ok is false for a pipe whose text is not "| filter F".
+func (k *markedQuery) exemptFilter(i int, exempt FilterExpr) (expr string, ok bool) {
+	lo, hi := k.pipeText(i)
+	j := lo + 1
+	for j < hi && k.src[j] == ' ' {
+		j++
+	}
+	j, ok = k.word(j, "filter")
+	if !ok || j >= hi {
+		return "", false
+	}
+	k.inserts = append(k.inserts, insert{j, "("}, insert{hi, ") or (" + exempt.String() + ")"})
+	return k.src[j:hi], true
+}
+
+// ObjectLine is true of a line that opens a JSON object after JSON whitespace: a line Loki's JSON parser reads keys
+// of before it fails (a line cut inside its object), unlike any other line it rejects, of which it extracts nothing.
+func ObjectLine() FilterExpr { return FieldRegexp("_msg", `^[ \t\r\n]*\{`) }
+
+// FailingGroups is the query that groups the rows of base VictoriaLogs cannot parse as one JSON object and that open
+// no object (ObjectLine: the parser extracts nothing of them, so their labels are their stored fields) by the fields
+// by, at most limit groups, each with its oldest row as a JSON object in field row (row_min of _time). ok is false
+// when base does not parse.
+func (m JSONMark) FailingGroups(base string, by []string, row string, limit int, drop ...string) (string, bool) {
+	keys := make([]GroupKey, 0, len(by))
+	for _, f := range by {
+		keys = append(keys, GroupKey{Field: f})
+	}
+	return m.failing(base, Not(ObjectLine()), []Pipe{
+		PipeStats{By: keys, Funcs: []StatsFuncAlias{{Func: RowMin{By: "_time"}, Alias: row}}},
+		PipeLimit{N: limit},
+	}, drop)
+}
+
+// FailingFieldNames is the query listing the field names of the rows FailingGroups groups (field_names: one row per
+// name with its hits). ok is false when base does not parse.
+func (m JSONMark) FailingFieldNames(base string, drop ...string) (string, bool) {
+	return m.failing(base, Not(ObjectLine()), []Pipe{PipeFieldNames{}}, drop)
+}
+
+// FailingObjects is the query reading at most limit rows of base, oldest first, that VictoriaLogs cannot parse as one
+// JSON object and that open one (ObjectLine): the lines Loki's parser reads keys of before it fails. ok is false when
+// base does not parse.
+func (m JSONMark) FailingObjects(base string, limit int, drop ...string) (string, bool) {
+	return m.failing(base, ObjectLine(), []Pipe{PipeSort{By: []SortField{{Field: "_time"}}}, PipeLimit{N: limit}}, drop)
+}
+
+// Oldest is the query returning the oldest row of base VictoriaLogs cannot parse as one JSON object, as a JSON object
+// in field row (row_min of _time): one row, with no sort of the span's rows. ok is false when base does not parse.
+func (m JSONMark) Oldest(base, row string, drop ...string) (string, bool) {
+	return m.failing(base, nil, []Pipe{PipeStats{Funcs: []StatsFuncAlias{{Func: RowMin{By: "_time"}, Alias: row}}}}, drop)
+}
+
+// FailingObjectTimes is the query reading the times of at most limit rows of base, in no order, that VictoriaLogs
+// cannot parse as one JSON object and that open one (ObjectLine): VictoriaLogs stops at limit, so the read tells
+// whether more than limit-1 such lines exist without reading the rest. ok is false when base does not parse.
+func (m JSONMark) FailingObjectTimes(base string, limit int, drop ...string) (string, bool) {
+	return m.failing(base, ObjectLine(), []Pipe{PipeFields{Labels: []string{"_time"}}, PipeLimit{N: limit}}, drop)
+}
+
+// failing is base's rows VictoriaLogs cannot parse as one JSON object (and that match keep, when set), the copy, the
+// sentinel and drop fields deleted, then after.
+func (m JSONMark) failing(base string, keep FilterExpr, after []Pipe, drop []string) (string, bool) {
 	if _, err := Parse(base); err != nil {
 		return base, false
 	}
@@ -399,12 +503,15 @@ func (m JSONMark) Lookup(base string, limit int, drop ...string) (string, bool) 
 		PipeUnpackJSON{From: copied, Fields: []string{m.Sentinel}},
 	)
 	pipes = append(pipes, m.parsed(copied)...)
+	cond := Not(FieldAny(m.Sentinel))
+	if keep != nil {
+		cond = And(cond, keep)
+	}
 	pipes = append(pipes,
-		PipeFilter{Expr: Not(FieldAny(m.Sentinel))},
+		PipeFilter{Expr: cond},
 		PipeDelete{Labels: append([]string{copied, m.Sentinel}, drop...)},
-		PipeSort{By: []SortField{{Field: "_time"}}},
-		PipeLimit{N: limit},
 	)
+	pipes = append(pipes, after...)
 	out := base + pipesText(pipes)
 	if _, err := Parse(out); err != nil {
 		return base, false // base's text does not take pipes after it as written (an open quote in a raw pipe)

@@ -2228,6 +2228,25 @@ type metricSeriesCacheEntry struct {
 	key          string
 }
 
+// rawRowNanos reads a raw row's _time as Unix nanoseconds; false when it is absent or unreadable.
+func rawRowNanos(timeBytes []byte) (int64, bool) {
+	if len(timeBytes) == 0 {
+		return 0, false
+	}
+	normTS, ok := formatEntryTimestamp(string(timeBytes))
+	if !ok {
+		return 0, false
+	}
+	ts, err := strconv.ParseInt(normTS, 10, 64)
+	if err != nil {
+		return 0, false
+	}
+	if ts < 1e12 {
+		ts *= int64(time.Second)
+	}
+	return ts, true
+}
+
 func (p *Proxy) collectRangeMetricSamples(ctx context.Context, baseQuery string, groupBy, origGroupBy []string, byExplicit bool, field, unwrapConv string, start, end time.Time, exposure *lineFieldExposure) (map[string]manualSeriesSamples, error) {
 	// A stream-identity grouping reads detected_level from the rows: the query
 	// carries the derivation pipes, which filter nothing, so the pipe-free row
@@ -2307,23 +2326,14 @@ func (p *Proxy) collectRangeMetricSamples(ctx context.Context, baseQuery string,
 		}
 
 		timeBytes, streamBytes, levelBytes, marked := jsonCheck.rawRowHead(v)
-		rawTS := string(timeBytes)
-		if rawTS == "" {
-			continue
-		}
-		normTS, ok := formatEntryTimestamp(rawTS)
+		ts, ok := rawRowNanos(timeBytes)
 		if !ok {
 			continue
 		}
-		ts, err := strconv.ParseInt(normTS, 10, 64)
-		if err != nil {
-			continue
-		}
-		if ts < 1e12 {
-			ts *= int64(time.Second)
-		}
-		if err := p.takeMarkedRow(ctx, jsonCheck, v, ts, marked); err != nil {
+		if skip, err := p.takeMarkedRow(ctx, jsonCheck, v, ts, marked); err != nil {
 			return nil, err
+		} else if skip {
+			continue // kept by the read for the JSON parser error check only
 		}
 		unwrapCheckFrom(ctx).takeNumericErrorRow(baseQuery, ts, v)
 
