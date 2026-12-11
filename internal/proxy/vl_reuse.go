@@ -65,6 +65,8 @@ func addScopeWork(ctx context.Context, w metrics.VLWork) {
 type flowReuse struct {
 	recorded, unknown uint8
 	shared            bool
+	// fleet: the answer came from the key's owner in the peer ring (fleet_flight.go).
+	fleet bool
 }
 
 func (f *flowReuse) add(recorded bool) {
@@ -77,7 +79,7 @@ func (f *flowReuse) add(recorded bool) {
 	}
 }
 
-func (f flowReuse) any() bool { return f.recorded > 0 || f.unknown > 0 || f.shared }
+func (f flowReuse) any() bool { return f.recorded > 0 || f.unknown > 0 || f.shared || f.fleet }
 
 // sharedWork is the VictoriaLogs work a request received from calls it shared, allocated on its first shared call.
 type sharedWork struct{ work metrics.VLWork }
@@ -247,7 +249,7 @@ func (p *Proxy) noteSharedWork(ctx context.Context, layer metrics.ReuseLayer, w 
 
 // servedClassNames are the served classes' names, held as interface values so the request line appends them
 // without converting (and allocating) each.
-var servedClassNames = func() (out [metrics.ServedError + 1]any) {
+var servedClassNames = func() (out [metrics.ServedSharedFleet + 1]any) {
 	for c := range out {
 		out[c] = metrics.ServedClass(c).String()
 	}
@@ -264,6 +266,8 @@ func servedClass(status, vlCalls, cacheHits int, reuse flowReuse) metrics.Served
 		return metrics.ServedPartial
 	case vlCalls > 0:
 		return metrics.ServedVL
+	case reuse.fleet:
+		return metrics.ServedSharedFleet
 	case reuse.shared:
 		return metrics.ServedShared
 	case cacheHits > 0 || reuse.any():

@@ -6,6 +6,7 @@
     "change-scope.yaml": {"group": "pr-gates", "required": false, "verifies": "Reusable: reports which lanes of jobs a pull request needs (product, stack, baseline) from its changed files."},
     "changelog-merge.yaml": {"group": "pr-gates", "required": false, "verifies": "On the pull request and on every push to main: the CHANGELOG a pull request's merge with the current main would produce files no entry under a version whose tag lacks it, does not conflict, and the branch is not stale across a release (release metadata pull requests by the release metadata rule)."},
     "changelog-pr.yaml": {"group": "pr-gates", "required": false, "verifies": "A pull request that changes shipped code carries a CHANGELOG entry under Unreleased."},
+    "fork-pr-report-comments.yaml": {"group": "pr-gates", "required": false, "verifies": "Posts the Perf A/B and Visual smoke report of a pull request from a fork, from the artifact its run built; runs no pull request code."},
     "local-proof-pr.yaml": {"group": "pr-gates", "required": false, "verifies": "A ready pull request written by a person has a filled-in Local proof section in its description."},
     "ci.yaml": {"group": "pr-gates", "required": true, "verifies": "Unit tests, race, fuzz smoke, lint, conformance gate, image, compose stacks (e2e-compat, fleet, UI), helm and docker checks."},
     "codeql.yaml": {"group": "pr-gates", "required": true, "verifies": "CodeQL analysis of the Go code and the workflows, also weekly on main."},
