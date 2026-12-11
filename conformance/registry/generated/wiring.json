@@ -2769,6 +2769,7 @@
       "internal/proxy/error_refusals_test.go",
       "internal/proxy/offset_integration_test.go",
       "internal/proxy/rank_binary_operand_test.go",
+      "internal/querycorpus/rank_binary_loki_diff_test.go",
       "internal/querycorpus/ranked_binary_offsets_loki_diff_test.go"
     ],
     "semantics/offset-sample-timestamps": [
@@ -3087,6 +3088,7 @@
     ],
     "semantics/sort-offset-ratio-evaluation-failure": [
       "internal/proxy/rank_binary_operand_test.go",
+      "internal/querycorpus/rank_binary_loki_diff_test.go",
       "internal/querycorpus/ranked_binary_offsets_loki_diff_test.go"
     ],
     "semantics/stage-after-unwrap-accepted": [
@@ -7620,7 +7622,9 @@
       "limits/range-metric-step-adapt"
     ],
     "internal/querycorpus/rank_binary_loki_diff_test.go": [
-      "semantics/rank-over-binary-operation"
+      "semantics/offset-different-per-range-vector",
+      "semantics/rank-over-binary-operation",
+      "semantics/sort-offset-ratio-evaluation-failure"
     ],
     "internal/querycorpus/rank_grid_test.go": [
       "architecture-syntax-package-layering"

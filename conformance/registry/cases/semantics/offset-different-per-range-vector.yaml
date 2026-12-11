@@ -15,10 +15,14 @@ why: |
   bottomk, sort, sort_desc, stddev or stdvar whose operand holds one: evaluatesSidesApart, read from the parsed query)
   needs no one time shift, whatever its offsets: each side is sent as a query of its own and applies its own offset, as
   Loki reads it. Any other query with offsets the one shift cannot apply keeps the refusal. Held by the recorded Loki
-  differential of the plan corpus (TestRankedBinaryOffsetsMatchLoki: two binary operations with different offsets and
-  a sort over a ratio with one offset, every request form, every VictoriaLogs profile) and by TestEvaluatesSidesApart
-  for the route of the other shapes; a topk row over such a query is not recorded, since Loki keeps one of the samples
-  tied at the k-th place by the order of a Go map, which the metric differential does not tolerate.
+  differential of rankings over binary operations (TestRankOverBinaryMatchesLoki, every request form, both VictoriaLogs
+  profiles, three series at every form): `sum by (pod) (count_over_time({job="rb"}[1m] offset 1m)) / sum by (pod)
+  (count_over_time({job="rb"}[1m] offset 2m))` (different offsets, at the root), the same ratio under sort, and a
+  sort_desc over a difference with an offset on one side; they answered the proxy's 500 with the fix reverted. The two
+  plan corpus rows with different offsets (TestRankedBinaryOffsetsMatchLoki) select different apps, so Loki's answer
+  is empty there: they hold only that the 500 is gone. TestEvaluatesSidesApart holds the route of the other shapes; a
+  topk row over such a query is not recorded, since Loki keeps one of the samples tied at the k-th place by the order
+  of a Go map, which the metric differential does not tolerate.
 request:
   scope: query-grammar
   entry: "internal/proxy extractLogQLOffset and the offset block of handleQueryRange and handleQuery"
@@ -35,7 +39,7 @@ gap:
   area: "internal/proxy/proxy.go (the offset block of handleQueryRange and handleQuery), internal/proxy/rank_binary_operand.go (evaluatesSidesApart), internal/proxy/metric_agg.go (translateRankedOperand)"
   loki: "200, each range vector at its own offset"
   proxy: "200, each side sent as a query of its own at its own offset"
-  planned_test: 'TestRankedBinaryOffsetsMatchLoki (internal/querycorpus, recorded Loki engine differential); TestEvaluatesSidesApart and TestOffsetErrorsAreTyped (internal/proxy)'
+  planned_test: 'TestRankOverBinaryMatchesLoki and TestRankedBinaryOffsetsMatchLoki (internal/querycorpus, recorded Loki engine differentials); TestEvaluatesSidesApart and TestOffsetErrorsAreTyped (internal/proxy)'
   visual: none
   visual_reason: 'an API-shape fix: the answer of a week-over-week ratio, no Grafana panel change beyond rendering the series'
   clusters: []

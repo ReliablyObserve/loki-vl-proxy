@@ -33,8 +33,11 @@ why: |
   (translateRankedOperand), so each side is read at its own offset as Loki
   reads it. Held by the recorded Loki differential of the plan corpus
   (TestRankedBinaryOffsetsMatchLoki: this query, every request form, every
-  VictoriaLogs profile) and by TestEvaluatesSidesApart for the route of the
-  other rankings.
+  VictoriaLogs profile; the range answers hold ratios of 0.5, 1 and 2, which
+  only each side read at its own offset gives), by the differential of
+  rankings over binary operations (TestRankOverBinaryMatchesLoki: a sort and a
+  sort_desc over offset operands), and by TestEvaluatesSidesApart for the
+  route of the other rankings.
 
   Source evidence: GitHub Actions run 44910591975, parity-refresh artifact
   14714026577 (original full request parameters and comparison facets):
@@ -73,7 +76,7 @@ gap:
   area: 'internal/proxy/proxy.go (the offset block of handleQueryRange and handleQuery), internal/proxy/rank_binary_operand.go (evaluatesSidesApart), internal/proxy/metric_agg.go (translateRankedOperand)'
   loki: HTTP 200, each range vector of the ratio read at its own offset, the answer sorted.
   proxy: 'HTTP 200, each side of the ratio sent as a query of its own (the binary route), the answer sorted as before.'
-  planned_test: 'TestRankedBinaryOffsetsMatchLoki (internal/querycorpus, recorded Loki engine differential); TestEvaluatesSidesApart (internal/proxy)'
+  planned_test: 'TestRankedBinaryOffsetsMatchLoki and TestRankOverBinaryMatchesLoki (internal/querycorpus, recorded Loki engine differentials); TestEvaluatesSidesApart (internal/proxy)'
   clusters:
     - a35a9c8c
     - 55befb0a
