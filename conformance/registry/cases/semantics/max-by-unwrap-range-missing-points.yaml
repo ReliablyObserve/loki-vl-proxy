@@ -25,7 +25,8 @@ why: |
   Loki's 2,700,000 points on the emulator and on real VictoriaLogs v1.54.0.
 
   Logs Drilldown requests of this shape past the bound stay buffered (Drilldown's series cap and chart cut read the
-  answer back) and keep the step layer's answer, as before.
+  answer back) and keep the step layer's answer at a coarser step with Loki's warnings field, as before: the recorded
+  intended difference of limits/range-metric-step-adapt, not this case's silent loss of points.
 request:
   method: GET
   path: /loki/api/v1/query_range
