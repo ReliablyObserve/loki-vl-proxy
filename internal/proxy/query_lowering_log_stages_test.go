@@ -21,7 +21,7 @@ import (
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/lower"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/testutil/blankspace"
-	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translator"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translate"
 )
 
 // logStageFlipCandidates are the stage families of log queries the tests serve from the lowering on a proxy of their
@@ -63,7 +63,7 @@ func newLoweringProfileProxy(t testing.TB, name string, config func(*Config), ve
 func logLoweringProfile(ctx context.Context, p *Proxy, normalized string, keepLine bool) lower.Profile {
 	caps := p.logsqlCapabilities()
 	caps.NoDetectedLevelBodyScan = !p.detectedLevelBodyScan
-	return p.loweringProfile(translator.WithStreamLabels(p.labelTranslator.ToVL, p.plainStreamLabelNames(ctx, normalized)), p.streamFieldsMap, caps, keepLine)
+	return p.loweringProfile(translate.WithStreamLabels(p.labelTranslator.ToVL, p.plainStreamLabelNames(ctx, normalized)), p.streamFieldsMap, caps, keepLine)
 }
 
 // Every log query of the plan corpus is translated to the same text, through the request's own translation

@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The query translation, the delete filter and the lowering shadow name the tenant's stream labels through
+  `internal/translate` (`WithStreamLabels`, `LabelTranslateFunc`) instead of the string translator's aliases of them,
+  and the tests and benchmarks that build such a label function import it from there too. No answer, request or cache
+  key changes.
+
 ### Performance
 
 - `/loki/api/v1/detected_labels` on VictoriaLogs v1.51 and later counts the labels in one stats call instead of listing every stream of the window: the label names come from the metadata inventory's memory (the buckets `/labels` kept in the shared read cache, no VictoriaLogs call), and each label's cardinality from `stats count_uniq(label)` over the window, with `service_name` derived per row from the stream label sources. The answer is the same (labels and cardinalities equal the stream listing's on VictoriaLogs v1.54.0). On 2500 streams over 6 h the count took 17 ms where the stream listing took 68 ms and returned 278 KB. The line scan still supplies `level` and `service_name` where no stream label carries them, as before. A window whose names the inventory does not hold, two stored fields under one label name and VictoriaLogs before v1.51 keep the listing (one call, as before); a rejected count query falls back to it.

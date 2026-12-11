@@ -326,7 +326,7 @@ func FuzzUnwrapLowering(f *testing.F) {
 //
 // conformance: architecture-syntax-package-layering
 func TestPlanMetricStreamValuesMemo(t *testing.T) {
-	label := translator.WithStreamLabels(nil, []string{"app", "env", "pod"})
+	label := translate.WithStreamLabels(nil, []string{"app", "env", "pod"})
 	q := `sum by (a) (rate({app="a"} | json [5m]))`
 	want, err := PlanQuery(q, rangeAggPlan(q), Profile{Label: label})
 	if err != nil {
@@ -338,7 +338,7 @@ func TestPlanMetricStreamValuesMemo(t *testing.T) {
 		go func(i int) {
 			defer wg.Done()
 			// A set of names of its own each time, past the bound once, and the shared one.
-			other := translator.WithStreamLabels(nil, []string{"app", "n" + strconv.Itoa(i)})
+			other := translate.WithStreamLabels(nil, []string{"app", "n" + strconv.Itoa(i)})
 			for j := 0; j < 50; j++ {
 				for _, l := range []func(string) string{label, other} {
 					if _, err := PlanQuery(q, rangeAggPlan(q), Profile{Label: l}); err != nil {
