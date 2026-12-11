@@ -120,7 +120,7 @@
       "BinaryMetricMaxEvaluations": 1024,
       "BinaryMetricMaxDepth": 64,
       "BinaryMetricMaxOperandSamples": 1000000,
-      "BinaryMetricMaxOutputSamples": 1000000,
+      "BinaryMetricMaxOutputSamples": 5500000,
       "MetricEvalMaxPoints": 1000000,
       "TemplateFunctionMaxBytes": 65536,
       "TemplateRegexpMaxWork": 1073741824,
@@ -132,6 +132,7 @@
       "JSONErrorCheckMemoMaxEntries": 4096,
       "JSONErrorCheckMemoMaxBytes": 16777216,
       "JSONErrorCheckMemoMaxTextBytes": 65536,
+      "JSONErrorCheckCensusRows": 1000,
       "InventoryCountBudget": 2000000000,
       "InventoryCountSlowFor": 300000000000
     },
@@ -139,6 +140,14 @@
     "FieldMappingLabelMode": "",
     "FieldMappings": null,
     "FieldValueTranslation": "",
+    "FleetFlight": {
+      "Disabled": true,
+      "OwnerTimeout": 200000000,
+      "MaxJoiners": 256,
+      "SourceCheckOff": false,
+      "PeerRate": 200,
+      "MaxConcurrent": 0
+    },
     "ForwardCookies": null,
     "ForwardHeaders": null,
     "ForwardTenantHeader": true,

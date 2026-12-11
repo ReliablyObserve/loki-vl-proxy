@@ -146,6 +146,11 @@ type proxyRuntimeConfig struct {
 	patternsStateMaxBuildLines          int
 	patternsOwnerForwardTimeout         time.Duration
 	patternsOwnerForwardMargin          time.Duration
+	fleetFlight                         bool
+	fleetFlightOwnerTimeout             time.Duration
+	fleetFlightMaxJoiners               int
+	fleetFlightSourceCheck              bool
+	fleetFlightPeerRate                 int
 	patternsFullRange                   bool
 	patternsSelectorScope               bool
 	exactParserSeriesIdentity           bool
@@ -317,6 +322,7 @@ type proxyRuntimeConfig struct {
 	jsonErrorCheckMaxHits               int
 	jsonErrorCheckMaxLookups            int
 	jsonErrorCheckLookupRows            int
+	jsonErrorCheckCensusRows            int
 	jsonErrorCheckMemoMaxEntries        int
 	jsonErrorCheckMemoMaxBytes          int
 	jsonErrorCheckMemoMaxTextBytes      int
@@ -753,12 +759,13 @@ func run(
 	binaryMetricMaxEvaluations := fs.Int("binary-metric-max-evaluations", proxy.DefaultBinaryMetricMaxEvaluations, "Maximum operand evaluations of the binary metric expressions of one request; more returns HTTP 400 \"limit reached while evaluating the query\" (Loki has no such limit). 0 uses the built-in default of 1024")
 	binaryMetricMaxDepth := fs.Int("binary-metric-max-depth", proxy.DefaultBinaryMetricMaxDepth, "Maximum nesting depth of the binary metric expressions of one request; deeper returns HTTP 400 \"limit reached while evaluating the query\" (Loki has no such limit). 0 uses the built-in default of 64")
 	binaryMetricMaxOperandSamples := fs.Int("binary-metric-max-operand-samples", proxy.DefaultBinaryMetricMaxOperandSamples, "Maximum samples of one binary metric operand the join reads. An operand over it is read again keeping only the series the join matches; still over it returns HTTP 400 \"limit reached while evaluating the query\" (Loki has no such limit). Per tenant through -tenant-limits and -tenant-default-limits. 0 uses the built-in default of 1000000")
-	binaryMetricMaxOutputSamples := fs.Int("binary-metric-max-output-samples", proxy.DefaultBinaryMetricMaxOutputSamples, "Maximum samples of the answers the proxy evaluates for one request (binary metric expressions, and range metrics the proxy evaluates itself); more returns HTTP 400 \"limit reached while evaluating the query\" (Loki has no such limit). Per tenant through -tenant-limits and -tenant-default-limits. 0 uses the built-in default of 1000000")
+	binaryMetricMaxOutputSamples := fs.Int("binary-metric-max-output-samples", proxy.DefaultBinaryMetricMaxOutputSamples, "Maximum samples of the answers the proxy evaluates for one request (binary metric expressions, and range metrics the proxy evaluates itself); more returns HTTP 400 \"limit reached while evaluating the query\" (Loki has no such limit). Per tenant through -tenant-limits and -tenant-default-limits. 0 uses the built-in default of 5500000, Loki's largest answer (500 series at 11,000 points)")
 	jsonErrorCheckMaxProbes := fs.Int("json-error-check-max-probes", proxy.DefaultJSONErrorCheckMaxProbes, "Maximum range aggregations of one metric query whose JSON parser errors the proxy checks (Loki fails the query on a JSON parser error under any function). Later ones are not checked. 0 uses the built-in default of 16")
 	jsonErrorCheckMaxProbeDepth := fs.Int("json-error-check-max-probe-depth", proxy.DefaultJSONErrorCheckMaxProbeDepth, "Maximum nesting depth of a metric query the JSON parser error check walks for range aggregations; deeper ones are not checked. 0 uses the built-in default of 64")
 	jsonErrorCheckMaxHits := fs.Int("json-error-check-max-hits", proxy.DefaultJSONErrorCheckMaxHits, "Maximum spans of data time one request records as holding a line the JSON parser error check must confirm; later spans are not recorded. 0 uses the built-in default of 256")
 	jsonErrorCheckMaxLookups := fs.Int("json-error-check-max-lookups", proxy.DefaultJSONErrorCheckMaxLookups, "Maximum VictoriaLogs lookups one request spends confirming JSON parser error marks; past it the marks stay unconfirmed and the answer is not cached. 0 uses the built-in default of 8")
 	jsonErrorCheckLookupRows := fs.Int("json-error-check-lookup-rows", proxy.DefaultJSONErrorCheckLookupRows, "Maximum marked rows one JSON parser error lookup reads from VictoriaLogs. 0 uses the built-in default of 8")
+	jsonErrorCheckCensusRows := fs.Int("json-error-check-census-rows", proxy.DefaultJSONErrorCheckCensusRows, "Maximum groups and rows one census of the JSON parser error check reads from VictoriaLogs: the read that decides whether any failing line reaches the sample once a lookup read none the pipeline keeps. Past it the check answers as before the census and counts a fallback limit hit (Loki has no such limit). 0 uses the built-in default of 1000")
 	jsonErrorCheckMemoMaxEntries := fs.Int("json-error-check-memo-max-entries", proxy.DefaultJSONErrorCheckMemoMaxEntries, "Maximum marked query texts the JSON parser error check remembers per process; a full memo is cleared. 0 uses the built-in default of 4096")
 	jsonErrorCheckMemoMaxBytes := fs.Int("json-error-check-memo-max-bytes", proxy.DefaultJSONErrorCheckMemoMaxBytes, "Maximum bytes of marked query texts the JSON parser error check remembers per process; a full memo is cleared. 0 uses the built-in default of 16777216 (16 MiB)")
 	jsonErrorCheckMemoMaxTextBytes := fs.Int("json-error-check-memo-max-text-bytes", proxy.DefaultJSONErrorCheckMemoMaxTextBytes, "Maximum length of a query text the JSON parser error check remembers; a longer text is marked on every read. 0 uses the built-in default of 65536 (64 KiB)")
@@ -830,7 +837,7 @@ func run(
 	backendDefaultMsgValue := fs.String("backend-default-msg-value", "", "VictoriaLogs -defaultMsgValue when it is customized. Rows whose _msg is empty, starts with VictoriaLogs' default \"missing _msg field\" text, or equals this value get their log line rebuilt as a JSON object of the row's non-stream fields")
 	jsonLineFieldsAsLineKeys := fs.Bool("json-line-fields-as-line-keys", false, "Read every stored field of a row whose _msg is VictoriaLogs' missing-message placeholder (its -defaultMsgValue, or -backend-default-msg-value) as a key of the row's JSON line, as Loki holds a JSON line pushed to VictoriaLogs' Loki push route without disable_message_parsing=1: the fields are no labels until `| json` (structured metadata without a parser, parsed labels after `| logfmt` otherwise), and a query that reads a label no stage can give such a line (an unwrap or a label filter after `| logfmt` or without a parser) leaves those rows out, in VictoriaLogs. VictoriaLogs cannot tell such a line's keys from structured metadata pushed beside it, so with this on that structured metadata is hidden too, and so are the fields of any other row stored without a message (jsonline rows and OpenTelemetry map bodies without one, attributes included): leave it off when such rows carry structured metadata or attributes, and prefer pushing with disable_message_parsing=1, which keeps the line and needs no flag. Acts in the Loki-compatible profile only (-label-style=underscores with -metadata-field-mode=translated, the defaults) and needs a non-empty VictoriaLogs -defaultMsgValue")
 	serviceNameStreamLabelOnly := fs.Bool("service-name-stream-label-only", false, "Declare that VictoriaLogs stores service_name only as a stream label (or not at all) and service.name never as a regular field of a row whose stream has a service.name label (no structured metadata, log attribute or JSON key named service_name, none named service.name beside a service.name resource attribute or stream field). A {service_name=\"x\"} selector then also sends a stream filter, so VictoriaLogs reads only the streams whose service_name or service.name stream label can give x (with service.name as a stream field, the streams of that service). Answers stay the same while the declaration holds; a row it does not hold for can be missed. Off: the derived service_name filter alone, which VictoriaLogs evaluates over every stream of the window")
-	structuredMetadataSeries := fs.Bool("structured-metadata-series-identity", false, "Declare that every field VictoriaLogs stores for a row, other than its stream fields, is the row's Loki structured metadata (rows reach VictoriaLogs through the Loki push API or OTLP with the line stored as sent: no JSON or logfmt parsing at ingest, such as /insert/loki/api/v1/push?disable_message_parsing=1, and no jsonline or other writer adding fields). Metric queries then name their series as Loki does, by the stream labels and the line's structured metadata (Loki's names: sanitized, _extracted beside a stream label of the same name), so count, avg, min, max, stddev, stdvar, topk, bottomk, sort, quantile, without, binary operations and bare range functions read one value per Loki series: VictoriaLogs lists the fields of each read's window (field_names and stream_field_names, cached per hour) and rebuilds every row's _stream from them, in stats reads and in the reads of rows the proxy evaluates a metric from; a read whose fields cannot be listed fails the request. Sums by labels read as before. A line with a per-line trace_id is a series of its own, on both sides: series counts, VictoriaLogs work and proxy memory grow with the lines of such streams, and a query past the series limit answers Loki's limit error. A top-level query_range answer past -backend-max-buffered-response-bytes is streamed (within its lifetime, -http-write-timeout, at a minimum pace; kept in no cache) instead of refused; answers read back (without fold, binary operands, multi-tenant merge) stay buffered. An answer that is not folded whose stats read passes the stats body bound is read in time chunks merged per series, held to the tenant series limit. Where the declaration is false, a field parsed out of the line at ingest splits series Loki would not split. Off: a series per stream")
+	structuredMetadataSeries := fs.Bool("structured-metadata-series-identity", false, "Declare that every field VictoriaLogs stores for a row, other than its stream fields, is the row's Loki structured metadata (rows reach VictoriaLogs through the Loki push API or OTLP with the line stored as sent: no JSON or logfmt parsing at ingest, such as /insert/loki/api/v1/push?disable_message_parsing=1, and no jsonline or other writer adding fields). Metric queries then name their series as Loki does, by the stream labels and the line's structured metadata (Loki's names: sanitized, _extracted beside a stream label of the same name), so count, avg, min, max, stddev, stdvar, topk, bottomk, sort, quantile, without, binary operations and bare range functions read one value per Loki series: VictoriaLogs lists the fields of each read's window (field_names and stream_field_names, cached per hour) and rebuilds every row's _stream from them, in stats reads and in the reads of rows the proxy evaluates a metric from; a read whose fields cannot be listed fails the request. Sums by labels read as before. A line with a per-line trace_id is a series of its own, on both sides: series counts, VictoriaLogs work and proxy memory grow with the lines of such streams, and a query past the series limit answers Loki's limit error. A top-level query_range answer past -backend-max-buffered-response-bytes is streamed (within its lifetime, -http-write-timeout, at a minimum pace; kept in no cache) instead of refused; answers read back (without fold, binary operands, multi-tenant merge) stay buffered. An answer that is not folded whose stats read passes the stats body bound is read in time chunks merged per series, held to the tenant series limit. Where the declaration is false, a field parsed out of the line at ingest splits series Loki would not split. In the Loki-compatible profile a log query reads the declaration too: a label filter before any parser reads the stored field (no row is dropped for a key of the JSON line of the same name) and such a field is structured metadata until a parser exposes the key. Off: a series per stream, and a stored field named like a key of the line is content of the line until a parser exposes it")
 	smSeriesReadRows := fs.Int("structured-metadata-series-max-read-rows", 250000, "With -structured-metadata-series-identity: the rows one VictoriaLogs stats read that takes the identity may group. A read whose filter matches more rows in its window (one count per read) is sent in slices of its step buckets, one after another, each about half this many rows, and the answers are joined (exact: every bucket depends only on its own rows); a read over it whose buckets cannot be read apart answers Loki's limit error. It bounds VictoriaLogs' memory, which holds a stats group per series and bucket: a day of the bench generator's per-line trace_id in one read ran a 4 GiB VictoriaLogs out of memory, the sliced reads peaked at 0.9 GiB. Lower it for a smaller VictoriaLogs; 0 or less sends every read whole")
 	serviceNameStreamRoute := fs.Bool("service-name-stream-route", false, "Off by default; opt in. Read a log query of one service ({service_name=\"x\"}, a positive matcher with a value, no declared -stream-fields matcher) from the streams that can hold that service, through VictoriaLogs' stream index, when a VictoriaLogs read sent beside it over the same window and tenant finds no row the narrowing leaves out; otherwise the read is sent again with the derived service_name filter alone, so answers are always the derived filter's. Each narrowed log read costs one more VictoriaLogs read, which reads the other streams of the window: VictoriaLogs reads 1.2x to 1.5x the bytes and, measured under concurrent load, throughput fell 24% to 48%. Opt in only for a large, mostly idle VictoriaLogs with long log reads of a service and parser pipes; where VictoriaLogs stores service_name only as a stream label, prefer -service-name-stream-label-only. Metric and instant queries, other endpoints and reads shorter than -service-name-stream-route-min-window keep the derived filter alone; outcomes are counted in loki_vl_proxy_internal_operation_total{operation=\"service_name_stream_route\"}. -service-name-stream-label-only, when set, replaces it")
 	serviceNameRouteMinWindow := fs.Duration("service-name-stream-route-min-window", 30*time.Minute, "Shortest log read window -service-name-stream-route narrows; a shorter read gains nothing on a first read (the read beside it costs what the derived filter costs). 0 narrows every window")
@@ -859,6 +866,11 @@ func run(
 	patternsStateMaxBuildLines := fs.Int("patterns-state-max-build-lines", proxy.DefaultPatternsStateMaxBuildLines, "Build the /loki/api/v1/patterns state in the background for a selector whose lines over Loki's pattern retention (3h) are more than -patterns-exact-max-lines and at most this many: an hour of lines at a time, sorted by stream and time, while the selector's requests are answered from VictoriaLogs' counts until the state is built; one build runs at a time. 0 builds none")
 	patternsOwnerForwardTimeout := fs.Duration("patterns-owner-forward-timeout", proxy.DefaultPatternsOwnerForwardTimeout, "Longest a replica waits for the /loki/api/v1/patterns answer of the peer that holds the selector's pattern state (the key's owner in the peer ring, which may build the state on the request) before answering the request itself; one peer is asked per request, and the owner stops its work for the request at the same time. An owner whose state cannot answer the request replies so at once. 0 uses the built-in default of 30s")
 	patternsOwnerForwardMargin := fs.Duration("patterns-owner-forward-margin", proxy.DefaultPatternsOwnerForwardMargin, "Part of a /loki/api/v1/patterns request's deadline kept for answering locally: a forward to the state's owner waits at most the time left before the deadline minus this (and at most -patterns-owner-forward-timeout), and is skipped when nothing is left. Applies only to requests that carry a deadline; a client's /patterns request carries none today, so the forward is bounded by -patterns-owner-forward-timeout alone")
+	fleetFlight := fs.Bool("fleet-flight", false, "Fleet single flight for cold query and query_range keys: a replica whose request misses every cache tier asks the key's owner in the peer ring (-peer-self, -peer-discovery) to run or join the VictoriaLogs call, and stores and serves the owner's answer; the replica makes its own call when the owner is down, busy, slow to accept or has no answer to share. Needs the peer cache. Off by default: every replica reads its cold keys itself; true turns it on (set it on every replica; the route needs -peer-auth-token)")
+	fleetFlightOwnerTimeout := fs.Duration("fleet-flight-owner-timeout", proxy.DefaultFleetFlightOwnerTimeout, "Longest a replica waits for a key's owner to accept a fleet flight request (connect and send its acceptance, before any VictoriaLogs work), before it answers the request with its own call; once accepted, the replica waits for the owner's answer while the owner sends heartbeats. 0 uses the built-in default of 200ms")
+	fleetFlightSourceCheck := fs.Bool("fleet-flight-source-check", true, "Require a fleet flight request's source address to be a discovered or static peer, besides the peer token (the route runs queries for the peer). Turn it off only behind a proxy, service mesh or load balancer that rewrites the source address; the token then is the only guard. A replica discovered after the last discovery round may be refused until the next one and its peers' owner answers by their own call")
+	fleetFlightPeerRate := fs.Int("fleet-flight-peer-rate", proxy.DefaultFleetFlightPeerRate, "Most fleet flight requests per second one peer source address may send to a replica as the owner of their keys (burst twice that); a request beyond it is answered by the peer with its own call. 0 uses the built-in default of 200")
+	fleetFlightMaxJoiners := fs.Int("fleet-flight-max-joiners", proxy.DefaultFleetFlightMaxJoiners, "Most peers' fleet flight requests one replica serves at once as the owner of their keys (at most half of -max-concurrent when that is set); a peer's request beyond it is turned away at once and answered by that peer with its own call. 0 uses the built-in default of 256")
 	patternsFullRange := fs.Bool("patterns-full-range", true, "Answer a /loki/api/v1/patterns range longer than Loki's pattern retention (3h) over all of it: the patterns the state answers (Loki's), their samples before the state's counted from VictoriaLogs a window at a time, each line counted in the pattern it matches as Drilldown's pattern filter (|>) matches it; settled windows are cached and shared with peers. false answers such a range with the retention's samples alone, as Loki does")
 	patternsScope := fs.String("patterns-scope", "stream", "How /loki/api/v1/patterns mines a selector's lines: stream (Loki's pattern ingester: one miner per stream and level, so a pattern needs 30 lines in one stream's clusters) or selector (one miner per level for all the selector's streams, so streams that each hold a few lines, such as a stream label that changes per line or short-lived pods, share patterns, and a JSON line whose message is under Loki's 4 tokens is mined as the whole line; not Loki's answer)")
 	patternsCounts := fs.Bool("patterns-counts", true, "Answer /loki/api/v1/patterns for a stream selector from VictoriaLogs' counts of every line in the range (one stats query over the whole range), as Loki counts every line it ingested. A request it cannot answer that way (more groups than -patterns-max-counts-rows, rows without a message) falls back to sampling lines. Set false to always sample lines")
@@ -1243,6 +1255,11 @@ func run(
 			patternsStateMaxBuildLines:          *patternsStateMaxBuildLines,
 			patternsOwnerForwardTimeout:         *patternsOwnerForwardTimeout,
 			patternsOwnerForwardMargin:          *patternsOwnerForwardMargin,
+			fleetFlight:                         *fleetFlight,
+			fleetFlightOwnerTimeout:             *fleetFlightOwnerTimeout,
+			fleetFlightMaxJoiners:               *fleetFlightMaxJoiners,
+			fleetFlightSourceCheck:              *fleetFlightSourceCheck,
+			fleetFlightPeerRate:                 *fleetFlightPeerRate,
 			patternsFullRange:                   *patternsFullRange,
 			patternsSelectorScope:               *patternsScope == "selector",
 			exactParserSeriesIdentity:           *exactParserSeriesIdentity,
@@ -1415,6 +1432,7 @@ func run(
 			jsonErrorCheckMaxHits:               *jsonErrorCheckMaxHits,
 			jsonErrorCheckMaxLookups:            *jsonErrorCheckMaxLookups,
 			jsonErrorCheckLookupRows:            *jsonErrorCheckLookupRows,
+			jsonErrorCheckCensusRows:            *jsonErrorCheckCensusRows,
 			jsonErrorCheckMemoMaxEntries:        *jsonErrorCheckMemoMaxEntries,
 			jsonErrorCheckMemoMaxBytes:          *jsonErrorCheckMemoMaxBytes,
 			jsonErrorCheckMemoMaxTextBytes:      *jsonErrorCheckMemoMaxTextBytes,
@@ -2611,6 +2629,12 @@ func startOTLPMetricsPusher(cfg otlpRuntimeConfig, m *metrics.Metrics, logger *s
 	return pusher.Stop
 }
 
+// fleetFlightChecksSources reports whether the fleet flight's source check reads the peers' addresses, so the peer cache
+// resolves the names it lists: only with the flight on and the check on.
+func fleetFlightChecksSources(cfg proxyRuntimeConfig) bool {
+	return cfg.fleetFlight && cfg.fleetFlightSourceCheck
+}
+
 func buildProxyConfig(cfg proxyRuntimeConfig) (proxy.Config, error) {
 	clientAuth, err := buildClientAuth(cfg.authUsersFile, cfg.authCacheTTL, cfg.authMaxConcurrentVerifications)
 	if err != nil {
@@ -2702,6 +2726,7 @@ func buildProxyConfig(cfg proxyRuntimeConfig) (proxy.Config, error) {
 	if cfg.peerSelf != "" && cfg.peerDiscovery != "" {
 		peerCache = cache.NewPeerCache(cache.PeerConfig{
 			SelfAddr:                 cfg.peerSelf,
+			ResolvePeerAddrs:         fleetFlightChecksSources(cfg),
 			SelfAZ:                   cfg.peerSelfAZ,
 			DiscoveryType:            cfg.peerDiscovery,
 			DNSName:                  cfg.peerDNS,
@@ -2823,6 +2848,13 @@ func buildProxyConfig(cfg proxyRuntimeConfig) (proxy.Config, error) {
 		PatternsStateMaxBuildLines:         cfg.patternsStateMaxBuildLines,
 		PatternsOwnerForwardTimeout:        cfg.patternsOwnerForwardTimeout,
 		PatternsOwnerForwardMargin:         cfg.patternsOwnerForwardMargin,
+		FleetFlight: proxy.FleetFlightConfig{
+			Disabled:       !cfg.fleetFlight,
+			OwnerTimeout:   cfg.fleetFlightOwnerTimeout,
+			MaxJoiners:     cfg.fleetFlightMaxJoiners,
+			SourceCheckOff: !cfg.fleetFlightSourceCheck,
+			PeerRate:       cfg.fleetFlightPeerRate,
+		},
 		PatternsFullRange:                  cfg.patternsFullRange,
 		PatternsSelectorScope:              cfg.patternsSelectorScope,
 		ExactParserSeriesIdentity:          cfg.exactParserSeriesIdentity,
@@ -2988,6 +3020,7 @@ func buildProxyConfig(cfg proxyRuntimeConfig) (proxy.Config, error) {
 			JSONErrorCheckMaxHits:             cfg.jsonErrorCheckMaxHits,
 			JSONErrorCheckMaxLookups:          cfg.jsonErrorCheckMaxLookups,
 			JSONErrorCheckLookupRows:          cfg.jsonErrorCheckLookupRows,
+			JSONErrorCheckCensusRows:          cfg.jsonErrorCheckCensusRows,
 			JSONErrorCheckMemoMaxEntries:      cfg.jsonErrorCheckMemoMaxEntries,
 			JSONErrorCheckMemoMaxBytes:        cfg.jsonErrorCheckMemoMaxBytes,
 			JSONErrorCheckMemoMaxTextBytes:    cfg.jsonErrorCheckMemoMaxTextBytes,
@@ -3077,6 +3110,7 @@ func validateExecutionLimits(cfg proxyRuntimeConfig) error {
 		{"-json-error-check-max-hits", cfg.jsonErrorCheckMaxHits},
 		{"-json-error-check-max-lookups", cfg.jsonErrorCheckMaxLookups},
 		{"-json-error-check-lookup-rows", cfg.jsonErrorCheckLookupRows},
+		{"-json-error-check-census-rows", cfg.jsonErrorCheckCensusRows},
 		{"-json-error-check-memo-max-entries", cfg.jsonErrorCheckMemoMaxEntries},
 		{"-json-error-check-memo-max-bytes", cfg.jsonErrorCheckMemoMaxBytes},
 		{"-json-error-check-memo-max-text-bytes", cfg.jsonErrorCheckMemoMaxTextBytes},
@@ -3151,6 +3185,15 @@ func validateExecutionLimits(cfg proxyRuntimeConfig) error {
 	}
 	if cfg.patternsOwnerForwardMargin < 0 {
 		return fmt.Errorf("invalid -patterns-owner-forward-margin: %s (must be >= 0)", cfg.patternsOwnerForwardMargin)
+	}
+	if cfg.fleetFlightOwnerTimeout < 0 {
+		return fmt.Errorf("invalid -fleet-flight-owner-timeout: %s (must be >= 0; 0 uses the default)", cfg.fleetFlightOwnerTimeout)
+	}
+	if cfg.fleetFlightPeerRate < 0 {
+		return fmt.Errorf("invalid -fleet-flight-peer-rate: %d (must be >= 0; 0 uses the default)", cfg.fleetFlightPeerRate)
+	}
+	if cfg.fleetFlightMaxJoiners < 0 {
+		return fmt.Errorf("invalid -fleet-flight-max-joiners: %d (must be >= 0; 0 uses the default)", cfg.fleetFlightMaxJoiners)
 	}
 	if cfg.patternsStateStreamIdle < 0 {
 		return fmt.Errorf("invalid -patterns-state-stream-idle: %s (must be > 0)", cfg.patternsStateStreamIdle)

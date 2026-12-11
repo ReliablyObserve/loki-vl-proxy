@@ -88,7 +88,7 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7
         id: setup-go
         with:
-          go-version: "1.27.4"
+          go-version: "1.27.5"
           cache: false
 
       # A pull request replays unchanged packages from the Go test cache; main,
@@ -275,7 +275,7 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7
         id: setup-go
         with:
-          go-version: "1.27.4"
+          go-version: "1.27.5"
           cache: false
 
       - name: Locate the Go module cache
@@ -354,7 +354,7 @@ jobs:
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7
         with:
-          go-version: "1.27.4"
+          go-version: "1.27.5"
           cache: true
 
       - name: Tuple contract gate (default 2-tuple + categorize-labels 3-tuple)
@@ -380,7 +380,7 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7
         id: setup-go
         with:
-          go-version: "1.27.4"
+          go-version: "1.27.5"
           cache: true
 
       # Every Fuzz function in the tree is either a smoke row or an unscheduled
@@ -482,7 +482,7 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7
         id: setup-go
         with:
-          go-version: "1.27.4"
+          go-version: "1.27.5"
           cache: false
 
       # Go keys a cached test result on the modification time of each file the
@@ -645,7 +645,7 @@ jobs:
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7
         with:
-          go-version: "1.27.4"
+          go-version: "1.27.5"
           cache: true  # zizmor: ignore[cache-poisoning] test stack only, its images are loaded and never published
 
       # Built once by the `image` job.
@@ -698,7 +698,7 @@ jobs:
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7
         with:
-          go-version: "1.27.4"
+          go-version: "1.27.5"
           cache: true
 
       # bench-results.txt is read only by the PR evidence report, which keeps the
@@ -1059,7 +1059,7 @@ jobs:
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7
         with:
-          go-version: "1.27.4"
+          go-version: "1.27.5"
           cache: true
 
       # A few tests skip or assert less under the race detector (the metadata scan
@@ -1078,6 +1078,31 @@ jobs:
           # A failed/partial collector must never publish the checked-in snapshot.
           rm -f conformance/registry/generated/evidence.json
           python3 scripts/ci/check_conformance.py --go-results unit-results/unit-results.json --go-results unit-results/race-sensitive.json
+
+      # The merged tree's plan coverage only moves toward the plan: the loki_metric_differential
+      # section of conformance/registry/query-plan.json against the base commit's. It runs after the
+      # gate and even when the gate failed, so both results show. A growth of the delegated counts
+      # needs "Plan coverage growth: <open case id>" in the pull request description, read by the
+      # strict parser in check_local_proof_pr.py; a description edit does not re-run this job, so
+      # re-run it after changing that line. The description is data: it reaches the parser through
+      # the environment only, and what the parser prints is one validated case id or nothing.
+      - name: Plan coverage against the base commit
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          set -euo pipefail
+          git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "${BASE_SHA}"
+          git show "${BASE_SHA}:conformance/registry/query-plan.json" > "${RUNNER_TEMP}/base-query-plan.json"
+          growth="$(python3 scripts/ci/check_local_proof_pr.py --print-growth-case)"
+          LVP_PLAN_COVERAGE_BASE="${RUNNER_TEMP}/base-query-plan.json" \
+          LVP_QUERY_PLAN_ALLOW_GROWTH="${growth}" \
+            go test ./internal/querycorpus -run '^TestMetricCoverageAgainstBase$' -count=1 -v | tee "${RUNNER_TEMP}/plan-coverage.log"
+          grep -q -- '--- PASS: TestMetricCoverageAgainstBase' "${RUNNER_TEMP}/plan-coverage.log" || {
+            echo "::error::TestMetricCoverageAgainstBase did not pass (a skip is a failure here: the base file is set)"
+            exit 1
+          }
 
       - name: Retain current conformance evidence
         if: ${{ always() && (steps.conformance_gate.outcome == 'success' || steps.conformance_gate.outcome == 'failure') }}
@@ -1119,7 +1144,7 @@ jobs:
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7
         with:
-          go-version: "1.27.4"
+          go-version: "1.27.5"
           cache: true
 
       - name: gofmt -s (Go Report Card parity)
@@ -1145,7 +1170,7 @@ jobs:
         run: ./scripts/ci/sync_observability_assets.sh --check
 
       - name: Unit tests (quality gate policy)
-        run: python3 -m unittest scripts.ci.tests.test_grafana_resource_guard scripts.ci.tests.test_check_quality_gate scripts.ci.tests.test_collect_quality_metrics scripts.ci.tests.test_load_abab scripts.ci.tests.test_pr_evidence scripts.ci.tests.test_pr_quality_report scripts.ci.tests.test_quality_scope scripts.ci.tests.test_quality_comparison scripts.ci.tests.test_check_changelog_pr scripts.ci.tests.test_commit_via_api scripts.ci.tests.test_workflow_pins scripts.ci.tests.test_tool_pins scripts.ci.tests.test_release_pr_validation scripts.ci.tests.test_change_scope scripts.ci.tests.test_scope_wiring scripts.ci.tests.test_job_selection scripts.ci.tests.test_go_toolchain_pins scripts.ci.tests.test_race_sensitive_tests scripts.ci.tests.test_collect_release_assets scripts.ci.tests.test_scan_release_image scripts.ci.tests.test_push_release_chart scripts.ci.tests.test_cancel_conflicted_pr_runs scripts.ci.tests.test_conformance_scope scripts.ci.tests.test_check_conformance_reports scripts.ci.tests.test_error_registry scripts.ci.tests.test_matrix_pins scripts.ci.tests.test_dashboard_cache_tiers scripts.ci.tests.test_e2e_selection scripts.ci.tests.test_fuzz_smoke scripts.ci.tests.test_changelog_release scripts.ci.tests.test_release_plan scripts.ci.tests.test_release_metadata scripts.ci.tests.test_release_replay scripts.ci.tests.test_release_pipeline_wiring scripts.ci.tests.test_preflight scripts.ci.tests.test_validate_compose
+        run: python3 -m unittest scripts.ci.tests.test_grafana_resource_guard scripts.ci.tests.test_check_quality_gate scripts.ci.tests.test_collect_quality_metrics scripts.ci.tests.test_load_abab scripts.ci.tests.test_pr_evidence scripts.ci.tests.test_fork_report_comment scripts.ci.tests.test_pr_quality_report scripts.ci.tests.test_quality_scope scripts.ci.tests.test_quality_comparison scripts.ci.tests.test_check_changelog_pr scripts.ci.tests.test_commit_via_api scripts.ci.tests.test_workflow_pins scripts.ci.tests.test_tool_pins scripts.ci.tests.test_release_pr_validation scripts.ci.tests.test_change_scope scripts.ci.tests.test_scope_wiring scripts.ci.tests.test_job_selection scripts.ci.tests.test_go_toolchain_pins scripts.ci.tests.test_race_sensitive_tests scripts.ci.tests.test_collect_release_assets scripts.ci.tests.test_scan_release_image scripts.ci.tests.test_push_release_chart scripts.ci.tests.test_cancel_conflicted_pr_runs scripts.ci.tests.test_conformance_scope scripts.ci.tests.test_check_conformance_reports scripts.ci.tests.test_error_registry scripts.ci.tests.test_matrix_pins scripts.ci.tests.test_dashboard_cache_tiers scripts.ci.tests.test_e2e_selection scripts.ci.tests.test_fuzz_smoke scripts.ci.tests.test_changelog_release scripts.ci.tests.test_release_plan scripts.ci.tests.test_release_metadata scripts.ci.tests.test_release_replay scripts.ci.tests.test_release_pipeline_wiring scripts.ci.tests.test_preflight scripts.ci.tests.test_validate_compose
 
       # bench/ is a separate Go module, so the root ./... of the test job does not
       # cover it. Its tests include the drift guard that keeps the benchmark Loki
@@ -1248,7 +1273,7 @@ jobs:
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7
         with:
-          go-version: "1.27.4"
+          go-version: "1.27.5"
           cache: true  # zizmor: ignore[cache-poisoning] test stack only, its images are loaded and never published
 
       # Built once by the `image` job.
@@ -1350,7 +1375,7 @@ jobs:
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7
         with:
-          go-version: "1.27.4"
+          go-version: "1.27.5"
           cache: true  # zizmor: ignore[cache-poisoning] test stack only, its images are loaded and never published
 
       # Built once by the `image` job.
@@ -1386,6 +1411,12 @@ jobs:
             docker compose -f test/e2e-fleet/docker-compose.yml up -d --no-build --wait --wait-timeout 180
             go test -v -count=1 -tags=e2e -timeout=20m -run '^(TestFleetSmoke_QueryRangeWarmHitIncrementsCacheMetrics|TestFleetPeerCacheProof|TestFleet_QueryRangeSettledStepsReachPeers|TestFleet_StatsExtentKeepsAnswersLargerThanOneEntry|TestFleet_QueryRangeWindowsServeMovedRangesOnPeers|TestFleet_PushesBufferedForAPausedReplicaReachItWhenItAnswers|TestFleet_VLRefusalHeldAcrossReplicas|TestFleet_RestartHandoverKeepsTheResponseCacheWarm|TestFleet_FieldMappingLabelModesShareOnlyTheirOwnAnswers|TestFleet_PeerRestoreRefillsAWipedDisk|TestFleet_ServiceNameRouteViolationReachesPeers|TestFleet_InventoryWarmHorizonSharedThroughPeers|TestFleet_LabelValuesIndexServedFromPeerSegments|TestFleet_InventoryWarmTenantAndProbeRestoredFromPeer|TestFleet_DrilldownLastAnswerServesMovedWindowsOnPeers|TestFleet_DrilldownShorterRangeServesANewRangeOnPeers|TestFleet_DrilldownChartPartialFromPeers|TestFleet_SettledAnswersReachPeersWithTheirTTL|TestFleet_BareRootVerdictsReachPeers)$' ./test/e2e-fleet/
             docker compose -f test/e2e-fleet/docker-compose.yml --profile edge --profile handover --profile labelmode --profile warmhorizon --profile ddlast --profile settled down -v
+            # The fleet flight is off by default: its own test runs on a fleet that has it on, fresh for each RF.
+            export FLEET_FLIGHT_ARG="-fleet-flight=true"
+            docker compose -f test/e2e-fleet/docker-compose.yml up -d --no-build --wait --wait-timeout 180
+            go test -v -count=1 -tags=e2e -timeout=10m -run '^TestFleet_SingleFlightAcrossReplicas$' ./test/e2e-fleet/
+            docker compose -f test/e2e-fleet/docker-compose.yml --profile edge --profile handover --profile labelmode --profile warmhorizon --profile ddlast --profile settled down -v
+            unset FLEET_FLIGHT_ARG
           done
 
       - name: Record fleet evidence source
@@ -1461,7 +1492,7 @@ jobs:
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7
         with:
-          go-version: "1.27.4"
+          go-version: "1.27.5"
           cache: true  # zizmor: ignore[cache-poisoning] test stack only, its images are loaded and never published
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7
@@ -1575,7 +1606,7 @@ jobs:
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7
         with:
-          go-version: "1.27.4"
+          go-version: "1.27.5"
           cache: true
 
       - name: Stress tests (concurrency + race detector)
@@ -1603,7 +1634,7 @@ jobs:
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7
         with:
-          go-version: "1.27.4"
+          go-version: "1.27.5"
           cache: true
 
       - name: Memory-leak tests (bounded heap growth + race detector)
@@ -1628,7 +1659,7 @@ jobs:
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7
         with:
-          go-version: "1.27.4"
+          go-version: "1.27.5"
           cache: true
 
       - name: Install Helm

@@ -135,6 +135,101 @@ func TestJSONMarkRowsAndLookup(t *testing.T) {
 	}
 }
 
+// The census reads of the JSON parser error check: the failing lines that open no JSON object (after JSON
+// whitespace) listed by field name and grouped with their oldest row each, and the failing lines that open one, oldest
+// first; the line class is read on the stored line, the validity on its copy.
+//
+// conformance: semantics/parser-error-label-filter-after-format
+func TestJSONMarkCensusReads(t *testing.T) {
+	base := `job:="sp" | math ((_time - 1) % 3) as __lvp_window_phase | filter __lvp_window_phase:>1`
+	names, ok1 := testMark.FailingFieldNames(base, "__lvp_window_phase")
+	groups, ok2 := testMark.FailingGroups(base, []string{"_stream", "level", "service.name"}, "__lvp_row", 1001, "__lvp_window_phase")
+	objects, ok3 := testMark.FailingObjects(base, 1001, "__lvp_window_phase")
+	oldest, ok4 := testMark.Oldest(base, "__lvp_row", "__lvp_window_phase")
+	times, ok5 := testMark.FailingObjectTimes(base, 1001, "__lvp_window_phase")
+	if !ok1 || !ok2 || !ok3 || !ok4 || !ok5 {
+		t.Fatal("no census read")
+	}
+	for got, parts := range map[string][]string{
+		oldest:  {`filter NOT __vlp:* | delete __vlm, __vlp, __lvp_window_phase | stats row_min(_time) as __lvp_row`},
+		times:   {`filter NOT __vlp:* AND _msg:~"^[ \\t\\r\\n]*\\{"`, `| fields _time | limit 1001`},
+		names:   {`filter NOT __vlp:* AND NOT _msg:~"^[ \\t\\r\\n]*\\{"`, `delete __vlm, __vlp, __lvp_window_phase | field_names`},
+		groups:  {`filter NOT __vlp:* AND NOT _msg:~"^[ \\t\\r\\n]*\\{"`, `| stats by (_stream, level, service.name) row_min(_time) as __lvp_row | limit 1001`},
+		objects: {`filter NOT __vlp:* AND _msg:~"^[ \\t\\r\\n]*\\{"`, `| sort by (_time) | limit 1001`},
+	} {
+		for _, part := range append(parts, `copy _msg as __vlm`, `unpack_json from __vlm fields (__vlp)`) {
+			if !strings.Contains(got, part) {
+				t.Errorf("census read %s: no %q", got, part)
+			}
+		}
+		if _, err := logsql.Parse(got); err != nil {
+			t.Errorf("the census read %s does not parse: %v", got, err)
+		}
+	}
+	if _, ok := testMark.FailingGroups(`not a query (`, nil, "r", 1); ok {
+		t.Error("a census of a broken base")
+	}
+	if _, ok := testMark.FailingObjects(`not a query (`, 1); ok {
+		t.Error("a census of a broken base")
+	}
+	if _, ok := testMark.Oldest(`not a query (`, "r"); ok {
+		t.Error("an oldest-row read of a broken base")
+	}
+	if _, ok := testMark.FailingObjectTimes(`not a query (`, 1); ok {
+		t.Error("a census of a broken base")
+	}
+	if _, ok := testMark.FailingFieldNames(`not a query (`); ok {
+		t.Error("a census of a broken base")
+	}
+	if logsql.ObjectLine().String() != `_msg:~"^[ \\t\\r\\n]*\\{"` {
+		t.Errorf("ObjectLine is %s", logsql.ObjectLine())
+	}
+}
+
+// A filter after the unpack keeps, beside its own lines, a marked line that opens with a brace or JSON whitespace (a
+// line cut inside its object, whose keys VictoriaLogs' unpack does not extract and Loki's parser does): a stats query
+// counts it in a marked group, a raw-row read flags it "2" ahead of the filter. Filters after the stats, and a query
+// with no filter after the unpack, are as before; a regular expression runs only on dropped lines whitespace leads.
+//
+// conformance: semantics/parser-error-tail-open
+func TestJSONMarkExemptsCutObjects(t *testing.T) {
+	// AND binds before OR: a brace, or whitespace AND ObjectLine.
+	const prefix = `(_msg:="{"* OR (_msg:=" "* OR _msg:="	"* OR _msg:="\r"* OR _msg:="\n"*) AND _msg:~"^[ \\t\\r\\n]*\\{")`
+	for _, tc := range []struct {
+		in, want string
+		rows     bool
+	}{
+		{`job:="sp" | unpack_json fields (method) | filter method:="GET" | stats by (method) count() as c`, `| filter (method:="GET") or (NOT __vlp:* AND ` + prefix + `) | stats by (method, __vlp) count() as c`, false},
+		{`job:="sp" | unpack_json | filter a:="1" or b:~"x" | filter d:* | stats count() as c | filter c:>1`, `| filter (a:="1" or b:~"x") or (NOT __vlp:* AND ` + prefix + `) | filter (d:*) or (NOT __vlp:* AND ` + prefix + `) | stats by (__vlp) count() as c | filter c:>1`, false},
+		{`job:="sp" | filter p:>1 | unpack_json | stats count() as c`, `| filter p:>1 | replace`, false},
+		{`job:="sp" | unpack_json | filter method:="GET"`, `| delete __vlp | format if (__lvp_perr:="1" AND NOT (method:="GET") AND ` + prefix + `) "2" as __lvp_perr | filter (method:="GET") or (__lvp_perr:="2")`, true},
+		{`job:="sp" | unpack_json | fields _time, _msg, method | filter method:="GET"`, `| fields _time, _msg, method, __lvp_perr | format if (__lvp_perr:="1" AND NOT (method:="GET") AND ` + prefix + `) "2" as __lvp_perr | filter (method:="GET") or (__lvp_perr:="2")`, true},
+	} {
+		mark := testMark.MarkStats
+		if tc.rows {
+			mark = testMark.MarkRows
+		}
+		got, ok := mark(tc.in)
+		if !ok || !strings.Contains(got, tc.want) {
+			t.Errorf("%s:\n got %s (%v)\nwant %s", tc.in, got, ok, tc.want)
+			continue
+		}
+		// The one regular expression of an exemption is ObjectLine's, behind the whitespace prefixes.
+		if strings.Count(got, "_msg:~") != strings.Count(tc.in, "_msg:~")+strings.Count(got, `AND _msg:~"^[ \\t\\r\\n]*\\{")`) {
+			t.Errorf("%s: a regular expression added outside the exemption: %s", tc.in, got)
+		}
+		if _, err := logsql.Parse(got); err != nil {
+			t.Errorf("%s: the marked text does not parse: %v", got, err)
+		}
+		if !keepsText(tc.in, got) {
+			t.Errorf("%s: the marked text %s does not keep the query's own text", tc.in, got)
+		}
+	}
+	if got := logsql.ObjectPrefix().String(); got != strings.Trim(prefix, "()") {
+		t.Errorf("ObjectPrefix is %s", got)
+	}
+}
+
 // FuzzJSONMark marks fuzzed queries: it never panics, a marked text parses, keeps the query's own text, holds the
 // sentinel, and is not marked again.
 func FuzzJSONMark(f *testing.F) {

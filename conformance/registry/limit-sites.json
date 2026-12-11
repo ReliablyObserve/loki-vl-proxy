@@ -1,7 +1,7 @@
 {
   "description": "Limit decisions made outside the limit resolver (internal/proxy/limit_resolver.go), counted from the production code of internal/proxy and internal/queryplan/** by TestLimitSites: constructor_calls (limit answers built with an internal/lokierr limit constructor or a limit_errors.go constructor outside the resolver), bound_comparisons (a value compared with an integer literal of at least 64 or with a constant named like a limit: max, limit, budget, cap, threshold), fallback_branches (a local decision on a limit answer: isRowLimitError, isSeriesLimitError, isBinaryBudgetError, isHeavyQueryQueueFull, isPlanTimeError, errors.Is on errBodyTooLarge or errManualMetricResponseTooLarge). They may only fall: a category that grows fails, and one that falls fails until this file holds the new counts (LVP_LIMIT_SITES_UPDATE=1 rewrites it). Every resolver bound must also have a check site. Each category goes to 0 as the query routes move their bounds behind the resolver. unrecorded_limit_answers lists the route cells of TestLimitHitsCountedOnEveryRoute (the error-layer gate's routes, each driven over a buffered-bytes bound) whose limit answer loki_vl_proxy_limit_hits_total does not count: it may only shrink, and a listed cell that counts its answer fails until it is removed.",
   "totals": {
-    "bound_comparisons": 236,
+    "bound_comparisons": 235,
     "constructor_calls": 52,
     "fallback_branches": 41
   },
@@ -86,7 +86,6 @@
       "internal/proxy/typed_fold.go": 1,
       "internal/proxy/unwrap_conversion_error.go": 5,
       "internal/proxy/unwrap_dynamic_identity.go": 1,
-      "internal/proxy/vl_refusal.go": 1,
       "internal/proxy/vl_reuse.go": 2,
       "internal/proxy/volume.go": 1,
       "internal/proxy/volume_segments.go": 1,

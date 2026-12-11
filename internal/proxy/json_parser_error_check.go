@@ -8,7 +8,9 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -61,6 +63,22 @@ type jsonErrorProbe struct {
 	// under its sum when the sum pushes its grouping down (Loki's parser hints).
 	plan           *orderedJSONMetricPlan
 	window, offset time.Duration
+	// tail is the pipeline from its first label_format on (withoutFormatTail): the plan runs without it, and it runs on
+	// each failing row's labels and line before the row's error is written, as Loki's pipeline runs it on a line its
+	// parser rejected: the series Loki names carries the labels it writes, and a row a filter of it drops fails
+	// nothing. Empty when no label_format is part of it.
+	tail []logqlpkg.Stage
+	// tailFilters reports a tail that can drop a failing row (a label or line filter): a lookup page whose rows it
+	// all drops does not end the lookup.
+	tailFilters bool
+	// tailText is the tail as written: the lookups of two probes of one plan with other tails are not one lookup.
+	tailText string
+	// tailReads are the labels the tail reads (withoutFormatTail), tailReadsAll a template of it that reads the whole
+	// label map, tailLine a line filter of it (it reads the line a line_format may have written): the census groups the
+	// failing lines by what the tail and the plan read (jsonCensus).
+	tailReads    []string
+	tailReadsAll bool
+	tailLine     bool
 }
 
 // jsonErrorProbes returns the range aggregations in expr whose JSON parser
@@ -113,7 +131,7 @@ func jsonErrorProbeFor(ra *logqlpkg.RangeAggregation, parent *logqlpkg.VectorAgg
 	if !hasJSONParser(ra) {
 		return unpackErrorProbeFor(ra, parent)
 	}
-	stripped, formatted, reads, readsAll, ok := withoutTrailingFormatStages(ra)
+	stripped, tail, reads, readsAll, ok := withoutFormatTail(ra)
 	if !ok {
 		return jsonErrorProbe{}, false
 	}
@@ -124,68 +142,151 @@ func jsonErrorProbeFor(ra *logqlpkg.RangeAggregation, parent *logqlpkg.VectorAgg
 		expr = &logqlpkg.VectorAggregation{Op: logqlpkg.VectorSum, Grouping: parent.Grouping, Inner: &leaf}
 	}
 	plan, ok := compileOrderedJSONMetricExpr(expr)
-	if ok && formatted {
+	if ok && len(tail) > 0 {
 		plan.requireFormatReads(reads, readsAll)
 	}
 	if !ok || plan.parser != "json" || plan.noLabels || plan.preserveError || plan.dropsParserErrors() {
 		return jsonErrorProbe{}, false
 	}
-	return jsonErrorProbe{plan: plan, window: ra.RangeDuration, offset: ra.OffsetDuration}, true
+	probe := jsonErrorProbe{plan: plan, window: ra.RangeDuration, offset: ra.OffsetDuration, tail: tail, tailReads: reads, tailReadsAll: readsAll}
+	var text strings.Builder
+	for _, stage := range tail {
+		text.WriteString(stage.String())
+		text.WriteByte(' ')
+		switch st := stage.(type) {
+		case *logqlpkg.LabelFilterStage:
+			probe.tailFilters = true
+		case *logqlpkg.LineFilterStage:
+			probe.tailFilters, probe.tailLine = true, true
+		case *logqlpkg.LabelFormatStage:
+			probe.tailLine = probe.tailLine || labelFormatReadsRow(st)
+		}
+	}
+	probe.tailText = text.String()
+	return probe, true
 }
 
-// withoutTrailingFormatStages is the range aggregation without the line_format and label_format stages that end
-// its pipeline. Such a stage rewrites the line or adds labels after every parser has run: it neither clears nor
-// sets __error__ on a line the parser rejected (recorded Loki answers: parser_error_failfast_loki_diff_test.go,
-// templates with functions, printf and conditions included), so the rows Loki fails on are the rows of the
-// pipeline without it, except for the labels Loki's parser is asked to extract: a label_format reads labels (a
-// template's {{.name}} and a rename's source), which join the grouping's and the filters' as the parser's hints,
-// while a line_format's template adds none (recorded Loki answers: a line cut before such a label fails the
-// metric, and under a sum without grouping Loki parses only for a label_format). reads lists those names and
-// all is true when a template reads the whole label map. ok is false for a trailing stage the check cannot take
-// for a plain rewrite: a template Loki does not accept (untyped), and a label_format that writes an internal
-// label (`__error__`).
-func withoutTrailingFormatStages(ra *logqlpkg.RangeAggregation) (stripped *logqlpkg.RangeAggregation, formatted bool, reads []string, all, ok bool) {
+// withoutFormatTail is the range aggregation without the tail of its pipeline that starts at its first label_format:
+// the stages after every parser that rewrite the line or labels (line_format, label_format, decolorize), filter on
+// labels or on the line, or keep or drop labels, as the template evaluator runs them (templateStageRuns), with the
+// line_format stages right before that label_format. Loki runs them on a line its parser rejected too (recorded Loki
+// answers: parser_error_failfast_loki_diff_test.go): a format stage neither clears nor sets __error__, and a filter
+// reads the failing line's labels (its stream labels, what the parser extracted before it failed, what a
+// label_format wrote): a failing line it keeps fails the metric, one it drops fails nothing. So the rows Loki fails
+// on are the rows of the pipeline without the tail that the tail keeps (the tail runs on each, jsonLookup).
+//
+// The labels the tail reads join the grouping's and the filters' as the parser's hints (reads; all when a template
+// reads the whole label map): a template's {{.name}}, a rename's source and every label a filter reads, a label an
+// earlier label_format wrote included, while a line_format's template adds none (recorded Loki answers: a line cut
+// before such a label fails the metric, and under a sum without grouping Loki parses for a label_format or a filter).
+//
+// Without a label_format at the end of the pipeline, only the line_format stages that end it leave, with no tail, as
+// before. ok is false for a tail the check cannot take: a template Loki does not accept (untyped), a label_format
+// that writes an internal label (`__error__`), and a filter on __error__ or a drop of it (Loki keeps the error as a
+// label, or drops it: no row fails).
+func withoutFormatTail(ra *logqlpkg.RangeAggregation) (stripped *logqlpkg.RangeAggregation, tail []logqlpkg.Stage, reads []string, all, ok bool) {
 	lq, isLog := ra.Inner.(*logqlpkg.LogQuery)
 	if !isLog {
-		return ra, false, nil, false, true
+		return ra, nil, nil, false, true
 	}
-	end := len(lq.Pipeline)
-	for end > 0 {
-		switch st := lq.Pipeline[end-1].(type) {
-		case *logqlpkg.LineFormatStage:
-			if logqlpkg.ParseLineTemplate(st.Template) == nil {
-				return nil, false, nil, false, false
-			}
-		case *logqlpkg.LabelFormatStage:
-			formatted = true
-			for _, f := range st.Formats {
-				if strings.HasPrefix(f.Name, "__") {
-					return nil, false, nil, false, false
-				}
-				if f.Rename {
-					reads = append(reads, f.Value)
-					continue
-				}
-				tmpl := logqlpkg.ParseLineTemplate(f.Value)
-				if tmpl == nil {
-					return nil, false, nil, false, false
-				}
-				reads = append(reads, tmpl.Fields...)
-				all = all || tmpl.ReadsDot
-			}
-		default:
-			if end == len(lq.Pipeline) {
-				return ra, false, nil, false, true
-			}
-			cut := *lq
-			cut.Pipeline = lq.Pipeline[:end:end]
-			out := *ra
-			out.Inner = &cut
-			return &out, formatted, reads, all, true
+	pipeline := lq.Pipeline
+	first := -1
+	if slices.ContainsFunc(pipeline, isLabelFormatStage) { // the common pipeline has none: no stage is compiled
+		from := len(pipeline)
+		for from > 0 && formatTailStage(pipeline[from-1]) {
+			from--
 		}
-		end--
+		for i := from; i < len(pipeline); i++ {
+			if isLabelFormatStage(pipeline[i]) {
+				first = i
+				break
+			}
+		}
 	}
-	return nil, false, nil, false, false // a pipeline of format stages alone has no parser
+	start := len(pipeline)
+	if first >= 0 {
+		start = first
+	}
+	for start > 0 {
+		lf, isLine := pipeline[start-1].(*logqlpkg.LineFormatStage)
+		if !isLine {
+			break
+		}
+		if logqlpkg.ParseLineTemplate(lf.Template) == nil {
+			return nil, nil, nil, false, false
+		}
+		start--
+	}
+	if start == 0 {
+		return nil, nil, nil, false, false // a pipeline of format stages alone has no parser
+	}
+	if first >= 0 {
+		tail = pipeline[start:]
+		for _, stage := range tail {
+			read, readsAll, accepted := formatTailReads(stage)
+			if !accepted {
+				return nil, nil, nil, false, false
+			}
+			reads, all = append(reads, read...), all || readsAll
+		}
+	}
+	if start == len(pipeline) {
+		return ra, nil, nil, false, true
+	}
+	cut := *lq
+	cut.Pipeline = pipeline[:start:start]
+	out := *ra
+	out.Inner = &cut
+	return &out, tail, reads, all, true
+}
+
+// formatTailStage is whether stage can be part of a tail withoutFormatTail strips: a stage the template evaluator runs
+// that is not a parser.
+func formatTailStage(stage logqlpkg.Stage) bool {
+	if _, parser := stage.(*logqlpkg.ParserStage); parser {
+		return false
+	}
+	return templateStageRuns(stage)
+}
+
+// formatTailReads is the labels a stage of a tail asks the parser for (withoutFormatTail), all when it reads the whole
+// label map; accepted is false for a stage the check does not take.
+func formatTailReads(stage logqlpkg.Stage) (reads []string, all, accepted bool) {
+	switch st := stage.(type) {
+	case *logqlpkg.LineFormatStage:
+		return nil, false, logqlpkg.ParseLineTemplate(st.Template) != nil
+	case *logqlpkg.LabelFormatStage:
+		for _, f := range st.Formats {
+			if strings.HasPrefix(f.Name, "__") {
+				return nil, false, false
+			}
+			if f.Rename {
+				reads = append(reads, f.Value)
+				continue
+			}
+			tmpl := logqlpkg.ParseLineTemplate(f.Value)
+			if tmpl == nil {
+				return nil, false, false
+			}
+			reads = append(reads, tmpl.Fields...)
+			all = all || tmpl.ReadsDot
+		}
+		return reads, all, true
+	case *logqlpkg.LabelFilterStage:
+		expr := st.Expr
+		if expr == nil {
+			expr, _ = logqlpkg.ParseLabelFilterExpr(st.Raw)
+		}
+		reads, ok := templateFilterReads(expr)
+		if !ok || slices.Contains(reads, errorLabel) {
+			return nil, false, false
+		}
+		return reads, false, true
+	case *logqlpkg.DropStage:
+		compiled, ok := compileOrderedJSONStage(stage)
+		return nil, false, ok && !compiled.fields[errorLabel]
+	}
+	return nil, false, true
 }
 
 // requireFormatReads adds the labels a stripped label_format reads to the parser's hints: Loki asks the parser for
@@ -267,8 +368,15 @@ type jsonErrorCheck struct {
 	// derivation's read after the first) confirms its marks without sending
 	// the same lookup again.
 	looked map[string]jsonLookedSpan
-	err    *orderedJSONPipelineError
-	errTS  int64
+	// oldest holds the answer of each oldest-row read (jsonOldest) by probe and span: the early read of a heavy
+	// request's first window (startJSONEarlyOldest) serves the lookup of the same span.
+	oldest map[string]jsonOldestSpan
+	// stopEarly stops the early read of the first window (startJSONEarlyOldest), unsent or with its read cancelled;
+	// nil when none was started. earlyStopped (under mu) is set by it: a later result of the read is dropped.
+	stopEarly    func()
+	earlyStopped bool
+	err          *orderedJSONPipelineError
+	errTS        int64
 
 	// bounds are the request's -json-error-check-* values; onBound counts a request one of them held back.
 	bounds  requestBounds
@@ -383,11 +491,104 @@ func (p *Proxy) startJSONParserErrorCheck(w http.ResponseWriter, r *http.Request
 		start, end = start.Add(-time.Duration(start.UnixNano()%int64(step))), end.Add(-time.Duration(end.UnixNano()%int64(step)))
 	}
 	c := &unwrapCheck{instant: !isRange, start: start, end: end, step: step, query: logql, json: p.newJSONErrorCheck(probes, bounds)}
+	_, binary := expr.(*logqlpkg.BinOpExpr)
+	early := isRange && !binary && len(probes) == 1 && p.backendHeavyQueryMinRange > 0 && end.Sub(start)+probes[0].window >= p.backendHeavyQueryMinRange
+	if early {
+		var cancel context.CancelCauseFunc
+		ctx, cancel = context.WithCancelCause(ctx)
+		c.cancel = func() { cancel(errCheckDecided) }
+	}
 	ctx = context.WithValue(ctx, unwrapCheckKey{}, c)
 	l := &unwrapLookupWriter{p: p, ctx: ctx, parent: r.Context(), check: c, out: w, header: http.Header{}, query: logql}
 	c.writer = l
+	if early {
+		c.startJSONEarlyOldest(ctx, p)
+	}
 	return r.WithContext(ctx), l
 }
+
+// startJSONEarlyOldest reads, beside the metric's own read, the oldest failing row of a heavy request's first window
+// (jsonOldest). When the plan and its tail keep it, it is the earliest failing row Loki meets, the request's error is
+// known before the metric's read answers, and that read is stopped: Loki stops at its first failing sample. Otherwise
+// the read's answer serves the lookup of the same span. It is one lookup of the request's budget, on a range of at
+// least -backend-heavy-query-min-range, whose metric read costs far more than one window's oldest row. It is sent
+// after jsonEarlyOldestDelay, so a stats read the proxy answers from its caches decides first and it is never sent;
+// at once when the same request (query and tenant) failed with a JSON parser error lately (jsonRecentKey).
+func (c *unwrapCheck) startJSONEarlyOldest(ctx context.Context, p *Proxy) {
+	j := c.json
+	ctx, cancel := context.WithCancel(ctx)
+	read := func() {
+		if int64(j.lookups.Add(1)) > j.Value(limitspec.JSONErrorLookups) { // -json-error-check-max-lookups
+			return
+		}
+		probe := &j.probes[0]
+		base, run, err := c.jsonLookupBase(ctx, p, probe)
+		if err != nil {
+			return
+		}
+		from, to, last := c.jsonWindows(probe)
+		if end := from.Add(probe.window); end.Before(to) {
+			to = end
+		}
+		if f, outcome, err := c.jsonOldest(ctx, p, probe, run, base, from, to, last); err == nil && outcome == jsonOldestKept {
+			j.mu.Lock()
+			stopped := j.earlyStopped
+			if !stopped {
+				j.found = append(j.found, f)
+			}
+			j.mu.Unlock()
+			if w := c.writer; !stopped && w != nil {
+				// Loki's error is known: the writer sends it with the client's context, then stops the metric's read.
+				w.mu.Lock()
+				w.decide()
+				w.mu.Unlock()
+			}
+		}
+	}
+	var timer *time.Timer
+	var stopHeld func() bool
+	if p.jsonEarlyTimer != nil {
+		stopHeld = p.jsonEarlyTimer(c.jsonEarlyDelay(ctx, p), read)
+	} else {
+		timer = time.AfterFunc(c.jsonEarlyDelay(ctx, p), read)
+	}
+	j.stopEarly = func() {
+		j.mu.Lock()
+		j.earlyStopped = true
+		j.mu.Unlock()
+		if timer != nil {
+			timer.Stop()
+		} else {
+			stopHeld()
+		}
+		cancel()
+	}
+}
+
+// jsonEarlyDelay is how long the early read waits for the metric's read: jsonEarlyOldestDelay, or nothing when the
+// same request (query and tenant) failed with a JSON parser error lately, as its first window likely fails again.
+func (c *unwrapCheck) jsonEarlyDelay(ctx context.Context, p *Proxy) time.Duration {
+	if p.unwrapRecentErrors.seen(c.jsonRecentKey(ctx, p)) {
+		return 0
+	}
+	return jsonEarlyOldestDelay
+}
+
+// jsonRecentKey names the request's query and tenant in the recent-error set (unwrapRecentErrors) for a JSON parser
+// error the check decided on a request with an early read: the next such request sends that read at once.
+func (c *unwrapCheck) jsonRecentKey(ctx context.Context, p *Proxy) string {
+	return p.contextScopeFingerprint(ctx) + "\x00" + c.query + "\x00\x00json"
+}
+
+// errCheckDecided is the cause of a request's context the check cancelled once it decided the request's answer (Loki's
+// error, written by the writer with the client's context): the route's own failure on that context (its read stopped)
+// answers nothing and is not recorded (noteFailureAnswered).
+var errCheckDecided = errors.New("the request's answer was decided by its check")
+
+// jsonEarlyOldestDelay is how long a heavy request's stats read has before the early oldest-row read is sent: about
+// the floor of a stats read VictoriaLogs answers (18 ms measured on v1.54), so a read the proxy's window cache
+// answers decides without it.
+const jsonEarlyOldestDelay = 25 * time.Millisecond
 
 // newJSONErrorCheck is the check of probes. When every probe is an unpack, the lines VictoriaLogs keeps none of
 // (an empty one, the -defaultMsgValue of a JSON object it unpacked at ingest, as a Loki push does) are counted as
@@ -676,42 +877,52 @@ func rawRowString(v *fj.Value) []byte {
 }
 
 // takeRawRowMark drops the mark from a raw row that carries it and records the
-// row's time.
-func (j *jsonErrorCheck) takeRawRowMark(v *fj.Value, ts int64) {
+// row's time; exempt is true for a row the read's filters dropped and kept only
+// for the check (logsql.JSONMark: a line cut inside its object), which counts
+// nowhere.
+func (j *jsonErrorCheck) takeRawRowMark(v *fj.Value, ts int64) (exempt bool) {
+	exempt = string(v.GetStringBytes(jsonErrorField)) == jsonExemptMark
 	v.Del(jsonErrorField)
 	t := time.Unix(0, ts)
 	j.addRawHit(jsonErrorHit{from: t, to: t.Add(time.Nanosecond)})
+	return exempt
 }
 
-// takeRawRowEntry is takeRawRowMark for a decoded row.
-func (j *jsonErrorCheck) takeRawRowEntry(entry map[string]interface{}, ts int64) bool {
+// jsonExemptMark is the mark of a raw row the read's filters dropped and kept for the check only (takeRawRowMark).
+const jsonExemptMark = "2"
+
+// takeRawRowEntry is takeRawRowMark for a decoded row; marked is false for a row without the mark.
+func (j *jsonErrorCheck) takeRawRowEntry(entry map[string]interface{}, ts int64) (marked, exempt bool) {
 	if j == nil {
-		return false
+		return false, false
 	}
-	if _, ok := entry[jsonErrorField]; !ok {
-		return false
+	mark, ok := entry[jsonErrorField]
+	if !ok {
+		return false, false
 	}
 	delete(entry, jsonErrorField)
 	t := time.Unix(0, ts)
 	j.addRawHit(jsonErrorHit{from: t, to: t.Add(time.Nanosecond)})
-	return true
+	return true, mark == jsonExemptMark
 }
 
-// takeMarkedRow takes the mark off a raw row that carries one (marked) and decides the check on it.
-func (p *Proxy) takeMarkedRow(ctx context.Context, j *jsonErrorCheck, v *fj.Value, ts int64, marked bool) error {
+// takeMarkedRow takes the mark off a raw row that carries one (marked) and decides the check on it; skip is true for a
+// row the read keeps for the check only, which the caller counts nowhere.
+func (p *Proxy) takeMarkedRow(ctx context.Context, j *jsonErrorCheck, v *fj.Value, ts int64, marked bool) (skip bool, err error) {
 	if !marked {
-		return nil
+		return false, nil
 	}
-	j.takeRawRowMark(v, ts)
-	return p.decideOnMark(ctx)
+	skip = j.takeRawRowMark(v, ts)
+	return skip, p.decideOnMark(ctx)
 }
 
 // takeMarkedEntry is takeMarkedRow for a decoded row.
-func (p *Proxy) takeMarkedEntry(ctx context.Context, j *jsonErrorCheck, entry map[string]interface{}, ts int64) error {
-	if !j.takeRawRowEntry(entry, ts) {
-		return nil
+func (p *Proxy) takeMarkedEntry(ctx context.Context, j *jsonErrorCheck, entry map[string]interface{}, ts int64) (skip bool, err error) {
+	marked, skip := j.takeRawRowEntry(entry, ts)
+	if !marked {
+		return false, nil
 	}
-	return p.decideOnMark(ctx)
+	return skip, p.decideOnMark(ctx)
 }
 
 // decideOnMark runs the request's check on the marks a raw-row read has met, as soon as it meets one, so that a
@@ -755,6 +966,11 @@ func (j *jsonErrorCheck) confirmAnswer(ctx context.Context, p *Proxy, c *unwrapC
 // whenever the writer decides before the answer went out, on the raw hits not
 // looked up yet; once it found an error, that error stands.
 func (j *jsonErrorCheck) confirm(ctx context.Context, p *Proxy, c *unwrapCheck) *orderedJSONPipelineError {
+	if j.stopEarly != nil {
+		// The early read of the first window (startJSONEarlyOldest) decides only while the metric's read runs: once
+		// the writer decides, that read answered (its marks confirmed as they came) or the early read found the error.
+		j.stopEarly()
+	}
 	j.mu.Lock()
 	if j.err != nil {
 		defer j.mu.Unlock()
@@ -804,7 +1020,7 @@ func (j *jsonErrorCheck) confirmHits(ctx context.Context, p *Proxy, c *unwrapChe
 			if !to.After(from) {
 				continue
 			}
-			key := probe.plan.fetchQuery + "\x00" + from.String() + "\x00" + to.String()
+			key := probe.plan.fetchQuery + "\x00" + probe.tailText + "\x00" + from.String() + "\x00" + to.String()
 			if seen[key] {
 				continue
 			}
@@ -910,34 +1126,467 @@ func (c *unwrapCheck) jsonVisible(ts int64, probe *jsonErrorProbe, last time.Tim
 
 // jsonLookup reads the stored rows of probe's selection in [from, to) that
 // VictoriaLogs cannot vouch for, and returns Loki's error for the earliest one
-// Loki fails on.
+// Loki fails on. A page of rows that holds none the plan and its tail keep while
+// rows past it are unread does not end the lookup: the census of the span decides
+// (jsonCensus), or, where the census cannot group the rows, the next pages, each a
+// lookup of the request's budget (-json-error-check-max-lookups). Past the budget
+// the marks stay unconfirmed.
 func (c *unwrapCheck) jsonLookup(ctx context.Context, p *Proxy, probe *jsonErrorProbe, from, to time.Time) (jsonFoundError, bool, error) {
+	base, run, err := c.jsonLookupBase(ctx, p, probe)
+	if err != nil {
+		return jsonFoundError{}, false, err
+	}
+	_, _, last := c.jsonWindows(probe)
+	spec, _ := c.json.markSpec()
+	// The oldest failing row of the span's first window, without sorting the span: when the plan and its tail keep
+	// it, it is the earliest kept row of the span. A span of one instant (a raw row's mark) is read by the page alone.
+	chunkEnd := from.Add(probe.window)
+	if !chunkEnd.Before(to) {
+		chunkEnd = to
+	}
+	outcome := jsonOldestUnknown
+	if to.Sub(from) > time.Nanosecond {
+		var found jsonFoundError
+		found, outcome, err = c.jsonOldest(ctx, p, probe, run, base, from, chunkEnd, last)
+		if err != nil || outcome == jsonOldestKept {
+			return found, outcome == jsonOldestKept, err
+		}
+		if outcome == jsonOldestNone && chunkEnd.Equal(to) {
+			return jsonFoundError{}, false, nil // no failing row in the span
+		}
+	}
+	if _, grouped := probe.censusReads(); grouped && outcome == jsonOldestDropped && chunkEnd.Before(to) {
+		// A census past -json-error-check-census-rows answers as without it: one read that stops past the bound
+		// tells, before any page or census read is sent. A span of one window (a stats bucket's) is paged as before.
+		if over, err := c.jsonCensusOver(ctx, p, spec, base, from, to); err != nil || over {
+			return jsonFoundError{}, false, err
+		}
+	}
+	// The phase is no label: the lookup drops it with its own fields.
+	limit := int(c.json.Value(limitspec.JSONErrorLookupRows))
+	query, ok := spec.Lookup(base, limit, "__lvp_window_phase")
+	if !ok {
+		return jsonFoundError{}, false, errJSONLookupUnbuilt
+	}
+	for page := 0; ; page++ {
+		if page > 0 && int64(c.json.lookups.Add(1)) > c.json.Value(limitspec.JSONErrorLookups) { // -json-error-check-max-lookups
+			c.json.noteBound(limitspec.JSONErrorLookups)
+			return jsonFoundError{}, false, errJSONLookupUnbuilt
+		}
+		found, ok, read, err := c.jsonLookupPage(ctx, p, probe, run, query, from, to, last)
+		if err != nil || ok {
+			return found, ok, err
+		}
+		if read.rows < limit {
+			return jsonFoundError{}, false, nil
+		}
+		if reads, grouped := probe.censusReads(); grouped && page == 0 {
+			// A full page the plan and its tail keep none of: the census decides on every failing line of the span.
+			if int64(c.json.lookups.Add(1)) > c.json.Value(limitspec.JSONErrorLookups) {
+				c.json.noteBound(limitspec.JSONErrorLookups)
+				return jsonFoundError{}, false, errJSONLookupUnbuilt
+			}
+			return c.jsonCensus(ctx, p, probe, run, spec, base, reads, from, to, last)
+		}
+		if read.first == read.last {
+			return jsonFoundError{}, false, errJSONLookupUnbuilt // a full page of one instant: no next page reads past it
+		}
+		// The next page starts at the page's last instant again: rows of that instant past the limit are not read
+		// yet, and one of them can be the failing row the tail keeps. The rows of it read again were dropped.
+		from = time.Unix(0, read.last)
+	}
+}
+
+// jsonLookupBase is the read the lookups of probe filter: the plan's stats query with its level restriction and, for a
+// step longer than the range, the window phase filter, and the run of probe's tail (nil without one).
+func (c *unwrapCheck) jsonLookupBase(ctx context.Context, p *Proxy, probe *jsonErrorProbe) (string, *templatePipelineRun, error) {
 	plan := probe.plan
 	base, err := p.translateQueryWithContext(ctx, plan.statsQuery())
 	if err != nil {
-		return jsonFoundError{}, false, errJSONLookupUnbuilt
+		return "", nil, errJSONLookupUnbuilt
 	}
 	base += plan.levelRestriction()
-	_, _, last := c.jsonWindows(probe)
 	if !c.instant && c.step > probe.window {
 		// Only the lines inside a window count; the phase is no label.
 		base = withWindowPhaseFilter(ctx, base, c.start.Add(-probe.offset), c.step, probe.window)
 	}
-	// The phase is no label: the lookup drops it with its own fields.
-	spec, _ := c.json.markSpec()
-	query, ok := spec.Lookup(base, int(c.json.Value(limitspec.JSONErrorLookupRows)), "__lvp_window_phase")
+	var run *templatePipelineRun
+	if len(probe.tail) > 0 {
+		if run, err = newTemplatePipelineRun(ctx, probe.tail); err != nil {
+			return "", nil, err
+		}
+	}
+	return base, run, nil
+}
+
+// jsonOldest reads the oldest failing row of [from, to) (logsql JSONMark.Oldest: one row, no sort of the span) and
+// decides on it: kept, when the plan and its tail keep it with its error (no failing row of the span is older, so
+// found is Loki's error for the earliest kept one); dropped, when Loki fails on it and the plan or the tail drops it;
+// none, for a span without a failing row; unknown otherwise (Loki parses it, it is in no window, the answer does not
+// read). The request reads each probe's span once.
+func (c *unwrapCheck) jsonOldest(ctx context.Context, p *Proxy, probe *jsonErrorProbe, run *templatePipelineRun, base string, from, to, last time.Time) (jsonFoundError, jsonOldestOutcome, error) {
+	key := probe.plan.fetchQuery + "\x00" + probe.tailText + "\x00" + from.String() + "\x00" + to.String()
+	j := c.json
+	j.mu.Lock()
+	prev, done := j.oldest[key]
+	j.mu.Unlock()
+	if done {
+		return prev.found, prev.outcome, nil
+	}
+	spec, _ := j.markSpec()
+	query, built := spec.Oldest(base, censusRowField, "__lvp_window_phase")
+	if !built {
+		return jsonFoundError{}, jsonOldestUnknown, nil
+	}
+	var found jsonFoundError
+	outcome := jsonOldestUnknown
+	err := c.jsonCensusRead(ctx, p, query, from, to, func(line map[string]any) (bool, error) {
+		raw, listed := line[censusRowField].(string)
+		if listed && raw == "" {
+			outcome = jsonOldestNone
+			return false, nil
+		}
+		var fields map[string]any
+		if json.Unmarshal([]byte(raw), &fields) != nil {
+			return false, nil
+		}
+		row := censusRowStrings(fields)
+		ts, parsed := parseFlexibleUnixNanos(row["_time"])
+		if !parsed || !c.jsonVisible(ts, probe, last) {
+			return false, nil
+		}
+		labels, dropped := p.orderedJSONRowErrorDecision(ctx, probe.plan, row)
+		if labels == nil {
+			if dropped {
+				outcome = jsonOldestDropped
+			}
+			return false, nil
+		}
+		if run != nil {
+			var keep bool
+			var ferr error
+			if labels, keep, ferr = formatErrorLabels(run, row["_msg"], ts, labels); ferr != nil {
+				return false, ferr
+			}
+			if !keep || labels[errorLabel] == "" {
+				outcome = jsonOldestDropped
+				return false, nil
+			}
+		}
+		found, outcome = jsonFoundError{ts: ts, err: lokiPipelineError(labels)}, jsonOldestKept
+		return false, nil
+	})
+	if err != nil {
+		return jsonFoundError{}, jsonOldestUnknown, err
+	}
+	if outcome == jsonOldestKept {
+		// Rows of other streams may share its instant, and the row the stats read returns is any of them: the lookup
+		// page of that one instant picks among them as a lookup does.
+		if page, built := spec.Lookup(base, int(j.Value(limitspec.JSONErrorLookupRows)), "__lvp_window_phase"); built {
+			at := time.Unix(0, found.ts)
+			f, ok, _, err := c.jsonLookupPage(ctx, p, probe, run, page, at, at.Add(time.Nanosecond), last)
+			if err != nil {
+				return jsonFoundError{}, jsonOldestUnknown, err
+			}
+			if ok {
+				found = f
+			}
+		}
+	}
+	j.mu.Lock()
+	if j.oldest == nil {
+		j.oldest = map[string]jsonOldestSpan{}
+	}
+	j.oldest[key] = jsonOldestSpan{found: found, outcome: outcome}
+	j.mu.Unlock()
+	return found, outcome, nil
+}
+
+// jsonOldestOutcome is what the oldest failing row of a span decides (jsonOldest).
+type jsonOldestOutcome uint8
+
+const (
+	jsonOldestUnknown jsonOldestOutcome = iota
+	jsonOldestNone
+	jsonOldestDropped
+	jsonOldestKept
+)
+
+// jsonOldestSpan is the answer of one oldest-row read (jsonOldest).
+type jsonOldestSpan struct {
+	found   jsonFoundError
+	outcome jsonOldestOutcome
+}
+
+// jsonCensusOver reports whether [from, to) holds more failing lines that open a JSON object than
+// -json-error-check-census-rows, with one read that stops past the bound (logsql JSONMark.FailingObjectTimes). Past it
+// the census could not decide, so the marks stay unconfirmed at once (overCensus) and the request answers as without
+// the census. Like the oldest-row read, it is part of its lookup: the budget counts the lookup and its later pages.
+func (c *unwrapCheck) jsonCensusOver(ctx context.Context, p *Proxy, spec logsql.JSONMark, base string, from, to time.Time) (bool, error) {
+	bound := int(c.json.Value(limitspec.JSONErrorCensusRows))
+	query, ok := spec.FailingObjectTimes(base, bound+1, "__lvp_window_phase")
+	if !ok {
+		return true, errJSONLookupUnbuilt
+	}
+	n := 0
+	if err := c.jsonCensusRead(ctx, p, query, from, to, func(map[string]any) (bool, error) {
+		n++
+		return n <= bound, nil
+	}); err != nil {
+		return true, err
+	}
+	if n > bound {
+		return true, c.json.overCensus()
+	}
+	return false, nil
+}
+
+// labelFormatReadsRow is whether a label_format writes a value from the line or the time of its row (__line__,
+// __timestamp__): two lines with one label set can then get other labels.
+func labelFormatReadsRow(stage *logqlpkg.LabelFormatStage) bool {
+	for _, f := range stage.Formats {
+		if f.Rename {
+			continue
+		}
+		if tmpl := logqlpkg.ParseLineTemplate(f.Value); tmpl == nil || slices.Contains(tmpl.Funcs, "__line__") || slices.Contains(tmpl.Funcs, "__timestamp__") {
+			return true
+		}
+	}
+	return false
+}
+
+// censusRowField is the field of a census group that holds its oldest row (FailingGroups).
+const censusRowField = "__lvp_row"
+
+// censusReads are the labels the plan's stages after the parser and its tail decide on (filters, drop and keep
+// matchers, template and rename sources): the census groups the failing lines that open no JSON object by the stored
+// fields that give those labels (jsonCensus). The parser extracts nothing of such a line, so its labels are its stored
+// fields, and every line of a group is kept or dropped alike. grouped is false when the decision reads more than such
+// labels: the line (a line filter, a second parser, a template of the line or time), every label (a template that
+// reads the map), or the level the proxy derives from the line (detected_level).
+func (probe *jsonErrorProbe) censusReads() (reads []string, grouped bool) {
+	if probe.tailLine || probe.tailReadsAll || len(probe.plan.preLevelFilters) > 0 {
+		return nil, false
+	}
+	reads = append(reads, probe.tailReads...)
+	parsed := false
+	for _, stage := range probe.plan.stages {
+		switch {
+		case stage.parser && !parsed:
+			parsed = true
+		case !parsed:
+		case stage.parser, stage.unpack, stage.jsonField != "", stage.line != nil:
+			return nil, false
+		case stage.filter != nil:
+			reads = append(reads, stage.filter.Field)
+		default:
+			for _, m := range stage.match {
+				reads = append(reads, m.Field)
+			}
+		}
+	}
+	for _, name := range reads {
+		if name == detectedLevelLabel || strings.HasPrefix(name, "__") {
+			return nil, false
+		}
+	}
+	return reads, true
+}
+
+// censusGroupFields are the fields the census groups by: the stored level and every listed field the proxy exposes
+// under a label of reads (orderedJSONBaseLabels, stream fields included), so the labels a decision reads are one per
+// group. Not the stream: the groups follow the values the stages read, not how many streams fail, and each group's
+// oldest row carries its own stream labels for the error's series.
+func (p *Proxy) censusGroupFields(names []string, reads []string) []string {
+	fields := []string{"level"}
+	exposures := map[string][]metadataFieldExposure{}
+	for _, name := range names {
+		if isVLInternalField(name) || name == "_stream_id" || slices.Contains(fields, name) {
+			continue
+		}
+		for _, exposure := range p.metadataFieldExposuresCached(name, exposures) {
+			if slices.Contains(reads, exposure.name) || slices.Contains(reads, exposure.name+extractedSuffix) {
+				fields = append(fields, name)
+				break
+			}
+		}
+	}
+	return fields
+}
+
+// jsonCensus returns Loki's error for the earliest failing line of [from, to) the plan and its tail keep, when a
+// lookup page held none (jsonLookup), with three reads instead of every page. The failing lines that open no JSON
+// object give the parser nothing, so their labels are their stored fields: VictoriaLogs lists their field names
+// (FailingFieldNames) and groups them by the fields that give the labels the plan and the tail read (censusReads,
+// censusGroupFields, FailingGroups), each group with its oldest line, and the plan and the tail decide each group on
+// that line. The lines that open an object (a line cut inside it: Loki's parser reads keys before it
+// fails) are read oldest first (FailingObjects) and decided one by one, up to the first kept one or the earliest
+// group's line. More groups or lines than -json-error-check-census-rows leave the marks unconfirmed (overCensus).
+func (c *unwrapCheck) jsonCensus(ctx context.Context, p *Proxy, probe *jsonErrorProbe, run *templatePipelineRun, spec logsql.JSONMark, base string, reads []string, from, to, last time.Time) (jsonFoundError, bool, error) {
+	bound := int(c.json.Value(limitspec.JSONErrorCensusRows))
+	listed, ok := spec.FailingFieldNames(base, "__lvp_window_phase")
 	if !ok {
 		return jsonFoundError{}, false, errJSONLookupUnbuilt
 	}
+	var names []string
+	err := c.jsonCensusRead(ctx, p, listed, from, to, func(line map[string]any) (bool, error) {
+		if len(names) >= bound {
+			return false, c.json.overCensus()
+		}
+		if name, _ := line["name"].(string); name != "" {
+			names = append(names, name)
+		}
+		return true, nil
+	})
+	if err != nil {
+		return jsonFoundError{}, false, err
+	}
+	groups, ok := spec.FailingGroups(base, p.censusGroupFields(names, reads), censusRowField, bound+1, "__lvp_window_phase")
+	if !ok {
+		return jsonFoundError{}, false, errJSONLookupUnbuilt
+	}
+	objects, ok := spec.FailingObjects(base, bound+1, "__lvp_window_phase")
+	if !ok {
+		return jsonFoundError{}, false, errJSONLookupUnbuilt
+	}
+	var best jsonFoundError
+	have := false
+	decide := func(row map[string]string, group bool) (bool, error) {
+		ts, ok := parseFlexibleUnixNanos(row["_time"])
+		if !ok || group && !c.jsonVisible(ts, probe, last) {
+			return false, errJSONLookupUnbuilt // a row the census cannot place: no decision for its group
+		}
+		if !c.jsonVisible(ts, probe, last) {
+			return false, nil // a line in no window gives Loki no sample
+		}
+		labels, dropped := p.orderedJSONRowErrorDecision(ctx, probe.plan, row)
+		if labels == nil {
+			if group && !dropped {
+				// The oldest line of the group makes no failing sample for a reason of its own (Loki's parser takes
+				// it, it is too large): it tells nothing of the group's other lines.
+				return false, errJSONLookupUnbuilt
+			}
+			return false, nil
+		}
+		if run != nil {
+			var keep bool
+			var err error
+			if labels, keep, err = formatErrorLabels(run, row["_msg"], ts, labels); err != nil {
+				return false, err
+			}
+			if !keep || labels[errorLabel] == "" {
+				return false, nil
+			}
+		}
+		if !have || ts < best.ts {
+			best, have = jsonFoundError{ts: ts, err: lokiPipelineError(labels)}, true
+		}
+		return true, nil
+	}
+	n := 0
+	err = c.jsonCensusRead(ctx, p, groups, from, to, func(line map[string]any) (bool, error) {
+		if n++; n > bound {
+			return false, c.json.overCensus()
+		}
+		raw, _ := line[censusRowField].(string)
+		var row map[string]any
+		if json.Unmarshal([]byte(raw), &row) != nil {
+			return false, errJSONLookupUnbuilt
+		}
+		_, err := decide(censusRowStrings(row), true)
+		return true, err
+	})
+	if err != nil {
+		return jsonFoundError{}, false, err
+	}
+	n = 0
+	err = c.jsonCensusRead(ctx, p, objects, from, to, func(line map[string]any) (bool, error) {
+		row := censusRowStrings(line)
+		if ts, ok := parseFlexibleUnixNanos(row["_time"]); ok && have && ts >= best.ts {
+			return false, nil // later than the earliest kept line already found
+		}
+		if n++; n > bound {
+			return false, c.json.overCensus()
+		}
+		kept, err := decide(row, false)
+		return !kept, err // the lines come oldest first: the first kept one is the earliest
+	})
+	if err != nil {
+		return jsonFoundError{}, false, err
+	}
+	return best, have, nil
+}
+
+// overCensus is a census past -json-error-check-census-rows: like a lookup past the lookup budget, the marks stay
+// unconfirmed (each route answers as it did before the census: the JSON route without the error, the template route
+// its prefix's error), never an error of its own, and the bound's hit is counted.
+func (j *jsonErrorCheck) overCensus() error {
+	j.noteBound(limitspec.JSONErrorCensusRows)
+	return errJSONLookupUnbuilt
+}
+
+// censusRowStrings is a census row's fields as strings, as a lookup row reads them.
+func censusRowStrings(in map[string]any) map[string]string {
+	out := make(map[string]string, len(in))
+	for k, v := range in {
+		switch t := v.(type) {
+		case string:
+			out[k] = t
+		case nil:
+		default:
+			b, _ := json.Marshal(t)
+			out[k] = string(b)
+		}
+	}
+	return out
+}
+
+// jsonCensusRead sends one census read of [from, to) and hands each answer row to each, until it returns false.
+func (c *unwrapCheck) jsonCensusRead(ctx context.Context, p *Proxy, query string, from, to time.Time, each func(map[string]any) (bool, error)) error {
 	params := url.Values{"query": {query}, "start": {from.UTC().Format(time.RFC3339Nano)}, "end": {to.UTC().Format(time.RFC3339Nano)}}
 	resp, err := p.vlPost(ctx, "/select/logsql/query", params)
 	if err != nil {
-		return jsonFoundError{}, false, err
+		return err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 400 {
 		body, _ := readBodyLimited(resp.Body, maxUpstreamErrorBodyBytes)
-		return jsonFoundError{}, false, p.redactedBackendStatusError("backend returned", resp.StatusCode, body)
+		return p.redactedBackendStatusError("backend returned", resp.StatusCode, body)
+	}
+	scanner := bufio.NewScanner(resp.Body)
+	scanner.Buffer(make([]byte, 64<<10), 8<<20)
+	for scanner.Scan() {
+		var line map[string]any
+		if json.Unmarshal(scanner.Bytes(), &line) != nil {
+			continue
+		}
+		more, err := each(line)
+		if err != nil || !more {
+			return err
+		}
+	}
+	return scanner.Err()
+}
+
+// jsonLookupRead is what one lookup page read: its rows and the times of its first and last one.
+type jsonLookupRead struct {
+	rows        int
+	first, last int64
+}
+
+// jsonLookupPage sends one lookup page of [from, to) and returns Loki's error for the earliest row Loki fails on: a
+// row the plan fails that the probe's tail, run over it, keeps with its error.
+func (c *unwrapCheck) jsonLookupPage(ctx context.Context, p *Proxy, probe *jsonErrorProbe, run *templatePipelineRun, query string, from, to, last time.Time) (jsonFoundError, bool, jsonLookupRead, error) {
+	var read jsonLookupRead
+	params := url.Values{"query": {query}, "start": {from.UTC().Format(time.RFC3339Nano)}, "end": {to.UTC().Format(time.RFC3339Nano)}}
+	resp, err := p.vlPost(ctx, "/select/logsql/query", params)
+	if err != nil {
+		return jsonFoundError{}, false, read, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		body, _ := readBodyLimited(resp.Body, maxUpstreamErrorBodyBytes)
+		return jsonFoundError{}, false, read, p.redactedBackendStatusError("backend returned", resp.StatusCode, body)
 	}
 	scanner := bufio.NewScanner(resp.Body)
 	scanner.Buffer(make([]byte, 64<<10), 8<<20)
@@ -947,31 +1596,84 @@ func (c *unwrapCheck) jsonLookup(ctx context.Context, p *Proxy, probe *jsonError
 			continue
 		}
 		ts, ok := parseFlexibleUnixNanos(row["_time"])
-		if !ok || !c.jsonVisible(ts, probe, last) {
+		if !ok {
 			continue
 		}
-		if pipelineErr := p.orderedJSONRowPipelineError(ctx, plan, row); pipelineErr != nil {
-			return jsonFoundError{ts: ts, err: pipelineErr}, true, nil
+		if read.rows == 0 {
+			read.first = ts
 		}
+		read.rows, read.last = read.rows+1, ts
+		if !c.jsonVisible(ts, probe, last) {
+			continue
+		}
+		labels := p.orderedJSONRowErrorLabels(ctx, probe.plan, row)
+		if labels == nil {
+			continue
+		}
+		if run != nil {
+			var keep bool
+			if labels, keep, err = formatErrorLabels(run, row["_msg"], ts, labels); err != nil {
+				return jsonFoundError{}, false, read, err
+			}
+			if !keep || labels[errorLabel] == "" {
+				continue
+			}
+		}
+		return jsonFoundError{ts: ts, err: lokiPipelineError(labels)}, true, read, nil
 	}
 	if err := scanner.Err(); err != nil {
-		return jsonFoundError{}, false, err
+		return jsonFoundError{}, false, read, err
 	}
-	return jsonFoundError{}, false, nil
+	return jsonFoundError{}, false, read, nil
 }
 
 // orderedJSONRowPipelineError is Loki's pipeline error for a stored row the
 // plan evaluates, or nil when Loki makes no failing sample of it.
 func (p *Proxy) orderedJSONRowPipelineError(ctx context.Context, plan *orderedJSONMetricPlan, row map[string]string) *orderedJSONPipelineError {
+	if labels := p.orderedJSONRowErrorLabels(ctx, plan, row); labels != nil {
+		return lokiPipelineError(labels)
+	}
+	return nil
+}
+
+// formatErrorLabels runs a probe's tail (withoutFormatTail) over a failing row's labels and line, with the shared
+// template evaluator: Loki's pipeline runs it on a line its parser rejected, so the series its error names holds what
+// its label_format stages write, and a filter of it reads those labels (recorded Loki answers:
+// parser_error_failfast_loki_diff_test.go). A rename moves its source's value and writes nothing when the source is
+// absent; a template writes its label even when it renders empty. keep is false when a filter drops the row. A
+// template limit or a canceled request fails the lookup.
+func formatErrorLabels(run *templatePipelineRun, line string, ts int64, labels map[string]string) (map[string]string, bool, error) {
+	e := &templatePipelineEntry{ts: strconv.FormatInt(ts, 10), ns: ts, line: line, labels: make(map[string]templateLabel, len(labels))}
+	for name, value := range labels {
+		e.labels[name] = templateLabel{value: value}
+	}
+	keep, err := run.apply(e)
+	if err != nil || !keep {
+		return nil, false, err
+	}
+	return e.flat(), true, nil
+}
+
+// orderedJSONRowErrorLabels is the labels of the failing sample Loki makes of a stored row the plan evaluates, or nil
+// when it makes none.
+func (p *Proxy) orderedJSONRowErrorLabels(ctx context.Context, plan *orderedJSONMetricPlan, row map[string]string) map[string]string {
+	labels, _ := p.orderedJSONRowErrorDecision(ctx, plan, row)
+	return labels
+}
+
+// orderedJSONRowErrorDecision is orderedJSONRowErrorLabels with why it makes no failing sample: dropped is true only
+// when a stage of the plan drops the failing row (a decision on its labels), false when the parser accepts the line,
+// the row is too large to evaluate, the level filters drop it, or VictoriaLogs keeps no line of it.
+func (p *Proxy) orderedJSONRowErrorDecision(ctx context.Context, plan *orderedJSONMetricPlan, row map[string]string) (labels map[string]string, dropped bool) {
 	dropIngestUnpackedFields(row)
 	desc := p.logQueryStreamDescriptor(p.labelsFor(ctx), row["_stream"], row["level"], map[string]map[string]string{}, map[string]cachedLogQueryStreamDescriptor{})
 	base, err := p.orderedJSONBaseLabels(row, desc, map[string][]metadataFieldExposure{})
 	if err != nil {
-		return nil
+		return nil, false
 	}
 	levels := p.newLogRowLevels()
 	if !plan.acceptDerivedLevel(base, &levels, row, desc) {
-		return nil
+		return nil, false
 	}
 	if base[detectedLevelLabel] == "" {
 		// Loki's error names the failing sample's labels, which carry the level its ingest set under any
@@ -981,13 +1683,13 @@ func (p *Proxy) orderedJSONRowPipelineError(ctx context.Context, plan *orderedJS
 	if plan.unpacksLine() && isVLMissingMsg(row["_msg"], p.defaultMsgValue()) {
 		// VictoriaLogs keeps no line for an empty one or for a JSON object it unpacked at ingest (a Loki push):
 		// Loki's unpack fails on neither.
-		return nil
+		return nil, false
 	}
 	labels, keep, err := plan.processWithContext(ctx, row["_msg"], base, desc.finalLabels(), row)
-	if err != nil || !keep || labels["__error__"] == "" {
-		return nil
+	if err != nil || !keep || labels[errorLabel] == "" {
+		return nil, err == nil && !keep
 	}
-	return lokiPipelineError(labels)
+	return labels, false
 }
 
 // jsonStripResponse applies strip to a 200 stats answer; when the answer held

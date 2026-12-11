@@ -237,6 +237,7 @@ func (m *Metrics) cacheSignalMetricSnapshots() []signalMetric {
 		out = append(out, cacheSizingMetrics(sizingFn())...)
 	}
 	out = append(out, m.requestSignalMetrics()...)
+	out = append(out, m.fleetFlightSignalMetrics()...)
 	if ttlFn != nil {
 		ttl := signalMetric{name: "loki_vl_proxy_cache_ttl_seconds", kind: "gauge", unit: "s",
 			help: "Base TTL the proxy stores each answer class with. The label, label value and detected field and label handler caches scale it with the request window: x3 up to 6h, x10 up to 24h, x20 up to 7d, never above 1h, and 1h beyond 7d."}

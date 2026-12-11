@@ -249,7 +249,7 @@ extraArgs:
   # binary-metric-max-evaluations: "1024"               # operand evaluations of one request's binary metric expressions; HTTP 400 above it
   # binary-metric-max-depth: "64"                       # nesting depth of one request's binary metric expressions; HTTP 400 above it
   # binary-metric-max-operand-samples: "1000000"        # samples of one binary operand the join reads (read again matched-only first); HTTP 400 above it; per tenant
-  # binary-metric-max-output-samples: "1000000"         # samples of the answers the proxy evaluates for one request; HTTP 400 above it; per tenant
+  # binary-metric-max-output-samples: "5500000"         # samples of the answers the proxy evaluates for one request (Loki's largest answer); HTTP 400 above it; per tenant
   # metric-eval-max-points: "1000000"                   # evaluation points of one proxy-evaluated metric window; HTTP 400 above it; per tenant
   # template-function-max-bytes: "65536"                # bytes one line_format/label_format template function call returns; HTTP 400 above it
   # template-regexp-max-work: "1073741824"             # regexp steps (text bytes x program size) of one template run; HTTP 400 above it
@@ -258,6 +258,7 @@ extraArgs:
   # json-error-check-max-hits: "256"                  # spans one request records for JSON parser error confirmation
   # json-error-check-max-lookups: "8"                 # VictoriaLogs lookups one request spends confirming JSON parser error marks; past it the marks stay unconfirmed
   # json-error-check-lookup-rows: "8"                 # marked rows one JSON parser error lookup reads
+  # json-error-check-census-rows: "1000"              # groups and rows one JSON parser error census reads; above it the check answers as before the census
   # json-error-check-memo-max-entries: "4096"         # marked query texts remembered per process
   # json-error-check-memo-max-bytes: "16777216"       # bytes of marked query texts remembered per process
   # json-error-check-memo-max-text-bytes: "65536"     # longest query text remembered; a longer one is marked on every read
@@ -282,6 +283,13 @@ extraArgs:
   # patterns-state-max-build-lines: "2000000"            # selectors with more lines than -patterns-exact-max-lines over 3h get their /patterns state built in the background, up to this; "0" builds none
   # patterns-owner-forward-timeout: "30s"               # longest a replica waits for the /patterns answer of the peer holding the selector's pattern state (one peer per request) before answering itself
   # patterns-owner-forward-margin: "2s"                 # part of a /patterns request's deadline kept for answering locally; only for requests with a deadline (client /patterns requests carry none today)
+  # fleet-flight: "false"                                # a replica that misses a query or query_range key in every cache tier asks the key's owner in the peer ring to run or join the VictoriaLogs call (needs the peer cache); false reads every cold key on its own replica
+  # fleet-flight-owner-timeout: "200ms"                 # longest a replica waits for the key's owner to accept (before any VictoriaLogs work); the answer is then awaited while the owner sends heartbeats
+  # Security of fleet-flight: discover peers through a headless Service that selects only the proxy pods (every address it returns is trusted by the source check),
+  # and restrict the proxy port with a NetworkPolicy; see docs/fleet-cache.md. Behind a mesh or load balancer that rewrites the source address set fleet-flight-source-check to "false".
+  # fleet-flight-source-check: "true"                   # a fleet flight request's source must be a discovered peer, besides the peer token; "false" only behind a proxy or mesh that rewrites the source
+  # fleet-flight-peer-rate: 200                         # fleet flight requests per second one peer source may send to an owner (burst twice)
+  # fleet-flight-max-joiners: 256                       # peers' fleet flight requests one replica serves at once as their keys' owner; one beyond it is answered by that peer itself
   # patterns-full-range: "true"                          # /patterns ranges longer than Loki's 3h retention charted over all of the range (older samples counted onto Loki's patterns); "false" answers the last 3h alone, as Loki
   # patterns-scope: "stream"                             # selector: mine all a selector's streams together (not Loki's answer)
   # patterns-max-counts-rows: "250000"                  # rows the /patterns counts query reads before sampling instead

@@ -105,7 +105,7 @@ jobs:
       # build must neither read nor write a cache that commit's code could shape.
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7
         with:
-          go-version: "1.27.4"
+          go-version: "1.27.5"
           cache: false
 
       - name: Install Helm
@@ -170,7 +170,7 @@ jobs:
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7
         with:
-          go-version: "1.27.4"
+          go-version: "1.27.5"
           # No restored cache in the job that publishes release artifacts: nothing
           # a pull request or branch run saved can reach what ships.
           cache: false

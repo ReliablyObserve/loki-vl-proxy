@@ -561,7 +561,7 @@ WORKFLOW_JOBS = {
 # releases), so a change to one needs nothing more from the pull request CI.
 NO_JOB_WORKFLOWS = (
     "auto-release.yaml", "cancel-conflicted-pr-runs.yaml", "changelog-merge.yaml", "changelog-pr.yaml", "codeql.yaml",
-    "daily-report.yaml", "docs-site.yaml", "error-answers-record.yaml", "ghcr-badges.yaml", "loc-badges.yaml", "local-proof-pr.yaml", "parity-refresh.yaml", "perf-daily.yaml",
+    "daily-report.yaml", "docs-site.yaml", "error-answers-record.yaml", "fork-pr-report-comments.yaml", "ghcr-badges.yaml", "loc-badges.yaml", "local-proof-pr.yaml", "parity-refresh.yaml", "perf-daily.yaml",
     "pr-evidence-summary.yaml", "pr-labeler.yaml", "query-corpus.yaml", "release-metadata-merge.yaml", "release-pr-validation.yaml",
     "release.yaml", "scorecard.yaml", "security-heavy.yaml", "visual-smoke-cleanup.yaml",
 )
@@ -606,7 +606,7 @@ JOB_MAP = [
     # Scripts the release, changelog, helm and security-scan workflows run, and the unit tests of
     # scripts/ci (lint runs them).
     ("J5", (
-        "scripts/ci/tests/**", "scripts/ci/check_changelog_pr.py", "scripts/ci/check_local_proof_pr.py", "scripts/ci/cancel_conflicted_pr_runs.py",
+        "scripts/ci/tests/**", "scripts/ci/check_changelog_pr.py", "scripts/ci/cancel_conflicted_pr_runs.py",
         "scripts/ci/collect_release_assets.sh", "scripts/ci/commit_via_api.sh",
         "scripts/ci/extract_changelog_section.sh", "scripts/ci/fetch_ghcr_pulls.sh",
         "scripts/ci/changelog_release.py", "scripts/ci/release_plan.py", "scripts/ci/release_metadata.py",
@@ -636,7 +636,7 @@ JOB_MAP = [
     ("J6s", ("scripts/ci/test_shards.py", "scripts/ci/test-shard-weights.tsv"),
      UNIT_JOBS | CONFORMANCE_JOBS | REPORT_JOBS | _qualified("ci", ("race-stress-shard", "race-stress"))),
     ("J7", ("scripts/ci/fuzz_smoke.py", "scripts/ci/fuzz_smoke_targets.tsv"), FUZZ_JOBS),
-    ("J8", ("scripts/ci/race_sensitive_tests.sh",), CONFORMANCE_JOBS),
+    ("J8", ("scripts/ci/race_sensitive_tests.sh", "scripts/ci/check_local_proof_pr.py"), CONFORMANCE_JOBS),
     ("J9", ("scripts/ci/pr_quality_report.py", "scripts/ci/quality_scope.py",
             "scripts/ci/quality_comparison.py", "scripts/ci/query_semantics_comment.py"), REPORT_JOBS),
     ("J10", ("test/e2e-ui/package.json", "test/e2e-ui/package-lock.json"), E2E_UI_JOBS),

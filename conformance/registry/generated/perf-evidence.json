@@ -127090,6 +127090,7 @@
   ],
   "semantics/line-format-template-functions": [],
   "semantics/line-format-template-functions-on-victorialogs": [],
+  "semantics/logfmt-filter-native-guards": [],
   "semantics/metadata-answers-include-last-24h-like-loki": [
     {
       "baseline": "release",

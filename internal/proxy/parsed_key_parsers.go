@@ -72,9 +72,7 @@ func (p *Proxy) serveParsedKeyParsers(w http.ResponseWriter, r *http.Request, ex
 		return false
 	}
 	copyBackendHeaders(w.Header(), buffered.Header())
-	setReplayContentType(w, http.StatusOK)
-	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write(buffered.body)
+	writeReplayBody(w, http.StatusOK, buffered.body)
 	return true
 }
 
