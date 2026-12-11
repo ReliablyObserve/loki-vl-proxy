@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The query translation, the delete filter and the lowering shadow name the tenant's stream labels through
+  `internal/translate` (`WithStreamLabels`, `LabelTranslateFunc`) instead of the string translator's aliases of them,
+  and the tests and benchmarks that build such a label function import it from there too. No answer, request or cache
+  key changes.
+
 ## [2.458.0] - 2026-12-11
 
 ### Fixed
