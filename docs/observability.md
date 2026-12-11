@@ -1209,6 +1209,7 @@ When the peer cache is enabled, `/metrics` appends these fleet-cache families (P
 | `loki_vl_proxy_peer_cache_push_buffer_dropped_total` | counter | `reason` | `Low` | buffered pushes given up: `full` (oldest of the largest backlog, above `-peer-push-buffer-max-entries`/`-max-bytes`, with one warning log line at most every 30 s), `expired` (under 5 s of TTL left), `peer_removed` (left the ring), `not_replica` (the ring moved the key), `rejected` (the peer answered a `4xx`), `closed` (shutdown), `disabled` (buffering off) |
 | `loki_vl_proxy_peer_cache_push_buffer_entries` | gauge | none | `Low` | pushes waiting in the push buffer, all peers together; stays above 0 while a peer is down |
 | `loki_vl_proxy_peer_cache_push_buffer_bytes` | gauge | none | `Low` | bytes of the values waiting in the push buffer |
+| `loki_vl_proxy_peer_cache_push_pending` | gauge | none | `Low` | pushes to peers queued or being sent right now, replayed ones included (pushes in the push buffer are `_push_buffer_entries`); 0 once every write this replica made has reached its replicas or the buffer |
 | `loki_vl_proxy_peer_cache_hot_index_requests_total` | counter | none | `Low` | peer hot-index requests |
 | `loki_vl_proxy_peer_cache_hot_index_errors_total` | counter | none | `Low` | peer hot-index request errors |
 | `loki_vl_proxy_peer_cache_read_ahead_prefetches_total` | counter | none | `Low` | successful hot read-ahead prefetches |

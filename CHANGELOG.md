@@ -7,16 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Performance
+
+- A grouped count or rate over the explicit JSON-then-logfmt order on mixed lines, such as `sum by (user_id) (count_over_time({app="api-gateway"} | json user_id="[\"user_id\"]" | logfmt | drop __error__, __error_details__ | user_id!="" [5m]))`, costs VictoriaLogs about half the CPU for its native count: its row class no longer checks the JSON hazard values (NaN, Inf, a leading `+` or `.`, an exponent without digits), which Loki's explicit parser steps over without reading, and for a window whose message and stream lengths fit, its certified count holds the message to an object without `'`, `<`, `=`, `\` or a control character instead of matching every character against the printable-ASCII grammar. The message and stream lengths are read beside the field-name listing, so no step is added before the scan. In process on 315,000 api-gateway rows over 6h (VictoriaLogs v1.54.0), VictoriaLogs CPU per request fell from 4.33 s to 2.13 s and the cold request from 1.42 s to 0.90 s (p50). Answers are unchanged: recorded Loki engine answers over hazard values, hazard text in strings, text outside ASCII, the excluded characters and lines that are not one object, on VictoriaLogs v1.49.0 and v1.54.0 (`TestOrderedMixedStatsExplicitHazardRowsMatchRecordedLoki`, registry `quality/mixed-explicit-order-guard-cost`). The bare `| logfmt | json` order keeps both guards. `loki_vl_proxy_internal_operation_total{operation="mixed_class_certificate"}` counts each certificate by its message guard (`certified_object_message`, `certified_ascii_message`).
+
+## [2.459.0] - 2026-12-11
+
+### Added
+
+- A new gauge, `loki_vl_proxy_peer_cache_push_pending`, counts the pushes to peers that are queued or being sent, replayed pushes included. A push in the push buffer is counted by `loki_vl_proxy_peer_cache_push_buffer_entries` instead. It is 0 once every write a replica made has reached its replicas or the buffer. The three-replica fleet cache proof now waits for it before it reads another replica; it used to read too early on a loaded host (issue #2144).
+
 ### Changed
 
 - The query translation, the delete filter and the lowering shadow name the tenant's stream labels through
   `internal/translate` (`WithStreamLabels`, `LabelTranslateFunc`) instead of the string translator's aliases of them,
   and the tests and benchmarks that build such a label function import it from there too. No answer, request or cache
   key changes.
-
-### Performance
-
-- A grouped count or rate over the explicit JSON-then-logfmt order on mixed lines, such as `sum by (user_id) (count_over_time({app="api-gateway"} | json user_id="[\"user_id\"]" | logfmt | drop __error__, __error_details__ | user_id!="" [5m]))`, costs VictoriaLogs about half the CPU for its native count: its row class no longer checks the JSON hazard values (NaN, Inf, a leading `+` or `.`, an exponent without digits), which Loki's explicit parser steps over without reading, and for a window whose message and stream lengths fit, its certified count holds the message to an object without `'`, `<`, `=`, `\` or a control character instead of matching every character against the printable-ASCII grammar. The message and stream lengths are read beside the field-name listing, so no step is added before the scan. In process on 315,000 api-gateway rows over 6h (VictoriaLogs v1.54.0), VictoriaLogs CPU per request fell from 4.33 s to 2.13 s and the cold request from 1.42 s to 0.90 s (p50). Answers are unchanged: recorded Loki engine answers over hazard values, hazard text in strings, text outside ASCII, the excluded characters and lines that are not one object, on VictoriaLogs v1.49.0 and v1.54.0 (`TestOrderedMixedStatsExplicitHazardRowsMatchRecordedLoki`, registry `quality/mixed-explicit-order-guard-cost`). The bare `| logfmt | json` order keeps both guards. `loki_vl_proxy_internal_operation_total{operation="mixed_class_certificate"}` counts each certificate by its message guard (`certified_object_message`, `certified_ascii_message`).
 
 ## [2.458.0] - 2026-12-11
 
