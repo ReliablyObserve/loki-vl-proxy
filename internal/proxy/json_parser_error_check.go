@@ -517,7 +517,11 @@ func (p *Proxy) startJSONParserErrorCheck(w http.ResponseWriter, r *http.Request
 func (c *unwrapCheck) startJSONEarlyOldest(ctx context.Context, p *Proxy) {
 	j := c.json
 	ctx, cancel := context.WithCancel(ctx)
-	timer := time.AfterFunc(c.jsonEarlyDelay(ctx, p), func() {
+	after := p.jsonEarlyTimer
+	if after == nil {
+		after = func(d time.Duration, f func()) func() bool { return time.AfterFunc(d, f).Stop }
+	}
+	stopTimer := after(c.jsonEarlyDelay(ctx, p), func() {
 		if int64(j.lookups.Add(1)) > j.Value(limitspec.JSONErrorLookups) { // -json-error-check-max-lookups
 			return
 		}
@@ -549,7 +553,7 @@ func (c *unwrapCheck) startJSONEarlyOldest(ctx context.Context, p *Proxy) {
 		j.mu.Lock()
 		j.earlyStopped = true
 		j.mu.Unlock()
-		timer.Stop()
+		stopTimer()
 		cancel()
 	}
 }

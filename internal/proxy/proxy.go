@@ -1147,6 +1147,7 @@ type Proxy struct {
 	planValidations                       atomic.Int64
 	planClock                             func() time.Time
 	planValidationHook                    func()
+	jsonEarlyTimer                        func(time.Duration, func()) func() bool // tests: the early oldest-row read's timer (nil: time.AfterFunc); returns its stop
 	backendHeavyQueryMinRange             time.Duration
 	unwrapRecentErrors                    unwrapRecent  // queries that met an unwrap conversion or JSON parser error lately
 	statsQueryRangeInterQueryDelay        time.Duration // min pause between consecutive individual VL stats calls

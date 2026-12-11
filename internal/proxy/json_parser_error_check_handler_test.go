@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -823,17 +824,27 @@ func TestJSONEarlyOldestDecidesBeforeTheStatsRead(t *testing.T) {
 		want  int
 		slow  bool
 		early int
+		held  bool
 	}{
 		{name: "the first window fails", line: "plain text line", want: http.StatusBadRequest, slow: true, early: 1},
 		// A stats read that answers first without a mark (here at once, as from the proxy's window cache) stops the
-		// early read before it is sent: no window holds a failing row.
-		{name: "a clean range", line: "", want: http.StatusOK},
+		// early read before it is sent: no window holds a failing row. The early read's timer is held (it fires only
+		// when the test fires it), so the stats read answers first however slow the run is.
+		{name: "a clean range", line: "", want: http.StatusOK, held: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			start := at.Add(30 * time.Second) // the first window, (start-1m, start], holds the fake's line at `at`
 			fake := &jsonMarkFakeVL{at: at, line: tc.line}
 			p := newTestProxy(t, slowStatsJSONMarkFakeVL(t, fake, tc.slow))
 			p.backendHeavyQueryMinRange = 6 * time.Hour
+			var fire atomic.Pointer[func()]
+			var stopped atomic.Bool
+			if tc.held {
+				p.jsonEarlyTimer = func(_ time.Duration, f func()) func() bool {
+					fire.Store(&f)
+					return func() bool { stopped.Store(true); return true }
+				}
+			}
 			v := url.Values{"query": {query}, "start": {strconv.FormatInt(start.UnixNano(), 10)}, "end": {strconv.FormatInt(start.Add(7*time.Hour).UnixNano(), 10)}, "step": {"60"}}
 			rec := httptest.NewRecorder()
 			began := time.Now()
@@ -849,6 +860,13 @@ func TestJSONEarlyOldestDecidesBeforeTheStatsRead(t *testing.T) {
 				if took > 3*time.Second {
 					t.Errorf("answered in %v: the stats read was waited for", took)
 				}
+			}
+			if tc.held {
+				f := fire.Load()
+				if f == nil || !stopped.Load() {
+					t.Fatalf("the early read's timer was not started (%v) or not stopped by the stats answer (%v)", f != nil, stopped.Load())
+				}
+				(*f)() // a timer that fires after its stop sends nothing
 			}
 			calls, _ := fake.snapshot()
 			early := 0
