@@ -28,7 +28,7 @@ func (n *tombstoneNode) addr() string { return n.srv.Listener.Addr().String() }
 
 // newTombstoneRing starts count servers, then opens a proxy on each with the
 // others as peers.
-func newTombstoneRing(t *testing.T, count int) []*tombstoneNode {
+func newTombstoneRing(t testing.TB, count int) []*tombstoneNode {
 	t.Helper()
 	nodes := make([]*tombstoneNode, count)
 	peers := make([]string, count)
@@ -50,7 +50,7 @@ func newTombstoneRing(t *testing.T, count int) []*tombstoneNode {
 
 const tombstonePeerToken = "peer-secret"
 
-func (n *tombstoneNode) open(t *testing.T, peers []string) {
+func (n *tombstoneNode) open(t testing.TB, peers []string) {
 	t.Helper()
 	n.vl = &tombstoneVL{}
 	backend := httptest.NewServer(n.vl)
@@ -85,7 +85,7 @@ func (n *tombstoneNode) open(t *testing.T, peers []string) {
 }
 
 // waitTombstones waits until every node of nodes holds want tombstones, or fails after the deadline.
-func waitTombstones(t *testing.T, nodes []*tombstoneNode, want int, what string) {
+func waitTombstones(t testing.TB, nodes []*tombstoneNode, want int, what string) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
 	for {
