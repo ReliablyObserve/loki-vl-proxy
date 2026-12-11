@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A vector aggregation by labels over a range function whose answer passes `-backend-max-buffered-response-bytes` now streams that answer at the requested step, as Loki answers it. Examples: `max by (route) (min_over_time({app="samples"} | logfmt | unwrap v [1m]))`, the same with `count`, `min` or `avg`, and the sums folded from time chunks. Over 3 hours at a 1 s step on 250 parsed routes, the folded answer (about 85 MB) used to be read back whole, refused at the bound, and read again at a 2 s step: a 200 with 1,350,000 of Loki's 2,700,000 points (issue #2131). Now one read answers all 2,700,000 points, with no step adjustment or warning. The series limit is decided before the first byte, as before: Loki's error for an API client. An answer that other code reads back stays buffered, also as before: Logs Drilldown's series cap and chart cut, `label_replace`, binary operands, multi-tenant merges. Like every streamed answer, it is not kept in the response cache, so a repeat of such a request reads VictoriaLogs again.
+
 ### Performance
 
 - `/loki/api/v1/detected_labels` on VictoriaLogs v1.51 and later counts the labels in one stats call instead of listing every stream of the window: the label names come from the metadata inventory's memory (the buckets `/labels` kept in the shared read cache, no VictoriaLogs call), and each label's cardinality from `stats count_uniq(label)` over the window, with `service_name` derived per row from the stream label sources. The answer is the same (labels and cardinalities equal the stream listing's on VictoriaLogs v1.54.0). On 2500 streams over 6 h the count took 17 ms where the stream listing took 68 ms and returned 278 KB. The line scan still supplies `level` and `service_name` where no stream label carries them, as before. A window whose names the inventory does not hold, two stored fields under one label name and VictoriaLogs before v1.51 keep the listing (one call, as before); a rejected count query falls back to it.
