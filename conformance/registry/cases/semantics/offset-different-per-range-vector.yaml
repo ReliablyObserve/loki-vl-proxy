@@ -32,7 +32,7 @@ gap:
   fixed_by: "#NNNN"
   impact: api-only
   effort: M
-  area: "internal/proxy proxy.go (the offset block of handleQueryRange and handleQuery), rank_binary_operand.go (evaluatesSidesApart), metric_agg.go (translateRankedOperand)"
+  area: "internal/proxy/proxy.go (the offset block of handleQueryRange and handleQuery), internal/proxy/rank_binary_operand.go (evaluatesSidesApart), internal/proxy/metric_agg.go (translateRankedOperand)"
   loki: "200, each range vector at its own offset"
   proxy: "200, each side sent as a query of its own at its own offset"
   planned_test: 'TestRankedBinaryOffsetsMatchLoki (internal/querycorpus, recorded Loki engine differential); TestEvaluatesSidesApart and TestOffsetErrorsAreTyped (internal/proxy)'

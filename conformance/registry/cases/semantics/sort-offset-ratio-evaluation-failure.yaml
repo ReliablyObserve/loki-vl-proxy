@@ -70,7 +70,7 @@ gap:
   fixed_by: "#NNNN"
   impact: explore-visible
   effort: M
-  area: 'internal/proxy proxy.go (the offset block of handleQueryRange and handleQuery), rank_binary_operand.go (evaluatesSidesApart), metric_agg.go (translateRankedOperand)'
+  area: 'internal/proxy/proxy.go (the offset block of handleQueryRange and handleQuery), internal/proxy/rank_binary_operand.go (evaluatesSidesApart), internal/proxy/metric_agg.go (translateRankedOperand)'
   loki: HTTP 200, each range vector of the ratio read at its own offset, the answer sorted.
   proxy: 'HTTP 200, each side of the ratio sent as a query of its own (the binary route), the answer sorted as before.'
   planned_test: 'TestRankedBinaryOffsetsMatchLoki (internal/querycorpus, recorded Loki engine differential); TestEvaluatesSidesApart (internal/proxy)'

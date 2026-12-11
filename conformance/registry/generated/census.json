@@ -1055,7 +1055,7 @@
     "semantics/numeric-label-filter-not-equal-missing-label | gap:open",
     "semantics/numeric-label-filter-not-equal-missing-label | query",
     "semantics/offset-different-per-range-vector | compare:observed",
-    "semantics/offset-different-per-range-vector | gap:open",
+    "semantics/offset-different-per-range-vector | gap:fixed",
     "semantics/offset-sample-timestamps | applies_to",
     "semantics/offset-sample-timestamps | compare:structural",
     "semantics/offset-sample-timestamps | query",
@@ -1311,7 +1311,7 @@
     "semantics/sort-grouping-accepted | gap:fixed",
     "semantics/sort-grouping-accepted | query",
     "semantics/sort-offset-ratio-evaluation-failure | compare:observed",
-    "semantics/sort-offset-ratio-evaluation-failure | gap:open",
+    "semantics/sort-offset-ratio-evaluation-failure | gap:fixed",
     "semantics/sort-offset-ratio-evaluation-failure | query",
     "semantics/sort-over-keep-read-as-log-query | compare:observed",
     "semantics/sort-over-keep-read-as-log-query | gap:open",
@@ -3093,6 +3093,8 @@
     "internal/proxy/range_lower_bound_test.go | window-bounds-and-step-alignment",
     "internal/proxy/range_metric_row_limit_error_test.go | heavy-metric-fetch-bounds",
     "internal/proxy/range_metric_row_limit_error_test.go | limits/row-limit-answers-loki-limit-text",
+    "internal/proxy/rank_binary_operand_test.go | semantics/offset-different-per-range-vector",
+    "internal/proxy/rank_binary_operand_test.go | semantics/sort-offset-ratio-evaluation-failure",
     "internal/proxy/rank_binary_range_test.go | cache-response-key-versions",
     "internal/proxy/rank_binary_range_test.go | semantics/rank-over-binary-operation",
     "internal/proxy/ranked_topk_cached_route_test.go | limits/top-n-ranking-not-silent",
@@ -3730,6 +3732,8 @@
     "internal/querycorpus/rank_loki_test.go | architecture-syntax-package-layering",
     "internal/querycorpus/rank_step_alloc_test.go | architecture-syntax-package-layering",
     "internal/querycorpus/rank_step_grid_test.go | architecture-syntax-package-layering",
+    "internal/querycorpus/ranked_binary_offsets_loki_diff_test.go | semantics/offset-different-per-range-vector",
+    "internal/querycorpus/ranked_binary_offsets_loki_diff_test.go | semantics/sort-offset-ratio-evaluation-failure",
     "internal/querycorpus/ranked_parser_window_loki_diff_test.go | semantics/ranked-parser-window-fine-step",
     "internal/querycorpus/series_agg_grid_test.go | architecture-syntax-package-layering",
     "internal/querycorpus/series_agg_grid_test.go | semantics/stddev-stdvar-nested-or-binary",
@@ -4644,12 +4648,12 @@
       "operator": 18
     },
     "claiming_tests": {
-      "go": 1134,
+      "go": 1136,
       "playwright": 3
     },
     "page_kinds": {
       "drilldown": 24,
-      "explore": 167,
+      "explore": 168,
       "label-browser": 1,
       "log-context": 1,
       "tail": 2
@@ -4665,8 +4669,8 @@
     },
     "shape_covers_distinct": 147,
     "shapes_path_only": 10,
-    "unwired_items": 164,
-    "wired_items": 612
+    "unwired_items": 163,
+    "wired_items": 613
   },
   "gates": [
     "A/B shape selection",
@@ -4788,6 +4792,7 @@
     "explore-rate-drop-detected-level",
     "explore-renamed-key-beside-stream-label",
     "explore-sliding-sum-without-stream-fold",
+    "explore-sort-offset-ratio",
     "explore-stddev-by-app",
     "explore-stddev-parsed-method",
     "explore-stddev-trailing-by",

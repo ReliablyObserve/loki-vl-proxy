@@ -2767,7 +2767,9 @@
     ],
     "semantics/offset-different-per-range-vector": [
       "internal/proxy/error_refusals_test.go",
-      "internal/proxy/offset_integration_test.go"
+      "internal/proxy/offset_integration_test.go",
+      "internal/proxy/rank_binary_operand_test.go",
+      "internal/querycorpus/ranked_binary_offsets_loki_diff_test.go"
     ],
     "semantics/offset-sample-timestamps": [
       "internal/proxy/tumbling_axis_parity_test.go",
@@ -3082,6 +3084,10 @@
       "internal/proxy/query_tree_validation_test.go",
       "internal/querycorpus/grammar_sweep_test.go",
       "internal/queryplan/validate_test.go"
+    ],
+    "semantics/sort-offset-ratio-evaluation-failure": [
+      "internal/proxy/rank_binary_operand_test.go",
+      "internal/querycorpus/ranked_binary_offsets_loki_diff_test.go"
     ],
     "semantics/stage-after-unwrap-accepted": [
       "internal/logql/range_unwrap_grammar_loki_test.go",
@@ -6519,6 +6525,10 @@
       "heavy-metric-fetch-bounds",
       "limits/row-limit-answers-loki-limit-text"
     ],
+    "internal/proxy/rank_binary_operand_test.go": [
+      "semantics/offset-different-per-range-vector",
+      "semantics/sort-offset-ratio-evaluation-failure"
+    ],
     "internal/proxy/rank_binary_range_test.go": [
       "cache-response-key-versions",
       "semantics/rank-over-binary-operation"
@@ -7623,6 +7633,10 @@
     ],
     "internal/querycorpus/rank_step_grid_test.go": [
       "architecture-syntax-package-layering"
+    ],
+    "internal/querycorpus/ranked_binary_offsets_loki_diff_test.go": [
+      "semantics/offset-different-per-range-vector",
+      "semantics/sort-offset-ratio-evaluation-failure"
     ],
     "internal/querycorpus/ranked_parser_window_loki_diff_test.go": [
       "semantics/ranked-parser-window-fine-step"
@@ -9236,7 +9250,7 @@
       "semantics/record-shapes-match-loki"
     ]
   },
-  "tests_with_markers": 1137,
+  "tests_with_markers": 1139,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
@@ -9369,7 +9383,6 @@
     "semantics/ruler-rules-unknown-type-like-loki",
     "semantics/ruler-store-failure-status",
     "semantics/set-union-parserless-unwrap-average-values",
-    "semantics/sort-offset-ratio-evaluation-failure",
     "semantics/sort-over-keep-read-as-log-query",
     "semantics/stddev-stdvar-parsed-label-series-identity",
     "semantics/stored-level-hidden-beside-json-level-key",
@@ -9404,5 +9417,5 @@
     "versions/capabilities-floor-vs-matrix",
     "versions/rejected-stats-query-wording-vl-1.47"
   ],
-  "wired_items": 612
+  "wired_items": 613
 }
