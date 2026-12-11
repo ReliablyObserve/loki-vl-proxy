@@ -150,6 +150,9 @@ type PeerCache struct {
 	pushQueue     chan pushJob
 	pushQueued    atomic.Int64 // bytes waiting in pushQueue
 	pushers       atomic.Int32 // push workers running
+	// pushPending counts the pushes queued or being sent (a buffered push is counted by the push buffer instead), so
+	// a fleet can tell when every write it made has landed or gone to the buffer (PushesPending).
+	pushPending atomic.Int64
 	// Pushes a peer could not take wait in pushBuf (peer_push_buffer.go):
 	// PushBuffered counts them by reason, PushCoalesced the ones that
 	// replaced or lost to a value of the same key, PushReplayed the ones
@@ -846,7 +849,11 @@ type pushJob struct {
 // queued (false: the queue was full).
 func (pc *PeerCache) enqueuePush(job pushJob) bool {
 	if pc.pushQueue == nil { // a PeerCache not built by NewPeerCache
-		go pc.pushToOwner(job.addr, job.key, job.value, job.ttl)
+		pc.pushPending.Add(1)
+		go func() {
+			defer pc.pushPending.Add(-1)
+			pc.pushToOwner(job.addr, job.key, job.value, job.ttl)
+		}()
 		return true
 	}
 	size := int64(len(job.value))
@@ -855,9 +862,11 @@ func (pc *PeerCache) enqueuePush(job pushJob) bool {
 		pc.queueFull(job)
 		return false
 	}
+	pc.pushPending.Add(1) // before the send: a worker may take the job at once
 	select {
 	case pc.pushQueue <- job:
 	default:
+		pc.pushPending.Add(-1)
 		pc.pushQueued.Add(-size)
 		pc.queueFull(job)
 		return false
@@ -885,6 +894,7 @@ func (pc *PeerCache) pushWorker() {
 		case job := <-pc.pushQueue:
 			pc.pushQueued.Add(-int64(len(job.value)))
 			pc.sendJob(job)
+			pc.pushPending.Add(-1)
 			continue
 		default:
 		}
@@ -931,6 +941,15 @@ func (pc *PeerCache) sendJob(job pushJob) {
 	case pushRetry:
 		pc.bufferPush(job.addr, job, bufferedPushFailed)
 	}
+}
+
+// PushesPending is the number of pushes queued or being sent to peers, replayed ones included; a push waiting in the
+// push buffer is counted there (push_buffer_entries), not here.
+func (pc *PeerCache) PushesPending() int64 {
+	if pc == nil {
+		return 0
+	}
+	return pc.pushPending.Load()
 }
 
 // WriteThroughMinTTL returns the minimum TTL a write needs to be pushed to its
@@ -1894,6 +1913,7 @@ func (pc *PeerCache) Stats() map[string]interface{} {
 		"push_buffer_dropped": reasonCounts(pc.PushBufferDropped[:], droppedReasonNames[:]),
 		"push_buffer_entries": bufferedEntries,
 		"push_buffer_bytes":   bufferedBytes,
+		"push_pending":        pc.pushPending.Load(),
 		"replication_factor":  pc.replication,
 		"ra_hot_requests":     pc.RAHotReq.Load(),
 		"ra_hot_errors":       pc.RAHotErr.Load(),

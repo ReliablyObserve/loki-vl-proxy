@@ -464,6 +464,9 @@ func (pc *PeerCache) replay(addr string) {
 // returns how many landed, the ones to try again and whether any call was
 // made.
 func (pc *PeerCache) sendReplay(addr string, items []*bufferedPush) (sent int, retry []*bufferedPush, called bool) {
+	// Taken from the buffer, the items are pushes being sent until their outcomes are in.
+	pc.pushPending.Add(int64(len(items)))
+	defer pc.pushPending.Add(-int64(len(items)))
 	outcomes := make([]pushOutcome, len(items))
 	send := func(i int) {
 		p := items[i]

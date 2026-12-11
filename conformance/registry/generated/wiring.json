@@ -1364,6 +1364,7 @@
       "cmd/proxy/peer_config_test.go",
       "internal/cache/peer_push_buffer_fuzz_test.go",
       "internal/cache/peer_push_buffer_test.go",
+      "internal/cache/peer_push_pending_test.go",
       "internal/cache/peer_replication_test.go",
       "internal/proxy/peer_push_buffer_test.go",
       "test/e2e-fleet/peer_push_replay_test.go"
@@ -1383,6 +1384,7 @@
       "internal/cache/peer_protocol_edges_test.go",
       "internal/cache/peer_push_buffer_test.go",
       "internal/cache/peer_push_filter_hot_test.go",
+      "internal/cache/peer_push_pending_test.go",
       "internal/cache/peer_replication_test.go",
       "internal/proxy/patterns_persistence_test.go",
       "internal/proxy/peer_push_identity_test.go",
@@ -4210,6 +4212,10 @@
     ],
     "internal/cache/peer_push_filter_hot_test.go": [
       "cache-key-credential-digest",
+      "peer-cache-replication"
+    ],
+    "internal/cache/peer_push_pending_test.go": [
+      "peer-cache-push-replay",
       "peer-cache-replication"
     ],
     "internal/cache/peer_replication_test.go": [
@@ -9244,7 +9250,7 @@
       "semantics/record-shapes-match-loki"
     ]
   },
-  "tests_with_markers": 1139,
+  "tests_with_markers": 1140,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
