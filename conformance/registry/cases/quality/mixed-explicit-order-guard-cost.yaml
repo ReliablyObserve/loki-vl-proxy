@@ -42,11 +42,12 @@ why: |
   round, same VictoriaLogs). The remaining cost is the prepare pipes (copy,
   replace, the sentinel splice and the one unpack) and the serial calls, which
   this change does not touch.
-  Open: the cold 6h request is still over 2x Loki on the daily runs. A window
-  with many stored fields is not certified by the fixed bounds, so the full
-  length measurement still runs in series between the listing and the scan,
-  and the re-listing after the scan stays; both are left for the follow-up
-  steps, as is a cheaper prepare.
+  Open: the cold 6h request was over 2x Loki on the daily runs, which
+  measured the base before this change, and the case stays open until the
+  daily runs show it under 2x. A window with many stored fields is not
+  certified by the fixed bounds, so the full length measurement still runs in
+  series between the listing and the scan, and the re-listing after the scan
+  stays; both are left for the follow-up steps, as is a cheaper prepare.
 request:
   method: GET
   path: /loki/api/v1/query_range
@@ -77,7 +78,7 @@ gap:
   effort: M
   area: 'internal/proxy/ordered_json_mixed_class.go newMixedJSONRowClassGuards; internal/proxy/ordered_json_mixed_fieldset.go certifiedFor, mixedCertExplicitMessageGuards; internal/proxy/ordered_json_mixed_stats.go collectMixedStatsWithClass, mixedClassCertificate'
   loki: 'one pass of the explicit JSON parser and logfmt per line'
-  proxy: 'the native count evaluates the row class on every row of the window; the guards the explicit order does not need are gone, the prepare pipes, the serial full length measurement of a window the fixed bounds do not certify and the re-listing after the scan stay; cold 6h is still over 2x Loki on the daily runs'
+  proxy: 'the native count evaluates the row class on every row of the window; the guards the explicit order does not need are gone, the prepare pipes, the serial full length measurement of a window the fixed bounds do not certify and the re-listing after the scan stay; the case stays open until the daily runs show cold 6h under 2x Loki'
   planned_test: 'proxy TestOrderedMixedStatsExplicitHazardRowsMatchRecordedLoki (recorded Loki engine answers, VictoriaLogs v1.49.0 and v1.54.0 recorded and replayed), TestMixedJSONRowClassExplicitOrderDropsTheKeyTextAndHazardGuards, TestMixedJSONRowClassExplicitCertifiedMessageGuards, TestOrderedMixedCertificateMemoLifecycle, TestOrderedMixedStatsCertifiedClassMatchesFullClass (LVP_RUN_ORACLES=1), BenchmarkMixedJSONRowClassCertifiedQuery; bench/ab set mixed-parser-metrics'
   clusters: []
 perf:
