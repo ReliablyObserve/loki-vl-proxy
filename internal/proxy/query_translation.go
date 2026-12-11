@@ -30,6 +30,7 @@ import (
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/lower"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/physical"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translate"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translator"
 )
 
@@ -632,7 +633,7 @@ func (p *Proxy) translateQueryOpts(ctx context.Context, logql string, keepLine b
 		}
 
 		p.configMu.RLock()
-		labelFn := translator.WithStreamLabels(lt.ToVL, streamLabels)
+		labelFn := translate.WithStreamLabels(lt.ToVL, streamLabels)
 		streamFieldsMap := p.streamFieldsMap
 		p.configMu.RUnlock()
 
@@ -1275,7 +1276,7 @@ func (p *Proxy) keepUnwrapIdentity(lt *LabelTranslator, query string) (labels []
 	p.configMu.RLock()
 	streamFields := p.streamFieldsMap
 	p.configMu.RUnlock()
-	prof := p.loweringProfile(translator.WithStreamLabels(lt.ToVL, nil), streamFields, p.logsqlCapabilities(), false)
+	prof := p.loweringProfile(translate.WithStreamLabels(lt.ToVL, nil), streamFields, p.logsqlCapabilities(), false)
 	prof = lt.withAliases(prof)
 	if _, err := lower.PlanQuery(logqlpkg.CanonicalizeLogRanges(query), plan, prof); err != nil {
 		return nil, false
