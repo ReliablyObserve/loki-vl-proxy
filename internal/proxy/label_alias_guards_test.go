@@ -27,7 +27,7 @@ var aliasFreeMembers = map[string]bool{
 	"keepsMappedValue": true, "setMetadata": true, "namesMappedField": true, "listedNames": true,
 	"mappedMetadataExposures": true, "addRequestedNames": true, "otherListedNames": true, "aliasAnswer": true,
 	"mappings": true, "aliases": true, "withAliases": true, "bothNamesOf": true, "bothNameSurvives": true,
-	"keepNamedBothNames": true,
+	"keepNamedBothNames": true, "withStoredSpellings": true,
 }
 
 // aliasReadingMembers are the members of LabelTranslator that read or teach learned aliases, or change the settings:
