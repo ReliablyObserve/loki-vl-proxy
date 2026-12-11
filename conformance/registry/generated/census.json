@@ -2188,6 +2188,8 @@
     "internal/proxy/detected_fields_partial_test.go | semantics/detected-fields-scan-budget-answer",
     "internal/proxy/detected_fields_partial_test.go | semantics/error-layer-silent-success",
     "internal/proxy/detected_followups_test.go | semantics/error-layer-silent-success",
+    "internal/proxy/detected_labels_count_oracle_test.go | drilldown/detected-labels-sampled-cardinality",
+    "internal/proxy/detected_labels_count_test.go | drilldown/detected-labels-sampled-cardinality",
     "internal/proxy/detected_labels_whole_window_test.go | drilldown/detected-labels-sampled-cardinality",
     "internal/proxy/detected_level_cache_scope_test.go | semantics/json-metric-detected-level-derivation",
     "internal/proxy/detected_level_filter_test.go | loki_api_v1_query_range",
@@ -4654,7 +4656,7 @@
       "operator": 18
     },
     "claiming_tests": {
-      "go": 1138,
+      "go": 1140,
       "playwright": 3
     },
     "page_kinds": {
