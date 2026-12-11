@@ -1,5 +1,5 @@
 id: semantics/max-by-unwrap-range-missing-points
-title: A vector aggregation over min_over_time of an unwrapped label answers 200 with half of Loki's points on a 3h range at a 1 s step (open)
+title: A vector aggregation over min_over_time of an unwrapped label answers every one of Loki's points on a 3h range at a 1 s step
 proves:
   - loki_api_v1_query_range
   - metric-series-identity
@@ -7,17 +7,25 @@ consumer: explore
 pending: true
 why: |
   `max by (route) (min_over_time({app="samples"} | logfmt | unwrap v [1m]))` over 3 hours at a 1 s step, on 250
-  routes with a line each every 20 s (issue #2131): Loki answers 200 with 250 series and 2,700,000 points; the proxy
-  answers 200 with the 250 series and 1,350,000 points, no error and no warning. In front of the VictoriaLogs emulator
-  the same request over 1 hour, and the inner range function with a by clause over 1 and 3 hours, answer Loki's points.
-  The answer's size decides it: with values of a few digits (a smaller answer) the 3h answer is Loki's. Seen first on a stack session (Loki 3.7.10, VictoriaLogs v1.54.0, the same
-  lines in both); held since by TestMetricAnswerKnownDifferencesMatchRecorded (the Loki 3.7.10 engine's answer as a
-  digest, the proxy in front of the VictoriaLogs emulator), which fails when the proxy's answer changes and names this
-  case when it equals Loki's.
+  routes with a line each every 20 s (issue #2131): Loki answers 200 with 250 series and 2,700,000 points. The proxy
+  answered 200 with the 250 series and 1,350,000 points, no error: the folded answer (about 85 MB with values of 17
+  significant digits) passed -backend-max-buffered-response-bytes (64 MiB), the vector aggregation's fold
+  (foldVectorAggregations) read it back whole, and the step layer read the window again at a 2 s step. The fold's
+  answer now streams past the bound once its series limit is decided, as the `without` fold's does: one read, Loki's
+  step, Loki's points. Held by TestMetricAnswerKnownDifferencesMatchRecorded/max-by-min-3h (the Loki 3.7.10 engine's
+  answer as a digest, the proxy in front of the VictoriaLogs emulator, one read, no step adjustment, no warning) and
+  TestVectorAggregationFoldStreamsPastTheBound (count, min, max and avg folds by labels past the bound, the series
+  limit, instant queries, the answers read back).
 
-  On the same stack session the inner `min_over_time(... [1m]) by (route)` over 3 hours answered 400
-  (-binary-metric-max-operand-samples) where Loki answers 200; in front of the emulator it streams Loki's answer, so
-  that part needs a recording against VictoriaLogs to be held (not reproduced deterministically yet).
+  The same lines through real VictoriaLogs v1.54.0 (the serve oracle, 2026-12-11): the 3h request answers all 2,700,000
+  points; 60 of them differ from Loki in the last digit (a value of 17 significant digits that VictoriaLogs' math parse
+  reads one unit in the last place off), the open difference of the vector aggregations over min and max over time
+  tracked in issue #2132 (semantics/min-max-over-time-loki-digits). The inner `min_over_time(... [1m]) by (route)`
+  over 3 hours, which a stack session answered 400 (-binary-metric-max-operand-samples) on an earlier build, answers
+  Loki's 2,700,000 points on the emulator and on real VictoriaLogs v1.54.0.
+
+  Logs Drilldown requests of this shape past the bound stay buffered (Drilldown's series cap and chart cut read the
+  answer back) and keep the step layer's answer, as before.
 request:
   method: GET
   path: /loki/api/v1/query_range
@@ -38,14 +46,15 @@ compare:
     Loki's 200 with every series and every point, or a Loki-shaped error if a limit applies; never a 200 with points
     missing.
 gap:
-  status: open
+  status: fixed
+  fixed_by: "#NNNN"
   visual: none
-  visual_reason: 'Grafana draws the series with gaps where points are missing; Loki draws them whole'
+  visual_reason: 'Grafana drew the series with gaps where points were missing; with every point present it draws them whole, as for Loki'
   impact: explore-visible
-  effort: M
-  area: 'internal/proxy (a vector aggregation over a range function of an unwrapped label on a large answer; the cause is not isolated); the plan does not route it'
+  effort: S
+  area: 'internal/proxy vector aggregation fold (foldVectorAggregations, writeFoldedChunks): the folded answer streams past -backend-max-buffered-response-bytes; the plan does not route the shape (VectorAgg route unwrap pipeline, delegated)'
   loki: '200, 250 series, 2,700,000 points'
-  proxy: '200, 250 series, 1,350,000 points, no error'
-  planned_test: 'TestMetricAnswerKnownDifferencesMatchRecorded/max-by-min-3h (internal/proxy)'
-  note: 'Issue #2131. Controls in the same test: the same request over 1 hour and the inner range function by route over 1 and 3 hours equal Loki.'
+  proxy: '200, 250 series, 2,700,000 points, one read at the requested step'
+  planned_test: 'TestMetricAnswerKnownDifferencesMatchRecorded/max-by-min-3h, TestVectorAggregationFoldStreamsPastTheBound (internal/proxy)'
+  note: 'Reported in issue #2131. Controls in the same test: the same request over 1 hour and the inner range function by route over 1 and 3 hours equal Loki. The last-digit difference of 60 points on real VictoriaLogs is issue #2132.'
   clusters: []
