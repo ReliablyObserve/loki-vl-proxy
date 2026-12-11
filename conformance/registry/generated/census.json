@@ -4662,7 +4662,7 @@
     },
     "page_kinds": {
       "drilldown": 24,
-      "explore": 167,
+      "explore": 169,
       "label-browser": 1,
       "log-context": 1,
       "tail": 2
@@ -4807,6 +4807,8 @@
     "explore-stdvar-without-pod",
     "explore-step-adapt",
     "explore-step-adapt-quantile",
+    "explore-stored-spelling-filter",
+    "explore-stored-spelling-filter-after-json",
     "explore-stream-grouped-parsers",
     "explore-sum-by-over-binary",
     "explore-sum-over-topk",
