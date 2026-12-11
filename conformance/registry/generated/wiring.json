@@ -2719,6 +2719,7 @@
       "internal/querycorpus/min_max_digits_loki_diff_test.go"
     ],
     "semantics/min-max-over-time-loki-digits-stats-route": [
+      "internal/proxy/unwrap_samples_test.go",
       "internal/querycorpus/min_max_digits_loki_diff_test.go"
     ],
     "semantics/nested-aggregation-outer-by-native-routes": [
@@ -7197,6 +7198,7 @@
     "internal/proxy/unwrap_samples_test.go": [
       "loki_api_v1_query",
       "loki_api_v1_query_range",
+      "semantics/min-max-over-time-loki-digits-stats-route",
       "semantics/unwrap-duration-seconds"
     ],
     "internal/proxy/unwrap_ungrouped_sum_differential_test.go": [

@@ -74,6 +74,22 @@ func TestSeriesFoldPipes(t *testing.T) {
 			t.Errorf("%v: %v %s", op, ok, got)
 		}
 	}
+	// A text pick: the picked row read into the column after the bucket stats, and the fold's value takes the column's
+	// text after the finiteness check, so the series' and the outer extreme answer it as written.
+	text := extreme
+	text.Outer, text.Text = logql.VectorMax, true
+	text.Stats = []logsql.StatsFuncAlias{{Func: logsql.RowMin{By: "__lvp_v", Fields: []string{"__lvp_v", "__lvp_n"}}, Alias: "__lvp_inner"}}
+	text.Picked = []logsql.Pipe{logsql.PipeUnpackJSON{From: "__lvp_inner", Fields: []string{"__lvp_v", "__lvp_n"}}, logsql.PipeFormat{Template: "<__lvp_n>", ResultField: "c"}}
+	got, ok = seriesFoldText(t, text)
+	if want := `| stats by (_time:1s offset -1ns, __lvp_sid) row_min(__lvp_v, __lvp_v, __lvp_n) as __lvp_inner` +
+		` | unpack_json from __lvp_inner fields (__lvp_v, __lvp_n) | format "<__lvp_n>" as c | math c as __lvp_fold` +
+		` | format if (-__lvp_bad:="2" __lvp_fold:<=1.7976931348623157e308 __lvp_fold:>=-1.7976931348623157e308) "1" as __lvp_ok` +
+		` | format "<c>" as __lvp_fold | stats by (__lvp_sid) count() as __lvp_nb`; !ok || !strings.HasPrefix(got, " "+want) {
+		t.Errorf("text pick: %v\n%s\nwant prefix\n%s", ok, got, want)
+	}
+	if _, err := logsql.Parse(base + got); err != nil {
+		t.Errorf("the folded text read does not parse: %v", err)
+	}
 	// stdvar: a series' value is its bucket's variance.
 	dev := SeriesFold{Outer: logql.VectorSum, By: []string{"__lvp_sid"}, Stats: []logsql.StatsFuncAlias{{Func: logsql.Stddev{Field: "__lvp_v"}, Alias: "__lvp_sd"}}, Columns: []string{"__lvp_avg", "__sample_count", "__lvp_sd"},
 		Value: "__lvp_sd * __lvp_sd", Bucket: "1s", Offset: "-1ns"}

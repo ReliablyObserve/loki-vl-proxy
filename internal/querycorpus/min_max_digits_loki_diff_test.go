@@ -12,14 +12,16 @@ import (
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/querycorpus"
 )
 
-// The Loki differential of the last digits of min and max over time of an unwrapped label: real Loki (the engine
-// oracle) and real VictoriaLogs (the serve oracle, v1.54.0 and v1.49.0) over the same data, through the proxy's real
-// handlers, as the metric differential runs them (plan_loki_vl_metric_diff_test.go).
+// The Loki differential of the last digits of min, max, first and last over time of an unwrapped label: real Loki
+// (the engine oracle) and real VictoriaLogs (the serve oracle, v1.54.0 and v1.49.0) over the same data, through the
+// proxy's real handlers, as the metric differential runs them (plan_loki_vl_metric_diff_test.go).
 //
 // VictoriaLogs' math parse of a value of 17 significant digits can land one ulp off (0.42857142857142855 reads as
-// 0.4285714285714286), so the min() and max() of the converted value answered other last digits than Loki, which
-// parses the text with strconv.ParseFloat. A bucket now keeps the row of its extreme with the text the gate copied,
-// and the proxy reads that text (internal/proxy minBucketStats; lower.MetricRoute ExtremeText).
+// 0.4285714285714286), so its min(), max() and row picks of the converted value answered other last digits than
+// Loki, which parses the text with strconv.ParseFloat. The stats keep the picked row with the text the gate copied
+// and the proxy reads that text on every route: a bucket's row (internal/proxy minBucketStats, firstTextBucketStats),
+// a group's row on the stats a range up to the step or an instant query sends, a min or max over the series of those
+// rows (unwrapTextQuery), and a folded read (extremeFoldPick; lower.MetricRoute ExtremeText).
 //
 //   - Data (minMaxDigitsFixture): logfmt lines v=<n/7> on three streams of job=md, n spread over 0..996, so most
 //     values are written with 17 significant digits; no two values of one stream are one ulp apart (VictoriaLogs'
@@ -42,36 +44,64 @@ var minMaxDigitsShapes = []string{
 }
 
 // minMaxDigitsResidual are the runs (query, request kind) whose last digits still differ from Loki's
-// (semantics/min-max-over-time-loki-digits): a vector aggregation over min or max over time aggregates the converted
-// values of the series in VictoriaLogs, whose math parse moves them; and a range function with a by clause that the
-// stats route answers from the query's own text keeps min() and max() of the converted value (the sliding and keep
-// routes read that text back, so the pick is the plan's to give them: lower.MetricRoute). A residual that matches
-// Loki fails the test, so the list only shrinks.
-var minMaxDigitsResidual = map[[2]string]bool{
-	{`min_over_time({job="md"} | logfmt | unwrap v [1m]) by (pod)`, "step=range"}:            true,
-	{`min_over_time({job="md"} | logfmt | unwrap v [1m]) by (pod)`, "step>range"}:            true,
-	{`min_over_time({job="md"} | logfmt | unwrap v [1m]) by (detected_level)`, "step=range"}: true,
-	{`min_over_time({job="md"} | logfmt | unwrap v [1m]) by (detected_level)`, "step>range"}: true,
-	{`max by (pod) (min_over_time({job="md"} | logfmt | unwrap v [1m]))`, "step<range"}:      true,
-	{`max by (pod) (min_over_time({job="md"} | logfmt | unwrap v [1m]))`, "step=range"}:      true,
-	{`max by (pod) (min_over_time({job="md"} | logfmt | unwrap v [1m]))`, "step>range"}:      true,
-	{`min(min_over_time({job="md"} | logfmt | unwrap v [1m]))`, "step=range"}:                true,
-	{`min(min_over_time({job="md"} | logfmt | unwrap v [1m]))`, "step>range"}:                true,
+// (semantics/min-max-over-time-loki-digits, semantics/min-max-over-time-loki-digits-stats-route): none. A residual
+// that matches Loki fails the test, so the list only shrinks; a new entry needs an open registry case.
+var minMaxDigitsResidual = map[[2]string]bool{}
+
+// minMaxSpellings are the spellings of a value a line may hold that Loki and the gate both read as a number, one
+// stream each (minMaxSpellingsFixture): the proxy reads the picked text, which it must write as Loki writes the number.
+// A negative zero is not among them: Loki's engine writes it "-0" where Loki over its HTTP API answers "0", which
+// TestUnwrapNegativeZeroMatchesRecordedLoki (internal/proxy) holds against recorded HTTP answers.
+var minMaxSpellings = []string{"5.0", "1e3", "+5", ".5", "007", "INF", "-Infinity", "0x1p-2", "1.50", "1E-3", "5.", "+0.0"}
+
+// minMaxSpellingsShapes are the query shapes over minMaxSpellingsFixture, %s the function; the last one selects no
+// line: an aggregation that groups by nothing answers no sample over no input, as Loki.
+var minMaxSpellingsShapes = []string{
+	`%s({job="ms"} | logfmt | unwrap v [1m])`,
+	`%s({job="ms"} | logfmt | unwrap v [1m]) by (pod)`,
+	`max by (pod) (%s({job="ms"} | logfmt | unwrap v [1m]))`,
+	`min(%s({job="ms", pod="none"} | logfmt | unwrap v [1m]))`,
 }
 
-// minMaxDigitsQueries are the differential's queries over minMaxDigitsFixture.
+// minMaxSpellingsFixture writes minMaxSpellings, one stream (pod) each, a line every 7 seconds.
+func minMaxSpellingsFixture() metricFixture {
+	var f metricFixture
+	for i := range minMaxSpellings {
+		f.Streams = append(f.Streams, map[string]string{"job": "ms", "app": "api", "pod": "s" + strconv.Itoa(i), "service_name": "api"})
+	}
+	first := metricEnd.Add(-(metricWindow + 20*time.Minute))
+	for s, text := range minMaxSpellings {
+		for i := 0; ; i++ {
+			at := first.Add(time.Duration(i)*7*time.Second + time.Duration(s)*500*time.Millisecond + 500*time.Microsecond)
+			if !at.Before(metricEnd) {
+				break
+			}
+			f.Entries = append(f.Entries, metricEntry{Stream: s, TS: at.UnixNano(), Line: "v=" + text,
+				Metadata: map[string]string{"detected_level": metricStreamLevels[s%len(metricStreamLevels)]}})
+		}
+	}
+	sort.SliceStable(f.Entries, func(i, j int) bool { return f.Entries[i].TS < f.Entries[j].TS })
+	f.Selected = len(f.Entries)
+	return f
+}
+
+// minMaxDigitsQueries are the differential's queries over minMaxDigitsFixture and minMaxSpellingsFixture.
 func minMaxDigitsQueries(t *testing.T) []metricQuery {
 	t.Helper()
-	fix := minMaxDigitsFixture()
 	var out []metricQuery
-	for _, fn := range []string{"min_over_time", "max_over_time"} {
-		for _, shape := range minMaxDigitsShapes {
-			q := fmt.Sprintf(shape, fn)
-			p, err := planOfText(q)
-			if err != nil {
-				t.Fatalf("%s: %v", q, err)
+	for _, set := range []struct {
+		fix    metricFixture
+		shapes []string
+	}{{minMaxDigitsFixture(), minMaxDigitsShapes}, {minMaxSpellingsFixture(), minMaxSpellingsShapes}} {
+		for _, fn := range []string{"min_over_time", "max_over_time", "first_over_time", "last_over_time"} {
+			for _, shape := range set.shapes {
+				q := fmt.Sprintf(shape, fn)
+				p, err := planOfText(q)
+				if err != nil {
+					t.Fatalf("%s: %v", q, err)
+				}
+				out = append(out, metricQuery{q: q, id: queryID("logql", q), plan: p, fix: set.fix, reqs: metricRequests(q, firstRangeOf(p.Root))})
 			}
-			out = append(out, metricQuery{q: q, id: queryID("logql", q), plan: p, fix: fix, reqs: metricRequests(q, firstRangeOf(p.Root))})
 		}
 	}
 	return out
