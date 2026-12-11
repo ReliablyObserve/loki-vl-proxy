@@ -78,17 +78,16 @@ func (p *Proxy) withStoredSpellingCopies(ctx context.Context, base string, filte
 		return attempt(ctx, "")
 	}
 	copied := context.WithValue(ctx, storedSpellingCopied{}, true)
-	held, err := p.storedSpellingHeld(ctx, base, stored, start, end, false)
-	switch {
-	case err == nil && held:
-		return attempt(copied, pipes)
-	case err == nil:
+	// Without a read the only error is errStoredSpellingUnread.
+	if held, err := p.storedSpellingHeld(ctx, base, stored, start, end, false); err == nil {
+		if held {
+			return attempt(copied, pipes)
+		}
 		return attempt(ctx, "")
-	case !errors.Is(err, errStoredSpellingUnread):
-		return orderedStatsAnswer{err: err}
 	}
 	if deterministicProbes(ctx) {
-		if held, err = p.storedSpellingHeld(ctx, base, stored, start, end, true); err != nil {
+		held, err := p.storedSpellingHeld(ctx, base, stored, start, end, true)
+		if err != nil {
 			return orderedStatsAnswer{err: err}
 		}
 		if held {

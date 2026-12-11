@@ -448,3 +448,40 @@ func TestStoredSpellingReadRunsBesideTheStats(t *testing.T) {
 		}
 	}
 }
+
+// A failed stored spelling read fails the request as when it was read first, whether it ran beside the stats or
+// before them: the stats answer without the copies is not served in its place.
+//
+// conformance: semantics/underscore-label-filter-on-stored-dotted-field
+func TestStoredSpellingReadErrorFailsTheRequest(t *testing.T) {
+	params := url.Values{"query": {`sum by (level, detected_level) (count_over_time({app="a"} | json | svc_tier="gold" | drop __error__, __error_details__ [1m]))`}, "start": {"1767225600"}, "end": {"1767229200"}, "step": {"60"}}
+	codes := map[bool]int{}
+	for _, deterministic := range []bool{false, true} {
+		vl := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_ = r.ParseForm()
+			if strings.HasSuffix(r.Form.Get("query"), `| filter "svc.tier":* OR "svc-tier":* | limit 1`) {
+				http.Error(w, "storage unavailable", http.StatusServiceUnavailable)
+				return
+			}
+			if strings.Contains(r.URL.Path, "stats_query") {
+				_, _ = w.Write([]byte(`{"status":"success","data":{"resultType":"matrix","result":[]}}`))
+			}
+		}))
+		p := newTestProxy(t, vl.URL)
+		p.labelTranslator = NewLabelTranslator(LabelStyleUnderscores, nil)
+		req := httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range?"+params.Encode(), nil)
+		if deterministic {
+			req = req.WithContext(context.WithValue(req.Context(), deterministicProbesKey{}, true))
+		}
+		rec := httptest.NewRecorder()
+		p.handleQueryRange(rec, req)
+		vl.Close()
+		codes[deterministic] = rec.Code
+		if rec.Code == http.StatusOK {
+			t.Errorf("deterministic=%v: a failed read answered 200: %s", deterministic, rec.Body)
+		}
+	}
+	if codes[false] != codes[true] {
+		t.Errorf("status beside the stats %d, read first %d", codes[false], codes[true])
+	}
+}
