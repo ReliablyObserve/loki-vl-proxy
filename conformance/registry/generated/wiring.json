@@ -9248,7 +9248,7 @@
       "semantics/record-shapes-match-loki"
     ]
   },
-  "tests_with_markers": 1138,
+  "tests_with_markers": 1139,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
