@@ -1754,6 +1754,20 @@ func (p *Proxy) orderedJSONLevelNeedsChain(ctx context.Context, storedLevel bool
 // errLevelNotStored when they do not decide every row), otherwise the chain
 // computes it.
 func (p *Proxy) orderedJSONStatsBuckets(ctx context.Context, plan *orderedJSONMetricPlan, start, end time.Time, step time.Duration, storedLevel, instant bool) (body []byte, served bool, parseDisagreement bool, err error) {
+	base, err := p.translateQueryWithContext(ctx, plan.statsQuery())
+	if err != nil {
+		return nil, false, false, err
+	}
+	a := p.withStoredSpellingCopies(ctx, base, plan.pushdownFilters, start.Add(-plan.window), end, func(ctx context.Context, copies string) orderedStatsAnswer {
+		body, served, parseDisagreement, err := p.orderedJSONStatsBucketsWith(ctx, plan, base, copies, start, end, step, storedLevel, instant)
+		return orderedStatsAnswer{body, served, parseDisagreement, err}
+	})
+	return a.body, a.served, a.parseDisagreement, a.err
+}
+
+// orderedJSONStatsBucketsWith is orderedJSONStatsBuckets over the translated base with the stored spelling copies
+// (withStoredSpellingCopies; ctx is marked when copies is not empty).
+func (p *Proxy) orderedJSONStatsBucketsWith(ctx context.Context, plan *orderedJSONMetricPlan, base, copies string, start, end time.Time, step time.Duration, storedLevel, instant bool) (body []byte, served bool, parseDisagreement bool, err error) {
 	unpack := plan.unpackKeys()
 	// A name_extracted label is computed after the plain unpack from a scratch
 	// unpack of the key name (translator.ExtractedLabelPipes); the plain unpack
@@ -1770,10 +1784,6 @@ func (p *Proxy) orderedJSONStatsBuckets(ctx context.Context, plan *orderedJSONMe
 		return nil, false, false, nil
 	}
 	windowStart := start.Add(-plan.window)
-	ctx, base, copies, err := p.orderedStatsBase(ctx, plan, windowStart, end)
-	if err != nil {
-		return nil, false, false, err
-	}
 	statsCtx, cancelStats := context.WithCancel(ctx)
 	defer cancelStats()
 	pipes := p.orderedJSONStatsPipeline(plan, base, storedLevel, allKeys, extracted, stored, nil, copies)
@@ -2733,7 +2743,7 @@ func (p *Proxy) statsPushdownStoredFieldRisk(ctx context.Context, parser, base s
 	if parser != "" {
 		unpack := " | unpack_" + parser + " fields (" + strings.Join(fields, ", ") + ")"
 		if ctx.Value(storedSpellingCopied{}) != nil && slices.ContainsFunc(fields, func(f string) bool { return storedSpellingNames(p.labelsFor(ctx), f) != nil }) {
-			// A name a stored spelling may have been copied to (storedSpellingCopies): a line the parser rejects
+			// A name a stored spelling may have been copied to (storedSpellingCopyPipes): a line the parser rejects
 			// leaves the copy in place, so what the body holds is read under a prefix of its own.
 			unpack += ` result_prefix "` + spellingProbePrefix + `"`
 			for i, field := range fields {

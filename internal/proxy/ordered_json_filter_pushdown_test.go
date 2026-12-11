@@ -2373,7 +2373,7 @@ func pushdownRawReadsAre(raw, full, want int) bool {
 	return pushdownKeepsRawEvaluator(raw, full)
 }
 
-// isStoredSpellingRead reports the limit 1 read for a stored spelling of a filtered name (storedSpellingCopies).
+// isStoredSpellingRead reports the limit 1 read for a stored spelling of a filtered name (storedSpellingHeld).
 func isStoredSpellingRead(query string) bool { return storedSpellingReadRE.MatchString(query) }
 
 var storedSpellingReadRE = regexp.MustCompile(`\| filter (?:"[^"]+":\* OR )*"[^"]+":\* \| limit 1$`)

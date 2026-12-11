@@ -261,7 +261,7 @@ func TestStoredSpellingVerdictRemembersAFoundRow(t *testing.T) {
 			mu.Lock()
 			before := len(reads)
 			mu.Unlock()
-			found, err := p.storedSpellingHeld(ctx, `app:="a"`, stored, start, end)
+			found, err := p.storedSpellingHeld(ctx, `app:="a"`, stored, start, end, true)
 			if err != nil || found != held {
 				t.Fatalf("held=%v: storedSpellingHeld(%s, %s) = %v, %v", held, start, end, found, err)
 			}
@@ -368,6 +368,83 @@ func TestStoredSpellingFoundVerdictReusedMatchesLoki(t *testing.T) {
 			if wantCopies := request.ID != "reuse/second-alone"; copied != wantCopies {
 				t.Errorf("%s: copy pipes written %v, want %v", request.ID, copied, wantCopies)
 			}
+		}
+	}
+}
+
+// The limit 1 read that decides the stored spelling copies runs beside the stats pushdown without them, so a window
+// with no such row costs no extra round trip: here the read answers only once the stats query arrived, which a read
+// sent first would never see (the request would time out). A row found discards that attempt and asks again with the
+// copy pipes. A request marked by deterministicProbes reads first.
+//
+// conformance: semantics/underscore-label-filter-on-stored-dotted-field
+func TestStoredSpellingReadRunsBesideTheStats(t *testing.T) {
+	const read = `| filter "svc.tier":* OR "svc-tier":* | limit 1`
+	params := url.Values{"query": {`sum by (level, detected_level) (count_over_time({app="a"} | json | svc_tier="gold" | drop __error__, __error_details__ [1m]))`}, "start": {"1767225600"}, "end": {"1767229200"}, "step": {"60"}}
+	for _, tc := range []struct {
+		held, deterministic bool
+	}{{false, false}, {true, false}, {false, true}, {true, true}} {
+		var mu sync.Mutex
+		var sent []string
+		statsSeen := make(chan struct{})
+		var once sync.Once
+		vl := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_ = r.ParseForm()
+			q := r.Form.Get("query")
+			stats := strings.Contains(r.URL.Path, "stats_query")
+			mu.Lock()
+			switch {
+			case strings.HasSuffix(q, read):
+				sent = append(sent, "read")
+			case stats && strings.Contains(q, "| format if"):
+				sent = append(sent, "stats copies")
+			case stats:
+				sent = append(sent, "stats")
+			}
+			mu.Unlock()
+			if stats {
+				once.Do(func() { close(statsSeen) })
+				_, _ = w.Write([]byte(`{"status":"success","data":{"resultType":"matrix","result":[]}}`))
+				return
+			}
+			if strings.HasSuffix(q, read) {
+				if !tc.deterministic {
+					select {
+					case <-statsSeen:
+					case <-time.After(10 * time.Second):
+						t.Errorf("held=%v: the read waited for a stats query that never came", tc.held)
+					}
+				}
+				if tc.held {
+					_, _ = w.Write([]byte(`{"_msg":"x"}` + "\n"))
+				}
+			}
+		}))
+		p := newTestProxy(t, vl.URL)
+		p.labelTranslator = NewLabelTranslator(LabelStyleUnderscores, nil)
+		req := httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range?"+params.Encode(), nil)
+		if tc.deterministic {
+			req = req.WithContext(context.WithValue(req.Context(), deterministicProbesKey{}, true))
+		}
+		rec := httptest.NewRecorder()
+		p.handleQueryRange(rec, req)
+		vl.Close()
+		mu.Lock()
+		got := slices.Clone(sent)
+		mu.Unlock()
+		want := []string{"read", "stats"}
+		switch {
+		case tc.held && tc.deterministic:
+			want = []string{"read", "stats copies"}
+		case tc.held:
+			want = []string{"read", "stats", "stats copies"}
+		}
+		if !tc.deterministic {
+			// The read and the first stats query run beside each other: their order is not fixed.
+			slices.Sort(got)
+		}
+		if rec.Code != http.StatusOK || !slices.Equal(got, want) {
+			t.Errorf("held=%v deterministic=%v: status %d, calls %q, want %q: %s", tc.held, tc.deterministic, rec.Code, got, want, rec.Body)
 		}
 	}
 }
