@@ -20,7 +20,7 @@ why: |
   The same lines through real VictoriaLogs v1.54.0 (the serve oracle, 2026-12-11): the 3h request answers all 2,700,000
   points; 60 of them differ from Loki in the last digit (a value of 17 significant digits that VictoriaLogs' math parse
   reads one unit in the last place off), the open difference of the vector aggregations over min and max over time
-  tracked in issue #2132 (semantics/min-max-over-time-loki-digits). The inner `min_over_time(... [1m]) by (route)`
+  tracked in issue #2132 (open case semantics/min-max-over-time-loki-digits-stats-route). The inner `min_over_time(... [1m]) by (route)`
   over 3 hours, which a stack session answered 400 (-binary-metric-max-operand-samples) on an earlier build, answers
   Loki's 2,700,000 points on the emulator and on real VictoriaLogs v1.54.0.
 
@@ -57,5 +57,5 @@ gap:
   loki: '200, 250 series, 2,700,000 points'
   proxy: '200, 250 series, 2,700,000 points, one read at the requested step'
   planned_test: 'TestMetricAnswerKnownDifferencesMatchRecorded/max-by-min-3h, TestVectorAggregationFoldStreamsPastTheBound (internal/proxy)'
-  note: 'Reported in issue #2131. Controls in the same test: the same request over 1 hour and the inner range function by route over 1 and 3 hours equal Loki. The last-digit difference of 60 points on real VictoriaLogs is issue #2132.'
+  note: 'Reported in issue #2131. Controls in the same test: the same request over 1 hour and the inner range function by route over 1 and 3 hours equal Loki. The last-digit difference of 60 points on real VictoriaLogs is the open case semantics/min-max-over-time-loki-digits-stats-route (issue #2132), the same rows as before the fix.'
   clusters: []
