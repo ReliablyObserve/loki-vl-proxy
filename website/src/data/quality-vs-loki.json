@@ -219,7 +219,7 @@
       "compared_with_loki": 19,
       "endpoints": 27,
       "name": "Loki API clients",
-      "open_differences": 26,
+      "open_differences": 27,
       "proven": 12,
       "routed": 25
     }
@@ -229,15 +229,15 @@
   ],
   "date": "2026-12-07",
   "differences": {
-    "open": 216,
+    "open": 217,
     "open_by_impact": {
-      "api-only": 26,
+      "api-only": 27,
       "drilldown-visible": 18,
       "edge": 51,
       "explore-visible": 119,
       "grafana-datasource": 2
     },
-    "ranked": 250
+    "ranked": 251
   },
   "distribution": [
     {

@@ -153,6 +153,96 @@ sequenceDiagram
     A-->>C: response
 ```
 
+### Cold query key: one VictoriaLogs call for the fleet (`-fleet-flight`)
+
+Identical `query` and `query_range` requests that reach several replicas at the same moment (each Grafana instance
+of an HA pair or trio evaluates every alert rule at the same instant) miss every tier on every replica, because no
+replica has stored the answer yet. With `-fleet-flight` (off by default; set it on every replica) the replica that leads its own request flight
+for such a key asks the key's owner on the ring instead of calling VictoriaLogs:
+
+```mermaid
+sequenceDiagram
+    participant G1 as Grafana 1
+    participant G2 as Grafana 2
+    participant A as Proxy A (non-owner)
+    participant B as Proxy B (owner)
+    participant VL as VictoriaLogs
+
+    G1->>A: query (time=T)
+    G2->>B: query (time=T)
+    A->>A: L1 miss, L2 miss, L3 miss
+    A->>B: GET /_cache/flight (key digest, budget, X-Peer-Token)
+    B-->>A: 200 accepted (key equal), then a heartbeat every second
+    B->>VL: one call (B's own request and A's join one flight on B)
+    VL-->>B: response
+    B->>B: store in its response cache
+    B-->>G2: response
+    B-->>A: the stored value and its remaining TTL
+    A->>A: store in its own tiers, serve as a cache hit
+    A-->>G1: response
+```
+
+- The owner accepts as soon as it computed the request's key and found it equal to the asking replica's (a digest
+  of the key, the build, the VictoriaLogs gate set and the routing scope). `-fleet-flight-owner-timeout` (200ms)
+  bounds only that acceptance.
+- The asking replica makes its own call when the owner is down, does not accept in time, already serves
+  `-fleet-flight-max-joiners` peers' requests, stops sending heartbeats, computes another key, or has no stored answer
+  to share. A failure is relayed only when the owner's error layer recorded it in a class a local follower is handed
+  (backend, data, VictoriaLogs refusal, request); the owner's own cancellation, timeout or queue is never relayed.
+- Requests read with forwarded credentials never leave their replica, and a peer's request is never forwarded again.
+- Security: `/_cache/flight` runs queries for the caller, so it is guarded more tightly than the other `/_cache/*`
+  routes. It needs `-peer-auth-token` (it is refused when only `-peer-insecure-ip-allowlist=true` is set), the
+  request's source address must be a peer's: a listed address, or an address a listed host name resolved to at the last discovery round (`-fleet-flight-source-check`, on by default), and one
+  source is held to `-fleet-flight-peer-rate` requests per second. Limits: this does not protect against a compromised
+  replica (it holds the token and an address in the set); a replica discovered after the last discovery round may be
+  refused until the next one, and its peers then read VictoriaLogs themselves; behind NAT, a service mesh or a load
+  balancer the source address is the intermediary, so turn the source check off there and rely on the token.
+- Metrics: `loki_vl_proxy_fleet_flight_requests_total{role}`, `loki_vl_proxy_fleet_flight_fallbacks_total{reason}`,
+  `loki_vl_proxy_fleet_flight_owner_wait_seconds`, and `served="shared_fleet"` on the asking replica.
+
+#### Securing `/_cache/flight`
+
+- **Same listener as client traffic.** `/_cache/flight` is served on the proxy's one HTTP port, next to the Loki API.
+  Caller authentication does not apply to it (the route is exempt, like the other `/_cache/*` routes); the peer token and
+  the source check guard it. Restrict the port at the network layer as well.
+- **Older model for the other routes.** In this release the other `/_cache/*` routes keep their model: the peer token,
+  or, with `-peer-insecure-ip-allowlist=true`, a source address in the peer list. Only `/_cache/flight` requires the
+  token and the source check together.
+- **Discover peers through a dedicated headless Service that selects only the proxy pods.** Every address the discovery
+  name returns joins the set the source check trusts, so the name must not resolve to anything else. Do not point
+  `-peer-discovery` at a name shared with other workloads.
+- **Restrict the port to the proxy pods.** A Kubernetes NetworkPolicy that allows the proxy port only from the proxy
+  pods (and from the clients that need the API; add their selector as a second `from` entry):
+
+  ```yaml
+  apiVersion: networking.k8s.io/v1
+  kind: NetworkPolicy
+  metadata:
+    name: loki-vl-proxy-peers
+  spec:
+    podSelector:
+      matchLabels:
+        app: loki-vl-proxy
+    policyTypes: [Ingress]
+    ingress:
+      - from:
+          - podSelector:
+              matchLabels:
+                app: loki-vl-proxy
+          # - podSelector:        # the clients of the Loki API
+          #     matchLabels:
+          #       app: grafana
+        ports:
+          - protocol: TCP
+            port: 3100
+  ```
+
+- **Removed addresses lag by one discovery round.** A replica that left the set keeps its address trusted until the next
+  discovery round; a new replica may be refused for the same time and its peers read VictoriaLogs themselves.
+- **Behind NAT, a load balancer or a service mesh that rewrites the source address**, the source an owner sees is the
+  intermediary's. Set `-fleet-flight-source-check=false`; the token is then the only guard, so keep it secret and
+  the port restricted as above.
+
 ## TTL Preservation
 
 Shadow copies use the **owner's remaining TTL**, not a fresh default:

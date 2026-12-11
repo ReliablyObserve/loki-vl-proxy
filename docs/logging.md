@@ -124,6 +124,9 @@ The key index below lists the keys by source file.
 | `disk cache flush failed` | WARN | `internal/cache/disk_batch.go` | none: an application event |
 | `disk cache index rebuilt` | INFO | `internal/cache/disk.go` | none: an application event |
 | `disk cache purge failed` | WARN | `internal/cache/disk.go` | none: an application event |
+| `fleet flight request from a peer` | DEBUG | `internal/proxy/fleet_flight_guard.go` | none: an application event |
+| `fleet flight request refused` | WARN | `internal/proxy/fleet_flight_guard.go` | none: an application event |
+| `fleet flight: a peer sent more requests than -fleet-flight-peer-rate; they are answered by the peer itself` | WARN | `internal/proxy/fleet_flight_guard.go` | none: an application event |
 | `invalid derived field regex` | WARN | `internal/proxy/stream_processing.go` | none: an application event |
 | `label cache warmed from VL` | DEBUG | `internal/proxy/label_metadata.go` | none: an application event |
 | `label cache warmup aborted: VL not ready within deadline` | DEBUG | `internal/proxy/label_metadata.go` | none: an application event |

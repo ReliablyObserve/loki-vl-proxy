@@ -170,11 +170,11 @@ func TestSanitizeCallerValue(t *testing.T) {
 		{strings.Repeat("a", 9) + "ë", strings.Repeat("a", 9) + "..."},
 		{strings.Repeat("a", 7) + "\x01", strings.Repeat("a", 7) + "..."},
 	} {
-		if got := sanitizeCallerValue(tc.in, 10); got != tc.want {
-			t.Errorf("sanitizeCallerValue(%q) = %q, want %q", tc.in, got, tc.want)
+		if got := encodeCallerValue(tc.in, 10); got != tc.want {
+			t.Errorf("encodeCallerValue(%q) = %q, want %q", tc.in, got, tc.want)
 		}
 	}
-	if n := testing.AllocsPerRun(100, func() { _ = sanitizeCallerValue("alice@example.com", callerIdentityMaxBytes) }); n != 0 {
+	if n := testing.AllocsPerRun(100, func() { _ = encodeCallerValue("alice@example.com", callerIdentityMaxBytes) }); n != 0 {
 		t.Fatalf("a clean value allocates %v times", n)
 	}
 }

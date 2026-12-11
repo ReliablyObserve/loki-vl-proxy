@@ -270,6 +270,7 @@ smoke	internal/proxy	FuzzValidateAnswerCacheSettledTTL	12s	-	the settled answer 
 smoke	internal/proxy	FuzzUnparsedLineErrorNamesFirstStepSeries	12s	-	a `| json` metric's pipeline error names a series of the first step that reads a line the parser rejects, whichever row the `limit 1` lookup returns
 smoke	internal/proxy	FuzzOrderedJSONSampleGrid	12s	-	a raw row counted at its grid point is counted by exactly the evaluations that count the row
 smoke	internal/proxy	FuzzParseTraceparent	12s	-	traceparent header parsing: accepts only 32 and 16 lower-case hex digits that are not all zero
+smoke	internal/proxy	FuzzReadFleetAnswer	12s	-	the fleet flight answer reader ends on any bytes, never returns a value above its bound, and reads back every answer the owner writes
 smoke	internal/proxy	FuzzMetricPointMatchesLegacy	12s	-	a metric sample is written as the bytes of the []any encoder before for any timestamp and value
 smoke	internal/proxy	FuzzBinaryEncoderMatchesLegacy	12s	-	the compact metric encoder writes the bytes and errors of the []any encoder before for random series and labels
 smoke	internal/proxy	FuzzTemplatePatternParse	12s	-	pattern parser after a template ends on any expression and line
