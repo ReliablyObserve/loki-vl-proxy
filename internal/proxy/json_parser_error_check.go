@@ -371,10 +371,14 @@ type jsonErrorCheck struct {
 	// oldest holds the answer of each oldest-row read (jsonOldest) by probe and span: the early read of a heavy
 	// request's first window (startJSONEarlyOldest) serves the lookup of the same span.
 	oldest map[string]jsonOldestSpan
-	// early is closed when the early read of the first window ended; nil when none was started.
-	early chan struct{}
-	err   *orderedJSONPipelineError
-	errTS int64
+	// early is closed when the early read of the first window ended or was stopped unsent; nil when none was
+	// started. stopEarly stops it (unsent, or its read cancelled); marked is set once a stats answer or a raw row held
+	// a mark: without one no window holds a failing row and the early read decides nothing.
+	early     chan struct{}
+	stopEarly func()
+	marked    atomic.Bool
+	err       *orderedJSONPipelineError
+	errTS     int64
 
 	// bounds are the request's -json-error-check-* values; onBound counts a request one of them held back.
 	bounds  requestBounds
@@ -423,6 +427,7 @@ type jsonFoundError struct {
 type jsonErrorHit struct{ from, to time.Time }
 
 func (j *jsonErrorCheck) addRawHit(h jsonErrorHit) {
+	j.marked.Store(true)
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	if int64(len(j.rawHits)) < j.Value(limitspec.JSONErrorHits) { // -json-error-check-max-hits
@@ -509,12 +514,14 @@ func (p *Proxy) startJSONParserErrorCheck(w http.ResponseWriter, r *http.Request
 // (jsonOldest). When the plan and its tail keep it, it is the earliest failing row Loki meets, the request's error is
 // known before the metric's read answers, and that read is stopped: Loki stops at its first failing sample. Otherwise
 // the read's answer serves the lookup of the same span. It is one lookup of the request's budget, on a range of at
-// least -backend-heavy-query-min-range, whose metric read costs far more than one window's oldest row.
+// least -backend-heavy-query-min-range, whose metric read costs far more than one window's oldest row. It is sent
+// after jsonEarlyOldestDelay, so a stats read the proxy answers from its caches decides first and it is never sent.
 func (c *unwrapCheck) startJSONEarlyOldest(ctx context.Context, p *Proxy) {
 	j := c.json
-	j.early = make(chan struct{})
-	go func() {
-		defer close(j.early)
+	done := make(chan struct{})
+	ctx, cancel := context.WithCancel(ctx)
+	timer := time.AfterFunc(jsonEarlyOldestDelay, func() {
+		defer close(done)
 		if int64(j.lookups.Add(1)) > j.Value(limitspec.JSONErrorLookups) { // -json-error-check-max-lookups
 			return
 		}
@@ -531,8 +538,20 @@ func (c *unwrapCheck) startJSONEarlyOldest(ctx context.Context, p *Proxy) {
 			j.addFound(f)
 			c.cancel()
 		}
-	}()
+	})
+	j.early = done
+	j.stopEarly = func() {
+		if timer.Stop() {
+			close(done) // never sent
+		}
+		cancel()
+	}
 }
+
+// jsonEarlyOldestDelay is how long a heavy request's stats read has before the early oldest-row read is sent: about
+// the floor of a stats read VictoriaLogs answers (18 ms measured on v1.54), so a read the proxy's window cache
+// answers decides without it.
+const jsonEarlyOldestDelay = 25 * time.Millisecond
 
 // newJSONErrorCheck is the check of probes. When every probe is an unpack, the lines VictoriaLogs keeps none of
 // (an empty one, the -defaultMsgValue of a JSON object it unpacked at ingest, as a Loki push does) are counted as
@@ -911,11 +930,18 @@ func (j *jsonErrorCheck) confirmAnswer(ctx context.Context, p *Proxy, c *unwrapC
 // looked up yet; once it found an error, that error stands.
 func (j *jsonErrorCheck) confirm(ctx context.Context, p *Proxy, c *unwrapCheck) *orderedJSONPipelineError {
 	if j.early != nil {
-		// The early read of the first window decides first (startJSONEarlyOldest); a request it stopped holds its
-		// error already.
-		select {
-		case <-j.early:
-		case <-ctx.Done():
+		// The early read of the first window (startJSONEarlyOldest) decides first when a mark is still to confirm; a
+		// request it stopped holds its error already. Without a mark, or with an error found, it decides nothing.
+		j.mu.Lock()
+		decided := len(j.found) > 0
+		j.mu.Unlock()
+		if !j.marked.Load() || decided {
+			j.stopEarly()
+		} else {
+			select {
+			case <-j.early:
+			case <-ctx.Done():
+			}
 		}
 	}
 	j.mu.Lock()
@@ -1657,6 +1683,9 @@ func (p *Proxy) jsonStripResponse(ctx context.Context, resp *http.Response, stri
 	}
 	if len(hits) == 0 {
 		return resp, false, nil
+	}
+	if c := unwrapCheckFrom(ctx); c != nil && c.json != nil {
+		c.json.marked.Store(true)
 	}
 	if c := unwrapCheckFrom(ctx); c == nil || c.json == nil || c.json.confirmAnswer(ctx, p, c, hits) || c.json.backendFailure() != nil {
 		return resp, false, nil // Loki's error, or the lookup's failure, replaces the answer

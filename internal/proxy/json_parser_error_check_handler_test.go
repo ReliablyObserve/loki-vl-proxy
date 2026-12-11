@@ -718,12 +718,15 @@ func TestJSONEarlyOldestDecidesBeforeTheStatsRead(t *testing.T) {
 	at := time.Unix(1700000000, 0)
 	const query = `sort(rate({app="pay"} | json [1m]))`
 	for _, tc := range []struct {
-		name string
-		line string
-		want int
-		slow bool
+		name  string
+		line  string
+		want  int
+		slow  bool
+		early int
 	}{
-		{name: "the first window fails", line: "plain text line", want: http.StatusBadRequest, slow: true},
+		{name: "the first window fails", line: "plain text line", want: http.StatusBadRequest, slow: true, early: 1},
+		// A stats read that answers first without a mark (here at once, as from the proxy's window cache) stops the
+		// early read before it is sent: no window holds a failing row.
 		{name: "a clean range", line: "", want: http.StatusOK},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -776,8 +779,8 @@ func TestJSONEarlyOldestDecidesBeforeTheStatsRead(t *testing.T) {
 					early++
 				}
 			}
-			if early != 1 {
-				t.Errorf("%d oldest-row reads, want the early one only: %q", early, calls)
+			if early != tc.early {
+				t.Errorf("%d oldest-row reads, want %d: %q", early, tc.early, calls)
 			}
 		})
 	}
