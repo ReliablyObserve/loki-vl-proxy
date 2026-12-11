@@ -145,10 +145,14 @@ func TestJSONMarkCensusReads(t *testing.T) {
 	names, ok1 := testMark.FailingFieldNames(base, "__lvp_window_phase")
 	groups, ok2 := testMark.FailingGroups(base, []string{"_stream", "level", "service.name"}, "__lvp_row", 1001, "__lvp_window_phase")
 	objects, ok3 := testMark.FailingObjects(base, 1001, "__lvp_window_phase")
-	if !ok1 || !ok2 || !ok3 {
+	oldest, ok4 := testMark.Oldest(base, "__lvp_row", "__lvp_window_phase")
+	times, ok5 := testMark.FailingObjectTimes(base, 1001, "__lvp_window_phase")
+	if !ok1 || !ok2 || !ok3 || !ok4 || !ok5 {
 		t.Fatal("no census read")
 	}
 	for got, parts := range map[string][]string{
+		oldest:  {`filter NOT __vlp:* | delete __vlm, __vlp, __lvp_window_phase | stats row_min(_time) as __lvp_row`},
+		times:   {`filter NOT __vlp:* AND _msg:~"^[ \\t\\r\\n]*\\{"`, `| fields _time | limit 1001`},
 		names:   {`filter NOT __vlp:* AND NOT _msg:~"^[ \\t\\r\\n]*\\{"`, `delete __vlm, __vlp, __lvp_window_phase | field_names`},
 		groups:  {`filter NOT __vlp:* AND NOT _msg:~"^[ \\t\\r\\n]*\\{"`, `| stats by (_stream, level, service.name) row_min(_time) as __lvp_row | limit 1001`},
 		objects: {`filter NOT __vlp:* AND _msg:~"^[ \\t\\r\\n]*\\{"`, `| sort by (_time) | limit 1001`},
@@ -166,6 +170,12 @@ func TestJSONMarkCensusReads(t *testing.T) {
 		t.Error("a census of a broken base")
 	}
 	if _, ok := testMark.FailingObjects(`not a query (`, 1); ok {
+		t.Error("a census of a broken base")
+	}
+	if _, ok := testMark.Oldest(`not a query (`, "r"); ok {
+		t.Error("an oldest-row read of a broken base")
+	}
+	if _, ok := testMark.FailingObjectTimes(`not a query (`, 1); ok {
 		t.Error("a census of a broken base")
 	}
 	if _, ok := testMark.FailingFieldNames(`not a query (`); ok {

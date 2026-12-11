@@ -477,6 +477,19 @@ func (m JSONMark) FailingObjects(base string, limit int, drop ...string) (string
 	return m.failing(base, ObjectLine(), []Pipe{PipeSort{By: []SortField{{Field: "_time"}}}, PipeLimit{N: limit}}, drop)
 }
 
+// Oldest is the query returning the oldest row of base VictoriaLogs cannot parse as one JSON object, as a JSON object
+// in field row (row_min of _time): one row, with no sort of the span's rows. ok is false when base does not parse.
+func (m JSONMark) Oldest(base, row string, drop ...string) (string, bool) {
+	return m.failing(base, nil, []Pipe{PipeStats{Funcs: []StatsFuncAlias{{Func: RowMin{By: "_time"}, Alias: row}}}}, drop)
+}
+
+// FailingObjectTimes is the query reading the times of at most limit rows of base, in no order, that VictoriaLogs
+// cannot parse as one JSON object and that open one (ObjectLine): VictoriaLogs stops at limit, so the read tells
+// whether more than limit-1 such lines exist without reading the rest. ok is false when base does not parse.
+func (m JSONMark) FailingObjectTimes(base string, limit int, drop ...string) (string, bool) {
+	return m.failing(base, ObjectLine(), []Pipe{PipeFields{Labels: []string{"_time"}}, PipeLimit{N: limit}}, drop)
+}
+
 // failing is base's rows VictoriaLogs cannot parse as one JSON object (and that match keep, when set), the copy, the
 // sentinel and drop fields deleted, then after.
 func (m JSONMark) failing(base string, keep FilterExpr, after []Pipe, drop []string) (string, bool) {

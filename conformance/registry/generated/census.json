@@ -1120,6 +1120,9 @@
     "semantics/parser-error-tail-open | compare:exact",
     "semantics/parser-error-tail-open | gap:fixed",
     "semantics/parser-error-tail-open | query",
+    "semantics/parser-error-tail-past-census-bound | compare:exact",
+    "semantics/parser-error-tail-past-census-bound | gap:open",
+    "semantics/parser-error-tail-past-census-bound | query",
     "semantics/parser-probe-drop-keeps-range | compare:observed",
     "semantics/parser-probe-drop-keeps-range | gap:fixed",
     "semantics/parser-probe-drop-keeps-range | perf",
@@ -3682,6 +3685,7 @@
     "internal/querycorpus/parser_error_failfast_loki_diff_test.go | semantics/json-parser-error-fail-fast",
     "internal/querycorpus/parser_error_failfast_loki_diff_test.go | semantics/parser-error-label-filter-after-format",
     "internal/querycorpus/parser_error_failfast_loki_diff_test.go | semantics/parser-error-tail-open",
+    "internal/querycorpus/parser_error_failfast_loki_diff_test.go | semantics/parser-error-tail-past-census-bound",
     "internal/querycorpus/parser_error_wrappers_loki_diff_test.go | semantics/json-parser-error-hazard-lines-not-marked",
     "internal/querycorpus/parser_error_wrappers_loki_diff_test.go | semantics/json-parser-error-under-wrappers",
     "internal/querycorpus/parser_error_wrappers_loki_diff_test.go | semantics/logfmt-strict-parser-error-not-raised",
@@ -4632,7 +4636,7 @@
   ],
   "counts": {
     "case_consumers": {
-      "any": 60,
+      "any": 61,
       "api": 131,
       "drilldown": 81,
       "explore": 331,
@@ -4662,7 +4666,7 @@
     "shape_covers_distinct": 147,
     "shapes_path_only": 10,
     "unwired_items": 164,
-    "wired_items": 611
+    "wired_items": 612
   },
   "gates": [
     "A/B shape selection",

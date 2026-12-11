@@ -929,13 +929,6 @@
     "delegation": "VectorAgg route pipeline",
     "q": "sum by (service_name) (count_over_time({env=\"production\"} | json | __error__=\"\" [5m]))"
   },
-  "q-564fd3116606": {
-    "classes": {
-      "writes another error text": "the pipeline-error text names another series than Loki's"
-    },
-    "delegation": "VectorAgg route pipeline",
-    "q": "sum by (app) (count_over_time({env=\"production\"} | json | line_format \"{{.method}}\" [5m]))"
-  },
   "q-56c59bf812ba": {
     "classes": {
       "answers status 200 where Loki answers 400": "Loki fails the query on a pipeline error series; the proxy answers 200"
@@ -2546,13 +2539,6 @@
     },
     "delegation": "BinOp operand VectorAgg route unwrap pipeline",
     "q": "sum by (pod) (max_over_time({app=\"uw\"} | logfmt | unwrap amount [1m])) + sum by (pod) (max_over_time({app=\"uw\"} | logfmt | unwrap amount [1m]))"
-  },
-  "q-e91173ea69e3": {
-    "classes": {
-      "writes another error text": "the pipeline-error text names another series than Loki's"
-    },
-    "delegation": "VectorAgg LogSelect unpack parser",
-    "q": "sum by (app) (count_over_time({app=\"x\"} | unpack [5m]))"
   },
   "q-e9b9e791c569": {
     "classes": {

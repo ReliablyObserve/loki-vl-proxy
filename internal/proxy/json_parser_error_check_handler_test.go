@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -71,6 +72,16 @@ func newJSONMarkFakeVL(t *testing.T, fake *jsonMarkFakeVL) *httptest.Server {
 				fake.lookups++
 				if fake.lookup == 1 {
 					w.WriteHeader(http.StatusServiceUnavailable)
+					return
+				}
+				if strings.HasSuffix(strings.TrimSpace(query), "| stats row_min(_time) as "+censusRowField) {
+					// The oldest failing row (jsonOldest), as VictoriaLogs answers row_min: one row, its fields packed.
+					oldest := ""
+					if fake.line != "" && fake.lookup != 2 {
+						oldest = strings.TrimSpace(string(row(nil)))
+					}
+					b, _ := json.Marshal(map[string]string{censusRowField: oldest})
+					_, _ = w.Write(append(b, '\n'))
 					return
 				}
 				if fake.lookup == 2 {
@@ -179,8 +190,14 @@ func TestJSONParserErrorCheckHandlers(t *testing.T) {
 				if !strings.HasPrefix(text, `pipeline error: 'JSONParserErr' for series: '{__error__="JSONParserErr", __error_details__="`) || !strings.Contains(text, `app="pay"`) {
 					t.Errorf("text %q", text)
 				}
-				if _, lookups := fake.snapshot(); lookups != i {
-					t.Errorf("request %d: %d lookups, want %d (an error is not cached)", i, lookups, i)
+				// A raw row's instant is read by the page alone; a stats bucket's span by its oldest-row read and the
+				// page of that row's instant.
+				want := 2 * i
+				if strings.HasPrefix(route.name, "raw") {
+					want = i
+				}
+				if _, lookups := fake.snapshot(); lookups != want {
+					t.Errorf("request %d: %d lookup reads, want %d (an error is not cached)", i, lookups, want)
 				}
 			}
 		})
@@ -219,9 +236,10 @@ func TestJSONParserErrorCheckHandlers(t *testing.T) {
 			}
 		}
 		// Each marked stats read (the metric's, and the level derivation's read of a stream without a level label)
-		// is read again unmarked once; the lookup of their shared span is sent once.
-		if lookups != 1 || marked == 0 || unmarked != marked {
-			t.Errorf("%d lookups, %d marked and %d unmarked reads, want 1 lookup and one unmarked read per marked one: %q", lookups, marked, unmarked, calls)
+		// is read again unmarked once; the lookup of their shared span is sent once: its oldest-row read, which a line
+		// Loki parses decides nothing on, and one page.
+		if lookups != 2 || marked == 0 || unmarked != marked {
+			t.Errorf("%d lookup reads, %d marked and %d unmarked reads, want 2 lookup reads and one unmarked read per marked one: %q", lookups, marked, unmarked, calls)
 		}
 	})
 }
@@ -250,8 +268,9 @@ func TestJSONParserErrorCheckBudgetAndShapes(t *testing.T) {
 			if rec := serve(p, rangeReq(`sort(rate({app="pay"} | json [1m]))`)); rec.Code != http.StatusOK {
 				t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
 			}
-			if _, lookups := fake.snapshot(); lookups != i*DefaultJSONErrorCheckMaxLookups {
-				t.Fatalf("request %d: %d lookups, want the budget %d per request (an uncertain answer is not cached)", i, lookups, i*DefaultJSONErrorCheckMaxLookups)
+			// Each lookup of the budget is its oldest-row read, which a line Loki parses decides nothing on, and one page.
+			if _, lookups := fake.snapshot(); lookups != 2*i*DefaultJSONErrorCheckMaxLookups {
+				t.Fatalf("request %d: %d lookup reads, want two per lookup of the budget %d per request (an uncertain answer is not cached)", i, lookups, DefaultJSONErrorCheckMaxLookups)
 			}
 		}
 	})
@@ -541,7 +560,9 @@ func (v *censusVL) serve(t *testing.T) string {
 		objects := strings.Contains(query, "AND _msg:~")
 		nonObjects := strings.Contains(query, "AND NOT _msg:~")
 		var sel []map[string]string
-		for _, s := range v.rows {
+		rows := append([]censusRow(nil), v.rows...)
+		sort.SliceStable(rows, func(a, b int) bool { return rows[a].ts.Before(rows[b].ts) })
+		for _, s := range rows {
 			if s.ts.Before(start) || objects && !censusObjectRe.MatchString(s.line) || nonObjects && censusObjectRe.MatchString(s.line) {
 				continue
 			}
@@ -550,6 +571,25 @@ func (v *censusVL) serve(t *testing.T) string {
 		kind := "page"
 		var out []map[string]string
 		switch m := censusGroupByRe.FindStringSubmatch(query); {
+		case strings.HasSuffix(strings.TrimSpace(query), "| stats row_min(_time) as "+censusRowField):
+			kind = "oldest"
+			oldest := map[string]string{censusRowField: ""}
+			if len(sel) > 0 {
+				pick := sel[0]
+				for _, row := range sel[1:] {
+					if row["_time"] == pick["_time"] {
+						pick = row // the stats read returns any row of the oldest instant: here the last one
+					}
+				}
+				packed, _ := json.Marshal(pick)
+				oldest[censusRowField] = string(packed)
+			}
+			out = []map[string]string{oldest}
+		case strings.Contains(query, "| fields _time | limit "):
+			kind = "probe"
+			for _, row := range sel {
+				out = append(out, map[string]string{"_time": row["_time"]})
+			}
 		case strings.HasSuffix(strings.TrimSpace(query), "| field_names"):
 			kind = "names"
 			out = []map[string]string{{"name": "_msg", "hits": "1"}, {"name": "_stream", "hits": "1"}, {"name": "_time", "hits": "1"}, {"name": "app", "hits": "1"}}
@@ -628,9 +668,16 @@ func TestJSONErrorCensusDecidesWithoutPaging(t *testing.T) {
 		names string
 		reads map[string]int
 	}{
-		{name: "every failing line dropped", query: keep, want: http.StatusOK, reads: map[string]int{"page": 1, "names": 1, "groups": 1, "objects": 1}},
-		{name: "the latest line kept", query: keep, extra: []censusRow{{ts: late, app: "keep", line: "another plain line"}}, want: http.StatusBadRequest, names: `x="KEEP"`, reads: map[string]int{"page": 1, "names": 1, "groups": 1}},
-		{name: "a cut object kept", query: keep, extra: []censusRow{{ts: late, app: "keep", line: ` {"app":"keep","method":"GE`}}, want: http.StatusBadRequest, names: `x="KEEP"`, reads: map[string]int{"page": 1, "names": 1, "groups": 1, "objects": 1}},
+		{name: "every failing line dropped", query: keep, want: http.StatusOK, reads: map[string]int{"oldest": 1, "probe": 1, "page": 1, "names": 1, "groups": 1, "objects": 1}},
+		{name: "the latest line kept", query: keep, extra: []censusRow{{ts: late, app: "keep", line: "another plain line"}}, want: http.StatusBadRequest, names: `x="KEEP"`, reads: map[string]int{"oldest": 1, "probe": 1, "page": 1, "names": 1, "groups": 1}},
+		{name: "a cut object kept", query: keep, extra: []censusRow{{ts: late, app: "keep", line: ` {"app":"keep","method":"GE`}}, want: http.StatusBadRequest, names: `x="KEEP"`, reads: map[string]int{"oldest": 1, "probe": 1, "page": 1, "names": 1, "groups": 1, "objects": 1}},
+		// The oldest failing line kept: one row_min read decides, with no page and no census.
+		{name: "the oldest line kept", query: keep, extra: []censusRow{{ts: bad.Add(-time.Second), app: "keep", line: "the first plain line"}}, want: http.StatusBadRequest, names: `x="KEEP"`, reads: map[string]int{"oldest": 1, "probe": 0, "page": 1, "names": 0, "groups": 0, "objects": 0}},
+		// Two kept lines of one instant: the stats read returns either, the page of that instant picks as a lookup does.
+		{name: "a tie at the oldest instant", query: keep, extra: []censusRow{{ts: bad.Add(-time.Second), app: "keep", line: "the first plain line"}, {ts: bad.Add(-time.Second), app: "Keep", line: "the second plain line"}}, want: http.StatusBadRequest, names: `app="keep"`, reads: map[string]int{"oldest": 1, "probe": 0, "page": 1, "names": 0, "groups": 0, "objects": 0}},
+		// More cut objects than the bound: one read that stops past the bound decides the fallback, before any page or
+		// census read (the template route answers its prefix's error, as without the census).
+		{name: "objects over the bound", query: keep, bound: 3, extra: []censusRow{{ts: late, app: "drop", line: `{"app":"drop","m":1`}, {ts: late.Add(time.Second), app: "drop", line: `{"app":"drop","m":2`}, {ts: late.Add(2 * time.Second), app: "drop", line: `{"app":"drop","m":3`}, {ts: late.Add(3 * time.Second), app: "drop", line: `{"app":"drop","m":4`}}, want: http.StatusBadRequest, names: "JSONParserErr", reads: map[string]int{"oldest": 1, "probe": 1, "page": 0, "names": 0, "groups": 0, "objects": 0}},
 		// Over the bound the marks stay unconfirmed, as before the census: this template route answers its prefix's
 		// pipeline error as it did (the JSON route answers without the error), never an error of the bound's own.
 		{name: "groups over the bound", query: keep, bound: 1, extra: []censusRow{{ts: late, app: "other", line: "x"}}, want: http.StatusBadRequest, names: "JSONParserErr"},
@@ -658,6 +705,79 @@ func TestJSONErrorCensusDecidesWithoutPaging(t *testing.T) {
 				if got := v.count(kind); got != want {
 					t.Errorf("%d %s reads, want %d (reads %v)", got, kind, want, v.reads)
 				}
+			}
+		})
+	}
+}
+
+// TestJSONEarlyOldestDecidesBeforeTheStatsRead: on a range of at least -backend-heavy-query-min-range, the oldest
+// failing row of the first window is read beside the metric's stats read (startJSONEarlyOldest). When Loki fails on
+// it, the request answers Loki's 400 at once and stops the stats read, which here would take seconds; a clean range
+// answers the metric's 200 after the same early read, which found no failing row.
+func TestJSONEarlyOldestDecidesBeforeTheStatsRead(t *testing.T) {
+	at := time.Unix(1700000000, 0)
+	const query = `sort(rate({app="pay"} | json [1m]))`
+	for _, tc := range []struct {
+		name string
+		line string
+		want int
+		slow bool
+	}{
+		{name: "the first window fails", line: "plain text line", want: http.StatusBadRequest, slow: true},
+		{name: "a clean range", line: "", want: http.StatusOK},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			start := at.Add(30 * time.Second) // the first window, (start-1m, start], holds the fake's line at `at`
+			fake := &jsonMarkFakeVL{at: at, line: tc.line}
+			inner := newJSONMarkFakeVL(t, fake)
+			outer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if tc.slow && strings.HasPrefix(r.URL.Path, "/select/logsql/stats_query") {
+					select {
+					case <-time.After(5 * time.Second):
+					case <-r.Context().Done():
+						return
+					}
+				}
+				body, _ := io.ReadAll(r.Body)
+				req, _ := http.NewRequestWithContext(r.Context(), r.Method, inner.URL+r.URL.RequestURI(), strings.NewReader(string(body)))
+				req.Header = r.Header.Clone()
+				resp, err := http.DefaultClient.Do(req)
+				if err != nil {
+					w.WriteHeader(http.StatusBadGateway)
+					return
+				}
+				defer resp.Body.Close()
+				w.WriteHeader(resp.StatusCode)
+				_, _ = io.Copy(w, resp.Body)
+			}))
+			t.Cleanup(outer.Close)
+			p := newTestProxy(t, outer.URL)
+			p.backendHeavyQueryMinRange = 6 * time.Hour
+			v := url.Values{"query": {query}, "start": {strconv.FormatInt(start.UnixNano(), 10)}, "end": {strconv.FormatInt(start.Add(7*time.Hour).UnixNano(), 10)}, "step": {"60"}}
+			rec := httptest.NewRecorder()
+			began := time.Now()
+			p.handleQueryRange(rec, httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range?"+v.Encode(), nil))
+			took := time.Since(began)
+			if rec.Code != tc.want {
+				t.Fatalf("status %d, want %d: %s", rec.Code, tc.want, rec.Body.String())
+			}
+			if tc.want == http.StatusBadRequest {
+				if !strings.HasPrefix(rec.Body.String(), `pipeline error: 'JSONParserErr' for series: '{__error__="JSONParserErr"`) || !strings.Contains(rec.Body.String(), `app="pay"`) {
+					t.Errorf("text %q", rec.Body.String())
+				}
+				if took > 3*time.Second {
+					t.Errorf("answered in %v: the stats read was waited for", took)
+				}
+			}
+			calls, _ := fake.snapshot()
+			early := 0
+			for _, c := range calls {
+				if strings.HasSuffix(c, "| stats row_min(_time) as "+censusRowField) {
+					early++
+				}
+			}
+			if early != 1 {
+				t.Errorf("%d oldest-row reads, want the early one only: %q", early, calls)
 			}
 		})
 	}

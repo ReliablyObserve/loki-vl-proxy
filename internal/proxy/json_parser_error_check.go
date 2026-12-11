@@ -368,8 +368,13 @@ type jsonErrorCheck struct {
 	// derivation's read after the first) confirms its marks without sending
 	// the same lookup again.
 	looked map[string]jsonLookedSpan
-	err    *orderedJSONPipelineError
-	errTS  int64
+	// oldest holds the answer of each oldest-row read (jsonOldest) by probe and span: the early read of a heavy
+	// request's first window (startJSONEarlyOldest) serves the lookup of the same span.
+	oldest map[string]jsonOldestSpan
+	// early is closed when the early read of the first window ended; nil when none was started.
+	early chan struct{}
+	err   *orderedJSONPipelineError
+	errTS int64
 
 	// bounds are the request's -json-error-check-* values; onBound counts a request one of them held back.
 	bounds  requestBounds
@@ -484,10 +489,49 @@ func (p *Proxy) startJSONParserErrorCheck(w http.ResponseWriter, r *http.Request
 		start, end = start.Add(-time.Duration(start.UnixNano()%int64(step))), end.Add(-time.Duration(end.UnixNano()%int64(step)))
 	}
 	c := &unwrapCheck{instant: !isRange, start: start, end: end, step: step, query: logql, json: p.newJSONErrorCheck(probes, bounds)}
+	_, binary := expr.(*logqlpkg.BinOpExpr)
+	early := isRange && !binary && len(probes) == 1 && p.backendHeavyQueryMinRange > 0 && end.Sub(start)+probes[0].window >= p.backendHeavyQueryMinRange
+	if early {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithCancel(ctx)
+		c.cancel = cancel
+	}
 	ctx = context.WithValue(ctx, unwrapCheckKey{}, c)
 	l := &unwrapLookupWriter{p: p, ctx: ctx, parent: r.Context(), check: c, out: w, header: http.Header{}, query: logql}
 	c.writer = l
+	if early {
+		c.startJSONEarlyOldest(ctx, p)
+	}
 	return r.WithContext(ctx), l
+}
+
+// startJSONEarlyOldest reads, beside the metric's own read, the oldest failing row of a heavy request's first window
+// (jsonOldest). When the plan and its tail keep it, it is the earliest failing row Loki meets, the request's error is
+// known before the metric's read answers, and that read is stopped: Loki stops at its first failing sample. Otherwise
+// the read's answer serves the lookup of the same span. It is one lookup of the request's budget, on a range of at
+// least -backend-heavy-query-min-range, whose metric read costs far more than one window's oldest row.
+func (c *unwrapCheck) startJSONEarlyOldest(ctx context.Context, p *Proxy) {
+	j := c.json
+	j.early = make(chan struct{})
+	go func() {
+		defer close(j.early)
+		if int64(j.lookups.Add(1)) > j.Value(limitspec.JSONErrorLookups) { // -json-error-check-max-lookups
+			return
+		}
+		probe := &j.probes[0]
+		base, run, err := c.jsonLookupBase(ctx, p, probe)
+		if err != nil {
+			return
+		}
+		from, to, last := c.jsonWindows(probe)
+		if end := from.Add(probe.window); end.Before(to) {
+			to = end
+		}
+		if f, outcome, err := c.jsonOldest(ctx, p, probe, run, base, from, to, last); err == nil && outcome == jsonOldestKept {
+			j.addFound(f)
+			c.cancel()
+		}
+	}()
 }
 
 // newJSONErrorCheck is the check of probes. When every probe is an unpack, the lines VictoriaLogs keeps none of
@@ -866,6 +910,14 @@ func (j *jsonErrorCheck) confirmAnswer(ctx context.Context, p *Proxy, c *unwrapC
 // whenever the writer decides before the answer went out, on the raw hits not
 // looked up yet; once it found an error, that error stands.
 func (j *jsonErrorCheck) confirm(ctx context.Context, p *Proxy, c *unwrapCheck) *orderedJSONPipelineError {
+	if j.early != nil {
+		// The early read of the first window decides first (startJSONEarlyOldest); a request it stopped holds its
+		// error already.
+		select {
+		case <-j.early:
+		case <-ctx.Done():
+		}
+	}
 	j.mu.Lock()
 	if j.err != nil {
 		defer j.mu.Unlock()
@@ -1027,29 +1079,41 @@ func (c *unwrapCheck) jsonVisible(ts int64, probe *jsonErrorProbe, last time.Tim
 // lookup of the request's budget (-json-error-check-max-lookups). Past the budget
 // the marks stay unconfirmed.
 func (c *unwrapCheck) jsonLookup(ctx context.Context, p *Proxy, probe *jsonErrorProbe, from, to time.Time) (jsonFoundError, bool, error) {
-	plan := probe.plan
-	base, err := p.translateQueryWithContext(ctx, plan.statsQuery())
+	base, run, err := c.jsonLookupBase(ctx, p, probe)
 	if err != nil {
-		return jsonFoundError{}, false, errJSONLookupUnbuilt
+		return jsonFoundError{}, false, err
 	}
-	base += plan.levelRestriction()
 	_, _, last := c.jsonWindows(probe)
-	if !c.instant && c.step > probe.window {
-		// Only the lines inside a window count; the phase is no label.
-		base = withWindowPhaseFilter(ctx, base, c.start.Add(-probe.offset), c.step, probe.window)
+	spec, _ := c.json.markSpec()
+	// The oldest failing row of the span's first window, without sorting the span: when the plan and its tail keep
+	// it, it is the earliest kept row of the span. A span of one instant (a raw row's mark) is read by the page alone.
+	chunkEnd := from.Add(probe.window)
+	if !chunkEnd.Before(to) {
+		chunkEnd = to
+	}
+	outcome := jsonOldestUnknown
+	if to.Sub(from) > time.Nanosecond {
+		var found jsonFoundError
+		found, outcome, err = c.jsonOldest(ctx, p, probe, run, base, from, chunkEnd, last)
+		if err != nil || outcome == jsonOldestKept {
+			return found, outcome == jsonOldestKept, err
+		}
+		if outcome == jsonOldestNone && chunkEnd.Equal(to) {
+			return jsonFoundError{}, false, nil // no failing row in the span
+		}
+	}
+	if _, grouped := probe.censusReads(); grouped && outcome == jsonOldestDropped && chunkEnd.Before(to) {
+		// A census past -json-error-check-census-rows answers as without it: one read that stops past the bound
+		// tells, before any page or census read is sent. A span of one window (a stats bucket's) is paged as before.
+		if over, err := c.jsonCensusOver(ctx, p, spec, base, from, to); err != nil || over {
+			return jsonFoundError{}, false, err
+		}
 	}
 	// The phase is no label: the lookup drops it with its own fields.
-	spec, _ := c.json.markSpec()
 	limit := int(c.json.Value(limitspec.JSONErrorLookupRows))
 	query, ok := spec.Lookup(base, limit, "__lvp_window_phase")
 	if !ok {
 		return jsonFoundError{}, false, errJSONLookupUnbuilt
-	}
-	var run *templatePipelineRun
-	if len(probe.tail) > 0 {
-		if run, err = newTemplatePipelineRun(ctx, probe.tail); err != nil {
-			return jsonFoundError{}, false, err
-		}
 	}
 	for page := 0; ; page++ {
 		if page > 0 && int64(c.json.lookups.Add(1)) > c.json.Value(limitspec.JSONErrorLookups) { // -json-error-check-max-lookups
@@ -1078,6 +1142,150 @@ func (c *unwrapCheck) jsonLookup(ctx context.Context, p *Proxy, probe *jsonError
 		// yet, and one of them can be the failing row the tail keeps. The rows of it read again were dropped.
 		from = time.Unix(0, read.last)
 	}
+}
+
+// jsonLookupBase is the read the lookups of probe filter: the plan's stats query with its level restriction and, for a
+// step longer than the range, the window phase filter, and the run of probe's tail (nil without one).
+func (c *unwrapCheck) jsonLookupBase(ctx context.Context, p *Proxy, probe *jsonErrorProbe) (string, *templatePipelineRun, error) {
+	plan := probe.plan
+	base, err := p.translateQueryWithContext(ctx, plan.statsQuery())
+	if err != nil {
+		return "", nil, errJSONLookupUnbuilt
+	}
+	base += plan.levelRestriction()
+	if !c.instant && c.step > probe.window {
+		// Only the lines inside a window count; the phase is no label.
+		base = withWindowPhaseFilter(ctx, base, c.start.Add(-probe.offset), c.step, probe.window)
+	}
+	var run *templatePipelineRun
+	if len(probe.tail) > 0 {
+		if run, err = newTemplatePipelineRun(ctx, probe.tail); err != nil {
+			return "", nil, err
+		}
+	}
+	return base, run, nil
+}
+
+// jsonOldest reads the oldest failing row of [from, to) (logsql JSONMark.Oldest: one row, no sort of the span) and
+// decides on it: kept, when the plan and its tail keep it with its error (no failing row of the span is older, so
+// found is Loki's error for the earliest kept one); dropped, when Loki fails on it and the plan or the tail drops it;
+// none, for a span without a failing row; unknown otherwise (Loki parses it, it is in no window, the answer does not
+// read). The request reads each probe's span once.
+func (c *unwrapCheck) jsonOldest(ctx context.Context, p *Proxy, probe *jsonErrorProbe, run *templatePipelineRun, base string, from, to, last time.Time) (jsonFoundError, jsonOldestOutcome, error) {
+	key := probe.plan.fetchQuery + "\x00" + probe.tailText + "\x00" + from.String() + "\x00" + to.String()
+	j := c.json
+	j.mu.Lock()
+	prev, done := j.oldest[key]
+	j.mu.Unlock()
+	if done {
+		return prev.found, prev.outcome, nil
+	}
+	spec, _ := j.markSpec()
+	query, built := spec.Oldest(base, censusRowField, "__lvp_window_phase")
+	if !built {
+		return jsonFoundError{}, jsonOldestUnknown, nil
+	}
+	var found jsonFoundError
+	outcome := jsonOldestUnknown
+	err := c.jsonCensusRead(ctx, p, query, from, to, func(line map[string]any) (bool, error) {
+		raw, listed := line[censusRowField].(string)
+		if listed && raw == "" {
+			outcome = jsonOldestNone
+			return false, nil
+		}
+		var fields map[string]any
+		if json.Unmarshal([]byte(raw), &fields) != nil {
+			return false, nil
+		}
+		row := censusRowStrings(fields)
+		ts, parsed := parseFlexibleUnixNanos(row["_time"])
+		if !parsed || !c.jsonVisible(ts, probe, last) {
+			return false, nil
+		}
+		labels, dropped := p.orderedJSONRowErrorDecision(ctx, probe.plan, row)
+		if labels == nil {
+			if dropped {
+				outcome = jsonOldestDropped
+			}
+			return false, nil
+		}
+		if run != nil {
+			var keep bool
+			var ferr error
+			if labels, keep, ferr = formatErrorLabels(run, row["_msg"], ts, labels); ferr != nil {
+				return false, ferr
+			}
+			if !keep || labels[errorLabel] == "" {
+				outcome = jsonOldestDropped
+				return false, nil
+			}
+		}
+		found, outcome = jsonFoundError{ts: ts, err: lokiPipelineError(labels)}, jsonOldestKept
+		return false, nil
+	})
+	if err != nil {
+		return jsonFoundError{}, jsonOldestUnknown, err
+	}
+	if outcome == jsonOldestKept {
+		// Rows of other streams may share its instant, and the row the stats read returns is any of them: the lookup
+		// page of that one instant picks among them as a lookup does.
+		if page, built := spec.Lookup(base, int(j.Value(limitspec.JSONErrorLookupRows)), "__lvp_window_phase"); built {
+			at := time.Unix(0, found.ts)
+			f, ok, _, err := c.jsonLookupPage(ctx, p, probe, run, page, at, at.Add(time.Nanosecond), last)
+			if err != nil {
+				return jsonFoundError{}, jsonOldestUnknown, err
+			}
+			if ok {
+				found = f
+			}
+		}
+	}
+	j.mu.Lock()
+	if j.oldest == nil {
+		j.oldest = map[string]jsonOldestSpan{}
+	}
+	j.oldest[key] = jsonOldestSpan{found: found, outcome: outcome}
+	j.mu.Unlock()
+	return found, outcome, nil
+}
+
+// jsonOldestOutcome is what the oldest failing row of a span decides (jsonOldest).
+type jsonOldestOutcome uint8
+
+const (
+	jsonOldestUnknown jsonOldestOutcome = iota
+	jsonOldestNone
+	jsonOldestDropped
+	jsonOldestKept
+)
+
+// jsonOldestSpan is the answer of one oldest-row read (jsonOldest).
+type jsonOldestSpan struct {
+	found   jsonFoundError
+	outcome jsonOldestOutcome
+}
+
+// jsonCensusOver reports whether [from, to) holds more failing lines that open a JSON object than
+// -json-error-check-census-rows, with one read that stops past the bound (logsql JSONMark.FailingObjectTimes). Past it
+// the census could not decide, so the marks stay unconfirmed at once (overCensus) and the request answers as without
+// the census. Like the oldest-row read, it is part of its lookup: the budget counts the lookup and its later pages.
+func (c *unwrapCheck) jsonCensusOver(ctx context.Context, p *Proxy, spec logsql.JSONMark, base string, from, to time.Time) (bool, error) {
+	bound := int(c.json.Value(limitspec.JSONErrorCensusRows))
+	query, ok := spec.FailingObjectTimes(base, bound+1, "__lvp_window_phase")
+	if !ok {
+		return true, errJSONLookupUnbuilt
+	}
+	n := 0
+	if err := c.jsonCensusRead(ctx, p, query, from, to, func(map[string]any) (bool, error) {
+		n++
+		return n <= bound, nil
+	}); err != nil {
+		return true, err
+	}
+	if n > bound {
+		return true, c.json.overCensus()
+	}
+	return false, nil
 }
 
 // labelFormatReadsRow is whether a label_format writes a value from the line or the time of its row (__line__,

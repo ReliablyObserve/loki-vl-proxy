@@ -899,7 +899,7 @@ var Limits = []Limit{
 	{
 		Flag:       "json-error-check-census-rows",
 		Unit:       "rows",
-		Bounds:     "groups and rows one census of the JSON parser error check reads from VictoriaLogs: once a lookup page holds no failing line the pipeline keeps, the census groups the failing lines that open no JSON object by the labels the pipeline reads (one row each) and reads the lines that open one, to decide whether any failing line reaches the sample",
+		Bounds:     "groups and rows one census of the JSON parser error check reads from VictoriaLogs: once a lookup page holds no failing line the pipeline keeps, the census groups the failing lines that open no JSON object by the labels the pipeline reads (one row each) and reads the lines that open one, to decide whether any failing line reaches the sample. Over a span of more than one window, one read of at most the bound plus one cut-line times comes first: past the bound no census read is sent",
 		Error:      "none: an internal safety bound with no answer of its own. Past it the census leaves the marks unconfirmed, as a lookup past -json-error-check-max-lookups does, and each route answers as it did before the census (the JSON route without the error, the template pipeline route its prefix's 400 `pipeline error: 'JSONParserErr' ...`); counted in loki_vl_proxy_limit_hits_total{outcome=\"fallback\"}",
 		Metric:     "loki_vl_proxy_limit_hits_total{limit=\"json-error-check-census-rows\"}",
 		Alert:      "none",

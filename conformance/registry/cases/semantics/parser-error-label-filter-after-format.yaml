@@ -1,5 +1,5 @@
 id: semantics/parser-error-label-filter-after-format
-title: A label filter, drop, keep or line filter after a label_format runs on the line the JSON parser rejected, and a failing line it keeps fails the metric as in Loki (fixed)
+title: A label filter, drop, keep or line filter after a label_format runs on the line the JSON parser rejected, and a failing line it keeps fails the metric as in Loki (fixed; past the census bound, see parser-error-tail-past-census-bound)
 pending: true
 proves:
   - parser-error-and-label-collision
@@ -33,7 +33,15 @@ why: |
   label_format, and the stages from it on (label and line filters, drop, keep, line_format, label_format) are the
   probe's tail (withoutFormatTail), which the lookup runs on each failing row with the template evaluator
   (formatErrorLabels): a row it drops is skipped, a row it keeps with its error is Loki's error, its series the
-  labels the tail leaves. The lookups of two probes of one plan with other tails are kept apart. A full lookup page
+  labels the tail leaves. The lookups of two probes of one plan with other tails are kept apart. A lookup first reads
+  the oldest failing row of its span's first window (row_min of _time, no sort of the span's rows): when the stages
+  keep it, it is the earliest kept row and decides (the lookup page of that one instant then picks among the failing
+  rows of other streams sharing it, as a lookup did; a raw row's mark, one instant, is read by that page alone). On a range of at least -backend-heavy-query-min-range that read
+  runs beside the metric's stats read, and a kept row answers Loki's 400 at once and stops the stats read, as Loki
+  stops at its first failing sample. When the stages drop that row, one read that stops past
+  -json-error-check-census-rows counts the span's lines cut inside their object first: past the bound the census
+  cannot decide (semantics/parser-error-tail-past-census-bound, open) and the request answers as before the census
+  without any page or census read. A full lookup page
   whose failing rows the plan and its tail all drop goes on to the census of the span (jsonCensus), which decides on
   every failing line in three VictoriaLogs reads however many there are: the failing lines that open no JSON object
   give the parser nothing, so their labels are their stored fields, and VictoriaLogs groups them by their level and the
@@ -44,8 +52,9 @@ why: |
   budget, as before. More groups or cut lines than -json-error-check-census-rows (default 1000) leave the marks
   unconfirmed, as a lookup past the lookup budget does: each route answers as it did before the census (the JSON
   route without the error, the template route its prefix's error), counted as a fallback limit hit, never an error
-  of the bound's own. A template function with a filter that drops every failing line
-  of a range answers 200 as Loki does (it answered 400 where the failing lines outnumbered the lookup budget), and a
+  of the bound's own; that difference stays open in semantics/parser-error-tail-past-census-bound. A template
+  function with a filter that drops every failing line of a range answers 200 as Loki does when the window holds
+  no more cut lines than the bound (it answered 400 where the failing lines outnumbered the lookup budget), and a
   filter after the parser with no format that keeps a failing line after a page of dropped ones answers 400. The template
   pipeline route, whose prefix read fails on a line its stages drop, asks the same probes over the request's
   windows (templateTailPipelineError) and, when no failing line reaches its series, reads the prefix with the error
@@ -84,10 +93,10 @@ gap:
   fixed_by: "#2145"
   impact: explore-visible
   effort: M
-  area: 'internal/proxy json_parser_error_check.go (withoutFormatTail, jsonLookup, jsonCensus, formatErrorLabels), template_pipeline.go (templateTailPipelineError), internal/logsql json_mark.go (FailingFieldNames, FailingGroups, FailingObjects)'
+  area: 'internal/proxy json_parser_error_check.go (withoutFormatTail, jsonLookup, jsonOldest, startJSONEarlyOldest, jsonCensusOver, jsonCensus, formatErrorLabels), template_pipeline.go (templateTailPipelineError), internal/logsql json_mark.go (Oldest, FailingObjectTimes, FailingFieldNames, FailingGroups, FailingObjects)'
   loki: '400 with the pipeline error when a failing line passes the stages after the label_format; 200 when they drop every failing line'
   proxy: '400 with Loki''s text and a series the stages keep (was 200 with the series the filter keeps)'
-  planned_test: 'TestParserErrorFailFastMatchesLoki (internal/querycorpus, Loki engine and VictoriaLogs v1.49.0/v1.54.0 recorded), TestJSONErrorProbesFormatStages, TestJSONErrorTailEdgeCases, TestJSONErrorCensusDecidesWithoutPaging, TestJSONErrorCensusReads, TestJSONErrorLookupPagesAtTiedInstant (internal/proxy), TestJSONMarkCensusReads (internal/logsql)'
+  planned_test: 'TestParserErrorFailFastMatchesLoki (internal/querycorpus, Loki engine and VictoriaLogs v1.49.0/v1.54.0 recorded), TestJSONErrorProbesFormatStages, TestJSONErrorTailEdgeCases, TestJSONErrorCensusDecidesWithoutPaging, TestJSONEarlyOldestDecidesBeforeTheStatsRead, TestJSONErrorCensusReads, TestJSONErrorLookupPagesAtTiedInstant (internal/proxy), TestJSONMarkCensusReads (internal/logsql)'
   visual: none
   visual_reason: 'an error answer: Grafana shows Loki''s message, no panel'
   clusters: []
