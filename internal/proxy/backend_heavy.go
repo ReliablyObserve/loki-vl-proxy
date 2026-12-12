@@ -310,6 +310,25 @@ func isBackgroundInventory(ctx context.Context) bool {
 	return ctx.Value(backgroundInventoryKey{}) != nil
 }
 
+// proxyOwnWorkKey marks the context of work the proxy does for itself, detached from the request that started it
+// (a refresh, a warm-up): its calls count as origin="background" even while that request's telemetry is still in
+// the context.
+type proxyOwnWorkKey struct{}
+
+func withProxyOwnWork(ctx context.Context) context.Context {
+	return context.WithValue(ctx, proxyOwnWorkKey{}, true)
+}
+
+// upstreamOrigin is the origin of a VictoriaLogs call for loki_vl_proxy_upstream_failures_by_origin_total:
+// "background" for the proxy's own work (marked, a background inventory scan, or a context with no request's
+// telemetry), "client" for a call made for a client request.
+func upstreamOrigin(ctx context.Context) string {
+	if ctx.Value(proxyOwnWorkKey{}) != nil || isBackgroundInventory(ctx) || getRequestTelemetry(ctx) == nil {
+		return "background"
+	}
+	return "client"
+}
+
 // splitStreamListingKey marks the capped streams listing that decides a presence scan's split
 // (presenceSplitFewStreams).
 type splitStreamListingKey struct{}
@@ -533,6 +552,8 @@ func (p *Proxy) admitBackendRequest(ctx context.Context, path string, params url
 		outcome, queueOutcome = "rejected", metrics.HeavyQueueRejected
 	default:
 		outcome, queueOutcome = "canceled", metrics.HeavyQueueCanceled
+		// The caller's context ended while the call waited for its slot: the same error, marked as a wait.
+		err = &admissionWaitError{err: err}
 	}
 	waited := time.Since(waitStart)
 	p.observeInternalOperation(ctx, operation, outcome, waited)
@@ -554,6 +575,13 @@ func (p *Proxy) admitBackendRequest(ctx context.Context, path string, params url
 	}
 	return &backendAdmission{release: release, scan: token}, nil
 }
+
+// admissionWaitError is the error of a call whose context ended while it waited for a heavy-query or metadata-scan
+// slot (the cap, not VictoriaLogs, held it back). It reads and unwraps as the context's error.
+type admissionWaitError struct{ err error }
+
+func (e *admissionWaitError) Error() string { return e.err.Error() }
+func (e *admissionWaitError) Unwrap() error { return e.err }
 
 // admissionDeadline is how long an admission of the request may wait for its slot, and the request's earlier
 // rejection, which fails it fast. A request's heavy calls share the first one's deadline; its inventory bucket scans

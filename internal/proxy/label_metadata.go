@@ -323,7 +323,7 @@ func (p *Proxy) vlGetMetadataCoalesced(ctx context.Context, path string, params 
 		return resp, err
 	})
 	if errors.Is(err, mw.ErrGuardRejected) {
-		return 0, nil, fmt.Errorf("circuit breaker open — backend unavailable")
+		return 0, nil, errBreakerOpen
 	}
 	if err != nil {
 		return 0, nil, err
