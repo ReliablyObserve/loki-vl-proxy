@@ -170,9 +170,10 @@ func bucketMergeReads(sent []string) int {
 	return n
 }
 
-// bucketMergeCountedError reports a run the merge route answered with Loki's conversion error from its series-limit
-// count: the count reads through the conversion check's counting gate, and a rejected value among its rows decides
-// the error before any stats read of the merge (rootConversionFirst).
+// bucketMergeCountedError reports a run the merge route answered with Loki's conversion error at its first read: the
+// series-limit count reads through the conversion check's counting gate, and the lookup of the first evaluation window
+// runs beside it; either decides the error before any stats read of the merge (rootConversionFirst). The count marks
+// the run: it is sent before the lookup's answer can stop it (the lookup is a round trip, the count a send).
 func bucketMergeCountedError(sent []string) bool {
 	for _, k := range sent {
 		if q, err := url.QueryUnescape(k); err == nil && strings.HasPrefix(q, "/select/logsql/query") && strings.Contains(q, `count() if (__lvp_bad:="1") as b`) {

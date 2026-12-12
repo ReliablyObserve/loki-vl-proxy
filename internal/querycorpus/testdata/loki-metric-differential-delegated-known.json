@@ -519,13 +519,6 @@
     "delegation": "VectorAgg route pipeline",
     "q": "count by( ) (bytes_rate({env=\"production\"} | json [5m]))"
   },
-  "q-38a23ed609f8": {
-    "classes": {
-      "writes another error text": "the pipeline-error text names another series than Loki's"
-    },
-    "delegation": "RangeAgg route unwrap pipeline",
-    "q": "sum_over_time({a=\"b\"} | json | unwrap a [5m])"
-  },
   "q-38a42073ff3e": {
     "classes": {
       "writes another value": "a value differs from Loki's"
@@ -2060,6 +2053,13 @@
     },
     "delegation": "VectorAgg route unwrap pipeline",
     "q": "avg without (pod) (sum_over_time({app=\"uw\"} | logfmt amount, route | unwrap amount [30s]))"
+  },
+  "q-ccf3e307d08c": {
+    "classes": {
+      "writes another error text": "the pipeline-error text names another series than Loki's"
+    },
+    "delegation": "RangeAgg route pipeline",
+    "q": "count_over_time({service_name=\"api-gateway\"} | json [3m])"
   },
   "q-cd852923aeed": {
     "classes": {

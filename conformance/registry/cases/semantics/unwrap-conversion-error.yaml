@@ -112,14 +112,17 @@ why: |
 
   A bare range function whose series take the per-series stats buckets
   (semantics/unwrap-bare-root-series-bucket-merge) starts with a series-limit
-  count; that count reads its rows through the counting gate and also counts
-  the rejected values among them. One rejected value sends the request to the
-  first window's lookup before the merge's probes and stats parts, so a query
-  whose values all fail answers Loki's error after the count and the lookup:
-  6 VictoriaLogs requests in process (VictoriaLogs v1.54.0) for avg over time,
-  where the merge sent 22, and for sum over time, as its stats fast path did
-  before the sum took the merge. A first window without a rejected value goes on through the
-  merge, whose reads decide the error as before. Test:
+  count, and the lookup of the first evaluation window runs beside it on
+  every such request. A row of that window that fails the conversion fails
+  Loki's first step, which Loki checks before the series limit, so the lookup
+  that finds it answers Loki's error at once, before the count ends and before
+  the merge's probes and stats parts; the count also reads its rows through the
+  counting gate, and a rejected value among them waits for the lookup. A query
+  whose values all fail sends 6 VictoriaLogs requests in process (VictoriaLogs
+  v1.54.0) for avg over time, where the merge sent 22, and for sum over time,
+  as its stats fast path did before the sum took the merge. A first window
+  without a rejected value goes on through the merge, whose reads decide the
+  error as before; its answer sends the one lookup more. Test:
   TestRootConversionErrorDecidedAtTheFirstRead (internal/proxy).
 request:
   method: GET

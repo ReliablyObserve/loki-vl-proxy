@@ -151,15 +151,21 @@ func (p *Proxy) serveBareRootBucketMergeRace(w http.ResponseWriter, r *http.Requ
 	p.rootStage("translate", "ok", stage)
 	c.base = base
 	fetchStart, endT := c.startT.Add(-c.window), c.endT
-	// The series limit first: a window over it goes to the raw evaluator before any read of the merge, and that
-	// evaluator answers it as on a build without the merge (Loki's series-limit error at its bound+1st series).
+	// The series limit and the first window's conversion lookup first, side by side (rootCountBesideLookup). A window
+	// over the limit goes to the raw evaluator before any read of the merge, and that evaluator answers it as on a
+	// build without the merge (Loki's series-limit error at its bound+1st series). A row of the first window that fails
+	// the conversion fails Loki's first step, which Loki checks before the series limit: the lookup that finds it
+	// decides Loki's error whatever the count would have answered; a count that ends first over the limit leaves the
+	// window to the raw evaluator, as before.
 	gate := rootCountingGateOf(ctx, base)
-	over, rejected := p.rootOverSeriesLimit(ctx, base, gate, fetchStart, endT)
+	over, rejected := p.rootCountBesideLookup(ctx, base, gate, fetchStart, endT)
 	if over {
 		return p.rootVerdict(rootSeriesLimit), nil
 	}
-	// The count met a value the conversion rejects: the conversion check decides before any other read of the merge.
-	if rejected && p.rootConversionFirst(ctx, gate) {
+	// The first window's lookup ran beside the count: a row Loki fails on there answers Loki's error before any other
+	// read of the merge. A count that met a value the conversion rejects waits for the lookup; a lookup that failed a
+	// row stopped the count (rejected).
+	if p.rootConversionFirst(ctx, gate, rejected) {
 		return true, nil
 	}
 	buckets := readGridBuckets(c.startT, endT, c.window, c.bucket)
@@ -933,11 +939,11 @@ func rootCostRows(rows int64) int64 {
 // passed every row to the count's filter, which read the whole window before the merge read it again in its probes and
 // stats parts, and only then decided the error.
 func (p *Proxy) rootOverSeriesLimit(ctx context.Context, base string, gate rootCountingGate, from, to time.Time) (over, rejected bool) {
-	bounds := p.requestBounds(ctx)
-	limit := bounds.Value(limitspec.QuerySeries)
-	if limit <= 0 || limit >= rootFirstCountRows || requestKeepsPartialSeries(ctx) {
+	if !p.rootSeriesCountRuns(ctx) {
 		return false, false
 	}
+	bounds := p.requestBounds(ctx)
+	limit := bounds.Value(limitspec.QuerySeries)
 	started := time.Now()
 	head := logsql.PipeLimit{N: int(2*limit + 2)}.String()
 	var (
@@ -959,6 +965,58 @@ func (p *Proxy) rootOverSeriesLimit(ctx context.Context, base string, gate rootC
 	}
 	p.rootStage("series_limit", "proceed", started)
 	return false, rejected
+}
+
+// rootSeriesCountRuns reports whether rootOverSeriesLimit counts the window's series: a series limit under
+// rootFirstCountRows, and not a Logs Drilldown request that keeps its first series.
+func (p *Proxy) rootSeriesCountRuns(ctx context.Context) bool {
+	limit := p.requestBounds(ctx).Value(limitspec.QuerySeries)
+	return limit > 0 && limit < rootFirstCountRows && !requestKeepsPartialSeries(ctx)
+}
+
+// rootCountBesideLookup is rootOverSeriesLimit with the unwrap conversion check's lookup of the first evaluation window
+// beside it (gate.ok): both start together, and a lookup that finds a row Loki fails on stops the count and reports
+// rejected, so Loki's error is decided after the lookup alone (rootConversionFirst). A clean lookup waits for the
+// count; the count's answer then decides as rootOverSeriesLimit's. The lookup is the one a heavy read starts
+// (unwrapCheck.startFirstWindow), once per request: the check's confirm reuses it. Without a count there is no lookup.
+func (p *Proxy) rootCountBesideLookup(ctx context.Context, base string, gate rootCountingGate, from, to time.Time) (over, rejected bool) {
+	if !gate.ok || !p.rootSeriesCountRuns(ctx) {
+		return p.rootOverSeriesLimit(ctx, base, gate, from, to)
+	}
+	first := gate.check.startFirstWindow(unwrapHit{base: gate.base, field: gate.field, conv: gate.conv}, false)
+	countCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	type counted struct {
+		over, rejected bool
+		panicked       any
+	}
+	done := make(chan counted, 1)
+	go func() {
+		var c counted
+		defer func() {
+			// A panic of the count is the request's, as without the lookup beside it: raised again below.
+			c.panicked = recover()
+			done <- c
+		}()
+		c.over, c.rejected = p.rootOverSeriesLimit(countCtx, base, gate, from, to)
+	}()
+	var c counted
+	select {
+	case c = <-done:
+	case <-first.done:
+		if first.err != nil {
+			cancel()
+			if c = <-done; c.panicked == nil { // the count ends with its context; its answer is not needed
+				return false, true
+			}
+		} else {
+			c = <-done
+		}
+	}
+	if c.panicked != nil {
+		panic(c.panicked)
+	}
+	return c.over, c.rejected
 }
 
 // rootSeriesCountRejected is rootSeriesCountIn through the counting gate (rootSeriesCountRejectedPipe): the series
@@ -1008,18 +1066,33 @@ func rootCountingGateOf(ctx context.Context, base string) rootCountingGate {
 	return rootCountingGate{check: check, base: hitBase, field: field, conv: conv, ok: ok}
 }
 
-// rootConversionFirst decides the request's unwrap conversion check before the merge's probes and stats read, for a
-// window whose series-limit count met a value the conversion rejects. It looks up the first evaluation window
-// (unwrapCheck.startFirstWindow, the lookup a heavy read starts): a row there that fails Loki's conversion fails Loki's
+// rootConversionFirst decides the request's unwrap conversion check before the merge's probes and stats read, from the
+// lookup of the first evaluation window that rootOverSeriesLimit started beside the series-limit count
+// (unwrapCheck.startFirstWindow, the lookup a heavy read starts). A row there that fails Loki's conversion fails Loki's
 // first step, and Loki's error is written at once (true), with the series of that row, as the check writes it after
-// the read. Without such a row the merge goes on as before, and the check decides on its reads' hits.
-func (p *Proxy) rootConversionFirst(ctx context.Context, gate rootCountingGate) bool {
+// the read. wait, set when the count met a rejected value, waits for the lookup; otherwise only a lookup that has
+// already ended decides, and one still running is waited for by the check's confirm after the merge. Without such a
+// row the merge goes on as before, and the check decides on its reads' hits.
+func (p *Proxy) rootConversionFirst(ctx context.Context, gate rootCountingGate, wait bool) bool {
 	if !gate.ok {
 		return false
 	}
+	gate.check.mu.Lock()
+	first := gate.check.first
+	gate.check.mu.Unlock()
+	if first == nil {
+		return false // no count ran (rootOverSeriesLimit), so no lookup either
+	}
 	started := time.Now()
-	first := gate.check.startFirstWindow(unwrapHit{base: gate.base, field: gate.field, conv: gate.conv}, false)
-	<-first.done
+	if wait {
+		<-first.done
+	} else {
+		select {
+		case <-first.done:
+		default:
+			return false
+		}
+	}
 	if first.err == nil {
 		p.rootStage("conversion_first", "none", started)
 		return false

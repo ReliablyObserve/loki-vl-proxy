@@ -59,7 +59,8 @@ func rootConversionRun(t *testing.T, rows []vlemu.Row, lowering bool, target str
 // the first evaluation window before the merge's probes and stats parts. The answer is Loki's pipeline error, as the
 // stats fast path (the sum's route before the merge) and the raw evaluator answer it, with no more VictoriaLogs requests
 // than the stats fast path sends. A window whose first evaluation holds no rejected value goes on through the merge,
-// whose reads' hits decide the same error; a window without a rejected value sends no lookup.
+// whose reads' hits decide the same error. The lookup runs beside the count on every request the count serves, so a
+// window without a rejected value sends exactly one lookup, and its answer is the merge's 200.
 //
 // conformance: semantics/unwrap-conversion-error, semantics/unwrap-bare-root-sum-series
 func TestRootConversionErrorDecidedAtTheFirstRead(t *testing.T) {
@@ -126,8 +127,8 @@ func TestRootConversionErrorDecidedAtTheFirstRead(t *testing.T) {
 			if code != http.StatusOK {
 				t.Fatalf("answer %d %s", code, body)
 			}
-			if n := lookups(sent); n != 0 {
-				t.Fatalf("%d conversion lookups for a window without a rejected value: %v", n, sent)
+			if n := lookups(sent); n != 1 {
+				t.Fatalf("%d conversion lookups for a window without a rejected value, want the one beside the count: %v", n, sent)
 			}
 		})
 	}

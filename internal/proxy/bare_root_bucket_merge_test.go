@@ -139,8 +139,12 @@ func TestBareRootBucketMergeMatchesReference(t *testing.T) {
 							t.Fatalf("#%d %s: the answer names the series value: %.300s", i, s.query(), body)
 						}
 						compareDynWindows(t, fmt.Sprintf("#%d", i), s, withoutDerivedLevel(got), lokiRootWindows(s))
-						if raw := emu.EndpointCalls("/select/logsql/query"); len(raw) > 0 {
-							t.Fatalf("#%d %s: read raw rows: %s", i, s.query(), raw[0])
+						for _, raw := range emu.EndpointCalls("/select/logsql/query") {
+							// The conversion check's lookup of the first window runs beside the series-limit count
+							// (rootOverSeriesLimit); any other row read is the raw evaluator's.
+							if !strings.Contains(raw, `| filter __lvp_bad:="1"`) {
+								t.Fatalf("#%d %s: read raw rows: %s", i, s.query(), raw)
+							}
 						}
 						if reads := emu.EndpointCalls("/select/logsql/stats_query_range"); len(reads) != 1 {
 							t.Fatalf("#%d %s: %d stats reads, want one: %v", i, s.query(), len(reads), reads)
