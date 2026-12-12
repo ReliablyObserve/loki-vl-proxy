@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.463.0] - 2026-12-12
+
 ### Fixed
 
 - Under `-label-style=underscores`, a label filter on the underscore name of a stored dotted field with no `-field-mapping` pair (`svc_tier` for `svc.tier`) now reads that field. A metric over such a filter answered an empty 200 while the log list showed lines, and the filter with no parser before it, or `!=""` after `| json`, kept no line ([#2070](https://github.com/ReliablyObserve/loki-vl-proxy/issues/2070)). Cached answers of such filters are read from VictoriaLogs once after the upgrade.
