@@ -91964,6 +91964,7 @@
       "warm_p50": 0.008
     }
   ],
+  "quality/offset-pair-side-cache": [],
   "quality/presence-guard-regexp-parse-cost": [
     {
       "baseline": "release",
@@ -129195,6 +129196,7 @@
       "warm_p50": 0.007
     }
   ],
+  "semantics/offset-different-per-range-vector": [],
   "semantics/ordered-logfmt-escaped-quote": [
     {
       "baseline": "release",
@@ -138605,6 +138607,7 @@
       "warm_p50": 0.03
     }
   ],
+  "semantics/sort-offset-ratio-evaluation-failure": [],
   "semantics/stream-grouped-sum-skips-parsers": [
     {
       "baseline": "release",

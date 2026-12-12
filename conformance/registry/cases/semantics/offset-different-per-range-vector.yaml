@@ -1,5 +1,5 @@
 id: semantics/offset-different-per-range-vector
-title: "A query whose range vectors carry different offsets, or only some of them one, fails where Loki evaluates it (open)"
+title: "A query whose range vectors carry different offsets, or only some of them one, fails where Loki evaluates it (fixed)"
 pending: true
 proves:
   - loki_api_v1_query_range
@@ -10,6 +10,23 @@ why: |
   (Loki oracle, check command: both accepted). The proxy applies one time shift per request, so it refuses both. Until the plan evaluates each range
   vector with its own offset, a client reads Loki's fixed `500 Internal Server Error` (it read a 400 that named the proxy), and the construct is named in the log
   line (`distinct-offsets`, `mixed-offsets`). A top-level binary expression with an offset on only some of its sides is evaluated side by side already.
+
+  Fixed: a query the proxy evaluates side by side (a binary operation, a sum, avg, min, max or count over one, a topk,
+  bottomk, sort, sort_desc, stddev or stdvar whose operand holds one: evaluatesSidesApart, read from the parsed query)
+  needs no one time shift, whatever its offsets: each side is sent as a query of its own and applies its own offset, as
+  Loki reads it. Any other query with offsets the one shift cannot apply keeps the refusal. Held by the recorded Loki
+  differential of rankings over binary operations (TestRankOverBinaryMatchesLoki, every request form, both VictoriaLogs
+  profiles, three series at every form): `sum by (pod) (count_over_time({job="rb"}[1m] offset 1m)) / sum by (pod)
+  (count_over_time({job="rb"}[1m] offset 2m))` (different offsets, at the root), the same ratio under sort, and a
+  sort_desc over a difference with an offset on one side; they answered the proxy's 500 with the fix reverted. The two
+  plan corpus rows with different offsets (TestRankedBinaryOffsetsMatchLoki) select different apps, so Loki's answer
+  is empty there: they hold only that the 500 is gone. TestEvaluatesSidesApart holds the route of the other shapes; a
+  topk row over such a query is not recorded, since Loki keeps one of the samples tied at the k-th place by the order
+  of a Go map, which the metric differential does not tolerate. The query plan still delegates these rows to the
+  handler (`BinOp route mixed offsets`, `Rank operand BinOp`); the delegated rows are open in
+  semantics/offset-binary-route-outside-plan, owned by the planner pull request that follows this fix (canonical
+  spelling in the route rule). The warm repeats of these shapes
+  at 6h are open in quality/offset-pair-side-cache.
 request:
   scope: query-grammar
   entry: "internal/proxy extractLogQLOffset and the offset block of handleQueryRange and handleQuery"
@@ -19,13 +36,21 @@ compare:
   fields: [status, body]
   expect: "Loki's 200 answer: each side evaluated at its own offset."
 gap:
-  status: open
+  status: fixed
+  fixed_by: "#2179"
   impact: api-only
   effort: M
-  area: "internal/proxy extractLogQLOffset (one global time shift); closes when the plan evaluates each range vector with its own offset"
+  area: "internal/proxy/proxy.go (the offset block of handleQueryRange and handleQuery), internal/proxy/rank_binary_operand.go (evaluatesSidesApart), internal/proxy/metric_agg.go (translateRankedOperand)"
   loki: "200, each range vector at its own offset"
-  proxy: "500, Loki's fixed Internal Server Error"
-  planned_test: 'TestQueryRefusalAnswersAreLokisNotTheTranslators (internal/proxy: the status and text; the answer of the query is for the e2e proof when the case is promoted)'
+  proxy: "200, each side sent as a query of its own at its own offset"
+  planned_test: 'TestRankOverBinaryMatchesLoki and TestRankedBinaryOffsetsMatchLoki (internal/querycorpus, recorded Loki engine differentials); TestEvaluatesSidesApart and TestOffsetErrorsAreTyped (internal/proxy)'
   visual: none
-  visual_reason: 'a query a Grafana panel can send (a week-over-week rate) but the answer is an error body: no panel renders it'
+  visual_reason: 'an API-shape fix: the answer of a week-over-week ratio, no Grafana panel change beyond rendering the series'
   clusters: []
+perf:
+  max_ratio: 2.0
+  target_ratio: 1.0
+  modes: [cold, warm, refresh]
+  locked: false
+  locked_since: null
+  effort_exception: null

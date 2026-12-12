@@ -1,0 +1,53 @@
+id: quality/offset-pair-side-cache
+title: "A ranking or a binary operation whose sides carry different offsets reads both sides fresh: warm repeats at 6h are slower than Loki's"
+proves:
+  - loki_api_v1_query_range
+consumer: explore
+why: |
+  A ranking over a binary operation with an offset on one side, or a binary operation whose sides carry different
+  offsets, is evaluated side by side (semantics/sort-offset-ratio-evaluation-failure,
+  semantics/offset-different-per-range-vector): each side is its own VictoriaLogs stats query at its own offset, and
+  the proxy joins the two answers. The answers equal Loki's. A side is not cached on its own, apart from the pair it
+  belongs to, so a repeat of the query, or another query that holds the same side, reads that side again. Loki's
+  results cache answers the repeat from memory.
+
+  Measured by the local perf A/B (bench/ab set offset-ranked-binary, 4 runs, warm p50), on the aligned Loki profile at
+  6h: O1 (sort over a per-service ratio, an offset on one side) 145 ms against Loki's 137 ms (1.06x), O3 (a
+  per-service ratio, different offsets on the two sides) 92 ms against 77 ms (1.19x), O2 (sort_desc over a
+  per-service difference, an offset on one side) 108 ms against 62 ms (1.74x). All three are within the 2x bound. On
+  the defaults profile, at 1h, and on every first request, these shapes are faster than Loki (4% to 16% of Loki's time
+  on a first request).
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'sort_desc (sum by (service_name) (count_over_time({namespace="prod"}[5m])) - sum by (service_name) (count_over_time({namespace="prod"}[5m] offset 5m)))'
+    start: 'now-6h'
+    end: 'now'
+    step: '10'
+  headers:
+    X-Scope-OrgID: "0"
+compare:
+  mode: exact
+  fields: [status, series_labels, values]
+  expect: |
+    Loki's series and values (already equal), and a warm repeat no slower than Loki's warm repeat.
+gap:
+  status: open
+  impact: explore-visible
+  visual: none
+  visual_reason: 'a latency difference on warm repeats: the answers and the panels already equal Loki'
+  effort: M
+  area: 'internal/proxy/rank_binary_operand.go (evaluatesSidesApart), internal/proxy/metric_agg.go (translateRankedOperand): each side of an offset pair is read as its own VictoriaLogs stats query with no cache of its own'
+  loki: 'a warm repeat is answered from the results cache'
+  proxy: 'a warm repeat reads both sides from VictoriaLogs again (1.06x to 1.74x Loki warm at 6h, aligned profile)'
+  planned_test: 'bench/ab set offset-ranked-binary (O1-O3) warm p50 at or below Loki at 1h and 6h on both Loki profiles; a cache reuse test that counts the VictoriaLogs calls of a repeated offset pair (X-Loki-VL-Backend-Calls)'
+  note: 'Tracked in issue #2177 (cache each side of an offset pair on its own). Opened by the pull request that fixed the two offset cases.'
+  clusters: []
+perf:
+  max_ratio: 2.0
+  target_ratio: 1.0
+  modes: [cold, warm, refresh]
+  locked: false
+  locked_since: null
+  effort_exception: null

@@ -1,0 +1,52 @@
+id: semantics/offset-binary-route-outside-plan
+title: A ranking over a binary operation with offsets, and a binary operation whose sides carry different offsets, are routed by the handler, not by the plan (open)
+pending: true
+proves:
+  - loki_api_v1_query_range
+consumer: explore
+why: |
+  semantics/sort-offset-ratio-evaluation-failure and semantics/offset-different-per-range-vector are fixed: the
+  handler's offset check reads the parsed query (evaluatesSidesApart) and sends each side as a query of its own at its
+  own offset, so the answers equal Loki's (TestRankOverBinaryMatchesLoki, TestRankedBinaryOffsetsMatchLoki, and the
+  metric differential through the handler). The query plan does not route these rows. It delegates them with the
+  reasons `Rank operand BinOp` (a ranking whose operand is a binary operation) and `BinOp route mixed offsets` (a binary
+  operation whose sides carry different offsets, or an offset on some sides only), so the plan-versus-Loki
+  differential counts them under plan_delegated instead of comparing the plan's own route.
+
+  Delegated, and kept open here:
+  - the ranking over a binary operand: handler (`translateRankedOperand`, the post-aggregation handlers); moves into
+    the plan when lowering carries a Rank node over a BinOp root with per-side requests;
+  - the per-side offsets: handler (the offset block of handleQueryRange and handleQuery, `evaluatesSidesApart`);
+    moves into the plan when each range vector's offset is a property of its own lowered request, so route parity and
+    the differential cover it.
+
+  The A/B shapes of bench/ab set offset-ranked-binary (O1-O3) are in the plan corpus and add three rows here
+  (`Rank operand BinOp` 8 to 10, `BinOp route mixed offsets` 7 to 8); their handler answers equal Loki's. The planner
+  pull request that puts the canonical spelling in the route rule owns these rows.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'sort (sum by (service_name) (rate({namespace="prod"}[5m])) / sum by (service_name) (rate({namespace="prod"}[5m] offset 5m)))'
+    start: now-1h
+    end: now
+    step: "60"
+  headers:
+    X-Scope-OrgID: "0"
+compare:
+  mode: exact
+  fields: [status, series_labels, values]
+  expect: |
+    HTTP 200 with Loki's series and values (held by the two fixed offset cases); the open item is the route's place in
+    the plan, not the answer.
+gap:
+  status: open
+  impact: edge
+  effort: M
+  area: 'internal/proxy/rank_binary_operand.go (evaluatesSidesApart), internal/proxy/metric_agg.go (translateRankedOperand), internal/proxy/proxy.go (offset block) as handler routes; internal/queryplan lowering'
+  loki: 'each range vector at its own offset, the ranking over the binary result'
+  proxy: 'the same answer, with the route chosen by the handler, so the plan-versus-Loki differential counts these rows as delegated'
+  planned_test: 'TestPlanMatchesLokiOnMetricQueries (plan_delegated `Rank operand BinOp` and `BinOp route mixed offsets` fall when the route moves into the plan); TestPlanRouteParity'
+  clusters: []
+  visual: none
+  visual_reason: 'the answer users see is Loki''s; the open item is where the route is decided'

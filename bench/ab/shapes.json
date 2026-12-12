@@ -3036,6 +3036,45 @@
     }
    ]
   },
+   "offset-ranked-binary": {
+   "description": "A ranking over a binary operation with an offset on some sides only, and a binary operation whose sides carry different offsets (PR for semantics/sort-offset-ratio-evaluation-failure and semantics/offset-different-per-range-vector): the base answers the proxy's 500, the PR reads each side at its own offset as its own VictoriaLogs stats query, as Loki does. O1 is the visual page's shape. Run with the control set.",
+   "ranges": [
+    "1h",
+    "6h"
+   ],
+   "shapes": [
+    {
+     "name": "O1 sort over a per-service ratio, offset on one side",
+     "query": "sort (sum by (service_name) (rate({namespace=\"prod\"}[5m])) / sum by (service_name) (rate({namespace=\"prod\"}[5m] offset 5m)))",
+     "covers": [
+      "semantics/sort-offset-ratio-evaluation-failure",
+      "semantics/offset-different-per-range-vector",
+      "quality/offset-pair-side-cache",
+      "loki_api_v1_query_range"
+     ]
+    },
+    {
+     "name": "O2 sort_desc over a per-service difference, offset on one side",
+     "query": "sort_desc (sum by (service_name) (count_over_time({namespace=\"prod\"}[5m])) - sum by (service_name) (count_over_time({namespace=\"prod\"}[5m] offset 5m)))",
+     "covers": [
+      "semantics/sort-offset-ratio-evaluation-failure",
+      "semantics/offset-different-per-range-vector",
+      "quality/offset-pair-side-cache",
+      "loki_api_v1_query_range"
+     ]
+    },
+    {
+     "name": "O3 per-service ratio, different offsets on the two sides",
+     "query": "sum by (service_name) (count_over_time({namespace=\"prod\"}[5m] offset 5m)) / sum by (service_name) (count_over_time({namespace=\"prod\"}[5m] offset 10m))",
+     "covers": [
+      "semantics/sort-offset-ratio-evaluation-failure",
+      "semantics/offset-different-per-range-vector",
+      "quality/offset-pair-side-cache",
+      "loki_api_v1_query_range"
+     ]
+    }
+   ]
+  },
   "aggregation-over-binary": {
    "description": "An aggregation over a binary expression aggregates the whole binary (PR for semantics/aggregation-over-binary-dropped): each operand is its own VictoriaLogs stats query, the proxy joins the aggregated operand series and folds them per step. B1 is the visual page's shape (a sum by over a rate divided by a literal), B2 a sum by over a ratio of two per-stream metrics, B3 the instant `sum(2 * ...)` that answered 400, B4 the query of semantics/binary-ignoring-matching (an outer sum over `+ ignoring(machine)`). Run with the control set.",
    "ranges": [
