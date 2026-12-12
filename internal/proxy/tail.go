@@ -32,7 +32,19 @@ func (p *Proxy) handleTail(w http.ResponseWriter, r *http.Request) {
 
 	// The VictoriaLogs query of a query_range request: the stages
 	// VictoriaLogs cannot run like Loki run on the proxy (tailPipeline).
-	logsqlQuery, err := p.translateLogResponseQuery(r.Context(), logqlQuery)
+	// A stage after a template that calls a function runs on the proxy (tailTemplate): VictoriaLogs tails the prefix
+	// before the template. A shape the evaluator does not plan is refused as query and query_range refuse it.
+	tt, err := p.newTailTemplate(r, logqlQuery)
+	if err != nil {
+		status := p.fail(w, r, err)
+		p.metrics.RecordRequest("tail", status, time.Since(start))
+		return
+	}
+	tailQuery := logqlQuery
+	if tt != nil {
+		tailQuery = tt.plan.prefix
+	}
+	logsqlQuery, err := p.translateLogResponseQuery(r.Context(), tailQuery)
 	if err != nil {
 		status := p.fail(w, r, queryRefusal(err))
 		p.metrics.RecordRequest("tail", status, time.Since(start))
@@ -41,6 +53,11 @@ func (p *Proxy) handleTail(w http.ResponseWriter, r *http.Request) {
 	// Loki encodes tail frames like query responses, including the
 	// categorize-labels flag.
 	tp := p.newTailPipeline(logqlQuery, p.shouldEmitStructuredMetadata(r))
+	if tt != nil {
+		// The prefix is read categorized, as the evaluator reads it; the frames carry the client's encoding.
+		tp = p.newTailPipeline(tailQuery, true)
+		tp.template, tp.noop = tt, false
+	}
 	if tp.lineFormat != "" {
 		// A template the parser rejects is answered with 400 and Loki's
 		// parse error before the upgrade. Loki itself upgrades the
@@ -77,7 +94,19 @@ func (p *Proxy) handleTail(w http.ResponseWriter, r *http.Request) {
 	tailCtx, tailCancel := context.WithCancel(r.Context())
 	defer tailCancel()
 
-	history, err := p.fetchTailHistory(tailCtx, logsqlQuery, r.FormValue("start"), r.FormValue("limit"), tp)
+	var history tailHistory
+	if tt != nil {
+		history, err = p.fetchTailTemplateHistory(tailCtx, r, logsqlQuery, tp)
+	} else {
+		history, err = p.fetchTailHistory(tailCtx, logsqlQuery, r.FormValue("start"), r.FormValue("limit"), tp)
+	}
+	var failure *templatePrefixFailure
+	if errors.As(err, &failure) {
+		// The routes' answer to the history's prefix, as it is (serveTemplatePipeline).
+		writeTemplatePrefixFailure(w, failure)
+		p.metrics.RecordRequest("tail", failure.code, time.Since(start))
+		return
+	}
 	if err != nil {
 		statusCode := p.writeErr(w, tailCtx, err)
 		p.metrics.RecordRequest("tail", statusCode, time.Since(start))
@@ -335,9 +364,11 @@ const tailHistoryTimeout = 2 * time.Second
 // tailHistory is what a tail sends before its live entries, as Loki does: the
 // newest limit entries from start to the connection, oldest first.
 type tailHistory struct {
-	rows  []byte    // VictoriaLogs rows, newest first; nil when there are none or the read was skipped
-	start time.Time // the window's start: the request's start, or an hour before end, never after end
-	end   time.Time // when the window was read
+	rows []byte // VictoriaLogs rows, newest first; nil when there are none or the read was skipped
+	// entries are the history of a tail the evaluator runs (tailTemplate), oldest first, in place of rows.
+	entries []tailEntry
+	start   time.Time // the window's start: the request's start, or an hour before end, never after end
+	end     time.Time // when the window was read
 }
 
 // tailHistoryStart is a tail's start: the request's start (Loki's time
@@ -444,7 +475,7 @@ func (p *Proxy) fetchTailHistory(parent context.Context, logsqlQuery, startRaw, 
 // native stream's first read, which covers the seconds before it opens, does
 // not send those entries again (tailResume).
 func (p *Proxy) sendTailHistory(ctx context.Context, conn tailConn, tp *tailPipeline, h tailHistory) error {
-	if len(h.rows) == 0 {
+	if len(h.rows) == 0 && len(h.entries) == 0 {
 		return nil
 	}
 	if p.tailMode != TailModeSynthetic {
@@ -456,7 +487,17 @@ func (p *Proxy) sendTailHistory(ctx context.Context, conn tailConn, tp *tailPipe
 	noop := tp.noop
 	tp.noop = false
 	defer func() { tp.noop = noop }()
-	if err := p.writeTailRows(ctx, conn, tp, h.rows); err != nil {
+	if h.entries != nil {
+		frames, err := p.tailEntryFrames(tp, h.entries)
+		if err != nil {
+			p.log.Debug("tail history skipped", "error", err)
+		}
+		for _, frame := range frames {
+			if err := p.writeTailMessage(conn, websocket.TextMessage, frame); err != nil {
+				return &tailClientWriteError{err}
+			}
+		}
+	} else if err := p.writeTailRows(ctx, conn, tp, h.rows); err != nil {
 		return err
 	}
 	tp.resume.afterHistory()
@@ -696,6 +737,19 @@ func syntheticTailWindowStart(history tailHistory, lastSeen *syntheticTailSeen) 
 	if !newest.IsZero() {
 		return newest.Add(time.Nanosecond)
 	}
+	// The history of a tail the evaluator runs holds entries, not rows: the poll starts after its newest entry, or
+	// at the usual lookback when that is later (an entry before it the stages dropped is dropped again).
+	for _, e := range history.entries {
+		if ts := time.Unix(0, e.ts); ts.After(newest) {
+			newest = ts
+		}
+	}
+	if !newest.IsZero() && !history.end.IsZero() {
+		if from := history.end.Add(-tailResumeLookback); from.After(newest) {
+			return from
+		}
+		return newest.Add(time.Nanosecond)
+	}
 	if history.end.IsZero() {
 		return time.Now().Add(-tailResumeLookback)
 	}
@@ -772,6 +826,9 @@ type tailPipeline struct {
 	exposure        *lineFieldExposure
 	lineFields      map[string]bool
 	lineFormat      string
+	// template runs the stages from the query's first template that calls a function on each entry (tailTemplate);
+	// query is then the prefix before it.
+	template *tailTemplate
 	// resume tracks what a native tail delivered, so a stream reopened after
 	// a backend outage carries on from there (tail_retry.go).
 	resume tailResume
@@ -819,6 +876,12 @@ func (p *Proxy) tailFrames(ctx context.Context, tp *tailPipeline, rows []byte) (
 	if err != nil || len(entries) == 0 {
 		return nil, err
 	}
+	return p.tailEntryFrames(tp, entries)
+}
+
+// tailEntryFrames returns the tail frames of entries: one stream per entry, in timestamp order, at most
+// maxTailFrameEntries entries a frame.
+func (p *Proxy) tailEntryFrames(tp *tailPipeline, entries []tailEntry) ([][]byte, error) {
 	sort.SliceStable(entries, func(i, j int) bool { return entries[i].ts < entries[j].ts })
 	if tp.resume.track {
 		if entries = tp.resume.filter(entries, time.Now()); len(entries) == 0 {
@@ -835,7 +898,7 @@ func (p *Proxy) tailFrames(ctx context.Context, tp *tailPipeline, rows []byte) (
 			streams[i] = map[string]interface{}{"stream": e.stream, "values": []interface{}{e.value}}
 		}
 		frame := map[string]interface{}{"streams": streams}
-		if tp.levelAsMetadata {
+		if tp.levelAsMetadata && (tp.template == nil || tp.template.categorized) {
 			frame["encodingFlags"] = []string{"categorize-labels"}
 		}
 		raw, err := json.Marshal(frame)
@@ -904,6 +967,9 @@ func (p *Proxy) tailEntries(ctx context.Context, tp *tailPipeline, rows []byte) 
 			}
 			entries = append(entries, tailEntry{ts: nanos, stream: labels, value: v})
 		}
+	}
+	if tp.template != nil {
+		return tp.template.apply(entries)
 	}
 	return entries, nil
 }

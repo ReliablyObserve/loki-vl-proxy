@@ -168,6 +168,13 @@ func newSlidingFakeVL(t testing.TB, lines []slidingFixtureLine) (*httptest.Serve
 					unwrapAgg = agg
 				}
 			}
+			// min and max pick the row of the extreme and read its text (minBucketStats): the same value here.
+			if strings.Contains(q, "stats by (_stream) "+minBucketStats) {
+				unwrapAgg = "min"
+			}
+			if strings.Contains(q, "stats by (_stream) "+maxBucketStats) {
+				unwrapAgg = "max"
+			}
 			type key struct {
 				name, app string
 			}

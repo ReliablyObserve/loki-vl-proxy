@@ -1,0 +1,79 @@
+id: semantics/underscore-label-filter-on-stored-dotted-field
+title: A label filter on the underscore name of a stored dotted field with no field-mapping pair reads the stored field (issue #2070)
+proves:
+  - loki_api_v1_query_range
+  - loki_api_v1_query
+consumer: explore
+pending: true
+why: |
+  Under -label-style=underscores answers name a stored dotted field by its sanitized name
+  (svc.tier is the label svc_tier). A filter on that name was sent to VictoriaLogs as written
+  unless a -field-mapping pair, a built-in OpenTelemetry name or an alias the replica had
+  learned said which field it is. VictoriaLogs has no field svc_tier, so:
+
+  | Query | Loki | proxy |
+  |---|---|---|
+  | `sum(count_over_time({sel} \| svc_tier="gold" [1m]))` | counts | 200, no series |
+  | `{sel} \| svc_tier="gold"` | lines | no line |
+  | `sum by (level) (count_over_time({sel} \| json \| svc_tier!="" \| drop __error__ [1m]))` | counts | 200, no series |
+
+  A log query such as `{sel} \| json \| svc_tier="gold"` did match (it reads every spelling of
+  a parsed key), so Grafana Explore showed lines above an empty logs volume graph. The
+  existence check `{sel} \| json \| svc_tier!=""` read the first spelling only and kept no line.
+
+  Now a filter on such a name reads every spelling the field can be stored under: every
+  underscore kept or a dot, and the all-hyphen name; a name with more than six underscores
+  reads itself, the all-dot and the all-hyphen names only. A filter that rejects the empty
+  value holds when any spelling satisfies it; one that accepts it (!=, !~, ="") only when all
+  do. A log query's existence check after json or logfmt reads every spelling too. The stats pushdown after json or logfmt copies a stored spelling to the name before its
+  own filters, only where one limit 1 read finds a stored spelling in the window. No field listing is read and no replica state is used, so every replica sends
+  the same VictoriaLogs query until it learns an alias, and answers the same after it.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'sum(count_over_time({app="stored-spelling"} | svc_tier="gold" [1m]))'
+    start: now-15m
+    end: now
+    step: "60"
+  headers:
+    X-Scope-OrgID: "0"
+  precondition: |
+    Entries that store the dotted field svc.tier in VictoriaLogs and structured metadata
+    svc_tier in Loki, and no -field-mapping pair for it.
+  verify:
+    blocked_by: fixture
+    reason: "needs entries that store the dotted field in VictoriaLogs and the sanitized structured metadata in Loki; the shared stack does not hold them"
+compare:
+  mode: exact
+  fields: [status, series_labels, values]
+  expect: |
+    Loki's series and values. Unit: TestStoredSpellingFilters (internal/queryplan/lower).
+    Against Loki: TestStoredSpellingFilterMatchesLoki (internal/proxy; recorded engine and
+    pipeline answers, and VictoriaLogs v1.49.0 and v1.54.0 with LVP_RUN_ORACLES=1). Live:
+    TestCompat_UnderscoreFilterOnStoredDottedFieldLikeLoki (test/e2e-compat, group core).
+gap:
+  status: fixed
+  fixed_by: '#2122'
+  impact: explore-visible
+  effort: M
+  area: 'internal/queryplan/lower/stored_spellings.go, internal/proxy/stored_spellings.go'
+  loki: 'the filter reads the label of that name'
+  proxy: 'the filter named a field VictoriaLogs does not hold and answered an empty 200'
+  planned_test: 'TestStoredSpellingFilterMatchesLoki (internal/proxy), TestCompat_UnderscoreFilterOnStoredDottedFieldLikeLoki (test/e2e-compat, group core)'
+  visual: none
+  visual_reason: 'the visual stack''s generator stores no dotted field outside the OpenTelemetry names and field-mapping pairs; the pull request shows a one-off Grafana run with entries that store one'
+  note: |
+    Reported in issue #2070. Not covered: grouping (by) such a name; a line that stores two
+    spellings with different values (a positive filter matches either, a negative one needs
+    both to pass); a filter after a regexp, pattern or unpack parser, or after a stage that
+    writes labels; mixed spellings of a name with more than six underscores; the failing series
+    of a pipeline error lacks detected_level="unknown" and the stored field label (svc_tier in the example) (quality/pipeline-error-sample-diagnostics-unverified).
+  clusters: []
+perf:
+  max_ratio: 2.0
+  target_ratio: 1.0
+  modes: [cold, warm, refresh]
+  locked: false
+  locked_since: null
+  effort_exception: null

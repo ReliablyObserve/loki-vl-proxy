@@ -102,14 +102,16 @@ type rawChunkResult struct {
 
 // rawChunks is one request's chunked raw read.
 type rawChunks struct {
-	p                   *Proxy
-	originalQuery       string
-	spec                bareParserMetricCompatSpec
-	startNS, stepNS, n  int64
-	bound               int64
-	limit               int64
-	bounds              requestBounds
-	merged              map[string]*rawChunkSeries
+	p                  *Proxy
+	originalQuery      string
+	spec               bareParserMetricCompatSpec
+	startNS, stepNS, n int64
+	bound              int64
+	limit              int64
+	bounds             requestBounds
+	merged             map[string]*rawChunkSeries
+	// samples is the points of the merged series, held to -binary-metric-max-output-samples as the chunks merge.
+	samples             int64
 	reads               int
 	readers             int
 	limitErr, answerErr error
@@ -137,7 +139,7 @@ func (p *Proxy) serveRawChunks(w http.ResponseWriter, r *http.Request, start tim
 	switch verdict {
 	case "served":
 		status = p.writeRawChunks(ctx, w, ch.merged)
-	case "series_limit":
+	case "series_limit", "samples_limit":
 		status = p.writeErr(w, ctx, ch.limitErr)
 	case "error":
 		status = p.writeErr(w, ctx, ch.answerErr)
@@ -155,8 +157,8 @@ func (p *Proxy) serveRawChunks(w http.ResponseWriter, r *http.Request, start tim
 const rawChunked = "RangeAgg raw chunks"
 
 // run reads every chunk: the first alone (it sizes the others), the rest readers at a time, merged in order. The
-// verdict is served, series_limit (limitErr), error (answerErr: a chunk's read answered an error of its own) or
-// too_large (a step's window alone passes the bound).
+// verdict is served, series_limit or samples_limit (limitErr), error (answerErr: a chunk's read answered an error of
+// its own) or too_large (a step's window alone passes the bound).
 func (ch *rawChunks) run(ctx context.Context) string {
 	first := min64(ch.n, max(1, ch.n/8))
 	verdict := ch.readSpans(ctx, []timeSpan{{first: 0, last: first - 1}})
@@ -236,9 +238,12 @@ func (ch *rawChunks) read(ctx context.Context, first, last int64) rawChunkResult
 	return res
 }
 
-// add merges a chunk's series, its steps after every step merged before, and holds the series limit.
+// add merges a chunk's series, its steps after every step merged before, and holds the series limit and the answer's
+// samples limit (-binary-metric-max-output-samples, as the raw evaluator holds the points it builds): both are known
+// before the answer's first byte.
 func (ch *rawChunks) add(res rawChunkResult) string {
 	for key, s := range res.series {
+		ch.samples += int64(len(s.points))
 		if have, ok := ch.merged[key]; ok {
 			have.points = append(have.points, s.points...)
 			continue
@@ -250,6 +255,10 @@ func (ch *rawChunks) add(res rawChunkResult) string {
 			ch.limitErr = err
 			return "series_limit"
 		}
+	}
+	if err := ch.bounds.Check(limitspec.BinaryOutputSamples, ch.samples); err != nil {
+		ch.limitErr = err
+		return "samples_limit"
 	}
 	return ""
 }
@@ -307,7 +316,7 @@ func rawChunksMatrix(ctx context.Context, merged map[string]*rawChunkSeries, max
 		keys = append(keys, key)
 	}
 	sort.Strings(keys)
-	budget := answerBudget{max: stream.threshold(maxBytes), stream: stream}
+	budget := answerBudget{max: stream.threshold(maxBytes), stream: stream, ctx: ctx}
 	results := make([]map[string]interface{}, 0, len(keys))
 	for _, key := range keys {
 		if err := ctx.Err(); err != nil {

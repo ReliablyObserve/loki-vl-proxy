@@ -229,9 +229,6 @@ func (p *Proxy) handleOrderedJSONVectorMetric(w http.ResponseWriter, r *http.Req
 		}
 	}
 	copyBackendHeaders(w.Header(), buffered.Header())
-	if buffered.code != 0 {
-		w.WriteHeader(buffered.code)
-	}
-	_, _ = w.Write(body)
+	writeReplayBody(w, buffered.code, body)
 	return true
 }

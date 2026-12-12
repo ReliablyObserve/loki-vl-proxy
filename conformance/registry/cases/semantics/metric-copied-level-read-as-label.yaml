@@ -1,0 +1,63 @@
+id: semantics/metric-copied-level-read-as-label
+title: A level copied from a JSON line into a stored field is a group and a filter key of range aggregations, where Loki has no level (open)
+proves:
+  - loki_api_v1_query_range
+consumer: explore
+why: |
+  Found by the Loki oracle of semantics/stored-level-hidden-beside-json-level-key (TestStoredLevelBesideJSONLevelKeyMatchesLoki,
+  Loki 3.7.10, VictoriaLogs v1.49.0 and v1.54.0, 2026-12-10) on a stream whose rows store only a level copied from
+  their JSON line (Loki holds the line alone and the entry has no level):
+    * `sum by (level) (count_over_time({app="x"} [10m]))` answers `{level="warn"}` on the proxy and `{}` on Loki.
+    * `sum(count_over_time({app="x"} | level="warn" [10m]))` counts the rows on the proxy (the filter reaches
+      VictoriaLogs as a field filter) and answers no series on Loki; a `rate` of the same over a mixed selector adds
+      the series of the streams that only copied the level.
+  The log answers of the same rows equal Loki (the label filter drops them). The metric paths decide this in the
+  handler (hidesMetricRowLevel and the stats pushdown), outside the plan; they move into it when the lowering carries
+  the hidden-level rule.
+  Rule (recorded Loki answers, 2026-12-11): an entry Loki holds as the line alone has no level label, whatever the
+  line holds, so `by (level)` folds it into `{}` and `| level="warn"` drops it; detected_level, which Loki adds at
+  ingest, is a separate label and does not change this. The proxy's stats pushdown reads the stored field
+  (`app:="proj" | stats by (level) count()`, `app:="proj" level:="warn" | stats count()`), as on main. Whether a
+  stored level is hidden depends on the row (its line holds a level key and the row stores no field that is no key
+  of the line), which a stats query cannot read without the window's stored field names: an exact pushdown needs a
+  field-name read before the lowering and a per-row visibility condition in the LogsQL (unpack the line's keys,
+  blank a hidden level before the group and the filter), a data-dependent lowering the plan does not have yet.
+  The request below is a representative query of the plan corpus; the differing queries are in the recorded test.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'count_over_time({app="x"} | keep app, level="error" [5m])'
+    start: now-15m
+    end: now
+    step: "60"
+    limit: "100"
+  headers:
+    X-Scope-OrgID: "0"
+  verify:
+    blocked_by: fixture
+    reason: "the rows need a level or an attribute stored beside a JSON line; the recorded Loki oracle holds them"
+compare:
+  mode: exact
+  fields: [status, series]
+  expect: |
+    No series for a stream whose rows hold no level.
+gap:
+  status: open
+  impact: explore-visible
+  effort: M
+  area: 'internal/proxy/range_metric_compat.go hidesMetricRowLevel, the stats pushdown of a level filter'
+  loki: 'a level the entry does not have is no label, no group and no filter match'
+  proxy: 'range aggregations group by and filter on the copied level'
+  planned_test: 'TestStoredLevelBesideJSONLevelKeyMatchesLoki'
+  clusters: []
+  visual: none
+  visual_reason: 'found by the recorded oracle; no stack fixture holds the rows'
+  note: >-
+    Owner decision 2026-12-11: stays open as a separately approved, named difference in #2055, which leaves these
+    answers as they are on main (no row worse). The fix is a separate planner pull request that adds a
+    data-dependent lowering: a field-name read of the selector's window before the lowering, and a per-row condition
+    in the LogsQL that leaves a hidden level out of `by (level)` and of a level filter; its query text and cache key
+    then depend on the window's stored field names, so it carries its own A/B against Loki and fleet proof.
+    TestStoredLevelBesideJSONLevelKeyMatchesLoki holds the 6 differing requests per VictoriaLogs version as known
+    rows that must keep differing until then.

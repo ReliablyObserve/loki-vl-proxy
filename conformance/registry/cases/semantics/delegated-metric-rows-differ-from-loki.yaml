@@ -1,0 +1,45 @@
+id: semantics/delegated-metric-rows-differ-from-loki
+title: 'Metric rows the plan does not route answer otherwise than Loki on parsers, unwrap, pipeline errors and proxy-evaluated levels (open)'
+pending: true
+proves:
+  - loki_api_v1_query_range
+  - loki_api_v1_query
+consumer: explore
+why: |
+  The Loki differential now compares every metric row through the handler, including the 1,504 the plan's route
+  rule does not route. 370 of them answer otherwise than Loki: Loki fails a query on a pipeline error series where the
+  proxy answers 200 (and the error text names another series), the label set a parser or an extraction leaves on a
+  series differs, series and points are missing or added, and the aggregations the proxy evaluates itself
+  (stddev, stdvar, rankings) and binary or nested shapes write other values. Each row is listed with a short reason in
+  internal/querycorpus/testdata/loki-metric-differential-delegated-known.json; the list may only shrink, and a row
+  leaves it when its group is routed by the plan and answers Loki's digits.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'sum by (level) (count_over_time({service_name="api-gateway"} | json | drop __error__ [1m]))'
+    start: 'now-1h'
+    end: 'now'
+    step: '60'
+  headers:
+    X-Scope-OrgID: "0"
+  verify:
+    blocked_by: fixture
+    reason: "held by the recorded engine answers of the metric differential"
+compare:
+  mode: observed
+  fields: [status, error text, series labels, points, values]
+  expect: |
+    Every answer equal to Loki's, as the plan-routed rows are.
+gap:
+  status: open
+  visual: none
+  visual_reason: 'differences are in label sets, error answers and values of delegated shapes'
+  impact: api-only
+  effort: L
+  area: 'internal/proxy metric routes (parser and unwrap evaluators, proxy-evaluated levels), internal/queryplan/lower routes'
+  loki: 'the answers recorded from the Loki engine oracle for each row'
+  proxy: 'the handler answers of the delegated rows listed in the known set'
+  planned_test: 'TestPlanMatchesLokiOnMetricQueries (internal/querycorpus)'
+  note: 'Found when the differential compared the delegated rows (2026-12-10). Each plan route PR moves its group out of this list; the groups are the plan_delegated_by_reason keys of the loki_metric_differential section.'
+  clusters: []

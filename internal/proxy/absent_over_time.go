@@ -255,7 +255,10 @@ func (p *Proxy) presenceAnswer(w http.ResponseWriter, r *http.Request, spec abse
 	bw := &bufferedResponseWriter{header: make(http.Header)}
 	sc := &statusCapture{ResponseWriter: bw, code: http.StatusOK}
 	child := cloneMetricQueryRequest(r, spec.presenceQuery())
-	handle(sc, child.WithContext(context.WithValue(child.Context(), absentPresenceKey{}, true)))
+	// The presence query decides the template refusal for itself (templateRootRefusal): its template pipeline is the
+	// absent query's, under a sum.
+	ctx := context.WithValue(child.Context(), templatesCheckedKey{}, false)
+	handle(sc, child.WithContext(context.WithValue(ctx, absentPresenceKey{}, true)))
 	if sc.code != http.StatusOK || absentPresenceDegraded(bw.header, bw.body) {
 		copyHeaders(w.Header(), bw.header)
 		w.WriteHeader(sc.code)

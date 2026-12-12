@@ -22,25 +22,15 @@ import (
 // query that answers as Loki fails the test: remove it here and propose the
 // case for closing.
 var recordShapeKnown = map[string]string{
-	// A JSON line that holds level beside a stored level field: the proxy
-	// reads the stored field as a key VictoriaLogs took from the line and
-	// leaves it out of the answer (and a filter on it keeps no line); Loki
-	// keeps it as structured metadata.
-	"json/plain":         storedLevelHidden,
-	"json/plain-cat":     storedLevelHidden,
-	"json/contains":      storedLevelHidden,
-	"json/stored-filter": storedLevelHidden,
-	"json/unpack":        storedLevelHidden,
-	"json/unpack-msg":    storedLevelHidden,
-	// The same, and after | json Loki renames the parsed level
+	// After | json Loki renames the parsed level
 	// level_extracted beside the stored one; an empty value (err) is a label
 	// in Loki and missing in the proxy.
-	"json/json":         storedLevelHidden + ", " + parsedKeyLikeMetadata + ", " + emptyValueLabel,
-	"json/json-cat":     storedLevelHidden + ", " + parsedKeyLikeMetadata + ", " + emptyValueLabel,
-	"json/json-seq":     storedLevelHidden + ", " + parsedKeyLikeMetadata + ", " + emptyValueLabel,
-	"json/json-msg":     storedLevelHidden + ", " + parsedKeyLikeMetadata + ", " + emptyValueLabel,
-	"json/json-msg-cat": storedLevelHidden + ", " + parsedKeyLikeMetadata + ", " + emptyValueLabel,
-	"json/json-stored":  storedLevelHidden + ", " + parsedKeyLikeMetadata + ", " + emptyValueLabel,
+	"json/json":         parsedKeyLikeMetadata + ", " + emptyValueLabel,
+	"json/json-cat":     parsedKeyLikeMetadata + ", " + emptyValueLabel,
+	"json/json-seq":     parsedKeyLikeMetadata + ", " + emptyValueLabel,
+	"json/json-msg":     parsedKeyLikeMetadata + ", " + emptyValueLabel,
+	"json/json-msg-cat": parsedKeyLikeMetadata + ", " + emptyValueLabel,
+	"json/json-stored":  parsedKeyLikeMetadata + ", " + emptyValueLabel,
 	// An empty JSON value (err) is a parsed label in Loki.
 	"podjson/json":         emptyValueLabel,
 	"podjson/json-cat":     emptyValueLabel,
@@ -71,7 +61,6 @@ var recordShapeKnown = map[string]string{
 }
 
 const (
-	storedLevelHidden      = "semantics/stored-level-hidden-beside-json-level-key"
 	parsedKeyLikeMetadata  = "semantics/parsed-key-named-like-structured-metadata"
 	emptyValueLabel        = "semantics/json-empty-value-label-series"
 	detectedFieldsMetadata = "drilldown/detected-fields-metadata-reported-as-json"

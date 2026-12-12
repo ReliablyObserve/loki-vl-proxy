@@ -33,7 +33,13 @@ proxy: |
   breaker, and pushes made meanwhile are kept in the push buffer and sent
   once it answers (peer-cache-push-replay, which also covers pushes to a
   peer whose breaker is open). At most 64 pushes run at once, with up
-  to 4096 pushes or 64 MiB queued behind them. A fetched copy is stored with the
+  to 4096 pushes or 64 MiB queued behind them; the gauge
+  loki_vl_proxy_peer_cache_push_pending counts the pushes queued or being
+  sent (a buffered push is counted by the push buffer), so a fleet can tell
+  that every write has reached its replicas: the fleet proof waits for it to
+  be 0 before it reads another replica (issue #2144, where a loaded host
+  delivered the pushes after the test had read the next replica at a
+  replication factor of 2). A fetched copy is stored with the
   TTL it had left on the replica that served it (never extended), on disk
   only when this instance is a replica or write-through is off and the
   writer did not keep it in memory only (query_range windows), and is never
@@ -54,7 +60,9 @@ proxy: |
   started 150 and 350 ms apart (no breaker opens, no push lost), the kept
   push bound, the Get tier
   counters and fetch durations, memory-only values, filtered and
-  oversized values, forced replication, and the goroutines; the proxy test
+  oversized values, forced replication, the pending-push count (held while
+  a replica is slow, 0 once every push landed or went to the buffer), and
+  the goroutines; the proxy test
   checks that every cache key family built with forwarded credentials is
   kept off the replicas, and that a replica that restored a patterns
   snapshot answers the snapshot's requests with no VictoriaLogs call.

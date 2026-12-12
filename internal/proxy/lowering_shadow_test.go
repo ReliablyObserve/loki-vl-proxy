@@ -213,8 +213,8 @@ func TestLoweringShadow_ComparesUnderTheRequestsOptions(t *testing.T) {
 func TestLoweringShadow_ResultsByConstruct(t *testing.T) {
 	p := newShadowProxy(t, 1, "http://unused")
 	for _, q := range []string{
-		`{app="a"}`,                              // match
-		`{app="a"} | line_format "{{.a|upper}}"`, // LogSelect line format function: not lowered
+		`{app="a"}`, // match
+		`{app="a"} | label_format x="{{.a|upper}}" | drop x`,     // LogSelect label format function: not lowered (a template the answer reads is run by the proxy, not translated)
 		`avg_over_time({app="a"} | unwrap n [5m]) without (pod)`, // RangeAgg: not lowered (range-level without)
 		`rate({app="a"}[5m])`,                     // RangeAgg: lowered, a match
 		`sum by (app) (rate({app="a"}[5m]))`,      // VectorAgg: lowered, a match
@@ -242,7 +242,7 @@ func TestLoweringShadow_ResultsByConstruct(t *testing.T) {
 			t.Errorf("a query both reject is counted: %q in %v", key, got)
 		}
 	}
-	for _, want := range []string{"match LogSelect", "not_lowered LogSelect line format function", "match RangeAgg", "not_lowered RangeAgg grouping", "match VectorAgg", "not_lowered VectorAgg", "not_lowered Rank", "not_lowered Rank grouping", "match BinOp", "not_lowered BinOp", "match LabelReplace", "not_lowered LabelReplace", "not_lowered LabelReplace operand Rank"} {
+	for _, want := range []string{"match LogSelect", "not_lowered LogSelect label format function", "match RangeAgg", "not_lowered RangeAgg grouping", "match VectorAgg", "not_lowered VectorAgg", "not_lowered Rank", "not_lowered Rank grouping", "match BinOp", "not_lowered BinOp", "match LabelReplace", "not_lowered LabelReplace", "not_lowered LabelReplace operand Rank"} {
 		if got[want] == 0 {
 			t.Errorf("no %q in %v", want, got)
 		}

@@ -208,3 +208,33 @@ class BackfillFlushTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PushDeadlineTest(unittest.TestCase):
+    """A backfill push Loki answers with its push deadline ends the generator with its own exit status."""
+
+    def http_error(self, gen, url, code, body):
+        import urllib.error
+        return urllib.error.HTTPError(url, code, "Internal Server Error", {}, io.BytesIO(body))
+
+    def test_loki_push_deadline_is_its_own_failure(self):
+        gen = load()
+        url = f"{gen.LOKI_URL}/loki/api/v1/push"
+        deadline = b"rpc error: code = DeadlineExceeded desc = context deadline exceeded\n"
+        with mock.patch.object(gen.urllib.request, "urlopen", side_effect=self.http_error(gen, url, 500, deadline)):
+            with self.assertRaises(gen.LokiPushDeadline):
+                gen.post_strict(url, {"streams": []})
+        # Any other refusal, and VictoriaLogs' answers, stay the generator's plain failure.
+        for target, code, body in ((url, 500, b"internal"), (url, 400, deadline), (f"{gen.VL_URL}/insert/loki/api/v1/push", 500, deadline)):
+            with mock.patch.object(gen.urllib.request, "urlopen", side_effect=self.http_error(gen, target, code, body)):
+                with self.assertRaises(gen.urllib.error.HTTPError):
+                    gen.post_strict(target, {"streams": []})
+
+    def test_main_exits_with_the_deadline_status(self):
+        gen = load()
+        with mock.patch.object(gen, "BACKFILL_SECONDS", 10), mock.patch.object(gen, "wait_for_backends"), \
+                mock.patch.object(gen, "backfill", side_effect=gen.LokiPushDeadline("HTTP 500")), \
+                contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaises(SystemExit) as exited:
+                gen.main()
+        self.assertEqual(exited.exception.code, gen.EXIT_LOKI_PUSH_DEADLINE)

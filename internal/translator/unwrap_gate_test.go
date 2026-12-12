@@ -195,7 +195,7 @@ func TestUnwrapGateQuotesTheField(t *testing.T) {
 			t.Fatal(err)
 		}
 		want := ` | filter "` + field + `":~`
-		if !strings.Contains(got, want) || !strings.Contains(got, ` | copy "`+field+`" as __lvp_n`) || !strings.Contains(got, ` | math __lvp_n as __lvp_v | filter __lvp_v:<=inf | stats sum(__lvp_v)`) {
+		if !strings.Contains(got, want) || !strings.Contains(got, ` | copy "`+field+`" as __lvp_n`) || !strings.Contains(got, ` | math __lvp_n + 0 as __lvp_v | filter __lvp_v:<=inf | stats sum(__lvp_v)`) {
 			t.Errorf("field %s: expected the quoted gate in %q", field, got)
 		}
 	}

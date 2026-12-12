@@ -28,6 +28,9 @@ func TestScreenMetric(t *testing.T) {
 		{`rate({app="a"} | json | status>=200 and status<300 [5m])`, "RangeAgg"},
 		{`rate_counter({app="api"} | unwrap latency [5m])`, "RangeAgg"},
 		{`sum_over_time({a="b"} | logfmt | label_format y="{{.x}}" | unwrap y [5m])`, "RangeAgg"},
+		// A label_format template the lowering does not write as text (a function) is left to the translator.
+		{`sum by (x) (count_over_time({a="b"} | json | label_format x="{{ .method | ToUpper }}" | x="GET" [1m]))`, ""},
+		{`sum by (x) (count_over_time({a="b"} | json | label_format x="{{.method}}" | x="GET" [1m]))`, "VectorAgg"},
 		{`count_over_time({app="a"} !> "<_> x" [1m])`, "RangeAgg"},
 		{`count_over_time({app="a"} |~ "\\d+" [1m] offset 5m)`, "RangeAgg"},
 		{`sum(rate({app="a"}[5m])) / sum(rate({app="b"}[5m]))`, "BinOp"},

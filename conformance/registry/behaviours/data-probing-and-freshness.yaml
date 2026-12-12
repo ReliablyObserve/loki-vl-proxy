@@ -29,6 +29,7 @@ cases:
   - quality/query-range-extent-cache
   - quality/extracted-label-probe-cost
   - quality/probe-regexp-parse-cost
+  - semantics/inventory-count-budget
 perf:
   max_ratio: 2.0
   target_ratio: 1.0
@@ -178,6 +179,41 @@ decisions:
     code: [internal/proxy/metadata_inventory_count_batch.go, internal/proxy/metadata_inventory.go]
     tests: [TestInventoryHourCounts_OneCallPerRun, TestInventoryHourCountsOnVictoriaLogs]
     quality: 'answers unchanged; every bucket keeps the row count a single-bucket count gives (fake and VictoriaLogs v1.49.0 / v1.54.0); freshness rules unchanged.'
+  - id: metadata-inventory-count-budget
+    chosen: |
+      Every validation count of the label inventory (a bucket's count before
+      its scan, its revalidation count, a run's batched or by-hour count)
+      is cut only once it runs longer than the listing it replaces (owner
+      decision 2026-12-09): it waits -inventory-count-budget (2s, the floor;
+      limit resolver bound limitspec.InventoryCountBudget) plus the time the
+      scope's last VictoriaLogs listing took (the tenant's when the scope has
+      none yet; with none known, a listing of the scope or tenant already
+      running is waited for and compared with, and with none running the
+      budget alone applies and the scope's next listing decides whether its
+      counts are slow). The times are kept in the replica's memory only
+      (inventoryScanTimes; no cache key, nothing sent to peers). Past that
+      the count is stopped
+      (backend_call_abandoned, limit_hits_total outcome fallback), the bucket
+      is listed without a count (its entry is marked uncounted), and the scope
+      (tenant, auth scope, query) starts no count for
+      -inventory-count-slow-for (5m; limitspec.InventoryCountSlowFor, a local
+      marker like the listing's :oversize marker). While no count confirms
+      them, cached buckets inside -max-metadata-cache-freshness are listed
+      again once their last read is -inventory-count-slow-for old (an
+      uncounted entry, or a counted one while the scope is slow).
+    over: ['counting and listing in parallel (a row counted but not listed would let a later count confirm a listing that misses it)', 'a stale last answer while the count runs (it hides the wait, the count still runs on every cold listing)', 'cancelling at the client timeout (the whole wait it had)', '500 ms and an hour (owner 2026-12-05: a listing takes up to about 2 s on a large tenant, and an hour of unconfirmed buckets is too long)']
+    why: |
+      On a large tenant the /labels requests that counted waited for the
+      count, not the listing: counts were either tens of milliseconds or
+      several seconds to tens of seconds, while the bucket listings took under
+      two seconds, and some /labels answered 504 at the client's timeout.
+      Owner 2026-12-05: a 2s budget, a 5m slow marker, both through the limit
+      resolver, and Loki's max_metadata_cache_freshness kept as the rule with
+      a stated bound where a count is skipped.
+    evidence: 'go test, fake VictoriaLogs whose counts take 3 s (TestInventoryCountBudget_SlowCountDoesNotHoldLabels): first /labels 6h 3.0 s -> 2.0 s with the same names; the window moved by ten minutes sends no count; no upstream 499 or 504. TestInventoryCountBudget_BackfillAppearsWithinTheSlowBound: a stream backfilled into a cached hour while the scope is slow is listed once the cache clock passes -inventory-count-slow-for (it fails with the bound turned off).'
+    code: [internal/proxy/metadata_inventory_count_budget.go, internal/proxy/metadata_inventory.go, internal/proxy/metadata_inventory_count_batch.go, internal/proxy/limit_resolver.go, internal/limitspec/limitspec.go, internal/config/limits.go]
+    tests: [TestInventoryCountBudget_SlowCountDoesNotHoldLabels, TestInventoryCountBudget_BackfillAppearsWithinTheSlowBound, TestLimitSites]
+    quality: 'Answers unchanged while counts answer within the budget. While a scope''s counts are slow, a stream backfilled into a cached bucket inside max_metadata_cache_freshness appears within -inventory-count-slow-for instead of on the next request (quality/labels-backfill-into-cached-bucket); uncached and edge pieces and answers outside the window are unchanged.'
   - id: metadata-inventory-run-counts-by-hour
     chosen: |
       A live run of counted buckets (revalidateLiveRuns) whose row count

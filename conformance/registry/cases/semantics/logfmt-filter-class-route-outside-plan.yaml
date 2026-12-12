@@ -1,0 +1,62 @@
+id: semantics/logfmt-filter-class-route-outside-plan
+title: The logfmt filter class's route (native scan, marked buckets, held risky windows) is decided in the handler, not in the plan (open)
+pending: true
+proves:
+  - parser-logfmt
+  - loki_api_v1_query_range
+consumer: drilldown
+why: |
+  semantics/logfmt-filter-native-guards counts `sum by (detected_level)` over
+  `| logfmt | K!=""`, `K="v"` and `K=~"re"` natively and answers Loki's series
+  (held in normal CI by TestLogfmtFilterClassGuardsMatchRecordedLoki, which
+  replays VictoriaLogs' recorded answers to the class's own guard query against
+  Loki 3.7.10's recorded pipeline answers, and by
+  TestLogfmtFilterClassRecordedServerMatchesPipeline, a recorded real server).
+  The decisions that pick the route are made in the proxy's handler
+  (orderedJSONStatsBucketsWithReason, logfmtFilterClassFor), not in the plan,
+  so the generated plan-versus-Loki differential counts these rows as
+  excluded ("the plan does not route it: VectorAgg route pipeline", 316 to
+  322 for this case's six rows) instead of comparing them.
+
+  Delegated, and kept open here:
+  - the admission (grouping by detected_level alone, one bare logfmt stage,
+    one filter, no regexp that reads a space and U+FFFD differently, no
+    instant query, no Drilldown partial series, no custom label mapping):
+    handler (`logfmtFilterClassOf`, `logfmtFilterClassFor`); moves into the
+    plan when lowering carries a route for a parsed-key filter grouped by the
+    derived level (the lowering that already carries the presence class's
+    admission), so route parity and the differential cover it;
+  - the marked buckets, read by the row evaluator: handler
+    (`splitStatsQuery`, `addOrderedJSONRowLines`); moves into the plan with the
+    split-row route of the valid-JSON split;
+  - the window the full parse-risk probe finds risky, held on the row
+    evaluator: handler (`startClassLegacyProbe`); leaves with the probe when
+    the plan decides the parse risk from the planned guards.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'sum by (detected_level) (count_over_time({app="logfmt-filter-guards"} | logfmt | caller!="" [1m]))'
+    start: now-15m
+    end: now
+    step: "60"
+  headers:
+    X-Scope-OrgID: "0"
+    X-Query-Tags: Source=grafana-lokiexplore
+compare:
+  mode: exact
+  fields: [status, series_labels, values]
+  expect: |
+    HTTP 200 with Loki's series and values (held by semantics/logfmt-filter-native-guards); the open item is the
+    route's place in the plan, not the answer.
+gap:
+  status: open
+  impact: edge
+  effort: M
+  area: 'internal/proxy/logfmt_filter_class.go, internal/proxy/ordered_json_metric.go (handler routes); internal/queryplan lowering'
+  loki: 'one logfmt pass per line; the label filter reads its keys'
+  proxy: 'the route is chosen by the handler, so the plan-versus-Loki differential excludes these rows'
+  planned_test: 'TestPlanMatchesLokiOnMetricQueries (loki_metric_differential excluded count falls when the route moves into the plan)'
+  clusters: []
+  visual: none
+  visual_reason: 'the answer users see is Loki''s; the open item is where the route is decided'

@@ -76,7 +76,7 @@ func binaryConstantVectorResponse(r *http.Request, value float64, resultType str
 	if err := checkBinaryOutputSample(ctx); err != nil {
 		return nil, err
 	}
-	points := [][]any{{lokiSampleSeconds(ts), strconv.FormatFloat(value, 'f', -1, 64)}}
+	points := []metricPoint{{ts: lokiSampleSeconds(ts), v: value}}
 	return encodeBinarySeriesContext(ctx, map[string]*binaryMatchedSeries{"{}": {labels: map[string]string{}, points: points}}, "vector", executionLimitsFrom(ctx).BufferedBackendBodyBytes)
 }
 
@@ -107,12 +107,12 @@ func binaryConstantResponse(r *http.Request, value float64, resultType string) (
 	if budget := ctx.Value(binaryEvaluationKey{}).(binaryEvaluationState).budget; count > budget.outputSamples {
 		return nil, binaryOutputSamplesExceeded(budget, count)
 	}
-	points := make([][]any, 0, count)
+	points := make([]metricPoint, 0, count)
 	for i := int64(0); i < evaluations; i++ {
 		if err := checkBinaryOutputSample(ctx); err != nil {
 			return nil, err
 		}
-		points = append(points, []any{lokiSampleSeconds(start + i*int64(step)), encoded})
+		points = append(points, metricPoint{ts: lokiSampleSeconds(start + i*int64(step)), v: value})
 	}
 	return encodeBinarySeriesContext(ctx, map[string]*binaryMatchedSeries{"{}": {labels: map[string]string{}, points: points}}, "matrix", executionLimitsFrom(ctx).BufferedBackendBodyBytes)
 }

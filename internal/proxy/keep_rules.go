@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"iter"
 	"slices"
 
 	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
@@ -137,9 +138,11 @@ func (rules keepRules) removesLevel(value []byte) bool {
 // hidesRowLevel reports a stored level, no stream label, that is no stream
 // label of a classified entry: in the Loki-compatible profile (a non-nil
 // exposure) a keep stage removes it, or the pipeline does not expose the
-// line's key (hidesStoredLevelOf).
-func (e *lineFieldExposure) hidesRowLevel(rules keepRules, value string, storedLine []byte) bool {
-	return e != nil && rules.removesLevel([]byte(value)) || e.hidesStoredLevelOf(storedLine)
+// line's key (hidesStoredLevelOf) and the row stores no field beside its line
+// (storesFieldsBesideLine). fields are the row's field names, stream its
+// stream labels.
+func (e *lineFieldExposure) hidesRowLevel(rules keepRules, value string, storedLine []byte, fields iter.Seq[string], stream map[string]string) bool {
+	return e != nil && rules.removesLevel([]byte(value)) || e.hidesStoredLevelOf(storedLine) && !e.storesFieldsBesideLine(storedLine, fields, stream)
 }
 
 // entry applies the keep stages to an entry's structured metadata and parsed

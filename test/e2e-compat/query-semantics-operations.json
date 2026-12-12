@@ -49,7 +49,7 @@
     {
       "name": "format_line",
       "category": "formatting",
-      "cases": ["json_then_line_format", "perf_line_format", "perf_json_filter_format"]
+      "cases": ["json_then_line_format", "line_format_line_function", "line_format_timestamp_function", "line_format_sprig_functions", "perf_line_format", "perf_json_filter_format"]
     },
     {
       "name": "format_label",

@@ -16,6 +16,15 @@ generators either. Loki is used only as a test comparison.
   reference model. Write the proxy's code from the behaviour (the HTTP API,
   recorded answers, observed responses) and compare it with Loki through an
   oracle.
+- A person or an agent may read Loki's source to check how a function is
+  realised and that our approach does not drift too far from it. Reading is
+  allowed, copying is not. Implement it differently, and write down only the
+  behaviour that was learned (a description of what the code does, no code and
+  no pasted identifiers) for whoever implements it. Nothing read there reaches
+  the repository: not in code, comments, tests, test names, registry rows,
+  pull request text or commit messages. The similarity scan below stays the
+  check that nothing was copied, and a file that fails it is rewritten, never
+  allowlisted.
 - Evidence for a Loki behaviour is never a source file or line (no
   `pkg/...go:123` in code comments, tests, registry rows or docs). Cite a
   recorded Loki answer (`test/oracle/loki` facts, `internal/lokierr/testdata`,
@@ -35,8 +44,9 @@ generators either. Loki is used only as a test comparison.
     reviewed exceptions for API names only (such as the template function
     names a query may call), never code. Its limits are never raised to make a
     pull request pass.
-- No generator, script or workflow reads Loki's source. The registry's Loki
-  surface comes from Loki's public documentation (the HTTP API reference and
+- No generator, script or workflow reads Loki's source (the reading allowed
+  above is a person's or an agent's, for checking an idea, never automated).
+  The registry's Loki surface comes from Loki's public documentation (the HTTP API reference and
   the LogQL pages: `conformance/scripts/sync_loki.py`, `sync_ast.py`), Loki's
   recorded answers and live probes, and is held to Loki by checks that ask Loki
   itself: `TestLogQLSurfaceMatchesLokiParser` (every documented construct
@@ -456,6 +466,15 @@ operators may raise or remove. No limit is the safety mechanism.
   bounded by construction (chunking, streaming, aggregated input), not by a
   limit that rejects.
 - Shareable state lives in the fleet cache so replicas reuse each other's work.
+  Data is not routed to a key's owner, with one exception (owner decision,
+  2026-12-05): the fleet single flight for cold query and query_range keys
+  (`internal/proxy/fleet_flight.go`, registry `peer-cache-fleet-single-flight`).
+  A replica that misses a key in every tier asks the key's ring owner to run
+  or join the VictoriaLogs call and makes its own call when the owner cannot
+  answer within a short timeout; same key, same answer only. The owner relays
+  the value its response cache keeps, or a failure its error layer recorded in
+  a class a local follower is handed; never its own cancellation, timeout or
+  queue.
 - Pull requests that change VictoriaLogs calls state the calls per request
   (first, repeat, refresh), their growth with replicas and clients, and the
   memory and concurrency bounds. See CONTRIBUTING.md, Performance Rules.
@@ -685,8 +704,8 @@ and fuzz targets.
 
 A pull request updates every README and `docs/` page its change affects, in the same pull request: compatibility
 coverage (Loki differences fixed or newly known), performance (what got faster and where it is measured), the query
-plan's progress, and configuration and observability for new flags and metrics. Generated pages are regenerated;
-hand-written pages are edited; public pages state the current behaviour only. A pull request that sets or changes a
+plan's progress, and configuration and observability for new flags and metrics. Generated pages are regenerated
+(except the files the regenerate bot owns, below); hand-written pages are edited; public pages state the current behaviour only. A pull request that sets or changes a
 working convention adds it here (and to the pull request template when it is a checklist item). List the docs a pull
 request touches in its description.
 
@@ -817,6 +836,32 @@ A construct moves from the string translator to the typed plan (`internal/queryp
   the new construct's shapes to it. Add the construct to the route-parity test
   (`TestQueryPlanLowering_RouteParity`), which runs the same queries with the flag on and off against a fake
   VictoriaLogs.
+
+## Generated files the regenerate bot owns
+
+The files of `scripts/ci/generated_files.py` `OWNED` hold counts over the whole registry: the census
+(`conformance/registry/generated/census.json`, `conformance/reports/census.md`), `wiring.json`, the ranked parity gaps,
+the coverage, translation and gap maps, the roadmap report, `docs/compatibility-coverage.md`,
+`website/src/data/quality-vs-loki.json`, and the `quality-summary`, `translation-overhead`, `resource-comparison` and
+`api-status` sections of README.md and the docs. A pull request does not commit them: two pull requests that both did
+conflicted whenever either merged.
+
+- Leave them as `main` has them. The lint job fails a pull request that edits them
+  (`scripts/ci/check_generated_edits.py`, which prints the `git checkout origin/main -- <file>` that puts one back);
+  the edits around the marked sections of README.md and the docs stay yours.
+- The conformance gate runs `--generated pending` (the default): it regenerates them in its own checkout, so every
+  check that reads them sees this change, lists the ones that differ, and puts the committed copies back when it ends.
+  `--generated strict` fails on them like on any other stale file.
+- After each push to `main`, `.github/workflows/regenerate-generated.yaml` regenerates them twice (the bytes must
+  match), runs the strict gate and keeps one rolling bot pull request, `bot/regenerate-generated`, with auto-merge
+  armed; it merges after the maintainer's approval like the release metadata pull request. Main's CI stays strict:
+  on a push, stale owned files are "regeneration pending" while that pull request is open and younger than a day,
+  and the conformance job fails when no bot pull request holds them or it is older (the regenerate workflow is red
+  on the same age).
+- The generated files a pull request's own tests read stay committed and strict (`generated_files.STRICT`: the
+  proxy's error sites, the VictoriaLogs surface, the AST links), and so does
+  every file a generator outside the gate writes (`error_registry.py`, the daily report's verified numbers).
+  `conformance/registry/query-plan.json` is a golden, not a generated file.
 
 ## Published numbers
 

@@ -103,9 +103,13 @@ func TestOrderedMixedStatsCertifiedClassMatchesFullClass(t *testing.T) {
 							return
 						}
 						if strings.HasSuffix(r.URL.Path, "/select/logsql/query") && strings.Contains(r.URL.Query().Get("query"), "mixed_len_") {
-							mu.Lock()
-							measured++
-							mu.Unlock()
+							// The explicit order reads the message and stream lengths beside every listing
+							// (mixed_len_0 and mixed_len_1 alone); a measurement of the window reads the other fields too.
+							if strings.Contains(r.URL.Query().Get("query"), "mixed_len_2") {
+								mu.Lock()
+								measured++
+								mu.Unlock()
+							}
 							if mode == "shrunk" {
 								rec := httptest.NewRecorder()
 								reverse.ServeHTTP(rec, r)

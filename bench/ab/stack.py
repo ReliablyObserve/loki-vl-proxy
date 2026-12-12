@@ -81,8 +81,19 @@ GENERATOR = "test/e2e-compat/log-generator.py"
 # about 75 lines/s across the generator's services (the live generator's rate
 # on the e2e stack), one batch -- a new set of pod streams -- per 10 s.
 HISTORY_MARGIN_S = 2 * 3600  # covers stack startup, seed, both profiles and the CI job timeout
-# Seeds of a run, each on a fresh stack, when Loki exits on its own during one (Stack.seed_fresh).
+# Seeds of a run, each on a fresh stack, when Loki exits on its own during one or times a push out (Stack.seed_fresh).
 SEED_ATTEMPTS = 3
+# The generator's exit status when Loki answered a backfill push with its push deadline (a 5xx naming
+# DeadlineExceeded): run 48260528393 shard 11, the distributor's push timed out after 5 s while the ingester flushed
+# the seed's first checkpoint, Loki running, no restart and no panic.
+LOKI_PUSH_DEADLINE_EXIT = 75
+
+
+def loki_push_deadline(error):
+    """A description of a seed failure that is Loki's push deadline (LOKI_PUSH_DEADLINE_EXIT), or ""."""
+    if isinstance(error, subprocess.CalledProcessError) and error.returncode == LOKI_PUSH_DEADLINE_EXIT:
+        return "a backfill push Loki answered with its push deadline"
+    return ""
 # Flags the A/B Loki runs with on top of the stack's (configure_history; the shared e2e config is not touched):
 # gRPC messages up to 128 MiB between the querier and the frontend, the server limits and the querier's
 # query_frontend_grpc_client and query_scheduler_grpc_client (100 MiB by default; Loki refuses to start when the
@@ -361,11 +372,13 @@ class Stack:
         return f"restarts={restarts} status={status} exit_code={code} {panic[:200]}"
 
     def seed_fresh(self, seconds, end, timeout=900, batch=BACKFILL_BATCH, interval=BACKFILL_INTERVAL, attempts=None):
-        """seed() on this stack, and on a new one (down -v, up) when Loki crashed during an attempt; the attempt count.
+        """seed() on this stack, and on a new one (down -v, up) when Loki crashed during an attempt or answered a push
+        with its push deadline (the generator's exit status LOKI_PUSH_DEADLINE_EXIT); the attempt count.
 
-        A Loki that exited mid-seed may or may not have stored the push that was in flight, and VictoriaLogs keeps a
-        repeated line where Loki may not: a push sent again could leave the two backends unequal. So nothing is sent
-        again on the same stack: the whole seed restarts on empty volumes. Any other failure (a refused push, counts
+        A Loki that exited mid-seed, or timed a push out, may or may not have stored the push that was in flight, and
+        VictoriaLogs keeps a repeated line where Loki may not: a push sent again could leave the two backends unequal.
+        So nothing is sent again on the same stack: the whole seed restarts on empty volumes. Any other failure (a
+        refused push, counts
         that never agree, a Loki killed without a panic, for memory) ends the run on its first attempt. Each failed attempt keeps its own evidence
         (capture_seed_failure). Takes seed()'s arguments (daily.py passes its own batch and interval)."""
         attempts = attempts or SEED_ATTEMPTS
@@ -373,8 +386,8 @@ class Stack:
             self.seed_attempt = attempt
             try:
                 self.seed(seconds, end, timeout, batch, interval)
-            except Exception as error:  # noqa: BLE001 - only a Loki crash is retried, everything else re-raises
-                crash = self.loki_crash()
+            except Exception as error:  # noqa: BLE001 - only a Loki crash or push deadline is retried
+                crash = self.loki_crash() or loki_push_deadline(error)
                 if not crash or attempt == attempts:
                     raise
                 what = f"failed ({type(error).__name__})"

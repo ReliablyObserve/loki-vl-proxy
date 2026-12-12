@@ -25,18 +25,19 @@ type RouteMux interface {
 // added here; TestClientAuth_EveryRegisteredRouteIsProtectedOrExempt checks
 // every pattern every topology registers.
 var clientAuthExemptPatterns = map[string]bool{
-	"/alive":        true,
-	"/livez":        true,
-	"/health":       true,
-	"/healthz":      true,
-	"/ready":        true,
-	"/metrics":      true,
-	"/_cache/get":   true,
-	"/_cache/set":   true,
-	"/_cache/hot":   true,
-	"/_cache/has":   true,
-	"/_cache/peers": true,
-	"/_cache/purge": true,
+	"/alive":         true,
+	"/livez":         true,
+	"/health":        true,
+	"/healthz":       true,
+	"/ready":         true,
+	"/metrics":       true,
+	"/_cache/get":    true,
+	"/_cache/set":    true,
+	"/_cache/hot":    true,
+	"/_cache/has":    true,
+	"/_cache/peers":  true,
+	"/_cache/purge":  true,
+	"/_cache/flight": true,
 }
 
 // ClientAuthExempt reports whether caller authentication leaves the registered

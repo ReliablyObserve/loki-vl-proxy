@@ -41,16 +41,16 @@ type requestCaller struct {
 // newRequestCaller sanitizes what the request log, the slow lines and /debug/queries read about the caller.
 func newRequestCaller(r *http.Request, tenant, user, userSource string, profile grafanaClientProfile) requestCaller {
 	c := requestCaller{
-		user:       sanitizeCallerValue(user, callerIdentityMaxBytes),
+		user:       encodeCallerValue(user, callerIdentityMaxBytes),
 		userSource: userSource,
-		tenant:     sanitizeCallerValue(tenant, callerIdentityMaxBytes),
-		sourceTag:  sanitizeCallerValue(profile.sourceTag, callerIdentityMaxBytes),
+		tenant:     encodeCallerValue(tenant, callerIdentityMaxBytes),
+		sourceTag:  encodeCallerValue(profile.sourceTag, callerIdentityMaxBytes),
 		client:     profile.client,
 		// Normalised at detection, mostly as the User-Agent's own text: no string is built here.
 		grafanaVersion: profile.version, datasourceVersion: profile.datasourceVersion,
 	}
 	if tags := r.Header.Values("X-Query-Tags"); len(tags) > 0 {
-		c.queryTags = sanitizeCallerValue(strings.Join(tags, ","), callerTagsMaxBytes)
+		c.queryTags = encodeCallerValue(strings.Join(tags, ","), callerTagsMaxBytes)
 	}
 	if profile.surface != "unknown" {
 		c.surface = profile.surface
@@ -371,11 +371,11 @@ func (p *Proxy) appendTenantScopeAttrs(ctx context.Context, attrs []any, orgID s
 	return attrs
 }
 
-// sanitizeCallerValue makes a client-sent value safe for a log line and the admin view: trimmed, capped at max
+// encodeCallerValue makes a client-sent value safe for a log line and the admin view: trimmed, capped at max
 // bytes (on a rune boundary, "..." marking the cut), control characters (C0, DEL, C1, U+2028, U+2029) and invalid
 // UTF-8 escaped as \xNN or \uNNNN so a value cannot forge a line or a field. A clean value is returned as is,
 // without allocating.
-func sanitizeCallerValue(s string, max int) string {
+func encodeCallerValue(s string, max int) string {
 	s = strings.TrimSpace(s)
 	if len(s) <= max && !callerValueNeedsEscape(s) {
 		return s

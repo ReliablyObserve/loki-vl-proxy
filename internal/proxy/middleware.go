@@ -477,6 +477,9 @@ func (p *Proxy) shouldUseCompatCache(endpoint string, r *http.Request) bool {
 	if strings.EqualFold(strings.TrimSpace(r.Header.Get("Upgrade")), "websocket") {
 		return false
 	}
+	if (endpoint == "query" || endpoint == "query_range") && requestCallsNow(r.FormValue("query")) {
+		return false // a template that calls now: the answer depends on when it ran
+	}
 	return true
 }
 
@@ -959,6 +962,11 @@ func (p *Proxy) compatCacheMiddleware(endpoint, route string, next http.HandlerF
 		if cacheable {
 			cacheKey += forwardedMark
 		}
+		if p.fleetFlight.handlers != nil {
+			if fs := fleetServeFrom(r.Context()); fs != nil && !p.fleetClaim(fs, endpoint, r, cacheKey, ttl, cacheable) {
+				return // a peer's fleet flight request with another key: the peer answers it itself (fleet_flight.go)
+			}
+		}
 		if !cacheable || ttl <= 0 {
 			setCacheResult(r.Context(), "bypass")
 			// No response cache: identical requests in flight still share one
@@ -994,10 +1002,37 @@ func (p *Proxy) compatCacheMiddleware(endpoint, route string, next http.HandlerF
 				if served, _ := p.serveCompatHit(endpoint, route, w, r, cacheKey, ttl, start); served {
 					return
 				}
+			} else {
+				// With the fleet flight on, a leader reads this replica's memory once more: an identical request's
+				// flight may have ended, and its answer been stored, between this request's lookup and its join, and
+				// the fleet must not read VictoriaLogs again for it.
+				if p.fleetFlight.on && p.peerCache != nil && p.serveCompatLocalHit(endpoint, route, w, r, cacheKey, ttl, start) {
+					return
+				}
+				// The leader of a cold key asks the key's owner first (fleet_flight.go).
+				var served bool
+				if served, r = p.fleetFlightLead(endpoint, route, w, r, cacheKey, sharedKey, ttl, lead, start); served {
+					return
+				}
 			}
 			p.compatCacheMiss(endpoint, w, r, cacheKey, sharedKey, ttl, lead, next)
 		})
 	}
+}
+
+// serveCompatLocalHit answers r from this replica's response cache memory only (no disk, peer or shared tier).
+func (p *Proxy) serveCompatLocalHit(endpoint, route string, w http.ResponseWriter, r *http.Request, cacheKey string, ttl time.Duration, start time.Time) bool {
+	cached, remaining, age, ok := p.cacheGetWithAge(r.Context(), p.compatCache, cacheKey)
+	if !ok || p.compatCacheShouldBypassForFreshness(endpoint, r, ttl, remaining, age) {
+		return false
+	}
+	setCacheResult(r.Context(), "hit")
+	p.noteCachedReuse(r.Context(), cacheKey, metrics.ReuseResponse, "l1_memory")
+	p.writeCompatValue(endpoint, w, r, cacheKey, cached, remaining)
+	elapsed := time.Since(start)
+	p.metrics.RecordRequestWithRoute(endpoint, fleetPeerRoute(r.Context(), route), http.StatusOK, elapsed)
+	p.metrics.RecordCacheHit()
+	return true
 }
 
 // serveCompatHit answers r from the edge cache or the routing-scoped shared
@@ -1010,27 +1045,33 @@ func (p *Proxy) serveCompatHit(endpoint, route string, w http.ResponseWriter, r 
 	setCacheResult(r.Context(), "hit")
 	// The build work of a shared reply is recorded under both keys (compatCacheMiss).
 	p.noteCachedReuse(r.Context(), cmp.Or(sharedKey, cacheKey), metrics.ReuseResponse, tier)
-	// A query answer gets this request's stats (query_stats_cache.go).
-	if !p.serveCompatHitWithStats(w, r, cacheKey, cached, remainingTTL) {
-		w.Header().Set("Content-Type", "application/json")
-		cached = compatHitBody(endpoint, cached)
-		body := cached
-		if encoding, minBytes := p.compatCacheResponseEncoding(r); encoding != "" {
-			if encodedBody, encodedAs, ok := p.compatCacheEncodedVariant(r.Context(), cacheKey, cached, remainingTTL, encoding, minBytes); ok && encodedAs != "" {
-				w.Header().Set("Content-Encoding", encodedAs)
-				w.Header().Set("Vary", "Accept-Encoding")
-				body = encodedBody
-			}
-		}
-		_, _ = w.Write(body)
-	}
+	p.writeCompatValue(endpoint, w, r, cacheKey, cached, remainingTTL)
 	elapsed := time.Since(start)
-	p.metrics.RecordRequestWithRoute(endpoint, route, http.StatusOK, elapsed)
+	p.metrics.RecordRequestWithRoute(endpoint, fleetPeerRoute(r.Context(), route), http.StatusOK, elapsed)
 	p.metrics.RecordCacheHit()
 	if endpoint == "query" || endpoint == "query_range" {
 		p.queryTracker.Record(endpoint, r.FormValue("query"), elapsed, false)
 	}
 	return true, sharedKey
+}
+
+// writeCompatValue writes a value the response cache holds for cacheKey as the answer to r: a query answer with this
+// request's stats (query_stats_cache.go), anything else as stored, in the client's encoding when one is negotiated.
+func (p *Proxy) writeCompatValue(endpoint string, w http.ResponseWriter, r *http.Request, cacheKey string, value []byte, remainingTTL time.Duration) {
+	if p.serveCompatHitWithStats(w, r, cacheKey, value, remainingTTL) {
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	value = compatHitBody(endpoint, value)
+	body := value
+	if encoding, minBytes := p.compatCacheResponseEncoding(r); encoding != "" {
+		if encodedBody, encodedAs, ok := p.compatCacheEncodedVariant(r.Context(), cacheKey, value, remainingTTL, encoding, minBytes); ok && encodedAs != "" {
+			w.Header().Set("Content-Encoding", encodedAs)
+			w.Header().Set("Vary", "Accept-Encoding")
+			body = encodedBody
+		}
+	}
+	_, _ = w.Write(body)
 }
 
 // compatCacheMiss runs the handler for a compat cache miss and stores a

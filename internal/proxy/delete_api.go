@@ -18,7 +18,7 @@ import (
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/lokierr"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/lower"
-	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translator"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translate"
 )
 
 // Loki's delete API (/loki/api/v1/delete, registered with -delete-api-enabled behind its token) executed as
@@ -295,7 +295,7 @@ func (p *Proxy) deleteFilter(ctx context.Context, req deleteRequest) (string, er
 	streamLabels := p.plainStreamLabelNames(ctx, normalized)
 	lt := p.labelsFor(ctx) // outside configMu: it may read the routing under it
 	p.configMu.RLock()
-	labelFn := translator.WithStreamLabels(lt.ToVL, streamLabels)
+	labelFn := translate.WithStreamLabels(lt.ToVL, streamLabels)
 	streamFields := p.streamFieldsMap
 	p.configMu.RUnlock()
 	caps := p.logsqlCapabilities()

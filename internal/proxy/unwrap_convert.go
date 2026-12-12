@@ -30,7 +30,17 @@ func convertUnwrap(value, conv string) (float64, error) {
 		}
 		return float64(n), nil
 	}
-	return strconv.ParseFloat(value, 64)
+	v, err := strconv.ParseFloat(value, 64)
+	return unwrapZero(v), err
+}
+
+// unwrapZero is v with a negative zero read as +0, as Loki reads an unwrapped "-0" (any spelling): its first, last,
+// min and max answer "0", and "<that> * -1" answers "-0".
+func unwrapZero(v float64) float64 {
+	if v == 0 {
+		return 0
+	}
+	return v
 }
 
 // convertUnwrapValue is convertUnwrap for the evaluators that only need to know whether the value makes a sample.

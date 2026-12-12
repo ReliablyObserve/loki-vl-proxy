@@ -1210,6 +1210,18 @@ func TestParsedValueRestrictionListingCalls(t *testing.T) {
 			}
 			p.storeBackendVersion("v1.50.0", "v1.50.0")
 			p.labelTranslator = NewLabelTranslator(LabelStyleUnderscores, nil)
+			// The adaptive metadata-scan limiter (-backend-metadata-scan-*), reading an idle VictoriaLogs.
+			p.metadataScanLimiter = newMetadataScanLimiter(2, 1, time.Second, 0.4, 1.5, func(context.Context) backendSignals {
+				return backendSignals{inUse: gib, available: 8 * gib, memOK: true, selectCapacity: 8, concOK: true, at: time.Now()}
+			})
+			var jitterMu sync.Mutex
+			jitters := 0
+			p.metadataScanLimiter.jitter = func() time.Duration {
+				jitterMu.Lock()
+				defer jitterMu.Unlock()
+				jitters++
+				return 0
+			}
 			listings := func(value string, start, end time.Time) int {
 				t.Helper()
 				plan, _ := compileOrderedJSONMetric(`sum by (detected_level) (count_over_time({app="a"} | logfmt | ID="` + value + `" [1m]))`)
@@ -1234,6 +1246,13 @@ func TestParsedValueRestrictionListingCalls(t *testing.T) {
 				if got := listings(step.value, step.start, step.end); got != step.want {
 					t.Fatalf("%s: field_names calls %d, want %d", step.name, got, step.want)
 				}
+			}
+			// The listing is bounded by its caller (one selector, the request's window): admitted at once, never
+			// after the admission jitter of a listing class nobody has measured (up to 250 ms on a fresh replica).
+			jitterMu.Lock()
+			defer jitterMu.Unlock()
+			if jitters != 0 {
+				t.Fatalf("the restriction's listings waited for the admission jitter %d times", jitters)
 			}
 		})
 	}

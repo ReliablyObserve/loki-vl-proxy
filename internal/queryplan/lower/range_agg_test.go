@@ -12,6 +12,7 @@ import (
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/physical"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translate"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translator"
 )
 
@@ -27,7 +28,7 @@ type rangeProfile struct {
 // the label styles, the stream fields and the stream labels of the tenant.
 func rangeProfiles() []rangeProfile {
 	underscores := func(s string) string { return strings.ReplaceAll(s, ".", "_") }
-	labels := translator.WithStreamLabels(underscores, []string{"app", "namespace", "service_name", "env", "level", "pod"})
+	labels := translate.WithStreamLabels(underscores, []string{"app", "namespace", "service_name", "env", "level", "pod"})
 	fields := map[string]bool{"app": true, "namespace": true, "env": true, "service_name": true}
 	v54, v49 := logsql.CapabilitiesFor("v1.54.0"), logsql.CapabilitiesFor("v1.49.0")
 	return []rangeProfile{
@@ -364,7 +365,7 @@ func TestPlanDelegatesRangeAggregations(t *testing.T) {
 	if !errors.As(err, &nl) || nl.Construct != "RangeAgg keepLine" {
 		t.Errorf("keepLine: got %v", err)
 	}
-	odd := translator.WithStreamLabels(nil, []string{"a`b"})
+	odd := translate.WithStreamLabels(nil, []string{"a`b"})
 	if _, err := Plan(rangeAggPlan(`count_over_time({app="a"}[5m])`), Profile{Label: odd}); !errors.As(err, &nl) || nl.Construct != "RangeAgg stream label name" {
 		t.Errorf("stream label name: got %v", err)
 	}
@@ -375,7 +376,7 @@ func TestPlanDelegatesRangeAggregations(t *testing.T) {
 //
 // conformance: architecture-syntax-package-layering
 func TestPlanRangeAggregationRestoresStreamLabels(t *testing.T) {
-	label := translator.WithStreamLabels(nil, []string{"app", "level", "k8s.pod", "env-x"})
+	label := translate.WithStreamLabels(nil, []string{"app", "level", "k8s.pod", "env-x"})
 	for _, q := range []string{
 		`count_over_time({app="a"}[5m])`, `count_over_time({app="a"} |= "x" [5m])`, `bytes_over_time({app="a"} |> "<_> x <_>" [5m])`,
 		`absent_over_time({app="a"} |> "<_> x <_>" |= "k" | a="1" [5m])`, `count_over_time({app="a"} | a="1" [5m])`,
@@ -575,7 +576,7 @@ func translatorReadsAsSyntax(s string) bool {
 //
 // conformance: architecture-syntax-package-layering
 func TestPlanStreamTagRestoreMemo(t *testing.T) {
-	label := translator.WithStreamLabels(nil, []string{"app", "env"})
+	label := translate.WithStreamLabels(nil, []string{"app", "env"})
 	want, ok := streamTagRestore(label)
 	if !ok || strings.Count(want, "extract_regexp") != 2 {
 		t.Fatalf("restore = %q, %v", want, ok)
@@ -583,7 +584,7 @@ func TestPlanStreamTagRestoreMemo(t *testing.T) {
 	done := make(chan string, 16)
 	for i := 0; i < 16; i++ {
 		go func() {
-			got, _ := streamTagRestore(translator.WithStreamLabels(nil, []string{"app", "env"}))
+			got, _ := streamTagRestore(translate.WithStreamLabels(nil, []string{"app", "env"}))
 			done <- got
 		}()
 	}
@@ -598,12 +599,12 @@ func TestPlanStreamTagRestoreMemo(t *testing.T) {
 	if text, ok := streamTagRestore(func(s string) string { return s }); text != "" || !ok {
 		t.Errorf("no stream labels: %q, %v", text, ok)
 	}
-	if _, ok := streamTagRestore(translator.WithStreamLabels(nil, []string{"a b"})); ok {
+	if _, ok := streamTagRestore(translate.WithStreamLabels(nil, []string{"a b"})); ok {
 		t.Error("a name with a space is lowered")
 	}
 	restoreMemoCount.Store(maxRestoreMemo)
 	t.Cleanup(func() { restoreMemoCount.Store(0) })
-	over := translator.WithStreamLabels(nil, []string{"over", "bound"})
+	over := translate.WithStreamLabels(nil, []string{"over", "bound"})
 	a, _ := streamTagRestore(over)
 	b, _ := streamTagRestore(over)
 	if a != b || strings.Count(a, "extract_regexp") != 2 {

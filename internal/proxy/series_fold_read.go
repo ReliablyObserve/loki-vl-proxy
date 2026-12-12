@@ -139,8 +139,9 @@ func seriesFoldFrom(ctx context.Context) *seriesFoldRead {
 // for a read from start in buckets of hitStep; ok is false when the fold does not apply (the read then reads every
 // series).
 func (s *seriesFoldRead) query(baseQuery string, groupBy []string, statsAggFunc string, start time.Time, hitStep time.Duration) (string, bool) {
-	// The bucket stats are the ones the window evaluator asked for (statsAggFunc), written typed.
-	if s == nil || !strings.HasSuffix(logsql.PipeStats{Funcs: s.stats}.String(), statsAggFunc) {
+	// The bucket stats are the ones the window evaluator asked for (statsAggFunc), written typed. The text pick of min
+	// and max folds as their value (extremeBucketNumber): the fold aggregates the values in VictoriaLogs.
+	if s == nil || !strings.HasSuffix(logsql.PipeStats{Funcs: s.stats}.String(), extremeBucketNumber(statsAggFunc)) {
 		return "", false
 	}
 	bucket, offset := slidingStatsGrid(start, hitStep)

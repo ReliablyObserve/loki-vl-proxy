@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/cache"
-	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translator"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translate"
 )
 
 // dynamicSeriesHashPipe is the end of the identity pipes of a dynamic identity: the hash, and the unwrapped value read
@@ -53,7 +53,7 @@ func TestDynamicIdentityServedFromPlan(t *testing.T) {
 		}
 	}
 	// Queries the lowering does not serve this way keep the string translator's text.
-	prof := loweringProfileWith(translator.WithStreamLabels(on.labelTranslator.ToVL, nil), nil, on.logsqlCapabilities(), false, 0)
+	prof := loweringProfileWith(translate.WithStreamLabels(on.labelTranslator.ToVL, nil), nil, on.logsqlCapabilities(), false, 0)
 	for _, q := range []string{
 		``,
 		`{app="a"} | json`,
@@ -85,7 +85,7 @@ func TestDynamicIdentityServedFromPlan(t *testing.T) {
 func TestDynamicIdentityHandlersReadThePlan(t *testing.T) {
 	const q = `sum(avg_over_time({app="a"} | json | unwrap n [5m]))`
 	p := newTestProxy(t, "http://127.0.0.1:1")
-	prof := loweringProfileWith(translator.WithStreamLabels(p.labelTranslator.ToVL, nil), nil, p.logsqlCapabilities(), false, 0)
+	prof := loweringProfileWith(translate.WithStreamLabels(p.labelTranslator.ToVL, nil), nil, p.logsqlCapabilities(), false, 0)
 	for _, s := range []string{q, `sum(avg_over_time({app="a"} | logfmt | unwrap n [5m]))`, `sum(avg_over_time({app="a"} |unwrap n | json [5m]))`} {
 		_, served := p.lowerDynamicIdentity(context.Background(), s, prof)
 		if served != p.dynamicUnwrapIdentity(p.labelTranslator, s) {

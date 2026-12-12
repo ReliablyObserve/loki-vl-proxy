@@ -1,5 +1,5 @@
-// Command engine evaluates LogQL metric queries with Loki's own query engine (pkg/logql) over a fixed data set, as
-// an oracle for the proxy's metric answers (internal/querycorpus plan_loki_vl_metric_diff_test.go).
+// Command engine evaluates LogQL metric and log queries with Loki's own query engine (pkg/logql) over a fixed data
+// set, as an oracle for the proxy's answers (internal/querycorpus plan_loki_vl_metric_diff_test.go).
 //
 //	go run ./engine -in datasets.jsonl -out answers.jsonl
 //
@@ -27,12 +27,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"flag"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"sort"
 	"time"
 
@@ -74,6 +74,8 @@ type Request struct {
 	Form      string `json:"form"`
 	Unaligned bool   `json:"unaligned,omitempty"`
 	QueryTags string `json:"query_tags,omitempty"`
+	// EncodingFlags is the request's X-Loki-Response-Encoding-Flags header (categorize-labels), empty for none.
+	EncodingFlags string `json:"encoding_flags,omitempty"`
 }
 
 // Input is one data set and the requests over it.
@@ -173,6 +175,9 @@ func answer(q *querier, lim limits, r Request) (a Answer) {
 	if r.QueryTags != "" {
 		httpReq.Header.Set("X-Query-Tags", r.QueryTags)
 	}
+	if r.EncodingFlags != "" {
+		httpReq.Header.Set(httpreq.LokiEncodingFlagsHeader, r.EncodingFlags)
+	}
 	if err := httpReq.ParseForm(); err != nil {
 		return badRequest(a, err)
 	}
@@ -206,12 +211,14 @@ func answer(q *querier, lim limits, r Request) (a Answer) {
 	if tags := httpreq.ExtractQueryTagsFromHTTP(httpReq); tags != "" {
 		ctx = httpreq.InjectQueryTags(ctx, tags)
 	}
+	flags := httpreq.ExtractEncodingFlags(httpReq)
+	ctx = httpreq.AddEncodingFlagsToContext(ctx, flags)
 	res, err := engine.Query(params).Exec(ctx)
 	if err != nil {
 		return errAnswer(a, err)
 	}
 	var b bytes.Buffer
-	if err := marshal.WriteQueryResponseJSON(res.Data, res.Warnings, stats.Result{}, &b, httpreq.EncodingFlags{}); err != nil {
+	if err := marshal.WriteQueryResponseJSON(res.Data, res.Warnings, stats.Result{}, &b, flags); err != nil {
 		return errAnswer(a, err)
 	}
 	// The answer keeps the result and the warnings; the statistics of an in-memory run say nothing.
@@ -219,8 +226,9 @@ func answer(q *querier, lim limits, r Request) (a Answer) {
 		Status   string   `json:"status"`
 		Warnings []string `json:"warnings,omitempty"`
 		Data     struct {
-			ResultType string          `json:"resultType"`
-			Result     json.RawMessage `json:"result"`
+			ResultType    string          `json:"resultType"`
+			EncodingFlags []string        `json:"encodingFlags,omitempty"`
+			Result        json.RawMessage `json:"result"`
 		} `json:"data"`
 	}
 	if err := json.Unmarshal(b.Bytes(), &resp); err != nil {
@@ -277,10 +285,63 @@ func newQuerier(in []Stream) *querier {
 	return q
 }
 
-var errNoLogs = errors.New("the engine oracle answers metric queries only")
-
-func (q *querier) SelectLogs(context.Context, logql.SelectLogParams) (iter.EntryIterator, error) {
-	return nil, errNoLogs
+// SelectLogs runs the query's own pipeline (LogSelector, Pipeline, ForStream, ProcessString) over every entry of
+// each selected stream in [start, end) (the store's bounds for a log query), as a chunk's entry iterator does: an
+// entry carries its structured metadata and parsed labels, its stream the labels the pipeline gives it. The engine
+// orders, limits and, with categorize-labels, categorizes the entries.
+func (q *querier) SelectLogs(_ context.Context, p logql.SelectLogParams) (iter.EntryIterator, error) {
+	expr, err := p.LogSelector()
+	if err != nil {
+		return nil, err
+	}
+	pipeline, err := expr.Pipeline()
+	if err != nil {
+		return nil, err
+	}
+	from, through := p.Start.UnixNano(), p.End.UnixNano()
+	var its []iter.EntryIterator
+	for _, s := range q.streams {
+		if !selects(expr.Matchers(), s.labels) {
+			continue
+		}
+		sp := pipeline.ForStream(s.labels)
+		byLabels := map[string]*logproto.Stream{}
+		var order []string
+		for _, e := range s.entries {
+			if e.TS < from || e.TS >= through {
+				continue
+			}
+			metadata := labels.EmptyLabels()
+			if len(e.Metadata) > 0 {
+				metadata = labels.FromMap(e.Metadata)
+			}
+			line, lbs, ok := sp.ProcessString(e.TS, e.Line, metadata)
+			if !ok {
+				continue
+			}
+			key := lbs.String()
+			st := byLabels[key]
+			if st == nil {
+				st = &logproto.Stream{Labels: key, Hash: lbs.Hash()}
+				byLabels[key] = st
+				order = append(order, key)
+			}
+			st.Entries = append(st.Entries, logproto.Entry{
+				Timestamp:          time.Unix(0, e.TS),
+				Line:               line,
+				StructuredMetadata: logproto.FromLabelsToLabelAdapters(lbs.StructuredMetadata()),
+				Parsed:             logproto.FromLabelsToLabelAdapters(lbs.Parsed()),
+			})
+		}
+		for _, k := range order {
+			st := byLabels[k]
+			if p.Direction == logproto.BACKWARD {
+				slices.Reverse(st.Entries)
+			}
+			its = append(its, iter.NewStreamIterator(*st))
+		}
+	}
+	return iter.NewSortEntryIterator(its, p.Direction), nil
 }
 
 // SelectSamples extracts the samples of every selected stream's entries in [start, end] with the query's sample

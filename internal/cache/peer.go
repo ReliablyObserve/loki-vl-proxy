@@ -30,6 +30,9 @@ import (
 var lookupHost = net.LookupHost
 var lookupSRV = net.LookupSRV
 
+// lookupHostContext resolves a peer's name for the fleet flight's source check; Close cancels it.
+var lookupHostContext = net.DefaultResolver.LookupHost
+
 const (
 	maxPeerResponseBytes    int64 = 32 << 20
 	maxPeerDecodedBodyBytes int64 = 32 << 20
@@ -77,6 +80,10 @@ type PeerCache struct {
 	peerAZs      sync.Map // string → string: peer addr → availability zone
 	peers        []string
 	peerHosts    map[string]struct{}
+	peerAddrs    map[string]struct{} // addresses the peers' host names resolve to (peerSource)
+	resolving    atomic.Bool
+	resolveAddrs bool
+	lookupHost   func(ctx context.Context, host string) ([]string, error)
 	client       *http.Client
 	log          *slog.Logger
 	done         chan struct{}
@@ -143,6 +150,9 @@ type PeerCache struct {
 	pushQueue     chan pushJob
 	pushQueued    atomic.Int64 // bytes waiting in pushQueue
 	pushers       atomic.Int32 // push workers running
+	// pushPending counts the pushes queued or being sent (a buffered push is counted by the push buffer instead), so
+	// a fleet can tell when every write it made has landed or gone to the buffer (PushesPending).
+	pushPending atomic.Int64
 	// Pushes a peer could not take wait in pushBuf (peer_push_buffer.go):
 	// PushBuffered counts them by reason, PushCoalesced the ones that
 	// replaced or lost to a value of the same key, PushReplayed the ones
@@ -197,8 +207,13 @@ type inflightEntry struct {
 
 // PeerConfig configures the distributed peer cache.
 type PeerConfig struct {
-	SelfAddr                 string        // this instance's address (ip:port)
-	SelfAZ                   string        // this instance's availability zone (e.g. "us-east-1a"); prefer same-AZ peers when set
+	SelfAddr string // this instance's address (ip:port)
+	SelfAZ   string // this instance's availability zone (e.g. "us-east-1a"); prefer same-AZ peers when set
+	// ResolvePeerAddrs resolves the peers listed by name to the addresses HasPeerSource accepts (the fleet flight's
+	// source check); off, no lookup runs.
+	ResolvePeerAddrs bool
+	// LookupHost resolves a peer's name for ResolvePeerAddrs; nil uses the system resolver (tests inject one).
+	LookupHost               func(ctx context.Context, host string) ([]string, error)
 	DiscoveryType            string        // "dns", "srv", "http", "static", or "" (disabled)
 	DNSName                  string        // headless service DNS name (for "dns" mode)
 	SRVName                  string        // full SRV name e.g. "_loki-vl-proxy._tcp.ns.svc.cluster.local" (for "srv" mode)
@@ -309,9 +324,11 @@ func NewPeerCache(cfg PeerConfig) *PeerCache {
 	}
 
 	pc := &PeerCache{
-		selfAddr: cfg.SelfAddr,
-		selfAZ:   strings.TrimSpace(cfg.SelfAZ),
-		ring:     newHashRing(150),
+		selfAddr:     cfg.SelfAddr,
+		resolveAddrs: cfg.ResolvePeerAddrs,
+		lookupHost:   cfg.LookupHost,
+		selfAZ:       strings.TrimSpace(cfg.SelfAZ),
+		ring:         newHashRing(150),
 		client: &http.Client{
 			Timeout: cfg.Timeout,
 			Transport: &http.Transport{
@@ -832,7 +849,11 @@ type pushJob struct {
 // queued (false: the queue was full).
 func (pc *PeerCache) enqueuePush(job pushJob) bool {
 	if pc.pushQueue == nil { // a PeerCache not built by NewPeerCache
-		go pc.pushToOwner(job.addr, job.key, job.value, job.ttl)
+		pc.pushPending.Add(1)
+		go func() {
+			defer pc.pushPending.Add(-1)
+			pc.pushToOwner(job.addr, job.key, job.value, job.ttl)
+		}()
 		return true
 	}
 	size := int64(len(job.value))
@@ -841,9 +862,11 @@ func (pc *PeerCache) enqueuePush(job pushJob) bool {
 		pc.queueFull(job)
 		return false
 	}
+	pc.pushPending.Add(1) // before the send: a worker may take the job at once
 	select {
 	case pc.pushQueue <- job:
 	default:
+		pc.pushPending.Add(-1)
 		pc.pushQueued.Add(-size)
 		pc.queueFull(job)
 		return false
@@ -871,6 +894,7 @@ func (pc *PeerCache) pushWorker() {
 		case job := <-pc.pushQueue:
 			pc.pushQueued.Add(-int64(len(job.value)))
 			pc.sendJob(job)
+			pc.pushPending.Add(-1)
 			continue
 		default:
 		}
@@ -917,6 +941,15 @@ func (pc *PeerCache) sendJob(job pushJob) {
 	case pushRetry:
 		pc.bufferPush(job.addr, job, bufferedPushFailed)
 	}
+}
+
+// PushesPending is the number of pushes queued or being sent to peers, replayed ones included; a push waiting in the
+// push buffer is counted there (push_buffer_entries), not here.
+func (pc *PeerCache) PushesPending() int64 {
+	if pc == nil {
+		return 0
+	}
+	return pc.pushPending.Load()
 }
 
 // WriteThroughMinTTL returns the minimum TTL a write needs to be pushed to its
@@ -1783,6 +1816,22 @@ func (pc *PeerCache) HasPeerHost(host string) bool {
 	return ok
 }
 
+// HasPeerSource reports whether host (without port) is a peer's address: a listed address, or an address a listed
+// name resolved to at the last discovery round. A peer added since may be refused until the next round. Used by the
+// fleet flight route (the legacy allowlist reads HasPeerHost).
+func (pc *PeerCache) HasPeerSource(host string) bool {
+	if pc == nil {
+		return false
+	}
+	pc.mu.RLock()
+	defer pc.mu.RUnlock()
+	if _, ok := pc.peerHosts[host]; ok {
+		return true
+	}
+	_, ok := pc.peerAddrs[host]
+	return ok
+}
+
 // WriteThroughEnabled reports whether owner write-through is active.
 func (pc *PeerCache) WriteThroughEnabled() bool {
 	return pc != nil && pc.writeThrough
@@ -1864,6 +1913,7 @@ func (pc *PeerCache) Stats() map[string]interface{} {
 		"push_buffer_dropped": reasonCounts(pc.PushBufferDropped[:], droppedReasonNames[:]),
 		"push_buffer_entries": bufferedEntries,
 		"push_buffer_bytes":   bufferedBytes,
+		"push_pending":        pc.pushPending.Load(),
 		"replication_factor":  pc.replication,
 		"ra_hot_requests":     pc.RAHotReq.Load(),
 		"ra_hot_errors":       pc.RAHotErr.Load(),
@@ -1953,6 +2003,60 @@ func (pc *PeerCache) setPeers(peers []string) {
 		pc.ring.add(p)
 	}
 	pc.log.Info("peer cache updated", "peers", len(peers), "self", pc.selfAddr)
+	if pc.resolveAddrs {
+		go pc.resolvePeerAddrs(peers)
+	}
+}
+
+const peerResolveTimeout = 5 * time.Second
+
+// resolvePeerAddrs looks up the addresses of the peers listed by name (a static, SRV or HTTP list names hosts; DNS
+// discovery lists addresses), off the discovery round: a name that does not resolve costs a lookup timeout, and the
+// source check of the fleet flight route reads the result through HasPeerSource. One lookup round runs at a time.
+func (pc *PeerCache) resolvePeerAddrs(peers []string) {
+	if !pc.resolving.CompareAndSwap(false, true) {
+		return
+	}
+	defer pc.resolving.Store(false)
+	// Close ends a lookup in flight; a lookup that hangs ends by itself.
+	ctx, cancel := context.WithTimeout(context.Background(), peerResolveTimeout)
+	defer cancel()
+	go func() {
+		select {
+		case <-pc.done:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+	addrs := map[string]struct{}{}
+	for _, p := range peers {
+		host, _, err := net.SplitHostPort(p)
+		if err != nil {
+			host = p
+		}
+		if net.ParseIP(host) != nil {
+			continue
+		}
+		select {
+		case <-pc.done:
+			return
+		default:
+		}
+		lookup := pc.lookupHost
+		if lookup == nil {
+			lookup = lookupHostContext
+		}
+		ips, err := lookup(ctx, host)
+		if err != nil {
+			continue
+		}
+		for _, ip := range ips {
+			addrs[ip] = struct{}{}
+		}
+	}
+	pc.mu.Lock()
+	pc.peerAddrs = addrs
+	pc.mu.Unlock()
 }
 
 func classifyPeerFetchError(err error) string {

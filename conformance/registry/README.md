@@ -41,7 +41,9 @@ a quoted string. `python3 scripts/ci/check_conformance.py` runs the check
 expressions on the same files). `conformance/reports/census.md` and
 `generated/census.json` count every case x mode cell, shape, page and Playwright spec; they
 are regenerated with `python3 conformance/scripts/census.py`, and
-`census.py --diff OLD.json NEW.json` lists the cells one census lacks.
+`census.py --diff OLD.json NEW.json` lists the cells one census lacks. Pull requests do not
+commit them: the regenerate bot writes them on main after each merge
+(`scripts/ci/generated_files.py`).
 
 ## Evidence for a Loki claim
 

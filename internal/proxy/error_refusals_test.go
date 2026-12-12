@@ -74,7 +74,7 @@ const (
 // rejects it with a position only the parser has, and Loki's fixed 500 where
 // Loki accepts a query the proxy cannot serve yet. No answer carries the
 // translator's or the proxy's own wording.
-// conformance: semantics/error-layer-internal-go-text, semantics/unknown-pipeline-stage-error-text, semantics/vector-aggregation-over-scalar-rejected, semantics/translator-reads-only-space-between-tokens, semantics/quantile-over-time-parameter-required, semantics/offset-different-per-range-vector, semantics/zero-range-metric, semantics/parse-error-text-parity
+// conformance: semantics/error-layer-internal-go-text, semantics/unknown-pipeline-stage-error-text, semantics/vector-aggregation-over-scalar-rejected, semantics/translator-reads-only-space-between-tokens, semantics/quantile-over-time-parameter-required, semantics/zero-range-metric, semantics/parse-error-text-parity
 func TestQueryRefusalAnswersAreLokisNotTheTranslators(t *testing.T) {
 	addr := newLokiErrorReplayProxy(t)
 	const textPlain = "text/plain; charset=utf-8"
@@ -90,10 +90,6 @@ func TestQueryRefusalAnswersAreLokisNotTheTranslators(t *testing.T) {
 		{"vector aggregation over a literal, instant", "query", `sum(1)`, 500, lokiInternalText},
 		{"vector aggregation over vector()", "query_range", `sum(vector(1))`, 500, lokiInternalText},
 		{"count over a float literal", "query_range", `count(1.5) by ()`, 500, lokiInternalText},
-		{"distinct offsets", "query_range", `rate({a="b"}[5m] offset 1h) / rate({a="b"}[5m] offset 2h)`, 500, lokiInternalText},
-		{"distinct offsets, instant", "query", `rate({a="b"}[5m] offset 1h) / rate({a="b"}[5m] offset 2h)`, 500, lokiInternalText},
-		{"mixed offsets under topk", "query_range", `topk(1, rate({a="b"}[5m] offset 1h) + rate({a="b"}[5m]))`, 500, lokiInternalText},
-		{"mixed offsets under topk, instant", "query", `topk(1, rate({a="b"}[5m] offset 1h) + rate({a="b"}[5m]))`, 500, lokiInternalText},
 		// Loki rejects these with a message the proxy builds from typed facts.
 		{"quantile without its parameter", "query_range", `quantile_over_time({a="b"} | unwrap c [5m])`, 400, lokiQuantileParameter},
 		{"quantile without its parameter, instant", "query", `quantile_over_time({a="b"} | unwrap c [5m])`, 400, lokiQuantileParameter},

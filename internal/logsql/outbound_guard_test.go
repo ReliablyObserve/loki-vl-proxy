@@ -19,9 +19,9 @@ func TestGuardReservedFieldCase(t *testing.T) {
 		`app:="a" -"_STREAM":="x"`:                 `app:="a" | copy _STREAM as __lxrf_STREAM | filter -__lxrf_STREAM:="x" | delete __lxrf_STREAM`,
 		`app:="a" ("_TIME":="x" or b:="y") c:="z"`: `app:="a" c:="z" | copy _TIME as __lxrf_TIME | filter __lxrf_TIME:="x" OR b:="y" | delete __lxrf_TIME`,
 		`app:="a" "_TIME":="x" "_Time":>1`:         `app:="a" | copy _TIME as __lxrf_TIME, _Time as __lxrf_Time | filter __lxrf_TIME:="x" __lxrf_Time:>1 | delete __lxrf_TIME, __lxrf_Time`,
-		`app:="a" | unpack_logfmt | filter "_TIME":~"^[0-9]+$" | copy "_TIME" as __lvp_n | math __lvp_n as __lvp_v | stats sum(__lvp_v)`: `app:="a" | unpack_logfmt | copy _TIME as __lxrf_TIME | filter __lxrf_TIME:~"^[0-9]+$" | delete __lxrf_TIME | copy "_TIME" as __lvp_n | math __lvp_n as __lvp_v | stats sum(__lvp_v)`,
-		`app:="a" | format if ("_Stream":*) "<_Stream>" as x skip_empty_results`:                                                         `app:="a" | copy _Stream as __lxrf_Stream | format if (__lxrf_Stream:*) "<_Stream>" as x skip_empty_results | delete __lxrf_Stream`,
-		`app:="a" | stats count() if ("_TIME":=x) as c`:                                                                                  `app:="a" | copy _TIME as __lxrf_TIME | stats count() if (__lxrf_TIME:="x") as c`,
+		`app:="a" | unpack_logfmt | filter "_TIME":~"^[0-9]+$" | copy "_TIME" as __lvp_n | math __lvp_n + 0 as __lvp_v | stats sum(__lvp_v)`: `app:="a" | unpack_logfmt | copy _TIME as __lxrf_TIME | filter __lxrf_TIME:~"^[0-9]+$" | delete __lxrf_TIME | copy "_TIME" as __lvp_n | math __lvp_n + 0 as __lvp_v | stats sum(__lvp_v)`,
+		`app:="a" | format if ("_Stream":*) "<_Stream>" as x skip_empty_results`:                                                             `app:="a" | copy _Stream as __lxrf_Stream | format if (__lxrf_Stream:*) "<_Stream>" as x skip_empty_results | delete __lxrf_Stream`,
+		`app:="a" | stats count() if ("_TIME":=x) as c`:                                                                                      `app:="a" | copy _TIME as __lxrf_TIME | stats count() if (__lxrf_TIME:="x") as c`,
 	} {
 		got := GuardReservedFieldCase(in)
 		if got != want {
@@ -123,7 +123,7 @@ func BenchmarkGuardReservedFieldCasePlain(b *testing.B) {
 
 // The guard on a query it rewrites: a parse, the rewrite and a print.
 func BenchmarkGuardReservedFieldCaseRewrite(b *testing.B) {
-	q := `app:="a" | unpack_logfmt | filter "_TIME":~"^[0-9]+$" | copy "_TIME" as __lvp_n | math __lvp_n as __lvp_v | stats sum(__lvp_v)`
+	q := `app:="a" | unpack_logfmt | filter "_TIME":~"^[0-9]+$" | copy "_TIME" as __lvp_n | math __lvp_n + 0 as __lvp_v | stats sum(__lvp_v)`
 	b.ReportAllocs()
 	for i := 0; i < b.N; i++ {
 		_ = GuardReservedFieldCase(q)

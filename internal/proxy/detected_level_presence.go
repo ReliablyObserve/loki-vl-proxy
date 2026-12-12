@@ -243,7 +243,8 @@ func (p *Proxy) pruneLevelChain(ctx context.Context, path string, params url.Val
 	// One chain only: its base is the probe's, and a second chain (a query of
 	// several segments) may sit on a different one. The read of the streams
 	// without a level label (levelLessRead) is narrowed on the instant stats
-	// route too, and its witness rides every stats pipe.
+	// route too, and its witness rides every stats pipe, as it does on the read
+	// that picks min's or max's text (extremePickRead).
 	at := strings.Index(query, chain)
 	levelLess := levelLessRead(ctx)
 	statsPath := path == "/select/logsql/stats_query_range" || levelLess && path == "/select/logsql/stats_query"
@@ -269,7 +270,7 @@ func (p *Proxy) pruneLevelChain(ctx context.Context, path string, params url.Val
 	witness := levelWitnessPipes(mask)
 	if witness != "" {
 		grouped, ok := withWitnessGroup(rest)
-		if !ok && levelLess {
+		if !ok && (levelLess || extremePickRead(ctx)) {
 			grouped, ok = logsql.WithGroupKeyInEveryStats(rest, levelWitnessField)
 		}
 		if !ok {

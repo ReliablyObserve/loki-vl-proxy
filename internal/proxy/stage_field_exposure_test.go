@@ -189,9 +189,10 @@ func stageRows(t *testing.T, p *Proxy, query string, categorize bool) []stageRow
 	q := url.Values{}
 	q.Set("query", query)
 	// One window of the windowed path (15m split interval), so each row is
-	// fetched once.
-	q.Set("start", "1790871720000000000")
-	q.Set("end", "1790872320000000000")
+	// fetched once: 17:21:00 to 17:31:00, holding the rows' times (17:21:10 to
+	// 17:21:15), as Loki and VictoriaLogs answer only entries of [start, end).
+	q.Set("start", "1790875260000000000")
+	q.Set("end", "1790875860000000000")
 	q.Set("limit", "10")
 	req := httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range?"+q.Encode(), nil)
 	if categorize {
@@ -373,6 +374,78 @@ func TestLogQuery_LabelFilterOnLineFieldLikeLoki(t *testing.T) {
 				if got := len(stageRows(t, p, query, categorize)); got != want {
 					t.Errorf("%s %s (categorize-labels %v): %d rows, want %d", path, query, categorize, got, want)
 				}
+			}
+		}
+	}
+}
+
+// TestLogQuery_LabelFilterOnStoredFieldWithDeclaration: with
+// -structured-metadata-series-identity the operator declares that every stored
+// field beside the stream fields is the row's structured metadata, which Loki
+// reads before any parser (rows reach VictoriaLogs with the line stored as
+// sent, nothing parsed the line into fields at ingest). A label filter before a
+// parser then reads the stored field VictoriaLogs matched: no row is dropped
+// for a key of the JSON line, and such a field is structured metadata until a
+// parser exposes the key, after which it is the parsed label as before.
+//
+// conformance: profiles/stored-fields-structured-metadata, profiles/label-filter-on-line-field, loki_api_v1_query_range
+func TestLogQuery_LabelFilterOnStoredFieldWithDeclaration(t *testing.T) {
+	backend := &stageFieldsBackend{}
+	srv := httptest.NewServer(backend)
+	defer srv.Close()
+	for _, path := range []string{"buffered", "streamed", "windowed"} {
+		p := lineFieldsProxy(t, srv.URL, path)
+		p.structuredMetadataSeries = true
+		// VictoriaLogs evaluated every filter on the stored field (the test
+		// backend returns the row as matched); the proxy drops none of them.
+		for _, query := range []string{
+			`{app="gen"} | user="u1"`,
+			`{app="gen"} | user=~"u.*"`,
+			`{app="gen"} | status > 100`,
+			`{app="gen"} | svc_name="api"`,
+			`{app="gen"} | user="u1" | json`,
+			`{app="gen"} | json user | status="200"`,
+			`{app="gen"} | json | user="u1"`,
+			`{app="gen"} | user!="u1"`,
+			`{app="gen"} | k8s_pod_name="pod-1"`,
+			`{app="lf"} | user="u1"`,
+			`{app="lf"} | logfmt user | status="200"`,
+		} {
+			for _, categorize := range []bool{true, false} {
+				if got := len(stageRows(t, p, query, categorize)); got != 1 {
+					t.Errorf("%s %s (categorize-labels %v): %d rows, want 1", path, query, categorize, got)
+				}
+			}
+		}
+		// A request longer than the split interval (15m here) takes the
+		// windowed path's own shape (newLogQueryShape), which carries the
+		// declaration too; the test backend answers the row in every window.
+		if path == "windowed" {
+			q := url.Values{}
+			q.Set("query", `{app="gen"} | user="u1"`)
+			q.Set("start", "1790870000000000000")
+			q.Set("end", "1790872320000000000")
+			q.Set("limit", "10")
+			req := httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range?"+q.Encode(), nil)
+			w := httptest.NewRecorder()
+			p.handleQueryRange(w, req)
+			if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"login ok`) {
+				t.Errorf("windowed, three windows: status %d, body %s", w.Code, w.Body.String()[:min(200, len(w.Body.String()))])
+			}
+		}
+		// Before a parser the stored fields are structured metadata, a parser
+		// still exposes the line's keys as parsed labels.
+		for query, want := range map[string]stageRow{
+			`{app="gen"} | user="u1"`:        {sm: []string{"k8s_pod_name", "msg", "status", "svc_name", "trace_id", "user"}, parsed: []string{}},
+			`{app="gen"} | json | user="u1"`: {sm: []string{"k8s_pod_name", "trace_id"}, parsed: []string{"msg", "status", "svc_name", "user"}},
+			`{app="gen"} | json user`:        {sm: []string{"k8s_pod_name", "msg", "status", "svc_name", "trace_id"}, parsed: []string{"user"}},
+		} {
+			rows := stageRows(t, p, query, true)
+			if len(rows) != 1 {
+				t.Fatalf("%s %s: %d rows, want 1", path, query, len(rows))
+			}
+			if !reflect.DeepEqual(rows[0].sm, want.sm) || !reflect.DeepEqual(rows[0].parsed, want.parsed) {
+				t.Errorf("%s %s: structured metadata %v parsed %v, want %v and %v", path, query, rows[0].sm, rows[0].parsed, want.sm, want.parsed)
 			}
 		}
 	}
@@ -701,13 +774,17 @@ func TestLogfmtLineHasKey(t *testing.T) {
 // start/end bounds (inclusive), the requested sort direction and the limit
 // are applied; filters are not. It counts the requests.
 type pagedRowsBackend struct {
-	rows     []string // NDJSON rows, oldest first
-	requests atomic.Int64
+	rows       []string // NDJSON rows, oldest first
+	requests   atomic.Int64
+	firstLimit atomic.Int64 // the limit of the first request since requests was reset
 }
 
 func (b *pagedRowsBackend) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	_ = r.ParseForm()
-	b.requests.Add(1)
+	limit, _ := strconv.Atoi(r.Form.Get("limit"))
+	if b.requests.Add(1) == 1 {
+		b.firstLimit.Store(int64(limit))
+	}
 	bound := func(v string, def time.Time) time.Time {
 		if v == "" {
 			return def
@@ -722,7 +799,6 @@ func (b *pagedRowsBackend) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	start := bound(r.Form.Get("start"), time.Unix(0, 0))
 	end := bound(r.Form.Get("end"), time.Unix(1<<40, 0))
-	limit, _ := strconv.Atoi(r.Form.Get("limit"))
 	var picked []string
 	for _, row := range b.rows {
 		var v struct {
@@ -829,7 +905,9 @@ func TestLogQuery_LabelFilterOnLineFieldFillsLimit(t *testing.T) {
 // further pages a filtered log page reads; 0 reads none, so the page keeps
 // only the rows the first page held. The three newest rows are JSON lines
 // the filter drops; a further page holds the rows read at its boundary plus
-// the limit, so two further pages reach the newest plain line.
+// the limit, so two further pages reach the newest plain line. A filter on
+// user takes no page up front (filtersHiddenStoredLevel): the first read asks
+// for the request's limit.
 //
 // conformance: profiles/label-filter-on-line-field
 func TestLabelFilterRefillMaxPages(t *testing.T) {
@@ -847,14 +925,16 @@ func TestLabelFilterRefillMaxPages(t *testing.T) {
 	srv := httptest.NewServer(backend)
 	defer srv.Close()
 	for _, tc := range []struct {
-		pages    int
-		want     string
-		requests int64
+		pages      int
+		want       string
+		requests   int64
+		firstLimit int64
 	}{
-		{0, "[]", 1},
-		{1, "[]", 2},
-		{2, "[plain line 2]", 3},
-		{-1, "[]", 1}, // a negative value reads no further page, like 0
+		{0, "[]", 1, 1},
+		{1, "[]", 2, 1},
+		{2, "[plain line 2]", 3, 1},
+		{8, "[plain line 2]", 3, 1},
+		{-1, "[]", 1, 1}, // a negative value reads no further page, like 0
 	} {
 		p, err := New(Config{BackendURL: srv.URL, Cache: cache.NewDisabled(), LogLevel: "error", EmitStructuredMetadata: true,
 			LabelStyle: LabelStyleUnderscores, MetadataFieldMode: MetadataFieldModeTranslated, LabelFilterRefillMaxPages: tc.pages})
@@ -885,8 +965,9 @@ func TestLabelFilterRefillMaxPages(t *testing.T) {
 				lines = append(lines, v[1])
 			}
 		}
-		if got := fmt.Sprint(lines); got != tc.want || backend.requests.Load() != tc.requests {
-			t.Errorf("pages %d: lines %s after %d requests, want %s after %d", tc.pages, got, backend.requests.Load(), tc.want, tc.requests)
+		if got := fmt.Sprint(lines); got != tc.want || backend.requests.Load() != tc.requests || backend.firstLimit.Load() != tc.firstLimit {
+			t.Errorf("pages %d: lines %s after %d requests (first limit %d), want %s after %d (first limit %d)", tc.pages, got,
+				backend.requests.Load(), backend.firstLimit.Load(), tc.want, tc.requests, tc.firstLimit)
 		}
 	}
 }

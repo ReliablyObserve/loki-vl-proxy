@@ -21,7 +21,7 @@ import (
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/lower"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/testutil/blankspace"
-	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translator"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translate"
 )
 
 // logStageFlipCandidates are the stage families of log queries the tests serve from the lowering on a proxy of their
@@ -63,7 +63,7 @@ func newLoweringProfileProxy(t testing.TB, name string, config func(*Config), ve
 func logLoweringProfile(ctx context.Context, p *Proxy, normalized string, keepLine bool) lower.Profile {
 	caps := p.logsqlCapabilities()
 	caps.NoDetectedLevelBodyScan = !p.detectedLevelBodyScan
-	return p.loweringProfile(translator.WithStreamLabels(p.labelTranslator.ToVL, p.plainStreamLabelNames(ctx, normalized)), p.streamFieldsMap, caps, keepLine)
+	return p.loweringProfile(translate.WithStreamLabels(p.labelTranslator.ToVL, p.plainStreamLabelNames(ctx, normalized)), p.streamFieldsMap, caps, keepLine)
 }
 
 // Every log query of the plan corpus is translated to the same text, through the request's own translation
@@ -115,6 +115,12 @@ func TestQueryPlanLowering_LogCorpusTextParity(t *testing.T) {
 					// A filter after a parser on a label read from a stored field spelled with dots: the plan reads the
 					// stored field or the parsed key (semantics/otel-name-label-filter-after-parser, held to Loki by
 					// TestOTelParsedLabelFilterMatchesLoki), the translator the stored field alone.
+					continue
+				}
+				if plan := resolvedPlan(q); plan != nil && writesStoredSpellings(on, plan) {
+					// A filter on an underscore name reads its other stored spellings
+					// (semantics/underscore-label-filter-on-stored-dotted-field, held to Loki by
+					// TestStoredSpellingFilterMatchesLoki).
 					continue
 				}
 				got, gotErr := on.translateLogResponseQuery(ctx, q)
@@ -326,7 +332,7 @@ func logFlipGateHolds(on, off *Proxy, q string) string {
 	// So is a filter after a parser on a label read from a stored field spelled with dots
 	// (semantics/otel-name-label-filter-after-parser).
 	if plan := resolvedPlan(q); plan != nil && (lower.WritesNumericEquality(plan) || lower.WritesKeepBlank(plan) || lower.WritesLevelAfterStage(plan) ||
-		writesStoredDottedLabel(on, plan)) {
+		writesStoredDottedLabel(on, plan) || writesStoredSpellings(on, plan)) {
 		return ""
 	}
 	reads := spelledAsTranslatorReads(q)
@@ -606,4 +612,11 @@ func writesStoredDottedLabel(p *Proxy, plan *queryplan.Plan) bool {
 		return false
 	}
 	return lower.WritesStoredDottedLabel(plan, lower.Profile{Label: p.labelTranslator.ToVL})
+}
+
+// writesStoredSpellings is lower.WritesStoredSpellings under the label style that reads them.
+func writesStoredSpellings(p *Proxy, plan *queryplan.Plan) bool {
+	lt := p.labelTranslator
+	return lt != nil && lt.style == LabelStyleUnderscores &&
+		lower.WritesStoredSpellings(plan, lower.Profile{Label: lt.ToVL, StoredSpellings: true})
 }

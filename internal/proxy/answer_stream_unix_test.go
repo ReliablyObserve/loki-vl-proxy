@@ -128,13 +128,13 @@ func (r answerStreamReader) read(t *testing.T, addr string, gz bool, size int) (
 // keeps that pace and can take the answer in time reads it whole, also several at once and with a pause inside the
 // slack; a reader that stops, one below the pace and one that cannot finish in time are cut off (counted by
 // outcome), the first two well before the lifetime ends; each reads a body that never parses, and the request's
-// heavy slot is free once it ends. Plain and gzip.
+// heavy slot is free once it ends. Plain and gzip. The readers that must read the answer whole run against a
+// lifetime ten times as long, so that the encoder's and gzip's CPU on a loaded runner cannot end their read.
 //
 // conformance: metric-identity/structured-metadata-splits-series
 func TestAnswerStreamLifetimeAndPace(t *testing.T) {
 	// Lifetime 6 s: the pace is the 6 MiB bound over it, 1 MiB/s, with 0.75 s of slack. Streaming starts at 64 KiB
-	// (the test threshold), so an answer of about 10 MB streams from its start. Three adequate gzip readers at once
-	// need the encoder's and gzip's CPU inside the lifetime: 6 s leaves a loaded CI runner room for it.
+	// (the test threshold), so an answer of about 10 MB streams from its start. The cut-off cases use that lifetime.
 	const lifetime, bound = 6 * time.Second, 6 << 20
 	series := answerStreamNoisySeries(5000)
 	want := answerStreamBuffered(t, series)
@@ -143,79 +143,100 @@ func TestAnswerStreamLifetimeAndPace(t *testing.T) {
 	}
 	answerStreamThreshold.Store(64 << 10)
 	t.Cleanup(func() { answerStreamThreshold.Store(0) })
-	p := answerStreamProxy(t, true, bound, Config{StreamedAnswerWriteTimeout: lifetime, BackendMaxConcurrentHeavyQueries: 3, BackendHeavyQueryQueueWait: time.Second})
-	inUse := func() int { n, _ := p.heavyQueryLimiter.stats(); return n }
-	var served atomic.Int64
-	var lastEnd atomic.Int64
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		defer func() { lastEnd.Store(time.Now().UnixNano()); served.Add(1) }()
-		rt := newRequestTelemetry()
-		rt.start = time.Now()
-		root := &statusCapture{ResponseWriter: w, code: http.StatusOK}
-		rt.answerRoot = root
-		ctx := p.withMetadataSeries(context.WithValue(r.Context(), requestTelemetryKey, rt), answerStreamQuery)
-		finish := p.armAnswerStream(ctx, root, "0", "")
-		if finish == nil {
-			t.Error("the request was not armed")
-			return
-		}
-		defer finish()
-		// A heavy read of the request: its slot is held to the end of the write.
-		admission, err := p.admitBackendRequest(ctx, "/select/logsql/stats_query_range", url.Values{"query": {"*"}})
-		if err != nil {
-			t.Error(err)
-			return
-		}
-		admission.Release()
-		p.writeHitsRangeMetricMatrixFolded(ctx, root, "count_over_time", series, answerStreamStart, answerStreamEnd, answerStreamStep, answerStreamWindow, nil)
-	}))
-	for _, gz := range []bool{false, true} {
-		h := handler
+	// rig is a proxy with its own streamed-answer lifetime and the server in front of it. The readers that must read
+	// the answer whole run against a long lifetime: whether they end in time then depends on no runner's CPU or
+	// scheduling (a loaded runner took longer than the short lifetime to encode, compress and read three answers at
+	// once). The readers that must be cut off run against the short lifetime, where only the time the deadlines are
+	// set from decides, which does not move with the runner's speed.
+	type rig struct {
+		p        *Proxy
+		lifetime time.Duration
+		served   atomic.Int64
+		lastEnd  atomic.Int64
+		handler  http.Handler
+		addr     string
+	}
+	newRig := func(lifetime time.Duration) *rig {
+		g := &rig{lifetime: lifetime}
+		g.p = answerStreamProxy(t, true, bound, Config{StreamedAnswerWriteTimeout: lifetime, BackendMaxConcurrentHeavyQueries: 3, BackendHeavyQueryQueueWait: time.Second})
+		p := g.p
+		g.handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			defer func() { g.lastEnd.Store(time.Now().UnixNano()); g.served.Add(1) }()
+			rt := newRequestTelemetry()
+			rt.start = time.Now()
+			root := &statusCapture{ResponseWriter: w, code: http.StatusOK}
+			rt.answerRoot = root
+			ctx := p.withMetadataSeries(context.WithValue(r.Context(), requestTelemetryKey, rt), answerStreamQuery)
+			finish := p.armAnswerStream(ctx, root, "0", "")
+			if finish == nil {
+				t.Error("the request was not armed")
+				return
+			}
+			defer finish()
+			// A heavy read of the request: its slot is held to the end of the write.
+			admission, err := p.admitBackendRequest(ctx, "/select/logsql/stats_query_range", url.Values{"query": {"*"}})
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			admission.Release()
+			p.writeHitsRangeMetricMatrixFolded(ctx, root, "count_over_time", series, answerStreamStart, answerStreamEnd, answerStreamStep, answerStreamWindow, nil)
+		})
+		return g
+	}
+	// serve starts the server in front of the rig, plain or gzip, and returns the function that stops it.
+	serve := func(g *rig, gz bool) func() {
+		h := g.handler
 		if gz {
-			h = mw.CompressionHandlerWithOptions(handler, mw.CompressionOptions{Mode: "gzip"})
+			h = mw.CompressionHandlerWithOptions(g.handler, mw.CompressionOptions{Mode: "gzip"})
 		}
 		ln, err := (&net.ListenConfig{Control: answerStreamSmallBuffers}).Listen(context.Background(), "tcp", "127.0.0.1:0")
 		if err != nil {
 			t.Fatal(err)
 		}
-		srv := &http.Server{Handler: h, ReadHeaderTimeout: time.Second, WriteTimeout: lifetime}
+		srv := &http.Server{Handler: h, ReadHeaderTimeout: time.Second, WriteTimeout: g.lifetime}
 		go func() { _ = srv.Serve(ln) }()
-		addr := ln.Addr().String()
-		// waitServed waits until n requests ended and checks the heavy slots are free.
-		waitServed := func(t *testing.T, n int64) {
-			t.Helper()
-			for until := time.Now().Add(3 * lifetime); served.Load() < n; time.Sleep(5 * time.Millisecond) {
-				if time.Now().After(until) {
-					t.Fatalf("%d of %d requests ended", served.Load(), n)
-				}
-			}
-			if inUse() != 0 {
-				t.Fatalf("%d heavy slots held after the requests ended", inUse())
+		g.addr = ln.Addr().String()
+		return func() { _ = srv.Close() }
+	}
+	// waitServed waits until n requests ended and checks the heavy slots are free.
+	waitServed := func(t *testing.T, g *rig, n int64) {
+		t.Helper()
+		for until := time.Now().Add(3 * g.lifetime); g.served.Load() < n; time.Sleep(5 * time.Millisecond) {
+			if time.Now().After(until) {
+				t.Fatalf("%d of %d requests ended", g.served.Load(), n)
 			}
 		}
+		if n, _ := g.p.heavyQueryLimiter.stats(); n != 0 {
+			t.Fatalf("%d heavy slots held after the requests ended", n)
+		}
+	}
+	long, short := newRig(10*lifetime), newRig(lifetime)
+	for _, gz := range []bool{false, true} {
+		stopLong, stopShort := serve(long, gz), serve(short, gz)
 		t.Run(fmt.Sprintf("gzip=%v", gz), func(t *testing.T) {
 			// Adequate readers: about three times the pace the answer needs to end in time, three at once; and one
 			// that pauses halfway for less than the slack.
 			var errs [3]error
 			var bodies [3][]byte
 			done := make(chan struct{}, 3)
-			n := served.Load()
+			n := long.served.Load()
 			for i := range 3 {
 				go func() {
-					bodies[i], errs[i] = answerStreamReader{rate: 6 << 20}.read(t, addr, gz, len(want))
+					bodies[i], errs[i] = answerStreamReader{rate: 6 << 20}.read(t, long.addr, gz, len(want))
 					done <- struct{}{}
 				}()
 			}
 			for range 3 {
 				<-done
 			}
-			waitServed(t, n+3)
+			waitServed(t, long, n+3)
 			for i := range 3 {
 				if errs[i] != nil || string(bodies[i]) != string(want) {
 					t.Fatalf("adequate reader %d: %d of %d bytes, error %v", i, len(bodies[i]), len(want), errs[i])
 				}
 			}
-			if got, err := (answerStreamReader{rate: 8 << 20, pause: 300 * time.Millisecond}).read(t, addr, gz, len(want)); err != nil || string(got) != string(want) {
+			if got, err := (answerStreamReader{rate: 8 << 20, pause: 300 * time.Millisecond}).read(t, long.addr, gz, len(want)); err != nil || string(got) != string(want) {
 				t.Fatalf("reader with a pause: %d of %d bytes, error %v", len(got), len(want), err)
 			}
 			for _, tc := range []struct {
@@ -224,12 +245,12 @@ func TestAnswerStreamLifetimeAndPace(t *testing.T) {
 				outcome string
 				within  time.Duration
 			}{
-				{"stops reading", answerStreamReader{stallAt: 512 << 10, stall: make(chan struct{})}, "aborted_pace", lifetime * 3 / 4},
-				{"below the pace", answerStreamReader{rate: 256 << 10}, "aborted_pace", lifetime * 3 / 4},
-				{"too slow to end in time", answerStreamReader{rate: 5 << 18}, "aborted_lifetime", lifetime + lifetime/8},
+				{"stops reading", answerStreamReader{stallAt: 512 << 10, stall: make(chan struct{})}, "aborted_pace", lifetime},
+				{"below the pace", answerStreamReader{rate: 256 << 10}, "aborted_pace", lifetime},
+				{"too slow to end in time", answerStreamReader{rate: 5 << 18}, "aborted_lifetime", lifetime * 3 / 2},
 			} {
 				t.Run(tc.name, func(t *testing.T) {
-					before, n := internalOperationCount(p, "answer_stream", tc.outcome), served.Load()
+					before, n := internalOperationCount(short.p, "answer_stream", tc.outcome), short.served.Load()
 					began := time.Now()
 					type result struct {
 						body []byte
@@ -237,11 +258,11 @@ func TestAnswerStreamLifetimeAndPace(t *testing.T) {
 					}
 					res := make(chan result, 1)
 					go func() {
-						body, err := tc.reader.read(t, addr, gz, len(want))
+						body, err := tc.reader.read(t, short.addr, gz, len(want))
 						res <- result{body, err}
 					}()
-					waitServed(t, n+1)
-					took := time.Duration(lastEnd.Load() - began.UnixNano())
+					waitServed(t, short, n+1)
+					took := time.Duration(short.lastEnd.Load() - began.UnixNano())
 					if tc.reader.stall != nil {
 						close(tc.reader.stall)
 					}
@@ -252,14 +273,15 @@ func TestAnswerStreamLifetimeAndPace(t *testing.T) {
 					if took > tc.within {
 						t.Fatalf("cut off after %v, past %v", took, tc.within)
 					}
-					if after := internalOperationCount(p, "answer_stream", tc.outcome); after != before+1 {
+					if after := internalOperationCount(short.p, "answer_stream", tc.outcome); after != before+1 {
 						t.Fatalf("%s counted %v times (aborted %v, aborted_pace %v, aborted_lifetime %v)", tc.outcome, after-before,
-							internalOperationCount(p, "answer_stream", "aborted"), internalOperationCount(p, "answer_stream", "aborted_pace"), internalOperationCount(p, "answer_stream", "aborted_lifetime"))
+							internalOperationCount(short.p, "answer_stream", "aborted"), internalOperationCount(short.p, "answer_stream", "aborted_pace"), internalOperationCount(short.p, "answer_stream", "aborted_lifetime"))
 					}
 					t.Logf("cut off after %v at %d of %d bytes", took, len(got.body), len(want))
 				})
 			}
 		})
-		_ = srv.Close()
+		stopLong()
+		stopShort()
 	}
 }

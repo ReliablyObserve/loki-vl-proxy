@@ -275,7 +275,11 @@ func TestQueryRangeWindow_HeadReadsItsSplitWindow(t *testing.T) {
 // conformance: semantics/query-range-window-grid-pieces
 func TestQueryRangeWindow_GridPiecesMatchColdDifferential(t *testing.T) {
 	for seed := int64(1); seed <= 60; seed++ {
-		gridPiecesCheck(t, seed, uint8(seed%7), uint8(seed%5), uint8(seed%3), seed%2 == 0)
+		// A subtest per seed: its proxies shut down, its caches close and its clock moves back when the seed ends, so
+		// the test holds one seed's proxies at a time (all 60 seeds' took about 2.7 GB of heap).
+		t.Run(fmt.Sprintf("seed=%d", seed), func(t *testing.T) {
+			gridPiecesCheck(t, seed, uint8(seed%7), uint8(seed%5), uint8(seed%3), seed%2 == 0)
+		})
 	}
 }
 

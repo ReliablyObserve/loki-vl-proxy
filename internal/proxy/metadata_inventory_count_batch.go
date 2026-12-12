@@ -176,18 +176,24 @@ func (p *Proxy) countInventoryHoursOnce(ctx context.Context, query string, start
 	}
 	began := time.Now()
 	defer func() { p.observeInventoryPiece(ctx, inventoryPieceCount, time.Since(began)) }()
-	resp, err := p.vlGetInner(context.WithValue(ctx, inventoryCountKey{}, true), "/select/logsql/query", params)
+	var body []byte
+	var status int
+	err := p.budgetedInventoryCount(ctx, query, func(ctx context.Context) error {
+		resp, err := p.vlGetInner(context.WithValue(ctx, inventoryCountKey{}, true), "/select/logsql/query", params)
+		if err != nil {
+			return err
+		}
+		defer resp.Body.Close()
+		status = resp.StatusCode
+		// One line per hour: a 7-day run is 168 short lines.
+		body, err = readBodyLimited(resp.Body, 256<<10)
+		return err
+	})
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
-	// One line per hour: a 7-day run is 168 short lines.
-	body, err := readBodyLimited(resp.Body, 256<<10)
-	if err != nil {
-		return nil, err
-	}
-	if resp.StatusCode >= 400 {
-		return nil, fmt.Errorf("%w: status %d", errHourCountRefused, resp.StatusCode)
+	if status >= 400 {
+		return nil, fmt.Errorf("%w: status %d", errHourCountRefused, status)
 	}
 	hours := map[int64]int64{}
 	sc := bufio.NewScanner(bytes.NewReader(body))

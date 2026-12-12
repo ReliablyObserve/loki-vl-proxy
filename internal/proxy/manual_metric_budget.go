@@ -1240,6 +1240,12 @@ func bareParserRawSampleWeight(entry map[string]interface{}, spec bareParserMetr
 // evaluation and sample limits before allocating each point, rather than
 // building an arbitrarily large document and checking its serialized size.
 func buildBoundedBareParserMetric(ctx context.Context, series []bareParserMetricSeries, start, end, step int64, spec bareParserMetricCompatSpec, isRange bool) ([]byte, error) {
+	return buildBoundedBareParserMetricStream(ctx, series, start, end, step, spec, isRange, nil)
+}
+
+// buildBoundedBareParserMetricStream is buildBoundedBareParserMetric whose matrix past the buffered bound streams
+// (encodeBinarySeries): every limit is checked as the points are built, before the first byte.
+func buildBoundedBareParserMetricStream(ctx context.Context, series []bareParserMetricSeries, start, end, step int64, spec bareParserMetricCompatSpec, isRange bool, stream *answerStream) ([]byte, error) {
 	distance := time.Unix(0, end).Sub(time.Unix(0, start))
 	if step <= 0 || end < start || distance == time.Duration(math.MaxInt64) {
 		return nil, fmt.Errorf("invalid or excessive manual metric evaluation points")
@@ -1248,16 +1254,20 @@ func buildBoundedBareParserMetric(ctx context.Context, series []bareParserMetric
 		return nil, err
 	}
 	ctx = binaryEvaluationContext(ctx)
+	budget := binaryOutputBudget(ctx)
 	result := make(map[string]*binaryMatchedSeries, len(series))
 	for index, entry := range series {
-		if err := checkBinaryOutputLabels(ctx, entry.metric); err != nil {
+		if err := checkBinaryOutputLabels(ctx, entry.metric); err != nil { // checks cancellation too
 			return nil, err
 		}
 		out := &binaryMatchedSeries{labels: entry.metric}
 		left, right := 0, 0
-		for evaluation := start; evaluation <= end; {
-			if err := ctx.Err(); err != nil {
-				return nil, err
+		for evaluation, steps := start, 1; evaluation <= end; steps++ {
+			// A cancelled request stops within 1,024 steps; a check a step walked the request's context chain.
+			if steps&1023 == 0 {
+				if err := ctx.Err(); err != nil {
+					return nil, err
+				}
 			}
 			for right < len(entry.samples) && entry.samples[right].tsNanos <= evaluation {
 				right++
@@ -1266,11 +1276,11 @@ func buildBoundedBareParserMetric(ctx context.Context, series []bareParserMetric
 				left++
 			}
 			if right > left {
-				if err := checkBinaryOutputSample(ctx); err != nil {
+				if err := budget.takeOutputSample(); err != nil {
 					return nil, err
 				}
 				value := bareParserMetricWindowValue(spec.funcName, entry.samples[left:right], spec)
-				out.points = append(out.points, []any{lokiSampleSeconds(evaluation), strconv.FormatFloat(value, 'f', -1, 64)})
+				out.points = append(out.points, metricPoint{ts: lokiSampleSeconds(evaluation), v: value})
 			}
 			if end-evaluation < step {
 				break
@@ -1285,18 +1295,25 @@ func buildBoundedBareParserMetric(ctx context.Context, series []bareParserMetric
 	if isRange {
 		resultType = "matrix"
 	}
-	return encodeBinarySeriesContext(ctx, result, resultType, executionLimitsFrom(ctx).BufferedBackendBodyBytes)
+	return encodeBinarySeries(ctx, result, resultType, executionLimitsFrom(ctx).BufferedBackendBodyBytes, stream)
+}
+
+// rawEvaluatorAnswer reports a query whose answer the proxy evaluates from a parser's rows (the raw evaluator,
+// writeBoundedBareParserMetric, or the windows of its unwrap stats read): a range function of an unwrapped label at
+// the root of a parser, read with the Loki-compatible profile. Such an answer may stream past the buffered bound
+// (armAnswerStream).
+func (p *Proxy) rawEvaluatorAnswer(query string) bool {
+	if !p.lokiCompatibleProfile() {
+		return false
+	}
+	spec, ok := parseBareParserMetricCompatSpec(query)
+	return ok && spec.unwrapField != ""
 }
 
 func (p *Proxy) writeBoundedBareParserMetric(w http.ResponseWriter, r *http.Request, requestStart time.Time, query string, series []bareParserMetricSeries, start, end, step int64, spec bareParserMetricCompatSpec, isRange bool) {
-	body, err := buildBoundedBareParserMetric(r.Context(), series, start, end, step, spec, isRange)
-	status := http.StatusOK
-	if err != nil {
-		status = p.writeErr(w, r.Context(), err)
-	} else {
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write(body)
-	}
+	status, err := p.writeEvaluatedAnswer(r.Context(), w, func(stream *answerStream) ([]byte, error) {
+		return buildBoundedBareParserMetricStream(r.Context(), series, start, end, step, spec, isRange, stream)
+	})
 	endpoint := "query"
 	if isRange {
 		endpoint = "query_range"

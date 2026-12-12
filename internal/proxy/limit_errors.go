@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"context"
 	"errors"
 	"sync/atomic"
 	"time"
@@ -123,6 +124,21 @@ func newHeavyQueueFull(cause *heavyQueryQueueFullError) error {
 	}
 	return lokierr.QueueFullAt(flag, int64(cause.maxConcurrent), cause)
 }
+
+// heavyQueueClientDeadline is the answer to a heavy call whose client's own deadline ends before its queue wait while
+// every slot is busy: Loki's timeout answer (504), the answer the client got when the wait ran into its deadline,
+// given at once. It reads as the deadline (errors.Is context.DeadlineExceeded) as that answer did; the log line's
+// upstream_error names the heavy-query flags and the time the client had left.
+func heavyQueueClientDeadline(cause *heavyQueryQueueFullError) error {
+	return lokierr.Deadline(&heavyClientDeadlineError{queue: cause})
+}
+
+// heavyClientDeadlineError is the cause of heavyQueueClientDeadline: the queue's state for the log, the deadline for
+// errors.Is.
+type heavyClientDeadlineError struct{ queue *heavyQueryQueueFullError }
+
+func (e *heavyClientDeadlineError) Error() string { return e.queue.Error() }
+func (e *heavyClientDeadlineError) Unwrap() error { return context.DeadlineExceeded }
 
 // logGate lets one log line through per second. The zero value is ready.
 type logGate struct{ next atomic.Int64 }

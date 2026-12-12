@@ -45,6 +45,9 @@ type metricFront struct {
 	// (stream_field_names over the recent window, which holds no data of the fixture): runMetricHandler then
 	// answers the request as a proxy that knows them (warmStreamLabelNames).
 	streamNames []string
+	// fast (record mode) answers a request already recorded from the record, as a replay does, and forwards only a
+	// new one: the handler's races then run at the speed of a replay.
+	fast bool
 
 	mu       sync.Mutex
 	recorded map[string]metricVLAnswer
@@ -97,10 +100,18 @@ func (s *metricFront) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.mu.Unlock()
 	var a metricVLAnswer
 	if s.upstream != "" {
-		a = s.forward(r, body)
-		s.mu.Lock()
-		s.recorded[shortHash(key)] = a
-		s.mu.Unlock()
+		known := false
+		if s.fast {
+			s.mu.Lock()
+			a, known = s.recorded[shortHash(key)]
+			s.mu.Unlock()
+		}
+		if !known {
+			a = s.forward(r, body)
+			s.mu.Lock()
+			s.recorded[shortHash(key)] = a
+			s.mu.Unlock()
+		}
 	} else {
 		var ok bool
 		if a, ok = s.answers[shortHash(key)]; !ok {

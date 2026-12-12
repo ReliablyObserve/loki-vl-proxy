@@ -659,18 +659,28 @@ var siteWants = map[string]siteAnswer{
 			"{app=\"web\",instance=\"i2\",pod=\"p1\"} [][[1.70406726e+09 1]]",
 		},
 	},
+	// The aggregation over the call is answered over the call's own answer (serveAggregatedLabelReplace), as Loki
+	// answers it; before, the instant query was the log-query error and the range query had no series.
 	"without over label_replace/query": {
-		code:   400,
-		vl:     nil,
-		series: nil,
-		body:   "log queries are not supported as an instant query type, please change your query to a range query type",
+		code: 200,
+		vl: []string{
+			"stats_query edc2cf183c2c0832a94cb41c018958da8da8eb28636cdc39a3a3f4cd8a350a17/7938",
+		},
+		series: []string{
+			"{app=\"api-gateway\",instance=\"i1\",short=\"api\"} [1.70406726e+09 3][]",
+			"{app=\"web\",instance=\"i2\"} [1.70406726e+09 3][]",
+		},
 	},
 	"without over label_replace/query_range": {
 		code: 200,
 		vl: []string{
-			"query 7dd75bb9ec45c202214374b17493b592b04ca859aa739a13e7a910bbfb1d564c/98",
+			"query 9b836af0f04650e1c7ab62a2c0a683057e48e55a553788661023cd4758c007ee/1423",
+			"stats_query_range d1cdbae61c5a582fb133162762805d7025c7407672a240d816102e919f4ae488/7902",
 		},
-		series: nil,
+		series: []string{
+			"{app=\"api-gateway\",instance=\"i1\",short=\"api\"} [][[1.70406726e+09 3]]",
+			"{app=\"web\",instance=\"i2\"} [][[1.70406726e+09 3]]",
+		},
 	},
 	"without empty labels/query": {
 		code: 200,

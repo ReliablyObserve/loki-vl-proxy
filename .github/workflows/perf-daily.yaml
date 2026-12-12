@@ -88,7 +88,7 @@ jobs:
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7
         with:
-          go-version: "1.27.4"
+          go-version: "1.27.5"
           cache: true
 
       - name: Run the weekly A/B (validation size)
@@ -174,7 +174,7 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7
         if: steps.measured.outputs.run != 'false'
         with:
-          go-version: "1.27.4"
+          go-version: "1.27.5"
           # No restored cache in the job that holds the bot token: nothing a pull
           # request or branch run saved can run inside it.
           cache: false
@@ -379,7 +379,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7
         with:
-          go-version: "1.27.4"
+          go-version: "1.27.5"
           cache: false
       # The full size, recorded again with the live Loki and VictoriaLogs oracles (both versions of the matrix).
       - name: Full-size grammar sweep with the live oracles
@@ -424,7 +424,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7
         with:
-          go-version: "1.27.4"
+          go-version: "1.27.5"
           cache: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7
         with:
@@ -510,7 +510,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7
         with:
-          go-version: "1.27.4"
+          go-version: "1.27.5"
           cache: false
       # The same full A/B as the pin's, written nowhere: its verdict joins the weekly trend.
       - name: Full A/B on the oldest supported VictoriaLogs
@@ -547,7 +547,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7
         with:
-          go-version: "1.27.4"
+          go-version: "1.27.5"
           cache: false
       - name: Build the proxy image of main
         run: docker build --build-arg REVISION="$(git rev-parse HEAD)" -t "$PROXY_IMAGE" .
@@ -640,7 +640,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7
         with:
-          go-version: "1.27.4"
+          go-version: "1.27.5"
           # No restored cache in the job that holds the bot token.
           cache: false
       - name: Download the weekly results

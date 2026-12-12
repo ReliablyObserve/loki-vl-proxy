@@ -515,6 +515,24 @@ func semanticsStreamsRest() []Stream {
 			Route: RouteJSONLine,
 		},
 		{
+			// logfmt lines of a key a label filter reads, grouped by detected_level: clean rows are counted by the scan,
+			// a duplicate key, an empty value and an unclosed quote are read by the row evaluator
+			// (semantics/logfmt-filter-native-guards).
+			Name:   "logfmt-filter-guards",
+			Cases:  []string{"semantics/logfmt-filter-native-guards"},
+			Labels: m{"app": "logfmt-filter-guards"},
+			Entries: lines(
+				`level=info msg=ok caller=a.go:1`,
+				`level=warn msg=ok caller=b.go:2`,
+				`level=error msg=ok caller=c.go:3`,
+				`level=info msg=dup caller=a.go:1 caller=z.go:9`,
+				`level=info msg=empty caller=`,
+				`level=info msg=open caller="a.go:1 level=error`,
+				`level=info msg=nokey`,
+			),
+			Route: RouteJSONLine,
+		},
+		{
 			// A quoted value with an escaped quote before more keys: Loki and VictoriaLogs read the line differently, so
 			// the detected_level shapes go to the raw-row evaluator, which must read it (and the keys after it) as Loki.
 			Name:   "ordered-logfmt-escape",

@@ -649,7 +649,7 @@ func (p *Proxy) serveFlight(endpoint, route string, w http.ResponseWriter, r *ht
 		if !ok {
 			// This client went away while it waited: its own cancellation.
 			status := p.fail(w, r, r.Context().Err())
-			p.metrics.RecordRequestWithRoute(endpoint, route, status, time.Since(start))
+			p.metrics.RecordRequestWithRoute(endpoint, fleetPeerRoute(r.Context(), route), status, time.Since(start))
 			return
 		}
 		if answer != nil && answer.Key != "" && answer.Key != lead.key.exactKey() {
@@ -746,7 +746,7 @@ func (p *Proxy) serveWindowFreeProbe(endpoint, route string, w http.ResponseWrit
 	noteSharedWait(r.Context(), time.Since(waited))
 	if !ok {
 		status := p.fail(w, r, r.Context().Err())
-		p.metrics.RecordRequestWithRoute(endpoint, route, status, time.Since(start))
+		p.metrics.RecordRequestWithRoute(endpoint, fleetPeerRoute(r.Context(), route), status, time.Since(start))
 		return true
 	}
 	if outcome == cache.OutcomeFailed {
@@ -1025,7 +1025,7 @@ func (p *Proxy) writeFlightAnswer(endpoint, route string, w http.ResponseWriter,
 		_, _ = w.Write(a.Body)
 	}
 	elapsed := time.Since(start)
-	p.metrics.RecordRequestWithRoute(endpoint, route, a.Status, elapsed)
+	p.metrics.RecordRequestWithRoute(endpoint, fleetPeerRoute(r.Context(), route), a.Status, elapsed)
 	if endpoint == "query" || endpoint == "query_range" {
 		p.queryTracker.Record(endpoint, r.FormValue("query"), elapsed, a.Status >= http.StatusBadRequest)
 	}

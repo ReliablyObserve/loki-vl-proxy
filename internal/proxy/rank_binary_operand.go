@@ -29,6 +29,30 @@ func holdsBinaryOperand(e logqlpkg.Expr) bool {
 	}
 }
 
+// evaluatesSidesApart reports a query the proxy answers by evaluating the sides of a binary operation apart, each
+// range vector with its own offset as Loki does, so offsets on some of its range vectors only need no one time shift
+// of the whole query (extractLogQLOffset): a binary operation, the sum, avg, min, max and count aggregations over one
+// (binaryAggregationChain), and a topk, bottomk, sort, sort_desc, stddev or stdvar whose operand holds one (the
+// post-aggregation handlers: holdsBinaryOperand).
+func evaluatesSidesApart(expr logqlpkg.Expr) bool {
+	if _, ok := expr.(*logqlpkg.BinOpExpr); ok {
+		return true
+	}
+	if _, _, aggregated := binaryAggregationChain(expr); aggregated {
+		return true
+	}
+	agg, ok := expr.(*logqlpkg.VectorAggregation)
+	if !ok {
+		return false
+	}
+	switch agg.Op {
+	case logqlpkg.VectorTopK, logqlpkg.VectorBottomK, logqlpkg.VectorSort, logqlpkg.VectorSortDesc,
+		logqlpkg.VectorStddev, logqlpkg.VectorStdvar:
+		return holdsBinaryOperand(agg.Inner)
+	}
+	return false
+}
+
 // serveRangeBinaryOperand answers the operand of a ranking, stddev or stdvar on query_range when its answer is a binary
 // operation's and reports whether it did: a binary operation by the binary route (proxyBinaryLogQL), operand by operand,
 // as the instant handler and a binary at the root are (the translation drops a bool modifier and the right side of and,

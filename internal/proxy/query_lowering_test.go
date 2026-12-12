@@ -16,6 +16,7 @@ import (
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/cache"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/lower"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translate"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translator"
 )
 
@@ -513,7 +514,7 @@ func TestQueryPlanLowering_ServesMetricConstructs(t *testing.T) {
 	}
 	on, off := newProxy(false), newProxy(true)
 	withFlipped(on, metricFlipCandidates...)
-	prof := loweringProfileWith(translator.WithStreamLabels(on.labelTranslator.ToVL, nil), nil, on.logsqlCapabilities(), false, 0)
+	prof := loweringProfileWith(translate.WithStreamLabels(on.labelTranslator.ToVL, nil), nil, on.logsqlCapabilities(), false, 0)
 	for _, tc := range []struct {
 		query, construct string // construct is the flipped construct that serves the query; empty for none
 	}{

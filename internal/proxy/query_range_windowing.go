@@ -145,6 +145,7 @@ func newLogQueryShape(query string) logQueryShape {
 // -json-line-fields-as-line-keys (json_line_keys.go) on the exposure.
 func (p *Proxy) newLogQueryShape(query string) logQueryShape {
 	shape := newLogQueryShape(query)
+	p.declareStoredFields(&shape.exposure)
 	p.planHeldLevel(&shape.exposure)
 	if !shape.parsed || !p.jsonLineKeysActive() {
 		return shape
@@ -340,7 +341,12 @@ func (p *Proxy) proxyLogQueryWindowed(w http.ResponseWriter, r *http.Request, lo
 			}
 
 			retryable := shouldRetryQueryRangeWindow(err) && p.windowRetryAllowed()
-			if retryable && batchSize > 1 {
+			// Fewer windows at once is another read, not a repeat of the
+			// same one: an overloaded VictoriaLogs (a deadline, 429, 503)
+			// answers a smaller batch. A lost backend (502, no answer) whose
+			// reads the shared retry already repeated (doBackendRead) is not
+			// read again.
+			if retryable && batchSize > 1 && (!backendLost(err) || !p.retriedByBackendRead(err)) {
 				nextBatchSize := max(1, batchSize/2)
 				p.metrics.RecordQueryRangeWindowDegradedBatch()
 				p.metrics.RecordQueryRangeWindowRetry()
@@ -352,6 +358,7 @@ func (p *Proxy) proxyLogQueryWindowed(w http.ResponseWriter, r *http.Request, lo
 					"next_batch_size", nextBatchSize,
 				)
 				p.forceQueryRangeParallelBackoff()
+				p.observeInternalOperation(r.Context(), backendRetryReasonOp, retryReasonOf(err), 0)
 				retryAttempt++
 				backoff := queryRangeWindowRetryBackoff(retryAttempt)
 				select {
@@ -364,9 +371,13 @@ func (p *Proxy) proxyLogQueryWindowed(w http.ResponseWriter, r *http.Request, lo
 				continue
 			}
 
-			if retryable && batchSize == 1 && retryAttempt < queryRangeBatchRetryAttempts {
+			// The same window again only when a repeat may change the
+			// answer: never after a deadline (it waits for the same one) or
+			// after the shared retry already repeated it.
+			if retryable && batchSize == 1 && retryAttempt < queryRangeBatchRetryAttempts && p.readRepeatable(r.Context(), err, shouldRetryQueryRangeWindow) {
 				retryAttempt++
 				p.metrics.RecordQueryRangeWindowRetry()
+				p.observeInternalOperation(r.Context(), backendRetryReasonOp, retryReasonOf(err), 0)
 				backoff := queryRangeWindowRetryBackoff(retryAttempt)
 				p.log.Warn("query_range single-window retrying after batch failure",
 					"error", err,
@@ -388,7 +399,7 @@ func (p *Proxy) proxyLogQueryWindowed(w http.ResponseWriter, r *http.Request, lo
 				p.metrics.RecordQueryRangeWindowPartialResponse()
 				w.Header().Set("X-Loki-VL-Partial-Response", "true")
 				if p.queryRangeBackgroundWarm {
-					p.warmQueryRangeWindowsAsync(r.Clone(context.WithoutCancel(r.Context())), logsqlQuery, queryLimit, windows[i:], shape, categorizedLabels, emitStructuredMetadata)
+					p.warmQueryRangeWindowsAsync(r.Clone(withProxyOwnWork(context.WithoutCancel(r.Context()))), logsqlQuery, queryLimit, windows[i:], shape, categorizedLabels, emitStructuredMetadata)
 				}
 				p.log.Warn("query_range returning partial response after retryable batch failure",
 					"error", err,
@@ -1375,6 +1386,14 @@ func (p *Proxy) readQueryRangeRows(
 	params.Set("start", strconv.FormatInt(startNs, 10))
 	params.Set("end", strconv.FormatInt(endNs, 10))
 	params.Set("limit", strconv.Itoa(limit))
+	refills := p.queryRangeRefillsRows(shape)
+	if refills && shape.exposure.filtersHiddenStoredLevel() {
+		// A level filter over rows whose stored level the answer can hide
+		// takes part of the refill budget up front (refillFirstPageLimit);
+		// rows counts every row it answered. Any other filter reads the
+		// window's limit, the limit its cache entry is read with.
+		params.Set("limit", strconv.Itoa(p.refillFirstPageLimit(limit)))
+	}
 
 	// Guard: if the circuit breaker is open, bail before spending any retry budget.
 	// All retries below use vlPostHTTP (no per-attempt CB recording) so that N retries
@@ -1403,7 +1422,7 @@ func (p *Proxy) readQueryRangeRows(
 				counted = &lineCountingReader{r: resp.Body}
 				body = counted
 			}
-			if shape.parsed && shape.exposure.filtersLineFields() && p.lokiCompatibleProfile() {
+			if refills {
 				// Rows a Loki label filter would not match are dropped
 				// before the window's limit, reading further pages to fill it.
 				filled, err := p.refillLineFieldRows(fetchCtx, body, params, limit, r.FormValue("direction") == "forward", &shape.exposure,
@@ -1438,11 +1457,14 @@ func (p *Proxy) readQueryRangeRows(
 		lastFetchErr = fetchErr
 
 		p.observeQueryRangeWindowFetch(fetchDuration, true)
-		if attempt >= queryRangeWindowFetchAttempts || !shouldRetryQueryRangeWindow(fetchErr) || !p.windowRetryAllowed() {
+		// A deadline or a failure the shared retry already repeated is
+		// not read again (readRepeatable).
+		if attempt >= queryRangeWindowFetchAttempts || !p.readRepeatable(fetchCtx, fetchErr, shouldRetryQueryRangeWindow) || !p.windowRetryAllowed() {
 			break
 		}
 
 		p.metrics.RecordQueryRangeWindowRetry()
+		p.observeInternalOperation(fetchCtx, backendRetryReasonOp, retryReasonOf(fetchErr), 0)
 		backoff := queryRangeWindowRetryBackoff(attempt)
 		p.log.Warn(
 			"query_range window fetch retrying",
@@ -1598,10 +1620,11 @@ func (p *Proxy) queryRangeWindowHitEstimate(
 		if err == nil {
 			err = p.redactedBackendStatusError("", status, body)
 		}
-		if attempt >= queryRangePrefilterAttempts || !shouldRetryQueryRangeWindow(err) {
+		if attempt >= queryRangePrefilterAttempts || !p.readRepeatable(ctx, err, shouldRetryQueryRangeWindow) {
 			return 0, err
 		}
 		p.metrics.RecordQueryRangeWindowRetry()
+		p.observeInternalOperation(ctx, backendRetryReasonOp, retryReasonOf(err), 0)
 		select {
 		case <-ctx.Done():
 			return 0, ctx.Err()

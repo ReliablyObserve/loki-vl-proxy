@@ -6,6 +6,7 @@ import (
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/querycorpus/plancorpus"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translate"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translator"
 )
 
@@ -103,7 +104,7 @@ func BenchmarkRangeAggQueriesPlanOnly(b *testing.B) {
 
 // benchStreamLabels is the label function of a tenant with stream labels, as the proxy builds it on every request
 // once it knows them.
-var benchStreamLabels = translator.WithStreamLabels(nil, []string{"app", "namespace", "service_name", "env", "cluster", "pod"})
+var benchStreamLabels = translate.WithStreamLabels(nil, []string{"app", "namespace", "service_name", "env", "cluster", "pod"})
 
 // The string translator on the lowered range aggregations under the tenant's stream labels.
 func BenchmarkRangeAggQueriesStreamLabelsTranslator(b *testing.B) {

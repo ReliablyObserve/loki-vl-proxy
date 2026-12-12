@@ -33,6 +33,11 @@ why: |
   identity and fold the quantiles in the proxy; the row stays open until that
   lands and the e2e below passes. Related: semantics/unwrap-per-series-identity-raw-rows
   (the same fold for avg, max, min and rate_counter).
+corpus:
+  size: 1
+  dimensions:
+    shapes:
+      - query: 'sum by (route) (quantile_over_time(0.5, {app="samples"} | logfmt | unwrap v [1m]))'
 request:
   method: GET
   path: /loki/api/v1/query_range
@@ -56,6 +61,6 @@ gap:
   loki: 'a vector aggregation folds the per-series quantiles (internal/querycorpus keep_unwrap_identity_loki_diff_test.go)'
   proxy: 'the quantile of the group of samples instead of the sum of the per-series quantiles'
   planned_test: 'TestCompat_UnwrapQuantileOuterSum (test/e2e-compat, group core) over sum by and sum without, logfmt and json, range and instant'
-  note: 'Found while fixing semantics/unwrap-sum-without-collapses. Expected to be fixed by the quantile value-count pushdown branch (semantics/unwrap-quantile-response-limit); verify there, keep the row open until the e2e passes.'
+  note: 'Also held by TestMetricAnswerKnownDifferencesMatchRecorded/sum-by-quantile-15m (internal/proxy): `sum by (route) (quantile_over_time(0.5, {app="samples"} | logfmt | unwrap v [1m]))` over 15 minutes on one stream with 250 parsed routes answers one series without the route where the Loki 3.7.10 engine answers a series per route, 250 (the test fails when the answer changes and names this case when it equals Loki''s). Found while fixing semantics/unwrap-sum-without-collapses. Expected to be fixed by the quantile value-count pushdown branch (semantics/unwrap-quantile-response-limit); verify there, keep the row open until the e2e passes.'
   clusters:
     - "eec998fe"

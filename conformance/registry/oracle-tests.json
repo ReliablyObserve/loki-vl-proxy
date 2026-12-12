@@ -1,0 +1,120 @@
+{
+  "local_only": [
+    {
+      "test": "TestBinOpLoweringMatchesLoki",
+      "reason": "runs the Loki oracle (test/oracle/loki); no workflow step runs it yet"
+    },
+    {
+      "test": "TestIndexStoreLabelValuesOnVictoriaLogs",
+      "reason": "runs VictoriaLogs own storage and query code (test/oracle/vl serve); no workflow step runs it yet"
+    },
+    {
+      "test": "TestInventoryHourCountsOnVictoriaLogs",
+      "reason": "runs VictoriaLogs own storage and query code (test/oracle/vl serve); no workflow step runs it yet"
+    },
+    {
+      "test": "TestLabelValuesStreamProofOnVictoriaLogs",
+      "reason": "runs VictoriaLogs own storage and query code (test/oracle/vl serve); no workflow step runs it yet"
+    },
+    {
+      "test": "TestLevelLessStreamFilterOnVictoriaLogs",
+      "reason": "runs VictoriaLogs own storage and query code (test/oracle/vl serve); no workflow step runs it yet"
+    },
+    {
+      "test": "TestLogfmtRiskPatternsVictoriaLogsSelectTheSameLines",
+      "reason": "runs VictoriaLogs own storage and query code (test/oracle/vl serve); no workflow step runs it yet"
+    },
+    {
+      "test": "TestLokiPipelineErrorSeriesIsChosenAtRandom",
+      "reason": "runs the Loki oracle (test/oracle/loki); no workflow step runs it yet"
+    },
+    {
+      "test": "TestMixedParserForwardOrderSumsMatchLoki",
+      "reason": "runs the Loki oracle and VictoriaLogs own query code (test/oracle); no workflow step runs it yet"
+    },
+    {
+      "test": "TestMixedParserUngroupedSumMatchesLoki",
+      "reason": "runs the Loki oracle and VictoriaLogs own query code (test/oracle); no workflow step runs it yet"
+    },
+    {
+      "test": "TestNumericFirstSliceOnVictoriaLogs",
+      "reason": "runs VictoriaLogs own storage and query code (test/oracle/vl serve); no workflow step runs it yet"
+    },
+    {
+      "test": "TestNumericStoredRowsOnVictoriaLogs",
+      "reason": "runs VictoriaLogs own storage and query code (test/oracle/vl serve); no workflow step runs it yet"
+    },
+    {
+      "test": "TestOrderedMixedStatsCertifiedClassMatchesFullClass",
+      "reason": "runs VictoriaLogs own storage and query code (test/oracle/vl serve) against recorded Loki answers; no workflow step runs it yet"
+    },
+    {
+      "test": "TestOrderedMixedStatsKeySetMatchesRecordedLoki",
+      "reason": "runs VictoriaLogs own storage and query code (test/oracle/vl serve) against recorded Loki answers; no workflow step runs it yet"
+    },
+    {
+      "test": "TestOrderedMixedStatsShapeKeysMatchRecordedLoki",
+      "reason": "runs VictoriaLogs own storage and query code (test/oracle/vl serve) against recorded Loki answers; no workflow step runs it yet"
+    },
+    {
+      "test": "TestPresenceAnyCaseHazardMatchesPhrases",
+      "reason": "runs VictoriaLogs own storage and query code (test/oracle/vl serve) against recorded Loki answers; no workflow step runs it yet"
+    },
+    {
+      "test": "TestPresenceClassGuardsMatchEvaluatorGenerated",
+      "reason": "runs VictoriaLogs own storage and query code (test/oracle/vl serve) against recorded Loki answers; no workflow step runs it yet"
+    },
+    {
+      "test": "TestPresenceClassGuardsMatchRecordedLoki",
+      "reason": "runs VictoriaLogs own storage and query code (test/oracle/vl serve) against recorded Loki answers; no workflow step runs it yet"
+    },
+    {
+      "test": "TestPresenceScanSplitMatchesLoki",
+      "reason": "runs VictoriaLogs own storage and query code (test/oracle/vl serve) against recorded Loki answers; no workflow step runs it yet"
+    },
+    {
+      "test": "TestProbesCrashSafe",
+      "reason": "runs VictoriaLogs own storage and query code (test/oracle/vl serve); no workflow step runs it yet"
+    },
+    {
+      "test": "TestRangeCallBlankSpellingMatchesLoki",
+      "reason": "runs the Loki oracle (test/oracle/loki); no workflow step runs it yet"
+    },
+    {
+      "test": "TestRecordExoticFieldNameVerdicts",
+      "reason": "records oracle answers into a testdata file (a recording command); the committed answers are replayed by the tests that read them"
+    },
+    {
+      "test": "TestRecordIPRangeVerdicts",
+      "reason": "records oracle answers into a testdata file (a recording command); the committed answers are replayed by the tests that read them"
+    },
+    {
+      "test": "TestRecordJSONLineErrors",
+      "reason": "records oracle answers into a testdata file (a recording command); the committed answers are replayed by the tests that read them"
+    },
+    {
+      "test": "TestRecordUnpackErrorLines",
+      "reason": "records oracle answers into a testdata file (a recording command); the committed answers are replayed by the tests that read them"
+    },
+    {
+      "test": "TestSeriesListing_UniqMatchesStreams_VictoriaLogsOracle",
+      "reason": "runs VictoriaLogs own storage and query code (test/oracle/vl serve); no workflow step runs it yet"
+    },
+    {
+      "test": "TestSeriesUnion_VictoriaLogsOracle",
+      "reason": "runs VictoriaLogs own storage and query code (test/oracle/vl serve); no workflow step runs it yet"
+    },
+    {
+      "test": "TestVLNotInVictoriaLogsSelectsTheSameLines",
+      "reason": "runs VictoriaLogs own storage and query code (test/oracle/vl serve); no workflow step runs it yet"
+    },
+    {
+      "test": "TestVectorAggGroupingMatchesLoki",
+      "reason": "runs the Loki oracle (test/oracle/loki); no workflow step runs it yet"
+    },
+    {
+      "test": "TestVectorOperandLoweringMatchesLoki",
+      "reason": "runs the Loki oracle (test/oracle/loki); no workflow step runs it yet"
+    }
+  ]
+}

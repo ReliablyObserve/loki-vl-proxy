@@ -627,8 +627,8 @@
     },
     "00:07/1h/service_fields/cold": {
       "calls": [
-        6,
-        6
+        3,
+        3
       ],
       "complete_s": [
         4,
@@ -649,8 +649,8 @@
         4
       ],
       "calls": [
-        5,
-        5
+        2,
+        2
       ],
       "errors": [
         0,
@@ -687,8 +687,8 @@
     },
     "00:07/1h/service_fields/refresh": {
       "calls": [
-        6,
-        6
+        3,
+        3
       ],
       "complete_s": [
         4,
@@ -709,8 +709,8 @@
         4
       ],
       "calls": [
-        5,
-        5
+        2,
+        2
       ],
       "errors": [
         0,
@@ -741,8 +741,8 @@
     },
     "00:07/1h/service_fields/repeat": {
       "calls": [
-        6,
-        6
+        2,
+        2
       ],
       "complete_s": [
         4,
@@ -763,8 +763,8 @@
         4
       ],
       "calls": [
-        5,
-        5
+        2,
+        2
       ],
       "errors": [
         0,
@@ -1983,8 +1983,8 @@
     },
     "00:07/24h/service_fields/cold": {
       "calls": [
-        6,
-        6
+        3,
+        3
       ],
       "complete_s": [
         4,
@@ -2005,8 +2005,8 @@
         4
       ],
       "calls": [
-        5,
-        5
+        2,
+        2
       ],
       "errors": [
         0,
@@ -2043,8 +2043,8 @@
     },
     "00:07/24h/service_fields/refresh": {
       "calls": [
-        5,
-        5
+        2,
+        2
       ],
       "complete_s": [
         4,
@@ -2065,8 +2065,8 @@
         4
       ],
       "calls": [
-        5,
-        5
+        2,
+        2
       ],
       "errors": [
         0,
@@ -2097,8 +2097,8 @@
     },
     "00:07/24h/service_fields/repeat": {
       "calls": [
-        5,
-        5
+        1,
+        1
       ],
       "complete_s": [
         4,
@@ -2119,8 +2119,8 @@
         4
       ],
       "calls": [
-        5,
-        5
+        2,
+        2
       ],
       "errors": [
         0,
@@ -3339,8 +3339,8 @@
     },
     "12:26/1h/service_fields/cold": {
       "calls": [
-        6,
-        6
+        3,
+        3
       ],
       "complete_s": [
         4,
@@ -3361,8 +3361,8 @@
         4
       ],
       "calls": [
-        5,
-        5
+        2,
+        2
       ],
       "errors": [
         0,
@@ -3399,8 +3399,8 @@
     },
     "12:26/1h/service_fields/refresh": {
       "calls": [
-        6,
-        6
+        3,
+        3
       ],
       "complete_s": [
         4,
@@ -3421,8 +3421,8 @@
         4
       ],
       "calls": [
-        5,
-        5
+        2,
+        2
       ],
       "errors": [
         0,
@@ -3453,8 +3453,8 @@
     },
     "12:26/1h/service_fields/repeat": {
       "calls": [
-        6,
-        6
+        2,
+        2
       ],
       "complete_s": [
         4,
@@ -3475,8 +3475,8 @@
         4
       ],
       "calls": [
-        5,
-        5
+        2,
+        2
       ],
       "errors": [
         0,
@@ -4695,8 +4695,8 @@
     },
     "12:26/24h/service_fields/cold": {
       "calls": [
-        6,
-        6
+        3,
+        3
       ],
       "complete_s": [
         4,
@@ -4717,8 +4717,8 @@
         4
       ],
       "calls": [
-        5,
-        5
+        2,
+        2
       ],
       "errors": [
         0,
@@ -4755,8 +4755,8 @@
     },
     "12:26/24h/service_fields/refresh": {
       "calls": [
-        5,
-        5
+        2,
+        2
       ],
       "complete_s": [
         4,
@@ -4777,8 +4777,8 @@
         4
       ],
       "calls": [
-        5,
-        5
+        2,
+        2
       ],
       "errors": [
         0,
@@ -4809,8 +4809,8 @@
     },
     "12:26/24h/service_fields/repeat": {
       "calls": [
-        5,
-        5
+        1,
+        1
       ],
       "complete_s": [
         4,
@@ -4831,8 +4831,8 @@
         4
       ],
       "calls": [
-        5,
-        5
+        2,
+        2
       ],
       "errors": [
         0,

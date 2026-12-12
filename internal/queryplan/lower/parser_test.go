@@ -28,7 +28,7 @@ type parserProfile struct {
 func parserProfiles() []parserProfile {
 	under := func(s string) string { return strings.ReplaceAll(s, ".", "_") }
 	dots := func(s string) string { return strings.ReplaceAll(s, "_", ".") }
-	streamLabels := translator.WithStreamLabels(under, []string{"app", "namespace", "pod", "service_name"})
+	streamLabels := translate.WithStreamLabels(under, []string{"app", "namespace", "pod", "service_name"})
 	fields := map[string]bool{"app": true, "namespace": true, "env": true, "level": true}
 	v54, v49 := logsql.CapabilitiesFor("v1.54.0"), logsql.CapabilitiesFor("v1.49.0")
 	noScan := v54
@@ -277,7 +277,7 @@ func TestPlanDelegatesParserShapes(t *testing.T) {
 // conformance: architecture-syntax-package-layering
 func TestPlanDelegatesStreamLabelsAfterParser(t *testing.T) {
 	under := func(s string) string { return strings.ReplaceAll(s, ".", "_") }
-	label := translator.WithStreamLabels(under, []string{"app", "pod"})
+	label := translate.WithStreamLabels(under, []string{"app", "pod"})
 	for q, want := range map[string]string{
 		`{app="a"} | json`:                        "",
 		`{app="a"} | json | drop x`:               "",
@@ -322,10 +322,10 @@ func TestParserBuildersMatchTranslator(t *testing.T) {
 		t.Errorf("detected level label %q", translate.DetectedLevelLabel)
 	}
 	names := []string{"app", "namespace", "service_name"}
-	if got := translate.StreamLabelNames(translator.WithStreamLabels(nil, names)); !slices.Equal(got, names) {
+	if got := translate.StreamLabelNames(translate.WithStreamLabels(nil, names)); !slices.Equal(got, names) {
 		t.Errorf("stream label names %v, want %v", got, names)
 	}
-	if got := translate.StreamLabelNames(translator.WithStreamLabels(func(s string) string { return s }, nil)); got != nil {
+	if got := translate.StreamLabelNames(translate.WithStreamLabels(func(s string) string { return s }, nil)); got != nil {
 		t.Errorf("a function carrying none gave %v", got)
 	}
 	if translate.StreamLabelNames(nil) != nil || translate.StreamLabelNames(func(s string) string { return s }) != nil {
@@ -474,6 +474,12 @@ func FuzzParserLowering(f *testing.F) {
 		q := `{app="a"} ` + stage(stages, n1, v1, shape>>7) + lines[int(shape)%len(lines)] + ` ` + stage(stages>>4, n2, v2, shape>>6&1) + lines[int(which)%len(lines)]
 		if which%3 == 0 {
 			q += ` ` + stage(which>>2, n1, v2, shape>>5&1)
+		}
+		// A query Loki refuses to build, such as a json or logfmt expression it cannot parse (`| json x="0("`), is
+		// answered with Loki's error (TestValidateLogQL_LokiRejections) before any text runs: the translator may write
+		// such an expression as a bare field name that does not parse, and the texts are not compared.
+		if _, msg, build := logql.ValidateLogQLPhases(q); msg != "" || build != "" {
+			return
 		}
 		for _, prof := range profiles {
 			// A keep matcher a later stage reads lowers to the blanked field, not to the translator's text

@@ -1,0 +1,109 @@
+{
+  "label-replace-15m": {
+    "inputs": "ff24adc5aef67ae9c31220a3",
+    "status": 200,
+    "series": 250,
+    "samples": 225250,
+    "sha256": "e72568556a3e45df4075ec1116cf7d252ade9c1e0327a25cf2967481ed87da86",
+    "label_names": [
+      "app",
+      "detected_level",
+      "env",
+      "r2",
+      "route",
+      "service_name"
+    ]
+  },
+  "max-by-min-1h": {
+    "inputs": "db3df4867a5d0a4134b660ff",
+    "status": 200,
+    "series": 250,
+    "samples": 900250,
+    "sha256": "afe874840307d559fac057c15e1e216f5eaf8617a24e15e91e1d83789f26026d",
+    "label_names": [
+      "route"
+    ]
+  },
+  "max-by-min-3h": {
+    "inputs": "89289ecb8c7467b998e8088f",
+    "status": 200,
+    "series": 250,
+    "samples": 2700000,
+    "sha256": "f9ea00ef069e1f98a95842007209194ca9bcaa43e853f6c96c6dc6ba913dc36b",
+    "label_names": [
+      "route"
+    ]
+  },
+  "min-by-route-1h": {
+    "inputs": "400b56b34cad460e2fb176b7",
+    "status": 200,
+    "series": 250,
+    "samples": 900250,
+    "sha256": "afe874840307d559fac057c15e1e216f5eaf8617a24e15e91e1d83789f26026d",
+    "label_names": [
+      "route"
+    ]
+  },
+  "min-by-route-3h": {
+    "inputs": "6d0d6f85b16a3c65133a6855",
+    "status": 200,
+    "series": 250,
+    "samples": 2700000,
+    "sha256": "f9ea00ef069e1f98a95842007209194ca9bcaa43e853f6c96c6dc6ba913dc36b",
+    "label_names": [
+      "route"
+    ]
+  },
+  "sort-desc-instant": {
+    "inputs": "0562495afe2cc96204ab6beb",
+    "status": 200,
+    "series": 250,
+    "samples": 250,
+    "sha256": "2a76c4c1335808f930cd11d02cfbd4bd235e8d16dd7ea24bda5018a18a7807a2",
+    "label_names": [
+      "app",
+      "detected_level",
+      "env",
+      "route",
+      "service_name"
+    ]
+  },
+  "sum-by-quantile-15m": {
+    "inputs": "db5907ecd6d5dd0abcd2f8f6",
+    "status": 200,
+    "series": 250,
+    "samples": 225250,
+    "sha256": "9066122ab644bdc13e75ece04dd6e9fd8dfad88617cee34db270cb533d34a90d",
+    "label_names": [
+      "route"
+    ]
+  },
+  "topk-15m": {
+    "inputs": "dcdf9d680077c8c904bc0dcf",
+    "status": 200,
+    "series": 109,
+    "samples": 4505,
+    "sha256": "466ab19c49802343ee3904f74b39f7110bb43c3f526b4952a47760d7e00c4533",
+    "label_names": [
+      "app",
+      "detected_level",
+      "env",
+      "route",
+      "service_name"
+    ]
+  },
+  "topk-instant": {
+    "inputs": "e0c14441342cd9e44c88325b",
+    "status": 200,
+    "series": 5,
+    "samples": 5,
+    "sha256": "32d31816c1708571016069f934351ca680a32e44b77594a07431beac4229ea2d",
+    "label_names": [
+      "app",
+      "detected_level",
+      "env",
+      "route",
+      "service_name"
+    ]
+  }
+}

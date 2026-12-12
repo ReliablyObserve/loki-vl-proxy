@@ -67,6 +67,9 @@ func lokiEngineKey(set oraclerun.EngineDataSet, req oraclerun.EngineRequest) str
 	if req.QueryTags != "" { // only when set, so the keys of requests without tags stay what they were recorded with
 		fmt.Fprintf(h, "\x00tags=%s", req.QueryTags)
 	}
+	if req.EncodingFlags != "" { // only when set, as the tags
+		fmt.Fprintf(h, "\x00flags=%s", req.EncodingFlags)
+	}
 	return hex.EncodeToString(h.Sum(nil)[:12])
 }
 

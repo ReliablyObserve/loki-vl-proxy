@@ -1631,7 +1631,15 @@ func (p *Proxy) handleDetectedLabels(w http.ResponseWriter, r *http.Request) {
 		if settled {
 			ctx, degraded = withAnswerNearNowMark(ctx)
 		}
-		labels, _, err := p.detectLabels(ctx, query, startRaw, endRaw, lineLimit)
+		// One count read answers when it can (detectLabelCardinalities); a
+		// rejected count query and the cases it does not cover read the listing.
+		labels, ok, err := p.detectLabelCardinalities(ctx, query, startRaw, endRaw, lineLimit)
+		if err != nil && !isUpstreamQueryRejected(err) {
+			return nil, 0, err
+		}
+		if err != nil || !ok {
+			labels, _, err = p.detectLabels(ctx, query, startRaw, endRaw, lineLimit)
+		}
 		return labels, settledStoreTTL(detectedLabelsTTL, nearNowTTL, degraded), err
 	}
 	detectedLabelsPayload := func(detectedLabels interface{}) map[string]interface{} {

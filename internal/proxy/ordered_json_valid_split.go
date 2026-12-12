@@ -392,6 +392,9 @@ func orderedJSONASCIIAlnum(s string) bool {
 // row evaluator and adds them to the stats series.
 func (p *Proxy) addOrderedJSONRowLines(ctx context.Context, plan *orderedJSONMetricPlan, merged map[string]manualSeriesSamples, base string, rowEdges []int64, hazard bool, bucket time.Duration, start, end time.Time, step time.Duration) (map[string]manualSeriesSamples, error) {
 	rowQuery := base + " | filter " + jsonObjectStartFilter + jsonValidityPipes(true) + " | filter " + jsonInvalidCondition(hazard) + " | delete " + jsonValidField + p.orderedJSONRowProjection(p.labelsFor(ctx), plan)
+	if plan.logfmtGuard != nil {
+		rowQuery = plan.logfmtGuard.rowQuery(base) + p.orderedJSONRowProjection(p.labelsFor(ctx), plan)
+	}
 	if plan.window < step {
 		// Only the lines inside a window, as the stats counted them.
 		rowQuery = withWindowPhaseFilter(ctx, rowQuery, start, step, plan.window)

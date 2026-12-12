@@ -1,0 +1,97 @@
+name: Regenerate generated files
+
+# The generated files of scripts/ci/generated_files.py OWNED (the census, the
+# wiring, the ranked parity gaps, the coverage and translation maps, the quality
+# summary of README.md and the docs, the API status sections) hold counts over
+# the whole registry, so nearly every pull request moved them, and every merge
+# made the other open pull requests conflict on them. Pull requests no longer
+# commit them: the conformance gate regenerates them in its own checkout
+# (check_conformance.py --generated pending) and the lint job fails a pull
+# request that edits them (check_generated_edits.py). This workflow writes them
+# on main instead, through one rolling bot pull request:
+#
+#   1. regenerate  every generator the conformance gate runs, twice; the run fails
+#                  when the second pass writes other bytes than the first (a
+#                  generator that is not deterministic)
+#   2. strict gate check_conformance.py --generated strict on the regenerated tree:
+#                  what the bot would commit passes the gate a pull request faces
+#   3. publish     (main only) the changed files as one signed API commit on
+#                  bot/regenerate-generated, moved onto the main it was generated
+#                  from; the pull request is opened or updated and auto-merge is
+#                  armed, so it merges after the maintainer's approval and the
+#                  required checks, like the release metadata and daily report pull
+#                  requests. With nothing to change, the open bot pull request is
+#                  closed: main is in step.
+#   4. pending     the run is red when the open bot pull request is older than 24
+#                  hours: main has held stale generated files for a day. A red run
+#                  (here, or a failed publish) is the notification.
+#
+# Main's own CI (ci.yaml, conformance job, push) stays strict on them with a
+# "regeneration pending" state: stale files pass while this bot pull request is
+# open and younger than a day, and fail when no bot pull request holds them or it
+# is older. The schedule here catches a pull request left open with no push to
+# main.
+#
+# Tokens: the publish step uses RELEASE_PR_TOKEN (the bot account), as the
+# release metadata and daily report pull requests do: a pull request the
+# workflow token opens starts no workflows. Nothing else needs a secret.
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "29 */6 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  # One run at a time; a newer main replaces an older run.
+  group: regenerate-generated
+  cancel-in-progress: true
+
+jobs:
+  regenerate:
+    name: generated-files
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          persist-credentials: false
+
+      # census.py reads the registry through `go run ./test/registry/cmd/regload`.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7
+        with:
+          go-version: "1.27.5"
+          cache: false
+
+      - name: Regenerate (twice, the same bytes both times)
+        run: python3 scripts/ci/regenerate_generated.py regenerate --changed-out "$RUNNER_TEMP/changed.txt"
+
+      - name: Conformance gate, strict, on the regenerated tree
+        run: python3 scripts/ci/check_conformance.py --generated strict
+
+      - name: Publish the bot pull request
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_PR_TOKEN }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          python3 scripts/ci/regenerate_generated.py publish --base "$GITHUB_SHA" \
+            --changed-from "$RUNNER_TEMP/changed.txt" --run-url "$RUN_URL"
+
+      - name: Dry run (not main)
+        if: github.ref != 'refs/heads/main'
+        run: |
+          python3 scripts/ci/regenerate_generated.py publish --dry-run --base "$GITHUB_SHA" \
+            --changed-from "$RUNNER_TEMP/changed.txt"
+
+      - name: Regeneration pending for more than a day
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci/regenerate_generated.py pending --max-age-hours 24

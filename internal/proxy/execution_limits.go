@@ -33,8 +33,10 @@ const (
 	DefaultBinaryMetricMaxEvaluations    = 1024      // -binary-metric-max-evaluations
 	DefaultBinaryMetricMaxDepth          = 64        // -binary-metric-max-depth
 	DefaultBinaryMetricMaxOperandSamples = 1_000_000 // -binary-metric-max-operand-samples
-	DefaultBinaryMetricMaxOutputSamples  = 1_000_000 // -binary-metric-max-output-samples
+	DefaultBinaryMetricMaxOutputSamples  = 5_500_000 // -binary-metric-max-output-samples: Loki's largest answer, 500 series x 11,000 points
 	DefaultMetricEvalMaxPoints           = 1_000_000 // -metric-eval-max-points
+	DefaultTemplateFunctionMaxBytes      = 64 << 10  // -template-function-max-bytes
+	DefaultTemplateRegexpMaxWork         = 1 << 30   // -template-regexp-max-work
 	// The bounds of the JSON parser error check (json_parser_error_check.go): the values the proxy held before they were flags.
 	DefaultJSONErrorCheckMaxProbes        = 16       // -json-error-check-max-probes
 	DefaultJSONErrorCheckMaxProbeDepth    = 64       // -json-error-check-max-probe-depth
@@ -44,6 +46,7 @@ const (
 	DefaultJSONErrorCheckMemoMaxEntries   = 4096     // -json-error-check-memo-max-entries
 	DefaultJSONErrorCheckMemoMaxBytes     = 16777216 // -json-error-check-memo-max-bytes
 	DefaultJSONErrorCheckMemoMaxTextBytes = 65536    // -json-error-check-memo-max-text-bytes
+	DefaultJSONErrorCheckCensusRows       = 1000     // -json-error-check-census-rows
 	// DefaultLabelValuesMaxResponseBytes matches the per-response budget of
 	// -backend-max-buffered-response-bytes: 16x Loki's default gRPC message
 	// limit (4 MiB), about 1.4 million values of a high-churn pod label.
@@ -52,6 +55,12 @@ const (
 	// passes grpc_server_max_send_msg_size, about 4.8 bytes per series (1 MiB: 218,000 series, 16 MB of JSON), so with
 	// the 64 MiB of the e2e stack about 14 million series, 1 GiB of JSON. The default is that size.
 	DefaultSeriesMaxResponseBytes = 1 << 30 // -series-max-response-bytes
+	// DefaultInventoryCountBudget (-inventory-count-budget) is longer than a bucket listing takes on a large tenant
+	// (0.1 to 1.8 s), so only a count that costs more than the listing it validates is cut.
+	DefaultInventoryCountBudget = 2 * time.Second
+	// DefaultInventoryCountSlowFor (-inventory-count-slow-for) bounds how long a bucket listed without its count may
+	// stay unconfirmed inside -max-metadata-cache-freshness (metadata_inventory_count_budget.go).
+	DefaultInventoryCountSlowFor = 5 * time.Minute
 	// DefaultMaxQueryLengthBytes is Loki's syntax.maxInputSize: Loki parses any
 	// shorter query, so the proxy must not reject one either.
 	DefaultMaxQueryLengthBytes = 128 << 10 // -max-query-length-bytes
@@ -104,8 +113,17 @@ type executionLimits struct {
 	JSONErrorCheckMemoMaxEntries   int
 	JSONErrorCheckMemoMaxBytes     int
 	JSONErrorCheckMemoMaxTextBytes int
+	JSONErrorCheckCensusRows       int
 	// MetadataSeriesReadRows is -structured-metadata-series-max-read-rows: 0 sends every read whole.
 	MetadataSeriesReadRows int
+	// TemplateFunctionBytes is -template-function-max-bytes.
+	TemplateFunctionBytes int
+	// TemplateRegexpWork is -template-regexp-max-work.
+	TemplateRegexpWork int
+	// InventoryCountBudget is -inventory-count-budget and InventoryCountSlowFor -inventory-count-slow-for
+	// (metadata_inventory_count_budget.go); 0 turns each off.
+	InventoryCountBudget  time.Duration
+	InventoryCountSlowFor time.Duration
 }
 
 // ExecutionLimitsConfig holds the configured values; 0 selects the default.
@@ -138,6 +156,8 @@ type ExecutionLimitsConfig struct {
 	BinaryMetricMaxOperandSamples  int
 	BinaryMetricMaxOutputSamples   int
 	MetricEvalMaxPoints            int
+	TemplateFunctionMaxBytes       int
+	TemplateRegexpMaxWork          int
 	JSONErrorCheckMaxProbes        int
 	JSONErrorCheckMaxProbeDepth    int
 	JSONErrorCheckMaxHits          int
@@ -146,6 +166,10 @@ type ExecutionLimitsConfig struct {
 	JSONErrorCheckMemoMaxEntries   int
 	JSONErrorCheckMemoMaxBytes     int
 	JSONErrorCheckMemoMaxTextBytes int
+	JSONErrorCheckCensusRows       int
+	// InventoryCountBudget and InventoryCountSlowFor: 0 selects the default, a negative value turns it off.
+	InventoryCountBudget  time.Duration
+	InventoryCountSlowFor time.Duration
 }
 
 func defaultExecutionLimits() executionLimits {
@@ -184,7 +208,12 @@ func defaultExecutionLimits() executionLimits {
 		JSONErrorCheckMemoMaxEntries:   DefaultJSONErrorCheckMemoMaxEntries,
 		JSONErrorCheckMemoMaxBytes:     DefaultJSONErrorCheckMemoMaxBytes,
 		JSONErrorCheckMemoMaxTextBytes: DefaultJSONErrorCheckMemoMaxTextBytes,
+		JSONErrorCheckCensusRows:       DefaultJSONErrorCheckCensusRows,
 		MetadataSeriesReadRows:         defaultSeriesMetadataMaxReadRows,
+		TemplateFunctionBytes:          DefaultTemplateFunctionMaxBytes,
+		TemplateRegexpWork:             DefaultTemplateRegexpMaxWork,
+		InventoryCountBudget:           DefaultInventoryCountBudget,
+		InventoryCountSlowFor:          DefaultInventoryCountSlowFor,
 	}
 }
 
@@ -217,6 +246,8 @@ func resolveExecutionLimits(cfg ExecutionLimitsConfig) executionLimits {
 	set(&limits.BinaryOperandSamples, cfg.BinaryMetricMaxOperandSamples)
 	set(&limits.BinaryOutputSamples, cfg.BinaryMetricMaxOutputSamples)
 	set(&limits.MetricEvalPoints, cfg.MetricEvalMaxPoints)
+	set(&limits.TemplateFunctionBytes, cfg.TemplateFunctionMaxBytes)
+	set(&limits.TemplateRegexpWork, cfg.TemplateRegexpMaxWork)
 	set(&limits.JSONErrorCheckMaxProbes, cfg.JSONErrorCheckMaxProbes)
 	set(&limits.JSONErrorCheckMaxProbeDepth, cfg.JSONErrorCheckMaxProbeDepth)
 	set(&limits.JSONErrorCheckMaxHits, cfg.JSONErrorCheckMaxHits)
@@ -225,6 +256,7 @@ func resolveExecutionLimits(cfg ExecutionLimitsConfig) executionLimits {
 	set(&limits.JSONErrorCheckMemoMaxEntries, cfg.JSONErrorCheckMemoMaxEntries)
 	set(&limits.JSONErrorCheckMemoMaxBytes, cfg.JSONErrorCheckMemoMaxBytes)
 	set(&limits.JSONErrorCheckMemoMaxTextBytes, cfg.JSONErrorCheckMemoMaxTextBytes)
+	set(&limits.JSONErrorCheckCensusRows, cfg.JSONErrorCheckCensusRows)
 	set(&limits.SeriesResponseBytes, cfg.SeriesMaxResponseBytes)
 	// Unset, the node and depth limits are the query length limit in effect: a query is at most that many bytes and
 	// has at most as many nodes and levels as bytes (logql.Complexity), so the derived limits never refuse a query.
@@ -237,6 +269,16 @@ func resolveExecutionLimits(cfg ExecutionLimitsConfig) executionLimits {
 	case cfg.MaxQueryPlanTime < 0:
 		limits.QueryPlanTime = 0
 	}
+	setDuration := func(dst *time.Duration, configured time.Duration) {
+		switch {
+		case configured > 0:
+			*dst = configured
+		case configured < 0:
+			*dst = 0
+		}
+	}
+	setDuration(&limits.InventoryCountBudget, cfg.InventoryCountBudget)
+	setDuration(&limits.InventoryCountSlowFor, cfg.InventoryCountSlowFor)
 	return limits
 }
 

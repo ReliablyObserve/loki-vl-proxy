@@ -1,0 +1,65 @@
+id: semantics/parser-error-tail-open
+title: A JSON parser error on a line cut inside its object that a filter keeps fails the metric as in Loki (fixed)
+pending: true
+proves:
+  - parser-error-and-label-collision
+  - loki_api_v1_query_range
+  - loki_api_v1_query
+consumer: any
+why: |
+  A shape of the class of semantics/parser-error-label-filter-after-format, recorded with Loki's engine
+  (test/oracle/loki, Loki 3.7.x) and VictoriaLogs v1.49.0 and v1.54.0 over the lines of the repository's log
+  generator and two streams of cut lines (internal/querycorpus testdata/parser-error-failfast-loki-diff.jsonl.gz),
+  every request kind, held by TestParserErrorFailFastMatchesLoki.
+
+  Loki's JSON parser keeps the keys it read before a line's object is cut: on `{"app":"web","method":"GET"`,
+  `sum by (method) (count_over_time({...} | json | label_format x="{{.method}}" | x="GET" [1m]))` keeps the failing
+  line and answers 400, and so does a filter before the format, `| json | method="GET" | label_format x="{{.path}}"`.
+  The recordings settle each kind of cut line: a line cut after whole keys, inside a number, or after JSON whitespace
+  (`  {"app":"web","method":"GET"`) keeps the keys before the cut; on a line cut inside a string value
+  the filter does not read the value it cut (`x!="GET"` keeps `{"app":"web","method":"GE`); a nested object's keys are not top-level labels
+  (`x="{{.req_method}}" | x="GET"` answers 200); an array line gives no key (`x="GET"` answers 200), and `{ }` parses.
+
+  The proxy answered 200: VictoriaLogs' unpack_json extracts nothing from such a line, so the filter in the metric's
+  own read dropped the marked line before the JSON parser error check saw it. Fixed in the mark of the read
+  (internal/logsql json_mark.go): every filter pipe after the unpack also keeps a line VictoriaLogs could not parse
+  that opens a JSON object (an exact prefix filter for a brace; for a line led by JSON whitespace, the prefix and then
+  a regular expression for the brace after it), evaluated only on the lines the filter drops and the sentinel left
+  unset: one field check for a parsed line, and indented lines that open no object (a stack trace) stay dropped
+  without a lookup. A stats read counts
+  such a line in a marked group only, which the check strips and confirms; a raw-row read flags it "2" ahead of the
+  filter, the check takes it and the read counts it nowhere. The check's lookup then runs the plan and its tail on it
+  with Loki's partial extraction, as on any failing line, and the census reads such lines one by one. VictoriaLogs
+  cannot decide the line itself: no LogsQL pipe extracts the keys of a cut object.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'sum by (method) (count_over_time({env="edge"} | json | label_format x="{{.method}}" | x="GET" [1m]))'
+    start: now-1h
+    end: now
+    step: "60"
+  headers:
+    X-Scope-OrgID: "0"
+  precondition: |
+    The window holds a JSON line cut inside its object after the key the filter reads.
+  verify:
+    blocked_by: fixture
+    reason: "a JSON line cut inside its object after the key the filter reads; the stack's generators write whole objects, the recorded differential (TestParserErrorFailFastMatchesLoki) holds such lines"
+compare:
+  mode: exact
+  fields: [status, error_text]
+  expect: |
+    HTTP 400 with Loki's pipeline error text where a filter keeps a cut line; 200 where it keeps none.
+gap:
+  status: fixed
+  fixed_by: "#2145"
+  impact: edge
+  effort: L
+  area: 'internal/logsql json_mark.go (MarkStats, MarkRows, ObjectPrefix), internal/proxy json_parser_error_check.go (takeRawRowMark), range_metric_compat.go, query_translation.go'
+  loki: '400 for a cut line a filter keeps'
+  proxy: '400 with Loki''s text (was 200)'
+  planned_test: 'TestParserErrorFailFastMatchesLoki (internal/querycorpus, recorded Loki answers), TestJSONMarkExemptsCutObjects (internal/logsql)'
+  visual: none
+  visual_reason: 'an error answer: Grafana shows Loki''s message, no panel'
+  clusters: []

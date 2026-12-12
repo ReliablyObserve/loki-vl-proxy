@@ -420,7 +420,10 @@ and `-probes.json`.
   own with a nil-pointer panic in the pattern ingester's push tee
   (grafana/loki#23075) and Docker restarts it; a pass that spans that restart
   stops the run as not completed, with `measure-<profile>-backends.json` and
-  both backends' log tails. A seed during which Loki exited is done again on a
+  both backends' log tails. A seed during which Loki exited, or whose push Loki
+  answered with its push deadline (a 5xx naming `DeadlineExceeded`, seen while
+  the ingester flushed a seed checkpoint; the generator exits with
+  `LOKI_PUSH_DEADLINE_EXIT`, 75), is done again on a
   fresh stack (`down -v`, `up`), at most `SEED_ATTEMPTS` (3) times
   (`stack.Stack.seed_fresh`; `meta.json` `seed_attempts`, evidence per attempt
   in `seed-<profile>[-attemptN]-*`): nothing is pushed twice to a stack, so
@@ -975,6 +978,18 @@ only a `values differ` facet of a range or instant query is covered, and only wh
 owner-kept or upstream. The Loki reference of a pull request run waits 180 s per request, as the daily run does: a
 first ask on a fresh Loki answered B2 at 1h after more than 90 s.
 
+A difference the base has too does not fail the pull request (`pr_smoke.same_difference_on_base`). Such a row's
+original-window answer differs from Loki on both builds, and the base's facets (each kind, detail and example) equal
+the PR's. The row is listed in the comment under "Differs from Loki on the base too" and in `verdict.json` as
+`runtime_base_differences`. Its cause is the base's, and `bench/ab/base-differences.json` names it by set and shape,
+with the issue and the open registry case that track it. A row that is not listed there, or is listed without an
+issue, fails. The row is accepted only on a run that measured two revisions (not `--same-build`) and has no other proof
+problem. It also fails in four other cases:
+- only the PR differs;
+- the base's facets are any other;
+- the measured PR answer differs from the base's (`parity_vs_baseline`);
+- the Loki reference is incomplete or was skipped, which fails both builds alike.
+
 A pipeline error (HTTP 400 `pipeline error: '<type>' for series: '<series>'`) quotes one series of Loki's first
 erroring step, chosen at random by Loki's engine (`quality/pipeline-error-series-chosen-at-random`). A shape that
 declares `error_series` in `shapes.json` (its log query, the metric's range in seconds and whether the error labels
@@ -982,7 +997,8 @@ are visible to a log query) has a `400 with different text` facet checked agains
 (`bench/ab/error_series.py`): the same type and text after the series, the proxy's series carrying that `__error__`,
 Loki's first erroring step found by asking growing windows from the request's start, and a line with exactly the
 series' labels in that step's window. Only then is the facet marked with that case; anything else still differs.
-E6, E7, F1 of `json-parser-error-fail-fast` and the control's `json rate by level (no filter, no drop)` declare it.
+E6, E7, F1-F3 of `json-parser-error-fail-fast` and the control's `json rate by level (no filter, no drop)` declare it
+(F2's log query keeps its `label_format`: the series Loki names carries the label it writes).
 
 To clear a flagged row: fix the path so the shape is within 2× Loki (target 1×)
 on cold, warm and refresh, and check the comment's PR ÷ Loki column; a row the

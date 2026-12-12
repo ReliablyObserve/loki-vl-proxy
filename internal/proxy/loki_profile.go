@@ -287,6 +287,13 @@ func (p *Proxy) labelLimitParam(r *http.Request) string {
 type lineFieldExposure struct {
 	jsonAll   bool
 	logfmtAll bool
+	// storedFieldsAreMetadata is the operator's declaration
+	// (-structured-metadata-series-identity) that every stored field beside
+	// the stream fields is the row's structured metadata, never content of the
+	// JSON line: a label filter without a parser reads it (no row is dropped
+	// for a line key of the name) and it is reported as structured metadata
+	// until a parser exposes the line's key.
+	storedFieldsAreMetadata bool
 	// logfmt is set by any | logfmt stage: VictoriaLogs then holds the keys of
 	// a logfmt line as fields, which an extraction list does not expose.
 	logfmt bool
@@ -374,9 +381,23 @@ func (p *Proxy) lineFieldExposure(query string) *lineFieldExposure {
 		return nil
 	}
 	exposure := pipelineAddsLabels(lq.Pipeline)
+	p.declareStoredFields(&exposure)
 	p.withPlaceholderLine(&exposure, lq.Pipeline)
 	p.planHeldLevel(&exposure)
 	return &exposure
+}
+
+// declareStoredFields puts the operator's structured-metadata declaration
+// (-structured-metadata-series-identity) on an exposure: every stored field
+// beside the stream fields is the row's structured metadata, never content
+// of the JSON line (lineFieldExposure.storedFieldsAreMetadata). Every place
+// that builds an exposure for a response path calls it: the single-request
+// path (lineFieldExposure), the windowed path (newLogQueryShape) and the
+// bare-parser metric path (bareParserMetricExposure).
+func (p *Proxy) declareStoredFields(e *lineFieldExposure) {
+	if e != nil && p != nil {
+		e.storedFieldsAreMetadata = p.structuredMetadataSeries
+	}
 }
 
 // parsesHeldLevel reports a log query the query plan serves with a filter on detected_level behind a json or logfmt
@@ -418,14 +439,27 @@ func (p *Proxy) planHeldLevel(e *lineFieldExposure) {
 // line from structured metadata (lineFieldExposure). A line_format that stays
 // (a later stage reads its output, or there are several) rewrites the line,
 // so the query has VictoriaLogs copy the stored line aside first
-// (translator.TranslateLogQueryKeepingLine). Another profile, or a query that
-// is not a log query, is sent as is.
+// (translator.TranslateLogQueryKeepingLine). Another profile sends the query
+// as is, except a line_format no later stage reads whose template calls a
+// function (VictoriaLogs' format pipe has none): it is left out the same way
+// and rendered by the proxy from the stored line. A query that is not a log
+// query is sent as is.
 func (p *Proxy) backendLogQuery(query string) (string, bool) {
-	if !strings.Contains(query, "line_format") || !p.lokiCompatibleProfile() {
+	if !strings.Contains(query, "line_format") {
 		return query, false
 	}
 	lq, err := parsedLogQuery(query)
 	if err != nil {
+		return query, false
+	}
+	loki := p.lokiCompatibleProfile()
+	if !loki {
+		if !templateCalls(lq) {
+			return query, false
+		}
+		if stripped, ok := stripUnreadLineFormat(query, lq.Pipeline); ok {
+			return stripped, false
+		}
 		return query, false
 	}
 	formats := 0
@@ -744,6 +778,11 @@ func (e *lineFieldExposure) fieldCategory(key string, lineKeys map[string]bool, 
 		if e.exposesJSONLine(lineKeys) {
 			return true, false
 		}
+		if e.storedFieldsAreMetadata {
+			// A stored field named like a key of the line is still the row's
+			// structured metadata until a parser exposes the key.
+			return false, false
+		}
 		return false, true
 	case lineMissing:
 		return classifyAsParsed, false
@@ -932,6 +971,10 @@ type lineRow struct {
 // keys as fields) that the stages before a point, described by before, do
 // not expose: Loki's entry has no such label there.
 func (r *lineRow) hiddenBefore(e, before *lineFieldExposure, name string) bool {
+	if e.storedFieldsAreMetadata {
+		// Every stored field is structured metadata Loki reads before any parser.
+		return false
+	}
 	jsonLine := r.keys != nil
 	if before.names.has(name) {
 		return false

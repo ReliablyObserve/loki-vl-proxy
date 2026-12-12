@@ -263,7 +263,13 @@ func TestPlanSpellingsMatchLoki(t *testing.T) {
 
 func readPlanSpellingVLAnswers(t *testing.T) map[string]map[string]vlAnswer {
 	t.Helper()
-	f, err := os.Open(planSpellingVLAnswers)
+	return readVLAnswers(t, planSpellingVLAnswers)
+}
+
+// readVLAnswers reads recorded VictoriaLogs answers, by version, from path.
+func readVLAnswers(t *testing.T, path string) map[string]map[string]vlAnswer {
+	t.Helper()
+	f, err := os.Open(path)
 	if err != nil {
 		t.Fatalf("%v: record the VictoriaLogs answers with LVP_RUN_ORACLES=1", err)
 	}
@@ -281,6 +287,12 @@ func readPlanSpellingVLAnswers(t *testing.T) map[string]map[string]vlAnswer {
 
 func writePlanSpellingVLAnswers(t *testing.T, answers map[string]map[string]vlAnswer) {
 	t.Helper()
+	writeVLAnswers(t, planSpellingVLAnswers, answers)
+}
+
+// writeVLAnswers writes recorded VictoriaLogs answers, by version, to path.
+func writeVLAnswers(t *testing.T, path string, answers map[string]map[string]vlAnswer) {
+	t.Helper()
 	data, err := json.MarshalIndent(answers, "", " ") // map keys are written sorted: the file is deterministic
 	if err != nil {
 		t.Fatal(err)
@@ -290,7 +302,7 @@ func writePlanSpellingVLAnswers(t *testing.T, answers map[string]map[string]vlAn
 	if _, err := zw.Write(data); err != nil || zw.Close() != nil {
 		t.Fatal("compress the answers")
 	}
-	if err := os.WriteFile(planSpellingVLAnswers, b.Bytes(), 0o644); err != nil {
+	if err := os.WriteFile(path, b.Bytes(), 0o644); err != nil {
 		t.Fatal(err)
 	}
 }

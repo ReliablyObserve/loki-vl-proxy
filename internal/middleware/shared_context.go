@@ -2,7 +2,9 @@ package middleware
 
 import (
 	"context"
+	"errors"
 	"sync"
+	"time"
 )
 
 // SharedContext is the context of one upstream call that several waiters
@@ -59,7 +61,15 @@ func (s *SharedContext) Joined() bool {
 
 // Leave removes a waiter that stopped waiting and cancels the call when it was
 // the last one.
-func (s *SharedContext) Leave() {
+func (s *SharedContext) Leave() { s.LeaveWith(context.Canceled) }
+
+// LeaveWith is Leave for a waiter that stopped waiting because of why (its
+// context's error). When the last waiter leaves because the deadline the call
+// inherited has passed, the call is not cancelled: it ends at that deadline
+// on its own, as a deadline. Cancelling it there raced with the deadline (both
+// fire at the same instant), and an upstream call that lost the race was
+// recorded as a 499 client cancel that never happened.
+func (s *SharedContext) LeaveWith(why error) {
 	s.mu.Lock()
 	s.waiters--
 	last := s.waiters == 0
@@ -67,9 +77,16 @@ func (s *SharedContext) Leave() {
 		s.left = true
 	}
 	s.mu.Unlock()
-	if last {
+	if last && (!errors.Is(why, context.DeadlineExceeded) || !s.deadlinePassed()) {
 		s.cancel()
 	}
+}
+
+// deadlinePassed reports whether the call has an inherited deadline that has
+// passed (its own timer may not have fired yet).
+func (s *SharedContext) deadlinePassed() bool {
+	d, ok := s.ctx.Deadline()
+	return ok && !time.Now().Before(d)
 }
 
 // Close releases the call's resources once it has finished.

@@ -132,7 +132,7 @@ func (p *Proxy) startDetachedRefresh(ctx context.Context, r *http.Request, key, 
 	if base.Err() != nil {
 		return nil
 	}
-	detached := r.Clone(context.WithoutCancel(ctx))
+	detached := r.Clone(withProxyOwnWork(context.WithoutCancel(ctx)))
 	return s.refreshes.DoChan(key, func() (interface{}, error) {
 		s.mu.Lock()
 		if base.Err() != nil {

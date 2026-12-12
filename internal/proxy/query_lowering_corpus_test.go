@@ -17,7 +17,7 @@ import (
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/testutil/blankgrouping"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/testutil/blankspace"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/testutil/translatorspelling"
-	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translator"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translate"
 )
 
 // Every metric query of the plan corpus is translated to the same text with the flag on and off, under every
@@ -126,7 +126,7 @@ func TestQueryPlanLowering_CorpusTextParity(t *testing.T) {
 				// field or the parsed key, held to Loki by TestOTelParsedLabelFilterMatchesLoki
 				// (semantics/otel-name-label-filter-after-parser).
 				if plan := resolvedPlan(dynamicQuery(q)); plan != nil && (lower.WritesKeepBlank(plan) || lower.WritesLevelAfterStage(plan) ||
-					writesStoredDottedLabel(on, plan)) && gotErr == nil && got != want {
+					writesStoredDottedLabel(on, plan) || writesStoredSpellings(on, plan)) && gotErr == nil && got != want {
 					continue
 				}
 				if plan := resolvedPlan(dynamicQuery(q)); plan != nil && lower.ReadsReservedField(plan, lower.Profile{}) && gotErr == nil {
@@ -315,7 +315,7 @@ func FuzzMetricFlipGate(f *testing.F) {
 		}
 		// So is a filter after a parser on a label read from a stored field spelled with dots
 		// (semantics/otel-name-label-filter-after-parser).
-		if plan := resolvedPlan(dynamicQuery(q)); plan != nil && writesStoredDottedLabel(on, plan) {
+		if plan := resolvedPlan(dynamicQuery(q)); plan != nil && (writesStoredDottedLabel(on, plan) || writesStoredSpellings(on, plan)) {
 			return
 		}
 		// So is a keep whose rejected matcher values the plan blanks (semantics/keep-names-and-matchers).
@@ -430,7 +430,7 @@ func TestQueryPlanLowering_MetricScreenCorpus(t *testing.T) {
 				// The skipped unpack has its own path (skipsUnpackConstruct), and the skipped json and logfmt parsers are
 				// served by the VectorAgg flip (and the root construct's): both under the VectorAgg flip.
 				caps := p.logsqlCapabilities()
-				prof := p.loweringProfile(translator.WithStreamLabels(p.labelTranslator.ToVL, p.plainStreamLabelNames(ctx, normalized)), p.streamFieldsMap, caps, false)
+				prof := p.loweringProfile(translate.WithStreamLabels(p.labelTranslator.ToVL, p.plainStreamLabelNames(ctx, normalized)), p.streamFieldsMap, caps, false)
 				if _, servedNow := p.lowerMetric(ctx, canon, prof); servedNow != slices.Contains(p.flippedConstructs, "VectorAgg") {
 					t.Errorf("%q: the proxy serves it: %v, the VectorAgg flip %v", canon, servedNow, !servedNow)
 				}
@@ -438,7 +438,7 @@ func TestQueryPlanLowering_MetricScreenCorpus(t *testing.T) {
 			}
 			caps := p.logsqlCapabilities()
 			caps.NoDetectedLevelBodyScan = !p.detectedLevelBodyScan
-			prof := p.loweringProfile(translator.WithStreamLabels(p.labelTranslator.ToVL, p.plainStreamLabelNames(ctx, normalized)), p.streamFieldsMap, caps, false)
+			prof := p.loweringProfile(translate.WithStreamLabels(p.labelTranslator.ToVL, p.plainStreamLabelNames(ctx, normalized)), p.streamFieldsMap, caps, false)
 			// What the typed gate serves, without the screen; and what the proxy serves, with it.
 			construct := lower.Construct(plan.Root)
 			ok := slices.Contains(p.flippedConstructs, construct) && writesTranslatorText(plan, prof)

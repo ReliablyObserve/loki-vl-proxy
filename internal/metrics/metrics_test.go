@@ -2,6 +2,7 @@ package metrics
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -664,5 +665,37 @@ func TestNewMetricsWithLimits_Defaults(t *testing.T) {
 	}
 	if m.maxClientLabels != defaultMaxClientLabels {
 		t.Fatalf("expected default client limit, got %d", m.maxClientLabels)
+	}
+}
+
+// Upstream calls that ended 5xx are counted by origin, client or background, in the scrape and in OTLP; any other
+// status is not counted.
+func TestMetrics_UpstreamFailuresByOrigin(t *testing.T) {
+	m := NewMetrics()
+	m.RecordUpstreamFailureOrigin("vl", "select_logsql_stream_field_names", 504, "background")
+	m.RecordUpstreamFailureOrigin("vl", "select_logsql_stream_field_names", 504, "background")
+	m.RecordUpstreamFailureOrigin("vl", "select_logsql_stream_field_names", 504, "client")
+	m.RecordUpstreamFailureOrigin("vl", "select_logsql_stream_field_names", 499, "client")
+	m.RecordUpstreamFailureOrigin("vl", "select_logsql_query", 200, "client")
+	w := httptest.NewRecorder()
+	m.Handler(w, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	body := w.Body.String()
+	for _, want := range []string{
+		`loki_vl_proxy_upstream_failures_by_origin_total{system="vl",endpoint="select_logsql_stream_field_names",status="504",origin="background"} 2`,
+		`loki_vl_proxy_upstream_failures_by_origin_total{system="vl",endpoint="select_logsql_stream_field_names",status="504",origin="client"} 1`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("missing %s", want)
+		}
+	}
+	if strings.Contains(body, `status="499",origin=`) || strings.Contains(body, `endpoint="select_logsql_query",status="200"`) {
+		t.Error("a call that did not end 5xx was counted")
+	}
+	payload, err := json.Marshal(NewOTLPPusher(OTLPConfig{Endpoint: "http://unused"}, m).buildPayload())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(payload), `"loki_vl_proxy_upstream_failures_by_origin_total"`) || !strings.Contains(string(payload), `"proxy.origin"`) {
+		t.Error("the OTLP payload lacks loki_vl_proxy_upstream_failures_by_origin_total by proxy.origin")
 	}
 }

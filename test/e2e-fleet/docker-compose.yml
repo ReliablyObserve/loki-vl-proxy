@@ -59,6 +59,13 @@ services:
       - -config.file=/etc/loki/local-config.yaml
       # The fixture is hours old: Loki serves it from the store after /flush.
       - -validation.reject-old-samples.max-age=168h
+      # No pattern ingester: no fleet test compares Loki's patterns, and in
+      # Loki 3.7.10 the push tee to it can start without the per-tenant
+      # runtime settings (the two have no start order between them). The
+      # first push it then forwards crashes Loki (nil pointer in the tee's
+      # per-tenant log check), which once failed every Loki comparison of
+      # the RF2 pass on main.
+      - -pattern-ingester.enabled=false
     volumes:
       - ../e2e-compat/loki-local-config.yaml:/etc/loki/local-config.yaml:ro
     # Loki 3.7.x images have no shell or wget; the test polls /ready.
@@ -120,6 +127,8 @@ services:
       # FLEET_PROXY_EXTRA_ARG=-peer-replication-factor=1 on a build that has
       # replication; the default repeats a flag above, a no-op on any build.
       - "${FLEET_PROXY_EXTRA_ARG:--log-level=debug}"
+      # The fleet flight is off by default; the test that proves it runs with FLEET_FLIGHT_ARG=-fleet-flight=true.
+      - "${FLEET_FLIGHT_ARG:--log-level=debug}"
     volumes:
       - /cache
     depends_on:
@@ -187,6 +196,8 @@ services:
       # FLEET_PROXY_EXTRA_ARG=-peer-replication-factor=1 on a build that has
       # replication; the default repeats a flag above, a no-op on any build.
       - "${FLEET_PROXY_EXTRA_ARG:--log-level=debug}"
+      # The fleet flight is off by default; the test that proves it runs with FLEET_FLIGHT_ARG=-fleet-flight=true.
+      - "${FLEET_FLIGHT_ARG:--log-level=debug}"
     volumes:
       - /cache
     depends_on:
@@ -254,6 +265,8 @@ services:
       # FLEET_PROXY_EXTRA_ARG=-peer-replication-factor=1 on a build that has
       # replication; the default repeats a flag above, a no-op on any build.
       - "${FLEET_PROXY_EXTRA_ARG:--log-level=debug}"
+      # The fleet flight is off by default; the test that proves it runs with FLEET_FLIGHT_ARG=-fleet-flight=true.
+      - "${FLEET_FLIGHT_ARG:--log-level=debug}"
     volumes:
       - /cache
     depends_on:

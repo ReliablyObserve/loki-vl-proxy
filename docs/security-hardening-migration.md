@@ -96,7 +96,11 @@ not comparable to older runs that mostly measured primary-cache hits.
   dedicated streaming client, and readiness/peer control requests remain separate.
 - `line_format` permits 64 KiB output per line and 16 MiB per response, with
   bounded intermediate formatting, input, template depth and execution work.
-  Exceeding these limits returns HTTP 400. Normal printf, control flow, string
+  The template functions that Loki accepts (`repeat`, `indent`, `alignLeft`,
+  `regexReplaceAll`, `b64enc`, `date` and the others) are bounded through the
+  limit resolver: `-template-function-max-bytes` for the value of one call and
+  `-template-regexp-max-work` for the regular-expression work (RE2) of one run,
+  charged before a scan starts. Exceeding these limits returns HTTP 400. Normal printf, control flow, string
   operations and both quoted/backtick template literals remain supported.
 - Raw metric evaluation (v1.68.0), including bare-parser `unwrap` queries,
   rejects scans beyond `-manual-range-metric-row-limit` (default 1,000,000 rows)

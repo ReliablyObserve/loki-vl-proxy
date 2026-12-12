@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"math"
 	"sort"
-	"strconv"
 	"strings"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/limitspec"
@@ -164,9 +163,12 @@ func binarySampleValue(a, b float64, op string, returnBool bool) (float64, bool)
 	return a, match
 }
 
+// binaryMatchedSeries is a series of an answer the proxy evaluates. points are its samples; texts, the samples of an
+// answer read back whose values keep the text they were read with (the level rename of an operand, binary_logql.go).
 type binaryMatchedSeries struct {
 	labels map[string]string
-	points [][]any
+	points []metricPoint
+	texts  [][]any
 }
 
 func matchBinaryMetricResults(left, right []byte, op, resultType string, vm *physical.Matching, returnBool bool) ([]byte, error) {
@@ -229,10 +231,10 @@ func matchBinaryMetricResultsContext(ctx context.Context, left, right []byte, op
 				s = &binaryMatchedSeries{labels: sample.labels}
 				series[key] = s
 			}
-			if n := len(s.points); n > 0 && s.points[n-1][0] == ts {
+			if n := len(s.points); n > 0 && s.points[n-1].ts == ts {
 				return vectorMatchError("multiple matches for labels: grouping labels must ensure unique matches")
 			}
-			s.points = append(s.points, []any{ts, strconv.FormatFloat(sample.value, 'f', -1, 64)})
+			s.points = append(s.points, metricPoint{ts: ts, v: sample.value})
 			return nil
 		}
 		if err := matchBinaryEvaluation(ctx, lhs[ts], rhs[ts], op, vm, returnBool, appendSample); err != nil {
@@ -288,7 +290,7 @@ func matchBinaryScalarContext(ctx context.Context, body []byte, scalar float64, 
 				s = &binaryMatchedSeries{labels: sample.labels}
 				series[key] = s
 			}
-			s.points = append(s.points, []any{ts, strconv.FormatFloat(value, 'f', -1, 64)})
+			s.points = append(s.points, metricPoint{ts: ts, v: value})
 		}
 	}
 	return encodeBinarySeriesContext(ctx, series, resultType, executionLimitsFrom(ctx).BufferedBackendBodyBytes)

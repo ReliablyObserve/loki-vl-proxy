@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"math"
 	"net/http"
 	"strings"
 	"testing"
@@ -14,7 +15,7 @@ import (
 )
 
 func TestBinaryEncoderExactByteLimit(t *testing.T) {
-	series := map[string]*binaryMatchedSeries{"a": {labels: map[string]string{"escaped": "<>&\n\x01\u2028\u2029\xffé"}, points: [][]any{{float64(12.5), "1"}, {float64(13), "+Inf"}}}}
+	series := map[string]*binaryMatchedSeries{"a": {labels: map[string]string{"escaped": "<>&\n\x01\u2028\u2029\xffé"}, points: []metricPoint{{ts: 12.5, v: 1}, {ts: 13, v: math.Inf(1)}}}}
 	for _, resultType := range []string{"matrix", "vector"} {
 		body, err := encodeBinarySeriesContext(context.Background(), series, resultType, 4096)
 		if err != nil || !json.Valid(body) {
@@ -43,12 +44,15 @@ func TestBinaryEncoderCancellationAndSampleLimit(t *testing.T) {
 	if _, err := encodeBinarySeriesContext(ctx, nil, "matrix", 4096); !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancellation ignored: %v", err)
 	}
-	ctx = binaryEvaluationContext(context.Background())
-	w := &binaryOperandResponse{header: make(http.Header), ctx: ctx, budget: ctx.Value(binaryEvaluationKey{}).(binaryEvaluationState).budget, limit: 4096}
-	e := binaryJSONEncoder{w: w, samples: DefaultBinaryMetricMaxOutputSamples, maxSamples: DefaultBinaryMetricMaxOutputSamples}
-	e.point([]any{float64(1), "1"})
-	if w.err == nil || w.body.Len() != 0 {
-		t.Fatal("sample cap checked after allocation")
+	limits := defaultExecutionLimits()
+	limits.BinaryOutputSamples = 1
+	over := map[string]*binaryMatchedSeries{"a": {labels: map[string]string{}, points: []metricPoint{{ts: 1, v: 1}, {ts: 2, v: 2}}}}
+	if result, err := encodeBinarySeriesContext(withExecutionLimits(context.Background(), limits), over, "matrix", 4096); !boundIs(err, limitspec.BinaryOutputSamples) || result != nil {
+		t.Fatalf("sample cap not checked before the answer is encoded: %s %v", result, err)
+	}
+	// A vector writes a series' first sample only.
+	if _, err := encodeBinarySeriesContext(withExecutionLimits(context.Background(), limits), over, "vector", 4096); err != nil {
+		t.Fatalf("a vector counted the samples it does not write: %v", err)
 	}
 	ctx = binaryEvaluationContext(context.Background())
 	ctx.Value(binaryEvaluationKey{}).(binaryEvaluationState).budget.outputSamples = 1

@@ -245,43 +245,20 @@ func lineFormatParseError(tmplStr string, err error) error {
 // A budget the proxy enforces (templateLimitError) or a canceled context
 // fails the call.
 func applyLineFormatTemplateWithContext(ctx context.Context, streams []map[string]interface{}, tmplStr string, after lineFormatAfter) ([]map[string]interface{}, error) {
-	// Register Loki-compatible template functions
-	funcMap := template.FuncMap{
-		"printf": boundedTemplatePrintf,
-		"print": func(args ...any) (string, error) {
-			return boundedTemplatePrint(false, args...)
-		},
-		"println": func(args ...any) (string, error) {
-			return boundedTemplatePrint(true, args...)
-		},
-		"html":       boundedTemplateEscape(template.HTMLEscapeString),
-		"js":         boundedTemplateEscape(template.JSEscapeString),
-		"urlquery":   boundedTemplateEscape(func(s string) string { return template.URLQueryEscaper(s) }),
-		"ToUpper":    boundedTemplateString(strings.ToUpper),
-		"ToLower":    boundedTemplateString(strings.ToLower),
-		"Title":      boundedTemplateString(titleCase),
-		"Replace":    boundedTemplateReplace,
-		"TrimSpace":  strings.TrimSpace,
-		"TrimPrefix": strings.TrimPrefix,
-		"TrimSuffix": strings.TrimSuffix,
-		"HasPrefix":  strings.HasPrefix,
-		"HasSuffix":  strings.HasSuffix,
-		"Contains":   strings.Contains,
-		"default": func(def string, val ...string) string {
-			// In pipeline: {{.field | default "N/A"}} — val[0] is the piped value
-			if len(val) > 0 && val[0] != "" {
-				return val[0]
-			}
-			return def
-		},
+	// The functions are the ones the request validation accepts
+	// (line_format_funcs.go), with the entry-reading __line__ and
+	// __timestamp__ bound to this run.
+	run := &lineFormatRun{ctx: ctx, after: after, failedStreams: map[string]map[string]interface{}{}}
+	run.funcs = newTemplateFuncs(ctx, &run.entry)
+	// The run makes only the functions the template calls, which the typed template (cached by the validation of
+	// the request) lists. A template that does not parse gets every function, so its parse error is the one Loki
+	// gives for the same name list.
+	var called []string
+	lt := logqlpkg.ParseLineTemplate(tmplStr)
+	if lt != nil {
+		called = lt.Funcs
 	}
-
-	// A LogQL `| line_format "..."` template is client input by definition, and
-	// Loki executes it the same way (text/template, not HTML). It runs sandboxed:
-	// only the functions in funcMap, missingkey=zero, and every execution bounded
-	// by instrumentTemplateBudget below. The template is named "line", as in
-	// Loki, so error details read the same.
-	tmpl, err := template.New("line").Option("missingkey=zero").Funcs(funcMap).Parse(tmplStr) // #nosec G708 -- LogQL line_format templates are client input by design; sandboxed and budgeted
+	tmpl, err := run.funcs.parse("line", tmplStr, called, lt != nil)
 	if err != nil {
 		return nil, lineFormatParseError(tmplStr, err)
 	}
@@ -289,7 +266,7 @@ func applyLineFormatTemplateWithContext(ctx context.Context, streams []map[strin
 	if err := instrumentTemplateBudget(tmpl, ctx); err != nil {
 		return nil, err
 	}
-	run := &lineFormatRun{ctx: ctx, tmpl: tmpl, after: after, failedStreams: map[string]map[string]interface{}{}}
+	run.tmpl = tmpl
 	out := streams[:0:0]
 	for _, stream := range streams {
 		if err := run.applyStream(stream); err != nil {
@@ -307,6 +284,10 @@ type lineFormatRun struct {
 	ctx   context.Context
 	tmpl  *template.Template
 	after lineFormatAfter
+	// funcs is the function set of the run; entry is the entry it formats
+	// now (__line__, __timestamp__).
+	funcs *templateFuncs
+	entry templateEntry
 	// total is the formatted bytes so far (maxFormattedResponseBytes).
 	total int
 	// failed are the streams uncategorized failed entries moved to, by key.
@@ -314,8 +295,10 @@ type lineFormatRun struct {
 	failedStreams map[string]map[string]interface{}
 }
 
-// format renders the template for one entry of a stream with labels.
-func (r *lineFormatRun) format(labels map[string]string, line string, metadata any) (string, error) {
+// format renders the template for one entry of a stream with labels. ts is
+// the entry's time as the tuple holds it (nanoseconds since the Unix epoch);
+// a value that is not that number makes __timestamp__ fail for the entry.
+func (r *lineFormatRun) format(labels map[string]string, ts any, line string, metadata any) (string, error) {
 	data := make(map[string]string, safeAddCap(len(labels), 1))
 	for k, v := range labels {
 		data[k] = v
@@ -337,7 +320,8 @@ func (r *lineFormatRun) format(labels map[string]string, line string, metadata a
 	if inputBytes > 1<<20 {
 		return "", templateLimitError("line_format input limit exceeded")
 	}
-	data["_line"] = line
+	r.entry = templateEntry{line: line}
+	r.entry.ts, _ = ts.(string)
 	buf := &templateOutput{remaining: min(maxFormattedLineBytes, maxFormattedResponseBytes-r.total)}
 	if err := r.tmpl.Execute(buf, data); err != nil {
 		return "", err
@@ -350,7 +334,16 @@ func (r *lineFormatRun) format(labels map[string]string, line string, metadata a
 // entry, rather than a failure of the whole request.
 func (r *lineFormatRun) entryFailure(err error) bool {
 	var limit templateLimitError
-	return !errors.As(err, &limit) && r.ctx.Err() == nil
+	if errors.As(err, &limit) || r.ctx.Err() != nil {
+		return false
+	}
+	// A template function over -template-function-max-bytes fails the request with the limit resolver's answer.
+	if e, ok := lokierr.As(err); ok {
+		if _, _, isLimit := e.Limit(); isLimit {
+			return false
+		}
+	}
+	return true
 }
 
 // errorLabels returns base with the error labels of a failed template that
@@ -430,7 +423,7 @@ func (r *lineFormatRun) applyStream(stream map[string]interface{}) error {
 				kept = append(kept, val)
 				continue
 			}
-			line, err := r.format(labels, val[1], nil)
+			line, err := r.format(labels, val[0], val[1], nil)
 			if err == nil {
 				val[1] = line
 				kept = append(kept, val)
@@ -464,7 +457,7 @@ func (r *lineFormatRun) applyStream(stream map[string]interface{}) error {
 			if len(val) > 2 {
 				metadata = val[2]
 			}
-			line, err := r.format(labels, original, metadata)
+			line, err := r.format(labels, val[0], original, metadata)
 			if err == nil {
 				val[1] = line
 				kept = append(kept, val)
@@ -1567,19 +1560,6 @@ func isVariableToken(token string) bool {
 	}
 
 	return false
-}
-
-// titleCase uppercases the first letter of each word (simple ASCII replacement for deprecated strings.Title).
-func titleCase(s string) string {
-	prev := ' '
-	return strings.Map(func(r rune) rune {
-		if unicode.IsSpace(rune(prev)) || prev == ' ' {
-			prev = r
-			return unicode.ToTitle(r)
-		}
-		prev = r
-		return r
-	}, s)
 }
 
 func isHexLike(s string) bool {

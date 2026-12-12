@@ -120,9 +120,19 @@ func TestJSONErrorProbesFormatStages(t *testing.T) {
 		{`sum by (app) (count_over_time({job="sp"} | json | label_format x="const" [1m]))`, 1, false},
 		{`sum(count_over_time({job="sp"} | json | label_format x=a, y="{{.b}}" [1m]))`, 1, false},
 		{`sum(count_over_time({job="sp"} | json | label_format x="{{ . }}" [1m]))`, 1, false},
-		// A filter, a drop or a later stage reads what the format stage wrote: not stripped, not checked.
+		// After a label_format, the filters, drops, keeps and format stages that follow are its tail: they run on each
+		// failing row (recorded Loki answers: semantics/parser-error-label-filter-after-format). A filter or a drop of
+		// __error__ in it lets Loki answer: not checked. Without a label_format, a filter after a line_format stays in
+		// the plan, which does not compile it: not checked, as before.
 		{`sum by (app) (rate({job="sp"} | json | line_format "{{.a}}" | a="x" [1m]))`, 0, false},
-		{`sum by (app) (rate({job="sp"} | json | label_format x="{{.a}}" | x="y" [1m]))`, 0, false},
+		{`sum by (app) (rate({job="sp"} | json | label_format x="{{.a}}" | x="y" [1m]))`, 1, false},
+		{`sum by (x) (count_over_time({job="sp"} | json | label_format x="{{.a}}" | x!="y" or x=~"z.*" | keep x [1m]))`, 1, false},
+		{`sum by (x) (count_over_time({job="sp"} | json | label_format x=a | drop b | line_format "{{.x}}" |= "q" [1m]))`, 1, false},
+		{`sum(count_over_time({job="sp"} | json | label_format x="const" | x="const" [1m]))`, 1, false},
+		{`sum by (x) (count_over_time({job="sp"} | json | label_format x="{{.a}}" | x="y" | __error__="" [1m]))`, 0, false},
+		{`sum by (x) (count_over_time({job="sp"} | json | label_format x="{{.a}}" | __error__!="" [1m]))`, 0, false},
+		{`sum by (x) (count_over_time({job="sp"} | json | label_format x="{{.a}}" | drop __error__, __error_details__ [1m]))`, 0, false},
+		{`sum by (x) (count_over_time({job="sp"} | json | label_format x="{{.a}}" | logfmt | x="y" [1m]))`, 0, false},
 		{`sum by (app) (rate({job="sp"} | json | line_format "{{.a}}" | drop __error__, __error_details__ [1m]))`, 0, false},
 		{`sum by (app) (rate({job="sp"} | line_format "{{.a}}" | json [1m]))`, 0, false},
 		// The error is filtered or dropped before the format stage: Loki answers.
@@ -169,6 +179,12 @@ func TestJSONErrorProbeParserHints(t *testing.T) {
 		{`sum(count_over_time({job="sp"} | json | label_format x="{{ . }}" [1m]))`, nil},
 		{`rate({job="sp"} | json | label_format x="{{.path}}" [1m])`, nil},
 		{`sum without (pod) (rate({job="sp"} | json | label_format x="{{.path}}" [1m]))`, nil},
+		// A filter after the label_format asks for its labels too, the one the label_format wrote included (recorded:
+		// `sum(... | label_format x="{{.method}}" | x!="POST")` fails on a line cut after method, the same without the
+		// filter answers); a drop, a keep and a line filter add none.
+		{`sum(count_over_time({job="sp"} | json | label_format x="{{.method}}" | x!="POST" [1m]))`, []string{"method", "x"}},
+		{`sum by (method) (count_over_time({job="sp"} | json | label_format x="{{.path}}" | a="1" or b=~"2" [1m]))`, []string{"a", "b", "method", "path"}},
+		{`sum by (method) (count_over_time({job="sp"} | json | label_format x="{{.path}}" | drop c | keep x, method |= "q" [1m]))`, []string{"method", "path"}},
 	} {
 		expr, err := logqlpkg.Parse(tc.query)
 		if err != nil {
@@ -314,6 +330,32 @@ func TestJSONTakeRawRow(t *testing.T) {
 	if _, ok := entry[jsonErrorField]; ok || len(c.rawHits) != 1 || c.rawHits[0].from.UnixNano() != 5 {
 		t.Errorf("entry %v hits %v", entry, c.rawHits)
 	}
+	// A row the read's filters kept for the check only (a line cut inside its object) is a hit and counts nowhere.
+	for _, tc := range []struct {
+		mark           string
+		marked, exempt bool
+	}{{"1", true, false}, {jsonExemptMark, true, true}, {"", false, false}} {
+		e := map[string]interface{}{"_msg": `{"a":"b"`}
+		raw := `{"_msg":"x"}`
+		if tc.marked {
+			e[jsonErrorField] = tc.mark
+			raw = `{"_msg":"x","` + jsonErrorField + `":"` + tc.mark + `"}`
+		}
+		hits := len(c.rawHits)
+		marked, exempt := c.takeRawRowEntry(e, 7)
+		_, left := e[jsonErrorField]
+		if marked != tc.marked || exempt != tc.exempt || left || (len(c.rawHits) > hits) != tc.marked {
+			t.Errorf("mark %q: marked %v exempt %v left %v hits %d -> %d", tc.mark, marked, exempt, left, hits, len(c.rawHits))
+		}
+		v, err := fj.Parse(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if tc.marked && (c.takeRawRowMark(v, 8) != tc.exempt || v.Exists(jsonErrorField)) {
+			t.Errorf("raw mark %q: exempt not %v or the mark stays", tc.mark, tc.exempt)
+		}
+	}
+	c.rawHits = c.rawHits[:1]
 	var nilCheck *jsonErrorCheck
 	nilCheck.takeRawRowEntry(entry, 1)
 	for i := 0; i < DefaultJSONErrorCheckMaxHits+5; i++ {
@@ -573,5 +615,249 @@ func TestJSONErrorCheckBoundsFollowFlags(t *testing.T) {
 	m.mark("longer than eight bytes", false, "t", mark)
 	if calls != 2 {
 		t.Errorf("a text above -json-error-check-memo-max-text-bytes marked %d times; want 2 (it is not kept)", calls)
+	}
+}
+
+// The series a JSON parser error names carries the labels the label_format stages that end the pipeline write, as
+// Loki's error does (recorded Loki answers: internal/querycorpus TestParserErrorFailFastMatchesLoki): a template
+// writes its label even when it renders empty, a rename moves its source's value and writes nothing when the source
+// is absent, a line_format alone adds no label. Both routes that answer such an error are held: the check's lookup
+// (formatErrorLabels over the probe's trailing stages) and the template pipeline's prefix read
+// (templatePrefixPipelineError over its stages).
+//
+// conformance: semantics/json-parser-error-fail-fast
+func TestJSONErrorSeriesCarriesTrailingFormatLabels(t *testing.T) {
+	failing := func() map[string]string {
+		return map[string]string{"__error__": "JSONParserErr", "__error_details__": "Value looks like object, but can't find closing '}' symbol",
+			"app": "worker", "env": "production", "method": "GET"}
+	}
+	with := func(changes map[string]string, removed ...string) map[string]string {
+		out := failing()
+		for _, name := range removed {
+			delete(out, name)
+		}
+		for name, value := range changes {
+			out[name] = value
+		}
+		return out
+	}
+	templateRoutes := 0
+	for _, tc := range []struct {
+		query string
+		want  map[string]string // nil: no stage to run
+	}{
+		{`sum by (x) (bytes_over_time({env="production"} | json | label_format x="{{.app}}" [5m]))`, with(map[string]string{"x": "worker"})},
+		{`sum by (x) (count_over_time({env="production"} | json | label_format x=app [1m]))`, with(map[string]string{"x": "worker"}, "app")},
+		{`sum by (x) (count_over_time({env="production"} | json | label_format x=path [1m]))`, failing()},
+		{`sum by (x) (count_over_time({env="production"} | json | label_format x="{{.path}}" [1m]))`, with(map[string]string{"x": ""})},
+		{`sum(count_over_time({env="production"} | json | label_format x=path, y=method [1m]))`, with(map[string]string{"y": "GET"}, "method")},
+		{`sum by (app) (count_over_time({env="production"} | json | label_format x="const" [1m]))`, with(map[string]string{"x": "const"})},
+		{`sum by (app) (count_over_time({env="production"} | json | line_format "{{.method}}" | label_format x="{{.app}}" [1m]))`, with(map[string]string{"x": "worker"})},
+		{`sum by (x, y) (count_over_time({env="production"} | json | label_format x="{{.app}}", y="{{.method | upper}}" [1m]))`, with(map[string]string{"x": "worker", "y": "GET"})},
+		{`sum by (app) (count_over_time({env="production"} | json | line_format "{{.method}}" [1m]))`, nil},
+		{`stddev(count_over_time({env="production"} | json [5m]))`, nil},
+	} {
+		expr, err := logqlpkg.Parse(tc.query)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.query, err)
+		}
+		probes := jsonErrorProbes(expr)
+		if len(probes) != 1 {
+			t.Fatalf("%s: %d probes, want 1", tc.query, len(probes))
+		}
+		if tc.want == nil {
+			if len(probes[0].tail) != 0 {
+				t.Errorf("%s: %d stages kept to run on the error's labels, want none", tc.query, len(probes[0].tail))
+			}
+			continue
+		}
+		tail, err := newTemplatePipelineRun(context.Background(), probes[0].tail)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.query, err)
+		}
+		got, keep, err := formatErrorLabels(tail, "not json", 1, failing())
+		if err != nil || !keep {
+			t.Fatalf("%s: keep %v, %v", tc.query, keep, err)
+		}
+		if lokiSeriesString(got) != lokiSeriesString(tc.want) {
+			t.Errorf("%s: the error names %s, want %s", tc.query, lokiSeriesString(got), lokiSeriesString(tc.want))
+		}
+		// The template pipeline's prefix read of the same pipeline names the same series.
+		plan := templatePipelinePlanOf(strings.Replace(tc.query, "sum by (x) (", "(", 1), false)
+		if plan == nil {
+			continue
+		}
+		run, err := newTemplatePipelineRun(context.Background(), plan.stages)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.query, err)
+		}
+		prefixErr, err := templatePrefixPipelineError(run, &orderedJSONMetricPlan{function: string(plan.rangeOp), window: plan.window}, lokiPipelineError(failing()))
+		if err != nil || prefixErr == nil {
+			t.Fatalf("%s: prefix error %v, %v", tc.query, prefixErr, err)
+		}
+		if prefixErr.Error() != lokiPipelineError(tc.want).Error() {
+			t.Errorf("%s: the template route names %q, want %q", tc.query, prefixErr.Error(), lokiPipelineError(tc.want).Error())
+		}
+		templateRoutes++
+	}
+	if templateRoutes < 4 {
+		t.Errorf("%d shapes reached the template route's prefix error, want at least 4", templateRoutes)
+	}
+}
+
+// The slot of a nested prefix read keeps the pipeline error the error layer wrote under its context, and only that:
+// another error, or a write outside a prefix read, leaves it as it is.
+//
+// conformance: semantics/json-parser-error-fail-fast
+func TestTemplatePrefixErrorSlot(t *testing.T) {
+	slot := &templatePrefixErrorSlot{}
+	ctx := context.WithValue(context.Background(), templatePrefixErrorKey{}, slot)
+	noteTemplatePrefixError(nil, lokiPipelineError(map[string]string{"__error__": "JSONParserErr"})) //nolint:staticcheck // a write without a context
+	noteTemplatePrefixError(context.Background(), lokiPipelineError(map[string]string{"__error__": "JSONParserErr"}))
+	noteTemplatePrefixError(ctx, &orderedJSONPipelineError{message: "no series"})
+	noteTemplatePrefixError(ctx, errLabelFormatSeries)
+	if slot.err.Load() != nil {
+		t.Fatalf("the slot holds %v, want nothing", slot.err.Load())
+	}
+	want := lokiPipelineError(map[string]string{"__error__": "JSONParserErr", "app": "a"})
+	noteTemplatePrefixError(ctx, want)
+	if got := slot.err.Load(); got != want || got.series["app"] != "a" {
+		t.Fatalf("the slot holds %v, want %v", got, want)
+	}
+}
+
+// The tail of a probe (withoutFormatTail) runs on a failing row's labels and line as Loki's pipeline runs it on a line
+// its parser rejected (recorded Loki answers: internal/querycorpus TestParserErrorFailFastMatchesLoki): a row a filter
+// drops fails nothing, a kept row's error names the labels the tail leaves. Edge cases: an empty value, a missing
+// label, a regexp, an `or`, a numeric comparison (the row keeps its parser error), an ip() filter (Loki keeps a row
+// with an error), a drop and a keep (the error labels stay), a line filter (reads the stored line), a second
+// label_format after the filter, and two probes of one plan with other tails (their lookups are not one).
+//
+// conformance: semantics/parser-error-label-filter-after-format
+func TestJSONErrorTailEdgeCases(t *testing.T) {
+	failing := func() map[string]string {
+		return map[string]string{"__error__": "JSONParserErr", "__error_details__": "Value looks like object, but can't find closing '}' symbol",
+			"app": "db", "env": "production", "empty": ""}
+	}
+	const line = "2026-01-01 LOG: duration: 1.5 ms"
+	for _, tc := range []struct {
+		pipeline string
+		keep     bool
+		want     map[string]string // the labels named, when kept; nil: failing() with x=db
+	}{
+		{`| label_format x="{{.app}}" | x="db"`, true, nil},
+		{`| label_format x="{{.app}}" | x!="db"`, false, nil},
+		{`| label_format x="{{.app}}" | x=~"d.*"`, true, nil},
+		{`| label_format x="{{.app}}" | x="web" or x="db"`, true, nil},
+		{`| label_format x="{{.app}}" | x="web" and app="db"`, false, nil},
+		{`| label_format x="{{.app}}" | app="db"`, true, nil},
+		{`| label_format x="{{.app}}" | method="GET"`, false, nil},
+		{`| label_format x="{{.app}}" | method=""`, true, nil},
+		{`| label_format x="{{.app}}" | empty=""`, true, nil},
+		{`| label_format x="{{.app}}" | empty!=""`, false, nil},
+		{`| label_format x="{{.method}}" | x=""`, true, map[string]string{"x": ""}},
+		{`| label_format x=method | x=""`, true, map[string]string{}},
+		{`| label_format x="{{.app}}" | x > 5`, true, nil},
+		{`| label_format x="{{.app}}" | x = ip("10.0.0.0/8")`, true, nil},
+		{`| label_format x="{{.app}}" | drop app`, true, map[string]string{"x": "db", "-app": ""}},
+		{`| label_format x="{{.app}}" | keep x`, true, map[string]string{"x": "db", "-app": "", "-env": "", "-empty": ""}},
+		{`| label_format x="{{.app}}" |= "duration"`, true, nil},
+		{`| label_format x="{{.app}}" |= "status"`, false, nil},
+		{`| label_format x="{{.app}}" | x="db" | label_format y="{{.x}}-1"`, true, map[string]string{"x": "db", "y": "db-1"}},
+		{`| label_format x="{{.app}}" | x="db" | line_format "{{.x}}" |= "db"`, true, nil},
+	} {
+		query := `sum by (x) (count_over_time({job="sp"} | json ` + tc.pipeline + ` [1m]))`
+		expr, err := logqlpkg.Parse(query)
+		if err != nil {
+			t.Fatalf("%s: %v", query, err)
+		}
+		probes := jsonErrorProbes(expr)
+		if len(probes) != 1 || len(probes[0].tail) == 0 {
+			t.Fatalf("%s: %d probes, want one with a tail", query, len(probes))
+		}
+		run, err := newTemplatePipelineRun(context.Background(), probes[0].tail)
+		if err != nil {
+			t.Fatalf("%s: %v", query, err)
+		}
+		got, keep, err := formatErrorLabels(run, line, 1, failing())
+		if err != nil {
+			t.Fatalf("%s: %v", query, err)
+		}
+		if keep != tc.keep {
+			t.Errorf("%s: keep %v, want %v", query, keep, tc.keep)
+			continue
+		}
+		if !keep {
+			continue
+		}
+		want := failing()
+		changes := tc.want
+		if changes == nil {
+			changes = map[string]string{"x": "db"}
+		}
+		for name, value := range changes {
+			if strings.HasPrefix(name, "-") {
+				delete(want, name[1:])
+				continue
+			}
+			want[name] = value
+		}
+		if lokiSeriesString(got) != lokiSeriesString(want) {
+			t.Errorf("%s: the error names %s, want %s", query, lokiSeriesString(got), lokiSeriesString(want))
+		}
+	}
+	// Two operands over one plan with other filters: other tails, other lookup keys.
+	expr, err := logqlpkg.Parse(`sum by (x) (count_over_time({job="sp"} | json | label_format x="{{.app}}" | x="a" [1m])) + sum by (x) (count_over_time({job="sp"} | json | label_format x="{{.app}}" | x="b" [1m]))`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	probes := jsonErrorProbes(expr)
+	if len(probes) != 2 || probes[0].plan.fetchQuery != probes[1].plan.fetchQuery || probes[0].tailText == probes[1].tailText || !probes[0].tailFilters {
+		t.Fatalf("two operands: %d probes, want two of one plan with other tails", len(probes))
+	}
+}
+
+// TestJSONErrorCensusReads holds the labels the census groups the failing lines that open no JSON object by
+// (censusReads), and the shapes it refuses because a decision reads more than their stored fields: the line, the
+// row's time, every label, the derived level, a second parser.
+func TestJSONErrorCensusReads(t *testing.T) {
+	for _, tc := range []struct {
+		query string
+		reads []string // nil: refused
+	}{
+		{`sum by (x) (count_over_time({app="a"} | json | label_format x="{{ .app | ToUpper }}" | x="A" [1m]))`, []string{"app", "x"}},
+		{`sum by (x) (count_over_time({app="a"} | json | method="GET" | label_format x="{{.path}}" [1m]))`, []string{"path", "method"}},
+		{`sum by (x) (count_over_time({app="a"} | json | drop y="1" | label_format x=app | x="a" [1m]))`, []string{"app", "x", "y"}},
+		{`sum by (x) (count_over_time({app="a"} | json | label_format x="{{ .app | ToUpper }}" |= "a" [1m]))`, nil},
+		{`sum by (x) (count_over_time({app="a"} | json | label_format x="{{ __line__ }}" | x="a" [1m]))`, nil},
+		{`sum by (x) (count_over_time({app="a"} | json | label_format x="{{ __timestamp__ }}" | x="a" [1m]))`, nil},
+		{`sum by (x) (count_over_time({app="a"} | json | label_format x="{{ . }}" | x="a" [1m]))`, nil},
+		{`sum by (x) (count_over_time({app="a"} | json | label_format x="{{.app}}" | detected_level="info" [1m]))`, nil},
+		{`sum by (x) (count_over_time({app="a"} | detected_level="info" | json | label_format x="{{.app}}" | x="a" [1m]))`, nil},
+		{`sum by (x) (count_over_time({app="a"} | json | logfmt | label_format x="{{.app}}" | x="a" [1m]))`, nil},
+		{`sum by (x) (count_over_time({app="a"} | json |= "a" | label_format x="{{.app}}" | x="a" [1m]))`, nil},
+	} {
+		expr, ok := sharedLogQLExpr(tc.query)
+		if !ok {
+			t.Fatalf("%s does not parse", tc.query)
+		}
+		probes, _ := jsonErrorProbesWithin(expr, boundsOf(defaultExecutionLimits()))
+		if len(probes) != 1 {
+			t.Fatalf("%s: %d probes, want 1", tc.query, len(probes))
+		}
+		reads, grouped := probes[0].censusReads()
+		if tc.reads == nil {
+			if grouped {
+				t.Errorf("%s: grouped by %v, want refused", tc.query, reads)
+			}
+			continue
+		}
+		slices.Sort(reads)
+		reads = slices.Compact(reads)
+		want := slices.Clone(tc.reads)
+		slices.Sort(want)
+		if !grouped || !slices.Equal(reads, want) {
+			t.Errorf("%s: reads %v grouped %v, want %v", tc.query, reads, grouped, want)
+		}
 	}
 }

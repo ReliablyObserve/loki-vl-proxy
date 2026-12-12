@@ -9,11 +9,12 @@ import (
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/querycorpus"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/lower"
+	translatepkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/translate"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translator"
 )
 
 // rankStreamLabels is the tenant's stream labels of the allocation test and the benchmarks.
-var rankStreamLabels = translator.WithStreamLabels(nil, []string{"app", "namespace", "service_name", "env", "cluster", "pod"})
+var rankStreamLabels = translatepkg.WithStreamLabels(nil, []string{"app", "namespace", "service_name", "env", "cluster", "pod"})
 
 // The two sides take the query as the handlers hand it on: keywords in lower case, comments and logfmt flags removed
 // (routedQuery).

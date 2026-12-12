@@ -1,0 +1,12 @@
+id: peer-cache-fleet-single-flight
+state: partial
+pending: true
+reason: |
+  In-process proof with three replicas (internal/proxy/fleet_flight_test.go)
+  and the multi-replica e2e proof TestFleet_SingleFlightAcrossReplicas
+  (test/e2e-fleet, CI job e2e-fleet: three proxies, VictoriaLogs and Loki).
+  Not covered: requests the response cache does not keep (POST queries,
+  -stream-response, answers above the entry bound) keep one call per replica.
+owner_decision: |
+  "Fleet single flight for cold keys: before a VictoriaLogs call for a key that is in no cache tier, a replica asks the key's ring owner to run or join the flight; if the owner is down or does not answer within a short timeout, the replica makes its own local call. Same key, same time, same answer only." (owner 2026-12-05)
+waiver: null

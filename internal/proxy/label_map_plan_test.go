@@ -23,7 +23,7 @@ import (
 func TestPlanLabelReplacesAreTheMarkers(t *testing.T) {
 	t.Cleanup(querycorpus.PauseRecording())
 	p, _ := newRouteProxy(t, &routeStub{}, false)
-	defer func() { _ = p.Shutdown(context.Background()) }()
+	defer closeRouteProxy(p)
 	ctx := context.Background()
 	qs, err := plancorpus.Queries(filepath.Join("..", ".."))
 	if err != nil {

@@ -325,7 +325,7 @@ func (p *Proxy) noteSlowRequest(ctx context.Context, endpoint, route, query stri
 		}
 	}
 	return &slowRequest{endpoint: endpoint, route: route, status: status, elapsed: elapsed, telemetry: telemetry,
-		query: p.slowQueryText(query), tenant: sanitizeCallerValue(tenant, callerIdentityMaxBytes), trace: trace, dropped: dropped}
+		query: p.slowQueryText(query), tenant: encodeCallerValue(tenant, callerIdentityMaxBytes), trace: trace, dropped: dropped}
 }
 
 // logSlowRequest writes the slow line of a client request: its own fields, as it always has.

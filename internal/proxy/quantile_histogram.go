@@ -345,9 +345,9 @@ func valueAtRank(counts []quantileSample, rank float64) float64 {
 
 // buildQuantileHistogramMatrix evaluates quantile_over_time at each step from
 // the merged bucket counts.
-func buildQuantileHistogramMatrix(ctx context.Context, phi float64, series map[string]quantileSeries, start, end time.Time, step, window time.Duration) ([]byte, error) {
+func buildQuantileHistogramMatrix(ctx context.Context, phi float64, series map[string]quantileSeries, start, end time.Time, step, window time.Duration, stream *answerStream) ([]byte, error) {
 	keys, metric, value := quantileSeriesEvaluator(phi, series)
-	return encodeWindowMatrix(ctx, keys, metric, value, start, end, step, window)
+	return encodeWindowMatrixStream(ctx, keys, metric, value, start, end, step, window, stream)
 }
 
 // buildQuantileHistogramVector evaluates an instant quantile_over_time.
@@ -648,13 +648,10 @@ func (p *Proxy) writeQuantileHistogramRange(w http.ResponseWriter, ctx context.C
 		return
 	}
 	shiftQuantileSeries(series, sampleShift)
-	result, err := buildQuantileHistogramMatrix(ctx, phi, series, start, end, step, window)
-	if err != nil {
-		p.writeErr(w, ctx, err)
-		return
-	}
-	w.Header().Set("Content-Type", "application/json")
-	_, _ = w.Write(result) // nosemgrep: go.lang.security.audit.xss.no-direct-write-to-responsewriter -- Content-Type set above; proxy returns pre-built JSON
+	// Past the buffered bound the answer streams (writeEvaluatedAnswer).
+	_, _ = p.writeEvaluatedAnswer(ctx, w, func(stream *answerStream) ([]byte, error) {
+		return buildQuantileHistogramMatrix(ctx, phi, series, start, end, step, window, stream)
+	})
 }
 
 // fetchQuantileCounts sends the value count query of collectQuantileHistogram

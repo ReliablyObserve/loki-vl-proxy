@@ -23,6 +23,16 @@ type templateOutput struct {
 	remaining int
 }
 
+// charge takes n bytes of the output's budget without writing them: the lines of an answer the template pipeline
+// evaluator keeps (templatePipelineLogs).
+func (b *templateOutput) charge(n int) error {
+	if n > b.remaining {
+		return templateLimitError("line_format output limit exceeded")
+	}
+	b.remaining -= n
+	return nil
+}
+
 func (b *templateOutput) Write(p []byte) (int, error) {
 	if len(p) > b.remaining {
 		return 0, templateLimitError("line_format output limit exceeded")
@@ -123,21 +133,6 @@ func boundedTemplateEscape(fn func(string) string) func(...any) (string, error) 
 	}
 }
 
-func boundedTemplateReplace(s, old, replacement string, n int) (string, error) {
-	count := strings.Count(s, old)
-	if n >= 0 && n < count {
-		count = n
-	}
-	if growth := len(replacement) - len(old); growth > 0 && count > (maxFormattedLineBytes-len(s))/growth {
-		return "", templateLimitError("line_format replacement limit exceeded")
-	}
-	result := strings.Replace(s, old, replacement, n)
-	if len(result) > maxFormattedLineBytes {
-		return "", templateLimitError("line_format replacement limit exceeded")
-	}
-	return result, nil
-}
-
 func boundedTemplateString(fn func(string) string) func(string) (string, error) {
 	return func(s string) (string, error) {
 		if len(s) > maxFormattedLineBytes {
@@ -154,7 +149,17 @@ func boundedTemplateString(fn func(string) string) func(string) (string, error) 
 // Insert a cheap budget check at every executable list entry. In particular an
 // empty-output range or recursive template must consume work budget too.
 func instrumentTemplateBudget(tmpl *template.Template, ctx context.Context) error {
-	remaining := 100000
+	_, err := instrumentTemplateBudgetPerExecution(tmpl, ctx)
+	return err
+}
+
+// instrumentTemplateBudgetPerExecution is instrumentTemplateBudget, and reset gives the template its whole budget
+// again: the template pipeline evaluator calls it before each entry, so the budget bounds one execution, not the
+// number of entries a request reads (the read limits bound those).
+func instrumentTemplateBudgetPerExecution(tmpl *template.Template, ctx context.Context) (reset func(), err error) {
+	const executionSteps = 100000
+	remaining := executionSteps
+	reset = func() { remaining = executionSteps }
 	check := func() (string, error) {
 		remaining--
 		if remaining < 0 {
@@ -165,7 +170,7 @@ func instrumentTemplateBudget(tmpl *template.Template, ctx context.Context) erro
 	tmpl.Funcs(template.FuncMap{"__proxy_budget": check})
 	probe, err := template.New("budget").Funcs(template.FuncMap{"__proxy_budget": check}).Parse("{{__proxy_budget}}")
 	if err != nil {
-		return err
+		return nil, err
 	}
 	nodes := 0
 	var walk func(*parse.ListNode, int) error
@@ -207,8 +212,8 @@ func instrumentTemplateBudget(tmpl *template.Template, ctx context.Context) erro
 	}
 	for _, part := range tmpl.Templates() {
 		if err := walk(part.Root, 0); err != nil {
-			return err
+			return nil, err
 		}
 	}
-	return nil
+	return reset, nil
 }

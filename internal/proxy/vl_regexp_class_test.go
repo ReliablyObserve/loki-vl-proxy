@@ -10,12 +10,15 @@ import (
 	"time"
 )
 
-// vlNotInPatterns pairs each probe regexp written with vlNotInRun with the [^set]* spelling it replaces: the two must
-// match the same lines.
+// vlNotInPatterns pairs each probe regexp written with vlNotInRun (or vlNotInRunFast and vlNotInLast) with the [^set]*
+// spelling it replaces: the two must match the same lines.
 var vlNotInPatterns = []struct{ name, before, after string }{
 	{"json escaped key", `\\u[0-9A-Fa-f]{4}[^"]*"\s*:`, orderedJSONEscapedKey},
 	{"detected_level escaped value", detectedLevelJSONKey + `\s*"[^"\\]*\\`, detectedLevelEscapedValue},
 	{"json reject hazard escaped key", `\\(?s:.)[^"]*"\s*:`, `\\(?s:.)` + vlNotInRun(`"`) + `"\s*:`},
+	{"presence quoted value then text", `="(?:[^"\\]|\\.)*"[^ ]`, presenceQuotedThenText},
+	{"presence open quote", `="[^"]*$`, presenceOpenQuote},
+	{"presence open escaped quote", `\\"[^"]*$`, presenceOpenEscapedQuote},
 	{"whole line", `^[^"]*$`, `^` + vlNotInRun(`"`) + `$`},
 	{"whole line, control bytes", `^[^\x00-\x20="]*$`, `^` + vlNotInRun(`\x00-\x20="`) + `$`},
 	{"between literals", `a[^"\\]*b`, `a` + vlNotInRun(`"\\`) + `b`},
@@ -31,9 +34,14 @@ var vlNotInLines = []string{
 	`{"log.level":"warn\t\\"}`, `{"level":"ü\\x"}`, `{"level":"` + strings.Repeat("ab", 40) + `\\"}`,
 	`{"x":"\q": 1}`, `\a"  :`, `\é": 1`, "\\\x00\": 1", `level=info msg="x y" job_id=job-1`, `=a`, ` a=b`,
 	"a=b\x7f", `a="b\"c"`,
+	// The presence guards': a quoted logfmt value followed by a space, a letter, another character or nothing, escaped
+	// quotes inside it, a quote that never closes, and the Kelvin sign vlNotInRunFast reads on a branch of its own.
+	`a="b"c`, `a="b" c`, `a="b"`, `a="b"é`, "a=\"b\"\n", `a="b"=`, `a="b\"c"d`, `a="b\"c" d`, `a="b`, `a="b\"c`,
+	`a=\"b`, `a="b" c="d`, `a="" b`, `a=""Z`, `x a="b\\"c`, "a=\"b\xff\"c",
+	"a=\"\u212a\"\u212a", "a=\"b\u212a", `\"` + "\u212a\u212a", `a="\` + "\u212a\" ", "\u212a=\"k\"K",
 }
 
-// conformance: quality/probe-regexp-parse-cost
+// conformance: quality/probe-regexp-parse-cost, quality/presence-guard-regexp-parse-cost
 func TestVLNotInMatchesTheNegatedClass(t *testing.T) {
 	for _, p := range vlNotInPatterns {
 		before, after := regexp.MustCompile(p.before), regexp.MustCompile(p.after)
@@ -58,9 +66,9 @@ func TestVLNotInMatchesTheNegatedClass(t *testing.T) {
 // The probe regexps hold no class that is wide and holds the ASCII letters: such a class costs VictoriaLogs
 // milliseconds per query parse (vlNotInRun).
 //
-// conformance: quality/probe-regexp-parse-cost
+// conformance: quality/probe-regexp-parse-cost, quality/presence-guard-regexp-parse-cost
 func TestVLNotInPatternsHoldNoWideLetterClass(t *testing.T) {
-	for _, p := range vlNotInPatterns[:3] {
+	for _, p := range vlNotInPatterns[:6] {
 		re, err := syntax.Parse(p.after, syntax.Perl)
 		if err != nil {
 			t.Fatalf("%s: %v", p.name, err)
@@ -78,14 +86,14 @@ func TestVLNotInPatternsHoldNoWideLetterClass(t *testing.T) {
 // Printing the regexp is what VictoriaLogs repeats while it simplifies one; vlNotInRun keeps it in microseconds where
 // [^set] takes about a millisecond.
 //
-// conformance: quality/probe-regexp-parse-cost
+// conformance: quality/probe-regexp-parse-cost, quality/presence-guard-regexp-parse-cost
 func TestVLNotInPrintsCheaply(t *testing.T) {
 	// The race detector slows every step several times, so a time bound says nothing under it (race-stress runs
 	// without -short).
 	if raceDetectorEnabled {
 		t.Skip("timing under the race detector")
 	}
-	for _, p := range vlNotInPatterns[:3] {
+	for _, p := range vlNotInPatterns[:6] {
 		re, err := syntax.Parse(p.after, syntax.Perl)
 		if err != nil {
 			t.Fatal(err)
@@ -102,16 +110,18 @@ func TestVLNotInPrintsCheaply(t *testing.T) {
 }
 
 // wideLetterClass reports whether re holds a character class spanning more than the ASCII range that also holds an
-// ASCII letter.
+// ASCII letter and the Kelvin sign, which folds to k and K: one that may be closed under case folding, which Go's
+// regexp/syntax prints slowly (vlNotInRun, vlFoldBreak).
 func wideLetterClass(re *syntax.Regexp) bool {
 	if re.Op == syntax.OpCharClass {
-		wide, letter := false, false
+		wide, letter, kelvin := false, false, false
 		for i := 0; i+1 < len(re.Rune); i += 2 {
 			lo, hi := re.Rune[i], re.Rune[i+1]
 			wide = wide || hi-lo > 0x7f
 			letter = letter || (lo <= 'Z' && hi >= 'A') || (lo <= 'z' && hi >= 'a')
+			kelvin = kelvin || (lo <= '\u212A' && hi >= '\u212A')
 		}
-		if wide && letter {
+		if wide && letter && kelvin {
 			return true
 		}
 	}
@@ -123,7 +133,7 @@ func wideLetterClass(re *syntax.Regexp) bool {
 	return false
 }
 
-// conformance: quality/probe-regexp-parse-cost
+// conformance: quality/probe-regexp-parse-cost, quality/presence-guard-regexp-parse-cost
 func FuzzVLNotInMatchesTheNegatedClass(f *testing.F) {
 	for _, line := range vlNotInLines {
 		f.Add(line)

@@ -249,7 +249,9 @@ func (d *foldDecoder) readFields(line []byte) error {
 // in the value and count columns; a group that keeps its hash answers the bucket stats' results (and a count of one
 // when the fold adds the count column).
 func (d *foldDecoder) row(line []byte) error {
-	if line = bytes.TrimSpace(line); len(line) == 0 {
+	// JSON's white space only: a row edged by another space (a vertical tab, U+0085) is not JSON, as the
+	// stats_query_range reader reads it.
+	if line = bytes.Trim(line, " \t\r\n"); len(line) == 0 {
 		return nil
 	}
 	if err := d.readFields(line); err != nil {

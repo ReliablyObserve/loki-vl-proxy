@@ -135,7 +135,7 @@ func TestUnwrapGateRoundTrip(t *testing.T) {
 			t.Errorf("SplitUnwrapGate(%q) = %q, %q, %v; want no gate", query, base, field, ok)
 		}
 	}
-	if got := UnwrapPlainConvert("n", "__lvp_n:i(infinity)"); got != ` | copy "n" as __lvp_n | replace_regexp if (__lvp_n:i(infinity)) ("(?i)inity$","") at __lvp_n | math __lvp_n as __lvp_v` {
+	if got := UnwrapPlainConvert("n", "__lvp_n:i(infinity)"); got != ` | copy "n" as __lvp_n | replace_regexp if (__lvp_n:i(infinity)) ("(?i)inity$","") at __lvp_n | math __lvp_n + 0 as __lvp_v` {
 		t.Errorf("UnwrapPlainConvert = %s", got)
 	}
 }

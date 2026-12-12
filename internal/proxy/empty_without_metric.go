@@ -3,7 +3,6 @@ package proxy
 import (
 	"context"
 	"net/http"
-	"strconv"
 )
 
 func (p *Proxy) handleEmptySumWithout(w http.ResponseWriter, r *http.Request, query string) bool {
@@ -59,13 +58,13 @@ func sumWithoutMetricName(ctx context.Context, body []byte) ([]byte, error) {
 				}
 			}
 			if existing := result[key]; existing != nil {
-				value := parsePointValue(existing.points[0][1]) + point.value
-				existing.points[0][1] = strconv.FormatFloat(value, 'f', -1, 64)
+				// The sum of the values (a value's 'f' -1 text reads back as the value itself).
+				existing.points[0].v += point.value
 			} else {
 				if err := checkBinaryOutputLabels(ctx, point.labels); err != nil {
 					return nil, err
 				}
-				result[key] = &binaryMatchedSeries{labels: point.labels, points: [][]any{{timestamp, strconv.FormatFloat(point.value, 'f', -1, 64)}}}
+				result[key] = &binaryMatchedSeries{labels: point.labels, points: []metricPoint{{ts: timestamp, v: point.value}}}
 			}
 		}
 	}

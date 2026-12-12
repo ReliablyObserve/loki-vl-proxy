@@ -182,7 +182,11 @@ it in this order:
    copied into or adapted in this repository, including tests and scripts.
    Loki runs only as a test comparison, from the test-only modules under
    `test/oracle/loki`. Their recorded answers may be committed as test data;
-   Loki's source may not, and neither may a citation of its files or lines:
+   Loki's source may not (reading it to check how a function is realised and
+   that our approach does not drift is allowed; copying, porting or
+   transcribing is not, and nothing read there is written down except a
+   description of the behaviour), and neither may a citation of its files or
+   lines:
    the evidence for a Loki behaviour is a recorded answer, a test that compares
    with Loki or Loki's public documentation. No generator, script or workflow
    reads Loki's source: the registry's Loki surface comes from Loki's public

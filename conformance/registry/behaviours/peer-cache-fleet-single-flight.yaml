@@ -1,0 +1,127 @@
+id: peer-cache-fleet-single-flight
+kind: resource_control
+title: A cold query or query_range key is read from VictoriaLogs once for the fleet, by the key's owner
+
+loki: |
+  Loki's query frontend shares its results cache between queriers, but a
+  cache miss runs on the querier the scheduler gives it to: identical
+  requests that reach two frontends at the same moment are evaluated twice.
+  What a client sees (data, status, error text, headers) does not depend on
+  which querier answered.
+
+victorialogs: |
+  VictoriaLogs keeps no answer a proxy replica can share and does not join
+  identical queries from different clients: every call is evaluated again.
+
+proxy: |
+  A replica whose GET /loki/api/v1/query or /loki/api/v1/query_range request
+  leads its own request flight (error_flights.go) for a response key that no
+  cache tier holds asks the key's owner in the peer ring first
+  (fleetFlightLead, GET /_cache/flight behind the peers' token). The owner
+  runs the request through its own route (routeCore: tenant, validation,
+  limits, its response cache and request flight), so the peer's request
+  joins the owner's flight for the same key, leads it, or reads the owner's
+  cache. The owner accepts as soon as it computed the key and found it equal
+  to the asking replica's (a SHA-256 of the key, the build, the VictoriaLogs
+  gate set digest and the routing scope; never a per-process counter), and
+  writes a heartbeat every second until its flight ends; it then sends the
+  value its response cache holds for the key with the remaining TTL. The
+  asking replica stores the value in its own tiers as a local answer is
+  stored and serves it as a cache hit is served (the stats trailer replays
+  the owner's totals), so its local followers read it from the cache.
+  The asking replica makes its own call when the owner is down or its peer
+  breaker is open, does not accept within -fleet-flight-owner-timeout, serves
+  -fleet-flight-max-joiners peers' requests already, stops answering after it
+  accepted (a broken connection, or three missed heartbeats), computes
+  another key, or has no answer to share. A failure is shared only when the
+  owner's error layer recorded it in a class a local follower of its flight
+  is handed (heldFailureClass: backend, data, VictoriaLogs refusal, request):
+  the asking replica answers it, holds it for its class and hands it to its
+  own followers; a relayed refusal is pushed to the peers by the owner only.
+  The owner's own cancellation, timeout, queue or defect is never shared.
+  Requests read with forwarded credentials stay local, as their cache entries
+  do (peerPushAllowed, credentialScopeMark); the forward carries the client's
+  headers without Authorization, cookies, the -forward-headers names and the
+  hop-by-hop headers. A peer's request is never forwarded again (the owner
+  marks it decided). The owner counts it in none of its client request
+  metrics (loki_vl_proxy_client_*, loki_vl_proxy_tenant_*,
+  loki_vl_proxy_served_*): the client is counted once, on the replica it
+  reached; the per-endpoint request and cache hit counters
+  (loki_vl_proxy_requests_total, the endpoint cache counters) count it, as
+  they count the proxy's internal re-entries.
+  In-process proof with three replicas on one fake VictoriaLogs
+  (fleet_flight_test.go): the HA burst of an instant alert rule makes one
+  stats_query call for the fleet where the base makes three, with
+  byte-equal answers; a range ratio rule costs the fleet the calls of one
+  replica alone; owner down, frozen, silent after accepting, restarted mid
+  flight, busy and all peers lost answer locally with the same answer;
+  failures answer the same status, text and headers as the base, and a lone
+  failing request costs one call.
+
+implementation:
+  - internal/proxy/fleet_flight.go
+  - internal/proxy/fleet_flight_wire.go
+  - internal/proxy/middleware.go
+  - internal/cache/peer_flight.go
+  - internal/metrics/fleet_flight.go
+
+decisions:
+  - id: fleet-single-flight-cold-keys
+    chosen: 'One VictoriaLogs call per cold query or query_range key across the fleet: the replica that leads its own flight asks the key''s owner in the peer ring to run or join the call, and answers with its own call when the owner cannot answer within a short acceptance timeout'
+    over:
+      - 'no owner routing of data (each replica calls VictoriaLogs; the peer cache shares only answers already stored), the rule this decision makes its one exception to'
+      - 'a flight keyed at the VictoriaLogs-facing layer (per-step buckets, stats extents): one forward per piece and per operand, with the translation, probes and planning still run on every replica'
+      - 'a fleet lock without relaying the answer (the waiting replicas would read it from the peer cache after the owner stores it): two round trips and a poll instead of one answer'
+      - 'forwarding to the owner''s public Loki route (as /patterns does): it needs the caller''s Authorization when caller authentication is on'
+    why: |
+      Owner decision 2026-12-05. Every replica that received a copy of the
+      same request at the same moment made its own call: the request flight
+      joins identical requests on one replica only, and the peer cache cannot
+      help because each replica asks before any has stored the answer. HA
+      alert evaluators send each rule from every instance at the same instant,
+      and with zone-preferring routing the copies land on different replicas,
+      so a fleet read VictoriaLogs once per replica that received a copy.
+      The Loki-facing response key is the layer where the key is identical
+      across replicas for these shapes: the HA copies already join on one
+      replica under it (their raw parameters, the `time` of an instant query
+      included, are byte-equal), one forward covers a whole client request,
+      and it is computed before any VictoriaLogs work, probes included.
+    evidence: 'In process, three replicas on one fake VictoriaLogs (2026-12-05): an instant alert burst made 1 stats_query call with the flight and 3 without, answers byte-equal (TestFleetFlight_ColdKeyReadOnceAcrossReplicas, TestFleetFlight_OffCallsOncePerReplica); a range ratio rule made as many calls for the fleet as one replica alone (TestFleetFlight_RangeRatioRuleReadOnceAcrossReplicas); five spellings of the evaluation time each read once with no key mismatch. Owner round trip for an answer the owner holds, loopback, Apple M3 Max, GOMAXPROCS 4: p50 0.17 ms, p99 0.29 ms (BenchmarkFleetFlightOwnerAnswer).'
+    code: [internal/proxy/fleet_flight.go, internal/proxy/fleet_flight_wire.go, internal/proxy/middleware.go, internal/cache/peer_flight.go]
+    tests: [TestFleetFlight_ColdKeyReadOnceAcrossReplicas, TestFleetFlight_OffCallsOncePerReplica, TestFleetFlight_RepeatMakesNoCall, TestFleetFlight_OwnerDownAnswersLocally, TestFleetFlight_OwnerFrozenFallsBackWithinTheTimeout, TestFleetFlight_SlowOwnerStillReadsOnce, TestFleetFlight_SilentOwnerAfterAcceptingFallsBack, TestFleetFlight_OwnerRestartMidFlightAnswersLocally, TestFleetFlight_AllPeersLostRebuildsFromVictoriaLogs, TestFleetFlight_ErrorAnswersComeFromTheLocalErrorLayer, TestFleetFlight_OwnerRouteNeedsThePeerTokenAndTheKey, TestFleetFlight_APeersRequestIsNeverForwardedAgain, TestFleetFlight_TenantsNeverShareAnAnswer, TestFleetFlight_CredentialScopedRequestsStayLocal, TestFleetFlight_BusyOwnerSendsTheNextRequestBack, TestFleetFlight_AlertTimeSpellingsKeyAlikeOnEveryReplica, TestFleetFlight_RangeRatioRuleReadOnceAcrossReplicas, TestFleetFlight_OwnerCountsNoClientRequestForAPeer, TestFleetWire_AnswersAndRefusals, FuzzReadFleetAnswer, TestFleetFlight_ForwardCarriesNoCredentials, TestFleetFlightMetrics, TestPeerFlightBreaker, TestFleetFlight_ServedUnderCallerAuthentication, TestFleetFlight_ShutdownReturnsEveryGoroutine, TestFleetFlight_LoneFailureCostsOneCall, TestFleetFlight_RelayedRefusalIsPushedOnce, TestFleet_SingleFlightAcrossReplicas]
+    quality: 'A client answer is the bytes a cache hit of the owner''s stored value gives (the answer a local follower gets); a failure is relayed only with the class the owner''s error layer recorded, so status, errorType and text are those the replica''s own error layer writes for the same build and key; an owner that cannot answer costs at most -fleet-flight-owner-timeout (refused: no wait), or three heartbeats after it accepted.'
+    performance: 'BenchmarkFleetFlightOwnerAnswer and BenchmarkFleetFlightLocalVLAnswer (the asking replica''s request, owner answer against a local call); BenchmarkRequestChain_Instant_Hit_Peers and BenchmarkRequestChain_Instant_Miss_Peers (the request path of a replica with peers, base against branch). Bound: no hit or self-owned miss path slower than base beyond noise; VictoriaLogs calls per cold key = 1 for the fleet.'
+    pending: true
+  - id: fleet-flight-instant-time-not-rounded
+    chosen: 'The fleet flight keys on the response key as it is: the raw `time` of an instant query, no rounding'
+    over: ['rounding `time` to the second (or a step) so copies a few milliseconds apart join']
+    why: |
+      An instant answer echoes the evaluation time in every sample and reads
+      the window (time - range, time]: two requests whose `time` differs by
+      any amount get different answers from Loki, so joining them would serve
+      one the other's timestamps and window. HA evaluators send the same
+      `time` for the same tick (they already join under the raw key on one
+      replica). Spellings of one instant (seconds, fractional seconds,
+      RFC 3339, nanoseconds) each key alike on every replica, as the response
+      cache keys them; making spellings of one instant share a key is a change
+      of the response key, not of the fleet flight.
+    evidence: 'TestFleetFlight_AlertTimeSpellingsKeyAlikeOnEveryReplica: five spellings, each read once for three replicas, no key mismatch'
+    code: [internal/proxy/fleet_flight.go]
+    tests: [TestFleetFlight_AlertTimeSpellingsKeyAlikeOnEveryReplica]
+    pending: true
+  - id: fleet-flight-relays-stored-answers-and-classified-failures
+    chosen: 'The owner relays the value its response cache keeps for the key (a complete 200 with its stats trailer), or a failure its error layer recorded in a class a local follower of its flight is handed; anything else sends the asking replica to its own call'
+    over: ['relaying only stored values (a lone failing request then cost two VictoriaLogs calls: the owner''s and the asking replica''s)', 'streaming the owner''s handler output']
+    why: |
+      A relayed value is byte for byte what a cache hit serves, so the asking
+      replica stores and serves it with no new answer path. A relayed failure
+      is what the request flight hands a local follower: the owner's error
+      layer wrote it (same build, same key), and the asking replica records
+      its class, so its own flight holds and shares it. A failure the owner
+      did not record itself (its own cancellation, timeout, queue, a failure
+      another request handed it) is not relayed: the asking replica asks, as
+      without the fleet flight.
+    evidence: 'TestFleetFlight_LoneFailureCostsOneCall (VictoriaLogs 500 and 429: one call, the same status, body and Content-Type as a replica alone, then held); TestFleetFlight_ErrorAnswersComeFromTheLocalErrorLayer (500, 429, 503 on three replicas: equal to the base, calls not above); TestFleetFlight_RelayedRefusalIsPushedOnce (one call, one push, held for every window); TestVLRefusal_FleetSendsOneCallPerHold failed with two calls before the failure relay'
+    code: [internal/proxy/fleet_flight.go, internal/proxy/fleet_flight_wire.go]
+    tests: [TestFleetFlight_LoneFailureCostsOneCall, TestFleetFlight_ErrorAnswersComeFromTheLocalErrorLayer, TestFleetFlight_RelayedRefusalIsPushedOnce, TestFleetWire_AnswersAndRefusals]
+    pending: true

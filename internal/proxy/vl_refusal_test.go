@@ -240,7 +240,7 @@ type peerFleet struct {
 	stub    *flightStub
 }
 
-func newPeerFleet(t *testing.T, releases []string, answer func(int64, http.ResponseWriter, *http.Request)) *peerFleet {
+func newPeerFleet(t *testing.T, releases []string, answer func(int64, http.ResponseWriter, *http.Request), mutate ...func(*Config)) *peerFleet {
 	t.Helper()
 	n := len(releases)
 	listeners := make([]net.Listener, n)
@@ -259,6 +259,12 @@ func newPeerFleet(t *testing.T, releases []string, answer func(int64, http.Respo
 		t.Cleanup(pc.Close)
 		p, h := refusalProxy(t, f.stub.srv.URL, releases[i], func(cfg *Config) {
 			cfg.PeerCache, cfg.PeerAuthToken = pc, "fleet-token"
+			// These tests count which replica asks VictoriaLogs and pushes the refusal; the fleet single flight would
+			// move the call to the key's owner (its relay of a refusal: TestFleetFlight_RelayedRefusalIsPushedOnce).
+			cfg.FleetFlight.Disabled = true
+			for _, m := range mutate {
+				m(cfg)
+			}
 		})
 		srv := &http.Server{Handler: h, ReadHeaderTimeout: 5 * time.Second}
 		go func(l net.Listener) { _ = srv.Serve(l) }(listeners[i])

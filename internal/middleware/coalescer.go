@@ -243,7 +243,7 @@ func (c *Coalescer) doOnce(ctx context.Context, key string, fn func(context.Cont
 	select {
 	case <-f.done:
 	case <-ctx.Done():
-		f.shared.Leave()
+		f.shared.LeaveWith(ctx.Err())
 		return 0, nil, nil, nil, false, false, ctx.Err()
 	}
 

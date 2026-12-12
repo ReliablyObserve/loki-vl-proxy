@@ -20,7 +20,7 @@ func TestPostprocessHelperBranchesCoverage(t *testing.T) {
 		{"values": [][]string{{"1000"}, {"1001", "  padded line  "}}},
 		{"stream": map[string]string{"app": "web-api"}, "values": [][]string{{"1002", "unchanged"}}},
 	})
-	applyLineFormatTemplate(formatted, `{{TrimSpace ._line}}|{{default "n/a" .app}}`)
+	applyLineFormatTemplate(formatted, `{{TrimSpace __line__}}|{{default "n/a" .app}}`)
 	if got := formatted[0]["values"].([][]string)[1][1]; got != "padded line|n/a" {
 		t.Fatalf("unexpected formatted line %q", got)
 	}

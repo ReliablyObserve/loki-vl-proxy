@@ -1,0 +1,19 @@
+id: line-format-template-functions
+state: partial
+pending: true
+reason: |
+  Every function name the request validation accepts is implemented (both
+  directions), and every function answers what Loki answers: 344 templates
+  replayed against Loki's recorded pipeline answers (line, __error__,
+  __error_details__; TestLineFormatFunctionsMatchRecordedLoki). A line_format
+  the proxy renders (no later stage reads it) is served in every profile and
+  on live tail. A template whose output a later stage or the answer reads runs
+  on the proxy (the template pipeline evaluator), held to Loki's recorded
+  engine answers on VictoriaLogs v1.49.0 and v1.54.0
+  (TestTemplatePipelineMatchesLoki). The shapes the evaluator does not run (a
+  regexp, pattern or unpack parser or an unwrap after the template, another
+  range function or vector aggregation, a live tail with a later stage)
+  answer Loki's fixed 500, open in
+  semantics/template-function-stages-the-proxy-does-not-run.
+owner_decision: null
+waiver: null

@@ -280,6 +280,7 @@ The required matrix is intentionally not limited to happy-path selectors. It now
 - `label_replace()` -- proxy-side post-processing implementation, parity tested
 - `json` and `logfmt` parsers together under a `sum by` of stream labels (`count_over_time`, `rate`, `bytes_over_time`, `bytes_rate`) with only line filters before the first parser: counted by VictoriaLogs stats with no parser, as Loki writes a parsed key named like a stream label as `<name>_extracted`; served only when every series holds the labels and one-row checks find no line whose stream lacks them or whose stored level field differs from the stream label, and, when `__error__` is not dropped after the last parser, no line that is not a JSON object Loki's parser accepts (Loki's 400 otherwise); every other answer is evaluated with both parsers as before (`TestStreamGroupedParsersMatchLoki` against Loki's engine and VictoriaLogs v1.49.0 and v1.54.0)
 - `|>` / `!>` pattern match line filter -- Loki 3.7+ support, parity tested
+- a stored `level` beside a JSON line that holds a `level` key -- structured metadata (shown, and filtered by `| level="…"`) when the row stores other fields that are no keys of its line, as a pipeline writing a record's attributes beside the line stores them; hidden when every stored field is a key of the line (the level was copied from the line, which Loki holds alone)
 
 When a new LogQL family is implemented or fixed in the proxy, the expectation is to add:
 

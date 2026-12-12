@@ -10,6 +10,7 @@ import (
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/querycorpus"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/querycorpus/plancorpus"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translate"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translator"
 )
 
@@ -38,7 +39,7 @@ func TestUnwrapGateReadFromTheDecodedSpec(t *testing.T) {
 	start := time.Unix(1767225600, 0)
 	ctx := context.Background()
 	for _, v := range []string{"1.54.0", "1.49.0"} {
-		for name, labelFn := range map[string]translator.LabelTranslateFunc{"identity": nil, "underscores": underscores} {
+		for name, labelFn := range map[string]translate.LabelTranslateFunc{"identity": nil, "underscores": underscores} {
 			t.Run(v+" "+name, func(t *testing.T) {
 				gated := 0
 				for _, q := range qs {

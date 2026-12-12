@@ -95,7 +95,7 @@ func TestLokiClientError_LokiAnswers(t *testing.T) {
 		{"VictoriaLogs refusal built untyped", context.Background(), &upstreamStatusError{status: http.StatusBadRequest, msg: "cannot parse query arg: x", class: vlErrorQueryRejected}, http.StatusInternalServerError, lokiErrInternal},
 		// The translator's wording never reaches a client: Loki's syntax error without a position.
 		{"translator parse error", context.Background(), &translator.ParseError{Msg: "unmatched '{' in stream selector", Pos: -1}, http.StatusBadRequest, "parse error : syntax error: unexpected $end"},
-		{"ordered JSON pipeline error", context.Background(), &orderedJSONPipelineError{errLokiStepTooSmall}, http.StatusBadRequest, ""},
+		{"ordered JSON pipeline error", context.Background(), &orderedJSONPipelineError{message: errLokiStepTooSmall}, http.StatusBadRequest, ""},
 		// max_query_series is 400 with Loki's limit text.
 		{"series limit", context.Background(), fmt.Errorf("fold: %w", newSeriesLimitError(context.Background(), 1)), http.StatusBadRequest, seriesLimit},
 		// Every other failed backend call is 500, with no backend text.

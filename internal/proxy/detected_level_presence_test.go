@@ -677,6 +677,38 @@ func TestPrunedChainWithWitnessFitsTheQueryLimit(t *testing.T) {
 	}
 }
 
+// The read that picks min's or max's text (minBucketStats, extremeBucketUnpack, extremeBucketValue) has two stats
+// pipes: its witness rides both (extremePickRead), so it keeps the pruned chain the min() and max() read it replaced
+// had, and a flagged row in the outer stats sends it again with the full chain (levelWitnessResponse). Another read
+// with two stats pipes (first and last over time) keeps the full chain, as before.
+// conformance: semantics/min-max-over-time-loki-digits
+func TestExtremePickKeepsThePrunedChain(t *testing.T) {
+	srv, fake := newJSONVolumeFakeVL(t, nil)
+	fake.presence = true
+	p := newSlidingTestProxy(t, srv.URL)
+	by := " | stats by (_stream, detected_level) "
+	read := func(ctx context.Context, stats string) (string, *levelWitness) {
+		query := `app:="x" ` + fullLevelChain() + by + stats + rowBucketPick(stats, by)
+		params := url.Values{"query": {query}, "start": {"2023-11-14T22:00:00Z"}, "end": {"2023-11-14T22:30:00Z"}}
+		out, witness := p.pruneLevelChain(ctx, "/select/logsql/stats_query_range", params)
+		return out.Get("query"), witness
+	}
+	for _, stats := range []string{minBucketStats, maxBucketStats} {
+		got, witness := read(withExtremePickRead(context.Background(), stats), stats)
+		if witness == nil || strings.Count(got, "detected_level, "+levelWitnessField+")") != 2 || strings.Contains(got, levelChain) {
+			t.Fatalf("%s: the pick was not pruned with the witness in both stats pipes: %.300s", stats, got)
+		}
+	}
+	if _, witness := read(withExtremePickRead(context.Background(), lastBucketStats), lastBucketStats); witness != nil {
+		t.Fatal("last over time took the pruned chain")
+	}
+	flagged := []byte(`{"status":"success","data":{"resultType":"matrix","result":[{"metric":{"__name__":"c","detected_level":"info","__lw":"1"},"values":[[1700000000,"1.5"]]}]}}`)
+	resp := &http.Response{StatusCode: http.StatusOK, Body: newMemoryBody(flagged)}
+	if again, err := p.levelWitnessResponse(context.Background(), resp); err != nil || !again {
+		t.Fatalf("a flagged row of the pick's outer stats did not send the read again: %v %v", again, err)
+	}
+}
+
 // -parse-risk-probe-cache-ttl and -parse-risk-probe-settle default to 1h and
 // 5m (the flags' defaults reach New through the zero value), a negative Config
 // value is an explicit zero, and any other value is taken as given.

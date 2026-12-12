@@ -1,0 +1,28 @@
+id: semantics/shared-call-ends-at-its-deadline
+title: A shared VictoriaLogs call whose last waiter leaves at the call's deadline ends as a deadline, not as a client cancel
+pending: true
+proves:
+  - backend-deadlines-and-cancellation
+consumer: any
+why: |
+  A coalesced call inherits its first waiter's deadline and is cancelled when
+  its last waiter leaves. When the last waiter leaves because that same
+  deadline passed, both fire at the same instant. If the cancel came first,
+  the call saw a plain cancellation and the proxy recorded the upstream call
+  as 499 (a client cancel that never happened) instead of 504: 158 of 200
+  such calls in the race test. The call is now left to end at its own
+  deadline. A waiter that leaves at an earlier deadline of its own, or for a
+  cancellation, still cancels the call.
+request:
+  scope: internal
+  entry: (*SharedContext).LeaveWith
+  setup: |
+    TestSharedContext_LeaveAtTheDeadlineEndsAsADeadline (internal/middleware):
+    200 calls whose only waiter has a 2 ms deadline.
+    TestStreamLabelRefresh_DeadlineAbandonIsNot499 (internal/proxy): 30
+    coalesced stream_field_names calls abandoned at a 5 ms deadline.
+compare:
+  mode: exact
+  expect: |
+    Every call ends with context.DeadlineExceeded; no upstream 499 is
+    recorded. The coalescer's allocations are unchanged.
