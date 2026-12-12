@@ -19,7 +19,7 @@
 [![Helm Chart Pulls](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/ReliablyObserve/Loki-VL-proxy/badges/.github/badges/ghcr-chart-pulls.json)](https://github.com/ReliablyObserve/Loki-VL-proxy/pkgs/container/charts%2Floki-vl-proxy)
 [![Source Code](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/ReliablyObserve/Loki-VL-proxy/badges/.github/badges/loc-code.json)](https://github.com/ReliablyObserve/Loki-VL-proxy)
 [![Test Code](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/ReliablyObserve/Loki-VL-proxy/badges/.github/badges/loc-tests.json)](https://github.com/ReliablyObserve/Loki-VL-proxy)
-[![Tests](https://img.shields.io/badge/tests-67992%20passed-brightgreen)](#tests)
+[![Tests](https://img.shields.io/badge/tests-68053%20passed-brightgreen)](#tests)
 [![Coverage](https://img.shields.io/badge/coverage-92.2%25-brightgreen)](#tests)
 [![LogQL Compatibility](https://img.shields.io/badge/LogQL%20compatibility-tested-blue)](#logql-compatibility)
 [![License](https://img.shields.io/github/license/ReliablyObserve/Loki-VL-proxy)](LICENSE)
@@ -218,7 +218,7 @@ Label browser and Drilldown metadata calls: every pair both sides answered with 
 | Routed endpoints answered natively by VictoriaLogs | 14 of 25 |
 | Behaviour and feature items | 12 proven, 31 partial, 3 gaps |
 | Known differences from Loki (ranked) | **250**: 216 open, 19 documented, 9 owner-kept, 6 upstream |
-| Open differences visible in Grafana (registry impact) | **139 of 216**: 119 Explore, 18 Logs Drilldown, 2 Grafana datasource; 26 API only, 51 edge cases |
+| Open differences visible in Grafana (registry impact) | **138 of 216**: 118 Explore, 18 Logs Drilldown, 2 Grafana datasource; 26 API only, 52 edge cases |
 
 **Readiness by client**
 
@@ -226,7 +226,7 @@ The Loki endpoints each client calls (registry `consumers`), with the same evide
 
 | Client | Loki endpoints it calls | Routed | Compared with Loki in tests | Proven | Open differences it shows |
 |---|---:|---:|---:|---:|---:|
-| Grafana Explore | 10 | 10 (100%) | 10 (100%) | 8 (80%) | 119 |
+| Grafana Explore | 10 | 10 (100%) | 10 (100%) | 8 (80%) | 118 |
 | Logs Drilldown | 11 | 11 (100%) | 11 (100%) | 9 (82%) | 18 |
 | Grafana Loki datasource | 6 | 6 (100%) | 6 (100%) | 4 (67%) | 2 |
 | Loki API clients | 27 | 25 (93%) | 19 (70%) | 12 (44%) | 26 |

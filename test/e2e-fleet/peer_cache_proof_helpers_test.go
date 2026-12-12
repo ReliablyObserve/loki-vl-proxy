@@ -349,6 +349,12 @@ type fleetCounters struct {
 	windowHits   float64 // query_range window cache hits (any tier)
 	windowMisses float64
 	patternsPeer float64 // pattern entries restored from peer snapshots at startup
+	// pushesPending is this replica's pushes to its peers queued or being sent
+	// (loki_vl_proxy_peer_cache_push_pending, on builds that have it; 0 on
+	// others). A gauge, never a delta: settleFleet waits for it to reach 0.
+	// Pushes in the push buffer are left out: a stopped or paused replica's
+	// buffered pushes wait for it to come back, which a phase may never do.
+	pushesPending float64
 	// stepsHit, stepsPartial, stepsMiss and stepsStored count the settled
 	// steps lookups of window-evaluated metrics (operation query_steps_cache):
 	// every step held, some held, none held, and answers stored.
@@ -429,6 +435,7 @@ func countersFrom(m promScrape) fleetCounters {
 		readHedges:         m.sum("loki_vl_proxy_peer_cache_read_hedges_total", nil),
 		wtPushes:           m.sum("loki_vl_proxy_peer_cache_write_through_pushes_total", nil),
 		wtErrors:           m.sum("loki_vl_proxy_peer_cache_write_through_errors_total", nil),
+		pushesPending:      m.sum("loki_vl_proxy_peer_cache_push_pending", nil),
 		tierL1Hits:         m.sum("loki_vl_proxy_cache_tier_hits_total", map[string]string{"tier": "l1_memory"}),
 		tierL2Hits:         m.sum("loki_vl_proxy_cache_tier_hits_total", map[string]string{"tier": "l2_disk"}),
 		tierL3Hits:         m.sum("loki_vl_proxy_cache_tier_hits_total", map[string]string{"tier": "l3_peer"}),
@@ -583,23 +590,28 @@ func scrapeAll(t *testing.T, reps []replica) map[string]fleetCounters {
 }
 
 // settleFleet waits until the VictoriaLogs calls, kept settled steps and
-// write-through pushes of every replica stop changing: pushes run asynchronously after the response
-// was written, and a request may start background refreshes. Counting before
-// they settle would charge them to the next request.
+// write-through pushes of every replica stop changing and no replica has a
+// push left to send: pushes run asynchronously after the response was written,
+// and a request may start background refreshes. Counting before they settle
+// would charge them to the next request, and a replica read before the pushes
+// to it landed misses entries the test requires it to find (issue #2144: on a
+// loaded host a push can take longer than the two polls below, so the
+// delivered count held still while pushes were still queued or being sent;
+// with two replicas per key there are twice as many).
 func settleFleet(t *testing.T, reps []replica) map[string]fleetCounters {
 	t.Helper()
 	deadline := time.Now().Add(15 * time.Second)
 	last := scrapeAll(t, reps)
 	for stable := 0; stable < 2; {
 		if time.Now().After(deadline) {
-			t.Fatalf("VictoriaLogs calls or write-through pushes still changing after 15s: %v", last)
+			t.Fatalf("VictoriaLogs calls or write-through pushes still changing, or pushes still queued, after 15s: %v", last)
 		}
 		time.Sleep(150 * time.Millisecond)
 		cur := scrapeAll(t, reps)
 		same := true
 		for name, c := range cur {
 			l := last[name]
-			same = same && c.vlSelect == l.vlSelect && c.wtPushes == l.wtPushes && c.wtErrors == l.wtErrors && c.stepsStored == l.stepsStored
+			same = same && c.vlSelect == l.vlSelect && c.wtPushes == l.wtPushes && c.wtErrors == l.wtErrors && c.stepsStored == l.stepsStored && c.pushesPending == 0
 		}
 		if same {
 			stable++

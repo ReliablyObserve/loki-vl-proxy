@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/cache"
-	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translator"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translate"
 )
 
 // PlanServedText answers what the translation serves from the query plan, with the translation's decisions: the
@@ -25,7 +25,7 @@ func TestPlanServedTextIsWhatTheTranslationServes(t *testing.T) {
 		return p
 	}
 	on, off := newProxy(false), newProxy(true)
-	prof := loweringProfileWith(translator.WithStreamLabels(on.labelTranslator.ToVL, nil), nil, on.logsqlCapabilities(), false, 0)
+	prof := loweringProfileWith(translate.WithStreamLabels(on.labelTranslator.ToVL, nil), nil, on.logsqlCapabilities(), false, 0)
 	for _, tc := range []struct {
 		query  string
 		served bool

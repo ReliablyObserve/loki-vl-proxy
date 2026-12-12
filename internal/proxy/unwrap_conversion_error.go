@@ -2268,10 +2268,13 @@ func (l *unwrapLookupWriter) decide() {
 		return
 	}
 	if l.err != nil {
-		// Only a conversion error starts a later request's early first-window lookup (a JSON parser error is not
-		// what that lookup finds).
+		// A conversion error starts a later request's early first-window lookup (a JSON parser error is not what that
+		// lookup finds); a JSON parser error starts a later request's early oldest-row read at once.
 		if key := l.recentHitKey(); unwrapFailed && key != "" {
 			l.p.unwrapRecentErrors.mark(key)
+		} else if !unwrapFailed && l.check.json != nil && l.check.json.stopEarly != nil {
+			// A JSON parser error of a request with an early read: the next one sends that read at once.
+			l.p.unwrapRecentErrors.mark(l.check.jsonRecentKey(l.ctx, l.p))
 		}
 		// Written with the client's context; the request's own reads (a later operand's) stop: the answer is sent.
 		l.p.writeErr(l.out, l.parent, l.err)

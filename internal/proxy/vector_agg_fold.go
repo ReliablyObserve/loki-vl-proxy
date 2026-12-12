@@ -97,7 +97,27 @@ func foldVectorAggregations(p *Proxy, w http.ResponseWriter, r *http.Request, qu
 		levels[i] = foldLevelOf(agg)
 	}
 	ctx, built := withMatrixFold(ctx, levels)
-	if !serve(buf, r.WithContext(ctx)) {
+	// The answer the builder folds can pass the buffered bound where Loki answers it (a group per parsed label at a
+	// point a second over hours): it streams through the capture to w once its series limit is decided, as
+	// capSeriesToLimit decides it below (Loki's error for a plain client; Logs Drilldown's cap and warning keep it
+	// buffered). Any other answer is read back and folded here, as before.
+	limit := p.resolvedMaxStatsQuerySeries(r.Context())
+	built.streamCheck = func(series int) error {
+		if limit <= 0 || series <= limit {
+			return nil
+		}
+		if err := seriesLimitReached(r.Context(), limit); err != nil {
+			return err
+		}
+		return errFoldStaysBuffered
+	}
+	capture := &foldStreamCapture{buffered: buf, parent: w}
+	served := serve(capture, r.WithContext(ctx))
+	if capture.streamed {
+		// The folded answer went to the client: nothing is left to write.
+		return true
+	}
+	if !served {
 		return false
 	}
 	body, code := buf.body, buf.code
@@ -111,7 +131,7 @@ func foldVectorAggregations(p *Proxy, w http.ResponseWriter, r *http.Request, qu
 				body = foldByGrouping(body, agg)
 			}
 		}
-		capped, err := capSeriesToLimit(r.Context(), body, p.resolvedMaxStatsQuerySeries(r.Context()))
+		capped, err := capSeriesToLimit(r.Context(), body, limit)
 		if err != nil {
 			p.writeErr(w, r.Context(), err)
 			return true

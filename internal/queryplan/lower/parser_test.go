@@ -28,7 +28,7 @@ type parserProfile struct {
 func parserProfiles() []parserProfile {
 	under := func(s string) string { return strings.ReplaceAll(s, ".", "_") }
 	dots := func(s string) string { return strings.ReplaceAll(s, "_", ".") }
-	streamLabels := translator.WithStreamLabels(under, []string{"app", "namespace", "pod", "service_name"})
+	streamLabels := translate.WithStreamLabels(under, []string{"app", "namespace", "pod", "service_name"})
 	fields := map[string]bool{"app": true, "namespace": true, "env": true, "level": true}
 	v54, v49 := logsql.CapabilitiesFor("v1.54.0"), logsql.CapabilitiesFor("v1.49.0")
 	noScan := v54
@@ -277,7 +277,7 @@ func TestPlanDelegatesParserShapes(t *testing.T) {
 // conformance: architecture-syntax-package-layering
 func TestPlanDelegatesStreamLabelsAfterParser(t *testing.T) {
 	under := func(s string) string { return strings.ReplaceAll(s, ".", "_") }
-	label := translator.WithStreamLabels(under, []string{"app", "pod"})
+	label := translate.WithStreamLabels(under, []string{"app", "pod"})
 	for q, want := range map[string]string{
 		`{app="a"} | json`:                        "",
 		`{app="a"} | json | drop x`:               "",
@@ -322,10 +322,10 @@ func TestParserBuildersMatchTranslator(t *testing.T) {
 		t.Errorf("detected level label %q", translate.DetectedLevelLabel)
 	}
 	names := []string{"app", "namespace", "service_name"}
-	if got := translate.StreamLabelNames(translator.WithStreamLabels(nil, names)); !slices.Equal(got, names) {
+	if got := translate.StreamLabelNames(translate.WithStreamLabels(nil, names)); !slices.Equal(got, names) {
 		t.Errorf("stream label names %v, want %v", got, names)
 	}
-	if got := translate.StreamLabelNames(translator.WithStreamLabels(func(s string) string { return s }, nil)); got != nil {
+	if got := translate.StreamLabelNames(translate.WithStreamLabels(func(s string) string { return s }, nil)); got != nil {
 		t.Errorf("a function carrying none gave %v", got)
 	}
 	if translate.StreamLabelNames(nil) != nil || translate.StreamLabelNames(func(s string) string { return s }) != nil {

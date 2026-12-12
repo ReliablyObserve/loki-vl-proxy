@@ -985,7 +985,8 @@ are visible to a log query) has a `400 with different text` facet checked agains
 (`bench/ab/error_series.py`): the same type and text after the series, the proxy's series carrying that `__error__`,
 Loki's first erroring step found by asking growing windows from the request's start, and a line with exactly the
 series' labels in that step's window. Only then is the facet marked with that case; anything else still differs.
-E6, E7, F1 of `json-parser-error-fail-fast` and the control's `json rate by level (no filter, no drop)` declare it.
+E6, E7, F1-F3 of `json-parser-error-fail-fast` and the control's `json rate by level (no filter, no drop)` declare it
+(F2's log query keeps its `label_format`: the series Loki names carries the label it writes).
 
 To clear a flagged row: fix the path so the shape is within 2× Loki (target 1×)
 on cold, warm and refresh, and check the comment's PR ÷ Loki column; a row the

@@ -15,6 +15,7 @@ import (
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/lower"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/physical"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translate"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translator"
 )
 
@@ -153,7 +154,7 @@ func (s *loweringShadow) close(ctx context.Context) {
 type shadowInput struct {
 	query        string // the normalized client query, before the log ranges are canonicalized
 	keepLine     bool
-	label        translator.LabelTranslateFunc
+	label        translate.LabelTranslateFunc
 	streamFields map[string]bool
 	caps         logsql.Capabilities
 	legacy       string // the translator's output, without the proxy's own "* " prefix

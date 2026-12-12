@@ -1147,8 +1147,9 @@ type Proxy struct {
 	planValidations                       atomic.Int64
 	planClock                             func() time.Time
 	planValidationHook                    func()
+	jsonEarlyTimer                        func(time.Duration, func()) func() bool // tests: the early oldest-row read's timer (nil: time.AfterFunc); returns its stop
 	backendHeavyQueryMinRange             time.Duration
-	unwrapRecentErrors                    unwrapRecent  // queries that met an unwrap conversion error lately
+	unwrapRecentErrors                    unwrapRecent  // queries that met an unwrap conversion or JSON parser error lately
 	statsQueryRangeInterQueryDelay        time.Duration // min pause between consecutive individual VL stats calls
 	drilldownCoalescer                    *DrilldownBurstCoalescer
 	tailAllowedOrigins                    map[string]struct{}
@@ -3149,6 +3150,8 @@ func peerPushBufferMetrics(stats map[string]interface{}) string {
 	labelled("loki_vl_proxy_peer_cache_push_buffer_dropped_total", "Buffered pushes given up, by reason (full, expired, peer_removed, not_replica, rejected, closed, disabled).", dropped)
 	plain("loki_vl_proxy_peer_cache_push_buffer_entries", "gauge", "Pushes waiting in the push buffer, all peers together.", int64(entries))
 	plain("loki_vl_proxy_peer_cache_push_buffer_bytes", "gauge", "Bytes of the values waiting in the push buffer, all peers together.", bytes)
+	pending, _ := stats["push_pending"].(int64)
+	plain("loki_vl_proxy_peer_cache_push_pending", "gauge", "Pushes to peers queued or being sent (replayed ones included); pushes in the push buffer are counted by loki_vl_proxy_peer_cache_push_buffer_entries.", pending)
 	return b.String()
 }
 

@@ -1,0 +1,66 @@
+id: semantics/parser-error-tail-past-census-bound
+title: A template filter that drops every failing line answers as without the census when a window holds more lines cut inside their JSON object than the census bound (open)
+pending: true
+proves:
+  - parser-error-and-label-collision
+  - loki_api_v1_query_range
+consumer: any
+why: |
+  Loki runs every stage after the parser on a line its JSON parser rejected. When a filter after a label_format drops
+  every failing line, no sample carries __error__ and Loki answers 200, whatever the number of such lines:
+  `sum by (x) (count_over_time({...} | json | label_format x="{{ .method | ToUpper }}" | x="PATCH" [1m]))` over a
+  stream whose failing lines are cut inside their object answers 200.
+
+  The proxy decides such a request with a census of the failing lines (semantics/parser-error-label-filter-after-format).
+  A line that opens no JSON object gives Loki's parser nothing, so the census groups those lines by the fields the
+  stages read. A line cut inside its object gives it the keys before the cut, and Loki's labels for it come from its
+  own text: each such line is decided on its own, and lines with unique texts (a truncated line usually is one) form
+  one group each. More of them in the window than -json-error-check-census-rows (default 1000) cannot be decided in
+  a bounded number of rows without Loki's partial JSON parse in LogsQL, which VictoriaLogs does not have. Past the
+  bound the proxy answers as it did before the census: one read that stops past the bound
+  (logsql JSONMark.FailingObjectTimes) tells, and the marks stay unconfirmed: the template route answers its prefix's
+  pipeline error (400), the JSON route answers without the error. That costs two short reads more than before the
+  census: the oldest-row read of the first window and the bounded read.
+  Below the bound, or for failing lines that open no object, the proxy answers Loki's 200.
+
+  Recorded with Loki's engine (test/oracle/loki, Loki 3.7.x) and VictoriaLogs v1.49.0 and v1.54.0 on a stream of
+  4,000 lines, half of them cut inside their object (about 1,500 in a request's window and range), every request kind
+  of the differential: internal/querycorpus testdata/parser-error-failfast-loki-diff.jsonl.gz, held as recorded per
+  request kind in parserErrorFailFastOpenQueries. Loki answers 200 on all four; the proxy answers 400 on the range
+  requests whose step is at most the range (step<range, step=range) and 200 on the instant one and on a step longer
+  than the range, whose windows read fewer cut lines than the bound, on both versions.
+corpus:
+  size: 1
+  dimensions:
+    shapes:
+      - query: 'sum by (x) (count_over_time({env="bulk"} | json | label_format x="{{ .method | ToUpper }}" | x="PATCH" [1m]))'
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'sum by (x) (count_over_time({env="bulk"} | json | label_format x="{{ .method | ToUpper }}" | x="PATCH" [1m]))'
+    start: now-1h
+    end: now
+    step: "60"
+  headers:
+    X-Scope-OrgID: "0"
+  precondition: |
+    The window holds more lines cut inside their JSON object than -json-error-check-census-rows, and the filter drops
+    every failing line.
+  verify:
+    blocked_by: volume
+    reason: "the stack's standing data has no stream with more lines cut inside their JSON object than the census bound; the recorded differential holds it (internal/querycorpus testdata/parser-error-failfast-loki-diff.jsonl.gz, stream bulk-service)"
+compare:
+  mode: exact
+  fields: [status, error_text]
+  expect: |
+    HTTP 200 on both with Loki's series (none).
+gap:
+  status: open
+  impact: edge
+  effort: L
+  area: 'internal/proxy json_parser_error_check.go (jsonLookup, jsonCensusOver, jsonCensus), internal/logsql json_mark.go (FailingObjectTimes)'
+  loki: '200: the stages drop every failing line'
+  proxy: 'as before the census past -json-error-check-census-rows: the template route answers its prefix''s 400'
+  planned_test: 'TestParserErrorFailFastMatchesLoki (internal/querycorpus) holds the row as recorded (parserErrorFailFastOpenQueries); TestJSONErrorCensusDecidesWithoutPaging (internal/proxy) holds the one read past the bound'
+  clusters: []

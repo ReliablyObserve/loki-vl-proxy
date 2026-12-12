@@ -883,7 +883,7 @@ var Limits = []Limit{
 		Alert:      "none",
 		LokiParity: "",
 		PerTenant:  false,
-		Sizing:     "One lookup reads the failing rows of one span (-json-error-check-lookup-rows). A request that needs more than 8 distinct spans confirmed leaves the rest unconfirmed: the answer is sent as if they had no error and is not kept in the response cache, where Loki would answer its 400. Raise it for data where many windows hold marks that VictoriaLogs and Loki read differently; each lookup is one VictoriaLogs call. Instance-wide (the default is 8).",
+		Sizing:     "One lookup reads the failing rows of one span (-json-error-check-lookup-rows). A request that needs more than 8 distinct spans confirmed leaves the rest unconfirmed: the answer is sent as if they had no error and is not kept in the response cache, where Loki would answer its 400. Raise it for data where many windows hold marks that VictoriaLogs and Loki read differently; each lookup is one VictoriaLogs call, a census of a span (-json-error-check-census-rows) three. Instance-wide (the default is 8).",
 	},
 	{
 		Flag:       "json-error-check-lookup-rows",
@@ -895,6 +895,17 @@ var Limits = []Limit{
 		LokiParity: "",
 		PerTenant:  false,
 		Sizing:     "The lookup needs the earliest row Loki fails on; it reads the first few marked rows of the span and keeps the earliest failing one. Raising it reads more rows per lookup when many marked rows are false alarms. Internal safety bound. Instance-wide (the default is 8).",
+	},
+	{
+		Flag:       "json-error-check-census-rows",
+		Unit:       "rows",
+		Bounds:     "groups and rows one census of the JSON parser error check reads from VictoriaLogs: once a lookup page holds no failing line the pipeline keeps, the census groups the failing lines that open no JSON object by the labels the pipeline reads (one row each) and reads the lines that open one, to decide whether any failing line reaches the sample. Over a span of more than one window, one read of at most the bound plus one cut-line times comes first: past the bound no census read is sent",
+		Error:      "none: an internal safety bound with no answer of its own. Past it the census leaves the marks unconfirmed, as a lookup past -json-error-check-max-lookups does, and each route answers as it did before the census (the JSON route without the error, the template pipeline route its prefix's 400 `pipeline error: 'JSONParserErr' ...`); counted in loki_vl_proxy_limit_hits_total{outcome=\"fallback\"}",
+		Metric:     "loki_vl_proxy_limit_hits_total{limit=\"json-error-check-census-rows\"}",
+		Alert:      "none",
+		LokiParity: "",
+		PerTenant:  false,
+		Sizing:     "A group is one combination of the level and the values of the labels the pipeline reads (stream labels included; not one per stream) among the failing lines of the span, and a row is one failing line that opens a JSON object (a line cut inside it). The default, 1000, holds a range whose failing lines come from up to 1000 such combinations plus up to 1000 cut lines; each row is read and decided one at a time. Raise it for data with more; 0 uses the default. Instance-wide.",
 	},
 	{
 		Flag:       "json-error-check-memo-max-entries",

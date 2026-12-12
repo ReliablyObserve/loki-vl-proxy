@@ -637,6 +637,7 @@ loki_vl_proxy_peer_cache_push_buffered_total{reason}  # pushes buffered while a 
 loki_vl_proxy_peer_cache_push_replayed_total          # buffered pushes delivered after the peer recovered
 loki_vl_proxy_peer_cache_push_buffer_dropped_total{reason}  # buffered pushes given up (full, expired, ...)
 loki_vl_proxy_peer_cache_push_buffer_entries          # pushes waiting now (all peers)
+loki_vl_proxy_peer_cache_push_pending                 # pushes queued or being sent now (all peers)
 ```
 
 Use these together with the normal client metrics to tell apart:
