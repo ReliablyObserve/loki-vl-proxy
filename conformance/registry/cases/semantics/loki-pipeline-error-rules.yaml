@@ -46,4 +46,6 @@ gap:
   note: 'Recorded parity-discovery ref4a63b99e, run44910591975 artifact14714026577. Exact composition: count by
     (level) (count_over_time({service_name="api-gateway"} | drop __error__ | line_format "{{ .a | mod 2 }}" | json
     a [5m])). The existing 48 engine answers establish Loki rules, not a passing proxy implementation for this observation.'
-  clusters: []
+  clusters:
+    - 2d8304d5
+    - d08deb9f

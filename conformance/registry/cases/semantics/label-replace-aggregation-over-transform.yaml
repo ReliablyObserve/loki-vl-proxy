@@ -49,4 +49,5 @@ gap:
   planned_test: 'TestAggregationOverLabelReplaceMatchesLoki (Loki''s recorded engine answers, VictoriaLogs v1.49.0 and v1.54.0 through the serve oracle; internal/proxy)'
   visual: none
   visual_reason: 'the answer is a metric; the answers are compared with Loki''s engine over the same lines and on a stack'
-  clusters: []
+  clusters:
+    - "de40f093"
