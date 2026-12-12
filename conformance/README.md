@@ -49,8 +49,12 @@ conformance/
 
 - a test claims a registry id that does not exist, a proxy route has no registry
   item, or an item points at code that no longer exists;
-- a generated report is stale (performance, coverage map, gaps, translation map,
-  roadmap, compatibility matrix, ranked parity gaps);
+- a generated report is stale (the compatibility matrix and the other files a pull request's
+  tests read); the reports the regenerate bot owns (performance, coverage map, gaps,
+  translation map, roadmap, census, ranked parity gaps: `scripts/ci/generated_files.py`)
+  are regenerated in the gate's checkout and listed, not failed, because pull requests
+  do not commit them: `.github/workflows/regenerate-generated.yaml` writes them on main
+  after each merge (`--generated strict` fails on them);
 - a cluster of the last differential run (`registry/generated/parity-discovery.json`)
   is accounted for by no registry case's `gap.clusters`;
 - a `bench/ab/shapes.json` shape covers a registry id that does not exist, covers
