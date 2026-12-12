@@ -27,6 +27,16 @@ why: |
   series were the stream's and level's are fenced (`@unwrap-root-sum-series-v1:`,
   lower.WritesRootSumIdentity) on the exact, compatibility and steps caches and on cache peers.
 
+  A label filter after the parser (`| json | status="500" | unwrap ...`, also `!=`, `=~` and a number comparison) is
+  served by the merge too: the filter is written into the stats read after the unpack, on the label the parser gave the
+  row, so the buckets are those of the rows it keeps; a filter before the parser, or on a name the stages before it
+  do not expose, is read row by row by the raw evaluator (the exposure check, filtersAfterParser).
+
+  A ranking (`topk`, `bottomk`, `sort`, `sort_desc`) or a `label_replace` around such a sum evaluates the sum as a query
+  of its own (serveOperandAsQuery, lower.RootSumOperand), so it names Loki's series and the ranking keeps Loki's;
+  before, the operand's stats grouped by the stream and each line (68 to 1,500 series where Loki answers its 15).
+  The fence above covers these queries.
+
   At a step wider than the range (`[1m]` at a 3m step) the sum is read raw, and the unwrap
   conversion check of the raw read counted every rejected row as a hit to look up, four at
   most, in time order. Rows between two windows fail no sample in Loki; when they came
@@ -63,6 +73,6 @@ gap:
   area: 'internal/queryplan/lower/unwrap_dynamic.go (RootDynamicUnwrapIdentity) and internal/proxy/bare_root_bucket_merge.go (bareRootMergeFunc)'
   loki: 'one series per stream and parsed label set'
   proxy: 'one series per stream and level (the stats fast path grouped by the stream)'
-  planned_test: 'TestBareRootBucketMergeMatchesLoki (internal/querycorpus, Loki engine oracle); TestBareRootBucketMergeMatchesReference, TestRootChunkBoundAndIdentityAnswer (internal/proxy); TestRootDynamicUnwrapIdentity, TestRootDynamicUnwrapIdentityLowering, TestWritesRootSumIdentity (internal/queryplan/lower); TestResponseKeyFencesFireOnTheSpellingsTheParserReads, TestResponseKeyFencesByteIdentical (internal/proxy, the fence); TestParserErrorsUnderWrappersMatchLoki (internal/querycorpus, recorded Loki engine answers) and TestRawRowRejectedSkipsRowsBetweenWindows (internal/proxy) for the conversion error at a step wider than the range; TestCompat_UnwrapBareRootBucketMerge (test/e2e-compat)'
-  note: 'Reported in issue #2072 (item 2). Held in CI by TestBareRootBucketMergeMatchesLoki (internal/querycorpus, recorded Loki engine answers, VictoriaLogs v1.49.0 and v1.54.0) and TestCompat_UnwrapBareRootBucketMerge (test/e2e-compat, live Loki), both of which fail with the fix reverted; its VictoriaLogs calls by the TestPlanRouteParity call digest. Not covered here: the output sample limit at a 1 s step (item 1, with the owner), two keys Loki names alike (item 3, its own change), and such a sum under topk, sort_desc or label_replace, which answer one series per line on main and here alike where Loki answers its series.'
+  planned_test: 'TestBareRootBucketMergeMatchesLoki and TestRootSumRankedMatchesLoki (internal/querycorpus, Loki engine oracle); TestBareRootBucketMergeMatchesReference, TestRootChunkBoundAndIdentityAnswer (internal/proxy); TestRootDynamicUnwrapIdentity, TestRootDynamicUnwrapIdentityLowering, TestWritesRootSumIdentity (internal/queryplan/lower); TestResponseKeyFencesFireOnTheSpellingsTheParserReads, TestResponseKeyFencesByteIdentical (internal/proxy, the fence); TestParserErrorsUnderWrappersMatchLoki (internal/querycorpus, recorded Loki engine answers) and TestRawRowRejectedSkipsRowsBetweenWindows (internal/proxy) for the conversion error at a step wider than the range; TestCompat_UnwrapBareRootBucketMerge (test/e2e-compat)'
+  note: 'Reported in issue #2072 (item 2). Held in CI by TestBareRootBucketMergeMatchesLoki and TestRootSumRankedMatchesLoki (internal/querycorpus, recorded Loki engine answers, VictoriaLogs v1.49.0 and v1.54.0) and TestCompat_UnwrapBareRootBucketMerge (test/e2e-compat, live Loki), both of which fail with the fix reverted; its VictoriaLogs calls by the TestPlanRouteParity call digest. Not covered here: the output sample limit at a 1 s step (item 1, with the owner), two keys Loki names alike (item 3, its own change), and the other root functions (avg, max, min, first, last, stddev, stdvar over time) under a ranking or label_replace, which answer one series per line on main and here alike where Loki answers its series.'
   clusters: []

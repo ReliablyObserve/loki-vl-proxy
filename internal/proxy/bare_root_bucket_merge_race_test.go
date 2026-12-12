@@ -568,7 +568,8 @@ func TestBareRootBucketMergeAnswersAsTheRawEvaluator(t *testing.T) {
 		// A 61 s window at a 60 s step reads 1 s buckets: over 4 h that is more than Loki's 11,000 points per series,
 		// though the request's own points (240) are well within Loki's resolution check.
 		{"a bucket grid over Loki's points", s.rows, 0, plain, rangeTarget(`avg_over_time({app="dw"} | json | unwrap amount [61s])`, time.Minute, s.start+int64(4*time.Hour)), "not_lowered " + rootWindowShort},
-		{"a label filter after the parser", s.rows, 0, plain, rangeTarget(strings.Replace(s.query(), "| json |", `| json | route="/x" |`, 1), s.step, s.end), "not_lowered " + rootExposure},
+		{"a label filter before the parser", s.rows, 0, plain, rangeTarget(strings.Replace(s.query(), "| json |", `| route="/x" | json |`, 1), s.step, s.end), "not_lowered " + rootExposure},
+		{"a label filter after the parser", s.rows, 0, plain, rangeTarget(strings.Replace(s.query(), "| json |", `| json | route="/x" |`, 1), s.step, s.end), "flipped " + rootServed},
 		{"a stats read that fails", s.rows, 0, failStats, rangeTarget(s.query(), s.step, s.end), "not_lowered " + rootReadFailed},
 		{"an instant query", s.rows, 0, plain, instant, "flipped " + rootServed},
 		{"over the series limit", many, 20, plain, rangeTarget(s.query(), s.step, s.end), "not_lowered " + rootSeriesLimit},

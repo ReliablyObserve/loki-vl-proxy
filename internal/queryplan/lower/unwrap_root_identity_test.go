@@ -87,12 +87,17 @@ func TestWritesRootSumIdentity(t *testing.T) {
 		s + ` / ` + s:      true,
 		`sum(` + s + `)`:   false,
 		`sum_over_time({app="a"} | json | unwrap n [5m]) by (app)`: false,
-		`topk(2, ` + s + `)`: false,
-		`label_replace(` + s + `, "x", "$1", "app", "(.*)")`:  false,
-		`avg_over_time({app="a"} | json | unwrap n [5m])`:     false,
-		`avg_over_time({app="a"} | json | unwrap n [5m]) * 2`: false,
-		`sum_over_time({app="a"} | json n | unwrap n [5m])`:   false,
-		`sum_over_time({app="a"} | unwrap n [5m])`:            false,
+		// A ranking or a label_replace over the sum: the handlers evaluate the operand as a query of its own.
+		`topk(2, ` + s + `)`:                                          true,
+		`sort_desc(` + s + `)`:                                        true,
+		`label_replace(` + s + `, "x", "$1", "app", "(.*)")`:          true,
+		`topk(2, label_replace(` + s + `, "x", "$1", "app", "(.*)"))`: true,
+		`topk(2, avg_over_time({app="a"} | json | unwrap n [5m]))`:    false,
+		`topk(2, sum(` + s + `))`:                                     false,
+		`avg_over_time({app="a"} | json | unwrap n [5m])`:             false,
+		`avg_over_time({app="a"} | json | unwrap n [5m]) * 2`:         false,
+		`sum_over_time({app="a"} | json n | unwrap n [5m])`:           false,
+		`sum_over_time({app="a"} | unwrap n [5m])`:                    false,
 	} {
 		p := rangeAggPlan(q)
 		if p == nil {

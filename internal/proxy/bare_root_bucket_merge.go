@@ -997,20 +997,27 @@ func (p *Proxy) lowerRootIdentity(canon string, prof lower.Profile) (text string
 
 // plainParserExposure is whether the profile's reading of the pipeline (nil when the profile reads none) adds nothing
 // to the canonical value of a full json or logfmt parser: no extraction list, regexp, label_format, label filter
-// (but the error filter), keep or placeholder line, which each hide, rename or add a label by the line.
+// before the parser (the error filter and a filter after it are the query's own), keep or placeholder line, which each
+// hide, rename or add a label by the line.
 func plainParserExposure(e *lineFieldExposure) bool {
 	if e == nil {
 		return true
 	}
 	return (e.jsonAll || e.logfmtAll) && !e.unpack && !e.placeholderLine && len(e.extractions) == 0 &&
-		len(e.regexps) == 0 && len(e.labelFormats) == 0 && e.kept == nil && onlyErrorFilters(e.filters)
+		len(e.regexps) == 0 && len(e.labelFormats) == 0 && e.kept == nil && filtersAfterParser(e.filters)
 }
 
-// onlyErrorFilters is whether every label filter of the pipeline is on __error__ (the error filter of an unwrap, which
-// the lowering writes into the query itself): any other filter is a label of the line the raw evaluator replays.
-func onlyErrorFilters(filters []lineFieldFilter) bool {
+// filtersAfterParser is whether every label filter of the pipeline is the error filter of an unwrap or stands after a
+// full json or logfmt parser. The lowering writes such a filter into the stats read after the unpack, on the label the
+// parser gave the row, so the canonical value of the series is that of the rows the filter keeps. A filter before the
+// parser, or behind one that does not expose its key, is evaluated on a label the entry may not have (dropsRow): the
+// raw evaluator replays that row by row. A level filter held behind a removal is the plan's own (lineFieldFilter.heldLevel).
+func filtersAfterParser(filters []lineFieldFilter) bool {
 	for _, f := range filters {
-		if f.name != "__error__" {
+		if f.name == "__error__" {
+			continue
+		}
+		if f.heldLevel || !f.before.jsonAll && !f.before.logfmtAll {
 			return false
 		}
 	}

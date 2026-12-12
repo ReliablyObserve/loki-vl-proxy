@@ -42,6 +42,12 @@ var bareRootShapes = []string{
 	`%s({job="bc"} | json | unwrap duration_ms [5m])`,
 	`%s({job="br"} | json | unwrap duration_ms [5m] offset 10m)`,
 	`%s({job="br"} | json | status="500" | unwrap duration_ms [5m])`,
+	`%s({job="br"} | json | status!="500" | unwrap duration_ms [5m])`,
+	`%s({job="br"} | json | status=~"5.." | unwrap duration_ms [5m])`,
+	`%s({job="br"} | json | status>=404 | unwrap duration_ms [5m])`,
+	`%s({job="bl"} | logfmt | status="500" | unwrap duration_ms [5m])`,
+	`%s({job="br"} | status="500" | json | unwrap duration_ms [5m])`,
+	`%s({job="bc"} | json | http_code="404" | unwrap duration_ms [5m])`,
 	`%s({job="bd"} | json | unwrap duration(lat) [5m])`,
 	`%s({job="be"} | json | unwrap duration_ms | __error__="" [5m])`,
 	`%s({job="be"} | json | unwrap duration_ms [5m])`,
@@ -232,7 +238,7 @@ func TestBareRootBucketMergeMatchesLoki(t *testing.T) {
 	t.Logf("first, last, avg, stddev, stdvar, max, min and sum over time at the root against Loki (%d non-empty Loki answers):%s", nonEmpty, b.String())
 	// The merge must serve what it is built for (all but the label-filter runs of each kind), and must leave a
 	// step above the range to the raw evaluator: a fallback that still matches Loki must not pass for the new route.
-	served := (len(bareRootShapes) - 1) * len(bareRootFunctions) // all but the label-filter shape
+	served := (len(bareRootShapes) - 1) * len(bareRootFunctions) // all but the filter before the parser
 	for _, k := range keys {
 		want := served
 		if strings.HasSuffix(k, "step>range") {

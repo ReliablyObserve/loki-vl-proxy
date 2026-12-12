@@ -793,8 +793,22 @@ func refRootSumIdentity(n queryplan.Node) bool {
 		return n.Op == logqlpkg.RangeSumOverTime && lower.RootDynamicUnwrapIdentity(&queryplan.Plan{Root: n})
 	case *queryplan.BinOp:
 		return refRootSumIdentity(n.L) || refRootSumIdentity(n.R)
+	case *queryplan.Rank:
+		return refRootSumOperand(n.In)
+	case *queryplan.LabelReplace:
+		return refRootSumOperand(n.In)
 	}
 	return false
+}
+
+// refRootSumOperand reports the sum over time that a ranking or a label_replace evaluates as a query of its own, under
+// label_replace calls, read as a plan of its own.
+func refRootSumOperand(n queryplan.Node) bool {
+	if lr, ok := n.(*queryplan.LabelReplace); ok {
+		return refRootSumOperand(lr.In)
+	}
+	ra, ok := n.(*queryplan.RangeAgg)
+	return ok && ra.Op == logqlpkg.RangeSumOverTime && lower.RootDynamicUnwrapIdentity(&queryplan.Plan{Root: ra})
 }
 
 // refOrderedLogfmtEvaluatorMetric reports a tree the ordered evaluator answers over `| logfmt` alone (a plan whose
@@ -978,7 +992,10 @@ func TestResponseKeyFencesFireOnTheSpellingsTheParserReads(t *testing.T) {
 		{"unwrap-root-sum-series", `avg_over_time({a="b"} | json | unwrap n [5m])`, false},
 		{"unwrap-root-sum-series", `sum_over_time({a="b"} | unwrap n [5m])`, false},
 		{"unwrap-root-sum-series", `sum_over_time({a="b"} | json a="x" | unwrap n [5m])`, false},
-		{"unwrap-root-sum-series", `topk(2, sum_over_time({a="b"} | json | unwrap n [5m]))`, false},
+		{"unwrap-root-sum-series", `topk(2, sum_over_time({a="b"} | json | unwrap n [5m]))`, true},
+		{"unwrap-root-sum-series", `sort_desc(label_replace(sum_over_time({a="b"} | json | unwrap n [5m]), "x", "$1", "a", "(.*)"))`, true},
+		{"unwrap-root-sum-series", `topk(2, avg_over_time({a="b"} | json | unwrap n [5m]))`, false},
+		{"unwrap-root-sum-series", `topk(2, sum(sum_over_time({a="b"} | json | unwrap n [5m])))`, false},
 		{"ordered-logfmt-evaluator", `sum by (detected_level) (count_over_time({a="b"} | logfmt | ID="ab\"cd" [1m]))`, true},
 		{"ordered-logfmt-evaluator", "SUM BY (level, detected_level) (COUNT_OVER_TIME({a=\"b\"} | # parser\n LOGFMT | ID=\"v\" [1m]))", true},
 		{"ordered-logfmt-evaluator", `sum by (detected_level) (rate({a="b"} | logfmt | drop __error__, __error_details__ | ID="v" [1m]))`, true},

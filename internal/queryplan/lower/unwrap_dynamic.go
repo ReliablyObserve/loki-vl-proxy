@@ -202,10 +202,31 @@ func WritesRootSumIdentity(p *queryplan.Plan) bool {
 			return ok && n.Op == logql.RangeSumOverTime
 		case *queryplan.BinOp:
 			return walk(n.L) || walk(n.R)
+		case *queryplan.Rank:
+			return RootSumOperand(n.In)
+		case *queryplan.LabelReplace:
+			return RootSumOperand(n.In)
 		}
 		return false
 	}
 	return walk(p.Root)
+}
+
+// RootSumOperand reports the operand of a ranking (topk, bottomk, sort, sort_desc) or a label_replace that is a sum
+// over time whose series are the root dynamic identity, under label_replace calls: the handlers evaluate it as a query
+// of its own, so it names Loki's series, and the ranking keeps Loki's.
+func RootSumOperand(n queryplan.Node) bool {
+	for {
+		switch v := n.(type) {
+		case *queryplan.LabelReplace:
+			n = v.In
+		case *queryplan.RangeAgg:
+			_, ok := rootIdentityParser(v)
+			return ok && v.Op == logql.RangeSumOverTime
+		default:
+			return false
+		}
+	}
 }
 
 // rootIdentityParser is the parser of a range aggregation whose series are a root dynamic identity.
