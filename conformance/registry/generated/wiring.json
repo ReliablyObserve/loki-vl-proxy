@@ -1628,6 +1628,11 @@
       "internal/metrics/scrape_assets_test.go",
       "test/helm/servicemonitor_test.go"
     ],
+    "quality/mixed-explicit-order-guard-cost": [
+      "internal/proxy/ordered_json_mixed_class_bench_test.go",
+      "internal/proxy/ordered_json_mixed_class_test.go",
+      "internal/proxy/ordered_json_mixed_explicit_hazard_test.go"
+    ],
     "quality/numeric-filter-unpack-projection": [
       "internal/proxy/numeric_unpack_projection_test.go",
       "internal/querycorpus/numeric_unpack_projection_loki_diff_test.go"
@@ -2773,10 +2778,7 @@
     ],
     "semantics/offset-different-per-range-vector": [
       "internal/proxy/error_refusals_test.go",
-      "internal/proxy/offset_integration_test.go",
-      "internal/proxy/rank_binary_operand_test.go",
-      "internal/querycorpus/rank_binary_loki_diff_test.go",
-      "internal/querycorpus/ranked_binary_offsets_loki_diff_test.go"
+      "internal/proxy/offset_integration_test.go"
     ],
     "semantics/offset-sample-timestamps": [
       "internal/proxy/tumbling_axis_parity_test.go",
@@ -3092,11 +3094,6 @@
       "internal/querycorpus/grammar_sweep_test.go",
       "internal/queryplan/validate_test.go"
     ],
-    "semantics/sort-offset-ratio-evaluation-failure": [
-      "internal/proxy/rank_binary_operand_test.go",
-      "internal/querycorpus/rank_binary_loki_diff_test.go",
-      "internal/querycorpus/ranked_binary_offsets_loki_diff_test.go"
-    ],
     "semantics/stage-after-unwrap-accepted": [
       "internal/logql/range_unwrap_grammar_loki_test.go",
       "internal/proxy/fail_fast_unicode_test.go",
@@ -3363,6 +3360,7 @@
       "internal/proxy/ordered_json_mixed_certificate_oracle_test.go",
       "internal/proxy/ordered_json_mixed_class_oracle_test.go",
       "internal/proxy/ordered_json_mixed_class_test.go",
+      "internal/proxy/ordered_json_mixed_explicit_hazard_test.go",
       "internal/proxy/ordered_json_mixed_keys_oracle_test.go",
       "internal/proxy/ordered_json_mixed_keys_test.go",
       "internal/proxy/ordered_json_mixed_shape_oracle_test.go",
@@ -4106,7 +4104,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 892,
+  "registry_items": 891,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -6053,10 +6051,18 @@
     "internal/proxy/ordered_json_mixed_certificate_oracle_test.go": [
       "semantics/two-parsers-keep-one"
     ],
+    "internal/proxy/ordered_json_mixed_class_bench_test.go": [
+      "quality/mixed-explicit-order-guard-cost"
+    ],
     "internal/proxy/ordered_json_mixed_class_oracle_test.go": [
       "semantics/two-parsers-keep-one"
     ],
     "internal/proxy/ordered_json_mixed_class_test.go": [
+      "quality/mixed-explicit-order-guard-cost",
+      "semantics/two-parsers-keep-one"
+    ],
+    "internal/proxy/ordered_json_mixed_explicit_hazard_test.go": [
+      "quality/mixed-explicit-order-guard-cost",
       "semantics/two-parsers-keep-one"
     ],
     "internal/proxy/ordered_json_mixed_keys_oracle_test.go": [
@@ -6542,10 +6548,6 @@
     "internal/proxy/range_metric_row_limit_error_test.go": [
       "heavy-metric-fetch-bounds",
       "limits/row-limit-answers-loki-limit-text"
-    ],
-    "internal/proxy/rank_binary_operand_test.go": [
-      "semantics/offset-different-per-range-vector",
-      "semantics/sort-offset-ratio-evaluation-failure"
     ],
     "internal/proxy/rank_binary_range_test.go": [
       "cache-response-key-versions",
@@ -7642,9 +7644,7 @@
       "limits/range-metric-step-adapt"
     ],
     "internal/querycorpus/rank_binary_loki_diff_test.go": [
-      "semantics/offset-different-per-range-vector",
-      "semantics/rank-over-binary-operation",
-      "semantics/sort-offset-ratio-evaluation-failure"
+      "semantics/rank-over-binary-operation"
     ],
     "internal/querycorpus/rank_grid_test.go": [
       "architecture-syntax-package-layering"
@@ -7657,10 +7657,6 @@
     ],
     "internal/querycorpus/rank_step_grid_test.go": [
       "architecture-syntax-package-layering"
-    ],
-    "internal/querycorpus/ranked_binary_offsets_loki_diff_test.go": [
-      "semantics/offset-different-per-range-vector",
-      "semantics/sort-offset-ratio-evaluation-failure"
     ],
     "internal/querycorpus/ranked_parser_window_loki_diff_test.go": [
       "semantics/ranked-parser-window-fine-step"
@@ -9332,7 +9328,6 @@
     "quality/label-values-chunk-window",
     "quality/labels-just-pushed-stream-before-window",
     "quality/line-filtered-byte-fold-projection-unverified",
-    "quality/offset-pair-side-cache",
     "quality/parity-corpus-asymmetric-visual-fixtures",
     "quality/parserless-unwrap-source-provenance-unverified",
     "quality/pipeline-error-sample-diagnostics-unverified",
@@ -9387,7 +9382,6 @@
     "semantics/metric-line-format-level-extracted",
     "semantics/mixed-parser-log-level-collision",
     "semantics/nested-aggregation-query-length",
-    "semantics/offset-binary-route-outside-plan",
     "semantics/ordered-capture-target-reuse-residual",
     "semantics/otel-label-grouping-after-parser",
     "semantics/outer-by-over-without-reads-level-as-label",
@@ -9409,6 +9403,7 @@
     "semantics/ruler-rules-unknown-type-like-loki",
     "semantics/ruler-store-failure-status",
     "semantics/set-union-parserless-unwrap-average-values",
+    "semantics/sort-offset-ratio-evaluation-failure",
     "semantics/sort-over-keep-read-as-log-query",
     "semantics/stddev-stdvar-parsed-label-series-identity",
     "semantics/stored-level-hidden-beside-json-level-key",

@@ -71,7 +71,7 @@ The owner's rule (2026-10-28): at most 2× Loki in the worst case; close to Loki
 for most queries. Each registry item an A/B shape covers carries a `perf:` block (`max_ratio` 2.0, the
 hard bound; `target_ratio` 1.0); a locked item's rows above their bound are a regression on the daily
 run and in perf-smoke, and a row between 1× and 2× needs an `effort_exception` on an item that covers it.
-30 of 150 items are locked; 7 carry an effort exception.
+30 of 148 items are locked; 7 carry an effort exception.
 
 Rows compared: both sides answered 200 and, on cold, Loki's results cache did not answer (the
 definitions of `bench/ab/over2x.py`). Unlike the summary above, warm is counted for every run as
@@ -164,9 +164,9 @@ Rows the newest weekly run measured; rows it does not re-measure are listed unde
 | LF14 explore volume, plain-text service | 24h | 0.20s | 0.13s | 0.01s | 0.01s | `severity-detected-level-derivation`, `severity/detected-level-filter-json-level` |
 | LS8 json count by level_extracted, collision | 1h | 0.11s | 0.04s | 0.01s | 0.01s | `parser-error-and-label-collision`, `quality/json-label-probe-gates`, `quality/probe-regexp-parse-cost`, `semantics/extracted-suffix-collision`, `semantics/json-extracted-metric-pushdown` |
 | LS8 json count by level_extracted, collision | 6h | 0.50s | 0.17s | 0.01s | 0.01s | `parser-error-and-label-collision`, `quality/json-label-probe-gates`, `quality/probe-regexp-parse-cost`, `semantics/extracted-suffix-collision`, `semantics/json-extracted-metric-pushdown` |
-| explicit JSON then logfmt grouped count | 1h | 0.13s | 0.05s | 0.01s | 0.01s | `semantics/two-parsers-keep-one` |
-| explicit JSON then logfmt grouped count | 24h | 2.68s | 1.03s | 0.01s | 0.03s | `semantics/two-parsers-keep-one` |
-| explicit JSON then logfmt grouped count | 6h | 0.69s | 0.22s | 0.01s | 0.03s | `semantics/two-parsers-keep-one` |
+| explicit JSON then logfmt grouped count | 1h | 0.13s | 0.05s | 0.01s | 0.01s | `quality/mixed-explicit-order-guard-cost`, `semantics/two-parsers-keep-one` |
+| explicit JSON then logfmt grouped count | 24h | 2.68s | 1.03s | 0.01s | 0.03s | `quality/mixed-explicit-order-guard-cost`, `semantics/two-parsers-keep-one` |
+| explicit JSON then logfmt grouped count | 6h | 0.69s | 0.22s | 0.01s | 0.03s | `quality/mixed-explicit-order-guard-cost`, `semantics/two-parsers-keep-one` |
 | SG6 count by a parsed key, json, logfmt, drop (control) | 24h | 1.05s | 0.79s | 0.01s | 0.02s | `parser-json`, `parser-logfmt`, `semantics/parsed-key-sum-skips-logfmt`, `semantics/stream-grouped-sum-skips-parsers`, `semantics/two-parsers-keep-one` |
 | SG6 count by a parsed key, json, logfmt, drop (control) | 6h | 0.27s | 0.19s | 0.01s | 0.02s | `parser-json`, `parser-logfmt`, `semantics/parsed-key-sum-skips-logfmt`, `semantics/stream-grouped-sum-skips-parsers`, `semantics/two-parsers-keep-one` |
 | A5 drilldown exclude, volume by detected_level | 24h | 0.26s | 0.16s | 0.01s | 0.01s | `semantics/pattern-line-filter-anchoring` |
@@ -254,8 +254,8 @@ as slower above or in the registry table. Re-measure them before acting on them.
 | `quality/index-volume-settled-segments` | 1 × 4 ranges | 4 same | worst 0.34s / 0.01s (24h) | 0.10s † / 0.02s | differs | not locked |
 | `quality/json-label-probe-gates` | 6 × 4 ranges | 16 same | worst 6.14s / 0.01s (24h) | 5.78s / 0.04s | same; 2 slower than Loki cold | not locked |
 | `quality/logfmt-parse-risk-candidates` | 1 × 4 ranges | 4 same | worst 1.45s / 0.01s (24h) | 7.87s / 0.03s | same | not locked |
+| `quality/mixed-explicit-order-guard-cost` | 1 × 3 ranges | 3 same | worst 2.68s / 0.01s (24h) | 1.03s / 0.03s | same; 3 slower than Loki cold | not locked |
 | `quality/numeric-filter-unpack-projection` | 3 × 3 ranges | 9 same | worst 0.62s / 0.01s (24h) | 0.83s / 0.02s | same | not locked |
-| `quality/offset-pair-side-cache` | — | not measured | | | | not locked |
 | `quality/presence-guard-regexp-parse-cost` | 1 × 3 ranges | 3 same | worst 0.18s / 0.09s (24h) | 0.27s † / 0.01s | same | not locked |
 | `quality/probe-regexp-parse-cost` | 6 × 4 ranges | 18 same | worst 6.43s / 0.02s (24h) | 4.76s / 0.08s | same; 5 slower than Loki cold | not locked |
 | `quality/query-range-extent-cache-large-answer` | 3 × 5 ranges | 14 same | worst 4.27s / 0.74s (24h) | 7.63s / 0.56s | differs | not locked |
@@ -313,7 +313,6 @@ as slower above or in the registry table. Re-measure them before acting on them.
 | `semantics/metadata-answers-include-last-24h-like-loki` | 4 × 4 ranges | 16 same | worst 0.04s / 0.03s (24h) | 0.06s † / 0.07s | differs | locked 2026-10-27 |
 | `semantics/nested-aggregation-outer-by-native-routes` | 16 × 3 ranges | 27 same | worst 0.81s / 0.02s (6h) | 1.55s / 0.05s | same | not locked |
 | `semantics/nested-value-guard` | 1 × 4 ranges | 4 same | worst 0.41s / 0.01s (24h) | 0.71s † / 0.01s | same | not locked |
-| `semantics/offset-different-per-range-vector` | — | not measured | | | | not locked |
 | `semantics/ordered-logfmt-escaped-quote` | 2 × 4 ranges | 8 same | worst 0.56s / 0.01s (24h) | 0.29s / 0.01s | same; 2 slower than Loki cold | not locked |
 | `semantics/otel-name-label-filter-after-parser` | 3 × 4 ranges | 12 same | worst 6.43s / 0.02s (24h) | 4.76s / 0.08s | same; 3 slower than Loki cold | not locked |
 | `semantics/parenthesized-log-range` | 7 × 5 ranges | 25 same | worst 1.53s / 0.02s (24h) | 6.23s / 0.04s | same | locked 2026-10-27 |
@@ -331,7 +330,6 @@ as slower above or in the registry table. Re-measure them before acting on them.
 | `semantics/query-range-window-lead-window` | 11 × 3 ranges | 29 same | worst 0.07s / 0.05s (1h) | 0.30s / 0.05s | same | not locked |
 | `semantics/ranked-parser-window-fine-step` | 3 × 2 ranges | 6 same | worst 0.02s / 0.01s (80s-50ms) | 0.04s / 0.04s | same | not locked |
 | `semantics/series-level-aggregation-bounded-memory` | 5 × 4 ranges | 7 same | worst 4.05s / 0.20s (24h-20s) | 42.00s / 0.15s | differs | not locked |
-| `semantics/sort-offset-ratio-evaluation-failure` | — | not measured | | | | not locked |
 | `semantics/stream-grouped-sum-skips-parsers` | 6 × 4 ranges | 16 same | worst 1.05s / 0.01s (24h) | 0.79s / 0.02s | same; 2 slower than Loki cold | not locked |
 | `semantics/stream-label-shadowed-by-ingest-json-key` | 4 × 3 ranges | 12 same | worst 0.87s / 0.48s (24h) | 0.81s / 0.25s | same | not locked |
 | `semantics/sub-second-step-grid` | 3 × 1 ranges | 3 same | worst 0.02s / 0.01s (5m-200ms) | 0.03s / 0.02s | same | not locked |
