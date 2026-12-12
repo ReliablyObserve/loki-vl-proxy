@@ -11,6 +11,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
 sys.path.insert(0, os.path.join(REPO, "conformance", "scripts"))
 import resource_comparison as rc  # noqa: E402
+sys.path.insert(0, os.path.join(REPO, "scripts", "ci"))
+import generated_files  # noqa: E402
 
 
 def run(side, cpu, mem, statuses=None):
@@ -103,7 +105,12 @@ class CommittedSectionTest(unittest.TestCase):
         for page, name in (("readme", "README.md"), ("docs", os.path.join("docs", "benchmarks.md"))):
             with open(os.path.join(REPO, name), encoding="utf-8") as f:
                 text = f.read()
-            self.assertEqual(rc.replace_section(text, rc.render(results, page)), text, name)
+            # Bot-owned (scripts/ci/generated_files.py): main's copy may lag a pull request's results; the
+            # generator's output is checked (same bytes twice, one marker pair, nothing outside it moved).
+            body = rc.render(results, page)
+            self.assertEqual(body, rc.render(results, page), name)
+            self.assertEqual(generated_files.committed_copy_problems(
+                name.replace(os.sep, "/"), "resource-comparison", text, rc.replace_section(text, body)), [], name)
 
 
 if __name__ == "__main__":
