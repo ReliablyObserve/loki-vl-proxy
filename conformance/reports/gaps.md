@@ -174,6 +174,7 @@ newest weekly run did not re-measure (listed apart in performance.md).
 | `semantics/json-filter-pushdown-translated-label` | 2 | 6.43s (A explore volume, 2 filters, drop, 24h) | 4.76s | 0.02s | 0.08s | — |
 | `semantics/json-filter-pushdown-underscore-label` | 3 | 6.43s (A explore volume, 2 filters, drop, 24h) | 4.76s | 0.02s | 0.08s | — |
 | `semantics/otel-name-label-filter-after-parser` | 3 | 6.43s (A explore volume, 2 filters, drop, 24h) | 4.76s | 0.02s | 0.08s | — |
+| `quality/mixed-explicit-order-guard-cost` | 3 | 2.68s (explicit JSON then logfmt grouped count, 24h) | 1.03s | 0.01s | 0.03s | — |
 | `semantics/two-parsers-keep-one` | 5 | 2.68s (explicit JSON then logfmt grouped count, 24h) | 1.03s | 0.01s | 0.03s | — |
 | `drilldown/patterns-full-range-counts` | 2 | 1.25s (DP2 patterns of an environment, 1h) | 0.26s | 0.10s | 0.29s | — |
 | `drilldown/patterns-one-series-per-level` | 2 | 1.25s (DP2 patterns of an environment, 1h) | 0.26s | 0.10s | 0.29s | — |

@@ -3881,7 +3881,8 @@
      "name": "explicit JSON then logfmt grouped count",
      "case_id": "mixed_parser_explicit_group",
      "covers": [
-      "semantics/two-parsers-keep-one"
+      "semantics/two-parsers-keep-one",
+      "quality/mixed-explicit-order-guard-cost"
      ]
     },
     {

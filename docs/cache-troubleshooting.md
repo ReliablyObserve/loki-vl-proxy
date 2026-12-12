@@ -153,10 +153,11 @@ admission rules. A hit on a Loki answer or settled point does not establish
 reuse of raw VictoriaLogs input between different field queries. Large
 local-only exact replies also do not establish SSD or peer reuse; eligible
 shared fragments retain the existing tier budgets and placement rules.
-The certified categorical mixed-parser count/rate route shares native VL
-count buckets between the supported forward and reverse parser orders. Its
-original-row complement is evaluated separately; a bucket hit does not mean
-those raw rows were cached. After restart, a query can still need a stream-field
+The certified categorical mixed-parser count/rate route reads its native VL
+count buckets per parser order: the explicit `| json k="[\"k\"]" | logfmt`
+order and the bare `| logfmt | json` order send different guards, so one
+order's buckets are not the other's. Its original-row complement is evaluated
+separately; a bucket hit does not mean those raw rows were cached. After restart, a query can still need a stream-field
 inventory read even when all metric buckets or settled points came from SSD.
 Distinguish that metadata call from a query or stats scan when diagnosing reuse.
 Any truncated source/gap, changed route or merged
