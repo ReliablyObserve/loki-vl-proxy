@@ -1,0 +1,49 @@
+id: semantics/regexp-cold-tier-inexact-below-vl-1-56
+title: A regexp line filter of an inexact shape (error\b, .+timeout.+) served from the cold tier is matched by the cold engine's regexp matcher, unlike Loki when that engine predates VictoriaLogs v1.56.0 and the hot tier is v1.56.0 or later (open)
+pending: true
+proves:
+  - loki_api_v1_query_range
+consumer: explore
+why: |
+  The gate vl.regexp_re2_exact follows the hot VictoriaLogs window. With the
+  gate off (a hot release before v1.56.0, or an unknown one) the translation
+  writes every affected regexp in the exact form, and the cold tier gets that
+  text, which every engine matches as RE2 does. With the gate on (a hot release
+  v1.56.0 or later) the regexp is written as the client wrote it, and the cold
+  tier gets it so. The proxy does not observe the release of the cold engine. A
+  cold engine built on VictoriaLogs' matcher before v1.56.0 (a lakehouse build
+  that pins VictoriaLogs v1.52.0 does) then reads `|~ "error\\b"`,
+  `|~ ".+timeout.+"` and the other shapes of
+  semantics/regexp-line-filter-exact-below-vl-1-56 unlike RE2 on the rows it
+  serves. The rows of the hot tier are right.
+
+  Not changed here. Guarding the cold send alone would send a text that the
+  keys of its answers are not built from. The fix is a cold capability (the
+  cold engine's release, or a declared floor) read by a cold lowering profile,
+  so the cold text and its keys are written exact from the plan.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: '{service_name="api-gateway"} |~ "error\\b"'
+    start: 'now-30d'
+    end: 'now-7d'
+    limit: '100'
+  headers:
+    X-Scope-OrgID: "0"
+compare:
+  mode: observed
+  fields: [status, lines]
+  expect: |
+    The lines Loki keeps: `error` kept, `errors` dropped, in the cold window too.
+gap:
+  status: open
+  impact: edge
+  effort: M
+  area: 'internal/proxy/cold_routing.go (guardOutboundQuery with false; the cold tier gets the translation text), internal/capability (no cold engine release)'
+  loki: 'RE2 on every row'
+  proxy: 'rows of the cold tier are matched by the cold engine; with the hot gate on, an affected regexp reaches it as written'
+  planned_test: 'none yet: a cold capability and a cold lowering profile, then the matcher differential of TestRegexpExactMatchesLoki against the cold engine'
+  visual: none
+  visual_reason: 'cold-tier rows of an affected regexp only; no panel'
+  clusters: []
