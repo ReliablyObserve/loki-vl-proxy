@@ -485,7 +485,7 @@ func (p *Proxy) handleSeries(w http.ResponseWriter, r *http.Request) {
 		return &http.Response{StatusCode: answer.status, Body: answer}, nil
 	})
 	if errors.Is(err, mw.ErrGuardRejected) {
-		err = fmt.Errorf("circuit breaker open — backend unavailable")
+		err = errBreakerOpen
 	}
 	answer, _ := value.(*seriesAnswer)
 	if err == nil && answer == nil {
