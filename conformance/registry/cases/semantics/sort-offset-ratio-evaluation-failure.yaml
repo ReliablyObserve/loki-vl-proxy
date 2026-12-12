@@ -37,7 +37,10 @@ why: |
   only each side read at its own offset gives), by the differential of
   rankings over binary operations (TestRankOverBinaryMatchesLoki: a sort and a
   sort_desc over offset operands), and by TestEvaluatesSidesApart for the
-  route of the other rankings.
+  route of the other rankings. The query plan still delegates this row to the
+  handler (`Rank operand BinOp`); moving it onto a plan route belongs to the
+  planner's next routing step (PR 6 of the planner series), which owns the
+  delegated rows.
 
   Source evidence: GitHub Actions run 44910591975, parity-refresh artifact
   14714026577 (original full request parameters and comparison facets):
