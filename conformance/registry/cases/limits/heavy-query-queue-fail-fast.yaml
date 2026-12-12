@@ -1,0 +1,50 @@
+id: limits/heavy-query-queue-fail-fast
+title: A heavy call with less time left than its queue wait is answered Loki's 429 at once
+pending: true
+proves:
+  - backend-admission-and-heavy-query-queueing
+  - loki_api_v1_query_range
+consumer: explore
+why: |
+  A heavy VictoriaLogs call that finds every -backend-max-concurrent-heavy-queries
+  slot busy waits up to -backend-heavy-query-queue-wait. A request whose remaining
+  time (its context deadline, such as the tenant's query_timeout) ends before that
+  wait could only wait to be cancelled: on a three-replica deployment 192 calls a
+  day were cancelled while they waited (issue #2071), holding the client for its
+  whole timeout. Such a call now takes a slot that is free at once or is answered
+  the queue-full 429 at once: the same status, headers and body as after the full
+  wait (Loki's "too many outstanding requests"), the flag named in the log
+  (limit_flag), and an upstream_error that says how much time the request had left
+  and that it did not wait. The admission counts it as rejected_client_deadline
+  and the queue wait histogram as failed_fast.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'sum by (pod) (count_over_time({env="production"}[5m]))'
+    start: now-7d
+    end: now
+    step: "604.8"
+  headers:
+    X-Scope-OrgID: "0"
+  precondition: |
+    Every -backend-max-concurrent-heavy-queries slot is held by other in-flight
+    heavy queries, and the request's remaining time is shorter than
+    -backend-heavy-query-queue-wait.
+  verify:
+    blocked_by: load
+    reason: "every heavy-query slot held and a client deadline shorter than the queue wait"
+compare:
+  mode: exact
+  fields: [status]
+  expect:
+    status: 429
+    body: too many outstanding requests
+    log_contains:
+      - limit_flag=-backend-max-concurrent-heavy-queries
+loki_parity: |
+  Loki's query frontend answers a query it cannot admit with 429 "too many
+  outstanding requests" (max_outstanding_requests_per_tenant,
+  https://grafana.com/docs/loki/latest/configure/); the proxy answers the same text
+  and status, held byte for byte by the error writer goldens and, for this path,
+  against the answer after the full wait (TestHeavyQueryAdmission_FailFastAnswerMatchesTheQueueFullAnswer).

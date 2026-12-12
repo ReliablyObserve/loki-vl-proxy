@@ -94,6 +94,7 @@ func errorWriterCases() []errorWriterCase {
 		{"row limit", liveCtx, newRowLimitError(100, "series", 2000)},
 		{"binary budget", liveCtx, newBinaryBudgetError("binary-evaluation-budget")},
 		{"heavy queue full", liveCtx, newHeavyQueueFull(&heavyQueryQueueFullError{maxConcurrent: 4, queueWait: time.Second})},
+		{"heavy queue fail fast", liveCtx, newHeavyQueueFull(&heavyQueryQueueFullError{maxConcurrent: 4, queueWait: time.Second, failedFast: true, clientLeft: 300 * time.Millisecond})},
 		{"query length limit", liveCtx, queryLengthLimit(strings.Repeat("x", 600), 512)},
 		{"proxy limit text is no limit", liveCtx, errors.New("manual metric response exceeds 67108864 bytes; narrow the query or increase -backend-max-buffered-response-bytes")},
 		{"proxy limit text with quote", liveCtx, errors.New("x \"y\"; narrow the query or increase -flag")},

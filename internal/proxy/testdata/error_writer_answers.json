@@ -104,6 +104,13 @@
     "body": "request timed out, decrease the duration of the request or add more label matchers (prefer exact match over regex match) to reduce the amount of data processed",
     "returned": 504
   },
+  "writeErr/heavy queue fail fast": {
+    "status": 429,
+    "content_type": "text/plain; charset=utf-8",
+    "nosniff": "nosniff",
+    "body": "too many outstanding requests",
+    "returned": 429
+  },
   "writeErr/heavy queue full": {
     "status": 429,
     "content_type": "text/plain; charset=utf-8",
@@ -369,6 +376,13 @@
     "nosniff": "",
     "body": "{\"status\":\"error\",\"data\":null,\"errorType\":\"server_error\",\"error\":\"request timed out, decrease the duration of the request or add more label matchers (prefer exact match over regex match) to reduce the amount of data processed\"}",
     "returned": 504
+  },
+  "writeErrShaped/alerts_json/heavy queue fail fast": {
+    "status": 500,
+    "content_type": "application/json",
+    "nosniff": "",
+    "body": "{\"status\":\"error\",\"data\":null,\"errorType\":\"server_error\",\"error\":\"too many outstanding requests\"}",
+    "returned": 429
   },
   "writeErrShaped/alerts_json/heavy queue full": {
     "status": 500,
@@ -636,6 +650,13 @@
     "body": "request timed out, decrease the duration of the request or add more label matchers (prefer exact match over regex match) to reduce the amount of data processed",
     "returned": 504
   },
+  "writeErrShaped/frontend/heavy queue fail fast": {
+    "status": 429,
+    "content_type": "text/plain; charset=utf-8",
+    "nosniff": "nosniff",
+    "body": "too many outstanding requests",
+    "returned": 429
+  },
   "writeErrShaped/frontend/heavy queue full": {
     "status": 429,
     "content_type": "text/plain; charset=utf-8",
@@ -901,6 +922,13 @@
     "nosniff": "nosniff",
     "body": "request timed out, decrease the duration of the request or add more label matchers (prefer exact match over regex match) to reduce the amount of data processed\n",
     "returned": 504
+  },
+  "writeErrShaped/http_error/heavy queue fail fast": {
+    "status": 429,
+    "content_type": "text/plain; charset=utf-8",
+    "nosniff": "nosniff",
+    "body": "too many outstanding requests\n",
+    "returned": 429
   },
   "writeErrShaped/http_error/heavy queue full": {
     "status": 429,
@@ -1168,6 +1196,13 @@
     "body": "{\"status\":\"error\",\"data\":null,\"errorType\":\"server_error\",\"error\":\"request timed out, decrease the duration of the request or add more label matchers (prefer exact match over regex match) to reduce the amount of data processed\"}",
     "returned": 504
   },
+  "writeErrShaped/ruler_json/heavy queue fail fast": {
+    "status": 500,
+    "content_type": "text/plain; charset=utf-8",
+    "nosniff": "",
+    "body": "{\"status\":\"error\",\"data\":null,\"errorType\":\"server_error\",\"error\":\"too many outstanding requests\"}",
+    "returned": 429
+  },
   "writeErrShaped/ruler_json/heavy queue full": {
     "status": 500,
     "content_type": "text/plain; charset=utf-8",
@@ -1432,6 +1467,13 @@
     "content_type": "text/plain; charset=utf-8",
     "nosniff": "nosniff",
     "body": "Internal Server Error",
+    "returned": 0
+  },
+  "writeGrafanaStatsFailure/heavy queue fail fast": {
+    "status": 429,
+    "content_type": "text/plain; charset=utf-8",
+    "nosniff": "nosniff",
+    "body": "too many outstanding requests",
     "returned": 0
   },
   "writeGrafanaStatsFailure/heavy queue full": {

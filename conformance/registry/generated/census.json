@@ -109,6 +109,8 @@
     "limits/every-cap-is-a-flag | compare:exact",
     "limits/heavy-query-queue-429 | compare:exact",
     "limits/heavy-query-queue-429 | query",
+    "limits/heavy-query-queue-fail-fast | compare:exact",
+    "limits/heavy-query-queue-fail-fast | query",
     "limits/heavy-query-queue-fairness | compare:exact",
     "limits/heavy-query-queue-wait-per-request | compare:numeric",
     "limits/helm-chart-args-are-binary-flags | compare:exact",
@@ -2042,6 +2044,9 @@
     "internal/proxy/backend_capabilities_test.go | vl-capability-layer",
     "internal/proxy/backend_dead_context_test.go | semantics/ended-read-not-sent",
     "internal/proxy/backend_decoded_limit_test.go | operator-configurable-limits",
+    "internal/proxy/backend_heavy_fail_fast_test.go | backend-admission-and-heavy-query-queueing",
+    "internal/proxy/backend_heavy_fail_fast_test.go | limits/heavy-query-queue-429",
+    "internal/proxy/backend_heavy_fail_fast_test.go | limits/heavy-query-queue-fail-fast",
     "internal/proxy/backend_heavy_test.go | backend-admission-and-heavy-query-queueing",
     "internal/proxy/backend_heavy_test.go | backend-deadlines-and-cancellation",
     "internal/proxy/backend_heavy_test.go | heavy-metric-fetch-bounds",
@@ -4645,12 +4650,12 @@
       "any": 61,
       "api": 131,
       "drilldown": 81,
-      "explore": 331,
+      "explore": 332,
       "grafana-datasource": 4,
       "operator": 18
     },
     "claiming_tests": {
-      "go": 1138,
+      "go": 1139,
       "playwright": 3
     },
     "page_kinds": {
@@ -4672,7 +4677,7 @@
     "shape_covers_distinct": 147,
     "shapes_path_only": 10,
     "unwired_items": 164,
-    "wired_items": 612
+    "wired_items": 613
   },
   "gates": [
     "A/B shape selection",
