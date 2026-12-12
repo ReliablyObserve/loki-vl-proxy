@@ -318,6 +318,25 @@ func isBackgroundInventory(ctx context.Context) bool {
 	return ctx.Value(backgroundInventoryKey{}) != nil
 }
 
+// proxyOwnWorkKey marks the context of work the proxy does for itself, detached from the request that started it
+// (a refresh, a warm-up): its calls count as origin="background" even while that request's telemetry is still in
+// the context.
+type proxyOwnWorkKey struct{}
+
+func withProxyOwnWork(ctx context.Context) context.Context {
+	return context.WithValue(ctx, proxyOwnWorkKey{}, true)
+}
+
+// upstreamOrigin is the origin of a VictoriaLogs call for loki_vl_proxy_upstream_failures_by_origin_total:
+// "background" for the proxy's own work (marked, a background inventory scan, or a context with no request's
+// telemetry), "client" for a call made for a client request.
+func upstreamOrigin(ctx context.Context) string {
+	if ctx.Value(proxyOwnWorkKey{}) != nil || isBackgroundInventory(ctx) || getRequestTelemetry(ctx) == nil {
+		return "background"
+	}
+	return "client"
+}
+
 // splitStreamListingKey marks the capped streams listing that decides a presence scan's split
 // (presenceSplitFewStreams).
 type splitStreamListingKey struct{}
