@@ -51,7 +51,10 @@ type pushdownFakeVL struct {
 	// candidates holds the candidate probes of the logfmt parse-risk probe
 	// (isLogfmtCandidateProbe), which guards leaves out.
 	candidates []string
-	raw        int
+	// spellings holds the reads for a stored spelling of a filtered name (isStoredSpellingRead), which are no
+	// parse-risk guards either.
+	spellings []string
+	raw       int
 	// counts counts the raw-row reader's span counts (orderedJSONCountPipe).
 	counts int
 	// listings counts stream_field_names calls.
@@ -1093,6 +1096,8 @@ func newPushdownFakeVL(t testing.TB, rows []pushdownRow, stored func(string) str
 			guard := strings.HasSuffix(query, " | limit 1") || earliest
 			fake.mu.Lock()
 			switch {
+			case guard && isStoredSpellingRead(query):
+				fake.spellings = append(fake.spellings, query)
 			case guard && isLogfmtCandidateProbe(query):
 				fake.candidates = append(fake.candidates, query)
 			case guard:
@@ -1715,6 +1720,10 @@ func TestLogfmtFilterPushdownAliasKeepsRawEvaluator(t *testing.T) {
 			// the level probes.
 			if !pushdownRawReadsAre(fake.raw, pushdownFullRawReads(p, plan, fake.rawQueries), tc.raw) || len(fake.guards) == 0 || len(fake.guards) > 1+levelProbes || tc.raw == 0 && len(fake.guards) != 1 && len(fake.guards) != 1+levelProbes {
 				t.Fatalf("raw=%d guards=%d, want raw=%d", fake.raw, len(fake.guards), tc.raw)
+			}
+			// pipe_line has no mapping: one read asks whether another spelling of it is stored.
+			if len(fake.spellings) != 1 {
+				t.Fatalf("stored spelling reads: %q", fake.spellings)
 			}
 		})
 	}
@@ -2363,3 +2372,8 @@ func pushdownRawReadsAre(raw, full, want int) bool {
 	}
 	return pushdownKeepsRawEvaluator(raw, full)
 }
+
+// isStoredSpellingRead reports the limit 1 read for a stored spelling of a filtered name (storedSpellingHeld).
+func isStoredSpellingRead(query string) bool { return storedSpellingReadRE.MatchString(query) }
+
+var storedSpellingReadRE = regexp.MustCompile(`\| filter (?:"[^"]+":\* OR )*"[^"]+":\* \| limit 1$`)

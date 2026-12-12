@@ -74,6 +74,9 @@ type Profile struct {
 	// the lowering then stops with ErrBudgetExhausted. The caller must not read that error as a construct that is
 	// not lowered. It changes nothing a lowering writes.
 	Budget queryplan.Budget
+	// StoredSpellings makes a label filter on a name the label translation leaves as written read every spelling
+	// VictoriaLogs can store it under (-label-style=underscores; stored_spellings.go).
+	StoredSpellings bool
 }
 
 // spent reports that the profile's budget has run out.
@@ -469,7 +472,7 @@ func (lf filterStages) write(i int, q *queryParts, afterParser bool) {
 
 func labelFilters(sel *queryplan.LogSelect, prof Profile, sv []string, defs stageDefs, levels bool) (filterStages, error) {
 	var res filterStages
-	lb := leafBuilder{label: prof.Label, caps: prof.Caps, sv: sv, numericErrorMode: !prof.numericUnguarded && numericErrorPipelineUnder(sel.Stages, prof.errorDetailsSummedAway), aliasField: prof.AliasField}
+	lb := leafBuilder{label: prof.Label, caps: prof.Caps, sv: sv, numericErrorMode: !prof.numericUnguarded && numericErrorPipelineUnder(sel.Stages, prof.errorDetailsSummedAway), aliasField: prof.AliasField, spellings: prof.StoredSpellings, existsAll: prof.StoredSpellings && !prof.metric}
 	var seenNumericErrors logsql.AnyOf
 	trackNumericErrors := lb.numericErrorMode && numericPipelineFiltersError(sel.Stages)
 	numericAlreadyFailed := false
@@ -653,6 +656,10 @@ func checkLabelFilterExpr(e *logql.LabelFilterExpr, prof Profile) string {
 // and whether a json or logfmt parser came before the stage (the leaf then names a sanitized parsed key). bad is
 // the construct of the first leaf it cannot write, "" while it writes all.
 type leafBuilder struct {
+	// spellings is the profile's StoredSpellings; existsAll makes an existence check after a parser in a log query read
+	// every spelling too (a metric keeps the first key, the shape the single-field fast paths read).
+	spellings, existsAll bool
+
 	label func(string) string
 	caps  logsql.Capabilities
 	// parsed is whether a parser of any kind came before the stage; keyParsed whether a json or logfmt parser
@@ -748,6 +755,9 @@ func (lb *leafBuilder) leaf(e *logql.LabelFilterExpr) logsql.FilterExpr {
 			lb.bad = c
 		}
 		return f
+	}
+	if keys := lb.storedSpellingKeys(e, field); keys != nil {
+		return storedSpellingLeaf(e, keys, lb.caps)
 	}
 	return fieldFilterLeaf(e, field, lb.caps)
 }
