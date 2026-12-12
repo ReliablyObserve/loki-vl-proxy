@@ -60,6 +60,9 @@ type templatePipelineRequest struct {
 	metric      bool
 	// statsReads, when not 0, is the VictoriaLogs stats reads the answer takes (templateStatsReads).
 	statsReads int
+	// known is the registry case of a difference from Loki the request is held at: the answer must still differ, so
+	// the list only shrinks (a request that answers as Loki fails until it is dropped and its case closed).
+	known string
 }
 
 // templateStatsReads are the VictoriaLogs stats reads of an instant binary expression whose operands read the same
@@ -189,7 +192,7 @@ func compareTemplateRowsWithLoki(t *testing.T, name, vlAnswers string, requests 
 }
 
 // compareRowsWithLoki is compareTemplateRowsWithLoki over the lines rowsOf gives.
-func compareRowsWithLoki(t *testing.T, name, vlAnswers string, rowsOf func(time.Time) []pushdownRow, requests []templatePipelineRequest) {
+func compareRowsWithLoki(t *testing.T, name, vlAnswers string, rowsOf func(time.Time) []pushdownRow, requests []templatePipelineRequest, configure ...func(*Config)) {
 	t.Cleanup(querycorpus.PauseRecording())
 	s0 := time.Unix(1700000400, 0).UTC()
 	start, end := s0, s0.Add(10*time.Minute)
@@ -225,8 +228,19 @@ func compareRowsWithLoki(t *testing.T, name, vlAnswers string, rowsOf func(time.
 			replay.ServeHTTP(w, r)
 		}))
 		t.Cleanup(front.Close)
-		p, err := New(Config{BackendURL: front.URL, Cache: cache.New(60*time.Second, 1000), LogLevel: "error", BackendMinVersion: "v1.40.0",
-			BackendVersionCheckTimeout: time.Second, BackendFeatureProbesDisabled: true, EmitStructuredMetadata: true})
+		cfg := Config{BackendURL: front.URL, Cache: cache.New(60*time.Second, 1000), LogLevel: "error", BackendMinVersion: "v1.40.0",
+			BackendVersionCheckTimeout: time.Second, BackendFeatureProbesDisabled: true, EmitStructuredMetadata: true}
+		for _, c := range configure {
+			c(&cfg)
+		}
+		p, err := New(cfg)
+		if err == nil && p.lokiCompatibleProfile() {
+			// The listing of stream label names the Loki profile refreshes in the background asks VictoriaLogs for the
+			// last hour by the wall clock: a recorded answer cannot hold it, and the names it adds change an answer
+			// with its timing. Without it the proxy answers as on its first request (the cold fallback), as it does
+			// on every replica.
+			p.stopStreamLabelNames()
+		}
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -249,7 +263,14 @@ func compareRowsWithLoki(t *testing.T, name, vlAnswers string, rowsOf func(time.
 			rec := httptest.NewRecorder()
 			statsReads.Store(0)
 			mux.ServeHTTP(rec, req)
-			if diff := templatePipelineDiff(q, loki[q.id], rec); diff != "" {
+			diff := templatePipelineDiff(q, loki[q.id], rec)
+			if q.known != "" {
+				if diff == "" {
+					t.Errorf("%s %s %q: answers as Loki: drop it from the known differences and close %s", v.version, q.id, q.query, q.known)
+				}
+				continue
+			}
+			if diff != "" {
 				t.Errorf("%s %s %q: %s", v.version, q.id, q.query, diff)
 			}
 			if got := statsReads.Load(); q.statsReads > 0 && got != int64(q.statsReads) {
