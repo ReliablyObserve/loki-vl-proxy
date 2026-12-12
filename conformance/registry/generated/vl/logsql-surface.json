@@ -233,6 +233,7 @@
         "internal/proxy/ordered_json_presence_class.go",
         "internal/proxy/ordered_json_valid_split.go",
         "internal/proxy/range_metric_compat.go",
+        "internal/proxy/stored_spellings.go",
         "internal/proxy/unpack_split.go",
         "internal/proxy/unwrap_conversion_error.go",
         "internal/translate/extracted_label.go",
@@ -328,6 +329,7 @@
         "internal/proxy/range_metric_compat.go",
         "internal/proxy/rate_counter_singletons.go",
         "internal/proxy/service_name_route.go",
+        "internal/proxy/stored_spellings.go",
         "internal/proxy/stream_grouped_parsers.go",
         "internal/proxy/unwrap_conversion_error.go"
       ]

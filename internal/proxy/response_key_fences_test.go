@@ -261,6 +261,8 @@ func TestResponseKeyFencesByteIdentical(t *testing.T) {
 			jsonLines := jsonLineErrorLabelsResponseKeyVersion(query, containsWord(query, "json", spelledOtherwise(query)))
 			// The OpenTelemetry label fence (semantics/otel-name-label-filter-after-parser) follows it on every chain.
 			jsonLines += otelLabelAfterParserResponseKeyVersion(query, containsWord(query, "json", spelledOtherwise(query)), containsWord(query, "logfmt", spelledOtherwise(query)))
+			// The stored spellings fence (semantics/underscore-label-filter-on-stored-dotted-field) follows it.
+			jsonLines += storedSpellingResponseKeyVersion(query)
 			added += jsonLines
 			// The ordered logfmt evaluator fence (semantics/ordered-logfmt-escaped-quote) follows it.
 			logfmtEvaluator := orderedLogfmtEvaluatorResponseKeyVersion(query, containsWord(query, "logfmt", spelledOtherwise(query)))
@@ -289,7 +291,7 @@ func TestResponseKeyFencesByteIdentical(t *testing.T) {
 				detectedLevelMutationResponseVersion, keepMetadataProjectionResponseVersion, ipLabelFilterResponseVersion, repeatedLabelFilterResponseVersion, keywordLabelResponseVersion,
 				streamLevelSeriesResponseVersion, rankOverBinaryResponseVersion, rankOverBinaryLabelReplaceResponseVersion, unpackMetricResponseVersion,
 				markerBytesLabelValueResponseVersion, numericEqualityResponseVersion, numericSumStatsResponseVersion, skippedParsersResponseVersion,
-				levelAfterStageResponseVersion, otelLabelAfterParserResponseVersion, orderedLogfmtEvaluatorResponseVersion, templateFunctionResponseVersion,
+				levelAfterStageResponseVersion, otelLabelAfterParserResponseVersion, orderedLogfmtEvaluatorResponseVersion, templateFunctionResponseVersion, storedSpellingResponseVersion,
 				rootSumIdentityResponseVersion,
 			} {
 				if strings.Contains(oldInner, f) {
@@ -326,7 +328,7 @@ func TestResponseKeyFencesByteIdentical(t *testing.T) {
 		streamLevelSeriesResponseVersion, rankOverBinaryResponseVersion, rankOverBinaryLabelReplaceResponseVersion, unpackMetricResponseVersion,
 		markerBytesLabelValueResponseVersion, numericEqualityResponseVersion, numericSumStatsResponseVersion, levelAfterStageResponseVersion,
 		otelLabelAfterParserResponseVersion,
-		orderedLogfmtEvaluatorResponseVersion, rootSumIdentityResponseVersion,
+		orderedLogfmtEvaluatorResponseVersion, storedSpellingResponseVersion, rootSumIdentityResponseVersion,
 	} {
 		if !fired[f] {
 			t.Errorf("no corpus query fires %s: the differential does not cover it", f)

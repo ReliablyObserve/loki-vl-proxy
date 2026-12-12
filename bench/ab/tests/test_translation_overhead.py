@@ -9,6 +9,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
 sys.path.insert(0, os.path.join(REPO, "conformance", "scripts"))
 import translation_overhead as to  # noqa: E402
+sys.path.insert(0, os.path.join(REPO, "scripts", "ci"))
+import generated_files  # noqa: E402
 
 OUTPUT = """goos: darwin
 goarch: arm64
@@ -60,7 +62,12 @@ class CommittedSectionTest(unittest.TestCase):
             self.assertEqual([r["benchmark"] for r in results["rows"]], [n for n, _ in to.ROWS])
         with open(os.path.join(REPO, "README.md"), encoding="utf-8") as f:
             readme = f.read()
-        self.assertEqual(to.replace_section(readme, to.render(results)), readme)
+        # Bot-owned (scripts/ci/generated_files.py): main's copy may lag a pull request's results; the
+        # generator's output is checked (same bytes twice, one marker pair, nothing outside it moved).
+        body = to.render(results)
+        self.assertEqual(body, to.render(results))
+        self.assertEqual(generated_files.committed_copy_problems(
+            "README.md", "translation-overhead", readme, to.replace_section(readme, body)), [])
 
     def test_no_results_render_a_not_measured_note(self):
         self.assertEqual(to.render(None), to.NOT_MEASURED)

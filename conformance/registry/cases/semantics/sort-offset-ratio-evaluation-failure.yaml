@@ -1,5 +1,5 @@
 id: semantics/sort-offset-ratio-evaluation-failure
-title: sort over an offset rate ratio fails where Loki answers (open)
+title: sort over an offset rate ratio fails where Loki answers (fixed)
 pending: true
 proves:
   - loki_api_v1_query_range
@@ -19,10 +19,29 @@ why: |
   Loki answers 200; observed proxy statuses: 500.
   Counts describe recorded requests, not added fixtures or passing coverage.
 
-  The implementation cause is not established. Related fixed cases and
-  documented policies do not close these exact stage/order/content facets.
-  Ownership preserves a product difference; it neither waives a gate nor
-  claims a successful replay on a new data window.
+  Cause: the query handlers apply one time shift per request
+  (extractLogQLOffset), and let a query with an offset on some of its range
+  vectors only through to side-by-side evaluation when it is a binary
+  operation or a sum, avg, min, max or count over one. A sort, sort_desc,
+  topk, bottomk, stddev or stdvar over a binary operation is evaluated side by
+  side too (the post-aggregation handlers send each side as a query of its
+  own), but the offset check and the whole operand's translation refused it
+  first: the proxy's 500 with the construct mixed-offsets in the log line.
+
+  Fixed: the offset check reads the parsed query (evaluatesSidesApart) and the
+  post-aggregation handlers translate a binary operand only for its marker
+  (translateRankedOperand), so each side is read at its own offset as Loki
+  reads it. Held by the recorded Loki differential of the plan corpus
+  (TestRankedBinaryOffsetsMatchLoki: this query, every request form, every
+  VictoriaLogs profile; the range answers hold ratios of 0.5, 1 and 2, which
+  only each side read at its own offset gives), by the differential of
+  rankings over binary operations (TestRankOverBinaryMatchesLoki: a sort and a
+  sort_desc over offset operands), and by TestEvaluatesSidesApart for the
+  route of the other rankings. The query plan still delegates this row to the
+  handler (`Rank operand BinOp`); the delegated row is open in
+  semantics/offset-binary-route-outside-plan, owned by the planner pull request
+  that follows this fix (canonical spelling in the route rule). The warm repeats of this shape at 6h are open in
+  quality/offset-pair-side-cache.
 
   Source evidence: GitHub Actions run 44910591975, parity-refresh artifact
   14714026577 (original full request parameters and comparison facets):
@@ -54,15 +73,21 @@ compare:
   expect: Loki's successful response, including the complete log entries or metric/pattern result for the exact
     source data. Preserve each recorded facet; HTTP 200 alone is insufficient.
 gap:
-  status: open
+  status: fixed
+  fixed_by: "#2179"
   impact: explore-visible
   effort: M
-  area: Typed AST/planner and existing query execution paths; exact cause requires source-controlled diagnosis
-  loki: HTTP 200 with the successful response recorded for the exact query, source profile and bounds; all content/selection/status
-    facets remain acceptance criteria.
-  proxy: The original parity snapshot records the status/content difference above; no fix is claimed.
-  planned_test: Extend the existing registry-driven Loki/VictoriaLogs replay and API comparison with the recorded
-    request facets; preserve original data and full error/result evidence.
+  area: 'internal/proxy/proxy.go (the offset block of handleQueryRange and handleQuery), internal/proxy/rank_binary_operand.go (evaluatesSidesApart), internal/proxy/metric_agg.go (translateRankedOperand)'
+  loki: HTTP 200, each range vector of the ratio read at its own offset, the answer sorted.
+  proxy: 'HTTP 200, each side of the ratio sent as a query of its own (the binary route), the answer sorted as before.'
+  planned_test: 'TestRankedBinaryOffsetsMatchLoki and TestRankOverBinaryMatchesLoki (internal/querycorpus, recorded Loki engine differentials); TestEvaluatesSidesApart (internal/proxy)'
   clusters:
     - a35a9c8c
     - 55befb0a
+perf:
+  max_ratio: 2.0
+  target_ratio: 1.0
+  modes: [cold, warm, refresh]
+  locked: false
+  locked_since: null
+  effort_exception: null

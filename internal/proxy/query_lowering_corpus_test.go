@@ -126,7 +126,7 @@ func TestQueryPlanLowering_CorpusTextParity(t *testing.T) {
 				// field or the parsed key, held to Loki by TestOTelParsedLabelFilterMatchesLoki
 				// (semantics/otel-name-label-filter-after-parser).
 				if plan := resolvedPlan(dynamicQuery(q)); plan != nil && (lower.WritesKeepBlank(plan) || lower.WritesLevelAfterStage(plan) ||
-					writesStoredDottedLabel(on, plan)) && gotErr == nil && got != want {
+					writesStoredDottedLabel(on, plan) || writesStoredSpellings(on, plan)) && gotErr == nil && got != want {
 					continue
 				}
 				if plan := resolvedPlan(dynamicQuery(q)); plan != nil && lower.ReadsReservedField(plan, lower.Profile{}) && gotErr == nil {
@@ -315,7 +315,7 @@ func FuzzMetricFlipGate(f *testing.F) {
 		}
 		// So is a filter after a parser on a label read from a stored field spelled with dots
 		// (semantics/otel-name-label-filter-after-parser).
-		if plan := resolvedPlan(dynamicQuery(q)); plan != nil && writesStoredDottedLabel(on, plan) {
+		if plan := resolvedPlan(dynamicQuery(q)); plan != nil && (writesStoredDottedLabel(on, plan) || writesStoredSpellings(on, plan)) {
 			return
 		}
 		// So is a keep whose rejected matcher values the plan blanks (semantics/keep-names-and-matchers).

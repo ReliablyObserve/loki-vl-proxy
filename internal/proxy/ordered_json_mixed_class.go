@@ -48,6 +48,9 @@ type mixedJSONRowClass struct {
 	// keysChecked marks the class that lacks those guards because the window's JSON key names are checked instead
 	// (see collectKeyChecked); its certificates are kept apart from the full class's.
 	keysChecked bool
+	// objectMessage marks a certified class of the explicit order whose message guards are the object ones
+	// (mixedCertExplicitMessageGuards) instead of the printable-ASCII grammar.
+	objectMessage bool
 }
 
 // memoMode names the guard set for the certificate memo key.
@@ -62,13 +65,25 @@ func (c *mixedJSONRowClass) memoMode() string {
 }
 
 // withoutKeyText is the class of the bare order without the three key-text guards, for a window whose JSON key
-// names have been checked. It is the explicit order's guard set.
+// names have been checked. It keeps the hazard guard: the bare order's full JSON parse types every value.
 func (c *mixedJSONRowClass) withoutKeyText() *mixedJSONRowClass {
-	derived, _ := newMixedJSONRowClassFor(c.label, true)
-	derived.explicit = false
+	derived, _ := newMixedJSONRowClassGuards(c.label, mixedGuardsKeysChecked)
 	derived.keysChecked = true
 	return derived
 }
+
+// mixedClassGuards names the guard set of a class (see newMixedJSONRowClassFor).
+type mixedClassGuards int
+
+const (
+	// mixedGuardsBare is the bare `logfmt | json`: every guard.
+	mixedGuardsBare mixedClassGuards = iota
+	// mixedGuardsKeysChecked is the bare order for a window whose JSON key names were checked: without the three
+	// key-text guards.
+	mixedGuardsKeysChecked
+	// mixedGuardsExplicit is `json k="[\"k\"]" | logfmt`: without the key-text guards and without the hazard guard.
+	mixedGuardsExplicit
+)
 
 // conformance: semantics/two-parsers-keep-one
 func newMixedJSONRowClass(label string) (*mixedJSONRowClass, bool) {
@@ -88,6 +103,15 @@ func classKeyLengthOK(key string) bool {
 }
 
 func newMixedJSONRowClassFor(label string, explicit bool) (*mixedJSONRowClass, bool) {
+	if explicit {
+		return newMixedJSONRowClassGuards(label, mixedGuardsExplicit)
+	}
+	return newMixedJSONRowClassGuards(label, mixedGuardsBare)
+}
+
+func newMixedJSONRowClassGuards(label string, guards mixedClassGuards) (*mixedJSONRowClass, bool) {
+	explicit := guards == mixedGuardsExplicit
+	keyText := guards == mixedGuardsBare
 	if !classKeyLengthOK(label) || !orderedJSONPushdownLabelOK(label) || !isValidLabelName(label) || strings.HasPrefix(label, "_") ||
 		strings.HasSuffix(label, "_extracted") || label == "level" {
 		return nil, false
@@ -144,15 +168,25 @@ func newMixedJSONRowClassFor(label string, explicit bool) (*mixedJSONRowClass, b
 		// is rejected too and takes the exact complement, which only costs
 		// that row its native count.
 	}
-	if !explicit {
+	if keyText {
 		safe = append(safe,
 			regex("_msg", `"[A-Za-z0-9_]{129}`, true),
 			regex("_msg", mixedClassBodyAliasPattern(label), true))
 	}
-	// Reuse the existing closed JSON disagreement predicate as typed
-	// nodes, preserving the legacy spelling without a deferred-text site.
-	safe = append(safe, logsql.NotExpr{Expr: jsonLokiRejectHazardFilter()})
 	if !explicit {
+		// Reuse the existing closed JSON disagreement predicate as typed
+		// nodes, preserving the legacy spelling without a deferred-text site.
+		// The explicit order has none: Loki's `json k="[\"k\"]"` reads the
+		// value at the named path alone and steps over every other value
+		// without reading its type, so a NaN, Inf, `+1`, `.5` or `e5` value
+		// elsewhere in the line changes nothing in Loki. A line VictoriaLogs
+		// cannot parse loses the sentinel and goes to the exact complement,
+		// and the target itself must be a quoted string (the guard after the
+		// message length). The recorded Loki answers for those rows are
+		// TestOrderedMixedStatsExplicitHazardRowsMatchRecordedLoki.
+		safe = append(safe, logsql.NotExpr{Expr: jsonLokiRejectHazardFilter()})
+	}
+	if keyText {
 		parts := strings.Split(label, "_")
 		for i := 1; i < len(parts); i++ {
 			prefix := regexp.QuoteMeta(strings.Join(parts[:i], "_"))

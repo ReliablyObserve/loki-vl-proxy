@@ -128,6 +128,24 @@ why: |
   retained. The case remains OPEN; these assignments grant no waiver, owner-kept
   projection, current runtime pass or fixed status.
 
+  The explicit order's row class (`json k="[\"k\"]" | logfmt`) has neither the
+  three key-text guards nor the JSON hazard guard (NaN, Inf, a leading + or .,
+  an exponent without digits): Loki's explicit JSON parser reads the value at
+  the named path and steps over every other value without reading its type,
+  and a line VictoriaLogs cannot parse loses the class's sentinel and goes to
+  the exact complement. Its certified native count holds the message to an
+  object (braces at both ends) without ' < = \ or a control character, with
+  four packed bytes per character in the envelope bound, instead of the
+  printable-ASCII grammar; a window whose bounds fit only two bytes per
+  character keeps the grammar. The bare order keeps both guards.
+  TestOrderedMixedStatsExplicitHazardRowsMatchRecordedLoki compares both
+  orders with recorded Loki engine answers over hazard values, hazard text in
+  strings, text outside ASCII, the excluded characters and lines that are not
+  one object, through the route on VictoriaLogs v1.49.0 and v1.54.0 (recorded
+  and replayed); it checks which lines the explicit order counts natively,
+  and that the bare order's class without its hazard guard answers otherwise
+  than Loki (quality/mixed-explicit-order-guard-cost).
+
   TestParserProbeDropMatchesRecordedLoki (semantics/parser-probe-drop-keeps-range)
   measures the probe route against recorded Loki engine answers over JSON, logfmt,
   mixed and plain lines, both parser orders with and without a drop of the error

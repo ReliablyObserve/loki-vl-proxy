@@ -59,6 +59,13 @@ services:
       - -config.file=/etc/loki/local-config.yaml
       # The fixture is hours old: Loki serves it from the store after /flush.
       - -validation.reject-old-samples.max-age=168h
+      # No pattern ingester: no fleet test compares Loki's patterns, and in
+      # Loki 3.7.10 the push tee to it can start without the per-tenant
+      # runtime settings (the two have no start order between them). The
+      # first push it then forwards crashes Loki (nil pointer in the tee's
+      # per-tenant log check), which once failed every Loki comparison of
+      # the RF2 pass on main.
+      - -pattern-ingester.enabled=false
     volumes:
       - ../e2e-compat/loki-local-config.yaml:/etc/loki/local-config.yaml:ro
     # Loki 3.7.x images have no shell or wget; the test polls /ready.

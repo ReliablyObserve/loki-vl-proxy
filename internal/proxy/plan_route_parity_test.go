@@ -245,6 +245,15 @@ func newRouteProxy(t *testing.T, stub *routeStub, compat bool) (*Proxy, *http.Se
 	return p, mux
 }
 
+// closeRouteProxy shuts p down and closes the response caches newRouteProxy handed it: the proxy leaves the caches
+// handed in through Config to their owner, and a cache left open keeps its two goroutines for the rest of the run
+// (one proxy per route run, tens of thousands in TestPlanRouteParity).
+func closeRouteProxy(p *Proxy) {
+	_ = p.Shutdown(context.Background())
+	p.cache.Close()
+	p.compatCache.Close()
+}
+
 // serveRoute serves q under the profile, marked with deterministicProbes, and returns the answer and the calls it
 // started.
 func serveRoute(t *testing.T, mux *http.ServeMux, q string, rangeDur time.Duration, rp routeProfile) (*httptest.ResponseRecorder, int) {
@@ -279,7 +288,7 @@ func runRoute(t *testing.T, q string, rangeDur time.Duration, rp routeProfile, d
 func runRouteOn(t *testing.T, q string, rangeDur time.Duration, rp routeProfile, stub *routeStub) routeRecord {
 	t.Helper()
 	p, mux := newRouteProxy(t, stub, false)
-	defer func() { _ = p.Shutdown(context.Background()) }()
+	defer closeRouteProxy(p)
 	// Locked: a call that lost a race may still log after the request.
 	var logs lockedBuffer
 	p.log = slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelInfo}))
@@ -324,7 +333,7 @@ func runRouteOn(t *testing.T, q string, rangeDur time.Duration, rp routeProfile,
 func runRouteVLCalls(t *testing.T, q string, rangeDur time.Duration, rp routeProfile, data bool) (cold, repeat int) {
 	t.Helper()
 	p, mux := newRouteProxy(t, &routeStub{data: data}, true)
-	defer func() { _ = p.Shutdown(context.Background()) }()
+	defer closeRouteProxy(p)
 	_, cold = serveRoute(t, mux, q, rangeDur, rp)
 	_, repeat = serveRoute(t, mux, q, rangeDur, rp)
 	return cold, repeat

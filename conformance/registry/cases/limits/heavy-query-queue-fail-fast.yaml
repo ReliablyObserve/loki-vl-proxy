@@ -1,0 +1,53 @@
+id: limits/heavy-query-queue-fail-fast
+title: A heavy call whose client's deadline ends before its queue wait gets Loki's timeout at once
+pending: true
+proves:
+  - backend-admission-and-heavy-query-queueing
+  - loki_api_v1_query_range
+consumer: explore
+why: |
+  A heavy VictoriaLogs call that finds every -backend-max-concurrent-heavy-queries
+  slot busy waits up to -backend-heavy-query-queue-wait. When the client's own time
+  (its deadline when the request arrived, the tenant's query_timeout, a forwarding
+  peer's /patterns budget) ended first, the call waited until that deadline and
+  was cancelled: the client got Loki's timeout (504) after all of its time (issue
+  #2071 counted such cancellations). Such a call now takes a slot that is free at
+  once, or gets that same 504 answer at once, byte for byte: Loki answers a query
+  past its query_timeout with it. The log line's upstream_error names the
+  heavy-query flags and the time the client had left; the admission counts
+  rejected_client_deadline and the queue wait histogram failed_fast. A deadline
+  the proxy sets for part of the work (a probe's grace, a fallback's budget) keeps
+  its wait, and a request with no deadline still waits the queue wait and gets
+  the queue-full 429 (limits/heavy-query-queue-429).
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'sum by (pod) (count_over_time({env="production"}[5m]))'
+    start: now-7d
+    end: now
+    step: "604.8"
+  headers:
+    X-Scope-OrgID: "7"
+  precondition: |
+    Every -backend-max-concurrent-heavy-queries slot is held by other in-flight
+    heavy queries, and the tenant's query_timeout is shorter than
+    -backend-heavy-query-queue-wait.
+  verify:
+    blocked_by: load
+    reason: "every heavy-query slot held and a tenant query_timeout shorter than the queue wait"
+compare:
+  mode: exact
+  fields: [status]
+  expect:
+    status: 504
+    body: request timed out, decrease the duration of the request or add more label matchers (prefer exact match over regex match) to reduce the amount of data processed
+loki_parity: |
+  Loki answers a query that runs past the tenant's query_timeout with 504
+  "request timed out, decrease the duration of the request ..."
+  (https://grafana.com/docs/loki/latest/configure/, limits_config.query_timeout).
+  The fail fast answer equals, byte for byte, the answer main gave the same
+  request after its wait ran into its deadline, and the answer of a request whose
+  deadline ends inside its VictoriaLogs call
+  (TestHeavyQueryAdmission_FailFastAnswerMatchesTheDeadlineAnswer); every error
+  writer answers it as a deadline (TestHeavyQueueFailFastAnswersAsTheDeadline).

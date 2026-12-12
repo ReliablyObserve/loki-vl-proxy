@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"math"
 	"net/http"
 	"net/url"
@@ -57,6 +58,7 @@ func (p *Proxy) requestLogger(endpoint, route string, next http.HandlerFunc) htt
 		rt := newRequestTelemetry()
 		rt.start, rt.traceOn = start, p.slowTraceOn()
 		rt.cancelRoot = r.Context() // its end before the handler returns: the client went away (proxyCanceled)
+		rt.noteClientDeadline(r.Context())
 		ctx := context.WithValue(r.Context(), requestTelemetryKey, rt)
 		ctx = context.WithValue(ctx, requestRouteMetaKey, requestRouteMeta{endpoint: endpoint, route: route, req: r})
 		if p.logSchema != logSchemaLegacy || p.logBody != logBodyEvent {
@@ -645,6 +647,7 @@ func (p *Proxy) translateQueryOpts(ctx context.Context, logql string, keepLine b
 		if p.queryPlanLowering {
 			prof := p.loweringProfile(labelFn, streamFieldsMap, caps, keepLine)
 			prof = lt.withAliases(prof)
+			prof = lt.withStoredSpellings(prof)
 			// A root identity over a range longer than the step writes its series hash ahead of the gate.
 			prof.IdentityAhead = ahead
 			prof.RootIdentity = rootIdentity
@@ -1788,7 +1791,7 @@ func hideUnlistedBareParserMetricLevel(metric map[string]string, entry map[strin
 		return
 	}
 	msg, ok := entry["_msg"].(string)
-	if ok && exposure.hidesStoredLevelOf([]byte(msg)) {
+	if ok && exposure.hidesStoredLevelOf([]byte(msg)) && !exposure.storesFieldsBesideLine([]byte(msg), maps.Keys(entry), desc.streamLabels) {
 		delete(metric, "level")
 	}
 }

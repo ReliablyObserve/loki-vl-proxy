@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -206,6 +207,8 @@ func assertLogLineBody(t *testing.T, tc logLineBodyCase, path logLineBodyPath, s
 		t.Fatalf("create proxy: %v", err)
 	}
 	defer p.cache.Close()
+	// Shut down too: the caches the proxy builds itself stop with it (thousands of proxies in TestLogLineBody_MatchesLoki).
+	defer func() { _ = p.Shutdown(context.Background()) }()
 
 	params := url.Values{}
 	params.Set("query", query)

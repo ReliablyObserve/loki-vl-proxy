@@ -383,8 +383,9 @@ func TestOrderedMixedStatsExpandedQueryBudgetBeforeBackend(t *testing.T) {
 		t.Run(stages, func(t *testing.T) {
 			var requests atomic.Int32
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.URL.Path == "/select/logsql/field_names" || strings.Contains(r.FormValue("query"), mixedJSONKeyPrefix) {
-					// The field-name and JSON key certificates are not under test here; without a listing the full class runs.
+				if q := r.FormValue("query"); r.URL.Path == "/select/logsql/field_names" || strings.Contains(q, mixedJSONKeyPrefix) || strings.Contains(q, "mixed_len_") {
+					// The field-name and JSON key certificates and the length read are not under test here; without a
+					// listing the full class runs.
 					http.Error(w, "no listing", http.StatusServiceUnavailable)
 					return
 				}
@@ -1041,8 +1042,8 @@ func TestOrderedMixedStatsAuxSurvivesSmallDiskRestart(t *testing.T) {
 			statsCalls.Add(1)
 			fmt.Fprintf(w, `{"status":"success","data":{"resultType":"matrix","result":[{"metric":{"__name__":"c","%s":"body"},"values":[[%d,"1"]]},{"metric":{"__name__":"%s","%s":""},"values":[[%d,"1"]]}]}}`, mixedStatsGroupField, at.Add(-30*time.Second).Unix(), "c", mixedStatsGroupField, at.Unix())
 		case "/select/logsql/query":
-			if strings.Contains(r.FormValue("query"), mixedJSONKeyPrefix) {
-				// The JSON key listing is not under test here; without it the full class runs.
+			if q := r.FormValue("query"); strings.Contains(q, mixedJSONKeyPrefix) || strings.Contains(q, "mixed_len_") {
+				// The JSON key listing and the length read are not under test here; without them the full class runs.
 				w.WriteHeader(http.StatusServiceUnavailable)
 				return
 			}
@@ -1162,8 +1163,8 @@ func TestOrderedMixedStatsHTTPRepeatAndShiftReuseOriginalSteps(t *testing.T) {
 					}
 					fmt.Fprintf(w, `{"status":"success","data":{"resultType":"matrix","result":[{"metric":{"__name__":"c","%s":"body"},"values":[[%d,"1"]]},{"metric":{"__name__":"%s","%s":""},"values":[[%d,"1"]]}]}}`, mixedStatsGroupField, at.Add(-30*time.Second).Unix(), "c", mixedStatsGroupField, at.Unix())
 				case "/select/logsql/query":
-					if strings.Contains(r.FormValue("query"), mixedJSONKeyPrefix) {
-						// The JSON key listing is not under test here; without it the full class runs.
+					if q := r.FormValue("query"); strings.Contains(q, mixedJSONKeyPrefix) || strings.Contains(q, "mixed_len_") {
+						// The JSON key listing and the length read are not under test here; without them the full class runs.
 						w.WriteHeader(http.StatusServiceUnavailable)
 						return
 					}
@@ -1347,8 +1348,8 @@ func TestOrderedMixedStatsRangeUnionUsesOriginalReaderAndReducer(t *testing.T) {
 						statsCalls++
 						fmt.Fprintf(w, `{"status":"success","data":{"resultType":"matrix","result":[{"metric":{"__name__":"c","%s":"body"},"values":[[%d,"1"]]},{"metric":{"__name__":"%s","%s":""},"values":[[%d,"1"]]}]}}`, mixedStatsGroupField, at.Add(-30*time.Second).Unix(), "c", mixedStatsGroupField, at.Unix())
 					case "/select/logsql/query":
-						if strings.Contains(r.FormValue("query"), mixedJSONKeyPrefix) {
-							// The JSON key listing is not under test here; without it the full class runs.
+						if q := r.FormValue("query"); strings.Contains(q, mixedJSONKeyPrefix) || strings.Contains(q, "mixed_len_") {
+							// The JSON key listing and the length read are not under test here; without them the full class runs.
 							w.WriteHeader(http.StatusServiceUnavailable)
 							return
 						}
@@ -1463,8 +1464,8 @@ func TestOrderedMixedStatsEnvelopeExpansionRetainsOriginalByteBudget(t *testing.
 							statsCalls.Add(1)
 							fmt.Fprintf(w, `{"status":"success","data":{"resultType":"matrix","result":[{"metric":{"__name__":"c","%s":""},"values":[[%d,"1"]]}]}}`, mixedStatsGroupField, at.Add(-30*time.Second).Unix())
 						case "/select/logsql/query":
-							if strings.Contains(r.FormValue("query"), mixedJSONKeyPrefix) {
-								// The JSON key listing is not under test here; without it the full class runs.
+							if q := r.FormValue("query"); strings.Contains(q, mixedJSONKeyPrefix) || strings.Contains(q, "mixed_len_") {
+								// The JSON key listing and the length read are not under test here; without them the full class runs.
 								w.WriteHeader(http.StatusServiceUnavailable)
 								return
 							}

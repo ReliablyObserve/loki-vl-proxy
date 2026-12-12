@@ -150,23 +150,26 @@ def create_branch(slug, token, branch, sha):
     gh(token, "api", "-X", "POST", f"repos/{slug}/git/refs", "-f", f"ref=refs/heads/{branch}", "-f", f"sha={sha}")
 
 
-def commit(repo, slug, branch, base, version, files, token):
+def commit(repo, slug, branch, base, version, files, token, message=None):
     """A signed API commit of `files` on top of base, on a branch that is created for it."""
     script = os.environ.get("COMMIT_VIA_API", str(HERE / "commit_via_api.sh"))
     env = {**os.environ, "GH_TOKEN": token}
-    return run(["bash", script, slug, branch, base, f"docs: sync release metadata for v{version}", *files], cwd=repo, env=env)
+    message = message or f"docs: sync release metadata for v{version}"
+    return run(["bash", script, slug, branch, base, message, *files], cwd=repo, env=env)
 
 
-def publish_branch(repo, slug, token, branch, base, version, files):
+def publish_branch(repo, slug, token, branch, base, version, files, *, message=None, tmp=None):
     """Put the commit on `branch`; returns (sha, recreated).
 
     The commit is made on a temporary branch off `base`, then `branch` is created
     at it, or moved to it in one step. `recreated` is true when the branch had to
     be deleted and created again (its pull request is then closed by GitHub).
+    `message` and `tmp` default to the release metadata commit message and
+    temporary branch of `version` (the regenerate bot passes its own).
     """
-    tmp = temp_branch_name(version)
+    tmp = tmp or temp_branch_name(version)
     delete_branch(slug, token, tmp)
-    sha = commit(repo, slug, tmp, base, version, files, token)
+    sha = commit(repo, slug, tmp, base, version, files, token, message=message)
     recreated = False
     try:
         if not ref_exists(slug, token, branch):

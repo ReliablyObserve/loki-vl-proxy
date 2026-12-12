@@ -66,7 +66,7 @@ Semantics, severity, identity and data-quality behaviour the proxy must reproduc
 | Track | Item | Cases named | Wired | State |
 |---|---|---:|---:|---|
 | architecture | `architecture-syntax-package-layering` — The LogQL and LogsQL syntax packages depend on nothing but the standard library | 3 | 110 | unknown |
-| limits | `backend-admission-and-heavy-query-queueing` — Heavy backend work is admitted, queued, then refused like Loki's scheduler | 15 | 9 | proven |
+| limits | `backend-admission-and-heavy-query-queueing` — Heavy backend work is admitted, queued, then refused like Loki's scheduler | 15 | 10 | proven |
 | resource_control | `backend-deadlines-and-cancellation` — Work the client has given up on stops in the backend too | 17 | 11 | proven |
 | semantics | `backend-url-path-prefix` — A backend URL with a path keeps that path on every request the proxy sends | 6 | 1 | unknown |
 | semantics | `backend-version-source` — The operator can name where the VictoriaLogs release comes from, and the probes check it | 3 | 2 | unknown |
@@ -74,7 +74,7 @@ Semantics, severity, identity and data-quality behaviour the proxy must reproduc
 | resource_control | `cache-answer-ttl-shorten-only` — An operator can shorten the cache TTL of each Loki answer class, never lengthen it, and replicas or restarts with other settings never serve each other's entries | 11 | 2 | partial |
 | observability | `cache-eviction-signals` — The cache says why entries leave a tier or never enter it, how old and how reused they were, and which TTL each answer class has | 8 | 4 | partial |
 | semantics | `cache-key-credential-digest` — Credentials enter cache keys only as keyed digests | 13 | 5 | unknown |
-| data_quality | `cache-response-key-versions` — An answer cached before a semantics fix is never served after it | 6 | 19 | unknown |
+| data_quality | `cache-response-key-versions` — An answer cached before a semantics fix is never served after it | 6 | 18 | unknown |
 | resource_control | `cache-restart-handover` — A replica restarted gracefully starts with its previous memory hot set, never serving an entry past its expiry or for another build | 12 | 19 | partial |
 | performance | `cache-reuse-retention` — Under capacity pressure the memory cache keeps entries that are read again, and can hand evicted reused entries to the disk cache, without changing a TTL or an answer | 7 | 3 | partial |
 | observability | `cache-sizing-signals` — The cache says whether a larger budget or a longer TTL would answer more, how large the working set is, how long until a key is asked again, and its byte hit ratio per answer class | 7 | 3 | partial |
@@ -174,6 +174,7 @@ newest weekly run did not re-measure (listed apart in performance.md).
 | `semantics/json-filter-pushdown-translated-label` | 2 | 6.43s (A explore volume, 2 filters, drop, 24h) | 4.76s | 0.02s | 0.08s | — |
 | `semantics/json-filter-pushdown-underscore-label` | 3 | 6.43s (A explore volume, 2 filters, drop, 24h) | 4.76s | 0.02s | 0.08s | — |
 | `semantics/otel-name-label-filter-after-parser` | 3 | 6.43s (A explore volume, 2 filters, drop, 24h) | 4.76s | 0.02s | 0.08s | — |
+| `quality/mixed-explicit-order-guard-cost` | 3 | 2.68s (explicit JSON then logfmt grouped count, 24h) | 1.03s | 0.01s | 0.03s | — |
 | `semantics/two-parsers-keep-one` | 5 | 2.68s (explicit JSON then logfmt grouped count, 24h) | 1.03s | 0.01s | 0.03s | — |
 | `drilldown/patterns-full-range-counts` | 2 | 1.25s (DP2 patterns of an environment, 1h) | 0.26s | 0.10s | 0.29s | — |
 | `drilldown/patterns-one-series-per-level` | 2 | 1.25s (DP2 patterns of an environment, 1h) | 0.26s | 0.10s | 0.29s | — |

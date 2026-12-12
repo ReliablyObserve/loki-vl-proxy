@@ -71,10 +71,13 @@ const (
 	HeavyQueueRejected
 	HeavyQueueCanceled
 	HeavyQueueSkipped
+	// HeavyQueueFailedFast: every slot was busy and the request's remaining time was shorter than its queue wait,
+	// so it was answered at once instead of waiting.
+	HeavyQueueFailedFast
 	heavyQueueOutcomeCount
 )
 
-var heavyQueueOutcomeNames = [heavyQueueOutcomeCount]string{"admitted", "rejected", "canceled", "skipped"}
+var heavyQueueOutcomeNames = [heavyQueueOutcomeCount]string{"admitted", "rejected", "canceled", "skipped", "failed_fast"}
 
 // heavyQueueWaitBounds are the queue wait histogram's upper bounds in seconds:
 // from an uncontended slot (well under a millisecond) to the longest

@@ -259,6 +259,11 @@ func TestOrderedMixedStatsCompressedBodyCapFallsBackToCompleteRaw(t *testing.T) 
 					}
 					body = fmt.Sprintf(`{"status":"success","data":{"resultType":"matrix","result":[{"metric":{"__name__":"c","__vlmc_target_k":"body","padding":%q},"values":[[%d,"1"]]}]}}`, strings.Repeat("x", 2048), at.Add(-time.Minute).Unix())
 				case "/select/logsql/query":
+					if strings.Contains(r.FormValue("query"), "mixed_len_") {
+						// The explicit order's message and stream lengths, read beside the listing.
+						body = `{"m0":"12","m1":"10"}` + "\n"
+						break
+					}
 					rawCalls.Add(1)
 					if strings.Contains(r.FormValue("query"), "pack_json") {
 						t.Error("bounded stats failure did not return to the original raw route")

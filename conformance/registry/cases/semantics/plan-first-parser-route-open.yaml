@@ -1,0 +1,56 @@
+id: semantics/plan-first-parser-route-open
+title: 'A metric over json or logfmt with label filters and drop __error__ is answered by the handler, not routed by the plan (open)'
+pending: true
+proves:
+  - loki_api_v1_query_range
+  - loki_api_v1_query
+consumer: drilldown
+why: |
+  The plan's route rule (internal/queryplan/lower/route.go, routeFunction) routes a range or vector aggregation
+  whose log query holds line filters and label filters only. Any parser stage delegates the request as
+  "<kind> route pipeline", so the handlers answer it (the ordered JSON metric and the stats pushdown after a
+  parser), and the plan route does not decide it. Those answers equal Loki's on the metric differential
+  (delegated_differ_rows does not count them); the open item is that the plan has no parser route yet.
+
+  The class: one json or logfmt stage with no argument, label filters on parsed keys, and drop __error__ (and
+  __error_details__), under a count, a rate or a byte function with or without a vector aggregation. The Logs
+  Drilldown field and label breakdowns send it. On the metric differential of main 4f40d10ed: 22 rows have the
+  narrow shape (json, a label filter, drop), 321 rows a single json or logfmt with only filters and drop, of
+  486 rows delegated as "route pipeline" in all.
+
+  The bench shape "F2 volume, filter on an underscore name with no mapping (explore)" joined the plan corpus in
+  #2122 as one more such row; the plan's delegated count grew by one for this case (owner decision 2026-12-11).
+  The first parser route in the plan closes this case: the route must write the handler's requests for the class
+  (the existence read and the copy pipes of a stored spelling included) and hold them to Loki through the
+  differential.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'sum by (level, detected_level) (count_over_time({env="production"} | json | deployment_ring=~"(?i).*canary.*" | drop __error__, __error_details__ [1m]))'
+    start: now-1h
+    end: now
+    step: "60"
+  headers:
+    X-Scope-OrgID: "0"
+  verify:
+    blocked_by: fixture
+    reason: "the answer equals Loki already; the open item is where the plan routes the row, held by the metric differential's counts, not by a live answer"
+compare:
+  mode: observed
+  fields: [status, series_labels, values]
+  expect: |
+    The plan routes the row (lower.RouteQuery answers a route, not "VectorAgg route pipeline") and the routed
+    answer equals Loki's on the metric differential (TestPlanMatchesLokiOnMetricQueries, internal/querycorpus).
+gap:
+  status: open
+  impact: edge
+  effort: L
+  area: 'internal/queryplan/lower/route.go (routeFunction: a parser stage delegates as route pipeline)'
+  loki: 'n/a (the answers equal Loki; plan coverage)'
+  proxy: 'the handler answers the class; the plan route delegates it'
+  planned_test: 'TestPlanMatchesLokiOnMetricQueries, TestMetricCoverageAgainstBase (internal/querycorpus); TestPlanRouteParity (internal/proxy)'
+  visual: none
+  visual_reason: 'the answers equal Loki; only the plan route that decides them is open'
+  note: 'Planner/AST: delegated (VectorAgg route pipeline, RangeAgg route pipeline). Counted in conformance/registry/query-plan.json loki_metric_differential.plan_delegated_by_reason.'
+  clusters: []

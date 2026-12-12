@@ -61,12 +61,12 @@ func TestRequestSignalsExporterParityAndCardinality(t *testing.T) {
 		name, _, _ := strings.Cut(key, "{")
 		perFamily[strings.TrimSuffix(strings.TrimSuffix(strings.TrimSuffix(name, "_bucket"), "_sum"), "_count")]++
 	}
-	// 12 endpoints x 3 ends x 3 grids; 12 endpoints; 4 outcomes x (15 bounds
+	// 12 endpoints x 3 ends x 3 grids; 12 endpoints; 5 outcomes x (15 bounds
 	// + Inf + sum + count); four gauges; 5 reasons.
 	want := map[string]int{
 		"loki_vl_proxy_request_time_shape_total":         108,
 		"loki_vl_proxy_cache_freshness_bypass_total":     12,
-		"loki_vl_proxy_backend_heavy_queue_wait_seconds": 72,
+		"loki_vl_proxy_backend_heavy_queue_wait_seconds": 90,
 		"loki_vl_proxy_backend_heavy_slots_in_use":       1,
 		"loki_vl_proxy_backend_heavy_queued":             1,
 		"loki_vl_proxy_backend_inflight_body_bytes":      1,

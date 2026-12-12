@@ -251,6 +251,9 @@ func (p *Proxy) parsedValueStoredNames(lt *LabelTranslator, label string) []stri
 		}
 	}
 	add(lt.ToVL(label))
+	for _, name := range storedSpellingNames(lt, label) {
+		add(name)
+	}
 	for vl, loki := range lt.vlToLoki {
 		if loki == label {
 			add(vl)

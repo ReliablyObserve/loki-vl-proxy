@@ -774,13 +774,17 @@ func TestLogfmtLineHasKey(t *testing.T) {
 // start/end bounds (inclusive), the requested sort direction and the limit
 // are applied; filters are not. It counts the requests.
 type pagedRowsBackend struct {
-	rows     []string // NDJSON rows, oldest first
-	requests atomic.Int64
+	rows       []string // NDJSON rows, oldest first
+	requests   atomic.Int64
+	firstLimit atomic.Int64 // the limit of the first request since requests was reset
 }
 
 func (b *pagedRowsBackend) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	_ = r.ParseForm()
-	b.requests.Add(1)
+	limit, _ := strconv.Atoi(r.Form.Get("limit"))
+	if b.requests.Add(1) == 1 {
+		b.firstLimit.Store(int64(limit))
+	}
 	bound := func(v string, def time.Time) time.Time {
 		if v == "" {
 			return def
@@ -795,7 +799,6 @@ func (b *pagedRowsBackend) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	start := bound(r.Form.Get("start"), time.Unix(0, 0))
 	end := bound(r.Form.Get("end"), time.Unix(1<<40, 0))
-	limit, _ := strconv.Atoi(r.Form.Get("limit"))
 	var picked []string
 	for _, row := range b.rows {
 		var v struct {
@@ -902,7 +905,9 @@ func TestLogQuery_LabelFilterOnLineFieldFillsLimit(t *testing.T) {
 // further pages a filtered log page reads; 0 reads none, so the page keeps
 // only the rows the first page held. The three newest rows are JSON lines
 // the filter drops; a further page holds the rows read at its boundary plus
-// the limit, so two further pages reach the newest plain line.
+// the limit, so two further pages reach the newest plain line. A filter on
+// user takes no page up front (filtersHiddenStoredLevel): the first read asks
+// for the request's limit.
 //
 // conformance: profiles/label-filter-on-line-field
 func TestLabelFilterRefillMaxPages(t *testing.T) {
@@ -920,14 +925,16 @@ func TestLabelFilterRefillMaxPages(t *testing.T) {
 	srv := httptest.NewServer(backend)
 	defer srv.Close()
 	for _, tc := range []struct {
-		pages    int
-		want     string
-		requests int64
+		pages      int
+		want       string
+		requests   int64
+		firstLimit int64
 	}{
-		{0, "[]", 1},
-		{1, "[]", 2},
-		{2, "[plain line 2]", 3},
-		{-1, "[]", 1}, // a negative value reads no further page, like 0
+		{0, "[]", 1, 1},
+		{1, "[]", 2, 1},
+		{2, "[plain line 2]", 3, 1},
+		{8, "[plain line 2]", 3, 1},
+		{-1, "[]", 1, 1}, // a negative value reads no further page, like 0
 	} {
 		p, err := New(Config{BackendURL: srv.URL, Cache: cache.NewDisabled(), LogLevel: "error", EmitStructuredMetadata: true,
 			LabelStyle: LabelStyleUnderscores, MetadataFieldMode: MetadataFieldModeTranslated, LabelFilterRefillMaxPages: tc.pages})
@@ -958,8 +965,9 @@ func TestLabelFilterRefillMaxPages(t *testing.T) {
 				lines = append(lines, v[1])
 			}
 		}
-		if got := fmt.Sprint(lines); got != tc.want || backend.requests.Load() != tc.requests {
-			t.Errorf("pages %d: lines %s after %d requests, want %s after %d", tc.pages, got, backend.requests.Load(), tc.want, tc.requests)
+		if got := fmt.Sprint(lines); got != tc.want || backend.requests.Load() != tc.requests || backend.firstLimit.Load() != tc.firstLimit {
+			t.Errorf("pages %d: lines %s after %d requests (first limit %d), want %s after %d (first limit %d)", tc.pages, got,
+				backend.requests.Load(), backend.firstLimit.Load(), tc.want, tc.requests, tc.firstLimit)
 		}
 	}
 }

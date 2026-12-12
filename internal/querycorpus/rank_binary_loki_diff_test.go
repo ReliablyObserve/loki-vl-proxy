@@ -72,6 +72,11 @@ var rankBinaryShapes = []string{
 	// +Inf and NaN per step: x/0 ranks above every number, NaN last.
 	`topk(2, (sum by (pod) (count_over_time({job="rb"}[1m])) - sum by (pod) (count_over_time({job="rb", level="info"}[1m]))) / (sum by (pod) (count_over_time({job="rb"}[1m])) - sum by (pod) (count_over_time({job="rb"}[1m]))))`,
 	`bottomk(3, sum by (pod) (count_over_time({job="rbx"}[1m])) / (sum by (pod) (count_over_time({job="rbx"}[1m])) - 30))`,
+	// Offsets on some range vectors only, or different ones: each side is read at its own offset
+	// (semantics/sort-offset-ratio-evaluation-failure, semantics/offset-different-per-range-vector), at the root too.
+	`sort(sum by (pod) (count_over_time({job="rb"}[1m] offset 1m)) / sum by (pod) (count_over_time({job="rb"}[1m] offset 2m)))`,
+	`sort_desc(sum by (pod) (count_over_time({job="rb"}[1m])) - sum by (pod) (count_over_time({job="rb"}[1m] offset 1m)))`,
+	`sum by (pod) (count_over_time({job="rb"}[1m] offset 1m)) / sum by (pod) (count_over_time({job="rb"}[1m] offset 2m))`,
 	// Loki's errors: a many-to-one match without group_left, and a set operator with a number operand.
 	`topk(1, sum by (pod, level) (count_over_time({job="rb"}[1m])) / on (pod) sum by (pod) (count_over_time({job="rb"}[1m])))`,
 	`topk(1, sum by (pod) (count_over_time({job="rb"}[1m])) and 1)`,
@@ -178,7 +183,7 @@ func rankBinaryHourRequests(q string) []metricRequest {
 // TestRankOverBinaryMatchesLoki replays the recorded answers through the handlers and holds every run to Loki's
 // answer, or to its listed difference, and holds every VictoriaLogs request to a query VictoriaLogs reads.
 //
-// conformance: semantics/rank-over-binary-operation
+// conformance: semantics/rank-over-binary-operation, semantics/sort-offset-ratio-evaluation-failure, semantics/offset-different-per-range-vector
 func TestRankOverBinaryMatchesLoki(t *testing.T) {
 	if testing.Short() && os.Getenv("CI") == "" && os.Getenv("LVP_RUN_ORACLES") != "1" {
 		t.Skip("runs every shape on a fresh proxy per request; run without -short")
