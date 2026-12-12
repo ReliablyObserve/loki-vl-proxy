@@ -473,7 +473,7 @@ func TestRootOverSeriesLimit(t *testing.T) {
 			srv, queries := serve(tc.u, tc.status)
 			p := newTestProxy(t, srv.URL)
 			p.maxStatsQuerySeries = tc.limit
-			if over := p.rootOverSeriesLimit(tc.ctx, base, from, to); over != tc.over || len(*queries) != tc.calls {
+			if over, _ := p.rootOverSeriesLimit(tc.ctx, base, rootCountingGate{}, from, to); over != tc.over || len(*queries) != tc.calls {
 				t.Fatalf("over %v after %d counts, want %v after %d", over, len(*queries), tc.over, tc.calls)
 			}
 			if tc.calls == 1 && !strings.Contains((*queries)[0], base+" | limit "+strconv.Itoa(2*tc.limit+2)+" | stats count_uniq_hash(__lvp_sid) as u, count() as n") {

@@ -167,7 +167,8 @@ func (e *Emulator) Handler() http.Handler {
 				e.serveSeriesFold(w, r)
 				return
 			}
-			if strings.Contains(r.FormValue("query"), "| stats count_uniq_hash("+seriesHashField+") as u, count() as n") {
+			if strings.Contains(r.FormValue("query"), "| stats count_uniq_hash("+seriesHashField+") as u, count() as n") ||
+				strings.Contains(r.FormValue("query"), "| "+seriesCountRejected) {
 				e.serveSeriesCount(w, r)
 				return
 			}
@@ -256,6 +257,12 @@ func (e *Emulator) serveRaw(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		rows = kept
+	}
+	if at := strings.LastIndex(r.FormValue("query"), " | limit "); at >= 0 {
+		// A trailing limit keeps N rows (VictoriaLogs any N; here the first in time order).
+		if n, err := strconv.Atoi(r.FormValue("query")[at+len(" | limit "):]); err == nil && n >= 0 && len(rows) > n {
+			rows = rows[:n]
+		}
 	}
 	w.Header().Set("Content-Type", "application/x-ndjson")
 	for _, row := range rows {
@@ -1006,9 +1013,14 @@ func (e *Emulator) answerCapabilityProbe(w http.ResponseWriter, r *http.Request)
 	return false
 }
 
+// seriesCountRejected is the count of serveSeriesCount through the counting gate: the series and rows of the rows
+// with a value (flag 0), and the rows whose value the conversion rejects (flag 1) as b.
+const seriesCountRejected = `stats count_uniq_hash(` + seriesHashField + `) if (__lvp_bad:="0") as u, count() if (__lvp_bad:="0") as n, count() if (__lvp_bad:="1") as b`
+
 // serveSeriesCount answers the bare root merge's count of the canonical series and their rows
 // (`<base> [| limit N] | stats count_uniq_hash(__lvp_sid) as u, count() as n`) as VictoriaLogs' one row. A limit pipe
-// keeps the first N rows in time order (VictoriaLogs keeps any N; the count is a lower bound either way).
+// keeps the first N rows in time order (VictoriaLogs keeps any N; the count is a lower bound either way). Through the
+// counting gate (seriesCountRejected) the limit keeps the first N rows of every flag, and the row adds b.
 func (e *Emulator) serveSeriesCount(w http.ResponseWriter, r *http.Request) {
 	pipes := strings.Split(r.FormValue("query"), " | ")
 	first := firstStatsPipe(pipes)
@@ -1030,6 +1042,20 @@ func (e *Emulator) serveSeriesCount(w http.ResponseWriter, r *http.Request) {
 	sort.SliceStable(recs, func(i, j int) bool { return recs[i].t < recs[j].t })
 	if limit >= 0 && len(recs) > limit {
 		recs = recs[:limit]
+	}
+	if pipes[first] == seriesCountRejected {
+		seen, n, bad := map[string]bool{}, 0, 0
+		for _, rec := range recs {
+			switch rec.f["__lvp_bad"] {
+			case "0":
+				seen[rec.f[seriesHashField]] = true
+				n++
+			case "1":
+				bad++
+			}
+		}
+		_, _ = fmt.Fprintf(w, `{"u":"%d","n":"%d","b":"%d"}`+"\n", len(seen), n, bad)
+		return
 	}
 	seen := make(map[string]bool, len(recs))
 	for _, rec := range recs {

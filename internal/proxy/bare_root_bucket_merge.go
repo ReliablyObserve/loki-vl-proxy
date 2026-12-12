@@ -153,8 +153,14 @@ func (p *Proxy) serveBareRootBucketMergeRace(w http.ResponseWriter, r *http.Requ
 	fetchStart, endT := c.startT.Add(-c.window), c.endT
 	// The series limit first: a window over it goes to the raw evaluator before any read of the merge, and that
 	// evaluator answers it as on a build without the merge (Loki's series-limit error at its bound+1st series).
-	if p.rootOverSeriesLimit(ctx, base, fetchStart, endT) {
+	gate := rootCountingGateOf(ctx, base)
+	over, rejected := p.rootOverSeriesLimit(ctx, base, gate, fetchStart, endT)
+	if over {
 		return p.rootVerdict(rootSeriesLimit), nil
+	}
+	// The count met a value the conversion rejects: the conversion check decides before any other read of the merge.
+	if rejected && p.rootConversionFirst(ctx, gate) {
+		return true, nil
 	}
 	buckets := readGridBuckets(c.startT, endT, c.window, c.bucket)
 	// A window whose probes let the stats read through before reads its stats beside them (rootStatsAhead). A request
@@ -920,24 +926,106 @@ func rootCostRows(rows int64) int64 {
 // Loki's series decides the error. It runs only for a bound under rootFirstCountRows (the count reads twice as many
 // rows) and not for a Logs Drilldown request, which keeps its first series with a warning on the raw route. A count
 // that cannot be read decides nothing.
-func (p *Proxy) rootOverSeriesLimit(ctx context.Context, base string, from, to time.Time) bool {
+//
+// For a request whose unwrap conversion check counts the label's rejected values (gate.ok), the count reads the rows
+// through the counting gate: the first rows that hold the label, the series and rows counted among those with a value,
+// and rejected reports a row among them whose value the gate rejects. Without it a window whose values are all rejected
+// passed every row to the count's filter, which read the whole window before the merge read it again in its probes and
+// stats parts, and only then decided the error.
+func (p *Proxy) rootOverSeriesLimit(ctx context.Context, base string, gate rootCountingGate, from, to time.Time) (over, rejected bool) {
 	bounds := p.requestBounds(ctx)
 	limit := bounds.Value(limitspec.QuerySeries)
 	if limit <= 0 || limit >= rootFirstCountRows || requestKeepsPartialSeries(ctx) {
-		return false
+		return false, false
 	}
 	started := time.Now()
-	series, _, ok := p.rootSeriesCountIn(ctx, base, logsql.PipeLimit{N: int(2*limit + 2)}.String(), from, to)
+	head := logsql.PipeLimit{N: int(2*limit + 2)}.String()
+	var (
+		series int64
+		ok     bool
+	)
+	if gate.ok {
+		series, rejected, ok = p.rootSeriesCountRejected(ctx, gate, head, from, to)
+	} else {
+		series, _, ok = p.rootSeriesCountIn(ctx, base, head, from, to)
+	}
 	if !ok {
 		p.rootStage("series_limit", "failed", started)
-		return false
+		return false, false
 	}
 	if bounds.Check(limitspec.QuerySeries, series) != nil {
 		p.rootStage("series_limit", "over", started)
-		return true
+		return true, rejected
 	}
 	p.rootStage("series_limit", "proceed", started)
-	return false
+	return false, rejected
+}
+
+// rootSeriesCountRejected is rootSeriesCountIn through the counting gate (rootSeriesCountRejectedPipe): the series
+// among the rows with a value, and whether a row the pipe keeps holds a value the conversion rejects.
+func (p *Proxy) rootSeriesCountRejected(ctx context.Context, gate rootCountingGate, pipe string, from, to time.Time) (series int64, rejected, ok bool) {
+	row, ok := p.rateCounterStatsRow(ctx, gate.base+unwrapCountedGate(gate.field, gate.conv)+" "+pipe+" "+rootSeriesCountRejectedPipe.String(), from, to)
+	if !ok {
+		return 0, false, false
+	}
+	series, err := strconv.ParseInt(row["u"], 10, 64)
+	if err != nil {
+		return 0, false, false
+	}
+	bad, _ := strconv.ParseInt(row["b"], 10, 64)
+	return series, bad > 0, true
+}
+
+// rootSeriesCountRejectedPipe is rootSeriesCount over the rows of the counting gate: the series and rows of the rows with
+// a value (flag 0), and the rows whose value the conversion rejects (flag 1) as b.
+var rootSeriesCountRejectedPipe = logsql.PipeStats{Funcs: []logsql.StatsFuncAlias{
+	{Func: logsql.CountUniqHash{Field: dynamicSeriesHashLabel}, Alias: "u", If: rootValueFlag("0")},
+	{Func: logsql.Count{}, Alias: "n", If: rootValueFlag("0")},
+	{Func: logsql.Count{}, Alias: "b", If: rootValueFlag("1")},
+}}
+
+// rootValueFlag matches the rows of the counting gate's flag.
+func rootValueFlag(flag string) logsql.FilterExpr {
+	return logsql.FieldFilter{Field: unwrapBadField, Op: logsql.FieldOpExact, Value: flag}
+}
+
+// rootCountingGate is the request's unwrap conversion check over the merge's base: the base before the unwrap gate,
+// and the gate's label (its VictoriaLogs name) and conversion; ok is false when the request's check does not count the
+// label's rejected values (no check, an __error__ filter after the unwrap, ...).
+type rootCountingGate struct {
+	check             *unwrapCheck
+	base, field, conv string
+	ok                bool
+}
+
+// rootCountingGateOf reads the counting gate of base for the request's check.
+func rootCountingGateOf(ctx context.Context, base string) rootCountingGate {
+	check := unwrapCheckFrom(ctx)
+	if check == nil || check.writer == nil {
+		return rootCountingGate{}
+	}
+	_, hitBase, field, conv, ok := unwrapCountingQuery(base+" "+rootSeriesCount.String(), check.accepts)
+	return rootCountingGate{check: check, base: hitBase, field: field, conv: conv, ok: ok}
+}
+
+// rootConversionFirst decides the request's unwrap conversion check before the merge's probes and stats read, for a
+// window whose series-limit count met a value the conversion rejects. It looks up the first evaluation window
+// (unwrapCheck.startFirstWindow, the lookup a heavy read starts): a row there that fails Loki's conversion fails Loki's
+// first step, and Loki's error is written at once (true), with the series of that row, as the check writes it after
+// the read. Without such a row the merge goes on as before, and the check decides on its reads' hits.
+func (p *Proxy) rootConversionFirst(ctx context.Context, gate rootCountingGate) bool {
+	if !gate.ok {
+		return false
+	}
+	started := time.Now()
+	first := gate.check.startFirstWindow(unwrapHit{base: gate.base, field: gate.field, conv: gate.conv}, false)
+	<-first.done
+	if first.err == nil {
+		p.rootStage("conversion_first", "none", started)
+		return false
+	}
+	p.rootStage("conversion_first", "error", started)
+	return unwrapAnswerFailed(ctx, nil)
 }
 
 // rootRawRowCells is how many points of a stats answer (series x buckets x partial values) cost what one raw row
