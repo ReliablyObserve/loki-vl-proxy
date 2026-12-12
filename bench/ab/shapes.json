@@ -3041,6 +3041,7 @@
      "covers": [
       "semantics/sort-offset-ratio-evaluation-failure",
       "semantics/offset-different-per-range-vector",
+      "quality/offset-pair-side-cache",
       "loki_api_v1_query_range"
      ]
     },
@@ -3050,6 +3051,7 @@
      "covers": [
       "semantics/sort-offset-ratio-evaluation-failure",
       "semantics/offset-different-per-range-vector",
+      "quality/offset-pair-side-cache",
       "loki_api_v1_query_range"
      ]
     },
@@ -3059,6 +3061,7 @@
      "covers": [
       "semantics/sort-offset-ratio-evaluation-failure",
       "semantics/offset-different-per-range-vector",
+      "quality/offset-pair-side-cache",
       "loki_api_v1_query_range"
      ]
     }

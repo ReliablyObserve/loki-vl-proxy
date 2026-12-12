@@ -371,6 +371,10 @@
     "quality/numeric-filter-unpack-projection | gap:fixed",
     "quality/numeric-filter-unpack-projection | perf",
     "quality/numeric-filter-unpack-projection | query",
+    "quality/offset-pair-side-cache | compare:exact",
+    "quality/offset-pair-side-cache | gap:open",
+    "quality/offset-pair-side-cache | perf",
+    "quality/offset-pair-side-cache | query",
     "quality/parity-corpus-asymmetric-visual-fixtures | compare:observed",
     "quality/parity-corpus-asymmetric-visual-fixtures | gap:open",
     "quality/parity-corpus-asymmetric-visual-fixtures | query",
@@ -4653,7 +4657,7 @@
       "any": 61,
       "api": 131,
       "drilldown": 81,
-      "explore": 331,
+      "explore": 332,
       "grafana-datasource": 4,
       "operator": 18
     },
@@ -4677,9 +4681,9 @@
       "pipeline_error": 7,
       "ranked_values": 2
     },
-    "shape_covers_distinct": 149,
+    "shape_covers_distinct": 150,
     "shapes_path_only": 10,
-    "unwired_items": 163,
+    "unwired_items": 164,
     "wired_items": 613
   },
   "gates": [

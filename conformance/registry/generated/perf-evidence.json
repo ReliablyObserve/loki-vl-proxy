@@ -91806,6 +91806,7 @@
       "warm_p50": 0.008
     }
   ],
+  "quality/offset-pair-side-cache": [],
   "quality/presence-guard-regexp-parse-cost": [
     {
       "baseline": "release",
