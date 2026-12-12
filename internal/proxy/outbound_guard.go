@@ -18,22 +18,48 @@ import (
 // logsql.GuardRegexpExact, which writes every regexp filter of a shape that release's matcher reads unlike RE2 (Loki's
 // engine) in a form it matches exactly. The translation already writes them so under the gate (Caps.ExactRegexps,
 // the lowering and exactTranslation), so every key is built from the text sent; this is the backstop for a text
-// written elsewhere. The hot backend and the live tail pass the gate; the cold tier, whose engine release the proxy
+// written elsewhere, and it also guards each extra_filters value (a delete's tombstone filter). The hot backend and
+// the live tail pass the gate; the cold tier, whose engine release the proxy
 // does not know, passes false: it gets the translation's text, written exact while the hot gate is off (the exact
 // forms keep the rows RE2 keeps on every release), and otherwise as written.
 func guardOutboundQuery(params url.Values, exactRegexps bool) url.Values {
 	query := params.Get("query")
 	guarded := logsql.GuardReservedFieldCase(query)
+	var extras []string
 	if exactRegexps {
 		guarded = logsql.GuardRegexpExact(guarded)
+		extras = exactExtraFilters(params["extra_filters"])
 	}
-	if guarded == query {
+	if guarded == query && extras == nil {
 		return params
 	}
 	out := make(url.Values, len(params))
 	for k, v := range params {
 		out[k] = v
 	}
-	out["query"] = []string{guarded}
+	if guarded != query {
+		out["query"] = []string{guarded}
+	}
+	if extras != nil {
+		out["extra_filters"] = extras
+	}
+	return out
+}
+
+// exactExtraFilters is filters (the extra_filters a read carries: a delete's tombstones, which a replica without
+// the gate, or a disk or peer entry, may have written with an inexact regexp) with each regexp filter in the exact
+// form, or nil when none changes.
+func exactExtraFilters(filters []string) []string {
+	var out []string
+	for i, f := range filters {
+		g := logsql.GuardRegexpExact(f)
+		if g == f {
+			continue
+		}
+		if out == nil {
+			out = append([]string(nil), filters...)
+		}
+		out[i] = g
+	}
 	return out
 }

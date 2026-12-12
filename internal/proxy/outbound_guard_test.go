@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -77,6 +78,29 @@ func TestGuardOutboundQuery(t *testing.T) {
 	}
 	if in.Get("query") != `app:="a" "_TIME":="up"` {
 		t.Error("the caller's params were changed")
+	}
+}
+
+// A delete's tombstone filter, carried as extra_filters, is guarded with the query: one written with an inexact
+// regexp (by a replica without the gate, or read back from disk or a peer) is sent in the exact form, the others and
+// the caller's params are left as they are, and a read without one allocates nothing.
+//
+// conformance: semantics/regexp-line-filter-exact-below-vl-1-56
+func TestGuardOutboundQueryExtraFilters(t *testing.T) {
+	in := url.Values{"query": {`app:="a"`}, "extra_filters": {`NOT (app:="a" ~"error\\b")`, `NOT (app:="b" ~"x")`}}
+	got := guardOutboundQuery(in, true)
+	if want := []string{`NOT (app:="a" ~".*(?:error\\b)")`, `NOT (app:="b" ~"x")`}; !slices.Equal(got["extra_filters"], want) {
+		t.Errorf("extra_filters %q, want %q", got["extra_filters"], want)
+	}
+	if got.Get("query") != `app:="a"` || in["extra_filters"][0] != `NOT (app:="a" ~"error\\b")` {
+		t.Errorf("query %q, the caller's %q", got.Get("query"), in["extra_filters"][0])
+	}
+	if off := guardOutboundQuery(in, false); off["extra_filters"][0] != in["extra_filters"][0] {
+		t.Error("guarded with the gate on (v1.56.0 and later)")
+	}
+	plain := url.Values{"query": {`app:="a"`}, "extra_filters": {`NOT (app:="b" ~"x")`}}
+	if allocs := testing.AllocsPerRun(100, func() { _ = guardOutboundQuery(plain, true) }); allocs != 0 {
+		t.Errorf("a read with an ordinary tombstone allocates %v times", allocs)
 	}
 }
 
