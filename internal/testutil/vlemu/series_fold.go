@@ -32,8 +32,6 @@ var (
 	seriesFoldLastRE = regexp.MustCompile(`^stats by \(_time, ([^)]*)\) (.+)$`)
 	// <outer>(__lvp_fold) as __lvp_fold: the merge of the folded values.
 	seriesFoldOuterRE = regexp.MustCompile(`\b(sum|max|min)\(__lvp_fold\) as __lvp_fold\b`)
-	// format "<field>" as <column>: a field's text copied into a column.
-	seriesFoldCopyRE = regexp.MustCompile(`^format "<(\w+)>" as (\w+)$`)
 	// any(<column>) as <column>: a column the last stats pipe passes through.
 	seriesFoldAnyRE = regexp.MustCompile(`\bany\((\w+)\) as (\w+)`)
 )
@@ -53,15 +51,11 @@ func (e *Emulator) serveSeriesFold(w http.ResponseWriter, r *http.Request) {
 	}
 	bm := seriesFoldBucketRE.FindStringSubmatch(pipes[first])
 	vm, lm, om := []string(nil), seriesFoldLastRE.FindStringSubmatch(pipes[len(pipes)-1]), seriesFoldOuterRE.FindStringSubmatch(pipes[len(pipes)-1])
-	// picked are the pipes between the bucket stats and the value's math: the read of a picked row's text into the
-	// bucket's column (unpack_json from <row> fields (...), format "<field>" as <column>).
-	var picked []string
 	for _, pipe := range pipes[first+1:] {
 		if m := seriesFoldValueRE.FindStringSubmatch(pipe); m != nil {
 			vm = m
 			break
 		}
-		picked = append(picked, pipe)
 	}
 	if bm == nil || vm == nil || lm == nil || om == nil {
 		e.T.Fatalf("emulator: folded read %s", query)
@@ -78,25 +72,6 @@ func (e *Emulator) serveSeriesFold(w http.ResponseWriter, r *http.Request) {
 	}
 	s, off := int64(step), int64(offset)
 	rows := e.statsGroups(query, by, bm[4], e.statsRecs(r, pipes[:first]), func(t int64) int64 { return FloorDiv(t+off, s)*s - off })
-	for _, pipe := range picked {
-		um, fm := emuUnpackJSONRE.FindStringSubmatch(pipe), seriesFoldCopyRE.FindStringSubmatch(pipe)
-		if um == nil && fm == nil {
-			e.T.Fatalf("emulator: folded read pipe %q", pipe)
-		}
-		for _, rec := range rows {
-			if fm != nil {
-				rec.f[fm[2]] = rec.f[fm[1]]
-				continue
-			}
-			var obj map[string]string
-			if err := json.Unmarshal([]byte(rec.f[um[1]]), &obj); err != nil {
-				e.T.Fatalf("emulator: unpack_json of %q: %v", rec.f[um[1]], err)
-			}
-			for _, name := range strings.Split(um[2], ", ") {
-				rec.f[name] = obj[name]
-			}
-		}
-	}
 	e.Mu.Lock()
 	defer e.Mu.Unlock()
 	e.Widest = max(e.Widest, writeSeriesFold(w, rows, by, labels, columns, vm, om[1]))

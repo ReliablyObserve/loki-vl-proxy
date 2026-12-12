@@ -429,8 +429,8 @@ func TestUnwrapDurationSecondsRoutesLikeDuration(t *testing.T) {
 }
 
 // The stats a range up to the step or an instant query sends for min, max, first and last over time of an unwrapped
-// label whose gate keeps the value's text pick the row with its text: per group, and per group of the outer labels
-// over the series' rows. Any other stats keep their text.
+// label whose gate keeps the value's text pick the row with its text per group. Any other stats keep their text, a
+// min or max over the series among them (it keeps VictoriaLogs' converted value: semantics/min-max-over-time-loki-digits).
 //
 // conformance: semantics/min-max-over-time-loki-digits-stats-route
 func TestUnwrapTextQueryPicksTheRowsText(t *testing.T) {
@@ -442,9 +442,6 @@ func TestUnwrapTextQueryPicksTheRowsText(t *testing.T) {
 		return ` | stats ` + by + fn + `, __lvp_v, __lvp_n) as __lvp_inner | unpack_json from __lvp_inner fields (__lvp_v, __lvp_n) | filter __lvp_n:*`
 	}
 	text := func(by string) string { return ` | stats ` + by + `max(__lvp_n) as c` }
-	outer := func(by, fn string) string {
-		return ` | stats ` + by + fn + `(__lvp_v, __lvp_n) as __lvp_inner | unpack_json from __lvp_inner fields (__lvp_n) | filter __lvp_n:*` + text(by)
-	}
 	for _, tc := range []struct {
 		name, query, want, bucket string
 	}{
@@ -452,12 +449,10 @@ func TestUnwrapTextQueryPicksTheRowsText(t *testing.T) {
 		{"max", plain + ` | stats max(__lvp_v)`, plain + pick("", "row_max(__lvp_v") + text(""), maxBucketStats},
 		{"first by", plain + first + ` | stats by (pod) max(__lvp_inner)`, plain + pick("by (pod) ", "row_min(_time") + text("by (pod) "), ""},
 		{"last by", plain + strings.ReplaceAll(first, "row_min", "row_max") + ` | stats by (pod) max(__lvp_inner)`, plain + pick("by (pod) ", "row_max(_time") + text("by (pod) "), ""},
-		{"max by (pod) of min", plain + series + `min(__lvp_v) as __lvp_inner | math __lvp_inner as __lvp_inner | stats by (pod) max(__lvp_inner)`,
-			plain + pick("by (pod, __lvp_sid) ", "row_min(__lvp_v") + outer("by (pod) ", "row_max"), ""},
-		{"min of last", plain + series + `row_max(_time, __lvp_v) as __lvp_inner | unpack_json from __lvp_inner fields (__lvp_v) | math __lvp_v as __lvp_inner | math __lvp_inner as __lvp_inner | stats min(__lvp_inner)`,
-			plain + pick("by (pod, __lvp_sid) ", "row_max(_time") + outer("", "row_min"), ""},
-		// Kept: a conversion, another function, another outer aggregation, a second stats pipe of other groups, a pipe
-		// after the stats, an empty grouping the lowering writes as `by ()`.
+		// Kept: a min or max over the series, a conversion, another function, another outer aggregation, a second
+		// stats pipe of other groups, a pipe after the stats, an empty grouping the lowering writes as `by ()`.
+		{"max by (pod) of min", plain + series + `min(__lvp_v) as __lvp_inner | math __lvp_inner as __lvp_inner | stats by (pod) max(__lvp_inner)`, "", ""},
+		{"min of last", plain + series + `row_max(_time, __lvp_v) as __lvp_inner | unpack_json from __lvp_inner fields (__lvp_v) | math __lvp_v as __lvp_inner | math __lvp_inner as __lvp_inner | stats min(__lvp_inner)`, "", ""},
 		{"duration", duration + ` | stats by (pod) min(__lvp_v)`, "", ""},
 		{"duration under max", duration + series + `min(__lvp_v) as __lvp_inner | math __lvp_inner as __lvp_inner | stats by (pod) max(__lvp_inner)`, "", ""},
 		{"sum", plain + ` | stats by (pod) sum(__lvp_v)`, "", ""},
@@ -488,24 +483,6 @@ func TestUnwrapTextQueryPicksTheRowsText(t *testing.T) {
 	}
 	if _, _, ok := unwrapTextQuery(`job:="md"`, "", statsCompatSpec{Func: "sum"}); ok {
 		t.Fatal("a sum rewritten")
-	}
-}
-
-// A folded read of min or max over time picks each series' row of a bucket with its text into the bucket's column.
-//
-// conformance: semantics/min-max-over-time-loki-digits-stats-route
-func TestExtremeFoldPickReadsTheText(t *testing.T) {
-	for pick, fn := range map[string]string{minBucketStats: "row_min", maxBucketStats: "row_max"} {
-		stats, picked := extremeFoldPick(pick, "c")
-		var b strings.Builder
-		b.WriteString(stats[0].Func.String() + " as " + stats[0].Alias)
-		for _, p := range picked {
-			b.WriteString(" " + p.String())
-		}
-		want := fn + `(__lvp_v, __lvp_v, __lvp_n) as __lvp_inner | unpack_json from __lvp_inner fields (__lvp_v, __lvp_n) | format "<__lvp_n>" as c`
-		if b.String() != want {
-			t.Errorf("%s: %s\nwant %s", fn, b.String(), want)
-		}
 	}
 }
 

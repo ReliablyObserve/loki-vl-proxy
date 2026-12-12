@@ -77,13 +77,6 @@ type SeriesFold struct {
 	Value string
 	// Bucket and Offset are the read's step and offset (the grid of stats_query_range's buckets).
 	Bucket, Offset string
-	// Picked are the pipes after the bucket stats that read the row the stats picked into Columns (min and max over
-	// time keep the row of a bucket's extreme with the text of its value).
-	Picked []logsql.Pipe
-	// Text says Columns[0] holds the text of a series' value in a bucket: after the finiteness check, which reads
-	// Value, the fold's value takes that text as it is written, and the series' and the outer min and max answer the
-	// text they pick (VictoriaLogs keeps a text's spelling through min and max; a math pipe writes its own).
-	Text bool
 }
 
 // SeriesFoldRead is the fold of a read: the pipes that follow the read's base query.
@@ -127,14 +120,11 @@ func (f SeriesFold) Pipes() (SeriesFoldRead, bool) {
 		keys = append(keys, logsql.GroupKey{Field: b})
 	}
 	rows := append([]string{"_time", seriesFoldFlag}, f.Columns...)
-	pipes := make([]logsql.Pipe, 0, len(f.Columns)+len(f.Picked)+13)
-	pipes = append(pipes, logsql.PipeStats{By: keys, Funcs: f.Stats})
-	pipes = append(pipes, f.Picked...)
-	pipes = append(pipes, logsql.PipeMath{Expr: f.Value, Alias: SeriesFoldField}, seriesFoldFinitePipe)
-	if f.Text {
-		pipes = append(pipes, logsql.PipeFormat{Template: "<" + f.Columns[0] + ">", ResultField: SeriesFoldField})
-	}
+	pipes := make([]logsql.Pipe, 0, len(f.Columns)+12)
 	pipes = append(pipes,
+		logsql.PipeStats{By: keys, Funcs: f.Stats},
+		logsql.PipeMath{Expr: f.Value, Alias: SeriesFoldField},
+		seriesFoldFinitePipe,
 		logsql.PipeStats{By: keys[1:], Funcs: []logsql.StatsFuncAlias{
 			{Func: logsql.Count{}, Alias: seriesFoldBuckets},
 			{Func: logsql.Min{Field: "_time"}, Alias: seriesFoldFirst},

@@ -43,10 +43,15 @@ var minMaxDigitsShapes = []string{
 	`min(%s({job="md"} | logfmt | unwrap v [1m]))`,
 }
 
-// minMaxDigitsResidual are the runs (query, request kind) whose last digits still differ from Loki's
-// (semantics/min-max-over-time-loki-digits, semantics/min-max-over-time-loki-digits-stats-route): none. A residual
-// that matches Loki fails the test, so the list only shrinks; a new entry needs an open registry case.
-var minMaxDigitsResidual = map[[2]string]bool{}
+// minMaxDigitsResidual are the runs (query, request kind) whose last digits still differ from Loki's: a min or max
+// over the series of these functions reads VictoriaLogs' converted values (semantics/min-max-over-time-loki-digits-
+// vector-forms, open, issue #2132; the same runs differ on main). A residual that matches Loki fails the test, so the
+// list only shrinks; a new entry needs an open registry case.
+var minMaxDigitsResidual = map[[2]string]bool{
+	{`max by (pod) (min_over_time({job="md"} | logfmt | unwrap v [1m]))`, "step<range"}: true,
+	{`max by (pod) (min_over_time({job="md"} | logfmt | unwrap v [1m]))`, "step=range"}: true,
+	{`max by (pod) (min_over_time({job="md"} | logfmt | unwrap v [1m]))`, "step>range"}: true,
+}
 
 // minMaxSpellings are the spellings of a value a line may hold that Loki and the gate both read as a number, one
 // stream each (minMaxSpellingsFixture): the proxy reads the picked text, which it must write as Loki writes the number.

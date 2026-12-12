@@ -1029,6 +1029,9 @@
     "semantics/min-max-over-time-loki-digits-stats-route | compare:observed",
     "semantics/min-max-over-time-loki-digits-stats-route | gap:fixed",
     "semantics/min-max-over-time-loki-digits-stats-route | query",
+    "semantics/min-max-over-time-loki-digits-vector-forms | compare:observed",
+    "semantics/min-max-over-time-loki-digits-vector-forms | gap:open",
+    "semantics/min-max-over-time-loki-digits-vector-forms | query",
     "semantics/mixed-parser-log-level-collision | compare:observed",
     "semantics/mixed-parser-log-level-collision | gap:open",
     "semantics/mixed-parser-log-level-collision | query",
@@ -4646,7 +4649,7 @@
       "any": 61,
       "api": 131,
       "drilldown": 81,
-      "explore": 331,
+      "explore": 332,
       "grafana-datasource": 4,
       "operator": 18
     },
@@ -4672,7 +4675,7 @@
     },
     "shape_covers_distinct": 147,
     "shapes_path_only": 10,
-    "unwired_items": 164,
+    "unwired_items": 165,
     "wired_items": 612
   },
   "gates": [

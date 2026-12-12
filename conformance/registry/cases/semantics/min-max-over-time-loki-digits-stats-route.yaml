@@ -1,28 +1,25 @@
 id: semantics/min-max-over-time-loki-digits-stats-route
-title: min, max, first and last over time answer Loki's last digits on the stats route, under a vector aggregation and in a folded read
+title: min, max, first and last over time answer Loki's last digits on the stats route and the bucket route of first and last
 proves:
   - loki_api_v1_query_range
   - loki_api_v1_query
 consumer: explore
 pending: true
 why: |
-  The bucket route of min and max over time read the extreme's text (semantics/min-max-over-time-loki-digits). Three
+  The bucket route of min and max over time read the extreme's text (semantics/min-max-over-time-loki-digits). Two
   reads still took VictoriaLogs' min(), max() or row pick of the value its math pipe converted, one unit in the last
   place off for some values of 17 significant digits (recorded: 0.4285714285714286 where Loki writes
   0.42857142857142855, on VictoriaLogs v1.49.0 and v1.54.0):
     - the stats a range up to the step or an instant query sends, written by the lowering (`min_over_time(... [1m])
-      by (pod)`, `by (detected_level)`, an instant query; first_over_time and last_over_time on every window);
-    - a vector aggregation over them (`max by (pod) (min_over_time(...))`, `min(min_over_time(...))`): VictoriaLogs
-      aggregated the converted values of the series and read them again through a math pipe;
-    - the folded read of a parser's series at a step shorter than the range (`max by (pod) (min_over_time(...))`):
-      the fold took min() of the converted value and wrote it again through a math pipe.
+      by (pod)`, `by (detected_level)`, an instant query; first_over_time and last_over_time likewise);
+    - the bucket read of first_over_time and last_over_time at a step shorter than the range.
   Each read now keeps the picked row with the text the gate copied of its value (`row_min(__lvp_v, __lvp_v,
-  __lvp_n)`, `row_min(_time, __lvp_v, __lvp_n)` for first, row_max for max and last), takes the text of the outer
-  min or max over the series' rows, and the proxy parses that text as Loki does. The text a line holds may be spelled
-  otherwise than Loki writes the number (5.0, 1e3, +5, .5, 0x1p-2, INF, -0): the proxy writes every picked value as
-  Loki writes it (5, 1000, 5, 0.5, 0.25, +Inf, 0). The rewrite is built from typed pipes and only replaces the stats
-  texts the lowering writes; the route says so for every window (lower.MetricRoute ExtremeText), and the route parity
-  holds the handlers' texts to it.
+  __lvp_n)`, `row_min(_time, __lvp_v, __lvp_n)` for first, row_max for max and last), and the proxy parses that text
+  as Loki does. The text a line holds may be spelled otherwise than Loki writes the number (5.0, 1e3, +5, .5, 0x1p-2,
+  INF, -0): the proxy writes every picked value as Loki writes it (5, 1000, 5, 0.5, 0.25, +Inf, 0). The rewrite is
+  built from typed pipes and only replaces the stats texts the lowering writes; the route says so for every window
+  (lower.MetricRoute ExtremeText), and the route parity holds the handlers' texts to it. A min or max over the series
+  of these functions keeps the converted value: semantics/min-max-over-time-loki-digits-vector-forms (open).
 request:
   method: GET
   path: /loki/api/v1/query_range
@@ -48,9 +45,9 @@ gap:
   visual_reason: 'the values differ in the last digit'
   impact: api-only
   effort: M
-  area: 'internal/proxy/unwrap_samples.go (unwrapTextQuery, firstTextBucketStats), internal/proxy/series_fold_read.go (extremeFoldPick), internal/queryplan/lower/series_fold.go (SeriesFold Text), internal/queryplan/lower/route.go (ExtremeText)'
+  area: 'internal/proxy/unwrap_samples.go (unwrapTextQuery, firstTextBucketStats, respellTextPickValues), internal/proxy/metric_binary.go, internal/queryplan/lower/route.go (ExtremeText)'
   loki: 'the text parsed with strconv.ParseFloat'
   proxy: 'the text of the picked row, parsed with strconv.ParseFloat'
-  planned_test: 'TestMinMaxOverTimeMatchLokiDigits (internal/querycorpus, recorded Loki 3.7.10 and VictoriaLogs v1.49.0 and v1.54.0, replayed in CI): min, max, first and last over six shapes of values of 17 significant digits and four shapes of 12 spellings of a number (one with no input; a negative zero is held by TestUnwrapNegativeZeroMatchesRecordedLoki against recorded HTTP answers), an instant query and three steps, every point equal to Loki''s text; no listed residual run. TestUnwrapTextQueryPicksTheRowsText, TestExtremeFoldPickReadsTheText and TestRespellTextPickValues (internal/proxy) hold the texts and the respelling'
-  note: 'Issue #2132 (partly: sum_over_time and values VictoriaLogs parses to one number stay open there). Two values of one group that VictoriaLogs parses to the same number are one value to an extreme''s pick: either text may be read, as on the bucket route. A conversion (duration, bytes) keeps the converted value. Planner: partly. The route names the text pick on every window (lower.MetricRoute.ExtremeText) and TestPlanRouteParity holds the handlers'' texts to it (routeStatsText applies unwrapTextQuery off the bucket window), but the query is delegated in the generated differential (`RangeAgg route unwrap pipeline`, counted in loki_metric_differential.excluded), so TestMinMaxOverTimeMatchLokiDigits holds it.'
+  planned_test: 'TestMinMaxOverTimeMatchLokiDigits (internal/querycorpus, recorded Loki 3.7.10 and VictoriaLogs v1.49.0 and v1.54.0, replayed in CI): min, max, first and last over six shapes of values of 17 significant digits and four shapes of 12 spellings of a number (one with no input; a negative zero is held by TestUnwrapNegativeZeroMatchesRecordedLoki against recorded HTTP answers), an instant query and three steps, every point equal to Loki''s text but the runs of a min or max over the series, listed under semantics/min-max-over-time-loki-digits-vector-forms. TestUnwrapTextQueryPicksTheRowsText and TestRespellTextPickValues (internal/proxy) hold the texts and the respelling'
+  note: 'Issue #2132 (partly: sum_over_time, values VictoriaLogs parses to one number, and a min or max over the series (semantics/min-max-over-time-loki-digits-vector-forms) stay open there). Two values of one group that VictoriaLogs parses to the same number are one value to an extreme''s pick: either text may be read, as on the bucket route. A conversion (duration, bytes) keeps the converted value. Planner: partly. The route names the text pick on every window (lower.MetricRoute.ExtremeText) and TestPlanRouteParity holds the handlers'' texts to it (routeStatsText applies unwrapTextQuery off the bucket window), but the query is delegated in the generated differential (`RangeAgg route unwrap pipeline`, counted in loki_metric_differential.excluded), so TestMinMaxOverTimeMatchLokiDigits holds it.'
   clusters: []

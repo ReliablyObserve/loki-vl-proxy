@@ -287,9 +287,11 @@ var unwrapTextPickOff bool
 //   - min or max over time: the function of the value per group (`min(__lvp_v)`); now the row of each group's
 //     extreme with its text, and the text per group, as the bucket route reads a bucket (minBucketStats);
 //   - first or last over time: the earliest (latest) row per group, its value unpacked and read again, and that
-//     value per group; now the row with its text, and the text per group;
-//   - either of them per series, read again as a number and aggregated by a min or max over the series; now the row
-//     of each series with its value and text, the row of the outer extreme of those values, and its text.
+//     value per group; now the row with its text, and the text per group.
+//
+// A min or max over the series of either (the series' values read again as numbers, then the outer stats) keeps its
+// text: carrying each series' text through a second row pick costs VictoriaLogs 7-15% more time, so those forms keep
+// VictoriaLogs' converted value (semantics/min-max-over-time-loki-digits, issue #2132).
 //
 // VictoriaLogs' value reads the text through its math parse, one unit in the last place off on some values of 17
 // significant digits, and a math pipe after the stats parses it again; Loki parses the text (lower.MetricRoute
@@ -325,49 +327,7 @@ func unwrapTextQuery(base, stats string, spec statsCompatSpec) (string, string, 
 		}
 		return base + pipesText(append(rowTextPick(keys, pick), textValue)...), bucket, true
 	}
-	// A min or max over the series: the series' values read again as numbers, then the outer stats.
-	if !row {
-		groups = []logsql.Pipe{oneStats(keys, lowered, inner)}
-	}
-	series := pipesText(append(groups, logsql.PipeMath{Expr: inner, Alias: inner})...)
-	if len(stats) <= len(series) || stats[:len(series)] != series {
-		return "", "", false
-	}
-	outerSpec, ok := statsSpecOf(statsQueryOf("*" + stats[len(series):]))
-	if !ok || outerSpec.Field != inner || outerSpec.ByExplicit && len(outerSpec.GroupBy) == 0 {
-		return "", "", false
-	}
-	outerKeys := groupKeys(outerSpec.GroupBy)
-	var outer, outerLowered logsql.StatsFunc
-	switch outerSpec.Func {
-	case "min":
-		outer, outerLowered = logsql.RowMin{By: v, Fields: []string{unwrapNumberText}}, logsql.Min{Field: inner}
-	case "max":
-		outer, outerLowered = logsql.RowMax{By: v, Fields: []string{unwrapNumberText}}, logsql.Max{Field: inner}
-	default:
-		return "", "", false
-	}
-	if series+pipesText(oneStats(outerKeys, outerLowered, "")) != stats {
-		return "", "", false
-	}
-	// The series' identity pipes follow the gate, so the decoded base does not end with it.
-	if !plainUnwrapGateIn(base) {
-		return "", "", false
-	}
-	pipes := append(rowTextPick(keys, pick),
-		oneStats(outerKeys, outer, inner), logsql.PipeUnpackJSON{From: inner, Fields: []string{unwrapNumberText}}, pickedText,
-		oneStats(outerKeys, logsql.Max{Field: unwrapNumberText}, "c"))
-	return base + pipesText(pipes...), "", true
-}
-
-// plainUnwrapGateIn reports a query holding the gate of an unwrap without a conversion (unwrapGateKeepsText).
-func plainUnwrapGateIn(query string) bool {
-	for _, m := range unwrapGateFieldRE.FindAllStringSubmatchIndex(query, -1) {
-		if name, err := strconv.Unquote(query[m[2]:m[3]]); err == nil && strings.HasPrefix(query[m[0]:], translate.UnwrapGateFor(name, "")) {
-			return true
-		}
-	}
-	return false
+	return "", "", false
 }
 
 // unwrapConvKeepsText reports an unwrap conversion whose gate keeps the value's text (unwrapGateKeepsText).

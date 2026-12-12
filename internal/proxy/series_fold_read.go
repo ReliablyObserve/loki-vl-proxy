@@ -148,15 +148,7 @@ func (s *seriesFoldRead) query(baseQuery string, groupBy []string, statsAggFunc 
 	if s.stream {
 		groupBy = streamSeriesBy(groupBy)
 	}
-	fold := lower.SeriesFold{Outer: s.outer, By: groupBy, Stats: s.stats, Columns: s.columns, Value: s.value, Bucket: bucket, Offset: offset}
-	if (statsAggFunc == minBucketStats || statsAggFunc == maxBucketStats) && (s.outer == logql.VectorMax || s.outer == logql.VectorMin) && !unwrapTextPickOff {
-		// min and max of a gate that keeps the value's text, under a min or max over the series, fold the text of
-		// each bucket's extreme (extremeFoldPick). A sum or an average adds the values up in VictoriaLogs, which
-		// reads a text as its math does: the fold keeps the number.
-		fold.Stats, fold.Picked = extremeFoldPick(statsAggFunc, s.columns[0])
-		fold.Text = true
-	}
-	read, ok := fold.Pipes()
+	read, ok := lower.SeriesFold{Outer: s.outer, By: groupBy, Stats: s.stats, Columns: s.columns, Value: s.value, Bucket: bucket, Offset: offset}.Pipes()
 	if !ok {
 		return "", false
 	}
@@ -179,22 +171,6 @@ func (s *seriesFoldRead) query(baseQuery string, groupBy []string, statsAggFunc 
 		b.WriteString(streamSeriesRename)
 	}
 	return b.String(), true
-}
-
-// extremeFoldPick is the bucket stats of a folded read of min or max over time (pick, minBucketStats or
-// maxBucketStats) and the pipes that read the picked row's text into column: the row of each series' extreme in a
-// bucket, with the text the gate kept of its value, as the bucket route reads it (appendBucketSamples parses it as
-// Loki does), not VictoriaLogs' converted value.
-func extremeFoldPick(pick, column string) ([]logsql.StatsFuncAlias, []logsql.Pipe) {
-	v, n := translate.UnwrapValueAlias, unwrapNumberText
-	var row logsql.StatsFunc = logsql.RowMin{By: v, Fields: []string{v, n}}
-	if pick == maxBucketStats {
-		row = logsql.RowMax{By: v, Fields: []string{v, n}}
-	}
-	return []logsql.StatsFuncAlias{{Func: row, Alias: rowBucketInner}}, []logsql.Pipe{
-		logsql.PipeUnpackJSON{From: rowBucketInner, Fields: []string{v, n}},
-		logsql.PipeFormat{Template: "<" + n + ">", ResultField: column},
-	}
 }
 
 // foldedQuery is statsQuery, or the folded query when s folds the read, and the fold it applies (nil when it reads
