@@ -22,6 +22,7 @@ func newSpanTestProxy(t *testing.T, backendURL string, spanMax time.Duration, c 
 	t.Helper()
 	if c == nil {
 		c = cache.New(60*time.Second, 50000)
+		t.Cleanup(c.Close) // after the proxy's Shutdown (cleanups run last-in first-out)
 	}
 	cfg := Config{
 		BackendURL:                      backendURL,
