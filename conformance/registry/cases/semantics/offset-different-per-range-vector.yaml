@@ -37,7 +37,7 @@ compare:
   expect: "Loki's 200 answer: each side evaluated at its own offset."
 gap:
   status: fixed
-  fixed_by: "#2178"
+  fixed_by: "#2179"
   impact: api-only
   effort: M
   area: "internal/proxy/proxy.go (the offset block of handleQueryRange and handleQuery), internal/proxy/rank_binary_operand.go (evaluatesSidesApart), internal/proxy/metric_agg.go (translateRankedOperand)"
