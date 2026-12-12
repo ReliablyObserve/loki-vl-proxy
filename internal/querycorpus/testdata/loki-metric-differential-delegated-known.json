@@ -1668,6 +1668,13 @@
     "delegation": "VectorAgg route evaluated level",
     "q": "stddev by (level) (count_over_time({service_name=\"payment-service\"} | logfmt [5m]))"
   },
+  "q-a0c406c11919": {
+    "classes": {
+      "writes another error text": "the pipeline-error text names another series than Loki's"
+    },
+    "delegation": "VectorAgg without empty",
+    "q": "sum without () (count_over_time({app=\"x\"} | unpack [5m]))"
+  },
   "q-a2b148520e29": {
     "classes": {
       "adds a point Loki does not have": "a point Loki does not return is added",

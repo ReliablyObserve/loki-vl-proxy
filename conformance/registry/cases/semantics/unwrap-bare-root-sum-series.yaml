@@ -51,7 +51,7 @@ request:
   method: GET
   path: /loki/api/v1/query_range
   params:
-    query: 'sum_over_time({service_name="api-gateway"} | json | unwrap duration_ms [5m])'
+    query: 'sum_over_time({app="api-gateway",env="production"} | json | unwrap duration_ms [5m])'
     start: 'now-1h'
     end: 'now'
     step: '60'
