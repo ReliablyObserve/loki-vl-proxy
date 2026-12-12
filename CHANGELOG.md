@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.465.0] - 2026-12-12
+
 ### Added
 
 - The rows of a running VictoriaLogs delete task are hidden from the tenant's reads at once, as Loki filters the lines of a
