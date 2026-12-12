@@ -2,6 +2,8 @@ package proxy
 
 import (
 	"context"
+	"errors"
+	"net"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -12,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/lokierr"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translate"
 )
 
@@ -355,9 +358,51 @@ func (p *Proxy) refreshStreamLabelNames(ctx context.Context, key streamLabelName
 		outcome = "refresh_canceled"
 	case err != nil:
 		outcome = "refresh_error"
-		p.log.Warn("stream label names refresh failed; queries keep the last known names", "error", err, "duration", time.Since(started))
+		reason := streamLabelNamesRefreshReason(err)
+		p.log.Warn("stream label names refresh failed; queries keep the last known names", "error", err, "reason", reason, "duration", time.Since(started))
+		p.observeInternalOperation(ctx, "stream_label_names_refresh_error", reason, time.Since(started))
 	}
 	p.observeInternalOperation(ctx, "stream_label_names", outcome, time.Since(started))
+}
+
+// streamLabelNamesRefreshReason names why a refresh of the stream label names failed, the outcome of
+// operation="stream_label_names_refresh_error", so an operator can tell the proxy's own limits from VictoriaLogs:
+//
+//   - admission_queue_full: the heavy-query or metadata-scan cap had no slot within its queue wait;
+//   - admission_wait: the refresh's time ran out while it waited for such a slot;
+//   - breaker_open: the circuit breaker refused the call;
+//   - timeout: the refresh's time (the background timeout) or the HTTP client's ran out during the VictoriaLogs call;
+//   - canceled: the call was cancelled otherwise;
+//   - backend_status: VictoriaLogs answered an error status;
+//   - transport: the call failed on the connection;
+//   - other: anything else, such as an answer that does not decode.
+func streamLabelNamesRefreshReason(err error) string {
+	var waited *admissionWaitError
+	var status *upstreamStatusError
+	var netErr net.Error
+	queueFull := false
+	if typed, ok := lokierr.As(err); ok {
+		// The proxy's own cap names its flag; a VictoriaLogs 429 is a backend status.
+		_, _, ownLimit := typed.Limit()
+		queueFull = typed.Kind() == lokierr.KindQueueFull && ownLimit
+	}
+	switch {
+	case queueFull:
+		return "admission_queue_full"
+	case errors.As(err, &waited):
+		return "admission_wait"
+	case errors.Is(err, errBreakerOpen):
+		return "breaker_open"
+	case errors.As(err, &status):
+		return "backend_status"
+	case errors.Is(err, context.DeadlineExceeded), errors.As(err, &netErr) && netErr.Timeout():
+		return "timeout"
+	case errors.Is(err, context.Canceled):
+		return "canceled"
+	case netErr != nil:
+		return "transport"
+	}
+	return "other"
 }
 
 // quietUpstreamFailuresKey marks a context whose upstream failures are logged
