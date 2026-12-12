@@ -528,6 +528,15 @@ func routeStatsText(q string, route lower.MetricRoute, phase string, start time.
 		// The grouping text is the handlers' builder; that the series keep their identity is the route's.
 		text = addStatsByStreamClause(text, nil)
 	}
+	if route.ExtremeText && route.Window != lower.WindowBuckets {
+		// The stats a range up to the step or an instant query sends pick the row's text where their shape takes the
+		// pick: the handlers' builder (unwrapTextQuery); that the route reads the text is the route's.
+		if spec, ok := statsSpecOf(statsQueryOf(text)); ok {
+			if picked, _, ok := unwrapTextQuery(text[:len(spec.BaseQuery)], text[len(spec.BaseQuery):], spec); ok {
+				text = picked
+			}
+		}
+	}
 	toVL, toLoki := routeLabelFns()
 	switch route.Window {
 	case lower.WindowInstant:
