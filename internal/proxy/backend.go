@@ -280,7 +280,11 @@ func semverAtLeastSemver(version, minVersion string) bool {
 // logsqlCapabilities returns the LogsQL capabilities of the observed backend. Before the first release is known it
 // returns the floor baseline.
 func (p *Proxy) logsqlCapabilities() logsql.Capabilities {
-	return logsql.CapabilitiesOf(p.caps.Backend())
+	set := p.caps.Backend()
+	caps := logsql.CapabilitiesOf(set)
+	// The lowering writes regexps in the exact form for a release whose matcher reads some unlike RE2.
+	caps.ExactRegexps = !set.On(capability.RegexpRE2Exact)
+	return caps
 }
 
 func (p *Proxy) supportsStreamMetadataEndpoints() bool {
@@ -315,6 +319,13 @@ func (p *Proxy) supportsDensePatternWindowingForRequest(r *http.Request) bool {
 // stream_field_values but ~20x faster, so we prefer it for label value lookups.
 func (p *Proxy) supportsColumnIndexedFields() bool {
 	return p.caps.Backend().On(capability.ColumnFieldValues)
+}
+
+// exactRegexps says whether the queries sent to VictoriaLogs need their regexp filters in the exact form
+// (logsql.GuardRegexpExact): the release in the window is before v1.56.0, or not known (vl.regexp_re2_exact, a
+// Safety gate, is off then).
+func (p *Proxy) exactRegexps() bool {
+	return !p.caps.Backend().On(capability.RegexpRE2Exact)
 }
 
 // backendVersionState is what the drilldown-limits answer reports of the backend: the raw text of the effective
@@ -490,7 +501,7 @@ func (p *Proxy) vlGetInner(ctx context.Context, path string, params url.Values) 
 	if err != nil {
 		return nil, err
 	}
-	params = guardOutboundQuery(p.withBackendTimeoutArg(ctx, path, withExclusionParams(ctx, path, p.scopedTenantParams(ctx, params))))
+	params = guardOutboundQuery(p.withBackendTimeoutArg(ctx, path, withExclusionParams(ctx, path, p.scopedTenantParams(ctx, params))), p.exactRegexps())
 	u := backendRequestURL(p.backend, path)
 	u.RawQuery = params.Encode()
 	querycorpus.RecordBackend(path, params.Get("query"))
@@ -680,7 +691,7 @@ func (p *Proxy) vlPostSend(ctx context.Context, path string, params, sentParams 
 		})
 	}
 	params, witness := p.pruneLevelChain(ctx, path, params)
-	params = guardOutboundQuery(p.withBackendTimeoutArg(ctx, path, withExclusionParams(ctx, path, p.scopedTenantParams(ctx, params))))
+	params = guardOutboundQuery(p.withBackendTimeoutArg(ctx, path, withExclusionParams(ctx, path, p.scopedTenantParams(ctx, params))), p.exactRegexps())
 	sendPath, sendParams := path, params
 	if folded {
 		var err error

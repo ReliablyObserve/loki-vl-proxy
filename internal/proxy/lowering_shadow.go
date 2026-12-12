@@ -302,6 +302,11 @@ func (p *Proxy) runLoweringShadow(s *loweringShadow, in shadowInput) {
 		run.result(shadowOldError)
 		return
 	}
+	if in.caps.ExactRegexps {
+		// The lowering writes regexps in the exact form for such a release; the translator's text is served so too
+		// (exactTranslation).
+		want = lower.GuardRegexps(want)
+	}
 	if run.out() {
 		run.result(shadowBudget)
 		return

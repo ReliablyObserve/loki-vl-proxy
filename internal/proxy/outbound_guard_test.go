@@ -64,14 +64,14 @@ func TestEveryBackendSenderGuardsItsQuery(t *testing.T) {
 // conformance: semantics/reserved-field-name-case-outbound
 func TestGuardOutboundQuery(t *testing.T) {
 	plain := url.Values{"query": {`app:="a" _time:5m`}, "limit": {"10"}}
-	if got := guardOutboundQuery(plain); got.Get("query") != plain.Get("query") {
+	if got := guardOutboundQuery(plain, true); got.Get("query") != plain.Get("query") {
 		t.Errorf("changed a plain query: %v", got)
 	}
-	if allocs := testing.AllocsPerRun(100, func() { _ = guardOutboundQuery(plain) }); allocs != 0 {
+	if allocs := testing.AllocsPerRun(100, func() { _ = guardOutboundQuery(plain, true) }); allocs != 0 {
 		t.Errorf("a plain query allocates %v times", allocs)
 	}
 	in := url.Values{"query": {`app:="a" "_TIME":="up"`}, "limit": {"10"}}
-	got := guardOutboundQuery(in)
+	got := guardOutboundQuery(in, true)
 	if got.Get("query") != `app:="a" | copy _TIME as __lxrf_TIME | filter __lxrf_TIME:="up" | delete __lxrf_TIME` || got.Get("limit") != "10" {
 		t.Errorf("guarded %v", got)
 	}
@@ -111,5 +111,71 @@ func TestOutboundGuardOnTheServedPath(t *testing.T) {
 				t.Errorf("%s: VictoriaLogs got %s", c.query, q)
 			}
 		}
+	}
+}
+
+// Through the handlers: a line filter whose regexp the matcher of a VictoriaLogs release before v1.56.0 reads unlike
+// RE2 reaches such a release (and one the proxy does not know) in the exact form (logsql.GuardRegexpExact), and a
+// release with the fix as written; a label filter and an ordinary regexp are sent as written everywhere.
+//
+// conformance: vl-regexp-re2-exact, semantics/regexp-line-filter-exact-below-vl-1-56
+func TestRegexpGuardOnTheServedPath(t *testing.T) {
+	for _, c := range []struct {
+		release, path, query, want, notWant string
+	}{
+		{"v1.49.0", "/loki/api/v1/query_range", `{app="a"} |~ "error\\b"`, `~".*(?:error\\b)"`, ""},
+		{"v1.55.0", "/loki/api/v1/query_range", `{app="a"} |~ "error\\b"`, `~".*(?:error\\b)"`, ""},
+		{"", "/loki/api/v1/query_range", `{app="a"} |~ "error\\b"`, `~".*(?:error\\b)"`, ""},
+		{"v1.56.0", "/loki/api/v1/query_range", `{app="a"} |~ "error\\b"`, `~"error\\b"`, `.*(?:`},
+		{"v1.54.0", "/loki/api/v1/query_range", `{a="b"} |~ "x^"`, `~".*(?:x^)"`, ""},
+		{"v1.54.0", "/loki/api/v1/query_range", `{app="a"} |~ ".+timeout.+"`, `(~".+timeout.+" OR ~"^timeout" ~".+timeout.")`, ""},
+		{"v1.49.0", "/loki/api/v1/query", `sum(count_over_time({app="a"} !~ "a\\b" [5m]))`, `NOT ~".*(?:a\\b)"`, ""},
+		{"v1.49.0", "/loki/api/v1/query_range", `{app="a"} | logfmt | level=~"warn\\b.*"`, `level:~"^(?-s:warn\\b.*)$"`, `.*(?:`},
+		{"v1.49.0", "/loki/api/v1/query_range", `{app="a"} |~ "err.r"`, `~"err.r"`, `.*(?:`},
+	} {
+		var mu sync.Mutex
+		var sent []string
+		backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_ = r.ParseForm()
+			mu.Lock()
+			sent = append(sent, r.Form.Get("query"))
+			mu.Unlock()
+			w.Header().Set("Content-Type", "application/x-ndjson")
+		}))
+		p := newCompatTestProxy(t, backend.URL)
+		p.setReleaseForTest(c.release)
+		target := c.path + "?" + url.Values{"query": {c.query}, "start": {"1700000000"}, "end": {"1700003600"}, "step": {"60"}, "time": {"1700003600"}, "limit": {"10"}}.Encode()
+		_ = doCompatProxyRequest(p, target, map[string]string{"X-Scope-OrgID": "team-a"})
+		backend.Close()
+		found := false
+		for _, q := range sent {
+			if strings.Contains(q, c.want) {
+				found = true
+			}
+			if c.notWant != "" && strings.Contains(q, c.notWant) {
+				t.Errorf("%s on %q: VictoriaLogs got %s", c.query, c.release, q)
+			}
+		}
+		if !found {
+			t.Errorf("%s on %q: no query sent holds %s; sent %q", c.query, c.release, c.want, sent)
+		}
+	}
+}
+
+// The guard on a query of every sender: a plain query and a regexp line filter of an ordinary shape pass unread past
+// the byte screens, a regexp the old matcher reads unlike RE2 is parsed and printed once.
+func BenchmarkGuardOutboundQuery(b *testing.B) {
+	for _, c := range []struct{ name, query string }{
+		{"plain", `app:="a" level:~"^(?-s:warn)$" | stats count()`},
+		{"regexp-ordinary", `app:="a" ~"time.?out" | stats count()`},
+		{"regexp-inexact", `app:="a" ~"error\\b" | stats count()`},
+	} {
+		params := url.Values{"query": {c.query}, "limit": {"10"}}
+		b.Run(c.name, func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				_ = guardOutboundQuery(params, true)
+			}
+		})
 	}
 }

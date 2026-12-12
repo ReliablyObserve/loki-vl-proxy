@@ -60,6 +60,7 @@ const (
 	MathQuotedConstantClone
 	ExtraFiltersLen
 	MixedJSONRowStats
+	RegexpRE2Exact
 	numGates
 )
 
@@ -294,6 +295,11 @@ var gates = [numGates]Gate{
 		RequiresKnownRelease: true,
 		Registry:             "mixed-json-row-stats", Citation: "actual VictoriaLogs v1.49.0 and v1.54.0 class-partition and recorded Loki range oracles",
 		Reads: "certified mixed JSON/logfmt count/rate statistics with the exact original-row complement (ordered_json_mixed_stats.go)",
+	},
+	RegexpRE2Exact: {
+		Name: "vl.regexp_re2_exact", Kind: Safety, From: [3]int{1, 56, 0},
+		Registry: "vl-regexp-re2-exact", Citation: "VictoriaLogs v1.56.0 (VictoriaMetrics#11941, #11987: regexp fast paths)",
+		Reads: "the lowering and the translation write a regexp filter of a shape the matcher of an older release reads unlike RE2 in an exact form (logsql.Capabilities.ExactRegexps, logsql.GuardRegexpExact); the outbound guard (outbound_guard.go) is the backstop",
 	},
 }
 

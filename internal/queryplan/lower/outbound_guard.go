@@ -12,24 +12,70 @@ import (
 // _stream_id in another case in that form already (UnwrapsReservedFieldOtherCase), and the shadows compare it with
 // the string translator's operators passed through GuardOutbound. An op whose texts the guard leaves alone is
 // returned as it is.
-func GuardOutbound(op physical.Op) physical.Op {
-	v := reflect.ValueOf(&op).Elem()
-	if r, changed := guardOps(v); changed {
-		return r.Interface().(physical.Op)
+func GuardOutbound(op physical.Op) physical.Op { return GuardOutboundFor(op, false) }
+
+// GuardOutboundFor is GuardOutbound that, with exactRegexps (a VictoriaLogs release before v1.56.0: the capability
+// gate vl.regexp_re2_exact off), also writes each regexp filter in the exact form logsql.GuardRegexpExact sends: what
+// the proxy's outbound guard (guardOutboundQuery) sends to such a release.
+func GuardOutboundFor(op physical.Op, exactRegexps bool) physical.Op {
+	guard := logsql.GuardReservedFieldCase
+	if exactRegexps {
+		guard = func(text string) string { return logsql.GuardRegexpExact(logsql.GuardReservedFieldCase(text)) }
 	}
-	return op
+	guarded, _ := guardOpTexts(op, guard)
+	return guarded
+}
+
+// GuardRegexps is op with each regexp filter of its VictoriaLogs query texts in the exact form logsql.GuardRegexpExact
+// writes, and nothing else changed: the text the lowering hands on under Caps.ExactRegexps (exactRegexpsOp), and the
+// proxy's string translator text read back the same way. An op without such a regexp is returned as it is.
+func GuardRegexps(op physical.Op) physical.Op {
+	guarded, _ := GuardRegexpsChanged(op)
+	return guarded
+}
+
+// GuardRegexpsChanged is GuardRegexps, and whether a text of op was rewritten.
+func GuardRegexpsChanged(op physical.Op) (physical.Op, bool) {
+	return guardOpTexts(op, logsql.GuardRegexpExact)
+}
+
+func guardOpTexts(op physical.Op, guard func(string) string) (physical.Op, bool) {
+	if op == nil {
+		return nil, false
+	}
+	v := reflect.ValueOf(&op).Elem()
+	if r, changed := guardOps(v, guard); changed {
+		return r.Interface().(physical.Op), true
+	}
+	return op, false
+}
+
+// exactRegexpsOp is the lowering's op as handed on under prof: under Caps.ExactRegexps its regexps in the exact form
+// (GuardRegexps), so every key built from its text, the stats extents', the VictoriaLogs answers' and the peers', is
+// built from the text sent, never shared with a build or a release that sends the inexact one.
+func exactRegexpsOp(op physical.Op, prof Profile) physical.Op {
+	guarded, _ := exactRegexpsOpChanged(op, prof)
+	return guarded
+}
+
+// exactRegexpsOpChanged is exactRegexpsOp, and whether it rewrote a text of op.
+func exactRegexpsOpChanged(op physical.Op, prof Profile) (physical.Op, bool) {
+	if !prof.Caps.ExactRegexps || op == nil {
+		return op, false
+	}
+	return GuardRegexpsChanged(op)
 }
 
 var vlQueryType, vlStatsType = reflect.TypeOf(physical.VLQuery{}), reflect.TypeOf(physical.VLStats{})
 
 // guardOps walks an operator tree and guards the Text of each VLQuery and VLStats in it.
-func guardOps(v reflect.Value) (reflect.Value, bool) {
+func guardOps(v reflect.Value, guard func(string) string) (reflect.Value, bool) {
 	switch v.Kind() {
 	case reflect.Interface:
 		if v.IsNil() {
 			return v, false
 		}
-		r, changed := guardOps(v.Elem())
+		r, changed := guardOps(v.Elem(), guard)
 		if !changed {
 			return v, false
 		}
@@ -39,7 +85,7 @@ func guardOps(v reflect.Value) (reflect.Value, bool) {
 	case reflect.Struct:
 		if v.Type() == vlQueryType || v.Type() == vlStatsType {
 			text := v.FieldByName("Text").String()
-			guarded := logsql.GuardReservedFieldCase(text)
+			guarded := guard(text)
 			if guarded == text {
 				return v, false
 			}
@@ -53,7 +99,7 @@ func guardOps(v reflect.Value) (reflect.Value, bool) {
 			if !v.Type().Field(i).IsExported() {
 				continue
 			}
-			r, changed := guardOps(v.Field(i))
+			r, changed := guardOps(v.Field(i), guard)
 			if !changed {
 				continue
 			}
@@ -74,7 +120,7 @@ func guardOps(v reflect.Value) (reflect.Value, bool) {
 	case reflect.Slice:
 		var out reflect.Value
 		for i := 0; i < v.Len(); i++ {
-			r, changed := guardOps(v.Index(i))
+			r, changed := guardOps(v.Index(i), guard)
 			if !changed {
 				continue
 			}
@@ -91,7 +137,7 @@ func guardOps(v reflect.Value) (reflect.Value, bool) {
 		if v.IsNil() {
 			return v, false
 		}
-		r, changed := guardOps(v.Elem())
+		r, changed := guardOps(v.Elem(), guard)
 		if !changed {
 			return v, false
 		}

@@ -9,6 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- On VictoriaLogs before v1.56.0, a regexp line filter keeps the lines Loki keeps. Before, VictoriaLogs' regexp
+  matcher read some shapes unlike RE2: `|~ "error\\b"` kept `errors` and dropped `error`, `|~ "x^"` kept lines, `|~ ".+timeout.+"` missed
+  `timeouttimeoutx`, and on v1.49 `|~ "(GET|POST).+api.+"` kept `PUTapiapix`. The proxy now sends such a regexp to
+  these releases in an exact form, behind the new Safety gate `vl.regexp_re2_exact`. The gate is off for a release
+  before v1.56.0 or an unknown one, and the lowest release of the window decides. A metric over such a filter that
+  answered 500 now answers like Loki, for example
+  `sum without () (count_over_time({app="a", value="a\\b"} !~ "a\\b"[5m])) + on() vector(0)`. The plan writes
+  the exact form, so the cached VictoriaLogs answers (stats buckets and the like) of the old text are not read for
+  it, and the Loki-facing answers cached before (query, query_range, detected fields and labels, patterns) are not
+  served again (semantics/regexp-line-filter-exact-below-vl-1-56, vl-regexp-re2-exact). Two
+  newline-only differences stay open, on every release: semantics/regexp-dot-matches-newline-on-fast-paths and
+  semantics/regexp-explicit-dotall-flag-dropped-on-slow-path.
+
 - A ranking, sort, stddev or stdvar over a binary operation whose range vectors carry an offset on some sides only, and
   any binary operation whose range vectors carry different offsets, answer as Loki answers instead of the proxy's 500:
   `sort(rate({namespace="prod"}[5m]) / rate({namespace="prod"}[5m] offset 1h))` and

@@ -32,5 +32,9 @@ func PlanLogFilter(p *queryplan.Plan, prof Profile) (logsql.FilterExpr, error) {
 	if len(q.Pipes) > 0 {
 		return nil, &NotLoweredError{Construct: deletePipesConstruct}
 	}
+	if prof.Caps.ExactRegexps {
+		// A delete removes the rows RE2 reads, on every release (logsql.GuardRegexpExact).
+		return logsql.GuardRegexpExactFilter(q.Filter), nil
+	}
 	return q.Filter, nil
 }

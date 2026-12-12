@@ -265,7 +265,7 @@ func (cr *ColdRouter) ColdBoundaryNs() int64 {
 }
 
 func (cr *ColdRouter) ColdGet(ctx context.Context, path string, params url.Values) (*http.Response, error) {
-	params = guardOutboundQuery(params)
+	params = guardOutboundQuery(params, false)
 	u := backendRequestURL(cr.coldBackend, path)
 	u.RawQuery = params.Encode()
 	querycorpus.RecordBackend(path, params.Get("query"))
@@ -282,7 +282,7 @@ func (cr *ColdRouter) ColdPost(ctx context.Context, path string, params url.Valu
 }
 
 func (cr *ColdRouter) coldRequest(ctx context.Context, method, path string, params url.Values, headers func(*http.Request), do func(*http.Request, *http.Client) (*http.Response, error)) (*http.Response, error) {
-	params = guardOutboundQuery(params)
+	params = guardOutboundQuery(params, false)
 	u := backendRequestURL(cr.coldBackend, path)
 	querycorpus.RecordBackend(path, params.Get("query"))
 

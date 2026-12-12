@@ -1,0 +1,84 @@
+id: semantics/regexp-line-filter-exact-below-vl-1-56
+title: A regexp line filter that the matcher of VictoriaLogs before v1.56.0 reads unlike RE2 (error\b, x^, .+timeout.+, (GET|POST).+api.+) keeps the lines Loki keeps
+pending: true
+proves:
+  - loki_api_v1_query_range
+  - loki_api_v1_query
+consumer: explore
+why: |
+  Loki matches a line filter regexp with RE2 (the Loki oracle, process). The
+  regexp matcher of VictoriaLogs before v1.56.0 takes fast paths that read three
+  shapes of an unanchored regexp differently (vl/capabilities/vl-regexp-re2-exact):
+
+  - a literal followed by \b, \B, ^ or \A: `{app="a"} |~ "error\\b"` kept
+    `errors` and dropped `error`, `!~ "a\\b"` dropped `an error`, which Loki
+    keeps, and `|~ "x^"` kept lines that Loki never keeps;
+  - `.+L.+`, alone or after a literal: `|~ ".+timeout.+"` missed
+    `timeouttimeoutx`, a line whose first `timeout` starts it;
+  - on v1.49, values in front of `.+L.+`: `|~ "(GET|POST).+api.+"` kept
+    `PUTapiapix`.
+
+  Recorded on v1.49.0 and v1.54.0 against Loki (TestRegexpExactMatchesLoki):
+  8 of 14 shapes on v1.49.0 and 7 on v1.54.0 differed; with the guard none
+  differs, past the lines holding a newline of two open cases
+  (semantics/regexp-dot-matches-newline-on-fast-paths,
+  semantics/regexp-explicit-dotall-flag-dropped-on-slow-path). A metric over such a
+  filter differed too: `sum without () (count_over_time({app="a", value="a\\b"} !~ "a\\b"[5m])) + on() vector(0)`
+  (q-14fc83bfb082) answered 500 (many-to-one matching over the wrongly kept
+  rows) where Loki answers an empty 200.
+
+  For a release without the fix (gate vl.regexp_re2_exact off) the lowering
+  writes such a regexp in a form every release matches as RE2 does
+  (logsql.Capabilities.ExactRegexps), and the string translator's text is read
+  back the same way; the outbound guard on every sender is the backstop. The
+  forms: `.*(?:error\b)`; `(~".+timeout.+" OR ~"^timeout" ~".+timeout.")`;
+  `(GET|POST).+api.`. Each keeps the rows RE2 keeps for the original
+  (FuzzExactRegexp). Every key built from the LogsQL text (stats extents,
+  VictoriaLogs answers, verdicts) is then built from the text sent, so a
+  replica or build that sends the inexact text shares none of them
+  (TestRegexpExactEntriesNotSharedAcrossSentForms, found by the fleet proof);
+  the Loki-facing keys carry the fence @regexp-re2-exact-v1:. Any other query
+  is written and sent byte for byte as before.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: '{service_name="api-gateway"} |~ "error\\b"'
+    start: 'now-15m'
+    end: 'now'
+    limit: '100'
+  headers:
+    X-Scope-OrgID: "0"
+corpus:
+  dimensions:
+    shapes:
+      - query: '{service_name="api-gateway"} |~ "error\\b"'
+      - query: '{service_name="api-gateway"} !~ "a\\b"'
+      - query: '{service_name="api-gateway"} |~ ".+timeout.+"'
+      - query: '{service_name="api-gateway"} |~ "GET.+api.+"'
+      - query: '{service_name="api-gateway"} |~ "(GET|POST).+api.+"'
+      - query: '{service_name="api-gateway"} |~ "id\\B"'
+compare:
+  mode: observed
+  fields: [status, lines]
+  expect: |
+    The lines Loki keeps, on every VictoriaLogs release the proxy supports.
+gap:
+  status: fixed
+  fixed_by: "plan/regexp-exact-below-1.56"
+  impact: explore-visible
+  effort: M
+  area: 'internal/logsql/regexp_exact.go (GuardRegexpExact), internal/logsql/capabilities.go (Capabilities.ExactRegexps), internal/queryplan/lower/outbound_guard.go (GuardRegexps), internal/queryplan/lower/text_screen.go (PlanQuery under the gate), internal/proxy/query_translation.go (exactTranslation), internal/proxy/outbound_guard.go (guardOutboundQuery), internal/proxy/regexp_exact_fence.go (response-key fence), internal/capability/gates.go (vl.regexp_re2_exact)'
+  loki: 'line filter regexps are RE2'
+  proxy: 'a regexp of a shape the matcher of a release before v1.56.0 reads unlike RE2 is written in an exact form by the plan'
+  planned_test: 'TestRegexpExactMatchesLoki (internal/querycorpus, recorded Loki and VictoriaLogs v1.49.0 and v1.54.0), TestExactRegexpShapes, TestGuardRegexpExact, TestExactRegexpClosesAnOpenQuote, FuzzExactRegexp, FuzzGuardRegexpExact (internal/logsql), TestRegexpGuardOnTheServedPath, TestRegexpExactResponseKeyFence, TestRegexpExactEntriesNotSharedAcrossSentForms, TestRegexpExactKeyBuildersReadTheFence, TestReadKeyRegexpExactFenceScreensTheRawQuery (internal/proxy), TestRegexpGuardOverTheCorpus (internal/querycorpus), TestPlanTextsSurviveVictoriaLogsClone, TestLoweringWritesExactRegexpsUnderTheGate (internal/queryplan/lower, the guarded texts on v1.49.0 and v1.54.0; every lowering entry under the gate), TestRegexpRE2ExactFromV156 (internal/capability)'
+  visual: none
+  visual_reason: 'the same Explore log list with the lines Loki shows; found by the regexp matcher differential, not on a panel'
+  clusters: []
+perf:
+  max_ratio: 2.0
+  target_ratio: 1.0
+  modes: [cold, warm, refresh]
+  locked: true
+  locked_since: '2026-12-12'
+  effort_exception: null

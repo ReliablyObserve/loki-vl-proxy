@@ -55,6 +55,10 @@ func PlanQueryRead(query string, p *queryplan.Plan, prof Profile) (physical.Op, 
 		return nil, Read{}, err
 	}
 	op := b.op(string(va.Op), prof)
+	if guarded, changed := exactRegexpsOpChanged(op, prof); changed {
+		// The typed read is the unguarded text's: the operator alone is handed on.
+		return guarded, Read{}, nil
+	}
 	if b.without || b.keys != "" || b.log.restore != "" || b.log.levelChain {
 		return op, Read{}, nil
 	}

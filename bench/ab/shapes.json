@@ -1257,6 +1257,7 @@
      "query": "sum by (app) (bytes_over_time(({env=\"production\"} |~ \"level=(debug|info)\")[5m]))",
      "covers": [
       "semantics/parenthesized-log-range",
+      "semantics/regexp-line-filter-exact-below-vl-1-56",
       "loki_api_v1_query_range"
      ]
     },
@@ -1316,6 +1317,7 @@
      "query": "{env=\"production\"} |~ \"level=debug\" or \"phase=failed\"",
      "covers": [
       "semantics/line-filter-or-alternatives",
+      "semantics/regexp-line-filter-exact-below-vl-1-56",
       "loki_api_v1_query_range"
      ],
      "logs": true
