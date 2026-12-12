@@ -280,3 +280,4 @@ smoke	internal/proxy	FuzzTemplateTruncFilters	12s	-	trunc filters: the exact fil
 smoke	internal/proxy	FuzzOrderedJSONRowDecodeMatchesUnmarshal	12s	-	raw-row JSON decoder of the ordered JSON metric evaluator gives json.Unmarshal's map and error
 smoke	internal/logsql	FuzzProjectUnpack	12s	-	the projected unpack of a query parses again, keeps its pipes and lists every field it reads
 smoke	internal/proxy	FuzzTailTemplateEntry	12s	-	a live tail entry the template pipeline evaluated reads back with its time, line and labels in each category
+smoke	internal/proxy	FuzzDeleteTombstonePeerMessage	12s	-	a pushed delete tombstone message, whatever its bytes, holds only a canonical tenant, a task id, a live expiry and a filter that reads again as a LogsQL filter

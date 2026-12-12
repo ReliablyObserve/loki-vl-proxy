@@ -7,6 +7,54 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The rows of a running VictoriaLogs delete task are hidden from the tenant's reads at once, as Loki filters the lines of a
+  pending delete request out of every log and metric read (its queriers apply every request not yet completed,
+  learned through a per-tenant cache, so from at once to the querier's cache refresh, five minutes by default; the compactor rewrites
+  storage later), where VictoriaLogs shows them until the task has rewritten the parts that hold them, node by node. With
+  `-delete-api-enabled`, a delete request through the proxy (`POST`/`PUT /loki/api/v1/delete`) leaves a tombstone,
+  the task's tenant, id and filter, and every read of rows of a `query`, `query_range` or `tail` request
+  (`/select/logsql/query`, `stats_query`, `stats_query_range`, `hits` and tail) carries `extra_filters=-(<filter>)`
+  for each tombstone, which VictoriaLogs ANDs with the query and every subquery; so do the row scans and the field
+  and stream listings of `detected_fields` and `detected_field/{name}/values`, which Loki reads through its log
+  select; the reads of `index/volume`, `index/volume_range`, `index/stats`, `patterns`, `detected_labels` and `series`, which
+  Loki answers from its index, the ingesters' label sets and the pattern ingester without its delete requests,
+  carry none (held against Loki 3.7.10 on the stack test below for index stats, index volume and detected labels). The tombstone is pushed to every peer of the peer cache (the everywhere
+  class, as held refusals travel), so the fleet hides the rows within a push; every replica also reads
+  VictoriaLogs' task list (`GET /delete/active_tasks`) every `-delete-tombstone-sync-interval` (1m) and at startup
+  (the fleet's cost: one small read per replica per interval, which a VictoriaLogs cluster's vlselect fans out to
+  every storage node),
+  which adds the tasks it does not hold (a missed push, a restart, a task submitted to VictoriaLogs directly) with
+  the list's filter and retires a tombstone whose task is gone: a task leaves the list when every vlstorage node
+  finished it. A cancel retires the task's tombstone. A refused list (a vlstorage node down, the delete API off)
+  keeps the set; `-delete-tombstone-max-age` (168h) is the safety net. The creating replica pushes its tombstone
+  again on each sync round while the task runs, so a peer that was down at the first push follows within a minute
+  of being back. The tenant's stored delete generation is re-read every minute from the replica's own memory and
+  disk, and from the peers once per tenant per process, so the request path never waits on a peer for it (a
+  replica unreachable for the whole life of a task and the sync round after it keeps serving that tenant's
+  pre-delete cached answers until they expire; `POST /admin/cache/flush?peers=1` closes it at once). Any number of
+  delete requests is accepted, as Loki accepts them; an operator may set `-max-delete-tasks-per-tenant` (0 by default,
+  no bound; each running task is one `extra_filters` value on every read of the tenant's rows), past which a delete
+  request through the proxy answers `400 limit reached while evaluating the query` and starts no task, through the
+  limit resolver; tasks VictoriaLogs lists are held whatever their number. The tenant's cache identity carries its
+  delete generation (the largest task id seen, kept in the primary cache) and the digest of its active task ids, so
+  an answer cached before the delete is not read again and an answer computed under a tombstone is kept apart; the
+  reads of a tenant with no delete known keep their identities; a request without `X-Scope-OrgID`, which reads the
+  default tenant, carries that tenant's delete scope as a named tenant does, and a multi-tenant `a|b` request carries
+  the delete scope of each member. Readiness waits up to 30s for the first read of
+  the task list. Off with `-delete-tombstones=false`. A tenant's answers from the index
+  segments, Drilldown's last answers and the settled epoch are fenced on every replica that learns of the delete, as
+  they were on the replica that served it.
+  Held to Loki on a stack: `TestCompat_DeleteHidesRowsAtOnceLikeLoki` (test/e2e-compat, the `delete` group, its own
+  stack) deletes through the proxy and through Loki on the same data, finds the rows hidden at once on every node of
+  the proxy's ring and by Loki within its querier's refresh, after which both answers are equal, and `index/stats`,
+  `index/volume` and `detected_labels` keeping the rows on both. Across the fleet:
+  `TestFleet_DeleteTombstonesReachEveryReplica` (test/e2e-fleet, replication factors 1 and 2) proves the push to
+  every replica, a task started on VictoriaLogs directly followed through the sync, and a restarted replica hiding
+  the rows as soon as it is ready. The e2e stacks' VictoriaLogs runs with `-delete.enable` and their ring proxies
+  with the delete API on.
+
 ### Fixed
 
 - A ranking, sort, stddev or stdvar over a binary operation whose range vectors carry an offset on some sides only, and

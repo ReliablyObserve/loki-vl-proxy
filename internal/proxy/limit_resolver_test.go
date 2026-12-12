@@ -34,6 +34,14 @@ func boundIs(err error, id limitspec.ID) bool {
 // conformance: semantics/limits-group-d-known-difference, limits-group-d-resolver, operator-configurable-limits
 func TestLimitResolver_CheckAtUnderAndOverEveryBound(t *testing.T) {
 	b := boundsOf(defaultExecutionLimits())
+	// -max-delete-tasks-per-tenant has no bound by default, as Loki accepts any number of delete requests; its
+	// answer under an operator's bound is held by TestDeleteCreateHeldToTasksPerTenant.
+	if got := b.Value(limitspec.DeleteTasksPerTenant); got != 0 {
+		t.Fatalf("-max-delete-tasks-per-tenant default %d, want 0 (no bound)", got)
+	}
+	if err := b.Check(limitspec.DeleteTasksPerTenant, 1<<20); err != nil {
+		t.Fatalf("no bound refused %v", err)
+	}
 	for id, want := range map[limitspec.ID]int64{
 		limitspec.BinaryEvaluations:    1024,
 		limitspec.BinaryDepth:          64,
