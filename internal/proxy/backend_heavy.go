@@ -591,9 +591,17 @@ func admissionOutcome(ctx context.Context, err error, failFast bool, clientLeft 
 		}
 		return "rejected", metrics.HeavyQueueRejected, err
 	default:
-		return "canceled", metrics.HeavyQueueCanceled, err
+		// The caller's context ended while the call waited for its slot: the same error, marked as a wait.
+		return "canceled", metrics.HeavyQueueCanceled, &admissionWaitError{err: err}
 	}
 }
+
+// admissionWaitError is the error of a call whose context ended while it waited for a heavy-query or metadata-scan
+// slot (the cap, not VictoriaLogs, held it back). It reads and unwraps as the context's error.
+type admissionWaitError struct{ err error }
+
+func (e *admissionWaitError) Error() string { return e.err.Error() }
+func (e *admissionWaitError) Unwrap() error { return e.err }
 
 // admissionDeadline is how long an admission of the request may wait for its slot, and the request's earlier
 // rejection, which fails it fast. A request's heavy calls share the first one's deadline; its inventory bucket scans

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- A failed refresh of the stream label names now says why: its log line carries `reason`, and `loki_vl_proxy_internal_operation_total{operation="stream_label_names_refresh_error"}` counts it by outcome: `admission_queue_full` or `admission_wait` (the heavy-query or metadata-scan cap held it back), `breaker_open`, `timeout`, `canceled`, `backend_status` (VictoriaLogs answered an error), `transport` or `other`. `operation="stream_label_names",outcome="refresh_error"` counts as before (issue #2071).
+
 ### Changed
 
 - A heavy VictoriaLogs call whose client's own time ends before `-backend-heavy-query-queue-wait` (its deadline when it arrived, the tenant's `query_timeout`, or a forwarding peer's `/patterns` budget), with every `-backend-max-concurrent-heavy-queries` slot busy, no longer queues only to be cancelled at that deadline. It gets at once the answer the wait ran into, Loki's `504 request timed out, ...`, byte for byte, and its log line names the flags and how much time the request had left. A deadline the proxy sets for part of the work keeps its wait. `loki_vl_proxy_internal_operation_total{operation="backend_heavy_query_admission"}` counts it as `rejected_client_deadline`, and `loki_vl_proxy_backend_heavy_queue_wait_seconds` as `failed_fast` (issue #2071).
