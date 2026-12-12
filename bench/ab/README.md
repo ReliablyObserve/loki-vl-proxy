@@ -978,6 +978,16 @@ only a `values differ` facet of a range or instant query is covered, and only wh
 owner-kept or upstream. The Loki reference of a pull request run waits 180 s per request, as the daily run does: a
 first ask on a fresh Loki answered B2 at 1h after more than 90 s.
 
+A difference the base has too does not fail the pull request (`pr_smoke.same_difference_on_base`). Such a row's
+original-window answer differs from Loki on both builds, and the base's facets (each kind, detail and example) equal
+the PR's. The row is listed in the comment under "Differs from Loki on the base too" and in `verdict.json` as
+`runtime_base_differences`; its cause is the base's, tracked by its own issue or registry case. The row still fails
+in four cases:
+- only the PR differs;
+- the base's facets are any other;
+- the measured PR answer differs from the base's (`parity_vs_baseline`);
+- the Loki reference is incomplete, which fails both builds alike.
+
 A pipeline error (HTTP 400 `pipeline error: '<type>' for series: '<series>'`) quotes one series of Loki's first
 erroring step, chosen at random by Loki's engine (`quality/pipeline-error-series-chosen-at-random`). A shape that
 declares `error_series` in `shapes.json` (its log query, the metric's range in seconds and whether the error labels
