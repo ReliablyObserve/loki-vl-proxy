@@ -195,6 +195,7 @@ whose members are absent fills the proxy's peer error metrics.
 | `tail-multitenancy` | Multitenancy, tail modes, security headers, metrics, gzip, derived fields, concurrent/edge queries |
 | `tail-template` | The live tail's template pipeline against Loki's tail frames (history, live, both encodings) |
 | `semantics` | Query semantics matrix, operations inventory, `TestLogQL_Exhaustive_*`, `TestPipeline_*`, range metric compatibility, Grafana clickout, missing ops |
+| `delete` | A delete through the proxy and through Loki on the same data: hidden at once on every node of the proxy's ring, by Loki within its querier's cache refresh (up to five minutes, waited for), then equal answers; the unfiltered routes keep the rows on both (`TestCompat_DeleteHidesRowsAtOnceLikeLoki`) |
 
 Some `test/e2e-compat` tests match no group pattern (for example `TestOperationsMatrix_*` and `TestPerf_*`); see [Testing](testing.md#e2e-compatibility-matrix) for the list.
 

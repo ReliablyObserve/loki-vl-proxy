@@ -404,6 +404,12 @@ extraArgs:
   # delete-api-enabled: "false"   # register /loki/api/v1/delete and run Loki's deletes as VictoriaLogs delete tasks (opt-in; VictoriaLogs needs -delete.enable); off answers 404 like Loki with deletion disabled.
   #                               # Requires the delete API's own token (deleteAuth.existingSecret): every delete request must carry it in X-Delete-Token or
   #                               # Authorization: Bearer; rendering fails without one. The admin token and the admin listener are unaffected.
+  # delete-tombstones: "true"     # with delete-api-enabled: hide the rows of a running VictoriaLogs delete task from the tenant's reads at once,
+  #                               # as Loki filters them out while the request is pending (extra_filters with the task's filter negated,
+  #                               # until VictoriaLogs' /delete/active_tasks no longer lists the task); pushed to the peers of the peer cache
+  # delete-tombstone-sync-interval: "1m"  # how often VictoriaLogs' active delete tasks are read (also at startup); negative: never
+  # delete-tombstone-max-age: "168h"      # safety net for a task never seen to end
+  # max-delete-tasks-per-tenant: "0"      # running delete tasks of one tenant a delete through the proxy may add to; 0 = no bound (as Loki); above a set bound HTTP 400 and no task
   # delete-api-auth-token: ""     # the delete API's token; prefer deleteAuth.existingSecret (a plain value is visible in the pod spec and `helm get values`)
   # delete-api-auth-token-file: ""              # file holding the delete token (deleteAuth.existingSecret renders it)
   # Compatibility profile knobs:
