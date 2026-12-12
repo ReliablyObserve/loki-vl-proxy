@@ -3389,32 +3389,22 @@ func (p *Proxy) handleQueryRange(w http.ResponseWriter, r *http.Request) {
 	// backward so preferWorkingParser probes the historical window where the offset
 	// data actually lives. All downstream dispatch paths see the shifted times.
 	//
-	// Exception: binary metric expressions where only SOME sides carry an offset
-	// ("mixed" case). Loki evaluates each side independently so it accepts these;
-	// the proxy lets them through to the binary routing path which dispatches
-	// separate VL queries per side. The translator silently drops offset clauses,
-	// so time-shifting is not applied — results may differ from Loki for offset
-	// values but the proxy returns 200 rather than incorrectly rejecting the query.
-	// Expressions with multiple *different* offsets still return 400 (same as Loki).
+	// Exception: a query the proxy evaluates side by side (evaluatesSidesApart: a binary
+	// operation, an aggregation over one, a ranking, sort, stddev or stdvar of one) whose
+	// range vectors carry an offset on some sides only, or different offsets. Loki
+	// evaluates each range vector with its own offset and answers; the binary route
+	// sends each side as a query of its own, which applies that side's offset.
 	var rangeOffset time.Duration
 	{
 		offsetDur, strippedQuery, offsetErr := extractLogQLOffset(logqlQuery)
 		if offsetErr != nil {
-			// Allow mixed-offset binary expressions: bypass only when the failure is
-			// "some range vectors have offset, others do not" AND the query is a
-			// top-level binary op (Loki handles these by evaluating sides independently).
-			isMixedOffset := isMixedOffsetError(offsetErr)
 			parsedForOffset, _ := parseLogQLExpr(r.Context(), logqlQuery)
-			_, isBinaryForOffset := parsedForOffset.(*logqlpkg.BinOpExpr)
-			if _, _, aggregated := binaryAggregationChain(parsedForOffset); aggregated {
-				isBinaryForOffset = true // an aggregation over one evaluates its sides the same way
-			}
-			if !isMixedOffset || !isBinaryForOffset {
+			if !evaluatesSidesApart(parsedForOffset) {
 				status := p.fail(w, r, offsetRefusal(offsetErr))
 				p.recordRangeRequest(r.Context(), "query_range", status, time.Since(start))
 				return
 			}
-			// Mixed-offset binary: proceed without time-shifting; binary routing handles it.
+			// Evaluated side by side: no time shift of the whole query.
 		} else {
 			logqlQuery = strippedQuery
 			if offsetDur != 0 {
@@ -3920,18 +3910,13 @@ func (p *Proxy) handleQuery(w http.ResponseWriter, r *http.Request) {
 	// time backward so preferWorkingParser probes the historical window where the
 	// offset data actually lives. All downstream dispatch paths see the shifted time.
 	//
-	// Mixed-offset binary expressions are treated the same as in query_range above.
+	// A query evaluated side by side is treated the same as in query_range above.
 	var instantOffset time.Duration
 	{
 		offsetDur, strippedQuery, offsetErr := extractLogQLOffset(logqlQuery)
 		if offsetErr != nil {
-			isMixedOffset := isMixedOffsetError(offsetErr)
 			parsedForOffset, _ := parseLogQLExpr(r.Context(), logqlQuery)
-			_, isBinaryForOffset := parsedForOffset.(*logqlpkg.BinOpExpr)
-			if _, _, aggregated := binaryAggregationChain(parsedForOffset); aggregated {
-				isBinaryForOffset = true // an aggregation over one evaluates its sides the same way
-			}
-			if !isMixedOffset || !isBinaryForOffset {
+			if !evaluatesSidesApart(parsedForOffset) {
 				status := p.fail(w, r, offsetRefusal(offsetErr))
 				p.metrics.RecordRequest("query", status, time.Since(start))
 				return

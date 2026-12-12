@@ -52,6 +52,20 @@
    ]
   },
   {
+   "id": "explore-sort-offset-ratio",
+   "kind": "explore",
+   "query": "sort(sum by (service_name) (rate({namespace=\"prod\"}[$__auto])) / sum by (service_name) (rate({namespace=\"prod\"}[$__auto] offset 5m)))",
+   "ranges": [
+    "1h"
+   ],
+   "covers": [
+    "semantics/sort-offset-ratio-evaluation-failure"
+   ],
+   "fixes": [
+    "semantics/sort-offset-ratio-evaluation-failure"
+   ]
+  },
+  {
    "id": "explore-numeric-equality-logs",
    "kind": "explore",
    "query": "{env=\"production\",app=\"api-gateway\",query_semantics_run_id=\"\"} |= \"\\\"status\\\"\" | json | status=2e2",
@@ -1429,6 +1443,24 @@
    ],
    "fixes": [
     "semantics/unwrap-conversion-error"
+   ]
+  },
+  {
+   "id": "explore-stored-spelling-filter",
+   "kind": "explore",
+   "query": "sum by (detected_level) (count_over_time({service_name=\"checkout-svc\"} | trace_id=~\"[0-7].*\" [1m]))",
+   "covers": [
+    "semantics/underscore-label-filter-on-stored-dotted-field",
+    "loki_api_v1_query_range"
+   ]
+  },
+  {
+   "id": "explore-stored-spelling-filter-after-json",
+   "kind": "explore",
+   "query": "sum by (detected_level) (count_over_time({service_name=\"checkout-svc\"} | json | trace_id=~\"[0-7].*\" | drop __error__, __error_details__ [1m]))",
+   "covers": [
+    "semantics/underscore-label-filter-on-stored-dotted-field",
+    "loki_api_v1_query_range"
    ]
   },
   {
