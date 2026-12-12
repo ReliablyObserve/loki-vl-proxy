@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- A new counter, `loki_vl_proxy_upstream_failures_by_origin_total{system,endpoint,status,origin}`, counts the calls to VictoriaLogs that ended with a 5xx status (a timeout the proxy answers itself is a 504) by `origin`: `client` for a call made for a client request, `background` for the proxy's own work (the stream label names refresh, metadata edge refreshes, query_range window warm-ups, background inventory scans). It tells the refresh's 504s from the clients' (issue #2071).
 - A failed refresh of the stream label names now says why: its log line carries `reason`, and `loki_vl_proxy_internal_operation_total{operation="stream_label_names_refresh_error"}` counts it by outcome: `admission_queue_full` or `admission_wait` (the heavy-query or metadata-scan cap held it back), `breaker_open`, `timeout`, `canceled`, `backend_status` (VictoriaLogs answered an error), `transport` or `other`. `operation="stream_label_names",outcome="refresh_error"` counts as before (issue #2071).
 
 ### Fixed

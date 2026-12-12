@@ -319,6 +319,7 @@ func (p *OTLPPusher) buildPayload() map[string]interface{} {
 	metrics = append(metrics, p.internalOperationMetrics(now)...)
 	metrics = append(metrics, p.loweringShadowMetrics(now)...)
 	metrics = append(metrics, p.planDefectMetrics(now)...)
+	metrics = append(metrics, p.upstreamFailureOriginMetrics(now)...)
 	metrics = append(metrics, p.requestOutcomeMetrics(now)...)
 	metrics = append(metrics, p.queryComplexityMetrics(now)...)
 	metrics = append(metrics, p.clientMetrics(now)...)
@@ -861,6 +862,23 @@ func (p *OTLPPusher) planDefectMetrics(now int64) []map[string]interface{} {
 		return nil
 	}
 	return []map[string]interface{}{p.sumMetric("loki_vl_proxy_plan_defects_total", "Requests the proxy validated as Loki does whose LogsQL VictoriaLogs refused, answered with Loki's 500, by client endpoint and VictoriaLogs route.", "", points...)}
+}
+
+func (p *OTLPPusher) upstreamFailureOriginMetrics(now int64) []map[string]interface{} {
+	keys := sortedKeys(mapsFromCounters(p.metrics.upstreamFailureOrigins))
+	points := make([]map[string]interface{}, 0, len(keys))
+	for _, key := range keys {
+		parts := splitMetricKey(key, 4)
+		if parts == nil {
+			continue
+		}
+		points = append(points, p.counterDP("loki_vl_proxy_upstream_failures_by_origin_total", p.metrics.upstreamFailureOrigins[key].Load(), now,
+			attr("loki.api.system", parts[0]), attr("loki.request.type", parts[1]), attr("http.response.status_code", parts[2]), attr("proxy.origin", parts[3])))
+	}
+	if len(points) == 0 {
+		return nil
+	}
+	return []map[string]interface{}{p.sumMetric("loki_vl_proxy_upstream_failures_by_origin_total", upstreamFailureOriginsHelp, "", points...)}
 }
 
 func (p *OTLPPusher) requestOutcomeMetrics(now int64) []map[string]interface{} {
