@@ -80,7 +80,7 @@ func TestMixedJSONRowClassActualVictoriaLogsPartition(t *testing.T) {
 	}
 	classified, aggregate := mixedJSONStatsQuery(base, class, "k")
 	queries = append(queries, classified+" | stats by ("+mixedStatsGroupField+") "+aggregate)
-	for _, version := range []struct{ name, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.54.0", ""}} {
+	for _, version := range []struct{ name, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.56.0", ""}} {
 		t.Run(version.name, func(t *testing.T) {
 			answers, err := oraclerun.VLStore(filepath.Join("..", "..", "test", "oracle", "vl"), version.modfile, rows, queries)
 			if err != nil {
@@ -265,7 +265,7 @@ func TestMixedJSONRowClassRelevantAliasesActualVictoriaLogsAndLoki(t *testing.T)
 			}
 			query, agg := mixedJSONStatsQuery(base, class, key)
 			queries = append(queries, query+" | stats by ("+mixedStatsGroupField+") "+agg)
-			for _, version := range []struct{ name, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.54.0", ""}} {
+			for _, version := range []struct{ name, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.56.0", ""}} {
 				t.Run(version.name, func(t *testing.T) {
 					answers, err := oraclerun.VLStore(filepath.Join("..", "..", "test", "oracle", "vl"), version.modfile, rows, queries)
 					if err != nil {

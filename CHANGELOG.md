@@ -62,7 +62,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   examples and benchmark pins run `victoriametrics/victoria-logs:v1.56.0`, and the VictoriaLogs parse, store and
   clone round-trip oracle builds against v1.56.0 (from v1.56.0 a limited read runs in place with no optimized copy, so
   the round trip adds the handler's sort and no second clone). No proxy request depends on a v1.55.0 or v1.56.0
-  feature, so answers on v1.49.0 through v1.54.x do not change.
+  feature, so answers on v1.49.0 through v1.54.x do not change. The recorded VictoriaLogs answers the oracle tests
+  replay now hold a v1.56.0 recording next to the kept v1.49.0 and v1.54.0 ones, and those tests compare v1.49.0
+  with v1.56.0; the proxy's answers equal Loki's on v1.56.0 wherever they did on v1.54.0.
 
 ### Fixed
 

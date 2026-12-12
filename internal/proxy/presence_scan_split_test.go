@@ -42,7 +42,7 @@ const idleSelectGauges = "vl_concurrent_select_current 0\nvl_concurrent_select_c
 
 // TestPresenceScanSplitMatchesLoki reads the presence class over a 2 h window whose rows sit on every bucket edge and
 // a nanosecond either side of it, with the scan split in parts and as one call, against VictoriaLogs v1.49.0 and
-// v1.54.0 (test/oracle/vl serve, LVP_RUN_ORACLES=1): both answers equal Loki's recorded ones, the split proxy
+// v1.56.0 (test/oracle/vl serve, LVP_RUN_ORACLES=1): both answers equal Loki's recorded ones, the split proxy
 // sends its scan as more than one stats call, and a wider window over the same buckets reuses the parts' stored
 // buckets.
 //
@@ -79,7 +79,7 @@ func TestPresenceScanSplitMatchesLoki(t *testing.T) {
 	if os.Getenv("LVP_RUN_ORACLES") != "1" {
 		t.Skip("requires VictoriaLogs (test/oracle/vl serve): LVP_RUN_ORACLES=1")
 	}
-	for _, version := range []struct{ name, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.54.0", ""}} {
+	for _, version := range []struct{ name, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.56.0", ""}} {
 		t.Run(version.name, func(t *testing.T) {
 			backend, err := oraclerun.StartVLServe(filepath.Join("..", "..", "test", "oracle", "vl"), version.modfile, []oraclerun.ServeDataSet{store})
 			if err != nil {

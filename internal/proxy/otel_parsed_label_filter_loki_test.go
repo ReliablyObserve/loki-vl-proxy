@@ -104,7 +104,7 @@ var otelParsedLabelQueries = func() []string {
 
 // TestOTelParsedLabelFilterMatchesLoki: the filters on an OpenTelemetry-named label after a parser answer what Loki
 // answers (recorded with the engine oracle for the metrics and the pipeline oracle for the lines a log query keeps),
-// through the full HTTP route over the fake VictoriaLogs every run and over VictoriaLogs v1.49.0 and v1.54.0
+// through the full HTTP route over the fake VictoriaLogs every run and over VictoriaLogs v1.49.0 and v1.56.0
 // themselves (test/oracle/vl serve) with LVP_RUN_ORACLES=1.
 //
 // conformance: semantics/otel-name-label-filter-after-parser
@@ -182,14 +182,14 @@ func TestOTelParsedLabelFilterMatchesLoki(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		p.storeBackendVersion("v1.54.0", "v1.54.0")
+		p.storeBackendVersion("v1.56.0", "v1.56.0")
 		t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
 		check(t, p)
 	})
 	if os.Getenv("LVP_RUN_ORACLES") != "1" {
 		return
 	}
-	for _, version := range []struct{ name, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.54.0", ""}} {
+	for _, version := range []struct{ name, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.56.0", ""}} {
 		t.Run(version.name, func(t *testing.T) {
 			backend, err := oraclerun.StartVLServe(filepath.Join("..", "..", "test", "oracle", "vl"), version.modfile, []oraclerun.ServeDataSet{store})
 			if err != nil {

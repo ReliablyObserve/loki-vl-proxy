@@ -22,7 +22,7 @@ import (
 // VictoriaLogs call: /select/logsql/streams, or the log query with
 // `| uniq by (_stream)`. Both must name the same streams, spelled the same,
 // for every window, tenant and filter: this test holds them equal on real
-// VictoriaLogs (v1.49.0 and v1.54.0 through the serve oracle).
+// VictoriaLogs (v1.49.0 and v1.56.0 through the serve oracle).
 // LVP_RUN_ORACLES=1 runs it.
 // conformance: loki_api_v1_series
 func TestSeriesListing_UniqMatchesStreams_VictoriaLogsOracle(t *testing.T) {
@@ -66,7 +66,7 @@ func TestSeriesListing_UniqMatchesStreams_VictoriaLogsOracle(t *testing.T) {
 			Stream: [][2]string{{"app", "big"}, {"pod", fmt.Sprintf("pod-%05d", i)}}, Fields: [][2]string{{"_msg", fmt.Sprintf("big %d", i)}}})
 	}
 	sets = append(sets, big)
-	for _, version := range []struct{ name, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.54.0", ""}} {
+	for _, version := range []struct{ name, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.56.0", ""}} {
 		t.Run(version.name, func(t *testing.T) {
 			backend, err := oraclerun.StartVLServe(filepath.Join("..", "..", "test", "oracle", "vl"), version.modfile, sets)
 			if err != nil {

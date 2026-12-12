@@ -12,7 +12,7 @@ import (
 )
 
 // The names-only listing that answers the ends of a moved window from their
-// hours lists, on VictoriaLogs v1.49.0 and v1.54.0, exactly the label names of
+// hours lists, on VictoriaLogs v1.49.0 and v1.56.0, exactly the label names of
 // one full-range stream_field_names call: the windows of the A/B shape
 // "refresh labels (label browser)" (24h moved back 3617 s, 6h moved back
 // 317 s), a refresh across an hour, and labels that only the first or last
@@ -56,7 +56,7 @@ func TestLabelsInventoryCoverOnVictoriaLogs(t *testing.T) {
 	refresh := end0.Add(33*time.Minute + 10*time.Second) // 20 s before an hour, then 30 s later
 	sequences = append(sequences, []window{{refresh.Add(-24 * time.Hour), refresh}, {refresh.Add(30*time.Second - 24*time.Hour), refresh.Add(30 * time.Second)}})
 
-	for _, v := range []struct{ version, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.54.0", ""}} {
+	for _, v := range []struct{ version, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.56.0", ""}} {
 		t.Run(v.version, func(t *testing.T) {
 			srv, err := oraclerun.StartVLServe(filepath.Join("..", "..", "test", "oracle", "vl"), v.modfile, []oraclerun.ServeDataSet{rows})
 			if err != nil {

@@ -154,12 +154,12 @@ func (b *rankingBackend) take() []string {
 	return out
 }
 
-// rankingBackends are the emulator at v1.49.0 and v1.54.0 and, with LVP_RUN_ORACLES=1, VictoriaLogs v1.49.0 and
-// v1.54.0 themselves (their own query handlers through the serve oracle, holding every case).
+// rankingBackends are the emulator at v1.49.0 and v1.56.0 and, with LVP_RUN_ORACLES=1, VictoriaLogs v1.49.0 and
+// v1.56.0 themselves (their own query handlers through the serve oracle, holding every case).
 func rankingBackends(t *testing.T, cases []rankingCase) []*rankingBackend {
 	t.Helper()
 	var out []*rankingBackend
-	for _, version := range []string{"v1.49.0", "v1.54.0"} {
+	for _, version := range []string{"v1.49.0", "v1.56.0"} {
 		b := &rankingBackend{name: "emulator " + version}
 		servers := map[string]*httptest.Server{}
 		b.url = func(c rankingCase) string {
@@ -187,7 +187,7 @@ func rankingBackends(t *testing.T, cases []rankingCase) []*rankingBackend {
 			set.Rows = append(set.Rows, oraclerun.ServeRow{TS: r.TS, Stream: stream, Fields: [][2]string{{"_msg", r.Msg}}})
 		}
 	}
-	for _, v := range []struct{ version, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.54.0", ""}} {
+	for _, v := range []struct{ version, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.56.0", ""}} {
 		srv, err := oraclerun.StartVLServe(filepath.Join("..", "..", "test", "oracle", "vl"), v.modfile, []oraclerun.ServeDataSet{set})
 		if err != nil {
 			t.Fatal(err)
@@ -260,8 +260,8 @@ func sentRanked(sent []string) bool {
 // keeps, in every split, what Loki's cumulative rule keeps over all the data: the series met before the split's trip
 // step, as many met at it as fill the limit (Loki's order among those is not fixed), and their points up to the trip
 // step. The ranked in() read (range == step) and the ranked top-value read (a range longer than the step whose
-// whole answer passes the stats body bound) both run, on the emulator at v1.49.0 and v1.54.0 and, with
-// LVP_RUN_ORACLES=1, on VictoriaLogs v1.49.0 and v1.54.0. A ranking per split of the lines from a range before each
+// whole answer passes the stats body bound) both run, on the emulator at v1.49.0 and v1.56.0 and, with
+// LVP_RUN_ORACLES=1, on VictoriaLogs v1.49.0 and v1.56.0. A ranking per split of the lines from a range before each
 // boundary (the grid before rankingGrid) fails it whenever the step grid does not start on the boundary.
 //
 // conformance: limits/drilldown-series-limit-range-cut-at-trip-step, limits/drilldown-partial-with-warning
@@ -461,7 +461,7 @@ func rankingCornerCase(app string, rangeS int64, noise bool) rankingCase {
 // equal the proxy's answer from its ranked reads where the ranking per split of the lines from a range before each
 // boundary leaves out what Loki keeps (rankingCornerCase): range == step through the ranked in() read, a range
 // longer than the step through the ranked top-value read (its whole answer over the stats body bound), on the
-// emulator at v1.49.0 and v1.54.0 and, with LVP_RUN_ORACLES=1, on VictoriaLogs v1.49.0 and v1.54.0.
+// emulator at v1.49.0 and v1.56.0 and, with LVP_RUN_ORACLES=1, on VictoriaLogs v1.49.0 and v1.56.0.
 //
 // conformance: limits/drilldown-series-limit-range-cut-at-trip-step, limits/drilldown-partial-with-warning
 // conformance: loki_api_v1_query_range
@@ -609,7 +609,7 @@ func TestDrilldownSeriesLimitRankingFallsBackOnOddSteps(t *testing.T) {
 		if tc.step == 5400 {
 			c.start = rankingEnd - 4*3600 - 3*5400
 		}
-		emu := &vlemu.Emulator{T: t, Rows: c.rows, Field: "amount", Version: "v1.54.0", AlignStatsRange: true}
+		emu := &vlemu.Emulator{T: t, Rows: c.rows, Field: "amount", Version: "v1.56.0", AlignStatsRange: true}
 		b := &rankingBackend{name: "emulator"}
 		srv := httptest.NewServer(b.record(emu.Handler()))
 		t.Cleanup(srv.Close)
@@ -630,7 +630,7 @@ func TestDrilldownSeriesLimitRankingFallsBackOnOddSteps(t *testing.T) {
 	// the answer at a coarser step (step_adapt.go), which keeps Loki's rule at that step.
 	c := randomRankingCase(rand.New(rand.NewSource(4)), 0, true)
 	c.step, c.rangeS, c.bodyBound = 7, 35, 2000
-	emu := &vlemu.Emulator{T: t, Rows: c.rows, Field: "amount", Version: "v1.54.0", AlignStatsRange: true}
+	emu := &vlemu.Emulator{T: t, Rows: c.rows, Field: "amount", Version: "v1.56.0", AlignStatsRange: true}
 	b := &rankingBackend{name: "emulator"}
 	srv := httptest.NewServer(b.record(emu.Handler()))
 	t.Cleanup(srv.Close)

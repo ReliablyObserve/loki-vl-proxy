@@ -24,7 +24,7 @@ const templateParsersVLAnswers = "testdata/template_parsers_vl_answers.json.gz"
 // parser does (U6): the named groups of a regexp (no match, an empty group, a name a stream label or a parsed label
 // holds), a pattern's captures (a literal at the start, a literal the line does not hold, a trailing literal, an empty
 // capture, <_>), an unpack's members and `_entry` (a line that is no object, an object without `_entry`), in log
-// queries with each limit, direction and encoding and in range aggregations, VictoriaLogs v1.49.0 and v1.54.0,
+// queries with each limit, direction and encoding and in range aggregations, VictoriaLogs v1.49.0 and v1.56.0,
 // against Loki's engine over the same lines.
 //
 // conformance: semantics/template-function-parsers-and-unwrap, loki_api_v1_query_range, loki_api_v1_query
@@ -62,7 +62,7 @@ const templateUnwrapVLAnswers = "testdata/template_unwrap_vl_answers.json.gz"
 // a conversion (duration, bytes), a value the conversion rejects (Loki's SampleExtractionErr pipeline error, and the
 // label filter after the unwrap that drops it), a label filter after the unwrap, a grouping of the range function and
 // a vector aggregation over it, the unwrapped label left out of the series, range and instant, VictoriaLogs v1.49.0
-// and v1.54.0, against Loki's engine over the same lines.
+// and v1.56.0, against Loki's engine over the same lines.
 //
 // conformance: semantics/template-function-parsers-and-unwrap, loki_api_v1_query_range, loki_api_v1_query
 func TestTemplateUnwrapMatchesLoki(t *testing.T) {

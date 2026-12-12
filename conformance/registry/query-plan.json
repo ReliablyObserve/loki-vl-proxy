@@ -198,7 +198,7 @@
           "translator": 1
         }
       },
-      "v1.54 loki profile": {
+      "v1.56 loki profile": {
         "compared": 289,
         "not_comparable": {
           "Loki rejects the query": 6,
@@ -508,7 +508,7 @@
           }
         }
       },
-      "v1.54 loki profile": {
+      "v1.56 loki profile": {
         "instant": {
           "runs": 2580,
           "not_comparable": {
@@ -520,7 +520,7 @@
           },
           "plan_matches_loki": 1065,
           "plan_matches_loki_empty": 454,
-          "translator_matches_loki": 2438,
+          "translator_matches_loki": 2439,
           "float_tolerance": 1,
           "plan_differs_by_class": {
             "adds a series Loki does not have": 3,
@@ -530,7 +530,6 @@
             "adds a series Loki does not have": 8,
             "answers status 200 where Loki answers 400": 70,
             "answers status 400 where Loki answers 200": 2,
-            "answers status 500 where Loki answers 200": 1,
             "misses a series Loki has": 25,
             "series: adds a label": 3,
             "series: misses a label": 5,

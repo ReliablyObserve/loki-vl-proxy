@@ -18,7 +18,7 @@ import (
 // VictoriaLogs read under it fits (a json-labelled `count_over_time(... [1h])` at a fine step: one bucket per line
 // is read, every step of the hour is answered). Loki answers these; the proxy answered its message-size error
 // (500 ResourceExhausted) before the filter. Real Loki (the engine oracle) and the proxy in front of real
-// VictoriaLogs (the serve oracle, v1.54.0 and v1.49.0) answer every request: same status, and on 200 the same series
+// VictoriaLogs (the serve oracle, v1.56.0 and v1.49.0) answer every request: same status, and on 200 the same series
 // and points; on an error Loki's text. The shapes are those of the parity run's clusters (empty joins on default,
 // ignoring() and on() matching), plus joins whose filtered operand keeps series (group_left, one-to-one, and,
 // unless) and a "one" side whose repeated keys Loki rejects.

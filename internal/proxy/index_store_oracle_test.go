@@ -17,7 +17,7 @@ import (
 )
 
 // Label values answered from index store segments (index_store.go) equal, on
-// VictoriaLogs v1.49.0 and v1.54.0, those of one stream_field_values call over
+// VictoriaLogs v1.49.0 and v1.56.0, those of one stream_field_values call over
 // the same window, and those of the read cache's inventory, for:
 //   - a high-cardinality stream label whose hour buckets are over 64 KiB (so
 //     they live in the index store), with structured metadata repeating its
@@ -66,7 +66,7 @@ func TestIndexStoreLabelValuesOnVictoriaLogs(t *testing.T) {
 	windows := []window{{end0.Add(-6 * time.Hour), end0}, {end0.Add(-4*time.Hour + 5*time.Second), end0.Add(-5 * time.Second)}}
 	selectors := []string{"", `{app="batch"}`, `{app=~"api|meta"}`}
 
-	for _, v := range []struct{ version, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.54.0", ""}} {
+	for _, v := range []struct{ version, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.56.0", ""}} {
 		t.Run(v.version, func(t *testing.T) {
 			srv, err := oraclerun.StartVLServe(filepath.Join("..", "..", "test", "oracle", "vl"), v.modfile, []oraclerun.ServeDataSet{t0, t1})
 			if err != nil {

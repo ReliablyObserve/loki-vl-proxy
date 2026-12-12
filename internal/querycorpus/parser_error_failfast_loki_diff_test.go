@@ -16,7 +16,7 @@ import (
 // The Loki differential of the JSON parser errors a metric fails on after the parser, over lines of the kinds a
 // mixed production stream holds: JSON objects next to logfmt, access-log and database lines, every stream's lines
 // spread over the whole window, so every window of every request holds lines `| json` rejects. Real Loki (the
-// engine oracle) and real VictoriaLogs (v1.49.0 and v1.54.0) over the same data, through the proxy's handlers.
+// engine oracle) and real VictoriaLogs (v1.49.0 and v1.56.0) over the same data, through the proxy's handlers.
 //
 // What it pins (Loki's answers, recorded in parserErrorFailFastAnswersPath):
 //

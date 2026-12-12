@@ -18,7 +18,7 @@ import (
 // topk, bottomk, sort and sort_desc, alone, grouped, under an aggregation and over a binary operation, wrapped in one
 // or two label_replace calls, with a call that names a new label, one that rewrites a label the ranking keeps, one
 // that folds every ranked series into one label set, and one whose regexp does not compile. Real Loki (the engine
-// oracle) and real VictoriaLogs (the serve oracle, v1.54.0 and v1.49.0) over the same data, through the proxy's real
+// oracle) and real VictoriaLogs (the serve oracle, v1.56.0 and v1.49.0) over the same data, through the proxy's real
 // handlers, as the metric differential runs them.
 //
 //   - Data: rankBinaryFixture (pods whose ranking changes between steps).

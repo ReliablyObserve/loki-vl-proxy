@@ -19,7 +19,7 @@ import (
 // The Loki differential of the adaptive step (internal/proxy step_adapt.go, issue #1795): range metric shapes whose
 // read at Grafana's fine step over a short range passes a bound the proxy sets itself (the rows of one evaluation, the
 // bytes it buffers from one VictoriaLogs response), while Loki answers them. Real Loki (the engine oracle) answers at
-// the requested step; the proxy, in front of real VictoriaLogs (the serve oracle, v1.54.0 and v1.49.0), answers at the
+// the requested step; the proxy, in front of real VictoriaLogs (the serve oracle, v1.56.0 and v1.49.0), answers at the
 // effective step its warning names.
 //
 // Every run must hold: status 200 with one warning naming the requested step and the effective step; the answer is
