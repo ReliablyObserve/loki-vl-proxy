@@ -103,10 +103,17 @@ gap:
   status: open
   impact: api-only
   effort: M
-  area: 'internal/proxy/delete_tombstones.go, delete_api.go'
+  area: 'internal/proxy/delete_tombstones.go, delete_api.go, internal/logsql/outbound_guard.go'
   loki: 'the lines of a pending delete request are filtered out of query, query_range, tail and detected_fields answers (from at once to five minutes after the request, the querier''s delete-request cache); volume, index stats, series, labels, detected labels and patterns are answered from the index, the ingesters'' label sets and the pattern ingester without them (Loki 3.7.10 on the stack test, Loki''s log-deletion docs)'
   proxy: 'hidden at once through extra_filters on the reads of query, query_range and tail; the other routes carry no tombstone'
   planned_test: 'TestCompat_DeleteHidesRowsAtOnceLikeLoki (test/e2e-compat, delete group), TestFleet_DeleteTombstonesReachEveryReplica (test/e2e-fleet), TestDeleteTombstoneHidesRowsFromHeaderlessReads, TestDeleteTombstoneHidesRowsAtOnce, TestDeleteTombstoneRidesTheRoutesLokiFilters, TestDeleteTombstoneSyncFollowsVictoriaLogs, TestDeleteTombstonePeerMessages, TestDeleteTombstonePeerFilterChecked, TestDeleteCancelRetiresTombstone, TestDeleteTombstoneRetirementWinsOverLateAdd, TestDeleteTombstoneSet, TestDeleteTombstoneScopeTracksConcurrentAdds, TestDeleteTombstoneGenerationMemoBounded, TestDeleteTombstonePeerPushHidesRowsOnEveryReplica (internal/proxy)'
   visual: none
   visual_reason: 'no Grafana panel changes shape: the same panels show fewer lines after a delete, as they do on Loki'
   clusters: []
+perf:
+  max_ratio: 2.0
+  target_ratio: 1.0
+  modes: [cold, warm, refresh]
+  locked: true
+  locked_since: '2026-12-12'
+  effort_exception: null
