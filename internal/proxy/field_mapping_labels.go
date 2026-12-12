@@ -360,6 +360,13 @@ func (lt *LabelTranslator) withAliases(prof lower.Profile) lower.Profile {
 	return prof
 }
 
+// withStoredSpellings makes a label filter on an underscore name read every spelling the stored field can have: only
+// under -label-style=underscores, where answers name a stored dotted field by its sanitized name.
+func (lt *LabelTranslator) withStoredSpellings(prof lower.Profile) lower.Profile {
+	prof.StoredSpellings = lt != nil && lt.style == LabelStyleUnderscores
+	return prof
+}
+
 // answerName is the name answers carry for the field a mapped label name reads.
 func (lt *LabelTranslator) answerName(label string) (string, bool) {
 	if !lt.listsAliases() {

@@ -70,6 +70,10 @@ type heavyQueryQueueFullError struct {
 	maxConcurrent int
 	queueWait     time.Duration
 	adaptive      string // the adaptive limiter's state, when one closed the door
+	// failedFast is a request whose remaining time was shorter than its queue wait (clientLeft): it took no place
+	// in the queue (admitBackendRequest).
+	failedFast bool
+	clientLeft time.Duration
 }
 
 func (e *heavyQueryQueueFullError) Error() string {
@@ -80,6 +84,10 @@ func (e *heavyQueryQueueFullError) Error() string {
 	bound := fmt.Sprintf("%s=%d per replica", flag, e.maxConcurrent)
 	if e.adaptive != "" {
 		bound = fmt.Sprintf("at most %s=%d per replica (%s)", flag, e.maxConcurrent, e.adaptive)
+	}
+	if e.failedFast {
+		return fmt.Sprintf("%s are limited to %s, every slot was busy, and this request had %s left, less than -backend-heavy-query-queue-wait=%s, so it did not wait for one; retry later, narrow the time range, or raise these limits",
+			work, bound, e.clientLeft.Round(time.Millisecond), e.queueWait)
 	}
 	return fmt.Sprintf("%s are limited to %s and this query waited -backend-heavy-query-queue-wait=%s; retry later, narrow the time range, or raise these limits",
 		work, bound, e.queueWait)
@@ -310,6 +318,25 @@ func isBackgroundInventory(ctx context.Context) bool {
 	return ctx.Value(backgroundInventoryKey{}) != nil
 }
 
+// proxyOwnWorkKey marks the context of work the proxy does for itself, detached from the request that started it
+// (a refresh, a warm-up): its calls count as origin="background" even while that request's telemetry is still in
+// the context.
+type proxyOwnWorkKey struct{}
+
+func withProxyOwnWork(ctx context.Context) context.Context {
+	return context.WithValue(ctx, proxyOwnWorkKey{}, true)
+}
+
+// upstreamOrigin is the origin of a VictoriaLogs call for loki_vl_proxy_upstream_failures_by_origin_total:
+// "background" for the proxy's own work (marked, a background inventory scan, or a context with no request's
+// telemetry), "client" for a call made for a client request.
+func upstreamOrigin(ctx context.Context) string {
+	if ctx.Value(proxyOwnWorkKey{}) != nil || isBackgroundInventory(ctx) || getRequestTelemetry(ctx) == nil {
+		return "background"
+	}
+	return "client"
+}
+
 // splitStreamListingKey marks the capped streams listing that decides a presence scan's split
 // (presenceSplitFewStreams).
 type splitStreamListingKey struct{}
@@ -498,6 +525,17 @@ func (p *Proxy) admitBackendRequest(ctx context.Context, path string, params url
 	if rejected != nil {
 		return nil, rejected
 	}
+	// The heavy lane fails fast: a request whose remaining time ends before its queue wait would only wait to be
+	// cancelled, so it takes a slot that is free now or is answered Loki's 429 at once (issue #2071).
+	// Only the client's own deadline counts: a deadline the proxy set for part of the work (a probe's grace, a
+	// fallback's budget) or detached work's own keeps its wait.
+	failFast, clientLeft := false, time.Duration(0)
+	if limiter != nil {
+		failFast, clientLeft = rt.failsFast(ctx, waitStart, deadline)
+	}
+	if failFast {
+		deadline = waitStart
+	}
 	var (
 		release func()
 		token   *scanToken
@@ -522,18 +560,7 @@ func (p *Proxy) admitBackendRequest(ctx context.Context, path string, params url
 			}
 		}
 	}
-	outcome, queueOutcome := "admitted", metrics.HeavyQueueAdmitted
-	switch {
-	case err == nil:
-	case isHeavyQueryQueueFull(err) && isBackgroundInventory(ctx):
-		// No client was refused: the background refresh is retried on its
-		// next schedule.
-		outcome, queueOutcome = "skipped", metrics.HeavyQueueSkipped
-	case isHeavyQueryQueueFull(err):
-		outcome, queueOutcome = "rejected", metrics.HeavyQueueRejected
-	default:
-		outcome, queueOutcome = "canceled", metrics.HeavyQueueCanceled
-	}
+	outcome, queueOutcome, err := admissionOutcome(ctx, err, failFast, clientLeft)
 	waited := time.Since(waitStart)
 	p.observeInternalOperation(ctx, operation, outcome, waited)
 	if limiter != nil {
@@ -543,7 +570,8 @@ func (p *Proxy) admitBackendRequest(ctx context.Context, path string, params url
 	if err != nil {
 		if isHeavyQueryQueueFull(err) && !isBackgroundInventory(ctx) {
 			// A background listing that found no slot was skipped, not refused to the client: the request's own
-			// calls after it still queue for theirs.
+			// calls after it still queue for theirs. A fail fast answer is the client's deadline, not a full queue:
+			// the request's next heavy call decides for itself.
 			if rt != nil {
 				rt.mu.Lock()
 				rt.heavyAdmissionRejected = err
@@ -554,6 +582,45 @@ func (p *Proxy) admitBackendRequest(ctx context.Context, path string, params url
 	}
 	return &backendAdmission{release: release, scan: token}, nil
 }
+
+// failsFast reports a heavy call whose client's own deadline ends before its admission deadline, and the time the
+// client has left: it takes a slot that is free now or is answered at once (admitBackendRequest).
+func (rt *requestTelemetry) failsFast(ctx context.Context, waitStart, deadline time.Time) (bool, time.Duration) {
+	end, ok := rt.clientDeadlineOf(ctx)
+	if !ok || !end.Before(deadline) {
+		return false, 0
+	}
+	return true, max(end.Sub(waitStart), 0)
+}
+
+// admissionOutcome names how an admission ended, for the internal operation and the queue wait histogram, and returns
+// the admission's error. A fail fast rejection is answered as the client's deadline (heavyQueueClientDeadline).
+func admissionOutcome(ctx context.Context, err error, failFast bool, clientLeft time.Duration) (string, metrics.HeavyQueueOutcome, error) {
+	switch {
+	case err == nil:
+		return "admitted", metrics.HeavyQueueAdmitted, nil
+	case isHeavyQueryQueueFull(err) && isBackgroundInventory(ctx):
+		// No client was refused: the background refresh is retried on its
+		// next schedule.
+		return "skipped", metrics.HeavyQueueSkipped, err
+	case isHeavyQueryQueueFull(err):
+		if cause, ok := asType[*heavyQueryQueueFullError](err); ok && failFast {
+			cause.failedFast, cause.clientLeft = true, clientLeft
+			return "rejected_client_deadline", metrics.HeavyQueueFailedFast, heavyQueueClientDeadline(cause)
+		}
+		return "rejected", metrics.HeavyQueueRejected, err
+	default:
+		// The caller's context ended while the call waited for its slot: the same error, marked as a wait.
+		return "canceled", metrics.HeavyQueueCanceled, &admissionWaitError{err: err}
+	}
+}
+
+// admissionWaitError is the error of a call whose context ended while it waited for a heavy-query or metadata-scan
+// slot (the cap, not VictoriaLogs, held it back). It reads and unwraps as the context's error.
+type admissionWaitError struct{ err error }
+
+func (e *admissionWaitError) Error() string { return e.err.Error() }
+func (e *admissionWaitError) Unwrap() error { return e.err }
 
 // admissionDeadline is how long an admission of the request may wait for its slot, and the request's earlier
 // rejection, which fails it fast. A request's heavy calls share the first one's deadline; its inventory bucket scans

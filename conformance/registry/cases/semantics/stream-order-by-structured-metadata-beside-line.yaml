@@ -1,0 +1,53 @@
+id: semantics/stream-order-by-structured-metadata-beside-line
+title: Streams that differ by structured metadata beside a JSON line are listed in Loki's order, the ingest-time detected_level included (fixed, the recorded Loki answer lacked it)
+pending: true
+proves:
+  - loki_api_v1_query_range
+consumer: explore
+why: |
+  Found by the Loki oracle of semantics/stored-level-hidden-beside-json-level-key (2026-12-10, Loki 3.7.10,
+  VictoriaLogs v1.49.0 and v1.54.0): `{app="recd"}` over rows that each carry an item_id of their own lists, on the
+  proxy, the streams of one level together (info streams, then warn streams); Loki lists them by label text
+  (`item_id` before `level`). The categorized answer keys its streams without the metadata and equals Loki. The order
+  is decided where the answer groups entries into streams, outside the plan.
+
+  Closed 2026-12-11: no proxy difference. Loki adds detected_level to every entry at ingest as structured metadata,
+  read from a structured metadata level or the JSON line's level key (the sm/level/* and json/key-level/* rows of
+  internal/proxy/testdata/detected_level_golden_loki.json, recorded from a real Loki). Without categorize-labels it is
+  part of every stream's label text, and it sorts before item_id: Loki lists the info streams, then the warn streams,
+  as the proxy does. The engine oracle has no ingest step, so the recorded Loki answer ordered streams without it. The
+  rows of TestStoredLevelBesideJSONLevelKeyMatchesLoki now carry detected_level on Loki's side (recorded again with
+  LVP_RUN_ORACLES=1); the recd-streams rows (plain, categorized, limit 5 forward) equal Loki on VictoriaLogs v1.49.0
+  and v1.54.0 with no code change.
+  The request below is a representative query of the plan corpus; the differing queries are in the recorded test.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: '{app="x"} | json'
+    start: now-15m
+    end: now
+    limit: "100"
+  headers:
+    X-Scope-OrgID: "0"
+  verify:
+    blocked_by: fixture
+    reason: "the rows need a level or an attribute stored beside a JSON line; the recorded Loki oracle holds them"
+compare:
+  mode: exact
+  fields: [status, lines]
+  expect: |
+    Streams in the order of their label text.
+gap:
+  status: fixed
+  fixed_by: "(this pull request)"
+  note: 'the recorded Loki answer was corrected (ingest-time detected_level); the proxy answer did not change'
+  impact: explore-visible
+  effort: M
+  area: 'internal/proxy/stream_processing.go stream grouping'
+  loki: 'streams ordered by the text of their labels, detected_level included'
+  proxy: 'streams ordered by the text of their labels, detected_level included'
+  planned_test: 'TestStoredLevelBesideJSONLevelKeyMatchesLoki'
+  clusters: []
+  visual: none
+  visual_reason: 'found by the recorded oracle; no stack fixture holds the rows'

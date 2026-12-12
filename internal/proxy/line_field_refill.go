@@ -26,15 +26,38 @@ const (
 	DefaultLabelFilterRefillMaxPages = 8
 )
 
+// refillFirstPages is how many pages of the -label-filter-refill-max-pages
+// budget the first read of a log query whose level filter may drop rows
+// whose stored level the answer hides (filtersHiddenStoredLevel) takes up
+// front: one page plus two refill pages, so a window where at least one
+// matched row in three is kept fills its limit with one VictoriaLogs call.
+const refillFirstPages = 3
+
 // vlRowFetch posts one VictoriaLogs log query with the given parameters.
 type vlRowFetch func(ctx context.Context, params url.Values) (*http.Response, error)
+
+// refillFirstPageLimit is the row limit of the first VictoriaLogs read of a
+// log query whose level filter may drop rows whose stored level the answer
+// hides (filtersHiddenStoredLevel, refillLineFieldRows): limit
+// rows and up to refillFirstPages-1 of the refill pages
+// -label-filter-refill-max-pages allows, so the read stays inside the
+// documented (1 + N) x limit rows. refillLineFieldRows counts the pages it
+// took from the budget.
+func (p *Proxy) refillFirstPageLimit(limit int) int {
+	if limit <= 0 {
+		return limit
+	}
+	return limit * (1 + min(p.labelFilterRefillMaxPages, refillFirstPages-1))
+}
 
 // refillLineFieldRows reads a VictoriaLogs NDJSON log response (first) for
 // params, drops the rows a Loki label filter would not match
 // (lineFieldExposure.dropsRow) and, while the limit is not filled and the
 // page was full, reads the next page: rows older than the oldest row read
 // (backward) or newer than the newest (forward), up to
-// -label-filter-refill-max-pages more requests. It returns the kept rows as an NDJSON body in response
+// -label-filter-refill-max-pages more requests. The first read asked for the
+// limit of params (refillFirstPageLimit); the refill pages it read up front
+// count against that budget. It returns the kept rows as an NDJSON body in response
 // order. levelAsLabel mirrors the classification: the stored level field is
 // a stream label of the response unless levels go to structured metadata.
 func (p *Proxy) refillLineFieldRows(ctx context.Context, first io.Reader, params url.Values, limit int, forward bool, exposure *lineFieldExposure, levelAsLabel bool, fetch vlRowFetch) ([]byte, error) {
@@ -46,7 +69,10 @@ func (p *Proxy) refillLineFieldRows(ctx context.Context, first io.Reader, params
 	)
 	page := first
 	pageLimit := limit
-	for round := 0; ; round++ {
+	if n, err := strconv.Atoi(params.Get("limit")); err == nil && limit > 0 && n > limit {
+		pageLimit = n
+	}
+	for round := (pageLimit - 1) / max(limit, 1); ; round++ {
 		read, fresh, oldest, newest, newSeen, err := p.filterLineFieldPage(page, seen, boundary, limit-kept, exposure, levelAsLabel, &out)
 		if err != nil {
 			return nil, err
@@ -96,6 +122,20 @@ func (p *Proxy) refillLineFieldRows(ctx context.Context, first io.Reader, params
 		}
 		page = bytes.NewReader(body)
 	}
+}
+
+// filledLineFieldPage ends filterLineFieldPage once the limit is filled:
+// refillLineFieldRows reads no further page, so the rest of an over-fetched
+// page (refillFirstPageLimit) is read without decoding. A counting reader
+// still sees every row and the connection is reused.
+func filledLineFieldPage(page io.Reader, read, kept, badRows int, oldest, newest time.Time) (int, int, time.Time, time.Time, map[string]struct{}, error) {
+	if badRows > 0 {
+		return 0, 0, time.Time{}, time.Time{}, nil, errVLBodyNotJSON
+	}
+	if _, err := io.Copy(io.Discard, page); err != nil {
+		return 0, 0, time.Time{}, time.Time{}, nil, err
+	}
+	return read, kept, oldest, newest, nil, nil
 }
 
 // vlNanoTimeLayout writes a VictoriaLogs time bound with all nine
@@ -155,7 +195,9 @@ func (p *Proxy) filterLineFieldPage(page io.Reader, seen map[string]struct{}, bo
 		}
 		if !isVLMissingMsgBytes(stored, p.defaultMsgValue()) {
 			stream := parseStreamLabels(string(value.GetStringBytes("_stream")))
-			if level := value.GetStringBytes("level"); levelAsLabel && len(bytes.TrimSpace(level)) > 0 {
+			// The stored level is a label of the answer unless the classification hides it (the same rule as
+			// visibleStoredLevelFJ): a hidden level matches no filter here either, so the page is refilled.
+			if level := value.GetStringBytes("level"); levelAsLabel && len(bytes.TrimSpace(level)) > 0 && !exposure.hidesStoredLineLevelFJ(value, stream) {
 				// parseStreamLabels shares its map; copy before adding level.
 				withLevel := maps.Clone(stream)
 				if withLevel == nil {
@@ -164,7 +206,13 @@ func (p *Proxy) filterLineFieldPage(page io.Reader, seen map[string]struct{}, bo
 				withLevel["level"] = string(level)
 				stream = withLevel
 			}
-			row := lineRow{line: stored, keys: jsonLineKeys(stored), stream: stream}
+			var keys map[string]bool
+			if obj, oerr := value.Object(); oerr == nil {
+				keys = exposure.rowLineKeysFJ(stored, obj, stream)
+			} else {
+				keys = jsonLineKeys(stored)
+			}
+			row := lineRow{line: stored, keys: keys, stream: stream}
 			drop = exposure.dropsRow(&row)
 		}
 		vlFJParserPool.Put(parser)
@@ -174,6 +222,9 @@ func (p *Proxy) filterLineFieldPage(page io.Reader, seen map[string]struct{}, bo
 		out.Write(line)
 		out.WriteByte('\n')
 		kept++
+		if kept >= want {
+			return filledLineFieldPage(page, read, kept, badRows, oldest, newest)
+		}
 	}
 	if err = scanner.Err(); err != nil {
 		return 0, 0, time.Time{}, time.Time{}, nil, err

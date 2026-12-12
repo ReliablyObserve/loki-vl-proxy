@@ -66,7 +66,7 @@ Semantics, severity, identity and data-quality behaviour the proxy must reproduc
 | Track | Item | Cases named | Wired | State |
 |---|---|---:|---:|---|
 | architecture | `architecture-syntax-package-layering` — The LogQL and LogsQL syntax packages depend on nothing but the standard library | 3 | 110 | unknown |
-| limits | `backend-admission-and-heavy-query-queueing` — Heavy backend work is admitted, queued, then refused like Loki's scheduler | 15 | 9 | proven |
+| limits | `backend-admission-and-heavy-query-queueing` — Heavy backend work is admitted, queued, then refused like Loki's scheduler | 15 | 10 | proven |
 | resource_control | `backend-deadlines-and-cancellation` — Work the client has given up on stops in the backend too | 17 | 11 | proven |
 | semantics | `backend-url-path-prefix` — A backend URL with a path keeps that path on every request the proxy sends | 6 | 1 | unknown |
 | semantics | `backend-version-source` — The operator can name where the VictoriaLogs release comes from, and the probes check it | 3 | 2 | unknown |
@@ -174,6 +174,7 @@ newest weekly run did not re-measure (listed apart in performance.md).
 | `semantics/json-filter-pushdown-translated-label` | 2 | 6.43s (A explore volume, 2 filters, drop, 24h) | 4.76s | 0.02s | 0.08s | — |
 | `semantics/json-filter-pushdown-underscore-label` | 3 | 6.43s (A explore volume, 2 filters, drop, 24h) | 4.76s | 0.02s | 0.08s | — |
 | `semantics/otel-name-label-filter-after-parser` | 3 | 6.43s (A explore volume, 2 filters, drop, 24h) | 4.76s | 0.02s | 0.08s | — |
+| `quality/mixed-explicit-order-guard-cost` | 3 | 2.68s (explicit JSON then logfmt grouped count, 24h) | 1.03s | 0.01s | 0.03s | — |
 | `semantics/two-parsers-keep-one` | 5 | 2.68s (explicit JSON then logfmt grouped count, 24h) | 1.03s | 0.01s | 0.03s | — |
 | `drilldown/patterns-full-range-counts` | 2 | 1.25s (DP2 patterns of an environment, 1h) | 0.26s | 0.10s | 0.29s | — |
 | `drilldown/patterns-one-series-per-level` | 2 | 1.25s (DP2 patterns of an environment, 1h) | 0.26s | 0.10s | 0.29s | — |

@@ -181,7 +181,8 @@ class RuntimeProofTest(unittest.TestCase):
     def test_loki_rejection_the_builds_do_not_answer_is_reported_as_the_difference(self):
         """NG5 as a pull request's run recorded it: Loki rejects the query (400, a pipeline error) on every run and
         both builds answer 200. Loki's rejection is its answer, so the proof reports the difference itself, not a
-        missing Loki sample, an invalid source and a missing history; the cell still fails."""
+        missing Loki sample, an invalid source and a missing history. The base recorded the same difference, so the
+        cell is a base difference; with the base answering like Loki the cell fails on the difference."""
         from copy import deepcopy
         with open(self.REPLAY) as source:
             fixture = json.load(source)
@@ -199,7 +200,15 @@ class RuntimeProofTest(unittest.TestCase):
         self.assertEqual({t: v for t, v in got.items() if t != "loki"}, {t: v for t, v in recorded.items() if t != "loki"})
         proof = case["original_window_correctness"]["proof"]
         self.assertEqual((got["loki"]["complete"], got["loki"]["measured"], got["loki"]["end"]), (True, 4, proof["end"]))
+        two = dict(meta, base="a" * 40, head="b" * 40)
+        self.assertEqual(pr_smoke.original_window_problems(case["original_window_correctness"], shape, "1h", got["loki"], two), [])
+        # One build measured twice (no two revisions) has no base to share a difference with.
         self.assertEqual(pr_smoke.original_window_problems(case["original_window_correctness"], shape, "1h", got["loki"], meta),
+                         ["original-window answer differs or reference incomplete"])
+        # The same window where only the PR differs from Loki: the base answered like Loki.
+        pr_only = deepcopy(case["original_window_correctness"])
+        pr_only["proof"]["targets"]["base"].update(facets=[], parity_vs_reference="same")
+        self.assertEqual(pr_smoke.original_window_problems(pr_only, shape, "1h", got["loki"], two),
                          ["original-window answer differs or reference incomplete"])
         # A rejection that is not the same on every run, or not a rejection, is still no sample of Loki's answer.
         loki_runs = lambda rows: [r for r in rows if r["target"] == "loki"]
@@ -226,6 +235,16 @@ class RuntimeProofTest(unittest.TestCase):
         summaries = [dict(set="numeric-filter-guard", baseline="base", candidate="pr", reference="loki", rows=[deepcopy(row)],
                           revision=revisions, profile=p) for p in pr_smoke.EXECUTION]
         meta.update(revisions)
+        tracked = mock.patch.object(pr_smoke, "known_base_differences",
+                                    return_value={f"numeric-filter-guard/{name}": {"cause": "a cause", "issue": 1, "case": None}})
+        tracked.start()
+        self.addCleanup(tracked.stop)
+        self.assertEqual(pr_smoke.runtime_api_problems(summaries, sel, meta), [])
+        self.assertEqual([(d["profile"], d["shape"], d["phase"]) for d in pr_smoke.base_differences(summaries, meta)],
+                         [(p, name, "matrix") for p in pr_smoke.EXECUTION])
+        for summary in summaries:
+            summary["rows"][0]["original_window_correctness"] = {"matrix": deepcopy(pr_only)}
+        self.assertEqual(pr_smoke.base_differences(summaries, meta), [])
         problems = pr_smoke.runtime_api_problems(summaries, sel, meta)
         self.assertEqual(sorted({p.split(") ", 1)[1] for p in problems}), ["matrix original-window answer differs or reference incomplete"])
         self.assertEqual(len(problems), len(pr_smoke.EXECUTION))
@@ -235,6 +254,111 @@ class RuntimeProofTest(unittest.TestCase):
         problems = pr_smoke.runtime_api_problems(summaries, sel, meta)
         self.assertTrue(any("loki incomplete matrix request samples" in p for p in problems), problems)
         self.assertTrue(any("invalid original-window source" in p for p in problems), problems)
+
+    def test_difference_the_base_has_too_is_reported_as_the_base_difference(self):
+        """A row that differs from Loki exactly as the base does is a base difference, not a failure of the PR. A
+        row that differs only on the PR, whose facets on the base are any other, whose measured answer differs from
+        the base's, or whose Loki reference is incomplete (on both builds alike) still fails."""
+        from copy import deepcopy
+        import argparse
+        with open(self.REPLAY) as source:
+            fixture = json.load(source)
+        case, meta = fixture["ng5"], dict(fixture["meta"])
+        by_target = {}
+        for r in deepcopy(case["rows"]):
+            by_target.setdefault(r["target"], []).append(r)
+        got = pr_smoke.report.request_samples(by_target, meta["runs"], "loki", "pr", 0.01)
+        name = case["shape"]
+        sel = {"sets": {"numeric-filter-guard": [name]},
+               "runtime_proof": {"required": True, "cells": {f"numeric-filter-guard/{name}": ["1h"]}}}
+        revisions = {"base": "a" * 40, "head": "b" * 40}
+        meta.update(revisions)
+        row = dict(deepcopy(case["summary_row"]), shape=name, range="1h", runtime_samples={"matrix": got},
+                   original_window_correctness={"matrix": case["original_window_correctness"]})
+        def summaries(change=None):
+            out = [dict(set="numeric-filter-guard", baseline="base", candidate="pr", reference="loki", rows=[deepcopy(row)],
+                        revision=revisions, profile=p) for p in pr_smoke.EXECUTION]
+            for summary in out:
+                if change:
+                    change(summary["rows"][0], summary["rows"][0]["original_window_correctness"]["matrix"]["proof"])
+            return out
+        differs = "original-window answer differs"
+        # A row the base differs on too fails until an issue names its cause (bench/ab/base-differences.json).
+        same = summaries()
+        unlisted = "on the base too, with no issue in bench/ab/base-differences.json"
+        for known in ({}, {f"numeric-filter-guard/{name}": {"cause": "a cause", "issue": None, "case": None}}):
+            with mock.patch.object(pr_smoke, "known_base_differences", return_value=known):
+                problems = pr_smoke.runtime_api_problems(same, sel, meta)
+                self.assertEqual(len(problems), len(pr_smoke.EXECUTION), problems)
+                self.assertTrue(all(unlisted in p for p in problems), problems)
+                self.assertEqual(pr_smoke.base_differences(same, meta, problems), [])
+        # Tracked by an issue: no problem, one base difference per profile with the PR's facets and the entry.
+        tracked = mock.patch.object(pr_smoke, "known_base_differences", return_value={
+            f"numeric-filter-guard/{name}": {"cause": "a cause", "issue": 1234, "case": "quality/x"}})
+        tracked.start()
+        self.addCleanup(tracked.stop)
+        self.assertEqual(pr_smoke.runtime_api_problems(same, sel, meta), [])
+        found = pr_smoke.base_differences(same, meta)
+        self.assertEqual(len(found), len(pr_smoke.EXECUTION))
+        self.assertEqual(found[0]["facets"], case["original_window_correctness"]["proof"]["targets"]["pr"]["facets"])
+        self.assertEqual({(d["cause"], d["issue"], d["case"]) for d in found}, {("a cause", 1234, "quality/x")})
+        # No base difference on a run that measured one build twice, nor on a row listed with a problem.
+        for other in (dict(meta, head=meta["base"]), dict(meta, same_build=True)):
+            self.assertEqual(pr_smoke.base_differences(same, other), [])
+            failed = [p for p in pr_smoke.runtime_api_problems(same, sel, other) if "answer differs or reference incomplete" in p]
+            self.assertEqual(len(failed), len(pr_smoke.EXECUTION))
+        key = ("aligned", "numeric-filter-guard", name, "1h")
+        self.assertEqual(len(pr_smoke.base_differences(same, meta, [f"runtime API proof: {key} pr missing p50"])),
+                         len(pr_smoke.EXECUTION) - 1)
+        args = argparse.Namespace(baseline_candidate="", profiles="auto")
+        with mock.patch.object(pr_smoke.comment, "render", return_value=("### A/B\n", {"failed": False, "exit": 0})):
+            text, verdict = pr_smoke.render_run(args, same, sel, meta, None, None, revisions["base"], problems=[])
+        self.assertEqual((verdict["exit"], verdict["runtime_proof"]["complete"]), (0, True))
+        self.assertEqual(verdict["runtime_base_differences"], found)
+        self.assertIn(f"#### Differs from Loki on the base too ({len(found)}, not this PR's)", text)
+        self.assertIn("#1234, quality/x \\(a cause\\)", text)
+        def pr_only(row, proof):
+            proof["targets"]["base"].update(facets=[], parity_vs_reference="same")
+        def facet_changed(row, proof):
+            facets = deepcopy(proof["targets"]["pr"]["facets"])
+            facets[0]["example"] = facets[0].get("example", "") + " (another series)"
+            proof["targets"]["base"].update(facets=facets)
+        def measured_differs(row, proof):
+            row["parity_vs_baseline"] = "differs"
+        def reference_incomplete(row, proof):
+            proof["reference"]["complete"] = False
+        def reference_skipped(row, proof):  # a well-formed reference Loki skipped: the measured one is that read
+            for ref in ("reference", "measured_reference"):
+                proof[ref]["reference_skip"] = "cache"
+        for mutation, change, problem in (("PR-only difference", pr_only, differs),
+                                          ("facets differ on the base", facet_changed, differs),
+                                          ("measured PR differs from the base", measured_differs, "differs from the base's"),
+                                          ("reference incomplete on both builds", reference_incomplete, "invalid original-window reference"),
+                                          ("reference skipped on both builds", reference_skipped, "differs or reference incomplete")):
+            with self.subTest(mutation=mutation):
+                changed = summaries(change)
+                problems = pr_smoke.runtime_api_problems(changed, sel, meta)
+                self.assertEqual(len(problems), len(pr_smoke.EXECUTION), problems)
+                self.assertTrue(all(problem in p for p in problems), problems)
+                self.assertEqual(pr_smoke.base_differences(changed, meta, problems), [])
+
+    def test_base_differences_file_names_shapes_issues_and_open_cases(self):
+        """Every entry of bench/ab/base-differences.json names a shape of shapes.json, the issue that tracks its
+        cause and a registry case that holds the difference open."""
+        spec = pr_smoke.selection.load_shapes()
+        known = pr_smoke.known_base_differences()
+        self.assertTrue(known)
+        root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "conformance", "registry", "cases")
+        for key, entry in known.items():
+            with self.subTest(row=key):
+                set_name, shape = key.split("/", 1)
+                self.assertIn(shape, {sh["name"] for sh in spec["sets"][set_name]["shapes"]})
+                self.assertEqual(set(entry), {"cause", "issue", "case"})
+                self.assertTrue(isinstance(entry["issue"], int) and entry["issue"] > 0 and entry["cause"])
+                with open(os.path.join(root, entry["case"] + ".yaml")) as f:
+                    text = f.read()
+                self.assertIn("status: open", text)
+                self.assertIn(f"/issues/{entry['issue']}", text)
 
     def test_short_window_loki_timeout_is_stitched_at_quarter_hours(self):
         """B2 at 1h as a pull request's run recorded it: Loki's whole request timed out, and a 1h window had no

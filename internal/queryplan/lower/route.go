@@ -263,6 +263,11 @@ func RouteQuery(p *queryplan.Plan, prof Profile, req RouteRequest) (QueryRoute, 
 	if err := binOpShape(b); err != nil {
 		return out, err
 	}
+	// An operand holding the bytes of a marker of the binary text is one the lowering leaves to the translator
+	// (binOp): the rule keeps that delegation.
+	if holdsBinaryMarker(b.L) || holdsBinaryMarker(b.R) {
+		return out, errBinMarkerText
+	}
 	if err := translatorShape(b); err != nil {
 		return out, err
 	}

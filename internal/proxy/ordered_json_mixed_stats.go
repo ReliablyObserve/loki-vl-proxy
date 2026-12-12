@@ -159,8 +159,27 @@ func (p *Proxy) collectMixedStatsWithClass(ctx context.Context, plan *orderedJSO
 		p.mixedCertificates.drop(memoKey)
 		return p.scanOrderedMixedJSONStats(ctx, plan, base, class, key, fetchStart, start, end, step, bucket)
 	}
-	if names, listed := p.mixedClassWindowFieldNames(ctx, base, fetchStart, end, bucket); listed {
-		certified, ok := p.mixedClassCertificate(ctx, class, base, names, fetchStart, end, bucket)
+	// The explicit order's object message guards need the window's message and stream lengths (mixedClassCertificate):
+	// they are read beside the listing, so they add no step before the scan.
+	var early <-chan mixedClassLengths
+	if class.explicit {
+		ch := make(chan mixedClassLengths, 1)
+		early = ch
+		go func() {
+			lengths, ok := p.mixedClassWindowFieldLengths(ctx, base, nil, fetchStart, end, bucket)
+			if !ok {
+				lengths = nil
+			}
+			ch <- lengths
+		}()
+	}
+	names, listed := p.mixedClassWindowFieldNames(ctx, base, fetchStart, end, bucket)
+	var messageLengths mixedClassLengths
+	if early != nil {
+		messageLengths = <-early
+	}
+	if listed {
+		certified, ok := p.mixedClassCertificate(ctx, class, base, names, messageLengths, fetchStart, end, bucket)
 		if !ok || !mixedClassQueriesFit(base, certified, key) {
 			// The listing did settle that these names do not certify: remember it, so the next request goes
 			// straight to the class instead of listing and measuring again.
@@ -287,18 +306,51 @@ func (p *Proxy) mixedClassListing(ctx context.Context, path string, params url.V
 // call), otherwise with the window's measured maximum lengths, which let a window with many stored fields, a long
 // message or a long stream descriptor be certified too. It reports false when neither fits or the measurement is
 // unavailable, and the request stays on the class itself.
-func (p *Proxy) mixedClassCertificate(ctx context.Context, class *mixedJSONRowClass, base string, names []string, from, to time.Time, bucket time.Duration) (*mixedJSONRowClass, bool) {
-	if certified, ok := class.certified(names); ok {
-		return certified, true
+//
+// The explicit order's object message guards cost VictoriaLogs about half of what the printable-ASCII grammar does,
+// but under the fixed message bound they do not fit the packed-envelope budget. messageLengths, the window's
+// measured message and stream lengths (read beside the listing for the explicit order, nil otherwise), bound those
+// two where the other fields take the fixed bounds, so a window the fixed bounds certify takes no measurement in
+// series before the scan either way. The outcome is counted by message guard (mixed_class_certificate).
+func (p *Proxy) mixedClassCertificate(ctx context.Context, class *mixedJSONRowClass, base string, names []string, messageLengths mixedClassLengths, from, to time.Time, bucket time.Duration) (*mixedJSONRowClass, bool) {
+	fixed, ok := class.certified(names)
+	if ok && (!class.explicit || fixed.objectMessage) {
+		return p.observedMixedCertificate(ctx, fixed)
 	}
 	if !mixedClassFieldNamesClean(class.label, names) {
 		return nil, false
 	}
-	lengths, measured := p.mixedClassWindowFieldLengths(ctx, base, names, from, to, bucket)
-	if !measured {
-		return nil, false
+	if fixed != nil && messageLengths != nil {
+		lengths := mixedClassLengths{"_msg": messageLengths["_msg"], "_stream": messageLengths["_stream"]}
+		for _, name := range names {
+			if _, builtin := mixedCertBuiltin[name]; !builtin {
+				lengths[name] = mixedCertOtherValueMax
+			}
+		}
+		if certified, ok := class.certifiedFor(names, lengths); ok && certified.objectMessage {
+			return p.observedMixedCertificate(ctx, certified)
+		}
 	}
-	return class.certifiedFor(names, lengths)
+	if fixed != nil {
+		// No measurement in series: the fixed bounds certify the window with the grammar.
+		return p.observedMixedCertificate(ctx, fixed)
+	}
+	if lengths, measured := p.mixedClassWindowFieldLengths(ctx, base, names, from, to, bucket); measured {
+		if certified, ok := class.certifiedFor(names, lengths); ok {
+			return p.observedMixedCertificate(ctx, certified)
+		}
+	}
+	return nil, false
+}
+
+// observedMixedCertificate counts a derived certificate by the guard its message is held to.
+func (p *Proxy) observedMixedCertificate(ctx context.Context, certified *mixedJSONRowClass) (*mixedJSONRowClass, bool) {
+	outcome := "certified_ascii_message"
+	if certified.objectMessage {
+		outcome = "certified_object_message"
+	}
+	p.observeInternalOperation(ctx, "mixed_class_certificate", outcome, 0)
+	return certified, true
 }
 
 // mixedClassWindowFieldLengths measures the longest value of the message, the stream descriptor and every other

@@ -399,7 +399,7 @@ func (p *Proxy) proxyLogQueryWindowed(w http.ResponseWriter, r *http.Request, lo
 				p.metrics.RecordQueryRangeWindowPartialResponse()
 				w.Header().Set("X-Loki-VL-Partial-Response", "true")
 				if p.queryRangeBackgroundWarm {
-					p.warmQueryRangeWindowsAsync(r.Clone(context.WithoutCancel(r.Context())), logsqlQuery, queryLimit, windows[i:], shape, categorizedLabels, emitStructuredMetadata)
+					p.warmQueryRangeWindowsAsync(r.Clone(withProxyOwnWork(context.WithoutCancel(r.Context()))), logsqlQuery, queryLimit, windows[i:], shape, categorizedLabels, emitStructuredMetadata)
 				}
 				p.log.Warn("query_range returning partial response after retryable batch failure",
 					"error", err,
@@ -1386,6 +1386,14 @@ func (p *Proxy) readQueryRangeRows(
 	params.Set("start", strconv.FormatInt(startNs, 10))
 	params.Set("end", strconv.FormatInt(endNs, 10))
 	params.Set("limit", strconv.Itoa(limit))
+	refills := p.queryRangeRefillsRows(shape)
+	if refills && shape.exposure.filtersHiddenStoredLevel() {
+		// A level filter over rows whose stored level the answer can hide
+		// takes part of the refill budget up front (refillFirstPageLimit);
+		// rows counts every row it answered. Any other filter reads the
+		// window's limit, the limit its cache entry is read with.
+		params.Set("limit", strconv.Itoa(p.refillFirstPageLimit(limit)))
+	}
 
 	// Guard: if the circuit breaker is open, bail before spending any retry budget.
 	// All retries below use vlPostHTTP (no per-attempt CB recording) so that N retries
@@ -1414,7 +1422,7 @@ func (p *Proxy) readQueryRangeRows(
 				counted = &lineCountingReader{r: resp.Body}
 				body = counted
 			}
-			if shape.parsed && shape.exposure.filtersLineFields() && p.lokiCompatibleProfile() {
+			if refills {
 				// Rows a Loki label filter would not match are dropped
 				// before the window's limit, reading further pages to fill it.
 				filled, err := p.refillLineFieldRows(fetchCtx, body, params, limit, r.FormValue("direction") == "forward", &shape.exposure,

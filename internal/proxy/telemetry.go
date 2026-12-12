@@ -101,6 +101,10 @@ type requestTelemetry struct {
 	// heavyAdmissionDeadline bounds the total time one request spends waiting
 	// for admission slots, however many heavy calls it makes.
 	heavyAdmissionDeadline time.Time
+	// clientDeadline is the end of the client's own time for the request (its context's deadline when it arrived,
+	// narrowed by the tenant's query_timeout or a forwarding peer's budget): a heavy call that would wait past it
+	// fails fast (admitBackendRequest). Zero when the client set none.
+	clientDeadline time.Time
 	// inventoryAdmissionDeadline bounds the total time one request's inventory
 	// bucket scans wait for metadata-scan slots.
 	inventoryAdmissionDeadline time.Time
@@ -444,4 +448,30 @@ func getOrgID(ctx context.Context) string {
 		return v
 	}
 	return ""
+}
+
+// noteClientDeadline records ctx's deadline as the client's own time for the request, the earliest one noted.
+func (rt *requestTelemetry) noteClientDeadline(ctx context.Context) {
+	end, ok := ctx.Deadline()
+	if rt == nil || !ok {
+		return
+	}
+	rt.mu.Lock()
+	if rt.clientDeadline.IsZero() || end.Before(rt.clientDeadline) {
+		rt.clientDeadline = end
+	}
+	rt.mu.Unlock()
+}
+
+// clientDeadlineOf is the client's deadline when ctx's own deadline is that one: not narrowed by a deadline the
+// proxy set for part of the work, and not replaced by detached work's own.
+func (rt *requestTelemetry) clientDeadlineOf(ctx context.Context) (time.Time, bool) {
+	end, ok := ctx.Deadline()
+	if rt == nil || !ok {
+		return time.Time{}, false
+	}
+	rt.mu.Lock()
+	client := rt.clientDeadline
+	rt.mu.Unlock()
+	return client, !client.IsZero() && end.Equal(client)
 }

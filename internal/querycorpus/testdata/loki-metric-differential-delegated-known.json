@@ -209,13 +209,6 @@
     "delegation": "RangeAgg route pipeline",
     "q": "bytes_over_time({app=~\"bare-.*\"} | logfmt [1m])"
   },
-  "q-136fb9a18bfd": {
-    "classes": {
-      "answers status 500 where Loki answers 200": "the proxy answers 500 where Loki answers"
-    },
-    "delegation": "BinOp route mixed offsets",
-    "q": "rate({app=\"a\"}[5m] offset 1h) + rate({app=\"b\"}[5m] offset 2h)"
-  },
   "q-1431c980c6b7": {
     "classes": {
       "misses a series Loki has": "a series Loki returns is missing"
@@ -494,13 +487,6 @@
     },
     "delegation": "VectorAgg route evaluated level",
     "q": "stddev(bytes_over_time({env=\"production\"} | logfmt [5m])) by (route)"
-  },
-  "q-2e572aca9449": {
-    "classes": {
-      "answers status 500 where Loki answers 200": "the proxy answers 500 where Loki answers"
-    },
-    "delegation": "BinOp route mixed offsets",
-    "q": "count_over_time({app=\"a\"}[5m] offset 1h) + count_over_time({app=\"b\"}[5m] offset 2h)"
   },
   "q-2f45785c4344": {
     "classes": {
@@ -2407,13 +2393,6 @@
     },
     "delegation": "VectorAgg route unwrap rate",
     "q": "sum without (pod) (rate({service_name=\"payment-service\"} | logfmt amount | unwrap amount [5m]))"
-  },
-  "q-e34ef1e90c30": {
-    "classes": {
-      "answers status 500 where Loki answers 200": "the proxy answers 500 where Loki answers"
-    },
-    "delegation": "Rank spelling",
-    "q": "sort (rate({namespace=\"prod\"}[5m]) / rate({namespace=\"prod\"}[5m] offset 1h))"
   },
   "q-e3fe16d13e23": {
     "classes": {

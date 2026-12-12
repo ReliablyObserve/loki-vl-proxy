@@ -243,6 +243,23 @@ func (p *Proxy) translatePostAggOperand(ctx context.Context, postAgg instantMetr
 	return postAggOperandText(postAgg, func(q string) (string, error) { return p.translateQueryWithContext(ctx, q) })
 }
 
+// translateRankedOperand is translatePostAggOperand for the operand parsed, followed by the live shadow of the whole
+// query (-translate-shadow-sample), which sees the operand's request as sent. An operand that holds a binary operation
+// (holdsBinaryOperand) is evaluated operand by operand by the binary route, each range vector with its own offset as
+// Loki evaluates it, so the one time shift the whole operand's translation needs (extractLogQLOffset: offsets on some
+// range vectors only, or different ones) decides nothing: its text is then empty and no request is shadowed. Any
+// other failure is the answer.
+func (p *Proxy) translateRankedOperand(ctx context.Context, originalQuery string, postAgg instantMetricPostAgg, parsedInner logqlpkg.Expr) (string, error) {
+	text, err := p.translatePostAggOperand(ctx, postAgg)
+	if _, offsets := asType[*offsetError](err); offsets && holdsBinaryOperand(parsedInner) {
+		return "", nil
+	}
+	if err == nil {
+		p.shadowProxyEvaluated(ctx, originalQuery, postAgg, text)
+	}
+	return text, err
+}
+
 // postAggOperandText is translatePostAggOperand with the translation of a query as a parameter: the text the proxy
 // sends to VictoriaLogs for the operand of postAgg (PostAggregationPhysical reads it with another translation).
 func postAggOperandText(postAgg instantMetricPostAgg, translate func(string) (string, error)) (string, error) {
@@ -634,14 +651,12 @@ func (p *Proxy) answerInstantMetricPostAggregation(w http.ResponseWriter, r *htt
 	// Parse the inner LogQL expression to drive routing via typed AST.
 	parsedInner, _ := parseLogQLExpr(r.Context(), postAgg.inner)
 
-	translatedInner, err := p.translatePostAggOperand(r.Context(), postAgg)
+	translatedInner, err := p.translateRankedOperand(r.Context(), originalQuery, postAgg, parsedInner)
 	if err != nil {
 		status := p.fail(w, r, queryRefusal(err))
 		p.metrics.RecordRequest("query", unwrapRecordedStatus(r.Context(), status), time.Since(start))
 		return
 	}
-	// The live shadow of the whole query (-translate-shadow-sample) sees the operand's request as sent.
-	p.shadowProxyEvaluated(r.Context(), originalQuery, postAgg, translatedInner)
 	translatedInner, markerOp, withoutLabels, labelReplaced := splitPostProcessing(translatedInner)
 	var replaces []physical.LabelReplace
 	if labelReplaced {
@@ -806,7 +821,8 @@ func (p *Proxy) handleRangeMetricPostAggregation(w http.ResponseWriter, r *http.
 // ranking read (rankingRelabel), applied to the answer last.
 func (p *Proxy) answerRangeMetricPostAggregation(w http.ResponseWriter, r *http.Request, start time.Time, originalQuery string, postAgg instantMetricPostAgg, relabel labelTransforms) {
 	silent := queryStepsSilent(r.Context())
-	translatedInner, err := p.translatePostAggOperand(r.Context(), postAgg)
+	parsedInner, _ := parseLogQLExpr(r.Context(), postAgg.inner)
+	translatedInner, err := p.translateRankedOperand(r.Context(), originalQuery, postAgg, parsedInner)
 	if err != nil {
 		status := p.fail(w, r, queryRefusal(err))
 		if code := unwrapRecordedStatus(r.Context(), status); !silent {
@@ -814,8 +830,6 @@ func (p *Proxy) answerRangeMetricPostAggregation(w http.ResponseWriter, r *http.
 		}
 		return
 	}
-	// The live shadow of the whole query (-translate-shadow-sample) sees the operand's request as sent.
-	p.shadowProxyEvaluated(r.Context(), originalQuery, postAgg, translatedInner)
 	translatedInner, markerOp, withoutLabels, labelReplaced := splitPostProcessing(translatedInner)
 	var replaces []physical.LabelReplace
 	if labelReplaced {
@@ -832,7 +846,6 @@ func (p *Proxy) answerRangeMetricPostAggregation(w http.ResponseWriter, r *http.
 	innerStats, innerIsStats := translator.DecodeStats(translatedInner)
 
 	r = p.withRequestScope(r)
-	parsedInner, _ := parseLogQLExpr(r.Context(), postAgg.inner)
 	binaryOperand := holdsBinaryOperand(parsedInner)
 	if binaryOperand {
 		// The operands of a binary expression fold on their own.
