@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -138,6 +139,10 @@ func TestUnwrapConversionIsConvertedInTheStatsQuery(t *testing.T) {
 	}
 }
 
+// nativeMaxText is the stats of max over time by app that a range up to the step sends, picking the row's text
+// (unwrapTextQuery), the unwrap check's flag in each stats pipe.
+const nativeMaxText = ` | stats by (app, __lvp_bad) row_max(__lvp_v, __lvp_v, __lvp_n) as __lvp_inner | unpack_json from __lvp_inner fields (__lvp_v, __lvp_n) | filter __lvp_n:* | stats by (app, __lvp_bad) max(__lvp_n) as c`
+
 // A plain unwrap's stats pipe reads only the rows that make a sample: the
 // translated query carries the gate, whichever route sends it.
 func TestUnwrapStatsQueriesCarryTheSampleGate(t *testing.T) {
@@ -147,11 +152,12 @@ func TestUnwrapStatsQueriesCarryTheSampleGate(t *testing.T) {
 	}{
 		// A filter after the unwrap drops the conversion errors: the gate drops the rejected
 		// values, and a plain one still counts the nan values apart (unwrapNaN).
-		{"native range", `sum by (app) (max_over_time({app="x"} | unwrap b | __error__="" [1m]))`, "/select/logsql/stats_query_range", unwrapCountedGateMode("b", "", false) + " | stats by (app, __lvp_bad) max(__lvp_v)"},
+		// The stats pick the row of the extreme and read its text (unwrapTextQuery).
+		{"native range", `sum by (app) (max_over_time({app="x"} | unwrap b | __error__="" [1m]))`, "/select/logsql/stats_query_range", unwrapCountedGateMode("b", "", false) + nativeMaxText},
 		{"bare parser buckets", `max_over_time({app="x"} | logfmt | unwrap b | __error__="" [2m])`, "/select/logsql/stats_query_range", unwrapCountedGateMode("b", "", false) + " | stats by (_stream, __lvp_bad) " + maxBucketStats + " " + extremeBucketUnpack + " | stats by (_stream, __lvp_bad) " + extremeBucketValue},
 		{"a duration has no nan: the plain gate", `sum by (app) (max_over_time({app="x"} | unwrap duration(b) | __error__="" [1m]))`, "/select/logsql/stats_query_range", translator.UnwrapGateFor("b", "duration") + " | stats by (app) max(__lvp_v)"},
 		// Without the error filter the gate also counts the rejected values.
-		{"native range, counted", `sum by (app) (max_over_time({app="x"} | unwrap b [1m]))`, "/select/logsql/stats_query_range", unwrapCountedGate("b", "") + " | stats by (app, __lvp_bad) max(__lvp_v)"},
+		{"native range, counted", `sum by (app) (max_over_time({app="x"} | unwrap b [1m]))`, "/select/logsql/stats_query_range", unwrapCountedGate("b", "") + nativeMaxText},
 		{"bare parser buckets, counted", `max_over_time({app="x"} | logfmt | unwrap b [2m])`, "/select/logsql/stats_query_range", unwrapCountedGate("b", "") + " | stats by (_stream, __lvp_bad) " + maxBucketStats + " " + extremeBucketUnpack + " | stats by (_stream, __lvp_bad) " + extremeBucketValue},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -419,5 +425,95 @@ func TestUnwrapDurationSecondsRoutesLikeDuration(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// The stats a range up to the step or an instant query sends for min, max, first and last over time of an unwrapped
+// label whose gate keeps the value's text pick the row with its text per group. Any other stats keep their text, a
+// min or max over the series among them (it keeps VictoriaLogs' converted value: semantics/min-max-over-time-loki-digits).
+//
+// conformance: semantics/min-max-over-time-loki-digits-stats-route
+func TestUnwrapTextQueryPicksTheRowsText(t *testing.T) {
+	plain := `job:="md" | unpack_logfmt fields (v, pod)` + translator.UnwrapGateFor("v", "")
+	duration := `job:="md" | unpack_logfmt fields (v, pod)` + translator.UnwrapGateFor("v", "duration")
+	first := ` | stats by (pod) row_min(_time, __lvp_v) as __lvp_inner | unpack_json from __lvp_inner fields (__lvp_v) | math __lvp_v as __lvp_inner`
+	series := ` | stats by (pod, __lvp_sid) `
+	pick := func(by, fn string) string {
+		return ` | stats ` + by + fn + `, __lvp_v, __lvp_n) as __lvp_inner | unpack_json from __lvp_inner fields (__lvp_v, __lvp_n) | filter __lvp_n:*`
+	}
+	text := func(by string) string { return ` | stats ` + by + `max(__lvp_n) as c` }
+	for _, tc := range []struct {
+		name, query, want, bucket string
+	}{
+		{"min by", plain + ` | stats by (pod) min(__lvp_v)`, plain + pick("by (pod) ", "row_min(__lvp_v") + text("by (pod) "), minBucketStats},
+		{"max", plain + ` | stats max(__lvp_v)`, plain + pick("", "row_max(__lvp_v") + text(""), maxBucketStats},
+		{"first by", plain + first + ` | stats by (pod) max(__lvp_inner)`, plain + pick("by (pod) ", "row_min(_time") + text("by (pod) "), ""},
+		{"last by", plain + strings.ReplaceAll(first, "row_min", "row_max") + ` | stats by (pod) max(__lvp_inner)`, plain + pick("by (pod) ", "row_max(_time") + text("by (pod) "), ""},
+		// Kept: a min or max over the series, a conversion, another function, another outer aggregation, a second
+		// stats pipe of other groups, a pipe after the stats, an empty grouping the lowering writes as `by ()`.
+		{"max by (pod) of min", plain + series + `min(__lvp_v) as __lvp_inner | math __lvp_inner as __lvp_inner | stats by (pod) max(__lvp_inner)`, "", ""},
+		{"min of last", plain + series + `row_max(_time, __lvp_v) as __lvp_inner | unpack_json from __lvp_inner fields (__lvp_v) | math __lvp_v as __lvp_inner | math __lvp_inner as __lvp_inner | stats min(__lvp_inner)`, "", ""},
+		{"duration", duration + ` | stats by (pod) min(__lvp_v)`, "", ""},
+		{"duration under max", duration + series + `min(__lvp_v) as __lvp_inner | math __lvp_inner as __lvp_inner | stats by (pod) max(__lvp_inner)`, "", ""},
+		{"sum", plain + ` | stats by (pod) sum(__lvp_v)`, "", ""},
+		{"avg of min", plain + series + `min(__lvp_v) as __lvp_inner | math __lvp_inner as __lvp_inner | stats by (pod) avg(__lvp_inner)`, "", ""},
+		{"max of min of another field", plain + series + `min(__lvp_v) as __lvp_inner | math __lvp_inner as __lvp_inner | stats by (pod) max(x)`, "", ""},
+		{"max of min, a pipe after", plain + series + `min(__lvp_v) as __lvp_inner | math __lvp_inner as __lvp_inner | stats by (pod) max(__lvp_inner) | sort by (pod)`, "", ""},
+		{"max of min, no math", plain + series + `min(__lvp_v) as __lvp_inner | stats by (pod) max(__lvp_inner)`, "", ""},
+		{"max by () of min", plain + series + `min(__lvp_v) as __lvp_inner | math __lvp_inner as __lvp_inner | stats by () max(__lvp_inner)`, "", ""},
+		{"first, other groups", plain + first + ` | stats max(__lvp_inner)`, "", ""},
+		{"min, a pipe after", plain + ` | stats by (pod) min(__lvp_v) | sort by (pod)`, "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			spec, ok := statsSpecOf(statsQueryOf(tc.query))
+			if !ok {
+				t.Fatalf("no stats spec of %q", tc.query)
+			}
+			got, bucket, ok := unwrapTextQuery(tc.query[:len(spec.BaseQuery)], tc.query[len(spec.BaseQuery):], spec)
+			if tc.want == "" {
+				if ok {
+					t.Fatalf("rewritten: %q", got)
+				}
+				return
+			}
+			if !ok || got != tc.want || bucket != tc.bucket {
+				t.Fatalf("got %v %q %q\nwant %q %q", ok, got, bucket, tc.want, tc.bucket)
+			}
+		})
+	}
+	if _, _, ok := unwrapTextQuery(`job:="md"`, "", statsCompatSpec{Func: "sum"}); ok {
+		t.Fatal("a sum rewritten")
+	}
+}
+
+// A read of picked values' text answers each value as Loki writes the number it parses: the spellings a line holds
+// (and a negative zero, which Loki reads as 0) are written again, a text that is no number and any other read are
+// left as they are.
+//
+// conformance: semantics/min-max-over-time-loki-digits-stats-route
+func TestRespellTextPickValues(t *testing.T) {
+	body := []byte(`{"status":"success","data":{"resultType":"matrix","result":[` +
+		`{"metric":{"pod":"a"},"values":[[1,"5.0"],[2,"1e3"],[3,"+5"],[4,".5"],[5,"0x1p-2"],[6,"INF"],[7,"-0"],[8,"0.42857142857142855"],[9,"1e400"],[10,"x"],[11,7]]},` +
+		`{"metric":{"pod":"b"},"value":[12,"-Infinity"]}]}}`)
+	want := `{"status":"success","data":{"resultType":"matrix","result":[` +
+		`{"metric":{"pod":"a"},"values":[[1,"5"],[2,"1000"],[3,"5"],[4,"0.5"],[5,"0.25"],[6,"+Inf"],[7,"0"],[8,"0.42857142857142855"],[9,"+Inf"],[10,"x"],[11,7]]},` +
+		`{"metric":{"pod":"b"},"value":[12,"-Inf"]}]}}`
+	if got := string(respellTextPickValues(withTextPickRead(context.Background(), ""), body)); got != want {
+		t.Fatalf("got  %s\nwant %s", got, want)
+	}
+	if got := respellTextPickValues(context.Background(), body); string(got) != string(body) {
+		t.Fatalf("a read without the pick changed: %s", got)
+	}
+	canonical := []byte(`{"data":{"result":[{"metric":{},"values":[[1,"5"],[2,"0.5"]]}]}}`)
+	if got := respellStatsValues(canonical); &got[0] != &canonical[0] {
+		t.Fatalf("an answer that changes nothing was written again: %s", got)
+	}
+	for _, bad := range []string{``, `{`, `{"data":{"result":[{"values":[[1]]}]}}`} {
+		if got := respellStatsValues([]byte(bad)); string(got) != bad {
+			t.Errorf("%q: %s", bad, got)
+		}
+	}
+	if !extremePickRead(withTextPickRead(context.Background(), minBucketStats)) || extremePickRead(withTextPickRead(context.Background(), "")) {
+		t.Fatal("the extreme pick mark")
 	}
 }

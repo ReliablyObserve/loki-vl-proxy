@@ -75,6 +75,12 @@ func (p *Proxy) proxyStatsQueryRange(w http.ResponseWriter, r *http.Request, sta
 		if noDelete != spec.BaseQuery {
 			effectiveQuery = noDelete + logsqlQuery[len(spec.BaseQuery):]
 		}
+		// min, max, first and last over time of an unwrapped label read the row's text (lower.MetricRoute ExtremeText).
+		stats := logsqlQuery[len(spec.BaseQuery):]
+		if text, pick, ok := unwrapTextQuery(effectiveQuery[:len(effectiveQuery)-len(stats)], stats, spec); ok {
+			effectiveQuery = text
+			r = r.WithContext(withTextPickRead(r.Context(), pick))
+		}
 	}
 
 	// Range == step: Loki's sample at T covers (T-W, T] while VL's bucket
@@ -392,7 +398,10 @@ func (p *Proxy) fetchStatsQueryRangeBody(r *http.Request, logsqlQuery string, tu
 	if err != nil {
 		return nil, err
 	}
-	return p.withLevelLessStreams(r.Context(), "/select/logsql/stats_query_range", params, body, maxSeries)
+	if body, err = p.withLevelLessStreams(r.Context(), "/select/logsql/stats_query_range", params, body, maxSeries); err != nil {
+		return nil, err
+	}
+	return respellTextPickValues(r.Context(), body), nil
 }
 
 // fieldBreakdownParserRE matches the end of a parsed field breakdown's base
@@ -1854,6 +1863,13 @@ func (p *Proxy) proxyStatsQuery(w http.ResponseWriter, r *http.Request, stats ph
 	if p.handleStatsCompatInstant(w, r, originalLogql, stats) {
 		return
 	}
+	// min, max, first and last over time of an unwrapped label read the row's text (lower.MetricRoute ExtremeText).
+	if spec, ok := statsSpecOf(stats); ok {
+		if text, pick, ok := unwrapTextQuery(logsqlQuery[:len(spec.BaseQuery)], logsqlQuery[len(spec.BaseQuery):], spec); ok {
+			logsqlQuery = text
+			r = r.WithContext(withTextPickRead(r.Context(), pick))
+		}
+	}
 
 	// Group Loki-push rows (service_name) and OTel rows (service.name) under
 	// one Loki label, as proxyStatsQueryRangeDirect does.
@@ -1921,6 +1937,7 @@ func (p *Proxy) proxyStatsQuery(w http.ResponseWriter, r *http.Request, stats ph
 		p.writeErr(w, r.Context(), p.levelLessErr("stats_query", err))
 		return
 	}
+	body = respellTextPickValues(r.Context(), body)
 	body, err = p.translateStatsResponseLabelsWithContext(r.Context(), body, r.FormValue("query"))
 	if err != nil {
 		p.writeErr(w, r.Context(), err)

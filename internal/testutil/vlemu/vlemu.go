@@ -311,8 +311,10 @@ var (
 	// unpack_json from <field> fields (<name>): the named key of the JSON in the field.
 	// format if (__lvp_bad:="0" (-a:<=inf or -b:<=inf)) "2" as __lvp_bad: the nan mark of a parser's series identity.
 	emuNaNMarkRE    = regexp.MustCompile(`^format if \(__lvp_bad:="0" \((.+)\)\) "2" as __lvp_bad$`)
-	emuUnpackJSONRE = regexp.MustCompile(`^unpack_json from (\w+) fields \((\w+)\)$`)
-	emuFuncRE       = regexp.MustCompile(`^(\w+)\(([^)]*)\)(?: as (\w+))?$`)
+	emuUnpackJSONRE = regexp.MustCompile(`^unpack_json from (\w+) fields \((\w+(?:, \w+)*)\)$`)
+	// filter <field>:*: the rows whose field is not empty.
+	emuFilterAnyRE = regexp.MustCompile(`^filter (\w+):\*$`)
+	emuFuncRE      = regexp.MustCompile(`^(\w+)\(([^)]*)\)(?: as (\w+))?$`)
 	// replace_regexp(`<expression>`, "<replacement>") at <field>: Go regexp, as VictoriaLogs runs it.
 	emuReplaceRegexpRE = regexp.MustCompile("^replace_regexp\\(`(.*)`, \"(.*)\"\\) at (\\w+)$")
 
@@ -399,8 +401,20 @@ func (e *Emulator) ServeStats(w http.ResponseWriter, r *http.Request) {
 				if err := json.Unmarshal([]byte(rec.f[m[1]]), &obj); err != nil {
 					e.T.Fatalf("emulator: unpack_json of %q: %v", rec.f[m[1]], err)
 				}
-				rec.f[m[2]] = obj[m[2]]
+				for _, name := range strings.Split(m[2], ", ") {
+					rec.f[name] = obj[name]
+				}
 			}
+			continue
+		}
+		if m := emuFilterAnyRE.FindStringSubmatch(pipe); m != nil {
+			kept := recs[:0]
+			for _, rec := range recs {
+				if rec.f[m[1]] != "" {
+					kept = append(kept, rec)
+				}
+			}
+			recs = kept
 			continue
 		}
 		if m := emuReplaceRegexpRE.FindStringSubmatch(pipe); m != nil {
@@ -749,7 +763,8 @@ func (e *Emulator) statsGroups(query string, by []string, funcs string, recs []e
 			if fx.kind == "row_min" || fx.kind == "row_max" {
 				// row_min(_time, f) is the row of the earliest sample (row_max the
 				// latest; the first row met wins a tie) as a JSON object of f;
-				// row_min(v, f) the row of the least value of v (row_max the greatest).
+				// row_min(v, f) the row of the least value of v (row_max the greatest); row_min(v, f, g) the object of f
+				// and g.
 				src, only, _ := strings.Cut(fx.arg, ", ")
 				if src == "" || only == "" {
 					e.T.Fatalf("emulator: %s(%s)", fx.kind, fx.arg)
@@ -769,7 +784,11 @@ func (e *Emulator) statsGroups(query string, by []string, funcs string, recs []e
 						pick = i
 					}
 				}
-				enc, _ := json.Marshal(map[string]string{only: g.recs[pick].f[only]})
+				row := map[string]string{}
+				for _, name := range strings.Split(only, ", ") {
+					row[name] = g.recs[pick].f[name]
+				}
+				enc, _ := json.Marshal(row)
 				f[fx.alias] = string(enc)
 				continue
 			}

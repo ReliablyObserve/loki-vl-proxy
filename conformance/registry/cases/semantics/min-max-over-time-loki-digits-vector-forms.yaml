@@ -1,0 +1,51 @@
+id: semantics/min-max-over-time-loki-digits-vector-forms
+title: A min or max over the series of min, max, first or last over time writes another last digit than Loki (open)
+pending: true
+proves:
+  - loki_api_v1_query_range
+  - loki_api_v1_query
+consumer: explore
+why: |
+  `max by (pod) (min_over_time({job="md"} | logfmt | unwrap v [1m]))` at every step, and
+  `max by (pod) (last_over_time(...))` and `min(last_over_time(...))` at a step equal to the range, answer
+  0.4285714285714286 where Loki writes 0.42857142857142855 for some values of 17 significant digits (recorded Loki
+  3.7.10, VictoriaLogs v1.49.0 and v1.54.0, TestMinMaxOverTimeMatchLokiDigits lists these runs in
+  minMaxDigitsResidual): VictoriaLogs aggregates the series' converted values, one unit in the last place off through
+  its math parse, on the stats route of a step equal to or longer than the range and in the folded read at a step
+  shorter than the range. The same min_over_time rows differ on main; the other vector runs of the test match Loki.
+
+  semantics/min-max-over-time-loki-digits-stats-route reads the picked row's text for the forms without an outer
+  aggregation. Carrying each series' text through a second row pick under the outer min or max answered Loki's
+  digits but cost VictoriaLogs 7 to 15% more time at p50 on these shapes (1h at step 60s, 600,000 rows), so these
+  forms keep the converted value for now (owner decision 2026-12-11; issue #2132).
+
+  Fix to make: a cheaper outer pick of the series' text (one row pick per series and the outer extreme over the
+  picked values, without a second unpack), proven no slower than main on v1.49.0 and v1.54.0.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'max by (pod) (min_over_time({app="samples"} | logfmt | unwrap v | __error__="" [1m]))'
+    start: 'now-1h'
+    end: 'now'
+    step: '60'
+  headers:
+    X-Scope-OrgID: "0"
+  verify:
+    blocked_by: fixture
+    reason: "needs values of 17 significant digits; held by the recorded differential against Loki and VictoriaLogs"
+compare:
+  mode: observed
+  fields: [status, series labels, values]
+  expect: |
+    Every point equal to Loki's text.
+gap:
+  status: open
+  impact: api-only
+  effort: M
+  area: 'internal/proxy/unwrap_samples.go (unwrapTextQuery keeps a min or max over the series), internal/proxy/series_fold_read.go (the fold reads the converted value)'
+  loki: 'the text parsed with strconv.ParseFloat, then the outer min or max'
+  proxy: 'the outer min or max of VictoriaLogs'' converted values'
+  planned_test: 'TestMinMaxOverTimeMatchLokiDigits (internal/querycorpus) lists these runs in minMaxDigitsResidual'
+  note: 'Issue #2132. Planner: partly; the plan names the text pick (lower.MetricRoute.ExtremeText), the handler keeps the vector forms on the converted value.'
+  clusters: []
