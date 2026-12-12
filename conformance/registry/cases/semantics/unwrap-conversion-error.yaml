@@ -116,8 +116,9 @@ why: |
   the rejected values among them. One rejected value sends the request to the
   first window's lookup before the merge's probes and stats parts, so a query
   whose values all fail answers Loki's error after the count and the lookup:
-  6 VictoriaLogs requests, as the stats fast path before the merge, where the
-  merge sent 17. A first window without a rejected value goes on through the
+  6 VictoriaLogs requests in process (VictoriaLogs v1.54.0) for avg over time,
+  where the merge sent 22, and for sum over time, as its stats fast path did
+  before the sum took the merge. A first window without a rejected value goes on through the
   merge, whose reads decide the error as before. Test:
   TestRootConversionErrorDecidedAtTheFirstRead (internal/proxy).
 request:
