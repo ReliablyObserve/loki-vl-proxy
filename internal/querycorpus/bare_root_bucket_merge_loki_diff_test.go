@@ -2,6 +2,7 @@ package querycorpus_test
 
 import (
 	"fmt"
+	"net/url"
 	"os"
 	"sort"
 	"strconv"
@@ -169,6 +170,18 @@ func bucketMergeReads(sent []string) int {
 	return n
 }
 
+// bucketMergeCountedError reports a run the merge route answered with Loki's conversion error from its series-limit
+// count: the count reads through the conversion check's counting gate, and a rejected value among its rows decides
+// the error before any stats read of the merge (rootConversionFirst).
+func bucketMergeCountedError(sent []string) bool {
+	for _, k := range sent {
+		if q, err := url.QueryUnescape(k); err == nil && strings.HasPrefix(q, "/select/logsql/query") && strings.Contains(q, `count() if (__lvp_bad:="1") as b`) {
+			return true
+		}
+	}
+	return false
+}
+
 // TestBareRootBucketMergeMatchesLoki replays the recorded answers through the handlers and holds every run to Loki's
 // answer: the same series (their labels), the same points.
 //
@@ -210,7 +223,7 @@ func TestBareRootBucketMergeMatchesLoki(t *testing.T) {
 					table[key] = &row{}
 				}
 				table[key].runs++
-				if bucketMergeReads(run.sent) > 0 {
+				if bucketMergeReads(run.sent) > 0 || loki.Status == 400 && run.status == 400 && bucketMergeCountedError(run.sent) {
 					table[key].merged++
 				}
 				switch {
