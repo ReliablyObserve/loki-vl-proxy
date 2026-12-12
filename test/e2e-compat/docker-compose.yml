@@ -90,6 +90,8 @@ services:
       - "-storageDataPath=/vlogs"
       # Keep enough history for long-range Drilldown regressions (>24h).
       - "-retentionPeriod=3d"  # same window as Loki's retention_period (loki-local-config.yaml)
+      # The delete API of the proxies runs Loki's delete requests as delete tasks (the delete group).
+      - "-delete.enable"
       - "-httpListenAddr=:9428"
       # Concurrency is what bounds VictoriaLogs' peak memory here: every
       # in-flight scan holds its own working set on top of the caches, and
@@ -328,6 +330,10 @@ services:
       - "-peer-self-az=zone-a"
       - "-peer-static=loki-vl-proxy:3100,loki-vl-proxy-peer-a:3100,loki-vl-proxy-peer-b:3100"
       - "-peer-auth-token=e2e-peer-shared-token"
+      # The delete API, for the delete group (TestCompat_DeleteHidesRowsAtOnceLikeLoki): a delete through any
+      # node of the ring hides its rows on the three at once; the token is the test stack's own.
+      - "-delete-api-enabled=true"
+      - "-delete-api-auth-token=e2e-delete-token"
       - "-peer-hot-read-ahead-enabled=true"
       # Disable rate limiting so benchmark clients (single IP) are not throttled.
       - "-rate-limit-per-second=0"
@@ -412,6 +418,10 @@ services:
       - "-peer-self-az=zone-a"
       - "-peer-static=loki-vl-proxy:3100,loki-vl-proxy-peer-a:3100,loki-vl-proxy-peer-b:3100"
       - "-peer-auth-token=e2e-peer-shared-token"
+      # The delete API, for the delete group (TestCompat_DeleteHidesRowsAtOnceLikeLoki): a delete through any
+      # node of the ring hides its rows on the three at once; the token is the test stack's own.
+      - "-delete-api-enabled=true"
+      - "-delete-api-auth-token=e2e-delete-token"
       - "-peer-hot-read-ahead-enabled=true"
       - "-rate-limit-per-second=0"
       - "-rate-limit-burst=0"
@@ -491,6 +501,10 @@ services:
       - "-peer-self-az=zone-b"
       - "-peer-static=loki-vl-proxy:3100,loki-vl-proxy-peer-a:3100,loki-vl-proxy-peer-b:3100"
       - "-peer-auth-token=e2e-peer-shared-token"
+      # The delete API, for the delete group (TestCompat_DeleteHidesRowsAtOnceLikeLoki): a delete through any
+      # node of the ring hides its rows on the three at once; the token is the test stack's own.
+      - "-delete-api-enabled=true"
+      - "-delete-api-auth-token=e2e-delete-token"
       - "-peer-hot-read-ahead-enabled=true"
       - "-rate-limit-per-second=0"
       - "-rate-limit-burst=0"

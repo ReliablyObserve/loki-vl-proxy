@@ -106045,6 +106045,304 @@
       "warm_p50": 0.007
     }
   ],
+  "semantics/delete-hides-rows-at-once": [
+    {
+      "baseline": "release",
+      "baseline_status": "200",
+      "cold": 0.101,
+      "date": "2026-12-07",
+      "label": "daily-control-loki-defaults",
+      "loki_cache_served": false,
+      "loki_cold": 0.084,
+      "loki_cold_cache": {
+        "instantMetricResult": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 0
+        },
+        "labelResult": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 0
+        },
+        "result": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 0
+        },
+        "seriesResult": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 0
+        },
+        "statsResult": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 0
+        },
+        "volumeResult": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 0
+        }
+      },
+      "loki_warm_p50": 0.07,
+      "parity_vs_loki": "same",
+      "profile": "loki-defaults",
+      "range": "1h",
+      "set": "control",
+      "shape": "logs plain",
+      "slower_than_loki_cold": false,
+      "status": "200",
+      "valid": true,
+      "verdict_vs_baseline": "same",
+      "warm_p50": 0.035
+    },
+    {
+      "baseline": "release",
+      "baseline_status": "200",
+      "cold": 0.022,
+      "date": "2026-12-07",
+      "label": "daily-control-loki-defaults",
+      "loki_cache_served": false,
+      "loki_cold": 0.075,
+      "loki_cold_cache": {
+        "instantMetricResult": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 0
+        },
+        "labelResult": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 0
+        },
+        "result": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 0
+        },
+        "seriesResult": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 0
+        },
+        "statsResult": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 0
+        },
+        "volumeResult": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 0
+        }
+      },
+      "loki_warm_p50": 0.067,
+      "parity_vs_loki": "same",
+      "profile": "loki-defaults",
+      "range": "24h",
+      "set": "control",
+      "shape": "logs plain",
+      "slower_than_loki_cold": false,
+      "status": "200",
+      "valid": true,
+      "verdict_vs_baseline": "same",
+      "warm_p50": 0.017
+    },
+    {
+      "baseline": "main",
+      "baseline_status": "200",
+      "candidate": "branch",
+      "cold": 0.03,
+      "date": "2026-10-06",
+      "label": "plain-name-control",
+      "loki_cache_served": false,
+      "loki_cold": 0.038,
+      "loki_warm_p50": 0.025,
+      "parity_vs_loki": "same",
+      "profile": "aligned",
+      "range": "3h",
+      "set": "control",
+      "shape": "logs plain",
+      "slower_than_loki_cold": false,
+      "stale": true,
+      "status": "200",
+      "valid": true,
+      "verdict_vs_baseline": "same",
+      "warm_p50": 0.02
+    },
+    {
+      "baseline": "base",
+      "baseline_status": "200",
+      "candidate": "pr",
+      "cold": 0.027,
+      "date": "2026-10-17",
+      "label": "unwrapwithout-control-long",
+      "loki_cache_served": false,
+      "loki_cold": null,
+      "loki_warm_p50": null,
+      "parity_vs_loki": "n/a",
+      "profile": "aligned",
+      "range": "6h",
+      "set": "control",
+      "shape": "logs plain",
+      "slower_than_loki_cold": false,
+      "stale": true,
+      "status": "200",
+      "valid": true,
+      "verdict_vs_baseline": "same",
+      "warm_p50": 0.022
+    },
+    {
+      "baseline": "release",
+      "baseline_status": "200",
+      "cold": 0.028,
+      "date": "2026-12-07",
+      "label": "daily-control-loki-defaults",
+      "loki_cache_served": false,
+      "loki_cold": 0.243,
+      "loki_cold_cache": {
+        "instantMetricResult": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 0
+        },
+        "labelResult": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 0
+        },
+        "result": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 2
+        },
+        "seriesResult": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 0
+        },
+        "statsResult": {
+          "bytesReceived": 177,
+          "entriesFound": 1,
+          "entriesRequested": 1
+        },
+        "volumeResult": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 0
+        }
+      },
+      "loki_warm_p50": 0.046,
+      "parity_vs_loki": "same",
+      "profile": "loki-defaults",
+      "range": "1h",
+      "set": "control",
+      "shape": "stream-label count by app",
+      "slower_than_loki_cold": false,
+      "status": "200",
+      "valid": true,
+      "verdict_vs_baseline": "same",
+      "warm_p50": 0.009
+    },
+    {
+      "baseline": "release",
+      "baseline_status": "200",
+      "cold": 0.447,
+      "date": "2026-12-07",
+      "label": "daily-control-loki-defaults",
+      "loki_cache_served": false,
+      "loki_cold": 4.758,
+      "loki_cold_cache": {
+        "instantMetricResult": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 0
+        },
+        "labelResult": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 0
+        },
+        "result": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 25
+        },
+        "seriesResult": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 0
+        },
+        "statsResult": {
+          "bytesReceived": 22641,
+          "entriesFound": 25,
+          "entriesRequested": 25
+        },
+        "volumeResult": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 0
+        }
+      },
+      "loki_warm_p50": 0.022,
+      "parity_vs_loki": "same",
+      "profile": "loki-defaults",
+      "range": "24h",
+      "set": "control",
+      "shape": "stream-label count by app",
+      "slower_than_loki_cold": false,
+      "status": "200",
+      "valid": true,
+      "verdict_vs_baseline": "same",
+      "warm_p50": 0.026
+    },
+    {
+      "baseline": "main",
+      "baseline_status": "200",
+      "candidate": "branch",
+      "cold": 0.019,
+      "date": "2026-10-06",
+      "label": "plain-name-control",
+      "loki_cache_served": false,
+      "loki_cold": 0.185,
+      "loki_warm_p50": 0.005,
+      "parity_vs_loki": "same",
+      "profile": "aligned",
+      "range": "3h",
+      "set": "control",
+      "shape": "stream-label count by app",
+      "slower_than_loki_cold": false,
+      "stale": true,
+      "status": "200",
+      "valid": true,
+      "verdict_vs_baseline": "same",
+      "warm_p50": 0.017
+    },
+    {
+      "baseline": "base",
+      "baseline_status": "200",
+      "candidate": "pr",
+      "cold": 0.172,
+      "date": "2026-10-17",
+      "label": "unwrapwithout-control-long",
+      "loki_cache_served": false,
+      "loki_cold": null,
+      "loki_warm_p50": null,
+      "parity_vs_loki": "n/a",
+      "profile": "aligned",
+      "range": "6h",
+      "set": "control",
+      "shape": "stream-label count by app",
+      "slower_than_loki_cold": false,
+      "stale": true,
+      "status": "200",
+      "valid": true,
+      "verdict_vs_baseline": "same",
+      "warm_p50": 0.078
+    }
+  ],
   "semantics/detected-fields-empty-answer": [
     {
       "baseline": "release",

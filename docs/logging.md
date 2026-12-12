@@ -84,6 +84,11 @@ The key index below lists the keys by source file.
 | `DELETE cancel` | WARN | `internal/proxy/delete_api.go` | none: an application event |
 | `DELETE request` | WARN | `internal/proxy/delete_api.go` | none: an application event |
 | `DELETE started` | WARN | `internal/proxy/delete_api.go` | none: an application event |
+| `DELETE tombstone from VictoriaLogs' task list` | WARN | `internal/proxy/delete_tombstones.go` | none: an application event (a running delete task this replica did not hold, found in `/delete/active_tasks`) |
+| `DELETE tombstone from peer` | WARN | `internal/proxy/delete_tombstones.go` | none: an application event (a delete request a peer accepted, pushed over the peer cache) |
+| `delete tombstones synced` | INFO | `internal/proxy/delete_tombstones.go` | none: once per sync with VictoriaLogs' task list that changed the set (every `-delete-tombstone-sync-interval`) |
+| `delete tombstones: VictoriaLogs' task list not read; the set is kept` | WARN | `internal/proxy/delete_tombstones.go` | none: when a sync fails with an error text the last one did not have (a list refused every minute for the same reason is one line) |
+| `delete tombstones: VictoriaLogs' task list read again` | INFO | `internal/proxy/delete_tombstones.go` | none: once, when a sync succeeds after a failed one |
 | `VL request` | DEBUG | `internal/proxy/backend.go` | none: an application event |
 | `VictoriaLogs call failed, retrying` | WARN | `internal/proxy/backend_retry.go` | none: an application event |
 | `VictoriaLogs response aborted after its headers` | ERROR | `internal/proxy/backend_response_guard.go` | none: an application event |
@@ -217,6 +222,7 @@ otherwise. A unit is in the key's name where one applies (`_ms`, `_bytes`, `_sec
 
 | Key | Source files | Shape | OTel convention |
 |---|---|---|---|
+| `added` | `delete_tombstones.go` | scalar | none |
 | `attempt` | `backend_retry.go`, `query_range_windowing.go` | scalar | unverified |
 | `auth.source` | `query_translation.go` | scalar | none |
 | `backend` | `proxy.go` | scalar | none |
@@ -233,6 +239,7 @@ otherwise. A unit is in the key's name where one applies (`_ms`, `_bytes`, `_sec
 | `backoff` | `query_range_windowing.go` | scalar | none |
 | `batch_size` | `query_range_windowing.go` | scalar | none |
 | `batch_start` | `query_range_windowing.go` | scalar | none |
+| `before` | `delete_tombstones.go` | scalar | none |
 | `boundary` | `proxy.go` | scalar | none |
 | `budget_bytes` | `cache_handover.go` | scalar | none |
 | `buffered_bytes` | `peer_push_buffer.go` | scalar | none |
@@ -286,6 +293,7 @@ otherwise. A unit is in the key's name where one applies (`_ms`, `_bytes`, `_sec
 | `estimate_assumes_disk_bytes_per_second` | `cache_handover.go` | scalar | none |
 | `estimated_duration_ms` | `cache_handover.go` | scalar | none |
 | `event.duration` | `backend.go`, `query_translation.go`, `slow_query_log.go` | scalar | partial: no standard duration key for a log record; unit is ns |
+| `expired` | `delete_tombstones.go` | scalar | none |
 | `fallback` | `tail.go` | scalar | none |
 | `field` | `cache_keys.go` | scalar | unverified |
 | `fix` | `middleware.go` | scalar | none |
@@ -331,6 +339,7 @@ otherwise. A unit is in the key's name where one applies (`_ms`, `_bytes`, `_sec
 | `grafana.query_tags` | `query_caller.go` | scalar | none |
 | `grafana.runtime.family` | `query_translation.go` | scalar | none |
 | `grafana.version` | `query_translation.go` | scalar | none |
+| `held` | `delete_tombstones.go` | scalar | none |
 | `http.parent_route` | `backend.go`, `slow_query_log.go` | scalar | none: no standard |
 | `http.request.method` | `backend.go`, `query_translation.go` | scalar | follows |
 | `http.response.status_code` | `backend.go`, `backend_retry.go`, `query_translation.go`, `slow_query_log.go` | scalar | follows |
@@ -398,6 +407,7 @@ otherwise. A unit is in the key's name where one applies (`_ms`, `_bytes`, `_sec
 | `release` | `backend_capabilities.go` | scalar | none |
 | `remaining_windows` | `query_range_windowing.go` | scalar | none |
 | `replayed` | `peer_push_buffer.go` | scalar | none |
+| `retired` | `delete_tombstones.go` | scalar | none |
 | `retry_in` | `label_metadata.go` | scalar | none |
 | `route_levels` | `lowering_shadow_evaluated.go` | scalar | none |
 | `route_operand` | `lowering_shadow_evaluated.go` | scalar | none |
@@ -417,8 +427,8 @@ otherwise. A unit is in the key's name where one applies (`_ms`, `_bytes`, `_sec
 | `state` | `peer_bulk_governor.go` | scalar | unverified |
 | `states` | `label_index.go` | scalar | unverified |
 | `status` | `multitenant.go`, `query_range_windowing.go` | scalar | unverified |
-| `task_id` | `delete_api.go` | scalar | none |
-| `tenant` | `delete_api.go`, `multitenant.go` | scalar | unverified |
+| `task_id` | `delete_api.go`, `delete_tombstones.go` | scalar | none |
+| `tenant` | `delete_api.go`, `delete_tombstones.go`, `multitenant.go` | scalar | unverified |
 | `timeout` | `label_index.go`, `patterns_persistence.go` | scalar | unverified |
 | `timeout_arg` | `backend_response_guard.go` | scalar | none |
 | `timeout_ms` | `cache_handover.go` | scalar | none |

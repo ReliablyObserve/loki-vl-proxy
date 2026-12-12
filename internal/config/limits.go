@@ -776,6 +776,17 @@ var Limits = []Limit{
 		Sizing:     "64 levels is far above any hand-written query. The proxy evaluates nested binary expressions recursively, so the depth bounds the stack and the operand state held at once. -max-query-nesting-depth refuses deep queries earlier, when it is set. Instance-wide: it guards proxy CPU, not a tenant's data.",
 	},
 	{
+		Flag:       "max-delete-tasks-per-tenant",
+		Unit:       "tasks",
+		Bounds:     "the running VictoriaLogs delete tasks of one tenant a delete request through the proxy (POST/PUT /loki/api/v1/delete with -delete-api-enabled and -delete-tombstones) may add to: the tenant's tombstones this replica holds, the new task included. While a task runs, every read of rows of the tenant's query, query_range and tail requests carries its filter negated as one extra_filters value, so the count bounds the filters VictoriaLogs evaluates per read and the bytes of every read's URL. Tasks VictoriaLogs lists (a delete submitted to it directly, a peer's) are held whatever their number: refusing one would show deleted rows; with -delete-tombstones=false there is no bound. 0 (the default) is no bound, as Loki",
+		Error:      "400 `limit reached while evaluating the query` (the class of Loki's query limits) and no task started; only when an operator sets a bound: by default there is none, as Loki accepts any number of delete requests per tenant; a set bound is a deliberate difference from Loki. The request error log line names `limit_flag=-max-delete-tasks-per-tenant` with its value as `limit_value`",
+		Metric:     "loki_vl_proxy_limit_hits_total{limit=\"max-delete-tasks-per-tenant\"}",
+		Alert:      "none",
+		LokiParity: "",
+		PerTenant:  false,
+		Sizing:     "0 (no bound) matches Loki. Set a bound when a tenant's deletes are frequent enough to slow its reads: each running task costs every read of the tenant one more negated filter, evaluated per visited block after VictoriaLogs' block-level exits (bloom, _time, stream); a task over a day of rows takes minutes to an hour on VictoriaLogs, and VictoriaLogs runs one task at a time. VictoriaLogs' -search.maxQueryLen (16 KiB by default, counted per extra_filters value from v1.54.0) bounds each filter, not their number. Instance-wide.",
+	},
+	{
 		Flag:       "binary-metric-max-operand-samples",
 		Unit:       "samples",
 		Bounds:     "samples of one binary metric operand the join reads. An operand over it is read again keeping only the series whose match key the other operand has (and, on the one side of a join, the series whose key repeats), the same lower-memory read an operand over -backend-max-buffered-response-bytes gets; only when that read is still over it does the request get the answer below. It also bounds an answer the proxy holds whole to read it again (a binary operand, the answer of a union, whose series limit reads it, the input of label_replace or of an aggregation the proxy evaluates): such an answer past -backend-max-buffered-response-bytes gets the answer below once its samples pass this bound, as it got the samples 400 before -binary-metric-max-output-samples rose to 5,500,000, and that bound's 500 under it, as before",

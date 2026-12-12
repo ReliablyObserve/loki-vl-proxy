@@ -138,6 +138,9 @@ type proxyRuntimeConfig struct {
 	patternsEnabled                     bool
 	deleteAPIEnabled                    bool
 	deleteAPIAuthToken                  string
+	deleteTombstones                    bool
+	deleteTombstoneSyncInterval         time.Duration
+	deleteTombstoneMaxAge               time.Duration
 	patternsAutodetectFromQueries       bool
 	patternsCounts                      bool
 	patternsExactMaxLines               int
@@ -312,6 +315,7 @@ type proxyRuntimeConfig struct {
 	binaryMetricMaxArrays               int
 	binaryMetricMaxEvaluations          int
 	binaryMetricMaxDepth                int
+	maxDeleteTasksPerTenant             int
 	binaryMetricMaxOperandSamples       int
 	binaryMetricMaxOutputSamples        int
 	metricEvalMaxPoints                 int
@@ -847,6 +851,10 @@ func run(
 	deleteAPIAuthToken := fs.String("delete-api-auth-token", "", "Token every /loki/api/v1/delete request must carry, in X-Delete-Token or Authorization: Bearer (constant-time compare); required by -delete-api-enabled. It is the delete API's own credential: the admin token and the admin listener are unaffected. Prefer the Helm value deleteAuth.existingSecret, which keeps it out of the pod spec. When neither this flag nor -delete-api-auth-token-file is given, read from the DELETE_API_AUTH_TOKEN environment variable. A flag value is readable in the process command line")
 	deleteAPIAuthTokenFile := fs.String("delete-api-auth-token-file", "", "File holding the -delete-api-auth-token value, read once at startup")
 	deleteAPIEnabled := fs.Bool("delete-api-enabled", false, "Register /loki/api/v1/delete and run Loki's delete requests as VictoriaLogs delete tasks (VictoriaLogs needs -delete.enable). Requires -delete-api-auth-token: every delete request must carry it in X-Delete-Token or Authorization: Bearer, and the proxy refuses to start without one. When false, the path answers 404 like Loki with deletion disabled (the default when compactor retention is off)")
+	deleteTombstones := fs.Bool("delete-tombstones", true, "With -delete-api-enabled, hide the rows of a running VictoriaLogs delete task from the tenant's reads at once, as Loki filters them out of its reads while the request is pending (from at once to its querier's cache refresh, five minutes by default): every read of rows of a query, query_range or tail request carries the task's filter negated in extra_filters until the task has ended on every vlstorage node (the row scans and field listings of detected fields and detected field values carry them too; index volume, index stats, patterns and detected labels, which Loki answers without its delete requests, carry none) (VictoriaLogs' /delete/active_tasks no longer lists it). A delete request through the proxy is hidden here at once and on every peer of the peer cache within a push; the task list is read every -delete-tombstone-sync-interval, so a replica that missed the push, a restarted one, and a task submitted to VictoriaLogs directly follow. The tenant's cached answers from before the delete are not read again.")
+	deleteTombstoneSyncInterval := fs.Duration("delete-tombstone-sync-interval", proxy.DefaultDeleteTombstoneSyncInterval, "How often a replica reads VictoriaLogs' active delete tasks (GET /delete/active_tasks) to add the tasks it does not hold and retire the ones that ended; also once at startup, which readiness waits up to 30s for. Below zero: never (a tombstone then ends with a cancel through this replica or -delete-tombstone-max-age).")
+	deleteTombstoneMaxAge := fs.Duration("delete-tombstone-max-age", proxy.DefaultDeleteTombstoneMaxAge, "How long a delete tombstone is kept when its task is never seen to end (the task list could not be read for that long): a safety net, not the normal end, which is the task leaving VictoriaLogs' list. At least 1h.")
+	maxDeleteTasksPerTenant := fs.Int("max-delete-tasks-per-tenant", proxy.DefaultMaxDeleteTasksPerTenant, "Maximum running VictoriaLogs delete tasks of one tenant a delete request through the proxy may add to (with -delete-api-enabled and -delete-tombstones): the tenant's tombstones this replica holds, the new task included; each is one extra_filters value on every read of rows of the tenant's query, query_range and tail requests while it runs. 0 (the default) is no bound, as Loki accepts any number of delete requests; past a set bound a request answers HTTP 400 \"limit reached while evaluating the query\" and starts no task; tasks VictoriaLogs lists are held whatever their number; with -delete-tombstones=false there is no bound.")
 	exactParserSeriesIdentity := fs.Bool("exact-parser-series-identity", false, "Name the series of a metric over `| json` or `| logfmt` with the labels those parsers extracted, as Loki does, instead of the stream. Every such query is then evaluated from rows (bounded by -manual-metric-row-budget) rather than pushed down to VictoriaLogs stats, so it costs far more on wide ranges; `| regexp` and `| pattern` captures are always part of the identity because the query names them")
 	alignQueriesWithStep := fs.Bool("align-queries-with-step", true, "Move the start and end of a metric query_range request down to a multiple of its step before evaluating it, as Loki's query frontend does with query_range.align_queries_with_step (-querier.align-querier-with-step; false in Loki's flag defaults, true in its example configuration and Helm chart). On by default: answers share that Loki's evaluation grid, and a refresh that moves the window by less than a step maps onto the same request and is served from the caches. Log queries, instant queries, step-less requests, /loki/api/v1/patterns and Grafana Logs Drilldown query-split residual chunks are not changed. Set false to evaluate at the start the client sent")
 	rangeMetricStepMode := fs.String("range-metric-step-mode", "adaptive", "How a range metric query_range request gets its step when a read at the requested step would pass a bound the proxy sets itself (-backend-max-buffered-response-bytes, -manual-range-metric-row-limit, -ordered-json-metric-max-bytes, -ordered-json-metric-max-samples, -binary-metric-max-operand-bytes, -multi-tenant-max-merged-response-bytes). adaptive (default): the request is served as sent; only when its answer is such a limit error is it served again at the closest step that fits: the smallest whole multiple of its step whose reads fit, or the finest fitting step when that multiple is more than twice coarser, anchored as Loki anchors a request at that step, with Loki's warnings field naming both steps; Loki's own limits and errors (series limit, 11,000 points, parse errors, backend failures, timeouts) are answered as before. floor: a step below -range-metric-min-step is raised to the smallest multiple of it at or above the floor before any read. off: the step the client sent, as before. Per tenant as range_metric_step_mode in -tenant-limits and -tenant-default-limits")
@@ -1116,7 +1124,7 @@ func run(
 	if err := validatePeerAuth(*peerDiscovery, *peerStatic, *peerAuthToken, *peerInsecureIPAllowlist); err != nil {
 		return err
 	}
-	if err := validateDeleteAPI(*deleteAPIEnabled, *deleteAPIAuthToken); err != nil {
+	if err := validateDeleteFlags(*deleteAPIEnabled, *deleteAPIAuthToken, *deleteTombstoneSyncInterval, *deleteTombstoneMaxAge); err != nil {
 		return err
 	}
 	if err := validateMetricsListen(*metricsListen, *registerInstrumentation); err != nil {
@@ -1247,6 +1255,9 @@ func run(
 			patternsEnabled:                     *patternsEnabled,
 			deleteAPIEnabled:                    *deleteAPIEnabled,
 			deleteAPIAuthToken:                  *deleteAPIAuthToken,
+			deleteTombstones:                    *deleteTombstones,
+			deleteTombstoneSyncInterval:         *deleteTombstoneSyncInterval,
+			deleteTombstoneMaxAge:               *deleteTombstoneMaxAge,
 			patternsAutodetectFromQueries:       *patternsAutodetectFromQueries,
 			patternsCounts:                      *patternsCounts,
 			patternsExactMaxLines:               *patternsExactMaxLines,
@@ -1422,6 +1433,7 @@ func run(
 			binaryMetricMaxArrays:               *binaryMetricMaxArrays,
 			binaryMetricMaxEvaluations:          *binaryMetricMaxEvaluations,
 			binaryMetricMaxDepth:                *binaryMetricMaxDepth,
+			maxDeleteTasksPerTenant:             *maxDeleteTasksPerTenant,
 			binaryMetricMaxOperandSamples:       *binaryMetricMaxOperandSamples,
 			binaryMetricMaxOutputSamples:        *binaryMetricMaxOutputSamples,
 			metricEvalMaxPoints:                 *metricEvalMaxPoints,
@@ -1789,6 +1801,7 @@ func buildRuntime(opts runtimeOptions, logger *slog.Logger, notify signalNotifie
 	}
 	p.Init()
 	p.StartBackendCapabilityLoop() // stops with p.Shutdown
+	p.StartDeleteTombstoneSync()   // stops with p.Shutdown
 
 	stopOTLP := startOTLPMetricsPusher(opts.otlpCfg, p.GetMetrics(), logger, newPusher)
 
@@ -2069,6 +2082,27 @@ func validateTenantLimitsNeedTenancy(tenantLimitsJSON string, tenancyOn bool) er
 	return fmt.Errorf("-tenant-limits (TENANT_LIMITS) is keyed by X-Scope-OrgID, but tenancy is off, so the header is ignored and the limits would never apply. " +
 		"Turn tenancy on with -tenant.numeric-passthrough=true, -tenant-map, -tenant-map-file, -tenant-label, -auth.enabled or -require-tenant-header, " +
 		"or move the limits to -tenant-default-limits, which applies to every request")
+}
+
+// validateDeleteFlags checks the delete API flags and the delete tombstone
+// flags together (one branch in run, which is at the cyclomatic bound).
+func validateDeleteFlags(apiEnabled bool, apiToken string, syncInterval, maxAge time.Duration) error {
+	if err := validateDeleteAPI(apiEnabled, apiToken); err != nil {
+		return err
+	}
+	return validateDeleteTombstones(syncInterval, maxAge)
+}
+
+// validateDeleteTombstones refuses a tombstone max age under an hour; the
+// sync interval may be negative (never).
+func validateDeleteTombstones(syncInterval, maxAge time.Duration) error {
+	if maxAge < time.Hour {
+		return fmt.Errorf("-delete-tombstone-max-age must be at least 1h, got %s", maxAge)
+	}
+	if syncInterval > 0 && syncInterval < time.Second {
+		return fmt.Errorf("-delete-tombstone-sync-interval must be at least 1s or negative (never), got %s", syncInterval)
+	}
+	return nil
 }
 
 // validateDeleteAPI refuses startup when the delete API is enabled with no
@@ -2840,6 +2874,9 @@ func buildProxyConfig(cfg proxyRuntimeConfig) (proxy.Config, error) {
 		PatternsEnabled:                    boolPointer(cfg.patternsEnabled),
 		DeleteAPIEnabled:                   cfg.deleteAPIEnabled,
 		DeleteAPIAuthToken:                 cfg.deleteAPIAuthToken,
+		DeleteTombstones:                   cfg.deleteTombstones,
+		DeleteTombstoneSyncInterval:        cfg.deleteTombstoneSyncInterval,
+		DeleteTombstoneMaxAge:              cfg.deleteTombstoneMaxAge,
 		PatternsAutodetectFromQueries:      cfg.patternsAutodetectFromQueries,
 		PatternsCounts:                     cfg.patternsCounts,
 		PatternsExactMaxLines:              cfg.patternsExactMaxLines,
@@ -3010,6 +3047,7 @@ func buildProxyConfig(cfg proxyRuntimeConfig) (proxy.Config, error) {
 			LabelValuesMaxResponseBytes:       cfg.labelValuesMaxResponseBytes,
 			BinaryMetricMaxEvaluations:        cfg.binaryMetricMaxEvaluations,
 			BinaryMetricMaxDepth:              cfg.binaryMetricMaxDepth,
+			MaxDeleteTasksPerTenant:           cfg.maxDeleteTasksPerTenant,
 			BinaryMetricMaxOperandSamples:     cfg.binaryMetricMaxOperandSamples,
 			BinaryMetricMaxOutputSamples:      cfg.binaryMetricMaxOutputSamples,
 			MetricEvalMaxPoints:               cfg.metricEvalMaxPoints,
@@ -3100,6 +3138,7 @@ func validateExecutionLimits(cfg proxyRuntimeConfig) error {
 		{"-binary-metric-max-arrays", cfg.binaryMetricMaxArrays},
 		{"-binary-metric-max-evaluations", cfg.binaryMetricMaxEvaluations},
 		{"-binary-metric-max-depth", cfg.binaryMetricMaxDepth},
+		{"-max-delete-tasks-per-tenant", cfg.maxDeleteTasksPerTenant},
 		{"-binary-metric-max-operand-samples", cfg.binaryMetricMaxOperandSamples},
 		{"-binary-metric-max-output-samples", cfg.binaryMetricMaxOutputSamples},
 		{"-metric-eval-max-points", cfg.metricEvalMaxPoints},

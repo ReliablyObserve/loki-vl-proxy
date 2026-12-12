@@ -282,6 +282,7 @@
    "kind": "explore",
    "query": "{env=\"production\"}",
    "covers": [
+    "semantics/delete-hides-rows-at-once",
     "severity-detected-level-derivation",
     "loki_api_v1_query_range"
    ],
@@ -292,6 +293,7 @@
    "kind": "explore",
    "query": "sum by (app) (count_over_time({env=\"production\"}[$__auto]))",
    "covers": [
+    "semantics/delete-hides-rows-at-once",
     "range_function-count-over-time",
     "operator-sum",
     "metric-series-identity",

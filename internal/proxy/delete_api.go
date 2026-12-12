@@ -14,6 +14,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/cache"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/limitspec"
 	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/lokierr"
@@ -243,6 +245,15 @@ func (p *Proxy) createDelete(r *http.Request) error {
 		return err
 	}
 	tenant := r.Header.Get("X-Scope-OrgID")
+	vlTenantID, _ := p.vlTenantForOrg(r.Context())
+	// The tenant's running tasks, this one included, stay within -max-delete-tasks-per-tenant: each is one
+	// extra_filters value on every read of the tenant's rows while it runs (delete_tombstones.go). Tasks
+	// VictoriaLogs lists are held whatever their number; the bound is on what the proxy starts.
+	if p.deleteTombstones != nil {
+		if err := requestBoundsFrom(r.Context()).Check(limitspec.DeleteTasksPerTenant, int64(len(p.deleteTombstones.active(vlTenantID)))+1); err != nil {
+			return err
+		}
+	}
 	// Drilldown's last answers read before the delete may list deleted rows.
 	p.noteDrilldownDelete(tenant)
 	p.log.Warn("DELETE request", "tenant", tenant, "query", r.FormValue("query"),
@@ -261,6 +272,15 @@ func (p *Proxy) createDelete(r *http.Request) error {
 	// Nor are its settled answers (answer_cache_settled.go): their keys carry
 	// the tenant's delete epoch.
 	p.answerEpochs.bump(tenant)
+	// The rows the task removes are left out of the tenant's reads from now on,
+	// here and on every peer (delete_tombstones.go).
+	if p.deleteTombstones != nil && task.TaskID != "" {
+		now := cache.Now()
+		ts := &deleteTombstone{Tenant: vlTenantID, TaskID: task.TaskID, Filter: filter, Query: r.FormValue("query"),
+			Start: req.start.UnixNano(), End: req.end.UnixNano(), Created: now.UnixMilli(), Expires: now.Add(p.deleteTombstones.maxAge).UnixMilli(), local: true}
+		p.deleteTombstones.add(ts)
+		p.pushDeleteTombstone(r.Context(), ts)
+	}
 	return nil
 }
 
@@ -365,7 +385,16 @@ func (p *Proxy) cancelDelete(r *http.Request) error {
 	}
 	p.log.Warn("DELETE cancel", "tenant", r.Header.Get("X-Scope-OrgID"), "task_id", id, "client", r.RemoteAddr)
 	_, err = p.vlDeleteCall(r.Context(), http.MethodPost, vlDeleteStopTaskPath, url.Values{"task_id": {id}})
-	return err
+	if err != nil {
+		return err
+	}
+	// The stopped task's tombstone goes with it, here and on the peers; what the task already deleted stays
+	// deleted, so nothing is fenced again.
+	if vlTenantID, ok := p.vlTenantForOrg(r.Context()); ok && p.deleteTombstones != nil {
+		p.deleteTombstones.retire(vlTenantID, id)
+		p.pushDeleteTombstone(r.Context(), &deleteTombstone{Tenant: vlTenantID, TaskID: id, Retired: true, Created: cache.Now().UnixMilli()})
+	}
+	return nil
 }
 
 // vlDeleteTask is a VictoriaLogs delete task as /delete/active_tasks lists it.
@@ -375,6 +404,8 @@ type vlDeleteTask struct {
 		AccountID uint32 `json:"account_id"`
 		ProjectID uint32 `json:"project_id"`
 	} `json:"tenant_ids"`
+	Filter    string    `json:"filter"`
+	StartTime time.Time `json:"start_time"`
 }
 
 // ownsDeleteTask reports whether VictoriaLogs runs a delete task of id for the request's tenant alone: the
