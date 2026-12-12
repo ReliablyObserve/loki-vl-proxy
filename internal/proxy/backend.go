@@ -110,6 +110,9 @@ func (p *Proxy) recordUpstreamObservation(ctx context.Context, system, method, r
 
 	p.metrics.RecordUpstreamRequest(system, requestType, observedRoute, statusCode, duration)
 	p.metrics.RecordUpstreamOutcome(system, requestType, metrics.RequestOutcome(statusCode, statusCode == 499 && proxyCanceled(ctx)))
+	if statusCode >= http.StatusInternalServerError {
+		p.metrics.RecordUpstreamFailureOrigin(system, requestType, statusCode, upstreamOrigin(ctx))
+	}
 	if system == "vl" {
 		p.metrics.RecordBackendDurationWithRoute(requestType, observedRoute, duration)
 	}
