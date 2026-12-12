@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -104,7 +103,7 @@ func TestFirstLastWindowCacheReuse(t *testing.T) {
 			onShim.mu.Lock()
 			read := onShim.calls[0].query
 			onShim.mu.Unlock()
-			if !strings.HasSuffix(read, rowBucketValue) || !statsExtentQueryCacheable(read) {
+			if !firstLastBucketPick(read) || !statsExtentQueryCacheable(read) {
 				t.Fatalf("the bucket pick read is not the window evaluator's or not cacheable: %s", read)
 			}
 

@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- On VictoriaLogs before v1.56.0, a regexp line filter keeps the lines Loki keeps. Before, VictoriaLogs' regexp
+  matcher read some shapes unlike RE2: `|~ "error\\b"` kept `errors` and dropped `error`, `|~ "x^"` kept lines, `|~ ".+timeout.+"` missed
+  `timeouttimeoutx`, and on v1.49 `|~ "(GET|POST).+api.+"` kept `PUTapiapix`. The proxy now sends such a regexp to
+  these releases in an exact form, behind the new Safety gate `vl.regexp_re2_exact`. The gate is off for a release
+  before v1.56.0 or an unknown one, and the lowest release of the window decides. A metric over such a filter that
+  answered 500 now answers like Loki, for example
+  `sum without () (count_over_time({app="a", value="a\\b"} !~ "a\\b"[5m])) + on() vector(0)`. The plan writes
+  the exact form, so the cached VictoriaLogs answers (stats buckets and the like) of the old text are not read for
+  it, and the Loki-facing answers cached before (query, query_range, detected fields and labels, patterns) are not
+  served again (semantics/regexp-line-filter-exact-below-vl-1-56, vl-regexp-re2-exact). Two
+  newline-only differences stay open, on every release: semantics/regexp-dot-matches-newline-on-fast-paths and
+  semantics/regexp-explicit-dotall-flag-dropped-on-slow-path. With a hot release of v1.56.0 or later, the rows of a
+  cold tier whose engine is older are open too (semantics/regexp-cold-tier-inexact-below-vl-1-56).
+
+- `min_over_time`, `max_over_time`, `first_over_time` and `last_over_time` of an unwrapped label without a conversion now answer Loki's last digits on the stats route and the bucket route of first and last. Affected were a `by` clause at a step of the range or longer (`min_over_time({...} | logfmt | unwrap v [1m]) by (pod)`), an instant query, and `first_over_time` and `last_over_time` on any window. These reads took VictoriaLogs' minimum, maximum or picked row of the value its math pipe converted, which can be one unit in the last place off for a value of 17 significant digits (`0.42857142857142855` was written `0.4285714285714286`). They now keep the picked row with the value's text, and the proxy parses that text and writes the number as Loki does (`5.0` as `5`, `-0` as `0`). A min or max over the series of these functions (`max by (pod) (min_over_time(...))`) still reads the converted values, as `sum_over_time` does. Two values that VictoriaLogs reads as the same number may still answer either text.
+
+## [2.465.0] - 2026-12-12
+
 ### Added
 
 - The rows of a running VictoriaLogs delete task are hidden from the tenant's reads at once, as Loki filters the lines of a
@@ -56,19 +76,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with the delete API on.
 
 ### Fixed
-
-- On VictoriaLogs before v1.56.0, a regexp line filter keeps the lines Loki keeps. Before, VictoriaLogs' regexp
-  matcher read some shapes unlike RE2: `|~ "error\\b"` kept `errors` and dropped `error`, `|~ "x^"` kept lines, `|~ ".+timeout.+"` missed
-  `timeouttimeoutx`, and on v1.49 `|~ "(GET|POST).+api.+"` kept `PUTapiapix`. The proxy now sends such a regexp to
-  these releases in an exact form, behind the new Safety gate `vl.regexp_re2_exact`. The gate is off for a release
-  before v1.56.0 or an unknown one, and the lowest release of the window decides. A metric over such a filter that
-  answered 500 now answers like Loki, for example
-  `sum without () (count_over_time({app="a", value="a\\b"} !~ "a\\b"[5m])) + on() vector(0)`. The plan writes
-  the exact form, so the cached VictoriaLogs answers (stats buckets and the like) of the old text are not read for
-  it, and the Loki-facing answers cached before (query, query_range, detected fields and labels, patterns) are not
-  served again (semantics/regexp-line-filter-exact-below-vl-1-56, vl-regexp-re2-exact). Two
-  newline-only differences stay open, on every release: semantics/regexp-dot-matches-newline-on-fast-paths and
-  semantics/regexp-explicit-dotall-flag-dropped-on-slow-path.
 
 ## [2.464.0] - 2026-12-12
 

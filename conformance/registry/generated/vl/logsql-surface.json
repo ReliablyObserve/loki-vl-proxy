@@ -841,6 +841,7 @@
         "internal/proxy/metric_binary.go",
         "internal/proxy/patterns_counts.go",
         "internal/proxy/series_fold_read.go",
+        "internal/proxy/unwrap_samples.go",
         "internal/translator/translator.go"
       ]
     },

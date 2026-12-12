@@ -26,13 +26,20 @@ import (
 // that holds a line (unwrapWindowBuckets, mergeUnwrapBuckets): a window whose latest step holds no line takes an
 // earlier step's last, where one step bucket per point had none, or an earlier line's value.
 
+// firstLastBucketPick reports a bucket read of first or last over time: the row of each bucket taken again per group,
+// its value (rowBucketPick of firstBucketStats) or, for an unwrap without a conversion, its text (firstTextBucketStats).
+func firstLastBucketPick(q string) bool {
+	return strings.Contains(q, rowBucketUnpack) && strings.HasSuffix(q, rowBucketValue) ||
+		(strings.Contains(q, firstTextBucketStats) || strings.Contains(q, lastTextBucketStats)) && strings.Contains(q, extremeBucketUnpack) && strings.HasSuffix(q, extremeBucketValue)
+}
+
 // windowPicked reports whether the window evaluator read the bucket picks: a stats_query_range whose row of each
 // bucket is taken again per group (rowBucketPick), and no raw rows.
 func windowPicked(t *testing.T, label string, emu *vlemu.Emulator) {
 	t.Helper()
 	noFirstLastStatsFunction(t, label, emu)
 	for _, q := range emu.EndpointCalls("/select/logsql/stats_query_range") {
-		if strings.Contains(q, rowBucketUnpack) && strings.HasSuffix(q, rowBucketValue) {
+		if firstLastBucketPick(q) {
 			return
 		}
 	}
@@ -167,7 +174,7 @@ func TestFirstLastOverTimeWindowRouteScreen(t *testing.T) {
 			runFirstLastConfig(t, emu, c.query, false, base, base+60*int64(time.Second), c.step, nil)
 			picked := false
 			for _, q := range emu.EndpointCalls("/select/logsql/stats_query_range") {
-				picked = picked || strings.HasSuffix(q, rowBucketValue)
+				picked = picked || firstLastBucketPick(q)
 			}
 			if picked != c.picked {
 				t.Fatalf("window evaluator %v, want %v: %q", picked, c.picked, emu.EndpointCalls("/select/logsql/stats_query_range"))
