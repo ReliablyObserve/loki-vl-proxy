@@ -514,7 +514,7 @@ BASE_DIFFERENCES = os.path.join(HERE, "base-differences.json")
 
 def known_base_differences(path=BASE_DIFFERENCES):
     """{"<set>/<shape>": {"cause", "issue", "case"}}: the cause each row that differs from Loki on the base too is
-    tracked by (bench/ab/base-differences.json). A row not listed is reported as having no issue yet."""
+    tracked by (bench/ab/base-differences.json). A row not listed there, or listed without an issue, fails."""
     try:
         with open(path) as f:
             return json.load(f).get("rows", {})
@@ -811,6 +811,7 @@ def runtime_api_problems(summaries, sel, meta=None, mode="auto", supported=True)
     if not all(isinstance(v, str) and len(v) == 40 and all(c in "0123456789abcdef" for c in v) for v in revision.values()):
         problems.append("runtime API proof: missing revision provenance")
     end, seed = meta.get("end"), meta.get("seed_s")
+    known = known_base_differences()
     def number(value):
         return type(value) in (int, float) and math.isfinite(value) and value >= 0
     for summary in summaries:
@@ -836,13 +837,17 @@ def runtime_api_problems(summaries, sel, meta=None, mode="auto", supported=True)
                         shape, row["range"], row.get("runtime_samples", {}).get(phase, {}).get("loki", {}), meta, phase) for phase in passes}
             for phase in passes:
                 problems.extend(f"runtime API proof: {key} {phase} {p}" for p in computed[phase])
-                # A difference the base has too is the base's only while the measured PR and base answers agree.
+                # A difference the base has too is the base's only while the measured PR and base answers agree,
+                # and only once an issue names its cause (bench/ab/base-differences.json).
                 wrapper = row.get("original_window_correctness", {}).get(phase)
-                if (not computed[phase] and compares_base(meta) and row.get("parity_vs_baseline") == "differs"
-                        and isinstance(wrapper, dict)
+                if (not computed[phase] and compares_base(meta) and isinstance(wrapper, dict)
                         and same_difference_on_base(wrapper["proof"], shape)):
-                    problems.append(f"runtime API proof: {key} {phase} original-window answer differs from Loki "
-                                    "and the PR's measured answer differs from the base's")
+                    if row.get("parity_vs_baseline") == "differs":
+                        problems.append(f"runtime API proof: {key} {phase} original-window answer differs from Loki "
+                                        "and the PR's measured answer differs from the base's")
+                    elif not (known.get(f"{summary['set']}/{row['shape']}") or {}).get("issue"):
+                        problems.append(f"runtime API proof: {key} {phase} original-window answer differs from Loki "
+                                        "on the base too, with no issue in bench/ab/base-differences.json")
             for target in ("base", "pr", "loki"):
                 # Loki's whole request timed out on every run of every pass ("0"), and each run's answer was stitched
                 # from pieces, each pass's original window with a valid stitched proof: the answer is Loki's, the
@@ -896,7 +901,7 @@ def render_run(args, summaries, sel, meta, baseline, bounds, base_sha, problems=
                 f"#### Differs from Loki on the base too ({len(on_base)}, not this PR's)", "",
                 *["- " + comment.cell(f"{(d['profile'], d['set'], d['shape'], d['range'])} {d['phase']}: " + "; ".join(
                     f"{f.get('kind')}: {f.get('detail')}" for f in d["facets"]) + " — " + (
-                    f"#{d['issue']}" if d["issue"] else "no issue yet") + (f", {d['case']}" if d["case"] else "")
+                    f"#{d['issue']}" if d["issue"] else "no issue") + (f", {d['case']}" if d["case"] else "")
                     + (f" ({d['cause']})" if d["cause"] else "")) for d in on_base[:12]],
                 *([f"- … and {len(on_base) - 12} more in verdict.json"] if len(on_base) > 12 else [])]) + "\n"
     if problems:

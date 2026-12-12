@@ -1,0 +1,50 @@
+id: quality/stddev-json-count-pipeline-error-text
+title: F3 stddev of a json count answers its pipeline error with a text other than Loki's (open)
+pending: true
+evidence: needs recording
+proves:
+  - loki_api_v1_query_range
+  - parser-error-and-label-collision
+consumer: explore
+why: |-
+  The perf smoke row F3 (`stddev(count_over_time({env="production"} | json [5m]))`,
+  set json-parser-error-fail-fast) answers HTTP 400 with a JSONParserErr pipeline
+  error on both sides, but the text differs from Loki's. The facet is not
+  accepted by the series check of quality/pipeline-error-series-chosen-at-random
+  (bench/ab/error_series.py). In run 48901964065 (2026-12-12) the base eab761ba1
+  and the pull request failed identically at 3h, 6h and 24h in both Loki
+  profiles. Earlier pull request runs failed on F3 too.
+
+  The cause is not established. Until it is fixed,
+  bench/ab/base-differences.json names F3 with this case and issue
+  https://github.com/ReliablyObserve/loki-vl-proxy/issues/2167, and the runtime
+  proof reports the row as a base difference. This is an open difference, not
+  a fix and not an accepted deviation.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: stddev(count_over_time({env="production"} | json [5m]))
+    start: now-3h
+    end: now
+    step: '60'
+  headers:
+    X-Scope-OrgID: '0'
+  precondition: The perf smoke's seeded fixture history, which holds lines that are not JSON objects.
+compare:
+  mode: observed
+  fields:
+    - status
+    - errorType
+    - error_text
+  values:
+    status: 400
+  expect: HTTP 400 with Loki's pipeline error text, or a series the series check accepts.
+gap:
+  status: open
+  impact: explore-visible
+  effort: M
+  area: JSON parser error text of a range aggregation (internal/proxy) and the perf smoke's series check (bench/ab/error_series.py)
+  loki: 400 pipeline error naming a series of its first erroring step
+  proxy: 400 pipeline error whose text differs from Loki's
+  planned_test: The perf smoke's original-window proof (bench/ab/pr_smoke.py) on F3, once the cause in issue 2167 is fixed

@@ -235,6 +235,10 @@ class RuntimeProofTest(unittest.TestCase):
         summaries = [dict(set="numeric-filter-guard", baseline="base", candidate="pr", reference="loki", rows=[deepcopy(row)],
                           revision=revisions, profile=p) for p in pr_smoke.EXECUTION]
         meta.update(revisions)
+        tracked = mock.patch.object(pr_smoke, "known_base_differences",
+                                    return_value={f"numeric-filter-guard/{name}": {"cause": "a cause", "issue": 1, "case": None}})
+        tracked.start()
+        self.addCleanup(tracked.stop)
         self.assertEqual(pr_smoke.runtime_api_problems(summaries, sel, meta), [])
         self.assertEqual([(d["profile"], d["shape"], d["phase"]) for d in pr_smoke.base_differences(summaries, meta)],
                          [(p, name, "matrix") for p in pr_smoke.EXECUTION])
@@ -279,18 +283,25 @@ class RuntimeProofTest(unittest.TestCase):
                     change(summary["rows"][0], summary["rows"][0]["original_window_correctness"]["matrix"]["proof"])
             return out
         differs = "original-window answer differs"
-        # Same on the base: no problem, one base difference per profile with the PR's facets.
+        # A row the base differs on too fails until an issue names its cause (bench/ab/base-differences.json).
         same = summaries()
+        unlisted = "on the base too, with no issue in bench/ab/base-differences.json"
+        for known in ({}, {f"numeric-filter-guard/{name}": {"cause": "a cause", "issue": None, "case": None}}):
+            with mock.patch.object(pr_smoke, "known_base_differences", return_value=known):
+                problems = pr_smoke.runtime_api_problems(same, sel, meta)
+                self.assertEqual(len(problems), len(pr_smoke.EXECUTION), problems)
+                self.assertTrue(all(unlisted in p for p in problems), problems)
+                self.assertEqual(pr_smoke.base_differences(same, meta, problems), [])
+        # Tracked by an issue: no problem, one base difference per profile with the PR's facets and the entry.
+        tracked = mock.patch.object(pr_smoke, "known_base_differences", return_value={
+            f"numeric-filter-guard/{name}": {"cause": "a cause", "issue": 1234, "case": "quality/x"}})
+        tracked.start()
+        self.addCleanup(tracked.stop)
         self.assertEqual(pr_smoke.runtime_api_problems(same, sel, meta), [])
         found = pr_smoke.base_differences(same, meta)
         self.assertEqual(len(found), len(pr_smoke.EXECUTION))
         self.assertEqual(found[0]["facets"], case["original_window_correctness"]["proof"]["targets"]["pr"]["facets"])
-        self.assertEqual((found[0]["issue"], found[0]["case"]), (None, None))  # NG5 is in no base-differences entry
-        # The cause, issue and case a row is tracked by come from bench/ab/base-differences.json.
-        tracked = {f"numeric-filter-guard/{name}": {"cause": "a cause", "issue": 1234, "case": "quality/x"}}
-        with mock.patch.object(pr_smoke, "known_base_differences", return_value=tracked):
-            self.assertEqual({(d["cause"], d["issue"], d["case"]) for d in pr_smoke.base_differences(same, meta)},
-                             {("a cause", 1234, "quality/x")})
+        self.assertEqual({(d["cause"], d["issue"], d["case"]) for d in found}, {("a cause", 1234, "quality/x")})
         # No base difference on a run that measured one build twice, nor on a row listed with a problem.
         for other in (dict(meta, head=meta["base"]), dict(meta, same_build=True)):
             self.assertEqual(pr_smoke.base_differences(same, other), [])
@@ -305,7 +316,7 @@ class RuntimeProofTest(unittest.TestCase):
         self.assertEqual((verdict["exit"], verdict["runtime_proof"]["complete"]), (0, True))
         self.assertEqual(verdict["runtime_base_differences"], found)
         self.assertIn(f"#### Differs from Loki on the base too ({len(found)}, not this PR's)", text)
-        self.assertIn("no issue yet", text)
+        self.assertIn("#1234, quality/x \\(a cause\\)", text)
         def pr_only(row, proof):
             proof["targets"]["base"].update(facets=[], parity_vs_reference="same")
         def facet_changed(row, proof):
@@ -330,6 +341,24 @@ class RuntimeProofTest(unittest.TestCase):
                 self.assertEqual(len(problems), len(pr_smoke.EXECUTION), problems)
                 self.assertTrue(all(problem in p for p in problems), problems)
                 self.assertEqual(pr_smoke.base_differences(changed, meta, problems), [])
+
+    def test_base_differences_file_names_shapes_issues_and_open_cases(self):
+        """Every entry of bench/ab/base-differences.json names a shape of shapes.json, the issue that tracks its
+        cause and a registry case that holds the difference open."""
+        spec = pr_smoke.selection.load_shapes()
+        known = pr_smoke.known_base_differences()
+        self.assertTrue(known)
+        root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "conformance", "registry", "cases")
+        for key, entry in known.items():
+            with self.subTest(row=key):
+                set_name, shape = key.split("/", 1)
+                self.assertIn(shape, {sh["name"] for sh in spec["sets"][set_name]["shapes"]})
+                self.assertEqual(set(entry), {"cause", "issue", "case"})
+                self.assertTrue(isinstance(entry["issue"], int) and entry["issue"] > 0 and entry["cause"])
+                with open(os.path.join(root, entry["case"] + ".yaml")) as f:
+                    text = f.read()
+                self.assertIn("status: open", text)
+                self.assertIn(f"/issues/{entry['issue']}", text)
 
     def test_short_window_loki_timeout_is_stitched_at_quarter_hours(self):
         """B2 at 1h as a pull request's run recorded it: Loki's whole request timed out, and a 1h window had no

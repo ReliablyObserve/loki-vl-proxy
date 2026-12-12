@@ -982,9 +982,9 @@ A difference the base has too does not fail the pull request (`pr_smoke.same_dif
 original-window answer differs from Loki on both builds, and the base's facets (each kind, detail and example) equal
 the PR's. The row is listed in the comment under "Differs from Loki on the base too" and in `verdict.json` as
 `runtime_base_differences`. Its cause is the base's, and `bench/ab/base-differences.json` names it by set and shape,
-with its issue (and registry case, when there is one). A row not listed there is shown with "no issue yet". The row
-is accepted only on a run that measured two revisions (not `--same-build`) and has no other proof problem. It still
-fails in four cases:
+with the issue and the open registry case that track it. A row that is not listed there, or is listed without an
+issue, fails. The row is accepted only on a run that measured two revisions (not `--same-build`) and has no other proof
+problem. It also fails in four other cases:
 - only the PR differs;
 - the base's facets are any other;
 - the measured PR answer differs from the base's (`parity_vs_baseline`);

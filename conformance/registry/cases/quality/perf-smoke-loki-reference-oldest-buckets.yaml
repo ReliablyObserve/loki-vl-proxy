@@ -1,0 +1,49 @@
+id: quality/perf-smoke-loki-reference-oldest-buckets
+title: The perf smoke's Loki reference undercounts the oldest buckets of a fresh stack's window (open)
+pending: true
+evidence: needs recording
+proves:
+  - loki_api_v1_query_range
+consumer: api
+why: |-
+  In a pull request's perf smoke (bench/ab/pr_smoke.py), several range-metric
+  rows answer lower values from Loki than from the proxy in the oldest buckets
+  of the measured window, or one point fewer at its edge. The base and the
+  pull request differ from Loki identically, so the difference is not a change
+  of the pull request. Rows of run 48901964065 (2026-12-12), against base
+  eab761ba1:
+  - the control's drilldown service landing at 24h (loki 155, proxy 189 in one bucket);
+  - X4 at 24h and PR6 at 3h (proxy higher in one bucket);
+  - SW2 at 24h (proxy higher, with one point fewer from Loki);
+  - H at 6h and N16 at 6h (2160 points from Loki, 2161 from the proxy).
+
+  The cause is not established. Lines seeded near the start of the window
+  may not yet be answered by Loki's reference read; this has not been proven.
+  Until it is fixed, bench/ab/base-differences.json names these rows with
+  this case and issue https://github.com/ReliablyObserve/loki-vl-proxy/issues/2166,
+  and the runtime proof reports them as base differences. This is an open
+  proof obligation, not a fix and not an accepted difference.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: sum by (service_name) (count_over_time({env="production"}[5m]))
+    start: now-24h
+    end: now
+    step: '300'
+  headers:
+    X-Scope-OrgID: '0'
+  precondition: The perf smoke's seeded fixture history on a freshly started stack.
+compare:
+  mode: observed
+  fields:
+    - data
+  expect: Loki's and the proxy's answers equal in every bucket of the window, the oldest included.
+gap:
+  status: open
+  impact: edge
+  effort: M
+  area: bench/ab (perf smoke seeding and Loki reference read)
+  loki: Lower values in the oldest buckets of a fresh stack's window, or one point fewer at its edge
+  proxy: Every seeded line counted
+  planned_test: The perf smoke's original-window proof (bench/ab/pr_smoke.py) on these rows, once the cause in issue 2166 is fixed

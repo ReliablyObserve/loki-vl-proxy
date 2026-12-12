@@ -377,6 +377,9 @@
     "quality/parserless-unwrap-source-provenance-unverified | compare:observed",
     "quality/parserless-unwrap-source-provenance-unverified | gap:open",
     "quality/parserless-unwrap-source-provenance-unverified | query",
+    "quality/perf-smoke-loki-reference-oldest-buckets | compare:observed",
+    "quality/perf-smoke-loki-reference-oldest-buckets | gap:open",
+    "quality/perf-smoke-loki-reference-oldest-buckets | query",
     "quality/pipeline-error-sample-diagnostics-unverified | compare:observed",
     "quality/pipeline-error-sample-diagnostics-unverified | gap:open",
     "quality/pipeline-error-sample-diagnostics-unverified | query",
@@ -426,6 +429,9 @@
     "quality/stats-volume-freshness | compare:observed",
     "quality/stats-volume-freshness | gap:open",
     "quality/stats-volume-freshness | query",
+    "quality/stddev-json-count-pipeline-error-text | compare:observed",
+    "quality/stddev-json-count-pipeline-error-text | gap:open",
+    "quality/stddev-json-count-pipeline-error-text | query",
     "quality/unwrap-logfmt-narrowed-unpack | compare:exact",
     "quality/unwrap-logfmt-narrowed-unpack | gap:fixed",
     "quality/unwrap-logfmt-narrowed-unpack | perf",
@@ -4643,9 +4649,9 @@
   "counts": {
     "case_consumers": {
       "any": 61,
-      "api": 131,
+      "api": 132,
       "drilldown": 81,
-      "explore": 331,
+      "explore": 332,
       "grafana-datasource": 4,
       "operator": 18
     },
@@ -4671,7 +4677,7 @@
     },
     "shape_covers_distinct": 147,
     "shapes_path_only": 10,
-    "unwired_items": 164,
+    "unwired_items": 166,
     "wired_items": 612
   },
   "gates": [
