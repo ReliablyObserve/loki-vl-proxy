@@ -166,6 +166,14 @@
      ]
     },
     {
+     "name": "F2 volume, filter on an underscore name with no mapping (explore)",
+     "query": "sum by (level, detected_level) (count_over_time({env=\"production\"} | json | deployment_ring=~\"(?i).*canary.*\" | drop __error__, __error_details__ [1m]))",
+     "covers": [
+      "semantics/underscore-label-filter-on-stored-dotted-field",
+      "loki_api_v1_query_range"
+     ]
+    },
+    {
      "name": "G field breakdown pipeline (drilldown)",
      "query": "sum by (pipeline) (count_over_time({env=\"production\"} | json | drop __error__ | pipeline!=\"\" [$__auto]))",
      "headers": {
