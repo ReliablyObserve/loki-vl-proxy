@@ -56,7 +56,7 @@ func TestOrderedMixedCertificateMemoLifecycle(t *testing.T) {
 	at := time.Unix(1700002800, 0).UTC()
 	var mu sync.Mutex
 	listing := []string{"_msg", "_stream", "_time", "meta"}
-	var listings int
+	var listings, measures int
 	var statsQueries []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -70,6 +70,17 @@ func TestOrderedMixedCertificateMemoLifecycle(t *testing.T) {
 				values = append(values, fmt.Sprintf(`{"value":%q,"hits":1}`, n))
 			}
 			fmt.Fprintf(w, `{"values":[%s]}`, strings.Join(values, ","))
+		case "/select/logsql/query":
+			// The explicit order reads the message and stream lengths beside the listing (the fixed message bound does
+			// not fit its object guards).
+			_ = r.ParseForm()
+			if !strings.Contains(r.FormValue("query"), "mixed_len_") {
+				t.Errorf("unexpected raw read %s", r.FormValue("query"))
+			}
+			mu.Lock()
+			measures++
+			mu.Unlock()
+			fmt.Fprint(w, `{"m0":"40","m1":"30","m2":"8"}`+"\n")
 		case statsQueryRangePath:
 			_ = r.ParseForm()
 			mu.Lock()
@@ -108,9 +119,10 @@ func TestOrderedMixedCertificateMemoLifecycle(t *testing.T) {
 		defer mu.Unlock()
 		return listings - l0, len(statsQueries) - s0, packs(statsQueries[len(statsQueries)-1])
 	}
-	// 1. miss: listing before and after the scan, certified native count.
-	if l, s, pk := request(); l != 2 || s != 1 || pk {
-		t.Fatalf("miss: listings=%d stats=%d packs=%v, want 2/1/false", l, s, pk)
+	// 1. miss: listing before and after the scan, the length read beside the first, certified native count with the
+	// object message guards.
+	if l, s, pk := request(); l != 2 || s != 1 || pk || measures != 1 || !strings.Contains(statsQueries[0], `_msg:~"\\}$"`) {
+		t.Fatalf("miss: listings=%d stats=%d packs=%v measures=%d, want 2/1/false/1 and the object guards: %s", l, s, pk, measures, statsQueries[0])
 	}
 	// 2. hit: only the listing after the scan.
 	if l, s, pk := request(); l != 1 || s != 1 || pk {
