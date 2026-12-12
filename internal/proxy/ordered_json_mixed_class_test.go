@@ -723,7 +723,7 @@ func TestMixedClassMeasuredBoundsCertifyWideWindows(t *testing.T) {
 		t.Fatal("the exact complement lost the packed original envelope")
 	}
 	bounds, _ := mixedCertBoundsFor(others, lengths)
-	if got := mixedClassCertifiedWorstPackedBounds(others, bounds); got > 4096 {
+	if got := mixedClassCertifiedWorstPackedBounds(others, bounds, mixedCertMsgPackedBytes(true)); got > 4096 {
 		t.Fatalf("worst packed envelope %d exceeds the class bound", got)
 	}
 	// Rounding: up to the step, a zero length still bounds at one step, and an exact multiple stays.
@@ -835,8 +835,11 @@ func TestMixedClassFieldNamesCleanImpliesEnvelopeKeyGuards(t *testing.T) {
 	}
 }
 
-// conformance: semantics/two-parsers-keep-one
-func TestMixedJSONRowClassExplicitOrderDropsOnlyTheKeyTextGuards(t *testing.T) {
+// The explicit order drops the three key-text guards and the hazard guard; the bare order's class for a window whose
+// JSON key names were checked drops the key-text guards only and keeps the hazard, which its full JSON parse needs.
+// conformance: semantics/two-parsers-keep-one, quality/mixed-explicit-order-guard-cost
+func TestMixedJSONRowClassExplicitOrderDropsTheKeyTextAndHazardGuards(t *testing.T) {
+	hazard := logsql.NotExpr{Expr: jsonLokiRejectHazardFilter()}.String()
 	for _, label := range []string{"k", "user_id", "a_b_c"} {
 		full, ok1 := newMixedJSONRowClassFor(label, false)
 		explicit, ok2 := newMixedJSONRowClassFor(label, true)
@@ -846,42 +849,55 @@ func TestMixedJSONRowClassExplicitOrderDropsOnlyTheKeyTextGuards(t *testing.T) {
 		if def, _ := newMixedJSONRowClass(label); !reflect.DeepEqual(def.safe, full.safe) {
 			t.Fatalf("%s: newMixedJSONRowClass is not the full class", label)
 		}
-		// The full class has the 129-run guard, the alias guard and one nested-prefix guard per underscore span; the
-		// explicit one has none of them and every other guard, in the same order.
-		dropped := 2 + strings.Count(label, "_")
-		if len(full.safe.(logsql.AllOf))-len(explicit.safe.(logsql.AllOf)) != dropped {
-			t.Fatalf("%s: explicit class drops %d guards, want %d", label, len(full.safe.(logsql.AllOf))-len(explicit.safe.(logsql.AllOf)), dropped)
+		keysChecked := full.withoutKeyText()
+		if keysChecked.explicit || !keysChecked.keysChecked {
+			t.Fatalf("%s: the key-checked class is mislabeled", label)
 		}
 		isKeyText := func(g logsql.FilterExpr) bool {
 			f, ok := g.(logsql.FieldFilter)
 			return ok && f.Field == "_msg" && f.Negate && (f.Value == `"[A-Za-z0-9_]{129}` || f.Value == mixedClassBodyAliasPattern(label) ||
 				(strings.Contains(label, "_") && strings.HasSuffix(f.Value, `"\s*:\s*\{`)))
 		}
+		isHazard := func(g logsql.FilterExpr) bool { return g.String() == hazard }
+		count := func(c *mixedJSONRowClass, match func(logsql.FilterExpr) bool) int {
+			n := 0
+			for _, g := range c.safe.(logsql.AllOf) {
+				if match(g) {
+					n++
+				}
+			}
+			return n
+		}
 		kept := func(c *mixedJSONRowClass) []string {
 			var out []string
 			for _, g := range c.safe.(logsql.AllOf) {
-				if !isKeyText(g) {
+				if !isKeyText(g) && !isHazard(g) {
 					out = append(out, g.String())
 				}
 			}
 			return out
 		}
-		if !reflect.DeepEqual(kept(full), kept(explicit)) {
-			t.Fatalf("%s: the explicit class differs from the full one beyond the three key-text guards", label)
-		}
-		for _, g := range explicit.safe.(logsql.AllOf) {
-			if isKeyText(g) {
-				t.Fatalf("%s: explicit class still has a key-text guard: %s", label, g.String())
+		// The full class has the 129-run guard, the alias guard and one nested-prefix guard per underscore span, and
+		// the hazard guard; the key-checked class keeps only the hazard of them, the explicit one none, and both keep
+		// every other guard, in the same order.
+		keyText := 2 + strings.Count(label, "_")
+		for _, c := range []struct {
+			name             string
+			class            *mixedJSONRowClass
+			keyText, hazards int
+		}{{"full", full, keyText, 1}, {"key-checked", keysChecked, 0, 1}, {"explicit", explicit, 0, 0}} {
+			if got := count(c.class, isKeyText); got != c.keyText {
+				t.Fatalf("%s %s: %d key-text guards, want %d", label, c.name, got, c.keyText)
+			}
+			if got := count(c.class, isHazard); got != c.hazards {
+				t.Fatalf("%s %s: %d hazard guards, want %d", label, c.name, got, c.hazards)
+			}
+			if !reflect.DeepEqual(kept(full), kept(c.class)) {
+				t.Fatalf("%s: the %s class differs from the full one beyond the key-text and hazard guards", label, c.name)
 			}
 		}
-		dropCount := 0
-		for _, g := range full.safe.(logsql.AllOf) {
-			if isKeyText(g) {
-				dropCount++
-			}
-		}
-		if dropCount != dropped {
-			t.Fatalf("%s: the full class has %d key-text guards, want %d", label, dropCount, dropped)
+		if len(full.safe.(logsql.AllOf))-len(explicit.safe.(logsql.AllOf)) != keyText+1 {
+			t.Fatalf("%s: explicit class drops %d guards, want %d", label, len(full.safe.(logsql.AllOf))-len(explicit.safe.(logsql.AllOf)), keyText+1)
 		}
 	}
 }
@@ -955,6 +971,84 @@ func TestMixedJSONRowClassStreamNameGuardsAreTheDroppedOnes(t *testing.T) {
 			if length != 1 || characters != 1 {
 				t.Fatalf("%s: the certified class has %d descriptor length and %d character guards, want one each", label, length, characters)
 			}
+		}
+	}
+}
+
+// The explicit order's certified message guards are the object ones (braces at both ends, none of ' < = \ or a
+// control character) where the window's bounds fit four packed bytes a character, and the printable-ASCII grammar
+// otherwise; the bare order's are always the grammar. Every other certified guard is the same for both forms.
+// conformance: semantics/two-parsers-keep-one, quality/mixed-explicit-order-guard-cost
+func TestMixedJSONRowClassExplicitCertifiedMessageGuards(t *testing.T) {
+	names := []string{"_msg", "_stream", "_stream_id", "_time", "app", "env"}
+	measured := mixedClassLengths{"_msg": 300, "_stream": 100, "app": 8, "env": 8}
+	grammar := `_msg:~"^\\{[\\x20-\\x26\\x28-\\x3b\\x3e-\\x5b\\x5d-\\x7e]*\\}$"`
+	object := `_msg:~"^\\{" _msg:~"\\}$" NOT _msg:~"[\\x00-\\x1f'<=\\\\]"`
+	for _, label := range []string{"k", "user_id"} {
+		explicit, _ := newMixedJSONRowClassFor(label, true)
+		bare, _ := newMixedJSONRowClassFor(label, false)
+		for _, c := range []struct {
+			name        string
+			class       *mixedJSONRowClass
+			lengths     mixedClassLengths
+			wantObject  bool
+			wantPrefix  string
+			forbidAlong string
+		}{
+			{"explicit measured", explicit, measured, true, object, grammar},
+			{"explicit fixed", explicit, nil, false, grammar, object},
+			{"bare measured", bare, measured, false, grammar, object},
+			{"bare fixed", bare, nil, false, grammar, object},
+		} {
+			cert, ok := c.class.certifiedFor(names, c.lengths)
+			if !ok {
+				t.Fatalf("%s %s: not certified", label, c.name)
+			}
+			text := cert.safe.String()
+			if cert.objectMessage != c.wantObject || !strings.HasPrefix(text, c.wantPrefix) || strings.Contains(text, c.forbidAlong) {
+				t.Fatalf("%s %s: object=%v guards %s", label, c.name, cert.objectMessage, text)
+			}
+			if c.class.objectMessage {
+				t.Fatalf("%s %s: deriving changed the class", label, c.name)
+			}
+		}
+		// Beyond the message guards both forms are the same guards in the same order.
+		withObject, _ := explicit.certifiedFor(names, measured)
+		withGrammar, _ := explicit.certifiedFor(names, nil)
+		others := func(guards logsql.AllOf) []string {
+			var out []string
+			for _, g := range guards {
+				if _, bound := g.(logsql.LenRange); !bound { // the bounds: measured on one side, fixed on the other
+					out = append(out, g.String())
+				}
+			}
+			return out
+		}
+		if a, b := others(withObject.safe.(logsql.AllOf)[3:]), others(withGrammar.safe.(logsql.AllOf)[1:]); !reflect.DeepEqual(a, b) {
+			t.Fatalf("%s: the two forms differ beyond the message guards:\n%v\n%v", label, a, b)
+		}
+	}
+	// The bound: four bytes a character for the object form. A message bound that fits two bytes a character but not
+	// four certifies with the grammar; one that fits four certifies with the object guards.
+	explicit, _ := newMixedJSONRowClassFor("k", true)
+	fitsTwo := mixedClassLengths{"_msg": 1500, "_stream": 100, "app": 8, "env": 8}
+	if cert, ok := explicit.certifiedFor(names, fitsTwo); !ok || cert.objectMessage {
+		t.Fatal("a message bound that fits only two bytes a character must certify with the grammar")
+	}
+	bounds, _ := mixedCertBoundsFor([]string{"app", "env"}, measured)
+	if got := mixedClassCertifiedWorstPackedBounds([]string{"app", "env"}, bounds, mixedCertMsgPackedBytes(false)); got > 4096 {
+		t.Fatalf("worst packed envelope %d exceeds the class bound", got)
+	}
+	if mixedCertMsgPackedBytes(false) != 4 || mixedCertMsgPackedBytes(true) != 2 {
+		t.Fatal("packed bytes a character")
+	}
+	// What the object guards leave out packs to more than four bytes a character or is excluded by the class itself:
+	// every byte pack_json escapes to six bytes (' < and the control characters but \b \f \n \r \t), = and \.
+	for b := 0; b < 0x80; b++ {
+		escaped := b < 0x20 || b == '\'' || b == '<'
+		excluded := strings.ContainsRune("\x00\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0a\x0b\x0c\x0d\x0e\x0f\x10\x11\x12\x13\x14\x15\x16\x17\x18\x19\x1a\x1b\x1c\x1d\x1e\x1f'<=\\", rune(b))
+		if escaped && !excluded {
+			t.Fatalf("byte %#x packs to six bytes and is not excluded", b)
 		}
 	}
 }

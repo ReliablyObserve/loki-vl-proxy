@@ -110,6 +110,9 @@ func (p *Proxy) recordUpstreamObservation(ctx context.Context, system, method, r
 
 	p.metrics.RecordUpstreamRequest(system, requestType, observedRoute, statusCode, duration)
 	p.metrics.RecordUpstreamOutcome(system, requestType, metrics.RequestOutcome(statusCode, statusCode == 499 && proxyCanceled(ctx)))
+	if statusCode >= http.StatusInternalServerError {
+		p.metrics.RecordUpstreamFailureOrigin(system, requestType, statusCode, upstreamOrigin(ctx))
+	}
 	if system == "vl" {
 		p.metrics.RecordBackendDurationWithRoute(requestType, observedRoute, duration)
 	}
@@ -580,9 +583,12 @@ func (p *Proxy) sanitizeUpstreamError(err error) error {
 	return err
 }
 
+// errBreakerOpen is the error of a VictoriaLogs call the circuit breaker refused.
+var errBreakerOpen = errors.New("circuit breaker open — backend unavailable")
+
 func (p *Proxy) vlGet(ctx context.Context, path string, params url.Values) (*http.Response, error) {
 	if !p.breaker.Allow() {
-		return nil, fmt.Errorf("circuit breaker open — backend unavailable")
+		return nil, errBreakerOpen
 	}
 	return p.vlGetInner(ctx, path, params)
 }
@@ -776,7 +782,7 @@ func (p *Proxy) vlPostInner(ctx context.Context, path string, params url.Values)
 
 func (p *Proxy) vlPost(ctx context.Context, path string, params url.Values) (*http.Response, error) {
 	if !p.breaker.Allow() {
-		return nil, fmt.Errorf("circuit breaker open — backend unavailable")
+		return nil, errBreakerOpen
 	}
 	return p.vlPostInner(ctx, path, params)
 }
@@ -802,7 +808,7 @@ func (p *Proxy) vlGetCoalescedWithStatus(ctx context.Context, key, path string, 
 		return p.vlGetInner(callCtx, path, params)
 	})
 	if errors.Is(err, mw.ErrGuardRejected) {
-		return 0, nil, fmt.Errorf("circuit breaker open — backend unavailable")
+		return 0, nil, errBreakerOpen
 	}
 	if err != nil {
 		return 0, nil, err
@@ -824,7 +830,7 @@ func (p *Proxy) vlPostCoalesced(ctx context.Context, key, path string, params ur
 		return p.vlPostInner(callCtx, path, params)
 	})
 	if errors.Is(err, mw.ErrGuardRejected) {
-		return 0, nil, fmt.Errorf("circuit breaker open — backend unavailable")
+		return 0, nil, errBreakerOpen
 	}
 	if err != nil {
 		return 0, nil, err

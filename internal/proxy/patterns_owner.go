@@ -98,6 +98,7 @@ func (p *Proxy) withPatternsForwardDeadline(r *http.Request) (*http.Request, con
 		budget = time.Duration(ms) * time.Millisecond
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), budget)
+	getRequestTelemetry(ctx).noteClientDeadline(ctx)
 	return r.WithContext(ctx), cancel
 }
 

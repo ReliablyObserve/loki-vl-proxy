@@ -123,6 +123,7 @@
       "internal/translate/vector_test.go"
     ],
     "backend-admission-and-heavy-query-queueing": [
+      "internal/proxy/backend_heavy_fail_fast_test.go",
       "internal/proxy/backend_heavy_test.go",
       "internal/proxy/metadata_inventory_test.go",
       "internal/proxy/metadata_scan_admission_test.go",
@@ -461,8 +462,12 @@
       "internal/proxy/metric_sample_limit_test.go"
     ],
     "limits/heavy-query-queue-429": [
+      "internal/proxy/backend_heavy_fail_fast_test.go",
       "internal/proxy/backend_heavy_test.go",
       "test/e2e-compat/heavy_query_protection_test.go"
+    ],
+    "limits/heavy-query-queue-fail-fast": [
+      "internal/proxy/backend_heavy_fail_fast_test.go"
     ],
     "limits/heavy-query-queue-fairness": [
       "internal/proxy/backend_heavy_test.go"
@@ -1627,6 +1632,11 @@
       "internal/metrics/duration_buckets_test.go",
       "internal/metrics/scrape_assets_test.go",
       "test/helm/servicemonitor_test.go"
+    ],
+    "quality/mixed-explicit-order-guard-cost": [
+      "internal/proxy/ordered_json_mixed_class_bench_test.go",
+      "internal/proxy/ordered_json_mixed_class_test.go",
+      "internal/proxy/ordered_json_mixed_explicit_hazard_test.go"
     ],
     "quality/numeric-filter-unpack-projection": [
       "internal/proxy/numeric_unpack_projection_test.go",
@@ -3355,6 +3365,7 @@
       "internal/proxy/ordered_json_mixed_certificate_oracle_test.go",
       "internal/proxy/ordered_json_mixed_class_oracle_test.go",
       "internal/proxy/ordered_json_mixed_class_test.go",
+      "internal/proxy/ordered_json_mixed_explicit_hazard_test.go",
       "internal/proxy/ordered_json_mixed_keys_oracle_test.go",
       "internal/proxy/ordered_json_mixed_keys_test.go",
       "internal/proxy/ordered_json_mixed_shape_oracle_test.go",
@@ -4691,6 +4702,11 @@
     ],
     "internal/proxy/backend_decoded_limit_test.go": [
       "operator-configurable-limits"
+    ],
+    "internal/proxy/backend_heavy_fail_fast_test.go": [
+      "backend-admission-and-heavy-query-queueing",
+      "limits/heavy-query-queue-429",
+      "limits/heavy-query-queue-fail-fast"
     ],
     "internal/proxy/backend_heavy_test.go": [
       "backend-admission-and-heavy-query-queueing",
@@ -6045,10 +6061,18 @@
     "internal/proxy/ordered_json_mixed_certificate_oracle_test.go": [
       "semantics/two-parsers-keep-one"
     ],
+    "internal/proxy/ordered_json_mixed_class_bench_test.go": [
+      "quality/mixed-explicit-order-guard-cost"
+    ],
     "internal/proxy/ordered_json_mixed_class_oracle_test.go": [
       "semantics/two-parsers-keep-one"
     ],
     "internal/proxy/ordered_json_mixed_class_test.go": [
+      "quality/mixed-explicit-order-guard-cost",
+      "semantics/two-parsers-keep-one"
+    ],
+    "internal/proxy/ordered_json_mixed_explicit_hazard_test.go": [
+      "quality/mixed-explicit-order-guard-cost",
       "semantics/two-parsers-keep-one"
     ],
     "internal/proxy/ordered_json_mixed_keys_oracle_test.go": [
@@ -9256,7 +9280,7 @@
       "semantics/record-shapes-match-loki"
     ]
   },
-  "tests_with_markers": 1141,
+  "tests_with_markers": 1144,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
@@ -9316,14 +9340,12 @@
     "quality/line-filtered-byte-fold-projection-unverified",
     "quality/parity-corpus-asymmetric-visual-fixtures",
     "quality/parserless-unwrap-source-provenance-unverified",
-    "quality/perf-smoke-loki-reference-oldest-buckets",
     "quality/pipeline-error-sample-diagnostics-unverified",
     "quality/plan-coverage-ratchet",
     "quality/ranked-operand-identity-unverified",
     "quality/series-identity-projection-unverified",
     "quality/sorted-count-composition-cardinality-unverified",
     "quality/stats-volume-freshness",
-    "quality/stddev-json-count-pipeline-error-text",
     "quality/unwrap-multi-contract-cluster-attribution",
     "semantics/bare-selector-fixture-level-metadata",
     "semantics/binary-step-grid",
@@ -9426,5 +9448,5 @@
     "versions/capabilities-floor-vs-matrix",
     "versions/rejected-stats-query-wording-vl-1.47"
   ],
-  "wired_items": 612
+  "wired_items": 614
 }
