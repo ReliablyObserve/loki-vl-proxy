@@ -399,7 +399,7 @@ func (p *Proxy) proxyLogQueryWindowed(w http.ResponseWriter, r *http.Request, lo
 				p.metrics.RecordQueryRangeWindowPartialResponse()
 				w.Header().Set("X-Loki-VL-Partial-Response", "true")
 				if p.queryRangeBackgroundWarm {
-					p.warmQueryRangeWindowsAsync(r.Clone(context.WithoutCancel(r.Context())), logsqlQuery, queryLimit, windows[i:], shape, categorizedLabels, emitStructuredMetadata)
+					p.warmQueryRangeWindowsAsync(r.Clone(withProxyOwnWork(context.WithoutCancel(r.Context()))), logsqlQuery, queryLimit, windows[i:], shape, categorizedLabels, emitStructuredMetadata)
 				}
 				p.log.Warn("query_range returning partial response after retryable batch failure",
 					"error", err,
