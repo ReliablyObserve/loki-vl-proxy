@@ -12,7 +12,7 @@ import (
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/querycorpus"
 )
 
-// The Loki differential of first, last, avg, stddev and stdvar over time at the root over a json or logfmt parser
+// The Loki differential of first, last, avg, stddev, stdvar, max, min and sum over time at the root over a json or logfmt parser
 // (the bucket merge of internal/proxy/bare_root_bucket_merge.go): real Loki (the engine oracle, test/oracle/loki) and
 // real VictoriaLogs (the serve oracle, test/oracle/vl, v1.54.0 and v1.49.0) over the same data, through the proxy's
 // real query and query_range handlers, as the metric differential runs them (plan_loki_vl_metric_diff_test.go).
@@ -42,6 +42,12 @@ var bareRootShapes = []string{
 	`%s({job="bc"} | json | unwrap duration_ms [5m])`,
 	`%s({job="br"} | json | unwrap duration_ms [5m] offset 10m)`,
 	`%s({job="br"} | json | status="500" | unwrap duration_ms [5m])`,
+	`%s({job="br"} | json | status!="500" | unwrap duration_ms [5m])`,
+	`%s({job="br"} | json | status=~"5.." | unwrap duration_ms [5m])`,
+	`%s({job="br"} | json | status>=404 | unwrap duration_ms [5m])`,
+	`%s({job="bl"} | logfmt | status="500" | unwrap duration_ms [5m])`,
+	`%s({job="br"} | status="500" | json | unwrap duration_ms [5m])`,
+	`%s({job="bc"} | json | http_code="404" | unwrap duration_ms [5m])`,
 	`%s({job="bd"} | json | unwrap duration(lat) [5m])`,
 	`%s({job="be"} | json | unwrap duration_ms | __error__="" [5m])`,
 	`%s({job="be"} | json | unwrap duration_ms [5m])`,
@@ -50,7 +56,7 @@ var bareRootShapes = []string{
 }
 
 // bareRootFunctions are the functions the bucket merge serves.
-var bareRootFunctions = []string{"first_over_time", "last_over_time", "avg_over_time", "stddev_over_time", "stdvar_over_time"}
+var bareRootFunctions = []string{"first_over_time", "last_over_time", "avg_over_time", "stddev_over_time", "stdvar_over_time", "sum_over_time"}
 
 // bareRootTies are the shapes over lines of one series at the same time: Loki takes the first and the last of them in
 // its own order, VictoriaLogs keeps the row it meets first, and neither order is one the proxy can read
@@ -166,7 +172,7 @@ func bucketMergeReads(sent []string) int {
 // TestBareRootBucketMergeMatchesLoki replays the recorded answers through the handlers and holds every run to Loki's
 // answer: the same series (their labels), the same points.
 //
-// conformance: semantics/unwrap-bare-root-series-bucket-merge
+// conformance: semantics/unwrap-bare-root-series-bucket-merge, semantics/unwrap-bare-root-sum-series
 func TestBareRootBucketMergeMatchesLoki(t *testing.T) {
 	if testing.Short() && os.Getenv("CI") == "" && os.Getenv("LVP_RUN_ORACLES") != "1" {
 		t.Skip("runs every shape on a fresh proxy per request; run without -short")
@@ -229,10 +235,10 @@ func TestBareRootBucketMergeMatchesLoki(t *testing.T) {
 	for _, k := range keys {
 		fmt.Fprintf(&b, "\n  %-36s %3d of %3d match Loki, %3d served by the bucket merge", k, table[k].match, table[k].runs, table[k].merged)
 	}
-	t.Logf("first, last, avg, stddev and stdvar over time at the root against Loki (%d non-empty Loki answers):%s", nonEmpty, b.String())
+	t.Logf("first, last, avg, stddev, stdvar, max, min and sum over time at the root against Loki (%d non-empty Loki answers):%s", nonEmpty, b.String())
 	// The merge must serve what it is built for (all but the label-filter runs of each kind), and must leave a
 	// step above the range to the raw evaluator: a fallback that still matches Loki must not pass for the new route.
-	served := (len(bareRootShapes) - 1) * len(bareRootFunctions) // all but the label-filter shape
+	served := (len(bareRootShapes) - 1) * len(bareRootFunctions) // all but the filter before the parser
 	for _, k := range keys {
 		want := served
 		if strings.HasSuffix(k, "step>range") {

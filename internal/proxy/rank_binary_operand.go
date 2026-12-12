@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/lower"
 )
 
 // holdsBinaryOperand reports an operand of a ranking, stddev or stdvar whose answer is a binary operation's under
@@ -45,7 +46,7 @@ func (p *Proxy) serveRangeBinaryOperand(w http.ResponseWriter, r *http.Request, 
 // a query of its own (serveOperandAsQuery) and reports whether it did; a binary operation itself, or any other operand,
 // is left to the caller.
 func (p *Proxy) serveWrappedBinaryOperand(w http.ResponseWriter, r *http.Request, operand logqlpkg.Expr, resultType string) bool {
-	if _, binary := operand.(*logqlpkg.BinOpExpr); binary || !holdsBinaryOperand(operand) {
+	if _, binary := operand.(*logqlpkg.BinOpExpr); binary || !holdsBinaryOperand(operand) && !rootSumOperand(operand) {
 		return false
 	}
 	p.serveOperandAsQuery(w, r, operand, resultType)
@@ -68,4 +69,13 @@ func (p *Proxy) serveOperandAsQuery(w http.ResponseWriter, r *http.Request, oper
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_, _ = w.Write(response.body.Bytes()) // nosemgrep: go.lang.security.audit.xss.no-direct-write-to-responsewriter -- the operand handler's own JSON
+}
+
+// rootSumOperand reports the operand of a ranking that is a sum over time with the root dynamic identity (lower.RootSumOperand),
+// under label_replace calls: Loki ranks one series per stream and set of parsed labels, which only the operand's own
+// query names (the stats read of a ranking's operand groups by the stream and the level, as the sum did at the root
+// before issue 2072).
+func rootSumOperand(e logqlpkg.Expr) bool {
+	plan := resolvedPlan(dynamicQuery(e.String()))
+	return plan != nil && lower.RootSumOperand(plan.Root)
 }

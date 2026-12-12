@@ -1,0 +1,78 @@
+id: semantics/unwrap-bare-root-sum-series
+title: sum_over_time of an unwrapped label after json or logfmt, at the root, names Loki's series (every parsed label), not one series per stream and level (issue #2072 item 2)
+proves:
+  - metric-series-identity
+  - loki_api_v1_query_range
+consumer: explore
+pending: true
+why: |
+  `sum_over_time({app="api"} | json | unwrap duration_ms [5m])` with no aggregation around
+  it has one series per stream and set of parsed labels in Loki, less the unwrapped one (15
+  series on a stream with three levels, three routes and five users). The proxy answered
+  one series per stream and level (3 series) from the stats fast path of the bare route,
+  which groups by the stream: a sum of the lines of every parsed label set under one
+  series. Same on a window shorter than the step (the raw evaluator was not asked).
+  Instant queries already named Loki's series.
+
+  Now sum over time takes the root dynamic identity of #2006 (lower.RootDynamicUnwrapIdentity,
+  semantics/unwrap-bare-root-series-bucket-merge): the plan writes the canonical value of the
+  stream, its level fields and the parsed labels into __lvp_sid, VictoriaLogs keeps a sum per
+  series and bucket, and the proxy merges the buckets into Loki's windows. A window shorter
+  than the step, and every shape the merge leaves, go to the raw evaluator, which already
+  names Loki's series. Under a vector aggregation (`sum by (x) (sum_over_time(...))`) the
+  sums add up whatever the series identity, so those queries keep their grouped stats.
+
+  An operand of a binary operation (`sum_over_time(...) * 2`, `sum_over_time(a) / sum_over_time(b)`)
+  is evaluated as a root of its own and names Loki's series too. The answers cached while the
+  series were the stream's and level's are fenced (`@unwrap-root-sum-series-v1:`,
+  lower.WritesRootSumIdentity) on the exact, compatibility and steps caches and on cache peers.
+
+  A label filter after the parser (`| json | status="500" | unwrap ...`, also `!=`, `=~` and a number comparison) is
+  served by the merge too: the filter is written into the stats read after the unpack, on the label the parser gave the
+  row, so the buckets are those of the rows it keeps; a filter before the parser, or on a name the stages before it
+  do not expose, is read row by row by the raw evaluator (the exposure check, filtersAfterParser).
+
+  A ranking (`topk`, `bottomk`, `sort`, `sort_desc`) or a `label_replace` around such a sum evaluates the sum as a query
+  of its own (serveOperandAsQuery, lower.RootSumOperand), so it names Loki's series and the ranking keeps Loki's;
+  before, the operand's stats grouped by the stream and each line (68 to 1,500 series where Loki answers its 15).
+  The fence above covers these queries.
+
+  At a step wider than the range (`[1m]` at a 3m step) the sum is read raw, and the unwrap
+  conversion check of the raw read counted every rejected row as a hit to look up, four at
+  most, in time order. Rows between two windows fail no sample in Loki; when they came
+  first, a rejected row inside a window was never looked up, and the proxy answered 200
+  where Loki answers `pipeline error: 'SampleExtractionErr'` (the recorded parser-error
+  differential). A row no window of the probe holds is no longer a hit (rawRowRejected).
+  `main` answered such a sum from the stats fast path, which missed the error as well: on
+  a local stack, rejected rows at +2m, +3m, +3m30s, +4m and one at +4m50s, `[1m]` at a 5m
+  step, `main` answered 200, Loki and this change 400. avg, max, min, first and stddev over
+  time matched Loki there on `main` already.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'sum_over_time({app="api-gateway",env="production"} | json | unwrap duration_ms [5m])'
+    start: 'now-1h'
+    end: 'now'
+    step: '60'
+  headers:
+    X-Scope-OrgID: "0"
+compare:
+  mode: observed
+  fields: [series count, series labels, values]
+  expect: |
+    Loki's series (the stream, its level fields and every parsed label less the unwrapped
+    one) and Loki's values.
+gap:
+  status: fixed
+  fixed_by: '#2085'
+  visual: none
+  visual_reason: 'the series count and labels change in the API answer; held by the recorded Loki differential, the e2e compat test against live Loki and the stack A/B'
+  impact: explore-visible
+  effort: S
+  area: 'internal/queryplan/lower/unwrap_dynamic.go (RootDynamicUnwrapIdentity) and internal/proxy/bare_root_bucket_merge.go (bareRootMergeFunc)'
+  loki: 'one series per stream and parsed label set'
+  proxy: 'one series per stream and level (the stats fast path grouped by the stream)'
+  planned_test: 'TestBareRootBucketMergeMatchesLoki and TestRootSumRankedMatchesLoki (internal/querycorpus, Loki engine oracle); TestBareRootBucketMergeMatchesReference, TestRootChunkBoundAndIdentityAnswer (internal/proxy); TestRootDynamicUnwrapIdentity, TestRootDynamicUnwrapIdentityLowering, TestWritesRootSumIdentity (internal/queryplan/lower); TestResponseKeyFencesFireOnTheSpellingsTheParserReads, TestResponseKeyFencesByteIdentical (internal/proxy, the fence); TestParserErrorsUnderWrappersMatchLoki (internal/querycorpus, recorded Loki engine answers) and TestRawRowRejectedSkipsRowsBetweenWindows (internal/proxy) for the conversion error at a step wider than the range; TestCompat_UnwrapBareRootBucketMerge (test/e2e-compat)'
+  note: 'Reported in issue #2072 (item 2). Held in CI by TestBareRootBucketMergeMatchesLoki and TestRootSumRankedMatchesLoki (internal/querycorpus, recorded Loki engine answers, VictoriaLogs v1.49.0 and v1.54.0) and TestCompat_UnwrapBareRootBucketMerge (test/e2e-compat, live Loki), both of which fail with the fix reverted; its VictoriaLogs calls by the TestPlanRouteParity call digest. Not covered here: the output sample limit at a 1 s step (item 1, with the owner), two keys Loki names alike (item 3, its own change), and the other root functions (avg, max, min, first, last, stddev, stdvar over time) under a ranking or label_replace, which answer one series per line on main and here alike where Loki answers its series.'
+  clusters: []

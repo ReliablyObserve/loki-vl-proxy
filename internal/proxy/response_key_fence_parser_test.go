@@ -398,6 +398,7 @@ func fenceWants(query string) map[string]bool {
 	if plan, err := queryplan.Build(expr, queryplan.Inputs{}); err == nil {
 		queryplan.Resolve(plan)
 		want["unwrap-dynamic-identity"] = lower.WritesDynamicUnwrapIdentity(plan)
+		want["unwrap-root-sum-series"] = refRootSumIdentity(plan.Root)
 		// The request has a step of 15s: an extraction list's identity at the root over a longer range is fenced.
 		if va, ok := plan.Root.(*queryplan.VectorAgg); ok && listedWindowsPlan(plan) {
 			if ra, ok := va.In.(*queryplan.RangeAgg); ok && ra.Range > 15*time.Second {
@@ -425,6 +426,7 @@ func fenceWants(query string) map[string]bool {
 			if plan, err := queryplan.Build(rexpr, queryplan.Inputs{}); err == nil {
 				queryplan.Resolve(plan)
 				want["unwrap-dynamic-identity"] = want["unwrap-dynamic-identity"] || lower.WritesDynamicUnwrapIdentity(plan)
+				want["unwrap-root-sum-series"] = want["unwrap-root-sum-series"] || refRootSumIdentity(plan.Root)
 				want["count-stdvar-series"] = want["count-stdvar-series"] || lower.WritesCountVarianceSeries(plan)
 			}
 		}
@@ -782,6 +784,33 @@ func emptyWithoutOverFires(query string) bool {
 	return emptyWithoutOperandResponseKeyVersion(query) != "" && !fenceWants(query)["binary-empty-without"]
 }
 
+// refRootSumIdentity reports a sum over time at n or in an operand of a binary operation under it whose plan alone
+// is a root dynamic identity (lower.RootDynamicUnwrapIdentity): the answers semantics/unwrap-bare-root-sum-series
+// changed. It reads the identity of the range aggregation as a plan of its own, not the walker the fence reads.
+func refRootSumIdentity(n queryplan.Node) bool {
+	switch n := n.(type) {
+	case *queryplan.RangeAgg:
+		return n.Op == logqlpkg.RangeSumOverTime && lower.RootDynamicUnwrapIdentity(&queryplan.Plan{Root: n})
+	case *queryplan.BinOp:
+		return refRootSumIdentity(n.L) || refRootSumIdentity(n.R)
+	case *queryplan.Rank:
+		return refRootSumOperand(n.In)
+	case *queryplan.LabelReplace:
+		return refRootSumOperand(n.In)
+	}
+	return false
+}
+
+// refRootSumOperand reports the sum over time that a ranking or a label_replace evaluates as a query of its own, under
+// label_replace calls, read as a plan of its own.
+func refRootSumOperand(n queryplan.Node) bool {
+	if lr, ok := n.(*queryplan.LabelReplace); ok {
+		return refRootSumOperand(lr.In)
+	}
+	ra, ok := n.(*queryplan.RangeAgg)
+	return ok && ra.Op == logqlpkg.RangeSumOverTime && lower.RootDynamicUnwrapIdentity(&queryplan.Plan{Root: ra})
+}
+
 // refOrderedLogfmtEvaluatorMetric reports a tree the ordered evaluator answers over `| logfmt` alone (a plan whose
 // parser is logfmt), under the wrappers the fence reads: the answers semantics/ordered-logfmt-escaped-quote changed.
 func refOrderedLogfmtEvaluatorMetric(expr logqlpkg.Expr) bool {
@@ -861,6 +890,7 @@ func fenceFires(name, query string) bool {
 		"logfmt-presence":         func() string { return logfmtPresenceResponseKeyVersion(r, query) },
 		"stream-level-series":     func() string { return streamLevelSeriesResponseKeyVersion(query) },
 		"unwrap-dynamic-identity": func() string { return dynamicUnwrapIdentityResponseKeyVersion(query) },
+		"unwrap-root-sum-series":  func() string { return rootSumIdentityResponseKeyVersion(query) },
 		"rank-over-binary": func() string {
 			return rankOverBinaryFence(query)
 		},
@@ -952,6 +982,20 @@ func TestResponseKeyFencesFireOnTheSpellingsTheParserReads(t *testing.T) {
 		{"otel-label-after-parser", `{a="b"} | host_id="h" | logfmt`, false},
 		{"otel-label-after-parser", `{a="b"} | logfmt | caller="c"`, false},
 		{"otel-label-after-parser", `{a="b"} | logfmt | service_name="s"`, false},
+		{"unwrap-root-sum-series", `sum_over_time({a="b"} | json | unwrap n [5m])`, true},
+		{"unwrap-root-sum-series", `SUM_OVER_TIME({a="b"} | LOGFMT | UNWRAP n [5m])`, true},
+		{"unwrap-root-sum-series", "sum_over_t\u0130me({a=\"b\"} | json | unwrap n [5m])", true},
+		{"unwrap-root-sum-series", "sum_over_time({a=\"b\"} | # parser\n json | unwrap n [5m]) * 2", true},
+		{"unwrap-root-sum-series", `vector(1) + sum_over_time({a="b"} | json | __error__="" | unwrap n [5m])`, true},
+		{"unwrap-root-sum-series", `sum(sum_over_time({a="b"} | json | unwrap n [5m]))`, false},
+		{"unwrap-root-sum-series", `sum_over_time({a="b"} | json | unwrap n [5m]) by (a)`, false},
+		{"unwrap-root-sum-series", `avg_over_time({a="b"} | json | unwrap n [5m])`, false},
+		{"unwrap-root-sum-series", `sum_over_time({a="b"} | unwrap n [5m])`, false},
+		{"unwrap-root-sum-series", `sum_over_time({a="b"} | json a="x" | unwrap n [5m])`, false},
+		{"unwrap-root-sum-series", `topk(2, sum_over_time({a="b"} | json | unwrap n [5m]))`, true},
+		{"unwrap-root-sum-series", `sort_desc(label_replace(sum_over_time({a="b"} | json | unwrap n [5m]), "x", "$1", "a", "(.*)"))`, true},
+		{"unwrap-root-sum-series", `topk(2, avg_over_time({a="b"} | json | unwrap n [5m]))`, false},
+		{"unwrap-root-sum-series", `topk(2, sum(sum_over_time({a="b"} | json | unwrap n [5m])))`, false},
 		{"ordered-logfmt-evaluator", `sum by (detected_level) (count_over_time({a="b"} | logfmt | ID="ab\"cd" [1m]))`, true},
 		{"ordered-logfmt-evaluator", "SUM BY (level, detected_level) (COUNT_OVER_TIME({a=\"b\"} | # parser\n LOGFMT | ID=\"v\" [1m]))", true},
 		{"ordered-logfmt-evaluator", `sum by (detected_level) (rate({a="b"} | logfmt | drop __error__, __error_details__ | ID="v" [1m]))`, true},

@@ -3649,6 +3649,10 @@ func (p *Proxy) handleQueryRange(w http.ResponseWriter, r *http.Request) {
 		} else {
 			p.proxyBinaryMetricQueryRangeVM(sc, r, binOp.Op, leftLogsql, rightLogsql, binOpExprToVMInfo(binOp))
 		}
+	} else if len(labelReplaceSpecs) > 0 && rootSumOperand(parsedForRouting) {
+		// A sum over time with the root dynamic identity under label_replace: the sum is a query of its own, which names
+		// Loki's series; the transforms are applied to its answer below.
+		p.serveOperandAsQuery(sc, r, parsedForRouting, "matrix")
 	} else if p.proxyBinaryAggregation(sc, r, parsedForRouting, "matrix") {
 		withoutLabels = nil // folded by the aggregation itself
 	} else if translatedBin, isBin := binaryOfStats(stats, isStats); isBin {
@@ -4093,6 +4097,8 @@ func (p *Proxy) handleQuery(w http.ResponseWriter, r *http.Request) {
 		} else {
 			p.proxyBinaryMetricQueryVM(sc, r, binOp.Op, leftLogsql, rightLogsql, binOpExprToVMInfo(binOp))
 		}
+	} else if len(labelReplaceSpecs) > 0 && rootSumOperand(parsedForRoutingQ) {
+		p.serveOperandAsQuery(sc, r, parsedForRoutingQ, "vector")
 	} else if p.proxyBinaryAggregation(sc, r, parsedForRoutingQ, "vector") {
 		withoutLabels = nil // folded by the aggregation itself
 	} else if translatedBin, isBin := binaryOfStats(stats, isStats); isBin {

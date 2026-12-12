@@ -568,7 +568,8 @@ func TestBareRootBucketMergeAnswersAsTheRawEvaluator(t *testing.T) {
 		// A 61 s window at a 60 s step reads 1 s buckets: over 4 h that is more than Loki's 11,000 points per series,
 		// though the request's own points (240) are well within Loki's resolution check.
 		{"a bucket grid over Loki's points", s.rows, 0, plain, rangeTarget(`avg_over_time({app="dw"} | json | unwrap amount [61s])`, time.Minute, s.start+int64(4*time.Hour)), "not_lowered " + rootWindowShort},
-		{"a label filter after the parser", s.rows, 0, plain, rangeTarget(strings.Replace(s.query(), "| json |", `| json | route="/x" |`, 1), s.step, s.end), "not_lowered " + rootExposure},
+		{"a label filter before the parser", s.rows, 0, plain, rangeTarget(strings.Replace(s.query(), "| json |", `| route="/x" | json |`, 1), s.step, s.end), "not_lowered " + rootExposure},
+		{"a label filter after the parser", s.rows, 0, plain, rangeTarget(strings.Replace(s.query(), "| json |", `| json | route="/x" |`, 1), s.step, s.end), "flipped " + rootServed},
 		{"a stats read that fails", s.rows, 0, failStats, rangeTarget(s.query(), s.step, s.end), "not_lowered " + rootReadFailed},
 		{"an instant query", s.rows, 0, plain, instant, "flipped " + rootServed},
 		{"over the series limit", many, 20, plain, rangeTarget(s.query(), s.step, s.end), "not_lowered " + rootSeriesLimit},
@@ -912,6 +913,8 @@ func TestBareRootChunksLeaveToTheRawEvaluator(t *testing.T) {
 
 // The chunk bound is the lower of the stats body bound and the decoded body bound; the merge's answer may stream only
 // for the functions it serves, with the lowering on and the Loki-compatible profile.
+//
+// conformance: semantics/unwrap-bare-root-sum-series
 func TestRootChunkBoundAndIdentityAnswer(t *testing.T) {
 	cfg := Config{BackendURL: "http://127.0.0.1:1", LogLevel: "error", LabelStyle: LabelStyleUnderscores, MetadataFieldMode: MetadataFieldModeTranslated}
 	p, err := New(cfg)
@@ -930,10 +933,11 @@ func TestRootChunkBoundAndIdentityAnswer(t *testing.T) {
 		t.Errorf("rootChunkBound = %d, want the stats body bound 1024", got)
 	}
 	for q, want := range map[string]bool{
-		`max_over_time({app="a"} | json | unwrap n [5m])`:     true,
-		`sum_over_time({app="a"} | json | unwrap n [5m])`:     false,
-		`avg_over_time({app="a"} | json | unwrap n [5m]) * 2`: false,
-		`count_over_time({app="a"} | json [5m])`:              false,
+		`max_over_time({app="a"} | json | unwrap n [5m])`:      true,
+		`sum_over_time({app="a"} | json | unwrap n [5m])`:      true,
+		`sum(sum_over_time({app="a"} | json | unwrap n [5m]))`: false,
+		`avg_over_time({app="a"} | json | unwrap n [5m]) * 2`:  false,
+		`count_over_time({app="a"} | json [5m])`:               false,
 	} {
 		if got := p.rootIdentityAnswer(q); got != want {
 			t.Errorf("rootIdentityAnswer(%s) = %v, want %v", q, got, want)

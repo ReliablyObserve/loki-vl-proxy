@@ -20,7 +20,7 @@ import (
 )
 
 // The bucket merge of a range function at the root of a query over an unwrapped label after a json or logfmt
-// parser (first, last, avg, stddev and stdvar over time: lower.RootDynamicUnwrapIdentity).
+// parser (sum, first, last, avg, stddev, stdvar, max and min over time: lower.RootDynamicUnwrapIdentity).
 //
 // Loki's series of such a query are the stream, its level fields and every key the parser extracts, less the
 // unwrapped one, so a line with a key of its own (a request id) is a series of its own. VictoriaLogs' stats group by
@@ -50,6 +50,8 @@ func rootIdentityFrom(ctx context.Context) bool {
 // other.
 func bareRootMergeFunc(funcName string) string {
 	switch funcName {
+	case "sum_over_time":
+		return "sum"
 	case "first_over_time":
 		return "first"
 	case "last_over_time":
@@ -216,6 +218,12 @@ func (p *Proxy) serveBareRootBucketMergeRace(w http.ResponseWriter, r *http.Requ
 		p.recordLoweringShadow(shadowSpeculativeCancelled, rootRawRead)
 		raw = nil
 	}
+	if ahead == nil {
+		// The detected_level presence probe runs once for the whole window, now that the probes let the stats read
+		// through, and every read and time part takes its mask (root_level_mask.go). A stats read already running
+		// ahead probed its own window. The read's end is a nanosecond past the window's (setSlidingStatsRangeParams).
+		ctx = p.withRootLevelMask(ctx, base, fetchStart, endT.Add(time.Nanosecond))
+	}
 	p.noteRootProceed(ctx, c, true)
 	read, done, served := p.rootFinishRead(w, ctx, c, buckets, ahead.take(func() rootStatsAnswer { return p.rootStatsRead(ctx, c, buckets, instant) }))
 	if done {
@@ -309,7 +317,7 @@ type rootStatsAnswer struct {
 // one read otherwise. It writes and counts nothing (rootFinishRead does), so it may run ahead of the probes.
 func (p *Proxy) rootStatsRead(ctx context.Context, c rootChunkRead, buckets int64, instant bool) rootStatsAnswer {
 	stage := time.Now()
-	if parts := p.rootReadPartsFor(); rootSplitsRead(buckets, c.rows) && !instant && parts >= 2 {
+	if parts := rootPartsFor(buckets, c.rows, p.rootReadPartsFor()); !instant && parts >= 2 {
 		// A long window is read in time parts side by side (rootPartsRead).
 		read, verdict, limitErr := p.rootPartsRead(ctx, c, parts)
 		p.rootStage("stats_read", map[bool]string{true: "parts", false: "failed"}[verdict == ""], stage)
@@ -989,20 +997,27 @@ func (p *Proxy) lowerRootIdentity(canon string, prof lower.Profile) (text string
 
 // plainParserExposure is whether the profile's reading of the pipeline (nil when the profile reads none) adds nothing
 // to the canonical value of a full json or logfmt parser: no extraction list, regexp, label_format, label filter
-// (but the error filter), keep or placeholder line, which each hide, rename or add a label by the line.
+// before the parser (the error filter and a filter after it are the query's own), keep or placeholder line, which each
+// hide, rename or add a label by the line.
 func plainParserExposure(e *lineFieldExposure) bool {
 	if e == nil {
 		return true
 	}
 	return (e.jsonAll || e.logfmtAll) && !e.unpack && !e.placeholderLine && len(e.extractions) == 0 &&
-		len(e.regexps) == 0 && len(e.labelFormats) == 0 && e.kept == nil && onlyErrorFilters(e.filters)
+		len(e.regexps) == 0 && len(e.labelFormats) == 0 && e.kept == nil && filtersAfterParser(e.filters)
 }
 
-// onlyErrorFilters is whether every label filter of the pipeline is on __error__ (the error filter of an unwrap, which
-// the lowering writes into the query itself): any other filter is a label of the line the raw evaluator replays.
-func onlyErrorFilters(filters []lineFieldFilter) bool {
+// filtersAfterParser is whether every label filter of the pipeline is the error filter of an unwrap or stands after a
+// full json or logfmt parser. The lowering writes such a filter into the stats read after the unpack, on the label the
+// parser gave the row, so the canonical value of the series is that of the rows the filter keeps. A filter before the
+// parser, or behind one that does not expose its key, is evaluated on a label the entry may not have (dropsRow): the
+// raw evaluator replays that row by row. A level filter held behind a removal is the plan's own (lineFieldFilter.heldLevel).
+func filtersAfterParser(filters []lineFieldFilter) bool {
 	for _, f := range filters {
-		if f.name != "__error__" {
+		if f.name == "__error__" {
+			continue
+		}
+		if f.heldLevel || !f.before.jsonAll && !f.before.logfmtAll {
 			return false
 		}
 	}
