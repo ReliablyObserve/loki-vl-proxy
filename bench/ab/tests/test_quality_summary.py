@@ -11,6 +11,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
 sys.path.insert(0, os.path.join(REPO, "conformance", "scripts"))
 import perf_evidence as pe  # noqa: E402
+sys.path.insert(0, os.path.join(REPO, "scripts", "ci"))
+import generated_files  # noqa: E402
 
 START, END = pe.SUMMARY_START, pe.SUMMARY_END
 TARGETS = ("README.md", "docs/real-window-compatibility-gaps.md")
@@ -366,13 +368,19 @@ class CommittedSectionTest(unittest.TestCase):
     def tearDown(self):
         os.chdir(self._cwd)
 
-    def test_the_committed_sections_are_current(self):
+    def test_the_committed_sections_regenerate_cleanly(self):
+        # The section is written on main by the regenerate bot (scripts/ci/generated_files.py): a pull request
+        # leaves main's copy, which lags the registry until the bot pull request merges. What the generator writes
+        # now is checked instead: the same bytes twice, one pair of markers, nothing outside the section moved.
         q = pe.quality_inputs()
         for target in TARGETS:
             with open(target, encoding="utf-8") as f:
                 committed = f.read()
             body = pe.render_quality_summary(q, target.startswith("docs/"))
-            self.assertEqual(pe.replace_section(committed, body), committed, f"{target} is stale")
+            self.assertEqual(body, pe.render_quality_summary(pe.quality_inputs(), target.startswith("docs/")), target)
+            regenerated = pe.replace_section(committed, body)
+            self.assertEqual(generated_files.committed_copy_problems(target, "quality-summary", committed, regenerated),
+                             [], target)
 
     def test_a_changed_figure_is_detected_as_stale(self):
         q = pe.quality_inputs()
