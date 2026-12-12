@@ -6,12 +6,13 @@ proves:
   - loki_api_v1_query
 consumer: explore
 why: |
-  `max by (pod) (min_over_time({job="md"} | logfmt | unwrap v [1m]))` and `min(min_over_time(...))`, and the same over
-  max, first and last over time, answer 0.4285714285714286 where Loki writes 0.42857142857142855 for some values of 17
-  significant digits (recorded Loki 3.7.10, VictoriaLogs v1.49.0 and v1.54.0, TestMinMaxOverTimeMatchLokiDigits):
-  VictoriaLogs aggregates the series' converted values, one unit in the last place off through its math parse, on
-  the stats route of a step equal to or longer than the range, an instant query, and the folded read at a step
-  shorter than the range. The same rows differ on main.
+  `max by (pod) (min_over_time({job="md"} | logfmt | unwrap v [1m]))` at every step, and
+  `max by (pod) (last_over_time(...))` and `min(last_over_time(...))` at a step equal to the range, answer
+  0.4285714285714286 where Loki writes 0.42857142857142855 for some values of 17 significant digits (recorded Loki
+  3.7.10, VictoriaLogs v1.49.0 and v1.54.0, TestMinMaxOverTimeMatchLokiDigits lists these runs in
+  minMaxDigitsResidual): VictoriaLogs aggregates the series' converted values, one unit in the last place off through
+  its math parse, on the stats route of a step equal to or longer than the range and in the folded read at a step
+  shorter than the range. The same min_over_time rows differ on main; the other vector runs of the test match Loki.
 
   semantics/min-max-over-time-loki-digits-stats-route reads the picked row's text for the forms without an outer
   aggregation. Carrying each series' text through a second row pick under the outer min or max answered Loki's

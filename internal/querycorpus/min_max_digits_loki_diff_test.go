@@ -48,9 +48,11 @@ var minMaxDigitsShapes = []string{
 // vector-forms, open, issue #2132; the same runs differ on main). A residual that matches Loki fails the test, so the
 // list only shrinks; a new entry needs an open registry case.
 var minMaxDigitsResidual = map[[2]string]bool{
-	{`max by (pod) (min_over_time({job="md"} | logfmt | unwrap v [1m]))`, "step<range"}: true,
-	{`max by (pod) (min_over_time({job="md"} | logfmt | unwrap v [1m]))`, "step=range"}: true,
-	{`max by (pod) (min_over_time({job="md"} | logfmt | unwrap v [1m]))`, "step>range"}: true,
+	{`max by (pod) (min_over_time({job="md"} | logfmt | unwrap v [1m]))`, "step<range"}:  true,
+	{`max by (pod) (min_over_time({job="md"} | logfmt | unwrap v [1m]))`, "step=range"}:  true,
+	{`max by (pod) (min_over_time({job="md"} | logfmt | unwrap v [1m]))`, "step>range"}:  true,
+	{`max by (pod) (last_over_time({job="md"} | logfmt | unwrap v [1m]))`, "step=range"}: true,
+	{`min(last_over_time({job="md"} | logfmt | unwrap v [1m]))`, "step=range"}:           true,
 }
 
 // minMaxSpellings are the spellings of a value a line may hold that Loki and the gate both read as a number, one

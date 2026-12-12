@@ -19,7 +19,7 @@ import (
 	"github.com/ReliablyObserve/Loki-VL-proxy/test/oraclerun"
 )
 
-// TestUnwrapTextPickVictoriaLogsCost measures what reading the picked value's text (unwrapTextQuery, extremeFoldPick,
+// TestUnwrapTextPickVictoriaLogsCost measures what reading the picked value's text (unwrapTextQuery,
 // firstTextBucketStats) costs against reading VictoriaLogs' converted value (unwrapTextPickOff), through the proxy's
 // handlers in front of VictoriaLogs v1.54.0 and v1.49.0 (the serve oracle): 600,000 logfmt rows of eight streams with
 // a key of their own (every line a series of a parser's identity) and values of up to 17 significant digits, the
@@ -50,6 +50,9 @@ func TestUnwrapTextPickVictoriaLogsCost(t *testing.T) {
 		{`min(last_over_time({app="uw"} | logfmt | unwrap amount [1m]))`, "60"},
 		{`max by (pod) (min_over_time({app="uw"} | logfmt | unwrap amount [5m]))`, "60"},
 		{`last_over_time({app="uw"} | logfmt | unwrap amount [5m]) by (pod)`, "60"},
+		// The bucket read of first and last under a vector aggregation keeps the text pick (a per-series bucket read).
+		{`min(first_over_time({app="uw"} | logfmt | unwrap amount [5m]))`, "60"},
+		{`max by (pod) (last_over_time({app="uw"} | logfmt | unwrap amount [5m]))`, "60"},
 	}
 	for _, v := range []struct{ version, modfile string }{{"v1.54.0", ""}, {"v1.49.0", "go.v1.49.0.mod"}} {
 		srv, err := oraclerun.StartVLServe(filepath.Join("..", "..", "test", "oracle", "vl"), v.modfile, []oraclerun.ServeDataSet{set})
