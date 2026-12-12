@@ -491,6 +491,10 @@ func (p *Proxy) receiveEverywhere(key string, value []byte, ttl time.Duration) {
 		p.receiveServiceNameRouteOff(key, value, ttl)
 		return
 	}
+	if strings.HasPrefix(key, deleteTombstoneSyncKeyPrefix) {
+		p.receiveDeleteTombstone(key, value, ttl)
+		return
+	}
 	p.receiveRefusal(key, value, ttl)
 }
 
