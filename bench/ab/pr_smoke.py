@@ -491,7 +491,8 @@ def original_window_problems(wrapper, shape, rng, sample, meta, phase="matrix"):
             or rejection and ref.get("status") not in (400, 422, 500)
             or (not rejection and (ref.get("status") != 200 or not observation and (cache is None or ref.get("cache") != cache)))
             or extra and ref.get("correctness_cache_control") != "no-cache"
-            or proof["targets"]["pr"].get("parity_vs_reference") != target_parities["pr"] or target_parities["pr"] == "differs"):
+            or proof["targets"]["pr"].get("parity_vs_reference") != target_parities["pr"]
+            or target_parities["pr"] == "differs" and not (compares_base(meta) and same_difference_on_base(proof, shape))):
         return ["original-window answer differs or reference incomplete"]
     if (not isinstance(proof["targets"]["base"].get("facets"), list)
             or proof["targets"]["base"].get("parity_vs_reference") != target_parities["base"]
@@ -499,6 +500,66 @@ def original_window_problems(wrapper, shape, rng, sample, meta, phase="matrix"):
             or not re.fullmatch(r"[0-9a-f]{64}", ref.get("body_sha256") or "")):
         return ["incomplete original-window reference body"]
     return []
+
+
+def compares_base(meta):
+    """True when the run measured two different revisions: a base and a head that differ, not one build twice
+    (--same-build). Only then can a difference be the base's."""
+    base, head = meta.get("base"), meta.get("head")
+    return isinstance(base, str) and isinstance(head, str) and bool(base) and base != head and not meta.get("same_build")
+
+
+BASE_DIFFERENCES = os.path.join(HERE, "base-differences.json")
+
+
+def known_base_differences(path=BASE_DIFFERENCES):
+    """{"<set>/<shape>": {"cause", "issue", "case"}}: the cause each row that differs from Loki on the base too is
+    tracked by (bench/ab/base-differences.json). A row not listed there, or listed without an issue, fails."""
+    try:
+        with open(path) as f:
+            return json.load(f).get("rows", {})
+    except (OSError, ValueError):
+        return {}
+
+
+def same_difference_on_base(proof, shape):
+    """True when the PR's original-window answer differs from Loki's exactly as the base's does: both differ, and
+    the base's facets (each kind, detail and example) equal the PR's. Such a row is a difference the base already
+    has, reported with the base differences (base_differences), not a failure of the PR. A row that differs only
+    on the PR, or whose facets on the base are any other, still fails."""
+    targets = proof.get("targets") or {}
+    pr, base = targets.get("pr") or {}, targets.get("base") or {}
+    facets = pr.get("facets")
+    return (isinstance(facets, list) and bool(facets) and base.get("facets") == facets
+            and report.correctness_parity(shape, facets) == "differs"
+            and pr.get("parity_vs_reference") == "differs" and base.get("parity_vs_reference") == "differs")
+
+
+def base_differences(summaries, meta, problems=()):
+    """[{profile, set, shape, range, phase, facets, cause, issue, case}]: each original-window proof whose answer
+    differs from Loki on the base exactly as on the PR (same_difference_on_base), on a run that compared two
+    revisions (compares_base), of a row with no runtime proof problem: a row that fails for any reason is listed
+    only with its problems."""
+    if not compares_base(meta):
+        return []
+    spec, known = selection.load_shapes(), known_base_differences()
+    found = []
+    for summary in summaries:
+        shapes = {sh["name"]: sh for sh in spec["sets"].get(summary.get("set"), {}).get("shapes", [])}
+        for row in summary.get("rows", []):
+            shape = shapes.get(row.get("shape"))
+            key = (summary.get("profile"), summary.get("set"), row.get("shape"), row.get("range"))
+            if shape is None or any(f"runtime API proof: {key} " in p for p in problems):
+                continue
+            for phase, wrapper in sorted((row.get("original_window_correctness") or {}).items()):
+                proof = wrapper.get("proof") if isinstance(wrapper, dict) else None
+                if not isinstance(proof, dict) or not same_difference_on_base(proof, shape):
+                    continue
+                tracked = known.get(f"{summary.get('set')}/{row['shape']}") or {}
+                found.append({"profile": key[0], "set": key[1], "shape": key[2], "range": key[3], "phase": phase,
+                              "facets": proof["targets"]["pr"]["facets"], "cause": tracked.get("cause"),
+                              "issue": tracked.get("issue"), "case": tracked.get("case")})
+    return found
 
 
 def bounded_proof_problems(proof, shape, measured):
@@ -750,6 +811,7 @@ def runtime_api_problems(summaries, sel, meta=None, mode="auto", supported=True)
     if not all(isinstance(v, str) and len(v) == 40 and all(c in "0123456789abcdef" for c in v) for v in revision.values()):
         problems.append("runtime API proof: missing revision provenance")
     end, seed = meta.get("end"), meta.get("seed_s")
+    known = known_base_differences()
     def number(value):
         return type(value) in (int, float) and math.isfinite(value) and value >= 0
     for summary in summaries:
@@ -775,6 +837,17 @@ def runtime_api_problems(summaries, sel, meta=None, mode="auto", supported=True)
                         shape, row["range"], row.get("runtime_samples", {}).get(phase, {}).get("loki", {}), meta, phase) for phase in passes}
             for phase in passes:
                 problems.extend(f"runtime API proof: {key} {phase} {p}" for p in computed[phase])
+                # A difference the base has too is the base's only while the measured PR and base answers agree,
+                # and only once an issue names its cause (bench/ab/base-differences.json).
+                wrapper = row.get("original_window_correctness", {}).get(phase)
+                if (not computed[phase] and compares_base(meta) and isinstance(wrapper, dict)
+                        and same_difference_on_base(wrapper["proof"], shape)):
+                    if row.get("parity_vs_baseline") == "differs":
+                        problems.append(f"runtime API proof: {key} {phase} original-window answer differs from Loki "
+                                        "and the PR's measured answer differs from the base's")
+                    elif not (known.get(f"{summary['set']}/{row['shape']}") or {}).get("issue"):
+                        problems.append(f"runtime API proof: {key} {phase} original-window answer differs from Loki "
+                                        "on the base too, with no issue in bench/ab/base-differences.json")
             for target in ("base", "pr", "loki"):
                 # Loki's whole request timed out on every run of every pass ("0"), and each run's answer was stitched
                 # from pieces, each pass's original window with a valid stitched proof: the answer is Loki's, the
@@ -820,6 +893,17 @@ def render_run(args, summaries, sel, meta, baseline, bounds, base_sha, problems=
                                         any(meta.get("align_flag_supported", {}).values()))
     if sel.get("runtime_proof", {}).get("required"):
         verdict["runtime_proof"] = {"required": True, "complete": not problems, "problems": len(problems)}
+        on_base = base_differences(summaries, meta, problems)
+        if on_base:
+            # Not a failure of this PR: the base answers the same window with the same difference from Loki.
+            verdict["runtime_base_differences"] = on_base
+            text = text.rstrip("\n") + "\n\n" + "\n".join([
+                f"#### Differs from Loki on the base too ({len(on_base)}, not this PR's)", "",
+                *["- " + comment.cell(f"{(d['profile'], d['set'], d['shape'], d['range'])} {d['phase']}: " + "; ".join(
+                    f"{f.get('kind')}: {f.get('detail')}" for f in d["facets"]) + " — " + (
+                    f"#{d['issue']}" if d["issue"] else "no issue") + (f", {d['case']}" if d["case"] else "")
+                    + (f" ({d['cause']})" if d["cause"] else "")) for d in on_base[:12]],
+                *([f"- … and {len(on_base) - 12} more in verdict.json"] if len(on_base) > 12 else [])]) + "\n"
     if problems:
         verdict.update(exit=1, state="failed", failed=True, runtime_problems=problems)
         lines = text.splitlines()

@@ -196,7 +196,7 @@ func (lb *leafBuilder) parsedLeaf(e *logql.LabelFilterExpr) (f logsql.FilterExpr
 		}
 		return f, ""
 	}
-	if f, c = lb.parsedKeysFilter(e, keys); c != "" {
+	if f, c = lb.parsedKeysFilter(e, keys, lb.existsAll && StoredSpellingKeys(label, translated) != nil); c != "" {
 		return logsql.FieldFilter{}, c
 	}
 	var ok bool
@@ -223,7 +223,7 @@ func (lb *leafBuilder) storedDottedLeaf(e *logql.LabelFilterExpr, plainName bool
 	if !plainName || lb.keyParsers == 0 || len(lb.streamAliasFields(label)) != 0 || !translate.StoredDottedSpelling(label, translated) {
 		return nil, "", false
 	}
-	parsed, c := lb.parsedKeysFilter(e, slices.DeleteFunc(translate.ParsedKeyVariants(label), func(k string) bool { return k == translated }))
+	parsed, c := lb.parsedKeysFilter(e, slices.DeleteFunc(translate.ParsedKeyVariants(label), func(k string) bool { return k == translated }), false)
 	if c != "" {
 		return logsql.FieldFilter{}, c, true
 	}
@@ -235,12 +235,12 @@ func (lb *leafBuilder) storedDottedLeaf(e *logql.LabelFilterExpr, plainName bool
 }
 
 // parsedKeysFilter is the filter of a leaf on the keys a parser can have stored its label under: an existence check
-// reads the first key alone, the others combine the filter on each key (translate.ParsedKeyFilter). c names the
+// reads the first key alone unless existsAll is set, the others combine the filter on each key (translate.ParsedKeyFilter). c names the
 // construct the lowering does not write, "" when it writes it.
-func (lb *leafBuilder) parsedKeysFilter(e *logql.LabelFilterExpr, keys []string) (f logsql.FilterExpr, c string) {
+func (lb *leafBuilder) parsedKeysFilter(e *logql.LabelFilterExpr, keys []string, existsAll bool) (f logsql.FilterExpr, c string) {
 	op, _ := translate.LookupLabelFilterOp(e.Cmp) // the operator is known
 	isIP := e.Kind == logql.LabelFilterValueIP
-	if translate.ParsedKeysKeepsFirst(e.Value, op, isIP) {
+	if !existsAll && translate.ParsedKeysKeepsFirst(e.Value, op, isIP) {
 		keys = keys[:1]
 	}
 	filters := make([]logsql.FilterExpr, len(keys))

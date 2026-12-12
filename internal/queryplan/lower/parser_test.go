@@ -475,6 +475,12 @@ func FuzzParserLowering(f *testing.F) {
 		if which%3 == 0 {
 			q += ` ` + stage(which>>2, n1, v2, shape>>5&1)
 		}
+		// A query Loki refuses to build, such as a json or logfmt expression it cannot parse (`| json x="0("`), is
+		// answered with Loki's error (TestValidateLogQL_LokiRejections) before any text runs: the translator may write
+		// such an expression as a bare field name that does not parse, and the texts are not compared.
+		if _, msg, build := logql.ValidateLogQLPhases(q); msg != "" || build != "" {
+			return
+		}
 		for _, prof := range profiles {
 			// A keep matcher a later stage reads lowers to the blanked field, not to the translator's text
 			// (semantics/keep-names-and-matchers, TestKeepNamesAndMatchersText). A filter on detected_level after a stage
