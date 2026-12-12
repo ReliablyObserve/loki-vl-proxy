@@ -264,6 +264,7 @@
      "query": "{env=\"production\"}",
      "logs": true,
      "covers": [
+      "semantics/delete-hides-rows-at-once",
       "loki_api_v1_query_range"
      ],
      "smoke": true
@@ -319,6 +320,7 @@
      "name": "stream-label count by app",
      "query": "sum by (app) (count_over_time({env=\"production\"}[1m]))",
      "covers": [
+      "semantics/delete-hides-rows-at-once",
       "range_function-count-over-time",
       "operator-sum",
       "metric-series-identity",
