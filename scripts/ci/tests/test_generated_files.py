@@ -97,6 +97,32 @@ class OwnedEditsTest(unittest.TestCase):
         self.assertIsNone(gf.owned_view("docs/operations.md", README))
 
 
+class CommittedCopyTest(unittest.TestCase):
+    """committed_copy_problems: the rule the tests holding a committed copy to its generator follow."""
+
+    def test_an_owned_section_may_lag_its_generator(self):
+        regenerated = README.replace("12 of 20", "13 of 20")
+        self.assertEqual(gf.committed_copy_problems("README.md", "quality-summary", README, regenerated), [])
+
+    def test_regenerating_an_owned_section_must_not_move_text_outside_it(self):
+        regenerated = README.replace("12 of 20", "13 of 20").replace("Outro.", "Moved.")
+        self.assertTrue(gf.committed_copy_problems("README.md", "quality-summary", README, regenerated))
+
+    def test_an_owned_section_keeps_one_pair_of_markers(self):
+        regenerated = README.replace("<!-- quality-summary:end -->\n", "")
+        self.assertTrue(gf.committed_copy_problems("README.md", "quality-summary", README, regenerated))
+
+    def test_an_owned_whole_file_may_lag(self):
+        self.assertEqual(gf.committed_copy_problems("conformance/reports/census.md", None, "a\n", "b\n"), [])
+
+    def test_a_file_pull_requests_still_commit_must_be_current(self):
+        path = "conformance/registry/generated/proxy/errors.json"
+        self.assertEqual(gf.committed_copy_problems(path, None, "a\n", "a\n"), [])
+        self.assertEqual(gf.committed_copy_problems(path, None, "a\n", "b\n"), [f"{path} is stale"])
+        # The vl-support table of README.md is not owned: it stays strict.
+        self.assertTrue(gf.committed_copy_problems("README.md", "vl-support", "a", "b"))
+
+
 class EditGuardTest(unittest.TestCase):
     """check_generated_edits.py on a real git history: a base commit and a pull request's head."""
 
@@ -244,8 +270,9 @@ class GatePendingModeTest(unittest.TestCase):
         gate = load_gate()
         self.assertEqual(set(gate.MATRIX_OUTPUTS), {"conformance/reports/compatibility-matrix.md",
                                                     "conformance/registry/generated/matrix-link.json"})
+        # They count the registry's cases (the live proof line), so the regenerate bot owns them.
         for path in gate.MATRIX_OUTPUTS:
-            self.assertIn(path, gf.STRICT)
+            self.assertTrue(gf.is_owned(path), path)
 
     def test_the_pending_run_puts_the_committed_copies_back(self):
         gate = load_gate()
