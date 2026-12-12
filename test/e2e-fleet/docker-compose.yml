@@ -25,7 +25,7 @@ version: "3.8"
 
 services:
   victorialogs:
-    image: ${VICTORIALOGS_IMAGE:-victoriametrics/victoria-logs:v1.54.0}
+    image: ${VICTORIALOGS_IMAGE:-victoriametrics/victoria-logs:v1.56.0}
     container_name: ${FLEET_NAME_PREFIX:-fleet}-vl
     ports:
       - "${FLEET_VL_PORT:-9428}:9428"
@@ -748,7 +748,7 @@ services:
   # pause, so no other test sees the pause.
   victorialogs-ddlast:
     profiles: ["ddlast"]
-    image: ${VICTORIALOGS_IMAGE:-victoriametrics/victoria-logs:v1.54.0}
+    image: ${VICTORIALOGS_IMAGE:-victoriametrics/victoria-logs:v1.56.0}
     container_name: ${FLEET_NAME_PREFIX:-fleet}-vl-ddlast
     ports:
       - "${FLEET_VL_DDLAST_PORT:-9438}:9428"

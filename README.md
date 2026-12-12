@@ -378,8 +378,8 @@ Method: 81 cold query_range requests: 9 shapes (grouped/ungrouped count, rate, b
 | VictoriaLogs | Version |
 |---|---|
 | Supported | `v1.49.0` (the latest v1.4x release) and every v1.5x release |
-| Tested in CI | `v1.49.0` (the latest v1.4x release) and `v1.54.0` (the newest v1.5x release) |
-| Pull-request CI pin | `v1.54.0` |
+| Tested in CI | `v1.49.0` (the latest v1.4x release) and `v1.56.0` (the newest v1.5x release) |
+| Pull-request CI pin | `v1.56.0` |
 | Startup floor (`-backend-min-version`) | `v1.49.0` |
 <!-- vl-support:end -->
 

@@ -1148,6 +1148,9 @@ var vlResourceLimitMarkers = []string{
 	"of memory is needed",           // pipe_stream_context.go:181, 335
 	"because they occupy more than", // storage_search.go:427
 	"passed to 'stream_context'",    // pipe_stream_context.go:669, 683
+	// From v1.55.0 every pipe above, stream_context and the row load share one query memory budget and say
+	// "cannot calculate [<pipe>]: not enough memory: ..." (lib/logstorage/memory_limiter.go queryMemoryLimitError).
+	vlQueryMemoryMarker,
 	// -search.maxQueryDuration / maxQueueDuration / maxConcurrentRequests
 	// (app/vlselect/main.go:237, 268-272), -search.maxQueryLen (logsql.go:113),
 	// -search.maxQueryTimeRange (logsql.go:1577)
@@ -1156,13 +1159,23 @@ var vlResourceLimitMarkers = []string{
 	"cannot obtain ",         // logsql.go:445, 493, 527, 575, 613, 651, 1466
 }
 
-// isVLMemoryLimitMessage reports VictoriaLogs' refusal of a pipe for the memory it would need: "cannot calculate
-// [sort ...], since it requires more than 1146MB of memory" (lib/logstorage pipe_sort.go and the other pipes listed
-// in vlResourceLimitMarkers). A cluster's vlselect passes it on under another status (502 through vmauth), so the
-// status is not read.
+// vlQueryMemoryMarker starts VictoriaLogs' memory refusal from v1.55.0, when all running queries share one memory
+// budget: "not enough memory: the running queries may use up to 2048MB together; possible solutions: ..."
+// (lib/logstorage/memory_limiter.go queryMemoryLimitError).
+const vlQueryMemoryMarker = "not enough memory: the running queries may use up to "
+
+// isVLMemoryLimitMessage reports VictoriaLogs' refusal of a pipe for the memory it would need. Up to v1.54.x a pipe
+// refuses alone: "cannot calculate [sort ...], since it requires more than 1146MB of memory" (lib/logstorage
+// pipe_sort.go and the other pipes listed in vlResourceLimitMarkers); from v1.55.0 the pipe, stream_context and the
+// row load refuse when the budget all running queries share is spent: "cannot calculate [sort ...]: not enough
+// memory: the running queries may use up to 2048MB together; ...". A cluster's vlselect passes it on under another
+// status (502 through vmauth), so the status is not read.
 func isVLMemoryLimitMessage(raw string) bool {
-	i := strings.Index(raw, "since it requires more than")
-	return i >= 0 && strings.Contains(raw[i:], "of memory")
+	if i := strings.Index(raw, "since it requires more than"); i >= 0 && strings.Contains(raw[i:], "of memory") {
+		return true
+	}
+	i := strings.Index(raw, vlQueryMemoryMarker)
+	return i >= 0 && strings.Contains(raw[i+len(vlQueryMemoryMarker):], "MB together")
 }
 
 // isVLMemoryLimit reports an upstream error that is isVLMemoryLimitMessage.

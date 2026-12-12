@@ -7,7 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- VictoriaLogs v1.56.0 replaces v1.54.0 as the newest tested release and the pull-request CI pin: the tested versions
+  are now v1.49.0 and v1.56.0 (every v1.5x release stays supported, the floor stays v1.49.0). The compose stacks,
+  examples and benchmark pins run `victoriametrics/victoria-logs:v1.56.0`, and the VictoriaLogs parse, store and
+  clone round-trip oracle builds against v1.56.0 (from v1.56.0 a limited read runs in place with no optimized copy, so
+  the round trip adds the handler's sort and no second clone). No proxy request depends on a v1.55.0 or v1.56.0
+  feature, so answers on v1.49.0 through v1.54.x do not change.
+
 ### Fixed
+
+- VictoriaLogs v1.55.0 and later word a refusal for memory differently: the running queries share one memory budget
+  and a pipe, `stream_context` or a row load that cannot reserve more says `not enough memory: the running queries may
+  use up to <N>MB together` instead of `since it requires more than <N>MB of memory`. The proxy now reads both texts as
+  a memory limit, so the `/patterns` row read retries with half the rows again on v1.55.0 and later (it answered the
+  failure at once there), and the error stays Loki's text on every route (vl-shared-query-memory-budget).
 
 - A ranking, sort, stddev or stdvar over a binary operation whose range vectors carry an offset on some sides only, and
   any binary operation whose range vectors carry different offsets, answer as Loki answers instead of the proxy's 500:
