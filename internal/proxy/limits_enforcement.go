@@ -536,6 +536,7 @@ func (p *Proxy) tenantLimitsMiddleware(endpoint string, next http.HandlerFunc) h
 		if timeout && limits.QueryTimeoutOverride && limits.QueryTimeout > 0 {
 			ctx, cancel := context.WithTimeout(r.Context(), limits.QueryTimeout)
 			defer cancel()
+			getRequestTelemetry(ctx).noteClientDeadline(ctx)
 			r = r.WithContext(ctx)
 		}
 		entries := query && entryLimitAbove(r, limits.MaxEntriesLimitPerQuery)

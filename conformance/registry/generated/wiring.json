@@ -123,6 +123,7 @@
       "internal/translate/vector_test.go"
     ],
     "backend-admission-and-heavy-query-queueing": [
+      "internal/proxy/backend_heavy_fail_fast_test.go",
       "internal/proxy/backend_heavy_test.go",
       "internal/proxy/metadata_inventory_test.go",
       "internal/proxy/metadata_scan_admission_test.go",
@@ -461,8 +462,12 @@
       "internal/proxy/metric_sample_limit_test.go"
     ],
     "limits/heavy-query-queue-429": [
+      "internal/proxy/backend_heavy_fail_fast_test.go",
       "internal/proxy/backend_heavy_test.go",
       "test/e2e-compat/heavy_query_protection_test.go"
+    ],
+    "limits/heavy-query-queue-fail-fast": [
+      "internal/proxy/backend_heavy_fail_fast_test.go"
     ],
     "limits/heavy-query-queue-fairness": [
       "internal/proxy/backend_heavy_test.go"
@@ -4104,7 +4109,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 891,
+  "registry_items": 892,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -4697,6 +4702,11 @@
     ],
     "internal/proxy/backend_decoded_limit_test.go": [
       "operator-configurable-limits"
+    ],
+    "internal/proxy/backend_heavy_fail_fast_test.go": [
+      "backend-admission-and-heavy-query-queueing",
+      "limits/heavy-query-queue-429",
+      "limits/heavy-query-queue-fail-fast"
     ],
     "internal/proxy/backend_heavy_test.go": [
       "backend-admission-and-heavy-query-queueing",
@@ -9270,7 +9280,7 @@
       "semantics/record-shapes-match-loki"
     ]
   },
-  "tests_with_markers": 1143,
+  "tests_with_markers": 1144,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
@@ -9438,5 +9448,5 @@
     "versions/capabilities-floor-vs-matrix",
     "versions/rejected-stats-query-wording-vl-1.47"
   ],
-  "wired_items": 613
+  "wired_items": 614
 }
