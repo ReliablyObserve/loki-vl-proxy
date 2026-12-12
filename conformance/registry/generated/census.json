@@ -1173,6 +1173,9 @@
     "semantics/plain-name-after-parser-reads-stream-label | perf",
     "semantics/plain-name-after-parser-reads-stream-label | perf:locked",
     "semantics/plain-name-after-parser-reads-stream-label | query",
+    "semantics/plan-first-parser-route-open | compare:observed",
+    "semantics/plan-first-parser-route-open | gap:open",
+    "semantics/plan-first-parser-route-open | query",
     "semantics/proxy-accepts-invalid-logql | compare:observed",
     "semantics/proxy-accepts-invalid-logql | gap:fixed",
     "semantics/proxy-accepts-invalid-logql | query",
@@ -1494,6 +1497,10 @@
     "semantics/typed-negative-filter-stage-composition-extra-entries | query",
     "semantics/unary-plus-literal-rejected | compare:observed",
     "semantics/unary-plus-literal-rejected | gap:open",
+    "semantics/underscore-label-filter-on-stored-dotted-field | compare:exact",
+    "semantics/underscore-label-filter-on-stored-dotted-field | gap:fixed",
+    "semantics/underscore-label-filter-on-stored-dotted-field | perf",
+    "semantics/underscore-label-filter-on-stored-dotted-field | query",
     "semantics/ungrouped-logfmt-count-drops-parsed-labels | compare:exact",
     "semantics/ungrouped-logfmt-count-drops-parsed-labels | gap:documented",
     "semantics/ungrouped-logfmt-count-drops-parsed-labels | query",
@@ -3279,6 +3286,7 @@
     "internal/proxy/stored_fields_metadata_loki_test.go | loki_api_v1_query_range",
     "internal/proxy/stored_fields_metadata_loki_test.go | profiles/stored-fields-structured-metadata",
     "internal/proxy/stored_level_series_limit_test.go | semantics/json-metric-detected-level-derivation",
+    "internal/proxy/stored_spellings_loki_test.go | semantics/underscore-label-filter-on-stored-dotted-field",
     "internal/proxy/stream_grouped_parsers_test.go | semantics/stream-grouped-sum-skips-parsers",
     "internal/proxy/stream_label_refresh_test.go | semantics/plain-name-after-parser-reads-stream-label",
     "internal/proxy/stream_label_refresh_test.go | semantics/shared-call-ends-at-its-deadline",
@@ -4461,6 +4469,9 @@
     "test/e2e-compat/stdvar_over_time_binary_marker_test.go | semantics/stdvar-grouped-binary-marker",
     "test/e2e-compat/stdvar_over_time_binary_marker_test.go | semantics/stdvar-grouped-pooled-variance",
     "test/e2e-compat/stdvar_over_time_binary_marker_test.go | window-bounds-and-step-alignment",
+    "test/e2e-compat/stored_spelling_filter_test.go | loki_api_v1_query",
+    "test/e2e-compat/stored_spelling_filter_test.go | loki_api_v1_query_range",
+    "test/e2e-compat/stored_spelling_filter_test.go | semantics/underscore-label-filter-on-stored-dotted-field",
     "test/e2e-compat/stream_grouped_late_lines_test.go | loki_api_v1_query",
     "test/e2e-compat/stream_grouped_late_lines_test.go | loki_api_v1_query_range",
     "test/e2e-compat/stream_grouped_late_lines_test.go | semantics/stream-grouped-sum-skips-parsers",
@@ -4657,18 +4668,18 @@
     "case_consumers": {
       "any": 61,
       "api": 131,
-      "drilldown": 81,
-      "explore": 333,
+      "drilldown": 82,
+      "explore": 334,
       "grafana-datasource": 4,
       "operator": 18
     },
     "claiming_tests": {
-      "go": 1141,
+      "go": 1143,
       "playwright": 3
     },
     "page_kinds": {
       "drilldown": 24,
-      "explore": 167,
+      "explore": 169,
       "label-browser": 1,
       "log-context": 1,
       "tail": 2
@@ -4682,10 +4693,10 @@
       "pipeline_error": 7,
       "ranked_values": 2
     },
-    "shape_covers_distinct": 148,
+    "shape_covers_distinct": 149,
     "shapes_path_only": 10,
-    "unwired_items": 164,
-    "wired_items": 614
+    "unwired_items": 165,
+    "wired_items": 615
   },
   "gates": [
     "A/B shape selection",
@@ -4813,6 +4824,8 @@
     "explore-stdvar-without-pod",
     "explore-step-adapt",
     "explore-step-adapt-quantile",
+    "explore-stored-spelling-filter",
+    "explore-stored-spelling-filter-after-json",
     "explore-stream-grouped-parsers",
     "explore-sum-by-over-binary",
     "explore-sum-over-topk",
@@ -5405,6 +5418,7 @@
     "json-filter-pushdown/D volume, no filters",
     "json-filter-pushdown/E field breakdown pipeline (explore)",
     "json-filter-pushdown/F field breakdown service_version (explore)",
+    "json-filter-pushdown/F2 volume, filter on an underscore name with no mapping (explore)",
     "json-filter-pushdown/G field breakdown pipeline (drilldown)",
     "json-filter-pushdown/H field breakdown service_version (drilldown)",
     "json-filter-pushdown/I grafana volume of B",
