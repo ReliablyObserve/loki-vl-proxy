@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- A heavy VictoriaLogs call whose request has less time left than `-backend-heavy-query-queue-wait` (its deadline, such as the tenant's `query_timeout`), with every `-backend-max-concurrent-heavy-queries` slot busy, no longer queues only to be cancelled: it is answered Loki's `429 too many outstanding requests` at once, the same answer as after the full wait. Its log line names the flag and says how much time the request had left. `loki_vl_proxy_internal_operation_total{operation="backend_heavy_query_admission"}` counts it as `rejected_client_deadline`, and `loki_vl_proxy_backend_heavy_queue_wait_seconds` as `failed_fast` (issue #2071).
+- A heavy VictoriaLogs call whose client's own time ends before `-backend-heavy-query-queue-wait` (its deadline when it arrived, the tenant's `query_timeout`, or a forwarding peer's `/patterns` budget), with every `-backend-max-concurrent-heavy-queries` slot busy, no longer queues only to be cancelled at that deadline. It gets at once the answer the wait ran into, Loki's `504 request timed out, ...`, byte for byte, and its log line names the flags and how much time the request had left. A deadline the proxy sets for part of the work keeps its wait. `loki_vl_proxy_internal_operation_total{operation="backend_heavy_query_admission"}` counts it as `rejected_client_deadline`, and `loki_vl_proxy_backend_heavy_queue_wait_seconds` as `failed_fast` (issue #2071).
 
 ### Fixed
 

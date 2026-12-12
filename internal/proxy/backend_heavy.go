@@ -86,7 +86,7 @@ func (e *heavyQueryQueueFullError) Error() string {
 		bound = fmt.Sprintf("at most %s=%d per replica (%s)", flag, e.maxConcurrent, e.adaptive)
 	}
 	if e.failedFast {
-		return fmt.Sprintf("%s are limited to %s, every slot was busy, and this request had %s left, less than -backend-heavy-query-queue-wait=%s, so it did not wait; retry later, narrow the time range, or raise these limits",
+		return fmt.Sprintf("%s are limited to %s, every slot was busy, and this request had %s left, less than -backend-heavy-query-queue-wait=%s, so it did not wait for one; retry later, narrow the time range, or raise these limits",
 			work, bound, e.clientLeft.Round(time.Millisecond), e.queueWait)
 	}
 	return fmt.Sprintf("%s are limited to %s and this query waited -backend-heavy-query-queue-wait=%s; retry later, narrow the time range, or raise these limits",
@@ -541,7 +541,7 @@ func (p *Proxy) admitBackendRequest(ctx context.Context, path string, params url
 			}
 		}
 	}
-	outcome, queueOutcome := admissionOutcome(ctx, err, failFast, clientLeft)
+	outcome, queueOutcome, err := admissionOutcome(ctx, err, failFast, clientLeft)
 	waited := time.Since(waitStart)
 	p.observeInternalOperation(ctx, operation, outcome, waited)
 	if limiter != nil {
@@ -549,10 +549,10 @@ func (p *Proxy) admitBackendRequest(ctx context.Context, path string, params url
 	}
 	recordFlowQueue(ctx, waited)
 	if err != nil {
-		if isHeavyQueryQueueFull(err) && !isBackgroundInventory(ctx) && !failFast {
+		if isHeavyQueryQueueFull(err) && !isBackgroundInventory(ctx) {
 			// A background listing that found no slot was skipped, not refused to the client: the request's own
-			// calls after it still queue for theirs. A fail fast answer is this call's own too: the request's next
-			// heavy call still takes a slot that is free by then.
+			// calls after it still queue for theirs. A fail fast answer is the client's deadline, not a full queue:
+			// the request's next heavy call decides for itself.
 			if rt != nil {
 				rt.mu.Lock()
 				rt.heavyAdmissionRejected = err
@@ -574,24 +574,24 @@ func (rt *requestTelemetry) failsFast(ctx context.Context, waitStart, deadline t
 	return true, max(end.Sub(waitStart), 0)
 }
 
-// admissionOutcome names how an admission ended, for the internal operation and the queue wait histogram. A fail fast
-// rejection's cause is marked with the time its client had left, for its log line.
-func admissionOutcome(ctx context.Context, err error, failFast bool, clientLeft time.Duration) (string, metrics.HeavyQueueOutcome) {
+// admissionOutcome names how an admission ended, for the internal operation and the queue wait histogram, and returns
+// the admission's error. A fail fast rejection is answered as the client's deadline (heavyQueueClientDeadline).
+func admissionOutcome(ctx context.Context, err error, failFast bool, clientLeft time.Duration) (string, metrics.HeavyQueueOutcome, error) {
 	switch {
 	case err == nil:
-		return "admitted", metrics.HeavyQueueAdmitted
+		return "admitted", metrics.HeavyQueueAdmitted, nil
 	case isHeavyQueryQueueFull(err) && isBackgroundInventory(ctx):
 		// No client was refused: the background refresh is retried on its
 		// next schedule.
-		return "skipped", metrics.HeavyQueueSkipped
+		return "skipped", metrics.HeavyQueueSkipped, err
 	case isHeavyQueryQueueFull(err):
 		if cause, ok := asType[*heavyQueryQueueFullError](err); ok && failFast {
 			cause.failedFast, cause.clientLeft = true, clientLeft
-			return "rejected_client_deadline", metrics.HeavyQueueFailedFast
+			return "rejected_client_deadline", metrics.HeavyQueueFailedFast, heavyQueueClientDeadline(cause)
 		}
-		return "rejected", metrics.HeavyQueueRejected
+		return "rejected", metrics.HeavyQueueRejected, err
 	default:
-		return "canceled", metrics.HeavyQueueCanceled
+		return "canceled", metrics.HeavyQueueCanceled, err
 	}
 }
 

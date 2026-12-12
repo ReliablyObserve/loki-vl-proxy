@@ -51,8 +51,8 @@ func heavyStatsParams() url.Values {
 	return url.Values{"query": {"* | stats count()"}, "start": {strconv.FormatInt(now.Add(-24*time.Hour).UnixNano(), 10)}, "end": {strconv.FormatInt(now.UnixNano(), 10)}, "step": {"60s"}}
 }
 
-// A heavy call whose request has less time left than -backend-heavy-query-queue-wait, with every slot busy, is
-// answered Loki's queue-full 429 at once instead of waiting to be cancelled: the client reads Loki's text, the log's
+// A heavy call whose client has less time left than -backend-heavy-query-queue-wait, with every slot busy, is
+// answered at once with the answer it got when the wait ran into its deadline (Loki's timeout, 504): the log's
 // upstream_error says the request did not wait and why, and the admission counts rejected_client_deadline. A free
 // slot still admits such a request, and a request with more time left than the queue wait queues as before.
 //
@@ -69,15 +69,15 @@ func TestHeavyQueryAdmission_ShortDeadlineFailsFast(t *testing.T) {
 		t.Fatalf("a request with 300 ms left waited %s for a slot, want an answer at once", took)
 	}
 	typed, ok := lokierr.As(err)
-	if !ok || typed.Status() != http.StatusTooManyRequests || typed.Kind() != lokierr.KindQueueFull {
-		t.Fatalf("fail fast answer = %v, want Loki's queue-full 429", err)
+	if !ok || typed.Status() != http.StatusGatewayTimeout || typed.Kind() != lokierr.KindDeadline || !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("fail fast answer = %v, want Loki's timeout (504), read as the deadline", err)
 	}
-	if flag, _, ok := typed.Limit(); !ok || flag != heavyQueryLimitFlag {
-		t.Fatalf("limit flag = %q, want %s", flag, heavyQueryLimitFlag)
+	if isHeavyQueryQueueFull(err) {
+		t.Fatal("a fail fast answer must not read as a full queue (the request is not marked rejected)")
 	}
-	cause, _ := asType[*heavyQueryQueueFullError](err)
-	if msg := cause.Error(); cause == nil || !strings.Contains(msg, "so it did not wait") || !strings.Contains(msg, "-backend-heavy-query-queue-wait=1s") {
-		t.Fatalf("upstream_error does not say why it did not wait: %q", msg)
+	cause, _ := asType[*heavyClientDeadlineError](err)
+	if cause == nil || !strings.Contains(cause.Error(), "so it did not wait") || !strings.Contains(cause.Error(), "-backend-max-concurrent-heavy-queries=1") || !strings.Contains(cause.Error(), "-backend-heavy-query-queue-wait=1s") {
+		t.Fatalf("upstream_error does not say why it did not wait: %v", cause)
 	}
 	if n := internalOperationCount(p, "backend_heavy_query_admission", "rejected_client_deadline"); n != 1 {
 		t.Fatalf("rejected_client_deadline = %v, want 1", n)
@@ -128,15 +128,20 @@ func TestHeavyQueryAdmission_ShortDeadlineFailsFast(t *testing.T) {
 	}
 }
 
-// The fail fast answer is the queue-full answer a client gets after the whole queue wait, byte for byte (status,
-// headers, body; the body is held to Loki's by the error writer goldens): only its time differs. Over the real
-// query_range handler, with the one heavy slot held by another query.
+// The fail fast answer is, byte for byte, the answer the same request got when its wait ran into its deadline (main
+// at eab761ba1 answered 504 with Loki's timeout text after the client's 150 ms): only its time differs. Over the real
+// query_range handler, with the one heavy slot held by another query, for a client deadline and for the tenant's
+// query_timeout. The reference is a request whose deadline ends inside its VictoriaLogs call; a request with no
+// deadline still waits the whole queue wait and gets the queue-full 429.
 //
 // conformance: limits/heavy-query-queue-fail-fast, limits/heavy-query-queue-429
-func TestHeavyQueryAdmission_FailFastAnswerMatchesTheQueueFullAnswer(t *testing.T) {
+func TestHeavyQueryAdmission_FailFastAnswerMatchesTheDeadlineAnswer(t *testing.T) {
 	t.Run("client deadline", func(t *testing.T) { failFastAnswerMatches(t, false) })
 	t.Run("tenant query_timeout", func(t *testing.T) { failFastAnswerMatches(t, true) })
 }
+
+// mainDeadlineAnswer is what main (eab761ba1) answered the fail fast request after its 150 ms ran out in the queue.
+const mainDeadlineAnswer = "request timed out, decrease the duration of the request or add more label matchers (prefer exact match over regex match) to reduce the amount of data processed"
 
 // failFastAnswerMatches gives the fail fast request 150 ms, by its own context or by the tenant's query_timeout.
 func failFastAnswerMatches(t *testing.T, tenantTimeout bool) {
@@ -157,9 +162,14 @@ func failFastAnswerMatches(t *testing.T, tenantTimeout bool) {
 	defer backend.Close()
 	queueWait := 400 * time.Millisecond
 	// The tenant "7" has Loki's query_timeout of 150 ms; the holder and the full wait use the default tenant.
-	p := failFastProxy(t, backend.URL, queueWait, map[string]map[string]any{"7": {"query_timeout": "150ms"}})
+	tenants := map[string]map[string]any{"7": {"query_timeout": "150ms"}}
+	p := failFastProxy(t, backend.URL, queueWait, tenants)
 	mux := http.NewServeMux()
 	p.RegisterRoutes(mux)
+	// ref has no other query: its deadline ends inside the VictoriaLogs call, as the queued request's did on main.
+	ref := failFastProxy(t, backend.URL, queueWait, tenants)
+	refMux := http.NewServeMux()
+	ref.RegisterRoutes(refMux)
 	end := time.Now().Truncate(time.Hour)
 	target := func(app string) string {
 		return "/loki/api/v1/query_range?" + url.Values{
@@ -183,47 +193,45 @@ func failFastAnswerMatches(t *testing.T, tenantTimeout bool) {
 		time.Sleep(2 * time.Millisecond)
 	}
 
-	ask := func(timeout time.Duration) (*httptest.ResponseRecorder, time.Duration) {
-		r := httptest.NewRequest(http.MethodGet, target("queued"), nil)
-		if timeout > 0 && tenantTimeout {
+	ask := func(h http.Handler, app string, short bool) (*httptest.ResponseRecorder, time.Duration) {
+		r := httptest.NewRequest(http.MethodGet, target(app), nil)
+		if short && tenantTimeout {
 			r.Header.Set("X-Scope-OrgID", "7")
-		} else if timeout > 0 {
-			ctx, cancel := context.WithTimeout(r.Context(), timeout)
+		} else if short {
+			ctx, cancel := context.WithTimeout(r.Context(), 150*time.Millisecond)
 			defer cancel()
 			r = r.WithContext(ctx)
 		}
 		w := httptest.NewRecorder()
 		started := time.Now()
-		mux.ServeHTTP(w, r)
+		h.ServeHTTP(w, r)
 		return w, time.Since(started)
 	}
-	fast, fastTook := ask(150 * time.Millisecond)
-	full, fullTook := ask(0)
-	if fast.Code != http.StatusTooManyRequests || full.Code != http.StatusTooManyRequests {
-		t.Fatalf("statuses %d and %d, want 429 both; bodies %s / %s", fast.Code, full.Code, fast.Body, full.Body)
+	fast, fastTook := ask(mux, "queued", true)
+	want, _ := ask(refMux, "stalled", true)
+	full, fullTook := ask(mux, "waiting", false)
+	if fast.Code != http.StatusGatewayTimeout || fast.Body.String() != mainDeadlineAnswer || fast.Header().Get("Content-Type") != "text/plain; charset=utf-8" {
+		t.Fatalf("fail fast answer %d %q %q, want main's 504 with Loki's timeout text", fast.Code, fast.Header().Get("Content-Type"), fast.Body)
 	}
-	if fast.Body.String() != full.Body.String() || fast.Header().Get("Content-Type") != full.Header().Get("Content-Type") {
-		t.Fatalf("fail fast answer differs from the queue-full answer:\n%s %s\n%s %s", fast.Header().Get("Content-Type"), fast.Body, full.Header().Get("Content-Type"), full.Body)
+	if fast.Code != want.Code || fast.Body.String() != want.Body.String() || fast.Header().Get("Content-Type") != want.Header().Get("Content-Type") {
+		t.Fatalf("fail fast answer differs from a deadline answer:\n%d %s\n%d %s", fast.Code, fast.Body, want.Code, want.Body)
 	}
-	if got := lokiErrorText(t, fast); got != lokiTooManyOutstandingRequests {
-		t.Fatalf("429 text = %q, want Loki's %q", got, lokiTooManyOutstandingRequests)
+	if fastTook > 100*time.Millisecond {
+		t.Fatalf("fail fast took %s, want under 100 ms of the client's 150 ms", fastTook)
 	}
-	if fastTook > queueWait/2 || fullTook < queueWait {
-		t.Fatalf("fail fast took %s and the full wait %s; want under %s and at least %s", fastTook, fullTook, queueWait/2, queueWait)
-	}
-	if got := statsCalls.Load(); got != 1 {
-		t.Fatalf("rejected queries reached VictoriaLogs: %d stats calls", got)
+	if full.Code != http.StatusTooManyRequests || lokiErrorText(t, full) != lokiTooManyOutstandingRequests || fullTook < queueWait {
+		t.Fatalf("a request with no deadline: %d %q after %s, want the queue-full 429 after %s", full.Code, full.Body, fullTook, queueWait)
 	}
 	if n := internalOperationCount(p, "backend_heavy_query_admission", "rejected_client_deadline"); n != 1 {
 		t.Fatalf("rejected_client_deadline = %v, want 1", n)
 	}
 }
 
-// Every error writer answers the fail fast rejection as it answers the queue-full one after the full wait (the
-// recorded answers of TestErrorWriterAnswersAreUnchanged): the client cannot tell them apart, only the log can.
+// Every error writer answers the fail fast rejection as it answers a call that ran into its deadline (the recorded
+// answers of TestErrorWriterAnswersAreUnchanged): the client cannot tell them apart, only the log can.
 //
 // conformance: limits/heavy-query-queue-fail-fast
-func TestHeavyQueueFailFastAnswersAsTheQueueFull(t *testing.T) {
+func TestHeavyQueueFailFastAnswersAsTheDeadline(t *testing.T) {
 	answers := errorWriterAnswers(t)
 	compared := 0
 	for key, fast := range answers {
@@ -231,12 +239,12 @@ func TestHeavyQueueFailFastAnswersAsTheQueueFull(t *testing.T) {
 		if !ok {
 			continue
 		}
-		full, ok := answers[writer+"/heavy queue full"]
+		deadline, ok := answers[writer+"/wrapped deadline"]
 		if !ok {
-			t.Fatalf("%s has no queue-full answer", writer)
+			t.Fatalf("%s has no deadline answer", writer)
 		}
-		if fast != full {
-			t.Errorf("%s: fail fast %+v, queue full %+v", writer, fast, full)
+		if fast != deadline {
+			t.Errorf("%s: fail fast %+v, deadline %+v", writer, fast, deadline)
 		}
 		compared++
 	}
