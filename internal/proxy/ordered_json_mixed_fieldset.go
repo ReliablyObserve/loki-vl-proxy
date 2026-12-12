@@ -130,14 +130,15 @@ func mixedCertBoundsFor(others []string, lengths mixedClassLengths) (mixedCertBo
 }
 
 // mixedClassCertifiedWorstPackedBounds is mixedClassCertifiedWorstPacked for explicit per-field bounds: the same
-// two bytes per character, the same per-field overhead.
-func mixedClassCertifiedWorstPackedBounds(otherNames []string, b mixedCertBounds) int {
+// two bytes per character, the same per-field overhead, and msgBytes packed bytes per character of the message (see
+// mixedCertMsgPackedBytes).
+func mixedClassCertifiedWorstPackedBounds(otherNames []string, b mixedCertBounds, msgBytes int) int {
 	field := func(name string, value int) int { return len(name) + 6 + value }
 	total := 2
 	total += field("_time", mixedCertTimeValueMax)
 	total += field("_stream_id", mixedCertStreamIDValueMax)
 	total += field("_stream", 2*b.stream)
-	total += field("_msg", 2*b.msg)
+	total += field("_msg", msgBytes*b.msg)
 	for _, name := range otherNames {
 		total += field(name, 2*b.other[name])
 	}
@@ -193,20 +194,30 @@ func (c *mixedJSONRowClass) certifiedFor(names []string, lengths mixedClassLengt
 			return nil, false
 		}
 	}
-	if mixedClassCertifiedWorstPackedBounds(others, bounds) > bound {
+	// The explicit order's message guards admit any character but ' < = \ and the control characters, which packs to
+	// up to four bytes a character; where that does not fit the bound, its message is held to printable ASCII as the
+	// bare order's is (two bytes a character), which needs the costlier guard but certifies the window all the same.
+	ascii := !c.explicit || mixedClassCertifiedWorstPackedBounds(others, bounds, mixedCertMsgPackedBytes(false)) > bound
+	if mixedClassCertifiedWorstPackedBounds(others, bounds, mixedCertMsgPackedBytes(ascii)) > bound {
 		return nil, false
 	}
 	regex := func(field, pattern string, negate bool) logsql.FilterExpr {
 		return logsql.FieldFilter{Field: field, Op: logsql.FieldOpRegexp, Value: pattern, Negate: negate}
 	}
 	// The message: printable ASCII without ' < = \ (the class's own grammar and its second guard, which keeps = and \
-	// out, with ' and < added), bounded in length.
-	guards := logsql.AllOf{
-		regex("_msg", `^\{[\x20-\x26\x28-\x3b\x3e-\x5b\x5d-\x7e]*\}$`, false),
+	// out, with ' and < added), bounded in length; for the explicit order an object without those characters or a
+	// control character (mixedCertExplicitMessageGuards).
+	var guards logsql.AllOf
+	if !ascii {
+		guards = append(guards, mixedCertExplicitMessageGuards()...)
+	} else {
+		guards = append(guards, regex("_msg", `^\{[\x20-\x26\x28-\x3b\x3e-\x5b\x5d-\x7e]*\}$`, false))
+	}
+	guards = append(guards,
 		logsql.LenRange{Field: "_msg", Min: "0", Max: strconv.Itoa(bounds.msg)},
 		logsql.LenRange{Field: mixedClassStreamField, Min: "0", Max: strconv.Itoa(bounds.stream)},
 		regex(mixedClassStreamField, `['<]`, true),
-	}
+	)
 	for _, name := range others {
 		guards = append(guards,
 			logsql.LenRange{Field: name, Min: "0", Max: strconv.Itoa(bounds.other[name])},
@@ -228,5 +239,35 @@ func (c *mixedJSONRowClass) certifiedFor(names []string, lengths mixedClassLengt
 	derived := *c
 	derived.nativePrepare = nativePrepare
 	derived.safe = guards
+	derived.objectMessage = !ascii
 	return &derived, true
+}
+
+// mixedCertMsgPackedBytes is the most bytes pack_json writes for one character of a certified message. A message
+// held to printable ASCII without ' and < packs a character to at most two bytes (" and \ are escaped with one
+// more). The explicit order's message guards (mixedCertExplicitMessageGuards) do not hold it to ASCII: a character
+// is then at most four bytes of UTF-8, which pack_json copies as they are, and the length guard counts characters,
+// so four bytes a character bound the packed message.
+func mixedCertMsgPackedBytes(ascii bool) int {
+	if ascii {
+		return 2
+	}
+	return 4
+}
+
+// mixedCertExplicitMessageGuards are the certified message guards of the explicit order: an object's braces at both
+// ends and none of ' < = \ or a control character. Loki's `json k="[\"k\"]"` reads the value at the named path
+// and steps over every other byte of the line, so what other values hold, ASCII or not, changes nothing in Loki;
+// VictoriaLogs reads the same top-level key, or fails to parse the line, which then loses the sentinel and goes to
+// the exact complement. The bare order's printable-ASCII run is a per-character regexp over the whole message,
+// which costs VictoriaLogs about a third of the native count; these are a prefix, a suffix and a search for one
+// ASCII class. The excluded characters keep what the packed-envelope bound needs (pack_json writes ' < and most
+// control characters as six bytes) and what the class's own message guards exclude (= keeps logfmt from reading a
+// pair, \ keeps escapes out).
+func mixedCertExplicitMessageGuards() []logsql.FilterExpr {
+	return []logsql.FilterExpr{
+		logsql.FieldFilter{Field: "_msg", Op: logsql.FieldOpRegexp, Value: `^\{`},
+		logsql.FieldFilter{Field: "_msg", Op: logsql.FieldOpRegexp, Value: `\}$`},
+		logsql.FieldFilter{Field: "_msg", Op: logsql.FieldOpRegexp, Value: `[\x00-\x1f'<=\\]`, Negate: true},
+	}
 }
