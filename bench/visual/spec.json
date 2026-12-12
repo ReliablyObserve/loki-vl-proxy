@@ -54,7 +54,7 @@
   {
    "id": "explore-sort-offset-ratio",
    "kind": "explore",
-   "query": "sort(rate({namespace=\"prod\"}[$__auto]) / rate({namespace=\"prod\"}[$__auto] offset 1h))",
+   "query": "sort(rate({namespace=\"prod\"}[$__auto]) / rate({namespace=\"prod\"}[$__auto] offset 5m))",
    "ranges": [
     "1h"
    ],
