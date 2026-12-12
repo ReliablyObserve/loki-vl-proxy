@@ -187,10 +187,9 @@ jobs:
             echo "::group::failing tests"
             jq -r 'select(.Action == "fail") | "\(.Package)\t\(.Test // "")"' unit-results-full.json | sort -u | tee failed.tsv
             echo "::endgroup::"
-            jq -Rn '[inputs] | map({(.): true}) | add // {}' failed.tsv > failed.json
-            jq -r --slurpfile failed failed.json \
-              'select(.Action == "output") | select($failed[0][.Package + "\t" + (.Test // "")]) | .Output | rtrimstr("\n")' \
-              unit-results-full.json | head -400
+            # Each failing test's own report (its t.Error lines, a panic) first, then
+            # what is left of the 1500-line budget for their whole output (#2164).
+            python3 scripts/ci/failing_test_output.py unit-results-full.json
           fi
           exit "$status"
 
@@ -1212,7 +1211,7 @@ jobs:
         run: python3 scripts/ci/check_generated_edits.py --base HEAD^1 --head HEAD
 
       - name: Unit tests (quality gate policy)
-        run: python3 -m unittest scripts.ci.tests.test_grafana_resource_guard scripts.ci.tests.test_generated_files scripts.ci.tests.test_regenerate_generated scripts.ci.tests.test_check_quality_gate scripts.ci.tests.test_collect_quality_metrics scripts.ci.tests.test_load_abab scripts.ci.tests.test_pr_evidence scripts.ci.tests.test_fork_report_comment scripts.ci.tests.test_pr_quality_report scripts.ci.tests.test_quality_scope scripts.ci.tests.test_quality_comparison scripts.ci.tests.test_check_changelog_pr scripts.ci.tests.test_commit_via_api scripts.ci.tests.test_workflow_pins scripts.ci.tests.test_tool_pins scripts.ci.tests.test_release_pr_validation scripts.ci.tests.test_change_scope scripts.ci.tests.test_scope_wiring scripts.ci.tests.test_job_selection scripts.ci.tests.test_go_toolchain_pins scripts.ci.tests.test_race_sensitive_tests scripts.ci.tests.test_collect_release_assets scripts.ci.tests.test_scan_release_image scripts.ci.tests.test_push_release_chart scripts.ci.tests.test_cancel_conflicted_pr_runs scripts.ci.tests.test_conformance_scope scripts.ci.tests.test_check_conformance_reports scripts.ci.tests.test_error_registry scripts.ci.tests.test_matrix_pins scripts.ci.tests.test_dashboard_cache_tiers scripts.ci.tests.test_e2e_selection scripts.ci.tests.test_fuzz_smoke scripts.ci.tests.test_changelog_release scripts.ci.tests.test_release_plan scripts.ci.tests.test_release_metadata scripts.ci.tests.test_release_replay scripts.ci.tests.test_release_pipeline_wiring scripts.ci.tests.test_preflight scripts.ci.tests.test_validate_compose
+        run: python3 -m unittest scripts.ci.tests.test_grafana_resource_guard scripts.ci.tests.test_generated_files scripts.ci.tests.test_regenerate_generated scripts.ci.tests.test_check_quality_gate scripts.ci.tests.test_collect_quality_metrics scripts.ci.tests.test_load_abab scripts.ci.tests.test_pr_evidence scripts.ci.tests.test_fork_report_comment scripts.ci.tests.test_pr_quality_report scripts.ci.tests.test_quality_scope scripts.ci.tests.test_quality_comparison scripts.ci.tests.test_check_changelog_pr scripts.ci.tests.test_commit_via_api scripts.ci.tests.test_workflow_pins scripts.ci.tests.test_tool_pins scripts.ci.tests.test_release_pr_validation scripts.ci.tests.test_change_scope scripts.ci.tests.test_scope_wiring scripts.ci.tests.test_job_selection scripts.ci.tests.test_go_toolchain_pins scripts.ci.tests.test_race_sensitive_tests scripts.ci.tests.test_collect_release_assets scripts.ci.tests.test_scan_release_image scripts.ci.tests.test_push_release_chart scripts.ci.tests.test_cancel_conflicted_pr_runs scripts.ci.tests.test_conformance_scope scripts.ci.tests.test_check_conformance_reports scripts.ci.tests.test_error_registry scripts.ci.tests.test_matrix_pins scripts.ci.tests.test_dashboard_cache_tiers scripts.ci.tests.test_e2e_selection scripts.ci.tests.test_fuzz_smoke scripts.ci.tests.test_failing_test_output scripts.ci.tests.test_changelog_release scripts.ci.tests.test_release_plan scripts.ci.tests.test_release_metadata scripts.ci.tests.test_release_replay scripts.ci.tests.test_release_pipeline_wiring scripts.ci.tests.test_preflight scripts.ci.tests.test_validate_compose
 
       # bench/ is a separate Go module, so the root ./... of the test job does not
       # cover it. Its tests include the drift guard that keeps the benchmark Loki
