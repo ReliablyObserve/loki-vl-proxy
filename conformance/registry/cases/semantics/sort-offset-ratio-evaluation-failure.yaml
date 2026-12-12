@@ -39,8 +39,7 @@ why: |
   sort_desc over offset operands), and by TestEvaluatesSidesApart for the
   route of the other rankings. The query plan still delegates this row to the
   handler (`Rank operand BinOp`); the delegated row is owned, as an open item, by
-  the planner pull request #PPPP (canonical spelling in the route rule),
-  which moves it onto a plan route.
+  the planner pull request #PPPP (canonical spelling in the route rule).
 
   Source evidence: GitHub Actions run 44910591975, parity-refresh artifact
   14714026577 (original full request parameters and comparison facets):
