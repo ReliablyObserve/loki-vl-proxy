@@ -57,6 +57,7 @@ func (p *Proxy) requestLogger(endpoint, route string, next http.HandlerFunc) htt
 		rt := newRequestTelemetry()
 		rt.start, rt.traceOn = start, p.slowTraceOn()
 		rt.cancelRoot = r.Context() // its end before the handler returns: the client went away (proxyCanceled)
+		rt.noteClientDeadline(r.Context())
 		ctx := context.WithValue(r.Context(), requestTelemetryKey, rt)
 		ctx = context.WithValue(ctx, requestRouteMetaKey, requestRouteMeta{endpoint: endpoint, route: route, req: r})
 		if p.logSchema != logSchemaLegacy || p.logBody != logBodyEvent {
