@@ -981,12 +981,14 @@ first ask on a fresh Loki answered B2 at 1h after more than 90 s.
 A difference the base has too does not fail the pull request (`pr_smoke.same_difference_on_base`). Such a row's
 original-window answer differs from Loki on both builds, and the base's facets (each kind, detail and example) equal
 the PR's. The row is listed in the comment under "Differs from Loki on the base too" and in `verdict.json` as
-`runtime_base_differences`; its cause is the base's, tracked by its own issue or registry case. The row still fails
-in four cases:
+`runtime_base_differences`. Its cause is the base's, and `bench/ab/base-differences.json` names it by set and shape,
+with its issue (and registry case, when there is one). A row not listed there is shown with "no issue yet". The row
+is accepted only on a run that measured two revisions (not `--same-build`) and has no other proof problem. It still
+fails in four cases:
 - only the PR differs;
 - the base's facets are any other;
 - the measured PR answer differs from the base's (`parity_vs_baseline`);
-- the Loki reference is incomplete, which fails both builds alike.
+- the Loki reference is incomplete or was skipped, which fails both builds alike.
 
 A pipeline error (HTTP 400 `pipeline error: '<type>' for series: '<series>'`) quotes one series of Loki's first
 erroring step, chosen at random by Loki's engine (`quality/pipeline-error-series-chosen-at-random`). A shape that
