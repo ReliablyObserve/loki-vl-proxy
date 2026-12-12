@@ -27,7 +27,7 @@ request:
   method: GET
   path: /loki/api/v1/query_range
   params:
-    query: 'sort(sum by (service_name) (rate({namespace="prod"}[5m])) / sum by (service_name) (rate({namespace="prod"}[5m] offset 5m)))'
+    query: 'sort (sum by (service_name) (rate({namespace="prod"}[5m])) / sum by (service_name) (rate({namespace="prod"}[5m] offset 5m)))'
     start: now-1h
     end: now
     step: "60"

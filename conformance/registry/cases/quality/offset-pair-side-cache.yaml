@@ -21,7 +21,7 @@ request:
   method: GET
   path: /loki/api/v1/query_range
   params:
-    query: 'sort_desc(sum by (service_name) (count_over_time({namespace="prod"}[5m])) - sum by (service_name) (count_over_time({namespace="prod"}[5m] offset 5m)))'
+    query: 'sort_desc (sum by (service_name) (count_over_time({namespace="prod"}[5m])) - sum by (service_name) (count_over_time({namespace="prod"}[5m] offset 5m)))'
     start: 'now-6h'
     end: 'now'
     step: '10'

@@ -3037,7 +3037,7 @@
    "shapes": [
     {
      "name": "O1 sort over a per-service ratio, offset on one side",
-     "query": "sort(sum by (service_name) (rate({namespace=\"prod\"}[5m])) / sum by (service_name) (rate({namespace=\"prod\"}[5m] offset 5m)))",
+     "query": "sort (sum by (service_name) (rate({namespace=\"prod\"}[5m])) / sum by (service_name) (rate({namespace=\"prod\"}[5m] offset 5m)))",
      "covers": [
       "semantics/sort-offset-ratio-evaluation-failure",
       "semantics/offset-different-per-range-vector",
@@ -3047,7 +3047,7 @@
     },
     {
      "name": "O2 sort_desc over a per-service difference, offset on one side",
-     "query": "sort_desc(sum by (service_name) (count_over_time({namespace=\"prod\"}[5m])) - sum by (service_name) (count_over_time({namespace=\"prod\"}[5m] offset 5m)))",
+     "query": "sort_desc (sum by (service_name) (count_over_time({namespace=\"prod\"}[5m])) - sum by (service_name) (count_over_time({namespace=\"prod\"}[5m] offset 5m)))",
      "covers": [
       "semantics/sort-offset-ratio-evaluation-failure",
       "semantics/offset-different-per-range-vector",
