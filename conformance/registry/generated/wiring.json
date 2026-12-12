@@ -826,7 +826,6 @@
       "test/e2e-compat/selector_value_test.go",
       "test/e2e-compat/stddev_stdvar_grouped_test.go",
       "test/e2e-compat/stdvar_over_time_binary_marker_test.go",
-      "test/e2e-compat/stored_spelling_filter_test.go",
       "test/e2e-compat/stream_grouped_late_lines_test.go",
       "test/e2e-compat/stream_grouped_parsers_test.go",
       "test/e2e-compat/sub_second_step_test.go",
@@ -1023,7 +1022,6 @@
       "test/e2e-compat/stage_field_exposure_test.go",
       "test/e2e-compat/stddev_stdvar_grouped_test.go",
       "test/e2e-compat/stdvar_over_time_binary_marker_test.go",
-      "test/e2e-compat/stored_spelling_filter_test.go",
       "test/e2e-compat/stream_grouped_late_lines_test.go",
       "test/e2e-compat/stream_grouped_parsers_test.go",
       "test/e2e-compat/stream_label_shadowed_test.go",
@@ -1629,6 +1627,11 @@
       "internal/metrics/duration_buckets_test.go",
       "internal/metrics/scrape_assets_test.go",
       "test/helm/servicemonitor_test.go"
+    ],
+    "quality/mixed-explicit-order-guard-cost": [
+      "internal/proxy/ordered_json_mixed_class_bench_test.go",
+      "internal/proxy/ordered_json_mixed_class_test.go",
+      "internal/proxy/ordered_json_mixed_explicit_hazard_test.go"
     ],
     "quality/numeric-filter-unpack-projection": [
       "internal/proxy/numeric_unpack_projection_test.go",
@@ -3357,6 +3360,7 @@
       "internal/proxy/ordered_json_mixed_certificate_oracle_test.go",
       "internal/proxy/ordered_json_mixed_class_oracle_test.go",
       "internal/proxy/ordered_json_mixed_class_test.go",
+      "internal/proxy/ordered_json_mixed_explicit_hazard_test.go",
       "internal/proxy/ordered_json_mixed_keys_oracle_test.go",
       "internal/proxy/ordered_json_mixed_keys_test.go",
       "internal/proxy/ordered_json_mixed_shape_oracle_test.go",
@@ -3382,10 +3386,6 @@
     ],
     "semantics/unary-plus-literal-rejected": [
       "internal/querycorpus/grammar_sweep_test.go"
-    ],
-    "semantics/underscore-label-filter-on-stored-dotted-field": [
-      "internal/proxy/stored_spellings_loki_test.go",
-      "test/e2e-compat/stored_spelling_filter_test.go"
     ],
     "semantics/ungrouped-mixed-parser-sum-filter": [
       "internal/proxy/mixed_parser_forward_order_loki_test.go",
@@ -4104,7 +4104,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 892,
+  "registry_items": 891,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -6051,10 +6051,18 @@
     "internal/proxy/ordered_json_mixed_certificate_oracle_test.go": [
       "semantics/two-parsers-keep-one"
     ],
+    "internal/proxy/ordered_json_mixed_class_bench_test.go": [
+      "quality/mixed-explicit-order-guard-cost"
+    ],
     "internal/proxy/ordered_json_mixed_class_oracle_test.go": [
       "semantics/two-parsers-keep-one"
     ],
     "internal/proxy/ordered_json_mixed_class_test.go": [
+      "quality/mixed-explicit-order-guard-cost",
+      "semantics/two-parsers-keep-one"
+    ],
+    "internal/proxy/ordered_json_mixed_explicit_hazard_test.go": [
+      "quality/mixed-explicit-order-guard-cost",
       "semantics/two-parsers-keep-one"
     ],
     "internal/proxy/ordered_json_mixed_keys_oracle_test.go": [
@@ -6839,9 +6847,6 @@
     ],
     "internal/proxy/stored_level_series_limit_test.go": [
       "semantics/json-metric-detected-level-derivation"
-    ],
-    "internal/proxy/stored_spellings_loki_test.go": [
-      "semantics/underscore-label-filter-on-stored-dotted-field"
     ],
     "internal/proxy/stream_grouped_parsers_test.go": [
       "semantics/stream-grouped-sum-skips-parsers"
@@ -8941,11 +8946,6 @@
       "semantics/stdvar-grouped-pooled-variance",
       "window-bounds-and-step-alignment"
     ],
-    "test/e2e-compat/stored_spelling_filter_test.go": [
-      "loki_api_v1_query",
-      "loki_api_v1_query_range",
-      "semantics/underscore-label-filter-on-stored-dotted-field"
-    ],
     "test/e2e-compat/stream_grouped_late_lines_test.go": [
       "loki_api_v1_query",
       "loki_api_v1_query_range",
@@ -9391,7 +9391,6 @@
     "semantics/parsed-value-restriction-listing-admitted-at-once",
     "semantics/pattern-capture-before-bracket-text",
     "semantics/pattern-capture-label-residual",
-    "semantics/plan-first-parser-route-open",
     "semantics/rank-label-replace-plain-stream-label",
     "semantics/rank-over-stream-first-aggregation-range",
     "semantics/ranked-parser-metric-identity-residual",

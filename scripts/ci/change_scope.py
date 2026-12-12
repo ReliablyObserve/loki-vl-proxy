@@ -484,6 +484,33 @@ def release_metadata_only(paths, diff_text):
     return bool(wanted) and seen == wanted and changed > 0
 
 
+def generated_only(paths):
+    """True when every path is a generated file the regenerate bot owns (scripts/ci/generated_files.py OWNED).
+
+    That is the bot's own pull request (bot/regenerate-generated): its files are written by the conformance
+    generators from main as it stands, the regenerate workflow ran the strict conformance gate on them before it
+    committed, and nothing in them ships or is read by a product job. Any other pull request that commits them
+    fails the edit guard (check_generated_edits.py), so this never narrows a product change. An empty list is
+    False.
+    """
+    clean = [normalize(p) for p in paths if p and p.strip()]
+    if not clean or any(p is None for p in clean):
+        return False
+    owned = _generated_files()
+    return all(owned.is_owned(p) for p in clean)
+
+
+def _generated_files():
+    """scripts/ci/generated_files.py, loaded by path: the CLI runs isolated (`python3 -I`), without its own
+    directory on sys.path."""
+    import importlib.util
+    path = posixpath.join(posixpath.dirname(__file__.replace("\\", "/")), "generated_files.py")
+    spec = importlib.util.spec_from_file_location("change_scope_generated_files", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def any_ships(paths):
     """True when any path ships, or when there are no paths at all.
 
@@ -562,7 +589,7 @@ WORKFLOW_JOBS = {
 NO_JOB_WORKFLOWS = (
     "auto-release.yaml", "cancel-conflicted-pr-runs.yaml", "changelog-merge.yaml", "changelog-pr.yaml", "codeql.yaml",
     "daily-report.yaml", "docs-site.yaml", "error-answers-record.yaml", "fork-pr-report-comments.yaml", "ghcr-badges.yaml", "loc-badges.yaml", "local-proof-pr.yaml", "parity-refresh.yaml", "perf-daily.yaml",
-    "pr-evidence-summary.yaml", "pr-labeler.yaml", "query-corpus.yaml", "release-metadata-merge.yaml", "release-pr-validation.yaml",
+    "pr-evidence-summary.yaml", "pr-labeler.yaml", "query-corpus.yaml", "regenerate-generated.yaml", "release-metadata-merge.yaml", "release-pr-validation.yaml",
     "release.yaml", "scorecard.yaml", "security-heavy.yaml", "visual-smoke-cleanup.yaml",
 )
 
@@ -1061,6 +1088,11 @@ def main(argv=None):
                     flags = lane_flags(INFRA)
                     note = ("The change is a release metadata update (README Tests badge, chart version lines, "
                             "CHANGELOG), so it counts as infra.")
+            if flags["product"] and generated_only(paths):
+                metadata = True
+                flags = lane_flags(INFRA)
+                note = ("The change holds only generated files the regenerate bot owns "
+                        "(scripts/ci/generated_files.py), so it counts as infra.")
         if paths:
             flags["evidence"] = False if metadata else product_evidence(paths)
         # Fails towards the cheaper answer: no paths, no diff or any error is no baseline.

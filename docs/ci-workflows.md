@@ -41,6 +41,7 @@ The last-run columns are filled by the daily report from the GitHub API; recorde
 | Workflow | Triggers | Verifies | Required | Last run on main | Last scheduled run |
 |---|---|---|---|---|---|
 | `docs-site.yaml` docs-site | pull_request (4 paths)<br />push (main; 4 paths)<br />workflow_dispatch | Builds the documentation site on pull requests that touch it and deploys it from main. | no | [success 2026-12-12](https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/48950815188) | not scheduled |
+| `regenerate-generated.yaml` Regenerate generated files | push (main)<br />schedule `29 */6 * * *` (every 6 hours at :29)<br />workflow_dispatch | After every push to main and every six hours: regenerates the generated files pull requests no longer commit (the census, the wiring, the parity gaps, the quality summary and the other counts over the registry), twice to prove the generators deterministic, runs the strict conformance gate on them and keeps one rolling bot pull request with auto-merge; red when that pull request is open for more than a day. | no | none | none |
 
 ## Daily
 

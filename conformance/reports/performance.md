@@ -164,9 +164,9 @@ Rows the newest weekly run measured; rows it does not re-measure are listed unde
 | LF14 explore volume, plain-text service | 24h | 0.20s | 0.13s | 0.01s | 0.01s | `severity-detected-level-derivation`, `severity/detected-level-filter-json-level` |
 | LS8 json count by level_extracted, collision | 1h | 0.11s | 0.04s | 0.01s | 0.01s | `parser-error-and-label-collision`, `quality/json-label-probe-gates`, `quality/probe-regexp-parse-cost`, `semantics/extracted-suffix-collision`, `semantics/json-extracted-metric-pushdown` |
 | LS8 json count by level_extracted, collision | 6h | 0.50s | 0.17s | 0.01s | 0.01s | `parser-error-and-label-collision`, `quality/json-label-probe-gates`, `quality/probe-regexp-parse-cost`, `semantics/extracted-suffix-collision`, `semantics/json-extracted-metric-pushdown` |
-| explicit JSON then logfmt grouped count | 1h | 0.13s | 0.05s | 0.01s | 0.01s | `semantics/two-parsers-keep-one` |
-| explicit JSON then logfmt grouped count | 24h | 2.68s | 1.03s | 0.01s | 0.03s | `semantics/two-parsers-keep-one` |
-| explicit JSON then logfmt grouped count | 6h | 0.69s | 0.22s | 0.01s | 0.03s | `semantics/two-parsers-keep-one` |
+| explicit JSON then logfmt grouped count | 1h | 0.13s | 0.05s | 0.01s | 0.01s | `quality/mixed-explicit-order-guard-cost`, `semantics/two-parsers-keep-one` |
+| explicit JSON then logfmt grouped count | 24h | 2.68s | 1.03s | 0.01s | 0.03s | `quality/mixed-explicit-order-guard-cost`, `semantics/two-parsers-keep-one` |
+| explicit JSON then logfmt grouped count | 6h | 0.69s | 0.22s | 0.01s | 0.03s | `quality/mixed-explicit-order-guard-cost`, `semantics/two-parsers-keep-one` |
 | SG6 count by a parsed key, json, logfmt, drop (control) | 24h | 1.05s | 0.79s | 0.01s | 0.02s | `parser-json`, `parser-logfmt`, `semantics/parsed-key-sum-skips-logfmt`, `semantics/stream-grouped-sum-skips-parsers`, `semantics/two-parsers-keep-one` |
 | SG6 count by a parsed key, json, logfmt, drop (control) | 6h | 0.27s | 0.19s | 0.01s | 0.02s | `parser-json`, `parser-logfmt`, `semantics/parsed-key-sum-skips-logfmt`, `semantics/stream-grouped-sum-skips-parsers`, `semantics/two-parsers-keep-one` |
 | A5 drilldown exclude, volume by detected_level | 24h | 0.26s | 0.16s | 0.01s | 0.01s | `semantics/pattern-line-filter-anchoring` |
@@ -254,6 +254,7 @@ as slower above or in the registry table. Re-measure them before acting on them.
 | `quality/index-volume-settled-segments` | 1 × 4 ranges | 4 same | worst 0.34s / 0.01s (24h) | 0.10s † / 0.02s | differs | not locked |
 | `quality/json-label-probe-gates` | 6 × 4 ranges | 16 same | worst 6.14s / 0.01s (24h) | 5.78s / 0.04s | same; 2 slower than Loki cold | not locked |
 | `quality/logfmt-parse-risk-candidates` | 1 × 4 ranges | 4 same | worst 1.45s / 0.01s (24h) | 7.87s / 0.03s | same | not locked |
+| `quality/mixed-explicit-order-guard-cost` | 1 × 3 ranges | 3 same | worst 2.68s / 0.01s (24h) | 1.03s / 0.03s | same; 3 slower than Loki cold | not locked |
 | `quality/numeric-filter-unpack-projection` | 3 × 3 ranges | 9 same | worst 0.62s / 0.01s (24h) | 0.83s / 0.02s | same | not locked |
 | `quality/presence-guard-regexp-parse-cost` | 1 × 3 ranges | 3 same | worst 0.18s / 0.09s (24h) | 0.27s † / 0.01s | same | not locked |
 | `quality/probe-regexp-parse-cost` | 6 × 4 ranges | 18 same | worst 6.43s / 0.02s (24h) | 4.76s / 0.08s | same; 5 slower than Loki cold | not locked |
