@@ -38,9 +38,9 @@ why: |
   rankings over binary operations (TestRankOverBinaryMatchesLoki: a sort and a
   sort_desc over offset operands), and by TestEvaluatesSidesApart for the
   route of the other rankings. The query plan still delegates this row to the
-  handler (`Rank operand BinOp`); the delegated row is owned, as an open item, by
-  the planner pull request that follows this fix (canonical spelling in the route
-  rule). The warm repeats of this shape at 6h are open in
+  handler (`Rank operand BinOp`); the delegated row is open in
+  semantics/offset-binary-route-outside-plan, owned by the planner pull request
+  that follows this fix (canonical spelling in the route rule). The warm repeats of this shape at 6h are open in
   quality/offset-pair-side-cache.
 
   Source evidence: GitHub Actions run 44910591975, parity-refresh artifact

@@ -217,8 +217,8 @@ Label browser and Drilldown metadata calls: every pair both sides answered with 
 | Endpoints whose registry state is `proven` | **12 of 27** (44%) |
 | Routed endpoints answered natively by VictoriaLogs | 14 of 25 |
 | Behaviour and feature items | 12 proven, 31 partial, 3 gaps |
-| Known differences from Loki (ranked) | **249**: 215 open, 19 documented, 9 owner-kept, 6 upstream |
-| Open differences visible in Grafana (registry impact) | **138 of 215**: 118 Explore, 18 Logs Drilldown, 2 Grafana datasource; 25 API only, 52 edge cases |
+| Known differences from Loki (ranked) | **250**: 216 open, 19 documented, 9 owner-kept, 6 upstream |
+| Open differences visible in Grafana (registry impact) | **138 of 216**: 118 Explore, 18 Logs Drilldown, 2 Grafana datasource; 25 API only, 53 edge cases |
 
 **Readiness by client**
 

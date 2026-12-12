@@ -23,8 +23,9 @@ why: |
   is empty there: they hold only that the 500 is gone. TestEvaluatesSidesApart holds the route of the other shapes; a
   topk row over such a query is not recorded, since Loki keeps one of the samples tied at the k-th place by the order
   of a Go map, which the metric differential does not tolerate. The query plan still delegates these rows to the
-  handler (`BinOp route mixed offsets`, `Rank operand BinOp`); the delegated rows are owned, as open items, by the
-  planner pull request that follows this fix (canonical spelling in the route rule). The warm repeats of these shapes
+  handler (`BinOp route mixed offsets`, `Rank operand BinOp`); the delegated rows are open in
+  semantics/offset-binary-route-outside-plan, owned by the planner pull request that follows this fix (canonical
+  spelling in the route rule). The warm repeats of these shapes
   at 6h are open in quality/offset-pair-side-cache.
 request:
   scope: query-grammar

@@ -1058,6 +1058,9 @@
     "semantics/numeric-label-filter-not-equal-missing-label | compare:observed",
     "semantics/numeric-label-filter-not-equal-missing-label | gap:open",
     "semantics/numeric-label-filter-not-equal-missing-label | query",
+    "semantics/offset-binary-route-outside-plan | compare:exact",
+    "semantics/offset-binary-route-outside-plan | gap:open",
+    "semantics/offset-binary-route-outside-plan | query",
     "semantics/offset-different-per-range-vector | compare:observed",
     "semantics/offset-different-per-range-vector | gap:fixed",
     "semantics/offset-different-per-range-vector | perf",
@@ -4657,7 +4660,7 @@
       "any": 61,
       "api": 131,
       "drilldown": 81,
-      "explore": 332,
+      "explore": 333,
       "grafana-datasource": 4,
       "operator": 18
     },
@@ -4683,7 +4686,7 @@
     },
     "shape_covers_distinct": 150,
     "shapes_path_only": 10,
-    "unwired_items": 164,
+    "unwired_items": 165,
     "wired_items": 613
   },
   "gates": [
