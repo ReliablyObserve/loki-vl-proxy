@@ -74,7 +74,7 @@ compare:
     source data. Preserve each recorded facet; HTTP 200 alone is insufficient.
 gap:
   status: fixed
-  fixed_by: "#NNNN"
+  fixed_by: "#2178"
   impact: explore-visible
   effort: M
   area: 'internal/proxy/proxy.go (the offset block of handleQueryRange and handleQuery), internal/proxy/rank_binary_operand.go (evaluatesSidesApart), internal/proxy/metric_agg.go (translateRankedOperand)'

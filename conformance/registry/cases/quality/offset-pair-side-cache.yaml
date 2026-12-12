@@ -42,7 +42,7 @@ gap:
   loki: 'a warm repeat is answered from the results cache'
   proxy: 'a warm repeat reads both sides from VictoriaLogs again (1.06x to 1.74x Loki warm at 6h, aligned profile)'
   planned_test: 'bench/ab set offset-ranked-binary (O1-O3) warm p50 at or below Loki at 1h and 6h on both Loki profiles; a cache reuse test that counts the VictoriaLogs calls of a repeated offset pair (X-Loki-VL-Backend-Calls)'
-  note: 'Tracked in issue #IIII (cache each side of an offset pair on its own). Opened by the pull request that fixed the two offset cases.'
+  note: 'Tracked in issue #2177 (cache each side of an offset pair on its own). Opened by the pull request that fixed the two offset cases.'
   clusters: []
 perf:
   max_ratio: 2.0
