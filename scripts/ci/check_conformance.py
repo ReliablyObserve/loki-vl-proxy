@@ -54,8 +54,15 @@ Fails when:
     disagrees with its ceiling or a missing reason; see profile_drift_problems(). The Go guard
     TestClientProfilesMatchMatrix fails on drift that is not listed and on listed drift that is gone.
 
+Generated files the regenerate bot owns (scripts/ci/generated_files.py OWNED: the census, the ranked parity gaps,
+the quality summary and the other counts over the whole registry) are not committed by pull requests: the bot writes
+them on main after each merge. The default mode, --generated pending, still regenerates them in place, so every check
+after the generators reads fresh data, reports the stale ones without failing, and puts the committed copies back
+when it ends. --generated strict (the regenerate workflow, or a check by hand) fails on them like on every other
+generated file. The generated files a pull request's own tests read (generated_files.STRICT) fail in both modes.
+
 Usage:
-  python3 scripts/ci/check_conformance.py [--go-results unit.json ...]
+  python3 scripts/ci/check_conformance.py [--generated pending|strict] [--go-results unit.json ...]
 """
 import argparse
 import filecmp
@@ -71,6 +78,7 @@ sys.path.insert(0, SCRIPTS)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from registry_io import load_json, perf_problems, scope_problems  # noqa: E402
 import matrix_pins  # noqa: E402
+import generated_files  # noqa: E402
 SHAPES = "bench/ab/shapes.json"
 OVER_2X = "bench/ab/history/over-2x-loki.json"
 REPORTS = (
@@ -242,6 +250,43 @@ def profile_drift_problems(path=PROFILE_DRIFT, base_text=None):
     return problems
 
 
+WIRING = "conformance/registry/generated/wiring.json"
+
+
+def snapshot(paths):
+    """{path: bytes or None} of the committed copies, to put back when a pending run ends."""
+    saved = {}
+    for path in paths:
+        try:
+            with open(path, "rb") as handle:
+                saved[path] = handle.read()
+        except OSError:
+            saved[path] = None
+    return saved
+
+
+def restore(saved):
+    for path, data in saved.items():
+        if data is None:
+            if os.path.exists(path):
+                os.remove(path)
+            continue
+        with open(path, "rb") as handle:
+            if handle.read() == data:
+                continue
+        with open(path, "wb") as handle:
+            handle.write(data)
+
+
+def stale_report(owned, mode, target, command, failures, pending):
+    """A stale generated file: a failure, or in pending mode a file the bot writes after the merge."""
+    if owned and mode == "pending":
+        pending.append(target)
+        return
+    print(f"{target} is stale; run {command}")
+    failures.append(f"{target} stale")
+
+
 def run(script, *args):
     return subprocess.run([sys.executable, os.path.join(SCRIPTS, script), *args],
                           capture_output=True, text=True)
@@ -250,8 +295,20 @@ def run(script, *args):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--go-results", action="append", default=[])
+    parser.add_argument("--generated", choices=("pending", "strict"), default="pending",
+                        help="pending (default): the files the regenerate bot owns are regenerated and reported, "
+                             "never a failure, and put back at the end; strict: a stale one fails")
     args = parser.parse_args()
+    saved = snapshot(generated_files.owned_paths()) if args.generated == "pending" else {}
+    try:
+        return check(args)
+    finally:
+        restore(saved)
+
+
+def check(args):
     failures = []
+    pending = []
 
     # Every case file loads through the one strict loader and matches conformance/registry/schema/case.schema.json.
     cases = subprocess.run(["go", "run", "./test/registry/cmd/regload", "check", "conformance/registry"],
@@ -266,10 +323,13 @@ def main():
     if verified.returncode:
         failures.append("verified numbers")
 
+    wired = snapshot([WIRING])[WIRING]
     wiring = run("wire.py", "--check")
     print(wiring.stdout.strip())
     if wiring.returncode:
         failures.append("registry wiring")
+    if wired is not None and snapshot([WIRING])[WIRING] != wired:
+        stale_report(True, args.generated, WIRING, f"python3 {SCRIPTS}/wire.py", failures, pending)
 
     # A track whose score test is gone, or a pinned version the matrix does not run, fails here.
     matrix = run("matrix_link.py", "--check")
@@ -346,8 +406,9 @@ def main():
                 failures.append(f"{script} failed")
                 continue
             if os.path.exists(backup) and not filecmp.cmp(backup, target, shallow=False):
-                print(f"{target} is stale; run python3 {SCRIPTS}/{script}" + (f" {docs_flag} {target}" if docs_flag else ""))
-                failures.append(f"{target} stale")
+                command = f"python3 {SCRIPTS}/{script}" + (f" {docs_flag} {target}" if docs_flag else "")
+                stale_report(generated_files.report_owned(script, target, docs_flag), args.generated, target, command,
+                             failures, pending)
 
     # The error registry reads sources the generators above just wrote (the proxy's error sites), so it runs after them.
     errors_args = ["--check"]
@@ -396,6 +457,10 @@ def main():
         if evidence.returncode:
             failures.append("evidence")
 
+    if pending:
+        names = sorted(set(pending))
+        print(f"generated files the regenerate bot writes after the merge ({len(names)} differ from the committed copy; "
+              "a pull request does not commit them): " + ", ".join(names))
     if failures:
         print("conformance gate FAILED: " + ", ".join(failures))
         return 1
