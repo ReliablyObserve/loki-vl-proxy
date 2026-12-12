@@ -222,3 +222,21 @@ func unquoteName(s string) string {
 	}
 	return s
 }
+
+// GuardFilterText checks a LogsQL filter received as text, not built from a parsed query (a delete task's
+// filter a peer pushed, which the receiver holds as sent): it must parse as a filter, and the reserved-field-case
+// guard is applied to it. The guarded text is returned; an error names a text that does not read as a filter,
+// before or after the guard (the guard moves a reserved-case field filter into pipes, which is no filter: a negated
+// extra_filters value of it would fail every read it rides).
+func GuardFilterText(text string) (string, error) {
+	if _, err := ParseFilter(text); err != nil {
+		return "", err
+	}
+	guarded := GuardReservedFieldCase(text)
+	if guarded != text {
+		if _, err := ParseFilter(guarded); err != nil {
+			return "", err
+		}
+	}
+	return guarded, nil
+}

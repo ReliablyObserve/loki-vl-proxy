@@ -209,6 +209,8 @@ func (p *Proxy) handleVolumeRange(w http.ResponseWriter, r *http.Request) {
 }
 
 func (p *Proxy) serveVolume(w http.ResponseWriter, r *http.Request, endpoint string, rangeQuery bool) {
+	// Loki answers this route without its delete requests (delete_tombstones.go).
+	r = r.WithContext(withDeleteUnfilteredRoute(r.Context()))
 	start := time.Now()
 	if p.handleMultiTenantFanout(w, r, endpoint) {
 		return
