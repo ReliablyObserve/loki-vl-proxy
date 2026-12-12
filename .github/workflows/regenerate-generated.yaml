@@ -26,10 +26,11 @@ name: Regenerate generated files
 #                  hours: main has held stale generated files for a day. A red run
 #                  (here, or a failed publish) is the notification.
 #
-# Main's own CI (ci.yaml, push) runs the gate in pending mode: between a merge
-# and the bot pull request's merge the files are expected to differ, and this
-# workflow is the gate that holds them. The schedule catches a pull request left
-# open with no push to main.
+# Main's own CI (ci.yaml, conformance job, push) stays strict on them with a
+# "regeneration pending" state: stale files pass while this bot pull request is
+# open and younger than a day, and fail when no bot pull request holds them or it
+# is older. The schedule here catches a pull request left open with no push to
+# main.
 #
 # Tokens: the publish step uses RELEASE_PR_TOKEN (the bot account), as the
 # release metadata and daily report pull requests do: a pull request the

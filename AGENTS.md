@@ -854,8 +854,10 @@ conflicted whenever either merged.
   `--generated strict` fails on them like on any other stale file.
 - After each push to `main`, `.github/workflows/regenerate-generated.yaml` regenerates them twice (the bytes must
   match), runs the strict gate and keeps one rolling bot pull request, `bot/regenerate-generated`, with auto-merge
-  armed; it merges after the maintainer's approval like the release metadata pull request. The workflow is red when
-  that pull request has been open for more than a day.
+  armed; it merges after the maintainer's approval like the release metadata pull request. Main's CI stays strict:
+  on a push, stale owned files are "regeneration pending" while that pull request is open and younger than a day,
+  and the conformance job fails when no bot pull request holds them or it is older (the regenerate workflow is red
+  on the same age).
 - The generated files a pull request's own tests read stay committed and strict (`generated_files.STRICT`: the
   proxy's error sites, the VictoriaLogs surface, the AST links, the compatibility matrix and its link), and so does
   every file a generator outside the gate writes (`error_registry.py`, the daily report's verified numbers).

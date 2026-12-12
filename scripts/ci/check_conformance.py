@@ -61,8 +61,11 @@ after the generators reads fresh data, reports the stale ones without failing, a
 when it ends. --generated strict (the regenerate workflow, or a check by hand) fails on them like on every other
 generated file. The generated files a pull request's own tests read (generated_files.STRICT) fail in both modes.
 
+On a push to main, ci.yaml writes the pending list (--pending-out) and regenerate_generated.py pending fails the run
+when it is not empty and no bot pull request holds it, or the bot pull request is older than a day.
+
 Usage:
-  python3 scripts/ci/check_conformance.py [--generated pending|strict] [--go-results unit.json ...]
+  python3 scripts/ci/check_conformance.py [--generated pending|strict] [--pending-out FILE] [--go-results unit.json ...]
 """
 import argparse
 import filecmp
@@ -251,6 +254,7 @@ def profile_drift_problems(path=PROFILE_DRIFT, base_text=None):
 
 
 WIRING = "conformance/registry/generated/wiring.json"
+MATRIX_OUTPUTS = ("conformance/reports/compatibility-matrix.md", "conformance/registry/generated/matrix-link.json")
 
 
 def snapshot(paths):
@@ -298,6 +302,9 @@ def main():
     parser.add_argument("--generated", choices=("pending", "strict"), default="pending",
                         help="pending (default): the files the regenerate bot owns are regenerated and reported, "
                              "never a failure, and put back at the end; strict: a stale one fails")
+    parser.add_argument("--pending-out", metavar="FILE",
+                        help="write the owned files that differ from the committed copy here, one per line (main's CI "
+                             "hands them to regenerate_generated.py pending)")
     args = parser.parse_args()
     saved = snapshot(generated_files.owned_paths()) if args.generated == "pending" else {}
     try:
@@ -331,11 +338,17 @@ def check(args):
     if wired is not None and snapshot([WIRING])[WIRING] != wired:
         stale_report(True, args.generated, WIRING, f"python3 {SCRIPTS}/wire.py", failures, pending)
 
-    # A track whose score test is gone, or a pinned version the matrix does not run, fails here.
+    # A track whose score test is gone, or a pinned version the matrix does not run, fails here. The check also
+    # rewrites the report and its JSON, so they are compared here: the REPORTS loop below would read fresh copies.
+    matrix_files = snapshot(MATRIX_OUTPUTS)
     matrix = run("matrix_link.py", "--check")
     print(matrix.stdout.strip())
     if matrix.returncode:
         failures.append("compatibility matrix link")
+    for path, before in matrix_files.items():
+        if before is not None and snapshot([path])[path] != before:
+            stale_report(generated_files.is_owned(path), args.generated, path, f"python3 {SCRIPTS}/matrix_link.py",
+                         failures, pending)
 
     performance = run("perf_evidence.py", "--check")
     print(performance.stdout.strip())
@@ -457,6 +470,9 @@ def check(args):
         if evidence.returncode:
             failures.append("evidence")
 
+    if args.pending_out:
+        with open(args.pending_out, "w", encoding="utf-8") as handle:
+            handle.write("".join(name + "\n" for name in sorted(set(pending))))
     if pending:
         names = sorted(set(pending))
         print(f"generated files the regenerate bot writes after the merge ({len(names)} differ from the committed copy; "

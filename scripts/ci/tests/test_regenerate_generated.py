@@ -73,6 +73,31 @@ class PendingTest(unittest.TestCase):
     def test_no_pull_request_is_never_overdue(self):
         self.assertEqual(rg.overdue([], self.NOW, 24), [])
 
+    def test_main_in_step_passes_without_a_pull_request(self):
+        self.assertTrue(rg.pending_state([], [], self.NOW, 24)[0])
+
+    def test_stale_files_held_by_a_young_bot_pull_request_are_pending(self):
+        ok, message = rg.pending_state([CENSUS], [{"number": 7, "createdAt": "2026-12-12T08:00:00Z"}], self.NOW, 24)
+        self.assertTrue(ok)
+        self.assertIn("regeneration pending: #7", message)
+
+    def test_stale_files_without_a_bot_pull_request_fail(self):
+        ok, message = rg.pending_state([CENSUS], [], self.NOW, 24)
+        self.assertFalse(ok)
+        self.assertIn("no bot/regenerate-generated pull request is open", message)
+
+    def test_stale_files_held_for_more_than_a_day_fail(self):
+        ok, message = rg.pending_state([CENSUS], [{"number": 7, "createdAt": "2026-12-11T08:00:00Z"}], self.NOW, 24)
+        self.assertFalse(ok)
+        self.assertIn("more than 24 hours", message)
+
+    def test_the_cli_asks_nothing_when_main_is_in_step(self):
+        with tempfile.TemporaryDirectory() as directory:
+            listing = Path(directory) / "pending.txt"
+            listing.write_text("")
+            # No GH_TOKEN and no gh: an empty list never calls GitHub.
+            self.assertEqual(quiet(rg.main, ["pending", "--pending-files", str(listing)]), 0)
+
 
 class PublishTest(MetadataCase):
     SLUG = "owner/repo"

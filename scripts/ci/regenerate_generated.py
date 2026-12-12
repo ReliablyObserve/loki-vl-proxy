@@ -17,7 +17,10 @@ every push to main and on a schedule:
                   requests. Without changes: the open bot pull request is closed and its branch deleted (main is in
                   step, and the 24-hour clock below starts again).
   pending         fail when the open bot pull request is older than --max-age-hours (24): main has then held stale
-                  generated files for a day. A red run is the notification.
+                  generated files for a day. A red run is the notification. With --pending-files (main's CI: the
+                  owned files its conformance gate found stale, check_conformance.py --pending-out), the state is
+                  "regeneration pending" while a bot pull request younger than a day is open, and the run fails
+                  when files are stale and no bot pull request is open.
 
 publish and pending need GITHUB_REPOSITORY and GH_TOKEN (publish: the bot token, RELEASE_PR_TOKEN; a pull request
 the workflow token opens starts no workflows). --dry-run prints what publish would do and calls nothing.
@@ -178,6 +181,22 @@ def parse_time(text):
     return dt.datetime.fromisoformat(text.replace("Z", "+00:00"))
 
 
+def pending_state(stale, prs, now, max_age_hours):
+    """(ok, message) for main's generated files: in step, regeneration pending, or stale and failing."""
+    if not stale:
+        return True, "the generated files the regenerate bot owns are in step with their generators"
+    late = overdue(prs, now, max_age_hours)
+    if late:
+        pr = late[0]
+        return False, (f"#{pr['number']} has held the regenerated files since {pr['createdAt']}, more than "
+                       f"{max_age_hours:g} hours: approve and merge it (main's generated files are stale until then)")
+    if not prs:
+        return False, (f"{len(stale)} generated file(s) are stale on main and no {gf.BOT_BRANCH} pull request is open: "
+                       "see the last run of .github/workflows/regenerate-generated.yaml (" + ", ".join(stale) + ")")
+    return True, (f"regeneration pending: #{prs[0]['number']} holds {len(stale)} generated file(s) "
+                  "(" + ", ".join(stale) + ")")
+
+
 def overdue(prs, now, max_age_hours):
     """The open bot pull requests older than max_age_hours at `now`."""
     limit = dt.timedelta(hours=max_age_hours)
@@ -203,6 +222,8 @@ def main(argv=None):
     p = sub.add_parser("pending")
     p.add_argument("--max-age-hours", type=float, default=24.0)
     p.add_argument("--now", default="", help="ISO time (tests); default: now")
+    p.add_argument("--pending-files", metavar="FILE",
+                   help="the owned files main's conformance gate found stale (check_conformance.py --pending-out)")
     args = parser.parse_args(argv)
 
     if args.command == "regenerate":
@@ -235,6 +256,12 @@ def main(argv=None):
         return 0
 
     now = parse_time(args.now) if args.now else dt.datetime.now(dt.timezone.utc)
+    if args.pending_files:
+        stale = [line.strip() for line in Path(args.pending_files).read_text(encoding="utf-8").splitlines()
+                 if line.strip()]
+        ok, message = pending_state(stale, open_bot_prs(slug, token) if stale else [], now, args.max_age_hours)
+        print(message if ok else f"::error::{message}")
+        return 0 if ok else 1
     late = overdue(open_bot_prs(slug, token), now, args.max_age_hours)
     for pr in late:
         print(f"::error::#{pr['number']} has held the regenerated files since {pr['createdAt']}, more than "

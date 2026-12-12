@@ -1037,6 +1037,10 @@ jobs:
 
   conformance:
     name: conformance
+    permissions:
+      contents: read
+      # The push to main reads the open regenerate bot pull request (the generated-files step).
+      pull-requests: read
     # Downstream of `test`: its unit results feed the evidence check, so this job
     # does not run the unit tests again (only the few that differ under -race). Like every job that needs `test` it is
     # skipped when `test` fails or is skipped.
@@ -1078,10 +1082,24 @@ jobs:
           # A failed/partial collector must never publish the checked-in snapshot.
           rm -f conformance/registry/generated/evidence.json
           # --generated pending: the files the regenerate bot owns (scripts/ci/generated_files.py) are regenerated
-          # here for every check that reads them, and a stale committed copy is reported, not failed: pull requests
-          # do not commit them, and on main they are stale between a merge and the bot pull request's merge
-          # (.github/workflows/regenerate-generated.yaml holds main to them, strictly).
-          python3 scripts/ci/check_conformance.py --generated pending --go-results unit-results/unit-results.json --go-results unit-results/race-sensitive.json
+          # here for every check that reads them, and a stale committed copy is listed, not failed: pull requests
+          # do not commit them, and on main they are stale between a merge and the bot pull request's merge (the
+          # next step holds main to them).
+          python3 scripts/ci/check_conformance.py --generated pending --pending-out "$RUNNER_TEMP/generated-pending.txt" \
+            --go-results unit-results/unit-results.json --go-results unit-results/race-sensitive.json
+
+      # Main stays strict on the generated files the regenerate bot owns: stale ones are "regeneration pending"
+      # while the bot pull request (.github/workflows/regenerate-generated.yaml) is open and younger than a day, and
+      # fail the run when no bot pull request holds them or it is older than that. The workflow token reads the
+      # pull request list only.
+      - name: Generated files on main (regeneration pending or stale)
+        if: ${{ !cancelled() && github.event_name == 'push' && steps.conformance_gate.outcome != 'skipped' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          touch "$RUNNER_TEMP/generated-pending.txt"
+          python3 scripts/ci/regenerate_generated.py pending --max-age-hours 24 \
+            --pending-files "$RUNNER_TEMP/generated-pending.txt"
 
       # The merged tree's plan coverage only moves toward the plan: the loki_metric_differential
       # section of conformance/registry/query-plan.json against the base commit's. It runs after the

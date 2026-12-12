@@ -239,6 +239,14 @@ class GatePendingModeTest(unittest.TestCase):
                 gate.stale_report(False, mode, "conformance/registry/generated/proxy/errors.json", "x", failures, pending)
             self.assertEqual(len(failures), 1, mode)
 
+    def test_the_matrix_outputs_its_check_rewrites_are_compared(self):
+        # matrix_link.py --check rewrites both before the REPORTS loop takes its backups.
+        gate = load_gate()
+        self.assertEqual(set(gate.MATRIX_OUTPUTS), {"conformance/reports/compatibility-matrix.md",
+                                                    "conformance/registry/generated/matrix-link.json"})
+        for path in gate.MATRIX_OUTPUTS:
+            self.assertIn(path, gf.STRICT)
+
     def test_the_pending_run_puts_the_committed_copies_back(self):
         gate = load_gate()
         with tempfile.TemporaryDirectory() as directory:
