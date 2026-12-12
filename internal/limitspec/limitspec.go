@@ -59,6 +59,10 @@ const (
 	// error; both are durations in nanoseconds.
 	InventoryCountBudget
 	InventoryCountSlowFor
+	// DeleteTasksPerTenant bounds the running VictoriaLogs delete tasks of one tenant a delete request through the
+	// proxy may add to (-max-delete-tasks-per-tenant): every read of the tenant's rows carries one extra_filters value
+	// per task while it runs (delete tombstones). Tasks VictoriaLogs lists are held whatever their number.
+	DeleteTasksPerTenant
 
 	// Count is the number of IDs, None included.
 	Count
@@ -83,6 +87,7 @@ const (
 	UnitSteps
 	// UnitDuration is a time.Duration in nanoseconds.
 	UnitDuration
+	UnitTasks
 )
 
 // Outcome is how the proxy answered a request that reached a bound.
@@ -121,6 +126,7 @@ var specs = [Count]struct {
 	TemplateRegexpWork:     {"template_regexp_max_work", UnitSteps},
 	InventoryCountBudget:   {"inventory_count_budget", UnitDuration},
 	InventoryCountSlowFor:  {"inventory_count_slow_for", UnitDuration},
+	DeleteTasksPerTenant:   {"max_delete_tasks_per_tenant", UnitTasks},
 }
 
 // Name is the bound's metric label and, for a bound settable per tenant, its -tenant-limits key.

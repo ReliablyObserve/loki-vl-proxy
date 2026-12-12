@@ -446,6 +446,9 @@ func metadataListPayloadEmpty(body []byte) bool {
 // The answer is the union of every match[] (and match) selector; see
 // series_union.go.
 func (p *Proxy) handleSeries(w http.ResponseWriter, r *http.Request) {
+	// Loki answers this route from its index and the ingesters' label sets, without its delete requests; its stream
+	// listing reads /select/logsql/query, which would carry the tombstones unmarked (delete_tombstones.go).
+	r = r.WithContext(withDeleteUnfilteredRoute(r.Context()))
 	start := time.Now()
 	if p.handleMultiTenantFanout(w, r, "series") {
 		return
@@ -512,6 +515,8 @@ func (p *Proxy) handleSeries(w http.ResponseWriter, r *http.Request) {
 // Loki: GET /loki/api/v1/index/stats?query={...}&start=...&end=...
 // Response: {"streams":N, "chunks":N, "entries":N, "bytes":N}
 func (p *Proxy) handleIndexStats(w http.ResponseWriter, r *http.Request) {
+	// Loki answers this route without its delete requests (delete_tombstones.go).
+	r = r.WithContext(withDeleteUnfilteredRoute(r.Context()))
 	start := time.Now()
 	if p.handleMultiTenantFanout(w, r, "index_stats") {
 		return
@@ -743,6 +748,8 @@ func detectedFieldsPayload(fields []map[string]interface{}) map[string]interface
 
 // handleDetectedFields returns detected field names.
 func (p *Proxy) handleDetectedFields(w http.ResponseWriter, r *http.Request) {
+	// Loki reads this route through its log select, so its delete requests filter every line (delete_tombstones.go).
+	r = r.WithContext(withDeleteFilteredListings(r.Context()))
 	start := time.Now()
 	if p.handleMultiTenantFanout(w, r, "detected_fields") {
 		return
@@ -898,6 +905,8 @@ func (p *Proxy) writeDetectedFieldsPartial(w http.ResponseWriter, ctx context.Co
 // Loki: GET /loki/api/v1/detected_field/{name}/values?query=...
 // Response: {"values":["debug","info","warn","error"],"limit":1000}
 func (p *Proxy) handleDetectedFieldValues(w http.ResponseWriter, r *http.Request) {
+	// Loki reads this route through its log select, so its delete requests filter every line (delete_tombstones.go).
+	r = r.WithContext(withDeleteFilteredListings(r.Context()))
 	start := time.Now()
 	if p.handleMultiTenantFanout(w, r, "detected_field_values") {
 		return
