@@ -148,6 +148,32 @@ def owned_edits(paths, read_pair):
     return edits
 
 
+def committed_copy_problems(path, section, committed, regenerated):
+    """Problems of a committed generated file or section against what its generator writes now.
+
+    For the tests that hold a committed copy to its generator. A file or section the regenerate bot owns is not
+    committed by pull requests, so it may lag: only the generator's output is checked (the markers stay one pair,
+    and nothing outside the section moves). Anything else must equal the generator's output.
+    """
+    owned = section in sections(path) if section is not None else sections(path) == [None]
+    if not owned:
+        return [] if regenerated == committed else [f"{path} is stale"]
+    if section is None:
+        return []
+    problems = []
+    start, end = f"<!-- {section}:start -->", f"<!-- {section}:end -->"
+    for text, name in ((committed, "committed"), (regenerated, "regenerated")):
+        if text.count(start) != 1 or text.count(end) != 1:
+            problems.append(f"{path}: the {name} text does not hold one pair of {section} markers")
+    if problems:
+        return problems
+    before = committed[:committed.index(start)], committed[committed.index(end):]
+    after = regenerated[:regenerated.index(start)], regenerated[regenerated.index(end):]
+    if before != after:
+        problems.append(f"{path}: regenerating the {section} section changed text outside its markers")
+    return problems
+
+
 def report_owned(script, target, flag):
     """True when a check_conformance.REPORTS entry writes an owned file or section."""
     names = sections(target)
