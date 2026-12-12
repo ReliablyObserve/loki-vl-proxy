@@ -580,9 +580,12 @@ func (p *Proxy) sanitizeUpstreamError(err error) error {
 	return err
 }
 
+// errBreakerOpen is the error of a VictoriaLogs call the circuit breaker refused.
+var errBreakerOpen = errors.New("circuit breaker open — backend unavailable")
+
 func (p *Proxy) vlGet(ctx context.Context, path string, params url.Values) (*http.Response, error) {
 	if !p.breaker.Allow() {
-		return nil, fmt.Errorf("circuit breaker open — backend unavailable")
+		return nil, errBreakerOpen
 	}
 	return p.vlGetInner(ctx, path, params)
 }
@@ -776,7 +779,7 @@ func (p *Proxy) vlPostInner(ctx context.Context, path string, params url.Values)
 
 func (p *Proxy) vlPost(ctx context.Context, path string, params url.Values) (*http.Response, error) {
 	if !p.breaker.Allow() {
-		return nil, fmt.Errorf("circuit breaker open — backend unavailable")
+		return nil, errBreakerOpen
 	}
 	return p.vlPostInner(ctx, path, params)
 }
@@ -802,7 +805,7 @@ func (p *Proxy) vlGetCoalescedWithStatus(ctx context.Context, key, path string, 
 		return p.vlGetInner(callCtx, path, params)
 	})
 	if errors.Is(err, mw.ErrGuardRejected) {
-		return 0, nil, fmt.Errorf("circuit breaker open — backend unavailable")
+		return 0, nil, errBreakerOpen
 	}
 	if err != nil {
 		return 0, nil, err
@@ -824,7 +827,7 @@ func (p *Proxy) vlPostCoalesced(ctx context.Context, key, path string, params ur
 		return p.vlPostInner(callCtx, path, params)
 	})
 	if errors.Is(err, mw.ErrGuardRejected) {
-		return 0, nil, fmt.Errorf("circuit breaker open — backend unavailable")
+		return 0, nil, errBreakerOpen
 	}
 	if err != nil {
 		return 0, nil, err

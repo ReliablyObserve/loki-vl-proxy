@@ -20,6 +20,11 @@ why: |
   over the hour (owner decision 2026-12-08): run to its end, the inventory's
   pieces were up to 16 calls on a cold replica, charged to the request that
   started the refresh.
+  A failed refresh says why (issue #2071): the log line carries a reason and
+  operation="stream_label_names_refresh_error" counts it by outcome
+  (admission_queue_full, admission_wait, breaker_open, timeout, canceled,
+  backend_status, transport, other), so a capacity limit of the proxy is told
+  apart from a VictoriaLogs timeout or error.
 request:
   scope: internal
   entry: (*Proxy).refreshStreamLabelNames
@@ -35,4 +40,9 @@ compare:
     translation holds __lxsv_level), no call is abandoned, no upstream 499 or
     504 and no refresh_error is recorded. Every refresh sends exactly one
     stream_field_names call and no other call, whatever the label inventory
-    holds.
+    holds. A failed refresh counts refresh_error and one reason
+    (TestStreamLabelRefresh_FailureNamesItsReason: an error status is
+    backend_status, a call past the timeout is timeout;
+    TestStreamLabelNamesRefreshReason names every reason;
+    TestAdmissionWaitKeepsTheContextError: a wait for a slot keeps the
+    context's error and its text).

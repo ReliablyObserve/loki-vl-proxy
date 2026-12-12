@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- A failed refresh of the stream label names now says why: its log line carries `reason`, and `loki_vl_proxy_internal_operation_total{operation="stream_label_names_refresh_error"}` counts it by outcome: `admission_queue_full` or `admission_wait` (the heavy-query or metadata-scan cap held it back), `breaker_open`, `timeout`, `canceled`, `backend_status` (VictoriaLogs answered an error), `transport` or `other`. `operation="stream_label_names",outcome="refresh_error"` counts as before (issue #2071).
+
 ### Fixed
 
 - A vector aggregation by labels over a range function whose answer passes `-backend-max-buffered-response-bytes` now streams that answer at the requested step, as Loki answers it. Examples: `max by (route) (min_over_time({app="samples"} | logfmt | unwrap v [1m]))`, the same with `count`, `min` or `avg`, and the sums folded from time chunks. Over 3 hours at a 1 s step on 250 parsed routes, the folded answer (about 85 MB) used to be read back whole, refused at the bound, and read again at a 2 s step: a 200 with 1,350,000 of Loki's 2,700,000 points (issue #2131). Now one read answers all 2,700,000 points, with no step adjustment or warning. The series limit is decided before the first byte, as before: Loki's error for an API client. An answer that other code reads back stays buffered, also as before: Logs Drilldown's series cap and chart cut, `label_replace`, binary operands, multi-tenant merges. Like every streamed answer, it is not kept in the response cache, so a repeat of such a request reads VictoriaLogs again.
