@@ -336,7 +336,6 @@ as slower above or in the registry table. Re-measure them before acting on them.
 | `semantics/template-function-parsers-and-unwrap` | — | not measured | | | | not locked |
 | `semantics/translator-writes-unpack-as-unpack-json` | 9 × 4 ranges | 23 same | worst 0.04s / 0.01s (24h) | 0.02s † / 0.01s | same | not locked |
 | `semantics/two-parsers-keep-one` | 4 × 3 ranges | 12 same | worst 2.68s / 0.01s (24h) | 1.03s / 0.03s | same; 5 slower than Loki cold | not locked |
-| `semantics/underscore-label-filter-on-stored-dotted-field` | — | not measured | | | | not locked |
 | `semantics/ungrouped-mixed-parser-sum-filter` | 2 × 3 ranges | 6 same | worst 0.20s / 0.09s (24h) | 0.24s † / 0.01s | same | not locked; exception |
 | `semantics/ungrouped-sum-skips-parsers` | 4 × 4 ranges | 10 same | worst 0.00s / 0.00s (24h) | 0.57s / 0.01s | same | not locked |
 | `semantics/ungrouped-sum-skips-unpack` | 8 × 4 ranges | 20 same | worst 0.04s / 0.01s (24h) | 0.56s / 0.02s | same | not locked |
