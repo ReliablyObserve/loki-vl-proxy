@@ -71,7 +71,7 @@ The owner's rule (2026-10-28): at most 2× Loki in the worst case; close to Loki
 for most queries. Each registry item an A/B shape covers carries a `perf:` block (`max_ratio` 2.0, the
 hard bound; `target_ratio` 1.0); a locked item's rows above their bound are a regression on the daily
 run and in perf-smoke, and a row between 1× and 2× needs an `effort_exception` on an item that covers it.
-30 of 152 items are locked; 7 carry an effort exception.
+31 of 153 items are locked; 7 carry an effort exception.
 
 Rows compared: both sides answered 200 and, on cold, Loki's results cache did not answer (the
 definitions of `bench/ab/over2x.py`). Unlike the summary above, warm is counted for every run as
@@ -86,10 +86,10 @@ A row is green below Loki or within the noise of it (below + close); the target 
 
 | Profile | Mode | Rows compared | Below Loki | Close to Loki | 1–2× | Above 2× | Locked rows | Green (below + close) | 95% green | Worst case ≤ 2× |
 |---|---|---|---|---|---|---|---|---|---|---|
-| aligned | cold | 26 | 17 (65.4%) | 3 | 0 | 6 | 149 | 20 (76.9%) | **no** | **no** |
-| aligned | warm | 40 | 1 (2.5%) | 30 | 0 | 9 | 279 | 31 (77.5%) | **no** | **no** |
-| loki-defaults | cold | 688 | 402 (58.4%) | 262 | 16 | 8 | 149 | 664 (96.5%) | yes | **no** |
-| loki-defaults | warm | 922 | 157 (17.0%) | 755 | 4 | 6 | 279 | 912 (98.9%) | yes | **no** |
+| aligned | cold | 26 | 17 (65.4%) | 3 | 0 | 6 | 152 | 20 (76.9%) | **no** | **no** |
+| aligned | warm | 40 | 1 (2.5%) | 30 | 0 | 9 | 282 | 31 (77.5%) | **no** | **no** |
+| loki-defaults | cold | 688 | 402 (58.4%) | 262 | 16 | 8 | 152 | 664 (96.5%) | yes | **no** |
+| loki-defaults | warm | 922 | 157 (17.0%) | 755 | 4 | 6 | 282 | 912 (98.9%) | yes | **no** |
 
 ### Between 1× and 2× Loki
 
@@ -271,6 +271,7 @@ as slower above or in the registry table. Re-measure them before acting on them.
 | `semantics/aggregation-over-binary-dropped` | 5 × 5 ranges | 11 same | worst 4.05s / 0.20s (24h-20s) | 42.00s / 0.15s | differs | not locked |
 | `semantics/binary-operand-literals-reprint` | 1 × 3 ranges | 3 same | worst 0.62s / 0.02s (24h) | 1.23s / 0.01s | same | not locked |
 | `semantics/bounded-raw-row-evaluator` | 1 × 4 ranges | 4 same | worst 0.41s / 0.01s (24h) | 0.71s † / 0.01s | same | not locked |
+| `semantics/delete-hides-rows-at-once` | 2 × 4 ranges | 8 same | worst 0.45s / 0.03s (24h) | 4.76s / 0.02s | same | locked 2026-12-12 |
 | `semantics/detected-fields-empty-answer` | 2 × 3 ranges | 6 same | worst 0.10s / 0.00s (24h) | 0.06s † / 0.01s | differs | not locked |
 | `semantics/detected-fields-no-logfmt-token-fields` | 1 × 3 ranges | 3 same | worst 0.05s / 0.00s (24h) | 0.35s † / 0.13s | differs | not locked |
 | `semantics/detected-level-filter-before-parser-pushdown` | 3 × 3 ranges | 9 same | worst 0.46s / 0.01s (24h) | 3.56s / 0.03s | same | not locked |

@@ -2,14 +2,17 @@ package proxy
 
 import (
 	"context"
+	"errors"
 	"math"
 	"net/http"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
 	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translate"
 	fj "github.com/valyala/fastjson"
 )
@@ -92,16 +95,21 @@ const (
 	maxBucketStats      = "row_max(" + translate.UnwrapValueAlias + ", " + unwrapNumberText + ") as " + rowBucketInner
 	extremeBucketUnpack = rowBucketFields + unwrapNumberText + ")"
 	extremeBucketValue  = "max(" + unwrapNumberText + ") as c"
+	// firstTextBucketStats and lastTextBucketStats pick the earliest and the latest row of a bucket with the text the
+	// gate kept of its value, read like min's and max's (extremeBucketUnpack): first and last over time of an
+	// unwrapped label without a conversion read the text as Loki parses it, not VictoriaLogs' converted value.
+	firstTextBucketStats = "row_min(_time, " + unwrapNumberText + ") as " + rowBucketInner
+	lastTextBucketStats  = "row_max(_time, " + unwrapNumberText + ") as " + rowBucketInner
 )
 
 // rowBucketPick is what follows statsAggFunc in a bucket query: for first and last, the pick of the row's value
-// grouped like the stats (by is the stats pipe up to its function, " | stats by (...) "); for min and max over a
-// gate that keeps the text, the pick of the row's text; nothing otherwise.
+// grouped like the stats (by is the stats pipe up to its function, " | stats by (...) "); for min, max, first and
+// last over a gate that keeps the text, the pick of the row's text; nothing otherwise.
 func rowBucketPick(statsAggFunc, by string) string {
 	switch statsAggFunc {
 	case firstBucketStats, lastBucketStats:
 		return " " + rowBucketUnpack + by + rowBucketValue
-	case minBucketStats, maxBucketStats:
+	case minBucketStats, maxBucketStats, firstTextBucketStats, lastTextBucketStats:
 		return " " + extremeBucketUnpack + by + extremeBucketValue
 	}
 	return ""
@@ -125,6 +133,69 @@ func extremePickRead(ctx context.Context) bool {
 	return on
 }
 
+// textPickReadKey marks a stats read whose answer values are the text of a picked value (unwrapTextQuery).
+type textPickReadKey struct{}
+
+// withTextPickRead is ctx marked for a stats read that answers the picked values' text, and for the extreme pick of
+// bucket (withExtremePickRead).
+func withTextPickRead(ctx context.Context, bucket string) context.Context {
+	return withExtremePickRead(context.WithValue(ctx, textPickReadKey{}, true), bucket)
+}
+
+// respellTextPickValues is body, a stats_query or stats_query_range answer, with every value written as Loki writes
+// the number it parses from the text, when ctx reads picked values' text (withTextPickRead); body otherwise.
+func respellTextPickValues(ctx context.Context, body []byte) []byte {
+	if on, _ := ctx.Value(textPickReadKey{}).(bool); !on {
+		return body
+	}
+	return respellStatsValues(body)
+}
+
+// respellStatsValues writes every value of a stats answer (data.result[].value and .values) that holds the text of a
+// number as Loki writes that number: parsed with strconv.ParseFloat, 0 added (Loki reads an unwrapped "-0" as +0),
+// and written with strconv.FormatFloat(v, 'f', -1, 64), which writes +Inf, -Inf and NaN as Loki does. The text a
+// line holds may be spelled otherwise (5.0, 1e3, +5, .5, 0x1p-2, INF); VictoriaLogs' math wrote it this way. A text
+// that is no number stays as it is. body is returned as it is when no value changes or it does not parse.
+func respellStatsValues(body []byte) []byte {
+	var parser fj.Parser
+	v, err := parser.ParseBytes(body)
+	if err != nil {
+		return body
+	}
+	var arena fj.Arena
+	changed := false
+	respell := func(point *fj.Value) {
+		pair, err := point.Array()
+		if err != nil || len(pair) != 2 {
+			return
+		}
+		text := pair[1].GetStringBytes()
+		if text == nil {
+			return
+		}
+		f, err := strconv.ParseFloat(string(text), 64)
+		if err != nil && !errors.Is(err, strconv.ErrRange) {
+			return
+		}
+		if spelled := strconv.FormatFloat(f+0, 'f', -1, 64); spelled != string(text) {
+			point.SetArrayItem(1, arena.NewString(spelled))
+			changed = true
+		}
+	}
+	for _, item := range v.GetArray("data", "result") {
+		if point := item.Get("value"); point != nil {
+			respell(point)
+		}
+		for _, point := range item.GetArray("values") {
+			respell(point)
+		}
+	}
+	if !changed {
+		return body
+	}
+	return v.MarshalTo(nil)
+}
+
 // extremeBucketNumber is statsAggFunc with the text pick of min and max as the min() or max() of the converted
 // value: the stats a read that folds the series computes in VictoriaLogs (series_fold_read.go), whose values the
 // fold aggregates there.
@@ -138,11 +209,132 @@ func extremeBucketNumber(statsAggFunc string) string {
 	return statsAggFunc
 }
 
+// pipesText is the text of pipes after a query: each written with a space before it.
+func pipesText(pipes ...logsql.Pipe) string {
+	var b strings.Builder
+	for _, p := range pipes {
+		b.WriteByte(' ')
+		b.WriteString(p.String())
+	}
+	return b.String()
+}
+
+// groupKeys are the stats groups of the fields by.
+func groupKeys(by []string) []logsql.GroupKey {
+	keys := make([]logsql.GroupKey, len(by))
+	for i, f := range by {
+		keys[i] = logsql.GroupKey{Field: f}
+	}
+	return keys
+}
+
+// oneStats is the stats pipe of one function grouped by keys, named alias ("" keeps the function's own name).
+func oneStats(keys []logsql.GroupKey, fn logsql.StatsFunc, alias string) logsql.PipeStats {
+	return logsql.PipeStats{By: keys, Funcs: []logsql.StatsFuncAlias{{Func: fn, Alias: alias}}}
+}
+
+// pickedText keeps the rows whose pick holds a text: stats that group by nothing answer one row over no rows, with
+// nothing picked, and the stats after them would count it (withEmptyInputGuard), where Loki answers no sample.
+var pickedText = logsql.PipeFilter{Expr: logsql.FieldFilter{Field: unwrapNumberText, Op: logsql.FieldOpAny}}
+
+// rowTextPick are the stats grouped by keys that keep, per group, the row row picks (row_min or row_max by the value
+// or by _time) with its value and its text, the unpack of both, and the rows that picked one.
+func rowTextPick(keys []logsql.GroupKey, row logsql.StatsFunc) []logsql.Pipe {
+	v, n := translate.UnwrapValueAlias, unwrapNumberText
+	return []logsql.Pipe{oneStats(keys, row, rowBucketInner), logsql.PipeUnpackJSON{From: rowBucketInner, Fields: []string{v, n}}, pickedText}
+}
+
+// rowPickOf is the row function of a range function (min, max, first, last over time) that keeps its row with the
+// value and the text, and the stats function the lowering writes for it.
+func rowPickOf(fn string) (pick, lowered logsql.StatsFunc, ok bool) {
+	v, n := translate.UnwrapValueAlias, unwrapNumberText
+	fields := []string{v, n}
+	switch fn {
+	case "min":
+		return logsql.RowMin{By: v, Fields: fields}, logsql.Min{Field: v}, true
+	case "max":
+		return logsql.RowMax{By: v, Fields: fields}, logsql.Max{Field: v}, true
+	case "first":
+		return logsql.RowMin{By: "_time", Fields: fields}, logsql.RowMin{By: "_time", Fields: []string{v}}, true
+	case "last":
+		return logsql.RowMax{By: "_time", Fields: fields}, logsql.RowMax{By: "_time", Fields: []string{v}}, true
+	}
+	return nil, nil, false
+}
+
+// rowFuncOf is the range function a decoded stats function stands for: row_min and row_max by _time are first and
+// last over time.
+func rowFuncOf(spec statsCompatSpec) string {
+	switch spec.Func {
+	case "row_min":
+		return "first"
+	case "row_max":
+		return "last"
+	}
+	return spec.Func
+}
+
+// unwrapTextPickOff reads VictoriaLogs' converted value of first and last over time on every route, and of min and
+// max off the bucket route, as before the text pick (tests compare the two).
+var unwrapTextPickOff bool
+
+// unwrapTextQuery is the stats of a query (base, then stats, the text after the decoded base) of min, max, first or
+// last over time of an unwrapped label whose gate keeps the value's text, written as the pick of the row's text, and
+// the bucket stats a read that picked min's or max's text with one stats pipe holds (minBucketStats or
+// maxBucketStats, for withExtremePickRead; "" otherwise); ok is false for any other query, which keeps its text. The
+// stats a range up to the step or an instant query sends are, as the lowering writes them (lower/unwrap.go):
+//
+//   - min or max over time: the function of the value per group (`min(__lvp_v)`); now the row of each group's
+//     extreme with its text, and the text per group, as the bucket route reads a bucket (minBucketStats);
+//   - first or last over time: the earliest (latest) row per group, its value unpacked and read again, and that
+//     value per group; now the row with its text, and the text per group.
+//
+// A min or max over the series of either (the series' values read again as numbers, then the outer stats) keeps its
+// text: carrying each series' text through a second row pick costs VictoriaLogs 7-15% more time, so those forms keep
+// VictoriaLogs' converted value (semantics/min-max-over-time-loki-digits, issue #2132).
+//
+// VictoriaLogs' value reads the text through its math parse, one unit in the last place off on some values of 17
+// significant digits, and a math pipe after the stats parses it again; Loki parses the text (lower.MetricRoute
+// ExtremeText). The proxy writes the text again as Loki writes the value it parses (respellStatsValues). Two values
+// VictoriaLogs' parse cannot tell apart are one value to an extreme's pick, as on the bucket route. The texts are
+// compared with the ones built here from the decoded stats, so a query the lowering wrote otherwise keeps its text.
+func unwrapTextQuery(base, stats string, spec statsCompatSpec) (string, string, bool) {
+	if unwrapTextPickOff {
+		return "", "", false
+	}
+	fn := rowFuncOf(spec)
+	pick, lowered, ok := rowPickOf(fn)
+	if !ok {
+		return "", "", false
+	}
+	v, inner := translate.UnwrapValueAlias, rowBucketInner
+	keys := groupKeys(spec.GroupBy)
+	textValue := oneStats(keys, logsql.Max{Field: unwrapNumberText}, "c")
+	row := fn == "first" || fn == "last"
+	// A group's value as the lowering reads it: the function's (min, max), or the row's value read again.
+	var groups []logsql.Pipe
+	if row {
+		groups = []logsql.Pipe{oneStats(keys, lowered, inner), logsql.PipeUnpackJSON{From: inner, Fields: []string{v}}, logsql.PipeMath{Expr: v, Alias: inner}}
+	}
+	if !row && stats == pipesText(oneStats(keys, lowered, "")) || row && stats == pipesText(append(groups, oneStats(keys, logsql.Max{Field: inner}, ""))...) {
+		if !unwrapGateKeepsText(spec.Gate, spec.UnwrapField) {
+			return "", "", false
+		}
+		bucket := ""
+		if !row {
+			// The one stats pipe becomes two: the read that prunes the level chain keeps its witness in both.
+			bucket = unwrapBucketAggOf(fn, true)
+		}
+		return base + pipesText(append(rowTextPick(keys, pick), textValue)...), bucket, true
+	}
+	return "", "", false
+}
+
 // unwrapConvKeepsText reports an unwrap conversion whose gate keeps the value's text (unwrapGateKeepsText).
 func unwrapConvKeepsText(conv string) bool { return conv == "" }
 
 // unwrapBucketAggOf is unwrapBucketAgg for a gate that keeps the value's text (keepsText, unwrapGateKeepsText): min
-// and max pick the row of the bucket's extreme and read its text.
+// and max pick the row of the bucket's extreme, first and last its earliest and latest row, and read its text.
 func unwrapBucketAggOf(manualFunc string, keepsText bool) string {
 	if keepsText {
 		switch manualFunc {
@@ -150,6 +342,14 @@ func unwrapBucketAggOf(manualFunc string, keepsText bool) string {
 			return minBucketStats
 		case "max":
 			return maxBucketStats
+		case "first":
+			if !unwrapTextPickOff {
+				return firstTextBucketStats
+			}
+		case "last":
+			if !unwrapTextPickOff {
+				return lastTextBucketStats
+			}
 		}
 	}
 	return unwrapBucketAgg(manualFunc)

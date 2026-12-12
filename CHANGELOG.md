@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- VictoriaLogs v1.56.0 replaces v1.54.0 as the newest tested release and the pull-request CI pin: the tested versions
+  are now v1.49.0 and v1.56.0 (every v1.5x release stays supported, the floor stays v1.49.0). The compose stacks,
+  examples and benchmark pins run `victoriametrics/victoria-logs:v1.56.0`, and the VictoriaLogs parse, store and
+  clone round-trip oracle builds against v1.56.0 (from v1.56.0 a limited read runs in place with no optimized copy, so
+  the round trip adds the handler's sort and no second clone). No proxy request depends on a v1.55.0 or v1.56.0
+  feature, so answers on v1.49.0 through v1.54.x do not change. The recorded VictoriaLogs answers the oracle tests
+  replay now hold a v1.56.0 recording next to the kept v1.49.0 and v1.54.0 ones, and those tests compare v1.49.0
+  with v1.56.0; the proxy's answers equal Loki's on v1.56.0 wherever they did on v1.54.0.
+
+### Fixed
+
+- VictoriaLogs v1.55.0 and later word a refusal for memory differently: the running queries share one memory budget
+  and a pipe, `stream_context` or a row load that cannot reserve more says `not enough memory: the running queries may
+  use up to <N>MB together` instead of `since it requires more than <N>MB of memory`. The proxy now reads both texts as
+  a memory limit, so the `/patterns` row read retries with half the rows again on v1.55.0 and later (it answered the
+  failure at once there), and the error stays Loki's text on every route (vl-shared-query-memory-budget).
+
+- `min_over_time`, `max_over_time`, `first_over_time` and `last_over_time` of an unwrapped label without a conversion now answer Loki's last digits on the stats route and the bucket route of first and last. Affected were a `by` clause at a step of the range or longer (`min_over_time({...} | logfmt | unwrap v [1m]) by (pod)`), an instant query, and `first_over_time` and `last_over_time` on any window. These reads took VictoriaLogs' minimum, maximum or picked row of the value its math pipe converted, which can be one unit in the last place off for a value of 17 significant digits (`0.42857142857142855` was written `0.4285714285714286`). They now keep the picked row with the value's text, and the proxy parses that text and writes the number as Loki does (`5.0` as `5`, `-0` as `0`). A min or max over the series of these functions (`max by (pod) (min_over_time(...))`) still reads the converted values, as `sum_over_time` does. Two values that VictoriaLogs reads as the same number may still answer either text.
+
+## [2.465.0] - 2026-12-12
+
 ### Added
 
 - The rows of a running VictoriaLogs delete task are hidden from the tenant's reads at once, as Loki filters the lines of a
@@ -55,24 +78,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the rows as soon as it is ready. The e2e stacks' VictoriaLogs runs with `-delete.enable` and their ring proxies
   with the delete API on.
 
-### Changed
-
-- VictoriaLogs v1.56.0 replaces v1.54.0 as the newest tested release and the pull-request CI pin: the tested versions
-  are now v1.49.0 and v1.56.0 (every v1.5x release stays supported, the floor stays v1.49.0). The compose stacks,
-  examples and benchmark pins run `victoriametrics/victoria-logs:v1.56.0`, and the VictoriaLogs parse, store and
-  clone round-trip oracle builds against v1.56.0 (from v1.56.0 a limited read runs in place with no optimized copy, so
-  the round trip adds the handler's sort and no second clone). No proxy request depends on a v1.55.0 or v1.56.0
-  feature, so answers on v1.49.0 through v1.54.x do not change. The recorded VictoriaLogs answers the oracle tests
-  replay now hold a v1.56.0 recording next to the kept v1.49.0 and v1.54.0 ones, and those tests compare v1.49.0
-  with v1.56.0; the proxy's answers equal Loki's on v1.56.0 wherever they did on v1.54.0.
-
 ### Fixed
 
-- VictoriaLogs v1.55.0 and later word a refusal for memory differently: the running queries share one memory budget
-  and a pipe, `stream_context` or a row load that cannot reserve more says `not enough memory: the running queries may
-  use up to <N>MB together` instead of `since it requires more than <N>MB of memory`. The proxy now reads both texts as
-  a memory limit, so the `/patterns` row read retries with half the rows again on v1.55.0 and later (it answered the
-  failure at once there), and the error stays Loki's text on every route (vl-shared-query-memory-budget).
+## [2.464.0] - 2026-12-12
+
+### Fixed
 
 - A ranking, sort, stddev or stdvar over a binary operation whose range vectors carry an offset on some sides only, and
   any binary operation whose range vectors carry different offsets, answer as Loki answers instead of the proxy's 500:
