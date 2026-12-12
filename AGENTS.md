@@ -859,7 +859,7 @@ conflicted whenever either merged.
   and the conformance job fails when no bot pull request holds them or it is older (the regenerate workflow is red
   on the same age).
 - The generated files a pull request's own tests read stay committed and strict (`generated_files.STRICT`: the
-  proxy's error sites, the VictoriaLogs surface, the AST links, the compatibility matrix and its link), and so does
+  proxy's error sites, the VictoriaLogs surface, the AST links), and so does
   every file a generator outside the gate writes (`error_registry.py`, the daily report's verified numbers).
   `conformance/registry/query-plan.json` is a golden, not a generated file.
 
