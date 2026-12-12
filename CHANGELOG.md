@@ -55,6 +55,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the rows as soon as it is ready. The e2e stacks' VictoriaLogs runs with `-delete.enable` and their ring proxies
   with the delete API on.
 
+## [2.464.0] - 2026-12-12
+
 ### Fixed
 
 - A ranking, sort, stddev or stdvar over a binary operation whose range vectors carry an offset on some sides only, and
