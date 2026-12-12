@@ -14,7 +14,7 @@ file between `<!-- <section>:start -->` and `<!-- <section>:end -->`. Every
 entry is written by a generator of the conformance gate (check_conformance.py
 REPORTS) or by conformance/scripts/wire.py. The generated files the tests and
 gates of a pull request read (the proxy's error sites, the VictoriaLogs
-surface, the AST links, the compatibility matrix link) are not owned: a pull
+surface, the AST links) are not owned: a pull
 request that changes their sources still commits them, and the gate keeps
 failing when they are stale.
 
@@ -27,8 +27,10 @@ from __future__ import annotations
 # (path, section). Section None is the whole file.
 OWNED = (
     ("conformance/registry/generated/census.json", None),
+    ("conformance/registry/generated/matrix-link.json", None),
     ("conformance/registry/generated/wiring.json", None),
     ("conformance/reports/census.md", None),
+    ("conformance/reports/compatibility-matrix.md", None),
     ("conformance/reports/coverage-map.md", None),
     ("conformance/reports/gaps.md", None),
     ("conformance/reports/parity-gaps.md", None),
@@ -53,8 +55,6 @@ STRICT = (
     "conformance/registry/generated/vl/logsql-surface.json",
     "conformance/registry/generated/ast-links.json",
     "conformance/registry/generated/proxy/errors.json",
-    "conformance/reports/compatibility-matrix.md",
-    "conformance/registry/generated/matrix-link.json",
 )
 
 # The (generator, flag) of check_conformance.REPORTS that writes a section.

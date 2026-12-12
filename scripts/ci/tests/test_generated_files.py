@@ -270,8 +270,9 @@ class GatePendingModeTest(unittest.TestCase):
         gate = load_gate()
         self.assertEqual(set(gate.MATRIX_OUTPUTS), {"conformance/reports/compatibility-matrix.md",
                                                     "conformance/registry/generated/matrix-link.json"})
+        # They count the registry's cases (the live proof line), so the regenerate bot owns them.
         for path in gate.MATRIX_OUTPUTS:
-            self.assertIn(path, gf.STRICT)
+            self.assertTrue(gf.is_owned(path), path)
 
     def test_the_pending_run_puts_the_committed_copies_back(self):
         gate = load_gate()
