@@ -6,8 +6,8 @@ whole output. A test that logs a lot (upstream error lines, request logs)
 filled those lines before its own failure message, which then showed only in
 the diagnostics artifact (issue #2164).
 
-This prints, per failing test and in the order the tests failed (a subtest
-before its parent):
+This prints the compiler messages of a package that did not build, then, per
+failing test and in the order the tests failed (a subtest before its parent):
   1. its report: the `--- FAIL` line and the lines the testing package wrote
      for it (`<file>.go:<line>: ...` from t.Error/t.Fatal/t.Log, with their
      indented continuation lines) and a panic with its stack, or the tail of
@@ -32,6 +32,8 @@ from collections import OrderedDict
 REPORT = re.compile(r"^\s+[\w./\\-]+\.go:\d+: ")
 FAIL_LINE = re.compile(r"^\s*--- FAIL: ")
 PANIC = re.compile(r"^(panic: |fatal error: )")
+# The output key of an import path's compiler messages (no test has this name).
+BUILD = "\x00build"
 
 
 def read_events(lines):
@@ -55,6 +57,9 @@ def collect(events):
     own output); failed_tests lists the failing (package, test) in the order
     they failed; failed_packages the packages with a failing package event;
     order lists every output line as (package, test, line) in event order.
+    A compile error is a build-fail event of an import path; its messages are
+    that path's build-output events, kept as the output of (path, BUILD) and
+    listed in failed_packages under the path.
     """
     outputs: dict[tuple[str, str], list[str]] = {}
     failed_tests: "OrderedDict[tuple[str, str], None]" = OrderedDict()
@@ -62,7 +67,11 @@ def collect(events):
     order: list[tuple[str, str, str]] = []
     for event in events:
         package, test, action = event.get("Package") or "", event.get("Test") or "", event.get("Action")
-        if action == "output":
+        if action == "build-output":
+            outputs.setdefault((event.get("ImportPath") or "", BUILD), []).append((event.get("Output") or "").rstrip("\n"))
+        elif action == "build-fail":
+            failed_packages[event.get("ImportPath") or ""] = None
+        elif action == "output":
             line = (event.get("Output") or "").rstrip("\n")
             outputs.setdefault((package, test), []).append(line)
             order.append((package, test, line))
@@ -120,6 +129,10 @@ def render(stream, per_test=60, total=1500, max_line=2000):
             if not emit(line):
                 return
 
+    for path in failed_packages:
+        build = outputs.get((path, BUILD), [])
+        if build:
+            section(f"=== build failure of {path}: {len(build)} compiler lines", capped(build, per_test))
     for package, test in failed_tests:
         own = outputs.get((package, test), [])
         lines = report_lines(own)

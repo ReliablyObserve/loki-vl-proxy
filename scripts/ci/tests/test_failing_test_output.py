@@ -129,6 +129,20 @@ class FailingTestOutputTest(unittest.TestCase):
         self.assertEqual(len(long), 100 + len(" ..."))
         self.assertNotIn("not json", "\n".join(lines))
 
+    def test_a_compile_error_is_shown(self):
+        path = PKG + " [" + PKG + ".test]"
+        events = [
+            {"Action": "build-output", "ImportPath": path, "Output": "# " + path + "\n"},
+            {"Action": "build-output", "ImportPath": path, "Output": "internal/proxy/x.go:3:23: cannot use \"s\" as int value\n"},
+            {"Action": "build-fail", "ImportPath": path},
+            out("", f"FAIL\t{PKG} [build failed]"),
+            act("fail"),
+        ]
+        lines = fto.render(stream(events))
+        self.assertEqual(lines[0], f"=== build failure of {path}: 2 compiler lines")
+        self.assertIn("internal/proxy/x.go:3:23: cannot use \"s\" as int value", lines)
+        self.assertIn(f"FAIL\t{PKG} [build failed]", lines)
+
     def test_nothing_is_printed_without_a_failure(self):
         events = [out("TestOK", "fine"), act("pass", "TestOK"), act("pass")]
         self.assertEqual(fto.render(stream(events)), [])
