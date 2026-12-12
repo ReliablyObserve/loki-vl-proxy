@@ -1,0 +1,12 @@
+{
+ "_doc": "Rows whose original-window answer differs from Loki on the base exactly as on a pull request (pr_smoke.same_difference_on_base), by set/shape, with the cause and the issue (and registry case, when there is one) that tracks it. pr_smoke reports such a row as a base difference with this entry; a row not listed is reported with 'no issue yet'. Remove an entry when its cause is fixed.",
+ "rows": {
+  "json-parser-error-fail-fast/F3 stddev of json count": {"cause": "pipeline error text differs from Loki's", "issue": null, "case": null},
+  "control/drilldown service landing": {"cause": "Loki reference undercounts the oldest buckets", "issue": null, "case": null},
+  "extracted-pushdown/X4 json bytes, level_extracted regexp": {"cause": "Loki reference undercounts the oldest buckets", "issue": null, "case": null},
+  "parenthesized-range-or-filters/PR6 doubly parenthesised range": {"cause": "Loki reference undercounts the oldest buckets", "issue": null, "case": null},
+  "sliding-sum-without/SW2 sum without pod, bytes_over_time": {"cause": "Loki reference undercounts the oldest buckets", "issue": null, "case": null},
+  "json-filter-pushdown/H field breakdown service_version (drilldown)": {"cause": "Loki reference undercounts the oldest buckets (one edge point fewer)", "issue": null, "case": null},
+  "nested-aggregation/N16 innermost without under by, tumbling": {"cause": "Loki reference undercounts the oldest buckets (one edge point fewer)", "issue": null, "case": null}
+ }
+}
