@@ -424,7 +424,7 @@ def original_window_problems(wrapper, shape, rng, sample, meta, phase="matrix"):
         return ["invalid original-window source"]
     ref, old = proof.get("reference") or {}, proof.get("measured_reference") or {}
     target_urls = wrapper.get("target_urls") or {}
-    # Loki's whole request timed out and its answer was stitched from pieces (perf_matrix.stitched_reference):
+    # Loki's whole request timed out or disconnected and its answer was stitched from pieces (perf_matrix.stitched_reference):
     # the measured Loki receipt is that timeout, and the reference is checked piece by piece below.
     stitched = ref.get("reference_kind") == perf_matrix.STITCHED_KIND
     # A shape that declares bounded_compare, whose answers were too large to keep: proved on their bounded summaries
@@ -445,20 +445,20 @@ def original_window_problems(wrapper, shape, rng, sample, meta, phase="matrix"):
         return ["invalid or proxy-as-Loki measured source"]
     for target in ("base", "pr", "loki"):
         receipt = old if target == "loki" else proof["targets"][target]
-        timeout = stitched and target == "loki"
+        unavailable = stitched and target == "loki"
         if (any(measured[target].get(k) != receipt.get(k) for k in ("status", "response_bytes", "body_sha256", "answer_proof"))
                 or measured[target].get("end") != end or measured[target].get("history_start") != proof["history_start"]
-                or (not timeout or receipt.get("skipped") != "loki_timeout") and (
+                or (not unavailable or receipt.get("skipped") not in ("loki_timeout", "loki_disconnected")) and (
                     type(receipt.get("response_bytes")) is not int or not 0 < receipt["response_bytes"] <= cap
                     or not re.fullmatch(r"[0-9a-f]{64}", receipt.get("body_sha256") or ""))):
             return ["original-window body provenance mismatch"]
         if (answers.source_endpoint(target_urls[target]) is None or measured[target]["request_url"] !=
                 perf_matrix.request_url(target_urls[target], shape, query, secs, step, end)):
             return ["measured request does not match declared target"]
-        if timeout:
-            # A whole request that timed out, sent in this pass or (skipped) in an earlier one: nothing else.
-            if (not perf_matrix.timed_out_row(receipt) or receipt.get("answer_proof") is not None
-                    or receipt.get("skipped") not in (None, "loki_timeout")
+        if unavailable:
+            # A whole request that timed out or disconnected, sent or skipped: no other failure qualifies.
+            if (not perf_matrix.unavailable_reference_row(receipt) or receipt.get("answer_proof") is not None
+                    or receipt.get("skipped") not in (None, report.reference_failure(receipt))
                     or receipt.get("skipped") and (receipt.get("response_bytes"), receipt.get("body_sha256")) != (None, None)):
                 return ["invalid original-window query contract"]
         elif not (receipt.get("status") == 200 and receipt.get("answer_proof") == "answer" or
@@ -668,7 +668,7 @@ def stitched_phase(row, shape, phase, count):
     ref, urls = proof.get("reference") or {}, wrapper.get("target_urls") or {}
     secs, step = selection.load_shapes()["ranges"].get(row.get("range"), (0, 0))
     return (ref.get("reference_kind") == perf_matrix.STITCHED_KIND and ref.get("complete") is True
-            and perf_matrix.timed_out_row(proof.get("measured_reference")) and type(proof.get("end")) is int
+            and perf_matrix.unavailable_reference_row(proof.get("measured_reference")) and type(proof.get("end")) is int
             and isinstance(urls.get("loki"), str) and not stitched_reference_problems(
                 ref, shape, perf_matrix.shape_query(shape, step), secs, step, proof["end"], urls["loki"]))
 

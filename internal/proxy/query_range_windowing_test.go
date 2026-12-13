@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -20,9 +21,56 @@ import (
 	"testing"
 	"time"
 
+	"github.com/klauspost/compress/zstd"
+
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/cache"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/metrics"
 )
+
+// Old disk and peer fragments remain readable; new fragments require at most a 128 KiB decoder history.
+// The bound applies to a large fragment, not just small frames whose single-segment size happens to be small.
+// conformance: peer-cache-query-range-windows, semantics/regexp-line-filter-exact-below-vl-1-56
+func TestQueryRangeWindowCodecHistoryAndCompatibility(t *testing.T) {
+	entry := queryRangeWindowCacheEntry{Complete: true, Entries: []queryRangeWindowEntry{{
+		Stream: map[string]string{"app": "codec-control"}, Ts: "1700000000000000000",
+		Msg: strings.Repeat("window fragment ", 150000),
+	}}}
+	data, err := json.Marshal(entry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacy, err := zstd.NewWriter(nil, zstd.WithEncoderLevel(zstd.SpeedFastest), zstd.WithEncoderConcurrency(1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = legacy.Close() })
+	reader, err := zstd.NewReader(nil, zstd.WithDecoderConcurrency(1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(reader.Close)
+	for name, frame := range map[string][]byte{"legacy": legacy.EncodeAll(data, nil), "current": windowCacheEnc.EncodeAll(data, nil)} {
+		if name == "current" {
+			var header zstd.Header
+			if err := header.Decode(frame); err != nil {
+				t.Fatal(err)
+			}
+			history := header.WindowSize
+			if header.SingleSegment {
+				history = header.FrameContentSize
+			}
+			if history > 128<<10 {
+				t.Fatalf("new window frame needs %d bytes of history", history)
+			}
+		}
+		for _, decoder := range []*zstd.Decoder{reader, windowCacheDec} {
+			decoded, err := decoder.DecodeAll(frame, nil)
+			if err != nil || !bytes.Equal(decoded, data) {
+				t.Fatalf("%s fragment changed: %v", name, err)
+			}
+		}
+	}
+}
 
 // TestGroupQueryRangeWindowEntries_DeterministicOrder guards against the
 // non-deterministic map iteration bug: stream order and per-stream value order

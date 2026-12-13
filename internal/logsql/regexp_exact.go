@@ -28,9 +28,9 @@ import (
 // such pieces. The label filters and selectors the proxy writes are anchored (^(?s:...)$, ^(?-s:...)$) and never take
 // these paths: only an unanchored regexp (a line filter) and a stream filter's do.
 //
-// ExactRegexp rewrites one regexp of such a shape into a form every VictoriaLogs release matches as RE2 does;
-// GuardRegexpExact applies it to every regexp filter of a query. The proxy sends the rewrite only to a release
-// without the fix (capability gate vl.regexp_re2_exact).
+// Every release also reads unflagged dots as including newline, and can lose an explicit dot-all flag when
+// printing a suffix. The newline branch is corrected on every release. GuardRegexpExact includes both corrections;
+// GuardRegexpNewlines leaves the older fast paths alone when the backend already fixed those.
 
 // RegexpRewrite is how a regexp filter is sent: ~Pattern, or, when Guard is set, (~Pattern OR ~Guard ~Exact).
 type RegexpRewrite struct {
@@ -38,20 +38,45 @@ type RegexpRewrite struct {
 	// Guard and Exact are set for .+L.+: the fast path of Pattern misses only rows that hold Guard, which are read
 	// again with Exact, a form no fast path reads.
 	Guard, Exact string
+	// NewlineExact reads values containing a newline; Pattern and its Guard/Exact form read all other values.
+	NewlineExact string
 }
 
-// ExactRegexp returns the rewrite of pattern, a regexp VictoriaLogs matches anywhere in the value (stream false) or
-// against the whole value (stream true, a stream filter), and true; false when no fast path of a release before
-// v1.56.0 reads pattern wrongly.
+// ExactRegexp returns the legacy and newline rewrite of pattern, matched anywhere in the value (stream false) or
+// against the whole value (stream true, a stream filter), and true; false when neither correction is needed.
 func ExactRegexp(pattern string, stream bool) (RegexpRewrite, bool) {
-	key := exactMemoKey{pattern: pattern, stream: stream}
+	return exactRegexpMemo(pattern, stream, true)
+}
+
+// RegexpHasLegacyFastPath reports a matcher shape requiring correction before v1.56.0, excluding newline normalization.
+// It uses the guard's evaluator and bounded memo so cache fences can conservatively screen mapped label names
+// without treating every ordinary anchored dot regexp as a legacy defect.
+func RegexpHasLegacyFastPath(pattern string, stream bool) bool {
+	_, ok := exactRegexpMemoMode(pattern, stream, true, stream, true)
+	return ok
+}
+
+func exactRegexpMemo(pattern string, stream, legacy bool) (RegexpRewrite, bool) {
+	return exactRegexpMemoFor(pattern, stream, legacy, stream)
+}
+
+func exactRegexpMemoFor(pattern string, stream, legacy, dotNL bool) (RegexpRewrite, bool) {
+	return exactRegexpMemoMode(pattern, stream, legacy, dotNL, false)
+}
+
+func exactRegexpMemoMode(pattern string, stream, legacy, dotNL, legacyOnly bool) (RegexpRewrite, bool) {
+	key := exactMemoKey{pattern: pattern, stream: stream, legacy: legacy, dotNL: dotNL, legacyOnly: legacyOnly}
 	if r, ok := exactMemo.get(key); ok {
 		return r.rw, r.ok
 	}
 	var rw RegexpRewrite
 	ok := false
 	if mayReadInexactly(pattern) {
-		rw, ok = exactRegexp(pattern, stream)
+		if legacyOnly {
+			rw, ok = legacyExactRegexp(pattern, stream)
+		} else {
+			rw, ok = exactRegexpModeFor(pattern, stream, legacy, dotNL)
+		}
 	}
 	if len(pattern) <= exactMemoMaxPattern {
 		exactMemo.put(key, exactMemoResult{rw: rw, ok: ok})
@@ -59,7 +84,7 @@ func ExactRegexp(pattern string, stream bool) (RegexpRewrite, bool) {
 	return rw, ok
 }
 
-// exactMemo holds the answers of exactRegexp for the patterns read recently: the proxy's own guards (numeric, level
+// exactMemo holds the answers of exactRegexpMode for the patterns read recently: the proxy's own guards (numeric, level
 // and unit regexps) are a few patterns written into many queries, and each reading simplifies until stable. Two
 // generations of at most exactMemoLimit entries each, patterns of at most exactMemoMaxPattern bytes: a bounded memo,
 // local to the process.
@@ -68,11 +93,18 @@ var exactMemo = &regexpMemo{cur: map[exactMemoKey]exactMemoResult{}}
 const (
 	exactMemoLimit      = 2048
 	exactMemoMaxPattern = 1024
+	// Splitting keeps the faster matcher only while neither spelling is large enough to dominate query size.
+	exactSplitMaxPattern = 1024
+	// Leave room for the stats and other pipes a caller can append to a lowered filter.
+	exactSplitMaxQuery = 8192
 )
 
 type exactMemoKey struct {
-	pattern string
-	stream  bool
+	pattern    string
+	stream     bool
+	legacy     bool
+	dotNL      bool
+	legacyOnly bool
 }
 
 type exactMemoResult struct {
@@ -115,7 +147,7 @@ func (m *regexpMemo) putLocked(k exactMemoKey, r exactMemoResult) {
 
 // mayReadInexactly is false when pattern, parsed once, holds no node any of the shapes needs: an assertion on the
 // character before (^ or \A past the start, \b, \B) or a run of any character (., or a class of every character, with or without the
-// newline). Simplifying never adds one, so exactRegexp, which simplifies until the printed form is stable (costly
+// newline). Simplifying never adds one, so the legacy reading, which simplifies until the printed form is stable (costly
 // for the large Unicode classes the proxy's own guards hold), runs only on a pattern that may be of a shape.
 func mayReadInexactly(pattern string) bool {
 	t, err := syntax.Parse(pattern, syntax.Perl|syntax.DotNL)
@@ -161,8 +193,148 @@ func holdsShapeNode(t *syntax.Regexp) bool {
 	return false
 }
 
-// exactRegexp is ExactRegexp past the screen of mayReadInexactly.
-func exactRegexp(pattern string, stream bool) (RegexpRewrite, bool) {
+func exactRegexpMode(pattern string, stream, legacy bool) (RegexpRewrite, bool) {
+	return exactRegexpModeFor(pattern, stream, legacy, stream)
+}
+
+func exactRegexpModeFor(pattern string, stream, legacy, dotNL bool) (RegexpRewrite, bool) {
+	var rw RegexpRewrite
+	if legacy {
+		rw, _ = legacyExactRegexp(pattern, stream)
+	}
+	base := rw.Pattern
+	if base == "" {
+		base = pattern
+	}
+	if len(pattern) > exactSplitMaxPattern && needsNewlineExact(base) {
+		// Splitting duplicates the predicate, and expanding every dot-all node can exceed the backend's
+		// query limit even when the original fits. Large predicates use one exact matcher in either mode.
+		return RegexpRewrite{Pattern: singleExactRegexp(pattern, dotNL, true)}, true
+	}
+	if exact, needed := newlineExactRegexp(base, dotNL); needed {
+		if len(exact) > exactSplitMaxPattern {
+			return RegexpRewrite{Pattern: singleExactRegexp(pattern, dotNL, true)}, true
+		}
+		if stream {
+			return RegexpRewrite{Pattern: exact}, true
+		}
+		rw.Pattern, rw.NewlineExact = base, exact
+	}
+	return rw, rw.Pattern != ""
+}
+
+// newlineExactRegexp preserves Go RE2's newline reading through VictoriaLogs parsing and suffix printing. A leading
+// assertion prevents a literal prefix being removed. Every dot that includes newline is an explicit alternative of
+// a dot excluding newline and a newline followed by an always-true assertion: simplification cannot merge them back
+// into a lone dot whose (?s) flag VictoriaLogs drops. Dots excluding newline retain their explicit (?-s) spelling.
+// This pattern is used only for newline-containing values; ordinary lines keep the cheaper existing matcher.
+func newlineExactRegexp(pattern string, dotNL bool) (string, bool) {
+	if !needsNewlineExact(pattern) {
+		return "", false
+	}
+	return singleExactRegexp(pattern, dotNL, false), true
+}
+
+func needsNewlineExact(pattern string) bool {
+	backend, err := syntax.Parse(pattern, syntax.Perl|syntax.DotNL)
+	return err == nil && holdsAnyChar(backend)
+}
+
+func singleExactRegexp(pattern string, dotNL, compact bool) string {
+	flags := syntax.Perl
+	if dotNL {
+		flags |= syntax.DotNL
+	}
+	t, err := syntax.Parse(pattern, flags)
+	if err != nil {
+		return ""
+	}
+	if compact {
+		t = compactDotRuns(t)
+	}
+	t = &syntax.Regexp{Op: syntax.OpConcat, Sub: []*syntax.Regexp{alwaysAssert(), newlineDots(t)}}
+	return t.String()
+}
+
+// compactDotRuns coalesces adjacent identical dot nodes before newline expansion. Adjacent bounded repeats keep
+// RE2's per-repeat limit of 1000; nesting repeats to represent their product would violate that same limit.
+func compactDotRuns(t *syntax.Regexp) *syntax.Regexp {
+	if len(t.Sub) == 0 || t.Op == syntax.OpRepeat {
+		// A bounded repeat already limits the product of repetitions under it. Adding an inner repeat can
+		// make a valid concatenation exceed RE2's nested-repeat limit, even when both counts are <=1000.
+		return t
+	}
+	out := *t
+	out.Sub = make([]*syntax.Regexp, 0, len(t.Sub))
+	for i := 0; i < len(t.Sub); {
+		s := t.Sub[i]
+		n := 1
+		if t.Op == syntax.OpConcat && (s.Op == syntax.OpAnyChar || s.Op == syntax.OpAnyCharNotNL) {
+			for i+n < len(t.Sub) && t.Sub[i+n].Op == s.Op {
+				n++
+			}
+		}
+		i += n
+		if n == 1 {
+			out.Sub = append(out.Sub, compactDotRuns(s))
+			continue
+		}
+		for n > 0 {
+			size := min(n, 1000)
+			if size == 1 {
+				out.Sub = append(out.Sub, s)
+			} else {
+				out.Sub = append(out.Sub, &syntax.Regexp{Op: syntax.OpRepeat, Min: size, Max: size, Sub: []*syntax.Regexp{s}})
+			}
+			n -= size
+		}
+	}
+	return &out
+}
+
+func holdsAnyChar(t *syntax.Regexp) bool {
+	if anyRune(t) {
+		return true
+	}
+	for _, s := range t.Sub {
+		if holdsAnyChar(s) {
+			return true
+		}
+	}
+	return false
+}
+
+func anyRune(t *syntax.Regexp) bool {
+	return t.Op == syntax.OpAnyChar || t.Op == syntax.OpCharClass && len(t.Rune) == 2 &&
+		t.Rune[0] == 0 && t.Rune[1] == unicode.MaxRune
+}
+
+func alwaysAssert() *syntax.Regexp {
+	return &syntax.Regexp{Op: syntax.OpAlternate, Sub: []*syntax.Regexp{
+		{Op: syntax.OpWordBoundary}, {Op: syntax.OpNoWordBoundary},
+	}}
+}
+
+func newlineDots(t *syntax.Regexp) *syntax.Regexp {
+	if anyRune(t) {
+		return &syntax.Regexp{Op: syntax.OpAlternate, Sub: []*syntax.Regexp{
+			{Op: syntax.OpAnyCharNotNL},
+			{Op: syntax.OpConcat, Sub: []*syntax.Regexp{{Op: syntax.OpLiteral, Rune: []rune{'\n'}}, alwaysAssert()}},
+		}}
+	}
+	if len(t.Sub) == 0 {
+		return t
+	}
+	out := *t
+	out.Sub = make([]*syntax.Regexp, len(t.Sub))
+	for i, sub := range t.Sub {
+		out.Sub[i] = newlineDots(sub)
+	}
+	return &out
+}
+
+// legacyExactRegexp corrects the matcher shapes fixed in VictoriaLogs v1.56.0.
+func legacyExactRegexp(pattern string, stream bool) (RegexpRewrite, bool) {
 	t := matcherTree(pattern, stream)
 	if t == nil || t.Op != syntax.OpConcat || len(t.Sub) == 0 {
 		return RegexpRewrite{}, false
@@ -373,7 +545,13 @@ func listedValues(t *syntax.Regexp) bool {
 // regexp filter (~"re", field:~"re", their negations, the stream filter's =~ and !~) of a shape that release's matcher
 // reads unlike RE2 rewritten by ExactRegexp. A text without such a regexp, the common case, is returned as it is,
 // unread past a byte screen; a text the proxy's LogsQL parser does not read is returned as it is too.
-func GuardRegexpExact(text string) string {
+func GuardRegexpExact(text string) string { return guardRegexpMode(text, true) }
+
+// GuardRegexpNewlines corrects newline semantics on every backend release. Ordinary filters keep the newer
+// matcher; the size-bounded compact pass uses one form safe for both matcher modes.
+func GuardRegexpNewlines(text string) string { return guardRegexpMode(text, false) }
+
+func guardRegexpMode(text string, legacy bool) string {
 	if !mayHoldInexactRegexp(text) {
 		return text
 	}
@@ -381,26 +559,68 @@ func GuardRegexpExact(text string) string {
 	if err != nil {
 		return text
 	}
-	r, changed := rewriteRegexps(reflect.ValueOf(q).Elem())
-	if !changed {
-		return text
+	v := reflect.ValueOf(q).Elem()
+	r, changed := rewriteRegexpsMode(v, legacy)
+	out := text
+	if changed {
+		out = r.Interface().(Query).String()
 	}
-	guarded := r.Interface().(Query)
-	return guarded.String()
+	if len(out) > exactSplitMaxQuery {
+		if compact, changed := rewriteRegexps(v, regexpGuardMode{legacy: true, compact: true}); changed {
+			return compact.Interface().(Query).String()
+		}
+	}
+	return out
 }
 
 // GuardRegexpExactFilter is GuardRegexpExact for a typed filter: f with each regexp filter in it rewritten by
 // ExactRegexp, or f itself when none is.
-func GuardRegexpExactFilter(f FilterExpr) FilterExpr {
+func GuardRegexpExactFilter(f FilterExpr) FilterExpr { return guardRegexpFilterMode(f, true) }
+
+// GuardRegexpNewlinesFilter is the typed-filter form of GuardRegexpNewlines.
+func GuardRegexpNewlinesFilter(f FilterExpr) FilterExpr { return guardRegexpFilterMode(f, false) }
+
+func guardRegexpFilterMode(f FilterExpr, legacy bool) FilterExpr {
 	if f == nil {
 		return nil
 	}
 	v := reflect.New(reflect.TypeOf((*FilterExpr)(nil)).Elem()).Elem()
 	v.Set(reflect.ValueOf(f))
-	if r, changed := rewriteRegexps(v); changed {
-		return r.Interface().(FilterExpr)
+	split := false
+	if r, changed := rewriteRegexps(v, regexpGuardMode{legacy: legacy, split: &split}); changed {
+		out := r.Interface().(FilterExpr)
+		if len(out.String()) <= exactSplitMaxQuery {
+			return out
+		}
+		if compact, changed := rewriteRegexps(v, regexpGuardMode{legacy: true, compact: true}); changed {
+			return compact.Interface().(FilterExpr)
+		}
+		return out
+	}
+	if split && len(f.String()) > exactSplitMaxQuery {
+		if compact, changed := rewriteRegexps(v, regexpGuardMode{legacy: true, compact: true}); changed {
+			return compact.Interface().(FilterExpr)
+		}
 	}
 	return f
+}
+
+type regexpGuardMode struct {
+	legacy, compact bool
+	split           *bool
+}
+
+func (m regexpGuardMode) rewrite(pattern string, stream, dotNL bool) (RegexpRewrite, bool) {
+	rw, ok := exactRegexpMemoFor(pattern, stream, m.legacy, dotNL)
+	if !ok && !m.legacy && m.split != nil && RegexpHasLegacyFastPath(pattern, stream) {
+		// A large typed filter can select the same fully exact compact pass as the text guard, even when
+		// this recipient needs only the newline correction in its ordinary form.
+		*m.split = true
+	}
+	if ok && m.compact {
+		return RegexpRewrite{Pattern: singleExactRegexp(pattern, dotNL, true)}, true
+	}
+	return rw, ok
 }
 
 // mayHoldInexactRegexp screens a LogsQL text the proxy wrote: true when it holds a regexp filter (~) and a quoted
@@ -575,7 +795,7 @@ func MayHoldInexactRegexpLogQL(query string) bool {
 	return screenRegexpMarks(query, true)
 }
 
-// regexpMarks reports the marks of the three shapes in s, the text of a regexp as quoted (its backslashes possibly
+// regexpMarks reports the marks of the legacy and newline shapes in s, the text of a regexp as quoted (its backslashes possibly
 // doubled): an assertion on the character before (\b, \B, \A, or a ^ after something other than the start and group
 // openers), two one-or-more repeats (+, {n,}), an escape that can spell any of them (\x, \u, \U, an octal digit)
 // and, when stream filters are about (streamOps), two * (the values-list .*L.* of a stream filter).
@@ -597,6 +817,8 @@ func regexpMarks(s string, streamOps bool) bool {
 			}
 		case '*':
 			stars++
+		case '.', '[':
+			return true
 		case '^':
 			if i > 0 && s[i-1] == '[' && (i < 2 || s[i-2] != '\\') {
 				continue // a negated class
@@ -618,12 +840,17 @@ func escapeMark(s string, i int) (mark bool, skip int) {
 	switch n := s[i+1]; {
 	case n == '\\':
 		// A backslash of the regexp, quoted: the regexp's escape follows.
-		return i+2 < len(s) && (s[i+2] == 'b' || s[i+2] == 'B' || s[i+2] == 'A'), 1
-	case n == 'b' || n == 'B' || n == 'A' || n == 'x' || n == 'u' || n == 'U' || n >= '0' && n <= '7':
+		return i+2 < len(s) && regexpEscapeMark(s[i+2]), 1
+	case regexpEscapeMark(n):
 		// The regexp's escape in a raw string, or a quoting escape that can spell any character.
 		return true, 0
 	}
 	return false, 1
+}
+
+func regexpEscapeMark(c byte) bool {
+	return c == 'b' || c == 'B' || c == 'A' || c == 'x' || c == 'u' || c == 'U' ||
+		c == 'p' || c == 'P' || c >= '0' && c <= '7'
 }
 
 // atRegexpStart is whether before, the text of a quoted regexp up to a ^, is only group openers and flag groups
@@ -656,18 +883,22 @@ var (
 	streamFilterAnyType = reflect.TypeOf(StreamFilterAny{})
 )
 
-// rewriteRegexps returns v with every regexp filter under it rewritten (exactRegexpFilter), and whether one was. A
+// rewriteRegexpsMode returns v with every regexp filter under it rewritten (exactRegexpFilter), and whether one was. A
 // value with nothing to rewrite is returned as it is.
-func rewriteRegexps(v reflect.Value) (reflect.Value, bool) {
+func rewriteRegexpsMode(v reflect.Value, legacy bool) (reflect.Value, bool) {
+	return rewriteRegexps(v, regexpGuardMode{legacy: legacy})
+}
+
+func rewriteRegexps(v reflect.Value, mode regexpGuardMode) (reflect.Value, bool) {
 	switch v.Kind() {
 	case reflect.Interface:
-		return rewriteRegexpsInterface(v)
+		return rewriteRegexpsInterface(v, mode)
 	case reflect.Struct:
-		return rewriteRegexpsStruct(v)
+		return rewriteRegexpsStruct(v, mode)
 	case reflect.Slice:
 		var out reflect.Value
 		for i := 0; i < v.Len(); i++ {
-			r, changed := rewriteRegexps(v.Index(i))
+			r, changed := rewriteRegexps(v.Index(i), mode)
 			if !changed {
 				continue
 			}
@@ -685,7 +916,7 @@ func rewriteRegexps(v reflect.Value) (reflect.Value, bool) {
 		if v.IsNil() {
 			return v, false
 		}
-		r, changed := rewriteRegexps(v.Elem())
+		r, changed := rewriteRegexps(v.Elem(), mode)
 		if !changed {
 			return v, false
 		}
@@ -698,7 +929,7 @@ func rewriteRegexps(v reflect.Value) (reflect.Value, bool) {
 
 // rewriteRegexpsInterface is rewriteRegexps of an interface value: a filter of the exact form is left as it is, a
 // regexp filter is rewritten, and any other value is walked.
-func rewriteRegexpsInterface(v reflect.Value) (reflect.Value, bool) {
+func rewriteRegexpsInterface(v reflect.Value, mode regexpGuardMode) (reflect.Value, bool) {
 	if v.IsNil() {
 		return v, false
 	}
@@ -706,27 +937,43 @@ func rewriteRegexpsInterface(v reflect.Value) (reflect.Value, bool) {
 	changed := false
 	switch f := v.Elem().Interface().(type) {
 	case OrExpr:
-		if exactForm(f.Left, f.Right) {
+		if out, found := normalizeNewlineForm(f.Left, f.Right, mode); found {
+			if out == nil {
+				return v, false
+			}
+			r, changed = reflect.ValueOf(out), true
+			break
+		}
+		if exactForm(f.Left, f.Right, mode.legacy) {
 			return v, false
 		}
-		r, changed = rewriteRegexps(v.Elem())
+		r, changed = rewriteRegexps(v.Elem(), mode)
 	case Group:
-		if any, ok := f.Expr.(AnyOf); ok && len(any) == 2 && exactForm(any[0], any[1]) {
-			return v, false
+		if any, ok := f.Expr.(AnyOf); ok && len(any) == 2 {
+			if out, found := normalizeNewlineForm(any[0], any[1], mode); found {
+				if out == nil {
+					return v, false
+				}
+				r, changed = reflect.ValueOf(out), true
+				break
+			}
+			if exactForm(any[0], any[1], mode.legacy) {
+				return v, false
+			}
 		}
-		r, changed = rewriteRegexps(v.Elem())
+		r, changed = rewriteRegexps(v.Elem(), mode)
 	case Regexp:
 		var e FilterExpr
-		if e, changed = exactRegexpFilter(f); changed {
+		if e, changed = exactRegexpFilter(f, mode); changed {
 			r = reflect.ValueOf(e)
 		}
 	case FieldFilter:
 		var e FilterExpr
-		if e, changed = exactFieldRegexpFilter(f); changed {
+		if e, changed = exactFieldRegexpFilter(f, mode); changed {
 			r = reflect.ValueOf(e)
 		}
 	default:
-		r, changed = rewriteRegexps(v.Elem())
+		r, changed = rewriteRegexps(v.Elem(), mode)
 	}
 	if !changed {
 		return v, false
@@ -738,11 +985,11 @@ func rewriteRegexpsInterface(v reflect.Value) (reflect.Value, bool) {
 
 // rewriteRegexpsStruct is rewriteRegexps of a struct value: a stream filter's regexps are rewritten
 // (exactStreamMatchers), and any other struct is walked field by field.
-func rewriteRegexpsStruct(v reflect.Value) (reflect.Value, bool) {
+func rewriteRegexpsStruct(v reflect.Value, mode regexpGuardMode) (reflect.Value, bool) {
 	switch v.Type() {
 	case streamFilterType:
 		s := v.Interface().(StreamFilter)
-		m, changed := exactStreamMatchers(s.Matchers)
+		m, changed := exactStreamMatchers(s.Matchers, mode)
 		if !changed {
 			return v, false
 		}
@@ -751,7 +998,7 @@ func rewriteRegexpsStruct(v reflect.Value) (reflect.Value, bool) {
 		s := v.Interface().(StreamFilterAny)
 		var groups [][]LabelMatcher
 		for i, g := range s.Groups {
-			m, changed := exactStreamMatchers(g)
+			m, changed := exactStreamMatchers(g, mode)
 			if !changed {
 				continue
 			}
@@ -771,7 +1018,7 @@ func rewriteRegexpsStruct(v reflect.Value) (reflect.Value, bool) {
 		if !v.Type().Field(i).IsExported() {
 			continue
 		}
-		r, changed := rewriteRegexps(v.Field(i))
+		r, changed := rewriteRegexps(v.Field(i), mode)
 		if !changed {
 			continue
 		}
@@ -789,7 +1036,7 @@ func rewriteRegexpsStruct(v reflect.Value) (reflect.Value, bool) {
 
 // exactForm is whether left OR right is the form ExactRegexp writes for a .+L.+ filter (left the filter, right its
 // guard and exact form), so the guard leaves a query it already wrote as it is.
-func exactForm(left, right FilterExpr) bool {
+func exactForm(left, right FilterExpr, legacy bool) bool {
 	both, ok := right.(AllOf)
 	if !ok || len(both) != 2 {
 		return false
@@ -798,13 +1045,101 @@ func exactForm(left, right FilterExpr) bool {
 	if !ok {
 		return false
 	}
-	rw, ok := ExactRegexp(pattern, false)
-	if !ok || rw.Guard == "" {
+	rw, ok := exactRegexpMemo(pattern, false, legacy)
+	if !ok || rw.Guard == "" || rw.NewlineExact != "" {
 		return false
 	}
 	gf, g, ok1 := regexpLeaf(both[0])
 	ef, e, ok2 := regexpLeaf(both[1])
 	return ok1 && ok2 && gf == field && ef == field && g == rw.Guard && e == rw.Exact
+}
+
+// normalizeNewlineForm recognizes either emitted mode. Adding the older correction upgrades the original split
+// once, never nests another split. Removing it keeps the stronger exact form, which remains valid on newer releases.
+// A found form with nil output is already exact; other client-written groups are walked normally.
+func normalizeNewlineForm(left, right FilterExpr, mode regexpGuardMode) (FilterExpr, bool) {
+	a, ok := left.(AllOf)
+	b, ok2 := right.(AllOf)
+	if !ok || !ok2 || len(a) != 2 || len(b) != 2 {
+		return nil, false
+	}
+	not, ok := a[0].(NotExpr)
+	if !ok {
+		return nil, false
+	}
+	field, nl, ok := regexpLeaf(not.Expr)
+	bf, bn, ok2 := regexpLeaf(b[0])
+	ef, exact, ok3 := regexpLeaf(b[1])
+	if !ok || !ok2 || !ok3 || nl != "\n" || bn != nl || bf != field || ef != field {
+		return nil, false
+	}
+	base := a[1]
+	original := base
+	if or, ok := base.(OrExpr); ok {
+		original = or.Left
+	} else if group, ok := base.(Group); ok {
+		if any, ok := group.Expr.(AnyOf); ok && len(any) == 2 {
+			original = any[0]
+		}
+	}
+	f, pattern, ok := regexpLeaf(original)
+	if !ok || f != field {
+		return nil, false
+	}
+	_, message := original.(Regexp)
+	leaf := func(p string) FilterExpr {
+		if _, ok := original.(Regexp); ok {
+			return Regexp{Pattern: p}
+		}
+		return FieldFilter{Field: field, Op: FieldOpRegexp, Value: p}
+	}
+	if group, ok := base.(Group); ok {
+		base = group.Expr
+	}
+	for _, prior := range []bool{false, true} {
+		rw, ok := exactRegexpMemoFor(pattern, false, prior, !message)
+		if !ok || rw.NewlineExact != exact {
+			continue
+		}
+		plain := rw
+		plain.NewlineExact = ""
+		expected := regexpRewriteExpr(plain, leaf)
+		if group, ok := expected.(Group); ok {
+			expected = group.Expr
+		}
+		if base.String() != expected.String() {
+			continue
+		}
+		if mode.split != nil {
+			*mode.split = true
+		}
+		if mode.compact {
+			return leaf(singleExactRegexp(pattern, !message, true)), true
+		}
+		if !mode.legacy || prior {
+			return nil, true
+		}
+		next, _ := exactRegexpMemoFor(pattern, false, true, !message)
+		if next == rw {
+			return nil, true
+		}
+		return regexpRewriteExpr(next, leaf), true
+	}
+	return nil, false
+}
+
+func regexpRewriteExpr(rw RegexpRewrite, leaf func(string) FilterExpr) FilterExpr {
+	out := leaf(rw.Pattern)
+	if rw.Guard != "" {
+		out = Group{Expr: AnyOf{out, AllOf{leaf(rw.Guard), leaf(rw.Exact)}}}
+	}
+	if rw.NewlineExact != "" {
+		out = Group{Expr: AnyOf{
+			AllOf{NotExpr{Expr: leaf("\n")}, out},
+			AllOf{leaf("\n"), leaf(rw.NewlineExact)},
+		}}
+	}
+	return out
 }
 
 // regexpLeaf is the field ("" for the message) and pattern of a regexp filter.
@@ -821,35 +1156,28 @@ func regexpLeaf(f FilterExpr) (field, pattern string, ok bool) {
 }
 
 // exactRegexpFilter is the message filter ~"re" as ExactRegexp writes it.
-func exactRegexpFilter(f Regexp) (FilterExpr, bool) {
-	rw, ok := ExactRegexp(f.Pattern, false)
+func exactRegexpFilter(f Regexp, mode regexpGuardMode) (FilterExpr, bool) {
+	rw, ok := mode.rewrite(f.Pattern, false, false)
 	if !ok {
 		return f, false
 	}
-	if rw.Guard == "" {
-		return Regexp{Pattern: rw.Pattern}, true
-	}
-	return Group{Expr: AnyOf{Regexp{Pattern: rw.Pattern}, AllOf{Regexp{Pattern: rw.Guard}, Regexp{Pattern: rw.Exact}}}}, true
+	return regexpRewriteExpr(rw, func(p string) FilterExpr { return Regexp{Pattern: p} }), true
 }
 
 // exactFieldRegexpFilter is the field filter field:~"re" (NOT when negated) as ExactRegexp writes it; any other field
 // filter is returned as it is.
-func exactFieldRegexpFilter(f FieldFilter) (FilterExpr, bool) {
+func exactFieldRegexpFilter(f FieldFilter, mode regexpGuardMode) (FilterExpr, bool) {
 	if f.Op != FieldOpRegexp {
 		return f, false
 	}
-	rw, ok := ExactRegexp(f.Value, false)
+	rw, ok := mode.rewrite(f.Value, false, true)
 	if !ok {
 		return f, false
-	}
-	if rw.Guard == "" {
-		f.Value, f.Backquoted = rw.Pattern, false
-		return f, true
 	}
 	field := func(pattern string) FilterExpr {
 		return FieldFilter{Field: f.Field, Op: FieldOpRegexp, Value: pattern}
 	}
-	var out FilterExpr = Group{Expr: AnyOf{field(rw.Pattern), AllOf{field(rw.Guard), field(rw.Exact)}}}
+	out := regexpRewriteExpr(rw, field)
 	if f.Negate {
 		out = NotExpr{Expr: out}
 	}
@@ -857,13 +1185,13 @@ func exactFieldRegexpFilter(f FieldFilter) (FilterExpr, bool) {
 }
 
 // exactStreamMatchers is matchers with each =~ and !~ value as ExactRegexp writes a stream filter's regexp.
-func exactStreamMatchers(matchers []LabelMatcher) ([]LabelMatcher, bool) {
+func exactStreamMatchers(matchers []LabelMatcher, mode regexpGuardMode) ([]LabelMatcher, bool) {
 	var out []LabelMatcher
 	for i, m := range matchers {
 		if m.Op != "=~" && m.Op != "!~" {
 			continue
 		}
-		rw, ok := ExactRegexp(m.Value, true)
+		rw, ok := mode.rewrite(m.Value, true, true)
 		if !ok {
 			continue
 		}

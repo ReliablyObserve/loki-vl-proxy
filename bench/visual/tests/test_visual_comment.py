@@ -1034,12 +1034,19 @@ if __name__ == "__main__":
 
 
 class RangeOrderTest(unittest.TestCase):
+    def test_header_names_actual_long_ranges_and_reused_stack(self):
+        selected = plan(("explore-a", "12h"), ("explore-a", "18h"), ("explore-a", "24h"), ("explore-a", "48h"))
+        text = "\n".join(comment.header("", "passed", ARGS, {**META, "stack_reused": True}, selected))
+        self.assertIn("existing stack with retained data", text)
+        self.assertIn("12h, 18h, 24h, 48h", text)
+        self.assertNotIn("stay out of PR runs", text)
+
     def test_every_spec_range_has_an_order(self):
         # A scene captured at a range the spec defines (5m for a short Explore panel) must sort and render.
         with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "spec.json"), encoding="utf-8") as f:
             spec = json.load(f)
         self.assertEqual(sorted(set(spec["ranges"]) - set(comment.ORDER)), [])
-        self.assertEqual(sorted(comment.ORDER, key=comment.ORDER.get), ["5m", "15m", "1h", "6h", "24h", "7d", "live"])
+        self.assertEqual(sorted(comment.ORDER, key=comment.ORDER.get), ["5m", "15m", "1h", "6h", "12h", "18h", "24h", "48h", "7d", "live"])
 
     def test_a_5m_row_renders(self):
         rows = [row(page="explore-a", rng="5m"), row(page="explore-a", rng="1h")]

@@ -170,8 +170,12 @@ func PlanLogText(p *queryplan.Plan, prof Profile) (string, error) {
 		return "", &NotLoweredError{Construct: escapedSpellingConstruct}
 	}
 	text, err := logSelectText(sel, prof)
-	if err == nil && prof.Caps.ExactRegexps {
-		text = logsql.GuardRegexpExact(text)
+	if err == nil {
+		if prof.Caps.ExactRegexps {
+			text = logsql.GuardRegexpExact(text)
+		} else {
+			text = logsql.GuardRegexpNewlines(text)
+		}
 	}
 	return text, err
 }

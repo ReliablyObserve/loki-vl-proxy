@@ -102,7 +102,13 @@ class RuntimeProofTest(unittest.TestCase):
                          [{"kind": "patterns", "detail": "different patterns", "documented": "drilldown/patterns-mined-differently"}]), "differs")
 
     def test_stitched_loki_reference_proves_its_pieces_cuts_and_status(self):
-        """F1 (series-level-fine-step): Loki times out on the whole 24h request; its stitched answer is the reference."""
+        self.check_stitched_loki_reference(b"timed out")
+
+    def test_disconnected_loki_reference_has_the_same_strict_piece_and_status_checks(self):
+        self.check_stitched_loki_reference(b"Remote end closed connection without response")
+
+    def check_stitched_loki_reference(self, failure):
+        """F1: unavailable whole 24h request; only its complete exact stitched answer is the reference."""
         from copy import deepcopy
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
         import test_matrix_loop as loop
@@ -111,7 +117,7 @@ class RuntimeProofTest(unittest.TestCase):
         shape = next(s for s in spec["sets"]["series-level-fine-step"]["shapes"] if s["name"] == name)
         fake = loop.StitchedReferenceTest()
         fake.SHAPE = shape
-        raw = fake.run_matrix(fake.loki([]))
+        raw = fake.run_matrix(fake.loki([], failure=failure))
         by_target = {}
         for r in raw["rows"]:
             by_target.setdefault(r["target"], []).append(r)
@@ -129,6 +135,7 @@ class RuntimeProofTest(unittest.TestCase):
             "piece-from-proxy": lambda w: ref(w)["partitions"][5].update(url=ref(w)["partitions"][5]["url"].replace("http://loki/", "http://pr/")),
             "piece-other-window": lambda w: ref(w)["partitions"][5].update(url=ref(w)["partitions"][6]["url"]),
             "no-whole-check": lambda w: ref(w).pop("whole_check"),
+            "unknown-failure": lambda w: w["proof"]["measured_reference"].update(signature="ERR Connection refused"),
             "whole-check-differs": lambda w: ref(w)["whole_check"].update(matches=False, facets=[{"kind": "values"}]),
             "whole-check-elsewhere": lambda w: ref(w)["whole_check"].update(start=ref(w)["partitions"][0]["start"]),
             "whole-check-cached": lambda w: ref(w)["whole_check"]["cache_raw"]["result"].update(entriesFound=1),

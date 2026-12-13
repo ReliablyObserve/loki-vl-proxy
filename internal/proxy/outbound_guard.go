@@ -1,7 +1,10 @@
 package proxy
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"net/url"
+	"slices"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
 )
@@ -19,17 +22,18 @@ import (
 // engine) in a form it matches exactly. The translation already writes them so under the gate (Caps.ExactRegexps,
 // the lowering and exactTranslation), so every key is built from the text sent; this is the backstop for a text
 // written elsewhere, and it also guards each extra_filters value (a delete's tombstone filter). The hot backend and
-// the live tail pass the gate; the cold tier, whose engine release the proxy
-// does not know, passes false: it gets the translation's text, written exact while the hot gate is off (the exact
-// forms keep the rows RE2 keeps on every release), and otherwise as written.
+// the live tail use the recipient profile; the cold tier, whose engine release the proxy
+// does not know, requires the legacy guard. Translation already uses a profile safe for every configured
+// recipient before any cache key is built. This boundary also guards replayed texts and tombstone filters.
 func guardOutboundQuery(params url.Values, exactRegexps bool) url.Values {
 	query := params.Get("query")
 	guarded := logsql.GuardReservedFieldCase(query)
-	var extras []string
+	regexpGuard := logsql.GuardRegexpNewlines
 	if exactRegexps {
-		guarded = logsql.GuardRegexpExact(guarded)
-		extras = exactExtraFilters(params["extra_filters"])
+		regexpGuard = logsql.GuardRegexpExact
 	}
+	guarded = regexpGuard(guarded)
+	extras := exactExtraFilters(params["extra_filters"], regexpGuard)
 	if guarded == query && extras == nil {
 		return params
 	}
@@ -46,13 +50,24 @@ func guardOutboundQuery(params url.Values, exactRegexps bool) url.Values {
 	return out
 }
 
+// Normalize before joining an in-flight read. A caller's key may have been built from a pre-guard query;
+// only those changed reads need an additional identity, leaving ordinary coalescing keys untouched.
+func (p *Proxy) guardCoalescedQuery(key string, params url.Values) (string, url.Values) {
+	guarded := guardOutboundQuery(params, p.exactRegexps())
+	if guarded.Get("query") == params.Get("query") && slices.Equal(guarded["extra_filters"], params["extra_filters"]) {
+		return key, guarded
+	}
+	sum := sha256.Sum256([]byte(guarded.Encode()))
+	return key + ":outbound:" + hex.EncodeToString(sum[:]), guarded
+}
+
 // exactExtraFilters is filters (the extra_filters a read carries: a delete's tombstones, which a replica without
 // the gate, or a disk or peer entry, may have written with an inexact regexp) with each regexp filter in the exact
 // form, or nil when none changes.
-func exactExtraFilters(filters []string) []string {
+func exactExtraFilters(filters []string, guard func(string) string) []string {
 	var out []string
 	for i, f := range filters {
-		g := logsql.GuardRegexpExact(f)
+		g := guard(f)
 		if g == f {
 			continue
 		}

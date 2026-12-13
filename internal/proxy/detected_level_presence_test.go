@@ -12,10 +12,13 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/cache"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translate"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translator"
 )
 
@@ -371,6 +374,362 @@ func TestPruneLevelChainLeavesTwoChainsAlone(t *testing.T) {
 	params := url.Values{"query": {`app:="a" ` + chain + ` | stats by (detected_level) count()`}, "time": {"2023-11-14T22:30:00Z"}}
 	if got, _ := p.pruneLevelChain(context.Background(), "/select/logsql/stats_query", params); got.Get("query") != params.Get("query") {
 		t.Errorf("an instant query was changed")
+	}
+}
+
+// conformance: semantics/regexp-line-filter-exact-below-vl-1-56, semantics/regexp-dot-matches-newline-on-fast-paths, semantics/regexp-cold-tier-inexact-below-vl-1-56
+func TestLevelChainLocatorUsesTypedPipes(t *testing.T) {
+	chain := fullLevelChain()
+	query := `app:="a" ~"(?s)x." ` + chain + ` | stats by (detected_level) count() as c`
+	for _, text := range []string{query, logsql.GuardRegexpExact(query), logsql.GuardRegexpNewlines(query),
+		logsql.GuardRegexpExact(`padding:="` + strings.Repeat("x", 8193) + `" ` + query)} {
+		loc, ok := locateLevelChain(context.Background(), text)
+		if !ok || loc.shared != nil || !strings.Contains(loc.rest, "| stats ") {
+			t.Fatalf("a complete generated chain was not located: found=%t", ok)
+		}
+		before := text
+		if _, ok := loc.splice("", strings.TrimSuffix(chain, levelChainDelete), loc.rest); !ok || text != before {
+			t.Fatal("splicing failed or mutated its input")
+		}
+	}
+	canonical, err := logsql.Parse(`* ` + chain)
+	if err != nil {
+		t.Fatal(err)
+	}
+	canonicalChain := strings.TrimPrefix(canonical.String(), "* ")
+	for name, text := range map[string]string{
+		"literal only":     `app:="a" | format ` + strconv.Quote(chain) + ` as copied | stats count()`,
+		"unknown pipe":     `app:="a" | future_unknown_pipe ` + chain + ` | stats count()`,
+		"two raw chains":   `app:="a" ` + chain + " " + chain + ` | stats count()`,
+		"mixed spellings":  `app:="a" ` + chain + " " + canonicalChain + ` | stats count()`,
+		"incomplete chain": `app:="a" ` + strings.Replace(chain, "as __dl_s", "as another_s", 1) + ` | stats count()`,
+	} {
+		if _, ok := locateLevelChain(context.Background(), text); ok {
+			t.Errorf("%s was mistaken for one complete generated chain", name)
+		}
+	}
+}
+
+// conformance: semantics/regexp-line-filter-exact-below-vl-1-56, semantics/regexp-dot-matches-newline-on-fast-paths, semantics/regexp-cold-tier-inexact-below-vl-1-56
+func TestPruneGuardedLevelChainProfiles(t *testing.T) {
+	for _, version := range []string{"v1.49.0", "v1.56.0"} {
+		for _, cold := range []bool{false, true} {
+			for _, shared := range []*translate.SharedUnpack{nil, {Keys: []string{"latency", "amount"}}} {
+				srv, fake := newJSONVolumeFakeVL(t, nil)
+				fake.presence = true
+				p := newSlidingTestProxy(t, srv.URL)
+				t.Cleanup(func() { _ = p.Shutdown(context.Background()); p.cache.Close() })
+				p.setReleaseForTest(version)
+				if cold {
+					p.coldRouter = &ColdRouter{}
+					t.Cleanup(func() { p.coldRouter = nil })
+				}
+				ctx := context.Background()
+				chain := fullLevelChain()
+				if shared != nil {
+					ctx = withLevelSharedUnpack(ctx, shared)
+					chain = translate.BuildDetectedLevelChainShared(translate.DetectedLevelFieldNames, translate.DetectedLevelChainGrouping, nil, shared)
+				}
+				guard := logsql.GuardRegexpNewlines
+				if p.exactRegexps() {
+					guard = logsql.GuardRegexpExact
+				}
+				query := guard(`app:="a" ~"(?s)x." ` + chain + ` | stats by (detected_level) count() as c`)
+				loc, ok := locateLevelChain(ctx, query)
+				if !ok {
+					t.Fatal("guarded chain not found before phasing")
+				}
+				phased := withWindowPhaseFilter(ctx, query, time.Unix(1700000017, 0), 10*time.Minute, 5*time.Minute)
+				phaseLoc, ok := locateLevelChain(ctx, phased)
+				if !ok || phaseLoc.base != loc.base {
+					t.Fatal("phase placement changed the presence probe's base")
+				}
+				parsed, err := logsql.Parse(phased)
+				if err != nil {
+					t.Fatal(err)
+				}
+				boundaryText, boundary := phaseLoc.phaseBoundary(phased)
+				prefix, err := logsql.Parse(strings.TrimSpace(boundaryText[:boundary]))
+				if err != nil {
+					t.Fatal(err)
+				}
+				end := len(prefix.Pipes)
+				if end >= len(parsed.Pipes) {
+					t.Fatal("phase did not follow one complete chain")
+				}
+				if phase, ok := parsed.Pipes[end].(logsql.PipeMath); !ok || phase.Alias != "__lvp_window_phase" {
+					t.Fatal("phase did not follow the chain's scratch-field delete")
+				}
+				params := url.Values{"query": {query}, "start": {"2023-11-14T22:00:00Z"}, "end": {"2023-11-14T22:30:00Z"}}
+				out, witness := p.pruneLevelChain(ctx, statsQueryRangePath, params)
+				if out.Get("query") == query || witness == nil {
+					t.Fatalf("%s cold=%t shared=%t: guarded chain was not pruned", version, cold, shared != nil)
+				}
+				if _, err := logsql.Parse(out.Get("query")); err != nil {
+					t.Fatal(err)
+				}
+				if shared != nil && !strings.Contains(out.Get("query"), "__j_latency") {
+					t.Fatal("pruning dropped the plan's shared unpack labels")
+				}
+				if again, _ := p.pruneLevelChain(ctx, "/select/logsql/stats_query", params); again.Get("query") != query {
+					t.Fatal("an instant request was changed")
+				}
+			}
+		}
+	}
+}
+
+func BenchmarkLocateLevelChain(b *testing.B) {
+	_ = plainLevelChainPattern()
+	raw := `app:="a" ~"(?s)x." ` + fullLevelChain() + ` | stats by (detected_level) count() as c`
+	for _, tc := range []struct{ name, query string }{
+		{"no_chain", `app:="a" | stats count()`},
+		{"literal", raw},
+		{"canonical", logsql.GuardRegexpExact(raw)},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			memo := new(levelChainLocationMemo)
+			_, _ = memo.locate(context.Background(), tc.query)
+			b.ReportAllocs()
+			for b.Loop() {
+				_, _ = memo.locate(context.Background(), tc.query)
+			}
+		})
+	}
+	b.Run("canonical_cold", func(b *testing.B) {
+		query := logsql.GuardRegexpExact(raw)
+		b.ReportAllocs()
+		for b.Loop() {
+			_, _ = computeLevelChainLocation(context.Background(), query)
+		}
+	})
+	b.Run("shared_warm", func(b *testing.B) {
+		shared := &translate.SharedUnpack{Keys: []string{"latency", "amount"}}
+		ctx := withLevelSharedUnpack(context.Background(), shared)
+		chain := translate.BuildDetectedLevelChainShared(translate.DetectedLevelFieldNames, translate.DetectedLevelChainGrouping, nil, shared)
+		query := logsql.GuardRegexpExact(`app:="a" ~"(?s)x." ` + chain + ` | stats count()`)
+		memo := new(levelChainLocationMemo)
+		_, _ = memo.locate(ctx, query)
+		b.ReportAllocs()
+		for b.Loop() {
+			_, _ = memo.locate(ctx, query)
+		}
+	})
+	b.Run("previous_literal_search", func(b *testing.B) {
+		chain := strings.TrimSuffix(fullLevelChain(), levelChainDelete)
+		b.ReportAllocs()
+		for b.Loop() {
+			if strings.Index(raw, chain) < 0 || strings.Count(raw, chain) != 1 {
+				b.Fatal("missing literal chain")
+			}
+		}
+	})
+}
+
+func BenchmarkPruneLevelChain(b *testing.B) {
+	benchmarkPruneLevelChain(b, func(p *Proxy, ctx context.Context, params url.Values) (url.Values, *levelWitness) {
+		return p.pruneLevelChain(ctx, statsQueryRangePath, params)
+	})
+}
+
+func BenchmarkPruneLevelChainCold(b *testing.B) {
+	benchmarkPruneLevelChainMode(b, func(p *Proxy, ctx context.Context, params url.Values) (url.Values, *levelWitness) {
+		return p.pruneLevelChain(ctx, statsQueryRangePath, params)
+	}, true)
+}
+
+func benchmarkPruneLevelChain(b *testing.B, prune func(*Proxy, context.Context, url.Values) (url.Values, *levelWitness)) {
+	benchmarkPruneLevelChainMode(b, prune, false)
+}
+
+func benchmarkPruneLevelChainMode(b *testing.B, prune func(*Proxy, context.Context, url.Values) (url.Values, *levelWitness), cold bool) {
+	shared := &translate.SharedUnpack{Keys: []string{"latency", "amount"}}
+	for _, tc := range []struct {
+		name   string
+		shared *translate.SharedUnpack
+		guard  bool
+	}{
+		{"literal_warm", nil, false},
+		{"canonical_warm", nil, true},
+		{"shared_literal", shared, false},
+		{"shared_canonical", shared, true},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			srv, fake := newJSONVolumeFakeVL(b, nil)
+			fake.presence = true
+			c := cache.New(time.Minute, 100)
+			p, err := New(Config{BackendURL: srv.URL, Cache: c, LogLevel: "error"})
+			if err != nil {
+				b.Fatal(err)
+			}
+			b.Cleanup(func() { _ = p.Shutdown(context.Background()); c.Close() })
+			p.setReleaseForTest("v1.54.0")
+			ctx := context.Background()
+			chain := fullLevelChain()
+			if tc.shared != nil {
+				ctx = withLevelSharedUnpack(ctx, tc.shared)
+				chain = translate.BuildDetectedLevelChainShared(translate.DetectedLevelFieldNames, translate.DetectedLevelChainGrouping, nil, tc.shared)
+			}
+			query := `app:="bench" ~"(?s)x." ` + chain + ` | stats by (detected_level) count() as c`
+			if tc.guard {
+				query = logsql.GuardRegexpExact(query)
+			}
+			params := url.Values{"query": {query}, "start": {"2023-11-14T22:00:00Z"}, "end": {"2023-11-14T22:30:00Z"}}
+			_, _ = prune(p, ctx, params) // settle the backend-data cache before measuring CPU
+			b.ReportAllocs()
+			for i := 0; b.Loop(); i++ {
+				if cold {
+					// Change only a post-stats pipe: the pure location is cold,
+					// while the presence probe's unchanged base remains settled.
+					params.Set("query", query+" | limit "+strconv.Itoa(i+1))
+				}
+				_, _ = prune(p, ctx, params)
+			}
+		})
+	}
+}
+
+// conformance: semantics/regexp-line-filter-exact-below-vl-1-56, architecture-syntax-package-layering
+func TestLevelChainLocationMemoIsPureBoundedAndWarmAllocationFree(t *testing.T) {
+	memo := new(levelChainLocationMemo)
+	query := logsql.GuardRegexpExact(`app:="a" ~"(?s)x." ` + fullLevelChain() + ` | stats count()`)
+	first, ok := memo.locate(context.Background(), query)
+	if !ok || first.shared != nil {
+		t.Fatal("plain location retained a shared request context")
+	}
+	second, ok := memo.locate(context.Background(), query)
+	if !ok {
+		t.Fatal("memo lost the location")
+	}
+	for _, loc := range []levelChainLocation{first, second} {
+		text, ok := loc.splice("", strings.TrimSuffix(fullLevelChain(), levelChainDelete), loc.rest)
+		if !ok || text == "" {
+			t.Fatal("memo lost the splice")
+		}
+		if expected, _ := first.splice("", strings.TrimSuffix(fullLevelChain(), levelChainDelete), first.rest); text != expected {
+			t.Fatal("cold and warm locations write different text")
+		}
+	}
+	if got := testing.AllocsPerRun(100, func() { _, _ = memo.locate(context.Background(), query) }); got != 0 {
+		t.Fatalf("warm location allocates %g times", got)
+	}
+	var wg sync.WaitGroup
+	for worker := 0; worker < 4; worker++ {
+		wg.Go(func() {
+			for i := 0; i < maxLevelChainLocations; i++ {
+				_, _ = memo.locate(context.Background(), `worker:="`+strconv.Itoa(worker)+`" entry:="`+strconv.Itoa(i)+`" `+fullLevelChain())
+			}
+		})
+	}
+	wg.Wait()
+	entries := 0
+	memo.entries.Range(func(rawKey, value any) bool {
+		entries++
+		e, ok := value.(levelChainMemoEntry)
+		if !ok {
+			t.Fatal("memo holds something other than immutable location strings")
+		}
+		key := rawKey.(levelChainMemoKey)
+		bytes := len(key.query) + len(key.sharedChain) + len(e.base) + len(e.prefix) + len(e.rest) + len(e.phaseText)
+		if bytes > maxLevelChainEntryBytes || len(key.query) > maxLevelChainLocationBytes || len(key.sharedChain) > maxLevelChainLocationBytes {
+			t.Fatal("memo exceeded its retained string-payload bound")
+		}
+		return true
+	})
+	if entries > maxLevelChainLocations || int(memo.count.Load()) != entries {
+		t.Fatalf("memo has %d entries/count %d, bound %d", entries, memo.count.Load(), maxLevelChainLocations)
+	}
+	uncached := new(levelChainLocationMemo)
+	_, _ = uncached.locate(context.Background(), `padding:="`+strings.Repeat("x", maxLevelChainLocationBytes)+`" `+query)
+	if uncached.count.Load() != 0 {
+		t.Fatal("an oversized query entered the memo")
+	}
+}
+
+// conformance: semantics/regexp-line-filter-exact-below-vl-1-56, architecture-syntax-package-layering
+func TestLevelChainLocationMemoScopesSharedInputs(t *testing.T) {
+	memo := new(levelChainLocationMemo)
+	a := &translate.SharedUnpack{Keys: []string{"latency"}, Cond: `kind:="a"`}
+	render := func(s *translate.SharedUnpack) string {
+		return translate.BuildDetectedLevelChainShared(translate.DetectedLevelFieldNames, translate.DetectedLevelChainGrouping, nil, s)
+	}
+	query := logsql.GuardRegexpExact(`app:="a" ~"(?s)x." ` + render(a) + ` | stats count()`)
+	ctx := withLevelSharedUnpack(context.Background(), a)
+	if loc, ok := memo.locate(ctx, query); !ok || loc.shared != a {
+		t.Fatal("shared chain was not recognized")
+	}
+	copyA := &translate.SharedUnpack{Keys: []string{"latency"}, Cond: a.Cond}
+	if loc, ok := memo.locate(withLevelSharedUnpack(context.Background(), copyA), query); !ok || loc.shared != copyA {
+		t.Fatal("memo retained a pointer from an earlier request")
+	}
+	baseline := testing.AllocsPerRun(100, func() { _ = render(a) })
+	warm := testing.AllocsPerRun(100, func() { _, _ = memo.locate(ctx, query) })
+	if warm > baseline {
+		t.Fatalf("shared lookup adds allocations: %g, existing rendered-chain lookup %g", warm, baseline)
+	}
+	for _, other := range []*translate.SharedUnpack{
+		{Keys: []string{"amount"}, Cond: a.Cond},
+		{Keys: []string{"latency"}, Cond: `kind:="b"`},
+	} {
+		if render(a) == render(other) {
+			t.Fatal("the negative fixture must have a different complete shared chain")
+		}
+		if _, ok := memo.locate(withLevelSharedUnpack(context.Background(), other), query); ok {
+			t.Fatal("a different shared label/condition reused another chain's location")
+		}
+	}
+	plain := logsql.GuardRegexpExact(`app:="a" ~"(?s)x." ` + fullLevelChain() + ` | stats count()`)
+	for i := 0; i < 2; i++ {
+		if loc, ok := memo.locate(ctx, plain); !ok || loc.shared != nil {
+			t.Fatal("a plain chain inherited the context's unrelated shared labels")
+		}
+	}
+}
+
+// conformance: semantics/regexp-line-filter-exact-below-vl-1-56, semantics/regexp-dot-matches-newline-on-fast-paths, semantics/regexp-cold-tier-inexact-below-vl-1-56
+func TestPruneBeforeSlotReusesWitnessAfterWholeQueryCompaction(t *testing.T) {
+	for _, version := range []string{"v1.49.0", "v1.56.0"} {
+		for _, cold := range []bool{false, true} {
+			srv, fake := newJSONVolumeFakeVL(t, nil)
+			fake.presence = true
+			p := newSlidingTestProxy(t, srv.URL)
+			t.Cleanup(func() { _ = p.Shutdown(context.Background()); p.cache.Close() })
+			p.setReleaseForTest(version)
+			if cold {
+				p.coldRouter = &ColdRouter{}
+				t.Cleanup(func() { p.coldRouter = nil })
+			}
+			p.statsQueryRangeSem = makeStatsQueryRangeSem(1)
+			guard := logsql.GuardRegexpNewlines
+			if p.exactRegexps() {
+				guard = logsql.GuardRegexpExact
+			}
+			base := guard(`app:="a" ~"` + strings.Repeat(".", 600) + `"`)
+			query := base + " " + fullLevelChain() + " | stats by (detected_level, " + strings.Repeat("p", 1000) + ") count() as c"
+			params := url.Values{"query": {query}, "start": {"2023-11-14T22:00:00Z"}, "end": {"2023-11-14T22:30:00Z"}}
+			before := params.Encode()
+			normalized := guardOutboundQuery(params, p.exactRegexps())
+			if normalized.Get("query") == query {
+				t.Fatal("the fixture must cross the whole-query compaction budget after stats are appended")
+			}
+			ctx := p.pruneBeforeSlot(context.Background(), params)
+			saved, _ := ctx.Value(levelPrunedKey{}).(*levelPruned)
+			if saved == nil || saved.witness == nil || !sameStatsParams(saved.sent, normalized) {
+				t.Fatalf("%s cold=%t: pre-slot witness is keyed by a different query than vlPostHTTP sends", version, cold)
+			}
+			<-p.statsQueryRangeSem // simulate the caller holding its sole stats slot
+			out, witness := p.pruneLevelChain(ctx, statsQueryRangePath, normalized)
+			p.statsQueryRangeSem <- struct{}{}
+			if witness != saved.witness || out.Get("query") != saved.out.Get("query") || params.Encode() != before {
+				t.Fatal("the sender lost its precomputed witness or changed caller parameters")
+			}
+			fake.mu.Lock()
+			probes := len(fake.presenceCalls)
+			fake.mu.Unlock()
+			if probes != 1 {
+				t.Fatalf("the presence probe ran %d times, want one before the slot", probes)
+			}
+		}
 	}
 }
 

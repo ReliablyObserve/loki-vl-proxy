@@ -17,10 +17,23 @@ why: |
   semantics/regexp-line-filter-exact-below-vl-1-56 unlike RE2 on the rows it
   serves. The rows of the hot tier are right.
 
-  Not changed here. Guarding the cold send alone would send a text that the
-  keys of its answers are not built from. The fix is a cold capability (the
-  cold engine's release, or a declared floor) read by a cold lowering profile,
-  so the cold text and its keys are written exact from the plan.
+  The lowering profile now requires the exact form when any configured
+  recipient lacks an observed regexp capability. The cold manifest does not
+  attest an engine release, so its capability remains unknown; the hot release
+  never enables its fast path. This shared profile is selected before
+  translation and cache lookup, so the lowered text and its cache identity
+  agree. The cold send also retains the exact guard for replayed texts.
+
+  The pending proof chain links matrix case regexp_cold_tier_exact to
+  TestQuerySemanticsMatrix's in-process cold-only proxy over the same public
+  regexp witness rows. Both recipients use the existing stack's actual
+  VictoriaLogs pin: this is a cold-routing proof, not a live claim about two
+  different engine versions. TestColdRegexpProfilePrecedesTheTranslationCache
+  separately holds the hot-v1.56/unknown-cold capability composition and the
+  translation identity; TestRegexpExactMatchesLoki holds the emitted regexp
+  forms to the recorded Loki and supported VictoriaLogs matcher answers.
+  The ordinary regexp-exact A/B set measures generator traffic, not this
+  cold-only path, and does not stand in for its API proof.
 request:
   method: GET
   path: /loki/api/v1/query_range
@@ -40,10 +53,10 @@ gap:
   status: open
   impact: edge
   effort: M
-  area: 'internal/proxy/cold_routing.go (guardOutboundQuery with false; the cold tier gets the translation text), internal/capability (no cold engine release)'
+  area: 'internal/proxy/cold_routing.go, internal/proxy/backend.go (conservative recipient profile), internal/proxy/query_translation.go (profile before cache identity)'
   loki: 'RE2 on every row'
-  proxy: 'rows of the cold tier are matched by the cold engine; with the hot gate on, an affected regexp reaches it as written'
-  planned_test: 'none yet: a cold capability and a cold lowering profile, then the matcher differential of TestRegexpExactMatchesLoki against the cold engine'
+  proxy: 'conservative exact lowering is implemented; the strict cold-only live matrix and current runtime proofs remain required before this gap is closed'
+  planned_test: 'TestColdRegexpProfilePrecedesTheTranslationCache, TestMappedReservedRegexpProfilesKeepTheirCacheIdentity, TestRegexpExactMatchesLoki and TestQuerySemanticsMatrix/regexp_cold_tier_exact'
   visual: none
-  visual_reason: 'cold-tier rows of an affected regexp only; no panel'
+  visual_reason: 'backend routing has no separate Grafana panel; regexp_cold_tier_exact targets strict cold-only API parity, while the affected line filters have their own native Explore scenes'
   clusters: []

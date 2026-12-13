@@ -615,7 +615,7 @@ func (p *Proxy) translateQueryOpts(ctx context.Context, logql string, keepLine b
 	// names the scope, and no later translator gives the same key.
 	cacheKey += lt.aliasMemoKey()
 	exact := p.exactRegexps()
-	cacheKey += exactTranslationKey(exact, normalized)
+	cacheKey += exactTranslationKey(exact, normalized, lt.reservedRegexpMappings)
 	if p.translationCache != nil {
 		if cached, ok := p.translationCache.Get(cacheKey); ok {
 			p.observeInternalOperation(ctx, "translate_query", "cache_hit", time.Since(start))
@@ -732,11 +732,19 @@ func (p *Proxy) translateQueryOpts(ctx context.Context, logql string, keepLine b
 // exactTranslationKey is what the translation cache key of query adds for the gate: under exact, a query that may
 // hold a regexp of an inexact shape has its regexps written in the exact form (exactTranslation), not the text of a
 // release with the fix. A query without such a regexp has the same text either way, and its key is left as it was.
-func exactTranslationKey(exact bool, query string) string {
-	if exact && mayLowerInexactRegexp(query) {
-		return "\x00rx-exact"
+func exactTranslationKey(exact bool, query string, reservedMappings bool) string {
+	// Reserved aliases may use a stream matcher even when their raw name appears ordinary.
+	if mayLowerInexactRegexp(query) && (reservedMappings || regexpExactResponseKeyVersion(query) != "") {
+		return regexpTranslationModeKey(exact)
 	}
 	return ""
+}
+
+func regexpTranslationModeKey(exact bool) string {
+	if exact {
+		return "\x00rx-exact-v2"
+	}
+	return "\x00rx-newlines-v2"
 }
 
 // mayLowerInexactRegexp screens a LogQL query for a regexp the exact form rewrites: a regexp of such a shape in its
@@ -751,14 +759,14 @@ func mayLowerInexactRegexp(query string) bool {
 // one the codec does not read back is returned as it is, and the outbound guard (guardOutboundQuery) still sends its
 // regexps exact.
 func exactTranslation(text string, exact bool) string {
-	if !exact || !logsql.MayHoldInexactRegexpText(text) {
+	if !logsql.MayHoldInexactRegexpText(text) {
 		return text
 	}
 	op, err := translator.DecodePhysical(text)
 	if err != nil {
 		return text
 	}
-	guarded, changed := lower.GuardRegexpsChanged(op)
+	guarded, changed := lower.GuardRegexpsChangedFor(op, exact)
 	if !changed {
 		return text
 	}

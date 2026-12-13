@@ -36,5 +36,5 @@ func PlanLogFilter(p *queryplan.Plan, prof Profile) (logsql.FilterExpr, error) {
 		// A delete removes the rows RE2 reads, on every release (logsql.GuardRegexpExact).
 		return logsql.GuardRegexpExactFilter(q.Filter), nil
 	}
-	return q.Filter, nil
+	return logsql.GuardRegexpNewlinesFilter(q.Filter), nil
 }

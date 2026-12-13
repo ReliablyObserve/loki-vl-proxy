@@ -15,12 +15,26 @@ why: |
   v1.54.0 the proxy keeps "xtimeout\nx" for `|~ ".+timeout.+"` and Loki does
   not. Only lines that hold a newline differ.
 
-  Related open case, from the same matcher differential, on every release:
+  Related case, from the same matcher differential, on every release:
   semantics/regexp-explicit-dotall-flag-dropped-on-slow-path.
 
-  Not changed here. Rewriting `.` to `[^\n]` would be exact, but it removes
-  every fast path from the commonest line filter regexps, 10 to 50 times the
-  matcher cost per line. That trade needs its own measurement and decision.
+  The typed regexp guard now splits the predicate into a fast branch for
+  lines without a newline and an exact RE2 branch for lines with one. Both
+  branches are lowered before cache identities are built. Ordinary field
+  matchers retain their own dot semantics; stream matchers and bare message
+  regexps are normalized according to their respective input semantics.
+
+  The pending regression proof uses the strict matrix case
+  regexp_dot_excludes_newline and its existing TestQuerySemanticsMatrix log
+  comparison. The native Explore scene explore-regexp-newline-witness takes
+  that query by case_id at 15m; seed_regexp_exact_fixture mirrors the same
+  public witness inputs into tenant 0 without an env=production label.
+  Its kept and dropped newline rows discriminate the matcher behavior.
+  Separately, RX4 of bench/ab/shapes.json's regexp-exact set and the native
+  Explore scene explore-regexp-dot-count read `.+timeout.+` over populated
+  api-gateway production history at 1h, 6h, 12h, 18h, 24h and 48h. The short
+  witness does not establish parity or performance over those larger windows;
+  they require complete paired history and their own measured receipts.
 request:
   method: GET
   path: /loki/api/v1/query_range
@@ -40,10 +54,15 @@ gap:
   status: open
   impact: edge
   effort: M
-  area: 'internal/logsql/regexp_exact.go (VictoriaLogs regexp fast paths; no exact form chosen yet)'
+  area: 'internal/logsql/regexp_exact.go (newline-aware typed predicate), internal/queryplan/lower/outbound_guard.go'
   loki: '. matches no newline without (?s)'
-  proxy: 'a fast path of VictoriaLogs reads . as any character, a newline included'
-  planned_test: 'TestRegexpExactMatchesLoki (internal/querycorpus: pins the newline-only difference of .+timeout.+ on v1.49.0 and v1.54.0, and fails once VictoriaLogs keeps Loki''s lines)'
-  visual: none
-  visual_reason: 'multi-line log lines only; no panel'
+  proxy: 'newline-aware lowering matches the recorded oracle; strict live matrix and current runtime proofs remain required before closing this gap'
+  planned_test: 'TestRegexpExactMatchesLoki (Loki and VictoriaLogs v1.49.0/v1.54.0/v1.56.0, both guard profiles), TestQuerySemanticsMatrix/regexp_dot_excludes_newline'
   clusters: []
+perf:
+  max_ratio: 2.0
+  target_ratio: 1.0
+  modes: [cold, warm, refresh]
+  locked: false
+  locked_since: null
+  effort_exception: null

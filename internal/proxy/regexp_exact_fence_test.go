@@ -27,6 +27,16 @@ func TestRegexpExactResponseKeyFence(t *testing.T) {
 		`{app="a"} !> "<_> x <_>"`,
 		`{_time=~"[ab].*x.*"} |= "a"`,
 		`{app="a"} |~ ".{1,}timeout.{1,}"`,
+		`{app="a"} |~ "err.r" |= "a+b"`,
+		`{event_time=~"error\\b"}`,
+		`{app="a"} | _time=~"error\\b"`,
+		`{app="a"} | event_time!~"error\\b"`,
+		`sum(count_over_time({app="a"} | (event_time=~"error\\b" or _time=~"id\\B") [5m]))`,
+		`{app="a"} | logfmt | msg=~".+id.+"`,
+		`{app="a"} | _time=~"(?s)x."`,
+		`{app="a"} | _time!~"(?s)x."`,
+		`{app="a"} | (_time=~"(?s)x." or (_stream!~"(?s)x." and level="error"))`,
+		`{app=~".+api.+"}`,
 	} {
 		if regexpExactResponseKeyVersion(q) != regexpExactResponseVersion {
 			t.Errorf("%s: not fenced", q)
@@ -41,13 +51,12 @@ func TestRegexpExactResponseKeyFence(t *testing.T) {
 		`{app="a"}`,
 		`{app=~"api.*"} |~ "error"`,
 		`{app="a"} |~ "(?i)error\\b"`,
-		`{app="a"} |~ "err.r" |= "a+b"`,
 		`{app="a"} |= "error\\b"`,
 		`sum(rate({app=~"a|b"}[5m]))`,
-		`{app="a"} | logfmt | msg=~".+id.+"`,
-		`{app=~".+api.+"}`,
 		`{app="a"} |> "<_> x"`,
 		`{app="a"} |~ "a" or ip("1.2.3.4")`,
+		`{event_time=~"api.*"}`,
+		`{app="a"} | event_time=~"api.*"`,
 	} {
 		if got := regexpExactResponseKeyVersion(q); got != "" {
 			t.Errorf("%s: fenced %q", q, got)
@@ -101,7 +110,7 @@ func TestReadKeyRegexpExactFenceScreensTheRawQuery(t *testing.T) {
 		{"lower-case escape", "query=" + strings.ToLower(url.QueryEscape(q)), nil, regexpExactResponseVersion},
 		{"pattern filter", url.Values{"query": {pattern}}.Encode(), nil, regexpExactResponseVersion},
 		{"no mark", url.Values{"query": {`{app="a"} |= "error"`}}.Encode(), nil, ""},
-		{"ordinary regexp", url.Values{"query": {`{app="a"} |~ "err.r"`}}.Encode(), nil, ""},
+		{"dot regexp", url.Values{"query": {`{app="a"} |~ "err.r"`}}.Encode(), nil, regexpExactResponseVersion},
 		{"form only", "", url.Values{"query": {q}}, regexpExactResponseVersion},
 		{"url query wins over the form", url.Values{"query": {`{app="a"}`}}.Encode(), url.Values{"query": {q}}, ""},
 		{"empty url query reads the form", "query=&limit=5", url.Values{"query": {q}}, regexpExactResponseVersion},
@@ -123,5 +132,33 @@ func TestReadKeyRegexpExactFenceScreensTheRawQuery(t *testing.T) {
 		_ = readKeyRegexpExactFence(httptest.NewRequest(http.MethodGet, "/x?query=%7Bapp%3D%22a%22%7D", nil))
 	}) - testing.AllocsPerRun(20, func() { _ = httptest.NewRequest(http.MethodGet, "/x?query=%7Bapp%3D%22a%22%7D", nil) }); got > 0 {
 		t.Errorf("a request without a mark costs %.0f allocations", got)
+	}
+}
+
+// conformance: semantics/regexp-line-filter-exact-below-vl-1-56
+func TestRegexpExactPOSTReadKeyUsesTheExecutedQuery(t *testing.T) {
+	affected := `{app="a"} |~ "error\\b"`
+	plain := `{app="a"}`
+	for _, c := range []struct {
+		name, body, raw string
+	}{
+		{"affected body", affected, plain},
+		{"unaffected body", plain, affected},
+		{"empty body", "", affected},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			p := &Proxy{}
+			params := url.Values{"query": {c.body}, "start": {"1790871720000000000"}, "end": {"1790875320000000000"}}
+			post := postReadCacheRequest("/?"+url.Values{"query": {c.raw}}.Encode(), params)
+			got := p.canonicalReadCacheKey("detected_field_values", "tenant-a", post)
+			get := httptest.NewRequest(http.MethodGet, "/?"+params.Encode(), nil)
+			want := p.canonicalReadCacheKey("detected_field_values", "tenant-a", get)
+			if got != want {
+				t.Fatalf("POST key differs from the executed body query's GET key: got %q want %q", got, want)
+			}
+			if post.FormValue("query") != c.body {
+				t.Fatalf("key construction changed the executed query: %q", post.FormValue("query"))
+			}
+		})
 	}
 }

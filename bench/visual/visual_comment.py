@@ -63,7 +63,7 @@ from vio import dump_json, error_text, load_json, write_text
 MARKER = "<!-- visual-smoke -->"
 LABEL = "visual-change-expected"
 PIXEL_WARN = 0.03  # share of changed pixels main vs PR; header and time picker noise stays below it
-ORDER = {"5m": 0, "15m": 1, "1h": 2, "6h": 3, "24h": 4, "7d": 5, "live": 6}
+ORDER = {rng: index for index, rng in enumerate(("5m", "15m", "1h", "6h", "12h", "18h", "24h", "48h", "7d", "live"))}
 SAFE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
 MD_SPECIAL = re.compile(r"([\\`*_{}\[\]()#+!|<>~&$:@])")
 
@@ -469,7 +469,8 @@ def image(a, name, meta):
 def header(icon, text, a, meta, plan=None):
     sha = lambda k: re.sub(r"[^0-9a-f]", "", str(meta.get(k, "")))[:10]  # noqa: E731
     lines = [MARKER, f"### {icon} Visual smoke: {text}", ""]
-    lines.append(f"Base `{sha('base')}` vs PR `{sha('head')}`, Grafana through the proxy builds and Loki on one fresh stack"
+    stack = "the existing stack with retained data" if meta.get("stack_reused") else "one fresh stack"
+    lines.append(f"Base `{sha('base')}` vs PR `{sha('head')}`, Grafana through the proxy builds and Loki on {stack}"
                  + (f"; [run]({a.run_url})" if a.run_url else "") + ".")
     if meta.get("recaptured"):
         lines.append("Loaded again, once and more patiently, after a first-pass difference or an unsettled page: "
@@ -477,9 +478,10 @@ def header(icon, text, a, meta, plan=None):
     if plan and plan.get("entries"):
         core = [p for p, e in plan["entries"].items() if e["core"]]
         det = [p for p, e in plan["entries"].items() if e["why"] != ["core set"]]
+        ranges = sorted({r for entry in plan["entries"].values() for r in entry["ranges"]}, key=lambda r: ORDER[r])
         lines.append(f"Core set: {len(core)} capture(s) at {plan.get('core_range', '1h')}. Detailed set: {len(det)} entr{'y' if len(det) == 1 else 'ies'}"
                      + (f" ({', '.join(f'`{esc(d)}`' for d in det[:8])}{', ...' if len(det) > 8 else ''})" if det else " (nothing visual touched)")
-                     + f". {int(plan['captures'])} capture(s), 15m/1h/6h, 24h and 7d stay out of PR runs.")
+                     + f". {int(plan['captures'])} capture(s) at {esc(', '.join(ranges))}.")
         if plan.get("trimmed"):
             lines.append(f"Trimmed to the 1h range for the capture budget: {esc(', '.join(plan['trimmed']))}.")
         if plan.get("dropped"):

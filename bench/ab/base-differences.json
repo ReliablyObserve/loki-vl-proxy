@@ -7,6 +7,10 @@
   "parenthesized-range-or-filters/PR6 doubly parenthesised range": {"cause": "Loki reference undercounts the oldest buckets", "issue": 2166, "case": "quality/perf-smoke-loki-reference-oldest-buckets"},
   "sliding-sum-without/SW2 sum without pod, bytes_over_time": {"cause": "Loki reference undercounts the oldest buckets", "issue": 2166, "case": "quality/perf-smoke-loki-reference-oldest-buckets"},
   "json-filter-pushdown/H field breakdown service_version (drilldown)": {"cause": "Loki reference undercounts the oldest buckets (one edge point fewer)", "issue": 2166, "case": "quality/perf-smoke-loki-reference-oldest-buckets"},
-  "nested-aggregation/N16 innermost without under by, tumbling": {"cause": "Loki reference undercounts the oldest buckets (one edge point fewer)", "issue": 2166, "case": "quality/perf-smoke-loki-reference-oldest-buckets"}
+  "nested-aggregation/N16 innermost without under by, tumbling": {"cause": "Loki reference undercounts the oldest buckets (one edge point fewer)", "issue": 2166, "case": "quality/perf-smoke-loki-reference-oldest-buckets"},
+  "numeric-filter-guard/NG5 count, json status >= 1s (Loki: conversion error)": {"cause": "duration ordering retains the unmarked read: Loki rejects the failed conversion with LabelFilterErr while both proxy builds answer 200", "issue": 2205, "case": "semantics/label-filter-numeric-error-label"},
+  "plain-name-after-parser/P4 logfmt count by level": {"cause": "bare logfmt level-group membership differs identically on both proxy builds; the cause remains unisolated", "issue": 2206, "case": "semantics/logfmt-level-group-membership-residual"},
+  "parenthesized-range-or-filters/PR1 count by level, parenthesised json": {"cause": "Loki's first reference undercounts a short bucket span; a fresh reference spelling matches both proxy builds at every differing point", "issue": 2166, "case": "quality/perf-smoke-loki-reference-oldest-buckets"},
+  "parser-sum/PS3 rate, json, logfmt, drop": {"cause": "Loki's first reference undercounts a short bucket span; a fresh reference spelling matches both proxy builds at every differing point", "issue": 2166, "case": "quality/perf-smoke-loki-reference-oldest-buckets"}
  }
 }

@@ -11,39 +11,65 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/capability"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/querycorpus"
 	"github.com/ReliablyObserve/Loki-VL-proxy/test/oraclerun"
 )
 
 // The regexp line filters VictoriaLogs before v1.56.0 matches unlike RE2 (logsql.ExactRegexp), recorded against
-// Loki's engine and VictoriaLogs' store on the oldest release the proxy supports and the oracle's pin: Loki's answer
+// Loki's pipeline and VictoriaLogs' store on the oldest release the proxy supports and the oracle's pin: Loki's answer
 // for every line of a fixture built to reach each wrong fast path, and VictoriaLogs' rows for the text the plan
 // writes and for the text the handler sends (the outbound guard's exact form). LVP_RUN_ORACLES=1 records them.
 const regexpExactRecording = "testdata/regexp-exact-oracle.json"
 
-// regexpExactShapes are the line filters, each with the releases whose VictoriaLogs answers the plan's text unlike
-// Loki on the fixture (inexact: the wrong fast paths the guard replaces) and, for a difference the guard does not
-// remove, the open registry case that names it. The others are controls the guard leaves alone or rewrites into a form
-// that keeps the same lines.
+// regexpExactShapes include line filters and selector/label-filter controls. inexact names the older releases
+// whose matcher still needs the legacy correction after newline normalization. Every served form is compared
+// without excluding multiline rows; the label controls also preserve the unguarded lowering's recorded intent.
 var regexpExactShapes = []struct {
 	q       string
 	inexact string // releases, space separated
-	open    string // a case whose lines (with a newline) still differ after the guard
 }{
 	{q: `{app="a"} |~ "error\\b"`, inexact: "v1.49.0 v1.54.0"},
 	{q: `{app="a"} != "zzz" !~ "a\\b"`, inexact: "v1.49.0 v1.54.0"},
 	{q: `{app="a"} |~ "x^"`, inexact: "v1.49.0 v1.54.0"},
 	{q: `{app="a"} |~ "id\\B"`, inexact: "v1.49.0 v1.54.0"},
-	{q: `{app="a"} |~ ".+timeout.+"`, inexact: "v1.49.0 v1.54.0", open: "semantics/regexp-dot-matches-newline-on-fast-paths"},
+	{q: `{app="a"} |~ ".+timeout.+"`, inexact: "v1.49.0 v1.54.0"},
 	{q: `{app="a"} |~ "GET.+api.+"`, inexact: "v1.49.0 v1.54.0"},
 	{q: `{app="a"} |~ "(GET|POST).+api.+"`, inexact: "v1.49.0"},
 	{q: `{app="a"} |~ "(?s).+timeout.+"`, inexact: "v1.49.0 v1.54.0"},
-	{q: `{app="a"} |~ "(?s)x."`, open: "semantics/regexp-explicit-dotall-flag-dropped-on-slow-path"},
+	{q: `{app="a"} |~ "(?s)x."`},
 	{q: `{app="a"} |> "a <_>a <_>"`},
 	{q: `{app="a"} |~ "error\\b" or "zzz"`},
 	{q: `{app="a"} |~ "err.r"`},
 	{q: `{app="a"} |~ "(?i)error\\b"`},
 	{q: `{app="a"} |~ ".*timeout.*"`},
+	{q: `{app="a"} |~ "foo.+"`},
+	{q: `{app="a"} |~ "x(?s:.)y."`},
+	{q: `{app="a"} |~ "(?s)x(?-s:.)y."`},
+	{q: `{app="a", tag=~".+"}`},
+	{q: `{app="a", tag!~".+"}`},
+	{q: `{app="a", tag=~"(?s).+"}`},
+	{q: `{app="a", tag!~"(?s).+"}`},
+	{q: `{app="a", tag=~"x."}`},
+	{q: `{app="a", tag=~"(?s)x."}`},
+	{q: `{app="a", tag=~"(?-s:x.)"}`},
+	{q: `{app="a"} | tag=~".+"`},
+	{q: `{app="a"} | tag!~".+"`},
+	{q: `{app="a"} | tag=~"(?s).+"`},
+	{q: `{app="a"} | tag!~"(?s).+"`},
+	{q: `{app="a"} | tag=~"x."`},
+	{q: `{app="a"} | tag=~"(?s)x."`},
+	{q: `{app="a"} | tag=~"(?-s:x.)"`},
+	// Large predicates previously fit the backend's query limit before the newline branch duplicated them.
+	{q: `{app="a"} |~ "(?s)` + strings.Repeat(".", 900) + `"`},
+	{q: `{app="a"} |~ "` + strings.Repeat(".", 9000) + `"`},
+	{q: `{app="a"} !~ "` + strings.Repeat(".", 9000) + `"`},
+	{q: `{app="a"} |~ "(?s)` + strings.Repeat(".", 9000) + `"`},
+	{q: `{app="a"} !~ "(?s)` + strings.Repeat(".", 9000) + `"`},
+	{q: `{app="a", tag=~"` + strings.Repeat(".", 9000) + `"}`},
+	{q: `{app="a"} | tag=~"` + strings.Repeat(".", 9000) + `"`},
+	{q: `{app="a"}` + strings.Repeat(` |~ "`+strings.Repeat(".", 900)+`"`, 10)},
 }
 
 // regexpExactLines reach each wrong fast path: a literal with a word boundary after it, a second occurrence of the
@@ -54,6 +80,9 @@ var regexpExactLines = []string{
 	"timeout", "timeoutx", "xtimeout", "xtimeoutx", "timeouttimeoutx", "xtimeouttimeoutx", "x timeout timeout x", "xtimeout\nx", "timeouttimeout\nx",
 	"GETapi", "GETxapix", "GETapiapix", "GETapixapix", "POSTapiapix", "PUTapiapix", "xapiapix", "GET api api x",
 	"a a a x", "a a x", "a xa y", "a a a", "a b a c", "ERROR", "err0r", "zzz",
+	"", "\n", "x\ny", "x\nz", "err\nr", "foo\n", "foo\nx", "x\ny\n",
+	strings.Repeat("x", 8999), strings.Repeat("x", 9000),
+	strings.Repeat("x", 4500) + "\n" + strings.Repeat("x", 4499),
 }
 
 type regexpExactRecord struct {
@@ -63,9 +92,45 @@ type regexpExactRecord struct {
 	Errors map[string]string                       `json:"errors,omitempty"`
 }
 
+func regexpExactProfiles() []diffProfile {
+	profiles := diffProfiles()
+	for _, prof := range profiles {
+		if prof.version == "v1.56.0" {
+			return profiles
+		}
+	}
+	newest := profiles[0]
+	newest.name, newest.version, newest.modfile = "v1.56 loki profile", "v1.56.0", "go.v1.56.0.mod"
+	return append(profiles, newest)
+}
+
 func regexpExactLinesHash() string {
-	sum := sha256.Sum256([]byte(strings.Join(regexpExactLines, "\x00")))
+	rows := make([]diffStoreRow, len(regexpExactLines))
+	for i, line := range regexpExactLines {
+		rows[i] = regexpExactRow(line)
+	}
+	data, _ := json.Marshal(rows)
+	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:8])
+}
+
+func regexpExactRow(line string) diffStoreRow {
+	return diffStoreRow{Stream: [][2]string{{"app", "a"}, {"tag", line}}, Fields: [][2]string{{"_msg", line}}}
+}
+
+// A reserved field or its mapped name is read through the stream index rather than the ordinary field filter.
+// Reuse the same label values and Loki answer to check that recipient too.
+func regexpExactNativeStreamText(q string) string {
+	var pattern string
+	switch q {
+	case `{app="a", tag=~"x."}`:
+		pattern = "x."
+	case `{app="a", tag=~"(?s)x."}`:
+		pattern = "(?s)x."
+	default:
+		return ""
+	}
+	return (logsql.AndExpr{Left: logsql.FieldExact("app", "a"), Right: logsql.StreamFilter{Matchers: []logsql.LabelMatcher{{Name: "tag", Op: "=~", Value: pattern}}}}).String()
 }
 
 // regexpExactTexts are the plan's text of q and the text the handler of the profile sends.
@@ -75,17 +140,46 @@ func regexpExactTexts(t *testing.T, prof diffProfile, q string) (plan, sent stri
 	if err != nil {
 		t.Fatalf("%s: %v", q, err)
 	}
-	sent = diffSentText(runDiffHandler(t, prof, q, nil, false).sent)
+	// Supply the pin through the production observed-header path, so the v1.56 capture exercises newline-only mode.
+	sent = diffSentText(runDiffHandler(t, prof, q, nil, false, true).sent)
 	if sent == "" {
 		t.Fatalf("%s: the handler of %s sent nothing", q, prof.name)
 	}
 	return plan, sent
 }
 
-// TestRegexpExactMatchesLoki holds the handler's text of each shape to Loki's answer on VictoriaLogs v1.49.0 and
-// v1.54.0, and pins that the plan's text, sent as it is, is answered unlike Loki for the shapes the guard exists for.
+// conformance: vl-regexp-re2-exact, semantics/regexp-dot-matches-newline-on-fast-paths, semantics/regexp-explicit-dotall-flag-dropped-on-slow-path
+func TestRegexpGuardObservedAndUnknownReceipts(t *testing.T) {
+	profiles := regexpExactProfiles()
+	var known diffProfile
+	for _, profile := range profiles {
+		if profile.version == "v1.56.0" {
+			known = profile
+		}
+	}
+	if known.version == "" {
+		t.Fatal("this receipt control needs the v1.56 profile")
+	}
+	const q = `{app="a"} |~ ".+timeout.+"`
+	plan, sent := regexpExactTexts(t, known, q)
+	if want := logsql.GuardRegexpNewlines(plan); sent != want {
+		t.Fatalf("observed v1.56 must select newline-only guard: %s; want %s", sent, want)
+	}
+	unknown := known
+	unknown.name, unknown.version = "unknown version receipt", ""
+	guarded := diffSentText(runDiffHandler(t, unknown, q, nil, false).sent)
+	if want := logsql.GuardRegexpExact(plan); guarded != want {
+		t.Fatalf("unknown receipt must retain legacy correction: %s; want %s", guarded, want)
+	}
+	if guarded == sent {
+		t.Fatal("the fixture did not discriminate known and unknown receipt modes")
+	}
+}
+
+// TestRegexpExactMatchesLoki holds each served shape to Loki on the supported floor, the oracle pin and v1.56.0.
+// Both guard modes are recorded; legacy correction is required on older versions and newline-only on v1.56.
 //
-// conformance: vl-regexp-re2-exact, semantics/regexp-line-filter-exact-below-vl-1-56
+// conformance: vl-regexp-re2-exact, semantics/regexp-line-filter-exact-below-vl-1-56, semantics/regexp-dot-matches-newline-on-fast-paths, semantics/regexp-explicit-dotall-flag-dropped-on-slow-path
 func TestRegexpExactMatchesLoki(t *testing.T) {
 	t.Cleanup(querycorpus.PauseRecording())
 	if os.Getenv("LVP_RUN_ORACLES") == "1" {
@@ -102,7 +196,7 @@ func TestRegexpExactMatchesLoki(t *testing.T) {
 	if rec.Lines != regexpExactLinesHash() {
 		t.Fatal("the fixture changed: record again with LVP_RUN_ORACLES=1")
 	}
-	for _, prof := range diffProfiles() {
+	for _, prof := range regexpExactProfiles() {
 		inexact := 0
 		for _, s := range regexpExactShapes {
 			loki, ok := rec.Loki[s.q]
@@ -115,23 +209,49 @@ func TestRegexpExactMatchesLoki(t *testing.T) {
 				t.Errorf("%s on %s: the handler sent %s, the plan's text through the guard is %s", s.q, prof.name, sent, prof.sentForm(plan))
 			}
 			answers := rec.VL[prof.version][s.q]
+			if native := regexpExactNativeStreamText(s.q); native != "" {
+				if raw, ok := answers[native]; !ok {
+					t.Errorf("%s on %s: native stream control needs recording", s.q, prof.name)
+				} else {
+					t.Logf("%s on %s: native stream before correction equals Loki: %v", s.q, prof.name, raw == loki)
+				}
+				for _, text := range []string{logsql.GuardRegexpExact(native), logsql.GuardRegexpNewlines(native)} {
+					if kept, ok := answers[text]; !ok || kept != loki {
+						t.Errorf("%s on %s: corrected native stream keeps %s, Loki %s (recorded %v)", s.q, prof.name, regexpExactDescribe(kept), regexpExactDescribe(loki), ok)
+					}
+				}
+			}
+			if strings.Contains(s.q, "tag") {
+				raw, err := diffTranslate(s.q, prof, false)
+				if err != nil {
+					t.Fatal(err)
+				}
+				bits, ok := answers[raw]
+				if !ok || bits != loki {
+					t.Errorf("%s on %s: the unguarded lowered field intent differs: %s keeps %s, Loki %s (recorded %v)", s.q, prof.name, raw, regexpExactDescribe(bits), regexpExactDescribe(loki), ok)
+				}
+			}
+			// The legacy correction must also be exact on a newer backend. The newline-only mode is the served
+			// form once the backend has fixed the legacy defects; on older backends it remains a raw control.
+			for _, legacy := range []bool{false, true} {
+				text := logsql.GuardRegexpNewlines(plan)
+				if legacy {
+					text = logsql.GuardRegexpExact(plan)
+				}
+				bits, ok := answers[text]
+				if !ok {
+					t.Errorf("%s on %s legacy %v: no recorded answer for %s", s.q, prof.name, legacy, text)
+				} else if (legacy || capability.ForRelease(capability.ParseRelease(prof.version)).On(capability.RegexpRE2Exact)) && bits != loki {
+					t.Errorf("%s on %s legacy %v: sent %s keeps %s, Loki %s", s.q, prof.name, legacy, text, regexpExactDescribe(bits), regexpExactDescribe(loki))
+				}
+			}
 			planKept, ok1 := answers[plan]
 			sentKept, ok2 := answers[sent]
 			if !ok1 || !ok2 {
 				t.Errorf("%s on %s: VictoriaLogs' answers are stale for %s / %s: record again with LVP_RUN_ORACLES=1", s.q, prof.name, plan, sent)
 				continue
 			}
-			if s.open != "" {
-				// The open difference: only lines with a newline differ, and they do (the case stays open until
-				// VictoriaLogs reads them as Loki does).
-				if !regexpExactOnlyNewlines(sentKept, loki) {
-					t.Errorf("%s on %s: VictoriaLogs keeps %s for the sent %s, Loki %s: more than the open case %s", s.q, prof.name, regexpExactDescribe(sentKept), sent, regexpExactDescribe(loki), s.open)
-				}
-				if sentKept == loki {
-					t.Errorf("%s on %s: VictoriaLogs now keeps Loki's lines: close the case %s", s.q, prof.name, s.open)
-				}
-				sentKept, planKept, loki = regexpExactWithoutNewlines(sentKept), regexpExactWithoutNewlines(planKept), regexpExactWithoutNewlines(loki)
-			}
+
 			if sentKept != loki {
 				t.Errorf("%s on %s: VictoriaLogs keeps %s for the sent %s, Loki %s", s.q, prof.name, regexpExactDescribe(sentKept), sent, regexpExactDescribe(loki))
 			}
@@ -143,24 +263,8 @@ func TestRegexpExactMatchesLoki(t *testing.T) {
 				inexact++
 			}
 		}
-		t.Logf("%s: %d of %d shapes answered unlike Loki without the guard, none with it (past the lines with a newline of the open cases)", prof.name, inexact, len(regexpExactShapes))
+		t.Logf("%s: %d of %d shapes need legacy correction after newline normalization; every required guard mode equals Loki", prof.name, inexact, len(regexpExactShapes))
 	}
-}
-
-// regexpExactOnlyNewlines is whether the kept lines a and b differ only in lines that hold a newline.
-func regexpExactOnlyNewlines(a, b string) bool {
-	return regexpExactWithoutNewlines(a) == regexpExactWithoutNewlines(b)
-}
-
-// regexpExactWithoutNewlines is bits with the lines that hold a newline marked dropped.
-func regexpExactWithoutNewlines(bits string) string {
-	out := []byte(bits)
-	for i := range out {
-		if i < len(regexpExactLines) && strings.Contains(regexpExactLines[i], "\n") {
-			out[i] = '0'
-		}
-	}
-	return string(out)
 }
 
 // regexpExactDescribe lists the kept lines of a bit string.
@@ -181,7 +285,11 @@ func recordRegexpExact(t *testing.T) {
 	var cases []oraclerun.ProcessCase
 	for _, s := range regexpExactShapes {
 		for _, line := range regexpExactLines {
-			cases = append(cases, oraclerun.ProcessCase{Query: s.q, Labels: map[string]string{"app": "a"}, Line: line})
+			labels := map[string]string{}
+			for _, pair := range regexpExactRow(line).Stream {
+				labels[pair[0]] = pair[1]
+			}
+			cases = append(cases, oraclerun.ProcessCase{Query: s.q, Labels: labels, Line: line})
 		}
 	}
 	answers, err := oraclerun.LokiProcess(filepath.Join(root, "test", "oracle", "loki"), cases)
@@ -195,7 +303,7 @@ func recordRegexpExact(t *testing.T) {
 			if a.Error != "" {
 				t.Fatalf("%s: Loki: %s", s.q, a.Error)
 			}
-			if a.Keep {
+			if a.Selected && a.Keep {
 				b.WriteByte('1')
 			} else {
 				b.WriteByte('0')
@@ -204,7 +312,7 @@ func recordRegexpExact(t *testing.T) {
 		rec.Loki[s.q] = b.String()
 	}
 	byVersion := map[string][]diffProfile{}
-	for _, prof := range diffProfiles() {
+	for _, prof := range regexpExactProfiles() {
 		byVersion[prof.version] = append(byVersion[prof.version], prof)
 	}
 	versions := make([]string, 0, len(byVersion))
@@ -216,7 +324,7 @@ func recordRegexpExact(t *testing.T) {
 		profs := byVersion[version]
 		rows := make([]diffStoreRow, len(regexpExactLines))
 		for i, line := range regexpExactLines {
-			rows[i] = diffStoreRow{Stream: [][2]string{{"app", "a"}}, Fields: [][2]string{{"_msg", line}}}
+			rows[i] = regexpExactRow(line)
 		}
 		const tenant = 7
 		inputs := []diffStoreInput{{ID: "rows", Rows: rows, Tenant: tenant, Time: true}}
@@ -225,7 +333,15 @@ func recordRegexpExact(t *testing.T) {
 		for si, s := range regexpExactShapes {
 			for _, prof := range profs {
 				plan, sent := regexpExactTexts(t, prof, s.q)
-				for _, text := range []string{plan, sent} {
+				raw, err := diffTranslate(s.q, prof, false)
+				if err != nil {
+					t.Fatal(err)
+				}
+				texts := []string{raw, plan, sent, logsql.GuardRegexpExact(plan), logsql.GuardRegexpNewlines(plan)}
+				if native := regexpExactNativeStreamText(s.q); native != "" {
+					texts = append(texts, native, logsql.GuardRegexpExact(native), logsql.GuardRegexpNewlines(native))
+				}
+				for _, text := range texts {
 					id := fmt.Sprintf("q/%d/%s", si, shortHash(text))
 					if _, dup := refs[id]; dup {
 						continue

@@ -18,10 +18,11 @@ func GuardOutbound(op physical.Op) physical.Op { return GuardOutboundFor(op, fal
 // gate vl.regexp_re2_exact off), also writes each regexp filter in the exact form logsql.GuardRegexpExact sends: what
 // the proxy's outbound guard (guardOutboundQuery) sends to such a release.
 func GuardOutboundFor(op physical.Op, exactRegexps bool) physical.Op {
-	guard := logsql.GuardReservedFieldCase
+	regexpGuard := logsql.GuardRegexpNewlines
 	if exactRegexps {
-		guard = func(text string) string { return logsql.GuardRegexpExact(logsql.GuardReservedFieldCase(text)) }
+		regexpGuard = logsql.GuardRegexpExact
 	}
+	guard := func(text string) string { return regexpGuard(logsql.GuardReservedFieldCase(text)) }
 	guarded, _ := guardOpTexts(op, guard)
 	return guarded
 }
@@ -36,7 +37,16 @@ func GuardRegexps(op physical.Op) physical.Op {
 
 // GuardRegexpsChanged is GuardRegexps, and whether a text of op was rewritten.
 func GuardRegexpsChanged(op physical.Op) (physical.Op, bool) {
-	return guardOpTexts(op, logsql.GuardRegexpExact)
+	return GuardRegexpsChangedFor(op, true)
+}
+
+// GuardRegexpsChangedFor always preserves RE2's newline semantics; legacy also repairs the
+// matcher defects of a backend without the vl.regexp_re2_exact safety gate.
+func GuardRegexpsChangedFor(op physical.Op, legacy bool) (physical.Op, bool) {
+	if legacy {
+		return guardOpTexts(op, logsql.GuardRegexpExact)
+	}
+	return guardOpTexts(op, logsql.GuardRegexpNewlines)
 }
 
 func guardOpTexts(op physical.Op, guard func(string) string) (physical.Op, bool) {
@@ -60,10 +70,10 @@ func exactRegexpsOp(op physical.Op, prof Profile) physical.Op {
 
 // exactRegexpsOpChanged is exactRegexpsOp, and whether it rewrote a text of op.
 func exactRegexpsOpChanged(op physical.Op, prof Profile) (physical.Op, bool) {
-	if !prof.Caps.ExactRegexps || op == nil {
+	if op == nil {
 		return op, false
 	}
-	return GuardRegexpsChanged(op)
+	return GuardRegexpsChangedFor(op, prof.Caps.ExactRegexps)
 }
 
 var vlQueryType, vlStatsType = reflect.TypeOf(physical.VLQuery{}), reflect.TypeOf(physical.VLStats{})

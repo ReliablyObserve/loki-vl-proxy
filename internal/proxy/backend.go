@@ -283,7 +283,7 @@ func (p *Proxy) logsqlCapabilities() logsql.Capabilities {
 	set := p.caps.Backend()
 	caps := logsql.CapabilitiesOf(set)
 	// The lowering writes regexps in the exact form for a release whose matcher reads some unlike RE2.
-	caps.ExactRegexps = !set.On(capability.RegexpRE2Exact)
+	caps.ExactRegexps = p.exactRegexps()
 	return caps
 }
 
@@ -325,7 +325,13 @@ func (p *Proxy) supportsColumnIndexedFields() bool {
 // (logsql.GuardRegexpExact): the release in the window is before v1.56.0, or not known (vl.regexp_re2_exact, a
 // Safety gate, is off then).
 func (p *Proxy) exactRegexps() bool {
-	return !p.caps.Backend().On(capability.RegexpRE2Exact)
+	if !p.caps.Backend().On(capability.RegexpRE2Exact) {
+		return true
+	}
+	// Translation precedes the hot/cold split and its text is the identity of cached backend reads.
+	// Use a form safe for every configured recipient. The hot release establishes no fact about
+	// the cold engine, whose unknown safety gate remains off.
+	return p.coldRouter != nil && !p.coldRouter.capabilities().On(capability.RegexpRE2Exact)
 }
 
 // backendVersionState is what the drilldown-limits answer reports of the backend: the raw text of the effective
@@ -631,6 +637,9 @@ func (p *Proxy) vlPostHTTP(ctx context.Context, path string, params url.Values) 
 			return nil, err
 		}
 	}
+	// Error counters and metadata can enlarge the assembled query after lowering. Normalize the final text
+	// before a slice, extent or folded read derives an identity; the sender's guard is only a backstop.
+	params = guardOutboundQuery(params, p.exactRegexps())
 	if resp, ok, err := p.slicedSeriesMetadataRead(ctx, path, params); ok {
 		// A rebuilt read over more rows than VictoriaLogs should group at once, read in slices (metadata_series.go).
 		if err == nil && stripUnwrapCounter != nil {
@@ -814,6 +823,7 @@ func (p *Proxy) vlGetCoalesced(ctx context.Context, key, path string, params url
 // When the circuit breaker is open and a request for the same key is already
 // in-flight, this call joins the in-flight rather than failing immediately.
 func (p *Proxy) vlGetCoalescedWithStatus(ctx context.Context, key, path string, params url.Values) (int, []byte, error) {
+	key, params = p.guardCoalescedQuery(key, params)
 	key += ":scope:" + p.contextScopeFingerprint(ctx) + p.deleteListingKeySuffix(ctx)
 	status, _, body, err := p.coalescer.DoWithGuardCtx(ctx, key, p.breaker.Allow, func(callCtx context.Context) (*http.Response, error) {
 		return p.vlGetInner(callCtx, path, params)
@@ -829,6 +839,7 @@ func (p *Proxy) vlGetCoalescedWithStatus(ctx context.Context, key, path string, 
 
 // vlPostCoalesced wraps vlPostInner with request coalescing and a CB guard.
 func (p *Proxy) vlPostCoalesced(ctx context.Context, key, path string, params url.Values) (int, []byte, error) {
+	key, params = p.guardCoalescedQuery(key, params)
 	key += ":scope:" + p.contextScopeFingerprint(ctx)
 	if c := unwrapCheckFrom(ctx); c != nil && (len(c.probes) > 0 || c.json != nil) && !c.sharedNumericRawRead(path) {
 		// The answer is read by this request's unwrap conversion check; another

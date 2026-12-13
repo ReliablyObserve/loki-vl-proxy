@@ -238,6 +238,11 @@ func (p *Proxy) runLoweringShadow(s *loweringShadow, in shadowInput) {
 		// The plan holds no text: a root the proxy evaluates is screened for the route's reading of the query (ScreenRoute).
 		if err = lower.ScreenRoute(in.query, plan); err == nil {
 			lowered, err = s.lower(plan, in.profile())
+			if err == nil {
+				// s.lower is the derivation (Plan); the served PlanQuery path also
+				// normalizes its regexp operands before handing the result on.
+				lowered, _ = lower.GuardRegexpsChangedFor(lowered, in.caps.ExactRegexps)
+			}
 		}
 		if err == nil && (physical.Evaluated(lowered) || lower.RoutedBinary(plan.Root)) {
 			// The proxy evaluates a ranking, stddev or stdvar itself, over the answer of its operand, and translates
@@ -296,17 +301,15 @@ func (p *Proxy) runLoweringShadow(s *loweringShadow, in shadowInput) {
 	if err == nil && lower.UnwrapsReservedFieldOtherCase(plan) {
 		// The lowering writes the unwrap of _TIME and the like in the outbound guard's form, which is what the proxy
 		// sends for the translator's text too (guardOutboundQuery).
-		want = lower.GuardOutbound(want)
+		want = lower.GuardOutboundFor(want, in.caps.ExactRegexps)
 	}
 	if err != nil {
 		run.result(shadowOldError)
 		return
 	}
-	if in.caps.ExactRegexps {
-		// The lowering writes regexps in the exact form for such a release; the translator's text is served so too
-		// (exactTranslation).
-		want = lower.GuardRegexps(want)
-	}
+	// Compare the text exactTranslation sends in both modes: newline normalization
+	// always applies, and the legacy matcher repair follows the recipient profile.
+	want, _ = lower.GuardRegexpsChangedFor(want, in.caps.ExactRegexps)
 	if run.out() {
 		run.result(shadowBudget)
 		return

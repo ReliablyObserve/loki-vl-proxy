@@ -3,9 +3,242 @@ package logsql
 import (
 	"reflect"
 	"regexp"
+	"regexp/syntax"
+	"strconv"
 	"strings"
 	"testing"
 )
+
+// conformance: semantics/regexp-dot-matches-newline-on-fast-paths, semantics/regexp-explicit-dotall-flag-dropped-on-slow-path
+func TestRegexpGuardsKeepLongPredicatesWithinTheQueryLimit(t *testing.T) {
+	for _, pattern := range []string{
+		"(?s)" + strings.Repeat(".", 900),
+		strings.Repeat(".", 9000), "(?s)" + strings.Repeat(".", 9000),
+		strings.Repeat(".", 16000), "(?s)" + strings.Repeat(".", 16000),
+		"x" + strings.Repeat(".", 4500) + "(?s:" + strings.Repeat(".", 4500) + ")",
+		strings.Repeat("a", 9000) + `\b`,
+		strings.Repeat("a", 1024) + `(?:....){1000}`,
+	} {
+		for _, prefix := range []string{"~", "msg:~"} {
+			text := prefix + strconv.Quote(pattern)
+			for mode, guard := range []func(string) string{GuardRegexpExact, GuardRegexpNewlines} {
+				got := guard(text)
+				t.Logf("input=%d guarded=%d", len(text), len(got))
+				if len(got) > 16<<10 {
+					t.Errorf("guard expanded a supported %d-byte predicate beyond the backend's query limit: %d bytes", len(text), len(got))
+				}
+				if _, err := Parse(got); err != nil {
+					t.Fatal(err)
+				}
+				rw, _ := exactRegexpMemoFor(pattern, false, mode == 0, prefix != "~")
+				for _, p := range []string{rw.Pattern, rw.Guard, rw.Exact, rw.NewlineExact} {
+					if _, err := regexp.Compile(p); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if again := guard(got); again != got {
+					t.Fatal("large predicate grew in the same guard mode")
+				}
+			}
+			exact := GuardRegexpExact(text)
+			if GuardRegexpExact(GuardRegexpNewlines(text)) != exact || GuardRegexpNewlines(exact) != exact {
+				t.Fatal("large predicate grew or changed between guard modes")
+			}
+		}
+	}
+	for _, dotNL := range []bool{false, true} {
+		pattern := strings.Repeat(".", 9000)
+		if dotNL {
+			pattern = "(?s)" + pattern
+		}
+		rw, ok := ExactRegexp(pattern, false)
+		if !ok || rw.Guard != "" || rw.NewlineExact != "" {
+			t.Fatal("large predicate did not use one exact matcher")
+		}
+		want, sent := regexp.MustCompile(pattern), regexp.MustCompile(rw.Pattern)
+		for _, row := range []string{strings.Repeat("x", 8999), strings.Repeat("x", 9000), strings.Repeat("x", 9001), strings.Repeat("x", 4500) + "\n" + strings.Repeat("x", 4499)} {
+			if sent.MatchString(row) != want.MatchString(row) {
+				t.Errorf("long predicate changed RE2 matching (dot-all=%v, row bytes=%d)", dotNL, len(row))
+			}
+		}
+	}
+}
+
+// conformance: semantics/regexp-dot-matches-newline-on-fast-paths, semantics/regexp-explicit-dotall-flag-dropped-on-slow-path
+func TestRegexpGuardsCompactTheAssembledQuery(t *testing.T) {
+	medium := `~` + strconv.Quote(strings.Repeat(".", 900))
+	text := strings.TrimSpace(strings.Repeat(medium+" ", 10))
+	q, err := Parse(text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	split, _ := rewriteRegexpsMode(reflect.ValueOf(q).Elem(), false)
+	if len(text) >= 16<<10 || len(split.Interface().(Query).String()) <= 16<<10 {
+		t.Fatal("fixture does not cross the backend limit after splitting")
+	}
+	for _, text := range []string{text, text + ` ~"error\\b"`} {
+		for _, guard := range []func(string) string{GuardRegexpExact, GuardRegexpNewlines} {
+			out := guard(text)
+			if len(out) > exactSplitMaxQuery || strings.Contains(out, " OR ") {
+				t.Fatalf("assembled query was not compacted: %d bytes", len(out))
+			}
+			if again := guard(out); again != out {
+				t.Fatal("compacted query is not stable")
+			}
+		}
+		exact := GuardRegexpExact(text)
+		if GuardRegexpExact(GuardRegexpNewlines(text)) != exact || GuardRegexpNewlines(exact) != exact {
+			t.Fatal("compacted query changes between guard modes")
+		}
+	}
+	filter := strings.TrimSpace(strings.Repeat(`~`+strconv.Quote(strings.Repeat(".", 600))+" ", 6))
+	guarded := GuardRegexpExact(filter)
+	if len(guarded) >= exactSplitMaxQuery {
+		t.Fatal("filter alone must stay below the compaction budget")
+	}
+	assembled := guarded + " | math 1 as " + strings.Repeat("p", 1000)
+	if len(assembled) <= exactSplitMaxQuery {
+		t.Fatal("appended pipe must cross the compaction budget")
+	}
+	out := GuardRegexpExact(assembled)
+	if out == assembled || strings.Contains(out, " OR ") || GuardRegexpNewlines(out) != out || GuardRegexpExact(out) != out {
+		t.Fatal("existing split forms were not compacted before the assembled request was sent")
+	}
+	q, _ = Parse(text)
+	if got := GuardRegexpExactFilter(q.Filter).String(); got != GuardRegexpExact(text) {
+		t.Fatal("typed filter and query guard choose different compact forms")
+	}
+	legacyOnly := `~` + strconv.Quote(strings.Repeat("a", 9000)+`\b`)
+	q, _ = Parse(legacyOnly)
+	if got := GuardRegexpNewlinesFilter(q.Filter).String(); got != GuardRegexpNewlines(legacyOnly) {
+		t.Fatal("modern typed filter and text guard disagree on a large legacy-only predicate")
+	}
+}
+
+func TestRegexpHasLegacyFastPath(t *testing.T) {
+	for _, c := range []struct {
+		pattern string
+		stream  bool
+		want    bool
+	}{
+		{`error\b`, false, true}, {`error\b`, true, true},
+		{`[ab].*x.*`, true, true}, {`[ab].*x.*`, false, false},
+		{`api.*`, true, false}, {`api.*`, false, false},
+		{`level=debug`, true, false}, {`level=debug`, false, false},
+		{`(?s)x.`, false, false}, {`err.r`, false, false},
+		{`^(?s:error\b)$`, false, false}, {`+`, true, false},
+	} {
+		if got := RegexpHasLegacyFastPath(c.pattern, c.stream); got != c.want {
+			t.Errorf("legacy shape %q stream %v = %v; want %v", c.pattern, c.stream, got, c.want)
+		}
+		if allocs := testing.AllocsPerRun(100, func() { _ = RegexpHasLegacyFastPath(c.pattern, c.stream) }); allocs != 0 {
+			t.Errorf("warm legacy shape %q stream %v allocates %g times", c.pattern, c.stream, allocs)
+		}
+	}
+}
+
+// conformance: semantics/regexp-dot-matches-newline-on-fast-paths, semantics/regexp-explicit-dotall-flag-dropped-on-slow-path
+func TestNewlineExactFormParsed(t *testing.T) {
+	text := GuardRegexpExact(`~".+timeout.+"`)
+	if _, err := Parse(text); err != nil {
+		t.Fatal(err)
+	}
+	if again := GuardRegexpExact(text); again != text {
+		t.Fatalf("not idempotent: %s -> %s", text, again)
+	}
+}
+
+// Every newline branch is held to RE2, including scopes that switch dot-all on and off in one pattern. The
+// backend-parsed form has no all-character dot left for suffix printing to lose its flag on.
+//
+// conformance: semantics/regexp-dot-matches-newline-on-fast-paths, semantics/regexp-explicit-dotall-flag-dropped-on-slow-path
+func TestExactRegexpNewlineSemantics(t *testing.T) {
+	for _, pattern := range []string{
+		`.+timeout.+`, `GET.+api.+`, `(GET|POST).+api.+`, `.*timeout.*`, `foo.+`, `err.r`,
+		`(?s)x.`, `(?s).+timeout.+`, `x(?s:.)y.`, `(?s)x(?-s:.)y.`, `(?m)^x.$`,
+		`[\s\S]+a.`, `[^\n]+a(?s:.)`, `(?:x.|(?s)y.)+`, `(.+)timeout(.+)`,
+		`\p{Any}a`, `[\s\S]+foo`, `[[:graph:][:^graph:]]x`,
+	} {
+		for _, stream := range []bool{false, true} {
+			for _, legacy := range []bool{false, true} {
+				rw, ok := exactRegexpMemo(pattern, stream, legacy)
+				if !ok {
+					t.Errorf("%q, stream %v, legacy %v: not rewritten", pattern, stream, legacy)
+					continue
+				}
+				checkSameRows(t, pattern, rw, stream)
+				exact := rw.NewlineExact
+				if stream {
+					exact = rw.Pattern
+				}
+				tree, err := syntax.Parse(exact, syntax.Perl|syntax.DotNL)
+				if err != nil || holdsAnyChar(tree) {
+					t.Errorf("%q: unsafe newline form %q (%v)", pattern, exact, err)
+				}
+				if _, again := exactRegexpMemo(exact, stream, legacy); again {
+					t.Errorf("%q: newline form rewritten again: %q", pattern, exact)
+				}
+			}
+		}
+	}
+	for _, pattern := range []string{`error`, `error\b`, `\Qa.b\E`, `(?-s:foo.+)`, `[ab]+`} {
+		if rw, ok := exactRegexpMemo(pattern, false, false); ok {
+			t.Errorf("newline-only guard rewrites %q as %+v", pattern, rw)
+		}
+	}
+}
+
+// conformance: semantics/regexp-dot-matches-newline-on-fast-paths, semantics/regexp-explicit-dotall-flag-dropped-on-slow-path
+func TestGuardRegexpNewlines(t *testing.T) {
+	for _, c := range []struct{ in, want string }{
+		{`app:="a" ~".+timeout.+"`, `app:="a" (NOT ~"\n" ~".+timeout.+" OR ~"\n" ~"(?-s:(?:\\b|\\B).+timeout.+)")`},
+		{`~"(?s)x."`, `(NOT ~"\n" ~"(?s)x." OR ~"\n" ~"(?-s:(?:\\b|\\B)x(?:.|\\n(?:\\b|\\B)))")`},
+		{`NOT msg:~"err.r"`, `NOT (NOT msg:~"\n" msg:~"err.r" OR msg:~"\n" msg:~"(?-s:(?:\\b|\\B)err(?:.|\\n(?:\\b|\\B))r)")`},
+		{`app:="a" ~"error\\b"`, `app:="a" ~"error\\b"`},
+	} {
+		got := GuardRegexpNewlines(c.in)
+		if got != c.want {
+			t.Errorf("newline guard(%s) = %s; want %s", c.in, got, c.want)
+		}
+		if again := GuardRegexpNewlines(got); again != got {
+			t.Errorf("newline guard not idempotent: %s -> %s", got, again)
+		}
+	}
+	for _, text := range []string{`~"foo.+"`, `~"err.r"`, `~"(?s)x."`, `~"[\\s\\S]+foo"`, `~"\\p{Any}x"`} {
+		if !MayHoldInexactRegexpText(text) || !MayHoldInexactRegexpLogQL(text) {
+			t.Errorf("newline construct screened out: %s", text)
+		}
+	}
+}
+
+// conformance: semantics/regexp-dot-matches-newline-on-fast-paths, semantics/regexp-explicit-dotall-flag-dropped-on-slow-path
+func TestRegexpGuardsAcrossModes(t *testing.T) {
+	for _, text := range []string{`~".+timeout.+"`, `~"(GET|POST).+api.+"`, `~"(?s)x."`, `msg:~".+timeout.+"`, `NOT tag:~".+"`} {
+		newline := GuardRegexpNewlines(text)
+		exact := GuardRegexpExact(text)
+		if got := GuardRegexpExact(newline); got != exact {
+			t.Errorf("upgrade nests or changes the exact form: %s -> %s; want %s", newline, got, exact)
+		}
+		if got := GuardRegexpNewlines(exact); got != exact {
+			t.Errorf("downgrade changes an already exact form: %s -> %s", exact, got)
+		}
+		for i := 0; i < 10; i++ {
+			exact = GuardRegexpExact(GuardRegexpNewlines(exact))
+		}
+		if got := GuardRegexpExact(text); exact != got {
+			t.Errorf("alternating modes grow the form: %s -> %s", got, exact)
+		}
+	}
+	// A newline-safe whole-stream regexp no longer needs the older start-assertion rewrite. Either order is
+	// exact, and an observed capability change must leave its chosen form stable rather than nest rewrites.
+	for _, text := range []string{`{_time=~"[ab].*x.*"}`, `{tag!~"(a|b).+x.+"}`} {
+		for _, form := range []string{GuardRegexpExact(text), GuardRegexpNewlines(text)} {
+			if got := GuardRegexpNewlines(GuardRegexpExact(form)); got != form {
+				t.Errorf("alternating modes grow stream form: %s -> %s", form, got)
+			}
+		}
+	}
+}
 
 // The shapes VictoriaLogs' matcher reads unlike RE2 before v1.56.0, and the forms the proxy sends for them. The
 // rewrite of each is checked against RE2 (Go's regexp, Loki's engine) on strings built for it: same rows, so the
@@ -58,7 +291,7 @@ func TestExactRegexpShapes(t *testing.T) {
 		{pattern: `x|y\\b`},
 		{pattern: `(`}, // does not parse: left to VictoriaLogs' answer
 	} {
-		got, ok := ExactRegexp(c.pattern, c.stream)
+		got, ok := legacyExactRegexp(c.pattern, c.stream)
 		if ok != (c.want != RegexpRewrite{}) || got != c.want {
 			t.Errorf("ExactRegexp(%q, %v) = %+v, %v; want %+v", c.pattern, c.stream, got, ok, c.want)
 		}
@@ -73,18 +306,24 @@ func checkSameRows(t *testing.T, pattern string, rw RegexpRewrite, stream bool) 
 	t.Helper()
 	anchor := func(p string) string {
 		if stream {
-			return "^(?:" + closeQuote(p) + ")$"
+			return "^(?s:" + closeQuote(p) + ")$"
 		}
 		return p
 	}
 	want := regexp.MustCompile(anchor(pattern))
 	sent := regexp.MustCompile(anchor(rw.Pattern))
-	var guard, exact *regexp.Regexp
+	var guard, exact, multiline *regexp.Regexp
 	if rw.Guard != "" {
 		guard, exact = regexp.MustCompile(rw.Guard), regexp.MustCompile(rw.Exact)
 	}
+	if rw.NewlineExact != "" {
+		multiline = regexp.MustCompile(anchor(rw.NewlineExact))
+	}
 	for _, s := range rowsFor(pattern) {
 		got := sent.MatchString(s) || guard != nil && guard.MatchString(s) && exact.MatchString(s)
+		if multiline != nil && strings.Contains(s, "\n") {
+			got = multiline.MatchString(s)
+		}
 		if got != want.MatchString(s) {
 			t.Errorf("%q sent as %+v: %q matches %v, RE2 %v", pattern, rw, s, got, !got)
 		}
@@ -109,18 +348,18 @@ func rowsFor(pattern string) []string {
 // conformance: vl-regexp-re2-exact, semantics/regexp-line-filter-exact-below-vl-1-56
 func TestGuardRegexpExact(t *testing.T) {
 	for _, c := range []struct{ in, want string }{
-		{`app:="a" ~"error\\b"`, `app:="a" ~".*(?:error\\b)"`},
-		{`app:="a" NOT ~"a\\b"`, `app:="a" NOT ~".*(?:a\\b)"`},
-		{`a:="b" ~"x^"`, `a:="b" ~".*(?:x^)"`},
-		{`app:="a" ~".+timeout.+"`, `app:="a" (~".+timeout.+" OR ~"^timeout" ~".+timeout.")`},
-		{`app:="a" NOT msg:~"GET.+api.+"`, `app:="a" NOT (msg:~"GET.+api.+" OR msg:~"GETapi" msg:~"GET.+api.")`},
-		{`app:="a" ~"(GET|POST).+api.+"`, `app:="a" ~"(GET|POST).+api."`},
-		{`app:="a" | unpack_json | filter msg:~"id\\B"`, `app:="a" | unpack_json | filter msg:~".*(?:id\\B)"`},
-		{`{_time=~"x\\b.*"} app:="a"`, `{_time=~"(?m:^)(?:x\\b.*)"} app:="a"`},
-		{`app:="a" ~"(?:error\\b)|(?:errors)"`, `app:="a" ~".*(?:(?:error\\b)|(?:errors))"`},
-		{`app:="a" ~".{1,}timeout.{1,}"`, `app:="a" (~".{1,}timeout.{1,}" OR ~"^timeout" ~"(?:\\b|\\B)(?:.{1,}timeout.{1,})")`},
-		{`{_time=~"[ab].*x.*"}`, `{_time=~"(?m:^)(?:[ab].*x.*)"}`},
-		{"app:=\"a\" ~`error\\b`", `app:="a" ~".*(?:error\\b)"`},
+		{`app:="a" ~"error\\b"`, `app:="a" (NOT ~"\n" ~".*(?:error\\b)" OR ~"\n" ~"(?-s:(?:\\b|\\B).*error\\b)")`},
+		{`app:="a" NOT ~"a\\b"`, `app:="a" NOT (NOT ~"\n" ~".*(?:a\\b)" OR ~"\n" ~"(?-s:(?:\\b|\\B).*a\\b)")`},
+		{`a:="b" ~"x^"`, `a:="b" (NOT ~"\n" ~".*(?:x^)" OR ~"\n" ~"(?-s:(?:\\b|\\B).*x\\A)")`},
+		{`app:="a" ~".+timeout.+"`, `app:="a" (NOT ~"\n" (~".+timeout.+" OR ~"^timeout" ~".+timeout.") OR ~"\n" ~"(?-s:(?:\\b|\\B).+timeout.+)")`},
+		{`app:="a" NOT msg:~"GET.+api.+"`, `app:="a" NOT (NOT msg:~"\n" (msg:~"GET.+api.+" OR msg:~"GETapi" msg:~"GET.+api.") OR msg:~"\n" msg:~"(?-s:(?:\\b|\\B)GET(?:.|\\n(?:\\b|\\B))+api(?:.|\\n(?:\\b|\\B))+)")`},
+		{`app:="a" ~"(GET|POST).+api.+"`, `app:="a" (NOT ~"\n" ~"(GET|POST).+api." OR ~"\n" ~"(?-s:(?:\\b|\\B)(GET|POST).+api.)")`},
+		{`app:="a" | unpack_json | filter msg:~"id\\B"`, `app:="a" | unpack_json | filter (NOT msg:~"\n" msg:~".*(?:id\\B)" OR msg:~"\n" msg:~"(?-s:(?:\\b|\\B)(?:.|\\n(?:\\b|\\B))*id\\B)")`},
+		{`{_time=~"x\\b.*"} app:="a"`, `{_time=~"(?m-s:(?:\\b|\\B)^x\\b(?:.|\\n(?:\\b|\\B))*)"} app:="a"`},
+		{`app:="a" ~"(?:error\\b)|(?:errors)"`, `app:="a" (NOT ~"\n" ~".*(?:(?:error\\b)|(?:errors))" OR ~"\n" ~"(?-s:(?:\\b|\\B).*error(?:\\b|s))")`},
+		{`app:="a" ~".{1,}timeout.{1,}"`, `app:="a" (NOT ~"\n" (~".{1,}timeout.{1,}" OR ~"^timeout" ~"(?:\\b|\\B)(?:.{1,}timeout.{1,})") OR ~"\n" ~"(?-s:(?:\\b|\\B).{1,}timeout.{1,})")`},
+		{`{_time=~"[ab].*x.*"}`, `{_time=~"(?m-s:(?:\\b|\\B)^[ab](?:.|\\n(?:\\b|\\B))*x(?:.|\\n(?:\\b|\\B))*)"}`},
+		{"app:=\"a\" ~`error\\b`", `app:="a" (NOT ~"\n" ~".*(?:error\\b)" OR ~"\n" ~"(?-s:(?:\\b|\\B).*error\\b)")`},
 	} {
 		got := GuardRegexpExact(c.in)
 		if got != c.want {
@@ -135,9 +374,7 @@ func TestGuardRegexpExact(t *testing.T) {
 	}
 	for _, in := range []string{
 		`app:="a" level:~"^(?-s:warn\\b.*)$"`,
-		`app:~"^(?s:.+api.+)$"`,
 		`app:="a" ~"(?i)error\\b"`,
-		`app:="a" ~"err.r" | stats count()`,
 		`app:="a" "a+b"`,
 		`app:="a" ~"x" | filter x:~"^(?s:a)$"`,
 		`not a query ~"error\\b" (`,
@@ -160,6 +397,7 @@ func FuzzGuardRegexpExact(f *testing.F) {
 		`app:="a" ~".{1,}timeout.{1,}"`, `{_time=~"[ab].*x.*"}`, "app:=\"a\" ~`error\\b`", `~"x(?m)^y"`, `~"[^a]b\\b"`,
 		`format "a\\b" as x | filter y:~ "^[0-9]+[.][0-9]+$" z:~"a\\b"`, `{a!~ "x\\b"} "~" ~'a\\b'`, "x:~ `.+a.+`",
 		`~"\x2e+a\x2e+"`, `~"\u002e+a.+"`, `x:~"^(?i:[+-]?inf(?:inity)?|nan)$" ~"^[-+.eE]*[0-9][-+.0-9eE]*$"`,
+		`~"(?s)x."`, `~"x(?s:.)y."`, `~"[\\s\\S]+foo"`, `~"\\p{Any}x"`,
 	} {
 		f.Add(s)
 	}
@@ -167,21 +405,31 @@ func FuzzGuardRegexpExact(f *testing.F) {
 		if len(text) > 512 {
 			return
 		}
-		got := GuardRegexpExact(text)
-		if got == text {
-			// The byte screen never turns away a text holding a regexp the guard rewrites.
-			if q, err := Parse(text); err == nil {
-				if _, changed := rewriteRegexps(reflect.ValueOf(q).Elem()); changed {
-					t.Fatalf("%q holds a regexp the guard rewrites, and the screen let it pass", text)
+		for _, legacy := range []bool{false, true} {
+			got := guardRegexpMode(text, legacy)
+			if got == text {
+				// The byte screen never turns away a text holding a regexp this mode rewrites.
+				if q, err := Parse(text); err == nil {
+					if _, changed := rewriteRegexpsMode(reflect.ValueOf(q).Elem(), legacy); changed {
+						t.Fatalf("%q (legacy %v) holds a regexp the guard rewrites, and the screen let it pass", text, legacy)
+					}
 				}
+				continue
 			}
-			return
+			if again := guardRegexpMode(got, legacy); again != got {
+				t.Fatalf("not idempotent (legacy %v): %q -> %q -> %q", legacy, text, got, again)
+			}
+			if _, err := Parse(got); err != nil {
+				t.Fatalf("%q -> %q does not parse: %v", text, got, err)
+			}
 		}
-		if again := GuardRegexpExact(got); again != got {
-			t.Fatalf("not idempotent: %q -> %q -> %q", text, got, again)
+		upgraded := GuardRegexpExact(GuardRegexpNewlines(text))
+		if got := GuardRegexpNewlines(GuardRegexpExact(upgraded)); got != upgraded {
+			t.Fatalf("alternating modes grow an upgraded form: %q -> %q", upgraded, got)
 		}
-		if _, err := Parse(got); err != nil {
-			t.Fatalf("%q -> %q does not parse: %v", text, got, err)
+		exact := GuardRegexpExact(text)
+		if got := GuardRegexpNewlines(exact); got != exact {
+			t.Fatalf("mode downgrade changes the exact form: %q -> %q", exact, got)
 		}
 	})
 }
@@ -189,7 +437,7 @@ func FuzzGuardRegexpExact(f *testing.F) {
 // Each rewrite matches the rows RE2 matches for the original, for any pattern.
 func FuzzExactRegexp(f *testing.F) {
 	for _, s := range []string{`error\b`, `.+timeout.+`, `GET.+api.+`, `(GET|POST).+api.+`, `x^`, `[ab].+c.+`, `a(?i)b\B`,
-		`[\x00-\x{10FFFF}]+a[^\n]+`, `(?:[\x00-a]|[b-\x{10FFFF}])+L.+`, `^,*[0-9]+[\t-\r\x{85}\p{Z}]*(?i:b?)$`} {
+		`[\x00-\x{10FFFF}]+a[^\n]+`, `(?:[\x00-a]|[b-\x{10FFFF}])+L.+`, `^,*[0-9]+[\t-\r\x{85}\p{Z}]*(?i:b?)$`, `(?s)x.`, `x(?s:.)y.`, `(?s).+timeout.+`, `foo.+`, `err.r`, `[\s\S]+a.`, `(?s)x(?-s:.)y.`} {
 		f.Add(s, false)
 		f.Add(s, true)
 	}
@@ -200,15 +448,19 @@ func FuzzExactRegexp(f *testing.F) {
 		if _, err := regexp.Compile(pattern); err != nil {
 			return
 		}
-		rw, ok := ExactRegexp(pattern, stream)
-		if full, fullOK := exactRegexp(pattern, stream); fullOK != ok || full != rw {
-			// The screen of mayReadInexactly turns away only a pattern the full reading leaves as it is.
-			t.Fatalf("%q (stream %v): screened %v %+v, full reading %v %+v", pattern, stream, ok, rw, fullOK, full)
+		if _, want := legacyExactRegexp(pattern, stream); RegexpHasLegacyFastPath(pattern, stream) != want {
+			t.Fatalf("%q (stream %v): legacy predicate differs from the guard's evaluator", pattern, stream)
 		}
-		if !ok {
-			return
+		for _, legacy := range []bool{false, true} {
+			rw, ok := exactRegexpMemo(pattern, stream, legacy)
+			if full, fullOK := exactRegexpMode(pattern, stream, legacy); fullOK != ok || full != rw {
+				// The screen turns away only a pattern the full reading leaves as it is, in either mode.
+				t.Fatalf("%q (stream %v, legacy %v): screened %v %+v, full %v %+v", pattern, stream, legacy, ok, rw, fullOK, full)
+			}
+			if ok {
+				checkSameRows(t, pattern, rw, stream)
+			}
 		}
-		checkSameRows(t, pattern, rw, stream)
 	})
 }
 

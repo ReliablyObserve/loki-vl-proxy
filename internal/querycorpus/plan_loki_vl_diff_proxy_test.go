@@ -33,13 +33,17 @@ var diffStart = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 
 // diffVL is the VictoriaLogs stand-in.
 type diffVL struct {
-	version string
-	mu      sync.Mutex
-	rows    []map[string]string
-	sent    []string
+	version       string
+	versionHeader bool
+	mu            sync.Mutex
+	rows          []map[string]string
+	sent          []string
 }
 
 func (s *diffVL) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if s.versionHeader {
+		w.Header().Set("X-App-Version", "victoria-logs-"+s.version)
+	}
 	_ = r.ParseForm()
 	switch r.URL.Path {
 	case "/health":
@@ -145,9 +149,10 @@ type diffHandlerRun struct {
 
 // runDiffHandler serves q from a fresh proxy of the profile over rows; categorized asks for Loki's categorized
 // labels (structured metadata and parsed labels apart from the stream's).
-func runDiffHandler(t *testing.T, prof diffProfile, q string, rows []map[string]string, categorized bool) diffHandlerRun {
+func runDiffHandler(t *testing.T, prof diffProfile, q string, rows []map[string]string, categorized bool, versionHeader ...bool) diffHandlerRun {
 	t.Helper()
 	vl := &diffVL{version: prof.version, rows: rows}
+	vl.versionHeader = len(versionHeader) > 0 && versionHeader[0]
 	srv := newMemoryFront(vl)
 	defer srv.Close()
 	p, err := proxy.New(proxy.Config{
@@ -157,6 +162,9 @@ func runDiffHandler(t *testing.T, prof diffProfile, q string, rows []map[string]
 		LabelStyle:             prof.style,
 		MetadataFieldMode:      prof.mode,
 		EmitStructuredMetadata: true,
+		// The optional version-header fixture captures a version-selected text. Its generic empty replies do not
+		// model feature probes; the separate module oracle evaluates that text against the actual pinned release.
+		BackendFeatureProbesDisabled: vl.versionHeader,
 	})
 	if err != nil {
 		t.Fatal(err)

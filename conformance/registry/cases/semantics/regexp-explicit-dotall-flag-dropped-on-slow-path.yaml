@@ -15,8 +15,23 @@ why: |
   v1.54.0 the proxy drops "x\n" for `|~ "(?s)x."` and Loki keeps it
   (TestRegexpExactMatchesLoki).
 
-  Not changed here. The guard of vl.regexp_re2_exact does not touch these
-  regexps, and they differ on the release with the fix as well.
+  The typed regexp guard now preserves explicit dot-all semantics in its
+  newline branch on every supported release, including v1.56.0. The branch
+  for lines without a newline retains the existing matcher fast paths. This
+  normalization runs before cache identities are built; affected response
+  keys and reserved-field mapping namespaces fence pre-fix replies.
+
+  The pending regression proof uses the strict matrix case
+  regexp_explicit_dotall_keeps_newline and its existing
+  TestQuerySemanticsMatrix log comparison. The native Explore scene
+  explore-regexp-dotall-witness takes the `(?s)x.` query by case_id at 15m;
+  seed_regexp_exact_fixture mirrors its public newline witness rows into
+  tenant 0 without an env=production label. This isolates the flag's effect.
+  RX5 and RX6 of bench/ab/shapes.json's regexp-exact set and the native
+  Explore scene explore-regexp-dotall-count use the same literal-then-dot
+  form, `(?s)error.`, on the public api-gateway production generator at 1h,
+  6h, 12h, 18h, 24h and 48h. The witness establishes no large-window result
+  or cost: those rows need populated paired history and measured receipts.
 request:
   method: GET
   path: /loki/api/v1/query_range
@@ -36,10 +51,15 @@ gap:
   status: open
   impact: edge
   effort: M
-  area: 'internal/logsql/regexp_exact.go (VictoriaLogs regexp prefix split drops an explicit (?s); no exact form chosen yet)'
+  area: 'internal/logsql/regexp_exact.go (explicit dot-all newline branch), internal/proxy/regexp_exact_fence.go, internal/proxy/request_scope.go'
   loki: '(?s) makes . match a newline'
-  proxy: 'VictoriaLogs matches the rest after a literal prefix without the flag'
-  planned_test: 'TestRegexpExactMatchesLoki (internal/querycorpus: pins the newline-only difference of (?s)x. on v1.49.0 and v1.54.0, and fails once VictoriaLogs keeps Loki''s lines)'
-  visual: none
-  visual_reason: 'multi-line log lines only; no panel'
+  proxy: 'explicit dot-all lowering matches the recorded oracle; strict live matrix and current runtime proofs remain required before closing this gap'
+  planned_test: 'TestRegexpExactMatchesLoki (Loki and VictoriaLogs v1.49.0/v1.54.0/v1.56.0, both guard profiles), TestMappedReservedRegexpNamespaceFencesScopedKeys, TestQuerySemanticsMatrix/regexp_explicit_dotall_keeps_newline'
   clusters: []
+perf:
+  max_ratio: 2.0
+  target_ratio: 1.0
+  modes: [cold, warm, refresh]
+  locked: false
+  locked_since: null
+  effort_exception: null

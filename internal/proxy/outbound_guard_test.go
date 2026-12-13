@@ -153,7 +153,7 @@ func TestRegexpGuardOnTheServedPath(t *testing.T) {
 		{"v1.56.0", "/loki/api/v1/query_range", `{app="a"} |~ "error\\b"`, `~"error\\b"`, `.*(?:`},
 		{"v1.54.0", "/loki/api/v1/query_range", `{a="b"} |~ "x^"`, `~".*(?:x^)"`, ""},
 		{"v1.54.0", "/loki/api/v1/query_range", `{app="a"} |~ ".+timeout.+"`, `(~".+timeout.+" OR ~"^timeout" ~".+timeout.")`, ""},
-		{"v1.49.0", "/loki/api/v1/query", `sum(count_over_time({app="a"} !~ "a\\b" [5m]))`, `NOT ~".*(?:a\\b)"`, ""},
+		{"v1.49.0", "/loki/api/v1/query", `sum(count_over_time({app="a"} !~ "a\\b" [5m]))`, `NOT (NOT ~"\n" ~".*(?:a\\b)"`, ""},
 		{"v1.49.0", "/loki/api/v1/query_range", `{app="a"} | logfmt | level=~"warn\\b.*"`, `level:~"^(?-s:warn\\b.*)$"`, `.*(?:`},
 		{"v1.49.0", "/loki/api/v1/query_range", `{app="a"} |~ "err.r"`, `~"err.r"`, `.*(?:`},
 	} {

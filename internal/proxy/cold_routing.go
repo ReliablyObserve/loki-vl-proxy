@@ -15,6 +15,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/capability"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/querycorpus"
 )
 
@@ -51,6 +52,10 @@ type ColdRouter struct {
 	mu       sync.RWMutex
 	manifest *ManifestRange
 }
+
+// capabilities holds no observed release: the manifest does not attest the engine's capabilities.
+// In particular, a hot backend's safety gate must not enable an unproved cold-engine fast path.
+func (cr *ColdRouter) capabilities() capability.Set { return capability.Set{} }
 
 func NewColdRouter(cfg ColdBackendConfig, logger *slog.Logger) (*ColdRouter, error) {
 	if !cfg.Enabled || cfg.URL == "" {
@@ -265,7 +270,7 @@ func (cr *ColdRouter) ColdBoundaryNs() int64 {
 }
 
 func (cr *ColdRouter) ColdGet(ctx context.Context, path string, params url.Values) (*http.Response, error) {
-	params = guardOutboundQuery(params, false)
+	params = guardOutboundQuery(params, true)
 	u := backendRequestURL(cr.coldBackend, path)
 	u.RawQuery = params.Encode()
 	querycorpus.RecordBackend(path, params.Get("query"))
@@ -282,7 +287,7 @@ func (cr *ColdRouter) ColdPost(ctx context.Context, path string, params url.Valu
 }
 
 func (cr *ColdRouter) coldRequest(ctx context.Context, method, path string, params url.Values, headers func(*http.Request), do func(*http.Request, *http.Client) (*http.Response, error)) (*http.Response, error) {
-	params = guardOutboundQuery(params, false)
+	params = guardOutboundQuery(params, true)
 	u := backendRequestURL(cr.coldBackend, path)
 	querycorpus.RecordBackend(path, params.Get("query"))
 

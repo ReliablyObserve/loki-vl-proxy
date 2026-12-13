@@ -8,7 +8,7 @@ import (
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
 )
 
-const regexpExactResponseVersion = "@regexp-re2-exact-v1:"
+const regexpExactResponseVersion = "@regexp-re2-exact-v2:"
 
 // regexpExactResponseKeyVersion fences the answers of a query whose VictoriaLogs text the outbound guard
 // (vl.regexp_re2_exact) now writes in an exact form, so answers cached before kept or dropped lines Loki does not:
@@ -24,8 +24,10 @@ const regexpExactResponseVersion = "@regexp-re2-exact-v1:"
 // (stats extents, VictoriaLogs answers, verdicts) are built from the LogsQL text, which the translation writes in the
 // exact form under the gate (Caps.ExactRegexps), so they differ from the inexact text's by themselves.
 //
-// Label filters and other selector regexps are sent anchored (^(?s:...)$), which the guard leaves alone. The tree is
-// the memoised one the handler reads (sharedLogQLExpr), so every spelling of operators and strings is seen; a whole
+// A custom label mapping may target a reserved stream field, so the legacy fast-path pattern classes are
+// fenced even under ordinary raw label names. Reserved mappings additionally fence their routing namespace
+// for newline-sensitive stream matchers. The tree is the memoised one the handler reads (sharedLogQLExpr),
+// so every spelling of operators and strings is seen; a whole
 // text screen (logsql.MayHoldInexactRegexpLogQL, no allocation) turns away the queries that cannot hold one.
 func regexpExactResponseKeyVersion(query string) string {
 	pattern := strings.Contains(query, "|>") || strings.Contains(query, "!>")
@@ -45,15 +47,25 @@ func exprHoldsInexactRegexp(expr logqlpkg.Expr) bool {
 	case *logqlpkg.LogQuery:
 		if n.Selector != nil {
 			for _, m := range n.Selector.Matchers {
-				if (m.Op == logqlpkg.MatchRe || m.Op == logqlpkg.MatchNotRe) && strings.HasPrefix(m.Name, "_") {
-					if _, ok := logsql.ExactRegexp(m.Value, true); ok {
+				if m.Op == logqlpkg.MatchRe || m.Op == logqlpkg.MatchNotRe {
+					// A field mapping can name a reserved stream field even when the client's label
+					// has an ordinary name. Fence that legacy pattern class independently of the mapping.
+					if logsql.RegexpHasLegacyFastPath(m.Value, true) {
 						return true
+					}
+					if regexpReservedField(m.Name) {
+						if _, ok := logsql.ExactRegexp(m.Value, true); ok {
+							return true
+						}
 					}
 				}
 			}
 		}
 		for _, stage := range n.Pipeline {
 			if s, ok := stage.(*logqlpkg.LineFilterStage); ok && lineFilterInexact(s) {
+				return true
+			}
+			if s, ok := stage.(*logqlpkg.LabelFilterStage); ok && labelFilterLegacyRegexp(s.Expr) {
 				return true
 			}
 		}
@@ -68,6 +80,22 @@ func exprHoldsInexactRegexp(expr logqlpkg.Expr) bool {
 		return n.Inner != nil && exprHoldsInexactRegexp(n.Inner)
 	}
 	return false
+}
+
+func labelFilterLegacyRegexp(e *logqlpkg.LabelFilterExpr) bool {
+	if e == nil {
+		return false
+	}
+	if e.Kind == logqlpkg.LabelFilterValueString && (e.Cmp == "=~" || e.Cmp == "!~") {
+		if logsql.RegexpHasLegacyFastPath(e.Value, true) {
+			return true
+		}
+		if regexpReservedField(e.Name) {
+			_, changed := logsql.ExactRegexp(e.Value, true)
+			return changed
+		}
+	}
+	return labelFilterLegacyRegexp(e.Left) || labelFilterLegacyRegexp(e.Right)
 }
 
 // lineFilterInexact is whether a line filter, or one of its `or` alternatives, is a regexp ExactRegexp rewrites or a
@@ -98,6 +126,12 @@ func lineFilterInexact(s *logqlpkg.LineFilterStage) bool {
 func readKeyRegexpExactFence(r *http.Request) string {
 	if r == nil {
 		return ""
+	}
+	if r.Method == http.MethodPost {
+		// Match the handler and readCacheRequestParams: a POST body takes precedence over the URL,
+		// including an empty value and the valid fields of a partially malformed form.
+		_ = r.ParseForm()
+		return regexpExactResponseKeyVersion(r.Form.Get("query"))
 	}
 	raw := r.URL.RawQuery
 	if rawMayHoldFenceMark(raw) {

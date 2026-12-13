@@ -18,10 +18,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `sum without () (count_over_time({app="a", value="a\\b"} !~ "a\\b"[5m])) + on() vector(0)`. The plan writes
   the exact form, so the cached VictoriaLogs answers (stats buckets and the like) of the old text are not read for
   it, and the Loki-facing answers cached before (query, query_range, detected fields and labels, patterns) are not
-  served again (semantics/regexp-line-filter-exact-below-vl-1-56, vl-regexp-re2-exact). Two
-  newline-only differences stay open, on every release: semantics/regexp-dot-matches-newline-on-fast-paths and
-  semantics/regexp-explicit-dotall-flag-dropped-on-slow-path. With a hot release of v1.56.0 or later, the rows of a
-  cold tier whose engine is older are open too (semantics/regexp-cold-tier-inexact-below-vl-1-56).
+  served again (semantics/regexp-line-filter-exact-below-vl-1-56, vl-regexp-re2-exact).
+- Regexp line filters preserve newline and explicit dot-all semantics on every supported VictoriaLogs release.
+  The typed predicate keeps the existing fast matcher for ordinary lines and uses an exact branch for lines
+  containing a newline. A configured cold backend with no observed release requires the conservative exact
+  profile before translation and cache lookup. Affected response keys, reserved-field aliases and active delete
+  tombstones fence cached answers computed with earlier matching semantics.
+- Log-window cache compression bounds its encoder histories and concurrency instead of reserving a large
+  history for every CPU. Existing disk and peer fragments remain readable, and new fragments keep their exact
+  decoded contents.
 
 ## [2.466.0] - 2026-12-12
 
