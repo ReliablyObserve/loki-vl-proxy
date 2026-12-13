@@ -299,20 +299,24 @@ func (p planProfile) translateOutcome(q string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	// The proxy normalizes every query operand before it caches the translation
-	// (exactTranslation), including newline semantics on releases with the exact gate.
+	return guardTranslation(out, p.caps.ExactRegexps), nil
+}
+
+// The proxy normalizes every query operand before it caches the translation
+// (exactTranslation), including newline semantics on releases with the exact gate.
+func guardTranslation(out string, exact bool) string {
 	if !logsql.MayHoldInexactRegexpText(out) {
-		return out, nil
+		return out
 	}
 	op, err := translator.DecodePhysical(out)
 	if err != nil {
-		return out, nil // the production boundary guards texts the codec cannot read
+		return out // the production boundary guards texts the codec cannot read
 	}
-	guarded, changed := lower.GuardRegexpsChangedFor(op, p.caps.ExactRegexps)
+	guarded, changed := lower.GuardRegexpsChangedFor(op, exact)
 	if changed {
 		out = physical.Encode(guarded)
 	}
-	return out, nil
+	return out
 }
 
 // conformance: semantics/regexp-line-filter-exact-below-vl-1-56, semantics/regexp-dot-matches-newline-on-fast-paths, semantics/regexp-explicit-dotall-flag-dropped-on-slow-path

@@ -125,9 +125,12 @@ func TestRangeMetricCompatibilityDetectedLevelKeysGate(t *testing.T) {
 	rec.reset()
 	query := `sum by (detected_level) (count_over_time({app="` + apps[0] + `"} | json | drop __error__ [1m]))`
 	slidingRangeSeries(t, route, query, start, end, time.Minute, nil)
+	// Match the newline-safe gap in the quoted LogsQL patterns. The
+	// assertion keeps the downstream regexp printer from folding it to a dot.
+	const twiceKeysGap = `(?:[^\\n]|\\n(?:\\b|\\B))*`
 	var template string
 	for _, call := range rec.reset() {
-		if strings.HasPrefix(call, "/select/logsql/query ") && strings.Contains(call, "(?s:.*)") && strings.Contains(call, `(_msg:seq("`) {
+		if strings.HasPrefix(call, "/select/logsql/query ") && strings.Contains(call, twiceKeysGap) && strings.Contains(call, `(_msg:seq("`) {
 			template = strings.TrimPrefix(call, "/select/logsql/query ")
 		}
 	}
@@ -136,11 +139,11 @@ func TestRangeMetricCompatibilityDetectedLevelKeysGate(t *testing.T) {
 		t.Fatalf("keys probe not found among the calls, or it does not start with %s: %q", base, template)
 	}
 	gate, at := extractLevelTwiceGate(t, template)
-	if !strings.Contains(template[at+len(gate):], "(?s:.*)") {
+	if strings.Count(template[at+len(gate):], twiceKeysGap) != 2 {
 		t.Fatalf("the gate does not stand in front of the two-keys patterns: %s", template)
 	}
 	ungated := template[:at] + template[at+len(gate)+1:]
-	if strings.Contains(ungated, "seq(") || strings.Count(ungated, "(?s:.*)") != 2 {
+	if strings.Contains(ungated, "seq(") || strings.Count(ungated, twiceKeysGap) != 2 {
 		t.Fatalf("the ungated probe lost more than the gate: %s", ungated)
 	}
 
