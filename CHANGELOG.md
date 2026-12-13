@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.467.0] - 2026-12-13
+
 ### Changed
 
 - VictoriaLogs v1.56.0 replaces v1.54.0 as the newest tested release and the pull-request CI pin: the tested versions
