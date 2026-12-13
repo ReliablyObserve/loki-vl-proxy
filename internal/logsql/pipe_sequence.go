@@ -3,6 +3,7 @@ package logsql
 import (
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 )
 
@@ -13,21 +14,30 @@ type PipeSequence struct {
 	variants [][]Pipe
 }
 
-// CompilePipeSequence compiles the literal pipe sequence and the pipes of each
-// equivalent query. Query filters are not part of the sequence being matched.
+// CompilePipeSequence compiles the literal pipe sequence, its printed form
+// and the pipes of each equivalent query. Query filters are ignored.
 func CompilePipeSequence(literal string, equivalents ...string) (*PipeSequence, error) {
 	if !strings.HasPrefix(strings.TrimSpace(literal), "|") {
 		return nil, fmt.Errorf("pipe sequence must begin with a pipe")
 	}
 	s := &PipeSequence{literal: literal}
 	texts := append([]string{"* " + literal}, equivalents...)
-	for _, text := range texts {
+	for i := 0; i < len(texts); i++ {
+		text := texts[i]
+		if slices.Contains(texts[:i], text) {
+			continue
+		}
 		q, err := Parse(text)
 		if err != nil {
 			return nil, err
 		}
 		if len(q.Pipes) == 0 {
 			return nil, fmt.Errorf("pipe sequence has no pipes")
+		}
+		if i == 0 {
+			// Reuse the literal's parse to recognize the planner's spelling.
+			// A mix of literal and printed pipes must count as two matches.
+			texts = append(texts, q.String())
 		}
 		duplicate := false
 		for _, known := range s.variants {
