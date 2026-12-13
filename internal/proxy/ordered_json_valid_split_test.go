@@ -19,7 +19,17 @@ import (
 
 	"github.com/grafana/jsonparser"
 	"github.com/valyala/fastjson"
+
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
 )
+
+// Match the complete probe and marker as sent to the fake VictoriaLogs.
+// The regexp guard changes both the predicate and its surrounding OR group.
+func splitHazardProbe(base string) string {
+	return logsql.GuardRegexpExact(base + " | filter " + jsonObjectStartFilter + " " + jsonLokiRejectHazard + " | limit 1")
+}
+
+var splitHazardMarker = strings.TrimPrefix(logsql.GuardRegexpExact("*"+jsonRawMarker(true)), "*")
 
 // vlFastjsonUnpackFields mirrors VictoriaLogs' unpack_json exactly
 // v1.52 (lib/logstorage/pipe_unpack_json.go, json_parser.go): JSON whitespace
@@ -918,7 +928,7 @@ func TestJSONValidSplitHazardProbeUsesTheSplitBraceFilter(t *testing.T) {
 	}
 	probes := 0
 	for _, guard := range fake.guards {
-		if strings.Contains(guard, jsonLokiRejectHazard) {
+		if guard == splitHazardProbe(`env:="prod"`) {
 			probes++
 			if !strings.Contains(guard, "| filter "+jsonObjectStartFilter+" ") {
 				t.Fatalf("hazard probe %q does not use the split's brace filter", guard)
@@ -958,7 +968,7 @@ func TestJSONValidSplitHazardProbeCancelsTheFirstScan(t *testing.T) {
 	cancelled := make(chan struct{})
 	var sent atomic.Int64
 	fake.onStats = func(r *http.Request, q string) {
-		if strings.Contains(q, jsonLokiRejectHazard) {
+		if strings.Contains(q, splitHazardMarker) {
 			return
 		}
 		// The first scan, without the hazard exclusion: it never finishes on
@@ -1405,7 +1415,7 @@ func TestJSONValidSplitRawCandidatesFormOneGroup(t *testing.T) {
 	fake.jsonUnpack = vlFastjsonUnpackFields
 	var replay url.Values
 	fake.onStats = func(r *http.Request, q string) {
-		if replay == nil || strings.Contains(q, jsonLokiRejectHazard) {
+		if replay == nil || strings.Contains(q, splitHazardMarker) {
 			replay = r.Form
 		}
 	}
@@ -1694,7 +1704,10 @@ func TestJSONValidSplitMarksRawCandidatesOnce(t *testing.T) {
 				t.Fatal("no stats query")
 			}
 			for _, stats := range fake.stats {
-				marker := jsonRawMarker(strings.Contains(stats, jsonLokiRejectHazard))
+				marker := jsonRawMarker(false)
+				if strings.Contains(stats, splitHazardMarker) {
+					marker = splitHazardMarker
+				}
 				if strings.Count(stats, marker) != 1 {
 					t.Fatalf("stats query does not set the marker once: %s", stats)
 				}

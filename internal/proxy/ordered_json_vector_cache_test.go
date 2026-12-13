@@ -99,7 +99,7 @@ func TestOrderedJSONVectorResponseCacheFencesOldCopies(t *testing.T) {
 			// The hazard probe runs beside the foreign-level probe, whose verdict
 			// can end the pushdown before the hazard probe is answered.
 			origins := &vlCallOrigins{inner: p.client.Transport, hold: 30 * time.Millisecond, holdIf: func(query string) bool {
-				return strings.Contains(query, jsonLokiRejectHazard)
+				return query == splitHazardProbe(`app:="api"`)
 			}}
 			p.client.Transport = origins
 			seen := map[string]bool{}
