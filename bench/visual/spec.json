@@ -83,13 +83,40 @@
    "covers": ["semantics/regexp-explicit-dotall-flag-dropped-on-slow-path", "loki_api_v1_query_range"]
   },
   {
+   "id": "explore-regexp-boundary-witness",
+   "kind": "explore",
+   "case_id": "regexp_line_filter_exact_below_vl_1_56",
+   "ranges": ["15m"],
+   "ci_ranges": ["15m"],
+   "covers": ["semantics/regexp-line-filter-exact-below-vl-1-56", "loki_api_v1_query_range"],
+   "fixes": ["semantics/regexp-line-filter-exact-below-vl-1-56"]
+  },
+  {
+   "id": "explore-regexp-negative-boundary-witness",
+   "kind": "explore",
+   "case_id": "regexp_negative_boundary",
+   "ranges": ["15m"],
+   "ci_ranges": ["15m"],
+   "covers": ["semantics/regexp-line-filter-exact-below-vl-1-56", "loki_api_v1_query_range"],
+   "fixes": ["semantics/regexp-line-filter-exact-below-vl-1-56"]
+  },
+  {
+   "id": "explore-regexp-or-witness",
+   "kind": "explore",
+   "case_id": "regexp_boundary_or",
+   "ranges": ["15m"],
+   "ci_ranges": ["15m"],
+   "covers": ["semantics/regexp-line-filter-exact-below-vl-1-56", "semantics/line-filter-or-alternatives", "loki_api_v1_query_range"],
+   "fixes": ["semantics/regexp-line-filter-exact-below-vl-1-56"]
+  },
+  {
    "id": "explore-regexp-newline-witness",
    "kind": "explore",
    "case_id": "regexp_dot_excludes_newline",
    "ranges": ["15m"],
    "ci_ranges": ["15m"],
-   "covers": ["semantics/regexp-dot-matches-newline-on-fast-paths", "loki_api_v1_query_range"],
-   "fixes": ["semantics/regexp-dot-matches-newline-on-fast-paths"]
+   "covers": ["semantics/regexp-line-filter-exact-below-vl-1-56", "semantics/regexp-dot-matches-newline-on-fast-paths", "loki_api_v1_query_range"],
+   "fixes": ["semantics/regexp-line-filter-exact-below-vl-1-56", "semantics/regexp-dot-matches-newline-on-fast-paths"]
   },
   {
    "id": "explore-regexp-dotall-witness",

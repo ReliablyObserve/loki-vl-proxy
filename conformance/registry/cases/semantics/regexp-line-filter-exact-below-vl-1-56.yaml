@@ -73,10 +73,13 @@ why: |
   and VictoriaLogs history for the complete range and lookback.
   bench/visual/spec.json selects explore-regexp-boundary-logs,
   explore-regexp-negative-boundary-logs, explore-regexp-or-logs and
-  explore-regexp-dot-count, alongside the named control scenes. The separate
-  15m newline witness scenes are correctness inputs, not evidence of large
-  populated windows or their performance. Capture and timing receipts remain
-  separate from this target declaration.
+  explore-regexp-dot-count, alongside the named control scenes. The 15m
+  boundary, negative boundary and OR witnesses use the same matrix queries
+  as the version checks. The newline witness exercises the .+timeout.+
+  shape above with both repeated literals and embedded newlines. A backend
+  with the boundary fix can already match Loki on the base revision.
+  The short captures check correctness. Large populated windows and their
+  timings need separate receipts.
 request:
   method: GET
   path: /loki/api/v1/query_range
