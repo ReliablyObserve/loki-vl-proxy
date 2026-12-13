@@ -13,8 +13,7 @@ why: |
   with 400 `pipeline error: 'SampleExtractionErr' for series: '{...}'`, and the
   status, the error and the details match. The series the text names is the
   label set of one failing line, which holds the line's own keys (`id`,
-  `route`), and the proxy names another failing line of the window than Loki
-  does. The query in TestExtractionListIdentityMatchLoki has input digest
+  `route`), and the proxy can name a different series or a later evaluation. The query in TestExtractionListIdentityMatchLoki has input digest
   9dc6f709df9bc1ee. All pairs below use the order Loki then proxy, with the
   common r6- prefix omitted. The columns are instant, 60s, 300s and 900s.
 
@@ -22,6 +21,14 @@ why: |
   360/346, 80/73, 73/73, 80/80. The last two pairs match in full.
   Second extraction-list-named-line-loki-diff recording, VL 1.49 and 1.56:
   360/353, 87/73, 73/101, 80/150. All four pairs differ.
+
+  All 20 pairs return 400, but only six complete bodies match. On the
+  second recording, r6-101 at 23:02:05.805500 UTC and r6-150 at
+  23:12:42.036500 UTC both fall outside the first evaluation window
+  (22:55, 23:00] on 2025-12-31. The 300s and 900s mismatches on both
+  versions are the separate first-window defect tracked in #2215. The
+  remaining ten differences name another series in the same window.
+  Pinning an observed response does not approve it as a Loki answer.
 
   Both observations retain the complete Loki 3.7.10 engine answer and
   VictoriaLogs replies. Each expected pair pins the full bodies including
@@ -57,7 +64,7 @@ gap:
   effort: M
   area: 'internal/proxy unwrap conversion check (unwrap_conversion_error.go): which unconvertible row of the window the error names'
   loki: 'the error names a failing line of the window, chosen by its own order of evaluation'
-  proxy: 'The instant and 60s grid name another failing line on both recordings. The 300s and 900s grids differ on the second recording.'
+  proxy: 'Instant and 60s name another series on both recordings. On the second recording 300s and 900s name a line outside the first failing window (#2215).'
   planned_test: 'TestExtractionListIdentityMatchLoki (internal/querycorpus) pins the exact pairs in both recordings; TestQuerySemanticsMatrix, TestQuerySemanticsMatrixUnwrapSingleInvalidLine and TestVLCapability_UnwrapSingleInvalidLine (test/e2e-compat) hold the four typed unwrap_single_invalid_line_* controls through parser_runtime_error and the logfmt depth-three operation path'
   note: 'Found while proving that the maximum of maxima keeps its error answers (decision max-of-max-reads-group-rows); related semantics/unwrap-conversion-error and semantics/pipeline-error-text-parity.'
   clusters: []
