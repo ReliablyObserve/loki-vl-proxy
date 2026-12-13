@@ -7,8 +7,10 @@ import (
 	"testing"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/querycorpus/plancorpus"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/physical"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translate"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translator"
 )
@@ -354,12 +356,28 @@ func TestParserLabelsLoweringAllocatesNoMoreThanTheTranslator(t *testing.T) {
 				continue
 			}
 			tr := minAllocsPerRun(func() { _, _ = translator.TranslateLogQLWithLabels(q, label) })
-			lo := minAllocsPerRun(func() {
-				expr, _ := logql.Parse(logql.CanonicalizeLogRanges(q))
-				pl, _ := queryplan.Build(expr, queryplan.Inputs{})
-				queryplan.Resolve(pl)
-				_, _ = PlanQuery(q, pl, Profile{Label: label})
+			measureLower := func(served bool) float64 {
+				return minAllocsPerRun(func() {
+					expr, _ := logql.Parse(logql.CanonicalizeLogRanges(q))
+					pl, _ := queryplan.Build(expr, queryplan.Inputs{})
+					queryplan.Resolve(pl)
+					_ = ScreenRoute(q, pl)
+					op, _ := Plan(pl, Profile{Label: label})
+					if served {
+						op = exactRegexpsOp(op, Profile{Label: label})
+					}
+					_ = physical.Encode(op)
+				})
+			}
+			raw := measureLower(false)
+			if raw > tr {
+				t.Errorf("label=%v: %s: before guard lowered %.0f allocs,translator %.0f", label != nil, q, raw, tr)
+			}
+			tr = minAllocsPerRun(func() {
+				text, _ := translator.TranslateLogQLWithLabels(q, label)
+				_ = guardedTranslationText(text, logsql.Capabilities{})
 			})
+			lo := measureLower(true)
 			checked++
 			if lo > tr {
 				t.Errorf("label=%v: %s: lowered %.0f allocs, translator %.0f", label != nil, q, lo, tr)

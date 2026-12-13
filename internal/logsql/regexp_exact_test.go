@@ -10,6 +10,41 @@ import (
 )
 
 // conformance: semantics/regexp-dot-matches-newline-on-fast-paths, semantics/regexp-explicit-dotall-flag-dropped-on-slow-path
+func TestModernRegexpScreenPreservesAnyCharCandidates(t *testing.T) {
+	patterns := []string{`a.*`, `(?s:.)`, `(?-s:.)`, `[.]`, `]`, `[a]`, `[]a]`, `[[:space:]]`,
+		`\p{Any}`, `[\s\S]`, `[\w\W]`, `[\d\D]`, `[^a]`, `\x{0000}`, `\x{002e}`, `\.`, `\Q.\E`,
+		`[\x{0000}-\x{10ffff}]`, `[^\n]`, `^[+-eE.0-9]+$`, `^[-+.eE]*[0-9][-+.0-9eE]*$`}
+	atoms := append([]string(nil), patterns...)
+	for _, a := range atoms {
+		for _, b := range atoms {
+			patterns = append(patterns, "(?:"+a+")(?:"+b+")", "(?s:(?:"+a+")|(?:"+b+"))")
+		}
+	}
+	for _, pattern := range patterns {
+		for _, quote := range []string{strconv.Quote(pattern), "`" + pattern + "`", "'" + pattern + "'"} {
+			for _, text := range []string{"~" + quote, "field:~" + quote, "{field=~" + quote + "}"} {
+				if needsNewlineExact(pattern) && !mayHoldInexactRegexpMode(text, false) {
+					t.Errorf("screen missed AnyChar candidate %s", text)
+				}
+			}
+		}
+	}
+	for _, text := range []string{`~"\u002e"`, `field:~"\x2e"`, `~"\056"`, `~"\U0000002e"`} {
+		if !mayHoldInexactRegexpMode(text, false) {
+			t.Errorf("quoted dot escape was skipped: %s", text)
+		}
+	}
+	for _, text := range []string{`field:~"^[+-eE.0-9]+$"`, `field:~"^[-+.eE]*[0-9][-+.0-9eE]*$"`, `field:~"^[+-]?[0-9]+\\.[0-9]+\\s*$"`} {
+		if got := GuardRegexpNewlines(text); got != text {
+			t.Fatalf("numeric guard changed: %s", got)
+		}
+		if n := testing.AllocsPerRun(20, func() { _ = GuardRegexpNewlines(text) }); n != 0 {
+			t.Fatalf("unchanged numeric guard allocated %.0f times", n)
+		}
+	}
+}
+
+// conformance: semantics/regexp-dot-matches-newline-on-fast-paths, semantics/regexp-explicit-dotall-flag-dropped-on-slow-path
 func TestRegexpGuardsKeepLongPredicatesWithinTheQueryLimit(t *testing.T) {
 	for _, pattern := range []string{
 		"(?s)" + strings.Repeat(".", 900),

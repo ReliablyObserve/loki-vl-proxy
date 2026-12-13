@@ -772,7 +772,8 @@ func GuardRegexpExtraFilter(text string, legacy bool) string {
 // Keep the typed filter alongside the wire spelling. A changed read
 // requiring an extraction pipe has no equivalent standalone filter.
 func guardRegexpText(text string, legacy, allowPipes bool) (string, FilterExpr) {
-	if !mayHoldInexactRegexp(text) {
+	// Oversized queries use the compact pass for both recipient profiles.
+	if !mayHoldInexactRegexpMode(text, legacy || len(text) > exactSplitMaxQuery) {
 		return text, nil
 	}
 	var offsets []int
@@ -1069,12 +1070,20 @@ func (m regexpGuardMode) rewrite(pattern string, stream, dotNL bool) (RegexpRewr
 // and allocates nothing.
 func mayHoldInexactRegexp(text string) bool { return screenLogsQLRegexps(text) }
 
+func mayHoldInexactRegexpMode(text string, legacy bool) bool {
+	return screenLogsQLRegexpsMode(text, legacy)
+}
+
 // screenLogsQLRegexps is mayHoldInexactRegexp: a LogsQL text's regexps are the strings after a ~ (~, !~, :~ and a
 // stream filter's =~ and !~), so only the token after each ~ is read, and a quoted regexp with a mark
 // is read (unquoted as the scanner does) and asked of ExactRegexp, whose memo answers the proxy's own guard regexps
 // at once: true only when a regexp of the text may be rewritten. A bare regexp with a mark, or a quoted one this
 // does not unquote, is true unread.
 func screenLogsQLRegexps(text string) bool {
+	return screenLogsQLRegexpsMode(text, true)
+}
+
+func screenLogsQLRegexpsMode(text string, legacy bool) bool {
 	if strings.IndexByte(text, '~') < 0 {
 		return false
 	}
@@ -1097,7 +1106,7 @@ func screenLogsQLRegexps(text string) bool {
 				}
 			}
 			end := min(e, len(text))
-			if regexpMarks(text[j+1:end], streamOps) && quotedRegexpMayRewrite(text, j, end, c) {
+			if regexpMarks(text[j+1:end], streamOps) && quotedRegexpMayRewriteMode(text, j, end, c, legacy) {
 				return true
 			}
 			continue
@@ -1152,7 +1161,10 @@ func spaceAt(text string, i int) int {
 
 // quotedRegexpMayRewrite is whether the regexp quoted by q at text[start:end] (end at its closing quote, or the end
 // of text) may be rewritten by ExactRegexp, as a filter or a stream filter's: true when it is not read.
-func quotedRegexpMayRewrite(text string, start, end int, q byte) bool {
+func quotedRegexpMayRewriteMode(text string, start, end int, q byte, legacy bool) bool {
+	if end < len(text) && !legacy && !regexpMayContainAnyChar(text[start+1:end], q) {
+		return false
+	}
 	var pattern string
 	switch {
 	case end >= len(text):
@@ -1168,11 +1180,65 @@ func quotedRegexpMayRewrite(text string, start, end int, q byte) bool {
 	default:
 		return true
 	}
-	if _, ok := ExactRegexp(pattern, false); ok {
+	if _, ok := exactRegexpMemo(pattern, false, legacy); ok {
 		return true
 	}
-	_, ok := ExactRegexp(pattern, true)
+	_, ok := exactRegexpMemo(pattern, true, legacy)
 	return ok
+}
+
+// Simple positive ASCII classes and literal escapes can be ruled out without
+// allocating a decoded pattern. Property/complement escapes, negated/nested
+// classes and non-ASCII input remain candidates: they can denote every rune
+// and simplify to an AnyChar node without a dot.
+func regexpMayContainAnyChar(pattern string, quote byte) bool {
+	class := false
+	first := false
+	for len(pattern) > 0 {
+		c, rest, ok := regexpScreenByte(pattern, quote)
+		if !ok {
+			return true
+		}
+		pattern = rest
+		if c == '\\' {
+			// A regexp escape of punctuation is a literal. Character/property
+			// escapes remain candidates, including classes covering every rune.
+			next, rest, ok := regexpScreenByte(pattern, quote)
+			if !ok || !strings.ContainsRune(`.+*?()|[]{}^$\-dswtnrfav`, rune(next)) {
+				return true
+			}
+			pattern = rest
+			first = false
+			continue
+		}
+		if class {
+			if c == '[' || c == '^' || c == ']' && first {
+				return true
+			}
+			first = false
+			if c == ']' {
+				class = false
+			}
+			continue
+		}
+		if c == '.' {
+			return true
+		}
+		class = c == '['
+		first = class
+	}
+	return class // malformed/unclosed classes stay conservative
+}
+
+func regexpScreenByte(text string, quote byte) (byte, string, bool) {
+	if len(text) == 0 {
+		return 0, text, false
+	}
+	if text[0] != '\\' || quote == '`' {
+		return text[0], text[1:], text[0] < utf8.RuneSelf
+	}
+	r, _, rest, err := strconv.UnquoteChar(text, quote)
+	return byte(r), rest, err == nil && r < utf8.RuneSelf
 }
 
 // screenRegexpMarks is mayHoldInexactRegexp; with logqlComments a # outside a quoted string starts a comment to the

@@ -53,8 +53,62 @@ func guardOpTexts(op physical.Op, guard func(string) string) (physical.Op, bool)
 	if op == nil {
 		return nil, false
 	}
-	v := reflect.ValueOf(&op).Elem()
-	if r, changed := guardOps(v, guard); changed {
+	// The operator types expose their children directly. A no-op guard must not
+	// allocate reflection metadata for every grouping, matching and label field.
+	switch v := op.(type) {
+	case physical.VLQuery:
+		if text := guard(v.Text); text != v.Text {
+			v.Text = text
+			return v, true
+		}
+	case physical.VLStats:
+		if text := guard(v.Text); text != v.Text {
+			v.Text = text
+			return v, true
+		}
+	case physical.Binary:
+		left, lc := guardOpTexts(v.L, guard)
+		right, rc := guardOpTexts(v.R, guard)
+		if lc || rc {
+			v.L, v.R, v.Text = left, right, ""
+			return v, true
+		}
+	case physical.Fold:
+		if in, changed := guardOpTexts(v.In, guard); changed {
+			v.In = in
+			return v, true
+		}
+	case physical.LabelMap:
+		if in, changed := guardOpTexts(v.In, guard); changed {
+			v.In = in
+			return v, true
+		}
+	case physical.RankStep:
+		if in, changed := guardOpTexts(v.In, guard); changed {
+			v.In = in
+			return v, true
+		}
+	case physical.SeriesAgg:
+		if in, changed := guardOpTexts(v.In, guard); changed {
+			v.In = in
+			return v, true
+		}
+	case physical.Verbatim:
+		if in, changed := guardOpTexts(v.In, guard); changed {
+			v.In, v.Text = in, ""
+			return v, true
+		}
+	case physical.ScalarOp, physical.VectorOp:
+	default:
+		// Pointer representations accepted by the codec keep their existing walk.
+		return guardOtherOpTexts(op, guard)
+	}
+	return op, false
+}
+
+func guardOtherOpTexts(op physical.Op, guard func(string) string) (physical.Op, bool) {
+	rv := reflect.ValueOf(&op).Elem()
+	if r, changed := guardOps(rv, guard); changed {
 		return r.Interface().(physical.Op), true
 	}
 	return op, false

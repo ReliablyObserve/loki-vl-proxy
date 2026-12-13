@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Regexp correction walks typed physical operators without allocating reflection metadata for unchanged
+  operator trees. Binary lowering checks compare the complete guarded output and allocation cost of both
+  production translation paths for the same backend profile.
 - On VictoriaLogs before v1.56.0, a regexp line filter keeps the lines Loki keeps. Before, VictoriaLogs' regexp
   matcher read some shapes unlike RE2: `|~ "error\\b"` kept `errors` and dropped `error`, `|~ "x^"` kept lines, `|~ ".+timeout.+"` missed
   `timeouttimeoutx`, and on v1.49 `|~ "(GET|POST).+api.+"` kept `PUTapiapix`. The proxy now sends such a regexp to

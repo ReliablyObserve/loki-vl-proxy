@@ -154,6 +154,7 @@ func TestPlanLogTextIsPlansText(t *testing.T) {
 		queryplan.Resolve(p)
 		for _, prof := range profiles {
 			op, perr := Plan(p, prof)
+			op = exactRegexpsOp(op, prof)
 			text, terr := PlanLogText(p, prof)
 			switch {
 			case (perr == nil) != (terr == nil) || perr != nil && perr.Error() != terr.Error():
