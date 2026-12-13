@@ -1979,6 +1979,7 @@
     "internal/logql/zero_range_comments_loki_test.go | semantics/range-duration-grammar-wider-than-loki",
     "internal/logql/zero_range_comments_loki_test.go | semantics/zero-range-metric",
     "internal/logsql/append_pipe_test.go | architecture-syntax-package-layering",
+    "internal/logsql/ast_test.go | architecture-syntax-package-layering",
     "internal/logsql/field_names_test.go | semantics/translator-writes-exotic-field-names-bare",
     "internal/logsql/ip_range_vl_test.go | architecture-syntax-package-layering",
     "internal/logsql/json_mark_test.go | semantics/json-parser-error-under-wrappers",
@@ -3039,6 +3040,7 @@
     "internal/proxy/patterns_row_fields_test.go | loki_api_v1_patterns",
     "internal/proxy/patterns_rows_memory_test.go | drilldown/patterns-rows-fields",
     "internal/proxy/patterns_rows_memory_test.go | loki_api_v1_patterns",
+    "internal/proxy/patterns_rows_memory_test.go | vl-shared-query-memory-budget",
     "internal/proxy/patterns_sample_end_test.go | drilldown/patterns-full-range-counts",
     "internal/proxy/patterns_sample_end_test.go | drilldown/patterns-range-end-inside-sample",
     "internal/proxy/patterns_sample_end_test.go | loki_api_v1_patterns",
@@ -3579,6 +3581,7 @@
     "internal/proxy/unwrap_window_reference_test.go | semantics/unwrap-rate-ungrouped-sum-per-stream",
     "internal/proxy/unwrap_window_reference_test.go | window-bounds-and-step-alignment",
     "internal/proxy/upstream_bad_request_test.go | semantics/vl-refusal-is-plan-defect",
+    "internal/proxy/upstream_bad_request_test.go | vl-shared-query-memory-budget",
     "internal/proxy/vector_agg_fold_loki_test.go | metric-series-identity",
     "internal/proxy/vector_agg_fold_loki_test.go | semantics/non-sum-vector-aggregation-unreduced",
     "internal/proxy/vector_agg_fold_stream_test.go | loki_api_v1_query_range",
@@ -3799,6 +3802,7 @@
     "internal/querycorpus/plan_loki_vl_diff_test.go | semantics/numeric-label-filter-not-equal-missing-label",
     "internal/querycorpus/plan_loki_vl_diff_test.go | semantics/otel-name-label-filter-after-parser",
     "internal/querycorpus/plan_loki_vl_metric_diff_harness_test.go | architecture-syntax-package-layering",
+    "internal/querycorpus/plan_loki_vl_metric_diff_proxy_test.go | architecture-syntax-package-layering",
     "internal/querycorpus/plan_loki_vl_metric_diff_test.go | architecture-syntax-package-layering",
     "internal/querycorpus/plan_shadow_test.go | architecture-syntax-package-layering",
     "internal/querycorpus/plan_shadow_test.go | semantics/keep-names-and-matchers",
@@ -4468,6 +4472,7 @@
     "test/e2e-compat/query_semantics_matrix_test.go | parser-regexp",
     "test/e2e-compat/query_semantics_matrix_test.go | range_function-count-over-time",
     "test/e2e-compat/query_semantics_matrix_test.go | range_function-rate",
+    "test/e2e-compat/query_semantics_matrix_test.go | semantics/unwrap-conversion-error-names-another-line",
     "test/e2e-compat/query_stats_test.go | drilldown/logs-footer-query-stats",
     "test/e2e-compat/query_stats_test.go | query-stats-envelope",
     "test/e2e-compat/query_stats_test.go | semantics/query-stats-shards-empty-pieces",
@@ -4740,7 +4745,7 @@
       "operator": 18
     },
     "claiming_tests": {
-      "go": 1155,
+      "go": 1157,
       "playwright": 3
     },
     "page_kinds": {
@@ -4756,13 +4761,13 @@
       "expect:client_error": 12,
       "log_entries": 54,
       "metric_points": 171,
-      "pipeline_error": 7,
+      "pipeline_error": 11,
       "ranked_values": 2
     },
     "shape_covers_distinct": 153,
     "shapes_path_only": 10,
     "unwired_items": 169,
-    "wired_items": 621
+    "wired_items": 622
   },
   "gates": [
     "A/B shape selection",
@@ -5403,6 +5408,10 @@
     "sum_rate_by_app",
     "topk_metric",
     "unwrap_quantile_over_time",
+    "unwrap_single_invalid_line_instant",
+    "unwrap_single_invalid_line_range_equal_step",
+    "unwrap_single_invalid_line_range_longer_step",
+    "unwrap_single_invalid_line_range_shorter_step",
     "vector_and_metric",
     "vector_binary_metric",
     "vector_or_metric",
