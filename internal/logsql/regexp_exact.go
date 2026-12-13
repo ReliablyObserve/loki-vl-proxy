@@ -4,6 +4,7 @@ import (
 	"reflect"
 	"regexp"
 	"regexp/syntax"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -267,6 +268,15 @@ func singleExactRegexp(pattern string, dotNL, compact bool) string {
 		out.Sub[1] = t
 		return out.String()
 	}
+	// Keep the existing short forms above. Only an expansion that still needs
+	// the large spelling pays for factoring runs interrupted by literals or
+	// an irregular prefix before a periodic suffix.
+	t = compactExactRuns(t, true)
+	out.Sub[1] = newlineDots(t, false)
+	text = out.String()
+	if len(strconv.Quote(text)) <= exactSplitMaxQuery {
+		return text
+	}
 	// Repeat compaction can make a large source small. Keep its ordinary
 	// encoding above unless the quoted expansion still exceeds the budget.
 	out.Sub[1] = newlineDots(t, true)
@@ -298,7 +308,12 @@ func flatDotAll(t *syntax.Regexp) bool {
 // compactDotRuns coalesces adjacent dot nodes with identical or repeating newline modes before newline expansion.
 // Adjacent bounded repeats keep RE2's per-repeat limit of 1000; nesting repeats to represent their product would
 // violate that same limit.
-func compactDotRuns(t *syntax.Regexp) *syntax.Regexp {
+func compactDotRuns(t *syntax.Regexp) *syntax.Regexp { return compactExactRuns(t, false) }
+
+// compactExactRuns keeps the original adjacent-dot prefix pass when literals
+// is false. The additional pass factors bare literal/dot sequences at both
+// ends of each run, without repeatedly rescanning its remainder.
+func compactExactRuns(t *syntax.Regexp, literals bool) *syntax.Regexp {
 	if len(t.Sub) == 0 || t.Op == syntax.OpRepeat {
 		// A bounded repeat already limits the product of repetitions under it. Adding an inner repeat can
 		// make a valid concatenation exceed RE2's nested-repeat limit, even when both counts are <=1000.
@@ -308,54 +323,150 @@ func compactDotRuns(t *syntax.Regexp) *syntax.Regexp {
 	out.Sub = make([]*syntax.Regexp, 0, len(t.Sub))
 	for i := 0; i < len(t.Sub); {
 		s := t.Sub[i]
-		if t.Op != syntax.OpConcat || !isDotOp(s.Op) {
-			out.Sub = append(out.Sub, compactDotRuns(s))
+		if t.Op != syntax.OpConcat || !exactRunAtom(s, literals) {
+			out.Sub = append(out.Sub, compactExactRuns(s, literals))
 			i++
 			continue
 		}
 		end := i + 1
-		for end < len(t.Sub) && isDotOp(t.Sub[end].Op) {
+		for end < len(t.Sub) && exactRunAtom(t.Sub[end], literals) {
 			end++
 		}
-		dots := t.Sub[i:end]
+		run := t.Sub[i:end]
 		i = end
-		if period, count := dotRepeatPrefix(dots); count > 1 {
-			if period > 1 {
-				s = &syntax.Regexp{Op: syntax.OpConcat, Sub: dots[:period]}
-			}
-			out.Sub = appendDotRepeats(out.Sub, s, count)
-			dots = dots[period*count:]
+		var symbols []int
+		var period, count int
+		if literals {
+			symbols = exactRunSymbols(run)
+			period, count = exactRepeatPrefix(len(symbols), func(i, j int) bool { return symbols[i] == symbols[j] })
+		} else {
+			period, count = exactRepeatPrefix(len(run), func(i, j int) bool { return run[i].Op == run[j].Op })
 		}
-		for len(dots) > 0 {
-			n := 1
-			for n < len(dots) && dots[n].Op == dots[0].Op {
-				n++
+		if count > 1 {
+			out.Sub = appendExactPeriod(out.Sub, run, period, count)
+			run = run[period*count:]
+			if literals {
+				symbols = symbols[period*count:]
 			}
-			out.Sub = appendDotRepeats(out.Sub, dots[0], n)
-			dots = dots[n:]
 		}
+		if literals && len(run) > 1 {
+			// One reverse pass finds a recurring suffix after a prefix that
+			// cannot repeat. Recursive suffix searches could be quadratic.
+			slices.Reverse(symbols)
+			period, count = exactRepeatPrefix(len(symbols), func(i, j int) bool { return symbols[i] == symbols[j] })
+			slices.Reverse(symbols)
+			at := len(run)
+			if count > 1 {
+				at -= period * count
+			}
+			out.Sub = appendInteriorRepeats(out.Sub, run[:at], symbols[:at])
+			if count > 1 {
+				out.Sub = appendExactPeriod(out.Sub, run[at:], period, count)
+			}
+			continue
+		}
+		out.Sub = appendExactRemainder(out.Sub, run)
 	}
 	return &out
 }
 
 func isDotOp(op syntax.Op) bool { return op == syntax.OpAnyChar || op == syntax.OpAnyCharNotNL }
 
-// dotRepeatPrefix finds the longest prefix consisting of at least two copies
-// of one dot-mode sequence. A different tail must not prevent compressing that
-// prefix. Prefix lengths examine every candidate in one linear pass; the
-// remaining dots are coalesced once without rescanning their suffixes.
-func dotRepeatPrefix(dots []*syntax.Regexp) (period, count int) {
-	period, count = len(dots), 1
-	if len(dots) < 2 {
+func exactRunAtom(t *syntax.Regexp, literals bool) bool {
+	return isDotOp(t.Op) || literals && t.Op == syntax.OpLiteral
+}
+
+// Intern literals once so KMP compares fixed-size symbols, including when a
+// long literal shares many prefixes with other literals. Only FoldCase changes
+// a literal's meaning; dot newline modes are represented by their operators.
+func exactRunSymbols(run []*syntax.Regexp) []int {
+	type atom struct {
+		op      syntax.Op
+		literal string
+		fold    bool
+	}
+	ids := make(map[atom]int)
+	out := make([]int, len(run))
+	for i, sub := range run {
+		key := atom{op: sub.Op}
+		if sub.Op == syntax.OpLiteral {
+			key.literal, key.fold = string(sub.Rune), sub.Flags&syntax.FoldCase != 0
+		}
+		id, ok := ids[key]
+		if !ok {
+			id = len(ids) + 1
+			ids[key] = id
+		}
+		out[i] = id
+	}
+	return out
+}
+
+// Distinct literal ends can hide a repeated middle from both prefix passes.
+// Check only short units here so the work per input symbol stays bounded.
+// Extend a match only after three copies agree, then skip all consumed atoms.
+func appendInteriorRepeats(dst, run []*syntax.Regexp, symbols []int) []*syntax.Regexp {
+	const maxUnit = 16
+	start := 0
+	for i := 0; i < len(symbols); {
+		unit := 1
+		for ; unit <= maxUnit && i+3*unit <= len(symbols); unit++ {
+			if slices.Equal(symbols[i:i+2*unit], symbols[i+unit:i+3*unit]) {
+				break
+			}
+		}
+		if unit > maxUnit || i+3*unit > len(symbols) {
+			i++
+			continue
+		}
+		end := i + 3*unit
+		for end+unit <= len(symbols) && slices.Equal(symbols[i:i+unit], symbols[end:end+unit]) {
+			end += unit
+		}
+		dst = appendExactRemainder(dst, run[start:i])
+		dst = appendExactPeriod(dst, run[i:end], unit, (end-i)/unit)
+		start, i = end, end
+	}
+	return appendExactRemainder(dst, run[start:])
+}
+
+func appendExactPeriod(dst, run []*syntax.Regexp, period, count int) []*syntax.Regexp {
+	s := run[0]
+	if period > 1 {
+		s = &syntax.Regexp{Op: syntax.OpConcat, Sub: run[:period]}
+	}
+	return appendExactRepeats(dst, s, count)
+}
+
+func appendExactRemainder(dst, run []*syntax.Regexp) []*syntax.Regexp {
+	for len(run) > 0 {
+		n := 1
+		if isDotOp(run[0].Op) {
+			for n < len(run) && run[n].Op == run[0].Op {
+				n++
+			}
+		}
+		dst = appendExactRepeats(dst, run[0], n)
+		run = run[n:]
+	}
+	return dst
+}
+
+// exactRepeatPrefix finds the longest prefix consisting of at least two
+// copies of one sequence. KMP compares dot modes or interned literal/dot
+// keys in linear time, even when the last unit is incomplete.
+func exactRepeatPrefix(size int, equal func(i, j int) bool) (period, count int) {
+	period, count = size, 1
+	if size < 2 {
 		return period, count
 	}
-	prefix := make([]int, len(dots))
-	for i := 1; i < len(dots); i++ {
+	prefix := make([]int, size)
+	for i := 1; i < size; i++ {
 		j := prefix[i-1]
-		for j > 0 && dots[i].Op != dots[j].Op {
+		for j > 0 && !equal(i, j) {
 			j = prefix[j-1]
 		}
-		if dots[i].Op == dots[j].Op {
+		if equal(i, j) {
 			j++
 		}
 		prefix[i] = j
@@ -368,7 +479,7 @@ func dotRepeatPrefix(dots []*syntax.Regexp) (period, count int) {
 	return period, count
 }
 
-func appendDotRepeats(dst []*syntax.Regexp, s *syntax.Regexp, n int) []*syntax.Regexp {
+func appendExactRepeats(dst []*syntax.Regexp, s *syntax.Regexp, n int) []*syntax.Regexp {
 	for n > 0 {
 		size := min(n, 1000)
 		if size == 1 {

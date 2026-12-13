@@ -495,6 +495,12 @@ func TestLongMixedRegexpBudget(t *testing.T) {
 		"(?s)" + strings.Repeat(".a", 4000),
 		strings.Repeat("..(?s:.)", 1999) + ".(?s:.)",
 		strings.Repeat("(?s:.)..", 1999) + "(?s:.).",
+		".." + strings.Repeat("(?s:.).", 2000),
+		"(?s:..)" + strings.Repeat(".(?s:.)", 2000),
+		strings.Repeat(".(?s:.)a", 2000),
+		".(?s:.)Z" + strings.Repeat(".(?s:.)a", 1998) + ".(?s:.)Y",
+		"(?is)" + strings.Repeat(".a", 4000),
+		"(?s)(" + strings.Repeat(".a", 4000) + ")",
 	} {
 		raw := Regexp{Pattern: pattern}.String()
 		wire := GuardRegexpExact(raw)
@@ -533,6 +539,61 @@ func TestCompactDotRunsKeepRemainder(t *testing.T) {
 			if got.MatchString(row) != want.MatchString(row) {
 				t.Errorf("dot compaction changed %q on %q", pattern, row)
 			}
+		}
+	}
+}
+
+// conformance: semantics/regexp-dot-matches-newline-on-fast-paths, semantics/regexp-explicit-dotall-flag-dropped-on-slow-path
+func TestCompactExactRunsKeepsLiteralAndSuffixSemantics(t *testing.T) {
+	for _, c := range []struct {
+		pattern, positive string
+	}{
+		{".." + strings.Repeat("(?s:.).", 4), strings.Repeat("x", 10)},
+		{"(?s:..)" + strings.Repeat(".(?s:.)", 4), strings.Repeat("x", 10)},
+		{strings.Repeat(".(?s:.)a", 4), strings.Repeat("xya", 4)},
+		{".(?s:.)Z" + strings.Repeat(".(?s:.)a", 4) + ".(?s:.)Y", "xyZ" + strings.Repeat("xya", 4) + "xyY"},
+		{"z" + strings.Repeat(".(?s:.)a", 4), "z" + strings.Repeat("xya", 4)},
+		{strings.Repeat(".(?s:.)a", 4) + "z", strings.Repeat("xya", 4) + "z"},
+		{"(?i)" + strings.Repeat(".(?s:.)a", 4), strings.Repeat("xyA", 4)},
+		{".(?s:.)a.(?s:.)(?i:a).(?s:.)a.(?s:.)(?i:a)", strings.Repeat("xya", 4)},
+		{"(?s)(" + strings.Repeat(".a", 4) + ")", strings.Repeat("xa", 4)},
+	} {
+		tree, err := syntax.Parse(c.pattern, syntax.Perl)
+		if err != nil {
+			t.Fatal(err)
+		}
+		compacted := compactExactRuns(tree, true).String()
+		want := regexp.MustCompile("\\A(?:" + c.pattern + ")\\z")
+		got := regexp.MustCompile("\\A(?:" + compacted + ")\\z")
+		rows := []string{c.positive, c.positive[:len(c.positive)-1], c.positive + "x", strings.ToUpper(c.positive)}
+		for i := range c.positive {
+			rows = append(rows, c.positive[:i]+"\n"+c.positive[i+1:])
+		}
+		if !want.MatchString(c.positive) {
+			t.Fatalf("fixture has no positive match: %q", c.pattern)
+		}
+		for _, row := range rows {
+			if got.MatchString(row) != want.MatchString(row) {
+				t.Errorf("sequence compaction changed %q to %q on %q", c.pattern, compacted, row)
+			}
+		}
+	}
+}
+
+// conformance: semantics/regexp-dot-matches-newline-on-fast-paths, semantics/regexp-explicit-dotall-flag-dropped-on-slow-path
+func TestCompactExactRunsLeavesNestedRepeatBudget(t *testing.T) {
+	for _, pattern := range []string{
+		`(?s)(?:.a.a){1000}`,
+		`(?:(?s:.)a(?-s:.)b){1000}`,
+		`(?:(?s:.)a(?-s:.)b){1,1000}`,
+	} {
+		tree, err := syntax.Parse(pattern, syntax.Perl)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := compactExactRuns(tree, true)
+		if !got.Equal(tree) {
+			t.Errorf("compaction added repetitions below a bounded repeat: %q became %q", pattern, got)
 		}
 	}
 }

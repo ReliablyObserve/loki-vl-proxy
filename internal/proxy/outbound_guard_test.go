@@ -215,6 +215,10 @@ func TestServedRegexpRequestFitsNativeBudget(t *testing.T) {
 		"(?s)" + strings.Repeat(".a", 4000),
 		strings.Repeat("..(?s:.)", 1999) + ".(?s:.)",
 		strings.Repeat("(?s:.)..", 1999) + "(?s:.).",
+		".." + strings.Repeat("(?s:.).", 2000),
+		"(?s:..)" + strings.Repeat(".(?s:.)", 2000),
+		strings.Repeat(".(?s:.)a", 2000),
+		".(?s:.)Z" + strings.Repeat(".(?s:.)a", 1998) + ".(?s:.)Y",
 	} {
 		for _, release := range []string{"v1.49.0", "v1.56.0"} {
 			var mu sync.Mutex
