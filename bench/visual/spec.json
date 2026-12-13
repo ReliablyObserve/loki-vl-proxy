@@ -2413,6 +2413,7 @@
    "kind": "explore",
    "query": "{app=~\"api-gateway|auth\"}",
    "covers": [
+    "semantics/regexp-line-filter-exact-below-vl-1-56",
     "profiles/stream-selector-regexp-anchoring",
     "loki_api_v1_query_range"
    ],
@@ -2425,6 +2426,7 @@
    "kind": "explore",
    "query": "sum by (app) (count_over_time({app=~\"api-gateway|auth\"} [$__auto]))",
    "covers": [
+    "semantics/regexp-line-filter-exact-below-vl-1-56",
     "profiles/stream-selector-regexp-anchoring",
     "loki_api_v1_query_range"
    ],
@@ -2437,6 +2439,7 @@
    "kind": "explore",
    "query": "sum by (region) (count_over_time({app=\"api-gateway\"} | json | region=~\"us-east-1|west.*\" [$__auto]))",
    "covers": [
+    "semantics/regexp-line-filter-exact-below-vl-1-56",
     "profiles/label-filter-regexp-anchoring",
     "loki_api_v1_query_range"
    ],
