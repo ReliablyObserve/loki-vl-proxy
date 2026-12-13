@@ -377,7 +377,7 @@ func TestPruneLevelChainLeavesTwoChainsAlone(t *testing.T) {
 	}
 }
 
-// conformance: semantics/regexp-line-filter-exact-below-vl-1-56, semantics/regexp-dot-matches-newline-on-fast-paths, semantics/regexp-cold-tier-inexact-below-vl-1-56
+// conformance: severity-detected-level-derivation, semantics/regexp-line-filter-exact-below-vl-1-56, semantics/regexp-dot-matches-newline-on-fast-paths, semantics/regexp-cold-tier-inexact-below-vl-1-56
 func TestLevelChainLocatorUsesTypedPipes(t *testing.T) {
 	chain := fullLevelChain()
 	query := `app:="a" ~"(?s)x." ` + chain + ` | stats by (detected_level) count() as c`
@@ -410,7 +410,7 @@ func TestLevelChainLocatorUsesTypedPipes(t *testing.T) {
 	}
 }
 
-// conformance: semantics/regexp-line-filter-exact-below-vl-1-56, semantics/regexp-dot-matches-newline-on-fast-paths, semantics/regexp-cold-tier-inexact-below-vl-1-56
+// conformance: severity-detected-level-derivation, semantics/regexp-line-filter-exact-below-vl-1-56, semantics/regexp-dot-matches-newline-on-fast-paths, semantics/regexp-cold-tier-inexact-below-vl-1-56
 func TestPruneGuardedLevelChainProfiles(t *testing.T) {
 	for _, version := range []string{"v1.49.0", "v1.56.0"} {
 		for _, cold := range []bool{false, true} {
@@ -686,7 +686,7 @@ func TestLevelChainLocationMemoScopesSharedInputs(t *testing.T) {
 	}
 }
 
-// conformance: semantics/regexp-line-filter-exact-below-vl-1-56, semantics/regexp-dot-matches-newline-on-fast-paths, semantics/regexp-cold-tier-inexact-below-vl-1-56
+// conformance: severity-detected-level-derivation, semantics/regexp-line-filter-exact-below-vl-1-56, semantics/regexp-dot-matches-newline-on-fast-paths, semantics/regexp-cold-tier-inexact-below-vl-1-56
 func TestPruneBeforeSlotReusesWitnessAfterWholeQueryCompaction(t *testing.T) {
 	for _, version := range []string{"v1.49.0", "v1.56.0"} {
 		for _, cold := range []bool{false, true} {

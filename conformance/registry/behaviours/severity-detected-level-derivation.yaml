@@ -37,7 +37,8 @@ implementation:
   - "internal/proxy/detected_level.go deriveRowLevel, detectedLevelName"
   - "internal/proxy/stream_processing.go newLogRowLevels, logRowLevels.mapRow"
   - "internal/translator/detected_level_logsql.go BuildDetectedLevelChain"
-  - "internal/proxy/detected_level_presence.go levelPresenceMask, levelPresenceFromMask"
+  - "internal/proxy/detected_level_presence.go levelPresenceMask, levelPresenceFromMask, locateLevelChain, pruneLevelChain"
+  - "internal/logsql/pipe_sequence.go CompilePipeSequence, LocatePipeSequence (locate the generated top-level derivation pipes after regexp rewriting)"
 
 cases:
   - severity/json-body-level
