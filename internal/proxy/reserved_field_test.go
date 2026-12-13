@@ -137,7 +137,7 @@ func TestReservedFieldLabelServedFromThePlan(t *testing.T) {
 	}{
 		{`{app="a"} | _time="st"`, `{_time="st",app="a"}`, `{_time="st"}`, [2]string{"_time", "st"}},
 		{`{app="a", _stream_id!="x"}`, `{_stream_id="si",app="a"}`, `{_stream_id!="x"}`, [2]string{"_stream_id", "si"}},
-		{`{app="a"} | _msg=~"m.*"`, `{_msg="m1",app="a"}`, `{_msg=~"(?-s:(?s:.*)m(?s:.*))"}`, [2]string{"_msg", "m1"}},
+		{`{app="a"} | _msg=~"m.*"`, `{_msg="m1",app="a"}`, `{_msg=~"(?-s:(?:\\b|\\B)(?:.|\\n(?:\\b|\\B))*m(?:.|\\n(?:\\b|\\B))*)"}`, [2]string{"_msg", "m1"}},
 		{`{app="a"} | _time>=5s`, `{_time="7s",app="a"}`, `| filter __lxrf_time:>=5s`, [2]string{"_time", "7s"}},
 		{`{app="a"} | _TIME="up"`, `{app="a"}`, `| copy _TIME as __lxrf_TIME | filter __lxrf_TIME:="up"`, [2]string{"app", "a"}},
 	} {

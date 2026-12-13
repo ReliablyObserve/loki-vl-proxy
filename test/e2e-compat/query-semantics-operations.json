@@ -29,7 +29,7 @@
     {
       "name": "line_filter_regexp_exact",
       "category": "line_filter",
-      "cases": ["regexp_line_filter_exact_below_vl_1_56", "regexp_dot_excludes_newline", "regexp_explicit_dotall_keeps_newline", "regexp_cold_tier_exact", "regexp_long_dot_chain_exact", "regexp_irregular_dot_modes"]
+      "cases": ["regexp_line_filter_exact_below_vl_1_56", "regexp_negative_boundary", "regexp_boundary_or", "regexp_dot_excludes_newline", "regexp_explicit_dotall_keeps_newline", "regexp_cold_tier_exact", "regexp_long_dot_chain_exact", "regexp_irregular_dot_modes"]
     },
     {
       "name": "parser_json",
@@ -190,7 +190,7 @@
       "depth": 1,
       "parser": "",
       "stages": ["selector", "line_filter"],
-      "matrix_cases": ["regexp_line_filter_exact_below_vl_1_56", "regexp_dot_excludes_newline", "regexp_explicit_dotall_keeps_newline", "regexp_cold_tier_exact", "regexp_long_dot_chain_exact", "regexp_irregular_dot_modes"],
+      "matrix_cases": ["regexp_line_filter_exact_below_vl_1_56", "regexp_negative_boundary", "regexp_boundary_or", "regexp_dot_excludes_newline", "regexp_explicit_dotall_keeps_newline", "regexp_cold_tier_exact", "regexp_long_dot_chain_exact", "regexp_irregular_dot_modes"],
       "registry_items": [],
       "registry_cases": ["semantics/regexp-line-filter-exact-below-vl-1-56", "semantics/regexp-dot-matches-newline-on-fast-paths", "semantics/regexp-explicit-dotall-flag-dropped-on-slow-path", "semantics/regexp-cold-tier-inexact-below-vl-1-56"],
       "live_test": "TestQuerySemanticsMatrixRegexpExact",

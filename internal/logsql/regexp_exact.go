@@ -758,40 +758,80 @@ func GuardRegexpExact(text string) string { return guardRegexpMode(text, true) }
 func GuardRegexpNewlines(text string) string { return guardRegexpMode(text, false) }
 
 func guardRegexpMode(text string, legacy bool) string {
-	return guardRegexpText(text, legacy, true)
+	out, _ := guardRegexpText(text, legacy, true)
+	return out
 }
 
 // GuardRegexpExtraFilter guards a filter-only argument. A delete tombstone
 // cannot carry any of the pipes available to the query itself.
 func GuardRegexpExtraFilter(text string, legacy bool) string {
-	return guardRegexpText(text, legacy, false)
+	out, _ := guardRegexpText(text, legacy, false)
+	return out
 }
 
-func guardRegexpText(text string, legacy, allowPipes bool) string {
+// Keep the typed filter alongside the wire spelling. A changed read
+// requiring an extraction pipe has no equivalent standalone filter.
+func guardRegexpText(text string, legacy, allowPipes bool) (string, FilterExpr) {
 	if !mayHoldInexactRegexp(text) {
-		return text
+		return text, nil
 	}
-	q, err := Parse(text)
+	var offsets []int
+	q, err := parseWithPipeOffsets(text, &offsets)
 	if err != nil {
-		return text
+		return text, nil
 	}
-	v := reflect.ValueOf(q).Elem()
-	r, changed := rewriteRegexpsMode(v, legacy)
-	out := text
-	if changed {
-		out = r.Interface().(Query).String()
-	}
+	out, filter := guardRegexpStages(text, q, offsets, regexpGuardMode{legacy: legacy})
 	if len(out) > exactSplitMaxQuery {
-		if compact, changed := rewriteRegexps(v, regexpGuardMode{legacy: true, compact: true}); changed {
-			out = compact.Interface().(Query).String()
+		if compact, f := guardRegexpStages(text, q, offsets, regexpGuardMode{legacy: true, compact: true}); compact != text {
+			out, filter = compact, f
 			if allowPipes && len(out) > exactSplitMaxQuery {
 				if read, ok := mixedRegexpRead(*q); ok && len(read) < len(out) {
-					return read
+					return read, nil
 				}
 			}
 		}
 	}
-	return out
+	return out, filter
+}
+
+// Keep the spelling of untouched stages. In particular the conversion
+// counter recognizes the exact gate built by UnwrapGateFor. Printing the
+// whole query can silently disable it when only a selector changed.
+// The parser records only top-level pipes, excluding quoted and nested ones.
+func guardRegexpStages(text string, q *Query, offsets []int, mode regexpGuardMode) (string, FilterExpr) {
+	var out strings.Builder
+	var filter FilterExpr
+	start := 0
+	for i := -1; i < len(q.Pipes); i++ {
+		stage := reflect.ValueOf(&q.Filter).Elem()
+		if i >= 0 {
+			stage = reflect.ValueOf(&q.Pipes[i]).Elem()
+		}
+		r, changed := rewriteRegexps(stage, mode)
+		if !changed {
+			continue
+		}
+		if out.Len() == 0 {
+			out.Grow(len(text))
+		}
+		if i < 0 {
+			filter = r.Interface().(FilterExpr)
+			out.WriteString(Query{Filter: filter}.String())
+		} else {
+			out.WriteString(text[start:offsets[i]])
+			out.WriteString(r.Interface().(Pipe).String())
+		}
+		start = len(text)
+		if i+1 < len(offsets) {
+			start = offsets[i+1]
+			out.WriteByte(' ')
+		}
+	}
+	if out.Len() == 0 {
+		return text, nil
+	}
+	out.WriteString(text[start:])
+	return out.String(), filter
 }
 
 // mixedRegexpRead handles flat, mixed-dot line filters whose exact matcher
@@ -988,43 +1028,36 @@ func GuardRegexpExactFilter(f FilterExpr) FilterExpr { return guardRegexpFilterM
 // GuardRegexpNewlinesFilter is the typed-filter form of GuardRegexpNewlines.
 func GuardRegexpNewlinesFilter(f FilterExpr) FilterExpr { return guardRegexpFilterMode(f, false) }
 
+// RegexpReadFilter returns the filter selected by the read guard. A
+// pipeline cannot be used as a delete predicate. Keep the original typed
+// tree when no rewrite applies, including its deliberate grouping.
+func RegexpReadFilter(f FilterExpr, legacy bool) (FilterExpr, bool) {
+	return regexpFilterFor(f, legacy, true)
+}
+
 func guardRegexpFilterMode(f FilterExpr, legacy bool) FilterExpr {
+	out, _ := regexpFilterFor(f, legacy, false)
+	return out
+}
+
+func regexpFilterFor(f FilterExpr, legacy, allowPipes bool) (FilterExpr, bool) {
 	if f == nil {
-		return nil
+		return nil, true
 	}
-	v := reflect.New(reflect.TypeOf((*FilterExpr)(nil)).Elem()).Elem()
-	v.Set(reflect.ValueOf(f))
-	split := false
-	if r, changed := rewriteRegexps(v, regexpGuardMode{legacy: legacy, split: &split}); changed {
-		out := r.Interface().(FilterExpr)
-		if len(out.String()) <= exactSplitMaxQuery {
-			return out
-		}
-		if compact, changed := rewriteRegexps(v, regexpGuardMode{legacy: true, compact: true}); changed {
-			return compact.Interface().(FilterExpr)
-		}
-		return out
+	text := f.String()
+	out, filter := guardRegexpText(text, legacy, allowPipes)
+	if out == text {
+		return f, true
 	}
-	if split && len(f.String()) > exactSplitMaxQuery {
-		if compact, changed := rewriteRegexps(v, regexpGuardMode{legacy: true, compact: true}); changed {
-			return compact.Interface().(FilterExpr)
-		}
-	}
-	return f
+	return filter, filter != nil
 }
 
 type regexpGuardMode struct {
 	legacy, compact bool
-	split           *bool
 }
 
 func (m regexpGuardMode) rewrite(pattern string, stream, dotNL bool) (RegexpRewrite, bool) {
 	rw, ok := exactRegexpMemoFor(pattern, stream, m.legacy, dotNL)
-	if !ok && !m.legacy && m.split != nil && RegexpHasLegacyFastPath(pattern, stream) {
-		// A large typed filter can select the same fully exact compact pass as the text guard, even when
-		// this recipient needs only the newline correction in its ordinary form.
-		*m.split = true
-	}
 	if ok && m.compact {
 		return RegexpRewrite{Pattern: singleExactRegexp(pattern, dotNL, true)}, true
 	}
@@ -1524,9 +1557,6 @@ func normalizeNewlineForm(left, right FilterExpr, mode regexpGuardMode) (FilterE
 		}
 		if base.String() != expected.String() {
 			continue
-		}
-		if mode.split != nil {
-			*mode.split = true
 		}
 		if mode.compact {
 			return leaf(singleExactRegexp(pattern, !message, true)), true

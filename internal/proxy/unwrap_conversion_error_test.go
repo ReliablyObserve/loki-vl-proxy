@@ -18,9 +18,29 @@ import (
 	"time"
 
 	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/testutil/vlemu"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translator"
 )
+
+// conformance: semantics/unwrap-conversion-error, semantics/regexp-dot-matches-newline-on-fast-paths
+func TestRegexpSelectorPreservesUnwrapCounting(t *testing.T) {
+	for _, guard := range []func(string) string{logsql.GuardRegexpExact, logsql.GuardRegexpNewlines} {
+		for _, conv := range []string{"", "duration", "bytes"} {
+			const base = `app:~"^(?s:flat-lf-.+)$" | unpack_logfmt`
+			tail := translator.UnwrapGateFor("amount", conv) + " | stats by (app) sum(__lvp_v)"
+			got := guard(base + tail)
+			if got == base+tail || !strings.HasSuffix(got, tail) {
+				t.Fatalf("conversion %q lost selector repair or changed gate: %s", conv, got)
+			}
+			counted, prefix, field, kind, ok := unwrapCountingQuery(got, func(string, string) bool { return true })
+			want := guard(base) + unwrapCountedGate("amount", conv) + " | stats by (app, __lvp_bad) sum(__lvp_v)"
+			if !ok || field != "amount" || kind != conv || prefix != guard(base) || counted != want {
+				t.Fatalf("conversion %q: got %s, want %s", conv, counted, want)
+			}
+		}
+	}
+}
 
 // Which unwrap range aggregations Loki v3.7.7 fails on a value its conversion
 // rejects, and which the detection evaluates. The commented status is Loki

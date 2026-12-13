@@ -281,6 +281,8 @@ func FuzzTwiceGateIsASupersetOfTheKeyPatterns(f *testing.F) {
 	})
 }
 
+const twiceKeysGap = `(?:[^\\n]|\\n(?:\\b|\\B))*`
+
 // The probe puts the gate in front of both two-keys patterns and in front of
 // nothing else, and the query still fits VictoriaLogs' default query length
 // (-search.maxQueryLen, 16 KiB) after a long selector of 6.7 KB, the longest
@@ -317,17 +319,17 @@ func TestKeysRiskProbeGatesTheTwoKeyPatterns(t *testing.T) {
 	}
 	// the gate stands in front of the two patterns that need two keys, and of
 	// no other branch
-	twiceJSON := `_msg:~` + `"` + `\"(?:`
+	twiceJSON := `_msg:~"(?:\\b|\\B)\"(?:`
 	at := strings.Index(q, gate)
 	after := q[at+len(gate):]
-	if !strings.HasPrefix(after, ` ((_msg:~"^[`) || strings.Count(after, "(?s:.*)") != 2 {
+	if !strings.HasPrefix(after, ` ((_msg:~"^[`) || strings.Count(after, twiceKeysGap) != 2 {
 		t.Fatalf("the gate is not in front of the two-key patterns: %s", after)
 	}
 	ungated := strings.Replace(q, gate+" ", "", 1)
 	if strings.Contains(ungated, "seq(") || !strings.Contains(ungated, twiceJSON) {
 		t.Fatalf("removing the gate leaves %s", ungated)
 	}
-	if plain := detectedLevelKeysQuery(base, false); strings.Contains(plain, "seq(") || strings.Count(plain, "(?s:.*)") != 2 || len(plain)+len(gate) > len(q)+2 {
+	if plain := detectedLevelKeysQuery(base, false); strings.Contains(plain, "seq(") || strings.Count(plain, twiceKeysGap) != 2 || len(plain)+len(gate) > len(q)+2 {
 		t.Fatalf("the probe without the gate: %s", plain)
 	}
 

@@ -1285,8 +1285,8 @@ func runQuerySemanticsRegexpExact(t *testing.T) {
 			runQuerySemanticsStrictCase(t, base, tc, evaluation, tenant)
 		})
 	}
-	if count != 6 {
-		t.Fatalf("found %d regexp contracts, want six", count)
+	if count != 8 {
+		t.Fatalf("found %d regexp contracts, want eight", count)
 	}
 }
 

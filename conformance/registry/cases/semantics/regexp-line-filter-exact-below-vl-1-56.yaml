@@ -57,6 +57,13 @@ why: |
   ordinary split moves only an independent regexp conjunct. Subqueries,
   delete filters and filters after pipes retain their original scope.
 
+  The line_filter_regexp_exact operation compares complete entries for
+  regexp_line_filter_exact_below_vl_1_56, regexp_negative_boundary and
+  regexp_boundary_or. TestRegexpSelectorPreservesUnwrapCounting checks
+  the number, duration and bytes paths. TestRegexpGuardPreservesUnchangedPipeSpelling
+  keeps quoted pipes and unrelated stages unchanged. TestPlanLogFilterIsTheReadQuerysFilter
+  covers the shared DELETE predicate. Pipeline-only reads cannot be tombstones.
+
   Runtime proof targets are the regexp-exact set in bench/ab/shapes.json:
   RX1 and RX2 read the positive and negative literal boundary, RX3 reads the
   common-prefix `or`, and RX4 reads the dot-repetition count. RXC1 and RXC2

@@ -34,14 +34,12 @@ func guardOutboundQuery(params url.Values, exactRegexps bool) url.Values {
 	}
 	guarded = regexpGuard(guarded)
 	extras := exactExtraFilters(params["extra_filters"], exactRegexps)
-	if len(guarded) > vlDefaultMaxQueryLen {
-		if rest, extra := logsql.SplitRegexpFilter(guarded, vlDefaultMaxQueryLen); extra != "" {
-			guarded = rest
-			if extras == nil {
-				extras = slices.Clone(params["extra_filters"])
-			}
-			extras = append(extras, extra)
+	if rest, extra := logsql.SplitRegexpFilter(guarded, vlDefaultMaxQueryLen); extra != "" {
+		guarded = rest
+		if extras == nil {
+			extras = slices.Clone(params["extra_filters"])
 		}
+		extras = append(extras, extra)
 	}
 	if guarded == query && extras == nil {
 		return params

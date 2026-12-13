@@ -102,6 +102,10 @@ var jsonLokiRejectHazard = jsonLokiRejectHazardFilter().String()
 // raw query text. Each call owns its slice-backed nodes. The legacy caller's
 // spelling and cache identity are pinned by the byte-for-byte regression.
 func jsonLokiRejectHazardFilter() logsql.FilterExpr {
+	return jsonLokiRejectHazardWithDot(`(?s:.)`)
+}
+
+func jsonLokiRejectHazardWithDot(dot string) logsql.FilterExpr {
 	words := make(logsql.AnyOfLower, 0, 16)
 	for _, word := range []string{"nan", "inf"} {
 		for mask := 0; mask < 8; mask++ {
@@ -119,7 +123,7 @@ func jsonLokiRejectHazardFilter() logsql.FilterExpr {
 	}
 	escapedKey := logsql.Group{Expr: logsql.AllOf{
 		logsql.FieldFilter{Field: "_msg", Op: logsql.FieldOpPhrase, Value: `\`},
-		regex(`\\(?s:.)` + vlNotInRun(`"`) + `"\s*:`),
+		regex(`\\` + dot + vlNotInRun(`"`) + `"\s*:`),
 	}}
 	nanInf := logsql.Group{Expr: logsql.AllOf{
 		logsql.Group{Expr: words}, regex(`:\s*(?i:nan|inf)`),

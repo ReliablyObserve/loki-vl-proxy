@@ -211,6 +211,22 @@ func TestGuardRegexpNewlines(t *testing.T) {
 	}
 }
 
+// conformance: semantics/regexp-dot-matches-newline-on-fast-paths
+func TestRegexpGuardPreservesUnchangedPipeSpelling(t *testing.T) {
+	const prefix = `app:="a|b" | format "a | filter ignored" as note | unpack_json`
+	const middle = ` | filter msg:~"a.b"`
+	const tail = ` | copy "amount" as __lvp_n | math __lvp_n+0 as __lvp_v | stats sum(__lvp_v)`
+	for _, guard := range []func(string) string{GuardRegexpExact, GuardRegexpNewlines} {
+		got := guard(prefix + middle + tail)
+		if !strings.HasPrefix(got, prefix+" | filter ") || !strings.HasSuffix(got, tail) || !strings.Contains(got, `msg:~"\n"`) {
+			t.Fatalf("guard must change only the regexp stage: %s", got)
+		}
+		if _, err := Parse(got); err != nil || guard(got) != got {
+			t.Fatalf("invalid or unstable guarded query %q: %v", got, err)
+		}
+	}
+}
+
 // conformance: semantics/regexp-dot-matches-newline-on-fast-paths, semantics/regexp-explicit-dotall-flag-dropped-on-slow-path
 func TestRegexpGuardsAcrossModes(t *testing.T) {
 	for _, text := range []string{`~".+timeout.+"`, `~"(GET|POST).+api.+"`, `~"(?s)x."`, `msg:~".+timeout.+"`, `NOT tag:~".+"`} {
@@ -392,6 +408,7 @@ func TestGuardRegexpExact(t *testing.T) {
 // Any text: the guard terminates, never panics, is idempotent, and what it writes parses and compiles.
 func FuzzGuardRegexpExact(f *testing.F) {
 	for _, s := range []string{
+		`~"x^" OR ~"(.0000)\a0"`, `~"x^" OR ~"x." OR ~"y."`, `~"x^" OR (~"x." OR ~"y.")`,
 		`app:="a" ~"error\\b"`, `app:="a" ~".+timeout.+"`, `app:="a" NOT x:~"GET.+api.+"`, `{a=~"x\\b"}`,
 		`app:="a" ~"(GET|POST).+api.+" | filter y:~"a^"`, `~"x^" OR ~"(?:a|b)\\B"`, `x:~"(.+)a(.+)"`, `~"+"`,
 		`app:="a" ~".{1,}timeout.{1,}"`, `{_time=~"[ab].*x.*"}`, "app:=\"a\" ~`error\\b`", `~"x(?m)^y"`, `~"[^a]b\\b"`,
@@ -644,6 +661,11 @@ func TestRegexpMixedLiteralRead(t *testing.T) {
 		t.Run(unit, func(t *testing.T) {
 			pattern := mixedLiteralPattern(unit)
 			term := Regexp{Pattern: pattern}.String()
+			for _, legacy := range []bool{false, true} {
+				if f, ok := RegexpReadFilter(Regexp{Pattern: pattern}, legacy); ok || f != nil {
+					t.Fatal("pipeline-only read gave a delete predicate")
+				}
+			}
 			for _, input := range []string{term, `app:="a" ` + term + ` | sort by (_time) | limit 3`, term + ` AND app:="a"`} {
 				got := GuardRegexpExact(input)
 				if len(got) > 16<<10 || GuardRegexpNewlines(input) != got || GuardRegexpExact(got) != got || GuardRegexpNewlines(got) != got {

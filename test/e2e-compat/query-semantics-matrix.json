@@ -110,6 +110,26 @@
       "require_non_empty": true
     },
     {
+      "id": "regexp_negative_boundary",
+      "family": "line_filter",
+      "endpoint": "query_range",
+      "query": "{app=\"matrix-regexp-exact\"} !~ \"error\\\\b\"",
+      "expectation": "success",
+      "expect_result_type": "streams",
+      "compare": "log_entries",
+      "require_non_empty": true
+    },
+    {
+      "id": "regexp_boundary_or",
+      "family": "line_filter",
+      "endpoint": "query_range",
+      "query": "{app=\"matrix-regexp-exact\"} |~ \"error\\\\b\" or \"errors\"",
+      "expectation": "success",
+      "expect_result_type": "streams",
+      "compare": "log_entries",
+      "require_non_empty": true
+    },
+    {
       "id": "regexp_dot_excludes_newline",
       "family": "line_filter",
       "endpoint": "query_range",
