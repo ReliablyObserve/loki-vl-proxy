@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/cache"
@@ -82,7 +83,13 @@ func (s *metricFront) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, `vm_app_version{version="victoria-logs-20260101-000000-tags-`+s.version+`-0-g0000000", short_version="`+s.version+`"} 1`+"\n")
 		return
 	}
-	body, _ := io.ReadAll(r.Body)
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		// A handler may cancel a parallel probe while its POST body is still arriving. A partial body is no
+		// VictoriaLogs request to record or replay: its truncated form would otherwise create a varying stale key.
+		http.Error(w, "read request body: "+err.Error(), http.StatusBadRequest)
+		return
+	}
 	key := metricRequestKey(r, body)
 	if len(s.streamNames) > 0 && answerRequests([]string{key}) == nil {
 		// A background listing of every stream (query=*, answerRequests): the names as the tenant's data holds them.
@@ -124,6 +131,38 @@ func (s *metricFront) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(a.Status)
 	_, _ = io.WriteString(w, a.Body)
+}
+
+// conformance: architecture-syntax-package-layering
+func TestMetricFrontIncompleteRequestBodyIsNotRecorded(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		body   io.Reader
+		status int
+		keys   int
+	}{
+		{
+			name:   "canceled partial body",
+			body:   io.MultiReader(strings.NewReader("query=app%3Aapi"), iotest.ErrReader(io.ErrUnexpectedEOF)),
+			status: http.StatusBadRequest,
+		},
+		{
+			name:   "complete unknown request remains stale",
+			body:   strings.NewReader("query=app%3Aapi"),
+			status: http.StatusServiceUnavailable,
+			keys:   1,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			front := &metricFront{answers: map[string]metricVLAnswer{}}
+			req := httptest.NewRequest(http.MethodPost, "/select/logsql/query", tc.body)
+			rec := httptest.NewRecorder()
+			front.ServeHTTP(rec, req)
+			if rec.Code != tc.status || len(front.sent) != tc.keys || len(front.missing) != tc.keys {
+				t.Fatalf("status=%d sent=%d missing=%d; want status=%d keys=%d", rec.Code, len(front.sent), len(front.missing), tc.status, tc.keys)
+			}
+		})
+	}
 }
 
 // recordClient forwards to VictoriaLogs' query server over kept-alive connections. The default client keeps two idle

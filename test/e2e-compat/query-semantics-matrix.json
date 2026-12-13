@@ -507,6 +507,64 @@
       "require_empty_group": true
     },
     {
+      "id": "unwrap_single_invalid_line_instant",
+      "family": "metric_aggregation",
+      "endpoint": "query",
+      "query": "max(max_over_time({app=\"matrix-unwrap-single-error\"} | logfmt | unwrap amount [5m]))",
+      "expectation": "client_error",
+      "compare": "pipeline_error",
+      "expected_error_labels": {
+        "__error__": "SampleExtractionErr",
+        "amount": "abc",
+        "id": "only-invalid"
+      }
+    },
+    {
+      "id": "unwrap_single_invalid_line_range_shorter_step",
+      "family": "metric_aggregation",
+      "endpoint": "query_range",
+      "query": "max(max_over_time({app=\"matrix-unwrap-single-error\"} | logfmt | unwrap amount [5m]))",
+      "expectation": "client_error",
+      "compare": "pipeline_error",
+      "expected_error_labels": {
+        "__error__": "SampleExtractionErr",
+        "amount": "abc",
+        "id": "only-invalid"
+      },
+      "step": "60",
+      "window": "1h"
+    },
+    {
+      "id": "unwrap_single_invalid_line_range_equal_step",
+      "family": "metric_aggregation",
+      "endpoint": "query_range",
+      "query": "max(max_over_time({app=\"matrix-unwrap-single-error\"} | logfmt | unwrap amount [5m]))",
+      "expectation": "client_error",
+      "compare": "pipeline_error",
+      "expected_error_labels": {
+        "__error__": "SampleExtractionErr",
+        "amount": "abc",
+        "id": "only-invalid"
+      },
+      "step": "300",
+      "window": "1h"
+    },
+    {
+      "id": "unwrap_single_invalid_line_range_longer_step",
+      "family": "metric_aggregation",
+      "endpoint": "query_range",
+      "query": "max(max_over_time({app=\"matrix-unwrap-single-error\"} | logfmt | unwrap amount [5m]))",
+      "expectation": "client_error",
+      "compare": "pipeline_error",
+      "expected_error_labels": {
+        "__error__": "SampleExtractionErr",
+        "amount": "abc",
+        "id": "only-invalid"
+      },
+      "step": "900",
+      "window": "1h"
+    },
+    {
       "id": "mixed_parser_body_level_error_instant",
       "family": "metric_aggregation",
       "endpoint": "query",
