@@ -1356,8 +1356,10 @@ func escapeMark(s string, i int) (mark bool, skip int) {
 }
 
 func regexpEscapeMark(c byte) bool {
+	// A complementary pair such as \s|\S simplifies to AnyChar even
+	// outside a bracket expression. Its uppercase half is sufficient.
 	return c == 'b' || c == 'B' || c == 'A' || c == 'x' || c == 'u' || c == 'U' ||
-		c == 'p' || c == 'P' || c >= '0' && c <= '7'
+		c == 'p' || c == 'P' || c == 'S' || c == 'D' || c == 'W' || c >= '0' && c <= '7'
 }
 
 // atRegexpStart is whether before, the text of a quoted regexp up to a ^, is only group openers and flag groups

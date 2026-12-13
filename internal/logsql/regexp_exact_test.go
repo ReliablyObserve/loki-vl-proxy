@@ -14,6 +14,13 @@ func TestModernRegexpScreenPreservesAnyCharCandidates(t *testing.T) {
 	patterns := []string{`a.*`, `(?s:.)`, `(?-s:.)`, `[.]`, `]`, `[a]`, `[]a]`, `[[:space:]]`,
 		`\p{Any}`, `[\s\S]`, `[\w\W]`, `[\d\D]`, `[^a]`, `\x{0000}`, `\x{002e}`, `\.`, `\Q.\E`,
 		`[\x{0000}-\x{10ffff}]`, `[^\n]`, `^[+-eE.0-9]+$`, `^[-+.eE]*[0-9][-+.0-9eE]*$`}
+	for _, pattern := range []string{`a(?:\s|\S)b`, `a(?:\d|\D)b`, `a(?:\W|\w)b`} {
+		patterns = append(patterns, pattern)
+		f := Regexp{Pattern: pattern}
+		if !needsNewlineExact(pattern) || GuardRegexpNewlinesFilter(f).String() == f.String() {
+			t.Errorf("typed filter skipped a complementary alternation: %s", pattern)
+		}
+	}
 	atoms := append([]string(nil), patterns...)
 	for _, a := range atoms {
 		for _, b := range atoms {
