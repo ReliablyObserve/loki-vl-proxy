@@ -36,7 +36,8 @@ compare:
     status: 400
   expect: 'Each replay must reproduce its recorded pair of complete SampleExtractionErr answers.'
 gap:
-  status: open
+  status: fixed
+  fixed_by: "#2214"
   impact: edge
   effort: S
   area: 'internal/querycorpus/extraction_list_identity_loki_diff_test.go'
