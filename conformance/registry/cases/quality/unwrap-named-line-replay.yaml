@@ -1,0 +1,47 @@
+id: quality/unwrap-named-line-replay
+title: Pin each recorded unwrap error to its version, request grid and failing line
+pending: true
+proves:
+  - status-400
+  - parser-error-and-label-collision
+  - loki_api_v1_query
+  - loki_api_v1_query_range
+consumer: operator
+why: |
+  TestExtractionListIdentityMatchLoki replays the original multiple-candidate query over
+  extractionListFixture input 9dc6f709df9bc1ee. The instant is 2026-01-01T00:00:00Z.
+  The ranges cover the preceding hour at 60, 300 and 900 seconds. The original recording
+  includes VictoriaLogs 1.49, 1.54 and 1.56, the second 1.49 and 1.56. Each observation
+  pins the HTTP status and the complete named error from Loki and from the handler.
+  A match where the recording shows a difference also needs review. The underlying
+  selection difference remains open in semantics/unwrap-conversion-error-names-another-line.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'max(max_over_time({app="ub"} | logfmt | unwrap amount [5m]))'
+    start: "2025-12-31T23:00:00Z"
+    end: "2026-01-01T00:00:00Z"
+    step: "60"
+  headers:
+    X-Scope-OrgID: "0"
+  precondition: 'Replay the extraction-list fixture with an invalid amount every seventh line.'
+  verify:
+    blocked_by: fixture
+    reason: 'The exact timestamp jitter, line IDs and paired engine recordings are local to the differential.'
+compare:
+  mode: exact
+  fields: [status, error_text]
+  values:
+    status: 400
+  expect: 'Each replay must reproduce its recorded pair of complete SampleExtractionErr answers.'
+gap:
+  status: open
+  impact: edge
+  effort: S
+  area: 'internal/querycorpus/extraction_list_identity_loki_diff_test.go'
+  loki: 'The complete recorded 400 includes the selected series and conversion details.'
+  proxy: 'The replay pins the complete handler error even when its series differs from the engine.'
+  planned_test: 'TestExtractionListIdentityMatchLoki and TestExtractionListNamedLineGuards (internal/querycorpus), TestQuerySemanticsMatrixUnwrapSingleInvalidLine and TestVLCapability_UnwrapSingleInvalidLine (test/e2e-compat)'
+  note: 'Reported in issue #2208. Only the replay contract is in scope. The four unwrap_single_invalid_line_* controls require exact HTTP equality.'
+  clusters: []
