@@ -14,7 +14,7 @@ import (
 )
 
 // The Loki differential of a window metric with a parser stage over a short range at a fine step (issue #1795):
-// real Loki (the engine oracle, test/oracle/loki) and real VictoriaLogs (the serve oracle, test/oracle/vl, v1.54.0 and
+// real Loki (the engine oracle, test/oracle/loki) and real VictoriaLogs (the serve oracle, test/oracle/vl, v1.56.0 and
 // v1.49.0) over the same data, through the proxy's real query_range handler.
 //
 //   - Data (rankedParserFixture): access log lines of a reverse proxy in the combined format, the client address the

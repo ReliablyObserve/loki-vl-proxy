@@ -92,6 +92,13 @@ func TestParseFiltersAreTyped(t *testing.T) {
 		{`-a:*`, logsql.Exclude{Expr: ff("a", logsql.FieldOpAny, "")}},
 		{`-(a:* OR b:*)`, logsql.Exclude{Expr: logsql.OrExpr{Left: ff("a", logsql.FieldOpAny, ""), Right: ff("b", logsql.FieldOpAny, "")}}},
 		{`!a`, logsql.NotExpr{Expr: logsql.Word{Value: "a"}}},
+		// VictoriaLogs v1.56 names this always-false Boolean filter filterNoMatch.
+		{`!*`, logsql.NotExpr{Expr: logsql.Wildcard{}}},
+		{`NOT *`, logsql.NotExpr{Expr: logsql.Wildcard{}}},
+		{`!!*`, logsql.NotExpr{Expr: logsql.NotExpr{Expr: logsql.Wildcard{}}}},
+		{`NOT NOT *`, logsql.NotExpr{Expr: logsql.NotExpr{Expr: logsql.Wildcard{}}}},
+		{`error AND !*`, logsql.AndExpr{Left: logsql.Word{Value: "error"}, Right: logsql.NotExpr{Expr: logsql.Wildcard{}}}},
+		{`!* OR error`, logsql.OrExpr{Left: logsql.NotExpr{Expr: logsql.Wildcard{}}, Right: logsql.Word{Value: "error"}}},
 		{`a:!""`, ff("a", logsql.FieldOpNotExact, "")},
 		{`a:!"b"`, ff("a", logsql.FieldOpNotExact, "b")},
 		{`a:!~"b"`, logsql.NotExpr{Expr: ff("a", logsql.FieldOpRegexp, "b")}},

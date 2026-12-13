@@ -413,7 +413,7 @@ func TestOrderedMixedStatsExpandedQueryBudgetBeforeBackend(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
-			p.setReleaseForTest("v1.54.0")
+			p.setReleaseForTest("v1.56.0")
 			build := func(n int) (*orderedJSONMetricPlan, int, int, int) {
 				t.Helper()
 				selector := `{app="api",padding="` + strings.Repeat("x", n) + `"}`
@@ -478,7 +478,7 @@ func TestOrderedMixedStatsCapabilityAdmission(t *testing.T) {
 		t.Fatal("typed mixed plan missing")
 	}
 	at := time.Unix(1700002800, 0).UTC()
-	for _, release := range []string{"", "v1.48.9", "v1.49.0", "v1.54.0"} {
+	for _, release := range []string{"", "v1.48.9", "v1.49.0", "v1.56.0"} {
 		t.Run(release, func(t *testing.T) {
 			p, err := New(Config{BackendURL: srv.URL, Cache: cache.NewDisabled(), LogLevel: "error", MetadataInventoryParallelism: -1})
 			if err != nil {
@@ -486,7 +486,7 @@ func TestOrderedMixedStatsCapabilityAdmission(t *testing.T) {
 			}
 			t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
 			p.setReleaseForTest(release)
-			want := release == "v1.49.0" || release == "v1.54.0"
+			want := release == "v1.49.0" || release == "v1.56.0"
 			if p.caps.Backend().On(capability.MixedJSONRowStats) != want {
 				t.Fatal("stored backend version did not update the capability gate")
 			}
@@ -603,7 +603,7 @@ func TestOrderedMixedStatsActualRangeMatchesRecordedLoki(t *testing.T) {
 	for _, row := range rows {
 		store.Rows = append(store.Rows, oraclerun.ServeRow{TS: row.ts.UnixNano(), Stream: [][2]string{{"app", "mixed-class-range"}}, Fields: [][2]string{{"_msg", row.msg}}})
 	}
-	for _, version := range []struct{ name, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.54.0", ""}} {
+	for _, version := range []struct{ name, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.56.0", ""}} {
 		t.Run(version.name, func(t *testing.T) {
 			backend, err := oraclerun.StartVLServe(filepath.Join("..", "..", "test", "oracle", "vl"), version.modfile, []oraclerun.ServeDataSet{store})
 			if err != nil {
@@ -678,7 +678,7 @@ func testOrderedMixedReal48RecordedSource(t *testing.T, streams []oraclerun.Engi
 			store.Rows = append(store.Rows, oraclerun.ServeRow{TS: entry.TS, Stream: labels, Fields: [][2]string{{"_msg", entry.Line}}})
 		}
 	}
-	for _, version := range []struct{ name, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.54.0", ""}} {
+	for _, version := range []struct{ name, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.56.0", ""}} {
 		t.Run(version.name, func(t *testing.T) {
 			backend, err := oraclerun.StartVLServe(filepath.Join("..", "..", "test", "oracle", "vl"), version.modfile, []oraclerun.ServeDataSet{store})
 			if err != nil {
@@ -754,7 +754,7 @@ func TestOrderedMixedStatsActualSourceAliasesMatchCanonicalLoki(t *testing.T) {
 		}
 	}
 	answers := lokiEngineAnswers(t, "ordered_mixed_stats_source_aliases", []oraclerun.EngineDataSet{engine})
-	for _, version := range []struct{ name, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.54.0", ""}} {
+	for _, version := range []struct{ name, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.56.0", ""}} {
 		t.Run(version.name, func(t *testing.T) {
 			backend, err := oraclerun.StartVLServe(filepath.Join("..", "..", "test", "oracle", "vl"), version.modfile, []oraclerun.ServeDataSet{store})
 			if err != nil {
@@ -1073,7 +1073,7 @@ func TestOrderedMixedStatsAuxSurvivesSmallDiskRestart(t *testing.T) {
 			_ = disk.Close()
 			t.Fatal(err)
 		}
-		p.storeBackendVersion("v1.54.0", "v1.54.0")
+		p.storeBackendVersion("v1.56.0", "v1.56.0")
 		var once sync.Once
 		closeThis := func() {
 			once.Do(func() {
@@ -1204,7 +1204,7 @@ func TestOrderedMixedStatsHTTPRepeatAndShiftReuseOriginalSteps(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			p.storeBackendVersion("v1.54.0", "v1.54.0")
+			p.storeBackendVersion("v1.56.0", "v1.56.0")
 			t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
 			query := `sum by(k)(count_over_time({app="api"} ` + pipeline + ` | drop __error__, __error_details__ | k!="" [1m]))`
 			plan, _ := compileOrderedJSONMetric(query)
@@ -1371,7 +1371,7 @@ func TestOrderedMixedStatsRangeUnionUsesOriginalReaderAndReducer(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				p.storeBackendVersion("v1.54.0", "v1.54.0")
+				p.storeBackendVersion("v1.56.0", "v1.56.0")
 				t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
 				// One user group plus its internal unsafe sentinel must fit a
 				// one-series limit after the native/raw group is merged.
@@ -1488,7 +1488,7 @@ func TestOrderedMixedStatsEnvelopeExpansionRetainsOriginalByteBudget(t *testing.
 					t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
 					p.orderedJSONMaxBytes = byteCap
 					if known {
-						p.storeBackendVersion("v1.54.0", "v1.54.0")
+						p.storeBackendVersion("v1.56.0", "v1.56.0")
 					}
 					form := fmt.Sprintf("/loki/api/v1/query_range?query=%s&start=%s&end=%s&step=30", url.QueryEscape(query), at.Format(time.RFC3339Nano), at.Add(30*time.Second).Format(time.RFC3339Nano))
 					got := doCompatProxyRequest(p, form, nil)

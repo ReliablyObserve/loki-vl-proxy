@@ -21,7 +21,7 @@ import (
 
 // TestUnwrapTextPickVictoriaLogsCost measures what reading the picked value's text (unwrapTextQuery,
 // firstTextBucketStats) costs against reading VictoriaLogs' converted value (unwrapTextPickOff), through the proxy's
-// handlers in front of VictoriaLogs v1.54.0 and v1.49.0 (the serve oracle): 600,000 logfmt rows of eight streams with
+// handlers in front of VictoriaLogs v1.56.0 and v1.49.0 (the serve oracle): 600,000 logfmt rows of eight streams with
 // a key of their own (every line a series of a parser's identity) and values of up to 17 significant digits, the
 // request time and VictoriaLogs' time of its calls, interleaved runs, the median and the 90th percentile. It records
 // nothing; LVP_TEXT_PICK_VLCOST=1 runs it.
@@ -54,7 +54,7 @@ func TestUnwrapTextPickVictoriaLogsCost(t *testing.T) {
 		{`min(first_over_time({app="uw"} | logfmt | unwrap amount [5m]))`, "60"},
 		{`max by (pod) (last_over_time({app="uw"} | logfmt | unwrap amount [5m]))`, "60"},
 	}
-	for _, v := range []struct{ version, modfile string }{{"v1.54.0", ""}, {"v1.49.0", "go.v1.49.0.mod"}} {
+	for _, v := range []struct{ version, modfile string }{{"v1.56.0", ""}, {"v1.49.0", "go.v1.49.0.mod"}} {
 		srv, err := oraclerun.StartVLServe(filepath.Join("..", "..", "test", "oracle", "vl"), v.modfile, []oraclerun.ServeDataSet{set})
 		if err != nil {
 			t.Fatal(err)

@@ -14,6 +14,7 @@ import (
 	"sync"
 	"testing"
 	"testing/iotest"
+	"testing/synctest"
 	"time"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/cache"
@@ -49,6 +50,9 @@ type metricFront struct {
 	// fast (record mode) answers a request already recorded from the record, as a replay does, and forwards only a
 	// new one: the handler's races then run at the speed of a replay.
 	fast bool
+	// beforeReply is an optional in-memory latency/cancellation control.
+	beforeReply   func(*http.Request, string)
+	forwardNative func(*http.Request, []byte) metricVLAnswer
 
 	mu       sync.Mutex
 	recorded map[string]metricVLAnswer
@@ -105,6 +109,9 @@ func (s *metricFront) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	s.sent = append(s.sent, key)
 	s.mu.Unlock()
+	if s.beforeReply != nil {
+		s.beforeReply(r, key)
+	}
 	var a metricVLAnswer
 	if s.upstream != "" {
 		known := false
@@ -114,7 +121,11 @@ func (s *metricFront) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			s.mu.Unlock()
 		}
 		if !known {
-			a = s.forward(r, body)
+			if s.forwardNative != nil {
+				a = s.forwardNative(r, body)
+			} else {
+				a = s.forward(r, body)
+			}
 			s.mu.Lock()
 			s.recorded[shortHash(key)] = a
 			s.mu.Unlock()
@@ -162,6 +173,78 @@ func TestMetricFrontIncompleteRequestBodyIsNotRecorded(t *testing.T) {
 				t.Fatalf("status=%d sent=%d missing=%d; want status=%d keys=%d", rec.Code, len(front.sent), len(front.missing), tc.status, tc.keys)
 			}
 		})
+	}
+}
+
+// conformance: architecture-syntax-package-layering
+func TestMetricFrontTimeoutKeysRemainExact(t *testing.T) {
+	for _, pair := range []struct{ recorded, missing string }{{"149ms", "150ms"}, {"9999ms", "10000ms"}} {
+		t.Run(pair.recorded+"_"+pair.missing, func(t *testing.T) {
+			request := func(timeout string) (*http.Request, string) {
+				body := "query=app%3Aapi&timeout=" + timeout
+				req := httptest.NewRequest(http.MethodPost, "/select/logsql/query", strings.NewReader(body))
+				return req, metricRequestKey(req, []byte(body))
+			}
+			first, firstKey := request(pair.recorded)
+			second, secondKey := request(pair.missing)
+			if firstKey == secondKey || shortHash(firstKey) == shortHash(secondKey) {
+				t.Fatal("distinct deadlines share a key")
+			}
+			front := &metricFront{answers: map[string]metricVLAnswer{shortHash(firstKey): {Status: http.StatusOK, Body: "native"}}}
+			out := httptest.NewRecorder()
+			front.ServeHTTP(out, first)
+			if out.Code != http.StatusOK || out.Body.String() != "native" {
+				t.Fatalf("recorded request: %d %q", out.Code, out.Body.String())
+			}
+			out = httptest.NewRecorder()
+			front.ServeHTTP(out, second)
+			if out.Code != http.StatusServiceUnavailable || len(front.missing) != 1 || front.missing[0] != secondKey {
+				t.Fatalf("unrecorded deadline: status=%d missing=%v", out.Code, front.missing)
+			}
+		})
+	}
+}
+
+// conformance: architecture-syntax-package-layering
+func TestMetricHandlerProbeDeadlineCancelsDelayedMemoryReply(t *testing.T) {
+	const query = `sum by (detected_level) (count_over_time({app="ordered-logfmt-escape"} | logfmt | caller="handler1.go:1" [1m]))`
+	var mr metricRequest
+	for _, request := range metricRequests(query, time.Minute) {
+		if request.kind == "step>range" {
+			mr = request
+		}
+	}
+	if mr.kind == "" {
+		t.Fatal("missing step>range request")
+	}
+	var mu sync.Mutex
+	var canceled []time.Duration
+	front := &metricFront{answers: map[string]metricVLAnswer{}}
+	front.beforeReply = func(r *http.Request, key string) {
+		start := time.Now()
+		select {
+		case <-time.After(200 * time.Millisecond):
+		case <-r.Context().Done():
+			u, err := url.Parse(key)
+			if err == nil && u.Query().Get("timeout") == "150ms" {
+				mu.Lock()
+				canceled = append(canceled, time.Since(start))
+				mu.Unlock()
+			}
+		}
+	}
+	before := realFrontDials.Load()
+	runMetricHandler(t, diffProfiles()[0], mr, front)
+	if got := realFrontDials.Load() - before; got != 0 {
+		t.Fatalf("memory fixture made %d real dials", got)
+	}
+	if len(canceled) == 0 {
+		t.Fatal("no bounded probe was canceled")
+	}
+	for _, elapsed := range canceled {
+		if elapsed != 150*time.Millisecond {
+			t.Errorf("canceled after %s, want 150ms", elapsed)
+		}
 	}
 }
 
@@ -278,12 +361,68 @@ type metricHandlerRun struct {
 
 // runMetricHandler serves a request from a fresh proxy of the profile (every cache cold) in front of front.
 func runMetricHandler(t *testing.T, prof diffProfile, mr metricRequest, front *metricFront) metricHandlerRun {
+	if front.upstream != "" {
+		// Native sockets and their pooled transport goroutines must live outside
+		// the fake clock. One worker bounds recorder I/O and keeps each job paired
+		// with its reply; every channel is created before entering the bubble.
+		type job struct {
+			request *http.Request
+			body    []byte
+		}
+		jobs := make(chan job)
+		replies := make(chan metricVLAnswer)
+		serial := make(chan struct{}, 1)
+		stopped := make(chan struct{})
+		go func() {
+			defer close(stopped)
+			for call := range jobs {
+				replies <- front.forward(call.request, call.body)
+			}
+		}()
+		front.forwardNative = func(r *http.Request, body []byte) metricVLAnswer {
+			serial <- struct{}{}
+			defer func() { <-serial }()
+			jobs <- job{r, body}
+			return <-replies
+		}
+		defer func() {
+			// runMetricHandlerAtClock drains memory-front handlers before return.
+			front.forwardNative = nil
+			close(jobs)
+			<-stopped
+		}()
+	}
+	var result metricHandlerRun
+	synctest.Test(t, func(t *testing.T) {
+		// Every fixture window is historical. Keep the clock after its last input,
+		// while elapsed time and bounded probe deadlines stay deterministic.
+		time.Sleep(time.Until(metricEnd.Add(24 * time.Hour)))
+		result = runMetricHandlerAtClock(t, prof, mr, front)
+	})
+	return result
+}
+
+func runMetricHandlerAtClock(t *testing.T, prof diffProfile, mr metricRequest, front *metricFront) metricHandlerRun {
 	t.Helper()
 	srv := newMemoryFront(front)
-	defer srv.Close()
-	p, err := proxy.New(proxy.Config{
+	ownedCache := cache.New(time.Minute, 1000)
+	var p *proxy.Proxy
+	var closeOnce sync.Once
+	closeRun := func() {
+		closeOnce.Do(func() {
+			if p != nil {
+				_ = p.Shutdown(context.Background())
+			}
+			// Close waits for in-flight handlers, including canceled sibling probes.
+			srv.Close()
+			ownedCache.Close()
+		})
+	}
+	defer closeRun()
+	var err error
+	p, err = proxy.New(proxy.Config{
 		BackendURL:             srv.URL,
-		Cache:                  cache.New(time.Minute, 1000),
+		Cache:                  ownedCache,
 		LogLevel:               "error",
 		LabelStyle:             prof.style,
 		MetadataFieldMode:      prof.mode,
@@ -303,7 +442,6 @@ func runMetricHandler(t *testing.T, prof diffProfile, mr metricRequest, front *m
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = p.Shutdown(context.Background()) }()
 	_ = p.ValidateBackendVersionCompatibility(context.Background())
 	mux := http.NewServeMux()
 	p.RegisterRoutes(mux)
@@ -328,6 +466,7 @@ func runMetricHandler(t *testing.T, prof diffProfile, mr metricRequest, front *m
 	front.sent, front.missing = nil, nil
 	front.mu.Unlock()
 	mux.ServeHTTP(rec, req)
+	closeRun()
 	front.mu.Lock()
 	defer front.mu.Unlock()
 	return metricHandlerRun{status: rec.Code, body: rec.Body.String(), sent: uniqueSorted(front.sent), missing: uniqueSorted(front.missing)}

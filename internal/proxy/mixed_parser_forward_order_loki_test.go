@@ -196,7 +196,7 @@ func TestMixedParserForwardOrderMatchesRecordedLoki(t *testing.T) {
 }
 
 // TestMixedParserForwardOrderSumsMatchLoki: the ungrouped sums of the class over a stream of the table's lines answer
-// what Loki answers (recorded with the engine oracle), over VictoriaLogs v1.49.0 and v1.54.0 themselves (test/oracle/vl
+// what Loki answers (recorded with the engine oracle), over VictoriaLogs v1.49.0 and v1.56.0 themselves (test/oracle/vl
 // serve, LVP_RUN_ORACLES=1). The sum without the drop of the error labels is Loki's 400: the stream holds lines the
 // JSON parser rejects.
 //
@@ -265,7 +265,7 @@ func TestMixedParserForwardOrderSumsMatchLoki(t *testing.T) {
 	if os.Getenv("LVP_RUN_ORACLES") != "1" {
 		t.Skip("requires VictoriaLogs (test/oracle/vl serve): LVP_RUN_ORACLES=1")
 	}
-	for _, version := range []struct{ name, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.54.0", ""}} {
+	for _, version := range []struct{ name, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.56.0", ""}} {
 		t.Run(version.name, func(t *testing.T) {
 			backend, err := oraclerun.StartVLServe(filepath.Join("..", "..", "test", "oracle", "vl"), version.modfile, []oraclerun.ServeDataSet{store})
 			if err != nil {

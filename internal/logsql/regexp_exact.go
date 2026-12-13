@@ -252,12 +252,52 @@ func singleExactRegexp(pattern string, dotNL, compact bool) string {
 	if compact {
 		t = compactDotRuns(t)
 	}
-	t = &syntax.Regexp{Op: syntax.OpConcat, Sub: []*syntax.Regexp{alwaysAssert(), newlineDots(t)}}
-	return t.String()
+	out := &syntax.Regexp{Op: syntax.OpConcat, Sub: []*syntax.Regexp{alwaysAssert(), newlineDots(t, false)}}
+	text := out.String()
+	if !compact || len(strconv.Quote(text)) <= exactSplitMaxQuery {
+		return text
+	}
+	if flatDotAll(t) {
+		// A single global s scope cannot lose a local dot-all flag. This is
+		// safe only if the prefix survives and no dot requires s off. Select
+		// it by the expanded size, including when its source is much shorter.
+		if t.Sub[0].Equal(alwaysAssert()) {
+			return t.String()
+		}
+		out.Sub[1] = t
+		return out.String()
+	}
+	// Repeat compaction can make a large source small. Keep its ordinary
+	// encoding above unless the quoted expansion still exceeds the budget.
+	out.Sub[1] = newlineDots(t, true)
+	return out.String()
 }
 
-// compactDotRuns coalesces adjacent identical dot nodes before newline expansion. Adjacent bounded repeats keep
-// RE2's per-repeat limit of 1000; nesting repeats to represent their product would violate that same limit.
+func flatDotAll(t *syntax.Regexp) bool {
+	if t.Op != syntax.OpConcat {
+		return false
+	}
+	dot := false
+	for i, s := range t.Sub {
+		switch s.Op {
+		case syntax.OpLiteral:
+			if s.Flags&syntax.FoldCase != 0 {
+				return false
+			}
+		case syntax.OpAnyChar:
+			dot = true
+		default:
+			if i != 0 || !s.Equal(alwaysAssert()) {
+				return false
+			}
+		}
+	}
+	return dot
+}
+
+// compactDotRuns coalesces adjacent dot nodes with identical or repeating newline modes before newline expansion.
+// Adjacent bounded repeats keep RE2's per-repeat limit of 1000; nesting repeats to represent their product would
+// violate that same limit.
 func compactDotRuns(t *syntax.Regexp) *syntax.Regexp {
 	if len(t.Sub) == 0 || t.Op == syntax.OpRepeat {
 		// A bounded repeat already limits the product of repetitions under it. Adding an inner repeat can
@@ -268,28 +308,77 @@ func compactDotRuns(t *syntax.Regexp) *syntax.Regexp {
 	out.Sub = make([]*syntax.Regexp, 0, len(t.Sub))
 	for i := 0; i < len(t.Sub); {
 		s := t.Sub[i]
-		n := 1
-		if t.Op == syntax.OpConcat && (s.Op == syntax.OpAnyChar || s.Op == syntax.OpAnyCharNotNL) {
-			for i+n < len(t.Sub) && t.Sub[i+n].Op == s.Op {
-				n++
-			}
-		}
-		i += n
-		if n == 1 {
+		if t.Op != syntax.OpConcat || !isDotOp(s.Op) {
 			out.Sub = append(out.Sub, compactDotRuns(s))
+			i++
 			continue
 		}
-		for n > 0 {
-			size := min(n, 1000)
-			if size == 1 {
-				out.Sub = append(out.Sub, s)
-			} else {
-				out.Sub = append(out.Sub, &syntax.Regexp{Op: syntax.OpRepeat, Min: size, Max: size, Sub: []*syntax.Regexp{s}})
+		end := i + 1
+		for end < len(t.Sub) && isDotOp(t.Sub[end].Op) {
+			end++
+		}
+		dots := t.Sub[i:end]
+		i = end
+		if period, count := dotRepeatPrefix(dots); count > 1 {
+			if period > 1 {
+				s = &syntax.Regexp{Op: syntax.OpConcat, Sub: dots[:period]}
 			}
-			n -= size
+			out.Sub = appendDotRepeats(out.Sub, s, count)
+			dots = dots[period*count:]
+		}
+		for len(dots) > 0 {
+			n := 1
+			for n < len(dots) && dots[n].Op == dots[0].Op {
+				n++
+			}
+			out.Sub = appendDotRepeats(out.Sub, dots[0], n)
+			dots = dots[n:]
 		}
 	}
 	return &out
+}
+
+func isDotOp(op syntax.Op) bool { return op == syntax.OpAnyChar || op == syntax.OpAnyCharNotNL }
+
+// dotRepeatPrefix finds the longest prefix consisting of at least two copies
+// of one dot-mode sequence. A different tail must not prevent compressing that
+// prefix. Prefix lengths examine every candidate in one linear pass; the
+// remaining dots are coalesced once without rescanning their suffixes.
+func dotRepeatPrefix(dots []*syntax.Regexp) (period, count int) {
+	period, count = len(dots), 1
+	if len(dots) < 2 {
+		return period, count
+	}
+	prefix := make([]int, len(dots))
+	for i := 1; i < len(dots); i++ {
+		j := prefix[i-1]
+		for j > 0 && dots[i].Op != dots[j].Op {
+			j = prefix[j-1]
+		}
+		if dots[i].Op == dots[j].Op {
+			j++
+		}
+		prefix[i] = j
+		length := i + 1
+		unit := length - j
+		if unit < length && length%unit == 0 {
+			period, count = unit, length/unit
+		}
+	}
+	return period, count
+}
+
+func appendDotRepeats(dst []*syntax.Regexp, s *syntax.Regexp, n int) []*syntax.Regexp {
+	for n > 0 {
+		size := min(n, 1000)
+		if size == 1 {
+			dst = append(dst, s)
+		} else {
+			dst = append(dst, &syntax.Regexp{Op: syntax.OpRepeat, Min: size, Max: size, Sub: []*syntax.Regexp{s}})
+		}
+		n -= size
+	}
+	return dst
 }
 
 func holdsAnyChar(t *syntax.Regexp) bool {
@@ -315,11 +404,17 @@ func alwaysAssert() *syntax.Regexp {
 	}}
 }
 
-func newlineDots(t *syntax.Regexp) *syntax.Regexp {
+func newlineDots(t *syntax.Regexp, large bool) *syntax.Regexp {
 	if anyRune(t) {
+		tail := alwaysAssert()
+		if large {
+			// A zero-width optional assertion after a literal newline can always
+			// be skipped and keeps the alternative from collapsing into a dot.
+			tail = &syntax.Regexp{Op: syntax.OpQuest, Sub: []*syntax.Regexp{{Op: syntax.OpBeginText}}}
+		}
 		return &syntax.Regexp{Op: syntax.OpAlternate, Sub: []*syntax.Regexp{
 			{Op: syntax.OpAnyCharNotNL},
-			{Op: syntax.OpConcat, Sub: []*syntax.Regexp{{Op: syntax.OpLiteral, Rune: []rune{'\n'}}, alwaysAssert()}},
+			{Op: syntax.OpConcat, Sub: []*syntax.Regexp{{Op: syntax.OpLiteral, Rune: []rune{'\n'}}, tail}},
 		}}
 	}
 	if len(t.Sub) == 0 {
@@ -328,7 +423,7 @@ func newlineDots(t *syntax.Regexp) *syntax.Regexp {
 	out := *t
 	out.Sub = make([]*syntax.Regexp, len(t.Sub))
 	for i, sub := range t.Sub {
-		out.Sub[i] = newlineDots(sub)
+		out.Sub[i] = newlineDots(sub, large)
 	}
 	return &out
 }
@@ -571,6 +666,70 @@ func guardRegexpMode(text string, legacy bool) string {
 		}
 	}
 	return out
+}
+
+// SplitRegexpFilter takes a leading regexp conjunct out of an oversized
+// log read for VictoriaLogs' extra_filters argument. Each argument has its
+// own byte limit. Extra filters also reach subqueries, so only simple leaf
+// conjunctions followed by sort, offset or limit are safe here. Never move
+// a filter from after a pipe or distribute an OR.
+func SplitRegexpFilter(text string, limit int) (string, string) {
+	if len(text) <= limit || !strings.Contains(text, "~") {
+		return text, ""
+	}
+	q, err := Parse(text)
+	if err != nil {
+		return text, ""
+	}
+	for _, p := range q.Pipes {
+		switch p.(type) {
+		case PipeSort, PipeLimit, PipeOffset:
+		default:
+			return text, ""
+		}
+	}
+	var terms AllOf
+	switch f := q.Filter.(type) {
+	case AllOf:
+		terms = f
+	case AndExpr:
+		terms = AllOf{f.Left, f.Right}
+	default:
+		return text, ""
+	}
+	at := -1
+	for i, term := range terms {
+		leaf := term
+		if neg, ok := leaf.(NotExpr); ok {
+			leaf = neg.Expr
+		}
+		switch f := leaf.(type) {
+		case FieldFilter:
+			// In particular, :in(...) may contain a subquery, stored as text.
+			if f.Op != FieldOpExact && f.Op != FieldOpRegexp {
+				return text, ""
+			}
+		case StreamFilter:
+		case Regexp:
+			if at < 0 || len(terms[at].String()) < len(term.String()) {
+				at = i
+			}
+		default:
+			return text, ""
+		}
+	}
+	if at < 0 {
+		return text, ""
+	}
+	extra := terms[at].String()
+	if len(extra) > limit {
+		return text, ""
+	}
+	q.Filter = append(terms[:at:at], terms[at+1:]...)
+	if rest := q.String(); len(rest) <= limit {
+		return rest, extra
+	}
+	return text, ""
 }
 
 // GuardRegexpExactFilter is GuardRegexpExact for a typed filter: f with each regexp filter in it rewritten by

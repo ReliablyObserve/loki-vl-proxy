@@ -53,7 +53,7 @@ var presenceGuardTargets = map[string][]string{
 }
 
 // TestPresenceClassGuardsMatchRecordedLoki holds the presence class's dirty-row guards to Loki: over VictoriaLogs v1.49
-// and v1.54 (test/oracle/vl serve), every line of the forward-order table the class calls clean is kept by
+// and v1.56 (test/oracle/vl serve), every line of the forward-order table the class calls clean is kept by
 // VictoriaLogs' unpack exactly when Loki's `| json | logfmt | drop __error__, __error_details__ | K!=""` keeps it, with
 // the value Loki's `| json | logfmt` gives the key (so an equality filter answers as Loki's too), for both keys of the
 // table (caller, k8s_pod_name). It also logs, per guard, the lines on which only that guard stands between the
@@ -99,7 +99,7 @@ func TestPresenceClassGuardsMatchRecordedLoki(t *testing.T) {
 	for i, line := range lines {
 		store.Rows = append(store.Rows, oraclerun.ServeRow{TS: at.UnixNano(), Stream: [][2]string{{"app", fmt.Sprintf("p%d", i)}}, Fields: [][2]string{{"_msg", line}}})
 	}
-	for _, version := range []struct{ name, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.54.0", ""}} {
+	for _, version := range []struct{ name, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.56.0", ""}} {
 		t.Run(version.name, func(t *testing.T) {
 			backend, err := oraclerun.StartVLServe(filepath.Join("..", "..", "test", "oracle", "vl"), version.modfile, []oraclerun.ServeDataSet{store})
 			if err != nil {
@@ -191,7 +191,7 @@ var presenceAnyCaseLines = []string{
 }
 
 // TestPresenceAnyCaseHazardMatchesPhrases holds the JSON hazard's i(nan) and i(inf) to the sixteen case phrases they
-// replace: over VictoriaLogs v1.49 and v1.54 (test/oracle/vl serve), every line of the forward-order table, the
+// replace: over VictoriaLogs v1.49 and v1.56 (test/oracle/vl serve), every line of the forward-order table, the
 // generated lines and presenceAnyCaseLines that a phrase matches, i() matches too, so no row the phrases mark dirty
 // is counted clean. i() also matches `İnf` (VictoriaLogs lowers İ to i): a line it adds must hold a letter outside
 // ASCII, and such a row is read raw, as any dirty row, so the answer does not change.
@@ -238,7 +238,7 @@ func TestPresenceAnyCaseHazardMatchesPhrases(t *testing.T) {
 	for i, line := range lines {
 		store.Rows = append(store.Rows, oraclerun.ServeRow{TS: at.UnixNano(), Stream: [][2]string{{"app", fmt.Sprintf("p%d", i)}}, Fields: [][2]string{{"_msg", line}}})
 	}
-	for _, version := range []struct{ name, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.54.0", ""}} {
+	for _, version := range []struct{ name, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.56.0", ""}} {
 		t.Run(version.name, func(t *testing.T) {
 			backend, err := oraclerun.StartVLServe(filepath.Join("..", "..", "test", "oracle", "vl"), version.modfile, []oraclerun.ServeDataSet{store})
 			if err != nil {
@@ -497,7 +497,7 @@ var presenceGeneratedValues = []string{"card", "x", "a"}
 
 // TestPresenceClassGuardsMatchEvaluatorGenerated is a seeded differential of the presence class against the mixed
 // raw-row evaluator, which is held to Loki's recorded answers (TestMixedParserForwardOrderMatchesRecordedLoki): over
-// generated JSON and logfmt lines around the key, on VictoriaLogs v1.49 and v1.54, every line the class calls clean is
+// generated JSON and logfmt lines around the key, on VictoriaLogs v1.49 and v1.56, every line the class calls clean is
 // kept by the unpack exactly when the evaluator keeps it, with the evaluator's value, and every line an equality
 // filter's class calls clean equals the filter's value in both or in neither. LVP_PRESENCE_FUZZ_SEED and
 // LVP_PRESENCE_FUZZ_LINES choose another seed and size.
@@ -524,7 +524,7 @@ func TestPresenceClassGuardsMatchEvaluatorGenerated(t *testing.T) {
 			store.Rows = append(store.Rows, oraclerun.ServeRow{TS: at.UnixNano(), Stream: [][2]string{{"app", key}}, Fields: [][2]string{{"_msg", line}, {"vlpc_i", strconv.Itoa(i)}}})
 		}
 	}
-	for _, version := range []struct{ name, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.54.0", ""}} {
+	for _, version := range []struct{ name, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.56.0", ""}} {
 		t.Run(version.name, func(t *testing.T) {
 			backend, err := oraclerun.StartVLServe(filepath.Join("..", "..", "test", "oracle", "vl"), version.modfile, []oraclerun.ServeDataSet{store})
 			if err != nil {
@@ -678,7 +678,7 @@ func TestCollectPresenceStatsRoutes(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
-			release := "v1.54.0"
+			release := "v1.56.0"
 			if tc.release != "" {
 				release = ""
 			}

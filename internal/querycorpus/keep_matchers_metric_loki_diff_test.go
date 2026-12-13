@@ -47,7 +47,7 @@ var keepMatcherMetricQueries = []string{
 }
 
 // A metric query over a keep with matchers answers Loki's series and values: instant and range, on VictoriaLogs v1.49
-// and v1.54. The Loki engine's answers and VictoriaLogs' are recorded (LVP_RUN_ORACLES=1 records them).
+// and v1.56. The Loki engine's answers and VictoriaLogs' are recorded (LVP_RUN_ORACLES=1 records them).
 //
 // conformance: semantics/keep-names-and-matchers
 func TestKeepMatchersMetricMatchLoki(t *testing.T) {

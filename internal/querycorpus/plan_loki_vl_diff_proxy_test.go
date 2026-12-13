@@ -149,10 +149,10 @@ type diffHandlerRun struct {
 
 // runDiffHandler serves q from a fresh proxy of the profile over rows; categorized asks for Loki's categorized
 // labels (structured metadata and parsed labels apart from the stream's).
-func runDiffHandler(t *testing.T, prof diffProfile, q string, rows []map[string]string, categorized bool, versionHeader ...bool) diffHandlerRun {
+func runDiffHandler(t *testing.T, prof diffProfile, q string, rows []map[string]string, categorized bool) diffHandlerRun {
 	t.Helper()
 	vl := &diffVL{version: prof.version, rows: rows}
-	vl.versionHeader = len(versionHeader) > 0 && versionHeader[0]
+	vl.versionHeader = prof.version != ""
 	srv := newMemoryFront(vl)
 	defer srv.Close()
 	p, err := proxy.New(proxy.Config{
@@ -162,7 +162,7 @@ func runDiffHandler(t *testing.T, prof diffProfile, q string, rows []map[string]
 		LabelStyle:             prof.style,
 		MetadataFieldMode:      prof.mode,
 		EmitStructuredMetadata: true,
-		// The optional version-header fixture captures a version-selected text. Its generic empty replies do not
+		// The version header selects the same gates as the named backend. Its generic empty replies do not
 		// model feature probes; the separate module oracle evaluates that text against the actual pinned release.
 		BackendFeatureProbesDisabled: vl.versionHeader,
 	})

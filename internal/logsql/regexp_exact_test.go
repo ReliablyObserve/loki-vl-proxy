@@ -484,3 +484,84 @@ func TestExactRegexpClosesAnOpenQuote(t *testing.T) {
 		t.Errorf("an escaped backslash before Q opens no quote: %q", got)
 	}
 }
+
+// conformance: semantics/regexp-dot-matches-newline-on-fast-paths, semantics/regexp-explicit-dotall-flag-dropped-on-slow-path
+func TestLongMixedRegexpBudget(t *testing.T) {
+	for _, pattern := range []string{
+		"(?s)" + strings.Repeat("x", 16286) + strings.Repeat(".a", 20),
+		strings.Repeat("x", 16180) + strings.Repeat("(?s:.)a(?-s:.)b", 10),
+		strings.Repeat(".(?s:.)", 2300),
+		strings.Repeat("..(?s:.)", 2000),
+		"(?s)" + strings.Repeat(".a", 4000),
+		strings.Repeat("..(?s:.)", 1999) + ".(?s:.)",
+		strings.Repeat("(?s:.)..", 1999) + "(?s:.).",
+	} {
+		raw := Regexp{Pattern: pattern}.String()
+		wire := GuardRegexpExact(raw)
+		if len(wire) > 16<<10 || GuardRegexpExact(wire) != wire || GuardRegexpNewlines(raw) != wire || GuardRegexpNewlines(wire) != wire {
+			t.Errorf("pattern bytes=%d guarded bytes=%d, want one stable predicate within the query budget", len(pattern), len(wire))
+		}
+	}
+}
+
+// conformance: semantics/regexp-dot-matches-newline-on-fast-paths, semantics/regexp-explicit-dotall-flag-dropped-on-slow-path
+func TestCompactDotRunsKeepRemainder(t *testing.T) {
+	for _, c := range []struct {
+		pattern string
+		size    int
+	}{
+		{strings.Repeat("..(?s:.)", 3) + ".(?s:.)", 11},
+		{strings.Repeat("(?s:.)..", 3) + "(?s:.).", 11},
+		{strings.Repeat(".(?s:.)", 3) + ".", 7},
+		{"..(?s:.)..(?s:.)x.(?s:.)", 9},
+	} {
+		pattern := c.pattern
+		tree, err := syntax.Parse(pattern, syntax.Perl)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := regexp.MustCompile("\\A(?:" + pattern + ")\\z")
+		got := regexp.MustCompile("\\A(?:" + compactDotRuns(tree).String() + ")\\z")
+		// Each possible newline position checks both newline modes; the
+		// neighboring lengths detect a lost tail.
+		size := c.size
+		rows := []string{strings.Repeat("x", size-1), strings.Repeat("x", size), strings.Repeat("x", size+1), strings.Repeat("\n", size)}
+		for i := 0; i < size; i++ {
+			rows = append(rows, strings.Repeat("x", i)+"\n"+strings.Repeat("x", size-i-1))
+		}
+		for _, row := range rows {
+			if got.MatchString(row) != want.MatchString(row) {
+				t.Errorf("dot compaction changed %q on %q", pattern, row)
+			}
+		}
+	}
+}
+
+// conformance: semantics/regexp-line-filter-exact-below-vl-1-56
+func TestSplitRegexpFilterKeepsFilterScope(t *testing.T) {
+	re := Regexp{Pattern: strings.Repeat("x", 100)}.String()
+	for _, text := range []string{
+		`key:in(app:=lookup | fields key) {app="x"} ` + re + ` | limit 1`,
+		`app:="other" OR ` + re,
+		`app:="a" | filter ` + re,
+		`app:="a" ` + re + ` | join by (key) (app:=lookup)`,
+		`app:="a" ` + re + ` | filter key:in(app:=lookup | fields key)`,
+		`app:="a" ` + re + ` | nonsense`,
+	} {
+		if got, extra := SplitRegexpFilter(text, len(re)); got != text || extra != "" {
+			t.Errorf("changed scope of %s: %s / %s", text, got, extra)
+		}
+	}
+	for _, op := range []string{" ", " AND "} {
+		text := `app:="a"` + op + re + ` | limit 1`
+		if got, extra := SplitRegexpFilter(text, len(re)); got != `app:="a" | limit 1` || extra != re {
+			t.Errorf("split = %q / %q", got, extra)
+		}
+		if got, extra := SplitRegexpFilter(text, len(re)-1); got != text || extra != "" {
+			t.Error("oversized extra filter")
+		}
+		if got, extra := SplitRegexpFilter(text, len(text)); got != text || extra != "" {
+			t.Error("changed query within budget")
+		}
+	}
+}

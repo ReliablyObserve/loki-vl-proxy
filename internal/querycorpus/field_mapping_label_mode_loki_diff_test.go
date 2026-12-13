@@ -25,7 +25,7 @@ import (
 )
 
 // The Loki differential of -field-mapping-label-mode (semantics/field-mapping-label-modes). VictoriaLogs (the serve
-// oracle, v1.54.0 and v1.49.0) holds lines under the OpenTelemetry names (k8s.pod.name, k8s.namespace.name) mapped to
+// oracle, v1.56.0 and v1.49.0) holds lines under the OpenTelemetry names (k8s.pod.name, k8s.namespace.name) mapped to
 // the aliases pod and namespace; Loki (the engine oracle for metric queries, the process oracle for each line of a log
 // query and for the detected fields) holds the same lines the way the mode says a migration sees them:
 //

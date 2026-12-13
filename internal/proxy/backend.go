@@ -839,7 +839,10 @@ func (p *Proxy) vlGetCoalescedWithStatus(ctx context.Context, key, path string, 
 
 // vlPostCoalesced wraps vlPostInner with request coalescing and a CB guard.
 func (p *Proxy) vlPostCoalesced(ctx context.Context, key, path string, params url.Values) (int, []byte, error) {
-	key, params = p.guardCoalescedQuery(key, params)
+	// Fence the coalescing key here, but let vlPostHTTP install the error
+	// counters before rewriting reserved fields. A premature copy of _TIME
+	// hides the unwrap conversion gate and can turn Loki's 400 into a sum.
+	key, _ = p.guardCoalescedQuery(key, params)
 	key += ":scope:" + p.contextScopeFingerprint(ctx)
 	if c := unwrapCheckFrom(ctx); c != nil && (len(c.probes) > 0 || c.json != nil) && !c.sharedNumericRawRead(path) {
 		// The answer is read by this request's unwrap conversion check; another

@@ -92,18 +92,6 @@ type regexpExactRecord struct {
 	Errors map[string]string                       `json:"errors,omitempty"`
 }
 
-func regexpExactProfiles() []diffProfile {
-	profiles := diffProfiles()
-	for _, prof := range profiles {
-		if prof.version == "v1.56.0" {
-			return profiles
-		}
-	}
-	newest := profiles[0]
-	newest.name, newest.version, newest.modfile = "v1.56 loki profile", "v1.56.0", "go.v1.56.0.mod"
-	return append(profiles, newest)
-}
-
 func regexpExactLinesHash() string {
 	rows := make([]diffStoreRow, len(regexpExactLines))
 	for i, line := range regexpExactLines {
@@ -141,7 +129,7 @@ func regexpExactTexts(t *testing.T, prof diffProfile, q string) (plan, sent stri
 		t.Fatalf("%s: %v", q, err)
 	}
 	// Supply the pin through the production observed-header path, so the v1.56 capture exercises newline-only mode.
-	sent = diffSentText(runDiffHandler(t, prof, q, nil, false, true).sent)
+	sent = diffSentText(runDiffHandler(t, prof, q, nil, false).sent)
 	if sent == "" {
 		t.Fatalf("%s: the handler of %s sent nothing", q, prof.name)
 	}
@@ -150,7 +138,7 @@ func regexpExactTexts(t *testing.T, prof diffProfile, q string) (plan, sent stri
 
 // conformance: vl-regexp-re2-exact, semantics/regexp-dot-matches-newline-on-fast-paths, semantics/regexp-explicit-dotall-flag-dropped-on-slow-path
 func TestRegexpGuardObservedAndUnknownReceipts(t *testing.T) {
-	profiles := regexpExactProfiles()
+	profiles := diffProfiles()
 	var known diffProfile
 	for _, profile := range profiles {
 		if profile.version == "v1.56.0" {
@@ -176,7 +164,7 @@ func TestRegexpGuardObservedAndUnknownReceipts(t *testing.T) {
 	}
 }
 
-// TestRegexpExactMatchesLoki holds each served shape to Loki on the supported floor, the oracle pin and v1.56.0.
+// TestRegexpExactMatchesLoki holds each served shape to Loki on the supported floor and the newest oracle pin.
 // Both guard modes are recorded; legacy correction is required on older versions and newline-only on v1.56.
 //
 // conformance: vl-regexp-re2-exact, semantics/regexp-line-filter-exact-below-vl-1-56, semantics/regexp-dot-matches-newline-on-fast-paths, semantics/regexp-explicit-dotall-flag-dropped-on-slow-path
@@ -196,7 +184,7 @@ func TestRegexpExactMatchesLoki(t *testing.T) {
 	if rec.Lines != regexpExactLinesHash() {
 		t.Fatal("the fixture changed: record again with LVP_RUN_ORACLES=1")
 	}
-	for _, prof := range regexpExactProfiles() {
+	for _, prof := range diffProfiles() {
 		inexact := 0
 		for _, s := range regexpExactShapes {
 			loki, ok := rec.Loki[s.q]
@@ -312,7 +300,7 @@ func recordRegexpExact(t *testing.T) {
 		rec.Loki[s.q] = b.String()
 	}
 	byVersion := map[string][]diffProfile{}
-	for _, prof := range regexpExactProfiles() {
+	for _, prof := range diffProfiles() {
 		byVersion[prof.version] = append(byVersion[prof.version], prof)
 	}
 	versions := make([]string, 0, len(byVersion))

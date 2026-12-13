@@ -35,7 +35,7 @@ const templatePrefilterVLAnswers = "testdata/template_prefilter_vl_answers.json.
 // A line filter after a line_format of the line through a case function or a part of it is also asked of
 // VictoriaLogs as the filter every line it keeps passes (templatePrefilters), and the answer stays Loki's: a line whose
 // case-mapped spelling holds the text from runes outside ASCII (ı, ſ, the Kelvin sign) is kept, as Loki keeps it, with
-// each limit and direction, and in range aggregations, range and instant, against VictoriaLogs v1.49.0 and v1.54.0. A
+// each limit and direction, and in range aggregations, range and instant, against VictoriaLogs v1.49.0 and v1.56.0. A
 // byte count of a line_format of labels only is the series' count times its line's length (templateConstantLine), and
 // one of {{ __line__ | trunc n }} n times the count less what the lines shorter than n bytes lack (templateTruncLine);
 // a count of a trunc to n and a |= of n ASCII characters is a count of the lines that start (or end) with them

@@ -11,7 +11,7 @@ import (
 	"github.com/ReliablyObserve/Loki-VL-proxy/test/oraclerun"
 )
 
-// VictoriaLogs v1.49.0 and v1.54.0 count every UTC hour of a run in one `stats by (_time:1h) count()` call exactly
+// VictoriaLogs v1.49.0 and v1.56.0 count every UTC hour of a run in one `stats by (_time:1h) count()` call exactly
 // as one `count()` per hour does: rows on the hour boundaries, the first and last nanosecond of an hour, empty hours
 // (absent from the answer, so zero), a run that starts and ends inside the data, a run that starts or ends inside an
 // hour (its first hour is answered under the floored hour and counts only the run's part), and a field filter.
@@ -38,7 +38,7 @@ func TestInventoryHourCountsOnVictoriaLogs(t *testing.T) {
 		add(at.Add(time.Hour-time.Nanosecond), "api")
 		add(at.Add(29*time.Minute), "web")
 	}
-	for _, v := range []struct{ version, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.54.0", ""}} {
+	for _, v := range []struct{ version, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.56.0", ""}} {
 		t.Run(v.version, func(t *testing.T) {
 			srv, err := oraclerun.StartVLServe(filepath.Join("..", "..", "test", "oracle", "vl"), v.modfile, []oraclerun.ServeDataSet{rows})
 			if err != nil {

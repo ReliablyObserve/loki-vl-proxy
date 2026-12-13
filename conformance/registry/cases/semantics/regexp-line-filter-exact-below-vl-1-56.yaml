@@ -20,8 +20,9 @@ why: |
 
   The original recording on v1.49.0 and v1.54.0 against Loki
   (TestRegexpExactMatchesLoki) found 8 of 14 raw shapes on v1.49.0 and 7 on
-  v1.54.0 differed. The current recording compares 31 shapes and 61 lines on
-  v1.49.0, v1.54.0 and v1.56.0: both guard profiles keep Loki's lines,
+  v1.54.0 differed. The current recording covers 39 shapes and 64 lines. Replay checks
+  v1.49.0 and v1.56.0 and retains the historical v1.54.0 answers. The
+  required guard profiles keep Loki's lines,
   including the newline cases tracked separately. A metric over such a
   filter differed too: `sum without () (count_over_time({app="a", value="a\\b"} !~ "a\\b"[5m])) + on() vector(0)`
   (q-14fc83bfb082) answered 500 (many-to-one matching over the wrongly kept
@@ -42,6 +43,13 @@ why: |
   change their routing namespace, covering newline-sensitive aliases whose
   raw query spelling cannot reveal the reserved field. Ordinary unaffected
   field mappings keep their namespace.
+
+  TestServedRegexpRequestFitsNativeBudget exercises the default 16 KiB
+  backend limit with near-limit literals, separated dots and mixed runs
+  with irregular tails. TestLongMixedRegexpBudget checks the compact
+  spelling. Only an independent regexp conjunct of a simple log read
+  can move into extra_filters. Subqueries and filters after pipes retain
+  their original scope.
 
   Runtime proof targets are the regexp-exact set in bench/ab/shapes.json:
   RX1 and RX2 read the positive and negative literal boundary, RX3 reads the
@@ -88,7 +96,7 @@ gap:
   area: 'internal/logsql/regexp_exact.go (GuardRegexpExact), internal/logsql/capabilities.go (Capabilities.ExactRegexps), internal/queryplan/lower/outbound_guard.go (GuardRegexps), internal/queryplan/lower/text_screen.go (PlanQuery under the gate), internal/proxy/query_translation.go (exactTranslation), internal/proxy/outbound_guard.go (guardOutboundQuery), internal/proxy/regexp_exact_fence.go (response-key fence), internal/capability/gates.go (vl.regexp_re2_exact)'
   loki: 'line filter regexps are RE2'
   proxy: 'a regexp of a shape the matcher of a release before v1.56.0 reads unlike RE2 is written in an exact form by the plan'
-  planned_test: 'TestRegexpExactMatchesLoki (internal/querycorpus, recorded Loki and VictoriaLogs v1.49.0 and v1.54.0), TestExactRegexpShapes, TestGuardRegexpExact, TestExactRegexpClosesAnOpenQuote, FuzzExactRegexp, FuzzGuardRegexpExact (internal/logsql), TestRegexpGuardOnTheServedPath, TestRegexpExactResponseKeyFence, TestRegexpExactEntriesNotSharedAcrossSentForms, TestRegexpExactKeyBuildersReadTheFence, TestReadKeyRegexpExactFenceScreensTheRawQuery (internal/proxy), TestRegexpGuardOverTheCorpus (internal/querycorpus), TestPlanTextsSurviveVictoriaLogsClone, TestLoweringWritesExactRegexpsUnderTheGate (internal/queryplan/lower, the guarded texts on v1.49.0 and v1.54.0; every lowering entry under the gate), TestRegexpRE2ExactFromV156 (internal/capability)'
+  planned_test: 'TestRegexpExactMatchesLoki (internal/querycorpus, recorded Loki and VictoriaLogs v1.49.0 and v1.56.0), TestExactRegexpShapes, TestGuardRegexpExact, TestExactRegexpClosesAnOpenQuote, FuzzExactRegexp, FuzzGuardRegexpExact (internal/logsql), TestRegexpGuardOnTheServedPath, TestRegexpExactResponseKeyFence, TestRegexpExactEntriesNotSharedAcrossSentForms, TestRegexpExactKeyBuildersReadTheFence, TestReadKeyRegexpExactFenceScreensTheRawQuery (internal/proxy), TestRegexpGuardOverTheCorpus (internal/querycorpus), TestPlanTextsSurviveVictoriaLogsClone, TestLoweringWritesExactRegexpsUnderTheGate (internal/queryplan/lower, the guarded texts on v1.49.0 and v1.56.0; every lowering entry under the gate), TestRegexpRE2ExactFromV156 (internal/capability)'
   clusters: []
 perf:
   max_ratio: 2.0

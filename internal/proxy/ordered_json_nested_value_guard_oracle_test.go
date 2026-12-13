@@ -20,7 +20,7 @@ import (
 )
 
 // nestedValueGuardOraclePath holds what Loki's engine (test/oracle/loki) and VictoriaLogs (test/oracle/vl store,
-// v1.49.0 and v1.54.0) answered for nestedValueGuardOracleLines: per line, Loki's error_name after
+// v1.49.0 and v1.56.0) answered for nestedValueGuardOracleLines: per line, Loki's error_name after
 // `| json | drop __error__, __error_details__`; per VictoriaLogs release, the lines the guarded probes flag, the lines
 // the probes flagged before the guard, and the lines the guarded stats pipes count.
 const nestedValueGuardOraclePath = "testdata/nested_value_guard_oracle.json.gz"
@@ -339,7 +339,7 @@ func recordNestedValueGuardOracle(t *testing.T, lines []string) {
 		rec.LokiRegexp = append(rec.LokiRegexp, r.Status == 200 && strings.Contains(string(r.Body), `"value":[`))
 	}
 	texts := nestedValueGuardAllTexts(t)
-	for _, v := range []struct{ version, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.54.0", ""}} {
+	for _, v := range []struct{ version, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.56.0", ""}} {
 		got, err := oraclerun.VLStore(filepath.Join(root, "test", "oracle", "vl"), v.modfile, rows, texts)
 		if err != nil {
 			t.Fatal(err)
@@ -412,7 +412,7 @@ func readNestedValueGuardOracle(t *testing.T) nestedValueGuardOracleRecord {
 }
 
 // TestNestedValueGuardMatchesLokiOnVictoriaLogs holds the guard to Loki's engine and to VictoriaLogs' own storage
-// and query code (v1.49.0 and v1.54.0), recorded with LVP_RUN_ORACLES=1 (one process per recording):
+// and query code (v1.49.0 and v1.56.0), recorded with LVP_RUN_ORACLES=1 (one process per recording):
 //   - every line no probe flags is counted by the guarded stats exactly when Loki's error_name is the value;
 //   - the guarded probe flags a subset of what the probe flagged before (it only clears lines);
 //   - VictoriaLogs parses and runs every text the guard builds, on both releases.
@@ -429,7 +429,7 @@ func TestNestedValueGuardMatchesLokiOnVictoriaLogs(t *testing.T) {
 	if rec.Inputs != nestedValueGuardOracleInputs(t, lines) || len(rec.Loki) != len(lines) {
 		t.Fatalf("%s is stale: record it again with LVP_RUN_ORACLES=1", nestedValueGuardOraclePath)
 	}
-	for _, version := range []string{"v1.49.0", "v1.54.0"} {
+	for _, version := range []string{"v1.49.0", "v1.56.0"} {
 		vl, ok := rec.VL[version]
 		if !ok {
 			t.Fatalf("no VictoriaLogs %s answers: record them again", version)

@@ -1,0 +1,40 @@
+id: vl-shared-query-memory-budget
+kind: version_gated_capability
+since: v1.55
+generated:
+  used_in: 0
+
+description: |
+  From VictoriaLogs v1.55.0 (#1551) the queries running at the same time share
+  one memory budget, half of the memory VictoriaLogs may use
+  (-memory.allowedPercent, -memory.allowedBytes; lib/logstorage/memory_limiter.go).
+  A stats, sort, top, uniq, facets, running_stats or stream_context pipe, or
+  the row load of a query, that cannot reserve more memory fails with
+  "cannot calculate [<pipe>]: not enough memory: the running queries may use
+  up to <N>MB together; possible solutions: retry the query later; ..."
+  (stream_context: "cannot fetch the surrounding logs for <n> matching logs:
+  not enough memory: ..."; the row load: "cannot load rows for [<query>]: not
+  enough memory: ..."). Up to v1.54.x each pipe had a budget of its own and
+  refused alone with "cannot calculate [<pipe>], since it requires more than
+  <N>MB of memory" ("more than <N>MB of memory is needed" for stream_context,
+  "because they occupy more than <N>MB" for the row load). From v1.55.0 the
+  refusal depends on the other queries running at the time, so the same query
+  can answer on a retry.
+proxy_usage: |
+  The upstream error classifier (internal/proxy/http_utils.go
+  isVLMemoryLimitMessage, vlResourceLimitMarkers) reads both texts as a memory
+  limit, whatever the status (a cluster vlselect passes it on as 502 through
+  vmauth): the /patterns row read retries with half the rows on either
+  (patterns.go), and the error layer answers Loki's text with no VictoriaLogs
+  text. A memory refusal is never held as a refusal (isVLRefusalMessage), so a
+  repeat asks VictoriaLogs again. TestIsVLMemoryLimitMessage,
+  TestPatternRowsMemoryRefusalReadsFewerRows and
+  TestClassifyVLError_RealVictoriaLogsTexts pin both texts.
+fallback: |
+  None needed: the classifier reads the texts of every supported version.
+  Follow-up: the proxy's parallel reads of one request (bare_root_chunks,
+  presence_scan_split, unpack_split, patterns windows) now compete for the one
+  budget with every other query; measure under concurrent load on v1.56.0 and
+  consider VictoriaLogs' vl_query_memory_usage_bytes as a back-pressure signal
+  for background work.
+proves: []

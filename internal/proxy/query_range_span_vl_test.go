@@ -77,7 +77,7 @@ func (c *spanVLCounter) reset() {
 }
 
 // TestQueryRangeSpanReadsRealVictoriaLogs runs windowed log queries against
-// real VictoriaLogs (v1.54.0 and v1.49.0 through the serve oracle) with span
+// real VictoriaLogs (v1.56.0 and v1.49.0 through the serve oracle) with span
 // reads off (-query-range-span-max=0, the previous path) and on (24h), and
 // checks that both answer byte for byte the same. It reports per query and
 // range the VictoriaLogs calls, answer bytes, VictoriaLogs busy time and the
@@ -146,7 +146,7 @@ func TestQueryRangeSpanReadsRealVictoriaLogs(t *testing.T) {
 		{"dense limit 5000", `{app="svc"}`, "", 5000},
 	}
 	ranges := []time.Duration{time.Hour, 6 * time.Hour, 24 * time.Hour, 7 * 24 * time.Hour}
-	versions := []struct{ name, modfile string }{{"v1.54.0", ""}, {"v1.49.0", "go.v1.49.0.mod"}}
+	versions := []struct{ name, modfile string }{{"v1.56.0", ""}, {"v1.49.0", "go.v1.49.0.mod"}}
 
 	var b strings.Builder
 	fmt.Fprintf(&b, "VictoriaLogs answers through the serve oracle, delay %s per call, median of %d cold runs (fresh proxy each), %d rows\n", delay, runs, len(rows))

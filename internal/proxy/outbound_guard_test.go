@@ -89,7 +89,7 @@ func TestGuardOutboundQuery(t *testing.T) {
 func TestGuardOutboundQueryExtraFilters(t *testing.T) {
 	in := url.Values{"query": {`app:="a"`}, "extra_filters": {`NOT (app:="a" ~"error\\b")`, `NOT (app:="b" ~"x")`}}
 	got := guardOutboundQuery(in, true)
-	if want := []string{`NOT (app:="a" ~".*(?:error\\b)")`, `NOT (app:="b" ~"x")`}; !slices.Equal(got["extra_filters"], want) {
+	if want := []string{`NOT (app:="a" (NOT ~"\n" ~".*(?:error\\b)" OR ~"\n" ~"(?-s:(?:\\b|\\B).*error\\b)"))`, `NOT (app:="b" ~"x")`}; !slices.Equal(got["extra_filters"], want) {
 		t.Errorf("extra_filters %q, want %q", got["extra_filters"], want)
 	}
 	if got.Get("query") != `app:="a"` || in["extra_filters"][0] != `NOT (app:="a" ~"error\\b")` {
@@ -201,5 +201,55 @@ func BenchmarkGuardOutboundQuery(b *testing.B) {
 				_ = guardOutboundQuery(params, true)
 			}
 		})
+	}
+}
+
+// conformance: semantics/regexp-line-filter-exact-below-vl-1-56, semantics/regexp-dot-matches-newline-on-fast-paths, semantics/regexp-explicit-dotall-flag-dropped-on-slow-path
+func TestServedRegexpRequestFitsNativeBudget(t *testing.T) {
+	for _, pattern := range []string{
+		strings.Repeat("x", 16329) + ".",
+		"(?s)" + strings.Repeat("x", 16286) + strings.Repeat(".a", 20),
+		strings.Repeat("x", 16180) + strings.Repeat("(?s:.)a(?-s:.)b", 10),
+		strings.Repeat(".(?s:.)", 2300),
+		strings.Repeat("..(?s:.)", 2000),
+		"(?s)" + strings.Repeat(".a", 4000),
+		strings.Repeat("..(?s:.)", 1999) + ".(?s:.)",
+		strings.Repeat("(?s:.)..", 1999) + "(?s:.).",
+	} {
+		for _, release := range []string{"v1.49.0", "v1.56.0"} {
+			var mu sync.Mutex
+			var sent []url.Values
+			backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_ = r.ParseForm()
+				mu.Lock()
+				sent = append(sent, r.Form)
+				mu.Unlock()
+				w.Header().Set("Content-Type", "application/x-ndjson")
+			}))
+			p := newCompatTestProxy(t, backend.URL)
+			p.setReleaseForTest(release)
+			query := `{app="regexp-budget-control"} |~ "` + pattern + `"`
+			target := "/loki/api/v1/query_range?" + url.Values{"query": {query}, "start": {"1700000000"}, "end": {"1700000060"}, "limit": {"1"}, "direction": {"forward"}}.Encode()
+			_ = doCompatProxyRequest(p, target, map[string]string{"X-Scope-OrgID": "team-a"})
+			backend.Close()
+			found := false
+			for _, request := range sent {
+				parts := append([]string{request.Get("query")}, request["extra_filters"]...)
+				if !strings.Contains(strings.Join(parts, " "), "regexp-budget-control") {
+					continue
+				}
+				for _, part := range parts {
+					if strings.Contains(part, "~") {
+						found = true
+					}
+					if len(part) > vlDefaultMaxQueryLen {
+						t.Errorf("%s input %d sent %d bytes: %.55s ... %s", release, len(pattern), len(part), part, part[len(part)-42:])
+					}
+				}
+			}
+			if !found {
+				t.Errorf("%s: no regexp sent with selector for %d bytes", release, len(pattern))
+			}
+		}
 	}
 }

@@ -50,7 +50,7 @@ func storedLevelBesideLineRows(s0 time.Time) []pushdownRow {
 // without categorize-labels, and a filter on it keeps the line; a level copied from the line alone, or with every
 // other key of the line, shows no level, as Loki holding the line alone. The log queries (limit and direction), the
 // level filters and the range aggregations that group or filter by level or parse the line run through the proxy's
-// routes against VictoriaLogs v1.49.0 and v1.54.0 (their own query handlers, recorded through the serve oracle and
+// routes against VictoriaLogs v1.49.0 and v1.56.0 (their own query handlers, recorded through the serve oracle and
 // replayed; LVP_RUN_ORACLES=1 records both again).
 //
 // conformance: semantics/stored-level-hidden-beside-json-level-key, semantics/level-filter-page-fills-short-beside-line, semantics/stream-order-by-structured-metadata-beside-line, loki_api_v1_query_range, loki_api_v1_query

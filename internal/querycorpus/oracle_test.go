@@ -895,11 +895,21 @@ func TestMissingConstructsAreThoseNeitherCoveredNorIgnored(t *testing.T) {
 
 // The committed coverage file parses, and every construct of every matrix version with a constructs list beside
 // LVP_QUERY_CORPUS_OUT is covered or ignored.
+// conformance: architecture-syntax-package-layering
 func TestConstructCoverageFileParses(t *testing.T) {
 	var coverage map[string]json.RawMessage
 	readJSON(t, coveragePath, &coverage)
 	if _, err := missingConstructs(map[string][]string{}, coverage); err != nil {
 		t.Fatalf("%s: %v", coveragePath, err)
+	}
+	// filterNoMatch is upstream's optimized NOT *: the typed negated Wildcard covers it, rather than ignoring it.
+	var filters []string
+	if err := json.Unmarshal(coverage["filters"], &filters); err != nil || !slices.Contains(filters, "no_match") {
+		t.Fatalf("typed no-match alias must be covered, not ignored: filters=%v err=%v", filters, err)
+	}
+	missing, err := missingConstructs(map[string][]string{"filters": {"no_match"}}, coverage)
+	if err != nil || len(missing) != 0 {
+		t.Fatalf("typed no-match alias is not covered: missing=%v err=%v", missing, err)
 	}
 }
 
