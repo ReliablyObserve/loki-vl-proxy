@@ -29,7 +29,7 @@ func splitHazardProbe(base string) string {
 	return logsql.GuardRegexpExact(base + " | filter " + jsonObjectStartFilter + " " + jsonLokiRejectHazard + " | limit 1")
 }
 
-var splitHazardMarker = strings.TrimPrefix(logsql.GuardRegexpExact("*"+jsonRawMarker(true)), "*")
+var splitHazardMarker = guardedPushdownPipes(jsonRawMarker(true))
 
 // vlFastjsonUnpackFields mirrors VictoriaLogs' unpack_json exactly
 // v1.52 (lib/logstorage/pipe_unpack_json.go, json_parser.go): JSON whitespace
@@ -570,7 +570,7 @@ func TestJSONValidSplitMatchesRawEvaluator(t *testing.T) {
 				stats, rawQueries := len(fake.stats), fake.rawQueries
 				hazardScans := 0
 				for _, q := range fake.stats {
-					if strings.Contains(q, jsonRawMarker(true)) {
+					if strings.Contains(q, guardedPushdownPipes(jsonRawMarker(true))) {
 						hazardScans++
 					}
 				}
@@ -580,7 +580,7 @@ func TestJSONValidSplitMatchesRawEvaluator(t *testing.T) {
 					// read every selected row and derived each level itself.
 					full := false
 					for _, raw := range rawQueries {
-						full = full || !strings.Contains(raw.query, " | filter "+jsonInvalidCondition(hazards))
+						full = full || !strings.Contains(raw.query, guardedPushdownPipes(" | filter "+jsonInvalidCondition(hazards)))
 					}
 					if !full {
 						t.Fatalf("%s: expected the row evaluator over every row, got %d bounded raw reads", label, len(rawQueries))
@@ -598,7 +598,7 @@ func TestJSONValidSplitMatchesRawEvaluator(t *testing.T) {
 					t.Fatalf("%s: stats=%d (hazard form %d) raw=%d, want one stats scan (one hazard-form scan after at most one discarded scan) and a bounded raw read", label, stats, hazardScans, len(rawQueries))
 				}
 				for _, raw := range rawQueries {
-					if !strings.Contains(raw.query, " | filter "+jsonInvalidCondition(hazards)) {
+					if !strings.Contains(raw.query, guardedPushdownPipes(" | filter "+jsonInvalidCondition(hazards))) {
 						t.Fatalf("%s: raw read %q is not limited to the lines VictoriaLogs cannot vouch for", label, raw.query)
 					}
 				}

@@ -80,12 +80,18 @@ var jsonVolumeGuardFake = &pushdownFakeVL{jsonUnpack: func(msg string) map[strin
 // renders for a Loki level=/!= label filter.
 var fakeVLLevelFilterRE = regexp.MustCompile(`\| filter (-?)level:="([^"]*)"`)
 
+// The regexp guard can omit parentheses around the top-level disjunction.
+func isStoredLevelFilterPipe(pipe string) bool {
+	return strings.HasPrefix(pipe, "filter (__dl_d:* OR -__dl_l:* OR ") ||
+		strings.HasPrefix(pipe, "filter __dl_d:* OR -__dl_l:* OR ")
+}
+
 // fakeStoredLevelFilters applies the filter pipes on the copies of the stored
 // level fields (translator.BuildStoredLevelCopyFilter) to a stream level.
 func fakeStoredLevelFilters(t testing.TB, query, level string) bool {
 	values := map[string]string{"__dl_l": level}
 	for _, pipe := range splitLogsQLPipes(query) {
-		if strings.HasPrefix(pipe, "filter (__dl_d:*") && !fakeLogsQLMatch(t, strings.TrimPrefix(pipe, "filter "), values) {
+		if isStoredLevelFilterPipe(pipe) && !fakeLogsQLMatch(t, strings.TrimPrefix(pipe, "filter "), values) {
 			return false
 		}
 	}
