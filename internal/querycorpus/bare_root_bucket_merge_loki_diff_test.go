@@ -2,7 +2,6 @@ package querycorpus_test
 
 import (
 	"fmt"
-	"net/url"
 	"os"
 	"sort"
 	"strconv"
@@ -170,19 +169,6 @@ func bucketMergeReads(sent []string) int {
 	return n
 }
 
-// bucketMergeCountedError reports a run the merge route answered with Loki's conversion error at its first read: the
-// series-limit count reads through the conversion check's counting gate, and the lookup of the first evaluation window
-// runs beside it; either decides the error before any stats read of the merge (rootConversionFirst). The count marks
-// the run: it is sent before the lookup's answer can stop it (the lookup is a round trip, the count a send).
-func bucketMergeCountedError(sent []string) bool {
-	for _, k := range sent {
-		if q, err := url.QueryUnescape(k); err == nil && strings.HasPrefix(q, "/select/logsql/query") && strings.Contains(q, `count() if (__lvp_bad:="1") as b`) {
-			return true
-		}
-	}
-	return false
-}
-
 // TestBareRootBucketMergeMatchesLoki replays the recorded answers through the handlers and holds every run to Loki's
 // answer: the same series (their labels), the same points.
 //
@@ -224,7 +210,18 @@ func TestBareRootBucketMergeMatchesLoki(t *testing.T) {
 					table[key] = &row{}
 				}
 				table[key].runs++
-				if bucketMergeReads(run.sent) > 0 || loki.Status == 400 && run.status == 400 && bucketMergeCountedError(run.sent) {
+				// A Loki 400 the merge route decided from the first window's conversion lookup beside its series-limit
+				// count (its conversion_first stage, not a request: the lookup may stop the count before it is sent)
+				// is served by the merge, and the merge read nothing of its own for it.
+				if run.conversionFirst {
+					if loki.Status != 400 || run.status != 400 {
+						t.Errorf("%s %s %s: the merge decided a conversion error where Loki answers %d", prof.name, mr.kind, mq.q, loki.Status)
+					}
+					if n := bucketMergeReads(run.sent); n > 0 {
+						t.Errorf("%s %s %s: the merge read %d stats parts before deciding the conversion error", prof.name, mr.kind, mq.q, n)
+					}
+				}
+				if bucketMergeReads(run.sent) > 0 || run.conversionFirst {
 					table[key].merged++
 				}
 				switch {
