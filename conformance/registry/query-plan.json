@@ -520,7 +520,7 @@
           },
           "plan_matches_loki": 1065,
           "plan_matches_loki_empty": 454,
-          "translator_matches_loki": 2439,
+          "translator_matches_loki": 2440,
           "float_tolerance": 1,
           "plan_differs_by_class": {
             "adds a series Loki does not have": 3,
