@@ -10,7 +10,7 @@ const templateExpressionParsersVLAnswers = "testdata/template_expression_parsers
 // the template's output as Loki's parsers do: a nested member, an array index, an object, an array, a null, a number,
 // an escaped string, a missing path, a name a stream label holds, a line that is not JSON; listed logfmt keys under
 // their names, a missing key, --keep-empty, and --strict over well formed and malformed lines, in log queries with
-// each limit, direction and encoding and in range aggregations, VictoriaLogs v1.49.0 and v1.54.0, against Loki's
+// each limit, direction and encoding and in range aggregations, VictoriaLogs v1.49.0 and v1.56.0, against Loki's
 // engine over the same lines.
 //
 // conformance: semantics/template-function-parsers-and-unwrap, loki_api_v1_query_range, loki_api_v1_query

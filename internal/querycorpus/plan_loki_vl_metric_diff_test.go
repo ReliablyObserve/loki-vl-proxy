@@ -1189,6 +1189,9 @@ func TestPlanMatchesLokiOnMetricQueries(t *testing.T) {
 			}
 		}
 		if len(stale) > 0 {
+			if len(stale) > 1 {
+				t.Logf("every stale answer (LVP_METRIC_DIFF_RERECORD takes the queries after the last \" of \"):\n%s", strings.Join(stale, "\n"))
+			}
 			t.Fatalf("%d recorded answers are stale (first: %s): record them again with LVP_RUN_ORACLES=1", len(stale), stale[0])
 		}
 		for id, classes := range differs {

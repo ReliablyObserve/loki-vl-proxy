@@ -79,7 +79,7 @@ var storedSpellingLogQueries = func() []string {
 
 // TestStoredSpellingFilterMatchesLoki: a filter on the underscore name of a stored dotted field with no
 // -field-mapping pair answers what Loki answers for its label of that name (recorded with the engine and pipeline
-// oracles), through the HTTP route over the fake VictoriaLogs every run and over VictoriaLogs v1.49.0 and v1.54.0
+// oracles), through the HTTP route over the fake VictoriaLogs every run and over VictoriaLogs v1.49.0 and v1.56.0
 // with LVP_RUN_ORACLES=1. The proxy has learned nothing about the fields.
 //
 // conformance: semantics/underscore-label-filter-on-stored-dotted-field
@@ -159,14 +159,14 @@ func TestStoredSpellingFilterMatchesLoki(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		p.storeBackendVersion("v1.54.0", "v1.54.0")
+		p.storeBackendVersion("v1.56.0", "v1.56.0")
 		t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
 		check(t, p)
 	})
 	if os.Getenv("LVP_RUN_ORACLES") != "1" {
 		return
 	}
-	for _, version := range []struct{ name, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.54.0", ""}} {
+	for _, version := range []struct{ name, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.56.0", ""}} {
 		t.Run(version.name, func(t *testing.T) {
 			backend, err := oraclerun.StartVLServe(filepath.Join("..", "..", "test", "oracle", "vl"), version.modfile, []oraclerun.ServeDataSet{store})
 			if err != nil {
@@ -344,7 +344,7 @@ func TestStoredSpellingFoundVerdictReusedMatchesLoki(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		p.storeBackendVersion("v1.54.0", "v1.54.0")
+		p.storeBackendVersion("v1.56.0", "v1.56.0")
 		p.labelTranslator = NewLabelTranslator(LabelStyleUnderscores, nil)
 		t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
 		requests := set.Requests[2:]

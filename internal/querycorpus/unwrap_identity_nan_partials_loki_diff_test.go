@@ -15,7 +15,7 @@ import (
 
 // The Loki differential of a parser's series identity over series whose value is NaN without a line of nan: lines
 // of an infinity of each sign (their sum and mean are NaN), and a value with an infinity (their deviation is NaN).
-// Real Loki (the engine oracle, test/oracle/loki) and real VictoriaLogs (the serve oracle, test/oracle/vl, v1.54.0
+// Real Loki (the engine oracle, test/oracle/loki) and real VictoriaLogs (the serve oracle, test/oracle/vl, v1.56.0
 // and v1.49.0) over the same data, through the proxy's real query_range handler.
 //
 //   - Data: nanv, a request id on every line every ten seconds plus such series now and then (and a line of nan); nan1

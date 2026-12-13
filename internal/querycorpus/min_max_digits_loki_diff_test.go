@@ -13,7 +13,7 @@ import (
 )
 
 // The Loki differential of the last digits of min, max, first and last over time of an unwrapped label: real Loki
-// (the engine oracle) and real VictoriaLogs (the serve oracle, v1.54.0 and v1.49.0) over the same data, through the
+// (the engine oracle) and real VictoriaLogs (the serve oracle, v1.56.0 and v1.49.0) over the same data, through the
 // proxy's real handlers, as the metric differential runs them (plan_loki_vl_metric_diff_test.go).
 //
 // VictoriaLogs' math parse of a value of 17 significant digits can land one ulp off (0.42857142857142855 reads as

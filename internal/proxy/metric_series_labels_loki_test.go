@@ -24,7 +24,7 @@ const labelFormatSeriesVLAnswers = "testdata/label_format_series_vl_answers.json
 // Loki: a literal, a field reference, a rename (the target replaces the source), an empty value (no label), the label
 // dropped or kept again, under the aggregations that keep every label (none, without, topk, sort) and as the operand of
 // a binary operation, whose join then finds the pairs Loki finds (B1f, B1p). Range and instant, VictoriaLogs v1.49.0
-// and v1.54.0, against Loki's engine over the same lines.
+// and v1.56.0, against Loki's engine over the same lines.
 //
 // conformance: semantics/label-format-label-missing-from-metric-series, loki_api_v1_query_range, loki_api_v1_query
 func TestLabelFormatSeriesLabelsMatchLoki(t *testing.T) {
@@ -63,7 +63,7 @@ const labelReplaceAggregationVLAnswers = "testdata/label_replace_aggregation_vl_
 // makes two series one, nested aggregations and label_replace calls, and Loki's 400 for a regexp that does not
 // compile. The other wrappers of a metric over a template that calls a function: Loki's parse error for quantile and
 // count_values, absent_over_time, stddev and a label_replace at the root. Range and instant, VictoriaLogs v1.49.0 and
-// v1.54.0, against Loki's engine over the same lines.
+// v1.56.0, against Loki's engine over the same lines.
 //
 // conformance: semantics/label-replace-aggregation-over-transform, semantics/template-function-parsers-and-unwrap, loki_api_v1_query_range, loki_api_v1_query
 func TestAggregationOverLabelReplaceMatchesLoki(t *testing.T) {

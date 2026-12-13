@@ -86,7 +86,7 @@ func logfmtFilterTestCases(lines []string) []oraclerun.ProcessCase {
 }
 
 // TestLogfmtFilterClassGuardsMatchRecordedLoki holds the logfmt filter class's dirty-row guards to Loki: over
-// VictoriaLogs v1.49 and v1.54 (test/oracle/vl serve), every line of the table that the class calls clean has, under
+// VictoriaLogs v1.49 and v1.56 (test/oracle/vl serve), every line of the table that the class calls clean has, under
 // each filter of the class, the keep and the value Loki's `| logfmt | K<filter>` gives it (recorded with the pipeline
 // oracle). It also logs, per guard, the lines on which only that guard stands between the unpack and a different
 // answer.
@@ -134,7 +134,7 @@ func TestLogfmtFilterClassGuardsMatchRecordedLoki(t *testing.T) {
 	for i, line := range lines {
 		store.Rows = append(store.Rows, oraclerun.ServeRow{TS: at.UnixNano(), Stream: [][2]string{{"app", fmt.Sprintf("p%d", i)}}, Fields: [][2]string{{"_msg", line}}})
 	}
-	for _, version := range []struct{ name, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.54.0", ""}} {
+	for _, version := range []struct{ name, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.56.0", ""}} {
 		t.Run(version.name, func(t *testing.T) {
 			var backend *oraclerun.VLServer
 			if live {

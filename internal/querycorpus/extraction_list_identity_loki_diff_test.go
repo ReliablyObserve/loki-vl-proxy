@@ -15,7 +15,7 @@ import (
 
 // The Loki differential of the series a range function reads after a parser that names the keys it extracts
 // (`| logfmt amount, route`, `| json amount`): real Loki (the engine oracle, test/oracle/loki) and real VictoriaLogs
-// (the serve oracle, test/oracle/vl, v1.54.0 and v1.49.0) over the same data, through the proxy's real query and
+// (the serve oracle, test/oracle/vl, v1.56.0 and v1.49.0) over the same data, through the proxy's real query and
 // query_range handlers, as the metric differential runs them (plan_loki_vl_metric_diff_test.go).
 //
 // A Loki series after an extraction list is the stream plus the labels the list extracts that the line holds (an
@@ -222,6 +222,11 @@ var extractionListKnown = func() map[string]map[string]string {
 	return known
 }()
 
+// extractionListKnownVaries are the cases whose listed kinds are one recording's: which failing line VictoriaLogs
+// hands the proxy first, and which one Loki names, varies from one recording to the next (the v1.56.0 recording
+// named Loki's line at step=range, the v1.49.0 one did not), so a listed run of such a case may also match Loki.
+var extractionListKnownVaries = map[string]bool{"semantics/unwrap-conversion-error-names-another-line": true}
+
 // extractionListKnownRuns are the differences of extractionListKnown, with the registry case of each:
 //   - semantics/unwrap-extraction-list-series-identity: what the extraction list's identity does not reach yet: count
 //     over the series (first and last under a count too), quantile, rate and rate_counter under an aggregation, a
@@ -381,7 +386,7 @@ func TestExtractionListIdentityMatchLoki(t *testing.T) {
 							t.Logf("EMIT %s", b)
 						}
 					}
-				case len(d.classes) == 0 && known != "":
+				case len(d.classes) == 0 && known != "" && !extractionListKnownVaries[known]:
 					t.Errorf("%s %s %s matches Loki: remove it from extractionListKnown (%s)", prof.name, mr.kind, mq.q, known)
 				case len(d.classes) == 0:
 					table[key].match++

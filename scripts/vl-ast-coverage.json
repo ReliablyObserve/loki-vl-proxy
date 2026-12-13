@@ -1,5 +1,5 @@
 {
-  "_comment": "VictoriaLogs LogsQL constructs internal/logsql covers, and the source files of lib/logstorage that are not user-facing constructs. The VictoriaLogs parse oracle (scripts/ci/vl_oracle.sh) lists the pipes, stats functions and filters of every VictoriaLogs version of the compatibility matrix from its pinned source; one that is in neither list fails the PR quality gate. Add the AST node, its String() and tests, then add it here.",
+  "_comment": "VictoriaLogs LogsQL constructs internal/logsql covers, and the source files of lib/logstorage that are not user-facing constructs. The VictoriaLogs parse oracle (internal/querycorpus TestVLOracle) lists the pipes, stats functions and filters of every VictoriaLogs version of the compatibility matrix from its pinned source; one that is in neither list fails the PR quality gate. Add the AST node, its String() and tests, then add it here. filters/no_match is the existing typed NotExpr{Wildcard{}} (NOT *, upstream !*), the always-false Boolean filter.",
   "pipes": [
     "coalesce",
     "collapse_nums",
@@ -100,6 +100,7 @@
     "json_array_contains_any",
     "le_field",
     "len_range",
+    "no_match",
     "not",
     "or",
     "pattern_match",

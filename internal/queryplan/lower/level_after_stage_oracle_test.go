@@ -24,7 +24,7 @@ import (
 // The oracle of a filter on detected_level after a stage: for each query, the entries Loki's pipeline keeps (the
 // Loki oracle, process, over every fixture entry with the level Loki attaches at ingest as structured metadata) and
 // the entries VictoriaLogs returns for the lowering's text and for the string translator's (the VictoriaLogs oracle,
-// store, on v1.49.0 and v1.54.0, over the same entries as an ingestion route stores them: no detected_level field of
+// store, on v1.49.0 and v1.56.0, over the same entries as an ingestion route stores them: no detected_level field of
 // their own). A metric query compares the counts per detected_level. LVP_RUN_ORACLES=1 records the answers again.
 
 // levelFixture is one entry: its stream labels besides app, its structured metadata, its line, and the level Loki
@@ -180,7 +180,7 @@ func levelAfterStageSentTexts(t testing.TB, q, version string) (plan, legacy str
 }
 
 // A filter on detected_level after a stage keeps the entries Loki keeps, and a metric over it counts them per level
-// as Loki does, on v1.49.0 and v1.54.0: Loki attaches the level at ingest, so the filter reads it behind a parser, a
+// as Loki does, on v1.49.0 and v1.56.0: Loki attaches the level at ingest, so the filter reads it behind a parser, a
 // formatting stage or a drop of other labels, and compares "" once a drop or a keep removed it. The comparison is of
 // the rows; the response's labels are not measured here.
 //
@@ -213,7 +213,7 @@ func TestLevelFilterAfterStageMatchesLoki(t *testing.T) {
 		if a.Q != q {
 			t.Fatalf("answer %d is for %s, not %s: record them again", i, a.Q, q)
 		}
-		for _, v := range []string{"v1.49.0", "v1.54.0"} {
+		for _, v := range []string{"v1.49.0", "v1.56.0"} {
 			got := a.VL[v]
 			plan, legacy, delegated := levelAfterStageSentTexts(t, q, v)
 			if delegated {
@@ -295,7 +295,7 @@ func recordLevelAfterStageAnswers(t *testing.T) {
 		row.Fields = append(row.Fields, [2]string{"_msg", f.Line})
 		rows = append(rows, row)
 	}
-	for _, v := range []string{"v1.49.0", "v1.54.0"} {
+	for _, v := range []string{"v1.49.0", "v1.56.0"} {
 		modfile := ""
 		if v == "v1.49.0" {
 			modfile = "go.v1.49.0.mod"

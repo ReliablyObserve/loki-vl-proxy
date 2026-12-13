@@ -108,6 +108,8 @@ func TestVLRefusal_UnknownReleaseAndNonRefusals(t *testing.T) {
 		{422, "the limit 1 pipe isn't allowed in range queries, since it cannot be applied individually for each step; step=1", true},
 		{400, "the `extra_filters` arg length cannot exceed -search.maxQueryLen=16384 bytes; the current length is 16406 bytes", true},
 		{422, "cannot execute query [x]: cannot calculate [stats], since it requires more than 100MB of memory", false},
+		{422, "cannot execute query [x]: cannot calculate [stats]: not enough memory: the running queries may use up to 100MB together; possible solutions: retry the query later", false},
+		{400, "cannot execute query [x]: cannot load rows for [x]: not enough memory: the running queries may use up to 100MB together", false},
 		{400, "the query matches too many logs (1000000+); add more specific filters to the query", false},
 		{500, "cannot parse `query` arg: x", false},
 		{400, "backend says no", false},

@@ -84,7 +84,7 @@ func numericProjectionFixture(*queryplan.Plan) metricFixture {
 	return f
 }
 
-// The range answers of a projected counting read are Loki's, on VictoriaLogs v1.49 and v1.54: on the lines the whole
+// The range answers of a projected counting read are Loki's, on VictoriaLogs v1.49 and v1.56: on the lines the whole
 // unpack read alike, and on those the projection changes, which move to Loki's answer (a key over a stream label of
 // its name, empty or not, and a _time key). The instant requests read rows and keep main's difference for those two lines
 // (they are recorded, not compared). The answers are recorded (LVP_RUN_ORACLES=1 records them).

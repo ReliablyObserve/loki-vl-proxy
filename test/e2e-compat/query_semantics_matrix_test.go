@@ -3,6 +3,7 @@
 package e2e_compat
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/binary"
 	"encoding/json"
@@ -20,6 +21,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/cache"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/proxy"
 	"github.com/ReliablyObserve/Loki-VL-proxy/test/casefixtures"
 	"github.com/ReliablyObserve/Loki-VL-proxy/test/metricparity"
 )
@@ -127,11 +131,13 @@ type querySemanticsDepthPath struct {
 }
 
 type querySemanticsCase struct {
-	ID                  string            `json:"id"`
-	Family              string            `json:"family"`
-	Endpoint            string            `json:"endpoint"`
-	Query               string            `json:"query"`
-	Step                string            `json:"step"`
+	ID                  string `json:"id"`
+	Family              string `json:"family"`
+	Endpoint            string `json:"endpoint"`
+	Query               string `json:"query"`
+	Step                string `json:"step"`
+	Window              string `json:"window,omitempty"`
+	evaluationGrid      time.Duration
 	Expectation         string            `json:"expectation"`
 	ExpectResultType    string            `json:"expect_result_type"`
 	Compare             string            `json:"compare"`
@@ -289,7 +295,39 @@ func loadQuerySemanticsMatrix(t testing.TB) querySemanticsMatrix {
 	if err := validateQuerySemanticsMatrix(matrix); err != nil {
 		t.Fatal(err)
 	}
+	if err := alignQuerySemanticsUnwrapControls(&matrix); err != nil {
+		t.Fatal(err)
+	}
 	return matrix
+}
+
+const unwrapSingleInvalidLinePrefix = "unwrap_single_invalid_line_"
+
+// The linked instant and range controls read the same row at the same end. Derive their shared grid from their
+// largest declared step, as the original differential does; no other matrix case changes its evaluation time.
+func alignQuerySemanticsUnwrapControls(matrix *querySemanticsMatrix) error {
+	var grid time.Duration
+	for _, tc := range matrix.Cases {
+		if !strings.HasPrefix(tc.ID, unwrapSingleInvalidLinePrefix) || tc.Step == "" {
+			continue
+		}
+		step, err := time.ParseDuration(tc.Step + "s")
+		if err != nil || step <= 0 {
+			return fmt.Errorf("invalid unwrap-control step %q", tc.Step)
+		}
+		if step > grid {
+			grid = step
+		}
+	}
+	for i := range matrix.Cases {
+		if strings.HasPrefix(matrix.Cases[i].ID, unwrapSingleInvalidLinePrefix) {
+			if grid == 0 {
+				return fmt.Errorf("unwrap controls have no range step")
+			}
+			matrix.Cases[i].evaluationGrid = grid
+		}
+	}
+	return nil
 }
 
 func querySemanticsCaseQuery(t testing.TB, id string) string {
@@ -331,6 +369,12 @@ func validateQuerySemanticsMatrix(matrix querySemanticsMatrix) error {
 		case "success", "client_error", "server_error":
 		default:
 			return fmt.Errorf("unsupported query semantics expectation %q in case %q", tc.Expectation, tc.ID)
+		}
+		if tc.Window != "" {
+			window, err := time.ParseDuration(tc.Window)
+			if tc.Endpoint != "query_range" || err != nil || window <= 0 {
+				return fmt.Errorf("case %q needs a positive query_range window", tc.ID)
+			}
 		}
 		if len(tc.ExpectedErrorLabels) > 0 && tc.Compare != "pipeline_error" {
 			return fmt.Errorf("expected error labels in %q require a pipeline error", tc.ID)
@@ -425,10 +469,16 @@ func loadQuerySemanticsOperations(t *testing.T) querySemanticsOperations {
 }
 
 func querySemanticsParams(tc querySemanticsCase, evaluation time.Time) url.Values {
+	evaluation = querySemanticsEvaluation(tc, evaluation)
 	params := url.Values{}
 	params.Set("query", tc.Query)
 	if tc.Endpoint == "query_range" || tc.Endpoint == "detected_fields" {
-		params.Set("start", fmt.Sprintf("%d", evaluation.Add(-10*time.Minute).UnixNano()))
+		window := 10 * time.Minute
+		if tc.Window != "" {
+			// The manifest validator checks the optional request window before any row runs.
+			window, _ = time.ParseDuration(tc.Window)
+		}
+		params.Set("start", fmt.Sprintf("%d", evaluation.Add(-window).UnixNano()))
 		params.Set("end", fmt.Sprintf("%d", evaluation.UnixNano()))
 		if tc.Endpoint == "detected_fields" {
 			params.Set("line_limit", strconv.Itoa(tc.LineLimit))
@@ -442,6 +492,13 @@ func querySemanticsParams(tc querySemanticsCase, evaluation time.Time) url.Value
 		params.Set("time", fmt.Sprintf("%d", evaluation.UnixNano()))
 	}
 	return params
+}
+
+func querySemanticsEvaluation(tc querySemanticsCase, evaluation time.Time) time.Time {
+	if tc.evaluationGrid == 0 {
+		return evaluation
+	}
+	return time.Unix(0, evaluation.UnixNano()/int64(tc.evaluationGrid)*int64(tc.evaluationGrid))
 }
 
 func querySemanticsGET(t *testing.T, baseURL, endpoint string, params url.Values, tenant string) (int, string, map[string]interface{}) {
@@ -673,6 +730,10 @@ func TestQuerySemanticsMatrixContractValidation(t *testing.T) {
 		{"line_comparison_on_metrics", func(c *querySemanticsCase) { c.Compare = "line_count" }},
 		{"log_entry_comparison_on_metrics", func(c *querySemanticsCase) { c.Compare = "log_entries" }},
 		{"missing_metric_step", func(c *querySemanticsCase) { c.Step = "" }},
+		{"invalid_window", func(c *querySemanticsCase) { c.Window = "later" }},
+		{"zero_window", func(c *querySemanticsCase) { c.Window = "0s" }},
+		{"negative_window", func(c *querySemanticsCase) { c.Window = "-1h" }},
+		{"window_on_instant", func(c *querySemanticsCase) { c.Window = "1h"; c.Endpoint = "query" }},
 		{"comparison_on_error", func(c *querySemanticsCase) { c.Expectation = "client_error" }},
 		{"availability_without_owner", func(c *querySemanticsCase) { c.Compare = "any_non_empty" }},
 		{"deviation_on_strict_contract", func(c *querySemanticsCase) { c.KnownDeviation = "parsed-identity/dynamic-key-parsers" }},
@@ -833,6 +894,19 @@ func TestQuerySemanticsMatrixRequestAxis(t *testing.T) {
 				t.Fatalf("wrong shared instant coordinate: %v", params)
 			}
 		})
+	}
+	params := querySemanticsParams(querySemanticsCase{Endpoint: "query_range", Window: "1h", Step: "900"}, evaluation)
+	if params.Get("start") != strconv.FormatInt(evaluation.Add(-time.Hour).UnixNano(), 10) || params.Get("end") != strconv.FormatInt(evaluation.UnixNano(), 10) || params.Get("step") != "900" {
+		t.Fatalf("wrong explicit window coordinates: %v", params)
+	}
+	for _, tc := range loadQuerySemanticsMatrix(t).Cases {
+		if !strings.HasPrefix(tc.ID, unwrapSingleInvalidLinePrefix) {
+			continue
+		}
+		params := querySemanticsParams(tc, evaluation)
+		if key := map[string]string{"query": "time", "query_range": "end"}[tc.Endpoint]; params.Get(key) != "1699999200000000000" {
+			t.Fatalf("wrong shared largest-step grid for %s: %v", tc.ID, params)
+		}
 	}
 }
 
@@ -1043,11 +1117,10 @@ func TestQuerySemanticsMatrixCoversParserMetricDepths(t *testing.T) {
 			if !strings.Contains(tc.Query, "| "+path.Parser) {
 				t.Errorf("depth path %q case %q does not exercise the declared %s parser", path.ID, caseID, path.Parser)
 			}
-			if path.Depth >= 2 && (tc.ExpectResultType != "matrix" || !matrixRangeWindowRE.MatchString(tc.Query)) {
-				t.Errorf("depth %d path %q case %q must exercise a range metric", path.Depth, path.ID, caseID)
-			}
-			if path.Depth == 3 && !strings.Contains(tc.Query, "sum by (") {
-				t.Errorf("depth 3 path %q case %q must exercise an outer aggregation", path.ID, caseID)
+			if path.Depth >= 2 {
+				if err := querySemanticsMetricDepth(tc, path.Depth); err != nil {
+					t.Errorf("depth %d path %q case %q: %v", path.Depth, path.ID, caseID, err)
+				}
 			}
 		}
 	}
@@ -1061,6 +1134,233 @@ func TestQuerySemanticsMatrixCoversParserMetricDepths(t *testing.T) {
 }
 
 var matrixRangeWindowRE = regexp.MustCompile(`\[[0-9]+(ms|s|m|h|d|w|y)\]`)
+
+func querySemanticsMetricDepth(tc querySemanticsCase, depth int) error {
+	if depth < 2 || depth > 3 {
+		return fmt.Errorf("unsupported metric depth %d", depth)
+	}
+	metric := tc.Expectation == "success" && tc.ExpectResultType == "matrix"
+	strictError := tc.Expectation == "client_error" && tc.Compare == "pipeline_error" && tc.KnownDeviation == "" && tc.ExpectResultType == ""
+	if !metric && !strictError || !matrixRangeWindowRE.MatchString(tc.Query) {
+		return fmt.Errorf("must exercise a range metric with a complete result or pipeline error")
+	}
+	expr, err := logql.Parse(tc.Query)
+	if err != nil {
+		return fmt.Errorf("invalid metric: %w", err)
+	}
+	if depth == 3 {
+		if _, ok := expr.(*logql.VectorAggregation); !ok {
+			return fmt.Errorf("must exercise a typed outer aggregation")
+		}
+	}
+	return nil
+}
+
+// conformance: semantics/unwrap-conversion-error-names-another-line
+func TestQuerySemanticsMatrixMetricDepthContract(t *testing.T) {
+	control := querySemanticsCase{Query: `max(max_over_time({app="control"} | logfmt | unwrap amount [5m]))`, Expectation: "client_error", Compare: "pipeline_error"}
+	if err := querySemanticsMetricDepth(control, 3); err != nil {
+		t.Fatal(err)
+	}
+	for _, edit := range []func(*querySemanticsCase){
+		func(c *querySemanticsCase) { c.Query = `max_over_time({app="control"} | json | unwrap v [1m])` },
+		func(c *querySemanticsCase) { c.Query = `{app="control"} | json` },
+		func(c *querySemanticsCase) { c.Query = `max(` },
+		func(c *querySemanticsCase) { c.Compare = "" },
+		func(c *querySemanticsCase) { c.Expectation = "server_error" },
+		func(c *querySemanticsCase) { c.ExpectResultType = "streams" },
+		func(c *querySemanticsCase) { c.KnownDeviation = "semantics/unwrap-conversion-error-names-another-line" },
+	} {
+		candidate := control
+		edit(&candidate)
+		if err := querySemanticsMetricDepth(candidate, 3); err == nil {
+			t.Errorf("invalid metric depth contract accepted: %+v", candidate)
+		}
+	}
+	for _, depth := range []int{0, 1, 4} {
+		if err := querySemanticsMetricDepth(control, depth); err == nil {
+			t.Errorf("unsupported metric depth %d accepted", depth)
+		}
+	}
+}
+
+// querySemanticsPipelineError is the matrix's complete error comparison, shared by the full and focused runs.
+func querySemanticsPipelineError(tc querySemanticsCase, proxyBody, lokiBody string) error {
+	got, want := strings.TrimSpace(proxyBody), strings.TrimSpace(lokiBody)
+	if !strings.HasPrefix(want, "pipeline error:") || got != want {
+		return fmt.Errorf("pipeline error %q, Loki %q", got, want)
+	}
+	for name, value := range tc.ExpectedErrorLabels {
+		if !strings.Contains(want, name+"="+strconv.Quote(value)) {
+			return fmt.Errorf("Loki error missing %s=%q: %s", name, value, want)
+		}
+	}
+	return nil
+}
+
+// conformance: semantics/unwrap-conversion-error-names-another-line
+func TestQuerySemanticsMatrixPipelineErrorContract(t *testing.T) {
+	c := querySemanticsCase{ExpectedErrorLabels: map[string]string{"id": "only-invalid"}}
+	const body = `pipeline error: id="only-invalid" v="abc"`
+	if err := querySemanticsPipelineError(c, body, body); err != nil {
+		t.Fatal(err)
+	}
+	for _, bodies := range [][2]string{
+		{strings.ReplaceAll(body, "only-invalid", "another-line"), body},
+		{strings.ReplaceAll(body, "abc", "different-detail"), body},
+		{`pipeline error: v="abc"`, `pipeline error: v="abc"`},
+		{`not a pipeline error`, `not a pipeline error`},
+	} {
+		if err := querySemanticsPipelineError(c, bodies[0], bodies[1]); err == nil {
+			t.Errorf("inexact pipeline error accepted: %q / %q", bodies[0], bodies[1])
+		}
+	}
+}
+
+// runQuerySemanticsStrictCase serves one typed row without the general fixture setup. Callers seed their isolated
+// app/run-id once; both focused controls and the full matrix use the same complete-answer comparisons below.
+func runQuerySemanticsStrictCase(t *testing.T, proxyBaseURL string, tc querySemanticsCase, evaluation time.Time, tenant string) {
+	t.Helper()
+	params := querySemanticsParams(tc, evaluation)
+	query, err := scopeQuerySemanticsQuery(tc.Query, tenant)
+	if err != nil {
+		t.Fatal(err)
+	}
+	params.Set("query", query)
+	proxyStatus, proxyBody, proxyResp := querySemanticsGET(t, proxyBaseURL, tc.Endpoint, params, tenant)
+	lokiStatus, lokiBody, lokiResp := querySemanticsGET(t, lokiURL, tc.Endpoint, params, tenant)
+	querySemanticsStrictAnswers(t, tc, proxyStatus, lokiStatus, proxyBody, lokiBody, proxyResp, lokiResp)
+}
+
+func querySemanticsStrictAnswers(t *testing.T, tc querySemanticsCase, proxyStatus, lokiStatus int, proxyBody, lokiBody string, proxyResp, lokiResp map[string]interface{}) {
+	t.Helper()
+	if tc.KnownDeviation != "" {
+		t.Fatal("focused strict comparison cannot accept a known deviation")
+	}
+	switch {
+	case tc.Expectation == "client_error" && tc.Compare == "pipeline_error":
+		if proxyStatus < 400 || proxyStatus >= 500 || lokiStatus < 400 || lokiStatus >= 500 || proxyStatus != lokiStatus {
+			t.Fatalf("expected matching 4xx from both backends, proxy=%d Loki=%d proxyBody=%s lokiBody=%s", proxyStatus, lokiStatus, proxyBody, lokiBody)
+		}
+		if err := querySemanticsPipelineError(tc, proxyBody, lokiBody); err != nil {
+			t.Fatal(err)
+		}
+		if got, want := querySemanticsStatusString(proxyResp), querySemanticsStatusString(lokiResp); got != "" && want != "" && got != want {
+			t.Fatalf("payload status %q, Loki %q", got, want)
+		}
+		if got, want := querySemanticsErrorType(proxyResp), querySemanticsErrorType(lokiResp); got != "" && want != "" && got != want {
+			t.Fatalf("errorType %q, Loki %q", got, want)
+		}
+		t.Logf("matrix_case id=%s status=%d complete_error=%q", tc.ID, proxyStatus, strings.TrimSpace(proxyBody))
+	case tc.Expectation == "success" && tc.Compare == "log_entries":
+		if proxyStatus != http.StatusOK || lokiStatus != http.StatusOK || !checkStatus(proxyResp) || !checkStatus(lokiResp) {
+			t.Fatalf("expected successful log answers, proxy=%d %s Loki=%d %s", proxyStatus, proxyBody, lokiStatus, lokiBody)
+		}
+		proxyType, lokiType := extractMap(proxyResp, "data")["resultType"], extractMap(lokiResp, "data")["resultType"]
+		if proxyType != lokiType || tc.ExpectResultType != "" && proxyType != tc.ExpectResultType {
+			t.Fatalf("resultType proxy=%v Loki=%v expected=%s", proxyType, lokiType, tc.ExpectResultType)
+		}
+		querySemanticsCompareLogEntries(t, tc, proxyBody, lokiBody)
+	default:
+		t.Fatalf("unsupported strict comparison for %s: %s/%s", tc.ID, tc.Expectation, tc.Compare)
+	}
+}
+
+func querySemanticsCompareLogEntries(t *testing.T, tc querySemanticsCase, proxyBody, lokiBody string) {
+	t.Helper()
+	proxyEntries, err := querySemanticsLogEntries(proxyBody)
+	if err != nil {
+		t.Fatalf("proxy log entries: %v", err)
+	}
+	lokiEntries, err := querySemanticsLogEntries(lokiBody)
+	if err != nil {
+		t.Fatalf("Loki log entries: %v", err)
+	}
+	if tc.RequireNonEmpty && (len(proxyEntries) == 0 || len(lokiEntries) == 0) {
+		t.Fatalf("expected non-empty log entries for %s, proxy=%d Loki=%d", tc.ID, len(proxyEntries), len(lokiEntries))
+	}
+	if !querySemanticsSameLogEntries(proxyEntries, lokiEntries) {
+		t.Fatalf("log-entry mismatch for %s: proxy=%v Loki=%v", tc.ID, proxyEntries, lokiEntries)
+	}
+}
+
+func pushQuerySemanticsUnwrapSingleInvalidLine(t *testing.T, evaluation time.Time, tenant string) time.Time {
+	t.Helper()
+	found := false
+	for _, tc := range loadQuerySemanticsMatrix(t).Cases {
+		if tc.ID == "unwrap_single_invalid_line_instant" {
+			evaluation = querySemanticsEvaluation(tc, evaluation)
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatal("single-invalid-line fixture has no typed instant control")
+	}
+	pushStreamForTenant(t, evaluation.Add(-15*time.Second), streamDef{
+		Labels: map[string]string{"app": "matrix-unwrap-single-error", "service_name": "matrix-unwrap-single-error", "query_semantics_run_id": tenant},
+		Lines:  []string{`amount=abc id=only-invalid`}, StructuredMetadata: map[string]string{"detected_level": "error"},
+	}, tenant)
+	return evaluation
+}
+
+// One invalid candidate holds the complete error series to Loki. This control does not close the open difference
+// in which of several invalid lines is named by an error.
+//
+// conformance: semantics/unwrap-conversion-error-names-another-line, loki_api_v1_query, loki_api_v1_query_range
+func TestQuerySemanticsMatrixUnwrapSingleInvalidLine(t *testing.T) {
+	runQuerySemanticsUnwrapSingleInvalidLine(t)
+}
+
+// conformance: semantics/unwrap-conversion-error-names-another-line
+func TestVLCapability_UnwrapSingleInvalidLine(t *testing.T) {
+	runQuerySemanticsUnwrapSingleInvalidLine(t)
+}
+
+func waitQuerySemanticsUnwrapSingleInvalidLine(t *testing.T, evaluation time.Time, tenant string) {
+	t.Helper()
+	selector := fmt.Sprintf(`{app="matrix-unwrap-single-error",query_semantics_run_id=%q}`, tenant)
+	waitForFixtureRawRowsOnBothBackends(t, fmt.Sprintf(`app:="matrix-unwrap-single-error" query_semantics_run_id:=%q`, tenant), selector, evaluation.Add(-5*time.Minute), evaluation, 1, tenant)
+}
+
+func runQuerySemanticsUnwrapSingleInvalidLine(t *testing.T) {
+	t.Helper()
+	waitForReady(t, lokiURL+"/ready", 30*time.Second)
+	tenant := isolatedNumericTenantID(t)
+	// This native-label fixture must not inherit the external proxy's OTel field mappings or cached state.
+	// Reuse the live backend while serving the current branch's handlers in the existing in-process pattern.
+	p, err := proxy.New(proxy.Config{
+		BackendURL: vlURL, Cache: cache.NewDisabled(), LogLevel: "error",
+		LabelStyle: proxy.LabelStylePassthrough, MetadataFieldMode: proxy.MetadataFieldModeNative, EmitStructuredMetadata: true,
+		TenantMap: map[string]proxy.TenantMapping{tenant: {AccountID: tenant, ProjectID: "0"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := p.ValidateBackendVersionCompatibility(ctx); err != nil {
+		t.Fatalf("backend startup validation: %v", err)
+	}
+	mux := http.NewServeMux()
+	p.RegisterProxyRoutes(mux)
+	server := httptest.NewServer(mux)
+	t.Cleanup(server.Close)
+	waitForReady(t, server.URL+"/ready", 10*time.Second)
+	evaluation := pushQuerySemanticsUnwrapSingleInvalidLine(t, time.Now().Add(-time.Minute), tenant)
+	waitQuerySemanticsUnwrapSingleInvalidLine(t, evaluation, tenant)
+	count := 0
+	for _, tc := range loadQuerySemanticsMatrix(t).Cases {
+		if strings.HasPrefix(tc.ID, unwrapSingleInvalidLinePrefix) {
+			count++
+			t.Run(tc.ID, func(t *testing.T) { runQuerySemanticsStrictCase(t, server.URL, tc, evaluation, tenant) })
+		}
+	}
+	if count != 4 {
+		t.Fatalf("found %d single-invalid-line controls, want instant and three range grids", count)
+	}
+}
 
 // conformance: loki_api_v1_query, loki_api_v1_query_range, loki_api_v1_detected_fields, range_function-count-over-time, range_function-rate, parser-json, parser-logfmt, parser-pattern, parser-regexp
 func TestQuerySemanticsMatrix(t *testing.T) {
@@ -1151,6 +1451,7 @@ func TestQuerySemanticsMatrix(t *testing.T) {
 	// Raw-complement queries retain their recorded one-minute window. Seed
 	// once inside that window, not at the older general fixture anchor.
 	evaluation := ingestionAnchor.Add(2 * time.Minute).Truncate(time.Minute)
+	unwrapEvaluation := pushQuerySemanticsUnwrapSingleInvalidLine(t, evaluation, tenant)
 	for _, witness := range casefixtures.OrderedMixedParserRawComplement() {
 		labels := witness.Stream.Labels
 		labels["query_semantics_run_id"] = tenant
@@ -1159,6 +1460,7 @@ func TestQuerySemanticsMatrix(t *testing.T) {
 		}, tenant)
 	}
 	forceVLFlush(t)
+	waitQuerySemanticsUnwrapSingleInvalidLine(t, unwrapEvaluation, tenant)
 	waitForLokiMetricDataSelectorForTenant(t, `{app="api-gateway"}`, tenant)
 	waitForLokiMetricDataSelectorForTenant(t, fmt.Sprintf(`{app="matrix-restriction",query_semantics_run_id=%q}`, tenant), tenant)
 	waitForLokiMetricDataSelectorForTenant(t, fmt.Sprintf(`{app="matrix-restriction-json",query_semantics_run_id=%q}`, tenant), tenant)
@@ -1327,20 +1629,7 @@ func TestQuerySemanticsMatrix(t *testing.T) {
 						t.Fatalf("%s: %v", tc.ID, err)
 					}
 				case "log_entries":
-					proxyEntries, err := querySemanticsLogEntries(proxyBody)
-					if err != nil {
-						t.Fatalf("proxy log entries for %s: %v", tc.ID, err)
-					}
-					lokiEntries, err := querySemanticsLogEntries(lokiBody)
-					if err != nil {
-						t.Fatalf("Loki log entries for %s: %v", tc.ID, err)
-					}
-					if tc.RequireNonEmpty && (len(proxyEntries) == 0 || len(lokiEntries) == 0) {
-						t.Fatalf("expected non-empty logs for %s", tc.ID)
-					}
-					if !querySemanticsSameLogEntries(proxyEntries, lokiEntries) {
-						t.Fatalf("log-entry mismatch for %s: proxy=%v Loki=%v", tc.ID, proxyEntries, lokiEntries)
-					}
+					querySemanticsCompareLogEntries(t, tc, proxyBody, lokiBody)
 				case "series_count":
 					proxyCount := querySemanticsResultCount(proxyResp)
 					lokiCount := querySemanticsResultCount(lokiResp)
@@ -1389,14 +1678,8 @@ func TestQuerySemanticsMatrix(t *testing.T) {
 					t.Fatalf("expected matching 4xx status for %s, proxy=%d loki=%d proxyBody=%s lokiBody=%s", tc.ID, proxyStatus, lokiStatus, proxyBody, lokiBody)
 				}
 				if tc.Compare == "pipeline_error" {
-					got, want := strings.TrimSpace(proxyBody), strings.TrimSpace(lokiBody)
-					if !strings.HasPrefix(want, "pipeline error:") || got != want {
-						t.Fatalf("pipeline error %q, Loki %q", got, want)
-					}
-					for name, value := range tc.ExpectedErrorLabels {
-						if !strings.Contains(want, name+"="+strconv.Quote(value)) {
-							t.Fatalf("Loki error missing %s=%q: %s", name, value, want)
-						}
+					if err := querySemanticsPipelineError(tc, proxyBody, lokiBody); err != nil {
+						t.Fatal(err)
 					}
 				}
 				proxyPayloadStatus := querySemanticsStatusString(proxyResp)

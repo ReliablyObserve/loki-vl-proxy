@@ -19,7 +19,7 @@ import (
 )
 
 // Label values answered by the stream proof (label_values_stream_proof.go)
-// equal, on VictoriaLogs v1.49.0 and v1.54.0, those of one stream_field_values
+// equal, on VictoriaLogs v1.49.0 and v1.56.0, those of one stream_field_values
 // call over the same window, for every name, selector and window below:
 //   - structured metadata that repeats a stream label's name on every row of a
 //     stream (field_values lists the metadata value and misses the label's),
@@ -82,7 +82,7 @@ func TestLabelValuesStreamProofOnVictoriaLogs(t *testing.T) {
 	names := []string{"env", "namespace", "cluster", "pod", "app", "k8s_cluster", "missing"}
 	selectors := []string{"", `{cluster="c1"}`, `{app="dup"}`, `{app="otel"}`, `{app=~"api|meta"}`}
 
-	for _, v := range []struct{ version, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.54.0", ""}} {
+	for _, v := range []struct{ version, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.56.0", ""}} {
 		t.Run(v.version, func(t *testing.T) {
 			srv, err := oraclerun.StartVLServe(filepath.Join("..", "..", "test", "oracle", "vl"), v.modfile, []oraclerun.ServeDataSet{t0, t1})
 			if err != nil {

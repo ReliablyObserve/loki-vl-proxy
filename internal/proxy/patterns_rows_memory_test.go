@@ -21,6 +21,12 @@ func vlSortMemoryRefusal(limit int) string {
 	return fmt.Sprintf("cannot execute query [service_name:=\"ingress\" | sort by (_time desc) limit %d]: cannot calculate [sort by (_time desc) limit %d], since it requires more than 1146MB of memory", limit, limit)
 }
 
+// vlSharedMemoryRefusal is the same refusal from VictoriaLogs v1.55.0 on, where the running queries share one memory
+// budget (lib/logstorage/memory_limiter.go queryMemoryLimitError).
+func vlSharedMemoryRefusal(limit int) string {
+	return fmt.Sprintf("cannot execute query [service_name:=\"ingress\" | sort by (_time desc) limit %d]: cannot calculate [sort by (_time desc) limit %d]: not enough memory: the running queries may use up to 1146MB together; possible solutions: retry the query later; if it fails even when it runs alone, then narrow down the time range or add filters, or increase -memory.allowedPercent or -memory.allowedBytes", limit, limit)
+}
+
 // patternRowsBackend answers the sampled pattern reads of /patterns: a read asking for more than allow rows is
 // refused for memory with status, others are answered with wide rows; every read's limit and query are recorded.
 type patternRowsBackend struct {
@@ -107,11 +113,20 @@ func patternRowsRequest(p *Proxy) *httptest.ResponseRecorder {
 // times and never below 1000 rows, each refusal counted. A refusal past that, and any other failure, is answered as
 // before.
 //
-// conformance: drilldown/patterns-rows-fields, loki_api_v1_patterns
+// conformance: drilldown/patterns-rows-fields, vl-shared-query-memory-budget, loki_api_v1_patterns
 func TestPatternRowsMemoryRefusalReadsFewerRows(t *testing.T) {
-	for _, status := range []int{http.StatusBadRequest, http.StatusBadGateway} {
-		t.Run(fmt.Sprintf("refused %d", status), func(t *testing.T) {
-			b := &patternRowsBackend{allow: 5000, status: status, refusal: vlSortMemoryRefusal}
+	for _, tc := range []struct {
+		name    string
+		status  int
+		refusal func(int) string
+	}{
+		{"refused 400", http.StatusBadRequest, vlSortMemoryRefusal},
+		{"refused 502", http.StatusBadGateway, vlSortMemoryRefusal},
+		{"refused 400 by the shared budget (v1.55.0)", http.StatusBadRequest, vlSharedMemoryRefusal},
+		{"refused 502 by the shared budget (v1.55.0)", http.StatusBadGateway, vlSharedMemoryRefusal},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b := &patternRowsBackend{allow: 5000, status: tc.status, refusal: tc.refusal}
 			p := newPatternRowsProxy(t, b)
 			res := patternRowsRequest(p)
 			if res.Code != http.StatusOK {
@@ -197,13 +212,21 @@ func TestPatternRowsReducedAnswerIsNotKept(t *testing.T) {
 	}
 }
 
+// VictoriaLogs' memory refusal in both wordings: a pipe's own budget up to v1.54.x, the budget the running queries
+// share from v1.55.0.
+//
+// conformance: vl-shared-query-memory-budget
 func TestIsVLMemoryLimitMessage(t *testing.T) {
 	for raw, want := range map[string]bool{
 		vlSortMemoryRefusal(20000): true,
 		"cannot execute query [x]: cannot calculate [stats by (a) count()], since it requires more than 512MB of memory": true,
-		"cannot execute query [x]: -search.maxQueryDuration=60s exceeded":                                                false,
-		"since it requires more than 3 seconds":                                                                          false,
-		"":                                                                                                               false,
+		vlSharedMemoryRefusal(20000): true,
+		"cannot fetch the surrounding logs for 500 matching logs: not enough memory: the running queries may use up to 512MB together": true,
+		"cannot execute query [x]: cannot load rows for [x]: not enough memory: the running queries may use up to 512MB together":      true,
+		"not enough memory: the running queries may use up to 3 slots":                                                                 false,
+		"cannot execute query [x]: -search.maxQueryDuration=60s exceeded":                                                              false,
+		"since it requires more than 3 seconds":                                                                                        false,
+		"":                                                                                                                             false,
 	} {
 		if got := isVLMemoryLimitMessage(raw); got != want {
 			t.Fatalf("%q: %v, want %v", raw, got, want)

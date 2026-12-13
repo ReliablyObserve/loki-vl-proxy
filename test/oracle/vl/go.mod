@@ -2,10 +2,10 @@ module github.com/ReliablyObserve/Loki-VL-proxy/test/oracle/vl
 
 go 1.27.5
 
-require github.com/VictoriaMetrics/VictoriaLogs v1.54.0
+require github.com/VictoriaMetrics/VictoriaLogs v1.56.0
 
 require (
-	github.com/VictoriaMetrics/VictoriaMetrics v1.156.0 // indirect
+	github.com/VictoriaMetrics/VictoriaMetrics v1.158.1-0.20261209115705-6ab91d8f86f9 // indirect
 	github.com/VictoriaMetrics/metrics v1.45.0 // indirect
 	github.com/VictoriaMetrics/metricsql v0.87.6 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
@@ -20,4 +20,4 @@ require (
 	golang.org/x/sys v0.50.0 // indirect
 )
 
-replace github.com/VictoriaMetrics/VictoriaLogs => github.com/VictoriaMetrics/VictoriaLogs v1.54.0
+replace github.com/VictoriaMetrics/VictoriaLogs => github.com/VictoriaMetrics/VictoriaLogs v1.56.0

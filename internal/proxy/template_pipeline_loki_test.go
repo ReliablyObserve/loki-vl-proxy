@@ -176,7 +176,7 @@ const templatePipelineVLAnswers = "testdata/template_pipeline_vl_answers.json.gz
 // line_format or label_format, a label_format's labels, template errors, renames of structured metadata, drop and keep
 // of the error labels, decolorize) with each limit and direction and both encodings, and range aggregations of them
 // (count, rate, bytes, under sum, avg, max, topk, bottomk; a pipeline error; windows shorter than the step), range and
-// instant, through the proxy's routes against VictoriaLogs v1.49.0 and v1.54.0 (their own query handlers, recorded
+// instant, through the proxy's routes against VictoriaLogs v1.49.0 and v1.56.0 (their own query handlers, recorded
 // through the serve oracle and replayed; LVP_RUN_ORACLES=1 records both again).
 //
 // conformance: semantics/line-format-template-functions-on-victorialogs, loki_api_v1_query_range, loki_api_v1_query
@@ -185,7 +185,7 @@ func TestTemplatePipelineMatchesLoki(t *testing.T) {
 }
 
 // compareTemplateRowsWithLoki sends each request to the proxy over templatePipelineRows against VictoriaLogs v1.49.0
-// and v1.54.0 (their recorded answers in vlAnswers, replayed) and compares its answer with Loki's engine over the same
+// and v1.56.0 (their recorded answers in vlAnswers, replayed) and compares its answer with Loki's engine over the same
 // lines (recorded as testdata/loki_engine/<name>.jsonl.gz). LVP_RUN_ORACLES=1 records both again.
 func compareTemplateRowsWithLoki(t *testing.T, name, vlAnswers string, requests []templatePipelineRequest) {
 	compareRowsWithLoki(t, name, vlAnswers, templatePipelineRows, requests)
@@ -208,7 +208,7 @@ func compareRowsWithLoki(t *testing.T, name, vlAnswers string, rowsOf func(time.
 		recorded = readVLAnswers(t, vlAnswers)
 	}
 	var mu sync.Mutex
-	for _, v := range []struct{ version, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.54.0", ""}} {
+	for _, v := range []struct{ version, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.56.0", ""}} {
 		upstream := ""
 		if recording {
 			srv, err := oraclerun.StartVLServe(filepath.Join("..", "..", "test", "oracle", "vl"), v.modfile, []oraclerun.ServeDataSet{planSpellingServeSet(rows)})

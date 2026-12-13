@@ -69,7 +69,7 @@ services:
 
   # VictoriaLogs backend
   victorialogs:
-    image: ${VICTORIALOGS_IMAGE:-victoriametrics/victoria-logs:v1.54.0}
+    image: ${VICTORIALOGS_IMAGE:-victoriametrics/victoria-logs:v1.56.0}
     container_name: e2e-victorialogs
     ports:
       - "19428:9428"

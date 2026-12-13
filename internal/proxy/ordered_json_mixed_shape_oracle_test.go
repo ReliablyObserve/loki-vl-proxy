@@ -19,7 +19,7 @@ import (
 // The rows that tell the two parser orders apart. A guard of the row class protects a row from a spelling Loki reads
 // as the extracted key or from a message the backend reads differently; whether the explicit `json k="[\"k\"]"` needs
 // it is not a matter of opinion but of what Loki answers for the row, which is recorded for every spelling below
-// and replayed against real VictoriaLogs (1.49 and 1.54) through the route, for both orders.
+// and replayed against real VictoriaLogs (1.49 and 1.56) through the route, for both orders.
 func mixedShapeKeyRows(at time.Time) []pushdownRow {
 	long := strings.Repeat("a", 129)
 	lines := []string{
@@ -82,7 +82,7 @@ func TestOrderedMixedStatsShapeKeysMatchRecordedLoki(t *testing.T) {
 	for _, row := range mixedShapeKeyRows(at) {
 		store.Rows = append(store.Rows, oraclerun.ServeRow{TS: row.ts.UnixNano(), Stream: [][2]string{{"app", "mixed-shape-keys"}}, Fields: [][2]string{{"_msg", row.msg}}})
 	}
-	for _, version := range []struct{ name, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.54.0", ""}} {
+	for _, version := range []struct{ name, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.56.0", ""}} {
 		t.Run(version.name, func(t *testing.T) {
 			backend, err := oraclerun.StartVLServe(filepath.Join("..", "..", "test", "oracle", "vl"), version.modfile, []oraclerun.ServeDataSet{store})
 			if err != nil {
