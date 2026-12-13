@@ -519,7 +519,7 @@ func BenchmarkLocateLevelChain(b *testing.B) {
 		chain := strings.TrimSuffix(fullLevelChain(), levelChainDelete)
 		b.ReportAllocs()
 		for b.Loop() {
-			if strings.Index(raw, chain) < 0 || strings.Count(raw, chain) != 1 {
+			if !strings.Contains(raw, chain) || strings.Count(raw, chain) != 1 {
 				b.Fatal("missing literal chain")
 			}
 		}

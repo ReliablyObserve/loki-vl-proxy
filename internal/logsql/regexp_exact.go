@@ -1213,6 +1213,20 @@ func exactForm(left, right FilterExpr, legacy bool) bool {
 	return ok1 && ok2 && gf == field && ef == field && g == rw.Guard && e == rw.Exact
 }
 
+// The original operand is the first alternative of the guarded plain
+// branch. Lowering builds an OrExpr and the parser reads back a group.
+func newlineBaseOperand(base FilterExpr) FilterExpr {
+	switch v := base.(type) {
+	case OrExpr:
+		return v.Left
+	case Group:
+		if any, ok := v.Expr.(AnyOf); ok && len(any) == 2 {
+			return any[0]
+		}
+	}
+	return base
+}
+
 // normalizeNewlineForm recognizes either emitted mode. Adding the older correction upgrades the original split
 // once, never nests another split. Removing it keeps the stronger exact form, which remains valid on newer releases.
 // A found form with nil output is already exact; other client-written groups are walked normally.
@@ -1233,21 +1247,14 @@ func normalizeNewlineForm(left, right FilterExpr, mode regexpGuardMode) (FilterE
 		return nil, false
 	}
 	base := a[1]
-	original := base
-	if or, ok := base.(OrExpr); ok {
-		original = or.Left
-	} else if group, ok := base.(Group); ok {
-		if any, ok := group.Expr.(AnyOf); ok && len(any) == 2 {
-			original = any[0]
-		}
-	}
+	original := newlineBaseOperand(base)
 	f, pattern, ok := regexpLeaf(original)
 	if !ok || f != field {
 		return nil, false
 	}
 	_, message := original.(Regexp)
 	leaf := func(p string) FilterExpr {
-		if _, ok := original.(Regexp); ok {
+		if message {
 			return Regexp{Pattern: p}
 		}
 		return FieldFilter{Field: field, Op: FieldOpRegexp, Value: p}
