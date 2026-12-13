@@ -397,11 +397,15 @@ func TestLevelChainLocatorUsesTypedPipes(t *testing.T) {
 		t.Fatal(err)
 	}
 	canonicalChain := strings.TrimPrefix(canonical.String(), "* ")
+	if _, ok := locateLevelChain(t.Context(), `app:="a" `+canonicalChain+` | stats count()`); !ok {
+		t.Fatal("the complete printed chain was not recognized")
+	}
 	for name, text := range map[string]string{
 		"literal only":     `app:="a" | format ` + strconv.Quote(chain) + ` as copied | stats count()`,
 		"unknown pipe":     `app:="a" | future_unknown_pipe ` + chain + ` | stats count()`,
 		"two raw chains":   `app:="a" ` + chain + " " + chain + ` | stats count()`,
 		"mixed spellings":  `app:="a" ` + chain + " " + canonicalChain + ` | stats count()`,
+		"printed then raw": `app:="a" ` + canonicalChain + " " + chain + ` | stats count()`,
 		"incomplete chain": `app:="a" ` + strings.Replace(chain, "as __dl_s", "as another_s", 1) + ` | stats count()`,
 	} {
 		if _, ok := locateLevelChain(context.Background(), text); ok {

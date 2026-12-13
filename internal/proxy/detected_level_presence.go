@@ -206,7 +206,14 @@ func parsedLevelChain(chain string, shared *translate.SharedUnpack) levelChainPa
 	core := strings.TrimSuffix(chain, levelChainDelete)
 	short := "* " + core
 	long := `guard_padding:="` + strings.Repeat("x", 8193) + `" ~".+x.+" ` + core
-	sequence, _ := logsql.CompilePipeSequence(core, logsql.GuardRegexpExact(short), logsql.GuardRegexpNewlines(short), logsql.GuardRegexpExact(long))
+	// A guarded filter no longer rewrites unaffected pipes. Include the
+	// planner's fully printed form separately so a raw chain followed by a
+	// printed one is still rejected as ambiguous.
+	parsed, err := logsql.Parse(short)
+	if err != nil {
+		return levelChainPattern{}
+	}
+	sequence, _ := logsql.CompilePipeSequence(core, parsed.String(), logsql.GuardRegexpExact(short), logsql.GuardRegexpNewlines(short), logsql.GuardRegexpExact(long))
 	return levelChainPattern{sequence: sequence, shared: shared}
 }
 
