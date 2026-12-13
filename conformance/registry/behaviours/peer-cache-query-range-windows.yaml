@@ -34,7 +34,10 @@ proxy: |
   answer. The frame encoding remains zstd: existing disk and peer fragments
   are readable, and an existing decoder reads the new bounded-history frames
   with identical decoded bytes. TestQueryRangeWindowCodecHistoryAndCompatibility
-  holds both directions and the frame history bound. Registry-selected
+  holds both directions and the frame history bound on empty, metadata, repeated
+  and varied-line fragments, including concurrent callers.
+  BenchmarkQueryRangeWindowCodec reports isolated encode/decode allocations,
+  throughput and encoded bytes on the same payloads for both history sizes. Registry-selected
   main/PR/Loki API and native visual captures retain the full answer and
   resource comparisons; the codec unit check alone proves no latency gain.
 
