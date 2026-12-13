@@ -7,24 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Changed
-
-- VictoriaLogs v1.56.0 replaces v1.54.0 as the newest tested release and the pull-request CI pin: the tested versions
-  are now v1.49.0 and v1.56.0 (every v1.5x release stays supported, the floor stays v1.49.0). The compose stacks,
-  examples and benchmark pins run `victoriametrics/victoria-logs:v1.56.0`, and the VictoriaLogs parse, store and
-  clone round-trip oracle builds against v1.56.0 (from v1.56.0 a limited read runs in place with no optimized copy, so
-  the round trip adds the handler's sort and no second clone). No proxy request depends on a v1.55.0 or v1.56.0
-  feature, so answers on v1.49.0 through v1.54.x do not change. The recorded VictoriaLogs answers the oracle tests
-  replay now hold a v1.56.0 recording next to the kept v1.49.0 and v1.54.0 ones, and those tests compare v1.49.0
-  with v1.56.0; the proxy's answers equal Loki's on v1.56.0 wherever they did on v1.54.0.
-
 ### Fixed
-
-- VictoriaLogs v1.55.0 and later word a refusal for memory differently: the running queries share one memory budget
-  and a pipe, `stream_context` or a row load that cannot reserve more says `not enough memory: the running queries may
-  use up to <N>MB together` instead of `since it requires more than <N>MB of memory`. The proxy now reads both texts as
-  a memory limit, so the `/patterns` row read retries with half the rows again on v1.55.0 and later (it answered the
-  failure at once there), and the error stays Loki's text on every route (vl-shared-query-memory-budget).
 
 - On VictoriaLogs before v1.56.0, a regexp line filter keeps the lines Loki keeps. Before, VictoriaLogs' regexp
   matcher read some shapes unlike RE2: `|~ "error\\b"` kept `errors` and dropped `error`, `|~ "x^"` kept lines, `|~ ".+timeout.+"` missed
@@ -44,6 +27,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Log-window cache compression bounds its encoder histories and concurrency instead of reserving a large
   history for every CPU. Existing disk and peer fragments remain readable, and new fragments keep their exact
   decoded contents.
+
+## [2.467.0] - 2026-12-13
+
+### Changed
+
+- VictoriaLogs v1.56.0 replaces v1.54.0 as the newest tested release and the pull-request CI pin: the tested versions
+  are now v1.49.0 and v1.56.0 (every v1.5x release stays supported, the floor stays v1.49.0). The compose stacks,
+  examples and benchmark pins run `victoriametrics/victoria-logs:v1.56.0`, and the VictoriaLogs parse, store and
+  clone round-trip oracle builds against v1.56.0 (from v1.56.0 a limited read runs in place with no optimized copy, so
+  the round trip adds the handler's sort and no second clone). No proxy request depends on a v1.55.0 or v1.56.0
+  feature, so answers on v1.49.0 through v1.54.x do not change. The recorded VictoriaLogs answers the oracle tests
+  replay now hold a v1.56.0 recording next to the kept v1.49.0 and v1.54.0 ones, and those tests compare v1.49.0
+  with v1.56.0; the proxy's answers equal Loki's on v1.56.0 wherever they did on v1.54.0.
+
+### Fixed
+
+- VictoriaLogs v1.55.0 and later word a refusal for memory differently: the running queries share one memory budget
+  and a pipe, `stream_context` or a row load that cannot reserve more says `not enough memory: the running queries may
+  use up to <N>MB together` instead of `since it requires more than <N>MB of memory`. The proxy now reads both texts as
+  a memory limit, so the `/patterns` row read retries with half the rows again on v1.55.0 and later (it answered the
+  failure at once there), and the error stays Loki's text on every route (vl-shared-query-memory-budget).
 
 ## [2.466.0] - 2026-12-12
 
