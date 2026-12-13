@@ -1105,18 +1105,15 @@ func TestQuerySemanticsMatrixDepthPaths(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			// Related proofs include focused proxy regressions; LiveTest above
-			// still has to name a live Loki comparison in this e2e module.
-			unitTests, err := filepath.Glob("../../internal/proxy/*_test.go")
-			if err != nil {
-				t.Fatal(err)
+			// The live test stays in this module. Related tests also cover the
+			// typed LogsQL rewrite, the handler and the recorded differential.
+			for _, pkg := range []string{"logsql", "proxy", "querycorpus"} {
+				files, err := filepath.Glob(filepath.Join("../../internal", pkg, "*_test.go"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				matches = append(matches, files...)
 			}
-			matches = append(matches, unitTests...)
-			corpusTests, err := filepath.Glob("../../internal/querycorpus/*_test.go")
-			if err != nil {
-				t.Fatal(err)
-			}
-			matches = append(matches, corpusTests...)
 			found := false
 			for _, file := range matches {
 				contents, err := os.ReadFile(file)
@@ -1197,6 +1194,7 @@ var matrixRangeWindowRE = regexp.MustCompile(`\[[0-9]+(ms|s|m|h|d|w|y)\]`)
 
 func pushQuerySemanticsRegexpFixture(t *testing.T, at time.Time, tenant string) {
 	t.Helper()
+	_, keep, reject := casefixtures.MixedDotLines()
 	// Each contract has rows to keep and rows to reject in both newline directions.
 	pushStreamForTenant(t, at, streamDef{
 		Labels: map[string]string{"app": "matrix-regexp-exact", "service_name": "matrix-regexp-exact", "query_semantics_run_id": tenant},
@@ -1205,6 +1203,7 @@ func pushQuerySemanticsRegexpFixture(t *testing.T, at time.Time, tenant string) 
 			"xtimeoutx", "timeouttimeoutx", "xtimeout\nx", "timeouttimeout\nx", "x\n", "xy",
 			strings.Repeat("z", 9000),
 			strings.Repeat("z", 8999) + "\n",
+			keep, reject,
 		},
 	}, tenant)
 }
@@ -1260,7 +1259,7 @@ func runQuerySemanticsRegexpExact(t *testing.T) {
 	pushQuerySemanticsRegexpFixture(t, evaluation.Add(-time.Minute), tenant)
 	selector := fmt.Sprintf(`{app="matrix-regexp-exact",query_semantics_run_id=%q}`, tenant)
 	vlFilter := fmt.Sprintf(`app:="matrix-regexp-exact" query_semantics_run_id:=%q`, tenant)
-	waitForFixtureRawRowsOnBothBackends(t, vlFilter, selector, evaluation.Add(-10*time.Minute), evaluation, 14, tenant)
+	waitForFixtureRawRowsOnBothBackends(t, vlFilter, selector, evaluation.Add(-10*time.Minute), evaluation, 16, tenant)
 	_, hotURL := newQuerySemanticsNativeProxy(t, tenant, false)
 	cold, coldURL := newQuerySemanticsNativeProxy(t, tenant, true)
 	if cold.ColdRouter().Route(evaluation.Add(-10*time.Minute).UnixNano(), evaluation.UnixNano()) != proxy.RouteColdOnly {
@@ -1286,8 +1285,8 @@ func runQuerySemanticsRegexpExact(t *testing.T) {
 			runQuerySemanticsStrictCase(t, base, tc, evaluation, tenant)
 		})
 	}
-	if count != 5 {
-		t.Fatalf("found %d regexp contracts, want five", count)
+	if count != 6 {
+		t.Fatalf("found %d regexp contracts, want six", count)
 	}
 }
 
@@ -1623,7 +1622,7 @@ func TestQuerySemanticsMatrix(t *testing.T) {
 	waitForFixtureRawRowsOnBothBackends(t,
 		fmt.Sprintf(`app:="matrix-regexp-exact" query_semantics_run_id:=%q`, tenant),
 		fmt.Sprintf(`{app="matrix-regexp-exact",query_semantics_run_id=%q}`, tenant),
-		evaluation.Add(-10*time.Minute), evaluation, 14, tenant)
+		evaluation.Add(-10*time.Minute), evaluation, 16, tenant)
 	for _, witness := range casefixtures.OrderedMixedParserRawComplement() {
 		selector := fmt.Sprintf(`{app=%q,query_semantics_run_id=%q}`, witness.Stream.Labels["app"], tenant)
 		waitForLokiMetricDataSelectorForTenant(t, selector, tenant)

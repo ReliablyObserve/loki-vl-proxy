@@ -626,3 +626,90 @@ func TestSplitRegexpFilterKeepsFilterScope(t *testing.T) {
 		}
 	}
 }
+
+func mixedLiteralPattern(unit string) string {
+	var b strings.Builder
+	state := uint32(3)
+	for i := 0; i < 16000/(len(unit)+1); i++ {
+		state = 1664525*state + 1013904223
+		b.WriteString(unit)
+		b.WriteByte('a' + byte((state>>16)%26))
+	}
+	return b.String()
+}
+
+// conformance: semantics/regexp-dot-matches-newline-on-fast-paths, semantics/regexp-explicit-dotall-flag-dropped-on-slow-path
+func TestRegexpMixedLiteralRead(t *testing.T) {
+	for _, unit := range []string{".(?s:.)", "(?s:.).", "..(?s:.)", "(?s:.)..", "..(?s:..)", "..(?s:...)"} {
+		t.Run(unit, func(t *testing.T) {
+			pattern := mixedLiteralPattern(unit)
+			term := Regexp{Pattern: pattern}.String()
+			for _, input := range []string{term, `app:="a" ` + term + ` | sort by (_time) | limit 3`, term + ` AND app:="a"`} {
+				got := GuardRegexpExact(input)
+				if len(got) > 16<<10 || GuardRegexpNewlines(input) != got || GuardRegexpExact(got) != got || GuardRegexpNewlines(got) != got {
+					t.Fatalf("unstable or oversized read, %d bytes", len(got))
+				}
+				q, err := Parse(got)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if len(q.Pipes) < 2 {
+					t.Fatal("missing native read")
+				}
+				extract, ok := q.Pipes[0].(PipeExtractRegexp)
+				if !ok || !strings.Contains(extract.Pattern, pattern) {
+					t.Fatal("original regexp absent")
+				}
+				if q.Pipes[1].String() != `| filter NOT _msg:=""` {
+					t.Fatal(q.Pipes[1])
+				}
+				if input != term && q.Filter.String() != `app:="a"` {
+					t.Fatal("selector changed")
+				}
+				if strings.Contains(input, "sort") && !strings.HasSuffix(got, " | sort by (_time) | limit 3") {
+					t.Fatal("sort or limit moved")
+				}
+			}
+		})
+	}
+}
+
+// conformance: semantics/regexp-dot-matches-newline-on-fast-paths, semantics/regexp-explicit-dotall-flag-dropped-on-slow-path
+func TestRegexpMixedLiteralReadScope(t *testing.T) {
+	pattern := mixedLiteralPattern("..(?s:.)")
+	re := Regexp{Pattern: pattern}.String()
+	for _, input := range []string{"NOT " + re, `app:="a" OR ` + re, "x:" + re, `app:="a" | filter ` + re,
+		Regexp{Pattern: "(?P<other>" + pattern + ")"}.String(), Regexp{Pattern: "(?:" + pattern + ")?"}.String()} {
+		if strings.Contains(GuardRegexpExact(input), "extract_regexp") {
+			t.Fatalf("moved %.30s", input)
+		}
+	}
+}
+
+// conformance: semantics/regexp-dot-matches-newline-on-fast-paths, semantics/regexp-explicit-dotall-flag-dropped-on-slow-path
+func TestRegexpCapturedSelectorBudget(t *testing.T) {
+	pattern := mixedLiteralPattern("..(?s:.)") + strings.Repeat("x", 307)
+	selector := `app:="regexp-budget-control"`
+	raw := selector + " " + Regexp{Pattern: pattern}.String()
+	if strings.Contains(GuardRegexpExtraFilter(raw, true), "extract_regexp") || strings.Contains(GuardRegexpExtraFilter(raw, false), "extract_regexp") {
+		t.Fatal("pipe in an extra filter")
+	}
+	text := GuardRegexpExact(raw + " | sort by (_time)")
+	rest, extra := SplitRegexpFilter(text, 16<<10)
+	if len(rest) > 16<<10 || extra != selector || !strings.Contains(rest, pattern) {
+		t.Fatalf("selector %q, read %d bytes", extra, len(rest))
+	}
+	for _, bad := range []string{text + " | stats count()", text + " | filter foo:in(bar)", strings.Replace(text, selector, selector+" OR x:=1", 1)} {
+		if q, f := SplitRegexpFilter(bad, 16<<10); q != bad || f != "" {
+			t.Fatal("changed selector scope")
+		}
+	}
+	quoted := GuardRegexpExact(Regexp{Pattern: pattern + `\Qx.`}.String())
+	q, err := Parse(quoted)
+	if err != nil || len(q.Pipes) < 1 {
+		t.Fatal("missing capture")
+	}
+	if _, err := regexp.Compile(q.Pipes[0].(PipeExtractRegexp).Pattern); err != nil {
+		t.Fatalf("closing literal quote: %.80s", err)
+	}
+}

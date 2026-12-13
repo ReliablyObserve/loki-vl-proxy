@@ -47,9 +47,15 @@ why: |
   TestServedRegexpRequestFitsNativeBudget exercises the default 16 KiB
   backend limit with near-limit literals, separated dots and mixed runs
   with irregular tails. TestLongMixedRegexpBudget checks the compact
-  spelling. Only an independent regexp conjunct of a simple log read
-  can move into extra_filters. Subqueries and filters after pipes retain
-  their original scope.
+  spelling. TestRegexpMixedLiteralRead and regexp_irregular_dot_modes
+  cover a positive line filter with mixed dot modes and irregular literal
+  separators. For this flat consuming sequence, extract_regexp uses RE2
+  and captures the entire matching message, with prefix and suffix. A
+  nonmatch clears _msg and is filtered out before sorting or limiting.
+  TestRegexpCapturedSelectorBudget covers an independent selector moved
+  to extra_filters when the full read exceeds the native budget. The
+  ordinary split moves only an independent regexp conjunct. Subqueries,
+  delete filters and filters after pipes retain their original scope.
 
   Runtime proof targets are the regexp-exact set in bench/ab/shapes.json:
   RX1 and RX2 read the positive and negative literal boundary, RX3 reads the

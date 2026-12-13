@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/ReliablyObserve/Loki-VL-proxy/test/casefixtures"
 )
 
 // Every function of the package that sends a query to VictoriaLogs records it for the corpus capture
@@ -206,7 +208,9 @@ func BenchmarkGuardOutboundQuery(b *testing.B) {
 
 // conformance: semantics/regexp-line-filter-exact-below-vl-1-56, semantics/regexp-dot-matches-newline-on-fast-paths, semantics/regexp-explicit-dotall-flag-dropped-on-slow-path
 func TestServedRegexpRequestFitsNativeBudget(t *testing.T) {
+	irregular, _, _ := casefixtures.MixedDotLines()
 	for _, pattern := range []string{
+		irregular, irregular + strings.Repeat("x", 307),
 		strings.Repeat("x", 16329) + ".",
 		"(?s)" + strings.Repeat("x", 16286) + strings.Repeat(".a", 20),
 		strings.Repeat("x", 16180) + strings.Repeat("(?s:.)a(?-s:.)b", 10),
@@ -243,7 +247,11 @@ func TestServedRegexpRequestFitsNativeBudget(t *testing.T) {
 					continue
 				}
 				for _, part := range parts {
-					if strings.Contains(part, "~") {
+					if strings.HasPrefix(pattern, irregular) {
+						if strings.Contains(part, "extract_regexp") && strings.Contains(part, pattern) && strings.Contains(part, `| filter NOT _msg:=""`) {
+							found = true
+						}
+					} else if strings.Contains(part, "~") {
 						found = true
 					}
 					if len(part) > vlDefaultMaxQueryLen {

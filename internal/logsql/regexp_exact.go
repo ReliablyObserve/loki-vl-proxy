@@ -758,6 +758,16 @@ func GuardRegexpExact(text string) string { return guardRegexpMode(text, true) }
 func GuardRegexpNewlines(text string) string { return guardRegexpMode(text, false) }
 
 func guardRegexpMode(text string, legacy bool) string {
+	return guardRegexpText(text, legacy, true)
+}
+
+// GuardRegexpExtraFilter guards a filter-only argument. A delete tombstone
+// cannot carry any of the pipes available to the query itself.
+func GuardRegexpExtraFilter(text string, legacy bool) string {
+	return guardRegexpText(text, legacy, false)
+}
+
+func guardRegexpText(text string, legacy, allowPipes bool) string {
 	if !mayHoldInexactRegexp(text) {
 		return text
 	}
@@ -773,31 +783,159 @@ func guardRegexpMode(text string, legacy bool) string {
 	}
 	if len(out) > exactSplitMaxQuery {
 		if compact, changed := rewriteRegexps(v, regexpGuardMode{legacy: true, compact: true}); changed {
-			return compact.Interface().(Query).String()
+			out = compact.Interface().(Query).String()
+			if allowPipes && len(out) > exactSplitMaxQuery {
+				if read, ok := mixedRegexpRead(*q); ok && len(read) < len(out) {
+					return read
+				}
+			}
 		}
 	}
 	return out
 }
 
-// SplitRegexpFilter takes a leading regexp conjunct out of an oversized
-// log read for VictoriaLogs' extra_filters argument. Each argument has its
-// own byte limit. Extra filters also reach subqueries, so only simple leaf
-// conjunctions followed by sort, offset or limit are safe here. Never move
-// a filter from after a pipe or distribute an OR.
+// mixedRegexpRead handles flat, mixed-dot line filters whose exact matcher
+// expands beyond the compact form. VictoriaLogs compiles extract_regexp with
+// Go RE2 directly. Capture the entire message on a match, including any
+// prefix, suffix and newlines. On a miss extraction clears _msg. Every
+// admitted pattern consumes a character, so the empty value is unambiguous.
+// A named capture in the input could overwrite another field.
+func mixedRegexpRead(q Query) (string, bool) {
+	if !simpleRegexpTail(q.Pipes) {
+		return "", false
+	}
+	terms := AllOf{q.Filter}
+	switch f := q.Filter.(type) {
+	case AllOf:
+		terms = f
+	case AndExpr:
+		terms = AllOf{f.Left, f.Right}
+	}
+	var kept AllOf
+	var pattern string
+	for _, term := range terms {
+		switch f := term.(type) {
+		case Regexp:
+			if pattern != "" {
+				return "", false
+			}
+			pattern = f.Pattern
+			continue
+		default:
+			if !plainRegexpSelector(term) {
+				return "", false
+			}
+		}
+		kept = append(kept, term)
+	}
+	t, err := syntax.Parse(pattern, syntax.Perl)
+	if err != nil || t.Op != syntax.OpConcat {
+		return "", false
+	}
+	var wide, narrow bool
+	for _, atom := range t.Sub {
+		switch atom.Op {
+		case syntax.OpLiteral:
+		case syntax.OpAnyChar:
+			wide = true
+		case syntax.OpAnyCharNotNL:
+			narrow = true
+		default:
+			return "", false
+		}
+	}
+	if !wide || !narrow {
+		return "", false
+	}
+	q.Filter = nil
+	if len(kept) > 0 {
+		q.Filter = kept
+	}
+	// Go's leftmost match begins at the start since .*? accepts any
+	// prefix. The greedy suffix consumes the remainder under VL's dot-all mode.
+	capture := PipeExtractRegexp{Pattern: captureMessagePrefix + closeQuote(pattern) + `).*)`}
+	nonempty := PipeFilter{Expr: FieldFilter{Field: "_msg", Op: FieldOpExact, Negate: true}}
+	q.Pipes = append([]Pipe{capture, nonempty}, q.Pipes...)
+	return q.String(), true
+}
+
+const captureMessagePrefix = `(?P<_msg>.*?(?-s:`
+
+func simpleRegexpTail(pipes []Pipe) bool {
+	for _, p := range pipes {
+		switch p.(type) {
+		case PipeSort, PipeLimit, PipeOffset:
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+func plainRegexpSelector(term FilterExpr) bool {
+	switch f := term.(type) {
+	case FieldFilter:
+		return f.Op == FieldOpExact
+	case StreamFilter:
+		for _, m := range f.Matchers {
+			if m.Op != "=" && m.Op != "!=" {
+				return false
+			}
+		}
+		return true
+	}
+	return false
+}
+
+// A read that uses the message capture can move its independent leading
+// selector into extra_filters. Never move the filter on the extracted value.
+func splitCapturedSelector(q Query, limit int) (string, string) {
+	if len(q.Pipes) < 2 || !simpleRegexpTail(q.Pipes[2:]) || !plainRegexpSelector(q.Filter) {
+		return "", ""
+	}
+	capture, ok := q.Pipes[0].(PipeExtractRegexp)
+	if !ok || capture.If != nil || !strings.HasPrefix(capture.Pattern, captureMessagePrefix) {
+		return "", ""
+	}
+	filter, ok := q.Pipes[1].(PipeFilter)
+	if !ok {
+		return "", ""
+	}
+	neg, ok := filter.Expr.(NotExpr)
+	if !ok {
+		return "", ""
+	}
+	msg, ok := neg.Expr.(FieldFilter)
+	if !ok || msg.Field != "_msg" || msg.Op != FieldOpExact || msg.Value != "" || msg.Negate {
+		return "", ""
+	}
+	selector := q.Filter.String()
+	q.Filter = nil
+	rest := q.String()
+	if len(selector) > limit || len(rest) > limit {
+		return "", ""
+	}
+	return rest, selector
+}
+
+// SplitRegexpFilter moves a leading regexp conjunct or an independent
+// selector ahead of a message capture into VictoriaLogs' extra_filters.
+// Each argument has its own byte limit. Extra filters also reach subqueries,
+// so keep the remaining pipeline limited to sorting, offset and limit.
+// Never move a filter from after a pipe or distribute an OR.
 func SplitRegexpFilter(text string, limit int) (string, string) {
-	if len(text) <= limit || !strings.Contains(text, "~") {
+	if len(text) <= limit || (!strings.Contains(text, "~") && !strings.Contains(text, captureMessagePrefix)) {
 		return text, ""
 	}
 	q, err := Parse(text)
 	if err != nil {
 		return text, ""
 	}
-	for _, p := range q.Pipes {
-		switch p.(type) {
-		case PipeSort, PipeLimit, PipeOffset:
-		default:
-			return text, ""
+	if !simpleRegexpTail(q.Pipes) {
+		if rest, selector := splitCapturedSelector(*q, limit); selector != "" {
+			return rest, selector
 		}
+		return text, ""
 	}
 	var terms AllOf
 	switch f := q.Filter.(type) {

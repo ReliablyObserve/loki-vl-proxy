@@ -33,7 +33,7 @@ func guardOutboundQuery(params url.Values, exactRegexps bool) url.Values {
 		regexpGuard = logsql.GuardRegexpExact
 	}
 	guarded = regexpGuard(guarded)
-	extras := exactExtraFilters(params["extra_filters"], regexpGuard)
+	extras := exactExtraFilters(params["extra_filters"], exactRegexps)
 	if len(guarded) > vlDefaultMaxQueryLen {
 		if rest, extra := logsql.SplitRegexpFilter(guarded, vlDefaultMaxQueryLen); extra != "" {
 			guarded = rest
@@ -73,10 +73,10 @@ func (p *Proxy) guardCoalescedQuery(key string, params url.Values) (string, url.
 // exactExtraFilters is filters (the extra_filters a read carries: a delete's tombstones, which a replica without
 // the gate, or a disk or peer entry, may have written with an inexact regexp) with each regexp filter in the exact
 // form, or nil when none changes.
-func exactExtraFilters(filters []string, guard func(string) string) []string {
+func exactExtraFilters(filters []string, legacy bool) []string {
 	var out []string
 	for i, f := range filters {
-		g := guard(f)
+		g := logsql.GuardRegexpExtraFilter(f, legacy)
 		if g == f {
 			continue
 		}
