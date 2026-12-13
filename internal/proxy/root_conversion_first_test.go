@@ -15,7 +15,7 @@ import (
 
 // rootConversionRun is one request through a proxy over the emulator, with every VictoriaLogs request it sent but the
 // proxy's background listing of the tenant's stream fields (path and query).
-func rootConversionRun(t *testing.T, rows []vlemu.Row, lowering bool, target string) (int, string, [][2]string) {
+func rootConversionRun(t *testing.T, rows []vlemu.Row, lowering bool, target string, tune ...func(*Config)) (int, string, [][2]string) {
 	t.Helper()
 	emu := &vlemu.Emulator{T: t, Rows: rows, Field: "amount", Version: "v1.54.0"}
 	inner := emu.Handler()
@@ -37,6 +37,9 @@ func rootConversionRun(t *testing.T, rows []vlemu.Row, lowering bool, target str
 	cfg := Config{LabelStyle: LabelStyleUnderscores, MetadataFieldMode: MetadataFieldModeTranslated}
 	cfg.BackendURL, cfg.LogLevel, cfg.BackendMinVersion, cfg.BackendVersionCheckTimeout = backend.URL, "error", "v1.49.0", time.Second
 	cfg.DisableQueryPlanLowering = !lowering
+	for _, f := range tune {
+		f(&cfg)
+	}
 	p, err := New(cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -66,12 +69,12 @@ func rootConversionRun(t *testing.T, rows []vlemu.Row, lowering bool, target str
 func TestRootConversionErrorDecidedAtTheFirstRead(t *testing.T) {
 	start := time.Unix(1_800_000_000, 0)
 	end := start.Add(time.Hour)
-	rows := func(rejectedFrom time.Time) []vlemu.Row {
+	rowsWhere := func(rejected func(ts time.Time, i int) bool) []vlemu.Row {
 		var out []vlemu.Row
 		i := 0
 		for ts := start.Add(-5 * time.Minute); !ts.After(end); ts = ts.Add(10 * time.Second) {
 			row := dynWindowRow(ts.UnixNano(), "p"+strconv.Itoa(i%3), "json", map[string]string{"route": "/r" + strconv.Itoa(i%2)}, float64(i%50))
-			if !ts.Before(rejectedFrom) {
+			if rejected(ts, i) {
 				row.Raw = "abc"
 				row.Msg = strings.Replace(row.Msg, `"amount":`+strconv.Itoa(i%50), `"amount":"abc"`, 1)
 			}
@@ -79,6 +82,9 @@ func TestRootConversionErrorDecidedAtTheFirstRead(t *testing.T) {
 			i++
 		}
 		return out
+	}
+	rows := func(rejectedFrom time.Time) []vlemu.Row {
+		return rowsWhere(func(ts time.Time, _ int) bool { return !ts.Before(rejectedFrom) })
 	}
 	target := func(fn string) string {
 		q := fn + `({app="dw"} | json | unwrap amount [5m])`
@@ -120,6 +126,22 @@ func TestRootConversionErrorDecidedAtTheFirstRead(t *testing.T) {
 			code, body, _ := rootConversionRun(t, data, true, target(fn))
 			if code != wantCode || code != http.StatusBadRequest || !strings.Contains(body, errText) || !strings.Contains(wantBody, errText) {
 				t.Fatalf("answer %d %s, want %d %s", code, body, wantCode, wantBody)
+			}
+		})
+		t.Run(fn+"/rejected values in the first window over the series limit", func(t *testing.T) {
+			// Loki checks its first step's error before the series limit: a window over the limit whose first
+			// evaluation window fails the conversion answers the conversion error, whichever of the count and the
+			// lookup beside it ends first.
+			limit := func(c *Config) { c.MaxStatsQuerySeries = 2 }
+			if code, body, _ := rootConversionRun(t, rows(end.Add(time.Hour)), true, target(fn), limit); code != http.StatusBadRequest || !strings.Contains(body, "maximum number of series (2) reached") {
+				t.Fatalf("without a rejected value: %d %s, want Loki's series-limit error", code, body)
+			}
+			// The first evaluation window rejects the values of one pod and accepts the others: the count's first
+			// rows hold more accepted series than the limit and a rejected value.
+			firstOnly := rowsWhere(func(ts time.Time, i int) bool { return !ts.After(start) && i%3 == 0 })
+			code, body, _ := rootConversionRun(t, firstOnly, true, target(fn), limit)
+			if code != http.StatusBadRequest || !strings.Contains(body, errText) {
+				t.Fatalf("answer %d %s, want Loki's 400 SampleExtractionErr", code, body)
 			}
 		})
 		t.Run(fn+"/no rejected value", func(t *testing.T) {

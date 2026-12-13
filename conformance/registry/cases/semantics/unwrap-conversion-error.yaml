@@ -122,7 +122,10 @@ why: |
   v1.54.0) for avg over time, where the merge sent 22, and for sum over time,
   as its stats fast path did before the sum took the merge. A first window
   without a rejected value goes on through the merge, whose reads decide the
-  error as before; its answer sends the one lookup more. Test:
+  error as before; its answer sends the one lookup more. A window over the
+  series limit whose first window fails answers the conversion error, as
+  Loki does, whether the lookup or the count ends first (the count over the
+  limit leaves the window to the raw evaluator). Test:
   TestRootConversionErrorDecidedAtTheFirstRead (internal/proxy).
 request:
   method: GET
