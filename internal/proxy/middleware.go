@@ -539,7 +539,7 @@ func (p *Proxy) buildResponseKey(head, endpoint string, r *http.Request, rawQuer
 		if endpoint == "query_range" {
 			site = responseKeyCompatQueryRange
 		}
-		fences = responseKeyFences(r, query, site)
+		fences = responseKeyFencesForMode(r, query, site, p.queryPlanLowering)
 	}
 	version := readCacheKeyVersion(endpoint)
 	// A sample limit changes the set of fields. It must not replace the

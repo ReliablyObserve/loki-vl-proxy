@@ -49,7 +49,7 @@ gap:
   area: 'internal/queryplan/lower/route.go (routeFunction), internal/proxy/bare_root_alike_keys.go (resolveRootAlike)'
   loki: 'One series per resulting set of labels. On one line Loki keeps the first JSON spelling or the first non-empty logfmt spelling.'
   proxy: 'The handler selects the additional reads after the plan delegates the route.'
-  planned_test: 'TestBareRootAlikeKeysMatchesLoki, TestPlanMatchesLokiOnMetricQueries, TestMetricCoverageAgainstBase, TestPlanRouteParity'
+  planned_test: 'TestBareRootAlikeKeysPeerIsolation, TestBareRootAlikeKeysMatchesLoki, TestPlanMatchesLokiOnMetricQueries, TestMetricCoverageAgainstBase, TestPlanRouteParity'
   visual: none
   visual_reason: 'A chart cannot identify the component that chose how to read the series.'
   note: 'Refs #2072, item 3. Track the handler decision separately from the answer for each query.'

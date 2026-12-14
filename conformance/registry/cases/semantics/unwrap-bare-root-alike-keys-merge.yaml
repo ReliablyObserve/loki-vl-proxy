@@ -32,6 +32,12 @@ why: |
   and each is named from its line; the raw evaluator names such a row from its line too
   (it kept either key before, by map order).
 
+  If a same-line filter exceeds the query length bound, the entire window falls back
+  to the row evaluator. A missing filter cannot count as a successful empty read.
+  Cached answers for these ranges and their enclosing expressions are versioned and
+  isolated by query-plan-lowering mode. A peer serving stream labels with lowering off
+  cannot supply an HTTP 200 to a peer serving parsed labels with lowering on.
+
   Two spellings of a label VictoriaLogs keeps one of (json only): an empty first key (Loki's
   series holds the label with an empty value; VictoriaLogs drops the empty key, so the
   canonical value holds the other one), and a nested {"zone":{"code":..}} next to a dotted
@@ -90,6 +96,6 @@ gap:
   area: 'internal/proxy/bare_root_bucket_merge.go (rootSeriesLabels, mergeAlikeRootSeries), internal/proxy/bare_root_alike_keys.go (resolveRootAlike, rootTimedRead, rootSameLineRows, lineOrderAlikeKeys), internal/proxy/bare_root_chunks.go, internal/proxy/query_translation.go (fetchBareParserMetricSeries)'
   loki: 'one series for keys it names alike, the first in line order on one line (an empty first json key gives the label an empty value), 200 at any answer size'
   proxy: 'the raw evaluator answered such a window: 500 past -backend-max-buffered-response-bytes, and either key''s value on a line holding both'
-  planned_test: 'TestBareRootAlikeKeysMatchesLoki (internal/querycorpus, Loki engine oracle); TestMergeAlikeRootSeries, TestUnionBucketsAndSharesBucket, TestLokiFirstKeyValue, TestLineOrderAlikeKeys, TestRootSpellingsPattern, TestRootSpellingRows, TestRootBucketOf, TestRootPickBuckets, TestRootRowPartials, TestRootValueFilters, TestRootSeriesLabelsPicksSharedBucketsByTime, FuzzLokiFirstKeyValue, TestRootChunksNameAtTheLimit, TestBareRootBucketMergeAnswersAsTheRawEvaluator and TestBareRootChunksLeaveToTheRawEvaluator (internal/proxy); TestFleet_AlikeKeysRootAnswerReachesPeers (test/e2e-fleet)'
+  planned_test: 'TestBareRootAlikeKeysPeerIsolation, TestBareRootAlikeKeysMatchesLoki (internal/querycorpus, Loki engine oracle); TestMergeAlikeRootSeries, TestUnionBucketsAndSharesBucket, TestLokiFirstKeyValue, TestLineOrderAlikeKeys, TestRootSpellingsPattern, TestRootSpellingRows, TestRootBucketOf, TestRootPickBuckets, TestRootRowPartials, TestRootValueFilters, TestRootSameLineOversizeFallsBack, TestRootAlikeReplyKeysByLoweringMode, TestRootSeriesLabelsPicksSharedBucketsByTime, FuzzLokiFirstKeyValue, TestRootChunksNameAtTheLimit, TestBareRootBucketMergeAnswersAsTheRawEvaluator and TestBareRootChunksLeaveToTheRawEvaluator (internal/proxy); TestFleet_AlikeKeysRootAnswerReachesPeers (test/e2e-fleet)'
   note: 'Reported in issue #2072. This covers item 3. Held in CI by TestBareRootAlikeKeysMatchesLoki (internal/querycorpus, recorded Loki engine answers, VictoriaLogs v1.49.0 and v1.56.0, a 256 KiB buffered bound), which fails with the fix reverted (500 where Loki answers 200) and asserts every bounded run, first and last included, is served by the bucket merge; its json lines include an empty first key and a nested object next to a dotted key (every run equals Loki). Lines of one series at the same nanosecond: documented in semantics/unwrap-first-last-same-nanosecond-ties. Still open: a window the time chunks serve whose value holds both keys goes to the raw evaluator (named from its lines); and a value holding both keys whose rows pass the buffered bound (its rows are read raw, VictoriaLogs keeping no key order), which the raw evaluator answers 500 as on main where Loki answers 200 (local stack, half the lines holding both keys: 1h windows under a 256 KiB bound).'
   clusters: []

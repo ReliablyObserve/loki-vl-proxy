@@ -8,6 +8,7 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"reflect"
 	"regexp"
 	"strconv"
@@ -371,6 +372,63 @@ func TestRootValueFilters(t *testing.T) {
 	}
 	if rootValueFilters(strings.Repeat("x", vlDefaultMaxQueryLen), values[:1]) != nil {
 		t.Fatal("a value that cannot fit must give no filter")
+	}
+}
+
+// conformance: semantics/unwrap-bare-root-alike-keys-merge
+func TestRootAlikeReplyKeysByLoweringMode(t *testing.T) {
+	on, off := newTestProxy(t, "http://unused"), newTestProxy(t, "http://unused")
+	on.queryPlanLowering, off.queryPlanLowering = true, false
+	for query, split := range map[string]bool{
+		`topk(2, max_over_time({job="ka"} | json | unwrap n [5m]))`:                                 true,
+		`label_replace(min_over_time({job="ka"} | json | unwrap n [5m]), "x", "$1", "job", "(.*)")`: true,
+		`sum_over_time({job="ka"} | json | unwrap n [5m])`:                                          false,
+		`avg_over_time({job="ka"} | json n | unwrap n [5m])`:                                        false,
+		`first_over_time({job="ka"} | json | unwrap duration_ms [5m])`:                              true,
+		`last_over_time({job="kf"} | logfmt | unwrap duration_ms [5m])`:                             true,
+		`2 * avg_over_time({job="ka"} | json | unwrap duration_ms [5m])`:                            true,
+		`count_over_time({job="ka"} | json [5m])`:                                                   false,
+		`{job="ka"} | json`: false,
+	} {
+		for _, endpoint := range []string{"query", "query_range", "inner"} {
+			r := httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range?step=900&query="+url.QueryEscape(query), nil)
+			r.Header.Set("X-Scope-OrgID", "same")
+			key := func(p *Proxy) string {
+				if endpoint == "inner" {
+					return p.queryRangeCacheKey(r, query)
+				}
+				return p.responseKey(endpoint, r, r.URL.RawQuery)
+			}
+			onKey, offKey := key(on), key(off)
+			if strings.Contains(onKey, dynamicUnwrapIdentityResponseVersion) != split ||
+				strings.Contains(offKey, dynamicUnwrapIdentityResponseVersion) != split || (onKey != offKey) != split {
+				t.Errorf("%s %s: expected separate keys = %t", endpoint, query, split)
+			}
+		}
+	}
+}
+
+// conformance: semantics/unwrap-bare-root-alike-keys-merge
+func TestRootSameLineOversizeFallsBack(t *testing.T) {
+	p := newTestProxy(t, "http://unused")
+	spec, ok := parseBareParserMetricCompatSpec(`avg_over_time({job="ka"} | json | unwrap duration_ms [5m])`)
+	if !ok {
+		t.Fatal("expected a bare JSON aggregation")
+	}
+	n := p.newRootNamer(t.Context(), nil, spec)
+	defer n.close()
+	const both = `{__lvp_p_zone.code="east",__lvp_p_zone_code="west"}`
+	for _, tc := range []struct{ name, base, value string }{
+		{"long base", strings.Repeat("x", vlDefaultMaxQueryLen), both},
+		{"long value", "*", strings.Replace(both, "west", strings.Repeat("x", vlDefaultMaxQueryLen), 1)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := rootChunkRead{spec: spec, base: tc.base, manualFunc: "avg"}
+			a := rootAlike{sameLine: []string{both, tc.value}}
+			if p.resolveRootAlike(t.Context(), c, n, map[string]manualSeriesSamples{}, &a) {
+				t.Fatal("accepted a partial result when the same-line filter could not be built")
+			}
+		})
 	}
 }
 

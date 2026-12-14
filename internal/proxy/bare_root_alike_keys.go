@@ -518,6 +518,10 @@ func lineMayHoldSpellings(line, label string) bool {
 // read is bounded as the raw evaluator's (manualMetricRowBudget rows, the buffered body bound); past either, or for a
 // failed read, ok is false and the raw evaluator answers the window as before.
 func (p *Proxy) rootSameLineRows(ctx context.Context, c rootChunkRead, n *rootNamer, a *rootAlike) (map[string][]rootRow, bool) {
+	filters := rootValueFilters(c.base, a.sameLine)
+	if len(filters) == 0 && len(a.sameLine) != 0 {
+		return nil, false
+	}
 	logfmt, ok := bareParserLineKind(c.spec.baseQuery)
 	if !ok {
 		return nil, false
@@ -537,7 +541,7 @@ func (p *Proxy) rootSameLineRows(ctx context.Context, c rootChunkRead, n *rootNa
 	}
 	out := make(map[string][]rootRow, len(a.sameLine))
 	rows := 0
-	for _, filter := range rootValueFilters(c.base, a.sameLine) {
+	for _, filter := range filters {
 		ok := p.rootReadRows(ctx, c, filter, rowLimit, &rows, func(row map[string]string, at int64, value float64) bool {
 			val, okV := values[row[dynamicSeriesHashLabel]]
 			if !okV {

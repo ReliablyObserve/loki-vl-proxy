@@ -14,7 +14,6 @@ import (
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/cache"
 	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
-	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/lower"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/testutil/vlemu"
 )
 
@@ -246,12 +245,14 @@ func TestDynamicIdentityBinaryOperandContext(t *testing.T) {
 }
 
 // FuzzDynamicIdentityFenceMatchesPlan: the response key fence of a parser's dynamic identity fires exactly for the
-// queries whose plan holds the identity at any depth (lower.WritesDynamicUnwrapIdentity), read in the spelling the
+// queries whose plan holds the identity at any depth (dynamicIdentityAnswer), read in the spelling the
 // handlers read (keywords in lower case) and in the spelling the client wrote: its text screen never turns away a
 // query whose answer the identity changed, or an answer cached before would be served for it.
 //
 // conformance: semantics/unwrap-per-series-identity-raw-rows
 func FuzzDynamicIdentityFenceMatchesPlan(f *testing.F) {
+	f.Add(`first_over_time({job="ka"} | json | unwrap duration_ms [5m])`)
+	f.Add(`2 * LAST_OVER_TIME({job="kf"} | LOGFMT | UNWRAP n [5m])`)
 	for _, s := range []string{
 		`sum by (app) (max_over_time({app="a"} | json | unwrap n [5m])) - sum by (app) (min_over_time({app="a"} | json | unwrap n [5m]))`,
 		`2 * SUM(STDDEV_OVER_TIME({app="a"} | LOGFMT | UNWRAP n [5m]))`,
@@ -274,8 +275,7 @@ func FuzzDynamicIdentityFenceMatchesPlan(f *testing.F) {
 		}
 		fence := dynamicUnwrapIdentityResponseKeyVersion(q) != ""
 		holds := func(text string) bool {
-			plan := resolvedPlan(text)
-			return plan != nil && lower.WritesDynamicUnwrapIdentity(plan)
+			return dynamicIdentityAnswer(resolvedPlan(text))
 		}
 		if read := holds(dynamicQuery(q)); fence != read {
 			t.Fatalf("%q: fence %v, the plan the handlers read holds the identity %v", q, fence, read)
