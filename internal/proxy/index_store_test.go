@@ -43,8 +43,11 @@ func openTestIndexCache(t testing.TB, path string) *cache.Cache {
 // sixHourListing is a field_values listing over the six hours before now:
 // hour buckets of k values per minute, 60k values an hour.
 func sixHourListing() url.Values {
-	now := time.Now()
-	return url.Values{"query": {"*"}, "field": {"pod"}, "start": {strconv.FormatInt(now.Add(-6*time.Hour).UnixNano(), 10)}, "end": {strconv.FormatInt(now.UnixNano(), 10)}}
+	return sixHourListingEndingAt(time.Now())
+}
+
+func sixHourListingEndingAt(end time.Time) url.Values {
+	return url.Values{"query": {"*"}, "field": {"pod"}, "start": {strconv.FormatInt(end.Add(-6*time.Hour).UnixNano(), 10)}, "end": {strconv.FormatInt(end.UnixNano(), 10)}}
 }
 
 func indexStoredKeys(p *Proxy) int {
@@ -65,7 +68,11 @@ func indexStoredKeys(p *Proxy) int {
 func TestIndexStore_LabelValuesBucketsExactAcrossRestartDeleteFlush(t *testing.T) {
 	ref := &minuteListingVL{k: 120}
 	refProxy := newGuardTestProxy(t, Config{BackendURL: ref.server(t).URL, MetadataInventoryParallelism: -1})
-	params := sixHourListing()
+	// Keep both partial minutes and five whole hours, with the entire window
+	// behind the seal. Otherwise a minute boundary during the restart can
+	// replace four one-minute reads with one five-minute read after the flush.
+	end := time.Now().Truncate(time.Hour).Add(-time.Hour + 5*time.Minute + 30*time.Second)
+	params := sixHourListingEndingAt(end)
 	want, err := refProxy.fetchVLListing(context.Background(), "/select/logsql/field_values", params)
 	if err != nil {
 		t.Fatal(err)
@@ -150,7 +157,7 @@ func TestIndexStore_LabelValuesBucketsExactAcrossRestartDeleteFlush(t *testing.T
 	}
 	p.purgeLocalCaches()
 	storesBefore = p.indexStore.stores.Load()
-	if flushed := listing(p); int(p.indexStore.stores.Load()-storesBefore) < stored || flushed < first-1 {
+	if flushed := listing(p); int(p.indexStore.stores.Load()-storesBefore) < stored || flushed != first {
 		t.Fatalf("after a flush: %d calls (first %d), %d buckets rewritten, want %d", flushed, first, p.indexStore.stores.Load()-storesBefore, stored)
 	}
 }
