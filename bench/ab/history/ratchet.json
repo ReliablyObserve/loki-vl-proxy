@@ -532,6 +532,20 @@
   "shape": "FA1 breakdown of a renamed key, logfmt count"
  },
  {
+  "added": "2026-12-14",
+  "commit": "e4938c6ddcadebcd092c108dc50c30ae2bde85e4",
+  "range": "1h",
+  "set": "field-mapping-alias-collision",
+  "shape": "FA3 breakdown of a renamed key beside its stream label, logfmt count"
+ },
+ {
+  "added": "2026-12-14",
+  "commit": "e4938c6ddcadebcd092c108dc50c30ae2bde85e4",
+  "range": "1h",
+  "set": "field-mapping-alias-collision",
+  "shape": "FA4 logfmt filter on a renamed key, by the stream label"
+ },
+ {
   "added": "2026-12-07",
   "commit": "61ccbd621bcc076bb2e6f9f47674081bbe365b07",
   "range": "1h",
@@ -938,6 +952,20 @@
   "shape": "E field breakdown pipeline (explore)"
  },
  {
+  "added": "2026-12-14",
+  "commit": "e4938c6ddcadebcd092c108dc50c30ae2bde85e4",
+  "range": "1h",
+  "set": "json-filter-pushdown",
+  "shape": "F field breakdown service_version (explore)"
+ },
+ {
+  "added": "2026-12-14",
+  "commit": "e4938c6ddcadebcd092c108dc50c30ae2bde85e4",
+  "range": "24h",
+  "set": "json-filter-pushdown",
+  "shape": "F field breakdown service_version (explore)"
+ },
+ {
   "added": "2026-10-28",
   "commit": "507915a5d2cf350efe907aa11ada7ae5c22ca0a5",
   "range": "6h",
@@ -1008,9 +1036,23 @@
   "shape": "I grafana volume of B"
  },
  {
+  "added": "2026-12-14",
+  "commit": "e4938c6ddcadebcd092c108dc50c30ae2bde85e4",
+  "range": "1h",
+  "set": "json-filter-pushdown",
+  "shape": "J explore volume, logfmt exact filter"
+ },
+ {
   "added": "2026-12-07",
   "commit": "61ccbd621bcc076bb2e6f9f47674081bbe365b07",
   "range": "1h",
+  "set": "json-filter-pushdown",
+  "shape": "L explore volume, json exact filter"
+ },
+ {
+  "added": "2026-12-14",
+  "commit": "e4938c6ddcadebcd092c108dc50c30ae2bde85e4",
+  "range": "24h",
   "set": "json-filter-pushdown",
   "shape": "L explore volume, json exact filter"
  },
@@ -1139,6 +1181,13 @@
   "range": "6h",
   "set": "keep-series-grouping",
   "shape": "K5 rate, keep namespace"
+ },
+ {
+  "added": "2026-12-14",
+  "commit": "e4938c6ddcadebcd092c108dc50c30ae2bde85e4",
+  "range": "1h",
+  "set": "keep-series-grouping",
+  "shape": "K6 count by kept key, json"
  },
  {
   "added": "2026-11-08",
@@ -2065,6 +2114,27 @@
   "shape": "LS8 json count by level_extracted, collision"
  },
  {
+  "added": "2026-12-14",
+  "commit": "e4938c6ddcadebcd092c108dc50c30ae2bde85e4",
+  "range": "1h",
+  "set": "line-format-templates",
+  "shape": "LT1 logs, json then a function line_format"
+ },
+ {
+  "added": "2026-12-14",
+  "commit": "e4938c6ddcadebcd092c108dc50c30ae2bde85e4",
+  "range": "1h",
+  "set": "line-format-templates",
+  "shape": "LT2 count by a label a function label_format writes"
+ },
+ {
+  "added": "2026-12-14",
+  "commit": "e4938c6ddcadebcd092c108dc50c30ae2bde85e4",
+  "range": "1h",
+  "set": "line-format-templates",
+  "shape": "LT5 bytes rate of a line_format of labels"
+ },
+ {
   "added": "2026-10-22",
   "commit": "81acec5a8423e504ac94aee4831c9d0a06221d36",
   "range": "1h",
@@ -2175,6 +2245,13 @@
   "range": "6h",
   "set": "metric-latency-gap",
   "shape": "DL6 explore volume, level filter before json"
+ },
+ {
+  "added": "2026-12-14",
+  "commit": "e4938c6ddcadebcd092c108dc50c30ae2bde85e4",
+  "range": "1h",
+  "set": "mixed-parser-metrics",
+  "shape": "explicit JSON then logfmt grouped count"
  },
  {
   "added": "2026-11-30",
@@ -2366,6 +2443,13 @@
   "shape": "N9 instant sum of max"
  },
  {
+  "added": "2026-12-14",
+  "commit": "e4938c6ddcadebcd092c108dc50c30ae2bde85e4",
+  "range": "1h",
+  "set": "numeric-filter-guard",
+  "shape": "NG1 logs, json status >= 500"
+ },
+ {
   "added": "2026-12-07",
   "commit": "61ccbd621bcc076bb2e6f9f47674081bbe365b07",
   "range": "1h",
@@ -2401,6 +2485,20 @@
   "shape": "NG3 rate by method, json status >= 400"
  },
  {
+  "added": "2026-12-14",
+  "commit": "e4938c6ddcadebcd092c108dc50c30ae2bde85e4",
+  "range": "6h",
+  "set": "numeric-filter-guard",
+  "shape": "NG3 rate by method, json status >= 400"
+ },
+ {
+  "added": "2026-12-14",
+  "commit": "e4938c6ddcadebcd092c108dc50c30ae2bde85e4",
+  "range": "1h",
+  "set": "numeric-filter-guard",
+  "shape": "NG4 count, json status == 200"
+ },
+ {
   "added": "2026-12-07",
   "commit": "61ccbd621bcc076bb2e6f9f47674081bbe365b07",
   "range": "24h",
@@ -2415,6 +2513,13 @@
   "shape": "NG4 count, json status == 200"
  },
  {
+  "added": "2026-12-14",
+  "commit": "e4938c6ddcadebcd092c108dc50c30ae2bde85e4",
+  "range": "1h",
+  "set": "numeric-filter-guard",
+  "shape": "NG6 count, logfmt amount > 5000"
+ },
+ {
   "added": "2026-12-07",
   "commit": "61ccbd621bcc076bb2e6f9f47674081bbe365b07",
   "range": "24h",
@@ -2427,6 +2532,48 @@
   "range": "6h",
   "set": "numeric-filter-guard",
   "shape": "NG6 count, logfmt amount > 5000"
+ },
+ {
+  "added": "2026-12-14",
+  "commit": "e4938c6ddcadebcd092c108dc50c30ae2bde85e4",
+  "range": "1h",
+  "set": "offset-ranked-binary",
+  "shape": "O1 sort over a per-service ratio, offset on one side"
+ },
+ {
+  "added": "2026-12-14",
+  "commit": "e4938c6ddcadebcd092c108dc50c30ae2bde85e4",
+  "range": "6h",
+  "set": "offset-ranked-binary",
+  "shape": "O1 sort over a per-service ratio, offset on one side"
+ },
+ {
+  "added": "2026-12-14",
+  "commit": "e4938c6ddcadebcd092c108dc50c30ae2bde85e4",
+  "range": "1h",
+  "set": "offset-ranked-binary",
+  "shape": "O2 sort_desc over a per-service difference, offset on one side"
+ },
+ {
+  "added": "2026-12-14",
+  "commit": "e4938c6ddcadebcd092c108dc50c30ae2bde85e4",
+  "range": "6h",
+  "set": "offset-ranked-binary",
+  "shape": "O2 sort_desc over a per-service difference, offset on one side"
+ },
+ {
+  "added": "2026-12-14",
+  "commit": "e4938c6ddcadebcd092c108dc50c30ae2bde85e4",
+  "range": "1h",
+  "set": "offset-ranked-binary",
+  "shape": "O3 per-service ratio, different offsets on the two sides"
+ },
+ {
+  "added": "2026-12-14",
+  "commit": "e4938c6ddcadebcd092c108dc50c30ae2bde85e4",
+  "range": "6h",
+  "set": "offset-ranked-binary",
+  "shape": "O3 per-service ratio, different offsets on the two sides"
  },
  {
   "added": "2026-10-29",
