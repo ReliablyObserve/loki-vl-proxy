@@ -107,12 +107,12 @@ func hasSeriesTie(s dynWindowScenario) bool {
 // TestBareRootBucketMergeMatchesReference: over generated rows and sliding windows (a range equal to the step, twice
 // it, five times it, and one the step does not divide), first, last, avg, stddev and stdvar over time at the root over
 // a json or a logfmt parser answer the reference's series and values from one stats read, with no raw rows, on
-// VictoriaLogs v1.49.0 and v1.54.0.
+// VictoriaLogs v1.49.0 and v1.56.0.
 //
 // conformance: semantics/unwrap-bare-root-series-bucket-merge
 func TestBareRootBucketMergeMatchesReference(t *testing.T) {
 	fns := []string{"first_over_time", "last_over_time", "avg_over_time", "stddev_over_time", "stdvar_over_time"}
-	for _, version := range []string{"v1.49.0", "v1.54.0"} {
+	for _, version := range []string{"v1.49.0", "v1.56.0"} {
 		for _, parser := range []string{"json", "logfmt"} {
 			for _, fn := range fns {
 				name := fmt.Sprintf("%s/%s/%s", version, parser, fn)
@@ -261,7 +261,7 @@ func TestBareRootBucketMergeLeavesWhatItCannotHold(t *testing.T) {
 			if tc.edit != nil {
 				tc.edit(&s)
 			}
-			emu := &vlemu.Emulator{T: t, Rows: s.rows, Field: "amount", Version: "v1.54.0"}
+			emu := &vlemu.Emulator{T: t, Rows: s.rows, Field: "amount", Version: "v1.56.0"}
 			_, code, body := runDynWindowScenario(t, emu, s, tc.cfg)
 			if code != 200 {
 				t.Fatalf("%d %s", code, body)
@@ -290,7 +290,7 @@ func TestBareRootBucketMergeSeriesLimitIsTheRawAnswer(t *testing.T) {
 	s := dynWindowScenario{fn: "avg_over_time", parser: "json", bare: true, window: 5 * time.Minute, step: time.Minute, start: base.Add(time.Minute).UnixNano(), end: base.Add(2 * time.Minute).UnixNano(), rows: rows}
 	cfg := Config{LabelStyle: LabelStyleUnderscores, MetadataFieldMode: MetadataFieldModeTranslated}
 	run := func(lowering bool, headers map[string]string) (int, string, int) {
-		backend := httptest.NewServer((&vlemu.Emulator{T: t, Rows: s.rows, Field: "amount", Version: "v1.54.0"}).Handler())
+		backend := httptest.NewServer((&vlemu.Emulator{T: t, Rows: s.rows, Field: "amount", Version: "v1.56.0"}).Handler())
 		defer backend.Close()
 		c := cfg
 		c.BackendURL, c.LogLevel, c.BackendMinVersion, c.BackendVersionCheckTimeout = backend.URL, "error", "v1.49.0", time.Second

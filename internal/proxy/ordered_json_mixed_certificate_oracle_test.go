@@ -65,7 +65,7 @@ func TestOrderedMixedStatsCertifiedClassMatchesFullClass(t *testing.T) {
 		row{-3 * time.Second, `{"k":"body"}`, [][2]string{{"wide1", strings.Repeat("w", 47)}}})
 	query := `sum by(k)(count_over_time({app="mixed-cert"} | json k="[\"k\"]" | logfmt | drop __error__, __error_details__ | k!="" [1m]))`
 	start, end, step := at.Add(-2*time.Minute), at.Add(2*time.Minute), 15*time.Second
-	for _, version := range []struct{ name, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.54.0", ""}} {
+	for _, version := range []struct{ name, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.56.0", ""}} {
 		for _, dataset := range []struct {
 			name         string
 			rows         []row

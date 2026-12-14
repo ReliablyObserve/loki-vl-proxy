@@ -15,6 +15,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/capability"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/proxy"
@@ -346,7 +347,11 @@ func typedQueryPair(q, v string) (typed, built string, ok bool) {
 		// same, and the proxy serves the plan's text, held to Loki by the spelling's differential.
 		return "", "", false
 	}
-	caps := logsql.CapabilitiesFor(strings.TrimPrefix(v, "v"))
+	// Each oracle has one recipient. Use its translation profile before comparing
+	// ranking operands, or physical.Equal can silently remove a guarded pair.
+	set := capability.ForRelease(capability.ParseRelease(v))
+	caps := logsql.CapabilitiesOf(set)
+	caps.ExactRegexps = !set.On(capability.RegexpRE2Exact)
 	op, err := lower.PlanQuery(q, plan, lower.Profile{Caps: caps, Label: identity})
 	if err != nil {
 		return "", "", false
@@ -371,10 +376,10 @@ func typedQueryPair(q, v string) (typed, built string, ok bool) {
 		// The proxy's reference for a ranking is the operand request it sends (the whole query is never translated).
 		translate := func(s string) (string, error) {
 			out, err := translator.TranslateLogQLWithCapabilities(logql.CanonicalizeLogRanges(spelledAsTranslatorReads(s)), identity, nil, caps)
-			if err == nil && strings.HasPrefix(strings.TrimSpace(out), "|") {
-				out = "* " + strings.TrimSpace(out)
+			if err != nil {
+				return "", err
 			}
-			return out, err
+			return oracleTranslation(out, caps), nil
 		}
 		want, ref, routed, err := proxy.PostAggregationPhysical(routedQuery(q), translate)
 		if err != nil || !routed {
@@ -385,7 +390,7 @@ func typedQueryPair(q, v string) (typed, built string, ok bool) {
 		if !physical.Equal(want, op) {
 			return "", "", false
 		}
-		return guardedPair(vq.Text, ref)
+		return guardedPair(vq.Text, ref, caps)
 	}
 	// The string translator gets the text the handlers translate: the request rewrite removes comments and
 	// canonicalizes the ranges first. It is held to the spelling it reads as Loki does (spelledAsTranslatorReads).
@@ -395,8 +400,44 @@ func typedQueryPair(q, v string) (typed, built string, ok bool) {
 	}
 	// The translator writes a label called not or in bare, which VictoriaLogs rejects; the plan quotes it, and the
 	// pair is the plan's text and the translator's made right.
-	built = lower.QuoteKeywordFieldText(built)
-	return guardedPair(vq.Text, built)
+	built = lower.QuoteKeywordFieldText(oracleTranslation(built, caps))
+	return guardedPair(vq.Text, built, caps)
+}
+
+// oracleTranslation follows exactTranslation and cacheTranslation, in that order.
+func oracleTranslation(text string, caps logsql.Capabilities) string {
+	text = guardTranslation(text, caps.ExactRegexps)
+	if trimmed := strings.TrimSpace(text); strings.HasPrefix(trimmed, "|") {
+		return "* " + trimmed
+	}
+	return text
+}
+
+// conformance: semantics/regexp-line-filter-exact-below-vl-1-56, semantics/regexp-dot-matches-newline-on-fast-paths, semantics/regexp-explicit-dotall-flag-dropped-on-slow-path
+func TestTypedQueryPairRegexpProfiles(t *testing.T) {
+	for _, v := range []string{"v1.49.0", "v1.56.0"} {
+		for _, q := range []string{
+			`{app="a"} |~ ".+timeout.+"`,
+			`{app="a"} |~ "error\\b"`,
+			`topk(3, rate({app="a"} |~ ".+timeout.+" [5m]))`,
+			`{app="a"} |~ "(?s)x." | json | detected_level="error"`,
+		} {
+			typed, built, ok := typedQueryPair(q, v)
+			// A hoisted level test can quote the same literal differently.
+			typedOK, plan := ours(typed)
+			builtOK, ref := ours(built)
+			profile := diffProfile{version: v}
+			if !ok || !typedOK || !builtOK || plan != ref || typed == "" ||
+				typed != profile.sentForm(typed) || built != profile.sentForm(built) {
+				t.Errorf("%s %q pair=%t\nplan %.180s\nreference %.180s", v, q, ok, typed, built)
+			}
+		}
+		const raw = `app:="a" ~"error\\b"`
+		typed, built, ok := typedQueryPair(`{app="a"} |~ "error\\b"`, v)
+		if want := (diffProfile{version: v}).sentForm(raw); !ok || typed != want || built != want {
+			t.Errorf("%s boundary pair=(%s, %s), want %s", v, typed, built, want)
+		}
+	}
 }
 
 // hoistedPair is the pair of a query with a filter on detected_level after a stage: the plan's text and the
@@ -417,10 +458,8 @@ func hoistedPair(q string, op physical.Op, caps logsql.Capabilities) (typed, bui
 	if err != nil || strings.HasPrefix(built, `"`) {
 		return "", "", false
 	}
-	if strings.HasPrefix(built, "|") {
-		built = "* " + built
-	}
-	return guardedPair(withoutKeptOriginals(leadingFilterMerged(vq.Text)), withoutKeptOriginals(lower.QuoteKeywordFieldText(built)))
+	built = lower.QuoteKeywordFieldText(oracleTranslation(built, caps))
+	return guardedPair(withoutKeptOriginals(leadingFilterMerged(vq.Text)), withoutKeptOriginals(built), caps)
 }
 
 // spelledAsTranslatorReads is q in the spelling the string translator reads as Loki does: each run of the blanks Loki's
@@ -475,13 +514,13 @@ func isNameByte(c byte) bool {
 	return c == '_' || c == '.' || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= 0x80
 }
 
-// guardedPair is the two texts as the proxy sends them: every query it sends to VictoriaLogs passes the outbound
-// guard (logsql.GuardReservedFieldCase), which rewrites a filter on _time, _stream or _stream_id in another letter
-// case into a copy into a scratch field around it, because VictoriaLogs cannot read back from its own print the
-// filter the translator writes (semantics/reserved-field-name-case-outbound). A text with no such name comes back as
-// it is.
-func guardedPair(typed, built string) (string, string, bool) {
-	return logsql.GuardReservedFieldCase(typed), logsql.GuardReservedFieldCase(built), true
+// guardedPair compares both independently built texts after the outbound
+// reserved-field and regexp guards for the receiving VictoriaLogs release.
+func guardedPair(typed, built string, caps logsql.Capabilities) (string, string, bool) {
+	sent := func(text string) string {
+		return lower.GuardOutboundFor(physical.VLQuery{Text: text}, caps.ExactRegexps).(physical.VLQuery).Text
+	}
+	return sent(typed), sent(built), true
 }
 
 // isEvaluatedOp reports whether op is a ranking, stddev or stdvar, which the proxy evaluates itself.
@@ -895,11 +934,21 @@ func TestMissingConstructsAreThoseNeitherCoveredNorIgnored(t *testing.T) {
 
 // The committed coverage file parses, and every construct of every matrix version with a constructs list beside
 // LVP_QUERY_CORPUS_OUT is covered or ignored.
+// conformance: architecture-syntax-package-layering
 func TestConstructCoverageFileParses(t *testing.T) {
 	var coverage map[string]json.RawMessage
 	readJSON(t, coveragePath, &coverage)
 	if _, err := missingConstructs(map[string][]string{}, coverage); err != nil {
 		t.Fatalf("%s: %v", coveragePath, err)
+	}
+	// filterNoMatch is upstream's optimized NOT *: the typed negated Wildcard covers it, rather than ignoring it.
+	var filters []string
+	if err := json.Unmarshal(coverage["filters"], &filters); err != nil || !slices.Contains(filters, "no_match") {
+		t.Fatalf("typed no-match alias must be covered, not ignored: filters=%v err=%v", filters, err)
+	}
+	missing, err := missingConstructs(map[string][]string{"filters": {"no_match"}}, coverage)
+	if err != nil || len(missing) != 0 {
+		t.Fatalf("typed no-match alias is not covered: missing=%v err=%v", missing, err)
 	}
 }
 

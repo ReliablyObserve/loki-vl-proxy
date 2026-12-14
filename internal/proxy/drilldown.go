@@ -932,19 +932,25 @@ func inferDetectedType(value interface{}) string {
 		}
 		return "float"
 	case string:
-		if _, err := time.ParseDuration(v); err == nil {
-			return "duration"
-		}
-		if _, err := strconv.ParseInt(v, 10, 64); err == nil {
-			return "int"
-		}
-		if _, err := strconv.ParseFloat(v, 64); err == nil {
-			return "float"
-		}
-		return "string"
+		return detectedStringType(v)
 	default:
 		return "string"
 	}
+}
+
+// ParseDuration accepts a bare zero. Loki counts it as an integer, so a
+// sample containing both zero and nonzero integers keeps its numeric type.
+func detectedStringType(s string) string {
+	if _, err := strconv.ParseInt(s, 10, 64); err == nil {
+		return "int"
+	}
+	if _, err := time.ParseDuration(s); err == nil {
+		return "duration"
+	}
+	if _, err := strconv.ParseFloat(s, 64); err == nil {
+		return "float"
+	}
+	return "string"
 }
 
 func unifyDetectedType(current, next string) string {
@@ -1401,17 +1407,7 @@ func inferDetectedTypeFJ(v *fj.Value) string {
 		}
 		return "float"
 	case fj.TypeString:
-		s := string(v.GetStringBytes())
-		if _, err := time.ParseDuration(s); err == nil {
-			return "duration"
-		}
-		if _, err := strconv.ParseInt(s, 10, 64); err == nil {
-			return "int"
-		}
-		if _, err := strconv.ParseFloat(s, 64); err == nil {
-			return "float"
-		}
-		return "string"
+		return detectedStringType(string(v.GetStringBytes()))
 	default:
 		return "string"
 	}
@@ -2853,14 +2849,14 @@ type detectedLabelsCachePayload struct {
 }
 
 func (p *Proxy) detectedFieldsCacheKey(ctx context.Context, query, start, end string, lineLimit int) string {
-	prefix := "detect_fields" + detectedFieldsExtractedSuffixVersion + ":"
+	prefix := "detect_fields" + detectedFieldsVersion + ":"
 	if p.fieldsSampleOnly(ctx) {
 		prefix += sampledFieldCacheKeyVersion + ":"
 		query = strings.TrimSpace(query)
 	} else {
 		query = defaultFieldDetectionQuery(query)
 	}
-	key := prefix + getOrgID(ctx) + ":" + query + ":" + start + ":" + end + ":" + strconv.Itoa(lineLimit) + p.answerTTLKeyFence("detected_fields")
+	key := prefix + getOrgID(ctx) + ":" + query + ":" + start + ":" + end + ":" + strconv.Itoa(lineLimit) + p.answerTTLKeyFence("detected_fields") + regexpExactResponseKeyVersion(query)
 	if origReq, ok := ctx.Value(origRequestKey).(*http.Request); ok && origReq != nil {
 		if fp := p.fingerprintFromCtx(ctx, origReq); fp != "" {
 			key += ":auth:" + fp
@@ -2870,7 +2866,7 @@ func (p *Proxy) detectedFieldsCacheKey(ctx context.Context, query, start, end st
 }
 
 func (p *Proxy) detectedLabelsCacheKey(ctx context.Context, query, start, end string, lineLimit int) string {
-	key := "detect_labels:" + getOrgID(ctx) + ":" + defaultFieldDetectionQuery(query) + ":" + start + ":" + end + ":" + strconv.Itoa(lineLimit) + p.detectLabelsTTLKeyFence()
+	key := "detect_labels:" + getOrgID(ctx) + ":" + defaultFieldDetectionQuery(query) + ":" + start + ":" + end + ":" + strconv.Itoa(lineLimit) + p.detectLabelsTTLKeyFence() + regexpExactResponseKeyVersion(query)
 	if origReq, ok := ctx.Value(origRequestKey).(*http.Request); ok && origReq != nil {
 		if fp := p.fingerprintFromCtx(ctx, origReq); fp != "" {
 			key += ":auth:" + fp

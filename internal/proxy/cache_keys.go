@@ -55,9 +55,9 @@ const logLineCacheKeyVersion = "line-v6"
 // entries written under URL-only POST identities.
 const detectedMetadataCacheKeyVersion = "@detected-level-form-v2"
 
-// detectedFieldsExtractedSuffixVersion fences /detected_fields answers cached before a parsed key named like a
-// label of the row's own stream was listed as name_extracted (semantics/detected-fields-extracted-suffix).
-const detectedFieldsExtractedSuffixVersion = "@extracted-suffix-v1"
+// detectedFieldsVersion fences both the scan and the reply for /detected_fields.
+// Older answers typed bare zero as a duration or missed the extracted suffix.
+const detectedFieldsVersion = "@integer-zero-v2"
 
 // The Loki profile's sampled answer must never share a cache entry with an
 // index-enriched answer from older binaries or other metadata profiles.
@@ -92,7 +92,7 @@ func readCacheKeyVersion(endpoint string) string {
 	case "index_stats":
 		return indexStatsCacheKeyVersion
 	case "detected_fields":
-		return detectedMetadataCacheKeyVersion + detectedFieldsExtractedSuffixVersion
+		return detectedMetadataCacheKeyVersion + detectedFieldsVersion
 	case "detected_field_values", "detected_labels":
 		return detectedMetadataCacheKeyVersion
 	default:
@@ -150,6 +150,7 @@ func (p *Proxy) canonicalReadCacheKey(endpoint, orgID string, r *http.Request, e
 		if fence := p.readCacheKeyTTLFence(endpoint); fence != "" {
 			computed += fence
 		}
+		computed += readKeyRegexpExactFence(r)
 		p.readCacheKeyMemoMu.Lock()
 		if p.readCacheKeyMemo == nil {
 			p.readCacheKeyMemo = make(map[canonicalReadCacheMemoKey]string, 2048)
@@ -170,7 +171,7 @@ func (p *Proxy) canonicalReadCacheKey(endpoint, orgID string, r *http.Request, e
 	if fence := p.readCacheKeyTTLFence(endpoint); fence != "" {
 		key += fence
 	}
-	return key
+	return key + readKeyRegexpExactFence(r)
 }
 
 // ignoresLabelBrowseParams reports whether endpoint is a label endpoint whose

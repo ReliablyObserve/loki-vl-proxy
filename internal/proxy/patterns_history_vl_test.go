@@ -16,7 +16,7 @@ import (
 	"github.com/ReliablyObserve/Loki-VL-proxy/test/oraclerun"
 )
 
-// The history's counts, on VictoriaLogs itself (v1.49.0, the oldest supported, and v1.54.0 through the
+// The history's counts, on VictoriaLogs itself (v1.49.0, the oldest supported, and v1.56.0 through the
 // serve oracle): a 21h history whose timeline over the whole span holds more rows than -patterns-max-counts-rows,
 // read in chunks within it, answers every line of every level in every step of the range, a step that crosses a
 // window's or a read's edge included, whichever windows were cached already. LVP_RUN_ORACLES=1 runs it.
@@ -49,7 +49,7 @@ func TestPatternHistoryCountsMatchTheLinesOnVictoriaLogs(t *testing.T) {
 		rows = append(rows, oraclerun.ServeRow{TS: at.UnixNano(), Stream: [][2]string{{"app", "api"}}, Fields: [][2]string{{"level", level}, {"_msg", msg}}})
 	}
 	sort.Slice(rows, func(a, b int) bool { return rows[a].TS < rows[b].TS })
-	for _, version := range []struct{ name, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.54.0", ""}} {
+	for _, version := range []struct{ name, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.56.0", ""}} {
 		t.Run(version.name, func(t *testing.T) {
 			srv, err := oraclerun.StartVLServe(filepath.Join("..", "..", "test", "oracle", "vl"), version.modfile, []oraclerun.ServeDataSet{{Tenant: 0, Rows: rows}})
 			if err != nil {

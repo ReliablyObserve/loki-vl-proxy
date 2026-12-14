@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/capability"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/proxy"
@@ -37,7 +38,7 @@ import (
 //   - Loki: the Loki oracle's process command (test/oracle/loki) for every line of every stream: whether the
 //     selector selects the stream, whether the pipeline keeps the line, the line and the labels after the stages,
 //     in Loki's categories (stream, structured metadata, parsed).
-//   - VictoriaLogs: the store oracle (test/oracle/vl, v1.54.0 and v1.49.0) holds the same lines as the Loki push
+//   - VictoriaLogs: the store oracle (test/oracle/vl, v1.56.0 and v1.49.0) holds the same lines as the Loki push
 //     API hands them over (stream labels, then structured metadata, then _msg; each name spelled as the profile's
 //     label translator writes it upstream) and runs the plan's LogsQL and the string translator's LogsQL.
 //   - Proxy: the rows VictoriaLogs returned go through a fresh proxy's query_range handler (proxy.New, the profile's
@@ -84,13 +85,22 @@ type diffProfile struct {
 
 func diffProfiles() []diffProfile {
 	return []diffProfile{
-		{"v1.54 loki profile", "v1.54.0", "", proxy.LabelStyleUnderscores, proxy.MetadataFieldModeTranslated},
+		{"v1.56 loki profile", "v1.56.0", "", proxy.LabelStyleUnderscores, proxy.MetadataFieldModeTranslated},
 		{"v1.49 loki profile", "v1.49.0", "go.v1.49.0.mod", proxy.LabelStyleUnderscores, proxy.MetadataFieldModeTranslated},
 	}
 }
 
 // toVL is the profile's upstream spelling of a Loki label name.
 func (p diffProfile) toVL() func(string) string { return proxy.NewLabelTranslator(p.style, nil).ToVL }
+
+// sentForm is text as the handler of the profile sends it: on a release before v1.56.0 the outbound guard writes
+// the regexp filters that release's matcher reads unlike RE2 in their exact form (logsql.GuardRegexpExact).
+func (p diffProfile) sentForm(text string) string {
+	if capability.ForRelease(capability.ParseRelease(p.version)).On(capability.RegexpRE2Exact) {
+		return logsql.GuardRegexpNewlines(text)
+	}
+	return logsql.GuardRegexpExact(text)
+}
 
 // vlKey names the recorded VictoriaLogs answers of the profile: its version and its data set's spelling.
 func (p diffProfile) vlKey() string { return p.version + "/" + string(p.style) }
@@ -285,6 +295,7 @@ func findDiffOptions(dq diffQuery, prof diffProfile, sent string) (diffOptions, 
 		for _, keepLine := range []bool{false, true} {
 			tr, _ := diffTranslate(v, prof, keepLine)
 			pl, perr := diffLower(v, prof, keepLine)
+			tr, pl = prof.sentForm(tr), prof.sentForm(pl)
 			o := diffOptions{variant: v, keepLine: keepLine, plan: pl, translator: tr, planErr: perr}
 			switch {
 			case pl != "" && pl == sent && tr == sent:

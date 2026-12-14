@@ -26,6 +26,7 @@ func binOpLowering(t testing.TB, q string, prof rangeProfile) (lowered, legacy s
 	}
 	legacy, terr := translator.TranslateLogQLWithCapabilities(logql.CanonicalizeLogRanges(q), prof.label, prof.stream, prof.caps)
 	legacy = guardedLegacy(p, legacy, terr)
+	legacy = guardedTranslationText(legacy, prof.caps)
 	if strings.HasPrefix(legacy, `"`) && logql.ValidateLogQL(q) != "" {
 		// A spelling the request's rewrite keeps because the validation rejects the query, which the translator
 		// reads as a phrase: the proxy answers Loki's error before anything is planned or translated.
@@ -96,7 +97,8 @@ func spellingHeldHere(t testing.TB, q, c string, op physical.Op, prof rangeProfi
 	switch c {
 	case translatorspelling.QuantileLiteral, translatorspelling.UnwrapConversionBlank:
 		ref, err := translator.TranslateLogQLWithCapabilities(logql.CanonicalizeLogRanges(translatorspelling.Respell(q)), prof.label, prof.stream, prof.caps)
-		return err == nil && physical.Encode(op) == ref
+		// Respell translates again, so apply the same outbound regexp guard as on the original query.
+		return err == nil && physical.Encode(op) == guardedTranslationText(ref, prof.caps)
 	}
 	inner := q
 	if lm, ok := op.(physical.LabelMap); ok {
@@ -176,6 +178,7 @@ func routeBinary(bin *logql.BinOpExpr, op physical.Binary, prof rangeProfile) (l
 		text := logql.CanonicalizeLogRanges(side.String())
 		legacy, terr := translator.TranslateLogQLWithCapabilities(text, prof.label, prof.stream, prof.caps)
 		legacy = guardedLegacy(rangeAggPlan(text), legacy, terr)
+		legacy = guardedTranslationText(legacy, prof.caps)
 		want, derr := translator.DecodePhysical(legacy)
 		enc := physical.Encode(got)
 		same = same && terr == nil && derr == nil && enc == legacy && physical.Equal(want, got)

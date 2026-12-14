@@ -11,8 +11,10 @@ import (
 	"testing"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/querycorpus"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/lower"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/physical"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translator"
 )
@@ -285,13 +287,78 @@ func (p planProfile) translateOutcome(q string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	var out string
 	if p.keepLine {
 		if _, isLog := expr.(*logql.LogQuery); !isLog {
 			return "", fmt.Errorf("not a log query")
 		}
-		return translator.TranslateLogQueryKeepingLine(q, p.labelFn, p.stream, p.caps)
+		out, err = translator.TranslateLogQueryKeepingLine(q, p.labelFn, p.stream, p.caps)
+	} else {
+		out, err = translator.TranslateLogQLWithCapabilities(q, p.labelFn, p.stream, p.caps)
 	}
-	return translator.TranslateLogQLWithCapabilities(q, p.labelFn, p.stream, p.caps)
+	if err != nil {
+		return "", err
+	}
+	return guardTranslation(out, p.caps.ExactRegexps), nil
+}
+
+// The proxy normalizes every query operand before it caches the translation
+// (exactTranslation), including newline semantics on releases with the exact gate.
+func guardTranslation(out string, exact bool) string {
+	if !logsql.MayHoldInexactRegexpText(out) {
+		return out
+	}
+	op, err := translator.DecodePhysical(out)
+	if err != nil {
+		return out // the production boundary guards texts the codec cannot read
+	}
+	guarded, changed := lower.GuardRegexpsChangedFor(op, exact)
+	if changed {
+		out = physical.Encode(guarded)
+	}
+	return out
+}
+
+// conformance: semantics/regexp-line-filter-exact-below-vl-1-56, semantics/regexp-dot-matches-newline-on-fast-paths, semantics/regexp-explicit-dotall-flag-dropped-on-slow-path
+func TestPlanProfileRegexpNormalization(t *testing.T) {
+	queries := []string{
+		`{app="a"} |~ "error\\b"`,
+		`{app="a"} |~ ".+timeout.+"`,
+		`{app="a"} |~ "(?s)x."`,
+		`label_replace(rate({app="a"} |~ "err.r" [5m]), "svc", "$1", "app", "(.*)")`,
+	}
+	for _, version := range []string{"v1.49.0", "v1.56.0"} {
+		for _, keepLine := range []bool{false, true} {
+			prof := planProfile{name: version, caps: logsql.CapabilitiesFor(version), keepLine: keepLine}
+			for _, q := range queries {
+				expr, err := logql.Parse(q)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, isLog := expr.(*logql.LogQuery); keepLine && !isLog {
+					continue
+				}
+				plan, err := queryplan.Build(expr, planInputs(expr))
+				if err != nil {
+					t.Fatal(err)
+				}
+				got, err := nativeLowering(q, plan, prof)
+				if err != nil {
+					t.Fatalf("%s keepLine=%t: %q: %v", version, keepLine, q, err)
+				}
+				text, err := prof.translateOutcome(q)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if want := physical.Encode(got); text != want {
+					t.Fatalf("%s keepLine=%t: %q\nprofile %s\nlowered %s", version, keepLine, q, text, want)
+				}
+				if other, ok := prof.translate(q); !ok || other != text {
+					t.Fatalf("the shadow and key profiles disagree: %q, %q (%t)", text, other, ok)
+				}
+			}
+		}
+	}
 }
 
 // translation is what the string translator made of one query under one profile, and the structure it compares by.

@@ -24,7 +24,7 @@ services:
 
   # ── VictoriaLogs ───────────────────────────────────────────────────────────
   victorialogs:
-    image: victoriametrics/victoria-logs:v1.54.0
+    image: victoriametrics/victoria-logs:v1.56.0
     ports:
       - "9428:9428"
     command:
@@ -44,7 +44,7 @@ services:
 
   # ── loki-vl-proxy ──────────────────────────────────────────────────────────
   loki-vl-proxy:
-    image: ghcr.io/reliablyobserve/loki-vl-proxy:2.442.0
+    image: ghcr.io/reliablyobserve/loki-vl-proxy:2.467.0
     ports:
       - "3100:3100"
     command:

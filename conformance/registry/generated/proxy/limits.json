@@ -1067,6 +1067,20 @@
       "sizing": "64 levels is far above any hand-written query. The proxy evaluates nested binary expressions recursively, so the depth bounds the stack and the operand state held at once. -max-query-nesting-depth refuses deep queries earlier, when it is set. Instance-wide: it guards proxy CPU, not a tenant's data."
     },
     {
+      "flag": "max-delete-tasks-per-tenant",
+      "helm_value": "extraArgs.max-delete-tasks-per-tenant",
+      "type": "Int",
+      "default": "0",
+      "unit": "tasks",
+      "bounds": "the running VictoriaLogs delete tasks of one tenant a delete request through the proxy (POST/PUT /loki/api/v1/delete with -delete-api-enabled and -delete-tombstones) may add to: the tenant's tombstones this replica holds, the new task included. While a task runs, every read of rows of the tenant's query, query_range and tail requests carries its filter negated as one extra_filters value, so the count bounds the filters VictoriaLogs evaluates per read and the bytes of every read's URL. Tasks VictoriaLogs lists (a delete submitted to it directly, a peer's) are held whatever their number: refusing one would show deleted rows; with -delete-tombstones=false there is no bound. 0 (the default) is no bound, as Loki",
+      "error": "400 `limit reached while evaluating the query` (the class of Loki's query limits) and no task started; only when an operator sets a bound: by default there is none, as Loki accepts any number of delete requests per tenant; a set bound is a deliberate difference from Loki. The request error log line names `limit_flag=-max-delete-tasks-per-tenant` with its value as `limit_value`",
+      "metric": "loki_vl_proxy_limit_hits_total{limit=\"max-delete-tasks-per-tenant\"}",
+      "alert": "none",
+      "loki_parity": "",
+      "per_tenant": false,
+      "sizing": "0 (no bound) matches Loki. Set a bound when a tenant's deletes are frequent enough to slow its reads: each running task costs every read of the tenant one more negated filter, evaluated per visited block after VictoriaLogs' block-level exits (bloom, _time, stream); a task over a day of rows takes minutes to an hour on VictoriaLogs, and VictoriaLogs runs one task at a time. VictoriaLogs' -search.maxQueryLen (16 KiB by default, counted per extra_filters value from v1.54.0) bounds each filter, not their number. Instance-wide."
+    },
+    {
       "flag": "binary-metric-max-operand-samples",
       "helm_value": "extraArgs.binary-metric-max-operand-samples",
       "type": "Int",

@@ -356,6 +356,14 @@ class WorkflowWiringTest(unittest.TestCase):
         self.assertIn("if-no-files-found: error", job)
         self.assertNotIn("docker", job)
 
+    def test_verbose_snapshot_failures_reach_the_report_with_their_exit_code(self):
+        job = self.body("snapshot-tests")
+        self.assertIn("python3 scripts/ci/failing_test_output.py events-full.json", job)
+        self.assertNotIn("head -400", job)
+        self.assertIn('echo "status=${status}" >> "$GITHUB_OUTPUT"', job)
+        self.assertIn("if: steps.tests.outputs.status != '0'", job)
+        self.assertIn("path: events-full.json", job)
+
     def test_the_plan_runs_the_base_tests_only_without_a_saved_count_and_keeps_the_shard_names_in_one_place(self):
         plan = self.body("plan")
         self.assertIn("lookup-only: true", plan)

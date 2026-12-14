@@ -17,6 +17,26 @@ why: |-
   - SW2 at 24h (proxy higher, with one point fewer from Loki);
   - H at 6h and N16 at 6h (2160 points from Loki, 2161 from the proxy).
 
+  Additional measured rows (2026-12-13, run 49083586565): PR1 count by
+  level, parenthesised json at 6h/10s and PS3 rate, json, logfmt, drop at
+  24h/60s, both aligned. Base
+  b1b18cc9e96dbff86b78bc1daed09516b7d7d181 and tested merge
+  c4179aada6440426a6a45027c2e17da54059b1a6 (PR head
+  fd01a620790be331b58c55d94651cce9ae959fc0) have complete original-window
+  proofs, identical value facets and measured answer equality. The first
+  Loki read is lower at 24 points for PR1 and 5 for PS3; the separately
+  retained lower_reference_reread, on a fresh query spelling, equals both
+  builds at every differing point and has zero lower points remaining.
+  That reread is evidence only: it does not replace the first reference
+  or turn the differing row into a passing parity result. Stack pins:
+  Loki 3.7.10 and VictoriaLogs v1.54.0. Retained summaries:
+  https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/49083586565/artifacts/16664559101
+  (summary-parenthesized-range-or-filters-aligned.json and
+  summary-parser-sum-aligned.json). They hold facets, point samples and
+  response receipts, not full response/input bodies or runtime version
+  receipts. These rows extend the observed cohort of issue 2166; the
+  source-read cause remains unproven and the case still needs recording.
+
   The cause is not established. Lines seeded near the start of the window
   may not yet be answered by Loki's reference read; this has not been proven.
   Until it is fixed, bench/ab/base-differences.json names these rows with

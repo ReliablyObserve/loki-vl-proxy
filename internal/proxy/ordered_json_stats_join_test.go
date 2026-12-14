@@ -131,7 +131,8 @@ func TestOrderedJSONStatsEarlyReturnsJoinTheirCalls(t *testing.T) {
 		levelled = `sum by (detected_level) (count_over_time({env="prod"} | json | __error__="" [1m]))`
 	)
 	unparsedProbe := func(q string) bool { return strings.Contains(q, "| filter -"+jsonObjectStartFilter+" | limit 1") }
-	hazardProbe := func(q string) bool { return strings.Contains(q, jsonLokiRejectHazard) }
+	hazard := splitHazardProbe(`env:="prod"`)
+	hazardProbe := func(q string) bool { return q == hazard }
 	foreignProbe := func(q string) bool {
 		return strings.Contains(q, "severity_number:*") && strings.HasSuffix(q, ") | limit 1")
 	}
@@ -178,7 +179,12 @@ func TestOrderedJSONStatsEarlyReturnsJoinTheirCalls(t *testing.T) {
 			if !ok || !plan.pushdown {
 				t.Fatalf("%s: expected a pushdown plan", tc.query)
 			}
-			body, served, parseDisagreement, err := p.orderedJSONStatsBuckets(context.Background(), plan, start, end, time.Minute, tc.storedLevel, false)
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			body, served, parseDisagreement, err := p.orderedJSONStatsBuckets(ctx, plan, start, end, time.Minute, tc.storedLevel, false)
+			if ctx.Err() != nil {
+				t.Fatal("the attempt did not cancel its held stats request")
+			}
 			inFlight, held, decided, log := j.snapshot()
 			if inFlight != 0 {
 				t.Fatalf("%d VictoriaLogs calls still in flight after the attempt returned; calls: %q", inFlight, log)

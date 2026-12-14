@@ -22,6 +22,7 @@ import (
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/querycorpus/plancorpus"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/lower"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/physical"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translate"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translator"
 )
@@ -131,6 +132,44 @@ func routeShapeFilters(q string) string {
 		q = q[:i]
 	}
 	return routeShapeSpace.ReplaceAllString(strings.TrimSpace(q), " ") + " … "
+}
+
+// routePredictedText applies the same outbound guard as the harness's unknown-version
+// backend before a prediction is reduced to its route shape. Recorded calls keep
+// using the unmodified shape readers, so an incorrectly sent regexp still fails.
+func routePredictedText(q string) string {
+	op := lower.GuardOutboundFor(physical.VLQuery{Text: q}, routeLoweringProfile().Caps.ExactRegexps)
+	return op.(physical.VLQuery).Text
+}
+
+// conformance: semantics/regexp-line-filter-exact-below-vl-1-56, semantics/regexp-dot-matches-newline-on-fast-paths, semantics/regexp-explicit-dotall-flag-dropped-on-slow-path
+func TestMetricRouteRegexpPredictionsUseSentFilters(t *testing.T) {
+	t.Cleanup(querycorpus.PauseRecording())
+	queries := []string{
+		`count_over_time(({namespace="prod"} |~ ".+bar")[5m])`,
+		`count_over_time({app="a"} |~ "error\\b" [5m])`,
+		`count_over_time({app="a"} |~ "(?s)x." [5m])`,
+		`sum without (route) (count_over_time({app=~"uwsum-lf-.+"}[5m]))`,
+		`count_over_time({namespace="prod"} |> "<_> GET <_> 200" [5m])`,
+		`sum(rate({app="a"}[1m])) / sum(rate({app=~".+"}[1m]))`,
+	}
+	var rows []routeRow
+	for _, q := range queries {
+		expr, msg := logql.ValidateLogQLExpr(q)
+		if msg != "" {
+			t.Fatal(msg)
+		}
+		plan, err := queryplan.Build(expr, queryplan.Inputs{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		queryplan.Resolve(plan)
+		rows = append(rows, routeRow{q: q, plan: plan, construct: lower.Construct(plan.Root), rangeDur: firstRange(plan.Root)})
+	}
+	sec, problems := runRouteParity(t, rows, nativeRoute)
+	if sec.Mismatches != 0 || sec.Native != sec.Runs {
+		t.Fatalf("regexp route predictions: native %d/%d, mismatches %d\n%s", sec.Native, sec.Runs, sec.Mismatches, joinFirstRoute(problems, 3))
+	}
 }
 
 // routeCallShape is a recorded VictoriaLogs request with its query replaced by routeQueryShape.
@@ -394,6 +433,10 @@ func routeOffsets(n queryplan.Node) int {
 // routeOperandRun is the VictoriaLogs requests and the route steps the handlers record for one aggregation (the
 // query, or one operand of a binary operation) on route, besides the steps every request records.
 func routeOperandRun(q string, p *queryplan.Plan, route lower.MetricRoute, rp routeProfile, data bool, req lower.RouteRequest) (calls, steps []string, err error) {
+	// Translation normalizes the base before the handlers inspect it and build
+	// their window and without-fold requests; guarding only the final call misses
+	// the spelling those builders actually read.
+	route.Text = exactTranslation(route.Text, routeLoweringProfile().Caps.ExactRegexps)
 	rangeDur := firstRange(p.Root)
 	var start, end time.Time
 	if !rp.instant {
@@ -408,7 +451,7 @@ func routeOperandRun(q string, p *queryplan.Plan, route lower.MetricRoute, rp ro
 			return nil, nil, err
 		}
 		form := url.Values{
-			"query":   {routeQueryShape(text)},
+			"query":   {routeQueryShape(routePredictedText(text))},
 			"start":   {routeTime(t.Add(-route.Range + 1))},
 			"end":     {routeTime(t.Add(1))},
 			"time":    {nanosToVLTimestamp(t.UnixNano())},
@@ -460,10 +503,24 @@ func routeOperandRun(q string, p *queryplan.Plan, route lower.MetricRoute, rp ro
 	if err != nil {
 		return nil, nil, err
 	}
-	params.Set("query", routeQueryShape(text))
+	sentText := routePredictedText(text)
+	probeText := sentText
+	if route.LevelProbe {
+		// Typed chain replacement serializes a nonliteral chain through its
+		// verified query tree before constructing the probe and narrowed read.
+		if loc, found := locateLevelChain(context.Background(), sentText); found && loc.canonical {
+			probeText = loc.base
+			if data {
+				sentText = loc.phaseText
+			}
+		}
+	}
+	params.Set("query", routeQueryShape(sentText))
 	calls = append(calls, "/select/logsql/stats_query_range?"+params.Encode())
 	if route.LevelProbe {
-		probe := url.Values{"query": {routeShapeFilters(route.Text) + routeLevelProbeShape}, "start": {routeTime(fetchStart)}, "end": {routeTime(end.Add(2))}, "timeout": {routeTimeout}}
+		// The pre-slot probe reads the same fully assembled normalized query:
+		// appended stats can select compaction after the base was translated.
+		probe := url.Values{"query": {routeShapeFilters(probeText) + routeLevelProbeShape}, "start": {routeTime(fetchStart)}, "end": {routeTime(end.Add(2))}, "timeout": {routeTimeout}}
 		calls = append(calls, "/select/logsql/query?"+probe.Encode())
 	}
 	return calls, steps, nil
@@ -493,7 +550,7 @@ func routeRankedGrid(route lower.MetricRoute, start, end time.Time) []string {
 	}
 	steps := int64(end.Sub(start) / route.Range)
 	form := url.Values{
-		"query":   {routeQueryShape(base + " | stats by (" + window + by + ") " + agg)},
+		"query":   {routeQueryShape(routePredictedText(base + " | stats by (" + window + by + ") " + agg))},
 		"start":   {strconv.FormatInt(anchor.UnixNano()+1, 10)},
 		"end":     {strconv.FormatInt(anchor.UnixNano()+(steps+1)*size+1, 10)},
 		"timeout": {routeTimeout},
@@ -527,6 +584,15 @@ func routeStatsText(q string, route lower.MetricRoute, phase string, start time.
 	if route.Identity && !strings.Contains(text, "| stats by (") {
 		// The grouping text is the handlers' builder; that the series keep their identity is the route's.
 		text = addStatsByStreamClause(text, nil)
+	}
+	if route.ExtremeText && route.Window != lower.WindowBuckets {
+		// The stats a range up to the step or an instant query sends pick the row's text where their shape takes the
+		// pick: the handlers' builder (unwrapTextQuery); that the route reads the text is the route's.
+		if spec, ok := statsSpecOf(statsQueryOf(text)); ok {
+			if picked, _, ok := unwrapTextQuery(text[:len(spec.BaseQuery)], text[len(spec.BaseQuery):], spec); ok {
+				text = picked
+			}
+		}
 	}
 	toVL, toLoki := routeLabelFns()
 	switch route.Window {

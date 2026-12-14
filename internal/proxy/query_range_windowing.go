@@ -39,7 +39,10 @@ var (
 )
 
 func init() {
-	windowCacheEnc, _ = zstd.NewWriter(nil, zstd.WithEncoderLevel(zstd.SpeedFastest))
+	// Window fragments do not need a multi-megabyte history per CPU. Bound the shared encoder's
+	// parallel histories while keeping its frames readable by existing disk/peer consumers.
+	windowCacheEnc, _ = zstd.NewWriter(nil, zstd.WithEncoderLevel(zstd.SpeedFastest),
+		zstd.WithEncoderConcurrency(4), zstd.WithWindowSize(128<<10))
 	windowCacheDec, _ = zstd.NewReader(nil)
 }
 

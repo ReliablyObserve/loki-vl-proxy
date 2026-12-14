@@ -17,7 +17,7 @@ import (
 	"github.com/ReliablyObserve/Loki-VL-proxy/test/oraclerun"
 )
 
-// On VictoriaLogs v1.49.0 and v1.54.0, a number filter's metric answers Loki's 400 from the first-slice probe when
+// On VictoriaLogs v1.49.0 and v1.56.0, a number filter's metric answers Loki's 400 from the first-slice probe when
 // the newest slice holds a line Loki fails to convert (the counting read is cancelled), still answers it from the
 // counting read when the only such line is outside the slice, and answers the counts when no line fails: the probe
 // never changes an answer, it only answers the 400 sooner.
@@ -44,7 +44,7 @@ func TestNumericFirstSliceOnVictoriaLogs(t *testing.T) {
 		}
 	}
 	add("oldbad", start.Add(2*time.Minute+3*time.Second), `"abc"`) // far outside the newest slice
-	for _, v := range []struct{ version, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.54.0", ""}} {
+	for _, v := range []struct{ version, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.56.0", ""}} {
 		t.Run(v.version, func(t *testing.T) {
 			srv, err := oraclerun.StartVLServe(filepath.Join("..", "..", "test", "oracle", "vl"), v.modfile, []oraclerun.ServeDataSet{rows})
 			if err != nil {

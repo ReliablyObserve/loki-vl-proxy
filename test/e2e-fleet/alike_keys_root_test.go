@@ -27,7 +27,7 @@ import (
 // The fixture is one stream of JSON lines, one every 10 seconds over an hour 8 to 9 hours old (settled): lines holding
 // zone.code, lines holding zone_code, and lines holding both in either order with different values.
 //
-// conformance: semantics/unwrap-bare-root-alike-keys-merge, peer-cache-fleet-recovery
+// conformance: semantics/unwrap-bare-root-alike-keys-merge, peer-cache-fleet-recovery, loki_api_v1_query_range
 func TestFleet_AlikeKeysRootAnswerReachesPeers(t *testing.T) {
 	rf := fleetReplicationFactor(t)
 	t.Run(fmt.Sprintf("rf=%d", rf), func(t *testing.T) { alikeKeysRootAnswerReachesPeers(t, rf) })

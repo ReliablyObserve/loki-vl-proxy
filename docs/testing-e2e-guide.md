@@ -81,7 +81,7 @@ The compose stack at `test/e2e-compat/docker-compose.yml` runs:
 | Service | Host Port | Purpose |
 |---------|-----------|---------|
 | `loki` (Loki 3.7.10) | 13101 | Reference implementation (ground truth) |
-| `victorialogs` (VictoriaLogs v1.54.0) | 19428 | Backend for the proxy |
+| `victorialogs` (VictoriaLogs v1.56.0) | 19428 | Backend for the proxy |
 | `vmauth` (vmauth v1.138.0) | (internal) | Auth proxy in front of VictoriaLogs for `loki-vl-proxy-vmauth` |
 | `vmauth-ring` (vmauth v1.138.0) | 13200 | Round-robin load balancer across the three peer-ring proxies (cache-tier benchmarks only) |
 | `victoriametrics` (VictoriaMetrics v1.119.0) | 18428 | vmalert remote-write target and scrape store for proxy/Loki/VictoriaLogs metrics |
@@ -195,6 +195,7 @@ whose members are absent fills the proxy's peer error metrics.
 | `tail-multitenancy` | Multitenancy, tail modes, security headers, metrics, gzip, derived fields, concurrent/edge queries |
 | `tail-template` | The live tail's template pipeline against Loki's tail frames (history, live, both encodings) |
 | `semantics` | Query semantics matrix, operations inventory, `TestLogQL_Exhaustive_*`, `TestPipeline_*`, range metric compatibility, Grafana clickout, missing ops |
+| `delete` | A delete through the proxy and through Loki on the same data: hidden at once on every node of the proxy's ring, by Loki within its querier's cache refresh (up to five minutes, waited for), then equal answers; the unfiltered routes keep the rows on both (`TestCompat_DeleteHidesRowsAtOnceLikeLoki`) |
 
 Some `test/e2e-compat` tests match no group pattern (for example `TestOperationsMatrix_*` and `TestPerf_*`); see [Testing](testing.md#e2e-compatibility-matrix) for the list.
 
@@ -255,7 +256,7 @@ Set environment variables before `docker compose up` to override image versions:
 | Variable | Default |
 |----------|---------|
 | `LOKI_IMAGE` | `grafana/loki:3.7.10` |
-| `VICTORIALOGS_IMAGE` | `victoriametrics/victoria-logs:v1.54.0` |
+| `VICTORIALOGS_IMAGE` | `victoriametrics/victoria-logs:v1.56.0` |
 | `GRAFANA_IMAGE` | `grafana/grafana:13.3.1` |
 | `GRAFANA_PLUGINS_PREINSTALL` | `victoriametrics-logs-datasource@0.33.1,grafana-lokiexplore-app@3.2.0` (Grafana `12.x` needs `grafana-lokiexplore-app@2.6.0`; Drilldown `3.x` requires Grafana `>= 13.2`) |
 | `PROXY_IMAGE` | `loki-vl-proxy:e2e-local` |

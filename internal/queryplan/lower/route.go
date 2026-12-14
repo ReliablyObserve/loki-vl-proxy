@@ -86,9 +86,11 @@ type MetricRoute struct {
 	// conversion rejects, so every stats pipe also groups by the flag (the proxy takes that group out of the answer
 	// and reads Loki's conversion error from it).
 	Counted bool
-	// ExtremeText is min or max over time of an unwrapped label without a conversion, counted (Counted): a bucket
-	// keeps the row of its extreme with the text the gate copied of the value, and the handlers read that text, as
-	// Loki parses it (VictoriaLogs' math parse of a value of 17 significant digits can land one ulp off).
+	// ExtremeText is min, max, first or last over time of an unwrapped label without a conversion, counted
+	// (Counted): the stats keep the row of the extreme (by value, or by time for first and last) with the text the
+	// gate copied of the value, and the handlers read that text, as Loki parses it (VictoriaLogs' math parse of a
+	// value of 17 significant digits can land one ulp off), on every window: a bucket's row, a group's row on the
+	// stats a range up to the step or an instant query sends, and the row of a min or max over those groups' rows.
 	ExtremeText bool
 	// GroupPushed is a sliding window of an unwrapped label under the extreme of the same function, by labels or
 	// none: VictoriaLogs takes the extreme per bucket and per group of the labels, and the proxy merges the buckets
@@ -200,7 +202,10 @@ func Route(p *queryplan.Plan, prof Profile, req RouteRequest) (MetricRoute, erro
 	}
 	r.StepBuckets = r.Counted && r.Window == WindowPhase
 	if u := unwrapStage(rng.In); r.Counted && u != nil && u.Converter == "" {
-		r.ExtremeText = rng.Op == logql.RangeMinOverTime || rng.Op == logql.RangeMaxOverTime
+		switch rng.Op {
+		case logql.RangeMinOverTime, logql.RangeMaxOverTime, logql.RangeFirstOverTime, logql.RangeLastOverTime:
+			r.ExtremeText = true
+		}
 	}
 	if v, ok := p.Root.(*queryplan.VectorAgg); ok && r.Counted && r.Window == WindowBuckets {
 		r.GroupPushed = groupPushed(v, rng, prof)

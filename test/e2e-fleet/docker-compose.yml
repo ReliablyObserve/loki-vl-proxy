@@ -25,7 +25,7 @@ version: "3.8"
 
 services:
   victorialogs:
-    image: ${VICTORIALOGS_IMAGE:-victoriametrics/victoria-logs:v1.54.0}
+    image: ${VICTORIALOGS_IMAGE:-victoriametrics/victoria-logs:v1.56.0}
     container_name: ${FLEET_NAME_PREFIX:-fleet}-vl
     ports:
       - "${FLEET_VL_PORT:-9428}:9428"
@@ -34,6 +34,8 @@ services:
       # The peer cache proof's fixture is 26-34h old (older than
       # -max-metadata-cache-freshness).
       - "-retentionPeriod=3d"
+      # The proxies' delete API runs delete tasks (TestFleet_DeleteTombstonesReachEveryReplica).
+      - "-delete.enable"
       - "-httpListenAddr=:9428"
     volumes:
       - vl-data:/vlogs
@@ -99,6 +101,14 @@ services:
       - "-peer-discovery=static"
       - "-peer-static=proxy-a:3100,proxy-b:3100,proxy-c:3100"
       - "-peer-auth-token=e2e-test-token"
+      # The delete API and its tombstones, for TestFleet_DeleteTombstonesReachEveryReplica: a delete through one
+      # replica is hidden on the three at once (the push); a task started on VictoriaLogs directly, and a
+      # restarted replica, follow through the task-list sync, every 15s here. Numeric tenants pass through so
+      # the test keeps its deletes on a tenant of its own and the other tests' default tenant is untouched.
+      - "-delete-api-enabled=true"
+      - "-delete-api-auth-token=e2e-delete-token"
+      - "-delete-tombstone-sync-interval=15s"
+      - "-tenant.numeric-passthrough=true"
       - "-server.admin-auth-token=e2e-test-token"
       - "-server.register-instrumentation=true"
       # No background label scans: the peer cache proof counts every
@@ -168,6 +178,14 @@ services:
       - "-peer-discovery=static"
       - "-peer-static=proxy-a:3100,proxy-b:3100,proxy-c:3100"
       - "-peer-auth-token=e2e-test-token"
+      # The delete API and its tombstones, for TestFleet_DeleteTombstonesReachEveryReplica: a delete through one
+      # replica is hidden on the three at once (the push); a task started on VictoriaLogs directly, and a
+      # restarted replica, follow through the task-list sync, every 15s here. Numeric tenants pass through so
+      # the test keeps its deletes on a tenant of its own and the other tests' default tenant is untouched.
+      - "-delete-api-enabled=true"
+      - "-delete-api-auth-token=e2e-delete-token"
+      - "-delete-tombstone-sync-interval=15s"
+      - "-tenant.numeric-passthrough=true"
       - "-server.admin-auth-token=e2e-test-token"
       - "-server.register-instrumentation=true"
       # No background label scans: the peer cache proof counts every
@@ -237,6 +255,14 @@ services:
       - "-peer-discovery=static"
       - "-peer-static=proxy-a:3100,proxy-b:3100,proxy-c:3100"
       - "-peer-auth-token=e2e-test-token"
+      # The delete API and its tombstones, for TestFleet_DeleteTombstonesReachEveryReplica: a delete through one
+      # replica is hidden on the three at once (the push); a task started on VictoriaLogs directly, and a
+      # restarted replica, follow through the task-list sync, every 15s here. Numeric tenants pass through so
+      # the test keeps its deletes on a tenant of its own and the other tests' default tenant is untouched.
+      - "-delete-api-enabled=true"
+      - "-delete-api-auth-token=e2e-delete-token"
+      - "-delete-tombstone-sync-interval=15s"
+      - "-tenant.numeric-passthrough=true"
       - "-server.admin-auth-token=e2e-test-token"
       - "-server.register-instrumentation=true"
       # No background label scans: the peer cache proof counts every
@@ -748,7 +774,7 @@ services:
   # pause, so no other test sees the pause.
   victorialogs-ddlast:
     profiles: ["ddlast"]
-    image: ${VICTORIALOGS_IMAGE:-victoriametrics/victoria-logs:v1.54.0}
+    image: ${VICTORIALOGS_IMAGE:-victoriametrics/victoria-logs:v1.56.0}
     container_name: ${FLEET_NAME_PREFIX:-fleet}-vl-ddlast
     ports:
       - "${FLEET_VL_DDLAST_PORT:-9438}:9428"

@@ -9,6 +9,124 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A range function at the root over an unwrapped label after `| json` or `| logfmt`, such as `avg_over_time(... | json | unwrap duration_ms [5m])`, no longer answers `500` where some lines hold `zone.code` and others `zone_code`. Loki names both keys `zone_code`, so they are one series. The per-series stats buckets (`avg`, `max`, `min`, `stddev` and `stdvar` over time) now fold that series from both keys. For `first_over_time` and `last_over_time`, where both keys fall in one bucket, the proxy reads the time of each key's bucket row from VictoriaLogs and keeps the earlier or the later row. A line holding both keys is now named by the one Loki keeps: the first in line order for `| json`, the first non-empty value for `| logfmt`. Before, the proxy left such a window to its row evaluator, which answered `500` past `-backend-max-buffered-response-bytes` where Loki answers `200`, and named a line holding both keys by either of them. Cached answers of these queries from earlier builds are not served (the response key fence moved to `v5`). A json line whose first key of a label's spellings is empty now gives the series that label with an empty value, as Loki does, and a nested object next to a dotted key on one line (`{"zone":{"code":..},"zone.code":..}`, which VictoriaLogs stores under one name) is named by the nested one: the proxy reads the rows whose line holds two spellings of a label the series keeps (one extra read with a `_msg` regular expression, for `| json` only) and names each from its line, and reads its values' buckets again without them. Lines of one series at the same nanosecond still pick by a fixed rule: VictoriaLogs keeps no push order (a documented difference, registry case `semantics/unwrap-first-last-same-nanosecond-ties`). Registry case `semantics/unwrap-bare-root-alike-keys-merge`, issue #2072.
+
+## [2.469.0] - 2026-12-14
+
+### Fixed
+
+- Logs Drilldown now offers integer filters for fields such as `size_bytes` and `retries` even when
+  their logfmt or JSON string values include `0`. The proxy used to read bare zero as a duration,
+  which also made a sample containing zero and other integers appear as a string. Values with units
+  such as `0s` remain durations. The first request after upgrade refreshes the cached field types.
+
+## [2.468.0] - 2026-12-14
+
+### Fixed
+
+- Regexp correction walks typed physical operators without allocating reflection metadata for unchanged
+  operator trees. Binary lowering checks compare the complete guarded output and allocation cost of both
+  production translation paths for the same backend profile.
+- On VictoriaLogs before v1.56.0, a regexp line filter keeps the lines Loki keeps. Before, VictoriaLogs' regexp
+  matcher read some shapes unlike RE2: `|~ "error\\b"` kept `errors` and dropped `error`, `|~ "x^"` kept lines, `|~ ".+timeout.+"` missed
+  `timeouttimeoutx`, and on v1.49 `|~ "(GET|POST).+api.+"` kept `PUTapiapix`. The proxy now sends such a regexp to
+  these releases in an exact form, behind the new Safety gate `vl.regexp_re2_exact`. The gate is off for a release
+  before v1.56.0 or an unknown one, and the lowest release of the window decides. A metric over such a filter that
+  answered 500 now answers like Loki, for example
+  `sum without () (count_over_time({app="a", value="a\\b"} !~ "a\\b"[5m])) + on() vector(0)`. The plan writes
+  the exact form, so the cached VictoriaLogs answers (stats buckets and the like) of the old text are not read for
+  it, and the Loki-facing answers cached before (query, query_range, detected fields and labels, patterns) are not
+  served again (semantics/regexp-line-filter-exact-below-vl-1-56, vl-regexp-re2-exact).
+- Regexp line filters preserve newline and explicit dot-all semantics on every supported VictoriaLogs release.
+  The typed predicate keeps the existing fast matcher for ordinary lines and uses an exact branch for lines
+  containing a newline. A configured cold backend with no observed release requires the conservative exact
+  profile before translation and cache lookup. Affected response keys, reserved-field aliases and active delete
+  tombstones fence cached answers computed with earlier matching semantics.
+- Log-window cache compression bounds its encoder histories and concurrency instead of reserving a large
+  history for every CPU. Existing disk and peer fragments remain readable, and new fragments keep their exact
+  decoded contents.
+
+## [2.467.0] - 2026-12-13
+
+### Changed
+
+- VictoriaLogs v1.56.0 replaces v1.54.0 as the newest tested release and the pull-request CI pin: the tested versions
+  are now v1.49.0 and v1.56.0 (every v1.5x release stays supported, the floor stays v1.49.0). The compose stacks,
+  examples and benchmark pins run `victoriametrics/victoria-logs:v1.56.0`, and the VictoriaLogs parse, store and
+  clone round-trip oracle builds against v1.56.0 (from v1.56.0 a limited read runs in place with no optimized copy, so
+  the round trip adds the handler's sort and no second clone). No proxy request depends on a v1.55.0 or v1.56.0
+  feature, so answers on v1.49.0 through v1.54.x do not change. The recorded VictoriaLogs answers the oracle tests
+  replay now hold a v1.56.0 recording next to the kept v1.49.0 and v1.54.0 ones, and those tests compare v1.49.0
+  with v1.56.0; the proxy's answers equal Loki's on v1.56.0 wherever they did on v1.54.0.
+
+### Fixed
+
+- VictoriaLogs v1.55.0 and later word a refusal for memory differently: the running queries share one memory budget
+  and a pipe, `stream_context` or a row load that cannot reserve more says `not enough memory: the running queries may
+  use up to <N>MB together` instead of `since it requires more than <N>MB of memory`. The proxy now reads both texts as
+  a memory limit, so the `/patterns` row read retries with half the rows again on v1.55.0 and later (it answered the
+  failure at once there), and the error stays Loki's text on every route (vl-shared-query-memory-budget).
+
+## [2.466.0] - 2026-12-12
+
+### Fixed
+
+- `min_over_time`, `max_over_time`, `first_over_time` and `last_over_time` of an unwrapped label without a conversion now answer Loki's last digits on the stats route and the bucket route of first and last. Affected were a `by` clause at a step of the range or longer (`min_over_time({...} | logfmt | unwrap v [1m]) by (pod)`), an instant query, and `first_over_time` and `last_over_time` on any window. These reads took VictoriaLogs' minimum, maximum or picked row of the value its math pipe converted, which can be one unit in the last place off for a value of 17 significant digits (`0.42857142857142855` was written `0.4285714285714286`). They now keep the picked row with the value's text, and the proxy parses that text and writes the number as Loki does (`5.0` as `5`, `-0` as `0`). A min or max over the series of these functions (`max by (pod) (min_over_time(...))`) still reads the converted values, as `sum_over_time` does. Two values that VictoriaLogs reads as the same number may still answer either text.
+
+## [2.465.0] - 2026-12-12
+
+### Added
+
+- The rows of a running VictoriaLogs delete task are hidden from the tenant's reads at once, as Loki filters the lines of a
+  pending delete request out of every log and metric read (its queriers apply every request not yet completed,
+  learned through a per-tenant cache, so from at once to the querier's cache refresh, five minutes by default; the compactor rewrites
+  storage later), where VictoriaLogs shows them until the task has rewritten the parts that hold them, node by node. With
+  `-delete-api-enabled`, a delete request through the proxy (`POST`/`PUT /loki/api/v1/delete`) leaves a tombstone,
+  the task's tenant, id and filter, and every read of rows of a `query`, `query_range` or `tail` request
+  (`/select/logsql/query`, `stats_query`, `stats_query_range`, `hits` and tail) carries `extra_filters=-(<filter>)`
+  for each tombstone, which VictoriaLogs ANDs with the query and every subquery; so do the row scans and the field
+  and stream listings of `detected_fields` and `detected_field/{name}/values`, which Loki reads through its log
+  select; the reads of `index/volume`, `index/volume_range`, `index/stats`, `patterns`, `detected_labels` and `series`, which
+  Loki answers from its index, the ingesters' label sets and the pattern ingester without its delete requests,
+  carry none (held against Loki 3.7.10 on the stack test below for index stats, index volume and detected labels). The tombstone is pushed to every peer of the peer cache (the everywhere
+  class, as held refusals travel), so the fleet hides the rows within a push; every replica also reads
+  VictoriaLogs' task list (`GET /delete/active_tasks`) every `-delete-tombstone-sync-interval` (1m) and at startup
+  (the fleet's cost: one small read per replica per interval, which a VictoriaLogs cluster's vlselect fans out to
+  every storage node),
+  which adds the tasks it does not hold (a missed push, a restart, a task submitted to VictoriaLogs directly) with
+  the list's filter and retires a tombstone whose task is gone: a task leaves the list when every vlstorage node
+  finished it. A cancel retires the task's tombstone. A refused list (a vlstorage node down, the delete API off)
+  keeps the set; `-delete-tombstone-max-age` (168h) is the safety net. The creating replica pushes its tombstone
+  again on each sync round while the task runs, so a peer that was down at the first push follows within a minute
+  of being back. The tenant's stored delete generation is re-read every minute from the replica's own memory and
+  disk, and from the peers once per tenant per process, so the request path never waits on a peer for it (a
+  replica unreachable for the whole life of a task and the sync round after it keeps serving that tenant's
+  pre-delete cached answers until they expire; `POST /admin/cache/flush?peers=1` closes it at once). Any number of
+  delete requests is accepted, as Loki accepts them; an operator may set `-max-delete-tasks-per-tenant` (0 by default,
+  no bound; each running task is one `extra_filters` value on every read of the tenant's rows), past which a delete
+  request through the proxy answers `400 limit reached while evaluating the query` and starts no task, through the
+  limit resolver; tasks VictoriaLogs lists are held whatever their number. The tenant's cache identity carries its
+  delete generation (the largest task id seen, kept in the primary cache) and the digest of its active task ids, so
+  an answer cached before the delete is not read again and an answer computed under a tombstone is kept apart; the
+  reads of a tenant with no delete known keep their identities; a request without `X-Scope-OrgID`, which reads the
+  default tenant, carries that tenant's delete scope as a named tenant does, and a multi-tenant `a|b` request carries
+  the delete scope of each member. Readiness waits up to 30s for the first read of
+  the task list. Off with `-delete-tombstones=false`. A tenant's answers from the index
+  segments, Drilldown's last answers and the settled epoch are fenced on every replica that learns of the delete, as
+  they were on the replica that served it.
+  Held to Loki on a stack: `TestCompat_DeleteHidesRowsAtOnceLikeLoki` (test/e2e-compat, the `delete` group, its own
+  stack) deletes through the proxy and through Loki on the same data, finds the rows hidden at once on every node of
+  the proxy's ring and by Loki within its querier's refresh, after which both answers are equal, and `index/stats`,
+  `index/volume` and `detected_labels` keeping the rows on both. Across the fleet:
+  `TestFleet_DeleteTombstonesReachEveryReplica` (test/e2e-fleet, replication factors 1 and 2) proves the push to
+  every replica, a task started on VictoriaLogs directly followed through the sync, and a restarted replica hiding
+  the rows as soon as it is ready. The e2e stacks' VictoriaLogs runs with `-delete.enable` and their ring proxies
+  with the delete API on.
+
+## [2.464.0] - 2026-12-12
+
+### Fixed
+
 - A ranking, sort, stddev or stdvar over a binary operation whose range vectors carry an offset on some sides only, and
   any binary operation whose range vectors carry different offsets, answer as Loki answers instead of the proxy's 500:
   `sort(rate({namespace="prod"}[5m]) / rate({namespace="prod"}[5m] offset 1h))` and
@@ -17,8 +135,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   semantics/offset-different-per-range-vector).
 
 - A stored `level` beside a JSON line that also holds a `level` key now shows as structured metadata when the row stores other fields that are no keys of its line, and `{…} | level="warn"` keeps the lines whose stored level is warn. An OpenTelemetry pipeline that writes the whole record as a JSON line and stores its attributes and level beside it (the jsonline API keeps the line unparsed) got no `level` and no line for a level filter; Loki fed the same record as the line plus structured metadata shows `level` and keeps the lines (Loki 3.7.10, VictoriaLogs v1.49.0 and v1.54.0). A row whose every stored field is a key of its line (a level copied from the line, alone or with the other keys) keeps today's answer: Loki holding the line alone shows no level. The rule reads the row only, so a row holding a level copied from its line beside other structured metadata now shows that level, as a legacy Loki with OTLP ingest of pod logs shows the stored level of rows that also store pod, node and resource attributes. After `| json` the parsed level of such a row is still answered under `level` where Loki answers `level_extracted` (semantics/parsed-key-named-like-structured-metadata). Log and range-metric cache keys move to `line-v6`: these answers are read again once after the upgrade. Recorded Loki answers over the same lines and recorded VictoriaLogs v1.49.0 and v1.54.0 answers now hold the record rows' log answers, level filters and level aggregations equal to Loki in the normal unit run; a level filter over streams that mix such rows with rows that only copied the level now fills its limit as Loki does (the further pages read for a label filter drop a row whose level the answer hides, as the answer itself does; semantics/level-filter-page-fills-short-beside-line), and the stream order of rows that carry metadata of their own equals Loki's once Loki's recorded side carries the `detected_level` Loki adds at ingest (semantics/stream-order-by-structured-metadata-beside-line, no proxy change). Range aggregations over streams that only copied the level still group and filter by it where Loki has no level (semantics/metric-copied-level-read-as-label, open). A `level` filter that may drop rows whose stored level the answer hides (no stage reads the line's level) now reads `limit x (1 + min(N, 2))` rows on its first VictoriaLogs read (N = `-label-filter-refill-max-pages`, whose budget of `(1 + N) x limit` rows it counts against), so a level filter over such mixed streams fills a limit of 5 with one VictoriaLogs call instead of three. Every other label filter keeps the request's limit on its first read, so the windowed route still reads each window with the whole limit its cache entry is reused under. Because those up-front pages count against N, such a level filter with a budget of 1 or 2 now reaches fewer kept rows than before on pages where most rows are dropped; the `(1 + N) x limit` bound is unchanged.
-
-- A range function at the root over an unwrapped label after `| json` or `| logfmt`, such as `avg_over_time(... | json | unwrap duration_ms [5m])`, no longer answers `500` where some lines hold `zone.code` and others `zone_code`. Loki names both keys `zone_code`, so they are one series. The per-series stats buckets (`avg`, `max`, `min`, `stddev` and `stdvar` over time) now fold that series from both keys. For `first_over_time` and `last_over_time`, where both keys fall in one bucket, the proxy reads the time of each key's bucket row from VictoriaLogs and keeps the earlier or the later row. A line holding both keys is now named by the one Loki keeps: the first in line order for `| json`, the first non-empty value for `| logfmt`. Before, the proxy left such a window to its row evaluator, which answered `500` past `-backend-max-buffered-response-bytes` where Loki answers `200`, and named a line holding both keys by either of them. Cached answers of these queries from earlier builds are not served (the response key fence moved to `v5`). A json line whose first key of a label's spellings is empty now gives the series that label with an empty value, as Loki does, and a nested object next to a dotted key on one line (`{"zone":{"code":..},"zone.code":..}`, which VictoriaLogs stores under one name) is named by the nested one: the proxy reads the rows whose line holds two spellings of a label the series keeps (one extra read with a `_msg` regular expression, for `| json` only) and names each from its line, and reads its values' buckets again without them. Lines of one series at the same nanosecond still pick by a fixed rule: VictoriaLogs keeps no push order (a documented difference, registry case `semantics/unwrap-first-last-same-nanosecond-ties`). Registry case `semantics/unwrap-bare-root-alike-keys-merge`, issue #2072.
 
 ## [2.463.0] - 2026-12-12
 

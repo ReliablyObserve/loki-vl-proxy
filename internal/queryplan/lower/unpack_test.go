@@ -24,7 +24,7 @@ import (
 // one without `_entry`, an empty or numeric `_entry`, values that are not strings, a line that is not an object, an
 // empty line): Loki's pipeline (the Loki oracle, process) says which lines the stages keep and what each kept line
 // is, and VictoriaLogs (the VictoriaLogs oracle, store: the lines stored as the Loki push API stores them, in
-// v1.49.0 and v1.54.0) runs the translator's text. The lowering writes a family natively only when the two keep the
+// v1.49.0 and v1.56.0) runs the translator's text. The lowering writes a family natively only when the two keep the
 // same lines; a family where they differ, or where the line is read, is delegated under the name of what it reads.
 // The answers are recorded; LVP_RUN_ORACLES=1 records them again (the VictoriaLogs oracle downloads VictoriaLogs;
 // set GOMODCACHE to a fresh directory when the shared cache holds other copies).
@@ -35,7 +35,7 @@ const unpackAnswers = "testdata/unpack-oracles.json"
 var unpackRowLabel = regexp.MustCompile(`row="(\d+)"`)
 
 var (
-	unpackVersions = []string{"v1.49.0", "v1.54.0"}
+	unpackVersions = []string{"v1.49.0", "v1.56.0"}
 	// unpackLines are the lines of the grid, one stream each (app="s").
 	unpackLines = []string{
 		`{"a":"1","b":"x","_entry":"hello world"}`,
@@ -136,7 +136,7 @@ func recordUnpackAnswers(t *testing.T) {
 	}
 	answers := make([]unpackAnswer, len(unpackFamilies))
 	for i, f := range unpackFamilies {
-		a := unpackAnswer{Query: f.query, Text: unpackTranslatorText(t, f.query, "v1.54.0"), VL: map[string][]bool{}}
+		a := unpackAnswer{Query: f.query, Text: unpackTranslatorText(t, f.query, "v1.56.0"), VL: map[string][]bool{}}
 		for j := range unpackLines {
 			l := loki[i*len(unpackLines)+j]
 			if l.Error != "" {
@@ -220,7 +220,7 @@ func TestUnpackFamiliesMatchLoki(t *testing.T) {
 		if a.Query != f.query || len(a.Loki) != len(unpackLines) {
 			t.Fatalf("answer %d is for %s: LVP_RUN_ORACLES=1 records them again", i, a.Query)
 		}
-		if got := unpackTranslatorText(t, f.query, "v1.54.0"); got != a.Text {
+		if got := unpackTranslatorText(t, f.query, "v1.56.0"); got != a.Text {
 			t.Errorf("%s: the translator writes %s, recorded for %s", f.query, got, a.Text)
 		}
 		rows, line := 0, 0
@@ -253,7 +253,7 @@ func TestUnpackFamiliesMatchLoki(t *testing.T) {
 		differing += line
 		// The lowering follows the recorded verdict: a count over the family is lowered exactly when the translator's
 		// text keeps Loki's lines and reads neither the labels nor the line, and else is delegated under the name.
-		_, err := unpackPlan(t, `count_over_time(`+f.query+` [5m])`, Profile{Caps: logsql.CapabilitiesFor("v1.54.0")})
+		_, err := unpackPlan(t, `count_over_time(`+f.query+` [5m])`, Profile{Caps: logsql.CapabilitiesFor("v1.56.0")})
 		var nl *NotLoweredError
 		switch {
 		case f.construct == "" && err != nil:
@@ -271,7 +271,7 @@ func TestUnpackFamiliesMatchLoki(t *testing.T) {
 	}
 }
 
-// unpackPlan lowers q under the plain profile of VictoriaLogs v1.54.0.
+// unpackPlan lowers q under the plain profile of VictoriaLogs v1.56.0.
 func unpackPlan(t *testing.T, q string, prof Profile) (physical.Op, error) {
 	t.Helper()
 	expr, err := logql.Parse(logql.CanonicalizeLogRanges(q))
@@ -292,7 +292,7 @@ func unpackPlan(t *testing.T, q string, prof Profile) (physical.Op, error) {
 //
 // conformance: semantics/translator-writes-unpack-as-unpack-json, semantics/ungrouped-sum-skips-unpack
 func TestUnpackLowering(t *testing.T) {
-	v54 := Profile{Caps: logsql.CapabilitiesFor("v1.54.0")}
+	v54 := Profile{Caps: logsql.CapabilitiesFor("v1.56.0")}
 	// lowered: the translator's text, with its unpack_json.
 	for _, q := range []string{
 		`count_over_time({app="x"} | unpack [5m])`,
@@ -480,7 +480,7 @@ func FuzzUnpackLowering(f *testing.F) {
 		// of the query with nothing after the unpack, less its unpack_json pipe (semantics/ungrouped-sum-skips-unpack); a
 		// keep after the unpack keeps it under a rate, and a count behind it counts every line.
 		skipped := log%5 > 1 && wrap%4 == 1 && fn%5 < 2 && (fn%5 == 0 || !strings.Contains(post, "keep"))
-		for _, v := range []string{"v1.49.0", "v1.54.0"} {
+		for _, v := range []string{"v1.49.0", "v1.56.0"} {
 			prof := Profile{Caps: logsql.CapabilitiesFor(v)}
 			op, err := unpackPlan(t, q, prof)
 			if err != nil {

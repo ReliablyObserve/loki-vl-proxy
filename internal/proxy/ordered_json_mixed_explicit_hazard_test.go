@@ -22,7 +22,7 @@ import (
 	"github.com/ReliablyObserve/Loki-VL-proxy/test/oraclerun"
 )
 
-// mixedExplicitHazardVLAnswers holds what VictoriaLogs v1.49.0 and v1.54.0 answered the proxy for
+// mixedExplicitHazardVLAnswers holds what VictoriaLogs v1.49.0 and v1.56.0 answered the proxy for
 // TestOrderedMixedStatsExplicitHazardRowsMatchRecordedLoki: recorded from their own query handlers (the serve
 // oracle, test/oracle/vl) with LVP_RUN_ORACLES=1, replayed otherwise.
 const mixedExplicitHazardVLAnswers = "testdata/vl_oracle/ordered_mixed_explicit_hazard.json.gz"
@@ -74,7 +74,7 @@ func mixedExplicitHazardSet(at time.Time) oraclerun.EngineDataSet {
 // The explicit order's class drops the hazard guard, and its certified form holds the message to an object without
 // ' < = \ or a control character instead of printable ASCII. Loki's answers for lines that test exactly those guards
 // (Loki's engine over the lines, recorded) are what the proxy answers through the route against VictoriaLogs v1.49.0
-// and v1.54.0 (their own query handlers, recorded and replayed), for both orders; the lines with hazard spellings in
+// and v1.56.0 (their own query handlers, recorded and replayed), for both orders; the lines with hazard spellings in
 // string values and text outside ASCII are counted natively by the explicit order (none is read back as a raw row),
 // and the bare order's class without its hazard guard answers otherwise than Loki, so the lines do test that guard.
 //
@@ -89,7 +89,7 @@ func TestOrderedMixedStatsExplicitHazardRowsMatchRecordedLoki(t *testing.T) {
 		recorded = readVLAnswers(t, mixedExplicitHazardVLAnswers)
 	}
 	var mu sync.Mutex
-	for _, v := range []struct{ version, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.54.0", ""}} {
+	for _, v := range []struct{ version, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.56.0", ""}} {
 		upstream := ""
 		if recording {
 			srv, err := oraclerun.StartVLServe(filepath.Join("..", "..", "test", "oracle", "vl"), v.modfile, []oraclerun.ServeDataSet{planSpellingServeSet(mixedExplicitHazardRows(at))})
@@ -246,7 +246,7 @@ func mixedClassWithoutHazard(t *testing.T, label string) *mixedJSONRowClass {
 	if !ok {
 		t.Fatal("no class")
 	}
-	hazard := logsql.NotExpr{Expr: jsonLokiRejectHazardFilter()}.String()
+	hazard := logsql.NotExpr{Expr: jsonLokiRejectHazardWithDot(`(?-s:.)`)}.String()
 	without := func(guards logsql.AllOf) logsql.AllOf {
 		var out logsql.AllOf
 		for _, g := range guards {

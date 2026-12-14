@@ -95,7 +95,7 @@ func alikeKeysFixture() metricFixture {
 			}
 			if i%7 == 5 && labels["job"] == "ka" {
 				// Two spellings of the label where VictoriaLogs keeps one: an empty first key (VictoriaLogs drops it;
-				// Loki keeps it and leaves the label out), and a nested object next to a dotted key (VictoriaLogs
+				// Loki keeps the empty label value), and a nested object next to a dotted key (VictoriaLogs
 				// stores both as zone.code; Loki keeps the nested one, first in line order).
 				switch i % 4 {
 				case 1:
@@ -154,7 +154,7 @@ func alikeKeysQueries(t *testing.T) []metricQuery {
 // answer: one series per Loki label set (zone_code), whichever of zone.code and zone_code each line held, the first of
 // them on a line holding both, with Loki's points.
 //
-// conformance: semantics/unwrap-bare-root-alike-keys-merge, semantics/unwrap-bare-root-json-empty-first-spelling, semantics/unwrap-bare-root-json-nested-next-to-dotted
+// conformance: semantics/unwrap-bare-root-alike-keys-merge, semantics/unwrap-bare-root-alike-keys-route-open, semantics/unwrap-bare-root-json-empty-first-spelling, semantics/unwrap-bare-root-json-nested-next-to-dotted, loki_api_v1_query, loki_api_v1_query_range
 func TestBareRootAlikeKeysMatchesLoki(t *testing.T) {
 	if testing.Short() && os.Getenv("CI") == "" && os.Getenv("LVP_RUN_ORACLES") != "1" {
 		t.Skip("runs every shape on a fresh proxy per request; run without -short")
@@ -225,7 +225,7 @@ func TestBareRootAlikeKeysMatchesLoki(t *testing.T) {
 			t.Errorf("%s: %d runs served by the bucket merge, want %d", k, table[k].merged, table[k].mergeable)
 		}
 	}
-	if nonEmpty < len(queries)*len(metricKinds())*len(diffProfiles())/2 {
-		t.Errorf("only %d of the runs have a non-empty Loki answer", nonEmpty)
+	if want := len(queries) * len(metricKinds()) * len(diffProfiles()); nonEmpty != want {
+		t.Errorf("%d of %d runs have a non-empty Loki answer, want all", nonEmpty, want)
 	}
 }

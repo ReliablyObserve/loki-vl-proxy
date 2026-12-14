@@ -32,5 +32,9 @@ func PlanLogFilter(p *queryplan.Plan, prof Profile) (logsql.FilterExpr, error) {
 	if len(q.Pipes) > 0 {
 		return nil, &NotLoweredError{Construct: deletePipesConstruct}
 	}
-	return q.Filter, nil
+	filter, ok := logsql.RegexpReadFilter(q.Filter, prof.Caps.ExactRegexps)
+	if !ok {
+		return nil, &NotLoweredError{Construct: deletePipesConstruct}
+	}
+	return filter, nil
 }

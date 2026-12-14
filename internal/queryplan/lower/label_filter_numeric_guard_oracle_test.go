@@ -14,7 +14,7 @@ import (
 
 // The guarded exact form over a sweep of spellings: every number, duration and size spelling the sweep builds is a
 // json line, and each line's fate under the lowering's text (kept, kept marked __error__=LabelFilterErr, dropped) on
-// VictoriaLogs v1.49.0 and v1.54.0 is held to Loki's (the Loki process oracle over the same line). The answers are
+// VictoriaLogs v1.49.0 and v1.56.0 is held to Loki's (the Loki process oracle over the same line). The answers are
 // recorded; LVP_RUN_ORACLES=1 records them again.
 
 const numericGuardSweepAnswers = "testdata/numeric-guard-sweep.jsonl.gz"
@@ -143,7 +143,7 @@ func numericGuardSweepQueries() []numericEqualityQuery {
 // numericGuardSweepDiffSet pins the exact lines whose fate under the lowering's text differs from Loki's (query,
 // version, value, both fates): fixing one class must not hide a regression in another, and any change needs
 // reviewed oracle evidence. numericGuardSweepClass names the class of each for the registry's table.
-const numericGuardSweepDiffSet = "30a7fb08c15c9901ce05d3ccaa87facd10c0b2dff6b05405992378b849b5c838"
+const numericGuardSweepDiffSet = "6de16714b179aa004bdff560f4885ed678a5f5e2cdc9b33cae62e4e4896b0744"
 
 var exaSize = regexp.MustCompile(`(?i)[0-9.]\s*e(i?b)?\s*$`)
 
@@ -180,7 +180,7 @@ func numericGuardSweepClass(kind, op, value string, lokiKeep, lokiErr, planKeep,
 }
 
 // The guarded exact form keeps and marks the lines Loki keeps and marks, for every spelling of the sweep that is not
-// in numericGuardSweepDifferences, on v1.49.0 and v1.54.0, under an ordering and an equality of each kind.
+// in numericGuardSweepDifferences, on v1.49.0 and v1.56.0, under an ordering and an equality of each kind.
 //
 // conformance: semantics/label-filter-numeric-error-label, semantics/label-filter-numeric-equality
 func TestNumericGuardSweepMatchesLoki(t *testing.T) {
@@ -205,7 +205,7 @@ func TestNumericGuardSweepMatchesLoki(t *testing.T) {
 			t.Fatalf("answer %d is for %s, not %s: record them again", i, a.Q, q.Q)
 		}
 		s := byApp[q.Set]
-		for _, v := range []string{"v1.49.0", "v1.54.0"} {
+		for _, v := range []string{"v1.49.0", "v1.56.0"} {
 			got := a.VL[v]
 			plan, legacy := numericEqualitySentTexts(t, q.Q, v)
 			if plan != got.Plan {

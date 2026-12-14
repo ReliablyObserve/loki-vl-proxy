@@ -32,11 +32,11 @@ import (
 // A bucket then keeps the function's partial aggregate per series (unwrapBucketAgg: the row first and last pick, the
 // sum and count of avg, the mean, count and deviation of stddev and stdvar), and the windows of Loki's evaluation
 // (t-range, t] are merged from the buckets as every other unwrap function merges them (buildHitsRangeMetricMatrix).
-// No raw row crosses the backend, so the read is bounded by the series the query has, not by the lines of the range.
+// The main stats read is bounded by the series. When the canonical value loses the order of keys with the
+// same Loki name, the merge also reads the affected lines under the raw evaluator's bounds.
 //
-// The read answers only what the raw evaluator would answer byte for byte; every other shape (a range shorter than
-// the step, no bucket grid, a stored field the canonical value does not carry, one value holding two keys Loki names alike,
-// a failed or oversized read) goes on to the raw evaluator as before.
+// If the bucket grid or the stored fields prevent a merge, or an additional read fails or exceeds its bound,
+// the raw evaluator handles the window.
 
 // rootIdentityKey marks a translation that writes the root dynamic identity (lower Profile RootIdentity).
 type rootIdentityKey struct{}

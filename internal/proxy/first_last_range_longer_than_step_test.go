@@ -26,13 +26,20 @@ import (
 // that holds a line (unwrapWindowBuckets, mergeUnwrapBuckets): a window whose latest step holds no line takes an
 // earlier step's last, where one step bucket per point had none, or an earlier line's value.
 
+// firstLastBucketPick reports a bucket read of first or last over time: the row of each bucket taken again per group,
+// its value (rowBucketPick of firstBucketStats) or, for an unwrap without a conversion, its text (firstTextBucketStats).
+func firstLastBucketPick(q string) bool {
+	return strings.Contains(q, rowBucketUnpack) && strings.HasSuffix(q, rowBucketValue) ||
+		(strings.Contains(q, firstTextBucketStats) || strings.Contains(q, lastTextBucketStats)) && strings.Contains(q, extremeBucketUnpack) && strings.HasSuffix(q, extremeBucketValue)
+}
+
 // windowPicked reports whether the window evaluator read the bucket picks: a stats_query_range whose row of each
 // bucket is taken again per group (rowBucketPick), and no raw rows.
 func windowPicked(t *testing.T, label string, emu *vlemu.Emulator) {
 	t.Helper()
 	noFirstLastStatsFunction(t, label, emu)
 	for _, q := range emu.EndpointCalls("/select/logsql/stats_query_range") {
-		if strings.Contains(q, rowBucketUnpack) && strings.HasSuffix(q, rowBucketValue) {
+		if firstLastBucketPick(q) {
 			return
 		}
 	}
@@ -76,7 +83,7 @@ func firstLastWant(rows []vlemu.Row, fn, agg, by string, window, off, step time.
 // window's open start and its closed end and a nanosecond either side, a series of one sample (first and last are
 // it), empty steps inside a window, a range that is not a multiple of the step, a start off the step grid, an
 // offset, and no line in the request; every aggregation the evaluator folds after the windows and the function
-// alone, ungrouped and by a stream label, both alignment profiles, VictoriaLogs v1.49.0 and v1.54.0. Every point
+// alone, ungrouped and by a stream label, both alignment profiles, VictoriaLogs v1.49.0 and v1.56.0. Every point
 // carries Loki's timestamp and value, and none is missing or extra.
 //
 // conformance: semantics/unwrap-first-last-range-longer-than-step, window-bounds-and-step-alignment, loki_api_v1_query_range
@@ -100,7 +107,7 @@ func TestFirstLastOverTimeRangeLongerThanStep(t *testing.T) {
 		{"no line in the request", 15 * time.Second, 5 * time.Second, 0, 0, []int64{500 * sec}},
 	}
 	answered := 0
-	for _, version := range []string{"v1.49.0", "v1.54.0"} {
+	for _, version := range []string{"v1.49.0", "v1.56.0"} {
 		for _, align := range []bool{true, false} {
 			for _, c := range cases {
 				for _, fn := range []string{"first_over_time", "last_over_time"} {
@@ -167,7 +174,7 @@ func TestFirstLastOverTimeWindowRouteScreen(t *testing.T) {
 			runFirstLastConfig(t, emu, c.query, false, base, base+60*int64(time.Second), c.step, nil)
 			picked := false
 			for _, q := range emu.EndpointCalls("/select/logsql/stats_query_range") {
-				picked = picked || strings.HasSuffix(q, rowBucketValue)
+				picked = picked || firstLastBucketPick(q)
 			}
 			if picked != c.picked {
 				t.Fatalf("window evaluator %v, want %v: %q", picked, c.picked, emu.EndpointCalls("/select/logsql/stats_query_range"))

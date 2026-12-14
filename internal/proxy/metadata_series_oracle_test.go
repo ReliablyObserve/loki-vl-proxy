@@ -114,7 +114,7 @@ var smOracleLimitQueries = []string{
 }
 
 // TestStructuredMetadataSeriesMatchLoki runs the proxy with -structured-metadata-series-identity over VictoriaLogs
-// v1.49.0 and v1.54.0 (their own storage and query handlers, test/oracle/vl serve) and holds every answer to the Loki
+// v1.49.0 and v1.56.0 (their own storage and query handlers, test/oracle/vl serve) and holds every answer to the Loki
 // engine's (test/oracle/loki engine) over the same rows: the metadata Loki's push API stores (sanitized names) on
 // Loki's side, the fields as sent on VictoriaLogs'. Every function and wrapper of smOracleQueries, instant and range
 // (a step below, at and above the range), with and without the flag: with it every answer is Loki's; without it the
@@ -196,7 +196,7 @@ func TestStructuredMetadataSeriesMatchLoki(t *testing.T) {
 			rows = append(rows, oraclerun.ServeRow{TS: l.ts, Stream: stream, Fields: fields})
 		}
 	}
-	for _, v := range []struct{ version, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.54.0", ""}} {
+	for _, v := range []struct{ version, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.56.0", ""}} {
 		srv, err := oraclerun.StartVLServe(filepath.Join("..", "..", "test", "oracle", "vl"), v.modfile, []oraclerun.ServeDataSet{{Tenant: 0, Rows: rows}})
 		if err != nil {
 			t.Fatal(err)

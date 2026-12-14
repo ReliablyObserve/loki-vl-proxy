@@ -89,6 +89,7 @@ func rangeAggLowering(t testing.TB, q string, prof rangeProfile) (lowered, legac
 	}
 	legacy, terr := translator.TranslateLogQLWithCapabilities(logql.CanonicalizeLogRanges(q), prof.label, prof.stream, prof.caps)
 	legacy = guardedLegacy(p, legacy, terr)
+	legacy = guardedTranslationText(legacy, prof.caps)
 	if strings.HasPrefix(legacy, `"`) && logql.ValidateLogQL(q) != "" {
 		// A spelling the request's rewrite keeps because the validation rejects the query, which the translator
 		// reads as a phrase: the proxy answers Loki's error before anything is planned or translated.
@@ -491,6 +492,7 @@ func FuzzRangeAggLowering(f *testing.F) {
 	f.Add("a", "x", "level", "error", uint8(19), uint8(34), uint8(24))
 	f.Add("a", "x", "level", "error", uint8(24), uint8(2), uint8(18))
 	f.Add("a", "x", "level", "error", uint8(29), uint8(2), uint8(36))
+	f.Add("A.", "0", "x", "x", uint8(20), uint8(82), uint8(11))
 	f.Fuzz(func(t *testing.T, sel, line, name, val string, fn, shape, rng uint8) {
 		for _, s := range []string{sel, line, name, val} {
 			if translatorReadsAsSyntax(s) {

@@ -11,7 +11,7 @@ import (
 	"github.com/ReliablyObserve/Loki-VL-proxy/test/oraclerun"
 )
 
-// VictoriaLogs v1.49.0 and v1.54.0 accept the one read that fetches the looked-up rows of a numeric filter's
+// VictoriaLogs v1.49.0 and v1.56.0 accept the one read that fetches the looked-up rows of a numeric filter's
 // conversion error again as they are stored, and answer each row by its stream, line and time: JSON lines with
 // quotes and backslashes, two streams, and one line stored twice in a stream at two times.
 //
@@ -29,7 +29,7 @@ func TestNumericStoredRowsOnVictoriaLogs(t *testing.T) {
 			rows.Rows = append(rows.Rows, oraclerun.ServeRow{TS: base.Add(time.Duration(i) * time.Minute).UnixNano(), Stream: [][2]string{{"app", app}}, Fields: [][2]string{{"_msg", line}}})
 		}
 	}
-	for _, v := range []struct{ version, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.54.0", ""}} {
+	for _, v := range []struct{ version, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.56.0", ""}} {
 		t.Run(v.version, func(t *testing.T) {
 			srv, err := oraclerun.StartVLServe(filepath.Join("..", "..", "test", "oracle", "vl"), v.modfile, []oraclerun.ServeDataSet{rows})
 			if err != nil {

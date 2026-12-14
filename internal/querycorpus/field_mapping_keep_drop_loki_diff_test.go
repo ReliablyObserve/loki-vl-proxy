@@ -20,7 +20,7 @@ import (
 // The Loki differential of keep and drop stages that name one name of a mapped field
 // (semantics/field-mapping-both-keep-drop-one-name). It uses the mappings of the field-mapping differential
 // (fmMappings: k8s.pod.name as pod and k8s_pod_name, k8s.namespace.name as namespace and k8s_namespace_name).
-// VictoriaLogs (the serve oracle, v1.54.0 and v1.49.0) stores the fields two ways, one service each:
+// VictoriaLogs (the serve oracle, v1.56.0 and v1.49.0) stores the fields two ways, one service each:
 //
 //   - fm-kd-stream: the fields are stream fields;
 //   - fm-kd-meta: the fields are fields of the entry outside the stream, structured metadata in a Loki answer.

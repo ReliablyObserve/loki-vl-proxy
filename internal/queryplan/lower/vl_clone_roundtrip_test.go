@@ -27,7 +27,7 @@ import (
 // query. A text VictoriaLogs accepts but cannot read back from its own print restarts the VictoriaLogs process. The
 // VictoriaLogs oracle's roundtrip command runs each text through the handler's steps (parse at a timestamp, the
 // request's _time filter, the sort and limit pipes, GetLastNResultsQuery) and every clone on the way, with the panic
-// recovered: the verdicts of v1.49.0 and v1.54.0 are recorded in testdata/vl-clone-roundtrip.jsonl.gz
+// recovered: the verdicts of v1.49.0 and v1.56.0 are recorded in testdata/vl-clone-roundtrip.jsonl.gz
 // (LVP_RUN_ORACLES=1 records them again; the oracle downloads VictoriaLogs, so set GOMODCACHE to a fresh directory
 // when the shared cache holds other copies).
 const vlCloneRoundtrip = "testdata/vl-clone-roundtrip.jsonl.gz"
@@ -160,7 +160,20 @@ func vlClonePlanQueries() []string {
 	qs = append(qs, reservedFieldCaseQueries...)
 	qs = append(qs, vlCloneLevelQueries...)
 	qs = append(qs, detectedLevelBenchQueries...)
+	qs = append(qs, vlCloneRegexpQueries...)
 	return append(qs, vlCloneE2EQueries...)
+}
+
+// vlCloneRegexpQueries hold a regexp of each shape the regexp guard rewrites for a release before v1.56.0
+// (semantics/regexp-line-filter-exact-below-vl-1-56): a line filter, its negation and alternatives, a pattern with two
+// captures, and a selector regexp on a reserved name, so the guarded texts are in the grid.
+var vlCloneRegexpQueries = []string{
+	`{service_name="svc"} |~ "error\\b"`, `{service_name="svc"} !~ "a\\b"`, `{service_name="svc"} |~ "x^"`,
+	`{service_name="svc"} |~ ".+timeout.+"`, `{service_name="svc"} |~ "(GET|POST).+api.+"`,
+	`{service_name="svc"} |~ ".{1,}timeout.{1,}"`, `{service_name="svc"} |~ "a" or "error\\b"`,
+	`{service_name="svc"} |> "a <_>b <_>"`, `{service_name="svc"} !> "<_> x <_>"`,
+	`{service_name="svc", _time=~"[ab].*x.*"}`, `{service_name="svc", _stream_id!~"(a|b).+c.+"}`,
+	`sum by (service_name) (count_over_time({service_name="svc"} |~ "id\\B" [5m]))`,
 }
 
 // seriesFoldCloneTexts are the folded bucket reads of the proxy's window evaluator (SeriesFold) over a text the
@@ -228,8 +241,11 @@ func vlClonePlanTexts() []string {
 				}
 			}
 			for _, t := range texts {
-				// What the proxy sends: every text passes the outbound guard (internal/proxy guardOutboundQuery).
-				seen[logsql.GuardReservedFieldCase(t)] = true
+				// What the proxy sends: every text passes the outbound guard (internal/proxy guardOutboundQuery), and,
+				// to a release before v1.56.0, its regexp guard too (logsql.GuardRegexpExact).
+				sent := logsql.GuardReservedFieldCase(t)
+				seen[sent] = true
+				seen[logsql.GuardRegexpExact(sent)] = true
 			}
 		}
 	}
@@ -271,14 +287,17 @@ func collectVLTexts(v reflect.Value, out *[]string) {
 
 // Every text the proxy sends for a label called _time, _stream, _stream_id or _msg in any case, or after a word
 // LogsQL reads as a keyword, in every position of the grid (selector, label filters, comparisons, parsers, drop, keep,
-// label_format, groupings, range aggregations and unwrap), survives VictoriaLogs' clone on v1.49.0 and v1.54.0:
+// label_format, groupings, range aggregations and unwrap), survives VictoriaLogs' clone on v1.49.0 and v1.56.0:
 // the lowering's and the string translator's texts, each through the outbound guard (logsql.GuardReservedFieldCase,
 // which the proxy runs on every query it sends), are none of them a query VictoriaLogs accepts and then panics on. A
 // text missing from the recorded verdicts fails the test until they are recorded again. The spelling grid records
 // why the guard rewrites a filter on _TIME and the like: VictoriaLogs reads `"_TIME":="x"`, prints it `_TIME:="x"`
 // and fails on its own print, where a pipe and a stream filter read the name back as written.
 //
-// conformance: semantics/reserved-field-name-case-outbound, semantics/translator-writes-reserved-field-names, semantics/translator-writes-keyword-field-names-bare
+// The grid holds a regexp of each shape the regexp guard rewrites (vlCloneRegexpQueries), and every text is also
+// recorded as the regexp guard sends it to a release before v1.56.0 (logsql.GuardRegexpExact).
+//
+// conformance: semantics/reserved-field-name-case-outbound, semantics/translator-writes-reserved-field-names, semantics/translator-writes-keyword-field-names-bare, semantics/regexp-line-filter-exact-below-vl-1-56
 func TestPlanTextsSurviveVictoriaLogsClone(t *testing.T) {
 	plan, spellings := vlClonePlanTexts(), vlCloneSpellings()
 	if os.Getenv("LVP_RUN_ORACLES") == "1" {
@@ -295,8 +314,10 @@ func TestPlanTextsSurviveVictoriaLogsClone(t *testing.T) {
 			t.Errorf("%s: no recorded verdict: record them again with LVP_RUN_ORACLES=1", q)
 			continue
 		}
-		for _, v := range []string{"v1.49.0", "v1.54.0"} {
-			if x := r.V[v]; x.Accept && !x.OK {
+		for _, v := range []string{"v1.49.0", "v1.56.0"} {
+			if x, recorded := r.V[v]; !recorded {
+				t.Errorf("%s: no recorded clone verdict for VictoriaLogs %s", q, v)
+			} else if x.Accept && !x.OK {
 				t.Errorf("%s: VictoriaLogs %s accepts it and fails on its clone: %s", q, v, x.Panic)
 			}
 		}
@@ -309,8 +330,10 @@ func TestPlanTextsSurviveVictoriaLogsClone(t *testing.T) {
 		if !ok {
 			t.Fatalf("%s: no recorded verdict: record them again with LVP_RUN_ORACLES=1", sp.q)
 		}
-		for _, v := range []string{"v1.49.0", "v1.54.0"} {
-			if x := r.V[v]; (x.Accept && !x.OK) != sp.crash {
+		for _, v := range []string{"v1.49.0", "v1.56.0"} {
+			if x, recorded := r.V[v]; !recorded {
+				t.Errorf("%s: no recorded clone verdict for VictoriaLogs %s", sp.q, v)
+			} else if (x.Accept && !x.OK) != sp.crash {
 				t.Errorf("%s: VictoriaLogs %s accepts %v, clone ok %v, want a failing clone %v (%s)", sp.q, v, x.Accept, x.OK, sp.crash, x.Panic)
 			}
 		}
@@ -362,7 +385,7 @@ func recordVLCloneRoundtrip(t *testing.T, texts []string) {
 	for i, q := range texts {
 		rows[i] = vlCloneRow{Query: q, V: map[string]vlCloneVerdict{}}
 	}
-	for _, v := range []string{"v1.49.0", "v1.54.0"} {
+	for _, v := range []string{"v1.49.0", "v1.56.0"} {
 		modfile := ""
 		if v == "v1.49.0" {
 			modfile = "go.v1.49.0.mod"

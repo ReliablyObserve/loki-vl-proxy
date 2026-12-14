@@ -214,7 +214,7 @@ func chainSharedUnpack(chain string) string {
 // chainStart reports whether pipe is the first of a detected_level chain,
 // whatever its pruning leaves first.
 func chainStart(pipe string) bool {
-	if strings.HasPrefix(pipe, "copy ") || strings.HasPrefix(pipe, "filter (__dl_d:*") {
+	if strings.HasPrefix(pipe, "copy ") || isStoredLevelFilterPipe(pipe) {
 		return false // the stored-level copies of the cheap plan and its filters
 	}
 	if strings.HasPrefix(pipe, "format if (") && (strings.HasSuffix(pipe, `" as __dl_d`) || strings.HasSuffix(pipe, `" as __dl_l`)) {

@@ -970,13 +970,12 @@ Laboratory-only instrumentation must not be presented as production visibility.
 
 ## Reuse the existing local test stack
 
-Follow the repository skill at
-`.agents/skills/reuse-existing-test-stack/SKILL.md` for the operational
-checklist.
+Use the operational checklist below for local browser and end-to-end checks.
 
 - Before running browser or end-to-end checks, inspect the already-running
-  Grafana, Loki, proxy and VictoriaLogs containers and their URLs. Reuse that
-  stack and its existing datasets whenever the test contract allows it.
+  Grafana, Loki, proxy and VictoriaLogs containers, ports, Compose project
+  labels, health and service URLs. Reuse that stack and its existing datasets
+  whenever the test contract allows it.
 - Never start a second Compose project or duplicate Grafana/backend/proxy
   containers to make a test convenient. Run test groups sequentially against
   the one existing stack.
@@ -994,3 +993,5 @@ checklist.
 - If no compatible stack is already available, finish the local checks that do
   not need it and state what must be run in the existing environment. Ask
   before creating a new stack.
+- Report which services and tests were reused, what was executed, and any
+  state or compatibility limits. Unit tests alone are not end-to-end proof.

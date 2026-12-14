@@ -28,7 +28,11 @@ func PlanQuery(query string, p *queryplan.Plan, prof Profile) (physical.Op, erro
 	if err := ScreenRoute(query, p); err != nil {
 		return nil, err
 	}
-	return Plan(p, prof)
+	op, err := Plan(p, prof)
+	if err != nil {
+		return nil, err
+	}
+	return exactRegexpsOp(op, prof), nil
 }
 
 // skipQuoted returns the index of the byte that closes the quoted string opening at q[i] (the end of q when it is

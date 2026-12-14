@@ -3,6 +3,7 @@ title: a json line whose first spelling of a label is empty (zone.code empty, zo
 proves:
   - metric-series-identity
   - loki_api_v1_query_range
+  - loki_api_v1_query
 consumer: explore
 pending: true
 why: |
@@ -16,6 +17,10 @@ why: |
   line, and reads those values' buckets again without them; the raw evaluator names such a
   row from its line (lineOrderAlikeKeys). A single empty key with no second spelling is
   semantics/json-empty-value-label-series.
+corpus:
+  dimensions:
+    shapes:
+      - query: 'max_over_time({job="ka"} | json | unwrap duration_ms [5m])'
 request:
   method: GET
   path: /loki/api/v1/query_range
@@ -46,6 +51,6 @@ gap:
   area: 'internal/proxy/bare_root_alike_keys.go (rootSpellingRows, lineOrderAlikeKeys), internal/proxy/bare_root_bucket_merge.go (rootSeriesLabels), internal/proxy/query_translation.go'
   loki: 'the line''s series has zone_code="" (the first key in line order, empty)'
   proxy: 'the line was in the series of the other spelling''s value (VictoriaLogs drops empty values)'
-  planned_test: 'TestBareRootAlikeKeysMatchesLoki (internal/querycorpus, Loki engine oracle, VictoriaLogs v1.49.0 and v1.54.0); TestRootSpellingsPattern, TestRootSpellingRows, TestLineOrderAlikeKeys (internal/proxy)'
+  planned_test: 'TestBareRootAlikeKeysMatchesLoki (internal/querycorpus, Loki engine oracle, VictoriaLogs v1.49.0 and v1.56.0); TestRootSpellingsPattern, TestRootSpellingRows, TestLineOrderAlikeKeys (internal/proxy)'
   note: 'Held in CI by TestBareRootAlikeKeysMatchesLoki, whose json fixture holds these lines (every run equals Loki). The read is a handler branch of the bucket merge, not a plan step yet.'
   clusters: []

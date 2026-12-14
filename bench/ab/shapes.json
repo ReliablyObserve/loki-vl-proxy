@@ -12,8 +12,20 @@
    21600,
    10
   ],
+  "12h": [
+   43200,
+   30
+  ],
+  "18h": [
+   64800,
+   60
+  ],
   "24h": [
    86400,
+   60
+  ],
+  "48h": [
+   172800,
    60
   ],
   "7d": [
@@ -34,6 +46,62 @@
   ]
  },
  "sets": {
+  "regexp-exact": {
+   "description": "Affected regexp line filters over the public api-gateway production generator: literal boundaries, negation, a common-prefix or, dot repetition and explicit dot-all. The six populated-history ranges measure real-volume cold, repeat and refresh cost; the separate 15m matrix scenes provide newline witnesses and are not long-window performance evidence. RXC1 and RXC2 preserve substring and anchored-selector controls; run with the control set.",
+   "ranges": ["1h", "6h", "12h", "18h", "24h", "48h"],
+   "shapes": [
+    {
+     "name": "RX1 logs, literal boundary",
+     "query": "{env=\"production\",app=\"api-gateway\",query_semantics_run_id=\"\"} |~ \"error\\\\b\"",
+     "logs": true,
+     "limit": 100,
+     "covers": ["semantics/regexp-line-filter-exact-below-vl-1-56", "loki_api_v1_query_range"]
+    },
+    {
+     "name": "RX2 logs, negative literal boundary",
+     "query": "{env=\"production\",app=\"api-gateway\",query_semantics_run_id=\"\"} !~ \"error\\\\b\"",
+     "logs": true,
+     "limit": 100,
+     "covers": ["semantics/regexp-line-filter-exact-below-vl-1-56", "loki_api_v1_query_range"]
+    },
+    {
+     "name": "RX3 logs, common-prefix regexp or",
+     "query": "{env=\"production\",app=\"api-gateway\",query_semantics_run_id=\"\"} |~ \"error\\\\b\" or \"errors\"",
+     "logs": true,
+     "limit": 100,
+     "covers": ["semantics/regexp-line-filter-exact-below-vl-1-56", "semantics/line-filter-or-alternatives", "loki_api_v1_query_range"]
+    },
+    {
+     "name": "RX4 count, dot repetition",
+     "query": "sum(count_over_time({env=\"production\",app=\"api-gateway\",query_semantics_run_id=\"\"} |~ \".+timeout.+\" [5m]))",
+     "covers": ["semantics/regexp-line-filter-exact-below-vl-1-56", "semantics/regexp-dot-matches-newline-on-fast-paths", "loki_api_v1_query_range"]
+    },
+    {
+     "name": "RX5 logs, explicit dot-all after literal",
+     "query": "{env=\"production\",app=\"api-gateway\",query_semantics_run_id=\"\"} |~ \"(?s)error.\"",
+     "logs": true,
+     "limit": 100,
+     "covers": ["semantics/regexp-explicit-dotall-flag-dropped-on-slow-path", "loki_api_v1_query_range"]
+    },
+    {
+     "name": "RX6 count, explicit dot-all after literal",
+     "query": "sum(count_over_time({env=\"production\",app=\"api-gateway\",query_semantics_run_id=\"\"} |~ \"(?s)error.\" [5m]))",
+     "covers": ["semantics/regexp-explicit-dotall-flag-dropped-on-slow-path", "loki_api_v1_query_range"]
+    },
+    {
+     "name": "RXC1 control logs, plain substring",
+     "query": "{env=\"production\",app=\"api-gateway\",query_semantics_run_id=\"\"} |= \"error\"",
+     "logs": true,
+     "limit": 100,
+     "covers": ["semantics/regexp-line-filter-exact-below-vl-1-56", "loki_api_v1_query_range"]
+    },
+    {
+     "name": "RXC2 control count, anchored selector",
+     "query": "sum(count_over_time({env=\"production\",app=~\"api-gateway\",query_semantics_run_id=\"\"} [5m]))",
+     "covers": ["semantics/regexp-line-filter-exact-below-vl-1-56", "profiles/stream-selector-regexp-anchoring", "loki_api_v1_query_range"]
+    }
+   ]
+  },
   "numeric-filter-guard": {
    "description": "Numeric, duration and size label filters after one json or logfmt parser (PR for semantics/label-filter-numeric-error-label): the guarded exact form flags in the query's own read the rows VictoriaLogs may read otherwise than Loki and marks the values Loki fails to convert. NG1-NG4 and NG6 read clean numbers (no error: the cost of the guard on the read), NG5 is a duration filter on integer statuses, which Loki fails to convert on every line (Loki's 400 for the metric, before: 200 with no line). Run with the control set.",
    "ranges": [
@@ -264,6 +332,7 @@
      "query": "{env=\"production\"}",
      "logs": true,
      "covers": [
+      "semantics/delete-hides-rows-at-once",
       "loki_api_v1_query_range"
      ],
      "smoke": true
@@ -319,6 +388,7 @@
      "name": "stream-label count by app",
      "query": "sum by (app) (count_over_time({env=\"production\"}[1m]))",
      "covers": [
+      "semantics/delete-hides-rows-at-once",
       "range_function-count-over-time",
       "operator-sum",
       "metric-series-identity",

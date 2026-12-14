@@ -11,4 +11,4 @@
 # A Dependabot pull request that bumps semgrep recompiles with pip-compile,
 # which has no overrides and brings the old pins back; recompile it with the
 # command above (test_tool_pins fails until the overrides are back).
-semgrep==1.181.0
+semgrep==1.188.0

@@ -16,7 +16,9 @@ shape and range: the later runs of that shape and range, in this pass and in
 every pass given the raw file through --known-timeouts, are not sent. Their rows
 are written with the first timeout's seconds and signature and `"skipped":
 "loki_timeout"`, so every consumer sees the same Loki status on each run. The
-raw file lists each first timeout under "timeouts".
+raw file lists each first failure under "timeouts". With a required runtime proof, a remote disconnection without
+an HTTP answer uses the same path, with "loki_disconnected" as its skip reason. Only a complete exact partition
+proof supplies its answer; its failed whole-request time is never replaced by the pieces latency.
 
 Cache handling, so a cold number is a computed one:
   - No Cache-Control header is sent to any target. Loki 3.7.7 does not honour
@@ -394,7 +396,7 @@ def correctness_reference(base, shape, query, secs, step, end, tenant, timeout, 
 
 
 # Stitched Loki references (AGENTS.md, "AST/planner changes require runtime API and Grafana proof"): when Loki cannot
-# answer a whole query_range (its request timed out), its answer is put together from requests over consecutive pieces
+# answer a whole query_range (its request timed out or the server disconnected), its answer is put together from requests over consecutive pieces
 # of the same evaluation grid, asked one after another. The pieces are as long as the stack Loki's own
 # split_queries_by_interval (test/e2e-compat/loki-local-config.yaml), so each one is the work of one of the whole
 # request's own splits. Only the answer is taken from the pieces: the Loki timing of such a row stays its timeout.
@@ -410,9 +412,9 @@ def stitch_partition(secs):
     return STITCH_PARTITION_S if secs >= 3 * STITCH_PARTITION_S else STITCH_SHORT_PARTITION_S
 
 
-def timed_out_row(row):
-    """True for a Loki row whose whole request timed out (is_timeout), sent or repeated by skipped_row."""
-    return isinstance(row, dict) and row.get("status") == 0 and "timed out" in str(row.get("signature") or "")
+def unavailable_reference_row(row):
+    """True for a whole Loki request that timed out or disconnected, sent or repeated by skipped_row."""
+    return report.reference_failure(row) is not None
 
 
 def stitch_plan(start, end, step, part=STITCH_PARTITION_S):
@@ -745,21 +747,21 @@ def first_window_correctness(responses, shape, rng, query, secs, step, end, targ
     proof = dict(complete=False, end=end, history_start=end-secs-query_lookback(query), query=query,
                  range=rng, run=0, extra_reads=0, targets={}, measured_reference=None)
     loki = responses.get("loki") or {}
-    # Loki's whole request timed out (sent now, or in an earlier pass: loki_timeout): the reference is stitched.
-    timed_out = stitched is not None and timed_out_row(loki.get("row"))
+    # The whole Loki request timed out or disconnected (sent now or skipped): its reference is stitched.
+    unavailable = stitched is not None and unavailable_reference_row(loki.get("row"))
     spec = bounded_spec(shape)
-    if (spec and not timed_out and set(responses) == set(targets) and "loki" in responses
+    if (spec and not unavailable and set(responses) == set(targets) and "loki" in responses
             and any(v.get("reply") is None for v in responses.values())
             and any((v.get("row") or {}).get("response_bytes", 0) > CORRECTNESS_BODY_CAP for v in responses.values())):
         return bounded_window_correctness(responses, shape, query, secs, step, end, targets, tenant, timeout, spec, proof)
     if (set(responses) != set(targets) or "loki" not in responses
-            or any(v.get("reply") is None for name, v in responses.items() if not (name == "loki" and timed_out))):
+            or any(v.get("reply") is None for name, v in responses.items() if not (name == "loki" and unavailable))):
         return {**proof, "problem": "measured body unavailable or retention cap exceeded"}
     if (sum(len(v["reply"][1]) for v in responses.values() if v.get("reply")) > 3 * CORRECTNESS_BODY_CAP
             or any(len(v["reply"][1]) > CORRECTNESS_BODY_CAP or not answer_proof(v["reply"][0], v["reply"][1], shape)
                    for name, v in responses.items() if name != "loki")):
         return {**proof, "problem": "measured proxy answer unavailable"}
-    if timed_out:
+    if unavailable:
         row = loki["row"]
         proof["measured_reference"] = {k: row.get(k) for k in ("status", "seconds", "signature", "response_bytes",
                                                                "body_sha256", "answer_proof", "skipped")}
@@ -817,7 +819,7 @@ def first_window_correctness(responses, shape, rng, query, secs, step, end, targ
         if candidate is not None:
             proof["targets"][name]["error_series"] = candidate
     proof["complete"] = True
-    if not timed_out and builds_differ_in_values(proof["targets"]):
+    if not unavailable and builds_differ_in_values(proof["targets"]):
         builds = {name: strict_json(value["reply"][1]) for name, value in responses.items() if name != "loki"}
         if lower_points(decoded, builds):
             proof["lower_reference_reread"] = lower_reference_reread(targets, shape, query, secs, step, end, tenant,
@@ -926,18 +928,18 @@ def is_timeout(status, body):
 
 
 def skipped_row(first, shape, rname, run, run_end, tname):
-    """The row of a request that was not sent because `first`, the same target's timeout on this shape and range, was.
+    """The row of a request not sent after the same target's first timeout or disconnection on this shape and range.
 
-    It repeats the timeout's status, seconds and signature, so a summary reads the same Loki status on every run,
+    It repeats the first failure's status, seconds and signature, so a summary reads the same Loki status on every run,
     and carries no CPU figure (nothing ran).
     """
     return {"shape": shape, "range": rname, "run": run, "end": run_end, "target": tname, "status": first["status"],
             "seconds": first["seconds"], "signature": first["signature"], "vl_cpu_max": None, "vl_cpu_avg": None,
-            "skipped": "loki_timeout"}
+            "skipped": report.reference_failure(first)}
 
 
 def stitch_row(row, base, shape, query, secs, step, run_end, args, failed):
-    """Put Loki's answer of a timed-out (or not sent) run together from pieces (stitched_answer) and record it on the
+    """Put Loki's answer of a timed-out, disconnected or skipped run together from pieces (stitched_answer) and record it on the
     row as "stitched"; the row's own status and seconds stay the timeout's. Returns (record, decoded).
 
     `failed` holds the shapes and ranges whose stitch failed in this pass: like a timeout, a failed stitch is not
@@ -1254,7 +1256,7 @@ def main():
                         row = skipped_row(timed_out[key], shape["name"], rname, run, run_end, tname)
                         rows.append(row)
                         print(f"{shape['name'][:44]:44} {rname:>7} run{run} {tname:8} {row['status']} not sent: "
-                              f"{tname} timed out on this shape and range", flush=True)
+                              f"{tname} failed on this shape and range ({row['skipped']})", flush=True)
                         if args.range_plan:
                             row.update(request_url=url, answer_proof=None,
                                        history_start=run_end - secs - query_lookback(query))
@@ -1307,7 +1309,7 @@ def main():
                         row["cache"] = cache
                     rows.append(row)
                     print(f"{shape['name'][:44]:44} {rname:>7} run{run} {tname:8} {status} {dt:7.2f}s {row['signature'][:70]}", flush=True)
-                    if tname == REFERENCE_TARGET and is_timeout(status, body):
+                    if tname == REFERENCE_TARGET and (is_timeout(status, body) or args.range_plan and unavailable_reference_row(row)):
                         timed_out[key] = row
                         timeouts.append({k: row[k] for k in ("target", "shape", "range", "run", "status", "seconds", "signature")})
                         if args.range_plan:

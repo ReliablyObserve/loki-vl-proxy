@@ -41,7 +41,7 @@ func (m seriesOracleMatcher) matches(labels map[string]string) bool {
 }
 
 // The union of several match[] selectors is what real VictoriaLogs (v1.49.0 and
-// v1.54.0, its own streams handler through the serve oracle) lists for the
+// v1.56.0, its own streams handler through the serve oracle) lists for the
 // proxy's one `or` query: the streams a reference evaluation of every selector
 // over the stored streams finds, each once, for random selector sets that
 // overlap, repeat, match nothing and match every stream.
@@ -106,7 +106,7 @@ func TestSeriesUnion_VictoriaLogsOracle(t *testing.T) {
 		}
 		return ms
 	}
-	for _, version := range []struct{ name, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.54.0", ""}} {
+	for _, version := range []struct{ name, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.56.0", ""}} {
 		t.Run(version.name, func(t *testing.T) {
 			backend, err := oraclerun.StartVLServe(filepath.Join("..", "..", "test", "oracle", "vl"), version.modfile, []oraclerun.ServeDataSet{store})
 			if err != nil {

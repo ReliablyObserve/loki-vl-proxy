@@ -50,8 +50,9 @@ func logRoute(q string, p *queryplan.Plan, rp routeProfile, data bool) (routeRec
 		return routeRecord{}, err
 	}
 	// Every VictoriaLogs query passes the outbound guard (guardOutboundQuery): a label named like a field VictoriaLogs
-	// reserves in another case, which a parser extracted, is copied aside before it is filtered.
-	vl, ok := lower.GuardOutbound(op).(physical.VLQuery)
+	// reserves in another case, which a parser extracted, is copied aside before it is filtered, and, as the harness's
+	// backend reports no release (vl.regexp_re2_exact off), a regexp the older matcher reads unlike RE2 is sent exact.
+	vl, ok := lower.GuardOutboundFor(op, true).(physical.VLQuery)
 	if !ok {
 		return routeRecord{}, errRouteRulePending
 	}

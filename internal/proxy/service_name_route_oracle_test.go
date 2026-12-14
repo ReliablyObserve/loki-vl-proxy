@@ -32,7 +32,7 @@ func snRouteOracleProxy(t *testing.T, backend string, route bool) *Proxy {
 	return p
 }
 
-// TestServiceNameRouteAnswersOnVictoriaLogs runs the proxy over VictoriaLogs v1.49.0 and v1.54.0 (their own
+// TestServiceNameRouteAnswersOnVictoriaLogs runs the proxy over VictoriaLogs v1.49.0 and v1.56.0 (their own
 // storage and query handlers, test/oracle/vl serve) with and without the automatic service_name route
 // (-service-name-stream-route, every window narrowed) and holds every answer with it to the answer without it:
 // on the tenant whose rows every narrowing keeps, on a multi-tenant query, and on the tenant whose rows break it
@@ -54,7 +54,7 @@ func TestServiceNameRouteAnswersOnVictoriaLogs(t *testing.T) {
 		{Tenant: 2, Rows: snServeRows(streams[:9])},
 	}
 	values := []string{"svc-a", "svc-b", "svc-c", "svc-d", "svc-e", "svc-x", "none", unknownServiceName, `we"ird\x`, "ünï code", "line\nbreak"}
-	for _, v := range []struct{ version, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.54.0", ""}} {
+	for _, v := range []struct{ version, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.56.0", ""}} {
 		srv, err := oraclerun.StartVLServe(filepath.Join("..", "..", "test", "oracle", "vl"), v.modfile, sets)
 		if err != nil {
 			t.Fatal(err)
