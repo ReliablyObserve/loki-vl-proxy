@@ -97,7 +97,8 @@ func spellingHeldHere(t testing.TB, q, c string, op physical.Op, prof rangeProfi
 	switch c {
 	case translatorspelling.QuantileLiteral, translatorspelling.UnwrapConversionBlank:
 		ref, err := translator.TranslateLogQLWithCapabilities(logql.CanonicalizeLogRanges(translatorspelling.Respell(q)), prof.label, prof.stream, prof.caps)
-		return err == nil && physical.Encode(op) == ref
+		// Respell translates again, so apply the same outbound regexp guard as on the original query.
+		return err == nil && physical.Encode(op) == guardedTranslationText(ref, prof.caps)
 	}
 	inner := q
 	if lm, ok := op.(physical.LabelMap); ok {
