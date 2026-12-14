@@ -158,10 +158,10 @@ func UnwrapGatePartsForBase(base, field, conv string) (match, convert string) {
 	return unwrapGateParts(field, conv, !UnwrapFieldIsText(base, field))
 }
 
-// unwrapTextUnpackRE is the shape of the unpack pipes UnwrapFieldIsText reads (its loop reads them with no
-// allocation); the format and extract pipes are read with their regexps, which only a base holding one runs.
+// The format and extract pipes UnwrapFieldIsText reads; it reads the unpack pipes (`| unpack_json` or
+// `| unpack_logfmt` followed by a word boundary, up to the next pipe) with a scan that allocates nothing, and runs
+// these regexps only on a base that holds such a pipe.
 var (
-	unwrapTextUnpackRE  = regexp.MustCompile(`\| unpack_(?:json|logfmt)\b([^|]*)`)
 	unwrapTextFormatRE  = regexp.MustCompile(`\| format (?:if \((?:[^()"]|"(?:[^"\\]|\\.)*"|\([^()]*\))*\) )?"(?:[^"\\]|\\.)*" as ("(?:[^"\\]|\\.)*"|[^ |"]+)`)
 	unwrapTextExtractRE = regexp.MustCompile(`\| extract(?:_regexp)? (?:if \((?:[^()"]|"(?:[^"\\]|\\.)*"|\([^()]*\))*\) )?("(?:[^"\\]|\\.)*")`)
 )
@@ -178,8 +178,7 @@ func UnwrapFieldIsText(base, field string) bool {
 	if !strings.Contains(base, "| unpack_") && !strings.Contains(base, "| format") && !strings.Contains(base, "| extract") {
 		return false
 	}
-	// Each unpack_json or unpack_logfmt pipe (unwrapTextUnpackRE, read here without the regexp's allocations: the
-	// lowering calls this on every unwrap). The detected_level chain (RateDetectedLevelChain) unpacks the line into
+	// Each unpack_json or unpack_logfmt pipe, read without a regexp: the lowering calls this on every unwrap. The detected_level chain (RateDetectedLevelChain) unpacks the line into
 	// the scratch prefixes __j_ and __l_; the string translator writes it after the gate is chosen, so the choice
 	// does not read it. A parser the query plan lowers with a prefix of its own (__lvp_p_) is the query's parser
 	// and counts.

@@ -6,7 +6,7 @@
     "parse_calls": 51,
     "string_reads": 46,
     "text_built": 205,
-    "translator_string_ops": 691
+    "translator_string_ops": 690
   },
   "files": {
     "deferred_raw": {
@@ -110,7 +110,7 @@
       "internal/translate/linefilter_pattern.go": 9,
       "internal/translate/selector.go": 17,
       "internal/translate/stream_labels.go": 1,
-      "internal/translate/unwrap_gate.go": 16,
+      "internal/translate/unwrap_gate.go": 15,
       "internal/translate/vector.go": 4,
       "internal/translator/label_filter_expr.go": 6,
       "internal/translator/nested_vector_chain.go": 17,
