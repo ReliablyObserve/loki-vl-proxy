@@ -2357,6 +2357,9 @@
       "internal/querycorpus/json_number_filter_instant_loki_diff_test.go",
       "internal/queryplan/lower/label_filter_numeric_details_test.go"
     ],
+    "semantics/json-parser-error-conditional-unpack": [
+      "internal/querycorpus/parser_error_failfast_loki_diff_test.go"
+    ],
     "semantics/json-parser-error-fail-fast": [
       "internal/proxy/json_parser_error_check_handler_test.go",
       "internal/proxy/json_parser_error_check_test.go",
@@ -4249,7 +4252,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 911,
+  "registry_items": 912,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -7825,6 +7828,7 @@
       "semantics/two-parsers-keep-one"
     ],
     "internal/querycorpus/parser_error_failfast_loki_diff_test.go": [
+      "semantics/json-parser-error-conditional-unpack",
       "semantics/json-parser-error-fail-fast",
       "semantics/parser-error-label-filter-after-format",
       "semantics/parser-error-tail-open",
@@ -9763,5 +9767,5 @@
     "versions/capabilities-floor-vs-matrix",
     "versions/rejected-stats-query-wording-vl-1.47"
   ],
-  "wired_items": 628
+  "wired_items": 629
 }
