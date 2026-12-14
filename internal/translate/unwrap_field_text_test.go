@@ -16,6 +16,11 @@ func TestUnwrapFieldIsText(t *testing.T) {
 	}{
 		{"bare stored field", `app:="a"`, false},
 		{"line filter only", `app:="a" ~"payment" -"debug"`, false},
+		{"parser text in filter", `app:="a" _msg:"| unpack_json"`, false},
+		{"escaped quote before parser text", `app:="a" _msg:"x \" | unpack_logfmt"`, false},
+		{"parser text in template", `app:="a" | format "| unpack_json" as other`, false},
+		{"quoted pipe before real parser", `app:="a|b" | unpack_json`, true},
+		{"literal field in regexp", `app:="a" | extract_regexp "<f>(?P<g>[0-9]+)"`, false},
 		{"label filter only", `app:="a" | filter level:="error"`, false},
 		{"unpack_json", `app:="a" | unpack_json`, true},
 		{"unpack_json with a field list", `app:="a" | unpack_json fields (f)`, true},

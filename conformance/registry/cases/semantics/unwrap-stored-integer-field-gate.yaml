@@ -32,7 +32,12 @@ why: |
   fields leave the stored column, measured on v1.49.0, v1.54.0 and v1.56.0 through the
   serve oracle). The string translator, the query plan's lowering and the proxy's
   counting gate choose the form from the same pipe text, so the two paths stay
-  byte-identical.
+  byte-identical. Quoted filters and templates that mention a parser do not
+  produce text fields. A regexp must capture the field by name.
+  The core compatibility group also checks a stored integer after a line
+  filter. TestCompat_UnwrapConversionErrorParity uses the same tenant on
+  both backends and checks an instant sum of 150 plus the complete series
+  and points at steps of 60, 300 and 600 seconds over a five-minute window.
 request:
   method: GET
   path: /loki/api/v1/query
@@ -55,5 +60,5 @@ gap:
   area: 'internal/translate unwrap_gate.go (UnwrapGateForStored, UnwrapFieldIsText, SplitUnwrapGateForm); internal/translator translator.go buildStatsQueryGated; internal/queryplan/lower unwrap.go text; internal/proxy unwrap_conversion_error.go (unwrapCountingRewrite, unwrapCountedGateMode, buildUnwrapCountedGate)'
   loki: 'every line whose label converts is a sample'
   proxy: 'the gate classifies the text copy of a stored value, the field itself after a parser that leaves text; every row of an integer column makes a sample'
-  planned_test: 'TestFirstLastMatchLoki (internal/querycorpus, the {job="smi"} runs on v1.49.0 and v1.56.0 held to Loki); TestUnwrapFieldIsText (internal/translate); TestUnwrapGateFormFollowsTheParser (internal/translator); TestUnwrapCountingQuery, TestUnwrapConversionErrorAnswersLokiText, TestUnwrapStatsQueriesCarryTheSampleGate (internal/proxy)'
+  planned_test: 'TestCompat_UnwrapConversionErrorParity (core, stored integer after line filter); TestFirstLastMatchLoki (internal/querycorpus, the {job="smi"} runs on v1.49.0 and v1.56.0 held to Loki); TestUnwrapFieldIsText (internal/translate); TestUnwrapGateFormFollowsTheParser (internal/translator); TestUnwrapCountingQuery, TestUnwrapConversionErrorAnswersLokiText, TestUnwrapStatsQueriesCarryTheSampleGate (internal/proxy)'
   clusters: []

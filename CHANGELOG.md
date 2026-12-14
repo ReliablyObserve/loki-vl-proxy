@@ -9,11 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Fixed missing samples when `unwrap` reads a field VictoriaLogs stores as integers, including
+  after a line filter. The proxy now checks a text copy of stored values and continues to use
+  parsed text directly. On 475 million rows, copying the field increased a plain
+  scan from 1.08 s to 1.35 s. The full validity check took 2.8 s. On VictoriaLogs 1.49, `last_over_time` can still return an
+  earlier value because of the known `row_max` issue.
+
+## [2.469.0] - 2026-12-14
+
+### Fixed
+
 - Logs Drilldown now offers integer filters for fields such as `size_bytes` and `retries` even when
   their logfmt or JSON string values include `0`. The proxy used to read bare zero as a duration,
   which also made a sample containing zero and other integers appear as a string. Values with units
   such as `0s` remain durations. The first request after upgrade refreshes the cached field types.
-- An unwrap over a field VictoriaLogs stores as whole numbers (structured metadata such as a dedup count, a stored attribute) now reads every row: VictoriaLogs keeps a block whose values are all whole numbers as an integer column, and the regular expression the unwrap gate classifies values with, in a pipe's if condition or in a filter pipe that is not the first pipe, matched no row of such a column, so `sum_over_time({app="x"} |= "p" | unwrap attempts [5m])` and every unwrap function over such a field dropped those blocks (a fraction of the rows, or all of them after a line filter). The gate of a field the pipes before it leave as stored now classifies a text copy of the value (`| format "<field>" as __lvp_s`); after a json or logfmt parser, a label_format or a regexp or pattern parser naming the field, the gate reads the field itself as before. The string translator, the query plan and the proxy's counting gate choose the form from the same pipe text. Measured on VictoriaLogs v1.49.0, v1.54.0 and v1.56.0: the stored-field queries match Loki (`TestFirstLastMatchLoki`, 300 of 300 runs); the copy costs about a quarter of a plain scan on them (475 M rows: 1.08 s to 1.35 s) and nothing on the parsed ones (registry `semantics/unwrap-stored-integer-field-gate`, `TestUnwrapFieldIsText`, `TestUnwrapGateFormFollowsTheParser`).
 
 ## [2.468.0] - 2026-12-14
 

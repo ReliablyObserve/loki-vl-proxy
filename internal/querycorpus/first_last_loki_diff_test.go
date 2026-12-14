@@ -79,9 +79,17 @@ var firstLastTies = map[string]bool{
 // recording may hold Loki's value or another one (semantics/last-over-time-vl149-row-max-wrong-row). Such a run may
 // write another value, and must match Loki in everything else.
 func rowMaxV149(version, q string) bool {
-	// {job="smi"} (a field stored as whole numbers) is read since the gate classifies a text copy, and meets the same
-	// v1.49 row_max defect.
-	return version == "v1.49.0" && (strings.Contains(q, `last_over_time({job="sm"}`) || strings.Contains(q, `last_over_time({job="smi"}`))
+	return version == "v1.49.0" && strings.Contains(q, `last_over_time({job="sm"}`)
+}
+
+// The newly readable integer column exposes the v1.49 row_max defect on
+// one instant. Keep the recorded difference visible and hold every range
+// and every other value to Loki (semantics/last-over-time-vl149-row-max-wrong-row).
+func storedIntegerRowMaxDifference(version, q, kind string, d metricDiff) bool {
+	return version == "v1.49.0" && kind == "instant" &&
+		q == `last_over_time({job="smi"} | unwrap latency [5m])` &&
+		len(d.classes) == 1 && d.classes["writes another value"] ==
+		`{app="api",detected_level="info",job="smi",pod="i",service_name="api",} at 1767225600.000: 25, Loki 2944`
 }
 
 // tieValueOnly reports whether every difference of d is a value: the only one firstLastTies and rowMaxV149 accept.
@@ -204,7 +212,7 @@ func TestFirstLastMatchLoki(t *testing.T) {
 		recordMetricAnswers(t, firstLastAnswersPath, queries)
 	}
 	answers := readMetricAnswersFrom(t, firstLastAnswersPath)
-	type row struct{ match, runs int }
+	type row struct{ match, runs, ties, rowMax int }
 	table := map[string]*row{}
 	seenKnown := map[string]bool{}
 	nonEmpty := 0
@@ -235,12 +243,14 @@ func TestFirstLastMatchLoki(t *testing.T) {
 				known := firstLastKnown[mq.q][mr.kind]
 				seenKnown[mq.q+"\x00"+mr.kind] = true
 				switch {
-				case (firstLastTies[mq.q] || rowMaxV149(prof.version, mq.q)) && tieValueOnly(d):
-					table[key].match++
 				case len(d.classes) == 0 && known != "":
 					t.Errorf("%s %s %s matches Loki: remove it from firstLastKnown (%s)", prof.name, mr.kind, mq.q, known)
 				case len(d.classes) == 0:
 					table[key].match++
+				case firstLastTies[mq.q] && tieValueOnly(d):
+					table[key].ties++
+				case (rowMaxV149(prof.version, mq.q) && tieValueOnly(d)) || storedIntegerRowMaxDifference(prof.version, mq.q, mr.kind, d):
+					table[key].rowMax++
 				case known == "":
 					for c, ex := range d.classes {
 						t.Errorf("%s %s %s: %s: %s", prof.name, mr.kind, mq.q, c, ex)
@@ -263,7 +273,8 @@ func TestFirstLastMatchLoki(t *testing.T) {
 	sort.Strings(keys)
 	var b strings.Builder
 	for _, k := range keys {
-		fmt.Fprintf(&b, "\n  %-36s %3d of %3d match Loki", k, table[k].match, table[k].runs)
+		r := table[k]
+		fmt.Fprintf(&b, "\n  %-36s %3d of %3d match Loki, %d ties differ, %d row_max differences", k, r.match, r.runs, r.ties, r.rowMax)
 	}
 	t.Logf("first and last over time against Loki (%d non-empty Loki answers):%s", nonEmpty, b.String())
 	// The data must give Loki something to answer on every kind, or the runs prove nothing.

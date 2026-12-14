@@ -123,6 +123,7 @@
       "used_in": [
         "internal/proxy/range_metric_compat.go",
         "internal/translate/extract_stages.go",
+        "internal/translate/unwrap_gate.go",
         "internal/translator/plain_stream_labels.go",
         "internal/translator/translator.go"
       ]
@@ -616,6 +617,7 @@
         "internal/proxy/volume.go",
         "internal/translate/extracted_label.go",
         "internal/translate/parser.go",
+        "internal/translate/unwrap_gate.go",
         "internal/translator/parsed_key_variants.go",
         "internal/translator/translator.go"
       ]
@@ -635,6 +637,7 @@
         "internal/proxy/volume.go",
         "internal/translate/extracted_label.go",
         "internal/translate/parser.go",
+        "internal/translate/unwrap_gate.go",
         "internal/translator/parsed_key_variants.go",
         "internal/translator/translator.go"
       ]

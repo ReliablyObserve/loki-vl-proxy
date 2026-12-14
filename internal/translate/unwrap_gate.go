@@ -3,6 +3,7 @@ package translate
 import (
 	"math"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -162,8 +163,8 @@ func UnwrapGatePartsForBase(base, field, conv string) (match, convert string) {
 // `| unpack_logfmt` followed by a word boundary, up to the next pipe) with a scan that allocates nothing, and runs
 // these regexps only on a base that holds such a pipe.
 var (
-	unwrapTextFormatRE  = regexp.MustCompile(`\| format (?:if \((?:[^()"]|"(?:[^"\\]|\\.)*"|\([^()]*\))*\) )?"(?:[^"\\]|\\.)*" as ("(?:[^"\\]|\\.)*"|[^ |"]+)`)
-	unwrapTextExtractRE = regexp.MustCompile(`\| extract(?:_regexp)? (?:if \((?:[^()"]|"(?:[^"\\]|\\.)*"|\([^()]*\))*\) )?("(?:[^"\\]|\\.)*")`)
+	unwrapTextFormatRE  = regexp.MustCompile(`^\| format (?:if \((?:[^()"]|"(?:[^"\\]|\\.)*"|\([^()]*\))*\) )?"(?:[^"\\]|\\.)*" as ("(?:[^"\\]|\\.)*"|[^ |"]+)`)
+	unwrapTextExtractRE = regexp.MustCompile(`^\| extract(?:_regexp)? (?:if \((?:[^()"]|"(?:[^"\\]|\\.)*"|\([^()]*\))*\) )?("(?:[^"\\]|\\.)*")`)
 )
 
 // UnwrapFieldIsText reports whether the pipes of base, the LogsQL a gate for field follows, leave the field's
@@ -178,50 +179,50 @@ func UnwrapFieldIsText(base, field string) bool {
 	if !strings.Contains(base, "| unpack_") && !strings.Contains(base, "| format") && !strings.Contains(base, "| extract") {
 		return false
 	}
-	// Each unpack_json or unpack_logfmt pipe, read without a regexp: the lowering calls this on every unwrap. The detected_level chain (RateDetectedLevelChain) unpacks the line into
-	// the scratch prefixes __j_ and __l_; the string translator writes it after the gate is chosen, so the choice
-	// does not read it. A parser the query plan lowers with a prefix of its own (__lvp_p_) is the query's parser
-	// and counts.
-	for rest := base; ; {
-		i := strings.Index(rest, "| unpack_")
+	// Only inspect real stages. A filter, template or regexp can contain the
+	// same text as a parser, including a literal pipe.
+	i := FirstTopLevelPipe(base)
+	for i >= 0 {
+		base = base[i:]
+		i = FirstTopLevelPipe(base[1:])
 		if i < 0 {
-			break
+			return unwrapPipeWritesText(base, field)
 		}
-		rest = rest[i+len("| unpack_"):]
-		n := 0
-		switch {
-		case strings.HasPrefix(rest, "json"):
-			n = len("json")
-		case strings.HasPrefix(rest, "logfmt"):
-			n = len("logfmt")
-		}
-		if n == 0 || (len(rest) > n && isWordByte(rest[n])) {
-			continue
-		}
-		args := rest[n:]
-		if k := strings.IndexByte(args, '|'); k >= 0 {
-			args = args[:k]
-		}
-		if !strings.Contains(args, `result_prefix "__j_"`) && !strings.Contains(args, `result_prefix "__l_"`) {
+		i++ // The search skipped the leading pipe.
+		if unwrapPipeWritesText(base[:i], field) {
 			return true
 		}
 	}
-	for _, m := range unwrapTextFormatRE.FindAllStringSubmatch(base, -1) {
-		name := m[1]
-		if u, err := strconv.Unquote(name); err == nil {
-			name = u
+	return false
+}
+
+func unwrapPipeWritesText(pipe, field string) bool {
+	switch {
+	case strings.HasPrefix(pipe, "| unpack_"):
+		// The detected_level chain unpacks into scratch prefixes. The
+		// planner's own parser prefix (__lvp_p_) still counts.
+		for _, name := range []string{"| unpack_json", "| unpack_logfmt"} {
+			if args, ok := strings.CutPrefix(pipe, name); ok && (args == "" || !isWordByte(args[0])) {
+				return !strings.Contains(args, `result_prefix "__j_"`) && !strings.Contains(args, `result_prefix "__l_"`)
+			}
 		}
-		if name == field {
-			return true
+	case strings.HasPrefix(pipe, "| format "):
+		if m := unwrapTextFormatRE.FindStringSubmatch(pipe); m != nil {
+			if name, err := strconv.Unquote(m[1]); err == nil {
+				return name == field
+			}
+			return m[1] == field
 		}
-	}
-	for _, m := range unwrapTextExtractRE.FindAllStringSubmatch(base, -1) {
-		pat, err := strconv.Unquote(m[1])
-		if err != nil {
-			continue
-		}
-		if strings.Contains(pat, "<"+field+">") || strings.Contains(pat, "(?P<"+field+">") {
-			return true
+	case strings.HasPrefix(pipe, "| extract"):
+		if m := unwrapTextExtractRE.FindStringSubmatch(pipe); m != nil {
+			pat, err := strconv.Unquote(m[1])
+			if err != nil {
+				return false
+			}
+			if strings.HasPrefix(pipe, "| extract_regexp ") {
+				return slices.Contains(SharedRegexpCaptureNames(pat), field)
+			}
+			return strings.Contains(pat, "<"+field+">")
 		}
 	}
 	return false

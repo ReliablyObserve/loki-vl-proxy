@@ -17,6 +17,8 @@ func TestUnwrapGateFormFollowsTheParser(t *testing.T) {
 	}{
 		{`sum by (x) (sum_over_time({a="b"} | unwrap f [5m]))`, true},
 		{`sum by (x) (sum_over_time({a="b"} |= "p" | unwrap f [5m]))`, true},
+		{`sum by (x) (sum_over_time({a="b"} |= "| unpack_json" | unwrap f [5m]))`, true},
+		{`sum by (x) (sum_over_time({a="b"} | regexp "<f>(?P<g>[0-9]+)" | unwrap f [5m]))`, true},
 		{`sum by (x) (sum_over_time({a="b"} | level="error" | unwrap f [5m]))`, true},
 		{`max_over_time({a="b"} | unwrap f [5m]) by (x)`, true},
 		{`sum by (x) (max_over_time({a="b"} | unwrap duration(f) [5m]))`, true},
