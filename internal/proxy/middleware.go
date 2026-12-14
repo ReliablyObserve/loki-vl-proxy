@@ -542,8 +542,11 @@ func (p *Proxy) buildResponseKey(head, endpoint string, r *http.Request, rawQuer
 		fences = responseKeyFences(r, query, site)
 	}
 	version := readCacheKeyVersion(endpoint)
-	if sampled := p.sampledFieldCacheVersion(r, endpoint); sampled != "" {
-		version = sampled
+	// A sample limit changes the set of fields. It must not replace the
+	// version of their types. Keep the existing field-values key unchanged.
+	sampled := p.sampledFieldCacheVersion(r, endpoint)
+	if sampled != "" && endpoint == "detected_field_values" {
+		version = ""
 	}
 	tenant := r.Header.Get("X-Scope-OrgID")
 	fp := p.fingerprintFromCtx(r.Context(), r)
@@ -554,7 +557,7 @@ func (p *Proxy) buildResponseKey(head, endpoint string, r *http.Request, rawQuer
 		names = namesKey(r, query)
 	}
 	var b strings.Builder
-	b.Grow(len(head) + 64 + len(endpoint) + len(fences) + len(version) + len(tenant) + len(r.URL.Path) + len(rawQuery) + len(tail) + len(fp) + len(profile) + len(names))
+	b.Grow(len(head) + 64 + len(endpoint) + len(fences) + len(version) + len(sampled) + len(tenant) + len(r.URL.Path) + len(rawQuery) + len(tail) + len(fp) + len(profile) + len(names))
 	b.WriteString(head)
 	b.WriteString("compat:v2:")
 	b.WriteString(endpoint)
@@ -568,6 +571,10 @@ func (p *Proxy) buildResponseKey(head, endpoint string, r *http.Request, rawQuer
 	}
 	if version != "" {
 		b.WriteString(version)
+		b.WriteByte(':')
+	}
+	if sampled != "" {
+		b.WriteString(sampled)
 		b.WriteByte(':')
 	}
 	b.WriteString(tenant)

@@ -193,12 +193,10 @@ jobs:
           if [ "$status" -ne 0 ]; then
             echo "::warning::the tests of ${TREE} shard ${UNIT_SHARD} failed (exit ${status}); the report shows the failure"
             echo "::group::failing tests"
-            jq -rR 'fromjson? | select(.Action == "fail") | "\(.Package)\t\(.Test // "")"' events-full.json | sort -u | tee failed.tsv
+            jq -rR 'fromjson? | select(.Action == "fail") | "\(.Package)\t\(.Test // "")"' events-full.json | sort -u
             echo "::endgroup::"
-            jq -Rn '[inputs] | map({(.): true}) | add // {}' failed.tsv > failed.json
-            jq -rR --slurpfile failed failed.json \
-              'fromjson? | select(.Action == "output") | select($failed[0][.Package + "\t" + (.Test // "")]) | .Output | rtrimstr("\n")' \
-              events-full.json | head -400
+            # Keep the assertion and the exit code even when a test logs thousands of requests.
+            python3 scripts/ci/failing_test_output.py events-full.json --total 400
           fi
           echo "status=${status}" >> "$GITHUB_OUTPUT"
 

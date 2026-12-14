@@ -4,7 +4,7 @@
     {
       "name": "detected_fields",
       "category": "metadata",
-      "cases": ["detected_fields_recent_sample", "detected_fields_json_body_filter"]
+      "cases": ["detected_fields_recent_sample", "detected_fields_json_body_filter", "detected_fields_types_logfmt", "detected_fields_types_drilldown", "detected_fields_types_json"]
     },
     {
       "name": "selector_exact",
@@ -202,26 +202,26 @@
       "depth": 1,
       "parser": "json",
       "stages": ["selector", "parser", "parsed_field_filter"],
-      "matrix_cases": ["json_pipeline_field_filter", "json_extraction_list_projected_level", "json_full_parser_projected_level", "json_pipeline_numeric_filter", "json_pipeline_regex_filter", "json_numeric_equality_range"],
+      "matrix_cases": ["detected_fields_types_drilldown", "json_pipeline_field_filter", "json_extraction_list_projected_level", "json_full_parser_projected_level", "json_pipeline_numeric_filter", "json_pipeline_regex_filter", "json_numeric_equality_range"],
       "registry_items": ["loki/logql/parser-json"],
-      "registry_cases": ["semantics/json-filter-pushdown-without-error-drop", "profiles/json-extraction-list-exposes-only-listed", "semantics/label-filter-numeric-equality", "semantics/label-filter-numeric-error-label", "semantics/json-key-named-error-label"],
+      "registry_cases": ["drilldown/detected-fields-type-inference", "semantics/json-filter-pushdown-without-error-drop", "profiles/json-extraction-list-exposes-only-listed", "semantics/label-filter-numeric-equality", "semantics/label-filter-numeric-error-label", "semantics/json-key-named-error-label"],
       "live_test": "TestQuerySemanticsMatrix",
       "recorded_evidence": "testdata/parser-error-matrix/2026-11-01-exact-fence/manifest.json"
     ,
-      "related_tests": ["TestLogQL_Exhaustive_QueryParity", "TestCompat_JSONExtractionListExposesOnlyListed", "TestCompat_NumericEqualityLikeLoki"]
+      "related_tests": ["TestVLCapability_DetectedFieldsTypes", "TestLogQL_Exhaustive_QueryParity", "TestCompat_JSONExtractionListExposesOnlyListed", "TestCompat_NumericEqualityLikeLoki"]
     },
     {
       "id": "logfmt_parser_filter",
       "depth": 1,
       "parser": "logfmt",
       "stages": ["selector", "parser", "parsed_field_filter"],
-      "matrix_cases": ["logfmt_pipeline_field_filter", "logfmt_extraction_list_projected_level", "logfmt_full_parser_projected_level", "logfmt_numeric_filter", "logfmt_numeric_equality_range"],
+      "matrix_cases": ["detected_fields_types_drilldown", "logfmt_pipeline_field_filter", "logfmt_extraction_list_projected_level", "logfmt_full_parser_projected_level", "logfmt_numeric_filter", "logfmt_numeric_equality_range"],
       "registry_items": ["loki/logql/parser-logfmt"],
-      "registry_cases": ["parsed-identity/dynamic-key-parsers", "profiles/json-extraction-list-exposes-only-listed", "semantics/label-filter-numeric-equality", "semantics/label-filter-numeric-error-label"],
+      "registry_cases": ["drilldown/detected-fields-type-inference", "parsed-identity/dynamic-key-parsers", "profiles/json-extraction-list-exposes-only-listed", "semantics/label-filter-numeric-equality", "semantics/label-filter-numeric-error-label"],
       "live_test": "TestQuerySemanticsMatrix",
       "recorded_evidence": ""
     ,
-      "related_tests": ["TestLogQL_Exhaustive_QueryParity", "TestCompat_JSONExtractionListExposesOnlyListed", "TestCompat_NumericEqualityLikeLoki"]
+      "related_tests": ["TestVLCapability_DetectedFieldsTypes", "TestLogQL_Exhaustive_QueryParity", "TestCompat_JSONExtractionListExposesOnlyListed", "TestCompat_NumericEqualityLikeLoki"]
     },
     {
       "id": "regexp_parser_filter",
