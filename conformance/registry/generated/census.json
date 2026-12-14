@@ -449,6 +449,9 @@
     "quality/unwrap-multi-contract-cluster-attribution | compare:observed",
     "quality/unwrap-multi-contract-cluster-attribution | gap:open",
     "quality/unwrap-multi-contract-cluster-attribution | query",
+    "quality/unwrap-named-line-replay | compare:exact",
+    "quality/unwrap-named-line-replay | gap:fixed",
+    "quality/unwrap-named-line-replay | query",
     "quality/unwrap-query-range-extent-cache | compare:numeric",
     "quality/unwrap-query-range-extent-cache | gap:fixed",
     "quality/unwrap-query-range-extent-cache | query",
@@ -3672,6 +3675,7 @@
     "internal/querycorpus/escaped_spelling_grid_test.go | architecture-syntax-package-layering",
     "internal/querycorpus/exotic_names_oracle_test.go | semantics/translator-writes-exotic-field-names-bare",
     "internal/querycorpus/extract_grid_test.go | architecture-syntax-package-layering",
+    "internal/querycorpus/extraction_list_identity_loki_diff_test.go | quality/unwrap-named-line-replay",
     "internal/querycorpus/extraction_list_identity_loki_diff_test.go | semantics/count-over-stdvar-answers-variance",
     "internal/querycorpus/extraction_list_identity_loki_diff_test.go | semantics/unwrap-bare-range-exposes-parsed-labels",
     "internal/querycorpus/extraction_list_identity_loki_diff_test.go | semantics/unwrap-conversion-error-names-another-line",
@@ -4742,7 +4746,7 @@
       "drilldown": 82,
       "explore": 341,
       "grafana-datasource": 4,
-      "operator": 18
+      "operator": 19
     },
     "claiming_tests": {
       "go": 1157,
@@ -4767,7 +4771,7 @@
     "shape_covers_distinct": 153,
     "shapes_path_only": 10,
     "unwired_items": 169,
-    "wired_items": 622
+    "wired_items": 623
   },
   "gates": [
     "A/B shape selection",
