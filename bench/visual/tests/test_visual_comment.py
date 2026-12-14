@@ -1039,9 +1039,19 @@ class RangeOrderTest(unittest.TestCase):
         with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "spec.json"), encoding="utf-8") as f:
             spec = json.load(f)
         self.assertEqual(sorted(set(spec["ranges"]) - set(comment.ORDER)), [])
-        self.assertEqual(sorted(comment.ORDER, key=comment.ORDER.get), ["5m", "15m", "1h", "6h", "24h", "7d", "live"])
+        self.assertEqual(sorted(comment.ORDER, key=comment.ORDER.get), ["5m", "15m", "1h", "6h", "12h", "18h", "24h", "48h", "7d", "live"])
 
     def test_a_5m_row_renders(self):
         rows = [row(page="explore-a", rng="5m"), row(page="explore-a", rng="1h")]
         items, verdict = comment.evaluate(rows, {}, plan(("explore-a", "5m"), ("explore-a", "1h")))
         self.assertEqual([i["row"]["range"] for i in items], ["5m", "1h"])
+
+    def test_base_renderer_orders_long_ranges_from_the_capture_plan(self):
+        # The publisher renders a PR's captures with the base branch's code and spec.
+        ranges = ["6h", "12h", "18h", "24h", "48h", "7d"]
+        rows = [row(rng=r) for r in reversed(ranges)]
+        selected = plan(*[(r["page"], r["range"]) for r in rows])
+        text, verdict = comment.render(rows, {}, selected, META, argparse.Namespace(**vars(ARGS)))
+        self.assertEqual(verdict["exit"], 0)
+        self.assertIn("6 capture(s) at 6h, 12h, 18h, 24h, 48h, 7d.", text)
+        self.assertEqual([line.split("|")[2].strip() for line in text.splitlines() if "| detailed |" in line], ranges)
