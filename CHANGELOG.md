@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.468.0] - 2026-12-14
+
 ### Fixed
 
 - Regexp correction walks typed physical operators without allocating reflection metadata for unchanged
