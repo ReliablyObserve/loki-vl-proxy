@@ -253,13 +253,7 @@ func predictMetricRoute(q string, p *queryplan.Plan, rp routeProfile, data bool,
 	if err != nil {
 		return routeRecord{}, err
 	}
-	req := lower.RouteRequest{Instant: rp.instant, End: routeEnd}
-	sent := time.Duration(0)
-	if !rp.instant {
-		// The step as runRoute sends it, then as Loki evaluates it: in whole milliseconds.
-		sent, _ = parsePositiveStepDuration(strconv.FormatFloat(rp.step(rangeDur).Seconds(), 'f', -1, 64))
-		req.Step, req.Span = sent.Truncate(time.Millisecond), rp.window(rangeDur)
-	}
+	req, sent := routeRequestOf(rangeDur, rp)
 	route, err := lower.RouteQuery(p, routeProfileFor(rp), req)
 	if err != nil {
 		return routeRecord{}, err

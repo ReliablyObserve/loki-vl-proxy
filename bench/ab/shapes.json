@@ -3106,6 +3106,35 @@
     }
    ]
   },
+   "unwrap-bare-root": {
+   "description": "A range function at the root over a label unwrapped after a bare json or logfmt parser (both shapes are corpus queries), which the handlers answer from the buckets of its series on the Loki-compatible profile (semantics/unwrap-bare-root-series-bucket-merge) and the plan's route rule names (MetricRoute RootMerge). R1 is the visual page's shape. Run with the control set.",
+   "ranges": [
+    "1h",
+    "6h"
+   ],
+   "shapes": [
+    {
+     "name": "R1 json duration_ms stddev_over_time at the root",
+     "query": "stddev_over_time({service_name=\"api-gateway\"} | json | unwrap duration_ms [5m])",
+     "covers": [
+      "semantics/unwrap-bare-root-series-bucket-merge",
+      "metric-series-identity",
+      "loki_api_v1_query_range",
+      "quality/query-range-settled-steps"
+     ]
+    },
+    {
+     "name": "R2 json duration_ms first_over_time at the root, every production service",
+     "query": "first_over_time({env=\"production\"} | json | unwrap duration_ms [5m])",
+     "covers": [
+      "semantics/unwrap-bare-root-series-bucket-merge",
+      "metric-series-identity",
+      "loki_api_v1_query_range",
+      "quality/query-range-settled-steps"
+     ]
+    }
+   ]
+  },
    "offset-ranked-binary": {
    "description": "A ranking over a binary operation with an offset on some sides only, and a binary operation whose sides carry different offsets (PR for semantics/sort-offset-ratio-evaluation-failure and semantics/offset-different-per-range-vector): the base answers the proxy's 500, the PR reads each side at its own offset as its own VictoriaLogs stats query, as Loki does. O1 is the visual page's shape. Run with the control set.",
    "ranges": [

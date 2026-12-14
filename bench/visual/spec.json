@@ -169,6 +169,17 @@
    ]
   },
   {
+   "id": "explore-unwrap-bare-root-stddev",
+   "kind": "explore",
+   "query": "stddev_over_time({service_name=\"api-gateway\"} | json | unwrap duration_ms [5m])",
+   "ranges": [
+    "1h"
+   ],
+   "covers": [
+    "semantics/unwrap-bare-root-series-bucket-merge"
+   ]
+  },
+  {
    "id": "explore-sort-offset-ratio",
    "kind": "explore",
    "query": "sort(sum by (service_name) (rate({namespace=\"prod\"}[$__auto])) / sum by (service_name) (rate({namespace=\"prod\"}[$__auto] offset 5m)))",

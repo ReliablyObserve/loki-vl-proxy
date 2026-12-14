@@ -701,14 +701,17 @@ var routeRootMergeProbeQueries = []string{
 	`first_over_time({app="api-gateway",env="production"} | json | unwrap duration_ms [5m])`,
 }
 
-// routeRequestOf is the route request of a row under a request profile, as predictMetricRoute writes it.
-func routeRequestOf(row routeRow, rp routeProfile) lower.RouteRequest {
+// routeRequestOf is the route request runRoute sends for a range of rangeDur under a request profile, and the step it
+// sends (0 for an instant request).
+func routeRequestOf(rangeDur time.Duration, rp routeProfile) (lower.RouteRequest, time.Duration) {
 	req := lower.RouteRequest{Instant: rp.instant, End: routeEnd}
+	sent := time.Duration(0)
 	if !rp.instant {
-		sent, _ := parsePositiveStepDuration(strconv.FormatFloat(rp.step(row.rangeDur).Seconds(), 'f', -1, 64))
-		req.Step, req.Span = sent.Truncate(time.Millisecond), rp.window(row.rangeDur)
+		// The step as runRoute sends it, then as Loki evaluates it: in whole milliseconds.
+		sent, _ = parsePositiveStepDuration(strconv.FormatFloat(rp.step(rangeDur).Seconds(), 'f', -1, 64))
+		req.Step, req.Span = sent.Truncate(time.Millisecond), rp.window(rangeDur)
 	}
-	return req
+	return req, sent
 }
 
 func routeProbeRows(t *testing.T) []routeRow {
@@ -842,7 +845,8 @@ func TestPlanRouteParityCallsAreDeterministic(t *testing.T) {
 		row := routeRowOf(t, q)
 		for _, rp := range routeProfiles() {
 			rp.loki = true
-			if _, err := lower.RouteQuery(row.plan, routeProfileFor(rp), routeRequestOf(row, rp)); err == nil {
+			req, _ := routeRequestOf(row.rangeDur, rp)
+			if _, err := lower.RouteQuery(row.plan, routeProfileFor(rp), req); err == nil {
 				runs = append(runs, run{row, rp})
 			}
 		}
