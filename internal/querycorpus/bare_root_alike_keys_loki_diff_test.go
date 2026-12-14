@@ -191,7 +191,14 @@ func TestBareRootAlikeKeysMatchesLoki(t *testing.T) {
 				}
 				d := compareMetric(loki, run)
 				if mr.alsoDefaultBuffer {
-					checkCompactAlikeRead(t, prof, mr, rec, loki)
+					checkCompactAlikeRead(t, prof, mr, mq.q, run)
+					defaults := mr
+					defaults.bufLimit = 0
+					unbounded := runMetricHandler(t, prof, defaults, &metricFront{version: prof.version, answers: rec.VL[prof.version]})
+					if diff := compareMetric(loki, unbounded); len(diff.classes) > 0 {
+						t.Errorf("%s %s %s: default buffer differs from Loki: %v", prof.name, mr.kind, rec.Q, diff.classes)
+					}
+					checkCompactAlikeRead(t, prof, defaults, mq.q, unbounded)
 				}
 				key := prof.name + " " + mr.kind
 				if table[key] == nil {
@@ -237,26 +244,25 @@ func TestBareRootAlikeKeysMatchesLoki(t *testing.T) {
 
 // The same window with room for one projected read must keep every series,
 // including the empty first spelling, without a second row or timestamp read.
-func checkCompactAlikeRead(t *testing.T, prof diffProfile, mr metricRequest, rec *metricRecord, loki metricLokiAnswer) {
+func checkCompactAlikeRead(t *testing.T, prof diffProfile, mr metricRequest, query string, run metricHandlerRun) {
 	t.Helper()
-	mr.bufLimit = 0
-	run := runMetricHandler(t, prof, mr, &metricFront{version: prof.version, answers: rec.VL[prof.version]})
 	if missing := answerRequests(run.missing); len(missing) > 0 {
 		t.Fatalf("%s %s: missing compact read %s", prof.name, mr.kind, missing[0])
-	}
-	if diff := compareMetric(loki, run); len(diff.classes) > 0 {
-		t.Errorf("%s %s %s: default buffer differs from Loki: %v", prof.name, mr.kind, rec.Q, diff.classes)
 	}
 	reads := 0
 	for _, k := range run.sent {
 		if strings.HasPrefix(k, "/select/logsql/query?") && strings.Contains(k, url.QueryEscape("| fields _time, _msg, __lvp_sid,")) {
 			reads++
+			aliased := strings.Contains(k, url.QueryEscape("| format if (__lvp_sid:="))
+			if aliased != (mr.bufLimit > 0) {
+				t.Errorf("%s %s %s: aliases=%t at buffer %d", prof.name, mr.kind, query, aliased, mr.bufLimit)
+			}
 		}
 		if strings.Contains(k, url.QueryEscape("__lvp_sid:in(")) {
-			t.Errorf("%s %s %s: unexpected selective reread", prof.name, mr.kind, rec.Q)
+			t.Errorf("%s %s %s: unexpected selective reread", prof.name, mr.kind, query)
 		}
 	}
 	if reads != 1 || bucketMergeReads(run.sent) == 0 {
-		t.Errorf("%s %s %s: got %d projected reads, want one after the bucket read", prof.name, mr.kind, rec.Q, reads)
+		t.Errorf("%s %s %s: got %d projected reads, want one after the bucket read", prof.name, mr.kind, query, reads)
 	}
 }

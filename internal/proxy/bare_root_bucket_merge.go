@@ -150,25 +150,44 @@ func (p *Proxy) serveBareRootBucketMergeRace(w http.ResponseWriter, r *http.Requ
 	p.rootStage("translate", "ok", stage)
 	c.base = base
 	fetchStart, endT := c.startT.Add(-c.window), c.endT
-	// The series limit first: a window over it goes to the raw evaluator before any read of the merge, and that
-	// evaluator answers it as on a build without the merge (Loki's series-limit error at its bound+1st series).
-	if p.rootOverSeriesLimit(ctx, base, fetchStart, endT) {
+	// A cold window must pass the series count before any other merge read.
+	// With a tight buffer and an earlier pass, overlap that count with the
+	// existing read-ahead. Its result still takes precedence over every probe.
+	overlap := !instant && rootChunksFirst(rootFirstTailRows, int64(p.limits().BufferedBackendBodyBytes))
+	var ahead *rootStatsAhead
+	var over <-chan bool
+	fieldCtx := ctx
+	buckets := readGridBuckets(c.startT, endT, c.window, c.bucket)
+	if overlap {
+		ahead = p.startRootStatsAhead(ctx, c, buckets, instant)
+	}
+	if ahead != nil {
+		var stopFields context.CancelFunc
+		fieldCtx, stopFields = context.WithCancel(ctx)
+		defer stopFields()
+		over = p.rootLimitAhead(ctx, c, stopFields, ahead.cancel)
+	} else if p.rootOverSeriesLimit(ctx, base, fetchStart, endT) {
 		return p.rootVerdict(rootSeriesLimit), nil
 	}
-	buckets := readGridBuckets(c.startT, endT, c.window, c.bucket)
 	// A window whose probes let the stats read through before reads its stats beside them (rootStatsAhead). A request
 	// the time chunks cannot answer (an instant query, a Logs Drilldown request that keeps its first series) starts a
 	// long window's raw read now, before the merge's own probes (rootSpeculateSpan): a request the merge then gives
 	// back has lost no time to them.
-	ahead := p.startRootStatsAhead(ctx, c, buckets, instant)
+	if !overlap {
+		ahead = p.startRootStatsAhead(ctx, c, buckets, instant)
+	}
 	defer ahead.stop()
 	chunksServe := !instant && !requestKeepsPartialSeries(ctx)
 	if ahead == nil && rawRead != nil && !chunksServe && endT.Sub(fetchStart) >= rootSpeculateSpan {
 		raw = p.startRawBareRead(r.Context(), rawRead)
 	}
 	stage = time.Now()
-	verdict, rows := p.rootFieldsProbe(ctx, base, fetchStart, endT, spec.unwrapField, buckets+1, c.statsAggFunc)
+	verdict, rows := p.rootFieldsProbe(fieldCtx, base, fetchStart, endT, spec.unwrapField, buckets+1, c.statsAggFunc)
 	p.rootStage("fields_probe", rootStageOutcome(verdict), stage)
+	if over != nil && <-over {
+		ahead.refused(p, ctx, c, rootSeriesLimit)
+		return p.rootVerdict(rootSeriesLimit), nil
+	}
 	ahead.refused(p, ctx, c, verdict)
 	c.rows = rows
 	if verdict == rootTooLarge { // the window's verdict, cached
@@ -223,6 +242,21 @@ func (p *Proxy) serveBareRootBucketMergeRace(w http.ResponseWriter, r *http.Requ
 		return served, raw
 	}
 	return p.rootWriteAnswer(w, ctx, c, read, instant), raw
+}
+
+// rootLimitAhead stops both speculative reads as soon as the count sends the
+// request back to the raw evaluator. Its request context must remain usable.
+func (p *Proxy) rootLimitAhead(ctx context.Context, c rootChunkRead, stopFields, stopStats context.CancelFunc) <-chan bool {
+	done := make(chan bool, 1)
+	go func() {
+		over := p.rootOverSeriesLimit(ctx, c.base, c.startT.Add(-c.window), c.endT)
+		if over {
+			stopFields()
+			stopStats()
+		}
+		done <- over
+	}()
+	return done
 }
 
 // rootSeriesVerdict is the series probe of a window the field probe let through (c.rows known): the small first

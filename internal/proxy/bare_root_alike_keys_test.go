@@ -842,3 +842,25 @@ func TestRootCompactRows(t *testing.T) {
 		})
 	}
 }
+
+// conformance: semantics/unwrap-bare-root-alike-keys-merge
+func TestRootRowAliases(t *testing.T) {
+	a, b := `{x="a"}`, `{x="b"}`
+	values := []string{b, a}
+	got, ok := rootRowAliases("*", values)
+	want, valid := rootRowAliases("*", []string{a, b})
+	if !ok || !valid || got != want || values[0] != a || strings.Count(got, "| format if (") != 2 {
+		t.Fatalf("unstable aliases %q / %q", got, want)
+	}
+	for _, test := range []struct {
+		base   string
+		values []string
+	}{
+		{"*", nil}, {"*", []string{"0", a}}, {"*", []string{a, "broken"}}, {strings.Repeat("x", vlDefaultMaxQueryLen), []string{a}},
+		{"*", []string{a, b, a, b, a, b, a, b, a}},
+	} {
+		if _, ok := rootRowAliases(test.base, test.values); ok {
+			t.Fatalf("accepted invalid alias input, %d labels", len(test.values))
+		}
+	}
+}

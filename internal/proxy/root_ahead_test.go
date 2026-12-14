@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -243,5 +244,85 @@ func TestRootVerdictTiers(t *testing.T) {
 	disk.Flush()
 	if _, ok := disk.Get("rootv:settled"); ok {
 		t.Fatal("with the history TTL off a verdict reached the disk")
+	}
+}
+
+// A previous pass can start stats beside the series count, but cannot bypass
+// that count or change the error the raw evaluator returns for the next window.
+//
+// conformance: semantics/unwrap-bare-root-alike-keys-merge, semantics/unwrap-bare-root-series-bucket-merge
+func TestRootAheadSeriesLimit(t *testing.T) {
+	const start int64 = 1_800_000_000
+	var rows []vlemu.Row
+	for i := range 6 {
+		rows = append(rows, dynWindowRow((start-30+int64(i))*1e9, "a", "json", map[string]string{"req": "one"}, float64(i)))
+		rows = append(rows, dynWindowRow((start+3600-30+int64(i))*1e9, "a", "json", map[string]string{"req": strconv.Itoa(i)}, float64(i)))
+	}
+	emu := &vlemu.Emulator{T: t, Rows: rows, Field: "amount", Version: "v1.54.0"}
+	var warm, blocked atomic.Bool
+	listing := make(chan struct{})
+	cancelled := make(chan struct{})
+	handler := emu.Handler()
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if warm.Load() {
+			_ = r.ParseForm()
+			switch {
+			case r.URL.Path == "/select/logsql/field_names" && blocked.CompareAndSwap(false, true):
+				close(listing)
+				select {
+				case <-r.Context().Done():
+					close(cancelled)
+				case <-time.After(5 * time.Second):
+					t.Error("over-limit count left the field listing blocked")
+				}
+				return
+			case strings.Contains(r.FormValue("query"), "count_uniq_hash(__lvp_sid)"):
+				select {
+				case <-listing:
+				case <-time.After(5 * time.Second):
+					t.Error("series count did not overlap the field listing")
+				}
+			}
+		}
+		handler.ServeHTTP(w, r)
+	}))
+	defer backend.Close()
+	run := func(off bool) (int, string) {
+		store := cache.New(time.Minute, 1000)
+		defer store.Close()
+		cfg := Config{BackendURL: backend.URL, LogLevel: "error", LabelStyle: LabelStyleUnderscores, MetadataFieldMode: MetadataFieldModeTranslated,
+			MaxStatsQuerySeries: 2, Cache: store, DisableQueryPlanLowering: off, ExecutionLimits: ExecutionLimitsConfig{BackendMaxBufferedResponseBytes: 256 << 10}}
+		p, err := New(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer closeTestProxy(p)
+		if err := p.ValidateBackendVersionCompatibility(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		target := func(at int64) string {
+			return "/loki/api/v1/query_range?" + url.Values{"query": {`avg_over_time({app="dw"} | json | unwrap amount [5m])`}, "start": {strconv.FormatInt(at, 10)}, "end": {strconv.FormatInt(at+60, 10)}, "step": {"60"}}.Encode()
+		}
+		headers := map[string]string{"X-Scope-OrgID": "0"}
+		cold := doCompatProxyRequest(p, target(start), headers)
+		if cold.Code != 200 || !off && shadowCounts(t, p)["flipped "+rootServed] == 0 {
+			t.Fatalf("first window: %d %.240s", cold.Code, cold.Body.String())
+		}
+		warm.Store(!off)
+		next := doCompatProxyRequest(p, target(start+3600), headers)
+		if !off && shadowCounts(t, p)["not_lowered "+rootSeriesLimit] == 0 {
+			t.Fatal("second window skipped the series limit")
+		}
+		return next.Code, next.Body.String()
+	}
+	wantCode, want := run(true)
+	gotCode, got := run(false)
+	select {
+	case <-cancelled:
+	case <-time.After(5 * time.Second):
+		t.Fatal("field listing was not cancelled")
+	}
+	if wantCode != 400 || gotCode != wantCode || got != want {
+		t.Fatalf("second window got %d %.240s, want %d %.240s", gotCode, got, wantCode, want)
 	}
 }

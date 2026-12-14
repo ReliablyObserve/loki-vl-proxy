@@ -223,6 +223,7 @@
       "since": "v1.40.0",
       "used_by_proxy": true,
       "used_in": [
+        "internal/proxy/bare_root_alike_keys.go",
         "internal/proxy/detected_level_presence.go",
         "internal/proxy/json_line_keys.go",
         "internal/proxy/logfmt_filter_class.go",

@@ -811,10 +811,13 @@ func rootFilteredBase(base string, f logsql.FilterExpr) string {
 	return base + " " + logsql.PipeFilter{Expr: f}.String()
 }
 
+// rootRowPipeRoom reserves the same space for fields and limit on both paths.
+func rootRowPipeRoom(base string) int { return vlDefaultMaxQueryLen - len(base) - 256 }
+
 // rootValueFilters is the filter pipes that keep the rows of the canonical values, each pipe as many values as keep
 // the query under VictoriaLogs' default query length; nil when one value alone does not fit.
 func rootValueFilters(base string, values []string) []string {
-	room := vlDefaultMaxQueryLen - len(base) - 256
+	room := rootRowPipeRoom(base)
 	var out []string
 	var batch []string
 	size := 0
@@ -958,13 +961,43 @@ func (p *Proxy) rootAlikeSeriesBound(ctx context.Context, series int) bool {
 	return p.requestBounds(ctx).Check(limitspec.QuerySeries, int64(series)) == nil
 }
 
+// rootRowAliases replaces the long, repeated canonical label sets in the VL
+// response with request-local decimal indices. Only exact matches are renamed.
+// A new canonical value starts with '{', so it cannot impersonate an index.
+// Sorting keeps the wire query stable. Limit the number of format stages since
+// each compares every row, and leave room for the fields and limit pipes.
+func rootRowAliases(base string, values []string) (string, bool) {
+	const maxFormats = 8
+	if len(values) == 0 || len(values) > maxFormats {
+		return "", false
+	}
+	slices.Sort(values)
+	var b strings.Builder
+	for i, value := range values {
+		if !strings.HasPrefix(value, "{") || !strings.HasSuffix(value, "}") {
+			return "", false
+		}
+		if i > 0 {
+			b.WriteByte(' ')
+		}
+		b.WriteString(logsql.PipeFormat{
+			If:       logsql.FieldFilter{Field: dynamicSeriesHashLabel, Op: logsql.FieldOpExact, Value: value},
+			Template: strconv.Itoa(i), ResultField: dynamicSeriesHashLabel,
+		}.String())
+		if b.Len() > rootRowPipeRoom(base) {
+			return "", false
+		}
+	}
+	return b.String(), true
+}
+
 // rootCompactRows resolves same-line collisions, hidden spellings and first/last
 // timestamps in one projected read for a small window. The field count is only
 // an estimate. Enforce both budgets while reading and leave the stats untouched
 // for the selective reads if a value changed or the window did not fit.
 func (p *Proxy) rootCompactRows(ctx context.Context, c rootChunkRead, n *rootNamer, read map[string]manualSeriesSamples) (map[string]manualSeriesSamples, bool) {
 	if c.rows <= 0 || c.rows > rootFirstTailRows || int64(len(read)) > c.rows ||
-		rootChunksFirst(c.rows, p.rootChunkBound()) || !n.rootHasCollision(read) {
+		!n.rootHasCollision(read) {
 		return nil, false
 	}
 	logfmt, ok := bareParserLineKind(c.spec.baseQuery)
@@ -985,9 +1018,21 @@ func (p *Proxy) rootCompactRows(ctx context.Context, c rootChunkRead, n *rootNam
 		names[sid] = &naming{rootRowName: n.rowName(sid, logfmt, c.spec.unwrapField)}
 	}
 	byKey := make(map[string][]rootRow)
+	var projection string
+	if rootChunksFirst(c.rows, int64(p.limits().BufferedBackendBodyBytes)) {
+		values := slices.Collect(maps.Keys(names))
+		projection, ok = rootRowAliases(c.base, values)
+		if !ok {
+			return nil, false
+		}
+		for i, sid := range values {
+			names[strconv.Itoa(i)] = names[sid]
+			delete(names, sid)
+		}
+	}
 	count, seen := 0, 0
 	started := time.Now()
-	ok = p.rootReadRows(ctx, c, "", min(limit, rootFirstTailRows), &count, func(sid, msg string, at int64, value float64) bool {
+	ok = p.rootReadRows(ctx, c, projection, min(limit, rootFirstTailRows), &count, func(sid, msg string, at int64, value float64) bool {
 		name := names[sid]
 		if name == nil {
 			return false
