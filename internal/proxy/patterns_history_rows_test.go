@@ -284,23 +284,27 @@ func TestPatternHistoryWindowsReachAnotherReplicaThroughThePeers(t *testing.T) {
 			if !ok {
 				t.Fatal("the writer did not count the windows")
 			}
-			// The write reaches the keys' owners in the ring.
+			// Wait for both ring replicas before purging the reader. When the writer is
+			// outside the pair, the first remote copy can be the reader's own.
+			want := len(keys) * writer.peerCache.ReplicationFactor()
 			deadline := time.Now().Add(5 * time.Second)
 			for {
-				pushed := 0
+				copies := 0
 				for _, key := range keys {
-					for _, p := range sp.proxies[1:] {
+					for _, p := range sp.proxies {
+						if !p.peerCache.IsReplica(key) {
+							continue
+						}
 						if _, ok := p.cache.GetLocal(key); ok {
-							pushed++
-							break
+							copies++
 						}
 					}
 				}
-				if pushed == len(keys) {
+				if copies == want {
 					break
 				}
 				if time.Now().After(deadline) {
-					t.Fatalf("%d of %d windows reached another replica", pushed, len(keys))
+					t.Fatalf("%d of %d window copies reached their ring replicas", copies, want)
 				}
 				time.Sleep(20 * time.Millisecond)
 			}

@@ -110,6 +110,25 @@ func previousPOSTReadCacheKey(endpoint, key string) string {
 	return key
 }
 
+// conformance: drilldown/detected-fields-type-inference
+func TestDetectedFieldsIntegerZeroCacheKeys(t *testing.T) {
+	p := &Proxy{labelTranslator: NewLabelTranslator(LabelStyleUnderscores, nil), metadataFieldMode: MetadataFieldModeTranslated}
+	r := httptest.NewRequest(http.MethodGet, "/loki/api/v1/detected_fields?query=%7Bapp%3D%22api%22%7D", nil)
+	for _, key := range []string{
+		p.canonicalReadCacheKey("detected_fields", "0", r),
+		p.responseKey("detected_fields", r, r.URL.RawQuery),
+		p.detectedFieldsCacheKey(r.Context(), r.FormValue("query"), "1", "2", 100),
+	} {
+		if !strings.Contains(key, "@integer-zero-v2") {
+			t.Errorf("cache key could serve a pre-fix field type: %s", key)
+		}
+	}
+	values := httptest.NewRequest(http.MethodGet, "/loki/api/v1/detected_field/size_bytes/values?"+r.URL.RawQuery, nil)
+	if key := p.responseKey("detected_field_values", values, values.URL.RawQuery); !strings.HasPrefix(key, "compat:v2:detected_field_values:@detected-fields-sample-v3:100:") {
+		t.Errorf("field-values namespace changed: %s", key)
+	}
+}
+
 func TestDetectedFieldsSampleCacheIsolatedFromIndexProfiles(t *testing.T) {
 	translator := NewLabelTranslator(LabelStyleUnderscores, nil)
 	sampled := &Proxy{labelTranslator: translator, metadataFieldMode: MetadataFieldModeTranslated}
