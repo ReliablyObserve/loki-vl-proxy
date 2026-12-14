@@ -560,6 +560,9 @@ func (p *Proxy) rootSeriesLabels(ctx context.Context, read map[string]manualSeri
 	manualFunc := bareRootMergeFunc(c.spec.funcName)
 	timed := manualFunc == "first" || manualFunc == "last"
 	out := make(map[string]manualSeriesSamples, len(read))
+	if result, ok := p.rootCompactRows(ctx, c, n, read); ok {
+		return result, true
+	}
 	var alike rootAlike
 	var ok bool
 	if alike.lineRows, alike.excludedBase, ok = p.rootSpellingRows(ctx, c, n, read); !ok {

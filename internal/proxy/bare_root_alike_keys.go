@@ -19,6 +19,7 @@ import (
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/limitspec"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translate"
+	fj "github.com/valyala/fastjson"
 )
 
 // Keys Loki names alike in the bucket merge of a range function at the root of a parser (bare_root_bucket_merge.go).
@@ -513,6 +514,43 @@ func lineMayHoldSpellings(line, label string) bool {
 	return first >= 0 && strings.Contains(line[first+len(tail):], tail)
 }
 
+// rootRowName holds the labels common to rows with one canonical value.
+// A JSON row can have both a visible collision and a hidden spelling of a
+// different label. In that case recover both from the same original line.
+type rootRowName struct {
+	fields          map[string]string
+	alike, spelling [][]string
+	key             string
+}
+
+func (n *rootNamer) rowName(sid string, logfmt bool, unwrap string) rootRowName {
+	fields := parseStreamLabelsUncached(sid)
+	name := rootRowName{fields: fields, alike: n.rootAlikeGroups(fields)}
+	if !logfmt {
+		name.spelling = n.rootSpellingGroups(fields, unwrap)
+	}
+	if len(name.alike) == 0 {
+		name.key = n.rootLineMetric(fields, nil)
+	}
+	return name
+}
+
+func (name *rootRowName) metric(n *rootNamer, msg string, logfmt bool) (string, bool) {
+	groups := name.alike
+	// The same three hidden-spelling markers as rootSpellingsHidden.
+	if len(name.spelling) > 0 && (strings.Contains(msg, `""`) || strings.Count(msg, "{") > 1 || strings.Contains(msg, "null")) {
+		groups = name.spelling
+	}
+	if len(groups) == 0 {
+		return name.key, true
+	}
+	fields, empty, ok := rootLineFields(name.fields, groups, msg, logfmt)
+	if !ok {
+		return "", false
+	}
+	return n.rootLineMetric(fields, empty), true
+}
+
 // rootSameLineRows reads the rows of the canonical values holding keys Loki names alike on one line (a.sameLine) and
 // names each from its line: the rows by the key of the series they name, with their times and unwrapped values. The
 // read is bounded as the raw evaluator's (manualMetricRowBudget rows, the buffered body bound); past either, or for a
@@ -530,28 +568,22 @@ func (p *Proxy) rootSameLineRows(ctx context.Context, c rootChunkRead, n *rootNa
 	if err != nil {
 		return nil, false
 	}
-	type valueOf struct {
-		fields map[string]string
-		groups [][]string
-	}
-	values := make(map[string]valueOf, len(a.sameLine))
+	values := make(map[string]rootRowName, len(a.sameLine))
 	for _, v := range a.sameLine {
-		fields := parseStreamLabelsUncached(v)
-		values[v] = valueOf{fields, n.rootAlikeGroups(fields)}
+		values[v] = n.rowName(v, logfmt, c.spec.unwrapField)
 	}
 	out := make(map[string][]rootRow, len(a.sameLine))
 	rows := 0
 	for _, filter := range filters {
-		ok := p.rootReadRows(ctx, c, filter, rowLimit, &rows, func(row map[string]string, at int64, value float64) bool {
-			val, okV := values[row[dynamicSeriesHashLabel]]
+		ok := p.rootReadRows(ctx, c, filter, rowLimit, &rows, func(sid, msg string, at int64, value float64) bool {
+			val, okV := values[sid]
 			if !okV {
 				return false
 			}
-			fields, empty, okL := rootLineFields(val.fields, val.groups, row["_msg"], logfmt)
+			key, okL := val.metric(n, msg, logfmt)
 			if !okL {
 				return false
 			}
-			key := n.rootLineMetric(fields, empty)
 			out[key] = append(out[key], rootRow{at: at, value: value})
 			return true
 		})
@@ -566,7 +598,7 @@ func (p *Proxy) rootSameLineRows(ctx context.Context, c rootChunkRead, n *rootNa
 // and hands each to each with its time and value. The rows are counted in rows against rowLimit (the raw evaluator's
 // manualMetricRowBudget), the body bounded as the raw evaluator's read; false for a read past either bound, a failed
 // read, a row each refuses or one whose time or value does not parse.
-func (p *Proxy) rootReadRows(ctx context.Context, c rootChunkRead, filter string, rowLimit int, rows *int, each func(row map[string]string, at int64, value float64) bool) bool {
+func (p *Proxy) rootReadRows(ctx context.Context, c rootChunkRead, filter string, rowLimit int, rows *int, each func(sid, msg string, at int64, value float64) bool) bool {
 	query := c.base + " "
 	if filter != "" {
 		query += filter + " "
@@ -588,6 +620,7 @@ func (p *Proxy) rootReadRows(ctx context.Context, c rootChunkRead, filter string
 	limited := &io.LimitedReader{R: resp.Body, N: int64(p.limits().BufferedBackendBodyBytes) + 1}
 	scanner := bufio.NewScanner(limited)
 	scanner.Buffer(make([]byte, 0, 64*1024), 8*1024*1024)
+	var parser fj.Parser
 	for scanner.Scan() {
 		if checkManualMetricRead(ctx, limited) != nil {
 			return false
@@ -599,13 +632,13 @@ func (p *Proxy) rootReadRows(ctx context.Context, c rootChunkRead, filter string
 		if *rows++; rawRowsOver(*rows, rowLimit) {
 			return false
 		}
-		var row map[string]string
-		if stdjson.Unmarshal(line, &row) != nil {
+		row, parseErr := parser.ParseBytes(line)
+		if parseErr != nil {
 			return false
 		}
-		at, okT := parseFlexibleUnixNanos(row["_time"])
-		value, err := strconv.ParseFloat(row[translate.UnwrapValueAlias], 64)
-		if !okT || err != nil || !each(row, at, value) {
+		at, okT := parseFlexibleUnixNanos(string(row.GetStringBytes("_time")))
+		value, err := strconv.ParseFloat(string(row.GetStringBytes(translate.UnwrapValueAlias)), 64)
+		if !okT || err != nil || !each(string(row.GetStringBytes(dynamicSeriesHashLabel)), string(row.GetStringBytes("_msg")), at, value) {
 			return false
 		}
 	}
@@ -726,18 +759,18 @@ func (p *Proxy) rootSpellingRows(ctx context.Context, c rootChunkRead, n *rootNa
 	rows := 0
 	spelled := c
 	spelled.base = rootFilteredBase(c.base, match)
-	ok := p.rootReadRows(ctx, spelled, "", rowLimit, &rows, func(row map[string]string, at int64, value float64) bool {
-		val, held := values[row[dynamicSeriesHashLabel]]
+	ok := p.rootReadRows(ctx, spelled, "", rowLimit, &rows, func(sid, msg string, at int64, value float64) bool {
+		val, held := values[sid]
 		if !held {
 			return true // a value read whole, or one that keeps no such label: its canonical value is Loki's
 		}
-		fields, empty, okL := rootLineFields(val.fields, val.groups, row["_msg"], false)
+		fields, empty, okL := rootLineFields(val.fields, val.groups, msg, false)
 		if !okL {
 			return false
 		}
 		key := n.rootLineMetric(fields, empty)
 		out[key] = append(out[key], rootRow{at: at, value: value})
-		affected[row[dynamicSeriesHashLabel]] = true
+		affected[sid] = true
 		return true
 	})
 	p.rootStage("alike_spellings", map[bool]string{true: "ok", false: "failed"}[ok], started)
@@ -923,4 +956,72 @@ func (p *Proxy) rootRowTimes(ctx context.Context, query, timeFunc string, from, 
 // past it the raw evaluator answers (Loki's series-limit error past its bound), as on a build without the merge.
 func (p *Proxy) rootAlikeSeriesBound(ctx context.Context, series int) bool {
 	return p.requestBounds(ctx).Check(limitspec.QuerySeries, int64(series)) == nil
+}
+
+// rootCompactRows resolves same-line collisions, hidden spellings and first/last
+// timestamps in one projected read for a small window. The field count is only
+// an estimate. Enforce both budgets while reading and leave the stats untouched
+// for the selective reads if a value changed or the window did not fit.
+func (p *Proxy) rootCompactRows(ctx context.Context, c rootChunkRead, n *rootNamer, read map[string]manualSeriesSamples) (map[string]manualSeriesSamples, bool) {
+	if c.rows <= 0 || c.rows > rootFirstTailRows || int64(len(read)) > c.rows ||
+		rootChunksFirst(c.rows, p.rootChunkBound()) || !n.rootHasCollision(read) {
+		return nil, false
+	}
+	logfmt, ok := bareParserLineKind(c.spec.baseQuery)
+	if !ok {
+		return nil, false
+	}
+	limit, err := p.manualMetricRowBudget()
+	if err != nil {
+		return nil, false
+	}
+	type naming struct {
+		rootRowName
+		seen bool
+	}
+	names := make(map[string]*naming, len(read))
+	for canonical, entry := range read {
+		sid := rootCanonicalValue(canonical, entry)
+		names[sid] = &naming{rootRowName: n.rowName(sid, logfmt, c.spec.unwrapField)}
+	}
+	byKey := make(map[string][]rootRow)
+	count, seen := 0, 0
+	started := time.Now()
+	ok = p.rootReadRows(ctx, c, "", min(limit, rootFirstTailRows), &count, func(sid, msg string, at int64, value float64) bool {
+		name := names[sid]
+		if name == nil {
+			return false
+		}
+		if !name.seen {
+			name.seen = true
+			seen++
+		}
+		key, valid := name.metric(n, msg, logfmt)
+		if !valid {
+			return false
+		}
+		byKey[key] = append(byKey[key], rootRow{at: at, value: value})
+		return true
+	})
+	ok = ok && seen == len(names)
+	p.rootStage("alike_compact", map[bool]string{true: "ok", false: "failed"}[ok], started)
+	if !ok {
+		return nil, false
+	}
+	out := make(map[string]manualSeriesSamples, len(byKey))
+	if !p.resolveRootAlike(ctx, c, n, out, &rootAlike{lineRows: byKey}) {
+		return nil, false
+	}
+	return out, true
+}
+
+// rootHasCollision excludes ordinary windows before allocating a row index.
+func (n *rootNamer) rootHasCollision(read map[string]manualSeriesSamples) bool {
+	for canonical, entry := range read {
+		sid := rootCanonicalValue(canonical, entry)
+		if strings.Count(sid, rootIdentityPrefix) > 1 && n.mayHoldAlike(parseStreamLabelsUncached(sid)) {
+			return true
+		}
+	}
+	return false
 }

@@ -13,11 +13,13 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translate"
+	"github.com/ReliablyObserve/Loki-VL-proxy/test/oraclerun"
 )
 
 // Two canonical values that name one Loki series (keys Loki names alike on different lines) are folded into one
@@ -739,5 +741,104 @@ func TestRootFilteredBase(t *testing.T) {
 		if got := rootFilteredBase(tc.base, match); got != tc.want {
 			t.Errorf("%s: got %s, want %s", tc.base, got, tc.want)
 		}
+	}
+}
+
+// conformance: semantics/unwrap-bare-root-alike-keys-merge
+func TestRootCompactRows(t *testing.T) {
+	const both = `{__lvp_p_x_y="z",__lvp_p_zone.code="east",__lvp_p_zone_code="west",_stream="{app=\"dw\"}"}`
+	const plain = `{__lvp_p_zone_code="west",_stream="{app=\"dw\"}"}`
+	row := func(at int64, msg, sid, v string) string {
+		b, _ := stdjson.Marshal(map[string]string{"_time": time.Unix(at, 0).UTC().Format(time.RFC3339Nano), "_msg": msg,
+			dynamicSeriesHashLabel: sid, translate.UnwrapValueAlias: v})
+		return string(b) + "\n"
+	}
+	const query = `first_over_time({app="dw"} | json | unwrap n [20s])`
+	const firstLine = `{"x.y":"","x_y":"z","zone.code":"east","zone_code":"west","n":5}`
+	const hiddenLine = `{"zone.code":"","zone_code":"west","n":6}`
+	const lastLine = `{"zone_code":"west","n":7}`
+	stream := oraclerun.EngineStream{Labels: map[string]string{"app": "dw", "service_name": "dw"}, Entries: []oraclerun.EngineEntry{
+		{TS: 1003e9, Line: firstLine}, {TS: 1004e9, Line: hiddenLine}, {TS: 1005e9, Line: lastLine},
+	}}
+	request := lokiMetricRequest("mixed", query, 1020, 1020, 10*time.Second)
+	answers := lokiEngineAnswers(t, "root-compact-mixed", []oraclerun.EngineDataSet{{Streams: []oraclerun.EngineStream{stream}, Requests: []oraclerun.EngineRequest{request}}})
+	points, labels := lokiMetricPoints(t, "mixed", answers["mixed"])
+	if len(points) != 3 {
+		t.Fatalf("expected three Loki series, got %v", labels)
+	}
+	first := row(1003, firstLine, both, "5")
+	hidden := row(1004, hiddenLine, plain, "6")
+	last := row(1005, lastLine, plain, "7")
+	for _, tc := range []struct {
+		name, body       string
+		rows             int64
+		budget           int
+		wantRead, wantOK bool
+	}{
+		{"complete", last + first + hidden, 3, 3, true, true},
+		{"estimate too large", first + hidden, rootFirstTailRows + 1, 3, false, false},
+		{"unknown estimate", first + hidden, 0, 3, false, false},
+		{"row budget", first + hidden + last, 2, 2, true, false},
+		{"unknown series", first + row(1007, `{}`, "unknown", "1"), 2, 2, true, false},
+		{"missing series", first, 2, 2, true, false},
+		{"bad tail", first + hidden + "{", 3, 3, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var reads atomic.Int32
+			vl := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/select/logsql/query" {
+					http.NotFound(w, r)
+					return
+				}
+				reads.Add(1)
+				if strings.Contains(r.FormValue("query"), "__lvp_sid:in(") {
+					_, _ = io.WriteString(w, first)
+					return
+				}
+				_, _ = io.WriteString(w, tc.body)
+			}))
+			defer vl.Close()
+			p, err := New(Config{BackendURL: vl.URL, LogLevel: "error", LabelStyle: LabelStyleUnderscores, MetadataFieldMode: MetadataFieldModeTranslated})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer closeTestProxy(p)
+			p.rangeMetricRowLimit = tc.budget
+			spec, ok := parseBareParserMetricCompatSpec(query)
+			if !ok {
+				t.Fatal("spec")
+			}
+			c := rootChunkRead{spec: spec, manualFunc: "first", base: `{app="dw"} | x`, startT: time.Unix(1020, 0), endT: time.Unix(1020, 0), window: 20 * time.Second, bucket: 10 * time.Second, rows: tc.rows}
+			n := p.newRootNamer(t.Context(), nil, spec)
+			defer n.close()
+			read := map[string]manualSeriesSamples{both: {}, plain: {}}
+			got, ok := p.rootCompactRows(t.Context(), c, n, read)
+			if ok != tc.wantOK || (reads.Load() == 1) != tc.wantRead || reads.Load() > 1 || len(read) != 2 {
+				t.Fatalf("ok %v, reads %d, input size %d", ok, reads.Load(), len(read))
+			}
+			if !ok {
+				return
+			}
+			if len(got) != 3 {
+				t.Fatalf("series = %v", got)
+			}
+			selective, valid := p.rootSameLineRows(t.Context(), c, n, &rootAlike{sameLine: []string{both}})
+			if !valid || len(selective) != 1 {
+				t.Fatalf("selective read: %v", selective)
+			}
+			for id, metric := range labels {
+				key := rawMetricJSON(metric)
+				v, exists := points[id][1020e9]
+				if !exists {
+					t.Fatalf("missing Loki point: %v", points[id])
+				}
+				if _, mixed := metric["x_y"]; mixed && !reflect.DeepEqual(selective[key], []rootRow{{at: 1003e9, value: v}}) {
+					t.Errorf("selective read differs from Loki for %s: %v", key, selective)
+				}
+				if !reflect.DeepEqual(got[key].Samples, []rangeMetricSample{{1000e9, v}}) {
+					t.Errorf("%s: %v", key, got[key])
+				}
+			}
+		})
 	}
 }

@@ -2,6 +2,7 @@ package querycorpus_test
 
 import (
 	"fmt"
+	"net/url"
 	"os"
 	"sort"
 	"strconv"
@@ -141,6 +142,7 @@ func alikeKeysQueries(t *testing.T) []metricQuery {
 				for i := range reqs {
 					if reqs[i].kind == "step=range" || reqs[i].kind == "step<range" {
 						reqs[i].bufLimit = alikeKeysBuf
+						reqs[i].alsoDefaultBuffer = true
 					}
 				}
 			}
@@ -188,6 +190,9 @@ func TestBareRootAlikeKeysMatchesLoki(t *testing.T) {
 					t.Fatalf("%s %s %s: VictoriaLogs request %s was not recorded: record them again with LVP_RUN_ORACLES=1", prof.name, mr.kind, mq.q, missing[0])
 				}
 				d := compareMetric(loki, run)
+				if mr.alsoDefaultBuffer {
+					checkCompactAlikeRead(t, prof, mr, rec, loki)
+				}
 				key := prof.name + " " + mr.kind
 				if table[key] == nil {
 					table[key] = &row{}
@@ -227,5 +232,31 @@ func TestBareRootAlikeKeysMatchesLoki(t *testing.T) {
 	}
 	if want := len(queries) * len(metricKinds()) * len(diffProfiles()); nonEmpty != want {
 		t.Errorf("%d of %d runs have a non-empty Loki answer, want all", nonEmpty, want)
+	}
+}
+
+// The same window with room for one projected read must keep every series,
+// including the empty first spelling, without a second row or timestamp read.
+func checkCompactAlikeRead(t *testing.T, prof diffProfile, mr metricRequest, rec *metricRecord, loki metricLokiAnswer) {
+	t.Helper()
+	mr.bufLimit = 0
+	run := runMetricHandler(t, prof, mr, &metricFront{version: prof.version, answers: rec.VL[prof.version]})
+	if missing := answerRequests(run.missing); len(missing) > 0 {
+		t.Fatalf("%s %s: missing compact read %s", prof.name, mr.kind, missing[0])
+	}
+	if diff := compareMetric(loki, run); len(diff.classes) > 0 {
+		t.Errorf("%s %s %s: default buffer differs from Loki: %v", prof.name, mr.kind, rec.Q, diff.classes)
+	}
+	reads := 0
+	for _, k := range run.sent {
+		if strings.HasPrefix(k, "/select/logsql/query?") && strings.Contains(k, url.QueryEscape("| fields _time, _msg, __lvp_sid,")) {
+			reads++
+		}
+		if strings.Contains(k, url.QueryEscape("__lvp_sid:in(")) {
+			t.Errorf("%s %s %s: unexpected selective reread", prof.name, mr.kind, rec.Q)
+		}
+	}
+	if reads != 1 || bucketMergeReads(run.sent) == 0 {
+		t.Errorf("%s %s %s: got %d projected reads, want one after the bucket read", prof.name, mr.kind, rec.Q, reads)
 	}
 }
