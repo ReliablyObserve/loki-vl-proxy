@@ -268,6 +268,11 @@
       "internal/proxy/client_profile_capture_test.go",
       "test/e2e-ui/tests/client-detection.spec.ts"
     ],
+    "drilldown/detected-fields-type-inference": [
+      "internal/proxy/cache_keys_post_form_test.go",
+      "internal/proxy/utility_coverage_test.go",
+      "test/e2e-compat/query_semantics_matrix_test.go"
+    ],
     "drilldown/detected-labels-sampled-cardinality": [
       "internal/proxy/detected_labels_count_oracle_test.go",
       "internal/proxy/detected_labels_count_test.go",
@@ -5027,6 +5032,9 @@
     "internal/proxy/cache_key_fingerprint_golden_test.go": [
       "cache-key-credential-digest"
     ],
+    "internal/proxy/cache_keys_post_form_test.go": [
+      "drilldown/detected-fields-type-inference"
+    ],
     "internal/proxy/cache_layer_metrics_test.go": [
       "cache-eviction-signals",
       "cache-sizing-signals"
@@ -7503,6 +7511,9 @@
       "semantics/vl-refusal-is-plan-defect",
       "vl-shared-query-memory-budget"
     ],
+    "internal/proxy/utility_coverage_test.go": [
+      "drilldown/detected-fields-type-inference"
+    ],
     "internal/proxy/vector_agg_fold_loki_test.go": [
       "metric-series-identity",
       "semantics/non-sum-vector-aggregation-unreduced"
@@ -9141,6 +9152,7 @@
       "window-bounds-and-step-alignment"
     ],
     "test/e2e-compat/query_semantics_matrix_test.go": [
+      "drilldown/detected-fields-type-inference",
       "loki_api_v1_detected_fields",
       "loki_api_v1_query",
       "loki_api_v1_query_range",
@@ -9594,7 +9606,7 @@
       "semantics/record-shapes-match-loki"
     ]
   },
-  "tests_with_markers": 1173,
+  "tests_with_markers": 1175,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
@@ -9607,7 +9619,6 @@
     "drilldown/detected-field-values",
     "drilldown/detected-fields-metadata-reported-as-json",
     "drilldown/detected-fields-response-limit",
-    "drilldown/detected-fields-type-inference",
     "drilldown/detected-labels-empty-for-visible-stream",
     "drilldown/detected-labels-lists-stored-field",
     "drilldown/fields-overview-heavy-fanout",
@@ -9767,5 +9778,5 @@
     "versions/capabilities-floor-vs-matrix",
     "versions/rejected-stats-query-wording-vl-1.47"
   ],
-  "wired_items": 629
+  "wired_items": 630
 }
