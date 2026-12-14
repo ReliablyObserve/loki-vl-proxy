@@ -17,7 +17,9 @@ import (
 	"time"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/cache"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/limitspec"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/querycorpus"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/querycorpus/plancorpus"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan"
@@ -47,6 +49,32 @@ var routeLoweringProfile = sync.OnceValue(func() lower.Profile {
 	caps.NoDetectedLevelBodyScan = !p.detectedLevelBodyScan
 	return loweringProfileWith(translate.WithStreamLabels(p.labelTranslator.ToVL, nil), p.streamFieldsMap, caps, false, 0)
 })
+
+// routeLokiLoweringProfile is routeLoweringProfile for the route parity runs on the Loki-compatible profile
+// (routeProfile.loki): its label names, and the bucket merge's reads the route rule decides (lower.Profile RootMerge).
+var routeLokiLoweringProfile = sync.OnceValue(func() lower.Profile {
+	p, err := New(Config{BackendURL: "http://vl.invalid", Cache: cache.New(time.Minute, 10), LogLevel: "error",
+		LabelStyle: LabelStyleUnderscores, MetadataFieldMode: MetadataFieldModeTranslated})
+	if err != nil {
+		panic(err)
+	}
+	defer func() { _ = p.Shutdown(context.Background()) }()
+	caps := p.logsqlCapabilities()
+	caps.NoDetectedLevelBodyScan = !p.detectedLevelBodyScan
+	prof := loweringProfileWith(translate.WithStreamLabels(p.labelTranslator.ToVL, nil), p.streamFieldsMap, caps, false, 0)
+	prof.RootMerge = p.queryPlanLowering && p.lokiCompatibleProfile()
+	prof.StatsSlots = len(p.statsQueryRangeSem)
+	prof.SeriesLimit = int(p.requestBounds(context.Background()).Value(limitspec.QuerySeries))
+	return prof
+})
+
+// routeProfileFor is the lowering profile of the route parity proxy a request profile runs on.
+func routeProfileFor(rp routeProfile) lower.Profile {
+	if rp.loki {
+		return routeLokiLoweringProfile()
+	}
+	return routeLoweringProfile()
+}
 
 // routeLabelFns are the label translations of the route parity proxy, to Loki's names and back: the pushdown of a
 // without clause reads both (translator.PushDownWithout).
@@ -232,7 +260,7 @@ func predictMetricRoute(q string, p *queryplan.Plan, rp routeProfile, data bool,
 		sent, _ = parsePositiveStepDuration(strconv.FormatFloat(rp.step(rangeDur).Seconds(), 'f', -1, 64))
 		req.Step, req.Span = sent.Truncate(time.Millisecond), rp.window(rangeDur)
 	}
-	route, err := lower.RouteQuery(p, routeLoweringProfile(), req)
+	route, err := lower.RouteQuery(p, routeProfileFor(rp), req)
 	if err != nil {
 		return routeRecord{}, err
 	}
@@ -437,6 +465,10 @@ func routeOperandRun(q string, p *queryplan.Plan, route lower.MetricRoute, rp ro
 	// their window and without-fold requests; guarding only the final call misses
 	// the spelling those builders actually read.
 	route.Text = exactTranslation(route.Text, routeLoweringProfile().Caps.ExactRegexps)
+	if route.RootMerge {
+		calls, err := routeRootMergeRun(route, rp, data, req)
+		return calls, nil, err
+	}
 	rangeDur := firstRange(p.Root)
 	var start, end time.Time
 	if !rp.instant {
@@ -524,6 +556,55 @@ func routeOperandRun(q string, p *queryplan.Plan, route lower.MetricRoute, rp ro
 		calls = append(calls, "/select/logsql/query?"+probe.Encode())
 	}
 	return calls, steps, nil
+}
+
+// routeRootMergeRun is the VictoriaLogs requests of the bucket merge route (lower.MetricRoute.RootMerge) of a range
+// function at the root, as the handlers' bucket merge sends them (serveBareRootBucketMergeRace): the series count
+// (rootOverSeriesLimit), the stored fields of the window's rows (rootStoredFields), and the stats read of the window
+// with its level probe (rootStatsRead). The texts are the handlers' builders; which requests go out is the route's.
+func routeRootMergeRun(route lower.MetricRoute, rp routeProfile, data bool, req lower.RouteRequest) ([]string, error) {
+	base, ok := rootIdentityBase(route.Text)
+	if !ok {
+		return nil, fmt.Errorf("route reads the bucket merge's base from %q; the handlers' reader does not", route.Text)
+	}
+	endT := routeEnd.Add(-route.Offset)
+	startT, bucket := endT, route.Range
+	if !rp.instant {
+		startT, bucket = endT.Add(-req.Span), route.Bucket
+	}
+	fetchStart := startT.Add(-route.Range)
+	var calls []string
+	if route.SeriesCount {
+		limit := routeProfileFor(rp).SeriesLimit
+		count := base + " " + logsql.PipeLimit{N: 2*limit + 2}.String() + " " + rootSeriesCount.String()
+		form := url.Values{"query": {routeQueryShape(routePredictedText(count))}, "timeout": {routeTimeout},
+			"start": {formatVLTimestamp(fetchStart.UTC().Format(time.RFC3339Nano))},
+			"end":   {formatVLTimestamp(endT.Add(1).UTC().Format(time.RFC3339Nano))}}
+		calls = append(calls, "/select/logsql/query?"+form.Encode())
+	}
+	head := base
+	if at := translator.FirstTopLevelPipe(base); at >= 0 {
+		head = base[:at]
+	}
+	listing := url.Values{"query": {routeQueryShape(strings.TrimSpace(head))}, "start": {routeTime(fetchStart)}, "end": {routeTime(endT.Add(1))}, "timeout": {routeTimeout}}
+	calls = append(calls, "/select/logsql/field_names?"+listing.Encode(), "/select/logsql/stream_field_names?"+listing.Encode())
+	by := " | stats by (" + dynamicSeriesHashLabel + ") "
+	agg := unwrapBucketAggOf(strings.TrimSuffix(string(route.Op), "_over_time"), route.ExtremeText)
+	counted, _, _, _, _, ok := unwrapCountingRewrite(base+by+agg+rowBucketPick(agg, by), func(string, string) (bool, bool) { return true, true })
+	if !ok {
+		return nil, fmt.Errorf("route counts the conversion errors of %q; the handlers' rewrite does not", base)
+	}
+	sent, probeText := routePredictedText(counted), routePredictedText(counted)
+	if loc, found := locateLevelChain(context.Background(), sent); found && loc.canonical {
+		probeText = loc.base
+		if data {
+			sent = loc.phaseText
+		}
+	}
+	params := url.Values{"query": {routeQueryShape(sent)}, "timeout": {routeTimeout}}
+	setSlidingStatsRangeParams(params, fetchStart, endT, bucket)
+	probe := url.Values{"query": {routeShapeFilters(probeText) + routeLevelProbeShape}, "start": {routeTime(fetchStart)}, "end": {routeTime(endT.Add(2))}, "timeout": {routeTimeout}}
+	return append(calls, "/select/logsql/stats_query_range?"+params.Encode(), "/select/logsql/query?"+probe.Encode()), nil
 }
 
 // routeRankedGrid is the request of a ranked grid route (lower.MetricRoute.RankedGrid) between start and end: one

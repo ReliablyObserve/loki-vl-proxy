@@ -186,10 +186,14 @@ func metricRoot(n queryplan.Node) bool {
 }
 
 // metricProfile is the lowering profile of the handler for a diff profile: its VictoriaLogs capabilities and its
-// upstream label names.
+// upstream label names, and on the Loki-compatible profile the bucket merge of a range function at the root over a
+// parser's unwrapped label (lower.Profile RootMerge) with the differential proxy's stats slots (the built-in
+// -stats-query-range-concurrency, 6) and series limit (MaxStatsQuerySeries, 500).
 func metricProfile(prof diffProfile) lower.Profile {
 	return lower.Profile{Caps: prof.caps(), Label: translatepkg.WithStreamLabels(prof.toVL(), nil),
-		StoredSpellings: prof.style == proxy.LabelStyleUnderscores}
+		StoredSpellings: prof.style == proxy.LabelStyleUnderscores,
+		RootMerge:       prof.style == proxy.LabelStyleUnderscores && prof.mode == proxy.MetadataFieldModeTranslated,
+		StatsSlots:      6, SeriesLimit: 500}
 }
 
 // metricScope is the differential's rows and why the other metric rows are left out.
