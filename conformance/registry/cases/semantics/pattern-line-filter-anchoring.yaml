@@ -5,6 +5,15 @@ proves:
   - loki_api_v1_query
 consumer: drilldown
 why: |
+  The A5 drilldown volume query excludes `<_> 200 <_>`. A long detected-level
+  pipeline forces its field predicate into a single regexp. For an unanchored
+  field filter ending in one dot-all rune after a literal, the first occurrence
+  must have a nonempty suffix. TestCompactFieldRegexpRetainsLiteralPrefix checks
+  prefix search and newline handling. TestRegexpExactMatchesLoki replays both
+  include and exclude with `<_>x<_>` on 64 lines, including the compact forms,
+  against Loki and VictoriaLogs v1.49.0 and v1.56.0. The pattern-line-filter-anchoring
+  A/B set measures A5 on the API.
+
   Logs Drilldown's pattern include and exclude send `|>` and `!>` filters built
   from the patterns Loki detected, many of which end on a literal
   (`<_> GET <_> 200`). The proxy translated a pattern into an unanchored

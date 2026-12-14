@@ -1057,10 +1057,27 @@ type regexpGuardMode struct {
 	legacy, compact bool
 }
 
+// A field filter tests for a match anywhere. For a literal and one final
+// dot-all rune it suffices to find the first literal and a nonempty suffix.
+// Keep that literal available to the backend's prefix search even after a
+// long stats pipeline forces compaction. One or more newlines is equivalent
+// to one here and prevents simplification back to a dot that loses its flag.
+// Stream matchers are anchored, so they must preserve the exact match length.
+func compactFilterRegexp(pattern string, stream, dotNL bool) string {
+	if !stream && dotNL && len(pattern) <= exactSplitMaxPattern {
+		t, err := syntax.Parse(pattern, syntax.Perl|syntax.DotNL)
+		if err == nil && t.Op == syntax.OpConcat && len(t.Sub) == 2 &&
+			caseSensitiveLiteral(t.Sub[0]) && t.Sub[1].Op == syntax.OpAnyChar {
+			return regexp.QuoteMeta(string(t.Sub[0].Rune)) + `(?-s:.|\n+)`
+		}
+	}
+	return singleExactRegexp(pattern, dotNL, true)
+}
+
 func (m regexpGuardMode) rewrite(pattern string, stream, dotNL bool) (RegexpRewrite, bool) {
 	rw, ok := exactRegexpMemoFor(pattern, stream, m.legacy, dotNL)
 	if ok && m.compact {
-		return RegexpRewrite{Pattern: singleExactRegexp(pattern, dotNL, true)}, true
+		return RegexpRewrite{Pattern: compactFilterRegexp(pattern, stream, dotNL)}, true
 	}
 	return rw, ok
 }
@@ -1627,7 +1644,7 @@ func normalizeNewlineForm(left, right FilterExpr, mode regexpGuardMode) (FilterE
 			continue
 		}
 		if mode.compact {
-			return leaf(singleExactRegexp(pattern, !message, true)), true
+			return leaf(compactFilterRegexp(pattern, false, !message)), true
 		}
 		if !mode.legacy || prior {
 			return nil, true

@@ -157,6 +157,38 @@ func TestRegexpGuardsCompactTheAssembledQuery(t *testing.T) {
 	}
 }
 
+// conformance: semantics/pattern-line-filter-anchoring, semantics/regexp-explicit-dotall-flag-dropped-on-slow-path
+func TestCompactFieldRegexpRetainsLiteralPrefix(t *testing.T) {
+	// A5's detected-level stages put the assembled query over the split budget.
+	suffix := " | math 1 as " + strings.Repeat("p", exactSplitMaxQuery)
+	for _, literal := range []string{" 200 ", "a.b", "é", "x\n", "abab"} {
+		prefix := regexp.QuoteMeta(literal)
+		original := regexp.MustCompile("(?s)" + prefix + ".")
+		input := `_msg:~` + strconv.Quote(original.String())
+		for _, guard := range []func(string) string{GuardRegexpExact, GuardRegexpNewlines} {
+			got := guard(input + suffix)
+			if got != guard(guard(input)+suffix) || got != guard(got) {
+				t.Fatal("regrouping the assembled query changed the filter")
+			}
+			quoted := strings.TrimSuffix(strings.TrimPrefix(got, "_msg:~"), suffix)
+			pattern, err := strconv.Unquote(quoted)
+			if err != nil {
+				t.Fatal(err)
+			}
+			re := regexp.MustCompile(pattern)
+			if p, _ := re.LiteralPrefix(); p != literal {
+				t.Errorf("lost prefix %q in %s", literal, pattern)
+			}
+			for _, line := range []string{literal, "a" + literal, literal + "\n", literal + "\n\n", literal + "é", literal + literal, "\n" + literal + "\x00"} {
+				want := original.MatchString(line)
+				if re.MatchString(line) != want {
+					t.Errorf("%s on %q, want %v", pattern, line, want)
+				}
+			}
+		}
+	}
+}
+
 func TestRegexpHasLegacyFastPath(t *testing.T) {
 	for _, c := range []struct {
 		pattern string

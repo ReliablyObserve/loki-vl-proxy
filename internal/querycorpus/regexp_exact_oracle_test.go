@@ -29,6 +29,7 @@ const regexpExactRecording = "testdata/regexp-exact-oracle.json"
 var regexpExactShapes = []struct {
 	q       string
 	inexact string // releases, space separated
+	compact bool   // also read the predicate after an assembled stats pipeline forces compaction
 }{
 	{q: `{app="a"} |~ "error\\b"`, inexact: "v1.49.0 v1.54.0"},
 	{q: `{app="a"} != "zzz" !~ "a\\b"`, inexact: "v1.49.0 v1.54.0"},
@@ -70,6 +71,20 @@ var regexpExactShapes = []struct {
 	{q: `{app="a", tag=~"` + strings.Repeat(".", 9000) + `"}`},
 	{q: `{app="a"} | tag=~"` + strings.Repeat(".", 9000) + `"`},
 	{q: `{app="a"}` + strings.Repeat(` |~ "`+strings.Repeat(".", 900)+`"`, 10)},
+	{q: `{app="a"} |> "<_>x<_>"`, compact: true},
+	{q: `{app="a"} !> "<_>x<_>"`, compact: true},
+}
+
+// Keep the predicate of a long assembled read, as the presence probe does
+// for A5. The extra stage is only there to cross the split budget.
+func compactPatternPredicate(t *testing.T, text string) string {
+	t.Helper()
+	stage := " | math 1 as " + strings.Repeat("p", 8192)
+	got := logsql.GuardRegexpExact(text + stage)
+	if !strings.HasSuffix(got, stage) || got == text+stage || got != logsql.GuardRegexpNewlines(text+stage) {
+		t.Fatal("expected the same compact predicate under both recipient profiles")
+	}
+	return strings.TrimSuffix(got, stage)
 }
 
 // regexpExactLines reach each wrong fast path: a literal with a word boundary after it, a second occurrence of the
@@ -167,7 +182,7 @@ func TestRegexpGuardObservedAndUnknownReceipts(t *testing.T) {
 // TestRegexpExactMatchesLoki holds each served shape to Loki on the supported floor and the newest oracle pin.
 // Both guard modes are recorded; legacy correction is required on older versions and newline-only on v1.56.
 //
-// conformance: vl-regexp-re2-exact, semantics/regexp-line-filter-exact-below-vl-1-56, semantics/regexp-dot-matches-newline-on-fast-paths, semantics/regexp-explicit-dotall-flag-dropped-on-slow-path
+// conformance: vl-regexp-re2-exact, semantics/regexp-line-filter-exact-below-vl-1-56, semantics/regexp-dot-matches-newline-on-fast-paths, semantics/regexp-explicit-dotall-flag-dropped-on-slow-path, semantics/pattern-line-filter-anchoring
 func TestRegexpExactMatchesLoki(t *testing.T) {
 	t.Cleanup(querycorpus.PauseRecording())
 	if os.Getenv("LVP_RUN_ORACLES") == "1" {
@@ -197,6 +212,12 @@ func TestRegexpExactMatchesLoki(t *testing.T) {
 				t.Errorf("%s on %s: the handler sent %s, the plan's text through the guard is %s", s.q, prof.name, sent, prof.sentForm(plan))
 			}
 			answers := rec.VL[prof.version][s.q]
+			if s.compact {
+				text := compactPatternPredicate(t, sent)
+				if kept, ok := answers[text]; !ok || kept != loki {
+					t.Errorf("%s on %s: compact filter %s keeps %s, Loki %s (recorded %v)", s.q, prof.name, text, regexpExactDescribe(kept), regexpExactDescribe(loki), ok)
+				}
+			}
 			if native := regexpExactNativeStreamText(s.q); native != "" {
 				if raw, ok := answers[native]; !ok {
 					t.Errorf("%s on %s: native stream control needs recording", s.q, prof.name)
@@ -326,6 +347,9 @@ func recordRegexpExact(t *testing.T) {
 					t.Fatal(err)
 				}
 				texts := []string{raw, plan, sent, logsql.GuardRegexpExact(plan), logsql.GuardRegexpNewlines(plan)}
+				if s.compact {
+					texts = append(texts, compactPatternPredicate(t, sent))
+				}
 				if native := regexpExactNativeStreamText(s.q); native != "" {
 					texts = append(texts, native, logsql.GuardRegexpExact(native), logsql.GuardRegexpNewlines(native))
 				}

@@ -20,7 +20,7 @@ why: |
 
   The original recording on v1.49.0 and v1.54.0 against Loki
   (TestRegexpExactMatchesLoki) found 8 of 14 raw shapes on v1.49.0 and 7 on
-  v1.54.0 differed. The current recording covers 39 shapes and 64 lines. Replay checks
+  v1.54.0 differed. The current recording covers 41 shapes and 64 lines. Replay checks
   v1.49.0 and v1.56.0 and retains the historical v1.54.0 answers. The
   required guard profiles keep Loki's lines,
   including the newline cases tracked separately. A metric over such a
