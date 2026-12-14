@@ -1,6 +1,7 @@
 package querycorpus_test
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -222,10 +223,119 @@ var extractionListKnown = func() map[string]map[string]string {
 	return known
 }()
 
-// extractionListKnownVaries are the cases whose listed kinds are one recording's: which failing line VictoriaLogs
-// hands the proxy first, and which one Loki names, varies from one recording to the next (the v1.56.0 recording
-// named Loki's line at step=range, the v1.49.0 one did not), so a listed run of such a case may also match Loki.
-var extractionListKnownVaries = map[string]bool{"semantics/unwrap-conversion-error-names-another-line": true}
+const namedLineQuery = `max(max_over_time({app="ub"} | logfmt | unwrap amount [5m]))`
+const namedLineSecondPath = "testdata/extraction-list-named-line-loki-diff.jsonl.gz"
+
+// The two real recordings share the input but disagree on which invalid row
+// fails first. Each pair is ordered Loki, proxy. Keep the archived v1.54
+// evidence separate from the active profiles used for new recordings.
+type namedLinePair struct{ loki, proxy string }
+
+var namedLineOriginal = map[string]namedLinePair{
+	"instant":    {"r6-360", "r6-346"},
+	"step=range": {"r6-73", "r6-73"},
+	"step<range": {"r6-80", "r6-73"},
+	"step>range": {"r6-80", "r6-80"},
+}
+var namedLineSecond = map[string]namedLinePair{
+	"instant":    {"r6-360", "r6-353"},
+	"step=range": {"r6-73", "r6-101"},
+	"step<range": {"r6-87", "r6-73"},
+	"step>range": {"r6-80", "r6-150"},
+}
+
+// SHA-256 of each complete observed engine or handler error including its
+// final newline. The same row has the same body in every retained observation.
+var namedLineBodies = map[string]string{
+	"r6-101": "2a76785c24f54733bda8d0aee06aeb146b21202095323b3f9c389ad958b12fb2",
+	"r6-150": "e58d108c62f281f3dc7dfb7a622da2230ac7ba0b79541a27d00e5082f804ecb0",
+	"r6-346": "02b05a20a684f853d9d09ca1d9a1496176c4185673d98457e63e21e72b13ba46",
+	"r6-353": "70e2c025e9f8094d2a8c36401bed7d1d2e4fbe3aeb8b0e9b73b8d4a1ff2af52a",
+	"r6-360": "502b222e2ea84abf5e4b4e01c40881917ffcf32205c9476c98ecbe48bc2676e5",
+	"r6-73":  "56f18215c28a76ad7eab27d58bd78fa20f7e7804e1701d7ed39b34636cb7c8ae",
+	"r6-80":  "105f32082bd898d1da81a0ce847687fb1a3319a3f7836cd6b96bad1345e46659",
+	"r6-87":  "90a8893b0594f47e1b7f87873d9d09b1352a44e1253e3446ea02d8ffab956946",
+}
+
+func (pair namedLinePair) check(loki metricLokiAnswer, run metricHandlerRun) error {
+	if loki.Status != 400 || run.status != 400 {
+		return fmt.Errorf("expected 400, Loki %d proxy %d", loki.Status, run.status)
+	}
+	if fmt.Sprintf("%x", sha256.Sum256([]byte(loki.Error))) != namedLineBodies[pair.loki] ||
+		fmt.Sprintf("%x", sha256.Sum256([]byte(run.body))) != namedLineBodies[pair.proxy] {
+		return fmt.Errorf("expected Loki %s and proxy %s, got Loki %q proxy %q", pair.loki, pair.proxy, loki.Error, run.body)
+	}
+	return nil
+}
+
+// conformance: quality/unwrap-named-line-replay, semantics/unwrap-conversion-error-names-another-line
+func TestExtractionListNamedLineGuards(t *testing.T) {
+	rec := readMetricAnswersFrom(t, namedLineSecondPath)[namedLineQuery]
+	if rec == nil {
+		t.Fatal("missing second observation")
+	}
+	loki := rec.Loki["step=range"]
+	pair := namedLineOriginal["step=range"]
+	for _, tc := range []struct {
+		name   string
+		status int
+		body   string
+	}{
+		{"status", 200, loki.Error},
+		{"conversion details", 400, strings.Replace(loki.Error, "invalid syntax", "out of range", 1)},
+		{"id", 400, strings.Replace(loki.Error, "r6-73", "r6-80", 1)},
+		{"route", 400, strings.Replace(loki.Error, "/x", "/z", 1)},
+		{"newline", 400, strings.TrimSuffix(loki.Error, "\n")},
+	} {
+		if pair.check(loki, metricHandlerRun{status: tc.status, body: tc.body}) == nil {
+			t.Errorf("accepted changed %s", tc.name)
+		}
+	}
+	if namedLineSecond["step=range"].check(loki, metricHandlerRun{status: 400, body: loki.Error}) == nil {
+		t.Error("accepted a match in place of the second recording's mismatch")
+	}
+}
+
+func checkExtractionNamedLines(t *testing.T, mq metricQuery, original *metricRecord) {
+	t.Helper()
+	for _, observation := range []struct {
+		path     string
+		rec      *metricRecord
+		profiles map[string]map[string]namedLinePair
+	}{
+		{extractionListAnswersPath, original, map[string]map[string]namedLinePair{"v1.49.0": namedLineOriginal, "v1.54.0": namedLineOriginal, "v1.56.0": namedLineOriginal}},
+		{namedLineSecondPath, readMetricAnswersFrom(t, namedLineSecondPath)[mq.q], map[string]map[string]namedLinePair{"v1.49.0": namedLineSecond, "v1.56.0": namedLineSecond}},
+	} {
+		rec := observation.rec
+		if rec == nil || rec.Inputs != "9dc6f709df9bc1ee" || rec.Inputs != mq.inputsHash() || len(rec.VL) != len(observation.profiles) || len(rec.Loki) != 4 || len(mq.reqs) != 4 {
+			t.Fatalf("%s: check input, version and grid coverage", observation.path)
+		}
+		for _, version := range sortedKeysOf(observation.profiles) {
+			outcomes := observation.profiles[version]
+			if rec.VL[version] == nil {
+				t.Fatalf("%s missing %s", observation.path, version)
+			}
+			seen := map[string]bool{}
+			prof := diffProfiles()[0]
+			prof.version = version
+			for _, mr := range mq.reqs {
+				run := runMetricHandler(t, prof, mr, &metricFront{version: version, answers: rec.VL[version]})
+				if missing := answerRequests(run.missing); len(missing) > 0 {
+					t.Fatalf("%s %s %s missing %s", observation.path, version, mr.kind, missing[0])
+				}
+				pair, ok := outcomes[mr.kind]
+				if !ok || seen[mr.kind] {
+					t.Fatalf("%s unexpected or repeated grid %s", version, mr.kind)
+				}
+				seen[mr.kind] = true
+				if err := pair.check(rec.Loki[mr.kind], run); err != nil {
+					t.Errorf("%s %s %s: %v", observation.path, version, mr.kind, err)
+				}
+				t.Logf("%s %s %s Loki=%s proxy=%s", observation.path, version, mr.kind, pair.loki, pair.proxy)
+			}
+		}
+	}
+}
 
 // extractionListKnownRuns are the differences of extractionListKnown, with the registry case of each:
 //   - semantics/unwrap-extraction-list-series-identity: what the extraction list's identity does not reach yet: count
@@ -245,10 +355,8 @@ var extractionListKnownVaries = map[string]bool{"semantics/unwrap-conversion-err
 //   - semantics/extraction-list-empty-label: Loki labels a line without an extracted key with the key empty;
 //   - semantics/unwrap-rate-counter-window-extrapolation: rate_counter's sixth digit;
 //   - semantics/unwrap-extraction-list-conversion-error: a value the unwrap cannot convert after an extraction list;
-//   - semantics/unwrap-conversion-error-names-another-line: the error over such a value after a parser of every key
-//     names another failing line than Loki's. Which line Loki names varies from one recording to the next (the same
-//     engine and data named the line r6-353 in one recording and r6-346 in another at the instant), so the kinds
-//     listed are the recording's.
+//   - semantics/unwrap-conversion-error-names-another-line: these are the original active profile
+//     differences. checkExtractionNamedLines also checks the historical pin and the second recording.
 var extractionListKnownRuns = []struct {
 	id, q string
 	kinds []string
@@ -325,17 +433,29 @@ var extractionListKnownRuns = []struct {
 // TestExtractionListIdentityMatchLoki replays the recorded answers through the handlers and holds every run to Loki's
 // answer, or to its listed difference.
 //
-// conformance: semantics/unwrap-extraction-list-series-identity, semantics/unwrap-bare-range-exposes-parsed-labels, semantics/unwrap-per-series-identity-raw-rows, semantics/unwrap-over-time-range-windows-residual-forms, semantics/unwrap-conversion-error-names-another-line, semantics/count-over-stdvar-answers-variance
+// conformance: quality/unwrap-named-line-replay, semantics/unwrap-extraction-list-series-identity, semantics/unwrap-bare-range-exposes-parsed-labels, semantics/unwrap-per-series-identity-raw-rows, semantics/unwrap-over-time-range-windows-residual-forms, semantics/unwrap-conversion-error-names-another-line, semantics/count-over-stdvar-answers-variance
 func TestExtractionListIdentityMatchLoki(t *testing.T) {
-	if testing.Short() && os.Getenv("CI") == "" && os.Getenv("LVP_RUN_ORACLES") != "1" {
-		t.Skip("runs every shape on a fresh proxy per request; run without -short")
-	}
+	short := testing.Short() && os.Getenv("CI") == "" && os.Getenv("LVP_RUN_ORACLES") != "1"
 	t.Cleanup(querycorpus.PauseRecording())
 	queries := extractionListQueries(t)
 	if os.Getenv("LVP_RUN_ORACLES") == "1" {
 		recordMetricAnswers(t, extractionListAnswersPath, queries)
 	}
 	answers := readMetricAnswersFrom(t, extractionListAnswersPath)
+	checked := false
+	for _, mq := range queries {
+		if mq.q == namedLineQuery {
+			checkExtractionNamedLines(t, mq, answers[mq.q])
+			checked = true
+			break
+		}
+	}
+	if !checked {
+		t.Fatal("missing named-line witness")
+	}
+	if short {
+		return
+	}
 	report := os.Getenv("LVP_XLIST_REPORT") == "1"
 	type row struct{ match, runs int }
 	table := map[string]*row{}
@@ -386,7 +506,7 @@ func TestExtractionListIdentityMatchLoki(t *testing.T) {
 							t.Logf("EMIT %s", b)
 						}
 					}
-				case len(d.classes) == 0 && known != "" && !extractionListKnownVaries[known]:
+				case len(d.classes) == 0 && known != "":
 					t.Errorf("%s %s %s matches Loki: remove it from extractionListKnown (%s)", prof.name, mr.kind, mq.q, known)
 				case len(d.classes) == 0:
 					table[key].match++
