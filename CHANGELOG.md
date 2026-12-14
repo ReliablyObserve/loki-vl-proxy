@@ -13,6 +13,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   their logfmt or JSON string values include `0`. The proxy used to read bare zero as a duration,
   which also made a sample containing zero and other integers appear as a string. Values with units
   such as `0s` remain durations. The first request after upgrade refreshes the cached field types.
+
+## [2.468.0] - 2026-12-14
+
+### Fixed
+
 - Regexp correction walks typed physical operators without allocating reflection metadata for unchanged
   operator trees. Binary lowering checks compare the complete guarded output and allocation cost of both
   production translation paths for the same backend profile.

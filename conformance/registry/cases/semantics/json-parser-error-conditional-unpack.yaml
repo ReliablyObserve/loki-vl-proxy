@@ -1,0 +1,65 @@
+id: semantics/json-parser-error-conditional-unpack
+title: A filter on a stream label after | json over lines the parser rejects answers 200 at a step longer than the range, where Loki answers 400 (open, #2148)
+pending: true
+proves:
+  - parser-error-and-label-collision
+  - loki_api_v1_query_range
+consumer: any
+why: |
+  Issue #2148. Loki fails a metric with HTTP 400 and its pipeline error (`'JSONParserErr'`) when a line its JSON
+  parser rejects reaches a range vector, and a label filter after the parser keeps such a line when the filter reads a
+  label the stream carries: `sum by (app) (count_over_time({env="stack"} | json | app="stack-service" [1m]))` over a
+  stream that holds stack-trace continuation lines next to JSON lines answers 400 at every request kind.
+
+  The proxy answers 400 at the instant query, at a step shorter than the range and at a step equal to it, and 200 at
+  a step longer than the range, with the series the filter keeps. Recorded with Loki's engine (test/oracle/loki, Loki
+  3.7.x) and VictoriaLogs v1.49.0 and v1.56.0 (the differential's profiles; the same rows were first seen on v1.54.0), every request kind: internal/querycorpus
+  testdata/parser-error-failfast-loki-diff.jsonl.gz, held as recorded per request kind in
+  parserErrorFailFastOpenQueries (the 200 is the recorded difference; the three neighbours in the same corpus,
+  `app="worker-service"`, `app="api-gateway"` and `app=~"worker.*"` over the production stream, equal Loki at every
+  kind, so the difference needs the filter, the stored label and a step longer than the range together).
+
+  Why: at a step longer than the range the read keeps only the lines inside a window (a window-phase filter), and it
+  unpacks the label the stream stores conditionally (`unpack_json if ((-app:*)) ... keep_original_fields`) so that a
+  parsed key cannot overwrite the stored label. The JSON parser error check marks a read by splicing a sentinel into
+  each line and reading it back through the read's own unconditional `unpack_json`, and it refuses a read whose
+  unpack is conditional. With no mark the check never runs, the failing lines are not counted and the answer is 200.
+  The other request kinds use an unconditional unpack, which the mark accepts. A stored-field probe that would find
+  the line misses it behind the window-phase pipes (probed on VictoriaLogs v1.49.0 and v1.54.0, which keep the stored value on a
+  line `unpack_json fields (app)` cannot parse once a pipe precedes the `filter app:*`).
+
+  The request is a scoped scenario, not an HTTP request with a query parameter, on purpose: a registry request's
+  query joins the plan corpus, where a delegated row that differs from Loki raises delegated_differ_rows, which
+  only falls and no pull request line lifts. The dedicated differential above holds the row instead.
+
+  Open on purpose. The fix belongs in the planner/AST flow (the route owns these JSON shapes and the mark accepts a
+  guarded unpack, reading the sentinel from a copy of the line ahead of it), not in a probe in the handler. It needs
+  the recorded differential at every request kind and both VictoriaLogs profiles and a perf A/B of the step longer
+  than the range shapes. Until then the row is held as recorded, so the day the proxy answers Loki's 400 the test
+  fails and the row moves to parserErrorFailFastQueries.
+request:
+  scope: query-grammar
+  entry: "TestParserErrorFailFastMatchesLoki (internal/querycorpus): the env=stack row, held as recorded in parserErrorFailFastOpenQueries"
+  setup: "Send as the query of /loki/api/v1/query_range with a step longer than the range selector (for example step=120 over a 5m window) over a stream that stores app and holds lines Loki's JSON parser rejects (stack-trace continuation lines): sum by (app) (count_over_time({env=\"stack\"} | json | app=\"stack-service\" [1m]))."
+  precondition: |
+    The selection holds lines Loki's JSON parser rejects (indented stack-trace continuation lines) in a stream that
+    stores the label the filter reads, and the step is longer than the range selector.
+  verify:
+    blocked_by: fixture
+    reason: "needs a stream that stores `app` and holds lines Loki's JSON parser rejects (stack-trace continuation lines) beside JSON lines; the stack's standing data has none; held by the engine recording (internal/querycorpus testdata/parser-error-failfast-loki-diff.jsonl.gz, stream stack-service)"
+compare:
+  mode: exact
+  fields: [status, error_text]
+  expect: |
+    Loki's 400 with the JSONParserErr pipeline error, at every request kind.
+gap:
+  status: open
+  visual: graph
+  visual_reason: 'Explore shows the error panel where the proxy draws the series the filter keeps, for a query whose step is longer than its range'
+  impact: edge
+  effort: M
+  area: 'internal/logsql json_mark.go (JSONMark refuses a conditional unpack), internal/proxy json_parser_error_check.go (startJSONParserErrorCheck)'
+  loki: '400 JSONParserErr at every request kind'
+  proxy: '400 at the instant query and at a step not longer than the range; 200 with the series the filter keeps at a step longer than the range'
+  planned_test: 'TestParserErrorFailFastMatchesLoki (internal/querycorpus) holds the row as recorded (parserErrorFailFastOpenQueries)'
+  clusters: []

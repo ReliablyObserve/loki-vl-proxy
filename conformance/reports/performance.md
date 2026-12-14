@@ -71,7 +71,7 @@ The owner's rule (2026-10-28): at most 2× Loki in the worst case; close to Loki
 for most queries. Each registry item an A/B shape covers carries a `perf:` block (`max_ratio` 2.0, the
 hard bound; `target_ratio` 1.0); a locked item's rows above their bound are a regression on the daily
 run and in perf-smoke, and a row between 1× and 2× needs an `effort_exception` on an item that covers it.
-31 of 153 items are locked; 7 carry an effort exception.
+32 of 156 items are locked; 7 carry an effort exception.
 
 Rows compared: both sides answered 200 and, on cold, Loki's results cache did not answer (the
 definitions of `bench/ab/over2x.py`). Unlike the summary above, warm is counted for every run as
@@ -314,6 +314,9 @@ as slower above or in the registry table. Re-measure them before acting on them.
 | `semantics/query-range-window-full-limit-reads` | 2 × 4 ranges | 8 same | worst 0.10s / 0.01s (3h) | 0.33s † / 0.34s | same | locked 2026-11-04 |
 | `semantics/query-range-window-lead-window` | 11 × 3 ranges | 29 same | worst 0.04s / 0.03s (1h) | 0.04s / 0.03s | same | not locked |
 | `semantics/ranked-parser-window-fine-step` | 3 × 2 ranges | 6 same | worst 0.01s / 0.01s (5m-200ms) | 0.02s / 0.02s | same | not locked |
+| `semantics/regexp-dot-matches-newline-on-fast-paths` | — | not measured | | | | not locked |
+| `semantics/regexp-explicit-dotall-flag-dropped-on-slow-path` | — | not measured | | | | not locked |
+| `semantics/regexp-line-filter-exact-below-vl-1-56` | — | not measured | | | | locked 2026-12-12 |
 | `semantics/series-level-aggregation-bounded-memory` | 5 × 4 ranges | 7 same | worst 2.53s / 0.01s (24h-20s) | 8.03s / 0.06s | differs | not locked |
 | `semantics/sort-offset-ratio-evaluation-failure` | 3 × 2 ranges | 6 same | worst 0.12s / 0.08s (6h) | 1.26s / 0.04s | same | not locked |
 | `semantics/stream-grouped-sum-skips-parsers` | 6 × 4 ranges | 16 same | worst 0.51s / 0.01s (24h) | 0.48s / 0.01s | same; 1 slower than Loki cold | not locked |
