@@ -1229,7 +1229,7 @@ jobs:
 
       # Like the A/B harness: a change to bench/visual runs the visual-smoke workflow, not the Go jobs
       # that used to carry these tests, so they run here on every pull request.
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7
         with:
           node-version: "22"
 
@@ -1570,7 +1570,7 @@ jobs:
           go-version: "1.27.5"
           cache: true  # zizmor: ignore[cache-poisoning] test stack only, its images are loaded and never published
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7
         with:
           node-version: "22"
           cache: npm  # zizmor: ignore[cache-poisoning] test dependencies only; nothing from this job is published
