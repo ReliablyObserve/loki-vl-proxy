@@ -2218,8 +2218,12 @@
    "covers": [
     "field-mapping-label-names",
     "semantics/extracted-suffix-collision",
+    "drilldown/detected-fields-type-inference",
     "loki_api_v1_detected_field_name_values",
     "loki_api_v1_query_range"
+   ],
+   "fixes": [
+    "drilldown/detected-fields-type-inference"
    ]
   },
   {
@@ -2257,9 +2261,11 @@
    "service": true,
    "serviceName": "cache-redis",
    "covers": [
+    "drilldown/detected-fields-type-inference",
     "loki_api_v1_patterns"
    ],
    "fixes": [
+    "drilldown/detected-fields-type-inference",
     "drilldown/patterns-full-range-counts",
     "drilldown/patterns-one-series-per-level"
    ]

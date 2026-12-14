@@ -23,6 +23,36 @@
       "expected_fields": ["detected_level", "duration_ms", "method", "path", "status", "trace_id", "user_id"]
     },
     {
+      "id": "detected_fields_types_logfmt",
+      "family": "field_discovery",
+      "endpoint": "detected_fields",
+      "query": "{service_name=\"matrix-types\",format=\"logfmt\"}",
+      "expectation": "success",
+      "compare": "detected_field_sample",
+      "line_limit": 100,
+      "expected_fields": ["detected_level", "retries", "size_bytes", "ttl"]
+    },
+    {
+      "id": "detected_fields_types_drilldown",
+      "family": "field_discovery",
+      "endpoint": "detected_fields",
+      "query": "{service_name=\"matrix-types\",format=\"logfmt\"} | json | logfmt | drop __error__, __error_details__",
+      "expectation": "success",
+      "compare": "detected_field_sample",
+      "line_limit": 100,
+      "expected_fields": ["detected_level", "retries", "size_bytes", "ttl"]
+    },
+    {
+      "id": "detected_fields_types_json",
+      "family": "field_discovery",
+      "endpoint": "detected_fields",
+      "query": "{service_name=\"matrix-types\",format=\"json\"}",
+      "expectation": "success",
+      "compare": "detected_field_sample",
+      "line_limit": 100,
+      "expected_fields": ["detected_level", "retries", "size_bytes", "ttl"]
+    },
+    {
       "id": "selector_exact_instant",
       "family": "selector",
       "endpoint": "query",

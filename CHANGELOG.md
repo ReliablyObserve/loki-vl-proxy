@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Logs Drilldown now offers integer filters for fields such as `size_bytes` and `retries` even when
+  their logfmt or JSON string values include `0`. The proxy used to read bare zero as a duration,
+  which also made a sample containing zero and other integers appear as a string. Values with units
+  such as `0s` remain durations. The first request after upgrade refreshes the cached field types.
+
 ## [2.467.0] - 2026-12-13
 
 ### Changed

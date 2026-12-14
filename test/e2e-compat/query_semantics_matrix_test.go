@@ -1252,6 +1252,19 @@ func querySemanticsStrictAnswers(t *testing.T, tc querySemanticsCase, proxyStatu
 			t.Fatalf("errorType %q, Loki %q", got, want)
 		}
 		t.Logf("matrix_case id=%s status=%d complete_error=%q", tc.ID, proxyStatus, strings.TrimSpace(proxyBody))
+	case tc.Expectation == "success" && tc.Compare == "detected_field_sample":
+		want := querySemanticsDetectedFields(t, lokiStatus, lokiBody)
+		var labels []string
+		for _, spec := range want {
+			label, _, _ := strings.Cut(spec, ":")
+			labels = append(labels, label)
+		}
+		if strings.Join(labels, ",") != strings.Join(tc.ExpectedFields, ",") {
+			t.Fatalf("Loki sample fields: got %v want %v", labels, tc.ExpectedFields)
+		}
+		if got := querySemanticsDetectedFields(t, proxyStatus, proxyBody); strings.Join(got, "\n") != strings.Join(want, "\n") {
+			t.Fatalf("proxy fields %v; Loki %v", got, want)
+		}
 	case tc.Expectation == "success" && tc.Compare == "log_entries":
 		if proxyStatus != http.StatusOK || lokiStatus != http.StatusOK || !checkStatus(proxyResp) || !checkStatus(lokiResp) {
 			t.Fatalf("expected successful log answers, proxy=%d %s Loki=%d %s", proxyStatus, proxyBody, lokiStatus, lokiBody)
@@ -1362,6 +1375,45 @@ func runQuerySemanticsUnwrapSingleInvalidLine(t *testing.T) {
 	}
 }
 
+// Keep a zero-only counter, both zero and nonzero sizes, and a real duration in the same sample.
+func pushDetectedFieldTypes(t *testing.T, at time.Time, tenant string) {
+	t.Helper()
+	push := func(format string, lines ...string) {
+		t.Helper()
+		pushStreamForTenant(t, at, streamDef{
+			Labels: map[string]string{"app": "matrix-types", "service_name": "matrix-types", "level": "info", "format": format, "query_semantics_run_id": tenant},
+			Lines:  lines,
+		}, tenant)
+	}
+	push("logfmt", `size_bytes=0 retries=0 ttl=0s`, `size_bytes=42 retries=0 ttl=3s`)
+	push("json", `{"size_bytes":"0","retries":"0","ttl":"0s"}`, `{"size_bytes":"42","retries":"0","ttl":"3s"}`)
+}
+
+// conformance: drilldown/detected-fields-type-inference, loki_api_v1_detected_fields
+func TestVLCapability_DetectedFieldsTypes(t *testing.T) {
+	tenant := isolatedNumericTenantID(t)
+	server := numericRoutingServer(t, func(c *proxy.Config) {
+		c.LabelStyle = proxy.LabelStyleUnderscores
+		c.MetadataFieldMode = proxy.MetadataFieldModeTranslated
+		c.EmitStructuredMetadata = true
+		c.TenantMap = map[string]proxy.TenantMapping{tenant: {AccountID: tenant, ProjectID: "0"}}
+	})
+	evaluation := time.Now().Add(-time.Minute)
+	pushDetectedFieldTypes(t, evaluation.Add(-time.Minute), tenant)
+	waitForFixtureRawRowsOnBothBackends(t, fmt.Sprintf(`app:="matrix-types" query_semantics_run_id:=%q`, tenant),
+		fmt.Sprintf(`{app="matrix-types",query_semantics_run_id=%q}`, tenant), evaluation.Add(-10*time.Minute), evaluation, 4, tenant)
+	count := 0
+	for _, tc := range loadQuerySemanticsMatrix(t).Cases {
+		if strings.HasPrefix(tc.ID, "detected_fields_types_") {
+			count++
+			t.Run(tc.ID, func(t *testing.T) { runQuerySemanticsStrictCase(t, server.URL, tc, evaluation, tenant) })
+		}
+	}
+	if count != 3 {
+		t.Fatalf("found %d detected field type cases, want bare logfmt, Drilldown and JSON", count)
+	}
+}
+
 // conformance: loki_api_v1_query, loki_api_v1_query_range, loki_api_v1_detected_fields, range_function-count-over-time, range_function-rate, parser-json, parser-logfmt, parser-pattern, parser-regexp
 func TestQuerySemanticsMatrix(t *testing.T) {
 	waitForReady(t, proxyURL+"/ready", 30*time.Second)
@@ -1374,6 +1426,7 @@ func TestQuerySemanticsMatrix(t *testing.T) {
 	t.Logf("using isolated numeric tenant %s for query semantics fixtures", tenant)
 	ingestionAnchor = time.Now().Add(-3 * time.Minute)
 	ingestRichTestDataForTenant(t, tenant, ingestionAnchor)
+	pushDetectedFieldTypes(t, ingestionAnchor, tenant)
 	// Distinct source streams collapse to the same kept labels. The separate
 	// one-row error fixture makes the complete failing series deterministic.
 	for _, pod := range []string{"a", "b"} {
@@ -1548,18 +1601,7 @@ func TestQuerySemanticsMatrix(t *testing.T) {
 				}
 			}
 			if tc.Compare == "detected_field_sample" {
-				want := querySemanticsDetectedFields(t, lokiStatus, lokiBody)
-				var labels []string
-				for _, spec := range want {
-					label, _, _ := strings.Cut(spec, ":")
-					labels = append(labels, label)
-				}
-				if strings.Join(labels, ",") != strings.Join(tc.ExpectedFields, ",") {
-					t.Fatalf("Loki sample fields: got %v want %v", labels, tc.ExpectedFields)
-				}
-				if got := querySemanticsDetectedFields(t, proxyStatus, proxyBody); strings.Join(got, "\n") != strings.Join(want, "\n") {
-					t.Fatalf("proxy fields %v; Loki %v", got, want)
-				}
+				querySemanticsStrictAnswers(t, tc, proxyStatus, lokiStatus, proxyBody, lokiBody, proxyResp, lokiResp)
 				return
 			}
 			if tc.ExpectResultType != "streams" {
