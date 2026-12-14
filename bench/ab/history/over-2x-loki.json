@@ -31,12 +31,12 @@
   },
   {
    "commit": "b357fcf3557049f651c6220fda32bbdf0c99bb0a",
-   "loki_s": 0.231,
+   "loki_s": 0.122,
    "mode": "cold",
    "profile": "aligned",
-   "proxy_s": 0.888,
+   "proxy_s": 0.351,
    "range": "6h",
-   "ratio": 3.84,
+   "ratio": 2.88,
    "set": "mixed-parser-metrics",
    "shape": "explicit JSON then logfmt grouped count",
    "since": "2026-11-30"

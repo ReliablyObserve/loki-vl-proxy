@@ -168,39 +168,29 @@ newest weekly run did not re-measure (listed apart in performance.md).
 
 | registry item | slower shape×range | worst proxy cold | Loki cold there | proxy warm there | Loki warm there | also slower warm |
 |---|---|---|---|---|---|---|
-| `explore-logs-volume-json` | 2 | 6.43s (A explore volume, 2 filters, drop, 24h) | 4.76s | 0.02s | 0.08s | — |
-| `parser-error-and-label-collision` | 7 | 6.43s (A explore volume, 2 filters, drop, 24h) | 4.76s | 0.02s | 0.08s | — |
-| `quality/probe-regexp-parse-cost` | 5 | 6.43s (A explore volume, 2 filters, drop, 24h) | 4.76s | 0.02s | 0.08s | — |
-| `semantics/json-filter-pushdown-translated-label` | 2 | 6.43s (A explore volume, 2 filters, drop, 24h) | 4.76s | 0.02s | 0.08s | — |
-| `semantics/json-filter-pushdown-underscore-label` | 3 | 6.43s (A explore volume, 2 filters, drop, 24h) | 4.76s | 0.02s | 0.08s | — |
-| `semantics/otel-name-label-filter-after-parser` | 3 | 6.43s (A explore volume, 2 filters, drop, 24h) | 4.76s | 0.02s | 0.08s | — |
-| `quality/mixed-explicit-order-guard-cost` | 3 | 2.68s (explicit JSON then logfmt grouped count, 24h) | 1.03s | 0.01s | 0.03s | — |
-| `semantics/two-parsers-keep-one` | 5 | 2.68s (explicit JSON then logfmt grouped count, 24h) | 1.03s | 0.01s | 0.03s | — |
-| `drilldown/patterns-full-range-counts` | 2 | 1.25s (DP2 patterns of an environment, 1h) | 0.26s | 0.10s | 0.29s | — |
-| `drilldown/patterns-one-series-per-level` | 2 | 1.25s (DP2 patterns of an environment, 1h) | 0.26s | 0.10s | 0.29s | — |
-| `semantics/patterns-history-window-reads` | 1 | 1.25s (DP2 patterns of an environment, 1h) | 0.26s | 0.10s | 0.29s | — |
-| `semantics/patterns-history-window-row-bound` | 1 | 1.25s (DP2 patterns of an environment, 1h) | 0.26s | 0.10s | 0.29s | — |
-| `semantics/ip-filter-json-stats-pushdown` | 3 | 1.08s (IP4 count, json ip=ip(CIDR), 24h) | 0.70s | 0.01s | 0.01s | — |
-| `semantics/ip-label-filter-missing-label` | 3 | 1.08s (IP4 count, json ip=ip(CIDR), 24h) | 0.70s | 0.01s | 0.01s | — |
-| `quality/json-label-probe-gates` | 2 | 0.50s (LS8 json count by level_extracted, collision, 6h) | 0.17s | 0.01s | 0.01s | — |
-| `semantics/extracted-suffix-collision` | 5 | 0.50s (LS8 json count by level_extracted, collision, 6h) | 0.17s | 0.01s | 0.01s | — |
-| `semantics/json-extracted-metric-pushdown` | 2 | 0.50s (LS8 json count by level_extracted, collision, 6h) | 0.17s | 0.01s | 0.01s | — |
-| `field-mapping-label-names` | 3 | 0.52s (FA2 breakdown of a renamed key, json rate, 6h) | 0.21s | 0.01s | 0.01s | — |
-| `semantics/ordered-logfmt-escaped-quote` | 2 | 0.56s (J explore volume, logfmt exact filter, 24h) | 0.29s | 0.01s | 0.01s | — |
-| `semantics/parsed-value-restriction` | 2 | 0.56s (J explore volume, logfmt exact filter, 24h) | 0.29s | 0.01s | 0.01s | — |
-| `semantics/parsed-value-restriction-listing-admitted-at-once` | 2 | 0.56s (J explore volume, logfmt exact filter, 24h) | 0.29s | 0.01s | 0.01s | — |
-| `parser-json` | 2 | 1.05s (SG6 count by a parsed key, json, logfmt, drop (control), 24h) | 0.79s | 0.01s | 0.02s | — |
-| `parser-logfmt` | 2 | 1.05s (SG6 count by a parsed key, json, logfmt, drop (control), 24h) | 0.79s | 0.01s | 0.02s | — |
-| `semantics/parsed-key-sum-skips-logfmt` | 2 | 1.05s (SG6 count by a parsed key, json, logfmt, drop (control), 24h) | 0.79s | 0.01s | 0.02s | — |
-| `semantics/stream-grouped-sum-skips-parsers` | 2 | 1.05s (SG6 count by a parsed key, json, logfmt, drop (control), 24h) | 0.79s | 0.01s | 0.02s | — |
-| `semantics/json-error-filter-metric-split-pushdown` | 1 | 0.37s (J3 json no-error count by parsed method, 6h) | 0.25s | 0.01s | 0.02s | — |
-| `operator-keep` | 1 | 0.37s (K6 count by kept key, json, 6h) | 0.26s | 0.01s | 0.01s | — |
-| `semantics/keep-leaves-labels-loki-drops` | 1 | 0.37s (K6 count by kept key, json, 6h) | 0.26s | 0.01s | 0.01s | — |
-| `semantics/pattern-line-filter-anchoring` | 1 | 0.26s (A5 drilldown exclude, volume by detected_level, 24h) | 0.16s | 0.01s | 0.01s | — |
-| `parsed-label-series-identity` | 1 | 0.33s (F field breakdown service_version (explore), 1h) | 0.24s | 0.01s | 0.07s | — |
-| `semantics/json-label-spelling-probe` | 1 | 0.33s (F field breakdown service_version (explore), 1h) | 0.24s | 0.01s | 0.07s | — |
-| `quality/query-range-settled-steps` | 1 | 0.35s (E2 json duration_ms p95 by service, 6h) | 0.26s | 0.01s | 0.02s | — |
-| `semantics/unwrap-conversion-error` | 1 | 0.35s (E2 json duration_ms p95 by service, 6h) | 0.26s | 0.01s | 0.02s | — |
-| `severity-detected-level-derivation` | 1 | 0.20s (LF14 explore volume, plain-text service, 24h) | 0.13s | 0.01s | 0.01s | — |
-| `severity/detected-level-filter-json-level` | 1 | 0.20s (LF14 explore volume, plain-text service, 24h) | 0.13s | 0.01s | 0.01s | — |
-| `profiles/label-filter-regexp-anchoring` | 1 | 0.28s (M5 json label filter, literal alternation, 6h) | 0.22s | 0.01s | 0.02s | — |
+| `semantics/two-parsers-keep-one` | 5 | 1.90s (logfmt then JSON grouped count, 24h) | 1.11s | 0.01s | 0.02s | — |
+| `drilldown/patterns-full-range-counts` | 2 | 0.89s (DP2 patterns of an environment, 1h) | 0.19s | 0.05s | 0.18s | — |
+| `drilldown/patterns-one-series-per-level` | 2 | 0.89s (DP2 patterns of an environment, 1h) | 0.19s | 0.05s | 0.18s | — |
+| `semantics/patterns-history-window-reads` | 1 | 0.89s (DP2 patterns of an environment, 1h) | 0.19s | 0.05s | 0.18s | — |
+| `semantics/patterns-history-window-row-bound` | 1 | 0.89s (DP2 patterns of an environment, 1h) | 0.19s | 0.05s | 0.18s | — |
+| `quality/query-range-settled-steps` | 2 | 1.23s (F3 logfmt amount last_over_time, 5m range over a shorter step, 24h) | 0.89s | 0.01s | 0.01s | — |
+| `semantics/unwrap-first-last-per-line-range-longer-than-step` | 2 | 1.23s (F3 logfmt amount last_over_time, 5m range over a shorter step, 24h) | 0.89s | 0.01s | 0.01s | — |
+| `semantics/unwrap-first-last-under-aggregation` | 2 | 1.23s (F3 logfmt amount last_over_time, 5m range over a shorter step, 24h) | 0.89s | 0.01s | 0.01s | — |
+| `quality/mixed-explicit-order-guard-cost` | 2 | 0.77s (explicit JSON then logfmt grouped count, 24h) | 0.57s | 0.01s | 0.02s | — |
+| `parser-error-and-label-collision` | 2 | 0.31s (J explore volume, logfmt exact filter, 24h) | 0.15s | 0.01s | 0.01s | — |
+| `semantics/ordered-logfmt-escaped-quote` | 2 | 0.31s (J explore volume, logfmt exact filter, 24h) | 0.15s | 0.01s | 0.01s | — |
+| `semantics/parsed-value-restriction` | 2 | 0.31s (J explore volume, logfmt exact filter, 24h) | 0.15s | 0.01s | 0.01s | — |
+| `semantics/parsed-value-restriction-listing-admitted-at-once` | 2 | 0.31s (J explore volume, logfmt exact filter, 24h) | 0.15s | 0.01s | 0.01s | — |
+| `quality/json-label-probe-gates` | 1 | 0.26s (LS8 json count by level_extracted, collision, 6h) | 0.10s | 0.00s | 0.01s | — |
+| `quality/probe-regexp-parse-cost` | 2 | 0.26s (LS8 json count by level_extracted, collision, 6h) | 0.10s | 0.00s | 0.01s | — |
+| `semantics/extracted-suffix-collision` | 2 | 0.26s (LS8 json count by level_extracted, collision, 6h) | 0.10s | 0.00s | 0.01s | — |
+| `semantics/json-extracted-metric-pushdown` | 1 | 0.26s (LS8 json count by level_extracted, collision, 6h) | 0.10s | 0.00s | 0.01s | — |
+| `semantics/ip-filter-json-stats-pushdown` | 2 | 0.50s (IP4 count, json ip=ip(CIDR), 24h) | 0.37s | 0.01s | 0.01s | — |
+| `semantics/ip-label-filter-missing-label` | 2 | 0.50s (IP4 count, json ip=ip(CIDR), 24h) | 0.37s | 0.01s | 0.01s | — |
+| `field-mapping-label-names` | 1 | 0.27s (FA2 breakdown of a renamed key, json rate, 6h) | 0.14s | 0.01s | 0.01s | — |
+| `operator-keep` | 1 | 0.18s (K6 count by kept key, json, 6h) | 0.13s | 0.00s | 0.01s | — |
+| `semantics/keep-leaves-labels-loki-drops` | 1 | 0.18s (K6 count by kept key, json, 6h) | 0.13s | 0.00s | 0.01s | — |
+| `parser-json` | 1 | 0.15s (SG6 count by a parsed key, json, logfmt, drop (control), 6h) | 0.10s | 0.01s | 0.01s | — |
+| `parser-logfmt` | 1 | 0.15s (SG6 count by a parsed key, json, logfmt, drop (control), 6h) | 0.10s | 0.01s | 0.01s | — |
+| `semantics/parsed-key-sum-skips-logfmt` | 1 | 0.15s (SG6 count by a parsed key, json, logfmt, drop (control), 6h) | 0.10s | 0.01s | 0.01s | — |
+| `semantics/stream-grouped-sum-skips-parsers` | 1 | 0.15s (SG6 count by a parsed key, json, logfmt, drop (control), 6h) | 0.10s | 0.01s | 0.01s | — |
