@@ -1734,6 +1734,9 @@
       "internal/translator/unwrap_logfmt_narrow_test.go",
       "test/e2e-compat/unwrap_logfmt_narrowed_test.go"
     ],
+    "quality/unwrap-named-line-replay": [
+      "internal/querycorpus/extraction_list_identity_loki_diff_test.go"
+    ],
     "quality/unwrap-query-range-extent-cache": [
       "internal/proxy/query_range_steps_test.go",
       "internal/proxy/unwrap_extent_cache_test.go",
@@ -4168,7 +4171,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 905,
+  "registry_items": 906,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -7520,6 +7523,7 @@
       "architecture-syntax-package-layering"
     ],
     "internal/querycorpus/extraction_list_identity_loki_diff_test.go": [
+      "quality/unwrap-named-line-replay",
       "semantics/count-over-stdvar-answers-variance",
       "semantics/unwrap-bare-range-exposes-parsed-labels",
       "semantics/unwrap-conversion-error-names-another-line",
@@ -9587,5 +9591,5 @@
     "versions/capabilities-floor-vs-matrix",
     "versions/rejected-stats-query-wording-vl-1.47"
   ],
-  "wired_items": 622
+  "wired_items": 623
 }
