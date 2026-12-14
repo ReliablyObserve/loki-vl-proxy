@@ -150,6 +150,7 @@ func (p *Proxy) canonicalReadCacheKey(endpoint, orgID string, r *http.Request, e
 		if fence := p.readCacheKeyTTLFence(endpoint); fence != "" {
 			computed += fence
 		}
+		computed += readKeyRegexpExactFence(r)
 		p.readCacheKeyMemoMu.Lock()
 		if p.readCacheKeyMemo == nil {
 			p.readCacheKeyMemo = make(map[canonicalReadCacheMemoKey]string, 2048)
@@ -170,7 +171,7 @@ func (p *Proxy) canonicalReadCacheKey(endpoint, orgID string, r *http.Request, e
 	if fence := p.readCacheKeyTTLFence(endpoint); fence != "" {
 		key += fence
 	}
-	return key
+	return key + readKeyRegexpExactFence(r)
 }
 
 // ignoresLabelBrowseParams reports whether endpoint is a label endpoint whose

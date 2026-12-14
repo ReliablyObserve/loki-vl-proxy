@@ -63,6 +63,7 @@ func responseKeyFences(r *http.Request, query string, site responseKeySite) stri
 		b.add(jsonLineErrorLabelsResponseKeyVersion(query, jsonWord))
 		b.add(otelLabelAfterParserResponseKeyVersion(query, jsonWord, containsWord(query, "logfmt", spelledOtherwise(query))))
 		b.add(storedSpellingResponseKeyVersion(query))
+		b.add(regexpExactResponseKeyVersion(query))
 		return b.String()
 	}
 	other := spelledOtherwise(query)
@@ -143,6 +144,7 @@ func responseKeyFences(r *http.Request, query string, site responseKeySite) stri
 	b.add(storedSpellingResponseKeyVersion(query))
 	b.add(orderedLogfmtEvaluatorResponseKeyVersion(query, logfmtWord))
 	b.add(templateFunctionResponseKeyVersion(query))
+	b.add(regexpExactResponseKeyVersion(query))
 	return b.String()
 }
 

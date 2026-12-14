@@ -239,13 +239,29 @@ def timing_verdict(base, cand, noise, min_delta):
 STITCHED_KIND = "stitched-query-range"  # perf_matrix.STITCHED_KIND
 
 
+def reference_failure(row):
+    """The unavailable whole-request forms for which an exact stitched answer may be collected.
+
+    A server can close its long request without an HTTP answer instead of returning a timeout. No other transport
+    failure is assumed to be a timeout, and neither form counts as an answer without the separate stitched proof.
+    """
+    if not isinstance(row, dict) or row.get("status") != 0:
+        return None
+    signature = str(row.get("signature") or "")
+    if "timed out" in signature:
+        return "loki_timeout"
+    if signature == "ERR Remote end closed connection without response":
+        return "loki_disconnected"
+    return None
+
+
 def reference_view(row):
-    """A reference row as its answer reads: a Loki request that timed out (sent, or not sent after an earlier
-    timeout) with a complete stitched answer (perf_matrix.stitched_answer) answers with the stitched status, proof,
-    size, signature and cache counters. Its seconds stay the timeout's: no Loki timing is taken from the pieces."""
+    """A timed-out or disconnected Loki request (sent or skipped) with a complete stitched answer reads as its
+    stitched status, proof, size, signature and cache counters. Its seconds stay the failed whole requests:
+    no Loki timing is taken from the pieces."""
     stitched = row.get("stitched")
     if (not isinstance(stitched, dict) or stitched.get("kind") != STITCHED_KIND or stitched.get("complete") is not True
-            or row.get("status") != 0 or "timed out" not in str(row.get("signature") or "")):
+            or not reference_failure(row)):
         return row
     return {**row, "status": stitched.get("status"), "answer_proof": stitched.get("answer_proof"),
             "response_bytes": stitched.get("response_bytes"), "signature": stitched.get("signature"),

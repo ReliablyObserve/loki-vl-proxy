@@ -16,6 +16,12 @@ import (
 
 func doJSONGET(t *testing.T, rawURL string, headers map[string]string) (int, string, map[string]interface{}) {
 	t.Helper()
+	status, body, payload, _ := doJSONGETWithHeaders(t, rawURL, headers)
+	return status, body, payload
+}
+
+func doJSONGETWithHeaders(t *testing.T, rawURL string, headers map[string]string) (int, string, map[string]interface{}, http.Header) {
+	t.Helper()
 
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, rawURL, nil)
 	if err != nil {
@@ -38,7 +44,7 @@ func doJSONGET(t *testing.T, rawURL string, headers map[string]string) (int, str
 
 	var payload map[string]interface{}
 	_ = json.Unmarshal(body, &payload)
-	return resp.StatusCode, string(body), payload
+	return resp.StatusCode, string(body), payload, resp.Header
 }
 
 func queryRangeGET(t *testing.T, baseURL string, params url.Values, headers map[string]string) (int, string, map[string]interface{}) {

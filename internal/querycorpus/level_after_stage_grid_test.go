@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/lower"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/physical"
 )
@@ -70,9 +71,9 @@ func hoistedSpelling(q string) (string, bool) {
 }
 
 // hoistedSpellingHeld holds the lowering of a filter on detected_level after a stage to the string translator's text
-// of the same query with every such filter written ahead of the first stage (hoistedSpelling): byte for byte, the
-// pipes a metric row holds the level across a parser with left out. It answers "" for a query with no such spelling:
-// those rows are held to Loki alone.
+// of the same query with every such filter written ahead of the first stage (hoistedSpelling). Compare the joined
+// filter in one spelling and the rest byte for byte except for the parser's keep flag. Rows without a hoisted
+// spelling are held to Loki alone.
 func hoistedSpellingHeld(q string, prof planProfile, got physical.Op) string {
 	spelled, ok := hoistedSpelling(q)
 	if !ok {
@@ -87,10 +88,27 @@ func hoistedSpellingHeld(q string, prof planProfile, got physical.Op) string {
 		want = "* " + want
 	}
 	text := physical.Encode(got)
-	if withoutKeptOriginals(leadingFilterMerged(text)) != withoutKeptOriginals(leadingFilterMerged(lower.QuoteKeywordFieldText(want))) {
+	left := withoutKeptOriginals(leadingFilterMerged(text))
+	right := withoutKeptOriginals(leadingFilterMerged(lower.QuoteKeywordFieldText(want)))
+	if left != right && canonicalHoistedFilter(left) != canonicalHoistedFilter(right) {
 		return fmt.Sprintf("%s: %q:\n lowered %s\n  string %s (of %q)", prof.name, q, text, want, spelled)
 	}
 	return ""
+}
+
+// The guard prints only changed stages. Joining the selector and a hoisted
+// filter can therefore leave a mixture of raw and printed operands on one
+// side (quoted regexps and grouping). Keep every later pipeline byte intact.
+func canonicalHoistedFilter(text string) string {
+	at, ok := topLevelPipe(text, 0)
+	if !ok {
+		at = len(text)
+	}
+	filter, err := logsql.ParseFilter(text[:at])
+	if err != nil {
+		return text
+	}
+	return filter.String() + text[at:]
 }
 
 // leadingFilterMerged is the text with a filter pipe right after the query's filter merged into it, as VictoriaLogs
@@ -108,7 +126,37 @@ func leadingFilterMerged(text string) string {
 	if !more {
 		end = len(text)
 	}
-	return text[:head] + " " + text[from:end] + text[end:]
+	// A filter stage scopes its entire disjunction. Joining it to the
+	// selector as an AND must retain that scope, including on guarded text.
+	filter := text[from:end]
+	// Prefix a term because ParseFilter strips outer parentheses.
+	if expr, err := logsql.ParseFilter("* " + filter); err == nil {
+		switch expr.(type) {
+		case logsql.AnyOf, logsql.OrExpr:
+			filter = "(" + filter + ")"
+		}
+	}
+	return text[:head] + " " + filter + text[end:]
+}
+
+// conformance: semantics/level-filter-after-stage
+func TestLeadingFilterMergedPreservesDisjunction(t *testing.T) {
+	for _, filter := range []string{`a:="x" OR b:="y"`, `(a:="x" OR b:="y")`} {
+		got := leadingFilterMerged(`app:="api" | filter ` + filter + ` | unpack_json`)
+		if got != `app:="api" (a:="x" OR b:="y") | unpack_json` {
+			t.Fatal(got)
+		}
+	}
+	const joined = `app:="api" (a:="x" OR b:="y") | unpack_json`
+	for _, changed := range []string{
+		`app:="api" a:="x" OR b:="y" | unpack_json`,
+		`app:="api" (a:="x" OR b:="z") | unpack_json`,
+		`app:="api" (a:="x" OR b:="y") | unpack_logfmt`,
+	} {
+		if canonicalHoistedFilter(changed) == canonicalHoistedFilter(joined) {
+			t.Fatal("missed change", changed)
+		}
+	}
 }
 
 // topLevelPipe is the index of the first " | " at or after from outside quotes and parentheses.

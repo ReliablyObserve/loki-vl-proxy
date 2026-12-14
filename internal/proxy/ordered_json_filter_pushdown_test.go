@@ -21,6 +21,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/testutil/vlemu"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translator"
 )
@@ -326,7 +327,9 @@ func (f *fakeLogsQLFilter) quoted() string {
 		return s
 	}
 	start := f.pos
-	for f.pos < len(f.src) && f.src[f.pos] != ' ' && f.src[f.pos] != ')' && f.src[f.pos] != ':' {
+	// An unquoted word may end in the prefix operator, just as a quoted
+	// word can. Query normalization removes unnecessary quotes.
+	for f.pos < len(f.src) && f.src[f.pos] != ' ' && f.src[f.pos] != ')' && f.src[f.pos] != ':' && f.src[f.pos] != '*' {
 		f.pos++
 	}
 	return f.src[start:f.pos]
@@ -839,7 +842,7 @@ func (f *pushdownFakeVL) applyPipes(t testing.TB, query string, row pushdownRow)
 				values[m[2]] = "1"
 			}
 		case strings.HasPrefix(pipe, "replace_regexp ("):
-			m := regexp.MustCompile(`^replace_regexp \(("(?:[^"\\]|\\.)*"), ("(?:[^"\\]|\\.)*")\) at (\S+)$`).FindStringSubmatch(pipe)
+			m := fakeReplaceRegexpRE.FindStringSubmatch(pipe)
 			if m == nil {
 				t.Errorf("fake VL: unsupported replace_regexp pipe %q", pipe)
 				return nil, false
@@ -897,6 +900,7 @@ var (
 	fakeMarkFlagRE      = regexp.MustCompile(`^format if \(NOT (\S+):\*\) "1" as (\S+)$`)
 	fakeExtractRegexpRE = regexp.MustCompile("^extract_regexp `(.*)` from (\\S+)$")
 	fakeExtractWholeRE  = regexp.MustCompile(`^extract if \((\S+):\*\) "<([^>]+)>" from (\S+)$`)
+	fakeReplaceRegexpRE = regexp.MustCompile(`^replace_regexp \(("(?:[^"\\]|\\.)*"|` + "`[^`]*`" + `), ("(?:[^"\\]|\\.)*")\) at (\S+)$`)
 )
 
 func newPushdownFakeVL(t testing.TB, rows []pushdownRow, stored func(string) string) (*httptest.Server, *pushdownFakeVL) {
@@ -1729,6 +1733,31 @@ func TestLogfmtFilterPushdownAliasKeepsRawEvaluator(t *testing.T) {
 	}
 }
 
+// Guarding a query can remove word-prefix quotes and print replacement
+// regexps as raw strings. The fake must still evaluate the prefix and mark.
+// conformance: parser-error-and-label-collision, semantics/json-filter-pushdown-underscore-label
+func TestPushdownFakeGuardedPrefixAndJSONMark(t *testing.T) {
+	query := `app:="api" _msg:"service"* _msg:~"(?s).+" | replace_regexp ("^(\\s*)\\{", "${1}{\"__vlp\":1,") at _msg | unpack_json fields (__vlp) | filter __vlp:* | limit 1`
+	for _, text := range []string{query, logsql.GuardRegexpExact(query), logsql.GuardRegexpNewlines(query)} {
+		for _, tc := range []struct {
+			msg  string
+			keep bool
+		}{
+			{`{"service-version":"0.96.0"}`, true},
+			{"\n  {\"service-version\":\"0.96.0\"}", true},
+			{`{"xservice-version":"0.96.0"}`, false},
+			{`{"prefix_service-version":"0.96.0"}`, false},
+			{`service-version=0.96.0`, false},
+		} {
+			fake := &pushdownFakeVL{}
+			values, keep := fake.applyPipes(t, text, pushdownRow{stream: map[string]string{"app": "api"}, msg: tc.msg})
+			if keep != tc.keep || keep && values["__vlp"] != "1" {
+				t.Errorf("guarded fake query on %q kept=%v mark=%q, want kept=%v: %s", tc.msg, keep, values["__vlp"], tc.keep, text)
+			}
+		}
+	}
+}
+
 // The evaluator counter distinguishes stats-bucket answers from raw-row
 // evaluations on /metrics, and says why the raw evaluator answered: a probe
 // found a line the parsers read differently, or the pipeline is not one the
@@ -1956,7 +1985,9 @@ func TestOrderedJSONDetectedLevelFilterBeforeParserReadsStoredLevel(t *testing.T
 					if !fixture.chain {
 						// A stored level decides: one stats query over the stored
 						// fields, filtered by the stored-level pipes.
-						if len(fake.stats) != 1 || !strings.Contains(fake.stats[0], "copy detected_level as __dl_d, level as __dl_l | filter (__dl_d:* OR -__dl_l:* OR ") {
+						filter := translator.BuildStoredLevelCopyFilter("__dl_l", "__dl_d", []translator.DropCondition{condition})
+						wantPipe := guardedPushdownPipes(" | copy detected_level as __dl_d, level as __dl_l" + filter)
+						if filter == "" || len(fake.stats) != 1 || !strings.Contains(fake.stats[0], wantPipe) {
 							t.Fatalf("expected one stored-level stats query: %q", fake.stats)
 						}
 						// The parse-risk probe of the grouped level label reads the same base.
@@ -2350,13 +2381,22 @@ func referenceDerivedLevel(base map[string]string, row pushdownRow) {
 // holds the restriction's own pipe text, which no other read (a level restriction's `| filter (` among them) holds.
 func pushdownFullRawReads(p *Proxy, plan *orderedJSONMetricPlan, reads []fakeRawQuery) int {
 	r := p.parsedValueRestriction(p.labelTranslator, plan)
+	restriction := ""
+	if r != nil {
+		restriction = guardedPushdownPipes(r.pipe)
+	}
 	full := 0
 	for _, read := range reads {
-		if r == nil || !strings.Contains(read.query, r.pipe) {
+		if r == nil || !strings.Contains(read.query, restriction) {
 			full++
 		}
 	}
 	return full
+}
+
+// Match pipe fragments in the same canonical spelling as transport queries.
+func guardedPushdownPipes(pipes string) string {
+	return strings.TrimPrefix(logsql.GuardRegexpExact("*"+pipes), "*")
 }
 
 // pushdownKeepsRawEvaluator is true when the raw evaluator ran: a restricted read that answered alone, a full read, or

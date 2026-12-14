@@ -392,6 +392,9 @@ func fenceWants(query string) map[string]bool {
 	// A template that calls a function or reads ._line, read from the printed tree's templates.
 	want["template-functions"] = treeTemplateChanged(fenceVariablesResolved(query), expr)
 	want["two-parser-metric"] = metricOverBothParsers(expr)
+	// A regexp line filter the outbound regexp guard rewrites, a pattern line filter with two captures, a selector
+	// regexp on a reserved name of such a shape, read from the tree.
+	want["regexp-exact"] = exprHoldsInexactRegexp(expr)
 	// The dynamic unwrap identity is a plan attribute: the screen in front of the plan must let every query through
 	// whose plan holds it. The plan is built here from the tree of the query as written, not read from the memo the
 	// fence reads (which holds the plan of the keyword lower cased text).
@@ -481,6 +484,8 @@ var fenceSpellingBases = []string{
 	`sum by (a) (count_over_time({app="a"} | json | _TIME = "x" [5m]))`,
 	`{app="a"} | json | drop level="x" | keep _stream_id = "z"`,
 	`{app="a"} != ip("1.2.3.4") or ip("5.6.7.8")`,
+	`{app="a"} |~ "error\\b" or "x" != "y" !~ ".+timeout.+"`,
+	"sum(count_over_time({app=\"a\"} |~ `(GET|POST).+api.+` |> \"a <_>b <_>\" [5m]))",
 	"{A=\"0\"}\t|\tJSON \t|a!=# `\n0",
 	"{A=\"0\"}# \"\n|Json|\nA!=# \"\n0",
 	`{namespace="prod"} | label_format a=` + "`{{.b}}`" + ` | a="" |= "a" or ip("1.1.1.1")`,
@@ -880,6 +885,7 @@ func fenceFires(name, query string) bool {
 		"unwrap-conversion-blank":  func() string { return unwrapConversionBlankResponseKeyVersion(query) },
 		"extraction-list-windows":  func() string { return listedWindowsResponseKeyVersion(r, query) },
 		"count-stdvar-series":      func() string { return countVarianceResponseKeyVersion(query) },
+		"regexp-exact":             func() string { return regexpExactResponseKeyVersion(query) },
 		"marker-bytes-label-value": func() string { return markerBytesLabelValueResponseKeyVersion(query) },
 		"numeric-equality":         func() string { return numericEqualityResponseKeyVersion(query) },
 		"level-after-stage":        func() string { return levelAfterStageResponseKeyVersion(query) },

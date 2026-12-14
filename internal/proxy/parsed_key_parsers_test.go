@@ -133,7 +133,7 @@ func (b *parsedKeyBackend) serve(t *testing.T) *httptest.Server {
 			if fresh {
 				fmt.Fprintf(w, `{"_time":"%s"}`+"\n", time.Unix(ts, 0).UTC().Format(time.RFC3339Nano))
 			}
-		case strings.Contains(q, `=~".+"}`):
+		case hasNonemptyStreamMatcher(q):
 			fmt.Fprintf(w, `{"_time":"%s"}`+"\n", time.Unix(ts, 0).UTC().Format(time.RFC3339Nano))
 		case strings.HasSuffix(r.URL.Path, "/stats_query_range"):
 			fmt.Fprintf(w, `{"status":"success","data":{"resultType":"matrix","result":[{"metric":{"method":"GET"},"values":[[%d,"2"]]},{"metric":{"method":"POST"},"values":[[%d,"1"]]}]}}`, ts, ts)

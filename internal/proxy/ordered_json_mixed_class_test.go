@@ -839,7 +839,7 @@ func TestMixedClassFieldNamesCleanImpliesEnvelopeKeyGuards(t *testing.T) {
 // JSON key names were checked drops the key-text guards only and keeps the hazard, which its full JSON parse needs.
 // conformance: semantics/two-parsers-keep-one, quality/mixed-explicit-order-guard-cost
 func TestMixedJSONRowClassExplicitOrderDropsTheKeyTextAndHazardGuards(t *testing.T) {
-	hazard := logsql.NotExpr{Expr: jsonLokiRejectHazardFilter()}.String()
+	hazard := logsql.NotExpr{Expr: jsonLokiRejectHazardWithDot(`(?-s:.)`)}.String()
 	for _, label := range []string{"k", "user_id", "a_b_c"} {
 		full, ok1 := newMixedJSONRowClassFor(label, false)
 		explicit, ok2 := newMixedJSONRowClassFor(label, true)

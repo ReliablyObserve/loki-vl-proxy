@@ -3157,12 +3157,17 @@ func (e *queryTooLongError) Unwrap() error { return e.error }
 // line it matches passes (it ends in a backslash), so VictoriaLogs runs it on the lines holding a backslash only.
 var detectedLevelEscapedValue = detectedLevelJSONKey + `\s*"` + vlNotInRun(`"\\`) + `\\`
 
+// exactAnyRune includes newline and stays exact when VictoriaLogs prints a
+// regexp suffix. The assertion prevents RE2 from collapsing it into a dot.
+// Use it before measuring probes whose byte budget includes these predicates.
+const exactAnyRune = `(?:[^\n]|\n(?:\b|\B))`
+
 // detectedLevelKeysQuery is the probe of detectedLevelKeysRisk, with the two-keys
 // patterns behind detectedLevelTwiceGate or not.
 func detectedLevelKeysQuery(base string, gated bool) string {
 	const closed = `\}[\s\v\x{85}\p{Z}]*$`
 	braced := strconv.Quote(translator.BracedLineRegexp)
-	twice := func(key string) string { return key + `(?s:.*)` + key }
+	twice := func(key string) string { return `(?:\b|\B)` + key + exactAnyRune + "*" + key }
 	twoKeys := "((_msg:~" + braced + " _msg:~" + strconv.Quote(twice(detectedLevelJSONKey)) + ")" +
 		" or (-_msg:~" + braced + " _msg:~" + strconv.Quote(twice(detectedLevelLogfmtKey)) + "))"
 	if gated {

@@ -86,7 +86,7 @@ gap:
   area: 'internal/proxy/ordered_json_metric.go (logfmtParseRisk, logfmtParseRiskQueries, rememberedRisk, logfmtCandidatesState)'
   loki: '| logfmt splits at any byte up to a space and adds the pairs as labels; count_over_time counts the lines of each series (test/e2e-compat logfmt_risk_candidates_test.go)'
   proxy: 'every refresh sent the line-shape probe, a fixed 40-80 ms of VictoriaLogs expression simplification (0.08 s warm at 24h against Loki 0.03 s)'
-  planned_test: 'proxy TestLogfmtParseRiskCandidatesEdgeTable, TestLogfmtParseRiskCandidatesSkipTheProbe, TestLogfmtParseRiskCandidatesDifferential, TestLogfmtVolumeRefreshSkipsTheLineShapeProbe, BenchmarkLogfmtLogsVolume, FuzzLogfmtParseRiskCandidatesCoverTheProbe; e2e TestRangeMetricCompatibilityLogfmtVolumeRefresh'
+  planned_test: 'proxy TestLogfmtParseRiskCandidatesEdgeTable, TestLogfmtParseRiskCandidatesSkipTheProbe, TestLogfmtParseRiskCandidatesDifferential, TestLogfmtVolumeRefreshSkipsTheLineShapeProbe, TestJSONVolumeDetectedLevelStreamProbe, BenchmarkLogfmtLogsVolume, FuzzLogfmtParseRiskCandidatesCoverTheProbe; e2e TestRangeMetricCompatibilityLogfmtVolumeRefresh'
   clusters: []
   visual: none
   visual_reason: 'a latency change: every answer is the probe-alone answer, proven by the gated-or-ungated differential over random windows, lines and label sets; the refresh time is measured by the A/B refresh pass of the control logfmt volume shape'

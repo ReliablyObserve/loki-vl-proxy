@@ -1,0 +1,65 @@
+id: semantics/regexp-explicit-dotall-flag-dropped-on-slow-path
+title: A line filter regexp that sets (?s) before a literal ((?s)x., (?s) x .) drops a line Loki keeps where . must match a newline, because VictoriaLogs reprints it without the flag (open)
+pending: true
+proves:
+  - loki_api_v1_query_range
+consumer: explore
+why: |
+  With (?s), `.` in a Loki line filter matches a newline as well (RE2; the
+  Loki oracle, process: `|~ "(?s)x."` keeps "x\n"). VictoriaLogs takes the
+  literal prefix off such a regexp and prints the rest again. That print loses
+  the flag: it reads `(?s:.)` and VictoriaLogs replaces that with `.`. So the
+  rest is matched with `.` that matches no newline, and "x\n" is dropped. This
+  happens on every release, v1.56.0 included. The matcher of v1.49.0, v1.55.0
+  and v1.56.0 drops "x\n" for `(?s)x.`, `(?s) .` and `(?s) x .`. On v1.49.0 and
+  v1.54.0 the proxy drops "x\n" for `|~ "(?s)x."` and Loki keeps it
+  (TestRegexpExactMatchesLoki).
+
+  The typed regexp guard now preserves explicit dot-all semantics in its
+  newline branch on every supported release, including v1.56.0. The branch
+  for lines without a newline retains the existing matcher fast paths. This
+  normalization runs before cache identities are built; affected response
+  keys and reserved-field mapping namespaces fence pre-fix replies.
+
+  The pending regression proof uses the strict matrix case
+  regexp_explicit_dotall_keeps_newline and its existing
+  TestQuerySemanticsMatrix log comparison. The native Explore scene
+  explore-regexp-dotall-witness takes the `(?s)x.` query by case_id at 15m;
+  seed_regexp_exact_fixture mirrors its public newline witness rows into
+  tenant 0 without an env=production label. This isolates the flag's effect.
+  RX5 and RX6 of bench/ab/shapes.json's regexp-exact set and the native
+  Explore scene explore-regexp-dotall-count use the same literal-then-dot
+  form, `(?s)error.`, on the public api-gateway production generator at 1h,
+  6h, 12h, 18h, 24h and 48h. The witness establishes no large-window result
+  or cost: those rows need populated paired history and measured receipts.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: '{service_name="api-gateway"} |~ "(?s)x."'
+    start: 'now-15m'
+    end: 'now'
+    limit: '100'
+  headers:
+    X-Scope-OrgID: "0"
+compare:
+  mode: observed
+  fields: [status, lines]
+  expect: |
+    The lines Loki keeps, a line where . matches a newline included.
+gap:
+  status: open
+  impact: edge
+  effort: M
+  area: 'internal/logsql/regexp_exact.go (explicit dot-all newline branch), internal/proxy/regexp_exact_fence.go, internal/proxy/request_scope.go'
+  loki: '(?s) makes . match a newline'
+  proxy: 'explicit dot-all lowering matches the recorded oracle; strict live matrix and current runtime proofs remain required before closing this gap'
+  planned_test: 'TestRegexpExactMatchesLoki (Loki and VictoriaLogs v1.49.0/v1.54.0/v1.56.0, both guard profiles), TestMappedReservedRegexpNamespaceFencesScopedKeys, TestQuerySemanticsMatrix/regexp_explicit_dotall_keeps_newline'
+  clusters: []
+perf:
+  max_ratio: 2.0
+  target_ratio: 1.0
+  modes: [cold, warm, refresh]
+  locked: false
+  locked_since: null
+  effort_exception: null

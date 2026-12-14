@@ -37,6 +37,12 @@ type Capabilities struct {
 	// the stored level fields alone, as the proxy derives the label then.
 	// CapabilitiesFor leaves it false.
 	NoDetectedLevelBodyScan bool
+
+	// ExactRegexps is set by the proxy when the capability gate vl.regexp_re2_exact is off (a VictoriaLogs release
+	// before v1.56.0, or one not known): the lowering then writes each regexp filter in the form GuardRegexpExact
+	// gives it, which every release matches as RE2 does, so the text every key is built from is the text sent.
+	// CapabilitiesFor leaves it false, and no record of the capabilities prints it.
+	ExactRegexps bool `json:"-"`
 }
 
 // CapabilitiesFor returns the Capabilities for the given VictoriaLogs semver string (e.g. "v1.50.0" or "1.52.1"):

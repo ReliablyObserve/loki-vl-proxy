@@ -21,9 +21,11 @@ import (
 	"time"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/cache"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/lower"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/physical"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translator"
 )
 
 // newShadowProxy is a proxy with the lowering shadow on at the given sample.
@@ -86,6 +88,29 @@ func shadowTotal(counts map[string]int, result string) int {
 		}
 	}
 	return n
+}
+
+// conformance: semantics/regexp-line-filter-exact-below-vl-1-56, semantics/regexp-dot-matches-newline-on-fast-paths, semantics/regexp-explicit-dotall-flag-dropped-on-slow-path
+func TestLoweringShadow_RegexpModesMatchSentText(t *testing.T) {
+	queries := []string{`{app="a"} |~ "error\\b"`, `{app="a"} |~ ".+timeout.+"`, `{app="a"} |~ "(?s)x."`}
+	for _, version := range []string{"v1.49.0", "v1.56.0"} {
+		t.Run(version, func(t *testing.T) {
+			p := newShadowProxy(t, 1, "http://unused")
+			caps := logsql.CapabilitiesFor(version)
+			for _, q := range queries {
+				legacy, err := translator.TranslateLogQLWithCapabilities(q, p.labelTranslator.ToVL, nil, caps)
+				if err != nil {
+					t.Fatal(err)
+				}
+				p.shadowLowering(shadowInput{query: q, label: p.labelTranslator.ToVL, caps: caps, legacy: legacy})
+				p.loweringShadow.wg.Wait()
+			}
+			got := shadowCounts(t, p)
+			if got["match LogSelect"] != len(queries) || len(got) != 1 {
+				t.Fatalf("the shadow must compare the profile's sent text: %v", got)
+			}
+		})
+	}
 }
 
 // conformance: architecture-syntax-package-layering

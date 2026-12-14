@@ -116,6 +116,10 @@ func (p *Proxy) scopeFingerprint(ctx context.Context, orgID string) string {
 // read again; a proxy that learns no alias keeps its identities.
 const learnedAliasesPerTenantVersion = "learned-aliases-per-tenant-v1"
 
+// Old replies under a reserved-field alias can contain the stream matcher's incorrect newline answer.
+// Only configurations with such mappings change namespace; ordinary field mappings retain their identities.
+const mappedReservedRegexpVersion = "mapped-reserved-regexp-v1"
+
 // Called at startup/reload. Only a namespace digest is retained; credentials
 // never become cache-key text, nor an unkeyed digest input. Including all mappings also invalidates sibling
 // tenant caches on reload, without any unbounded per-tenant memo table.
@@ -123,6 +127,9 @@ func (p *Proxy) buildRoutingNamespace(routing requestRouting) string {
 	parts := p.routingNamespaceParts(routing)
 	if routing.translator != nil && routing.translator.style == LabelStyleUnderscores {
 		parts = append(parts, learnedAliasesPerTenantVersion)
+	}
+	if routing.translator != nil && routing.translator.reservedRegexpMappings {
+		parts = append(parts, mappedReservedRegexpVersion)
 	}
 	data, _ := json.Marshal(parts)
 	sum := sha256.Sum256(data)

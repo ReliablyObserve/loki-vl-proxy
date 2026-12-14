@@ -247,6 +247,23 @@ def seed_field_sample_fixture(st, end):
             pass
 
 
+def seed_regexp_exact_fixture(st, end):
+    """Mirror the short-window matrix witnesses; the generator supplies separate real-volume range evidence."""
+    app = "matrix-regexp-exact"
+    lines = ("error", "errors", "error!", "an error", "xerror", "error_x",
+             "xtimeoutx", "timeouttimeoutx", "xtimeout\nx", "timeouttimeout\nx", "x\n", "xy",
+             "z" * 9000, "z" * 8999 + "\n")
+    values = [[str((end - 240 + i) * 1_000_000_000 + 500_000_000), line] for i, line in enumerate(lines)]
+    # No production env label: the ordinary generator scenes and their controls do not read these witnesses.
+    payload = json.dumps({"streams": [{"stream": {"app": app, "service_name": app}, "values": values}]}).encode()
+    for url in (f"{st.loki}/loki/api/v1/push",
+                f"{st.vl}/insert/loki/api/v1/push?disable_message_parsing=1"):
+        request = urllib.request.Request(url, data=payload,
+                                         headers={"Content-Type": "application/json", "X-Scope-OrgID": "0"})
+        with urllib.request.urlopen(request, timeout=60):
+            pass
+
+
 def seed_packed_unpack_fixture(st, end):
     """Mirror lines a packing agent writes (a JSON object with a string `_entry`), next to ones `| unpack` leaves
     as they are, for the sums over an unpack. Every line is a JSON object, so no parser error is part of it."""
@@ -405,6 +422,7 @@ def up(a):
         seed_bare_json_metric_fixture(st, end)
         seed_extraction_list_fixture(st, end)
         seed_field_sample_fixture(st, end)
+        seed_regexp_exact_fixture(st, end)
         seed_packed_unpack_fixture(st, end)
         ab.log(f"seeding Loki + VictoriaLogs: last {a.loki_hours}h")
         timed("seed_loki", st.seed, end - loki_start, end)

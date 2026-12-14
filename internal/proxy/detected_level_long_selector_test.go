@@ -49,7 +49,7 @@ func TestLongSelectorKeepsEveryRequestWithinTheQueryLimit(t *testing.T) {
 	longest, keys := 0, 0
 	for _, q := range append(append(append([]string(nil), fake.stats...), fake.guards...), fake.presenceCalls...) {
 		longest = max(longest, len(q))
-		if strings.Contains(q, "(?s:.*)") && !strings.Contains(q, "unpack_json") { // the keys probe, not the unpack probe
+		if strings.Contains(q, twiceKeysGap) && !strings.Contains(q, "unpack_json") { // the keys probe, not the unpack probe
 			keys++
 			if strings.Contains(q, "seq(") {
 				t.Errorf("the keys probe of a long selector kept its gate (%d bytes)", len(q))

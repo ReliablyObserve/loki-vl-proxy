@@ -169,7 +169,15 @@ func PlanLogText(p *queryplan.Plan, prof Profile) (string, error) {
 	if keepsSpelling(sel, prof) {
 		return "", &NotLoweredError{Construct: escapedSpellingConstruct}
 	}
-	return logSelectText(sel, prof)
+	text, err := logSelectText(sel, prof)
+	if err == nil {
+		if prof.Caps.ExactRegexps {
+			text = logsql.GuardRegexpExact(text)
+		} else {
+			text = logsql.GuardRegexpNewlines(text)
+		}
+	}
+	return text, err
 }
 
 // logSelectQuery is the typed query logSelect prints: a range aggregation appends its stats pipe to it. The bool says

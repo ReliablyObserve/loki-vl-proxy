@@ -13,6 +13,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   their logfmt or JSON string values include `0`. The proxy used to read bare zero as a duration,
   which also made a sample containing zero and other integers appear as a string. Values with units
   such as `0s` remain durations. The first request after upgrade refreshes the cached field types.
+- Regexp correction walks typed physical operators without allocating reflection metadata for unchanged
+  operator trees. Binary lowering checks compare the complete guarded output and allocation cost of both
+  production translation paths for the same backend profile.
+- On VictoriaLogs before v1.56.0, a regexp line filter keeps the lines Loki keeps. Before, VictoriaLogs' regexp
+  matcher read some shapes unlike RE2: `|~ "error\\b"` kept `errors` and dropped `error`, `|~ "x^"` kept lines, `|~ ".+timeout.+"` missed
+  `timeouttimeoutx`, and on v1.49 `|~ "(GET|POST).+api.+"` kept `PUTapiapix`. The proxy now sends such a regexp to
+  these releases in an exact form, behind the new Safety gate `vl.regexp_re2_exact`. The gate is off for a release
+  before v1.56.0 or an unknown one, and the lowest release of the window decides. A metric over such a filter that
+  answered 500 now answers like Loki, for example
+  `sum without () (count_over_time({app="a", value="a\\b"} !~ "a\\b"[5m])) + on() vector(0)`. The plan writes
+  the exact form, so the cached VictoriaLogs answers (stats buckets and the like) of the old text are not read for
+  it, and the Loki-facing answers cached before (query, query_range, detected fields and labels, patterns) are not
+  served again (semantics/regexp-line-filter-exact-below-vl-1-56, vl-regexp-re2-exact).
+- Regexp line filters preserve newline and explicit dot-all semantics on every supported VictoriaLogs release.
+  The typed predicate keeps the existing fast matcher for ordinary lines and uses an exact branch for lines
+  containing a newline. A configured cold backend with no observed release requires the conservative exact
+  profile before translation and cache lookup. Affected response keys, reserved-field aliases and active delete
+  tombstones fence cached answers computed with earlier matching semantics.
+- Log-window cache compression bounds its encoder histories and concurrency instead of reserving a large
+  history for every CPU. Existing disk and peer fragments remain readable, and new fragments keep their exact
+  decoded contents.
 
 ## [2.467.0] - 2026-12-13
 
