@@ -71,6 +71,35 @@ func TestGateSetByRelease(t *testing.T) {
 	}
 }
 
+// The regexp matcher reads every regexp as RE2 does from v1.56.0 (VictoriaMetrics#11941, #11987); every older
+// release and an unknown one keeps the outbound regexp guard, and the lowest release of a window decides.
+//
+// conformance: vl-regexp-re2-exact
+func TestRegexpRE2ExactFromV156(t *testing.T) {
+	for rel, want := range map[string]bool{
+		"": false, "v1.49.0": false, "v1.54.0": false, "v1.55.0": false, "v1.55.9-enterprise": false,
+		"v1.56.0": true, "v1.56.0-enterprise": true, "v1.57.1": true,
+	} {
+		s := ForRelease(ParseRelease(rel))
+		if got := s.On(RegexpRE2Exact); got != want {
+			t.Errorf("%q: vl.regexp_re2_exact %v, want %v", rel, got, want)
+		}
+		if s.Decided(RegexpRE2Exact) != (rel != "") {
+			t.Errorf("%q: decided %v", rel, s.Decided(RegexpRE2Exact))
+		}
+	}
+	l := New(Options{})
+	l.Observe("a", ParseRelease("v1.56.0"))
+	if !l.Backend().On(RegexpRE2Exact) {
+		t.Fatal("v1.56.0 alone: guard on")
+	}
+	digest := l.Backend().Digest()
+	l.Observe("b", ParseRelease("v1.55.0"))
+	if s := l.Backend(); s.On(RegexpRE2Exact) || s.Digest() == digest {
+		t.Errorf("a v1.55.0 peer in the window: gate %v, digest unchanged %v", s.On(RegexpRE2Exact), s.Digest() == digest)
+	}
+}
+
 func TestGateInByLineAndFlavour(t *testing.T) {
 	lts := Gate{From: [3]int{1, 53, 0}, Lines: map[[2]int]Patch{{1, 52}: {Patch: 1}}}
 	for rel, want := range map[string]bool{"v1.52.0": false, "v1.52.1": true, "v1.52.2": true, "v1.51.9": false, "v1.53.0": true, "": false, "v1.52.1-enterprise": true} {

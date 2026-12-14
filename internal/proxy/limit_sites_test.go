@@ -52,6 +52,11 @@ var statusName = regexp.MustCompile(`(?i)status|code`)
 // limitInternalCapacities are constants a comparison may use without a registry entry, each with the reason it never
 // changes a client answer (memo sizes, log gates, probe depths, batch sizes). Review every addition.
 var limitInternalCapacities = map[string]string{
+	// A full level-chain memo or an oversized entry only triggers another parse.
+	// The guarded query and the answer are identical on a miss.
+	"maxLevelChainLocations":      "number of cached level-chain locations",
+	"maxLevelChainLocationBytes":  "length of each cached query or phase",
+	"maxLevelChainEntryBytes":     "aggregate bytes retained by one level-chain memo entry",
 	"AnswerSettledDeleteQuietMax": "the upper bound of a start-up flag value (-cache-answer-settled-delete-quiet-period): checked once at start, never against a request",
 	"answerSettledEpochMemoMax":   "the size of a per-tenant memo of delete epochs; past it, tenants without a delete are dropped and read again; no client answer depends on it",
 	"deleteTombstoneGenMemoMax":   "the size of the per-tenant memo of delete generations (delete_tombstones.go); past it, tenants with no delete known are dropped and read again from the cache; no client answer depends on it",

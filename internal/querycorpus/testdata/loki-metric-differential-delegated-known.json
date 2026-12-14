@@ -237,13 +237,6 @@
     "delegation": "RangeAgg LogSelect unpack parser order",
     "q": "count_over_time({app=\"x\"} | unpack | json [5m])"
   },
-  "q-14fc83bfb082": {
-    "classes": {
-      "answers status 500 where Loki answers 200": "the proxy answers 500 where Loki answers"
-    },
-    "delegation": "BinOp operand VectorAgg without empty",
-    "q": "sum without () (count_over_time({app=\"a\", value=\"a\\\\b\"} !~ \"a\\\\b\"[5m])) + on() vector(0)"
-  },
   "q-163e57417619": {
     "classes": {
       "answers status 200 where Loki answers 400": "Loki fails the query on a pipeline error series; the proxy answers 200"

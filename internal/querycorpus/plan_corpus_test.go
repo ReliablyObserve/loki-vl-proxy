@@ -103,20 +103,7 @@ func planProfiles() []planProfile {
 func handlerText(q string) string { return proxy.RewriteQuantilePhiGT1(proxy.RequestQueryText(q)) }
 
 func (p planProfile) translate(q string) (string, bool) {
-	q = logql.CanonicalizeLogRanges(q)
-	expr, err := logql.Parse(q)
-	if err != nil {
-		return "", false
-	}
-	var out string
-	if p.keepLine {
-		if _, isLog := expr.(*logql.LogQuery); !isLog {
-			return "", false
-		}
-		out, err = translator.TranslateLogQueryKeepingLine(q, p.labelFn, p.stream, p.caps)
-	} else {
-		out, err = translator.TranslateLogQLWithCapabilities(q, p.labelFn, p.stream, p.caps)
-	}
+	out, err := p.translateOutcome(q)
 	return out, err == nil
 }
 

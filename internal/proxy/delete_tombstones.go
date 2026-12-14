@@ -421,9 +421,13 @@ func (d *deleteTombstones) scope(tenant vlTenant) string {
 	}
 	gen := d.gen[tenant].gen
 	ids := make([]string, 0, len(d.byTenant[tenant]))
+	regexpScope := false
 	for id, t := range d.byTenant[tenant] {
 		if t.Expires > now {
 			ids = append(ids, id)
+			// A persisted task keeps its ID across builds. Its guarded filter can nevertheless change
+			// which rows a plain query excludes, so the task must also fence pre-fix cached answers.
+			regexpScope = regexpScope || logsql.GuardRegexpExact(t.Filter) != t.Filter
 		}
 	}
 	// A task id that is not VictoriaLogs' nanosecond stamp carries no generation; its tombstone still moves the
@@ -443,6 +447,9 @@ func (d *deleteTombstones) scope(tenant vlTenant) string {
 		}
 		b.WriteByte(':')
 		b.WriteString(hex.EncodeToString(h.Sum(nil)[:8]))
+	}
+	if regexpScope {
+		b.WriteString(":regexp-re2-exact-v2")
 	}
 	s = b.String()
 	d.scopes[tenant] = s

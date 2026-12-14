@@ -11,9 +11,11 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/cache"
@@ -193,17 +195,143 @@ func withLevelSharedUnpack(ctx context.Context, shared *translate.SharedUnpack) 
 	return context.WithValue(ctx, levelSharedUnpackKey{}, shared)
 }
 
-// levelChains returns the full chain of a request and the unpack it shares
-// with its plan, if any: the chain that holds the plan's labels when the query
-// carries it, otherwise the plain full chain.
-func levelChains(ctx context.Context, query string) (chain string, shared *translate.SharedUnpack) {
-	if shared, _ = ctx.Value(levelSharedUnpackKey{}).(*translate.SharedUnpack); shared != nil {
-		chain = strings.TrimSuffix(translate.BuildDetectedLevelChainShared(translate.DetectedLevelFieldNames, translate.DetectedLevelChainGrouping, nil, shared), levelChainDelete)
-		if strings.Contains(query, chain) {
-			return chain, shared
+type levelChainPattern struct {
+	sequence *logsql.PipeSequence
+	shared   *translate.SharedUnpack
+}
+
+// The syntax package compiles every trusted rendering of the generated chain.
+// A long prefix also selects the whole-query compact regexp form.
+func parsedLevelChain(chain string, shared *translate.SharedUnpack) levelChainPattern {
+	core := strings.TrimSuffix(chain, levelChainDelete)
+	short := "* " + core
+	long := `guard_padding:="` + strings.Repeat("x", 8193) + `" ~".+x.+" ` + core
+	sequence, _ := logsql.CompilePipeSequence(core, logsql.GuardRegexpExact(short), logsql.GuardRegexpNewlines(short), logsql.GuardRegexpExact(long))
+	return levelChainPattern{sequence: sequence, shared: shared}
+}
+
+var plainLevelChainPattern = sync.OnceValue(func() levelChainPattern { return parsedLevelChain(fullLevelChain(), nil) })
+
+type levelChainLocation struct {
+	base, rest string
+	prefix     string
+	shared     *translate.SharedUnpack
+	phaseAfter int
+	phaseText  string
+	canonical  bool
+}
+
+// This memo stores only a pure parsing result, never backend data or an AST.
+// Its bound includes rejected lookalikes. Each key and entry together retain at
+// most 64 KiB of string payload, at most 8 MiB over the 128-entry memo.
+const maxLevelChainLocations, maxLevelChainLocationBytes = 128, 16 << 10
+const maxLevelChainEntryBytes = 4 * maxLevelChainLocationBytes
+
+type levelChainMemoKey struct{ query, sharedChain string }
+
+type levelChainMemoEntry struct {
+	base, prefix, rest, phaseText string
+	phaseAfter                    int
+	canonical, found, usesShared  bool
+}
+
+type levelChainLocationMemo struct {
+	entries sync.Map
+	count   atomic.Uint32
+}
+
+var levelChainLocations levelChainLocationMemo
+
+func locateLevelChain(ctx context.Context, text string) (levelChainLocation, bool) {
+	return levelChainLocations.locate(ctx, text)
+}
+
+func (memo *levelChainLocationMemo) locate(ctx context.Context, text string) (levelChainLocation, bool) {
+	if !strings.Contains(text, "__dl_s") {
+		return levelChainLocation{}, false
+	}
+	shared, _ := ctx.Value(levelSharedUnpackKey{}).(*translate.SharedUnpack)
+	key := levelChainMemoKey{query: text}
+	if shared != nil {
+		// The complete generated chain fingerprints the context's labels and
+		// condition without retaining its pointer or mutable key slice.
+		key.sharedChain = translate.BuildDetectedLevelChainShared(translate.DetectedLevelFieldNames, translate.DetectedLevelChainGrouping, nil, shared)
+	}
+	cacheable := len(text) <= maxLevelChainLocationBytes && len(key.sharedChain) <= maxLevelChainLocationBytes
+	if cacheable {
+		if v, ok := memo.entries.Load(key); ok {
+			e := v.(levelChainMemoEntry)
+			loc := levelChainLocation{base: e.base, prefix: e.prefix, rest: e.rest, phaseAfter: e.phaseAfter, phaseText: e.phaseText, canonical: e.canonical}
+			if e.usesShared {
+				loc.shared = shared // only the current request's context, never stored
+			}
+			return loc, e.found
 		}
 	}
-	return strings.TrimSuffix(fullLevelChain(), levelChainDelete), nil
+	loc, found := computeLevelChainLocation(ctx, text)
+	bytes := len(text) + len(key.sharedChain) + len(loc.base) + len(loc.prefix) + len(loc.rest) + len(loc.phaseText)
+	cacheable = cacheable && len(loc.phaseText) <= maxLevelChainLocationBytes && bytes <= maxLevelChainEntryBytes
+	if cacheable {
+		if n := memo.count.Add(1); n <= maxLevelChainLocations {
+			e := levelChainMemoEntry{base: loc.base, prefix: loc.prefix, rest: loc.rest, phaseText: loc.phaseText, phaseAfter: loc.phaseAfter, canonical: loc.canonical, found: found, usesShared: loc.shared != nil}
+			if _, loaded := memo.entries.LoadOrStore(key, e); loaded {
+				memo.count.Add(^uint32(0))
+			}
+		} else {
+			memo.count.Add(^uint32(0))
+		}
+	}
+	return loc, found
+}
+
+// locateLevelChain recognizes exactly one complete top-level generated pipe
+// sequence. Pipe values inside a literal or nested query are never candidates.
+func computeLevelChainLocation(ctx context.Context, text string) (levelChainLocation, bool) {
+	if !strings.Contains(text, "__dl_s") {
+		return levelChainLocation{}, false
+	}
+	refs := []levelChainPattern{plainLevelChainPattern()}
+	if shared, _ := ctx.Value(levelSharedUnpackKey{}).(*translate.SharedUnpack); shared != nil {
+		chain := translate.BuildDetectedLevelChainShared(translate.DetectedLevelFieldNames, translate.DetectedLevelChainGrouping, nil, shared)
+		refs = append([]levelChainPattern{parsedLevelChain(chain, shared)}, refs...)
+	}
+	sequences := make([]*logsql.PipeSequence, len(refs))
+	for i, ref := range refs {
+		sequences[i] = ref.sequence
+	}
+	loc, ok := logsql.LocatePipeSequence(text, sequences, isLevelChainDelete)
+	if !ok {
+		return levelChainLocation{}, false
+	}
+	result := levelChainLocation{base: loc.Base, prefix: loc.Prefix, rest: loc.Rest, shared: refs[loc.Sequence].shared, phaseAfter: loc.BoundaryAfter, canonical: loc.Canonical}
+	if loc.Canonical {
+		result.phaseText = loc.BoundaryText
+	}
+	return result, true
+}
+
+func isLevelChainDelete(pipe logsql.Pipe) bool {
+	d, ok := pipe.(logsql.PipeDelete)
+	return ok && slices.Equal(d.Labels, []string{"__dl", "__dl_*", "__j_*", "__l_*"})
+}
+
+// phaseBoundary is the same verified chain boundary, including its optional
+// scratch-field delete. No pipe of a caller-owned or cached tree is modified.
+func (loc levelChainLocation) phaseBoundary(original string) (string, int) {
+	if loc.canonical {
+		return loc.phaseText, loc.phaseAfter
+	}
+	return original, loc.phaseAfter
+}
+
+func (loc levelChainLocation) splice(witness, pruned, rest string) (string, bool) {
+	if loc.canonical {
+		if witness != "" {
+			return loc.base + " " + witness + " " + pruned + rest, true
+		}
+		return loc.base + " " + pruned + rest, true
+	}
+	return loc.prefix + witness + " " + pruned + rest, true
 }
 
 // levelChainDelete ends the chain; the native route drops it from its query,
@@ -239,16 +367,18 @@ func (p *Proxy) pruneLevelChain(ctx context.Context, path string, params url.Val
 		return done.out, done.witness // pruned before the caller took its stats slot
 	}
 	query := params.Get("query")
-	chain, shared := levelChains(ctx, query)
 	// One chain only: its base is the probe's, and a second chain (a query of
 	// several segments) may sit on a different one. The read of the streams
 	// without a level label (levelLessRead) is narrowed on the instant stats
 	// route too, and its witness rides every stats pipe, as it does on the read
 	// that picks min's or max's text (extremePickRead).
-	at := strings.Index(query, chain)
 	levelLess := levelLessRead(ctx)
 	statsPath := path == "/select/logsql/stats_query_range" || levelLess && path == "/select/logsql/stats_query"
-	if !statsPath || at < 0 || strings.Count(query, chain) != 1 {
+	if !statsPath {
+		return params, nil
+	}
+	loc, found := locateLevelChain(ctx, query)
+	if !found {
 		return params, nil
 	}
 	from, okFrom := parseFlexibleUnixNanos(params.Get("start"))
@@ -256,16 +386,16 @@ func (p *Proxy) pruneLevelChain(ctx context.Context, path string, params url.Val
 	if !okFrom || !okTo {
 		return params, nil
 	}
-	base := translate.DetectedLevelProbeBase(strings.TrimSpace(query[:at]))
+	base := translate.DetectedLevelProbeBase(loc.base)
 	mask := p.detectedLevelMaskAhead(ctx, base, time.Unix(0, from), time.Unix(0, to))
 	if mask == "" {
 		return params, nil
 	}
-	pruned := translate.BuildDetectedLevelChainShared(translate.DetectedLevelFieldNames, translate.DetectedLevelChainGrouping, levelPresenceFromMask(mask), shared)
+	pruned := translate.BuildDetectedLevelChainShared(translate.DetectedLevelFieldNames, translate.DetectedLevelChainGrouping, levelPresenceFromMask(mask), loc.shared)
 	pruned = strings.TrimSuffix(pruned, levelChainDelete)
 	// The witness precedes the chain, whose last pipe overwrites the stored
 	// detected_level field: the rows are as the probe read them.
-	rest := query[at+len(chain):]
+	rest := loc.rest
 	rest, deleted := strings.CutPrefix(rest, levelChainDelete)
 	witness := levelWitnessPipes(mask)
 	if witness != "" {
@@ -281,8 +411,12 @@ func (p *Proxy) pruneLevelChain(ctx context.Context, path string, params url.Val
 	if deleted {
 		pruned += levelChainDelete
 	}
+	text, ok := loc.splice(witness, pruned, rest)
+	if !ok {
+		return params, nil
+	}
 	out := cloneURLValues(params)
-	out.Set("query", query[:at]+witness+" "+pruned+rest)
+	out.Set("query", text)
 	if witness == "" {
 		return out, nil
 	}
@@ -312,6 +446,10 @@ func (p *Proxy) pruneBeforeSlot(ctx context.Context, params url.Values) context.
 	if p.statsQueryRangeSem == nil || unwrapCheckFrom(ctx) != nil {
 		return ctx
 	}
+	// Appended stats can select the compact regexp form after translation.
+	// Match vlPostHTTP's normalization before computing the witness and taking
+	// the stats slot; the guard clones changed parameters without mutating callers.
+	params = guardOutboundQuery(params, p.exactRegexps())
 	out, witness := p.pruneLevelChain(ctx, path, params)
 	// Kept even when nothing was narrowed (no chain, or a probe that failed):
 	// vlPostHTTP must not probe again.

@@ -141301,6 +141301,9 @@
       "warm_p50": 0.005
     }
   ],
+  "semantics/regexp-dot-matches-newline-on-fast-paths": [],
+  "semantics/regexp-explicit-dotall-flag-dropped-on-slow-path": [],
+  "semantics/regexp-line-filter-exact-below-vl-1-56": [],
   "semantics/series-level-aggregation-bounded-memory": [
     {
       "baseline": "release",

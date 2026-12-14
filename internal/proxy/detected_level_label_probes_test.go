@@ -10,7 +10,8 @@ import (
 func countPartialParseProbes(guards []string) int {
 	n := 0
 	for _, g := range guards {
-		if strings.Contains(g, "unpack_json fields (level) keep_original_fields | filter (level:=") {
+		if strings.Contains(g, "unpack_json fields (level) keep_original_fields | filter level:=\"\" ") ||
+			strings.Contains(g, "unpack_json fields (level) keep_original_fields | filter (level:=\"\" ") {
 			n++
 		}
 	}

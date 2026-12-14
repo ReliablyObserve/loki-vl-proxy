@@ -1,0 +1,44 @@
+id: vl-regexp-re2-exact
+kind: version_gated_capability
+since: v1.56
+
+description: |
+  Before v1.56.0 the regexp matcher of VictoriaLogs (VictoriaMetrics
+  lib/regexutil, VictoriaMetrics#11941 and #11987) takes a fast path that reads
+  three shapes of an unanchored regexp unlike RE2, the engine of Loki's line
+  filters: a case-sensitive literal followed by ^, \A, \b or \B (`error\b`,
+  `x^`: the rest is matched without the character before it); `.+L.+`, alone or
+  after a literal (`.+timeout.+`: only the first L is tried, so rows are
+  missed); and, on the v1.49 line, short value lists in front of `.+L.+`
+  (`(GET|POST).+api.+`: dropped, so rows are kept wrongly). A stream filter's
+  regexp has the same shapes. Measured with the matcher of v1.49.0, v1.55.0 and
+  v1.56.0 against Go's regexp on 712,260 generated regexps: 39,811 differ on
+  v1.49.0, 39,622 on v1.55.0, none on v1.56.0. The anchored label regexps the
+  proxy writes (`^(?s:...)$`, `^(?-s:...)$`) never take these paths.
+proxy_usage: |
+  The gate vl.regexp_re2_exact is a Safety gate (internal/capability): off, so
+  guarded, for a release before v1.56.0, an unknown release and an unknown
+  flavour; it has no probe and follows the lowest release in the window. Off,
+  the plan writes each regexp filter of such a shape in a form every release
+  matches as RE2 does (logsql.Capabilities.ExactRegexps: the lowering, and the
+  string translator's text read back through lower.GuardRegexps); the outbound
+  guard (internal/proxy guardOutboundQuery, the hot backend's GET and POST and
+  the live tail) runs logsql.GuardRegexpExact as the backstop. The forms:
+  `.*(?:error\b)`; `(~".+timeout.+" OR ~"^timeout" ~".+timeout.")`;
+  `(GET|POST).+api.`; `(?m:^)(?:...)` in a stream filter. Every rewrite keeps
+  the rows RE2 keeps for the original, so a release with the fix answers the
+  same. The keys built from the LogsQL text (stats extents, VictoriaLogs
+  answers, verdicts) are built from the text sent, so a replica that sends the
+  inexact text shares none of them; the Loki-facing keys of an affected query
+  carry the fence @regexp-re2-exact-v1:, so an answer cached by an earlier build
+  is not served.
+fallback: |
+  On v1.56.0 and later the regexp is written and sent as the client wrote it.
+  The cold tier, whose engine release the proxy does not observe, gets the
+  translation's text: exact while the hot gate is off, as written otherwise.
+proves:
+  - internal/capability TestRegexpRE2ExactFromV156 (unknown, v1.49.0, v1.55.0 guarded; v1.56.0 not; the lowest release of the window decides and changes the digest)
+  - internal/logsql TestExactRegexpShapes, TestGuardRegexpExact, TestExactRegexpClosesAnOpenQuote, FuzzExactRegexp (the parse screen turns away only patterns the full reading leaves), FuzzGuardRegexpExact (the text screen turns away only texts the guard leaves)
+  - internal/proxy TestRegexpGuardOnTheServedPath (v1.49.0, v1.55.0, unknown, v1.56.0), TestRegexpExactEntriesNotSharedAcrossSentForms (no stats bucket of the inexact text is read for the exact one), TestRegexpExactKeyBuildersReadTheFence, TestRegexpExactResponseKeyFence
+  - internal/querycorpus TestRegexpGuardOverTheCorpus (the lowering under the gate and the translator text read back equal the guarded texts)
+  - internal/querycorpus TestRegexpExactMatchesLoki (recorded Loki and VictoriaLogs v1.49.0 and v1.54.0)

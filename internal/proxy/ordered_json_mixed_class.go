@@ -121,7 +121,9 @@ func newMixedJSONRowClassGuards(label string, guards mixedClassGuards) (*mixedJS
 	// Unicode classes. Escapes are allowed only in packed source values; the
 	// ORIGINAL message and stream values have stricter separate predicates.
 	const valueRun = `[ !#-\[\]-~]*`
-	const packedPair = `"[A-Za-z_][A-Za-z0-9_]{0,127}":"(?:[ !#-\[\]-~]|\\.)*"`
+	// pack_json escapes newlines. Keep the escape character on a single
+	// physical line so the outbound guard never expands this bounded query.
+	const packedPair = `"[A-Za-z_][A-Za-z0-9_]{0,127}":"(?:[ !#-\[\]-~]|\\(?-s:.))*"`
 	const streamPair = `[A-Za-z_][A-Za-z0-9_]{0,127}="` + valueRun + `"`
 	// The physical-key grammar is bounded above, but valid ASCII alone is
 	// not an identity proof under LabelStyleUnderscores: double underscores
@@ -184,7 +186,9 @@ func newMixedJSONRowClassGuards(label string, guards mixedClassGuards) (*mixedJS
 		// and the target itself must be a quoted string (the guard after the
 		// message length). The recorded Loki answers for those rows are
 		// TestOrderedMixedStatsExplicitHazardRowsMatchRecordedLoki.
-		safe = append(safe, logsql.NotExpr{Expr: jsonLokiRejectHazardFilter()})
+		// This class already excludes backslashes and non-printable bytes.
+		// Keep the escape check single-line so it stays within the measured budget.
+		safe = append(safe, logsql.NotExpr{Expr: jsonLokiRejectHazardWithDot(`(?-s:.)`)})
 	}
 	if keyText {
 		parts := strings.Split(label, "_")

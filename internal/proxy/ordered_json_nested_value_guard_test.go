@@ -746,7 +746,12 @@ func TestNestedValueGuardSplitRowsMerge(t *testing.T) {
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if len(queries) == 0 || !strings.Contains(queries[len(queries)-1], g.texts().splitRows) {
+	// The transport normalizes regexps in these row pipes before sending them.
+	want := logsql.GuardRegexpExact(`{app="a"}` + g.texts().splitRows)
+	if !strings.Contains(want, " | filter (error_name:*") || !strings.Contains(want, "`__vlns_error.name`:=\"ErrX\"") {
+		t.Fatalf("expected row pipes lost their stored-label and parsed-value restrictions: %s", want)
+	}
+	if len(queries) == 0 || !strings.HasPrefix(queries[len(queries)-1], want) {
 		t.Fatalf("the raw rows were not read with the split's row pipes: %v", queries)
 	}
 }

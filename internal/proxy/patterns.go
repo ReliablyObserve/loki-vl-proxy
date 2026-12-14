@@ -1293,7 +1293,7 @@ func (p *Proxy) patternsAutodetectCacheKey(orgID, authFP, query, start, end, ste
 		params.Set("step", trimmed)
 	}
 	// Pattern levels are derived detected_level values.
-	key := p.patternsKeyPrefix() + orgID + ":" + params.Encode() + ":" + p.detectedLevelCacheKey() + ":" + p.patternGateKey()
+	key := p.patternsKeyPrefix() + orgID + ":" + params.Encode() + ":" + p.detectedLevelCacheKey() + ":" + p.patternGateKey() + regexpExactResponseKeyVersion(query)
 	if authFP != "" {
 		key += ":auth:" + authFP
 	}

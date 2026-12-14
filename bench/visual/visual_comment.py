@@ -469,7 +469,8 @@ def image(a, name, meta):
 def header(icon, text, a, meta, plan=None):
     sha = lambda k: re.sub(r"[^0-9a-f]", "", str(meta.get(k, "")))[:10]  # noqa: E731
     lines = [MARKER, f"### {icon} Visual smoke: {text}", ""]
-    lines.append(f"Base `{sha('base')}` vs PR `{sha('head')}`, Grafana through the proxy builds and Loki on one fresh stack"
+    stack = "the existing stack with retained data" if meta.get("stack_reused") else "one fresh stack"
+    lines.append(f"Base `{sha('base')}` vs PR `{sha('head')}`, Grafana through the proxy builds and Loki on {stack}"
                  + (f"; [run]({a.run_url})" if a.run_url else "") + ".")
     if meta.get("recaptured"):
         lines.append("Loaded again, once and more patiently, after a first-pass difference or an unsettled page: "

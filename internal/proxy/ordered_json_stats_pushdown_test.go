@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translator"
 )
 
@@ -79,16 +80,65 @@ var jsonVolumeGuardFake = &pushdownFakeVL{jsonUnpack: func(msg string) map[strin
 // renders for a Loki level=/!= label filter.
 var fakeVLLevelFilterRE = regexp.MustCompile(`\| filter (-?)level:="([^"]*)"`)
 
+// The regexp guard can omit parentheses around the top-level disjunction.
+func isStoredLevelFilterPipe(pipe string) bool {
+	return strings.HasPrefix(pipe, "filter (__dl_d:* OR -__dl_l:* OR ") ||
+		strings.HasPrefix(pipe, "filter __dl_d:* OR -__dl_l:* OR ")
+}
+
 // fakeStoredLevelFilters applies the filter pipes on the copies of the stored
 // level fields (translator.BuildStoredLevelCopyFilter) to a stream level.
 func fakeStoredLevelFilters(t testing.TB, query, level string) bool {
 	values := map[string]string{"__dl_l": level}
 	for _, pipe := range splitLogsQLPipes(query) {
-		if strings.HasPrefix(pipe, "filter (__dl_d:*") && !fakeLogsQLMatch(t, strings.TrimPrefix(pipe, "filter "), values) {
+		if isStoredLevelFilterPipe(pipe) && !fakeLogsQLMatch(t, strings.TrimPrefix(pipe, "filter "), values) {
 			return false
 		}
 	}
 	return true
+}
+
+// jsonVolumeDetectedLevelStreamProbe identifies the stored detected_level probe
+// independently of whether a stream filter prints with the optional _stream prefix.
+func jsonVolumeDetectedLevelStreamProbe(t testing.TB, query string) bool {
+	t.Helper()
+	q, err := logsql.Parse(query)
+	if err != nil {
+		t.Fatalf("parse volume guard probe: %v", err)
+	}
+	for _, pipe := range q.Pipes {
+		if filter, ok := pipe.(logsql.PipeFilter); ok {
+			if stream, ok := filter.Expr.(logsql.StreamFilter); ok && len(stream.Matchers) == 1 {
+				m := stream.Matchers[0]
+				if m.Name == "detected_level" && m.Op == "=~" {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+// conformance: quality/logfmt-parse-risk-candidates
+func TestJSONVolumeDetectedLevelStreamProbe(t *testing.T) {
+	for _, tc := range []struct {
+		name, query string
+		want        bool
+	}{
+		{"prefixed", `app:="api" | filter _stream:{detected_level=~".+"} | limit 1`, true},
+		{"bare", `app:="api" | filter {detected_level=~".+"} | limit 1`, true},
+		{"guarded", `app:="api" | filter {detected_level=~"(?-s:(?:\\b|\\B)(?:.|\\n(?:\\b|\\B))+)"} | limit 1`, true},
+		{"line_shape", `app:="api" | filter -level:* _msg:~"level=" | limit 1`, false},
+		{"candidate", `app:="api" | filter -level:* _msg:="level="* | limit 1`, false},
+		{"other_stream_label", `app:="api" | filter {level=~".+"} | limit 1`, false},
+		{"message_text", `app:="api" | filter _msg:="filter _stream:{detected_level" | limit 1`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := jsonVolumeDetectedLevelStreamProbe(t, tc.query); got != tc.want {
+				t.Fatalf("detected_level stream probe = %t, want %t", got, tc.want)
+			}
+		})
+	}
 }
 
 func newJSONVolumeFakeVL(t testing.TB, lines []jsonVolumeLine) (*httptest.Server, *jsonVolumeFakeVL) {
@@ -257,7 +307,7 @@ func newJSONVolumeFakeVL(t testing.TB, lines []jsonVolumeLine) (*httptest.Server
 			// fake evaluates over the same lines.
 			// The guard probes of the detected_level pipes and of the parsed
 			// labels, which the generic fake evaluates over the same lines.
-			logfmtGuard := guard && !strings.Contains(query, "unpack_json") && !strings.Contains(query, `_msg:"LEVEL"`) && !strings.Contains(query, "filter _stream:{detected_level")
+			logfmtGuard := guard && !strings.Contains(query, "unpack_json") && !strings.Contains(query, `_msg:"LEVEL"`) && !jsonVolumeDetectedLevelStreamProbe(t, query)
 			levelGuard := guard && !logfmtGuard
 			candidates := logfmtGuard && isLogfmtCandidateProbe(query)
 			fake.mu.Lock()

@@ -1,6 +1,7 @@
 package lower
 
 import (
+	"reflect"
 	"testing"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
@@ -8,6 +9,58 @@ import (
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/physical"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translator"
 )
+
+// guardedTranslationText mirrors the string path's exactTranslation before it
+// caches or serves text. Keep its cheap screen and recipient capability intact.
+func guardedTranslationText(text string, caps logsql.Capabilities) string {
+	if !logsql.MayHoldInexactRegexpText(text) {
+		return text
+	}
+	op, err := translator.DecodePhysical(text)
+	if err != nil {
+		return text
+	}
+	if guarded, changed := GuardRegexpsChangedFor(op, caps.ExactRegexps); changed {
+		return physical.Encode(guarded)
+	}
+	return text
+}
+
+// conformance: architecture-syntax-package-layering, semantics/reserved-field-name-case-outbound
+func TestGuardOpTextsTypedWalk(t *testing.T) {
+	leaf := physical.VLStats{Text: "old", Shaped: true, Base: "base", By: []string{"app"}, Func: "count"}
+	forms := []physical.Op{
+		physical.VLQuery{Text: "old"}, leaf, &leaf,
+		physical.Fold{In: leaf, Levels: []physical.FoldLevel{{Labels: []string{"app"}}}},
+		physical.LabelMap{In: leaf, Replace: []physical.LabelReplace{{SrcLabel: "old", DstLabel: "new"}}},
+		physical.RankStep{In: leaf, Op: "topk", K: 2}, physical.SeriesAgg{In: leaf, Op: "sum"},
+		physical.Verbatim{Text: "saved", In: leaf},
+		physical.Binary{Text: "saved", L: leaf, R: physical.VLQuery{Text: "old"}, Match: &physical.Matching{On: []string{"old"}}},
+		physical.ScalarOp{Text: "old", V: 1}, physical.VectorOp{Text: "old", V: 1}, nil,
+	}
+	guard := func(text string) string { return text + " corrected" }
+	for _, op := range forms {
+		before := reflect.ValueOf(&op).Elem()
+		want, changed := guardOps(before, guard)
+		got, gc := guardOpTexts(op, guard)
+		if gc != changed || !reflect.DeepEqual(got, want.Interface()) {
+			t.Fatalf("%T: typed guard differs from the original walk", op)
+		}
+		// Re-reading the immutable input must still produce exactly the same tree.
+		again, _ := guardOps(reflect.ValueOf(&op).Elem(), guard)
+		if !reflect.DeepEqual(want.Interface(), again.Interface()) {
+			t.Fatalf("%T: guard mutated its input", op)
+		}
+	}
+	if !raceDetectorEnabled {
+		op := forms[8]
+		if n := testing.AllocsPerRun(20, func() {
+			_, _ = guardOpTexts(op, func(text string) string { return text })
+		}); n != 0 {
+			t.Fatalf("unchanged typed guard allocated %.0f times", n)
+		}
+	}
+}
 
 // guardedLegacy is the string translator's text the lowering is held to: for an unwrap of a label named _time,
 // _stream or _stream_id in another case, the text the proxy sends for it, through the outbound guard.

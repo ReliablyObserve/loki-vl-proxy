@@ -246,7 +246,7 @@ func mixedClassWithoutHazard(t *testing.T, label string) *mixedJSONRowClass {
 	if !ok {
 		t.Fatal("no class")
 	}
-	hazard := logsql.NotExpr{Expr: jsonLokiRejectHazardFilter()}.String()
+	hazard := logsql.NotExpr{Expr: jsonLokiRejectHazardWithDot(`(?-s:.)`)}.String()
 	without := func(guards logsql.AllOf) logsql.AllOf {
 		var out logsql.AllOf
 		for _, g := range guards {

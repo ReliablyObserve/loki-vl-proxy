@@ -401,7 +401,7 @@ func runShadowSlices(t *testing.T, lowerFn lowering, served servedText, limit in
 			if lower.UnwrapsReservedFieldOtherCase(plan) {
 				// The lowering writes the unwrap of _TIME and the like in the outbound guard's form: it is held to
 				// the translator's text guarded, which is what the proxy sends for it (semantics/reserved-field-name-case-outbound).
-				want = lower.GuardOutbound(want)
+				want = lower.GuardOutboundFor(want, prof.caps.ExactRegexps)
 				legacy = translator.EncodePhysical(want)
 			}
 			if !physical.Equal(want, got) {
@@ -604,7 +604,7 @@ func TestPlanShadowCatchesAWrongLowering(t *testing.T) {
 		}
 		op, err := translator.DecodePhysical(s)
 		if err == nil && lower.UnwrapsReservedFieldOtherCase(p) {
-			op = lower.GuardOutbound(op) // the translator's text as the proxy sends it
+			op = lower.GuardOutboundFor(op, prof.caps.ExactRegexps) // the translator's text as the proxy sends it
 		}
 		return op, err
 	}

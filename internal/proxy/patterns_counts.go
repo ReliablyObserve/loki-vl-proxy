@@ -229,7 +229,7 @@ func (p *Proxy) patternSelectorFilter(lt *LabelTranslator, query string) (logsql
 	if err != nil {
 		return nil, false
 	}
-	return filter, true
+	return logsql.RegexpReadFilter(filter, p.exactRegexps())
 }
 
 // patternScope reads a request into a patternQueryScope. ok is false for a request they do not answer: a query that

@@ -32,6 +32,28 @@ why: |
   2026-11-21T14:20:35Z. The request below is an actual request from that run. This case
   does not claim a current-head reproduction or a current fix.
 
+  Runtime evidence (2026-12-13): the same query is P4 of
+  bench/ab/shapes.json. In the aligned profile at start 1797141600,
+  end 1797145200, step 5s, Loki returns one series; base
+  b1b18cc9e96dbff86b78bc1daed09516b7d7d181 and tested merge
+  c4179aada6440426a6a45027c2e17da54059b1a6 (PR head
+  fd01a620790be331b58c55d94651cce9ae959fc0) return two, adding
+  {level="info"}. At 1797143405 the debug group is 358 on Loki and 314
+  on both builds; the retained value facet states the same overall total.
+  The original-window proof is complete, the measured build answers equal,
+  and their two facets (series and values) identical. The 3h control in
+  the same summary has no facets and both builds equal Loki. The cause
+  remains unisolated; neither the grouping facet nor that control proves
+  a particular parser-collision explanation. Stack pins: Loki 3.7.10,
+  VictoriaLogs v1.54.0. Evidence:
+  https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/49083586565/artifacts/16664559101
+  (summary-plain-name-after-parser-aligned.json). It retains complete
+  facets and body receipts, not full response/input bodies or runtime
+  version receipts. Exact request and limits:
+  https://github.com/ReliablyObserve/loki-vl-proxy/issues/2206.
+  The case stays open and needs recording; no identity-policy waiver or
+  current-head parity claim follows from tracking a baseline difference.
+
   Full response bodies and golden point sets were not retained by that artifact.
   Reproduction must prove the source controls and compare every returned label,
   timestamp/value, duplicate, error and warning on identical data and evaluation axes.

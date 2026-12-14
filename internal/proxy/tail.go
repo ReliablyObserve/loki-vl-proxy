@@ -534,7 +534,7 @@ func (p *Proxy) openNativeTailStreamFrom(parent context.Context, logsqlQuery str
 	if startOffset > 0 {
 		params.Set("start_offset", strconv.FormatInt(startOffset.Milliseconds(), 10)+"ms")
 	}
-	params = guardOutboundQuery(p.withDeleteTombstoneParams(parent, vlTailPath, p.scopedTenantParams(parent, params)))
+	params = guardOutboundQuery(p.withDeleteTombstoneParams(parent, vlTailPath, p.scopedTenantParams(parent, params)), p.exactRegexps())
 	tailURL := backendRequestURL(p.backend, vlTailPath)
 	tailURL.RawQuery = params.Encode()
 	vlURL := tailURL.String()

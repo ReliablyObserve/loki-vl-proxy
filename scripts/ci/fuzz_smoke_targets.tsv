@@ -125,6 +125,8 @@ smoke	internal/logsql	FuzzParseRoundTrip	12s	-	parse round trip
 smoke	internal/logsql	FuzzPredictRefusal	12s	-	predict refusal
 smoke	internal/capability	FuzzParseBuild	10s	-	VictoriaLogs build string and metrics parse
 smoke	internal/logsql	FuzzOutboundGuard	12s	-	outbound guard
+smoke	internal/logsql	FuzzExactRegexp	12s	-	each regexp rewrite for VictoriaLogs before v1.56 keeps the rows RE2 keeps
+smoke	internal/logsql	FuzzGuardRegexpExact	12s	-	the regexp guard is idempotent, writes parseable text, and its byte screen misses no regexp it rewrites
 smoke	internal/logsql	FuzzQuoteFieldName	12s	-	quote field name
 smoke	internal/logsql	FuzzQueryString	12s	-	query string
 smoke	internal/proxy	FuzzStoreLabelsCache	12s	-	stored label list is sorted and deduplicated

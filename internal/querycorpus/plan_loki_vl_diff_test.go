@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/capability"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/proxy"
@@ -91,6 +92,15 @@ func diffProfiles() []diffProfile {
 
 // toVL is the profile's upstream spelling of a Loki label name.
 func (p diffProfile) toVL() func(string) string { return proxy.NewLabelTranslator(p.style, nil).ToVL }
+
+// sentForm is text as the handler of the profile sends it: on a release before v1.56.0 the outbound guard writes
+// the regexp filters that release's matcher reads unlike RE2 in their exact form (logsql.GuardRegexpExact).
+func (p diffProfile) sentForm(text string) string {
+	if capability.ForRelease(capability.ParseRelease(p.version)).On(capability.RegexpRE2Exact) {
+		return logsql.GuardRegexpNewlines(text)
+	}
+	return logsql.GuardRegexpExact(text)
+}
 
 // vlKey names the recorded VictoriaLogs answers of the profile: its version and its data set's spelling.
 func (p diffProfile) vlKey() string { return p.version + "/" + string(p.style) }
@@ -285,6 +295,7 @@ func findDiffOptions(dq diffQuery, prof diffProfile, sent string) (diffOptions, 
 		for _, keepLine := range []bool{false, true} {
 			tr, _ := diffTranslate(v, prof, keepLine)
 			pl, perr := diffLower(v, prof, keepLine)
+			tr, pl = prof.sentForm(tr), prof.sentForm(pl)
 			o := diffOptions{variant: v, keepLine: keepLine, plan: pl, translator: tr, planErr: perr}
 			switch {
 			case pl != "" && pl == sent && tr == sent:
