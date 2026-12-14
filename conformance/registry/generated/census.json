@@ -2205,6 +2205,7 @@
     "internal/proxy/cache_handover_test.go | quality/cache-restart-warm-handover",
     "internal/proxy/cache_handover_test.go | shutdown-releases-background-work",
     "internal/proxy/cache_key_fingerprint_golden_test.go | cache-key-credential-digest",
+    "internal/proxy/cache_keys_post_form_test.go | drilldown/detected-fields-type-inference",
     "internal/proxy/cache_layer_metrics_test.go | cache-eviction-signals",
     "internal/proxy/cache_layer_metrics_test.go | cache-sizing-signals",
     "internal/proxy/cache_peer_restore_test.go | cache-restart-handover",
@@ -3641,6 +3642,7 @@
     "internal/proxy/unwrap_window_reference_test.go | window-bounds-and-step-alignment",
     "internal/proxy/upstream_bad_request_test.go | semantics/vl-refusal-is-plan-defect",
     "internal/proxy/upstream_bad_request_test.go | vl-shared-query-memory-budget",
+    "internal/proxy/utility_coverage_test.go | drilldown/detected-fields-type-inference",
     "internal/proxy/vector_agg_fold_loki_test.go | metric-series-identity",
     "internal/proxy/vector_agg_fold_loki_test.go | semantics/non-sum-vector-aggregation-unreduced",
     "internal/proxy/vector_agg_fold_stream_test.go | loki_api_v1_query_range",
@@ -4548,6 +4550,7 @@
     "test/e2e-compat/query_range_window_moved_reuse_test.go | loki_api_v1_query_range",
     "test/e2e-compat/query_range_window_moved_reuse_test.go | semantics/query-range-window-full-limit-reads",
     "test/e2e-compat/query_range_window_moved_reuse_test.go | window-bounds-and-step-alignment",
+    "test/e2e-compat/query_semantics_matrix_test.go | drilldown/detected-fields-type-inference",
     "test/e2e-compat/query_semantics_matrix_test.go | loki_api_v1_detected_fields",
     "test/e2e-compat/query_semantics_matrix_test.go | loki_api_v1_query",
     "test/e2e-compat/query_semantics_matrix_test.go | loki_api_v1_query_range",
@@ -4836,7 +4839,7 @@
       "operator": 19
     },
     "claiming_tests": {
-      "go": 1170,
+      "go": 1172,
       "playwright": 3
     },
     "page_kinds": {
@@ -4848,7 +4851,7 @@
     },
     "qsm_modes": {
       "any_non_empty": 5,
-      "detected_field_sample": 2,
+      "detected_field_sample": 5,
       "expect:client_error": 12,
       "log_entries": 62,
       "metric_points": 171,
@@ -4857,8 +4860,8 @@
     },
     "shape_covers_distinct": 156,
     "shapes_path_only": 10,
-    "unwired_items": 169,
-    "wired_items": 629
+    "unwired_items": 168,
+    "wired_items": 630
   },
   "gates": [
     "A/B shape selection",
@@ -5272,6 +5275,9 @@
     "count_over_time_by_level",
     "detected_fields_json_body_filter",
     "detected_fields_recent_sample",
+    "detected_fields_types_drilldown",
+    "detected_fields_types_json",
+    "detected_fields_types_logfmt",
     "drop_pipeline",
     "field_body_key_after_parser",
     "field_body_key_before_parser",
