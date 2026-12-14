@@ -419,7 +419,7 @@ Last run: 2026-12-05T14:28:37Z on `80dba6e0`, window [1796474820, 1796478420].
 | `semantics/unwrap-rate-counter-one-sample-series` — A sum of rate_counter over `\| logfmt` whose every parsed series holds one sample answers Loki's zeros from VictoriaLogs stats (fixed) | #915 | 0 | 0 |
 | `semantics/unwrap-rate-ungrouped-sum-per-stream` — An ungrouped sum over rate with unwrap is one series on query_range, like Loki (fixed) | #716 | 0 | 0 |
 | `semantics/unwrap-sample-validity` — unwrap emits no sample for a missing label or a value that does not convert, and converts like Loki (fixed) | #680 | 0 | 0 |
-| `semantics/unwrap-stored-integer-field-gate` — An unwrap over a field VictoriaLogs stores as whole numbers reads every row, the gate classifying a text copy of a stored value (fixed) | fix/unwrap-stored-integer-column | 0 | 0 |
+| `semantics/unwrap-stored-integer-field-gate` — An unwrap over a field VictoriaLogs stores as whole numbers reads every row, the gate classifying a text copy of a stored value (fixed) | #2231 | 0 | 0 |
 | `semantics/unwrap-sum-without-collapses` — sum without over an unwrap range function keeps a series per remaining stream label set, like Loki (fixed) | #739 | 0 | 0 |
 | `semantics/vector-aggregation-over-log-selector-status` — topk, bottomk, sort, sort_desc and stddev over a bare log selector answer 500 where Loki answers a 400 parse error (fixed) | #1106 | 0 | 0 |
 | `semantics/without-comparison-inside-ignored` — sum without over a range function filtered by a comparison inside the aggregation sums only the series that pass, like Loki (fixed) | #741 | 0 | 0 |
