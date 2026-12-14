@@ -761,6 +761,8 @@
     "semantics/json-metric-step-wider-than-range | query",
     "semantics/json-number-filter-instant-sum | compare:exact",
     "semantics/json-number-filter-instant-sum | gap:fixed",
+    "semantics/json-parser-error-conditional-unpack | compare:exact",
+    "semantics/json-parser-error-conditional-unpack | gap:open",
     "semantics/json-parser-error-fail-fast | compare:exact",
     "semantics/json-parser-error-fail-fast | gap:fixed",
     "semantics/json-parser-error-fail-fast | perf",
@@ -3833,6 +3835,7 @@
     "internal/querycorpus/parsed_key_parsers_loki_diff_test.go | semantics/stream-grouped-sum-skips-parsers",
     "internal/querycorpus/parsed_key_parsers_loki_diff_test.go | semantics/topk-per-step-membership-differs",
     "internal/querycorpus/parsed_key_parsers_loki_diff_test.go | semantics/two-parsers-keep-one",
+    "internal/querycorpus/parser_error_failfast_loki_diff_test.go | semantics/json-parser-error-conditional-unpack",
     "internal/querycorpus/parser_error_failfast_loki_diff_test.go | semantics/json-parser-error-fail-fast",
     "internal/querycorpus/parser_error_failfast_loki_diff_test.go | semantics/parser-error-label-filter-after-format",
     "internal/querycorpus/parser_error_failfast_loki_diff_test.go | semantics/parser-error-tail-open",
@@ -4825,7 +4828,7 @@
   ],
   "counts": {
     "case_consumers": {
-      "any": 61,
+      "any": 62,
       "api": 133,
       "drilldown": 82,
       "explore": 345,
@@ -4855,7 +4858,7 @@
     "shape_covers_distinct": 156,
     "shapes_path_only": 10,
     "unwired_items": 169,
-    "wired_items": 628
+    "wired_items": 629
   },
   "gates": [
     "A/B shape selection",
