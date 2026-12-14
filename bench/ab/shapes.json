@@ -3107,15 +3107,15 @@
    ]
   },
    "unwrap-bare-root": {
-   "description": "A range function at the root over a label unwrapped after a bare json or logfmt parser (both shapes are corpus queries), which the handlers answer from the buckets of its series on the Loki-compatible profile (semantics/unwrap-bare-root-series-bucket-merge) and the plan's route rule names (MetricRoute RootMerge). R1 is the visual page's shape. Run with the control set.",
+   "description": "A range function at the root over a label unwrapped after a bare json or logfmt parser, on a window of one app and level narrowed by line filters to about a hundred series at 1h and a few hundred at 6h (the seed's lines each carry a unique id, so a series is about a line, and the merge serves a window only when its rows are few): the handlers answer it from the buckets of its series on the Loki-compatible profile (semantics/unwrap-bare-root-series-bucket-merge) and the plan's route rule names it (MetricRoute RootMerge). R1 reads the json parser, R2 the logfmt parser. The visual page explore-unwrap-bare-root-stddev shows the wider api-gateway selector. Run with the control set.",
    "ranges": [
     "1h",
     "6h"
    ],
    "shapes": [
     {
-     "name": "R1 json duration_ms stddev_over_time at the root",
-     "query": "stddev_over_time({service_name=\"api-gateway\"} | json | unwrap duration_ms [5m])",
+     "name": "R1 json latency_ms max_over_time at the root, one app, level and error",
+     "query": "max_over_time({app=\"ml-serving\", level=\"error\"} |= \"oom_killed\" | json | unwrap latency_ms [5m])",
      "covers": [
       "semantics/unwrap-bare-root-series-bucket-merge",
       "metric-series-identity",
@@ -3124,8 +3124,8 @@
      ]
     },
     {
-     "name": "R2 json duration_ms first_over_time at the root, every production service",
-     "query": "first_over_time({env=\"production\"} | json | unwrap duration_ms [5m])",
+     "name": "R2 logfmt latency_ms avg_over_time at the root, one app, level, provider and attempt",
+     "query": "avg_over_time({app=\"payment-service\", level=\"warn\"} |= \"provider=stripe\" |= \"attempt=5\" | logfmt | unwrap latency_ms [5m])",
      "covers": [
       "semantics/unwrap-bare-root-series-bucket-merge",
       "metric-series-identity",
