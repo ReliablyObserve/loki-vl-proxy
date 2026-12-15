@@ -87,6 +87,15 @@ why: |
   points merged per series and held to the series limit, the answer streamed past the
   bound. A step whose window alone passes the bound keeps the raw read's 500.
 
+  A parsed key named like a stream label is `name_extracted` in Loki whatever its value. The
+  canonical value names a series without its line, and a row without a line tells such a key
+  from the stream label's stored copy only by a value that differs, so a key holding the
+  stream's value lost its `_extracted` label; the namer now gives that naming a line of the
+  series' parsed keys (rootCollisionLine) when one of them is a stream label's name, so it
+  reads the key as it reads a stored line. Held to Loki by TestBareRootBucketMergeLevelExtractedMatchesLoki
+  (streams with a level label and a level key on every line or some, keys named like the
+  pod and app labels, a level with no stream label; json and logfmt; every merged function).
+
   Equal timestamps within a series: Loki and VictoriaLogs each pick among them in an
   order of their own for first and last (semantics/unwrap-first-last-under-aggregation);
   the differential accepts a different value there and nothing else.
@@ -124,6 +133,6 @@ gap:
   area: 'internal/proxy/bare_root_bucket_merge.go and internal/queryplan/lower/unwrap_dynamic.go (Profile RootIdentity)'
   loki: 'one series per stream and parsed label set, 200 at any answer size'
   proxy: 'the raw-row evaluator read every matching line: 500 past the 64 MiB response ceiling and 2.5-4x Loki at 1h on one-service shapes (issue 1993); still read that way for a window shorter than the step, a label filter other than __error__, an extraction list, regexp, label_format or keep, a stored field outside the stream, a profile other than the Loki-compatible one, and sum_over_time names a series per stream; quantile_over_time and rate_counter answered 500 past the buffered bound where Loki answers 200 (now read in time chunks)'
-  planned_test: 'TestBareRootBucketMergeMatchesLoki (internal/querycorpus, Loki engine oracle, VictoriaLogs v1.49.0 and v1.54.0); TestBareRootBucketMergeMatchesReference (internal/proxy); TestRootDynamicUnwrapIdentity (internal/queryplan/lower); TestRootOverSeriesLimit, TestBareRootBucketMergeAnswersAsTheRawEvaluator, TestBareRootBucketMergeRacesLargeWindows, TestBareRootChunks, TestBareRootChunksLeaveToTheRawEvaluator, TestRootFirstChunk, TestRootChunkBoundAndIdentityAnswer, TestBareRootPartsRead, TestRootProbeRace, TestRootSeriesBounds, TestRootSeriesProbeTail, TestBareRootBucketMergeRaceKeepsTheAnswer, TestBareRootStatsAhead, TestRootVerdictTiers and FuzzRootSeriesBounds (internal/proxy); TestCompat_UnwrapBareRootBucketMerge (test/e2e-compat); TestFleet_BareRootVerdictsReachPeers (test/e2e-fleet)'
+  planned_test: 'TestBareRootBucketMergeLevelExtractedMatchesLoki (internal/querycorpus, same oracles, keys named like stream labels); TestBareRootBucketMergeNamesCollidingKeys and TestBareRootBucketMergeLabelsMatchTheRawEvaluator (internal/proxy); TestBareRootBucketMergeMatchesLoki (internal/querycorpus, Loki engine oracle, VictoriaLogs v1.49.0 and v1.54.0); TestBareRootBucketMergeMatchesReference (internal/proxy); TestRootDynamicUnwrapIdentity (internal/queryplan/lower); TestRootOverSeriesLimit, TestBareRootBucketMergeAnswersAsTheRawEvaluator, TestBareRootBucketMergeRacesLargeWindows, TestBareRootChunks, TestBareRootChunksLeaveToTheRawEvaluator, TestRootFirstChunk, TestRootChunkBoundAndIdentityAnswer, TestBareRootPartsRead, TestRootProbeRace, TestRootSeriesBounds, TestRootSeriesProbeTail, TestBareRootBucketMergeRaceKeepsTheAnswer, TestBareRootStatsAhead, TestRootVerdictTiers and FuzzRootSeriesBounds (internal/proxy); TestCompat_UnwrapBareRootBucketMerge (test/e2e-compat); TestFleet_BareRootVerdictsReachPeers (test/e2e-fleet)'
   note: 'Reported in issue #1993; the rows still above 2x Loki and the quantile_over_time over logfmt row are in issue #2072. Verified against recorded Loki answers in TestBareRootBucketMergeMatchesLoki (VictoriaLogs v1.49.0 and v1.54.0). census PR 6a (issue 1993). Not covered here: an empty-valued parsed label (absent in VictoriaLogs storage on every route), the series-limit fixture case (Loki 200 above 500 series, avoided in the fixture), logfmt over a JSON line that holds a level key.'
   clusters: []

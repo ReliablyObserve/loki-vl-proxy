@@ -648,6 +648,9 @@ func (n *rootNamer) metric(value string) map[string]string {
 			metric[detectedLevelLabel] = v
 		}
 	}
+	if line := n.rootCollisionLine(fields, desc.streamLabels, row); line != "" {
+		row["_msg"] = line
+	}
 	n.p.addBareParserMetricFields(metric, row, desc, n.spec.unwrapField, n.exposure, n.captureLabels, true, n.exposureCache, n.smBuf, n.pfBuf)
 	return metric
 }
