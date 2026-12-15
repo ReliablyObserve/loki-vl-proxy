@@ -924,9 +924,12 @@ def step_summary(summaries):
         values.extend(f"{tally[k + '_diff']}/{tally[k + '_checked']}" if tally[k + "_checked"] else "—"
                       for k in ("code_match", "error_body_match"))
         lines.append(f"| {comment.cell(target)} | {comment.cell(planner)} | " + " | ".join(values) + " |")
-    lines.extend(["", "Only observed settings are shown. Unknown means no scoped decision. "
-                  "Δ shows differences over comparable requests. "
-                  "See `step-matrix.json` for shapes, routes, reasons, VL calls and Loki evidence.", ""])
+    note = " ".join((
+        "Only observed settings are shown. Unknown means no scoped decision.",
+        "Δ shows differences over comparable requests.",
+        "See `step-matrix.json` for shapes, routes, reasons, VL calls and Loki evidence.",
+    ))
+    lines.extend(["", note, ""])
     return "\n".join(lines)
 
 
