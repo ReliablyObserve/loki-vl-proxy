@@ -2,6 +2,11 @@
   "description": "Tracked Loki-facing query operations that must stay covered by the e2e semantics matrix.",
   "operations": [
     {
+      "name": "patterns_counts_whole_samples",
+      "category": "metadata",
+      "cases": ["patterns_level_info_hour"]
+    },
+    {
       "name": "detected_fields",
       "category": "metadata",
       "cases": ["detected_fields_recent_sample", "detected_fields_json_body_filter", "detected_fields_types_logfmt", "detected_fields_types_drilldown", "detected_fields_types_json"]

@@ -2395,7 +2395,8 @@
    "fixes": [
     "drilldown/detected-fields-type-inference",
     "drilldown/patterns-full-range-counts",
-    "drilldown/patterns-one-series-per-level"
+    "drilldown/patterns-one-series-per-level",
+    "drilldown/patterns-counts-tier-step-buckets"
    ]
   },
   {

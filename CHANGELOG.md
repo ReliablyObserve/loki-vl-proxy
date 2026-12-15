@@ -7,9 +7,46 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- A replica waiting for the owner of a Logs Drilldown pattern state now
+  waits up to 5s by default (previously 30s). When local state covers the
+  complete range, `-peer-timeout` also bounds that wait. Set
+  `-patterns-owner-forward-timeout=30s` for the previous cold wait.
+  A range too large for either state build can now stop the longer
+  retention count. The request's operation breakdown records
+  `patterns_fallback:timeout` when the owner times out (#2248).
+- The plan's route rule now decides the bucket merge of `avg_over_time`, `max_over_time`, `min_over_time`, `stddev_over_time`, `first_over_time` and `last_over_time` at the root over a label unwrapped after a bare `| json` or `| logfmt` (an `__error__` filter before the unwrap allowed), as the query and query_range handlers serve it on the Loki-compatible profile: the series count, the field listings, the level probe and the one stats read. Answers and requests do not change; the route rule is a model the tests hold the handlers to.
+  - The route parity test runs those queries on the Loki-compatible profile too, and the two rows of this root merge set that join the plan corpus: 30,710 runs from 29,700, 14,162 predicted call for call (from 13,764), 0 mismatches; the handlers' recorded routes and calls are unchanged.
+  - The Loki differential of metric queries routes 70 more queries through the plan in total with the next entry (1,142, from 1,072), and every added run answers as Loki does.
+  - Still delegated: a request whose step is longer than the range, a long window the merge reads in time parts side by side, an instant window of 3h or more, a label filter after the unwrap other than `__error__=""` or on another label, `stdvar_over_time`, `sum_over_time`, and the operand of a binary operation, ranking or `label_replace`.
+- The route rule also decides the root bucket merge when `__error__=""` follows the unwrap (`min_over_time({app="a"} | json | unwrap n | __error__="" [5m])`): the filter drops the samples the conversion rejects, and the handlers send the same requests as without it. Answers and requests do not change.
+  - Any other filter after the unwrap stays delegated; the counts of both entries are the ones above.
+
+### Fixed
+
+- Logs Drilldown now counts whole 10s samples before grouping them into
+  chart steps on the patterns counts path. A 1h chart with its default
+  14s step could put lines in the wrong step. Older cached answers and
+  snapshots are skipped on upgrade. Successful patterns responses include
+  Loki's UTF-8 charset.
+- A metric query such as `avg by (app) (stdvar_over_time({app="api-gateway"} | logfmt | unwrap duration_ms [5m]))`
+  now answers Loki's `SampleExtractionErr` 400 when a line holds a value the unwrap cannot convert and the step is
+  shorter than the range. It used to answer 200 with the query plan's lowering on. The same applied to other range
+  functions over `| unwrap` (such as `avg_over_time`, `max_over_time` or `last_over_time`, plain or with `duration()`
+  or `bytes()`) under `sum`, `avg`, `max` or `min` after a bare `| json` or `| logfmt`, also inside a binary operation.
+  The check that reads the rejected line again now reads it without the series grouping written ahead of the
+  conversion, which had cleared the line's stream id. Reads of clean data send nothing new. Answers cached as a 200
+  for such queries are not served after the upgrade. Refs #2210.
+
+## [2.473.0] - 2026-12-15
+
 ### Added
 
-- A query refused by a limit only the proxy has (`-manual-range-metric-row-limit`, the `-binary-metric-max-*` budgets, `-multi-tenant-max-fanout`, `-max-query-ast-nodes`, `-max-query-nesting-depth` and `-max-query-plan-time`) is answered with the header `X-Loki-VL-Own-Limit: true`, and `-own-limit-status` sets its HTTP status. Unset (`0`), the status is as before: `400` with Loki's text for a query over one of its limits, which Loki, having no such limit, would answer. A gateway that keeps Loki behind the proxy and retries a server error there sets `500`, or acts on the header with the status left as Loki's, so such a query is answered by Loki instead of failing for the client; the text, the error body and the request log line with the limit's flag are unchanged, and Loki's own limits (`max_query_series`, `max_query_length`, `max_query_lookback`, the message size) keep Loki's status and carry no header.
+- Set `-stats-memory-max-parts` to 2 through 16 to recover a fixed VictoriaLogs
+  pipe memory refusal reported by a gateway as 502. The proxy reads smaller
+  bucket ranges in sequence at the original step. The default of 0 keeps the
+  previous behavior (#2236).
 
 ### Changed
 
@@ -19,12 +56,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The request error log identifies this as `msg_id=backend-memory-limit`.
   Generic gateway failures and shared memory refusals still return 500
   when retries run out (#2237).
-- The plan's route rule now decides the bucket merge of `avg_over_time`, `max_over_time`, `min_over_time`, `stddev_over_time`, `first_over_time` and `last_over_time` at the root over a label unwrapped after a bare `| json` or `| logfmt` (an `__error__` filter before the unwrap allowed), as the query and query_range handlers serve it on the Loki-compatible profile: the series count, the field listings, the level probe and the one stats read. Answers and requests do not change; the route rule is a model the tests hold the handlers to.
-  - The route parity test runs those queries on the Loki-compatible profile too, and the two rows of this root merge set that join the plan corpus: 30,710 runs from 29,700, 14,162 predicted call for call (from 13,764), 0 mismatches; the handlers' recorded routes and calls are unchanged.
-  - The Loki differential of metric queries routes 70 more queries through the plan in total with the next entry (1,142, from 1,072), and every added run answers as Loki does.
-  - Still delegated: a request whose step is longer than the range, a long window the merge reads in time parts side by side, an instant window of 3h or more, a label filter after the unwrap other than `__error__=""` or on another label, `stdvar_over_time`, `sum_over_time`, and the operand of a binary operation, ranking or `label_replace`.
-- The route rule also decides the root bucket merge when `__error__=""` follows the unwrap (`min_over_time({app="a"} | json | unwrap n | __error__="" [5m])`): the filter drops the samples the conversion rejects, and the handlers send the same requests as without it. Answers and requests do not change.
-  - Any other filter after the unwrap stays delegated; the counts of both entries are the ones above.
 
 ### Fixed
 
@@ -35,6 +66,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `"level":"info"`). The series read from VictoriaLogs stats lost that label and showed one series where Loki shows
   its own `_extracted` series. A key with another value, or no collision, was and stays as before; values, order,
   limits, fallbacks and VictoriaLogs calls do not change.
+
+## [2.472.0] - 2026-12-15
+
+### Added
+
+- A query refused by a limit only the proxy has (`-manual-range-metric-row-limit`, the `-binary-metric-max-*` budgets, `-multi-tenant-max-fanout`, `-max-query-ast-nodes`, `-max-query-nesting-depth` and `-max-query-plan-time`) is answered with the header `X-Loki-VL-Own-Limit: true`, and `-own-limit-status` sets its HTTP status. Unset (`0`), the status is as before: `400` with Loki's text for a query over one of its limits, which Loki, having no such limit, would answer. A gateway that keeps Loki behind the proxy and retries a server error there sets `500`, or acts on the header with the status left as Loki's, so such a query is answered by Loki instead of failing for the client; the text, the error body and the request log line with the limit's flag are unchanged, and Loki's own limits (`max_query_series`, `max_query_length`, `max_query_lookback`, the message size) keep Loki's status and carry no header.
 
 ## [2.471.0] - 2026-12-15
 

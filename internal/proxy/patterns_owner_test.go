@@ -307,11 +307,20 @@ func patternsOverCap(sp *statePeers) {
 // conformance: peer-cache-patterns, loki_api_v1_patterns
 func TestPatternsOwnerWithoutStateRepliesAtOnce(t *testing.T) {
 	rows := stateLines("api/a", "info", "order %d shipped to berlin", stateNow.Add(-40*time.Minute), 200)
+	// Only the retention exceeds the background cap. Both counts are
+	// required, so neither the fleet nor the single proxy can stop one early.
+	rows = append(rows, stateLines("api/a", "info", "order %d shipped to berlin", stateNow.Add(-2*time.Hour), 1)...)
+	configure := func(sp *statePeers) {
+		for _, p := range sp.proxies {
+			p.patternsExactMaxLines = 50
+			p.patternState.maxBuildLines = 200
+		}
+	}
 	now := stateNow
 	single := &fakeStateVL{}
 	single.add(rows...)
 	one := newStatePeers(t, single, &now, 1)
-	patternsOverCap(one)
+	configure(one)
 	want := one.patternsVia(t, 0, "0", `{app="api"}`, now.Add(-time.Hour), now)
 	if !strings.Contains(want, "shipped to berlin") {
 		t.Fatalf("one proxy answers %s", want)
@@ -320,7 +329,7 @@ func TestPatternsOwnerWithoutStateRepliesAtOnce(t *testing.T) {
 	vl := &fakeStateVL{}
 	vl.add(rows...)
 	sp := newStatePeers(t, vl, &now, 3)
-	patternsOverCap(sp)
+	configure(sp)
 	owner, replica, asker := sp.roles(t, `{app="api"}`)
 	if got := sp.patternsVia(t, asker, "0", `{app="api"}`, now.Add(-time.Hour), now); got != want {
 		t.Fatalf("the fleet answers\n %s\none proxy\n %s", got, want)

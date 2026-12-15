@@ -161,6 +161,18 @@ func (p *Proxy) recordPatternFetchDiagnostics(diag patternFetchDiagnostics) {
 	)
 }
 
+const patternsContentType = "application/json; charset=UTF-8"
+
+// writePatternSuccess keeps Loki's media type on both mined and cached answers.
+func writePatternSuccess(w http.ResponseWriter, body []byte) {
+	w.Header().Set("Content-Type", patternsContentType)
+	if body == nil {
+		_ = json.NewEncoder(w).Encode(emptyMultiTenantResponse("patterns"))
+		return
+	}
+	_, _ = w.Write(body)
+}
+
 // handlePatterns returns log patterns for Grafana Logs Drilldown.
 //
 //nolint:gocyclo // handler dispatches across enable flag, multi-tenant fanout, windowing, mining, and response shaping for the patterns endpoint; complexity is inherent.
@@ -169,7 +181,7 @@ func (p *Proxy) handlePatterns(w http.ResponseWriter, r *http.Request) {
 	r = r.WithContext(withDeleteUnfilteredRoute(r.Context()))
 	start := time.Now()
 	if !p.patternsEnabled {
-		p.writeJSON(w, emptyMultiTenantResponse("patterns"))
+		writePatternSuccess(w, nil)
 		p.metrics.RecordRequest("patterns", http.StatusOK, time.Since(start))
 		return
 	}
@@ -178,6 +190,9 @@ func (p *Proxy) handlePatterns(w http.ResponseWriter, r *http.Request) {
 	}
 	r = p.withRequestScope(r)
 	r, cancelForward := p.withPatternsForwardDeadline(r)
+	if p.patternsForwardedToUs(r) {
+		w.Header().Set(patternsVersionHeader, p.patternsKeyPrefix())
+	}
 	defer cancelForward()
 	orgID := r.Header.Get("X-Scope-OrgID")
 	query := patternScopeQuery(r.FormValue("query"))
@@ -217,8 +232,7 @@ func (p *Proxy) handlePatterns(w http.ResponseWriter, r *http.Request) {
 		if cached, ok := p.cacheGet(r.Context(), p.cache, key); ok {
 			body := p.applyCustomPatternsToPayload(cached, startParam, endParam, stepParam, patternLimit)
 			recordPatternResponseMetrics(p.metrics, body)
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write(body)
+			writePatternSuccess(w, body)
 			p.metrics.RecordRequest("patterns", http.StatusOK, time.Since(start))
 			p.metrics.RecordCacheHit()
 			return
@@ -228,8 +242,7 @@ func (p *Proxy) handlePatterns(w http.ResponseWriter, r *http.Request) {
 	if fallbackCached, ok := p.cacheGet(r.Context(), p.cache, cacheWriteKey); ok {
 		body := p.applyCustomPatternsToPayload(fallbackCached, startParam, endParam, stepParam, patternLimit)
 		recordPatternResponseMetrics(p.metrics, body)
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write(body)
+		writePatternSuccess(w, body)
 		p.metrics.RecordRequest("patterns", http.StatusOK, time.Since(start))
 		p.metrics.RecordCacheHit()
 		return
@@ -265,10 +278,7 @@ func (p *Proxy) handlePatterns(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		p.writeJSON(w, map[string]interface{}{
-			"status": "success",
-			"data":   []interface{}{},
-		})
+		writePatternSuccess(w, nil)
 		p.metrics.RecordRequest("patterns", http.StatusOK, time.Since(start))
 		return
 	}
@@ -288,6 +298,9 @@ func (p *Proxy) handlePatterns(w http.ResponseWriter, r *http.Request) {
 	// range, into steps, and zero-filled per cluster before equal patterns were summed (exact tier, one sampled
 	// read). They are not filtered or filled again across the range.
 	perStreamFilled := false
+	// The counts tier filters complete samples before grouping them into
+	// steps. Their first step can start before the requested range.
+	countsAnswered := false
 	// exactAnswered is set when the exact tier answered, which is final even if empty; exactRead when it read
 	// lines to do so (a range without lines is no answer to keep).
 	exactAnswered, exactRead := false, false
@@ -350,6 +363,7 @@ func (p *Proxy) handlePatterns(w http.ResponseWriter, r *http.Request) {
 				return nil, false
 			}
 			if entries, ok := p.patternsFromCounts(r, query, startParam, endParam, stepParam, patternLimit); ok {
+				countsAnswered = true
 				return entries, true
 			}
 			denseWindowing := p.supportsDensePatternWindowingForRequest(r)
@@ -409,7 +423,7 @@ func (p *Proxy) handlePatterns(w http.ResponseWriter, r *http.Request) {
 		p.metrics.RecordRequest("patterns", status, time.Since(start))
 		return
 	}
-	if len(entries) == 0 && !exactAnswered {
+	if len(entries) == 0 && !exactAnswered && !countsAnswered {
 		if diag.failure != nil {
 			// The backend failed: Loki answers the failure, never an empty result and never an earlier answer
 			// under a success status. (The last snapshot below stands in for a read that succeeded empty.)
@@ -422,8 +436,7 @@ func (p *Proxy) handlePatterns(w http.ResponseWriter, r *http.Request) {
 			p.recordPatternFetchDiagnostics(diag)
 			resultBody := p.applyCustomPatternsToPayload(fallbackPayload, startParam, endParam, stepParam, patternLimit)
 			recordPatternResponseMetrics(p.metrics, resultBody)
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write(resultBody)
+			writePatternSuccess(w, resultBody)
 			p.metrics.RecordRequest("patterns", http.StatusOK, time.Since(start))
 			return
 		}
@@ -433,7 +446,7 @@ func (p *Proxy) handlePatterns(w http.ResponseWriter, r *http.Request) {
 	// The last step before the response limit, once equal texts are merged: Loki answers only the patterns that
 	// hold enough lines in the range.
 	minedBeforeFilter := len(entries)
-	if perStreamFilled {
+	if perStreamFilled || countsAnswered {
 		// The samples inside the range are the ones counted: the steps they fall in may start before it.
 		entries = dropPatternsBelowMinLines(entries, 0, 0)
 	} else {
@@ -467,7 +480,7 @@ func (p *Proxy) handlePatterns(w http.ResponseWriter, r *http.Request) {
 	})
 	if err != nil {
 		p.metrics.SetPatternsLastResponse(0, 0)
-		p.writeJSON(w, map[string]interface{}{"status": "success", "data": []interface{}{}})
+		writePatternSuccess(w, nil)
 		p.metrics.RecordRequest("patterns", http.StatusOK, time.Since(start))
 		return
 	}
@@ -492,8 +505,7 @@ func (p *Proxy) handlePatterns(w http.ResponseWriter, r *http.Request) {
 			p.recordPatternSnapshotEntry(derivedStepCacheKey, snapshotPayload, now)
 		}
 	}
-	w.Header().Set("Content-Type", "application/json")
-	_, _ = w.Write(resultBody)
+	writePatternSuccess(w, resultBody)
 	p.metrics.RecordRequest("patterns", http.StatusOK, time.Since(start))
 }
 
@@ -822,9 +834,9 @@ func parsePatternSourceLineLimit(raw, startParam, endParam, stepParam string) in
 	return estimate
 }
 
-// patternsCacheKeyPrefix starts the keys of cached and persisted /patterns answers. v5 answers come from the one
-// peer that holds the selector's pattern state, the same on every peer; older answers are not read.
-const patternsCacheKeyPrefix = "patterns:v5:"
+// patternsCacheKeyPrefix starts the keys of cached and persisted /patterns answers. v6 counts whole 10 s samples
+// into steps even on the counts tier. Earlier answers may split a sample between steps.
+const patternsCacheKeyPrefix = "patterns:v6:"
 
 // patternsKeyPrefix is the prefix of this proxy's /patterns answer keys: under -patterns-scope=selector a prefix
 // of its own, so answers mined per stream (Loki's) and per selector are never served for each other.
@@ -840,7 +852,7 @@ func (p *Proxy) patternGateKey() string {
 
 func (p *Proxy) patternsKeyPrefix() string {
 	if p.patternsSelectorScope {
-		return "patterns:v4-selector:"
+		return "patterns:v5-selector:"
 	}
 	return patternsCacheKeyPrefix
 }

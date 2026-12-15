@@ -647,6 +647,20 @@
       "semantics/patterns-history-window-row-bound",
       "semantics/patterns-history-window-reads"
      ]
+    },
+    {
+     "name": "DP3 patterns on a broad level selector",
+     "path": "/loki/api/v1/patterns",
+     "query": "{level=\"info\"}",
+     "headers": {
+      "X-Query-Tags": "Source=grafana-lokiexplore-app",
+      "User-Agent": "Grafana/13.3.0"
+     },
+     "covers": [
+      "loki_api_v1_patterns",
+      "performance/patterns-owner-wait",
+      "drilldown/patterns-counts-tier-step-buckets"
+     ]
     }
    ]
   },

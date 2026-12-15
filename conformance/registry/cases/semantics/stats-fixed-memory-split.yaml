@@ -1,0 +1,51 @@
+id: semantics/stats-fixed-memory-split
+title: Recover a fixed pipe memory refusal at existing stats bucket boundaries
+pending: true
+proves:
+  - status-502
+  - backend-deadlines-and-cancellation
+  - loki_api_v1_query_range
+consumer: any
+why: |
+  The same bucketed count can fit in smaller reads. The split must not
+  repeat a boundary point, drop a series or change the evaluation step.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'sum by (service_name) (count_over_time({service_name!=""}[5s]))'
+    step: '5'
+    limit: '2'
+    start: '1797326590000000000'
+    end: '1797330190000000000'
+  headers:
+    X-Scope-OrgID: "control"
+  setup: |
+    TestStatsMemoryLokiReplay replays Loki 3.7.10 with two streams of 300
+    lines each during the last five minutes of one hour. Use
+    -stats-memory-max-parts=2 and inject a fixed pipe memory refusal
+    via 502 on the first stats_query_range read. TestStatsMemorySlidingRange
+    compares 5s and 15s windows at step 5s against an unsplit control.
+  verify:
+    blocked_by: fault
+    reason: "requires the first stats read to fail and both smaller reads to succeed"
+compare:
+  mode: observed
+  fields: [status, body]
+  expect: |
+    HTTP 200 after three stats calls. Every series label, time and value
+    equals internal/proxy/testdata/loki_stats_memory_matrix.json.
+    A second fixed refusal returns HTTP 502, no X-Loki-VL-Own-Limit header
+    and only the message Backend query exceeded its memory limit.
+gap:
+  status: fixed
+  fixed_by: "#2252"
+  impact: explore-visible
+  visual: none
+  visual_reason: 'Injected fault. The replay compares the full matrix returned to Explore.'
+  effort: M
+  area: 'internal/proxy/stats_memory_split.go recoverStatsMemory'
+  loki: 'HTTP 200 and two non-empty series.'
+  proxy: 'Opt-in split at the original bucket boundaries. The default still returns the refusal.'
+  planned_test: 'TestStatsMemoryLokiReplay, TestStatsMemorySlidingRange, TestStatsMemorySecondPartFails, TestStatsMemoryExhaustedGateway, TestStatsMemorySplit and TestStatsMemoryDoesNotSplitOtherFailures (internal/proxy).'
+  note: 'Reported in issue #2236. Only a fixed per-pipe memory refusal is eligible.'

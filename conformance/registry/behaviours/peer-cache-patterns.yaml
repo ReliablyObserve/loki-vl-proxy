@@ -16,7 +16,8 @@ proxy: |
   /patterns request once, to the first of them that answers a presence check
   (patternsFromOwner: the client's headers, the peers' X-Peer-Token,
   X-Loki-VL-Patterns-Forwarded and the forward's budget,
-  -patterns-owner-forward-timeout or the request's deadline less
+  -patterns-owner-forward-timeout (default 5s, also bounded by
+  -peer-timeout for a fully covered local range) or the request's deadline less
   -patterns-owner-forward-margin; the holder answers it from its own state,
   never forwards it again and stops its work at the budget; a forward mark or
   budget without the token is a client's header), and answers locally when the
@@ -29,7 +30,7 @@ proxy: |
   replica; in parts of at most 4 MB, a manifest under the key) when it is built
   and at most every minute as it refreshes; a peer without the state reads it
   from there (memory, disk, then the key's replicas) and continues it, reading
-  only the lines after it. Answers are cached under patterns:v5: and pushed to
+  only the lines after it. Answers are cached under patterns:v6: and pushed to
   their replicas as before, served as they were made.
   Proof: three peers answer payment-service, cache-redis and env=production at
   1h, 6h and 24h identically on the compose stack, the selector's lines read
@@ -65,7 +66,7 @@ decisions:
         effect: 'in the run, a request on a replica without the state took 24 s (reads 12 s slower) or passed the 30 s forward timeout (20 s slower), and there the owner''s 4 VictoriaLogs calls were cancelled and repeated on another replica'
         fixed_by: 'perf/patterns-forward-deadline'
         after: 'one forward per request for at most -patterns-owner-forward-timeout (or the deadline less -patterns-owner-forward-margin), its budget sent to the owner; an owner without a state replies at once with its count of the range; 12.6 s and 20.5 s, 4 VictoriaLogs calls, the same patterns'
-    quality: 'With the owner stopped, frozen or unreachable, a /patterns request costs at most the peer timeout more than a cold answer; with the owner up, it gets one forward of at most -patterns-owner-forward-timeout (30 s, or the request deadline less -patterns-owner-forward-margin) to build the state, so the fleet keeps one state per selector; an owner without a state answers at once, and the request is answered locally with no VictoriaLogs read made twice.'
+    quality: 'With the owner stopped, frozen or unreachable, a /patterns request costs at most the peer timeout more than a cold answer; with the owner up, it gets one forward of at most -patterns-owner-forward-timeout (5 s by default, or the request deadline less -patterns-owner-forward-margin) to build the state, so the fleet keeps one state per selector; an owner without a state answers at once, and the request is answered locally with no VictoriaLogs read made twice.'
   - id: patterns-forward-through-the-public-route
     chosen: Forward to the holder's own /loki/api/v1/patterns with the client's headers
     over: [a peer-only route that would carry the tenant's identity itself]
