@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A VictoriaLogs 502 that reports a fixed memory limit for a query pipe no longer
+  triggers another identical scan. The proxy returns the same error sooner and
+  counts the skipped retry under `backend_retry` with outcome `memory_limit`.
+  Gateway failures and the shared memory limit in VictoriaLogs 1.55 and later
+  still use the configured retries (#2235).
 - A metric query such as `avg by (app) (stdvar_over_time({app="api-gateway"} | logfmt | unwrap duration_ms [5m]))`
   now answers Loki's `SampleExtractionErr` 400 when a line holds a value the unwrap cannot convert and the step is
   shorter than the range. It used to answer 200 with the query plan's lowering on. The same applied to other range
