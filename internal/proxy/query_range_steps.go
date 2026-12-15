@@ -18,6 +18,7 @@ import (
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/cache"
 	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/lower"
 )
 
 // Settled steps: the answers of the window evaluator (proxyManualRangeMetricRange)
@@ -273,7 +274,13 @@ func queryStepsShape(query string, step time.Duration) bool {
 			}
 		}
 	}
-	return window > 0 && window != step
+	if window > 0 && window == step {
+		// The logfmt series identity route reads its tumbling windows by rows, not as VictoriaLogs' buckets alone (the
+		// rows its screen marks), and answers each step from its own window: its answers are kept per step too
+		// (armLogfmtIdentitySteps). Explore's $__auto range is the step.
+		return lower.RootLogfmtIdentity(resolvedPlan(query))
+	}
+	return window > 0
 }
 
 // Keep the first extension to direct count/rate plans. Transforms, native

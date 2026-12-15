@@ -383,13 +383,15 @@ func testLogfmtIdentityExtentHit(t *testing.T, q string, marked bool) {
 
 	// A window that ends now: its buckets past -query-range-freshness are read again on every request, with the
 	// listings and the probe over them.
-	fresh := time.Now().Truncate(time.Minute)
-	_, calls = fetch(cached, fresh)
-	_, again := fetch(cached, fresh)
+	// A proxy of its own: a split keeps one range, and a range read apart from a longer one held there is not kept
+	// (storeStatsExtentChunks), so the windows above may share a split with this one, depending on the hour.
+	fresh, owned := time.Now().Truncate(time.Minute), newProxy(true)
+	_, calls = fetch(owned, fresh)
+	_, again := fetch(owned, fresh)
 	if len(calls) == 0 || count(again, "/select/logsql/field_names") != 1 || count(again, "/select/logsql/stats_query_range") != 1 {
 		t.Fatalf("a fresh window: %v", again)
 	}
-	readsFrom(exactReads(again), fresh.Add(-cached.queryRangeFreshness-2*time.Minute))
+	readsFrom(exactReads(again), fresh.Add(-owned.queryRangeFreshness-2*time.Minute))
 
 	// The limit is held on the assembled answer: stored buckets under it and new buckets past it answer Loki's error,
 	// though the probe of the new buckets finds one series.
@@ -401,7 +403,8 @@ func testLogfmtIdentityExtentHit(t *testing.T, q string, marked bool) {
 
 // The identity route's query_range answers are kept per step by the settled steps (query_range_steps.go), as the
 // window evaluator's are: a window they hold, marked rows included, is answered with no VictoriaLogs call; a window
-// moved by a step evaluates only the step it does not hold; a window that ends now evaluates its fresh steps again.
+// moved by a step evaluates only the step it does not hold; a window that ends now evaluates its fresh steps again. A
+// range equal to the step (Explore's $__auto) is kept too: the route reads it by rows, not as VictoriaLogs' buckets.
 // Answers equal the proxy's without the caches, and the series limit holds on the merged answer.
 //
 // conformance: semantics/ungrouped-logfmt-count-drops-parsed-labels, quality/query-range-settled-steps
@@ -414,6 +417,8 @@ func TestLogfmtIdentitySettledSteps(t *testing.T) {
 		{"clean", `count_over_time({app="a"} | logfmt [5m])`, false},
 		{"marked rows", `rate({app="a"} | logfmt [5m])`, true},
 		{"marked rows bytes", `bytes_over_time({app="a"} | logfmt [5m])`, true},
+		// A range equal to the step (Explore's $__auto): the route reads these windows by rows too.
+		{"marked rows tumbling", `count_over_time({app="a"} | logfmt [1m])`, true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			log := &logfmtIdentityCallLog{}
