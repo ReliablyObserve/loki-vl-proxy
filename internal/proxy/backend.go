@@ -700,7 +700,46 @@ func (p *Proxy) vlPostSend(ctx context.Context, path string, params, sentParams 
 		})
 	}
 	params, witness := p.pruneLevelChain(ctx, path, params)
-	params = guardOutboundQuery(p.withBackendTimeoutArg(ctx, path, p.withDeleteTombstoneParams(ctx, path, withExclusionParams(ctx, path, p.scopedTenantParams(ctx, params)))), p.exactRegexps())
+	params = p.withBackendTimeoutArg(ctx, path, p.withDeleteTombstoneParams(ctx, path, withExclusionParams(ctx, path, p.scopedTenantParams(ctx, params))))
+	resp, err := p.sendScopedPost(ctx, path, params, folded)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode == http.StatusBadGateway && p.statsMemoryMaxParts > 1 && !folded && path == statsQueryRangePath {
+		resp, err = p.recoverStatsMemory(ctx, params, resp)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if stripUnwrapCounter != nil {
+		if err := p.unwrapStripResponse(resp, stripUnwrapCounter); err != nil {
+			return nil, err
+		}
+	}
+	if stripJSONMarks != nil {
+		var refetched bool
+		if resp, refetched, err = p.jsonStripResponse(ctx, resp, stripJSONMarks, path, sentParams); err != nil || refetched {
+			return resp, err
+		}
+	}
+	if witness != nil {
+		flagged, err := p.levelWitnessResponse(ctx, resp)
+		if err != nil {
+			return nil, err
+		}
+		if flagged {
+			// A row holds what the pruned chain does not read: the mask is stale.
+			p.dropLevelPresence(ctx, witness.base)
+			return p.vlPostHTTP(context.WithValue(ctx, levelFullChainKey{}, true), path, sentParams)
+		}
+	}
+	return resp, nil
+}
+
+// sendScopedPost sends an already scoped POST. A split read repeats admission
+// and observation for each part but applies parser checks only after assembly.
+func (p *Proxy) sendScopedPost(ctx context.Context, path string, params url.Values, folded bool) (*http.Response, error) {
+	params = guardOutboundQuery(params, p.exactRegexps())
 	sendPath, sendParams := path, params
 	if folded {
 		var err error
@@ -757,28 +796,6 @@ func (p *Proxy) vlPostSend(ctx context.Context, path string, params, sentParams 
 		recordVLRefusalCall(ctx, path, params.Get("query"))
 	}
 	resp.Body = p.observeBackendBody(ctx, resp.Body, path, params, resp.StatusCode, start)
-	if stripUnwrapCounter != nil {
-		if err := p.unwrapStripResponse(resp, stripUnwrapCounter); err != nil {
-			return nil, err
-		}
-	}
-	if stripJSONMarks != nil {
-		var refetched bool
-		if resp, refetched, err = p.jsonStripResponse(ctx, resp, stripJSONMarks, path, sentParams); err != nil || refetched {
-			return resp, err
-		}
-	}
-	if witness != nil {
-		flagged, err := p.levelWitnessResponse(ctx, resp)
-		if err != nil {
-			return nil, err
-		}
-		if flagged {
-			// A row holds what the pruned chain does not read: the mask is stale.
-			p.dropLevelPresence(ctx, witness.base)
-			return p.vlPostHTTP(context.WithValue(ctx, levelFullChainKey{}, true), path, sentParams)
-		}
-	}
 	return resp, nil
 }
 

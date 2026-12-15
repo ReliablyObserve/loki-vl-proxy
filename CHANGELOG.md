@@ -9,7 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- A query refused by a limit only the proxy has (`-manual-range-metric-row-limit`, the `-binary-metric-max-*` budgets, `-multi-tenant-max-fanout`, `-max-query-ast-nodes`, `-max-query-nesting-depth` and `-max-query-plan-time`) is answered with the header `X-Loki-VL-Own-Limit: true`, and `-own-limit-status` sets its HTTP status. Unset (`0`), the status is as before: `400` with Loki's text for a query over one of its limits, which Loki, having no such limit, would answer. A gateway that keeps Loki behind the proxy and retries a server error there sets `500`, or acts on the header with the status left as Loki's, so such a query is answered by Loki instead of failing for the client; the text, the error body and the request log line with the limit's flag are unchanged, and Loki's own limits (`max_query_series`, `max_query_length`, `max_query_lookback`, the message size) keep Loki's status and carry no header.
+- Set `-stats-memory-max-parts` to 2 through 16 to recover a fixed VictoriaLogs
+  pipe memory refusal reported by a gateway as 502. The proxy reads smaller
+  bucket ranges in sequence at the original step. The default of 0 keeps the
+  previous behavior (#2236).
 
 ### Changed
 
@@ -37,6 +40,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The check that reads the rejected line again now reads it without the series grouping written ahead of the
   conversion, which had cleared the line's stream id. Reads of clean data send nothing new. Answers cached as a 200
   for such queries are not served after the upgrade. Refs #2210.
+
+## [2.472.0] - 2026-12-15
+
+### Added
+
+- A query refused by a limit only the proxy has (`-manual-range-metric-row-limit`, the `-binary-metric-max-*` budgets, `-multi-tenant-max-fanout`, `-max-query-ast-nodes`, `-max-query-nesting-depth` and `-max-query-plan-time`) is answered with the header `X-Loki-VL-Own-Limit: true`, and `-own-limit-status` sets its HTTP status. Unset (`0`), the status is as before: `400` with Loki's text for a query over one of its limits, which Loki, having no such limit, would answer. A gateway that keeps Loki behind the proxy and retries a server error there sets `500`, or acts on the header with the status left as Loki's, so such a query is answered by Loki instead of failing for the client; the text, the error body and the request log line with the limit's flag are unchanged, and Loki's own limits (`max_query_series`, `max_query_length`, `max_query_lookback`, the message size) keep Loki's status and carry no header.
 
 ## [2.471.0] - 2026-12-15
 
