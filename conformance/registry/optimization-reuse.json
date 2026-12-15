@@ -1,0 +1,421 @@
+[
+  {
+    "mechanism": "settled-results",
+    "package": "internal/proxy",
+    "helper": "serveQueryRangeSteps",
+    "uses": [
+      {
+        "family": "query_range",
+        "callers": [
+          "proxy.go#handleQueryRange"
+        ],
+        "case": "quality/query-range-settled-steps",
+        "test": "TestQueryRangeStepsMatchUncached"
+      }
+    ],
+    "reviews": [
+      {
+        "family": "bare JSON min and max",
+        "status": "candidate",
+        "reason": "Verify route identity and merged limits on each supported profile.",
+        "case": "semantics/unwrap-over-time-range-windows"
+      },
+      {
+        "family": "bare sum and avg",
+        "status": "candidate",
+        "reason": "Test weighting, rounding and conversion error selection.",
+        "case": "semantics/unwrap-over-time-range-windows"
+      },
+      {
+        "family": "first and last",
+        "status": "candidate",
+        "reason": "Check equal timestamps and both window edges.",
+        "case": "semantics/unwrap-over-time-range-windows"
+      },
+      {
+        "family": "stddev and stdvar",
+        "status": "candidate",
+        "reason": "Check numerical stability across partitions.",
+        "case": "semantics/unwrap-over-time-range-windows"
+      },
+      {
+        "family": "label_replace transforms",
+        "status": "candidate",
+        "reason": "Check collisions and output order after replacement.",
+        "case": "semantics/label-replace-aggregation-over-transform"
+      },
+      {
+        "family": "whole binary expression",
+        "status": "excluded",
+        "reason": "Reuse operands independently before vector matching.",
+        "case": "semantics/rank-over-binary-operation"
+      },
+      {
+        "family": "window-wide Drilldown ranking",
+        "status": "excluded",
+        "reason": "A partial ranking may omit a series needed by the complete request.",
+        "case": "quality/query-range-settled-steps"
+      }
+    ]
+  },
+  {
+    "mechanism": "step-eligibility",
+    "package": "internal/proxy",
+    "helper": "queryStepsShape",
+    "uses": [
+      {
+        "family": "window functions including quantile and rate_counter",
+        "callers": [
+          "query_range_steps.go#queryStepsFor"
+        ],
+        "case": "quality/query-range-settled-steps",
+        "test": "TestQueryRangeStepsOnlyPerStepAnswers"
+      }
+    ],
+    "reviews": []
+  },
+  {
+    "mechanism": "gap-calculation",
+    "package": "internal/proxy",
+    "helper": "statsExtentGaps",
+    "uses": [
+      {
+        "family": "result steps",
+        "callers": [
+          "query_range_steps.go#serveQueryRangeSteps"
+        ],
+        "case": "quality/query-range-settled-steps",
+        "test": "TestQueryRangeStepsGapsReadTogether"
+      },
+      {
+        "family": "VL statistics",
+        "callers": [
+          "stats_extent_cache.go#statsExtentAnswer"
+        ],
+        "case": "quality/query-range-extent-cache",
+        "test": "TestStatsExtentCacheDifferentialParsedMetrics"
+      }
+    ],
+    "reviews": []
+  },
+  {
+    "mechanism": "extent-storage",
+    "package": "internal/proxy",
+    "helper": "storeStatsExtentChunks",
+    "uses": [
+      {
+        "family": "steps",
+        "callers": [
+          "query_range_steps.go#storeQuerySteps"
+        ],
+        "case": "quality/query-range-settled-steps",
+        "test": "TestQueryRangeStepsScopeAndAccounting"
+      },
+      {
+        "family": "statistics",
+        "callers": [
+          "stats_extent_cache.go#statsExtentMiss",
+          "stats_extent_cache.go#statsExtentAnswer"
+        ],
+        "case": "quality/query-range-extent-cache",
+        "test": "TestStatsExtentCacheTenantIsolation"
+      }
+    ],
+    "reviews": []
+  },
+  {
+    "mechanism": "series-merge",
+    "package": "internal/proxy",
+    "helper": "mergeQuerySteps",
+    "uses": [
+      {
+        "family": "matrix union and bounds",
+        "callers": [
+          "query_range_steps.go#renderQuerySteps"
+        ],
+        "case": "quality/query-range-settled-steps",
+        "test": "TestQueryRangeStepsSeriesLimit"
+      }
+    ],
+    "reviews": []
+  },
+  {
+    "mechanism": "ordered-admission",
+    "package": "internal/proxy",
+    "helper": "armOrderedJSONSteps",
+    "uses": [
+      {
+        "family": "JSON count and rate",
+        "callers": [
+          "ordered_json_metric.go#serveOrderedJSONMetric"
+        ],
+        "case": "quality/query-range-settled-steps",
+        "test": "TestOrderedJSONSettledStepsRateAndSlidingRange"
+      },
+      {
+        "family": "mixed and split",
+        "callers": [
+          "ordered_json_metric.go#armOrderedJSONStatsSteps"
+        ],
+        "case": "semantics/two-parsers-keep-one",
+        "test": "TestOrderedMixedStatsHTTPRepeatAndShiftReuseOriginalSteps"
+      }
+    ],
+    "reviews": [
+      {
+        "family": "ordered bytes_rate and bytes_over_time",
+        "status": "excluded",
+        "reason": "TestOrderedJSONSettledStepsExcludedFunctions keeps these outside the raw JSON key space.",
+        "case": "quality/query-range-settled-steps"
+      }
+    ]
+  },
+  {
+    "mechanism": "unpack-split",
+    "package": "internal/proxy",
+    "helper": "serveUnpackSplitMetric",
+    "uses": [
+      {
+        "family": "direct unpack",
+        "callers": [
+          "ordered_json_metric.go#handleOrderedJSONMetric"
+        ],
+        "case": "semantics/translator-writes-unpack-as-unpack-json",
+        "test": "TestUnpackSplitKeepsSettledSteps"
+      },
+      {
+        "family": "ranked unpack",
+        "callers": [
+          "unpack_split.go#serveRankedUnpackSplit"
+        ],
+        "case": "semantics/translator-writes-unpack-as-unpack-json",
+        "test": "TestRankedUnpackSplitSeriesLimit"
+      }
+    ],
+    "reviews": []
+  },
+  {
+    "mechanism": "parser-probe-coverage",
+    "package": "internal/proxy",
+    "helper": "coveredWindowProbe",
+    "uses": [
+      {
+        "family": "level presence",
+        "callers": [
+          "detected_level_presence.go#detectedLevelMask"
+        ],
+        "case": "semantics/json-metric-detected-level-derivation",
+        "test": "TestCoveredWindowProbeRefreshChecksOnlyTheRecentTail"
+      },
+      {
+        "family": "stored spellings",
+        "callers": [
+          "stored_spellings.go#storedSpellingHeld"
+        ],
+        "case": "semantics/underscore-label-filter-on-stored-dotted-field",
+        "test": "TestStoredSpellingFoundVerdictReusedMatchesLoki"
+      },
+      {
+        "family": "parser hazards",
+        "callers": [
+          "ordered_json_valid_split.go#jsonLokiRejectHazardRisk",
+          "ordered_json_valid_split.go#jsonUnparsedLineRisk",
+          "ordered_json_valid_split.go#storedLevelForeignFieldRisk"
+        ],
+        "case": "semantics/json-detected-level-error-split",
+        "test": "TestJSONUnparsedLineRiskPerTenant"
+      },
+      {
+        "family": "parser checks",
+        "callers": [
+          "ordered_json_metric.go#rememberedRisk"
+        ],
+        "case": "semantics/json-metric-detected-level-derivation",
+        "test": "TestCoveredWindowProbeKeepsScopesApart"
+      }
+    ],
+    "reviews": []
+  },
+  {
+    "mechanism": "metadata-segments",
+    "package": "internal/proxy",
+    "helper": "planInventorySegments",
+    "uses": [
+      {
+        "family": "labels and values",
+        "callers": [
+          "metadata_inventory.go#inventoryPlan"
+        ],
+        "case": "semantics/label-inventory-exact-and-incremental",
+        "test": "TestLabelsInventory_CoveredEndsMatchOneFullRangeCall"
+      },
+      {
+        "family": "index volume",
+        "callers": [
+          "volume_segments.go#volumeSegmentPlan"
+        ],
+        "case": "quality/index-volume-settled-segments",
+        "test": "TestVolumeSegmentsMatchWholeWindowOverRandomWindows"
+      }
+    ],
+    "reviews": [
+      {
+        "family": "series endpoint",
+        "status": "candidate",
+        "reason": "Verify complete label sets, tenant isolation and late arrivals before sharing segments.",
+        "case": "semantics/label-inventory-exact-and-incremental"
+      }
+    ]
+  },
+  {
+    "mechanism": "pattern-inputs",
+    "package": "internal/proxy",
+    "helper": "patternWindowInputsCached",
+    "uses": [
+      {
+        "family": "pattern counts",
+        "callers": [
+          "patterns_counts.go#patternsFromCounts"
+        ],
+        "case": "semantics/patterns-history-window-reads",
+        "test": "TestPatternsFromCountsReuseSettledWindows"
+      }
+    ],
+    "reviews": [
+      {
+        "family": "final ranking",
+        "status": "excluded",
+        "reason": "Mine the combined inputs before applying the global limit.",
+        "case": "semantics/patterns-history-window-reads"
+      }
+    ]
+  },
+  {
+    "mechanism": "detected-fields",
+    "package": "internal/proxy",
+    "helper": "getCachedDetectedFields",
+    "uses": [
+      {
+        "family": "fields and values",
+        "callers": [
+          "drilldown.go#detectFields"
+        ],
+        "case": "quality/detected-metadata-proxy-cache",
+        "test": "TestHandleDetectedFieldsAndValuesReuseCachedScan"
+      }
+    ],
+    "reviews": []
+  },
+  {
+    "mechanism": "detected-labels",
+    "package": "internal/proxy",
+    "helper": "getCachedDetectedLabels",
+    "uses": [
+      {
+        "family": "labels",
+        "callers": [
+          "drilldown.go#detectLabelsFor"
+        ],
+        "case": "quality/detected-metadata-proxy-cache",
+        "test": "TestHandleDetectedLabelsReuseCachedScan"
+      }
+    ],
+    "reviews": []
+  },
+  {
+    "mechanism": "rank-operand",
+    "package": "internal/proxy",
+    "helper": "rankRangeOperand",
+    "uses": [
+      {
+        "family": "topk and bottomk over binary",
+        "callers": [
+          "metric_agg.go#rankUnfoldedOperand"
+        ],
+        "case": "semantics/rank-over-binary-operation",
+        "test": "TestRangeRankOverBinaryReusesOperandAnswers"
+      }
+    ],
+    "reviews": []
+  },
+  {
+    "mechanism": "bounded-cardinality",
+    "package": "internal/proxy",
+    "helper": "rootSeriesCountIn",
+    "uses": [
+      {
+        "family": "series limit",
+        "callers": [
+          "bare_root_bucket_merge.go#rootOverSeriesLimit"
+        ],
+        "case": "semantics/unwrap-over-time-range-windows",
+        "test": "TestRootOverSeriesLimit"
+      },
+      {
+        "family": "sampled series",
+        "callers": [
+          "bare_root_bucket_merge.go#rootSeriesCountOf"
+        ],
+        "case": "semantics/unwrap-over-time-range-windows",
+        "test": "TestRootSeriesProbeTail"
+      }
+    ],
+    "reviews": [
+      {
+        "family": "first read projection by full line",
+        "status": "excluded",
+        "reason": "A low-cardinality sample cannot bound distinct lines over the entire range.",
+        "case": "semantics/unwrap-over-time-range-windows"
+      }
+    ]
+  },
+  {
+    "mechanism": "extraction-list-replay",
+    "package": "internal/proxy",
+    "helper": "unwrapParseLine",
+    "uses": [
+      {
+        "family": "json and logfmt extraction list of plain keys and json alias",
+        "callers": [
+          "unwrap_conversion_error.go#unwrapLokiLabels"
+        ],
+        "case": "semantics/unwrap-extraction-list-conversion-error",
+        "test": "TestUnwrapLokiLabelsExtractionList"
+      },
+      {
+        "family": "line_format template parse of a json or logfmt stage without a list",
+        "callers": [
+          "template_pipeline.go#templateParse"
+        ],
+        "case": "semantics/line-format-template-functions",
+        "test": "TestTemplateParsersMatchLoki"
+      }
+    ],
+    "reviews": [
+      {
+        "family": "logfmt alias (a=\"key\")",
+        "status": "candidate",
+        "reason": "Served from raw rows that carry no conversion gate; the replay would need the gate first.",
+        "case": "semantics/unwrap-extraction-list-alias-and-unnamed-label"
+      },
+      {
+        "family": "list that does not name the unwrapped label",
+        "status": "candidate",
+        "reason": "Loki drops the label and has no sample; the plan must read the label only from the list.",
+        "case": "semantics/unwrap-extraction-list-alias-and-unnamed-label"
+      },
+      {
+        "family": "json path and key holding an object or array",
+        "status": "excluded",
+        "reason": "The replay answers not reproduced and the answer is unchanged.",
+        "case": "semantics/unwrap-extraction-list-conversion-error"
+      },
+      {
+        "family": "logfmt --strict and --keep-empty",
+        "status": "excluded",
+        "reason": "The replay answers not reproduced and the answer is unchanged.",
+        "case": "semantics/unwrap-extraction-list-conversion-error"
+      }
+    ]
+  }
+]

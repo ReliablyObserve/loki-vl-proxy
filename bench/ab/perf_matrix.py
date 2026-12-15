@@ -997,7 +997,7 @@ RANKED_RE = re.compile(r"\s*(?:topk|bottomk)\s*\(\s*(\d+)\s*,")
 def ranked_max_points(query, secs, step, instant=False):
     """The most points a topk or bottomk answer can hold, or None for any other query: k per step (Loki keeps at most k
     series per step), over the steps of [end - secs, end] or the one step of an instant query."""
-    found = RANKED_RE.match(query or "")
+    found = RANKED_RE.match(differ.ranked_expression(query))
     if not found:
         return None
     k = int(found.group(1))

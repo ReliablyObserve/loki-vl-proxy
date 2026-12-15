@@ -279,3 +279,30 @@ func TestUnwrapListConversionCacheKeysFenced(t *testing.T) {
 		}
 	}
 }
+
+// The list fence reads the plan alone: it fires for the same queries, and writes the same key, with the lowering on
+// and off (the conversion check runs both ways), and it adds nothing to another query's key in either mode.
+//
+// conformance: semantics/unwrap-extraction-list-conversion-error
+func TestUnwrapListConversionFenceIsModeIndependent(t *testing.T) {
+	for _, q := range []string{
+		`max_over_time({app="a"} | logfmt duration_ms | unwrap duration_ms [5m])`,
+		`sum by (app) (avg_over_time({app="a"} | json d="duration_ms" | unwrap d [5m]))`,
+		`max_over_time({app="a"} | logfmt | unwrap duration_ms [5m])`,
+		`sum(rate({app="a"} | json [5m]))`,
+	} {
+		r := httptest.NewRequest("GET", "/loki/api/v1/query_range?step=60", nil)
+		on := responseKeyFencesForMode(r, q, responseKeyInnerQueryRange, true)
+		off := responseKeyFencesForMode(r, q, responseKeyInnerQueryRange, false)
+		if got, want := strings.Contains(on, unwrapListConversionResponseVersion), strings.Contains(off, unwrapListConversionResponseVersion); got != want {
+			t.Errorf("%s: list fence on %v, off %v", q, got, want)
+		}
+		wantFence := unwrapListConversionResponseKeyVersion(q, spelledOtherwise(q)) != ""
+		if strings.Contains(on, unwrapListConversionResponseVersion) != wantFence {
+			t.Errorf("%s: fence in key %q, want %v", q, on, wantFence)
+		}
+		if !wantFence && strings.Contains(off, "unwrap-list") {
+			t.Errorf("%s: list fence on a query without the shape: %q", q, off)
+		}
+	}
+}

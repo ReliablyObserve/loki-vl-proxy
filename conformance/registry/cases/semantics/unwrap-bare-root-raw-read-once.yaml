@@ -49,7 +49,7 @@ gap:
   visual_reason: 'the answer does not change; only the VictoriaLogs calls and the time to answer do'
   impact: explore-visible
   effort: S
-  area: 'internal/proxy/bare_root_bucket_merge.go (serveBareRootBucketMergeRace, after rootTooLargeChunks)'
+  area: 'internal/proxy/bare_root_bucket_merge.go (serveProbedRootWindow, after rootTooLargeChunks)'
   loki: 'one read of the window'
   proxy: 'the raw rows of the window read twice; the first read answered and was dropped'
   planned_test: 'TestBareRootTooLargeReadsRawOnce (internal/proxy): one raw read per request, for a first request and for a later one of the same window that the cached verdict refuses, and the raw evaluator answer with the merge off'
