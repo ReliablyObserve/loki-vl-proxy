@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.474.0] - 2026-12-15
+
 ### Changed
 
 - A replica waiting for the owner of a Logs Drilldown pattern state now
