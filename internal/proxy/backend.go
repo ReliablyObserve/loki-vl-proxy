@@ -700,20 +700,12 @@ func (p *Proxy) vlPostSend(ctx context.Context, path string, params, sentParams 
 		})
 	}
 	params, witness := p.pruneLevelChain(ctx, path, params)
-	params = guardOutboundQuery(p.withBackendTimeoutArg(ctx, path, p.withDeleteTombstoneParams(ctx, path, withExclusionParams(ctx, path, p.scopedTenantParams(ctx, params)))), p.exactRegexps())
-	sendPath, sendParams := path, params
-	if folded {
-		var err error
-		if sendParams, err = SeriesFoldQueryParams(params); err != nil {
-			return nil, err
-		}
-		sendPath = seriesFoldQueryPath
-	}
-	resp, err := p.sendScopedPost(ctx, path, sendPath, params, sendParams)
+	params = p.withBackendTimeoutArg(ctx, path, p.withDeleteTombstoneParams(ctx, path, withExclusionParams(ctx, path, p.scopedTenantParams(ctx, params))))
+	resp, err := p.sendScopedPost(ctx, path, params, folded)
 	if err != nil {
 		return nil, err
 	}
-	if resp.StatusCode == http.StatusBadGateway && p.statsMemoryMaxParts > 1 && sendPath == statsQueryRangePath {
+	if resp.StatusCode == http.StatusBadGateway && p.statsMemoryMaxParts > 1 && !folded && path == statsQueryRangePath {
 		resp, err = p.recoverStatsMemory(ctx, params, resp)
 		if err != nil {
 			return nil, err
@@ -746,7 +738,16 @@ func (p *Proxy) vlPostSend(ctx context.Context, path string, params, sentParams 
 
 // sendScopedPost sends an already scoped POST. A split read repeats admission
 // and observation for each part but applies parser checks only after assembly.
-func (p *Proxy) sendScopedPost(ctx context.Context, path, sendPath string, params, sendParams url.Values) (*http.Response, error) {
+func (p *Proxy) sendScopedPost(ctx context.Context, path string, params url.Values, folded bool) (*http.Response, error) {
+	params = guardOutboundQuery(params, p.exactRegexps())
+	sendPath, sendParams := path, params
+	if folded {
+		var err error
+		if sendParams, err = SeriesFoldQueryParams(params); err != nil {
+			return nil, err
+		}
+		sendPath = seriesFoldQueryPath
+	}
 	u := backendRequestURL(p.backend, sendPath)
 	querycorpus.RecordBackend(sendPath, sendParams.Get("query"))
 	if resp, err, ok := p.predictVLRefusal(ctx, http.MethodPost, sendPath, sendParams); ok {

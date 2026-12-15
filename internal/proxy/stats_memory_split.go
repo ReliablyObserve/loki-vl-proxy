@@ -40,7 +40,7 @@ func (p *Proxy) recoverStatsMemory(ctx context.Context, params url.Values, resp 
 		gap := gaps[0]
 		gaps = gaps[1:]
 		ps := grid.gapParams(gap)
-		child, err := p.sendScopedPost(ctx, statsQueryRangePath, statsQueryRangePath, ps, ps)
+		child, err := p.sendScopedPost(ctx, statsQueryRangePath, ps, false)
 		if err != nil {
 			return nil, err
 		}
