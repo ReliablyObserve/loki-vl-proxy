@@ -360,7 +360,7 @@
       "VectorAgg stddev parsed label operand": 2,
       "VectorAgg without empty": 2
     },
-    "delegated_differ_rows": 363,
+    "delegated_differ_rows": 303,
     "profiles": {
       "v1.49 loki profile": {
         "instant": {
@@ -405,7 +405,7 @@
           },
           "plan_matches_loki": 1013,
           "plan_matches_loki_empty": 300,
-          "translator_matches_loki": 2257,
+          "translator_matches_loki": 2317,
           "float_tolerance": 0,
           "plan_differs_by_class": {
             "adds a point Loki does not have": 10,
@@ -418,7 +418,7 @@
           "translator_differs_by_class": {
             "adds a point Loki does not have": 52,
             "adds a series Loki does not have": 34,
-            "answers status 200 where Loki answers 400": 146,
+            "answers status 200 where Loki answers 400": 86,
             "answers status 400 where Loki answers 200": 1,
             "misses a point Loki has": 23,
             "misses a series Loki has": 48,
@@ -550,7 +550,7 @@
           },
           "plan_matches_loki": 1013,
           "plan_matches_loki_empty": 300,
-          "translator_matches_loki": 2257,
+          "translator_matches_loki": 2317,
           "float_tolerance": 0,
           "plan_differs_by_class": {
             "adds a point Loki does not have": 10,
@@ -563,7 +563,7 @@
           "translator_differs_by_class": {
             "adds a point Loki does not have": 52,
             "adds a series Loki does not have": 34,
-            "answers status 200 where Loki answers 400": 146,
+            "answers status 200 where Loki answers 400": 86,
             "answers status 400 where Loki answers 200": 1,
             "misses a point Loki has": 23,
             "misses a series Loki has": 48,

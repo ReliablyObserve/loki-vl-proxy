@@ -355,6 +355,7 @@ func (b byKey) Swap(i, j int) {
 type metricHandlerRun struct {
 	status int
 	body   string
+	header http.Header
 	// sent are the request keys the handler sent; missing those the recorded answers lack.
 	sent, missing []string
 }
@@ -438,6 +439,7 @@ func runMetricHandlerAtClock(t *testing.T, prof diffProfile, mr metricRequest, f
 		BackendFeatureProbesDisabled: true,
 		ExecutionLimits:              proxy.ExecutionLimitsConfig{BackendMaxBufferedResponseBytes: mr.bufLimit},
 		RangeMetricStepMode:          mr.stepMode,
+		DisableQueryPlanLowering:     mr.loweringOff,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -469,7 +471,7 @@ func runMetricHandlerAtClock(t *testing.T, prof diffProfile, mr metricRequest, f
 	closeRun()
 	front.mu.Lock()
 	defer front.mu.Unlock()
-	return metricHandlerRun{status: rec.Code, body: rec.Body.String(), sent: uniqueSorted(front.sent), missing: uniqueSorted(front.missing)}
+	return metricHandlerRun{status: rec.Code, body: rec.Body.String(), header: rec.Header(), sent: uniqueSorted(front.sent), missing: uniqueSorted(front.missing)}
 }
 
 // warmStreamLabelNames sends req once, which starts the proxy's background listing of the tenant's stream label names,

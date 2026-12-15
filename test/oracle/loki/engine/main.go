@@ -93,6 +93,15 @@ type Answer struct {
 	Status int             `json:"status"`
 	Body   json.RawMessage `json:"body,omitempty"`
 	Error  string          `json:"error,omitempty"`
+	// HTTP is an engine error as Loki's HTTP error writer puts it on the wire; nil for any other answer.
+	HTTP *HTTPAnswer `json:"http,omitempty"`
+}
+
+// HTTPAnswer is an answer as written over HTTP: the status, the Content-Type and every byte of the body.
+type HTTPAnswer struct {
+	Status      int    `json:"status"`
+	ContentType string `json:"content_type"`
+	Body        string `json:"body"`
 }
 
 func main() {
@@ -260,6 +269,9 @@ func errAnswer(a Answer, err error) Answer {
 	} else {
 		a.Error = err.Error()
 	}
+	w := httptest.NewRecorder()
+	server.WriteError(err, w)
+	a.HTTP = &HTTPAnswer{Status: w.Code, ContentType: w.Header().Get("Content-Type"), Body: w.Body.String()}
 	return a
 }
 
