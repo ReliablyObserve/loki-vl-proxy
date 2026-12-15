@@ -3121,7 +3121,7 @@
    ]
   },
    "unwrap-bare-root": {
-   "description": "A range function at the root over a label unwrapped after a bare json or logfmt parser, on a window of one app and level narrowed by line filters to about a hundred series at 1h and a few hundred at 6h (the seed's lines each carry a unique id, so a series is about a line, and the merge serves a window only when its rows are few): the handlers answer it from the buckets of its series on the Loki-compatible profile (semantics/unwrap-bare-root-series-bucket-merge) and the plan's route rule names it (MetricRoute RootMerge). R1 reads the json parser, R2 the logfmt parser. The visual page explore-unwrap-bare-root-stddev shows the wider api-gateway selector. Run with the control set.",
+   "description": "A range function at the root over a label unwrapped after a bare json or logfmt parser, on a window of one app and level narrowed by line filters to about a hundred series at 1h and a few hundred at 6h (the seed's lines each carry a unique id, so a series is about a line, and the merge serves a window only when its rows are few): the handlers answer it from the buckets of its series on the Loki-compatible profile (semantics/unwrap-bare-root-series-bucket-merge) and the plan's route rule names it (MetricRoute RootMerge). R1 reads the json parser, R2 the logfmt parser. The visual page explore-unwrap-bare-root-stddev shows the same route on the api-gateway error stream narrowed by line filters to about eighty series at 1h. Run with the control set.",
    "ranges": [
     "1h",
     "6h"

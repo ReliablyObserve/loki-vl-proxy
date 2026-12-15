@@ -171,7 +171,7 @@
   {
    "id": "explore-unwrap-bare-root-stddev",
    "kind": "explore",
-   "query": "stddev_over_time({service_name=\"api-gateway\"} | json | unwrap duration_ms [5m])",
+   "query": "stddev_over_time({service_name=\"api-gateway\", level=\"error\"} |= \"\\\"status\\\": 502\" |= \"gateway timeout\" | json | unwrap duration_ms [5m])",
    "ranges": [
     "1h"
    ],
