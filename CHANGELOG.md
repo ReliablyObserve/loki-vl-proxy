@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Fixed missing samples when `unwrap` reads a field VictoriaLogs stores as integers, including
+  after a line filter. The proxy now checks a text copy of stored values and continues to use
+  parsed text directly. On 475 million rows, copying the field increased a plain
+  scan from 1.08 s to 1.35 s. The full validity check took 2.8 s. On VictoriaLogs 1.49, `last_over_time` can still return an
+  earlier value because of the known `row_max` issue.
+
 ## [2.469.0] - 2026-12-14
 
 ### Fixed

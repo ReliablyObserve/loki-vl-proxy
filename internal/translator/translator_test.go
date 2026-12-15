@@ -317,12 +317,12 @@ func TestMetricQueryTranslation(t *testing.T) {
 		{
 			name:  "quantile_over_time",
 			logql: `quantile_over_time(0.95, {app="nginx"} | unwrap duration [5m])`,
-			want:  `app:="nginx"` + UnwrapGate("duration") + ` | stats quantile(0.95, __lvp_v)`,
+			want:  `app:="nginx"` + UnwrapGateForStored("duration", "") + ` | stats quantile(0.95, __lvp_v)`,
 		},
 		{
 			name:  "quantile_over_time with by",
 			logql: `sum(quantile_over_time(0.99, {app="nginx"} | unwrap latency [5m])) by (host)`,
-			want:  `app:="nginx"` + UnwrapGate("latency") + ` | stats by (host) quantile(0.99, __lvp_v)`,
+			want:  `app:="nginx"` + UnwrapGateForStored("latency", "") + ` | stats by (host) quantile(0.99, __lvp_v)`,
 		},
 		{
 			name:  "absent_over_time",
@@ -332,12 +332,12 @@ func TestMetricQueryTranslation(t *testing.T) {
 		{
 			name:  "avg_over_time with unwrap",
 			logql: `avg_over_time({app="nginx"} | unwrap response_time [5m])`,
-			want:  `app:="nginx"` + UnwrapGate("response_time") + ` | stats avg(__lvp_v)`,
+			want:  `app:="nginx"` + UnwrapGateForStored("response_time", "") + ` | stats avg(__lvp_v)`,
 		},
 		{
 			name:  "rate_counter with unwrap",
 			logql: `rate_counter({app="nginx"} | unwrap requests_total [5m])`,
-			want:  `app:="nginx"` + UnwrapGate("requests_total") + ` | stats __rate_counter__(__lvp_v)`,
+			want:  `app:="nginx"` + UnwrapGateForStored("requests_total", "") + ` | stats __rate_counter__(__lvp_v)`,
 		},
 	}
 

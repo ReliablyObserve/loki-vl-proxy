@@ -128,7 +128,10 @@ func TestUnwrapConversionIsConvertedInTheStatsQuery(t *testing.T) {
 			}
 			// No filter after the unwrap drops the error: the gate also counts the
 			// values the conversion rejects, in a group of their own.
-			want := unwrapCountedGate("v", tc.conv) + tc.want
+			want := unwrapCountedGateStored("v", tc.conv) + tc.want
+			if strings.Contains(tc.query, "| logfmt") {
+				want = unwrapCountedGateText("v", tc.conv) + tc.want
+			}
 			if q := fake.query("/select/logsql/stats_query_range"); !strings.Contains(q, want) {
 				t.Fatalf("expected %q in the VictoriaLogs query, got %q", want, q)
 			}
@@ -153,12 +156,12 @@ func TestUnwrapStatsQueriesCarryTheSampleGate(t *testing.T) {
 		// A filter after the unwrap drops the conversion errors: the gate drops the rejected
 		// values, and a plain one still counts the nan values apart (unwrapNaN).
 		// The stats pick the row of the extreme and read its text (unwrapTextQuery).
-		{"native range", `sum by (app) (max_over_time({app="x"} | unwrap b | __error__="" [1m]))`, "/select/logsql/stats_query_range", unwrapCountedGateMode("b", "", false) + nativeMaxText},
-		{"bare parser buckets", `max_over_time({app="x"} | logfmt | unwrap b | __error__="" [2m])`, "/select/logsql/stats_query_range", unwrapCountedGateMode("b", "", false) + " | stats by (_stream, __lvp_bad) " + maxBucketStats + " " + extremeBucketUnpack + " | stats by (_stream, __lvp_bad) " + extremeBucketValue},
-		{"a duration has no nan: the plain gate", `sum by (app) (max_over_time({app="x"} | unwrap duration(b) | __error__="" [1m]))`, "/select/logsql/stats_query_range", translator.UnwrapGateFor("b", "duration") + " | stats by (app) max(__lvp_v)"},
+		{"native range", `sum by (app) (max_over_time({app="x"} | unwrap b | __error__="" [1m]))`, "/select/logsql/stats_query_range", unwrapCountedGateMode("b", "", false, true) + nativeMaxText},
+		{"bare parser buckets", `max_over_time({app="x"} | logfmt | unwrap b | __error__="" [2m])`, "/select/logsql/stats_query_range", unwrapCountedGateMode("b", "", false, false) + " | stats by (_stream, __lvp_bad) " + maxBucketStats + " " + extremeBucketUnpack + " | stats by (_stream, __lvp_bad) " + extremeBucketValue},
+		{"a duration has no nan: the plain gate", `sum by (app) (max_over_time({app="x"} | unwrap duration(b) | __error__="" [1m]))`, "/select/logsql/stats_query_range", translator.UnwrapGateForStored("b", "duration") + " | stats by (app) max(__lvp_v)"},
 		// Without the error filter the gate also counts the rejected values.
-		{"native range, counted", `sum by (app) (max_over_time({app="x"} | unwrap b [1m]))`, "/select/logsql/stats_query_range", unwrapCountedGate("b", "") + nativeMaxText},
-		{"bare parser buckets, counted", `max_over_time({app="x"} | logfmt | unwrap b [2m])`, "/select/logsql/stats_query_range", unwrapCountedGate("b", "") + " | stats by (_stream, __lvp_bad) " + maxBucketStats + " " + extremeBucketUnpack + " | stats by (_stream, __lvp_bad) " + extremeBucketValue},
+		{"native range, counted", `sum by (app) (max_over_time({app="x"} | unwrap b [1m]))`, "/select/logsql/stats_query_range", unwrapCountedGateStored("b", "") + nativeMaxText},
+		{"bare parser buckets, counted", `max_over_time({app="x"} | logfmt | unwrap b [2m])`, "/select/logsql/stats_query_range", unwrapCountedGateText("b", "") + " | stats by (_stream, __lvp_bad) " + maxBucketStats + " " + extremeBucketUnpack + " | stats by (_stream, __lvp_bad) " + extremeBucketValue},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			srv, fake := newUnwrapFakeVL(t, nil)
@@ -218,14 +221,14 @@ func TestUnwrapQuantileReadsValueCounts(t *testing.T) {
 	for _, tc := range []struct {
 		name, query, gate, by, want string
 	}{
-		{"tumbling", `quantile_over_time(0.5, {app="x"} | unwrap n [1m]) by (app)`, unwrapCountedGate("n", ""), "app, ", "20"},
-		{"sliding", `quantile_over_time(0.5, {app="x"} | unwrap n [2m]) by (app)`, unwrapCountedGate("n", ""), "app, ", "20"},
-		{"summed", `sum by (app) (quantile_over_time(0.5, {app="x"} | unwrap n [1m]) by (app))`, unwrapCountedGate("n", ""), "app, ", "20"},
-		{"duration", `quantile_over_time(0.5, {app="x"} | unwrap duration(n) [1m]) by (app)`, unwrapCountedGate("n", "duration"), "app, ", "20"},
-		{"bytes", `quantile_over_time(0.5, {app="x"} | unwrap bytes(n) [1m]) by (app)`, unwrapCountedGate("n", "bytes"), "app, ", "20"},
-		{"duration_seconds", `quantile_over_time(0.5, {app="x"} | unwrap duration_seconds(n) [1m]) by (app)`, unwrapCountedGate("n", "duration"), "app, ", "20"},
-		{"summed duration_seconds", `sum by (app) (quantile_over_time(0.5, {app="x"} | unwrap duration_seconds(n) [1m]) by (app))`, unwrapCountedGate("n", "duration"), "app, ", "20"},
-		{"error filter", `quantile_over_time(0.5, {app="x"} | unwrap n | __error__="" [1m]) by (app)`, unwrapCountedGateMode("n", "", false), "app, ", "20"},
+		{"tumbling", `quantile_over_time(0.5, {app="x"} | unwrap n [1m]) by (app)`, unwrapCountedGateStored("n", ""), "app, ", "20"},
+		{"sliding", `quantile_over_time(0.5, {app="x"} | unwrap n [2m]) by (app)`, unwrapCountedGateStored("n", ""), "app, ", "20"},
+		{"summed", `sum by (app) (quantile_over_time(0.5, {app="x"} | unwrap n [1m]) by (app))`, unwrapCountedGateStored("n", ""), "app, ", "20"},
+		{"duration", `quantile_over_time(0.5, {app="x"} | unwrap duration(n) [1m]) by (app)`, unwrapCountedGateStored("n", "duration"), "app, ", "20"},
+		{"bytes", `quantile_over_time(0.5, {app="x"} | unwrap bytes(n) [1m]) by (app)`, unwrapCountedGateStored("n", "bytes"), "app, ", "20"},
+		{"duration_seconds", `quantile_over_time(0.5, {app="x"} | unwrap duration_seconds(n) [1m]) by (app)`, unwrapCountedGateStored("n", "duration"), "app, ", "20"},
+		{"summed duration_seconds", `sum by (app) (quantile_over_time(0.5, {app="x"} | unwrap duration_seconds(n) [1m]) by (app))`, unwrapCountedGateStored("n", "duration"), "app, ", "20"},
+		{"error filter", `quantile_over_time(0.5, {app="x"} | unwrap n | __error__="" [1m]) by (app)`, unwrapCountedGateMode("n", "", false, true), "app, ", "20"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			emu := &vlemu.Emulator{T: t, Field: "n"}
@@ -263,7 +266,7 @@ func TestUnwrapRateSlidingWindowSumsBuckets(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("%d %s", rec.Code, rec.Body.String())
 	}
-	want := unwrapCountedGate("n", "") + " | stats by (app, __lvp_bad) sum(__lvp_v) as c, count() as __sample_count"
+	want := unwrapCountedGateStored("n", "") + " | stats by (app, __lvp_bad) sum(__lvp_v) as c, count() as __sample_count"
 	if q := fake.query("/select/logsql/stats_query_range"); !strings.Contains(q, want) {
 		t.Fatalf("expected %q in the VictoriaLogs query, got %q", want, q)
 	}
@@ -410,7 +413,9 @@ func TestUnwrapDurationSecondsRoutesLikeDuration(t *testing.T) {
 						t.Errorf("instant=%v: VictoriaLogs call %d differs\n duration_seconds: %v\n duration:         %v", instant, i, got.vl[i], want.vl[i])
 					}
 					gated = gated || strings.Contains(got.vl[i].query, translator.UnwrapGateFor("d", "duration")) ||
-						strings.Contains(got.vl[i].query, unwrapCountedGate("d", "duration"))
+						strings.Contains(got.vl[i].query, translator.UnwrapGateForStored("d", "duration")) ||
+						strings.Contains(got.vl[i].query, unwrapCountedGateStored("d", "duration")) ||
+						strings.Contains(got.vl[i].query, unwrapCountedGateText("d", "duration"))
 					if strings.Contains(got.vl[i].query, "duration_seconds") {
 						t.Errorf("the wrapper must not reach VictoriaLogs: %q", got.vl[i].query)
 					}

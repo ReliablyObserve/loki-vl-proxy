@@ -1,7 +1,6 @@
 package translate
 
 import (
-	"strconv"
 	"strings"
 	"testing"
 )
@@ -9,21 +8,19 @@ import (
 // splitUnwrapGateReference is SplitUnwrapGate as it was before the range filter check in front: every conversion's
 // gate is written and compared.
 func splitUnwrapGateReference(query string) (base, field string, ok bool) {
-	idx := strings.LastIndex(query, ` | filter "`)
-	if idx < 0 {
-		return query, "", false
-	}
-	m := unwrapGateMarkerRE.FindStringSubmatch(query[idx:])
-	if m == nil {
-		return query, "", false
-	}
-	field, err := strconv.Unquote(m[1])
-	if err != nil {
-		return query, "", false
-	}
-	for _, conv := range []string{"", "duration", "bytes"} {
-		if query[idx:] == UnwrapGateFor(field, conv) {
-			return query[:idx], field, true
+	for _, start := range []string{` | format "<`, ` | filter "`} {
+		idx := strings.LastIndex(query, start)
+		if idx < 0 {
+			continue
+		}
+		field, stringify, ok := UnwrapGateMarker(query[idx:])
+		if !ok {
+			continue
+		}
+		for _, conv := range []string{"", "duration", "bytes"} {
+			if query[idx:] == UnwrapGateForForm(field, conv, stringify) {
+				return query[:idx], field, true
+			}
 		}
 	}
 	return query, "", false
