@@ -25,22 +25,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- `first_over_time`, `last_over_time`, `avg_over_time`, `stddev_over_time`, `stdvar_over_time`, `max_over_time`
-  and `min_over_time` of an unwrapped label after `| json` or `| logfmt`, with no grouping, again name a parsed
-  key that has the name of a stream label `<name>_extracted` when its value equals the stream label's value, as
-  Loki does (for example `level_extracted="info"` on a stream with `level="info"` whose lines hold
-  `"level":"info"`). The series read from VictoriaLogs stats lost that label and showed one series where Loki shows
-  its own `_extracted` series. A key with another value, or no collision, was and stays as before; values, order,
-  limits, fallbacks and VictoriaLogs calls do not change.
-
-## [2.472.0] - 2026-12-15
-
-### Added
-
-- A query refused by a limit only the proxy has (`-manual-range-metric-row-limit`, the `-binary-metric-max-*` budgets, `-multi-tenant-max-fanout`, `-max-query-ast-nodes`, `-max-query-nesting-depth` and `-max-query-plan-time`) is answered with the header `X-Loki-VL-Own-Limit: true`, and `-own-limit-status` sets its HTTP status. Unset (`0`), the status is as before: `400` with Loki's text for a query over one of its limits, which Loki, having no such limit, would answer. A gateway that keeps Loki behind the proxy and retries a server error there sets `500`, or acts on the header with the status left as Loki's, so such a query is answered by Loki instead of failing for the client; the text, the error body and the request log line with the limit's flag are unchanged, and Loki's own limits (`max_query_series`, `max_query_length`, `max_query_lookback`, the message size) keep Loki's status and carry no header.
-
-### Fixed
-
 - A range metric over `| logfmt`, `| json`, `| regexp` or `| pattern` that the proxy
   reads from raw rows now labels its series with the `detected_level` stored with each
   line, as Loki does. It no longer takes the `level` key the parser read from the line.
@@ -63,6 +47,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   goes on reading right after a quoted value it cannot decode, as Loki does; this
   changes the parsed labels of such lines on the other routes that use it. Covered
   by the same cache fence (`@stream-level-series-v5`).
+
+- `first_over_time`, `last_over_time`, `avg_over_time`, `stddev_over_time`, `stdvar_over_time`, `max_over_time`
+  and `min_over_time` of an unwrapped label after `| json` or `| logfmt`, with no grouping, again name a parsed
+  key that has the name of a stream label `<name>_extracted` when its value equals the stream label's value, as
+  Loki does (for example `level_extracted="info"` on a stream with `level="info"` whose lines hold
+  `"level":"info"`). The series read from VictoriaLogs stats lost that label and showed one series where Loki shows
+  its own `_extracted` series. A key with another value, or no collision, was and stays as before; values, order,
+  limits, fallbacks and VictoriaLogs calls do not change.
+
+## [2.472.0] - 2026-12-15
+
+### Added
+
+- A query refused by a limit only the proxy has (`-manual-range-metric-row-limit`, the `-binary-metric-max-*` budgets, `-multi-tenant-max-fanout`, `-max-query-ast-nodes`, `-max-query-nesting-depth` and `-max-query-plan-time`) is answered with the header `X-Loki-VL-Own-Limit: true`, and `-own-limit-status` sets its HTTP status. Unset (`0`), the status is as before: `400` with Loki's text for a query over one of its limits, which Loki, having no such limit, would answer. A gateway that keeps Loki behind the proxy and retries a server error there sets `500`, or acts on the header with the status left as Loki's, so such a query is answered by Loki instead of failing for the client; the text, the error body and the request log line with the limit's flag are unchanged, and Loki's own limits (`max_query_series`, `max_query_length`, `max_query_lookback`, the message size) keep Loki's status and carry no header.
 
 ## [2.471.0] - 2026-12-15
 
