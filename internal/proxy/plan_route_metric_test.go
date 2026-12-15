@@ -1244,7 +1244,9 @@ func TestMetricRouteRangeFunctionEdges(t *testing.T) {
 		{q: `last_over_time({app="ra"} | unwrap duration(n) [90s]) by (pod, zone)`},
 		{q: `first_over_time({app="ra"} | unwrap n [1m] offset 5m)`},
 		{q: `last_over_time({app="ra"} | unwrap n [1m]) by (detected_level)`, delegated: "RangeAgg route unwrap grouping"},
-		{q: `first_over_time({app="ra"} | logfmt | unwrap n [1m])`, delegated: "RangeAgg route unwrap pipeline"},
+		// a parser with an extraction list keeps the pipeline delegation (one of every key is the root merge's, on the
+		// Loki-compatible profile: TestRouteDecidesTheRootMerge)
+		{q: `first_over_time({app="ra"} | logfmt k | unwrap n [1m])`, delegated: "RangeAgg route unwrap pipeline"},
 		// the functions read another way stay delegated by name
 		{q: `quantile_over_time(0.5, {app="ra"} | unwrap n [1m])`, delegated: "RangeAgg route unwrap quantile"},
 		{q: `stdvar_over_time({app="ra"} | unwrap n [1m])`, delegated: "RangeAgg route unwrap stdvar"},
