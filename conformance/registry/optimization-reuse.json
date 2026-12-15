@@ -368,5 +368,36 @@
         "case": "semantics/unwrap-over-time-range-windows"
       }
     ]
+  },
+  {
+    "mechanism": "complete-step-admission",
+    "package": "internal/proxy",
+    "helper": "armCompleteQuerySteps",
+    "uses": [
+      {
+        "family": "ordered JSON",
+        "callers": [
+          "ordered_json_metric.go#armOrderedJSONSteps"
+        ],
+        "case": "quality/query-range-settled-steps",
+        "test": "TestOrderedJSONSettledStepsReuse"
+      },
+      {
+        "family": "unpack",
+        "callers": [
+          "unpack_split.go#serveUnpackSplitMetric"
+        ],
+        "case": "semantics/translator-writes-unpack-as-unpack-json",
+        "test": "TestUnpackSplitKeepsSettledSteps"
+      }
+    ],
+    "reviews": [
+      {
+        "family": "bare root extrema",
+        "case": "semantics/unwrap-over-time-range-windows",
+        "status": "excluded",
+        "reason": "A tentative write can still be vetoed by the conversion check. Keep its two-phase admission separate."
+      }
+    ]
   }
 ]
