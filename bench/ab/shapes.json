@@ -12,13 +12,22 @@
    21600,
    10
   ],
-  "12h": [43200, 30],
-  "18h": [64800, 30],
+  "12h": [
+   43200,
+   30
+  ],
+  "18h": [
+   64800,
+   60
+  ],
   "24h": [
    86400,
    60
   ],
-  "48h": [172800, 120],
+  "48h": [
+   172800,
+   60
+  ],
   "7d": [
    604800,
    600
@@ -105,6 +114,62 @@
       "loki_api_v1_query"
      ],
      "instant": true
+    }
+   ]
+  },
+  "regexp-exact": {
+   "description": "Affected regexp line filters over the public api-gateway production generator: literal boundaries, negation, a common-prefix or, dot repetition and explicit dot-all. The six populated-history ranges measure real-volume cold, repeat and refresh cost; the separate 15m matrix scenes provide newline witnesses and are not long-window performance evidence. RXC1 and RXC2 preserve substring and anchored-selector controls; run with the control set.",
+   "ranges": ["1h", "6h", "12h", "18h", "24h", "48h"],
+   "shapes": [
+    {
+     "name": "RX1 logs, literal boundary",
+     "query": "{env=\"production\",app=\"api-gateway\",query_semantics_run_id=\"\"} |~ \"error\\\\b\"",
+     "logs": true,
+     "limit": 100,
+     "covers": ["semantics/regexp-line-filter-exact-below-vl-1-56", "loki_api_v1_query_range"]
+    },
+    {
+     "name": "RX2 logs, negative literal boundary",
+     "query": "{env=\"production\",app=\"api-gateway\",query_semantics_run_id=\"\"} !~ \"error\\\\b\"",
+     "logs": true,
+     "limit": 100,
+     "covers": ["semantics/regexp-line-filter-exact-below-vl-1-56", "loki_api_v1_query_range"]
+    },
+    {
+     "name": "RX3 logs, common-prefix regexp or",
+     "query": "{env=\"production\",app=\"api-gateway\",query_semantics_run_id=\"\"} |~ \"error\\\\b\" or \"errors\"",
+     "logs": true,
+     "limit": 100,
+     "covers": ["semantics/regexp-line-filter-exact-below-vl-1-56", "semantics/line-filter-or-alternatives", "loki_api_v1_query_range"]
+    },
+    {
+     "name": "RX4 count, dot repetition",
+     "query": "sum(count_over_time({env=\"production\",app=\"api-gateway\",query_semantics_run_id=\"\"} |~ \".+timeout.+\" [5m]))",
+     "covers": ["semantics/regexp-line-filter-exact-below-vl-1-56", "semantics/regexp-dot-matches-newline-on-fast-paths", "loki_api_v1_query_range"]
+    },
+    {
+     "name": "RX5 logs, explicit dot-all after literal",
+     "query": "{env=\"production\",app=\"api-gateway\",query_semantics_run_id=\"\"} |~ \"(?s)error.\"",
+     "logs": true,
+     "limit": 100,
+     "covers": ["semantics/regexp-explicit-dotall-flag-dropped-on-slow-path", "loki_api_v1_query_range"]
+    },
+    {
+     "name": "RX6 count, explicit dot-all after literal",
+     "query": "sum(count_over_time({env=\"production\",app=\"api-gateway\",query_semantics_run_id=\"\"} |~ \"(?s)error.\" [5m]))",
+     "covers": ["semantics/regexp-explicit-dotall-flag-dropped-on-slow-path", "loki_api_v1_query_range"]
+    },
+    {
+     "name": "RXC1 control logs, plain substring",
+     "query": "{env=\"production\",app=\"api-gateway\",query_semantics_run_id=\"\"} |= \"error\"",
+     "logs": true,
+     "limit": 100,
+     "covers": ["semantics/regexp-line-filter-exact-below-vl-1-56", "loki_api_v1_query_range"]
+    },
+    {
+     "name": "RXC2 control count, anchored selector",
+     "query": "sum(count_over_time({env=\"production\",app=~\"api-gateway\",query_semantics_run_id=\"\"} [5m]))",
+     "covers": ["semantics/regexp-line-filter-exact-below-vl-1-56", "profiles/stream-selector-regexp-anchoring", "loki_api_v1_query_range"]
     }
    ]
   },
@@ -652,6 +717,20 @@
       "drilldown/patterns-one-series-per-level",
       "semantics/patterns-history-window-row-bound",
       "semantics/patterns-history-window-reads"
+     ]
+    },
+    {
+     "name": "DP3 patterns on a broad level selector",
+     "path": "/loki/api/v1/patterns",
+     "query": "{level=\"info\"}",
+     "headers": {
+      "X-Query-Tags": "Source=grafana-lokiexplore-app",
+      "User-Agent": "Grafana/13.3.0"
+     },
+     "covers": [
+      "loki_api_v1_patterns",
+      "performance/patterns-owner-wait",
+      "drilldown/patterns-counts-tier-step-buckets"
      ]
     }
    ]

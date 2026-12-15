@@ -7,9 +7,10 @@ import (
 )
 
 // rootSumIdentityResponseVersion fences the answers of a sum over time of an unwrapped label after a json or logfmt
-// parser, at the root or in an operand of a binary operation at the root, cached while its series were the stream's
+// parser, at the root or in a binary, ranking or label_replace operand, cached while its series were the stream's
 // and level's (the stats fast path), where Loki's are the stream's and every parsed label's
-// (semantics/unwrap-bare-root-sum-series). It is on the exact, compatibility and steps caches and their copies on
+// (semantics/unwrap-bare-root-sum-series). For a plain extraction list this also fences cached successes where
+// Loki reports a conversion error. It is on the exact, compatibility and steps caches and their copies on
 // cache peers, through the response key.
 const rootSumIdentityResponseVersion = "@unwrap-root-sum-series-v1:"
 
@@ -24,7 +25,7 @@ func rootSumIdentityAfterParserVersion(query string, jsonWord, logfmtWord bool) 
 // rootSumIdentityResponseKeyVersion is the fence of a query whose plan holds such a sum (lower.WritesRootSumIdentity),
 // read from the query's shared plan after a word screen, so no other query's key changes. It reads the keywords lower
 // cased as dynamicUnwrapIdentityResponseKeyVersion does, U+0130 included. It does not read the -query-plan-lowering
-// flag, the step or the endpoint: an instant query, whose answer did not change, costs one more cold miss.
+// flag, the step or the endpoint. An instant query with unchanged series can cost one more cold miss.
 func rootSumIdentityResponseKeyVersion(query string) string {
 	query = dynamicQuery(query)
 	other := strings.Contains(query, "İ")

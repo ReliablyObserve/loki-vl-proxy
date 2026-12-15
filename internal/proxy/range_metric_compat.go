@@ -1020,12 +1020,10 @@ func windowPhaseBounds(start time.Time, step, window time.Duration) (anchor, low
 // chain as they are: they are the base the chain's presence probe is
 // remembered under (pruneLevelChain), so the filter follows the chain there.
 func withWindowPhaseFilter(ctx context.Context, query string, start time.Time, step, window time.Duration) string {
+	original := query
 	at := translator.FirstTopLevelPipe(query)
-	if chain, _ := levelChains(ctx, query); chain != "" && strings.Count(query, chain) == 1 {
-		at = strings.Index(query, chain) + len(chain)
-		if strings.HasPrefix(query[at:], levelChainDelete) {
-			at += len(levelChainDelete)
-		}
+	if loc, ok := locateLevelChain(ctx, query); ok {
+		query, at = loc.phaseBoundary(query)
 	}
 	head, tail := strings.TrimRight(query, " "), ""
 	if at >= 0 && strings.TrimSpace(query[at:]) != "" {
@@ -1044,8 +1042,8 @@ func withWindowPhaseFilter(ctx context.Context, query string, start time.Time, s
 	}
 	result := b.String()
 	if check := unwrapCheckFrom(ctx); check != nil {
-		check.numericDerivedQuery(query, result)
-		check.deriveStatsTree(query, result, start, step, window)
+		check.numericDerivedQuery(original, result)
+		check.deriveStatsTree(original, result, start, step, window)
 	}
 	return result
 }

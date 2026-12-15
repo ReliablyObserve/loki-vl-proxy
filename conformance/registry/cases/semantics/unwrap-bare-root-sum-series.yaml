@@ -48,6 +48,21 @@ why: |
   a local stack, rejected rows at +2m, +3m, +3m30s, +4m and one at +4m50s, `[1m]` at a 5m
   step, `main` answered 200, Loki and this change 400. avg, max, min, first and stddev over
   time matched Loki there on `main` already.
+  For a direct JSON or logfmt list of plain keys that includes the unwrapped label,
+  confirmation replays the listed keys on the rejected line. A missing key contributes
+  the empty string to the error series; keys outside the list contribute nothing.
+  When the lookup returns several rejected lines across windows, the earliest window
+  decides. The same cache fence covers a previous 200 where Loki returns a 400.
+  Renames, flags and stored-label collisions remain outside this confirmation
+  (semantics/unwrap-conversion-error-undetected-shapes).
+
+  A numeric filter on the unwrapped JSON field can let through a value on a line
+  that fails parsing later. In the sort_desc controls q-cc6eab765014 and
+  q-b795a1b5d886, the earlier JSONParserErr takes precedence over a later
+  SampleExtractionErr. TestPlanMatchesLokiOnMetricQueries compares status and
+  error text on both selectors. TestRootSumEarlierJSONMatchesLoki exercises
+  the first failing line directly with lowering enabled. The disabled route remains
+  open under semantics/unwrap-conversion-error-undetected-shapes.
 corpus:
   dimensions:
     shapes:
@@ -59,6 +74,12 @@ corpus:
       - query: 'sort_desc(sum_over_time({app="api-gateway",env="production"} | json | duration_ms>=3 | unwrap duration_ms [5m]))'
       - query: 'label_replace(sum_over_time({app="api-gateway",env="production"} | json | unwrap duration_ms [5m]), "method_copy", "$1", "method", "(.*)")'
       - query: 'sum_over_time({app="api-gateway",env="production"} | json | unwrap duration_ms [5m]) * 2'
+      - query: 'sum_over_time({app="api-gateway",env="production"} | json method="method",status="status",duration_ms="duration_ms" | unwrap duration_ms [5m])'
+      - query: 'sum_over_time({app="payment-service"} | logfmt currency,provider,amount | unwrap amount [5m])'
+      - query: 'sum_over_time({app="api-gateway",env="production"} | json method="method",status="status",duration_ms="duration_ms" | unwrap duration_ms [5m]) * 2'
+      - query: 'topk(2, sum_over_time({app="api-gateway",env="production"} | json method="method",status="status",duration_ms="duration_ms" | unwrap duration_ms [5m]))'
+      - query: 'label_replace(sum_over_time({app="api-gateway",env="production"} | json method="method",status="status",duration_ms="duration_ms" | unwrap duration_ms [5m]), "method_copy", "$1", "method", "(.*)")'
+      - query: 'sort_desc(sum_over_time({app="matrix-root-sum-json",env="production"} | json | duration_ms>=3 | unwrap duration_ms [5m]))'
 request:
   method: GET
   path: /loki/api/v1/query_range
@@ -85,6 +106,6 @@ gap:
   area: 'internal/queryplan/lower/unwrap_dynamic.go (RootDynamicUnwrapIdentity) and internal/proxy/bare_root_bucket_merge.go (bareRootMergeFunc)'
   loki: 'one series per stream and parsed label set'
   proxy: 'one series per stream and level (the stats fast path grouped by the stream)'
-  planned_test: 'TestBareRootBucketMergeMatchesLoki and TestRootSumRankedMatchesLoki (internal/querycorpus, Loki engine oracle); TestBareRootBucketMergeMatchesReference, TestRootChunkBoundAndIdentityAnswer (internal/proxy); TestRootDynamicUnwrapIdentity, TestRootDynamicUnwrapIdentityLowering, TestWritesRootSumIdentity (internal/queryplan/lower); TestResponseKeyFencesFireOnTheSpellingsTheParserReads, TestResponseKeyFencesByteIdentical (internal/proxy, the fence); TestParserErrorsUnderWrappersMatchLoki (internal/querycorpus, recorded Loki engine answers) and TestRawRowRejectedSkipsRowsBetweenWindows (internal/proxy) for the conversion error at a step wider than the range; TestCompat_UnwrapBareRootBucketMerge, TestQuerySemanticsMatrixRootSum and TestVLCapability_UnwrapRootSum (test/e2e-compat, the exact reported query plus strict JSON/logfmt, instant/sliding/tumbling/wider-step, filter/ranking/relabel/scalar and deterministic first-window error rows); TestFleet_BareRootVerdictsReachPeers/sum_over_time (test/e2e-fleet, full-label Loki comparison and peer reply/rebuild)'
-  note: 'Reported in issue #2072 (item 2). Held in CI by TestBareRootBucketMergeMatchesLoki and TestRootSumRankedMatchesLoki (internal/querycorpus, recorded Loki engine answers, VictoriaLogs v1.49.0 and v1.54.0 in the paused proof; v1.56.0 refresh is pending) and TestCompat_UnwrapBareRootBucketMerge (test/e2e-compat, live Loki), both of which fail with the fix reverted; its VictoriaLogs calls by the TestPlanRouteParity call digest. The shared query matrix now compares the original sum_over_time_unwrap row strictly rather than accepting a parsed-identity deviation; other functions retain their separate controls. Current merged-source replay, v1.56 native facts, fleet and runtime/Grafana proofs are pending. Not covered here: the output sample limit at a 1 s step (item 1, with the owner), two keys Loki names alike (item 3, its own change), and the other root functions (avg, max, min, first, last, stddev, stdvar over time) under a ranking or label_replace, which answer one series per line on main and here alike where Loki answers its series.'
+  planned_test: 'TestPlanMatchesLokiOnMetricQueries and TestRootSumEarlierJSONMatchesLoki (internal/querycorpus, extraction-list and numeric-filter status and error text); TestListedRootSumConversionErrorSeries and TestUnwrapLokiLabels (internal/proxy); TestBareRootBucketMergeMatchesLoki and TestRootSumRankedMatchesLoki (internal/querycorpus, Loki engine oracle); TestBareRootBucketMergeMatchesReference, TestRootChunkBoundAndIdentityAnswer (internal/proxy); TestRootDynamicUnwrapIdentity, TestRootDynamicUnwrapIdentityLowering, TestWritesRootSumIdentity (internal/queryplan/lower); TestResponseKeyFencesFireOnTheSpellingsTheParserReads, TestResponseKeyFencesByteIdentical (internal/proxy, the fence); TestParserErrorsUnderWrappersMatchLoki (internal/querycorpus, recorded Loki engine answers) and TestRawRowRejectedSkipsRowsBetweenWindows (internal/proxy) for the conversion error at a step wider than the range; TestCompat_UnwrapBareRootBucketMerge, TestQuerySemanticsMatrixRootSum and TestVLCapability_UnwrapRootSum (test/e2e-compat, the exact reported query plus strict JSON/logfmt, instant/sliding/tumbling/wider-step, filter/ranking/relabel/scalar and deterministic first-window error rows); TestFleet_BareRootVerdictsReachPeers/sum_over_time (test/e2e-fleet, full-label Loki comparison and peer reply/rebuild)'
+  note: 'Reported in issue #2072 (item 2). TestBareRootBucketMergeMatchesLoki, TestRootSumRankedMatchesLoki, TestPlanMatchesLokiOnMetricQueries and TestRootSumEarlierJSONMatchesLoki compare recorded Loki engine answers with proxy answers from VictoriaLogs v1.49.0 and v1.56.0. TestQuerySemanticsMatrixRootSum exercises the original query and 16 typed controls against live Loki on the translated profile. TestPlanRouteParity checks the VictoriaLogs call digest. Not covered here: the output sample limit at a 1 s step (item 1, with the owner), two keys Loki names alike (item 3, its own change), and the other root functions (avg, max, min, first, last, stddev, stdvar over time) under a ranking or label_replace, which answer one series per line on main and here alike where Loki answers its series.'
   clusters: []

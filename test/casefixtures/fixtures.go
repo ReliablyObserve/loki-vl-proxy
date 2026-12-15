@@ -14,6 +14,7 @@ package casefixtures
 
 import (
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -624,4 +625,23 @@ func semanticsStreamsRest() []Stream {
 			Route: RouteLokiPush, // VictoriaLogs parses the JSON line into fields after the stream labels
 		},
 	}
+}
+
+// MixedDotLines returns the 15,993-byte matrix regexp and two complete lines.
+// The newline at the third dot matches. Moving it to the first dot must
+// reject the row. Varying the letter prevents compression as a single run.
+func MixedDotLines() (pattern, match, miss string) {
+	var re, keep, reject strings.Builder
+	state := uint32(3)
+	for range 1777 {
+		state = 1664525*state + 1013904223
+		letter := 'a' + byte((state>>16)%26)
+		re.WriteString("..(?s:.)")
+		re.WriteByte(letter)
+		keep.WriteString("yy\n")
+		keep.WriteByte(letter)
+		reject.WriteString("\nyy")
+		reject.WriteByte(letter)
+	}
+	return re.String(), "prefix" + keep.String() + "\nsuffix", reject.String()
 }

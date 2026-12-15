@@ -27,7 +27,7 @@ def main():
     pages = {}
     for r in rows:
         pages.setdefault(r["page"], []).append(r)
-    order = {"15m": 0, "1h": 1, "6h": 2, "24h": 3, "7d": 4, "live": 5}
+    order = {rng: index for index, rng in enumerate(("5m", "15m", "1h", "6h", "12h", "18h", "24h", "48h", "7d", "live"))}
     tot = sum(r["requests"] for r in rows)
     bad = [r for r in rows if r["main_pr_diffs"]]
     print(f"Before = `{a.before}`, after = `{a.after}`, reference = Loki, all on VictoriaLogs data through Grafana. "

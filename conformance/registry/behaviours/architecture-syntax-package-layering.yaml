@@ -19,7 +19,18 @@ proxy: |
   in ast_translate.go). depguard holds the imports and dupl the duplication
   in the two packages' non-test code.
 
+  The outbound guard walks the typed physical operators directly, preserving
+  unchanged operators and copying changed parents without mutating their inputs.
+  TestGuardOpTextsTypedWalk compares every physical form with the original
+  walk and holds an unchanged value tree to zero allocations.
+  TestBinOpLoweringAllocatesNoMoreThanTheTranslator compares complete encoded
+  outputs and the allocation cost of both production paths: the translator's
+  regexp screen, decoding and correction where required, and the plan's
+  parsing, building, resolution, correction and encoding. Both use the same
+  backend profile; ordinary translator queries retain the cheaper baseline.
+
 implementation:
+  - internal/queryplan/lower/outbound_guard.go
   - .golangci.yml
   - internal/logql/label_filter_expr.go
   - internal/translator/ast_translate.go

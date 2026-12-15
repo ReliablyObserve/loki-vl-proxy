@@ -92,7 +92,7 @@ func TestPatternHistoryCountsMatchTheLinesOnVictoriaLogs(t *testing.T) {
 				want := map[string]int{}
 				stepS := int64(step / time.Second)
 				for _, l := range lines {
-					bucket := l.at.Unix() / stepS * stepS
+					bucket := l.at.Unix() / 10 * 10 / stepS * stepS
 					if bucket*int64(time.Second) < scope.startNs || l.at.UnixNano() > scope.endNs {
 						continue
 					}

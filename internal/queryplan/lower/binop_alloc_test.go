@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/physical"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translator"
@@ -32,16 +33,54 @@ func TestBinOpLoweringAllocatesNoMoreThanTheTranslator(t *testing.T) {
 			if p == nil {
 				continue
 			}
-			if _, err := PlanQuery(q, p, Profile{Label: label}); err != nil {
+			lowered, err := PlanQuery(q, p, Profile{Label: label})
+			if err != nil {
 				continue
 			}
 			cq := logql.CanonicalizeLogRanges(q)
-			tr := testing.AllocsPerRun(5, func() { _, _ = translator.TranslateLogQLWithLabels(cq, label) })
+			legacy, err := translator.TranslateLogQLWithLabels(cq, label)
+			if err != nil {
+				t.Fatal(err)
+			}
+			decoded, err := translator.DecodePhysical(legacy)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Compare the operators actually sent. Newline correction is required
+			// for both paths; an unguarded translator is a different answer.
+			want := GuardOutbound(decoded)
+			if physical.Encode(lowered) != physical.Encode(want) {
+				t.Fatalf("label=%v: %s: lowered and guarded translator texts differ", label != nil, q)
+			}
+			rawTranslator := testing.AllocsPerRun(5, func() { _, _ = translator.TranslateLogQLWithLabels(cq, label) })
+			rawLowering := testing.AllocsPerRun(5, func() {
+				expr, _ := logql.Parse(cq)
+				pl, _ := queryplan.Build(expr, queryplan.Inputs{})
+				queryplan.Resolve(pl)
+				_ = ScreenRoute(q, pl)
+				op, _ := Plan(pl, Profile{Label: label})
+				_ = physical.Encode(op)
+			})
+			if rawLowering > rawTranslator {
+				t.Errorf("label=%v: %s: before guard lowered %.0f allocs, translator %.0f", label != nil, q, rawLowering, rawTranslator)
+			}
+			tr := testing.AllocsPerRun(5, func() {
+				text, _ := translator.TranslateLogQLWithLabels(cq, label)
+				// query_translation.go exactTranslation screens before decoding;
+				// ordinary queries must retain the cheaper unguarded baseline.
+				if logsql.MayHoldInexactRegexpText(text) {
+					op, _ := translator.DecodePhysical(text)
+					if guarded, changed := GuardRegexpsChangedFor(op, false); changed {
+						_ = physical.Encode(guarded)
+					}
+				}
+			})
 			lo := testing.AllocsPerRun(5, func() {
 				expr, _ := logql.Parse(cq)
 				pl, _ := queryplan.Build(expr, queryplan.Inputs{})
 				queryplan.Resolve(pl)
-				_, _ = PlanQuery(q, pl, Profile{Label: label})
+				op, _ := PlanQuery(q, pl, Profile{Label: label})
+				_ = physical.Encode(op)
 			})
 			checked++
 			if lo > tr {

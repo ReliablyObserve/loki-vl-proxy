@@ -4,15 +4,21 @@ package e2e_compat
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
+	"reflect"
 	"sort"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/cache"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/proxy"
 )
 
 type countedPatternEntry struct {
@@ -191,4 +197,82 @@ func TestDrilldown_Patterns_CountEveryLineAtLokisStep(t *testing.T) {
 	}
 	_, gap := patternSteps(proxyNoStep)
 	t.Logf("compared %d patterns with Loki at a %ds step", compared, gap)
+}
+
+// conformance: performance/patterns-owner-wait, drilldown/patterns-counts-tier-step-buckets, loki_api_v1_patterns
+func TestVLCapability_PatternsWholeSamples(t *testing.T) {
+	for _, tc := range loadQuerySemanticsMatrix(t).Cases {
+		if tc.ID == "patterns_level_info_hour" {
+			runPatternsMatrixCase(t, tc)
+			return
+		}
+	}
+	t.Fatal("missing patterns matrix case")
+}
+
+// Use the same stream and limits as the recorded one-hour differential.
+// The run marker isolates this selector even when Loki ignores tenant IDs.
+func runPatternsMatrixCase(t *testing.T, tc querySemanticsCase) {
+	t.Helper()
+	tenant := isolatedNumericTenantID(t)
+	end := time.Now().UTC().Add(-time.Minute).Truncate(time.Second)
+	params := querySemanticsParams(tc, end)
+	selector, err := scopeQuerySemanticsQuery(tc.Query, tenant)
+	if err != nil {
+		t.Fatal(err)
+	}
+	params.Set("query", selector)
+	lines := make([]string, 200)
+	for i := range lines {
+		lines[i] = fmt.Sprintf("order %d shipped to berlin", i)
+	}
+	pushStreamForTenant(t, end.Add(-40*time.Minute), streamDef{
+		Labels:   map[string]string{"app": "api", "service_name": "api", "pod": "a", "level": "info", "query_semantics_run_id": tenant},
+		Interval: 2 * time.Second, Lines: lines}, tenant)
+	waitForFixtureRawRowsOnBothBackends(t, fmt.Sprintf(`query_semantics_run_id:=%q`, tenant), selector, end.Add(-time.Hour), end, len(lines), tenant)
+	p, err := proxy.New(proxy.Config{BackendURL: vlURL, Cache: cache.NewDisabled(), LogLevel: "error", PatternsCounts: true, PatternsExactMaxLines: 100, PatternsStateMaxBytes: 1 << 20, PatternsStateMaxBuildLines: 0,
+		TenantMap: map[string]proxy.TenantMapping{tenant: {AccountID: tenant, ProjectID: "0"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
+	mux := http.NewServeMux()
+	p.RegisterProxyRoutes(mux)
+	server := httptest.NewServer(mux)
+	t.Cleanup(server.Close)
+	for deadline := time.Now().Add(time.Minute); ; time.Sleep(time.Second) {
+		code, raw, want, headers := querySemanticsGET(t, lokiURL, tc.Endpoint, params, tenant)
+		var answer struct{ Data []countedPatternEntry }
+		if code != http.StatusOK || json.Unmarshal([]byte(raw), &answer) != nil {
+			t.Fatalf("Loki %d %s", code, raw)
+		}
+		total := 0
+		for _, entry := range answer.Data {
+			for _, point := range entry.Samples {
+				n, err := point[1].Int64()
+				if err != nil {
+					t.Fatal(err)
+				}
+				total += int(n)
+			}
+		}
+		if total != len(lines) {
+			if time.Now().After(deadline) {
+				t.Fatalf("Loki counted %d of %d lines: %s", total, len(lines), raw)
+			}
+			continue
+		}
+		status, body, got, h := querySemanticsGET(t, server.URL, tc.Endpoint, params, tenant)
+		if status != code || !reflect.DeepEqual(got, want) || h.Get("Content-Type") != headers.Get("Content-Type") {
+			t.Fatalf("matrix %s proxy %d %s %s Loki %d %s %s", tc.ID, status, h.Get("Content-Type"), body, code, headers.Get("Content-Type"), raw)
+		}
+		// All fixture rows fit the raw fallback. A matching answer alone
+		// does not prove that the counts query ran successfully.
+		w := httptest.NewRecorder()
+		p.GetMetrics().Handler(w, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+		if !strings.Contains(w.Body.String(), "\nloki_vl_proxy_patterns_source_lines_requested_total 0\n") {
+			t.Fatal("expected counts without a raw source read")
+		}
+		return
+	}
 }

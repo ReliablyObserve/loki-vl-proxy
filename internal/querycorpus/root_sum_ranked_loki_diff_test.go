@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/querycorpus"
 	"os"
+	"strings"
 	"testing"
 )
 
@@ -91,5 +92,47 @@ func TestRootSumRankedMatchesLoki(t *testing.T) {
 	}
 	if nonEmpty < len(queries)*len(metricKinds())*len(diffProfiles())/2 {
 		t.Errorf("only %d of the runs have a non-empty Loki answer", nonEmpty)
+	}
+}
+
+// A malformed JSON line with stored duration_ms=3 is visible on the three
+// range grids, before the rejected "abc" conversion. Only the conversion
+// falls inside the instant window. Keep the entire recorded series and error.
+// conformance: semantics/unwrap-bare-root-sum-series, semantics/unwrap-conversion-error
+func TestRootSumEarlierJSONMatchesLoki(t *testing.T) {
+	t.Cleanup(querycorpus.PauseRecording())
+	answers := readMetricAnswers(t)
+	checked := 0
+	for _, mq := range metricDiffQueries(t).queries {
+		if mq.id != "q-cc6eab765014" && mq.id != "q-b795a1b5d886" {
+			continue
+		}
+		rec := answers[mq.q]
+		if rec == nil || rec.Inputs != mq.inputsHash() {
+			t.Fatalf("missing or stale recording for %s", mq.q)
+		}
+		for _, prof := range diffProfiles() {
+			for _, mr := range mq.reqs {
+				want := rec.Loki[mr.kind]
+				kind := "JSONParserErr"
+				if mr.instant {
+					kind = "SampleExtractionErr"
+				}
+				if want.Status != 400 || !strings.Contains(want.Error, "pipeline error: '"+kind+"'") {
+					t.Fatalf("%s %s: unexpected Loki error %d %q", mq.id, mr.kind, want.Status, want.Error)
+				}
+				run := runMetricHandler(t, prof, mr, &metricFront{version: prof.version, answers: rec.VL[prof.version]})
+				if missing := answerRequests(run.missing); len(missing) > 0 {
+					t.Fatalf("%s %s %s: missing VictoriaLogs answers %v", mq.id, prof.name, mr.kind, missing)
+				}
+				if run.status != want.Status || run.body != want.Error {
+					t.Errorf("%s %s %s: proxy %d %q, Loki %d %q", mq.id, prof.name, mr.kind, run.status, run.body, want.Status, want.Error)
+				}
+				checked++
+			}
+		}
+	}
+	if checked != 16 {
+		t.Fatalf("checked %d, want 16", checked)
 	}
 }

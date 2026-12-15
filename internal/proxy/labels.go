@@ -4,6 +4,9 @@ import (
 	"slices"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translate"
 )
 
 // LabelStyle controls how VL field names are translated to Loki label names in responses,
@@ -72,6 +75,8 @@ type LabelTranslator struct {
 
 	// mappings are the custom mappings in configuration order.
 	mappings []FieldMapping
+	// Reserved targets use stream matchers, including newline semantics different from ordinary field filters.
+	reservedRegexpMappings bool
 	// labelMode and listing are set by SetFieldMappingLabelMode for the alias
 	// and both modes; listing maps a mapped VL field to the names listings show.
 	labelMode FieldMappingLabelMode
@@ -97,10 +102,19 @@ func NewLabelTranslator(style LabelStyle, mappings []FieldMapping) *LabelTransla
 		if m.VLField != "" && m.LokiLabel != "" {
 			lt.vlToLoki[m.VLField] = m.LokiLabel
 			lt.lokiToVL[m.LokiLabel] = m.VLField
+			if regexpReservedField(m.VLField) {
+				lt.reservedRegexpMappings = true
+			}
 		}
 	}
 
 	return lt
+}
+
+// Match the field normalization used by selector and label-filter lowering.
+func regexpReservedField(field string) bool {
+	field = translate.SanitizeFieldIdentifier(field)
+	return logsql.ReservedFieldName(field) || logsql.ReservedFieldNameOtherCase(field)
 }
 
 // ToLoki translates a VL field name to a Loki-compatible label name (response direction).

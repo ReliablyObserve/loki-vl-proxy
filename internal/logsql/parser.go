@@ -15,9 +15,14 @@ import (
 // Parse parses a complete LogsQL query (filter + optional pipe stages).
 // Returns an error if the input is empty or syntactically invalid.
 func Parse(input string) (*Query, error) {
+	return parseWithPipeOffsets(input, nil)
+}
+
+func parseWithPipeOffsets(input string, offsets *[]int) (*Query, error) {
 	querycorpus.Record(querycorpus.LogsQL, input)
 	p := newParser(input)
-	q, err := p.parseQuery()
+	p.preserveOrGroups = offsets != nil
+	q, err := p.parseQueryAt(offsets)
 	if err == nil && p.scanErr != "" {
 		return nil, fmt.Errorf("logsql: %s", p.scanErr)
 	}
@@ -48,6 +53,9 @@ func ParseFilter(input string) (FilterExpr, error) {
 type parser struct {
 	sc  *Scanner
 	buf *Token // one-token lookahead buffer
+	// Regexp rewrites must keep an already guarded pair together when
+	// printing an updated sibling. Ordinary parsing flattens disjunctions.
+	preserveOrGroups bool
 	// bufRaw is the source text of the buffered token, quotes included, and bufSpace whether whitespace
 	// came before it.
 	bufRaw   string
@@ -129,6 +137,10 @@ func (p *parser) expectString() (string, error) {
 // ---------------------------------------------------------------------------
 
 func (p *parser) parseQuery() (*Query, error) {
+	return p.parseQueryAt(nil)
+}
+
+func (p *parser) parseQueryAt(offsets *[]int) (*Query, error) {
 	tok := p.peek()
 
 	// Empty input is an error.
@@ -158,6 +170,9 @@ func (p *parser) parseQuery() (*Query, error) {
 
 	var pipes []Pipe
 	for p.peek().Typ == TokPipe {
+		if offsets != nil {
+			*offsets = append(*offsets, p.sc.start)
+		}
 		p.advance() // consume |
 		pipe, err := p.parsePipe()
 		if err != nil {
@@ -191,6 +206,13 @@ func (p *parser) parseOrExpr() (FilterExpr, error) {
 		right, err := p.parseAndExpr()
 		if err != nil {
 			return nil, err
+		}
+		if p.preserveOrGroups {
+			// A bare sequence parses left to right. Only the right side can
+			// lose its scope when reparsed after changing another alternative.
+			if _, grouped := right.(OrExpr); grouped {
+				right = Group{Expr: right}
+			}
 		}
 		left = OrExpr{Left: left, Right: right}
 	}

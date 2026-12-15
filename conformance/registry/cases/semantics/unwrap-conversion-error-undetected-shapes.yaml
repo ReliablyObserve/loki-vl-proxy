@@ -22,7 +22,17 @@ why: |
   - a pipeline the confirmation does not re-derive (`| pattern`, `| json a="b"`,
     `| logfmt` with arguments, `| label_format` writing the unwrapped label, a
     second `| line_format`): a counted row is not confirmed and the query
-    answers 200.
+    answers 200. A direct sum_over_time over a list of plain JSON or logfmt keys
+    that includes the unwrapped label now confirms the conversion error
+    (semantics/unwrap-bare-root-sum-series).
+
+  With -query-plan-lowering=false the sort_desc controls q-cc6eab765014 and
+  q-b795a1b5d886 (`| json | duration_ms>=3 | unwrap duration_ms` in a bare
+  sum_over_time) still return 200 on all 16 requests across the two selectors,
+  four evaluation grids and VictoriaLogs v1.49.0 and v1.56.0. The recorded
+  Loki answers are 400 SampleExtractionErr at an instant and 400 JSONParserErr
+  on the range grids. TestRootSumEarlierJSONMatchesLoki checks those same
+  inputs with lowering enabled. The disabled route remains open here.
 
   `sum(quantile_over_time(0.5, {app="payment-service"} | logfmt | unwrap tx_id [5m]))`,
   `max(quantile_over_time(...))` and

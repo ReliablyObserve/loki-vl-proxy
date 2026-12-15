@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/cache"
 	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/lower"
 )
@@ -27,6 +29,16 @@ type streamGroupedBackend struct {
 	series []string
 	// labelled, stored and parsed answer the checks: "" no row, "row" one row, "fail" a 500.
 	labelled, stored, parsed string
+}
+
+var guardedNonemptyStreamMatcher = func() string {
+	rw, _ := logsql.ExactRegexp(".+", true)
+	return "=~" + strconv.Quote(rw.Pattern) + "}"
+}()
+
+// The label-presence check keeps the same meaning after newline guarding.
+func hasNonemptyStreamMatcher(query string) bool {
+	return strings.Contains(query, `=~".+"}`) || strings.Contains(query, guardedNonemptyStreamMatcher)
 }
 
 func (b *streamGroupedBackend) serve(t *testing.T, ts int64) *httptest.Server {
@@ -62,7 +74,7 @@ func (b *streamGroupedBackend) serve(t *testing.T, ts int64) *httptest.Server {
 			// The parsed key route's logfmt key count: a line, so the request goes on (TestParsedKeyParsersRoute
 			// holds that route).
 			answerCheck("row")
-		case strings.HasSuffix(query, "| fields _time | limit 1") && strings.Contains(query, `=~".+"}`):
+		case strings.HasSuffix(query, "| fields _time | limit 1") && hasNonemptyStreamMatcher(query):
 			answerCheck(b.labelled)
 		case strings.HasSuffix(query, "| fields _time | limit 1") && strings.Contains(query, "unpack_json fields (__vlp)"):
 			answerCheck(b.parsed)
@@ -223,8 +235,12 @@ func TestStreamGroupedParsersRoute(t *testing.T) {
 						stats = stats || strings.Contains(query, "stats by (")
 					}
 				}
-				if strings.Join(checks, "\n") != strings.Join(c.checks, "\n") {
-					t.Errorf("checks %q, want %q", checks, c.checks)
+				wantChecks := make([]string, len(c.checks))
+				for i, check := range c.checks {
+					wantChecks[i] = logsql.GuardRegexpExact(check)
+				}
+				if strings.Join(checks, "\n") != strings.Join(wantChecks, "\n") {
+					t.Errorf("checks %q, want %q", checks, wantChecks)
 				}
 				if stats != c.stats {
 					t.Errorf("read the cut query %v, want %v: %v", stats, c.stats, backend.requests())
@@ -629,7 +645,7 @@ func TestStreamGroupedChecksReadWhatTheAnswerReadFresh(t *testing.T) {
 		mu.Lock()
 		defer mu.Unlock()
 		for _, r := range reads {
-			if strings.HasSuffix(r.query, "| fields _time | limit 1") && !strings.Contains(r.query, `=~".+"}`) {
+			if strings.HasSuffix(r.query, "| fields _time | limit 1") && !hasNonemptyStreamMatcher(r.query) {
 				checks = append(checks, r)
 			}
 		}

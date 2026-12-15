@@ -11,6 +11,7 @@ import (
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan"
+	"github.com/ReliablyObserve/Loki-VL-proxy/test/casefixtures"
 )
 
 // The data each log query of the Loki differential runs over (plan_loki_vl_diff_test.go): a few streams and the
@@ -453,6 +454,13 @@ func lineFilterSamples(op logql.LineFilterOp, a logql.LineFilterAlt) []string {
 	}
 	switch op {
 	case logql.LineFilterMatchRe, logql.LineFilterExcludeRe:
+		// The generic sampler truncates to 200 bytes. Include the same
+		// complete positive and negative messages as the live matrix.
+		if len(a.Value) > 200 {
+			if pattern, match, miss := casefixtures.MixedDotLines(); a.Value == pattern {
+				return []string{match, miss}
+			}
+		}
 		return regexpSamples(a.Value)
 	case logql.LineFilterContainsPat, logql.LineFilterExcludePat:
 		return []string{patternSample(a.Value)}

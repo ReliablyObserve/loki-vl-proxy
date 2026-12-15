@@ -736,6 +736,7 @@ func statsExtentResponse(body []byte) *http.Response {
 // statsExtentRequestFor reads the bucket grid of a stats_query_range call, or
 // reports false when its buckets are not the cache's to answer.
 func (p *Proxy) statsExtentRequestFor(ctx context.Context, params url.Values) (*statsExtentRequest, bool) {
+	params = guardOutboundQuery(params, p.exactRegexps())
 	if !statsExtentQueryCacheable(params.Get("query")) || len(params["start"]) != 1 || len(params["end"]) != 1 || len(params["step"]) != 1 || len(params["offset"]) > 1 {
 		return nil, false
 	}

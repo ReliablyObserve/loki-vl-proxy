@@ -18,9 +18,29 @@ import (
 	"time"
 
 	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/testutil/vlemu"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translator"
 )
+
+// conformance: semantics/unwrap-conversion-error, semantics/regexp-dot-matches-newline-on-fast-paths
+func TestRegexpSelectorPreservesUnwrapCounting(t *testing.T) {
+	for _, guard := range []func(string) string{logsql.GuardRegexpExact, logsql.GuardRegexpNewlines} {
+		for _, conv := range []string{"", "duration", "bytes"} {
+			const base = `app:~"^(?s:flat-lf-.+)$" | unpack_logfmt`
+			tail := translator.UnwrapGateFor("amount", conv) + " | stats by (app) sum(__lvp_v)"
+			got := guard(base + tail)
+			if got == base+tail || !strings.HasSuffix(got, tail) {
+				t.Fatalf("conversion %q lost selector repair or changed gate: %s", conv, got)
+			}
+			counted, prefix, field, kind, ok := unwrapCountingQuery(got, func(string, string) bool { return true })
+			want := guard(base) + unwrapCountedGateText("amount", conv) + " | stats by (app, __lvp_bad) sum(__lvp_v)"
+			if !ok || field != "amount" || kind != conv || prefix != guard(base) || counted != want {
+				t.Fatalf("conversion %q: got %s, want %s", conv, counted, want)
+			}
+		}
+	}
+}
 
 // Which unwrap range aggregations Loki v3.7.7 fails on a value its conversion
 // rejects, and which the detection evaluates. The commented status is Loki
@@ -115,17 +135,17 @@ func TestUnwrapCountingQuery(t *testing.T) {
 		ok                bool
 	}{
 		{"grouped", base + translator.UnwrapGate("v") + " | stats by (app) sum(__lvp_v) as c, count() as __sample_count",
-			base + unwrapCountedGate("v", "") + " | stats by (app, __lvp_bad) sum(__lvp_v) as c, count() as __sample_count", true},
+			base + unwrapCountedGate(base, "v", "") + " | stats by (app, __lvp_bad) sum(__lvp_v) as c, count() as __sample_count", true},
 		{"ungrouped", base + translator.UnwrapGate("v") + " | stats max(__lvp_v)",
-			base + unwrapCountedGate("v", "") + " | stats by (__lvp_bad) max(__lvp_v)", true},
+			base + unwrapCountedGate(base, "v", "") + " | stats by (__lvp_bad) max(__lvp_v)", true},
 		{"explicit empty grouping", base + translator.UnwrapGate("v") + " | stats by () avg(__lvp_v)",
-			base + unwrapCountedGate("v", "") + " | stats by (__lvp_bad) avg(__lvp_v)", true},
+			base + unwrapCountedGate(base, "v", "") + " | stats by (__lvp_bad) avg(__lvp_v)", true},
 		{"two-level rate", base + translator.UnwrapGateFor("d", "duration") + " | stats by (app) sum(__lvp_v) as __lvp_inner | math __lvp_inner/300 as __lvp_rate | filter __lvp_rate:* | stats by (app) sum(__lvp_rate)",
-			base + unwrapCountedGate("d", "duration") + " | stats by (app, __lvp_bad) sum(__lvp_v) as __lvp_inner | math __lvp_inner/300 as __lvp_rate | filter __lvp_rate:* | stats by (app, __lvp_bad) sum(__lvp_rate)", true},
+			base + unwrapCountedGate(base, "d", "duration") + " | stats by (app, __lvp_bad) sum(__lvp_v) as __lvp_inner | math __lvp_inner/300 as __lvp_rate | filter __lvp_rate:* | stats by (app, __lvp_bad) sum(__lvp_rate)", true},
 		{"window phase between gate and stats", base + translator.UnwrapGateFor("b", "bytes") + windowPhaseFilter(time.Unix(1700000000, 0), 5*time.Minute, time.Minute) + " | stats by (_stream) max(__lvp_v) as c",
-			base + unwrapCountedGate("b", "bytes") + windowPhaseFilter(time.Unix(1700000000, 0), 5*time.Minute, time.Minute) + " | stats by (_stream, __lvp_bad) max(__lvp_v) as c", true},
+			base + unwrapCountedGateText("b", "bytes") + windowPhaseFilter(time.Unix(1700000000, 0), 5*time.Minute, time.Minute) + " | stats by (_stream, __lvp_bad) max(__lvp_v) as c", true},
 		{"first and last: the row's value is unpacked between the stats pipes", base + translator.UnwrapGate("v") + " | stats by (_stream, _msg) row_max(_time, __lvp_v) as __lvp_inner | unpack_json from __lvp_inner fields (__lvp_v) | math __lvp_v as __lvp_inner | stats sum(__lvp_inner)",
-			base + unwrapCountedGate("v", "") + " | stats by (_stream, _msg, __lvp_bad) row_max(_time, __lvp_v) as __lvp_inner | unpack_json from __lvp_inner fields (__lvp_v) | math __lvp_v as __lvp_inner | stats by (__lvp_bad) sum(__lvp_inner)", true},
+			base + unwrapCountedGate(base, "v", "") + " | stats by (_stream, _msg, __lvp_bad) row_max(_time, __lvp_v) as __lvp_inner | unpack_json from __lvp_inner fields (__lvp_v) | math __lvp_v as __lvp_inner | stats by (__lvp_bad) sum(__lvp_inner)", true},
 		{"a pipe that could drop the flagged groups", base + translator.UnwrapGate("v") + " | stats by (app) sum(__lvp_v) as c | sort by (c) desc | limit 5", "", false},
 		{"no gate", base + " | stats by (app) count()", "", false},
 		{"a gate without stats", base + translator.UnwrapGate("v"), "", false},
@@ -229,7 +249,11 @@ func TestUnwrapLokiLabels(t *testing.T) {
 		{"drop removes the label", `sum_over_time({a="b"} | logfmt | drop y | unwrap y [5m])`, "y=abc", nil, "y", "", true},
 		{"label_format writing the label is not reproduced", `sum_over_time({a="b"} | logfmt | label_format y="{{.x}}" | unwrap y [5m])`, "x=abc", nil, "y", "", false},
 		{"pattern is not reproduced", `sum_over_time({a="b"} | pattern "<_> <y>" | unwrap y [5m])`, "a abc", nil, "y", "", false},
-		{"json with arguments is not reproduced", `sum_over_time({a="b"} | json y="v" | unwrap y [5m])`, `{"v":"abc"}`, nil, "y", "", false},
+		{"JSON plain list retains the unwrapped value", `sum_over_time({a="b"} | json x="x",y | unwrap y [5m])`, `{"y":"abc"}`, nil, "y", "abc", true},
+		{"logfmt plain list retains the unwrapped value", `sum_over_time({a="b"} | logfmt x,y | unwrap y [5m])`, "y=abc", nil, "y", "abc", true},
+		{"JSON list skips unlisted labels", `sum_over_time({a="b"} | json y | unwrap y [5m])`, `{"x":"xyz","y":"abc"}`, nil, "x", "", true},
+		{"JSON list skips a stored label collision", `sum_over_time({a="b"} | json y | unwrap y [5m])`, `{"y":"abc"}`, map[string]string{"y": "3"}, "y", "", false},
+		{"JSON with a renamed field is not reproduced", `sum_over_time({a="b"} | json y="v" | unwrap y [5m])`, `{"v":"abc"}`, nil, "y", "", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			expr, err := logqlpkg.Parse(tc.query)
@@ -259,6 +283,28 @@ func TestUnwrapLokiLabels(t *testing.T) {
 	labels, _, ok := unwrapLokiLabels(unwrapErrorProbes(expr)[0], cloneStringMap(stream), `{"v":"abc", broken`, "")
 	if !ok || labels["__preserve_error__"] != "true" {
 		t.Fatalf("expected a preserved parser error: %v %v", labels, ok)
+	}
+}
+
+// conformance: semantics/unwrap-bare-root-sum-series, semantics/unwrap-conversion-error
+func TestListedRootSumConversionErrorSeries(t *testing.T) {
+	for _, tc := range []struct{ query, line string }{
+		{`sum_over_time({app="x"} | json n="n",method="method" | unwrap n [5m])`, `{"n":"abc","extra":"hidden"}`},
+		{`topk(2, sum_over_time({app="x"} | logfmt method,n | unwrap n [5m]))`, "extra=hidden n=abc"},
+	} {
+		expr, err := logqlpkg.Parse(tc.query)
+		if err != nil {
+			t.Fatal(err)
+		}
+		probes := unwrapErrorProbes(expr)
+		if len(probes) != 1 {
+			t.Fatalf("%s: %d conversion probes, want one", tc.query, len(probes))
+		}
+		got := unwrapLokiError(probes[0], map[string]string{"app": "x"}, tc.line, tc.line)
+		want := map[string]string{"app": "x", "method": "", "n": "abc", errorLabel: "SampleExtractionErr", errorDetailsLabel: `strconv.ParseFloat: parsing "abc": invalid syntax`}
+		if got == nil || !maps.Equal(got.series, want) {
+			t.Fatalf("%s: error %v, want series %v", tc.query, got, want)
+		}
 	}
 }
 
@@ -294,9 +340,10 @@ type conversionFakeVL struct {
 
 func newConversionFakeVL(t *testing.T, fake *conversionFakeVL) *httptest.Server {
 	t.Helper()
-	// The lookup is the counting gate with the flagged rows kept: the first format
-	// names the field and the syntax the gate keeps, which tells the conversion.
-	lookupRE := regexp.MustCompile(`\| format if \("([^"]+)":~("(?:[^"\\]|\\.)*")\) "0" as __lvp_bad.* \| filter __lvp_bad:="1"(?: .*)? \| limit 3$`)
+	// The lookup is the counting gate with the flagged rows kept: the format that opens the gate names the
+	// field (as the text copy __lvp_s) and the first format if the syntax the gate keeps, which tells the
+	// conversion.
+	lookupRE := regexp.MustCompile(`(?:\| format ("(?:[^"\\]|\\.)*") as __lvp_s \| format if \("__lvp_s"|\| format if \(("(?:[^"\\]|\\.)*")):~("(?:[^"\\]|\\.)*")\) "0" as __lvp_bad.* \| filter __lvp_bad:="1"(?: .*)? \| limit 3$`)
 	srv := httptest.NewServer(vlemu.FoldOverStats(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_ = r.ParseForm()
 		query := r.Form.Get("query")
@@ -327,7 +374,11 @@ func newConversionFakeVL(t *testing.T, fake *conversionFakeVL) *httptest.Server 
 			}
 			if m := lookupRE.FindStringSubmatch(query); m != nil {
 				fake.lookups = append(fake.lookups, r.Form)
-				pattern, _ := strconv.Unquote(m[2])
+				field, _ := translator.UnwrapFieldOfStringify(m[1])
+				if m[1] == "" {
+					field, _ = strconv.Unquote(m[2])
+				}
+				pattern, _ := strconv.Unquote(m[3])
 				conv := ""
 				for _, c := range []string{"duration", "bytes"} {
 					if pattern == translator.UnwrapPattern(c) {
@@ -336,7 +387,7 @@ func newConversionFakeVL(t *testing.T, fake *conversionFakeVL) *httptest.Server 
 				}
 				for _, row := range fake.rows {
 					// the conversion's own verdict: a value outside the syntax, or one that overflows
-					if v := row[m[1]]; v != "" {
+					if v := row[field]; v != "" {
 						if _, err := convertUnwrap(v, conv); err == nil {
 							continue
 						}
@@ -509,7 +560,7 @@ func TestUnwrapConversionErrorAnswersLokiText(t *testing.T) {
 		}
 		fake.mu.Lock()
 		// Without a filter the gate counts the rejected values and the nan values; with one, only the nan values.
-		if len(fake.lookups) != 0 || fake.reads != 0 || len(fake.stats) == 0 || !strings.Contains(fake.stats[0], unwrapCountedGateMode("v", "", !strings.Contains(q, "__error__"))) {
+		if len(fake.lookups) != 0 || fake.reads != 0 || len(fake.stats) == 0 || !strings.Contains(fake.stats[0], unwrapCountedGateMode("v", "", !strings.Contains(q, "__error__"), false)) {
 			t.Fatalf("%s: stats=%q lookups=%d reads=%d", q, fake.stats, len(fake.lookups), fake.reads)
 		}
 		fake.mu.Unlock()
@@ -621,7 +672,7 @@ func TestUnwrapCountedGateFlagsOverflow(t *testing.T) {
 		"bytes":    {"19EB", "16EiB", "18446744073709551616", "1,000,000,000,000 EB", "18.446744073709552EB"},
 	} {
 		match := regexp.MustCompile(translator.UnwrapPattern(conv))
-		gate := unwrapCountedGate("v", conv)
+		gate := unwrapCountedGateStored("v", conv)
 		flag := ` | format if (` + unwrapBadField + `:="0" -(` + translator.UnwrapInRange(conv) + `)) "1" as ` + unwrapBadField
 		if !strings.Contains(gate, flag) || !strings.HasSuffix(gate, ` | math __lvp_v default 0 as __lvp_v`) {
 			t.Errorf("conv %q: the counting gate must flag a value out of range and read its NaN as 0: %s", conv, gate)
@@ -644,7 +695,7 @@ func TestUnwrapCountedGateFlagsOverflow(t *testing.T) {
 		}
 	}
 	// The lookup finds the flagged rows, the out-of-syntax ones and the overflowing ones.
-	if q := unwrapLookupQuery("base", "v", ""); !strings.HasSuffix(q, ` | filter `+unwrapBadField+`:="1"`) || !strings.Contains(q, unwrapCountedGate("v", "")) {
+	if q := unwrapLookupQuery("base", "v", ""); !strings.HasSuffix(q, ` | filter `+unwrapBadField+`:="1"`) || !strings.Contains(q, unwrapCountedGateStored("v", "")) {
 		t.Errorf("lookup query: %s", q)
 	}
 }

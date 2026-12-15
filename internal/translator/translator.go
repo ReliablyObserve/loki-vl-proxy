@@ -2323,7 +2323,7 @@ func buildStatsQueryGated(baseQuery, statsExpr, byLabels, alias, gateField, gate
 	}
 	query = resolveStatsKeys(query, byLabels, statsExpr)
 	if gateField != "" {
-		query += UnwrapGateFor(gateField, gateConv)
+		query += UnwrapGateForBase(query, gateField, gateConv)
 		if i := strings.LastIndex(statsExpr, gateField+")"); i >= 0 {
 			statsExpr = statsExpr[:i] + UnwrapValueAlias + ")" + statsExpr[i+len(gateField)+1:]
 		}

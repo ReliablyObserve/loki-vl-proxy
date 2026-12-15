@@ -18,6 +18,12 @@ why: |
   once and 2919.5 once at the same instant. Recent data in small blocks is the
   likely case in production. first_over_time (row_min, row 0) is right.
 
+  The stored integer fixture in TestFirstLastMatchLoki now returns a series
+  for last_over_time({job="smi"} | unwrap latency [5m]). On the pinned v1.49
+  instant at 1767225600, the value is 25 while Loki returns 2944. The test
+  counts this exact difference separately. The four range grids and the
+  v1.56 instant match Loki.
+
   Fix to make: on v1.49 read last with a function that keeps the latest row in
   that path, or gate the backend floor on v1.50.
 request:

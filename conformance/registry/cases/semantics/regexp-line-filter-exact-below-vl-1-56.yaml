@@ -1,0 +1,123 @@
+id: semantics/regexp-line-filter-exact-below-vl-1-56
+title: A regexp line filter that the matcher of VictoriaLogs before v1.56.0 reads unlike RE2 (error\b, x^, .+timeout.+, (GET|POST).+api.+) keeps the lines Loki keeps
+pending: true
+proves:
+  - loki_api_v1_query_range
+  - loki_api_v1_query
+consumer: explore
+why: |
+  Loki matches a line filter regexp with RE2 (the Loki oracle, process). The
+  regexp matcher of VictoriaLogs before v1.56.0 takes fast paths that read three
+  shapes of an unanchored regexp differently (vl/capabilities/vl-regexp-re2-exact):
+
+  - a literal followed by \b, \B, ^ or \A: `{app="a"} |~ "error\\b"` kept
+    `errors` and dropped `error`, `!~ "a\\b"` dropped `an error`, which Loki
+    keeps, and `|~ "x^"` kept lines that Loki never keeps;
+  - `.+L.+`, alone or after a literal: `|~ ".+timeout.+"` missed
+    `timeouttimeoutx`, a line whose first `timeout` starts it;
+  - on v1.49, values in front of `.+L.+`: `|~ "(GET|POST).+api.+"` kept
+    `PUTapiapix`.
+
+  The original recording on v1.49.0 and v1.54.0 against Loki
+  (TestRegexpExactMatchesLoki) found 8 of 14 raw shapes on v1.49.0 and 7 on
+  v1.54.0 differed. The current recording covers 41 shapes and 64 lines. Replay checks
+  v1.49.0 and v1.56.0 and retains the historical v1.54.0 answers. The
+  required guard profiles keep Loki's lines,
+  including the newline cases tracked separately. A metric over such a
+  filter differed too: `sum without () (count_over_time({app="a", value="a\\b"} !~ "a\\b"[5m])) + on() vector(0)`
+  (q-14fc83bfb082) answered 500 (many-to-one matching over the wrongly kept
+  rows) where Loki answers an empty 200.
+
+  For a release without the fix (gate vl.regexp_re2_exact off) the lowering
+  writes such a regexp in a form every release matches as RE2 does
+  (logsql.Capabilities.ExactRegexps), and the string translator's text is read
+  back the same way; the outbound guard on every sender is the backstop. The
+  forms: `.*(?:error\b)`; `(~".+timeout.+" OR ~"^timeout" ~".+timeout.")`;
+  `(GET|POST).+api.`. Each keeps the rows RE2 keeps for the original
+  (FuzzExactRegexp). Every key built from the LogsQL text (stats extents,
+  VictoriaLogs answers, verdicts) is then built from the text sent, so a
+  replica or build that sends the inexact text shares none of them
+  (TestRegexpExactEntriesNotSharedAcrossSentForms, found by the fleet proof);
+  the affected Loki-facing keys carry the fence @regexp-re2-exact-v2:.
+  Configurations mapping a client label to a reserved stream field also
+  change their routing namespace, covering newline-sensitive aliases whose
+  raw query spelling cannot reveal the reserved field. Ordinary unaffected
+  field mappings keep their namespace.
+
+  TestServedRegexpRequestFitsNativeBudget exercises the default 16 KiB
+  backend limit with near-limit literals, separated dots and mixed runs
+  with irregular tails. TestLongMixedRegexpBudget checks the compact
+  spelling. TestRegexpMixedLiteralRead and regexp_irregular_dot_modes
+  cover a positive line filter with mixed dot modes and irregular literal
+  separators. For this flat consuming sequence, extract_regexp uses RE2
+  and captures the entire matching message, with prefix and suffix. A
+  nonmatch clears _msg and is filtered out before sorting or limiting.
+  TestRegexpCapturedSelectorBudget covers an independent selector moved
+  to extra_filters when the full read exceeds the native budget. The
+  ordinary split moves only an independent regexp conjunct. Subqueries,
+  delete filters and filters after pipes retain their original scope.
+
+  The line_filter_regexp_exact operation compares complete entries for
+  regexp_line_filter_exact_below_vl_1_56, regexp_negative_boundary and
+  regexp_boundary_or. TestRegexpSelectorPreservesUnwrapCounting checks
+  the number, duration and bytes paths. TestRegexpGuardPreservesUnchangedPipeSpelling
+  keeps quoted pipes and unrelated stages unchanged. TestPlanLogFilterIsTheReadQuerysFilter
+  covers the shared DELETE predicate. Pipeline-only reads cannot be tombstones.
+
+  Runtime proof targets are the regexp-exact set in bench/ab/shapes.json:
+  RX1 and RX2 read the positive and negative literal boundary, RX3 reads the
+  common-prefix `or`, and RX4 reads the dot-repetition count. RXC1 and RXC2
+  explicitly control plain substring and anchored-selector behavior. These
+  queries read the public api-gateway production generator at 1h, 6h, 12h,
+  18h, 24h and 48h; a long-window parity claim requires paired populated Loki
+  and VictoriaLogs history for the complete range and lookback.
+  bench/visual/spec.json selects explore-regexp-boundary-logs,
+  explore-regexp-negative-boundary-logs, explore-regexp-or-logs and
+  explore-regexp-dot-count, alongside the named control scenes. The 15m
+  boundary, negative boundary and OR witnesses use the same matrix queries
+  as the version checks. The newline witness exercises the .+timeout.+
+  shape above with both repeated literals and embedded newlines. A backend
+  with the boundary fix can already match Loki on the base revision.
+  The short captures check correctness. Large populated windows and their
+  timings need separate receipts.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: '{service_name="api-gateway"} |~ "error\\b"'
+    start: 'now-15m'
+    end: 'now'
+    limit: '100'
+  headers:
+    X-Scope-OrgID: "0"
+corpus:
+  dimensions:
+    shapes:
+      - query: '{service_name="api-gateway"} |~ "error\\b"'
+      - query: '{service_name="api-gateway"} !~ "a\\b"'
+      - query: '{service_name="api-gateway"} |~ ".+timeout.+"'
+      - query: '{service_name="api-gateway"} |~ "GET.+api.+"'
+      - query: '{service_name="api-gateway"} |~ "(GET|POST).+api.+"'
+      - query: '{service_name="api-gateway"} |~ "id\\B"'
+compare:
+  mode: observed
+  fields: [status, lines]
+  expect: |
+    The lines Loki keeps, on every VictoriaLogs release the proxy supports.
+gap:
+  status: fixed
+  fixed_by: "#2202"
+  impact: explore-visible
+  effort: M
+  area: 'internal/logsql/regexp_exact.go (GuardRegexpExact), internal/logsql/capabilities.go (Capabilities.ExactRegexps), internal/queryplan/lower/outbound_guard.go (GuardRegexps), internal/queryplan/lower/text_screen.go (PlanQuery under the gate), internal/proxy/query_translation.go (exactTranslation), internal/proxy/outbound_guard.go (guardOutboundQuery), internal/proxy/regexp_exact_fence.go (response-key fence), internal/capability/gates.go (vl.regexp_re2_exact)'
+  loki: 'line filter regexps are RE2'
+  proxy: 'a regexp of a shape the matcher of a release before v1.56.0 reads unlike RE2 is written in an exact form by the plan'
+  planned_test: 'TestRegexpExactMatchesLoki (internal/querycorpus, recorded Loki and VictoriaLogs v1.49.0 and v1.56.0), TestExactRegexpShapes, TestGuardRegexpExact, TestExactRegexpClosesAnOpenQuote, FuzzExactRegexp, FuzzGuardRegexpExact (internal/logsql), TestRegexpGuardOnTheServedPath, TestRegexpExactResponseKeyFence, TestRegexpExactEntriesNotSharedAcrossSentForms, TestRegexpExactKeyBuildersReadTheFence, TestReadKeyRegexpExactFenceScreensTheRawQuery (internal/proxy), TestRegexpGuardOverTheCorpus (internal/querycorpus), TestPlanTextsSurviveVictoriaLogsClone, TestLoweringWritesExactRegexpsUnderTheGate (internal/queryplan/lower, the guarded texts on v1.49.0 and v1.56.0; every lowering entry under the gate), TestRegexpRE2ExactFromV156 (internal/capability)'
+  clusters: []
+perf:
+  max_ratio: 2.0
+  target_ratio: 1.0
+  modes: [cold, warm, refresh]
+  locked: true
+  locked_since: '2026-12-12'
+  effort_exception: null

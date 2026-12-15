@@ -176,6 +176,11 @@ var parserErrorFailFastQueries = []string{
 	// A line filter after the format reads the line: it keeps a failing line (Loki fails), or drops every one.
 	`sum by (x) (count_over_time({env="production"} | json | label_format x="{{ .app | ToUpper }}" |= "payment" [1m]))`,
 	`sum by (x) (count_over_time({env="production"} | json | label_format x="{{ .app | ToUpper }}" |= "users" [1m]))`,
+	// A filter after the parser on a label the stream carries (semantics/json-parser-error-conditional-unpack): the
+	// read unpacks the key only where no stored field holds it, so a parsed key never overwrites the stream label.
+	`sum by (app) (count_over_time({env="production"} | json | app="worker-service" [1m]))`,
+	`sum by (app) (count_over_time({env="production"} | json | app="api-gateway" [1m]))`,
+	`sum by (app) (rate({env="production"} | json | app=~"worker.*" [1m]))`,
 	// An unwrap over the same lines: Loki drops the rejected lines' samples and answers (U1, U10, I1, G1 of the census).
 	`first_over_time({env="production"} | json | unwrap duration_ms [1m])`,
 	`avg_over_time({env="production"} | json | unwrap duration_ms [1m])`,
@@ -191,7 +196,14 @@ var parserErrorFailFastQueries = []string{
 // lines cut inside their object than -json-error-check-census-rows (semantics/parser-error-tail-past-census-bound). Loki
 // answers 200; the proxy answers as without the census (the template route its prefix's 400), after one read that
 // stops past the bound. The instant query and a step longer than the range read too few cut lines to pass it.
+// The other (semantics/json-parser-error-conditional-unpack, #2148): a filter on a label the stream carries after
+// `| json`, over a stream whose lines the parser rejects. Loki fails at every request kind; at a step longer than the
+// range the proxy reads the window-phase pipes with a conditional unpack, the parser error check cannot mark that
+// read, and the proxy answers 200 with the series the filter keeps.
 var parserErrorFailFastOpenQueries = map[string]map[string][2]int{
+	`sum by (app) (count_over_time({env="stack"} | json | app="stack-service" [1m]))`: {
+		"instant": {400, 400}, "step<range": {400, 400}, "step=range": {400, 400}, "step>range": {400, 200},
+	},
 	`sum by (x) (count_over_time({env="bulk"} | json | label_format x="{{ .method | ToUpper }}" | x="PATCH" [1m]))`: {
 		"instant": {200, 200}, "step<range": {200, 400}, "step=range": {200, 400}, "step>range": {200, 200},
 	},
@@ -379,6 +391,7 @@ func parserErrorFailFastMetricQueries(t *testing.T) []metricQuery {
 // conformance: semantics/parser-error-label-filter-after-format
 // conformance: semantics/parser-error-tail-open
 // conformance: semantics/parser-error-tail-past-census-bound
+// conformance: semantics/json-parser-error-conditional-unpack
 func TestParserErrorFailFastMatchesLoki(t *testing.T) {
 	if testing.Short() && os.Getenv("CI") == "" && os.Getenv("LVP_RUN_ORACLES") != "1" {
 		t.Skip("runs every shape on a fresh proxy per request; run without -short")
@@ -413,7 +426,7 @@ func TestParserErrorFailFastMatchesLoki(t *testing.T) {
 						t.Fatalf("%s %s %s: VictoriaLogs request %s was not recorded: record them again with LVP_RUN_ORACLES=1", prof.name, mr.kind, mq.q, missing[0])
 					}
 					if loki.Status != want[0] || run.status != want[1] {
-						t.Errorf("%s %s %s: the open difference moved (Loki %d, proxy %d, recorded %v): if the proxy now answers Loki's, move the query to parserErrorFailFastQueries and close its open case (semantics/parser-error-tail-past-census-bound)", prof.name, mr.kind, mq.q, loki.Status, run.status, want)
+						t.Errorf("%s %s %s: the open difference moved (Loki %d, proxy %d, recorded %v): if the proxy now answers Loki's, move the query to parserErrorFailFastQueries and close its open case (semantics/parser-error-tail-past-census-bound, semantics/json-parser-error-conditional-unpack)", prof.name, mr.kind, mq.q, loki.Status, run.status, want)
 					}
 					if loki.Status == run.status {
 						openEqual++

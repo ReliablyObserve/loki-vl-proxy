@@ -2,7 +2,6 @@ package proxy
 
 import (
 	"context"
-	"strings"
 	"time"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translate"
@@ -40,12 +39,11 @@ func (p *Proxy) withRootLevelMask(ctx context.Context, base string, from, to tim
 	if deterministicProbes(ctx) || p.statsQueryRangeSem == nil {
 		return ctx
 	}
-	chain, _ := levelChains(ctx, base)
-	at := strings.Index(base, chain)
-	if chain == "" || at < 0 || strings.Count(base, chain) != 1 {
+	loc, found := locateLevelChain(ctx, base)
+	if !found {
 		return ctx
 	}
-	m := &rootLevelMask{base: translate.DetectedLevelProbeBase(strings.TrimSpace(base[:at])), from: from, to: to, done: make(chan struct{})}
+	m := &rootLevelMask{base: translate.DetectedLevelProbeBase(loc.base), from: from, to: to, done: make(chan struct{})}
 	go func() {
 		defer close(m.done)
 		m.mask = p.detectedLevelMaskAhead(ctx, m.base, from, to)

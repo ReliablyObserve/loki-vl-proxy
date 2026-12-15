@@ -27,6 +27,20 @@ proxy: |
   answer of 128 KiB or less is also kept whole as an exact reply
   (peer-cache-query-replies) and is then answered before its windows.
 
+  The shared log-window encoder uses at most four concurrent histories,
+  each with a 128 KiB window. Correct nonempty regexp answers can populate
+  several windows concurrently; reserving a multi-megabyte history per CPU
+  made that work retain substantially more compression state than an empty
+  answer. The frame encoding remains zstd: existing disk and peer fragments
+  are readable, and an existing decoder reads the new bounded-history frames
+  with identical decoded bytes. TestQueryRangeWindowCodecHistoryAndCompatibility
+  holds both directions and the frame history bound on empty, metadata, repeated
+  and varied-line fragments, including concurrent callers.
+  BenchmarkQueryRangeWindowCodec reports isolated encode/decode allocations,
+  throughput and encoded bytes on the same payloads for both history sizes. Registry-selected
+  main/PR/Loki API and native visual captures retain the full answer and
+  resource comparisons; the codec unit check alone proves no latency gain.
+
 implementation:
   - internal/proxy/query_range_windowing.go
   - internal/cache/cache.go

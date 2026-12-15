@@ -47,6 +47,7 @@ func skippedParsersWant(q string, prof rangeProfile) (string, error) {
 	cut := skippedParsersText(q)
 	if !strings.HasPrefix(q, "sum(rate(") && !strings.HasPrefix(q, "sum by () (rate(") {
 		want, err := translator.TranslateLogQLWithCapabilities(logql.CanonicalizeLogRanges(cut), prof.label, prof.stream, prof.caps)
+		want = guardedTranslationText(want, prof.caps)
 		if strings.HasPrefix(want, "|") {
 			want = "* " + want
 		}
@@ -206,6 +207,7 @@ func FuzzParserSkipLowering(f *testing.F) {
 	f.Add(uint8(0), uint8(0), uint8(0), uint8(0), uint8(0))
 	f.Add(uint8(3), uint8(7), uint8(2), uint8(1), uint8(9))
 	f.Add(uint8(255), uint8(13), uint8(77), uint8(5), uint8(31))
+	f.Add(uint8(0), uint8(2), uint8(3), uint8(0), uint8(0))
 	f.Fuzz(func(t *testing.T, fn, pre, mid, post, clause uint8) {
 		fns := []string{"count_over_time", "rate", "bytes_over_time", "absent_over_time", "bytes_rate"}
 		pres := []string{``, ` |= "k"`, ` != "k" |~ "a.*"`, ` | level="x"`, ` | drop a`, ` | decolorize`}

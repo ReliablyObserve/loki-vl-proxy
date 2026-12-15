@@ -1,0 +1,49 @@
+id: semantics/backend-fixed-memory-answer
+title: A fixed pipe refusal retains the gateway status without exposing the translated query
+pending: true
+proves:
+  - status-502
+  - loki_api_v1_query_range
+consumer: any
+why: |
+  Loki can relay a downstream query error verbatim. The VictoriaLogs
+  translation and its budget are private. A generic 500 hides the cause.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'sum by (service_name) (count_over_time({service_name!=""}[5s]))'
+    step: '5'
+    limit: '2'
+  headers:
+    X-Scope-OrgID: "0"
+  setup: |
+    TestBackendRetry_MemoryLimitClientAnswer (internal/proxy) sends this
+    request over one hour to a proxy with the shared retry on and off.
+    The stats_query_range backend always answers 502 with the fixed
+    memory refusal. Replay internal/proxy/testdata/loki_fixed_memory_gateway.json
+    from Loki 3.7.10. Compare status and content type with Loki, assert the
+    exact replacement text and count calls.
+  verify:
+    blocked_by: fault
+    reason: "requires a stats backend returning the fixed per-pipe refusal"
+compare:
+  mode: observed
+  fields: [status, body]
+  expect: |
+    One stats request and HTTP 502 with the exact text/plain body
+    "Backend query exceeded its memory limit" with retries on or off.
+    The request error log identifies backend-memory-limit. Unrelated
+    gateway errors and shared budget refusals still map to 500.
+gap:
+  status: fixed
+  fixed_by: "#2242"
+  impact: explore-visible
+  visual: none
+  visual_reason: 'This fault requires a controlled gateway response. The replay compares the HTTP contract.'
+  effort: S
+  area: 'internal/proxy/http_utils.go redactedBackendStatusError'
+  loki: 'Loki 3.7.10 passes the downstream status and body through.'
+  proxy: 'Same 502 and content type with a fixed message instead of the downstream query and budget.'
+  planned_test: 'TestBackendRetry_MemoryLimitClientAnswer and TestErrorLayer_FixedMemoryRefusal (internal/proxy).'
+  note: 'Reported in issue #2237. The fixed refusal has a different answer from a shared budget failure.'

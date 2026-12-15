@@ -4,9 +4,20 @@ proves:
   - loki_api_v1_detected_fields
 consumer: drilldown
 why: |
-  Loki types `size_bytes` (cache-redis) as int where the proxy says string,
-  and `retries` (worker-service) as int where the proxy says duration;
-  Drilldown offers different filter operators.
+  Loki types `size_bytes` (cache-redis) and `retries` (worker-service) as int.
+  Previously the proxy read a bare zero as a duration. This made a counter
+  containing only zeros a duration and a sample mixing zeros and nonzero
+  integers a string. Drilldown offered different filter operators.
+
+  On the generated dataset (Loki 3.7.10, VictoriaLogs 1.54.0, tenant 0,
+  15m and 1h ending at Unix 1797170280), both service selectors and the
+  same selectors followed by `| json | logfmt | drop __error__, __error_details__`
+  return int for those fields and duration for `ttl` on cache-redis.
+  The visual captures dd-patterns (15m and 1h) and
+  dd-field-level-extracted-logfmt (1h) exercise the cache-redis pipeline.
+  TestVLCapability_DetectedFieldsTypes and TestQuerySemanticsMatrix compare
+  the sampled fields against Loki, including their types, parsers, paths
+  and cardinalities. Their isolated fixtures keep both `0` and `0s`.
 
   In the differential run the type difference is secondary on requests whose
   primary difference is the `_extracted` collision (semantics/extracted-
@@ -33,8 +44,8 @@ gap:
   effort: S
   area: 'internal/proxy detected_fields type inference'
   loki: 'int before duration before string (differential run in this case)'
-  proxy: 'different type'
-  planned_test: 'TestCompat_DetectedFieldsTypes (test/e2e-compat, group drilldown)'
+  proxy: 'bare zero is int, zero with a duration unit is duration'
+  planned_test: 'TestInferDetectedTypeVariants and TestDetectedFieldsIntegerZeroCacheKeys (internal/proxy), TestVLCapability_DetectedFieldsTypes and TestQuerySemanticsMatrix (test/e2e-compat, VL and semantics groups)'
   clusters:
     - '5cf9d51c'
     - 'aab8ba65'

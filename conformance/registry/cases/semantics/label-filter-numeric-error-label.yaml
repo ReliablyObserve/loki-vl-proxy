@@ -52,6 +52,27 @@ why: |
   (`| json | n > 2 | m <= 3s`). This case stays open for duration
   spellings. Numbers and sizes keep the guarded exact form.
 
+  Runtime evidence (2026-12-13): NG5 of bench/ab/shapes.json,
+  sum(count_over_time({service_name="api-gateway"} | json | status >= 1s [1m])),
+  answers 200 on base b1b18cc9e96dbff86b78bc1daed09516b7d7d181 and tested
+  merge c4179aada6440426a6a45027c2e17da54059b1a6 (PR head
+  fd01a620790be331b58c55d94651cce9ae959fc0), where Loki answers 400
+  LabelFilterErr. Both profiles (loki-defaults and aligned), at 1h/5s,
+  6h/10s and 24h/60s, have complete original-window proofs with identical
+  base and candidate status facets and measured answer equality between
+  those builds. The stack pins are Loki 3.7.10 and VictoriaLogs v1.54.0;
+  the reduced summaries retain response receipts and facets, not full
+  response bodies or runtime version receipts. Evidence:
+  https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/49083586565/artifacts/16664559101
+  (summary-numeric-filter-guard-loki-defaults.json and
+  summary-numeric-filter-guard-aligned.json). The exact requests and
+  measurement limits are tracked by
+  https://github.com/ReliablyObserve/loki-vl-proxy/issues/2205.
+  This records the existing duration-ordering gap, not a fix or an
+  extension of the decision above. The base-differences entry only names
+  its cause: each runtime run still checks complete Loki evidence and
+  exact equality of the base and candidate facets.
+
   Query length: the conversion check is written once per comparison, in a
   pipe that marks the flagged rows Loki fails to convert ("2" in the flag
   field); the error mark and the filter read the flag, and the filter needs
@@ -133,10 +154,12 @@ why: |
   unwrap through the guarded form (it converts the unwrapped value itself;
   TestBareParserUnwrapReadsGuardedSelect): before, it read the translator's
   plain filter and answered where Loki fails with SampleExtractionErr. A fold
-  (stddev, stdvar) or a topk over a parsed series, a vector aggregation over a
-  quantile and a bytes unwrap on the stats route differ from Loki with and
-  without the numeric filter; the differential holds each beside its
-  unfiltered form, which places those differences outside this case.
+  (stddev, stdvar) or a topk over a parsed series and a vector aggregation over
+  a quantile differ from Loki with and without the numeric filter; the
+  differential holds each beside its unfiltered form, which places those
+  differences outside this case. A bytes unwrap on the stats route answers as
+  Loki since the rejected line is read again without the series identity
+  (semantics/stdvar-lowering-loses-unwrap-error).
 
   A drop of __error__ and __error_details__ by name after the comparison
   (`| drop __error__, __error_details__`) is written in the guarded

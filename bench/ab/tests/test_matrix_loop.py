@@ -36,7 +36,9 @@ class FirstWindowCorrectnessTest(unittest.TestCase):
             self.assertEqual(hashlib.sha256(row["body"].encode()).hexdigest(), row["sha256"])
         bodies = {r["path"]: r["body"].encode() for r in fixture["responses"]}
         shapes = [s for group in load_shapes()["sets"].values() for s in group["shapes"] if s.get("path")]
-        self.assertEqual(len(shapes), 20)
+        self.assertEqual(len(shapes), 21)
+        self.assertTrue(any(s["path"] == "/loki/api/v1/patterns" and s["query"] == '{level="info"}'
+                            and "performance/patterns-owner-wait" in s["covers"] for s in shapes))
         for shape in shapes + [{"path": "/loki/api/v1/index/stats"}]:
             with self.subTest(path=shape["path"], name=shape.get("name")):
                 body = bodies[shape["path"]]
@@ -905,7 +907,7 @@ class StitchedReferenceTest(unittest.TestCase):
     def value(app, t):
         return str((t // 20) % 7 + (1 if app == "a" else 3))
 
-    def loki(self, calls, cached=(), whole_limit=7200, boundary_shift=0, split_cache=False):
+    def loki(self, calls, cached=(), whole_limit=7200, boundary_shift=0, split_cache=False, failure=b"timed out"):
         """request_full for base, pr and a Loki that times out above whole_limit seconds; `cached` lists the plain
         spelling's pieces (by end) that Loki's results cache answers whole; boundary_shift moves the whole-request
         check's points (a Loki that would disagree at a cut). split_cache models Loki's results cache as it keys an
@@ -920,7 +922,7 @@ class StitchedReferenceTest(unittest.TestCase):
             spelled = params["query"][0] != self.SHAPE["query"]
             calls.append((target, start, end, spelled, headers.get("Cache-Control")))
             if target == "loki" and end - start > whole_limit:
-                return 0, b"timed out", 180.0, 1000, None
+                return 0, failure, 180.0, 1000, None
             result = []
             for app in ("a", "b"):
                 # b has samples only in the window's second half: a series that some pieces do not hold.
@@ -1014,6 +1016,22 @@ class StitchedReferenceTest(unittest.TestCase):
         first = next(r for r in confirm["rows"] if r["run"] == 0)["original_window_correctness"]
         self.assertTrue(first["complete"], first)
         self.assertEqual(first["measured_reference"]["skipped"], "loki_timeout")
+
+    def test_disconnected_loki_gets_exact_pieces_but_keeps_its_failed_whole_request(self):
+        calls = []
+        raw = self.run_matrix(self.loki(calls, failure=b"Remote end closed connection without response"))
+        loki = sorted((r for r in raw["rows"] if r["target"] == "loki"), key=lambda r: r["run"])
+        self.assertEqual([(r["status"], r.get("skipped")) for r in loki], [(0, None), (0, "loki_disconnected")])
+        self.assertTrue(all(r["stitched"]["complete"] for r in loki))
+        self.assertEqual(loki[0]["signature"], "ERR Remote end closed connection without response")
+        self.assertEqual(loki[0]["seconds"], 180.0)
+        self.assertEqual(sum(1 for c in calls if c[0] == "loki"), 1 + 25 * 2 + 1)
+        proof = next(r for r in raw["rows"] if r["run"] == 0)["original_window_correctness"]
+        self.assertTrue(proof["complete"], proof)
+        confirm = self.run_matrix(self.loki([], failure=b"Remote end closed connection without response"), known=raw)
+        proof = next(r for r in confirm["rows"] if r["run"] == 0)["original_window_correctness"]
+        self.assertTrue(proof["complete"], proof)
+        self.assertEqual(proof["measured_reference"]["skipped"], "loki_disconnected")
 
     def test_cached_pieces_are_read_again_and_a_cut_mismatch_is_no_reference(self):
         calls = []

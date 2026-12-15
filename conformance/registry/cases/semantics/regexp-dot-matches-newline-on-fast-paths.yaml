@@ -1,0 +1,68 @@
+id: semantics/regexp-dot-matches-newline-on-fast-paths
+title: A line filter regexp with . in a fast-path shape (.+timeout.+, foo.+) keeps a multi-line line that Loki drops, because VictoriaLogs' fast path reads . as matching a newline (open)
+pending: true
+proves:
+  - loki_api_v1_query_range
+consumer: explore
+why: |
+  In a Loki line filter, `.` matches any character except a newline, unless the
+  regexp sets (?s) (RE2; the Loki oracle, process: `|~ ".+timeout.+"` drops
+  "xtimeout\nx", and `|~ "(?s).+timeout.+"` keeps it). VictoriaLogs parses every
+  regexp with `.` matching a newline. Its substring and prefix fast paths
+  (`.+L.+`, `.*L.*`, `L.+`, `L.*`) then keep such a line. This happens on every
+  release, v1.56.0 included (the matcher of v1.49.0, v1.55.0 and v1.56.0 on
+  newline candidates). Recorded with TestRegexpExactMatchesLoki: on v1.49.0 and
+  v1.54.0 the proxy keeps "xtimeout\nx" for `|~ ".+timeout.+"` and Loki does
+  not. Only lines that hold a newline differ.
+
+  Related case, from the same matcher differential, on every release:
+  semantics/regexp-explicit-dotall-flag-dropped-on-slow-path.
+
+  The typed regexp guard now splits the predicate into a fast branch for
+  lines without a newline and an exact RE2 branch for lines with one. Both
+  branches are lowered before cache identities are built. Ordinary field
+  matchers retain their own dot semantics; stream matchers and bare message
+  regexps are normalized according to their respective input semantics.
+
+  The pending regression proof uses the strict matrix case
+  regexp_dot_excludes_newline and its existing TestQuerySemanticsMatrix log
+  comparison. The native Explore scene explore-regexp-newline-witness takes
+  that query by case_id at 15m; seed_regexp_exact_fixture mirrors the same
+  public witness inputs into tenant 0 without an env=production label.
+  Its kept and dropped newline rows discriminate the matcher behavior.
+  Separately, RX4 of bench/ab/shapes.json's regexp-exact set and the native
+  Explore scene explore-regexp-dot-count read `.+timeout.+` over populated
+  api-gateway production history at 1h, 6h, 12h, 18h, 24h and 48h. The short
+  witness does not establish parity or performance over those larger windows;
+  they require complete paired history and their own measured receipts.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: '{service_name="api-gateway"} |~ ".+timeout.+"'
+    start: 'now-15m'
+    end: 'now'
+    limit: '100'
+  headers:
+    X-Scope-OrgID: "0"
+compare:
+  mode: observed
+  fields: [status, lines]
+  expect: |
+    The lines Loki keeps: none that holds a newline between the parts `.` matches.
+gap:
+  status: open
+  impact: edge
+  effort: M
+  area: 'internal/logsql/regexp_exact.go (newline-aware typed predicate), internal/queryplan/lower/outbound_guard.go'
+  loki: '. matches no newline without (?s)'
+  proxy: 'newline-aware lowering matches the recorded oracle; strict live matrix and current runtime proofs remain required before closing this gap'
+  planned_test: 'TestRegexpExactMatchesLoki (Loki and VictoriaLogs v1.49.0/v1.54.0/v1.56.0, both guard profiles), TestQuerySemanticsMatrix/regexp_dot_excludes_newline'
+  clusters: []
+perf:
+  max_ratio: 2.0
+  target_ratio: 1.0
+  modes: [cold, warm, refresh]
+  locked: false
+  locked_since: null
+  effort_exception: null

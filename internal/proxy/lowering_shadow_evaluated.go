@@ -95,7 +95,12 @@ func (p *Proxy) runProxyEvaluatedShadow(s *loweringShadow, in evaluatedShadowInp
 	}
 	var lowered physical.Op
 	if err = lower.ScreenRoute(in.query, plan); err == nil {
-		lowered, err = s.lower(plan, p.evaluatedShadowProfile(in))
+		profile := p.evaluatedShadowProfile(in)
+		lowered, err = s.lower(plan, profile)
+		if err == nil {
+			// Compare the operand sent by PlanQuery with the one the handler sent.
+			lowered, _ = lower.GuardRegexpsChangedFor(lowered, profile.Caps.ExactRegexps)
+		}
 	}
 	if err != nil {
 		var nl *lower.NotLoweredError

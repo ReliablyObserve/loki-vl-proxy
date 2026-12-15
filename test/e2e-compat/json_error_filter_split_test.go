@@ -100,7 +100,7 @@ func TestRangeMetricCompatibilityJSONErrorFilterSplit(t *testing.T) {
 						stats++
 					case strings.HasPrefix(call, "/select/logsql/query ") && !strings.HasSuffix(call, " | limit 1"):
 						raw++
-						if !strings.Contains(call, "__vlp:* or ") {
+						if !strings.Contains(call, "-__vlp:* OR ") {
 							t.Fatalf("raw read %q is not limited to the lines VictoriaLogs cannot vouch for", call)
 						}
 					}

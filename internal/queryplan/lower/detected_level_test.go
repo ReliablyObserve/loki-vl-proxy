@@ -86,6 +86,7 @@ func TestDetectedLevelFilterLoweringIsTheTranslatorsText(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			want = guardedTranslationText(want, prof.Caps)
 			if strings.HasPrefix(want, "|") {
 				want = "* " + want
 			}
@@ -223,10 +224,13 @@ func TestDetectedLevelLoweringAllocatesNoMoreThanTheTranslator(t *testing.T) {
 		t.Skip("allocation counts differ under the race detector")
 	}
 	t.Cleanup(resetLevelPlans)
-	measure := func(q string, prof Profile, cold bool) (lowered, translated float64) {
+	measure := func(q string, prof Profile, cold, served bool) (lowered, translated float64) {
 		cq := logql.CanonicalizeLogRanges(q)
 		translated = testing.AllocsPerRun(5, func() {
-			_, _ = translator.TranslateLogQLWithCapabilities(cq, prof.Label, prof.StreamFields, prof.Caps)
+			text, _ := translator.TranslateLogQLWithCapabilities(cq, prof.Label, prof.StreamFields, prof.Caps)
+			if served {
+				_ = guardedTranslationText(text, prof.Caps)
+			}
 		})
 		lowered = testing.AllocsPerRun(5, func() {
 			if cold {
@@ -235,7 +239,12 @@ func TestDetectedLevelLoweringAllocatesNoMoreThanTheTranslator(t *testing.T) {
 			expr, _ := logql.Parse(cq)
 			pl, _ := queryplan.Build(expr, queryplan.Inputs{})
 			queryplan.Resolve(pl)
-			_, _ = PlanQuery(q, pl, prof)
+			_ = ScreenRoute(q, pl)
+			op, _ := Plan(pl, prof)
+			if served {
+				op = exactRegexpsOp(op, prof)
+			}
+			_ = physical.Encode(op)
 		})
 		return lowered, translated
 	}
@@ -250,8 +259,13 @@ func TestDetectedLevelLoweringAllocatesNoMoreThanTheTranslator(t *testing.T) {
 			if _, err := PlanQuery(q, rangeAggPlan(q), prof); err != nil {
 				t.Fatalf("%s: %q: %v", name, q, err)
 			}
-			cold, tr := measure(q, prof, true)
-			warm, _ := measure(q, prof, false)
+			rawCold, rawTr := measure(q, prof, true, false)
+			rawWarm, _ := measure(q, prof, false, false)
+			if rawCold > rawTr || rawWarm > rawTr {
+				t.Errorf("%s: %s: before guard lowered cold %.0f,warm %.0f,translator %.0f", name, q, rawCold, rawWarm, rawTr)
+			}
+			cold, tr := measure(q, prof, true, true)
+			warm, _ := measure(q, prof, false, true)
 			checked++
 			margin = min(margin, tr-max(cold, warm))
 			if name == "plain" {
@@ -504,6 +518,7 @@ func FuzzDetectedLevelLowering(f *testing.F) {
 			if lerr != nil {
 				t.Fatalf("%s: %s: %v", name, q, lerr)
 			}
+			legacy = guardedTranslationText(legacy, prof.Caps)
 			if strings.HasPrefix(legacy, "|") {
 				legacy = "* " + legacy
 			}

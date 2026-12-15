@@ -29,6 +29,7 @@ func unwrapText(t *testing.T, q string, prof Profile) string {
 	text := physical.Encode(op)
 	for _, conv := range []string{"", "duration", "bytes"} {
 		for _, field := range []string{"n", "max", "a_b"} {
+			text = strings.ReplaceAll(text, translate.UnwrapGateForStored(field, conv), " <gate "+field+" "+conv+">")
 			text = strings.ReplaceAll(text, translate.UnwrapGateFor(field, conv), " <gate "+field+" "+conv+">")
 		}
 	}
@@ -201,6 +202,7 @@ func unwrapLowering(t testing.TB, q string, prof rangeProfile) (lowered, legacy 
 	}
 	legacy, terr := translator.TranslateLogQLWithCapabilities(logql.CanonicalizeLogRanges(q), prof.label, prof.stream, prof.caps)
 	legacy = guardedLegacy(p, legacy, terr)
+	legacy = guardedTranslationText(legacy, prof.caps)
 	op, lerr := PlanQuery(q, p, prof.lowerProfile())
 	// A label called _time, _stream, _stream_id or _msg is the stream tag in the lowering and a field filter VictoriaLogs
 	// rejects or misreads in the translator (semantics/translator-writes-reserved-field-names): not compared.
@@ -257,6 +259,9 @@ func FuzzUnwrapLowering(f *testing.F) {
 	// count by a label over stdvar_over_time, after no parser and after a logfmt one.
 	f.Add("a", "x", "n", "app", uint8(7), uint8(0), uint8(0), uint8(8), uint8(2))
 	f.Add("a", "x", "n", "app", uint8(7), uint8(0), uint8(16), uint8(8), uint8(2))
+	f.Add("0", "0", "x", "x", uint8(8), uint8(17), uint8(11), uint8(26), uint8(5))
+	// A respelled 0.50 under min by () still needs the old backend's pattern guard after json.
+	f.Add("0", "0", "x", "x", uint8(8), uint8(18), uint8(13), uint8(19), uint8(3))
 	f.Fuzz(func(t *testing.T, sel, line, name, val string, fn, shape, rng, group, wrap uint8) {
 		for _, s := range []string{sel, line, name, val} {
 			if translatorReadsAsSyntax(s) || strings.Contains(s, "stats") || strings.Contains(s, "service_name") || strings.Contains(s, "detected_level") {

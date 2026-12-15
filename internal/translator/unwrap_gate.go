@@ -76,3 +76,42 @@ func unwrapGateField(inner, field string) (gateField, conv string) {
 	}
 	return field, ""
 }
+
+// UnwrapStringField is translate.UnwrapStringField.
+const UnwrapStringField = translate.UnwrapStringField
+
+// UnwrapStringify is translate.UnwrapStringify.
+func UnwrapStringify(field string) string { return translate.UnwrapStringify(field) }
+
+// UnwrapFieldOfStringify is translate.UnwrapFieldOfStringify.
+func UnwrapFieldOfStringify(quoted string) (string, bool) {
+	return translate.UnwrapFieldOfStringify(quoted)
+}
+
+// UnwrapGateForStored is translate.UnwrapGateForStored.
+func UnwrapGateForStored(field, conv string) string {
+	return translate.UnwrapGateForStored(field, conv)
+}
+
+// UnwrapGateForBase is translate.UnwrapGateForBase.
+func UnwrapGateForBase(base, field, conv string) string {
+	return translate.UnwrapGateForBase(base, field, conv)
+}
+
+// UnwrapGateForForm is translate.UnwrapGateForForm.
+func UnwrapGateForForm(field, conv string, stringify bool) string {
+	return translate.UnwrapGateForForm(field, conv, stringify)
+}
+
+// UnwrapFieldIsText is translate.UnwrapFieldIsText.
+func UnwrapFieldIsText(base, field string) bool { return translate.UnwrapFieldIsText(base, field) }
+
+// UnwrapGateMarker is translate.UnwrapGateMarker.
+func UnwrapGateMarker(tail string) (field string, stringify, ok bool) {
+	return translate.UnwrapGateMarker(tail)
+}
+
+// UnwrapGateClassField is translate.UnwrapGateClassField.
+func UnwrapGateClassField(field string, stringify bool) string {
+	return translate.UnwrapGateClassField(field, stringify)
+}

@@ -542,8 +542,14 @@ func (p *Proxy) buildResponseKey(head, endpoint string, r *http.Request, rawQuer
 		fences = responseKeyFences(r, query, site)
 	}
 	version := readCacheKeyVersion(endpoint)
-	if sampled := p.sampledFieldCacheVersion(r, endpoint); sampled != "" {
-		version = sampled
+	if endpoint == "patterns" {
+		version = strings.TrimSuffix(p.patternsKeyPrefix(), ":")
+	}
+	// A sample limit changes the set of fields. It must not replace the
+	// version of their types. Keep the existing field-values key unchanged.
+	sampled := p.sampledFieldCacheVersion(r, endpoint)
+	if sampled != "" && endpoint == "detected_field_values" {
+		version = ""
 	}
 	tenant := r.Header.Get("X-Scope-OrgID")
 	fp := p.fingerprintFromCtx(r.Context(), r)
@@ -554,7 +560,7 @@ func (p *Proxy) buildResponseKey(head, endpoint string, r *http.Request, rawQuer
 		names = namesKey(r, query)
 	}
 	var b strings.Builder
-	b.Grow(len(head) + 64 + len(endpoint) + len(fences) + len(version) + len(tenant) + len(r.URL.Path) + len(rawQuery) + len(tail) + len(fp) + len(profile) + len(names))
+	b.Grow(len(head) + 64 + len(endpoint) + len(fences) + len(version) + len(sampled) + len(tenant) + len(r.URL.Path) + len(rawQuery) + len(tail) + len(fp) + len(profile) + len(names))
 	b.WriteString(head)
 	b.WriteString("compat:v2:")
 	b.WriteString(endpoint)
@@ -568,6 +574,10 @@ func (p *Proxy) buildResponseKey(head, endpoint string, r *http.Request, rawQuer
 	}
 	if version != "" {
 		b.WriteString(version)
+		b.WriteByte(':')
+	}
+	if sampled != "" {
+		b.WriteString(sampled)
 		b.WriteByte(':')
 	}
 	b.WriteString(tenant)
@@ -959,6 +969,9 @@ func (p *Proxy) compatCacheMiddleware(endpoint, route string, next http.HandlerF
 		// answered with the no-state reply (patterns_owner.go): it shares no
 		// cache entry or flight with clients' requests.
 		forwardedMark := p.patternsForwardedKeyMark(endpoint, r)
+		if forwardedMark != "" {
+			w.Header().Set(patternsVersionHeader, p.patternsKeyPrefix())
+		}
 		if cacheable {
 			cacheKey += forwardedMark
 		}
@@ -1061,7 +1074,11 @@ func (p *Proxy) writeCompatValue(endpoint string, w http.ResponseWriter, r *http
 	if p.serveCompatHitWithStats(w, r, cacheKey, value, remainingTTL) {
 		return
 	}
-	w.Header().Set("Content-Type", "application/json")
+	contentType := "application/json"
+	if endpoint == "patterns" {
+		contentType = patternsContentType
+	}
+	w.Header().Set("Content-Type", contentType)
 	value = compatHitBody(endpoint, value)
 	body := value
 	if encoding, minBytes := p.compatCacheResponseEncoding(r); encoding != "" {

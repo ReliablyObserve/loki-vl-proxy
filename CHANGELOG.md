@@ -9,6 +9,134 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- A replica waiting for the owner of a Logs Drilldown pattern state now
+  waits up to 5s by default (previously 30s). When local state covers the
+  complete range, `-peer-timeout` also bounds that wait. Set
+  `-patterns-owner-forward-timeout=30s` for the previous cold wait.
+  A range too large for either state build can now stop the longer
+  retention count. The request's operation breakdown records
+  `patterns_fallback:timeout` when the owner times out (#2248).
+
+### Fixed
+
+- Logs Drilldown now counts whole 10s samples before grouping them into
+  chart steps on the patterns counts path. A 1h chart with its default
+  14s step could put lines in the wrong step. Older cached answers and
+  snapshots are skipped on upgrade. Successful patterns responses include
+  Loki's UTF-8 charset.
+- A metric query such as `avg by (app) (stdvar_over_time({app="api-gateway"} | logfmt | unwrap duration_ms [5m]))`
+  now answers Loki's `SampleExtractionErr` 400 when a line holds a value the unwrap cannot convert and the step is
+  shorter than the range. It used to answer 200 with the query plan's lowering on. The same applied to other range
+  functions over `| unwrap` (such as `avg_over_time`, `max_over_time` or `last_over_time`, plain or with `duration()`
+  or `bytes()`) under `sum`, `avg`, `max` or `min` after a bare `| json` or `| logfmt`, also inside a binary operation.
+  The check that reads the rejected line again now reads it without the series grouping written ahead of the
+  conversion, which had cleared the line's stream id. Reads of clean data send nothing new. Answers cached as a 200
+  for such queries are not served after the upgrade. Refs #2210.
+- `sum_over_time` of an unwrapped label after `| json` or `| logfmt`, with no aggregation around it, now names Loki's series: one per stream and set of parsed labels, less the unwrapped one. Before, the proxy answered one series per stream and level, each the sum of every parsed label set under it. It now takes the per-series stats buckets of `avg_over_time` and the other functions. The same holds where such a sum is an operand of a binary operation (`sum_over_time(...) * 2`). `sum by (...) (sum_over_time(...))` is unchanged. A label filter after the parser (`| json | status="500" | unwrap ...`) is read from the same buckets, no longer row by row, and `topk`, `bottomk`, `sort`, `sort_desc` and `label_replace` around such a sum rank and relabel Loki's series, where they ranked one series per line (68 to 1,500 series where Loki answers its 15). Cached answers of these queries are not served again (cache fence `@unwrap-root-sum-series-v1:`) (registry case `semantics/unwrap-bare-root-sum-series`, issue #2072).
+- A direct `sum_over_time` with a plain JSON or logfmt extraction list such as `| logfmt currency,provider,amount | unwrap amount`
+  now returns Loki's 400 and error series when a listed value fails conversion. Previously it could return 200.
+  The error includes missing keys as empty strings and omits unlisted keys. For a numeric filter on a JSON value,
+  an earlier JSON parsing error can also take precedence over a conversion error (semantics/unwrap-bare-root-sum-series).
+- A range metric over an unwrapped label whose range is shorter than the step, such as `sum_over_time({app="x"} | logfmt | unwrap n [1m])` at a 3m step, now answers Loki's `pipeline error: 'SampleExtractionErr'` where its first rejected values fall between two windows and a later one inside a window. The proxy counted the rows between windows as errors to look up and stopped after four lookups, so it answered `200` where Loki answers `400` (registry case `semantics/unwrap-bare-root-sum-series`, issue #2072).
+
+### Performance
+
+- A bare range function over an unwrapped label after `| json` or `| logfmt` (`sum`, `avg`, `first`, `last`, `max`, `min`, `stddev` or `stdvar` over time) that takes the per-series stats buckets reads them sooner. The detected_level presence probe that narrows the level chain of the stats read runs once for the whole window, where each time part probed its own. A window shorter than the long-window bounds (under 360 buckets, or under 10,000 rows) with 2,400 rows or more is read in a time part per 1,200 rows, up to four, side by side: VictoriaLogs reads a block on one core. The answer is unchanged (registry case `semantics/unwrap-bare-root-series-bucket-merge`, refs #2072).
+- Such a bare range function whose unwrapped values the conversion rejects (`avg_over_time({app="x"} | json | unwrap level [5m])` over lines whose `level` is a word) answers Loki's `pipeline error: 'SampleExtractionErr'` from its first VictoriaLogs read. The conversion check's lookup of the first evaluation window now runs beside the series-limit count the per-series buckets start with, and a row there that the conversion rejects answers the error at once, before the probes and stats parts (Loki checks its first step's error before the series limit); the count also reads the rows through the conversion check's counting gate and waits for the lookup when it meets a rejected value. Measured against an in-process VictoriaLogs v1.54.0 over two JSON lines a second whose every value is rejected, request time only: `avg_over_time` sends 6 VictoriaLogs requests where it sent 22, and answers in a median 14 ms at 6 h and at 24 h where it took 266 ms and 762 ms; `max_over_time` the same (7 ms and 31 ms where it took 201 ms and 578 ms). `sum_over_time`, which takes the buckets with this release, keeps the 6 requests of its earlier route for this error and answers in 10 ms and 27 ms (12 ms and 44 ms before). A query whose first window holds no rejected value sends the lookup as one VictoriaLogs request more, beside the count, with no measured change of its time. The answer is unchanged (registry case `semantics/unwrap-conversion-error`).
+
+## [2.473.0] - 2026-12-15
+
+### Added
+
+- Set `-stats-memory-max-parts` to 2 through 16 to recover a fixed VictoriaLogs
+  pipe memory refusal reported by a gateway as 502. The proxy reads smaller
+  bucket ranges in sequence at the original step. The default of 0 keeps the
+  previous behavior (#2236).
+
+### Changed
+
+- **Breaking change**. A gateway 502 reporting a fixed VictoriaLogs pipe
+  memory limit now returns HTTP 502 with `Backend query exceeded its memory limit`
+  instead of HTTP 500. The translated query and memory budget stay private.
+  The request error log identifies this as `msg_id=backend-memory-limit`.
+  Generic gateway failures and shared memory refusals still return 500
+  when retries run out (#2237).
+
+### Fixed
+
+- `first_over_time`, `last_over_time`, `avg_over_time`, `stddev_over_time`, `stdvar_over_time`, `max_over_time`
+  and `min_over_time` of an unwrapped label after `| json` or `| logfmt`, with no grouping, again name a parsed
+  key that has the name of a stream label `<name>_extracted` when its value equals the stream label's value, as
+  Loki does (for example `level_extracted="info"` on a stream with `level="info"` whose lines hold
+  `"level":"info"`). The series read from VictoriaLogs stats lost that label and showed one series where Loki shows
+  its own `_extracted` series. A key with another value, or no collision, was and stays as before; values, order,
+  limits, fallbacks and VictoriaLogs calls do not change.
+
+## [2.472.0] - 2026-12-15
+
+### Added
+
+- A query refused by a limit only the proxy has (`-manual-range-metric-row-limit`, the `-binary-metric-max-*` budgets, `-multi-tenant-max-fanout`, `-max-query-ast-nodes`, `-max-query-nesting-depth` and `-max-query-plan-time`) is answered with the header `X-Loki-VL-Own-Limit: true`, and `-own-limit-status` sets its HTTP status. Unset (`0`), the status is as before: `400` with Loki's text for a query over one of its limits, which Loki, having no such limit, would answer. A gateway that keeps Loki behind the proxy and retries a server error there sets `500`, or acts on the header with the status left as Loki's, so such a query is answered by Loki instead of failing for the client; the text, the error body and the request log line with the limit's flag are unchanged, and Loki's own limits (`max_query_series`, `max_query_length`, `max_query_lookback`, the message size) keep Loki's status and carry no header.
+
+## [2.471.0] - 2026-12-15
+
+### Fixed
+
+- A VictoriaLogs 502 that reports a fixed memory limit for a query pipe no longer
+  triggers another identical scan. The proxy returns the same error sooner and
+  counts the skipped retry under `backend_retry` with outcome `memory_limit`.
+  Gateway failures and the shared memory limit in VictoriaLogs 1.55 and later
+  still use the configured retries (#2235).
+
+## [2.470.0] - 2026-12-15
+
+### Fixed
+
+- Fixed missing samples when `unwrap` reads a field VictoriaLogs stores as integers, including
+  after a line filter. The proxy now checks a text copy of stored values and continues to use
+  parsed text directly. On 475 million rows, copying the field increased a plain
+  scan from 1.08 s to 1.35 s. The full validity check took 2.8 s. On VictoriaLogs 1.49, `last_over_time` can still return an
+  earlier value because of the known `row_max` issue.
+
+## [2.469.0] - 2026-12-14
+
+### Fixed
+
+- Logs Drilldown now offers integer filters for fields such as `size_bytes` and `retries` even when
+  their logfmt or JSON string values include `0`. The proxy used to read bare zero as a duration,
+  which also made a sample containing zero and other integers appear as a string. Values with units
+  such as `0s` remain durations. The first request after upgrade refreshes the cached field types.
+
+## [2.468.0] - 2026-12-14
+
+### Fixed
+
+- Regexp correction walks typed physical operators without allocating reflection metadata for unchanged
+  operator trees. Binary lowering checks compare the complete guarded output and allocation cost of both
+  production translation paths for the same backend profile.
+- On VictoriaLogs before v1.56.0, a regexp line filter keeps the lines Loki keeps. Before, VictoriaLogs' regexp
+  matcher read some shapes unlike RE2: `|~ "error\\b"` kept `errors` and dropped `error`, `|~ "x^"` kept lines, `|~ ".+timeout.+"` missed
+  `timeouttimeoutx`, and on v1.49 `|~ "(GET|POST).+api.+"` kept `PUTapiapix`. The proxy now sends such a regexp to
+  these releases in an exact form, behind the new Safety gate `vl.regexp_re2_exact`. The gate is off for a release
+  before v1.56.0 or an unknown one, and the lowest release of the window decides. A metric over such a filter that
+  answered 500 now answers like Loki, for example
+  `sum without () (count_over_time({app="a", value="a\\b"} !~ "a\\b"[5m])) + on() vector(0)`. The plan writes
+  the exact form, so the cached VictoriaLogs answers (stats buckets and the like) of the old text are not read for
+  it, and the Loki-facing answers cached before (query, query_range, detected fields and labels, patterns) are not
+  served again (semantics/regexp-line-filter-exact-below-vl-1-56, vl-regexp-re2-exact).
+- Regexp line filters preserve newline and explicit dot-all semantics on every supported VictoriaLogs release.
+  The typed predicate keeps the existing fast matcher for ordinary lines and uses an exact branch for lines
+  containing a newline. A configured cold backend with no observed release requires the conservative exact
+  profile before translation and cache lookup. Affected response keys, reserved-field aliases and active delete
+  tombstones fence cached answers computed with earlier matching semantics.
+- Log-window cache compression bounds its encoder histories and concurrency instead of reserving a large
+  history for every CPU. Existing disk and peer fragments remain readable, and new fragments keep their exact
+  decoded contents.
+
+## [2.467.0] - 2026-12-13
+
+### Changed
+
 - VictoriaLogs v1.56.0 replaces v1.54.0 as the newest tested release and the pull-request CI pin: the tested versions
   are now v1.49.0 and v1.56.0 (every v1.5x release stays supported, the floor stays v1.49.0). The compose stacks,
   examples and benchmark pins run `victoriametrics/victoria-logs:v1.56.0`, and the VictoriaLogs parse, store and
@@ -25,14 +153,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   use up to <N>MB together` instead of `since it requires more than <N>MB of memory`. The proxy now reads both texts as
   a memory limit, so the `/patterns` row read retries with half the rows again on v1.55.0 and later (it answered the
   failure at once there), and the error stays Loki's text on every route (vl-shared-query-memory-budget).
-
-- `sum_over_time` of an unwrapped label after `| json` or `| logfmt`, with no aggregation around it, now names Loki's series: one per stream and set of parsed labels, less the unwrapped one. Before, the proxy answered one series per stream and level, each the sum of every parsed label set under it. It now takes the per-series stats buckets of `avg_over_time` and the other functions. The same holds where such a sum is an operand of a binary operation (`sum_over_time(...) * 2`). `sum by (...) (sum_over_time(...))` is unchanged. A label filter after the parser (`| json | status="500" | unwrap ...`) is read from the same buckets, no longer row by row, and `topk`, `bottomk`, `sort`, `sort_desc` and `label_replace` around such a sum rank and relabel Loki's series, where they ranked one series per line (68 to 1,500 series where Loki answers its 15). Cached answers of these queries are not served again (cache fence `@unwrap-root-sum-series-v1:`) (registry case `semantics/unwrap-bare-root-sum-series`, issue #2072).
-- A range metric over an unwrapped label whose range is shorter than the step, such as `sum_over_time({app="x"} | logfmt | unwrap n [1m])` at a 3m step, now answers Loki's `pipeline error: 'SampleExtractionErr'` where its first rejected values fall between two windows and a later one inside a window. The proxy counted the rows between windows as errors to look up and stopped after four lookups, so it answered `200` where Loki answers `400` (registry case `semantics/unwrap-bare-root-sum-series`, issue #2072).
-
-### Performance
-
-- A bare range function over an unwrapped label after `| json` or `| logfmt` (`sum`, `avg`, `first`, `last`, `max`, `min`, `stddev` or `stdvar` over time) that takes the per-series stats buckets reads them sooner. The detected_level presence probe that narrows the level chain of the stats read runs once for the whole window, where each time part probed its own. A window shorter than the long-window bounds (under 360 buckets, or under 10,000 rows) with 2,400 rows or more is read in a time part per 1,200 rows, up to four, side by side: VictoriaLogs reads a block on one core. The answer is unchanged (registry case `semantics/unwrap-bare-root-series-bucket-merge`, refs #2072).
-- Such a bare range function whose unwrapped values the conversion rejects (`avg_over_time({app="x"} | json | unwrap level [5m])` over lines whose `level` is a word) answers Loki's `pipeline error: 'SampleExtractionErr'` from its first VictoriaLogs read. The conversion check's lookup of the first evaluation window now runs beside the series-limit count the per-series buckets start with, and a row there that the conversion rejects answers the error at once, before the probes and stats parts (Loki checks its first step's error before the series limit); the count also reads the rows through the conversion check's counting gate and waits for the lookup when it meets a rejected value. Measured against an in-process VictoriaLogs v1.54.0 over two JSON lines a second whose every value is rejected, request time only: `avg_over_time` sends 6 VictoriaLogs requests where it sent 22, and answers in a median 14 ms at 6 h and at 24 h where it took 266 ms and 762 ms; `max_over_time` the same (7 ms and 31 ms where it took 201 ms and 578 ms). `sum_over_time`, which takes the buckets with this release, keeps the 6 requests of its earlier route for this error and answers in 10 ms and 27 ms (12 ms and 44 ms before). A query whose first window holds no rejected value sends the lookup as one VictoriaLogs request more, beside the count, with no measured change of its time. The answer is unchanged (registry case `semantics/unwrap-conversion-error`).
 
 ## [2.466.0] - 2026-12-12
 

@@ -271,6 +271,8 @@ func TestResponseKeyFencesByteIdentical(t *testing.T) {
 			added += rootSumIdentityResponseKeyVersion(query)
 			// The template function fence (semantics/line-format-template-functions) ends the query chains.
 			added += templateFunctionResponseKeyVersion(query)
+			// The regexp exact fence (semantics/regexp-line-filter-exact-below-vl-1-56) ends every chain.
+			added += regexpExactResponseKeyVersion(query)
 			oldCompatQuery += added
 			oldCompatRange += added
 			oldInner += added
@@ -283,7 +285,7 @@ func TestResponseKeyFencesByteIdentical(t *testing.T) {
 			if got := responseKeyFences(r, query, responseKeyInnerQueryRange); got != oldInner {
 				t.Errorf("inner query_range fences differ for %q (%s): got %q want %q", query, shape.name, got, oldInner)
 			}
-			if got, want := responseKeyFences(nil, query, responseKeyLogWindowShape), keepMetadataProjectionResponseKeyVersion(query)+dropReadResponseKeyVersion(query, spelledOtherwise(query))+keywordLabelResponseKeyVersion(query)+reservedFieldCaseResponseKeyVersion(query)+reservedFieldLabelResponseKeyVersion(query)+markerBytesLabelValueResponseKeyVersion(query)+numericEqualityResponseKeyVersion(query)+levelAfterStageResponseKeyVersion(query)+jsonLines; got != want {
+			if got, want := responseKeyFences(nil, query, responseKeyLogWindowShape), keepMetadataProjectionResponseKeyVersion(query)+dropReadResponseKeyVersion(query, spelledOtherwise(query))+keywordLabelResponseKeyVersion(query)+reservedFieldCaseResponseKeyVersion(query)+reservedFieldLabelResponseKeyVersion(query)+markerBytesLabelValueResponseKeyVersion(query)+numericEqualityResponseKeyVersion(query)+levelAfterStageResponseKeyVersion(query)+jsonLines+regexpExactResponseKeyVersion(query); got != want {
 				t.Errorf("window shape fences differ for %q: got %q want %q", query, got, want)
 			}
 			for _, f := range []string{
@@ -291,7 +293,7 @@ func TestResponseKeyFencesByteIdentical(t *testing.T) {
 				detectedLevelMutationResponseVersion, keepMetadataProjectionResponseVersion, ipLabelFilterResponseVersion, repeatedLabelFilterResponseVersion, keywordLabelResponseVersion,
 				streamLevelSeriesResponseVersion, rankOverBinaryResponseVersion, rankOverBinaryLabelReplaceResponseVersion, unpackMetricResponseVersion,
 				markerBytesLabelValueResponseVersion, numericEqualityResponseVersion, numericSumStatsResponseVersion, skippedParsersResponseVersion,
-				levelAfterStageResponseVersion, otelLabelAfterParserResponseVersion, orderedLogfmtEvaluatorResponseVersion, templateFunctionResponseVersion, storedSpellingResponseVersion,
+				levelAfterStageResponseVersion, otelLabelAfterParserResponseVersion, orderedLogfmtEvaluatorResponseVersion, templateFunctionResponseVersion, storedSpellingResponseVersion, regexpExactResponseVersion,
 				rootSumIdentityResponseVersion,
 			} {
 				if strings.Contains(oldInner, f) {

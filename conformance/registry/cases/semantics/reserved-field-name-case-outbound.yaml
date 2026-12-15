@@ -33,6 +33,13 @@ why: |
   it is, byte for byte (the 43,096 corpus texts of every profile). The query
   plan writes the unwrap of such a key in that form itself. Data and answers
   change for no other query.
+
+  The instant sum must install its conversion counters before the scratch
+  copy. With a single invalid logfmt value (_TIME=abc), Loki returns 400
+  and names that line. TestReservedUnwrapConversionMatchesLoki checks the
+  complete recorded error on both active releases. The four reserved-key
+  cases in TestQuerySemanticsMatrixUnwrapSingleInvalidLine exercise the
+  same failure against live Loki in the semantics and VL capability jobs.
 request:
   method: GET
   path: /loki/api/v1/query_range

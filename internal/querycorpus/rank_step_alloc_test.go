@@ -16,9 +16,18 @@ import (
 // rankStreamLabels is the tenant's stream labels of the allocation test and the benchmarks.
 var rankStreamLabels = translatepkg.WithStreamLabels(nil, []string{"app", "namespace", "service_name", "env", "cluster", "pod"})
 
-// The two sides take the query as the handlers hand it on: keywords in lower case, comments and logfmt flags removed
-// (routedQuery).
-//
+// routeAllocTranslator translates the operand the handler selects. Measure the
+// original translation alone and with the same regexp guard as exactTranslation.
+func routeAllocTranslator(label func(string) string, guarded bool) func(string) (string, error) {
+	return func(q string) (string, error) {
+		text, err := translator.TranslateLogQLWithLabels(logql.CanonicalizeLogRanges(q), label)
+		if err != nil || !guarded {
+			return text, err
+		}
+		return guardTranslation(text, false), nil
+	}
+}
+
 // rankRouteAllocs is what the proxy does for a ranking, stddev or stdvar before it asks VictoriaLogs: the route
 // decision on the routed query text, and the translation of the operand it slices (the canonical form of its ranges,
 // as translateQueryWithContext reads it, then the translator alone: the proxy's translation cache and singleflight
@@ -26,27 +35,30 @@ var rankStreamLabels = translatepkg.WithStreamLabels(nil, []string{"app", "names
 //
 // A stddev or stdvar by labels of an operand with a parser is translated as the route does it (the max by form, then
 // the cut: proxy.PostAggregationOperand), every other root as the operand alone.
-func rankRouteAllocs(rq string, label func(string) string) float64 {
-	translate := func(q string) (string, error) {
-		return translator.TranslateLogQLWithLabels(logql.CanonicalizeLogRanges(q), label)
-	}
+func rankRouteAllocs(rq string, label func(string) string, guarded bool) float64 {
+	translate := routeAllocTranslator(label, guarded)
 	if _, rewritten, _, _ := proxy.PostAggregationOperand(rq, translate); rewritten {
 		return testing.AllocsPerRun(5, func() { _, _, _, _ = proxy.PostAggregationOperand(rq, translate) })
 	}
 	return testing.AllocsPerRun(5, func() {
 		if inner, routed := proxy.PostAggregationRoute(rq); routed {
-			_, _ = translator.TranslateLogQLWithLabels(logql.CanonicalizeLogRanges(inner), label)
+			_, _ = translate(inner)
 		}
 	})
 }
 
 // rankLoweredAllocs is what the typed plan does for the same ranking: Parse, Build, Resolve, the text screen and Plan.
-func rankLoweredAllocs(q string, label func(string) string) float64 {
+func rankLoweredAllocs(q string, label func(string) string, guarded bool) float64 {
 	return testing.AllocsPerRun(5, func() {
 		expr, _ := logql.Parse(logql.CanonicalizeLogRanges(q))
 		pl, _ := queryplan.Build(expr, queryplan.Inputs{})
 		queryplan.Resolve(pl)
-		_, _ = lower.PlanQuery(q, pl, lower.Profile{Label: label})
+		if guarded {
+			_, _ = lower.PlanQuery(q, pl, lower.Profile{Label: label})
+		} else {
+			_ = lower.ScreenRoute(q, pl)
+			_, _ = lower.Plan(pl, lower.Profile{Label: label})
+		}
 	})
 }
 
@@ -93,12 +105,11 @@ func TestRankLoweringAllocatesNoMoreThanTheProxyRoute(t *testing.T) {
 			if _, err := lower.PlanQuery(rq, plan, lower.Profile{Label: label}); err != nil {
 				continue
 			}
-			lowered := rankLoweredAllocs(rq, label)
+			lowered := rankLoweredAllocs(rq, label, true)
 			if _, proxyRoutes := proxy.PostAggregationRoute(rq); !routed && !proxyRoutes {
 				// Nothing routes it: the proxy sends the translator's text for the whole query.
-				legacy := testing.AllocsPerRun(5, func() {
-					_, _ = translator.TranslateLogQLWithLabels(logql.CanonicalizeLogRanges(rq), label)
-				})
+				translate := routeAllocTranslator(label, true)
+				legacy := testing.AllocsPerRun(5, func() { _, _ = translate(rq) })
 				untaken++
 				if lowered > legacy {
 					untakenAbove++
@@ -108,7 +119,11 @@ func TestRankLoweringAllocatesNoMoreThanTheProxyRoute(t *testing.T) {
 				}
 				continue
 			}
-			route := rankRouteAllocs(rq, label)
+			raw, rawRoute := rankLoweredAllocs(rq, label, false), rankRouteAllocs(rq, label, false)
+			if raw > rawRoute {
+				t.Errorf("label=%v: %s: before guard lowered %.0f allocs, the proxy's route %.0f", label != nil, q, raw, rawRoute)
+			}
+			route := rankRouteAllocs(rq, label, true)
 			checked++
 			if _, rw, _, _ := proxy.PostAggregationOperand(rq, func(string) (string, error) { return "", nil }); rw {
 				rewritten++

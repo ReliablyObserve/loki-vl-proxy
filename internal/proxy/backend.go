@@ -280,7 +280,11 @@ func semverAtLeastSemver(version, minVersion string) bool {
 // logsqlCapabilities returns the LogsQL capabilities of the observed backend. Before the first release is known it
 // returns the floor baseline.
 func (p *Proxy) logsqlCapabilities() logsql.Capabilities {
-	return logsql.CapabilitiesOf(p.caps.Backend())
+	set := p.caps.Backend()
+	caps := logsql.CapabilitiesOf(set)
+	// The lowering writes regexps in the exact form for a release whose matcher reads some unlike RE2.
+	caps.ExactRegexps = p.exactRegexps()
+	return caps
 }
 
 func (p *Proxy) supportsStreamMetadataEndpoints() bool {
@@ -315,6 +319,19 @@ func (p *Proxy) supportsDensePatternWindowingForRequest(r *http.Request) bool {
 // stream_field_values but ~20x faster, so we prefer it for label value lookups.
 func (p *Proxy) supportsColumnIndexedFields() bool {
 	return p.caps.Backend().On(capability.ColumnFieldValues)
+}
+
+// exactRegexps says whether the queries sent to VictoriaLogs need their regexp filters in the exact form
+// (logsql.GuardRegexpExact): the release in the window is before v1.56.0, or not known (vl.regexp_re2_exact, a
+// Safety gate, is off then).
+func (p *Proxy) exactRegexps() bool {
+	if !p.caps.Backend().On(capability.RegexpRE2Exact) {
+		return true
+	}
+	// Translation precedes the hot/cold split and its text is the identity of cached backend reads.
+	// Use a form safe for every configured recipient. The hot release establishes no fact about
+	// the cold engine, whose unknown safety gate remains off.
+	return p.coldRouter != nil && !p.coldRouter.capabilities().On(capability.RegexpRE2Exact)
 }
 
 // backendVersionState is what the drilldown-limits answer reports of the backend: the raw text of the effective
@@ -490,7 +507,7 @@ func (p *Proxy) vlGetInner(ctx context.Context, path string, params url.Values) 
 	if err != nil {
 		return nil, err
 	}
-	params = guardOutboundQuery(p.withBackendTimeoutArg(ctx, path, p.withDeleteTombstoneParams(ctx, path, withExclusionParams(ctx, path, p.scopedTenantParams(ctx, params)))))
+	params = guardOutboundQuery(p.withBackendTimeoutArg(ctx, path, p.withDeleteTombstoneParams(ctx, path, withExclusionParams(ctx, path, p.scopedTenantParams(ctx, params)))), p.exactRegexps())
 	u := backendRequestURL(p.backend, path)
 	u.RawQuery = params.Encode()
 	querycorpus.RecordBackend(path, params.Get("query"))
@@ -620,6 +637,9 @@ func (p *Proxy) vlPostHTTP(ctx context.Context, path string, params url.Values) 
 			return nil, err
 		}
 	}
+	// Error counters and metadata can enlarge the assembled query after lowering. Normalize the final text
+	// before a slice, extent or folded read derives an identity; the sender's guard is only a backstop.
+	params = guardOutboundQuery(params, p.exactRegexps())
 	if resp, ok, err := p.slicedSeriesMetadataRead(ctx, path, params); ok {
 		// A rebuilt read over more rows than VictoriaLogs should group at once, read in slices (metadata_series.go).
 		if err == nil && stripUnwrapCounter != nil {
@@ -680,7 +700,46 @@ func (p *Proxy) vlPostSend(ctx context.Context, path string, params, sentParams 
 		})
 	}
 	params, witness := p.pruneLevelChain(ctx, path, params)
-	params = guardOutboundQuery(p.withBackendTimeoutArg(ctx, path, p.withDeleteTombstoneParams(ctx, path, withExclusionParams(ctx, path, p.scopedTenantParams(ctx, params)))))
+	params = p.withBackendTimeoutArg(ctx, path, p.withDeleteTombstoneParams(ctx, path, withExclusionParams(ctx, path, p.scopedTenantParams(ctx, params))))
+	resp, err := p.sendScopedPost(ctx, path, params, folded)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode == http.StatusBadGateway && p.statsMemoryMaxParts > 1 && !folded && path == statsQueryRangePath {
+		resp, err = p.recoverStatsMemory(ctx, params, resp)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if stripUnwrapCounter != nil {
+		if err := p.unwrapStripResponse(resp, stripUnwrapCounter); err != nil {
+			return nil, err
+		}
+	}
+	if stripJSONMarks != nil {
+		var refetched bool
+		if resp, refetched, err = p.jsonStripResponse(ctx, resp, stripJSONMarks, path, sentParams); err != nil || refetched {
+			return resp, err
+		}
+	}
+	if witness != nil {
+		flagged, err := p.levelWitnessResponse(ctx, resp)
+		if err != nil {
+			return nil, err
+		}
+		if flagged {
+			// A row holds what the pruned chain does not read: the mask is stale.
+			p.dropLevelPresence(ctx, witness.base)
+			return p.vlPostHTTP(context.WithValue(ctx, levelFullChainKey{}, true), path, sentParams)
+		}
+	}
+	return resp, nil
+}
+
+// sendScopedPost sends an already scoped POST. A split read repeats admission
+// and observation for each part but applies parser checks only after assembly.
+func (p *Proxy) sendScopedPost(ctx context.Context, path string, params url.Values, folded bool) (*http.Response, error) {
+	params = guardOutboundQuery(params, p.exactRegexps())
 	sendPath, sendParams := path, params
 	if folded {
 		var err error
@@ -737,28 +796,6 @@ func (p *Proxy) vlPostSend(ctx context.Context, path string, params, sentParams 
 		recordVLRefusalCall(ctx, path, params.Get("query"))
 	}
 	resp.Body = p.observeBackendBody(ctx, resp.Body, path, params, resp.StatusCode, start)
-	if stripUnwrapCounter != nil {
-		if err := p.unwrapStripResponse(resp, stripUnwrapCounter); err != nil {
-			return nil, err
-		}
-	}
-	if stripJSONMarks != nil {
-		var refetched bool
-		if resp, refetched, err = p.jsonStripResponse(ctx, resp, stripJSONMarks, path, sentParams); err != nil || refetched {
-			return resp, err
-		}
-	}
-	if witness != nil {
-		flagged, err := p.levelWitnessResponse(ctx, resp)
-		if err != nil {
-			return nil, err
-		}
-		if flagged {
-			// A row holds what the pruned chain does not read: the mask is stale.
-			p.dropLevelPresence(ctx, witness.base)
-			return p.vlPostHTTP(context.WithValue(ctx, levelFullChainKey{}, true), path, sentParams)
-		}
-	}
 	return resp, nil
 }
 
@@ -803,6 +840,7 @@ func (p *Proxy) vlGetCoalesced(ctx context.Context, key, path string, params url
 // When the circuit breaker is open and a request for the same key is already
 // in-flight, this call joins the in-flight rather than failing immediately.
 func (p *Proxy) vlGetCoalescedWithStatus(ctx context.Context, key, path string, params url.Values) (int, []byte, error) {
+	key, params = p.guardCoalescedQuery(key, params)
 	key += ":scope:" + p.contextScopeFingerprint(ctx) + p.deleteListingKeySuffix(ctx)
 	status, _, body, err := p.coalescer.DoWithGuardCtx(ctx, key, p.breaker.Allow, func(callCtx context.Context) (*http.Response, error) {
 		return p.vlGetInner(callCtx, path, params)
@@ -818,6 +856,10 @@ func (p *Proxy) vlGetCoalescedWithStatus(ctx context.Context, key, path string, 
 
 // vlPostCoalesced wraps vlPostInner with request coalescing and a CB guard.
 func (p *Proxy) vlPostCoalesced(ctx context.Context, key, path string, params url.Values) (int, []byte, error) {
+	// Fence the coalescing key here, but let vlPostHTTP install the error
+	// counters before rewriting reserved fields. A premature copy of _TIME
+	// hides the unwrap conversion gate and can turn Loki's 400 into a sum.
+	key, _ = p.guardCoalescedQuery(key, params)
 	key += ":scope:" + p.contextScopeFingerprint(ctx)
 	if c := unwrapCheckFrom(ctx); c != nil && (len(c.probes) > 0 || c.json != nil) && !c.sharedNumericRawRead(path) {
 		// The answer is read by this request's unwrap conversion check; another

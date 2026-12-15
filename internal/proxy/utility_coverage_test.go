@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/cache"
+	fj "github.com/valyala/fastjson"
 )
 
 func TestParseInstantVectorTimeVariants(t *testing.T) {
@@ -172,6 +173,7 @@ func TestDrilldownHelpers(t *testing.T) {
 	}
 }
 
+// conformance: drilldown/detected-fields-type-inference
 func TestInferDetectedTypeVariants(t *testing.T) {
 	tests := []struct {
 		name string
@@ -181,6 +183,9 @@ func TestInferDetectedTypeVariants(t *testing.T) {
 		{name: "bool", in: true, want: "boolean"},
 		{name: "int_like_float", in: 12.0, want: "int"},
 		{name: "float", in: 12.5, want: "float"},
+		{name: "unitless_zero", in: "0", want: "int"},
+		{name: "zero_duration", in: "0s", want: "duration"},
+		{name: "decimal", in: "0.5", want: "float"},
 		{name: "duration", in: "5m", want: "duration"},
 		{name: "string", in: "hello", want: "string"},
 		{name: "fallback", in: map[string]string{"k": "v"}, want: "string"},
@@ -190,6 +195,9 @@ func TestInferDetectedTypeVariants(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			if got := inferDetectedType(tt.in); got != tt.want {
 				t.Fatalf("inferDetectedType(%v) = %q, want %q", tt.in, got, tt.want)
+			}
+			if got := inferDetectedTypeFJ(fj.MustParse(string(mustJSON(tt.in)))); got != tt.want {
+				t.Fatalf("inferDetectedTypeFJ(%v) = %q, want %q", tt.in, got, tt.want)
 			}
 		})
 	}

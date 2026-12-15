@@ -1,6 +1,5 @@
 id: semantics/unwrap-stored-integer-field-gate
-title: An unwrap over a field VictoriaLogs stores as whole numbers reads no row of the blocks that hold it as integers (open)
-pending: true
+title: An unwrap over a field VictoriaLogs stores as whole numbers reads every row, the gate classifying a text copy of a stored value (fixed)
 proves:
   - metric-series-identity
   - loki_api_v1_query
@@ -24,9 +23,21 @@ why: |
   function over a stored field of whole numbers (structured metadata, an
   attribute stored as a field); a value a parser extracts is text and is read.
 
-  Fix to make: classify a stored value with a filter VictoriaLogs answers on an
-  integer column (a range test where the value is a number), or report the
-  VictoriaLogs defect upstream and gate on the fixed version.
+  Fixed: the gate of a field the pipes before it leave as stored classifies a
+  text copy of the value (`| format "<field>" as __lvp_s`, translate.UnwrapGateForStored),
+  which the regular expressions read on every block; after a json or logfmt
+  unpack (which rewrites the block's columns as text), a format template or an
+  extract naming the field, the gate reads the field itself as before
+  (translate.UnwrapFieldIsText; a copy, a rename, a filter and an extract of other
+  fields leave the stored column, measured on v1.49.0, v1.54.0 and v1.56.0 through the
+  serve oracle). The string translator, the query plan's lowering and the proxy's
+  counting gate choose the form from the same pipe text, so the two paths stay
+  byte-identical. Quoted filters and templates that mention a parser do not
+  produce text fields. A regexp must capture the field by name.
+  The core compatibility group also checks a stored integer after a line
+  filter. TestCompat_UnwrapConversionErrorParity uses the same tenant on
+  both backends and checks an instant sum of 150 plus the complete series
+  and points at steps of 60, 300 and 600 seconds over a five-minute window.
 request:
   method: GET
   path: /loki/api/v1/query
@@ -40,11 +51,14 @@ compare:
   expect: |
     Loki's series and values.
 gap:
-  status: open
+  status: fixed
+  fixed_by: "#2231"
+  visual: none
+  visual_reason: 'a screenshot cannot tell an integer-column block from a text one; the oracle differential (TestFirstLastMatchLoki) and the serve-oracle probes hold the fix on v1.49.0, v1.54.0 and v1.56.0'
   impact: explore-visible
   effort: M
-  area: 'internal/proxy unwrap_conversion_error.go unwrapCountedGateMode (the if conditions of the counting gate)'
+  area: 'internal/translate unwrap_gate.go (UnwrapGateForStored, UnwrapFieldIsText, SplitUnwrapGateForm); internal/translator translator.go buildStatsQueryGated; internal/queryplan/lower unwrap.go text; internal/proxy unwrap_conversion_error.go (unwrapCountingRewrite, unwrapCountedGateMode, buildUnwrapCountedGate)'
   loki: 'every line whose label converts is a sample'
-  proxy: 'the rows of a block whose stored column holds whole numbers are dropped by the gate'
-  planned_test: 'TestFirstLastMatchLoki (internal/querycorpus, listed runs)'
+  proxy: 'the gate classifies the text copy of a stored value, the field itself after a parser that leaves text; every row of an integer column makes a sample'
+  planned_test: 'TestCompat_UnwrapConversionErrorParity (core, stored integer after line filter); TestFirstLastMatchLoki (internal/querycorpus, the {job="smi"} runs on v1.49.0 and v1.56.0 held to Loki); TestUnwrapFieldIsText (internal/translate); TestUnwrapGateFormFollowsTheParser (internal/translator); TestUnwrapCountingQuery, TestUnwrapConversionErrorAnswersLokiText, TestUnwrapStatsQueriesCarryTheSampleGate (internal/proxy)'
   clusters: []

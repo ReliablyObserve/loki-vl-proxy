@@ -105,10 +105,8 @@ func mapFolds(b physical.Binary, f func(physical.Fold) physical.Op) physical.Bin
 // a number its printed LogQL translated alone (the canonical form of its ranges, then the translator) and decoded, as
 // translateBinOpSide does. The proxy also translates the whole query first, and its translation cache and singleflight
 // come on top, so this is the least the route costs.
-func binaryRouteAllocs(rq string, label func(string) string) float64 {
-	translate := func(q string) (string, error) {
-		return translator.TranslateLogQLWithLabels(logql.CanonicalizeLogRanges(q), label)
-	}
+func binaryRouteAllocs(rq string, label func(string) string, guarded bool) float64 {
+	translate := routeAllocTranslator(label, guarded)
 	return testing.AllocsPerRun(5, func() { _, _, _, _ = proxy.BinaryOperandsPhysical(rq, translate) })
 }
 
@@ -150,7 +148,11 @@ func TestBinaryRouteLoweringAllocatesNoMoreThanTheRoute(t *testing.T) {
 			if _, err := lower.PlanQuery(rq, plan, lower.Profile{Label: label}); err != nil {
 				continue
 			}
-			lowered, route := rankLoweredAllocs(rq, label), binaryRouteAllocs(rq, label)
+			raw, rawRoute := rankLoweredAllocs(rq, label, false), binaryRouteAllocs(rq, label, false)
+			if raw > rawRoute {
+				t.Errorf("label=%v: %s: before guard lowered %.0f allocs, the proxy's binary route %.0f", label != nil, q, raw, rawRoute)
+			}
+			lowered, route := rankLoweredAllocs(rq, label, true), binaryRouteAllocs(rq, label, true)
 			checked++
 			if lowered > route {
 				above++

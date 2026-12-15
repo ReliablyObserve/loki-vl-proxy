@@ -614,6 +614,8 @@ func (p *Proxy) translateQueryOpts(ctx context.Context, logql string, keepLine b
 	// The text reads the aliases learned in the request's VictoriaLogs tenant scope (label_alias_scopes.go): the key
 	// names the scope, and no later translator gives the same key.
 	cacheKey += lt.aliasMemoKey()
+	exact := p.exactRegexps()
+	cacheKey += exactTranslationKey(exact, normalized, lt.reservedRegexpMappings)
 	if p.translationCache != nil {
 		if cached, ok := p.translationCache.Get(cacheKey); ok {
 			p.observeInternalOperation(ctx, "translate_query", "cache_hit", time.Since(start))
@@ -641,6 +643,7 @@ func (p *Proxy) translateQueryOpts(ctx context.Context, logql string, keepLine b
 
 		caps := p.logsqlCapabilities()
 		caps.NoDetectedLevelBodyScan = !p.detectedLevelBodyScan
+		caps.ExactRegexps = exact // the key's reading of the gate (cacheKey)
 
 		canon := logqlpkg.CanonicalizeLogRanges(normalized)
 		// A query the typed lowering covers is served from it: the same text, so the shadow has nothing to compare.
@@ -694,6 +697,7 @@ func (p *Proxy) translateQueryOpts(ctx context.Context, logql string, keepLine b
 			return translationResult{err: err}, nil
 		}
 		legacy := translated
+		translated = exactTranslation(translated, caps.ExactRegexps)
 		translated = p.cacheTranslation(configured, cacheKey, translated)
 		if p.loweringShadow != nil {
 			p.shadowLowering(shadowInput{query: normalized, keepLine: keepLine, label: labelFn, streamFields: streamFieldsMap, caps: caps, legacy: legacy, guardBytes: p.numericGuardMaxQueryBytes})
@@ -723,6 +727,50 @@ func (p *Proxy) translateQueryOpts(ctx context.Context, logql string, keepLine b
 		uncountPlanWait(ctx, time.Since(start))
 	}
 	return res.query, nil
+}
+
+// exactTranslationKey is what the translation cache key of query adds for the gate: under exact, a query that may
+// hold a regexp of an inexact shape has its regexps written in the exact form (exactTranslation), not the text of a
+// release with the fix. A query without such a regexp has the same text either way, and its key is left as it was.
+func exactTranslationKey(exact bool, query string, reservedMappings bool) string {
+	// Reserved aliases may use a stream matcher even when their raw name appears ordinary.
+	if mayLowerInexactRegexp(query) && (reservedMappings || regexpExactResponseKeyVersion(query) != "") {
+		return regexpTranslationModeKey(exact)
+	}
+	return ""
+}
+
+func regexpTranslationModeKey(exact bool) string {
+	if exact {
+		return "\x00rx-exact-v2"
+	}
+	return "\x00rx-newlines-v2"
+}
+
+// mayLowerInexactRegexp screens a LogQL query for a regexp the exact form rewrites: a regexp of such a shape in its
+// text (logsql.MayHoldInexactRegexpLogQL), or a pattern line filter, which lowers to one. No allocation.
+func mayLowerInexactRegexp(query string) bool {
+	return strings.Contains(query, "|>") || strings.Contains(query, "!>") || logsql.MayHoldInexactRegexpLogQL(query)
+}
+
+// exactTranslation is, under exact (Caps.ExactRegexps), the string translator's text with each regexp filter of its VictoriaLogs query texts in the
+// exact form (lower.GuardRegexps), as the lowering writes it under Caps.ExactRegexps: every key built from the text
+// is built from the text sent. A text without such a regexp, the common case, is returned unread past a byte screen;
+// one the codec does not read back is returned as it is, and the outbound guard (guardOutboundQuery) still sends its
+// regexps exact.
+func exactTranslation(text string, exact bool) string {
+	if !logsql.MayHoldInexactRegexpText(text) {
+		return text
+	}
+	op, err := translator.DecodePhysical(text)
+	if err != nil {
+		return text
+	}
+	guarded, changed := lower.GuardRegexpsChangedFor(op, exact)
+	if !changed {
+		return text
+	}
+	return physical.Encode(guarded)
 }
 
 // cacheTranslation finishes a translation: a query that starts with a pipe gets the "* " the VictoriaLogs query

@@ -11,8 +11,47 @@ import (
 	"testing"
 	"time"
 
+	"github.com/klauspost/compress/zstd"
+
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/cache"
 )
+
+// Identical payloads isolate codec cost from JSON and backend work. This does
+// not measure API or fleet latency; encoded-B/op exposes the storage cost.
+// conformance: peer-cache-query-range-windows
+func BenchmarkQueryRangeWindowCodec(b *testing.B) {
+	legacy, err := zstd.NewWriter(nil, zstd.WithEncoderLevel(zstd.SpeedFastest), zstd.WithEncoderConcurrency(4))
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.Cleanup(func() { _ = legacy.Close() })
+	for name, data := range queryRangeWindowCodecPayloads(b) {
+		for encoding, encoder := range map[string]*zstd.Encoder{"legacy": legacy, "current": windowCacheEnc} {
+			b.Run(name+"/"+encoding, func(b *testing.B) {
+				frame := encoder.EncodeAll(data, nil)
+				b.Run("encode", func(b *testing.B) {
+					b.ReportAllocs()
+					b.SetBytes(int64(len(data)))
+					b.ResetTimer()
+					for range b.N {
+						_ = encoder.EncodeAll(data, make([]byte, 0, len(data)/4))
+					}
+					b.ReportMetric(float64(len(frame)), "encoded-B/op")
+				})
+				b.Run("decode", func(b *testing.B) {
+					b.ReportAllocs()
+					b.SetBytes(int64(len(data)))
+					b.ResetTimer()
+					for range b.N {
+						if _, err := windowCacheDec.DecodeAll(frame, make([]byte, 0, len(frame)*4)); err != nil {
+							b.Fatal(err)
+						}
+					}
+				})
+			})
+		}
+	}
+}
 
 func BenchmarkQueryRangeWindowing_NoPrefilter(b *testing.B) {
 	benchmarkQueryRangeWindowingPrefilter(b, false)

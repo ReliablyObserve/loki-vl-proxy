@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/proxy"
 )
 
 // first, last, avg, stddev, stdvar and sum over time at the root (no aggregation around them) over a json or logfmt parser
@@ -89,7 +91,8 @@ func runQuerySemanticsRootSum(t *testing.T) {
 	t.Helper()
 	waitForReady(t, lokiURL+"/ready", 30*time.Second)
 	tenant := isolatedNumericTenantID(t)
-	proxyBaseURL := newQuerySemanticsNativeProxy(t, tenant)
+	// The bucket merge runs on the Loki-compatible translated profile.
+	_, proxyBaseURL := newQuerySemanticsProfileProxy(t, tenant, false, proxy.LabelStyleUnderscores, proxy.MetadataFieldModeTranslated)
 	evaluation := time.Now().Add(-time.Minute).Truncate(time.Minute)
 	for _, stream := range rootSumReproducerStreams() {
 		stream.Labels["query_semantics_run_id"] = tenant
@@ -111,6 +114,6 @@ func runQuerySemanticsRootSum(t *testing.T) {
 		t.Run(tc.ID, func(t *testing.T) { runQuerySemanticsStrictCase(t, proxyBaseURL, tc, at, tenant) })
 	}
 	if count != 17 {
-		t.Fatalf("found %d strict root-sum cases,want17", count)
+		t.Fatalf("found %d strict root-sum cases, want 17", count)
 	}
 }

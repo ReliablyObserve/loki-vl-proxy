@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -20,9 +21,102 @@ import (
 	"testing"
 	"time"
 
+	"github.com/klauspost/compress/zstd"
+
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/cache"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/metrics"
 )
+
+// Old disk and peer fragments remain readable; new fragments require at most a 128 KiB decoder history.
+// The bound applies to a large fragment, not just small frames whose single-segment size happens to be small.
+// conformance: peer-cache-query-range-windows, semantics/regexp-line-filter-exact-below-vl-1-56
+func TestQueryRangeWindowCodecHistoryAndCompatibility(t *testing.T) {
+	legacy, err := zstd.NewWriter(nil, zstd.WithEncoderLevel(zstd.SpeedFastest), zstd.WithEncoderConcurrency(1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = legacy.Close() })
+	reader, err := zstd.NewReader(nil, zstd.WithDecoderConcurrency(1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(reader.Close)
+	for name, data := range queryRangeWindowCodecPayloads(t) {
+		t.Run(name, func(t *testing.T) {
+			for encoding, frame := range map[string][]byte{"legacy": legacy.EncodeAll(data, nil), "current": windowCacheEnc.EncodeAll(data, nil)} {
+				if encoding == "current" {
+					var header zstd.Header
+					if err := header.Decode(frame); err != nil {
+						t.Fatal(err)
+					}
+					history := header.WindowSize
+					if header.SingleSegment {
+						history = header.FrameContentSize
+					}
+					if history > 128<<10 {
+						t.Fatalf("new window frame needs %d bytes of history", history)
+					}
+				}
+				for _, decoder := range []*zstd.Decoder{reader, windowCacheDec} {
+					decoded, err := decoder.DecodeAll(frame, nil)
+					if err != nil || !bytes.Equal(decoded, data) {
+						t.Fatalf("%s fragment changed: %v", encoding, err)
+					}
+				}
+			}
+		})
+	}
+	// Window reads and peer/cache hits call the shared codec concurrently.
+	// More callers than encoder slots must preserve each distinct payload.
+	t.Run("concurrent", func(t *testing.T) {
+		for name, data := range queryRangeWindowCodecPayloads(t) {
+			for worker := range 8 {
+				t.Run(fmt.Sprintf("%s/%d", name, worker), func(t *testing.T) {
+					t.Parallel()
+					for range 4 {
+						frame := windowCacheEnc.EncodeAll(data, nil)
+						decoded, err := windowCacheDec.DecodeAll(frame, nil)
+						if err != nil || !bytes.Equal(decoded, data) {
+							t.Fatalf("shared codec changed fragment: %v", err)
+						}
+					}
+				})
+			}
+		}
+	})
+}
+
+// Varied lines exercise compression ratios unlike the repeated-line control.
+// Every fixture includes the complete cached schema, without global random state.
+func queryRangeWindowCodecPayloads(tb testing.TB) map[string][]byte {
+	tb.Helper()
+	entry := queryRangeWindowCacheEntry{Complete: true, Entries: []queryRangeWindowEntry{{
+		Stream: map[string]string{"app": "codec-control", "level": "info"}, Key: "app=codec-control",
+		Ts: "1700000000000000001", Msg: "line\n\x00\"\\☃", SM: map[string]string{"trace_id": "a"}, Parsed: map[string]string{"method": "GET"},
+	}}}
+	marshal := func(e queryRangeWindowCacheEntry) []byte {
+		b, err := json.Marshal(e)
+		if err != nil {
+			tb.Fatal(err)
+		}
+		return b
+	}
+	out := map[string][]byte{"small-metadata": marshal(entry), "empty": marshal(queryRangeWindowCacheEntry{Complete: true})}
+	entry.Entries[0].Msg = strings.Repeat("window fragment ", 150000)
+	out["large-repeated"] = marshal(entry)
+	var text strings.Builder
+	state := uint64(1)
+	const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+	for range 384 << 10 {
+		state ^= state << 13
+		state ^= state >> 7
+		state ^= state << 17
+		text.WriteByte(alphabet[state&63])
+	}
+	entry.Entries[0].Msg = text.String()
+	out["large-varied"] = marshal(entry)
+	return out
+}
 
 // TestGroupQueryRangeWindowEntries_DeterministicOrder guards against the
 // non-deterministic map iteration bug: stream order and per-stream value order

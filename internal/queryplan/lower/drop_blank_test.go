@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan"
 )
 
@@ -44,7 +45,7 @@ func TestDropReadByLaterStage(t *testing.T) {
 		{query: `{app="a"} | drop code="5" | code!="7"`, none: true, want: []string{`app:="a" -code:="7"`}},
 		{query: `{app="a"} | drop code="5" | code!="5"`, want: []string{`app:="a" (code:="5" OR -code:="5")`}, rewritten: true},
 		{query: `{app="a"} | drop code="5", code="6" | code=~"[0-4]"`, want: []string{`"" as code`}},
-		{query: `{app="a"} | drop code=~"5.*" | code!="7"`, want: []string{`app:="a" (code:~"^(?s:5.*)$" OR -code:="7")`}, rewritten: true},
+		{query: `{app="a"} | drop code=~"5.*" | code!="7"`, want: []string{guardedTranslationText(`app:="a" (code:~"^(?s:5.*)$" OR -code:="7")`, logsql.Capabilities{})}, rewritten: true},
 		{query: `{app="a"} | drop code="5", code!="1" | code="5"`, want: []string{`code:="5" AND NOT (code:="5" OR -code:="1")`}, rewritten: true},
 		// A regexp filter keeps the blanking: deciding its form would compile it on every request.
 		{query: `{app="a"} | drop code=~"5.." |= "x" | code=~"4.."`, want: []string{`"" as code`}},

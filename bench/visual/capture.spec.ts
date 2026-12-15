@@ -21,6 +21,7 @@ type PageSpec = {
   kind: "explore" | "label-browser" | "log-context" | "drilldown" | "tail";
   query?: string;
   case_id?: string; // query owned by the existing typed quality matrix
+  collapse_editor?: boolean; // native result framing after response/runtime measurements, for very long queries
   path?: string; // drilldown path below /explore, {service} {label} {field} expanded
   service?: boolean; // drilldown: filter by var-filters service_name
   serviceName?: string; // drilldown: that service instead of vars.service
@@ -821,6 +822,15 @@ const registerPage = (p: PageSpec) => {
         if ((unavailable || incomplete || pluginLoad) && attempt < 2) { await ctx.close(); await new Promise((res) => setTimeout(res, 5000)); continue; }
         // spec ids and ranges name directories under OUT: keep them single path segments (as stepReferences reads them)
         const pid = p.id.replace(/[^A-Za-z0-9_-]/g, "_"), rid = r.replace(/[^A-Za-z0-9_-]/g, "_");
+        const screenshotActions: { kind: string; after_runtime: boolean; started_ms: number; ready_ms: number }[] = [];
+        if (p.collapse_editor) {
+          const started_ms = Date.now() - t0;
+          await page.getByRole("button", { name: "Collapse query row", exact: true }).click();
+          await page.getByRole("button", { name: "Log menu", exact: true }).first().scrollIntoViewIfNeeded();
+          screenshotActions.push({ kind: "collapse_query_editor_and_show_logs", after_runtime: true,
+            started_ms, ready_ms: Date.now() - t0 });
+          await drain(reading);
+        }
         const dir = path.join(OUT, "shots", pid, rid);
         const ddir = path.join(OUT, "data", pid, rid);
         fs.mkdirSync(dir, { recursive: true });
@@ -829,7 +839,8 @@ const registerPage = (p: PageSpec) => {
         const ui = await uiState(page);
         const client_exceptions = await runtimeProof.finishClientExceptions();
         fs.writeFileSync(path.join(ddir, `${ds.id}.json`), JSON.stringify({ settled: ok, settle_ms: settleMs,
-          last_api_completion_ms: lastCompletionMs, attempts: attempt + 1, records, ui, errors, runtime, client_exceptions }));
+          last_api_completion_ms: lastCompletionMs, attempts: attempt + 1, records, ui, errors, runtime, client_exceptions,
+          screenshot_actions: screenshotActions }));
         await ctx.close();
         break;
         } finally {

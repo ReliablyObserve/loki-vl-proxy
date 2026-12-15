@@ -149,7 +149,7 @@ def render(stream, per_test=60, total=1500, max_line=2000):
     if rest and budget[0] > 1:
         section(f"=== whole output of the failing tests, in event order ({len(rest)} lines)", rest)
     if budget[0] <= 0:
-        printed.append(f"... the log is cut at {total} lines; every event is in the unit-results-diagnostics artifact")
+        printed.append(f"... the log is cut at {total} lines; every event is in the test diagnostics artifact")
     return printed
 
 

@@ -87,7 +87,7 @@ func rootIdentityBase(text string) (string, bool) {
 	if !ok || !strings.Contains(base, rootSeriesPipe) {
 		return "", false
 	}
-	return base + translator.UnwrapGateFor(field, conv), true
+	return base + translator.UnwrapGateForBase(base, field, conv), true
 }
 
 // rootSeriesPipe is the pipe that names a series by its canonical value, written before the unwrap gate.
@@ -668,6 +668,9 @@ func (n *rootNamer) metric(value string) map[string]string {
 			metric[detectedLevelLabel] = v
 		}
 	}
+	if line := n.rootCollisionLine(fields, desc.streamLabels, row); line != "" {
+		row["_msg"] = line
+	}
 	n.p.addBareParserMetricFields(metric, row, desc, n.spec.unwrapField, n.exposure, n.captureLabels, true, n.exposureCache, n.smBuf, n.pfBuf)
 	return metric
 }
@@ -1022,7 +1025,7 @@ func (p *Proxy) rootCountBesideLookup(ctx context.Context, base string, gate roo
 // rootSeriesCountRejected is rootSeriesCountIn through the counting gate (rootSeriesCountRejectedPipe): the series
 // among the rows with a value, and whether a row the pipe keeps holds a value the conversion rejects.
 func (p *Proxy) rootSeriesCountRejected(ctx context.Context, gate rootCountingGate, pipe string, from, to time.Time) (series int64, rejected, ok bool) {
-	row, ok := p.rateCounterStatsRow(ctx, gate.base+unwrapCountedGate(gate.field, gate.conv)+" "+pipe+" "+rootSeriesCountRejectedPipe.String(), from, to)
+	row, ok := p.rateCounterStatsRow(ctx, gate.base+unwrapCountedGate(gate.base, gate.field, gate.conv)+" "+pipe+" "+rootSeriesCountRejectedPipe.String(), from, to)
 	if !ok {
 		return 0, false, false
 	}

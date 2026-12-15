@@ -208,6 +208,7 @@ type proxyRuntimeConfig struct {
 	tailMode                            string
 	tailBackendRetryWindow              time.Duration
 	tailSettleDelay                     time.Duration
+	statsMemoryMaxParts                 int
 	backendRetryAttempts                int
 	backendRetryMaxWait                 time.Duration
 	backendRetryBudgetRatio             float64
@@ -353,6 +354,7 @@ type proxyRuntimeConfig struct {
 	maxQueryASTNodes                    int
 	maxQueryNestingDepth                int
 	maxQueryPlanTime                    time.Duration
+	ownLimitStatus                      int
 	inventoryCountBudget                time.Duration
 	inventoryCountSlowFor               time.Duration
 	labelValuesMaxResponseBytes         int
@@ -801,6 +803,7 @@ func run(
 	maxQueryASTNodes := fs.Int("max-query-ast-nodes", 0, "Maximum number of nodes a parsed LogQL query may have: every expression node, pipeline stage and stream selector matcher. A longer query is refused, after it has been parsed and ahead of the response cache, with HTTP 400 `query too complex: too many nodes`; the request log line names this flag and the numbers. Loki has no such limit below its input size limit. 0 derives the limit from -max-query-length-bytes: a query never has more nodes than bytes, so the default refuses nothing the length limit accepts; set a lower value to refuse complex queries")
 	maxQueryNestingDepth := fs.Int("max-query-nesting-depth", 0, "Maximum nesting depth of a parsed LogQL query: the longest chain of nested expressions (parentheses add none). A deeper query is refused, after it has been parsed and ahead of the response cache, with HTTP 400 `query too complex: nesting too deep`; the request log line names this flag and the numbers. Loki has no such limit below its input size limit. 0 derives the limit from -max-query-length-bytes, so the default refuses nothing the length limit accepts; set a lower value to refuse deeply nested queries")
 	maxQueryPlanTime := fs.Duration("max-query-plan-time", proxy.DefaultMaxQueryPlanTime, "Budget for the proxy's own work on a request before it asks VictoriaLogs: the validation misses of its query and its translation, not admission waits, cache reads or VictoriaLogs calls. It is checked while the query is validated (the parser and its semantic pass, every 256 tokens or nodes after the first 1,024: a syntax error is still answered with Loki's error, the checks over the tree stop; the walk of the tree checks, every 256 nodes), after the validation, at every node of the lowering, right after the string translator returns and before the first VictoriaLogs call. A request over it is refused with HTTP 400 `query planning took longer than the limit`; the request log line names this flag. 0 turns the budget off")
+	ownLimitStatus := fs.Int("own-limit-status", 0, "HTTP status for a limit of the proxy's own evaluation, which Loki has no counterpart for: -manual-range-metric-row-limit, -binary-metric-max-arrays, -binary-metric-max-operand-bytes, -multi-tenant-max-fanout, -max-query-ast-nodes, -max-query-nesting-depth and -max-query-plan-time. 0 (default) answers them as Loki answers a query over one of its limits: 400 with that class's text. A gateway that keeps Loki behind the proxy and retries a server error there can set 500, so a query only the proxy refuses is answered by Loki instead of failing; the text and the request log line (with the limit's flag) are unchanged, and the answer carries the header X-Loki-VL-Own-Limit: true whatever this is set to, for a gateway that would rather act on the header than on the status (the log line, not the header, names the flag). Loki's own limits (max_query_series, max_query_length, max_query_lookback, the message size) keep Loki's status whatever this is set to. Any 4xx or 5xx status is accepted")
 	inventoryCountBudget := fs.Duration("inventory-count-budget", proxy.DefaultInventoryCountBudget, "How long a label listing waits for one row count that validates a cached metadata inventory bucket (the count taken before a bucket is listed, its revalidation count and the batched hour counts) beyond the time a listing of the same scope takes: a count is cut only once it runs longer than the listing it replaces (the scope's last listing time, else the tenant's, else a listing already running; with none, this budget alone). Past it the count is stopped (internal_operation backend_call_abandoned, limit_hits_total{limit=\"inventory-count-budget\",outcome=\"fallback\"}), the bucket is listed without a count, and the scope (tenant, auth scope, query) starts no count for -inventory-count-slow-for. The answer is the same; a count is only a cheaper way to confirm a cached bucket. 0 waits for every count")
 	inventoryCountSlowFor := fs.Duration("inventory-count-slow-for", proxy.DefaultInventoryCountSlowFor, "How long a scope whose row count ran past -inventory-count-budget lists without counting. While no count confirms them, cached buckets inside -max-metadata-cache-freshness are listed again once their last read is this old, so a stream backfilled into such a bucket appears within this time instead of on the next request. 0 marks no scope slow (every count is still cut at the budget)")
 	backendMaxConcurrentMetadataScans := fs.Int("backend-max-concurrent-metadata-scans", proxy.DefaultBackendMaxConcurrentMetadataScans, "Ceiling of the adaptive limit on concurrent long-range VictoriaLogs metadata scans per replica: stream_field_names, stream_field_values, field_names, field_values and streams calls spanning at least -backend-heavy-query-min-range or without a time range, and the day bucket scans of the label inventory for such listings. Selects VictoriaLogs runs for others (read from its /metrics) count against the limit; it starts at 2, grows while scans that used it stay within -backend-metadata-scan-latency-tolerance of their no-load duration, shrinks on slow scans or backend failures, and no scan starts while VictoriaLogs lacks -backend-metadata-scan-memory-headroom. Each scan waits at most -backend-heavy-query-queue-wait, then the request fails with 429; background inventory refreshes skip instead of waiting. 0 disables the limiter")
@@ -872,8 +875,8 @@ func run(
 	patternsStateMaxBytes := fs.Int64("patterns-state-max-bytes", proxy.DefaultPatternsStateMaxBytes, "Memory the /loki/api/v1/patterns state of all tenants may hold: each stream's clusters at each level trained on every line read since the state was built from Loki's pattern retention (3h), as Loki's pattern ingester keeps them, so a refresh reads only the lines after what was read and templates come from every line; past it the least recently used tenant's state is dropped. A selector whose lines over the retention exceed -patterns-exact-max-lines is answered without the state; 0 turns the state off")
 	patternsStateStreamIdle := fs.Duration("patterns-state-stream-idle", proxy.DefaultPatternsStateStreamIdle, "How long a stream may read no line before the /patterns state keeps its clusters as their patterns and samples alone, freeing the rest; a stream that writes again after it starts new clusters")
 	patternsStateMaxBuildLines := fs.Int("patterns-state-max-build-lines", proxy.DefaultPatternsStateMaxBuildLines, "Build the /loki/api/v1/patterns state in the background for a selector whose lines over Loki's pattern retention (3h) are more than -patterns-exact-max-lines and at most this many: an hour of lines at a time, sorted by stream and time, while the selector's requests are answered from VictoriaLogs' counts until the state is built; one build runs at a time. 0 builds none")
-	patternsOwnerForwardTimeout := fs.Duration("patterns-owner-forward-timeout", proxy.DefaultPatternsOwnerForwardTimeout, "Longest a replica waits for the /loki/api/v1/patterns answer of the peer that holds the selector's pattern state (the key's owner in the peer ring, which may build the state on the request) before answering the request itself; one peer is asked per request, and the owner stops its work for the request at the same time. An owner whose state cannot answer the request replies so at once. 0 uses the built-in default of 30s")
-	patternsOwnerForwardMargin := fs.Duration("patterns-owner-forward-margin", proxy.DefaultPatternsOwnerForwardMargin, "Part of a /loki/api/v1/patterns request's deadline kept for answering locally: a forward to the state's owner waits at most the time left before the deadline minus this (and at most -patterns-owner-forward-timeout), and is skipped when nothing is left. Applies only to requests that carry a deadline; a client's /patterns request carries none today, so the forward is bounded by -patterns-owner-forward-timeout alone")
+	patternsOwnerForwardTimeout := fs.Duration("patterns-owner-forward-timeout", proxy.DefaultPatternsOwnerForwardTimeout, "Longest a replica waits for the /loki/api/v1/patterns answer of the peer that holds the selector's pattern state (the key's owner in the peer ring, which may build the state on the request) before answering the request itself; one peer is asked per request, and the owner stops its work for the request at the same time. An owner whose state cannot answer the request replies so at once. A complete local range also caps the wait at -peer-timeout. 0 uses the built-in default of 5s")
+	patternsOwnerForwardMargin := fs.Duration("patterns-owner-forward-margin", proxy.DefaultPatternsOwnerForwardMargin, "Part of a /loki/api/v1/patterns request's deadline kept for answering locally: a forward to the state's owner waits at most the time left before the deadline minus this (and at most -patterns-owner-forward-timeout), and is skipped when nothing is left. Applies only to requests that carry a deadline; a client's /patterns request carries none today, so the forward is bounded by -patterns-owner-forward-timeout and, for a complete local range, -peer-timeout")
 	fleetFlight := fs.Bool("fleet-flight", false, "Fleet single flight for cold query and query_range keys: a replica whose request misses every cache tier asks the key's owner in the peer ring (-peer-self, -peer-discovery) to run or join the VictoriaLogs call, and stores and serves the owner's answer; the replica makes its own call when the owner is down, busy, slow to accept or has no answer to share. Needs the peer cache. Off by default: every replica reads its cold keys itself; true turns it on (set it on every replica; the route needs -peer-auth-token)")
 	fleetFlightOwnerTimeout := fs.Duration("fleet-flight-owner-timeout", proxy.DefaultFleetFlightOwnerTimeout, "Longest a replica waits for a key's owner to accept a fleet flight request (connect and send its acceptance, before any VictoriaLogs work), before it answers the request with its own call; once accepted, the replica waits for the owner's answer while the owner sends heartbeats. 0 uses the built-in default of 200ms")
 	fleetFlightSourceCheck := fs.Bool("fleet-flight-source-check", true, "Require a fleet flight request's source address to be a discovered or static peer, besides the peer token (the route runs queries for the peer). Turn it off only behind a proxy, service mesh or load balancer that rewrites the source address; the token then is the only guard. A replica discovered after the last discovery round may be refused until the next one and its peers' owner answers by their own call")
@@ -957,7 +960,8 @@ func run(
 	tailMode := fs.String("tail.mode", "auto", "Tail streaming mode: auto (native with synthetic fallback), native, or synthetic")
 	tailBackendRetryWindow := fs.Duration("tail.backend-retry-window", 30*time.Second, "How long a live tail keeps its websocket open while VictoriaLogs fails for a reason a retry can fix (connection refused or reset, a timeout, a stream that ends or breaks, a 429 or 5xx answer): the proxy reopens the stream, or polls again, with a jittered backoff from 250 ms up to 5 s, and resumes from the last line sent without repeating or skipping one. Past the window, and at once for a failure no retry fixes (a malformed or oversize row, a 4xx VictoriaLogs answer), the tail closes with 1011 and Loki's text. 0 closes on the first failure.")
 	tailSettleDelay := fs.Duration("tail.settle-delay", 5*time.Second, "How far behind now a live tail reads, so a line VictoriaLogs makes searchable out of order is still delivered: the native and auto tails send it as VictoriaLogs' tail offset (lines arrive about this long after they are written), and the polled tail reads this span again on every poll and drops the lines it already sent. VictoriaLogs makes a row searchable when its rows-buffer shard flushes (about 1 s on a single node) and its live tail skips a row older than the newest of its stream already sent, so a shorter delay can lose lines: 1-2 s covers one single-node buffer flush, not client batching or a cluster vlinsert hop. 0 reads up to now.")
-	backendRetryAttempts := fs.Int("backend-retry-attempts", proxy.DefaultBackendRetryAttempts, "How many times a VictoriaLogs read that fails for a reason a retry can fix is sent again before the client gets an error: a connection refused or reset, or closed before any answer, and a 429, 502, 503 or 504 answer (a full select queue, a node restarting, a proxy in front that lost its backend). The wait doubles from 200 ms to 2 s with jitter and honours Retry-After; nothing is repeated once an answer body was read, after a timeout, a client cancel, with the circuit breaker not closed, or past the request deadline. The error a client gets after the last try is the one it gets without retries. 0 sends every read once")
+	statsMemoryMaxParts := fs.Int("stats-memory-max-parts", 0, "Maximum bucket ranges per stats read after a gateway reports a fixed VictoriaLogs pipe memory limit. 0 disables recovery. 2 to 16 reads smaller ranges sequentially without changing the step, with at most twice the limit minus two additional reads before transport retries")
+	backendRetryAttempts := fs.Int("backend-retry-attempts", proxy.DefaultBackendRetryAttempts, "How many times a VictoriaLogs read that fails for a reason a retry can fix is sent again before the client gets an error: a connection refused or reset, or closed before any answer, and a 429, 502, 503 or 504 answer (a full select queue, a node restarting, a proxy in front that lost its backend). A 502 reporting a fixed pipe memory limit is not retried. The wait doubles from 200 ms to 2 s with jitter and honours Retry-After; nothing is repeated once an answer body was read, after a timeout, a client cancel, with the circuit breaker not closed, or past the request deadline. The error a client gets after the last try is the one it gets without retries. 0 sends every read once")
 	backendRetryMaxWait := fs.Duration("backend-retry-max-wait", proxy.DefaultBackendRetryMaxWait, "The longest one VictoriaLogs call waits, in total, between its tries (-backend-retry-attempts); a try that would not fit, or a Retry-After beyond it, ends the retries and returns the last answer. 0 disables retries")
 	backendRetryBudgetRatio := fs.Float64("backend-retry-budget-ratio", proxy.DefaultBackendRetryBudgetRatio, "Retries a replica earns per VictoriaLogs call, so a sustained failure is retried for at most that fraction of the calls (plus a burst of 20 for a quiet replica) and retries cannot multiply the load on an overloaded VictoriaLogs. Must be between 0 and 1; 0 leaves only the burst")
 	metricsMaxTenants := fs.Int("metrics.max-tenants", 256, "Maximum unique tenant labels retained in exported metrics before collapsing into __overflow__")
@@ -1325,6 +1329,7 @@ func run(
 			tailMode:                            *tailMode,
 			tailBackendRetryWindow:              *tailBackendRetryWindow,
 			tailSettleDelay:                     *tailSettleDelay,
+			statsMemoryMaxParts:                 *statsMemoryMaxParts,
 			backendRetryAttempts:                *backendRetryAttempts,
 			backendRetryMaxWait:                 *backendRetryMaxWait,
 			backendRetryBudgetRatio:             *backendRetryBudgetRatio,
@@ -1471,6 +1476,7 @@ func run(
 			maxQueryASTNodes:                    *maxQueryASTNodes,
 			maxQueryNestingDepth:                *maxQueryNestingDepth,
 			maxQueryPlanTime:                    *maxQueryPlanTime,
+			ownLimitStatus:                      *ownLimitStatus,
 			inventoryCountBudget:                *inventoryCountBudget,
 			inventoryCountSlowFor:               *inventoryCountSlowFor,
 			labelValuesMaxResponseBytes:         *labelValuesMaxResponseBytes,
@@ -2947,6 +2953,7 @@ func buildProxyConfig(cfg proxyRuntimeConfig) (proxy.Config, error) {
 		TailMode:                           tailMode,
 		TailBackendRetryWindow:             cfg.tailBackendRetryWindow,
 		TailSettleDelay:                    explicitDuration(cfg.tailSettleDelay),
+		StatsMemoryMaxParts:                cfg.statsMemoryMaxParts,
 		BackendRetryAttempts:               cfg.backendRetryAttempts,
 		BackendRetryMaxWait:                cfg.backendRetryMaxWait,
 		BackendRetryBudgetRatio:            cfg.backendRetryBudgetRatio,
@@ -3042,6 +3049,7 @@ func buildProxyConfig(cfg proxyRuntimeConfig) (proxy.Config, error) {
 			MaxQueryASTNodes:                  cfg.maxQueryASTNodes,
 			MaxQueryNestingDepth:              cfg.maxQueryNestingDepth,
 			MaxQueryPlanTime:                  explicitDuration(cfg.maxQueryPlanTime),
+			OwnLimitStatus:                    cfg.ownLimitStatus,
 			InventoryCountBudget:              explicitDuration(cfg.inventoryCountBudget),
 			InventoryCountSlowFor:             explicitDuration(cfg.inventoryCountSlowFor),
 			LabelValuesMaxResponseBytes:       cfg.labelValuesMaxResponseBytes,
@@ -3125,6 +3133,15 @@ func peerReadHedgeBound(flag time.Duration) time.Duration {
 		return -1
 	}
 	return flag
+}
+
+// validateOwnLimitStatus checks -own-limit-status: 0 (Loki's status for the
+// class) or an HTTP error status.
+func validateOwnLimitStatus(cfg proxyRuntimeConfig) error {
+	if s := cfg.ownLimitStatus; s != 0 && (s < 400 || s > 599) {
+		return fmt.Errorf("invalid -own-limit-status=%d (must be 0, Loki's status for the class, or a 4xx or 5xx status)", s)
+	}
+	return nil
 }
 
 func validateExecutionLimits(cfg proxyRuntimeConfig) error {
@@ -3237,7 +3254,8 @@ func validateExecutionLimits(cfg proxyRuntimeConfig) error {
 	if cfg.patternsStateStreamIdle < 0 {
 		return fmt.Errorf("invalid -patterns-state-stream-idle: %s (must be > 0)", cfg.patternsStateStreamIdle)
 	}
-	return nil
+	// The tail call keeps this function under the complexity bound.
+	return validateOwnLimitStatus(cfg)
 }
 
 // inventoryParallelismConfig maps the flag (0 = off) to proxy.Config, where 0

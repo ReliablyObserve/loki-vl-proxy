@@ -96,7 +96,7 @@ func TestWritesRootSumIdentity(t *testing.T) {
 		`topk(2, sum(` + s + `))`:                                     false,
 		`avg_over_time({app="a"} | json | unwrap n [5m])`:             false,
 		`avg_over_time({app="a"} | json | unwrap n [5m]) * 2`:         false,
-		`sum_over_time({app="a"} | json n | unwrap n [5m])`:           false,
+		`sum_over_time({app="a"} | json n | unwrap n [5m])`:           true,
 		`sum_over_time({app="a"} | unwrap n [5m])`:                    false,
 	} {
 		p := rangeAggPlan(q)

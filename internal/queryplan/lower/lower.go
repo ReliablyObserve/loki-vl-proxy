@@ -169,7 +169,15 @@ func PlanLogText(p *queryplan.Plan, prof Profile) (string, error) {
 	if keepsSpelling(sel, prof) {
 		return "", &NotLoweredError{Construct: escapedSpellingConstruct}
 	}
-	return logSelectText(sel, prof)
+	text, err := logSelectText(sel, prof)
+	if err == nil {
+		if prof.Caps.ExactRegexps {
+			text = logsql.GuardRegexpExact(text)
+		} else {
+			text = logsql.GuardRegexpNewlines(text)
+		}
+	}
+	return text, err
 }
 
 // logSelectQuery is the typed query logSelect prints: a range aggregation appends its stats pipe to it. The bool says
@@ -533,7 +541,7 @@ func labelFilters(sel *queryplan.LogSelect, prof Profile, sv []string, defs stag
 			if len(lb.numericGuards) > 0 {
 				res.numeric[i].pipes = lb.numericStagePipes()
 				res.numericFlags = append(res.numericFlags, lb.numericFlag)
-				lb.numericGuards, lb.numericClassifies, lb.numericFields = nil, nil, nil
+				lb.numericGuards, lb.numericClassifies = nil, nil
 			}
 		} else {
 			res.filters[i] = filter
@@ -689,9 +697,8 @@ type leafBuilder struct {
 	numericFlag   string
 	numericGuards []logsql.Pipe
 	// numericClassifies are the pipes that mark the flagged rows Loki fails to convert (numericGuardedFilters), one per
-	// field, and numericFields those fields.
-	numericClassifies []logsql.PipeFormat
-	numericFields     []string
+	// field.
+	numericClassifies []numericClassifier
 	// aliasField is the profile's AliasField.
 	aliasField func(string) string
 }

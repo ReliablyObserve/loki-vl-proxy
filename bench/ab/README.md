@@ -978,6 +978,12 @@ only a `values differ` facet of a range or instant query is covered, and only wh
 owner-kept or upstream. The Loki reference of a pull request run waits 180 s per request, as the daily run does: a
 first ask on a fresh Loki answered B2 at 1h after more than 90 s.
 
+A whole Loki request that closes the connection without an HTTP answer is handled like a timed-out reference:
+its status stays `0` and its failed elapsed time is retained. The existing partition proof must compute every
+point on the original grid and pass the smaller whole-request cross-check; an incomplete piece or a wrong
+answer still fails the proof. Other transport failures are not treated as this disconnection. Later runs and
+confirmation passes record `loki_disconnected` when they skip that whole request and compute its pieces instead.
+
 A difference the base has too does not fail the pull request (`pr_smoke.same_difference_on_base`). Such a row's
 original-window answer differs from Loki on both builds, and the base's facets (each kind, detail and example) equal
 the PR's. The row is listed in the comment under "Differs from Loki on the base too" and in `verdict.json` as

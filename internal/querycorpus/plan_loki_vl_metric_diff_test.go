@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/proxy"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/querycorpus"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan"
@@ -115,6 +116,8 @@ type metricRequest struct {
 	// -range-metric-step-mode ("": the default).
 	bufLimit int
 	stepMode string
+	// loweringOff runs the request on a proxy with -query-plan-lowering=false (the string translator serves it).
+	loweringOff bool
 }
 
 // metricQuery is one corpus row of the differential.
@@ -130,6 +133,9 @@ type metricQuery struct {
 	streamNames []string
 	// delegated is why the plan does not route the row for any request of the first profile (empty: it does).
 	delegated string
+	// httpReceipts keeps, in the row's record, Loki's error answers as its HTTP error writer puts them on the wire
+	// (metricLokiAnswer.HTTP).
+	httpReceipts bool
 }
 
 // metricRequests are a query's requests: instant at metricEnd, and query_range over metricWindow before it, both
@@ -339,13 +345,16 @@ func firstRangeOf(n queryplan.Node) time.Duration {
 
 // planSent is whether every stats text the route lowers is the filter part of a request the handler sent: the
 // handler's answer is then the plan's.
-func planSent(r *lower.QueryRoute, sent []string) bool {
+func planSent(prof diffProfile, r *lower.QueryRoute, sent []string) bool {
 	queries := sentStatsQueries(sent)
 	for _, op := range r.Operands() {
-		want := filterPart(op.Text)
+		// Route describes the lowering before its outbound safety pass.
+		// Guard only the prediction. The observed wire filter must match it.
+		raw := logsql.GuardReservedFieldCase(op.Text)
+		want := filterPart(prof.sentForm(raw))
 		found := false
 		for _, q := range queries {
-			if filterPart(q) == want {
+			if metricFilterSent(prof, raw, want, q, op.LevelProbe && op.Window == lower.WindowPhase) {
 				found = true
 				break
 			}
@@ -357,12 +366,98 @@ func planSent(r *lower.QueryRoute, sent []string) bool {
 	return true
 }
 
-// filterPart is a LogsQL text before its first pipe, whitespace folded.
+// The window builder can reprint an outer group or select the compact
+// encoding when it appends the window pipes. Reproduce that choice with
+// the plan's filter and the observed suffix, never the observed filter.
+func metricFilterSent(prof diffProfile, raw, want, sent string, phaseProbe bool) bool {
+	got := filterPart(sent)
+	if got == want {
+		return true
+	}
+	if !strings.Contains(want, "~") {
+		return false
+	}
+	if want == "("+got+")" {
+		if q, err := logsql.Parse(want); err == nil && q.String() == got {
+			return true
+		}
+	}
+	if at := translator.FirstTopLevelPipe(sent); at >= 0 {
+		suffix := sent[at:]
+		// The phase filter follows the complete detected-level chain.
+		// The sender narrows that chain only after choosing its encoding.
+		if phaseProbe {
+			if _, phase, ok := strings.Cut(suffix, " | math ((_time - "); ok && strings.Contains(phase, " as __lvp_window_phase | filter ") {
+				chain := translatepkg.BuildDetectedLevelChain(translatepkg.DetectedLevelFieldNames, translatepkg.DetectedLevelChainGrouping, nil)
+				suffix = chain + " | math ((_time - " + phase
+			}
+		}
+		return filterPart(prof.sentForm(filterPart(raw)+" "+suffix)) == got
+	}
+	return false
+}
+
+// filterPart is a LogsQL text before its first pipe. Keep whitespace inside quoted values.
 func filterPart(q string) string {
 	if i := translator.FirstTopLevelPipe(q); i >= 0 {
 		q = q[:i]
 	}
-	return strings.Join(strings.Fields(q), " ")
+	return strings.TrimSpace(q)
+}
+
+// conformance: semantics/regexp-line-filter-exact-below-vl-1-56
+func TestMetricFilterRequiresGuardedOperand(t *testing.T) {
+	const raw = `app:="a  b" ~"(?s)^.+ GET .+ 200$"`
+	const suffix = " | stats count()"
+	for _, prof := range diffProfiles() {
+		want := prof.sentForm(raw)
+		if raw == want || !metricFilterSent(prof, raw, want, want+suffix, false) {
+			t.Fatalf("%s did not exercise a guarded filter", prof.name)
+		}
+		for _, other := range []string{raw, strings.ReplaceAll(want, "a  b", "a b"), strings.ReplaceAll(want, "GET", "PUT")} {
+			if metricFilterSent(prof, raw, want, other+suffix, false) {
+				t.Errorf("%s credited another filter %q", prof.name, other)
+			}
+		}
+	}
+}
+
+// A copy into the reserved-field scratch name before building the error
+// counters used to silently drop the bad sample from the instant sum.
+//
+// conformance: semantics/reserved-field-name-case-outbound
+func TestReservedUnwrapConversionMatchesLoki(t *testing.T) {
+	t.Cleanup(querycorpus.PauseRecording())
+	const query = `sum(sum_over_time({service_name="api-gateway"} | logfmt | unwrap _TIME [5m]))`
+	rec := readMetricAnswers(t)[query]
+	for _, mq := range metricDiffQueries(t).queries {
+		if mq.q != query {
+			continue
+		}
+		if rec == nil || rec.Inputs != mq.inputsHash() || len(mq.reqs) != len(metricKinds()) {
+			t.Fatal("reserved unwrap requires a current fixture and all grids")
+		}
+		for _, mr := range mq.reqs {
+			loki := rec.Loki[mr.kind]
+			if loki.Status != http.StatusBadRequest || !strings.Contains(loki.Error, "SampleExtractionErr") || !strings.Contains(loki.Error, `_TIME="abc"`) {
+				t.Fatalf("%s missing the Loki conversion error: %+v", mr.kind, loki)
+			}
+			for _, prof := range diffProfiles() {
+				run := runMetricHandler(t, prof, mr, &metricFront{version: prof.version, answers: rec.VL[prof.version]})
+				if missing := answerRequests(run.missing); len(missing) != 0 {
+					t.Fatalf("%s %s missing responses: %v", prof.name, mr.kind, missing)
+				}
+				if run.status != loki.Status || run.body != loki.Error {
+					t.Errorf("%s %s returned %d %q, Loki returned %d %q", prof.name, mr.kind, run.status, run.body, loki.Status, loki.Error)
+				}
+				if mr.kind == "instant" && !strings.Contains(strings.Join(sentStatsQueries(run.sent), "\n"), "__lvp_bad") {
+					t.Errorf("%s instant sum omitted its conversion counter", prof.name)
+				}
+			}
+		}
+		return
+	}
+	t.Fatal("reserved unwrap query missing from the metric differential")
 }
 
 // ---- recorded answers ----
@@ -372,6 +467,9 @@ type metricLokiAnswer struct {
 	Status int             `json:"status"`
 	Body   json.RawMessage `json:"body,omitempty"`
 	Error  string          `json:"error,omitempty"`
+	// HTTP is an error answer as Loki writes it over HTTP (status, Content-Type and every byte of the body), kept
+	// for the rows that ask for it (metricQuery.httpReceipts).
+	HTTP *oraclerun.EngineHTTPAnswer `json:"http,omitempty"`
 }
 
 type metricRecord struct {
@@ -604,7 +702,11 @@ func recordMetricAnswers(t *testing.T, path string, queries []metricQuery) {
 	for i, mq := range queries {
 		for _, r := range mq.reqs {
 			a := loki[strconv.Itoa(i)+"/"+r.kind]
-			recs[i].Loki[r.kind] = metricLokiAnswer{Status: a.Status, Body: a.Body, Error: a.Error}
+			ans := metricLokiAnswer{Status: a.Status, Body: a.Body, Error: a.Error}
+			if mq.httpReceipts {
+				ans.HTTP = a.HTTP
+			}
+			recs[i].Loki[r.kind] = ans
 		}
 	}
 	recordLogAnswers(t, queries, recs)
@@ -1361,7 +1463,7 @@ func runMetricDiff(t *testing.T, queries []metricQuery, answers map[string]*metr
 				case len(run.sent) == 0:
 					// Answered before any request to VictoriaLogs (Loki's resolution limit): the route rule predicts
 					// the rejection, and no text decides the answer.
-				case !planSent(route, run.sent):
+				case !planSent(prof, route, run.sent):
 					notPlan = "the handler sends another text than the plan's route"
 				}
 				// A run the plan does not answer matches Loki's digits exactly: the float tolerance of the plan's

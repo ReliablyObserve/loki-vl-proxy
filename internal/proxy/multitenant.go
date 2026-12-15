@@ -23,6 +23,25 @@ func multiTenantRequest(r *http.Request) bool {
 	return hasMultiTenantOrgID(orgID) && len(splitMultiTenantOrgIDs(orgID)) > 0
 }
 
+func (p *Proxy) writeEmptyTenantSelection(w http.ResponseWriter, r *http.Request, endpoint string) {
+	if endpoint == "query" {
+		// No tenant left to ask is no reason to answer `streams`: a log query is no instant query.
+		if _, err := parseLogQLExpr(r.Context(), r.FormValue("query")); err != nil {
+			p.failUnparseableQuery(w, r, err)
+			return
+		}
+		if !logQLProducesSamples(r.FormValue("query")) {
+			p.fail(w, r, lokierr.InstantLogQuery())
+			return
+		}
+	}
+	if endpoint == "patterns" {
+		writePatternSuccess(w, nil)
+	} else {
+		p.writeJSON(w, emptyMultiTenantResponse(endpoint))
+	}
+}
+
 func (p *Proxy) handleMultiTenantFanout(w http.ResponseWriter, r *http.Request, endpoint string) bool {
 	orgID := strings.TrimSpace(r.Header.Get("X-Scope-OrgID"))
 	if !hasMultiTenantOrgID(orgID) {
@@ -47,26 +66,19 @@ func (p *Proxy) handleMultiTenantFanout(w http.ResponseWriter, r *http.Request, 
 		return true
 	}
 	if len(filteredTenants) == 0 {
-		if endpoint == "query" {
-			// No tenant left to ask is no reason to answer `streams`: a log query is no instant query.
-			if _, err := parseLogQLExpr(r.Context(), r.FormValue("query")); err != nil {
-				p.failUnparseableQuery(w, r, err)
-				return true
-			}
-			if !logQLProducesSamples(r.FormValue("query")) {
-				p.fail(w, r, lokierr.InstantLogQuery())
-				return true
-			}
-		}
-		p.writeJSON(w, emptyMultiTenantResponse(endpoint))
+		p.writeEmptyTenantSelection(w, r, endpoint)
 		return true
 	}
 
 	if cacheKey, cacheable := p.multiTenantCacheKey(filteredReq, endpoint); cacheable {
 		if cached, remaining, age, ok := p.cacheGetWithAge(r.Context(), p.cache, cacheKey); ok {
 			if !p.multiTenantMergeStale(endpoint, cached, remaining, age, filteredReq) {
-				w.Header().Set("Content-Type", "application/json")
-				_, _ = w.Write(cached)
+				if endpoint == "patterns" {
+					writePatternSuccess(w, cached)
+				} else {
+					w.Header().Set("Content-Type", "application/json")
+					_, _ = w.Write(cached)
+				}
 				return true
 			}
 			p.noteFreshnessBypass(endpoint, cacheKey)
@@ -431,10 +443,9 @@ func (p *Proxy) multiTenantCacheKey(r *http.Request, endpoint string) (string, b
 				}
 			}
 		case "patterns":
-			// Pattern levels are derived, and the merged entry is kept for
-			// patternsCacheRetention, so the key carries the derivation's
-			// version and setting like the per-tenant one.
-			key = "mt:" + p.canonicalReadCacheKey(endpoint, r.Header.Get("X-Scope-OrgID"), r, p.detectedLevelCacheKey())
+			// The merge outlives deployments. Match the per-tenant answer's
+			// sample version, mining scope and level derivation.
+			key = "mt:" + p.canonicalReadCacheKey(endpoint, r.Header.Get("X-Scope-OrgID"), r, p.patternsKeyPrefix(), p.detectedLevelCacheKey())
 		case "series":
 			key = "mt:" + p.canonicalReadCacheKey(endpoint, r.Header.Get("X-Scope-OrgID"), r)
 		}
@@ -1417,7 +1428,7 @@ func mergePatternsResponses(recorders []*httptest.ResponseRecorder) ([]byte, str
 		out = append(out, respItem)
 	}
 	body, err := json.Marshal(patternsResponse{Status: "success", Data: out})
-	return body, "application/json", err
+	return body, patternsContentType, err
 }
 
 func numberToInt64(v interface{}) (int64, bool) {

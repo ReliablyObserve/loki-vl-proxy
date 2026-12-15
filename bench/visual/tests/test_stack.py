@@ -11,6 +11,38 @@ import stack  # noqa: E402
 
 
 class StackFixtureTest(unittest.TestCase):
+    def test_regexp_fixture_mirrors_matrix_inputs_without_message_parsing(self):
+        sent = []
+
+        class Response:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_):
+                pass
+
+        def send(req, timeout):
+            sent.append((req.full_url, req.data, req.headers, timeout))
+            return Response()
+
+        backend = type("Backend", (), {"loki": "http://loki", "vl": "http://vl"})()
+        with patch.object(stack.urllib.request, "urlopen", side_effect=send):
+            stack.seed_regexp_exact_fixture(backend, 7200)
+
+        self.assertEqual([url for url, *_ in sent],
+                         ["http://loki/loki/api/v1/push",
+                          "http://vl/insert/loki/api/v1/push?disable_message_parsing=1"])
+        self.assertEqual(sent[0][1], sent[1][1])
+        self.assertTrue(all(headers["X-scope-orgid"] == "0" for _, _, headers, _ in sent))
+        stream = json.loads(sent[0][1])["streams"][0]
+        self.assertEqual(stream["stream"], {"app": "matrix-regexp-exact", "service_name": "matrix-regexp-exact"})
+        self.assertEqual([row[1] for row in stream["values"]],
+                         ["error", "errors", "error!", "an error", "xerror", "error_x",
+                          "xtimeoutx", "timeouttimeoutx", "xtimeout\nx", "timeouttimeout\nx", "x\n", "xy",
+                          "z" * 9000, "z" * 8999 + "\n"])
+        self.assertTrue(all((7200 - 900) * 1_000_000_000 <= int(at) < 7200 * 1_000_000_000
+                            for at, _ in stream["values"]))
+
     def test_unknown_level_fixture_is_mirrored_without_message_parsing(self):
         sent = []
 

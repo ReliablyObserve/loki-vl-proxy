@@ -20,7 +20,10 @@
   "15m": 900,
   "1h": 3600,
   "6h": 21600,
+  "12h": 43200,
+  "18h": 64800,
   "24h": 86400,
+  "48h": 172800,
   "7d": 604800,
   "live": 300
  },
@@ -36,6 +39,120 @@
   "service": "otel-collector"
  },
  "pages": [
+  {
+   "id": "explore-regexp-boundary-logs",
+   "kind": "explore",
+   "query": "{env=\"production\",app=\"api-gateway\",query_semantics_run_id=\"\"} |~ \"error\\\\b\"",
+   "ranges": ["1h"],
+   "ci_ranges": ["1h"],
+   "covers": ["semantics/regexp-line-filter-exact-below-vl-1-56", "loki_api_v1_query_range"],
+   "fixes": ["semantics/regexp-line-filter-exact-below-vl-1-56"]
+  },
+  {
+   "id": "explore-regexp-negative-boundary-logs",
+   "kind": "explore",
+   "query": "{env=\"production\",app=\"api-gateway\",query_semantics_run_id=\"\"} !~ \"error\\\\b\"",
+   "ranges": ["1h"],
+   "ci_ranges": ["1h"],
+   "covers": ["semantics/regexp-line-filter-exact-below-vl-1-56", "loki_api_v1_query_range"],
+   "fixes": ["semantics/regexp-line-filter-exact-below-vl-1-56"]
+  },
+  {
+   "id": "explore-regexp-or-logs",
+   "kind": "explore",
+   "query": "{env=\"production\",app=\"api-gateway\",query_semantics_run_id=\"\"} |~ \"error\\\\b\" or \"errors\"",
+   "ranges": ["1h"],
+   "ci_ranges": ["1h"],
+   "covers": ["semantics/regexp-line-filter-exact-below-vl-1-56", "semantics/line-filter-or-alternatives", "loki_api_v1_query_range"],
+   "fixes": ["semantics/regexp-line-filter-exact-below-vl-1-56"]
+  },
+  {
+   "id": "explore-regexp-dot-count",
+   "kind": "explore",
+   "query": "sum(count_over_time({env=\"production\",app=\"api-gateway\",query_semantics_run_id=\"\"} |~ \".+timeout.+\" [$__auto]))",
+   "ranges": ["1h", "6h", "12h", "18h", "24h", "48h"],
+   "ci_ranges": ["1h"],
+   "covers": ["semantics/regexp-line-filter-exact-below-vl-1-56", "semantics/regexp-dot-matches-newline-on-fast-paths", "loki_api_v1_query_range"]
+  },
+  {
+   "id": "explore-regexp-dotall-count",
+   "kind": "explore",
+   "query": "sum(count_over_time({env=\"production\",app=\"api-gateway\",query_semantics_run_id=\"\"} |~ \"(?s)error.\" [$__auto]))",
+   "ranges": ["1h", "6h", "12h", "18h", "24h", "48h"],
+   "ci_ranges": ["1h"],
+   "covers": ["semantics/regexp-explicit-dotall-flag-dropped-on-slow-path", "loki_api_v1_query_range"]
+  },
+  {
+   "id": "explore-regexp-boundary-witness",
+   "kind": "explore",
+   "case_id": "regexp_line_filter_exact_below_vl_1_56",
+   "ranges": ["15m"],
+   "ci_ranges": ["15m"],
+   "covers": ["semantics/regexp-line-filter-exact-below-vl-1-56", "loki_api_v1_query_range"],
+   "fixes": ["semantics/regexp-line-filter-exact-below-vl-1-56"]
+  },
+  {
+   "id": "explore-regexp-negative-boundary-witness",
+   "kind": "explore",
+   "case_id": "regexp_negative_boundary",
+   "ranges": ["15m"],
+   "ci_ranges": ["15m"],
+   "covers": ["semantics/regexp-line-filter-exact-below-vl-1-56", "loki_api_v1_query_range"],
+   "fixes": ["semantics/regexp-line-filter-exact-below-vl-1-56"]
+  },
+  {
+   "id": "explore-regexp-or-witness",
+   "kind": "explore",
+   "case_id": "regexp_boundary_or",
+   "ranges": ["15m"],
+   "ci_ranges": ["15m"],
+   "covers": ["semantics/regexp-line-filter-exact-below-vl-1-56", "semantics/line-filter-or-alternatives", "loki_api_v1_query_range"],
+   "fixes": ["semantics/regexp-line-filter-exact-below-vl-1-56"]
+  },
+  {
+   "id": "explore-regexp-newline-witness",
+   "kind": "explore",
+   "case_id": "regexp_dot_excludes_newline",
+   "ranges": ["15m"],
+   "ci_ranges": ["15m"],
+   "covers": ["semantics/regexp-line-filter-exact-below-vl-1-56", "semantics/regexp-dot-matches-newline-on-fast-paths", "loki_api_v1_query_range"],
+   "fixes": ["semantics/regexp-line-filter-exact-below-vl-1-56", "semantics/regexp-dot-matches-newline-on-fast-paths"]
+  },
+  {
+   "id": "explore-regexp-dotall-witness",
+   "kind": "explore",
+   "case_id": "regexp_explicit_dotall_keeps_newline",
+   "ranges": ["15m"],
+   "ci_ranges": ["15m"],
+   "covers": ["semantics/regexp-explicit-dotall-flag-dropped-on-slow-path", "loki_api_v1_query_range"],
+   "fixes": ["semantics/regexp-explicit-dotall-flag-dropped-on-slow-path"]
+  },
+  {
+   "id": "explore-regexp-long-dot-chain",
+   "kind": "explore",
+   "case_id": "regexp_long_dot_chain_exact",
+   "collapse_editor": true,
+   "ranges": ["15m"],
+   "ci_ranges": ["15m"],
+   "covers": ["semantics/regexp-dot-matches-newline-on-fast-paths", "loki_api_v1_query_range"],
+   "fixes": ["semantics/regexp-dot-matches-newline-on-fast-paths"]
+  },
+  {
+   "id": "explore-regexp-control-substring",
+   "kind": "explore",
+   "query": "{env=\"production\",app=\"api-gateway\",query_semantics_run_id=\"\"} |= \"error\"",
+   "ranges": ["1h"],
+   "ci_ranges": ["1h"],
+   "covers": ["semantics/regexp-line-filter-exact-below-vl-1-56", "loki_api_v1_query_range"]
+  },
+  {
+   "id": "explore-regexp-control-anchored-selector",
+   "kind": "explore",
+   "query": "sum(count_over_time({env=\"production\",app=~\"api-gateway\",query_semantics_run_id=\"\"} [$__auto]))",
+   "ranges": ["1h"],
+   "ci_ranges": ["1h"],
+   "covers": ["semantics/regexp-line-filter-exact-below-vl-1-56", "profiles/stream-selector-regexp-anchoring", "loki_api_v1_query_range"]
+  },
   {
    "id": "explore-numeric-equality-error-logs",
    "kind": "explore",
@@ -2218,8 +2335,12 @@
    "covers": [
     "field-mapping-label-names",
     "semantics/extracted-suffix-collision",
+    "drilldown/detected-fields-type-inference",
     "loki_api_v1_detected_field_name_values",
     "loki_api_v1_query_range"
+   ],
+   "fixes": [
+    "drilldown/detected-fields-type-inference"
    ]
   },
   {
@@ -2257,11 +2378,14 @@
    "service": true,
    "serviceName": "cache-redis",
    "covers": [
+    "drilldown/detected-fields-type-inference",
     "loki_api_v1_patterns"
    ],
    "fixes": [
+    "drilldown/detected-fields-type-inference",
     "drilldown/patterns-full-range-counts",
-    "drilldown/patterns-one-series-per-level"
+    "drilldown/patterns-one-series-per-level",
+    "drilldown/patterns-counts-tier-step-buckets"
    ]
   },
   {
