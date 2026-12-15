@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking change**. A gateway 502 reporting a fixed VictoriaLogs pipe
+  memory limit now returns HTTP 502 with `Backend query exceeded its memory limit`
+  instead of HTTP 500. The translated query and memory budget stay private.
+  The request error log identifies this as `msg_id=backend-memory-limit`.
+  Generic gateway failures and shared memory refusals still return 500
+  when retries run out (#2237).
+
 ### Fixed
 
 - A VictoriaLogs 502 that reports a fixed memory limit for a query pipe no longer

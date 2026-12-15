@@ -71,7 +71,7 @@ compare:
     One transient failure of a VictoriaLogs call does not change the answer:
     200 with the data. A failure that lasts answers Loki's error for it
     (500 for a failed backend, 429 for a full queue), unchanged from before.
-    A fixed pipe memory refusal returns the same 500 with one stats call.
+    A fixed pipe memory refusal returns a sanitized 502 with one stats call.
 gap:
   status: fixed
   fixed_by: "#1413"

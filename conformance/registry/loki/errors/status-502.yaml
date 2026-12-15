@@ -5,25 +5,23 @@ generated:   # rewritten by conformance/scripts/error_registry.py
   proxy_call_sites: 0
   dynamic_sites: 0
   literal_messages: []
-  loki_messages: []
+  loki_messages: ["msg-backend-memory-limit"]
   recorded_rows: 0
   comparable_rows: 0
   matching_rows: 0
 
 loki_behaviour: |
-  Loki never answers 502 for a failed backend: a querier or storage failure is
-  500. A 502 from the proxy is a leak unless
-  it is a registry-listed, documented proxy limit. The error layer
-  (lokiClientError, writeErr) answers every failed backend call with 500
-  and the proxy's buffer limits with 500 and Loki's message size text (the flag
-  in the log line only), on the rules, alerts and
-  delete routes too (the ruler's JSON and http.Error shapes, never the
-  backend's status or body). TestErrorLayer_NoVictoriaLogsLeak lists the cells
-  (error-layer-known-leaks.json); the list may only shrink.
+  Loki 3.7.10 relayed a controlled downstream query_range 502 with its
+  original body. A connection refusal produced 500 and Loki's own query
+  byte limit produced 400. For a gateway 502 reporting a fixed VictoriaLogs
+  pipe memory refusal the proxy preserves 502 but hides the translated query
+  and budget. Ordinary gateway failures still map to 500.
 precedence: []   # failure classes Loki evaluates before this one
 consumers: |
-  Grafana shows the proxy limit's text; a 502 that is not a documented limit is a leak the gate lists.
+  Explore shows the safe text. Logs Drilldown can show a generic failure.
 cases:
+  - semantics/backend-fixed-memory-answer
+  - semantics/backend-fixed-memory-refusal
   - semantics/error-layer-backend-failure-status
   - semantics/error-layer-transport-text
   - semantics/error-layer-cancel-deadline
