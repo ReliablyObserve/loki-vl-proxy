@@ -4,7 +4,8 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
-	"os"
+	"net/http/httptest"
+	"net/url"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -33,7 +34,7 @@ var regexpExactKeyExempt = map[string]string{
 }
 
 // Every cache key builder of the proxy that takes a query either reads the regexp fence
-// (regexpExactResponseKeyVersion, alone or through responseKeyFences) or is listed in regexpExactKeyExempt with why
+// (regexpExactResponseKeyVersion, alone or through either response fence chain) or is listed in regexpExactKeyExempt with why
 // it needs none. A new key builder over a LogQL query with no fence would share entries a build or a release that
 // sends an inexact regexp wrote (the mixed fleet of semantics/regexp-line-filter-exact-below-vl-1-56): it fails
 // here until it reads the fence or names why it needs none.
@@ -51,11 +52,7 @@ func TestRegexpExactKeyBuildersReadTheFence(t *testing.T) {
 		if strings.HasSuffix(f, "_test.go") {
 			continue
 		}
-		src, err := os.ReadFile(f)
-		if err != nil {
-			t.Fatal(err)
-		}
-		af, err := parser.ParseFile(fs, f, src, 0)
+		af, err := parser.ParseFile(fs, f, nil, parser.SkipObjectResolution)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -66,9 +63,7 @@ func TestRegexpExactKeyBuildersReadTheFence(t *testing.T) {
 			}
 			name := fd.Name.Name
 			seen[name] = true
-			body := string(src[fs.Position(fd.Body.Pos()).Offset:fs.Position(fd.Body.End()).Offset])
-			fenced := strings.Contains(body, "responseKeyFences(") || strings.Contains(body, "regexpExactResponseKeyVersion(")
-			if _, exempt := regexpExactKeyExempt[name]; !fenced && !exempt {
+			if _, exempt := regexpExactKeyExempt[name]; !exempt && !callsRegexpFence(fd.Body) {
 				unfenced = append(unfenced, f+": "+name)
 			}
 		}
@@ -85,6 +80,40 @@ func TestRegexpExactKeyBuildersReadTheFence(t *testing.T) {
 	if len(seen) < 10 {
 		t.Fatalf("only %d key builders found", len(seen))
 	}
+
+	// Both builders use the mode-aware chain. The regexp fence must reach
+	// the actual key even when query-plan lowering is disabled.
+	const query = `sum(count_over_time({app="a"} |~ "error\\b" [5m]))`
+	p := newTestProxy(t, "http://unused")
+	for _, lowering := range []bool{false, true} {
+		p.queryPlanLowering = lowering
+		r := httptest.NewRequest("GET", "/loki/api/v1/query_range?step=60&query="+url.QueryEscape(query), nil)
+		for site, key := range map[string]string{
+			"outer": p.responseKey("query_range", r, r.URL.RawQuery),
+			"inner": p.queryRangeCacheKey(r, query),
+		} {
+			if !strings.Contains(key, regexpExactResponseVersion) {
+				t.Errorf("%s key with lowering=%t lacks the regexp fence: %s", site, lowering, key)
+			}
+		}
+	}
+}
+
+// Check actual calls, so comments and string literals cannot satisfy the guard.
+func callsRegexpFence(body *ast.BlockStmt) bool {
+	for node := range ast.Preorder(body) {
+		call, ok := node.(*ast.CallExpr)
+		if !ok {
+			continue
+		}
+		if fn, ok := call.Fun.(*ast.Ident); ok {
+			switch fn.Name {
+			case "regexpExactResponseKeyVersion", "responseKeyFences", "responseKeyFencesForMode":
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // takesQuery is whether a function has a parameter named like a query.
