@@ -52,6 +52,11 @@ var statusName = regexp.MustCompile(`(?i)status|code`)
 // limitInternalCapacities are constants a comparison may use without a registry entry, each with the reason it never
 // changes a client answer (memo sizes, log gates, probe depths, batch sizes). Review every addition.
 var limitInternalCapacities = map[string]string{
+	// rootSpelledExtrema is optional. None of these select a client error or
+	// truncate an answer. The ordinary stats and spelling reads remain available.
+	"rootSpellingRepeatThreshold": "minimum repetition to try grouping on the next range read",
+	"rootSpellingMaxLineBytes":    "a longer line leaves naming to the selective read",
+	"rootSpellingMaxGroups":       "a wider projection is discarded and read by canonical labels",
 	// A full level-chain memo or an oversized entry only triggers another parse.
 	// The guarded query and the answer are identical on a miss.
 	"maxLevelChainLocations":      "number of cached level-chain locations",

@@ -48,8 +48,9 @@ why: |
   limit under 10,000) over the limit, checked by the limit resolver (bound
   max_stats_query_series), sends it there before any other read, and the raw read answers
   Loki's series-limit 400 at its limit+1st series. The count does not answer by itself:
-  two canonical values can name one Loki series (keys Loki names alike, such as a.b and
-  a_b). A Logs Drilldown request keeps its first series on the raw read.
+  two canonical values can name one Loki series (keys Loki names alike, such as zone.code and
+  zone_code, whose buckets the merge folds: semantics/unwrap-bare-root-alike-keys-merge). A Logs
+  Drilldown request keeps its first series on the raw read.
 
   A window of one series per line that neither one stats read nor the raw read holds
   (past -backend-max-buffered-response-bytes) is read in time chunks, four at a time,

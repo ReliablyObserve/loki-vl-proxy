@@ -324,6 +324,14 @@ def check(args):
     if cases.returncode:
         failures.append("registry case schema")
 
+    reuse = subprocess.run(["go", "run", "./test/registry/cmd/regload", "reuse"],
+                           capture_output=True, text=True)
+    if reuse.returncode:
+        print(reuse.stderr.strip())
+        failures.append("optimization reuse catalog")
+    else:
+        print(f"optimization reuse: {len(reuse.stdout.splitlines()) - 1} uses and reviews")
+
     # The verified numbers' dated pages match summary.json; old numbers warn here (the daily report fails them).
     verified = subprocess.run(["go", "run", "./test/dailyreport", "-docs", "-check"], capture_output=True, text=True)
     print(verified.stdout.strip() or verified.stderr.strip())

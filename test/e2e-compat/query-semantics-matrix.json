@@ -1182,6 +1182,40 @@
       "known_deviation": "parsed-identity/dynamic-key-parsers"
     },
     {
+      "id": "unwrap_alike_keys_nested",
+      "family": "metric_aggregation",
+      "endpoint": "query_range",
+      "query": "min_over_time({job=\"kn\"} | json | unwrap duration_ms [5m])",
+      "step": "60",
+      "expectation": "success",
+      "expect_result_type": "matrix",
+      "compare": "metric_points",
+      "require_non_empty": true,
+      "expect_proxy_operation": "bare_root_alike_spellings/ok"
+    },
+    {
+      "id": "unwrap_alike_keys_json",
+      "family": "metric_aggregation",
+      "endpoint": "query_range",
+      "query": "avg_over_time({job=\"ka\"} | json | unwrap duration_ms [5m])",
+      "step": "60",
+      "expectation": "success",
+      "expect_result_type": "matrix",
+      "compare": "metric_points",
+      "require_non_empty": true
+    },
+    {
+      "id": "unwrap_alike_keys_logfmt",
+      "family": "metric_aggregation",
+      "endpoint": "query_range",
+      "query": "avg_over_time({job=\"kf\"} | logfmt | unwrap duration_ms [5m])",
+      "step": "60",
+      "expectation": "success",
+      "expect_result_type": "matrix",
+      "compare": "metric_points",
+      "require_non_empty": true
+    },
+    {
       "id": "avg_over_time_unwrap",
       "family": "metric_aggregation",
       "endpoint": "query_range",
@@ -3203,6 +3237,21 @@
       "id": "sum_over_time_unwrap",
       "category": "unwrap",
       "case_id": "sum_over_time_unwrap"
+    },
+    {
+      "id": "unwrap_alike_keys_nested",
+      "category": "unwrap",
+      "case_id": "unwrap_alike_keys_nested"
+    },
+    {
+      "id": "unwrap_alike_keys_json",
+      "category": "unwrap",
+      "case_id": "unwrap_alike_keys_json"
+    },
+    {
+      "id": "unwrap_alike_keys_logfmt",
+      "category": "unwrap",
+      "case_id": "unwrap_alike_keys_logfmt"
     },
     {
       "id": "avg_over_time_unwrap",

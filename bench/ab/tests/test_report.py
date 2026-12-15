@@ -464,6 +464,10 @@ class RankedMaxPointsTest(unittest.TestCase):
                 ("  bottomk( 3 , x)", 3600, 5, False, 2163),
                 ("topk(3, x)", 300, 0.2, False, 4503),
                 ("topk(4, x)", 0, 0, True, 4),
+                ('label_replace(topk(3, x), "a", "$1", "b", "(.*)")', 0, 0, True, 3),
+                ('label_replace(label_replace(topk(3, x), "a", "$1", "b", "(.*)"), "c", "$1", "b", "(.*)")',
+                 3600, 5, False, 2163),
+                ('label_replace(sum(topk(3, x)), "a", "$1", "b", "(.*)")', 0, 0, True, None),
                 ("sum(topk(5, x))", 3600, 5, False, None),
                 ('sum by (app) (rate({app="topk(5,"}[5m]))', 3600, 5, False, None),
                 ("topk(5, x)", 3600, 0, False, None)):

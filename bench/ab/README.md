@@ -967,9 +967,10 @@ The mode is set in `perf-ab.yaml` by `--over-2x-loki`:
   only ever warns.
 
 Two kinds of difference from Loki are not a proxy defect and the runtime proof accepts them, each for exactly what it
-names. A `topk` or `bottomk` answer is compared by the ranked values at every step and the label names, not by which of
+names. A `topk` or `bottomk` answer, alone or under `label_replace` calls (they relabel each ranked series and keep
+its value), is compared by the ranked values at every step and the label names, not by which of
 several series tied at the cutoff was kept: Loki's own pick between them changes with the spelling of an equivalent
-query (`bench/parity/differ.py diff_ranked`; a wrong value, a missing or extra step and a different number of ranked
+query and between two asks of the same query (`bench/parity/differ.py diff_ranked`, `ranked_expression`; a wrong value, a missing or extra step and a different number of ranked
 series still differ). A shape may name, in `shapes.json` as `documented_values`, the registry deviation its *value*
 differences come from (B2 and F1-F4, counts of series: `metric-identity/structured-metadata-splits-series`,
 owner-accepted; for F1-F4 the Loki engine oracle over a real window's lines gives Loki's answer with their
