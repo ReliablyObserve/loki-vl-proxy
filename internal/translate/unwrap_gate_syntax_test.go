@@ -113,6 +113,13 @@ func TestUnwrapGateRoundTrip(t *testing.T) {
 			if want := " | filter " + strconv.Quote(field) + ":~" + strconv.Quote(UnwrapPattern(conv)); match != want {
 				t.Errorf("%s %s: match = %s, want %s", field, conv, match, want)
 			}
+			smatch, sconvert := UnwrapGatePartsStored(field, conv)
+			if want := UnwrapStringify(field) + " | filter " + strconv.Quote(UnwrapStringField) + ":~" + strconv.Quote(UnwrapPattern(conv)); smatch != want || sconvert != convert {
+				t.Errorf("%s %s: stored match = %s, want %s (convert equal %v)", field, conv, smatch, want, sconvert == convert)
+			}
+			if sbase, sgot, sok := SplitUnwrapGate(`{app="x"}` + UnwrapGateForStored(field, conv)); !sok || sgot != field || sbase != `{app="x"}` {
+				t.Errorf("%s %s: SplitUnwrapGate of the stored gate = %q, %q, %v", field, conv, sbase, sgot, sok)
+			}
 			if !strings.HasSuffix(convert, " as "+UnwrapValueAlias) {
 				t.Errorf("%s %s: the conversion must end in the value alias: %s", field, conv, convert)
 			}

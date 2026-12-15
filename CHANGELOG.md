@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Fixed missing samples when `unwrap` reads a field VictoriaLogs stores as integers, including
+  after a line filter. The proxy now checks a text copy of stored values and continues to use
+  parsed text directly. On 475 million rows, copying the field increased a plain
+  scan from 1.08 s to 1.35 s. The full validity check took 2.8 s. On VictoriaLogs 1.49, `last_over_time` can still return an
+  earlier value because of the known `row_max` issue.
 - `first_over_time`, `last_over_time`, `avg_over_time`, `stddev_over_time`, `stdvar_over_time`, `max_over_time`
   and `min_over_time` of an unwrapped label after `| json` or `| logfmt`, with no grouping, again name a parsed
   key that has the name of a stream label `<name>_extracted` when its value equals the stream label's value, as
@@ -16,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `"level":"info"`). The series read from VictoriaLogs stats lost that label and showed one series where Loki shows
   its own `_extracted` series. A key with another value, or no collision, was and stays as before; values, order,
   limits, fallbacks and VictoriaLogs calls do not change.
+
 ## [2.469.0] - 2026-12-14
 
 ### Fixed

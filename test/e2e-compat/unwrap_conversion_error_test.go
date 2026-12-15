@@ -97,7 +97,7 @@ func unwrapResultCount(t *testing.T, a unwrapErrorAnswer) int {
 // Shapes the detection leaves out are registered and not asserted here
 // (semantics/unwrap-conversion-error-postfilter-forms, -stored-value-overwritten,
 // -undetected-shapes).
-// conformance: semantics/unwrap-conversion-error, semantics/json-parser-error-under-wrappers, semantics/unwrap-conversion-error-stored-value-overwritten, status-400, parser-error-and-label-collision, loki_api_v1_query_range, loki_api_v1_query
+// conformance: semantics/unwrap-conversion-error, semantics/json-parser-error-under-wrappers, semantics/unwrap-conversion-error-stored-value-overwritten, semantics/unwrap-stored-integer-field-gate, status-400, parser-error-and-label-collision, loki_api_v1_query_range, loki_api_v1_query
 func TestCompat_UnwrapConversionErrorParity(t *testing.T) {
 	now := time.Now()
 	fx := slidingLiveFixture{app: fmt.Sprintf("unwrap-converr-%d", now.UnixNano()), service: true}
@@ -181,6 +181,37 @@ func TestCompat_UnwrapConversionErrorParity(t *testing.T) {
 	}
 
 	const rangePath, instantPath = "/loki/api/v1/query_range", "/loki/api/v1/query"
+	// The collision fixture stores x=5 as metadata and x=abc in the unparsed
+	// line. Every five-minute window contains 30 rows, including after a filter.
+	t.Run("stored integer after line filter", func(t *testing.T) {
+		q := `sum(sum_over_time(` + collSel + ` |= "x=abc" | unwrap x [5m]))`
+		start, end := s0.Add(10*time.Minute), s0.Add(20*time.Minute)
+		for _, base := range []string{lokiURL, proxyURL} {
+			path := base + instantPath + "?" + instant(q, 10*time.Minute).Encode()
+			status, body, payload := doJSONGET(t, path, map[string]string{"X-Scope-OrgID": "0"})
+			if status != http.StatusOK || !checkStatus(payload) || extractMap(payload, "data")["resultType"] != "vector" {
+				t.Fatalf("%s instant sum: %d %s", base, status, body)
+			}
+			if vec := extractInstantVector(t, payload); len(vec) != 1 || vec["{}"] != 150 {
+				t.Fatalf("%s instant sum = %v, want 30 rows of 5 with no labels", base, vec)
+			}
+		}
+		for _, step := range []time.Duration{time.Minute, 5 * time.Minute, 10 * time.Minute} {
+			t.Run(step.String(), func(t *testing.T) {
+				ref := slidingRangeSeries(t, lokiURL, q, start, end, step, nil)
+				if len(ref) != 1 {
+					t.Fatalf("Loki returned %d series, want one", len(ref))
+				}
+				for _, points := range ref {
+					if len(points) != 1+int(end.Sub(start)/step) {
+						t.Fatalf("Loki returned an incomplete grid: %v", points)
+					}
+				}
+				assertSlidingParity(t, q, ref, slidingRangeSeries(t, proxyURL, q, start, end, step, nil))
+			})
+		}
+	})
+
 	for _, tc := range []struct {
 		name, path string
 		params     url.Values
