@@ -41,7 +41,7 @@ compare:
     reads on the warm range. The recovered owner answers the next range.
 gap:
   status: fixed
-  fixed_by: "pending"
+  fixed_by: "#2255"
   impact: drilldown-visible
   visual: none
   visual_reason: 'A controlled owner stall requires three peers. The RF1 and RF2 tests compare the full pattern and samples. The Drilldown patterns scene checks the chart separately.'

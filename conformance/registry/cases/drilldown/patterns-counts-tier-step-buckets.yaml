@@ -31,7 +31,7 @@ compare:
     step that is not a multiple of 10 s.
 gap:
   status: fixed
-  fixed_by: "pending"
+  fixed_by: "#2255"
   impact: drilldown-visible
   effort: M
   area: 'internal/proxy/patterns_counts.go (patternTimelineQuery)'
