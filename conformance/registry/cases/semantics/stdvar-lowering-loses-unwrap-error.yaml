@@ -63,7 +63,7 @@ compare:
     with Loki's Content-Type and every byte of its body.
 gap:
   status: fixed
-  fixed_by: "d78d48da2"
+  fixed_by: "#2257"
   impact: explore-visible
   effort: S
   area: 'internal/queryplan/lower (unwrap_dynamic.go: UnwrapLookupBase); internal/proxy (unwrap_conversion_error.go: the flagged-row lookup reads it)'
