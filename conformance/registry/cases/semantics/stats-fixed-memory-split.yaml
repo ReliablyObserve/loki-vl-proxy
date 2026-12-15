@@ -39,7 +39,7 @@ compare:
     and only the message Backend query exceeded its memory limit.
 gap:
   status: fixed
-  fixed_by: "pending"
+  fixed_by: "#2252"
   impact: explore-visible
   visual: none
   visual_reason: 'Injected fault. The replay compares the full matrix returned to Explore.'
