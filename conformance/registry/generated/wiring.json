@@ -3586,12 +3586,14 @@
       "internal/proxy/bare_raw_chunks_test.go",
       "internal/proxy/bare_root_bucket_merge_race_test.go",
       "internal/proxy/bare_root_bucket_merge_test.go",
+      "internal/proxy/bare_root_level_extracted_test.go",
       "internal/proxy/memory_body_test.go",
       "internal/proxy/root_admission_test.go",
       "internal/proxy/root_ahead_test.go",
       "internal/proxy/root_memory_test.go",
       "internal/proxy/root_raw_read_once_test.go",
       "internal/querycorpus/bare_root_bucket_merge_loki_diff_test.go",
+      "internal/querycorpus/bare_root_level_extracted_loki_diff_test.go",
       "internal/queryplan/lower/unwrap_root_identity_test.go",
       "test/e2e-compat/unwrap_bare_root_bucket_merge_test.go",
       "test/e2e-fleet/bare_root_verdicts_test.go"
@@ -4946,6 +4948,9 @@
       "semantics/unwrap-bare-root-series-bucket-merge"
     ],
     "internal/proxy/bare_root_bucket_merge_test.go": [
+      "semantics/unwrap-bare-root-series-bucket-merge"
+    ],
+    "internal/proxy/bare_root_level_extracted_test.go": [
       "semantics/unwrap-bare-root-series-bucket-merge"
     ],
     "internal/proxy/binary_aggregation_differential_test.go": [
@@ -7630,6 +7635,9 @@
     "internal/querycorpus/bare_root_bucket_merge_loki_diff_test.go": [
       "semantics/unwrap-bare-root-series-bucket-merge"
     ],
+    "internal/querycorpus/bare_root_level_extracted_loki_diff_test.go": [
+      "semantics/unwrap-bare-root-series-bucket-merge"
+    ],
     "internal/querycorpus/binary_operand_filter_loki_diff_test.go": [
       "semantics/json-count-mixed-window-binary-failures"
     ],
@@ -9626,7 +9634,7 @@
       "semantics/record-shapes-match-loki"
     ]
   },
-  "tests_with_markers": 1177,
+  "tests_with_markers": 1179,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
