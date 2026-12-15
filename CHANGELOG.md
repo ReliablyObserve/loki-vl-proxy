@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `first_over_time`, `last_over_time`, `avg_over_time`, `stddev_over_time`, `stdvar_over_time`, `max_over_time`
+  and `min_over_time` of an unwrapped label after `| json` or `| logfmt`, with no grouping, again name a parsed
+  key that has the name of a stream label `<name>_extracted` when its value equals the stream label's value, as
+  Loki does (for example `level_extracted="info"` on a stream with `level="info"` whose lines hold
+  `"level":"info"`). The series read from VictoriaLogs stats lost that label and showed one series where Loki shows
+  its own `_extracted` series. A key with another value, or no collision, was and stays as before; values, order,
+  limits, fallbacks and VictoriaLogs calls do not change.
 ## [2.469.0] - 2026-12-14
 
 ### Fixed
