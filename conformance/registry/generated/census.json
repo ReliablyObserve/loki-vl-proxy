@@ -1388,6 +1388,9 @@
     "semantics/stage-name-followed-by-more-of-stage | compare:observed",
     "semantics/stage-name-followed-by-more-of-stage | gap:fixed",
     "semantics/stage-name-followed-by-more-of-stage | query",
+    "semantics/stats-fixed-memory-split | compare:observed",
+    "semantics/stats-fixed-memory-split | gap:fixed",
+    "semantics/stats-fixed-memory-split | query",
     "semantics/stddev-stdvar-grouped-values | compare:observed",
     "semantics/stddev-stdvar-grouped-values | gap:fixed",
     "semantics/stddev-stdvar-grouped-values | query",
@@ -3379,6 +3382,8 @@
     "internal/proxy/stats_fold_relabel_test.go | quality/stats-tumbling-relabel-one-parse",
     "internal/proxy/stats_fold_relabel_test.go | quality/stats-tumbling-relabel-one-pass",
     "internal/proxy/stats_fold_relabel_test.go | series-limits-and-partial-results",
+    "internal/proxy/stats_memory_split_test.go | semantics/backend-fixed-memory-answer",
+    "internal/proxy/stats_memory_split_test.go | semantics/stats-fixed-memory-split",
     "internal/proxy/stats_query_range_throttle_test.go | limits/drilldown-breakdown-exact",
     "internal/proxy/stats_shift_params_test.go | window-bounds-and-step-alignment",
     "internal/proxy/stddev_grouped_differential_test.go | metric-series-identity",
@@ -4847,7 +4852,7 @@
   ],
   "counts": {
     "case_consumers": {
-      "any": 65,
+      "any": 66,
       "api": 133,
       "drilldown": 82,
       "explore": 345,
@@ -4855,7 +4860,7 @@
       "operator": 19
     },
     "claiming_tests": {
-      "go": 1176,
+      "go": 1177,
       "playwright": 3
     },
     "page_kinds": {
@@ -4877,7 +4882,7 @@
     "shape_covers_distinct": 156,
     "shapes_path_only": 10,
     "unwired_items": 169,
-    "wired_items": 632
+    "wired_items": 633
   },
   "gates": [
     "A/B shape selection",
