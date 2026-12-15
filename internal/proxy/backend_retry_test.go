@@ -904,6 +904,9 @@ func TestBackendRetry_MemoryLimit(t *testing.T) {
 		gzip, failFirst bool
 	}{
 		{"memory", refusal, 502, 1, false, false},
+		{"JSON error", `{"error":"cannot calculate [stats], since it requires more than 128MB of memory"}`, 502, 1, false, false},
+		{"JSON unrelated detail", `{"error":"gateway unavailable","detail":"cannot calculate [stats], since it requires more than 128MB of memory"}`, 502, 3, false, false},
+		{"shared budget with echoed fixed limit", refusal + ": " + vlSharedMemoryRefusal(20000), 502, 3, false, false},
 		{"shared budget", vlSharedMemoryRefusal(20000), 502, 3, false, false},
 		{"wrapped", "cannot execute query: " + refusal + "\n", 502, 1, false, false},
 		{"gzip", refusal, 502, 1, true, false},

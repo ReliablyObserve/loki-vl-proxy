@@ -10,7 +10,10 @@ why: |
   VictoriaLogs through 1.54 refuses a pipe that exceeds its fixed memory
   budget. A gateway can relay the error as a 502. Repeating the same scan
   cannot change that budget. Other gateway errors and the shared memory
-  limit from 1.55 can recover and still allow a retry.
+  limit from 1.55 can recover and still allow a retry. The error layer
+  reads the JSON error field when present. A refusal in unrelated details
+  does not suppress retries. A shared budget marker takes precedence over
+  a fixed refusal quoted in the same message.
 request:
   method: GET
   path: /loki/api/v1/query_range
@@ -42,7 +45,7 @@ gap:
   visual_reason: 'This fault requires an injected backend response. The HTTP test checks the client error and backend calls.'
   effort: S
   area: 'internal/proxy/backend_retry.go doBackendRead'
-  loki: 'The client sees an internal error for a failed backend query.'
+  loki: 'The Loki frontend can relay a downstream 502. A failed connection gives 500. Neither is a Loki byte limit.'
   proxy: 'The same client error after one attempt instead of three for a fixed pipe refusal.'
-  planned_test: 'TestBackendRetry_MemoryLimitClientAnswer, TestBackendRetry_MemoryLimit and TestBackendRetry_ChunkedGateway (internal/proxy)'
+  planned_test: 'TestBackendRetry_MemoryLimitClientAnswer, TestBackendRetry_MemoryLimit and TestBackendRetry_ChunkedGateway (internal/proxy). TestPlanMatchesLokiOnMetricQueries (internal/querycorpus) checks the query without the injected fault.'
   note: 'Reported in issue #2235. The shared memory pool and empty gateway failures still allow retries.'

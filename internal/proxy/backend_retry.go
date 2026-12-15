@@ -10,7 +10,6 @@ import (
 	"math/rand/v2"
 	"net"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -286,11 +285,6 @@ func parseRetryAfter(v string, now time.Time) time.Duration {
 	return 0
 }
 
-// VictoriaLogs through v1.54 rejects an individual pipe over its fixed budget
-// (lib/logstorage/pipe_stats.go). isVLMemoryLimitMessage also matches the
-// shared budget from v1.55, which can recover as other queries finish.
-var vlPipeMemoryRefusal = regexp.MustCompile(`(?s)cannot calculate \[.+\], since it requires more than [0-9]+MB of memory\b`)
-
 // gatewayErrorPrefix reads a bounded prefix without consuming the answer
 // returned to the caller. Decode a copy so both wire and decoded bytes are
 // bounded even when the response is compressed.
@@ -371,7 +365,7 @@ func (p *Proxy) doBackendRead(req *http.Request, client *http.Client) (*http.Res
 		logResponse := resp
 		if resp != nil && resp.StatusCode == http.StatusBadGateway {
 			prefix := gatewayErrorPrefix(resp)
-			if vlPipeMemoryRefusal.Match(prefix) {
+			if classifyVLMemoryLimit(extractVLErrorMsg(prefix)) == vlMemoryFixedPipe {
 				p.observeInternalOperation(ctx, backendRetryOp, backendRetryMemoryLimit, time.Since(began))
 				return resp, err
 			}
