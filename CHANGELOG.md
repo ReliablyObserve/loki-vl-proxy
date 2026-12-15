@@ -14,8 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The Loki differential of metric queries routes 49 more queries through the plan (1,120, from 1,071), and every added run answers as Loki does.
   - Still delegated: a request whose step is longer than the range, a long window the merge reads in time parts side by side, an instant window of 3h or more, a label filter after the unwrap or on another label, `stdvar_over_time`, `sum_over_time`, and the operand of a ranking or `label_replace` (the handlers read those from the translator's stats, not from the merge).
 - The route rule also decides the bucket merge for an operand of a binary operation: the handlers evaluate each operand as a query of its own, so a `max_over_time({...} | logfmt | unwrap v [5m]) * 2` operand sends the merge's requests on the Loki-compatible profile. Answers and requests do not change.
-  - The route parity test runs those binary operations on the Loki-compatible profile (10 more runs, 6 predicted call for call, 0 mismatches); its 30,700 earlier runs are unchanged.
-  - The Loki differential of metric queries routes 1 more query through the plan (1,123, from 1,122), and the added run answers as Loki does.
+  - The route parity test runs those binary operations on the Loki-compatible profile (10 more runs, 6 predicted call for call, 0 mismatches); its 30,700 earlier runs are unchanged (the 29,690 from before the root merge route, its 970, and 40 for the two A/B shapes of the root merge set that joined the plan corpus after it).
+  - The Loki differential of metric queries routes 1 more query through the plan (1,123, from 1,122: 1,071 before the root merge route, 49 more for it, 2 for the two A/B shapes), and the added run answers as Loki does.
   - Still delegated: operands of one selector (the handlers send a request they share once), operands of different windows on one selector (they share a level probe), a step longer than the range, a long window read in parts, an instant window of 3h or more, and a binary operation around a ranking, a `label_replace` or an aggregation of the merge's function.
 
 ## [2.469.0] - 2026-12-14

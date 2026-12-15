@@ -1085,21 +1085,21 @@ func TestMetricRouteBinaryRootMergeOperands(t *testing.T) {
 		// an instant window of 3h or more races a raw read
 		{q: `max_over_time({app="samples"} | logfmt | unwrap v [3h]) * 2`, delegated: map[string]string{"instant": "BinOp operand RangeAgg route root raw race", "step>range": window, "24h chunk": parts}},
 		// the functions and shapes the merge does not answer
-		{q: `max_over_time({app="samples"} | logfmt | unwrap v [5m]) / stdvar_over_time({app="o"} | logfmt | unwrap v [5m])`, delegated: all("BinOp operand RangeAgg route unwrap stdvar", merged)},
-		{q: `max_over_time({app="samples"} | logfmt | unwrap v [5m]) / quantile_over_time(0.5, {app="o"} | logfmt | unwrap v [5m])`, delegated: all("BinOp operand RangeAgg route unwrap quantile", merged)},
-		{q: `sum_over_time({app="samples"} | logfmt | unwrap v [5m]) * 2`, delegated: all("BinOp operand RangeAgg route unwrap pipeline", nil)},
-		{q: `max_over_time({app="samples"} | logfmt | unwrap v | v > 3 [5m]) * 2`, delegated: all("BinOp operand RangeAgg route unwrap pipeline", nil)},
-		{q: `sum(max_over_time({app="samples"} | logfmt | unwrap v [5m])) * 2`, delegated: all("BinOp operand VectorAgg route unwrap pipeline", nil)},
+		{q: `max_over_time({app="samples"} | logfmt | unwrap v [5m]) / stdvar_over_time({app="o"} | logfmt | unwrap v [5m])`, delegated: routeDelegatedAs("BinOp operand RangeAgg route unwrap stdvar", merged)},
+		{q: `max_over_time({app="samples"} | logfmt | unwrap v [5m]) / quantile_over_time(0.5, {app="o"} | logfmt | unwrap v [5m])`, delegated: routeDelegatedAs("BinOp operand RangeAgg route unwrap quantile", merged)},
+		{q: `sum_over_time({app="samples"} | logfmt | unwrap v [5m]) * 2`, delegated: routeDelegatedAs("BinOp operand RangeAgg route unwrap pipeline", nil)},
+		{q: `max_over_time({app="samples"} | logfmt | unwrap v | v > 3 [5m]) * 2`, delegated: routeDelegatedAs("BinOp operand RangeAgg route unwrap pipeline", nil)},
+		{q: `sum(max_over_time({app="samples"} | logfmt | unwrap v [5m])) * 2`, delegated: routeDelegatedAs("BinOp operand VectorAgg route unwrap pipeline", nil)},
 		// the operands the handlers read another way, around the merge's own operand
-		{q: `topk(2, max_over_time({app="samples"} | logfmt | unwrap v [5m])) * 2`, delegated: all("BinOp operand Rank", nil)},
-		{q: `label_replace(max_over_time({app="samples"} | logfmt | unwrap v [5m]), "r", "$1", "app", "(.*)") * 2`, delegated: all("BinOp operand LabelReplace", nil)},
-		{q: `sum without () (max_over_time({app="samples"} | logfmt | unwrap v [5m])) * 2`, delegated: all("BinOp operand VectorAgg without empty", nil)},
-		{q: `max_over_time({app="samples"} | logfmt | unwrap v [5m]) > bool 3`, delegated: all("BinOp bool", nil)},
-		{q: `max_over_time({app="samples"} | logfmt | unwrap v [5m]) and min_over_time({app="o"} | logfmt | unwrap v [5m])`, delegated: all("BinOp set operator", nil)},
+		{q: `topk(2, max_over_time({app="samples"} | logfmt | unwrap v [5m])) * 2`, delegated: routeDelegatedAs("BinOp operand Rank", nil)},
+		{q: `label_replace(max_over_time({app="samples"} | logfmt | unwrap v [5m]), "r", "$1", "app", "(.*)") * 2`, delegated: routeDelegatedAs("BinOp operand LabelReplace", nil)},
+		{q: `sum without () (max_over_time({app="samples"} | logfmt | unwrap v [5m])) * 2`, delegated: routeDelegatedAs("BinOp operand VectorAgg without empty", nil)},
+		{q: `max_over_time({app="samples"} | logfmt | unwrap v [5m]) > bool 3`, delegated: routeDelegatedAs("BinOp bool", nil)},
+		{q: `max_over_time({app="samples"} | logfmt | unwrap v [5m]) and min_over_time({app="o"} | logfmt | unwrap v [5m])`, delegated: routeDelegatedAs("BinOp set operator", nil)},
 		// a ranking or a label_replace over the merge's function reads the translator's stats: delegated, whatever the profile
-		{q: `topk(2, last_over_time({app="p"} | logfmt | unwrap amount [5m]))`, delegated: all("Rank operand RangeAgg route unwrap pipeline", nil)},
-		{q: `sort(avg_over_time({app="p"} | json | unwrap amount [5m]))`, delegated: all("Rank operand RangeAgg route unwrap pipeline", nil)},
-		{q: `label_replace(min_over_time({app="samples"} | logfmt | unwrap v [1m]), "r2", "$1", "route", "/(.*)")`, delegated: all("LabelReplace operand RangeAgg route unwrap pipeline", nil)},
+		{q: `topk(2, last_over_time({app="p"} | logfmt | unwrap amount [5m]))`, delegated: routeDelegatedAs("Rank operand RangeAgg route unwrap pipeline", nil)},
+		{q: `sort(avg_over_time({app="p"} | json | unwrap amount [5m]))`, delegated: routeDelegatedAs("Rank operand RangeAgg route unwrap pipeline", nil)},
+		{q: `label_replace(min_over_time({app="samples"} | logfmt | unwrap v [1m]), "r2", "$1", "route", "/(.*)")`, delegated: routeDelegatedAs("LabelReplace operand RangeAgg route unwrap pipeline", nil)},
 	} {
 		row := routeRowOf(t, c.q)
 		native := 0
@@ -1131,7 +1131,7 @@ func TestMetricRouteBinaryRootMergeOperands(t *testing.T) {
 }
 
 // routeDelegatedAs is the delegation named for every request profile, except the profiles of rest, which keep theirs.
-func all(name string, rest map[string]string) map[string]string {
+func routeDelegatedAs(name string, rest map[string]string) map[string]string {
 	out := map[string]string{}
 	for _, rp := range routeProfiles() {
 		out[rp.name] = name
