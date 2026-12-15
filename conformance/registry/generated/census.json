@@ -153,6 +153,8 @@
     "limits/metric-sample-cap-is-a-flag-and-memory-bound | compare:exact",
     "limits/multi-tenant-limit-combination | applies_to",
     "limits/multi-tenant-limit-combination | compare:exact",
+    "limits/own-limit-status-and-header | compare:exact",
+    "limits/own-limit-status-and-header | query",
     "limits/parser-metric-raw-rows-body-cap | compare:observed",
     "limits/parser-metric-raw-rows-body-cap | gap:open",
     "limits/parser-metric-raw-rows-body-cap | query",
@@ -4838,7 +4840,7 @@
   ],
   "counts": {
     "case_consumers": {
-      "any": 63,
+      "any": 64,
       "api": 133,
       "drilldown": 82,
       "explore": 345,
@@ -4867,7 +4869,7 @@
     },
     "shape_covers_distinct": 156,
     "shapes_path_only": 10,
-    "unwired_items": 168,
+    "unwired_items": 169,
     "wired_items": 631
   },
   "gates": [
