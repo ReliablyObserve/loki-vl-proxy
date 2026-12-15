@@ -22,6 +22,9 @@ import (
 // (X-Peer-Token).
 const patternsForwardedHeader = "X-Loki-VL-Patterns-Forwarded"
 
+// Only cache a peer answer built with the same sample and grouping rules.
+const patternsVersionHeader = "X-Loki-VL-Patterns-Version"
+
 // patternsForwardBudgetHeader carries, in milliseconds, how long the forwarding peer waits for the owner's answer.
 // The owner stops its work for the request then (its VictoriaLogs reads get the rest as their timeout), and a
 // forward that carries it is answered with patternsNoStateHeader when the owner's state cannot answer it. It
@@ -44,7 +47,7 @@ const (
 // DefaultPatternsOwnerForwardMargin is -patterns-owner-forward-margin: the part of a request's deadline kept for
 // answering locally when the owner has not answered.
 const (
-	DefaultPatternsOwnerForwardTimeout = 30 * time.Second
+	DefaultPatternsOwnerForwardTimeout = 5 * time.Second
 	DefaultPatternsOwnerForwardMargin  = 2 * time.Second
 )
 
@@ -175,13 +178,22 @@ func (p *Proxy) patternsFromOwner(r *http.Request, scope patternQueryScope) patt
 			p.observeInternalOperation(r.Context(), "patterns_owner", "no_budget", time.Since(started))
 			return none
 		}
+		// Prefer the owner even when this replica could answer. When its
+		// complete range is already here, wait at most one peer read.
+		if wait := p.peerCache.RequestTimeout(); wait > 0 && wait < budget && p.localPatternCoverage(r, scope) {
+			budget = wait
+		}
 		answer, err := p.forwardPatterns(r, peer, budget)
 		switch {
 		case err != nil:
 			// One forward per request: a peer that failed or ran out of the budget is not followed by another,
 			// whose wait would come on top of it; the request is answered locally.
 			p.observeInternalOperation(r.Context(), "patterns_owner", "peer_failed", time.Since(started))
-			p.metrics.RecordPatternsForwardFailure(patternsForwardFailureOf(r.Context(), err))
+			reason := patternsForwardFailureOf(r.Context(), err)
+			p.metrics.RecordPatternsForwardFailure(reason)
+			if reason == metrics.PatternsForwardTimeout && r.Context().Err() == nil {
+				p.observeInternalOperation(r.Context(), "patterns_fallback", "timeout", time.Since(started))
+			}
 			p.log.Debug("patterns owner forward failed", "peer", peer, "error", err)
 			return none
 		case answer.noState:
@@ -192,6 +204,38 @@ func (p *Proxy) patternsFromOwner(r *http.Request, scope patternQueryScope) patt
 		return answer
 	}
 	return none
+}
+
+// localPatternCoverage is only a hint for the wait budget. Never wait for
+// a build or create a tenant here. On a timeout the usual state path checks
+// coverage again under the lock, including eviction, aging and refresh.
+func (p *Proxy) localPatternCoverage(r *http.Request, scope patternQueryScope) bool {
+	st := p.patternState
+	if st == nil {
+		return false
+	}
+	selector := scope.filter.String()
+	key := p.patternStateTenantKey(r) + "\x00" + selector
+	st.mu.Lock()
+	t := st.tenants[key]
+	st.mu.Unlock()
+	if t == nil || t.building.Load() {
+		return false
+	}
+	select {
+	case t.mu.ch() <- struct{}{}:
+		defer t.mu.Unlock()
+	default:
+		return false
+	}
+	from := st.now().Add(-lokiPatternRetention)
+	if p.patternsFullRange {
+		from = from.Truncate(time.Hour)
+	}
+	s := t.selectors[selector]
+	return s != nil && !s.building && s.fromNs <= scope.startNs &&
+		scope.startNs >= from.UnixNano() &&
+		s.toNs >= patternSamplesEndNs(scope.endNs)
 }
 
 // budgetMillis is budget in whole milliseconds, at least 1.
@@ -237,6 +281,9 @@ func (p *Proxy) forwardPatterns(r *http.Request, peer string, budget time.Durati
 			lines = -1
 		}
 		return patternsOwnerAnswer{noState: true, lines: lines}, nil
+	}
+	if resp.Header.Get(patternsVersionHeader) != p.patternsKeyPrefix() {
+		return patternsOwnerAnswer{}, errPatternCounts{"incompatible peer patterns version"}
 	}
 	body, err := readBodyLimited(resp.Body, maxPatternsPeerSnapshotBytes)
 	if err != nil {
