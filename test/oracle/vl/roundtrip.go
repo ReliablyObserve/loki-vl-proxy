@@ -16,7 +16,8 @@ import (
 // parseCommonArgs) parses the query (ParseQueryAtTimestamp), adds the request's _time:[start, end] filter
 // (AddTimeFilter) and, for a limit, `| sort by (_time desc)` when the query can return the last N results and
 // `| offset 0 limit <limit>`; vlstorage.RunQuery (app/vlstorage/main.go) then asks GetLastNResultsQuery
-// (GetTimeSortedNResultsQuery from v1.54.0) for the optimized query, which clones the query
+// (GetTimeSortedNResultsQuery in v1.54.0 and v1.55.0; from v1.56.0 the sort pipe skips blocks in place, with no
+// optimized copy) for the optimized query, which clones the query
 // (lib/logstorage/parser.go Query.Clone): the query is printed with String and parsed again, and a text that does
 // not parse again is logger.Panicf ("BUG: cannot parse"), which ends the VictoriaLogs process. Every other clone
 // (the binary search of the last N rows, CloneWithTimeFilter of hits and stats_query_range, the cluster's remote
@@ -124,8 +125,11 @@ func roundtripOne(x RoundtripInput) (v RoundtripVerdict) {
 // The handler's limit steps changed names in VictoriaLogs v1.54.0 (sort_direction, #924): v1.49.0 to v1.53.x ask
 // CanReturnLastNResults, add `| sort by (_time desc)` with AddPipeSortByTimeDesc and optimize with
 // GetLastNResultsQuery; v1.54.0 asks CanReturnTimeSortedNResults, adds the sort with AddPipeSortByTime(isDesc) and
-// optimizes with GetTimeSortedNResultsQuery. One source builds against either module file, so the steps are called
-// through the method set the pinned version has; the proxy sends no sort_direction, so isDesc is the default true.
+// optimizes with GetTimeSortedNResultsQuery; v1.56.0 keeps CanReturnTimeSortedNResults and AddPipeSortByTime but
+// runs the sorted query in place (lib/logstorage/timesorted_nresults.go: the sort pipe shares a _time threshold with
+// the search), so there is no optimized copy to clone. One source builds against each module file, so the steps are
+// called through the method set the pinned version has; the proxy sends no sort_direction, so isDesc is the default
+// true.
 type (
 	lastNQuery interface {
 		CanReturnLastNResults() bool
@@ -136,6 +140,10 @@ type (
 		CanReturnTimeSortedNResults() bool
 		AddPipeSortByTime(isDesc bool)
 		GetTimeSortedNResultsQuery() (*logstorage.Query, uint64, uint64, bool)
+	}
+	timeSortedInPlaceQuery interface {
+		CanReturnTimeSortedNResults() bool
+		AddPipeSortByTime(isDesc bool)
 	}
 )
 
@@ -150,12 +158,17 @@ func addLimitSort(q *logstorage.Query) {
 		if x.CanReturnLastNResults() {
 			x.AddPipeSortByTimeDesc()
 		}
+	case timeSortedInPlaceQuery:
+		if x.CanReturnTimeSortedNResults() {
+			x.AddPipeSortByTime(true)
+		}
 	default:
 		panic("oracle: the pinned VictoriaLogs has neither limit API")
 	}
 }
 
-// sortedNResultsQuery is the optimized query vlstorage.RunQuery runs for a limited query, nil when there is none.
+// sortedNResultsQuery is the optimized query vlstorage.RunQuery runs for a limited query, nil when there is none
+// (always nil from v1.56.0, which runs the limited query itself).
 func sortedNResultsQuery(q *logstorage.Query) *logstorage.Query {
 	switch x := any(q).(type) {
 	case timeSortedNQuery:

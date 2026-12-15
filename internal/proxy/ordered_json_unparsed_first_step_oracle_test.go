@@ -21,7 +21,7 @@ var (
 	oracleAnySeriesRE = regexp.MustCompile(`for series: '\{.*?\}'\.`)
 )
 
-// The series a `| json` metric's pipeline error names, against Loki's engine and VictoriaLogs v1.49.0 and v1.54.0
+// The series a `| json` metric's pipeline error names, against Loki's engine and VictoriaLogs v1.49.0 and v1.56.0
 // over one data set: streams of logfmt lines (every one a line the parser rejects) whose pod changes every two
 // minutes, as on the bench stack. Loki, asked each request again and again, names only series of the first step
 // whose window holds such a line (the meaning lokiFirstStepPods writes, checked here against Loki itself); the
@@ -113,7 +113,7 @@ func TestUnparsedLineErrorSeriesMatchesLokiFirstStep(t *testing.T) {
 		t.Logf("%s: Loki named %v of the first step's %d series", r.name, named, len(r.wantFirstPods))
 	}
 
-	for _, version := range []struct{ name, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.54.0", ""}} {
+	for _, version := range []struct{ name, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.56.0", ""}} {
 		t.Run(version.name, func(t *testing.T) {
 			backend, err := oraclerun.StartVLServe(filepath.Join("..", "..", "test", "oracle", "vl"), version.modfile,
 				[]oraclerun.ServeDataSet{{Tenant: 10, Rows: vlRows}}) // team-a's account in the test proxy

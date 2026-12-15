@@ -14,7 +14,7 @@ import (
 
 // The Loki differential of first, last, avg, stddev, stdvar, max, min and sum over time at the root over a json or logfmt parser
 // (the bucket merge of internal/proxy/bare_root_bucket_merge.go): real Loki (the engine oracle, test/oracle/loki) and
-// real VictoriaLogs (the serve oracle, test/oracle/vl, v1.54.0 and v1.49.0) over the same data, through the proxy's
+// real VictoriaLogs (the serve oracle, test/oracle/vl, v1.56.0 and v1.49.0) over the same data, through the proxy's
 // real query and query_range handlers, as the metric differential runs them (plan_loki_vl_metric_diff_test.go).
 //
 //   - Data (bareRootFixture): json lines of duration_ms on three streams of job=br (a few series each: a route and a

@@ -137,7 +137,7 @@ func storedFieldsMetadataAnswerEntries(t *testing.T, body []byte) []string {
 // parser on a stored field named like a key of the JSON line answers what Loki answers for metadata pushed beside
 // the line: the kept entries with action among their structured metadata (recorded with the pipeline oracle) and
 // the metrics over the same filters (recorded with the engine oracle), through the full HTTP route over the fake
-// VictoriaLogs every run and over VictoriaLogs v1.49.0 and v1.54.0 themselves (test/oracle/vl serve) with
+// VictoriaLogs every run and over VictoriaLogs v1.49.0 and v1.56.0 themselves (test/oracle/vl serve) with
 // LVP_RUN_ORACLES=1. Without the declaration the log queries answer no entry (profiles/label-filter-on-line-field).
 //
 // conformance: profiles/stored-fields-structured-metadata, loki_api_v1_query_range
@@ -213,12 +213,12 @@ func TestStoredFieldsStructuredMetadataMatchesLoki(t *testing.T) {
 	// The fake VictoriaLogs every run (its filters on the stored field over the same rows).
 	t.Run("fake", func(t *testing.T) {
 		srv, _ := newPushdownFakeVL(t, rows, nil)
-		check(t, newProxy(t, srv.URL, "v1.54.0"))
+		check(t, newProxy(t, srv.URL, "v1.56.0"))
 	})
 	if os.Getenv("LVP_RUN_ORACLES") != "1" {
 		return
 	}
-	for _, version := range []struct{ name, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.54.0", ""}} {
+	for _, version := range []struct{ name, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.56.0", ""}} {
 		t.Run(version.name, func(t *testing.T) {
 			backend, err := oraclerun.StartVLServe(filepath.Join("..", "..", "test", "oracle", "vl"), version.modfile, []oraclerun.ServeDataSet{store})
 			if err != nil {

@@ -142,7 +142,7 @@ func parsedKeyQueries() []string {
 // where main's evaluator happened to pick Loki's member of a tie and the cut query's stats pick the other: the class
 // semantics/topk-per-step-membership-differs, open on main for the pkc data. A listed run that matches fails too.
 var parsedKeyKnown = func() map[string]unpackSumOpen {
-	ranged := []string{"v1.54.0 step=range", "v1.54.0 step<range", "v1.54.0 step>range", "v1.49.0 step=range", "v1.49.0 step<range", "v1.49.0 step>range"}
+	ranged := []string{"v1.56.0 step=range", "v1.56.0 step<range", "v1.56.0 step>range", "v1.49.0 step=range", "v1.49.0 step<range", "v1.49.0 step>range"}
 	const twoParsers, topk = "semantics/two-parsers-keep-one", "semantics/topk-per-step-membership-differs"
 	return map[string]unpackSumOpen{
 		// An empty value: Loki keeps a series whose label has no value, which the evaluator merges into the series
@@ -152,7 +152,7 @@ var parsedKeyKnown = func() map[string]unpackSumOpen {
 		`sum by (method) (count_over_time({job="pke"} | json | logfmt [1m]))`:                                     {twoParsers, ranged},
 		// Ties at some steps: Loki's pick of the member it keeps differs.
 		`topk(2, sum by (method) (count_over_time({job="pkc"} | json | logfmt | drop __error__, __error_details__ [1m])))`: {topk, ranged},
-		`topk(2, sum by (method) (count_over_time({job="pkv"} | json | logfmt | drop __error__, __error_details__ [1m])))`: {topk, []string{"v1.54.0 step=range", "v1.54.0 step<range", "v1.49.0 step=range", "v1.49.0 step<range"}},
+		`topk(2, sum by (method) (count_over_time({job="pkv"} | json | logfmt | drop __error__, __error_details__ [1m])))`: {topk, []string{"v1.56.0 step=range", "v1.56.0 step<range", "v1.49.0 step=range", "v1.49.0 step<range"}},
 	}
 }()
 

@@ -7,9 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- VictoriaLogs v1.56.0 replaces v1.54.0 as the newest tested release and the pull-request CI pin: the tested versions
+  are now v1.49.0 and v1.56.0 (every v1.5x release stays supported, the floor stays v1.49.0). The compose stacks,
+  examples and benchmark pins run `victoriametrics/victoria-logs:v1.56.0`, and the VictoriaLogs parse, store and
+  clone round-trip oracle builds against v1.56.0 (from v1.56.0 a limited read runs in place with no optimized copy, so
+  the round trip adds the handler's sort and no second clone). No proxy request depends on a v1.55.0 or v1.56.0
+  feature, so answers on v1.49.0 through v1.54.x do not change. The recorded VictoriaLogs answers the oracle tests
+  replay now hold a v1.56.0 recording next to the kept v1.49.0 and v1.54.0 ones, and those tests compare v1.49.0
+  with v1.56.0; the proxy's answers equal Loki's on v1.56.0 wherever they did on v1.54.0.
+
 ### Fixed
 
-- `min_over_time`, `max_over_time`, `first_over_time` and `last_over_time` of an unwrapped label without a conversion now answer Loki's last digits on the stats route and the bucket route of first and last. Affected were a `by` clause at a step of the range or longer (`min_over_time({...} | logfmt | unwrap v [1m]) by (pod)`), an instant query, and `first_over_time` and `last_over_time` on any window. These reads took VictoriaLogs' minimum, maximum or picked row of the value its math pipe converted, which can be one unit in the last place off for a value of 17 significant digits (`0.42857142857142855` was written `0.4285714285714286`). They now keep the picked row with the value's text, and the proxy parses that text and writes the number as Loki does (`5.0` as `5`, `-0` as `0`). A min or max over the series of these functions (`max by (pod) (min_over_time(...))`) still reads the converted values, as `sum_over_time` does. Two values that VictoriaLogs reads as the same number may still answer either text.
+- VictoriaLogs v1.55.0 and later word a refusal for memory differently: the running queries share one memory budget
+  and a pipe, `stream_context` or a row load that cannot reserve more says `not enough memory: the running queries may
+  use up to <N>MB together` instead of `since it requires more than <N>MB of memory`. The proxy now reads both texts as
+  a memory limit, so the `/patterns` row read retries with half the rows again on v1.55.0 and later (it answered the
+  failure at once there), and the error stays Loki's text on every route (vl-shared-query-memory-budget).
 
 - `sum_over_time` of an unwrapped label after `| json` or `| logfmt`, with no aggregation around it, now names Loki's series: one per stream and set of parsed labels, less the unwrapped one. Before, the proxy answered one series per stream and level, each the sum of every parsed label set under it. It now takes the per-series stats buckets of `avg_over_time` and the other functions. The same holds where such a sum is an operand of a binary operation (`sum_over_time(...) * 2`). `sum by (...) (sum_over_time(...))` is unchanged. A label filter after the parser (`| json | status="500" | unwrap ...`) is read from the same buckets, no longer row by row, and `topk`, `bottomk`, `sort`, `sort_desc` and `label_replace` around such a sum rank and relabel Loki's series, where they ranked one series per line (68 to 1,500 series where Loki answers its 15). Cached answers of these queries are not served again (cache fence `@unwrap-root-sum-series-v1:`) (registry case `semantics/unwrap-bare-root-sum-series`, issue #2072).
 - A range metric over an unwrapped label whose range is shorter than the step, such as `sum_over_time({app="x"} | logfmt | unwrap n [1m])` at a 3m step, now answers Loki's `pipeline error: 'SampleExtractionErr'` where its first rejected values fall between two windows and a later one inside a window. The proxy counted the rows between windows as errors to look up and stopped after four lookups, so it answered `200` where Loki answers `400` (registry case `semantics/unwrap-bare-root-sum-series`, issue #2072).
@@ -18,6 +33,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - A bare range function over an unwrapped label after `| json` or `| logfmt` (`sum`, `avg`, `first`, `last`, `max`, `min`, `stddev` or `stdvar` over time) that takes the per-series stats buckets reads them sooner. The detected_level presence probe that narrows the level chain of the stats read runs once for the whole window, where each time part probed its own. A window shorter than the long-window bounds (under 360 buckets, or under 10,000 rows) with 2,400 rows or more is read in a time part per 1,200 rows, up to four, side by side: VictoriaLogs reads a block on one core. The answer is unchanged (registry case `semantics/unwrap-bare-root-series-bucket-merge`, refs #2072).
 - Such a bare range function whose unwrapped values the conversion rejects (`avg_over_time({app="x"} | json | unwrap level [5m])` over lines whose `level` is a word) answers Loki's `pipeline error: 'SampleExtractionErr'` from its first VictoriaLogs read. The conversion check's lookup of the first evaluation window now runs beside the series-limit count the per-series buckets start with, and a row there that the conversion rejects answers the error at once, before the probes and stats parts (Loki checks its first step's error before the series limit); the count also reads the rows through the conversion check's counting gate and waits for the lookup when it meets a rejected value. Measured against an in-process VictoriaLogs v1.54.0 over two JSON lines a second whose every value is rejected, request time only: `avg_over_time` sends 6 VictoriaLogs requests where it sent 22, and answers in a median 14 ms at 6 h and at 24 h where it took 266 ms and 762 ms; `max_over_time` the same (7 ms and 31 ms where it took 201 ms and 578 ms). `sum_over_time`, which takes the buckets with this release, keeps the 6 requests of its earlier route for this error and answers in 10 ms and 27 ms (12 ms and 44 ms before). A query whose first window holds no rejected value sends the lookup as one VictoriaLogs request more, beside the count, with no measured change of its time. The answer is unchanged (registry case `semantics/unwrap-conversion-error`).
+
+## [2.466.0] - 2026-12-12
+
+### Fixed
+
+- `min_over_time`, `max_over_time`, `first_over_time` and `last_over_time` of an unwrapped label without a conversion now answer Loki's last digits on the stats route and the bucket route of first and last. Affected were a `by` clause at a step of the range or longer (`min_over_time({...} | logfmt | unwrap v [1m]) by (pod)`), an instant query, and `first_over_time` and `last_over_time` on any window. These reads took VictoriaLogs' minimum, maximum or picked row of the value its math pipe converted, which can be one unit in the last place off for a value of 17 significant digits (`0.42857142857142855` was written `0.4285714285714286`). They now keep the picked row with the value's text, and the proxy parses that text and writes the number as Loki does (`5.0` as `5`, `-0` as `0`). A min or max over the series of these functions (`max by (pod) (min_over_time(...))`) still reads the converted values, as `sum_over_time` does. Two values that VictoriaLogs reads as the same number may still answer either text.
 
 ## [2.465.0] - 2026-12-12
 
@@ -68,8 +89,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   every replica, a task started on VictoriaLogs directly followed through the sync, and a restarted replica hiding
   the rows as soon as it is ready. The e2e stacks' VictoriaLogs runs with `-delete.enable` and their ring proxies
   with the delete API on.
-
-### Fixed
 
 ## [2.464.0] - 2026-12-12
 

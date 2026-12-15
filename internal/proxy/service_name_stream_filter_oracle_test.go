@@ -258,7 +258,7 @@ func snOracleProxy(t *testing.T, backend string, on bool) *Proxy {
 	return p
 }
 
-// TestServiceNameStreamFilterAnswersOnVictoriaLogs runs the proxy over VictoriaLogs v1.49.0 and v1.54.0 (their own
+// TestServiceNameStreamFilterAnswersOnVictoriaLogs runs the proxy over VictoriaLogs v1.49.0 and v1.56.0 (their own
 // storage and query handlers, test/oracle/vl serve) with and without -service-name-stream-label-only, and holds
 // every answer with the flag to the answer without it, byte for byte: on one tenant, on a multi-tenant query, for
 // every value a stream can derive (each source, a value no row has, unknown_service, values that need quoting),
@@ -279,7 +279,7 @@ func TestServiceNameStreamFilterAnswersOnVictoriaLogs(t *testing.T) {
 		{Tenant: 2, Rows: snServeRows(streams[:9])},
 	}
 	values := []string{"svc-a", "svc-b", "svc-c", "svc-d", "svc-e", "none", unknownServiceName, `we"ird\x`, "ünï code", "line\nbreak"}
-	for _, v := range []struct{ version, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.54.0", ""}} {
+	for _, v := range []struct{ version, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.56.0", ""}} {
 		srv, err := oraclerun.StartVLServe(filepath.Join("..", "..", "test", "oracle", "vl"), v.modfile, sets)
 		if err != nil {
 			t.Fatal(err)
@@ -335,7 +335,7 @@ func TestServiceNameStreamFilterAnswersOnVictoriaLogs(t *testing.T) {
 
 // TestServiceNameStreamFilterRoundTripsOnVictoriaLogs: the text the proxy serves with -service-name-stream-label-only
 // (the query plan's, for log, parser, metric and instant shapes and values that need quoting) is accepted by
-// VictoriaLogs v1.49.0 and v1.54.0 and survives its print and re-parse (Query.Clone, which every limit, tail,
+// VictoriaLogs v1.49.0 and v1.56.0 and survives its print and re-parse (Query.Clone, which every limit, tail,
 // hits and cluster query takes): no corpus or shadow row reaches this text, as no profile there sets the flag.
 //
 // conformance: semantics/service-name-stream-filter, vl-stream-filter-or-groups-and-missing-label
@@ -370,7 +370,7 @@ func TestServiceNameStreamFilterRoundTripsOnVictoriaLogs(t *testing.T) {
 	if err := os.WriteFile(in, []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	for _, v := range []struct{ version, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.54.0", ""}} {
+	for _, v := range []struct{ version, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.56.0", ""}} {
 		bin, err := oraclerun.Build(filepath.Join("..", "..", "test", "oracle", "vl"), v.modfile, work, "vl-"+v.version)
 		if err != nil {
 			t.Fatal(err)

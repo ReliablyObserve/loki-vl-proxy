@@ -64,7 +64,7 @@ var mixedUngroupedInstant = []string{
 }
 
 // TestMixedParserUngroupedSumMatchesLoki: the ungrouped sums answer what Loki answers (recorded with the engine
-// oracle) over VictoriaLogs v1.49.0 and v1.54.0 themselves (test/oracle/vl serve, LVP_RUN_ORACLES=1).
+// oracle) over VictoriaLogs v1.49.0 and v1.56.0 themselves (test/oracle/vl serve, LVP_RUN_ORACLES=1).
 //
 // conformance: semantics/ungrouped-mixed-parser-sum-filter, semantics/two-parsers-keep-one
 func TestMixedParserUngroupedSumMatchesLoki(t *testing.T) {
@@ -83,7 +83,7 @@ func TestMixedParserUngroupedSumMatchesLoki(t *testing.T) {
 	if os.Getenv("LVP_RUN_ORACLES") != "1" {
 		t.Skip("requires VictoriaLogs (test/oracle/vl serve): LVP_RUN_ORACLES=1")
 	}
-	for _, version := range []struct{ name, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.54.0", ""}} {
+	for _, version := range []struct{ name, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.56.0", ""}} {
 		t.Run(version.name, func(t *testing.T) {
 			backend, err := oraclerun.StartVLServe(filepath.Join("..", "..", "test", "oracle", "vl"), version.modfile, []oraclerun.ServeDataSet{store})
 			if err != nil {

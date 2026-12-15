@@ -16,7 +16,7 @@ import (
 )
 
 // The Loki differential of sums over json and logfmt parsers (semantics/ungrouped-sum-skips-parsers): real Loki (the
-// engine oracle) and real VictoriaLogs (the serve oracle, v1.54.0 and v1.49.0) over the same data, through the proxy's
+// engine oracle) and real VictoriaLogs (the serve oracle, v1.56.0 and v1.49.0) over the same data, through the proxy's
 // real query and query_range handlers, as the metric differential runs them.
 //
 //   - Data (parserSumFixture): job=js holds JSON objects (keys named like VictoriaLogs' fields and like Loki's error
@@ -45,18 +45,18 @@ const parserSumAnswersPath = "testdata/parser-sum-loki-diff.jsonl.gz"
 var parserSumKnown = func() map[string]unpackSumOpen {
 	const twoParsers = "semantics/two-parsers-keep-one"
 	return map[string]unpackSumOpen{
-		`sum without () (count_over_time({job="mix"} | json | logfmt | drop __error__, __error_details__ [1m]))`: {twoParsers, []string{"v1.54.0 step=range", "v1.54.0 step<range", "v1.54.0 step>range", "v1.49.0 step=range", "v1.49.0 step<range", "v1.49.0 step>range"}},
-		`count_over_time({job="mix"} | json | logfmt | drop __error__, __error_details__ [1m])`:                  {twoParsers, []string{"v1.54.0 step=range", "v1.54.0 step<range", "v1.54.0 step>range", "v1.49.0 step=range", "v1.49.0 step<range", "v1.49.0 step>range"}},
-		`count(count_over_time({job="mix"} | json | logfmt | drop __error__, __error_details__ [1m]))`:           {twoParsers, []string{"v1.54.0 step=range", "v1.54.0 step<range", "v1.54.0 step>range", "v1.49.0 step=range", "v1.49.0 step<range", "v1.49.0 step>range"}},
-		`max(count_over_time({job="mix"} | logfmt [1m]))`:                                                        {twoParsers, []string{"v1.54.0 step=range", "v1.54.0 step<range", "v1.54.0 step>range", "v1.49.0 step=range", "v1.49.0 step<range", "v1.49.0 step>range"}},
-		`sum(rate({job="mix"} | json | logfmt | keep a [1m]))`:                                                   {twoParsers, []string{"v1.54.0 step=range", "v1.54.0 step<range", "v1.54.0 step>range", "v1.49.0 step=range", "v1.49.0 step<range", "v1.49.0 step>range"}},
-		`sum(bytes_over_time({job="mix"} | json | logfmt [1m]))`:                                                 {twoParsers, []string{"v1.54.0 step=range", "v1.54.0 step<range", "v1.54.0 step>range", "v1.49.0 step=range", "v1.49.0 step<range", "v1.49.0 step>range"}},
-		`sum without () (count_over_time({job="lf"} | json | logfmt | drop __error__, __error_details__ [1m]))`:  {twoParsers, []string{"v1.54.0 step=range", "v1.54.0 step<range", "v1.54.0 step>range", "v1.49.0 step=range", "v1.49.0 step<range", "v1.49.0 step>range"}},
-		`count_over_time({job="lf"} | json | logfmt | drop __error__, __error_details__ [1m])`:                   {twoParsers, []string{"v1.54.0 step=range", "v1.54.0 step<range", "v1.54.0 step>range", "v1.49.0 step=range", "v1.49.0 step<range", "v1.49.0 step>range"}},
-		`count(count_over_time({job="lf"} | json | logfmt | drop __error__, __error_details__ [1m]))`:            {twoParsers, []string{"v1.54.0 step=range", "v1.54.0 step<range", "v1.54.0 step>range", "v1.49.0 step=range", "v1.49.0 step<range", "v1.49.0 step>range"}},
-		`max(count_over_time({job="lf"} | logfmt [1m]))`:                                                         {twoParsers, []string{"v1.54.0 step=range", "v1.54.0 step<range", "v1.54.0 step>range", "v1.49.0 step=range", "v1.49.0 step<range", "v1.49.0 step>range"}},
-		`sum(rate({job="lf"} | json | logfmt | keep a [1m]))`:                                                    {twoParsers, []string{"v1.54.0 step=range", "v1.54.0 step<range", "v1.54.0 step>range", "v1.49.0 step=range", "v1.49.0 step<range", "v1.49.0 step>range"}},
-		`sum(bytes_over_time({job="lf"} | json | logfmt [1m]))`:                                                  {twoParsers, []string{"v1.54.0 step=range", "v1.54.0 step<range", "v1.54.0 step>range", "v1.49.0 step=range", "v1.49.0 step<range", "v1.49.0 step>range"}},
+		`sum without () (count_over_time({job="mix"} | json | logfmt | drop __error__, __error_details__ [1m]))`: {twoParsers, []string{"v1.56.0 step=range", "v1.56.0 step<range", "v1.56.0 step>range", "v1.49.0 step=range", "v1.49.0 step<range", "v1.49.0 step>range"}},
+		`count_over_time({job="mix"} | json | logfmt | drop __error__, __error_details__ [1m])`:                  {twoParsers, []string{"v1.56.0 step=range", "v1.56.0 step<range", "v1.56.0 step>range", "v1.49.0 step=range", "v1.49.0 step<range", "v1.49.0 step>range"}},
+		`count(count_over_time({job="mix"} | json | logfmt | drop __error__, __error_details__ [1m]))`:           {twoParsers, []string{"v1.56.0 step=range", "v1.56.0 step<range", "v1.56.0 step>range", "v1.49.0 step=range", "v1.49.0 step<range", "v1.49.0 step>range"}},
+		`max(count_over_time({job="mix"} | logfmt [1m]))`:                                                        {twoParsers, []string{"v1.56.0 step=range", "v1.56.0 step<range", "v1.56.0 step>range", "v1.49.0 step=range", "v1.49.0 step<range", "v1.49.0 step>range"}},
+		`sum(rate({job="mix"} | json | logfmt | keep a [1m]))`:                                                   {twoParsers, []string{"v1.56.0 step=range", "v1.56.0 step<range", "v1.56.0 step>range", "v1.49.0 step=range", "v1.49.0 step<range", "v1.49.0 step>range"}},
+		`sum(bytes_over_time({job="mix"} | json | logfmt [1m]))`:                                                 {twoParsers, []string{"v1.56.0 step=range", "v1.56.0 step<range", "v1.56.0 step>range", "v1.49.0 step=range", "v1.49.0 step<range", "v1.49.0 step>range"}},
+		`sum without () (count_over_time({job="lf"} | json | logfmt | drop __error__, __error_details__ [1m]))`:  {twoParsers, []string{"v1.56.0 step=range", "v1.56.0 step<range", "v1.56.0 step>range", "v1.49.0 step=range", "v1.49.0 step<range", "v1.49.0 step>range"}},
+		`count_over_time({job="lf"} | json | logfmt | drop __error__, __error_details__ [1m])`:                   {twoParsers, []string{"v1.56.0 step=range", "v1.56.0 step<range", "v1.56.0 step>range", "v1.49.0 step=range", "v1.49.0 step<range", "v1.49.0 step>range"}},
+		`count(count_over_time({job="lf"} | json | logfmt | drop __error__, __error_details__ [1m]))`:            {twoParsers, []string{"v1.56.0 step=range", "v1.56.0 step<range", "v1.56.0 step>range", "v1.49.0 step=range", "v1.49.0 step<range", "v1.49.0 step>range"}},
+		`max(count_over_time({job="lf"} | logfmt [1m]))`:                                                         {twoParsers, []string{"v1.56.0 step=range", "v1.56.0 step<range", "v1.56.0 step>range", "v1.49.0 step=range", "v1.49.0 step<range", "v1.49.0 step>range"}},
+		`sum(rate({job="lf"} | json | logfmt | keep a [1m]))`:                                                    {twoParsers, []string{"v1.56.0 step=range", "v1.56.0 step<range", "v1.56.0 step>range", "v1.49.0 step=range", "v1.49.0 step<range", "v1.49.0 step>range"}},
+		`sum(bytes_over_time({job="lf"} | json | logfmt [1m]))`:                                                  {twoParsers, []string{"v1.56.0 step=range", "v1.56.0 step<range", "v1.56.0 step>range", "v1.49.0 step=range", "v1.49.0 step<range", "v1.49.0 step>range"}},
 	}
 }()
 

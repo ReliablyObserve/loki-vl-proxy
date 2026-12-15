@@ -563,6 +563,9 @@ const (
 	vlBodyMaxQueryLen     = "the `query` arg length cannot exceed -search.maxQueryLen=16384 bytes; the current query length is 17000 bytes; query=xxxx"
 	vlBodyMaxTimeRange    = "too big time range selected: [2026-09-01T00:00:00Z, 2026-09-15T00:00:00Z]; it cannot exceed -search.maxQueryTimeRange=1d; see https://docs.victoriametrics.com/victorialogs/querying/#resource-usage-limits"
 	vlBodyMetadataFailure = "cannot obtain field names with filter=\"\": cannot read index: unexpected EOF"
+	// From VictoriaLogs v1.55.0 the running queries share one memory budget (lib/logstorage/memory_limiter.go).
+	vlBodySharedMemory        = `{"status":"error","errorType":"422","error":"cannot execute query [app:=\"billing\" | stats by (trace_id) count(*) as c]: cannot calculate [stats by (trace_id) count(*) as c]: not enough memory: the running queries may use up to 1024MB together; possible solutions: retry the query later"}`
+	vlBodySharedContextMemory = "cannot execute query [app:=\"billing\" | stream_context before 10]: cannot fetch the surrounding logs for 500 matching logs: not enough memory: the running queries may use up to 1024MB together"
 	// A parse error whose echoed query quotes a limit marker is still a parse error.
 	vlBodyParseEchoingLimit = "cannot parse `query` arg: unexpected token after [app:=\"x\"]: \")\"; expecting '|' or ')'; query=app:=\"since it requires more than\")"
 	vlBodyUnsupportedPath   = `unsupported path requested: "/select/logsql/stream_field_names"`
@@ -589,6 +592,7 @@ const (
 	vlBodyUnknown = "error from storage node: unexpected response"
 )
 
+// conformance: vl-shared-query-memory-budget
 func TestClassifyVLError_RealVictoriaLogsTexts(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -607,6 +611,8 @@ func TestClassifyVLError_RealVictoriaLogsTexts(t *testing.T) {
 		{"stats_memory_limit", http.StatusUnprocessableEntity, vlBodyStatsMemory, vlErrorResourceLimit},
 		{"stream_context_memory", http.StatusBadRequest, vlBodyContextMemory, vlErrorResourceLimit},
 		{"rows_memory", http.StatusBadRequest, vlBodyRowsMemory, vlErrorResourceLimit},
+		{"shared_memory_v155", http.StatusUnprocessableEntity, vlBodySharedMemory, vlErrorResourceLimit},
+		{"shared_context_memory_v155", http.StatusBadRequest, vlBodySharedContextMemory, vlErrorResourceLimit},
 		{"max_query_len", http.StatusBadRequest, vlBodyMaxQueryLen, vlErrorResourceLimit},
 		{"max_time_range", http.StatusBadRequest, vlBodyMaxTimeRange, vlErrorResourceLimit},
 		{"metadata_execution_failure", http.StatusBadRequest, vlBodyMetadataFailure, vlErrorResourceLimit},

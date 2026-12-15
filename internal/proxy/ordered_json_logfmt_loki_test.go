@@ -258,7 +258,7 @@ func orderedLogfmtEscapeSet(s0 time.Time) (oraclerun.EngineDataSet, oraclerun.Se
 
 // TestOrderedLogfmtEscapedQuoteMatchesLoki: the issue's shapes over lines with an escaped quote answer what Loki
 // answers (recorded with the engine oracle), through the full HTTP route over the fake VictoriaLogs every run and over
-// VictoriaLogs v1.49.0 and v1.54.0 themselves (test/oracle/vl serve) with LVP_RUN_ORACLES=1.
+// VictoriaLogs v1.49.0 and v1.56.0 themselves (test/oracle/vl serve) with LVP_RUN_ORACLES=1.
 //
 // conformance: semantics/ordered-logfmt-escaped-quote
 func TestOrderedLogfmtEscapedQuoteMatchesLoki(t *testing.T) {
@@ -281,7 +281,7 @@ func TestOrderedLogfmtEscapedQuoteMatchesLoki(t *testing.T) {
 	if os.Getenv("LVP_RUN_ORACLES") != "1" {
 		return
 	}
-	for _, version := range []struct{ name, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.54.0", ""}} {
+	for _, version := range []struct{ name, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.56.0", ""}} {
 		t.Run(version.name, func(t *testing.T) {
 			backend, err := oraclerun.StartVLServe(filepath.Join("..", "..", "test", "oracle", "vl"), version.modfile, []oraclerun.ServeDataSet{store})
 			if err != nil {

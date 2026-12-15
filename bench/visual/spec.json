@@ -2822,6 +2822,25 @@
     "parser-logfmt",
     "loki_api_v1_query_range"
    ]
+  },
+  {
+   "id": "explore-unwrap-root-sum-series",
+   "kind": "explore",
+   "query": "sum_over_time({app=\"visual-bare-json-metric\"} | json | unwrap duration_ms [5m])",
+   "ranges": [
+    "1h"
+   ],
+   "ci_ranges": [
+    "1h"
+   ],
+   "covers": [
+    "semantics/unwrap-bare-root-sum-series",
+    "parsed-label-series-identity",
+    "loki_api_v1_query_range"
+   ],
+   "fixes": [
+    "semantics/unwrap-bare-root-sum-series"
+   ]
   }
  ],
  "loki_capture_max_s": 86400,

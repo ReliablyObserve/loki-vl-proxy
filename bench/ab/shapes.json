@@ -12,10 +12,13 @@
    21600,
    10
   ],
+  "12h": [43200, 30],
+  "18h": [64800, 30],
   "24h": [
    86400,
    60
   ],
+  "48h": [172800, 120],
   "7d": [
    604800,
    600
@@ -34,6 +37,77 @@
   ]
  },
  "sets": {
+  "unwrap-root-sum-series": {
+   "description": "Bare sum_over_time parsed-series identity (#2085). RS1 keeps the exact reported full-parser query, including Loki series-limit errors on high-cardinality generated windows. RS2-RS7 bound the parsed dimensions with extraction lists and are positive controls for root answers, post-parser filters, scalar operands, ranking and relabeling; these controls use the raw route where extraction lists require it and do not claim bucket-merge performance. Run with control. Dedicated full-parser small-fixture matrix/fleet cases retain strict positive bucket-merge coverage.",
+   "ranges": [
+    "1h",
+    "6h",
+    "12h",
+    "18h",
+    "24h",
+    "48h"
+   ],
+   "shapes": [
+    {
+     "name": "RS1 original full-parser reproducer",
+     "query": "sum_over_time({app=\"api-gateway\",env=\"production\"} | json | unwrap duration_ms [5m])",
+     "covers": [
+      "semantics/unwrap-bare-root-sum-series",
+      "loki_api_v1_query_range"
+     ]
+    },
+    {
+     "name": "RS2 json extraction-list positive control",
+     "query": "sum_over_time({app=\"api-gateway\",env=\"production\"} | json method=\"method\",status=\"status\",duration_ms=\"duration_ms\" | unwrap duration_ms [5m])",
+     "covers": [
+      "semantics/unwrap-bare-root-sum-series",
+      "loki_api_v1_query_range"
+     ]
+    },
+    {
+     "name": "RS3 logfmt extraction-list positive control",
+     "query": "sum_over_time({app=\"payment-service\"} | logfmt currency,provider,amount | unwrap amount [5m])",
+     "covers": [
+      "semantics/unwrap-bare-root-sum-series",
+      "loki_api_v1_query_range"
+     ]
+    },
+    {
+     "name": "RS4 json parsed-filter positive control",
+     "query": "sum_over_time({app=\"api-gateway\",env=\"production\"} | json method=\"method\",status=\"status\",duration_ms=\"duration_ms\" | status=\"500\" | unwrap duration_ms [5m])",
+     "covers": [
+      "semantics/unwrap-bare-root-sum-series",
+      "loki_api_v1_query_range"
+     ]
+    },
+    {
+     "name": "RS5 json scalar operand positive control",
+     "query": "sum_over_time({app=\"api-gateway\",env=\"production\"} | json method=\"method\",status=\"status\",duration_ms=\"duration_ms\" | unwrap duration_ms [5m]) * 2",
+     "covers": [
+      "semantics/unwrap-bare-root-sum-series",
+      "loki_api_v1_query_range"
+     ]
+    },
+    {
+     "name": "RS6 json topk instant control",
+     "query": "topk(2, sum_over_time({app=\"api-gateway\",env=\"production\"} | json method=\"method\",status=\"status\",duration_ms=\"duration_ms\" | unwrap duration_ms [5m]))",
+     "covers": [
+      "semantics/unwrap-bare-root-sum-series",
+      "loki_api_v1_query"
+     ],
+     "instant": true
+    },
+    {
+     "name": "RS7 json label_replace instant control",
+     "query": "label_replace(sum_over_time({app=\"api-gateway\",env=\"production\"} | json method=\"method\",status=\"status\",duration_ms=\"duration_ms\" | unwrap duration_ms [5m]), \"method_copy\", \"$1\", \"method\", \"(.*)\")",
+     "covers": [
+      "semantics/unwrap-bare-root-sum-series",
+      "loki_api_v1_query"
+     ],
+     "instant": true
+    }
+   ]
+  },
   "numeric-filter-guard": {
    "description": "Numeric, duration and size label filters after one json or logfmt parser (PR for semantics/label-filter-numeric-error-label): the guarded exact form flags in the query's own read the rows VictoriaLogs may read otherwise than Loki and marks the values Loki fails to convert. NG1-NG4 and NG6 read clean numbers (no error: the cost of the guard on the read), NG5 is a duration filter on integer statuses, which Loki fails to convert on every line (Loki's 400 for the metric, before: 200 with no line). Run with the control set.",
    "ranges": [

@@ -30,29 +30,36 @@ import (
 // the hour a day before them, where the VictoriaLogs rows also store a trace_id field, which the merge's probes refuse
 // (a field listing reads block headers: the refused hour is a day partition of its own).
 //
-// conformance: semantics/unwrap-bare-root-series-bucket-merge, peer-cache-fleet-recovery
+// conformance: semantics/unwrap-bare-root-series-bucket-merge, semantics/unwrap-bare-root-sum-series, peer-cache-fleet-recovery
 func TestFleet_BareRootVerdictsReachPeers(t *testing.T) {
 	// The replication factor names the subtest, so each PASS line says which fleet it proved.
 	rf := fleetReplicationFactor(t)
-	t.Run(fmt.Sprintf("rf=%d", rf), func(t *testing.T) { bareRootVerdictsReachPeers(t, rf) })
+	t.Run(fmt.Sprintf("rf=%d", rf), func(t *testing.T) {
+		for _, function := range []string{"avg_over_time", "sum_over_time"} {
+			t.Run(function, func(t *testing.T) { bareRootVerdictsReachPeers(t, rf, function) })
+		}
+	})
 }
 
-func bareRootVerdictsReachPeers(t *testing.T, rf int) {
+func bareRootVerdictsReachPeers(t *testing.T, rf int, function string) {
 	app := fmt.Sprintf("root-verdict-%d", time.Now().UnixNano())
 	s0 := time.Now().UTC().Truncate(time.Hour).Add(-9 * time.Hour)
 	ingestRootVerdictFixture(t, app, s0)
-	query := `avg_over_time({app="` + app + `",kind="few"} | json | unwrap latency [5m])`
+	query := function + `({app="` + app + `",kind="few"} | json | unwrap latency [5m])`
 	// A window starts 30s past a 5-minute mark: moved by up to 4 minutes it keeps its verdict key (the window rounded to
 	// 5 minutes); the pass key is the selector and the rounded span (1h).
 	window := func(at time.Duration) (time.Time, time.Time) {
 		from := s0.Add(at + 30*time.Second)
 		return from, from.Add(time.Hour)
 	}
-	ask := func(idx int, from, to time.Time) []byte {
-		t.Helper()
+	path := func(from, to time.Time) string {
 		params := url.Values{"query": {query}, "start": {strconv.FormatInt(from.UnixNano(), 10)},
 			"end": {strconv.FormatInt(to.UnixNano(), 10)}, "step": {"60"}}
-		return fleetGet(t, proxyAddrs[idx], "/loki/api/v1/query_range?"+params.Encode())
+		return "/loki/api/v1/query_range?" + params.Encode()
+	}
+	ask := func(idx int, from, to time.Time) []byte {
+		t.Helper()
+		return fleetGet(t, proxyAddrs[idx], path(from, to))
 	}
 	op := func(idx int, operation, outcome string) float64 {
 		return scrapeMetrics(t, proxyAddrs[idx]).sum("loki_vl_proxy_internal_operation_total", map[string]string{"operation": operation, "outcome": outcome})
@@ -75,13 +82,25 @@ func bareRootVerdictsReachPeers(t *testing.T, rf int) {
 	}
 	refusalPushes := waitSettled(t, proxyAddrs[0]).minus(before).wtPushes
 	passFrom, passTo := window(0)
+	// Count the complete input independently, then keep Loki's first answer. A mismatch
+	// with the sum's labels or values must fail rather than retrying the answer to parity.
+	waitLokiSourceCount(t, fmt.Sprintf(`{app=%q,kind="few"}`, app), "26h1m", s0.Add(2*time.Hour+time.Minute), 1080)
+	lokiPass := fleetGet(t, fleetLokiURL, path(passFrom, passTo))
 	servedBefore := served(0)
 	before = waitSettled(t, proxyAddrs[0])
 	passA := ask(0, passFrom, passTo)
 	if served(0) <= servedBefore {
 		t.Fatal("replica a: the merge did not serve the window of the selector's pass")
 	}
+	requireSameMatrix(t, "replica a's first answer against Loki", passA, lokiPass)
 	settleFleet(t, fleetReplicas())
+	if function == "sum_over_time" {
+		request := proofRequest{layer: "query_range_window", name: "root_sum_series", path: path(passFrom, passTo)}
+		want := answers{request.path: canonicalJSON(t, "root sum first answer", passA)}
+		if d := requireRepliesRead(t, []proofRequest{request}, want, "root sum exact peer answer", 1, 2); d.fleetVLSelect != 0 {
+			t.Fatalf("root sum exact peer answer read VictoriaLogs: %.0f selects (%s)", d.fleetVLSelect, d)
+		}
+	}
 	t.Logf("replica a's write-through pushes: %v for the refused window (its verdict and the raw read's entries), %v for the served window (its pass and the stats read's entries)",
 		refusalPushes, readCounters(t, proxyAddrs[0]).minus(before).wtPushes)
 
@@ -155,18 +174,7 @@ func bareRootVerdictsReachPeers(t *testing.T, rf int) {
 		t.Fatalf("replica a answered after every cache was lost without probing: routes %v", d.vlRoutes)
 	}
 	requireSameMatrix(t, "rebuilt against the first answer", rebuilt, passA)
-	params := url.Values{"query": {query}, "start": {strconv.FormatInt(passFrom.UnixNano(), 10)},
-		"end": {strconv.FormatInt(passTo.UnixNano(), 10)}, "step": {"60"}}
-	deadline := time.Now().Add(4 * time.Minute)
-	for {
-		loki := fleetGet(t, fleetLokiURL, "/loki/api/v1/query_range?"+params.Encode())
-		if err := sameMatrix(rebuilt, loki); err == nil {
-			break
-		} else if time.Now().After(deadline) {
-			t.Fatalf("rebuilt answer against Loki's: %v", err)
-		}
-		time.Sleep(2 * time.Second)
-	}
+	requireSameMatrix(t, "rebuilt answer against the first Loki answer", rebuilt, lokiPass)
 
 	// 6. A refusal on b forgets the pass: a notes the pass again, b reads the refusal window ahead and is refused,
 	// and c, cold, does not read ahead for the next window of the selector.

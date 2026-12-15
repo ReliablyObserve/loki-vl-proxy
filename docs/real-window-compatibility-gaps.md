@@ -18,15 +18,15 @@ mdx:
 
 <!-- verified-numbers:start -->
 
-Verified 2026-12-12 on `6dd1247860b6` (Loki 3.7.10, VictoriaLogs v1.49.0 and v1.54.0), 61 check(s) red; see the [daily summary](https://github.com/ReliablyObserve/loki-vl-proxy/blob/main/conformance/registry/generated/verification/summary.json).
+Verified 2026-12-13 on `b1b18cc9e96d` (Loki 3.7.10, VictoriaLogs v1.49.0 and v1.54.0), 63 check(s) red; see the [daily summary](https://github.com/ReliablyObserve/loki-vl-proxy/blob/main/conformance/registry/generated/verification/summary.json).
 
-- Registry: 216 open, 249 fixed, 19 documented, 9 owner-kept, 6 upstream; open by impact: 118 explore-visible, 18 drilldown-visible, 2 grafana-datasource, 26 api-only, 52 edge.
-- Registry cases sent to Loki and the proxy, per VictoriaLogs version: v1.49.0: 205 match, 97 differ on equal data, 48 not comparable on that day's data, 172 blocked; v1.54.0: 205 match, 99 differ on equal data, 48 not comparable on that day's data, 170 blocked.
+- Registry: 221 open, 256 fixed, 19 documented, 9 owner-kept, 6 upstream; open by impact: 120 explore-visible, 18 drilldown-visible, 2 grafana-datasource, 26 api-only, 55 edge.
+- Registry cases sent to Loki and the proxy, per VictoriaLogs version: v1.49.0: 210 match, 97 differ on equal data, 48 not comparable on that day's data, 180 blocked; v1.54.0: 212 match, 96 differ on equal data, 48 not comparable on that day's data, 179 blocked.
 - Errors: 242 of 248 recorded Loki answers match, 6 known differences, 0 known leaks; 0 of 0 rows answered as recorded by the live Loki.
-- Grammar sweep of 25824 queries, re-verified live by `query-corpus.yaml` on 2026-12-12 (success): 383 VictoriaLogs rejects the translator text, 32 accepted, translation fails, 24 error text differs, 23 proxy accepts, Loki rejects, 17 tree fact differs: binary operation, 12 error text differs, rejected at translation, 10 proxy rejects, Loki accepts, 4 tree fact differs: offsets, 4 tree fact differs: outermost operation, 3 tree fact differs: has a log pipeline.
+- Grammar sweep of 25824 queries, re-verified live by `query-corpus.yaml` on 2026-12-13 (failure): 383 VictoriaLogs rejects the translator text, 32 accepted, translation fails, 24 error text differs, 23 proxy accepts, Loki rejects, 17 tree fact differs: binary operation, 12 error text differs, rejected at translation, 10 proxy rejects, Loki accepts, 4 tree fact differs: offsets, 4 tree fact differs: outermost operation, 3 tree fact differs: has a log pipeline.
 - Performance, weekly full run verified 2026-12-07 (Loki 3.7.10): 632 comparable shape x range pairs, 391 faster, 217 on par, 24 slower; 7 rows above 2x Loki.
-- Performance, daily smoke verified 2026-12-12: 293 rows, 4 above 2x Loki, 6 weekly ratchet rows lost.
-- Cache reuse, verified 2026-12-12: registry cases on v1.49.0: 289 repeats served from the cache, 1 not (2 VictoriaLogs calls on the repeats); registry cases on v1.54.0: 289 repeats served from the cache, 1 not (2 VictoriaLogs calls on the repeats); perf smoke: 22 of 293 rows repeat without calling VictoriaLogs.
+- Performance, daily smoke verified 2026-12-13: 301 rows, 7 above 2x Loki, 6 weekly ratchet rows lost.
+- Cache reuse, verified 2026-12-13: registry cases on v1.49.0: 293 repeats served from the cache, 1 not (2 VictoriaLogs calls on the repeats); registry cases on v1.54.0: 293 repeats served from the cache, 1 not (2 VictoriaLogs calls on the repeats); perf smoke: 23 of 301 rows repeat without calling VictoriaLogs.
 
 <!-- verified-numbers:end -->
 
@@ -189,7 +189,7 @@ The exhaustive helper sent millisecond integers to Loki, which interprets intege
 
 A fresh Compose project with Loki 3.7.7, VictoriaLogs 1.50.0 and a pre-release build of these corrections, without the UI generator, produced **283/284 query checks** and **64/70 error checks**. The query failure was implicit many-to-one matching. The six error failures were four invalid IP cases and a duplicated parser-error case.
 
-The default `test/e2e-compat/docker-compose.yml` pins Loki 3.7.9 and VictoriaLogs v1.54.0, the same Loki release as the `docker-compose.review.yml` override; `LOKI_IMAGE` selects another Loki release.
+The default `test/e2e-compat/docker-compose.yml` pins Loki 3.7.9 and VictoriaLogs v1.56.0, the same Loki release as the `docker-compose.review.yml` override; `LOKI_IMAGE` selects another Loki release.
 
 The earlier 255/284 query result came from a long-running UI generator stack with repeated ingestion. Its reference timeouts and empty-result findings were not isolated reproductions. A later deterministic test reproduced the regexp capture/filter failure after the stored-field inventory was warmed: a query-created `http_method` capture was incorrectly rewritten to a stored `http.method` field. Query-local capture names now remain independent of that inventory.
 

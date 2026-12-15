@@ -2764,6 +2764,7 @@
       "internal/querycorpus/min_max_digits_loki_diff_test.go"
     ],
     "semantics/min-max-over-time-loki-digits-stats-route": [
+      "internal/proxy/unwrap_samples_test.go",
       "internal/querycorpus/min_max_digits_loki_diff_test.go"
     ],
     "semantics/nested-aggregation-outer-by-native-routes": [
@@ -4160,7 +4161,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 903,
+  "registry_items": 904,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -7331,6 +7332,7 @@
     "internal/proxy/unwrap_samples_test.go": [
       "loki_api_v1_query",
       "loki_api_v1_query_range",
+      "semantics/min-max-over-time-loki-digits-stats-route",
       "semantics/unwrap-duration-seconds"
     ],
     "internal/proxy/unwrap_ungrouped_sum_differential_test.go": [
@@ -9510,6 +9512,7 @@
     "semantics/metric-bare-drop-keeps-stream-label",
     "semantics/metric-copied-level-read-as-label",
     "semantics/metric-line-format-level-extracted",
+    "semantics/min-max-over-time-loki-digits-vector-forms",
     "semantics/mixed-parser-log-level-collision",
     "semantics/nested-aggregation-query-length",
     "semantics/offset-binary-route-outside-plan",

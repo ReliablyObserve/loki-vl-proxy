@@ -97,7 +97,7 @@ var jsonNumberInstantKnown = func() map[string]unpackSumOpen {
 	kinds := []string{"instant", "step=range", "step<range", "step>range"}
 	runs := func(kinds []string, states ...string) []string {
 		var out []string
-		for _, v := range []string{"v1.54.0", "v1.49.0"} {
+		for _, v := range []string{"v1.56.0", "v1.49.0"} {
 			for _, s := range states {
 				for _, k := range kinds {
 					out = append(out, v+" "+s+" "+k)
@@ -162,7 +162,7 @@ var extractedValue = regexp.MustCompile(`"\w+_extracted":"[^"]+"`)
 
 // TestJSONNumberFilterInstantMatchesLoki replays the recorded answers through the handlers: a sum of a count, a rate
 // or bytes over a number comparison after `| json` or `| logfmt` answers Loki's series and values on instant and range
-// requests, on VictoriaLogs v1.49 and v1.54, under the wrappers an instant sum is read under, before and after the
+// requests, on VictoriaLogs v1.49 and v1.56, under the wrappers an instant sum is read under, before and after the
 // proxy has listed the tenant's stream label names, where the parsed key is empty or holds another value over a stream
 // label of its name too.
 // No answer carries a value in a <key>_extracted label that Loki does not write. The runs that differ are held in

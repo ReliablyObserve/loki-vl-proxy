@@ -115,7 +115,7 @@ func TestLogfmtRiskPatternsMatchTheNegatedClassSpelling(t *testing.T) {
 	}
 }
 
-// VictoriaLogs itself (test/oracle/vl store, v1.49.0 and v1.54.0) accepts every probe pattern written with
+// VictoriaLogs itself (test/oracle/vl store, v1.49.0 and v1.56.0) accepts every probe pattern written with
 // vlNotInRun and selects with it the same lines as with the [^set] spelling, over the risky-line grid.
 //
 // conformance: quality/probe-regexp-parse-cost, quality/logfmt-parse-risk-candidates
@@ -140,7 +140,7 @@ func TestLogfmtRiskPatternsVictoriaLogsSelectTheSameLines(t *testing.T) {
 			}
 		}
 	}
-	for _, v := range []struct{ version, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.54.0", ""}} {
+	for _, v := range []struct{ version, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.56.0", ""}} {
 		got, err := oraclerun.VLStore(filepath.Join("..", "..", "test", "oracle", "vl"), v.modfile, rows, queries)
 		if err != nil {
 			t.Fatal(err)

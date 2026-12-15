@@ -1054,8 +1054,11 @@
     "semantics/min-max-over-time-loki-digits | gap:fixed",
     "semantics/min-max-over-time-loki-digits | query",
     "semantics/min-max-over-time-loki-digits-stats-route | compare:observed",
-    "semantics/min-max-over-time-loki-digits-stats-route | gap:open",
+    "semantics/min-max-over-time-loki-digits-stats-route | gap:fixed",
     "semantics/min-max-over-time-loki-digits-stats-route | query",
+    "semantics/min-max-over-time-loki-digits-vector-forms | compare:observed",
+    "semantics/min-max-over-time-loki-digits-vector-forms | gap:open",
+    "semantics/min-max-over-time-loki-digits-vector-forms | query",
     "semantics/mixed-parser-log-level-collision | compare:observed",
     "semantics/mixed-parser-log-level-collision | gap:open",
     "semantics/mixed-parser-log-level-collision | query",
@@ -3564,6 +3567,7 @@
     "internal/proxy/unwrap_recorded_loki_test.go | semantics/unwrap-sample-validity",
     "internal/proxy/unwrap_samples_test.go | loki_api_v1_query",
     "internal/proxy/unwrap_samples_test.go | loki_api_v1_query_range",
+    "internal/proxy/unwrap_samples_test.go | semantics/min-max-over-time-loki-digits-stats-route",
     "internal/proxy/unwrap_samples_test.go | semantics/unwrap-duration-seconds",
     "internal/proxy/unwrap_ungrouped_sum_differential_test.go | metric-series-identity",
     "internal/proxy/unwrap_ungrouped_sum_differential_test.go | semantics/unwrap-range-last-point",
@@ -4731,7 +4735,7 @@
       "any": 61,
       "api": 133,
       "drilldown": 82,
-      "explore": 340,
+      "explore": 341,
       "grafana-datasource": 4,
       "operator": 18
     },
@@ -4757,7 +4761,7 @@
     },
     "shape_covers_distinct": 153,
     "shapes_path_only": 10,
-    "unwired_items": 168,
+    "unwired_items": 169,
     "wired_items": 621
   },
   "gates": [

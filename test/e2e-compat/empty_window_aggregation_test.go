@@ -140,8 +140,30 @@ func waitForEmptyWindowFixture(t *testing.T, app, selector string, fixtureEnd ti
 // later, on a timer armed by the first rows that reached it), so a fixture that
 // spans a UTC midnight can be visible on one side of midnight but not the other
 // for a moment; comparing before this wait returns yields false parity diffs.
-func waitForFixtureOnBothBackends(t *testing.T, vlFilter, selector string, rangeStart, rangeEnd time.Time, lines int) {
+func waitForFixtureOnBothBackends(t *testing.T, vlFilter, selector string, rangeStart, rangeEnd time.Time, lines int, tenant ...string) {
 	t.Helper()
+	org := ""
+	if len(tenant) > 0 {
+		org = tenant[0]
+	}
+	waitForFixtureVisible(t, vlFilter, selector, rangeStart, rangeEnd, lines, org, false)
+}
+
+// Stats visibility alone does not establish that the raw query path can read a freshly ingested fixture.
+// Require the unfiltered input rows before a test whose semantics depend on that path, without polling its answer.
+func waitForFixtureRawRowsOnBothBackends(t *testing.T, vlFilter, selector string, rangeStart, rangeEnd time.Time, lines int, tenant string) {
+	t.Helper()
+	waitForFixtureVisible(t, vlFilter, selector, rangeStart, rangeEnd, lines, tenant, true)
+}
+
+func waitForFixtureVisible(t *testing.T, vlFilter, selector string, rangeStart, rangeEnd time.Time, lines int, tenant string, rawRows bool) {
+	t.Helper()
+	lokiHeaders := map[string]string{"X-Scope-OrgID": "0"}
+	vlHeaders := lokiHeaders
+	if tenant != "" {
+		lokiHeaders = tenantRequestHeaders(tenant)
+		vlHeaders = victoriaLogsTenantHeaders(tenant)
+	}
 	want := strconv.Itoa(lines)
 	lokiParams := url.Values{
 		"query": {fmt.Sprintf("sum(count_over_time(%s[%ds]))", selector, int64(rangeEnd.Sub(rangeStart)/time.Second))},
@@ -153,15 +175,37 @@ func waitForFixtureOnBothBackends(t *testing.T, vlFilter, selector string, range
 		"start": {rangeStart.Add(time.Nanosecond).UTC().Format(time.RFC3339Nano)},
 		"end":   {rangeEnd.Add(time.Nanosecond).UTC().Format(time.RFC3339Nano)},
 	}
+	rowParams := url.Values{
+		"query": {vlFilter}, "limit": {strconv.Itoa(lines + 1)},
+		"start": vlParams["start"], "end": vlParams["end"],
+	}
 	deadline := time.Now().Add(3 * time.Minute)
 	for {
-		loki := emptyWindowInstantRaw(t, lokiURL+"/loki/api/v1/query?"+lokiParams.Encode())
-		vl := emptyWindowInstantRaw(t, vlURL+"/select/logsql/stats_query?"+vlParams.Encode())
-		if loki == want && vl == want {
+		loki := emptyWindowInstantRaw(t, lokiURL+"/loki/api/v1/query?"+lokiParams.Encode(), lokiHeaders)
+		vl := emptyWindowInstantRaw(t, vlURL+"/select/logsql/stats_query?"+vlParams.Encode(), vlHeaders)
+		visibleRows := lines
+		if rawRows {
+			visibleRows = 0
+			status, body := hardeningRequest(t, http.MethodGet, vlURL+"/select/logsql/query?"+rowParams.Encode(), "", vlHeaders)
+			if status != http.StatusOK {
+				visibleRows = -1
+			} else {
+				for _, line := range strings.Split(strings.TrimSpace(string(body)), "\n") {
+					var row map[string]string
+					if json.Unmarshal([]byte(line), &row) != nil || row["_time"] == "" {
+						continue
+					}
+					if _, present := row["_msg"]; present {
+						visibleRows++
+					}
+				}
+			}
+		}
+		if loki == want && vl == want && visibleRows == lines {
 			return
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("fixture not visible on both backends: loki=%q vl=%q want %s", loki, vl, want)
+			t.Fatalf("fixture not visible on both backends: loki=%q vl=%q rawRows=%d want %s", loki, vl, visibleRows, want)
 		}
 		select {
 		case <-t.Context().Done():
@@ -171,9 +215,13 @@ func waitForFixtureOnBothBackends(t *testing.T, vlFilter, selector string, range
 	}
 }
 
-func emptyWindowInstantRaw(t *testing.T, target string) string {
+func emptyWindowInstantRaw(t *testing.T, target string, requestHeaders ...map[string]string) string {
 	t.Helper()
-	status, body := hardeningRequest(t, http.MethodGet, target, "", map[string]string{"X-Scope-OrgID": "0"})
+	headers := map[string]string{"X-Scope-OrgID": "0"}
+	if len(requestHeaders) > 0 {
+		headers = requestHeaders[0]
+	}
+	status, body := hardeningRequest(t, http.MethodGet, target, "", headers)
 	var response emptyWindowVectorResponse
 	if status != http.StatusOK || json.Unmarshal(body, &response) != nil || len(response.Warnings) != 0 || len(response.Data.Result) != 1 || len(response.Data.Result[0].Value) != 2 {
 		return ""

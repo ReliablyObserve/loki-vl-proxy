@@ -16,7 +16,7 @@ import (
 
 // The Loki differential of sums grouped by stream labels over json and logfmt parsers
 // (semantics/stream-grouped-sum-skips-parsers): real Loki (the engine oracle) and real VictoriaLogs (the serve
-// oracle, v1.54.0 and v1.49.0) over the same data, through the proxy's real query and query_range handlers.
+// oracle, v1.56.0 and v1.49.0) over the same data, through the proxy's real query and query_range handlers.
 
 const streamGroupedAnswersPath = "testdata/stream-grouped-parsers-loki-diff.jsonl.gz"
 
@@ -186,8 +186,8 @@ func streamGroupedQueries() []string {
 // whose answer is main's. A listed run that matches fails too, so the list only shrinks.
 var streamGroupedKnown = func() map[string]unpackSumOpen {
 	const twoParsers = "semantics/two-parsers-keep-one"
-	ranged := []string{"v1.54.0 step=range", "v1.54.0 step<range", "v1.54.0 step>range", "v1.49.0 step=range", "v1.49.0 step<range", "v1.49.0 step>range"}
-	instant := []string{"v1.54.0 instant", "v1.49.0 instant"}
+	ranged := []string{"v1.56.0 step=range", "v1.56.0 step<range", "v1.56.0 step>range", "v1.49.0 step=range", "v1.49.0 step<range", "v1.49.0 step>range"}
+	instant := []string{"v1.56.0 instant", "v1.49.0 instant"}
 	all := append(append([]string(nil), instant...), ranged...)
 	return map[string]unpackSumOpen{
 		// Lines without the label: Loki keeps an empty label in an instant vector and counts them where the

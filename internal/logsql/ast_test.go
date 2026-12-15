@@ -6,6 +6,7 @@ import (
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
 )
 
+// conformance: architecture-syntax-package-layering
 func TestFilterNodeString(t *testing.T) {
 	tests := []struct {
 		name string
@@ -66,6 +67,10 @@ func TestFilterNodeString(t *testing.T) {
 			"error OR warn",
 		},
 		{"not_word", logsql.NotExpr{Expr: logsql.Word{Value: "debug"}}, "NOT debug"},
+		{"no_match", logsql.NotExpr{Expr: logsql.Wildcard{}}, "NOT *"},
+		{"not_no_match", logsql.NotExpr{Expr: logsql.NotExpr{Expr: logsql.Wildcard{}}}, "NOT NOT *"},
+		{"and_no_match", logsql.AndExpr{Left: logsql.Word{Value: "error"}, Right: logsql.NotExpr{Expr: logsql.Wildcard{}}}, "error AND NOT *"},
+		{"or_no_match", logsql.OrExpr{Left: logsql.NotExpr{Expr: logsql.Wildcard{}}, Right: logsql.Word{Value: "error"}}, "NOT * OR error"},
 		{
 			"not_or",
 			logsql.NotExpr{Expr: logsql.OrExpr{Left: logsql.Word{Value: "a"}, Right: logsql.Word{Value: "b"}}},

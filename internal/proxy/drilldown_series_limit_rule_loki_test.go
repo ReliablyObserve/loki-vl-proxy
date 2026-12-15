@@ -55,7 +55,7 @@ func (r drilldownSeriesLimitRotation) rows() []vlemu.Row {
 // Loki stops a Drilldown range evaluation where the series met so far pass the limit, not where one step's vector
 // does (Loki 3.7.10's engine, recorded over pods that come and go: one at a time it stops at minute 30 although no
 // step holds more than two series). The proxy, in the default Loki mode, answers each request as Loki does: the same
-// warning, series, last step and points, on VictoriaLogs v1.49.0 and v1.54.0.
+// warning, series, last step and points, on VictoriaLogs v1.49.0 and v1.56.0.
 //
 // conformance: limits/drilldown-series-limit-range-cut-at-trip-step, limits/drilldown-partial-with-warning
 // conformance: loki_api_v1_query_range, loki_api_v1_query
@@ -74,7 +74,7 @@ func TestDrilldownSeriesLimitRuleMatchesLoki(t *testing.T) {
 	// What the recording shows, pinned so a Loki that changes it fails here: the last step of each range answer
 	// (seconds into the hour) is where the series met so far first pass the limit.
 	wantLast := map[string]int64{"one-at-a-time": 1800, "two-at-a-time": 1500, "late-burst": 2460, "visitors": 660}
-	for _, version := range []string{"v1.49.0", "v1.54.0"} {
+	for _, version := range []string{"v1.49.0", "v1.56.0"} {
 		for _, r := range drilldownSeriesLimitRotations {
 			emu := &vlemu.Emulator{T: t, Rows: r.rows(), Field: "amount", Version: version}
 			backend := httptest.NewServer(emu.Handler())
@@ -159,7 +159,7 @@ func drilldownSeriesLimitSplitRows(start int64) []vlemu.Row {
 // (the stack's answers: each split asked alone is its fragment of the whole answer). The proxy, with
 // -drilldown-series-limit-split-interval=1h, answers a Drilldown request over three hours, crossing three hour
 // boundaries, with Loki's answers for each split concatenated: the same series, steps and values, for range ==
-// step (Drilldown's [$__auto]) and a range longer than the step, on VictoriaLogs v1.49.0 and v1.54.0.
+// step (Drilldown's [$__auto]) and a range longer than the step, on VictoriaLogs v1.49.0 and v1.56.0.
 //
 // conformance: limits/drilldown-series-limit-range-cut-at-trip-step, limits/drilldown-partial-with-warning
 // conformance: loki_api_v1_query_range
@@ -197,7 +197,7 @@ func TestDrilldownSeriesLimitSplitsMatchLoki(t *testing.T) {
 		}
 	}
 	loki := lokiEngineAnswers(t, "drilldown_series_limit_splits", []oraclerun.EngineDataSet{set})
-	for _, version := range []string{"v1.49.0", "v1.54.0"} {
+	for _, version := range []string{"v1.49.0", "v1.56.0"} {
 		for _, q := range queries {
 			want := lokiSeries{Points: map[string]map[int64]string{}}
 			cutSplits := 0

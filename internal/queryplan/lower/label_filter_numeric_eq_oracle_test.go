@@ -27,7 +27,7 @@ import (
 // The numeric equality oracle: for each query, the lines Loki's pipeline keeps (the Loki oracle, process, over the
 // query run on every line of its value list) and the lines VictoriaLogs returns for the text the lowering writes and
 // for the text the string translator writes (the VictoriaLogs oracle, store: the lines stored as the Loki push API
-// hands them over, on v1.49.0 and v1.54.0). The answers are recorded; LVP_RUN_ORACLES=1 records them again (with a
+// hands them over, on v1.49.0 and v1.56.0). The answers are recorded; LVP_RUN_ORACLES=1 records them again (with a
 // module cache whose VictoriaLogs checksum matches, see test/oraclerun).
 
 // numericEqualitySet is a parser and a kind of value: the lines of one app, each holding one value of the list.
@@ -298,7 +298,7 @@ var numericEqualityDifferences = map[string]string{
 }
 
 // The lowering of a numeric equality keeps the lines Loki keeps for every value of the grid that is not in
-// numericEqualityDifferences, on v1.49.0 and v1.54.0: Loki reads the value as a number, a Go duration or a bytes
+// numericEqualityDifferences, on v1.49.0 and v1.56.0: Loki reads the value as a number, a Go duration or a bytes
 // size and compares it with the literal as numbers, and the lowering writes the pair of range filters VictoriaLogs
 // compares as numbers. Lines Loki keeps with __error__ also count in the
 // comparison. Their loss is the separate, open numeric-error-label difference;
@@ -329,7 +329,7 @@ func TestNumericEqualityAfterParserMatchesLoki(t *testing.T) {
 			t.Fatalf("answer %d is for %s, not %s: record them again", i, a.Q, q.Q)
 		}
 		s := sets[q.Set]
-		for _, v := range []string{"v1.49.0", "v1.54.0"} {
+		for _, v := range []string{"v1.49.0", "v1.56.0"} {
 			got := a.VL[v]
 			plan, legacy := numericEqualitySentTexts(t, q.Q, v)
 			if plan != got.Plan || legacy != got.Translator {
@@ -403,11 +403,11 @@ func TestNumericEqualityAfterParserMatchesLoki(t *testing.T) {
 	// sanitized/extracted identity is outside the served error-replay scope,
 	// and every duration ordering, which keeps main's text (owner decision
 	// 2026-12-03): its rows equal the translator's, line for line.
-	const knownLossSet = "a462b50135cc2567e4fcefac25230d4a2528de2b7ffff0383fc6c7995c0802fd"
+	const knownLossSet = "fb885cb2a3a2aaf4deb925636edafe48e21687095b89897757f2db6fdee4664e"
 	if got := fmt.Sprintf("%x", lossSet.Sum(nil)); got != knownLossSet {
 		t.Errorf("conversion-error loss set changed: %s (%d rows); review the exact query/version/row differences", got, lostErrorRows)
 	}
-	const knownDiffSet = "5725d21654dcddb02365a048c46f3fb663ea39d079b6505bc57f778e61cbfc5f"
+	const knownDiffSet = "701a6c0570ba648b3cb5eda826669470855da3dcbe092d2a0d62281095ff227d"
 	if got := fmt.Sprintf("%x", diffSet.Sum(nil)); got != knownDiffSet {
 		t.Errorf("the other differences changed: %s (%d kept, %d marked); review the exact query/version/row differences", got, otherWrong, markWrong)
 	}
@@ -556,7 +556,7 @@ func recordNumericAnswers(t *testing.T, setList []numericEqualitySet, queries []
 			rowOf[s.app+"\x00"+line] = idx
 		}
 	}
-	for _, v := range []string{"v1.49.0", "v1.54.0"} {
+	for _, v := range []string{"v1.49.0", "v1.56.0"} {
 		modfile := ""
 		if v == "v1.49.0" {
 			modfile = "go.v1.49.0.mod"

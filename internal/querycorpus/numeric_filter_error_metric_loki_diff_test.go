@@ -138,7 +138,7 @@ func numericFilterErrorFixture(p *queryplan.Plan) metricFixture {
 }
 
 // A metric query with a numeric label filter after a json or logfmt parser on a value Loki fails to convert answers
-// Loki's status and error, and its data once the error is dropped: instant and range, on VictoriaLogs v1.49 and v1.54.
+// Loki's status and error, and its data once the error is dropped: instant and range, on VictoriaLogs v1.49 and v1.56.
 // The filters the plan does not yet hold to Loki's error (numericFilterErrorOpenQueries) keep their recorded
 // difference. The Loki engine's answers and VictoriaLogs' are recorded (LVP_RUN_ORACLES=1 records them).
 //
