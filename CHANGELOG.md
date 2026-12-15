@@ -9,13 +9,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- A replica waiting for the owner of a Logs Drilldown pattern state now
-  waits up to 5s by default (previously 30s). When local state covers the
-  complete range, `-peer-timeout` also bounds that wait. Set
-  `-patterns-owner-forward-timeout=30s` for the previous cold wait.
-  A range too large for either state build can now stop the longer
-  retention count. The request's operation breakdown records
-  `patterns_fallback:timeout` when the owner times out (#2248).
 - The plan's route rule now decides the bucket merge of `avg_over_time`, `max_over_time`, `min_over_time`, `stddev_over_time`, `first_over_time` and `last_over_time` at the root over a label unwrapped after a bare `| json` or `| logfmt` (an `__error__` filter before the unwrap allowed), as the query and query_range handlers serve it on the Loki-compatible profile: the series count, the field listings, the level probe and the one stats read. Answers and requests do not change; the route rule is a model the tests hold the handlers to.
   - The route parity test runs those queries on the Loki-compatible profile too, and the two rows of this root merge set that join the plan corpus: 30,720 runs from 29,710, 14,172 predicted call for call (from 13,774), 0 mismatches; the handlers' recorded routes and calls are unchanged.
   - The Loki differential of metric queries routes 70 more queries through the plan in total with the next entry (1,142, from 1,072), and every added run answers as Loki does.
@@ -26,6 +19,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The route parity test runs those binary operations on the Loki-compatible profile (10 more runs, 6 predicted call for call, 0 mismatches); its 30,720 earlier runs are unchanged.
   - The Loki differential of metric queries routes 1 more query through the plan (1,143, from 1,142), and the added run answers as Loki does.
   - Still delegated: operands of one selector (the handlers send a request they share once), operands of different windows on one selector (they share a level probe), a step longer than the range, a long window read in parts, an instant window of 3h or more, and a binary operation around a ranking, a `label_replace` or an aggregation of the merge's function.
+
+## [2.474.0] - 2026-12-15
+
+### Changed
+
+- A replica waiting for the owner of a Logs Drilldown pattern state now
+  waits up to 5s by default (previously 30s). When local state covers the
+  complete range, `-peer-timeout` also bounds that wait. Set
+  `-patterns-owner-forward-timeout=30s` for the previous cold wait.
+  A range too large for either state build can now stop the longer
+  retention count. The request's operation breakdown records
+  `patterns_fallback:timeout` when the owner times out (#2248).
 
 ### Fixed
 
