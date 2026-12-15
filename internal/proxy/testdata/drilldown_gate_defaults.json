@@ -120,6 +120,7 @@
       "MaxQueryASTNodes": 0,
       "MaxQueryNestingDepth": 0,
       "MaxQueryPlanTime": 10000000000,
+      "OwnLimitStatus": 0,
       "BinaryMetricMaxEvaluations": 1024,
       "BinaryMetricMaxDepth": 64,
       "BinaryMetricMaxOperandSamples": 1000000,
