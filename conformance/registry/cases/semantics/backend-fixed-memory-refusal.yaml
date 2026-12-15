@@ -36,7 +36,7 @@ compare:
     without charging the retry budget. A transient 502 still gets retries.
 gap:
   status: fixed
-  fixed_by: "pending"
+  fixed_by: "#2241"
   impact: explore-visible
   visual: none
   visual_reason: 'This fault requires an injected backend response. The HTTP test checks the client error and backend calls.'
