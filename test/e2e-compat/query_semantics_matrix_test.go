@@ -1220,9 +1220,14 @@ func pushQuerySemanticsRegexpFixture(t *testing.T, at time.Time, tenant string) 
 
 func newQuerySemanticsNativeProxy(t *testing.T, tenant string, cold bool) (*proxy.Proxy, string) {
 	t.Helper()
+	return newQuerySemanticsProxy(t, tenant, cold, proxy.LabelStylePassthrough, proxy.MetadataFieldModeNative)
+}
+
+func newQuerySemanticsProxy(t *testing.T, tenant string, cold bool, labels proxy.LabelStyle, metadata proxy.MetadataFieldMode) (*proxy.Proxy, string) {
+	t.Helper()
 	cfg := proxy.Config{
 		BackendURL: vlURL, Cache: cache.NewDisabled(), LogLevel: "error",
-		LabelStyle: proxy.LabelStylePassthrough, MetadataFieldMode: proxy.MetadataFieldModeNative, EmitStructuredMetadata: true,
+		LabelStyle: labels, MetadataFieldMode: metadata, EmitStructuredMetadata: true,
 		TenantMap: map[string]proxy.TenantMapping{tenant: {AccountID: tenant, ProjectID: "0"}},
 	}
 	if cold {
@@ -1513,7 +1518,9 @@ func waitQuerySemanticsAlikeKeys(t *testing.T, evaluation time.Time, tenant stri
 // conformance: semantics/unwrap-bare-root-alike-keys-merge, semantics/unwrap-bare-root-json-nested-next-to-dotted, loki_api_v1_query_range
 func TestQuerySemanticsMatrixAlikeKeys(t *testing.T) {
 	tenant := isolatedNumericTenantID(t)
-	_, nativeURL := newQuerySemanticsNativeProxy(t, tenant, false)
+	// Use the compose parity profile. Passthrough deliberately preserves
+	// zone.code, so it cannot exercise the zone_code collision.
+	_, translatedURL := newQuerySemanticsProxy(t, tenant, false, proxy.LabelStyleUnderscores, proxy.MetadataFieldModeTranslated)
 	evaluation := time.Now().Add(-time.Minute).Truncate(time.Minute)
 	pushQuerySemanticsAlikeKeys(t, evaluation, tenant)
 	forceVLFlush(t)
@@ -1522,7 +1529,7 @@ func TestQuerySemanticsMatrixAlikeKeys(t *testing.T) {
 	for _, tc := range loadQuerySemanticsMatrix(t).Cases {
 		if strings.HasPrefix(tc.ID, "unwrap_alike_keys_") {
 			count++
-			t.Run(tc.ID, func(t *testing.T) { runQuerySemanticsStrictCase(t, nativeURL, tc, evaluation, tenant) })
+			t.Run(tc.ID, func(t *testing.T) { runQuerySemanticsStrictCase(t, translatedURL, tc, evaluation, tenant) })
 		}
 	}
 	if count != 3 {
