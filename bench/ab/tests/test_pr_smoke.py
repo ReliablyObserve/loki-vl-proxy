@@ -895,9 +895,12 @@ class ConfirmTest(unittest.TestCase):
                "parity_vs_reference": "n/a", "original_window_correctness": {"matrix": {"proof": "first"}}}]}
         again = {"valid": True, "rows": [{"shape": "s", "range": "1h", "verdict": "same",
                  "parity_vs_reference": "same", "original_window_correctness": {"matrix": {"proof": "confirm"}}}]}
+        old["rows"][0]["step_matrix"] = {"matrix": ["miss"], "refresh": ["partial"]}
+        again["rows"][0]["step_matrix"] = {"matrix": ["hit"]}
         with mock.patch.object(pr_smoke, "run_matrix", return_value=again), mock.patch.object(pr_smoke.stack, "log"):
             result = pr_smoke.confirm(old, args(), {"confirm_end": END}, None, "/out", [])
         row = result["rows"][0]
+        self.assertEqual(row["step_matrix"], {"matrix": ["miss"], "refresh": ["partial"], "confirm": ["hit"]})
         self.assertEqual(row["original_window_correctness"],
                          {"matrix": {"proof": "first"}, "confirm": {"proof": "confirm"}})
         self.assertEqual(row["parity_vs_reference"], "same")

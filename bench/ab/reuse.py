@@ -38,6 +38,27 @@ LINE = re.compile(r'^([a-zA-Z_:][a-zA-Z0-9_:]*)(\{(.*)\})?\s+(\S+)')
 LABEL = re.compile(r'([a-zA-Z_][a-zA-Z0-9_]*)="((?:[^"\\]|\\.)*)"')
 
 
+def step_headers(headers):
+    """Retain only bounded diagnostic labels. Never infer step hits from calls, timing or the response cache."""
+    def token(name):
+        value = headers.get("X-Loki-VL-" + name, "")
+        return value if re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", value) else None
+
+    planner = token("Query-Plan-Lowering")
+    out = {"route": token("Route"), "planner": planner if planner in ("on", "off") else None,
+           "response_cache": token("Cache-Result")}
+    events = headers.get("X-Loki-VL-Query-Steps", "")
+    if events and len(events) <= 256:
+        for event in events.split(","):
+            match = re.fullmatch(r"(eligibility|cache|admission|fallback)=([a-z0-9_-]{1,64})", event.strip())
+            if not match or match[1] in out:
+                return {k: out[k] for k in ("route", "planner", "response_cache")}
+            if match[1] == "cache" and match[2] not in ("hit", "partial", "miss", "fallback", "error"):
+                continue
+            out[match[1]] = match[2]
+    return out
+
+
 def keys_of(name, labels):
     if name == "loki_vl_proxy_backend_duration_seconds_count":
         return ["vl_calls", "vl_calls:" + labels.get("endpoint", "")]

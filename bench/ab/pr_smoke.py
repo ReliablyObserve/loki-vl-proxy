@@ -111,6 +111,8 @@ def matrix_cmd(set_name, shapes, targets, args, end, st, runs, ranges, raw, extr
     cmd = [PY, os.path.join(HERE, "perf_matrix.py"), "--set", set_name, "--runs", str(runs),
            "--ranges", ",".join(ranges or args.ranges), "--end", str(end), "--timeout", str(args.timeout),
            "--container", st.vl_container, "--vl-health", f"{st.vl}/health", "--out", raw, *extra]
+    if getattr(args, "step_matrix", False):
+        cmd.append("--step-matrix")
     if getattr(args, "runtime_range_plan", ""):
         cmd += ["--proxy-metrics", "--range-plan", args.runtime_range_plan]
     elif getattr(args, "cells_plan", ""):
@@ -239,6 +241,8 @@ def confirm(summary, args, plan, st, out, targets, baseline=None, bounds=None, o
         if (row["shape"], row["range"]) in redo and (row["verdict"] in moved or row["shape"] in over):
             new = dict(redo[(row["shape"], row["range"])], confirmed=True,
                        **{k: row[k] for k in KEEP_ON_CONFIRM if k in row})
+            if row.get("step_matrix"):
+                new["step_matrix"] = {**row["step_matrix"], "confirm": new.get("step_matrix", {}).get("matrix", [])}
             if row.get("runtime_samples"):
                 new["runtime_samples"] = {**row["runtime_samples"], "confirm": new.get("runtime_samples", {}).get("matrix", {})}
             if row.get("original_window_correctness"):
@@ -303,6 +307,8 @@ def main():
     ap.add_argument("--proxy-port", type=int, default=23190, help="base listens here, PR on +2 (admin +1)")
     ap.add_argument("--keep-stack", action="store_true", help="leave the stack running (for a re-run)")
     ap.add_argument("--same-build", action="store_true", help="A/A: run the PR build as both targets (noise check)")
+    ap.add_argument("--query-plan-lowering", choices=("on", "off"),
+                    help="run both proxies with an explicit lowering setting (default: each build's stack setting)")
     ap.add_argument("--profiles", choices=PROFILE_MODES, default="auto",
                     help="Loki profiles to compare with (see the module docstring): auto = loki-defaults for the "
                          "selection plus aligned for its range-metric shapes when a build supports "
@@ -322,6 +328,7 @@ def main():
                     help="render the comment and verdict of a sharded run from the shards' --out directories")
     stack.stack_args(ap, profile=False)
     args = ap.parse_args()
+    args.step_matrix = True
     if args.split:
         if not args.selection:
             ap.error("--split needs --selection")
@@ -885,9 +892,48 @@ def runtime_api_problems(summaries, sel, meta=None, mode="auto", supported=True)
     return problems + [f"runtime API proof: missing cell {key}" for key in sorted(expected - seen)]
 
 
+def step_matrix(summaries):
+    """The same dimensions in a single shard and in the merged artifact."""
+    for summary in summaries:
+        for row in summary["rows"]:
+            for phase, observations in row.get("step_matrix", {}).items():
+                for obs in observations:
+                    yield {"set": summary["set"], "profile": summary.get("profile"), "shape": row["shape"],
+                           "range": row["range"], "phase": phase, **obs}
+
+
+def step_summary(summaries):
+    from collections import Counter
+
+    counts = {}
+    for obs in step_matrix(summaries):
+        group = (obs["target"], obs["planner"] or "unknown")
+        tally = counts.setdefault(group, Counter())
+        tally[obs["lookup"] or ("bypass" if obs["bypass"] else "unknown")] += 1
+        for name in ("code_match", "error_body_match"):
+            tally[name + "_checked"] += obs[name] is not None
+            tally[name + "_diff"] += obs[name] is False
+    if not counts:
+        return ""
+    columns = ("hit", "partial", "miss", "fallback", "error", "bypass", "unknown")
+    lines = ["", "#### Settled steps by request", "",
+             "| Build | Lowering | Hit | Partial | Miss | Fallback | Error | Bypass | Unknown | Code Δ | Error body Δ |",
+             "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
+    for (target, planner), tally in sorted(counts.items()):
+        values = [str(tally[c]) for c in columns]
+        values.extend(f"{tally[k + '_diff']}/{tally[k + '_checked']}" if tally[k + "_checked"] else "—"
+                      for k in ("code_match", "error_body_match"))
+        lines.append(f"| {comment.cell(target)} | {comment.cell(planner)} | " + " | ".join(values) + " |")
+    lines.extend(["", "Only observed settings are shown. Unknown means no scoped decision. "
+                  "Δ shows differences over comparable requests. "
+                  "See `step-matrix.json` for shapes, routes, reasons, VL calls and Loki evidence.", ""])
+    return "\n".join(lines)
+
+
 def render_run(args, summaries, sel, meta, baseline, bounds, base_sha, problems=None):
     """The comment and verdict of a measured run, with the baseline-candidate section on a baseline run."""
     text, verdict = comment.render(summaries, sel, meta, baseline, bounds)
+    text += step_summary(summaries)
     if problems is None:
         problems = runtime_api_problems(summaries, sel, meta, getattr(args, "profiles", "auto"),
                                         any(meta.get("align_flag_supported", {}).values()))
@@ -1345,6 +1391,9 @@ def reuse_first_cold(summaries):
 
 
 def write_summaries(summaries, out):
+    if observations := list(step_matrix(summaries)):
+        with open(os.path.join(out, "step-matrix.json"), "w") as f:
+            json.dump(observations, f, indent=1)
     for summary in summaries:
         profile = summary.get("profile")
         name = f"summary-{summary['set']}{'-' + profile if profile else ''}.json"
@@ -1458,6 +1507,11 @@ def measure(args, sel, out, base_sha, meta=None, baseline=None, bounds=None):
         specs = [("base", bins[base_name], trees[base_name], args.proxy_port),
                  ("pr", bins["pr"], trees["pr"], args.proxy_port + 2)]
         supported = {name: stack.probe_align_support(binary) for name, binary, _, _ in specs}
+        diagnostics = {}
+        if getattr(args, "step_matrix", False):
+            diagnostics["calls_header"] = {name: stack.probe_calls_header_support(binary) for name, binary, _, _ in specs}
+            if args.query_plan_lowering:
+                diagnostics["query_plan_lowering"] = args.query_plan_lowering == "on"
         if meta is not None:
             meta["align_flag_supported"] = supported
         for profile in profiles:
@@ -1478,7 +1532,7 @@ def measure(args, sel, out, base_sha, meta=None, baseline=None, bounds=None):
             lap(f"{profile}:loki_profile")
             first = len(proxies)
             # Appended to `proxies` as each starts, so teardown stops a build whose start failed too.
-            stack.start_proxies(specs, out, st, args.service, proxies, profile=profile, supported=supported)
+            stack.start_proxies(specs, out, st, args.service, proxies, profile=profile, supported=supported, **diagnostics)
             here = proxies[first:]
             align = {p.name: p.align for p in here}
             unlike = [p.name for p in here if not stack.like_for_like(profile, p.align)]
