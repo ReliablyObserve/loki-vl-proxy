@@ -84,18 +84,6 @@
     "delegation": "VectorAgg route pipeline",
     "q": "sum by (k8s_pod_name) (count_over_time({app=\"otel-parsed-label\"} | logfmt | drop __error__, __error_details__ | k8s_pod_name!=\"\" [1m]))"
   },
-  "q-082bb674e688": {
-    "classes": {
-      "adds a point Loki does not have": "a point Loki does not return is added",
-      "misses a series Loki has": "a series Loki returns is missing",
-      "series: adds a label": "a label Loki does not return is added to the series",
-      "series: misses a label": "a label Loki returns is missing from the series",
-      "series: writes another value of a label": "a label value differs from Loki's",
-      "series: writes another value of detected_level": "a label value differs from Loki's"
-    },
-    "delegation": "RangeAgg route pipeline",
-    "q": "count_over_time({service_name=\"payment-service\"} | logfmt [1m])"
-  },
   "q-09d5f551a82a": {
     "classes": {
       "answers status 200 where Loki answers 400": "Loki fails the query on a pipeline error series; the proxy answers 200"
@@ -155,18 +143,6 @@
     "delegation": "VectorAgg route evaluated level",
     "q": "stdvar by (app, route) (rate({env=\"production\"} | logfmt [5m]))"
   },
-  "q-0d2d5c3a68cb": {
-    "classes": {
-      "adds a point Loki does not have": "a point Loki does not return is added",
-      "misses a series Loki has": "a series Loki returns is missing",
-      "series: adds a label": "a label Loki does not return is added to the series",
-      "series: misses a label": "a label Loki returns is missing from the series",
-      "series: writes another value of a label": "a label value differs from Loki's",
-      "series: writes another value of detected_level": "a label value differs from Loki's"
-    },
-    "delegation": "RangeAgg route pipeline",
-    "q": "bytes_rate({app=\"gap-bare\"} | logfmt [90s])"
-  },
   "q-0df2d461d50a": {
     "classes": {
       "answers status 200 where Loki answers 400": "Loki fails the query on a pipeline error series; the proxy answers 200"
@@ -194,18 +170,6 @@
     },
     "delegation": "VectorAgg route unwrap pipeline",
     "q": "sum(avg_over_time({app=\"api-gateway\"} | json | unwrap duration_ms [5m]))"
-  },
-  "q-11b1a634d505": {
-    "classes": {
-      "adds a point Loki does not have": "a point Loki does not return is added",
-      "misses a series Loki has": "a series Loki returns is missing",
-      "series: adds a label": "a label Loki does not return is added to the series",
-      "series: misses a label": "a label Loki returns is missing from the series",
-      "series: writes another value of a label": "a label value differs from Loki's",
-      "series: writes another value of detected_level": "a label value differs from Loki's"
-    },
-    "delegation": "RangeAgg route pipeline",
-    "q": "bytes_over_time({app=~\"bare-.*\"} | logfmt [1m])"
   },
   "q-1431c980c6b7": {
     "classes": {
@@ -341,15 +305,6 @@
     "delegation": "LabelReplace operand VectorAgg route evaluated level",
     "q": "label_replace(stddev by (app) (count_over_time({env=\"production\"}[5m])), \"a\", \"$1\", \"app\", \"(.*)\")"
   },
-  "q-2032a50f5a92": {
-    "classes": {
-      "adds a point Loki does not have": "a point Loki does not return is added",
-      "misses a series Loki has": "a series Loki returns is missing",
-      "writes another value": "a value differs from Loki's"
-    },
-    "delegation": "RangeAgg route pipeline",
-    "q": "count_over_time({service_name=\"api-gateway\"} | logfmt | label_format foo=bar[5m])"
-  },
   "q-20e91c12ead5": {
     "classes": {
       "writes another value": "a value differs from Loki's"
@@ -371,15 +326,6 @@
     },
     "delegation": "RangeAgg LogSelect unpack label read",
     "q": "max_over_time({app=\"x\"} | unpack | drop __error__ | unwrap duration_seconds(v) | __error__=\"\" [1m])"
-  },
-  "q-233b344ddaed": {
-    "classes": {
-      "adds a point Loki does not have": "a point Loki does not return is added",
-      "misses a series Loki has": "a series Loki returns is missing",
-      "series: misses a label": "a label Loki returns is missing from the series"
-    },
-    "delegation": "RangeAgg route pipeline",
-    "q": "bytes_rate({app=~\"bare-.*\"} | logfmt [2m])"
   },
   "q-23e08e3e4a6d": {
     "classes": {
@@ -512,15 +458,6 @@
     },
     "delegation": "VectorAgg route unwrap pipeline",
     "q": "avg by (pod) (first_over_time({app=\"uw\"} | logfmt | unwrap amount [1m]))"
-  },
-  "q-347cf9af4c73": {
-    "classes": {
-      "adds a point Loki does not have": "a point Loki does not return is added",
-      "misses a series Loki has": "a series Loki returns is missing",
-      "series: misses a label": "a label Loki returns is missing from the series"
-    },
-    "delegation": "RangeAgg route pipeline",
-    "q": "count_over_time({app=~\"bare-.*\"} | logfmt [2m])"
   },
   "q-358873a6b7cf": {
     "classes": {
@@ -991,18 +928,6 @@
     "delegation": "RangeAgg route unwrap pipeline",
     "q": "sum_over_time({app=\"uw\"} | logfmt | unwrap amount [90s] offset 3m)"
   },
-  "q-5d2d9545ffdd": {
-    "classes": {
-      "adds a point Loki does not have": "a point Loki does not return is added",
-      "misses a series Loki has": "a series Loki returns is missing",
-      "series: adds a label": "a label Loki does not return is added to the series",
-      "series: misses a label": "a label Loki returns is missing from the series",
-      "series: writes another value of a label": "a label value differs from Loki's",
-      "series: writes another value of detected_level": "a label value differs from Loki's"
-    },
-    "delegation": "RangeAgg route pipeline",
-    "q": "count_over_time({app=~\"bare-.*\"} | logfmt [1m])"
-  },
   "q-5dfe21b34071": {
     "classes": {
       "writes another error text": "the pipeline-error text names another series than Loki's"
@@ -1097,18 +1022,6 @@
     "delegation": "RangeAgg route unwrap pipeline",
     "q": "max_over_time({service_name=\"payment-service\"} | logfmt amount | unwrap amount [5m])"
   },
-  "q-6675fc4444d7": {
-    "classes": {
-      "adds a point Loki does not have": "a point Loki does not return is added",
-      "misses a series Loki has": "a series Loki returns is missing",
-      "series: adds a label": "a label Loki does not return is added to the series",
-      "series: misses a label": "a label Loki returns is missing from the series",
-      "series: writes another value of a label": "a label value differs from Loki's",
-      "series: writes another value of detected_level": "a label value differs from Loki's"
-    },
-    "delegation": "RangeAgg route pipeline",
-    "q": "count_over_time({app=~\"bare-.*\"} | logfmt [30s])"
-  },
   "q-66f8bd8ddca6": {
     "classes": {
       "answers status 200 where Loki answers 400": "Loki fails the query on a pipeline error series; the proxy answers 200"
@@ -1184,15 +1097,6 @@
     "delegation": "RangeAgg LogSelect unpack label read",
     "q": "max_over_time({app=\"x\"} | unpack | unwrap duration_seconds(x) | k!=\"a\" | __error__!=\"SampleExtractionErr\" [30s])"
   },
-  "q-6a894a396a38": {
-    "classes": {
-      "adds a point Loki does not have": "a point Loki does not return is added",
-      "misses a series Loki has": "a series Loki returns is missing",
-      "writes another value": "a value differs from Loki's"
-    },
-    "delegation": "RangeAgg route pipeline",
-    "q": "count_over_time({app=\"billing\"} | logfmt [5m])"
-  },
   "q-6ac6d8b8d19b": {
     "classes": {
       "adds a point Loki does not have": "a point Loki does not return is added",
@@ -1265,18 +1169,6 @@
     "delegation": "VectorAgg route pipeline",
     "q": "min(max(count_over_time({app=\"uw\"} | logfmt [5m])) by (pod, zone)) by (zone)"
   },
-  "q-751997cf3e8b": {
-    "classes": {
-      "adds a point Loki does not have": "a point Loki does not return is added",
-      "misses a series Loki has": "a series Loki returns is missing",
-      "series: adds a label": "a label Loki does not return is added to the series",
-      "series: misses a label": "a label Loki returns is missing from the series",
-      "series: writes another value of a label": "a label value differs from Loki's",
-      "series: writes another value of detected_level": "a label value differs from Loki's"
-    },
-    "delegation": "RangeAgg route pipeline",
-    "q": "count_over_time({app=\"gap-bare\"} | logfmt [90s])"
-  },
   "q-75853a74aa79": {
     "classes": {
       "writes another value": "a value differs from Loki's",
@@ -1326,15 +1218,6 @@
     },
     "delegation": "VectorAgg route unwrap pipeline",
     "q": "count without (pod) (max_over_time({app=\"uw\"} | logfmt amount, route | unwrap amount [5m]))"
-  },
-  "q-7a81dfd1820a": {
-    "classes": {
-      "adds a point Loki does not have": "a point Loki does not return is added",
-      "misses a series Loki has": "a series Loki returns is missing",
-      "writes another value": "a value differs from Loki's"
-    },
-    "delegation": "RangeAgg route pipeline",
-    "q": "count_over_time({app=\"top\"} | logfmt [5m])"
   },
   "q-7befa9f6ba76": {
     "classes": {
@@ -1423,15 +1306,6 @@
     "delegation": "VectorAgg route unwrap pipeline",
     "q": "min(first_over_time({app=\"uw\"} | json | unwrap amount [150s]))"
   },
-  "q-83f92b8983f2": {
-    "classes": {
-      "adds a point Loki does not have": "a point Loki does not return is added",
-      "misses a series Loki has": "a series Loki returns is missing",
-      "writes another value": "a value differs from Loki's"
-    },
-    "delegation": "RangeAgg route pipeline",
-    "q": "count_over_time({service_name=\"payment-service\"} | logfmt [5m])"
-  },
   "q-8414417160b9": {
     "classes": {
       "series: misses a label": "a label Loki returns is missing from the series"
@@ -1459,15 +1333,6 @@
     },
     "delegation": "VectorAgg route unwrap pipeline",
     "q": "avg by (pod) (first_over_time({app=\"uw\"} | logfmt | unwrap amount [150s]))"
-  },
-  "q-88a71ac214e1": {
-    "classes": {
-      "adds a point Loki does not have": "a point Loki does not return is added",
-      "misses a series Loki has": "a series Loki returns is missing",
-      "writes another value": "a value differs from Loki's"
-    },
-    "delegation": "RangeAgg route pipeline",
-    "q": "count_over_time({app=\"gap-bare\"} | logfmt [300s])"
   },
   "q-88ba8152d2d3": {
     "classes": {
@@ -1652,15 +1517,6 @@
     },
     "delegation": "VectorAgg route pipeline",
     "q": "sum by (level) (count_over_time({env=\"production\"} | json | pipeline=`logs/loki` [1m]))"
-  },
-  "q-98d9f3774c3c": {
-    "classes": {
-      "adds a point Loki does not have": "a point Loki does not return is added",
-      "misses a series Loki has": "a series Loki returns is missing",
-      "writes another value": "a value differs from Loki's"
-    },
-    "delegation": "RangeAgg route pipeline",
-    "q": "bytes_over_time({app=\"gap-bare\"} | logfmt [300s])"
   },
   "q-9aa29393381d": {
     "classes": {
@@ -2085,15 +1941,6 @@
     "delegation": "RangeAgg route unwrap pipeline",
     "q": "sum_over_time({app=\"uw\"} | json | unwrap amount | __error__=\"\" [5m])"
   },
-  "q-c6942e92abc1": {
-    "classes": {
-      "adds a point Loki does not have": "a point Loki does not return is added",
-      "misses a series Loki has": "a series Loki returns is missing",
-      "writes another value": "a value differs from Loki's"
-    },
-    "delegation": "RangeAgg route pipeline",
-    "q": "count_over_time({namespace=\"prod\"} | logfmt | label_format foo=bar[5m])"
-  },
   "q-c7008f60cd88": {
     "classes": {
       "adds a point Loki does not have": "a point Loki does not return is added",
@@ -2190,15 +2037,6 @@
     "delegation": "VectorAgg route pipeline",
     "q": "count by (pod, zone) (rate({app=\"uw\"} | logfmt [5m]))"
   },
-  "q-d05a9e6b0f8b": {
-    "classes": {
-      "adds a point Loki does not have": "a point Loki does not return is added",
-      "misses a series Loki has": "a series Loki returns is missing",
-      "writes another value": "a value differs from Loki's"
-    },
-    "delegation": "RangeAgg route pipeline",
-    "q": "count_over_time({service_name=\"pay\"} | logfmt [5m])"
-  },
   "q-d1a652b19a2c": {
     "classes": {
       "writes another error text": "the pipeline-error text names another series than Loki's"
@@ -2249,36 +2087,12 @@
     "delegation": "VectorAgg route pipeline",
     "q": "min without (pod) (avg by (pod, zone) (rate({app=\"uw\"} | logfmt [5m])))"
   },
-  "q-d72600ba6ccf": {
-    "classes": {
-      "adds a point Loki does not have": "a point Loki does not return is added",
-      "misses a series Loki has": "a series Loki returns is missing",
-      "series: adds a label": "a label Loki does not return is added to the series",
-      "series: misses a label": "a label Loki returns is missing from the series",
-      "series: writes another value of a label": "a label value differs from Loki's",
-      "series: writes another value of detected_level": "a label value differs from Loki's"
-    },
-    "delegation": "RangeAgg route pipeline",
-    "q": "count_over_time({app=\"x\"} | logfmt [1m])"
-  },
   "q-d8020de6db27": {
     "classes": {
       "answers status 200 where Loki answers 400": "Loki fails the query on a pipeline error series; the proxy answers 200"
     },
     "delegation": "VectorAgg route unwrap stdvar",
     "q": "max by (app) (stdvar_over_time({app=\"api-gateway\"} | logfmt | unwrap duration_ms [5m]))"
-  },
-  "q-d85fe405a974": {
-    "classes": {
-      "adds a point Loki does not have": "a point Loki does not return is added",
-      "misses a series Loki has": "a series Loki returns is missing",
-      "series: adds a label": "a label Loki does not return is added to the series",
-      "series: misses a label": "a label Loki returns is missing from the series",
-      "series: writes another value of a label": "a label value differs from Loki's",
-      "series: writes another value of detected_level": "a label value differs from Loki's"
-    },
-    "delegation": "RangeAgg route pipeline",
-    "q": "bytes_over_time({app=\"gap-bare\"} | logfmt [90s])"
   },
   "q-d8657f01a0aa": {
     "classes": {
@@ -2365,15 +2179,6 @@
     },
     "delegation": "RangeAgg route unwrap pipeline",
     "q": "sum_over_time({app=\"uw\"} | json | unwrap amount | __error__=\"\" [90s] offset 3m)"
-  },
-  "q-e285191d4018": {
-    "classes": {
-      "adds a point Loki does not have": "a point Loki does not return is added",
-      "misses a series Loki has": "a series Loki returns is missing",
-      "writes another value": "a value differs from Loki's"
-    },
-    "delegation": "RangeAgg route pipeline",
-    "q": "bytes_rate({app=\"gap-bare\"} | logfmt [300s])"
   },
   "q-e2ab9a968fa0": {
     "classes": {
@@ -2473,18 +2278,6 @@
     },
     "delegation": "VectorAgg route unwrap pipeline",
     "q": "min by (pod) (first_over_time({app=\"uw\"} | logfmt | unwrap amount [1m]))"
-  },
-  "q-e844d8fac220": {
-    "classes": {
-      "adds a point Loki does not have": "a point Loki does not return is added",
-      "misses a series Loki has": "a series Loki returns is missing",
-      "series: adds a label": "a label Loki does not return is added to the series",
-      "series: misses a label": "a label Loki returns is missing from the series",
-      "series: writes another value of a label": "a label value differs from Loki's",
-      "series: writes another value of detected_level": "a label value differs from Loki's"
-    },
-    "delegation": "RangeAgg route pipeline",
-    "q": "bytes_over_time({app=~\"bare-.*\"} | logfmt [90s])"
   },
   "q-e890caab13f5": {
     "classes": {

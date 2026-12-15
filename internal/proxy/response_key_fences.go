@@ -477,7 +477,9 @@ func keepUnwrapIdentityResponseKeyVersion(query string) string {
 // change, v2 (never released) the first two. v4: a series read per stream from a stream without a level label carried
 // no detected_level, where Loki gives its lines' level (semantics/detected-level-stream-stats-without-level). v5: the
 // bare-parser raw-row read named a series with the level a parser stage wrote into the row from the line, where Loki
-// keeps the detected_level stored with it (semantics/raw-metric-detected-level-stored-value).
+// keeps the detected_level stored with it (semantics/raw-metric-detected-level-stored-value); and a log range function
+// over one bare `| logfmt` (operands included) was answered per stream, where Loki's series hold every key the parser
+// extracts (semantics/ungrouped-logfmt-count-drops-parsed-labels, logfmt_identity_route.go).
 const streamLevelSeriesResponseVersion = "@stream-level-series-v5:"
 
 // streamLevelSeriesResponseKeyVersion is the fence of a query whose VictoriaLogs read may carry the detected_level

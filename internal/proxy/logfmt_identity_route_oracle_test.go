@@ -1,0 +1,229 @@
+package proxy
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"math"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/cache"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/querycorpus"
+	"github.com/ReliablyObserve/Loki-VL-proxy/test/oraclerun"
+)
+
+// logfmtRouteStream is one stream of the identity route's oracle: its app label and its lines, each with the
+// detected_level Loki's ingest stores beside it ("" leaves the row without one on both sides: Loki's series then has
+// none, and VictoriaLogs' level chain derives it).
+type logfmtRouteStream struct {
+	app   string
+	lines []logfmtRouteLine
+}
+
+type logfmtRouteLine struct {
+	ts    int64
+	line  string
+	level string
+}
+
+// logfmtRouteStreams are the oracle's data: lines the screen leaves clean and lines it marks, written into the same
+// series; lines on the bucket edges of every step; a key named __error__ (Loki's pipeline error); and more distinct
+// key sets than Loki's series limit, and more groups the proxy marks than one exact read names.
+func logfmtRouteStreams() []logfmtRouteStream {
+	mixed := []string{
+		`level=info a=1 b=2`, `level=info a=1  b=2`, `level=error a=1 b=2 a=3`, `level=error a=1 b=2`,
+		`msg="x y" k=v=w`, `app=other x=1`, `detected_level=bad c=1`, `hello world`, `u="http://h/p?a=1" n=1`,
+		`level=info msg="say \"hi\"" a=1`, `level=warn 1k=2 a.b=3`, `a=1 a=`, "level=info\ta=1 b=2",
+	}
+	levels := []string{"info", "info", "error", "error", "unknown", "unknown", "unknown", "unknown", "unknown", "info", "warn", "unknown", "info"}
+	var a logfmtRouteStream
+	a.app = "lfa"
+	for i := range oracleLines {
+		a.lines = append(a.lines, logfmtRouteLine{ts: oracleLineTS(i), line: mixed[i%len(mixed)], level: levels[i%len(levels)]})
+	}
+	// Lines exactly on the edges of the 60 s and 300 s steps, and one nanosecond either side.
+	g := logfmtRouteStream{app: "lfg"}
+	for k := int64(0); k < 15; k++ {
+		edge := (oracleBase - k*60) * 1e9
+		g.lines = append(g.lines,
+			logfmtRouteLine{ts: edge, line: "k=edge n=" + strconv.FormatInt(k%3, 10), level: "info"},
+			logfmtRouteLine{ts: edge - 1, line: "k=before  n=1", level: "info"},
+			logfmtRouteLine{ts: edge + 1, line: "k=after n=1", level: "info"})
+	}
+	e := logfmtRouteStream{app: "lfe"}
+	for i := range 20 {
+		line := "a=1 b=2"
+		if i == 7 {
+			line = "__error__=boom a=1"
+		}
+		e.lines = append(e.lines, logfmtRouteLine{ts: oracleLineTS(i), line: line, level: "info"})
+	}
+	m := logfmtRouteStream{app: "lfm"}
+	for i := range 600 {
+		m.lines = append(m.lines, logfmtRouteLine{ts: oracleBase*1e9 - int64(i)*1e9 - 5e8, line: "id=" + strconv.Itoa(i) + " x=1", level: "info"})
+	}
+	// More groups the proxy marks (two keys Loki names alike) than one exact read names: read in two batches.
+	b := logfmtRouteStream{app: "lfb"}
+	for i := range 300 {
+		b.lines = append(b.lines, logfmtRouteLine{ts: oracleBase*1e9 - int64(i)*2e9 - 7e8, line: "id=" + strconv.Itoa(i) + " a.b=1 a_b=2", level: "info"})
+	}
+	return []logfmtRouteStream{a, g, e, m, b}
+}
+
+var logfmtRouteQueries = []string{
+	`count_over_time({app="lfa"} | logfmt [5m])`,
+	`rate({app="lfa"} | logfmt [1m])`,
+	`bytes_over_time({app="lfa"} | logfmt [5m])`,
+	`bytes_rate({app="lfa"} | logfmt [2m])`,
+	`count_over_time({app="lfg"} | logfmt [1m])`,
+	`bytes_over_time({app="lfg"} | logfmt [5m])`,
+	`count_over_time({app="lfe"} | logfmt [5m])`,
+	`count_over_time({app="lfm"} | logfmt [5m])`,
+	`count_over_time({app="lfb"} | logfmt [10m])`,
+}
+
+// reduceLogfmtRoute is the whole answer: the status and error text, or every series' labels and points (values to
+// nine significant digits: the order of a float sum is not the same in two engines).
+func reduceLogfmtRoute(status int, body []byte, errText string) string {
+	if status != http.StatusOK {
+		return oracleError(status, errText)
+	}
+	var out []string
+	for _, s := range oracleSeriesOf(body) {
+		names := make([]string, 0, len(s.Metric))
+		for k := range s.Metric {
+			names = append(names, k)
+		}
+		sort.Strings(names)
+		var b strings.Builder
+		for _, k := range names {
+			fmt.Fprintf(&b, "%s=%q,", k, s.Metric[k])
+		}
+		b.WriteString(" =>")
+		pts := s.Values
+		if s.Value != nil {
+			pts = [][]any{s.Value}
+		}
+		for _, pt := range pts {
+			if len(pt) != 2 {
+				continue
+			}
+			v, _ := strconv.ParseFloat(fmt.Sprint(pt[1]), 64)
+			if math.Abs(v) < 1e-12 {
+				v = 0
+			}
+			fmt.Fprintf(&b, " %v:%s", pt[0], strconv.FormatFloat(v, 'g', 9, 64))
+		}
+		out = append(out, b.String())
+	}
+	sort.Strings(out)
+	return "200 " + strings.Join(out, "\n")
+}
+
+// TestLogfmtIdentityRouteMatchesLoki holds the identity route (logfmt_identity_route.go) to Loki's engine over the
+// same rows on VictoriaLogs v1.49.0 and v1.56.0, instant and at steps under, equal to and above the range: the whole
+// answer, with clean and marked lines of one series summed, lines on the bucket edges, a key named __error__ (Loki's
+// pipeline error), more key sets than the series limit (Loki's 400) and more marked groups than one exact read names.
+//
+// conformance: semantics/ungrouped-logfmt-count-drops-parsed-labels
+func TestLogfmtIdentityRouteMatchesLoki(t *testing.T) {
+	if os.Getenv("LVP_RUN_ORACLES") != "1" {
+		t.Skip("LVP_RUN_ORACLES=1 runs Loki's engine and VictoriaLogs")
+	}
+	t.Cleanup(querycorpus.PauseRecording())
+	set := oraclerun.EngineDataSet{}
+	var rows oraclerun.ServeDataSet
+	for _, st := range logfmtRouteStreams() {
+		es := oraclerun.EngineStream{Labels: map[string]string{"app": st.app, "service_name": st.app}}
+		stream := [][2]string{{"app", st.app}, {"service_name", st.app}}
+		for _, l := range st.lines {
+			entry := oraclerun.EngineEntry{TS: l.ts, Line: l.line}
+			fields := [][2]string{{"_msg", l.line}}
+			if l.level != "" {
+				entry.Metadata = map[string]string{detectedLevelLabel: l.level}
+				fields = append(fields, [2]string{detectedLevelLabel, l.level})
+			}
+			es.Entries = append(es.Entries, entry)
+			rows.Rows = append(rows.Rows, oraclerun.ServeRow{TS: l.ts, Stream: stream, Fields: fields})
+		}
+		sort.Slice(es.Entries, func(i, j int) bool { return es.Entries[i].TS < es.Entries[j].TS })
+		set.Streams = append(set.Streams, es)
+	}
+	modes := []string{"instant", "60", "300", "900"}
+	id := func(qi int, mode string) string { return strconv.Itoa(qi) + "|" + mode }
+	for qi, q := range logfmtRouteQueries {
+		for _, mode := range modes {
+			set.Requests = append(set.Requests, oraclerun.EngineRequest{ID: id(qi, mode), Instant: mode == "instant", Form: oracleForm(q, mode).Encode()})
+		}
+	}
+	answers, err := oraclerun.LokiEngine(filepath.Join("..", "..", "test", "oracle", "loki"), []oraclerun.EngineDataSet{set})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range []struct{ version, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.56.0", ""}} {
+		t.Run(v.version, func(t *testing.T) {
+			srv, err := oraclerun.StartVLServe(filepath.Join("..", "..", "test", "oracle", "vl"), v.modfile, []oraclerun.ServeDataSet{rows})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer srv.Stop()
+			front := httptest.NewServer(levelSweepVLFront(v.version, srv.URL))
+			defer front.Close()
+			same := 0
+			for qi, q := range logfmtRouteQueries {
+				for _, mode := range modes {
+					a := answers[id(qi, mode)]
+					want := reduceLogfmtRoute(a.Status, a.Body, a.Error)
+					got := logfmtRouteProxyAnswer(t, front.URL, q, mode)
+					if got != want {
+						t.Errorf("%s %s:\n got %s\nLoki %s", mode, q, got, want)
+						continue
+					}
+					same++
+				}
+			}
+			t.Logf("%d of %d answers equal to Loki's", same, len(logfmtRouteQueries)*len(modes))
+		})
+	}
+}
+
+// logfmtRouteProxyAnswer is oracleProxyAnswer on the Loki-compatible profile (underscore labels, translated
+// metadata), where the identity route serves.
+func logfmtRouteProxyAnswer(t *testing.T, backend, q, mode string) string {
+	t.Helper()
+	p, err := New(Config{BackendURL: backend, Cache: cache.New(60*time.Second, 1000), LogLevel: "error", BackendMinVersion: "v1.40.0",
+		BackendVersionCheckTimeout: time.Second, LabelStyle: LabelStyleUnderscores, MetadataFieldMode: MetadataFieldModeTranslated,
+		AlignQueriesWithStep: true}) // the deployed default, as Loki's engine aligns
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.ValidateBackendVersionCompatibility(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	target := "/loki/api/v1/query_range?"
+	if mode == "instant" {
+		target = "/loki/api/v1/query?"
+	}
+	res := doCompatProxyRequest(p, target+oracleForm(q, mode).Encode(), map[string]string{"X-Scope-OrgID": "0"})
+	errText := ""
+	if res.Code != http.StatusOK {
+		var e struct {
+			Error   string `json:"error"`
+			Message string `json:"message"`
+		}
+		if json.Unmarshal(res.Body.Bytes(), &e) == nil {
+			errText = e.Error + e.Message
+		} else {
+			errText = res.Body.String()
+		}
+	}
+	return reduceLogfmtRoute(res.Code, res.Body.Bytes(), errText)
+}

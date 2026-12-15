@@ -2424,6 +2424,11 @@ func (p *Proxy) proxyBareParserMetricQueryRange(w http.ResponseWriter, r *http.R
 	// raw fetch. Queries with post-parser filter stages (e.g. | status >= 400)
 	// bypass this fast path because their filter semantics cannot be replicated by
 	// VL stats alone.
+	// A log range function at the root over one bare `| logfmt`: Loki's series of every key the parser extracts
+	// (logfmt_identity_route.go).
+	if p.tryLogfmtIdentityBuckets(w, r, start, originalQuery, spec, startNanos, endNanos, stepNanos) {
+		return
+	}
 	rangeNanos := spec.rangeWindow.Nanoseconds()
 	if spec.unwrapField == "" && isLogRangeWindowFunc(spec.funcName) && rangeNanos >= stepNanos &&
 		(!p.exactParserSeriesIdentity || !hasDynamicKeyParserStage(spec.baseQuery)) &&
@@ -2604,6 +2609,9 @@ func (p *Proxy) proxyBareParserMetricQuery(w http.ResponseWriter, r *http.Reques
 	endWindow := strconv.FormatInt(evalNanos, 10)
 	rawRead := func(ctx context.Context) ([]bareParserMetricSeries, error) {
 		return p.fetchBareParserMetricSeries(ctx, originalQuery, spec, startWindow, endWindow)
+	}
+	if p.tryLogfmtIdentityInstant(w, r, start, originalQuery, spec, evalNanos) {
+		return
 	}
 	served, raw := p.tryBareRootBucketMergeInstant(w, r, start, originalQuery, spec, evalNanos, rawRead)
 	if served {

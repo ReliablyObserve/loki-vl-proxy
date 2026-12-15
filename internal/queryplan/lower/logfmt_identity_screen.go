@@ -1,6 +1,11 @@
 package lower
 
-import "github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
+import (
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translate"
+)
 
 // The dirty-row screen of the logfmt series identity. The identity of a bare `| logfmt` metric is the stream, its
 // stored level fields and every key Loki's logfmt parser extracts from the line. VictoriaLogs' unpack_logfmt reads
@@ -27,7 +32,7 @@ const LogfmtIdentityDirtyField = "__lvp_d"
 const logfmtIdentityRepack = "__lvp_r"
 
 // logfmtIdentityHazard is the part of the screen that reads the line alone.
-const logfmtIdentityHazard = `[\x00-\x1f\x7f]|(^| )"|\x{FFFD}|^ *\{|=[^ "]*=|` + dynamicPrefix
+const logfmtIdentityHazard = `=[^ "]*=|[\x00-\x1f\x7f]|(^| )"|\x{FFFD}|^ *\{|` + dynamicPrefix
 
 // LogfmtIdentityDirty is the screen's filter: true for a row VictoriaLogs may read differently from Loki.
 var LogfmtIdentityDirty logsql.FilterExpr = logsql.AnyOf{
@@ -52,5 +57,64 @@ func LogfmtIdentityKeyPipes() []logsql.Pipe {
 	return []logsql.Pipe{
 		logsql.PipeSetStreamFields{Fields: dynamicPacked},
 		logsql.PipeRename{Pairs: [][2]string{{"_stream", dynamicSeriesField}}},
+	}
+}
+
+// RootLogfmtIdentity reports a log range function at the root of the plan (count_over_time, rate, bytes_over_time,
+// bytes_rate) over a selector and one bare `| logfmt` stage (no extraction list, no flags) and nothing else: Loki's
+// series are the stream, the stored metadata and every key the parser extracts from each line, which the identity
+// route names from the canonical value of each row (LogfmtIdentityKeyPipes) after the dirty-row screen.
+func RootLogfmtIdentity(p *queryplan.Plan) bool {
+	if p == nil {
+		return false
+	}
+	ra, ok := p.Root.(*queryplan.RangeAgg)
+	if !ok || ra.By != nil || ra.In == nil {
+		return false
+	}
+	switch ra.Op {
+	case logql.RangeCountOverTime, logql.RangeRate, logql.RangeBytesOverTime, logql.RangeBytesRate:
+	default:
+		return false
+	}
+	if len(ra.In.Stages) != 1 {
+		return false
+	}
+	parser, ok := ra.In.Stages[0].(*queryplan.Parse)
+	return ok && parser.Type == logql.ParserLogfmt && parser.Param == "" && parser.Fields == nil && !parser.Strict && !parser.KeepEmpty
+}
+
+// LogfmtIdentityStreamField holds a row's stream in the identity's exact read, where the canonical value takes
+// _stream's place.
+const LogfmtIdentityStreamField = "__lvp_st"
+
+// LogfmtIdentitySelector is the filter of the stream selector of a plan RootLogfmtIdentity reports, as the lowering
+// writes it: the identity's own unpack reads the line under its prefix, so the query's parser is not written.
+func LogfmtIdentitySelector(p *queryplan.Plan, prof Profile) (logsql.FilterExpr, error) {
+	if !RootLogfmtIdentity(p) {
+		return nil, &NotLoweredError{Construct: Construct(p.Root)}
+	}
+	return translate.StreamSelectorFilterOpts(p.Root.(*queryplan.RangeAgg).In.Matchers, prof.Label, prof.StreamFields, logsql.QuoteFieldName,
+		translate.SelectorOptions{ServiceNameStreamLabelOnly: prof.ServiceNameStreamLabelOnly})
+}
+
+// LogfmtIdentityStats is the stats pipe of the identity's bucket read: the rows of each canonical value and screen
+// mark, or their bytes with the rows beside them (a byte sum of zero cannot tell an absent bucket from empty lines).
+func LogfmtIdentityStats(bytes bool) logsql.Pipe {
+	by := []logsql.GroupKey{{Field: dynamicSeriesField}, {Field: LogfmtIdentityDirtyField}}
+	if bytes {
+		return logsql.PipeStats{By: by, Funcs: []logsql.StatsFuncAlias{{Func: logsql.SumLen{Field: "_msg"}, Alias: "c"}, {Func: logsql.Count{}, Alias: "__sample_count"}}}
+	}
+	return logsql.PipeStats{By: by, Funcs: []logsql.StatsFuncAlias{{Func: logsql.Count{}, Alias: "c"}}}
+}
+
+// LogfmtIdentityRowPipes are the pipes of the identity's exact read after the screen and the canonical value (kept
+// with LogfmtIdentityStreamField): the rows filter keeps, with the fields Loki's reader reads, at most limit of them.
+func LogfmtIdentityRowPipes(filter logsql.FilterExpr, limit int) []logsql.Pipe {
+	return []logsql.Pipe{
+		logsql.PipeFilter{Expr: filter},
+		logsql.PipeFields{Labels: []string{"_time", "_msg", LogfmtIdentityStreamField, "level", "detected_level"}},
+		logsql.PipeRename{Pairs: [][2]string{{LogfmtIdentityStreamField, "_stream"}}},
+		logsql.PipeLimit{N: limit},
 	}
 }

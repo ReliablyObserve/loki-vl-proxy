@@ -19,6 +19,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   For example, a line `level=warn` stored with `detected_level=error` now answers
   `detected_level="error"` instead of `"warn"`. Cached metric answers are read again
   once after the upgrade (`@stream-level-series-v5`).
+- `count_over_time`, `rate`, `bytes_over_time` and `bytes_rate` over a single bare
+  `| logfmt` with no grouping now answer Loki's series by default: the stream, the
+  stored `detected_level` and every key the parser extracts from each line, with
+  `_extracted` where a key collides with a stream or metadata label. Before, lines
+  with different keys were folded into one series per stream. VictoriaLogs groups
+  the rows by their parsed keys in one stats read. Rows VictoriaLogs may parse
+  differently from Loki (repeated keys, unusual quoting, `=` inside a bare value,
+  control bytes and similar) are read again and parsed the way Loki parses them.
+  That second read is bounded by `-manual-range-metric-row-limit`. A line whose key
+  is `__error__` answers Loki's pipeline error. Covered by the same cache fence
+  (`@stream-level-series-v5`).
 
 ## [2.471.0] - 2026-12-15
 

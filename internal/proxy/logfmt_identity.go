@@ -3,6 +3,8 @@ package proxy
 import (
 	"strings"
 	"unicode/utf8"
+
+	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
 )
 
 // logfmtIdentityGroupDirty reports a canonical value of the logfmt series identity (lower.LogfmtIdentityKeyPipes)
@@ -65,3 +67,18 @@ func (n *rootNamer) logfmtIdentityMetric(value string) map[string]string {
 	}
 	return metric
 }
+
+// logfmtIdentityRowLabels is the Loki labels of one row the identity reads again (a row the screen or its group marks):
+// the stream's labels, the row's detected_level (setBareParserMetricDetectedLevel), then the pairs of Loki's logfmt
+// reader (templateExpressionParse), `__error__` included when the line names it.
+func (n *rootNamer) logfmtIdentityRowLabels(entry map[string]interface{}, rowLevels *logRowLevels) map[string]string {
+	msg, _ := entry["_msg"].(string)
+	desc := n.p.logQueryStreamDescriptor(n.lt, asString(entry["_stream"]), asString(entry["level"]), n.streamLabelCache, n.streamDescriptorCache)
+	labels := cloneStringMap(desc.translatedLabels)
+	setBareParserMetricDetectedLevel(labels, entry, desc, rowLevels)
+	templateExpressionParse(logfmtIdentityStage, msg, labels, map[string]bool{})
+	return labels
+}
+
+// logfmtIdentityStage is the identity's parser: one bare `| logfmt`.
+var logfmtIdentityStage = &logqlpkg.ParserStage{Type: logqlpkg.ParserLogfmt}

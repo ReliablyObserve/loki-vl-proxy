@@ -31,7 +31,7 @@ var logfmtIdentityHazards = []string{
 	`{"a":1}`, `a="x b="y`, `a="x"b=2`, `a="=" a=1`, `a=1 a="="`, `a="=" b=1`, `a="x y" a=z`,
 	`a=x"y b=2`, "a=1\x01b=2", `a=1 b="c d" b=e`, `a=1 A=2`, `_a=1 a=2`, `a=1 __lvp_p_a=2`, `a="\""`, `a="\\"`,
 	`a="x\\" b=2`, `a=\" b=2`, `a=b\c`, `trailing=1 `, `a=1  a=2`, "a=\xff", "k\xff=1", "a= b", "é=1",
-	`a=1 b`, `b a=1`, `a=-1 b=+2`, `a="" a=1`, `a=1 a=""`, `i=7 x=1`, `level=warn x=1`, `service_name=s x=1`,
+	`a=1 b`, `b a=1`, `a=-1 b=+2`, `a="" a=1`, `a=1 a=""`, `i=7 x=1`, `level=warn x=1`, `service_name=s x=1`, `__error__=boom x=1`, `a=1 __error_details__=d`,
 	`ts=12 level=info caller=handler.go:42 msg="request done" method=GET path=/api/v1/users status=200 duration=12ms`,
 	`time=2026-12-15T10:00:00.123Z level=error err="dial tcp 10.0.0.1:5432: connect: connection refused" component=db`,
 	`msg="user \"bob\" logged in" user=bob ip=10.1.2.3`, `level=info url="http://x/y?a=1&b=2" k=v`, `level=info empty= k=v`,
@@ -74,9 +74,11 @@ func logfmtIdentityLine(r *rand.Rand) string {
 // level label on some), and the detected_level Loki's ingester writes as structured metadata (stored by
 // VictoriaLogs as a field of the row).
 type logfmtIdentityRow struct {
-	line          string
-	stream        [][2]string
-	detectedLevel string
+	line   string
+	stream [][2]string
+	// detectedLevel is empty for a row stored without one (VictoriaLogs' level chain derives it, as Loki's ingest
+	// does); storedLevel is a `level` stored beside the line (structured metadata, a label of the series).
+	detectedLevel, storedLevel string
 }
 
 func logfmtIdentityTable() []logfmtIdentityRow {
@@ -94,7 +96,15 @@ func logfmtIdentityTable() []logfmtIdentityRow {
 			// Loki's ingester takes detected_level from the stream's level label.
 			stream, level = append(stream, [2]string{"level", "warn"}), "warn"
 		}
-		rows[i] = logfmtIdentityRow{line: line, stream: stream, detectedLevel: level}
+		row := logfmtIdentityRow{line: line, stream: stream, detectedLevel: level}
+		switch {
+		case i%5 == 0:
+		case i%7 == 3:
+			row.detectedLevel = ""
+		case i%11 == 4:
+			row.detectedLevel, row.storedLevel = "", []string{"info", "ERROR", "Warn", "fatal"}[i%4]
+		}
+		rows[i] = row
 	}
 	return rows
 }
@@ -119,28 +129,39 @@ func TestLogfmtIdentityScreenMatchesLoki(t *testing.T) {
 		t.Cleanup(func() { writeLogfmtIdentityRecording(t, recorded) })
 	}
 	rows := logfmtIdentityTable()
+	p := lineFieldsProxy(t, "http://127.0.0.1:1", "buffered")
+	namer := p.newRootNamer(t.Context(), nil, bareParserMetricCompatSpec{funcName: "count_over_time", baseQuery: `{app="e"} | logfmt`})
+	defer namer.close()
 	cases := make([]oraclerun.ProcessCase, len(rows))
 	for i, row := range rows {
 		labels := map[string]string{}
 		for _, kv := range row.stream {
 			labels[kv[0]] = kv[1]
 		}
-		cases[i] = oraclerun.ProcessCase{ID: strconv.Itoa(i), Query: `{app="e"} | logfmt`, Labels: labels, Line: row.line,
-			Metadata: map[string]string{detectedLevelLabel: row.detectedLevel}}
+		metadata := row.metadata()
+		if row.detectedLevel == "" {
+			// Loki's ingest stores the level it reads from the row; VictoriaLogs holds the row without it, and the level
+			// chain derives the same (the proxy's derivation, held to Loki's ingest by its own tests).
+			metadata[detectedLevelLabel] = logfmtIdentityIngestLevel(namer, row)
+		}
+		cases[i] = oraclerun.ProcessCase{ID: strconv.Itoa(i), Query: `{app="e"} | logfmt`, Labels: labels, Line: row.line, Metadata: metadata}
 	}
 	answers := lokiProcessAnswers(t, "logfmt_identity_screen", cases)
 	at := time.Unix(1700000400, 0).UTC()
 	var store oraclerun.ServeDataSet
 	for i, row := range rows {
-		store.Rows = append(store.Rows, oraclerun.ServeRow{TS: at.UnixNano() + int64(i), Stream: row.stream,
-			Fields: [][2]string{{"_msg", row.line}, {detectedLevelLabel, row.detectedLevel}}})
+		fields := [][2]string{{"_msg", row.line}}
+		for name, value := range row.metadata() {
+			fields = append(fields, [2]string{name, value})
+		}
+		store.Rows = append(store.Rows, oraclerun.ServeRow{TS: at.UnixNano() + int64(i), Stream: row.stream, Fields: fields})
 	}
-	var pipes []logsql.Pipe
-	pipes = append(pipes, logsql.PipeCopy{Pairs: [][2]string{{"i", "__lvp_i"}}})
-	pipes = append(pipes, lower.LogfmtIdentityScreenPipes()...)
-	pipes = append(pipes, lower.LogfmtIdentityKeyPipes()...)
-	pipes = append(pipes, logsql.PipeFields{Labels: []string{"__lvp_i", lower.LogfmtIdentityDirtyField, dynamicSeriesHashLabel}})
-	query := appendMixedClassPipes("*", pipes)
+	// The route's exact read (logfmtIdentityText) over every row, with the row's number copied and the fields the fold
+	// and the exact reader read.
+	query := logfmtIdentityText(logsql.Wildcard{}, true,
+		logsql.PipeCopy{Pairs: [][2]string{{"i", "__lvp_i"}}},
+		logsql.PipeFields{Labels: []string{"__lvp_i", lower.LogfmtIdentityDirtyField, dynamicSeriesHashLabel, "_msg", lower.LogfmtIdentityStreamField, "level", detectedLevelLabel}},
+		logsql.PipeRename{Pairs: [][2]string{{lower.LogfmtIdentityStreamField, "_stream"}}})
 	for _, version := range []struct{ name, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.56.0", ""}} {
 		t.Run(version.name, func(t *testing.T) {
 			var backend *oraclerun.VLServer
@@ -158,10 +179,8 @@ func TestLogfmtIdentityScreenMatchesLoki(t *testing.T) {
 			if len(lines) != len(rows) {
 				t.Fatalf("%d rows for %d lines", len(lines), len(rows))
 			}
-			p := lineFieldsProxy(t, "http://127.0.0.1:1", "buffered")
-			namer := p.newRootNamer(t.Context(), nil, bareParserMetricCompatSpec{funcName: "count_over_time", baseQuery: `{app="e"} | logfmt`})
-			defer namer.close()
-			dirty, clean := 0, 0
+			rowLevels := p.newLogRowLevels()
+			dirty, clean, errored := 0, 0, 0
 			var wrong []string
 			for _, text := range lines {
 				var row map[string]string
@@ -172,19 +191,20 @@ func TestLogfmtIdentityScreenMatchesLoki(t *testing.T) {
 				if err != nil {
 					t.Fatalf("row %s: %v", text, err)
 				}
-				if row[lower.LogfmtIdentityDirtyField] == "1" {
-					dirty++
-					continue
+				want := answers[i].Labels
+				if want[errorLabel] != "" {
+					errored++
 				}
 				got, ok := logfmtIdentityLabels(namer, row[dynamicSeriesHashLabel])
-				if !ok {
-					dirty++ // the proxy marks the group: the exact reader answers it
-					continue
+				if row[lower.LogfmtIdentityDirtyField] == "1" || !ok {
+					// The screen or the proxy marks the row: the exact reader answers it.
+					dirty++
+					got = namer.logfmtIdentityRowLabels(logfmtIdentityEntry(row), &rowLevels)
+				} else {
+					clean++
 				}
-				clean++
-				want := answers[i].Labels
 				if fmt.Sprint(got) != fmt.Sprint(want) {
-					wrong = append(wrong, fmt.Sprintf("line %q: proxy %v, Loki %v", rows[i].line, got, want))
+					wrong = append(wrong, fmt.Sprintf("line %q (dirty %v): proxy %v, Loki %v", rows[i].line, !ok || row[lower.LogfmtIdentityDirtyField] == "1", got, want))
 				}
 			}
 			sort.Strings(wrong)
@@ -195,14 +215,55 @@ func TestLogfmtIdentityScreenMatchesLoki(t *testing.T) {
 				t.Error(w)
 			}
 			if len(wrong) > 0 {
-				t.Fatalf("%d of %d clean rows are named otherwise than Loki names them", len(wrong), clean)
+				t.Fatalf("%d of %d rows are named otherwise than Loki names them", len(wrong), len(rows))
 			}
-			if clean < 300 {
-				t.Fatalf("only %d clean rows: the table no longer holds plain lines", clean)
+			if clean < 300 || errored == 0 {
+				t.Fatalf("%d clean rows, %d with __error__: the table no longer holds plain lines or error keys", clean, errored)
 			}
-			t.Logf("%s: %d rows, %d clean (Loki's labels), %d read exactly", version.name, len(rows), clean, dirty)
+			t.Logf("%s: %d rows, %d clean (folded), %d read exactly, %d name __error__ (Loki's pipeline error)", version.name, len(rows), clean, dirty, errored)
 		})
 	}
+}
+
+// metadata is what Loki stores beside the row as structured metadata, and VictoriaLogs as its fields.
+func (r logfmtIdentityRow) metadata() map[string]string {
+	m := map[string]string{}
+	if r.detectedLevel != "" {
+		m[detectedLevelLabel] = r.detectedLevel
+	}
+	if r.storedLevel != "" {
+		m["level"] = r.storedLevel
+	}
+	return m
+}
+
+// logfmtIdentityEntry is a row of the VictoriaLogs answer as the route's exact read returns it.
+func logfmtIdentityEntry(row map[string]string) map[string]interface{} {
+	entry := map[string]interface{}{}
+	for _, name := range []string{"_msg", "_stream", "level", detectedLevelLabel} {
+		if v, ok := row[name]; ok {
+			entry[name] = v
+		}
+	}
+	return entry
+}
+
+// logfmtIdentityIngestLevel is the detected_level the proxy derives for a row stored without one, from the stored
+// row alone (stream, stored level, line).
+func logfmtIdentityIngestLevel(n *rootNamer, row logfmtIdentityRow) string {
+	pairs := make([]string, 0, len(row.stream))
+	for _, kv := range row.stream {
+		pairs = append(pairs, kv[0]+"="+strconv.Quote(kv[1]))
+	}
+	sort.Strings(pairs)
+	entry := map[string]interface{}{"_msg": row.line, "_stream": "{" + strings.Join(pairs, ",") + "}"}
+	if row.storedLevel != "" {
+		entry["level"] = row.storedLevel
+	}
+	levels := n.p.newLogRowLevels()
+	labels := cloneStringMap(n.p.logQueryStreamDescriptor(n.lt, entry["_stream"].(string), row.storedLevel, n.streamLabelCache, n.streamDescriptorCache).translatedLabels)
+	setBareParserMetricDetectedLevel(labels, entry, n.p.logQueryStreamDescriptor(n.lt, entry["_stream"].(string), row.storedLevel, n.streamLabelCache, n.streamDescriptorCache), &levels)
+	return labels[detectedLevelLabel]
 }
 
 // logfmtIdentityLabels names a canonical value's series as the identity's clean groups are named, ok false for a
