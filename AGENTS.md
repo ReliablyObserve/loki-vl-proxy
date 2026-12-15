@@ -409,6 +409,29 @@ matrix in its PR summary, with links to retained, reproducible evidence.
 Infrastructure, release metadata and documentation changes may mark this matrix
 not applicable with their scope reason; they must not claim runtime savings.
 
+## Review every optimization for reuse (hard rule)
+
+Before changing performance, identify the unit of work saved. Search the code, conformance cases and
+`conformance/registry/optimization-reuse.json` for existing implementations. Check other query families,
+API endpoints, planner routes, lowering targets and legacy fallbacks for the same opportunity. Prefer one
+implementation where the semantics agree. Record why a separate implementation or an exclusion is necessary.
+
+For every new or changed optimization, register the mechanism, consumers, cases and executable tests.
+List plausible candidates and exclusions with reasons. Run `go run ./test/registry/cmd/regload reuse`
+and check the direct callers. Review indirect calls and unregistered mechanisms manually. Revisit affected
+entries whenever a planner or lowering change moves traffic. A source link is not evidence of a runtime hit.
+
+Show the affected shapes and an unaffected control in the PR. Compare base, branch and the relevant
+reference on identical inputs. Separate cold, repeat and moved windows, route and lowering on/off.
+Report actual hits, misses, partial reuse, bypass reasons, backend calls and bytes, latency, CPU and memory
+where applicable. Include adverse data distributions. Mark missing evidence explicitly. Never extrapolate
+a win on one shape to another. Keep the existing performance and correctness gates.
+
+Before sharing results, prove values, ordering, labels, status, complete errors, tenant limits through
+the shared resolver, expiry, invalidation and fallback. Include restart and peer isolation for shared caches.
+Keep eligibility in the evaluator when only runtime can prove completeness. A planner decision or sampled
+hint alone cannot authorize reuse.
+
 ## Cache reuse on every layer, proven in every pull request (hard rule)
 
 Every request reuses what an earlier request already computed, on each cache semantic layer above, across the fleet's
