@@ -148,6 +148,31 @@ class BackfillFlushTest(unittest.TestCase):
         return [[{"stream": {"app": "checkpoint", "part": str(i)},
                   "values": [["1800000000000000000", "original line"]]} for i in range(size)] for size in sizes]
 
+    def test_alike_keys_backfill_is_opt_in_and_preserves_both_orders_on_both_backends(self):
+        for enabled in ("0", "1"):
+            with mock.patch.dict(os.environ, {"LOG_BACKFILL_ALIKE_KEYS": enabled}):
+                calls, error = self.run_backfill(None, seconds=1, batches=self.batches(1))
+            self.assertIsNone(error)
+            self.assertEqual(len(calls), 2)
+            self.assertEqual(calls[0][1], calls[1][1])
+            streams = json.loads(calls[0][1])["streams"]
+            if enabled == "0":
+                self.assertEqual(len(streams), 1)
+                continue
+            jobs = {s["stream"]["job"]: s["values"] for s in streams[1:]}
+            self.assertEqual(set(jobs), {"ka", "kf", "kn"})
+            nested = [json.loads(line) for _, line in jobs.pop("kn")]
+            self.assertEqual(list(nested[2]), ["zone", "zone.code", "duration_ms"])
+            self.assertEqual(nested[2]["zone"]["code"], "east")
+            self.assertEqual(nested[2]["zone.code"], "west")
+            self.assertLess(nested[2]["duration_ms"], min(row["duration_ms"] for row in nested[:2]))
+            for job, rows in jobs.items():
+                fields = [json.loads(line) if job == "ka" else dict(kv.split("=") for kv in line.split())
+                          for _, line in rows]
+                self.assertEqual([list(row)[:-1] for row in fields],
+                                 [["zone.code"], ["zone_code"], ["zone.code", "zone_code"], ["zone_code", "zone.code"]])
+                self.assertNotEqual(fields[2]["duration_ms"], fields[3]["duration_ms"])
+
     def test_checkpoint_preserves_every_payload_timestamp_and_label_without_consuming_rng(self):
         original, error = self.run_backfill(None)
         self.assertIsNone(error)
