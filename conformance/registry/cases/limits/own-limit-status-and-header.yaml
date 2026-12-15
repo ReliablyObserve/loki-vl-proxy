@@ -1,0 +1,57 @@
+id: limits/own-limit-status-and-header
+title: A refusal by a limit only the proxy has is marked, and -own-limit-status sets its status
+pending: true
+proves:
+  - heavy-metric-fetch-bounds
+consumer: any
+why: |
+  Loki has no row limit on a range metric query, no binary-expression budgets,
+  no fan-out limit and no query size or planning budget: a query over one of
+  the proxy's limits is one Loki answers. The proxy refuses it as Loki refuses
+  a query over one of Loki's own limits, 400 with that class's text, so a
+  gateway that keeps Loki behind the proxy and retries a server error there
+  (the usual migration shape) cannot tell it from a 400 Loki would repeat and
+  the client gets a 400 for a query Loki answers. The refusal is marked whatever
+  the configuration: the header X-Loki-VL-Own-Limit: true says the answer is one
+  Loki would give (the flag that refused it is in the log line only), and
+  -own-limit-status moves the status of exactly these refusals, so
+  such a gateway fails the request over to Loki on the status or on the header.
+  Loki's own limits (max_query_series, max_query_length, max_query_lookback,
+  the message size) keep Loki's status and carry no header; the text, the body
+  shape and the request error log line are the same either way.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'count_over_time({env="production"}[5m])'
+    start: now-7d
+    end: now
+    step: "604.8"
+  headers:
+    X-Scope-OrgID: "0"
+  precondition: |
+    The selector matches more rows than -manual-range-metric-row-limit over a
+    range of at least -backend-heavy-query-min-range, with no pipeline stage,
+    and the proxy runs with -own-limit-status=500.
+  proxy_flags:
+    - "-own-limit-status=500"
+  verify:
+    blocked_by: volume
+    reason: "a selector matching more rows than -manual-range-metric-row-limit; the expectation is the proxy's own status, header and limit text where Loki answers the query"
+compare:
+  mode: exact
+  fields: [status]
+  expect:
+    status: 500
+    headers:
+      X-Loki-VL-Own-Limit: "true"
+    body: limit reached while evaluating the query
+    log_contains:
+      - limit_flag=-manual-range-metric-row-limit
+    note: |
+      Without -own-limit-status the same request answers 400 with the same body
+      and the same header. Loki answers the query (200). Pinned by
+      TestOwnLimitStatus_FailureStatus, TestOwnLimitStatus_HeaderIsTrue,
+      TestOwnLimitStatus_RowLimitAnswersConfiguredStatus and
+      TestOwnLimitStatus_StepLayerAnswersTheHeldFailureWithStatusAndHeader
+      (internal/proxy) and TestOwnLimit (internal/lokierr).
