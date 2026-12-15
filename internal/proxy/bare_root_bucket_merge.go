@@ -532,7 +532,17 @@ func (p *Proxy) rootWriteAnswer(w http.ResponseWriter, ctx context.Context, c ro
 		status = p.writeHitsInstantVector(w, c.manualFunc, series, c.endT, c.window)
 	} else {
 		// Past the buffered bound the answer streams (answer_stream.go), as Loki answers it.
+		// The steps writer decides whether to capture on its first Write.
+		run, _ := ctx.Value(queryStepsRunKey{}).(*queryStepsRun)
+		if run != nil && run.root {
+			markQueryStepsEvaluated(ctx)
+		}
 		status = p.writeRootMatrix(ctx, w, c, series)
+		if run != nil && run.root && (status != http.StatusOK || unwrapAnswerFailed(ctx, nil) || unwrapAnswerUncertain(ctx, nil)) {
+			run.mu.Lock()
+			run.perStep = false
+			run.mu.Unlock()
+		}
 	}
 	p.rootStage("merge", "served", stage)
 	elapsed := time.Since(c.start)
