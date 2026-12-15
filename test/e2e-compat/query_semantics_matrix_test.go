@@ -376,7 +376,7 @@ func validateQuerySemanticsMatrix(matrix querySemanticsMatrix) error {
 			return fmt.Errorf("query semantics case must define id, endpoint, query, and expectation: %+v", tc)
 		}
 		switch tc.Endpoint {
-		case "query", "query_range", "detected_fields":
+		case "query", "query_range", "detected_fields", "patterns":
 		default:
 			return fmt.Errorf("unsupported query semantics endpoint %q in case %q", tc.Endpoint, tc.ID)
 		}
@@ -388,6 +388,9 @@ func validateQuerySemanticsMatrix(matrix querySemanticsMatrix) error {
 		if tc.Proxy == "cold" && (tc.Endpoint != "query_range" || tc.Expectation != "success" || tc.Compare != "log_entries" || !tc.RequireNonEmpty) {
 			return fmt.Errorf("cold case %q must compare nonempty complete log answers", tc.ID)
 		}
+		if tc.Endpoint == "patterns" && tc.Compare != "pattern_samples" {
+			return fmt.Errorf("patterns case %q must compare samples", tc.ID)
+		}
 		switch tc.Expectation {
 		case "success", "client_error", "server_error":
 		default:
@@ -395,7 +398,7 @@ func validateQuerySemanticsMatrix(matrix querySemanticsMatrix) error {
 		}
 		if tc.Window != "" {
 			window, err := time.ParseDuration(tc.Window)
-			if tc.Endpoint != "query_range" || err != nil || window <= 0 {
+			if (tc.Endpoint != "query_range" && tc.Endpoint != "patterns") || err != nil || window <= 0 {
 				return fmt.Errorf("case %q needs a positive query_range window", tc.ID)
 			}
 		}
@@ -416,6 +419,10 @@ func validateQuerySemanticsMatrix(matrix querySemanticsMatrix) error {
 		}
 		metric := tc.ExpectResultType == "matrix" || tc.ExpectResultType == "vector"
 		switch tc.Compare {
+		case "pattern_samples":
+			if tc.Endpoint != "patterns" || tc.Window != "1h" || tc.Step != "" || !tc.RequireNonEmpty {
+				return fmt.Errorf("patterns case %q needs a nonempty one-hour chart at the derived step", tc.ID)
+			}
 		case "detected_field_sample":
 			if tc.Endpoint != "detected_fields" || tc.LineLimit <= 0 || len(tc.ExpectedFields) == 0 {
 				return fmt.Errorf("detected field case %q needs the sample endpoint, line limit and field labels", tc.ID)
@@ -495,7 +502,7 @@ func querySemanticsParams(tc querySemanticsCase, evaluation time.Time) url.Value
 	evaluation = querySemanticsEvaluation(tc, evaluation)
 	params := url.Values{}
 	params.Set("query", tc.Query)
-	if tc.Endpoint == "query_range" || tc.Endpoint == "detected_fields" {
+	if tc.Endpoint == "query_range" || tc.Endpoint == "detected_fields" || tc.Endpoint == "patterns" {
 		window := 10 * time.Minute
 		if tc.Window != "" {
 			// The manifest validator checks the optional request window before any row runs.
@@ -505,7 +512,7 @@ func querySemanticsParams(tc querySemanticsCase, evaluation time.Time) url.Value
 		params.Set("end", fmt.Sprintf("%d", evaluation.UnixNano()))
 		if tc.Endpoint == "detected_fields" {
 			params.Set("line_limit", strconv.Itoa(tc.LineLimit))
-		} else {
+		} else if tc.Endpoint != "patterns" {
 			params.Set("limit", "1000")
 			if tc.Step != "" {
 				params.Set("step", tc.Step)
@@ -1704,6 +1711,10 @@ func TestQuerySemanticsMatrix(t *testing.T) {
 	for _, tc := range matrix.Cases {
 		tc := tc
 		t.Run(tc.ID, func(t *testing.T) {
+			if tc.Compare == "pattern_samples" {
+				runPatternsMatrixCase(t, tc)
+				return
+			}
 			// A filtered subtest must also prove its source. Cache only completed
 			// positive checks in this isolated run, never a missing or failed one.
 			if control, ok := sources[tc.SourceControl]; ok && !sourcePassed[control.ID] {

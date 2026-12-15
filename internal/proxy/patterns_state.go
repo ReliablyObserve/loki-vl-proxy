@@ -262,20 +262,34 @@ func (p *Proxy) patternsFromState(r *http.Request, scope patternQueryScope, maxL
 		// A range inside the retention is counted with it, for the caller to answer the request without the
 		// state when the retention holds too many; a longer range costs more to count than the retention and is
 		// counted only then, by the caller.
-		var retained int
-		var retainedErr, rangeErr error
 		var wg sync.WaitGroup
+		var rangeErr error
+		var overCap bool
+		retentionCtx := ctx
 		if scope.startNs >= retainFrom {
+			var cancel context.CancelCauseFunc
+			retentionCtx, cancel = context.WithCancelCause(ctx)
+			defer cancel(nil)
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
 				lines, rangeErr = p.countPatternLines(ctx, scope, scope.startNs, patternSamplesEndNs(scope.endNs))
+				// The range is a subset of the retention. If it alone rules out
+				// both builds, the caller only needs its count to answer locally.
+				overCap = rangeErr == nil && lines > max(maxLines, store.maxBuildLines)
+				if overCap {
+					cancel(errAbandonedByProxy)
+				}
 			}()
 		}
-		retained, retainedErr = p.countPatternLines(ctx, scope, retainFrom, patternSamplesEndNs(scope.endNs))
+		retained, retainedErr := p.countPatternLines(retentionCtx, scope, retainFrom, patternSamplesEndNs(scope.endNs))
 		wg.Wait()
 		if rangeErr != nil {
 			lines = -1
+		}
+		if overCap {
+			p.observeInternalOperation(ctx, "patterns_state", "over_cap", 0)
+			return nil, 0, lines, false
 		}
 		if retainedErr != nil {
 			return nil, 0, lines, false
