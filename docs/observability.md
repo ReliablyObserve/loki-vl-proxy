@@ -1237,6 +1237,7 @@ The capability layer (see [capability gates](reference/capability-gates.md)) exp
 
 With `-debug-vl-calls-header`, `X-Loki-VL-Query-Plan-Lowering` reports the configured mode (`on` or `off`). It does not certify that a plan served the request.
 `X-Loki-VL-Query-Steps` reports the step lookup at header time, such as `cache=partial`, `cache=miss,admission=evaluator` or `eligibility=shape` when the shape was skipped.
+`cache=fallback,fallback=root_gap_error` means a missing interval failed for a root query. The proxy evaluates the full window to select the original error and line.
 `X-Loki-VL-Route` identifies the observed step evaluator, including the producer of a reused fragment.
 Missing headers mean no observation. A miss does not establish a successful store. Later streaming failures and asynchronous stores are outside this snapshot.
 

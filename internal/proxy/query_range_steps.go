@@ -376,7 +376,7 @@ func (p *Proxy) serveQueryRangeSteps(w http.ResponseWriter, r *http.Request, log
 	fragments, failed, complete := p.evaluateQueryStepsGaps(r, grid, gaps, w.Header())
 	if failed != nil && grid.root {
 		// A conversion error names a line from the original window.
-		return whole("fallback")
+		return whole("fallback", "root_gap_error")
 	}
 	if failed != nil {
 		// The missing steps fail: their answer is the request's.
