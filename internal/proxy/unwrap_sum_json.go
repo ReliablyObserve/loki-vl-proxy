@@ -132,9 +132,10 @@ func (c *unwrapCheck) legacyNumericSumFilter(base, field string) (string, logsql
 	if !ok {
 		return base, nil, false
 	}
-	raw, ok := strings.CutSuffix(base, " "+(logsql.PipeFilter{Expr: expr}).String())
-	if !ok || !strings.HasSuffix(raw, " | unpack_json") {
+	unpack := " " + (logsql.PipeUnpackJSON{}).String()
+	prefix, ok := strings.CutSuffix(base, unpack+" "+(logsql.PipeFilter{Expr: expr}).String())
+	if !ok {
 		return base, nil, false
 	}
-	return raw, expr, true
+	return prefix + unpack, expr, true
 }
