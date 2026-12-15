@@ -389,6 +389,7 @@ Last run: 2026-12-05T14:28:37Z on `80dba6e0`, window [1796474820, 1796478420].
 | `semantics/stddev-stdvar-over-time-range-window` — stddev and stdvar over time with unwrap and a range that is not the step answer Loki's window (fixed) | #1437 | 0 | 0 |
 | `semantics/stddev-stdvar-over-time-step-bucket` — stddev and stdvar over time with unwrap and range == step are the window ending at T, like Loki (fixed) | #1368 | 0 | 0 |
 | `semantics/stdvar-grouped-binary-marker` — stdvar_over_time under a grouping, a ranking or without a parser answers 200, and with its own by() has Loki's values (fixed) | #1368 | 0 | 0 |
+| `semantics/stdvar-lowering-loses-unwrap-error` — An unwrap conversion error under a parser series identity read by the window evaluator (fixed) | #2257 | 0 | 0 |
 | `semantics/stored-level-hidden-beside-json-level-key` — A stored level beside a JSON line that holds a level key shows as structured metadata when the row stores fields beside its line, and a f... | (this pull request) | 0 | 0 |
 | `semantics/stream-grouped-sum-skips-parsers` — A sum grouped by stream labels over `\| json` and `\| logfmt` with the errors dropped is counted by VictoriaLogs stats with no parser, li... | #1860 | 0 | 0 |
 | `semantics/stream-order-by-structured-metadata-beside-line` — Streams that differ by structured metadata beside a JSON line are listed in Loki's order, the ingest-time detected_level included (fixed,... | (this pull request) | 0 | 0 |
