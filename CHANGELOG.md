@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.471.0] - 2026-12-15
+
 ### Fixed
 
 - A VictoriaLogs 502 that reports a fixed memory limit for a query pipe no longer
