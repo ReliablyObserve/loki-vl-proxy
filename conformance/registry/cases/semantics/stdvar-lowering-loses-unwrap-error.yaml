@@ -1,0 +1,76 @@
+id: semantics/stdvar-lowering-loses-unwrap-error
+title: 'An unwrap conversion error under a parser series identity read by the window evaluator (fixed)'
+pending: true
+proves:
+  - loki_api_v1_query_range
+  - status-400
+consumer: explore
+why: |
+  Issue #2210. The metric corpus query q-4444dde96b29 (input fa0fbd9f59d9c5ac) holds a line with
+  duration_ms=abc. Loki 3.7.10 answers its query_range at step 60 (range 5m) with SampleExtractionErr
+  and status 400. With the query plan's lowering on, the proxy answered 200 on VictoriaLogs v1.49.0 and
+  v1.56.0. With the lowering off it answered 400.
+
+  Cause, in the plan flow: on a range longer than the step the lowering writes a parser's series
+  identity ahead of the unwrap gate (Profile IdentityAhead, the window evaluator's read, folded in
+  VictoriaLogs). Its set_stream_fields blanks _stream_id and its rename moves _stream away. The unwrap
+  conversion check reads the rows its counting gate flags from the read's query up to the gate, then
+  reads each one again as stored by _stream_id to replay Loki's pipeline. Through the identity the flagged
+  row came back without _stream_id, so it was never reread, no error was found, and the answer stood.
+  The other request kinds (instant, step = range, step > range) write the identity after the gate and
+  kept the error. The defect is not specific to stdvar: it applies to every range function over an unwrap
+  the identity is written for (avg, stddev, stdvar, max, min, first and last over time, plain, duration()
+  or bytes()) under sum, avg, max or min, after a bare json or logfmt parser, also as a binary operand, on
+  the step < range read. The route rule still delegates these rows to the handler; the conversion check's
+  lookup base now comes from the typed plan. In the metric differential 60 rows send the new lookup.
+
+  Fix: lower.UnwrapLookupBase cuts the identity the lowering of the plan wrote ahead of the gate (the
+  whole identity, or its delete and hash after a folded read's prefixed unpack), read from the typed plan
+  at any depth (binary operands too). The check's flagged-row lookup reads that base. The identity's
+  pipes only write fields, so the same rows are flagged. Nothing changes on a clean read: the lookup is
+  sent only when the read flagged a row. Answers cached as a 200 before the fix are fenced by
+  @unwrap-dynamic-identity-v5.
+
+  TestUnwrapErrorUnderIdentityAheadMatchesLoki (internal/querycorpus) replays the recorded Loki engine
+  and VictoriaLogs v1.49.0 and v1.56.0 answers through the real handlers. It covers the issue's two corpus
+  rows on the same data and requests, plus 10 shapes around them: every function, both parsers, duration
+  and bytes conversions, `| __error__=""` after the unwrap, a line filter that drops the rejected lines,
+  max over max_over_time and a binary operation. Each runs on 4 request kinds, with the lowering on and
+  off (the two shapes without an error with it on only: off, the translator's series reading is
+  semantics/unwrap-per-series-identity-raw-rows). Every run is Loki's answer, and an error matches to the
+  status, Content-Type and every byte of the body as Loki's HTTP error writer puts it on the wire.
+  TestPlanMatchesLokiOnMetricQueries holds the 60 re-recorded corpus rows; 60 entries left the
+  delegated-known list (363 to 303), q-4444dde96b29 and q-d8020de6db27 among them.
+  TestUnwrapLookupBaseLeavesTheStoredStream (internal/queryplan/lower) holds the base for 240 shapes.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'avg by (app) (stdvar_over_time({app="api-gateway"} | logfmt | unwrap duration_ms [5m]))'
+    start: '2025-12-31T23:00:00Z'
+    end: '2026-01-01T00:00:00Z'
+    step: "60"
+  headers:
+    X-Scope-OrgID: "0"
+  verify:
+    blocked_by: fixture
+    reason: 'the recorded differential builds the exact synthetic streams and invalid line; the standing live stack does not establish that fixture'
+compare:
+  mode: observed
+  fields: [status, error_text]
+  expect: |
+    Lowering on and off: Loki's 400 SampleExtractionErr for the series of the first rejected sample,
+    with Loki's Content-Type and every byte of its body.
+gap:
+  status: fixed
+  fixed_by: "d78d48da2"
+  impact: explore-visible
+  effort: S
+  area: 'internal/queryplan/lower (unwrap_dynamic.go: UnwrapLookupBase); internal/proxy (unwrap_conversion_error.go: the flagged-row lookup reads it)'
+  loki: '400 SampleExtractionErr on the invalid sample'
+  proxy: '400 SampleExtractionErr on the invalid sample, lowering on and off'
+  planned_test: 'TestUnwrapErrorUnderIdentityAheadMatchesLoki and TestPlanMatchesLokiOnMetricQueries (internal/querycorpus), TestUnwrapLookupBaseLeavesTheStoredStream (internal/queryplan/lower)'
+  note: 'Refs #2210.'
+  visual: none
+  visual_reason: 'an API status and error body difference on generator data with an unconvertible value; proven by the recorded differential'
+  clusters: []
