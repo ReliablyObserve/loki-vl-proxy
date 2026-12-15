@@ -35,7 +35,8 @@ compare:
   expect: |
     HTTP 200 after three stats calls. Every series label, time and value
     equals internal/proxy/testdata/loki_stats_memory_matrix.json.
-    A failed child returns the failure without a partial result.
+    A second fixed refusal returns HTTP 502, no X-Loki-VL-Own-Limit header
+    and only the message Backend query exceeded its memory limit.
 gap:
   status: fixed
   fixed_by: "pending"
@@ -46,5 +47,5 @@ gap:
   area: 'internal/proxy/stats_memory_split.go recoverStatsMemory'
   loki: 'HTTP 200 and two non-empty series.'
   proxy: 'Opt-in split at the original bucket boundaries. The default still returns the refusal.'
-  planned_test: 'TestStatsMemoryLokiReplay, TestStatsMemorySlidingRange, TestStatsMemorySecondPartFails, TestStatsMemorySplit and TestStatsMemoryDoesNotSplitOtherFailures (internal/proxy).'
+  planned_test: 'TestStatsMemoryLokiReplay, TestStatsMemorySlidingRange, TestStatsMemorySecondPartFails, TestStatsMemoryExhaustedGateway, TestStatsMemorySplit and TestStatsMemoryDoesNotSplitOtherFailures (internal/proxy).'
   note: 'Reported in issue #2236. Only a fixed per-pipe memory refusal is eligible.'

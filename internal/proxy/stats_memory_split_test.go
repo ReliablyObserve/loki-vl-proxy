@@ -317,3 +317,42 @@ func TestStatsMemoryRejectsIncompleteMatrix(t *testing.T) {
 		})
 	}
 }
+
+// conformance: semantics/stats-fixed-memory-split, semantics/backend-fixed-memory-answer
+func TestStatsMemoryExhaustedGateway(t *testing.T) {
+	data, err := os.ReadFile("testdata/loki_fixed_memory_gateway.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var loki struct {
+		Request, Body, ContentType string
+		Status                     int
+	}
+	if err := json.Unmarshal(data, &loki); err != nil {
+		t.Fatal(err)
+	}
+	for _, own := range []int{0, http.StatusInternalServerError} {
+		for _, retry := range []bool{false, true} {
+			cfg := Config{}
+			if retry {
+				cfg = retryConfig()
+			}
+			cfg.StatsMemoryMaxParts = 2
+			cfg.ExecutionLimits.OwnLimitStatus = own
+			p, fb := retryTestProxy(t, cfg)
+			fb.path = statsQueryRangePath
+			fb.step = func(_ int, r *http.Request) (*http.Response, error) {
+				return statusAnswer(r, loki.Status, loki.Body), nil
+			}
+			mux := http.NewServeMux()
+			p.RegisterRoutes(mux)
+			w := httptest.NewRecorder()
+			mux.ServeHTTP(w, httptest.NewRequest(http.MethodGet, loki.Request, nil))
+			if w.Code != http.StatusBadGateway || fb.count() != 2 || w.Body.String() != "Backend query exceeded its memory limit" ||
+				w.Header().Get("Content-Type") != loki.ContentType || len(w.Header().Values(OwnLimitHeader)) != 0 {
+				t.Fatalf("own=%d retry=%t status=%d calls=%d headers=%v body=%q", own, retry, w.Code, fb.count(), w.Header(), w.Body.String())
+			}
+			checkMemoryCounter(t, p, "failed")
+		}
+	}
+}
