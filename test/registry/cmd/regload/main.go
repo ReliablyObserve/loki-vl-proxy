@@ -16,8 +16,8 @@ import (
 )
 
 func main() {
-	if len(os.Args) < 2 || (os.Args[1] != "check" && os.Args[1] != "dump") {
-		fmt.Fprintln(os.Stderr, "usage: regload check|dump [registry-root]")
+	if len(os.Args) < 2 || (os.Args[1] != "check" && os.Args[1] != "dump" && os.Args[1] != "reuse") {
+		fmt.Fprintln(os.Stderr, "usage: regload check|dump|reuse [registry-root]")
 		os.Exit(2)
 	}
 	root := "conformance/registry"
@@ -43,6 +43,12 @@ func main() {
 	if len(problems) > 0 {
 		fmt.Fprintf(os.Stderr, "regload: %d problem(s) in %d case file(s)\n", len(problems), len(cases))
 		os.Exit(1)
+	}
+	if os.Args[1] == "reuse" {
+		if err := registry.ReuseReport(root, cases, os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
 	}
 	if os.Args[1] == "check" {
 		fmt.Printf("registry cases: %d files load strictly and match %s\n", len(cases), registry.SchemaFile)

@@ -1,5 +1,22 @@
 # Conformance registry
 
+## Optimization reuse
+
+Run `go run ./test/registry/cmd/regload reuse` from the repository root for a tab-separated inventory.
+Filter by helper, caller, family or case, for example
+`go run ./test/registry/cmd/regload reuse | grep coveredWindowProbe`.
+The final column lists the A/B shapes linked to that case by the `covers` lists in
+`bench/ab/shapes.json`. Check the A/B evidence for the actual route, cost and cache outcome.
+A case can have no matching benchmark or an open correctness gap.
+
+`optimization-reuse.json` lists one mechanism per package and helper. A use names its family,
+direct callers as `file.go#function`, a case ID and a package test. A review names a candidate
+or excluded family, case and reason. Move a candidate into uses once implemented and tested.
+Conformance rejects unknown cases, missing tests, stale callers and unregistered direct callers
+of listed helpers. This is a syntactic Go inventory for each listed package, including closures.
+Calls through function variables, other packages and newly introduced helpers require manual review.
+Methods sharing a name can produce ambiguous matches. Test presence does not establish a passing run.
+
 The registry is the inventory of everything the proxy must be compatible with, one small
 file per item, so it is easy to read, extend and review:
 

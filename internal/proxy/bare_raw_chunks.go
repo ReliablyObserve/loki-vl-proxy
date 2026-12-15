@@ -41,14 +41,20 @@ func rawChunksFunc(funcName string) bool {
 }
 
 // rawChunksAnswer reports a query whose answer the raw evaluator's chunks may give, so it may stream
-// (armAnswerStream): a range function of rawChunksFunc over an unwrapped label at the root of a parser, read with the
+// (armAnswerStream): a function evaluated from raw rows over an unwrapped label at the root of a parser, read with the
 // Loki-compatible profile.
 func (p *Proxy) rawChunksAnswer(query string) bool {
 	if !p.lokiCompatibleProfile() {
 		return false
 	}
 	spec, ok := parseBareParserMetricCompatSpec(query)
-	return ok && spec.unwrapField != "" && rawChunksFunc(spec.funcName)
+	return ok && spec.unwrapField != "" && p.canChunkRawSeries(query, spec)
+}
+
+// A disabled lowering leaves the full parser identity to the raw evaluator.
+// Split oversized reads at step boundaries under the same per-read limits.
+func (p *Proxy) canChunkRawSeries(query string, spec bareParserMetricCompatSpec) bool {
+	return rawChunksFunc(spec.funcName) || (!p.queryPlanLowering && p.rootParserIdentity(query))
 }
 
 // rawReadMeterKey carries a *rawReadMeter: fetchBareParserMetricSeries records the bytes its read took and whether
@@ -125,7 +131,7 @@ type rawChunks struct {
 func (p *Proxy) serveRawChunks(w http.ResponseWriter, r *http.Request, start time.Time, originalQuery string, spec bareParserMetricCompatSpec, startNanos, endNanos, stepNanos int64) bool {
 	ctx := r.Context()
 	n := stepCount(startNanos, endNanos, stepNanos)
-	if n < 2 || requestKeepsPartialSeries(ctx) || !rawChunksFunc(spec.funcName) {
+	if n < 2 || requestKeepsPartialSeries(ctx) || !p.canChunkRawSeries(originalQuery, spec) {
 		return false
 	}
 	began := time.Now()
@@ -149,7 +155,9 @@ func (p *Proxy) serveRawChunks(w http.ResponseWriter, r *http.Request, start tim
 	elapsed := time.Since(start)
 	p.recordRangeRequest(ctx, "query_range", unwrapRecordedStatus(ctx, status), elapsed)
 	p.queryTracker.Record("query_range", originalQuery, elapsed, status != http.StatusOK)
-	p.recordLoweringShadow(shadowFlipped, rawChunked)
+	if p.queryPlanLowering || rawChunksFunc(spec.funcName) {
+		p.recordLoweringShadow(shadowFlipped, rawChunked)
+	}
 	return true
 }
 
