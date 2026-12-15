@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.470.0] - 2026-12-15
+
 ### Fixed
 
 - Fixed missing samples when `unwrap` reads a field VictoriaLogs stores as integers, including
