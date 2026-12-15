@@ -4263,7 +4263,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 913,
+  "registry_items": 914,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -9644,6 +9644,7 @@
     "limits/drilldown-7d-breakdown-response-limit",
     "limits/drilldown-series-limit-or-operand-past-trip-step",
     "limits/metric-grpc-send-message-cap",
+    "limits/own-limit-status-and-header",
     "limits/parser-metric-raw-rows-body-cap",
     "limits/series-cap-and-byte-budget-interact",
     "limits/series-limit-error-per-split",
