@@ -745,6 +745,13 @@ func recordMetricAnswers(t *testing.T, path string, queries []metricQuery) {
 					// Twice: a probe a sibling's answer cancels in one run may be sent in another.
 					runMetricHandler(t, prof, r, front)
 					runMetricHandler(t, prof, r, front)
+					if rootSumEarlierJSON(mq.id) {
+						// Both modes have the same Loki request, but issue different VL reads.
+						off := r
+						off.loweringOff = true
+						runMetricHandler(t, prof, off, front)
+						runMetricHandler(t, prof, off, front)
+					}
 					if settle {
 						settleMetricRuns(t, prof, r, front)
 					}

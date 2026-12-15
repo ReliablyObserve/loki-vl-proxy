@@ -95,6 +95,10 @@ func TestRootSumRankedMatchesLoki(t *testing.T) {
 	}
 }
 
+func rootSumEarlierJSON(id string) bool {
+	return id == "q-cc6eab765014" || id == "q-b795a1b5d886"
+}
+
 // A malformed JSON line with stored duration_ms=3 is visible on the three
 // range grids, before the rejected "abc" conversion. Only the conversion
 // falls inside the instant window. Keep the entire recorded series and error.
@@ -104,7 +108,7 @@ func TestRootSumEarlierJSONMatchesLoki(t *testing.T) {
 	answers := readMetricAnswers(t)
 	checked := 0
 	for _, mq := range metricDiffQueries(t).queries {
-		if mq.id != "q-cc6eab765014" && mq.id != "q-b795a1b5d886" {
+		if !rootSumEarlierJSON(mq.id) {
 			continue
 		}
 		rec := answers[mq.q]
@@ -121,18 +125,21 @@ func TestRootSumEarlierJSONMatchesLoki(t *testing.T) {
 				if want.Status != 400 || !strings.Contains(want.Error, "pipeline error: '"+kind+"'") {
 					t.Fatalf("%s %s: unexpected Loki error %d %q", mq.id, mr.kind, want.Status, want.Error)
 				}
-				run := runMetricHandler(t, prof, mr, &metricFront{version: prof.version, answers: rec.VL[prof.version]})
-				if missing := answerRequests(run.missing); len(missing) > 0 {
-					t.Fatalf("%s %s %s: missing VictoriaLogs answers %v", mq.id, prof.name, mr.kind, missing)
+				for _, off := range []bool{false, true} {
+					mr.loweringOff = off
+					run := runMetricHandler(t, prof, mr, &metricFront{version: prof.version, answers: rec.VL[prof.version]})
+					if missing := answerRequests(run.missing); len(missing) > 0 {
+						t.Fatalf("%s %s %s loweringOff=%t: missing VictoriaLogs answers %v", mq.id, prof.name, mr.kind, off, missing)
+					}
+					if run.status != want.Status || run.body != want.Error {
+						t.Errorf("%s %s %s loweringOff=%t: proxy %d %q, Loki %d %q", mq.id, prof.name, mr.kind, off, run.status, run.body, want.Status, want.Error)
+					}
+					checked++
 				}
-				if run.status != want.Status || run.body != want.Error {
-					t.Errorf("%s %s %s: proxy %d %q, Loki %d %q", mq.id, prof.name, mr.kind, run.status, run.body, want.Status, want.Error)
-				}
-				checked++
 			}
 		}
 	}
-	if checked != 16 {
-		t.Fatalf("checked %d, want 16", checked)
+	if checked != 32 {
+		t.Fatalf("checked %d, want 32", checked)
 	}
 }

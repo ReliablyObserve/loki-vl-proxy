@@ -61,8 +61,10 @@ why: |
   q-b795a1b5d886, the earlier JSONParserErr takes precedence over a later
   SampleExtractionErr. TestPlanMatchesLokiOnMetricQueries compares status and
   error text on both selectors. TestRootSumEarlierJSONMatchesLoki exercises
-  the first failing line directly with lowering enabled. The disabled route remains
-  open under semantics/unwrap-conversion-error-undetected-shapes.
+  the first failing line with lowering enabled and disabled. All 32 combinations
+  of selector, backend version, evaluation grid and mode check the full 400 body.
+  The legacy numeric comparison retains invalid numbers for confirmation on
+  both the raw read and the counted stats read.
 corpus:
   dimensions:
     shapes:

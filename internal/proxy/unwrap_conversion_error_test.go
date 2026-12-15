@@ -1006,3 +1006,42 @@ func TestUnwrapConversionCheckAlignsBinaryOperands(t *testing.T) {
 		}
 	}
 }
+
+func TestLegacyNumericSumFilterScope(t *testing.T) {
+	const q = `sum_over_time({app="api"} | json | duration>=3 | unwrap duration [5m])`
+	const raw = `app:="api" | unpack_json`
+	const base = raw + " | filter duration:>=3"
+	for _, tc := range []struct {
+		name, query, base string
+		lowering, want    bool
+	}{
+		{"numeric", q, base, false, true},
+		{"lowered", q, base, true, false},
+		{"threshold", q, base + "0", false, false},
+		{"tail", q, base + " | limit 2", false, false},
+		{"field", strings.Replace(q, "duration>", "other>", 1), base, false, false},
+		{"parser", strings.Replace(q, "json", "logfmt", 1), base, false, false},
+		{"aggregate", strings.Replace(q, "sum_", "avg_", 1), base, false, false},
+		{"filtered", strings.Replace(q, "duration [", `duration | __error__="" [`, 1), base, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			expr, ok := sharedLogQLExpr(tc.query)
+			if !ok {
+				t.Fatal(tc.query)
+			}
+			c := &unwrapCheck{legacyTranslation: !tc.lowering, probes: unwrapErrorProbes(expr)}
+			rows := c.legacyNumericSumRows(tc.base)
+			rewritten := tc.base + unwrapCountedGate(tc.base, "duration", "") + " | stats count()"
+			got, lookup := c.legacyNumericSumGate(rewritten, tc.base, "duration")
+			if !tc.want {
+				if rows != tc.base || got != rewritten || lookup != tc.base {
+					t.Fatalf("unexpected rewrite: %q, %q, %q", rows, got, lookup)
+				}
+				return
+			}
+			if lookup != raw || got == rewritten || rows == tc.base || !strings.Contains(rows, "duration:>=3") || !strings.Contains(got, "duration:>=3") || !strings.Contains(got, unwrapBadField) || !strings.HasSuffix(got, " | stats count()") {
+				t.Fatalf("incomplete rewrite: %q, %q, %q", rows, got, lookup)
+			}
+		})
+	}
+}

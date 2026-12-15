@@ -1660,6 +1660,7 @@ func (p *Proxy) fetchBareParserMetricSeries(ctx context.Context, originalQuery s
 	// A metric checked for JSON parser errors marks the lines VictoriaLogs
 	// cannot vouch for in the same read; the mark is taken off each row below.
 	jsonCheck := jsonErrorCheckFrom(ctx)
+	logsqlQuery = unwrapCheckFrom(ctx).legacyNumericSumRows(logsqlQuery)
 	params.Set("query", jsonCheck.rawRowsQuery(logsqlQuery)+" | limit "+strconv.Itoa(rowLimit+1))
 	if start != "" {
 		params.Set("start", formatVLTimestamp(start))

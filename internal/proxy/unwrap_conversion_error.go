@@ -1089,6 +1089,8 @@ type unwrapCheckKey struct{}
 // unwrapCheck is a request's unwrap conversion check: its probes, the bounds Loki evaluates, the hits its
 // VictoriaLogs reads met, and the writer that holds the answer until the check decides.
 type unwrapCheck struct {
+	legacyTranslation bool
+
 	probes       []unwrapErrorProbe
 	vlName       func(string) string
 	instant      bool
@@ -1183,6 +1185,9 @@ func (c *unwrapCheck) countingStatsQuery(path string, params url.Values) (_ url.
 		errors := c.accepts(field, conv)
 		return errors, errors || conv == ""
 	})
+	if ok && errors && c.legacyTranslation && conv == "" {
+		rewritten, base = c.legacyNumericSumGate(rewritten, base, field)
+	}
 	if !ok && c.accepts(errorLabel, numericFilterConversion) {
 		field, conv, errors = errorLabel, numericFilterConversion, true
 		// The range read unpacks only the fields it reads when a route admitted its text (numeric_unpack_projection.go).
@@ -2226,7 +2231,7 @@ func (p *Proxy) startUnwrapConversionCheck(w http.ResponseWriter, r *http.Reques
 	if err != nil {
 		return r, nil
 	}
-	check := &unwrapCheck{probes: unwrapErrorProbes(expr), instant: !isRange, query: logql}
+	check := &unwrapCheck{legacyTranslation: !p.queryPlanLowering, probes: unwrapErrorProbes(expr), instant: !isRange, query: logql}
 	if len(check.probes) == 0 && !unwrapExprHasUnwrap(expr) {
 		return r, nil
 	}

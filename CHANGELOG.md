@@ -36,7 +36,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A direct `sum_over_time` with a plain JSON or logfmt extraction list such as `| logfmt currency,provider,amount | unwrap amount`
   now returns Loki's 400 and error series when a listed value fails conversion. Previously it could return 200.
   The error includes missing keys as empty strings and omits unlisted keys. For a numeric filter on a JSON value,
-  an earlier JSON parsing error can also take precedence over a conversion error (semantics/unwrap-bare-root-sum-series).
+  an earlier JSON parsing error can also take precedence over a conversion error. With plan lowering disabled,
+  numeric comparisons now retain rejected values for the same error check (semantics/unwrap-bare-root-sum-series).
 - A range metric over an unwrapped label whose range is shorter than the step, such as `sum_over_time({app="x"} | logfmt | unwrap n [1m])` at a 3m step, now answers Loki's `pipeline error: 'SampleExtractionErr'` where its first rejected values fall between two windows and a later one inside a window. The proxy counted the rows between windows as errors to look up and stopped after four lookups, so it answered `200` where Loki answers `400` (registry case `semantics/unwrap-bare-root-sum-series`, issue #2072).
 
 ### Performance

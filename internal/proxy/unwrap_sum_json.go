@@ -2,9 +2,12 @@ package proxy
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translate"
 )
 
 // numericJSONUnwrap recognizes a bare JSON parser followed by a numeric
@@ -63,4 +66,75 @@ func (c *unwrapCheck) earlierJSONError(ctx context.Context, p *Proxy, probe unwr
 	// A failed or inconclusive secondary lookup cannot disprove the
 	// conversion error that the stored row already established.
 	return nil
+}
+
+// The legacy translator filters the numeric field before unwrap. That
+// drops invalid numbers, while Loki keeps the failed sample. Move only
+// the exact typed filter past the counting gate and retain its flagged
+// rows. The lookup replays the original stages on the stored line.
+func (c *unwrapCheck) legacyNumericSumGate(rewritten, base, field string) (string, string) {
+	raw, expr, ok := c.legacyNumericSumFilter(base, field)
+	if !ok {
+		return rewritten, base
+	}
+	gate := unwrapCountedGate(base, field, "")
+	rest, ok := strings.CutPrefix(rewritten, base+gate)
+	if !ok {
+		return rewritten, base
+	}
+	bad := logsql.FieldFilter{Field: unwrapBadField, Op: logsql.FieldOpExact, Value: "1"}
+	keep := logsql.PipeFilter{Expr: logsql.AnyOf{expr, bad}}
+	return raw + gate + " " + keep.String() + rest, raw
+}
+
+// Raw reads have no counting gate. Keep a nonempty invalid number so the
+// existing row evaluator can report it to the same conversion check.
+func (c *unwrapCheck) legacyNumericSumRows(base string) string {
+	if c == nil || !c.legacyTranslation || len(c.probes) != 1 || c.probes[0].jsonSum == nil {
+		return base
+	}
+	field := c.probes[0].label
+	raw, expr, ok := c.legacyNumericSumFilter(base, field)
+	if !ok {
+		return base
+	}
+	key := logsql.QuoteFieldName(field)
+	bad := logsql.AllOf{
+		logsql.FieldFilter{Field: key, Op: logsql.FieldOpAny},
+		logsql.Exclude{Expr: logsql.FieldFilter{Field: key, Op: logsql.FieldOpRegexp, Value: unwrapAcceptablePattern("")}},
+	}
+	return raw + " " + (logsql.PipeFilter{Expr: logsql.AnyOf{expr, bad}}).String()
+}
+
+func (c *unwrapCheck) legacyNumericSumFilter(base, field string) (string, logsql.FilterExpr, bool) {
+	if !c.legacyTranslation || len(c.probes) != 1 || c.probes[0].jsonSum == nil || field != c.probes[0].label {
+		return base, nil, false
+	}
+	filter, ok := c.probes[0].pipeline[1].(*logqlpkg.LabelFilterStage)
+	if !ok {
+		return base, nil, false
+	}
+	e := filter.Expr
+	op, ok := translate.LookupLabelFilterOp(e.Cmp)
+	if !ok || !op.IsComp {
+		return base, nil, false
+	}
+	keys := translate.ParsedKeyVariants(field)
+	leaves := make([]logsql.FilterExpr, 0, len(keys))
+	for _, key := range keys {
+		leaf, ok := translate.LabelFilterLeaf(logsql.QuoteFieldName(key), e.Cmp, e.Value, false, logsql.Capabilities{})
+		if !ok {
+			return base, nil, false
+		}
+		leaves = append(leaves, leaf)
+	}
+	expr, ok := translate.ParsedKeyFilter(leaves, false)
+	if !ok {
+		return base, nil, false
+	}
+	raw, ok := strings.CutSuffix(base, " "+(logsql.PipeFilter{Expr: expr}).String())
+	if !ok || !strings.HasSuffix(raw, " | unpack_json") {
+		return base, nil, false
+	}
+	return raw, expr, true
 }

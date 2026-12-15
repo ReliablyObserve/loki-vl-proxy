@@ -2270,6 +2270,7 @@ func (p *Proxy) collectRangeMetricSamples(ctx context.Context, baseQuery string,
 	// A metric checked for JSON parser errors marks the lines VictoriaLogs
 	// cannot vouch for in the same read; the mark is taken off each row below.
 	jsonCheck := jsonErrorCheckFrom(ctx)
+	baseQuery = unwrapCheckFrom(ctx).legacyNumericSumRows(baseQuery)
 	params.Set("query", jsonCheck.rawRowsQuery(baseQuery)+" | limit "+strconv.Itoa(rowLimit+1))
 	if err := p.precheckRawMetricRows(ctx, precheckQuery, params, end.Sub(start), rowLimit); err != nil {
 		return nil, err
