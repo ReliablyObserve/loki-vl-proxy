@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/cache"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/limitspec"
 	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
 )
 
@@ -56,7 +57,9 @@ type queryStepsRunKey struct{}
 // evaluator answered it. query, start and end name the request it belongs
 // to, so a request it evaluates in turn (an operand) is not taken for it.
 type queryStepsRun struct {
+	parentSpan        time.Duration // original grid span for advisory projection hints only
 	query, start, end string
+	root              bool
 	inner             bool // a missing range evaluated for the steps cache
 	mu                sync.Mutex
 	armed, perStep    bool
@@ -121,7 +124,7 @@ func noteQueryStepsRead(ctx context.Context, readAt int64) {
 func (run *queryStepsRun) evaluatedPerStep() bool {
 	run.mu.Lock()
 	defer run.mu.Unlock()
-	return run.perStep && run.route != "" && run.route != "mixed"
+	return (!run.root || run.route == "root-buckets") && run.perStep && run.route != "" && run.route != "mixed"
 }
 
 // stamp names f's route and headers next to its envelope, and dates it by the
@@ -170,6 +173,7 @@ func queryStepsRunFor(r *http.Request) *queryStepsRun {
 type queryStepsGrid struct {
 	step, phase int64
 	first, last int64
+	root        bool
 }
 
 func (g queryStepsGrid) at(k int64) int64 { return g.phase + k*g.step }
@@ -216,6 +220,17 @@ func (p *Proxy) queryStepsFor(r *http.Request, logqlQuery string) (queryStepsGri
 	g.last = g.first + (endNs-startNs)/g.step
 	sum := sha256.Sum256([]byte(p.queryStepsBaseKey(r, logqlQuery)))
 	prefix := queryStepsKeyPrefix
+	// Root extrema are independent of bucket partitioning. Keep them separate
+	// from generic steps and from peers without the merged sample check.
+	if !orderedOK && p.queryPlanLowering && hasParserStage(logqlQuery, "json") {
+		if spec, ok := p.bareParserMetricSpec(p.labelsFor(r.Context()), logqlQuery); ok && rootStepsExtrema(spec) {
+			_, _, _, g.root = p.rootWindowOf(r, time.Time{}, logqlQuery, spec, startNs, endNs, g.step)
+			if !g.root {
+				return skip("root_window")
+			}
+			prefix += "root-extrema:v1:"
+		}
+	}
 	if orderedOK {
 		// Older binaries do not enforce raw JSON's merged byte/sample bounds.
 		// Keep these fragments out of their otherwise identical step keys.
@@ -226,6 +241,13 @@ func (p *Proxy) queryStepsFor(r *http.Request, logqlQuery string) (queryStepsGri
 		}
 	}
 	return g, prefix + hex.EncodeToString(sum[:]) + ":" + strconv.FormatInt(g.phase, 10), true
+}
+
+// rootStepsExtrema excludes unit conversions and guarded filters whose
+// error selection has not been verified across independently read gaps.
+func rootStepsExtrema(spec bareParserMetricCompatSpec) bool {
+	return (spec.funcName == "min_over_time" || spec.funcName == "max_over_time") &&
+		spec.unwrapConv == "" && spec.guardedSelect == ""
 }
 
 // queryStepsShape reports whether the window evaluator can answer query at
@@ -342,6 +364,10 @@ func (p *Proxy) serveQueryRangeSteps(w http.ResponseWriter, r *http.Request, log
 		return whole("miss")
 	}
 	fragments, failed, complete := p.evaluateQueryStepsGaps(r, grid, gaps, w.Header())
+	if failed != nil && grid.root {
+		// A conversion error names a line from the original window.
+		return whole("fallback")
+	}
 	if failed != nil {
 		// The missing steps fail: their answer is the request's.
 		for k, v := range failed.header {
@@ -390,7 +416,7 @@ func (p *Proxy) serveQueryRangeSteps(w http.ResponseWriter, r *http.Request, log
 // window goes through, and the function that keeps its settled steps once it
 // is written.
 func (p *Proxy) queryStepsWhole(w http.ResponseWriter, r *http.Request, outcome string, began time.Time, grid queryStepsGrid, req *statsExtentRequest, lastStored int64, chunks map[int64]*statsExtentChunk) (http.ResponseWriter, *http.Request, func()) {
-	run := &queryStepsRun{query: r.FormValue("query"), start: r.FormValue("start"), end: r.FormValue("end")}
+	run := &queryStepsRun{root: grid.root, query: r.FormValue("query"), start: r.FormValue("start"), end: r.FormValue("end")}
 	tee := &queryStepsTee{ResponseWriter: w, limit: p.limits().BufferedBackendBodyBytes, before: headerNames(w.Header()), run: run}
 	r = r.WithContext(context.WithValue(r.Context(), queryStepsRunKey{}, run))
 	return tee, r, func() {
@@ -547,7 +573,7 @@ func (p *Proxy) evaluateQuerySteps(r *http.Request, grid queryStepsGrid, gap [2]
 	form.Set("end", end)
 	child.Form = form
 	child.URL.RawQuery = form.Encode()
-	run := &queryStepsRun{query: form.Get("query"), start: start, end: end, inner: true}
+	run := &queryStepsRun{root: grid.root, parentSpan: time.Duration(grid.at(grid.last) - grid.at(grid.first)), query: form.Get("query"), start: start, end: end, inner: true}
 	child = child.WithContext(context.WithValue(child.Context(), queryStepsRunKey{}, run))
 	out := &bufferedResponseWriter{header: base.Clone()}
 	if out.header == nil {
@@ -699,6 +725,15 @@ func (p *Proxy) renderQuerySteps(ctx context.Context, key string, pieces, fresh 
 		return nil, false
 	}
 	points := 0
+	if names[2] == "root-buckets" {
+		var samples int64
+		for _, s := range order {
+			samples += int64(len(s.points))
+		}
+		if !p.rootAlikeSeriesBound(ctx, len(order)) || requestBoundsFrom(ctx).Check(limitspec.BinaryOutputSamples, samples) != nil {
+			return nil, false
+		}
+	}
 	for _, s := range order {
 		if raw {
 			points += len(s.points)
