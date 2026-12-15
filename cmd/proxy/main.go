@@ -208,6 +208,7 @@ type proxyRuntimeConfig struct {
 	tailMode                            string
 	tailBackendRetryWindow              time.Duration
 	tailSettleDelay                     time.Duration
+	statsMemoryMaxParts                 int
 	backendRetryAttempts                int
 	backendRetryMaxWait                 time.Duration
 	backendRetryBudgetRatio             float64
@@ -959,6 +960,7 @@ func run(
 	tailMode := fs.String("tail.mode", "auto", "Tail streaming mode: auto (native with synthetic fallback), native, or synthetic")
 	tailBackendRetryWindow := fs.Duration("tail.backend-retry-window", 30*time.Second, "How long a live tail keeps its websocket open while VictoriaLogs fails for a reason a retry can fix (connection refused or reset, a timeout, a stream that ends or breaks, a 429 or 5xx answer): the proxy reopens the stream, or polls again, with a jittered backoff from 250 ms up to 5 s, and resumes from the last line sent without repeating or skipping one. Past the window, and at once for a failure no retry fixes (a malformed or oversize row, a 4xx VictoriaLogs answer), the tail closes with 1011 and Loki's text. 0 closes on the first failure.")
 	tailSettleDelay := fs.Duration("tail.settle-delay", 5*time.Second, "How far behind now a live tail reads, so a line VictoriaLogs makes searchable out of order is still delivered: the native and auto tails send it as VictoriaLogs' tail offset (lines arrive about this long after they are written), and the polled tail reads this span again on every poll and drops the lines it already sent. VictoriaLogs makes a row searchable when its rows-buffer shard flushes (about 1 s on a single node) and its live tail skips a row older than the newest of its stream already sent, so a shorter delay can lose lines: 1-2 s covers one single-node buffer flush, not client batching or a cluster vlinsert hop. 0 reads up to now.")
+	statsMemoryMaxParts := fs.Int("stats-memory-max-parts", 0, "Maximum bucket ranges per stats read after a gateway reports a fixed VictoriaLogs pipe memory limit. 0 disables recovery. 2 to 16 reads smaller ranges sequentially without changing the step, with at most twice the limit minus two additional reads before transport retries")
 	backendRetryAttempts := fs.Int("backend-retry-attempts", proxy.DefaultBackendRetryAttempts, "How many times a VictoriaLogs read that fails for a reason a retry can fix is sent again before the client gets an error: a connection refused or reset, or closed before any answer, and a 429, 502, 503 or 504 answer (a full select queue, a node restarting, a proxy in front that lost its backend). A 502 reporting a fixed pipe memory limit is not retried. The wait doubles from 200 ms to 2 s with jitter and honours Retry-After; nothing is repeated once an answer body was read, after a timeout, a client cancel, with the circuit breaker not closed, or past the request deadline. The error a client gets after the last try is the one it gets without retries. 0 sends every read once")
 	backendRetryMaxWait := fs.Duration("backend-retry-max-wait", proxy.DefaultBackendRetryMaxWait, "The longest one VictoriaLogs call waits, in total, between its tries (-backend-retry-attempts); a try that would not fit, or a Retry-After beyond it, ends the retries and returns the last answer. 0 disables retries")
 	backendRetryBudgetRatio := fs.Float64("backend-retry-budget-ratio", proxy.DefaultBackendRetryBudgetRatio, "Retries a replica earns per VictoriaLogs call, so a sustained failure is retried for at most that fraction of the calls (plus a burst of 20 for a quiet replica) and retries cannot multiply the load on an overloaded VictoriaLogs. Must be between 0 and 1; 0 leaves only the burst")
@@ -1327,6 +1329,7 @@ func run(
 			tailMode:                            *tailMode,
 			tailBackendRetryWindow:              *tailBackendRetryWindow,
 			tailSettleDelay:                     *tailSettleDelay,
+			statsMemoryMaxParts:                 *statsMemoryMaxParts,
 			backendRetryAttempts:                *backendRetryAttempts,
 			backendRetryMaxWait:                 *backendRetryMaxWait,
 			backendRetryBudgetRatio:             *backendRetryBudgetRatio,
@@ -2950,6 +2953,7 @@ func buildProxyConfig(cfg proxyRuntimeConfig) (proxy.Config, error) {
 		TailMode:                           tailMode,
 		TailBackendRetryWindow:             cfg.tailBackendRetryWindow,
 		TailSettleDelay:                    explicitDuration(cfg.tailSettleDelay),
+		StatsMemoryMaxParts:                cfg.statsMemoryMaxParts,
 		BackendRetryAttempts:               cfg.backendRetryAttempts,
 		BackendRetryMaxWait:                cfg.backendRetryMaxWait,
 		BackendRetryBudgetRatio:            cfg.backendRetryBudgetRatio,

@@ -871,6 +871,20 @@
       "sizing": "30s covers a VictoriaLogs restart (seconds to tens of seconds until it answers again) and the switch of one replica behind a service during a rolling upgrade, which is what a tail has to ride out; Grafana's live view does not reconnect by itself, so a tail closed by a short restart stays blank until the user reopens it. Each waiting tail makes at most one VictoriaLogs call per 2.5 s once its wait reaches the 5 s cap (a poll or a reopen, 24 per minute at most), so tens of proxies with hundreds of tails each add a bounded load to a backend that is coming back, spread by the jitter, and a tail holds one goroutine and a few KiB while it waits (no rows are buffered). Raise it (2-5m) for a backend that restarts slowly or fails over; lower it, or set 0, where a client should learn of an outage at once or a front proxy already retries."
     },
     {
+      "flag": "stats-memory-max-parts",
+      "helm_value": "extraArgs.stats-memory-max-parts",
+      "type": "Int",
+      "default": "0",
+      "unit": "bucket ranges per stats read",
+      "bounds": "after a fixed pipe memory refusal via HTTP 502, split independent stats buckets at most this many ways. Sequential reads retain the original step and heavy-query admission. 0 disables splitting",
+      "error": "the last backend error if a part fails. No partial result is returned",
+      "metric": "loki_vl_proxy_stats_memory_split_total{parts,outcome}",
+      "alert": "none",
+      "loki_parity": "Loki has no VictoriaLogs pipe budget. A successful split preserves the original evaluation grid",
+      "per_tenant": false,
+      "sizing": "start with 2 for one bisection. A limit of N permits at most 2N-2 additional reads before transport retries"
+    },
+    {
       "flag": "backend-retry-attempts",
       "helm_value": "extraArgs.backend-retry-attempts",
       "type": "Int",
