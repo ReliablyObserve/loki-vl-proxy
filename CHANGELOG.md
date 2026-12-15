@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A VictoriaLogs 502 that reports a fixed memory limit for a query pipe no longer
+  triggers another identical scan. The proxy returns the same error sooner and
+  counts the skipped retry under `backend_retry` with outcome `memory_limit`.
+  Gateway failures and the shared memory limit in VictoriaLogs 1.55 and later
+  still use the configured retries (#2235).
+
 - Fixed missing samples when `unwrap` reads a field VictoriaLogs stores as integers, including
   after a line filter. The proxy now checks a text copy of stored values and continues to use
   parsed text directly. On 475 million rows, copying the field increased a plain
