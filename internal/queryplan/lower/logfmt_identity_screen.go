@@ -98,14 +98,22 @@ func LogfmtIdentitySelector(p *queryplan.Plan, prof Profile) (logsql.FilterExpr,
 		translate.SelectorOptions{ServiceNameStreamLabelOnly: prof.ServiceNameStreamLabelOnly})
 }
 
-// LogfmtIdentityStats is the stats pipe of the identity's bucket read: the rows of each canonical value and screen
-// mark, or their bytes with the rows beside them (a byte sum of zero cannot tell an absent bucket from empty lines).
-func LogfmtIdentityStats(bytes bool) logsql.Pipe {
+// LogfmtIdentityMarkedSeries is the canonical value the bucket read gives every row the screen marks: those rows are
+// read again by their mark, so their own values would only add groups (one per line on a window of marked lines with
+// a key of their own) the proxy drops.
+const LogfmtIdentityMarkedSeries = "-"
+
+// LogfmtIdentityStats are the pipes of the identity's bucket read: the screen-marked rows under one value
+// (LogfmtIdentityMarkedSeries), then the rows of each canonical value and screen mark, or their bytes with the rows
+// beside them (a byte sum of zero cannot tell an absent bucket from empty lines).
+func LogfmtIdentityStats(bytes bool) []logsql.Pipe {
+	marked := logsql.PipeFormat{Template: LogfmtIdentityMarkedSeries, ResultField: dynamicSeriesField,
+		If: logsql.FieldFilter{Field: LogfmtIdentityDirtyField, Op: logsql.FieldOpExact, Value: "1"}}
 	by := []logsql.GroupKey{{Field: dynamicSeriesField}, {Field: LogfmtIdentityDirtyField}}
 	if bytes {
-		return logsql.PipeStats{By: by, Funcs: []logsql.StatsFuncAlias{{Func: logsql.SumLen{Field: "_msg"}, Alias: "c"}, {Func: logsql.Count{}, Alias: "__sample_count"}}}
+		return []logsql.Pipe{marked, logsql.PipeStats{By: by, Funcs: []logsql.StatsFuncAlias{{Func: logsql.SumLen{Field: "_msg"}, Alias: "c"}, {Func: logsql.Count{}, Alias: "__sample_count"}}}}
 	}
-	return logsql.PipeStats{By: by, Funcs: []logsql.StatsFuncAlias{{Func: logsql.Count{}, Alias: "c"}}}
+	return []logsql.Pipe{marked, logsql.PipeStats{By: by, Funcs: []logsql.StatsFuncAlias{{Func: logsql.Count{}, Alias: "c"}}}}
 }
 
 // LogfmtIdentitySeriesProbe are the pipes of the identity's series probe after the screen and the canonical value:

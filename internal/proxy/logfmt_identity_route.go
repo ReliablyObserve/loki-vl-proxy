@@ -48,6 +48,11 @@ const logfmtIdentityReadTextBytes = 16 << 10
 // of the filter.
 const logfmtIdentityReadTextSlack = 64
 
+// logfmtIdentityExactReads is the most exact reads that name marked values: a window of more marked groups (a marked
+// key set per line) is read in one read of the whole window instead, so one request sends VictoriaLogs a bounded
+// number of reads whatever the groups.
+const logfmtIdentityExactReads = 4
+
 // tryLogfmtIdentityBuckets answers a range query the identity route serves and reports whether it wrote the answer.
 func (p *Proxy) tryLogfmtIdentityBuckets(w http.ResponseWriter, r *http.Request, start time.Time, originalQuery string, spec bareParserMetricCompatSpec, startNanos, endNanos, stepNanos int64) bool {
 	return p.serveLogfmtIdentity(w, r, start, originalQuery, spec, startNanos, endNanos, stepNanos, false)
@@ -147,7 +152,7 @@ func (p *Proxy) fetchLogfmtIdentityBuckets(ctx context.Context, plan *queryplan.
 		return nil, false, nil
 	}
 	bytesFunc := spec.funcName == "bytes_over_time" || spec.funcName == "bytes_rate"
-	statsText, err := p.logfmtIdentityBase(ctx, plan, false, lower.LogfmtIdentityStats(bytesFunc))
+	statsText, err := p.logfmtIdentityBase(ctx, plan, false, lower.LogfmtIdentityStats(bytesFunc)...)
 	if err != nil {
 		return nil, false, nil
 	}
@@ -356,10 +361,16 @@ func (p *Proxy) readLogfmtIdentityRows(ctx context.Context, namer *rootNamer, pl
 		return err
 	}
 	room := logfmtIdentityReadTextBytes - (len(base) - len(marked.String())) - logfmtIdentityReadTextSlack
+	type read struct {
+		filter logsql.FilterExpr
+		first  bool
+		want   map[string]bool
+	}
+	var reads []read
 	for first := true; first || len(values) > 0; first = false {
 		var any logsql.AnyOf
 		used := 0
-		r.first, r.want = first, map[string]bool{}
+		rd := read{first: first, want: map[string]bool{}}
 		if first {
 			any = append(any, marked)
 			used = len(marked.String())
@@ -371,15 +382,27 @@ func (p *Proxy) readLogfmtIdentityRows(ctx context.Context, namer *rootNamer, pl
 				break
 			}
 			any = append(any, term)
-			r.want[values[0]] = true
+			rd.want[values[0]] = true
 			used += size
 			values = values[1:]
 		}
-		filter := logsql.FilterExpr(any)
+		rd.filter = any
 		if len(any) == 1 {
-			filter = any[0]
+			rd.filter = any[0]
 		}
-		if err := p.readLogfmtIdentityBatch(ctx, plan, filter, r); err != nil {
+		reads = append(reads, rd)
+	}
+	if len(reads) > logfmtIdentityExactReads || room < logfmtIdentityReadTextSlack {
+		// One read of the whole window: its rows of the marked values and marks are kept.
+		all := read{filter: logsql.Wildcard{}, first: true, want: map[string]bool{}}
+		for v := range dirtyGroups {
+			all.want[v] = true
+		}
+		reads = []read{all}
+	}
+	for _, rd := range reads {
+		r.first, r.want = rd.first, rd.want
+		if err := p.readLogfmtIdentityBatch(ctx, plan, rd.filter, r); err != nil {
 			return err
 		}
 	}
@@ -390,14 +413,15 @@ func (p *Proxy) readLogfmtIdentityRows(ctx context.Context, namer *rootNamer, pl
 // logfmtIdentityGroupTerm is the filter of one marked canonical value in an exact read: the value, or, for a value
 // whose rendered filter is longer than room (a group of a long line), the longest prefix of it, cut at a character,
 // whose filter fits half of room. A prefix also keeps rows of other values; the read keeps only the rows of the
-// values it names (logfmtIdentityRowRead.counts).
+// values it names (logfmtIdentityRowRead.counts). Every row a read returns counts against the row bound, the other
+// values' rows too: the read's limit then cannot leave out a row of its own values unseen.
 func logfmtIdentityGroupTerm(value string, room int) logsql.FieldFilter {
 	exact := logsql.FieldFilter{Field: dynamicSeriesHashLabel, Op: logsql.FieldOpExact, Value: value}
 	if len(exact.String()) <= room {
 		return exact
 	}
 	prefix := logsql.FieldFilter{Field: dynamicSeriesHashLabel, Op: logsql.FieldOpExactPrefix}
-	n := min(len(value), room/2)
+	n := max(min(len(value), room/2), 0)
 	for ; n > 0; n-- {
 		if n < len(value) && !utf8.RuneStart(value[n]) {
 			continue

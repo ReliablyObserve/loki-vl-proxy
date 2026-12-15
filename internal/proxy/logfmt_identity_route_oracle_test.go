@@ -70,7 +70,7 @@ func logfmtRouteStreams() []logfmtRouteStream {
 	for i := range 600 {
 		m.lines = append(m.lines, logfmtRouteLine{ts: oracleBase*1e9 - int64(i)*1e9 - 5e8, line: "id=" + strconv.Itoa(i) + " x=1", level: "info"})
 	}
-	// More groups the proxy marks (two keys Loki names alike) than one exact read names: read in two batches.
+	// More groups the proxy marks (two keys Loki names alike) than the capped exact reads name: one read of the window.
 	b := logfmtRouteStream{app: "lfb"}
 	for i := range 300 {
 		b.lines = append(b.lines, logfmtRouteLine{ts: oracleBase*1e9 - int64(i)*2e9 - 7e8, line: "id=" + strconv.Itoa(i) + " a.b=1 a_b=2", level: "info"})
@@ -86,7 +86,16 @@ func logfmtRouteStreams() []logfmtRouteStream {
 	} {
 		l.lines = append(l.lines, logfmtRouteLine{ts: oracleLineTS(i * 3), line: line, level: "info"})
 	}
-	return []logfmtRouteStream{a, g, e, m, b, l}
+	// Screen-marked lines (two spaces) with a key of their own on every line: under the series limit, and over it.
+	d := logfmtRouteStream{app: "lfd"}
+	for i := range 300 {
+		d.lines = append(d.lines, logfmtRouteLine{ts: oracleBase*1e9 - int64(i)*1e9 - 3e8, line: "id=" + strconv.Itoa(i) + "  a=1", level: "info"})
+	}
+	x := logfmtRouteStream{app: "lfx"}
+	for i := range 700 {
+		x.lines = append(x.lines, logfmtRouteLine{ts: oracleBase*1e9 - int64(i)*1e9 - 4e8, line: "id=" + strconv.Itoa(i) + "  a=1", level: "info"})
+	}
+	return []logfmtRouteStream{a, g, e, m, b, l, d, x}
 }
 
 var logfmtRouteQueries = []string{
@@ -102,6 +111,8 @@ var logfmtRouteQueries = []string{
 	`count_over_time({app="lfl"} | logfmt [5m])`,
 	`bytes_over_time({app="lfl"} | logfmt [5m])`,
 	`count_over_time({app="lfa"} | logfmt [5m] offset 2m)`,
+	`count_over_time({app="lfd"} | logfmt [5m])`,
+	`count_over_time({app="lfx"} | logfmt [10m])`,
 	// The json parser over logfmt lines: not the identity's query.
 	`count_over_time({app="lfg"} | json [5m])`,
 }
@@ -148,7 +159,9 @@ func reduceLogfmtRoute(status int, body []byte, errText string) string {
 // same rows on VictoriaLogs v1.49.0 and v1.56.0, instant and at steps under, equal to and above the range: the whole
 // answer, with clean and marked lines of one series summed, lines on the bucket edges, a key named __error__ (Loki's
 // pipeline error), more key sets than the series limit (Loki's 400), more marked groups than one exact read names,
-// marked groups of lines too long for a read's filter, an offset, and a json parser over the same lines (not the
+// more marked groups than the capped reads name (one read of the whole window), marked groups of lines too long for a
+// read's filter, screen-marked lines with a key of their own under and over the series limit, an offset, and a json
+// parser over the same lines (not the
 // identity's query, answered by the routes after it).
 //
 // conformance: semantics/ungrouped-logfmt-count-drops-parsed-labels
