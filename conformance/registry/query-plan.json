@@ -277,8 +277,8 @@
       "the query selects no line, so its fixture compares nothing": 15
     },
     "compared": 2588,
-    "plan_routed": 1122,
-    "plan_delegated": 1466,
+    "plan_routed": 1141,
+    "plan_delegated": 1447,
     "plan_delegated_by_reason": {
       "BinOp bool": 7,
       "BinOp operand BinOp": 14,
@@ -315,7 +315,7 @@
       "RangeAgg route spelling": 2,
       "RangeAgg route unwrap absent": 9,
       "RangeAgg route unwrap grouping": 3,
-      "RangeAgg route unwrap pipeline": 126,
+      "RangeAgg route unwrap pipeline": 107,
       "RangeAgg route unwrap quantile": 71,
       "RangeAgg route unwrap rate": 2,
       "RangeAgg route unwrap rate_counter": 8,
@@ -368,12 +368,12 @@
           "not_comparable": {
             "Loki rejects the query at parse": 1
           },
-          "plan_runs": 1122,
+          "plan_runs": 1141,
           "not_plan": {
-            "the route rule delegates the request": 1465
+            "the route rule delegates the request": 1446
           },
-          "plan_matches_loki": 1119,
-          "plan_matches_loki_empty": 503,
+          "plan_matches_loki": 1138,
+          "plan_matches_loki_empty": 517,
           "translator_matches_loki": 2446,
           "float_tolerance": 1,
           "plan_differs_by_class": {
@@ -399,11 +399,11 @@
           "not_comparable": {
             "Loki rejects the query at parse": 1
           },
-          "plan_runs": 1076,
+          "plan_runs": 1091,
           "not_plan": {
-            "the route rule delegates the request": 1511
+            "the route rule delegates the request": 1496
           },
-          "plan_matches_loki": 1057,
+          "plan_matches_loki": 1072,
           "plan_matches_loki_empty": 333,
           "translator_matches_loki": 2259,
           "float_tolerance": 0,
@@ -438,11 +438,11 @@
           "not_comparable": {
             "Loki rejects the query at parse": 1
           },
-          "plan_runs": 1111,
+          "plan_runs": 1130,
           "not_plan": {
-            "the route rule delegates the request": 1476
+            "the route rule delegates the request": 1457
           },
-          "plan_matches_loki": 1103,
+          "plan_matches_loki": 1122,
           "plan_matches_loki_empty": 357,
           "translator_matches_loki": 2331,
           "float_tolerance": 3,
@@ -513,12 +513,12 @@
           "not_comparable": {
             "Loki rejects the query at parse": 1
           },
-          "plan_runs": 1122,
+          "plan_runs": 1141,
           "not_plan": {
-            "the route rule delegates the request": 1465
+            "the route rule delegates the request": 1446
           },
-          "plan_matches_loki": 1119,
-          "plan_matches_loki_empty": 503,
+          "plan_matches_loki": 1138,
+          "plan_matches_loki_empty": 517,
           "translator_matches_loki": 2446,
           "float_tolerance": 1,
           "plan_differs_by_class": {
@@ -544,11 +544,11 @@
           "not_comparable": {
             "Loki rejects the query at parse": 1
           },
-          "plan_runs": 1076,
+          "plan_runs": 1091,
           "not_plan": {
-            "the route rule delegates the request": 1511
+            "the route rule delegates the request": 1496
           },
-          "plan_matches_loki": 1057,
+          "plan_matches_loki": 1072,
           "plan_matches_loki_empty": 333,
           "translator_matches_loki": 2259,
           "float_tolerance": 0,
@@ -583,11 +583,11 @@
           "not_comparable": {
             "Loki rejects the query at parse": 1
           },
-          "plan_runs": 1111,
+          "plan_runs": 1130,
           "not_plan": {
-            "the route rule delegates the request": 1476
+            "the route rule delegates the request": 1457
           },
-          "plan_matches_loki": 1103,
+          "plan_matches_loki": 1122,
           "plan_matches_loki_empty": 357,
           "translator_matches_loki": 2331,
           "float_tolerance": 3,
@@ -675,7 +675,7 @@
       "step\u003erange",
       "24h chunk"
     ],
-    "native": 14046,
+    "native": 14152,
     "mismatches": 0,
     "delegated_by_construct": {
       "BinOp bool": 90,
@@ -721,11 +721,11 @@
       "RangeAgg route no bucket grid": 118,
       "RangeAgg route offset bounds": 10,
       "RangeAgg route pipeline": 1300,
-      "RangeAgg route root parts": 102,
-      "RangeAgg route root window": 116,
+      "RangeAgg route root parts": 140,
+      "RangeAgg route root window": 162,
       "RangeAgg route unwrap absent": 90,
       "RangeAgg route unwrap grouping": 30,
-      "RangeAgg route unwrap pipeline": 2240,
+      "RangeAgg route unwrap pipeline": 2050,
       "RangeAgg route unwrap quantile": 710,
       "RangeAgg route unwrap rate": 20,
       "RangeAgg route unwrap rate_counter": 80,

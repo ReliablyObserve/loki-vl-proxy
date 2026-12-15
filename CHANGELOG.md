@@ -12,7 +12,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The plan's route rule now decides the bucket merge of `avg_over_time`, `max_over_time`, `min_over_time`, `stddev_over_time`, `first_over_time` and `last_over_time` at the root over a label unwrapped after a bare `| json` or `| logfmt` (an `__error__` filter before the unwrap allowed), as the query and query_range handlers serve it on the Loki-compatible profile: the series count, the field listings, the level probe and the one stats read. Answers and requests do not change; the route rule is a model the tests hold the handlers to.
   - The route parity test runs those queries on the Loki-compatible profile too (970 more runs, 280 of them predicted call for call, 0 mismatches); its 29,690 earlier runs are unchanged.
   - The Loki differential of metric queries routes 49 more queries through the plan (1,120, from 1,071), and every added run answers as Loki does.
-  - Still delegated: a request whose step is longer than the range, a long window the merge reads in time parts side by side, an instant window of 3h or more, a label filter after the unwrap or on another label, `stdvar_over_time`, `sum_over_time`, and the operand of a binary operation, ranking or `label_replace`.
+  - Still delegated: a request whose step is longer than the range, a long window the merge reads in time parts side by side, an instant window of 3h or more, a label filter after the unwrap other than `__error__=""` or on another label, `stdvar_over_time`, `sum_over_time`, and the operand of a binary operation, ranking or `label_replace`.
+- The route rule also decides the root bucket merge when `__error__=""` follows the unwrap (`min_over_time({app="a"} | json | unwrap n | __error__="" [5m])`): the filter drops the samples the conversion rejects, and the handlers send the same requests as without it. Answers and requests do not change.
+  - Route parity predicts 106 more runs call for call (14,152 native, 0 mismatches); the handlers' recorded routes and calls are unchanged.
+  - The Loki differential of metric queries routes 19 more queries through the plan (1,141, from 1,122), and every added run answers as Loki does. Any other filter after the unwrap stays delegated.
 
 ## [2.469.0] - 2026-12-14
 
