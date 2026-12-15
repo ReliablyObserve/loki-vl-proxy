@@ -3532,6 +3532,9 @@ func (p *Proxy) handleQueryRange(w http.ResponseWriter, r *http.Request) {
 			p.recordRangeRequest(r.Context(), "query_range", status, time.Since(start))
 			return
 		}
+		if stepsRun != nil && stepsRun.root && stepsRun.owns(r) {
+			stepsRun.arm()
+		}
 		p.proxyBareParserMetricQueryRange(w, r, start, logqlQuery, resolvedSpec)
 		return
 	}

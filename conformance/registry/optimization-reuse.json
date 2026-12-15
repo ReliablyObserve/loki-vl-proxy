@@ -15,12 +15,6 @@
     ],
     "reviews": [
       {
-        "family": "bare JSON min and max",
-        "status": "candidate",
-        "reason": "Verify route identity and merged limits on each supported profile.",
-        "case": "semantics/unwrap-over-time-range-windows"
-      },
-      {
         "family": "bare sum and avg",
         "status": "candidate",
         "reason": "Test weighting, rounding and conversion error selection.",
@@ -55,6 +49,29 @@
         "status": "excluded",
         "reason": "A partial ranking may omit a series needed by the complete request.",
         "case": "quality/query-range-settled-steps"
+      }
+    ]
+  },
+  {
+    "mechanism": "settled-root-extrema",
+    "package": "internal/proxy",
+    "helper": "rootStepsExtrema",
+    "uses": [
+      {
+        "family": "bare JSON min and max",
+        "callers": [
+          "query_range_steps.go#queryStepsFor"
+        ],
+        "case": "quality/query-range-settled-steps",
+        "test": "TestQueryRangeStepsRootExtrema"
+      }
+    ],
+    "reviews": [
+      {
+        "family": "guarded and unit conversions",
+        "status": "excluded",
+        "reason": "Conversion and filter errors require evaluation over the complete window.",
+        "case": "semantics/unwrap-over-time-range-windows"
       }
     ]
   },

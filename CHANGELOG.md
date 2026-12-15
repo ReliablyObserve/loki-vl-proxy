@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Refreshing a range query with `min_over_time` or `max_over_time` over a numeric `| json | unwrap` field can reuse settled steps when the range cache is enabled. The proxy evaluates the missing steps and checks the combined result against the request limits.
 - The plan's route rule now decides the bucket merge of `avg_over_time`, `max_over_time`, `min_over_time`, `stddev_over_time`, `first_over_time` and `last_over_time` at the root over a label unwrapped after a bare `| json` or `| logfmt` (an `__error__` filter before the unwrap allowed), as the query and query_range handlers serve it on the Loki-compatible profile: the series count, the field listings, the level probe and the one stats read. Answers and requests do not change; the route rule is a model the tests hold the handlers to.
   - The route parity test runs those queries on the Loki-compatible profile too, and the two rows of this root merge set that join the plan corpus: 31,060 runs from 29,880, 14,262 predicted call for call (from 13,774), 0 mismatches; the handlers' recorded routes and calls are unchanged.
   - The Loki differential of metric queries routes 85 more queries through the plan in total with the next entry (1,157, from 1,072), and every added run answers as Loki does.
