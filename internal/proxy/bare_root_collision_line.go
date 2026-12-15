@@ -13,8 +13,10 @@ import (
 // by a value that differs, and a key holding the stream's value lost its name_extracted label. fields are the series'
 // canonical fields (rootIdentityPrefix names the parsed keys), streamLabels the labels of its stream. The line is ""
 // when no parsed key is a stream label's name (the naming then needs none), else the parsed keys as a json object, or
-// as logfmt pairs after a logfmt stage alone.
-func (n *rootNamer) rootCollisionLine(fields, streamLabels map[string]string) string {
+// as logfmt pairs after a logfmt stage alone. A series that also holds the key name_extracted (both keys of a line
+// name one label, which Loki gives to the first in line order, a difference the canonical value cannot decide) is
+// named from the colliding key: the other is taken out of row, so the answer does not turn on the order of a map.
+func (n *rootNamer) rootCollisionLine(fields, streamLabels map[string]string, row map[string]interface{}) string {
 	var keys []string
 	collides := false
 	for name, value := range fields {
@@ -28,6 +30,11 @@ func (n *rootNamer) rootCollisionLine(fields, streamLabels map[string]string) st
 		return ""
 	}
 	sort.Strings(keys)
+	for _, key := range keys {
+		if _, onStream := streamLabels[key]; onStream {
+			delete(row, key+extractedSuffix)
+		}
+	}
 	if e := n.exposure; e != nil && e.logfmtAll && !e.jsonAll {
 		var b strings.Builder
 		for i, key := range keys {

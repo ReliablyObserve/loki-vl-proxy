@@ -16,8 +16,8 @@ import (
 // (internal/proxy/bare_root_bucket_merge.go): the streams hold a `level` label and their lines a `level` key, so
 // Loki names the parsed one `level_extracted`. Real Loki (the engine oracle) and real VictoriaLogs (the serve oracle)
 // over the same data, through the proxy's own handlers, as the bucket merge's differential
-// (bare_root_bucket_merge_loki_diff_test.go). The answers are recorded beside it, only the rows missing from the
-// file (LVP_RUN_ORACLES=1 records them).
+// (bare_root_bucket_merge_loki_diff_test.go). The answers are recorded beside it (LVP_RUN_ORACLES=1 records them
+// again, with GOMODCACHE set to a fresh directory when the shared module cache holds other copies of VictoriaLogs).
 
 const bareRootLevelAnswersPath = "testdata/bare-root-level-extracted-loki-diff.jsonl.gz"
 
@@ -131,7 +131,7 @@ func TestBareRootBucketMergeLevelExtractedMatchesLoki(t *testing.T) {
 	t.Cleanup(querycorpus.PauseRecording())
 	queries := bareRootLevelQueries(t)
 	if os.Getenv("LVP_RUN_ORACLES") == "1" {
-		recordMissingMetricAnswers(t, bareRootLevelAnswersPath, queries)
+		recordMetricAnswers(t, bareRootLevelAnswersPath, queries)
 	}
 	answers := readMetricAnswersFrom(t, bareRootLevelAnswersPath)
 	withExtracted := 0

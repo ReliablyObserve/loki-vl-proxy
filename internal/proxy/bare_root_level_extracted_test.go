@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"context"
 	"net/http/httptest"
 	"net/url"
 	"sort"
@@ -113,7 +114,9 @@ func TestBareRootBucketMergeNamesCollidingKeys(t *testing.T) {
 
 // TestBareRootBucketMergeLabelsMatchTheRawEvaluator: over rows that collide with the stream's labels or do not (a
 // level, a pod and an app key, the stream's value on some lines and another on the rest, and a key of its own now
-// and then), the series' label sets of the bucket merge are those of the raw evaluator.
+// and then), the series' label sets of the bucket merge are those of the raw evaluator. max and min over time are
+// left out: with lowering off they are named per stream by the string translator, not by the raw evaluator; the Loki
+// differential holds them.
 //
 // conformance: semantics/unwrap-bare-root-series-bucket-merge
 func TestBareRootBucketMergeLabelsMatchTheRawEvaluator(t *testing.T) {
@@ -153,5 +156,51 @@ func TestBareRootBucketMergeLabelsMatchTheRawEvaluator(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// TestBareRootBucketMergeBothKeysAreOneAnswer: a line that holds a key named like a stream label and the key
+// name_extracted names one label twice. Loki gives it to the first in line order, which the canonical value does not
+// keep (the open difference semantics/extracted-metric-known-differences, item 1); the merge names it from the
+// colliding key every time, not from the order of a map.
+//
+// conformance: semantics/unwrap-bare-root-series-bucket-merge
+func TestBareRootBucketMergeBothKeysAreOneAnswer(t *testing.T) {
+	for _, parser := range []string{"json", "logfmt"} {
+		for _, level := range []string{"info", "warn"} {
+			s := collisionScenario("avg_over_time", parser, `{app="dw",pod="a",level="info"}`, map[string]string{"level": level, "level_extracted": "a"})
+			want := "level_extracted=" + level
+			for i := 0; i < 12; i++ {
+				sets := rootSeriesLabelSets(t, s, true)
+				if len(sets) != 1 || !strings.Contains(","+sets[0]+",", ","+want+",") {
+					t.Fatalf("%s level %s run %d: %v, want one series with %s", parser, level, i, sets, want)
+				}
+			}
+		}
+	}
+}
+
+// BenchmarkRootNamerMetric names the series of one canonical value: one that holds a key named like a stream label
+// (the collision line is written) and one that does not (it is not).
+func BenchmarkRootNamerMetric(b *testing.B) {
+	p, err := New(Config{BackendURL: "http://unused", LogLevel: "error", LabelStyle: LabelStyleUnderscores, MetadataFieldMode: MetadataFieldModeTranslated})
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer closeTestProxy(p)
+	spec := bareParserMetricCompatSpec{baseQuery: `{app="dw"} | json`, unwrapField: "amount"}
+	stream := `{app="dw",pod="a",level="info"}`
+	for name, value := range map[string]string{
+		"collides":   `{__lvp_p_level="info",__lvp_p_pod="a",__lvp_p_route="/x",_stream=` + strconv.Quote(stream) + `,detected_level="info",level="info"}`,
+		"no_collide": `{__lvp_p_req="r1",__lvp_p_route="/x",_stream=` + strconv.Quote(stream) + `,detected_level="info",level="info"}`,
+	} {
+		b.Run(name, func(b *testing.B) {
+			n := p.newRootNamer(context.Background(), &lineFieldExposure{jsonAll: true}, spec)
+			defer n.close()
+			b.ReportAllocs()
+			for b.Loop() {
+				n.metric(value)
+			}
+		})
 	}
 }
