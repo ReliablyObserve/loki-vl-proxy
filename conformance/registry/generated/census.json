@@ -1417,6 +1417,9 @@
     "semantics/stdvar-grouped-pooled-variance | compare:observed",
     "semantics/stdvar-grouped-pooled-variance | gap:open",
     "semantics/stdvar-grouped-pooled-variance | query",
+    "semantics/stdvar-lowering-loses-unwrap-error | compare:observed",
+    "semantics/stdvar-lowering-loses-unwrap-error | gap:fixed",
+    "semantics/stdvar-lowering-loses-unwrap-error | query",
     "semantics/step-duration-grammar-wider-than-loki | compare:observed",
     "semantics/step-duration-grammar-wider-than-loki | gap:fixed",
     "semantics/step-duration-grammar-wider-than-loki | query",
@@ -3972,6 +3975,8 @@
     "internal/querycorpus/unwrap_dynamic_value_forms_loki_diff_test.go | semantics/unwrap-gate-parsefloat-divergences",
     "internal/querycorpus/unwrap_dynamic_value_forms_loki_diff_test.go | semantics/unwrap-per-series-identity-raw-rows",
     "internal/querycorpus/unwrap_grid_test.go | architecture-syntax-package-layering",
+    "internal/querycorpus/unwrap_identity_ahead_error_loki_diff_test.go | semantics/stdvar-lowering-loses-unwrap-error",
+    "internal/querycorpus/unwrap_identity_ahead_error_loki_diff_test.go | semantics/unwrap-per-series-identity-raw-rows",
     "internal/querycorpus/unwrap_identity_key_order_loki_diff_test.go | metric-series-identity",
     "internal/querycorpus/unwrap_identity_key_order_loki_diff_test.go | semantics/unwrap-identity-key-order",
     "internal/querycorpus/unwrap_identity_key_order_loki_diff_test.go | semantics/unwrap-per-series-identity-raw-rows",
@@ -4873,12 +4878,12 @@
       "any": 66,
       "api": 133,
       "drilldown": 83,
-      "explore": 345,
+      "explore": 346,
       "grafana-datasource": 4,
       "operator": 19
     },
     "claiming_tests": {
-      "go": 1180,
+      "go": 1181,
       "playwright": 3
     },
     "page_kinds": {
@@ -4901,7 +4906,7 @@
     "shape_covers_distinct": 158,
     "shapes_path_only": 10,
     "unwired_items": 168,
-    "wired_items": 635
+    "wired_items": 636
   },
   "gates": [
     "A/B shape selection",
