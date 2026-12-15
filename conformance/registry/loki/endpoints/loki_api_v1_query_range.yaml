@@ -52,6 +52,7 @@ victorialogs:
   vl_cannot: |
     TODO: the VictoriaLogs limitation that forces proxy-side work, if any.
 edge_cases:    # case ids under conformance/registry/cases/
+  - semantics/backend-fixed-memory-refusal
   - semantics/transient-backend-failure-is-retried
 perf:
   max_ratio: 2.0

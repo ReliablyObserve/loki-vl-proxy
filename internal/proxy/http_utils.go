@@ -874,7 +874,7 @@ func writeLokiRulerJSON(w http.ResponseWriter, code int, msg, contentType string
 // statusFromUpstreamErr classifies a failed backend call (or the proxy work
 // on its answer) into Loki's status set: a cancellation is 499,
 // a deadline 504, a rejected query or a Loki limit 400, a full queue 429 and
-// every other failure 500. Loki never answers a query with 502, 503 or 422. The status
+// every other failure 500. The proxy does not forward VictoriaLogs 502, 503 or 422 statuses. The status
 // is also the one recorded in upstream metrics and logs (upstreamErrorStatus).
 //
 // A query VictoriaLogs rejects is not one of the 400s: the proxy validated it
@@ -1075,9 +1075,7 @@ type upstreamStatusError struct {
 	// does every time on the same release (isVLRefusalMessage); windowFree:
 	// the refusal does not depend on the request's window either.
 	refusal, windowFree bool
-	// memory: VictoriaLogs refused a pipe for the memory it would need
-	// (isVLMemoryLimitMessage).
-	memory bool
+	memory              vlMemoryLimitKind
 }
 
 // vlErrorClass tells apart the failures VictoriaLogs reports with the same
@@ -1164,24 +1162,38 @@ var vlResourceLimitMarkers = []string{
 // (lib/logstorage/memory_limiter.go queryMemoryLimitError).
 const vlQueryMemoryMarker = "not enough memory: the running queries may use up to "
 
-// isVLMemoryLimitMessage reports VictoriaLogs' refusal of a pipe for the memory it would need. Up to v1.54.x a pipe
-// refuses alone: "cannot calculate [sort ...], since it requires more than 1146MB of memory" (lib/logstorage
-// pipe_sort.go and the other pipes listed in vlResourceLimitMarkers); from v1.55.0 the pipe, stream_context and the
-// row load refuse when the budget all running queries share is spent: "cannot calculate [sort ...]: not enough
-// memory: the running queries may use up to 2048MB together; ...". A cluster's vlselect passes it on under another
-// status (502 through vmauth), so the status is not read.
-func isVLMemoryLimitMessage(raw string) bool {
-	if i := strings.Index(raw, "since it requires more than"); i >= 0 && strings.Contains(raw[i:], "of memory") {
-		return true
+type vlMemoryLimitKind uint8
+
+const (
+	vlMemoryNone vlMemoryLimitKind = iota
+	vlMemoryFixedPipe
+	vlMemoryShared
+	vlMemoryUnspecified
+)
+
+var vlPipeMemoryRefusal = regexp.MustCompile(`(?s)cannot calculate \[.+\], since it requires more than [0-9]+MB of memory\b`)
+
+// classifyVLMemoryLimit is shared by the retry decision and the typed upstream
+// error. A gateway can wrap either refusal in a 502. Only a complete fixed
+// pipe refusal justifies skipping a retry. The shared budget can recover.
+func classifyVLMemoryLimit(raw string) vlMemoryLimitKind {
+	if i := strings.Index(raw, vlQueryMemoryMarker); i >= 0 && strings.Contains(raw[i+len(vlQueryMemoryMarker):], "MB together") {
+		return vlMemoryShared
 	}
-	i := strings.Index(raw, vlQueryMemoryMarker)
-	return i >= 0 && strings.Contains(raw[i+len(vlQueryMemoryMarker):], "MB together")
+	if i := strings.Index(raw, "since it requires more than"); i >= 0 && strings.Contains(raw[i:], "of memory") {
+		if vlPipeMemoryRefusal.MatchString(raw) {
+			return vlMemoryFixedPipe
+		}
+		// The patterns fallback can reduce its row count even if the message
+		// lacks enough detail to identify a fixed per-pipe budget.
+		return vlMemoryUnspecified
+	}
+	return vlMemoryNone
 }
 
-// isVLMemoryLimit reports an upstream error that is isVLMemoryLimitMessage.
 func isVLMemoryLimit(err error) bool {
 	var statusErr *upstreamStatusError
-	return errors.As(err, &statusErr) && statusErr.memory
+	return errors.As(err, &statusErr) && statusErr.memory != vlMemoryNone
 }
 
 // classifyVLError classifies a raw (unredacted) VictoriaLogs error message.
@@ -1501,7 +1513,7 @@ func (p *Proxy) redactedBackendStatusError(prefix string, status int, body []byt
 	raw := extractVLErrorMsg(body)
 	statusErr := &upstreamStatusError{status: status, msg: msg, class: classifyVLError(status, raw),
 		refusal: isVLRefusalMessage(status, raw), windowFree: isWindowFreeRefusalMessage(status, raw),
-		memory: isVLMemoryLimitMessage(raw)}
+		memory: classifyVLMemoryLimit(raw)}
 	if statusErr.refusal {
 		p.noteVLRefusalMessage(raw)
 	}
