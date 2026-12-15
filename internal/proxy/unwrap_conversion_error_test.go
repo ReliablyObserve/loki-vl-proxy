@@ -1036,3 +1036,35 @@ func TestUnwrapLokiLabelsExtractionList(t *testing.T) {
 		})
 	}
 }
+
+// BenchmarkUnwrapParseLineExtractionList is the cost the replay of a flagged row adds for an extraction list: one line
+// read by the list, against the same line read by the parser without one (a row is replayed only after the unwrap gate
+// flagged it, so a clean read pays nothing).
+func BenchmarkUnwrapParseLineExtractionList(b *testing.B) {
+	list := []logqlpkg.ExtractionField{{Name: "duration_ms", Expression: "duration_ms"}, {Name: "route", Expression: "route"}}
+	for _, tc := range []struct {
+		name string
+		typ  logqlpkg.ParserType
+		line string
+		list bool
+	}{
+		{"logfmt list", logqlpkg.ParserLogfmt, `level=info id=r6-346 duration_ms=abc msg=paid route=/z caller=handler.go:486`, true},
+		{"logfmt all keys", logqlpkg.ParserLogfmt, `level=info id=r6-346 duration_ms=abc msg=paid route=/z caller=handler.go:486`, false},
+		{"json list", logqlpkg.ParserJSON, `{"level":"info","id":"r6-346","duration_ms":"abc","msg":"paid","route":"/z","caller":"handler.go:486"}`, true},
+		{"json all keys", logqlpkg.ParserJSON, `{"level":"info","id":"r6-346","duration_ms":"abc","msg":"paid","route":"/z","caller":"handler.go:486"}`, false},
+	} {
+		stage := &logqlpkg.ParserStage{Type: tc.typ}
+		if tc.list {
+			stage.Param, stage.Fields = "duration_ms, route", list
+		}
+		b.Run(tc.name, func(b *testing.B) {
+			b.ReportAllocs()
+			for i := 0; i < b.N; i++ {
+				labels, parsed := map[string]string{"app": "x"}, map[string]bool{}
+				if !unwrapParseLine(stage, tc.line, labels, parsed, false, false, nil) {
+					b.Fatal("not reproduced")
+				}
+			}
+		})
+	}
+}
