@@ -7,13 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Added
-
-- Set `-stats-memory-max-parts` to 2 through 16 to recover a fixed VictoriaLogs
-  pipe memory refusal reported by a gateway as 502. The proxy reads smaller
-  bucket ranges in sequence at the original step. The default of 0 keeps the
-  previous behavior (#2236).
-
 ### Changed
 
 - A replica waiting for the owner of a Logs Drilldown pattern state now
@@ -24,6 +17,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   retention count. The request's operation breakdown records
   `patterns_fallback:timeout` when the owner times out (#2248).
 
+### Fixed
+
+- Logs Drilldown now counts whole 10s samples before grouping them into
+  chart steps on the patterns counts path. A 1h chart with its default
+  14s step could put lines in the wrong step. Older cached answers and
+  snapshots are skipped on upgrade. Successful patterns responses include
+  Loki's UTF-8 charset.
+
+## [2.473.0] - 2026-12-15
+
+### Added
+
+- Set `-stats-memory-max-parts` to 2 through 16 to recover a fixed VictoriaLogs
+  pipe memory refusal reported by a gateway as 502. The proxy reads smaller
+  bucket ranges in sequence at the original step. The default of 0 keeps the
+  previous behavior (#2236).
+
+### Changed
+
 - **Breaking change**. A gateway 502 reporting a fixed VictoriaLogs pipe
   memory limit now returns HTTP 502 with `Backend query exceeded its memory limit`
   instead of HTTP 500. The translated query and memory budget stay private.
@@ -32,12 +44,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   when retries run out (#2237).
 
 ### Fixed
-
-- Logs Drilldown now counts whole 10s samples before grouping them into
-  chart steps on the patterns counts path. A 1h chart with its default
-  14s step could put lines in the wrong step. Older cached answers and
-  snapshots are skipped on upgrade. Successful patterns responses include
-  Loki's UTF-8 charset.
 
 - `first_over_time`, `last_over_time`, `avg_over_time`, `stddev_over_time`, `stdvar_over_time`, `max_over_time`
   and `min_over_time` of an unwrapped label after `| json` or `| logfmt`, with no grouping, again name a parsed
