@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The plan's route rule now decides the bucket merge of `avg_over_time`, `max_over_time`, `min_over_time`, `stddev_over_time`, `first_over_time` and `last_over_time` at the root over a label unwrapped after a bare `| json` or `| logfmt` (an `__error__` filter before the unwrap allowed), as the query and query_range handlers serve it on the Loki-compatible profile: the series count, the field listings, the level probe and the one stats read. Answers and requests do not change; the route rule is a model the tests hold the handlers to.
+  - The route parity test runs those queries on the Loki-compatible profile too, and the two rows of this root merge set that join the plan corpus: 30,720 runs from 29,710, 14,172 predicted call for call (from 13,774), 0 mismatches; the handlers' recorded routes and calls are unchanged.
+  - The Loki differential of metric queries routes 70 more queries through the plan in total with the next entry (1,142, from 1,072), and every added run answers as Loki does.
+  - Still delegated: a request whose step is longer than the range, a long window the merge reads in time parts side by side, an instant window of 3h or more, a label filter after the unwrap other than `__error__=""` or on another label, `stdvar_over_time`, `sum_over_time`, and the operand of a binary operation, ranking or `label_replace`.
+- The route rule also decides the root bucket merge when `__error__=""` follows the unwrap (`min_over_time({app="a"} | json | unwrap n | __error__="" [5m])`): the filter drops the samples the conversion rejects, and the handlers send the same requests as without it. Answers and requests do not change.
+  - Any other filter after the unwrap stays delegated; the counts of both entries are the ones above.
+
 ## [2.474.0] - 2026-12-15
 
 ### Changed
@@ -18,12 +27,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   A range too large for either state build can now stop the longer
   retention count. The request's operation breakdown records
   `patterns_fallback:timeout` when the owner times out (#2248).
-- The plan's route rule now decides the bucket merge of `avg_over_time`, `max_over_time`, `min_over_time`, `stddev_over_time`, `first_over_time` and `last_over_time` at the root over a label unwrapped after a bare `| json` or `| logfmt` (an `__error__` filter before the unwrap allowed), as the query and query_range handlers serve it on the Loki-compatible profile: the series count, the field listings, the level probe and the one stats read. Answers and requests do not change; the route rule is a model the tests hold the handlers to.
-  - The route parity test runs those queries on the Loki-compatible profile too, and the two rows of this root merge set that join the plan corpus: 30,720 runs from 29,710, 14,172 predicted call for call (from 13,774), 0 mismatches; the handlers' recorded routes and calls are unchanged.
-  - The Loki differential of metric queries routes 70 more queries through the plan in total with the next entry (1,142, from 1,072), and every added run answers as Loki does.
-  - Still delegated: a request whose step is longer than the range, a long window the merge reads in time parts side by side, an instant window of 3h or more, a label filter after the unwrap other than `__error__=""` or on another label, `stdvar_over_time`, `sum_over_time`, and the operand of a binary operation, ranking or `label_replace`.
-- The route rule also decides the root bucket merge when `__error__=""` follows the unwrap (`min_over_time({app="a"} | json | unwrap n | __error__="" [5m])`): the filter drops the samples the conversion rejects, and the handlers send the same requests as without it. Answers and requests do not change.
-  - Any other filter after the unwrap stays delegated; the counts of both entries are the ones above.
 
 ### Fixed
 
