@@ -595,20 +595,20 @@ func (p *Proxy) writeFailure(w http.ResponseWriter, ctx context.Context, err err
 }
 
 // OwnLimitHeader is the response header of an answer refused by a limit only
-// the proxy has (lokierr.Error.OwnLimit): its value is the flag that sets the
-// limit, as the operator types it. Loki never sends it, and it is sent whatever
-// -own-limit-status is, so a gateway that keeps Loki behind the proxy can
-// recognise such an answer by the header alone (error_page 400 on it) and
-// leave the status as Loki's. The body carries no hint: Loki's text has none.
+// the proxy has (lokierr.Error.OwnLimit), always with the value "true": the
+// answer is one Loki would give in full, so a gateway that keeps Loki behind
+// the proxy can retry it there (error_page 400 on the header) and leave the
+// status as Loki's. Loki never sends it, and it is sent whatever
+// -own-limit-status is, so it carries no flag name: which limit refused the
+// request stays in the request error log line. The body carries no hint
+// either: Loki's text has none.
 const OwnLimitHeader = "X-Loki-VL-Own-Limit"
 
-// markOwnLimit sets OwnLimitHeader on h when e is a limit only the proxy has.
+// markOwnLimit sets OwnLimitHeader to "true" on h when e is a limit only the
+// proxy has.
 func markOwnLimit(h http.Header, e *lokierr.Error) {
-	if !e.OwnLimit() {
-		return
-	}
-	if flag, _, ok := e.Limit(); ok {
-		h.Set(OwnLimitHeader, flag)
+	if e.OwnLimit() {
+		h.Set(OwnLimitHeader, "true")
 	}
 }
 

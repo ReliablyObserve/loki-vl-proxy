@@ -62,18 +62,19 @@ func TestOwnLimitStatus_RowLimitAnswersConfiguredStatus(t *testing.T) {
 			if body := readErrorRec(t, rec); body.Error != rowLimitErrorText {
 				t.Fatalf("body %q, want %q alone", rec.Body.String(), rowLimitErrorText)
 			}
-			if got := rec.Header().Get(OwnLimitHeader); got != flagManualRangeMetricRowLimit {
-				t.Fatalf("%s: %q, want the limit's flag %q", OwnLimitHeader, got, flagManualRangeMetricRowLimit)
+			if got := rec.Header().Get(OwnLimitHeader); got != "true" {
+				t.Fatalf("%s: %q, want %q", OwnLimitHeader, got, "true")
 			}
 		})
 	}
 }
 
-// Every answer refused by a limit only the proxy has carries X-Loki-VL-Own-Limit
-// naming the flag, whatever -own-limit-status is, so a gateway can recognise it
-// with the status left as Loki's; an answer refused by one of Loki's limits
-// carries none.
-func TestOwnLimitStatus_HeaderNamesTheFlag(t *testing.T) {
+// Every answer refused by a limit only the proxy has carries
+// X-Loki-VL-Own-Limit: true, whatever -own-limit-status is, so a gateway can
+// recognise it with the status left as Loki's; the value never names the flag;
+// an answer refused by one of Loki's limits or by an ordinary failure carries
+// none.
+func TestOwnLimitStatus_HeaderIsTrue(t *testing.T) {
 	for _, cfg := range []struct {
 		name   string
 		status int
@@ -84,13 +85,17 @@ func TestOwnLimitStatus_HeaderNamesTheFlag(t *testing.T) {
 			err  *lokierr.Error
 			want string
 		}{
-			{"row limit", lokierr.LimitReached(flagManualRangeMetricRowLimit, 3, nil), flagManualRangeMetricRowLimit},
-			{"binary budget", lokierr.LimitReached(flagBinaryMetricMaxArrays, 0, nil), flagBinaryMetricMaxArrays},
-			{"planning budget", lokierr.PlanTimeExceeded(flagMaxQueryPlanTime, 1, nil), flagMaxQueryPlanTime},
-			{"query size", lokierr.QueryTooComplex(false, 1, "-max-query-ast-nodes", nil), "-max-query-ast-nodes"},
+			{"row limit", lokierr.LimitReached(flagManualRangeMetricRowLimit, 3, nil), "true"},
+			{"binary budget", lokierr.LimitReached(flagBinaryMetricMaxArrays, 0, nil), "true"},
+			{"multi-tenant fan-out", lokierr.LimitReached(flagMultiTenantMaxFanout, 64, nil), "true"},
+			{"planning budget", lokierr.PlanTimeExceeded(flagMaxQueryPlanTime, 1, nil), "true"},
+			{"query size", lokierr.QueryTooComplex(false, 1, "-max-query-ast-nodes", nil), "true"},
 			{"Loki's series limit", lokierr.SeriesLimit(500), ""},
 			{"Loki's query length", lokierr.QueryLength(time.Hour, time.Minute), ""},
+			{"Loki's lookback", lokierr.Lookback(time.Hour), ""},
 			{"message size", lokierr.ResponseTooLarge(flagBackendMaxBufferedResponseBytes, 2, 1, nil), ""},
+			{"a failed backend call", lokierr.BackendFailed(nil), ""},
+			{"a parameter error", lokierr.StepNotPositive(), ""},
 		} {
 			rec := httptest.NewRecorder()
 			p.fail(rec, requestOnRoute("query_range", "/loki/api/v1/query_range", context.Background()), tc.err)
@@ -122,8 +127,8 @@ func TestOwnLimitStatus_StepLayerAnswersTheHeldFailureWithStatusAndHeader(t *tes
 			if rec.Code != cfg.want {
 				t.Fatalf("status %d, want %d: %s", rec.Code, cfg.want, rec.Body.String())
 			}
-			if got := rec.Header().Get(OwnLimitHeader); got != flagManualRangeMetricRowLimit {
-				t.Fatalf("%s=%q, want %q", OwnLimitHeader, got, flagManualRangeMetricRowLimit)
+			if got := rec.Header().Get(OwnLimitHeader); got != "true" {
+				t.Fatalf("%s=%q, want %q", OwnLimitHeader, got, "true")
 			}
 			if body := readErrorRec(t, rec); body.Error != rowLimitErrorText {
 				t.Fatalf("body %q, want %q", rec.Body.String(), rowLimitErrorText)

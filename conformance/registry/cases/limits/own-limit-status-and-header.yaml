@@ -12,8 +12,9 @@ why: |
   gateway that keeps Loki behind the proxy and retries a server error there
   (the usual migration shape) cannot tell it from a 400 Loki would repeat and
   the client gets a 400 for a query Loki answers. The refusal is marked whatever
-  the configuration: the header X-Loki-VL-Own-Limit names the flag that sets the
-  limit, and -own-limit-status moves the status of exactly these refusals, so
+  the configuration: the header X-Loki-VL-Own-Limit: true says the answer is one
+  Loki would give (the flag that refused it is in the log line only), and
+  -own-limit-status moves the status of exactly these refusals, so
   such a gateway fails the request over to Loki on the status or on the header.
   Loki's own limits (max_query_series, max_query_length, max_query_lookback,
   the message size) keep Loki's status and carry no header; the text, the body
@@ -43,14 +44,14 @@ compare:
   expect:
     status: 500
     headers:
-      X-Loki-VL-Own-Limit: -manual-range-metric-row-limit
+      X-Loki-VL-Own-Limit: "true"
     body: limit reached while evaluating the query
     log_contains:
       - limit_flag=-manual-range-metric-row-limit
     note: |
       Without -own-limit-status the same request answers 400 with the same body
       and the same header. Loki answers the query (200). Pinned by
-      TestOwnLimitStatus_FailureStatus, TestOwnLimitStatus_HeaderNamesTheFlag,
+      TestOwnLimitStatus_FailureStatus, TestOwnLimitStatus_HeaderIsTrue,
       TestOwnLimitStatus_RowLimitAnswersConfiguredStatus and
       TestOwnLimitStatus_StepLayerAnswersTheHeldFailureWithStatusAndHeader
       (internal/proxy) and TestOwnLimit (internal/lokierr).
