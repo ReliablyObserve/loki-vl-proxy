@@ -386,6 +386,7 @@ Last run: 2026-12-05T14:28:37Z on `80dba6e0`, window [1796474820, 1796478420].
 | `semantics/scalar-on-range-metric-streams` — A number applied to a range metric by an arithmetic operator answers as Loki does past the operand bounds (streamed through the number) | #2099 | 0 | 0 |
 | `semantics/selector-values-are-strings` — a stream-selector matcher value that is not a string, such as ip("1.2.3.4"), answers 200 with no streams where Loki answers a 400 parse e... | #1180 | 0 | 0 |
 | `semantics/series-level-aggregation-bounded-memory` — count, min, max and avg over a range function, and a sum by over a rate/count ratio, answer wide ranges within the response bound, like Loki | #1056 | 0 | 0 |
+| `semantics/stats-fixed-memory-split` — Recover a fixed pipe memory refusal at existing stats bucket boundaries | #2252 | 0 | 0 |
 | `semantics/stddev-stdvar-over-time-range-window` — stddev and stdvar over time with unwrap and a range that is not the step answer Loki's window (fixed) | #1437 | 0 | 0 |
 | `semantics/stddev-stdvar-over-time-step-bucket` — stddev and stdvar over time with unwrap and range == step are the window ending at T, like Loki (fixed) | #1368 | 0 | 0 |
 | `semantics/stdvar-grouped-binary-marker` — stdvar_over_time under a grouping, a ranking or without a parser answers 200, and with its own by() has Loki's values (fixed) | #1368 | 0 | 0 |
