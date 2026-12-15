@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A range metric over `| logfmt`, `| json`, `| regexp` or `| pattern` that the proxy
+  reads from raw rows now labels its series with the `detected_level` stored with each
+  line, as Loki does. It no longer takes the `level` key the parser read from the line.
+  For example, a line `level=warn` stored with `detected_level=error` now answers
+  `detected_level="error"` instead of `"warn"`. Cached metric answers are read again
+  once after the upgrade (`@stream-level-series-v5`).
+
 ## [2.471.0] - 2026-12-15
 
 ### Fixed
@@ -16,12 +25,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   counts the skipped retry under `backend_retry` with outcome `memory_limit`.
   Gateway failures and the shared memory limit in VictoriaLogs 1.55 and later
   still use the configured retries (#2235).
-- A range metric over `| logfmt`, `| json`, `| regexp` or `| pattern` that the proxy
-  reads from raw rows now labels its series with the `detected_level` stored with each
-  line, as Loki does. It no longer takes the `level` key the parser read from the line.
-  For example, a line `level=warn` stored with `detected_level=error` now answers
-  `detected_level="error"` instead of `"warn"`. Cached metric answers are read again
-  once after the upgrade (`@stream-level-series-v5`).
 
 ## [2.470.0] - 2026-12-15
 
