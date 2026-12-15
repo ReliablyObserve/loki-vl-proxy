@@ -108,12 +108,23 @@ func LogfmtIdentityStats(bytes bool) logsql.Pipe {
 	return logsql.PipeStats{By: by, Funcs: []logsql.StatsFuncAlias{{Func: logsql.Count{}, Alias: "c"}}}
 }
 
+// LogfmtIdentitySeriesProbe are the pipes of the identity's series probe after the screen and the canonical value:
+// the canonical values and screen marks of at most rows rows of the window, each once. The clean values among them
+// name series the window holds, a lower bound of its series.
+func LogfmtIdentitySeriesProbe(rows int) []logsql.Pipe {
+	return []logsql.Pipe{
+		logsql.PipeLimit{N: rows},
+		logsql.PipeUniq{By: []string{dynamicSeriesField, LogfmtIdentityDirtyField}},
+	}
+}
+
 // LogfmtIdentityRowPipes are the pipes of the identity's exact read after the screen and the canonical value (kept
-// with LogfmtIdentityStreamField): the rows filter keeps, with the fields Loki's reader reads, at most limit of them.
+// with LogfmtIdentityStreamField): the rows filter keeps, with the fields Loki's reader reads and the row's canonical
+// value and screen mark, at most limit of them.
 func LogfmtIdentityRowPipes(filter logsql.FilterExpr, limit int) []logsql.Pipe {
 	return []logsql.Pipe{
 		logsql.PipeFilter{Expr: filter},
-		logsql.PipeFields{Labels: []string{"_time", "_msg", LogfmtIdentityStreamField, "level", "detected_level"}},
+		logsql.PipeFields{Labels: []string{"_time", "_msg", LogfmtIdentityStreamField, "level", "detected_level", dynamicSeriesField, LogfmtIdentityDirtyField}},
 		logsql.PipeRename{Pairs: [][2]string{{LogfmtIdentityStreamField, "_stream"}}},
 		logsql.PipeLimit{N: limit},
 	}

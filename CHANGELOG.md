@@ -28,8 +28,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   differently from Loki (repeated keys, unusual quoting, `=` inside a bare value,
   control bytes and similar) are read again and parsed the way Loki parses them.
   That second read is bounded by `-manual-range-metric-row-limit`. A line whose key
-  is `__error__` answers Loki's pipeline error. Covered by the same cache fence
-  (`@stream-level-series-v5`).
+  is `__error__` answers Loki's pipeline error. A window with a new key on every
+  line answers Loki's series limit error from a small probe, before the full read.
+  Windows whose rows carry other structured metadata (for example `trace_id`) keep
+  the previous per-stream series for now. The proxy's Loki logfmt reader now also
+  goes on reading right after a quoted value it cannot decode, as Loki does; this
+  changes the parsed labels of such lines on the other routes that use it. Covered
+  by the same cache fence (`@stream-level-series-v5`).
 
 ## [2.471.0] - 2026-12-15
 

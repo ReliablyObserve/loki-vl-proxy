@@ -1,5 +1,5 @@
 id: semantics/ungrouped-logfmt-count-drops-parsed-labels
-title: 'An ungrouped count_over_time, rate, bytes_over_time or bytes_rate over one bare `| logfmt` answers Loki''s series, with every parsed key, by default (fixed)'
+title: 'An ungrouped count_over_time, rate, bytes_over_time or bytes_rate over one bare `| logfmt` answers Loki''s series, with every parsed key, by default (fixed for windows without other structured metadata)'
 pending: true
 proves:
   - loki_api_v1_query
@@ -26,13 +26,21 @@ why: |
   line VictoriaLogs' unpack_logfmt may read otherwise than Loki's parser (a repeated key, quoting pack_logfmt would
   write otherwise, a control byte, a quoted key, U+FFFD, a JSON-looking line, `=` inside a bare value); the proxy marks
   a group whose keys Loki refuses or names alike, or that names __error__. Marked rows are read again (bounded by
-  -manual-range-metric-row-limit) and named with Loki's reader; a line with an __error__ key answers Loki's pipeline
-  error; the series limit is held on the merged series.
+  -manual-range-metric-row-limit, in reads that fit VictoriaLogs' query length, a value too long for one by a prefix
+  whose other rows the read drops) and named with Loki's reader; a line with an __error__ key answers Loki's pipeline
+  error. A series probe over twice the limit's rows answers Loki's series limit error before the stats read for a
+  window of a series per line (not for a request that keeps a partial answer); the limit is also held on the merged
+  series.
+
+  Open: a window whose rows carry other structured metadata (trace_id, span_id and the like: stored fields the
+  canonical value does not hold) goes on to the routes after this one and keeps the stream identity, as before.
 
   Held by TestLogfmtIdentityScreenMatchesLoki (4,000 hostile lines, recorded Loki pipeline answers and VictoriaLogs
   v1.49.0 and v1.56.0 answers replayed in CI: every row, clean or read again, is named as Loki names it),
   TestLogfmtIdentityRouteMatchesLoki (live, the oracle step: whole answers equal to Loki's engine at instant and three
-  steps, edges, the pipeline error and the series limit, 36 of 36 on both versions, two exact-read batches included) and the metric differential
+  steps, edges, the pipeline error and the series limit, marked groups of 17 KB lines read by prefix, an offset and a
+  json parser over the same lines, 52 of 52 on both versions), TestLogfmtIdentitySeriesProbe and
+  TestLogfmtIdentityGroupTerm (the probe's 400 without the stats read, the read's filter terms) and the metric differential
   (TestPlanMatchesLokiOnMetricQueries: 20 delegated rows leave the delegated-known list, every class gone). Rows with
   a grouping, an outer aggregation, a filter after the parser, `| json` or two parsers keep the stream identity: open
   under the waiver.
@@ -58,8 +66,8 @@ gap:
   effort: M
   area: 'internal/proxy logfmt_identity_route.go, internal/queryplan/lower logfmt_identity_screen.go'
   loki: 'the series carry the parsed labels'
-  proxy: 'the same for one bare `| logfmt` under count_over_time, rate, bytes_over_time and bytes_rate'
-  planned_test: 'TestLogfmtIdentityScreenMatchesLoki, TestLogfmtIdentityRouteMatchesLoki (internal/proxy), TestPlanMatchesLokiOnMetricQueries (internal/querycorpus)'
+  proxy: 'the same for one bare `| logfmt` under count_over_time, rate, bytes_over_time and bytes_rate, on windows without other structured metadata'
+  planned_test: 'TestLogfmtIdentityScreenMatchesLoki, TestLogfmtIdentityRouteMatchesLoki, TestLogfmtIdentitySeriesProbe, TestLogfmtIdentityGroupTerm (internal/proxy), TestPlanMatchesLokiOnMetricQueries (internal/querycorpus)'
   clusters: []
   visual: none
   visual_reason: 'found on the API; the Explore graph legend shows the same labels'

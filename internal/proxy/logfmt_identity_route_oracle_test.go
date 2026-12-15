@@ -75,7 +75,18 @@ func logfmtRouteStreams() []logfmtRouteStream {
 	for i := range 300 {
 		b.lines = append(b.lines, logfmtRouteLine{ts: oracleBase*1e9 - int64(i)*2e9 - 7e8, line: "id=" + strconv.Itoa(i) + " a.b=1 a_b=2", level: "info"})
 	}
-	return []logfmtRouteStream{a, g, e, m, b}
+	// Marked groups of long lines (keys Loki names alike, a message of 17 KB): a value too long for the read's filter is
+	// read by a prefix the three values share; and one group of clean and screen-marked lines (two spaces) read after
+	// the first read.
+	long := strings.Repeat("lorem ipsum ", 1400)
+	l := logfmtRouteStream{app: "lfl"}
+	for i, line := range []string{
+		`a.b=1 a_b=2 msg="` + long + `one"`, `a.b=1 a_b=2 msg="` + long + `two"`, `a.b=1 a_b=2 msg="` + long + `three"`,
+		`a.b=1 a_b=2 msg="` + long + `one"`, `a.b=1 a_b=2 n=1`, `a.b=1  a_b=2 n=1`, `a.b=1 a_b=2 n=1`, `a.b=1 a_b=2 msg=short`,
+	} {
+		l.lines = append(l.lines, logfmtRouteLine{ts: oracleLineTS(i * 3), line: line, level: "info"})
+	}
+	return []logfmtRouteStream{a, g, e, m, b, l}
 }
 
 var logfmtRouteQueries = []string{
@@ -88,6 +99,11 @@ var logfmtRouteQueries = []string{
 	`count_over_time({app="lfe"} | logfmt [5m])`,
 	`count_over_time({app="lfm"} | logfmt [5m])`,
 	`count_over_time({app="lfb"} | logfmt [10m])`,
+	`count_over_time({app="lfl"} | logfmt [5m])`,
+	`bytes_over_time({app="lfl"} | logfmt [5m])`,
+	`count_over_time({app="lfa"} | logfmt [5m] offset 2m)`,
+	// The json parser over logfmt lines: not the identity's query.
+	`count_over_time({app="lfg"} | json [5m])`,
 }
 
 // reduceLogfmtRoute is the whole answer: the status and error text, or every series' labels and points (values to
@@ -131,7 +147,9 @@ func reduceLogfmtRoute(status int, body []byte, errText string) string {
 // TestLogfmtIdentityRouteMatchesLoki holds the identity route (logfmt_identity_route.go) to Loki's engine over the
 // same rows on VictoriaLogs v1.49.0 and v1.56.0, instant and at steps under, equal to and above the range: the whole
 // answer, with clean and marked lines of one series summed, lines on the bucket edges, a key named __error__ (Loki's
-// pipeline error), more key sets than the series limit (Loki's 400) and more marked groups than one exact read names.
+// pipeline error), more key sets than the series limit (Loki's 400), more marked groups than one exact read names,
+// marked groups of lines too long for a read's filter, an offset, and a json parser over the same lines (not the
+// identity's query, answered by the routes after it).
 //
 // conformance: semantics/ungrouped-logfmt-count-drops-parsed-labels
 func TestLogfmtIdentityRouteMatchesLoki(t *testing.T) {

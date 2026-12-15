@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	fj "github.com/valyala/fastjson"
 
@@ -38,10 +39,14 @@ import (
 // A selection whose rows carry other stored fields (structured metadata the canonical value does not hold), or no
 // bucket grid, goes on to the routes after it.
 
-// logfmtIdentityDirtyGroupFilterBytes packs the marked canonical values into the filters of the exact reads: one read
-// names values of about this many bytes (VictoriaLogs refuses a query past -search.maxQueryLen, 16384 bytes by default,
-// and the read's own text holds the level chain and the screen); the others go to further reads.
-const logfmtIdentityDirtyGroupFilterBytes = 6 << 10
+// logfmtIdentityReadTextBytes is the most text one exact read writes: VictoriaLogs refuses a query past
+// -search.maxQueryLen, 16384 bytes by default. The marked canonical values go into the reads' filters as rendered
+// (quoted and escaped) in the room the read's own text leaves; the others go to further reads.
+const logfmtIdentityReadTextBytes = 16 << 10
+
+// logfmtIdentityReadTextSlack is the room an exact read keeps beside its filter terms: the parentheses and separators
+// of the filter.
+const logfmtIdentityReadTextSlack = 64
 
 // tryLogfmtIdentityBuckets answers a range query the identity route serves and reports whether it wrote the answer.
 func (p *Proxy) tryLogfmtIdentityBuckets(w http.ResponseWriter, r *http.Request, start time.Time, originalQuery string, spec bareParserMetricCompatSpec, startNanos, endNanos, stepNanos int64) bool {
@@ -151,6 +156,12 @@ func (p *Proxy) fetchLogfmtIdentityBuckets(ctx context.Context, plan *queryplan.
 	if !p.rootStoredFieldsHeld(ctx, statsText, fetchStart, fetchEnd, "") {
 		return nil, false, nil
 	}
+	namer := p.newRootNamer(ctx, nil, spec)
+	defer namer.close()
+	limit := p.resolvedMaxStatsQuerySeries(ctx)
+	if err := p.logfmtIdentitySeriesProbe(ctx, namer, plan, fetchStart, fetchEnd, limit); err != nil {
+		return nil, true, err
+	}
 	params := url.Values{}
 	params.Set("query", statsText)
 	setSlidingStatsRangeParams(params, fetchStart, fetchEnd, bucket)
@@ -175,12 +186,9 @@ func (p *Proxy) fetchLogfmtIdentityBuckets(ctx context.Context, plan *queryplan.
 	if status := string(v.GetStringBytes("status")); status != "success" {
 		return nil, true, fmt.Errorf("stats_query_range non-success status: %s", status)
 	}
-	namer := p.newRootNamer(ctx, nil, spec)
-	defer namer.close()
 	series := make(map[string]manualSeriesSamples)
 	dirtyGroups := map[string]bool{}
 	anyDirty := false
-	limit := p.resolvedMaxStatsQuerySeries(ctx)
 	for _, res := range v.GetArray("data", "result") {
 		metricObj := res.GetObject("metric")
 		sid := string(metricObj.Get(dynamicSeriesHashLabel).GetStringBytes())
@@ -235,6 +243,71 @@ func (p *Proxy) fetchLogfmtIdentityBuckets(ctx context.Context, plan *queryplan.
 	return series, true, err
 }
 
+// logfmtIdentitySeriesRows is how many rows of the window the series probe reads: twice the rows the window may have
+// series, so that a window of a series per line (a timestamp or a request id in every line) is proved over the limit
+// by the probe alone, as the bare root's series count does (rootOverSeriesLimit).
+func logfmtIdentitySeriesRows(limit int) int { return 2*limit + 2 }
+
+// logfmtIdentitySeriesProbe answers Loki's series limit error for a window whose series are over the limit before the
+// stats read, which VictoriaLogs answers with every series at every bucket: the clean canonical values of the
+// window's first rows (lower.LogfmtIdentitySeriesProbe) name series the window holds, so more of them than the limit
+// is the window's answer. A request that keeps a partial answer at the limit (requestKeepsPartialSeries) reads on.
+func (p *Proxy) logfmtIdentitySeriesProbe(ctx context.Context, namer *rootNamer, plan *queryplan.Plan, from, to time.Time, limit int) error {
+	if limit <= 0 || requestKeepsPartialSeries(ctx) {
+		return nil
+	}
+	started := time.Now()
+	outcome := "proceed"
+	defer func() {
+		if p.metrics != nil {
+			p.metrics.RecordInternalOperation("logfmt_identity_series_limit", outcome, time.Since(started))
+		}
+	}()
+	text, err := p.logfmtIdentityBase(ctx, plan, false, lower.LogfmtIdentitySeriesProbe(logfmtIdentitySeriesRows(limit))...)
+	if err != nil {
+		outcome = "failed"
+		return nil
+	}
+	params := url.Values{}
+	params.Set("query", text)
+	params.Set("start", from.Add(time.Nanosecond).UTC().Format(time.RFC3339Nano))
+	params.Set("end", to.Add(time.Nanosecond).UTC().Format(time.RFC3339Nano))
+	resp, err := p.vlPost(ctx, "/select/logsql/query", params)
+	if err != nil {
+		outcome = "failed"
+		return nil // the stats read answers the window
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= http.StatusBadRequest {
+		outcome = "failed"
+		return nil
+	}
+	limited := &io.LimitedReader{R: resp.Body, N: int64(p.limits().BufferedBackendBodyBytes) + 1}
+	scanner := bufio.NewScanner(limited)
+	scanner.Buffer(make([]byte, 0, 64*1024), 8*1024*1024)
+	names := map[string]bool{}
+	for scanner.Scan() {
+		var row map[string]string
+		if stdjson.Unmarshal(bytes.TrimSpace(scanner.Bytes()), &row) != nil || row[lower.LogfmtIdentityDirtyField] == "1" {
+			continue
+		}
+		metric, clean := namer.logfmtIdentityGroupMetric(row[dynamicSeriesHashLabel])
+		if !clean {
+			continue
+		}
+		key := canonicalLabelsKey(metric)
+		if names[key] {
+			continue
+		}
+		if err := seriesLimitCollecting(ctx, len(names), limit); err != nil {
+			outcome = "over"
+			return err
+		}
+		names[key] = true
+	}
+	return nil
+}
+
 // mergeEqualBucketSamples sums the samples of one bucket (sorted samples): groups that name one series, and read rows.
 func mergeEqualBucketSamples(samples []rangeMetricSample) []rangeMetricSample {
 	out := samples[:0]
@@ -274,23 +347,33 @@ func (p *Proxy) readLogfmtIdentityRows(ctx context.Context, namer *rootNamer, pl
 	sort.Strings(values)
 	r := &logfmtIdentityRowRead{namer: namer, rowLevels: p.newLogRowLevels(), from: from, to: to, bucket: bucket, bytesFunc: bytesFunc,
 		series: series, limit: limit, rowLimit: rowLimit}
-	// The rows the screen marks with the first batch of marked groups, then the other groups a batch per read
-	// (logfmtIdentityDirtyGroupFilterBytes). The row bound counts every read's rows.
-	marked := logsql.FilterExpr(logsql.FieldFilter{Field: lower.LogfmtIdentityDirtyField, Op: logsql.FieldOpExact, Value: "1"})
+	// The rows the screen marks with the first batch of marked groups, then the other groups a batch per read: as many
+	// rendered terms as the room the read's own text leaves (logfmtIdentityReadTextBytes). The row bound counts every
+	// read's rows.
+	marked := logsql.FieldFilter{Field: lower.LogfmtIdentityDirtyField, Op: logsql.FieldOpExact, Value: "1"}
+	base, err := p.logfmtIdentityBase(ctx, plan, true, lower.LogfmtIdentityRowPipes(marked, rowLimit+1)...)
+	if err != nil {
+		return err
+	}
+	room := logfmtIdentityReadTextBytes - (len(base) - len(marked.String())) - logfmtIdentityReadTextSlack
 	for first := true; first || len(values) > 0; first = false {
-		n, size := 0, 0
-		for n < len(values) && (n == 0 || size+len(values[n]) <= logfmtIdentityDirtyGroupFilterBytes) {
-			size += len(values[n])
-			n++
-		}
-		batch := values[:n]
-		values = values[n:]
 		var any logsql.AnyOf
+		used := 0
+		r.first, r.want = first, map[string]bool{}
 		if first {
 			any = append(any, marked)
+			used = len(marked.String())
 		}
-		for _, v := range batch {
-			any = append(any, logsql.FieldFilter{Field: dynamicSeriesHashLabel, Op: logsql.FieldOpExact, Value: v})
+		for len(values) > 0 {
+			term := logfmtIdentityGroupTerm(values[0], room-len(marked.String())-len(" or "))
+			size := len(term.String()) + len(" or ")
+			if len(any) > 0 && used+size > room {
+				break
+			}
+			any = append(any, term)
+			r.want[values[0]] = true
+			used += size
+			values = values[1:]
 		}
 		filter := logsql.FilterExpr(any)
 		if len(any) == 1 {
@@ -304,6 +387,30 @@ func (p *Proxy) readLogfmtIdentityRows(ctx context.Context, namer *rootNamer, pl
 	return nil
 }
 
+// logfmtIdentityGroupTerm is the filter of one marked canonical value in an exact read: the value, or, for a value
+// whose rendered filter is longer than room (a group of a long line), the longest prefix of it, cut at a character,
+// whose filter fits half of room. A prefix also keeps rows of other values; the read keeps only the rows of the
+// values it names (logfmtIdentityRowRead.counts).
+func logfmtIdentityGroupTerm(value string, room int) logsql.FieldFilter {
+	exact := logsql.FieldFilter{Field: dynamicSeriesHashLabel, Op: logsql.FieldOpExact, Value: value}
+	if len(exact.String()) <= room {
+		return exact
+	}
+	prefix := logsql.FieldFilter{Field: dynamicSeriesHashLabel, Op: logsql.FieldOpExactPrefix}
+	n := min(len(value), room/2)
+	for ; n > 0; n-- {
+		if n < len(value) && !utf8.RuneStart(value[n]) {
+			continue
+		}
+		prefix.Value = value[:n]
+		if len(prefix.String()) <= room/2 {
+			break
+		}
+	}
+	prefix.Value = value[:n]
+	return prefix
+}
+
 // logfmtIdentityRowRead is the state of the exact read across its batches.
 type logfmtIdentityRowRead struct {
 	namer           *rootNamer
@@ -314,6 +421,20 @@ type logfmtIdentityRowRead struct {
 	series          map[string]manualSeriesSamples
 	limit, rowLimit int
 	rows            int
+	// first says the read is the first, which holds the rows the screen marks; want are the marked canonical values
+	// the read names.
+	first bool
+	want  map[string]bool
+}
+
+// counts reports whether a row the read returns is one of its own: a row the screen marks, in the first read, or a row
+// of a canonical value the read names. A row of another value (a prefix filter's, or a marked row a later read's
+// value also holds) is counted by the read that names it.
+func (r *logfmtIdentityRowRead) counts(entry map[string]interface{}) bool {
+	if asString(entry[lower.LogfmtIdentityDirtyField]) == "1" {
+		return r.first
+	}
+	return r.want[asString(entry[dynamicSeriesHashLabel])]
 }
 
 // readLogfmtIdentityBatch reads the rows filter keeps and adds each to its series.
@@ -350,9 +471,11 @@ func (p *Proxy) readLogfmtIdentityBatch(ctx context.Context, plan *queryplan.Pla
 			return manualRowLimitError(rowLimit)
 		}
 		var entry map[string]interface{}
-		if err := stdjson.Unmarshal(line, &entry); err != nil {
+		if err := stdjson.Unmarshal(line, &entry); err != nil || !r.counts(entry) {
 			continue
 		}
+		delete(entry, lower.LogfmtIdentityDirtyField)
+		delete(entry, dynamicSeriesHashLabel)
 		tsNanos, ok := parseFlexibleUnixNanos(asString(entry["_time"]))
 		if !ok {
 			continue
