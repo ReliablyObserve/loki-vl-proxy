@@ -880,12 +880,20 @@ func TestRootSpelledExtrema(t *testing.T) {
 	const changed = "!" + west + "\n" + `{"zone":{"code":"north"},"zone.code":"west","n":9}`
 	var calls atomic.Int32
 	vl := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !strings.Contains(r.FormValue("query"), "<_msg>") {
-			t.Error("missing original message in projection")
-		}
 		values := map[string]string{west: "17", east: "11", hidden: "3", changed: "9"}
-		if calls.Add(1) > 1 {
-			values["!"+west] = "1"
+		if !strings.Contains(r.FormValue("query"), "<_msg>") {
+			values = map[string]string{west: "17", east: "11"}
+		} else {
+			switch calls.Add(1) {
+			case 2:
+				values["!"+west] = "1"
+			case 3:
+				values[hidden+strings.Repeat(" ", rootSpellingMaxLineBytes)] = "3"
+			case 4:
+				for i := 1; len(values) <= rootSpellingMaxGroups; i++ {
+					values[hidden+strings.Repeat(" ", i)] = "3"
+				}
+			}
 		}
 		var series []string
 		for sid, v := range values {
@@ -939,5 +947,12 @@ func TestRootSpelledExtrema(t *testing.T) {
 	}
 	if calls.Load() != 2 {
 		t.Fatalf("failed projection retried %d calls", calls.Load())
+	}
+	for i, reason := range []string{"long line", "many groups"} {
+		p.cache.SetLocalOnlyWithTTL("spell:"+p.rootProceedKey(ctx, c), []byte{1}, time.Minute)
+		fallback := p.rootStatsRead(ctx, c, 3, false)
+		if calls.Load() != int32(i+3) || fallback.named || fallback.verdict != "" || len(fallback.read) != 2 {
+			t.Fatalf("%s did not fall back to ordinary stats: %+v", reason, fallback)
+		}
 	}
 }

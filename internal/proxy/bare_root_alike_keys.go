@@ -712,6 +712,14 @@ func rootSpellingsFilter(labels []string) logsql.FilterExpr {
 	return logsql.AndExpr{Left: rootSpellingsHidden, Right: logsql.FieldFilter{Field: "_msg", Op: logsql.FieldOpRegexp, Value: rootSpellingsPattern(labels)}}
 }
 
+// These select a cheaper read for repetitive lines. A miss always keeps
+// the ordinary selective reads and their request bounds.
+const (
+	rootSpellingRepeatThreshold = 64
+	rootSpellingMaxLineBytes    = 1024
+	rootSpellingMaxGroups       = 8
+)
+
 // rootSpellingRows finds the json rows of read's values whose line holds two spellings of a label the value keeps
 // and may hide one (rootSpellingsFilter): an empty first key, which VictoriaLogs drops, and a nested object next to a dotted key,
 // which VictoriaLogs stores under one name, leave the canonical value with a value Loki's first key does not hold.
@@ -763,7 +771,7 @@ func (p *Proxy) rootSpellingRows(ctx context.Context, c rootChunkRead, n *rootNa
 	spelled := c
 	spelled.base = rootFilteredBase(c.base, match)
 	ok := p.rootReadRows(ctx, spelled, "", rowLimit, &rows, func(sid, msg string, at int64, value float64) bool {
-		if rows == 1 && len(msg) <= 1024 {
+		if rows == 1 && len(msg) <= rootSpellingMaxLineBytes {
 			repeated = msg
 		} else if msg != repeated {
 			repeated = ""
@@ -788,7 +796,7 @@ func (p *Proxy) rootSpellingRows(ctx context.Context, c rootChunkRead, n *rootNa
 	if len(affected) == 0 {
 		return nil, "", true
 	}
-	if repeated != "" && rows >= 64 && (c.manualFunc == "min" || c.manualFunc == "max") {
+	if repeated != "" && rows >= rootSpellingRepeatThreshold && (c.manualFunc == "min" || c.manualFunc == "max") {
 		key := "spell:" + p.rootProceedKey(ctx, c)
 		if _, held := p.cachePeek(ctx, p.cache, key); !held {
 			p.cache.SetLocalOnlyWithTTL(key, []byte{1}, CacheTTLs["bare_root_proceed"])
@@ -1100,7 +1108,7 @@ func (p *Proxy) rootSpelledExtrema(ctx context.Context, c rootChunkRead) (map[st
 	pipe := logsql.PipeFormat{If: rootSpellingsHidden, Template: "!<" + dynamicSeriesHashLabel + ">\n<_msg>", ResultField: dynamicSeriesHashLabel}.String()
 	labels := []string{dynamicSeriesHashLabel}
 	read, err := p.collectRangeMetricHits(ctx, c.base+" "+pipe, labels, labels, false, c.statsAggFunc, c.startT.Add(-c.window), c.endT, c.bucket)
-	if err == nil && len(read) <= 8 {
+	if err == nil && len(read) <= rootSpellingMaxGroups {
 		n := p.newRootNamer(ctx, c.exposure, c.spec)
 		defer n.close()
 		if out, ok := p.rootNameExtrema(ctx, n, c, read); ok {
@@ -1119,7 +1127,7 @@ func (p *Proxy) rootNameExtrema(ctx context.Context, n *rootNamer, c rootChunkRe
 		if rest, marked := strings.CutPrefix(sid, "!"); marked {
 			// A canonical label set quotes newlines in label values.
 			sid, msg, _ = strings.Cut(rest, "\n")
-			if msg == "" || len(msg) > 1024 {
+			if msg == "" || len(msg) > rootSpellingMaxLineBytes {
 				return nil, false
 			}
 		}
