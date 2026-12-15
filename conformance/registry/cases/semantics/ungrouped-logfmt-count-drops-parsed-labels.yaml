@@ -24,7 +24,8 @@ why: |
   answers it. One stats read groups the rows by the canonical value of their parsed keys, stored level fields and
   stream (set_stream_fields), with VictoriaLogs' level chain ahead. A dirty-row screen marks, in the same read, every
   line VictoriaLogs' unpack_logfmt may read otherwise than Loki's parser (a repeated key, quoting pack_logfmt would
-  write otherwise, a control byte, a quoted key, U+FFFD, a JSON-looking line, `=` inside a bare value); the proxy marks
+  write otherwise, a control byte, a quoted key, U+FFFD, a JSON-looking line, `=` inside a bare value outside the
+  quoted values; an `=` inside a quoted value and runs of spaces between pairs are read alike and not marked); the proxy marks
   a group whose keys Loki refuses or names alike, or that names __error__. Marked rows are read again (bounded by
   -manual-range-metric-row-limit, in at most four reads that fit VictoriaLogs' query length, a value too long for one
   by a prefix whose other rows the read drops, more marked groups in one read of the whole window; the bucket read
@@ -36,12 +37,14 @@ why: |
   Open: a window whose rows carry other structured metadata (trace_id, span_id and the like: stored fields the
   canonical value does not hold) goes on to the routes after this one and keeps the stream identity, as before.
 
-  Held by TestLogfmtIdentityScreenMatchesLoki (4,000 hostile lines, recorded Loki pipeline answers and VictoriaLogs
+  Held by TestLogfmtIdentityScreenMatchesLoki (5,500 hostile lines, 1,500 of them quote and space combinations, recorded Loki pipeline answers and VictoriaLogs
   v1.49.0 and v1.56.0 answers replayed in CI: every row, clean or read again, is named as Loki names it),
   TestLogfmtIdentityRouteMatchesLoki (live, the oracle step: whole answers equal to Loki's engine at instant and three
   steps, edges, the pipeline error and the series limit, marked groups of 17 KB lines read by prefix, an offset and a
   json parser over the same lines, more marked groups than the capped reads name, screen-marked lines with a key of
-  their own under and over the limit, 60 of 60 on both versions), TestLogfmtIdentitySeriesProbe and
+  their own under and over the limit, lines on both sides of the screen's quote and space boundaries, 68 of 68 on
+  both versions), TestLogfmtIdentityScreenTerms (internal/queryplan/lower: the quote-aware term against a scan over
+  random lines), TestLogfmtIdentitySeriesProbe and
   TestLogfmtIdentityGroupTerm (the probe's 400 without the stats read, the read's filter terms) and the metric differential
   (TestPlanMatchesLokiOnMetricQueries: 20 delegated rows leave the delegated-known list, every class gone). Rows with
   a grouping, an outer aggregation, a filter after the parser, `| json` or two parsers keep the stream identity: open
@@ -69,7 +72,7 @@ gap:
   area: 'internal/proxy logfmt_identity_route.go, internal/queryplan/lower logfmt_identity_screen.go'
   loki: 'the series carry the parsed labels'
   proxy: 'the same for one bare `| logfmt` under count_over_time, rate, bytes_over_time and bytes_rate, on windows without other structured metadata'
-  planned_test: 'TestLogfmtIdentityScreenMatchesLoki, TestLogfmtIdentityRouteMatchesLoki, TestLogfmtIdentitySeriesProbe, TestLogfmtIdentityGroupTerm (internal/proxy), TestPlanMatchesLokiOnMetricQueries (internal/querycorpus)'
+  planned_test: 'TestLogfmtIdentityScreenMatchesLoki, TestLogfmtIdentityRouteMatchesLoki, TestLogfmtIdentitySeriesProbe, TestLogfmtIdentityGroupTerm (internal/proxy), TestLogfmtIdentityScreenTerms (internal/queryplan/lower), TestPlanMatchesLokiOnMetricQueries (internal/querycorpus)'
   clusters: []
   visual: none
   visual_reason: 'found on the API; the Explore graph legend shows the same labels'

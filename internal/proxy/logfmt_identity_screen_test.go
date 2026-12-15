@@ -36,6 +36,13 @@ var logfmtIdentityHazards = []string{
 	`time=2026-12-15T10:00:00.123Z level=error err="dial tcp 10.0.0.1:5432: connect: connection refused" component=db`,
 	`msg="user \"bob\" logged in" user=bob ip=10.1.2.3`, `level=info url="http://x/y?a=1&b=2" k=v`, `level=info empty= k=v`,
 	`lvl=INFO latency=0.25 size=1KiB tags=a,b,c`, `level=info msg=hello\ world`,
+	// The screen's boundaries: `=` inside a quoted value and spaces between pairs are read alike (clean), `=` inside a
+	// bare value, a quoted value that never closes, a quote inside a bare value and two spaces inside a quoted value
+	// are not (marked).
+	`level=info msg="GET /x?a=1&b=2" status=200`, `msg="k=v=w"`, `a="=="`, `a="x=y" b=1`, `a="say \"x=y\"" b=1`,
+	`a=1 b=2 `, `a=1   b=2`, `  a=1 b="x=y"  `, `a="x y"  b=1`, `a="x" b=c=d`, `a="x b=c=d`, `a=x"y b=c=d`,
+	`a=1 b=c=d `, `msg="a  b"  c=1`, `a="x\" b=c=d`, `a="x\\" b=c=d`, `a="x"=y b=1`, `a=b"="c=d`, `a="x"  `,
+	`  `, ` a=1  a=2 `, `a="1"  b= c=d=e`, `k=" " x=1`, `a="b\"" c="d=e"`,
 }
 
 // logfmtIdentityLine is a line of the generated part of the table: a few pairs over keys and values that hold the
@@ -70,6 +77,26 @@ func logfmtIdentityLine(r *rand.Rand) string {
 	return b.String()
 }
 
+// logfmtIdentityQuoteLine is a line of the table's quote and space part: pairs whose values hold `=`, quotes and
+// escapes inside and outside quoted values, unclosed quotes, quotes inside bare values, and runs of spaces between,
+// before and after the pairs: the shapes the screen's quote-aware and space-aware terms decide.
+func logfmtIdentityQuoteLine(r *rand.Rand) string {
+	keys := []string{"a", "b", "msg", "url", "a"}
+	vals := []string{"x", "v=w", "=", `"GET /p?a=1&b=2"`, `"x y"`, `"a=b c=d"`, `"say \"hi\" =x"`, `"\\"`, `"="`, `""`,
+		`"x a=b`, `x"y`, `x"y=z`, `"a  b"`, `"x\"`, `"=x="`, `"a\"=\"b"`, "", `"x"y`, `1`}
+	seps := []string{" ", " ", "  ", "   "}
+	var b strings.Builder
+	b.WriteString(strings.Repeat(" ", r.Intn(3)/2))
+	for i, n := 0, 1+r.Intn(4); i < n; i++ {
+		if i > 0 {
+			b.WriteString(seps[r.Intn(len(seps))])
+		}
+		b.WriteString(keys[r.Intn(len(keys))] + "=" + vals[r.Intn(len(vals))])
+	}
+	b.WriteString(strings.Repeat(" ", r.Intn(4)/2))
+	return b.String()
+}
+
 // logfmtIdentityRow is one line of the table with what Loki and VictoriaLogs store beside it: the stream labels (a
 // level label on some), and the detected_level Loki's ingester writes as structured metadata (stored by
 // VictoriaLogs as a field of the row).
@@ -86,6 +113,10 @@ func logfmtIdentityTable() []logfmtIdentityRow {
 	lines := append([]string{}, logfmtIdentityHazards...)
 	for len(lines) < 4000 {
 		lines = append(lines, logfmtIdentityLine(r))
+	}
+	q := rand.New(rand.NewSource(11))
+	for len(lines) < 5500 {
+		lines = append(lines, logfmtIdentityQuoteLine(q))
 	}
 	levels := []string{"info", "error", "warn", "debug", "unknown"}
 	rows := make([]logfmtIdentityRow, len(lines))

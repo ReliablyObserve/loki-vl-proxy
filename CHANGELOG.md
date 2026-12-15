@@ -37,8 +37,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `_extracted` where a key collides with a stream or metadata label. Before, lines
   with different keys were folded into one series per stream. VictoriaLogs groups
   the rows by their parsed keys in one stats read. Rows VictoriaLogs may parse
-  differently from Loki (repeated keys, unusual quoting, `=` inside a bare value,
-  control bytes and similar) are read again and parsed the way Loki parses them.
+  differently from Loki (repeated keys, unusual quoting, `=` inside an unquoted
+  value, control bytes and similar) are read again and parsed the way Loki parses
+  them; an `=` inside a quoted value, such as a URL query, and extra spaces between
+  pairs are not.
   That second read is bounded by `-manual-range-metric-row-limit`. A line whose key
   is `__error__` answers Loki's pipeline error. A window with a new key on every
   line answers Loki's series limit error from a small probe, before the full read.

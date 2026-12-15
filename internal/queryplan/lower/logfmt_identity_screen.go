@@ -15,12 +15,18 @@ import (
 // clean rows, so only the marked rows are read again with Loki's reader.
 //
 // A row is marked when:
-//   - the unpacked keys packed back (pack_logfmt, the prefix removed) are not the line itself: a dropped duplicate, a
-//     changed quoting, a space VictoriaLogs reads past all make the two differ, which no regexp can see (RE2 has no
-//     backreferences for a repeated key);
+//   - the unpacked keys packed back (pack_logfmt, the prefix removed) are neither the line itself nor the line with its
+//     runs of spaces made one and its leading and trailing spaces dropped (logfmtIdentitySpaced: both readers read
+//     past the spaces between pairs): a dropped duplicate, a changed quoting, two spaces inside a quoted value all
+//     make the two differ, which no regexp can see (RE2 has no backreferences for a repeated key);
 //   - or the line holds what packing back leaves as it was: a control byte or a tab (Loki splits pairs on any byte up
-//     to the space), a token that opens with a quote (a quoted key), U+FFFD, a line that opens with `{`, `=` inside a
-//     bare value (`k=v=w`, `a==`: pack_logfmt does not quote `=`), or the screen's own prefix.
+//     to the space), a token that opens with a quote (a quoted key), U+FFFD, a line that opens with `{`, the screen's
+//     own prefix (logfmtIdentityHazard);
+//   - or, outside the quoted values, `=` inside a bare value (`k=v=w`, `a==`: pack_logfmt does not quote `=`)
+//     (logfmtIdentityBareEquals). An `=` inside a quoted value (a URL's query) is read alike by both readers, and so
+//     is not a hazard. Only a quote right after `=` opens a quoted value; a quoted value that never closes ends the
+//     reading there, and needs no term of its own: packing back always closes the quotes it writes, so such a line is
+//     never its packed keys (the first term marks it).
 //
 // False positives (a clean row marked) cost a raw read; a false negative would be a wrong series. The screen is held to
 // Loki's own answers over a hostile line table on VictoriaLogs v1.49 and v1.56 (TestLogfmtIdentityScreenMatchesLoki).
@@ -31,22 +37,68 @@ const LogfmtIdentityDirtyField = "__lvp_d"
 // logfmtIdentityRepack holds the unpacked keys packed back, the prefix removed.
 const logfmtIdentityRepack = "__lvp_r"
 
-// logfmtIdentityHazard is the part of the screen that reads the line alone.
-const logfmtIdentityHazard = `=[^ "]*=|[\x00-\x1f\x7f]|(^| )"|\x{FFFD}|^ *\{|` + dynamicPrefix
+// logfmtIdentityHazard is the part of the screen that reads the line alone, bytes wherever they are.
+const logfmtIdentityHazard = `[\x00-\x1f\x7f]|(^| )"|\x{FFFD}|^ *\{|` + dynamicPrefix
+
+// logfmtIdentityOutside reads a line up to a byte outside its quoted values: bytes other than a quote or `=`, each
+// with the quotes after it (bytes of a bare value, as are quotes that open the line), and `=` with the quoted value it
+// opens and the quotes after that (escapes read as both readers read them). Only a quote right after `=` opens a value,
+// so the reading is the one way to the byte.
+const logfmtIdentityOutside = `(?s)^"*(?:=(?:"(?:[^"\\]|\\.)*""*)?|[^"=]"*)*`
+
+// logfmtIdentityBareEquals is `=` inside a bare value, outside the quoted values; logfmtIdentityBareEqualsAny is the
+// same without the quoting, which the line must match first (a cheap scan from the literal `=`, before the anchored
+// one, which then reads only lines with two `=` and no space or quote between).
+const (
+	logfmtIdentityBareEquals    = logfmtIdentityOutside + `=[^ "]*=`
+	logfmtIdentityBareEqualsAny = `=[^ "]*=`
+)
+
+// logfmtIdentitySpaced holds the line with its runs of spaces made one and its leading and trailing spaces dropped,
+// for a row whose packed keys are not the line and whose line has such spaces.
+const logfmtIdentitySpaced = "__lvp_m"
+
+// logfmtIdentitySpaceRuns, replaced with its group, drops leading and trailing spaces and makes each run of spaces one.
+const logfmtIdentitySpaceRuns = `^ +| +$| +( )`
 
 // LogfmtIdentityDirty is the screen's filter: true for a row VictoriaLogs may read differently from Loki.
 var LogfmtIdentityDirty logsql.FilterExpr = logsql.AnyOf{
-	logsql.FieldFilter{Field: logfmtIdentityRepack, Op: logsql.FieldOpEqField, Value: "_msg", Negate: true},
+	logsql.AllOf{
+		logsql.FieldFilter{Field: logfmtIdentityRepack, Op: logsql.FieldOpEqField, Value: "_msg", Negate: true},
+		logsql.Exclude{Expr: logsql.AllOf{
+			logsql.FieldFilter{Field: logfmtIdentitySpaced, Op: logsql.FieldOpAny},
+			logsql.FieldFilter{Field: logfmtIdentityRepack, Op: logsql.FieldOpEqField, Value: logfmtIdentitySpaced},
+		}},
+	},
 	logsql.FieldFilter{Field: "_msg", Op: logsql.FieldOpRegexp, Value: logfmtIdentityHazard},
+	logsql.AllOf{
+		logsql.FieldFilter{Field: "_msg", Op: logsql.FieldOpRegexp, Value: logfmtIdentityBareEqualsAny},
+		logsql.FieldFilter{Field: "_msg", Op: logsql.FieldOpRegexp, Value: logfmtIdentityBareEquals},
+	},
+}
+
+// logfmtIdentitySpacing are the pipes that write logfmtIdentitySpaced for a row whose packed keys are not the line and
+// whose line has a run of spaces or a leading or trailing space.
+func logfmtIdentitySpacing() []logsql.Pipe {
+	return []logsql.Pipe{
+		logsql.PipeFormat{Template: "<_msg>", ResultField: logfmtIdentitySpaced, If: logsql.AllOf{
+			logsql.FieldFilter{Field: logfmtIdentityRepack, Op: logsql.FieldOpEqField, Value: "_msg", Negate: true},
+			logsql.FieldFilter{Field: "_msg", Op: logsql.FieldOpRegexp, Value: `  |^ | $`},
+		}},
+		logsql.PipeReplaceRegexp{Field: logfmtIdentitySpaced, Regex: logfmtIdentitySpaceRuns, Replacement: "$1",
+			If: logsql.FieldFilter{Field: logfmtIdentitySpaced, Op: logsql.FieldOpAny}},
+	}
 }
 
 // LogfmtIdentityScreenPipes are the pipes that unpack the line under the identity's prefix and mark the dirty rows.
 // The identity's canonical value (dynamicKeyPipes' set_stream_fields) is written after them.
 func LogfmtIdentityScreenPipes() []logsql.Pipe {
+	spacing := logfmtIdentitySpacing()
 	return []logsql.Pipe{
 		logsql.PipeUnpackLogfmt{From: "_msg", ResultPrefix: dynamicPrefix},
 		logsql.PipePackLogfmt{Fields: []string{dynamicPrefix + "*"}, ResultField: logfmtIdentityRepack},
 		logsql.PipeReplace{Field: logfmtIdentityRepack, Old: dynamicPrefix, New: ""},
+		spacing[0], spacing[1],
 		logsql.PipeFormat{Template: "1", ResultField: LogfmtIdentityDirtyField, If: LogfmtIdentityDirty},
 	}
 }

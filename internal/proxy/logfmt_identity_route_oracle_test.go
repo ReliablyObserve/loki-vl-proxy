@@ -95,7 +95,22 @@ func logfmtRouteStreams() []logfmtRouteStream {
 	for i := range 700 {
 		x.lines = append(x.lines, logfmtRouteLine{ts: oracleBase*1e9 - int64(i)*1e9 - 4e8, line: "id=" + strconv.Itoa(i) + "  a=1", level: "info"})
 	}
-	return []logfmtRouteStream{a, g, e, m, b, l, d, x}
+	// The screen's boundaries: lines it reads as clean (`=` inside quoted values, runs of spaces between pairs, trailing
+	// spaces) and lines it still marks (`=` in a bare value, a repeated key across two spaces, two spaces inside a
+	// quoted value, a quote inside a bare value), in one series.
+	q := logfmtRouteStream{app: "lfq"}
+	for i, line := range []string{
+		`level=info msg="GET /x?a=1&b=2" status=200`, `level=info msg="GET /x?a=1&b=2" status=200 `,
+		`level=info  msg="GET /x?a=1&b=2"   status=200`, `level=info msg="k=v=w" status=200`,
+		`level=info msg="GET /x?a=1&b=2" status=c=d`, `level=info msg="GET /x?a=1&b=2"  level=warn`,
+		`level=info msg="GET  /x?a=1&b=2" status=200`, `level=info msg="GET /x?a=1&b=2" status=2"0`,
+		` level=info msg="GET /x?a=1&b=2" status=200`, `level=info msg="x" b=c=d`,
+	} {
+		for k := range 3 {
+			q.lines = append(q.lines, logfmtRouteLine{ts: oracleLineTS(i*3 + k), line: line, level: "info"})
+		}
+	}
+	return []logfmtRouteStream{a, g, e, m, b, l, d, x, q}
 }
 
 var logfmtRouteQueries = []string{
@@ -112,6 +127,8 @@ var logfmtRouteQueries = []string{
 	`bytes_over_time({app="lfl"} | logfmt [5m])`,
 	`count_over_time({app="lfa"} | logfmt [5m] offset 2m)`,
 	`count_over_time({app="lfd"} | logfmt [5m])`,
+	`count_over_time({app="lfq"} | logfmt [5m])`,
+	`bytes_over_time({app="lfq"} | logfmt [5m])`,
 	`count_over_time({app="lfx"} | logfmt [10m])`,
 	// The json parser over logfmt lines: not the identity's query.
 	`count_over_time({app="lfg"} | json [5m])`,
@@ -160,7 +177,8 @@ func reduceLogfmtRoute(status int, body []byte, errText string) string {
 // answer, with clean and marked lines of one series summed, lines on the bucket edges, a key named __error__ (Loki's
 // pipeline error), more key sets than the series limit (Loki's 400), more marked groups than one exact read names,
 // more marked groups than the capped reads name (one read of the whole window), marked groups of lines too long for a
-// read's filter, screen-marked lines with a key of their own under and over the series limit, an offset, and a json
+// read's filter, screen-marked lines with a key of their own under and over the series limit, lines on both sides
+// of the screen's quote and space boundaries, an offset, and a json
 // parser over the same lines (not the
 // identity's query, answered by the routes after it).
 //
