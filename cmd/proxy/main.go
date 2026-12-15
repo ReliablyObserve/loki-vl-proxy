@@ -1056,11 +1056,6 @@ func run(
 		return err
 	}
 
-	// Keep an explicitly configured sample limit hard, even when it equals the
-	// default. An omitted flag delegates the streaming decision to the resolver.
-	if !explicitFlags["binary-metric-max-output-samples"] {
-		*binaryMetricMaxOutputSamples = 0
-	}
 	resolvedResponseCompression, err := resolveResponseCompression(*responseCompression, *enableGzip)
 	if err != nil {
 		return err
@@ -1445,7 +1440,7 @@ func run(
 			binaryMetricMaxDepth:                *binaryMetricMaxDepth,
 			maxDeleteTasksPerTenant:             *maxDeleteTasksPerTenant,
 			binaryMetricMaxOperandSamples:       *binaryMetricMaxOperandSamples,
-			binaryMetricMaxOutputSamples:        *binaryMetricMaxOutputSamples,
+			binaryMetricMaxOutputSamples:        configuredOutputSamples(*binaryMetricMaxOutputSamples, explicitFlags["binary-metric-max-output-samples"]),
 			metricEvalMaxPoints:                 *metricEvalMaxPoints,
 			templateFunctionMaxBytes:            *templateFunctionMaxBytes,
 			templateRegexpMaxWork:               *templateRegexpMaxWork,
@@ -2045,6 +2040,15 @@ func validatePeerAuth(discovery, peers, token string, insecureAllowlist bool) er
 	return fmt.Errorf("peer cache is configured (discovery=%q, peers=%q) but --peer-auth-token is empty. "+
 		"Set --peer-auth-token to a shared secret, or pass --peer-insecure-ip-allowlist=true to keep the legacy IP-only behavior",
 		discovery, peers)
+}
+
+// An omitted flag delegates the streaming decision to the resolver. An
+// explicit positive limit applies even when it equals the displayed default.
+func configuredOutputSamples(value int, explicit bool) int {
+	if !explicit {
+		return 0
+	}
+	return value
 }
 
 // resolveNumericPassthrough is the effective -tenant.numeric-passthrough.
