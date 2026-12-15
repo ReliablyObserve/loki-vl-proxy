@@ -50,19 +50,42 @@ var logfmtIdentityHazard = logsql.AnyOf{
 	logsql.FieldFilter{Field: "_msg", Op: logsql.FieldOpSubstring, Value: dynamicPrefix},
 }
 
-// logfmtIdentityOutside reads a line up to a byte outside its quoted values: bytes other than a quote or `=`, each
-// with the quotes after it (bytes of a bare value, as are quotes that open the line), and `=` with the quoted value it
-// opens and the quotes after that (escapes read as both readers read them). Only a quote right after `=` opens a value,
-// so the reading is the one way to the byte.
-const logfmtIdentityOutside = `(?s)^"*(?:=(?:"(?:[^"\\]|\\.)*""*)?|[^"=]"*)*`
-
-// logfmtIdentityBareEquals is `=` inside a bare value, outside the quoted values; logfmtIdentityBareEqualsAny is the
-// same without the quoting, which the line must match first (a cheap scan from the literal `=`, before the anchored
-// one, which then reads only lines with two `=` and no space or quote between).
+// logfmtIdentityBareEquals is `=` inside a bare value, outside the quoted values. It reads a line up to a byte outside
+// its quoted values: bytes other than a quote or `=`, each with the quotes after it (bytes of a bare value, as are
+// quotes that open the line), and `=` with the quoted value it opens and the quotes after that (escapes read as both
+// readers read them); only a quote right after `=` opens a value, so the reading is the one way to the byte. Then `=`,
+// bytes other than a space or a quote, and `=`.
+//
+// The screen sends it in two spellings that together read exactly these lines (logfmtIdentityBareEqualsTerm). The
+// regexps' negated classes leave out U+212A, the Kelvin sign: VictoriaLogs prints each regexp's tree several times
+// while it simplifies it, and Go's printer walks every rune of a class that holds the letters looking for a case fold
+// that leaves the class. A class holding every rune but a space and a quote has none, so each print walks all of
+// Unicode: about 7 ms a class, some 22 ms for this term on every read, the whole of a short read's time. K folds to the
+// Kelvin sign, so a class without it stops at the first letters. A line without the sign is read by the classes alone
+// (logfmtIdentityBareEqualsNoFold, with the cheap scan logfmtIdentityBareEqualsAny before it); a line with it is read
+// again by logfmtIdentityBareEqualsFold, which reads the sign in its own branch wherever a class would have read it
+// (a run of it, so the parser does not merge it back into the class). Each class is followed by the same repetition,
+// so the branch reads the same lines as the class with the sign in it (TestLogfmtIdentityScreenTerms).
 const (
-	logfmtIdentityBareEquals    = logfmtIdentityOutside + `=[^ "]*=`
-	logfmtIdentityBareEqualsAny = `=[^ "]*=`
+	logfmtIdentityFoldBreak        = "K"
+	logfmtIdentityBareEqualsAny    = `=[^ "\x{212A}]*=`
+	logfmtIdentityBareEqualsNoFold = `(?s)^"*(?:=(?:"(?:[^"\\\x{212A}]|\\.)*""*)?|[^"=\x{212A}]"*)*` +
+		logfmtIdentityBareEqualsAny
+	logfmtIdentityBareEqualsFold = `(?s)^"*(?:=(?:"(?:[^"\\\x{212A}]|\x{212A}+|\\.)*""*)?|(?:[^"=\x{212A}]|\x{212A}+)"*)*` +
+		`=(?:[^ "\x{212A}]|\x{212A}+)*=`
 )
+
+// logfmtIdentityBareEqualsTerm marks a line with `=` inside a bare value (logfmtIdentityBareEquals).
+var logfmtIdentityBareEqualsTerm = logsql.AnyOf{
+	logsql.AllOf{
+		logsql.FieldFilter{Field: "_msg", Op: logsql.FieldOpRegexp, Value: logfmtIdentityBareEqualsAny},
+		logsql.FieldFilter{Field: "_msg", Op: logsql.FieldOpRegexp, Value: logfmtIdentityBareEqualsNoFold},
+	},
+	logsql.AllOf{
+		logsql.FieldFilter{Field: "_msg", Op: logsql.FieldOpSubstring, Value: logfmtIdentityFoldBreak},
+		logsql.FieldFilter{Field: "_msg", Op: logsql.FieldOpRegexp, Value: logfmtIdentityBareEqualsFold},
+	},
+}
 
 // logfmtIdentitySpaced holds the line with its runs of spaces made one and its leading and trailing spaces dropped,
 // for a row whose packed keys are not the line and whose line has such spaces.
@@ -81,10 +104,7 @@ var LogfmtIdentityDirty logsql.FilterExpr = logsql.AnyOf{
 		}},
 	},
 	logfmtIdentityHazard,
-	logsql.AllOf{
-		logsql.FieldFilter{Field: "_msg", Op: logsql.FieldOpRegexp, Value: logfmtIdentityBareEqualsAny},
-		logsql.FieldFilter{Field: "_msg", Op: logsql.FieldOpRegexp, Value: logfmtIdentityBareEquals},
-	},
+	logfmtIdentityBareEqualsTerm,
 }
 
 // logfmtIdentitySpacing are the pipes that write logfmtIdentitySpaced for a row whose packed keys are not the line and
