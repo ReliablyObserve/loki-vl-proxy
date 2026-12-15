@@ -4910,7 +4910,8 @@
     "test/helm/servicemonitor_test.go | observability-metrics-histograms-and-labels",
     "test/helm/servicemonitor_test.go | quality/metrics-duration-buckets-and-endpoint-label",
     "test/recordshapes/cmd/recordfixtures/main_test.go | semantics/record-shapes-match-loki",
-    "test/recordshapes/recordshapes_test.go | semantics/record-shapes-match-loki"
+    "test/recordshapes/recordshapes_test.go | semantics/record-shapes-match-loki",
+    "test/registry/reuse_test.go | quality/query-range-settled-steps"
   ],
   "counts": {
     "case_consumers": {
@@ -4922,7 +4923,7 @@
       "operator": 19
     },
     "claiming_tests": {
-      "go": 1186,
+      "go": 1187,
       "playwright": 3
     },
     "page_kinds": {
@@ -4956,6 +4957,7 @@
     "evidence",
     "flag documentation",
     "matrix pins",
+    "optimization reuse catalog",
     "parity gap registration",
     "perf acceptance blocks",
     "performance evidence",
