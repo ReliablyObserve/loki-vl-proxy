@@ -86,7 +86,7 @@ func rootIdentityBase(text string) (string, bool) {
 	if !ok || !strings.Contains(base, rootSeriesPipe) {
 		return "", false
 	}
-	return base + translator.UnwrapGateFor(field, conv), true
+	return base + translator.UnwrapGateForBase(base, field, conv), true
 }
 
 // rootSeriesPipe is the pipe that names a series by its canonical value, written before the unwrap gate.

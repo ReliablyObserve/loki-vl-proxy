@@ -56,7 +56,7 @@ func unwrapManualSpecs(spec statsCompatSpec, manualFunc string) (stats, raw stat
 // the gate of an unwrap without a conversion, whose text Loki parses as a number (strconv.ParseFloat). The plan's
 // route says the same (lower.MetricRoute ExtremeText).
 func unwrapGateKeepsText(gate, field string) bool {
-	return gate != "" && gate == translate.UnwrapGateFor(field, "")
+	return gate != "" && (gate == translate.UnwrapGateFor(field, "") || gate == translate.UnwrapGateForStored(field, ""))
 }
 
 // The stats a bucket keeps for the functions that merge from buckets. The value is the gate's converted field.

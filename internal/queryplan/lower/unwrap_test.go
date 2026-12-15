@@ -29,6 +29,7 @@ func unwrapText(t *testing.T, q string, prof Profile) string {
 	text := physical.Encode(op)
 	for _, conv := range []string{"", "duration", "bytes"} {
 		for _, field := range []string{"n", "max", "a_b"} {
+			text = strings.ReplaceAll(text, translate.UnwrapGateForStored(field, conv), " <gate "+field+" "+conv+">")
 			text = strings.ReplaceAll(text, translate.UnwrapGateFor(field, conv), " <gate "+field+" "+conv+">")
 		}
 	}
