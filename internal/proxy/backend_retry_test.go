@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -892,5 +893,205 @@ func TestBackendRetry_CompressedAnswerLoggedAndPermitReleased(t *testing.T) {
 	}
 	if len(p.backendBudget) != 0 {
 		t.Fatalf("%d permits still held", len(p.backendBudget))
+	}
+}
+
+// conformance: semantics/backend-fixed-memory-refusal, semantics/transient-backend-failure-is-retried
+func TestBackendRetry_MemoryLimit(t *testing.T) {
+	const refusal = "cannot calculate [stats_proxy by (_time:5000000000, \"service.name\") count(*)], since it requires more than 128MB of memory"
+	for _, tc := range []struct {
+		name, body      string
+		code, calls     int
+		gzip, failFirst bool
+	}{
+		{"memory", refusal, 502, 1, false, false},
+		{"JSON error", `{"error":"cannot calculate [stats], since it requires more than 128MB of memory"}`, 502, 1, false, false},
+		{"JSON unrelated detail", `{"error":"gateway unavailable","detail":"cannot calculate [stats], since it requires more than 128MB of memory"}`, 502, 3, false, false},
+		{"shared budget with echoed fixed limit", refusal + ": " + vlSharedMemoryRefusal(20000), 502, 3, false, false},
+		{"shared budget", vlSharedMemoryRefusal(20000), 502, 3, false, false},
+		{"wrapped", "cannot execute query: " + refusal + "\n", 502, 1, false, false},
+		{"gzip", refusal, 502, 1, true, false},
+		{"after transient", refusal, 502, 2, false, true},
+		{"empty", "", 502, 3, false, false},
+		{"other gateway", "proxy requires more than 128MB of memory", 502, 3, false, false},
+		{"different error", strings.Replace(refusal, "128MB", "many", 1), 502, 3, false, false},
+		{"outside prefix", strings.Repeat("x", maxUpstreamErrorBodyBytes) + refusal, 502, 3, false, false},
+		{"other status", refusal, 503, 3, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p, fb := retryTestProxy(t, retryConfig())
+			fb.step = func(n int, req *http.Request) (*http.Response, error) {
+				if tc.failFirst && n == 1 {
+					return statusAnswer(req, 503, "busy"), nil
+				}
+				if !tc.gzip {
+					return statusAnswer(req, tc.code, tc.body), nil
+				}
+				var b bytes.Buffer
+				w := gzip.NewWriter(&b)
+				_, _ = w.Write([]byte(tc.body))
+				if err := w.Close(); err != nil {
+					return nil, err
+				}
+				return statusAnswer(req, tc.code, b.String(), "Content-Encoding", "gzip"), nil
+			}
+			resp, err := callBackend(p, context.Background(), http.MethodPost)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			body, err := io.ReadAll(resp.Body)
+			if err != nil || resp.StatusCode != tc.code || string(body) != tc.body {
+				t.Fatalf("status %d body length %d error %v", resp.StatusCode, len(body), err)
+			}
+			if fb.count() != tc.calls {
+				t.Fatalf("got %d calls, want %d", fb.count(), tc.calls)
+			}
+			want := "0"
+			if tc.calls < 3 {
+				want = "1"
+			}
+			if got := operationCount(p, "memory_limit"); got != want {
+				t.Fatalf("memory_limit=%s want %s", got, want)
+			}
+			if got := operationCount(p, backendRetryRecovered); got != "0" {
+				t.Fatalf("recovered=%s", got)
+			}
+			if got := p.backendRetry.budget.milli.Load(); got != p.backendRetry.budget.capMilli-int64(tc.calls-1)*1000 {
+				t.Fatalf("wrong retry budget remaining %d", got)
+			}
+		})
+	}
+}
+
+// conformance: semantics/backend-fixed-memory-refusal, semantics/transient-backend-failure-is-retried, semantics/backend-fixed-memory-answer
+func TestBackendRetry_MemoryLimitClientAnswer(t *testing.T) {
+	// Loki 3.7.10 (c792f585) relayed this downstream 502 verbatim.
+	// Keep the status but replace the query and budget with fixed text.
+	const want = "Backend query exceeded its memory limit"
+	data, err := os.ReadFile("testdata/loki_fixed_memory_gateway.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var loki struct {
+		Request, ContentType, Body string
+		Status                     int
+	}
+	if err := json.Unmarshal(data, &loki); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodGet, loki.Request, nil)
+	if loki.Status != http.StatusBadGateway || loki.ContentType != "text/plain; charset=utf-8" ||
+		req.URL.Query().Get("query") != `sum by (service_name) (count_over_time({service_name!=""}[5s]))` {
+		t.Fatal("unexpected Loki gateway recording")
+	}
+	for _, ownStatus := range []int{0, http.StatusInternalServerError} {
+		for _, retry := range []bool{false, true} {
+			cfg := Config{}
+			if retry {
+				cfg = retryConfig()
+			}
+			cfg.ExecutionLimits.OwnLimitStatus = ownStatus
+			p, fb := retryTestProxy(t, cfg)
+			var logs lockedLogBuffer
+			p.log = slog.New(slog.NewTextHandler(&logs, nil))
+			fb.path = "/select/logsql/stats_query_range"
+			fb.step = func(_ int, r *http.Request) (*http.Response, error) {
+				return statusAnswer(r, loki.Status, loki.Body), nil
+			}
+			mux := http.NewServeMux()
+			p.RegisterRoutes(mux)
+			w := httptest.NewRecorder()
+			mux.ServeHTTP(w, httptest.NewRequest(http.MethodGet, loki.Request, nil))
+			t.Logf("own-limit-status=%d retries=%t status=%d calls=%d body=%q", ownStatus, retry, w.Code, fb.count(), w.Body.String())
+			if values := w.Header().Values(OwnLimitHeader); len(values) != 0 {
+				t.Fatalf("backend refusal marked as a proxy limit: %q", values)
+			}
+			if w.Code != loki.Status || fb.count() != 1 || w.Body.String() != want ||
+				w.Header().Get("Content-Type") != loki.ContentType {
+				t.Fatalf("retries=%t status=%d calls=%d content-type=%q body=%q", retry, w.Code, fb.count(), w.Header().Get("Content-Type"), w.Body.String())
+			}
+			if out := logs.String(); !strings.Contains(out, "code=502") || !strings.Contains(out, "kind=backend_failed msg_id=backend-memory-limit") {
+				t.Fatalf("missing typed request error: %s", out)
+			}
+		}
+	}
+}
+
+// A gateway may flush an error fragment and stall. Deciding whether to
+// retry must not wait for the next chunk or consume the caller's bytes.
+// conformance: semantics/backend-fixed-memory-refusal, semantics/transient-backend-failure-is-retried
+func TestBackendRetry_ChunkedGateway(t *testing.T) {
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if calls.Add(1) == 1 {
+			w.WriteHeader(http.StatusBadGateway)
+			_, _ = io.WriteString(w, "gateway unavailable")
+			w.(http.Flusher).Flush()
+			<-r.Context().Done()
+			return
+		}
+		_, _ = io.WriteString(w, "recovered")
+	}))
+	defer srv.Close()
+	p, _ := retryTestProxy(t, retryConfig())
+	p.log = slog.New(slog.NewTextHandler(io.Discard, nil))
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL+"/select/logsql/query", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := p.doBackendRead(req, srv.Client())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if calls.Load() != 2 || resp.StatusCode != http.StatusOK {
+		t.Fatalf("calls=%d status=%d", calls.Load(), resp.StatusCode)
+	}
+}
+
+// conformance: semantics/backend-fixed-memory-refusal, semantics/error-layer-backend-text, semantics/backend-fixed-memory-answer
+func TestErrorLayer_FixedMemoryRefusal(t *testing.T) {
+	p, _ := retryTestProxy(t, Config{})
+	const fixed = "cannot calculate [stats by (secret_field) count(*)], since it requires more than 128MB of memory"
+	for _, tc := range []struct {
+		name      string
+		code      int
+		raw       string
+		status    int
+		typ, text string
+	}{
+		{"fixed", 502, fixed, 502, "unavailable", "Backend query exceeded its memory limit"},
+		{"envelope", 502, `{"error":"` + fixed + `"}`, 502, "unavailable", "Backend query exceeded its memory limit"},
+		{"unrelated", 502, `{"error":"busy","detail":"` + fixed + `"}`, 500, "internal", "Internal Server Error"},
+		{"gateway", 502, "Bad Gateway", 500, "internal", "Internal Server Error"},
+		{"shared", 502, vlSharedMemoryRefusal(20000), 500, "internal", "Internal Server Error"},
+		{"other status", 500, fixed, 500, "internal", "Internal Server Error"},
+		{"timeout", 504, fixed, 504, "timeout", lokiErrDeadlineExceeded},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := fmt.Errorf("wrapped: %w", p.redactedBackendStatusError("backend", tc.code, []byte(tc.raw)))
+			if code, typ, text := lokiClientError(context.Background(), err); code != tc.status || typ != tc.typ || text != tc.text {
+				t.Fatalf("got %d %q %q", code, typ, text)
+			}
+			if tc.name != "fixed" {
+				return
+			}
+			if !isVLMemoryLimit(err) {
+				t.Fatal("lost memory refusal for the reduced-row fallback")
+			}
+			ctx, cancel := context.WithCancel(context.Background())
+			cancel()
+			if code, _, text := lokiClientError(ctx, err); code != 499 || text != lokiErrClientCanceled {
+				t.Fatalf("cancel returned %d %q", code, text)
+			}
+			ctx, cancel = context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+			defer cancel()
+			if code, _, text := lokiClientError(ctx, err); code != 504 || text != lokiErrDeadlineExceeded {
+				t.Fatalf("deadline returned %d %q", code, text)
+			}
+		})
 	}
 }

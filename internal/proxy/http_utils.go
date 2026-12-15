@@ -572,10 +572,11 @@ func (p *Proxy) writeFailure(w http.ResponseWriter, ctx context.Context, err err
 		}
 	}
 	if ok && (ctx == nil || ctx.Err() == nil) {
-		typed, status, text = e, e.Status(), e.Text()
+		typed, status, text = e, p.failureStatus(e), e.Text()
 		if own := e.Shape(); own != lokierr.ShapeRoute {
 			shape = errorShapeWriter(own)
 		}
+		markOwnLimit(w.Header(), e)
 	} else {
 		// A request its client cancelled or that ran out of time is 499 or
 		// 504 whatever error it ended with, typed or not.
@@ -591,6 +592,35 @@ func (p *Proxy) writeFailure(w http.ResponseWriter, ctx context.Context, err err
 		rec.recordFailure(err)
 	}
 	return status
+}
+
+// OwnLimitHeader is the response header of an answer refused by a limit only
+// the proxy has (lokierr.Error.OwnLimit), always with the value "true": the
+// answer is one Loki would give in full, so a gateway that keeps Loki behind
+// the proxy can retry it there (error_page 400 on the header) and leave the
+// status as Loki's. Loki never sends it, and it is sent whatever
+// -own-limit-status is, so it carries no flag name: which limit refused the
+// request stays in the request error log line. The body carries no hint
+// either: Loki's text has none.
+const OwnLimitHeader = "X-Loki-VL-Own-Limit"
+
+// markOwnLimit sets OwnLimitHeader to "true" on h when e is a limit only the
+// proxy has.
+func markOwnLimit(h http.Header, e *lokierr.Error) {
+	if e.OwnLimit() {
+		h.Set(OwnLimitHeader, "true")
+	}
+}
+
+// failureStatus is the status e is answered with: Loki's, or the operator's
+// -own-limit-status for a limit of the proxy's own evaluation, which Loki has
+// no counterpart for (lokierr.Error.OwnLimit). The text is the class's text
+// either way, and the log line carries the limit's flag as before.
+func (p *Proxy) failureStatus(e *lokierr.Error) int {
+	if s := p.limitsRef().OwnLimitStatus; s != 0 && e.OwnLimit() {
+		return s
+	}
+	return e.Status()
 }
 
 // noteFailureAnswered records a failure a client got, once per request: the request error line, the hold for the error
@@ -873,8 +903,8 @@ func writeLokiRulerJSON(w http.ResponseWriter, code int, msg, contentType string
 
 // statusFromUpstreamErr classifies a failed backend call (or the proxy work
 // on its answer) into Loki's status set: a cancellation is 499,
-// a deadline 504, a rejected query or a Loki limit 400, a full queue 429 and
-// every other failure 500. Loki never answers a query with 502, 503 or 422. The status
+// a deadline 504, a rejected query or a Loki limit 400, a full queue 429, a fixed
+// pipe memory refusal through a gateway 502, and other failures 500. The status
 // is also the one recorded in upstream metrics and logs (upstreamErrorStatus).
 //
 // A query VictoriaLogs rejects is not one of the 400s: the proxy validated it
@@ -890,10 +920,9 @@ func statusFromUpstreamErr(err error) int {
 		}
 		return http.StatusInternalServerError
 	}
-	// A proxy limit or a full queue carries Loki's status in its typed error:
-	// 400 for a query over a limit, 500 for a response over a message size,
-	// 429 for a full queue.
-	if typed, ok := lokierr.As(err); ok && (typed.Kind() == lokierr.KindLimit || typed.Kind() == lokierr.KindQueueFull) {
+	// The error registry owns the status for limits, queue pressure and a fixed memory refusal.
+	if typed, ok := lokierr.As(err); ok && (typed.Kind() == lokierr.KindLimit ||
+		typed.Kind() == lokierr.KindQueueFull || typed.Msg() == lokierr.MsgBackendMemory) {
 		return typed.Status()
 	}
 	if isTranslatorParseError(err) || isOrderedJSONPipelineError(err) {
@@ -1075,9 +1104,7 @@ type upstreamStatusError struct {
 	// does every time on the same release (isVLRefusalMessage); windowFree:
 	// the refusal does not depend on the request's window either.
 	refusal, windowFree bool
-	// memory: VictoriaLogs refused a pipe for the memory it would need
-	// (isVLMemoryLimitMessage).
-	memory bool
+	memory              vlMemoryLimitKind
 }
 
 // vlErrorClass tells apart the failures VictoriaLogs reports with the same
@@ -1164,24 +1191,38 @@ var vlResourceLimitMarkers = []string{
 // (lib/logstorage/memory_limiter.go queryMemoryLimitError).
 const vlQueryMemoryMarker = "not enough memory: the running queries may use up to "
 
-// isVLMemoryLimitMessage reports VictoriaLogs' refusal of a pipe for the memory it would need. Up to v1.54.x a pipe
-// refuses alone: "cannot calculate [sort ...], since it requires more than 1146MB of memory" (lib/logstorage
-// pipe_sort.go and the other pipes listed in vlResourceLimitMarkers); from v1.55.0 the pipe, stream_context and the
-// row load refuse when the budget all running queries share is spent: "cannot calculate [sort ...]: not enough
-// memory: the running queries may use up to 2048MB together; ...". A cluster's vlselect passes it on under another
-// status (502 through vmauth), so the status is not read.
-func isVLMemoryLimitMessage(raw string) bool {
-	if i := strings.Index(raw, "since it requires more than"); i >= 0 && strings.Contains(raw[i:], "of memory") {
-		return true
+type vlMemoryLimitKind uint8
+
+const (
+	vlMemoryNone vlMemoryLimitKind = iota
+	vlMemoryFixedPipe
+	vlMemoryShared
+	vlMemoryUnspecified
+)
+
+var vlPipeMemoryRefusal = regexp.MustCompile(`(?s)cannot calculate \[.+\], since it requires more than [0-9]+MB of memory\b`)
+
+// classifyVLMemoryLimit is shared by the retry decision and the typed upstream
+// error. A gateway can wrap either refusal in a 502. Only a complete fixed
+// pipe refusal justifies skipping a retry. The shared budget can recover.
+func classifyVLMemoryLimit(raw string) vlMemoryLimitKind {
+	if i := strings.Index(raw, vlQueryMemoryMarker); i >= 0 && strings.Contains(raw[i+len(vlQueryMemoryMarker):], "MB together") {
+		return vlMemoryShared
 	}
-	i := strings.Index(raw, vlQueryMemoryMarker)
-	return i >= 0 && strings.Contains(raw[i+len(vlQueryMemoryMarker):], "MB together")
+	if i := strings.Index(raw, "since it requires more than"); i >= 0 && strings.Contains(raw[i:], "of memory") {
+		if vlPipeMemoryRefusal.MatchString(raw) {
+			return vlMemoryFixedPipe
+		}
+		// The patterns fallback can reduce its row count even if the message
+		// lacks enough detail to identify a fixed per-pipe budget.
+		return vlMemoryUnspecified
+	}
+	return vlMemoryNone
 }
 
-// isVLMemoryLimit reports an upstream error that is isVLMemoryLimitMessage.
 func isVLMemoryLimit(err error) bool {
 	var statusErr *upstreamStatusError
-	return errors.As(err, &statusErr) && statusErr.memory
+	return errors.As(err, &statusErr) && statusErr.memory != vlMemoryNone
 }
 
 // classifyVLError classifies a raw (unredacted) VictoriaLogs error message.
@@ -1501,7 +1542,10 @@ func (p *Proxy) redactedBackendStatusError(prefix string, status int, body []byt
 	raw := extractVLErrorMsg(body)
 	statusErr := &upstreamStatusError{status: status, msg: msg, class: classifyVLError(status, raw),
 		refusal: isVLRefusalMessage(status, raw), windowFree: isWindowFreeRefusalMessage(status, raw),
-		memory: isVLMemoryLimitMessage(raw)}
+		memory: classifyVLMemoryLimit(raw)}
+	if status == http.StatusBadGateway && statusErr.memory == vlMemoryFixedPipe && statusErr.class == vlErrorUnclassified {
+		return lokierr.BackendMemoryLimit(statusErr)
+	}
 	if statusErr.refusal {
 		p.noteVLRefusalMessage(raw)
 	}

@@ -292,15 +292,16 @@ func unwrapAcceptablePattern(conv string) string {
 
 // unwrapLookupQuery reads the rows of base whose unwrapped field the counting gate flags.
 func unwrapLookupQuery(base, field, conv string) string {
-	return base + unwrapCountedGate(field, conv) + ` | filter ` + unwrapBadField + `:="1"`
+	return base + unwrapCountedGate(base, field, conv) + ` | filter ` + unwrapBadField + `:="1"`
 }
 
 // unwrapBadField is the counting gate's flag: 0 a value that makes a sample, 1 a value the conversion rejects,
 // 2 nan, 3 infinity (read as inf, then 0).
 const unwrapBadField = "__lvp_bad"
 
-// unwrapGateFieldRE finds the quoted field of a filter that may start an unwrap gate.
-var unwrapGateFieldRE = regexp.MustCompile(` \| filter ("(?:[^"\\]|\\.)*"):~`)
+// unwrapGateFieldRE finds the pipe that may start an unwrap gate: the format pipe of a stringified gate (group 1)
+// or the filter of a text gate (group 2).
+var unwrapGateFieldRE = regexp.MustCompile(`(?: \| format ("(?:[^"\\]|\\.)*") as ` + translator.UnwrapStringField + ` \| filter "` + translator.UnwrapStringField + `"| \| filter ("(?:[^"\\]|\\.)*")):~`)
 
 // unwrapCountingQuery is unwrapCountingRewrite that counts the conversion errors of every gate accept takes.
 func unwrapCountingQuery(query string, accept func(field, conv string) bool) (rewritten, base, field, conv string, ok bool) {
@@ -314,15 +315,15 @@ func unwrapCountingQuery(query string, accept func(field, conv string) bool) (re
 // (errors), not only the nan values. A query whose pipes after the gate could drop a flagged group, or that holds
 // no stats pipe after it, is returned unchanged with ok false.
 func unwrapCountingRewrite(query string, accept func(field, conv string) (errors, ok bool)) (rewritten, base, field, conv string, errors, ok bool) {
-	at := -1
+	at, stringify := -1, false
 	for _, m := range unwrapGateFieldRE.FindAllStringSubmatchIndex(query, -1) {
-		name, err := strconv.Unquote(query[m[2]:m[3]])
-		if err != nil {
+		name, form, ok := translator.UnwrapGateMarker(query[m[0]:m[1]])
+		if !ok {
 			continue
 		}
 		for _, c := range []string{"", "duration", "bytes"} {
-			if strings.HasPrefix(query[m[0]:], translator.UnwrapGateFor(name, c)) {
-				at, field, conv = m[0], name, c
+			if strings.HasPrefix(query[m[0]:], translator.UnwrapGateForForm(name, c, form)) {
+				at, field, conv, stringify = m[0], name, c, form
 				break
 			}
 		}
@@ -337,12 +338,12 @@ func unwrapCountingRewrite(query string, accept func(field, conv string) (errors
 	if !ok {
 		return query, "", "", "", false, false
 	}
-	rest, grouped := unwrapGroupStatsByFlag(query[at+len(translator.UnwrapGateFor(field, conv)):])
+	rest, grouped := unwrapGroupStatsByFlag(query[at+len(translator.UnwrapGateForForm(field, conv, stringify)):])
 	if !grouped {
 		return query, "", "", "", false, false
 	}
 	base = query[:at]
-	return base + unwrapCountedGateMode(field, conv, errors) + rest, base, field, conv, errors, true
+	return base + unwrapCountedGateMode(field, conv, errors, stringify) + rest, base, field, conv, errors, true
 }
 
 // unwrapGroupStatsByFlag adds the flag to the grouping of every stats pipe of rest (the pipes after the gate) but a
@@ -595,7 +596,18 @@ func statsFunctions(list string) ([]statsFunction, bool) {
 }
 
 // unwrapCountedGate is the counting gate that also counts the conversion errors.
-func unwrapCountedGate(field, conv string) string { return unwrapCountedGateMode(field, conv, true) }
+func unwrapCountedGate(base, field, conv string) string {
+	return unwrapCountedGateMode(field, conv, true, !translator.UnwrapFieldIsText(base, field))
+}
+
+// unwrapCountedGateStored and unwrapCountedGateText are the counting gate of a stored field (classified on its
+// text copy) and of a field a parser left as text.
+func unwrapCountedGateStored(field, conv string) string {
+	return unwrapCountedGateMode(field, conv, true, true)
+}
+func unwrapCountedGateText(field, conv string) string {
+	return unwrapCountedGateMode(field, conv, true, false)
+}
 
 // The flags of the counting gate that are not the clean value: nan and infinity.
 const (
@@ -608,7 +620,7 @@ const (
 // rows pass with the value 0 (the math pipe's default), a value whose conversion overflows is flagged 1 (with
 // errors) or dropped, and the value is converted as the plain gate converts it. Without errors a duration or a
 // byte size keeps only the values that convert.
-func unwrapCountedGateMode(field, conv string, errors bool) string {
+func unwrapCountedGateMode(field, conv string, errors, stringify bool) string {
 	i := 0
 	switch conv {
 	case "duration":
@@ -619,12 +631,17 @@ func unwrapCountedGateMode(field, conv string, errors bool) string {
 	if errors {
 		i++
 	}
+	if stringify {
+		i += 6
+	}
 	unwrapCountedGateOnce.Do(func() {
 		for k, c := range []string{"", "", "duration", "duration", "bytes", "bytes"} {
-			unwrapCountedGateTemplates[k] = buildUnwrapCountedGate(unwrapGateFieldMark, c, k%2 == 1)
+			unwrapCountedGateTemplates[k] = buildUnwrapCountedGate(unwrapGateFieldMark, c, k%2 == 1, false)
+			unwrapCountedGateTemplates[k+6] = buildUnwrapCountedGate(unwrapGateFieldMark, c, k%2 == 1, true)
 		}
 	})
-	return strings.ReplaceAll(unwrapCountedGateTemplates[i], strconv.Quote(unwrapGateFieldMark), strconv.Quote(field))
+	out := strings.ReplaceAll(unwrapCountedGateTemplates[i], strconv.Quote("<"+unwrapGateFieldMark+">"), strconv.Quote("<"+field+">"))
+	return strings.ReplaceAll(out, strconv.Quote(unwrapGateFieldMark), strconv.Quote(field))
 }
 
 // The counting gates are written once per conversion and mode around a marker field, which a request's quoted field
@@ -633,27 +650,33 @@ const unwrapGateFieldMark = "§field§"
 
 var (
 	unwrapCountedGateOnce      sync.Once
-	unwrapCountedGateTemplates [6]string
+	unwrapCountedGateTemplates [12]string
 )
 
 // buildUnwrapCountedGate writes the counting gate of unwrapCountedGateMode.
-func buildUnwrapCountedGate(field, conv string, errors bool) string {
+func buildUnwrapCountedGate(field, conv string, errors, stringify bool) string {
 	q := strconv.Quote(field)
+	// Classified on the text copy of UnwrapStringify when the field may be an integer column
+	// (semantics/unwrap-stored-integer-field-gate, translate.UnwrapFieldIsText).
+	s := strconv.Quote(translator.UnwrapGateClassField(field, stringify))
 	type class struct{ flag, cond string }
 	var classes []class
 	if conv == "" {
 		classes = []class{
-			{"0", q + ":~" + strconv.Quote(translator.UnwrapPatternWithoutInfinity(""))},
-			{unwrapInfinityFlag, q + ":~" + strconv.Quote(translator.UnwrapInfinityPattern)},
-			{unwrapNaNFlag, q + ":~" + strconv.Quote(unwrapNaNPattern)},
+			{"0", s + ":~" + strconv.Quote(translator.UnwrapPatternWithoutInfinity(""))},
+			{unwrapInfinityFlag, s + ":~" + strconv.Quote(translator.UnwrapInfinityPattern)},
+			{unwrapNaNFlag, s + ":~" + strconv.Quote(unwrapNaNPattern)},
 		}
 	} else {
-		classes = []class{{"0", q + ":~" + strconv.Quote(translator.UnwrapPattern(conv))}}
+		classes = []class{{"0", s + ":~" + strconv.Quote(translator.UnwrapPattern(conv))}}
 	}
 	if errors {
 		classes = append(classes, class{"1", q + ":*"})
 	}
 	var b strings.Builder
+	if stringify {
+		b.WriteString(translator.UnwrapStringify(field))
+	}
 	var kept []string
 	for i, c := range classes {
 		b.WriteString(" | format if (")
@@ -1443,7 +1466,13 @@ func (c *unwrapCheck) confirmHits(ctx context.Context, p *Proxy, hits []unwrapHi
 // lookupHit reads the flagged rows of the hit's query between from and to (inclusive) and returns Loki's error
 // for the first row Loki fails on.
 func (c *unwrapCheck) lookupHit(ctx context.Context, p *Proxy, probe unwrapErrorProbe, h unwrapHit, from, to time.Time) *orderedJSONPipelineError {
-	query := unwrapLookupQuery(h.base, h.field, h.conv)
+	// The rows are read again as stored by their _stream_id: a base that ends with the series identity the plan
+	// writes ahead of the gate (a window evaluator's read) is read without it (lower.UnwrapLookupBase).
+	base := h.base
+	if c.query != "" {
+		base = lower.UnwrapLookupBase(resolvedPlan(dynamicQuery(c.query)), base)
+	}
+	query := unwrapLookupQuery(base, h.field, h.conv)
 	started := time.Now()
 	observe := func(outcome string) {
 		if probe.numeric {

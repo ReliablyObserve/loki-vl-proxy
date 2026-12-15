@@ -85,7 +85,7 @@ func rootIdentityBase(text string) (string, bool) {
 	if !ok || !strings.Contains(base, rootSeriesPipe) {
 		return "", false
 	}
-	return base + translator.UnwrapGateFor(field, conv), true
+	return base + translator.UnwrapGateForBase(base, field, conv), true
 }
 
 // rootSeriesPipe is the pipe that names a series by its canonical value, written before the unwrap gate.
@@ -647,6 +647,9 @@ func (n *rootNamer) metric(value string) map[string]string {
 		if v := fields[detectedLevelLabel]; v != "" {
 			metric[detectedLevelLabel] = v
 		}
+	}
+	if line := n.rootCollisionLine(fields, desc.streamLabels, row); line != "" {
+		row["_msg"] = line
 	}
 	n.p.addBareParserMetricFields(metric, row, desc, n.spec.unwrapField, n.exposure, n.captureLabels, true, n.exposureCache, n.smBuf, n.pfBuf)
 	return metric

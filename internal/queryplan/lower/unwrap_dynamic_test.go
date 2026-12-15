@@ -506,3 +506,109 @@ func TestDynamicIdentityLeavesNoStreamReader(t *testing.T) {
 		t.Fatalf("only %d identity texts checked", n)
 	}
 }
+
+// The unwrap conversion check reads the rows its gate flags from the read's query up to the gate and reads each one
+// again as stored, by _stream_id (#2210). Written ahead of the gate (Profile IdentityAhead) the series identity blanks
+// _stream_id, so the lookup base is the query without it: exactly the base the lowering writes before its gate when
+// the identity follows the gate, also in a folded read's form (SeriesFoldBase), for every function, parser, outer
+// aggregation, clause and conversion the identity takes, and in an operand of a binary operation.
+func TestUnwrapLookupBaseLeavesTheStoredStream(t *testing.T) {
+	const hash = " | hash(__lvp_sid) as __lvp_sid"
+	n := 0
+	check := func(q string) {
+		t.Helper()
+		p := rangeAggPlan(q)
+		if p == nil || !WritesDynamicUnwrapIdentity(p) {
+			t.Fatalf("%s: no dynamic identity", q)
+		}
+		root, ok := p.Root.(*queryplan.VectorAgg)
+		if !ok {
+			t.Fatalf("%s: not a vector aggregation", q)
+		}
+		single := &queryplan.Plan{Root: root}
+		ahead, err := PlanQuery(q, single, Profile{IdentityAhead: true})
+		if err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+		after, err := PlanQuery(q, single, Profile{})
+		if err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+		text, plain := physical.Encode(ahead), physical.Encode(after)
+		at := strings.Index(text, hash)
+		if at < 0 {
+			t.Fatalf("%s: no identity ahead of the gate: %s", q, text)
+		}
+		base := text[:at+len(hash)]
+		got := UnwrapLookupBase(p, base)
+		if strings.Contains(got, "set_stream_fields") || strings.Contains(got, dynamicSeriesField) || !strings.HasPrefix(plain, got+" | ") {
+			t.Errorf("%s: lookup base\n%s\nis not the base before the gate of\n%s", q, got, plain)
+		}
+		if folded := SeriesFoldBase(single, base); folded != base {
+			got := UnwrapLookupBase(p, folded)
+			if strings.Contains(got, "set_stream_fields") || strings.Contains(got, dynamicSeriesField) || !strings.HasSuffix(got, logsql.PipeCopy{Pairs: [][2]string{{dynamicPrefix + "*", "*"}}}.String()) && !strings.Contains(got, " | copy __lvp_p_* as * | ") {
+				t.Errorf("%s: folded lookup base %s", q, got)
+			}
+		}
+		n++
+	}
+	for _, parser := range []string{"json", "logfmt"} {
+		for _, outer := range []string{"sum", "avg", "max", "min"} {
+			for _, fn := range []string{"avg_over_time", "stddev_over_time", "stdvar_over_time", "first_over_time", "last_over_time"} {
+				for _, by := range []string{"", "by (app) "} {
+					for _, unwrap := range []string{"n", "duration(n)", "bytes(n)"} {
+						check(outer + " " + by + "(" + fn + `({app="a"} | ` + parser + " | unwrap " + unwrap + " [5m]))")
+					}
+				}
+			}
+		}
+	}
+	if n < 200 {
+		t.Fatalf("only %d lookup bases checked", n)
+	}
+	// An operand of a binary operation: its read's base ends with that operand's identity.
+	q := `sum by (app) (stdvar_over_time({app="a"} | logfmt | unwrap n [5m])) + sum by (app) (avg_over_time({app="a"} | json | unwrap m [5m]))`
+	p := rangeAggPlan(q)
+	for _, c := range []struct{ base, want string }{
+		{`app:="a" | unpack_logfmt` + " " + dynamicHashPipesOf(t, `sum(stdvar_over_time({app="a"} | logfmt | unwrap n [5m]))`), `app:="a" | unpack_logfmt`},
+		{`app:="a" | unpack_json` + " " + dynamicHashPipesOf(t, `sum(avg_over_time({app="a"} | json | unwrap m [5m]))`), `app:="a" | unpack_json`},
+	} {
+		if got := UnwrapLookupBase(p, c.base); got != c.want {
+			t.Errorf("operand: %s, want %s", got, c.want)
+		}
+	}
+	// Any other base or plan is left as it is: no identity, an extraction list (no identity ahead), a fold of rows (no
+	// identity), the identity of another label, no plan.
+	base := `app:="a" | unpack_logfmt ` + dynamicHashPipesOf(t, `sum(avg_over_time({app="a"} | logfmt | unwrap n [5m]))`)
+	for name, c := range map[string]struct {
+		q, base string
+	}{
+		"no identity":   {`sum(avg_over_time({app="a"} | logfmt | unwrap n [5m]))`, `app:="a" | unpack_logfmt | filter n:*`},
+		"listed":        {`sum(avg_over_time({app="a"} | logfmt n | unwrap n [5m]))`, base},
+		"rows":          {`max(max_over_time({app="a"} | logfmt | unwrap n [5m]))`, base},
+		"another label": {`sum(avg_over_time({app="a"} | logfmt | unwrap m [5m]))`, base},
+		"root":          {`avg_over_time({app="a"} | logfmt | unwrap n [5m])`, base},
+		"no plan":       {"", base},
+	} {
+		var p *queryplan.Plan
+		if c.q != "" {
+			p = rangeAggPlan(c.q)
+		}
+		if got := UnwrapLookupBase(p, c.base); got != c.base {
+			t.Errorf("%s: %s", name, got)
+		}
+	}
+}
+
+// dynamicHashPipesOf is the identity of the query's vector aggregation, as the lowering writes it ahead of the gate.
+func dynamicHashPipesOf(t *testing.T, q string) string {
+	t.Helper()
+	p := rangeAggPlan(q)
+	va := p.Root.(*queryplan.VectorAgg)
+	ra := va.In.(*queryplan.RangeAgg)
+	parser, ok := dynamicIdentity(va, ra)
+	if !ok {
+		t.Fatalf("%s: no dynamic identity", q)
+	}
+	return dynamicHashPipes(parser, unwrapStage(ra.In).Label)
+}

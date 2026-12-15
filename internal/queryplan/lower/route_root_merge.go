@@ -33,7 +33,8 @@ const (
 // rootMergeRange reports a range aggregation the bucket merge answers as the query root: a function the route rule
 // merges from buckets (stdvar, the deviation squared, is left to the translator), the root identity of a parser of
 // every key (rootIdentityParser), label filters only on __error__ (any other label is one of the line the raw evaluator
-// replays) and nothing after the unwrap (the rows a filter there drops may be the ones the conversion rejects).
+// replays) and after the unwrap only `__error__=""` (errorLabelEmpty): any other filter there may keep or drop the rows
+// the conversion rejects otherwise than the merge reads them.
 func rootMergeRange(ra *queryplan.RangeAgg) bool {
 	if !routeUnwrapOps[ra.Op] {
 		return false
@@ -47,7 +48,7 @@ func rootMergeRange(ra *queryplan.RangeAgg) bool {
 		case *queryplan.Unwrap:
 			unwrapped = true
 		case *queryplan.LabelFilter:
-			if unwrapped || !onlyErrorLabel(s.Expr) {
+			if !onlyErrorLabel(s.Expr) || unwrapped && !errorLabelEmpty(s.Expr) {
 				return false
 			}
 		default:
@@ -84,6 +85,12 @@ func onlyErrorLabel(e *logql.LabelFilterExpr) bool {
 		return onlyErrorLabel(e.Left) && onlyErrorLabel(e.Right)
 	}
 	return e.Name == "__error__"
+}
+
+// errorLabelEmpty reports whether the label filter e is `__error__=""` alone: after the unwrap it drops the samples the
+// conversion rejects, so no row of the window fails the query.
+func errorLabelEmpty(e *logql.LabelFilterExpr) bool {
+	return e != nil && e.IsLeaf() && e.Name == "__error__" && e.Cmp == "=" && e.Kind == logql.LabelFilterValueString && e.Value == ""
 }
 
 // rootMergeRoute is the route of the range aggregation ra at the root that rootMergeRange names, for req, or the reason

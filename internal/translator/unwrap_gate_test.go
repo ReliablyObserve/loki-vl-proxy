@@ -155,7 +155,7 @@ func TestUnwrapGateOnTranslatedMetrics(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if has := strings.Contains(got, UnwrapGateFor("b", tc.conv)); has != tc.gated {
+			if has := strings.Contains(got, UnwrapGateFor("b", tc.conv)) || strings.Contains(got, UnwrapGateForStored("b", tc.conv)); has != tc.gated {
 				t.Fatalf("gate present = %v, want %v in %q", has, tc.gated, got)
 			}
 			if !strings.Contains(got, tc.stats) {
@@ -194,7 +194,7 @@ func TestUnwrapGateQuotesTheField(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		want := ` | filter "` + field + `":~`
+		want := UnwrapStringify(field) + ` | filter "` + UnwrapStringField + `":~`
 		if !strings.Contains(got, want) || !strings.Contains(got, ` | copy "`+field+`" as __lvp_n`) || !strings.Contains(got, ` | math __lvp_n + 0 as __lvp_v | filter __lvp_v:<=inf | stats sum(__lvp_v)`) {
 			t.Errorf("field %s: expected the quoted gate in %q", field, got)
 		}
@@ -297,7 +297,7 @@ func TestUnwrapDurationSecondsTranslatesAsDuration(t *testing.T) {
 		if got != want {
 			t.Errorf("%s:\n duration_seconds: %s\n duration:         %s", shape, got, want)
 		}
-		if !strings.Contains(got, UnwrapGateFor("okdur", "duration")) {
+		if !strings.Contains(got, UnwrapGateFor("okdur", "duration")) && !strings.Contains(got, UnwrapGateForStored("okdur", "duration")) {
 			t.Errorf("%s: the duration gate is missing in %q", shape, got)
 		}
 		if strings.Contains(got, "duration_seconds") {

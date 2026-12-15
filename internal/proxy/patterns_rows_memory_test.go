@@ -228,7 +228,7 @@ func TestIsVLMemoryLimitMessage(t *testing.T) {
 		"since it requires more than 3 seconds":                                                                                        false,
 		"":                                                                                                                             false,
 	} {
-		if got := isVLMemoryLimitMessage(raw); got != want {
+		if got := classifyVLMemoryLimit(raw) != vlMemoryNone; got != want {
 			t.Fatalf("%q: %v, want %v", raw, got, want)
 		}
 	}

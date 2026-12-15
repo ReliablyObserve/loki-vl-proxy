@@ -154,10 +154,12 @@ why: |
   unwrap through the guarded form (it converts the unwrapped value itself;
   TestBareParserUnwrapReadsGuardedSelect): before, it read the translator's
   plain filter and answered where Loki fails with SampleExtractionErr. A fold
-  (stddev, stdvar) or a topk over a parsed series, a vector aggregation over a
-  quantile and a bytes unwrap on the stats route differ from Loki with and
-  without the numeric filter; the differential holds each beside its
-  unfiltered form, which places those differences outside this case.
+  (stddev, stdvar) or a topk over a parsed series and a vector aggregation over
+  a quantile differ from Loki with and without the numeric filter; the
+  differential holds each beside its unfiltered form, which places those
+  differences outside this case. A bytes unwrap on the stats route answers as
+  Loki since the rejected line is read again without the series identity
+  (semantics/stdvar-lowering-loses-unwrap-error).
 
   A drop of __error__ and __error_details__ by name after the comparison
   (`| drop __error__, __error_details__`) is written in the guarded

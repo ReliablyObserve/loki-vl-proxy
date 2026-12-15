@@ -281,7 +281,7 @@ extraArgs:
   # patterns-state-max-bytes: "268435456"              # memory of the /patterns state (each stream's clusters over Loki's 3h retention, so refreshes read only new lines); "0" turns it off
   # patterns-state-stream-idle: "5m"                      # a stream idle this long keeps only its patterns and samples in the /patterns state
   # patterns-state-max-build-lines: "2000000"            # selectors with more lines than -patterns-exact-max-lines over 3h get their /patterns state built in the background, up to this; "0" builds none
-  # patterns-owner-forward-timeout: "30s"               # longest a replica waits for the /patterns answer of the peer holding the selector's pattern state (one peer per request) before answering itself
+  # patterns-owner-forward-timeout: "5s"                # longest a replica waits for the /patterns answer of the peer holding the selector's pattern state (one peer per request) before answering itself
   # patterns-owner-forward-margin: "2s"                 # part of a /patterns request's deadline kept for answering locally; only for requests with a deadline (client /patterns requests carry none today)
   # fleet-flight: "false"                                # a replica that misses a query or query_range key in every cache tier asks the key's owner in the peer ring to run or join the VictoriaLogs call (needs the peer cache); false reads every cold key on its own replica
   # fleet-flight-owner-timeout: "200ms"                 # longest a replica waits for the key's owner to accept (before any VictoriaLogs work); the answer is then awaited while the owner sends heartbeats
@@ -299,6 +299,7 @@ extraArgs:
   # max-query-ast-nodes: "0"                            # nodes (expressions, pipeline stages, selector matchers) of a parsed query; 0 = the query length limit, which no query exceeds; HTTP 400 above it
   # max-query-nesting-depth: "0"                        # nesting depth of a parsed query; 0 = the query length limit, which no query exceeds; HTTP 400 above it
   # max-query-plan-time: "10s"                          # the proxy's own parse, validation and lowering time per request, not waits or VictoriaLogs calls; HTTP 400 above it; 0 turns it off
+  # own-limit-status: "0"                               # HTTP status of a limit only the proxy has (row limit, binary budgets, fan-out, query size, plan time); 0 = Loki's 400; a gateway that retries 5xx on Loki sets 500
   # label-values-max-response-bytes: "67108864"         # 64 MiB read from one VictoriaLogs label values response; HTTP 500 ResourceExhausted (Loki's text) above it
   # series-max-response-bytes: "1073741824"             # 1 GiB Loki JSON answer of /series (the union of every match[]); HTTP 500 ResourceExhausted (Loki's text) above it
   # manual-range-metric-row-limit: "1000000"  # max log rows per manual range-metric read; exceeding it returns HTTP 400 (the log line names the flag; no truncated results). On extraction-list windows and on the raw-row evaluator's own step grid it bounds one time chunk's read: the request is read in more chunks instead
@@ -544,6 +545,7 @@ extraArgs:
   # compat-cache-enabled: "true"                # enable Tier0 compatibility-edge cache
   # compat-cache-max-percent: "10"              # Additional Tier0 budget as % of L1 limit (max 50)
   # backend-timeout: "120s"                     # upstream request timeout
+  # stats-memory-max-parts: "0"                # 2 to 16 enables sequential splitting after a fixed pipe memory refusal
   # backend-retry-attempts: "2"                 # times a VictoriaLogs read that failed for a reason a retry fixes (connection refused or reset, 429/502/503/504 answer) is sent again before the error is returned; 0 sends every read once
   # backend-retry-max-wait: "5s"                # total wait between the tries of one call; 0 disables retries
   # backend-retry-budget-ratio: "0.1"           # retries a replica earns per call, so a sustained failure is retried for at most this fraction of the calls (0-1)

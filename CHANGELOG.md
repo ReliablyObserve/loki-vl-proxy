@@ -9,14 +9,93 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- A replica waiting for the owner of a Logs Drilldown pattern state now
+  waits up to 5s by default (previously 30s). When local state covers the
+  complete range, `-peer-timeout` also bounds that wait. Set
+  `-patterns-owner-forward-timeout=30s` for the previous cold wait.
+  A range too large for either state build can now stop the longer
+  retention count. The request's operation breakdown records
+  `patterns_fallback:timeout` when the owner times out (#2248).
 - The plan's route rule now decides the bucket merge of `avg_over_time`, `max_over_time`, `min_over_time`, `stddev_over_time`, `first_over_time` and `last_over_time` at the root over a label unwrapped after a bare `| json` or `| logfmt` (an `__error__` filter before the unwrap allowed), as the query and query_range handlers serve it on the Loki-compatible profile: the series count, the field listings, the level probe and the one stats read. Answers and requests do not change; the route rule is a model the tests hold the handlers to.
-  - The route parity test runs those queries on the Loki-compatible profile too (970 more runs, 280 of them predicted call for call, 0 mismatches); its 29,690 earlier runs are unchanged.
-  - The Loki differential of metric queries routes 49 more queries through the plan (1,120, from 1,071), and every added run answers as Loki does.
-  - Still delegated: a request whose step is longer than the range, a long window the merge reads in time parts side by side, an instant window of 3h or more, a label filter after the unwrap or on another label, `stdvar_over_time`, `sum_over_time`, and the operand of a ranking or `label_replace` (the handlers read those from the translator's stats, not from the merge).
+  - The route parity test runs those queries on the Loki-compatible profile too, and the two rows of this root merge set that join the plan corpus: 30,720 runs from 29,710, 14,172 predicted call for call (from 13,774), 0 mismatches; the handlers' recorded routes and calls are unchanged.
+  - The Loki differential of metric queries routes 70 more queries through the plan in total with the next entry (1,142, from 1,072), and every added run answers as Loki does.
+  - Still delegated: a request whose step is longer than the range, a long window the merge reads in time parts side by side, an instant window of 3h or more, a label filter after the unwrap other than `__error__=""` or on another label, `stdvar_over_time`, `sum_over_time`, and the operand of a binary operation, ranking or `label_replace`.
+- The route rule also decides the root bucket merge when `__error__=""` follows the unwrap (`min_over_time({app="a"} | json | unwrap n | __error__="" [5m])`): the filter drops the samples the conversion rejects, and the handlers send the same requests as without it. Answers and requests do not change.
+  - Any other filter after the unwrap stays delegated; the counts of both entries are the ones above.
 - The route rule also decides the bucket merge for an operand of a binary operation: the handlers evaluate each operand as a query of its own, so a `max_over_time({...} | logfmt | unwrap v [5m]) * 2` operand sends the merge's requests on the Loki-compatible profile. Answers and requests do not change.
-  - The route parity test runs those binary operations on the Loki-compatible profile (10 more runs, 6 predicted call for call, 0 mismatches); its 30,700 earlier runs are unchanged (the 29,690 from before the root merge route, its 970, and 40 for the two A/B shapes of the root merge set that joined the plan corpus after it).
-  - The Loki differential of metric queries routes 1 more query through the plan (1,123, from 1,122: 1,071 before the root merge route, 49 more for it, 2 for the two A/B shapes), and the added run answers as Loki does.
+  - The route parity test runs those binary operations on the Loki-compatible profile (10 more runs, 6 predicted call for call, 0 mismatches); its 30,720 earlier runs are unchanged.
+  - The Loki differential of metric queries routes 1 more query through the plan (1,143, from 1,142), and the added run answers as Loki does.
   - Still delegated: operands of one selector (the handlers send a request they share once), operands of different windows on one selector (they share a level probe), a step longer than the range, a long window read in parts, an instant window of 3h or more, and a binary operation around a ranking, a `label_replace` or an aggregation of the merge's function.
+
+### Fixed
+
+- Logs Drilldown now counts whole 10s samples before grouping them into
+  chart steps on the patterns counts path. A 1h chart with its default
+  14s step could put lines in the wrong step. Older cached answers and
+  snapshots are skipped on upgrade. Successful patterns responses include
+  Loki's UTF-8 charset.
+- A metric query such as `avg by (app) (stdvar_over_time({app="api-gateway"} | logfmt | unwrap duration_ms [5m]))`
+  now answers Loki's `SampleExtractionErr` 400 when a line holds a value the unwrap cannot convert and the step is
+  shorter than the range. It used to answer 200 with the query plan's lowering on. The same applied to other range
+  functions over `| unwrap` (such as `avg_over_time`, `max_over_time` or `last_over_time`, plain or with `duration()`
+  or `bytes()`) under `sum`, `avg`, `max` or `min` after a bare `| json` or `| logfmt`, also inside a binary operation.
+  The check that reads the rejected line again now reads it without the series grouping written ahead of the
+  conversion, which had cleared the line's stream id. Reads of clean data send nothing new. Answers cached as a 200
+  for such queries are not served after the upgrade. Refs #2210.
+
+## [2.473.0] - 2026-12-15
+
+### Added
+
+- Set `-stats-memory-max-parts` to 2 through 16 to recover a fixed VictoriaLogs
+  pipe memory refusal reported by a gateway as 502. The proxy reads smaller
+  bucket ranges in sequence at the original step. The default of 0 keeps the
+  previous behavior (#2236).
+
+### Changed
+
+- **Breaking change**. A gateway 502 reporting a fixed VictoriaLogs pipe
+  memory limit now returns HTTP 502 with `Backend query exceeded its memory limit`
+  instead of HTTP 500. The translated query and memory budget stay private.
+  The request error log identifies this as `msg_id=backend-memory-limit`.
+  Generic gateway failures and shared memory refusals still return 500
+  when retries run out (#2237).
+
+### Fixed
+
+- `first_over_time`, `last_over_time`, `avg_over_time`, `stddev_over_time`, `stdvar_over_time`, `max_over_time`
+  and `min_over_time` of an unwrapped label after `| json` or `| logfmt`, with no grouping, again name a parsed
+  key that has the name of a stream label `<name>_extracted` when its value equals the stream label's value, as
+  Loki does (for example `level_extracted="info"` on a stream with `level="info"` whose lines hold
+  `"level":"info"`). The series read from VictoriaLogs stats lost that label and showed one series where Loki shows
+  its own `_extracted` series. A key with another value, or no collision, was and stays as before; values, order,
+  limits, fallbacks and VictoriaLogs calls do not change.
+
+## [2.472.0] - 2026-12-15
+
+### Added
+
+- A query refused by a limit only the proxy has (`-manual-range-metric-row-limit`, the `-binary-metric-max-*` budgets, `-multi-tenant-max-fanout`, `-max-query-ast-nodes`, `-max-query-nesting-depth` and `-max-query-plan-time`) is answered with the header `X-Loki-VL-Own-Limit: true`, and `-own-limit-status` sets its HTTP status. Unset (`0`), the status is as before: `400` with Loki's text for a query over one of its limits, which Loki, having no such limit, would answer. A gateway that keeps Loki behind the proxy and retries a server error there sets `500`, or acts on the header with the status left as Loki's, so such a query is answered by Loki instead of failing for the client; the text, the error body and the request log line with the limit's flag are unchanged, and Loki's own limits (`max_query_series`, `max_query_length`, `max_query_lookback`, the message size) keep Loki's status and carry no header.
+
+## [2.471.0] - 2026-12-15
+
+### Fixed
+
+- A VictoriaLogs 502 that reports a fixed memory limit for a query pipe no longer
+  triggers another identical scan. The proxy returns the same error sooner and
+  counts the skipped retry under `backend_retry` with outcome `memory_limit`.
+  Gateway failures and the shared memory limit in VictoriaLogs 1.55 and later
+  still use the configured retries (#2235).
+
+## [2.470.0] - 2026-12-15
+
+### Fixed
+
+- Fixed missing samples when `unwrap` reads a field VictoriaLogs stores as integers, including
+  after a line filter. The proxy now checks a text copy of stored values and continues to use
+  parsed text directly. On 475 million rows, copying the field increased a plain
+  scan from 1.08 s to 1.35 s. The full validity check took 2.8 s. On VictoriaLogs 1.49, `last_over_time` can still return an
+  earlier value because of the known `row_max` issue.
 
 ## [2.469.0] - 2026-12-14
 

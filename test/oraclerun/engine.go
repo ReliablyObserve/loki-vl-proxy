@@ -49,6 +49,16 @@ type EngineAnswer struct {
 	Status int             `json:"status"`
 	Body   json.RawMessage `json:"body,omitempty"`
 	Error  string          `json:"error,omitempty"`
+	// HTTP is an engine error as Loki's HTTP error writer puts it on the wire (status, Content-Type, every byte of
+	// the body); nil for any other answer.
+	HTTP *EngineHTTPAnswer `json:"http,omitempty"`
+}
+
+// EngineHTTPAnswer is an answer as Loki writes it over HTTP.
+type EngineHTTPAnswer struct {
+	Status      int    `json:"status"`
+	ContentType string `json:"content_type"`
+	Body        string `json:"body"`
 }
 
 // LokiEngine runs the Loki engine oracle (the engine command of the module in oracleDir, test/oracle/loki) over

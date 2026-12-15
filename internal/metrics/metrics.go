@@ -19,7 +19,8 @@ import (
 
 // Metrics collects proxy metrics in Prometheus exposition format.
 type Metrics struct {
-	mu sync.RWMutex
+	statsMemorySplits [17][2]atomic.Int64
+	mu                sync.RWMutex
 
 	// Request counters by system, direction, request type, normalized route, and status
 	requestsTotal    map[string]*atomic.Int64 // "system<sep>direction<sep>endpoint<sep>route<sep>status" → count
@@ -2032,6 +2033,31 @@ func (m *Metrics) RecordLimitHit(limit, outcome string) {
 	counter.Add(1)
 }
 
+// RecordStatsMemorySplit counts one recovery attempt, including a failed one.
+func (m *Metrics) RecordStatsMemorySplit(parts int, recovered bool) {
+	if parts < 2 || parts >= len(m.statsMemorySplits) {
+		return
+	}
+	outcome := 0
+	if recovered {
+		outcome = 1
+	}
+	m.statsMemorySplits[parts][outcome].Add(1)
+}
+
+const statsMemoryMetric = "loki_vl_proxy_stats_memory_split_total"
+const statsMemoryHelp = "Stats reads split after a fixed memory refusal by planned parts and outcome."
+
+func (m *Metrics) visitStatsMemorySplits(visit func(string, string, int64)) {
+	for parts := 2; parts < len(m.statsMemorySplits); parts++ {
+		for i, outcome := range [...]string{"failed", "recovered"} {
+			if count := m.statsMemorySplits[parts][i].Load(); count > 0 {
+				visit(strconv.Itoa(parts), outcome, count)
+			}
+		}
+	}
+}
+
 // RecordInternalOperation records proxy-side work not performed by VL directly.
 func (m *Metrics) RecordInternalOperation(operation, outcome string, d time.Duration) {
 	operation = strings.TrimSpace(operation)
@@ -2767,6 +2793,11 @@ func (m *Metrics) Handler(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintf(&sb, "loki_vl_proxy_upstream_calls_per_request_sum{system=%q,direction=%q,endpoint=%q,route=%q} %g\n", lokiSystemLabel, downstreamDirection, endpoint, route, h.loadSum())
 		fmt.Fprintf(&sb, "loki_vl_proxy_upstream_calls_per_request_count{system=%q,direction=%q,endpoint=%q,route=%q} %d\n", lokiSystemLabel, downstreamDirection, endpoint, route, h.loadCount())
 	}
+
+	sb.WriteString("# HELP " + statsMemoryMetric + " " + statsMemoryHelp + "\n# TYPE " + statsMemoryMetric + " counter\n")
+	m.visitStatsMemorySplits(func(parts, outcome string, count int64) {
+		fmt.Fprintf(&sb, statsMemoryMetric+"{parts=%q,outcome=%q} %d\n", parts, outcome, count)
+	})
 
 	sb.WriteString("# HELP loki_vl_proxy_internal_operation_total Proxy-side internal operations by operation and outcome.\n")
 	sb.WriteString("# TYPE loki_vl_proxy_internal_operation_total counter\n")

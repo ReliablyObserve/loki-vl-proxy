@@ -2289,6 +2289,7 @@
       "warm_p50": 0.004
     }
   ],
+  "drilldown/patterns-counts-tier-step-buckets": [],
   "drilldown/patterns-full-range-counts": [
     {
       "baseline": "release",
@@ -87295,6 +87296,7 @@
       "warm_p50": 0.003
     }
   ],
+  "performance/patterns-owner-wait": [],
   "profiles/dotted-name-parse-error": [
     {
       "baseline": "release",

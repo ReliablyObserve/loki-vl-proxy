@@ -695,13 +695,15 @@ var routeProbeQueries = []string{
 }
 
 // routeRootMergeProbeQueries are range functions at the root the bucket merge answers on the Loki-compatible
-// profile, one of a short range (a request whose step is longer than the range goes to the raw evaluator) and one with
-// an offset, and binary operations whose operands it answers: a number, two operands of their own selectors (read side
-// by side) and one beside a stats read.
+// profile, one of a short range (a request whose step is longer than the range goes to the raw evaluator), one with
+// an offset, one that keeps only the samples the conversion accepts (`__error__=""` after the unwrap), and binary
+// operations whose operands it answers: a number, two operands of their own selectors (read side by side) and one
+// beside a stats read.
 var routeRootMergeProbeQueries = []string{
 	`avg_over_time({app="uw"} | logfmt | unwrap amount [30s])`,
 	`min_over_time({app="uw"} | logfmt | unwrap amount [5m] offset 2m)`,
 	`first_over_time({app="api-gateway",env="production"} | json | unwrap duration_ms [5m])`,
+	`min_over_time({app="uw"} | json | unwrap amount | __error__="" [5m])`,
 	`max_over_time({app="uw"} | json | unwrap amount [5m]) * 2`,
 	`avg_over_time({app="uw"} | logfmt | unwrap amount [5m]) / min_over_time({app="uo"} | json | unwrap amount [5m])`,
 	`last_over_time({app="uw"} | json | unwrap amount [5m]) / sum(rate({app="uo"}[5m]))`,

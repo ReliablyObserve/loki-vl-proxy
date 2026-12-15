@@ -89,37 +89,45 @@ func patternCountsGroupBy() []logsql.GroupKey {
 	return append(by, logsql.GroupKey{Field: patternCountsGroupHash})
 }
 
-// patternCountsQuery is a counts query for a stream selector's filter, built as LogsQL nodes: the message copied
-// with its numbers collapsed, a stats pipe, and one row more than maxRows, so a query that has more is told apart.
-func patternCountsQuery(filter logsql.FilterExpr, stats logsql.PipeStats, maxRows int) *logsql.Query {
-	return logsql.NewQuery(filter,
+// patternCountsQuery allows one row more than maxRows so a truncated answer
+// can be rejected. Apply that bound only to the final aggregation.
+func patternCountsQuery(filter logsql.FilterExpr, maxRows int, stats ...logsql.Pipe) *logsql.Query {
+	pipes := []logsql.Pipe{
 		logsql.PipeCopy{Pairs: [][2]string{{"_msg", patternCountsGroupField}}},
 		logsql.PipeCollapseNums{Field: patternCountsGroupField},
 		logsql.PipeHash{Fields: []string{patternCountsGroupField}, Result: patternCountsGroupHash},
-		stats,
-		logsql.PipeLimit{N: maxRows + 1},
-	)
+	}
+	pipes = append(pipes, stats...)
+	return logsql.NewQuery(filter, append(pipes, logsql.PipeLimit{N: maxRows + 1})...)
 }
 
 // patternGroupsQuery counts every group over the range and keeps its smallest and largest message: two real lines
 // that differ where the group's numbers vary, which the miner trains in that order (observeGroup).
 func patternGroupsQuery(filter logsql.FilterExpr, maxRows int) *logsql.Query {
-	return patternCountsQuery(filter, logsql.PipeStats{By: patternCountsGroupBy(), Funcs: []logsql.StatsFuncAlias{
+	return patternCountsQuery(filter, maxRows, logsql.PipeStats{By: patternCountsGroupBy(), Funcs: []logsql.StatsFuncAlias{
 		{Func: logsql.Count{}, Alias: "c"},
 		{Func: logsql.Min{Field: "_msg"}, Alias: "_msg"},
 		{Func: logsql.Max{Field: "_msg"}, Alias: patternCountsMaxField},
 		{Func: logsql.Min{Field: "_time"}, Alias: patternCountsFirstField},
-	}}, maxRows)
+	}})
 }
 
-// patternTimelineQuery counts every group per step. VictoriaLogs truncates a line's time to the step from the
-// epoch directly; Loki counts a line into its 10 s sample first and the sample into the step (patternBucketStart,
-// used by the exact tier and the sampled read). The two agree when the step is a multiple of 10 s, which is the
-// default step's case, and differ by the lines near a step's edge otherwise: a documented deviation of the counts
-// flow, which cannot see the samples.
+// patternTimelineQuery follows Loki's patternBucketStart: a line contributes
+// to the step containing the start of its 10 s sample. Sum those samples in
+// VictoriaLogs so only one row per group and step crosses the wire. Steps
+// made of whole samples already give that answer with a single aggregation.
 func patternTimelineQuery(filter logsql.FilterExpr, step time.Duration, maxRows int) *logsql.Query {
-	by := append([]logsql.GroupKey{{Field: "_time", Bucket: strconv.FormatInt(int64(step/time.Second), 10) + "s"}}, patternCountsGroupBy()...)
-	return patternCountsQuery(filter, logsql.PipeStats{By: by, Funcs: []logsql.StatsFuncAlias{{Func: logsql.Count{}, Alias: "c"}}}, maxRows)
+	by := func(d time.Duration) []logsql.GroupKey {
+		return append([]logsql.GroupKey{{Field: "_time", Bucket: strconv.FormatInt(int64(d/time.Second), 10) + "s"}}, patternCountsGroupBy()...)
+	}
+	count := logsql.PipeStats{Funcs: []logsql.StatsFuncAlias{{Func: logsql.Count{}, Alias: "c"}}}
+	if step%lokiPatternSampleInterval == 0 {
+		count.By = by(step)
+		return patternCountsQuery(filter, maxRows, count)
+	}
+	count.By = by(lokiPatternSampleInterval)
+	sum := logsql.PipeStats{By: by(step), Funcs: []logsql.StatsFuncAlias{{Func: logsql.Sum{Field: "c"}, Alias: "c"}}}
+	return patternCountsQuery(filter, maxRows, count, sum)
 }
 
 // patternGroupKey identifies a counted row's group: its level fields and the hash of its collapsed message.
@@ -265,14 +273,11 @@ func (p *Proxy) patternsFromCounts(r *http.Request, query, startParam, endParam,
 		// (A request whose client went away counts nothing: each read would fail at once.)
 		return nil, false
 	}
-	readStart, readEnd := scope.startNs, scope.endNs
-	if step := int64(scope.step); step > 0 && step%int64(lokiPatternSampleInterval) == 0 {
-		// With a step of whole 10 s samples, VictoriaLogs' step buckets are Loki's samples counted into steps, so
-		// the samples starting inside the range are counted whole, as Loki counts them, by reading from the first
-		// one's start to the last one's end.
-		if from, to := patternSamplesEndNs(scope.startNs), patternSamplesEndNs(scope.endNs); from < to {
-			readStart, readEnd = from, to
-		}
+	// Only samples starting inside the range contribute, including all
+	// lines of the final sample when the request ends partway through it.
+	readStart, readEnd := patternSamplesEndNs(scope.startNs), patternSamplesEndNs(scope.endNs)
+	if readStart >= readEnd {
+		return nil, true
 	}
 	windows := patternCountsWindows(readStart, readEnd)
 	inputs := make([]patternWindowInputs, len(windows))
@@ -333,13 +338,14 @@ func (p *Proxy) patternWindowInputsCached(r *http.Request, filter logsql.FilterE
 }
 
 // patternWindowInputsKey names a window's counted inputs in the cache: the counts flow's, each window counted over
-// its own lines. "counts2": the history once cached its windows under the same key with each step counted whole in
+// its own lines. "counts3": each timeline now counts whole samples before steps.
+// The history once cached its windows under the same key with each step counted whole in
 // the window it starts in, so the two flows read each other's windows and lost or doubled the lines of a step that
 // crosses a window's edge; the history has its own key now (patternHistoryWindowKey) and records of either earlier
 // form are not read.
 func (p *Proxy) patternWindowInputsKey(r *http.Request, filter logsql.FilterExpr, step time.Duration, w queryRangeWindow) string {
 	stepParam := strconv.FormatInt(int64(step/time.Second), 10) + "s"
-	return p.patternWindowCacheKey(r, "counts2 "+filter.String(), stepParam, maxPatternResponseLimit, p.limits().PatternsCountsRows, w.startNs, w.endNs)
+	return p.patternWindowCacheKey(r, "counts3 "+filter.String(), stepParam, maxPatternResponseLimit, p.limits().PatternsCountsRows, w.startNs, w.endNs)
 }
 
 // readPatternWindowInputs counts every line of [startNs, endNs]: two typed stats queries run at once, the groups,
