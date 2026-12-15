@@ -1,0 +1,51 @@
+id: semantics/backend-fixed-memory-refusal
+title: A 502 for a fixed VictoriaLogs memory limit does not repeat the scan
+pending: true
+proves:
+  - status-502
+  - backend-deadlines-and-cancellation
+  - loki_api_v1_query_range
+consumer: any
+why: |
+  VictoriaLogs through 1.54 refuses a pipe that exceeds its fixed memory
+  budget. A gateway can relay the error as a 502. Repeating the same scan
+  cannot change that budget. Other gateway errors and the shared memory
+  limit from 1.55 can recover and still allow a retry. The error layer
+  reads the JSON error field when present. A refusal in unrelated details
+  does not suppress retries. A shared budget marker takes precedence over
+  a fixed refusal quoted in the same message.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'sum by (service_name) (count_over_time({service_name!=""}[5s]))'
+    step: '5'
+  headers:
+    X-Scope-OrgID: "0"
+  setup: |
+    TestBackendRetry_MemoryLimitClientAnswer (internal/proxy) sends this
+    request over one hour to a proxy with the shared retry on and off.
+    The stats_query_range backend always answers 502 with the fixed
+    memory refusal. Compare the entire client answer and count calls.
+  verify:
+    blocked_by: fault
+    reason: "requires a stats backend returning the fixed per-pipe refusal"
+compare:
+  mode: observed
+  fields: [status, body]
+  expect: |
+    One stats request, the same sanitized HTTP 500 and complete client
+    body as with retries off. The memory_limit outcome counts the skip
+    without charging the retry budget. A transient 502 still gets retries.
+gap:
+  status: fixed
+  fixed_by: "#2241"
+  impact: explore-visible
+  visual: none
+  visual_reason: 'This fault requires an injected backend response. The HTTP test checks the client error and backend calls.'
+  effort: S
+  area: 'internal/proxy/backend_retry.go doBackendRead'
+  loki: 'The Loki frontend can relay a downstream 502. A failed connection gives 500. Neither is a Loki byte limit.'
+  proxy: 'The same client error after one attempt instead of three for a fixed pipe refusal.'
+  planned_test: 'TestBackendRetry_MemoryLimitClientAnswer, TestBackendRetry_MemoryLimit and TestBackendRetry_ChunkedGateway (internal/proxy). TestPlanMatchesLokiOnMetricQueries (internal/querycorpus) checks the query without the injected fault.'
+  note: 'Reported in issue #2235. The shared memory pool and empty gateway failures still allow retries.'
