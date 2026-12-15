@@ -103,6 +103,9 @@ type executionLimits struct {
 	QueryASTNodes     int
 	QueryNestingDepth int
 	QueryPlanTime     time.Duration
+	// OwnLimitStatus is -own-limit-status: the status answered for a limit of the proxy's own evaluation
+	// (lokierr.Error.OwnLimit); 0 answers Loki's status for the class (400).
+	OwnLimitStatus int
 	// The bounds of a binary metric expression and of a proxy-evaluated metric window (limit_resolver.go).
 	BinaryEvaluations              int
 	BinaryDepth                    int
@@ -156,7 +159,9 @@ type ExecutionLimitsConfig struct {
 	MaxQueryASTNodes     int
 	MaxQueryNestingDepth int
 	// MaxQueryPlanTime: 0 selects the default, a negative value turns the budget off.
-	MaxQueryPlanTime               time.Duration
+	MaxQueryPlanTime time.Duration
+	// OwnLimitStatus: 0 answers Loki's status (400) for a limit only the proxy has; 400-599 answers that status.
+	OwnLimitStatus                 int
 	BinaryMetricMaxEvaluations     int
 	BinaryMetricMaxDepth           int
 	BinaryMetricMaxOperandSamples  int
@@ -278,6 +283,7 @@ func resolveExecutionLimits(cfg ExecutionLimitsConfig) executionLimits {
 	case cfg.MaxQueryPlanTime < 0:
 		limits.QueryPlanTime = 0
 	}
+	set(&limits.OwnLimitStatus, cfg.OwnLimitStatus)
 	setDuration := func(dst *time.Duration, configured time.Duration) {
 		switch {
 		case configured > 0:
