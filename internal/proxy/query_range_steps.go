@@ -223,8 +223,7 @@ func (p *Proxy) queryStepsFor(r *http.Request, logqlQuery string) (queryStepsGri
 	// Root extrema are independent of bucket partitioning. Keep them separate
 	// from generic steps and from peers without the merged sample check.
 	if !orderedOK && p.queryPlanLowering && hasParserStage(logqlQuery, "json") {
-		if spec, ok := p.bareParserMetricSpec(p.labelsFor(r.Context()), logqlQuery); ok &&
-			(spec.funcName == "min_over_time" || spec.funcName == "max_over_time") && spec.unwrapConv == "" && spec.guardedSelect == "" {
+		if spec, ok := p.bareParserMetricSpec(p.labelsFor(r.Context()), logqlQuery); ok && rootStepsExtrema(spec) {
 			_, _, _, g.root = p.rootWindowOf(r, time.Time{}, logqlQuery, spec, startNs, endNs, g.step)
 			if !g.root {
 				return skip("root_window")
@@ -242,6 +241,13 @@ func (p *Proxy) queryStepsFor(r *http.Request, logqlQuery string) (queryStepsGri
 		}
 	}
 	return g, prefix + hex.EncodeToString(sum[:]) + ":" + strconv.FormatInt(g.phase, 10), true
+}
+
+// rootStepsExtrema excludes unit conversions and guarded filters whose
+// error selection has not been verified across independently read gaps.
+func rootStepsExtrema(spec bareParserMetricCompatSpec) bool {
+	return (spec.funcName == "min_over_time" || spec.funcName == "max_over_time") &&
+		spec.unwrapConv == "" && spec.guardedSelect == ""
 }
 
 // queryStepsShape reports whether the window evaluator can answer query at
