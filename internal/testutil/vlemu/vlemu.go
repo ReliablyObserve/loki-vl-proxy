@@ -225,13 +225,55 @@ func (e *Emulator) SelectRows(r *http.Request) []Row {
 	if aligned, ok := e.alignedStatsRange(r); ok {
 		start, end = aligned[0], aligned[1]+1
 	}
+	msg, byMsg := msgRegexpFilter(r.FormValue("query"))
 	var out []Row
 	for _, row := range e.Rows {
-		if row.TS >= start && row.TS < end {
+		if row.TS >= start && row.TS < end && (!byMsg || msg(e.Line(row))) {
 			out = append(out, row)
 		}
 	}
 	return out
+}
+
+// msgRegexpFilter is a query's spelling filter: `(_msg:~"\"\"" OR ...) AND _msg:~"re"`, or `NOT (...)` of it, joined to
+// the leading filter or in a filter pipe. The proxy reads the rows whose line holds two spellings of a label, and
+// reads stats without them. The last `_msg:~` is the spellings pattern; the ones before it are alternatives a line
+// must match one of first.
+func msgRegexpFilter(query string) (match func(line string) bool, ok bool) {
+	at := strings.Index(query, `_msg:~"\"\""`) // the first hidden alternative opens the filter
+	if at < 0 {
+		return nil, false
+	}
+	negate := strings.HasSuffix(strings.TrimRight(query[:at], "( "), "NOT")
+	var res []*regexp.Regexp
+	for rest := query[at:]; ; {
+		i := strings.Index(rest, "_msg:~")
+		if i < 0 {
+			break
+		}
+		rest = rest[i+len("_msg:~"):]
+		quoted, err := strconv.QuotedPrefix(rest)
+		if err != nil {
+			return nil, false
+		}
+		pattern, _ := strconv.Unquote(quoted)
+		re, err := regexp.Compile(pattern)
+		if err != nil {
+			return nil, false
+		}
+		res = append(res, re)
+		rest = rest[len(quoted):]
+	}
+	if len(res) < 2 {
+		return nil, false
+	}
+	return func(line string) bool {
+		hidden := false
+		for _, re := range res[:len(res)-1] {
+			hidden = hidden || re.MatchString(line)
+		}
+		return (hidden && res[len(res)-1].MatchString(line)) != negate
+	}, true
 }
 
 func (e *Emulator) serveRaw(w http.ResponseWriter, r *http.Request) {
@@ -289,8 +331,37 @@ func (e *Emulator) serveRaw(w http.ResponseWriter, r *http.Request) {
 				fields["detected_level"] = e.LevelOf(fields["level"], fields["_msg"])
 			}
 		}
+		if in, ok := seriesKeysIn(r.FormValue("query")); ok {
+			// The bucket merge's read of the rows of some canonical values (bare_root_alike_keys.go): the rows of the
+			// listed values, with their value and their converted unwrapped value.
+			key := e.seriesKey(fields)
+			if !in[key] {
+				continue
+			}
+			fields[seriesHashField] = key
+			fields["__lvp_v"] = strconv.FormatFloat(row.Value, 'g', -1, 64)
+		}
 		line, _ := json.Marshal(fields)
 		_, _ = w.Write(append(line, '\n'))
+	}
+}
+
+// seriesKeysIn is the canonical values a raw read keeps (`| filter __lvp_sid:in("v1","v2")`); ok is false for a read
+// without the filter.
+func seriesKeysIn(query string) (map[string]bool, bool) {
+	_, list, ok := strings.Cut(query, "| filter "+seriesHashField+":in(")
+	if !ok {
+		return nil, false
+	}
+	in := map[string]bool{}
+	for {
+		quoted, err := strconv.QuotedPrefix(list)
+		if err != nil {
+			return in, true
+		}
+		v, _ := strconv.Unquote(quoted)
+		in[v] = true
+		list = strings.TrimPrefix(list[len(quoted):], ",")
 	}
 }
 

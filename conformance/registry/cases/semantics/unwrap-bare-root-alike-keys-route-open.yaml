@@ -1,0 +1,57 @@
+id: semantics/unwrap-bare-root-alike-keys-route-open
+title: The handler still decides how to read unwrapped series with multiple spellings of a parsed label
+pending: true
+proves:
+  - loki_api_v1_query_range
+  - loki_api_v1_query
+consumer: explore
+why: |
+  For the JSON and logfmt shapes of semantics/unwrap-bare-root-alike-keys-merge,
+  the plan can lower a stats expression. The handler still chooses whether to
+  read the time of a bucket row or recover key order from a line. The route
+  rule delegates a parser before unwrap as "RangeAgg route unwrap pipeline".
+  It delegates stdvar_over_time earlier as "RangeAgg route unwrap stdvar".
+
+  The recorded differential exercises the seven functions on both parsers.
+  The two JSON spelling fixtures and the equal-timestamp fixture add three
+  more selectors. They must stay visible while the route is delegated.
+  The plan needs the same series identities, bounds, fallback decisions and
+  error answers before it can serve this route. Equal-time ties remain a
+  separate data difference in semantics/unwrap-first-last-same-nanosecond-ties.
+
+  With -query-plan-lowering=false, the root identity lowering and its bucket
+  merge are disabled. The legacy evaluator resolves colliding spellings in
+  line order and retries oversized range reads in bounded time chunks.
+  TestBareRootAlikeKeysMatchesLoki checks both modes on the same recorded
+  requests, independently of the open route decision.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'avg_over_time({job="ka"} | json | unwrap duration_ms [5m])'
+    start: now-1h
+    end: now
+    step: "60"
+  headers:
+    X-Scope-OrgID: "0"
+  verify:
+    blocked_by: fixture
+    reason: "The query needs the alternating spellings in alikeKeysFixture. A live answer alone cannot establish which route selected the reads."
+compare:
+  mode: observed
+  fields: [status, series_labels, values]
+  expect: |
+    The plan decides the reads for the parsed series, including same-line
+    spellings, and the differential still matches Loki on every bounded run.
+gap:
+  status: open
+  impact: edge
+  effort: L
+  area: 'internal/queryplan/lower/route.go (routeFunction), internal/proxy/bare_root_alike_keys.go (resolveRootAlike)'
+  loki: 'One series per resulting set of labels. On one line Loki keeps the first JSON spelling or the first non-empty logfmt spelling.'
+  proxy: 'The handler selects the additional reads after the plan delegates the route.'
+  planned_test: 'TestBareRootAlikeKeysPeerIsolation, TestBareRootAlikeKeysMatchesLoki, TestPlanMatchesLokiOnMetricQueries, TestMetricCoverageAgainstBase, TestPlanRouteParity'
+  visual: none
+  visual_reason: 'A chart cannot identify the component that chose how to read the series.'
+  note: 'Refs #2072, item 3. Track the handler decision separately from the answer for each query.'
+  clusters: []

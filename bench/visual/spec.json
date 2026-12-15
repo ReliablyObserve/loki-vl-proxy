@@ -1321,6 +1321,21 @@
    ]
   },
   {
+   "id": "explore-unwrap-alike-keys-nested",
+   "kind": "explore",
+   "query": "min_over_time({job=\"kn\"} | json | unwrap duration_ms [5m])",
+   "ranges": [
+    "1h"
+   ],
+   "covers": [
+    "semantics/unwrap-bare-root-json-nested-next-to-dotted",
+    "loki_api_v1_query_range"
+   ],
+   "fixes": [
+    "semantics/unwrap-bare-root-json-nested-next-to-dotted"
+   ]
+  },
+  {
    "id": "explore-bare-json-metric-labels",
    "kind": "explore",
    "query": "count_over_time({app=\"visual-bare-json-metric\"} | json [3m])",

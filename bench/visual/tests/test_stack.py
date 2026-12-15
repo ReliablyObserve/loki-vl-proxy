@@ -11,6 +11,21 @@ import stack  # noqa: E402
 
 
 class StackFixtureTest(unittest.TestCase):
+    def test_nested_keys_fixture_keeps_source_order_and_the_winning_minimum(self):
+        backend = type("Backend", (), {"loki": "http://loki", "vl": "http://vl"})()
+        with patch.object(stack.urllib.request, "urlopen") as send:
+            stack.seed_nested_keys_fixture(backend, 7200)
+        loki, vl = [call.args[0] for call in send.call_args_list]
+        self.assertEqual(loki.data, vl.data)
+        self.assertTrue(vl.full_url.endswith("/insert/loki/api/v1/push?disable_message_parsing=1"))
+        stream = json.loads(loki.data)["streams"][0]
+        self.assertEqual(stream["stream"]["job"], "kn")
+        rows = [json.loads(line) for _, line in stream["values"]]
+        self.assertEqual(list(rows[2]), ["zone", "zone.code", "duration_ms"])
+        self.assertEqual(rows[2]["zone"]["code"], "east")
+        self.assertEqual(rows[2]["zone.code"], "west")
+        self.assertEqual([row["duration_ms"] for row in rows], [11, 17, 3, 23])
+
     def test_regexp_fixture_mirrors_matrix_inputs_without_message_parsing(self):
         sent = []
 
