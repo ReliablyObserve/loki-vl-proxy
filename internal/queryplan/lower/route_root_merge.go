@@ -59,6 +59,22 @@ func rootMergeRange(ra *queryplan.RangeAgg) bool {
 	return true
 }
 
+// RootIdentityOperand reports a plan whose root is a binary operation with a range function as an operand whose series
+// are a parser's root dynamic identity (RootDynamicUnwrapIdentity). The handlers evaluate each operand as a query of its
+// own, so the operand takes the bucket merge on a profile that has it (Profile RootMerge), as it does at the root.
+func RootIdentityOperand(p *queryplan.Plan) bool {
+	b, ok := p.Root.(*queryplan.BinOp)
+	if !ok {
+		return false
+	}
+	for _, n := range [2]queryplan.Node{b.L, b.R} {
+		if RootDynamicUnwrapIdentity(&queryplan.Plan{Root: n}) {
+			return true
+		}
+	}
+	return false
+}
+
 // onlyErrorLabel reports whether every leaf of the label filter e is on __error__.
 func onlyErrorLabel(e *logql.LabelFilterExpr) bool {
 	if e == nil {
