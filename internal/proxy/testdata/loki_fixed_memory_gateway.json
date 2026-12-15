@@ -1,0 +1,8 @@
+{
+  "loki": "3.7.10 (c792f585)",
+  "setup": "Query frontend with downstream index/stats 200 and query_range 502. The frontend relayed the downstream body verbatim.",
+  "request": "/loki/api/v1/query_range?start=1797326590000000000&end=1797330190000000000&step=5&query=sum+by+%28service_name%29+%28count_over_time%28%7Bservice_name%21%3D%22%22%7D%5B5s%5D%29%29&limit=2",
+  "status": 502,
+  "contentType": "text/plain; charset=utf-8",
+  "body": "cannot calculate [stats_proxy by (_time:5000000000, service.name) count(*)], since it requires more than 128MB of memory"
+}

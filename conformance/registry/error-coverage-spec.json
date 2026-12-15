@@ -272,6 +272,7 @@
     "canceled": "execution",
     "deadline": "execution",
     "backend-failed": "execution",
+    "backend-memory-limit": "execution",
     "internal": "execution",
     "write-not-supported": "routing",
     "delete-query-not-set": "parameters",
@@ -374,6 +375,13 @@
       "tests": [
         "TestErrorLayer_NoVictoriaLogsLeak",
         "TestErrorLayer_WindowRetryCancelDeadline"
+      ]
+    },
+    "backend-memory-limit": {
+      "reason": "Loki 3.7.10 relayed an injected downstream 502 verbatim. The fixed pipe refusal is specific to VictoriaLogs. The proxy preserves that status but replaces the query and budget with fixed text.",
+      "tests": [
+        "TestErrorLayer_FixedMemoryRefusal",
+        "TestBackendRetry_MemoryLimitClientAnswer"
       ]
     },
     "backend-failed": {

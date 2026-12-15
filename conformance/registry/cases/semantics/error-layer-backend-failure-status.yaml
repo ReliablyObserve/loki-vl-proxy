@@ -11,7 +11,7 @@ why: |
   Loki answers a failed querier or storage call with 500, a full queue with 429 "too many
   outstanding requests". The error layer now does the
   same on every VictoriaLogs-backed route: VictoriaLogs' 400/422 for a query
-  it could not execute, its 500, a front proxy's 502/503, refused and reset
+  it could not execute, its 500, a generic gateway 502/503, refused and reset
   connections, truncated and malformed bodies answer 500; VictoriaLogs' 429
   answers Loki's 429; the 502/503 fallbacks are gone. 14 cells remain (167
   before), all on the rules and alerts routes, which pass the ruler's non-2xx
