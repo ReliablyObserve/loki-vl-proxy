@@ -160,7 +160,12 @@ class BackfillFlushTest(unittest.TestCase):
                 self.assertEqual(len(streams), 1)
                 continue
             jobs = {s["stream"]["job"]: s["values"] for s in streams[1:]}
-            self.assertEqual(set(jobs), {"ka", "kf"})
+            self.assertEqual(set(jobs), {"ka", "kf", "kn"})
+            nested = [json.loads(line) for _, line in jobs.pop("kn")]
+            self.assertEqual(list(nested[2]), ["zone", "zone.code", "duration_ms"])
+            self.assertEqual(nested[2]["zone"]["code"], "east")
+            self.assertEqual(nested[2]["zone.code"], "west")
+            self.assertLess(nested[2]["duration_ms"], min(row["duration_ms"] for row in nested[:2]))
             for job, rows in jobs.items():
                 fields = [json.loads(line) if job == "ka" else dict(kv.split("=") for kv in line.split())
                           for _, line in rows]

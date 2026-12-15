@@ -47,13 +47,21 @@
  },
  "sets": {
   "unwrap-alike-keys": {
-   "description": "Bare root averages over both spellings of zone_code in either order. The A/B stack seeds jobs ka and kf for this set.",
+   "description": "Bare root averages over either key order and minima over nested and dotted JSON keys. The A/B stack seeds jobs ka, kf and kn for this set.",
    "ranges": [
     "1h",
     "6h",
     "24h"
    ],
    "shapes": [
+    {
+     "name": "unwrap_alike_keys_nested",
+     "query": "min_over_time({job=\"kn\"} | json | unwrap duration_ms [5m])",
+     "covers": [
+      "semantics/unwrap-bare-root-json-nested-next-to-dotted",
+      "loki_api_v1_query_range"
+     ]
+    },
     {
      "name": "unwrap_alike_keys_json",
      "query": "avg_over_time({job=\"ka\"} | json | unwrap duration_ms [5m])",

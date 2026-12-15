@@ -7,6 +7,8 @@ import (
 
 // The filter joins the leading filter; the pipes are kept byte for byte; a query without a leading filter, or one the
 // scanner cannot read, is left as it is.
+//
+// conformance: semantics/unwrap-bare-root-json-nested-next-to-dotted
 func TestWithLeadingFilter(t *testing.T) {
 	f := FieldFilter{Field: "_msg", Op: FieldOpRegexp, Value: `"a"`}
 	for _, tc := range []struct {
@@ -28,6 +30,8 @@ func TestWithLeadingFilter(t *testing.T) {
 }
 
 // A joined query keeps the input's pipes byte for byte after the leading filter, which is the input's own text.
+//
+// conformance: semantics/unwrap-bare-root-json-nested-next-to-dotted
 func FuzzWithLeadingFilter(f *testing.F) {
 	for _, seed := range []string{`job:="bc" | unpack_json`, `a OR b | stats count() c`, `(a | b) | x`, `"|" | y`, `*`, ``, `a`} {
 		f.Add(seed)

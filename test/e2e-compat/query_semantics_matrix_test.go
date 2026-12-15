@@ -1504,13 +1504,13 @@ func compareQuerySemanticsMetricPoints(t *testing.T, tc querySemanticsCase, loki
 
 func waitQuerySemanticsAlikeKeys(t *testing.T, evaluation time.Time, tenant string) {
 	t.Helper()
-	for _, job := range []string{"ka", "kf"} {
+	for _, job := range []string{"ka", "kf", "kn"} {
 		waitForFixtureRawRowsOnBothBackends(t, fmt.Sprintf(`job:=%q query_semantics_run_id:=%q`, job, tenant+"-alike"),
 			fmt.Sprintf(`{job=%q,query_semantics_run_id=%q}`, job, tenant+"-alike"), evaluation.Add(-5*time.Minute), evaluation, 4, tenant)
 	}
 }
 
-// conformance: semantics/unwrap-bare-root-alike-keys-merge, loki_api_v1_query_range
+// conformance: semantics/unwrap-bare-root-alike-keys-merge, semantics/unwrap-bare-root-json-nested-next-to-dotted, loki_api_v1_query_range
 func TestQuerySemanticsMatrixAlikeKeys(t *testing.T) {
 	tenant := isolatedNumericTenantID(t)
 	_, nativeURL := newQuerySemanticsNativeProxy(t, tenant, false)
@@ -1525,8 +1525,8 @@ func TestQuerySemanticsMatrixAlikeKeys(t *testing.T) {
 			t.Run(tc.ID, func(t *testing.T) { runQuerySemanticsStrictCase(t, nativeURL, tc, evaluation, tenant) })
 		}
 	}
-	if count != 2 {
-		t.Fatalf("found %d alike-key controls, want JSON and logfmt", count)
+	if count != 3 {
+		t.Fatalf("found %d alike-key controls, want JSON, logfmt and nested JSON", count)
 	}
 }
 
@@ -1536,6 +1536,11 @@ func pushQuerySemanticsAlikeKeys(t *testing.T, evaluation time.Time, tenant stri
 	t.Helper()
 	runID := tenant + "-alike"
 	for job, lines := range map[string][]string{
+		"kn": {
+			`{"zone.code":"east","duration_ms":11}`, `{"zone.code":"west","duration_ms":17}`,
+			`{"zone":{"code":"east"},"zone.code":"west","duration_ms":3}`,
+			`{"zone.code":"west","duration_ms":23}`,
+		},
 		"ka": {
 			`{"zone.code":"east","duration_ms":1}`, `{"zone_code":"east","duration_ms":3}`,
 			`{"zone.code":"east","zone_code":"west","duration_ms":7}`,
@@ -1664,7 +1669,7 @@ func TestVLCapability_DetectedFieldsTypes(t *testing.T) {
 	}
 }
 
-// conformance: semantics/unwrap-bare-root-alike-keys-merge, loki_api_v1_query, loki_api_v1_query_range, loki_api_v1_detected_fields, range_function-count-over-time, range_function-rate, parser-json, parser-logfmt, parser-pattern, parser-regexp, semantics/regexp-line-filter-exact-below-vl-1-56, semantics/regexp-dot-matches-newline-on-fast-paths, semantics/regexp-explicit-dotall-flag-dropped-on-slow-path, semantics/regexp-cold-tier-inexact-below-vl-1-56
+// conformance: semantics/unwrap-bare-root-alike-keys-merge, semantics/unwrap-bare-root-json-nested-next-to-dotted, loki_api_v1_query, loki_api_v1_query_range, loki_api_v1_detected_fields, range_function-count-over-time, range_function-rate, parser-json, parser-logfmt, parser-pattern, parser-regexp, semantics/regexp-line-filter-exact-below-vl-1-56, semantics/regexp-dot-matches-newline-on-fast-paths, semantics/regexp-explicit-dotall-flag-dropped-on-slow-path, semantics/regexp-cold-tier-inexact-below-vl-1-56
 func TestQuerySemanticsMatrix(t *testing.T) {
 	waitForReady(t, proxyURL+"/ready", 30*time.Second)
 	waitForReady(t, lineKeysProxyURL+"/ready", 30*time.Second)

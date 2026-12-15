@@ -878,7 +878,7 @@ def post_strict(url: str, payload: dict):
 
 
 def alike_keys_batch(ts_ns: int) -> list:
-    """The two parser jobs for the unwrap-alike-keys A/B set, separate from the production selector."""
+    """The parser jobs for the unwrap-alike-keys A/B set, separate from the production selector."""
     rows = ({"zone.code": "east"}, {"zone_code": "east"},
             {"zone.code": "east", "zone_code": "west"}, {"zone_code": "west", "zone.code": "east"})
     streams = []
@@ -889,6 +889,13 @@ def alike_keys_batch(ts_ns: int) -> list:
             line = json.dumps(fields) if job == "ka" else " ".join(f"{k}={v}" for k, v in fields.items())
             values.append([str(ts_ns + i * 1_000_000), line])
         streams.append({"stream": {"job": job, "service_name": "api"}, "values": values})
+    # The flattened label alone cannot distinguish the third line from a west row.
+    nested = ({"zone.code": "east", "duration_ms": 11},
+              {"zone.code": "west", "duration_ms": 17},
+              {"zone": {"code": "east"}, "zone.code": "west", "duration_ms": 3},
+              {"zone.code": "west", "duration_ms": 23})
+    streams.append({"stream": {"job": "kn", "service_name": "api"},
+                    "values": [[str(ts_ns + i * 1_000_000), json.dumps(row)] for i, row in enumerate(nested)]})
     return streams
 
 
