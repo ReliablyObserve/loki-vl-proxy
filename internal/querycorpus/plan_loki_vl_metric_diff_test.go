@@ -116,6 +116,8 @@ type metricRequest struct {
 	// -range-metric-step-mode ("": the default).
 	bufLimit int
 	stepMode string
+	// Record both read strategies against exactly the same Loki answer.
+	alsoDefaultBuffer bool
 	// loweringOff runs the request on a proxy with -query-plan-lowering=false (the string translator serves it).
 	loweringOff bool
 }
@@ -745,6 +747,15 @@ func recordMetricAnswers(t *testing.T, path string, queries []metricQuery) {
 					// Twice: a probe a sibling's answer cancels in one run may be sent in another.
 					runMetricHandler(t, prof, r, front)
 					runMetricHandler(t, prof, r, front)
+					if path == alikeKeysAnswersPath {
+						runAlikeKeysLegacy(t, prof, r, front, nil)
+					}
+					if r.alsoDefaultBuffer {
+						defaults := r
+						defaults.bufLimit = 0
+						runMetricHandler(t, prof, defaults, front)
+						runMetricHandler(t, prof, defaults, front)
+					}
 					if settle {
 						settleMetricRuns(t, prof, r, front)
 					}

@@ -156,9 +156,10 @@ func BenchmarkStatsGroupSeries(b *testing.B) {
 }
 
 // Past the series limit the merged canonical values are named once by their Loki labels: Loki's series-limit error
-// when they pass it, the raw evaluator (labels unproven) when two values name one series.
+// when they pass it. Two values of one series (keys Loki names alike on different lines) count once; a value holding
+// two such keys leaves the window to the raw evaluator (labels unproven).
 //
-// conformance: semantics/unwrap-bare-root-series-bucket-merge
+// conformance: semantics/unwrap-bare-root-series-bucket-merge, semantics/unwrap-bare-root-alike-keys-merge
 func TestRootChunksNameAtTheLimit(t *testing.T) {
 	cfg := Config{LabelStyle: LabelStyleUnderscores, MetadataFieldMode: MetadataFieldModeTranslated, MaxStatsQuerySeries: 2}
 	cfg.BackendURL, cfg.LogLevel = "http://127.0.0.1:1", "error"
@@ -172,6 +173,7 @@ func TestRootChunksNameAtTheLimit(t *testing.T) {
 		t.Fatal("spec")
 	}
 	value := func(key, v string) string { return `{__lvp_p_` + key + `="` + v + `",_stream="{app=\"dw\"}"}` }
+	both := `{__lvp_p_zone.code="x",__lvp_p_zone_code="y",_stream="{app=\"dw\"}"}`
 	read := func(values ...string) rootChunkResult {
 		r := map[string]manualSeriesSamples{}
 		for _, v := range values {
@@ -186,7 +188,9 @@ func TestRootChunksNameAtTheLimit(t *testing.T) {
 	}{
 		{"under the limit", [][]string{{value("req", "1"), value("req", "2")}}, ""},
 		{"past it in a later chunk", [][]string{{value("req", "1"), value("req", "2")}, {value("req", "3")}}, rootChunkedLimit},
-		{"two values of one series", [][]string{{value("a.b", "x"), value("a_b", "x"), value("req", "1")}}, rootLabelsUnproven},
+		{"two values of one series", [][]string{{value("zone.code", "x"), value("zone_code", "x"), value("req", "1")}}, ""},
+		{"two values of one series, past the limit", [][]string{{value("zone.code", "x"), value("zone_code", "x"), value("req", "1")}, {value("req", "2")}}, rootChunkedLimit},
+		{"one value with two keys Loki names alike", [][]string{{value("req", "1"), value("req", "2"), both}}, rootLabelsUnproven},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := context.Background()
