@@ -5,6 +5,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"testing"
 )
@@ -61,4 +62,19 @@ func BenchmarkBackendMemoryRefusal(b *testing.B) {
 		_ = resp.Body.Close()
 	}
 	b.ReportMetric(float64(calls)/float64(b.N), "calls/op")
+}
+
+// BenchmarkBackendMemoryAnswer covers classification and the client writer
+// after the backend body has been read, with logging disabled.
+func BenchmarkBackendMemoryAnswer(b *testing.B) {
+	p := benchBackendProxy(b, retryConfig())
+	p.log = slog.New(slog.DiscardHandler)
+	body := []byte("cannot calculate [stats_proxy by (_time:5000000000, service.name) count(*)], since it requires more than 128MB of memory")
+	req := httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range", nil)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		err := p.redactedBackendStatusError("backend", http.StatusBadGateway, body)
+		p.fail(httptest.NewRecorder(), req, err)
+	}
 }
