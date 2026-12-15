@@ -1722,7 +1722,7 @@
     "semantics/unwrap-sliding-infinity-point | compare:exact",
     "semantics/unwrap-sliding-infinity-point | gap:open",
     "semantics/unwrap-stored-integer-field-gate | compare:observed",
-    "semantics/unwrap-stored-integer-field-gate | gap:open",
+    "semantics/unwrap-stored-integer-field-gate | gap:fixed",
     "semantics/unwrap-stored-integer-field-gate | query",
     "semantics/unwrap-sum-by-per-series-function-extraction-list | compare:observed",
     "semantics/unwrap-sum-by-per-series-function-extraction-list | gap:open",
@@ -4104,6 +4104,7 @@
     "internal/translate/service_name_stream_filter_test.go | semantics/service-name-stream-filter",
     "internal/translate/stored_dotted_spelling_test.go | semantics/otel-name-label-filter-after-parser",
     "internal/translate/stream_alias_test.go | field-mapping-label-names",
+    "internal/translate/unwrap_field_text_test.go | semantics/unwrap-stored-integer-field-gate",
     "internal/translate/unwrap_gate_syntax_test.go | semantics/unwrap-gate-parsefloat-divergences",
     "internal/translate/vector_test.go | architecture-syntax-package-layering",
     "internal/translator/detected_level_filter_stage_test.go | severity-detected-level-derivation",
@@ -4144,6 +4145,7 @@
     "internal/translator/series_aggregation_test.go | metric-series-identity",
     "internal/translator/stream_tag_restore_test.go | semantics/stream-label-shadowed-by-ingest-json-key",
     "internal/translator/translator_test.go | severity/detected-level-stage-side-effects",
+    "internal/translator/unwrap_gate_form_test.go | semantics/unwrap-stored-integer-field-gate",
     "internal/translator/unwrap_gate_property_test.go | semantics/unwrap-gate-parsefloat-divergences",
     "internal/translator/unwrap_gate_property_test.go | semantics/unwrap-sample-validity",
     "internal/translator/unwrap_gate_test.go | loki_api_v1_query",
@@ -4694,6 +4696,7 @@
     "test/e2e-compat/unwrap_conversion_error_test.go | semantics/json-parser-error-under-wrappers",
     "test/e2e-compat/unwrap_conversion_error_test.go | semantics/unwrap-conversion-error",
     "test/e2e-compat/unwrap_conversion_error_test.go | semantics/unwrap-conversion-error-stored-value-overwritten",
+    "test/e2e-compat/unwrap_conversion_error_test.go | semantics/unwrap-stored-integer-field-gate",
     "test/e2e-compat/unwrap_conversion_error_test.go | status-400",
     "test/e2e-compat/unwrap_duration_seconds_test.go | loki_api_v1_query",
     "test/e2e-compat/unwrap_duration_seconds_test.go | loki_api_v1_query_range",
@@ -4839,7 +4842,7 @@
       "operator": 19
     },
     "claiming_tests": {
-      "go": 1172,
+      "go": 1174,
       "playwright": 3
     },
     "page_kinds": {
