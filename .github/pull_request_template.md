@@ -32,6 +32,8 @@
 
 ## Optimization reuse
 
+- [ ] For optimizations, confirm the upstream, competitor and literature review, independent implementation and Apache-2.0 compatibility review. Flag research gaps and exclude unresolved material.
+
 - [ ] For optimization or routing changes, name the existing mechanism and link the registry entries, callers, cases and tests. List other consumers checked and explain exclusions or separate code. Otherwise state why this does not apply.
 - [ ] Show the measured benefit and cost on affected shapes and a control, including misses, fallback, adverse distributions and unresolved evidence. Separate route eligibility from actual execution.
 

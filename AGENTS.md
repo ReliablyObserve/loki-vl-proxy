@@ -409,6 +409,26 @@ matrix in its PR summary, with links to retained, reproducible evidence.
 Infrastructure, release metadata and documentation changes may mark this matrix
 not applicable with their scope reason; they must not claim runtime savings.
 
+## Research every optimization independently (hard rule)
+
+Before designing or extending an optimization, including planner, routing and lowering work,
+review relevant Loki source for ideas, compare competing systems and look for papers and
+white papers. Check the terms for the exact version and material before access or use.
+Use only lawfully accessible material. Respect access controls, confidentiality and usage
+restrictions. Record unavailable sources and searches that found no relevant results.
+
+Review copyright, license and notice obligations, patent risks and compatibility with
+this project's Apache-2.0 distribution. Prefer the lowest-risk independent approach.
+Exclude uncertain material. If the approach itself raises unresolved rights questions,
+choose a safe alternative or obtain qualified legal review before proceeding.
+
+Use external work for behavioral insight only. Never copy, translate, port or adapt external
+code, tests, pseudocode, diagrams or text, even from permissively licensed examples.
+Pass on only independently described behavior and testable hypotheses, without source
+identifiers or implementation details. Design from public contracts, observed responses
+and our own measurements. Verify independently with the existing oracles, benchmarks and
+similarity checks. A clean scan alone cannot establish provenance or legal clearance.
+
 ## Review every optimization for reuse (hard rule)
 
 Before changing performance, identify the unit of work saved. Search the code, conformance cases and
