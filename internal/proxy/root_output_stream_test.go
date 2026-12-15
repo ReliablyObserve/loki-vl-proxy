@@ -14,6 +14,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/testutil/vlemu"
@@ -92,10 +93,16 @@ func TestRootSumStreamBeyondDefault(t *testing.T) {
 			if tc.name == "no connection deadline support" {
 				parent = rec.ResponseRecorder
 			}
-			ctx, w, done := answerStreamRequest(p, parent, nil)
-			defer done()
-			ctx = withExecutionLimits(ctx, p.requestExecutionLimits("0"))
-			code := p.writeRootMatrix(ctx, w, c, series)
+			// This in-memory writer checks bytes and sample limits. Keep CPU
+			// time under race and coverage instrumentation off the request
+			// clock. TestAnswerStreamLifetimeAndPace exercises real deadlines.
+			var code int
+			synctest.Test(t, func(t *testing.T) {
+				ctx, w, done := answerStreamRequest(p, parent, nil)
+				defer done()
+				ctx = withExecutionLimits(ctx, p.requestExecutionLimits("0"))
+				code = p.writeRootMatrix(ctx, w, c, series)
+			})
 			if !tc.ok {
 				if code != 400 || rec.Code != 400 || rec.size != 0 || rec.Body.String() != "limit reached while evaluating the query" {
 					t.Fatalf("status %d/%d, streamed %d, error %.140q", code, rec.Code, rec.size, rec.Body.String())
