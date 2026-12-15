@@ -1105,10 +1105,20 @@ func (p *Proxy) rootSpelledExtrema(ctx context.Context, c rootChunkRead) (map[st
 	if v, ok := p.cachePeek(ctx, p.cache, key); !ok || len(v) != 1 || v[0] != 1 {
 		return nil, false
 	}
+	// A hint cannot establish the stored fields for a moved window.
+	from := c.startT.Add(-c.window)
+	started := time.Now()
+	held := p.rootStoredFieldsHeld(ctx, c.base, from, c.endT, c.spec.unwrapField)
+	p.rootStage("fields_probe", map[bool]string{true: "ok", false: "failed"}[held], started)
+	if !held {
+		return nil, false
+	}
+	started = time.Now()
 	pipe := logsql.PipeFormat{If: rootSpellingsHidden, Template: "!<" + dynamicSeriesHashLabel + ">\n<_msg>", ResultField: dynamicSeriesHashLabel}.String()
 	labels := []string{dynamicSeriesHashLabel}
 	read, err := p.collectRangeMetricHits(ctx, c.base+" "+pipe, labels, labels, false, c.statsAggFunc, c.startT.Add(-c.window), c.endT, c.bucket)
-	if err == nil && len(read) <= rootSpellingMaxGroups {
+	p.rootStage("stats_read", map[bool]string{true: "ok", false: "failed"}[err == nil], started)
+	if err == nil && len(read) <= rootSpellingMaxGroups && p.rootAlikeSeriesBound(ctx, len(read)) {
 		n := p.newRootNamer(ctx, c.exposure, c.spec)
 		defer n.close()
 		if out, ok := p.rootNameExtrema(ctx, n, c, read); ok {

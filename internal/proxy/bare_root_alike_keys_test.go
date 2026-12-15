@@ -878,8 +878,26 @@ func TestRootSpelledExtrema(t *testing.T) {
 	const east = `{__lvp_p_zone.code="east",_stream="{app=\"dw\"}"}`
 	const hidden = "!" + west + "\n" + `{"zone":{"code":"east"},"zone.code":"west","n":3}`
 	const changed = "!" + west + "\n" + `{"zone":{"code":"north"},"zone.code":"west","n":9}`
-	var calls atomic.Int32
+	var calls, fields atomic.Int32
+	var extraField atomic.Bool
 	vl := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/select/logsql/field_names":
+			fields.Add(1)
+			if extraField.Load() {
+				_, _ = io.WriteString(w, `{"values":[{"value":"extra","hits":1}]}`)
+			} else {
+				_, _ = io.WriteString(w, `{"values":[{"value":"_msg","hits":1000}]}`)
+			}
+			return
+		case "/select/logsql/stream_field_names":
+			_, _ = io.WriteString(w, `{"values":[{"value":"app","hits":1000}]}`)
+			return
+		case "/select/logsql/stats_query_range":
+		default:
+			t.Errorf("unexpected probe %s", r.URL.Path)
+			return
+		}
 		values := map[string]string{west: "17", east: "11", hidden: "3", changed: "9"}
 		if !strings.Contains(r.FormValue("query"), "<_msg>") {
 			values = map[string]string{west: "17", east: "11"}
@@ -920,12 +938,12 @@ func TestRootSpelledExtrema(t *testing.T) {
 		t.Fatal("cold request used a projection")
 	}
 	p.cache.SetLocalOnlyWithTTL("spell:"+p.rootProceedKey(ctx, c), []byte{1}, time.Minute)
-	res := p.rootStatsRead(ctx, c, 3, false)
-	if !res.named || len(res.read) != 3 {
-		t.Fatalf("projected result %+v", res)
+	read, ok := p.rootSpelledExtrema(ctx, c)
+	if !ok || len(read) != 3 || fields.Load() != 1 || calls.Load() != 1 {
+		t.Fatalf("projected result %+v, fields=%d stats=%d", read, fields.Load(), calls.Load())
 	}
 	got := map[string]float64{}
-	for k, entry := range res.read {
+	for k, entry := range read {
 		var labels map[string]string
 		if err := stdjson.Unmarshal([]byte(k), &labels); err != nil || !entry.MetricKey || len(labels) != 3 || labels["app"] != "dw" || labels["service_name"] != "dw" {
 			t.Fatalf("unexpected series %s", k)
@@ -950,9 +968,22 @@ func TestRootSpelledExtrema(t *testing.T) {
 	}
 	for i, reason := range []string{"long line", "many groups"} {
 		p.cache.SetLocalOnlyWithTTL("spell:"+p.rootProceedKey(ctx, c), []byte{1}, time.Minute)
+		if _, ok := p.rootSpelledExtrema(ctx, c); ok {
+			t.Fatalf("accepted %s", reason)
+		}
 		fallback := p.rootStatsRead(ctx, c, 3, false)
-		if calls.Load() != int32(i+3) || fallback.named || fallback.verdict != "" || len(fallback.read) != 2 {
+		if calls.Load() != int32(i+3) || fallback.verdict != "" || len(fallback.read) != 2 {
 			t.Fatalf("%s did not fall back to ordinary stats: %+v", reason, fallback)
 		}
+	}
+	p.cache.SetLocalOnlyWithTTL("spell:"+p.rootProceedKey(ctx, c), []byte{1}, time.Minute)
+	extraField.Store(true)
+	if _, ok := p.rootSpelledExtrema(ctx, c); ok || calls.Load() != 4 {
+		t.Fatal("new stored field must prevent the projected read")
+	}
+	extraField.Store(false)
+	p.maxStatsQuerySeries = 2
+	if _, ok := p.rootSpelledExtrema(ctx, c); ok {
+		t.Fatal("projection bypassed request series limit")
 	}
 }

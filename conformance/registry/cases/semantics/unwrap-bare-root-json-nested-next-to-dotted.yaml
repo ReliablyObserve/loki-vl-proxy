@@ -17,8 +17,12 @@ why: |
   only, bounded as the raw evaluator's read), names each from its line, and reads those
   values' buckets again without them; the raw evaluator names such a row from its line.
   After repeated identical hidden lines, range min and max can group candidates by
-  canonical value and original line in one stats query. Current lines decide the
-  labels. An incomplete projection falls back to the selective reads.
+  canonical value and original line in one stats query. Each refresh checks the
+  current stored fields. A complete projection bounds the number of canonical
+  series and gives the exact Loki series after naming. Both counts must fit
+  the request limit before the two sampled counts can be omitted. An unsupported
+  field, incomplete projection or excess count retains the regular probes and
+  fallback. Instant queries and partial Drilldown answers keep their probes.
   WithLeadingFilter adds the match and its complement before the parser. The kn fixture
   keeps only zone.code in the flattened fields so the compact same-line read cannot
   answer instead. The nested east value lowers the east minimum from 11 to 3. Assigning

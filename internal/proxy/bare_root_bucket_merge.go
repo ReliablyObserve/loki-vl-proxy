@@ -158,6 +158,14 @@ func (p *Proxy) serveBareRootBucketMergeRace(w http.ResponseWriter, r *http.Requ
 	var over <-chan bool
 	fieldCtx := ctx
 	buckets := readGridBuckets(c.startT, endT, c.window, c.bucket)
+	// A complete projection proves the exact series count. A failed
+	// projection leaves both routing probes and the raw fallback intact.
+	if !instant && !requestKeepsPartialSeries(ctx) && (c.manualFunc == "min" || c.manualFunc == "max") {
+		if series, ok := p.rootSpelledExtrema(ctx, c); ok {
+			noteRootBucketRead(ctx, c, buckets)
+			return p.rootWriteAnswer(w, ctx, c, series, false, true), nil
+		}
+	}
 	if overlap {
 		ahead = p.startRootStatsAhead(ctx, c, buckets, instant)
 	}
@@ -242,7 +250,7 @@ func (p *Proxy) serveBareRootBucketMergeRace(w http.ResponseWriter, r *http.Requ
 	if done {
 		return served, raw
 	}
-	return p.rootWriteAnswer(w, ctx, c, read, instant, answer.named), raw
+	return p.rootWriteAnswer(w, ctx, c, read, instant, false), raw
 }
 
 // rootLimitAhead stops both speculative reads as soon as the count sends the
@@ -336,7 +344,6 @@ func (p *Proxy) rootRawReadUseful(chunksServe bool, rows int64) bool {
 // rootStatsAnswer is a stats read of the bucket merge: the series read, or the verdict (with the series-limit error
 // of rootChunkedLimit) that ends it.
 type rootStatsAnswer struct {
-	named    bool
 	read     map[string]manualSeriesSamples
 	verdict  string
 	limitErr error
@@ -346,12 +353,6 @@ type rootStatsAnswer struct {
 // one read otherwise. It writes and counts nothing (rootFinishRead does), so it may run ahead of the probes.
 func (p *Proxy) rootStatsRead(ctx context.Context, c rootChunkRead, buckets int64, instant bool) rootStatsAnswer {
 	stage := time.Now()
-	if !instant && (c.manualFunc == "min" || c.manualFunc == "max") {
-		if read, ok := p.rootSpelledExtrema(ctx, c); ok {
-			p.rootStage("stats_read", "ok", stage)
-			return rootStatsAnswer{read: read, named: true}
-		}
-	}
 	if parts := p.rootReadPartsFor(); rootSplitsRead(buckets, c.rows) && !instant && parts >= 2 {
 		// A long window is read in time parts side by side (rootPartsRead).
 		read, verdict, limitErr := p.rootPartsRead(ctx, c, parts)
@@ -370,12 +371,16 @@ func (p *Proxy) rootStatsRead(ctx context.Context, c rootChunkRead, buckets int6
 	return rootStatsAnswer{read: read}
 }
 
-// rootFinishRead takes the stats read the probes let through: done is true when the request ended here, served is
-// then the caller's answer (the series-limit error written, or false with the verdict counted for the raw evaluator).
-func (p *Proxy) rootFinishRead(w http.ResponseWriter, ctx context.Context, c rootChunkRead, buckets int64, res rootStatsAnswer) (read map[string]manualSeriesSamples, done, served bool) {
+func noteRootBucketRead(ctx context.Context, c rootChunkRead, buckets int64) {
 	noteReadGrid(ctx, "root-buckets", c.step, c.window, c.bucket, buckets)
 	markQueryStepsRoute(ctx, "root-buckets")
 	noteReadRoute(ctx, "root-buckets")
+}
+
+// rootFinishRead takes the stats read the probes let through: done is true when the request ended here, served is
+// then the caller's answer (the series-limit error written, or false with the verdict counted for the raw evaluator).
+func (p *Proxy) rootFinishRead(w http.ResponseWriter, ctx context.Context, c rootChunkRead, buckets int64, res rootStatsAnswer) (read map[string]manualSeriesSamples, done, served bool) {
+	noteRootBucketRead(ctx, c, buckets)
 	switch res.verdict {
 	case "":
 		return res.read, false, false
