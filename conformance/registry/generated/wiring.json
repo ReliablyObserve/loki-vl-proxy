@@ -1824,6 +1824,9 @@
       "internal/proxy/backend_response_guard_review_test.go",
       "internal/proxy/backend_response_guard_test.go"
     ],
+    "semantics/backend-fixed-memory-refusal": [
+      "internal/proxy/backend_retry_test.go"
+    ],
     "semantics/backend-timeout-argument": [
       "internal/proxy/backend_heavy_test.go"
     ],
@@ -4260,7 +4263,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 912,
+  "registry_items": 913,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -4910,6 +4913,7 @@
       "semantics/window-read-repeated-once"
     ],
     "internal/proxy/backend_retry_test.go": [
+      "semantics/backend-fixed-memory-refusal",
       "semantics/transient-backend-failure-is-retried"
     ],
     "internal/proxy/backend_stale_cancel_test.go": [
@@ -9788,5 +9792,5 @@
     "versions/capabilities-floor-vs-matrix",
     "versions/rejected-stats-query-wording-vl-1.47"
   ],
-  "wired_items": 630
+  "wired_items": 631
 }
