@@ -310,6 +310,11 @@
       "cmd/proxy/drilldown_gate_defaults_test.go",
       "internal/proxy/drilldown_budget_gates_test.go"
     ],
+    "drilldown/patterns-counts-tier-step-buckets": [
+      "internal/proxy/patterns_multitenant_version_test.go",
+      "internal/proxy/patterns_sample_end_test.go",
+      "test/e2e-compat/patterns_counts_test.go"
+    ],
     "drilldown/patterns-full-range-counts": [
       "internal/proxy/patterns_counts_test.go",
       "internal/proxy/patterns_exact_test.go",
@@ -745,8 +750,11 @@
       "internal/proxy/patterns_history_rows_test.go",
       "internal/proxy/patterns_history_vl_test.go",
       "internal/proxy/patterns_mine_parallel_test.go",
+      "internal/proxy/patterns_multitenant_version_test.go",
       "internal/proxy/patterns_non_selector_test.go",
       "internal/proxy/patterns_owner_test.go",
+      "internal/proxy/patterns_owner_wait_test.go",
+      "internal/proxy/patterns_retention_cancel_test.go",
       "internal/proxy/patterns_row_fields_test.go",
       "internal/proxy/patterns_rows_memory_test.go",
       "internal/proxy/patterns_sample_end_test.go",
@@ -1384,6 +1392,9 @@
       "internal/proxy/patterns_history_rows_test.go",
       "internal/proxy/patterns_mine_parallel_test.go",
       "internal/proxy/patterns_owner_test.go",
+      "internal/proxy/patterns_owner_wait_test.go",
+      "internal/proxy/patterns_retention_cancel_test.go",
+      "internal/proxy/patterns_sample_end_test.go",
       "internal/proxy/patterns_state_test.go",
       "test/e2e-fleet/peer_cache_proof_test.go"
     ],
@@ -1422,6 +1433,12 @@
     ],
     "peer-cache-stats-extent": [
       "test/e2e-fleet/peer_cache_proof_test.go"
+    ],
+    "performance/patterns-owner-wait": [
+      "internal/proxy/patterns_owner_wait_test.go",
+      "internal/proxy/patterns_retention_cancel_test.go",
+      "internal/proxy/patterns_sample_end_test.go",
+      "test/e2e-compat/patterns_counts_test.go"
     ],
     "pipe-coalesce": [
       "internal/capability/probes_oracle_test.go"
@@ -4273,7 +4290,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 917,
+  "registry_items": 918,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -6542,6 +6559,10 @@
       "patterns-loki-mining",
       "peer-cache-patterns"
     ],
+    "internal/proxy/patterns_multitenant_version_test.go": [
+      "drilldown/patterns-counts-tier-step-buckets",
+      "loki_api_v1_patterns"
+    ],
     "internal/proxy/patterns_non_selector_test.go": [
       "drilldown/patterns-non-selector-query",
       "loki_api_v1_patterns"
@@ -6551,8 +6572,18 @@
       "patterns-loki-mining",
       "peer-cache-patterns"
     ],
+    "internal/proxy/patterns_owner_wait_test.go": [
+      "loki_api_v1_patterns",
+      "peer-cache-patterns",
+      "performance/patterns-owner-wait"
+    ],
     "internal/proxy/patterns_persistence_test.go": [
       "peer-cache-replication"
+    ],
+    "internal/proxy/patterns_retention_cancel_test.go": [
+      "loki_api_v1_patterns",
+      "peer-cache-patterns",
+      "performance/patterns-owner-wait"
     ],
     "internal/proxy/patterns_row_fields_test.go": [
       "drilldown/patterns-rows-fields",
@@ -6564,10 +6595,13 @@
       "vl-shared-query-memory-budget"
     ],
     "internal/proxy/patterns_sample_end_test.go": [
+      "drilldown/patterns-counts-tier-step-buckets",
       "drilldown/patterns-full-range-counts",
       "drilldown/patterns-range-end-inside-sample",
       "loki_api_v1_patterns",
-      "patterns-loki-mining"
+      "patterns-loki-mining",
+      "peer-cache-patterns",
+      "performance/patterns-owner-wait"
     ],
     "internal/proxy/patterns_scope_test.go": [
       "loki_api_v1_patterns",
@@ -9150,9 +9184,11 @@
       "semantics/pattern-line-filter-anchoring"
     ],
     "test/e2e-compat/patterns_counts_test.go": [
+      "drilldown/patterns-counts-tier-step-buckets",
       "drilldown/patterns-full-range-counts",
       "drilldown/patterns-one-series-per-level",
-      "loki_api_v1_patterns"
+      "loki_api_v1_patterns",
+      "performance/patterns-owner-wait"
     ],
     "test/e2e-compat/patterns_loki_oracle_test.go": [
       "drilldown/patterns-mined-differently",
@@ -9642,7 +9678,7 @@
       "semantics/record-shapes-match-loki"
     ]
   },
-  "tests_with_markers": 1180,
+  "tests_with_markers": 1183,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
@@ -9659,7 +9695,6 @@
     "drilldown/detected-labels-lists-stored-field",
     "drilldown/fields-overview-heavy-fanout",
     "drilldown/pattern-response-set-residual",
-    "drilldown/patterns-counts-tier-step-buckets",
     "drilldown/plugin-legend-sync-race",
     "drilldown/volume-detected-level-not-normalised",
     "error-coalescing-and-error-cache",
@@ -9815,5 +9850,5 @@
     "versions/capabilities-floor-vs-matrix",
     "versions/rejected-stats-query-wording-vl-1.47"
   ],
-  "wired_items": 633
+  "wired_items": 635
 }
