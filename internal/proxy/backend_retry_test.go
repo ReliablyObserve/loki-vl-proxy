@@ -985,29 +985,35 @@ func TestBackendRetry_MemoryLimitClientAnswer(t *testing.T) {
 		req.URL.Query().Get("query") != `sum by (service_name) (count_over_time({service_name!=""}[5s]))` {
 		t.Fatal("unexpected Loki gateway recording")
 	}
-	for _, retry := range []bool{false, true} {
-		cfg := Config{}
-		if retry {
-			cfg = retryConfig()
-		}
-		p, fb := retryTestProxy(t, cfg)
-		var logs lockedLogBuffer
-		p.log = slog.New(slog.NewTextHandler(&logs, nil))
-		fb.path = "/select/logsql/stats_query_range"
-		fb.step = func(_ int, r *http.Request) (*http.Response, error) {
-			return statusAnswer(r, loki.Status, loki.Body), nil
-		}
-		mux := http.NewServeMux()
-		p.RegisterRoutes(mux)
-		w := httptest.NewRecorder()
-		mux.ServeHTTP(w, httptest.NewRequest(http.MethodGet, loki.Request, nil))
-		t.Logf("retries=%t status=%d calls=%d body=%q", retry, w.Code, fb.count(), w.Body.String())
-		if w.Code != loki.Status || fb.count() != 1 || w.Body.String() != want ||
-			w.Header().Get("Content-Type") != loki.ContentType {
-			t.Fatalf("retries=%t status=%d calls=%d content-type=%q body=%q", retry, w.Code, fb.count(), w.Header().Get("Content-Type"), w.Body.String())
-		}
-		if out := logs.String(); !strings.Contains(out, "code=502") || !strings.Contains(out, "kind=backend_failed msg_id=backend-memory-limit") {
-			t.Fatalf("missing typed request error: %s", out)
+	for _, ownStatus := range []int{0, http.StatusInternalServerError} {
+		for _, retry := range []bool{false, true} {
+			cfg := Config{}
+			if retry {
+				cfg = retryConfig()
+			}
+			cfg.ExecutionLimits.OwnLimitStatus = ownStatus
+			p, fb := retryTestProxy(t, cfg)
+			var logs lockedLogBuffer
+			p.log = slog.New(slog.NewTextHandler(&logs, nil))
+			fb.path = "/select/logsql/stats_query_range"
+			fb.step = func(_ int, r *http.Request) (*http.Response, error) {
+				return statusAnswer(r, loki.Status, loki.Body), nil
+			}
+			mux := http.NewServeMux()
+			p.RegisterRoutes(mux)
+			w := httptest.NewRecorder()
+			mux.ServeHTTP(w, httptest.NewRequest(http.MethodGet, loki.Request, nil))
+			t.Logf("own-limit-status=%d retries=%t status=%d calls=%d body=%q", ownStatus, retry, w.Code, fb.count(), w.Body.String())
+			if values := w.Header().Values(OwnLimitHeader); len(values) != 0 {
+				t.Fatalf("backend refusal marked as a proxy limit: %q", values)
+			}
+			if w.Code != loki.Status || fb.count() != 1 || w.Body.String() != want ||
+				w.Header().Get("Content-Type") != loki.ContentType {
+				t.Fatalf("retries=%t status=%d calls=%d content-type=%q body=%q", retry, w.Code, fb.count(), w.Header().Get("Content-Type"), w.Body.String())
+			}
+			if out := logs.String(); !strings.Contains(out, "code=502") || !strings.Contains(out, "kind=backend_failed msg_id=backend-memory-limit") {
+				t.Fatalf("missing typed request error: %s", out)
+			}
 		}
 	}
 }
