@@ -633,6 +633,16 @@ var Limits = []Limit{
 		Sizing:     "30s covers a VictoriaLogs restart (seconds to tens of seconds until it answers again) and the switch of one replica behind a service during a rolling upgrade, which is what a tail has to ride out; Grafana's live view does not reconnect by itself, so a tail closed by a short restart stays blank until the user reopens it. Each waiting tail makes at most one VictoriaLogs call per 2.5 s once its wait reaches the 5 s cap (a poll or a reopen, 24 per minute at most), so tens of proxies with hundreds of tails each add a bounded load to a backend that is coming back, spread by the jitter, and a tail holds one goroutine and a few KiB while it waits (no rows are buffered). Raise it (2-5m) for a backend that restarts slowly or fails over; lower it, or set 0, where a client should learn of an outage at once or a front proxy already retries.",
 	},
 	{
+		Flag:       "stats-memory-max-parts",
+		Unit:       "bucket ranges per stats read",
+		Bounds:     "after a fixed pipe memory refusal via HTTP 502, split independent stats buckets at most this many ways. Sequential reads retain the original step and heavy-query admission. 0 disables splitting",
+		Error:      "the last backend error if a part fails. No partial result is returned",
+		Metric:     "loki_vl_proxy_stats_memory_split_total{parts,outcome}",
+		Alert:      "none",
+		LokiParity: "Loki has no VictoriaLogs pipe budget. A successful split preserves the original evaluation grid",
+		Sizing:     "start with 2 for one bisection. A limit of N permits at most 2N-2 additional reads before transport retries",
+	},
+	{
 		Flag:       "backend-retry-attempts",
 		Unit:       "retries per call",
 		Bounds:     "how many times one VictoriaLogs read (a query, a listing, a stats call; never the delete call or a live tail) is sent again after a failure a retry can fix: a connection refused, reset or closed before any answer, and a 429, 502, 503 or 504 answer (VictoriaLogs' queue-timeout and delayed-shutdown 503s, or a proxy in front of it). A 502 reporting a fixed pipe memory limit is not retried. The wait doubles from 200 ms to 2 s with jitter and is at least the Retry-After a proxy in front sent (VictoriaLogs sends none). Nothing is retried after a timeout, a client cancel, once an answer body was read, while the circuit breaker is not closed, when the request deadline would pass during the wait, or for a 4xx other than 429 or a 500 (VictoriaLogs rejected or failed the query itself)",
