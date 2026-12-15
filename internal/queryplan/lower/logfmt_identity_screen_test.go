@@ -146,7 +146,7 @@ func foldWalk(ranges []rune) int {
 		for r := lo; r <= hi; r++ {
 			n++
 			for f := unicode.SimpleFold(r); f != r; f = unicode.SimpleFold(f) {
-				if !(lo <= f && f <= hi) && !in(f) {
+				if (f < lo || f > hi) && !in(f) {
 					return n
 				}
 			}
