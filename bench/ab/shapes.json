@@ -59,6 +59,7 @@
      "query": "min_over_time({job=\"kn\"} | json | unwrap duration_ms [5m])",
      "covers": [
       "semantics/unwrap-bare-root-json-nested-next-to-dotted",
+      "quality/query-range-settled-steps",
       "loki_api_v1_query_range"
      ]
     },
