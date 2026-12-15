@@ -1,8 +1,11 @@
 package proxy
 
 import (
+	"context"
 	"net/http"
 	"strconv"
+	"strings"
+	"sync"
 )
 
 // With -debug-vl-calls-header every Loki read response says what it cost
@@ -28,6 +31,9 @@ import (
 //
 // Loki sends neither header, so it is off by default.
 const (
+	vlRouteHeader        = "X-Loki-VL-Route"
+	vlPlanHeader         = "X-Loki-VL-Query-Plan-Lowering"
+	vlStepsHeader        = "X-Loki-VL-Query-Steps"
 	vlBackendCallsHeader = "X-Loki-VL-Backend-Calls"
 	vlCacheResultHeader  = "X-Loki-VL-Cache-Result"
 )
@@ -66,4 +72,72 @@ func (rt *requestTelemetry) setVLCallsHeaders(h http.Header) {
 	if result != "" {
 		h.Set(vlCacheResultHeader, result)
 	}
+}
+
+// stepDebug describes the outer lookup at header time. Child operands and
+// concurrent gap evaluations must never replace the outer decision.
+type stepDebugKey struct{}
+type stepDebug struct {
+	mu            sync.Mutex
+	events, route string
+	run           *queryStepsRun
+}
+
+func (p *Proxy) debugSteps(ctx context.Context, events, route string, run *queryStepsRun) {
+	if !p.debugVLCallsHeader {
+		return
+	}
+	d, _ := ctx.Value(stepDebugKey{}).(*stepDebug)
+	if d == nil {
+		return
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.events == "" {
+		d.events, d.route, d.run = events, route, run
+	}
+}
+
+func (d *stepDebug) headers(h http.Header, lowering bool) {
+	mode := "off"
+	if lowering {
+		mode = "on"
+	}
+	h.Set(vlPlanHeader, mode)
+	h.Del(vlRouteHeader)
+	h.Del(vlStepsHeader)
+	d.mu.Lock()
+	events, route, run := d.events, d.route, d.run
+	d.mu.Unlock()
+	if run != nil {
+		run.mu.Lock()
+		route = run.route
+		if !run.perStep || route == "" || route == "mixed" {
+			events += ",admission=evaluator"
+		}
+		run.mu.Unlock()
+	}
+	if events != "" {
+		h.Set(vlStepsHeader, events)
+	}
+	// Routes may come from a peer fragment. Never echo arbitrary text.
+	if validStepRoute(route) {
+		h.Set(vlRouteHeader, route)
+	}
+}
+
+func validStepRoute(route string) bool {
+	switch route {
+	case "ordered-json-raw", mixedRawStepsRoute, "ordered-json-split", "unpack-split",
+		"root-buckets", "root-chunks", "quantile", "raw", "coalesced", "sliding-stats", "mixed",
+		"template-pipeline", "template-pipeline-label-replace", "template-pipeline-binary", "aggregated-label-replace":
+		return true
+	}
+	for _, prefix := range []string{"buckets-", "counter-one-sample-"} {
+		if suffix, ok := strings.CutPrefix(route, prefix); ok {
+			_, err := strconv.ParseUint(suffix, 10, 8)
+			return err == nil && len(suffix) <= 3
+		}
+	}
+	return false
 }

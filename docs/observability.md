@@ -1235,6 +1235,11 @@ The capability layer (see [capability gates](reference/capability-gates.md)) exp
 | `loki_vl_proxy_backend_feature_probe_total` | counter | `gate`, `verdict` | probe results (`on`, `off`, `inconclusive`); an inconclusive answer keeps the previous verdict |
 | `loki_vl_proxy_client_profile_requests_total` | counter | `surface`, `grafana_version`, `datasource_version`, `drilldown_version` | requests by client profile (`unknown` when a request carries no version) |
 
+With `-debug-vl-calls-header`, `X-Loki-VL-Query-Plan-Lowering` reports the configured mode (`on` or `off`). It does not certify that a plan served the request.
+`X-Loki-VL-Query-Steps` reports the step lookup at header time, such as `cache=partial`, `cache=miss,admission=evaluator` or `eligibility=shape` when the shape was skipped.
+`X-Loki-VL-Route` identifies the observed step evaluator, including the producer of a reused fragment.
+Missing headers mean no observation. A miss does not establish a successful store. Later streaming failures and asynchronous stores are outside this snapshot.
+
 With `-debug-vl-calls-header` every Loki read response also carries `X-Loki-VL-Capabilities` (the epoch, the digest and the gates that are on).
 
 ### Tenant and Client Metrics

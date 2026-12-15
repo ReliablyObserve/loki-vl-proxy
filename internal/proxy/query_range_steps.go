@@ -178,6 +178,9 @@ func (g queryStepsGrid) at(k int64) int64 { return g.phase + k*g.step }
 // can be kept, or false.
 func (p *Proxy) queryStepsFor(r *http.Request, logqlQuery string) (queryStepsGrid, string, bool) {
 	skip := func(reason string) (queryStepsGrid, string, bool) {
+		if p.debugVLCallsHeader {
+			p.debugSteps(r.Context(), "eligibility="+reason, "", nil)
+		}
 		p.observeInternalOperation(r.Context(), "query_steps_eligibility", reason, 0)
 		return queryStepsGrid{}, "", false
 	}
@@ -333,13 +336,20 @@ func (p *Proxy) serveQueryRangeSteps(w http.ResponseWriter, r *http.Request, log
 	if len(gaps) > statsExtentMaxGaps {
 		gaps = [][2]int64{{gaps[0][0], gaps[len(gaps)-1][1]}}
 	}
-	whole := func(outcome string) (bool, http.ResponseWriter, *http.Request, func()) {
+	whole := func(outcome, reason string) (bool, http.ResponseWriter, *http.Request, func()) {
 		w, r, after := p.queryStepsWhole(w, r, outcome, began, grid, req, lastStored, chunks)
+		if p.debugVLCallsHeader {
+			events := "cache=" + outcome
+			if reason != "" {
+				events += ",fallback=" + reason
+			}
+			p.debugSteps(r.Context(), events, "", queryStepsRunFor(r))
+		}
 		return false, w, r, after
 	}
 	if len(gaps) == 1 && gaps[0] == [2]int64{grid.first, grid.last} {
 		p.logQueryStepsDecision(r.Context(), "miss", grid, gaps, 0)
-		return whole("miss")
+		return whole("miss", "")
 	}
 	fragments, failed, complete := p.evaluateQueryStepsGaps(r, grid, gaps, w.Header())
 	if failed != nil {
@@ -347,6 +357,7 @@ func (p *Proxy) serveQueryRangeSteps(w http.ResponseWriter, r *http.Request, log
 		for k, v := range failed.header {
 			w.Header()[k] = v
 		}
+		p.debugSteps(r.Context(), "cache=error", "", nil)
 		w.WriteHeader(failed.code)
 		_, _ = w.Write(failed.body)
 		p.recordQueryStepsRequest(r, logqlQuery, failed.code, began, "error")
@@ -354,7 +365,7 @@ func (p *Proxy) serveQueryRangeSteps(w http.ResponseWriter, r *http.Request, log
 	}
 	if !complete {
 		p.logQueryStepsDecision(r.Context(), "gap_not_mergeable", grid, gaps, 0)
-		return whole("fallback")
+		return whole("fallback", "gap_not_mergeable")
 	}
 	pieces := make([]*statsExtentFragment, 0, len(chunks)+len(fragments))
 	for _, c := range chunks {
@@ -366,7 +377,14 @@ func (p *Proxy) serveQueryRangeSteps(w http.ResponseWriter, r *http.Request, log
 	body, ok := p.renderQuerySteps(r.Context(), key, pieces, fragments)
 	if !ok {
 		p.logQueryStepsDecision(r.Context(), "merge_rejected", grid, gaps, 0)
-		return whole("fallback")
+		return whole("fallback", "merge_rejected")
+	}
+	outcome := "partial"
+	if len(fragments) == 0 {
+		outcome = "hit"
+	}
+	if p.debugVLCallsHeader {
+		p.debugSteps(r.Context(), "cache="+outcome, pieces[0].names[2], nil)
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -377,10 +395,7 @@ func (p *Proxy) serveQueryRangeSteps(w http.ResponseWriter, r *http.Request, log
 		p.setLocalReadCacheWithTTL(responseKey, append([]byte(nil), body...), 5*time.Minute)
 	}
 	p.storeOffRequestPath(func() { p.storeQuerySteps(req, key, lastStored, chunks, fragments) })
-	outcome := "partial"
-	if len(fragments) == 0 {
-		outcome = "hit"
-	}
+
 	p.logQueryStepsDecision(r.Context(), outcome, grid, gaps, len(body))
 	p.recordQueryStepsRequest(r, logqlQuery, http.StatusOK, began, outcome)
 	return true, w, r, nil

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- With `-debug-vl-calls-header`, read responses report the query plan lowering setting and, when observed, the range step cache decision and evaluator route.
+
 ## [2.474.0] - 2026-12-15
 
 ### Changed
