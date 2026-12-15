@@ -307,6 +307,7 @@ Last run: 2026-12-05T14:28:37Z on `80dba6e0`, window [1796474820, 1796478420].
 | `quality/unwrap-query-range-extent-cache` — an unwrap metric moved by a refresh or a re-run of a step or more reads only the VictoriaLogs buckets not read before, with the same answ... | #886 | 0 | 0 |
 | `semantics/absent-over-time-semantics` — absent_over_time is the series valued 1 at the steps without data and nothing at the steps with data, after a parser too (fixed) | #737 | 0 | 0 |
 | `semantics/aggregation-over-binary-dropped` — A vector aggregation over a binary expression aggregates the whole binary, like Loki (fixed) | #741 | 0 | 0 |
+| `semantics/backend-fixed-memory-answer` — A fixed pipe refusal retains the gateway status without exposing the translated query | #2242 | 0 | 0 |
 | `semantics/backend-fixed-memory-refusal` — A 502 for a fixed VictoriaLogs memory limit does not repeat the scan | #2241 | 0 | 0 |
 | `semantics/binary-operand-literals-reprint` — Binary metric queries keep compound duration and exponent literals in their operands | #1177 | 0 | 0 |
 | `semantics/count-over-stdvar-answers-variance` — count by labels over stdvar_over_time answers a variance where Loki answers the number of series (fixed) | #1609 | 0 | 0 |

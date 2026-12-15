@@ -476,6 +476,9 @@
     "semantics/avg-over-time-loki-mean | gap:open",
     "semantics/avg-over-time-loki-mean | query",
     "semantics/backend-aborted-response | compare:exact",
+    "semantics/backend-fixed-memory-answer | compare:observed",
+    "semantics/backend-fixed-memory-answer | gap:fixed",
+    "semantics/backend-fixed-memory-answer | query",
     "semantics/backend-fixed-memory-refusal | compare:observed",
     "semantics/backend-fixed-memory-refusal | gap:fixed",
     "semantics/backend-fixed-memory-refusal | query",
@@ -2150,7 +2153,9 @@
     "internal/proxy/backend_response_guard_test.go | semantics/backend-aborted-response",
     "internal/proxy/backend_retry_fault_test.go | semantics/transient-backend-failure-is-retried",
     "internal/proxy/backend_retry_fault_test.go | semantics/window-read-repeated-once",
+    "internal/proxy/backend_retry_test.go | semantics/backend-fixed-memory-answer",
     "internal/proxy/backend_retry_test.go | semantics/backend-fixed-memory-refusal",
+    "internal/proxy/backend_retry_test.go | semantics/error-layer-backend-text",
     "internal/proxy/backend_retry_test.go | semantics/transient-backend-failure-is-retried",
     "internal/proxy/backend_stale_cancel_test.go | backend-deadlines-and-cancellation",
     "internal/proxy/backend_stale_cancel_test.go | semantics/json-metric-detected-level-derivation",
@@ -4840,7 +4845,7 @@
   ],
   "counts": {
     "case_consumers": {
-      "any": 64,
+      "any": 65,
       "api": 133,
       "drilldown": 82,
       "explore": 345,
@@ -4870,7 +4875,7 @@
     "shape_covers_distinct": 156,
     "shapes_path_only": 10,
     "unwired_items": 169,
-    "wired_items": 631
+    "wired_items": 632
   },
   "gates": [
     "A/B shape selection",
