@@ -130,6 +130,30 @@ class DifferTest(unittest.TestCase):
             self.assertTrue(differ.diff("query_range", 200, base, 200, proxy, query=query), name)
         self.assertTrue(differ.is_ranked_query(" BottomK(1, x)") and not differ.is_ranked_query("sum(topk(1, x))"))
 
+    def test_a_ranking_under_label_replace_compares_its_ranked_values(self):
+        # label_replace keeps the values and the number of the series it relabels: a tie at the k-th place that Loki
+        # and the proxy break differently is the same answer, as for the ranking alone.
+        query = ('label_replace(topk(3, sum by (service_name) (rate({env="production"}[5m]))), '
+                 '"svc_short", "$1", "service_name", "(.*)-.*")')
+        def vector(*rows):
+            return {"status": "success", "data": {"resultType": "vector",
+                                                  "result": [{"metric": m, "value": [60, v]} for m, v in rows]}}
+        common = (({"service_name": "alpha-api", "svc_short": "alpha"}, "9.5"),
+                  ({"service_name": "beta-api", "svc_short": "beta"}, "8.2"))
+        loki = vector(*common, ({"service_name": "delta-api", "svc_short": "delta"}, "6.4"))
+        proxy = vector(*common, ({"service_name": "gamma-api", "svc_short": "gamma"}, "6.4"))
+        self.assertEqual(differ.diff("query", 200, loki, 200, proxy, query=query), [])
+        self.assertEqual(differ.diff("query", 200, loki, 200, proxy, query="label_replace( label_replace(" + query[14:]
+                                     + ', "b", "$1", "service_name", "(.*)")'), [])
+        # A wrong value at the cut is still a difference, and so is the same answer of an expression that ranks nothing.
+        wrong = vector(*common, ({"service_name": "gamma-api", "svc_short": "gamma"}, "6.1"))
+        self.assertTrue(differ.diff("query", 200, loki, 200, wrong, query=query))
+        self.assertTrue(differ.diff("query", 200, loki, 200, proxy,
+                                    query='label_replace(sum(topk(3, x)), "a", "$1", "b", "(.*)")'))
+        self.assertTrue(differ.is_ranked_query(' Label_Replace ( bottomk(1, x), "a", "$1", "b", "(.*)")'))
+        self.assertFalse(differ.is_ranked_query('label_replace_x(topk(1, x))'))
+        self.assertFalse(differ.is_ranked_query('label_replace topk(1, x)'))
+
     def test_a_shape_documents_the_value_difference_it_names_and_no_other(self):
         loki = matrix(({"s": "a"}, [[1, "3.12"]]))
         proxy = matrix(({"s": "a"}, [[1, "0.15"]]))
