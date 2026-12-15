@@ -877,6 +877,21 @@ def post_strict(url: str, payload: dict):
         raise
 
 
+def alike_keys_batch(ts_ns: int) -> list:
+    """The two parser jobs for the unwrap-alike-keys A/B set, separate from the production selector."""
+    rows = ({"zone.code": "east"}, {"zone_code": "east"},
+            {"zone.code": "east", "zone_code": "west"}, {"zone_code": "west", "zone.code": "east"})
+    streams = []
+    for job in ("ka", "kf"):
+        values = []
+        for i, labels in enumerate(rows):
+            fields = dict(labels, duration_ms=(ts_ns // 1_000_000_000 + i * i) % 97)
+            line = json.dumps(fields) if job == "ka" else " ".join(f"{k}={v}" for k, v in fields.items())
+            values.append([str(ts_ns + i * 1_000_000), line])
+        streams.append({"stream": {"job": job, "service_name": "api"}, "values": values})
+    return streams
+
+
 def backfill(seconds: int, interval: int):
     """Write `seconds` of history ending now, oldest first, to both backends.
 
@@ -892,6 +907,7 @@ def backfill(seconds: int, interval: int):
     flush_streams = int(os.getenv("LOG_BACKFILL_FLUSH_STREAMS", "0"))
     if flush_streams < 0:
         raise ValueError("LOG_BACKFILL_FLUSH_STREAMS must be nonnegative")
+    alike_keys = os.getenv("LOG_BACKFILL_ALIKE_KEYS") == "1"
     since_flush, checkpoints = 0, 0
     if BACKFILL_SEED:
         random.seed(BACKFILL_SEED)
@@ -907,6 +923,8 @@ def backfill(seconds: int, interval: int):
         # rate every window of the same length would hold the same count, and
         # a correct answer could not be told from a cached one.
         pending.extend(services_batch(random.randint(max(1, BATCH_SIZE * 2 // 3), BATCH_SIZE * 4 // 3)))
+        if alike_keys:
+            pending.extend(alike_keys_batch(_virtual_ns))
         t += interval
         if len(pending) >= 400 or t >= end:
             payload = {"streams": pending}

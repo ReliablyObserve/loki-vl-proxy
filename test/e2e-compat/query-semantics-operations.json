@@ -107,6 +107,8 @@
         "unwrap_single_invalid_line_reserved_range_equal_step",
         "unwrap_single_invalid_line_reserved_range_longer_step",
         "sum_over_time_unwrap",
+        "unwrap_alike_keys_json",
+        "unwrap_alike_keys_logfmt",
         "avg_over_time_unwrap",
         "max_over_time_unwrap",
         "min_over_time_unwrap",

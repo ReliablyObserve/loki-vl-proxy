@@ -46,6 +46,32 @@
   ]
  },
  "sets": {
+  "unwrap-alike-keys": {
+   "description": "Bare root averages over both spellings of zone_code in either order. The A/B stack seeds jobs ka and kf for this set.",
+   "ranges": [
+    "1h",
+    "6h",
+    "24h"
+   ],
+   "shapes": [
+    {
+     "name": "unwrap_alike_keys_json",
+     "query": "avg_over_time({job=\"ka\"} | json | unwrap duration_ms [5m])",
+     "covers": [
+      "semantics/unwrap-bare-root-alike-keys-merge",
+      "loki_api_v1_query_range"
+     ]
+    },
+    {
+     "name": "unwrap_alike_keys_logfmt",
+     "query": "avg_over_time({job=\"kf\"} | logfmt | unwrap duration_ms [5m])",
+     "covers": [
+      "semantics/unwrap-bare-root-alike-keys-merge",
+      "loki_api_v1_query_range"
+     ]
+    }
+   ]
+  },
   "regexp-exact": {
    "description": "Affected regexp line filters over the public api-gateway production generator: literal boundaries, negation, a common-prefix or, dot repetition and explicit dot-all. The six populated-history ranges measure real-volume cold, repeat and refresh cost; the separate 15m matrix scenes provide newline witnesses and are not long-window performance evidence. RXC1 and RXC2 preserve substring and anchored-selector controls; run with the control set.",
    "ranges": ["1h", "6h", "12h", "18h", "24h", "48h"],
