@@ -614,6 +614,7 @@
         "internal/proxy/stream_grouped_parsers.go",
         "internal/proxy/unpack_split.go",
         "internal/proxy/unwrap_samples.go",
+        "internal/proxy/unwrap_sum_json.go",
         "internal/proxy/volume.go",
         "internal/translate/extracted_label.go",
         "internal/translate/parser.go",
