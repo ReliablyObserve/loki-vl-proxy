@@ -18,6 +18,7 @@ import (
 
 	fj "github.com/valyala/fastjson"
 
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/cache"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/lower"
@@ -158,18 +159,23 @@ func (p *Proxy) fetchLogfmtIdentityBuckets(ctx context.Context, plan *queryplan.
 	}
 	fetchStart := time.Unix(0, evalStart).Add(-spec.rangeWindow)
 	fetchEnd := time.Unix(0, evalEnd)
-	if !p.rootStoredFieldsHeld(ctx, statsText, fetchStart, fetchEnd, "") {
-		return nil, false, nil
-	}
-	namer := p.newRootNamer(ctx, nil, spec)
-	defer namer.close()
-	limit := p.resolvedMaxStatsQuerySeries(ctx)
-	if err := p.logfmtIdentitySeriesProbe(ctx, namer, plan, fetchStart, fetchEnd, limit); err != nil {
-		return nil, true, err
-	}
 	params := url.Values{}
 	params.Set("query", statsText)
 	setSlidingStatsRangeParams(params, fetchStart, fetchEnd, bucket)
+	// The listings and the probe read only what the stats extent cache does not hold: nothing on a window it holds
+	// whole, the new and the fresh buckets of a moved window (logfmtIdentityUncovered).
+	from, to, read := p.logfmtIdentityUncovered(ctx, params, fetchStart, fetchEnd)
+	namer := p.newRootNamer(ctx, nil, spec)
+	defer namer.close()
+	limit := p.resolvedMaxStatsQuerySeries(ctx)
+	if read {
+		if !p.rootStoredFieldsHeld(ctx, statsText, from, to, "") {
+			return nil, false, nil
+		}
+		if err := p.logfmtIdentitySeriesProbe(ctx, namer, plan, from, to, limit); err != nil {
+			return nil, true, err
+		}
+	}
 	resp, err := p.vlPost(ctx, "/select/logsql/stats_query_range", params)
 	if err != nil {
 		return nil, true, err
@@ -246,6 +252,62 @@ func (p *Proxy) fetchLogfmtIdentityBuckets(ctx context.Context, plan *queryplan.
 	}
 	series, err = capBucketSeriesForRequest(ctx, series, limit)
 	return series, true, err
+}
+
+// logfmtIdentityUncovered is the span (from, to] of the stats read's window (fetchStart, fetchEnd] that the stats extent
+// cache does not hold, which the field listings and the series probe read before the stats read; read is false when
+// the cache holds every bucket of the window, and then neither runs.
+//
+// A stored bucket of the stats read was read for a window that passed both. The read's text is the route's alone
+// (its __lvp_ fields), the route sends it only after the listings found no other stored field in the window
+// (rootStoredFieldsHeld), and the extent cache stores only buckets older than -query-range-freshness, for
+// -query-range-extent-cache-ttl, under the tenant's scope: the rows of a stored bucket are rows the listings read, and
+// the fresh buckets are always read again. The probe is a cost bound, not the limit check: the series limit is held
+// on the series of the assembled answer (seriesLimitCollecting, capBucketSeriesForRequest), stored buckets and read
+// ones alike, so a window over the limit answers Loki's error whether or not the probe ran; the uncovered buckets get
+// their own probe, so a large uncovered part still meets the limit before its stats read.
+//
+// The span runs from the first uncovered bucket to the last (the buckets between two gaps are read again by the
+// listings and the probe, never left out).
+func (p *Proxy) logfmtIdentityUncovered(ctx context.Context, params url.Values, fetchStart, fetchEnd time.Time) (from, to time.Time, read bool) {
+	from, to = fetchStart, fetchEnd
+	if p.cache == nil || p.queryRangeExtentCacheTTL <= 0 || p.cache.MaxEntrySizeBytes() <= 0 {
+		return from, to, true
+	}
+	if on, _ := ctx.Value(statsExtentRequestKey{}).(bool); !on {
+		return from, to, true
+	}
+	if fetch, _ := ctx.Value(statsExtentFetchKey{}).(bool); fetch {
+		return from, to, true
+	}
+	req, ok := p.statsExtentRequestFor(ctx, params)
+	if !ok {
+		return from, to, true
+	}
+	horizon := cache.Now().Add(-p.queryRangeFreshness).UnixNano()
+	lastStored := statsExtentFloorDiv(horizon+req.offset, req.step) - 1
+	if lastStored < req.first {
+		return from, to, true
+	}
+	chunks, _ := p.loadStatsExtentChunkTiers(ctx, req, lastStored, false)
+	covered := make([][2]int64, 0, len(chunks))
+	for _, c := range chunks {
+		if lo, hi := max(c.from, req.first), statsExtentMin(c.to, req.last); lo <= hi {
+			covered = append(covered, [2]int64{lo, hi})
+		}
+	}
+	gaps := statsExtentGaps(req.first, req.last, covered)
+	if len(gaps) == 0 {
+		return from, to, false
+	}
+	// Bucket k holds VictoriaLogs' [edge(k), edge(k+1)), Loki's (edge(k)-1ns, edge(k+1)-1ns] (setSlidingStatsRangeParams).
+	if lo := time.Unix(0, req.edge(gaps[0][0])-1); lo.After(from) {
+		from = lo
+	}
+	if hi := time.Unix(0, req.edge(gaps[len(gaps)-1][1]+1)-1); hi.Before(to) {
+		to = hi
+	}
+	return from, to, true
 }
 
 // logfmtIdentitySeriesRows is how many rows of the window the series probe reads: twice the rows the window may have
