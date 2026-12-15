@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.473.0] - 2026-12-15
+
 ### Added
 
 - Set `-stats-memory-max-parts` to 2 through 16 to recover a fixed VictoriaLogs
