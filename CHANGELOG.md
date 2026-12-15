@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Ordered JSON and `unpack` split queries now share the checks that keep
   truncated results and nested requests out of the parent window's step cache.
   The same queries remain eligible for reuse.
+- Refreshing a range query with `min_over_time` or `max_over_time` over a numeric `| json | unwrap` field can reuse settled steps when the range cache is enabled. The proxy evaluates the missing steps and checks the combined result against the request limits.
 
 ### Fixed
 
