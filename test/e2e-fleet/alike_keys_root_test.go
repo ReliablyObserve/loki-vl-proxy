@@ -15,7 +15,7 @@ import (
 
 // TestFleet_AlikeKeysRootAnswerReachesPeers: the bucket merge's answer of a range function at the root over a value
 // held under keys Loki names alike (zone.code and zone_code, and lines holding both, named by the first in line order)
-// is cached under the dynamic identity fence (@unwrap-dynamic-identity-v5:) and reaches the other replicas through the
+// is cached under the dynamic identity fence (@unwrap-dynamic-identity-v6:) and reaches the other replicas through the
 // peer tier. On a fleet of three:
 //   - replica a answers first_over_time and last_over_time of a settled window from VictoriaLogs, equal to Loki's;
 //   - b and c serve a's answers whole (the reply cache, read through the peer tier): no stage of the bucket merge runs

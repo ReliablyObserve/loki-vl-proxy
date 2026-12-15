@@ -37,6 +37,7 @@ implementation:
   - internal/middleware/coalescer.go
   - internal/proxy/drilldown_burst_coalescer.go
   - internal/proxy/backend.go
+  - internal/proxy/backend_retry.go
   - internal/proxy/backend_heavy.go
   - internal/proxy/backend_response_guard.go
   - internal/proxy/backend_budget.go
@@ -52,6 +53,8 @@ cases:
   - semantics/shared-call-ends-at-its-deadline
   - semantics/ended-read-not-sent
   - semantics/window-read-repeated-once
+  - semantics/backend-fixed-memory-refusal
+  - semantics/transient-backend-failure-is-retried
 
 decisions:
   - id: shared-calls-stop-with-their-last-waiter
@@ -143,7 +146,10 @@ decisions:
       (own context, client timeout, a front proxy's 504). Reading fewer
       windows at once stays for a deadline, 429 or 503 (an overloaded
       backend answers a smaller batch); a lost backend (502, no answer) the
-      shared retry already repeated is not read again. Each repeat is counted
+      shared retry already repeated is not read again. A 502 with a fixed
+      per-pipe memory refusal is returned immediately without spending
+      retry budget. Shared memory pressure can clear on the next attempt.
+      Each repeat is counted
       as internal_operation{operation="backend_retry_reason",outcome=<reason>}.
     over: ['removing the window retries (a VictoriaLogs 500 the window layer rode out would become a client error)', 'skipping the smaller batch for every failure the shared retry saw (a 503 under load answered 429 to the client where main answered 200)']
     why: |
@@ -151,5 +157,5 @@ decisions:
       same one) or a gateway 502 the shared retry had already repeated.
     evidence: 'go test fault harness (TestBackendRetry_WindowFaultInjection), shared retry on, four windows: 502 outage 21 -> 3 VictoriaLogs calls, 504 21 -> 3, read slower than the window timeout 4 -> 1, 502 blip 12 -> 12, one 500 8 -> 8, 503 under load 13 -> 15 (timing); client status and text equal for every mode.'
     code: [internal/proxy/backend_retry.go, internal/proxy/query_range_windowing.go]
-    tests: [TestBackendRetry_WindowFaultInjection, TestBackendRetry_ReadRepeatable, TestBackendRetry_ReasonCounted, TestErrorLayer_WindowRetryCancelDeadline]
+    tests: [TestBackendRetry_MemoryLimit, TestBackendRetry_MemoryLimitClientAnswer, TestBackendRetry_ChunkedGateway, TestBackendRetry_WindowFaultInjection, TestBackendRetry_ReadRepeatable, TestBackendRetry_ReasonCounted, TestErrorLayer_WindowRetryCancelDeadline]
     quality: 'Client answers unchanged for every injected failure; no read repeated at the same deadline; no read repeated by two layers.'

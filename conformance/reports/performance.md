@@ -71,7 +71,7 @@ The owner's rule (2026-10-28): at most 2× Loki in the worst case; close to Loki
 for most queries. Each registry item an A/B shape covers carries a `perf:` block (`max_ratio` 2.0, the
 hard bound; `target_ratio` 1.0); a locked item's rows above their bound are a regression on the daily
 run and in perf-smoke, and a row between 1× and 2× needs an `effort_exception` on an item that covers it.
-32 of 156 items are locked; 7 carry an effort exception.
+32 of 158 items are locked; 7 carry an effort exception.
 
 Rows compared: both sides answered 200 and, on cold, Loki's results cache did not answer (the
 definitions of `bench/ab/over2x.py`). Unlike the summary above, warm is counted for every run as
@@ -198,6 +198,7 @@ as slower above or in the registry table. Re-measure them before acting on them.
 | `data-probing-and-freshness` | 4 × 4 ranges | 16 same | worst 0.02s / 0.01s (24h) | 0.05s † / 0.05s | differs | locked 2026-10-27 |
 | `drilldown-service-landing` | 7 × 5 ranges | 21 same | worst 0.39s / 0.01s (24h) | 3.00s / 0.03s | same | not locked |
 | `drilldown/fields-pill-json-path-extracted-empty` | 2 × 3 ranges | 6 same | worst 0.26s / 0.01s (24h) | 0.48s / 0.01s | same | not locked |
+| `drilldown/patterns-counts-tier-step-buckets` | — | not measured | | | | not locked |
 | `drilldown/patterns-full-range-counts` | 2 × 3 ranges | 6 same | worst 0.89s / 0.05s (1h) | 0.19s / 0.18s | differs; 2 slower than Loki cold | not locked |
 | `drilldown/patterns-one-series-per-level` | 2 × 3 ranges | 6 same | worst 0.89s / 0.05s (1h) | 0.19s / 0.18s | differs; 2 slower than Loki cold | not locked |
 | `explore-logs-volume-json` | 9 × 5 ranges | 32 same | worst 3.57s / 0.01s (24h) | 2.94s / 0.09s | same | not locked |
@@ -226,6 +227,7 @@ as slower above or in the registry table. Re-measure them before acting on them.
 | `parser-json` | 25 × 6 ranges | 74 same | worst 0.80s / 0.01s (24h) | 2.80s / 0.06s | differs; 1 slower than Loki cold | not locked |
 | `parser-logfmt` | 22 × 5 ranges | 60 same | worst 2.29s / 0.43s (24h) | 4.96s / 0.43s | same; 1 slower than Loki cold | not locked |
 | `parser-unpack` | 9 × 4 ranges | 23 same | worst 0.03s / 0.00s (24h) | 0.50s / 0.01s | same | not locked |
+| `performance/patterns-owner-wait` | — | not measured | | | | not locked |
 | `profiles/dotted-name-parse-error` | 2 × 4 ranges | 8 same | worst 0.00s (**400**) / 0.00s (**400**) (1h) | 0.00s / 0.00s | same | not locked |
 | `profiles/label-filter-on-line-field` | 3 × 4 ranges | 12 same | worst 0.07s / 0.01s (24h) | 1.94s † / 0.05s | same | locked 2026-10-27 |
 | `profiles/label-filter-regexp-anchoring` | 2 × 2 ranges | 4 same | worst 0.13s / 0.00s (6h) | 0.15s / 0.01s | same | not locked |

@@ -181,7 +181,7 @@ The key index below lists the keys by source file.
 | `query_range window prefilter unavailable; using full window set` | DEBUG | `internal/proxy/query_range_windowing.go` | none: an application event |
 | `query_range windowed batch backoff` | WARN | `internal/proxy/query_range_windowing.go` | none: an application event |
 | `query_range windowed fetch failed` | WARN | `internal/proxy/query_range_windowing.go` | none: an application event |
-| `request error` | varies: INFO below 400, WARN for 4xx, ERROR for 5xx | `internal/proxy/http_utils.go`, `internal/proxy/tenant_header.go` | none: an application event |
+| `request error` (fixed pipe memory refusals from a gateway carry `code=502`, `kind=backend_failed`, `msg_id=backend-memory-limit`) | varies: INFO below 400, WARN for 4xx, ERROR for 5xx | `internal/proxy/http_utils.go`, `internal/proxy/tenant_header.go` | none: an application event |
 | `response cache hand-over flush failed` | WARN | `internal/proxy/cache_handover.go` | none: an application event |
 | `response cache hand-over flushed` | INFO | `internal/proxy/cache_handover.go` | none: an application event |
 | `response cache restore from peers started` | INFO | `internal/proxy/cache_handover.go` | none: an application event |
@@ -393,7 +393,7 @@ otherwise. A unit is in the key's name where one applies (`_ms`, `_bytes`, `_sec
 | `proxy.operation_duration_ms_by_type` | `query_translation.go` | map | none |
 | `proxy.operation_duration_types` | `query_translation.go` | scalar | none |
 | `proxy.operation_types` | `query_translation.go` | scalar | none |
-| `proxy.operations_by_type` | `query_translation.go` | map | none |
+| `proxy.operations_by_type` | `query_translation.go` | map | A timed-out pattern owner records `patterns_fallback:timeout` alongside `patterns_owner:peer_failed` when the request can still run locally. A complete answer from the owner records `patterns_owner:forwarded`. |
 | `proxy.overhead_ms` | `query_translation.go` | scalar | none |
 | `proxy.steps` | `slow_query_log.go` | list of maps | none |
 | `proxy.steps_dropped` | `slow_query_log.go` | scalar | none |

@@ -2,6 +2,7 @@ package lower
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
@@ -222,12 +223,66 @@ func dynamicUnpackPipes(parser *queryplan.Parse, label string) string {
 	if parser.Type == logql.ParserLogfmt {
 		unpack = dynamicUnpackLogfmt
 	}
+	return unpack + " " + dynamicDeleteLabel(label)
+}
+
+// dynamicDeleteLabel is the pipe of the identity that deletes every spelling of the unwrapped label under the
+// identity's prefix.
+func dynamicDeleteLabel(label string) string {
 	spellings := translate.ParsedKeyVariants(label)
 	deleted := make([]string, len(spellings))
 	for i, sp := range spellings {
 		deleted[i] = logsql.QuoteFieldName(dynamicPrefix + sp)
 	}
-	return unpack + " " + logsql.PipeDelete{Labels: deleted}.String()
+	return logsql.PipeDelete{Labels: deleted}.String()
+}
+
+// UnwrapLookupBase is base, a read's query up to its unwrap gate, without the series identity the lowering of p
+// writes ahead of that gate (Profile IdentityAhead: the window evaluator's reads). The unwrap conversion check reads
+// the rows the gate flags from base and reads each one again as stored, by its _stream_id; the identity's
+// set_stream_fields blanks _stream_id and the rename moves _stream away, so a flagged row read through it cannot be
+// read again and Loki's conversion error was lost (#2210). The identity's pipes only write fields (none filters a row),
+// so the base without them flags the same rows. Only the identity's own text is cut, as the lowering wrote it from
+// the plan: the whole identity, or, in a folded read's base (SeriesFoldBase, whose prefixed unpack the query's own
+// unpack became), the deletion of the unwrapped label and the hash after it. Any other base is returned as it is.
+func UnwrapLookupBase(p *queryplan.Plan, base string) string {
+	if p == nil || !strings.HasSuffix(base, dynamicPackHash) {
+		return base
+	}
+	out := base
+	var walk func(n queryplan.Node) bool
+	walk = func(n queryplan.Node) bool {
+		switch n := n.(type) {
+		case *queryplan.VectorAgg:
+			ra, ok := n.In.(*queryplan.RangeAgg)
+			if !ok {
+				return walk(n.In)
+			}
+			parser, ok := dynamicIdentity(n, ra)
+			if !ok || parser.Fields != nil || foldsRows(n.Op, ra.Op) {
+				return false
+			}
+			label := unwrapStage(ra.In).Label
+			if whole := " " + dynamicHashPipes(parser, label); strings.HasSuffix(base, whole) {
+				out = strings.TrimSuffix(base, whole)
+				return true
+			}
+			if tail := " " + dynamicDeleteLabel(label) + dynamicPackHash; strings.HasSuffix(base, tail) {
+				out = strings.TrimSuffix(base, tail)
+				return true
+			}
+			return false
+		case *queryplan.Rank:
+			return walk(n.In)
+		case *queryplan.LabelReplace:
+			return walk(n.In)
+		case *queryplan.BinOp:
+			return walk(n.L) || walk(n.R)
+		}
+		return false
+	}
+	walk(p.Root)
+	return out
 }
 
 // The fixed pipes of dynamicIdentityPipes: the second unpack of each parser, the canonical value and its hash, and

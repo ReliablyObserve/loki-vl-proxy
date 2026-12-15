@@ -38,6 +38,8 @@ why: |
     "counts2" key. Both had shared one key, so a history reading a window
     the counts flow cached lost or doubled the lines of a step crossing a
     window's edge; records of the earlier form are not read.
+    The whole-sample timeline now uses history2 and counts3 to exclude
+    entries that grouped lines by their own timestamps.
   Over:
   - Raising -patterns-max-counts-rows: a hard cap is not the fix, and the
     answer would still grow with the range.

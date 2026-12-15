@@ -81,8 +81,12 @@ func TestPatternCountsQueriesAreTyped(t *testing.T) {
 	if want := prefix + by + `) count() as c, min(_msg) as _msg, max(_msg) as _lvp_max, min(_time) as _lvp_first | limit 10`; groups.String() != want {
 		t.Errorf("groups query\n got %s\nwant %s", groups, want)
 	}
-	if want := prefix + `_time:14s, ` + by + `) count() as c | limit 10`; timeline.String() != want {
+	if want := prefix + `_time:10s, ` + by + `) count() as c | stats by (_time:14s, ` + by + `) sum(c) as c | limit 10`; timeline.String() != want {
 		t.Errorf("timeline query\n got %s\nwant %s", timeline, want)
+	}
+	whole := patternTimelineQuery(filter, time.Minute, 9)
+	if want := prefix + `_time:60s, ` + by + `) count() as c | limit 10`; whole.String() != want {
+		t.Errorf("whole-sample timeline query\n got %s\nwant %s", whole, want)
 	}
 }
 

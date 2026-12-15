@@ -125,6 +125,22 @@ func (e *Error) Kind() Kind { return messages[e.msg].kind }
 // Status is Loki's HTTP status for the failure.
 func (e *Error) Status() int { return messages[e.msg].status }
 
+// OwnLimit reports a limit of the proxy's own evaluation, one Loki has no
+// counterpart for: the raw-row limit, the binary-expression budgets, the
+// multi-tenant fan-out, the query size limits and the planning budget. Such a
+// failure answers Loki's limit status (400) by default; a gateway that keeps
+// Loki behind the proxy and retries a server error there can have them
+// answered as one instead (-own-limit-status), since Loki would answer the
+// query. Loki's own limits (series, query length, lookback, message size)
+// are not among them.
+func (e *Error) OwnLimit() bool {
+	switch e.msg {
+	case MsgLimitReached, MsgQueryComplexity, MsgPlanTime:
+		return true
+	}
+	return false
+}
+
 // Shape is the body shape the message is always written in, or ShapeRoute
 // when the answering route decides.
 func (e *Error) Shape() Shape { return messages[e.msg].shape }

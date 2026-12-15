@@ -611,9 +611,12 @@ func groupedRankingName(name string) string {
 // fields sorted by name, set_stream_fields, where pack_json followed the line's key order), so answers cached under v3
 // with such a series split in two are not served. first_over_time and last_over_time joined the identity under v4:
 // their keys did not carry the fence before, so their answers cached with the stream's series are not served. v5: a
+// range longer than the step reads a flagged row again without the identity written ahead of the gate
+// (lower.UnwrapLookupBase), so a line Loki fails to convert answers Loki's error there; answers cached under v4 as a
+// 200 for such data are not served. v6: a
 // line holding two keys Loki names alike (k.q and k_q) is named by the first of them in line order, where the raw
-// evaluator kept either (map order), so answers cached under v4 with the other key's value are not served.
-const dynamicUnwrapIdentityResponseVersion = "@unwrap-dynamic-identity-v5:"
+// evaluator kept either (map order), so answers cached under v5 with the other key's value are not served.
+const dynamicUnwrapIdentityResponseVersion = "@unwrap-dynamic-identity-v6:"
 
 // During a rolling change, a peer with lowering disabled can cache a
 // successful response grouped by stream instead of by parsed labels.
