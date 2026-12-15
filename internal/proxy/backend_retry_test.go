@@ -894,3 +894,136 @@ func TestBackendRetry_CompressedAnswerLoggedAndPermitReleased(t *testing.T) {
 		t.Fatalf("%d permits still held", len(p.backendBudget))
 	}
 }
+
+// conformance: semantics/backend-fixed-memory-refusal, semantics/transient-backend-failure-is-retried
+func TestBackendRetry_MemoryLimit(t *testing.T) {
+	const refusal = "cannot calculate [stats_proxy by (_time:5000000000, \"service.name\") count(*)], since it requires more than 128MB of memory"
+	for _, tc := range []struct {
+		name, body      string
+		code, calls     int
+		gzip, failFirst bool
+	}{
+		{"memory", refusal, 502, 1, false, false},
+		{"JSON error", `{"error":"cannot calculate [stats], since it requires more than 128MB of memory"}`, 502, 1, false, false},
+		{"JSON unrelated detail", `{"error":"gateway unavailable","detail":"cannot calculate [stats], since it requires more than 128MB of memory"}`, 502, 3, false, false},
+		{"shared budget with echoed fixed limit", refusal + ": " + vlSharedMemoryRefusal(20000), 502, 3, false, false},
+		{"shared budget", vlSharedMemoryRefusal(20000), 502, 3, false, false},
+		{"wrapped", "cannot execute query: " + refusal + "\n", 502, 1, false, false},
+		{"gzip", refusal, 502, 1, true, false},
+		{"after transient", refusal, 502, 2, false, true},
+		{"empty", "", 502, 3, false, false},
+		{"other gateway", "proxy requires more than 128MB of memory", 502, 3, false, false},
+		{"different error", strings.Replace(refusal, "128MB", "many", 1), 502, 3, false, false},
+		{"outside prefix", strings.Repeat("x", maxUpstreamErrorBodyBytes) + refusal, 502, 3, false, false},
+		{"other status", refusal, 503, 3, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p, fb := retryTestProxy(t, retryConfig())
+			fb.step = func(n int, req *http.Request) (*http.Response, error) {
+				if tc.failFirst && n == 1 {
+					return statusAnswer(req, 503, "busy"), nil
+				}
+				if !tc.gzip {
+					return statusAnswer(req, tc.code, tc.body), nil
+				}
+				var b bytes.Buffer
+				w := gzip.NewWriter(&b)
+				_, _ = w.Write([]byte(tc.body))
+				if err := w.Close(); err != nil {
+					return nil, err
+				}
+				return statusAnswer(req, tc.code, b.String(), "Content-Encoding", "gzip"), nil
+			}
+			resp, err := callBackend(p, context.Background(), http.MethodPost)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			body, err := io.ReadAll(resp.Body)
+			if err != nil || resp.StatusCode != tc.code || string(body) != tc.body {
+				t.Fatalf("status %d body length %d error %v", resp.StatusCode, len(body), err)
+			}
+			if fb.count() != tc.calls {
+				t.Fatalf("got %d calls, want %d", fb.count(), tc.calls)
+			}
+			want := "0"
+			if tc.calls < 3 {
+				want = "1"
+			}
+			if got := operationCount(p, "memory_limit"); got != want {
+				t.Fatalf("memory_limit=%s want %s", got, want)
+			}
+			if got := operationCount(p, backendRetryRecovered); got != "0" {
+				t.Fatalf("recovered=%s", got)
+			}
+			if got := p.backendRetry.budget.milli.Load(); got != p.backendRetry.budget.capMilli-int64(tc.calls-1)*1000 {
+				t.Fatalf("wrong retry budget remaining %d", got)
+			}
+		})
+	}
+}
+
+// conformance: semantics/backend-fixed-memory-refusal, semantics/transient-backend-failure-is-retried
+func TestBackendRetry_MemoryLimitClientAnswer(t *testing.T) {
+	var want string
+	now := time.Now()
+	for _, retry := range []bool{false, true} {
+		cfg := Config{}
+		if retry {
+			cfg = retryConfig()
+		}
+		p, fb := retryTestProxy(t, cfg)
+		fb.path = "/select/logsql/stats_query_range"
+		fb.step = func(_ int, r *http.Request) (*http.Response, error) {
+			return statusAnswer(r, 502, "cannot calculate [stats_proxy by (_time:5000000000, service.name) count(*)], since it requires more than 128MB of memory"), nil
+		}
+		mux := http.NewServeMux()
+		p.RegisterRoutes(mux)
+		q := url.Values{"query": {`sum by (service_name) (count_over_time({service_name!=""}[5s]))`}, "start": {fmt.Sprint(now.Add(-time.Hour).UnixNano())}, "end": {fmt.Sprint(now.UnixNano())}, "step": {"5"}}
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range?"+q.Encode(), nil))
+		t.Logf("retries=%t status=%d calls=%d body=%q", retry, w.Code, fb.count(), w.Body.String())
+		if w.Code != 500 || fb.count() != 1 || strings.Contains(w.Body.String(), "128MB") {
+			t.Fatalf("status %d calls %d body %.180s", w.Code, fb.count(), w.Body.String())
+		}
+		if !retry {
+			want = w.Body.String()
+		} else if w.Body.String() != want {
+			t.Fatalf("got %q want %q", w.Body.String(), want)
+		}
+	}
+}
+
+// A gateway may flush an error fragment and stall. Deciding whether to
+// retry must not wait for the next chunk or consume the caller's bytes.
+// conformance: semantics/backend-fixed-memory-refusal, semantics/transient-backend-failure-is-retried
+func TestBackendRetry_ChunkedGateway(t *testing.T) {
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if calls.Add(1) == 1 {
+			w.WriteHeader(http.StatusBadGateway)
+			_, _ = io.WriteString(w, "gateway unavailable")
+			w.(http.Flusher).Flush()
+			<-r.Context().Done()
+			return
+		}
+		_, _ = io.WriteString(w, "recovered")
+	}))
+	defer srv.Close()
+	p, _ := retryTestProxy(t, retryConfig())
+	p.log = slog.New(slog.NewTextHandler(io.Discard, nil))
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL+"/select/logsql/query", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := p.doBackendRead(req, srv.Client())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if calls.Load() != 2 || resp.StatusCode != http.StatusOK {
+		t.Fatalf("calls=%d status=%d", calls.Load(), resp.StatusCode)
+	}
+}

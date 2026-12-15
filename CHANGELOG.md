@@ -10,12 +10,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - The plan's route rule now decides the bucket merge of `avg_over_time`, `max_over_time`, `min_over_time`, `stddev_over_time`, `first_over_time` and `last_over_time` at the root over a label unwrapped after a bare `| json` or `| logfmt` (an `__error__` filter before the unwrap allowed), as the query and query_range handlers serve it on the Loki-compatible profile: the series count, the field listings, the level probe and the one stats read. Answers and requests do not change; the route rule is a model the tests hold the handlers to.
-  - The route parity test runs those queries on the Loki-compatible profile too (970 more runs, 280 of them predicted call for call, 0 mismatches); its 29,690 earlier runs are unchanged.
-  - The Loki differential of metric queries routes 49 more queries through the plan (1,120, from 1,071), and every added run answers as Loki does.
+  - The route parity test runs those queries on the Loki-compatible profile too, and the two rows of this root merge set that join the plan corpus: 30,710 runs from 29,700, 14,162 predicted call for call (from 13,764), 0 mismatches; the handlers' recorded routes and calls are unchanged.
+  - The Loki differential of metric queries routes 70 more queries through the plan in total with the next entry (1,142, from 1,072), and every added run answers as Loki does.
   - Still delegated: a request whose step is longer than the range, a long window the merge reads in time parts side by side, an instant window of 3h or more, a label filter after the unwrap other than `__error__=""` or on another label, `stdvar_over_time`, `sum_over_time`, and the operand of a binary operation, ranking or `label_replace`.
 - The route rule also decides the root bucket merge when `__error__=""` follows the unwrap (`min_over_time({app="a"} | json | unwrap n | __error__="" [5m])`): the filter drops the samples the conversion rejects, and the handlers send the same requests as without it. Answers and requests do not change.
-  - Route parity predicts 106 more runs call for call (14,152 native, 0 mismatches); the handlers' recorded routes and calls are unchanged.
-  - The Loki differential of metric queries routes 19 more queries through the plan (1,141, from 1,122), and every added run answers as Loki does. Any other filter after the unwrap stays delegated.
+  - Any other filter after the unwrap stays delegated; the counts of both entries are the ones above.
+
+## [2.471.0] - 2026-12-15
+
+### Fixed
+
+- A VictoriaLogs 502 that reports a fixed memory limit for a query pipe no longer
+  triggers another identical scan. The proxy returns the same error sooner and
+  counts the skipped retry under `backend_retry` with outcome `memory_limit`.
+  Gateway failures and the shared memory limit in VictoriaLogs 1.55 and later
+  still use the configured retries (#2235).
+
+## [2.470.0] - 2026-12-15
+
+### Fixed
+
+- Fixed missing samples when `unwrap` reads a field VictoriaLogs stores as integers, including
+  after a line filter. The proxy now checks a text copy of stored values and continues to use
+  parsed text directly. On 475 million rows, copying the field increased a plain
+  scan from 1.08 s to 1.35 s. The full validity check took 2.8 s. On VictoriaLogs 1.49, `last_over_time` can still return an
+  earlier value because of the known `row_max` issue.
 
 ## [2.469.0] - 2026-12-14
 

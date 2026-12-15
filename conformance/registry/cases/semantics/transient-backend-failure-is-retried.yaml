@@ -3,6 +3,7 @@ title: A transient VictoriaLogs failure is retried and the client gets the answe
 pending: true
 proves:
   - status-502
+  - backend-deadlines-and-cancellation
   - status-503
   - loki_api_v1_query_range
 consumer: any
@@ -22,7 +23,12 @@ why: |
   the circuit breaker is not closed, once the client cancelled, after a
   timeout, when the request deadline would pass during the wait, or for a
   400, 422, 404 or 500 (VictoriaLogs rejected or failed the query itself).
-  Nothing is repeated once an answer body is being read. After the last try
+  A 502 for a fixed VictoriaLogs pipe memory limit stops the retry and
+  counts outcome memory_limit under backend_retry (#2235). The proxy checks
+  up to 4 KiB of the error prefix. A shared memory budget refusal (1.55+)
+  can clear when other queries finish and still allows a retry.
+  Nothing is repeated after the handler starts reading the answer body.
+  After the last try
   the client gets the error it gets without retries; VictoriaLogs' text stays
   in the proxy log. The live tail has its own reconnect and the peer cache
   calls are not retried. This is the one retry: the query_range window reads
@@ -46,7 +52,14 @@ request:
     fixes (400, 422, 404, 500, a timeout, a deadline); the delete call; a
     client that leaves during a wait; a request deadline shorter than the
     wait; Retry-After; the retry budget under sustained failure; the circuit
-    breaker open; the cold tier. TestErrorLayer_NoVictoriaLogsLeakWithBackendRetries
+    breaker open; the cold tier. TestBackendRetry_MemoryLimitClientAnswer
+    requests sum by (service_name) (count_over_time({service_name!=""}[5s]))
+    over one hour at step 5s against a stub returning a 502 memory refusal.
+    Compare status and full body with retries disabled and count stats calls.
+    TestBackendRetry_MemoryLimit covers compressed and wrapped refusals,
+    shared limits, empty and unrelated failures and the retry budget.
+    TestBackendRetry_ChunkedGateway flushes a fragment and stalls.
+    TestErrorLayer_NoVictoriaLogsLeakWithBackendRetries
     runs the whole error-layer gate with retries on.
   verify:
     blocked_by: fault
@@ -58,6 +71,7 @@ compare:
     One transient failure of a VictoriaLogs call does not change the answer:
     200 with the data. A failure that lasts answers Loki's error for it
     (500 for a failed backend, 429 for a full queue), unchanged from before.
+    A fixed pipe memory refusal returns the same 500 with one stats call.
 gap:
   status: fixed
   fixed_by: "#1413"
@@ -68,4 +82,4 @@ gap:
   area: 'internal/proxy/backend_retry.go doBackendRead, used by vlGetInner, vlPostHTTP and coldPost'
   loki: 'a failed sub-query is retried before the query frontend answers an error (query_frontend.max_retries)'
   proxy: 'one bounded retry in the backend client: jittered backoff, Retry-After, retry budget, circuit breaker, deadline and cancel aware (-backend-retry-attempts, -backend-retry-max-wait, -backend-retry-budget-ratio)'
-  planned_test: 'TestBackendRetry_TransientFailureRecovers and TestBackendRetry_ClientGetsTheAnswerLokiWouldGive (internal/proxy)'
+  planned_test: 'TestBackendRetry_TransientFailureRecovers, TestBackendRetry_ClientGetsTheAnswerLokiWouldGive, TestBackendRetry_MemoryLimit, TestBackendRetry_ChunkedGateway and TestBackendRetry_MemoryLimitClientAnswer (internal/proxy)'

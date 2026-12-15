@@ -1,6 +1,8 @@
 package proxy
 
 import (
+	"bufio"
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -61,6 +63,7 @@ const (
 // Operation outcomes of loki_vl_proxy_internal_operation_total{operation="backend_retry"}.
 const (
 	backendRetryOp           = "backend_retry"
+	backendRetryMemoryLimit  = "memory_limit"  // a per-pipe memory refusal stopped the retry
 	backendRetryRetried      = "retried"       // a wait before another try began; the duration is the wait
 	backendRetryRecovered    = "recovered"     // a repeated call succeeded; the duration is the time spent retrying
 	backendRetryExhausted    = "exhausted"     // tries, wait or the request's deadline ran out; the last answer is returned
@@ -234,7 +237,7 @@ func backendRetryable(req *http.Request) bool {
 
 // transientBackendFailure reports whether the outcome of one try is one a
 // repeat may fix, and how long the backend asked to wait (Retry-After, zero
-// when it did not). Only typed errors and statuses count, never error text.
+// when it did not). doBackendRead also checks a 502 for a fixed memory limit.
 func transientBackendFailure(resp *http.Response, err error) (time.Duration, bool) {
 	if err != nil {
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
@@ -282,6 +285,38 @@ func parseRetryAfter(v string, now time.Time) time.Duration {
 	return 0
 }
 
+// gatewayErrorPrefix reads a bounded prefix without consuming the answer
+// returned to the caller. Decode a copy so both wire and decoded bytes are
+// bounded even when the response is compressed.
+func gatewayErrorPrefix(resp *http.Response) []byte {
+	if resp.Body == nil {
+		return nil
+	}
+	r := bufio.NewReaderSize(resp.Body, maxUpstreamErrorBodyBytes)
+	resp.Body = struct {
+		io.Reader
+		io.Closer
+	}{r, resp.Body}
+	// A chunked gateway error can stall after its first fragment. Inspect
+	// only what the first read supplied when its length is unknown.
+	n := maxUpstreamErrorBodyBytes
+	if resp.ContentLength <= 0 {
+		_, _ = r.Peek(1)
+		n = r.Buffered()
+	}
+	prefix, _ := r.Peek(n)
+	if resp.Header.Get("Content-Encoding") == "" {
+		return prefix
+	}
+	probe := &http.Response{Header: resp.Header.Clone(), Body: io.NopCloser(bytes.NewReader(prefix))}
+	if err := decodeCompressedHTTPResponse(probe, maxUpstreamErrorBodyBytes); err != nil {
+		return nil
+	}
+	defer probe.Body.Close()
+	decoded, _ := io.ReadAll(io.LimitReader(probe.Body, maxUpstreamErrorBodyBytes))
+	return decoded
+}
+
 // doBackendRead sends a read to VictoriaLogs through doBackendRequest and, when
 // the outcome is a transient failure, sends it again (see the package comment
 // above). The answer after the last try is returned unchanged, its body
@@ -327,6 +362,20 @@ func (p *Proxy) doBackendRead(req *http.Request, client *http.Client) (*http.Res
 			p.observeInternalOperation(ctx, backendRetryOp, backendRetryExhausted, time.Since(began))
 			return resp, err
 		}
+		logResponse := resp
+		if resp != nil && resp.StatusCode == http.StatusBadGateway {
+			prefix := gatewayErrorPrefix(resp)
+			if classifyVLMemoryLimit(extractVLErrorMsg(prefix)) == vlMemoryFixedPipe {
+				p.observeInternalOperation(ctx, backendRetryOp, backendRetryMemoryLimit, time.Since(began))
+				return resp, err
+			}
+			if ctx.Err() != nil {
+				return resp, err
+			}
+			// Log only the prefix already read. A second read could wait for
+			// another chunk from the gateway before the retry can start.
+			logResponse = &http.Response{StatusCode: resp.StatusCode, Body: io.NopCloser(bytes.NewReader(prefix))}
+		}
 		wait := backoff/2 + rand.N(backoff/2+1) // equal jitter: tries of replicas that failed together spread out
 		if retryAfter > wait {
 			wait = retryAfter
@@ -346,7 +395,7 @@ func (p *Proxy) doBackendRead(req *http.Request, client *http.Client) (*http.Res
 			p.observeInternalOperation(ctx, backendRetryOp, backendRetryBudgetDenied, 0)
 			return resp, err
 		}
-		p.logBackendRetry(sent, resp, err, attempt+1, wait)
+		p.logBackendRetry(sent, logResponse, err, attempt+1, wait)
 		p.observeInternalOperation(ctx, backendRetryReasonOp, retryReason(resp, err), wait)
 		discardBackendAnswer(resp)
 		p.observeInternalOperation(ctx, backendRetryOp, backendRetryRetried, wait)
