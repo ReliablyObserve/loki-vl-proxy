@@ -142,7 +142,7 @@ func TestUnpackSplitAddsRawRows(t *testing.T) {
 // with the answer of a proxy that keeps none, and a stream without a level label answers one series whatever
 // level key its raw line holds (the stats read groups it by stored level fields only).
 //
-// conformance: semantics/translator-writes-unpack-as-unpack-json
+// conformance: semantics/translator-writes-unpack-as-unpack-json, quality/query-range-settled-steps
 func TestUnpackSplitKeepsSettledSteps(t *testing.T) {
 	s0 := time.Unix(1700000400, 0).UTC()
 	const stream = `{app="a"}`

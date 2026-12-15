@@ -342,13 +342,8 @@ func armOrderedJSONStatsSteps(r *http.Request, query string, plan *orderedJSONMe
 // (settled steps), which are independent per evaluation time, under route.
 // A Drilldown result ranked or truncated over the whole window is never kept.
 func armOrderedJSONSteps(r *http.Request, query, route string, readAt int64) {
-	scope, _ := r.Context().Value(seriesLimitScopeKey{}).(*seriesLimitScope)
-	_, reusable := queryStepsOrderedJSON(query)
-	if run := queryStepsRunFor(r); reusable && run != nil && (scope == nil || scope.truncated.Load() == 0) {
-		run.arm()
-		markQueryStepsEvaluated(r.Context())
-		markQueryStepsRoute(r.Context(), route)
-		noteQueryStepsRead(r.Context(), readAt)
+	if _, reusable := queryStepsOrderedJSON(query); reusable {
+		armCompleteQuerySteps(r, route, readAt)
 	}
 }
 

@@ -51,6 +51,11 @@ why: |
   step keys prevent older binaries from merging these fragments without the
   raw evaluator's output byte/sample limits.
 
+  Ordered JSON and unpack split evaluators use armCompleteQuerySteps
+  after their own eligibility checks. Only the original request can mark
+  a complete window. A truncated result cannot supply settled steps, and
+  adding another read keeps the age of the oldest input.
+
   Not covered: a window whose start moves by less than a step off the grid
   of the earlier windows reuses nothing (the steps differ; with
   -align-queries-with-step, on another branch, the start is on the grid);
@@ -89,7 +94,7 @@ gap:
   area: 'internal/proxy/query_range_steps.go serveQueryRangeSteps (from handleQueryRange in internal/proxy/proxy.go); markQueryStepsEvaluated and markQueryStepsRoute in proxyManualRangeMetricRange (internal/proxy/range_metric_compat.go)'
   loki: 'a moved window is answered from cached extents merged by series labels, nothing newer than max_cache_freshness_per_query; a step''s sample depends on its window (t-range, t] alone (TestCompat_QueryRangeSettledSteps)'
   proxy: 'the window evaluator''s answers kept per evaluation time; a moved window evaluates its missing ranges and merges'
-  planned_test: 'TestQueryRangeStepsMatchUncached, TestQueryRangeStepsGapsReadTogether, TestQueryRangeStepsLokiWindows, TestQueryRangeStepsRouteBoundary, TestQueryRangeStepsOnlyPerStepAnswers, TestQueryRangeStepsScopeAndAccounting, TestQueryRangeStepsSeriesLimit, TestQueryStepsAnswerRoundTrip (internal/proxy); TestCompat_QueryRangeSettledSteps (test/e2e-compat, group core); TestFleet_QueryRangeSettledStepsReachPeers (test/e2e-fleet)'
+  planned_test: 'TestCompleteQueryStepsAdmission, TestOrderedJSONSettledStepsReuse, TestUnpackSplitKeepsSettledSteps, TestQueryRangeStepsMatchUncached, TestQueryRangeStepsGapsReadTogether, TestQueryRangeStepsLokiWindows, TestQueryRangeStepsRouteBoundary, TestQueryRangeStepsOnlyPerStepAnswers, TestQueryRangeStepsScopeAndAccounting, TestQueryRangeStepsSeriesLimit, TestQueryStepsAnswerRoundTrip (internal/proxy); TestCompat_QueryRangeSettledSteps (test/e2e-compat, group core); TestFleet_QueryRangeSettledStepsReachPeers (test/e2e-fleet)'
   clusters: []
 perf:
   max_ratio: 2.0
