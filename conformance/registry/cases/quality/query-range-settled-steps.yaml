@@ -51,6 +51,17 @@ why: |
   step keys prevent older binaries from merging these fragments without the
   raw evaluator's output byte/sample limits.
 
+  The logfmt series identity route (one bare `| logfmt` under count_over_time,
+  rate, bytes_over_time or bytes_rate, logfmt_identity_route.go) keeps its
+  complete answers per step too (armLogfmtIdentitySteps, as the unpack split
+  does): a window the steps hold, rows the screen marks included, sends
+  VictoriaLogs no call; a step moved in evaluates only its own window. Its
+  instant queries have no steps (the answer cache keeps an exact repeat).
+  Candidates not yet admitted, each its own change with its own differential:
+  the bare parser bucket route (tryBareParserLogRangeBuckets) and the root
+  bucket merge, which mark a route but run on a dispatch that does not arm
+  the steps.
+
   Not covered: a window whose start moves by less than a step off the grid
   of the earlier windows reuses nothing (the steps differ; with
   -align-queries-with-step, on another branch, the start is on the grid);
@@ -86,10 +97,10 @@ gap:
   visual: none
   visual_reason: 'a latency change: every answer, header and error is the uncached one, proven by the cache-on/off differential over the window evaluator''s shapes; the refresh time is measured by the A/B refresh pass'
   effort: M
-  area: 'internal/proxy/query_range_steps.go serveQueryRangeSteps (from handleQueryRange in internal/proxy/proxy.go); markQueryStepsEvaluated and markQueryStepsRoute in proxyManualRangeMetricRange (internal/proxy/range_metric_compat.go)'
+  area: 'internal/proxy/query_range_steps.go serveQueryRangeSteps (from handleQueryRange in internal/proxy/proxy.go); markQueryStepsEvaluated and markQueryStepsRoute in proxyManualRangeMetricRange (internal/proxy/range_metric_compat.go); armLogfmtIdentitySteps (internal/proxy/logfmt_identity_route.go)'
   loki: 'a moved window is answered from cached extents merged by series labels, nothing newer than max_cache_freshness_per_query; a step''s sample depends on its window (t-range, t] alone (TestCompat_QueryRangeSettledSteps)'
   proxy: 'the window evaluator''s answers kept per evaluation time; a moved window evaluates its missing ranges and merges'
-  planned_test: 'TestQueryRangeStepsMatchUncached, TestQueryRangeStepsGapsReadTogether, TestQueryRangeStepsLokiWindows, TestQueryRangeStepsRouteBoundary, TestQueryRangeStepsOnlyPerStepAnswers, TestQueryRangeStepsScopeAndAccounting, TestQueryRangeStepsSeriesLimit, TestQueryStepsAnswerRoundTrip (internal/proxy); TestCompat_QueryRangeSettledSteps (test/e2e-compat, group core); TestFleet_QueryRangeSettledStepsReachPeers (test/e2e-fleet)'
+  planned_test: 'TestQueryRangeStepsMatchUncached, TestQueryRangeStepsGapsReadTogether, TestQueryRangeStepsLokiWindows, TestQueryRangeStepsRouteBoundary, TestQueryRangeStepsOnlyPerStepAnswers, TestQueryRangeStepsScopeAndAccounting, TestQueryRangeStepsSeriesLimit, TestQueryStepsAnswerRoundTrip, TestLogfmtIdentitySettledSteps (internal/proxy); TestCompat_QueryRangeSettledSteps (test/e2e-compat, group core); TestFleet_QueryRangeSettledStepsReachPeers (test/e2e-fleet)'
   clusters: []
 perf:
   max_ratio: 2.0

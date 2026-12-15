@@ -18,6 +18,7 @@ import (
 
 	fj "github.com/valyala/fastjson"
 
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/cache"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/lower"
@@ -76,9 +77,13 @@ func (p *Proxy) serveLogfmtIdentity(w http.ResponseWriter, r *http.Request, star
 	if instant {
 		endpoint = "query"
 	}
+	readAt := time.Now().UnixNano()
 	series, ok, err := p.fetchLogfmtIdentityBuckets(ctx, plan, spec, startNanos, endNanos, stepNanos)
 	if !ok {
 		return false
+	}
+	if !instant && err == nil {
+		armLogfmtIdentitySteps(r, readAt)
 	}
 	var status int
 	switch {
@@ -93,6 +98,21 @@ func (p *Proxy) serveLogfmtIdentity(w http.ResponseWriter, r *http.Request, star
 	p.recordRangeRequest(ctx, endpoint, unwrapRecordedStatus(ctx, status), elapsed)
 	p.queryTracker.Record(endpoint, originalQuery, elapsed, status != http.StatusOK)
 	return true
+}
+
+// armLogfmtIdentitySteps keeps the steps of a complete identity answer (settled steps, query_range_steps.go), as
+// armUnpackSplitSteps does: a step's sample is the lines of its window (t-range, t] alone, so a window the steps hold
+// is answered with no VictoriaLogs call and a moved window evaluates only the steps it does not hold. readAt dates the
+// answer's reads (the extent cache's buckets note their own, older, reads). A Drilldown result ranked or truncated
+// over the whole window is never kept.
+func armLogfmtIdentitySteps(r *http.Request, readAt int64) {
+	scope, _ := r.Context().Value(seriesLimitScopeKey{}).(*seriesLimitScope)
+	if run := queryStepsRunFor(r); run != nil && (scope == nil || scope.truncated.Load() == 0) {
+		run.arm()
+		markQueryStepsEvaluated(r.Context())
+		markQueryStepsRoute(r.Context(), "logfmt-identity")
+		noteQueryStepsRead(r.Context(), readAt)
+	}
 }
 
 // logfmtIdentityPlan is the plan of a query the identity route answers (lower.RootLogfmtIdentity), with the typed
@@ -240,7 +260,7 @@ func (p *Proxy) fetchLogfmtIdentityBuckets(ctx context.Context, plan *queryplan.
 		series[key] = entry
 	}
 	if anyDirty {
-		if err := p.logfmtIdentityExactRows(ctx, namer, plan, params, dirtyGroups, fetchStart, fetchEnd, bucket, bytesFunc, series, limit); err != nil {
+		if err := p.readLogfmtIdentityRows(ctx, namer, plan, dirtyGroups, fetchStart, fetchEnd, bucket, bytesFunc, series, limit); err != nil {
 			return nil, true, err
 		}
 	}
@@ -269,6 +289,32 @@ func (p *Proxy) fetchLogfmtIdentityBuckets(ctx context.Context, plan *queryplan.
 // The span runs from the first uncovered bucket to the last (the buckets between two gaps are read again by the
 // listings and the probe, never left out), whole buckets: VictoriaLogs reads the stats of whole buckets, the ones at
 // the window's edges too, and those are the buckets the extent cache keeps.
+// logfmtIdentityExtentRequest is the extent cache's request of the window's stats read and the last bucket it keeps,
+// ok false when the cache does not answer the read: the same conditions as statsExtentPost.
+func (p *Proxy) logfmtIdentityExtentRequest(ctx context.Context, params url.Values) (*statsExtentRequest, int64, bool) {
+	if p.cache == nil || p.queryRangeExtentCacheTTL <= 0 || p.cache.MaxEntrySizeBytes() <= 0 {
+		return nil, 0, false
+	}
+	if on, _ := ctx.Value(statsExtentRequestKey{}).(bool); !on {
+		return nil, 0, false
+	}
+	if fetch, _ := ctx.Value(statsExtentFetchKey{}).(bool); fetch {
+		return nil, 0, false
+	}
+	req, ok := p.statsExtentRequestFor(ctx, params)
+	if !ok {
+		return nil, 0, false
+	}
+	horizon := cache.Now().Add(-p.queryRangeFreshness).UnixNano()
+	return req, statsExtentFloorDiv(horizon+req.offset, req.step) - 1, true
+}
+
+// logfmtIdentityEdgeSpan is the span (from, to] of whole buckets [first, last] of req's grid: bucket k holds
+// VictoriaLogs' [edge(k), edge(k+1)), Loki's (edge(k)-1ns, edge(k+1)-1ns] (setSlidingStatsRangeParams).
+func logfmtIdentityEdgeSpan(req *statsExtentRequest, first, last int64) (from, to time.Time) {
+	return time.Unix(0, req.edge(first)-1), time.Unix(0, req.edge(last+1)-1)
+}
+
 func (p *Proxy) logfmtIdentityUncovered(ctx context.Context, params url.Values, fetchStart, fetchEnd time.Time) (from, to time.Time, read bool) {
 	req, lastStored, ok := p.logfmtIdentityExtentRequest(ctx, params)
 	if !ok {
@@ -383,40 +429,9 @@ func (n *rootNamer) logfmtIdentityGroupMetric(value string) (map[string]string, 
 	return n.logfmtIdentityMetric(value), true
 }
 
-// logfmtIdentityExactRows adds the rows the screen or the group marks to series: the buckets the exact reads' cache
-// keeps (logfmt_identity_rows_cache.go), and a read of the others (readLogfmtIdentityRows), whose whole buckets the
-// cache then keeps. Without the cache the read is of the window (fetchStart, fetchEnd].
-func (p *Proxy) logfmtIdentityExactRows(ctx context.Context, namer *rootNamer, plan *queryplan.Plan, params url.Values, dirtyGroups map[string]bool, fetchStart, fetchEnd time.Time, bucket time.Duration, bytesFunc bool, series map[string]manualSeriesSamples, limit int) error {
-	kept := p.logfmtIdentityRows(ctx, params)
-	if kept == nil {
-		return p.readLogfmtIdentityRows(ctx, namer, plan, dirtyGroups, fetchStart, fetchEnd, bucket, bytesFunc, series, limit, nil, 0)
-	}
-	first, last, read := kept.uncovered()
-	if !read {
-		first, last = 1, 0 // nothing read again
-	}
-	lines, err := kept.addKept(ctx, series, first, last, bytesFunc, limit)
-	if err != nil {
-		return err
-	}
-	if !read {
-		dedupeSeriesPresence(series)
-		return nil
-	}
-	rec := newLogfmtIdentityRowsRecord()
-	from, to := logfmtIdentityEdgeSpan(kept.req, first, last)
-	if err := p.readLogfmtIdentityRows(ctx, namer, plan, dirtyGroups, from, to, bucket, bytesFunc, series, limit, rec, lines); err != nil {
-		return err
-	}
-	kept.store(rec, first, last)
-	return nil
-}
-
 // readLogfmtIdentityRows reads the rows the screen or the group marks and adds each to the series Loki's logfmt reader
 // names it with: one sample (its line's bytes for a bytes function) in the bucket that holds it.
-// rec, when not nil, records what the reads give (logfmtIdentityRowsRecord); rows is the lines the row bound counts
-// already.
-func (p *Proxy) readLogfmtIdentityRows(ctx context.Context, namer *rootNamer, plan *queryplan.Plan, dirtyGroups map[string]bool, from, to time.Time, bucket time.Duration, bytesFunc bool, series map[string]manualSeriesSamples, limit int, rec *logfmtIdentityRowsRecord, rows int) error {
+func (p *Proxy) readLogfmtIdentityRows(ctx context.Context, namer *rootNamer, plan *queryplan.Plan, dirtyGroups map[string]bool, from, to time.Time, bucket time.Duration, bytesFunc bool, series map[string]manualSeriesSamples, limit int) error {
 	rowLimit, err := p.manualMetricRowBudget()
 	if err != nil {
 		return err
@@ -427,7 +442,7 @@ func (p *Proxy) readLogfmtIdentityRows(ctx context.Context, namer *rootNamer, pl
 	}
 	sort.Strings(values)
 	r := &logfmtIdentityRowRead{namer: namer, rowLevels: p.newLogRowLevels(), from: from, to: to, bucket: bucket, bytesFunc: bytesFunc,
-		series: series, limit: limit, rowLimit: rowLimit, rows: rows, rec: rec}
+		series: series, limit: limit, rowLimit: rowLimit}
 	// The rows the screen marks with the first batch of marked groups, then the other groups a batch per read: as many
 	// rendered terms as the room the read's own text leaves (logfmtIdentityReadTextBytes). The row bound counts every
 	// read's rows.
@@ -521,7 +536,6 @@ type logfmtIdentityRowRead struct {
 	series          map[string]manualSeriesSamples
 	limit, rowLimit int
 	rows            int
-	rec             *logfmtIdentityRowsRecord
 	// first says the read is the first, which holds the rows the screen marks; want are the marked canonical values
 	// the read names.
 	first bool
@@ -572,15 +586,7 @@ func (p *Proxy) readLogfmtIdentityBatch(ctx context.Context, plan *queryplan.Pla
 			return manualRowLimitError(rowLimit)
 		}
 		var entry map[string]interface{}
-		if err := stdjson.Unmarshal(line, &entry); err != nil {
-			continue
-		}
-		if r.rec != nil {
-			if at, ok := parseFlexibleUnixNanos(asString(entry["_time"])); ok {
-				r.rec.lines[logfmtIdentityRowEdge(at, anchor, size)]++
-			}
-		}
-		if !r.counts(entry) {
+		if err := stdjson.Unmarshal(line, &entry); err != nil || !r.counts(entry) {
 			continue
 		}
 		delete(entry, lower.LogfmtIdentityDirtyField)
@@ -610,9 +616,6 @@ func (p *Proxy) readLogfmtIdentityBatch(ctx context.Context, plan *queryplan.Pla
 		}
 		s.Samples = append(s.Samples, rangeMetricSample{ts: edge, value: value})
 		series[key] = s
-		if r.rec != nil {
-			r.rec.sample(key, labels, edge, value, bytesFunc)
-		}
 	}
 	if err := scanner.Err(); err != nil {
 		return err
@@ -633,11 +636,8 @@ func logfmtIdentityRowEdge(ts, anchor, size int64) int64 {
 }
 
 // dedupePresence leaves each series one present mark per bucket.
-func (r *logfmtIdentityRowRead) dedupePresence() { dedupeSeriesPresence(r.series) }
-
-// dedupeSeriesPresence leaves each series one present mark per bucket.
-func dedupeSeriesPresence(series map[string]manualSeriesSamples) {
-	for key, s := range series {
+func (r *logfmtIdentityRowRead) dedupePresence() {
+	for key, s := range r.series {
 		if len(s.PresentBuckets) < 2 {
 			continue
 		}
@@ -649,6 +649,6 @@ func dedupeSeriesPresence(series map[string]manualSeriesSamples) {
 			}
 		}
 		s.PresentBuckets = out
-		series[key] = s
+		r.series[key] = s
 	}
 }

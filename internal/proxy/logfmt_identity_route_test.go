@@ -303,6 +303,17 @@ func testLogfmtIdentityExtentHit(t *testing.T, q string, marked bool) {
 		}
 		return series, calls
 	}
+	// The exact reads of the marked rows are not kept with the extent cache: a held window reads them again (the
+	// settled steps of query_range keep the whole answer, TestLogfmtIdentitySettledSteps).
+	exactReads := func(calls []string) []string {
+		var out []string
+		for _, c := range calls {
+			if !strings.Contains(c, lower.LogfmtIdentityStreamField) {
+				out = append(out, c)
+			}
+		}
+		return out
+	}
 	count := func(calls []string, path string) (n int) {
 		for _, c := range calls {
 			if strings.HasPrefix(c, path+" ") {
@@ -321,7 +332,7 @@ func testLogfmtIdentityExtentHit(t *testing.T, q string, marked bool) {
 		t.Fatalf("the marked rows name no series of their own: %v", want)
 	}
 	got, calls = fetch(cached, end)
-	if got != want || len(calls) != 0 {
+	if got != want || len(exactReads(calls)) != 0 || marked != (len(calls) > 0) {
 		t.Fatalf("a window the cache holds made %d calls: %v", len(calls), calls)
 	}
 	// A window whose end is off the bucket grid: VictoriaLogs reads its last bucket whole, and so do the exact reads.
@@ -330,7 +341,7 @@ func testLogfmtIdentityExtentHit(t *testing.T, q string, marked bool) {
 	if got, _ = fetch(cached, off); got != want {
 		t.Fatalf("an off-grid window answer differs:\n got %v\nwant %v", got, want)
 	}
-	if got, calls = fetch(cached, off); got != want || len(calls) != 0 {
+	if got, calls = fetch(cached, off); got != want || len(exactReads(calls)) != 0 {
 		t.Fatalf("an off-grid window the cache holds made %d calls: %v", len(calls), calls)
 	}
 
@@ -354,11 +365,11 @@ func testLogfmtIdentityExtentHit(t *testing.T, q string, marked bool) {
 			}
 		}
 	}
-	readsFrom(calls, end.Add(-time.Minute))
+	readsFrom(exactReads(calls), end.Add(-time.Minute))
 	if count(calls, "/select/logsql/field_names") != 1 || count(calls, "/select/logsql/stats_query_range") != 1 {
 		t.Fatalf("moved window: %v", calls)
 	}
-	if got, calls = fetch(cached, moved); got != want || len(calls) != 0 {
+	if got, calls = fetch(cached, moved); got != want || len(exactReads(calls)) != 0 {
 		t.Fatalf("a moved window the cache holds made %d calls: %v", len(calls), calls)
 	}
 	// A wider window around the held buckets: the reads span both uncovered sides, and the held buckets between are
@@ -367,17 +378,6 @@ func testLogfmtIdentityExtentHit(t *testing.T, q string, marked bool) {
 	want, _ = fetch(uncached, moved.Add(time.Hour))
 	if got, _ = fetch(cached, moved.Add(time.Hour)); got != want {
 		t.Fatalf("a window around the held buckets differs:\n got %v\nwant %v", got, want)
-	}
-	if marked {
-		// The row bound counts the held rows as a read of them would: a window past it answers the bound's error
-		// though its new buckets hold a few rows.
-		cached.rangeMetricRowLimit, uncached.rangeMetricRowLimit = 100, 100
-		_, _, wantErr := fetchErr(uncached, moved.Add(time.Hour+2*time.Minute))
-		_, calls, err := fetchErr(cached, moved.Add(time.Hour+2*time.Minute))
-		if wantErr == nil || err == nil || err.Error() != wantErr.Error() || count(calls, "/select/logsql/stats_query_range") != 1 {
-			t.Fatalf("a window past the row bound: err %v, want %v, %d calls", err, wantErr, len(calls))
-		}
-		cached.rangeMetricRowLimit, uncached.rangeMetricRowLimit = 0, 0
 	}
 	span = time.Hour
 
@@ -389,12 +389,98 @@ func testLogfmtIdentityExtentHit(t *testing.T, q string, marked bool) {
 	if len(calls) == 0 || count(again, "/select/logsql/field_names") != 1 || count(again, "/select/logsql/stats_query_range") != 1 {
 		t.Fatalf("a fresh window: %v", again)
 	}
-	readsFrom(again, fresh.Add(-cached.queryRangeFreshness-2*time.Minute))
+	readsFrom(exactReads(again), fresh.Add(-cached.queryRangeFreshness-2*time.Minute))
 
 	// The limit is held on the assembled answer: stored buckets under it and new buckets past it answer Loki's error,
 	// though the probe of the new buckets finds one series.
 	wide.Store(600)
 	if _, calls, err := fetchErr(cached, moved.Add(time.Hour+10*time.Minute)); err == nil || !strings.Contains(err.Error(), "maximum number of series (500) reached") || count(calls, "/select/logsql/stats_query_range") != 1 {
 		t.Fatalf("a moved window past the limit: err %v, calls %d", err, len(calls))
+	}
+}
+
+// The identity route's query_range answers are kept per step by the settled steps (query_range_steps.go), as the
+// window evaluator's are: a window they hold, marked rows included, is answered with no VictoriaLogs call; a window
+// moved by a step evaluates only the step it does not hold; a window that ends now evaluates its fresh steps again.
+// Answers equal the proxy's without the caches, and the series limit holds on the merged answer.
+//
+// conformance: semantics/ungrouped-logfmt-count-drops-parsed-labels, quality/query-range-settled-steps
+func TestLogfmtIdentitySettledSteps(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		q     string
+		dirty bool
+	}{
+		{"clean", `count_over_time({app="a"} | logfmt [5m])`, false},
+		{"marked rows", `rate({app="a"} | logfmt [5m])`, true},
+		{"marked rows bytes", `bytes_over_time({app="a"} | logfmt [5m])`, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			log := &logfmtIdentityCallLog{}
+			var wide atomic.Int64
+			var dirty atomic.Bool
+			dirty.Store(c.dirty)
+			srv := logfmtIdentityExtentBackend(t, log, &wide, &dirty)
+			defer srv.Close()
+			newProxy := func(extent bool) *Proxy {
+				cc := cache.NewWithMaxBytes(time.Minute, 100000, 256<<20)
+				t.Cleanup(cc.Close)
+				p, err := New(Config{BackendURL: srv.URL, Cache: cc, LogLevel: "error", LabelStyle: LabelStyleUnderscores,
+					MetadataFieldMode: MetadataFieldModeTranslated, MaxStatsQuerySeries: 500,
+					QueryRangeExtentCache: extent, QueryRangeExtentCacheTTL: time.Hour})
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { closeTestProxy(p) })
+				return p
+			}
+			cached, uncached := newProxy(true), newProxy(false)
+			get := func(p *Proxy, start, end time.Time) (int, string, []string) {
+				t.Helper()
+				code, body := extentQueryRange(t, p, c.q, start, end, time.Minute, nil)
+				return code, string(body), log.take()
+			}
+			end := time.Now().Add(-3 * time.Hour).Truncate(time.Minute)
+			for i, w := range []struct {
+				start, end time.Time
+				calls      bool
+			}{
+				{end.Add(-time.Hour), end, true},
+				{end.Add(-time.Hour), end, false},
+				{end.Add(-time.Hour - time.Minute), end.Add(-time.Minute), true},
+				{end.Add(-time.Hour - time.Minute), end.Add(-time.Minute), false},
+				{end.Add(-time.Hour), end, false},
+			} {
+				wantCode, want, _ := get(uncached, w.start, w.end)
+				code, got, calls := get(cached, w.start, w.end)
+				if code != http.StatusOK || code != wantCode || got != want {
+					t.Fatalf("window %d: %d %s\nwant %d %s", i, code, got, wantCode, want)
+				}
+				if n := strings.Count(want, `"metric"`); c.dirty && n != 2 || !c.dirty && n != 1 {
+					t.Fatalf("window %d: %d series", i, n)
+				}
+				if w.calls != (len(calls) > 0) {
+					t.Fatalf("window %d: %d calls, want calls %v: %.300v", i, len(calls), w.calls, calls)
+				}
+				if i == 2 {
+					// the step it does not hold: one evaluation of its window
+					if count := len(calls); count > 8 {
+						t.Fatalf("a window moved by a step read %d calls: %v", count, calls)
+					}
+				}
+			}
+			fresh := time.Now().Truncate(time.Minute)
+			get(cached, fresh.Add(-time.Hour), fresh)
+			if _, _, again := get(cached, fresh.Add(-time.Hour), fresh); len(again) == 0 {
+				t.Fatal("a window that ends now evaluated no step again")
+			}
+			// The merged answer holds the series limit: held steps under it, a new step past it.
+			wide.Store(600)
+			wantCode, want, _ := get(uncached, end.Add(-time.Hour+time.Minute), end.Add(time.Minute))
+			code, got, _ := get(cached, end.Add(-time.Hour+time.Minute), end.Add(time.Minute))
+			if code != http.StatusBadRequest || code != wantCode || got != want {
+				t.Fatalf("a moved window past the limit: %d %s\nwant %d %s", code, got, wantCode, want)
+			}
+		})
 	}
 }

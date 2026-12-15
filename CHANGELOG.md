@@ -48,10 +48,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the previous per-stream series for now. The proxy's Loki logfmt reader now also
   goes on reading right after a quoted value it cannot decode, as Loki does; this
   changes the parsed labels of such lines on the other routes that use it. Covered
-  by the same cache fence (`@stream-level-series-v5`). With the stats extent cache
-  on (the default), a window it already holds is answered with no VictoriaLogs call
-  (the field listings, the probe and the second read are kept with it, under the
-  same freshness and TTL); a moved window reads only its new buckets.
+  by the same cache fence (`@stream-level-series-v5`). Its query_range answers are
+  kept per step like the window evaluator's (settled steps): a window already held
+  is answered with no VictoriaLogs call, and a moved window evaluates only its new
+  steps. The field listings and the probe read only the buckets the stats extent
+  cache does not hold. The screen's line checks now run as separate filters, which
+  halves VictoriaLogs' time for the read.
 
 - `first_over_time`, `last_over_time`, `avg_over_time`, `stddev_over_time`, `stdvar_over_time`, `max_over_time`
   and `min_over_time` of an unwrapped label after `| json` or `| logfmt`, with no grouping, again name a parsed
