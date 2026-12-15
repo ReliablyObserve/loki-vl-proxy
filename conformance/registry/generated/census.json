@@ -153,6 +153,8 @@
     "limits/metric-sample-cap-is-a-flag-and-memory-bound | compare:exact",
     "limits/multi-tenant-limit-combination | applies_to",
     "limits/multi-tenant-limit-combination | compare:exact",
+    "limits/own-limit-status-and-header | compare:exact",
+    "limits/own-limit-status-and-header | query",
     "limits/parser-metric-raw-rows-body-cap | compare:observed",
     "limits/parser-metric-raw-rows-body-cap | gap:open",
     "limits/parser-metric-raw-rows-body-cap | query",
@@ -474,6 +476,12 @@
     "semantics/avg-over-time-loki-mean | gap:open",
     "semantics/avg-over-time-loki-mean | query",
     "semantics/backend-aborted-response | compare:exact",
+    "semantics/backend-fixed-memory-answer | compare:observed",
+    "semantics/backend-fixed-memory-answer | gap:fixed",
+    "semantics/backend-fixed-memory-answer | query",
+    "semantics/backend-fixed-memory-refusal | compare:observed",
+    "semantics/backend-fixed-memory-refusal | gap:fixed",
+    "semantics/backend-fixed-memory-refusal | query",
     "semantics/backend-timeout-argument | compare:exact",
     "semantics/bare-selector-fixture-level-metadata | compare:observed",
     "semantics/bare-selector-fixture-level-metadata | gap:open",
@@ -2145,6 +2153,9 @@
     "internal/proxy/backend_response_guard_test.go | semantics/backend-aborted-response",
     "internal/proxy/backend_retry_fault_test.go | semantics/transient-backend-failure-is-retried",
     "internal/proxy/backend_retry_fault_test.go | semantics/window-read-repeated-once",
+    "internal/proxy/backend_retry_test.go | semantics/backend-fixed-memory-answer",
+    "internal/proxy/backend_retry_test.go | semantics/backend-fixed-memory-refusal",
+    "internal/proxy/backend_retry_test.go | semantics/error-layer-backend-text",
     "internal/proxy/backend_retry_test.go | semantics/transient-backend-failure-is-retried",
     "internal/proxy/backend_stale_cancel_test.go | backend-deadlines-and-cancellation",
     "internal/proxy/backend_stale_cancel_test.go | semantics/json-metric-detected-level-derivation",
@@ -2158,6 +2169,7 @@
     "internal/proxy/bare_raw_chunks_test.go | semantics/unwrap-bare-root-series-bucket-merge",
     "internal/proxy/bare_root_bucket_merge_race_test.go | semantics/unwrap-bare-root-series-bucket-merge",
     "internal/proxy/bare_root_bucket_merge_test.go | semantics/unwrap-bare-root-series-bucket-merge",
+    "internal/proxy/bare_root_level_extracted_test.go | semantics/unwrap-bare-root-series-bucket-merge",
     "internal/proxy/binary_aggregation_differential_test.go | loki_api_v1_query",
     "internal/proxy/binary_aggregation_differential_test.go | loki_api_v1_query_range",
     "internal/proxy/binary_aggregation_differential_test.go | semantics/aggregation-over-binary-dropped",
@@ -3706,6 +3718,7 @@
     "internal/proxy/zero_range_test.go | semantics/range-duration-grammar-wider-than-loki",
     "internal/proxy/zero_range_test.go | semantics/zero-range-metric",
     "internal/querycorpus/bare_root_bucket_merge_loki_diff_test.go | semantics/unwrap-bare-root-series-bucket-merge",
+    "internal/querycorpus/bare_root_level_extracted_loki_diff_test.go | semantics/unwrap-bare-root-series-bucket-merge",
     "internal/querycorpus/binary_operand_filter_loki_diff_test.go | semantics/json-count-mixed-window-binary-failures",
     "internal/querycorpus/binary_ops_loki_diff_test.go | operator-and",
     "internal/querycorpus/binary_ops_loki_diff_test.go | operator-eq",
@@ -4834,7 +4847,7 @@
   ],
   "counts": {
     "case_consumers": {
-      "any": 62,
+      "any": 65,
       "api": 133,
       "drilldown": 82,
       "explore": 345,
@@ -4842,7 +4855,7 @@
       "operator": 19
     },
     "claiming_tests": {
-      "go": 1174,
+      "go": 1176,
       "playwright": 3
     },
     "page_kinds": {
@@ -4863,8 +4876,8 @@
     },
     "shape_covers_distinct": 156,
     "shapes_path_only": 10,
-    "unwired_items": 168,
-    "wired_items": 630
+    "unwired_items": 169,
+    "wired_items": 632
   },
   "gates": [
     "A/B shape selection",

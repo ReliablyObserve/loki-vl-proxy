@@ -572,10 +572,11 @@ func (p *Proxy) writeFailure(w http.ResponseWriter, ctx context.Context, err err
 		}
 	}
 	if ok && (ctx == nil || ctx.Err() == nil) {
-		typed, status, text = e, e.Status(), e.Text()
+		typed, status, text = e, p.failureStatus(e), e.Text()
 		if own := e.Shape(); own != lokierr.ShapeRoute {
 			shape = errorShapeWriter(own)
 		}
+		markOwnLimit(w.Header(), e)
 	} else {
 		// A request its client cancelled or that ran out of time is 499 or
 		// 504 whatever error it ended with, typed or not.
@@ -591,6 +592,35 @@ func (p *Proxy) writeFailure(w http.ResponseWriter, ctx context.Context, err err
 		rec.recordFailure(err)
 	}
 	return status
+}
+
+// OwnLimitHeader is the response header of an answer refused by a limit only
+// the proxy has (lokierr.Error.OwnLimit), always with the value "true": the
+// answer is one Loki would give in full, so a gateway that keeps Loki behind
+// the proxy can retry it there (error_page 400 on the header) and leave the
+// status as Loki's. Loki never sends it, and it is sent whatever
+// -own-limit-status is, so it carries no flag name: which limit refused the
+// request stays in the request error log line. The body carries no hint
+// either: Loki's text has none.
+const OwnLimitHeader = "X-Loki-VL-Own-Limit"
+
+// markOwnLimit sets OwnLimitHeader to "true" on h when e is a limit only the
+// proxy has.
+func markOwnLimit(h http.Header, e *lokierr.Error) {
+	if e.OwnLimit() {
+		h.Set(OwnLimitHeader, "true")
+	}
+}
+
+// failureStatus is the status e is answered with: Loki's, or the operator's
+// -own-limit-status for a limit of the proxy's own evaluation, which Loki has
+// no counterpart for (lokierr.Error.OwnLimit). The text is the class's text
+// either way, and the log line carries the limit's flag as before.
+func (p *Proxy) failureStatus(e *lokierr.Error) int {
+	if s := p.limitsRef().OwnLimitStatus; s != 0 && e.OwnLimit() {
+		return s
+	}
+	return e.Status()
 }
 
 // noteFailureAnswered records a failure a client got, once per request: the request error line, the hold for the error
@@ -873,8 +903,8 @@ func writeLokiRulerJSON(w http.ResponseWriter, code int, msg, contentType string
 
 // statusFromUpstreamErr classifies a failed backend call (or the proxy work
 // on its answer) into Loki's status set: a cancellation is 499,
-// a deadline 504, a rejected query or a Loki limit 400, a full queue 429 and
-// every other failure 500. The proxy does not forward VictoriaLogs 502, 503 or 422 statuses. The status
+// a deadline 504, a rejected query or a Loki limit 400, a full queue 429, a fixed
+// pipe memory refusal through a gateway 502, and other failures 500. The status
 // is also the one recorded in upstream metrics and logs (upstreamErrorStatus).
 //
 // A query VictoriaLogs rejects is not one of the 400s: the proxy validated it
@@ -890,10 +920,9 @@ func statusFromUpstreamErr(err error) int {
 		}
 		return http.StatusInternalServerError
 	}
-	// A proxy limit or a full queue carries Loki's status in its typed error:
-	// 400 for a query over a limit, 500 for a response over a message size,
-	// 429 for a full queue.
-	if typed, ok := lokierr.As(err); ok && (typed.Kind() == lokierr.KindLimit || typed.Kind() == lokierr.KindQueueFull) {
+	// The error registry owns the status for limits, queue pressure and a fixed memory refusal.
+	if typed, ok := lokierr.As(err); ok && (typed.Kind() == lokierr.KindLimit ||
+		typed.Kind() == lokierr.KindQueueFull || typed.Msg() == lokierr.MsgBackendMemory) {
 		return typed.Status()
 	}
 	if isTranslatorParseError(err) || isOrderedJSONPipelineError(err) {
@@ -1514,6 +1543,9 @@ func (p *Proxy) redactedBackendStatusError(prefix string, status int, body []byt
 	statusErr := &upstreamStatusError{status: status, msg: msg, class: classifyVLError(status, raw),
 		refusal: isVLRefusalMessage(status, raw), windowFree: isWindowFreeRefusalMessage(status, raw),
 		memory: classifyVLMemoryLimit(raw)}
+	if status == http.StatusBadGateway && statusErr.memory == vlMemoryFixedPipe && statusErr.class == vlErrorUnclassified {
+		return lokierr.BackendMemoryLimit(statusErr)
+	}
 	if statusErr.refusal {
 		p.noteVLRefusalMessage(raw)
 	}

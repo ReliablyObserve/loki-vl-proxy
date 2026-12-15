@@ -17,8 +17,8 @@ loki_behaviour: |
   Loki v3.7.9 answers any failed querier or storage call it cannot classify
   with 500 and its own text, a message over the gRPC size limit with 500
   ResourceExhausted. This is the status
-  the single error layer gives every failed VictoriaLogs call (refused, reset,
-  VictoriaLogs 4xx/5xx other than a query rejection, a front proxy's 502/503,
+  the single error layer gives unclassified VictoriaLogs failures (refused, reset,
+  VictoriaLogs 4xx/5xx other than a query rejection, a generic gateway 502/503,
   a truncated or malformed body) and every documented proxy buffer limit, with
   Loki-shaped text and no VictoriaLogs text. The body is the text alone,
   text/plain, as on every Loki error (semantics/error-layer-body-shape). TestErrorLayer_NoVictoriaLogsLeak

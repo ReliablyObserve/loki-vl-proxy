@@ -1824,6 +1824,12 @@
       "internal/proxy/backend_response_guard_review_test.go",
       "internal/proxy/backend_response_guard_test.go"
     ],
+    "semantics/backend-fixed-memory-answer": [
+      "internal/proxy/backend_retry_test.go"
+    ],
+    "semantics/backend-fixed-memory-refusal": [
+      "internal/proxy/backend_retry_test.go"
+    ],
     "semantics/backend-timeout-argument": [
       "internal/proxy/backend_heavy_test.go"
     ],
@@ -2052,6 +2058,7 @@
     "semantics/error-layer-backend-text": [
       "internal/lokierr/lokierr_test.go",
       "internal/proxy/alerting_backend_failure_test.go",
+      "internal/proxy/backend_retry_test.go",
       "internal/proxy/capture_error_replay_test.go",
       "internal/proxy/error_layer_fail_test.go",
       "internal/proxy/error_layer_gate_test.go",
@@ -3579,12 +3586,14 @@
       "internal/proxy/bare_raw_chunks_test.go",
       "internal/proxy/bare_root_bucket_merge_race_test.go",
       "internal/proxy/bare_root_bucket_merge_test.go",
+      "internal/proxy/bare_root_level_extracted_test.go",
       "internal/proxy/memory_body_test.go",
       "internal/proxy/root_admission_test.go",
       "internal/proxy/root_ahead_test.go",
       "internal/proxy/root_memory_test.go",
       "internal/proxy/root_raw_read_once_test.go",
       "internal/querycorpus/bare_root_bucket_merge_loki_diff_test.go",
+      "internal/querycorpus/bare_root_level_extracted_loki_diff_test.go",
       "internal/queryplan/lower/unwrap_root_identity_test.go",
       "test/e2e-compat/unwrap_bare_root_bucket_merge_test.go",
       "test/e2e-fleet/bare_root_verdicts_test.go"
@@ -4260,7 +4269,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 912,
+  "registry_items": 916,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -4910,6 +4919,9 @@
       "semantics/window-read-repeated-once"
     ],
     "internal/proxy/backend_retry_test.go": [
+      "semantics/backend-fixed-memory-answer",
+      "semantics/backend-fixed-memory-refusal",
+      "semantics/error-layer-backend-text",
       "semantics/transient-backend-failure-is-retried"
     ],
     "internal/proxy/backend_stale_cancel_test.go": [
@@ -4936,6 +4948,9 @@
       "semantics/unwrap-bare-root-series-bucket-merge"
     ],
     "internal/proxy/bare_root_bucket_merge_test.go": [
+      "semantics/unwrap-bare-root-series-bucket-merge"
+    ],
+    "internal/proxy/bare_root_level_extracted_test.go": [
       "semantics/unwrap-bare-root-series-bucket-merge"
     ],
     "internal/proxy/binary_aggregation_differential_test.go": [
@@ -7620,6 +7635,9 @@
     "internal/querycorpus/bare_root_bucket_merge_loki_diff_test.go": [
       "semantics/unwrap-bare-root-series-bucket-merge"
     ],
+    "internal/querycorpus/bare_root_level_extracted_loki_diff_test.go": [
+      "semantics/unwrap-bare-root-series-bucket-merge"
+    ],
     "internal/querycorpus/binary_operand_filter_loki_diff_test.go": [
       "semantics/json-count-mixed-window-binary-failures"
     ],
@@ -9616,7 +9634,7 @@
       "semantics/record-shapes-match-loki"
     ]
   },
-  "tests_with_markers": 1177,
+  "tests_with_markers": 1179,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
@@ -9640,6 +9658,7 @@
     "limits/drilldown-7d-breakdown-response-limit",
     "limits/drilldown-series-limit-or-operand-past-trip-step",
     "limits/metric-grpc-send-message-cap",
+    "limits/own-limit-status-and-header",
     "limits/parser-metric-raw-rows-body-cap",
     "limits/series-cap-and-byte-budget-interact",
     "limits/series-limit-error-per-split",
@@ -9788,5 +9807,5 @@
     "versions/capabilities-floor-vs-matrix",
     "versions/rejected-stats-query-wording-vl-1.47"
   ],
-  "wired_items": 630
+  "wired_items": 632
 }
