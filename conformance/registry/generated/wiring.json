@@ -3289,6 +3289,9 @@
       "test/e2e-compat/stdvar_over_time_binary_marker_test.go",
       "test/e2e-compat/unwrap_per_series_identity_test.go"
     ],
+    "semantics/stdvar-lowering-loses-unwrap-error": [
+      "internal/querycorpus/unwrap_identity_ahead_error_loki_diff_test.go"
+    ],
     "semantics/step-duration-grammar-wider-than-loki": [
       "internal/proxy/request_time_reference_test.go",
       "internal/proxy/step_grammar_loki_test.go"
@@ -3781,6 +3784,7 @@
       "internal/querycorpus/stddev_stdvar_loki_diff_test.go",
       "internal/querycorpus/unwrap_dynamic_identity_loki_diff_test.go",
       "internal/querycorpus/unwrap_dynamic_value_forms_loki_diff_test.go",
+      "internal/querycorpus/unwrap_identity_ahead_error_loki_diff_test.go",
       "internal/querycorpus/unwrap_identity_key_order_loki_diff_test.go",
       "internal/querycorpus/unwrap_identity_nan_partials_loki_diff_test.go",
       "internal/queryplan/lower/parser_label_filters_test.go",
@@ -4290,7 +4294,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 918,
+  "registry_items": 919,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -8090,6 +8094,10 @@
     "internal/querycorpus/unwrap_grid_test.go": [
       "architecture-syntax-package-layering"
     ],
+    "internal/querycorpus/unwrap_identity_ahead_error_loki_diff_test.go": [
+      "semantics/stdvar-lowering-loses-unwrap-error",
+      "semantics/unwrap-per-series-identity-raw-rows"
+    ],
     "internal/querycorpus/unwrap_identity_key_order_loki_diff_test.go": [
       "metric-series-identity",
       "semantics/unwrap-identity-key-order",
@@ -9678,7 +9686,7 @@
       "semantics/record-shapes-match-loki"
     ]
   },
-  "tests_with_markers": 1183,
+  "tests_with_markers": 1184,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
@@ -9850,5 +9858,5 @@
     "versions/capabilities-floor-vs-matrix",
     "versions/rejected-stats-query-wording-vl-1.47"
   ],
-  "wired_items": 635
+  "wired_items": 636
 }
