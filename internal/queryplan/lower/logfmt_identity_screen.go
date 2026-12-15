@@ -37,8 +37,18 @@ const LogfmtIdentityDirtyField = "__lvp_d"
 // logfmtIdentityRepack holds the unpacked keys packed back, the prefix removed.
 const logfmtIdentityRepack = "__lvp_r"
 
-// logfmtIdentityHazard is the part of the screen that reads the line alone, bytes wherever they are.
-const logfmtIdentityHazard = `[\x00-\x1f\x7f]|(^| )"|\x{FFFD}|^ *\{|` + dynamicPrefix
+// logfmtIdentityHazard is the part of the screen that reads the line alone, bytes wherever they are: a control byte,
+// a tab or U+FFFD (a byte that is not UTF-8 too: the regexp reads it as U+FFFD), a quote that opens the line or
+// follows a space, a line that opens with `{` after spaces, the screen's own prefix. One filter each: VictoriaLogs
+// reads the prefix, the substrings and the one-class and anchored regexps far faster than one regexp of alternatives,
+// which it runs over every byte of every line (twice the stats read's time on plain lines).
+var logfmtIdentityHazard = logsql.AnyOf{
+	logsql.FieldFilter{Field: "_msg", Op: logsql.FieldOpRegexp, Value: `[\x00-\x1f\x7f\x{FFFD}]`},
+	logsql.FieldFilter{Field: "_msg", Op: logsql.FieldOpExactPrefix, Value: `"`},
+	logsql.FieldFilter{Field: "_msg", Op: logsql.FieldOpSubstring, Value: ` "`},
+	logsql.FieldFilter{Field: "_msg", Op: logsql.FieldOpRegexp, Value: `^ *\{`},
+	logsql.FieldFilter{Field: "_msg", Op: logsql.FieldOpSubstring, Value: dynamicPrefix},
+}
 
 // logfmtIdentityOutside reads a line up to a byte outside its quoted values: bytes other than a quote or `=`, each
 // with the quotes after it (bytes of a bare value, as are quotes that open the line), and `=` with the quoted value it
@@ -70,7 +80,7 @@ var LogfmtIdentityDirty logsql.FilterExpr = logsql.AnyOf{
 			logsql.FieldFilter{Field: logfmtIdentityRepack, Op: logsql.FieldOpEqField, Value: logfmtIdentitySpaced},
 		}},
 	},
-	logsql.FieldFilter{Field: "_msg", Op: logsql.FieldOpRegexp, Value: logfmtIdentityHazard},
+	logfmtIdentityHazard,
 	logsql.AllOf{
 		logsql.FieldFilter{Field: "_msg", Op: logsql.FieldOpRegexp, Value: logfmtIdentityBareEqualsAny},
 		logsql.FieldFilter{Field: "_msg", Op: logsql.FieldOpRegexp, Value: logfmtIdentityBareEquals},

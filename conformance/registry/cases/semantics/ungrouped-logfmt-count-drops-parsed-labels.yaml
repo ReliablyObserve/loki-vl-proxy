@@ -34,6 +34,12 @@ why: |
   window of a series per line (not for a request that keeps a partial answer); the limit is also held on the merged
   series.
 
+  With the stats extent cache (-query-range-extent-cache), a window whose buckets it holds sends VictoriaLogs no
+  call: the field listings and the probe read only the buckets it does not hold (whole buckets, as VictoriaLogs reads
+  the stats), and the exact reads are kept per split of the stats read's buckets under the stats read's key
+  (logfmt_identity_rows_cache.go), with the extent cache's freshness horizon, TTL, tenant scope and deletes. The
+  series limit and the row bound stay held on the assembled answer, kept buckets included.
+
   Open: a window whose rows carry other structured metadata (trace_id, span_id and the like: stored fields the
   canonical value does not hold) goes on to the routes after this one and keeps the stream identity, as before.
 
@@ -45,7 +51,10 @@ why: |
   their own under and over the limit, lines on both sides of the screen's quote and space boundaries, 68 of 68 on
   both versions), TestLogfmtIdentityScreenTerms (internal/queryplan/lower: the quote-aware term against a scan over
   random lines), TestLogfmtIdentitySeriesProbe and
-  TestLogfmtIdentityGroupTerm (the probe's 400 without the stats read, the read's filter terms) and the metric differential
+  TestLogfmtIdentityGroupTerm (the probe's 400 without the stats read, the read's filter terms),
+  TestLogfmtIdentityExtentHitReadsNothing (a held window, clean or with marked rows, count or bytes, on or off the
+  bucket grid, makes no call; a moved or fresh window reads only its new buckets; answers equal the uncached ones;
+  the series limit and the row bound over kept and new buckets) and the metric differential
   (TestPlanMatchesLokiOnMetricQueries: 20 delegated rows leave the delegated-known list, every class gone). Rows with
   a grouping, an outer aggregation, a filter after the parser, `| json` or two parsers keep the stream identity: open
   under the waiver.
@@ -72,7 +81,7 @@ gap:
   area: 'internal/proxy logfmt_identity_route.go, internal/queryplan/lower logfmt_identity_screen.go'
   loki: 'the series carry the parsed labels'
   proxy: 'the same for one bare `| logfmt` under count_over_time, rate, bytes_over_time and bytes_rate, on windows without other structured metadata'
-  planned_test: 'TestLogfmtIdentityScreenMatchesLoki, TestLogfmtIdentityRouteMatchesLoki, TestLogfmtIdentitySeriesProbe, TestLogfmtIdentityGroupTerm (internal/proxy), TestLogfmtIdentityScreenTerms (internal/queryplan/lower), TestPlanMatchesLokiOnMetricQueries (internal/querycorpus)'
+  planned_test: 'TestLogfmtIdentityScreenMatchesLoki, TestLogfmtIdentityRouteMatchesLoki, TestLogfmtIdentitySeriesProbe, TestLogfmtIdentityGroupTerm, TestLogfmtIdentityExtentHitReadsNothing (internal/proxy), TestLogfmtIdentityScreenTerms (internal/queryplan/lower), TestPlanMatchesLokiOnMetricQueries (internal/querycorpus)'
   clusters: []
   visual: none
   visual_reason: 'found on the API; the Explore graph legend shows the same labels'
