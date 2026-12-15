@@ -77,8 +77,19 @@ why: |
   metric-series-identity); 17 of the 18 such rows over convertible values the
   differential runs match Loki on every request kind, and `min by (ns, route)`
   is semantics/extraction-list-empty-label (the two over an unconvertible value
-  are semantics/unwrap-extraction-list-conversion-error and
+  answer Loki's error since semantics/unwrap-extraction-list-conversion-error was
+  fixed; the other, under a bare parser, is
   semantics/unwrap-conversion-error-names-another-line).
+
+  An alias in a logfmt list (`| logfmt d="amount" | unwrap d`) is read from raw
+  rows (VictoriaLogs' unpack_logfmt cannot name a key under another label), which
+  carry no unwrap conversion check: over a value the unwrap cannot convert the
+  proxy answers 200 with an empty result where Loki answers 400
+  SampleExtractionErr, with the lowering on and off and on every request kind
+  (TestUnwrapErrorAfterExtractionListMatchesLoki, the eight runs of
+  extractionListErrorKnown; the same query over data without a rejected value
+  answers Loki's series). A json alias and a logfmt list of plain keys answer
+  Loki's error since semantics/unwrap-extraction-list-conversion-error.
 
   The emulator figures above (the real handler over an emulated VictoriaLogs)
   are held to Loki's engine answers recorded over the same lines
