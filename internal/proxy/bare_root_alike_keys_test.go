@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/cache"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translate"
 	"github.com/ReliablyObserve/Loki-VL-proxy/test/oraclerun"
@@ -865,5 +866,78 @@ func TestRootRowAliases(t *testing.T) {
 		if _, ok := rootRowAliases(test.base, test.values); ok {
 			t.Fatalf("accepted invalid alias input, %d labels", len(test.values))
 		}
+	}
+}
+
+// A refresh must use the current lines even if a previous window held only
+// one spelling. Two distinct canonical values may contribute to one series.
+//
+// conformance: semantics/unwrap-bare-root-json-nested-next-to-dotted
+func TestRootSpelledExtrema(t *testing.T) {
+	const west = `{__lvp_p_zone.code="west",_stream="{app=\"dw\"}"}`
+	const east = `{__lvp_p_zone.code="east",_stream="{app=\"dw\"}"}`
+	const hidden = "!" + west + "\n" + `{"zone":{"code":"east"},"zone.code":"west","n":3}`
+	const changed = "!" + west + "\n" + `{"zone":{"code":"north"},"zone.code":"west","n":9}`
+	var calls atomic.Int32
+	vl := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.Contains(r.FormValue("query"), "<_msg>") {
+			t.Error("missing original message in projection")
+		}
+		values := map[string]string{west: "17", east: "11", hidden: "3", changed: "9"}
+		if calls.Add(1) > 1 {
+			values["!"+west] = "1"
+		}
+		var series []string
+		for sid, v := range values {
+			metric, _ := stdjson.Marshal(map[string]string{"__name__": "c", dynamicSeriesHashLabel: sid})
+			series = append(series, fmt.Sprintf(`{"metric":%s,"values":[[1000.000000001,%q]]}`, metric, v))
+		}
+		_, _ = io.WriteString(w, `{"status":"success","data":{"resultType":"matrix","result":[`+strings.Join(series, ",")+`]}}`)
+	}))
+	defer vl.Close()
+	store := cache.New(time.Minute, 1000)
+	defer store.Close()
+	p, err := New(Config{Cache: store, BackendURL: vl.URL, LogLevel: "error", LabelStyle: LabelStyleUnderscores, MetadataFieldMode: MetadataFieldModeTranslated})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeTestProxy(p)
+	spec, ok := parseBareParserMetricCompatSpec(`min_over_time({app="dw"} | json | unwrap n [20s])`)
+	if !ok {
+		t.Fatal("spec")
+	}
+	ctx := t.Context()
+	c := rootChunkRead{spec: spec, manualFunc: "min", statsAggFunc: unwrapBucketAgg("min"), base: `{app="dw"} | x`, startT: time.Unix(1020, 0), endT: time.Unix(1030, 0), step: 10 * time.Second, window: 20 * time.Second, bucket: 10 * time.Second}
+	if _, ok := p.rootSpelledExtrema(ctx, c); ok || calls.Load() != 0 {
+		t.Fatal("cold request used a projection")
+	}
+	p.cache.SetLocalOnlyWithTTL("spell:"+p.rootProceedKey(ctx, c), []byte{1}, time.Minute)
+	res := p.rootStatsRead(ctx, c, 3, false)
+	if !res.named || len(res.read) != 3 {
+		t.Fatalf("projected result %+v", res)
+	}
+	got := map[string]float64{}
+	for k, entry := range res.read {
+		var labels map[string]string
+		if err := stdjson.Unmarshal([]byte(k), &labels); err != nil || !entry.MetricKey || len(labels) != 3 || labels["app"] != "dw" || labels["service_name"] != "dw" {
+			t.Fatalf("unexpected series %s", k)
+		}
+		for _, s := range entry.Samples {
+			key := labels["zone_code"]
+			if v, held := got[key]; !held || s.value < v {
+				got[key] = s.value
+			}
+		}
+	}
+	if !reflect.DeepEqual(got, map[string]float64{"east": 3, "west": 17, "north": 9}) {
+		t.Fatal(got)
+	}
+	for range 2 {
+		if _, ok := p.rootSpelledExtrema(ctx, c); ok {
+			t.Fatal("accepted incomplete projection")
+		}
+	}
+	if calls.Load() != 2 {
+		t.Fatalf("failed projection retried %d calls", calls.Load())
 	}
 }

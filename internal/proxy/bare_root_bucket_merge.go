@@ -237,11 +237,12 @@ func (p *Proxy) serveBareRootBucketMergeRace(w http.ResponseWriter, r *http.Requ
 		raw = nil
 	}
 	p.noteRootProceed(ctx, c, true)
-	read, done, served := p.rootFinishRead(w, ctx, c, buckets, ahead.take(func() rootStatsAnswer { return p.rootStatsRead(ctx, c, buckets, instant) }))
+	answer := ahead.take(func() rootStatsAnswer { return p.rootStatsRead(ctx, c, buckets, instant) })
+	read, done, served := p.rootFinishRead(w, ctx, c, buckets, answer)
 	if done {
 		return served, raw
 	}
-	return p.rootWriteAnswer(w, ctx, c, read, instant), raw
+	return p.rootWriteAnswer(w, ctx, c, read, instant, answer.named), raw
 }
 
 // rootLimitAhead stops both speculative reads as soon as the count sends the
@@ -335,6 +336,7 @@ func (p *Proxy) rootRawReadUseful(chunksServe bool, rows int64) bool {
 // rootStatsAnswer is a stats read of the bucket merge: the series read, or the verdict (with the series-limit error
 // of rootChunkedLimit) that ends it.
 type rootStatsAnswer struct {
+	named    bool
 	read     map[string]manualSeriesSamples
 	verdict  string
 	limitErr error
@@ -344,6 +346,12 @@ type rootStatsAnswer struct {
 // one read otherwise. It writes and counts nothing (rootFinishRead does), so it may run ahead of the probes.
 func (p *Proxy) rootStatsRead(ctx context.Context, c rootChunkRead, buckets int64, instant bool) rootStatsAnswer {
 	stage := time.Now()
+	if !instant && (c.manualFunc == "min" || c.manualFunc == "max") {
+		if read, ok := p.rootSpelledExtrema(ctx, c); ok {
+			p.rootStage("stats_read", "ok", stage)
+			return rootStatsAnswer{read: read, named: true}
+		}
+	}
 	if parts := p.rootReadPartsFor(); rootSplitsRead(buckets, c.rows) && !instant && parts >= 2 {
 		// A long window is read in time parts side by side (rootPartsRead).
 		read, verdict, limitErr := p.rootPartsRead(ctx, c, parts)
@@ -497,12 +505,14 @@ func (p *Proxy) rootVerdictSet(key string, v []byte, end time.Time, fresh time.D
 
 // rootWriteAnswer names the series read by their Loki labels and writes the answer; false (the verdict counted) when
 // the labels cannot be proved, which leaves the request to the raw evaluator.
-func (p *Proxy) rootWriteAnswer(w http.ResponseWriter, ctx context.Context, c rootChunkRead, read map[string]manualSeriesSamples, instant bool) bool {
+func (p *Proxy) rootWriteAnswer(w http.ResponseWriter, ctx context.Context, c rootChunkRead, series map[string]manualSeriesSamples, instant, named bool) bool {
 	stage := time.Now()
-	series, ok := p.rootSeriesLabels(ctx, read, c)
-	if !ok {
-		p.rootStage("merge", "labels", stage)
-		return p.rootVerdict(rootLabelsUnproven)
+	if !named {
+		var ok bool
+		if series, ok = p.rootSeriesLabels(ctx, series, c); !ok {
+			p.rootStage("merge", "labels", stage)
+			return p.rootVerdict(rootLabelsUnproven)
+		}
 	}
 	endpoint := "query_range"
 	var status int

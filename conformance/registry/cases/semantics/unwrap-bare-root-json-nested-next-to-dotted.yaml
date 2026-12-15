@@ -16,6 +16,9 @@ why: |
   two spellings of a label the series keeps (one read with a `_msg` regular expression, json
   only, bounded as the raw evaluator's read), names each from its line, and reads those
   values' buckets again without them; the raw evaluator names such a row from its line.
+  After repeated identical hidden lines, range min and max can group candidates by
+  canonical value and original line in one stats query. Current lines decide the
+  labels. An incomplete projection falls back to the selective reads.
   WithLeadingFilter adds the match and its complement before the parser. The kn fixture
   keeps only zone.code in the flattened fields so the compact same-line read cannot
   answer instead. The nested east value lowers the east minimum from 11 to 3. Assigning
@@ -53,7 +56,7 @@ gap:
   area: 'internal/logsql/leading_filter.go (WithLeadingFilter), internal/proxy/bare_root_alike_keys.go (rootSpellingRows, lineOrderAlikeKeys), internal/proxy/bare_root_bucket_merge.go (rootSeriesLabels), internal/proxy/query_translation.go'
   loki: 'the line''s series is the first spelling''s value (the nested object here)'
   proxy: 'the value VictoriaLogs kept under zone.code'
-  planned_test: 'TestWithLeadingFilter (internal/logsql), TestQuerySemanticsMatrixAlikeKeys (test/e2e-compat), TestBareRootAlikeKeysMatchesLoki (internal/querycorpus, Loki engine oracle, VictoriaLogs v1.49.0 and v1.56.0); TestRootSpellingsPattern, TestRootSpellingRows, TestLineOrderAlikeKeys (internal/proxy)'
+  planned_test: 'TestWithLeadingFilter (internal/logsql), TestQuerySemanticsMatrixAlikeKeys (test/e2e-compat), TestBareRootAlikeKeysMatchesLoki (internal/querycorpus, Loki engine oracle, VictoriaLogs v1.49.0 and v1.56.0); TestRootSpellingsPattern, TestRootSpellingRows, TestRootSpelledExtrema, TestLineOrderAlikeKeys (internal/proxy)'
   note: 'Held in CI by TestBareRootAlikeKeysMatchesLoki, whose json fixture holds these lines (every run equals Loki). The read is a handler branch of the bucket merge, not a plan step yet.'
   clusters: []
 perf:

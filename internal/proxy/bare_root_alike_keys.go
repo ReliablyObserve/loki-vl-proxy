@@ -757,9 +757,17 @@ func (p *Proxy) rootSpellingRows(ctx context.Context, c rootChunkRead, n *rootNa
 	out := make(map[string][]rootRow)
 	affected := make(map[string]bool)
 	rows := 0
+	// Learn only whether one short line repeats often enough to justify
+	// grouping by it. Never reuse the previous window's label or value.
+	var repeated string
 	spelled := c
 	spelled.base = rootFilteredBase(c.base, match)
 	ok := p.rootReadRows(ctx, spelled, "", rowLimit, &rows, func(sid, msg string, at int64, value float64) bool {
+		if rows == 1 && len(msg) <= 1024 {
+			repeated = msg
+		} else if msg != repeated {
+			repeated = ""
+		}
 		val, held := values[sid]
 		if !held {
 			return true // a value read whole, or one that keeps no such label: its canonical value is Loki's
@@ -779,6 +787,12 @@ func (p *Proxy) rootSpellingRows(ctx context.Context, c rootChunkRead, n *rootNa
 	}
 	if len(affected) == 0 {
 		return nil, "", true
+	}
+	if repeated != "" && rows >= 64 && (c.manualFunc == "min" || c.manualFunc == "max") {
+		key := "spell:" + p.rootProceedKey(ctx, c)
+		if _, held := p.cachePeek(ctx, p.cache, key); !held {
+			p.cache.SetLocalOnlyWithTTL(key, []byte{1}, CacheTTLs["bare_root_proceed"])
+		}
 	}
 	excluded := rootFilteredBase(c.base, logsql.NotExpr{Expr: logsql.Group{Expr: match}})
 	ctx = context.WithValue(ctx, statsExtentRequestKey{}, false)
@@ -1069,4 +1083,64 @@ func (n *rootNamer) rootHasCollision(read map[string]manualSeriesSamples) bool {
 		}
 	}
 	return false
+}
+
+// rootSpelledExtrema tries a single stats read after a selective read found
+// many copies of one hidden spelling. The hint is local. The normal stats
+// extent cache may reuse settled buckets of the exact projected query.
+// Group the current candidates by their complete line, keeping the original
+// canonical labels too. Min and max of these groups merge exactly. A changed
+// distribution, ambiguous ordinary key or failed read can always fall back
+// to the regular stats and selective reads.
+func (p *Proxy) rootSpelledExtrema(ctx context.Context, c rootChunkRead) (map[string]manualSeriesSamples, bool) {
+	key := "spell:" + p.rootProceedKey(ctx, c)
+	if v, ok := p.cachePeek(ctx, p.cache, key); !ok || len(v) != 1 || v[0] != 1 {
+		return nil, false
+	}
+	pipe := logsql.PipeFormat{If: rootSpellingsHidden, Template: "!<" + dynamicSeriesHashLabel + ">\n<_msg>", ResultField: dynamicSeriesHashLabel}.String()
+	labels := []string{dynamicSeriesHashLabel}
+	read, err := p.collectRangeMetricHits(ctx, c.base+" "+pipe, labels, labels, false, c.statsAggFunc, c.startT.Add(-c.window), c.endT, c.bucket)
+	if err == nil && len(read) <= 8 {
+		n := p.newRootNamer(ctx, c.exposure, c.spec)
+		defer n.close()
+		if out, ok := p.rootNameExtrema(ctx, n, c, read); ok {
+			return out, true
+		}
+	}
+	p.cache.SetLocalOnlyWithTTL(key, []byte{0}, CacheTTLs["bare_root_proceed"])
+	return nil, false
+}
+
+func (p *Proxy) rootNameExtrema(ctx context.Context, n *rootNamer, c rootChunkRead, read map[string]manualSeriesSamples) (map[string]manualSeriesSamples, bool) {
+	out := make(map[string]manualSeriesSamples, len(read))
+	for k, entry := range read {
+		sid := rootCanonicalValue(k, entry)
+		var msg string
+		if rest, marked := strings.CutPrefix(sid, "!"); marked {
+			// A canonical label set quotes newlines in label values.
+			sid, msg, _ = strings.Cut(rest, "\n")
+			if msg == "" || len(msg) > 1024 {
+				return nil, false
+			}
+		}
+		if !strings.HasPrefix(sid, "{") || !strings.HasSuffix(sid, "}") {
+			return nil, false
+		}
+		name := n.rowName(sid, false, c.spec.unwrapField)
+		if msg == "" && len(name.alike) > 0 {
+			return nil, false
+		}
+		key, ok := name.metric(n, msg, false)
+		if !ok {
+			return nil, false
+		}
+		entry.Metric, entry.MetricKey = nil, true
+		if prev, held := out[key]; held {
+			if entry, ok = mergeAlikeRootSeries(c.manualFunc, prev, entry); !ok {
+				return nil, false
+			}
+		}
+		out[key] = entry
+	}
+	return out, p.rootAlikeSeriesBound(ctx, len(out))
 }
