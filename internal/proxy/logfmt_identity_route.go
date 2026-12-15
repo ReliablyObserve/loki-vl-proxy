@@ -324,7 +324,9 @@ func (p *Proxy) logfmtIdentityUncovered(ctx context.Context, params url.Values, 
 		from, to = logfmtIdentityEdgeSpan(req, req.first, req.last)
 		return from, to, true
 	}
-	chunks, _ := p.loadStatsExtentChunkTiers(ctx, req, lastStored, false)
+	// As statsExtentAnswer: a read of these buckets that just finished may still be being stored.
+	p.statsExtentPending.wait(ctx, req.key)
+	chunks := p.loadStatsExtentChunks(ctx, req, lastStored)
 	covered := make([][2]int64, 0, len(chunks))
 	for _, c := range chunks {
 		if lo, hi := max(c.from, req.first), statsExtentMin(c.to, req.last); lo <= hi {
