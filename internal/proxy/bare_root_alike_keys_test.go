@@ -402,6 +402,9 @@ func TestRootAlikeReplyKeysByLoweringMode(t *testing.T) {
 				return p.responseKey(endpoint, r, r.URL.RawQuery)
 			}
 			onKey, offKey := key(on), key(off)
+			if split && (!strings.Contains(offKey, "@lowering-off-v2:") || strings.Contains(onKey, "@lowering-off-v2:")) {
+				t.Errorf("%s %s: stale or shared legacy identity", endpoint, query)
+			}
 			if strings.Contains(onKey, dynamicUnwrapIdentityResponseVersion) != split ||
 				strings.Contains(offKey, dynamicUnwrapIdentityResponseVersion) != split || (onKey != offKey) != split {
 				t.Errorf("%s %s: expected separate keys = %t", endpoint, query, split)

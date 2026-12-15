@@ -20,9 +20,10 @@ why: |
   separate data difference in semantics/unwrap-first-last-same-nanosecond-ties.
 
   With -query-plan-lowering=false, the root identity lowering and its bucket
-  merge are disabled. Replaying the same data with the flag off still gives
-  series and value differences and HTTP 500 past the raw read bound. The
-  recorded comparison for the fix runs with the default flag enabled.
+  merge are disabled. The legacy evaluator resolves colliding spellings in
+  line order and retries oversized range reads in bounded time chunks.
+  TestBareRootAlikeKeysMatchesLoki checks both modes on the same recorded
+  requests, independently of the open route decision.
 request:
   method: GET
   path: /loki/api/v1/query_range

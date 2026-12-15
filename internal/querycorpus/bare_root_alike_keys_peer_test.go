@@ -14,9 +14,8 @@ import (
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/querycorpus"
 )
 
-// The legacy and planner handlers can both return 200 on this grid, with different series.
-// Warm one peer, then ask its replica. The planner must match Loki even when the legacy
-// peer answered first. Peers using the same mode should still reuse the cached answer.
+// Warm one peer, then ask its replica. Both must match Loki in either order.
+// Only peers using the same mode should reuse the cached answer.
 //
 // conformance: semantics/unwrap-bare-root-alike-keys-merge, semantics/unwrap-bare-root-alike-keys-route-open, loki_api_v1_query_range
 func TestBareRootAlikeKeysPeerIsolation(t *testing.T) {
@@ -41,6 +40,7 @@ func TestBareRootAlikeKeysPeerIsolation(t *testing.T) {
 		}{
 			{"off-to-on", [2]bool{true, false}},
 			{"on-to-off", [2]bool{false, true}},
+			{"off-to-off", [2]bool{true, true}},
 			{"on-to-on", [2]bool{false, false}},
 		} {
 			for _, flight := range []bool{false, true} {
@@ -120,11 +120,9 @@ func checkAlikeKeysPeerReply(t *testing.T, handler http.Handler, front *metricFr
 	if w.Code != http.StatusOK {
 		t.Fatalf("lowering off=%t: status %d: %.200s", off, w.Code, w.Body.String())
 	}
-	if !off {
-		run := metricHandlerRun{status: w.Code, body: w.Body.String(), sent: sent}
-		if diff := compareMetric(loki, run); len(diff.classes) > 0 {
-			t.Errorf("planner peer differs from Loki: %v", diff.classes)
-		}
+	run := metricHandlerRun{status: w.Code, body: w.Body.String(), sent: sent}
+	if diff := compareMetric(loki, run); len(diff.classes) > 0 {
+		t.Errorf("lowering off=%t: peer differs from Loki: %v", off, diff.classes)
 	}
 	if (len(sent) == 0) != wantReuse {
 		t.Errorf("lowering off=%t sent %d VL requests, want reuse=%t", off, len(sent), wantReuse)

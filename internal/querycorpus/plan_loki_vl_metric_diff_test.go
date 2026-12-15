@@ -747,6 +747,9 @@ func recordMetricAnswers(t *testing.T, path string, queries []metricQuery) {
 					// Twice: a probe a sibling's answer cancels in one run may be sent in another.
 					runMetricHandler(t, prof, r, front)
 					runMetricHandler(t, prof, r, front)
+					if path == alikeKeysAnswersPath {
+						runAlikeKeysLegacy(t, prof, r, front, nil)
+					}
 					if r.alsoDefaultBuffer {
 						defaults := r
 						defaults.bufLimit = 0

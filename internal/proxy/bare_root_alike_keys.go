@@ -441,7 +441,7 @@ func bareParserLineKind(baseQuery string) (logfmt, ok bool) {
 // carry the parsed labels, where the merge names such a line so too.
 func (p *Proxy) rawLineOrderAlikeKeys(originalQuery string, spec bareParserMetricCompatSpec, parsedInMetric bool) (logfmt, on bool) {
 	logfmt, ok := bareParserLineKind(spec.baseQuery)
-	return logfmt, ok && parsedInMetric && p.rootIdentityAnswer(originalQuery)
+	return logfmt, ok && parsedInMetric && p.rootParserIdentity(originalQuery)
 }
 
 // lineOrderAlikeKeys keeps, of the parsed keys of a raw row that one Loki label names (k.q and k_q on one line), the

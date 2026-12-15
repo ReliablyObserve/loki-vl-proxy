@@ -623,7 +623,7 @@ const dynamicUnwrapIdentityResponseVersion = "@unwrap-dynamic-identity-v6:"
 func dynamicIdentityModeFence(query string, lowering bool) string {
 	version := dynamicUnwrapIdentityResponseKeyVersion(query)
 	if version != "" && !lowering {
-		return dynamicUnwrapIdentityResponseVersion + "@lowering-off:"
+		return dynamicUnwrapIdentityResponseVersion + "@lowering-off-v2:"
 	}
 	return version
 }

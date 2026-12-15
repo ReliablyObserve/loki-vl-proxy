@@ -329,7 +329,13 @@ func (p *Proxy) rootChunkBound() int64 {
 // parser's dynamic identity (lower.RootDynamicUnwrapIdentity), with the query plan lowering on and the Loki-compatible
 // profile. Its answer may stream (armAnswerStream): a window of a series per line holds as many series as Loki answers.
 func (p *Proxy) rootIdentityAnswer(query string) bool {
-	if !p.queryPlanLowering || !p.lokiCompatibleProfile() {
+	return p.queryPlanLowering && p.rootParserIdentity(query)
+}
+
+// rootParserIdentity describes the labels of the result, independently of
+// which evaluator produced it. Inspecting the plan never enables lowering.
+func (p *Proxy) rootParserIdentity(query string) bool {
+	if !p.lokiCompatibleProfile() {
 		return false
 	}
 	spec, ok := parseBareParserMetricCompatSpec(query)

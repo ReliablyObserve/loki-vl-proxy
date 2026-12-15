@@ -53,8 +53,10 @@ why: |
   If a same-line filter exceeds the query length bound, the entire window falls back
   to the row evaluator. A missing filter cannot count as a successful empty read.
   Cached answers for these ranges and their enclosing expressions are versioned and
-  isolated by query-plan-lowering mode. A peer serving stream labels with lowering off
-  cannot supply an HTTP 200 to a peer serving parsed labels with lowering on.
+  isolated by query-plan-lowering mode. With lowering off the raw evaluator retains
+  the first spelling and splits oversized reads at step boundaries. Both modes
+  must match the same recorded Loki responses. Each peer can reuse only its
+  own mode's answers, with FleetFlight enabled or disabled.
 
   Two spellings of a label VictoriaLogs keeps one of (json only): an empty first key (Loki's
   series holds the label with an empty value; VictoriaLogs drops the empty key, so the

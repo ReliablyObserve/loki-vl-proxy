@@ -189,6 +189,7 @@ func TestBareRootAlikeKeysMatchesLoki(t *testing.T) {
 				if missing := answerRequests(run.missing); len(missing) > 0 {
 					t.Fatalf("%s %s %s: VictoriaLogs request %s was not recorded: record them again with LVP_RUN_ORACLES=1", prof.name, mr.kind, mq.q, missing[0])
 				}
+				runAlikeKeysLegacy(t, prof, mr, &metricFront{version: prof.version, answers: rec.VL[prof.version]}, &loki)
 				d := compareMetric(loki, run)
 				if mr.alsoDefaultBuffer {
 					checkCompactAlikeRead(t, prof, mr, mq.q, run)
@@ -213,7 +214,7 @@ func TestBareRootAlikeKeysMatchesLoki(t *testing.T) {
 					t.Errorf("%s %s %s: %s: %s", prof.name, mr.kind, mq.q, c, ex)
 				}
 				if merges && mr.bufLimit > 0 {
-					// Under the bound only the merge answers Loki's 200: the raw evaluator's read passes it.
+					// With lowering enabled these windows must still use the bucket merge.
 					r.mergeable++
 					if len(d.classes) == 0 && bucketMergeReads(run.sent) > 0 {
 						r.merged++
@@ -239,6 +240,31 @@ func TestBareRootAlikeKeysMatchesLoki(t *testing.T) {
 	}
 	if want := len(queries) * len(metricKinds()) * len(diffProfiles()); nonEmpty != want {
 		t.Errorf("%d of %d runs have a non-empty Loki answer, want all", nonEmpty, want)
+	}
+}
+
+// Use the same raw reads when recording and replaying. The two aligned
+// grids exercise both the single read and the bounded time chunks.
+func runAlikeKeysLegacy(t *testing.T, prof diffProfile, mr metricRequest, front *metricFront, loki *metricLokiAnswer) {
+	t.Helper()
+	mr.loweringOff = true
+	for {
+		run := runMetricHandler(t, prof, mr, front)
+		if loki != nil {
+			if missing := answerRequests(run.missing); len(missing) > 0 {
+				t.Fatalf("%s OFF %s missing %s", prof.name, mr.kind, missing[0])
+			}
+			if diff := compareMetric(*loki, run); len(diff.classes) > 0 {
+				t.Errorf("%s OFF %s %s buffer=%d: %v", prof.name, mr.kind, mr.form.Get("query"), mr.bufLimit, diff.classes)
+			}
+			if bucketMergeReads(run.sent) > 0 {
+				t.Errorf("%s OFF %s used bucket merge", prof.name, mr.kind)
+			}
+		}
+		if !mr.alsoDefaultBuffer || mr.bufLimit == 0 {
+			return
+		}
+		mr.bufLimit = 0
 	}
 }
 

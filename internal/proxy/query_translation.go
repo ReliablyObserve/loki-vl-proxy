@@ -2430,7 +2430,7 @@ func (p *Proxy) proxyBareParserMetricQueryRange(w http.ResponseWriter, r *http.R
 	// (translator.UnwrapGateFor), duration() and bytes() included.
 	// max and min over time at the root of a parser of every key name Loki's series (the bucket merge below); the stats
 	// fast path names a series per stream.
-	if !p.rootIdentityAnswer(originalQuery) && p.tryUnwrapViaStatsFastPath(w, r, start, originalQuery, spec, startNanos, endNanos, stepNanos) {
+	if !p.rootParserIdentity(originalQuery) && p.tryUnwrapViaStatsFastPath(w, r, start, originalQuery, spec, startNanos, endNanos, stepNanos) {
 		return
 	}
 
@@ -2447,7 +2447,7 @@ func (p *Proxy) proxyBareParserMetricQueryRange(w http.ResponseWriter, r *http.R
 	}
 	series, err := p.rawBareResult(r.Context(), raw, rawRead)
 	if err != nil && rawMeter.over && p.serveRawChunks(w, r, start, originalQuery, spec, startNanos, endNanos, stepNanos) {
-		// quantile_over_time and rate_counter of a window past the buffered bound, from time chunks (bare_raw_chunks.go).
+		// Oversized raw reads split at step boundaries (bare_raw_chunks.go).
 		return
 	}
 	if err != nil {
