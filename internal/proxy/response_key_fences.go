@@ -475,8 +475,10 @@ func keepUnwrapIdentityResponseKeyVersion(query string) string {
 // stream's, so a stream labelled severity="error" whose lines carry structured metadata level="debug" said debug on
 // every chain-served query, and a `| detected_level` filter kept those rows by that value). v1 named only the first
 // change, v2 (never released) the first two. v4: a series read per stream from a stream without a level label carried
-// no detected_level, where Loki gives its lines' level (semantics/detected-level-stream-stats-without-level).
-const streamLevelSeriesResponseVersion = "@stream-level-series-v4:"
+// no detected_level, where Loki gives its lines' level (semantics/detected-level-stream-stats-without-level). v5: the
+// bare-parser raw-row read named a series with the level a parser stage wrote into the row from the line, where Loki
+// keeps the detected_level stored with it (semantics/raw-metric-detected-level-stored-value).
+const streamLevelSeriesResponseVersion = "@stream-level-series-v5:"
 
 // streamLevelSeriesResponseKeyVersion is the fence of a query whose VictoriaLogs read may carry the detected_level
 // chain (levelChainReadIn: any metric query, any query naming detected_level), and of a

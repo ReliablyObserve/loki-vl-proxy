@@ -1242,7 +1242,7 @@ type metricSection struct {
 // TestPlanMatchesLokiOnMetricQueries runs the metric differential over the recorded answers (LVP_RUN_ORACLES=1
 // records them first) and holds its counts to the loki_metric_differential section of query-plan.json.
 //
-// conformance: architecture-syntax-package-layering
+// conformance: architecture-syntax-package-layering, semantics/raw-metric-detected-level-stored-value
 func TestPlanMatchesLokiOnMetricQueries(t *testing.T) {
 	if testing.Short() && os.Getenv("CI") == "" && os.Getenv("LVP_RUN_ORACLES") != "1" {
 		t.Skip("the metric differential runs every routed metric row on a fresh proxy; run without -short")

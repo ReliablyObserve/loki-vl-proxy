@@ -1,0 +1,62 @@
+id: semantics/raw-metric-detected-level-stored-value
+title: 'A range metric read from raw rows names its series with the detected_level stored with each line, not the level a parser stage wrote from the line (fixed)'
+pending: true
+proves:
+  - severity-detected-level-derivation
+  - metric-series-identity
+  - loki_api_v1_query_range
+  - loki_api_v1_query
+consumer: explore
+why: |
+  Loki keeps the detected_level structured metadata pushed with a line; a
+  `| logfmt`, `| json`, `| regexp` or `| pattern` stage that extracts a `level`
+  key from the line adds a `level` label and leaves detected_level as stored.
+  The raw-row read of a range metric over a parser (fetchBareParserMetricSeries:
+  a filter or drop after the parser, step longer than the range, an instant
+  query) took the row's `level` field for the stream descriptor, and once
+  VictoriaLogs' unpack_logfmt, unpack_json, extract or extract_regexp wrote the
+  line's own level key into the row, that value became detected_level. A line
+  `level=warn msg="retry"` stored with detected_level=error answered
+  detected_level="warn"; Loki answers "error".
+
+  Measured by the metric differential (TestPlanMatchesLokiOnMetricQueries,
+  recorded Loki 3.7.10 engine answers over VictoriaLogs v1.49.0 and v1.56.0): the
+  class "series: writes another value of detected_level" was listed on 5
+  delegated rows that read raw rows; it is gone on all 5. The rows keep their other
+  classes (the default series identity, semantics/ungrouped-logfmt-count-drops-parsed-labels,
+  and VictoriaLogs' reading of malformed logfmt lines, semantics/logfmt-malformed-lines),
+  so none of them leaves the delegated-known list.
+
+  Fixed: a detected_level stored with the row is read first (rule 1 of the
+  derivation, normalised), unless the stream itself carries a detected_level
+  label; a row without one derives it from its level fields as before. Answers
+  cached before the fix are fenced (@stream-level-series-v5).
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'count_over_time({app=~"bare-.*"} | logfmt | drop __error__ [1m])'
+    start: 'now-1h'
+    end: 'now'
+    step: '60'
+  headers:
+    X-Scope-OrgID: "0"
+  verify:
+    blocked_by: fixture
+    reason: "needs lines whose stored detected_level differs from their level key; held by the recorded engine answers of the metric differential"
+compare:
+  mode: exact
+  fields: [series labels]
+  expect: "Every series carries the detected_level stored with its lines, as Loki keeps it."
+gap:
+  status: fixed
+  fixed_by: "this change"
+  impact: explore-visible
+  effort: S
+  area: 'internal/proxy fetchBareParserMetricSeries (query_translation.go)'
+  loki: 'detected_level as stored with the line; the parsed level is a label of its own'
+  proxy: 'the same'
+  planned_test: 'TestBareParserMetric_DetectedLevelFromStoredValue (internal/proxy), TestPlanMatchesLokiOnMetricQueries (internal/querycorpus, recorded Loki engine answers; the delegated-known classes are held both ways)'
+  visual: none
+  visual_reason: 'a label value of a series in Explore; compared in the tests'
+  clusters: []

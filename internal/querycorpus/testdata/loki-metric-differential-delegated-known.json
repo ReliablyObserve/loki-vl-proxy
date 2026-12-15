@@ -11,7 +11,6 @@
       "adds a series Loki does not have": "a series Loki does not return is added",
       "misses a series Loki has": "a series Loki returns is missing",
       "series: adds a label": "a label Loki does not return is added to the series",
-      "series: writes another value of detected_level": "a label value differs from Loki's",
       "writes another value": "a value differs from Loki's"
     },
     "delegation": "RangeAgg route pipeline",
@@ -65,8 +64,7 @@
       "adds a series Loki does not have": "a series Loki does not return is added",
       "misses a point Loki has": "a point Loki returns is missing",
       "misses a series Loki has": "a series Loki returns is missing",
-      "series: adds a label": "a label Loki does not return is added to the series",
-      "series: writes another value of detected_level": "a label value differs from Loki's"
+      "series: adds a label": "a label Loki does not return is added to the series"
     },
     "delegation": "RangeAgg route pipeline",
     "q": "count_over_time({app=~\"bare-.*\"} | logfmt | drop __error__ [1m])"
@@ -378,8 +376,7 @@
     "classes": {
       "adds a point Loki does not have": "a point Loki does not return is added",
       "misses a series Loki has": "a series Loki returns is missing",
-      "series: misses a label": "a label Loki returns is missing from the series",
-      "series: writes another value of detected_level": "a label value differs from Loki's"
+      "series: misses a label": "a label Loki returns is missing from the series"
     },
     "delegation": "RangeAgg route pipeline",
     "q": "bytes_rate({app=~\"bare-.*\"} | logfmt [2m])"
@@ -520,8 +517,7 @@
     "classes": {
       "adds a point Loki does not have": "a point Loki does not return is added",
       "misses a series Loki has": "a series Loki returns is missing",
-      "series: misses a label": "a label Loki returns is missing from the series",
-      "series: writes another value of detected_level": "a label value differs from Loki's"
+      "series: misses a label": "a label Loki returns is missing from the series"
     },
     "delegation": "RangeAgg route pipeline",
     "q": "count_over_time({app=~\"bare-.*\"} | logfmt [2m])"
@@ -860,7 +856,6 @@
       "adds a series Loki does not have": "a series Loki does not return is added",
       "misses a point Loki has": "a point Loki returns is missing",
       "series: adds a label": "a label Loki does not return is added to the series",
-      "series: writes another value of detected_level": "a label value differs from Loki's",
       "writes another value": "a value differs from Loki's"
     },
     "delegation": "RangeAgg route pipeline",
