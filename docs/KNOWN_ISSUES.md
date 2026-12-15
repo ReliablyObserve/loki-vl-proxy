@@ -17,15 +17,15 @@ operational caveats that still matter in the current codebase.
 
 <!-- verified-numbers:start -->
 
-Verified 2026-12-14 on `3638f2d8b213` (Loki 3.7.10, VictoriaLogs v1.49.0 and v1.56.0), 63 check(s) red; see the [daily summary](https://github.com/ReliablyObserve/loki-vl-proxy/blob/main/conformance/registry/generated/verification/summary.json).
+Verified 2026-12-15 on `107401c2a517` (Loki 3.7.10, VictoriaLogs v1.49.0 and v1.56.0), 63 check(s) red; see the [daily summary](https://github.com/ReliablyObserve/loki-vl-proxy/blob/main/conformance/registry/generated/verification/summary.json).
 
-- Registry: 221 open, 257 fixed, 19 documented, 9 owner-kept, 6 upstream; open by impact: 120 explore-visible, 18 drilldown-visible, 2 grafana-datasource, 26 api-only, 55 edge.
-- Registry cases sent to Loki and the proxy, per VictoriaLogs version: v1.49.0: 210 match, 99 differ on equal data, 47 not comparable on that day's data, 180 blocked; v1.56.0: 209 match, 99 differ on equal data, 47 not comparable on that day's data, 181 blocked.
+- Registry: 225 open, 258 fixed, 19 documented, 9 owner-kept, 6 upstream; open by impact: 120 explore-visible, 18 drilldown-visible, 2 grafana-datasource, 26 api-only, 59 edge.
+- Registry cases sent to Loki and the proxy, per VictoriaLogs version: v1.49.0: 217 match, 94 differ on equal data, 49 not comparable on that day's data, 180 blocked; v1.56.0: 215 match, 96 differ on equal data, 49 not comparable on that day's data, 180 blocked.
 - Errors: 242 of 248 recorded Loki answers match, 6 known differences, 0 known leaks; 0 of 0 rows answered as recorded by the live Loki.
-- Grammar sweep of 25824 queries, re-verified live by `query-corpus.yaml` on 2026-12-14 (cancelled): 383 VictoriaLogs rejects the translator text, 32 accepted, translation fails, 24 error text differs, 23 proxy accepts, Loki rejects, 17 tree fact differs: binary operation, 12 error text differs, rejected at translation, 10 proxy rejects, Loki accepts, 4 tree fact differs: offsets, 4 tree fact differs: outermost operation, 3 tree fact differs: has a log pipeline.
+- Grammar sweep of 25824 queries, re-verified live by `query-corpus.yaml` on 2026-12-15 (failure): 383 VictoriaLogs rejects the translator text, 32 accepted, translation fails, 24 error text differs, 23 proxy accepts, Loki rejects, 17 tree fact differs: binary operation, 12 error text differs, rejected at translation, 10 proxy rejects, Loki accepts, 4 tree fact differs: offsets, 4 tree fact differs: outermost operation, 3 tree fact differs: has a log pipeline.
 - Performance, weekly full run verified 2026-12-14 (Loki 3.7.10): 637 comparable shape x range pairs, 404 faster, 219 on par, 14 slower; 7 rows above 2x Loki.
-- Performance, daily smoke verified 2026-12-14: 301 rows, 5 above 2x Loki, 6 weekly ratchet rows lost.
-- Cache reuse, verified 2026-12-14: registry cases on v1.49.0: 293 repeats served from the cache, 2 not (2 VictoriaLogs calls on the repeats); registry cases on v1.56.0: 293 repeats served from the cache, 2 not (2 VictoriaLogs calls on the repeats); perf smoke: 22 of 301 rows repeat without calling VictoriaLogs.
+- Performance, daily smoke verified 2026-12-15: 305 rows, 5 above 2x Loki, 8 weekly ratchet rows lost.
+- Cache reuse, verified 2026-12-15: registry cases on v1.49.0: 297 repeats served from the cache, 1 not (2 VictoriaLogs calls on the repeats); registry cases on v1.56.0: 297 repeats served from the cache, 1 not (2 VictoriaLogs calls on the repeats); perf smoke: 23 of 305 rows repeat without calling VictoriaLogs.
 
 <!-- verified-numbers:end -->
 
