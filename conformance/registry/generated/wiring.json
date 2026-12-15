@@ -1743,7 +1743,8 @@
       "test/e2e-compat/ordered_json_steps_cache_test.go",
       "test/e2e-compat/query_range_settled_steps_test.go",
       "test/e2e-fleet/peer_cache_proof_test.go",
-      "test/e2e-fleet/settled_steps_test.go"
+      "test/e2e-fleet/settled_steps_test.go",
+      "test/registry/reuse_test.go"
     ],
     "quality/secrets-outside-process-arguments": [
       "cmd/proxy/secret_flags_test.go",
@@ -9748,9 +9749,12 @@
     ],
     "test/recordshapes/recordshapes_test.go": [
       "semantics/record-shapes-match-loki"
+    ],
+    "test/registry/reuse_test.go": [
+      "quality/query-range-settled-steps"
     ]
   },
-  "tests_with_markers": 1189,
+  "tests_with_markers": 1190,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
