@@ -3805,7 +3805,10 @@
       "test/e2e-compat/unwrap_value_forms_test.go"
     ],
     "semantics/unwrap-stored-integer-field-gate": [
-      "internal/querycorpus/first_last_loki_diff_test.go"
+      "internal/querycorpus/first_last_loki_diff_test.go",
+      "internal/translate/unwrap_field_text_test.go",
+      "internal/translator/unwrap_gate_form_test.go",
+      "test/e2e-compat/unwrap_conversion_error_test.go"
     ],
     "semantics/unwrap-sum-without-collapses": [
       "internal/proxy/detected_level_stream_series_test.go",
@@ -8403,6 +8406,9 @@
     "internal/translate/stream_alias_test.go": [
       "field-mapping-label-names"
     ],
+    "internal/translate/unwrap_field_text_test.go": [
+      "semantics/unwrap-stored-integer-field-gate"
+    ],
     "internal/translate/unwrap_gate_syntax_test.go": [
       "semantics/unwrap-gate-parsefloat-divergences"
     ],
@@ -8494,6 +8500,9 @@
     ],
     "internal/translator/translator_test.go": [
       "severity/detected-level-stage-side-effects"
+    ],
+    "internal/translator/unwrap_gate_form_test.go": [
+      "semantics/unwrap-stored-integer-field-gate"
     ],
     "internal/translator/unwrap_gate_property_test.go": [
       "semantics/unwrap-gate-parsefloat-divergences",
@@ -9370,6 +9379,7 @@
       "semantics/json-parser-error-under-wrappers",
       "semantics/unwrap-conversion-error",
       "semantics/unwrap-conversion-error-stored-value-overwritten",
+      "semantics/unwrap-stored-integer-field-gate",
       "status-400"
     ],
     "test/e2e-compat/unwrap_duration_seconds_test.go": [
@@ -9606,7 +9616,7 @@
       "semantics/record-shapes-match-loki"
     ]
   },
-  "tests_with_markers": 1175,
+  "tests_with_markers": 1177,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
