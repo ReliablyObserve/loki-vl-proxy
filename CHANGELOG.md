@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- A replica waiting for the owner of a Logs Drilldown pattern state now
+  waits up to 5s by default (previously 30s). When local state covers the
+  complete range, `-peer-timeout` also bounds that wait. Set
+  `-patterns-owner-forward-timeout=30s` for the previous cold wait.
+  A range too large for either state build can now stop the longer
+  retention count. The request's operation breakdown records
+  `patterns_fallback:timeout` when the owner times out (#2248).
+
+### Fixed
+
+- Logs Drilldown now counts whole 10s samples before grouping them into
+  chart steps on the patterns counts path. A 1h chart with its default
+  14s step could put lines in the wrong step. Older cached answers and
+  snapshots are skipped on upgrade. Successful patterns responses include
+  Loki's UTF-8 charset.
+
 ## [2.473.0] - 2026-12-15
 
 ### Added

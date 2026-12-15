@@ -183,7 +183,7 @@ func TestPatternHistoryCountsMatchTheLinesWhicheverWindowsAreCached(t *testing.T
 		want := map[string]int{}
 		stepS := int64(step / time.Second)
 		for _, row := range rows {
-			bucket := row.at.Unix() / stepS * stepS
+			bucket := row.at.Unix() / 10 * 10 / stepS * stepS
 			if bucket*int64(time.Second) < scope.startNs || row.at.UnixNano() >= scope.endNs {
 				continue
 			}

@@ -3,6 +3,16 @@
   "oracle": "docker-compose Loki reference",
   "cases": [
     {
+      "id": "patterns_level_info_hour",
+      "family": "drilldown",
+      "endpoint": "patterns",
+      "query": "{level=\"info\"}",
+      "window": "1h",
+      "expectation": "success",
+      "compare": "pattern_samples",
+      "require_non_empty": true
+    },
+    {
       "id": "detected_fields_recent_sample",
       "family": "field_discovery",
       "endpoint": "detected_fields",

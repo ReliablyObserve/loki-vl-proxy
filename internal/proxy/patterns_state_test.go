@@ -56,18 +56,24 @@ func writeStateCounts(w http.ResponseWriter, q string, rows []stateRow) {
 		first              time.Time
 		n                  int
 	}
-	step := int64(0)
-	if i := strings.Index(q, "stats by (_time:"); i >= 0 {
-		rest := q[i+len("stats by (_time:"):]
-		step, _ = strconv.ParseInt(rest[:strings.Index(rest, "s")], 10, 64)
+	// The timeline can have two stats pipes: count the samples, then
+	// sum the counts by step. Apply their buckets in query order.
+	var steps []int64
+	for _, part := range strings.Split(q, "stats by (_time:")[1:] {
+		step, _ := strconv.ParseInt(part[:strings.Index(part, "s")], 10, 64)
+		steps = append(steps, step)
 	}
 	groups := map[[3]string]*group{}
 	var order [][3]string
 	for _, row := range rows {
 		key := stateDigits.ReplaceAllString(row.msg, "<N>")
 		bucket := ""
-		if step > 0 {
-			bucket = time.Unix(row.at.Unix()/step*step, 0).UTC().Format(time.RFC3339)
+		if len(steps) > 0 {
+			at := row.at.Unix()
+			for _, step := range steps {
+				at = at / step * step
+			}
+			bucket = time.Unix(at, 0).UTC().Format(time.RFC3339)
 		}
 		k := [3]string{row.level, key, bucket}
 		g := groups[k]
@@ -98,7 +104,7 @@ func writeStateCounts(w http.ResponseWriter, q string, rows []stateRow) {
 		}
 		g := groups[k]
 		out := map[string]string{"level": g.level, patternCountsGroupHash: g.key, "c": strconv.Itoa(g.n)}
-		if step > 0 {
+		if len(steps) > 0 {
 			out["_time"] = k[2]
 		} else {
 			out["_msg"], out[patternCountsMaxField], out[patternCountsFirstField] = g.lo, g.hi, g.first.Format(time.RFC3339Nano)
@@ -136,7 +142,11 @@ func (f *fakeStateVL) server(t testing.TB) *httptest.Server {
 		var in []stateRow
 		for _, row := range f.rows {
 			app, pod, _ := strings.Cut(row.stream, "/")
-			if ns := row.at.UnixNano(); ns >= from && ns < to && strings.Contains(q, `app:="`+app+`"`) && (!strings.Contains(q, "pod:=") || strings.Contains(q, `pod:="`+pod+`"`)) {
+			matches := strings.Contains(q, `app:="`+app+`"`)
+			if !strings.Contains(q, "app:=") {
+				matches = strings.Contains(q, `level:="`+row.level+`"`)
+			}
+			if ns := row.at.UnixNano(); ns >= from && ns < to && matches && (!strings.Contains(q, "pod:=") || strings.Contains(q, `pod:="`+pod+`"`)) {
 				in = append(in, row)
 			}
 		}
