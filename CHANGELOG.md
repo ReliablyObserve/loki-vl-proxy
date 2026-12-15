@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Set `-stats-memory-max-parts` to 2 through 16 to recover a fixed VictoriaLogs
+  pipe memory refusal reported by a gateway as 502. The proxy reads smaller
+  bucket ranges in sequence at the original step. The default of 0 keeps the
+  previous behavior (#2236).
+
 ### Changed
 
 - **Breaking change**. A gateway 502 reporting a fixed VictoriaLogs pipe

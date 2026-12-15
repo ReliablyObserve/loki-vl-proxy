@@ -1825,7 +1825,8 @@
       "internal/proxy/backend_response_guard_test.go"
     ],
     "semantics/backend-fixed-memory-answer": [
-      "internal/proxy/backend_retry_test.go"
+      "internal/proxy/backend_retry_test.go",
+      "internal/proxy/stats_memory_split_test.go"
     ],
     "semantics/backend-fixed-memory-refusal": [
       "internal/proxy/backend_retry_test.go"
@@ -3235,6 +3236,9 @@
       "internal/proxy/fail_fast_unicode_test.go",
       "internal/proxy/keep_series_grouping_test.go"
     ],
+    "semantics/stats-fixed-memory-split": [
+      "internal/proxy/stats_memory_split_test.go"
+    ],
     "semantics/stddev-stdvar-grouped-values": [
       "internal/proxy/stddev_grouped_differential_test.go",
       "internal/proxy/stddev_grouped_test.go",
@@ -4269,7 +4273,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 916,
+  "registry_items": 917,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -7064,6 +7068,10 @@
       "quality/stats-tumbling-relabel-one-pass",
       "series-limits-and-partial-results"
     ],
+    "internal/proxy/stats_memory_split_test.go": [
+      "semantics/backend-fixed-memory-answer",
+      "semantics/stats-fixed-memory-split"
+    ],
     "internal/proxy/stats_query_range_throttle_test.go": [
       "limits/drilldown-breakdown-exact"
     ],
@@ -9634,7 +9642,7 @@
       "semantics/record-shapes-match-loki"
     ]
   },
-  "tests_with_markers": 1179,
+  "tests_with_markers": 1180,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
@@ -9807,5 +9815,5 @@
     "versions/capabilities-floor-vs-matrix",
     "versions/rejected-stats-query-wording-vl-1.47"
   ],
-  "wired_items": 632
+  "wired_items": 633
 }

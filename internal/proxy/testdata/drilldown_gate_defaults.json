@@ -303,6 +303,7 @@
     "SlowQueryLogRawQueries": true,
     "SlowQueryThreshold": 3000000000,
     "SlowUpstreamThreshold": 2000000000,
+    "StatsMemoryMaxParts": 0,
     "StatsQueryRangeConcurrency": 0,
     "StatsQueryRangeInterQueryDelayMs": 200,
     "StreamFields": null,

@@ -636,6 +636,9 @@ type Config struct {
 	// reads (tailSettleDelay); 0 selects the default (5s), a negative value
 	// reads up to now.
 	TailSettleDelay time.Duration
+	// StatsMemoryMaxParts caps the number of bucket ranges after a fixed memory refusal. Zero disables splitting.
+	StatsMemoryMaxParts int
+
 	// BackendRetryAttempts (-backend-retry-attempts) is how many times a
 	// VictoriaLogs read that failed for a reason a retry can fix (a refused or
 	// reset connection, a 429, 502, 503 or 504 answer) is sent again before
@@ -1143,6 +1146,7 @@ type Proxy struct {
 	statsQueryRangeSem                    chan struct{} // limits concurrent VL stats_query_range calls (nil=unlimited)
 	heavyQueryLimiter                     *heavyQueryLimiter
 	metadataScanLimiter                   *metadataScanLimiter
+	statsMemoryMaxParts                   int
 	backendRetry                          *backendRetryPolicy
 	labelWarmBackoff                      *labelWarmBackoff  // per preset window retry delay after a failed warm
 	metadataInventoryParallelism          int                // bucket listings in flight per request; 0 = inventory off
@@ -1473,6 +1477,9 @@ func newCoalescer(disabled bool) *mw.Coalescer {
 
 //nolint:gocyclo // constructor wires many optional config knobs (URLs, levels, multi-tenant, caches, ruler/alerts, telemetry); complexity is inherent to top-level assembly.
 func New(cfg Config) (*Proxy, error) {
+	if n := cfg.StatsMemoryMaxParts; n != 0 && (n < 2 || n > 16) {
+		return nil, fmt.Errorf("invalid -stats-memory-max-parts: %d (must be 0 or 2 to 16)", n)
+	}
 	switch cfg.DrilldownSeriesLimitMode {
 	case "", drilldownSeriesLimitLoki, drilldownSeriesLimitBusiest:
 	default:
@@ -2155,6 +2162,7 @@ func New(cfg Config) (*Proxy, error) {
 	if p.metadataScanLimiter != nil {
 		p.metadataScanLimiter.localCalls = func() int { return int(p.selectCallsInFlight.Load()) }
 	}
+	p.statsMemoryMaxParts = cfg.StatsMemoryMaxParts
 	p.backendRetry = newBackendRetryPolicy(cfg.BackendRetryAttempts, cfg.BackendRetryMaxWait, cfg.BackendRetryBudgetRatio)
 	p.metadataInventoryParallelism = resolveMetadataInventoryParallelism(cfg.MetadataInventoryParallelism)
 	p.metadataInventoryPrefetch = cfg.MetadataInventoryPrefetch

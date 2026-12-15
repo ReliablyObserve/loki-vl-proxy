@@ -912,6 +912,13 @@ func (p *OTLPPusher) loweringShadowMetrics(now int64) []map[string]interface{} {
 
 func (p *OTLPPusher) internalOperationMetrics(now int64) []map[string]interface{} {
 	metrics := make([]map[string]interface{}, 0, 2)
+	var splitPoints []map[string]interface{}
+	p.metrics.visitStatsMemorySplits(func(parts, outcome string, count int64) {
+		splitPoints = append(splitPoints, p.counterDP(statsMemoryMetric, count, now, attr("parts", parts), attr("outcome", outcome)))
+	})
+	if len(splitPoints) > 0 {
+		metrics = append(metrics, p.sumMetric(statsMemoryMetric, statsMemoryHelp, "", splitPoints...))
+	}
 	counterKeys := sortedKeys(mapsFromCounters(p.metrics.internalOperationTotal))
 	counterPoints := make([]map[string]interface{}, 0, len(counterKeys))
 	for _, key := range counterKeys {
