@@ -304,7 +304,7 @@ func (w patternWindowInputs) from(startNs int64) patternWindowInputs {
 // over its own lines (patternWindowInputsKey), and windows of the two forms must not be read together.
 func (p *Proxy) patternHistoryWindowKey(r *http.Request, filter logsql.FilterExpr, step time.Duration, w queryRangeWindow) string {
 	stepParam := strconv.FormatInt(int64(step/time.Second), 10) + "s"
-	return p.patternWindowCacheKey(r, "history "+filter.String(), stepParam, maxPatternResponseLimit, p.limits().PatternsCountsRows, w.startNs, w.endNs)
+	return p.patternWindowCacheKey(r, "history2 "+filter.String(), stepParam, maxPatternResponseLimit, p.limits().PatternsCountsRows, w.startNs, w.endNs)
 }
 
 // patternHistoryChunkKey names, per tenant, selector and step, how many windows a history read held within
@@ -355,8 +355,11 @@ func (p *Proxy) readPatternHistoryRun(r *http.Request, scope patternQueryScope, 
 	// last step does (the history's end at most), so a step that crosses into the next window is counted here in
 	// full and the next window's read, starting at its own first step, does not count it again.
 	step := int64(scope.step)
-	from := ceilToStep(windows[run[0]].startNs, step)
-	to := ceilToStep(windows[run[len(run)-1]].endNs+1, step)
+	// The first sample of a step starts at or after its boundary. Align
+	// both ends to those samples, or a split would cut a 10 s sample in
+	// two and assign part of it to the next cached window.
+	from := patternSamplesEndNs(ceilToStep(windows[run[0]].startNs, step))
+	to := patternSamplesEndNs(ceilToStep(windows[run[len(run)-1]].endNs+1, step))
 	if to > scope.endNs {
 		to = scope.endNs
 	}

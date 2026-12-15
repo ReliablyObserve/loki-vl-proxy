@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"reflect"
 	"strconv"
 	"testing"
 	"time"
@@ -101,7 +103,7 @@ func samplesEndAnswerAt(t *testing.T, p *Proxy, start, end time.Time, step strin
 // it, just after it and inside it, over 5 minutes (10 s steps) and an hour (14 s steps, and 60 s asked), each range
 // starting as far inside a sample as it ends (a sample starting before the range is left out).
 //
-// conformance: drilldown/patterns-range-end-inside-sample, drilldown/patterns-full-range-counts, loki_api_v1_patterns, patterns-loki-mining
+// conformance: drilldown/patterns-counts-tier-step-buckets, drilldown/patterns-range-end-inside-sample, drilldown/patterns-full-range-counts, loki_api_v1_patterns, patterns-loki-mining
 func TestPatternsRangeEndingInsideASampleCountsItWhole(t *testing.T) {
 	b := stateNow.Add(-30 * time.Minute) // starts a sample (and an hour's 14 s step grid is epoch-aligned)
 	rows := samplesEndRows(b.Add(-70*time.Minute), b.Add(40*time.Second))
@@ -128,11 +130,6 @@ func TestPatternsRangeEndingInsideASampleCountsItWhole(t *testing.T) {
 	}
 	for _, tier := range []string{"state", "exact", "counts"} {
 		for _, rg := range ranges {
-			if tier == "counts" && rg.step%10 != 0 {
-				// The counts tier buckets lines by their own time: exact for a step of whole samples only
-				// (drilldown/patterns-counts-tier-step-buckets).
-				continue
-			}
 			for _, c := range ends {
 				t.Run(tier+"/"+rg.name+"/"+c.name, func(t *testing.T) {
 					vl := &fakeStateVL{}
@@ -315,5 +312,71 @@ func TestPatternsCountsTierRangeEndingInsideASampleReusesItsReads(t *testing.T) 
 	ask(later.Add(-2*time.Hour), later)
 	if extra := calls() - cold; extra <= 0 || extra >= cold {
 		t.Fatalf("a later end: %d VictoriaLogs calls after %d cold, want fewer (the settled window from the cache)", extra, cold)
+	}
+}
+
+// Loki 3.7.10 recorded 30 steps for these 200 lines. Grouping the lines
+// directly into 14 s steps gives the same total but only 29 steps.
+//
+// conformance: performance/patterns-owner-wait, peer-cache-patterns, drilldown/patterns-counts-tier-step-buckets, loki_api_v1_patterns
+func TestPatternsOverCapMatchesLokiHour(t *testing.T) {
+	raw, err := os.ReadFile("testdata/loki_patterns_info_hour.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var oracle struct {
+		Request, ContentType string
+		Status               int
+		Body                 any
+	}
+	if err := json.Unmarshal(raw, &oracle); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Unix(1797343008, 0).UTC()
+	vl := &fakeStateVL{}
+	vl.add(stateLines("api/a", "info", "order %d shipped to berlin", now.Add(-40*time.Minute), 200)...)
+	p := newStateProxy(t, vl, &now, 1<<30)
+	p.patternsExactMaxLines = 100
+	p.patternState.maxBuildLines = 0
+	mux := http.NewServeMux()
+	p.RegisterRoutes(mux)
+	for attempt := range 2 {
+		req := httptest.NewRequest(http.MethodGet, oracle.Request, nil)
+		req.Header.Set("X-Scope-OrgID", "0")
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, req)
+		if got := w.Header().Get("Content-Type"); got != oracle.ContentType {
+			t.Fatalf("attempt %d Content-Type %q, want %q", attempt, got, oracle.ContentType)
+		}
+		var got any
+		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || w.Code != oracle.Status || !reflect.DeepEqual(got, oracle.Body) {
+			t.Fatalf("status %d err %v body %s want %s", w.Code, err, w.Body, raw)
+		}
+	}
+	vl.mu.Lock()
+	defer vl.mu.Unlock()
+	if vl.countsCalls != 2 || len(vl.lineRanges) != 0 {
+		t.Fatalf("counts calls %d, line reads %d, want one pair of counts and no lines", vl.countsCalls, len(vl.lineRanges))
+	}
+}
+
+// A step starting before the request can still contain its first complete
+// sample. Those lines count toward Loki's 30-line threshold.
+//
+// conformance: drilldown/patterns-counts-tier-step-buckets, loki_api_v1_patterns
+func TestPatternsCountsFirstStepMeetsThreshold(t *testing.T) {
+	start := time.Unix(1797339408, 0).UTC()
+	end := start.Add(time.Hour)
+	now := end
+	rows := stateLines("api/a", "info", "order %d shipped to berlin", start.Add(2*time.Second), lokiPatternMinLines)
+	vl := &fakeStateVL{}
+	vl.add(rows...)
+	p := newStateProxy(t, vl, &now, 1<<30)
+	p.patternState = nil
+	p.patternsExactMaxLines = 10
+	got := samplesEndAnswer(t, p, start, end)
+	want := lokiPatternSamples(rows, start, end, 14)
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("samples %v, want %v", got, want)
 	}
 }
