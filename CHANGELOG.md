@@ -24,6 +24,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   14s step could put lines in the wrong step. Older cached answers and
   snapshots are skipped on upgrade. Successful patterns responses include
   Loki's UTF-8 charset.
+- A metric query such as `avg by (app) (stdvar_over_time({app="api-gateway"} | logfmt | unwrap duration_ms [5m]))`
+  now answers Loki's `SampleExtractionErr` 400 when a line holds a value the unwrap cannot convert and the step is
+  shorter than the range. It used to answer 200 with the query plan's lowering on. The same applied to other range
+  functions over `| unwrap` (such as `avg_over_time`, `max_over_time` or `last_over_time`, plain or with `duration()`
+  or `bytes()`) under `sum`, `avg`, `max` or `min` after a bare `| json` or `| logfmt`, also inside a binary operation.
+  The check that reads the rejected line again now reads it without the series grouping written ahead of the
+  conversion, which had cleared the line's stream id. Reads of clean data send nothing new. Answers cached as a 200
+  for such queries are not served after the upgrade. Refs #2210.
 
 ## [2.473.0] - 2026-12-15
 
@@ -52,14 +60,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `"level":"info"`). The series read from VictoriaLogs stats lost that label and showed one series where Loki shows
   its own `_extracted` series. A key with another value, or no collision, was and stays as before; values, order,
   limits, fallbacks and VictoriaLogs calls do not change.
-- A metric query such as `avg by (app) (stdvar_over_time({app="api-gateway"} | logfmt | unwrap duration_ms [5m]))`
-  now answers Loki's `SampleExtractionErr` 400 when a line holds a value the unwrap cannot convert and the step is
-  shorter than the range. It used to answer 200 with the query plan's lowering on. The same applied to other range
-  functions over `| unwrap` (such as `avg_over_time`, `max_over_time` or `last_over_time`, plain or with `duration()`
-  or `bytes()`) under `sum`, `avg`, `max` or `min` after a bare `| json` or `| logfmt`, also inside a binary operation.
-  The check that reads the rejected line again now reads it without the series grouping written ahead of the
-  conversion, which had cleared the line's stream id. Reads of clean data send nothing new. Answers cached as a 200
-  for such queries are not served after the upgrade. Refs #2210.
 
 ## [2.472.0] - 2026-12-15
 
