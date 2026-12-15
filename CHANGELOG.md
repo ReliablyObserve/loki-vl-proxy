@@ -16,6 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Generic gateway failures and shared memory refusals still return 500
   when retries run out (#2237).
 
+## [2.471.0] - 2026-12-15
+
 ### Fixed
 
 - A VictoriaLogs 502 that reports a fixed memory limit for a query pipe no longer
