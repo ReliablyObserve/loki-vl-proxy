@@ -13,8 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `max_over_time({app="api-gateway"} | logfmt duration_ms | unwrap duration_ms [5m])` or
   `sum by (app) (avg_over_time({app="api-gateway"} | json duration_ms | unwrap duration_ms [5m]))`, now answers Loki's
   `SampleExtractionErr` 400 when a line holds a value the unwrap cannot convert. It used to answer 200 without those
-  samples. The error names the same series as Loki, including a listed key the line does not hold as an empty label
-  (`route=""`). An alias in a json list (`d="duration_ms"`) is covered; an alias in a logfmt list still answers 200 and
+  samples. The error names the series Loki names for the shapes the Loki differential holds, including a listed key the line does not
+  hold as an empty label (`route=""`); when a log holds several rejected values Loki's choice of the one it names is not
+  always the proxy's. An alias in a json list (`d="duration_ms"`) is covered; an alias in a logfmt list still answers 200 and
   is tracked as an open difference. Reads of clean data send nothing new. A 200 cached before the upgrade is served until
   its response-cache entry expires.
 

@@ -51,6 +51,8 @@ var extractionListErrorQueries = []string{
 	// A json list.
 	`max_over_time({app="api-gateway"} | json duration_ms | unwrap duration_ms [5m])`,
 	`max_over_time({app="api-gateway"} | json d="duration_ms" | unwrap d [5m])`,
+	// A list that does not name the unwrapped label: Loki has no sample for it.
+	`max_over_time({app="api-gateway"} | logfmt msg | unwrap duration_ms [5m])`,
 	// The alias of a logfmt list over data without a rejected value.
 	`avg_over_time({app="api-gateway"} != "abc" != "x1" | logfmt d="duration_ms" | unwrap d [5m])`,
 }
@@ -80,7 +82,7 @@ var extractionListErrorKnown = func() map[string]map[string]string {
 		}
 	}
 	all := []string{"instant", "step=range", "step<range", "step>range"}
-	// An alias in a logfmt list is read from raw rows, which carry no conversion check.
+	// The kinds every known run holds: an alias in a logfmt list is read from raw rows, which carry no conversion check.
 	aliasKinds := slices.Concat(all, func() (out []string) {
 		for _, k := range all {
 			out = append(out, k+" lowering off")
@@ -88,6 +90,9 @@ var extractionListErrorKnown = func() map[string]map[string]string {
 		return out
 	}())
 	add(`avg_over_time({app="api-gateway"} | logfmt d="duration_ms" | unwrap d [5m])`, alias, aliasKinds...)
+	// A list that does not name the unwrapped label: the unwrap reads the label from the whole line, so a series is
+	// answered where Loki has no sample (the list drops the label).
+	add(`max_over_time({app="api-gateway"} | logfmt msg | unwrap duration_ms [5m])`, alias, aliasKinds...)
 	return known
 }()
 
