@@ -1824,6 +1824,10 @@
       "internal/proxy/backend_response_guard_review_test.go",
       "internal/proxy/backend_response_guard_test.go"
     ],
+    "semantics/backend-fixed-memory-answer": [
+      "internal/proxy/backend_retry_test.go",
+      "internal/proxy/stats_memory_split_test.go"
+    ],
     "semantics/backend-fixed-memory-refusal": [
       "internal/proxy/backend_retry_test.go"
     ],
@@ -2055,6 +2059,7 @@
     "semantics/error-layer-backend-text": [
       "internal/lokierr/lokierr_test.go",
       "internal/proxy/alerting_backend_failure_test.go",
+      "internal/proxy/backend_retry_test.go",
       "internal/proxy/capture_error_replay_test.go",
       "internal/proxy/error_layer_fail_test.go",
       "internal/proxy/error_layer_gate_test.go",
@@ -3231,6 +3236,9 @@
       "internal/proxy/fail_fast_unicode_test.go",
       "internal/proxy/keep_series_grouping_test.go"
     ],
+    "semantics/stats-fixed-memory-split": [
+      "internal/proxy/stats_memory_split_test.go"
+    ],
     "semantics/stddev-stdvar-grouped-values": [
       "internal/proxy/stddev_grouped_differential_test.go",
       "internal/proxy/stddev_grouped_test.go",
@@ -3582,12 +3590,14 @@
       "internal/proxy/bare_raw_chunks_test.go",
       "internal/proxy/bare_root_bucket_merge_race_test.go",
       "internal/proxy/bare_root_bucket_merge_test.go",
+      "internal/proxy/bare_root_level_extracted_test.go",
       "internal/proxy/memory_body_test.go",
       "internal/proxy/root_admission_test.go",
       "internal/proxy/root_ahead_test.go",
       "internal/proxy/root_memory_test.go",
       "internal/proxy/root_raw_read_once_test.go",
       "internal/querycorpus/bare_root_bucket_merge_loki_diff_test.go",
+      "internal/querycorpus/bare_root_level_extracted_loki_diff_test.go",
       "internal/queryplan/lower/unwrap_root_identity_test.go",
       "test/e2e-compat/unwrap_bare_root_bucket_merge_test.go",
       "test/e2e-fleet/bare_root_verdicts_test.go"
@@ -4263,7 +4273,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 914,
+  "registry_items": 917,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -4913,7 +4923,9 @@
       "semantics/window-read-repeated-once"
     ],
     "internal/proxy/backend_retry_test.go": [
+      "semantics/backend-fixed-memory-answer",
       "semantics/backend-fixed-memory-refusal",
+      "semantics/error-layer-backend-text",
       "semantics/transient-backend-failure-is-retried"
     ],
     "internal/proxy/backend_stale_cancel_test.go": [
@@ -4940,6 +4952,9 @@
       "semantics/unwrap-bare-root-series-bucket-merge"
     ],
     "internal/proxy/bare_root_bucket_merge_test.go": [
+      "semantics/unwrap-bare-root-series-bucket-merge"
+    ],
+    "internal/proxy/bare_root_level_extracted_test.go": [
       "semantics/unwrap-bare-root-series-bucket-merge"
     ],
     "internal/proxy/binary_aggregation_differential_test.go": [
@@ -7053,6 +7068,10 @@
       "quality/stats-tumbling-relabel-one-pass",
       "series-limits-and-partial-results"
     ],
+    "internal/proxy/stats_memory_split_test.go": [
+      "semantics/backend-fixed-memory-answer",
+      "semantics/stats-fixed-memory-split"
+    ],
     "internal/proxy/stats_query_range_throttle_test.go": [
       "limits/drilldown-breakdown-exact"
     ],
@@ -7622,6 +7641,9 @@
       "semantics/zero-range-metric"
     ],
     "internal/querycorpus/bare_root_bucket_merge_loki_diff_test.go": [
+      "semantics/unwrap-bare-root-series-bucket-merge"
+    ],
+    "internal/querycorpus/bare_root_level_extracted_loki_diff_test.go": [
       "semantics/unwrap-bare-root-series-bucket-merge"
     ],
     "internal/querycorpus/binary_operand_filter_loki_diff_test.go": [
@@ -9620,7 +9642,7 @@
       "semantics/record-shapes-match-loki"
     ]
   },
-  "tests_with_markers": 1177,
+  "tests_with_markers": 1180,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
@@ -9793,5 +9815,5 @@
     "versions/capabilities-floor-vs-matrix",
     "versions/rejected-stats-query-wording-vl-1.47"
   ],
-  "wired_items": 631
+  "wired_items": 633
 }

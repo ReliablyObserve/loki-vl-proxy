@@ -264,6 +264,7 @@ func TestConstructorTexts(t *testing.T) {
 		{Canceled(cause), KindCanceled, 499, "the request was cancelled by the client"},
 		{Deadline(cause), KindDeadline, http.StatusGatewayTimeout, "request timed out, decrease the duration of the request or add more label matchers (prefer exact match over regex match) to reduce the amount of data processed"},
 		{QueueFull(cause), KindQueueFull, http.StatusTooManyRequests, "too many outstanding requests"},
+		{BackendMemoryLimit(cause), KindBackendFailed, http.StatusBadGateway, "Backend query exceeded its memory limit"},
 		{BackendFailed(cause), KindBackendFailed, http.StatusInternalServerError, "Internal Server Error"},
 		{Internal(cause), KindInternal, http.StatusInternalServerError, "Internal Server Error"},
 		{SeriesLimit(500), KindLimit, http.StatusBadRequest, "maximum number of series (500) reached for a single query; consider reducing query cardinality by adding more specific stream selectors, reducing the time range, or aggregating results with functions like sum(), count() or topk()"},

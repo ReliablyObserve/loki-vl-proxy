@@ -119,6 +119,8 @@ const (
 	// authentication (-server.auth-users-file, 401). Loki has no caller
 	// authentication of its own, so the text is the proxy's.
 	MsgUnauthorized
+	// MsgBackendMemory: a fixed memory refusal relayed by a gateway.
+	MsgBackendMemory
 	msgCount
 )
 
@@ -171,6 +173,7 @@ var messages = [msgCount]message{
 	MsgQueueFull:         {"queue-full", KindQueueFull, http.StatusTooManyRequests, ShapeRoute},
 	MsgCanceled:          {"canceled", KindCanceled, StatusClientClosedRequest, ShapeRoute},
 	MsgDeadline:          {"deadline", KindDeadline, http.StatusGatewayTimeout, ShapeRoute},
+	MsgBackendMemory:     {"backend-memory-limit", KindBackendFailed, http.StatusBadGateway, ShapeRoute},
 	MsgBackendFailed:     {"backend-failed", KindBackendFailed, http.StatusInternalServerError, ShapeRoute},
 	MsgInternal:          {"internal", KindInternal, http.StatusInternalServerError, ShapeRoute},
 	MsgWriteNotSupported: {"write-not-supported", KindRoute, http.StatusMethodNotAllowed, ShapeHTTPError},
@@ -201,6 +204,7 @@ const (
 	textCanceled      = "the request was cancelled by the client"
 	textDeadline      = "request timed out, decrease the duration of the request or add more label matchers (prefer exact match over regex match) to reduce the amount of data processed"
 	textQueueFull     = "too many outstanding requests"
+	textBackendMemory = "Backend query exceeded its memory limit"
 	textInternal      = "Internal Server Error"
 	textWriteBlocked  = "write operations are not supported, this is a read-only proxy"
 	textNotFound      = "404 page not found"
@@ -454,6 +458,11 @@ func Canceled(cause error) *Error { return newError(MsgCanceled, textCanceled, c
 
 // Deadline is a request that ran out of time.
 func Deadline(cause error) *Error { return newError(MsgDeadline, textDeadline, cause) }
+
+// BackendMemoryLimit preserves the gateway status without exposing the pipe or its budget.
+func BackendMemoryLimit(cause error) *Error {
+	return newError(MsgBackendMemory, textBackendMemory, cause)
+}
 
 // BackendFailed is a failed storage call: cause is the backend's failure,
 // for the log only.
