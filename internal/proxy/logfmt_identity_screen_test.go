@@ -97,6 +97,32 @@ func logfmtIdentityQuoteLine(r *rand.Rand) string {
 	return b.String()
 }
 
+// logfmtIdentityFoldLines hold the Kelvin sign U+212A, which the screen's bare-value `=` term reads with a spelling of
+// its own (lower.logfmtIdentityBareEqualsTerm): in a bare value between two `=`, before and after such a value, in a
+// quoted value before a bare `=`, with `=` inside a quoted value, and on plain lines.
+var logfmtIdentityFoldLines = []string{
+	"a=b\u212ac=d", "\u212a a=b=c", "a=\"x\u212ay\" b=c=d", "a=\"x\u212a=y\"", "t=\u212a a=1", "\u212a=\u212a=",
+	"a=\"\u212a\\\"=\" b=1", "a=\u212a=", "\u212a=1 b=2", "a=1 \u212a=2", "msg=\"\u212a k=v\" x=1", "a=x\u212a\"y b=c=d",
+	"\u212a\u212a=1", "a=\u212a\u212a=\u212a", "K=1 k=2 \u212a=3", "a=\"\u212a\" b=1",
+}
+
+// logfmtIdentityFoldLine is a line of the table's Kelvin sign part: the quote and space part's shapes with the sign in
+// keys, bare values and quoted values.
+func logfmtIdentityFoldLine(r *rand.Rand) string {
+	keys := []string{"a", "\u212a", "b\u212a", "K"}
+	vals := []string{"x", "\u212a", "v=\u212a", "\u212a=w", "=", "\"x\u212a=y\"", "\"\u212a\"", "\"a=b \u212a\"", "x\"\u212a",
+		"\"x \u212a=y", "\u212a\u212a", "\"\u212a\\\"=x\"", "", `1`}
+	seps := []string{" ", " ", "  "}
+	var b strings.Builder
+	for i, n := 0, 1+r.Intn(4); i < n; i++ {
+		if i > 0 {
+			b.WriteString(seps[r.Intn(len(seps))])
+		}
+		b.WriteString(keys[r.Intn(len(keys))] + "=" + vals[r.Intn(len(vals))])
+	}
+	return b.String()
+}
+
 // logfmtIdentityRow is one line of the table with what Loki and VictoriaLogs store beside it: the stream labels (a
 // level label on some), and the detected_level Loki's ingester writes as structured metadata (stored by
 // VictoriaLogs as a field of the row).
@@ -117,6 +143,11 @@ func logfmtIdentityTable() []logfmtIdentityRow {
 	q := rand.New(rand.NewSource(11))
 	for len(lines) < 5500 {
 		lines = append(lines, logfmtIdentityQuoteLine(q))
+	}
+	lines = append(lines, logfmtIdentityFoldLines...)
+	k := rand.New(rand.NewSource(13))
+	for len(lines) < 5800 {
+		lines = append(lines, logfmtIdentityFoldLine(k))
 	}
 	levels := []string{"info", "error", "warn", "debug", "unknown"}
 	rows := make([]logfmtIdentityRow, len(lines))

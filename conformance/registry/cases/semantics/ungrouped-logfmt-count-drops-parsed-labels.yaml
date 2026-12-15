@@ -44,14 +44,17 @@ why: |
   Open: a window whose rows carry other structured metadata (trace_id, span_id and the like: stored fields the
   canonical value does not hold) goes on to the routes after this one and keeps the stream identity, as before.
 
-  Held by TestLogfmtIdentityScreenMatchesLoki (5,500 hostile lines, 1,500 of them quote and space combinations, recorded Loki pipeline answers and VictoriaLogs
+  Held by TestLogfmtIdentityScreenMatchesLoki (5,800 hostile lines, 1,500 of them quote and space combinations, 300 with the
+  Kelvin sign U+212A that the bare-value `=` term reads with a spelling of its own, recorded Loki pipeline answers and VictoriaLogs
   v1.49.0 and v1.56.0 answers replayed in CI: every row, clean or read again, is named as Loki names it),
   TestLogfmtIdentityRouteMatchesLoki (live, the oracle step: whole answers equal to Loki's engine at instant and three
   steps, edges, the pipeline error and the series limit, marked groups of 17 KB lines read by prefix, an offset and a
   json parser over the same lines, more marked groups than the capped reads name, screen-marked lines with a key of
   their own under and over the limit, lines on both sides of the screen's quote and space boundaries, 68 of 68 on
-  both versions), TestLogfmtIdentityScreenTerms (internal/queryplan/lower: the quote-aware term against a scan over
-  random lines), TestLogfmtIdentitySeriesProbe and
+  both versions), TestLogfmtIdentityScreenTerms (internal/queryplan/lower: the quote-aware term, in both its spellings, against a scan
+  over random lines with the Kelvin sign), TestLogfmtIdentityScreenClassesFoldOut (no screen regexp holds a class
+  whose case-fold walk spans Unicode: VictoriaLogs prints each regexp tree while it simplifies it, about 7 ms a class
+  on every read), TestLogfmtIdentitySeriesProbe and
   TestLogfmtIdentityGroupTerm (the probe's 400 without the stats read, the read's filter terms),
   TestLogfmtIdentityExtentHitReadsNothing (on a held window the listings and the probe do not run again, on or off
   the bucket grid; a moved or fresh window lists only its new buckets; answers equal the uncached ones; the series
@@ -84,7 +87,7 @@ gap:
   area: 'internal/proxy logfmt_identity_route.go, internal/queryplan/lower logfmt_identity_screen.go'
   loki: 'the series carry the parsed labels'
   proxy: 'the same for one bare `| logfmt` under count_over_time, rate, bytes_over_time and bytes_rate, on windows without other structured metadata'
-  planned_test: 'TestLogfmtIdentityScreenMatchesLoki, TestLogfmtIdentityRouteMatchesLoki, TestLogfmtIdentitySeriesProbe, TestLogfmtIdentityGroupTerm, TestLogfmtIdentityExtentHitReadsNothing, TestLogfmtIdentitySettledSteps (internal/proxy), TestLogfmtIdentityScreenTerms (internal/queryplan/lower), TestPlanMatchesLokiOnMetricQueries (internal/querycorpus)'
+  planned_test: 'TestLogfmtIdentityScreenMatchesLoki, TestLogfmtIdentityRouteMatchesLoki, TestLogfmtIdentitySeriesProbe, TestLogfmtIdentityGroupTerm, TestLogfmtIdentityExtentHitReadsNothing, TestLogfmtIdentitySettledSteps (internal/proxy), TestLogfmtIdentityScreenTerms, TestLogfmtIdentityScreenClassesFoldOut (internal/queryplan/lower), TestPlanMatchesLokiOnMetricQueries (internal/querycorpus)'
   clusters: []
   visual: none
   visual_reason: 'found on the API; the Explore graph legend shows the same labels'
