@@ -362,6 +362,13 @@ Some responses are `200` with incomplete data:
 
 - With `-query-range-partial-responses=true`, log `query_range` responses may stop at the first failed window after retryable backend errors and set `X-Loki-VL-Partial-Response: true`.
 
+### Limits only the proxy has
+
+A few limits bound work Loki does not bound: `-manual-range-metric-row-limit`, the `-binary-metric-max-*` budgets, `-multi-tenant-max-fanout`, `-max-query-ast-nodes`, `-max-query-nesting-depth` and `-max-query-plan-time` (the [limits registry](reference/limits-registry.md) marks each). A query over one of them is refused as Loki refuses a query over one of its own limits, `400` with that class's text (`limit reached while evaluating the query`, `query too complex: …`, `query planning took longer than the limit`), although Loki would answer it. Such an answer is marked, whatever the configuration:
+
+- `X-Loki-VL-Own-Limit: <flag>` names the flag that sets the limit, as the operator types it (`-manual-range-metric-row-limit`). Loki never sends the header, and an answer refused by one of Loki's limits (the series limit, the query length, the lookback, the message size) never carries it.
+- `-own-limit-status` sets the status of exactly these answers (`500` for a gateway that keeps Loki behind the proxy and retries a server error there); the text, the body shape and the request log line are unchanged.
+
 ## Infrastructure Endpoints
 
 | Endpoint | Purpose |

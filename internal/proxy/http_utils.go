@@ -572,10 +572,11 @@ func (p *Proxy) writeFailure(w http.ResponseWriter, ctx context.Context, err err
 		}
 	}
 	if ok && (ctx == nil || ctx.Err() == nil) {
-		typed, status, text = e, e.Status(), e.Text()
+		typed, status, text = e, p.failureStatus(e), e.Text()
 		if own := e.Shape(); own != lokierr.ShapeRoute {
 			shape = errorShapeWriter(own)
 		}
+		markOwnLimit(w.Header(), e)
 	} else {
 		// A request its client cancelled or that ran out of time is 499 or
 		// 504 whatever error it ended with, typed or not.
@@ -591,6 +592,35 @@ func (p *Proxy) writeFailure(w http.ResponseWriter, ctx context.Context, err err
 		rec.recordFailure(err)
 	}
 	return status
+}
+
+// OwnLimitHeader is the response header of an answer refused by a limit only
+// the proxy has (lokierr.Error.OwnLimit): its value is the flag that sets the
+// limit, as the operator types it. Loki never sends it, and it is sent whatever
+// -own-limit-status is, so a gateway that keeps Loki behind the proxy can
+// recognise such an answer by the header alone (error_page 400 on it) and
+// leave the status as Loki's. The body carries no hint: Loki's text has none.
+const OwnLimitHeader = "X-Loki-VL-Own-Limit"
+
+// markOwnLimit sets OwnLimitHeader on h when e is a limit only the proxy has.
+func markOwnLimit(h http.Header, e *lokierr.Error) {
+	if !e.OwnLimit() {
+		return
+	}
+	if flag, _, ok := e.Limit(); ok {
+		h.Set(OwnLimitHeader, flag)
+	}
+}
+
+// failureStatus is the status e is answered with: Loki's, or the operator's
+// -own-limit-status for a limit of the proxy's own evaluation, which Loki has
+// no counterpart for (lokierr.Error.OwnLimit). The text is the class's text
+// either way, and the log line carries the limit's flag as before.
+func (p *Proxy) failureStatus(e *lokierr.Error) int {
+	if s := p.limitsRef().OwnLimitStatus; s != 0 && e.OwnLimit() {
+		return s
+	}
+	return e.Status()
 }
 
 // noteFailureAnswered records a failure a client got, once per request: the request error line, the hold for the error
