@@ -14,6 +14,7 @@ import (
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/cache"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/lower"
 )
 
 // logfmtIdentityFakeBackend answers the identity route's reads: the field listings of a window of one stream, the
@@ -168,7 +169,9 @@ func (l *logfmtIdentityCallLog) take() []string {
 
 // logfmtIdentityExtentBackend answers the identity route with one clean series counted at every bucket of a stats
 // read, the field listings of a window of one stream, and a series probe of one series; every call is logged.
-func logfmtIdentityExtentBackend(t *testing.T, log *logfmtIdentityCallLog, wide *atomic.Int64) *httptest.Server {
+// With dirty set, every minute holds a line the screen marks (a quoted value holding "="), counted in the stats read's
+// marked group and returned by the exact reads.
+func logfmtIdentityExtentBackend(t *testing.T, log *logfmtIdentityCallLog, wide *atomic.Int64, dirty *atomic.Bool) *httptest.Server {
 	t.Helper()
 	sid := func(i int64) string {
 		return fmt.Sprintf(`{__lvp_p_ts=\"%04d\",_stream=\"{app=\\\"a\\\"}\",detected_level=\"info\"}`, i)
@@ -190,14 +193,29 @@ func logfmtIdentityExtentBackend(t *testing.T, log *logfmtIdentityCallLog, wide 
 			for k := statsExtentFloorDiv(start+offset, step); k <= statsExtentFloorDiv(end-1+offset, step); k++ {
 				values = append(values, fmt.Sprintf(`[%.9f,"1"]`, float64(k*step-offset)/1e9))
 			}
-			series := make([]string, 0, 1+wide.Load())
+			series := make([]string, 0, 2+wide.Load())
+			if dirty.Load() {
+				series = append(series, fmt.Sprintf(`{"metric":{"__name__":"c","__lvp_d":"1","__lvp_sid":"-"},"values":[%s]}`, strings.Join(values, ",")))
+			}
 			for i := int64(0); i <= wide.Load(); i++ {
 				series = append(series, fmt.Sprintf(`{"metric":{"__name__":"c","__lvp_d":"","__lvp_sid":"%s"},"values":[%s]}`, sid(i), strings.Join(values, ",")))
 			}
 			fmt.Fprintf(w, `{"status":"success","data":{"resultType":"matrix","result":[%s]}}`, strings.Join(series, ","))
 		case "/select/logsql/query":
-			if strings.Contains(r.Form.Get("query"), "| uniq by (__lvp_sid, __lvp_d)") {
+			query := r.Form.Get("query")
+			switch {
+			case strings.Contains(query, "| uniq by (__lvp_sid, __lvp_d)"):
 				_, _ = w.Write([]byte(`{"__lvp_sid":"` + sid(0) + `","__lvp_d":""}` + "\n"))
+			case strings.Contains(query, lower.LogfmtIdentityStreamField) && dirty.Load():
+				start, _ := parseVLStatsTime(r.Form.Get("start"))
+				end, _ := parseVLStatsTime(r.Form.Get("end"))
+				for at := start - start%int64(time.Minute) + int64(30*time.Second); at < end; at += int64(time.Minute) {
+					if at < start {
+						continue
+					}
+					fmt.Fprintf(w, `{"_time":%q,"_msg":"a=\"x=y\" b=2","_stream":"{app=\"a\"}","detected_level":"info","__lvp_d":"1","__lvp_sid":"-"}`+"\n",
+						time.Unix(0, at).UTC().Format(time.RFC3339Nano))
+				}
 			}
 		default:
 			http.NotFound(w, r)
@@ -212,10 +230,25 @@ func logfmtIdentityExtentBackend(t *testing.T, log *logfmtIdentityCallLog, wide 
 //
 // conformance: semantics/ungrouped-logfmt-count-drops-parsed-labels
 func TestLogfmtIdentityExtentHitReadsNothing(t *testing.T) {
-	const q = `count_over_time({app="a"} | logfmt [5m])`
+	for _, c := range []struct {
+		name  string
+		q     string
+		dirty bool
+	}{
+		{"clean", `count_over_time({app="a"} | logfmt [5m])`, false},
+		{"marked rows", `count_over_time({app="a"} | logfmt [5m])`, true},
+		{"marked rows bytes", `bytes_over_time({app="a"} | logfmt [5m])`, true},
+	} {
+		t.Run(c.name, func(t *testing.T) { testLogfmtIdentityExtentHit(t, c.q, c.dirty) })
+	}
+}
+
+func testLogfmtIdentityExtentHit(t *testing.T, q string, marked bool) {
 	log := &logfmtIdentityCallLog{}
 	var wide atomic.Int64
-	srv := logfmtIdentityExtentBackend(t, log, &wide)
+	var dirty atomic.Bool
+	dirty.Store(marked)
+	srv := logfmtIdentityExtentBackend(t, log, &wide, &dirty)
 	defer srv.Close()
 	newProxy := func(extent bool) *Proxy {
 		c := cache.NewWithMaxBytes(time.Minute, 100000, 256<<20)
@@ -230,15 +263,21 @@ func TestLogfmtIdentityExtentHitReadsNothing(t *testing.T) {
 		return p
 	}
 	cached, uncached := newProxy(true), newProxy(false)
-	fetchErr := func(p *Proxy, end time.Time) (map[string]manualSeriesSamples, []string, error) {
+	span := time.Hour
+	// The answer as the route writes it: buckets past the window's last step (VictoriaLogs reads the edge buckets
+	// whole) are not part of it.
+	fetchErr := func(p *Proxy, end time.Time) (string, []string, error) {
 		t.Helper()
-		ctx := context.WithValue(context.Background(), statsExtentRequestKey{}, true)
+		ctx := context.Background()
+		if p.queryRangeExtentCache {
+			ctx = context.WithValue(ctx, statsExtentRequestKey{}, true)
+		}
 		plan := p.logfmtIdentityPlan(q)
 		spec, ok := p.bareParserMetricSpec(p.labelsFor(ctx), q)
 		if plan == nil || !ok {
 			t.Fatal("the route does not take the query")
 		}
-		start := end.Add(-time.Hour)
+		start := end.Add(-span)
 		spec, ok = resolveBareParserMetricRangeWindow(spec, fmt.Sprint(start.Unix()), fmt.Sprint(end.Unix()), "60")
 		if !ok {
 			t.Fatal("unresolved window")
@@ -247,9 +286,16 @@ func TestLogfmtIdentityExtentHitReadsNothing(t *testing.T) {
 		if !served {
 			t.Fatal("the route did not serve the window")
 		}
-		return series, log.take(), err
+		if err != nil {
+			return "", log.take(), err
+		}
+		answer, err := buildHitsRangeMetricMatrix(spec.funcName, series, start, end, time.Minute, spec.rangeWindow, 64<<20)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(answer), log.take(), nil
 	}
-	fetch := func(p *Proxy, end time.Time) (map[string]manualSeriesSamples, []string) {
+	fetch := func(p *Proxy, end time.Time) (string, []string) {
 		t.Helper()
 		series, calls, err := fetchErr(p, end)
 		if err != nil {
@@ -268,18 +314,30 @@ func TestLogfmtIdentityExtentHitReadsNothing(t *testing.T) {
 	end := time.Now().Add(-3 * time.Hour).Truncate(time.Minute)
 	want, _ := fetch(uncached, end)
 	got, calls := fetch(cached, end)
-	if fmt.Sprint(got) != fmt.Sprint(want) || count(calls, "/select/logsql/stats_query_range") == 0 || count(calls, "/select/logsql/field_names") != 1 {
-		t.Fatalf("cold read: %v", calls)
+	if got != want || count(calls, "/select/logsql/stats_query_range") == 0 || count(calls, "/select/logsql/field_names") != 1 {
+		t.Fatalf("cold read:\n got %v\nwant %v\n%d calls", got, want, len(calls))
+	}
+	if n := strings.Count(want, `"metric"`); marked && n != 2 || !marked && n != 1 {
+		t.Fatalf("the marked rows name no series of their own: %v", want)
 	}
 	got, calls = fetch(cached, end)
-	if fmt.Sprint(got) != fmt.Sprint(want) || len(calls) != 0 {
+	if got != want || len(calls) != 0 {
 		t.Fatalf("a window the cache holds made %d calls: %v", len(calls), calls)
+	}
+	// A window whose end is off the bucket grid: VictoriaLogs reads its last bucket whole, and so do the exact reads.
+	off := end.Add(-20 * time.Second)
+	want, _ = fetch(uncached, off)
+	if got, _ = fetch(cached, off); got != want {
+		t.Fatalf("an off-grid window answer differs:\n got %v\nwant %v", got, want)
+	}
+	if got, calls = fetch(cached, off); got != want || len(calls) != 0 {
+		t.Fatalf("an off-grid window the cache holds made %d calls: %v", len(calls), calls)
 	}
 
 	moved := end.Add(10 * time.Minute)
 	want, _ = fetch(uncached, moved)
 	got, calls = fetch(cached, moved)
-	if fmt.Sprint(got) != fmt.Sprint(want) {
+	if got != want {
 		t.Fatalf("moved window answer differs")
 	}
 	readsFrom := func(calls []string, since time.Time) {
@@ -300,6 +358,28 @@ func TestLogfmtIdentityExtentHitReadsNothing(t *testing.T) {
 	if count(calls, "/select/logsql/field_names") != 1 || count(calls, "/select/logsql/stats_query_range") != 1 {
 		t.Fatalf("moved window: %v", calls)
 	}
+	if got, calls = fetch(cached, moved); got != want || len(calls) != 0 {
+		t.Fatalf("a moved window the cache holds made %d calls: %v", len(calls), calls)
+	}
+	// A wider window around the held buckets: the reads span both uncovered sides, and the held buckets between are
+	// counted once.
+	span = 3 * time.Hour
+	want, _ = fetch(uncached, moved.Add(time.Hour))
+	if got, _ = fetch(cached, moved.Add(time.Hour)); got != want {
+		t.Fatalf("a window around the held buckets differs:\n got %v\nwant %v", got, want)
+	}
+	if marked {
+		// The row bound counts the held rows as a read of them would: a window past it answers the bound's error
+		// though its new buckets hold a few rows.
+		cached.rangeMetricRowLimit, uncached.rangeMetricRowLimit = 100, 100
+		_, _, wantErr := fetchErr(uncached, moved.Add(time.Hour+2*time.Minute))
+		_, calls, err := fetchErr(cached, moved.Add(time.Hour+2*time.Minute))
+		if wantErr == nil || err == nil || err.Error() != wantErr.Error() || count(calls, "/select/logsql/stats_query_range") != 1 {
+			t.Fatalf("a window past the row bound: err %v, want %v, %d calls", err, wantErr, len(calls))
+		}
+		cached.rangeMetricRowLimit, uncached.rangeMetricRowLimit = 0, 0
+	}
+	span = time.Hour
 
 	// A window that ends now: its buckets past -query-range-freshness are read again on every request, with the
 	// listings and the probe over them.
@@ -314,7 +394,7 @@ func TestLogfmtIdentityExtentHitReadsNothing(t *testing.T) {
 	// The limit is held on the assembled answer: stored buckets under it and new buckets past it answer Loki's error,
 	// though the probe of the new buckets finds one series.
 	wide.Store(600)
-	if _, calls, err := fetchErr(cached, moved.Add(10*time.Minute)); err == nil || !strings.Contains(err.Error(), "maximum number of series (500) reached") || count(calls, "/select/logsql/stats_query_range") != 1 {
+	if _, calls, err := fetchErr(cached, moved.Add(time.Hour+10*time.Minute)); err == nil || !strings.Contains(err.Error(), "maximum number of series (500) reached") || count(calls, "/select/logsql/stats_query_range") != 1 {
 		t.Fatalf("a moved window past the limit: err %v, calls %d", err, len(calls))
 	}
 }
