@@ -37,7 +37,7 @@ compare:
     gateway errors and shared budget refusals still map to 500.
 gap:
   status: fixed
-  fixed_by: "pending"
+  fixed_by: "#2242"
   impact: explore-visible
   visual: none
   visual_reason: 'This fault requires a controlled gateway response. The replay compares the HTTP contract.'
