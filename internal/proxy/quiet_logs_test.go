@@ -167,7 +167,7 @@ func TestCompactSlowRequestCountersAreUnchanged(t *testing.T) {
 
 // backendCall sends one VictoriaLogs call from ctx to a backend that answers after wait (or when ctx ends), and
 // returns the log.
-func backendCall(t *testing.T, compact bool, ctx func() (context.Context, context.CancelFunc), status int, wait time.Duration) (*Proxy, *bytes.Buffer) {
+func backendCall(t *testing.T, compact bool, ctx func() (context.Context, context.CancelFunc), status int, wait, slowThreshold time.Duration) (*Proxy, *bytes.Buffer) {
 	t.Helper()
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		select {
@@ -183,7 +183,7 @@ func backendCall(t *testing.T, compact bool, ctx func() (context.Context, contex
 	p.logCompact = compact
 	var buf bytes.Buffer
 	p.log = slog.New(slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	p.slowQueryThreshold, p.slowUpstreamThreshold, p.slowQueryLogRawQueries = time.Hour, 15*time.Millisecond, true
+	p.slowQueryThreshold, p.slowUpstreamThreshold, p.slowQueryLogRawQueries = time.Hour, slowThreshold, true
 	c, cancel := ctx()
 	defer cancel()
 	resp, err := p.vlGet(c, "/select/logsql/stream_field_names", url.Values{"query": {"*"}, "start": {"1"}, "end": {"2"}})
@@ -216,7 +216,7 @@ func TestCompactBackgroundCallEndedByCancelOrTimeoutIsOneWarnLine(t *testing.T) 
 		}, 504},
 	} {
 		t.Run(name, func(t *testing.T) {
-			p, buf := backendCall(t, true, tc.ctx, http.StatusOK, time.Hour)
+			p, buf := backendCall(t, true, tc.ctx, http.StatusOK, time.Hour, 15*time.Millisecond)
 			up := slowLogLines(t, buf, "upstream_request")
 			if len(up) != 1 {
 				t.Fatalf("upstream_request lines %d\n%s", len(up), buf)
@@ -242,12 +242,11 @@ func TestCompactBackgroundCallEndedByCancelOrTimeoutIsOneWarnLine(t *testing.T) 
 //
 // conformance: observability-slow-query-log
 func TestCompactBackgroundTimeoutUnderTheSlowThresholdHasNoSlowFields(t *testing.T) {
-	p, buf := backendCall(t, true, func() (context.Context, context.CancelFunc) {
+	_, buf := backendCall(t, true, func() (context.Context, context.CancelFunc) {
 		return context.WithTimeout(context.Background(), 5*time.Millisecond)
-	}, http.StatusOK, time.Hour)
-	p.slowUpstreamThreshold = time.Hour
+	}, http.StatusOK, time.Hour, time.Hour)
 	up := slowLogLines(t, buf, "upstream_request")
-	if len(up) != 1 || up[0]["level"] != "WARN" || up[0]["slow.threshold_ms"] != nil || len(slowLogLines(t, buf, "slow_upstream_request")) != 0 {
+	if len(up) != 1 || up[0]["level"] != "WARN" || up[0]["http.response.status_code"] != float64(504) || up[0]["slow.threshold_ms"] != nil || len(slowLogLines(t, buf, "slow_upstream_request")) != 0 {
 		t.Fatalf("%v\n%s", up, buf)
 	}
 }
@@ -284,7 +283,7 @@ func TestCompactUserFacingFailureAndBackendStatusKeepTheirLevel(t *testing.T) {
 	for status, level := range map[int]string{http.StatusInternalServerError: "ERROR", http.StatusBadRequest: "WARN"} {
 		_, buf := backendCall(t, true, func() (context.Context, context.CancelFunc) {
 			return context.WithTimeout(withBackgroundInventory(context.Background()), 5*time.Second)
-		}, status, 0)
+		}, status, 0, 15*time.Millisecond)
 		up := slowLogLines(t, buf, "upstream_request")
 		if len(up) != 1 || up[0]["level"] != level || up[0]["http.response.status_code"] != float64(status) || up[0]["proxy.background"] != true {
 			t.Fatalf("status %d: %v\n%s", status, up, buf)
@@ -393,7 +392,7 @@ func TestDefaultLogLinesAreUnchanged(t *testing.T) {
 
 	bg, bgBuf := backendCall(t, false, func() (context.Context, context.CancelFunc) {
 		return context.WithTimeout(withBackgroundInventory(context.Background()), 60*time.Millisecond)
-	}, http.StatusOK, time.Hour)
+	}, http.StatusOK, time.Hour, 15*time.Millisecond)
 	upLines, slowUp := slowLogLines(t, bgBuf, "upstream_request"), slowLogLines(t, bgBuf, "slow_upstream_request")
 	if len(upLines) != 1 || len(slowUp) != 1 || upLines[0]["level"] != "ERROR" || slowUp[0]["level"] != "WARN" ||
 		upLines[0]["slow.threshold_ms"] != nil || upLines[0]["proxy.background"] != nil || slowUp[0]["proxy.background"] != true {
