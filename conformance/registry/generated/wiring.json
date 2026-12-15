@@ -1824,6 +1824,9 @@
       "internal/proxy/backend_response_guard_review_test.go",
       "internal/proxy/backend_response_guard_test.go"
     ],
+    "semantics/backend-fixed-memory-answer": [
+      "internal/proxy/backend_retry_test.go"
+    ],
     "semantics/backend-fixed-memory-refusal": [
       "internal/proxy/backend_retry_test.go"
     ],
@@ -2055,6 +2058,7 @@
     "semantics/error-layer-backend-text": [
       "internal/lokierr/lokierr_test.go",
       "internal/proxy/alerting_backend_failure_test.go",
+      "internal/proxy/backend_retry_test.go",
       "internal/proxy/capture_error_replay_test.go",
       "internal/proxy/error_layer_fail_test.go",
       "internal/proxy/error_layer_gate_test.go",
@@ -4263,7 +4267,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 913,
+  "registry_items": 916,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -4913,7 +4917,9 @@
       "semantics/window-read-repeated-once"
     ],
     "internal/proxy/backend_retry_test.go": [
+      "semantics/backend-fixed-memory-answer",
       "semantics/backend-fixed-memory-refusal",
+      "semantics/error-layer-backend-text",
       "semantics/transient-backend-failure-is-retried"
     ],
     "internal/proxy/backend_stale_cancel_test.go": [
@@ -9644,6 +9650,7 @@
     "limits/drilldown-7d-breakdown-response-limit",
     "limits/drilldown-series-limit-or-operand-past-trip-step",
     "limits/metric-grpc-send-message-cap",
+    "limits/own-limit-status-and-header",
     "limits/parser-metric-raw-rows-body-cap",
     "limits/series-cap-and-byte-budget-interact",
     "limits/series-limit-error-per-split",
@@ -9792,5 +9799,5 @@
     "versions/capabilities-floor-vs-matrix",
     "versions/rejected-stats-query-wording-vl-1.47"
   ],
-  "wired_items": 631
+  "wired_items": 632
 }

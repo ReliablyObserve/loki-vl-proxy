@@ -7,8 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- A query refused by a limit only the proxy has (`-manual-range-metric-row-limit`, the `-binary-metric-max-*` budgets, `-multi-tenant-max-fanout`, `-max-query-ast-nodes`, `-max-query-nesting-depth` and `-max-query-plan-time`) is answered with the header `X-Loki-VL-Own-Limit: true`, and `-own-limit-status` sets its HTTP status. Unset (`0`), the status is as before: `400` with Loki's text for a query over one of its limits, which Loki, having no such limit, would answer. A gateway that keeps Loki behind the proxy and retries a server error there sets `500`, or acts on the header with the status left as Loki's, so such a query is answered by Loki instead of failing for the client; the text, the error body and the request log line with the limit's flag are unchanged, and Loki's own limits (`max_query_series`, `max_query_length`, `max_query_lookback`, the message size) keep Loki's status and carry no header.
+
 ### Changed
 
+- **Breaking change**. A gateway 502 reporting a fixed VictoriaLogs pipe
+  memory limit now returns HTTP 502 with `Backend query exceeded its memory limit`
+  instead of HTTP 500. The translated query and memory budget stay private.
+  The request error log identifies this as `msg_id=backend-memory-limit`.
+  Generic gateway failures and shared memory refusals still return 500
+  when retries run out (#2237).
 - The plan's route rule now decides the bucket merge of `avg_over_time`, `max_over_time`, `min_over_time`, `stddev_over_time`, `first_over_time` and `last_over_time` at the root over a label unwrapped after a bare `| json` or `| logfmt` (an `__error__` filter before the unwrap allowed), as the query and query_range handlers serve it on the Loki-compatible profile: the series count, the field listings, the level probe and the one stats read. Answers and requests do not change; the route rule is a model the tests hold the handlers to.
   - The route parity test runs those queries on the Loki-compatible profile too, and the two rows of this root merge set that join the plan corpus: 30,710 runs from 29,700, 14,162 predicted call for call (from 13,764), 0 mismatches; the handlers' recorded routes and calls are unchanged.
   - The Loki differential of metric queries routes 70 more queries through the plan in total with the next entry (1,142, from 1,072), and every added run answers as Loki does.

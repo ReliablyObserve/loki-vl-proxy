@@ -4000,6 +4000,19 @@
       "state": "documented",
       "status": 500
     },
+    "backend-memory-limit": {
+      "comparable_rows": 0,
+      "e2e_rows": [],
+      "item": "msg-backend-memory-limit",
+      "kind": "backend_failed",
+      "matching_rows": 0,
+      "routes": [],
+      "rows": [],
+      "source": "lokierr",
+      "stage": "execution",
+      "state": "documented",
+      "status": 502
+    },
     "canceled": {
       "comparable_rows": 0,
       "e2e_rows": [],
@@ -5421,8 +5434,8 @@
     "e2e_rows": 142,
     "match_ratio": 0.9758,
     "matching_rows": 242,
-    "messages": 49,
-    "messages_documented": 13,
+    "messages": 50,
+    "messages_documented": 14,
     "messages_recorded": 36,
     "not_comparable_rows": 141,
     "recorded_loki": "3.7.10",
