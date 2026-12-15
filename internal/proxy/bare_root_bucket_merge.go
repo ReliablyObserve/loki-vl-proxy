@@ -134,30 +134,21 @@ func (p *Proxy) serveBareRootBucketMergeRace(w http.ResponseWriter, r *http.Requ
 		}
 		return p.rootVerdict(verdict), nil
 	}
-	var raw *rawBareRead
 	ctx := context.WithValue(r.Context(), rootIdentityKey{}, true)
 	stage := time.Now()
 	text, err := p.translateQueryOpts(ctx, logqlpkg.CanonicalizeLogRanges(query), false)
 	if err != nil {
 		p.rootStage("translate", "failed", stage)
-		return p.rootVerdict(rootNotRoot), raw
+		return p.rootVerdict(rootNotRoot), nil
 	}
 	base, ok := rootIdentityBase(text)
 	if !ok {
 		p.rootStage("translate", "failed", stage)
-		return p.rootVerdict(rootNotRoot), raw
+		return p.rootVerdict(rootNotRoot), nil
 	}
 	p.rootStage("translate", "ok", stage)
 	c.base = base
-	fetchStart, endT := c.startT.Add(-c.window), c.endT
-	// A cold window must pass the series count before any other merge read.
-	// With a tight buffer and an earlier pass, overlap that count with the
-	// existing read-ahead. Its result still takes precedence over every probe.
-	overlap := !instant && rootChunksFirst(rootFirstTailRows, int64(p.limits().BufferedBackendBodyBytes))
-	var ahead *rootStatsAhead
-	var over <-chan bool
-	fieldCtx := ctx
-	buckets := readGridBuckets(c.startT, endT, c.window, c.bucket)
+	buckets := readGridBuckets(c.startT, c.endT, c.window, c.bucket)
 	// A complete projection proves the exact series count. A failed
 	// projection leaves both routing probes and the raw fallback intact.
 	if !instant && !requestKeepsPartialSeries(ctx) && (c.manualFunc == "min" || c.manualFunc == "max") {
@@ -166,6 +157,21 @@ func (p *Proxy) serveBareRootBucketMergeRace(w http.ResponseWriter, r *http.Requ
 			return p.rootWriteAnswer(w, ctx, c, series, false, true), nil
 		}
 	}
+	return p.serveProbedRootWindow(w, r, ctx, c, buckets, instant, rawRead)
+}
+
+// serveProbedRootWindow coordinates the series and field probes with the
+// speculative reads when a projection cannot answer the window directly.
+func (p *Proxy) serveProbedRootWindow(w http.ResponseWriter, r *http.Request, ctx context.Context, c rootChunkRead, buckets int64, instant bool, rawRead rawBareReadFunc) (bool, *rawBareRead) {
+	var raw *rawBareRead
+	fetchStart, endT := c.startT.Add(-c.window), c.endT
+	// A cold window must pass the series count before any other merge read.
+	// With a tight buffer and an earlier pass, overlap that count with the
+	// existing read-ahead. Its result still takes precedence over every probe.
+	overlap := !instant && rootChunksFirst(rootFirstTailRows, int64(p.limits().BufferedBackendBodyBytes))
+	var ahead *rootStatsAhead
+	var over <-chan bool
+	fieldCtx := ctx
 	if overlap {
 		ahead = p.startRootStatsAhead(ctx, c, buckets, instant)
 	}
@@ -174,7 +180,7 @@ func (p *Proxy) serveBareRootBucketMergeRace(w http.ResponseWriter, r *http.Requ
 		fieldCtx, stopFields = context.WithCancel(ctx)
 		defer stopFields()
 		over = p.rootLimitAhead(ctx, c, stopFields, ahead.cancel)
-	} else if p.rootOverSeriesLimit(ctx, base, fetchStart, endT) {
+	} else if p.rootOverSeriesLimit(ctx, c.base, fetchStart, endT) {
 		return p.rootVerdict(rootSeriesLimit), nil
 	}
 	// A window whose probes let the stats read through before reads its stats beside them (rootStatsAhead). A request
@@ -189,8 +195,8 @@ func (p *Proxy) serveBareRootBucketMergeRace(w http.ResponseWriter, r *http.Requ
 	if ahead == nil && rawRead != nil && !chunksServe && endT.Sub(fetchStart) >= rootSpeculateSpan {
 		raw = p.startRawBareRead(r.Context(), rawRead)
 	}
-	stage = time.Now()
-	verdict, rows := p.rootFieldsProbe(fieldCtx, base, fetchStart, endT, spec.unwrapField, buckets+1, c.statsAggFunc)
+	stage := time.Now()
+	verdict, rows := p.rootFieldsProbe(fieldCtx, c.base, fetchStart, endT, c.spec.unwrapField, buckets+1, c.statsAggFunc)
 	p.rootStage("fields_probe", rootStageOutcome(verdict), stage)
 	if over != nil && <-over {
 		ahead.refused(p, ctx, c, rootSeriesLimit)
@@ -215,7 +221,7 @@ func (p *Proxy) serveBareRootBucketMergeRace(w http.ResponseWriter, r *http.Requ
 	// time chunks or the raw read. A window it leaves open starts its raw read beside the count over its tail when that
 	// read may be its answer (rootRawReadUseful), at once for a long window or once it holds rootSpeculateRows rows.
 	stage = time.Now()
-	verdict, rawDecides, raw := p.rootSeriesVerdict(r, ctx, c, raw, rawRead, ahead == nil, chunksServe, spec.unwrapField, fetchStart, endT, buckets)
+	verdict, rawDecides, raw := p.rootSeriesVerdict(r, ctx, c, raw, rawRead, ahead == nil, chunksServe, c.spec.unwrapField, fetchStart, endT, buckets)
 	if rawDecides {
 		p.rootStage("series_probe", "raw_first", stage)
 		// The raw read answered first: main's answer, at main's time.
