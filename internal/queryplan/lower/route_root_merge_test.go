@@ -144,6 +144,8 @@ func TestRouteDecidesTheRootMergeOfBinaryOperands(t *testing.T) {
 		// one operand the merge reads and one the stats read, in either order
 		{q: `last_over_time({app="a"} | json | unwrap n [5m]) / sum(rate({app="b"}[5m]))`, req: instant, operands: []operand{{true, WindowInstant, 0, true}, {false, WindowInstant, 0, false}}},
 		{q: `sum(rate({app="b"}[5m])) / last_over_time({app="a"} | json | unwrap n [5m])`, req: instant, operands: []operand{{false, WindowInstant, 0, false}, {true, WindowInstant, 0, true}}},
+		// an operand that keeps only the samples the conversion accepts is the merge's too
+		{q: `avg_over_time({app="a"} | json | unwrap n | __error__="" [5m]) * 2`, req: instant, operands: []operand{{true, WindowInstant, 0, false}}},
 		// operands of one selector read one level probe: windows that differ are decided by which operand's probe is answered first
 		{q: `avg_over_time({app="a"} | json | unwrap n [5m]) / avg_over_time({app="a"} | json | unwrap n [10m])`, req: RouteRequest{Step: time.Minute, Span: hour, End: routeTestEnd}, construct: "BinOp route shared level probe"},
 		{q: `avg_over_time({app="a"} | json | unwrap n [5m]) / avg_over_time({app="a"} | json | unwrap n [10m])`, req: instant, operands: []operand{{true, WindowInstant, 0, false}, {true, WindowInstant, 0, false}}},
@@ -153,7 +155,7 @@ func TestRouteDecidesTheRootMergeOfBinaryOperands(t *testing.T) {
 		{q: `avg_over_time({app="a"} | json | unwrap n [3h]) * 2`, req: instant, construct: "BinOp operand RangeAgg route root raw race"},
 		{q: `avg_over_time({app="a"} | json | unwrap n [5m]) / stdvar_over_time({app="b"} | json | unwrap n [5m])`, req: instant, construct: "BinOp operand RangeAgg route unwrap stdvar"},
 		{q: `avg_over_time({app="a"} | json | unwrap n [5m]) * 2`, prof: &Profile{}, req: instant, construct: "BinOp operand RangeAgg route unwrap pipeline"},
-		{q: `avg_over_time({app="a"} | json | unwrap n | __error__="" [5m]) * 2`, req: instant, construct: "BinOp operand RangeAgg route unwrap pipeline"},
+		{q: `avg_over_time({app="a"} | json | unwrap n | __error__!="" [5m]) * 2`, req: instant, construct: "BinOp operand RangeAgg route unwrap pipeline"},
 		// the operations the handlers read another way, around the merge's function
 		{q: `topk(2, avg_over_time({app="a"} | json | unwrap n [5m])) * 2`, req: instant, construct: "BinOp operand Rank"},
 		{q: `label_replace(avg_over_time({app="a"} | json | unwrap n [5m]), "x", "$1", "app", "(.*)") * 2`, req: instant, construct: "BinOp operand LabelReplace"},

@@ -1067,6 +1067,8 @@ func TestMetricRouteBinaryRootMergeOperands(t *testing.T) {
 		{q: `max_over_time({app="samples"} | logfmt | unwrap v [1m]) * 2`, delegated: merged},
 		{q: `2 * first_over_time({app="samples"} | json | unwrap v [5m])`, delegated: merged},
 		{q: `max_over_time({app="samples"} | logfmt | unwrap v [5m]) / vector(2)`, delegated: merged},
+		// an operand that keeps only the samples the conversion accepts is the merge's too
+		{q: `max_over_time({app="samples"} | logfmt | unwrap v | __error__="" [5m]) * 2`, delegated: merged},
 		// two operands of their own selectors, and with a vector matching
 		{q: `avg_over_time({app="samples"} | json | unwrap v [5m]) / avg_over_time({app="other"} | json | unwrap v [5m])`, delegated: merged},
 		{q: `max_over_time({app="samples"} | logfmt | unwrap v [5m]) / on(app) min_over_time({app="o"} | logfmt | unwrap v [5m])`, delegated: merged},
