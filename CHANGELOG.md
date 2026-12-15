@@ -15,6 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Gateway failures and the shared memory limit in VictoriaLogs 1.55 and later
   still use the configured retries (#2235).
 
+## [2.470.0] - 2026-12-15
+
+### Fixed
+
 - Fixed missing samples when `unwrap` reads a field VictoriaLogs stores as integers, including
   after a line filter. The proxy now checks a text copy of stored values and continues to use
   parsed text directly. On 475 million rows, copying the field increased a plain
