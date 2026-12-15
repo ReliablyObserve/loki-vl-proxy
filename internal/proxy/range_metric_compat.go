@@ -3278,6 +3278,9 @@ func hitsRangeMetricSeriesStreamed(manualFunc string, series map[string]manualSe
 	// The encoded size so far, against maxBytes (a stream is never given with a sink: the folded answer is the
 	// groups').
 	budget := answerBudget{max: stream.threshold(maxBytes), stream: stream, ctx: held}
+	if stream != nil && stream.started {
+		budget.max = math.MaxInt // output already committed to streaming
+	}
 	var done <-chan struct{}
 	if ctx != nil {
 		if err := ctx.Err(); err != nil {
@@ -3306,7 +3309,7 @@ func hitsRangeMetricSeriesStreamed(manualFunc string, series map[string]manualSe
 
 	var folded []typedPoint
 	var results []map[string]interface{}
-	if sink == nil {
+	if sink == nil && (stream == nil || !stream.started) {
 		results = make([]map[string]interface{}, 0, len(keys))
 	}
 	for _, key := range keys {
