@@ -16,8 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   samples. The error names the series Loki names for the shapes the Loki differential holds, including a listed key the line does not
   hold as an empty label (`route=""`); when a log holds several rejected values Loki's choice of the one it names is not
   always the proxy's. An alias in a json list (`d="duration_ms"`) is covered; an alias in a logfmt list still answers 200 and
-  is tracked as an open difference. Reads of clean data send nothing new. A 200 cached before the upgrade is served until
-  its response-cache entry expires.
+  is tracked as an open difference. Reads of clean data send nothing new. The answers cached for these queries before the upgrade are not served after it
+  (their response key carries a new fence).
 
 ## [2.474.0] - 2026-12-15
 

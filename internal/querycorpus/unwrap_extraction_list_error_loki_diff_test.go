@@ -73,7 +73,7 @@ var extractionListErrorKeys = map[string][2]string{
 
 // extractionListErrorKnown are the runs that differ from Loki, query -> request kind -> the case that holds it open.
 var extractionListErrorKnown = func() map[string]map[string]string {
-	const alias = "semantics/unwrap-extraction-list-series-identity"
+	const alias = "semantics/unwrap-extraction-list-alias-and-unnamed-label"
 	known := map[string]map[string]string{}
 	add := func(q, id string, kinds ...string) {
 		known[q] = map[string]string{}
@@ -99,7 +99,7 @@ var extractionListErrorKnown = func() map[string]map[string]string {
 // TestUnwrapErrorAfterExtractionListMatchesLoki replays the recorded answers through the handlers: every request,
 // with the lowering on and off, answers as Loki does, an error to the last byte of its body.
 //
-// conformance: semantics/unwrap-extraction-list-conversion-error, semantics/unwrap-extraction-list-series-identity, semantics/extraction-list-empty-label
+// conformance: semantics/unwrap-extraction-list-conversion-error, semantics/unwrap-extraction-list-alias-and-unnamed-label, semantics/extraction-list-empty-label
 func TestUnwrapErrorAfterExtractionListMatchesLoki(t *testing.T) {
 	if testing.Short() && os.Getenv("CI") == "" && os.Getenv("LVP_RUN_ORACLES") != "1" {
 		t.Skip("runs every shape on a fresh proxy per request; run without -short")

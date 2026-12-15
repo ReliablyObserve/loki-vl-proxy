@@ -251,3 +251,31 @@ func TestDynamicIdentityDecidedAlikeInEverySpelling(t *testing.T) {
 		}
 	}
 }
+
+// The answers cached before an unwrap after a json or logfmt parser that names its keys answered Loki's conversion
+// error are not served after it: a query with that shape carries the fence, every other query keeps its key.
+//
+// conformance: semantics/unwrap-extraction-list-conversion-error
+func TestUnwrapListConversionCacheKeysFenced(t *testing.T) {
+	for q, want := range map[string]string{
+		`max_over_time({app="a"} | logfmt duration_ms | unwrap duration_ms [5m])`:                       unwrapListConversionResponseVersion,
+		`max_over_time({app="a"} | json d="duration_ms" | unwrap d [5m])`:                               unwrapListConversionResponseVersion,
+		`sum by (app) (avg_over_time({app="a"} | logfmt duration_ms, route | unwrap duration_ms [5m]))`: unwrapListConversionResponseVersion,
+		`max_over_time({app="a"} | logfmt d="duration_ms" | unwrap d [5m]) * 2`:                         unwrapListConversionResponseVersion,
+		`topk(1, sum by (app) (max_over_time({app="a"} | json duration_ms | unwrap duration_ms [5m])))`: unwrapListConversionResponseVersion,
+		`MAX_OVER_TIME({app="a"} | LOGFMT duration_ms | UNWRAP duration_ms [5m])`:                       unwrapListConversionResponseVersion,
+		`max_over_time({app="a"} | logfmt | unwrap duration_ms [5m])`:                                   "",
+		`max_over_time({app="a"} | logfmt duration_ms [5m])`:                                            "",
+		`max_over_time({app="a"} | unwrap duration_ms [5m])`:                                            "",
+		`{app="a"} | logfmt duration_ms`:                                                                "",
+		`count_over_time({app="a"} |= "unwrap" | logfmt duration_ms [5m])`:                              "",
+	} {
+		if got := unwrapListConversionResponseKeyVersion(q, spelledOtherwise(q)); got != want {
+			t.Errorf("%s: fence %q, want %q", q, got, want)
+		}
+		got := responseKeyFences(httptest.NewRequest("GET", "/loki/api/v1/query_range?step=60", nil), q, responseKeyInnerQueryRange)
+		if strings.Contains(got, unwrapListConversionResponseVersion) != (want != "") {
+			t.Errorf("%s: response key fences %q", q, got)
+		}
+	}
+}
