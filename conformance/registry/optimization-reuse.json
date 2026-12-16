@@ -111,6 +111,14 @@
         ],
         "case": "quality/query-range-extent-cache",
         "test": "TestStatsExtentCacheDifferentialParsedMetrics"
+      },
+      {
+        "family": "logfmt identity listings and series probe",
+        "callers": [
+          "logfmt_identity_route.go#logfmtIdentityUncovered"
+        ],
+        "case": "quality/query-range-extent-cache",
+        "test": "TestLogfmtIdentityExtentHitReadsNothing"
       }
     ],
     "reviews": []
@@ -188,6 +196,47 @@
     ]
   },
   {
+    "mechanism": "logfmt-identity-admission",
+    "package": "internal/proxy",
+    "helper": "armLogfmtIdentitySteps",
+    "uses": [
+      {
+        "family": "logfmt series identity (bare | logfmt count, rate, bytes), tumbling windows (range equal to the step, Explore $__auto) included through queryStepsShape",
+        "callers": [
+          "logfmt_identity_route.go#serveLogfmtIdentity"
+        ],
+        "case": "quality/query-range-settled-steps",
+        "test": "TestLogfmtIdentitySettledSteps"
+      }
+    ],
+    "reviews": [
+      {
+        "family": "logfmt identity instant queries",
+        "status": "excluded",
+        "reason": "An instant query has one evaluation time and no steps; the answer cache keeps an exact repeat.",
+        "case": "semantics/ungrouped-logfmt-count-drops-parsed-labels"
+      },
+      {
+        "family": "logfmt identity Drilldown requests",
+        "status": "excluded",
+        "reason": "Drilldown requests skip settled steps (drilldown_profile) for every route but the ordered JSON evaluator; Drilldown sends no ungrouped bare | logfmt count. A held window reads no stats or listings through the stats extent cache, but rows the screen marks are read again on every request.",
+        "case": "quality/query-range-settled-steps"
+      },
+      {
+        "family": "bare parser bucket route (tryBareParserLogRangeBuckets)",
+        "status": "candidate",
+        "reason": "Marks a route but runs on a dispatch that does not arm the steps; needs its own cache-on/off differential and merged series limit.",
+        "case": "quality/query-range-settled-steps"
+      },
+      {
+        "family": "root bucket merge (rootFinishRead) beyond bare JSON min and max",
+        "status": "candidate",
+        "reason": "Marks root-buckets but its dispatch does not arm the steps; needs per-step independence proof with the raw-evaluator fallback. Bare JSON min and max are admitted on their own (rootStepsExtrema).",
+        "case": "quality/query-range-settled-steps"
+      }
+    ]
+  },
+  {
     "mechanism": "unpack-split",
     "package": "internal/proxy",
     "helper": "serveUnpackSplitMetric",
@@ -251,7 +300,14 @@
         "test": "TestCoveredWindowProbeKeepsScopesApart"
       }
     ],
-    "reviews": []
+    "reviews": [
+      {
+        "family": "logfmt identity series probe verdict",
+        "status": "excluded",
+        "reason": "The verdict is a series count over the whole read window, not a per-window presence bit: a verdict under the limit for one window says nothing of a wider one. The probe runs only over buckets the extent cache does not hold, and held steps skip it.",
+        "case": "semantics/ungrouped-logfmt-count-drops-parsed-labels"
+      }
+    ]
   },
   {
     "mechanism": "metadata-segments",
@@ -383,6 +439,30 @@
         "status": "excluded",
         "reason": "A low-cardinality sample cannot bound distinct lines over the entire range.",
         "case": "semantics/unwrap-over-time-range-windows"
+      }
+    ]
+  },
+  {
+    "mechanism": "outbound-regexp-guard",
+    "package": "internal/logsql",
+    "helper": "guardRegexpMode",
+    "uses": [
+      {
+        "family": "regexps sent to VictoriaLogs (line filters, label filters, lowered screens)",
+        "callers": [
+          "regexp_exact.go#GuardRegexpExact",
+          "regexp_exact.go#GuardRegexpNewlines"
+        ],
+        "case": "semantics/regexp-line-filter-exact-below-vl-1-56",
+        "test": "TestGuardRegexpExact"
+      }
+    ],
+    "reviews": [
+      {
+        "family": "wide negated classes in user regexps",
+        "status": "candidate",
+        "reason": "VictoriaLogs prints each regexp tree several times while it simplifies it; a class holding every rune but a few non-letters walks all of Unicode for a case fold, about 7 ms a class on every read and on the proxy's own guard. The logfmt identity screen spells its classes without U+212A plus a branch that reads it (exact, oracle-held); the guard could apply the same spelling to every regexp it sends. Not done: it changes every user regexp's text and needs its own oracle pass.",
+        "case": "semantics/ungrouped-logfmt-count-drops-parsed-labels"
       }
     ]
   }
