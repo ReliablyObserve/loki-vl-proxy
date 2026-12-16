@@ -11,9 +11,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - With `-debug-vl-calls-header`, read responses report the query plan lowering setting and, when observed, the range step cache decision and evaluator route.
 
+## [2.475.1] - 2026-12-15
+
 ### Changed
 
 - Refreshing a range query with `min_over_time` or `max_over_time` over a numeric `| json | unwrap` field can reuse settled steps when the range cache is enabled. The proxy evaluates the missing steps and checks the combined result against the request limits.
+
+## [2.475.0] - 2026-12-15
 
 ### Fixed
 
