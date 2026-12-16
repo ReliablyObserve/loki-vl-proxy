@@ -109,6 +109,7 @@ func responseKeyFencesForMode(r *http.Request, query string, site responseKeySit
 		}
 	}
 	b.add(dynamicIdentityModeFence(query, lowering))
+	b.add(unwrapListConversionResponseKeyVersion(query, other))
 	streamLevel, ranked := streamLevelSeriesScan(query)
 	if streamLevel || levelChainReadIn(query) {
 		b.add(streamLevelSeriesResponseVersion)
@@ -644,6 +645,25 @@ func dynamicUnwrapIdentityResponseKeyVersion(query string) string {
 	// The variables are resolved after the screen: it reads words a variable does not hold.
 	if dynamicIdentityAnswer(resolvedPlan(fenceVariablesResolved(query))) {
 		return dynamicUnwrapIdentityResponseVersion
+	}
+	return ""
+}
+
+// unwrapListConversionResponseVersion fences the answers cached before a line Loki fails to convert, after a json or
+// logfmt parser that names its keys (`| logfmt duration_ms | unwrap duration_ms`), answered Loki's error: a 200 cached
+// for such data is not served after the upgrade (semantics/unwrap-extraction-list-conversion-error).
+const unwrapListConversionResponseVersion = "@unwrap-list-conversion-v1:"
+
+// unwrapListConversionResponseKeyVersion is the fence of a query whose plan unwraps a label after such a parser at any
+// depth (lower.UnwrapAfterExtractionList), read from the query's shared plan after a text screen of the words every
+// such query holds (unwrap and a json or logfmt parser): no other query's key changes. It does not read the
+// -query-plan-lowering flag or the request: the conversion check runs with it on and off, on every request kind.
+func unwrapListConversionResponseKeyVersion(query string, other bool) string {
+	if !containsWord(query, "unwrap", other) || !containsWord(query, "json", other) && !containsWord(query, "logfmt", other) {
+		return ""
+	}
+	if plan := resolvedPlan(fenceVariablesResolved(query)); plan != nil && lower.UnwrapAfterExtractionList(plan) {
+		return unwrapListConversionResponseVersion
 	}
 	return ""
 }

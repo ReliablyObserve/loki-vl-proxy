@@ -1091,6 +1091,8 @@ func TestMetricRouteBinaryRootMergeOperands(t *testing.T) {
 		{q: `max_over_time({app="samples"} | logfmt | unwrap v [5m]) / quantile_over_time(0.5, {app="o"} | logfmt | unwrap v [5m])`, delegated: routeDelegatedAs("BinOp operand RangeAgg route unwrap quantile", merged)},
 		{q: `sum_over_time({app="samples"} | logfmt | unwrap v [5m]) * 2`, delegated: routeDelegatedAs("BinOp operand RangeAgg route unwrap pipeline", nil)},
 		{q: `max_over_time({app="samples"} | logfmt | unwrap v | v > 3 [5m]) * 2`, delegated: routeDelegatedAs("BinOp operand RangeAgg route unwrap pipeline", nil)},
+		// a listed key (an alias) is the template pipeline's row evaluator on the handlers' side: the operand stays delegated
+		{q: `max_over_time({app="samples"} | logfmt a="v" | unwrap a [5m]) * 2`, delegated: routeDelegatedAs("BinOp operand RangeAgg route unwrap pipeline", nil)},
 		{q: `sum(max_over_time({app="samples"} | logfmt | unwrap v [5m])) * 2`, delegated: routeDelegatedAs("BinOp operand VectorAgg route unwrap pipeline", nil)},
 		// the operands the handlers read another way, around the merge's own operand
 		{q: `topk(2, max_over_time({app="samples"} | logfmt | unwrap v [5m])) * 2`, delegated: routeDelegatedAs("BinOp operand Rank", nil)},

@@ -10,7 +10,12 @@ why: |
   `Adetected_level` is another label: Loki compares it as written (a label the line does not have is empty). The query
   plan filters the label the query names (`A:="0" Adetected_level:="" | unpack_json`), and the proxy serves log stages
   from the plan, so a client gets the plan's request. Found by the log flip gate's fuzz target (FuzzLogFlipGate); the
-  gate holds the plan to the translator's text with that unpack left out.
+  gate holds the plan to the translator's text with that unpack left out. A compound filter can also name the
+  longer label in a negated second condition after keep (seed 06537267cfdb2547). The gate checks field names
+  in the parsed filter, including negations, and keeps quoted values and explicit parser stages intact.
+  Seed f7496937d58f6802 has a dotted label and a separate detected_level filter. The translation comparison
+  covers profiles allowing dots. The Loki-compatible HTTP path rejects the dot before reaching VictoriaLogs
+  (profiles/dotted-name-parse-error, TestLokiProfile_DottedNamesReturnLokiParseError).
 request:
   scope: query-grammar
   entry: "FuzzLogFlipGate (internal/proxy): seed a1d5e7c0detectedlevelsuffix"

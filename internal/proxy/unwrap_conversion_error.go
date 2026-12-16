@@ -2018,9 +2018,12 @@ func unwrapParseLine(stage *logqlpkg.ParserStage, line string, labels map[string
 		}
 		labels[name], parsed[name] = value, true
 	}
+	if len(stage.Fields) > 0 {
+		return unwrapParseList(stage, line, labels, parsed, add, preserveError, generated)
+	}
 	switch stage.Type {
 	case logqlpkg.ParserJSON:
-		if stage.Param != "" || len(stage.Fields) > 0 {
+		if stage.Param != "" {
 			return false
 		}
 		own := map[string]bool{}
@@ -2043,7 +2046,7 @@ func unwrapParseLine(stage *logqlpkg.ParserStage, line string, labels map[string
 		}
 		return true
 	case logqlpkg.ParserLogfmt:
-		if stage.Param != "" || len(stage.Fields) > 0 {
+		if stage.Param != "" {
 			return false
 		}
 		own := map[string]bool{}
@@ -2084,6 +2087,91 @@ func unwrapParseLine(stage *logqlpkg.ParserStage, line string, labels map[string
 		return true
 	}
 	return false
+}
+
+// unwrapParseList is a json or logfmt stage with an extraction list over line (false: not reproduced).
+func unwrapParseList(stage *logqlpkg.ParserStage, line string, labels map[string]string, parsed map[string]bool, add func(name, value string, last bool), preserveError bool, generated *string) bool {
+	switch {
+	case stage.Type == logqlpkg.ParserJSON:
+		return unwrapParseJSONList(stage, line, labels, parsed, add, preserveError, generated)
+	case stage.Type == logqlpkg.ParserLogfmt && !stage.Strict && !stage.KeepEmpty:
+		unwrapParseLogfmtList(stage, line, labels, parsed, add)
+		return true
+	}
+	return false
+}
+
+// unwrapParseLogfmtList is the logfmt parser's extraction list over line: it reads the listed keys alone, each under
+// the label it names (`a="key"`, or the key itself); a listed key the line does not hold, or holds empty, is that
+// label empty, which the error's series names (recorded: TestUnwrapErrorAfterExtractionListMatchesLoki).
+func unwrapParseLogfmtList(stage *logqlpkg.ParserStage, line string, labels map[string]string, parsed map[string]bool, add func(name, value string, last bool)) {
+	listed := make(map[string][]string, len(stage.Fields))
+	for _, f := range stage.Fields {
+		listed[f.Expression] = append(listed[f.Expression], f.Name)
+	}
+	found := map[string]bool{}
+	lokiLogfmtPairs(line, func(key, value string) {
+		if value == "" {
+			return
+		}
+		for _, name := range listed[key] {
+			if !found[name] {
+				found[name] = true
+				add(name, lokiLabelValue(value), false)
+			}
+		}
+	})
+	unwrapEmptyListed(stage, labels, parsed, found)
+}
+
+// unwrapParseJSONList is the json parser's extraction list over line: each listed expression that names a top-level
+// key (letters, digits and underscores) gives its scalar value to the label the entry names, a key the line does not
+// hold or holds as null gives none. A line that is not one JSON object marks the error the all-keys parser marks. An
+// expression that is a path, or a key holding an object or an array, is not reproduced (false).
+func unwrapParseJSONList(stage *logqlpkg.ParserStage, line string, labels map[string]string, parsed map[string]bool, add func(name, value string, last bool), preserveError bool, generated *string) bool {
+	for _, f := range stage.Fields {
+		if !unwrapPlainLabelName(f.Expression) {
+			return false
+		}
+	}
+	if unwrapWalkJSON([]byte(line), "", 0, func(string, string) {}) != nil {
+		labels[errorLabel] = "JSONParserErr"
+		if generated != nil {
+			*generated = "JSONParserErr"
+		}
+		// Loki sets no __error_details__ under an extraction list (semantics/unwrap-json-extraction-list-parser-error).
+		if preserveError {
+			labels["__preserve_error__"] = "true"
+		}
+		return true
+	}
+	found := map[string]bool{}
+	for _, f := range stage.Fields {
+		value, kind, _, err := jsonparser.Get([]byte(line), f.Expression)
+		if err != nil || kind == jsonparser.NotExist || kind == jsonparser.Null {
+			continue
+		}
+		if kind == jsonparser.Object || kind == jsonparser.Array {
+			return false
+		}
+		if v := orderedJSONScalar(value, kind); v != "" && !found[f.Name] {
+			found[f.Name] = true
+			add(f.Name, v, false)
+		}
+	}
+	unwrapEmptyListed(stage, labels, parsed, found)
+	return true
+}
+
+// unwrapEmptyListed gives the labels of an extraction list that the line did not give a value (found) the empty value
+// Loki gives them (semantics/extraction-list-empty-label). A name a stored label already has is left alone: the label
+// the parser would write for it is not reproduced.
+func unwrapEmptyListed(stage *logqlpkg.ParserStage, labels map[string]string, parsed, found map[string]bool) {
+	for _, f := range stage.Fields {
+		if _, stored := labels[f.Name]; !found[f.Name] && !stored {
+			labels[f.Name], parsed[f.Name] = "", true
+		}
+	}
 }
 
 // unwrapRegexpParam is a regexp parser's expression: its string literal unquoted.

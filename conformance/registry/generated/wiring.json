@@ -1740,6 +1740,7 @@
       "internal/proxy/query_range_steps_harden_test.go",
       "internal/proxy/query_range_steps_middleware_test.go",
       "internal/proxy/query_range_steps_test.go",
+      "internal/proxy/unpack_split_test.go",
       "test/e2e-compat/ordered_json_steps_cache_test.go",
       "test/e2e-compat/query_range_settled_steps_test.go",
       "test/e2e-fleet/peer_cache_proof_test.go",
@@ -2203,6 +2204,10 @@
       "test/e2e-compat/extracted_metric_pushdown_test.go",
       "test/e2e-compat/extracted_suffix_collision_test.go",
       "test/e2e-compat/json_label_probe_gates_test.go"
+    ],
+    "semantics/extraction-list-empty-label": [
+      "internal/proxy/unwrap_conversion_error_test.go",
+      "internal/querycorpus/unwrap_extraction_list_error_loki_diff_test.go"
     ],
     "semantics/field-mapping-both-keep-drop-one-name": [
       "internal/proxy/field_mapping_both_keep_drop_test.go",
@@ -3509,6 +3514,7 @@
       "internal/querycorpus/odd_spellings_loki_test.go"
     ],
     "semantics/translator-writes-unpack-as-unpack-json": [
+      "internal/proxy/query_range_steps_test.go",
       "internal/proxy/unpack_split_test.go",
       "internal/querycorpus/unpack_sum_loki_diff_test.go",
       "internal/queryplan/lower/unpack_test.go"
@@ -3713,6 +3719,20 @@
       "internal/proxy/unwrap_samples_test.go",
       "internal/translator/unwrap_gate_test.go",
       "test/e2e-compat/unwrap_duration_seconds_test.go"
+    ],
+    "semantics/unwrap-extraction-list-alias-and-unnamed-label": [
+      "internal/proxy/unwrap_conversion_error_test.go",
+      "internal/querycorpus/unwrap_extraction_list_error_loki_diff_test.go"
+    ],
+    "semantics/unwrap-extraction-list-conversion-error": [
+      "internal/proxy/unwrap_conversion_error_test.go",
+      "internal/proxy/unwrap_dynamic_identity_test.go",
+      "internal/proxy/unwrap_fuzz_test.go",
+      "internal/querycorpus/extraction_list_identity_loki_diff_test.go",
+      "internal/querycorpus/unwrap_extraction_list_error_loki_diff_test.go"
+    ],
+    "semantics/unwrap-extraction-list-route-open": [
+      "internal/proxy/unwrap_conversion_error_test.go"
     ],
     "semantics/unwrap-extraction-list-series-identity": [
       "internal/proxy/extraction_list_outside_without_test.go",
@@ -4327,7 +4347,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 924,
+  "registry_items": 927,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -6820,6 +6840,7 @@
       "loki_api_v1_query_range",
       "quality/query-range-settled-steps",
       "quality/unwrap-query-range-extent-cache",
+      "semantics/translator-writes-unpack-as-unpack-json",
       "semantics/unwrap-conversion-error",
       "semantics/unwrap-over-time-range-windows",
       "tenant-numeric-routing"
@@ -7474,6 +7495,7 @@
       "semantics/unwrap-conversion-check-reads-unpack-unlike-loki"
     ],
     "internal/proxy/unpack_split_test.go": [
+      "quality/query-range-settled-steps",
       "semantics/translator-writes-unpack-as-unpack-json",
       "semantics/unpack-parser-error-not-raised"
     ],
@@ -7501,10 +7523,14 @@
       "loki_api_v1_query",
       "loki_api_v1_query_range",
       "parser-error-and-label-collision",
+      "semantics/extraction-list-empty-label",
       "semantics/json-parser-error-under-wrappers",
       "semantics/regexp-dot-matches-newline-on-fast-paths",
       "semantics/unwrap-conversion-error",
       "semantics/unwrap-conversion-error-postfilter-forms",
+      "semantics/unwrap-extraction-list-alias-and-unnamed-label",
+      "semantics/unwrap-extraction-list-conversion-error",
+      "semantics/unwrap-extraction-list-route-open",
       "semantics/unwrap-gate-parsefloat-divergences",
       "status-400"
     ],
@@ -7529,6 +7555,7 @@
     ],
     "internal/proxy/unwrap_dynamic_identity_test.go": [
       "semantics/stdvar-grouped-pooled-variance",
+      "semantics/unwrap-extraction-list-conversion-error",
       "semantics/unwrap-per-series-identity-raw-rows"
     ],
     "internal/proxy/unwrap_dynamic_identity_window_test.go": [
@@ -7550,6 +7577,7 @@
     "internal/proxy/unwrap_fuzz_test.go": [
       "parser-error-and-label-collision",
       "semantics/unwrap-conversion-error",
+      "semantics/unwrap-extraction-list-conversion-error",
       "semantics/unwrap-sample-validity"
     ],
     "internal/proxy/unwrap_gate_spec_test.go": [
@@ -7800,6 +7828,7 @@
       "semantics/count-over-stdvar-answers-variance",
       "semantics/unwrap-bare-range-exposes-parsed-labels",
       "semantics/unwrap-conversion-error-names-another-line",
+      "semantics/unwrap-extraction-list-conversion-error",
       "semantics/unwrap-extraction-list-series-identity",
       "semantics/unwrap-over-time-range-windows-residual-forms",
       "semantics/unwrap-per-series-identity-raw-rows"
@@ -8148,6 +8177,11 @@
     "internal/querycorpus/unwrap_dynamic_value_forms_loki_diff_test.go": [
       "semantics/unwrap-gate-parsefloat-divergences",
       "semantics/unwrap-per-series-identity-raw-rows"
+    ],
+    "internal/querycorpus/unwrap_extraction_list_error_loki_diff_test.go": [
+      "semantics/extraction-list-empty-label",
+      "semantics/unwrap-extraction-list-alias-and-unnamed-label",
+      "semantics/unwrap-extraction-list-conversion-error"
     ],
     "internal/querycorpus/unwrap_grid_test.go": [
       "architecture-syntax-package-layering"
@@ -9754,7 +9788,7 @@
       "quality/query-range-settled-steps"
     ]
   },
-  "tests_with_markers": 1190,
+  "tests_with_markers": 1191,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
@@ -9807,6 +9841,7 @@
     "profiles/volume-detected-level-extension",
     "quality/bare-parser-fold-projection-unverified",
     "quality/detected-metadata-proxy-cache",
+    "quality/detected-metadata-signatures",
     "quality/index-stats-bytes-and-chunks",
     "quality/label-values-chunk-window",
     "quality/labels-just-pushed-stream-before-window",
@@ -9836,7 +9871,6 @@
     "semantics/empty-line-format-unpack-content",
     "semantics/extracted-derived-labels-raw-evaluator",
     "semantics/extracted-ungrouped-metric-raw-rows",
-    "semantics/extraction-list-empty-label",
     "semantics/field-mapping-both-grouping-two-names",
     "semantics/format-query-canonical-form-like-loki",
     "semantics/ip-filter-keeps-parser-error-lines",
@@ -9909,7 +9943,6 @@
     "semantics/unwrap-conversion-error-parser-divergence",
     "semantics/unwrap-conversion-error-undetected-shapes",
     "semantics/unwrap-count-avg-without-after-parser",
-    "semantics/unwrap-extraction-list-conversion-error",
     "semantics/unwrap-json-extraction-list-parser-error",
     "semantics/unwrap-over-time-short-range-windows",
     "semantics/unwrap-parserless-reads-stored-field",
@@ -9926,5 +9959,5 @@
     "versions/capabilities-floor-vs-matrix",
     "versions/rejected-stats-query-wording-vl-1.47"
   ],
-  "wired_items": 641
+  "wired_items": 645
 }

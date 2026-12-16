@@ -244,7 +244,7 @@ func (p *Proxy) serveUnpackSplitMetric(w http.ResponseWriter, r *http.Request, r
 	}
 	if isRange && err == nil {
 		// Each step's answer is exact on its own (stats buckets and raw rows of its windows), as the strict split's.
-		armUnpackSplitSteps(r, readAt)
+		armCompleteQuerySteps(r, "unpack-split", readAt)
 	}
 	p.metrics.RecordParserMetricEvaluator(rangeMetricEvaluatorStats, rangeMetricReasonPushdown)
 	traceStep(r.Context(), slowTraceStep{kind: "operation", route: "unpack_split_metric", outcome: rangeMetricEvaluatorStats + "/" + rangeMetricReasonPushdown})
@@ -333,19 +333,6 @@ func (p *Proxy) serveRankedUnpackSplit(w http.ResponseWriter, r *http.Request, r
 		p.recordUnpackSplitRequest(r.Context(), query, isRange, status, requestStart)
 	}
 	return true
-}
-
-// armUnpackSplitSteps keeps the steps of a complete unpack split answer (settled steps), as armOrderedJSONSteps does
-// for the ordered JSON evaluator, whose admission (queryStepsOrderedJSON) reads no unpack plan. A Drilldown result
-// ranked or truncated over the whole window is never kept.
-func armUnpackSplitSteps(r *http.Request, readAt int64) {
-	scope, _ := r.Context().Value(seriesLimitScopeKey{}).(*seriesLimitScope)
-	if run := queryStepsRunFor(r); run != nil && (scope == nil || scope.truncated.Load() == 0) {
-		run.arm()
-		markQueryStepsEvaluated(r.Context())
-		markQueryStepsRoute(r.Context(), "unpack-split")
-		noteQueryStepsRead(r.Context(), readAt)
-	}
 }
 
 // unpackSplitBuckets is the answer of an unpack split: one stats read of the plain and packed lines, with the buckets

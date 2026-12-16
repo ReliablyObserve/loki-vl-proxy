@@ -77,7 +77,8 @@ why: |
   metric-series-identity); 17 of the 18 such rows over convertible values the
   differential runs match Loki on every request kind, and `min by (ns, route)`
   is semantics/extraction-list-empty-label (the two over an unconvertible value
-  are semantics/unwrap-extraction-list-conversion-error and
+  answer Loki's error since semantics/unwrap-extraction-list-conversion-error was
+  fixed; the other, under a bare parser, is
   semantics/unwrap-conversion-error-names-another-line).
 
   The emulator figures above (the real handler over an emulated VictoriaLogs)
@@ -86,6 +87,12 @@ why: |
   semantics/unwrap-per-series-identity-raw-rows (the same defect for a bare
   parser, measured on generator data against Loki 3.7.7),
   semantics/unwrap-sum-by-per-series-function-extraction-list.
+
+  Rollback mode (owner decision): the lowering-off answers of the shapes above
+  are the frozen string translator's and stay different from Loki's; this is the
+  rollback mode's known difference (semantics/unwrap-per-series-identity-raw-rows
+  states it, the -query-plan-lowering help documents it), removed with the
+  translator.
 request:
   method: GET
   path: /loki/api/v1/query

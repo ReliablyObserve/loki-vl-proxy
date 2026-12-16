@@ -385,5 +385,79 @@
         "case": "semantics/unwrap-over-time-range-windows"
       }
     ]
+  },
+  {
+    "mechanism": "complete-step-admission",
+    "package": "internal/proxy",
+    "helper": "armCompleteQuerySteps",
+    "uses": [
+      {
+        "family": "ordered JSON",
+        "callers": [
+          "ordered_json_metric.go#armOrderedJSONSteps"
+        ],
+        "case": "quality/query-range-settled-steps",
+        "test": "TestOrderedJSONSettledStepsReuse"
+      },
+      {
+        "family": "unpack",
+        "callers": [
+          "unpack_split.go#serveUnpackSplitMetric"
+        ],
+        "case": "semantics/translator-writes-unpack-as-unpack-json",
+        "test": "TestUnpackSplitKeepsSettledSteps"
+      }
+    ],
+    "reviews": [
+      {
+        "family": "bare root extrema",
+        "case": "semantics/unwrap-over-time-range-windows",
+        "status": "excluded",
+        "reason": "A tentative write can still be vetoed by the conversion check. Keep its two-phase admission separate."
+      }
+    ]
+  },
+  {
+    "mechanism": "extraction-list-replay",
+    "package": "internal/proxy",
+    "helper": "unwrapParseLine",
+    "uses": [
+      {
+        "family": "json and logfmt extraction list of plain keys and json alias",
+        "callers": [
+          "unwrap_conversion_error.go#unwrapLokiLabels"
+        ],
+        "case": "semantics/unwrap-extraction-list-conversion-error",
+        "test": "TestUnwrapLokiLabelsExtractionList"
+      },
+      {
+        "family": "line_format template parse of a json or logfmt stage without a list",
+        "callers": [
+          "template_pipeline.go#templateParse"
+        ],
+        "case": "semantics/line-format-template-functions",
+        "test": "TestTemplateParsersMatchLoki"
+      }
+    ],
+    "reviews": [
+      {
+        "family": "single logfmt alias or omitted unwrap label",
+        "status": "excluded",
+        "reason": "The bounded row evaluator runs the parser and conversion together, so no second error replay is needed.",
+        "case": "semantics/unwrap-extraction-list-alias-and-unnamed-label"
+      },
+      {
+        "family": "json path and key holding an object or array",
+        "status": "excluded",
+        "reason": "The replay answers not reproduced and the answer is unchanged.",
+        "case": "semantics/unwrap-extraction-list-conversion-error"
+      },
+      {
+        "family": "logfmt --strict and --keep-empty",
+        "status": "excluded",
+        "reason": "The replay answers not reproduced and the answer is unchanged.",
+        "case": "semantics/unwrap-extraction-list-conversion-error"
+      }
+    ]
   }
 ]

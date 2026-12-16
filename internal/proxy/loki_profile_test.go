@@ -349,6 +349,7 @@ func TestLokiProfile_DottedNamesReturnLokiParseError(t *testing.T) {
 	owner := "{env=\"production\"} | json | pipeline=`metrics/prometheus` | k8s.namespace.name=`monitoring`"
 	cases := []struct{ path, param, value, want string }{
 		{"/loki/api/v1/query_range", "query", owner, "parse error at line 1, col 64: syntax error: unexpected ."},
+		{"/loki/api/v1/query_range", "query", `{A="--"}|keep.detected_level0="0000" | detected_level= "0000000000"`, "parse error at line 1, col 14: syntax error: unexpected ., expecting IDENTIFIER"},
 		{"/loki/api/v1/query_range", "query", `sum by (k8s.namespace.name) (count_over_time({env="production"}[5m]))`, "parse error at line 1, col 12: syntax error: unexpected ., expecting , or )"},
 		{"/loki/api/v1/query", "query", `sum without (k8s.namespace.name) (count_over_time({env="production"}[5m]))`, "parse error at line 1, col 17: syntax error: unexpected ., expecting , or )"},
 		{"/loki/api/v1/query_range", "query", `{env="production"} | keep k8s.namespace.name`, "parse error at line 1, col 30: syntax error: unexpected ."},
