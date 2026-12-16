@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A metric query over `| unwrap` after a json or logfmt parser that names its keys, such as
+  `max_over_time({app="api-gateway"} | logfmt duration_ms | unwrap duration_ms [5m])` or
+  `sum by (app) (avg_over_time({app="api-gateway"} | json duration_ms | unwrap duration_ms [5m]))`, now answers Loki's
+  `SampleExtractionErr` 400 when a line holds a value the unwrap cannot convert. It used to answer 200 without those
+  samples. The error names the series Loki names for the shapes the Loki differential holds, including a listed key the line does not
+  hold as an empty label (`route=""`); when a log holds several rejected values Loki's choice of the one it names is not
+  always the proxy's. A root range function over a single logfmt alias also reports rejected values,
+  and omitting the unwrapped key from that list no longer adds a series from the line.
+  The answers cached for these queries before the upgrade are not served after it
+  (their response key carries a new fence).
+
 ### Changed
 
 - Ordered JSON and `unpack` split queries now share the checks that keep

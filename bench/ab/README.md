@@ -450,6 +450,14 @@ and `-probes.json`.
   10 s, is 68 MB; at 64 MiB those requests timed out at 180 s instead of
   answering in seconds). Only `pr_smoke.py` writes that overlay;
   the weekly `daily.py` run does not.
+- Both profiles in the generated history overlay set the ingester store
+  lookback to the age of the oldest fixture plus the measurement margin,
+  rounded up to whole days. This keeps the moving store boundary outside
+  the query windows. The harness checks the effective value on Loki's
+  `/config` before measuring each profile. Missing or different values fail
+  the run. The overlay leaves step alignment, cache freshness and query
+  ranges unchanged. Loki timings across different lookback settings can
+  reflect different backend work. Compare the two builds in the same run.
 - A stitched Loki reference (Loki could not answer the whole request) reads
   each piece in its own correctness spelling: pieces of one split interval
   under a shared spelling would be answered from the results-cache entry the
