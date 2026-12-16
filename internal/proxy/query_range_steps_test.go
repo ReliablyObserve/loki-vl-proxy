@@ -195,6 +195,11 @@ func queryStepsGet(t testing.TB, p *Proxy, query string, w extentWindow) (int, [
 		"end":   {strconv.FormatInt(w.end.UnixNano(), 10)},
 		"step":  {strconv.FormatFloat(w.step.Seconds(), 'f', -1, 64)},
 	}
+	if p.debugVLCallsHeader {
+		rec := doCompatProxyRequest(p, "/loki/api/v1/query_range?"+params.Encode(), nil)
+		p.statsExtentStores.wait()
+		return rec.Code, rec.Body.Bytes(), rec.Result().Header
+	}
 	rec := httptest.NewRecorder()
 	p.handleQueryRange(rec, httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range?"+params.Encode(), nil))
 	p.statsExtentStores.wait()
@@ -650,6 +655,7 @@ func TestQueryRangeStepsRootExtrema(t *testing.T) {
 		on := newExtentTestProxy(t, backend.URL, true, 256<<20)
 		off := newExtentTestProxy(t, backend.URL, false, 256<<20)
 		for _, p := range []*Proxy{on, off} {
+			p.debugVLCallsHeader = true
 			p.metadataFieldMode = MetadataFieldModeTranslated
 		}
 		for _, shift := range []time.Duration{0, time.Minute, -time.Minute, 30 * time.Second} {
@@ -666,7 +672,10 @@ func TestQueryRangeStepsRootExtrema(t *testing.T) {
 
 		moved := extentWindow{start.Add(3 * time.Minute), start.Add(63 * time.Minute), 10 * time.Second}
 		code, want, _ := queryStepsGet(t, off, q, moved)
-		gotCode, got, _ := queryStepsGet(t, on, q, moved)
+		gotCode, got, headers := queryStepsGet(t, on, q, moved)
+		if trace := headers.Get(vlStepsHeader); !strings.Contains(trace, "cache=fallback,fallback=root_gap_error") {
+			t.Fatalf("%s conversion fallback trace: %q", fn, trace)
+		}
 		if code != http.StatusBadRequest || code != gotCode || !bytes.Equal(got, want) || queryStepsOutcomes(t, on)["fallback"] == 0 {
 			t.Fatalf("%s conversion: %d %.150s vs %d %.150s, %v", fn, gotCode, got, code, want, queryStepsOutcomes(t, on))
 		}

@@ -189,6 +189,46 @@ def sum_cache(rows):
     return total or None
 
 
+def step_observations(by_target, reference, tolerance):
+    """Keep decisions per request, including zeros. Counter medians cannot identify a request's route."""
+    refs = {r["run"]: reference_view(r) for r in by_target.get(reference, [])}
+    observations = []
+    for target, rows in by_target.items():
+        if target == reference:
+            continue
+        for row in rows:
+            h = row.get("step_headers", {})
+            lookup = h.get("cache")
+            bypass = h.get("eligibility")
+            ref = refs.get(row["run"], {})
+            observed = {"target": target, "run": row["run"], "end": row.get("end"), "covers": row.get("covers", []),
+                        "route": h.get("route"), "planner": h.get("planner"),
+                        "response_cache": h.get("response_cache"), "lookup": lookup,
+                        "eligible": False if bypass else True if lookup else None,
+                        "bypass": bypass, "admission": h.get("admission"), "fallback": h.get("fallback"),
+                        "vl_calls": row.get("vl_calls_header"), "status": row.get("status"),
+                        "loki_status": ref.get("status"), "code_match": None, "error_body_match": None,
+                        "signature_match": None, "oracle_parity": None}
+            observations.append(observed)
+            proof = row.get("original_window_correctness") or {}
+            if proof.get("complete") and proof.get("end") == row.get("end"):
+                observed["oracle_parity"] = proof.get("targets", {}).get(target, {}).get("parity_vs_reference")
+            if (not row.get("status") or not ref.get("status") or row.get("skipped") or ref.get("skipped")
+                    or row.get("end") is None or ref.get("end") != row["end"]):
+                observed["reference_skip"] = "unavailable"
+                continue
+            if reason := reference_skip(ref):
+                observed["reference_skip"] = reason
+                continue
+            observed["code_match"] = row["status"] == ref["status"]
+            if row["status"] == ref["status"] == 200:
+                if all(r.get("signature") not in (None, "", "unparseable") for r in (ref, row)):
+                    observed["signature_match"] = parity(ref["signature"], row["signature"], tolerance) != "differs"
+            elif row.get("error_sha256") and ref.get("error_sha256"):
+                observed["error_body_match"] = row["error_sha256"] == ref["error_sha256"]
+    return observations
+
+
 def refresh_timings(raw, reference="loki", candidate="pr", tolerance=0):
     """(shape, range) -> {target: p50 over the runs after the first} and the statuses of a refresh run."""
     grouped = {}
@@ -203,6 +243,8 @@ def refresh_timings(raw, reference="loki", candidate="pr", tolerance=0):
             status[t] = "/".join(sorted({str(r["status"]) for r in rs}))
         metered = {t: reuse.median([r.get("reuse") for r in rs]) for t, rs in by_target.items()}
         out[key] = {"p50": p50, "status": status, "reuse": {t: d for t, d in metered.items() if d is not None}}
+        if raw.get("step_matrix"):
+            out[key]["steps"] = step_observations(by_target, reference, tolerance)
         if raw.get("runtime_proof"):
             out[key]["samples"] = request_samples(by_target, raw["runs"], reference, candidate, tolerance)
             out[key]["original_window_correctness"] = original_window(by_target, reference, raw.get("target_urls"))
@@ -363,6 +405,8 @@ def summarize(args):
         for r in rows:
             if (r["shape"], r["range"]) == (shape, rng):
                 by_target.setdefault(r["target"], []).append(r)
+        if raw.get("step_matrix"):
+            entry["step_matrix"] = {"matrix": step_observations(by_target, args.reference, args.tolerance)}
         if raw.get("runtime_proof"):
             entry["runtime_samples"] = {"matrix": request_samples(by_target, raw["runs"], args.reference, args.candidate, args.tolerance)}
             if (original := original_window(by_target, args.reference, raw.get("target_urls"))) is not None:
@@ -455,6 +499,8 @@ def summarize(args):
                 # The fill is the settled window's cold cost; the repeat is what the cache is expected to answer alone.
                 slot["exact_fill"], slot["exact_repeat"] = e["fill"]["reuse"], e["repeat"]["reuse"]
         if (shape, rng) in refresh:
+            if refresh_raw.get("step_matrix"):
+                entry.setdefault("step_matrix", {})["refresh"] = refresh[(shape, rng)]["steps"]
             if refresh_raw.get("runtime_proof"):
                 entry.setdefault("runtime_samples", {})["refresh"] = refresh[(shape, rng)]["samples"]
                 entry.setdefault("original_window_correctness", {})["refresh"] = refresh[(shape, rng)].get("original_window_correctness")

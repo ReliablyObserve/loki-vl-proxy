@@ -608,6 +608,19 @@ class CallsHeaderFlagTest(unittest.TestCase):
         self.assertFalse(by["release"].calls_header)
         self.assertEqual(by["release"].args, ["-backend=x", "-debug-vl-calls-header=false"])  # not touched
 
+    def test_lowering_run_overrides_the_stack_setting_without_changing_alignment(self):
+        for setting in (False, True):
+            with self.subTest(setting=setting), tempfile.TemporaryDirectory() as out, \
+                    mock.patch.object(stack, "proxy_command", return_value=(["-query-plan-lowering=true"], {})), \
+                    mock.patch.object(stack, "source_align_default", return_value=False), mock.patch.object(stack.Proxy, "start"):
+                proxies = []
+                stack.start_proxies([("pr", "/bin/test", "/tree", 1000)], out, mock.Mock(vl="http://vl"), "svc", proxies,
+                                    supported={"pr": True}, calls_header={"pr": True}, query_plan_lowering=setting, sm_series={})
+                self.assertEqual([a for a in proxies[0].args if a.startswith("-query-plan-lowering")],
+                                 [f"-query-plan-lowering={str(setting).lower()}"])
+                self.assertEqual(proxies[0].align, "on")
+                self.assertTrue(proxies[0].calls_header)
+
     def test_no_build_gets_the_flag_unless_the_caller_asks(self):
         class P(stack.Proxy):
             def start(self):
