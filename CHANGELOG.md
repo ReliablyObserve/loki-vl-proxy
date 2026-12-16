@@ -7,8 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Changed
+## [2.475.3] - 2026-12-16
 
+### Changed
 - Ordered JSON and `unpack` split queries now share the checks that keep
   truncated results and nested requests out of the parent window's step cache.
   The same queries remain eligible for reuse.
