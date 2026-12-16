@@ -16,7 +16,8 @@ import (
 //
 //   - Data: the metric differential's generator (buildMetricFixture): the catalogue lines of the selector, plus per
 //     unwrapped label one json and one logfmt line per value, the last one a value the conversion rejects (abc).
-//   - Queries: a logfmt list of one key, an alias, two keys, a key the unwrap does not read, under no aggregation,
+//   - Queries: a logfmt list of one key, an alias, two keys, a key the unwrap does not read (a stream label and a
+//     label no entry holds), under no aggregation,
 //     sum, min, avg and stdvar (the shapes the series identity reads), the duration and bytes conversions, rate and
 //     quantile; an `| __error__=""` after the unwrap and a line filter that drop the rejected lines (no error: values).
 //   - Requests: the metric differential's four (instant, and an hour at step = range, step < range and step > range).
@@ -61,6 +62,10 @@ var extractionListErrorQueries = []string{
 	`max_over_time({app="api-gateway"} | logfmt msg | unwrap duration_ms [5m])`,
 	// The alias of a logfmt list over data without a rejected value.
 	`avg_over_time({app="api-gateway"} != "abc" != "x1" | logfmt d="duration_ms" | unwrap d [5m])`,
+	// A list that does not name the unwrapped label reads only the entries that store it: a stream label every entry
+	// holds (Loki's conversion error for its value), and one no entry holds (no sample).
+	`max_over_time({app="api-gateway"} | logfmt msg | unwrap app [5m])`,
+	`avg_over_time({app="api-gateway"} | logfmt d="duration_ms" | unwrap latency [5m])`,
 }
 
 // extractionListErrorLowered are the queries run with the lowering on only: with it off the string translator reads

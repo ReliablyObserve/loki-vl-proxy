@@ -707,6 +707,11 @@ func queryStepsOrders(f *statsExtentFragment) int {
 	return rules
 }
 
+// listedLogfmtStepsRoute is the route of the listed logfmt reads (listedLogfmtUnwrapPlan). Its evaluator writes one
+// envelope whatever the window holds, so pieces that hold no series merge into its empty answer
+// (TestListedLogfmtStepsMatchTheWholeWindow).
+const listedLogfmtStepsRoute = "listed-logfmt-unwrap"
+
 // mixedRawStepsRoute certifies the ordered evaluator's Prometheus label order.
 const mixedRawStepsRoute = "ordered-mixed-raw"
 
@@ -727,8 +732,8 @@ func orderMixedQuerySteps(series []*statsExtentSeries) bool {
 // series order of the evaluator's own answers, or reports false.
 func (p *Proxy) renderQuerySteps(ctx context.Context, key string, pieces, fresh []*statsExtentFragment) ([]byte, bool) {
 	names, order, ok := mergeQuerySteps(pieces)
-	if !ok || len(order) == 0 || len(names) != 4 || names[2] == "" {
-		return nil, false // the evaluator answers an empty window itself
+	if !ok || !queryStepsMergeable(names, len(order)) {
+		return nil, false
 	}
 	if limit := p.requestQueryLimits(ctx).MaxQuerySeries; limit > 0 && len(order) > limit {
 		return nil, false // Loki's series limit applies to the whole window
@@ -803,6 +808,15 @@ func (p *Proxy) renderQuerySteps(ctx context.Context, key string, pieces, fresh 
 		out = appendQueryStepsSeries(out, i, s)
 	}
 	return append(out, names[1]...), true
+}
+
+// queryStepsMergeable reports whether merged pieces of a route (names) holding series series can be written back:
+// pieces of no series only for the listed logfmt route, the evaluator of the others answers an empty window itself.
+func queryStepsMergeable(names []string, series int) bool {
+	if len(names) != 4 || names[2] == "" {
+		return false
+	}
+	return series > 0 || names[2] == listedLogfmtStepsRoute
 }
 
 // queryStepsAddSize bounds every part before adding it, so a large response

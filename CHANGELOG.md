@@ -13,6 +13,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- A root range function over a label a single logfmt alias writes, such as
+  `avg_over_time({app="payment-service"} | logfmt a="amount" | unwrap a [5m])`, or over a label its list leaves out,
+  such as `max_over_time({app="payment-service"} | logfmt msg | unwrap amount [5m])`, answers query_range faster.
+  A refreshed or moved window evaluates only its new steps (also when the window holds no series), the alias reads its
+  value straight from the line, and a list that leaves the unwrapped label out reads only the logs that store it.
+  The answers are unchanged.
 - The route rule also decides the bucket merge for an operand of a binary operation: the handlers evaluate each operand as a query of its own, so a `max_over_time({...} | logfmt | unwrap v [5m]) * 2` operand sends the merge's requests on the Loki-compatible profile. Answers and requests do not change.
   - The route parity test runs those binary operations on the Loki-compatible profile (10 more runs, 6 predicted call for call, 0 mismatches); its 31,100 earlier runs are unchanged.
   - The Loki differential of metric queries routes 1 more query through the plan (1,158, from 1,157), and the added run answers as Loki does.
