@@ -16,7 +16,7 @@ why: |
   only its new steps; windows without series merge too). A list that leaves the
   unwrapped label out reads only the entries that store it, and an alias the
   list writes and unwraps reads its sample from the line's pairs.
-  An alias the list writes and unwraps with no conversion is read from
+  An alias or a plain key the list writes and unwraps with no conversion is read from
   VictoriaLogs' projection:
   `unpack_logfmt fields (...)` of the listed keys, the line kept where the two
   logfmt readers may differ (a line that is not key=value pairs one space apart
@@ -28,8 +28,10 @@ why: |
   window's new steps, an instant query over [5m]) reads the whole rows, where
   the two field listings cost more than the narrower read saves. The rows of a
   series already seen skip building its labels.
-  A cold read still reads a row per entry of the selector: its floor is that
-  projected VictoriaLogs read and the stream_field_names listing before it.
+  The repeated-key regexp runs behind seq filters over the listed keys when
+  they are words. A cold read still reads a row per entry of the selector: its
+  floor is that projected VictoriaLogs read and the stream_field_names listing
+  before it (W10r cold 1.5x Loki at 6h and 1.8x at 24h, measured 2026-12-16).
 request:
   method: GET
   path: /loki/api/v1/query
@@ -49,9 +51,7 @@ perf:
   modes: [cold, warm, refresh]
   locked: false
   locked_since: null
-  effort_exception:
-    reason: 'W10r cold (the alias read of every row of the selector) is 2.0-2.9x Loki at 6h and 24h, below main (1.9-2.1x faster) and at about 1.4-1.5x the VictoriaLogs read of the same rows. Measured 2026-12-16 on the A/B stack (aligned profile, Loki 3.7.10 cold without results-cache hits, 27.5h seed, proxy GOMAXPROCS=2): direct VictoriaLogs reads of `{app="payment-service"} | limit 1000001` take 47 ms at 1h, 245 ms at 6h and 980 ms at 24h (330 MB, 521,370 rows), Loki cold 88, 134-182 and 496 ms, the proxy 71, 358 and 1375 ms. Warm and moved windows (settled steps) and every W11r round are below Loki'
-    follow_up: 'a VictoriaLogs-side `unpack_logfmt fields (...)` projection (24h read 424 ms, 135 MB) once its reading of quoting, escapes and repeated pairs is proven equal to Loki''s; a per-stream base-label memo in the shared row reader'
+  effort_exception: null
 gap:
   status: open
   impact: edge
@@ -59,7 +59,7 @@ gap:
   area: 'internal/queryplan/lower/route.go and internal/proxy/template_pipeline.go (listedLogfmtUnwrapPlan)'
   loki: 'The extracted alias is read in line order and an absent line key supplies no sample.'
   proxy: 'The handler selects the evaluator on a delegated range query.'
-  planned_test: 'TestListedLogfmtUnwrapPlan, TestListedLogfmtUnwrapRouteNarrowsTheRead, TestListedOutputSampleMatchesTheGeneralSample, TestListedLogfmtStepsMatchTheWholeWindow, TestListedSafeLineReadsAsBothReadersDo, TestListedProjectKeys, TestListedProjectionMatchesTheWholeRows, TestListedProjectionSkipsAShortRead (internal/proxy); TestListedProjectionHazardsMatchLoki, TestUnwrapErrorAfterExtractionListMatchesLoki, TestPlanMatchesLokiOnMetricQueries, TestMetricCoverageAgainstBase (internal/querycorpus)'
+  planned_test: 'TestListedLogfmtUnwrapPlan, TestListedLogfmtUnwrapRouteNarrowsTheRead, TestListedOutputSampleMatchesTheGeneralSample, TestListedLogfmtStepsMatchTheWholeWindow, TestListedSafeLineReadsAsBothReadersDo, TestListedProjectKeys, TestListedProjectionMatchesTheWholeRows, TestListedProjectionSkipsAShortRead, TestListedProjectionRowsKeyIsUnambiguous, TestListedDupFilterNeedsTheWords (internal/proxy); TestListedProjectionHazardsMatchLoki, TestUnwrapErrorAfterExtractionListMatchesLoki, TestPlanMatchesLokiOnMetricQueries, TestMetricCoverageAgainstBase (internal/querycorpus)'
   visual: graph
   visual_reason: 'The explore-unwrap-extraction-list-alias-range page shows the range answer of an alias the list writes and unwraps, narrowed by line filters to a few series.'
   clusters: []
