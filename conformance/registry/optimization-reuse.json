@@ -72,6 +72,12 @@
         "status": "excluded",
         "reason": "Conversion and filter errors require evaluation over the complete window.",
         "case": "semantics/unwrap-over-time-range-windows"
+      },
+      {
+        "family": "listed logfmt min and max",
+        "status": "excluded",
+        "reason": "A sample the list reads can still be vetoed by the conversion check of another line in the window (a 400 for the whole request), so a VictoriaLogs extremum cannot stand for it; the evaluator's settled steps already serve moved windows.",
+        "case": "semantics/unwrap-extraction-list-grouped-and-wide"
       }
     ]
   },
@@ -408,7 +414,7 @@
         "test": "TestUnpackSplitKeepsSettledSteps"
       },
       {
-        "family": "listed logfmt unwrap",
+        "family": "listed logfmt unwrap (at the root, under vector aggregations, with an offset, several keys)",
         "callers": [
           "template_pipeline.go#serveTemplatePlan"
         ],
@@ -453,6 +459,12 @@
         "status": "excluded",
         "reason": "The bounded row evaluator runs the parser and conversion together (the alias a list writes and unwraps is read from the line's pairs, an omitted label only from the entries that store it), so no second error replay is needed.",
         "case": "semantics/unwrap-extraction-list-alias-and-unnamed-label"
+      },
+      {
+        "family": "logfmt list under vector aggregations, label_replace, an offset or several keys",
+        "status": "excluded",
+        "reason": "The same bounded row evaluator reads these lists (every alias also reads the key of its own name, the last pair winning), so the conversion error is answered in the same pass and no second replay is needed.",
+        "case": "semantics/unwrap-extraction-list-grouped-and-wide"
       },
       {
         "family": "json path and key holding an object or array",

@@ -1,0 +1,48 @@
+id: semantics/unwrap-extraction-list-range-grouping-hints
+pending: true
+title: a logfmt list before unwrap under a grouping of the range function's own keeps the pair Loki's parser hints keep (open)
+proves:
+  - loki_api_v1_query_range
+  - loki_api_v1_query
+consumer: explore
+why: |
+  Under a grouping of the range function's own (`max_over_time(...) by (msg)`)
+  Loki's parser reads only the labels the grouping and the unwrap need and
+  stops once it holds them. Recorded from Loki's engine
+  (TestUnwrapExtractionListWideMatchesLoki): with lines
+  `duration_ms=42 msg=harvested`,
+  `max_over_time({app="api-gateway"} | logfmt d="duration_ms", msg | unwrap d [5m]) by (msg)`
+  answers the series `{msg=""}`; and over a line holding the alias and its
+  source key (`d=42 msg=harvested duration_ms=17`), `... by (app)` keeps the
+  first pair (42) where the proxy keeps the last (17). The proxy reads every
+  pair of the line. The base commit answers these rows the same way (a
+  grouping by another label the list writes keeps the routes it had; a single
+  alias under `by (app)` was read by the row evaluator before this change).
+  A grouping by stream labels over ordinary lines, `without`, and every outer
+  vector aggregation (whose grouping Loki's parser does not read) equal Loki;
+  the request below is such a grouping, which differs only over lines that
+  hold the alias and its source key.
+request:
+  method: GET
+  path: /loki/api/v1/query
+  params:
+    query: 'max_over_time({app="payment-service"} | logfmt d="duration_ms" | unwrap d [5m]) by (app)'
+    time: 'now'
+  headers:
+    X-Scope-OrgID: "0"
+compare:
+  mode: observed
+  fields: [status, series]
+  expect: |
+    The series and values Loki's parser hints give: the pairs read up to the one that completes the labels the grouping and the unwrap need.
+gap:
+  status: open
+  visual: none
+  visual_reason: 'A series label difference on lines whose key order matters; proven by the recorded engine differential.'
+  impact: edge
+  effort: M
+  area: 'internal/proxy/template_pipeline.go templateExpressionParse (no parser hint model) and the routes of a range grouping'
+  loki: 'the pairs up to the one that completes the grouping and unwrapped labels'
+  proxy: 'every pair of the line'
+  planned_test: 'TestUnwrapExtractionListWideMatchesLoki (known runs, the list only shrinks)'
+  clusters: []

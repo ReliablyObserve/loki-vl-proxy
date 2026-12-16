@@ -44,3 +44,59 @@ func listBeforeUnwrap(stages []queryplan.Stage) bool {
 	}
 	return false
 }
+
+// ListedLogfmtRowRead reports a plan whose answer the listed logfmt row read now gives where it did not before
+// (semantics/unwrap-extraction-list-grouped-and-wide): a range aggregation over line filters, a logfmt list without
+// flags and an unwrap of a label the list does not name as a plain key (an alias, or a label it leaves out), with two
+// or more keys, an offset, or a vector aggregation, a ranking or a label_replace right around it. A single key at the
+// root of a request (a binary operation asks each operand as one) without an offset kept its read, and its key.
+func ListedLogfmtRowRead(p *queryplan.Plan) bool {
+	var walk func(n queryplan.Node, wrapped bool) bool
+	walk = func(n queryplan.Node, wrapped bool) bool {
+		switch n := n.(type) {
+		case *queryplan.RangeAgg:
+			fields, ok := listedLogfmtUnwrap(n.In)
+			return ok && (wrapped || n.HasOffset || fields > 1)
+		case *queryplan.VectorAgg:
+			return walk(n.In, true)
+		case *queryplan.Rank:
+			return walk(n.In, true)
+		case *queryplan.LabelReplace:
+			return walk(n.In, true)
+		case *queryplan.BinOp:
+			return walk(n.L, false) || walk(n.R, false)
+		}
+		return false
+	}
+	return p != nil && walk(p.Root, false)
+}
+
+// listedLogfmtUnwrap reports how many keys the logfmt list of in names, when in is line filters, a logfmt list without
+// flags and an unwrap of a label the list does not name as a plain key.
+func listedLogfmtUnwrap(in *queryplan.LogSelect) (int, bool) {
+	if in == nil {
+		return 0, false
+	}
+	for i, st := range in.Stages {
+		switch st := st.(type) {
+		case *queryplan.LineFilter:
+			continue
+		case *queryplan.Parse:
+			if st.Type != logql.ParserLogfmt || len(st.Fields) == 0 || st.Strict || st.KeepEmpty || i+1 >= len(in.Stages) {
+				return 0, false
+			}
+			uw, ok := in.Stages[i+1].(*queryplan.Unwrap)
+			if !ok {
+				return 0, false
+			}
+			for _, f := range st.Fields {
+				if f.Name == uw.Label && f.Expression == f.Name {
+					return 0, false
+				}
+			}
+			return len(st.Fields), true
+		}
+		return 0, false
+	}
+	return 0, false
+}

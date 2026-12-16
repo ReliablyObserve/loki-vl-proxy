@@ -46,7 +46,8 @@ func listedUnwrapFakeVL(s0 time.Time, rows int) benchRoundTrip {
 
 // BenchmarkListedLogfmtUnwrapRange measures the range answers of the listed logfmt route over an hour of lines read
 // from the fake backend: an alias (every row read and evaluated) and a list that omits the unwrapped label (the read
-// filtered on the stored label, no row), cold (no cache) at a 5s step.
+// filtered on the stored label, no row), at the root, under a vector aggregation and with two keys, cold (no cache) at
+// a 5s step.
 func BenchmarkListedLogfmtUnwrapRange(b *testing.B) {
 	s0 := time.Unix(1700000400, 0).UTC()
 	p, err := New(Config{BackendURL: "http://127.0.0.1:1", Cache: cache.NewDisabled(), LogLevel: "error"})
@@ -59,6 +60,10 @@ func BenchmarkListedLogfmtUnwrapRange(b *testing.B) {
 	for _, tc := range []struct{ name, query string }{
 		{"alias", `avg_over_time({app="payment-service"} | logfmt a="amount" | unwrap a [5m])`},
 		{"omitted", `max_over_time({app="payment-service"} | logfmt msg | unwrap amount [5m])`},
+		// The reads under a vector aggregation and with two keys (semantics/unwrap-extraction-list-grouped-and-wide).
+		{"alias_grouped", `sum by (app) (avg_over_time({app="payment-service"} | logfmt a="amount" | unwrap a [5m]))`},
+		{"omitted_grouped", `sum by (app) (max_over_time({app="payment-service"} | logfmt msg | unwrap amount [5m]))`},
+		{"two_keys", `max_over_time({app="payment-service"} | logfmt a="amount", msg | unwrap a [5m])`},
 	} {
 		params := url.Values{
 			"query": {tc.query},

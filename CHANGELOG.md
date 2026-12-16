@@ -13,6 +13,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the proxy's message size limit where Loki answers. A range function over a plain key one logfmt list extracts now
   reads its rows streamed, as an alias does; `sum_over_time`, `max_over_time` and `min_over_time` keep their stats
   path.
+- A logfmt extraction list before `unwrap` now answers as Loki does under a vector aggregation, with an offset, and
+  with two or more keys. `sum by (app) (avg_over_time({app="payment-service"} | logfmt d="duration_ms" | unwrap d [5m]))`
+  and `max_over_time({app="payment-service"} | logfmt d="duration_ms", msg | unwrap d [5m])` answer Loki's 400
+  SampleExtractionErr for a value the conversion rejects instead of 200, and
+  `sum by (app) (max_over_time({app="payment-service"} | logfmt msg | unwrap duration_ms [5m]))` no longer adds a
+  series for a label the list does not write. The same holds under sort, topk, a binary operation, label_replace,
+  `sum without` and stddev, for `| logfmt duration_ms="d", msg | unwrap duration_ms`, and with an offset on the
+  alias (a series was missing). Answers cached before the fix for these queries are not served.
 
 ## [2.479.0] - 2026-12-16
 

@@ -1349,6 +1349,9 @@ func (p *Proxy) serveTemplatePipeline(w http.ResponseWriter, r *http.Request, qu
 // listedLogfmtUnwrapPlan selects the row evaluator when unpacking every key
 // would read a different value. A listed alias reads its source key and a
 // missing output name can only come from the labels already on the entry.
+// The range function may carry an offset and sit under the vector
+// aggregations the evaluator applies, and the list may name several keys
+// (listedLogfmtFields): TestUnwrapExtractionListWideMatchesLoki.
 func listedLogfmtUnwrapPlan(query string) *templatePipelinePlan {
 	if !strings.Contains(query, "logfmt") || !strings.Contains(query, "unwrap") {
 		return nil
@@ -1357,8 +1360,9 @@ func listedLogfmtUnwrapPlan(query string) *templatePipelinePlan {
 	if !ok {
 		return nil
 	}
-	ra, ok := expr.(*logqlpkg.RangeAggregation)
-	if !ok || ra.HasOffset() || ra.RangeDuration <= 0 || templateUnwrapFuncs[ra.Op] == "" {
+	aggs, root := templateAggregationsOf(expr)
+	ra, ok := root.(*logqlpkg.RangeAggregation)
+	if !ok || ra.HasOffset() && ra.OffsetDuration <= 0 || ra.RangeDuration <= 0 || templateUnwrapFuncs[ra.Op] == "" {
 		return nil
 	}
 	inner, ok := ra.Inner.(*logqlpkg.LogQuery)
@@ -1370,7 +1374,7 @@ func listedLogfmtUnwrapPlan(query string) *templatePipelinePlan {
 		return nil
 	}
 	ps, ok := inner.Pipeline[i].(*logqlpkg.ParserStage)
-	if !ok || ps.Type != logqlpkg.ParserLogfmt || len(ps.Fields) != 1 || ps.Strict || ps.KeepEmpty {
+	if !ok || ps.Type != logqlpkg.ParserLogfmt || len(ps.Fields) == 0 || ps.Strict || ps.KeepEmpty {
 		return nil
 	}
 	uw, ok := inner.Pipeline[i+1].(*logqlpkg.UnwrapStage)
@@ -1378,10 +1382,12 @@ func listedLogfmtUnwrapPlan(query string) *templatePipelinePlan {
 		return nil
 	}
 	field := ps.Fields[0]
-	if field.Name == uw.Label && field.Expression == field.Name && listedStatsFuncs[ra.Op] {
-		return nil // Plain keys retain the stats path (tryUnwrapViaStatsFastPath).
+	fields, ok := listedPlanFields(ra, len(aggs), ps, uw.Label)
+	if !ok {
+		return nil
 	}
-	plan := &templatePipelinePlan{expr: expr, rangeOp: ra.Op, window: ra.RangeDuration, rangeText: ra.Range, rawPrefix: true}
+	plan := &templatePipelinePlan{expr: expr, rangeOp: ra.Op, window: ra.RangeDuration, rangeText: ra.Range, rawPrefix: true,
+		aggs: aggs, offset: ra.OffsetDuration, offsetText: ra.Offset}
 	if templateUnwrapPlan(plan, ra, inner, i+1) == nil {
 		return nil
 	}
@@ -1391,19 +1397,19 @@ func listedLogfmtUnwrapPlan(query string) *templatePipelinePlan {
 	// wins in either order (TestUnwrapErrorAfterExtractionListMatchesLoki).
 	// Keep the shared AST and other template queries unchanged.
 	stage := *ps
-	if field.Expression != field.Name {
-		stage.Fields = []logqlpkg.ExtractionField{field, {Name: field.Name, Expression: field.Name}}
-	}
+	stage.Fields = fields
 	plan.stages = []logqlpkg.Stage{&stage}
 	plan.stepsRoute = listedLogfmtStepsRoute
-	if uw.Label == field.Name && len(plan.post) == 0 {
+	if len(ps.Fields) == 1 && uw.Label == field.Name && len(plan.post) == 0 {
 		plan.listedOutput = field.Name
 	}
 	// A list writes only the names it lists (the name with _extracted when a
 	// stored label holds it) and an unflagged list never sets a parser error,
 	// so an unwrapped label it does not name is a stored label of the entry
 	// or no sample at all (Loki skips an entry whose unwrapped label is empty).
-	if uw.Label != field.Name && uw.Label != field.Name+"_extracted" {
+	if !slices.ContainsFunc(ps.Fields, func(f logqlpkg.ExtractionField) bool {
+		return uw.Label == f.Name || uw.Label == f.Name+"_extracted"
+	}) {
 		plan.storedLabel = uw.Label
 	}
 	return plan

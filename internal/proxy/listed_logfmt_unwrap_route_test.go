@@ -49,6 +49,12 @@ func TestListedLogfmtStepsMatchTheWholeWindow(t *testing.T) {
 	queries := []string{
 		`max_over_time({app="pay", level="info"} | logfmt a="amount" | unwrap a [5m])`,
 		`avg_over_time({app="pay", level="info"} | logfmt a="amount" | unwrap a [2m])`,
+		// Under a vector aggregation, with two keys, under label_replace (asked alone through the handlers), and a
+		// ranking with an offset.
+		`sum by (app) (max_over_time({app="pay", level="info"} | logfmt a="amount" | unwrap a [5m]))`,
+		`max_over_time({app="pay", level="info"} | logfmt a="amount", msg | unwrap a [5m])`,
+		`label_replace(max by (app) (max_over_time({app="pay", level="info"} | logfmt a="amount" | unwrap a [5m])), "x", "$1", "app", "(.*)")`,
+		`topk(1, max_over_time({app="pay", level="info"} | logfmt a="amount" | unwrap a [5m] offset 10m))`,
 	}
 	for _, tc := range []struct {
 		name    string
@@ -129,6 +135,8 @@ func TestListedOutputSampleMatchesTheGeneralSample(t *testing.T) {
 		`avg_over_time({app="pay"} | logfmt a="amount" | unwrap duration(a) [5m])`,
 		`sum_over_time({app="pay"} | logfmt a="amount" | unwrap bytes(a) [5m])`,
 		`max_over_time({app="pay"} | logfmt amount="a" | unwrap amount [5m])`,
+		`sum by (app) (max_over_time({app="pay"} | logfmt a="amount" | unwrap a [5m]))`,
+		`max_over_time({app="pay"} | logfmt a="amount" | unwrap a [5m] offset 1m)`,
 	}
 	answered := 0
 	for _, query := range queries {
@@ -182,6 +190,9 @@ func TestListedLogfmtUnwrapRouteNarrowsTheRead(t *testing.T) {
 		{`max_over_time({app="pay"} | logfmt msg | unwrap service_name [5m])`, `{app="pay"}`},
 		{`max_over_time({app="pay"} | logfmt msg | unwrap msg_extracted [5m])`, `{app="pay"}`},
 		{`max_over_time({app="pay"} | logfmt a="amount" | unwrap a [5m])`, `{app="pay"}`},
+		{`sum by (app) (max_over_time({app="pay"} | logfmt msg | unwrap amount [5m]))`, `{app="pay"} | amount!=""`},
+		{`max_over_time({app="pay"} | logfmt msg, route | unwrap amount [5m] offset 1h)`, `{app="pay"} | amount!=""`},
+		{`max_over_time({app="pay"} | logfmt msg, a="amount" | unwrap a [5m])`, `{app="pay"}`},
 	} {
 		plan := p.listedLogfmtUnwrapRoute(t.Context(), tc.query)
 		if plan == nil {

@@ -6,7 +6,10 @@ proves:
   - loki_api_v1_query
 consumer: explore
 why: |
-  The API behavior is covered by semantics/unwrap-extraction-list-alias-and-unnamed-label.
+  The API behavior is covered by semantics/unwrap-extraction-list-alias-and-unnamed-label
+  and semantics/unwrap-extraction-list-grouped-and-wide (the same read under the
+  vector aggregations the evaluator applies, label_replace, an offset and lists
+  of several keys).
   The plan still delegates the range function with a parser before unwrap. The
   handler chooses the bounded row evaluator based on the typed parser and unwrap
   stages. W10, W11 and the API case add corpus examples of that decision. A
