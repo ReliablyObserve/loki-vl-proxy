@@ -3414,9 +3414,10 @@ func (p *Proxy) handleQueryRange(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if listedLogfmtLabelReplace(logqlQuery) {
-			status, _ := p.serveTemplateLabelReplace(w, r, logqlQuery, false)
-			p.recordRangeRequest(r.Context(), "query_range", status, time.Since(start))
-			return
+			if status, ok := p.serveTemplateLabelReplace(w, r, logqlQuery, false); ok {
+				p.recordRangeRequest(r.Context(), "query_range", status, time.Since(start))
+				return
+			}
 		}
 	}
 
@@ -3923,9 +3924,10 @@ func (p *Proxy) handleQuery(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if listedLogfmtLabelReplace(logqlQuery) {
-			status, _ := p.serveTemplateLabelReplace(w, r, logqlQuery, true)
-			p.metrics.RecordRequest("query", status, time.Since(start))
-			return
+			if status, ok := p.serveTemplateLabelReplace(w, r, logqlQuery, true); ok {
+				p.metrics.RecordRequest("query", status, time.Since(start))
+				return
+			}
 		}
 		r = r.WithContext(withTemplatesChecked(r.Context()))
 	}

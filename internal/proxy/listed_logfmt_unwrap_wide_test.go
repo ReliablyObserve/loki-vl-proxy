@@ -201,8 +201,9 @@ func FuzzListedLogfmtUnwrapPlan(f *testing.F) {
 
 // TestListedLogfmtRowFenceCoversTheRoute: every query the listed read now answers where it did not before (an
 // aggregation, a ranking or label_replace around it, an offset, two or more keys, at any depth of a binary operation)
-// carries the @unwrap-list-row-v1 fence, so an answer cached before the fix is not served; a single key at the root
-// without an offset (read so before) and the plain keys keep their keys.
+// carries the @unwrap-list-row-v1 fence, so an answer cached before the fix is not served, and no other query does: a
+// single key at the root without an offset (read so before), the plain keys and the lists and groupings the route
+// declines keep their keys.
 //
 // conformance: semantics/unwrap-extraction-list-grouped-and-wide, cache-response-key-versions
 func TestListedLogfmtRowFenceCoversTheRoute(t *testing.T) {
@@ -223,6 +224,13 @@ func TestListedLogfmtRowFenceCoversTheRoute(t *testing.T) {
 		`sum by (app) (avg_over_time({app="a"} | logfmt amount | unwrap amount [5m]))`,
 		`max_over_time({app="a"} | logfmt --strict d="duration_ms" | unwrap d [5m])`,
 		`max_over_time({app="a"} | logfmt duration_ms, m="msg" | unwrap duration_ms [5m])`,
+		// Lists and groupings the route declines keep their keys too.
+		`max_over_time({app="a"} | logfmt d="duration_ms", msg | unwrap d [5m]) by (msg)`,
+		`sum by (app) (max_over_time({app="a"} | logfmt d="duration_ms", msg | unwrap d [5m]) by (msg_extracted))`,
+		`sum by (app) (max_over_time({app="a"} | logfmt d="duration_ms", duration_ms | unwrap d [5m]))`,
+		`sum by (app) (max_over_time({app="a"} | logfmt d="duration_ms", e="duration_ms" | unwrap d [5m]))`,
+		`sum by (app) (max_over_time({app="a"} | logfmt a="b", b="a" | unwrap a [5m]))`,
+		`sum by (app) (max_over_time({app="a"} | logfmt d="duration_ms" | unwrap d | d > 1 [5m]))`,
 	}
 	var newly func(expr logqlpkg.Expr) bool
 	newly = func(expr logqlpkg.Expr) bool {
@@ -243,14 +251,11 @@ func TestListedLogfmtRowFenceCoversTheRoute(t *testing.T) {
 			t.Fatalf("%s: %v", q, err)
 		}
 		got := listedLogfmtRowResponseKeyVersion(q, spelledOtherwise(q), containsWord(q, "logfmt", spelledOtherwise(q))) != ""
-		if newly(expr) && !got {
-			t.Errorf("%s: read anew by the listed route without the fence", q)
+		if want := newly(expr); got != want {
+			t.Errorf("%s: fenced %t, read anew by the listed route %t", q, got, want)
 		}
 		if got {
 			fenced++
-		}
-		if plan := listedLogfmtUnwrapPlan(q); plan != nil && !newly(expr) && got {
-			t.Errorf("%s: a read the route answered before changes its key", q)
 		}
 	}
 	for _, q := range []string{alias, omitted, alias + " * 2", `avg_over_time({app="a"} | logfmt amount | unwrap amount [5m])`} {

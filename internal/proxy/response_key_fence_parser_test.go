@@ -869,7 +869,9 @@ func fenceFires(name, query string) bool {
 		"stream-level-series":     func() string { return streamLevelSeriesResponseKeyVersion(query) },
 		"unwrap-dynamic-identity": func() string { return dynamicUnwrapIdentityResponseKeyVersion(query) },
 		"unwrap-list-conversion":  func() string { return unwrapListConversionResponseKeyVersion(query, spelledOtherwise(query)) },
-		"unwrap-list-row":         func() string { return listedLogfmtRowResponseKeyVersion(query, spelledOtherwise(query), containsWord(query, "logfmt", spelledOtherwise(query))) },
+		"unwrap-list-row": func() string {
+			return listedLogfmtRowResponseKeyVersion(query, spelledOtherwise(query), containsWord(query, "logfmt", spelledOtherwise(query)))
+		},
 		"rank-over-binary": func() string {
 			return rankOverBinaryFence(query)
 		},

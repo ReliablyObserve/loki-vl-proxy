@@ -5,7 +5,8 @@ import "testing"
 // ListedLogfmtRowRead holds the plans the listed logfmt row read answers anew: a logfmt list without flags before an
 // unwrap of a label it does not name as a plain key, under a vector aggregation, a ranking or label_replace, with an
 // offset or with two keys, at any depth of a binary operation; a single key at the root without an offset, plain keys,
-// flags, json and stages between the list and the unwrap are not.
+// repeated or crossed names and keys, a range grouping by another listed label, flags, json and stages between the
+// list and the unwrap are not.
 //
 // conformance: semantics/unwrap-extraction-list-grouped-and-wide
 func TestListedLogfmtRowRead(t *testing.T) {
@@ -27,6 +28,10 @@ func TestListedLogfmtRowRead(t *testing.T) {
 		`sum by (app) (max_over_time({app="a"} | logfmt d="duration_ms" | d > 1 | unwrap d [5m]))`:    false,
 		`sum by (app) (max_over_time({app="a"} | logfmt | unwrap d [5m]))`:                            false,
 		`sum by (app) (rate({app="a"} | logfmt d="duration_ms" [5m]))`:                                false,
+		`max_over_time({app="a"} | logfmt d="duration_ms", msg | unwrap d [5m]) by (msg)`:             false,
+		`sum(max_over_time({app="a"} | logfmt d="duration_ms", msg | unwrap d [5m]) by (app))`:        true,
+		`sum(max_over_time({app="a"} | logfmt d="duration_ms", duration_ms | unwrap d [5m]))`:         false,
+		`sum(max_over_time({app="a"} | logfmt a="b", b="a" | unwrap a [5m]))`:                         false,
 	} {
 		if got := ListedLogfmtRowRead(rangeAggPlan(q)); got != want {
 			t.Errorf("%s: %t, want %t", q, got, want)
