@@ -34,8 +34,8 @@ why: |
   status, Content-Type and every byte of the body) and VictoriaLogs v1.56.0 and
   v1.49.0 through the real handlers, lowering on and off, instant, step = range,
   step < range and step > range:
-  TestUnwrapErrorAfterExtractionListMatchesLoki (internal/querycorpus: 18
-  queries (19 with the unnamed-label list) over the generator's data: a logfmt list of one key, two keys, a
+  TestUnwrapErrorAfterExtractionListMatchesLoki (internal/querycorpus: 21
+  queries including the omitted label and both alias orders over the generator's data: a logfmt list of one key, two keys, a
   missing key, grouped and ungrouped under sum by, min by, avg by and sum, every
   function the series identity reads, rate and quantile, the bytes conversion, an
   `__error__=""` after the list and one after the unwrap, a line filter that
@@ -45,12 +45,8 @@ why: |
   TestUnwrapLokiLabelsExtractionList and FuzzUnwrapParseLineExtractionList
   (internal/proxy) hold the replay itself.
 
-  Still open, found by the differential and held as known runs under
-  semantics/unwrap-extraction-list-alias-and-unnamed-label: an alias in a logfmt
-  list (`| logfmt d="key" | unwrap d`) is read from raw rows that carry no
-  conversion check and answers 200; a list that does not name the unwrapped label
-  (`| logfmt msg | unwrap duration_ms`) reads the label from the whole line, where
-  Loki has no sample for it.
+  The separate semantics/unwrap-extraction-list-alias-and-unnamed-label
+  case covers single logfmt aliases and omitted labels on the row path.
 
   Cached answers: a 200 cached before the fix is fenced by the response key
   `@unwrap-list-conversion-v1:` (lower.UnwrapAfterExtractionList, any query whose

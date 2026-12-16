@@ -1068,3 +1068,26 @@ func BenchmarkUnwrapParseLineExtractionList(b *testing.B) {
 		})
 	}
 }
+
+// conformance: semantics/unwrap-extraction-list-alias-and-unnamed-label, semantics/unwrap-extraction-list-route-open
+func TestListedLogfmtUnwrapPlan(t *testing.T) {
+	for _, tc := range []struct {
+		pipeline string
+		want     bool
+	}{
+		{`| logfmt d="duration_ms"`, true},
+		{`!= "bad" | logfmt msg`, true},
+		{`| logfmt d`, false},
+		{`| logfmt`, false},
+		{`| logfmt d, msg`, false},
+		{`| json d="duration_ms"`, false},
+		{`| logfmt --strict msg`, false},
+		{`| logfmt --keep-empty msg`, false},
+		{`| logfmt msg | label_format d="42"`, false},
+	} {
+		query := `avg_over_time({app="api"} ` + tc.pipeline + ` | unwrap d [5m])`
+		if got := listedLogfmtUnwrapPlan(query) != nil; got != tc.want {
+			t.Errorf("%s: selected %t, want %t", query, got, tc.want)
+		}
+	}
+}

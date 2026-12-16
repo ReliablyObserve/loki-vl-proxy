@@ -2,7 +2,7 @@ package querycorpus_test
 
 import (
 	"os"
-	"slices"
+	"strings"
 	"testing"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/querycorpus"
@@ -30,7 +30,13 @@ import (
 
 const extractionListErrorAnswersPath = "testdata/unwrap-extraction-list-error-loki-diff.jsonl.gz"
 
+const (
+	aliasFirst  = `max_over_time({app="api-gateway"} |= "d=42" | logfmt d="duration_ms" | unwrap d [5m])`
+	sourceFirst = `min_over_time({app="api-gateway"} |= "d=42" | logfmt d="duration_ms" | unwrap d [5m])`
+)
+
 var extractionListErrorQueries = []string{
+	aliasFirst, sourceFirst,
 	`max_over_time({app="api-gateway"} | logfmt duration_ms | unwrap duration_ms [5m])`,
 	`sum by (app) (max_over_time({app="api-gateway"} | logfmt duration_ms | unwrap duration_ms [5m]))`,
 	`max_over_time({app="api-gateway"} | logfmt duration_ms | __error__="" | unwrap duration_ms [5m])`,
@@ -61,7 +67,6 @@ var extractionListErrorQueries = []string{
 // the stream as the series for the value rows (semantics/unwrap-per-series-identity-raw-rows).
 var extractionListErrorLowered = map[string]bool{
 	`sum by (app) (stdvar_over_time({app="api-gateway"} | logfmt duration_ms | unwrap duration_ms | __error__="" [5m]))`: true,
-	`avg_over_time({app="api-gateway"} != "abc" != "x1" | logfmt d="duration_ms" | unwrap d [5m])`:                       true,
 	`sum by (app) (max_over_time({app="api-gateway"} != "abc" | logfmt duration_ms | unwrap duration_ms [5m]))`:          true,
 }
 
@@ -70,31 +75,6 @@ var extractionListErrorLowered = map[string]bool{
 var extractionListErrorKeys = map[string][2]string{
 	`avg_over_time({app="api-gateway"} | logfmt d="duration_ms" | unwrap d [5m])`: {"d", "duration_ms"},
 }
-
-// extractionListErrorKnown are the runs that differ from Loki, query -> request kind -> the case that holds it open.
-var extractionListErrorKnown = func() map[string]map[string]string {
-	const alias = "semantics/unwrap-extraction-list-alias-and-unnamed-label"
-	known := map[string]map[string]string{}
-	add := func(q, id string, kinds ...string) {
-		known[q] = map[string]string{}
-		for _, k := range kinds {
-			known[q][k] = id
-		}
-	}
-	all := []string{"instant", "step=range", "step<range", "step>range"}
-	// The kinds every known run holds: an alias in a logfmt list is read from raw rows, which carry no conversion check.
-	aliasKinds := slices.Concat(all, func() (out []string) {
-		for _, k := range all {
-			out = append(out, k+" lowering off")
-		}
-		return out
-	}())
-	add(`avg_over_time({app="api-gateway"} | logfmt d="duration_ms" | unwrap d [5m])`, alias, aliasKinds...)
-	// A list that does not name the unwrapped label: the unwrap reads the label from the whole line, so a series is
-	// answered where Loki has no sample (the list drops the label).
-	add(`max_over_time({app="api-gateway"} | logfmt msg | unwrap duration_ms [5m])`, alias, aliasKinds...)
-	return known
-}()
 
 // TestUnwrapErrorAfterExtractionListMatchesLoki replays the recorded answers through the handlers: every request,
 // with the lowering on and off, answers as Loki does, an error to the last byte of its body.
@@ -106,10 +86,26 @@ func TestUnwrapErrorAfterExtractionListMatchesLoki(t *testing.T) {
 	}
 	t.Cleanup(querycorpus.PauseRecording())
 	queries := errorDifferentialRows(t, extractionListErrorQueries, extractionListErrorLowered, extractionListErrorKeys)
+	// Exercise both orders of the source and output names on a single line.
+	for _, q := range queries {
+		if q.q != aliasFirst && q.q != sourceFirst {
+			continue
+		}
+		for i, entry := range q.fix.Entries {
+			if !strings.HasPrefix(entry.Line, "d=42 ") {
+				continue
+			}
+			if q.q == aliasFirst {
+				q.fix.Entries[i].Line = entry.Line + " duration_ms=17"
+			} else {
+				q.fix.Entries[i].Line = "duration_ms=17 " + entry.Line
+			}
+		}
+	}
 	if os.Getenv("LVP_RUN_ORACLES") == "1" {
 		recordMetricAnswers(t, extractionListErrorAnswersPath, queries)
 	}
-	errors, values := checkErrorDifferential(t, extractionListErrorAnswersPath, queries, extractionListErrorKnown)
+	errors, values := checkErrorDifferential(t, extractionListErrorAnswersPath, queries, nil)
 	t.Logf("%d error answers (to the byte) and %d answers with values compared", errors, values)
 	if errors == 0 || values == 0 {
 		t.Fatalf("%d error answers and %d answers with values compared, want both", errors, values)
