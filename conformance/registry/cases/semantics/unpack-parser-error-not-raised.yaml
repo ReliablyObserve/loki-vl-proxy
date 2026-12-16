@@ -23,6 +23,13 @@ why: |
   (the same query over the same data answered either of two on consecutive asks), so the live check holds the rest
   of the text. Answers cached before carry no `@unpack-metric-v2:` fence.
 
+  For an unpack split with a step wider than the range, raw rows can arrive out of time order.
+  The handler removes the phase field introduced by its own window filter and keeps the earliest
+  visible pipeline failure in the span. TestPlanMatchesLokiOnMetricQueries compares the complete
+  400 text on grouped bytes (UP10), ungrouped bytes and a filtered count. The two existing queries
+  no longer differ on the failing series. TestUnpackSplitDisjointError checks both row orders, a gap and
+  the row limit. A capped read cannot establish the earliest failure and returns the limit error.
+
   Not covered: lines VictoriaLogs reads as JSON while Loki's unpack rejects them (a value NaN, an invalid escape:
   semantics/json-parser-error-hazard-lines-not-marked); an unpack next to another parser, followed by a label filter
   or by a stage that rewrites the line (semantics/translator-writes-unpack-as-unpack-json).
@@ -42,5 +49,12 @@ gap:
   area: 'internal/proxy/unpack_parser_error.go (unpackErrorProbeFor, unpackLineError); internal/proxy/json_parser_error_check.go'
   loki: '400 JSONParserErr'
   proxy: '400 JSONParserErr'
-  planned_test: 'TestUnpackSumMatchesLoki (internal/querycorpus); TestUnpackLineErrorMatchesRecordedLoki, TestUnpackErrorProbes, TestUnpackErrorCheckHandlers, FuzzUnpackLineError (internal/proxy); TestJSONMarkParsedLines, FuzzJSONMark (internal/logsql); TestCompat_UnpackSumsLikeLoki (test/e2e-compat, group semantics)'
+  planned_test: 'TestPlanMatchesLokiOnMetricQueries, TestUnpackSumMatchesLoki (internal/querycorpus); TestUnpackSplitDisjointError, TestUnpackLineErrorMatchesRecordedLoki, TestUnpackErrorProbes, TestUnpackErrorCheckHandlers, FuzzUnpackLineError (internal/proxy); TestJSONMarkParsedLines, FuzzJSONMark (internal/logsql); TestCompat_UnpackSumsLikeLoki (test/e2e-compat, group semantics)'
   clusters: []
+perf:
+  max_ratio: 2.0
+  target_ratio: 1.0
+  modes: [cold, warm, refresh]
+  locked: false
+  locked_since: null
+  effort_exception: null

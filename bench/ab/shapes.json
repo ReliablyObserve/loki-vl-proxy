@@ -4263,6 +4263,7 @@
      "name": "UP10 bytes over unpack by app",
      "query": "sum by (app) (bytes_over_time({env=\"production\", app=\"api-gateway\"} | unpack [5m]))",
      "covers": [
+      "semantics/unpack-parser-error-not-raised",
       "quality/query-range-settled-steps",
       "semantics/translator-writes-unpack-as-unpack-json",
       "parser-unpack",

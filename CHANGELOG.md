@@ -13,6 +13,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   truncated results and nested requests out of the parent window's step cache.
   The same queries remain eligible for reuse.
 
+### Fixed
+
+- When the step exceeds the range of an `unpack` metric, a JSON parser
+  error now names the earliest visible failing row in the split instead
+  of the first row returned by VictoriaLogs. The internal window phase
+  no longer appears in the error labels.
+
 ## [2.475.1] - 2026-12-15
 
 ### Changed
