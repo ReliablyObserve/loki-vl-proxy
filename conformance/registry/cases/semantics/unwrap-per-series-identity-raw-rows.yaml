@@ -169,6 +169,17 @@ why: |
   step keeps the stream's series.
   Not modelled: structured metadata other than the level fields and a line that
   holds one key twice.
+
+  Rollback mode (owner decision): with -query-plan-lowering=false every query
+  goes to the string translator, which is frozen and groups the series of a range
+  function over an unwrapped label by the stream and each line (or the stream
+  alone), not by Loki's series: a stdvar after `| __error__=""` or a sum by over
+  a max_over_time after a `!= "abc"` line filter answers another value than Loki,
+  and so do the rate_counter and quantile shapes named above. These lowering-off
+  rows are the rollback mode's known difference, documented in the flag's help
+  (docs/configuration.md); they are not fixed and no translator edit is made for
+  them. They are removed with the translator: the registry rows and the
+  lowering-off runs of the differentials (onlyLowered) go in the same change.
 corpus:
   size: 5
   dimensions:

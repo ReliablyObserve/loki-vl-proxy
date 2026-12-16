@@ -15,6 +15,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Still delegated: a request whose step is longer than the range, a long window the merge reads in time parts side by side, an instant window of 3h or more, a label filter after the unwrap other than `__error__=""` or on another label, `stdvar_over_time`, `sum_over_time`, and the operand of a binary operation, ranking or `label_replace`. The extra reads the handlers make when a series holds keys Loki names alike are data-dependent and not in the model (the parity runs' stub answers hold no such keys).
 - The route rule also decides the root bucket merge when `__error__=""` follows the unwrap (`min_over_time({app="a"} | json | unwrap n | __error__="" [5m])`): the filter drops the samples the conversion rejects, and the handlers send the same requests as without it. Answers and requests do not change.
   - Any other filter after the unwrap stays delegated; the counts of both entries are the ones above.
+- The documentation of `-query-plan-lowering=false`, the rollback to the string translator, says that its answers differ
+  from Loki's on the series of a range function over an unwrapped label after a line filter, an error filter, a keep or
+  a parser, and on `rate_counter` and `quantile` over such a read. The string translator is frozen and those
+  differences are removed with it. The flag help, the configuration reference, the Helm values comment and the
+  registry cases say so; no behaviour changes.
 
 ## [2.475.1] - 2026-12-15
 
