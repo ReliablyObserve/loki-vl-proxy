@@ -14,6 +14,7 @@ import sys
 import tempfile
 import unittest
 import unittest.mock as mock
+import urllib.error
 import urllib.parse
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
@@ -464,7 +465,7 @@ def run_main(raw, extra=(), shapes=(W8, W9)):
         with mock.patch.object(sys, "argv", argv), \
                 mock.patch.object(perf_matrix, "request_full", lambda *a: (*replay.request(*a), replay.calls)), \
                 mock.patch.object(perf_matrix, "CPUSampler", FakeSampler), \
-                mock.patch.object(perf_matrix, "signature", lambda status, body, logs, ranked=False: json.loads(body)["signature"]), \
+                mock.patch.object(perf_matrix, "signature", lambda status, body, logs, ranked=False, shape=None: json.loads(body)["signature"]), \
                 mock.patch.object(perf_matrix, "loki_cache_stats", lambda body: json.loads(body)["cache"]), \
                 mock.patch.object(perf_matrix.subprocess, "check_output", return_value="0\n"), \
                 mock.patch.object(perf_matrix.urllib.request, "urlopen") as urlopen, \
@@ -488,6 +489,92 @@ def summarize(raw):
             report.summarize(args)
         with open(saved) as f:
             return json.load(f)
+
+
+class StepMatrixTest(unittest.TestCase):
+    def test_scoped_steps_through_raw_summary_and_merged_artifact(self):
+        import pr_smoke
+        spec = {"ranges": {"1h": [3600, 10]}, "sets": {"test": {"ranges": ["1h"], "shapes": [
+            {"name": "sample", "query": 'count_over_time({app="a"}[5m])', "covers": ["quality/query-range-settled-steps"]}]}}}
+        seen = {}
+
+        def respond(req, timeout):
+            if isinstance(req, str):
+                return mock.MagicMock()
+            target = req.host
+            run = seen.get(target, 0)
+            seen[target] = run + 1
+            headers = {}
+            if target == "main":
+                headers = {"X-Loki-VL-Backend-Calls": str(int(run == 0)), "X-Loki-VL-Query-Plan-Lowering": "on",
+                           "X-Loki-VL-Route": "ordered-json-raw", "X-Loki-VL-Cache-Result": "miss",
+                           "X-Loki-VL-Query-Steps": "cache=partial" if run else "cache=miss"}
+            if run == 2:
+                message = b"unexpected" if target == "main" else b""
+                raise urllib.error.HTTPError(req.full_url, 400, "", headers, io.BytesIO(message))
+            if run:
+                # The signatures are identical after clipping. Only one proxy sent the full matching error.
+                message = b"invalid " + b"x" * 100 + (b"!" if target == "main" else b"?")
+                raise urllib.error.HTTPError(req.full_url, 400, "", headers, io.BytesIO(message))
+            response = mock.MagicMock()
+            response.__enter__.return_value = response
+            response.headers, response.status = headers, 200
+            response.read.return_value = b'{"status":"success","data":{"resultType":"matrix","result":[]}}'
+            return response
+
+        with tempfile.TemporaryDirectory() as d:
+            raw_file = os.path.join(d, "raw.json")
+            argv = ["perf_matrix.py", "--set", "test", "--step-matrix", "--runs", "3", "--out", raw_file]
+            for name, url in URLS.items():
+                argv += ["--target", f"{name}={url}"]
+            with mock.patch.object(sys, "argv", argv), mock.patch.object(perf_matrix, "load_shapes", return_value=spec), \
+                    mock.patch.object(perf_matrix, "CPUSampler", FakeSampler), \
+                    mock.patch.object(perf_matrix.subprocess, "check_output", return_value="0\n"), \
+                    mock.patch.object(perf_matrix.urllib.request, "urlopen", side_effect=respond), contextlib.redirect_stdout(io.StringIO()):
+                perf_matrix.main()
+            with open(raw_file) as f:
+                raw = json.load(f)
+            self.assertEqual(seen, {"main": 3, "release": 3, "loki": 3})
+            summary = summarize(raw)
+            self.assertEqual(report.refresh_timings(raw)[("sample", "1h")]["steps"], summary["rows"][0]["step_matrix"]["matrix"])
+            pr_smoke.write_summaries([summary], d)
+            with open(os.path.join(d, "step-matrix.json")) as f:
+                rows = {(r["target"], r["run"]): r for r in json.load(f)}
+            self.assertEqual(len(rows), 6)
+            self.assertIs(rows["main", 2]["error_body_match"], False)
+            self.assertIs(rows["release", 2]["error_body_match"], True)
+            self.assertEqual(rows["main", 0]["covers"], ["quality/query-range-settled-steps"])
+            self.assertTrue(rows["main", 0]["signature_match"])
+            later = rows["main", 1]
+            self.assertEqual((later["planner"], later["route"], later["lookup"], later["vl_calls"]),
+                             ("on", "ordered-json-raw", "partial", 0))
+            self.assertTrue(later["code_match"])
+            self.assertFalse(later["error_body_match"])
+            self.assertIsNone(later["signature_match"])
+            self.assertTrue(rows["release", 1]["error_body_match"])
+            for key in ("planner", "route", "eligible", "vl_calls", "lookup"):
+                self.assertIsNone(rows["release", 1][key])
+            self.assertIn("| main | on | 0 | 2 | 1 |", pr_smoke.step_summary([summary]))
+            self.assertIn("| release | unknown |", pr_smoke.step_summary([summary]))
+
+    def test_bypass_fallback_and_missing_reference_are_distinct(self):
+        read = perf_matrix.reuse.step_headers
+        for reason in ("shape", "disabled"):
+            headers = read({"X-Loki-VL-Query-Steps": "eligibility=" + reason, "X-Loki-VL-Query-Plan-Lowering": "off"})
+            proxy = {"run": 1, "end": 10, "status": 200, "step_headers": headers}
+            row, = report.step_observations({"pr": [proxy]}, "loki", 0)
+            self.assertEqual((row["eligible"], row["bypass"], row["planner"]), (False, reason, "off"))
+            self.assertIsNone(row["code_match"])
+        proxy["step_headers"] = read({"X-Loki-VL-Query-Steps": "cache=fallback,fallback=merge_rejected,admission=evaluator"})
+        proxy["original_window_correctness"] = {"complete": True, "end": 10, "targets": {"pr": {"parity_vs_reference": "same"}}}
+        ref = {"run": 1, "end": 10, "status": 200, "cache": {"result": {"entriesFound": 1, "entriesRequested": 1}}}
+        row, = report.step_observations({"pr": [proxy], "loki": [ref]}, "loki", 0)
+        self.assertEqual((row["eligible"], row["fallback"], row["admission"]), (True, "merge_rejected", "evaluator"))
+        self.assertEqual((row["reference_skip"], row["oracle_parity"]), ("cache", "same"))
+        self.assertIsNone(row["signature_match"])
+        invalid = read({"X-Loki-VL-Query-Steps": "cache=hit,cache=miss", "X-Loki-VL-Route": "{user=query}"})
+        self.assertNotIn("cache", invalid)
+        self.assertIsNone(invalid["route"])
 
 
 class RankedSignatureTest(unittest.TestCase):
@@ -521,7 +608,53 @@ class RankedSignatureTest(unittest.TestCase):
         self.assertEqual(report.parity(perf_matrix.signature(200, self.body(("a", "5"), ("b", "4")), False, True), wrong, 0.01), "differs")
 
 
+# conformance: quality/detected-metadata-signatures
 class MetadataShapeTest(unittest.TestCase):
+    def test_detected_lists_use_the_same_names_with_or_without_the_data_alias(self):
+        with open(os.path.join(os.path.dirname(FIXTURE), "loki-metadata-protocol.json")) as source:
+            fixture = json.load(source)
+        for key, endpoint, kind in (("fields", "detected_fields", "fields"),
+                                    ("detectedLabels", "detected_labels", "labels")):
+            shape = {"path": "/loki/api/v1/" + endpoint}
+            reply = next(r["body"] for r in fixture["responses"] if r["path"] == shape["path"])
+            parsed = json.loads(reply)
+            rows = list(reversed(parsed[key]))
+            expected = perf_matrix.signature(200, reply.encode(), False)
+            self.assertTrue(expected.startswith(kind + "="))
+            wrapped = json.dumps({**parsed, key: rows, "data": rows, "status": "success"}).encode()
+            self.assertEqual(perf_matrix.signature(200, wrapped, False), expected)
+            self.assertEqual(perf_matrix.answer_proof(200, wrapped, shape), "answer")
+            changed = [{**rows[0], "label": "unrelated"}, *rows[1:]]
+            self.assertNotEqual(perf_matrix.signature(200, json.dumps({key: changed}).encode(), False), expected)
+            for alias in (None, changed, [{**rows[0], "cardinality": False}, *rows[1:]], rows + rows):
+                bad = json.dumps({key: rows, "data": alias}).encode()
+                self.assertIsNone(perf_matrix.answer_proof(200, bad, shape))
+                self.assertEqual(perf_matrix.signature(200, bad, False), "unparseable")
+            for bad in ({key: [None]}, {key: rows + rows}, {"data": rows}, {"data": {key: rows}}):
+                self.assertEqual(perf_matrix.signature(200, json.dumps(bad).encode(), False, shape=shape), "unparseable")
+
+    def test_matching_name_signature_still_checks_field_attributes(self):
+        shape = {"path": "/loki/api/v1/detected_fields"}
+        row = {"label": "amount", "type": "float", "cardinality": 6, "parsers": ["json"]}
+        body = json.dumps({"fields": [row]}).encode()
+        other = [{**row, "type": "string"}]
+        changed = json.dumps({"fields": other, "data": other}).encode()
+        self.assertEqual(perf_matrix.signature(200, body, False, shape=shape),
+                         perf_matrix.signature(200, changed, False, shape=shape))
+        proof = perf_matrix.first_window_correctness(
+            {t: {"reply": (200, body if t == "loki" else changed, .1, 10000, None)} for t in ("base", "pr", "loki")},
+            shape, "1h", "", 3600, 60, 10000, {t: "http://" + t for t in ("base", "pr", "loki")}, "0", 30)
+        self.assertEqual(proof["targets"]["pr"]["parity_vs_reference"], "differs")
+
+    def test_empty_detected_fields_are_endpoint_specific(self):
+        shape = {"path": "/loki/api/v1/detected_fields"}
+        expected = perf_matrix.signature(200, b'{"fields":[],"data":[]}', False, shape=shape)
+        self.assertTrue(expected.startswith("fields=0 "))
+        self.assertEqual(perf_matrix.signature(200, b'{}', False, shape=shape), expected)
+        self.assertTrue(perf_matrix.signature(400, b'{}', False, shape=shape).startswith("ERR "))
+        for path in ("detected_labels", "labels", "index/stats"):
+            self.assertNotEqual(perf_matrix.signature(200, b'{}', False, shape={"path": "/loki/api/v1/" + path}), expected)
+
     def test_matrix_accepts_metadata_shape_without_query(self):
         with tempfile.TemporaryDirectory() as directory:
             shapes = os.path.join(directory, "shapes.json")

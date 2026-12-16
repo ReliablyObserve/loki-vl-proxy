@@ -3402,6 +3402,18 @@ func (p *Proxy) handleQueryRange(w http.ResponseWriter, r *http.Request) {
 			defer after()
 		}
 	}
+	// The row evaluator of a single logfmt alias or a list that omits the unwrapped label answers after the response
+	// cache and the settled steps (listedLogfmtUnwrapRoute): a repeat is a hit and a moved window reads only the steps
+	// it does not hold.
+	if !multiTenantRequest(r) {
+		if plan := p.listedLogfmtUnwrapRoute(r.Context(), logqlQuery); plan != nil {
+			status := p.serveTemplatePlan(w, r, plan, false)
+			if stepsRun == nil || !stepsRun.inner {
+				p.recordRangeRequest(r.Context(), "query_range", status, time.Since(start))
+			}
+			return
+		}
+	}
 
 	// A range request may leave start or end out: Loki reads it with end now and start an hour (or since) before.
 	// Every read below, the parser probe's too, uses that window (a log query is not moved by the step alignment).
@@ -3899,6 +3911,11 @@ func (p *Proxy) handleQuery(w http.ResponseWriter, r *http.Request) {
 				p.metrics.RecordRequest("query", status, time.Since(start))
 				return
 			}
+		}
+		if plan := p.listedLogfmtUnwrapRoute(r.Context(), logqlQuery); plan != nil {
+			status := p.serveTemplatePlan(w, r, plan, true)
+			p.metrics.RecordRequest("query", status, time.Since(start))
+			return
 		}
 		r = r.WithContext(withTemplatesChecked(r.Context()))
 	}

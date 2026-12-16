@@ -866,6 +866,7 @@ func fenceFires(name, query string) bool {
 		"logfmt-presence":         func() string { return logfmtPresenceResponseKeyVersion(r, query) },
 		"stream-level-series":     func() string { return streamLevelSeriesResponseKeyVersion(query) },
 		"unwrap-dynamic-identity": func() string { return dynamicUnwrapIdentityResponseKeyVersion(query) },
+		"unwrap-list-conversion":  func() string { return unwrapListConversionResponseKeyVersion(query, spelledOtherwise(query)) },
 		"rank-over-binary": func() string {
 			return rankOverBinaryFence(query)
 		},

@@ -342,13 +342,8 @@ func armOrderedJSONStatsSteps(r *http.Request, query string, plan *orderedJSONMe
 // (settled steps), which are independent per evaluation time, under route.
 // A Drilldown result ranked or truncated over the whole window is never kept.
 func armOrderedJSONSteps(r *http.Request, query, route string, readAt int64) {
-	scope, _ := r.Context().Value(seriesLimitScopeKey{}).(*seriesLimitScope)
-	_, reusable := queryStepsOrderedJSON(query)
-	if run := queryStepsRunFor(r); reusable && run != nil && (scope == nil || scope.truncated.Load() == 0) {
-		run.arm()
-		markQueryStepsEvaluated(r.Context())
-		markQueryStepsRoute(r.Context(), route)
-		noteQueryStepsRead(r.Context(), readAt)
+	if _, reusable := queryStepsOrderedJSON(query); reusable {
+		armCompleteQuerySteps(r, route, readAt)
 	}
 }
 
@@ -4535,11 +4530,15 @@ func (p *Proxy) readOrderedJSONMetricSpan(ctx context.Context, plan *orderedJSON
 	defer func() { reader.read += readLimit - limited.N }()
 	scanner := bufio.NewScanner(limited)
 	scanner.Buffer(make([]byte, 64<<10), 8<<20)
-	const maxReusableRowFields = 16
 	sample := reader.rowSample
 	if sample == nil {
 		sample = p.orderedJSONPlanSample(lt, plan)
 	}
+	// The phase filter is injected only for disjoint unpack windows. Its
+	// scratch field must not become structured metadata in a pipeline error.
+	phasedUnpack := plan.split == jsonSplitUnpack && step > plan.window
+	var firstErr *orderedJSONPipelineError
+	var firstTS int64
 	var row map[string]string
 	for scanner.Scan() {
 		if err := ctx.Err(); err != nil {
@@ -4553,28 +4552,9 @@ func (p *Proxy) readOrderedJSONMetricSpan(ctx context.Context, plan *orderedJSON
 		if reader.rows > reader.limit {
 			return manualRowLimitError(reader.limit)
 		}
-		// Discard wide rows because clear retains map storage.
-		if len(row) > maxReusableRowFields {
-			row = nil
-		}
-		// Unmarshal preserves keys that are absent from the next row.
-		clear(row)
-		if err := reader.decoder.decode(scanner.Bytes(), &row); err != nil {
-			// Scanner emits its final partial token before reporting a read
-			// error. Preserve a size cap or aborted body instead of mistaking
-			// the cut NDJSON row for invalid source JSON.
-			if readErr := scanner.Err(); readErr != nil {
-				reader.noteRowOverDecoded(scanner.Bytes(), readErr)
-				return readErr
-			}
-			return fmt.Errorf("invalid backend metric row: %w", err)
-		}
-		if reader.originalField != "" {
-			var err error
-			row, err = restoreMixedClassRow(row, reader.originalField)
-			if err != nil {
-				return err
-			}
+		row, err = reader.decodeSpanRow(scanner, row)
+		if err != nil {
+			return err
 		}
 		ts, ok := parseFlexibleUnixNanos(row["_time"])
 		if !ok {
@@ -4583,6 +4563,12 @@ func (p *Proxy) readOrderedJSONMetricSpan(ctx context.Context, plan *orderedJSON
 		if !orderedJSONSampleVisible(ts, start.UnixNano(), end.UnixNano(), int64(step), int64(plan.window)) {
 			continue
 		}
+		if phasedUnpack {
+			delete(row, "__lvp_window_phase")
+			if firstErr != nil && ts >= firstTS {
+				continue
+			}
+		}
 		desc := p.logQueryStreamDescriptor(lt, row["_stream"], row["level"], reader.streamLabels, reader.descriptors)
 		base, err := p.orderedJSONBaseLabels(row, desc, reader.exposures)
 		if err != nil {
@@ -4590,9 +4576,15 @@ func (p *Proxy) readOrderedJSONMetricSpan(ctx context.Context, plan *orderedJSON
 		}
 		labels, value, keep, err := sample(ctx, ts, row, base, desc, &reader.levels)
 		if err != nil {
+			// Raw rows arrive unordered. Keep the earliest visible failure
+			// in this span without sorting or issuing another backend read.
+			if failure, ok := err.(*orderedJSONPipelineError); phasedUnpack && ok {
+				firstErr, firstTS = failure, ts
+				continue
+			}
 			return err
 		}
-		if !keep || labelsHoldReplacementChar(labels) {
+		if firstErr != nil || !keep || labelsHoldReplacementChar(labels) {
 			continue
 		}
 		key := canonicalLabelsKey(labels)
@@ -4616,7 +4608,39 @@ func (p *Proxy) readOrderedJSONMetricSpan(ctx context.Context, plan *orderedJSON
 	if limited.N <= 0 {
 		return orderedJSONResponseLimitError(reader.maxBytes)
 	}
+	// An incomplete span cannot establish which failure came first.
+	if firstErr != nil && ctx.Err() == nil {
+		return firstErr
+	}
 	return ctx.Err()
+}
+
+func (reader *orderedJSONRowReader) decodeSpanRow(scanner *bufio.Scanner, row map[string]string) (map[string]string, error) {
+	const maxReusableRowFields = 16
+	// Discard wide rows because clear retains map storage.
+	if len(row) > maxReusableRowFields {
+		row = nil
+	}
+	// Unmarshal preserves keys that are absent from the next row.
+	clear(row)
+	if err := reader.decoder.decode(scanner.Bytes(), &row); err != nil {
+		// Scanner emits its final partial token before reporting a read
+		// error. Preserve a size cap or aborted body instead of mistaking
+		// the cut NDJSON row for invalid source JSON.
+		if readErr := scanner.Err(); readErr != nil {
+			reader.noteRowOverDecoded(scanner.Bytes(), readErr)
+			return nil, readErr
+		}
+		return nil, fmt.Errorf("invalid backend metric row: %w", err)
+	}
+	if reader.originalField != "" {
+		var err error
+		row, err = restoreMixedClassRow(row, reader.originalField)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return row, nil
 }
 
 // orderedJSONRowSample is the series a raw row counts in and the value it adds (keep false: none), from the row, its
@@ -4708,6 +4732,55 @@ func (p *Proxy) orderedJSONBaseLabels(row map[string]string, desc cachedLogQuery
 	return base, nil
 }
 
+// orderedJSONAppendPoint writes the point [t, "v"] of a matrix series, the n-th of the series (a '[' before the first,
+// a ',' before the others), byte for byte as the response writer writes []interface{}{lokiSampleSeconds(ns),
+// formatMetricSampleValue(v)} (appendManualJSONArray), held by TestOrderedJSONAppendPointMatchesTheWriter.
+func orderedJSONAppendPoint(dst []byte, n int, ns int64, v float64) []byte {
+	if n == 0 {
+		dst = append(dst, '[')
+	} else {
+		dst = append(dst, ',')
+	}
+	dst = append(dst, '[')
+	seconds := lokiSampleSeconds(ns)
+	if out, ok := appendManualJSONFloat(dst, seconds); ok {
+		dst = out
+	} else {
+		raw, _ := json.Marshal(seconds) // encoding/json's spelling, as the writer's fallback marshals it
+		dst = append(dst, raw...)
+	}
+	dst = append(dst, ',', '"')
+	dst = appendMetricSampleValue(dst, v)
+	return append(dst, '"', ']')
+}
+
+// appendMetricSampleValue appends formatMetricSampleValue(v) without its string: an integral value as an integer
+// (math.Mod(v, 1) == 0 is v == math.Trunc(v) for a finite v), any other in the shortest fixed-point form.
+func appendMetricSampleValue(dst []byte, v float64) []byte {
+	switch {
+	case math.IsNaN(v):
+		return append(dst, "NaN"...)
+	case math.IsInf(v, 1):
+		return append(dst, "+Inf"...)
+	case math.IsInf(v, -1):
+		return append(dst, "-Inf"...)
+	case v == math.Trunc(v):
+		return strconv.AppendInt(dst, int64(v), 10)
+	}
+	return strconv.AppendFloat(dst, v, 'f', -1, 64)
+}
+
+// orderedJSONFirstEvalAtOrAfter is the first evaluation of the grid of eval and step that is not before eval and
+// not before ts (unix ns): eval itself when ts is not after it.
+func orderedJSONFirstEvalAtOrAfter(eval time.Time, ts int64, step time.Duration) time.Time {
+	at := eval.UnixNano()
+	if ts <= at {
+		return eval
+	}
+	n := (uint64(ts) - uint64(at) + uint64(step) - 1) / uint64(step)
+	return eval.Add(time.Duration(n) * step)
+}
+
 // The first evaluation at or after a row decides whether any window includes it;
 // rows in gaps when step > window must not generate samples or pipeline errors.
 func orderedJSONSampleVisible(ts, start, end, step, window int64) bool {
@@ -4767,15 +4840,33 @@ func buildOrderedJSONMetric(ctx context.Context, plan *orderedJSONMetricPlan, se
 	result := make([]map[string]interface{}, 0, len(keys))
 	totalPoints := 0
 	sampleLimit := int64(metricSampleLimit(ctx)) // read once: the loop below runs for every point of every series
+	// The context is asked once per series: a deep request context answers Err by walking its chain, and the
+	// loop below runs for every step of every series.
 	for _, key := range keys {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		entry := series[key]
 		sort.Slice(entry.Samples, func(i, j int) bool { return entry.Samples[i].ts < entry.Samples[j].ts })
 		left, right := 0, 0
 		total := 0.0
-		points := make([][]interface{}, 0)
+		// A range answer's points are written as the response writer writes them (orderedJSONAppendPoint), an
+		// instant answer keeps its one point.
+		var values []byte
+		var point []interface{}
+		points := 0
 		for eval := start; !eval.After(end); eval = eval.Add(step) {
-			if err := ctx.Err(); err != nil {
-				return nil, err
+			if plan.unwrapFunc != "" && left == right {
+				// A function over an unwrapped label reads only the samples of each window (not the running total
+				// of a count or a rate), and an empty window answers no point: go straight to the first evaluation
+				// whose window holds the next sample.
+				if right == len(entry.Samples) {
+					break
+				}
+				eval = orderedJSONFirstEvalAtOrAfter(eval, entry.Samples[right].ts, step)
+				if eval.After(end) {
+					break
+				}
 			}
 			for right < len(entry.Samples) && entry.Samples[right].ts <= eval.UnixNano() {
 				total += entry.Samples[right].value
@@ -4803,17 +4894,22 @@ func buildOrderedJSONMetric(ctx context.Context, plan *orderedJSONMetricPlan, se
 				if int64(totalPoints) > sampleLimit {
 					return nil, newBufferLimitError(flagOrderedJSONMetricMaxSamples, int64(totalPoints), sampleLimit, causeOrderedSamples)
 				}
-				points = append(points, []interface{}{lokiSampleSeconds(eval.UnixNano()), formatMetricSampleValue(value)})
+				if isRange {
+					values = orderedJSONAppendPoint(values, points, eval.UnixNano(), value)
+				} else if points == 0 {
+					point = []interface{}{lokiSampleSeconds(eval.UnixNano()), formatMetricSampleValue(value)}
+				}
+				points++
 			}
 		}
-		if len(points) == 0 {
+		if points == 0 {
 			continue
 		}
 		item := map[string]interface{}{"metric": entry.Metric}
 		if isRange {
-			item["values"] = points
+			item["values"] = json.RawMessage(append(values, ']'))
 		} else {
-			item["value"] = points[0]
+			item["value"] = point
 		}
 		result = append(result, item)
 	}

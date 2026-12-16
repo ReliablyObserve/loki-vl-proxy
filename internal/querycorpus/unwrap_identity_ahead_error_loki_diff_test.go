@@ -3,6 +3,7 @@ package querycorpus_test
 import (
 	"os"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/querycorpus"
@@ -66,22 +67,41 @@ var onlyLowered = map[string]bool{
 // the lowering on, then the same four with it off (but onlyLowered).
 func identityAheadErrorRows(t *testing.T) []metricQuery {
 	t.Helper()
+	return errorDifferentialRows(t, identityAheadErrorQueries, onlyLowered, nil)
+}
+
+// errorDifferentialRows are the rows of an error differential: each query over the generator's data, its four
+// requests with the lowering on, then the same four with it off (but the queries of lowered). The generator writes the
+// unwrapped label as the key of its lines; a query listed in keys (query -> {label, key}) has them written under key.
+func errorDifferentialRows(t *testing.T, queries []string, lowered map[string]bool, keys map[string][2]string) []metricQuery {
+	t.Helper()
 	var out []metricQuery
-	for _, q := range identityAheadErrorQueries {
+	for _, q := range queries {
 		p, err := planOfText(q)
 		if err != nil {
 			t.Fatalf("%s: %v", q, err)
 		}
 		reqs := metricRequests(q, firstRangeOf(p.Root))
 		for _, r := range reqs[:len(reqs):len(reqs)] {
-			if onlyLowered[q] {
+			if lowered[q] {
 				break
 			}
 			r.kind += " lowering off"
 			r.loweringOff = true
 			reqs = append(reqs, r)
 		}
-		out = append(out, metricQuery{q: q, id: queryID("logql", q), plan: p, fix: buildMetricFixture(p), reqs: reqs, httpReceipts: true})
+		fix := buildMetricFixture(p)
+		if k, ok := keys[q]; ok {
+			for i, e := range fix.Entries {
+				switch {
+				case strings.HasPrefix(e.Line, k[0]+"="):
+					fix.Entries[i].Line = k[1] + strings.TrimPrefix(e.Line, k[0])
+				case strings.HasPrefix(e.Line, `{"`+k[0]+`":`):
+					fix.Entries[i].Line = `{"` + k[1] + `":` + strings.TrimPrefix(e.Line, `{"`+k[0]+`":`)
+				}
+			}
+		}
+		out = append(out, metricQuery{q: q, id: queryID("logql", q), plan: p, fix: fix, reqs: reqs, httpReceipts: true})
 	}
 	return out
 }
@@ -99,8 +119,31 @@ func TestUnwrapErrorUnderIdentityAheadMatchesLoki(t *testing.T) {
 	if os.Getenv("LVP_RUN_ORACLES") == "1" {
 		recordMetricAnswers(t, identityAheadErrorAnswersPath, queries)
 	}
-	answers := readMetricAnswersFrom(t, identityAheadErrorAnswersPath)
-	errors, values := 0, 0
+	errors, values := checkErrorDifferential(t, identityAheadErrorAnswersPath, queries, nil)
+	// The data holds a rejected value under every query but the two that drop it: both kinds of answer are compared.
+	t.Logf("%d error answers (to the byte) and %d answers with values compared", errors, values)
+	if errors == 0 || values == 0 {
+		t.Fatalf("%d error answers and %d answers with values compared, want both", errors, values)
+	}
+	// The issue's rows are the metric differential's own: the same data and requests (with the lowering on).
+	corpus := readMetricAnswers(t)
+	for _, mq := range queries[:2] {
+		on := mq
+		on.reqs = slices.DeleteFunc(slices.Clone(mq.reqs), func(r metricRequest) bool { return r.loweringOff })
+		if rec := corpus[mq.q]; rec == nil || rec.Inputs != on.inputsHash() {
+			t.Errorf("%s is not the metric differential's row over the same data and requests", mq.q)
+		}
+	}
+}
+
+// checkErrorDifferential replays the recorded answers of queries (read from path) through the handlers and holds every
+// run to Loki's: the data of a 200, the status, Content-Type and every byte of the body of an error. It returns the
+// numbers of error answers and of answers with values compared.//
+// known lists the runs that differ from Loki, query -> request kind -> the registry case that holds the difference
+// open: such a run is not compared, and one that matches fails, so the list only shrinks.
+func checkErrorDifferential(t *testing.T, path string, queries []metricQuery, known map[string]map[string]string) (errors, values int) {
+	t.Helper()
+	answers := readMetricAnswersFrom(t, path)
 	for _, mq := range queries {
 		rec := answers[mq.q]
 		if rec == nil || rec.Inputs != mq.inputsHash() {
@@ -117,6 +160,20 @@ func TestUnwrapErrorUnderIdentityAheadMatchesLoki(t *testing.T) {
 					t.Fatalf("%s %s %s: VictoriaLogs request %s was not recorded: record them again with LVP_RUN_ORACLES=1", prof.name, mr.kind, mq.q, missing[0])
 				}
 				classes := compareMetric(loki, run).classes
+				// An error is Loki's to the byte: the status, the Content-Type and the body its HTTP error writer puts
+				// on the wire.
+				w := loki.HTTP
+				if loki.Status != 200 && w == nil {
+					t.Fatalf("%s %s: Loki's error has no HTTP answer: record them again with LVP_RUN_ORACLES=1", mr.kind, mq.q)
+				}
+				same := len(classes) == 0 && (loki.Status == 200 ||
+					run.status == w.Status && run.header.Get("Content-Type") == w.ContentType && run.body == w.Body)
+				if id := known[mq.q][mr.kind]; id != "" {
+					if same {
+						t.Errorf("%s %s %s matches Loki: remove it from the known runs (%s)", prof.name, mr.kind, mq.q, id)
+					}
+					continue
+				}
 				for c, ex := range classes {
 					t.Errorf("%s %s %s: %s: %s", prof.name, mr.kind, mq.q, c, ex)
 				}
@@ -125,31 +182,12 @@ func TestUnwrapErrorUnderIdentityAheadMatchesLoki(t *testing.T) {
 					continue
 				}
 				errors++
-				// An error is Loki's to the byte: the status, the Content-Type and the body its HTTP error writer puts
-				// on the wire.
-				w := loki.HTTP
-				if w == nil {
-					t.Fatalf("%s %s: Loki's error has no HTTP answer: record them again with LVP_RUN_ORACLES=1", mr.kind, mq.q)
-				}
-				if run.status != w.Status || run.header.Get("Content-Type") != w.ContentType || run.body != w.Body {
+				if len(classes) == 0 && !same {
 					t.Errorf("%s %s %s: answers %d %q %q, Loki %d %q %q", prof.name, mr.kind, mq.q,
 						run.status, run.header.Get("Content-Type"), run.body, w.Status, w.ContentType, w.Body)
 				}
 			}
 		}
 	}
-	// The data holds a rejected value under every query but the two that drop it: both kinds of answer are compared.
-	t.Logf("%d error answers (to the byte) and %d answers with values compared", errors, values)
-	if errors == 0 || values == 0 {
-		t.Fatalf("%d error answers and %d answers with values compared, want both", errors, values)
-	}
-	// The issue's rows are the metric differential's own: the same data and requests (with the lowering on).
-	corpus := readMetricAnswers(t)
-	for _, mq := range queries[:2] {
-		on := mq
-		on.reqs = slices.DeleteFunc(slices.Clone(mq.reqs), func(r metricRequest) bool { return r.loweringOff })
-		if rec := corpus[mq.q]; rec == nil || rec.Inputs != on.inputsHash() {
-			t.Errorf("%s is not the metric differential's row over the same data and requests", mq.q)
-		}
-	}
+	return errors, values
 }

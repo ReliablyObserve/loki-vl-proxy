@@ -34,7 +34,7 @@ why: |
   window of a series per line (not for a request that keeps a partial answer); the limit is also held on the merged
   series.
 
-  Its query_range answers are kept per step by the settled steps (armLogfmtIdentitySteps, quality/query-range-settled-steps,
+  Its query_range answers are kept per step by the settled steps (armCompleteQuerySteps, quality/query-range-settled-steps,
   a range equal to the step included):
   a window they hold, marked rows included, sends VictoriaLogs no call; a step moved in evaluates only its own window.
   On a window the stats extent cache holds, the field listings and the probe read only the buckets it does not hold

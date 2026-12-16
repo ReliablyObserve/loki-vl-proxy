@@ -51,6 +51,11 @@ why: |
   step keys prevent older binaries from merging these fragments without the
   raw evaluator's output byte/sample limits.
 
+  Ordered JSON and unpack split evaluators use armCompleteQuerySteps
+  after their own eligibility checks. Only the original request can mark
+  a complete window. A truncated result cannot supply settled steps, and
+  adding another read keeps the age of the oldest input.
+
   Bare JSON min_over_time and max_over_time over an unwrapped number
   reuse settled root-buckets steps on the compatible profile. The merged
   answer must fit the tenant series and output sample bounds. A failed
@@ -60,7 +65,7 @@ why: |
 
   The logfmt series identity route (one bare `| logfmt` under count_over_time,
   rate, bytes_over_time or bytes_rate, logfmt_identity_route.go) keeps its
-  complete answers per step too (armLogfmtIdentitySteps, as the unpack split
+  complete answers per step too (armCompleteQuerySteps, as the unpack split
   does), a range equal to the step included (Explore's $__auto, which the
   route reads by rows, not as VictoriaLogs' buckets alone): a window the
   steps hold, rows the screen marks included, sends VictoriaLogs no call; a
@@ -108,10 +113,10 @@ gap:
   visual: none
   visual_reason: 'a latency change: every answer, header and error is the uncached one, proven by the cache-on/off differential over the window evaluator''s shapes; the refresh time is measured by the A/B refresh pass'
   effort: M
-  area: 'internal/proxy/query_range_steps.go serveQueryRangeSteps (from handleQueryRange in internal/proxy/proxy.go); markQueryStepsEvaluated and markQueryStepsRoute in proxyManualRangeMetricRange (internal/proxy/range_metric_compat.go); armLogfmtIdentitySteps (internal/proxy/logfmt_identity_route.go)'
+  area: 'internal/proxy/query_range_steps.go serveQueryRangeSteps (from handleQueryRange in internal/proxy/proxy.go); markQueryStepsEvaluated and markQueryStepsRoute in proxyManualRangeMetricRange (internal/proxy/range_metric_compat.go); serveLogfmtIdentity (internal/proxy/logfmt_identity_route.go)'
   loki: 'a moved window is answered from cached extents merged by series labels, nothing newer than max_cache_freshness_per_query; a step''s sample depends on its window (t-range, t] alone (TestCompat_QueryRangeSettledSteps)'
   proxy: 'the window evaluator''s answers kept per evaluation time; a moved window evaluates its missing ranges and merges'
-  planned_test: 'TestQueryRangeStepsRootExtrema, TestQueryRangeStepsRootSampleBound, TestQueryRangeStepsMatchUncached, TestQueryRangeStepsGapsReadTogether, TestQueryRangeStepsLokiWindows, TestQueryRangeStepsRouteBoundary, TestQueryRangeStepsOnlyPerStepAnswers, TestQueryRangeStepsScopeAndAccounting, TestQueryRangeStepsSeriesLimit, TestQueryStepsAnswerRoundTrip, TestLogfmtIdentitySettledSteps (internal/proxy); TestCompat_QueryRangeSettledSteps (test/e2e-compat, group core); TestFleet_QueryRangeSettledStepsReachPeers (test/e2e-fleet)'
+  planned_test: 'TestVLCallsHeaderSettledSteps, TestVLCallsHeaderStepIsolation, TestUnpackSplitDisjointError, TestCompleteQueryStepsAdmission, TestOrderedJSONSettledStepsReuse, TestUnpackSplitKeepsSettledSteps, TestQueryRangeStepsRootExtrema, TestQueryRangeStepsRootSampleBound, TestQueryRangeStepsMatchUncached, TestQueryRangeStepsGapsReadTogether, TestQueryRangeStepsLokiWindows, TestQueryRangeStepsRouteBoundary, TestQueryRangeStepsOnlyPerStepAnswers, TestQueryRangeStepsScopeAndAccounting, TestQueryRangeStepsSeriesLimit, TestQueryStepsAnswerRoundTrip, TestLogfmtIdentitySettledSteps (internal/proxy); TestCompat_QueryRangeSettledSteps (test/e2e-compat, group core); TestFleet_QueryRangeSettledStepsReachPeers (test/e2e-fleet)'
   clusters: []
 perf:
   max_ratio: 2.0

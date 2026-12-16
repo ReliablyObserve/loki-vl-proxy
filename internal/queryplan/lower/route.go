@@ -106,6 +106,12 @@ type MetricRoute struct {
 	// grouped by labels: the ranking needs every series of each step, so the handlers read the windows as one grid of
 	// rows (a stats pipe by the window and the labels, through /select/logsql/query) instead of stats_query_range.
 	RankedGrid bool
+	// RootMerge is a range function at the root over an unwrapped label after a json or logfmt parser of every key
+	// the handlers answer from the buckets of its series (Profile RootMerge, rootMergeRoute): a series count under the
+	// series limit first (SeriesCount), the stored fields of the window's rows (field_names and stream_field_names),
+	// then the level probe of the window and one stats_query_range of its buckets (an instant request's window is one
+	// bucket). Text is the lowering's root identity (Profile RootIdentity).
+	RootMerge, SeriesCount bool
 	// Text is the lowered stats query the route sends (the plan's text, before the route's own pipes).
 	Text string
 }
@@ -135,6 +141,14 @@ var routeUnwrapOps = map[logql.RangeOp]bool{
 // A plan outside the rule keeps the lowering's own delegation when the lowering does not write it.
 func Route(p *queryplan.Plan, prof Profile, req RouteRequest) (MetricRoute, error) {
 	prof = prof.withAliasReads(p.Root)
+	if ra, ok := p.Root.(*queryplan.RangeAgg); ok && prof.RootMerge && rootMergeRange(ra) {
+		return rootMergeRoute(ra, prof, req)
+	}
+	return routeStats(p, prof, req)
+}
+
+// routeStats is Route for a plan the handlers read from the stats routes: prof already reads the aliases.
+func routeStats(p *queryplan.Plan, prof Profile, req RouteRequest) (MetricRoute, error) {
 	// The kind names a delegation; Construct formats it, so the two kinds the rule routes are spelled out.
 	var kind string
 	switch p.Root.(type) {
@@ -278,6 +292,9 @@ func RouteQuery(p *queryplan.Plan, prof Profile, req RouteRequest) (QueryRoute, 
 		return out, routeError("BinOp", "mixed offsets")
 	}
 	out.Binary = true
+	// The handlers evaluate each operand as a query of its own over the same request, so an operand that is a range
+	// function at the root (rootMergeRange) takes the bucket merge exactly as it does alone (Profile RootMerge): its
+	// requests are the root's. A ranking or a label_replace does not (routeEvaluated).
 	var logs [2][]byte
 	for _, n := range [2]queryplan.Node{b.L, b.R} {
 		switch v := n.(type) {

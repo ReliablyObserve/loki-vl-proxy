@@ -970,6 +970,7 @@ var flightPerRequestHeaders = canonicalSet(map[string]bool{
 	"X-Ratelimit-Remaining": true,
 	vlBackendCallsHeader:    true,
 	vlCacheResultHeader:     true,
+	vlRouteHeader:           true, vlPlanHeader: true, vlStepsHeader: true,
 })
 
 // canonicalSet is set with its names in canonical header form, the form

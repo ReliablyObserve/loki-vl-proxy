@@ -76,6 +76,16 @@ type templatePipelinePlan struct {
 	truncLine  bool
 	// errorsDropped marks a plan whose prefix drops the parser's error labels (withoutPrefixErrors).
 	errorsDropped bool
+	// stepsRoute names the route a complete range answer keeps its settled steps under (armCompleteQuerySteps),
+	// empty for a plan whose steps are not kept.
+	stepsRoute string
+	// storedLabel is the unwrapped label of a listed logfmt read whose list never writes it
+	// (listedLogfmtUnwrapPlan): only an entry that holds it as a stored label can make a sample.
+	storedLabel string
+	// listedOutput is the one label a listed logfmt read writes and unwraps, with no label filter after the unwrap
+	// (listedLogfmtUnwrapPlan): an entry that does not store it reads its sample straight from the line
+	// (listedOutputSample).
+	listedOutput string
 }
 
 // templateUnwrapFuncs are the range functions over an unwrapped label the evaluator answers, by the name
@@ -1333,27 +1343,133 @@ func (p *Proxy) serveTemplatePipeline(w http.ResponseWriter, r *http.Request, qu
 		}
 		return p.serveTemplateBinary(w, r, query, instant)
 	}
+	return p.serveTemplatePlan(w, r, plan, instant), true
+}
+
+// listedLogfmtUnwrapPlan selects the row evaluator when unpacking every key
+// would read a different value. A listed alias reads its source key and a
+// missing output name can only come from the labels already on the entry.
+func listedLogfmtUnwrapPlan(query string) *templatePipelinePlan {
+	if !strings.Contains(query, "logfmt") || !strings.Contains(query, "unwrap") {
+		return nil
+	}
+	expr, ok := sharedLogQLExpr(query)
+	if !ok {
+		return nil
+	}
+	ra, ok := expr.(*logqlpkg.RangeAggregation)
+	if !ok || ra.HasOffset() || ra.RangeDuration <= 0 || templateUnwrapFuncs[ra.Op] == "" {
+		return nil
+	}
+	inner, ok := ra.Inner.(*logqlpkg.LogQuery)
+	if !ok || len(inner.Pipeline) < 2 {
+		return nil
+	}
+	i := slices.IndexFunc(inner.Pipeline, func(s logqlpkg.Stage) bool { return !rawLineFilter(s) })
+	if i < 0 || i+1 >= len(inner.Pipeline) {
+		return nil
+	}
+	ps, ok := inner.Pipeline[i].(*logqlpkg.ParserStage)
+	if !ok || ps.Type != logqlpkg.ParserLogfmt || len(ps.Fields) != 1 || ps.Strict || ps.KeepEmpty {
+		return nil
+	}
+	uw, ok := inner.Pipeline[i+1].(*logqlpkg.UnwrapStage)
+	if !ok {
+		return nil
+	}
+	field := ps.Fields[0]
+	if field.Name == uw.Label && field.Expression == field.Name {
+		return nil // Plain keys retain the stats path.
+	}
+	plan := &templatePipelinePlan{expr: expr, rangeOp: ra.Op, window: ra.RangeDuration, rangeText: ra.Range, rawPrefix: true}
+	if templateUnwrapPlan(plan, ra, inner, i+1) == nil {
+		return nil
+	}
+	plan.prefixQuery = &logqlpkg.LogQuery{Selector: inner.Selector, Pipeline: inner.Pipeline[:i]}
+	plan.prefix = plan.prefixQuery.String()
+	// The source and output names both write the label. The last pair
+	// wins in either order (TestUnwrapErrorAfterExtractionListMatchesLoki).
+	// Keep the shared AST and other template queries unchanged.
+	stage := *ps
+	if field.Expression != field.Name {
+		stage.Fields = []logqlpkg.ExtractionField{field, {Name: field.Name, Expression: field.Name}}
+	}
+	plan.stages = []logqlpkg.Stage{&stage}
+	plan.stepsRoute = listedLogfmtStepsRoute
+	if uw.Label == field.Name && len(plan.post) == 0 {
+		plan.listedOutput = field.Name
+	}
+	// A list writes only the names it lists (the name with _extracted when a
+	// stored label holds it) and an unflagged list never sets a parser error,
+	// so an unwrapped label it does not name is a stored label of the entry
+	// or no sample at all (Loki skips an entry whose unwrapped label is empty).
+	if uw.Label != field.Name && uw.Label != field.Name+"_extracted" {
+		plan.storedLabel = uw.Label
+	}
+	return plan
+}
+
+// listedStoredLabelName is an unwrapped label whose stored field VictoriaLogs
+// filters under the label's own name with nothing else answering for it: a
+// plain name (no underscore or dot another spelling could translate to, no
+// reserved or derived label) the label translator neither maps nor aliases.
+var listedStoredLabelName = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9]*$`)
+
+// listedLogfmtUnwrapRoute is the plan of listedLogfmtUnwrapPlan for a request:
+// when the unwrapped label can only be a stored label of the entry, the prefix
+// reads only the entries that hold it (`| label != ""` before the parser, which
+// keeps exactly the entries whose stored label is not empty), so a list that
+// omits the label reads no row where no line holds it.
+func (p *Proxy) listedLogfmtUnwrapRoute(ctx context.Context, query string) *templatePipelinePlan {
+	plan := listedLogfmtUnwrapPlan(query)
+	if plan == nil || plan.storedLabel == "" {
+		return plan
+	}
+	label := plan.storedLabel
+	lt := p.labelsFor(ctx)
+	if !listedStoredLabelName.MatchString(label) || label == "level" ||
+		lt != nil && (lt.ToVL(label) != label || lt.isAliasLabel(label)) {
+		plan.storedLabel = ""
+		return plan
+	}
+	narrowed, ok := sharedLogQLExpr(plan.prefix + " | " + label + ` != ""`)
+	lq, isLog := narrowed.(*logqlpkg.LogQuery)
+	if !ok || !isLog {
+		plan.storedLabel = ""
+		return plan
+	}
+	plan.prefixQuery, plan.prefix = lq, lq.String()
+	return plan
+}
+
+func (p *Proxy) serveTemplatePlan(w http.ResponseWriter, r *http.Request, plan *templatePipelinePlan, instant bool) int {
 	markQueryStepsRoute(r.Context(), "template-pipeline")
 	var body []byte
 	var err error
+	readAt := time.Now().UnixNano()
 	if plan.rangeOp == "" {
 		body, err = p.templatePipelineLogs(r, plan)
 	} else {
 		body, err = p.templatePipelineMetric(r, plan, !instant)
 	}
+	if err == nil && !instant && plan.stepsRoute != "" && plan.rangeOp != "" {
+		// Each step's sample reads only the entries of its window (t-range, t], and a conversion or pipeline error
+		// answers the whole request, so a complete answer keeps its settled steps.
+		armCompleteQuerySteps(r, plan.stepsRoute, readAt)
+	}
 	var failure *templatePrefixFailure
 	switch {
 	case errors.As(err, &failure) && failure.pipeline != nil:
-		return p.fail(w, r, failure.pipeline), true
+		return p.fail(w, r, failure.pipeline)
 	case errors.As(err, &failure):
 		writeTemplatePrefixFailure(w, failure)
-		return failure.code, true
+		return failure.code
 	case err != nil:
-		return p.fail(w, r, err), true
+		return p.fail(w, r, err)
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_, _ = w.Write(body) // nosemgrep: go.lang.security.audit.xss.no-direct-write-to-responsewriter -- Content-Type set above; the evaluator's own JSON
-	return http.StatusOK, true
+	return http.StatusOK
 }
 
 // serveTemplateLabelReplace answers label_replace calls at the root over an expression whose template output the
@@ -2184,7 +2300,16 @@ func (p *Proxy) templateRawSeriesOf(ctx context.Context, plan *templatePipelineP
 		if base[detectedLevelLabel] == "" {
 			withDerivedLevel(base, levels.stringRow(row, levels.streamLabels(row["_stream"], desc.streamLabels)), desc.streamLabels)
 		}
-		e := &templatePipelineEntry{ts: strconv.FormatInt(ts, 10), ns: ts, line: p.placeholderRowLine(row, desc.rawLabels), labels: make(map[string]templateLabel, len(base))}
+		line := p.placeholderRowLine(row, desc.rawLabels)
+		if plan.listedOutput != "" && !gridded {
+			if value, keep, read := listedOutputSample(plan, line, base); read {
+				if !keep {
+					return nil, 0, false, nil
+				}
+				return builder.groupLabels(base), value, true, nil
+			}
+		}
+		e := &templatePipelineEntry{ts: strconv.FormatInt(ts, 10), ns: ts, line: line, labels: make(map[string]templateLabel, len(base))}
 		for name, value := range base {
 			e.labels[name] = templateLabel{value: value}
 		}
@@ -2194,6 +2319,40 @@ func (p *Proxy) templateRawSeriesOf(ctx context.Context, plan *templatePipelineP
 		return nil, err
 	}
 	return capSeriesForRequest(ctx, reader.series, p.resolvedMaxStatsQuerySeries(ctx))
+}
+
+// listedOutputSample is templateUnwrapSample of a listed logfmt read that writes and unwraps one label
+// (plan.listedOutput) for an entry whose labels are base, without the entry's label maps: the label is the value of
+// the line's last pair whose key the list names (empty when there is none), an empty label makes no sample, and the
+// entry's series is base. It reads nothing (read false) where the general sample answers otherwise: base stores the
+// label (the list writes it with the _extracted suffix) or an error label, or the value does not convert (the error's
+// series). TestListedOutputSampleMatchesTheGeneralSample holds it to templateUnwrapSample.
+func listedOutputSample(plan *templatePipelinePlan, line string, base map[string]string) (value float64, keep, read bool) {
+	if _, stored := base[plan.listedOutput]; stored {
+		return 0, false, false
+	}
+	if _, stored := base[errorLabel]; stored {
+		return 0, false, false
+	}
+	stage := plan.stages[0].(*logqlpkg.ParserStage)
+	raw := ""
+	lokiLogfmtPairs(line, func(key, v string) {
+		for _, f := range stage.Fields {
+			if key == f.Expression {
+				raw = v
+				return
+			}
+		}
+	})
+	label := lokiLabelValue(raw)
+	if label == "" {
+		return 0, false, true
+	}
+	value, err := convertUnwrap(label, plan.unwrap.Converter)
+	if err != nil {
+		return 0, false, false
+	}
+	return value, true, true
 }
 
 // templatePagedSeries reads a prefix VictoriaLogs does not run alone (a stage the routes run on the proxy) through

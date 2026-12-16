@@ -24,6 +24,13 @@ or log line. Required runtime cells additionally compare their complete first
 answers through the shared parity comparator, with independent confirmation
 and refresh receipts; ordinary reports retain the fingerprint contract.
 
+For detected fields and labels the fingerprint compares sorted names in
+`fields` and `detectedLabels`. When a response also supplies `data`, it must
+match the named list. An empty object represents an empty list only on
+`/detected_fields`. The full comparison still checks the returned attributes,
+including parser names, JSON paths and cardinalities. The registry tracks
+these checks under `quality/detected-metadata-signatures`.
+
 Results are compared with Loki only on the runs Loki computed. Each run moves the
 window back a minute, and from run 1 on Loki's results cache usually answers the
 request whole from the extents of the runs before it (its own counters: every
@@ -71,6 +78,41 @@ cold flag; a row Loki's own cache counters (or the stale-answer check) say it
 answered from its results cache is excluded from all of them. Fields an older
 result never recorded (Loki's cache counters, refresh timings) are absent in the evidence: unknown, never false. After saving a result, run
 `python3 conformance/scripts/perf_evidence.py` and `python3 conformance/scripts/gaps.py`.
+
+## Step reuse in PR smoke
+
+The PR smoke probes support for `-debug-vl-calls-header` on each build and runs
+`perf_matrix.py --step-matrix` on its normal traffic. There are no additional
+data requests. Each shard and the merged artifact contain `step-matrix.json`.
+Filter by set, shape, range, registry IDs (`covers`), profile, target, phase
+(matrix, refresh or confirm), run and end time. The first run of each pass
+is run 0. First-pass and confirmation rows stay separate. Confirmation includes
+every remeasured range of a selected shape, even when the timing verdict
+for that range still uses the first pass.
+
+- `planner` is the observed query plan lowering setting. `route` names the
+  observed step evaluator. A build with lowering on can still delegate.
+  The aligned profile controls step alignment independently.
+- `eligible` indicates that the lookup ran or was explicitly bypassed.
+  `lookup` records hit, partial, miss, fallback or error. `bypass`,
+  `fallback` and `admission` report reasons available by response start.
+  A miss does not establish that the asynchronous store succeeded.
+- `vl_calls` counts calls started by this request before headers, which
+  can exclude later streaming calls. `response_cache` reports the separate
+  whole-answer cache. Absent observations are null, including on older builds.
+- `status`, `loki_status`, `code_match` and `error_body_match` compare
+  matching windows, using a digest of the entire error body, including a
+  zero-byte HTTP error. The latter is
+  independent of documented error variations. `signature_match` compares
+  the timing run's compact signatures. Only `oracle_parity` carries a
+  completed original-window differential verdict. `reference_skip` records
+  unusable timing references. Missing evidence stays null.
+
+To measure both modes, run the same `pr_smoke.py` selection in separate
+output directories with `--query-plan-lowering on` and
+`--query-plan-lowering off`. Each option sets both builds and requires
+both to support the flag. CI uses each build's stack setting by default.
+The comment counts only observed requests. It never credits a missing mode.
 
 ## Running
 
@@ -443,6 +485,14 @@ and `-probes.json`.
   10 s, is 68 MB; at 64 MiB those requests timed out at 180 s instead of
   answering in seconds). Only `pr_smoke.py` writes that overlay;
   the weekly `daily.py` run does not.
+- Both profiles in the generated history overlay set the ingester store
+  lookback to the age of the oldest fixture plus the measurement margin,
+  rounded up to whole days. This keeps the moving store boundary outside
+  the query windows. The harness checks the effective value on Loki's
+  `/config` before measuring each profile. Missing or different values fail
+  the run. The overlay leaves step alignment, cache freshness and query
+  ranges unchanged. Loki timings across different lookback settings can
+  reflect different backend work. Compare the two builds in the same run.
 - A stitched Loki reference (Loki could not answer the whole request) reads
   each piece in its own correctness spelling: pieces of one split interval
   under a shared spelling would be answered from the results-cache entry the

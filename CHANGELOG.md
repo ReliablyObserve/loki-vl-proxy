@@ -7,16 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- With `-debug-vl-calls-header`, read responses report the query plan lowering setting and, when observed, the range step cache decision and evaluator route.
+
 ### Changed
 
-- The documentation of `-query-plan-lowering=false`, the rollback to the string translator, says that its answers differ
-  from Loki's on the series of a range function over an unwrapped label after a line filter, an error filter, a keep or
-  a parser, and on `rate_counter` and `quantile` over such a read. The string translator is frozen and those
-  differences are removed with it. The flag help, the configuration reference, the Helm values comment and the
-  registry cases say so; no behaviour changes.
+- A root range function over a label a single logfmt alias writes, such as
+  `avg_over_time({app="payment-service"} | logfmt a="amount" | unwrap a [5m])`, or over a label its list leaves out,
+  such as `max_over_time({app="payment-service"} | logfmt msg | unwrap amount [5m])`, answers query_range faster.
+  A refreshed or moved window evaluates only its new steps (also when the window holds no series), the alias reads its
+  value straight from the line, and a list that leaves the unwrapped label out reads only the logs that store it.
+  The answers are unchanged.
+- The route rule also decides the bucket merge for an operand of a binary operation: the handlers evaluate each operand as a query of its own, so a `max_over_time({...} | logfmt | unwrap v [5m]) * 2` operand sends the merge's requests on the Loki-compatible profile. Answers and requests do not change.
+  - The route parity test runs those binary operations on the Loki-compatible profile (10 more runs, 6 predicted call for call, 0 mismatches); its 31,100 earlier runs are unchanged.
+  - The Loki differential of metric queries routes 1 more query through the plan (1,158, from 1,157), and the added run answers as Loki does.
+  - Still delegated: operands of one selector (the handlers send a request they share once), operands of different windows on one selector (they share a level probe), a step longer than the range, a long window read in parts, an instant window of 3h or more, and a binary operation around a ranking, a `label_replace` or an aggregation of the merge's function.
 
 ### Fixed
 
+- The log translation fuzz check now recognizes longer label names containing `detected_level` inside implicit conjunctions in regexp filters. It still flags an extra unpack when the filter also reads `detected_level` itself.
 - A range metric over `| logfmt`, `| json`, `| regexp` or `| pattern` that the proxy
   reads from raw rows now labels its series with the `detected_level` stored with each
   line, as Loki does. It no longer takes the `level` key the parser read from the line.
@@ -50,6 +60,61 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The screen's check for `=` inside a bare value is spelled so that VictoriaLogs
   no longer spends about 22 ms preparing it on every read: a moved window's
   VictoriaLogs time drops from about 60 ms to about 15 ms in one measurement.
+
+## [2.477.0] - 2026-12-16
+
+### Changed
+
+- The plan's route rule now decides the bucket merge of `avg_over_time`, `max_over_time`, `min_over_time`, `stddev_over_time`, `first_over_time` and `last_over_time` at the root over a label unwrapped after a bare `| json` or `| logfmt` (an `__error__` filter before the unwrap allowed), as the query and query_range handlers serve it on the Loki-compatible profile: the series count, the field listings, the level probe and the one stats read. Answers and requests do not change; the route rule is a model the tests hold the handlers to.
+  - The route parity test runs those queries on the Loki-compatible profile too, and the two rows of this root merge set that join the plan corpus: 31,100 runs from 29,920, 14,262 predicted call for call (from 13,774), 0 mismatches; the handlers' recorded routes and calls are unchanged.
+  - The Loki differential of metric queries routes 85 more queries through the plan in total with the next entry (1,157, from 1,072), and every added run answers as Loki does.
+  - Still delegated: a request whose step is longer than the range, a long window the merge reads in time parts side by side, an instant window of 3h or more, a label filter after the unwrap other than `__error__=""` or on another label, `stdvar_over_time`, `sum_over_time`, and the operand of a binary operation, ranking or `label_replace`. The extra reads the handlers make when a series holds keys Loki names alike are data-dependent and not in the model (the parity runs' stub answers hold no such keys).
+- The route rule also decides the root bucket merge when `__error__=""` follows the unwrap (`min_over_time({app="a"} | json | unwrap n | __error__="" [5m])`): the filter drops the samples the conversion rejects, and the handlers send the same requests as without it. Answers and requests do not change.
+  - Any other filter after the unwrap stays delegated; the counts of both entries are the ones above.
+- The documentation of `-query-plan-lowering=false`, the rollback to the string translator, says that its answers differ
+  from Loki's on the series of a range function over an unwrapped label after a line filter, an error filter, a keep or
+  a parser, and on `rate_counter` and `quantile` over such a read. The string translator is frozen and those
+  differences are removed with it. The flag help, the configuration reference, the Helm values comment and the
+  registry cases say so; no behaviour changes.
+
+## [2.476.0] - 2026-12-16
+
+### Fixed
+
+- A metric query over `| unwrap` after a json or logfmt parser that names its keys, such as
+  `max_over_time({app="api-gateway"} | logfmt duration_ms | unwrap duration_ms [5m])` or
+  `sum by (app) (avg_over_time({app="api-gateway"} | json duration_ms | unwrap duration_ms [5m]))`, now answers Loki's
+  `SampleExtractionErr` 400 when a line holds a value the unwrap cannot convert. It used to answer 200 without those
+  samples. The error names the series Loki names for the shapes the Loki differential holds, including a listed key the line does not
+  hold as an empty label (`route=""`); when a log holds several rejected values Loki's choice of the one it names is not
+  always the proxy's. A root range function over a single logfmt alias also reports rejected values,
+  and omitting the unwrapped key from that list no longer adds a series from the line.
+  The answers cached for these queries before the upgrade are not served after it
+  (their response key carries a new fence).
+
+## [2.475.3] - 2026-12-16
+
+### Changed
+- Ordered JSON and `unpack` split queries now share the checks that keep
+  truncated results and nested requests out of the parent window's step cache.
+  The same queries remain eligible for reuse.
+
+### Fixed
+
+- When the step exceeds the range of an `unpack` metric, a JSON parser
+  error now names the earliest visible failing row in the split instead
+  of the first row returned by VictoriaLogs. The internal window phase
+  no longer appears in the error labels.
+
+## [2.475.2] - 2026-12-16
+
+### Changed
+
+- The documentation of `-query-plan-lowering=false`, the rollback to the string translator, says that its answers differ
+  from Loki's on the series of a range function over an unwrapped label after a line filter, an error filter, a keep or
+  a parser, and on `rate_counter` and `quantile` over such a read. The string translator is frozen and those
+  differences are removed with it. The flag help, the configuration reference, the Helm values comment and the
+  registry cases say so; no behaviour changes.
 
 ## [2.475.1] - 2026-12-15
 

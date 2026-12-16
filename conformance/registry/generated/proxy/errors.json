@@ -2805,7 +2805,7 @@
       "message": null,
       "status": null,
       "status_token": null,
-      "where": "internal/proxy/template_pipeline.go serveTemplatePipeline",
+      "where": "internal/proxy/template_pipeline.go serveTemplatePlan",
       "writer": "fail"
     },
     {
@@ -2817,7 +2817,7 @@
       "message": null,
       "status": null,
       "status_token": null,
-      "where": "internal/proxy/template_pipeline.go serveTemplatePipeline",
+      "where": "internal/proxy/template_pipeline.go serveTemplatePlan",
       "writer": "fail"
     },
     {

@@ -83,7 +83,12 @@ func (p *Proxy) serveLogfmtIdentity(w http.ResponseWriter, r *http.Request, star
 		return false
 	}
 	if !instant && err == nil {
-		armLogfmtIdentitySteps(r, readAt)
+		// Complete answers are kept per step (settled steps, query_range_steps.go), as the unpack split does: a step's
+		// sample is the lines of its window (t-range, t] alone, so a window the steps hold is answered with no
+		// VictoriaLogs call and a moved window evaluates only the steps it does not hold. readAt dates the answer's
+		// reads (the extent cache's buckets note their own, older, reads). A Drilldown result ranked or truncated over
+		// the whole window is never kept (armCompleteQuerySteps).
+		armCompleteQuerySteps(r, logfmtIdentityStepsRoute, readAt)
 	}
 	var status int
 	switch {
@@ -100,20 +105,8 @@ func (p *Proxy) serveLogfmtIdentity(w http.ResponseWriter, r *http.Request, star
 	return true
 }
 
-// armLogfmtIdentitySteps keeps the steps of a complete identity answer (settled steps, query_range_steps.go), as
-// armUnpackSplitSteps does: a step's sample is the lines of its window (t-range, t] alone, so a window the steps hold
-// is answered with no VictoriaLogs call and a moved window evaluates only the steps it does not hold. readAt dates the
-// answer's reads (the extent cache's buckets note their own, older, reads). A Drilldown result ranked or truncated
-// over the whole window is never kept.
-func armLogfmtIdentitySteps(r *http.Request, readAt int64) {
-	scope, _ := r.Context().Value(seriesLimitScopeKey{}).(*seriesLimitScope)
-	if run := queryStepsRunFor(r); run != nil && (scope == nil || scope.truncated.Load() == 0) {
-		run.arm()
-		markQueryStepsEvaluated(r.Context())
-		markQueryStepsRoute(r.Context(), "logfmt-identity")
-		noteQueryStepsRead(r.Context(), readAt)
-	}
-}
+// logfmtIdentityStepsRoute names the route the identity answers keep their settled steps under.
+const logfmtIdentityStepsRoute = "logfmt-identity"
 
 // logfmtIdentityPlan is the plan of a query the identity route answers (lower.RootLogfmtIdentity), with the typed
 // lowering on and the Loki-compatible profile; nil for any other.

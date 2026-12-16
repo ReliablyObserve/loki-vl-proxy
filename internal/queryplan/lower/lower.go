@@ -77,6 +77,14 @@ type Profile struct {
 	// StoredSpellings makes a label filter on a name the label translation leaves as written read every spelling
 	// VictoriaLogs can store it under (-label-style=underscores; stored_spellings.go).
 	StoredSpellings bool
+	// RootMerge says the handlers answer a range function at the root over an unwrapped label after a json or logfmt
+	// parser of every key (RootDynamicUnwrapIdentity) from the buckets of its series (the proxy's bucket merge,
+	// bare_root_bucket_merge.go), which they do on the Loki-compatible profile (-label-style=underscores,
+	// -metadata-field-mode=translated) with the lowering on. StatsSlots are the stats_query_range calls the handlers
+	// run at once (-stats-query-range-concurrency) and SeriesLimit the series a metric answer may hold
+	// (-max-stats-query-series). Only the route rule reads the three (rootMergeRoute); no lowering changes with them.
+	RootMerge               bool
+	StatsSlots, SeriesLimit int
 }
 
 // spent reports that the profile's budget has run out.

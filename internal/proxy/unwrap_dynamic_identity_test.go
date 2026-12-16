@@ -251,3 +251,58 @@ func TestDynamicIdentityDecidedAlikeInEverySpelling(t *testing.T) {
 		}
 	}
 }
+
+// The answers cached before an unwrap after a json or logfmt parser that names its keys answered Loki's conversion
+// error are not served after it: a query with that shape carries the fence, every other query keeps its key.
+//
+// conformance: semantics/unwrap-extraction-list-conversion-error
+func TestUnwrapListConversionCacheKeysFenced(t *testing.T) {
+	for q, want := range map[string]string{
+		`max_over_time({app="a"} | logfmt duration_ms | unwrap duration_ms [5m])`:                       unwrapListConversionResponseVersion,
+		`max_over_time({app="a"} | json d="duration_ms" | unwrap d [5m])`:                               unwrapListConversionResponseVersion,
+		`sum by (app) (avg_over_time({app="a"} | logfmt duration_ms, route | unwrap duration_ms [5m]))`: unwrapListConversionResponseVersion,
+		`max_over_time({app="a"} | logfmt d="duration_ms" | unwrap d [5m]) * 2`:                         unwrapListConversionResponseVersion,
+		`topk(1, sum by (app) (max_over_time({app="a"} | json duration_ms | unwrap duration_ms [5m])))`: unwrapListConversionResponseVersion,
+		`MAX_OVER_TIME({app="a"} | LOGFMT duration_ms | UNWRAP duration_ms [5m])`:                       unwrapListConversionResponseVersion,
+		`max_over_time({app="a"} | logfmt | unwrap duration_ms [5m])`:                                   "",
+		`max_over_time({app="a"} | logfmt duration_ms [5m])`:                                            "",
+		`max_over_time({app="a"} | unwrap duration_ms [5m])`:                                            "",
+		`{app="a"} | logfmt duration_ms`:                                                                "",
+		`count_over_time({app="a"} |= "unwrap" | logfmt duration_ms [5m])`:                              "",
+	} {
+		if got := unwrapListConversionResponseKeyVersion(q, spelledOtherwise(q)); got != want {
+			t.Errorf("%s: fence %q, want %q", q, got, want)
+		}
+		got := responseKeyFences(httptest.NewRequest("GET", "/loki/api/v1/query_range?step=60", nil), q, responseKeyInnerQueryRange)
+		if strings.Contains(got, unwrapListConversionResponseVersion) != (want != "") {
+			t.Errorf("%s: response key fences %q", q, got)
+		}
+	}
+}
+
+// The list fence reads the plan alone: it fires for the same queries, and writes the same key, with the lowering on
+// and off (the conversion check runs both ways), and it adds nothing to another query's key in either mode.
+//
+// conformance: semantics/unwrap-extraction-list-conversion-error
+func TestUnwrapListConversionFenceIsModeIndependent(t *testing.T) {
+	for _, q := range []string{
+		`max_over_time({app="a"} | logfmt duration_ms | unwrap duration_ms [5m])`,
+		`sum by (app) (avg_over_time({app="a"} | json d="duration_ms" | unwrap d [5m]))`,
+		`max_over_time({app="a"} | logfmt | unwrap duration_ms [5m])`,
+		`sum(rate({app="a"} | json [5m]))`,
+	} {
+		r := httptest.NewRequest("GET", "/loki/api/v1/query_range?step=60", nil)
+		on := responseKeyFencesForMode(r, q, responseKeyInnerQueryRange, true)
+		off := responseKeyFencesForMode(r, q, responseKeyInnerQueryRange, false)
+		if got, want := strings.Contains(on, unwrapListConversionResponseVersion), strings.Contains(off, unwrapListConversionResponseVersion); got != want {
+			t.Errorf("%s: list fence on %v, off %v", q, got, want)
+		}
+		wantFence := unwrapListConversionResponseKeyVersion(q, spelledOtherwise(q)) != ""
+		if strings.Contains(on, unwrapListConversionResponseVersion) != wantFence {
+			t.Errorf("%s: fence in key %q, want %v", q, on, wantFence)
+		}
+		if !wantFence && strings.Contains(off, "unwrap-list") {
+			t.Errorf("%s: list fence on a query without the shape: %q", q, off)
+		}
+	}
+}

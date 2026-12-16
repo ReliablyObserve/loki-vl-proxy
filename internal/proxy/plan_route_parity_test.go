@@ -58,6 +58,9 @@ type routeProfile struct {
 	// window and step derive the range request from the query's range (5m when it has none).
 	window func(r time.Duration) time.Duration
 	step   func(r time.Duration) time.Duration
+	// loki runs the request on a proxy of the Loki-compatible profile (-label-style=underscores,
+	// -metadata-field-mode=translated), whose routes only it serves: the runs of the rows routeLokiRow names.
+	loki bool
 }
 
 func routeProfiles() []routeProfile {
@@ -226,8 +229,16 @@ func (r routeRecord) equal(o routeRecord) bool {
 // (-compat-cache-enabled), for the exact repeat; the route runs keep the proxy without it, as their digests were
 // recorded.
 func newRouteProxy(t *testing.T, stub *routeStub, compat bool) (*Proxy, *http.ServeMux) {
+	return newRouteProxyOf(t, stub, compat, false)
+}
+
+// newRouteProxyOf is newRouteProxy, of the Loki-compatible profile when loki is set.
+func newRouteProxyOf(t *testing.T, stub *routeStub, compat, loki bool) (*Proxy, *http.ServeMux) {
 	t.Helper()
 	cfg := Config{BackendURL: "http://vl.invalid", Cache: cache.New(time.Minute, 1000), LogLevel: "error", DebugVLCallsHeader: true}
+	if loki {
+		cfg.LabelStyle, cfg.MetadataFieldMode = LabelStyleUnderscores, MetadataFieldModeTranslated
+	}
 	if compat {
 		cfg.CompatCache = cache.New(time.Minute, 1000)
 	}
@@ -240,6 +251,17 @@ func newRouteProxy(t *testing.T, stub *routeStub, compat bool) (*Proxy, *http.Se
 	// the stats read, so whether it is sent depends on the runner's speed: its timer never fires here, as on a run
 	// whose stats reads answer within the delay, which the digests were recorded with.
 	p.jsonEarlyTimer = func(time.Duration, func()) func() bool { return func() bool { return true } }
+	if loki {
+		// The profile lists the tenant's stream label names in the background over the hour before the wall clock
+		// (tenantStreamLabelNames): listed before the run, as on a proxy that has run a while, so no run sends a
+		// listing whose bounds move with the clock or finishes it in a race with the request.
+		p.tenantStreamLabelNames(context.WithValue(context.Background(), orgIDKey, "0"))
+		p.streamLabelNames.wg.Wait()
+		// The level presence a probe found is not kept for the next probe of the window (parseRiskProbeCacheTTL): the
+		// time parts of a long window read side by side would otherwise each probe what the parts answered before it
+		// left unchecked, which depends on the order the parts are answered in.
+		p.parseRiskProbeCacheTTL = 0
+	}
 	mux := http.NewServeMux()
 	p.RegisterRoutes(mux)
 	return p, mux
@@ -287,7 +309,7 @@ func runRoute(t *testing.T, q string, rangeDur time.Duration, rp routeProfile, d
 
 func runRouteOn(t *testing.T, q string, rangeDur time.Duration, rp routeProfile, stub *routeStub) routeRecord {
 	t.Helper()
-	p, mux := newRouteProxy(t, stub, false)
+	p, mux := newRouteProxyOf(t, stub, false, rp.loki)
 	defer closeRouteProxy(p)
 	// Locked: a call that lost a race may still log after the request.
 	var logs lockedBuffer
@@ -332,7 +354,7 @@ func runRouteOn(t *testing.T, q string, rangeDur time.Duration, rp routeProfile,
 // then its exact repeat, and returns the VictoriaLogs calls each started.
 func runRouteVLCalls(t *testing.T, q string, rangeDur time.Duration, rp routeProfile, data bool) (cold, repeat int) {
 	t.Helper()
-	p, mux := newRouteProxy(t, &routeStub{data: data}, true)
+	p, mux := newRouteProxyOf(t, &routeStub{data: data}, true, rp.loki)
 	defer closeRouteProxy(p)
 	_, cold = serveRoute(t, mux, q, rangeDur, rp)
 	_, repeat = serveRoute(t, mux, q, rangeDur, rp)
@@ -490,12 +512,15 @@ func runRouteParityCounting(t *testing.T, rows []routeRow, predict routePredicti
 		defer func() { _ = dump.Close() }()
 	}
 	for _, row := range rows {
-		for _, rp := range profiles {
+		for _, rp := range routeRowProfiles(row, profiles) {
 			for _, data := range []bool{true, false} {
 				got := runRoute(t, row.q, row.rangeDur, rp, data)
 				sec.Runs++
 				sec.Statuses[strconv.Itoa(got.Status)]++
 				key := rp.name + "/" + row.construct
+				if rp.loki {
+					key += " (loki profile)"
+				}
 				if digests[key] == nil {
 					h, c := sha256.New(), sha256.New()
 					digests[key], sums[key] = h, h
@@ -539,7 +564,7 @@ func runRouteParityCounting(t *testing.T, rows []routeRow, predict routePredicti
 					sec.DelegatedByConstruct[class]++
 				}
 				if dump != nil {
-					fmt.Fprintf(dump, "%s %v %q\n%s\n route %s\n", rp.name, data, row.q, got, class)
+					fmt.Fprintf(dump, "%s%s %v %q\n%s\n route %s\n", rp.name, map[bool]string{true: " (loki profile)"}[rp.loki], data, row.q, got, class)
 					if class == "mismatch" && err == nil {
 						fmt.Fprintf(dump, " predicted started %d calls %d\n", want.Started, len(want.Calls))
 					}
@@ -555,6 +580,24 @@ func runRouteParityCounting(t *testing.T, rows []routeRow, predict routePredicti
 		sec.Calls[key] = hex.EncodeToString(callSums[key].Sum(nil))[:16]
 	}
 	return sec, problems
+}
+
+// routeRowProfiles are the request profiles a row runs under: every profile, and every profile again on the
+// Loki-compatible profile (routeProfile.loki) for a range function at the root its handlers answer from the bucket
+// merge there (lower.RootDynamicUnwrapIdentity), or a binary operation with such an operand (the handlers evaluate
+// each operand as a query of its own: lower.RootIdentityOperand), which only that profile serves. A ranking or a
+// label_replace over one reads the translator's stats, not the merge: it runs once. Those runs are counted apart,
+// under "<profile>/<construct> (loki profile)".
+func routeRowProfiles(row routeRow, profiles []routeProfile) []routeProfile {
+	if !lower.RootDynamicUnwrapIdentity(row.plan) && !lower.RootIdentityOperand(row.plan) {
+		return profiles
+	}
+	out := slices.Clone(profiles)
+	for _, rp := range profiles {
+		rp.loki = true
+		out = append(out, rp)
+	}
+	return out
 }
 
 // TestPlanRouteParity holds the physical plan's routes to the handlers' on the plan corpus, and the handlers'
@@ -649,6 +692,34 @@ var routeProbeQueries = []string{
 	`sum by (service_name) (count_over_time({env="production"} | json | __error__="" [5m]))`,
 	`sum by (detected_level) (count_over_time({app="json-level-probe"} | json | drop __error__ [1m]))`,
 	`sum(count_over_time({env="production"} | detected_level="info" | json | logfmt | drop __error__, __error_details__ [1h]))`,
+}
+
+// routeRootMergeProbeQueries are range functions at the root the bucket merge answers on the Loki-compatible
+// profile, one of a short range (a request whose step is longer than the range goes to the raw evaluator), one with
+// an offset, one that keeps only the samples the conversion accepts (`__error__=""` after the unwrap), and binary
+// operations whose operands it answers: a number, two operands of their own selectors (read side by side) and one
+// beside a stats read.
+var routeRootMergeProbeQueries = []string{
+	`avg_over_time({app="uw"} | logfmt | unwrap amount [30s])`,
+	`min_over_time({app="uw"} | logfmt | unwrap amount [5m] offset 2m)`,
+	`first_over_time({app="api-gateway",env="production"} | json | unwrap duration_ms [5m])`,
+	`min_over_time({app="uw"} | json | unwrap amount | __error__="" [5m])`,
+	`max_over_time({app="uw"} | json | unwrap amount [5m]) * 2`,
+	`avg_over_time({app="uw"} | logfmt | unwrap amount [5m]) / min_over_time({app="uo"} | json | unwrap amount [5m])`,
+	`last_over_time({app="uw"} | json | unwrap amount [5m]) / sum(rate({app="uo"}[5m]))`,
+}
+
+// routeRequestOf is the route request runRoute sends for a range of rangeDur under a request profile, and the step it
+// sends (0 for an instant request).
+func routeRequestOf(rangeDur time.Duration, rp routeProfile) (lower.RouteRequest, time.Duration) {
+	req := lower.RouteRequest{Instant: rp.instant, End: routeEnd}
+	sent := time.Duration(0)
+	if !rp.instant {
+		// The step as runRoute sends it, then as Loki evaluates it: in whole milliseconds.
+		sent, _ = parsePositiveStepDuration(strconv.FormatFloat(rp.step(rangeDur).Seconds(), 'f', -1, 64))
+		req.Step, req.Span = sent.Truncate(time.Millisecond), rp.window(rangeDur)
+	}
+	return req, sent
 }
 
 func routeProbeRows(t *testing.T) []routeRow {
@@ -766,19 +837,39 @@ func TestPlanRouteParityCatchesAWrongRoute(t *testing.T) {
 // conformance: architecture-syntax-package-layering
 func TestPlanRouteParityCallsAreDeterministic(t *testing.T) {
 	t.Cleanup(querycorpus.PauseRecording())
+	type run struct {
+		row routeRow
+		rp  routeProfile
+	}
+	var runs []run
 	for _, row := range routeProbeRows(t) {
 		for _, rp := range routeProfiles() {
-			for _, data := range []bool{true, false} {
-				var first routeRecord
-				for i := range 3 {
-					got := runRouteOn(t, row.q, row.rangeDur, rp, &routeStub{data: data, jitter: true})
-					if i == 0 {
-						first = got
-						continue
-					}
-					if got.gated() != first.gated() || got.gatedCalls() != first.gatedCalls() {
-						t.Fatalf("%s data=%v %q: run %d differs:\n first %s\n then  %s", rp.name, data, row.q, i, first, got)
-					}
+			runs = append(runs, run{row, rp})
+		}
+	}
+	// The bucket merge of a range function at the root (lower.MetricRoute.RootMerge) on the Loki-compatible profile,
+	// for every request the route rule routes natively: its series count and field listings beside the level probe.
+	for _, q := range routeRootMergeProbeQueries {
+		row := routeRowOf(t, q)
+		for _, rp := range routeProfiles() {
+			rp.loki = true
+			req, _ := routeRequestOf(row.rangeDur, rp)
+			if _, err := lower.RouteQuery(row.plan, routeProfileFor(rp), req); err == nil {
+				runs = append(runs, run{row, rp})
+			}
+		}
+	}
+	for _, r := range runs {
+		for _, data := range []bool{true, false} {
+			var first routeRecord
+			for i := range 3 {
+				got := runRouteOn(t, r.row.q, r.row.rangeDur, r.rp, &routeStub{data: data, jitter: true})
+				if i == 0 {
+					first = got
+					continue
+				}
+				if got.gated() != first.gated() || got.gatedCalls() != first.gatedCalls() {
+					t.Fatalf("%s loki=%v data=%v %q: run %d differs:\n first %s\n then  %s", r.rp.name, r.rp.loki, data, r.row.q, i, first, got)
 				}
 			}
 		}

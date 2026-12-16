@@ -169,6 +169,17 @@
    ]
   },
   {
+   "id": "explore-unwrap-bare-root-stddev",
+   "kind": "explore",
+   "query": "stddev_over_time({service_name=\"api-gateway\", level=\"error\"} |= \"\\\"status\\\": 502\" |= \"gateway timeout\" | json | unwrap duration_ms [5m])",
+   "ranges": [
+    "1h"
+   ],
+   "covers": [
+    "semantics/unwrap-bare-root-series-bucket-merge"
+   ]
+  },
+  {
    "id": "explore-sort-offset-ratio",
    "kind": "explore",
    "query": "sort(sum by (service_name) (rate({namespace=\"prod\"}[$__auto])) / sum by (service_name) (rate({namespace=\"prod\"}[$__auto] offset 5m)))",
@@ -1594,6 +1605,17 @@
    "query": "sum by (detected_level) (count_over_time({service_name=\"checkout-svc\"} | json | trace_id=~\"[0-7].*\" | drop __error__, __error_details__ [1m]))",
    "covers": [
     "semantics/underscore-label-filter-on-stored-dotted-field",
+    "loki_api_v1_query_range"
+   ]
+  },
+  {
+   "id": "explore-unwrap-extraction-list-alias-range",
+   "kind": "explore",
+   "query": "avg_over_time({service_name=\"payment-service\", level=\"warn\"} |= \"provider=stripe\" |= \"attempt=5\" | logfmt l=\"latency_ms\" | unwrap l [5m])",
+   "covers": [
+    "semantics/unwrap-extraction-list-route-open",
+    "semantics/unwrap-extraction-list-alias-and-unnamed-label",
+    "quality/query-range-settled-steps",
     "loki_api_v1_query_range"
    ]
   },

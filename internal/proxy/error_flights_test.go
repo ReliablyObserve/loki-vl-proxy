@@ -812,6 +812,14 @@ func TestErrorFlights_HeldAnswersEqualFreshOnes(t *testing.T) {
 			if fresh.Code < 400 {
 				t.Fatalf("fresh answer %d", fresh.Code)
 			}
+			// A held response skips step evaluation. Its debug trace must describe
+			// this request, without replaying the original request's decisions.
+			if fresh.Header().Get(vlStepsHeader) != "eligibility=disabled" ||
+				first.Header().Get(vlStepsHeader) != fresh.Header().Get(vlStepsHeader) ||
+				held.Header().Get(vlStepsHeader) != "" {
+				t.Fatalf("step traces fresh=%q first=%q held=%q", fresh.Header().Get(vlStepsHeader),
+					first.Header().Get(vlStepsHeader), held.Header().Get(vlStepsHeader))
+			}
 			for _, got := range []*httptest.ResponseRecorder{first, held} {
 				if got.Code != fresh.Code || got.Body.String() != fresh.Body.String() {
 					t.Fatalf("answer %d %q, fresh %d %q", got.Code, got.Body.String(), fresh.Code, fresh.Body.String())
@@ -829,7 +837,7 @@ func TestErrorFlights_HeldAnswersEqualFreshOnes(t *testing.T) {
 
 func comparableHeader(h http.Header) string {
 	c := h.Clone()
-	for _, name := range []string{"Date", vlBackendCallsHeader, vlCacheResultHeader} {
+	for _, name := range []string{"Date", vlBackendCallsHeader, vlCacheResultHeader, vlStepsHeader} {
 		c.Del(name)
 	}
 	var b strings.Builder
