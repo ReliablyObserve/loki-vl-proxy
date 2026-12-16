@@ -64,7 +64,7 @@ compare:
     400 with Loki's SampleExtractionErr text for a value the conversion rejects, no series for a label the list does not write, Loki's series and values otherwise.
 gap:
   status: fixed
-  fixed_by: "#TBD"
+  fixed_by: "#2305"
   visual: none
   visual_reason: 'An API status, error body and series difference on generator data, proven by the recorded engine differential; the Explore page of the alias range read is covered by explore-unwrap-extraction-list-alias-range.'
   impact: explore-visible
