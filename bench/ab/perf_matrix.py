@@ -70,7 +70,7 @@ import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from answers import correctness_endpoint, correctness_spelling, metadata_endpoint, metadata_schema, query_rejection, strict_json  # noqa: E402
+from answers import DETECTED_LISTS, correctness_endpoint, correctness_spelling, metadata_endpoint, metadata_schema, query_rejection, strict_json  # noqa: E402
 import report  # noqa: E402
 from bench.parity import differ  # noqa: E402
 from selection import load_shapes, query_lookback  # noqa: E402
@@ -387,7 +387,7 @@ def correctness_reference(base, shape, query, secs, step, end, tenant, timeout, 
                   original_query=query, actual_query=actual, correctness_query_mode=mode, url=url,
                   correctness_cache_control=None if measured is not None else "no-cache", cache_raw=raw, cache=cache,
                   reference_kind="metadata-api-response" if observation else "computed-query", cache_status="unavailable" if observation else "observed", cache_absent=cache_absent,
-                  signature=signature(status, body, shape.get("logs", False), query.lstrip().startswith(("topk", "bottomk"))) if proof else "unavailable",
+                  signature=signature(status, body, shape.get("logs", False), query.lstrip().startswith(("topk", "bottomk")), shape) if proof else "unavailable",
                   ranked_max_points=ranked_max_points(query, secs, step, shape.get("instant", False)))
     record["reference_skip"] = "" if rejection or observation else report.reference_skip(record) if cache is not None else "cache-status-invalid-or-hit"
     record["complete"] = bool(proof and decoded is not None and math.isfinite(dt) and dt >= 0
@@ -508,7 +508,7 @@ def stitched_answer(base, shape, query, secs, step, end, tenant, timeout, spelli
                      answer_proof=answer_proof(status, body, shape) if len(body) <= CORRECTNESS_BODY_CAP else None,
                      warnings=bool(isinstance(decoded, dict) and decoded.get("warnings")), cache_raw=raw,
                      cache=report.correctness_cache_projection(raw),
-                     signature=signature(status, body, False, query.lstrip().startswith(("topk", "bottomk"))))
+                     signature=signature(status, body, False, query.lstrip().startswith(("topk", "bottomk")), shape))
         piece["reference_skip"] = report.reference_skip(piece) if piece["cache"] is not None else "cache-status-invalid-or-hit"
         record["partitions"].append(piece)
         if status != 200 or piece["answer_proof"] != "answer" or piece["warnings"] or decoded is None:
@@ -522,7 +522,7 @@ def stitched_answer(base, shape, query, secs, step, end, tenant, timeout, spelli
     cache = report.sum_cache([{"cache": p["cache"]} for p in record["partitions"]])
     record.update(complete=True, status=200, response_bytes=len(body), body_sha256=hashlib.sha256(body).hexdigest(),
                   answer_proof=answer_proof(200, body, shape), cache=cache,
-                  signature=signature(200, body, False, query.lstrip().startswith(("topk", "bottomk"))),
+                  signature=signature(200, body, False, query.lstrip().startswith(("topk", "bottomk")), shape),
                   seconds=round(sum(p["seconds"] for p in record["partitions"]), 3))
     if record["answer_proof"] != "answer" or len(body) > CORRECTNESS_BODY_CAP:
         return {**record, "complete": False, "problem": "joined answer unusable"}, None
@@ -676,7 +676,7 @@ def bounded_reference(base, shape, query, secs, step, end, tenant, timeout, top_
         summary = bounded_summary(status, body, top_n)
         size, digest, dt = len(body), hashlib.sha256(body).hexdigest(), round(dt, 3)
         proof = answer_proof(status, body, shape) if summary is not None else None
-        signature_text = signature(status, body, False, query.lstrip().startswith(("topk", "bottomk")))
+        signature_text = signature(status, body, False, query.lstrip().startswith(("topk", "bottomk")), shape)
         del body
     raw = summary.get("cache_raw") if summary else None
     cache = report.correctness_cache_projection(raw)
@@ -1008,7 +1008,7 @@ def ranked_max_points(query, secs, step, instant=False):
     return k * (int(secs / step + 1e-9) + 1)
 
 
-def signature(status, body, logs, ranked=False):
+def signature(status, body, logs, ranked=False, shape=None):
     """A result fingerprint: equal signatures mean equal answers.
 
     A topk or bottomk answer (ranked) names no series count: when several series tie at a step,
@@ -1022,8 +1022,17 @@ def signature(status, body, logs, ranked=False):
         except (ValueError, AttributeError):
             return "ERR " + error_text(body.decode(errors="replace"))[:90]
     try:
-        parsed = json.loads(body)
-        # Loki answers detected_labels and detected_fields without a data wrapper.
+        # Classify the wire envelope before unwrapping data. Both detected endpoints expose a
+        # named list and the proxy also supplies data. Only the fields endpoint accepts {}.
+        endpoint = correctness_endpoint(shape) if shape and shape.get("path") else None
+        parsed = strict_json(body) if endpoint in DETECTED_LISTS else json.loads(body)
+        if endpoint is None and isinstance(parsed, dict):
+            endpoint = next((name for name, (key, _) in DETECTED_LISTS.items() if key in parsed), None)
+        if endpoint in DETECTED_LISTS:
+            if not isinstance(parsed, dict) or not metadata_schema(parsed, endpoint):
+                return "unparseable"
+            key, kind = DETECTED_LISTS[endpoint]
+            return name_set_signature(kind, [row["label"] for row in parsed.get(key, [])])
         data = parsed["data"] if isinstance(parsed, dict) and "data" in parsed else parsed
     except (ValueError, KeyError, TypeError):
         return "unparseable"
@@ -1035,13 +1044,7 @@ def signature(status, body, logs, ranked=False):
         return f"patterns lines={lines} steps={steps}"
     if isinstance(data, list):
         # /labels, /label/<name>/values: the sorted set of names is the answer.
-        # detected_fields answers a list of objects: the field names are the
-        # answer (cardinalities come from a sample and vary between calls).
-        return name_set_signature("names", [str(v.get("label")) if isinstance(v, dict) else str(v) for v in data])
-    if isinstance(data, dict) and "detectedLabels" in data:
-        return name_set_signature("labels", [str(d.get("label")) for d in data.get("detectedLabels") or []])
-    if isinstance(data, dict) and "fields" in data:
-        return name_set_signature("fields", [str(d.get("label")) for d in data.get("fields") or []])
+        return name_set_signature("names", [str(v) for v in data])
     if data.get("resultType") in ("scalar", "string"):
         return data["resultType"] + "=" + hashlib.sha256(json.dumps(data.get("result"), separators=(",", ":")).encode()).hexdigest()
     result = data.get("result", [])
@@ -1087,7 +1090,7 @@ def exact_repeat_pass(targets, shape, rname, query, secs, step, end, args):
                 cost = reuse.with_request_calls(cost, calls)
             asks.append({"status": status, "seconds": round(dt, 3), "reuse": cost, "vl_calls_header": calls,
                          "signature": signature(status, body, shape.get("logs", False),
-                                                query.lstrip().startswith(("topk", "bottomk")))})
+                                                query.lstrip().startswith(("topk", "bottomk")), shape)})
         fill, repeat = asks
         row = {"target": tname, "shape": shape["name"], "range": rname, "end": run_end,
                "fill": {k: v for k, v in fill.items() if k != "signature"},
@@ -1276,7 +1279,7 @@ def main():
                     # vl_cpu_max / vl_cpu_avg are filled from the sampler's samples after the loop.
                     row = {"shape": shape["name"], "range": rname, "run": run, "end": run_end, "target": tname, "status": status,
                            "seconds": round(dt, 3), "signature": signature(status, body, shape.get("logs", False),
-                                                  query.lstrip().startswith(("topk", "bottomk"))),
+                                                  query.lstrip().startswith(("topk", "bottomk")), shape),
                            "vl_cpu_max": None, "vl_cpu_avg": None, "at": int(t0)}
                     row["response_bytes"] = len(body)
                     if recorded:
