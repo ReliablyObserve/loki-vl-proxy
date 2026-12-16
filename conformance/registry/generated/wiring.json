@@ -3804,6 +3804,9 @@
       "internal/querycorpus/grammar_sweep_test.go",
       "test/e2e-compat/logql_whitespace_test.go"
     ],
+    "semantics/unwrap-listed-plain-key-long-window": [
+      "internal/proxy/unwrap_conversion_error_test.go"
+    ],
     "semantics/unwrap-name-before-parenthesis-accepted": [
       "internal/logql/lexer_edges_loki_test.go",
       "internal/proxy/plan_spellings_loki_test.go"
@@ -4354,7 +4357,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 927,
+  "registry_items": 928,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -7546,6 +7549,7 @@
       "semantics/unwrap-extraction-list-conversion-error",
       "semantics/unwrap-extraction-list-route-open",
       "semantics/unwrap-gate-parsefloat-divergences",
+      "semantics/unwrap-listed-plain-key-long-window",
       "status-400"
     ],
     "internal/proxy/unwrap_convert_test.go": [
@@ -9977,5 +9981,5 @@
     "versions/capabilities-floor-vs-matrix",
     "versions/rejected-stats-query-wording-vl-1.47"
   ],
-  "wired_items": 645
+  "wired_items": 646
 }

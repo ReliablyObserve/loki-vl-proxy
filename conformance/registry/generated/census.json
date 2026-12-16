@@ -1719,6 +1719,10 @@
     "semantics/unwrap-json-extraction-list-parser-error | compare:observed",
     "semantics/unwrap-json-extraction-list-parser-error | gap:open",
     "semantics/unwrap-json-extraction-list-parser-error | query",
+    "semantics/unwrap-listed-plain-key-long-window | compare:observed",
+    "semantics/unwrap-listed-plain-key-long-window | gap:fixed",
+    "semantics/unwrap-listed-plain-key-long-window | perf",
+    "semantics/unwrap-listed-plain-key-long-window | query",
     "semantics/unwrap-name-before-parenthesis-accepted | compare:observed",
     "semantics/unwrap-name-before-parenthesis-accepted | gap:fixed",
     "semantics/unwrap-name-before-parenthesis-accepted | query",
@@ -3659,6 +3663,7 @@
     "internal/proxy/unwrap_conversion_error_test.go | semantics/unwrap-extraction-list-conversion-error",
     "internal/proxy/unwrap_conversion_error_test.go | semantics/unwrap-extraction-list-route-open",
     "internal/proxy/unwrap_conversion_error_test.go | semantics/unwrap-gate-parsefloat-divergences",
+    "internal/proxy/unwrap_conversion_error_test.go | semantics/unwrap-listed-plain-key-long-window",
     "internal/proxy/unwrap_conversion_error_test.go | status-400",
     "internal/proxy/unwrap_convert_test.go | loki_api_v1_query",
     "internal/proxy/unwrap_convert_test.go | loki_api_v1_query_range",
@@ -4949,7 +4954,7 @@
       "any": 66,
       "api": 133,
       "drilldown": 84,
-      "explore": 353,
+      "explore": 354,
       "grafana-datasource": 4,
       "operator": 19
     },
@@ -4974,10 +4979,10 @@
       "pipeline_error": 15,
       "ranked_values": 2
     },
-    "shape_covers_distinct": 164,
+    "shape_covers_distinct": 165,
     "shapes_path_only": 10,
     "unwired_items": 167,
-    "wired_items": 645
+    "wired_items": 646
   },
   "gates": [
     "A/B shape selection",
@@ -5837,6 +5842,7 @@
     "line-format-templates/LT6 instant ratio of a label_format count to its selector's count",
     "listed-logfmt-unwrap-range/W10r logfmt alias, range",
     "listed-logfmt-unwrap-range/W11r omitted logfmt key, range",
+    "listed-logfmt-unwrap-range/W12r plain logfmt key, range",
     "logfmt-filter-native-guards/LF1 count by detected_level, logfmt, presence filter",
     "logfmt-filter-native-guards/LF2 count by detected_level, logfmt, equality filter",
     "logfmt-filter-native-guards/LF3 count by detected_level, logfmt, regexp filter",
