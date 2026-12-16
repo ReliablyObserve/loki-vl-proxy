@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `avg_over_time({app="payment-service"} | logfmt amount | unwrap amount [5m])` over 6h or 24h answered 500 with
+  the proxy's message size limit where Loki answers. A range function over a plain key one logfmt list extracts now
+  reads its rows streamed, as an alias does; `sum_over_time`, `max_over_time` and `min_over_time` keep their stats
+  path.
 - A range metric over `| logfmt`, `| json`, `| regexp` or `| pattern` that the proxy
   reads from raw rows now labels its series with the `detected_level` stored with each
   line, as Loki does. It no longer takes the `level` key the parser read from the line.
