@@ -168,6 +168,24 @@ func queryStepsRunFor(r *http.Request) *queryStepsRun {
 	return nil
 }
 
+// armCompleteQuerySteps is called before the first write once the evaluator
+// knows it can answer each step independently. An operand cannot arm its
+// parent, and a window truncated by Drilldown cannot supply complete steps.
+func armCompleteQuerySteps(r *http.Request, route string, readAt int64) {
+	run := queryStepsRunFor(r)
+	if run == nil {
+		return
+	}
+	ctx := r.Context()
+	if scope, _ := ctx.Value(seriesLimitScopeKey{}).(*seriesLimitScope); scope != nil && scope.truncated.Load() != 0 {
+		return
+	}
+	run.arm()
+	markQueryStepsEvaluated(ctx)
+	markQueryStepsRoute(ctx, route)
+	noteQueryStepsRead(ctx, readAt)
+}
+
 // queryStepsGrid is a request's evaluation grid: t_k = phase + k*step for k in
 // [first, last].
 type queryStepsGrid struct {

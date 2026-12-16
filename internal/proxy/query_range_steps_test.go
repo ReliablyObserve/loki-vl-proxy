@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -18,6 +19,34 @@ import (
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/testutil/vlemu"
 )
+
+// conformance: quality/query-range-settled-steps, semantics/translator-writes-unpack-as-unpack-json
+func TestCompleteQueryStepsAdmission(t *testing.T) {
+	run := &queryStepsRun{query: "q", start: "1", end: "2"}
+	ctx := context.WithValue(t.Context(), queryStepsRunKey{}, run)
+	r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/?query=q&start=1&end=2", nil)
+	scope := &seriesLimitScope{drilldown: true}
+	scope.truncated.Store(1)
+	for _, rejected := range []*http.Request{
+		httptest.NewRequestWithContext(ctx, http.MethodGet, "/?query=operand&start=1&end=2", nil),
+		httptest.NewRequestWithContext(ctx, http.MethodGet, "/?query=q&start=1&end=3", nil),
+		r.WithContext(context.WithValue(ctx, seriesLimitScopeKey{}, scope)),
+	} {
+		armCompleteQuerySteps(rejected, "unpack-split", 1)
+		if run.armed || run.perStep || run.route != "" || run.oldestRead != 0 {
+			t.Fatal("an operand or truncated window changed the parent run")
+		}
+	}
+	armCompleteQuerySteps(r, "unpack-split", 10)
+	armCompleteQuerySteps(r, "unpack-split", 20)
+	if !run.evaluatedPerStep() || run.route != "unpack-split" || run.oldestRead != 10 {
+		t.Fatalf("complete steps lost their route or freshness: %q, %d", run.route, run.oldestRead)
+	}
+	armCompleteQuerySteps(r, "ordered-json-split", 30)
+	if run.evaluatedPerStep() {
+		t.Fatal("steps from different routes must not merge")
+	}
+}
 
 // The settled steps cache keeps the answers of the window evaluator per
 // evaluation time and evaluates only the steps a moved window does not hold,
