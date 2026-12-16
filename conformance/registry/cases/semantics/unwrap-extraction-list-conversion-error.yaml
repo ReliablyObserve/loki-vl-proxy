@@ -54,9 +54,11 @@ why: |
 
   Cached answers: a 200 cached before the fix is fenced by the response key
   `@unwrap-list-conversion-v1:` (lower.UnwrapAfterExtractionList, any query whose
-  plan unwraps after a json or logfmt list), so an upgraded node does not serve
-  it. The fleet proof of that key change (-peer-replication-factor 1 and 2) is
-  pending.
+  plan unwraps after a json or logfmt list, implemented in
+  internal/queryplan/lower/unwrap_list_fence.go), so an upgraded node does not serve
+  it. The three-node rolling upgrade in #2274 (4d1983d8f to c5f08020b,
+  replication factors 1 and 2) returned the same 400 as Loki on every
+  upgraded node. Clean rows still reused the new key across the ring.
 request:
   method: GET
   path: /loki/api/v1/query
