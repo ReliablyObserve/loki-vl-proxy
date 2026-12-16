@@ -384,3 +384,32 @@ func TestListedProjectionRowsKeyIsUnambiguous(t *testing.T) {
 		})
 	}
 }
+
+// TestListedDupFilterNeedsTheWords: the repeated-key filter runs its regexp behind seq filters over the ordered pairs of
+// keys when every key is a word, and alone when one is not (a dot or a dash splits it into several words).
+//
+// conformance: semantics/unwrap-extraction-list-route-open
+func TestListedDupFilterNeedsTheWords(t *testing.T) {
+	for _, tc := range []struct {
+		keys []string
+		want []string
+	}{
+		{[]string{"amount"}, []string{`seq("amount","amount")`}},
+		{[]string{"amount", "a"}, []string{`seq("amount","amount")`, `seq("amount","a")`, `seq("a","amount")`, `seq("a","a")`}},
+		{[]string{"x.amount", "a"}, nil},
+		{[]string{"amount-ms"}, nil},
+	} {
+		got := listedDupFilter(tc.keys).String()
+		if !strings.Contains(got, "_msg:~") {
+			t.Fatalf("%q: no repeated-key regexp: %s", tc.keys, got)
+		}
+		if strings.Contains(got, "seq(") != (tc.want != nil) {
+			t.Fatalf("%q: %s", tc.keys, got)
+		}
+		for _, w := range tc.want {
+			if !strings.Contains(got, w) {
+				t.Fatalf("%q: no %s in %s", tc.keys, w, got)
+			}
+		}
+	}
+}
