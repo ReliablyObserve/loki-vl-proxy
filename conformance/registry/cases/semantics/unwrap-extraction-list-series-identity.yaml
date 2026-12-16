@@ -86,6 +86,12 @@ why: |
   semantics/unwrap-per-series-identity-raw-rows (the same defect for a bare
   parser, measured on generator data against Loki 3.7.7),
   semantics/unwrap-sum-by-per-series-function-extraction-list.
+
+  Rollback mode (owner decision): the lowering-off answers of the shapes above
+  are the frozen string translator's and stay different from Loki's; this is the
+  rollback mode's known difference (semantics/unwrap-per-series-identity-raw-rows
+  states it, the -query-plan-lowering help documents it), removed with the
+  translator.
 request:
   method: GET
   path: /loki/api/v1/query
