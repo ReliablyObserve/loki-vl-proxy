@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.477.1] - 2026-12-16
+
 ### Changed
 
 - The route rule also decides the bucket merge for an operand of a binary operation: the handlers evaluate each operand as a query of its own, so a `max_over_time({...} | logfmt | unwrap v [5m]) * 2` operand sends the merge's requests on the Loki-compatible profile. Answers and requests do not change.
