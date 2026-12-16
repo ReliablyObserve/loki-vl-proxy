@@ -292,9 +292,9 @@ func RouteQuery(p *queryplan.Plan, prof Profile, req RouteRequest) (QueryRoute, 
 		return out, routeError("BinOp", "mixed offsets")
 	}
 	out.Binary = true
-	// The handlers' bucket merge reads a range function at the root of a query alone (Profile RootMerge): an operand's
-	// route is not decided by it yet.
-	prof.RootMerge = false
+	// The handlers evaluate each operand as a query of its own over the same request, so an operand that is a range
+	// function at the root (rootMergeRange) takes the bucket merge exactly as it does alone (Profile RootMerge): its
+	// requests are the root's. A ranking or a label_replace does not (routeEvaluated).
 	var logs [2][]byte
 	for _, n := range [2]queryplan.Node{b.L, b.R} {
 		switch v := n.(type) {
