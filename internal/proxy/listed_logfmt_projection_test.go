@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/cache"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
 )
 
 // TestListedSafeLineReadsAsBothReadersDo: the lines the projection answers without their line (listedSafeLine) are
@@ -93,8 +94,11 @@ type projectionFakeVL struct {
 	whole  bool
 	// missStored leaves out the keep filter's stored-label clause: a stored field exposed under the output label
 	// that the filter does not name.
-	missStored                 bool
-	projected, reads, listings atomic.Int64
+	missStored bool
+	// streams is how the stream listing (listedProjectionStreams) answers: "" lists every stream, "fail" answers
+	// 500, "miss" leaves out the first row's stream.
+	streams                                       string
+	projected, byID, reads, listings, streamReads atomic.Int64
 }
 
 func (f *projectionFakeVL) RoundTrip(r *http.Request) (*http.Response, error) {
@@ -103,15 +107,35 @@ func (f *projectionFakeVL) RoundTrip(r *http.Request) (*http.Response, error) {
 	var body bytes.Buffer
 	switch r.URL.Path {
 	case "/select/logsql/query":
+		if strings.Contains(q, "| uniq by (_stream_id, _stream)") {
+			f.streamReads.Add(1)
+			if f.streams == "fail" {
+				return &http.Response{StatusCode: http.StatusInternalServerError, Body: io.NopCloser(strings.NewReader("down")), Request: r}, nil
+			}
+			seen := map[string]bool{}
+			for i, row := range f.rows {
+				if seen[row["_stream_id"]] || f.streams == "miss" && row["_stream_id"] == f.rows[0]["_stream_id"] {
+					continue
+				}
+				seen[row["_stream_id"]] = true
+				b, _ := json.Marshal(map[string]string{"_stream_id": row["_stream_id"], "_stream": f.rows[i]["_stream"]})
+				body.Write(append(b, '\n'))
+			}
+			break
+		}
 		f.reads.Add(1)
 		project := strings.Contains(q, "unpack_logfmt fields") && !f.whole
 		if project {
 			f.projected.Add(1)
 		}
+		byID := strings.Contains(q, "| delete _msg, _stream,") || strings.HasSuffix(q, "| delete _msg, _stream")
+		if project && byID {
+			f.byID.Add(1)
+		}
 		for _, row := range f.rows {
 			out := row
 			if project {
-				out = f.project(row)
+				out = f.project(row, byID)
 			}
 			b, _ := json.Marshal(out)
 			body.Write(append(b, '\n'))
@@ -141,7 +165,7 @@ func (f *projectionFakeVL) RoundTrip(r *http.Request) (*http.Response, error) {
 
 // project is VictoriaLogs' answer of the projection for row: the listed keys' values unpacked, the line kept where
 // listedKeepLine keeps it, the line, the stream ID and the stream-only fields dropped.
-func (f *projectionFakeVL) project(row map[string]string) map[string]string {
+func (f *projectionFakeVL) project(row map[string]string, byID bool) map[string]string {
 	line := row["_msg"]
 	values := map[string]string{}
 	if regexp.MustCompile(listedSafeLine).MatchString(line) {
@@ -166,7 +190,8 @@ func (f *projectionFakeVL) project(row map[string]string) map[string]string {
 	}
 	out := map[string]string{}
 	for name, v := range row {
-		if name == "_msg" || name == "_stream_id" || name != "level" && strings.Contains(row["_stream"], name+"=") {
+		if name == "_msg" || name == map[bool]string{true: "_stream", false: "_stream_id"}[byID] ||
+			name != "level" && name != "_stream_id" && strings.Contains(row["_stream"], name+"=") {
 			continue
 		}
 		out[name] = v
@@ -227,15 +252,16 @@ func TestListedProjectionMatchesTheWholeRows(t *testing.T) {
 			data := rows
 			if tc.stored {
 				data = append(slices.Clone(rows), map[string]string{"_msg": "amount=3", "_stream": `{app="pay",pod="pod-1"}`,
-					"_time": s0.Add(30 * time.Minute).Format(time.RFC3339Nano), "app": "pay", "pod": "pod-1", "level": "info",
-					tc.keys[len(tc.keys)-1]: "11"})
+					"_stream_id": "id-pod-1", "_time": s0.Add(30 * time.Minute).Format(time.RFC3339Nano), "app": "pay", "pod": "pod-1",
+					"level": "info", tc.keys[len(tc.keys)-1]: "11"})
 			}
 			output := tc.keys[len(tc.keys)-1]
 			for _, instant := range []bool{false, true} {
 				var answers []string
 				var fakes []*projectionFakeVL
-				for _, whole := range []bool{false, true} {
-					fake := &projectionFakeVL{rows: data, keys: tc.keys, output: output, whole: whole, missStored: tc.stored}
+				for _, mode := range []string{"whole", "", "fail", "miss"} {
+					whole := mode == "whole"
+					fake := &projectionFakeVL{rows: data, keys: tc.keys, output: output, whole: whole, missStored: tc.stored, streams: mode}
 					p, err := New(Config{BackendURL: "http://127.0.0.1:1", Cache: cache.NewDisabled(), LogLevel: "error"})
 					if err != nil {
 						t.Fatal(err)
@@ -262,18 +288,29 @@ func TestListedProjectionMatchesTheWholeRows(t *testing.T) {
 					answers = append(answers, fmt.Sprintf("%d %s", rec.Code, rec.Body))
 					fakes = append(fakes, fake)
 				}
-				if answers[0] != answers[1] {
-					t.Fatalf("instant %t: projected\n%s\nwhole\n%s", instant, answers[0], answers[1])
+				for i, mode := range []string{"listed streams", "failed stream listing", "stream missing from the listing"} {
+					if answers[i+1] != answers[0] {
+						t.Fatalf("instant %t, %s: projected\n%s\nwhole\n%s", instant, mode, answers[i+1], answers[0])
+					}
 				}
 				if !strings.HasPrefix(answers[0], "200 ") || !strings.Contains(answers[0], `"pod-`) {
 					t.Fatalf("instant %t: the run proves little: %s", instant, answers[0])
 				}
-				if fakes[0].projected.Load() == 0 {
-					t.Fatalf("instant %t: no projected read", instant)
+				for i, f := range fakes[1:] {
+					if f.projected.Load() == 0 || f.streamReads.Load() != 1 {
+						t.Fatalf("instant %t, fake %d: %d projected reads and %d stream listings, want 1 each at least", instant, i, f.projected.Load(), f.streamReads.Load())
+					}
 				}
-				// The stored row is in the range's windows, not in the instant's.
-				if wantReads := int64(1 + map[bool]int{true: 1}[tc.stored && !instant]); fakes[0].reads.Load() != wantReads {
-					t.Fatalf("instant %t: %d reads, want %d", instant, fakes[0].reads.Load(), wantReads)
+				if fakes[1].byID.Load() == 0 || fakes[2].byID.Load() != 0 {
+					t.Fatalf("instant %t: rows read by _stream_id %d times with the listing and %d without it", instant, fakes[1].byID.Load(), fakes[2].byID.Load())
+				}
+				// The stored row is in the range's windows, not in the instant's; a stream the listing misses
+				// reads the window again whole.
+				stored := map[bool]int64{true: 1}[tc.stored && !instant]
+				for i, want := range []int64{1 + stored, 1 + stored, 2} {
+					if got := fakes[i+1].reads.Load(); got != want {
+						t.Fatalf("instant %t, fake %d: %d reads, want %d", instant, i+1, got, want)
+					}
 				}
 			}
 		})
@@ -363,7 +400,7 @@ func TestListedProjectionRowsKeyIsUnambiguous(t *testing.T) {
 		{"value ending in NUL", map[string]string{"a": "x\x00"}, map[string]string{"a": "x"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			m := newListedProjectionRows([]string{"amount"}, "")
+			m := newListedProjectionRows([]string{"amount"}, "", nil)
 			row := func(fields map[string]string, v string) map[string]string {
 				r := map[string]string{"_stream": `{app="pay"}`, listedValuePrefix + "amount": v}
 				for k, x := range fields {
@@ -411,5 +448,18 @@ func TestListedDupFilterNeedsTheWords(t *testing.T) {
 				t.Fatalf("%q: no %s in %s", tc.keys, w, got)
 			}
 		}
+	}
+}
+
+// TestListedProjectionStreamsReadIsNotHeavy: the stream listing of a projected read is a read of log-query size, so it
+// takes no heavy-query slot next to the projected read it serves.
+//
+// conformance: semantics/unwrap-listed-plain-key-long-window
+func TestListedProjectionStreamsReadIsNotHeavy(t *testing.T) {
+	params := listedHeadParams(`{app="pay"} | unpack_logfmt`, time.Unix(0, 0), time.Unix(86400*7, 0))
+	params.Set("query", params.Get("query")+" "+logsql.PipeUniq{By: []string{"_stream_id", "_stream"}}.String()+" "+
+		logsql.PipeLimit{N: listedProjectionStreamsMax + 1}.String())
+	if rawFetchRowBound(params) != listedProjectionStreamsMax+1 || isHeavyBackendRequest("/select/logsql/query", params, time.Hour) {
+		t.Fatalf("the stream listing %q is heavy (row bound %d)", params.Get("query"), rawFetchRowBound(params))
 	}
 }

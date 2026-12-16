@@ -2314,19 +2314,19 @@ func (p *Proxy) templateRawSeriesOf(ctx context.Context, plan *templatePipelineP
 		keys = plan.projectKeys
 	}
 	if keys != nil {
-		pipes := listedProjectionPipes(keys, plan.listedOutput, p.defaultMsgValue(),
-			p.listedStreamOnlyFields(ctx, query, start.Add(-plan.window), end))
-		series, err := p.templateRawSeriesRead(ctx, plan, builder, sample, query+pipes, keys, start, end, step, gridded)
+		streamOnly, streams := p.listedProjectionInputs(ctx, query, start.Add(-plan.window), end)
+		pipes := listedProjectionPipes(keys, plan.listedOutput, p.defaultMsgValue(), streamOnly, streams != nil)
+		series, err := p.templateRawSeriesRead(ctx, plan, builder, sample, query+pipes, keys, streams, start, end, step, gridded)
 		if !errors.Is(err, errListedProjection) {
 			return series, err
 		}
 	}
-	return p.templateRawSeriesRead(ctx, plan, builder, sample, query, nil, start, end, step, gridded)
+	return p.templateRawSeriesRead(ctx, plan, builder, sample, query, nil, nil, start, end, step, gridded)
 }
 
 // templateRawSeriesRead is one read of templateRawSeriesOf: query is the translated prefix, with the listed
-// projection's pipes when keys are its keys.
-func (p *Proxy) templateRawSeriesRead(ctx context.Context, plan *templatePipelinePlan, builder *orderedJSONMetricPlan, sample func(*templatePipelineEntry) (map[string]string, float64, bool, error), query string, keys []string, start, end time.Time, step time.Duration, gridded bool) (map[string]manualSeriesSamples, error) {
+// projection's pipes when keys are its keys, and streams the window's streams of a projection that keeps _stream_id.
+func (p *Proxy) templateRawSeriesRead(ctx context.Context, plan *templatePipelinePlan, builder *orderedJSONMetricPlan, sample func(*templatePipelineEntry) (map[string]string, float64, bool, error), query string, keys []string, streams map[string]string, start, end time.Time, step time.Duration, gridded bool) (map[string]manualSeriesSamples, error) {
 	reader, err := p.newOrderedJSONRowReader()
 	if err != nil {
 		return nil, err
@@ -2336,7 +2336,7 @@ func (p *Proxy) templateRawSeriesRead(ctx context.Context, plan *templatePipelin
 	}
 	var projection *listedProjectionRows
 	if keys != nil {
-		projection = newListedProjectionRows(keys, plan.unwrap.Converter)
+		projection = newListedProjectionRows(keys, plan.unwrap.Converter, streams)
 		reader.memo = projection
 	}
 	reader.rowSample = func(_ context.Context, ts int64, row, base map[string]string, desc cachedLogQueryStreamDescriptor, levels *logRowLevels) (map[string]string, float64, bool, error) {

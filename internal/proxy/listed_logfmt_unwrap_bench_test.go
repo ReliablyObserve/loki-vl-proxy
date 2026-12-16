@@ -21,7 +21,7 @@ import (
 // field it does not hold with none, the projection's rows for a projected read (every field a stream field), and every
 // other endpoint with no data.
 func listedUnwrapFakeVL(s0 time.Time, rows int) benchRoundTrip {
-	var body, projected bytes.Buffer
+	var body, projected, streams bytes.Buffer
 	for i := 0; i < rows; i++ {
 		ts := s0.Add(time.Duration(i) * 150 * time.Millisecond)
 		pod := fmt.Sprintf("payment-%04d", i%720)
@@ -29,8 +29,12 @@ func listedUnwrapFakeVL(s0 time.Time, rows int) benchRoundTrip {
 		line := fmt.Sprintf(`level=info msg="payment processed" tx_id=tx_%08x amount=%d.%02d currency=USD provider=stripe latency_ms=%d user_id=user_%d`, i*7919, i%9999, i%100, i%8000, i%500)
 		fmt.Fprintf(&body, `{"_msg":%q,"_stream":%q,"_stream_id":"0000%020d","_time":%q,"app":"payment-service","env":"production","level":"info","namespace":"prod","pod":%q}`+"\n",
 			line, stream, i%720, ts.UTC().Format(time.RFC3339Nano), pod)
-		// The projection's row (listedProjectionPipes): the listed key's value, no line, no stream-only field.
-		fmt.Fprintf(&projected, `{"__lvp_u_amount":"%d.%02d","_stream":%q,"_time":%q,"level":"info"}`+"\n", i%9999, i%100, stream, ts.UTC().Format(time.RFC3339Nano))
+		// The projection's row (listedProjectionPipes): the listed key's value, the stream ID, no line, no stream field;
+		// the stream listing (listedProjectionStreams) names each stream once.
+		fmt.Fprintf(&projected, `{"__lvp_u_amount":"%d.%02d","_stream_id":"0000%020d","_time":%q,"level":"info"}`+"\n", i%9999, i%100, i%720, ts.UTC().Format(time.RFC3339Nano))
+		if i < 720 {
+			fmt.Fprintf(&streams, `{"_stream_id":"0000%020d","_stream":%q}`+"\n", i, stream)
+		}
 	}
 	payload := body.Bytes()
 	listing := []byte(`{"values":[{"value":"app","hits":` + strconv.Itoa(rows) + `},{"value":"env","hits":` + strconv.Itoa(rows) +
@@ -41,6 +45,8 @@ func listedUnwrapFakeVL(s0 time.Time, rows int) benchRoundTrip {
 		if r.URL.Path == "/select/logsql/query" {
 			answer, ctype = nil, "application/stream+json"
 			switch q := r.Form.Get("query"); {
+			case strings.Contains(q, "| uniq by (_stream_id, _stream)"):
+				answer = streams.Bytes()
 			case strings.Contains(q, "unpack_logfmt fields"):
 				answer = projected.Bytes()
 			case !strings.Contains(q, `amount:!""`):

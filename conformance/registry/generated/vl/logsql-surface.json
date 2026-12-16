@@ -323,6 +323,7 @@
         "internal/proxy/bare_root_alike_keys.go",
         "internal/proxy/bare_root_bucket_merge.go",
         "internal/proxy/label_values_stream_proof.go",
+        "internal/proxy/listed_logfmt_projection.go",
         "internal/proxy/metric_binary.go",
         "internal/proxy/numeric_first_slice.go",
         "internal/proxy/ordered_json_metric.go",
@@ -579,6 +580,7 @@
       "since": "v1.40.0",
       "used_by_proxy": true,
       "used_in": [
+        "internal/proxy/listed_logfmt_projection.go",
         "internal/proxy/series_union.go"
       ]
     },

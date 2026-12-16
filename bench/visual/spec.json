@@ -1513,6 +1513,34 @@
    ]
   },
   {
+   "id": "explore-listed-unwrap-alias",
+   "kind": "explore",
+   "query": "avg_over_time({app=\"payment-service\"} | logfmt a=\"amount\" | unwrap a [5m])",
+   "ranges": [
+    "1h",
+    "6h",
+    "24h"
+   ],
+   "covers": [
+    "semantics/unwrap-extraction-list-route-open",
+    "loki_api_v1_query_range"
+   ]
+  },
+  {
+   "id": "explore-listed-unwrap-plain-key",
+   "kind": "explore",
+   "query": "avg_over_time({app=\"payment-service\"} | logfmt amount | unwrap amount [5m])",
+   "ranges": [
+    "1h",
+    "6h",
+    "24h"
+   ],
+   "covers": [
+    "semantics/unwrap-listed-plain-key-long-window",
+    "loki_api_v1_query_range"
+   ]
+  },
+  {
    "id": "explore-unwrap-sum",
    "kind": "explore",
    "core": true,

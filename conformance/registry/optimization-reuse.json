@@ -533,6 +533,41 @@
     ]
   },
   {
+    "mechanism": "listed-projection-stream-listing",
+    "package": "internal/proxy",
+    "helper": "listedProjectionStreams",
+    "uses": [
+      {
+        "family": "listed projection by _stream_id: each stream's labels read once per read, side by side with the field listings",
+        "callers": [
+          "listed_logfmt_projection.go#listedProjectionInputs"
+        ],
+        "case": "semantics/unwrap-listed-plain-key-long-window",
+        "test": "TestListedProjectionMatchesTheWholeRows"
+      }
+    ],
+    "reviews": [
+      {
+        "family": "window of more than 9,999 streams",
+        "status": "excluded",
+        "reason": "The listing is bounded below a heavy read (listedProjectionStreamsMax); past it the rows keep their _stream, as before.",
+        "case": "semantics/unwrap-listed-plain-key-long-window"
+      },
+      {
+        "family": "stream written between the listing and the projected read",
+        "status": "excluded",
+        "reason": "A row whose _stream_id the listing lacks reads the window again whole (errListedProjection); TestListedProjectionMatchesTheWholeRows (stream missing from the listing).",
+        "case": "semantics/unwrap-listed-plain-key-long-window"
+      },
+      {
+        "family": "_stream_id to _stream across reads (per tenant)",
+        "status": "candidate",
+        "reason": "A _stream_id is the tenant and a hash of the stream's sorted labels, so a per-tenant memo across reads would answer the same; it would only save the listing, which runs side by side with the field listings. Measure the listing's share of a cold read first.",
+        "case": "semantics/unwrap-listed-plain-key-long-window"
+      }
+    ]
+  },
+  {
     "mechanism": "listed-projection-row-memo",
     "package": "internal/proxy",
     "helper": "newListedProjectionRows",

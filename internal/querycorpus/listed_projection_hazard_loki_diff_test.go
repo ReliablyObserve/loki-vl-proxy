@@ -113,7 +113,7 @@ func TestListedProjectionHazardsMatchLoki(t *testing.T) {
 	if errors == 0 || values == 0 {
 		t.Fatalf("%d error answers and %d answers with values compared, want both", errors, values)
 	}
-	projected, kept := 0, 0
+	projected, kept, byID, withStream := 0, 0, 0, 0
 	for _, rec := range readMetricAnswersFrom(t, listedHazardAnswersPath) {
 		for _, answers := range rec.VL {
 			for _, a := range answers {
@@ -123,13 +123,25 @@ func TestListedProjectionHazardsMatchLoki(t *testing.T) {
 						kept++
 					case strings.Contains(row, `"__lvp_u_`):
 						projected++
+					default:
+						continue
+					}
+					// listedProjectionStreams: a projected row keeps its _stream_id, and the listing gives its _stream.
+					if strings.Contains(row, `"_stream":`) {
+						withStream++
+					} else if strings.Contains(row, `"_stream_id":`) {
+						byID++
 					}
 				}
 			}
 		}
 	}
-	t.Logf("VictoriaLogs answered %d projected rows and %d rows with their line kept", projected, kept)
+	t.Logf("VictoriaLogs answered %d projected rows and %d rows with their line kept; %d by _stream_id, %d with their _stream",
+		projected, kept, byID, withStream)
 	if projected == 0 || kept == 0 {
 		t.Fatalf("%d projected rows and %d kept lines: the projection was not read", projected, kept)
+	}
+	if byID == 0 || withStream != 0 {
+		t.Fatalf("%d rows by _stream_id and %d with their _stream: the stream listing was not read", byID, withStream)
 	}
 }

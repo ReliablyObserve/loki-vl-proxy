@@ -1,8 +1,11 @@
 package proxy
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"net/http"
 	"net/url"
 	"regexp"
 	"slices"
@@ -92,6 +95,17 @@ func listedProjectKeys(plan *templatePipelinePlan) []string {
 // (the list writes the label with _extracted, the sample reads the stored one), a value Loki's conversion might reject
 // (the error's series), and VictoriaLogs' missing-message value (the line is rebuilt from the fields).
 func listedKeepLine(keys []string, output, defaultMsg string) logsql.FilterExpr {
+	parts := listedKeepParts(keys, output, defaultMsg)
+	expr := parts[0]
+	for _, part := range parts[1:] {
+		expr = logsql.OrExpr{Left: expr, Right: part, Lower: true}
+	}
+	return expr
+}
+
+// listedKeepParts are the clauses listedKeepLine joins, each a reason to keep the line on its own
+// (TestListedKeepFilterEachClauseMatters holds each to a row only it keeps).
+func listedKeepParts(keys []string, output, defaultMsg string) []logsql.FilterExpr {
 	parts := []logsql.FilterExpr{
 		logsql.FieldFilter{Field: "_msg", Op: logsql.FieldOpRegexp, Value: listedSafeLine, Negate: true, Backquoted: true},
 		listedDupFilter(keys),
@@ -105,17 +119,17 @@ func listedKeepLine(keys []string, output, defaultMsg string) logsql.FilterExpr 
 		parts = append(parts, logsql.Group{Expr: logsql.AndExpr{Left: logsql.FieldFilter{Field: v, Op: logsql.FieldOpAny},
 			Right: logsql.FieldFilter{Field: v, Op: logsql.FieldOpRegexp, Value: listedPlainNumber, Negate: true, Backquoted: true}}})
 	}
+	// A missing-message value that is not a safe line is kept by the first clause; VictoriaLogs' own one never is.
 	for _, msg := range []string{vlDefaultMsgValue, defaultMsg} {
-		if msg != "" {
+		if msg != "" && listedSafeLineRE.MatchString(msg) {
 			parts = append(parts, logsql.FieldFilter{Field: "_msg", Op: logsql.FieldOpExact, Value: msg})
 		}
 	}
-	expr := parts[0]
-	for _, part := range parts[1:] {
-		expr = logsql.OrExpr{Left: expr, Right: part, Lower: true}
-	}
-	return expr
+	return parts
 }
+
+// listedSafeLineRE is listedSafeLine compiled: it has no dot, so RE2 and VictoriaLogs read it alike.
+var listedSafeLineRE = regexp.MustCompile(listedSafeLine)
 
 // listedPlainNumber is a value both conversions read alike without a doubt: an optional minus, digits, an optional
 // fraction.
@@ -161,13 +175,19 @@ func listedDupFilter(keys []string) logsql.FilterExpr {
 }
 
 // listedProjectionPipes are the pipes that follow the translated prefix: unpack the keys, keep the lines
-// listedKeepLine names, drop the line and the stream fields streamOnly lists.
-func listedProjectionPipes(keys []string, output, defaultMsg string, streamOnly []string) string {
+// listedKeepLine names, drop the line, the stream fields streamOnly lists and the row's _stream (byStreamID) or
+// _stream_id.
+func listedProjectionPipes(keys []string, output, defaultMsg string, streamOnly []string, byStreamID bool) string {
 	quoted := make([]string, len(keys))
 	for i, k := range keys {
 		quoted[i] = logsql.QuoteValue(k)
 	}
+	// A read whose streams are listed (listedProjectionStreams) keeps the short _stream_id of each row in place of
+	// its _stream, which listedProjectionRows gives back from the listing.
 	drop := []string{"_msg", "_stream_id"}
+	if byStreamID {
+		drop[1] = "_stream"
+	}
 	for _, name := range streamOnly {
 		drop = append(drop, logsql.QuoteValue(name))
 	}
@@ -188,14 +208,7 @@ func listedProjectionPipes(keys []string, output, defaultMsg string, streamOnly 
 // them. A field some row stores as structured metadata stays. The two listings are read at once; a failed one drops
 // no field.
 func (p *Proxy) listedStreamOnlyFields(ctx context.Context, query string, from, to time.Time) []string {
-	head := query
-	if at := translator.FirstTopLevelPipe(query); at >= 0 {
-		head = query[:at]
-	}
-	params := url.Values{}
-	params.Set("query", strings.TrimSpace(head))
-	params.Set("start", from.UTC().Format(time.RFC3339Nano))
-	params.Set("end", to.Add(time.Nanosecond).UTC().Format(time.RFC3339Nano))
+	params := listedHeadParams(query, from, to)
 	// Like the bucket merge's listings of its selector (rootStoredFields) they read block headers only, so they take
 	// no metadata-scan slot.
 	ctx = context.WithValue(ctx, rootFieldListingKey{}, true)
@@ -228,6 +241,79 @@ func (p *Proxy) listedStreamOnlyFields(ctx context.Context, query string, from, 
 	}
 	slices.Sort(out)
 	return out
+}
+
+// listedHeadParams are the parameters of a read of the selector and line filters of query (its text before the
+// first pipe) over [from, to].
+func listedHeadParams(query string, from, to time.Time) url.Values {
+	head := query
+	if at := translator.FirstTopLevelPipe(query); at >= 0 {
+		head = query[:at]
+	}
+	params := url.Values{}
+	params.Set("query", strings.TrimSpace(head))
+	params.Set("start", from.UTC().Format(time.RFC3339Nano))
+	params.Set("end", to.Add(time.Nanosecond).UTC().Format(time.RFC3339Nano))
+	return params
+}
+
+// listedProjectionStreamsMax bounds the streams a projected read lists; a window of more keeps each row's _stream.
+// The listing asks for one stream more, which stays within a read of log-query size (heavyQueryRowThreshold), so it
+// waits for no heavy-query slot next to the projected read.
+const listedProjectionStreamsMax = heavyQueryRowThreshold - 1
+
+// listedProjectionStreamsMaxBytes bounds the body of the stream listing: listedProjectionStreamsMax streams of 1 KiB.
+const listedProjectionStreamsMaxBytes = listedProjectionStreamsMax << 10
+
+// listedProjectionInputs reads what a projected read of query over [from, to] needs: the stream-only fields
+// (listedStreamOnlyFields) and the window's streams by _stream_id (listedProjectionStreams), side by side.
+func (p *Proxy) listedProjectionInputs(ctx context.Context, query string, from, to time.Time) ([]string, map[string]string) {
+	done := make(chan map[string]string, 1)
+	go func() { done <- p.listedProjectionStreams(ctx, query, from, to) }()
+	streamOnly := p.listedStreamOnlyFields(ctx, query, from, to)
+	return streamOnly, <-done
+}
+
+// listedProjectionStreams lists the streams of the rows the selector and line filters of query select in [from, to]:
+// each _stream_id with its _stream. A stream's _stream_id names one stream of one tenant, so a projected row that
+// keeps only its _stream_id has the _stream listed here. Nil (no listing, more than listedProjectionStreamsMax
+// streams, a failed or unreadable read) keeps each row's _stream.
+func (p *Proxy) listedProjectionStreams(ctx context.Context, query string, from, to time.Time) map[string]string {
+	params := listedHeadParams(query, from, to)
+	params.Set("query", params.Get("query")+" "+logsql.PipeUniq{By: []string{"_stream_id", "_stream"}}.String()+" "+
+		logsql.PipeLimit{N: listedProjectionStreamsMax + 1}.String())
+	resp, err := p.vlPost(ctx, "/select/logsql/query", params)
+	if err != nil {
+		return nil
+	}
+	defer resp.Body.Close()
+	body, err := readBodyLimited(resp.Body, listedProjectionStreamsMaxBytes)
+	if err != nil || resp.StatusCode != http.StatusOK {
+		return nil
+	}
+	streams := make(map[string]string)
+	for len(body) > 0 {
+		var line []byte
+		line, body, _ = bytes.Cut(body, []byte{'\n'})
+		if len(bytes.TrimSpace(line)) == 0 {
+			continue
+		}
+		var row struct {
+			ID     string `json:"_stream_id"`
+			Stream string `json:"_stream"`
+		}
+		if json.Unmarshal(line, &row) != nil || row.ID == "" || row.Stream == "" {
+			return nil
+		}
+		if old, seen := streams[row.ID]; seen && old != row.Stream {
+			return nil
+		}
+		streams[row.ID] = row.Stream
+	}
+	if len(streams) > listedProjectionStreamsMax {
+		return nil
+	}
+	return streams
 }
 
 // listedProjectedBase reports a projected row whose series the line-free sample cannot answer: base stores the
@@ -268,7 +354,10 @@ const listedProjectionMemoMax = 1 << 16
 type listedProjectionRows struct {
 	keys      []string
 	converter string
-	seen      map[string]listedMemoEntry
+	// streams gives a projected row that keeps its _stream_id its _stream (listedProjectionStreams); nil for a
+	// read whose rows keep _stream.
+	streams map[string]string
+	seen    map[string]listedMemoEntry
 	// projected and raw are the row lookup last read: a row without its line, and the value of its listed keys.
 	projected bool
 	raw       string
@@ -285,12 +374,22 @@ type listedMemoEntry struct {
 	skip bool
 }
 
-func newListedProjectionRows(keys []string, converter string) *listedProjectionRows {
-	return &listedProjectionRows{keys: keys, converter: converter, seen: map[string]listedMemoEntry{}}
+func newListedProjectionRows(keys []string, converter string, streams map[string]string) *listedProjectionRows {
+	return &listedProjectionRows{keys: keys, converter: converter, streams: streams, seen: map[string]listedMemoEntry{}}
 }
 
 func (m *listedProjectionRows) lookup(row map[string]string) (string, map[string]string, float64, bool, bool, error) {
 	m.projected, m.raw, m.pending = false, "", ""
+	if m.streams != nil {
+		if _, whole := row["_stream"]; !whole {
+			stream, listed := m.streams[row["_stream_id"]]
+			if !listed {
+				return "", nil, 0, false, false, errListedProjection // a stream the listing did not see
+			}
+			row["_stream"] = stream
+		}
+		delete(row, "_stream_id")
+	}
 	line, kept := row[listedLineField]
 	delete(row, listedLineField)
 	for _, k := range m.keys {
