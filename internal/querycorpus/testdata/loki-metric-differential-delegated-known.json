@@ -1610,13 +1610,6 @@
     "delegation": "VectorAgg route pipeline",
     "q": "count without (pod) (rate({app=\"uw\"} | logfmt [90s]))"
   },
-  "q-c735a7016710": {
-    "classes": {
-      "answers status 200 where Loki answers 400": "Loki fails the query on a pipeline error series; the proxy answers 200 (semantics/unwrap-extraction-list-alias-and-unnamed-label)"
-    },
-    "delegation": "RangeAgg route unwrap pipeline",
-    "q": "avg_over_time({service_name=\"payment-service\"} | logfmt a=\"amount\" | unwrap a [5m])"
-  },
   "q-cac5b7a27e15": {
     "classes": {
       "adds a series Loki does not have": "a series Loki does not return is added",

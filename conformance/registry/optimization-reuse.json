@@ -441,15 +441,9 @@
     ],
     "reviews": [
       {
-        "family": "logfmt alias (a=\"key\")",
-        "status": "candidate",
-        "reason": "Served from raw rows that carry no conversion gate; the replay would need the gate first.",
-        "case": "semantics/unwrap-extraction-list-alias-and-unnamed-label"
-      },
-      {
-        "family": "list that does not name the unwrapped label",
-        "status": "candidate",
-        "reason": "Loki drops the label and has no sample; the plan must read the label only from the list.",
+        "family": "single logfmt alias or omitted unwrap label",
+        "status": "excluded",
+        "reason": "The bounded row evaluator runs the parser and conversion together, so no second error replay is needed.",
         "case": "semantics/unwrap-extraction-list-alias-and-unnamed-label"
       },
       {

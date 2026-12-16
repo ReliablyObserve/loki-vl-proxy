@@ -360,7 +360,7 @@
       "VectorAgg stddev parsed label operand": 2,
       "VectorAgg without empty": 2
     },
-    "delegated_differ_rows": 266,
+    "delegated_differ_rows": 265,
     "profiles": {
       "v1.49 loki profile": {
         "instant": {
@@ -374,7 +374,7 @@
           },
           "plan_matches_loki": 1069,
           "plan_matches_loki_empty": 455,
-          "translator_matches_loki": 2495,
+          "translator_matches_loki": 2496,
           "float_tolerance": 1,
           "plan_differs_by_class": {
             "adds a series Loki does not have": 3,
@@ -382,7 +382,7 @@
           },
           "translator_differs_by_class": {
             "adds a series Loki does not have": 8,
-            "answers status 200 where Loki answers 400": 39,
+            "answers status 200 where Loki answers 400": 38,
             "answers status 400 where Loki answers 200": 2,
             "misses a series Loki has": 25,
             "series: adds a label": 3,
@@ -405,7 +405,7 @@
           },
           "plan_matches_loki": 1014,
           "plan_matches_loki_empty": 300,
-          "translator_matches_loki": 2372,
+          "translator_matches_loki": 2373,
           "float_tolerance": 0,
           "plan_differs_by_class": {
             "adds a point Loki does not have": 10,
@@ -418,7 +418,7 @@
           "translator_differs_by_class": {
             "adds a point Loki does not have": 52,
             "adds a series Loki does not have": 34,
-            "answers status 200 where Loki answers 400": 51,
+            "answers status 200 where Loki answers 400": 50,
             "answers status 400 where Loki answers 200": 1,
             "misses a point Loki has": 23,
             "misses a series Loki has": 48,
@@ -444,7 +444,7 @@
           },
           "plan_matches_loki": 1053,
           "plan_matches_loki_empty": 321,
-          "translator_matches_loki": 2384,
+          "translator_matches_loki": 2385,
           "float_tolerance": 3,
           "plan_differs_by_class": {
             "adds a point Loki does not have": 8,
@@ -453,7 +453,7 @@
           "translator_differs_by_class": {
             "adds a point Loki does not have": 52,
             "adds a series Loki does not have": 22,
-            "answers status 200 where Loki answers 400": 51,
+            "answers status 200 where Loki answers 400": 50,
             "answers status 400 where Loki answers 200": 1,
             "misses a point Loki has": 16,
             "misses a series Loki has": 46,
@@ -479,7 +479,7 @@
           },
           "plan_matches_loki": 1038,
           "plan_matches_loki_empty": 312,
-          "translator_matches_loki": 2400,
+          "translator_matches_loki": 2401,
           "float_tolerance": 0,
           "plan_differs_by_class": {
             "adds a point Loki does not have": 7,
@@ -491,7 +491,7 @@
           "translator_differs_by_class": {
             "adds a point Loki does not have": 44,
             "adds a series Loki does not have": 26,
-            "answers status 200 where Loki answers 400": 56,
+            "answers status 200 where Loki answers 400": 55,
             "answers status 400 where Loki answers 200": 1,
             "misses a point Loki has": 3,
             "misses a series Loki has": 46,
@@ -519,7 +519,7 @@
           },
           "plan_matches_loki": 1069,
           "plan_matches_loki_empty": 455,
-          "translator_matches_loki": 2495,
+          "translator_matches_loki": 2496,
           "float_tolerance": 1,
           "plan_differs_by_class": {
             "adds a series Loki does not have": 3,
@@ -527,7 +527,7 @@
           },
           "translator_differs_by_class": {
             "adds a series Loki does not have": 8,
-            "answers status 200 where Loki answers 400": 39,
+            "answers status 200 where Loki answers 400": 38,
             "answers status 400 where Loki answers 200": 2,
             "misses a series Loki has": 25,
             "series: adds a label": 3,
@@ -550,7 +550,7 @@
           },
           "plan_matches_loki": 1014,
           "plan_matches_loki_empty": 300,
-          "translator_matches_loki": 2372,
+          "translator_matches_loki": 2373,
           "float_tolerance": 0,
           "plan_differs_by_class": {
             "adds a point Loki does not have": 10,
@@ -563,7 +563,7 @@
           "translator_differs_by_class": {
             "adds a point Loki does not have": 52,
             "adds a series Loki does not have": 34,
-            "answers status 200 where Loki answers 400": 51,
+            "answers status 200 where Loki answers 400": 50,
             "answers status 400 where Loki answers 200": 1,
             "misses a point Loki has": 23,
             "misses a series Loki has": 48,
@@ -589,7 +589,7 @@
           },
           "plan_matches_loki": 1053,
           "plan_matches_loki_empty": 321,
-          "translator_matches_loki": 2384,
+          "translator_matches_loki": 2385,
           "float_tolerance": 3,
           "plan_differs_by_class": {
             "adds a point Loki does not have": 8,
@@ -598,7 +598,7 @@
           "translator_differs_by_class": {
             "adds a point Loki does not have": 52,
             "adds a series Loki does not have": 22,
-            "answers status 200 where Loki answers 400": 51,
+            "answers status 200 where Loki answers 400": 50,
             "answers status 400 where Loki answers 200": 1,
             "misses a point Loki has": 16,
             "misses a series Loki has": 46,
@@ -624,7 +624,7 @@
           },
           "plan_matches_loki": 1038,
           "plan_matches_loki_empty": 312,
-          "translator_matches_loki": 2400,
+          "translator_matches_loki": 2401,
           "float_tolerance": 0,
           "plan_differs_by_class": {
             "adds a point Loki does not have": 7,
@@ -636,7 +636,7 @@
           "translator_differs_by_class": {
             "adds a point Loki does not have": 44,
             "adds a series Loki does not have": 26,
-            "answers status 200 where Loki answers 400": 56,
+            "answers status 200 where Loki answers 400": 55,
             "answers status 400 where Loki answers 200": 1,
             "misses a point Loki has": 3,
             "misses a series Loki has": 46,

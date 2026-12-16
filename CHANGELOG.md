@@ -15,8 +15,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `SampleExtractionErr` 400 when a line holds a value the unwrap cannot convert. It used to answer 200 without those
   samples. The error names the series Loki names for the shapes the Loki differential holds, including a listed key the line does not
   hold as an empty label (`route=""`); when a log holds several rejected values Loki's choice of the one it names is not
-  always the proxy's. An alias in a json list (`d="duration_ms"`) is covered; an alias in a logfmt list still answers 200 and
-  is tracked as an open difference. Reads of clean data send nothing new. The answers cached for these queries before the upgrade are not served after it
+  always the proxy's. A root range function over a single logfmt alias also reports rejected values,
+  and omitting the unwrapped key from that list no longer adds a series from the line.
+  The answers cached for these queries before the upgrade are not served after it
   (their response key carries a new fence).
 
 ### Changed

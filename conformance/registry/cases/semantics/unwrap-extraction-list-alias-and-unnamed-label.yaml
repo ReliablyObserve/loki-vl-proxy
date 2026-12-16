@@ -1,34 +1,25 @@
 id: semantics/unwrap-extraction-list-alias-and-unnamed-label
-title: an unwrap after a logfmt list that aliases or does not name its label answers 200 with series or a series Loki does not have (open)
+pending: true
+title: root unwrap after a single logfmt alias or an omitted label reads only the listed fields (fixed)
 proves:
   - loki_api_v1_query_range
   - loki_api_v1_query
 consumer: explore
 why: |
-  Two queries that read the unwrapped label from a logfmt extraction list
-  differently from Loki, found by the differential of
-  semantics/unwrap-extraction-list-conversion-error. Both are held as known runs
-  (two queries, eight request kinds each: instant, step = range, step < range and
-  step > range, lowering on and off) in the differential, which fails when a
-  listed run starts matching Loki.
-
-  1. An alias in a logfmt list: `avg_over_time({app="ub"} | logfmt d="amount" |
-  unwrap d [5m])` over lines whose amount is sometimes `abc`. Loki answers 400
-  `pipeline error: 'SampleExtractionErr' for series: ...`. The proxy answers 200
-  without those samples: VictoriaLogs' unpack_logfmt cannot name a key under
-  another label, so the alias is read from raw rows, which carry no unwrap
-  conversion check. A json alias and a logfmt list of plain keys answer Loki's
-  error. Over data without a rejected value the alias answers Loki's series.
-
-  2. A list that does not name the unwrapped label:
-  `max_over_time({app="ub"} | logfmt msg | unwrap duration_ms [5m])`. The list
-  drops every label but `msg` for Loki, so the unwrap finds no `duration_ms` and
-  Loki has no sample (an empty result). The proxy reads the label from the whole
-  line and answers a series Loki does not have (one per stream and `msg`).
-
-  Fix shape: the alias needs the conversion check on the raw-row read (the gate
-  that flags a row), the unnamed label needs the plan to read the label only
-  from the list; both are plan flow (lower) work.
+  For a root range function over a single unflagged logfmt extraction with
+  optional line filters, the parser can rename a key or leave the unwrapped
+  field out. Unpacking the entire line lost conversion errors on aliases and
+  introduced samples for unlisted labels. Reuse the bounded template row
+  evaluator in internal/proxy/template_pipeline.go for those reads in the
+  instant and range handlers in internal/proxy/proxy.go. Plain keys keep
+  their existing route. The source and output names both set the alias,
+  with the last pair on the line winning in either order. An omitted key
+  in the line cannot create a sample. Existing stream labels remain visible.
+  TestUnwrapErrorAfterExtractionListMatchesLoki checks the full error, both
+  key orders and the empty result across four grids, lowering on and off,
+  with VictoriaLogs 1.49 and 1.56. The extraction-list response fence also
+  covers both cases. This case does not cover grouped outer aggregations,
+  multiple fields, parser flags or offsets.
 request:
   method: GET
   path: /loki/api/v1/query
@@ -43,11 +34,14 @@ compare:
   expect: |
     The alias over an unconvertible value answers 400 with Loki's SampleExtractionErr text; a list that does not name the unwrapped label answers no series.
 gap:
-  status: open
+  status: fixed
+  fixed_by: "#2274"
+  visual: none
+  visual_reason: 'The exact 400 body and empty response are checked through recorded API requests.'
   impact: explore-visible
   effort: M
-  area: 'internal/proxy unwrap_conversion_error.go (the gate of a raw-row read); internal/queryplan/lower unwrap.go (the label an unwrap reads after a list)'
-  loki: 'the alias over a value the unwrap cannot convert answers 400 SampleExtractionErr; a list that does not name the unwrapped label has no sample'
-  proxy: 'the alias answers 200 without the rejected samples; the unnamed label answers a series per stream and listed label, from the whole line'
-  planned_test: 'TestUnwrapErrorAfterExtractionListMatchesLoki (internal/querycorpus, Loki engine oracle, VictoriaLogs v1.49.0 and v1.56.0; extractionListErrorKnown holds the sixteen runs)'
+  area: 'internal/proxy/template_pipeline.go listedLogfmtUnwrapPlan and serveTemplatePlan'
+  loki: '400 SampleExtractionErr for the rejected alias and no sample from an omitted line key'
+  proxy: 'Same status, error bytes and results with lowering on and off'
+  planned_test: 'TestUnwrapErrorAfterExtractionListMatchesLoki, TestPlanMatchesLokiOnMetricQueries (internal/querycorpus), TestListedLogfmtUnwrapPlan (internal/proxy)'
   clusters: []
