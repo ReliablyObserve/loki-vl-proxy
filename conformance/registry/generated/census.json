@@ -1679,6 +1679,7 @@
     "semantics/unwrap-extraction-list-conversion-error | query",
     "semantics/unwrap-extraction-list-route-open | compare:observed",
     "semantics/unwrap-extraction-list-route-open | gap:open",
+    "semantics/unwrap-extraction-list-route-open | perf",
     "semantics/unwrap-extraction-list-route-open | query",
     "semantics/unwrap-extraction-list-series-identity | compare:observed",
     "semantics/unwrap-extraction-list-series-identity | gap:open",
@@ -2781,6 +2782,10 @@
     "internal/proxy/line_format_funcs_route_test.go | semantics/line-format-template-functions",
     "internal/proxy/line_format_funcs_route_test.go | semantics/line-format-template-functions-on-victorialogs",
     "internal/proxy/line_format_funcs_test.go | semantics/line-format-template-functions",
+    "internal/proxy/listed_logfmt_unwrap_route_test.go | quality/query-range-settled-steps",
+    "internal/proxy/listed_logfmt_unwrap_route_test.go | semantics/unwrap-extraction-list-alias-and-unnamed-label",
+    "internal/proxy/listed_logfmt_unwrap_route_test.go | semantics/unwrap-extraction-list-conversion-error",
+    "internal/proxy/listed_logfmt_unwrap_route_test.go | semantics/unwrap-extraction-list-route-open",
     "internal/proxy/listed_window_chunks_merge_test.go | metric-identity/structured-metadata-splits-series",
     "internal/proxy/listed_window_chunks_test.go | metric-series-identity",
     "internal/proxy/listed_window_chunks_test.go | semantics/unwrap-per-series-identity-raw-rows",
@@ -3739,6 +3744,7 @@
     "internal/proxy/vector_agg_series_differential_test.go | window-bounds-and-step-alignment",
     "internal/proxy/vector_fold_reference_test.go | semantics/aggregation-over-binary-dropped",
     "internal/proxy/vl_calls_header_test.go | quality/edge-cache-oversized-reply",
+    "internal/proxy/vl_calls_header_test.go | quality/query-range-settled-steps",
     "internal/proxy/vl_refusal_oracle_test.go | vl-extra-filters-too-long",
     "internal/proxy/vl_refusal_oracle_test.go | vl-math-quoted-constant-clone-crash",
     "internal/proxy/vl_refusal_oracle_test.go | vl-pipe-before-release",
@@ -4948,12 +4954,12 @@
       "operator": 19
     },
     "claiming_tests": {
-      "go": 1189,
+      "go": 1190,
       "playwright": 3
     },
     "page_kinds": {
       "drilldown": 24,
-      "explore": 185,
+      "explore": 186,
       "label-browser": 1,
       "log-context": 1,
       "tail": 2
@@ -4968,7 +4974,7 @@
       "pipeline_error": 15,
       "ranked_values": 2
     },
-    "shape_covers_distinct": 163,
+    "shape_covers_distinct": 164,
     "shapes_path_only": 10,
     "unwired_items": 167,
     "wired_items": 645
@@ -5137,6 +5143,7 @@
     "explore-unwrap-bare-root-stddev",
     "explore-unwrap-conversion-error",
     "explore-unwrap-duration-seconds",
+    "explore-unwrap-extraction-list-alias-range",
     "explore-unwrap-first-last-per-line",
     "explore-unwrap-first-last-range-longer-than-step",
     "explore-unwrap-first-last-under-sum",
@@ -5828,6 +5835,8 @@
     "line-format-templates/LT4 logs, a selective filter after an upper line_format",
     "line-format-templates/LT5 bytes rate of a line_format of labels",
     "line-format-templates/LT6 instant ratio of a label_format count to its selector's count",
+    "listed-logfmt-unwrap-range/W10r logfmt alias, range",
+    "listed-logfmt-unwrap-range/W11r omitted logfmt key, range",
     "logfmt-filter-native-guards/LF1 count by detected_level, logfmt, presence filter",
     "logfmt-filter-native-guards/LF2 count by detected_level, logfmt, equality filter",
     "logfmt-filter-native-guards/LF3 count by detected_level, logfmt, regexp filter",

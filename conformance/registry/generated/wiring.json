@@ -1734,6 +1734,7 @@
     "quality/query-range-settled-steps": [
       "internal/proxy/detected_level_stream_series_test.go",
       "internal/proxy/first_last_window_cache_test.go",
+      "internal/proxy/listed_logfmt_unwrap_route_test.go",
       "internal/proxy/ordered_json_mixed_stats_test.go",
       "internal/proxy/ordered_json_steps_cache_test.go",
       "internal/proxy/quantile_histogram_test.go",
@@ -1742,6 +1743,7 @@
       "internal/proxy/query_range_steps_middleware_test.go",
       "internal/proxy/query_range_steps_test.go",
       "internal/proxy/unpack_split_test.go",
+      "internal/proxy/vl_calls_header_test.go",
       "test/e2e-compat/ordered_json_steps_cache_test.go",
       "test/e2e-compat/query_range_settled_steps_test.go",
       "test/e2e-fleet/peer_cache_proof_test.go",
@@ -3723,10 +3725,12 @@
       "test/e2e-compat/unwrap_duration_seconds_test.go"
     ],
     "semantics/unwrap-extraction-list-alias-and-unnamed-label": [
+      "internal/proxy/listed_logfmt_unwrap_route_test.go",
       "internal/proxy/unwrap_conversion_error_test.go",
       "internal/querycorpus/unwrap_extraction_list_error_loki_diff_test.go"
     ],
     "semantics/unwrap-extraction-list-conversion-error": [
+      "internal/proxy/listed_logfmt_unwrap_route_test.go",
       "internal/proxy/unwrap_conversion_error_test.go",
       "internal/proxy/unwrap_dynamic_identity_test.go",
       "internal/proxy/unwrap_fuzz_test.go",
@@ -3734,6 +3738,7 @@
       "internal/querycorpus/unwrap_extraction_list_error_loki_diff_test.go"
     ],
     "semantics/unwrap-extraction-list-route-open": [
+      "internal/proxy/listed_logfmt_unwrap_route_test.go",
       "internal/proxy/unwrap_conversion_error_test.go"
     ],
     "semantics/unwrap-extraction-list-series-identity": [
@@ -6015,6 +6020,12 @@
     "internal/proxy/line_format_funcs_test.go": [
       "semantics/line-format-template-functions"
     ],
+    "internal/proxy/listed_logfmt_unwrap_route_test.go": [
+      "quality/query-range-settled-steps",
+      "semantics/unwrap-extraction-list-alias-and-unnamed-label",
+      "semantics/unwrap-extraction-list-conversion-error",
+      "semantics/unwrap-extraction-list-route-open"
+    ],
     "internal/proxy/listed_window_chunks_merge_test.go": [
       "metric-identity/structured-metadata-splits-series"
     ],
@@ -7681,7 +7692,8 @@
       "semantics/aggregation-over-binary-dropped"
     ],
     "internal/proxy/vl_calls_header_test.go": [
-      "quality/edge-cache-oversized-reply"
+      "quality/edge-cache-oversized-reply",
+      "quality/query-range-settled-steps"
     ],
     "internal/proxy/vl_refusal_oracle_test.go": [
       "vl-extra-filters-too-long",
@@ -9794,7 +9806,7 @@
       "quality/query-range-settled-steps"
     ]
   },
-  "tests_with_markers": 1192,
+  "tests_with_markers": 1193,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
