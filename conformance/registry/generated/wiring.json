@@ -109,6 +109,7 @@
       "internal/queryplan/lower/route_bench_test.go",
       "internal/queryplan/lower/route_query_test.go",
       "internal/queryplan/lower/route_rank_test.go",
+      "internal/queryplan/lower/route_root_merge_test.go",
       "internal/queryplan/lower/route_test.go",
       "internal/queryplan/lower/series_agg_test.go",
       "internal/queryplan/lower/spelling_test.go",
@@ -8381,6 +8382,9 @@
       "architecture-syntax-package-layering",
       "semantics/label-replace-aggregation-over-transform"
     ],
+    "internal/queryplan/lower/route_root_merge_test.go": [
+      "architecture-syntax-package-layering"
+    ],
     "internal/queryplan/lower/route_test.go": [
       "architecture-syntax-package-layering"
     ],
@@ -9788,7 +9792,7 @@
       "quality/query-range-settled-steps"
     ]
   },
-  "tests_with_markers": 1191,
+  "tests_with_markers": 1192,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
