@@ -30,6 +30,12 @@ why: |
   min over min_over_time read the rows of each group (foldsRows), filtered or
   not. A range longer than the step keeps the stream's series, as without the
   filter (semantics/unwrap-per-series-identity-raw-rows).
+
+  Rollback mode (owner decision): the lowering-off answers of these queries are
+  the frozen string translator's and stay different from Loki's; this is the
+  rollback mode's known difference (semantics/unwrap-per-series-identity-raw-rows
+  states it, the -query-plan-lowering help documents it), removed with the
+  translator. Nothing here is fixed by that.
 request:
   method: GET
   path: /loki/api/v1/query_range

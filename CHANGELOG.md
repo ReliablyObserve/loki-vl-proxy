@@ -19,6 +19,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   is tracked as an open difference. Reads of clean data send nothing new. The answers cached for these queries before the upgrade are not served after it
   (their response key carries a new fence).
 
+### Changed
+
+- The documentation of `-query-plan-lowering=false`, the rollback to the string translator, says that its answers differ
+  from Loki's on the series of a range function over an unwrapped label after a line filter, an error filter, a keep or
+  a parser, and on `rate_counter` and `quantile` over such a read. The string translator is frozen and those
+  differences are removed with it. The flag help, the configuration reference, the Helm values comment and the
+  registry cases say so; no behaviour changes.
+
 ## [2.475.1] - 2026-12-15
 
 ### Changed
