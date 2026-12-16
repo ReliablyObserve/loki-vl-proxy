@@ -76,10 +76,14 @@ func newRestrictionBackend(t testing.TB, rows []pushdownRow) *restrictionBackend
 		}
 		query := r.Form.Get("query")
 		raw := r.URL.Path == "/select/logsql/query" && !strings.HasSuffix(query, " | limit 1") && !isLevelPresenceQuery(query)
-		if raw && b.refuse && strings.Contains(query, ` | filter ~"`) {
+		// Count the request before writing. A client hitting its decoded byte
+		// limit can return and reset the counters before gzip.Close finishes.
+		if raw {
 			b.mu.Lock()
 			b.rawReads++
 			b.mu.Unlock()
+		}
+		if raw && b.refuse && strings.Contains(query, ` | filter ~"`) {
 			http.Error(w, "the `query` arg length cannot exceed -search.maxQueryLen=64 bytes; the current query length is "+strconv.Itoa(len(query))+" bytes", http.StatusBadRequest)
 			return
 		}
@@ -90,7 +94,6 @@ func newRestrictionBackend(t testing.TB, rows []pushdownRow) *restrictionBackend
 		if raw {
 			b.mu.Lock()
 			b.rawBytes += cw.bytes
-			b.rawReads++
 			b.mu.Unlock()
 		}
 	}))
