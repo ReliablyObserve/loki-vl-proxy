@@ -444,6 +444,13 @@ func flipLevelFields(e logsql.FilterExpr) int {
 		return flipLevelFields(f.Expr)
 	case logsql.NotExpr:
 		return flipLevelFields(f.Expr)
+	case logsql.AllOf:
+		// Regexp rewrites can join field tests with whitespace instead of AND.
+		var fields int
+		for _, child := range f {
+			fields |= flipLevelFields(child)
+		}
+		return fields
 	case logsql.AndExpr:
 		return flipLevelFields(f.Left) | flipLevelFields(f.Right)
 	case logsql.OrExpr:
@@ -466,6 +473,8 @@ func TestLogFlipGateLongerLevelField(t *testing.T) {
 	for _, other := range []string{
 		` | filter detected_level:="x"`,
 		` | filter (Adetected_level:="x" or detected_level:="y")`,
+		` | filter Adetected_level:="x" A:="" detected_level:="y"`,
+		` | filter (Adetected_level:="x" OR A:="" detected_level:="y")`,
 		` | filter A:="Adetected_level"`,
 		` | filter A:=" | unpack_logfmt | filter Adetected_level:="`,
 	} {

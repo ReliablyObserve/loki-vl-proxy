@@ -1609,6 +1609,17 @@
    ]
   },
   {
+   "id": "explore-unwrap-extraction-list-alias-range",
+   "kind": "explore",
+   "query": "avg_over_time({service_name=\"payment-service\", level=\"warn\"} |= \"provider=stripe\" |= \"attempt=5\" | logfmt l=\"latency_ms\" | unwrap l [5m])",
+   "covers": [
+    "semantics/unwrap-extraction-list-route-open",
+    "semantics/unwrap-extraction-list-alias-and-unnamed-label",
+    "quality/query-range-settled-steps",
+    "loki_api_v1_query_range"
+   ]
+  },
+  {
    "id": "explore-unwrap-rate-sum",
    "kind": "explore",
    "query": "sum(rate({service_name=\"payment-service\"} | logfmt | unwrap amount [5m]))",

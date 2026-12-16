@@ -712,7 +712,8 @@ def like_for_like(profile, align_state):
     return profile_check(profile) != "aligned" or align_state == "on"
 
 
-def start_proxies(specs, out, st, service, proxies, profile="aligned", supported=None, calls_header=None, sm_series=None):
+def start_proxies(specs, out, st, service, proxies, profile="aligned", supported=None, calls_header=None, sm_series=None,
+                  query_plan_lowering=None):
     """Start (name, binary, tree, port) builds with their tree's stack flags for `profile`; appends to `proxies` first.
 
     supported maps a build's name to whether its binary knows -align-queries-with-step (probe_align_support);
@@ -720,8 +721,7 @@ def start_proxies(specs, out, st, service, proxies, profile="aligned", supported
     calls_header maps a build's name to whether to start it with -debug-vl-calls-header (the caller asks
     probe_calls_header_support first: an unknown flag makes the process exit), so each of its answers carries the
     request's own VictoriaLogs call count; a build not listed, or all of them when it is not given, runs without
-    it and is counted by the process-wide metrics. Only the daily run reads the count, so it alone opts in; each
-    Proxy records what it got. sm_series maps a build's name to whether it runs with
+    it and is counted by the process-wide metrics. The PR and daily runs opt in. Each Proxy records what it got. sm_series maps a build's name to whether it runs with
     -structured-metadata-series-identity (SM_SERIES_FLAG, both profiles); when not given, no build does unless
     LVP_AB_SM_SERIES=1 opts in, and then every build that knows it does (probe_sm_series_support). Each Proxy records
     whether it did.
@@ -736,6 +736,9 @@ def start_proxies(specs, out, st, service, proxies, profile="aligned", supported
         os.makedirs(work, exist_ok=True)
         cmd, env = proxy_command(tree, service, port, st.vl, work)
         cmd, state = align_args(cmd, profile, supported[name], source_align_default(tree))
+        if query_plan_lowering is not None:
+            flag = "-query-plan-lowering"
+            cmd = [a for a in cmd if a.partition("=")[0] != flag] + [f"{flag}={str(query_plan_lowering).lower()}"]
         if calls_header.get(name):
             cmd = [a for a in cmd if a.partition("=")[0] != CALLS_HEADER_FLAG] + [CALLS_HEADER_ENABLED]
         if sm_series.get(name):
