@@ -72,7 +72,7 @@ compare:
     400 with Loki's SampleExtractionErr pipeline error text.
 gap:
   status: fixed
-  fixed_by: "84db67749"
+  fixed_by: "#2274"
   visual: none
   visual_reason: 'an API status and error body difference on generator data with an unconvertible value; proven by the recorded differential'
   impact: explore-visible
