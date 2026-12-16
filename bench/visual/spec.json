@@ -1617,6 +1617,9 @@
     "semantics/unwrap-extraction-list-alias-and-unnamed-label",
     "quality/query-range-settled-steps",
     "loki_api_v1_query_range"
+   ],
+   "fixes": [
+    "semantics/unwrap-extraction-list-route-open"
    ]
   },
   {
