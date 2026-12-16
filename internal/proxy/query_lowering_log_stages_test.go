@@ -352,8 +352,7 @@ func logFlipGateHolds(on, off *Proxy, q string) string {
 	// Loki does (semantics/translator-reads-detected-level-in-a-longer-name). The translator's text differs from the
 	// plan's by that unpack and by the filter pipes the plan folds into the stream filter or writes as a pipe of its
 	// own, so the two are compared without the unpack and with every filter pipe folded.
-	if name := translatorUnpackedLevelName(want); name != "" && name != "detected_level" &&
-		foldLevelFilterPipes(got) == foldLevelFilterPipes(want) {
+	if got != want && sameLongerLevelFilter(got, want) && levelBeforeParser(q) {
 		want = got
 	}
 	if (got != want && got != lower.QuoteKeywordFieldText(want) && !respelled) || (gotErr == nil) != (wantErr == nil) {
@@ -362,24 +361,127 @@ func logFlipGateHolds(on, off *Proxy, q string) string {
 	return ""
 }
 
-// foldLevelFilterPipes is a LogsQL text without its unpack_logfmt pipes and with each filter pipe written as a space.
-func foldLevelFilterPipes(text string) string {
-	return strings.ReplaceAll(strings.ReplaceAll(text, " | unpack_logfmt", ""), " | filter ", " ")
+// A parser the user requested must never be treated as an extra unpack.
+func levelBeforeParser(q string) bool {
+	plan := resolvedPlan(q)
+	if plan == nil {
+		return false
+	}
+	sel, ok := plan.Root.(*queryplan.LogSelect)
+	if !ok {
+		return false
+	}
+	for _, stage := range sel.Stages {
+		switch s := stage.(type) {
+		case *queryplan.Parse:
+			return false
+		case *queryplan.LabelFilter:
+			if s.Expr != nil && strings.Contains(s.Expr.String(), "detected_level") {
+				return true
+			}
+		}
+	}
+	return false
 }
 
-// translatorUnpackedLevelName is the label the string translator's text filters right after the unpack_logfmt it adds
-// before a label filter that names detected_level, or "" when the text has no such unpack.
-func translatorUnpackedLevelName(text string) string {
-	const lead = " | unpack_logfmt | filter "
-	i := strings.Index(text, lead)
-	if i < 0 {
-		return ""
+// sameLongerLevelFilter allows only the extra unpack before the longer name.
+// Keep explicit parsers and quoted values intact on both sides.
+func sameLongerLevelFilter(got, want string) bool {
+	if !strings.Contains(want, " | unpack_logfmt | filter ") {
+		return false
 	}
-	rest := text[i+len(lead):]
-	if j := strings.Index(rest, ":"); j > 0 && strings.Contains(rest[:j], "detected_level") {
-		return rest[:j]
+	pipes := splitLogsQLPipes(want)
+	for i, pipe := range pipes {
+		if pipe != "unpack_logfmt" {
+			continue
+		}
+		if i+1 == len(pipes) || !strings.HasPrefix(pipes[i+1], "filter ") {
+			return false
+		}
+		filter, err := logsql.ParseFilter(strings.TrimPrefix(pipes[i+1], "filter "))
+		if err != nil || flipLevelFields(filter) != longerLevel {
+			return false
+		}
+		pipes = append(pipes[:i], pipes[i+1:]...)
+		return foldLevelFilterPipes(splitLogsQLPipes(got)) == foldLevelFilterPipes(pipes)
 	}
-	return ""
+	return false
+}
+
+func foldLevelFilterPipes(pipes []string) string {
+	var b strings.Builder
+	b.WriteString(pipes[0])
+	for _, pipe := range pipes[1:] {
+		if filter, ok := strings.CutPrefix(pipe, "filter "); ok {
+			b.WriteByte(' ')
+			b.WriteString(filter)
+		} else {
+			b.WriteString(" | ")
+			b.WriteString(pipe)
+		}
+	}
+	return b.String()
+}
+
+// Both flags together disqualify a filter that also uses the actual level.
+const (
+	longerLevel = 1 << iota
+	actualLevel
+)
+
+func flipLevelFields(e logsql.FilterExpr) int {
+	switch f := e.(type) {
+	case logsql.FieldFilter:
+		if f.Field == "detected_level" {
+			return actualLevel
+		}
+		if strings.Contains(f.Field, "detected_level") {
+			return longerLevel
+		}
+	case logsql.Group:
+		return flipLevelFields(f.Expr)
+	case logsql.Exclude:
+		return flipLevelFields(f.Expr)
+	case logsql.NotExpr:
+		return flipLevelFields(f.Expr)
+	case logsql.AndExpr:
+		return flipLevelFields(f.Left) | flipLevelFields(f.Right)
+	case logsql.OrExpr:
+		return flipLevelFields(f.Left) | flipLevelFields(f.Right)
+	}
+	return 0
+}
+
+// conformance: semantics/translator-reads-detected-level-in-a-longer-name
+func TestLogFlipGateLongerLevelField(t *testing.T) {
+	if levelBeforeParser(`{A="0"} | logfmt | Adetected_level=""`) {
+		t.Fatal("explicit parser counted as a translator insertion")
+	}
+	const prefix = `A:="0" | fields _time, _msg, _stream, A00000`
+	const unpack = " | unpack_logfmt"
+	const filter = ` | filter (A:="" and -Adetected_level:="0000000000")`
+	if !sameLongerLevelFilter(prefix+filter, prefix+unpack+filter) {
+		t.Fatal("missed a negated second field")
+	}
+	for _, other := range []string{
+		` | filter detected_level:="x"`,
+		` | filter (Adetected_level:="x" or detected_level:="y")`,
+		` | filter A:="Adetected_level"`,
+		` | filter A:=" | unpack_logfmt | filter Adetected_level:="`,
+	} {
+		if sameLongerLevelFilter(prefix+other, prefix+unpack+other) {
+			t.Errorf("ignored unpack before %q", other)
+		}
+	}
+	for _, got := range []string{
+		prefix + strings.Replace(filter, "0000000000", "1", 1),
+		prefix + strings.Replace(filter, "-Adetected", "Adetected", 1),
+		prefix + filter + unpack,
+	} {
+		if sameLongerLevelFilter(got, prefix+unpack+filter) {
+			t.Errorf("ignored different plan %q", got)
+		}
+	}
 }
 
 // The log flip gate's edge table: a regexp or pattern parser with each spelling of the blank before its expression,
