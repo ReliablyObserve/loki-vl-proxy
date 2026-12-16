@@ -1,0 +1,307 @@
+package proxy
+
+import (
+	"context"
+	"errors"
+	"net/url"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+
+	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translator"
+)
+
+// The listed logfmt projection: a listed read of one label it writes and unwraps (listedLogfmtUnwrapRoute,
+// plan.projectKeys) asks VictoriaLogs for the value of the listed keys instead of every line. VictoriaLogs unpacks the
+// keys (unpack_logfmt fields (...) result_prefix), keeps the line of each row whose value its parser might read
+// otherwise than Loki's (listedKeepLine), and drops the line and the stream fields the row's _stream already carries.
+// Every stored field that is not a stream field (the entry's structured metadata) stays, so each row's series is the
+// one the whole row gives. TestListedProjectionMatchesTheWholeRows holds it to the full read, and the recorded rows of
+// TestListedProjectionHazardsMatchLoki (internal/querycorpus) to Loki over real VictoriaLogs.
+const (
+	// listedLineField holds the line of a row the projection keeps it for.
+	listedLineField = "__lvp_line"
+	// listedValuePrefix names the unpacked value of a listed key.
+	listedValuePrefix = "__lvp_u_"
+	// listedNoLine stands for the line of a row the projection drops it from: the row's stored level decides its
+	// detected_level (listedKeepLine keeps the line of a row with none), and no sample reads it.
+	listedNoLine = "-"
+)
+
+// errListedProjection reports a projected row the line-free sample cannot answer (a stored label or a value the keep
+// filter did not foresee); the evaluator reads the window again with every line.
+var errListedProjection = errors.New("listed logfmt projection needs the line")
+
+// listedSafeByte is a byte both logfmt readers take the same way in an unquoted key or value: printable ASCII other
+// than '=', a quote of either reader ('"', '\”, '`') and '\'. listedSafeQuoted is a byte of a quoted value both take
+// as itself: printable ASCII and space other than '"' and '\'.
+const (
+	listedSafeByte   = `[\x21\x23-\x26\x28-\x3c\x3e-\x5b\x5d-\x5f\x61-\x7e]`
+	listedSafeQuoted = `[\x20\x21\x23-\x5b\x5d-\x7e]`
+)
+
+// listedSafeLine is a line VictoriaLogs' unpack_logfmt and Loki's logfmt reader split into the same pairs: key=value
+// pairs one space apart, each key of safe bytes, each value empty, of safe bytes, or quoted without escapes.
+// VictoriaLogs also unquotes values opened by ' and `, ends a pair at a space only (Loki at any blank) and stops at a
+// quoted value followed by anything but a space; Loki errors on '=' or '"' inside an unquoted value. None of these
+// appear in a safe line.
+var listedSafeLine = `^` + listedSafePair + `( ` + listedSafePair + `)*$`
+
+const listedSafePair = listedSafeByte + `+=(` + listedSafeByte + `*|\x22` + listedSafeQuoted + `*\x22)`
+
+// listedSafeKey is a listed key the projection names in VictoriaLogs' pipes.
+var listedSafeKey = regexp.MustCompile(`^` + listedSafeByte + `+$`)
+
+// listedProjectKeys are the distinct line keys plan's list reads (the source key and, for an alias, the alias itself:
+// both write the label, the last pair wins), nil when one is not a safe key.
+func listedProjectKeys(plan *templatePipelinePlan) []string {
+	stage, ok := plan.stages[0].(*logqlpkg.ParserStage)
+	if !ok {
+		return nil
+	}
+	var keys []string
+	for _, f := range stage.Fields {
+		if !listedSafeKey.MatchString(f.Expression) || f.Expression == listedLineField ||
+			strings.HasPrefix(f.Expression, "_") {
+			return nil
+		}
+		if !slices.Contains(keys, f.Expression) {
+			keys = append(keys, f.Expression)
+		}
+	}
+	return keys
+}
+
+// listedKeepLine is the filter of the rows whose line the evaluator reads: a line that is not safe, a line holding a
+// listed key twice (which pair is last decides the label; VictoriaLogs answers the keys apart), the line of a row with
+// no stored level or detected_level (Loki derives the level from it), a row storing the output label or an error label
+// (the list writes the label with _extracted, the sample reads the stored one), a value Loki's conversion might reject
+// (the error's series), and VictoriaLogs' missing-message value (the line is rebuilt from the fields).
+func listedKeepLine(keys []string, output, defaultMsg string) logsql.FilterExpr {
+	parts := []logsql.FilterExpr{
+		logsql.FieldFilter{Field: "_msg", Op: logsql.FieldOpRegexp, Value: listedSafeLine, Negate: true, Backquoted: true},
+		logsql.FieldFilter{Field: "_msg", Op: logsql.FieldOpRegexp, Value: listedDupLine(keys), Backquoted: true},
+		logsql.Group{Expr: logsql.AndExpr{Left: logsql.FieldFilter{Field: "level", Op: logsql.FieldOpEmpty},
+			Right: logsql.FieldFilter{Field: detectedLevelLabel, Op: logsql.FieldOpEmpty}}},
+		logsql.FieldFilter{Field: logsql.QuoteValue(output), Op: logsql.FieldOpAny},
+		logsql.FieldFilter{Field: errorLabel, Op: logsql.FieldOpAny},
+	}
+	for _, k := range keys {
+		v := logsql.QuoteValue(listedValuePrefix + k)
+		parts = append(parts, logsql.Group{Expr: logsql.AndExpr{Left: logsql.FieldFilter{Field: v, Op: logsql.FieldOpAny},
+			Right: logsql.FieldFilter{Field: v, Op: logsql.FieldOpRegexp, Value: listedPlainNumber, Negate: true, Backquoted: true}}})
+	}
+	for _, msg := range []string{vlDefaultMsgValue, defaultMsg} {
+		if msg != "" {
+			parts = append(parts, logsql.FieldFilter{Field: "_msg", Op: logsql.FieldOpExact, Value: msg})
+		}
+	}
+	expr := parts[0]
+	for _, part := range parts[1:] {
+		expr = logsql.OrExpr{Left: expr, Right: part, Lower: true}
+	}
+	return expr
+}
+
+// listedPlainNumber is a value both conversions read alike without a doubt: an optional minus, digits, an optional
+// fraction.
+const listedPlainNumber = `^-?[0-9]+(\.[0-9]+)?$`
+
+// listedDupLine matches a line in which a listed key starts two pairs (or bare keys), anywhere: VictoriaLogs' dot
+// reads a newline too, so it matches no fewer lines than RE2.
+func listedDupLine(keys []string) string {
+	quoted := make([]string, len(keys))
+	for i, k := range keys {
+		quoted[i] = regexp.QuoteMeta(k)
+	}
+	names := "(" + strings.Join(quoted, "|") + ")"
+	return `(^| )` + names + `(=|$| ).*( )` + names + `(=|$| )`
+}
+
+// listedProjectionPipes are the pipes that follow the translated prefix: unpack the keys, keep the lines
+// listedKeepLine names, drop the line and the stream fields streamOnly lists.
+func listedProjectionPipes(keys []string, output, defaultMsg string, streamOnly []string) string {
+	quoted := make([]string, len(keys))
+	for i, k := range keys {
+		quoted[i] = logsql.QuoteValue(k)
+	}
+	drop := []string{"_msg", "_stream_id"}
+	for _, name := range streamOnly {
+		drop = append(drop, logsql.QuoteValue(name))
+	}
+	var b strings.Builder
+	for _, pipe := range []logsql.Pipe{
+		logsql.PipeUnpackLogfmt{Fields: quoted, ResultPrefix: listedValuePrefix},
+		logsql.PipeFormat{If: listedKeepLine(keys, output, defaultMsg), Template: "<_msg>", ResultField: listedLineField},
+		logsql.PipeDelete{Labels: drop},
+	} {
+		b.WriteString(" ")
+		b.WriteString(pipe.String())
+	}
+	return b.String()
+}
+
+// listedStreamOnlyFields are the stored fields of the window's rows that are stream fields on every row holding them
+// (stream_field_names counts as many rows as field_names): the row's _stream carries them, so the projection drops
+// them. A field some row stores as structured metadata stays. The two listings are read at once; a failed one drops
+// no field.
+func (p *Proxy) listedStreamOnlyFields(ctx context.Context, query string, from, to time.Time) []string {
+	head := query
+	if at := translator.FirstTopLevelPipe(query); at >= 0 {
+		head = query[:at]
+	}
+	params := url.Values{}
+	params.Set("query", strings.TrimSpace(head))
+	params.Set("start", from.UTC().Format(time.RFC3339Nano))
+	params.Set("end", to.Add(time.Nanosecond).UTC().Format(time.RFC3339Nano))
+	// Like the bucket merge's listings of its selector (rootStoredFields) they read block headers only, so they take
+	// no metadata-scan slot.
+	ctx = context.WithValue(ctx, rootFieldListingKey{}, true)
+	type listing struct {
+		items []vlValueHits
+		err   error
+	}
+	streams := make(chan listing, 1)
+	go func() {
+		items, err := p.fetchVLListingOnce(ctx, "/select/logsql/stream_field_names", params)
+		streams <- listing{items, err}
+	}()
+	fields, err := p.fetchVLListingOnce(ctx, "/select/logsql/field_names", params)
+	s := <-streams
+	if err != nil || s.err != nil {
+		return nil
+	}
+	hits := make(map[string]int64, len(fields))
+	for _, f := range fields {
+		hits[f.Value] = f.Hits
+	}
+	var out []string
+	for _, f := range s.items {
+		if f.Value == "level" || f.Value == detectedLevelLabel || strings.HasPrefix(f.Value, "_") {
+			continue // the evaluator reads the level fields; VictoriaLogs' own fields are dropped by name
+		}
+		if n, ok := hits[f.Value]; ok && n == f.Hits {
+			out = append(out, f.Value)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// listedProjectedBase reports a projected row whose series the line-free sample cannot answer: base stores the
+// listed label (the list writes it with the _extracted suffix) or an error label.
+func listedProjectedBase(plan *templatePipelinePlan, base map[string]string) error {
+	if _, stored := base[plan.listedOutput]; stored {
+		return errListedProjection
+	}
+	if _, stored := base[errorLabel]; stored {
+		return errListedProjection
+	}
+	return nil
+}
+
+// listedProjectedValue is listedOutputSample's value of a projected row: raw is the value of the listed keys. A value
+// the conversion rejects reads the window again whole (the error's series).
+func listedProjectedValue(plan *templatePipelinePlan, raw string) (value float64, keep bool, err error) {
+	label := lokiLabelValue(raw)
+	if label == "" {
+		return 0, false, nil
+	}
+	value, convErr := convertUnwrap(label, plan.unwrap.Converter)
+	if convErr != nil {
+		return 0, false, errListedProjection
+	}
+	return value, true, nil
+}
+
+// listedProjectionMemoMax bounds the identities one read remembers; past it a row of a new identity is read whole.
+const listedProjectionMemoMax = 1 << 16
+
+// listedProjectionRows reads the rows of a projected read for the reader (orderedJSONRowMemo), before their labels
+// are built: it takes the projection's fields out of the row (so no label is made of them), gives a kept line back to
+// the row, and answers a projected row whose series it has seen by the row's identity: every field but the time and
+// the listed keys' values, which are all the labels of its series depend on (the stream, level, detected_level and
+// structured metadata; a projected row has no line). The first row of an identity goes on to the reader's rowSample,
+// which records its series (remember).
+type listedProjectionRows struct {
+	keys      []string
+	converter string
+	seen      map[string]listedMemoEntry
+	// projected and raw are the row lookup last read: a row without its line, and the value of its listed keys.
+	projected bool
+	raw       string
+	// pending is the identity of the projected row lookup last missed.
+	pending string
+	names   []string
+	id      []byte
+}
+
+type listedMemoEntry struct {
+	key    string
+	labels map[string]string
+	// skip is a series Loki drops (a label value holding a replacement character).
+	skip bool
+}
+
+func newListedProjectionRows(keys []string, converter string) *listedProjectionRows {
+	return &listedProjectionRows{keys: keys, converter: converter, seen: map[string]listedMemoEntry{}}
+}
+
+func (m *listedProjectionRows) lookup(row map[string]string) (string, map[string]string, float64, bool, bool, error) {
+	m.projected, m.raw, m.pending = false, "", ""
+	line, kept := row[listedLineField]
+	delete(row, listedLineField)
+	for _, k := range m.keys {
+		name := listedValuePrefix + k
+		if v := row[name]; v != "" && m.raw == "" {
+			m.raw = v // a line holding two listed keys keeps its line
+		}
+		delete(row, name)
+	}
+	if kept && line != "" {
+		row["_msg"] = line
+		return "", nil, 0, false, false, nil
+	}
+	if _, whole := row["_msg"]; whole {
+		return "", nil, 0, false, false, nil // a backend that answered the whole row
+	}
+	m.projected = true
+	m.names = m.names[:0]
+	for name := range row {
+		if name != "_time" {
+			m.names = append(m.names, name)
+		}
+	}
+	slices.Sort(m.names)
+	m.id = m.id[:0]
+	for _, name := range m.names {
+		m.id = append(append(append(append(m.id, name...), 0), row[name]...), 0)
+	}
+	row["_msg"] = listedNoLine
+	e, ok := m.seen[string(m.id)]
+	if !ok {
+		m.pending = string(m.id)
+		return "", nil, 0, false, false, nil
+	}
+	label := lokiLabelValue(m.raw)
+	if label == "" || e.skip {
+		return "", nil, 0, false, true, nil
+	}
+	value, err := convertUnwrap(label, m.converter)
+	if err != nil {
+		return "", nil, 0, false, false, errListedProjection
+	}
+	return e.key, e.labels, value, true, true, nil
+}
+
+// remember records the series of the projected row lookup last missed.
+func (m *listedProjectionRows) remember(labels map[string]string) {
+	if m.pending == "" || len(m.seen) >= listedProjectionMemoMax {
+		return
+	}
+	m.seen[m.pending] = listedMemoEntry{key: canonicalLabelsKey(labels), labels: labels, skip: labelsHoldReplacementChar(labels)}
+	m.pending = ""
+}
