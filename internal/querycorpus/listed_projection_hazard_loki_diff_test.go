@@ -65,6 +65,11 @@ var listedHazardQueries = []string{
 	`avg_over_time({app="api-gateway"} != "abc" != "hzerr" | logfmt a="amount" | unwrap a [20m])`,
 	`max_over_time({app="api-gateway"} != "abc" != "hzerr" | logfmt a="amount" | unwrap a [20m])`,
 	`avg_over_time({app="api-gateway"} |= "hzerr" | logfmt a="amount" | unwrap a [20m])`,
+	// A plain key the list extracts (semantics/unwrap-listed-plain-key-long-window): the same projection of one key.
+	`avg_over_time({app="api-gateway"} != "abc" != "hzerr" | logfmt amount | unwrap amount [5m])`,
+	`stddev_over_time({app="api-gateway"} != "abc" != "hzerr" | logfmt amount | unwrap amount [5m])`,
+	`last_over_time({app="api-gateway"} != "abc" != "hzerr" | logfmt amount | unwrap amount [20m])`,
+	`avg_over_time({app="api-gateway"} |= "hzerr" | logfmt amount | unwrap amount [20m])`,
 }
 
 // TestListedProjectionHazardsMatchLoki replays the recorded answers through the handlers: every request, with the

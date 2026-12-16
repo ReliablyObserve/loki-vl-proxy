@@ -68,6 +68,9 @@ func TestListedProjectKeys(t *testing.T) {
 		`avg_over_time({app="pay"} | logfmt level="amount" | unwrap level [5m])`:              nil,
 		`avg_over_time({app="pay"} | logfmt _a="amount" | unwrap _a [5m])`:                    nil,
 		`avg_over_time({app="pay"} | logfmt a_b="amount" | unwrap a_b [5m])`:                  {"amount", "a_b"},
+		`avg_over_time({app="pay"} | logfmt amount | unwrap amount [5m])`:                     {"amount"},
+		`stddev_over_time({app="pay"} | logfmt amount | unwrap amount [5m])`:                  {"amount"},
+		`avg_over_time({app="pay"} | logfmt amount | unwrap duration(amount) [5m])`:           nil,
 		`avg_over_time({app="pay"} | logfmt detected_level="x" | unwrap detected_level [5m])`: nil,
 	} {
 		plan := p.listedLogfmtUnwrapRoute(t.Context(), query)
@@ -217,6 +220,8 @@ func TestListedProjectionMatchesTheWholeRows(t *testing.T) {
 		{"alias", `max_over_time({app="pay"} | logfmt a="amount" | unwrap a [20m])`, []string{"amount", "a"}, false},
 		{"alias avg", `avg_over_time({app="pay"} | logfmt amt="amount" | unwrap amt [20m])`, []string{"amount", "amt"}, false},
 		{"stored output", `stddev_over_time({app="pay"} | logfmt a="amount" | unwrap a [20m])`, []string{"amount", "a"}, true},
+		{"plain key", `avg_over_time({app="pay"} | logfmt amount | unwrap amount [20m])`, []string{"amount"}, false},
+		{"plain key stored", `stddev_over_time({app="pay"} | logfmt amount | unwrap amount [20m])`, []string{"amount"}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			data := rows
