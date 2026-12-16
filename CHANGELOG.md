@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - With `-debug-vl-calls-header`, read responses report the query plan lowering setting and, when observed, the range step cache decision and evaluator route.
 
+### Fixed
+
+- The log translation fuzz check now recognizes longer label names containing `detected_level` inside implicit conjunctions in regexp filters. It still flags an extra unpack when the filter also reads `detected_level` itself.
+
 ## [2.477.0] - 2026-12-16
 
 ### Changed
