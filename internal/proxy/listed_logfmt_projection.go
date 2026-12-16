@@ -31,6 +31,17 @@ const (
 	listedNoLine = "-"
 )
 
+// listedProjectionMinSpan is the shortest read (its range windows included) that the projection serves: below it the
+// two field listings the projection waits for cost more than the narrower read saves, so the evaluator reads the
+// whole rows, as a moved window's new steps or an instant query over [5m] do. Measured on the A/B stack (W10r): a
+// 15-minute read answers in the same time either way and a 20-minute read is about a sixth faster projected.
+const listedProjectionMinSpan = 20 * time.Minute
+
+// listedProjectionServes reports whether the projection serves the read of [start, end] of plan's range function.
+func listedProjectionServes(plan *templatePipelinePlan, start, end time.Time) bool {
+	return plan.projectKeys != nil && end.Sub(start)+plan.window >= listedProjectionMinSpan
+}
+
 // errListedProjection reports a projected row the line-free sample cannot answer (a stored label or a value the keep
 // filter did not foresee); the evaluator reads the window again with every line.
 var errListedProjection = errors.New("listed logfmt projection needs the line")
@@ -278,7 +289,7 @@ func (m *listedProjectionRows) lookup(row map[string]string) (string, map[string
 	slices.Sort(m.names)
 	m.id = m.id[:0]
 	for _, name := range m.names {
-		m.id = append(append(append(append(m.id, name...), 0), row[name]...), 0)
+		m.id = appendField(appendField(m.id, name), row[name]) // length-prefixed: any bytes, no collision
 	}
 	row["_msg"] = listedNoLine
 	e, ok := m.seen[string(m.id)]

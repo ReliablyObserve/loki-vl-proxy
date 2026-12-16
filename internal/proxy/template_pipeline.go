@@ -2309,9 +2309,9 @@ func (p *Proxy) templateRawSeriesOf(ctx context.Context, plan *templatePipelineP
 	if err != nil {
 		return nil, err
 	}
-	keys := plan.projectKeys
-	if gridded {
-		keys = nil
+	var keys []string
+	if !gridded && listedProjectionServes(plan, start, end) {
+		keys = plan.projectKeys
 	}
 	if keys != nil {
 		pipes := listedProjectionPipes(keys, plan.listedOutput, p.defaultMsgValue(),

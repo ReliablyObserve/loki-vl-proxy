@@ -90,8 +90,8 @@ type projectionFakeVL struct {
 	whole  bool
 	// missStored leaves out the keep filter's stored-label clause: a stored field exposed under the output label
 	// that the filter does not name.
-	missStored       bool
-	projected, reads atomic.Int64
+	missStored                 bool
+	projected, reads, listings atomic.Int64
 }
 
 func (f *projectionFakeVL) RoundTrip(r *http.Request) (*http.Response, error) {
@@ -114,6 +114,7 @@ func (f *projectionFakeVL) RoundTrip(r *http.Request) (*http.Response, error) {
 			body.Write(append(b, '\n'))
 		}
 	case "/select/logsql/field_names", "/select/logsql/stream_field_names":
+		f.listings.Add(1)
 		hits := map[string]int{}
 		for _, row := range f.rows {
 			for name := range row {
@@ -213,9 +214,9 @@ func TestListedProjectionMatchesTheWholeRows(t *testing.T) {
 		keys        []string
 		stored      bool
 	}{
-		{"alias", `max_over_time({app="pay"} | logfmt a="amount" | unwrap a [5m])`, []string{"amount", "a"}, false},
-		{"alias avg", `avg_over_time({app="pay"} | logfmt amt="amount" | unwrap amt [5m])`, []string{"amount", "amt"}, false},
-		{"stored output", `stddev_over_time({app="pay"} | logfmt a="amount" | unwrap a [5m])`, []string{"amount", "a"}, true},
+		{"alias", `max_over_time({app="pay"} | logfmt a="amount" | unwrap a [20m])`, []string{"amount", "a"}, false},
+		{"alias avg", `avg_over_time({app="pay"} | logfmt amt="amount" | unwrap amt [20m])`, []string{"amount", "amt"}, false},
+		{"stored output", `stddev_over_time({app="pay"} | logfmt a="amount" | unwrap a [20m])`, []string{"amount", "a"}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			data := rows
@@ -269,6 +270,111 @@ func TestListedProjectionMatchesTheWholeRows(t *testing.T) {
 				if wantReads := int64(1 + map[bool]int{true: 1}[tc.stored && !instant]); fakes[0].reads.Load() != wantReads {
 					t.Fatalf("instant %t: %d reads, want %d", instant, fakes[0].reads.Load(), wantReads)
 				}
+			}
+		})
+	}
+}
+
+// TestListedProjectionSkipsAShortRead: a read shorter than listedProjectionMinSpan (an instant query over [5m], a range
+// whose read with its windows spans 15 minutes) reads the whole rows without the field listings, and answers as the
+// whole rows do; a read of listedProjectionMinSpan is projected.
+//
+// conformance: semantics/unwrap-extraction-list-route-open
+func TestListedProjectionSkipsAShortRead(t *testing.T) {
+	s0 := time.Unix(1_700_001_000, 0).UTC()
+	var rows []map[string]string
+	for i := 0; i < 120; i++ {
+		pod := fmt.Sprintf("pod-%d", i%3)
+		rows = append(rows, map[string]string{"_msg": fmt.Sprintf("amount=%d msg=ok", i), "_stream": fmt.Sprintf(`{app="pay",pod=%q}`, pod),
+			"_stream_id": "id-" + pod, "_time": s0.Add(time.Duration(i) * 15 * time.Second).Format(time.RFC3339Nano),
+			"app": "pay", "pod": pod, "level": "info"})
+	}
+	end := s0.Add(30 * time.Minute)
+	for _, tc := range []struct {
+		name, window string
+		from         time.Time // zero: instant
+		projected    bool
+	}{
+		{"instant 5m", "5m", time.Time{}, false},
+		{"range of 15 minutes read", "5m", end.Add(-10 * time.Minute), false},
+		{"instant 20m", "20m", time.Time{}, true},
+		{"range of 20 minutes read", "5m", end.Add(-15 * time.Minute), true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			query := `avg_over_time({app="pay"} | logfmt a="amount" | unwrap a [` + tc.window + `])`
+			var answers []string
+			var fakes []*projectionFakeVL
+			for _, whole := range []bool{false, true} {
+				fake := &projectionFakeVL{rows: rows, keys: []string{"amount", "a"}, output: "a", whole: whole}
+				p, err := New(Config{BackendURL: "http://127.0.0.1:1", Cache: cache.NewDisabled(), LogLevel: "error"})
+				if err != nil {
+					t.Fatal(err)
+				}
+				p.client.Transport = fake
+				p.storeBackendVersion("v1.56.0", "v1.56.0")
+				params := url.Values{"query": {query}}
+				rec := httptest.NewRecorder()
+				if tc.from.IsZero() {
+					params.Set("time", strconv.FormatInt(end.Unix(), 10))
+					p.handleQuery(rec, httptest.NewRequest(http.MethodGet, "/loki/api/v1/query?"+params.Encode(), nil))
+				} else {
+					params.Set("start", strconv.FormatInt(tc.from.Unix(), 10))
+					params.Set("end", strconv.FormatInt(end.Unix(), 10))
+					params.Set("step", "60")
+					p.handleQueryRange(rec, httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range?"+params.Encode(), nil))
+				}
+				_ = p.Shutdown(context.Background())
+				answers = append(answers, fmt.Sprintf("%d %s", rec.Code, rec.Body))
+				fakes = append(fakes, fake)
+			}
+			if answers[0] != answers[1] {
+				t.Fatalf("short-read rule\n%s\nwhole\n%s", answers[0], answers[1])
+			}
+			if !strings.HasPrefix(answers[0], "200 ") || !strings.Contains(answers[0], `"pod-`) {
+				t.Fatalf("the run proves little: %s", answers[0])
+			}
+			if got := fakes[0].projected.Load() > 0; got != tc.projected {
+				t.Fatalf("projected %t, want %t", got, tc.projected)
+			}
+			if got := fakes[0].listings.Load() > 0; got != tc.projected {
+				t.Fatalf("field listings %t, want %t", got, tc.projected)
+			}
+		})
+	}
+}
+
+// TestListedProjectionRowsKeyIsUnambiguous: the memo's key of a row's fields is length-prefixed, so fields whose
+// values hold the old delimiter (an embedded NUL, a name and value spelled across it) never share the key of other
+// fields of the same stream: the second row misses the memo and builds its own labels.
+//
+// conformance: semantics/unwrap-extraction-list-route-open
+func TestListedProjectionRowsKeyIsUnambiguous(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		first, second map[string]string
+	}{
+		{"embedded NUL spells two fields", map[string]string{"a": "x\x00b\x00y"}, map[string]string{"a": "x", "b": "y"}},
+		{"NUL in a name", map[string]string{"a\x00b": "y"}, map[string]string{"a": "b\x00y"}},
+		{"value ending in NUL", map[string]string{"a": "x\x00"}, map[string]string{"a": "x"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := newListedProjectionRows([]string{"amount"}, "")
+			row := func(fields map[string]string, v string) map[string]string {
+				r := map[string]string{"_stream": `{app="pay"}`, listedValuePrefix + "amount": v}
+				for k, x := range fields {
+					r[k] = x
+				}
+				return r
+			}
+			if _, _, _, _, hit, err := m.lookup(row(tc.first, "1")); hit || err != nil {
+				t.Fatalf("first row: hit %t, err %v", hit, err)
+			}
+			m.remember(map[string]string{"app": "pay"})
+			if _, labels, _, _, hit, err := m.lookup(row(tc.second, "2")); hit || err != nil {
+				t.Fatalf("distinct fields of the same stream hit the memo: labels %q, err %v", labels, err)
+			}
+			if _, _, _, _, hit, err := m.lookup(row(tc.first, "3")); !hit || err != nil {
+				t.Fatalf("the same fields again miss the memo: hit %t, err %v", hit, err)
 			}
 		})
 	}

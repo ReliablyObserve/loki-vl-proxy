@@ -61,6 +61,10 @@ var listedHazardQueries = []string{
 	`stdvar_over_time({app="api-gateway"} != "abc" != "hzerr" | logfmt a="amount" | unwrap a [5m])`,
 	// A value Loki rejects: Loki's error, to the byte.
 	`avg_over_time({app="api-gateway"} |= "hzerr" | logfmt a="amount" | unwrap a [5m])`,
+	// An instant query over [5m] reads the whole rows (listedProjectionMinSpan); over [20m] it is projected too.
+	`avg_over_time({app="api-gateway"} != "abc" != "hzerr" | logfmt a="amount" | unwrap a [20m])`,
+	`max_over_time({app="api-gateway"} != "abc" != "hzerr" | logfmt a="amount" | unwrap a [20m])`,
+	`avg_over_time({app="api-gateway"} |= "hzerr" | logfmt a="amount" | unwrap a [20m])`,
 }
 
 // TestListedProjectionHazardsMatchLoki replays the recorded answers through the handlers: every request, with the
