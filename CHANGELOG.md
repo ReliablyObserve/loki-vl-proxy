@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `avg_over_time({app="payment-service"} | logfmt amount | unwrap amount [5m])` over 6h or 24h answered 500 with
+  the proxy's message size limit where Loki answers. A range function over a plain key one logfmt list extracts now
+  reads its rows streamed, as an alias does; `sum_over_time`, `max_over_time` and `min_over_time` keep their stats
+  path.
+
 ## [2.479.0] - 2026-12-16
 
 ### Changed
