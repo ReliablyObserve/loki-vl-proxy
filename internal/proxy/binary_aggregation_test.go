@@ -122,9 +122,11 @@ func binaryAggregationRows() []vlemu.Row {
 	}
 }
 
-// A named parser extraction exposes only its named labels to Loki. Fields
-// VictoriaLogs stores beside the line must not become series labels after a
-// comparison inside a without aggregation.
+// A named parser extraction exposes only its named labels to Loki. The line's
+// other keys must not become series labels after a comparison inside a without
+// aggregation. VictoriaLogs stores a Loki-pushed line alone, so the emulator
+// answers the parsed fields only to a read that unpacks the line (the listed
+// evaluator of a plain key reads the line itself).
 func TestAggregationOverBinaryWithoutNamedExtractionKeepsStreamIdentity(t *testing.T) {
 	rows, end := extractionListFixture()
 	for _, tc := range []struct {
@@ -136,7 +138,7 @@ func TestAggregationOverBinaryWithoutNamedExtractionKeepsStreamIdentity(t *testi
 		{"logfmt amount, route", 6, true},
 	} {
 		t.Run(tc.parser, func(t *testing.T) {
-			emu := &vlemu.Emulator{T: t, Rows: rows, Field: "amount", Version: "v1.52.0"}
+			emu := &vlemu.Emulator{T: t, Rows: rows, Field: "amount", Version: "v1.52.0", ParsedFieldsOnUnpack: true}
 			query := `sum without (pod) (rate({app="uw"} | ` + tc.parser + ` | unwrap amount [5m]) > 0)`
 			got, _ := binaryAggregationAnswerFor(t, emu, "0", query, end-900e9, end, time.Minute, func(cfg *Config) {
 				cfg.LabelStyle = LabelStyleUnderscores

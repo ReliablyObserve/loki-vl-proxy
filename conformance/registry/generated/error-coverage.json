@@ -2740,57 +2740,57 @@
       "modes": {
         "conn_refused": {
           "e2e": false,
-          "gate_cells": 7,
+          "gate_cells": 8,
           "leaks": []
         },
         "conn_reset": {
           "e2e": true,
-          "gate_cells": 7,
+          "gate_cells": 8,
           "leaks": []
         },
         "malformed": {
           "e2e": false,
-          "gate_cells": 7,
+          "gate_cells": 8,
           "leaks": []
         },
         "truncated": {
           "e2e": true,
-          "gate_cells": 7,
+          "gate_cells": 8,
           "leaks": []
         },
         "vl400_limit": {
           "e2e": false,
-          "gate_cells": 7,
+          "gate_cells": 8,
           "leaks": []
         },
         "vl400_parse": {
           "e2e": false,
-          "gate_cells": 7,
+          "gate_cells": 8,
           "leaks": []
         },
         "vl422": {
           "e2e": false,
-          "gate_cells": 7,
+          "gate_cells": 8,
           "leaks": []
         },
         "vl429": {
           "e2e": false,
-          "gate_cells": 7,
+          "gate_cells": 8,
           "leaks": []
         },
         "vl500": {
           "e2e": false,
-          "gate_cells": 7,
+          "gate_cells": 8,
           "leaks": []
         },
         "vl502_front": {
           "e2e": false,
-          "gate_cells": 7,
+          "gate_cells": 8,
           "leaks": []
         },
         "vl503_front": {
           "e2e": false,
-          "gate_cells": 7,
+          "gate_cells": 8,
           "leaks": []
         }
       },
@@ -2814,12 +2814,12 @@
       "modes": {
         "client_cancel": {
           "e2e": false,
-          "gate_cells": 7,
+          "gate_cells": 8,
           "leaks": []
         },
         "timeout": {
           "e2e": true,
-          "gate_cells": 7,
+          "gate_cells": 8,
           "leaks": []
         }
       },
@@ -2845,7 +2845,7 @@
       "modes": {
         "oversize": {
           "e2e": true,
-          "gate_cells": 7,
+          "gate_cells": 8,
           "leaks": []
         }
       },

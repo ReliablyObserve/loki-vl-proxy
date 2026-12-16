@@ -1134,7 +1134,7 @@ func BenchmarkUnwrapParseLineExtractionList(b *testing.B) {
 	}
 }
 
-// conformance: semantics/unwrap-extraction-list-alias-and-unnamed-label, semantics/unwrap-extraction-list-route-open
+// conformance: semantics/unwrap-extraction-list-alias-and-unnamed-label, semantics/unwrap-extraction-list-route-open, semantics/unwrap-listed-plain-key-long-window
 func TestListedLogfmtUnwrapPlan(t *testing.T) {
 	for _, tc := range []struct {
 		pipeline string
@@ -1142,7 +1142,7 @@ func TestListedLogfmtUnwrapPlan(t *testing.T) {
 	}{
 		{`| logfmt d="duration_ms"`, true},
 		{`!= "bad" | logfmt msg`, true},
-		{`| logfmt d`, false},
+		{`| logfmt d`, true}, // avg: the stats path answers sum, max and min only (listedStatsFuncs)
 		{`| logfmt`, false},
 		{`| logfmt d, msg`, false},
 		{`| json d="duration_ms"`, false},
@@ -1153,6 +1153,14 @@ func TestListedLogfmtUnwrapPlan(t *testing.T) {
 		query := `avg_over_time({app="api"} ` + tc.pipeline + ` | unwrap d [5m])`
 		if got := listedLogfmtUnwrapPlan(query) != nil; got != tc.want {
 			t.Errorf("%s: selected %t, want %t", query, got, tc.want)
+		}
+	}
+	// A plain listed key keeps the stats path for the functions whose buckets compose; every other one is read here.
+	for fn, want := range map[string]bool{"sum_over_time": false, "max_over_time": false, "min_over_time": false,
+		"stddev_over_time": true, "stdvar_over_time": true, "first_over_time": true, "last_over_time": true, "rate": true} {
+		query := fn + `({app="api"} | logfmt d | unwrap d [5m])`
+		if got := listedLogfmtUnwrapPlan(query) != nil; got != want {
+			t.Errorf("%s: selected %t, want %t", query, got, want)
 		}
 	}
 }

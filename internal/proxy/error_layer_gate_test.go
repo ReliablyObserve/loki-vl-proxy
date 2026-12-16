@@ -127,6 +127,9 @@ func errLayerRoutes(now time.Time) []errLayerRoute {
 		{name: "query_range_stats", path: "/loki/api/v1/query_range", params: q("query", `sum by (level) (count_over_time({app="api"}[1m]))`, "start", start, "end", end, "step", "60")},
 		{name: "query_range_stats_drilldown", path: "/loki/api/v1/query_range", params: q("query", `sum by (level) (count_over_time({app="api"}[1m]))`, "start", start, "end", end, "step", "60"), headers: drilldown},
 		{name: "query_range_unwrap_rate_counter", path: "/loki/api/v1/query_range", params: q("query", `sum(rate_counter({app="api"} | logfmt | unwrap amount [5m]))`, "start", start, "end", end, "step", "60")},
+		// A plain listed key the stats path does not answer: the listed evaluator's streamed read of the rows, whose
+		// failures answer Loki's text and no VictoriaLogs text.
+		{name: "query_range_unwrap_listed_key", path: "/loki/api/v1/query_range", params: q("query", `stddev_over_time({app="api"} | logfmt amount | unwrap amount [5m])`, "start", start, "end", end, "step", "60")},
 		{name: "query_range_json", path: "/loki/api/v1/query_range", params: q("query", `sum by (level) (count_over_time({app="api"} | json [5m]))`, "start", start, "end", end, "step", "60")},
 		{name: "query_instant", path: "/loki/api/v1/query", params: q("query", `sum(count_over_time({app="api"}[5m]))`, "time", end)},
 		{name: "series", path: "/loki/api/v1/series", params: q("match[]", sel, "start", start, "end", end)},

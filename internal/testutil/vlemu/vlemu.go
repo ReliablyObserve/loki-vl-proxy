@@ -80,6 +80,10 @@ type Emulator struct {
 	// app=a and level=ERROR beside _stream); otherwise a raw row holds only
 	// _stream, _msg, the value field and Labels.
 	RowStreamFields bool
+	// ParsedFieldsOnUnpack writes a raw row's parsed fields (Labels and the unwrapped Field) only into the answer of a
+	// read that unpacks the line, as VictoriaLogs does for Loki-pushed logs, which store the line alone; otherwise
+	// every raw row holds them as if stored beside the line.
+	ParsedFieldsOnUnpack bool
 
 	Mu    sync.Mutex
 	Calls []Call
@@ -313,7 +317,10 @@ func (e *Emulator) serveRaw(w http.ResponseWriter, r *http.Request) {
 			"_stream":    row.Stream,
 			"_stream_id": row.Stream,
 			"_msg":       e.Line(row),
-			e.Field:      row.Text(),
+		}
+		parsed := !e.ParsedFieldsOnUnpack || strings.Contains(r.FormValue("query"), "unpack_")
+		if parsed {
+			fields[e.Field] = row.Text()
 		}
 		stream := StreamLabels(row.Stream)
 		if e.RowStreamFields {
@@ -322,7 +329,9 @@ func (e *Emulator) serveRaw(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		for k, v := range row.Labels {
-			fields[k] = v
+			if parsed {
+				fields[k] = v
+			}
 		}
 		if strings.Contains(r.FormValue("query"), `format "<__dl>" as detected_level`) {
 			if e.DeriveFields != nil {

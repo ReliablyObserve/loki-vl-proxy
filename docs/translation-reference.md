@@ -269,7 +269,7 @@ For non-parser metric queries, the default path remains single-shot `stats_query
 
 #### Range functions after a single logfmt alias or omitted key
 
-A root range function over an unwrapped label after `| logfmt` with one unflagged extraction (`| logfmt a="amount" | unwrap a`, or `| logfmt msg | unwrap amount`, where the list does not name the unwrapped label) is answered by the bounded row evaluator (`semantics/unwrap-extraction-list-alias-and-unnamed-label`, `semantics/unwrap-extraction-list-route-open`):
+A root range function over an unwrapped label after `| logfmt` with one unflagged extraction (`| logfmt a="amount" | unwrap a`; `| logfmt amount | unwrap amount` for every function but `sum_over_time`, `max_over_time` and `min_over_time`, which the stats path answers; or `| logfmt msg | unwrap amount`, where the list does not name the unwrapped label) is answered by the bounded row evaluator (`semantics/unwrap-extraction-list-alias-and-unnamed-label`, `semantics/unwrap-extraction-list-route-open`, `semantics/unwrap-listed-plain-key-long-window`):
 
 - The alias is the value of the line's last pair whose key the list names (the source key or the alias), read straight from the line; a value the conversion rejects is Loki's `SampleExtractionErr`.
 - A list that does not name the unwrapped label writes only its own labels, so a sample can come only from a stored label of that name: the read adds `| amount != ""` to the selector (a plain name the label translator neither maps nor aliases; others read every row).
