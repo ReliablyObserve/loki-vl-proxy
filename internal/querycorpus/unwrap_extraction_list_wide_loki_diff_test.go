@@ -15,9 +15,9 @@ import (
 // unwrapped label is one the conversion rejects; Loki's engine and VictoriaLogs v1.56.0 and v1.49.0 through the real
 // handlers, lowering on and off, instant and the three range kinds).
 //
-// Under a vector aggregation with a grouping Loki's parser reads only the labels the query needs (its parser hints)
-// and stops at the first pair that completes them, so the rows with both the alias and its source key on one line
-// (groupedAliasFirst, groupedSourceFirst) hold which pair Loki keeps there.
+// The rows with both the alias and its source key on one line (groupedAliasFirst, groupedSourceFirst) hold which pair
+// Loki keeps there; under a grouping Loki's parser hints read (the hints* rows) it reads only the keys the query needs
+// and stops once it holds them.
 
 const extractionListWideAnswersPath = "testdata/unwrap-extraction-list-wide-loki-diff.jsonl.gz"
 
@@ -38,6 +38,21 @@ const (
 	rangeByMsgAliasFirst = `max_over_time({app="api-gateway"} |= "d=42" | logfmt d="duration_ms", msg | unwrap d [5m]) by (msg)`
 	rangeByAppAliasFirst = `max_over_time({app="api-gateway"} |= "d=42" | logfmt d="duration_ms" | unwrap d [5m]) by (app)`
 	storedOneStream      = `sum by (app) (max_over_time({app="api-gateway"} | logfmt route | unwrap app [5m]))`
+	// Loki's parser hints (semantics/unwrap-extraction-list-range-grouping-hints): under a grouping by labels or by
+	// none (the range function's own, or a sum's around sum_over_time or rate) the parser reads a key only when it is a
+	// listed label or one the query needs, and stops once it holds every label the query needs.
+	hintsRangeSource   = `max_over_time({app="api-gateway"} | logfmt d="duration_ms" | unwrap d [5m]) by (app, cluster)`
+	hintsSumSource     = `sum by (app) (sum_over_time({app="api-gateway"} | logfmt d="duration_ms" | unwrap d [5m]))`
+	hintsRateSource    = `sum(rate({app="api-gateway"} | logfmt d="duration_ms" | unwrap d [5m]))`
+	hintsWithoutSource = `sum without (cluster) (sum_over_time({app="api-gateway"} | logfmt d="duration_ms" | unwrap d [5m]))`
+	hintsBySource      = `max_over_time({app="api-gateway"} | logfmt d="duration_ms" | unwrap d [5m]) by (duration_ms)`
+	hintsByMsgSource   = `max_over_time({app="api-gateway"} | logfmt d="duration_ms", msg | unwrap d [5m]) by (msg)`
+	hintsPostSource    = `max_over_time({app="api-gateway"} | logfmt d="duration_ms" | unwrap d | duration_ms="" [5m]) by (app)`
+	hintsByNone        = `max_over_time({app="api-gateway"} | logfmt d="duration_ms" | unwrap d [5m]) by ()`
+	hintsByNoneFirst   = `max_over_time({app="api-gateway"} |= "d=42" | logfmt d="duration_ms" | unwrap d [5m]) by ()`
+	hintsPlainFirst    = `avg_over_time({app="api-gateway"} |= "d=42" | logfmt d | unwrap d [5m]) by ()`
+	hintsPlainLast     = `avg_over_time({app="api-gateway"} |= "d=42" | logfmt d | unwrap d [5m]) by (app)`
+	hintsSumByMsgFirst = `sum by (msg) (sum_over_time({app="api-gateway"} |= "d=42" | logfmt d="duration_ms", msg | unwrap d [5m]))`
 )
 
 var extractionListWideQueries = []string{
@@ -63,6 +78,8 @@ var extractionListWideQueries = []string{
 	`max_over_time({app="api-gateway"} | logfmt msg | unwrap duration_ms [5m]) by (app)`,
 	`max_over_time({app="api-gateway"} | logfmt d="duration_ms", msg | unwrap d [5m]) by (app)`,
 	`max_over_time({app="api-gateway"} != "abc" != "x1" | logfmt d="duration_ms", msg | unwrap d [5m]) by (msg)`,
+	hintsRangeSource, hintsSumSource, hintsRateSource, hintsWithoutSource, hintsBySource, hintsByMsgSource,
+	hintsPostSource, hintsByNone, hintsByNoneFirst, hintsPlainFirst, hintsPlainLast, hintsSumByMsgFirst,
 	// An offset on the alias, an alias named like the unwrapped label beside a plain key, --strict on the alias (the
 	// routes it had), a plain unwrapped key beside an alias (the routes it had).
 	`max_over_time({app="api-gateway"} | logfmt d="duration_ms" | unwrap d [5m] offset 1m)`,
@@ -78,17 +95,6 @@ var extractionListWideQueries = []string{
 	`count by (app) (max_over_time({app="api-gateway"} != "abc" != "x1" | logfmt d="duration_ms", msg | unwrap d [5m]))`,
 }
 
-// extractionListWideHints are the rows of a grouping of the range function's own that differ from Loki on every
-// request (semantics/unwrap-extraction-list-range-grouping-hints, open): Loki's parser reads only the labels the
-// grouping and the unwrap need and stops once it holds them (`by (msg)` answers `{msg=""}`, and a line holding the
-// alias and its source key keeps its first pair under `by (app)`), the proxy reads every pair. The base answers them the
-// same way; the list only shrinks.
-var extractionListWideHints = map[string]bool{
-	rangeByMsgAliasFirst: true,
-	rangeByAppAliasFirst: true,
-	`max_over_time({app="api-gateway"} != "abc" != "x1" | logfmt d="duration_ms", msg | unwrap d [5m]) by (msg)`: true,
-}
-
 // extractionListWideLines are the queries whose data has each line `d=42 msg=harvested` replaced by a line that also
 // holds the alias's source key: last-pair-wins reads 17 where the first pair read is 42, and the reverse.
 var extractionListWideLines = map[string]string{
@@ -100,6 +106,10 @@ var extractionListWideLines = map[string]string{
 	byMsgSourceMsgFirst:  "msg=harvested duration_ms=17 d=42",
 	rangeByMsgAliasFirst: "d=42 msg=harvested duration_ms=17",
 	rangeByAppAliasFirst: "d=42 msg=harvested duration_ms=17",
+	hintsByNoneFirst:     "d=42 msg=harvested d=17",
+	hintsPlainFirst:      "d=42 msg=harvested d=17",
+	hintsPlainLast:       "d=42 msg=harvested d=17",
+	hintsSumByMsgFirst:   "d=42 msg=harvested d=17",
 }
 
 // extractionListWideKeys are the queries whose lines hold the key an alias reads (query -> {label, key}).
@@ -114,6 +124,13 @@ var extractionListWideKeys = map[string][2]string{
 	`sort(sum by (app) (avg_over_time({app="api-gateway"} | logfmt d="duration_ms" | unwrap d [5m])))`: {"d", "duration_ms"},
 	`topk(1, max_over_time({app="api-gateway"} | logfmt d="duration_ms", msg | unwrap d [5m]))`:        {"d", "duration_ms"},
 	`sum by (app) (avg_over_time({app="api-gateway"} | logfmt d="duration_ms" | unwrap d [5m])) * 2`:   {"d", "duration_ms"},
+	hintsRangeSource:   {"d", "duration_ms"},
+	hintsSumSource:     {"d", "duration_ms"},
+	hintsRateSource:    {"d", "duration_ms"},
+	hintsWithoutSource: {"d", "duration_ms"},
+	hintsBySource:      {"d", "duration_ms"},
+	hintsByMsgSource:   {"d", "duration_ms"},
+	hintsPostSource:    {"d", "duration_ms"},
 }
 
 // TestUnwrapExtractionListWideMatchesLoki replays the recorded answers through the handlers: every request, with the
@@ -160,17 +177,7 @@ func TestUnwrapExtractionListWideMatchesLoki(t *testing.T) {
 	if os.Getenv("LVP_RUN_ORACLES") == "1" {
 		recordMetricAnswers(t, extractionListWideAnswersPath, queries)
 	}
-	known := map[string]map[string]string{}
-	for _, q := range queries {
-		if !extractionListWideHints[q.q] {
-			continue
-		}
-		known[q.q] = map[string]string{}
-		for _, r := range q.reqs {
-			known[q.q][r.kind] = "semantics/unwrap-extraction-list-range-grouping-hints"
-		}
-	}
-	errors, values := checkErrorDifferential(t, extractionListWideAnswersPath, queries, known)
+	errors, values := checkErrorDifferential(t, extractionListWideAnswersPath, queries, nil)
 	t.Logf("%d error answers (to the byte) and %d answers with values compared", errors, values)
 	if errors == 0 || values == 0 {
 		t.Fatalf("%d error answers and %d answers with values compared, want both", errors, values)

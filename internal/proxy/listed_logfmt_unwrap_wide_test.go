@@ -64,6 +64,9 @@ func TestListedLogfmtUnwrapPlanWide(t *testing.T) {
 		{`max_over_time({app="a"} | logfmt d="duration_ms" | unwrap d [5m] offset 1m)`, 0, "", "d"},
 		{`max_over_time({app="a"} | logfmt d="duration_ms", msg | unwrap d [5m]) by (app)`, 0, "", ""},
 		{`max_over_time({app="a"} | logfmt d="duration_ms", msg | unwrap d [5m]) without (msg)`, 0, "", ""},
+		// A range grouping by another listed label: Loki's parser hints (listedLogfmtParse).
+		{`max_over_time({app="a"} | logfmt d="duration_ms", msg | unwrap d [5m]) by (msg)`, 0, "", ""},
+		{`max_over_time({app="a"} | logfmt d="duration_ms" | unwrap d [5m]) by ()`, 0, "", "d"},
 		// A plain key at the root (semantics/unwrap-listed-plain-key-long-window) keeps that route.
 		{`avg_over_time({app="a"} | logfmt amount | unwrap amount [5m])`, 0, "", "amount"},
 	} {
@@ -83,7 +86,6 @@ func TestListedLogfmtUnwrapPlanWide(t *testing.T) {
 		`max_over_time({app="a"} | logfmt d="duration_ms" | line_format "x" | unwrap d [5m])`,
 		`max_over_time({app="a"} | logfmt d="duration_ms" | unwrap d [5m] offset -1m)`,
 		`sum by (app) (max_over_time({app="a"} | logfmt --strict d="duration_ms" | unwrap d [5m]))`,
-		`max_over_time({app="a"} | logfmt d="duration_ms", msg | unwrap d [5m]) by (msg)`,
 		`sum by (app) (max_over_time({app="a"} | logfmt duration_ms, msg | unwrap duration_ms [5m]))`,
 		`sum by (app) (max_over_time({app="a"} | json d="duration_ms" | unwrap d [5m]))`,
 		`max_over_time({app="a"} | logfmt d="duration_ms" | unwrap d [5m]) * 2`,
@@ -199,11 +201,11 @@ func FuzzListedLogfmtUnwrapPlan(f *testing.F) {
 	})
 }
 
-// TestListedLogfmtRowFenceCoversTheRoute: every query the listed read now answers where it did not before (an
-// aggregation, a ranking or label_replace around it, an offset, two or more keys, at any depth of a binary operation)
-// carries the @unwrap-list-row-v1 fence, so an answer cached before the fix is not served, and no other query does: a
-// single key at the root without an offset (read so before), the plain keys and the lists and groupings the route
-// declines keep their keys.
+// TestListedLogfmtRowFenceCoversTheRoute: every query the listed read now answers where it did not before, or answers
+// otherwise (an aggregation, a ranking or label_replace around it, an offset, two or more keys, Loki's parser hints,
+// at any depth of a binary operation; a plain key whose hints require it alone) carries the @unwrap-list-row-v1
+// fence, so an answer cached before the fix is not served, and no other query does: a single key at the root without
+// an offset or hints (read so before), the other plain keys and the lists the route declines keep their keys.
 //
 // conformance: semantics/unwrap-extraction-list-grouped-and-wide, cache-response-key-versions
 func TestListedLogfmtRowFenceCoversTheRoute(t *testing.T) {
@@ -224,9 +226,19 @@ func TestListedLogfmtRowFenceCoversTheRoute(t *testing.T) {
 		`sum by (app) (avg_over_time({app="a"} | logfmt amount | unwrap amount [5m]))`,
 		`max_over_time({app="a"} | logfmt --strict d="duration_ms" | unwrap d [5m])`,
 		`max_over_time({app="a"} | logfmt duration_ms, m="msg" | unwrap duration_ms [5m])`,
-		// Lists and groupings the route declines keep their keys too.
+		// Loki's parser hints: a range grouping, or a sum's around sum_over_time or rate; a plain key at the root moves
+		// only when the hints require it alone (its first pair then wins).
 		`max_over_time({app="a"} | logfmt d="duration_ms", msg | unwrap d [5m]) by (msg)`,
 		`sum by (app) (max_over_time({app="a"} | logfmt d="duration_ms", msg | unwrap d [5m]) by (msg_extracted))`,
+		`max_over_time({app="a"} | logfmt d="duration_ms" | unwrap d [5m]) by ()`,
+		`sum by (app) (sum_over_time({app="a"} | logfmt d="duration_ms" | unwrap d [5m]))`,
+		`sum without (app) (rate({app="a"} | logfmt d="duration_ms" | unwrap d [5m]))`,
+		`avg_over_time({app="a"} | logfmt amount | unwrap amount [5m]) by ()`,
+		`avg_over_time({app="a"} | logfmt amount | unwrap amount [5m]) by (amount)`,
+		`avg_over_time({app="a"} | logfmt amount | unwrap amount [5m]) by (app)`,
+		`avg_over_time({app="a"} | logfmt amount | unwrap amount [5m]) without (app)`,
+		`max_over_time({app="a"} | logfmt amount | unwrap amount [5m]) by ()`,
+		// Lists the route declines keep their keys too.
 		`sum by (app) (max_over_time({app="a"} | logfmt d="duration_ms", duration_ms | unwrap d [5m]))`,
 		`sum by (app) (max_over_time({app="a"} | logfmt d="duration_ms", e="duration_ms" | unwrap d [5m]))`,
 		`sum by (app) (max_over_time({app="a"} | logfmt a="b", b="a" | unwrap a [5m]))`,
@@ -242,7 +254,14 @@ func TestListedLogfmtRowFenceCoversTheRoute(t *testing.T) {
 			return true
 		}
 		plan := listedLogfmtUnwrapPlan(q)
-		return plan != nil && (len(plan.aggs) > 0 || plan.offset > 0 || listedKeyCount(expr) > 1)
+		if plan == nil {
+			return false
+		}
+		required, f := plan.listedParse.required, plan.listedParse.fields[0]
+		if len(plan.listedParse.fields) == 1 && f.Name == f.Expression && f.Name == plan.unwrap.Label {
+			return len(required) == 1 && required[f.Name]
+		}
+		return len(plan.aggs) > 0 || plan.offset > 0 || listedKeyCount(expr) > 1 || required != nil
 	}
 	fenced := 0
 	for _, q := range queries {

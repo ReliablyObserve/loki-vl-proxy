@@ -121,7 +121,8 @@ func TestListedOutputSampleMatchesTheGeneralSample(t *testing.T) {
 		`amount=12.5`, `a=3 amount=4`, `amount=4 a=3`, `amount=4 a=`, `a= amount=4`, `amount=x7`, `amount="1 2"`,
 		`amount="7"`, `amount=1e3`, `amount=-0`, `msg="amount=9" amount=2`, `amount`, `amount=`, `level=info`, ``,
 		`amount=5 amount=6`, `a=1 a=2`, `amount="é"`, "amount=\xff", `amount=12ms`, `amount=3KB`, `amount=NaN`,
-		`amount=+Inf`, `amountx=5`, `Amount=5`, `amount=0x10`, `x="unterminated amount=5`,
+		`amount=+Inf`, `amountx=5`, `Amount=5`, `amount=0x10`, `x="unterminated amount=5`, `a=1 amount=2 a=3`,
+		`amount=1 a=2 amount=3`, `a=1 a=2 amount=3`, `a-=4`, `1a=4`, "a=\uFFFD", `a="é" amount=2`,
 	}
 	bases := []map[string]string{
 		{"app": "pay"},
@@ -137,6 +138,14 @@ func TestListedOutputSampleMatchesTheGeneralSample(t *testing.T) {
 		`max_over_time({app="pay"} | logfmt amount="a" | unwrap amount [5m])`,
 		`sum by (app) (max_over_time({app="pay"} | logfmt a="amount" | unwrap a [5m]))`,
 		`max_over_time({app="pay"} | logfmt a="amount" | unwrap a [5m] offset 1m)`,
+		// Under parser hints: the source key is read only when the hints name it, the first pair wins when the label
+		// is all they require.
+		`max_over_time({app="pay"} | logfmt a="amount" | unwrap a [5m]) by (app)`,
+		`max_over_time({app="pay"} | logfmt a="amount" | unwrap a [5m]) by ()`,
+		`max_over_time({app="pay"} | logfmt a="amount" | unwrap a [5m]) by (amount)`,
+		`sum by (app) (sum_over_time({app="pay"} | logfmt a="amount" | unwrap a [5m]))`,
+		`sum(rate({app="pay"} | logfmt a="amount" | unwrap a [5m]))`,
+		`avg_over_time({app="pay"} | logfmt amount | unwrap amount [5m]) by ()`,
 	}
 	answered := 0
 	for _, query := range queries {
@@ -152,7 +161,7 @@ func TestListedOutputSampleMatchesTheGeneralSample(t *testing.T) {
 					continue
 				}
 				answered++
-				run, err := newTemplatePipelineRun(t.Context(), plan.stages)
+				run, err := newTemplatePlanRun(t.Context(), plan)
 				if err != nil {
 					t.Fatal(err)
 				}

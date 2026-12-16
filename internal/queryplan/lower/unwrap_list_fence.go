@@ -2,6 +2,7 @@ package lower
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan"
@@ -48,63 +49,123 @@ func listBeforeUnwrap(stages []queryplan.Stage) bool {
 }
 
 // ListedLogfmtRowRead reports a plan whose answer the listed logfmt row read now gives where it did not before
-// (semantics/unwrap-extraction-list-grouped-and-wide): a range aggregation over line filters, a logfmt list without
-// flags whose names and keys are all distinct and none the key of another field's name, and an unwrap of a label the
-// list does not name as a plain key (an alias, or a label it leaves out), without a grouping of the range function's
-// own by another listed label, with two or more keys, an offset, or a vector aggregation, a ranking of at least one or
-// a label_replace right around it. A single key at the root of a request (a binary operation asks each operand as
-// one) without an offset kept its read, and its key.
+// (semantics/unwrap-extraction-list-grouped-and-wide, semantics/unwrap-extraction-list-range-grouping-hints): a range
+// aggregation over line filters, a logfmt list without flags whose names and keys are all distinct and none the key
+// of another field's name, and an unwrap of a label the list does not name as a plain key (an alias, or a label it
+// leaves out), with two or more keys, an offset, Loki's parser hints (ParserHints), or a vector aggregation, a ranking
+// of at least one or a label_replace right around it; and a plain key read alone at the root (a binary operation asks
+// each operand as one) whose parser hints require only it, so that the first of its pairs wins. A single key at the
+// root of a request without an offset or parser hints kept its read, and its key.
 func ListedLogfmtRowRead(p *queryplan.Plan) bool {
-	var walk func(n queryplan.Node, wrapped bool) bool
-	walk = func(n queryplan.Node, wrapped bool) bool {
+	var walk func(n queryplan.Node, wrapped bool, parent *queryplan.VectorAgg) bool
+	walk = func(n queryplan.Node, wrapped bool, parent *queryplan.VectorAgg) bool {
 		switch n := n.(type) {
 		case *queryplan.RangeAgg:
-			fields, ok := listedLogfmtUnwrap(n)
-			return ok && (wrapped || n.HasOffset || fields > 1)
+			return listedLogfmtRowMoved(n, wrapped, parent)
 		case *queryplan.VectorAgg:
-			return walk(n.In, true)
+			return walk(n.In, true, n)
 		case *queryplan.Rank:
-			return (n.K >= 1 || n.Op == logql.VectorSort || n.Op == logql.VectorSortDesc) && walk(n.In, true)
+			return (n.K >= 1 || n.Op == logql.VectorSort || n.Op == logql.VectorSortDesc) && walk(n.In, true, nil)
 		case *queryplan.LabelReplace:
-			return walk(n.In, true)
+			return walk(n.In, true, nil)
 		case *queryplan.BinOp:
-			return walk(n.L, false) || walk(n.R, false)
+			return walk(n.L, false, nil) || walk(n.R, false, nil)
 		}
 		return false
 	}
-	return p != nil && walk(p.Root, false)
+	return p != nil && walk(p.Root, false, nil)
 }
 
-// listedLogfmtUnwrap reports how many keys the logfmt list under ra names, when ra reads line filters, the list and an
-// unwrap as ListedLogfmtRowRead describes.
-func listedLogfmtUnwrap(ra *queryplan.RangeAgg) (int, bool) {
+// listedLogfmtRowMoved is ListedLogfmtRowRead of one range aggregation, wrapped when an aggregation, a ranking or a
+// label_replace is around it, parent the vector aggregation right around it.
+func listedLogfmtRowMoved(ra *queryplan.RangeAgg, wrapped bool, parent *queryplan.VectorAgg) bool {
 	if ra.In == nil {
-		return 0, false
+		return false
 	}
-	for i, st := range ra.In.Stages {
-		switch st := st.(type) {
-		case *queryplan.LineFilter:
-			continue
-		case *queryplan.Parse:
-			if st.Type != logql.ParserLogfmt || len(st.Fields) == 0 || st.Strict || st.KeepEmpty || i+1 >= len(ra.In.Stages) {
-				return 0, false
-			}
-			uw, ok := ra.In.Stages[i+1].(*queryplan.Unwrap)
-			if !ok || !listedFieldsDistinct(st.Fields, uw.Label) {
-				return 0, false
-			}
-			if ra.By != nil && !ra.By.Without {
-				for _, f := range st.Fields {
-					if f.Name != uw.Label && (slices.Contains(ra.By.Labels, f.Name) || slices.Contains(ra.By.Labels, f.Name+"_extracted")) {
-						return 0, false
-					}
-				}
-			}
-			return len(st.Fields), true
+	i := slices.IndexFunc(ra.In.Stages, func(st queryplan.Stage) bool {
+		_, line := st.(*queryplan.LineFilter)
+		return !line
+	})
+	if i < 0 || i+1 >= len(ra.In.Stages) {
+		return false
+	}
+	ps, ok := ra.In.Stages[i].(*queryplan.Parse)
+	if !ok || ps.Type != logql.ParserLogfmt || len(ps.Fields) == 0 || ps.Strict || ps.KeepEmpty {
+		return false
+	}
+	uw, ok := ra.In.Stages[i+1].(*queryplan.Unwrap)
+	if !ok {
+		return false
+	}
+	var parentOp logql.VectorOp
+	var parentBy *queryplan.Grouping
+	if parent != nil {
+		parentOp, parentBy = parent.Op, parent.By
+	}
+	hints := ParserHints(ra.Op, ra.By, parentOp, parentBy, uw.Label, ra.In.Stages[i+2:])
+	f := ps.Fields[0]
+	if len(ps.Fields) == 1 && f.Name == uw.Label && f.Expression == f.Name {
+		// A plain key: the listed read takes it alone at the root without an offset, where the stats path does not.
+		plainRead := !wrapped && !ra.HasOffset && ra.Op != logql.RangeSumOverTime && ra.Op != logql.RangeMaxOverTime && ra.Op != logql.RangeMinOverTime
+		return plainRead && len(hints) == 1 && hints[uw.Label]
+	}
+	if !listedFieldsDistinct(ps.Fields, uw.Label) {
+		return false
+	}
+	return wrapped || ra.HasOffset || len(ps.Fields) > 1 || hints != nil
+}
+
+// ParserHints are the labels Loki's parser hints require of a range function op over an unwrap of label, with its
+// own grouping by, the stages post after the unwrap, and the vector aggregation parentOp with grouping parentBy right
+// around it (parentOp empty without one); nil when Loki has none. The hints read the range function's own grouping,
+// or, when it has none and its parent is a sum of sum_over_time or rate, the sum's (`sum(...)` groups by no label). A
+// grouping by labels or by none has hints, a `without` or no grouping none. The hints are the grouping's labels, the
+// unwrapped label and the labels of the filters after the unwrap, each name ending in _extracted also without it.
+// Under hints Loki's parser reads a key only when it is a listed label or a hinted one, and stops once it has written
+// every hinted label (recorded: TestUnwrapExtractionListWideMatchesLoki).
+func ParserHints(op logql.RangeOp, by *queryplan.Grouping, parentOp logql.VectorOp, parentBy *queryplan.Grouping, label string, post []queryplan.Stage) map[string]bool {
+	g := by
+	if g == nil && parentOp == logql.VectorSum && (op == logql.RangeSumOverTime || op == logql.RangeRate) {
+		g = parentBy
+		if g == nil {
+			g = &queryplan.Grouping{}
 		}
-		return 0, false
 	}
-	return 0, false
+	if g == nil || g.Without {
+		return nil
+	}
+	required := map[string]bool{}
+	add := func(name string) {
+		required[name] = true
+		if trimmed, ok := strings.CutSuffix(name, "_extracted"); ok {
+			required[trimmed] = true
+		}
+	}
+	for _, name := range g.Labels {
+		add(name)
+	}
+	add(label)
+	for _, st := range post {
+		if lf, ok := st.(*queryplan.LabelFilter); ok && lf.Expr != nil {
+			filterLabels(lf.Expr, add)
+		}
+	}
+	return required
+}
+
+// filterLabels calls add with the label of every leaf of a label filter.
+func filterLabels(e *logql.LabelFilterExpr, add func(string)) {
+	if e == nil {
+		return
+	}
+	if e.IsLeaf() {
+		if e.Name != "" {
+			add(e.Name)
+		}
+		return
+	}
+	filterLabels(e.Left, add)
+	filterLabels(e.Right, add)
 }
 
 // listedFieldsDistinct is a list whose names and keys are all distinct, whose aliases do not take another field's key

@@ -3,8 +3,10 @@ package proxy
 import (
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/lower"
 )
 
 // templateAggregationsOf peels the vector aggregations the template evaluator applies (templateAggregationRuns) off
@@ -63,18 +65,109 @@ func listedLogfmtFields(fields []logqlpkg.ExtractionField, label string) ([]logq
 	return out, true
 }
 
-// listedRangeGroupingHinted reports a grouping of the range function's own (`max_over_time(...) by (msg)`) that names a
-// label the list writes besides the unwrapped one. Under such a grouping Loki's parser reads only the labels the grouping and the unwrap need and
-// stops once it holds them, so the pair it keeps depends on the order of the line's keys (recorded:
-// TestUnwrapExtractionListWideMatchesLoki, semantics/unwrap-extraction-list-range-grouping-hints); the evaluator reads
-// every pair, so the read keeps the routes it had.
-func listedRangeGroupingHinted(g *logqlpkg.Grouping, fields []logqlpkg.ExtractionField, label string) bool {
-	if g == nil || g.Without {
+// listedLogfmtParse is Loki's logfmt parser with an extraction list (`| logfmt d="duration_ms", msg`) as the listed
+// read runs it, recorded from Loki's engine (TestUnwrapExtractionListWideMatchesLoki):
+//   - every listed label a stored label does not hold is written empty first;
+//   - a pair of the line is read when its key (sanitized as a label name) is a listed label, or, under parser hints, a
+//     required label (with no hints, every key);
+//   - a key that is the source key of a listed label writes that label; a listed label a stored label holds is
+//     written with the _extracted suffix, and when that name was already written, or the hints do not require it,
+//     the parser stops reading the line;
+//   - a value that is not valid UTF-8 writes an empty label;
+//   - under hints, the parser stops once every required label is written.
+//
+// So with no hints the last pair of a label's keys wins; under hints a source key the query does not name is not
+// read, and the first pairs that complete the required labels win.
+type listedLogfmtParse struct {
+	fields []logqlpkg.ExtractionField
+	// required are the labels of the query's parser hints (listedParserHints), nil when Loki has none.
+	required map[string]bool
+}
+
+// should is whether the hints let the parser read key.
+func (lp *listedLogfmtParse) should(key string) bool {
+	return lp.required == nil || lp.required[key]
+}
+
+// listed is the listed label of name, or false.
+func (lp *listedLogfmtParse) listed(name string) bool {
+	return slices.ContainsFunc(lp.fields, func(f logqlpkg.ExtractionField) bool { return f.Name == name })
+}
+
+// parse runs the list over line: labels are the entry's labels, parsed marks the ones a parser wrote.
+func (lp *listedLogfmtParse) parse(line string, labels map[string]string, parsed map[string]bool) {
+	extracted := make(map[string]bool, len(lp.fields)+1)
+	stored := func(name string) bool {
+		_, ok := labels[name]
+		return ok && !parsed[name]
+	}
+	set := func(name, value string) {
+		labels[name], parsed[name], extracted[name] = value, true, true
+	}
+	for _, f := range lp.fields {
+		if !stored(f.Name) {
+			set(f.Name, "")
+		}
+	}
+	done := false
+	lokiLogfmtPairs(line, func(key, value string) {
+		if done {
+			return
+		}
+		key = orderedJSONLabelName(key, true)
+		if key == "" {
+			return
+		}
+		if !lp.listed(key) && (!lp.should(key) || extracted[key]) {
+			return
+		}
+		for _, f := range lp.fields {
+			if key == f.Expression {
+				key = f.Name
+				break
+			}
+		}
+		if !lp.listed(key) {
+			return
+		}
+		if stored(key) {
+			key += extractedSuffix
+			if extracted[key] || !lp.should(key) {
+				done = true
+				return
+			}
+		}
+		if !utf8.ValidString(value) || strings.ContainsRune(value, utf8.RuneError) {
+			value = ""
+		}
+		set(key, value)
+		done = lp.allRequired(extracted)
+	})
+}
+
+// allRequired is whether every label the hints require is written.
+func (lp *listedLogfmtParse) allRequired(extracted map[string]bool) bool {
+	if len(lp.required) == 0 || len(extracted) < len(lp.required) {
 		return false
 	}
-	return slices.ContainsFunc(fields, func(f logqlpkg.ExtractionField) bool {
-		return f.Name != label && (slices.Contains(g.Labels, f.Name) || slices.Contains(g.Labels, f.Name+"_extracted"))
-	})
+	for name := range lp.required {
+		if !extracted[name] {
+			return false
+		}
+	}
+	return true
+}
+
+// listedParserHints are the labels Loki's parser hints require of the range function ra over an unwrap of label,
+// under aggs vector aggregations (innermost first), with post the stages after the unwrap; nil when Loki has none
+// (lower.ParserHints, which the response key fence reads too).
+func listedParserHints(aggs []*logqlpkg.VectorAggregation, ra *logqlpkg.RangeAggregation, label string, post []logqlpkg.Stage) map[string]bool {
+	var parentOp logqlpkg.VectorOp
+	var parentBy *logqlpkg.Grouping
+	if len(aggs) > 0 {
+		parentOp, parentBy = aggs[0].Op, aggs[0].Grouping
+	}
+	return lower.ParserHints(ra.Op, ra.Grouping, parentOp, parentBy, label, post)
 }
 
 // listedLogfmtLabelReplace reports whether query is label_replace calls over a query the listed logfmt read answers
@@ -102,9 +195,7 @@ func listedLogfmtLabelReplace(query string) bool {
 // listedPlanFields is the extraction list the listed read evaluates for a logfmt stage ps before an unwrap of label,
 // under aggs vector aggregations of the range function ra, or false when the read does not take it. A plain key keeps
 // the stats path for the functions whose buckets compose (tryUnwrapViaStatsFastPath) and is read here only alone, at the
-// root and without an offset (semantics/unwrap-listed-plain-key-long-window); any other list is listedLogfmtFields',
-// except under a grouping of the range function's own that names another listed label
-// (semantics/unwrap-extraction-list-range-grouping-hints).
+// root and without an offset (semantics/unwrap-listed-plain-key-long-window); any other list is listedLogfmtFields'.
 func listedPlanFields(ra *logqlpkg.RangeAggregation, aggs int, ps *logqlpkg.ParserStage, label string) ([]logqlpkg.ExtractionField, bool) {
 	field := ps.Fields[0]
 	if field.Name == label && field.Expression == field.Name && listedStatsFuncs[ra.Op] {
@@ -113,6 +204,5 @@ func listedPlanFields(ra *logqlpkg.RangeAggregation, aggs int, ps *logqlpkg.Pars
 	if len(ps.Fields) == 1 && field.Name == label && field.Expression == field.Name {
 		return ps.Fields, aggs == 0 && !ra.HasOffset()
 	}
-	fields, ok := listedLogfmtFields(ps.Fields, label)
-	return fields, ok && !listedRangeGroupingHinted(ra.Grouping, ps.Fields, label)
+	return listedLogfmtFields(ps.Fields, label)
 }
