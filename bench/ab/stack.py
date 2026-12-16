@@ -175,7 +175,7 @@ PROFILE_KEYS = {"align_queries_with_step": ("query_range", "align_queries_with_s
                 "max_cache_freshness_per_query": ("limits_config", "max_cache_freshness_per_query")}
 
 
-def profile_settings(config_yaml):
+def profile_settings(config_yaml, expected_lookback=None):
     """The settings the profiles differ in, from Loki's /config (YAML text); a missing one is None."""
     sections, current = {}, None
     for line in config_yaml.splitlines():
@@ -184,6 +184,10 @@ def profile_settings(config_yaml):
         elif current and (m := re.match(r"^  ([A-Za-z0-9_]+):\s+(\S+)\s*$", line)):
             sections.setdefault(current, {}).setdefault(m.group(1), m.group(2))
     out = {}
+    if expected_lookback is not None:
+        actual = sections.get("ingester", {}).get("query_store_max_look_back_period")
+        if actual != expected_lookback:
+            raise RuntimeError(f"Loki store lookback: /config says {actual}, expected {expected_lookback}")
     for name, (section, key) in PROFILE_KEYS.items():
         value = sections.get(section, {}).get(key)
         out[name] = {"true": True, "false": False}.get(value, value)
@@ -198,6 +202,7 @@ class Stack:
         self.alike_keys = False
         self.before_flush = None  # called by seed() after the last push, before Loki's /flush
         self.history_overlays = {}
+        self.history_lookback = {}
         self.extra_overlays = list(overlays)  # further compose files after OVERLAY (relative to root)
         self.profile = profile_check(profile)
         if self.extra_overlays and self.profile != "aligned":
@@ -224,7 +229,7 @@ class Stack:
     def configure_history(self, out, profiles, oldest_age):
         """Override only retention in this A/B project's resolved backend commands, across Loki restarts.
 
-        Loki also runs with LOKI_AB_FLAGS (larger gRPC messages between its querier and its frontend). The shared
+        Loki also gets larger gRPC messages and a store lookback covering the whole fixture. The shared
         e2e config is not touched."""
         days = max(1, math.ceil((oldest_age + HISTORY_MARGIN_S) / 86400))
         original_profile = self.profile
@@ -232,6 +237,7 @@ class Stack:
             for profile in profiles:
                 self.profile = profile
                 self.history_overlays.pop(profile, None)
+                self.history_lookback.pop(profile, None)
                 services = json.loads(self.compose("config", "--format", "json", "loki", "victorialogs",
                                                    capture=True))["services"]
                 overlay = {}
@@ -250,13 +256,17 @@ class Stack:
                             command.remove(current)
                         command.append(f"{flag}={duration}")
                     if service == "loki":
-                        names = {flag.split("=", 1)[0] for flag in LOKI_AB_FLAGS}
-                        command = [x for x in command if x.split("=", 1)[0] not in names] + list(LOKI_AB_FLAGS)
+                        # Keep the moving ingester/store boundary outside the seeded window, including
+                        # the same measurement margin as retention. Check the effective duration on /config.
+                        flags_ab = (*LOKI_AB_FLAGS, f"-ingester.query-store-max-look-back-period={days * 24}h")
+                        names = {flag.split("=", 1)[0] for flag in flags_ab}
+                        command = [x for x in command if x.split("=", 1)[0] not in names] + list(flags_ab)
                     overlay[service] = {"command": command}
                 path = os.path.abspath(os.path.join(out, f"fixture-retention-{profile}.json"))
                 with open(path, "w") as f:
                     json.dump({"services": overlay}, f, indent=2)
                 self.history_overlays[profile] = [path]
+                self.history_lookback[profile] = f"{days * 24}h0m0s"
         finally:
             self.profile = original_profile
 
@@ -333,7 +343,11 @@ class Stack:
     def loki_settings(self):
         """The two settings that differ between the profiles, as Loki reports them on /config."""
         _, body = http_get(f"{self.loki}/config", timeout=10)
-        return profile_settings(body.decode())
+        expected = self.history_lookback.get(self.profile)
+        settings = profile_settings(body.decode(), expected)
+        if expected is not None:
+            log(f"Loki {self.profile} /config confirms ingester store lookback {expected}")
+        return settings
 
     def restart_count(self):
         out = subprocess.check_output(["docker", "inspect", self.vl_container, "--format", "{{.RestartCount}}"], text=True)
