@@ -1628,6 +1628,7 @@
     "semantics/unwrap-bare-root-raw-read-once | query",
     "semantics/unwrap-bare-root-series-bucket-merge | compare:observed",
     "semantics/unwrap-bare-root-series-bucket-merge | gap:fixed",
+    "semantics/unwrap-bare-root-series-bucket-merge | perf",
     "semantics/unwrap-bare-root-series-bucket-merge | query",
     "semantics/unwrap-bytes-pushdown-near-2-64 | applies_to",
     "semantics/unwrap-bytes-pushdown-near-2-64 | compare:observed",
@@ -4116,6 +4117,7 @@
     "internal/queryplan/lower/route_query_test.go | architecture-syntax-package-layering",
     "internal/queryplan/lower/route_rank_test.go | architecture-syntax-package-layering",
     "internal/queryplan/lower/route_rank_test.go | semantics/label-replace-aggregation-over-transform",
+    "internal/queryplan/lower/route_root_merge_test.go | architecture-syntax-package-layering",
     "internal/queryplan/lower/route_test.go | architecture-syntax-package-layering",
     "internal/queryplan/lower/series_agg_test.go | architecture-syntax-package-layering",
     "internal/queryplan/lower/series_fold_test.go | semantics/unwrap-conversion-error",
@@ -4945,12 +4947,12 @@
       "operator": 19
     },
     "claiming_tests": {
-      "go": 1188,
+      "go": 1189,
       "playwright": 3
     },
     "page_kinds": {
       "drilldown": 24,
-      "explore": 184,
+      "explore": 185,
       "label-browser": 1,
       "log-context": 1,
       "tail": 2
@@ -4965,7 +4967,7 @@
       "pipeline_error": 15,
       "ranked_values": 2
     },
-    "shape_covers_distinct": 162,
+    "shape_covers_distinct": 163,
     "shapes_path_only": 10,
     "unwired_items": 167,
     "wired_items": 645
@@ -5131,6 +5133,7 @@
     "explore-unpack-sum-rate",
     "explore-unpack-sum-times-two",
     "explore-unwrap-alike-keys-nested",
+    "explore-unwrap-bare-root-stddev",
     "explore-unwrap-conversion-error",
     "explore-unwrap-duration-seconds",
     "explore-unwrap-first-last-per-line",
@@ -5984,6 +5987,8 @@
     "unwrap-alike-keys/unwrap_alike_keys_json",
     "unwrap-alike-keys/unwrap_alike_keys_logfmt",
     "unwrap-alike-keys/unwrap_alike_keys_nested",
+    "unwrap-bare-root/R1 json latency_ms max_over_time at the root, one app, level and error",
+    "unwrap-bare-root/R2 logfmt latency_ms avg_over_time at the root, one app, level, provider and attempt",
     "unwrap-conversion-error/E1 json duration_ms sum by service",
     "unwrap-conversion-error/E2 json duration_ms p95 by service",
     "unwrap-conversion-error/E3 logfmt latency_ms rate, production",
