@@ -1333,6 +1333,62 @@ func (p *Proxy) serveTemplatePipeline(w http.ResponseWriter, r *http.Request, qu
 		}
 		return p.serveTemplateBinary(w, r, query, instant)
 	}
+	return p.serveTemplatePlan(w, r, plan, instant), true
+}
+
+// listedLogfmtUnwrapPlan selects the row evaluator when unpacking every key
+// would read a different value. A listed alias reads its source key and a
+// missing output name can only come from the labels already on the entry.
+func listedLogfmtUnwrapPlan(query string) *templatePipelinePlan {
+	if !strings.Contains(query, "logfmt") || !strings.Contains(query, "unwrap") {
+		return nil
+	}
+	expr, ok := sharedLogQLExpr(query)
+	if !ok {
+		return nil
+	}
+	ra, ok := expr.(*logqlpkg.RangeAggregation)
+	if !ok || ra.HasOffset() || ra.RangeDuration <= 0 || templateUnwrapFuncs[ra.Op] == "" {
+		return nil
+	}
+	inner, ok := ra.Inner.(*logqlpkg.LogQuery)
+	if !ok || len(inner.Pipeline) < 2 {
+		return nil
+	}
+	i := slices.IndexFunc(inner.Pipeline, func(s logqlpkg.Stage) bool { return !rawLineFilter(s) })
+	if i < 0 || i+1 >= len(inner.Pipeline) {
+		return nil
+	}
+	ps, ok := inner.Pipeline[i].(*logqlpkg.ParserStage)
+	if !ok || ps.Type != logqlpkg.ParserLogfmt || len(ps.Fields) != 1 || ps.Strict || ps.KeepEmpty {
+		return nil
+	}
+	uw, ok := inner.Pipeline[i+1].(*logqlpkg.UnwrapStage)
+	if !ok {
+		return nil
+	}
+	field := ps.Fields[0]
+	if field.Name == uw.Label && field.Expression == field.Name {
+		return nil // Plain keys retain the stats path.
+	}
+	plan := &templatePipelinePlan{expr: expr, rangeOp: ra.Op, window: ra.RangeDuration, rangeText: ra.Range, rawPrefix: true}
+	if templateUnwrapPlan(plan, ra, inner, i+1) == nil {
+		return nil
+	}
+	plan.prefixQuery = &logqlpkg.LogQuery{Selector: inner.Selector, Pipeline: inner.Pipeline[:i]}
+	plan.prefix = plan.prefixQuery.String()
+	// The source and output names both write the label. The last pair
+	// wins in either order (TestUnwrapErrorAfterExtractionListMatchesLoki).
+	// Keep the shared AST and other template queries unchanged.
+	stage := *ps
+	if field.Expression != field.Name {
+		stage.Fields = []logqlpkg.ExtractionField{field, {Name: field.Name, Expression: field.Name}}
+	}
+	plan.stages = []logqlpkg.Stage{&stage}
+	return plan
+}
+
+func (p *Proxy) serveTemplatePlan(w http.ResponseWriter, r *http.Request, plan *templatePipelinePlan, instant bool) int {
 	markQueryStepsRoute(r.Context(), "template-pipeline")
 	var body []byte
 	var err error
@@ -1344,16 +1400,16 @@ func (p *Proxy) serveTemplatePipeline(w http.ResponseWriter, r *http.Request, qu
 	var failure *templatePrefixFailure
 	switch {
 	case errors.As(err, &failure) && failure.pipeline != nil:
-		return p.fail(w, r, failure.pipeline), true
+		return p.fail(w, r, failure.pipeline)
 	case errors.As(err, &failure):
 		writeTemplatePrefixFailure(w, failure)
-		return failure.code, true
+		return failure.code
 	case err != nil:
-		return p.fail(w, r, err), true
+		return p.fail(w, r, err)
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_, _ = w.Write(body) // nosemgrep: go.lang.security.audit.xss.no-direct-write-to-responsewriter -- Content-Type set above; the evaluator's own JSON
-	return http.StatusOK, true
+	return http.StatusOK
 }
 
 // serveTemplateLabelReplace answers label_replace calls at the root over an expression whose template output the
