@@ -1,0 +1,112 @@
+# Repository inputs of the fuzz smoke targets beyond their package closure.
+#
+# scripts/ci/fuzz_smoke.py keys each target on the in-module directories its test
+# binary is built from. A package whose code shows an escape (a "../ path,
+# runtime.Caller, os.Getwd, os.Executable, exec.Command) is keyed on the whole
+# tracked tree, unless it is listed here: then its key is those directories plus
+# the inputs below and this file.
+#
+# `python3 scripts/ci/fuzz_smoke.py verify` (run by the lint job's unit tests)
+# runs the seed corpus of every listed package's smoke targets with
+# -test.testlogfile and fails when a run reads a repository path outside the
+# package's directories and its inputs, when an input is not read, or when a
+# process start recorded below runs. A file with more escape sites than recorded
+# keys every package that builds it on the whole tree again until
+# `verify --write-sites` records the new count after the check passes.
+#
+# Columns (tab separated):
+#   package  <go package dir>  <space-separated files or directories it reads, or ->
+#   sites    <file>            <escape sites verified for it>
+package	internal/cache	-
+package	internal/capability	-
+package	internal/clientauth	-
+package	internal/clientprofile	-
+package	internal/logql	-
+package	internal/logsql	-
+package	internal/metrics	-
+package	internal/proxy	-
+package	internal/querycorpus	-
+package	internal/queryplan	bench/ab/shapes.json conformance/registry/cases test/e2e-compat/query-semantics-matrix.json
+package	internal/queryplan/lower	-
+package	internal/rulesmigrate	-
+package	internal/translate	-
+package	internal/translator	-
+package	test/caseverify	-
+package	test/ciworkflows	-
+sites	internal/cache/retention_trace_test.go	1
+sites	internal/logsql/ip_range_vl_test.go	1
+sites	internal/logsql/support_policy_test.go	5
+sites	internal/metrics/cache_signal_dashboard_test.go	2
+sites	internal/metrics/scrape_assets_test.go	2
+sites	internal/proxy/client_profile_drift_test.go	3
+sites	internal/proxy/drilldown_budget_gates_test.go	1
+sites	internal/proxy/error_layer_gate_test.go	1
+sites	internal/proxy/field_value_translation_property_test.go	1
+sites	internal/proxy/keyword_fold_runes_test.go	2
+sites	internal/proxy/label_filter_readers_differential_test.go	2
+sites	internal/proxy/log_sites_test.go	1
+sites	internal/proxy/loki_oracle_test.go	3
+sites	internal/proxy/ordered_json_recorded_test.go	2
+sites	internal/proxy/physical_sites_bench_test.go	1
+sites	internal/proxy/plan_spellings_loki_test.go	1
+sites	internal/proxy/range_duration_differential_test.go	2
+sites	internal/proxy/reprint_translation_test.go	2
+sites	internal/proxy/reserved_field_case_fence_test.go	2
+sites	internal/proxy/reserved_field_test.go	2
+sites	internal/proxy/response_key_fence_parser_test.go	2
+sites	internal/proxy/response_key_fences_test.go	5
+sites	internal/proxy/security_policy_regression_test.go	1
+sites	internal/proxy/tenant_auth_loki_answers_test.go	1
+sites	internal/proxy/tenant_routing_test.go	1
+sites	internal/proxy/unpack_parser_error_test.go	1
+sites	internal/querycorpus/binop_route_bench_test.go	1
+sites	internal/querycorpus/exotic_names_oracle_test.go	1
+sites	internal/querycorpus/golden_test.go	1
+sites	internal/querycorpus/grammar_sweep_test.go	4
+sites	internal/querycorpus/json_line_errors_test.go	1
+sites	internal/querycorpus/logql_surface_loki_test.go	1
+sites	internal/querycorpus/loki_report_test.go	2
+sites	internal/querycorpus/oracle_test.go	6
+sites	internal/querycorpus/oracle_tests_ci_test.go	4
+sites	internal/querycorpus/outbound_guard_test.go	2
+sites	internal/querycorpus/plan_corpus_test.go	2
+sites	internal/querycorpus/plan_logical_test.go	3
+sites	internal/querycorpus/plan_loki_vl_diff_test.go	1
+sites	internal/querycorpus/plan_loki_vl_metric_diff_test.go	1
+sites	internal/querycorpus/rank_step_bench_test.go	1
+sites	internal/querycorpus/record_capture.go	3
+sites	internal/querycorpus/report_test.go	2
+sites	internal/querycorpus/series_agg_grid_test.go	1
+sites	internal/querycorpus/sites_test.go	3
+sites	internal/querycorpus/unpack_error_lines_test.go	1
+sites	internal/querycorpus/vector_agg_loki_test.go	1
+sites	internal/queryplan/bench_test.go	2
+sites	internal/queryplan/corpus_test.go	4
+sites	internal/queryplan/loki_oracle_test.go	2
+sites	internal/queryplan/lower/binop_bench_test.go	1
+sites	internal/queryplan/lower/delete_filter_test.go	1
+sites	internal/queryplan/lower/lower_bench_test.go	1
+sites	internal/queryplan/lower/lower_test.go	1
+sites	internal/queryplan/lower/metric_stages_bench_test.go	1
+sites	internal/queryplan/lower/parser_labels_test.go	1
+sites	internal/queryplan/lower/parser_metric_bench_test.go	1
+sites	internal/queryplan/lower/range_agg_bench_test.go	1
+sites	internal/queryplan/lower/rate_bench_test.go	1
+sites	internal/queryplan/lower/route_bench_test.go	2
+sites	internal/queryplan/lower/route_query_test.go	1
+sites	internal/queryplan/lower/route_rank_test.go	1
+sites	internal/queryplan/lower/route_test.go	1
+sites	internal/queryplan/lower/unwrap_bench_test.go	1
+sites	internal/queryplan/lower/vector_agg_bench_test.go	1
+sites	internal/queryplan/lower/vector_agg_nested_bench_test.go	1
+sites	internal/translator/ip_scan_reference_test.go	1
+sites	test/caseverify/blocked_test.go	3
+sites	test/caseverify/runner_test.go	2
+sites	test/caseverify/variant_route_test.go	2
+sites	test/ciworkflows/docs_site_base_url_test.go	2
+sites	test/ciworkflows/inventory_test.go	4
+sites	test/ciworkflows/main.go	1
+sites	test/ciworkflows/pipefail_test.go	1
+sites	test/ciworkflows/wiring_test.go	2
+sites	test/oraclerun/oraclerun.go	2
+sites	test/oraclerun/serve.go	1

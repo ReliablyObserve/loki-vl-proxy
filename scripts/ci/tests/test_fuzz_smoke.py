@@ -153,7 +153,12 @@ class KeyTest(unittest.TestCase):
         "e/e_test.go": 'package e\n\nimport (\n\t"os"\n\t"testing"\n)\n\nfunc FuzzE(f *testing.F) {\n\t_, _ = os.ReadFile("../docs/x.txt")\n\tf.Fuzz(func(t *testing.T, s string) {})\n}\n',
         "docs/x.txt": "one\n",
         "other/readme.txt": "one\n",
+        "CHANGELOG.md": "one\n",
+        "p/p.go": 'package p\n\nimport "os/exec"\n\nfunc Start() error { return exec.Command("go", "version").Run() }\n',
+        "p/p_test.go": 'package p\n\nimport "testing"\n\nfunc FuzzP(f *testing.F) { f.Fuzz(func(t *testing.T, s string) {}) }\n',
     }
+    E_TEST = FILES["e/e_test.go"]
+    LISTED = "package\te\tdocs/x.txt\nsites\te/e_test.go\t1\n"
 
     def setUp(self):
         self.root = Path(tempfile.mkdtemp())
@@ -165,8 +170,15 @@ class KeyTest(unittest.TestCase):
         subprocess.run(["git", "init", "-q"], cwd=self.root, check=True)
         subprocess.run(["git", "add", "."], cwd=self.root, check=True)
 
-    def key(self, package, name, **kw):
-        return fs.target_key(target(name, package, **kw), self.root)
+    def key(self, package, name, inputs=None, **kw):
+        if inputs is None:
+            return fs.target_key(target(name, package, **kw), self.root)
+        return fs.target_key(target(name, package, **kw), self.root, inputs=inputs)
+
+    def listed(self, text=None):
+        path = self.root / "inputs.tsv"
+        path.write_text(self.LISTED if text is None else text)
+        return path
 
     def change(self, name, text):
         (self.root / name).write_text(text)
@@ -216,12 +228,109 @@ class KeyTest(unittest.TestCase):
         self.change("other/readme.txt", "three\n")
         self.assertEqual(self.key("a", "FuzzA"), a, "a package without the escape stays narrow")
 
+    def test_a_listed_package_ignores_edits_outside_its_directories_and_inputs(self):
+        inputs = self.listed()
+        e = self.key("e", "FuzzE", inputs)
+        self.change("CHANGELOG.md", "two\n")
+        self.change("other/readme.txt", "two\n")
+        self.assertEqual(self.key("e", "FuzzE", inputs), e, "a docs or CHANGELOG edit")
+        self.assertNotEqual(self.key("e", "FuzzE"), self.key("e", "FuzzE", inputs), "unlisted, the same package is keyed on the whole tree")
+
+    def test_a_listed_package_follows_its_files_its_imports_its_inputs_and_the_list(self):
+        inputs = self.listed()
+        for name, text in (("docs/x.txt", "two\n"), ("e/e.go", "package e\n\nconst X = 1\n"),
+                           ("e/testdata/fuzz/FuzzE/seed", "go test fuzz v1\nstring(\"y\")\n")):
+            with self.subTest(changed=name):
+                e = self.key("e", "FuzzE", inputs)
+                (self.root / name).parent.mkdir(parents=True, exist_ok=True)
+                self.change(name, text)
+                self.assertNotEqual(self.key("e", "FuzzE", inputs), e)
+        e = self.key("e", "FuzzE", inputs)
+        self.listed(self.LISTED + "package\ta\t-\n")
+        self.assertNotEqual(self.key("e", "FuzzE", inputs), e, "the list itself")
+        a = self.key("a", "FuzzA", inputs)
+        self.change("b/b.go", "package b\n\nfunc B() int { return 2 }\n")
+        self.assertNotEqual(self.key("a", "FuzzA", inputs), a, "a source the package imports")
+
+    def test_a_declared_directory_covers_a_file_added_below_it(self):
+        inputs = self.listed("package\te\tdocs\nsites\te/e_test.go\t1\n")
+        e = self.key("e", "FuzzE", inputs)
+        self.change("docs/new-case.yaml", "id: x\n")
+        self.assertNotEqual(self.key("e", "FuzzE", inputs), e)
+
+    def test_an_escape_site_the_list_did_not_record_keys_the_whole_tree_again(self):
+        inputs = self.listed()
+        self.change("e/e_test.go", self.E_TEST + '\nvar other = "../other/readme.txt"\n')
+        e = self.key("e", "FuzzE", inputs)
+        self.change("other/readme.txt", "two\n")
+        self.assertNotEqual(self.key("e", "FuzzE", inputs), e)
+
+    def test_a_test_file_that_starts_a_process_keys_the_whole_tree(self):
+        inputs = self.listed("package\te\tdocs/x.txt\nsites\te/e_test.go\t9\n")
+        self.change("e/e_test.go", self.E_TEST.replace('"os"\n', '"os"\n\t"os/exec"\n') + "\nvar _ = exec.Command\n")
+        e = self.key("e", "FuzzE", inputs)
+        self.change("other/readme.txt", "two\n")
+        self.assertNotEqual(self.key("e", "FuzzE", inputs), e)
+
+    def test_a_malformed_list_is_doubt(self):
+        self.assertIsNone(self.key("e", "FuzzE", self.listed("package\te\n")))
+        self.assertIsNone(self.key("e", "FuzzE", self.listed("package\te\t../outside\n")))
+
+    def test_verify_holds_for_a_list_that_matches_the_seed_run(self):
+        self.assertEqual(fs.verify_package("e", [target("FuzzE", "e")], self.root, self.listed()), [])
+
+    def test_verify_fails_when_a_declared_input_is_removed(self):
+        inputs = self.listed("package\te\t-\nsites\te/e_test.go\t1\n")
+        problems = "\n".join(fs.verify_package("e", [target("FuzzE", "e")], self.root, inputs))
+        self.assertIn("open docs/x.txt: outside the package's directories and its declared inputs", problems)
+
+    def test_verify_fails_on_an_input_that_is_not_read_and_on_an_unrecorded_site(self):
+        inputs = self.listed("package\te\tdocs/x.txt other/readme.txt\n")
+        problems = "\n".join(fs.verify_package("e", [target("FuzzE", "e")], self.root, inputs))
+        self.assertIn("declared input other/readme.txt is not read", problems)
+        self.assertIn("e/e_test.go: 1 escape sites, 0 recorded", problems)
+
+    def test_verify_fails_when_a_recorded_process_start_runs(self):
+        inputs = self.listed("package\tp\t-\nsites\tp/p.go\t1\n")
+        self.assertEqual(fs.verify_package("p", [target("FuzzP", "p")], self.root, inputs), [], "a start the seed run never reaches")
+        self.change("p/p_test.go", 'package p\n\nimport "testing"\n\nfunc FuzzP(f *testing.F) {\n\t_ = Start()\n\tf.Fuzz(func(t *testing.T, s string) {})\n}\n')
+        problems = "\n".join(fs.verify_package("p", [target("FuzzP", "p")], self.root, inputs))
+        self.assertIn("p/p.go:5: ran in the seed run", problems)
+
+    def test_write_sites_records_the_counts_once_the_run_holds(self):
+        inputs = self.listed("package\te\tdocs/x.txt\n")
+        self.assertEqual(fs.verify([target("FuzzE", "e")], self.root, inputs, write_sites=True), [])
+        self.assertEqual(fs.load_inputs(inputs), ({"e": ["docs/x.txt"]}, {"e/e_test.go": 1}))
+
     def test_a_dependency_outside_the_module_and_the_module_cache_is_doubt(self):
         self.assertIsNone(fs.target_key(target("FuzzA", "a"), self.root, dirs_for=lambda package, root: None))
 
     def test_a_package_that_does_not_build_is_doubt(self):
         self.change("a/a.go", "package a\n\nimport \"example.test/missing\"\n")
         self.assertIsNone(self.key("a", "FuzzA"))
+
+
+@unittest.skipUnless(shutil.which("go") and shutil.which("git"), "needs go and git")
+class RepositoryInputsTest(unittest.TestCase):
+    """fuzz_smoke_inputs.tsv against this repository."""
+
+    def test_every_listed_package_reads_only_what_its_key_covers(self):
+        self.assertEqual(fs.verify(fs.load_registry()), [])
+
+    def test_a_query_plan_key_follows_the_case_corpus_and_ignores_the_rest_of_the_tree(self):
+        packages, _ = fs.load_inputs()
+        self.assertIn("conformance/registry/cases", packages["internal/queryplan"])
+        plan = next(t for t in fs.smoke_targets(fs.load_registry()) if t.package == "internal/queryplan")
+        key = fs.target_key(plan)
+        self.assertTrue(key)
+        tracked, tree = fs._tracked_digest, fs._tree_digest
+        self.addCleanup(setattr, fs, "_tracked_digest", tracked)
+        self.addCleanup(setattr, fs, "_tree_digest", tree)
+        fs._tracked_digest = lambda root: "a docs-only edit"
+        self.assertEqual(fs.target_key(plan), key, "not keyed on the whole tree")
+        cases = fs.ROOT / "conformance" / "registry" / "cases"
+        fs._tree_digest = lambda d, root: "a case file edit" if Path(d) == cases else tree(d, root)
+        self.assertNotEqual(fs.target_key(plan), key)
 
 
 if __name__ == "__main__":

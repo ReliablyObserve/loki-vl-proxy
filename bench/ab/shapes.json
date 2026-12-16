@@ -3194,6 +3194,35 @@
     }
    ]
   },
+   "unwrap-bare-root": {
+   "description": "A range function at the root over a label unwrapped after a bare json or logfmt parser, on a window of one app and level narrowed by line filters to about a hundred series at 1h and a few hundred at 6h (the seed's lines each carry a unique id, so a series is about a line, and the merge serves a window only when its rows are few): the handlers answer it from the buckets of its series on the Loki-compatible profile (semantics/unwrap-bare-root-series-bucket-merge) and the plan's route rule names it (MetricRoute RootMerge). R1 reads the json parser, R2 the logfmt parser. The visual page explore-unwrap-bare-root-stddev shows the same route on the api-gateway error stream narrowed by line filters to about eighty series at 1h. Run with the control set.",
+   "ranges": [
+    "1h",
+    "6h"
+   ],
+   "shapes": [
+    {
+     "name": "R1 json latency_ms max_over_time at the root, one app, level and error",
+     "query": "max_over_time({app=\"ml-serving\", level=\"error\"} |= \"oom_killed\" | json | unwrap latency_ms [5m])",
+     "covers": [
+      "semantics/unwrap-bare-root-series-bucket-merge",
+      "metric-series-identity",
+      "loki_api_v1_query_range",
+      "quality/query-range-settled-steps"
+     ]
+    },
+    {
+     "name": "R2 logfmt latency_ms avg_over_time at the root, one app, level, provider and attempt",
+     "query": "avg_over_time({app=\"payment-service\", level=\"warn\"} |= \"provider=stripe\" |= \"attempt=5\" | logfmt | unwrap latency_ms [5m])",
+     "covers": [
+      "semantics/unwrap-bare-root-series-bucket-merge",
+      "metric-series-identity",
+      "loki_api_v1_query_range",
+      "quality/query-range-settled-steps"
+     ]
+    }
+   ]
+  },
    "offset-ranked-binary": {
    "description": "A ranking over a binary operation with an offset on some sides only, and a binary operation whose sides carry different offsets (PR for semantics/sort-offset-ratio-evaluation-failure and semantics/offset-different-per-range-vector): the base answers the proxy's 500, the PR reads each side at its own offset as its own VictoriaLogs stats query, as Loki does. O1 is the visual page's shape. Run with the control set.",
    "ranges": [
