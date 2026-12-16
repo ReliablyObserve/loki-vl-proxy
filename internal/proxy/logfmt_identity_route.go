@@ -332,29 +332,47 @@ func logfmtIdentityEdgeSpan(req *statsExtentRequest, first, last int64) (from, t
 }
 
 func (p *Proxy) logfmtIdentityUncovered(ctx context.Context, params url.Values, fetchStart, fetchEnd time.Time) (from, to time.Time, read bool) {
+	from, to, read, _ = p.logfmtIdentityUncoveredGroups(ctx, params, fetchStart, fetchEnd)
+	return from, to, read
+}
+
+// logfmtIdentityUncoveredGroups is logfmtIdentityUncovered that also counts the distinct groups (stats series) the
+// extent cache holds in the window's buckets: the line read bounds them together with the uncovered span's.
+func (p *Proxy) logfmtIdentityUncoveredGroups(ctx context.Context, params url.Values, fetchStart, fetchEnd time.Time) (from, to time.Time, read bool, held int) {
 	req, lastStored, ok := p.logfmtIdentityExtentRequest(ctx, params)
 	if !ok {
-		return fetchStart, fetchEnd, true
+		return fetchStart, fetchEnd, true, 0
 	}
 	if lastStored < req.first {
 		from, to = logfmtIdentityEdgeSpan(req, req.first, req.last)
-		return from, to, true
+		return from, to, true, 0
 	}
 	// As statsExtentAnswer: a read of these buckets that just finished may still be being stored.
 	p.statsExtentPending.wait(ctx, req.key)
 	chunks := p.loadStatsExtentChunks(ctx, req, lastStored)
 	covered := make([][2]int64, 0, len(chunks))
+	groups := map[string]bool{}
 	for _, c := range chunks {
-		if lo, hi := max(c.from, req.first), statsExtentMin(c.to, req.last); lo <= hi {
-			covered = append(covered, [2]int64{lo, hi})
+		lo, hi := max(c.from, req.first), statsExtentMin(c.to, req.last)
+		if lo > hi {
+			continue
+		}
+		covered = append(covered, [2]int64{lo, hi})
+		for _, series := range c.series {
+			for _, point := range series.points {
+				if point.k >= lo && point.k <= hi {
+					groups[string(series.labelKey)] = true
+					break
+				}
+			}
 		}
 	}
 	gaps := statsExtentGaps(req.first, req.last, covered)
 	if len(gaps) == 0 {
-		return fetchStart, fetchEnd, false
+		return fetchStart, fetchEnd, false, len(groups)
 	}
 	from, to = logfmtIdentityEdgeSpan(req, gaps[0][0], gaps[len(gaps)-1][1])
-	return from, to, true
+	return from, to, true, len(groups)
 }
 
 // logfmtIdentitySeriesRows is how many rows of the window the series probe reads: twice the rows the window may have

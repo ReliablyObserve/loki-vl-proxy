@@ -44,8 +44,8 @@ func logfmtIdentityGateBackend(t *testing.T, n int, extra string) (*httptest.Ser
 			if strings.Contains(query, "| stats by (_stream, level, detected_level, _msg) count() as c") {
 				add("line")
 				_, _ = w.Write([]byte(`{"status":"success","data":{"resultType":"matrix","result":[` +
-					`{"metric":{"_stream":"{app=\"a\"}","_msg":"a=1 b=2"},"values":[[1799996400,"2"]]},` +
-					`{"metric":{"_stream":"{app=\"a\"}","_msg":"b=2  a=1"},"values":[[1799996400,"3"],[1799996460,"1"]]}]}}`))
+					`{"metric":{"__name__":"c","_stream":"{app=\"a\"}","_msg":"a=1 b=2"},"values":[[1799996400,"2"]]},` +
+					`{"metric":{"__name__":"c","_stream":"{app=\"a\"}","_msg":"b=2  a=1"},"values":[[1799996400,"3"],[1799996460,"1"]]}]}}`))
 				return
 			}
 			add("screened")
@@ -194,6 +194,32 @@ func TestLogfmtIdentityLineSeries(t *testing.T) {
 			}
 		}
 	}
+	// VictoriaLogs answers a stored byte that is not UTF-8 unchanged (a line pushed other than through JSON): the line
+	// is named as the exact read's decoder reads it (U+FFFD), its bytes are the stored ones (Loki's and sum_len's).
+	for _, bytesFunc := range []bool{false, true} {
+		raw := "[" + fmt.Sprintf(`{"metric":{"__name__":"c","_stream":"{app=\"a\"}","_msg":"a=%s"},"values":[[%d,"2"]]}`, "\xff", at) + "]"
+		v, err := fj.Parse(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		namer := p.newRootNamer(ctx, nil, spec)
+		series, err := logfmtIdentityLineSeries(ctx, namer, p.newLogRowLevels(), v.GetArray(), fetchStart, time.Minute, bytesFunc, 500)
+		levels := p.newLogRowLevels()
+		exact := namer.logfmtIdentityRowLabels(map[string]interface{}{"_stream": `{app="a"}`, "_msg": "a=\uFFFD"}, &levels)
+		namer.close()
+		want := 2.0
+		if bytesFunc {
+			want = 2 * 3
+		}
+		if err != nil || len(series) != 1 {
+			t.Fatalf("raw byte: %v, %v", series, err)
+		}
+		for _, s := range series {
+			if fmt.Sprint(s.Metric) != fmt.Sprint(exact) || len(s.Samples) != 1 || s.Samples[0].value != want {
+				t.Fatalf("raw byte, bytes %v: %v (the exact read names %v) %v", bytesFunc, s.Metric, exact, s.Samples)
+			}
+		}
+	}
 	// The earliest group naming __error__ answers; the others do not.
 	_, err = read(t, false, 500, group("a=1", at, 1), group("__error__=second a=2", at+60, 1), group("__error__=first a=3", at, 1))
 	if err == nil || !strings.Contains(err.Error(), "'first'") || strings.Contains(err.Error(), "second") {
@@ -205,5 +231,97 @@ func TestLogfmtIdentityLineSeries(t *testing.T) {
 	}
 	if _, err := read(t, false, 2, group("a=1", at, 1), group("a=2", at, 1), group("a=3", at, 1)); err == nil || !strings.Contains(err.Error(), "maximum number of series (2) reached") {
 		t.Fatalf("three series at a limit of two: %v", err)
+	}
+}
+
+// A window the extent cache holds in part is bounded with the groups it holds: a moved window whose new buckets each
+// hold few distinct lines, but whose held and new lines together pass the series limit, is the screened read's, though
+// its lines name one series. Every bucket holds a line of its own ("connection <bucket> closed", one series).
+//
+// conformance: semantics/ungrouped-logfmt-count-drops-parsed-labels
+func TestLogfmtIdentityLineReadBoundsHeldGroups(t *testing.T) {
+	var mu sync.Mutex
+	var bounds []int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		query := r.Form.Get("query")
+		switch r.URL.Path {
+		case "/select/logsql/field_names":
+			_, _ = w.Write([]byte(`{"values":[{"value":"_msg","hits":100},{"value":"app","hits":100}]}`))
+		case "/select/logsql/stream_field_names":
+			_, _ = w.Write([]byte(`{"values":[{"value":"app","hits":1}]}`))
+		case "/select/logsql/stats_query_range":
+			start, _ := parseVLStatsTime(r.Form.Get("start"))
+			end, _ := parseVLStatsTime(r.Form.Get("end"))
+			step, _ := parseVLWholeDuration(r.Form.Get("step"))
+			offset, _ := parseVLWholeDuration(r.Form.Get("offset"))
+			var series []string
+			if strings.Contains(query, "| stats by (_stream, level, detected_level, _msg) count() as c") {
+				for k := statsExtentFloorDiv(start+offset, step); k <= statsExtentFloorDiv(end-1+offset, step); k++ {
+					series = append(series, fmt.Sprintf(`{"metric":{"__name__":"c","_stream":"{app=\"a\"}","_msg":"connection %d closed"},"values":[[%.9f,"1"]]}`, k, float64(k*step-offset)/1e9))
+				}
+			}
+			fmt.Fprintf(w, `{"status":"success","data":{"resultType":"matrix","result":[%s]}}`, strings.Join(series, ","))
+		case "/select/logsql/query":
+			if strings.Contains(query, "| stats count_uniq(_stream, level, detected_level, _msg) limit ") {
+				from, _ := parseVLStatsTime(r.Form.Get("start"))
+				to, _ := parseVLStatsTime(r.Form.Get("end"))
+				n := int((to - from) / int64(time.Minute))
+				mu.Lock()
+				bounds = append(bounds, n)
+				mu.Unlock()
+				fmt.Fprintf(w, `{"n":"%d"}`+"\n", n)
+			}
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	c := cache.NewWithMaxBytes(time.Minute, 100000, 256<<20)
+	defer c.Close()
+	p, err := New(Config{BackendURL: srv.URL, Cache: c, LogLevel: "error", LabelStyle: LabelStyleUnderscores,
+		MetadataFieldMode: MetadataFieldModeTranslated, MaxStatsQuerySeries: 80,
+		QueryRangeExtentCache: true, QueryRangeExtentCacheTTL: time.Hour})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeTestProxy(p)
+	const q = `count_over_time({app="a"} | logfmt [1m])`
+	ctx := context.WithValue(context.Background(), statsExtentRequestKey{}, true)
+	plan := p.logfmtIdentityPlan(q)
+	fetch := func(end time.Time) {
+		t.Helper()
+		spec, ok := p.bareParserMetricSpec(p.labelsFor(ctx), q)
+		if plan == nil || !ok {
+			t.Fatal("the route does not take the query")
+		}
+		start := end.Add(-time.Hour)
+		spec, ok = resolveBareParserMetricRangeWindow(spec, fmt.Sprint(start.Unix()), fmt.Sprint(end.Unix()), "60")
+		if !ok {
+			t.Fatal("unresolved window")
+		}
+		if _, served, err := p.fetchLogfmtIdentityBuckets(ctx, plan, spec, start.UnixNano(), end.UnixNano(), int64(time.Minute)); !served || err != nil {
+			t.Fatalf("served %v, err %v", served, err)
+		}
+	}
+	end := time.Now().Add(-3 * time.Hour).Truncate(time.Minute)
+	fetch(end) // about 61 groups: the line read
+	if got := internalOperationCount(p, logfmtIdentityLineOp, "line"); got != 1 {
+		t.Fatalf("cold window: %v line reads", got)
+	}
+	fetch(end.Add(10 * time.Minute)) // about 51 held and 10 new: the line read, the bound counting what is left
+	fetch(end.Add(30 * time.Minute)) // about 41 held and 20 new: within 80 together
+	if got := internalOperationCount(p, logfmtIdentityLineOp, "line"); got != 3 {
+		t.Fatalf("moved windows within the limit: %v line reads, bounds %v", got, bounds)
+	}
+	// A wider window around the held buckets: each part is within the limit, together they are not.
+	start := end.Add(-time.Hour)
+	spec, _ := p.bareParserMetricSpec(p.labelsFor(ctx), q)
+	spec, _ = resolveBareParserMetricRangeWindow(spec, fmt.Sprint(start.Add(-time.Hour).Unix()), fmt.Sprint(end.Add(30*time.Minute).Unix()), "60")
+	if _, served, err := p.fetchLogfmtIdentityBuckets(ctx, plan, spec, start.Add(-time.Hour).UnixNano(), end.Add(30*time.Minute).UnixNano(), int64(time.Minute)); !served || err != nil {
+		t.Fatalf("wider window: served %v, err %v", served, err)
+	}
+	if got := internalOperationCount(p, logfmtIdentityLineOp, "screened"); got != 1 {
+		t.Fatalf("held and new lines past the limit: %v screened reads, bounds %v", got, bounds)
 	}
 }

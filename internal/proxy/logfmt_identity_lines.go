@@ -8,7 +8,9 @@ import (
 	"net/url"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	fj "github.com/valyala/fastjson"
 
@@ -23,10 +25,11 @@ import (
 // Loki names its rows, with no unpack and no screen in VictoriaLogs. Groups that name one series are summed, the series
 // limit is held on the merged series, and a group whose line names __error__ answers Loki's pipeline error.
 //
-// The read costs a group per distinct line of a bucket. Before it, a bounded count of the window's distinct groups
-// (lower.LogfmtIdentityLineBound) proves the window holds at most the series limit of them; a window with more (lines
-// that differ while naming fewer series, such as text without pairs), a request without a series limit, or a bound
-// that could not be read is answered by the screened read instead.
+// The read costs a group per distinct line of a bucket. Before it, a bounded count of the distinct groups of the span
+// the stats extent cache does not hold (lower.LogfmtIdentityLineBound), added to the distinct groups it holds in the
+// window, proves the assembled read holds at most the series limit of them (an upper bound: a group in both counts
+// twice); a window with more (lines that differ while naming fewer series, such as text without pairs), a request
+// without a series limit, or a bound that could not be read is answered by the screened read instead.
 
 // logfmtIdentityLineOp names the line read's decisions in the internal operation metrics.
 const logfmtIdentityLineOp = "logfmt_identity_line_read"
@@ -77,9 +80,16 @@ func (p *Proxy) fetchLogfmtIdentityLines(ctx context.Context, plan *queryplan.Pl
 	params.Set("query", logfmtIdentityLineText(selector, lower.LogfmtIdentityLineStats()...))
 	setSlidingStatsRangeParams(params, fetchStart, fetchEnd, bucket)
 	// As the screened read: the listings and the bound read only what the stats extent cache does not hold.
-	from, to, read := p.logfmtIdentityUncovered(ctx, params, fetchStart, fetchEnd)
+	from, to, read, heldGroups := p.logfmtIdentityUncoveredGroups(ctx, params, fetchStart, fetchEnd)
 	if read && screened.smaller(logfmtIdentitySpan{from, to, read}) {
 		p.recordLogfmtIdentityLine("screened_held", time.Time{})
+		return nil, false, false, held, nil
+	}
+	// The groups the extent cache holds in the window count against the limit with the uncovered span's: tails each
+	// within it cannot grow the assembled read past it. A window held whole was bounded when its buckets were read, by
+	// windows of their own: held past the limit together, it is the screened read's.
+	if heldGroups > limit {
+		p.recordLogfmtIdentityLine("screened", time.Time{})
 		return nil, false, false, held, nil
 	}
 	if read {
@@ -88,7 +98,8 @@ func (p *Proxy) fetchLogfmtIdentityLines(ctx context.Context, plan *queryplan.Pl
 		}
 		held = logfmtIdentityHeld{from, to}
 		started := time.Now()
-		within, known := p.logfmtIdentityLinesWithin(ctx, logfmtIdentityLineText(selector, lower.LogfmtIdentityLineBound(limit)...), from, to, limit)
+		budget := limit - heldGroups
+		within, known := p.logfmtIdentityLinesWithin(ctx, logfmtIdentityLineText(selector, lower.LogfmtIdentityLineBound(budget)...), from, to, budget)
 		switch {
 		case !known:
 			p.recordLogfmtIdentityLine("bound_failed", started)
@@ -188,8 +199,10 @@ func logfmtIdentityLineSeries(ctx context.Context, namer *rootNamer, rowLevels l
 }
 
 // logfmtIdentityLineEntry is a line read group's row as the exact reader reads one (logfmtIdentityRowLabels): its
-// stream, stored level fields and line, and the line's bytes. VictoriaLogs writes a byte that is not UTF-8 as U+FFFD
-// in both answers, so a group's line is the exact read's row's (TestLogfmtIdentityScreenMatchesLoki holds it).
+// stream, stored level fields and line, each as encoding/json decodes the exact read's rows (vlJSONText), and the
+// line's bytes as stored. VictoriaLogs stores a byte that is not UTF-8 as it came (a line pushed other than through
+// JSON) and writes it into its JSON answers unchanged: the exact read's decoder reads it as U+FFFD, its length (the
+// bytes of sum_len and of Loki) is the stored byte's.
 func logfmtIdentityLineEntry(metric *fj.Object) (map[string]interface{}, []byte) {
 	entry := make(map[string]interface{}, len(lower.LogfmtIdentityLineFields))
 	var line []byte
@@ -200,13 +213,33 @@ func logfmtIdentityLineEntry(metric *fj.Object) (map[string]interface{}, []byte)
 		switch name := string(k); name {
 		case "_stream", "level", detectedLevelLabel, "_msg":
 			raw := v.GetStringBytes()
-			entry[name] = string(raw)
+			entry[name] = vlJSONText(raw)
 			if name == "_msg" {
 				line = raw
 			}
 		}
 	})
 	return entry, line
+}
+
+// vlJSONText is a string VictoriaLogs wrote into a JSON answer as encoding/json reads it: a byte that is not UTF-8 is
+// U+FFFD, one for each such byte.
+func vlJSONText(b []byte) string {
+	if utf8.Valid(b) {
+		return string(b)
+	}
+	var s strings.Builder
+	s.Grow(len(b) + 8)
+	for len(b) > 0 {
+		r, n := utf8.DecodeRune(b)
+		if r == utf8.RuneError && n == 1 {
+			s.WriteRune(utf8.RuneError)
+		} else {
+			s.Write(b[:n])
+		}
+		b = b[n:]
+	}
+	return s.String()
 }
 
 // firstBucketOf is the earliest bucket of a group's values with rows, math.MaxInt64 for none.

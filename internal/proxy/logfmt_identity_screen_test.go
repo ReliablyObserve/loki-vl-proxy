@@ -14,7 +14,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-	"unicode/utf8"
 
 	fj "github.com/valyala/fastjson"
 
@@ -424,24 +423,4 @@ func writeLogfmtIdentityRecording(t *testing.T, rec logfmtVLRecording) {
 	if err := os.WriteFile(logfmtIdentityVLRecordingPath, buf.Bytes(), 0o644); err != nil {
 		t.Fatal(err)
 	}
-}
-
-// vlJSONText is a line as a JSON answer carries it, as encoding/json reads it: a byte that is not UTF-8 is
-// U+FFFD, one for each such byte.
-func vlJSONText(b []byte) string {
-	if utf8.Valid(b) {
-		return string(b)
-	}
-	var s strings.Builder
-	s.Grow(len(b) + 8)
-	for len(b) > 0 {
-		r, n := utf8.DecodeRune(b)
-		if r == utf8.RuneError && n == 1 {
-			s.WriteRune(utf8.RuneError)
-		} else {
-			s.Write(b[:n])
-		}
-		b = b[n:]
-	}
-	return s.String()
 }
