@@ -70,7 +70,11 @@ why: |
   engine digest above the default sample budget. TestRootSumStreamBeyondDefault
   checks the same threshold with a positive instance or tenant cap, a buffered
   reader and a writer with no deadline. The RS1 benchmark exercises a large
-  label set on a live stack.
+  label set on a live stack. Above the A/B retention cap, RS1 and DL3 share
+  the matrix reader. It checks every series and compares the SHA-256 digest
+  of all label sets and timestamped samples in the original window. The top
+  100 series are retained for diagnosis. BoundedCompareTest checks that
+  changing a timestamp outside those 100 still fails the comparison.
 corpus:
   dimensions:
     shapes:

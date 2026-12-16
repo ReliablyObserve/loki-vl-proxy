@@ -570,6 +570,7 @@ def bounded_proof_problems(proof, shape, measured):
     sizes = [measured[t].get("response_bytes") for t in measured]
     def summary_ok(summary):
         return (isinstance(summary, dict) and summary.get("kind") == perf_matrix.BOUNDED_KIND
+                and re.fullmatch("[0-9a-f]{64}", str(summary.get("matrix_sha256")))
                 and (summary.get("top_n"), summary.get("order")) == (spec["top_n"], spec["order"])
                 and all(type(summary.get(k)) is int and summary[k] >= 0 for k in ("series", "points"))
                 and isinstance(summary.get("total"), str) and isinstance(summary.get("top"), list)

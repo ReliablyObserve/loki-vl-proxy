@@ -70,7 +70,7 @@ import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from answers import DETECTED_LISTS, correctness_endpoint, correctness_spelling, metadata_endpoint, metadata_schema, query_rejection, strict_json  # noqa: E402
+from answers import DETECTED_LISTS, correctness_endpoint, correctness_spelling, metadata_endpoint, metadata_schema, query_rejection, strict_json, strict_options  # noqa: E402
 import report  # noqa: E402
 from bench.parity import differ  # noqa: E402
 from selection import load_shapes, query_lookback  # noqa: E402
@@ -270,6 +270,10 @@ def loki_cache_stats(body):
         cache = json.loads(body)["data"]["stats"]["cache"]
     except (ValueError, KeyError, TypeError):
         return None
+    return cache_counters(cache)
+
+
+def cache_counters(cache):
     if not isinstance(cache, dict):
         return None
     stats = {}
@@ -585,8 +589,8 @@ def stitched_reference(targets, shape, query, secs, step, end, tenant, timeout, 
 
 
 # Bounded compare (shapes.json "bounded_compare"): a query_range answer above CORRECTNESS_BODY_CAP is not kept whole;
-# it is reduced, as it arrives, to its series count, its point count, the sum of its values and its top_n series, and
-# the original window is proved on those. Only this order is read: a series' value is the sum of its points, the
+# compare a digest of every series, series and point counts, total and top_n series in the original window.
+# Only this order is read: a series' value is the sum of its points, the
 # highest first, and series of equal value in the order of their label sets (sorted name/value pairs).
 BOUNDED_ORDER = "value-desc-labels-asc"
 BOUNDED_KIND = "bounded-matrix"
@@ -601,44 +605,110 @@ def bounded_spec(shape):
     return None
 
 
-def bounded_summary(status, body, top_n):
-    """A query_range matrix answer reduced to what the bounded compare reads, or None for anything else (another
-    status, an error or warnings, a body that does not parse whole, which is how a truncated answer reads)."""
+def unique_object(items):
+    obj = dict(items)
+    if len(obj) != len(items):
+        raise ValueError("duplicate matrix field")
+    return obj
+
+
+def matrix_rows(body):
+    """Decode one result at a time. Validate the enclosing object with a placeholder at data.result."""
+    text = body.decode("utf-8")
+    match = re.search(r'"result"[ \t\r\n]*:[ \t\r\n]*\[', text)
+    if not match:
+        raise ValueError("missing matrix")
+    decoder = json.JSONDecoder(object_pairs_hook=unique_object, **strict_options())
+    pos = match.end()
+    space = re.compile(r"[ \t\r\n]*")
+    pos = space.match(text, pos).end()
+    if not text.startswith("]", pos):
+        while True:
+            row, pos = decoder.raw_decode(text, pos)
+            yield row
+            pos = space.match(text, pos).end()
+            if not text.startswith(",", pos):
+                break
+            pos = space.match(text, pos + 1).end()
+    if not text.startswith("]", pos):
+        raise ValueError("unterminated matrix")
+    # Only the injected token may decode to this object. Reject every other
+    # non-JSON constant, including a second token anywhere in the envelope.
+    marker = object()
+    tokens = []
+
+    def placeholder(token):
+        tokens.append(token)
+        return marker
+
+    options = strict_options()
+    options["parse_constant"] = placeholder
+    envelope = json.loads(text[:match.end()] + "NaN" + text[pos:], object_pairs_hook=unique_object, **options)
+    data = envelope.get("data") if isinstance(envelope, dict) else None
+    if (tokens != ["NaN"] or not isinstance(data, dict) or data.get("resultType") != "matrix"
+            or data.get("result") != [marker]
+            or envelope.get("status") != "success" or envelope.get("warnings") or envelope.get("error")):
+        raise ValueError("invalid matrix envelope")
+    return data.get("stats")
+
+
+def matrix_measurement(status, body, top_n, ranked=False):
+    """Keep row hashes for equality across all labels and samples, plus the top rows for diagnostics."""
     if status != 200:
-        return None
-    try:
-        parsed = strict_json(body)
-    except (ValueError, UnicodeError):
-        return None
-    data = parsed.get("data") if isinstance(parsed, dict) else None
-    result = data.get("result") if isinstance(data, dict) else None
-    if (parsed.get("status") != "success" or parsed.get("warnings") or parsed.get("error")
-            or data.get("resultType") != "matrix" or not isinstance(result, list)):
-        return None
-    total, points, ranked = [], 0, []
-    for series in result:
-        metric, values = (series.get("metric"), series.get("values")) if isinstance(series, dict) else (None, None)
-        if (not isinstance(metric, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in metric.items())
-                or not isinstance(values, list)):
-            return None
-        pairs = []
-        for point in values:
-            if (not isinstance(point, list) or len(point) != 2 or type(point[0]) not in (int, float)
-                    or not isinstance(point[1], str)):
-                return None
+        return None, "unparseable"
+    rows = matrix_rows(body)
+    identities, fingerprints, best = set(), [], []
+    points, running = 0, 0.0
+    stats = None
+
+    def samples():
+        nonlocal points, running, stats
+        while True:
             try:
-                pairs.append([float(point[0]), float(point[1])])
-            except ValueError:
-                return None
-        value = math.fsum(v for _, v in pairs)
-        total.extend(v for _, v in pairs)
-        points += len(pairs)
-        ranked.append((-value, json.dumps(sorted(metric.items())), pairs))
-    stats = data.get("stats")
-    top = [{"labels": key, "value": repr(-negative), "values": [[repr(t), repr(v)] for t, v in pairs]}
-           for negative, key, pairs in heapq.nsmallest(top_n, ranked, key=lambda r: (r[0], r[1]))]
-    return dict(kind=BOUNDED_KIND, top_n=top_n, order=BOUNDED_ORDER, series=len(result), points=points,
-                total=repr(math.fsum(total)), top=top, cache_raw=stats.get("cache") if isinstance(stats, dict) else None)
+                row = next(rows)
+            except StopIteration as done:
+                stats = done.value
+                return
+            if not differ.valid_metric_result({"data": {"resultType": "matrix", "result": [row]}}):
+                raise ValueError("invalid series")
+            labels = json.dumps(sorted(row["metric"].items()))
+            digest = hashlib.sha256(labels.encode())
+            identity = digest.digest()
+            if identity in identities:
+                raise ValueError("duplicate series")
+            identities.add(identity)
+            pairs = [[t, float(v)] for t, v in row["values"]]
+            if top_n:
+                digest.update(json.dumps(pairs).encode())
+                fingerprints.append(digest.digest())
+            points += len(pairs)
+            for _, value in pairs:
+                running += value
+                yield value
+            if top_n:
+                best.append((-math.fsum(v for _, v in pairs), labels, pairs))
+                if len(best) >= 2 * top_n:
+                    best[:] = heapq.nsmallest(top_n, best)
+
+    try:
+        total = math.fsum(samples())
+    except (ValueError, TypeError, OverflowError, RecursionError):
+        return None, "unparseable"
+    top = [{"labels": key, "value": repr(-negative), "values": [[repr(float(t)), repr(v)] for t, v in pairs]}
+           for negative, key, pairs in heapq.nsmallest(top_n, best)]
+    complete = hashlib.sha256()
+    fingerprints.sort()
+    for fingerprint in fingerprints:
+        complete.update(fingerprint)
+    count = len(identities)
+    summary = dict(kind=BOUNDED_KIND, top_n=top_n, order=BOUNDED_ORDER, series=count, points=points,
+                   total=repr(total), top=top, matrix_sha256=complete.hexdigest() if top_n else None,
+                   cache_raw=stats.get("cache") if isinstance(stats, dict) else None)
+    return summary, f"series={'ranked' if ranked else count} points={points} sum={running:.6g}"
+
+
+def bounded_summary(status, body, top_n):
+    return matrix_measurement(status, body, top_n)[0]
 
 
 def bounded_facets(reference, candidate):
@@ -646,7 +716,7 @@ def bounded_facets(reference, candidate):
     if not isinstance(reference, dict) or not isinstance(candidate, dict):
         return [differ.facet("bounded", "summary unavailable", "loki %s proxy %s" % (reference is not None, candidate is not None))]
     facets = []
-    for field in ("series", "points", "total"):
+    for field in ("series", "points", "total", "matrix_sha256"):
         if reference.get(field) != candidate.get(field):
             facets.append(differ.facet("bounded", f"{field} differ", f"loki {reference.get(field)} proxy {candidate.get(field)}"))
     if (reference.get("top_n"), reference.get("order")) != (candidate.get("top_n"), candidate.get("order")):
@@ -673,10 +743,9 @@ def bounded_reference(base, shape, query, secs, step, end, tenant, timeout, top_
         headers = {k: v for k, v in request_headers(shape).items() if k.lower() != "cache-control"}
         headers["Cache-Control"] = "no-cache"
         status, body, dt, at, _ = request_full(request_url(base, shape, actual, secs, step, end), headers, tenant, timeout)
-        summary = bounded_summary(status, body, top_n)
+        summary, signature_text = matrix_measurement(status, body, top_n, query.lstrip().startswith(("topk", "bottomk")))
         size, digest, dt = len(body), hashlib.sha256(body).hexdigest(), round(dt, 3)
-        proof = answer_proof(status, body, shape) if summary is not None else None
-        signature_text = signature(status, body, False, query.lstrip().startswith(("topk", "bottomk")), shape)
+        proof = "answer" if summary is not None else None
         del body
     raw = summary.get("cache_raw") if summary else None
     cache = report.correctness_cache_projection(raw)
@@ -1088,16 +1157,23 @@ def exact_repeat_pass(targets, shape, rname, query, secs, step, end, args):
             cost = reuse.delta(before, after) if after is not None else None
             if cost is not None and calls is not None:
                 cost = reuse.with_request_calls(cost, calls)
+            ranked = query.lstrip().startswith(("topk", "bottomk"))
+            if status == 200 and bounded_spec(shape) and len(body) > CORRECTNESS_BODY_CAP:
+                summary, sig = matrix_measurement(status, body, bounded_spec(shape)["top_n"], ranked)
+                if summary:
+                    sig += " " + summary["matrix_sha256"]
+            else:
+                sig = signature(status, body, shape.get("logs", False), ranked, shape)
             asks.append({"status": status, "seconds": round(dt, 3), "reuse": cost, "vl_calls_header": calls,
-                         "signature": signature(status, body, shape.get("logs", False),
-                                                query.lstrip().startswith(("topk", "bottomk")), shape)})
+                         "signature": sig})
+            del body
         fill, repeat = asks
         row = {"target": tname, "shape": shape["name"], "range": rname, "end": run_end,
                "fill": {k: v for k, v in fill.items() if k != "signature"},
                "repeat": {k: v for k, v in repeat.items() if k != "signature"}}
         if fill["status"] != 200 or repeat["status"] != 200:
             row["problem"] = f"status {fill['status']} then {repeat['status']}"
-        elif fill["signature"] != repeat["signature"]:
+        elif fill["signature"] == "unparseable" or fill["signature"] != repeat["signature"]:
             row["problem"] = "the repeat answered differently"
         elif repeat["reuse"] is None:
             row["problem"] = "the proxy's metrics could not be read"
@@ -1276,10 +1352,16 @@ def main():
                     after = reuse.scrape(base) if before is not None else None
                     if args.pause:
                         time.sleep(args.pause)
+                    spec = bounded_spec(shape)
+                    large = status == 200 and spec and len(body) > CORRECTNESS_BODY_CAP
+                    ranked = query.lstrip().startswith(("topk", "bottomk"))
+                    if large:
+                        summary, sig = matrix_measurement(status, body, spec["top_n"] if run == 0 else 0, ranked)
+                    else:
+                        sig = signature(status, body, shape.get("logs", False), ranked, shape)
                     # vl_cpu_max / vl_cpu_avg are filled from the sampler's samples after the loop.
                     row = {"shape": shape["name"], "range": rname, "run": run, "end": run_end, "target": tname, "status": status,
-                           "seconds": round(dt, 3), "signature": signature(status, body, shape.get("logs", False),
-                                                  query.lstrip().startswith(("topk", "bottomk")), shape),
+                           "seconds": round(dt, 3), "signature": sig,
                            "vl_cpu_max": None, "vl_cpu_avg": None, "at": int(t0)}
                     row["response_bytes"] = len(body)
                     if recorded:
@@ -1292,9 +1374,9 @@ def main():
                                                if len(body) <= CORRECTNESS_BODY_CAP and retained_bytes <= 3 * CORRECTNESS_BODY_CAP else None}
                         if source_bodies[tname]["reply"] is None and bounded_spec(shape):
                             # Too large to keep: kept as its bounded summary (bounded_window_correctness).
-                            source_bodies[tname]["bounded"] = bounded_summary(status, body, bounded_spec(shape)["top_n"])
+                            source_bodies[tname]["bounded"] = summary if large else bounded_summary(status, body, spec["top_n"])
                     if args.range_plan:
-                        row["answer_proof"] = answer_proof(status, body, shape)
+                        row["answer_proof"] = ("answer" if summary else None) if large else answer_proof(status, body, shape)
                         row["history_start"] = run_end - secs - query_lookback(query)
                     limit = ranked_max_points(query, secs, step, shape.get("instant", False))
                     if limit is not None:
@@ -1307,7 +1389,7 @@ def main():
                     if calls is not None:
                         row["vl_calls_header"] = calls
                     timings.append((row, t0, dt))
-                    cache = loki_cache_stats(body) if status == 200 else None
+                    cache = cache_counters((summary or {}).get("cache_raw")) if large else (loki_cache_stats(body) if status == 200 else None)
                     if cache:
                         row["cache"] = cache
                     rows.append(row)
@@ -1323,6 +1405,7 @@ def main():
                         print(f"ABORT: {args.container} RestartCount changed; this run is invalid", flush=True)
                         aborted = True
                         break
+                    del body
                 if aborted:
                     break
                 if args.range_plan and run == 0:

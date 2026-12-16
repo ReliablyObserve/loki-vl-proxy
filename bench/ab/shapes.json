@@ -59,6 +59,10 @@
    "shapes": [
     {
      "name": "RS1 original full-parser reproducer",
+     "bounded_compare": {
+      "top_n": 100,
+      "order": "value-desc-labels-asc"
+     },
      "query": "sum_over_time({app=\"api-gateway\",env=\"production\"} | json | unwrap duration_ms [5m])",
      "covers": [
       "semantics/unwrap-bare-root-sum-series",
