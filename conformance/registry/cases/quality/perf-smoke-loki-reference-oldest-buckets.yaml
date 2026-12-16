@@ -37,6 +37,15 @@ why: |-
   receipts. These rows extend the observed cohort of issue 2166; the
   source-read cause remains unproven and the case still needs recording.
 
+  In run 49738662391, N6 and PR2 (6h, defaults) first differed 9650 seconds
+  before the measured reference, within one 10s step of the 9660s store
+  lookback observed on Loki 3.7.10. A diagnostic read agreed with both builds
+  at all 3 and 30 differing points respectively. DB1 at 24h differed by 38
+  series and had no such read. The fixture now checks a store lookback that
+  covers its seeded history in both profiles (FixtureRetentionTest in
+  bench/ab/tests/test_stack.py). The original-window comparison still uses
+  the first reference. No additional differences are accepted.
+
   The cause is not established. Lines seeded near the start of the window
   may not yet be answered by Loki's reference read; this has not been proven.
   Until it is fixed, bench/ab/base-differences.json names these rows with
