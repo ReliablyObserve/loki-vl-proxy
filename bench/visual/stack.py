@@ -260,11 +260,14 @@ def seed_regexp_exact_fixture(st, end):
 
 def seed_nested_keys_fixture(st, end):
     """Only the first spelling on the third row gives the east minimum of 3."""
+    # 20 minutes before the end, outside the Drilldown landing page's 15m window: this tiny service has 0 bytes in
+    # Loki's whole-kilobyte volume and ~185 through VictoriaLogs, so inside that window it took a landing slot on
+    # one side and pushed out a different tied fixture on the other (see seed_packed_unpack_fixture).
     rows = ({"zone.code": "east", "duration_ms": 11},
             {"zone.code": "west", "duration_ms": 17},
             {"zone": {"code": "east"}, "zone.code": "west", "duration_ms": 3},
             {"zone.code": "west", "duration_ms": 23})
-    values = [[str((end - 240 + i) * 1_000_000_000 + 500_000_000), json.dumps(row)]
+    values = [[str((end - 1200 + i) * 1_000_000_000 + 500_000_000), json.dumps(row)]
               for i, row in enumerate(rows)]
     push_plain_fixture(st, {"job": "kn", "service_name": "api"}, values)
 
