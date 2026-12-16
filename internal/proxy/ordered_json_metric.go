@@ -4824,6 +4824,34 @@ func orderedJSONResponseLimitError(maxBytes int64) error {
 	return newBufferLimitError(flagOrderedJSONMetricMaxBytes, maxBytes+1, maxBytes, causeOrderedResponse)
 }
 
+// orderedJSONSeriesKeys is the order the builder writes the series in: the labels' order for mixed parsers, the
+// sorted keys otherwise.
+func orderedJSONSeriesKeys(plan *orderedJSONMetricPlan, series map[string]manualSeriesSamples) []string {
+	if plan.mixedParsers {
+		return seriesKeysInLabelOrder(series, func(s manualSeriesSamples) map[string]string { return s.Metric })
+	}
+	keys := make([]string, 0, len(series))
+	for key := range series {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+// orderedJSONWindowValue is the value of one window ending at eval over its samples (total their sum); ok is false
+// when the function answers no point for the window.
+func orderedJSONWindowValue(plan *orderedJSONMetricPlan, samples []rangeMetricSample, total float64, eval time.Time) (float64, bool) {
+	switch plan.unwrapFunc {
+	case "":
+		return metricWindowValue(plan.function, total, plan.window), true
+	case "stddev":
+		return math.Sqrt(runningVariance(samples)), true
+	case "stdvar":
+		return runningVariance(samples), true
+	}
+	return aggregateManualWindow(plan.unwrapFunc, plan.quantile, samples, eval.Add(-plan.window).UnixNano(), eval.UnixNano(), plan.window.Seconds())
+}
+
 func buildOrderedJSONMetric(ctx context.Context, plan *orderedJSONMetricPlan, series map[string]manualSeriesSamples, start, end time.Time, step time.Duration, isRange bool, maxBytes int64) ([]byte, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -4831,16 +4859,7 @@ func buildOrderedJSONMetric(ctx context.Context, plan *orderedJSONMetricPlan, se
 	if step <= 0 || end.Before(start) {
 		return nil, fmt.Errorf("invalid ordered JSON metric evaluation bounds")
 	}
-	var keys []string
-	if plan.mixedParsers {
-		keys = seriesKeysInLabelOrder(series, func(s manualSeriesSamples) map[string]string { return s.Metric })
-	} else {
-		keys = make([]string, 0, len(series))
-		for key := range series {
-			keys = append(keys, key)
-		}
-		sort.Strings(keys)
-	}
+	keys := orderedJSONSeriesKeys(plan, series)
 	result := make([]map[string]interface{}, 0, len(keys))
 	var sink *matrixFoldSink
 	var typed []typedPoint
@@ -4886,18 +4905,9 @@ func buildOrderedJSONMetric(ctx context.Context, plan *orderedJSONMetricPlan, se
 				left++
 			}
 			if right > left {
-				value := metricWindowValue(plan.function, total, plan.window)
-				if plan.unwrapFunc == "stddev" || plan.unwrapFunc == "stdvar" {
-					value = runningVariance(entry.Samples[left:right])
-					if plan.unwrapFunc == "stddev" {
-						value = math.Sqrt(value)
-					}
-				} else if plan.unwrapFunc != "" {
-					v, ok := aggregateManualWindow(plan.unwrapFunc, plan.quantile, entry.Samples[left:right], eval.Add(-plan.window).UnixNano(), eval.UnixNano(), plan.window.Seconds())
-					if !ok {
-						continue
-					}
-					value = v
+				value, ok := orderedJSONWindowValue(plan, entry.Samples[left:right], total, eval)
+				if !ok {
+					continue
 				}
 				totalPoints++
 				if int64(totalPoints) > sampleLimit {
