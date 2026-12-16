@@ -1740,6 +1740,7 @@
       "internal/proxy/query_range_steps_harden_test.go",
       "internal/proxy/query_range_steps_middleware_test.go",
       "internal/proxy/query_range_steps_test.go",
+      "internal/proxy/unpack_split_test.go",
       "test/e2e-compat/ordered_json_steps_cache_test.go",
       "test/e2e-compat/query_range_settled_steps_test.go",
       "test/e2e-fleet/peer_cache_proof_test.go",
@@ -3509,6 +3510,7 @@
       "internal/querycorpus/odd_spellings_loki_test.go"
     ],
     "semantics/translator-writes-unpack-as-unpack-json": [
+      "internal/proxy/query_range_steps_test.go",
       "internal/proxy/unpack_split_test.go",
       "internal/querycorpus/unpack_sum_loki_diff_test.go",
       "internal/queryplan/lower/unpack_test.go"
@@ -6820,6 +6822,7 @@
       "loki_api_v1_query_range",
       "quality/query-range-settled-steps",
       "quality/unwrap-query-range-extent-cache",
+      "semantics/translator-writes-unpack-as-unpack-json",
       "semantics/unwrap-conversion-error",
       "semantics/unwrap-over-time-range-windows",
       "tenant-numeric-routing"
@@ -7474,6 +7477,7 @@
       "semantics/unwrap-conversion-check-reads-unpack-unlike-loki"
     ],
     "internal/proxy/unpack_split_test.go": [
+      "quality/query-range-settled-steps",
       "semantics/translator-writes-unpack-as-unpack-json",
       "semantics/unpack-parser-error-not-raised"
     ],
