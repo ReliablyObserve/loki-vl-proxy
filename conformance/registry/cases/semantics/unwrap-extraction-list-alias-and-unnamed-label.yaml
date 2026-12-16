@@ -45,3 +45,10 @@ gap:
   proxy: 'Same status, error bytes and results with lowering on and off'
   planned_test: 'TestUnwrapErrorAfterExtractionListMatchesLoki, TestPlanMatchesLokiOnMetricQueries (internal/querycorpus), TestListedLogfmtUnwrapPlan (internal/proxy)'
   clusters: []
+perf:
+  max_ratio: 2.0
+  target_ratio: 1.0
+  modes: [cold, warm, refresh]
+  locked: false
+  locked_since: null
+  effort_exception: null
