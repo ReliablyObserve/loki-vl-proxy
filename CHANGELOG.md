@@ -20,7 +20,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `sum by (app) (max_over_time({app="payment-service"} | logfmt msg | unwrap duration_ms [5m]))` no longer adds a
   series for a label the list does not write. The same holds under sort, topk, a binary operation, label_replace,
   `sum without` and stddev, for `| logfmt duration_ms="d", msg | unwrap duration_ms`, and with an offset on the
-  alias (a series was missing). Answers cached before the fix for these queries are not served.
+  alias (a series was missing). Under a grouping Loki's parser hints read (the range function's own `by`, also
+  `by ()`, or a `sum` around `sum_over_time` or `rate`), the list is now read as Loki's parser reads it: a source key
+  the query does not name writes nothing (`max_over_time(... | logfmt d="duration_ms" | unwrap d [5m]) by (app)` over
+  lines that hold only `duration_ms` answers no series, as Loki does), the first pairs that complete the labels the
+  query needs win, and `... by (msg)` keeps `{msg=""}` where the list wrote msg empty; a range grouping by another
+  listed label is read the same way. The sum, avg, min, max or count right around such a range function is folded
+  as the answer is built instead of encoding every series and reading them back (a grouped alias over one hour of
+  24,000 lines: 156 MiB and 1.19 M allocations to 21 MiB and 184 k). Answers cached before the fix for these queries
+  are not served.
 
 ## [2.479.0] - 2026-12-16
 

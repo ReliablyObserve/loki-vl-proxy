@@ -31,18 +31,22 @@ why: |
   both key orders, grouped and ungrouped). label_replace calls over such a
   query ask it alone through the handlers (serveTemplateLabelReplace). A
   plain unwrapped key (`| logfmt k | unwrap k`), --strict and --keep-empty
-  keep the routes they had; so does a grouping of the range function's own by
-  another label the list writes (semantics/unwrap-extraction-list-range-grouping-hints).
+  keep the routes they had. Under a grouping Loki's parser hints read, the
+  list is read as Loki's parser reads it then
+  (semantics/unwrap-extraction-list-range-grouping-hints).
 
   Proven against Loki's engine and VictoriaLogs v1.56.0 and v1.49.0 through
   the real handlers, lowering on and off, instant and the three range kinds:
-  TestUnwrapExtractionListWideMatchesLoki (internal/querycorpus, 34 queries:
-  31 equal Loki on every request, data and error bytes; the three range
-  grouping rows of the open case are held as known runs). Rows where Loki
+  TestUnwrapExtractionListWideMatchesLoki (internal/querycorpus, 46 queries,
+  all equal to Loki on every request, data and error bytes, 12 of them for
+  the parser hints). Rows where Loki
   names a failing series at random (quality/pipeline-error-series-chosen-at-random)
   run over data with one series. On the base commit 24 of the 31 queries
-  outside the open case differ from Loki. Cached answers are fenced by `@unwrap-list-row-v1:`
+  outside the range grouping rows differ from Loki. Cached answers are fenced by `@unwrap-list-row-v1:`
   (lower.ListedLogfmtRowRead): only queries whose read moved change keys.
+  The row evaluator folds a sum, avg, min, max or count right around the
+  range function as it builds the answer (matrix-fold), byte-identical to the
+  fold of the encoded matrix (TestTemplateUnwrapFoldMatchesTheEncodedFold).
 request:
   method: GET
   path: /loki/api/v1/query
@@ -72,7 +76,7 @@ gap:
   area: 'internal/proxy/template_pipeline.go listedLogfmtUnwrapPlan, internal/proxy/listed_logfmt_unwrap_wide.go'
   loki: '400 SampleExtractionErr for a rejected value, no sample for a label the list does not write'
   proxy: 'Same status, error bytes and series, lowering on and off'
-  planned_test: 'TestUnwrapExtractionListWideMatchesLoki (internal/querycorpus), TestListedLogfmtUnwrapPlanWide, TestListedLogfmtFields, TestListedLogfmtLabelReplace, FuzzListedLogfmtUnwrapPlan, TestListedLogfmtStepsMatchTheWholeWindow, TestResponseKeyFencesFireOnTheSpellingsTheParserReads (internal/proxy)'
+  planned_test: 'TestUnwrapExtractionListWideMatchesLoki (internal/querycorpus), TestListedLogfmtUnwrapPlanWide, TestListedLogfmtFields, TestListedLogfmtLabelReplace, FuzzListedLogfmtUnwrapPlan, TestListedLogfmtStepsMatchTheWholeWindow, TestResponseKeyFencesFireOnTheSpellingsTheParserReads, TestTemplateUnwrapFoldMatchesTheEncodedFold (internal/proxy)'
   clusters: []
 perf:
   max_ratio: 2.0

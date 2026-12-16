@@ -479,5 +479,50 @@
         "case": "semantics/unwrap-extraction-list-conversion-error"
       }
     ]
+  },
+  {
+    "mechanism": "matrix-fold",
+    "package": "internal/proxy",
+    "helper": "newMatrixFoldSink",
+    "uses": [
+      {
+        "family": "bucket matrix under count, min, max, avg or sum",
+        "callers": [
+          "range_metric_compat.go#buildHitsRangeMetricMatrixStreamed"
+        ],
+        "case": "semantics/series-level-aggregation-bounded-memory",
+        "test": "TestMatrixFoldSinkMatchesFoldedMatrix"
+      },
+      {
+        "family": "listed window chunks",
+        "callers": [
+          "listed_window_chunks.go#listedChunkSinks"
+        ],
+        "case": "semantics/unwrap-per-series-identity-raw-rows",
+        "test": "TestListedWindowChunksMatchUnchunked"
+      },
+      {
+        "family": "template range answer over an unwrapped label under sum, avg, min, max or count",
+        "callers": [
+          "ordered_json_metric.go#buildOrderedJSONMetric"
+        ],
+        "case": "semantics/unwrap-extraction-list-grouped-and-wide",
+        "test": "TestTemplateUnwrapFoldMatchesTheEncodedFold"
+      }
+    ],
+    "reviews": [
+      {
+        "family": "template instant answer",
+        "status": "excluded",
+        "reason": "An instant answer holds one point per series, so the encoded vector is as small as the folded groups; applyTemplateAggregation keeps folding it.",
+        "case": "semantics/unwrap-extraction-list-grouped-and-wide"
+      },
+      {
+        "family": "template ranking, sort and stddev around the range function",
+        "status": "excluded",
+        "reason": "topk, bottomk, sort and sort_desc keep whole series and stddev and stdvar fold by Welford's update in their own pass (applyMatrixStddevAgg); only the foldByGrouping operators fold in the builder.",
+        "case": "semantics/unwrap-extraction-list-grouped-and-wide"
+      }
+    ]
   }
 ]

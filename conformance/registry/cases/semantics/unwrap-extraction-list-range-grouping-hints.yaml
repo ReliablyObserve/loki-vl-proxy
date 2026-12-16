@@ -1,32 +1,47 @@
 id: semantics/unwrap-extraction-list-range-grouping-hints
 pending: true
-title: a logfmt list before unwrap under a grouping of the range function's own keeps the pair Loki's parser hints keep (open)
+title: a logfmt list before unwrap under a grouping Loki's parser hints read keeps the pairs Loki's parser keeps (fixed)
 proves:
   - loki_api_v1_query_range
   - loki_api_v1_query
 consumer: explore
 why: |
-  Under a grouping of the range function's own (`max_over_time(...) by (msg)`)
-  Loki's parser reads only the labels the grouping and the unwrap need and
-  stops once it holds them. Recorded from Loki's engine
+  Under a grouping by labels or by none Loki's parser hints are set: the
+  range function's own (`max_over_time(...) by (msg)`, `by ()`), or, when it
+  has none and its parent is a sum of sum_over_time or rate, the sum's
+  (`sum(...)` groups by no label). The hints are the grouping's labels, the
+  unwrapped label and the labels of the filters after the unwrap. A logfmt
+  list then reads a key of the line only when it is a listed label or a
+  hinted one, and stops once it has written every hinted label (each listed
+  label is written empty first). So a source key the query does not name
+  writes nothing, the first pairs that complete the hinted labels win, and a
+  range `by` keeps a listed label written empty. Recorded from Loki's engine
   (TestUnwrapExtractionListWideMatchesLoki): with lines
-  `duration_ms=42 msg=harvested`,
-  `max_over_time({app="api-gateway"} | logfmt d="duration_ms", msg | unwrap d [5m]) by (msg)`
-  answers the series `{msg=""}`; and over a line holding the alias and its
-  source key (`d=42 msg=harvested duration_ms=17`), `... by (app)` keeps the
-  first pair (42) where the proxy keeps the last (17). The proxy reads every
-  pair of the line. The base commit answers these rows the same way (a
-  grouping by another label the list writes keeps the routes it had; a single
-  alias under `by (app)` was read by the row evaluator before this change).
-  A grouping by stream labels over ordinary lines, `without`, and every outer
-  vector aggregation (whose grouping Loki's parser does not read) equal Loki;
-  the request below is such a grouping, which differs only over lines that
-  hold the alias and its source key.
+  `d=42 msg=harvested duration_ms=17`,
+  `max_over_time({app="api-gateway"} |= "d=42" | logfmt d="duration_ms", msg | unwrap d [5m]) by (msg)`
+  answers `{msg=""}` 42 (d is read, then every hinted label is written);
+  `max_over_time({app="api-gateway"} | logfmt d="duration_ms" | unwrap d [5m]) by (app, cluster)`
+  over lines that hold only `duration_ms=42` answers no series, and so do
+  `sum by (app) (sum_over_time(...))` and `sum(rate(...))` of that list;
+  `... by ()` keeps the first of two `d` pairs, `... by (app)` the last.
+  A `without` and no grouping have no hints and read every pair.
+
+  The proxy read every pair of the line (the last pair winning), and the
+  routes it had answered the range grouping by another listed label with the
+  series `{msg="harvested"}`. The listed read now runs the list as Loki does
+  under the hints (listedLogfmtParse, hints from lower.ParserHints) and takes
+  the range grouping by another listed label too; answers cached before are
+  fenced by `@unwrap-list-row-v1:` (lower.ListedLogfmtRowRead fires on every
+  hinted listed read, and on a plain key at the root whose hints require it
+  alone). Proven against Loki's engine and VictoriaLogs v1.56.0 and v1.49.0
+  through the real handlers, lowering on and off, instant and the three range
+  kinds: 12 rows of the parser hints and the 3 range grouping rows that
+  differed on the base commit, all equal to Loki.
 request:
   method: GET
   path: /loki/api/v1/query
   params:
-    query: 'max_over_time({app="payment-service"} | logfmt d="duration_ms" | unwrap d [5m]) by (app)'
+    query: 'max_over_time({app="payment-service"} | logfmt d="duration_ms", msg | unwrap d [5m]) by (msg)'
     time: 'now'
   headers:
     X-Scope-OrgID: "0"
@@ -34,15 +49,23 @@ compare:
   mode: observed
   fields: [status, series]
   expect: |
-    The series and values Loki's parser hints give: the pairs read up to the one that completes the labels the grouping and the unwrap need.
+    The series and values Loki's parser hints give: only the keys the query needs are read, up to the pair that completes them; a listed label written empty stays in the series of a range `by`.
 gap:
-  status: open
+  status: fixed
+  fixed_by: "#2305"
   visual: none
-  visual_reason: 'A series label difference on lines whose key order matters; proven by the recorded engine differential.'
+  visual_reason: 'A series label and value difference on lines whose key order or source keys matter; proven by the recorded engine differential.'
   impact: edge
   effort: M
-  area: 'internal/proxy/template_pipeline.go templateExpressionParse (no parser hint model) and the routes of a range grouping'
-  loki: 'the pairs up to the one that completes the grouping and unwrapped labels'
-  proxy: 'every pair of the line'
-  planned_test: 'TestUnwrapExtractionListWideMatchesLoki (known runs, the list only shrinks)'
+  area: 'internal/proxy/listed_logfmt_unwrap_wide.go listedLogfmtParse, internal/queryplan/lower/unwrap_list_fence.go ParserHints'
+  loki: 'only the keys the query needs, up to the pair that completes them; {msg=""} for a listed label written empty'
+  proxy: 'Same series and values, lowering on and off'
+  planned_test: 'TestUnwrapExtractionListWideMatchesLoki (internal/querycorpus), TestListedOutputSampleMatchesTheGeneralSample, TestListedLogfmtRowFenceCoversTheRoute (internal/proxy), TestListedLogfmtRowRead (internal/queryplan/lower)'
   clusters: []
+perf:
+  max_ratio: 2.0
+  target_ratio: 1.0
+  modes: [cold, warm, refresh]
+  locked: false
+  locked_since: null
+  effort_exception: null

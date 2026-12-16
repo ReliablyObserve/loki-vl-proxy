@@ -2421,7 +2421,7 @@
    "shapes": [
     {
      "name": "LW1r sum by app over a logfmt alias, range",
-     "query": "sum by (app) (avg_over_time({app=\"payment-service\"} | logfmt d=\"duration_ms\" | unwrap d [5m]))",
+     "query": "sum by (app) (avg_over_time({app=\"payment-service\"} | logfmt a=\"amount\" | unwrap a [5m]))",
      "covers": [
       "semantics/unwrap-extraction-list-grouped-and-wide",
       "loki_api_v1_query_range",
@@ -2430,7 +2430,7 @@
     },
     {
      "name": "LW2r sum by app over an omitted logfmt key, range",
-     "query": "sum by (app) (max_over_time({app=\"payment-service\"} | logfmt msg | unwrap duration_ms [5m]))",
+     "query": "sum by (app) (max_over_time({app=\"payment-service\"} | logfmt msg | unwrap amount [5m]))",
      "covers": [
       "semantics/unwrap-extraction-list-grouped-and-wide",
       "loki_api_v1_query_range",
@@ -2439,7 +2439,7 @@
     },
     {
      "name": "LW3r two-key logfmt list, range",
-     "query": "max_over_time({app=\"payment-service\"} | logfmt d=\"duration_ms\", msg | unwrap d [5m])",
+     "query": "max_over_time({app=\"payment-service\"} | logfmt a=\"amount\", msg | unwrap a [5m])",
      "covers": [
       "semantics/unwrap-extraction-list-grouped-and-wide",
       "loki_api_v1_query_range",
@@ -2448,7 +2448,7 @@
     },
     {
      "name": "LW4r range grouping by a listed label (parser hints), range",
-     "query": "max_over_time({app=\"payment-service\"} | logfmt d=\"duration_ms\", msg | unwrap d [5m]) by (msg)",
+     "query": "max_over_time({app=\"payment-service\"} | logfmt a=\"amount\", msg | unwrap a [5m]) by (msg)",
      "covers": [
       "semantics/unwrap-extraction-list-range-grouping-hints",
       "loki_api_v1_query_range",
