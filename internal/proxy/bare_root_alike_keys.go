@@ -1101,7 +1101,13 @@ func (n *rootNamer) rootHasCollision(read map[string]manualSeriesSamples) bool {
 // distribution, ambiguous ordinary key or failed read can always fall back
 // to the regular stats and selective reads.
 func (p *Proxy) rootSpelledExtrema(ctx context.Context, c rootChunkRead) (map[string]manualSeriesSamples, bool) {
-	key := "spell:" + p.rootProceedKey(ctx, c)
+	// A short missing range may never reach the repetition threshold.
+	// Use the original span for the hint only. All proofs read the gap.
+	hint := c
+	if run, _ := ctx.Value(queryStepsRunKey{}).(*queryStepsRun); run != nil && run.root && run.inner {
+		hint.startT = c.endT.Add(-run.parentSpan)
+	}
+	key := "spell:" + p.rootProceedKey(ctx, hint)
 	if v, ok := p.cachePeek(ctx, p.cache, key); !ok || len(v) != 1 || v[0] != 1 {
 		return nil, false
 	}

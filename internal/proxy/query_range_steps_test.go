@@ -605,3 +605,64 @@ func TestQueryRangeStepsGapsReadTogether(t *testing.T) {
 		})
 	}
 }
+
+// conformance: quality/query-range-settled-steps
+func TestQueryRangeStepsRootExtrema(t *testing.T) {
+	start := time.Unix(1_700_000_000, 0).UTC().Truncate(time.Hour)
+	var rows []vlemu.Row
+	for i := -60; i < 450; i++ {
+		rows = append(rows, dynWindowRow(start.Add(time.Duration(i)*10*time.Second).UnixNano(), "a", "json", map[string]string{"route": []string{"a", "b"}[(i+60)%2]}, float64((i+60)%17)))
+	}
+	rows = append(rows, vlemu.Row{TS: start.Add(62 * time.Minute).UnixNano(), Stream: `{app="dw",pod="a"}`, Msg: `{"amount":"x7"}`, Raw: "x7"})
+	backend := httptest.NewServer((&vlemu.Emulator{T: t, Rows: rows, Field: "amount", Version: "v1.54.0"}).Handler())
+	defer backend.Close()
+	for _, fn := range []string{"min", "max"} {
+		q := fn + `_over_time({app="dw"} | json | unwrap amount [5m])`
+		on := newExtentTestProxy(t, backend.URL, true, 256<<20)
+		off := newExtentTestProxy(t, backend.URL, false, 256<<20)
+		for _, p := range []*Proxy{on, off} {
+			p.metadataFieldMode = MetadataFieldModeTranslated
+		}
+		for _, shift := range []time.Duration{0, time.Minute, -time.Minute, 30 * time.Second} {
+			w := extentWindow{start.Add(shift), start.Add(time.Hour + shift), 10 * time.Second}
+			code, want, _ := queryStepsGet(t, off, q, w)
+			gotCode, got, _ := queryStepsGet(t, on, q, w)
+			if code != 200 || !bytes.Contains(want, []byte(`"values":[[`)) || code != gotCode || !bytes.Equal(got, want) {
+				t.Fatalf("%s %s: %d %.150s vs %d %.150s", fn, shift, gotCode, got, code, want)
+			}
+		}
+		if out := queryStepsOutcomes(t, on); out["partial"] < 2 || out["hit"] < 1 {
+			t.Fatalf("%s: %v", fn, out)
+		}
+
+		moved := extentWindow{start.Add(3 * time.Minute), start.Add(63 * time.Minute), 10 * time.Second}
+		code, want, _ := queryStepsGet(t, off, q, moved)
+		gotCode, got, _ := queryStepsGet(t, on, q, moved)
+		if code != http.StatusBadRequest || code != gotCode || !bytes.Equal(got, want) || queryStepsOutcomes(t, on)["fallback"] == 0 {
+			t.Fatalf("%s conversion: %d %.150s vs %d %.150s, %v", fn, gotCode, got, code, want, queryStepsOutcomes(t, on))
+		}
+	}
+}
+
+// conformance: quality/query-range-settled-steps
+func TestQueryRangeStepsRootSampleBound(t *testing.T) {
+	p := newExtentTestProxy(t, "http://localhost", true, 1<<20)
+	grid := queryStepsGrid{step: int64(time.Second), first: 1, last: 2, root: true}
+	var parts []*statsExtentFragment
+	for i := int64(1); i <= 2; i++ {
+		body := fmt.Sprintf(`{"status":"success","data":{"resultType":"matrix","result":[{"metric":{"a":"b"},"values":[[%d,"1"]]}]}}`, i)
+		part, ok := parseQueryStepsAnswer([]byte(body), grid, i, i)
+		if !ok {
+			t.Fatal(body)
+		}
+		part.names = append(part.names, "root-buckets", "nosniff")
+		parts = append(parts, part)
+	}
+	limits := p.limits()
+	for _, bound := range []int{1, 2} {
+		limits.BinaryOutputSamples = bound
+		if _, ok := p.renderQuerySteps(withExecutionLimits(t.Context(), limits), "root", parts, parts); ok != (bound == 2) {
+			t.Fatalf("bound %d accepted=%v", bound, ok)
+		}
+	}
+}
