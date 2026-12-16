@@ -20,6 +20,15 @@ why: |
   semantics/extracted-ungrouped-metric-raw-rows (the stats pushdown never
   covered `without`).
 
+  The payment-service queries with `| logfmt amount | unwrap amount` exercise
+  the response key for an extraction list below an aggregation. The plan walk
+  in internal/queryplan/lower/unwrap_list_fence.go reaches the inner range
+  through without and topk. W1 through W7 and the Explore rate panels check
+  that valid amounts keep their values and labels across this key change. W8
+  and the Explore count panel are controls without an unwrap. The
+  separate semantics/unwrap-extraction-list-conversion-error case checks a
+  nonnumeric amount and the full 400 response.
+
   Loki groups the series of the inner range aggregation by every label but the
   excluded ones and folds each group with the operator
   (every label but the excluded ones).

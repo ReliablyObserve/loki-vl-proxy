@@ -10,6 +10,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translator"
 	"github.com/dustin/go-humanize"
 )
@@ -113,6 +114,48 @@ func FuzzLokiLogfmtPairs(f *testing.F) {
 		lokiLogfmtPairs(b.String(), func(k, v string) { again = append(again, k+"\x00"+v) })
 		if strings.Join(again, "\n") != strings.Join(want, "\n") {
 			t.Fatalf("%q: read back from %q as %q, want %q", line, b.String(), again, want)
+		}
+	})
+}
+
+// FuzzUnwrapParseLineExtractionList: a parser's extraction list reads any line without a panic and writes the labels it
+// names and no other (the stored label stays, a parse error of a json line is the one extra label): after a line the
+// json parser accepts both listed labels are there, empty when the line does not hold the key.
+//
+// conformance: semantics/unwrap-extraction-list-conversion-error
+func FuzzUnwrapParseLineExtractionList(f *testing.F) {
+	for _, seed := range []string{"y=3 route=/x", "route=/x", `y="a b"`, "y= route=", "y=1 y=2", "y", "\xff=1 y=2",
+		`{"y":"3","route":"/x"}`, `{"y":null}`, `{"y":{"z":1}}`, `{"y":[1]}`, `{"route":1`, `{"y":"a\u0000b"}`, "plain text", ""} {
+		f.Add(seed, false)
+		f.Add(seed, true)
+	}
+	f.Fuzz(func(t *testing.T, line string, asJSON bool) {
+		if len(line) > 512 {
+			return
+		}
+		stage := &logqlpkg.ParserStage{Type: logqlpkg.ParserLogfmt, Param: "y, route",
+			Fields: []logqlpkg.ExtractionField{{Name: "y", Expression: "y"}, {Name: "route", Expression: "route"}}}
+		if asJSON {
+			stage.Type = logqlpkg.ParserJSON
+		}
+		labels, parsed := map[string]string{"app": "x"}, map[string]bool{}
+		if !unwrapParseLine(stage, line, labels, parsed, false, false, nil) {
+			return // a key holding an object or an array is not reproduced
+		}
+		for name := range labels {
+			switch name {
+			case "app", "y", "route", errorLabel:
+			default:
+				t.Fatalf("%q: label %q", line, name)
+			}
+		}
+		if labels[errorLabel] == "" {
+			if _, ok := labels["y"]; !ok {
+				t.Fatalf("%q: no y in %v", line, labels)
+			}
+			if _, ok := labels["route"]; !ok {
+				t.Fatalf("%q: no route in %v", line, labels)
+			}
 		}
 	})
 }

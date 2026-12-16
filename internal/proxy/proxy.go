@@ -3319,6 +3319,11 @@ func (p *Proxy) handleQueryRange(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
+		if plan := listedLogfmtUnwrapPlan(logqlQuery); plan != nil {
+			status := p.serveTemplatePlan(w, r, plan, false)
+			p.recordRangeRequest(r.Context(), "query_range", status, time.Since(start))
+			return
+		}
 		r = r.WithContext(withTemplatesChecked(r.Context()))
 	}
 	logqlQuery = applyKeepSeriesGrouping(r, logqlQuery, true)
@@ -3899,6 +3904,11 @@ func (p *Proxy) handleQuery(w http.ResponseWriter, r *http.Request) {
 				p.metrics.RecordRequest("query", status, time.Since(start))
 				return
 			}
+		}
+		if plan := listedLogfmtUnwrapPlan(logqlQuery); plan != nil {
+			status := p.serveTemplatePlan(w, r, plan, true)
+			p.metrics.RecordRequest("query", status, time.Since(start))
+			return
 		}
 		r = r.WithContext(withTemplatesChecked(r.Context()))
 	}
