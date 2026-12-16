@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.476.0] - 2026-12-16
+
 ### Fixed
 
 - A metric query over `| unwrap` after a json or logfmt parser that names its keys, such as
@@ -20,8 +22,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The answers cached for these queries before the upgrade are not served after it
   (their response key carries a new fence).
 
-### Changed
+## [2.475.3] - 2026-12-16
 
+### Changed
 - Ordered JSON and `unpack` split queries now share the checks that keep
   truncated results and nested requests out of the parent window's step cache.
   The same queries remain eligible for reuse.
