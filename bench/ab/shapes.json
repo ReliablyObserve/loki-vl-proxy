@@ -2368,6 +2368,26 @@
       "semantics/unwrap-extraction-list-alias-and-unnamed-label",
       "loki_api_v1_query"
      ]
+    },
+    {
+     "name": "W10r logfmt alias, range",
+     "query": "avg_over_time({app=\"payment-service\"} | logfmt a=\"amount\" | unwrap a [5m])",
+     "covers": [
+      "semantics/unwrap-extraction-list-alias-and-unnamed-label",
+      "semantics/unwrap-extraction-list-route-open",
+      "loki_api_v1_query_range",
+      "quality/query-range-settled-steps"
+     ]
+    },
+    {
+     "name": "W11r omitted logfmt key, range",
+     "query": "max_over_time({app=\"payment-service\"} | logfmt msg | unwrap amount [5m])",
+     "covers": [
+      "semantics/unwrap-extraction-list-alias-and-unnamed-label",
+      "semantics/unwrap-extraction-list-route-open",
+      "loki_api_v1_query_range",
+      "quality/query-range-settled-steps"
+     ]
     }
    ]
   },

@@ -22,6 +22,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- A root range function over a label a single logfmt alias writes, such as
+  `avg_over_time({app="payment-service"} | logfmt a="amount" | unwrap a [5m])`, or over a label its list leaves out,
+  such as `max_over_time({app="payment-service"} | logfmt msg | unwrap amount [5m])`, answers query_range faster.
+  A refreshed or moved window evaluates only its new steps (also when the window holds no series), the alias reads its
+  value straight from the line, and a list that leaves the unwrapped label out reads only the logs that store it.
+  The answers are unchanged.
 - Ordered JSON and `unpack` split queries now share the checks that keep
   truncated results and nested requests out of the parent window's step cache.
   The same queries remain eligible for reuse.
