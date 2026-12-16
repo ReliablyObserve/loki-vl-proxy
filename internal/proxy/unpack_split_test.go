@@ -142,7 +142,7 @@ func TestUnpackSplitAddsRawRows(t *testing.T) {
 // with the answer of a proxy that keeps none, and a stream without a level label answers one series whatever
 // level key its raw line holds (the stats read groups it by stored level fields only).
 //
-// conformance: semantics/translator-writes-unpack-as-unpack-json
+// conformance: semantics/translator-writes-unpack-as-unpack-json, quality/query-range-settled-steps
 func TestUnpackSplitKeepsSettledSteps(t *testing.T) {
 	s0 := time.Unix(1700000400, 0).UTC()
 	const stream = `{app="a"}`
@@ -335,4 +335,36 @@ func downstreamRequestStatuses(p *Proxy, endpoint string) map[string]int {
 		}
 	}
 	return out
+}
+
+// conformance: semantics/unpack-parser-error-not-raised, quality/query-range-settled-steps
+func TestUnpackSplitDisjointError(t *testing.T) {
+	start := time.Unix(1700000400, 0).UTC()
+	end := start.Add(2 * time.Minute)
+	plan, ok := compileOrderedMetric(`sum by (app) (bytes_over_time({app="a"} | unpack [1m]))`, true)
+	if !ok || plan.split != jsonSplitUnpack {
+		t.Fatal("expected unpack split")
+	}
+	row := func(offset time.Duration, cluster string) string {
+		stream := fmt.Sprintf(`{app="a",cluster="%s"}`, cluster)
+		return fmt.Sprintf(`{"_time":%q,"_stream":%q,"_msg":"plain","__lvp_window_phase":"42"}`+"\n",
+			start.Add(offset).Format(time.RFC3339Nano), stream)
+	}
+	first, last, gap := row(75*time.Second, "first"), row(95*time.Second, "last"), row(30*time.Second, "gap")
+	for _, body := range []string{last + gap + first, first + gap + last} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = fmt.Fprint(w, body)
+		}))
+		p := newFilterPushdownProxy(t, srv.URL)
+		_, err := p.collectOrderedJSONRowSpans(t.Context(), plan, "*", [][2]time.Time{{start, end}}, start, end, 2*time.Minute)
+		p.rangeMetricRowLimit = 1
+		_, capped := p.collectOrderedJSONRowSpans(t.Context(), plan, "*", [][2]time.Time{{start, end}}, start, end, 2*time.Minute)
+		srv.Close()
+		if capped == nil || capped.Error() != manualRowLimitError(1).Error() {
+			t.Fatalf("incomplete span must respect the row limit, got %v", capped)
+		}
+		if err == nil || !strings.Contains(err.Error(), `cluster="first"`) || strings.Contains(err.Error(), "window_phase") {
+			t.Fatalf("expected the earliest visible error without the phase field, got %v", err)
+		}
+	}
 }

@@ -342,13 +342,8 @@ func armOrderedJSONStatsSteps(r *http.Request, query string, plan *orderedJSONMe
 // (settled steps), which are independent per evaluation time, under route.
 // A Drilldown result ranked or truncated over the whole window is never kept.
 func armOrderedJSONSteps(r *http.Request, query, route string, readAt int64) {
-	scope, _ := r.Context().Value(seriesLimitScopeKey{}).(*seriesLimitScope)
-	_, reusable := queryStepsOrderedJSON(query)
-	if run := queryStepsRunFor(r); reusable && run != nil && (scope == nil || scope.truncated.Load() == 0) {
-		run.arm()
-		markQueryStepsEvaluated(r.Context())
-		markQueryStepsRoute(r.Context(), route)
-		noteQueryStepsRead(r.Context(), readAt)
+	if _, reusable := queryStepsOrderedJSON(query); reusable {
+		armCompleteQuerySteps(r, route, readAt)
 	}
 }
 
@@ -4535,11 +4530,15 @@ func (p *Proxy) readOrderedJSONMetricSpan(ctx context.Context, plan *orderedJSON
 	defer func() { reader.read += readLimit - limited.N }()
 	scanner := bufio.NewScanner(limited)
 	scanner.Buffer(make([]byte, 64<<10), 8<<20)
-	const maxReusableRowFields = 16
 	sample := reader.rowSample
 	if sample == nil {
 		sample = p.orderedJSONPlanSample(lt, plan)
 	}
+	// The phase filter is injected only for disjoint unpack windows. Its
+	// scratch field must not become structured metadata in a pipeline error.
+	phasedUnpack := plan.split == jsonSplitUnpack && step > plan.window
+	var firstErr *orderedJSONPipelineError
+	var firstTS int64
 	var row map[string]string
 	for scanner.Scan() {
 		if err := ctx.Err(); err != nil {
@@ -4553,28 +4552,9 @@ func (p *Proxy) readOrderedJSONMetricSpan(ctx context.Context, plan *orderedJSON
 		if reader.rows > reader.limit {
 			return manualRowLimitError(reader.limit)
 		}
-		// Discard wide rows because clear retains map storage.
-		if len(row) > maxReusableRowFields {
-			row = nil
-		}
-		// Unmarshal preserves keys that are absent from the next row.
-		clear(row)
-		if err := reader.decoder.decode(scanner.Bytes(), &row); err != nil {
-			// Scanner emits its final partial token before reporting a read
-			// error. Preserve a size cap or aborted body instead of mistaking
-			// the cut NDJSON row for invalid source JSON.
-			if readErr := scanner.Err(); readErr != nil {
-				reader.noteRowOverDecoded(scanner.Bytes(), readErr)
-				return readErr
-			}
-			return fmt.Errorf("invalid backend metric row: %w", err)
-		}
-		if reader.originalField != "" {
-			var err error
-			row, err = restoreMixedClassRow(row, reader.originalField)
-			if err != nil {
-				return err
-			}
+		row, err = reader.decodeSpanRow(scanner, row)
+		if err != nil {
+			return err
 		}
 		ts, ok := parseFlexibleUnixNanos(row["_time"])
 		if !ok {
@@ -4583,6 +4563,12 @@ func (p *Proxy) readOrderedJSONMetricSpan(ctx context.Context, plan *orderedJSON
 		if !orderedJSONSampleVisible(ts, start.UnixNano(), end.UnixNano(), int64(step), int64(plan.window)) {
 			continue
 		}
+		if phasedUnpack {
+			delete(row, "__lvp_window_phase")
+			if firstErr != nil && ts >= firstTS {
+				continue
+			}
+		}
 		desc := p.logQueryStreamDescriptor(lt, row["_stream"], row["level"], reader.streamLabels, reader.descriptors)
 		base, err := p.orderedJSONBaseLabels(row, desc, reader.exposures)
 		if err != nil {
@@ -4590,9 +4576,15 @@ func (p *Proxy) readOrderedJSONMetricSpan(ctx context.Context, plan *orderedJSON
 		}
 		labels, value, keep, err := sample(ctx, ts, row, base, desc, &reader.levels)
 		if err != nil {
+			// Raw rows arrive unordered. Keep the earliest visible failure
+			// in this span without sorting or issuing another backend read.
+			if failure, ok := err.(*orderedJSONPipelineError); phasedUnpack && ok {
+				firstErr, firstTS = failure, ts
+				continue
+			}
 			return err
 		}
-		if !keep || labelsHoldReplacementChar(labels) {
+		if firstErr != nil || !keep || labelsHoldReplacementChar(labels) {
 			continue
 		}
 		key := canonicalLabelsKey(labels)
@@ -4616,7 +4608,39 @@ func (p *Proxy) readOrderedJSONMetricSpan(ctx context.Context, plan *orderedJSON
 	if limited.N <= 0 {
 		return orderedJSONResponseLimitError(reader.maxBytes)
 	}
+	// An incomplete span cannot establish which failure came first.
+	if firstErr != nil && ctx.Err() == nil {
+		return firstErr
+	}
 	return ctx.Err()
+}
+
+func (reader *orderedJSONRowReader) decodeSpanRow(scanner *bufio.Scanner, row map[string]string) (map[string]string, error) {
+	const maxReusableRowFields = 16
+	// Discard wide rows because clear retains map storage.
+	if len(row) > maxReusableRowFields {
+		row = nil
+	}
+	// Unmarshal preserves keys that are absent from the next row.
+	clear(row)
+	if err := reader.decoder.decode(scanner.Bytes(), &row); err != nil {
+		// Scanner emits its final partial token before reporting a read
+		// error. Preserve a size cap or aborted body instead of mistaking
+		// the cut NDJSON row for invalid source JSON.
+		if readErr := scanner.Err(); readErr != nil {
+			reader.noteRowOverDecoded(scanner.Bytes(), readErr)
+			return nil, readErr
+		}
+		return nil, fmt.Errorf("invalid backend metric row: %w", err)
+	}
+	if reader.originalField != "" {
+		var err error
+		row, err = restoreMixedClassRow(row, reader.originalField)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return row, nil
 }
 
 // orderedJSONRowSample is the series a raw row counts in and the value it adds (keep false: none), from the row, its

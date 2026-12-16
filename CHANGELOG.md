@@ -14,6 +14,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a parser, and on `rate_counter` and `quantile` over such a read. The string translator is frozen and those
   differences are removed with it. The flag help, the configuration reference, the Helm values comment and the
   registry cases say so; no behaviour changes.
+- Ordered JSON and `unpack` split queries now share the checks that keep
+  truncated results and nested requests out of the parent window's step cache.
+  The same queries remain eligible for reuse.
+
+### Fixed
+
+- When the step exceeds the range of an `unpack` metric, a JSON parser
+  error now names the earliest visible failing row in the split instead
+  of the first row returned by VictoriaLogs. The internal window phase
+  no longer appears in the error labels.
 
 ## [2.475.1] - 2026-12-15
 

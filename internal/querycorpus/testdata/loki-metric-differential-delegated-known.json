@@ -1501,13 +1501,6 @@
     "delegation": "Rank operand VectorAgg route pipeline",
     "q": "topk(2, sum by (level) (count_over_time({app=\"x\"} | json | logfmt | drop __error__, __error_details__ [5m])))"
   },
-  "q-a2f599427ebc": {
-    "classes": {
-      "writes another error text": "the pipeline-error text names another series than Loki's"
-    },
-    "delegation": "RangeAgg LogSelect unpack line read",
-    "q": "count_over_time({app=\"x\"} | unpack |= \"k\" [5m])"
-  },
   "q-a304be857aeb": {
     "classes": {
       "adds a series Loki does not have": "a series Loki does not return is added",
@@ -1969,13 +1962,6 @@
     },
     "delegation": "Rank operand VectorAgg route unwrap pipeline",
     "q": "topk(5, sum without (pod) (max_over_time({app=\"payment-service\"} | logfmt amount | unwrap amount [5m])))"
-  },
-  "q-dc628a9e30fd": {
-    "classes": {
-      "writes another error text": "the pipeline-error text names another series than Loki's"
-    },
-    "delegation": "RangeAgg LogSelect unpack line read",
-    "q": "bytes_over_time({app=\"x\"} | unpack [5m])"
   },
   "q-ddd9fb5406c0": {
     "classes": {
