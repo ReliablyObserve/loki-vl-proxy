@@ -7,10 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Added
-
-- With `-debug-vl-calls-header`, read responses report the query plan lowering setting and, when observed, the range step cache decision and evaluator route.
-
 ### Changed
 
 - A root range function over a label a single logfmt alias writes, such as
@@ -19,14 +15,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   A refreshed or moved window evaluates only its new steps (also when the window holds no series), the alias reads its
   value straight from the line, and a list that leaves the unwrapped label out reads only the logs that store it.
   The answers are unchanged.
-- The route rule also decides the bucket merge for an operand of a binary operation: the handlers evaluate each operand as a query of its own, so a `max_over_time({...} | logfmt | unwrap v [5m]) * 2` operand sends the merge's requests on the Loki-compatible profile. Answers and requests do not change.
-  - The route parity test runs those binary operations on the Loki-compatible profile (10 more runs, 6 predicted call for call, 0 mismatches); its 31,100 earlier runs are unchanged.
-  - The Loki differential of metric queries routes 1 more query through the plan (1,158, from 1,157), and the added run answers as Loki does.
-  - Still delegated: operands of one selector (the handlers send a request they share once), operands of different windows on one selector (they share a level probe), a step longer than the range, a long window read in parts, an instant window of 3h or more, and a binary operation around a ranking, a `label_replace` or an aggregation of the merge's function.
+
+## [2.478.0] - 2026-12-16
+
+### Added
+
+- With `-debug-vl-calls-header`, read responses report the query plan lowering setting and, when observed, the range step cache decision and evaluator route.
 
 ### Fixed
 
 - The log translation fuzz check now recognizes longer label names containing `detected_level` inside implicit conjunctions in regexp filters. It still flags an extra unpack when the filter also reads `detected_level` itself.
+
+## [2.477.1] - 2026-12-16
+
+### Changed
+
+- The route rule also decides the bucket merge for an operand of a binary operation: the handlers evaluate each operand as a query of its own, so a `max_over_time({...} | logfmt | unwrap v [5m]) * 2` operand sends the merge's requests on the Loki-compatible profile. Answers and requests do not change.
+  - The route parity test runs those binary operations on the Loki-compatible profile (10 more runs, 6 predicted call for call, 0 mismatches); its 31,100 earlier runs are unchanged.
+  - The Loki differential of metric queries routes 1 more query through the plan (1,158, from 1,157), and the added run answers as Loki does.
+  - Still delegated: operands of one selector (the handlers send a request they share once), operands of different windows on one selector (they share a level probe), a step longer than the range, a long window read in parts, an instant window of 3h or more, and a binary operation around a ranking, a `label_replace` or an aggregation of the merge's function.
 
 ## [2.477.0] - 2026-12-16
 
