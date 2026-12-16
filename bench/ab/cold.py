@@ -147,7 +147,7 @@ def resample(proxies, shape, rng, ranges, cold_end, n, base, cand, tenant="0", t
                     "seconds": round(dt, 3), "status": status, "response_bytes": len(body),
                     "body_sha256": hashlib.sha256(body).hexdigest(), "answer_proof": proof,
                     "signature": perf_matrix.signature(status, body, shape.get("logs", False),
-                                                       query.lstrip().startswith(("topk", "bottomk"))) if proof else "unavailable"}, decoded, valid
+                                                       query.lstrip().startswith(("topk", "bottomk")), shape) if proof else "unavailable"}, decoded, valid
 
         def request(proxy, end=end):
             if deadline is not None and time.time() >= deadline:

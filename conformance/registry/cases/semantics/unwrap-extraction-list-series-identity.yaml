@@ -77,7 +77,8 @@ why: |
   metric-series-identity); 17 of the 18 such rows over convertible values the
   differential runs match Loki on every request kind, and `min by (ns, route)`
   is semantics/extraction-list-empty-label (the two over an unconvertible value
-  are semantics/unwrap-extraction-list-conversion-error and
+  answer Loki's error since semantics/unwrap-extraction-list-conversion-error was
+  fixed; the other, under a bare parser, is
   semantics/unwrap-conversion-error-names-another-line).
 
   The emulator figures above (the real handler over an emulated VictoriaLogs)

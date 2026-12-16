@@ -249,7 +249,9 @@ func TestUnwrapLokiLabels(t *testing.T) {
 		{"drop removes the label", `sum_over_time({a="b"} | logfmt | drop y | unwrap y [5m])`, "y=abc", nil, "y", "", true},
 		{"label_format writing the label is not reproduced", `sum_over_time({a="b"} | logfmt | label_format y="{{.x}}" | unwrap y [5m])`, "x=abc", nil, "y", "", false},
 		{"pattern is not reproduced", `sum_over_time({a="b"} | pattern "<_> <y>" | unwrap y [5m])`, "a abc", nil, "y", "", false},
-		{"json with arguments is not reproduced", `sum_over_time({a="b"} | json y="v" | unwrap y [5m])`, `{"v":"abc"}`, nil, "y", "", false},
+		{"json list alias reads its key", `sum_over_time({a="b"} | json y="v" | unwrap y [5m])`, `{"v":"abc"}`, nil, "y", "abc", true},
+		{"json list path is not reproduced", `sum_over_time({a="b"} | json y="v.w" | unwrap y [5m])`, `{"v":{"w":"abc"}}`, nil, "y", "", false},
+		{"json list key holding an object is not reproduced", `sum_over_time({a="b"} | json v | unwrap v [5m])`, `{"v":{"w":"abc"}}`, nil, "v", "", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			expr, err := logqlpkg.Parse(tc.query)
@@ -977,6 +979,115 @@ func TestUnwrapConversionCheckAlignsBinaryOperands(t *testing.T) {
 		}
 		if l != nil && l.check.cancel != nil {
 			l.check.cancel()
+		}
+	}
+}
+
+// An extraction list (`| logfmt a, b="key"`, `| json a, b="key"`) reads the listed keys alone, each under the label it
+// names, and a listed key the line does not hold is that label empty: the series of the error Loki answers names it
+// (semantics/extraction-list-empty-label; recorded: TestUnwrapErrorAfterExtractionListMatchesLoki).
+// conformance: semantics/unwrap-extraction-list-conversion-error, semantics/extraction-list-empty-label
+func TestUnwrapLokiLabelsExtractionList(t *testing.T) {
+	stream := map[string]string{"service_name": "pay", "detected_level": "unknown"}
+	with := func(extra map[string]string) map[string]string {
+		out := cloneStringMap(stream)
+		for k, v := range extra {
+			out[k] = v
+		}
+		return out
+	}
+	for _, tc := range []struct {
+		name, parser, line string
+		want               map[string]string // nil: not reproduced
+	}{
+		{"logfmt one key", `logfmt y`, "x=abc y=3", with(map[string]string{"y": "3"})},
+		{"logfmt two keys, the second missing", `logfmt y, route`, "x=abc y=3", with(map[string]string{"y": "3", "route": ""})},
+		{"logfmt two keys, the second empty", `logfmt y, route`, "y=3 route=", with(map[string]string{"y": "3", "route": ""})},
+		{"logfmt alias", `logfmt y="x"`, "x=abc y=3", with(map[string]string{"y": "abc"})},
+		{"logfmt quoted value", `logfmt y`, `x=1 y="a b"`, with(map[string]string{"y": "a b"})},
+		{"logfmt first non-empty value wins", `logfmt y`, "y=1 y=2", with(map[string]string{"y": "1"})},
+		{"logfmt name of a stored label gets the suffix", `logfmt service_name`, "service_name=zz", with(map[string]string{"service_name_extracted": "zz"})},
+		{"logfmt missing key named like a stored label is left alone", `logfmt service_name`, "x=1", with(nil)},
+		{"logfmt flags are not reproduced", `logfmt --strict y`, "y=3", nil},
+		{"json one key", `json y`, `{"x":"abc","y":3}`, with(map[string]string{"y": "3"})},
+		{"json alias and a missing key", `json y="x", route`, `{"x":"abc","y":3}`, with(map[string]string{"y": "abc", "route": ""})},
+		{"json null is empty", `json y`, `{"y":null}`, with(map[string]string{"y": ""})},
+		{"json line that is not json marks the parser error, with no details", `json y`, "x=abc y=3",
+			with(map[string]string{"__error__": "JSONParserErr"})},
+		{"json path is not reproduced", `json y="x.z"`, `{"x":{"z":"1"}}`, nil},
+		{"json key holding an array is not reproduced", `json y`, `{"y":[1,2]}`, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			expr, err := logqlpkg.Parse(`sum_over_time({a="b"} | ` + tc.parser + ` | unwrap y [5m])`)
+			if err != nil {
+				t.Fatal(err)
+			}
+			probes := unwrapErrorProbes(expr)
+			if len(probes) != 1 {
+				t.Fatalf("%d checked aggregations", len(probes))
+			}
+			labels, _, ok := unwrapLokiLabels(probes[0], cloneStringMap(stream), tc.line, tc.line)
+			if ok != (tc.want != nil) {
+				t.Fatalf("ok=%v, want %v", ok, tc.want != nil)
+			}
+			if ok && !maps.Equal(labels, tc.want) {
+				t.Fatalf("labels %v, want %v", labels, tc.want)
+			}
+		})
+	}
+}
+
+// BenchmarkUnwrapParseLineExtractionList is the cost the replay of a flagged row adds for an extraction list: one line
+// read by the list, against the same line read by the parser without one (a row is replayed only after the unwrap gate
+// flagged it, so a clean read pays nothing).
+func BenchmarkUnwrapParseLineExtractionList(b *testing.B) {
+	list := []logqlpkg.ExtractionField{{Name: "duration_ms", Expression: "duration_ms"}, {Name: "route", Expression: "route"}}
+	for _, tc := range []struct {
+		name string
+		typ  logqlpkg.ParserType
+		line string
+		list bool
+	}{
+		{"logfmt list", logqlpkg.ParserLogfmt, `level=info id=r6-346 duration_ms=abc msg=paid route=/z caller=handler.go:486`, true},
+		{"logfmt all keys", logqlpkg.ParserLogfmt, `level=info id=r6-346 duration_ms=abc msg=paid route=/z caller=handler.go:486`, false},
+		{"json list", logqlpkg.ParserJSON, `{"level":"info","id":"r6-346","duration_ms":"abc","msg":"paid","route":"/z","caller":"handler.go:486"}`, true},
+		{"json all keys", logqlpkg.ParserJSON, `{"level":"info","id":"r6-346","duration_ms":"abc","msg":"paid","route":"/z","caller":"handler.go:486"}`, false},
+	} {
+		stage := &logqlpkg.ParserStage{Type: tc.typ}
+		if tc.list {
+			stage.Param, stage.Fields = "duration_ms, route", list
+		}
+		b.Run(tc.name, func(b *testing.B) {
+			b.ReportAllocs()
+			for i := 0; i < b.N; i++ {
+				labels, parsed := map[string]string{"app": "x"}, map[string]bool{}
+				if !unwrapParseLine(stage, tc.line, labels, parsed, false, false, nil) {
+					b.Fatal("not reproduced")
+				}
+			}
+		})
+	}
+}
+
+// conformance: semantics/unwrap-extraction-list-alias-and-unnamed-label, semantics/unwrap-extraction-list-route-open
+func TestListedLogfmtUnwrapPlan(t *testing.T) {
+	for _, tc := range []struct {
+		pipeline string
+		want     bool
+	}{
+		{`| logfmt d="duration_ms"`, true},
+		{`!= "bad" | logfmt msg`, true},
+		{`| logfmt d`, false},
+		{`| logfmt`, false},
+		{`| logfmt d, msg`, false},
+		{`| json d="duration_ms"`, false},
+		{`| logfmt --strict msg`, false},
+		{`| logfmt --keep-empty msg`, false},
+		{`| logfmt msg | label_format d="42"`, false},
+	} {
+		query := `avg_over_time({app="api"} ` + tc.pipeline + ` | unwrap d [5m])`
+		if got := listedLogfmtUnwrapPlan(query) != nil; got != tc.want {
+			t.Errorf("%s: selected %t, want %t", query, got, tc.want)
 		}
 	}
 }
