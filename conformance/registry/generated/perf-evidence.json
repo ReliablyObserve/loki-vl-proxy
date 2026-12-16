@@ -147570,6 +147570,7 @@
       "warm_p50": 0.011
     }
   ],
+  "semantics/unwrap-bare-root-series-bucket-merge": [],
   "semantics/unwrap-conversion-error": [
     {
       "baseline": "release",
