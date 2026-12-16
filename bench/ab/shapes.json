@@ -2446,6 +2446,36 @@
     }
    ]
   },
+  "listed-logfmt-unwrap-range": {
+   "description": "A root range function after a single logfmt alias (W10r) or after a list that leaves the unwrapped label out (W11r), on query_range (semantics/unwrap-extraction-list-route-open): the bounded row evaluator keeps its settled steps, reads the alias from the line's pairs and reads an omitted label only from the logs that store it. W10 and W11 are the instant forms in unwrap-sum-without. Run with the control set.",
+   "ranges": [
+    "1h",
+    "6h",
+    "24h"
+   ],
+   "shapes": [
+    {
+     "name": "W10r logfmt alias, range",
+     "query": "avg_over_time({app=\"payment-service\"} | logfmt a=\"amount\" | unwrap a [5m])",
+     "covers": [
+      "semantics/unwrap-extraction-list-alias-and-unnamed-label",
+      "semantics/unwrap-extraction-list-route-open",
+      "loki_api_v1_query_range",
+      "quality/query-range-settled-steps"
+     ]
+    },
+    {
+     "name": "W11r omitted logfmt key, range",
+     "query": "max_over_time({app=\"payment-service\"} | logfmt msg | unwrap amount [5m])",
+     "covers": [
+      "semantics/unwrap-extraction-list-alias-and-unnamed-label",
+      "semantics/unwrap-extraction-list-route-open",
+      "loki_api_v1_query_range",
+      "quality/query-range-settled-steps"
+     ]
+    }
+   ]
+  },
   "json-error-split": {
    "description": "`| json | __error__=\"\"` metrics: counted by one VictoriaLogs stats scan over the lines VictoriaLogs parses, with only the other brace-opened lines read as raw rows, instead of reading every selected line raw (502 at 24 h on the row and byte limits). Run with the control set.",
    "ranges": [

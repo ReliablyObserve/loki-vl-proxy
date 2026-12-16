@@ -74,7 +74,10 @@ func (p *Proxy) requestLogger(endpoint, route string, next http.HandlerFunc) htt
 			rt.answerRoot = sc // the writer a streamed answer goes to (answer_stream.go)
 		}
 		if p.debugVLCallsHeader {
+			steps := &stepDebug{}
+			reqWithTelemetry = reqWithTelemetry.WithContext(context.WithValue(ctx, stepDebugKey{}, steps))
 			sc.beforeHeader = func(h http.Header) {
+				steps.headers(h, p.queryPlanLowering)
 				rt.setVLCallsHeaders(h)
 				p.setCapabilitiesHeader(ctx, h)
 			}

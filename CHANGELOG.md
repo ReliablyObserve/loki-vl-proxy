@@ -24,6 +24,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A bare range function over an unwrapped label after `| json` or `| logfmt` (`sum`, `avg`, `first`, `last`, `max`, `min`, `stddev` or `stdvar` over time) that takes the per-series stats buckets reads them sooner. The detected_level presence probe that narrows the level chain of the stats read runs once for the whole window, where each time part probed its own. A window shorter than the long-window bounds (under 360 buckets, or under 10,000 rows) with 2,400 rows or more is read in a time part per 1,200 rows, up to four, side by side: VictoriaLogs reads a block on one core. The answer is unchanged (registry case `semantics/unwrap-bare-root-series-bucket-merge`, refs #2072).
 - Such a bare range function whose unwrapped values the conversion rejects (`avg_over_time({app="x"} | json | unwrap level [5m])` over lines whose `level` is a word) answers Loki's `pipeline error: 'SampleExtractionErr'` from its first VictoriaLogs read. The conversion check's lookup of the first evaluation window now runs beside the series-limit count the per-series buckets start with, and a row there that the conversion rejects answers the error at once, before the probes and stats parts (Loki checks its first step's error before the series limit); the count also reads the rows through the conversion check's counting gate and waits for the lookup when it meets a rejected value. Measured against an in-process VictoriaLogs v1.54.0 over two JSON lines a second whose every value is rejected, request time only: `avg_over_time` sends 6 VictoriaLogs requests where it sent 22, and answers in a median 14 ms at 6 h and at 24 h where it took 266 ms and 762 ms; `max_over_time` the same (7 ms and 31 ms where it took 201 ms and 578 ms). `sum_over_time`, which takes the buckets with this release, keeps the 6 requests of its earlier route for this error and answers in 10 ms and 27 ms (12 ms and 44 ms before). A query whose first window holds no rejected value sends the lookup as one VictoriaLogs request more, beside the count, with no measured change of its time. The answer is unchanged (registry case `semantics/unwrap-conversion-error`).
 
+## [2.479.0] - 2026-12-16
+
+### Changed
+
+- A root range function over a label a single logfmt alias writes, such as
+  `avg_over_time({app="payment-service"} | logfmt a="amount" | unwrap a [5m])`, or over a label its list leaves out,
+  such as `max_over_time({app="payment-service"} | logfmt msg | unwrap amount [5m])`, answers query_range faster.
+  A refreshed or moved window evaluates only its new steps (also when the window holds no series), the alias reads its
+  value straight from the line, and a list that leaves the unwrapped label out reads only the logs that store it.
+  The answers are unchanged.
+
+## [2.478.0] - 2026-12-16
+
+### Added
+
+- With `-debug-vl-calls-header`, read responses report the query plan lowering setting and, when observed, the range step cache decision and evaluator route.
+
+### Fixed
+
+- The log translation fuzz check now recognizes longer label names containing `detected_level` inside implicit conjunctions in regexp filters. It still flags an extra unpack when the filter also reads `detected_level` itself.
+
+## [2.477.1] - 2026-12-16
+
 ### Changed
 
 - The route rule also decides the bucket merge for an operand of a binary operation: the handlers evaluate each operand as a query of its own, so a `max_over_time({...} | logfmt | unwrap v [5m]) * 2` operand sends the merge's requests on the Loki-compatible profile. Answers and requests do not change.

@@ -3319,11 +3319,6 @@ func (p *Proxy) handleQueryRange(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		if plan := listedLogfmtUnwrapPlan(logqlQuery); plan != nil {
-			status := p.serveTemplatePlan(w, r, plan, false)
-			p.recordRangeRequest(r.Context(), "query_range", status, time.Since(start))
-			return
-		}
 		r = r.WithContext(withTemplatesChecked(r.Context()))
 	}
 	logqlQuery = applyKeepSeriesGrouping(r, logqlQuery, true)
@@ -3405,6 +3400,18 @@ func (p *Proxy) handleQueryRange(w http.ResponseWriter, r *http.Request) {
 		if after != nil {
 			stepsRun = queryStepsRunFor(r)
 			defer after()
+		}
+	}
+	// The row evaluator of a single logfmt alias or a list that omits the unwrapped label answers after the response
+	// cache and the settled steps (listedLogfmtUnwrapRoute): a repeat is a hit and a moved window reads only the steps
+	// it does not hold.
+	if !multiTenantRequest(r) {
+		if plan := p.listedLogfmtUnwrapRoute(r.Context(), logqlQuery); plan != nil {
+			status := p.serveTemplatePlan(w, r, plan, false)
+			if stepsRun == nil || !stepsRun.inner {
+				p.recordRangeRequest(r.Context(), "query_range", status, time.Since(start))
+			}
+			return
 		}
 	}
 
@@ -3909,7 +3916,7 @@ func (p *Proxy) handleQuery(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		if plan := listedLogfmtUnwrapPlan(logqlQuery); plan != nil {
+		if plan := p.listedLogfmtUnwrapRoute(r.Context(), logqlQuery); plan != nil {
 			status := p.serveTemplatePlan(w, r, plan, true)
 			p.metrics.RecordRequest("query", status, time.Since(start))
 			return

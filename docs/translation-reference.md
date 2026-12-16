@@ -267,6 +267,14 @@ For non-parser metric queries, the default path remains single-shot `stats_query
 - unwrap-required functions fail with Loki-style `invalid aggregation <func> without unwrap` errors when unwrap is omitted
 - manual compatibility execution is scoped to affected metric families and does not replace direct backend stats execution globally
 
+#### Range functions after a single logfmt alias or omitted key
+
+A root range function over an unwrapped label after `| logfmt` with one unflagged extraction (`| logfmt a="amount" | unwrap a`, or `| logfmt msg | unwrap amount`, where the list does not name the unwrapped label) is answered by the bounded row evaluator (`semantics/unwrap-extraction-list-alias-and-unnamed-label`, `semantics/unwrap-extraction-list-route-open`):
+
+- The alias is the value of the line's last pair whose key the list names (the source key or the alias), read straight from the line; a value the conversion rejects is Loki's `SampleExtractionErr`.
+- A list that does not name the unwrapped label writes only its own labels, so a sample can come only from a stored label of that name: the read adds `| amount != ""` to the selector (a plain name the label translator neither maps nor aliases; others read every row).
+- On query_range the answers keep their settled steps, as the other evaluators do (`quality/query-range-settled-steps`): a refreshed or moved window evaluates only its new steps, a window with no series included.
+
 #### Raw-row reads with an exact filter after a parser
 
 When a `| json` or `| logfmt` metric is answered by the raw-row evaluator (a parse-risk probe found a line Loki and VictoriaLogs read differently, or the pipeline is one the stats pushdown does not cover), the fetch query keeps only the rows an exact label filter after the parser (`| logfmt | ID="v"`) can let through. It adds one filter pipe per such filter:

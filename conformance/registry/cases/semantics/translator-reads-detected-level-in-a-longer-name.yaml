@@ -13,6 +13,9 @@ why: |
   gate holds the plan to the translator's text with that unpack left out. A compound filter can also name the
   longer label in a negated second condition after keep (seed 06537267cfdb2547). The gate checks field names
   in the parsed filter, including negations, and keeps quoted values and explicit parser stages intact.
+  Seed efb876160b2e8693 uses an empty negative regexp. Its rewritten alternatives join field tests by
+  whitespace. The gate checks every field in these implicit conjunctions, including the actual detected_level
+  label, which disqualifies the extra unpack.
   Seed f7496937d58f6802 has a dotted label and a separate detected_level filter. The translation comparison
   covers profiles allowing dots. The Loki-compatible HTTP path rejects the dot before reaching VictoriaLogs
   (profiles/dotted-name-parse-error, TestLokiProfile_DottedNamesReturnLokiParseError).

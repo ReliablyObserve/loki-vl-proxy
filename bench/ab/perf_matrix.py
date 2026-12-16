@@ -347,19 +347,23 @@ def plan_windows(spec, sets, ranges, runs, confirm_runs, end, refresh_s=0, refre
     return plans
 
 
-def request_full(url, headers, tenant, timeout, max_body_bytes=None):
+def request_full(url, headers, tenant, timeout, max_body_bytes=None, *, diagnostics=None):
     """(status, body, seconds, started, calls): calls is the proxy's X-Loki-VL-Backend-Calls for this request (a proxy run
     with -debug-vl-calls-header), None when the answer carries none."""
     req = urllib.request.Request(url, headers={"X-Scope-OrgID": tenant, **headers})
     t0 = time.time()
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
-            body, status, calls = r.read() if max_body_bytes is None else r.read(max_body_bytes + 1), r.status, r.headers.get(reuse.CALLS_HEADER)
+            body, status, response_headers = r.read() if max_body_bytes is None else r.read(max_body_bytes + 1), r.status, r.headers
     except urllib.error.HTTPError as e:
-        body, status, calls = e.read() if max_body_bytes is None else e.read(max_body_bytes + 1), e.code, e.headers.get(reuse.CALLS_HEADER)
+        with e:
+            body, status, response_headers = e.read() if max_body_bytes is None else e.read(max_body_bytes + 1), e.code, e.headers
     except (urllib.error.URLError, OSError) as e:
         return 0, str(e).encode()[:200], time.time() - t0, t0, None
-    return status, body, time.time() - t0, t0, reuse.calls_of(calls)
+    elapsed = time.time() - t0
+    if diagnostics is not None:
+        diagnostics.update(reuse.step_headers(response_headers))
+    return status, body, elapsed, t0, reuse.calls_of(response_headers.get(reuse.CALLS_HEADER))
 
 
 CORRECTNESS_BODY_CAP = 32 * 1024 * 1024
@@ -1232,6 +1236,7 @@ def main():
                          "request does not meet the work the previous one started")
     ap.add_argument("--quiet-s", type=float, default=1.0)
     ap.add_argument("--quiet-cap-s", type=float, default=4.0, help="0 = no wait")
+    ap.add_argument("--step-matrix", action="store_true", help="record scoped proxy diagnostics and full error fingerprints")
     ap.add_argument("--proxy-metrics", action="store_true",
                     help="read every proxy target's /metrics around each request: the cache reuse of the row (reuse.py)")
     ap.add_argument("--range-plan", default="", help="existing selection.json with required per-shape runtime cells")
@@ -1348,7 +1353,10 @@ def main():
                     before = reuse.scrape(base) if metered else None
                     recorded = (pre_flush_reply(pre_flush, shape, rname, url, headers)
                                 if tname == REFERENCE_TARGET else None)
-                    status, body, dt, t0, calls = recorded or request_full(url, headers, args.tenant, args.timeout)
+                    diagnostics = {}
+                    capture = args.step_matrix and tname != REFERENCE_TARGET
+                    status, body, dt, t0, calls = recorded or request_full(
+                        url, headers, args.tenant, args.timeout, **({"diagnostics": diagnostics} if capture else {}))
                     after = reuse.scrape(base) if before is not None else None
                     if args.pause:
                         time.sleep(args.pause)
@@ -1364,6 +1372,12 @@ def main():
                            "seconds": round(dt, 3), "signature": sig,
                            "vl_cpu_max": None, "vl_cpu_avg": None, "at": int(t0)}
                     row["response_bytes"] = len(body)
+                    if capture:
+                        row["step_headers"] = diagnostics
+                        row["covers"] = shape.get("covers", [])
+                    if args.step_matrix and status >= 400:
+                        # signature() truncates errors. Retain the full body digest without publishing its contents.
+                        row["error_sha256"] = hashlib.sha256(body).hexdigest()
                     if recorded:
                         row["loki_source"] = "pre-flush"
                     if args.range_plan and run == 0:
@@ -1435,6 +1449,8 @@ def main():
               "quiet_wait_s": round(quiet_waited, 1),
               "exact_repeat_age_s": EXACT_REPEAT_AGE if args.exact_repeat else None, "exact_repeats": exact_repeats,
               "timeouts": timeouts, "rows": rows}
+    if args.step_matrix:
+        result["step_matrix"] = True
     with open(args.out, "w") as f:
         json.dump(result, f, indent=1)
     print(f"\nwrote {args.out}; VictoriaLogs RestartCount before={restart0} after={restart1}")
