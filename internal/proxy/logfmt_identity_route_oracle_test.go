@@ -110,7 +110,19 @@ func logfmtRouteStreams() []logfmtRouteStream {
 			q.lines = append(q.lines, logfmtRouteLine{ts: oracleLineTS(i*3 + k), line: line, level: "info"})
 		}
 	}
-	return []logfmtRouteStream{a, g, e, m, b, l, d, x, q}
+	// Text without pairs: one series, a distinct line each, more distinct lines than the series limit (the line read's
+	// bound sends the window to the screened read), and lines that are not UTF-8 (named and counted as Loki reads them).
+	pl := logfmtRouteStream{app: "lfp"}
+	for i := range 1200 {
+		pl.lines = append(pl.lines, logfmtRouteLine{ts: oracleBase*1e9 - int64(i)*1e9 - 6e8, line: "connection " + strconv.Itoa(i*7919%100003) + " closed", level: "info"})
+	}
+	u := logfmtRouteStream{app: "lfu"}
+	for i, line := range []string{"a=\xff b=1", "k\xff=1 c=2", "msg=\"\xfe\xff\" x=1", "a=\xef\xbf\xbd b=2", "a=1 \xc3", "plain \xff text"} {
+		for k := range 4 {
+			u.lines = append(u.lines, logfmtRouteLine{ts: oracleLineTS(i*4 + k), line: line, level: "info"})
+		}
+	}
+	return []logfmtRouteStream{a, g, e, m, b, l, d, x, q, pl, u}
 }
 
 var logfmtRouteQueries = []string{
@@ -130,6 +142,10 @@ var logfmtRouteQueries = []string{
 	`count_over_time({app="lfq"} | logfmt [5m])`,
 	`bytes_over_time({app="lfq"} | logfmt [5m])`,
 	`count_over_time({app="lfx"} | logfmt [10m])`,
+	`count_over_time({app="lfp"} | logfmt [5m])`,
+	`bytes_over_time({app="lfp"} | logfmt [5m])`,
+	`count_over_time({app="lfu"} | logfmt [5m])`,
+	`bytes_over_time({app="lfu"} | logfmt [5m])`,
 	// The json parser over logfmt lines: not the identity's query.
 	`count_over_time({app="lfg"} | json [5m])`,
 }
@@ -227,11 +243,16 @@ func TestLogfmtIdentityRouteMatchesLoki(t *testing.T) {
 			front := httptest.NewServer(levelSweepVLFront(v.version, srv.URL))
 			defer front.Close()
 			same := 0
+			reads := map[string]int{}
 			for qi, q := range logfmtRouteQueries {
 				for _, mode := range modes {
 					a := answers[id(qi, mode)]
 					want := reduceLogfmtRoute(a.Status, a.Body, a.Error)
-					got := logfmtRouteProxyAnswer(t, front.URL, q, mode)
+					got, read := logfmtRouteProxyRead(t, front.URL, q, mode)
+					reads[read]++
+					if wantRead := logfmtRouteWantRead(q, mode); read != wantRead {
+						t.Errorf("%s %s: read %q, want %q", mode, q, read, wantRead)
+					}
 					if got != want {
 						t.Errorf("%s %s:\n got %s\nLoki %s", mode, q, got, want)
 						continue
@@ -239,14 +260,35 @@ func TestLogfmtIdentityRouteMatchesLoki(t *testing.T) {
 					same++
 				}
 			}
-			t.Logf("%d of %d answers equal to Loki's", same, len(logfmtRouteQueries)*len(modes))
+			t.Logf("%d of %d answers equal to Loki's; reads %v", same, len(logfmtRouteQueries)*len(modes), reads)
 		})
 	}
+}
+
+// logfmtRouteWantRead is the identity read that answers q in mode: the line read takes every window of the identity's
+// streams but those that hold more distinct lines than the series limit, which the screened read answers: the 1200
+// lines of text without pairs read whole by the 60 s and 300 s steps (a 5 m instant window and the 900 s step's read
+// hold fewer). The json parser is not the identity's query.
+func logfmtRouteWantRead(q, mode string) string {
+	switch {
+	case strings.Contains(q, "| json"):
+		return ""
+	case strings.Contains(q, `"lfp"`) && (mode == "60" || mode == "300"):
+		return "screened"
+	}
+	return "line"
 }
 
 // logfmtRouteProxyAnswer is oracleProxyAnswer on the Loki-compatible profile (underscore labels, translated
 // metadata), where the identity route serves.
 func logfmtRouteProxyAnswer(t *testing.T, backend, q, mode string) string {
+	got, _ := logfmtRouteProxyRead(t, backend, q, mode)
+	return got
+}
+
+// logfmtRouteProxyRead is logfmtRouteProxyAnswer with the identity's read that answered: "line" (the line read),
+// "screened" (the bound sent the window to the screened read), "" (neither decided: another route answered).
+func logfmtRouteProxyRead(t *testing.T, backend, q, mode string) (string, string) {
 	t.Helper()
 	p, err := New(Config{BackendURL: backend, Cache: cache.New(60*time.Second, 1000), LogLevel: "error", BackendMinVersion: "v1.40.0",
 		BackendVersionCheckTimeout: time.Second, LabelStyle: LabelStyleUnderscores, MetadataFieldMode: MetadataFieldModeTranslated,
@@ -274,5 +316,14 @@ func logfmtRouteProxyAnswer(t *testing.T, backend, q, mode string) string {
 			errText = res.Body.String()
 		}
 	}
-	return reduceLogfmtRoute(res.Code, res.Body.Bytes(), errText)
+	read := ""
+	for _, outcome := range []string{"line", "screened", "bound_failed", "unbounded"} {
+		if internalOperationCount(p, logfmtIdentityLineOp, outcome) > 0 {
+			if read != "" {
+				read += "+"
+			}
+			read += outcome
+		}
+	}
+	return reduceLogfmtRoute(res.Code, res.Body.Bytes(), errText), read
 }

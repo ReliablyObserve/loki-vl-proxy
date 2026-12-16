@@ -1,6 +1,8 @@
 package lower
 
 import (
+	"strings"
+
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan"
@@ -30,6 +32,42 @@ import (
 //
 // False positives (a clean row marked) cost a raw read; a false negative would be a wrong series. The screen is held to
 // Loki's own answers over a hostile line table on VictoriaLogs v1.49 and v1.56 (TestLogfmtIdentityScreenMatchesLoki).
+
+// The line read of the logfmt series identity. Where the selected rows store no field beyond the line, its time, its
+// stream and the level fields (the proxy's listings prove it before either read), a row's Loki series is a function
+// of four values alone: the stream, the stored level, the stored detected_level and the line. The line read groups the
+// rows by those four (LogfmtIdentityLineStats) and the proxy names each group once with Loki's logfmt reader, so no
+// row is unpacked and no row is screened: every line is read as Loki reads it. Its cost is a group per distinct line
+// of a bucket: the identity's own where a line is its pairs, far more where many lines name one series (text without
+// pairs). LogfmtIdentityLineBound counts the distinct lines of the window first, bounded, and a window with more than
+// the budget is read with the screen instead.
+
+// LogfmtIdentityLineFields are the fields the line read groups by: every field a row's series can depend on once the
+// selection stores no other.
+var LogfmtIdentityLineFields = []string{"_stream", "level", "detected_level", "_msg"}
+
+// LogfmtIdentityLineStats are the pipes of the line read: the rows of each stream, stored level fields and line.
+// The bytes functions read the same: a group's bytes are its rows times its line's length.
+func LogfmtIdentityLineStats() []logsql.Pipe {
+	by := make([]logsql.GroupKey, len(LogfmtIdentityLineFields))
+	for i, f := range LogfmtIdentityLineFields {
+		by[i] = logsql.GroupKey{Field: f}
+	}
+	return []logsql.Pipe{logsql.PipeStats{By: by, Funcs: []logsql.StatsFuncAlias{{Func: logsql.Count{}, Alias: "c"}}}}
+}
+
+// LogfmtIdentityLineBoundAlias names the line bound's answer.
+const LogfmtIdentityLineBoundAlias = "n"
+
+// LogfmtIdentityLineBound are the pipes that count the distinct groups of the line read (LogfmtIdentityLineFields)
+// over a window, counting no further than budget+1: an answer above budget is a window the line read does not take,
+// and VictoriaLogs keeps no more than budget+1 values to tell it.
+func LogfmtIdentityLineBound(budget int) []logsql.Pipe {
+	return []logsql.Pipe{logsql.PipeStats{Funcs: []logsql.StatsFuncAlias{{
+		Func:  logsql.CountUniq{Field: strings.Join(LogfmtIdentityLineFields, ", "), Limit: budget + 1},
+		Alias: LogfmtIdentityLineBoundAlias,
+	}}}}
+}
 
 // LogfmtIdentityDirtyField is the field the screen writes "1" into for a row VictoriaLogs may read differently.
 const LogfmtIdentityDirtyField = "__lvp_d"

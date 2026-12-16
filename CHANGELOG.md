@@ -46,6 +46,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The screen's check for `=` inside a bare value is spelled so that VictoriaLogs
   no longer spends about 22 ms preparing it on every read: a moved window's
   VictoriaLogs time drops from about 60 ms to about 15 ms in one measurement.
+  A window with at most the series limit of distinct lines (counted per stream,
+  stored level and line, a count that stops past the limit) is now read grouped
+  by line, with no parse or screen in VictoriaLogs; the proxy parses each distinct
+  line once, the way Loki parses it, and counts and byte sums share that one read.
+  VictoriaLogs' time for a 24-hour read drops from about 1.5-2.6 s to about
+  0.25-0.32 s in one measurement. Windows with more distinct lines keep the
+  screened read.
 
 ## [2.479.0] - 2026-12-16
 

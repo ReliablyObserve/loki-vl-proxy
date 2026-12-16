@@ -84,10 +84,10 @@ gap:
   fixed_by: "this change"
   impact: explore-visible
   effort: M
-  area: 'internal/proxy logfmt_identity_route.go, internal/queryplan/lower logfmt_identity_screen.go'
+  area: 'internal/proxy logfmt_identity_route.go, logfmt_identity_lines.go, internal/queryplan/lower logfmt_identity_screen.go'
   loki: 'the series carry the parsed labels'
   proxy: 'the same for one bare `| logfmt` under count_over_time, rate, bytes_over_time and bytes_rate, on windows without other structured metadata'
-  planned_test: 'TestLogfmtIdentityScreenMatchesLoki, TestLogfmtIdentityRouteMatchesLoki, TestLogfmtIdentitySeriesProbe, TestLogfmtIdentityGroupTerm, TestLogfmtIdentityExtentHitReadsNothing, TestLogfmtIdentitySettledSteps (internal/proxy), TestLogfmtIdentityScreenTerms, TestLogfmtIdentityScreenClassesFoldOut (internal/queryplan/lower), TestPlanMatchesLokiOnMetricQueries (internal/querycorpus)'
+  planned_test: 'TestLogfmtIdentityScreenMatchesLoki, TestLogfmtIdentityRouteMatchesLoki, TestLogfmtIdentityLineReadGate, TestLogfmtIdentityLineSeries, TestLogfmtIdentitySeriesProbe, TestLogfmtIdentityGroupTerm, TestLogfmtIdentityExtentHitReadsNothing, TestLogfmtIdentitySettledSteps (internal/proxy), TestLogfmtIdentityScreenTerms, TestLogfmtIdentityScreenClassesFoldOut (internal/queryplan/lower), TestPlanMatchesLokiOnMetricQueries (internal/querycorpus)'
   clusters: []
   visual: none
   visual_reason: 'found on the API; the Explore graph legend shows the same labels'

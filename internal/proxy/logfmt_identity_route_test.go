@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -170,8 +171,10 @@ func (l *logfmtIdentityCallLog) take() []string {
 // logfmtIdentityExtentBackend answers the identity route with one clean series counted at every bucket of a stats
 // read, the field listings of a window of one stream, and a series probe of one series; every call is logged.
 // With dirty set, every minute holds a line the screen marks (a quoted value holding "="), counted in the stats read's
-// marked group and returned by the exact reads.
-func logfmtIdentityExtentBackend(t *testing.T, log *logfmtIdentityCallLog, wide *atomic.Int64, dirty *atomic.Bool) *httptest.Server {
+// marked group and returned by the exact reads. With line set, the line read's bound counts one distinct line and the
+// line read is answered (a group per line, the marked line's group beside the clean ones); without it the bound
+// counts more lines than any budget, and the screened read answers.
+func logfmtIdentityExtentBackend(t *testing.T, log *logfmtIdentityCallLog, wide *atomic.Int64, dirty *atomic.Bool, line bool) *httptest.Server {
 	t.Helper()
 	sid := func(i int64) string {
 		return fmt.Sprintf(`{__lvp_p_ts=\"%04d\",_stream=\"{app=\\\"a\\\"}\",detected_level=\"info\"}`, i)
@@ -194,6 +197,16 @@ func logfmtIdentityExtentBackend(t *testing.T, log *logfmtIdentityCallLog, wide 
 				values = append(values, fmt.Sprintf(`[%.9f,"1"]`, float64(k*step-offset)/1e9))
 			}
 			series := make([]string, 0, 2+wide.Load())
+			if strings.Contains(r.Form.Get("query"), "| stats by (_stream, level, detected_level, _msg) count() as c") {
+				if dirty.Load() {
+					series = append(series, fmt.Sprintf(`{"metric":{"__name__":"c","_stream":"{app=\"a\"}","detected_level":"info","_msg":"a=\"x=y\" b=2"},"values":[%s]}`, strings.Join(values, ",")))
+				}
+				for i := int64(0); i <= wide.Load(); i++ {
+					series = append(series, fmt.Sprintf(`{"metric":{"__name__":"c","_stream":"{app=\"a\"}","detected_level":"info","_msg":"ts=%04d"},"values":[%s]}`, i, strings.Join(values, ",")))
+				}
+				fmt.Fprintf(w, `{"status":"success","data":{"resultType":"matrix","result":[%s]}}`, strings.Join(series, ","))
+				return
+			}
 			if dirty.Load() {
 				series = append(series, fmt.Sprintf(`{"metric":{"__name__":"c","__lvp_d":"1","__lvp_sid":"-"},"values":[%s]}`, strings.Join(values, ",")))
 			}
@@ -204,6 +217,12 @@ func logfmtIdentityExtentBackend(t *testing.T, log *logfmtIdentityCallLog, wide 
 		case "/select/logsql/query":
 			query := r.Form.Get("query")
 			switch {
+			case strings.Contains(query, "| stats count_uniq(_stream, level, detected_level, _msg) limit "):
+				n := 100000
+				if line {
+					n = 1
+				}
+				fmt.Fprintf(w, `{"n":"%d"}`+"\n", n)
 			case strings.Contains(query, "| uniq by (__lvp_sid, __lvp_d)"):
 				_, _ = w.Write([]byte(`{"__lvp_sid":"` + sid(0) + `","__lvp_d":""}` + "\n"))
 			case strings.Contains(query, lower.LogfmtIdentityStreamField) && dirty.Load():
@@ -230,25 +249,31 @@ func logfmtIdentityExtentBackend(t *testing.T, log *logfmtIdentityCallLog, wide 
 //
 // conformance: semantics/ungrouped-logfmt-count-drops-parsed-labels
 func TestLogfmtIdentityExtentHitReadsNothing(t *testing.T) {
-	for _, c := range []struct {
-		name  string
-		q     string
-		dirty bool
-	}{
-		{"clean", `count_over_time({app="a"} | logfmt [5m])`, false},
-		{"marked rows", `count_over_time({app="a"} | logfmt [5m])`, true},
-		{"marked rows bytes", `bytes_over_time({app="a"} | logfmt [5m])`, true},
-	} {
-		t.Run(c.name, func(t *testing.T) { testLogfmtIdentityExtentHit(t, c.q, c.dirty) })
+	for _, line := range []bool{false, true} {
+		for _, c := range []struct {
+			name  string
+			q     string
+			dirty bool
+		}{
+			{"clean", `count_over_time({app="a"} | logfmt [5m])`, false},
+			{"marked rows", `count_over_time({app="a"} | logfmt [5m])`, true},
+			{"marked rows bytes", `bytes_over_time({app="a"} | logfmt [5m])`, true},
+		} {
+			name := "screened " + c.name
+			if line {
+				name = "line read " + c.name
+			}
+			t.Run(name, func(t *testing.T) { testLogfmtIdentityExtentHit(t, c.q, c.dirty, line) })
+		}
 	}
 }
 
-func testLogfmtIdentityExtentHit(t *testing.T, q string, marked bool) {
+func testLogfmtIdentityExtentHit(t *testing.T, q string, marked, line bool) {
 	log := &logfmtIdentityCallLog{}
 	var wide atomic.Int64
 	var dirty atomic.Bool
 	dirty.Store(marked)
-	srv := logfmtIdentityExtentBackend(t, log, &wide, &dirty)
+	srv := logfmtIdentityExtentBackend(t, log, &wide, &dirty, line)
 	defer srv.Close()
 	newProxy := func(extent bool) *Proxy {
 		c := cache.NewWithMaxBytes(time.Minute, 100000, 256<<20)
@@ -332,7 +357,8 @@ func testLogfmtIdentityExtentHit(t *testing.T, q string, marked bool) {
 		t.Fatalf("the marked rows name no series of their own: %v", want)
 	}
 	got, calls = fetch(cached, end)
-	if got != want || len(exactReads(calls)) != 0 || marked != (len(calls) > 0) {
+	// The screened read reads its marked rows again; the line read reads nothing again.
+	if got != want || len(exactReads(calls)) != 0 || (marked && !line) != (len(calls) > 0) {
 		t.Fatalf("a window the cache holds made %d calls: %v", len(calls), calls)
 	}
 	// A window whose end is off the bucket grid: VictoriaLogs reads its last bucket whole, and so do the exact reads.
@@ -360,6 +386,9 @@ func testLogfmtIdentityExtentHit(t *testing.T, q string, marked bool) {
 				continue // the stats read and its level presence probe read what the extent cache does not hold
 			}
 			at, err := time.Parse(time.RFC3339Nano, start)
+			if ns, nsErr := strconv.ParseInt(start, 10, 64); nsErr == nil {
+				at, err = time.Unix(0, ns), nil // the line read's bound posts Unix nanoseconds
+			}
 			if err != nil || at.Before(since) {
 				t.Fatalf("a read from %s, before the uncovered buckets at %s: %s %.200s", start, since, path, query)
 			}
@@ -413,19 +442,23 @@ func TestLogfmtIdentitySettledSteps(t *testing.T) {
 		name  string
 		q     string
 		dirty bool
+		line  bool
 	}{
-		{"clean", `count_over_time({app="a"} | logfmt [5m])`, false},
-		{"marked rows", `rate({app="a"} | logfmt [5m])`, true},
-		{"marked rows bytes", `bytes_over_time({app="a"} | logfmt [5m])`, true},
+		{"clean", `count_over_time({app="a"} | logfmt [5m])`, false, false},
+		{"marked rows", `rate({app="a"} | logfmt [5m])`, true, false},
+		{"marked rows bytes", `bytes_over_time({app="a"} | logfmt [5m])`, true, false},
 		// A range equal to the step (Explore's $__auto): the route reads these windows by rows too.
-		{"marked rows tumbling", `count_over_time({app="a"} | logfmt [1m])`, true},
+		{"marked rows tumbling", `count_over_time({app="a"} | logfmt [1m])`, true, false},
+		{"line read", `count_over_time({app="a"} | logfmt [5m])`, true, true},
+		{"line read bytes", `bytes_over_time({app="a"} | logfmt [5m])`, true, true},
+		{"line read tumbling", `rate({app="a"} | logfmt [1m])`, true, true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			log := &logfmtIdentityCallLog{}
 			var wide atomic.Int64
 			var dirty atomic.Bool
 			dirty.Store(c.dirty)
-			srv := logfmtIdentityExtentBackend(t, log, &wide, &dirty)
+			srv := logfmtIdentityExtentBackend(t, log, &wide, &dirty, c.line)
 			defer srv.Close()
 			newProxy := func(extent bool) *Proxy {
 				cc := cache.NewWithMaxBytes(time.Minute, 100000, 256<<20)
@@ -468,8 +501,9 @@ func TestLogfmtIdentitySettledSteps(t *testing.T) {
 					t.Fatalf("window %d: %d calls, want calls %v: %.300v", i, len(calls), w.calls, calls)
 				}
 				if i == 2 {
-					// the step it does not hold: one evaluation of its window
-					if count := len(calls); count > 8 {
+					// the step it does not hold: one evaluation of its window (the screened read after the line read's
+					// bound: the listings, the bound, the level presence, the series probe, the stats and the exact reads)
+					if count := len(calls); count > 9 {
 						t.Fatalf("a window moved by a step read %d calls: %v", count, calls)
 					}
 				}

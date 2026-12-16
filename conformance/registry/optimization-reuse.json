@@ -113,7 +113,7 @@
         "test": "TestStatsExtentCacheDifferentialParsedMetrics"
       },
       {
-        "family": "logfmt identity listings and series probe",
+        "family": "logfmt identity listings, line read bound and series probe",
         "callers": [
           "logfmt_identity_route.go#logfmtIdentityUncovered"
         ],
@@ -396,8 +396,20 @@
       {
         "family": "first read projection by full line",
         "status": "excluded",
-        "reason": "A low-cardinality sample cannot bound distinct lines over the entire range.",
+        "reason": "A low-cardinality sample cannot bound distinct lines over the entire range. The logfmt identity line read bounds them over the whole uncovered window instead (a count of distinct lines that stops past the series limit), not with a sample.",
         "case": "semantics/unwrap-over-time-range-windows"
+      },
+      {
+        "family": "logfmt identity line read bound",
+        "status": "excluded",
+        "reason": "The line read's bound counts distinct (stream, level, detected_level, line) groups with count_uniq ... limit (series limit + 1), read through the same rateCounterStatsRow as this helper; this helper's count has no limit and adds a row count, so a window with a line per row would pay every distinct line. Measured: 3-8 ms on 1001+ distinct lines, 14-43 ms on 240-384 groups (6h and 24h).",
+        "case": "semantics/ungrouped-logfmt-count-drops-parsed-labels"
+      },
+      {
+        "family": "logfmt identity line read started beside its bound",
+        "status": "candidate",
+        "reason": "Starting the line read with its bound would hide the bound's 14-43 ms on windows within the limit, but a window past it would pay a stats read of every distinct line before the screened read; needs a cancel on the bound's verdict and its own load proof.",
+        "case": "semantics/ungrouped-logfmt-count-drops-parsed-labels"
       }
     ]
   },
@@ -455,7 +467,7 @@
       {
         "family": "logfmt identity Drilldown requests",
         "status": "excluded",
-        "reason": "Drilldown requests skip settled steps (drilldown_profile) for every route but the ordered JSON evaluator; Drilldown sends no ungrouped bare | logfmt count. A held window reads no stats or listings through the stats extent cache, but rows the screen marks are read again on every request.",
+        "reason": "Drilldown requests skip settled steps (drilldown_profile) for every route but the ordered JSON evaluator; Drilldown sends no ungrouped bare | logfmt count. A held window reads no stats or listings through the stats extent cache; on the screened read (more distinct lines than the series limit) rows the screen marks are read again on every request, on the line read nothing is.",
         "case": "quality/query-range-settled-steps"
       },
       {

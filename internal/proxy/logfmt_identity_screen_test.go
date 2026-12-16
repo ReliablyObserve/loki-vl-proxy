@@ -14,6 +14,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
+
+	fj "github.com/valyala/fastjson"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/lower"
@@ -283,8 +286,58 @@ func TestLogfmtIdentityScreenMatchesLoki(t *testing.T) {
 				t.Fatalf("%d clean rows, %d with __error__: the table no longer holds plain lines or error keys", clean, errored)
 			}
 			t.Logf("%s: %d rows, %d clean (folded), %d read exactly, %d name __error__ (Loki's pipeline error)", version.name, len(rows), clean, dirty, errored)
+			checkLogfmtIdentityLineRead(t, p, namer, backend, recorded, version.name, at, rows, answers)
 		})
 	}
+}
+
+// checkLogfmtIdentityLineRead holds the line read (logfmt_identity_lines.go) to Loki over the same table: VictoriaLogs'
+// stats_query_range groups the rows by stream, stored level fields and line (lower.LogfmtIdentityLineStats), one group
+// per row (each row has a stream of its own), and every group is named as the route names it (logfmtIdentityLineEntry,
+// logfmtIdentityRowLabels) with the labels Loki gives its line, and its line's bytes are the bytes of the line Loki
+// stores (a bytes function's sample).
+func checkLogfmtIdentityLineRead(t *testing.T, p *Proxy, namer *rootNamer, backend *oraclerun.VLServer, recorded logfmtVLRecording, version string, at time.Time, rows []logfmtIdentityRow, answers []oraclerun.ProcessAnswer) {
+	t.Helper()
+	query := logfmtIdentityLineText(logsql.Wildcard{}, lower.LogfmtIdentityLineStats()...)
+	form := url.Values{"query": {query}, "start": {at.Add(-time.Minute).Format(time.RFC3339)}, "end": {at.Add(time.Minute).Format(time.RFC3339)}, "step": {"5m"}}
+	body := logfmtVLAnswerAt(t, backend, recorded, version, "line", "/select/logsql/stats_query_range", query, form)
+	v, err := fj.ParseBytes(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	results := v.GetArray("data", "result")
+	if len(results) != len(rows) {
+		t.Fatalf("%d groups for %d rows", len(results), len(rows))
+	}
+	rowLevels := p.newLogRowLevels()
+	var wrong []string
+	for _, res := range results {
+		entry, line := logfmtIdentityLineEntry(res.GetObject("metric"))
+		i, err := strconv.Atoi(parseStreamLabelsUncached(asString(entry["_stream"]))["i"])
+		if err != nil {
+			t.Fatalf("group %s: %v", res.GetObject("metric"), err)
+		}
+		got := namer.logfmtIdentityRowLabels(entry, &rowLevels)
+		if want := answers[i].Labels; fmt.Sprint(got) != fmt.Sprint(want) {
+			wrong = append(wrong, fmt.Sprintf("line %q: line read %v, Loki %v", rows[i].line, got, want))
+		}
+		// Both engines are given the line through JSON, which reads a byte that is not UTF-8 as U+FFFD: that is the
+		// line Loki counts.
+		if stored := vlJSONText([]byte(rows[i].line)); len(line) != len(stored) {
+			wrong = append(wrong, fmt.Sprintf("line %q: %d bytes read, %d stored", rows[i].line, len(line), len(stored)))
+		}
+	}
+	sort.Strings(wrong)
+	for i, w := range wrong {
+		if i == 30 {
+			break
+		}
+		t.Error(w)
+	}
+	if len(wrong) > 0 {
+		t.Fatalf("%d of %d groups are named otherwise than Loki names their line", len(wrong), len(rows))
+	}
+	t.Logf("%s: line read, %d groups named as Loki names them", version, len(rows))
 }
 
 // metadata is what Loki stores beside the row as structured metadata, and VictoriaLogs as its fields.
@@ -371,4 +424,24 @@ func writeLogfmtIdentityRecording(t *testing.T, rec logfmtVLRecording) {
 	if err := os.WriteFile(logfmtIdentityVLRecordingPath, buf.Bytes(), 0o644); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// vlJSONText is a line as a JSON answer carries it, as encoding/json reads it: a byte that is not UTF-8 is
+// U+FFFD, one for each such byte.
+func vlJSONText(b []byte) string {
+	if utf8.Valid(b) {
+		return string(b)
+	}
+	var s strings.Builder
+	s.Grow(len(b) + 8)
+	for len(b) > 0 {
+		r, n := utf8.DecodeRune(b)
+		if r == utf8.RuneError && n == 1 {
+			s.WriteRune(utf8.RuneError)
+		} else {
+			s.Write(b[:n])
+		}
+		b = b[n:]
+	}
+	return s.String()
 }

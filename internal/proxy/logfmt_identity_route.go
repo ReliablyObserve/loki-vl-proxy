@@ -125,6 +125,16 @@ func (p *Proxy) logfmtIdentityPlan(query string) *queryplan.Plan {
 // stored level the one Loki's ingest gives it (as every route that groups by detected_level reads it), the screen and
 // the canonical value, then more. keepStream keeps the row's stream for the exact read.
 func (p *Proxy) logfmtIdentityBase(ctx context.Context, plan *queryplan.Plan, keepStream bool, more ...logsql.Pipe) (string, error) {
+	selector, err := p.logfmtIdentitySelector(ctx, plan)
+	if err != nil {
+		return "", err
+	}
+	return logfmtIdentityText(selector, keepStream, more...), nil
+}
+
+// logfmtIdentitySelector is the stream selector of the identity's reads as the lowering writes it
+// (lower.LogfmtIdentitySelector).
+func (p *Proxy) logfmtIdentitySelector(ctx context.Context, plan *queryplan.Plan) (logsql.FilterExpr, error) {
 	lt := p.labelsFor(ctx)
 	p.configMu.RLock()
 	labelFn := translate.WithStreamLabels(lt.ToVL, nil)
@@ -132,11 +142,19 @@ func (p *Proxy) logfmtIdentityBase(ctx context.Context, plan *queryplan.Plan, ke
 	p.configMu.RUnlock()
 	prof := lt.withAliases(p.loweringProfile(labelFn, streamFields, p.logsqlCapabilities(), false))
 	prof.ServiceNameStreamLabelOnly = p.serviceNameStreamLabelOnly
-	selector, err := lower.LogfmtIdentitySelector(plan, prof)
-	if err != nil {
-		return "", err
+	return lower.LogfmtIdentitySelector(plan, prof)
+}
+
+// logfmtIdentityLineText is the text of a line read (lower.LogfmtIdentityLineStats) or its bound: the selector, then
+// more. No level chain and no screen: the proxy names each group from its stream, stored level fields and line.
+func logfmtIdentityLineText(selector logsql.FilterExpr, more ...logsql.Pipe) string {
+	var b strings.Builder
+	b.WriteString(logsql.Query{Filter: selector}.String())
+	for _, pipe := range more {
+		b.WriteByte(' ')
+		b.WriteString(pipe.String())
 	}
-	return logfmtIdentityText(selector, keepStream, more...), nil
+	return b.String()
 }
 
 // logfmtIdentityText is the read's text after selector (logfmtIdentityBase).
@@ -165,23 +183,28 @@ func (p *Proxy) fetchLogfmtIdentityBuckets(ctx context.Context, plan *queryplan.
 		return nil, false, nil
 	}
 	bytesFunc := spec.funcName == "bytes_over_time" || spec.funcName == "bytes_rate"
+	fetchStart := time.Unix(0, evalStart).Add(-spec.rangeWindow)
+	fetchEnd := time.Unix(0, evalEnd)
 	statsText, err := p.logfmtIdentityBase(ctx, plan, false, lower.LogfmtIdentityStats(bytesFunc)...)
 	if err != nil {
 		return nil, false, nil
 	}
-	fetchStart := time.Unix(0, evalStart).Add(-spec.rangeWindow)
-	fetchEnd := time.Unix(0, evalEnd)
 	params := url.Values{}
 	params.Set("query", statsText)
 	setSlidingStatsRangeParams(params, fetchStart, fetchEnd, bucket)
 	// The listings and the probe read only what the stats extent cache does not hold: nothing on a window it holds
 	// whole, the new and the fresh buckets of a moved window (logfmtIdentityUncovered).
 	from, to, read := p.logfmtIdentityUncovered(ctx, params, fetchStart, fetchEnd)
+	screened := logfmtIdentitySpan{from, to, read}
+	lines, served, done, held, err := p.fetchLogfmtIdentityLines(ctx, plan, spec, fetchStart, fetchEnd, bucket, bytesFunc, screened)
+	if done {
+		return lines, served, err
+	}
 	namer := p.newRootNamer(ctx, nil, spec)
 	defer namer.close()
 	limit := p.resolvedMaxStatsQuerySeries(ctx)
 	if read {
-		if !p.rootStoredFieldsHeld(ctx, statsText, from, to, "") {
+		if !held.covers(from, to) && !p.rootStoredFieldsHeld(ctx, statsText, from, to, "") {
 			return nil, false, nil
 		}
 		if err := p.logfmtIdentitySeriesProbe(ctx, namer, plan, from, to, limit); err != nil {
