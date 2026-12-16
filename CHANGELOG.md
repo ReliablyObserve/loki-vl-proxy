@@ -7,6 +7,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A range metric over `| logfmt`, `| json`, `| regexp` or `| pattern` that the proxy
+  reads from raw rows now labels its series with the `detected_level` stored with each
+  line, as Loki does. It no longer takes the `level` key the parser read from the line.
+  For example, a line `level=warn` stored with `detected_level=error` now answers
+  `detected_level="error"` instead of `"warn"`. Cached metric answers are read again
+  once after the upgrade (`@stream-level-series-v5`).
+- `count_over_time`, `rate`, `bytes_over_time` and `bytes_rate` over a single bare
+  `| logfmt` with no grouping now answer Loki's series by default: the stream, the
+  stored `detected_level` and every key the parser extracts from each line, with
+  `_extracted` where a key collides with a stream or metadata label. Before, lines
+  with different keys were folded into one series per stream. VictoriaLogs groups
+  the rows by their parsed keys in one stats read. Rows VictoriaLogs may parse
+  differently from Loki (repeated keys, unusual quoting, `=` inside an unquoted
+  value, control bytes and similar) are read again and parsed the way Loki parses
+  them; an `=` inside a quoted value, such as a URL query, and extra spaces between
+  pairs are not.
+  That second read is bounded by `-manual-range-metric-row-limit`. A line whose key
+  is `__error__` answers Loki's pipeline error. A window with a new key on every
+  line answers Loki's series limit error from a small probe, before the full read.
+  Windows whose rows carry other structured metadata (for example `trace_id`) keep
+  the previous per-stream series for now. The proxy's Loki logfmt reader now also
+  goes on reading right after a quoted value it cannot decode, as Loki does; this
+  changes the parsed labels of such lines on the other routes that use it. Covered
+  by the same cache fence (`@stream-level-series-v5`). Its query_range answers are
+  kept per step like the window evaluator's (settled steps), a range equal to the
+  step (Explore's `$__auto`) included: a window already held is answered with no
+  VictoriaLogs call, and a moved window evaluates only its new steps. The field
+  listings and the probe read only the buckets the stats extent cache does not
+  hold. The screen's line checks now run as separate filters: VictoriaLogs' time
+  for a 24-hour read drops by about a third (1.63 s to 1.03 s in one measurement).
+  The screen's check for `=` inside a bare value is spelled so that VictoriaLogs
+  no longer spends about 22 ms preparing it on every read: a moved window's
+  VictoriaLogs time drops from about 60 ms to about 15 ms in one measurement.
+
 ## [2.475.1] - 2026-12-15
 
 ### Changed
@@ -66,40 +102,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   when retries run out (#2237).
 
 ### Fixed
-
-- A range metric over `| logfmt`, `| json`, `| regexp` or `| pattern` that the proxy
-  reads from raw rows now labels its series with the `detected_level` stored with each
-  line, as Loki does. It no longer takes the `level` key the parser read from the line.
-  For example, a line `level=warn` stored with `detected_level=error` now answers
-  `detected_level="error"` instead of `"warn"`. Cached metric answers are read again
-  once after the upgrade (`@stream-level-series-v5`).
-- `count_over_time`, `rate`, `bytes_over_time` and `bytes_rate` over a single bare
-  `| logfmt` with no grouping now answer Loki's series by default: the stream, the
-  stored `detected_level` and every key the parser extracts from each line, with
-  `_extracted` where a key collides with a stream or metadata label. Before, lines
-  with different keys were folded into one series per stream. VictoriaLogs groups
-  the rows by their parsed keys in one stats read. Rows VictoriaLogs may parse
-  differently from Loki (repeated keys, unusual quoting, `=` inside an unquoted
-  value, control bytes and similar) are read again and parsed the way Loki parses
-  them; an `=` inside a quoted value, such as a URL query, and extra spaces between
-  pairs are not.
-  That second read is bounded by `-manual-range-metric-row-limit`. A line whose key
-  is `__error__` answers Loki's pipeline error. A window with a new key on every
-  line answers Loki's series limit error from a small probe, before the full read.
-  Windows whose rows carry other structured metadata (for example `trace_id`) keep
-  the previous per-stream series for now. The proxy's Loki logfmt reader now also
-  goes on reading right after a quoted value it cannot decode, as Loki does; this
-  changes the parsed labels of such lines on the other routes that use it. Covered
-  by the same cache fence (`@stream-level-series-v5`). Its query_range answers are
-  kept per step like the window evaluator's (settled steps), a range equal to the
-  step (Explore's `$__auto`) included: a window already held is answered with no
-  VictoriaLogs call, and a moved window evaluates only its new steps. The field
-  listings and the probe read only the buckets the stats extent cache does not
-  hold. The screen's line checks now run as separate filters: VictoriaLogs' time
-  for a 24-hour read drops by about a third (1.63 s to 1.03 s in one measurement).
-  The screen's check for `=` inside a bare value is spelled so that VictoriaLogs
-  no longer spends about 22 ms preparing it on every read: a moved window's
-  VictoriaLogs time drops from about 60 ms to about 15 ms in one measurement.
 
 - `first_over_time`, `last_over_time`, `avg_over_time`, `stddev_over_time`, `stdvar_over_time`, `max_over_time`
   and `min_over_time` of an unwrapped label after `| json` or `| logfmt`, with no grouping, again name a parsed
