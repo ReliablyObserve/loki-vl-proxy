@@ -79,7 +79,8 @@ func logfmtIdentityGateBackend(t *testing.T, n int, extra string) (*httptest.Ser
 
 // The line read answers a window whose distinct lines the bound proves within the series limit; a window with more,
 // or whose bound cannot be read, is answered by the screened read, with no second listing of the span; a selection
-// that stores a field beside the line is not answered by the route at all (neither read). Each decision is counted.
+// that stores a field beside the line is not answered by the route at all (the bound, read beside the listings, is
+// all it reads). Each decision is counted.
 //
 // conformance: semantics/ungrouped-logfmt-count-drops-parsed-labels
 func TestLogfmtIdentityLineReadGate(t *testing.T) {
@@ -95,7 +96,7 @@ func TestLogfmtIdentityLineReadGate(t *testing.T) {
 		{"at the limit", 500, "", true, "line", map[string]int{"listing": 1, "bound": 1, "line": 1}},
 		{"past the limit", 501, "", true, "screened", map[string]int{"listing": 1, "bound": 1, "probe": 1, "screened": 1}},
 		{"bound fails", -1, "", true, "bound_failed", map[string]int{"listing": 1, "bound": 1, "probe": 1, "screened": 1}},
-		{"a field stored beside the line", 2, "trace_id", false, "", map[string]int{"listing": 1}},
+		{"a field stored beside the line", 2, "trace_id", false, "", map[string]int{"listing": 1, "bound": 1}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			srv, calls := logfmtIdentityGateBackend(t, c.n, c.extra)

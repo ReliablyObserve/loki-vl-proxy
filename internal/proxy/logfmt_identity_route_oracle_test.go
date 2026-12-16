@@ -279,15 +279,9 @@ func logfmtRouteWantRead(q, mode string) string {
 	return "line"
 }
 
-// logfmtRouteProxyAnswer is oracleProxyAnswer on the Loki-compatible profile (underscore labels, translated
-// metadata), where the identity route serves.
-func logfmtRouteProxyAnswer(t *testing.T, backend, q, mode string) string {
-	got, _ := logfmtRouteProxyRead(t, backend, q, mode)
-	return got
-}
-
-// logfmtRouteProxyRead is logfmtRouteProxyAnswer with the identity's read that answered: "line" (the line read),
-// "screened" (the bound sent the window to the screened read), "" (neither decided: another route answered).
+// logfmtRouteProxyRead is oracleProxyAnswer on the Loki-compatible profile (underscore labels, translated metadata),
+// where the identity route serves, with the identity's read that answered: "line" (the line read), "screened" (the
+// bound sent the window to the screened read), "" (neither decided: another route answered).
 func logfmtRouteProxyRead(t *testing.T, backend, q, mode string) (string, string) {
 	t.Helper()
 	p, err := New(Config{BackendURL: backend, Cache: cache.New(60*time.Second, 1000), LogLevel: "error", BackendMinVersion: "v1.40.0",

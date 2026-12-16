@@ -93,13 +93,23 @@ func (p *Proxy) fetchLogfmtIdentityLines(ctx context.Context, plan *queryplan.Pl
 		return nil, false, false, held, nil
 	}
 	if read {
-		if !p.rootStoredFieldsHeld(ctx, params.Get("query"), from, to, "") {
+		// The listings and the bound read at once: neither needs the other's answer, and a bound read for a window the
+		// listings turn away is a count that stops at the limit.
+		started := time.Now()
+		budget := limit - heldGroups
+		type bound struct{ within, known bool }
+		bounded := make(chan bound, 1)
+		go func() {
+			within, known := p.logfmtIdentityLinesWithin(ctx, logfmtIdentityLineText(selector, lower.LogfmtIdentityLineBound(budget)...), from, to, budget)
+			bounded <- bound{within, known}
+		}()
+		stored := p.rootStoredFieldsHeld(ctx, params.Get("query"), from, to, "")
+		b := <-bounded
+		if !stored {
 			return nil, false, true, held, nil
 		}
 		held = logfmtIdentityHeld{from, to}
-		started := time.Now()
-		budget := limit - heldGroups
-		within, known := p.logfmtIdentityLinesWithin(ctx, logfmtIdentityLineText(selector, lower.LogfmtIdentityLineBound(budget)...), from, to, budget)
+		within, known := b.within, b.known
 		switch {
 		case !known:
 			p.recordLogfmtIdentityLine("bound_failed", started)
