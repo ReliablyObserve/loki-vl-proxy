@@ -421,6 +421,7 @@ Last run: 2026-12-05T14:28:37Z on `80dba6e0`, window [1796474820, 1796478420].
 | `semantics/unwrap-first-last-range-longer-than-step` — first_over_time and last_over_time with unwrap on query_range answer Loki's window for a range longer than the step (fixed) | #1454 | 0 | 0 |
 | `semantics/unwrap-first-last-range-timestamps` — first_over_time and last_over_time with unwrap answer Loki's query_range timestamps for a range up to the step (fixed) | #1059 | 0 | 0 |
 | `semantics/unwrap-first-last-under-aggregation` — first_over_time and last_over_time with unwrap under an aggregation answer 200 with Loki's series, and Loki's values at an instant (fixed) | #728 | 0 | 0 |
+| `semantics/unwrap-listed-plain-key-long-window` — a range function over a plain key one logfmt list extracts answers long windows Loki answers (fixed) | #2300 | 0 | 0 |
 | `semantics/unwrap-over-time-range-windows` — sum, avg, max and min over time with unwrap answer Loki's window on query_range for a range longer than the step (fixed) | #885 | 0 | 0 |
 | `semantics/unwrap-over-time-short-range-windows` — sum, avg, max and min over time with unwrap and a range shorter than the step answer Loki's window on query_range (fixed) | #885 | 0 | 0 |
 | `semantics/unwrap-per-series-identity-label-filter` — A label filter between a json or logfmt parser and an unwrapped label whose name holds an underscore keeps the stream and each line as th... | #1536 | 0 | 0 |
