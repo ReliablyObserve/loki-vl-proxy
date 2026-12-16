@@ -26,6 +26,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `avg_over_time({app="payment-service"} | logfmt amount | unwrap amount [5m])` over 6h or 24h answered 500 with
+  the proxy's message size limit where Loki answers. A range function over a plain key one logfmt list extracts now
+  reads its rows streamed, as an alias does; `sum_over_time`, `max_over_time` and `min_over_time` keep their stats
+  path.
 - The log translation fuzz check now recognizes longer label names containing `detected_level` inside implicit conjunctions in regexp filters. It still flags an extra unpack when the filter also reads `detected_level` itself.
 
 ## [2.477.1] - 2026-12-16
