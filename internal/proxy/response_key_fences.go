@@ -39,6 +39,10 @@ const (
 // that resolve Grafana range tokens; it may be nil at responseKeyLogWindowShape.
 // The line version and the endpoint forms stay with the key builders.
 func responseKeyFences(r *http.Request, query string, site responseKeySite) string {
+	return responseKeyFencesForMode(r, query, site, true)
+}
+
+func responseKeyFencesForMode(r *http.Request, query string, site responseKeySite, lowering bool) string {
 	// The screens share three reads of the query: whether any word can be spelled other than in lower case ASCII,
 	// whether it holds a keep stage, and its words.
 	words := scanFenceWords(query)
@@ -104,7 +108,8 @@ func responseKeyFences(r *http.Request, query string, site responseKeySite) stri
 			b.add(keepUnwrapIdentityLabelReplaceResponseVersion)
 		}
 	}
-	b.add(dynamicUnwrapIdentityResponseKeyVersion(query))
+	b.add(dynamicIdentityModeFence(query, lowering))
+	b.add(unwrapListConversionResponseKeyVersion(query, other))
 	streamLevel, ranked := streamLevelSeriesScan(query)
 	if streamLevel || levelChainReadIn(query) {
 		b.add(streamLevelSeriesResponseVersion)
@@ -610,15 +615,26 @@ func groupedRankingName(name string) string {
 // their keys did not carry the fence before, so their answers cached with the stream's series are not served. v5: a
 // range longer than the step reads a flagged row again without the identity written ahead of the gate
 // (lower.UnwrapLookupBase), so a line Loki fails to convert answers Loki's error there; answers cached under v4 as a
-// 200 for such data are not served.
-const dynamicUnwrapIdentityResponseVersion = "@unwrap-dynamic-identity-v5:"
+// 200 for such data are not served. v6: a
+// line holding two keys Loki names alike (k.q and k_q) is named by the first of them in line order, where the raw
+// evaluator kept either (map order), so answers cached under v5 with the other key's value are not served.
+const dynamicUnwrapIdentityResponseVersion = "@unwrap-dynamic-identity-v6:"
 
-// dynamicUnwrapIdentityResponseKeyVersion is the fence of a query whose plan has that identity at any depth
-// (lower.WritesDynamicUnwrapIdentity): at its root, and in an operand of a binary operation, a ranking or a
+// During a rolling change, a peer with lowering disabled can cache a
+// successful response grouped by stream instead of by parsed labels.
+func dynamicIdentityModeFence(query string, lowering bool) string {
+	version := dynamicUnwrapIdentityResponseKeyVersion(query)
+	if version != "" && !lowering {
+		return dynamicUnwrapIdentityResponseVersion + "@lowering-off-v2:"
+	}
+	return version
+}
+
+// dynamicUnwrapIdentityResponseKeyVersion is the fence of a query whose plan has that identity
+// at its root or in an operand of a binary operation, a ranking or a
 // label_replace, which the handlers evaluate as the operand alone, so their answers changed too. It is read from the
-// query's shared plan after a text screen (dynamicIdentityFenceScreen), so no other query's key changes. It does not
-// read the -query-plan-lowering flag or the step: with the flag off, or for an operand the handlers keep on the
-// stream's series, the fence costs one more cache miss.
+// query's shared plan after a text screen (dynamicIdentityFenceScreen), so no other query's key changes.
+// responseKeyFencesForMode separates the two lowering modes for these queries at every step.
 func dynamicUnwrapIdentityResponseKeyVersion(query string) string {
 	query = dynamicQuery(query)
 	// dynamicQuery lower cased every keyword spelled with an ASCII upper case letter. It leaves a word with U+0130,
@@ -628,10 +644,53 @@ func dynamicUnwrapIdentityResponseKeyVersion(query string) string {
 		return ""
 	}
 	// The variables are resolved after the screen: it reads words a variable does not hold.
-	if plan := resolvedPlan(fenceVariablesResolved(query)); plan != nil && lower.WritesDynamicUnwrapIdentity(plan) {
+	if dynamicIdentityAnswer(resolvedPlan(fenceVariablesResolved(query))) {
 		return dynamicUnwrapIdentityResponseVersion
 	}
 	return ""
+}
+
+// unwrapListConversionResponseVersion fences the answers cached before a line Loki fails to convert, after a json or
+// logfmt parser that names its keys (`| logfmt duration_ms | unwrap duration_ms`), answered Loki's error: a 200 cached
+// for such data is not served after the upgrade (semantics/unwrap-extraction-list-conversion-error).
+const unwrapListConversionResponseVersion = "@unwrap-list-conversion-v1:"
+
+// unwrapListConversionResponseKeyVersion is the fence of a query whose plan unwraps a label after such a parser at any
+// depth (lower.UnwrapAfterExtractionList), read from the query's shared plan after a text screen of the words every
+// such query holds (unwrap and a json or logfmt parser): no other query's key changes. It does not read the
+// -query-plan-lowering flag or the request: the conversion check runs with it on and off, on every request kind.
+func unwrapListConversionResponseKeyVersion(query string, other bool) string {
+	if !containsWord(query, "unwrap", other) || !containsWord(query, "json", other) && !containsWord(query, "logfmt", other) {
+		return ""
+	}
+	if plan := resolvedPlan(fenceVariablesResolved(query)); plan != nil && lower.UnwrapAfterExtractionList(plan) {
+		return unwrapListConversionResponseVersion
+	}
+	return ""
+}
+
+func dynamicIdentityAnswer(plan *queryplan.Plan) bool {
+	return plan != nil && (lower.WritesDynamicUnwrapIdentity(plan) || hasRootIdentityOperand(plan.Root))
+}
+
+// WritesDynamicUnwrapIdentity covers vector aggregations. The handlers also
+// evaluate bare ranges on their own, including operands of composite queries.
+func hasRootIdentityOperand(node queryplan.Node) bool {
+	switch n := node.(type) {
+	case *queryplan.RangeAgg:
+		return lower.RootDynamicUnwrapIdentity(&queryplan.Plan{Root: n})
+	case *queryplan.Rank:
+		return hasRootIdentityOperand(n.In)
+	case *queryplan.LabelReplace:
+		return hasRootIdentityOperand(n.In)
+	case *queryplan.BinOp:
+		return hasRootIdentityOperand(n.L) || hasRootIdentityOperand(n.R)
+	case *queryplan.VectorAgg:
+		if _, direct := n.In.(*queryplan.RangeAgg); !direct {
+			return hasRootIdentityOperand(n.In)
+		}
+	}
+	return false
 }
 
 // trimRightBlanks drops the blanks the LogQL parser skips (unicode.IsSpace) from the end of s.
@@ -656,6 +715,9 @@ func hasSuffixFold(s, suffix string) bool {
 func dynamicIdentityFenceScreen(query string, other bool) bool {
 	if !containsWord(query, "unwrap", other) || !containsWord(query, "json", other) && !containsWord(query, "logfmt", other) {
 		return false
+	}
+	if containsWord(query, "sum_over_time", other) {
+		return true
 	}
 	for _, fn := range dynamicIdentityFuncs {
 		if containsWord(query, fn, other) {

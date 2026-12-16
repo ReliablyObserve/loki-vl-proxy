@@ -92,7 +92,7 @@ func runQuerySemanticsRootSum(t *testing.T) {
 	waitForReady(t, lokiURL+"/ready", 30*time.Second)
 	tenant := isolatedNumericTenantID(t)
 	// The bucket merge runs on the Loki-compatible translated profile.
-	_, proxyBaseURL := newQuerySemanticsProfileProxy(t, tenant, false, proxy.LabelStyleUnderscores, proxy.MetadataFieldModeTranslated)
+	_, proxyBaseURL := newQuerySemanticsProxy(t, tenant, false, proxy.LabelStyleUnderscores, proxy.MetadataFieldModeTranslated)
 	evaluation := time.Now().Add(-time.Minute).Truncate(time.Minute)
 	for _, stream := range rootSumReproducerStreams() {
 		stream.Labels["query_semantics_run_id"] = tenant

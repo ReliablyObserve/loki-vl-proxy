@@ -317,9 +317,25 @@ def valid_volume_result(body):
     return valid_metric_result(body, nonnegative=True)
 
 
+def ranked_expression(query):
+    """The topk or bottomk expression at the root of a query, read through any label_replace calls around it, or "".
+
+    label_replace rewrites the labels of each series below it and keeps its value and the number of series, so an
+    answer of label_replace(topk(...), ...) holds the ranked values of the ranking at every step, whichever of several
+    series tied at the k-th place the ranking kept (semantics/label-replace-around-ranking-and-vector)."""
+    text = str(query or "").lstrip()
+    while text[:len("label_replace")].lower() == "label_replace":
+        rest = text[len("label_replace"):].lstrip()
+        if not rest.startswith("("):
+            return ""
+        text = rest[1:].lstrip()
+    return text if text.lower().startswith(("topk", "bottomk")) else ""
+
+
 def is_ranked_query(query):
-    """True for a topk or bottomk expression (it starts with the operator, as bench/visual's is_ranked reads it)."""
-    return str(query or "").lstrip().lower().startswith(("topk", "bottomk"))
+    """True for a topk or bottomk expression (it starts with the operator, as bench/visual's is_ranked reads it), alone
+    or under label_replace calls (ranked_expression)."""
+    return bool(ranked_expression(query))
 
 
 def ranked_steps(m):

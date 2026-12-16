@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"net/url"
 	"path/filepath"
@@ -17,7 +18,9 @@ import (
 	"time"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/cache"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/limitspec"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/querycorpus"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/querycorpus/plancorpus"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan"
@@ -47,6 +50,32 @@ var routeLoweringProfile = sync.OnceValue(func() lower.Profile {
 	caps.NoDetectedLevelBodyScan = !p.detectedLevelBodyScan
 	return loweringProfileWith(translate.WithStreamLabels(p.labelTranslator.ToVL, nil), p.streamFieldsMap, caps, false, 0)
 })
+
+// routeLokiLoweringProfile is routeLoweringProfile for the route parity runs on the Loki-compatible profile
+// (routeProfile.loki): its label names, and the bucket merge's reads the route rule decides (lower.Profile RootMerge).
+var routeLokiLoweringProfile = sync.OnceValue(func() lower.Profile {
+	p, err := New(Config{BackendURL: "http://vl.invalid", Cache: cache.New(time.Minute, 10), LogLevel: "error",
+		LabelStyle: LabelStyleUnderscores, MetadataFieldMode: MetadataFieldModeTranslated})
+	if err != nil {
+		panic(err)
+	}
+	defer func() { _ = p.Shutdown(context.Background()) }()
+	caps := p.logsqlCapabilities()
+	caps.NoDetectedLevelBodyScan = !p.detectedLevelBodyScan
+	prof := loweringProfileWith(translate.WithStreamLabels(p.labelTranslator.ToVL, nil), p.streamFieldsMap, caps, false, 0)
+	prof.RootMerge = p.queryPlanLowering && p.lokiCompatibleProfile()
+	prof.StatsSlots = len(p.statsQueryRangeSem)
+	prof.SeriesLimit = int(p.requestBounds(context.Background()).Value(limitspec.QuerySeries))
+	return prof
+})
+
+// routeProfileFor is the lowering profile of the route parity proxy a request profile runs on.
+func routeProfileFor(rp routeProfile) lower.Profile {
+	if rp.loki {
+		return routeLokiLoweringProfile()
+	}
+	return routeLoweringProfile()
+}
 
 // routeLabelFns are the label translations of the route parity proxy, to Loki's names and back: the pushdown of a
 // without clause reads both (translator.PushDownWithout).
@@ -225,14 +254,8 @@ func predictMetricRoute(q string, p *queryplan.Plan, rp routeProfile, data bool,
 	if err != nil {
 		return routeRecord{}, err
 	}
-	req := lower.RouteRequest{Instant: rp.instant, End: routeEnd}
-	sent := time.Duration(0)
-	if !rp.instant {
-		// The step as runRoute sends it, then as Loki evaluates it: in whole milliseconds.
-		sent, _ = parsePositiveStepDuration(strconv.FormatFloat(rp.step(rangeDur).Seconds(), 'f', -1, 64))
-		req.Step, req.Span = sent.Truncate(time.Millisecond), rp.window(rangeDur)
-	}
-	route, err := lower.RouteQuery(p, routeLoweringProfile(), req)
+	req, sent := routeRequestOf(rangeDur, rp)
+	route, err := lower.RouteQuery(p, routeProfileFor(rp), req)
 	if err != nil {
 		return routeRecord{}, err
 	}
@@ -437,6 +460,10 @@ func routeOperandRun(q string, p *queryplan.Plan, route lower.MetricRoute, rp ro
 	// their window and without-fold requests; guarding only the final call misses
 	// the spelling those builders actually read.
 	route.Text = exactTranslation(route.Text, routeLoweringProfile().Caps.ExactRegexps)
+	if route.RootMerge {
+		calls, err := routeRootMergeRun(q, route, rp, data, req)
+		return calls, nil, err
+	}
 	rangeDur := firstRange(p.Root)
 	var start, end time.Time
 	if !rp.instant {
@@ -524,6 +551,74 @@ func routeOperandRun(q string, p *queryplan.Plan, route lower.MetricRoute, rp ro
 		calls = append(calls, "/select/logsql/query?"+probe.Encode())
 	}
 	return calls, steps, nil
+}
+
+// routeRootMergeRun is the VictoriaLogs requests of the bucket merge route (lower.MetricRoute.RootMerge) of a range
+// function at the root, as the handlers' bucket merge sends them (serveBareRootBucketMergeRace): the series count
+// (rootOverSeriesLimit), the stored fields of the window's rows (rootStoredFields), and the stats read of the window
+// with its level probe (rootStatsRead). The texts are the handlers' builders; which requests go out is the route's.
+func routeRootMergeRun(q string, route lower.MetricRoute, rp routeProfile, data bool, req lower.RouteRequest) ([]string, error) {
+	base, ok := rootIdentityBase(route.Text)
+	if !ok {
+		return nil, fmt.Errorf("route reads the bucket merge's base from %q; the handlers' reader does not", route.Text)
+	}
+	endT := routeEnd.Add(-route.Offset)
+	startT, bucket := endT, route.Range
+	if !rp.instant {
+		startT, bucket = endT.Add(-req.Span), route.Bucket
+	}
+	fetchStart := startT.Add(-route.Range)
+	var calls []string
+	if route.SeriesCount {
+		limit := routeProfileFor(rp).SeriesLimit
+		head := logsql.PipeLimit{N: 2*limit + 2}.String()
+		count := base + " " + head + " " + rootSeriesCount.String()
+		// If rejected values can fail this request, the count also reports
+		// rejected rows and runs beside a lookup of the first window.
+		_, stripped, err := extractLogQLOffset(q)
+		if err != nil {
+			return nil, err
+		}
+		expr, err := parseLogQLExpr(context.Background(), stripped)
+		if err != nil {
+			return nil, err
+		}
+		check := unwrapCheck{probes: unwrapErrorProbes(expr)}
+		if _, raw, field, conv, ok := unwrapCountingQuery(base+" "+rootSeriesCount.String(), check.accepts); ok {
+			count = raw + unwrapCountedGate(raw, field, conv) + " " + head + " " + rootSeriesCountRejectedPipe.String()
+			lookup := unwrapLookupQuery(raw, field, conv) + " | limit 3"
+			first := url.Values{"query": {routeQueryShape(routePredictedText(lookup))}, "timeout": {routeTimeout},
+				"start": {routeTime(fetchStart.Add(1))}, "end": {routeTime(startT.Add(1))}}
+			calls = append(calls, "/select/logsql/query?"+first.Encode())
+		}
+		form := url.Values{"query": {routeQueryShape(routePredictedText(count))}, "timeout": {routeTimeout},
+			"start": {formatVLTimestamp(fetchStart.UTC().Format(time.RFC3339Nano))},
+			"end":   {formatVLTimestamp(endT.Add(1).UTC().Format(time.RFC3339Nano))}}
+		calls = append(calls, "/select/logsql/query?"+form.Encode())
+	}
+	head := base
+	if at := translator.FirstTopLevelPipe(base); at >= 0 {
+		head = base[:at]
+	}
+	listing := url.Values{"query": {routeQueryShape(strings.TrimSpace(head))}, "start": {routeTime(fetchStart)}, "end": {routeTime(endT.Add(1))}, "timeout": {routeTimeout}}
+	calls = append(calls, "/select/logsql/field_names?"+listing.Encode(), "/select/logsql/stream_field_names?"+listing.Encode())
+	by := " | stats by (" + dynamicSeriesHashLabel + ") "
+	agg := unwrapBucketAggOf(strings.TrimSuffix(string(route.Op), "_over_time"), route.ExtremeText)
+	counted, _, _, _, _, ok := unwrapCountingRewrite(base+by+agg+rowBucketPick(agg, by), func(string, string) (bool, bool) { return true, true })
+	if !ok {
+		return nil, fmt.Errorf("route counts the conversion errors of %q; the handlers' rewrite does not", base)
+	}
+	sent, probeText := routePredictedText(counted), routePredictedText(counted)
+	if loc, found := locateLevelChain(context.Background(), sent); found && loc.canonical {
+		probeText = loc.base
+		if data {
+			sent = loc.phaseText
+		}
+	}
+	params := url.Values{"query": {routeQueryShape(sent)}, "timeout": {routeTimeout}}
+	setSlidingStatsRangeParams(params, fetchStart, endT, bucket)
+	probe := url.Values{"query": {routeShapeFilters(probeText) + routeLevelProbeShape}, "start": {routeTime(fetchStart)}, "end": {routeTime(endT.Add(2))}, "timeout": {routeTimeout}}
+	return append(calls, "/select/logsql/stats_query_range?"+params.Encode(), "/select/logsql/query?"+probe.Encode()), nil
 }
 
 // routeRankedGrid is the request of a ranked grid route (lower.MetricRoute.RankedGrid) between start and end: one
@@ -1145,7 +1240,7 @@ func TestMetricRouteRangeFunctionEdges(t *testing.T) {
 		{q: `sum_over_time({app="ra"} | unwrap n | __error__="" [1m])`, delegated: "RangeAgg route unwrap filter"},
 		{q: `sum_over_time({app="ra"} | unwrap n | env="prod" [1m])`, delegated: "RangeAgg route unwrap filter"},
 		{q: `sum_over_time({app="ra"} | unwrap duration(n) | __error__!="" [1m])`, delegated: "RangeAgg route unwrap filter"},
-		{q: `sum_over_time({app="ra"} | logfmt | unwrap n [1m])`, delegated: "RangeAgg route unwrap pipeline"},
+		{q: `sum_over_time({app="ra"} | logfmt n | unwrap n [1m])`, delegated: "RangeAgg route unwrap pipeline"},
 		{q: `sum_over_time({app="ra"} | unwrap n [1m] offset 5m)`},
 		// the groupings: plain labels, none, several, dotted, translated; derived labels stay delegated
 		{q: `max_over_time({app="ra"} | unwrap n [1m]) by (pod)`},
@@ -1169,7 +1264,9 @@ func TestMetricRouteRangeFunctionEdges(t *testing.T) {
 		{q: `last_over_time({app="ra"} | unwrap duration(n) [90s]) by (pod, zone)`},
 		{q: `first_over_time({app="ra"} | unwrap n [1m] offset 5m)`},
 		{q: `last_over_time({app="ra"} | unwrap n [1m]) by (detected_level)`, delegated: "RangeAgg route unwrap grouping"},
-		{q: `first_over_time({app="ra"} | logfmt | unwrap n [1m])`, delegated: "RangeAgg route unwrap pipeline"},
+		// a parser with an extraction list keeps the pipeline delegation (one of every key is the root merge's, on the
+		// Loki-compatible profile: TestRouteDecidesTheRootMerge)
+		{q: `first_over_time({app="ra"} | logfmt k | unwrap n [1m])`, delegated: "RangeAgg route unwrap pipeline"},
 		// the functions read another way stay delegated by name
 		{q: `quantile_over_time(0.5, {app="ra"} | unwrap n [1m])`, delegated: "RangeAgg route unwrap quantile"},
 		{q: `stdvar_over_time({app="ra"} | unwrap n [1m])`, delegated: "RangeAgg route unwrap stdvar"},
@@ -1389,7 +1486,7 @@ func TestMetricRouteOffsetEdges(t *testing.T) {
 		{q: `sum by (pod) (absent_over_time({app="of"}[1m] offset 5m))`, delegated: "VectorAgg route absent operand"},
 		// an offset on a shape the rule does not route keeps that shape's delegation, not an offset one
 		{q: `rate({app="of"} | json [1m] offset 5m)`, delegated: "RangeAgg route pipeline"},
-		{q: `sum_over_time({app="of"} | json | unwrap n [1m] offset 5m)`, delegated: "RangeAgg route unwrap pipeline"},
+		{q: `sum_over_time({app="of"} | json n | unwrap n [1m] offset 5m)`, delegated: "RangeAgg route unwrap pipeline"},
 		{q: `quantile_over_time(0.5, {app="of"} | unwrap n [1m] offset 5m)`, delegated: "RangeAgg route unwrap quantile"},
 		{q: `sum_over_time({app="of"} | unwrap n | n > 5 [1m] offset 5m)`, delegated: "RangeAgg route unwrap filter"},
 		{q: `count_over_time({app="of"} | detected_level="error" [1m] offset 5m)`, delegated: "RangeAgg route level filter"},
@@ -1826,5 +1923,29 @@ func TestRankedOperandIsTheHandlersOperand(t *testing.T) {
 	}
 	if checked == 0 {
 		t.Fatal("no ranking at the root")
+	}
+}
+
+// The full parser reaches the bucket merge on the Loki profile for instant,
+// tumbling and overlapping windows. An offset shifts the same reads.
+//
+// conformance: architecture-syntax-package-layering
+func TestMetricRouteRootSumEdges(t *testing.T) {
+	t.Cleanup(querycorpus.PauseRecording())
+	want := map[string]int{
+		"RangeAgg route unwrap pipeline": 10,
+		"RangeAgg route root window":     2,
+		"RangeAgg route root parts":      2,
+	}
+	for _, q := range []string{
+		`sum_over_time({app="ra"} | logfmt | unwrap n [1m])`,
+		`sum_over_time({app="of"} | json | unwrap n [1m] offset 5m)`,
+	} {
+		t.Run(q, func(t *testing.T) {
+			sec, problems := runRouteParity(t, []routeRow{routeRowOf(t, q)}, nativeRoute)
+			if sec.Mismatches != 0 || sec.Runs != 20 || sec.Native != 6 || !maps.Equal(sec.DelegatedByConstruct, want) {
+				t.Fatalf("%+v\n%s", sec, joinFirstRoute(problems, 4))
+			}
+		})
 	}
 }

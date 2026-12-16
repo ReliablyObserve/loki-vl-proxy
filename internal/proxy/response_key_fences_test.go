@@ -35,6 +35,7 @@ func oldCompatQueryFences(r *http.Request, query string) string {
 		numericEqualityResponseKeyVersion(query) +
 		keepUnwrapIdentityResponseKeyVersion(query) +
 		dynamicUnwrapIdentityResponseKeyVersion(query) +
+		unwrapListConversionResponseKeyVersion(query, spelledOtherwise(query)) +
 		streamLevelSeriesResponseKeyVersion(query) +
 		emptyWithoutOperandResponseKeyVersion(query) +
 		countVarianceResponseKeyVersion(query)
@@ -96,6 +97,7 @@ func oldInnerQueryRangeFences(r *http.Request, query string) string {
 	key.WriteString(numericEqualityResponseKeyVersion(query))
 	key.WriteString(keepUnwrapIdentityResponseKeyVersion(query))
 	key.WriteString(dynamicUnwrapIdentityResponseKeyVersion(query))
+	key.WriteString(unwrapListConversionResponseKeyVersion(query, spelledOtherwise(query)))
 	key.WriteString(streamLevelSeriesResponseKeyVersion(query))
 	key.WriteString(rankOverBinaryFence(query))
 	key.WriteString(emptyWithoutOperandResponseKeyVersion(query))

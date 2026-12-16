@@ -312,6 +312,9 @@ const unwrapSingleInvalidLinePrefix = "unwrap_single_invalid_line_"
 // Keep the recorded api-gateway selector. The invalid _TIME stream must
 // not contribute an extra row to the regular api-gateway fixture.
 func (tc querySemanticsCase) fixtureRunID(tenant string) string {
+	if strings.HasPrefix(tc.ID, "unwrap_alike_keys_") {
+		return tenant + "-alike"
+	}
 	if strings.HasPrefix(tc.ID, unwrapSingleInvalidLinePrefix+"reserved_") {
 		return tenant + "-reserved"
 	}
@@ -1219,14 +1222,14 @@ func pushQuerySemanticsRegexpFixture(t *testing.T, at time.Time, tenant string) 
 
 func newQuerySemanticsNativeProxy(t *testing.T, tenant string, cold bool) (*proxy.Proxy, string) {
 	t.Helper()
-	return newQuerySemanticsProfileProxy(t, tenant, cold, proxy.LabelStylePassthrough, proxy.MetadataFieldModeNative)
+	return newQuerySemanticsProxy(t, tenant, cold, proxy.LabelStylePassthrough, proxy.MetadataFieldModeNative)
 }
 
-func newQuerySemanticsProfileProxy(t *testing.T, tenant string, cold bool, style proxy.LabelStyle, metadata proxy.MetadataFieldMode) (*proxy.Proxy, string) {
+func newQuerySemanticsProxy(t *testing.T, tenant string, cold bool, labels proxy.LabelStyle, metadata proxy.MetadataFieldMode) (*proxy.Proxy, string) {
 	t.Helper()
 	cfg := proxy.Config{
 		BackendURL: vlURL, Cache: cache.NewDisabled(), LogLevel: "error",
-		LabelStyle: style, MetadataFieldMode: metadata, EmitStructuredMetadata: true,
+		LabelStyle: labels, MetadataFieldMode: metadata, EmitStructuredMetadata: true,
 		TenantMap: map[string]proxy.TenantMapping{tenant: {AccountID: tenant, ProjectID: "0"}},
 	}
 	if cold {
@@ -1510,6 +1513,32 @@ func querySemanticsCompareMetricPoints(t *testing.T, tc querySemanticsCase, prox
 			t.Fatalf("metric series order %v, Loki %v", got, want)
 		}
 	}
+	if strings.HasPrefix(tc.ID, "unwrap_alike_keys_") && querySemanticsResultCount(lokiResp) != 2 {
+		t.Fatalf("expected east and west series: %s", lokiBody)
+	}
+	compareQuerySemanticsMetricPoints(t, tc, lokiBody, proxyBody)
+}
+
+func querySemanticsCompareLogEntries(t *testing.T, tc querySemanticsCase, proxyBody, lokiBody string) {
+	t.Helper()
+	proxyEntries, err := querySemanticsLogEntries(proxyBody)
+	if err != nil {
+		t.Fatalf("proxy log entries: %v", err)
+	}
+	lokiEntries, err := querySemanticsLogEntries(lokiBody)
+	if err != nil {
+		t.Fatalf("Loki log entries: %v", err)
+	}
+	if tc.RequireNonEmpty && (len(proxyEntries) == 0 || len(lokiEntries) == 0) {
+		t.Fatalf("expected non-empty log entries for %s, proxy=%d Loki=%d", tc.ID, len(proxyEntries), len(lokiEntries))
+	}
+	if !querySemanticsSameLogEntries(proxyEntries, lokiEntries) {
+		t.Fatalf("log-entry mismatch for %s: proxy=%v Loki=%v", tc.ID, proxyEntries, lokiEntries)
+	}
+}
+
+func compareQuerySemanticsMetricPoints(t *testing.T, tc querySemanticsCase, lokiBody, proxyBody string) {
+	t.Helper()
 	responses := make([]map[string]map[string]string, 0, 2)
 	for _, backend := range []struct{ name, body string }{{"Loki", lokiBody}, {"proxy", proxyBody}} {
 		var response map[string]interface{}
@@ -1536,21 +1565,62 @@ func querySemanticsCompareMetricPoints(t *testing.T, tc querySemanticsCase, prox
 	}
 }
 
-func querySemanticsCompareLogEntries(t *testing.T, tc querySemanticsCase, proxyBody, lokiBody string) {
+func waitQuerySemanticsAlikeKeys(t *testing.T, evaluation time.Time, tenant string) {
 	t.Helper()
-	proxyEntries, err := querySemanticsLogEntries(proxyBody)
-	if err != nil {
-		t.Fatalf("proxy log entries: %v", err)
+	for _, job := range []string{"ka", "kf", "kn"} {
+		waitForFixtureRawRowsOnBothBackends(t, fmt.Sprintf(`job:=%q query_semantics_run_id:=%q`, job, tenant+"-alike"),
+			fmt.Sprintf(`{job=%q,query_semantics_run_id=%q}`, job, tenant+"-alike"), evaluation.Add(-5*time.Minute), evaluation, 4, tenant)
 	}
-	lokiEntries, err := querySemanticsLogEntries(lokiBody)
-	if err != nil {
-		t.Fatalf("Loki log entries: %v", err)
+}
+
+// conformance: semantics/unwrap-bare-root-alike-keys-merge, semantics/unwrap-bare-root-json-nested-next-to-dotted, loki_api_v1_query_range
+func TestQuerySemanticsMatrixAlikeKeys(t *testing.T) {
+	tenant := isolatedNumericTenantID(t)
+	// Use the compose parity profile. Passthrough deliberately preserves
+	// zone.code, so it cannot exercise the zone_code collision.
+	_, translatedURL := newQuerySemanticsProxy(t, tenant, false, proxy.LabelStyleUnderscores, proxy.MetadataFieldModeTranslated)
+	evaluation := time.Now().Add(-time.Minute).Truncate(time.Minute)
+	pushQuerySemanticsAlikeKeys(t, evaluation, tenant)
+	forceVLFlush(t)
+	waitQuerySemanticsAlikeKeys(t, evaluation, tenant)
+	count := 0
+	for _, tc := range loadQuerySemanticsMatrix(t).Cases {
+		if strings.HasPrefix(tc.ID, "unwrap_alike_keys_") {
+			count++
+			t.Run(tc.ID, func(t *testing.T) { runQuerySemanticsStrictCase(t, translatedURL, tc, evaluation, tenant) })
+		}
 	}
-	if tc.RequireNonEmpty && (len(proxyEntries) == 0 || len(lokiEntries) == 0) {
-		t.Fatalf("expected non-empty log entries for %s, proxy=%d Loki=%d", tc.ID, len(proxyEntries), len(lokiEntries))
+	if count != 3 {
+		t.Fatalf("found %d alike-key controls, want JSON, logfmt and nested JSON", count)
 	}
-	if !querySemanticsSameLogEntries(proxyEntries, lokiEntries) {
-		t.Fatalf("log-entry mismatch for %s: proxy=%v Loki=%v", tc.ID, proxyEntries, lokiEntries)
+}
+
+// Separate these streams from the broad matrix selectors. A last-key-wins
+// parser moves the two larger values to the wrong series.
+func pushQuerySemanticsAlikeKeys(t *testing.T, evaluation time.Time, tenant string) {
+	t.Helper()
+	runID := tenant + "-alike"
+	for job, lines := range map[string][]string{
+		"kn": {
+			`{"zone.code":"east","duration_ms":11}`, `{"zone.code":"west","duration_ms":17}`,
+			`{"zone":{"code":"east"},"zone.code":"west","duration_ms":3}`,
+			`{"zone.code":"west","duration_ms":23}`,
+		},
+		"ka": {
+			`{"zone.code":"east","duration_ms":1}`, `{"zone_code":"east","duration_ms":3}`,
+			`{"zone.code":"east","zone_code":"west","duration_ms":7}`,
+			`{"zone_code":"west","zone.code":"east","duration_ms":13}`,
+		},
+		"kf": {
+			`zone.code=east duration_ms=1`, `zone_code=east duration_ms=3`,
+			`zone.code=east zone_code=west duration_ms=7`,
+			`zone_code=west zone.code=east duration_ms=13`,
+		},
+	} {
+		pushStreamForTenant(t, evaluation.Add(-90*time.Second), streamDef{
+			Labels: map[string]string{"job": job, "service_name": "api", "query_semantics_run_id": runID},
+			Lines:  lines,
+		}, tenant)
 	}
 }
 
@@ -1662,7 +1732,7 @@ func TestVLCapability_DetectedFieldsTypes(t *testing.T) {
 	}
 }
 
-// conformance: loki_api_v1_query, loki_api_v1_query_range, loki_api_v1_detected_fields, range_function-count-over-time, range_function-rate, parser-json, parser-logfmt, parser-pattern, parser-regexp, semantics/regexp-line-filter-exact-below-vl-1-56, semantics/regexp-dot-matches-newline-on-fast-paths, semantics/regexp-explicit-dotall-flag-dropped-on-slow-path, semantics/regexp-cold-tier-inexact-below-vl-1-56
+// conformance: semantics/unwrap-bare-root-alike-keys-merge, semantics/unwrap-bare-root-json-nested-next-to-dotted, loki_api_v1_query, loki_api_v1_query_range, loki_api_v1_detected_fields, range_function-count-over-time, range_function-rate, parser-json, parser-logfmt, parser-pattern, parser-regexp, semantics/regexp-line-filter-exact-below-vl-1-56, semantics/regexp-dot-matches-newline-on-fast-paths, semantics/regexp-explicit-dotall-flag-dropped-on-slow-path, semantics/regexp-cold-tier-inexact-below-vl-1-56
 func TestQuerySemanticsMatrix(t *testing.T) {
 	waitForReady(t, proxyURL+"/ready", 30*time.Second)
 	waitForReady(t, lineKeysProxyURL+"/ready", 30*time.Second)
@@ -1753,6 +1823,7 @@ func TestQuerySemanticsMatrix(t *testing.T) {
 	// once inside that window, not at the older general fixture anchor.
 	evaluation := ingestionAnchor.Add(2 * time.Minute).Truncate(time.Minute)
 	rootSumEvaluation := pushQuerySemanticsRootSumFixture(t, evaluation, tenant)
+	pushQuerySemanticsAlikeKeys(t, evaluation, tenant)
 	unwrapEvaluation := pushQuerySemanticsUnwrapSingleInvalidLine(t, evaluation, tenant)
 	for _, witness := range casefixtures.OrderedMixedParserRawComplement() {
 		labels := witness.Stream.Labels
@@ -1763,6 +1834,7 @@ func TestQuerySemanticsMatrix(t *testing.T) {
 	}
 	pushQuerySemanticsRegexpFixture(t, ingestionAnchor, tenant)
 	forceVLFlush(t)
+	waitQuerySemanticsAlikeKeys(t, evaluation, tenant)
 	waitQuerySemanticsUnwrapSingleInvalidLine(t, unwrapEvaluation, tenant)
 	waitQuerySemanticsRootSumFixture(t, rootSumEvaluation, tenant)
 	waitForLokiMetricDataSelectorForTenant(t, `{app="api-gateway"}`, tenant)

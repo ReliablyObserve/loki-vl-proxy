@@ -1,6 +1,6 @@
 id: semantics/unwrap-extraction-list-conversion-error
 pending: true
-title: after an extraction list an unwrap over a value it cannot convert answers 200 where Loki answers 400 SampleExtractionErr (open)
+title: after an extraction list an unwrap over a value it cannot convert answers Loki's 400 SampleExtractionErr (fixed)
 proves:
   - loki_api_v1_query_range
   - loki_api_v1_query
@@ -9,12 +9,52 @@ why: |
   `max_over_time({app="ub"} | logfmt amount | unwrap amount [5m])` over lines
   whose amount is sometimes `abc`: Loki answers 400 `pipeline error:
   'SampleExtractionErr' for series: ...`, also with `| __error__=""` before the
-  unwrap and under `sum by (ns)`; the proxy answers 200 without those samples.
-  The bare parser (`| logfmt | unwrap amount`) answers Loki's error
+  unwrap and under `sum by (ns)`; the proxy answered 200 without those samples.
+  The bare parser (`| logfmt | unwrap amount`) answered Loki's error
   (semantics/unwrap-conversion-error).
 
-  Recorded with Loki's engine (TestExtractionListIdentityMatchLoki,
-  internal/querycorpus, VictoriaLogs v1.49.0 and v1.53.0), every request kind.
+  Cause: the conversion check finds a flagged row from VictoriaLogs, reads it
+  again as stored and re-derives Loki's labels of the line with Loki's parsers
+  (unwrapParseLine). It did not reproduce a json or logfmt stage with an
+  extraction list (the stage returned "not reproduced"), so the row was never
+  read as a conversion error and the answer stood.
+
+  Fix: the replay reads a list as Loki does. Only the listed keys are read,
+  each under the label it names (`a="key"` included); a listed key the line does
+  not hold, or holds empty, is that label empty, which the error's series names
+  (`route=""`: semantics/extraction-list-empty-label records Loki's labelling);
+  the name of a stored label takes the `_extracted` suffix; a json line that is
+  not an object marks JSONParserErr with no details (as Loki does under a list).
+  A json path, a key holding an object or an array, and logfmt's flags
+  (`--strict`, `--keep-empty`) are not reproduced and answer as before. The
+  replay reads typed stages (logql.ParserStage.Fields), not query text, and
+  sends no new VictoriaLogs request: a clean read costs nothing more.
+
+  Proven with Loki's engine (the error as its HTTP writer puts it on the wire:
+  status, Content-Type and every byte of the body) and VictoriaLogs v1.56.0 and
+  v1.49.0 through the real handlers, lowering on and off, instant, step = range,
+  step < range and step > range:
+  TestUnwrapErrorAfterExtractionListMatchesLoki (internal/querycorpus: 21
+  queries including the omitted label and both alias orders over the generator's data: a logfmt list of one key, two keys, a
+  missing key, grouped and ungrouped under sum by, min by, avg by and sum, every
+  function the series identity reads, rate and quantile, the bytes conversion, an
+  `__error__=""` after the list and one after the unwrap, a line filter that
+  drops the rejected lines, a json list with a missing key and an alias) and the
+  four rows of TestExtractionListIdentityMatchLoki that left its known list.
+  The same four recordings of Loki named the same series in every error.
+  TestUnwrapLokiLabelsExtractionList and FuzzUnwrapParseLineExtractionList
+  (internal/proxy) hold the replay itself.
+
+  The separate semantics/unwrap-extraction-list-alias-and-unnamed-label
+  case covers single logfmt aliases and omitted labels on the row path.
+
+  Cached answers: a 200 cached before the fix is fenced by the response key
+  `@unwrap-list-conversion-v1:` (lower.UnwrapAfterExtractionList, any query whose
+  plan unwraps after a json or logfmt list, implemented in
+  internal/queryplan/lower/unwrap_list_fence.go), so an upgraded node does not serve
+  it. The three-node rolling upgrade in #2274 (4d1983d8f to c5f08020b,
+  replication factors 1 and 2) returned the same 400 as Loki on every
+  upgraded node. Clean rows still reused the new key across the ring.
 request:
   method: GET
   path: /loki/api/v1/query
@@ -29,11 +69,14 @@ compare:
   expect: |
     400 with Loki's SampleExtractionErr pipeline error text.
 gap:
-  status: open
+  status: fixed
+  fixed_by: "#2274"
+  visual: none
+  visual_reason: 'an API status and error body difference on generator data with an unconvertible value; proven by the recorded differential'
   impact: explore-visible
-  effort: M
-  area: 'internal/proxy unwrap conversion check (unwrap_conversion_error.go) after an extraction list'
+  effort: S
+  area: 'internal/proxy unwrap_conversion_error.go (unwrapParseLine, unwrapParseJSONList, unwrapEmptyListed: the replay of an extraction list)'
   loki: '400 pipeline error SampleExtractionErr'
-  proxy: '200 without the samples'
-  planned_test: 'TestExtractionListIdentityMatchLoki (internal/querycorpus) lists the runs in extractionListKnownRuns'
+  proxy: '400 pipeline error SampleExtractionErr, lowering on and off'
+  planned_test: 'TestUnwrapErrorAfterExtractionListMatchesLoki and TestExtractionListIdentityMatchLoki (internal/querycorpus, Loki engine oracle, VictoriaLogs v1.49.0 and v1.56.0); TestUnwrapLokiLabelsExtractionList, FuzzUnwrapParseLineExtractionList (internal/proxy)'
   clusters: []

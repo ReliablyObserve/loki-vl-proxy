@@ -117,6 +117,41 @@
     }
    ]
   },
+  "unwrap-alike-keys": {
+   "description": "Bare root averages over either key order and minima over nested and dotted JSON keys. The A/B stack seeds jobs ka, kf and kn for this set.",
+   "ranges": [
+    "1h",
+    "6h",
+    "24h"
+   ],
+   "shapes": [
+    {
+     "name": "unwrap_alike_keys_nested",
+     "query": "min_over_time({job=\"kn\"} | json | unwrap duration_ms [5m])",
+     "covers": [
+      "semantics/unwrap-bare-root-json-nested-next-to-dotted",
+      "quality/query-range-settled-steps",
+      "loki_api_v1_query_range"
+     ]
+    },
+    {
+     "name": "unwrap_alike_keys_json",
+     "query": "avg_over_time({job=\"ka\"} | json | unwrap duration_ms [5m])",
+     "covers": [
+      "semantics/unwrap-bare-root-alike-keys-merge",
+      "loki_api_v1_query_range"
+     ]
+    },
+    {
+     "name": "unwrap_alike_keys_logfmt",
+     "query": "avg_over_time({job=\"kf\"} | logfmt | unwrap duration_ms [5m])",
+     "covers": [
+      "semantics/unwrap-bare-root-alike-keys-merge",
+      "loki_api_v1_query_range"
+     ]
+    }
+   ]
+  },
   "regexp-exact": {
    "description": "Affected regexp line filters over the public api-gateway production generator: literal boundaries, negation, a common-prefix or, dot repetition and explicit dot-all. The six populated-history ranges measure real-volume cold, repeat and refresh cost; the separate 15m matrix scenes provide newline witnesses and are not long-window performance evidence. RXC1 and RXC2 preserve substring and anchored-selector controls; run with the control set.",
    "ranges": ["1h", "6h", "12h", "18h", "24h", "48h"],
@@ -2289,7 +2324,7 @@
    ]
   },
   "unwrap-sum-without": {
-   "description": "`sum without` over a range function with unwrap (PR for semantics/unwrap-sum-without-collapses): Loki keeps a series per remaining label set; the last stats pipe had no grouping and VictoriaLogs answered one row, so the proxy answered one series. W1-W4 are range queries over a logfmt stream group (max_over_time, sum_over_time, rate, max without), parsed with `| logfmt amount` so a Loki series is the stream (a bare `| logfmt` makes every payment line a series of its own on Loki: thousands of series, and Loki cannot answer within the timeout; semantics/unwrap-per-series-identity-raw-rows), W5-W6 are instant, W7 wraps the aggregation in topk, W8 counts a stream-label function whose series limit now applies to the folded answer (its selector leaves out the OTel-instrumented streams and the otel-collector: Loki carries their structured metadata, trace_id and span_id, in the series, so under a `without` every OTel line is a series of its own and Loki did not answer W8 within the timeout), W9 is the label_replace instant control that must not move. A sum without over an unwrap with no parser is left out: no field of the generator's data is numeric without a parser, so every build answers an empty result. Run with the control set.",
+   "description": "`sum without` over a range function with unwrap (PR for semantics/unwrap-sum-without-collapses): Loki keeps a series per remaining label set; the last stats pipe had no grouping and VictoriaLogs answered one row, so the proxy answered one series. W1-W4 are range queries over a logfmt stream group (max_over_time, sum_over_time, rate, max without), parsed with `| logfmt amount` so a Loki series is the stream (a bare `| logfmt` makes every payment line a series of its own on Loki: thousands of series, and Loki cannot answer within the timeout; semantics/unwrap-per-series-identity-raw-rows), W5-W6 are instant, W7 wraps the aggregation in topk, W8 counts a stream-label function whose series limit now applies to the folded answer (its selector leaves out the OTel-instrumented streams and the otel-collector: Loki carries their structured metadata, trace_id and span_id, in the series, so under a `without` every OTel line is a series of its own and Loki did not answer W8 within the timeout), W9 is the label_replace instant control that must not move. W10 and W11 exercise a renamed and an omitted logfmt unwrap label. A sum without over an unwrap with no parser is left out: no field of the generator's data is numeric without a parser, so every build answers an empty result. Run with the control set.",
    "ranges": [
     "1h",
     "6h",
@@ -2386,6 +2421,24 @@
       "metric-series-identity",
       "loki_api_v1_query"
      ]
+    },
+    {
+     "name": "W10 logfmt alias, instant",
+     "query": "avg_over_time({app=\"payment-service\"} | logfmt a=\"amount\" | unwrap a [5m])",
+     "instant": true,
+     "covers": [
+      "semantics/unwrap-extraction-list-alias-and-unnamed-label",
+      "loki_api_v1_query"
+     ]
+    },
+    {
+     "name": "W11 omitted logfmt key, instant",
+     "query": "max_over_time({app=\"payment-service\"} | logfmt msg | unwrap amount [5m])",
+     "instant": true,
+     "covers": [
+      "semantics/unwrap-extraction-list-alias-and-unnamed-label",
+      "loki_api_v1_query"
+     ]
     }
    ]
   },
@@ -2401,6 +2454,7 @@
      "name": "J1 json no-error count by service_name, one service",
      "query": "sum by (service_name) (count_over_time({service_name=\"api-gateway\"} | json | __error__=\"\" [5m]))",
      "covers": [
+      "quality/query-range-settled-steps",
       "semantics/json-error-filter-metric-split-pushdown",
       "parser-error-and-label-collision",
       "loki_api_v1_query_range"
@@ -3188,6 +3242,35 @@
       "loki_api_v1_query"
      ],
      "instant": true
+    }
+   ]
+  },
+   "unwrap-bare-root": {
+   "description": "A range function at the root over a label unwrapped after a bare json or logfmt parser, on a window of one app and level narrowed by line filters to about a hundred series at 1h and a few hundred at 6h (the seed's lines each carry a unique id, so a series is about a line, and the merge serves a window only when its rows are few): the handlers answer it from the buckets of its series on the Loki-compatible profile (semantics/unwrap-bare-root-series-bucket-merge) and the plan's route rule names it (MetricRoute RootMerge). R1 reads the json parser, R2 the logfmt parser. The visual page explore-unwrap-bare-root-stddev shows the same route on the api-gateway error stream narrowed by line filters to about eighty series at 1h. Run with the control set.",
+   "ranges": [
+    "1h",
+    "6h"
+   ],
+   "shapes": [
+    {
+     "name": "R1 json latency_ms max_over_time at the root, one app, level and error",
+     "query": "max_over_time({app=\"ml-serving\", level=\"error\"} |= \"oom_killed\" | json | unwrap latency_ms [5m])",
+     "covers": [
+      "semantics/unwrap-bare-root-series-bucket-merge",
+      "metric-series-identity",
+      "loki_api_v1_query_range",
+      "quality/query-range-settled-steps"
+     ]
+    },
+    {
+     "name": "R2 logfmt latency_ms avg_over_time at the root, one app, level, provider and attempt",
+     "query": "avg_over_time({app=\"payment-service\", level=\"warn\"} |= \"provider=stripe\" |= \"attempt=5\" | logfmt | unwrap latency_ms [5m])",
+     "covers": [
+      "semantics/unwrap-bare-root-series-bucket-merge",
+      "metric-series-identity",
+      "loki_api_v1_query_range",
+      "quality/query-range-settled-steps"
+     ]
     }
    ]
   },
@@ -4196,7 +4279,7 @@
    ]
   },
   "unpack-sum": {
-   "description": "A sum with no by or without clause, or an empty by clause, of a count, a rate or an absence check over `| unpack`, at the root, under a binary operation, a label_replace or a ranking, and behind a keep. The count and the rate are served from the query plan with no unpack pipe (semantics/ungrouped-sum-skips-unpack); the absence check keeps the string translator's text. The seeded lines are JSON objects with no `_entry`, which unpack leaves as they are.",
+   "description": "A sum with no by or without clause, or an empty by clause, of a count, a rate or an absence check over `| unpack`, at the root, under a binary operation, a label_replace or a ranking, and behind a keep. The count and the rate are served from the query plan with no unpack pipe (semantics/ungrouped-sum-skips-unpack); the absence check keeps the string translator's text. The seeded lines are JSON objects with no `_entry`, which unpack leaves as they are. UP10 uses a grouped byte count to exercise the unpack split and its settled steps.",
    "ranges": [
     "1h",
     "6h",
@@ -4289,6 +4372,17 @@
      "name": "UP3 sum absent_over_time over unpack with no stream",
      "query": "sum(absent_over_time({env=\"production\", app=\"no-such-service\"} | unpack [5m]))",
      "covers": [
+      "semantics/translator-writes-unpack-as-unpack-json",
+      "parser-unpack",
+      "loki_api_v1_query_range"
+     ]
+    },
+    {
+     "name": "UP10 bytes over unpack by app",
+     "query": "sum by (app) (bytes_over_time({env=\"production\", app=\"api-gateway\"} | unpack [5m]))",
+     "covers": [
+      "semantics/unpack-parser-error-not-raised",
+      "quality/query-range-settled-steps",
       "semantics/translator-writes-unpack-as-unpack-json",
       "parser-unpack",
       "loki_api_v1_query_range"

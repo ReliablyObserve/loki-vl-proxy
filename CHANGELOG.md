@@ -24,6 +24,73 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A bare range function over an unwrapped label after `| json` or `| logfmt` (`sum`, `avg`, `first`, `last`, `max`, `min`, `stddev` or `stdvar` over time) that takes the per-series stats buckets reads them sooner. The detected_level presence probe that narrows the level chain of the stats read runs once for the whole window, where each time part probed its own. A window shorter than the long-window bounds (under 360 buckets, or under 10,000 rows) with 2,400 rows or more is read in a time part per 1,200 rows, up to four, side by side: VictoriaLogs reads a block on one core. The answer is unchanged (registry case `semantics/unwrap-bare-root-series-bucket-merge`, refs #2072).
 - Such a bare range function whose unwrapped values the conversion rejects (`avg_over_time({app="x"} | json | unwrap level [5m])` over lines whose `level` is a word) answers Loki's `pipeline error: 'SampleExtractionErr'` from its first VictoriaLogs read. The conversion check's lookup of the first evaluation window now runs beside the series-limit count the per-series buckets start with, and a row there that the conversion rejects answers the error at once, before the probes and stats parts (Loki checks its first step's error before the series limit); the count also reads the rows through the conversion check's counting gate and waits for the lookup when it meets a rejected value. Measured against an in-process VictoriaLogs v1.54.0 over two JSON lines a second whose every value is rejected, request time only: `avg_over_time` sends 6 VictoriaLogs requests where it sent 22, and answers in a median 14 ms at 6 h and at 24 h where it took 266 ms and 762 ms; `max_over_time` the same (7 ms and 31 ms where it took 201 ms and 578 ms). `sum_over_time`, which takes the buckets with this release, keeps the 6 requests of its earlier route for this error and answers in 10 ms and 27 ms (12 ms and 44 ms before). A query whose first window holds no rejected value sends the lookup as one VictoriaLogs request more, beside the count, with no measured change of its time. The answer is unchanged (registry case `semantics/unwrap-conversion-error`).
 
+## [2.477.0] - 2026-12-16
+
+### Changed
+
+- The plan's route rule now decides the bucket merge of `avg_over_time`, `max_over_time`, `min_over_time`, `stddev_over_time`, `first_over_time` and `last_over_time` at the root over a label unwrapped after a bare `| json` or `| logfmt` (an `__error__` filter before the unwrap allowed), as the query and query_range handlers serve it on the Loki-compatible profile: the series count, the field listings, the level probe and the one stats read. Answers and requests do not change; the route rule is a model the tests hold the handlers to.
+  - The route parity test runs those queries on the Loki-compatible profile too, and the two rows of this root merge set that join the plan corpus: 31,100 runs from 29,920, 14,262 predicted call for call (from 13,774), 0 mismatches; the handlers' recorded routes and calls are unchanged.
+  - The Loki differential of metric queries routes 85 more queries through the plan in total with the next entry (1,157, from 1,072), and every added run answers as Loki does.
+  - Still delegated: a request whose step is longer than the range, a long window the merge reads in time parts side by side, an instant window of 3h or more, a label filter after the unwrap other than `__error__=""` or on another label, `stdvar_over_time`, `sum_over_time`, and the operand of a binary operation, ranking or `label_replace`. The extra reads the handlers make when a series holds keys Loki names alike are data-dependent and not in the model (the parity runs' stub answers hold no such keys).
+- The route rule also decides the root bucket merge when `__error__=""` follows the unwrap (`min_over_time({app="a"} | json | unwrap n | __error__="" [5m])`): the filter drops the samples the conversion rejects, and the handlers send the same requests as without it. Answers and requests do not change.
+  - Any other filter after the unwrap stays delegated; the counts of both entries are the ones above.
+- The documentation of `-query-plan-lowering=false`, the rollback to the string translator, says that its answers differ
+  from Loki's on the series of a range function over an unwrapped label after a line filter, an error filter, a keep or
+  a parser, and on `rate_counter` and `quantile` over such a read. The string translator is frozen and those
+  differences are removed with it. The flag help, the configuration reference, the Helm values comment and the
+  registry cases say so; no behaviour changes.
+
+## [2.476.0] - 2026-12-16
+
+### Fixed
+
+- A metric query over `| unwrap` after a json or logfmt parser that names its keys, such as
+  `max_over_time({app="api-gateway"} | logfmt duration_ms | unwrap duration_ms [5m])` or
+  `sum by (app) (avg_over_time({app="api-gateway"} | json duration_ms | unwrap duration_ms [5m]))`, now answers Loki's
+  `SampleExtractionErr` 400 when a line holds a value the unwrap cannot convert. It used to answer 200 without those
+  samples. The error names the series Loki names for the shapes the Loki differential holds, including a listed key the line does not
+  hold as an empty label (`route=""`); when a log holds several rejected values Loki's choice of the one it names is not
+  always the proxy's. A root range function over a single logfmt alias also reports rejected values,
+  and omitting the unwrapped key from that list no longer adds a series from the line.
+  The answers cached for these queries before the upgrade are not served after it
+  (their response key carries a new fence).
+
+## [2.475.3] - 2026-12-16
+
+### Changed
+- Ordered JSON and `unpack` split queries now share the checks that keep
+  truncated results and nested requests out of the parent window's step cache.
+  The same queries remain eligible for reuse.
+
+### Fixed
+
+- When the step exceeds the range of an `unpack` metric, a JSON parser
+  error now names the earliest visible failing row in the split instead
+  of the first row returned by VictoriaLogs. The internal window phase
+  no longer appears in the error labels.
+
+## [2.475.2] - 2026-12-16
+
+### Changed
+
+- The documentation of `-query-plan-lowering=false`, the rollback to the string translator, says that its answers differ
+  from Loki's on the series of a range function over an unwrapped label after a line filter, an error filter, a keep or
+  a parser, and on `rate_counter` and `quantile` over such a read. The string translator is frozen and those
+  differences are removed with it. The flag help, the configuration reference, the Helm values comment and the
+  registry cases say so; no behaviour changes.
+
+## [2.475.1] - 2026-12-15
+
+### Changed
+
+- Refreshing a range query with `min_over_time` or `max_over_time` over a numeric `| json | unwrap` field can reuse settled steps when the range cache is enabled. The proxy evaluates the missing steps and checks the combined result against the request limits.
+
+## [2.475.0] - 2026-12-15
+
+### Fixed
+
+- A range function at the root over an unwrapped label after `| json` or `| logfmt`, such as `avg_over_time(... | json | unwrap duration_ms [5m])`, no longer answers `500` where some lines hold `zone.code` and others `zone_code`. Loki names both keys `zone_code`, so they are one series. The per-series stats buckets (`avg`, `max`, `min`, `stddev` and `stdvar` over time) now fold that series from both keys. For `first_over_time` and `last_over_time`, where both keys fall in one bucket, the proxy reads the time of each key's bucket row from VictoriaLogs and keeps the earlier or the later row. A line holding both keys is now named by the one Loki keeps: the first in line order for `| json`, the first non-empty value for `| logfmt`. Before, the proxy left such a window to its row evaluator, which answered `500` past `-backend-max-buffered-response-bytes` where Loki answers `200`, and named a line holding both keys by either of them. Cached answers of these queries from earlier builds are not served (the response key fence moved to `v6`). With lowering disabled the raw evaluator also preserves the first spelling and splits oversized reads at step boundaries when each window fits the configured limit. Peers with different `-query-plan-lowering` settings now cache these answers separately. For small windows with a confirmed same-line collision the proxy reads the lines and timestamps together when the buffer allows it. With a tight buffer VictoriaLogs can return a short index for each known label set, and the proxy checks the series limit alongside the next window’s read after a successful probe. A json line whose first key of a label's spellings is empty now gives the series that label with an empty value, as Loki does, and a nested object next to a dotted key on one line (`{"zone":{"code":..},"zone.code":..}`, which VictoriaLogs stores under one name) is named by the nested one: the proxy reads the rows whose line holds two spellings of a label the series keeps (one extra read with a `_msg` regular expression, for `| json` only) and names each from its line, and reads its values' buckets again without them. Lines of one series at the same nanosecond still pick by a fixed rule: VictoriaLogs keeps no push order (a documented difference, registry case `semantics/unwrap-first-last-same-nanosecond-ties`). Registry case `semantics/unwrap-bare-root-alike-keys-merge`, issue #2072.
+
 ## [2.474.0] - 2026-12-15
 
 ### Changed

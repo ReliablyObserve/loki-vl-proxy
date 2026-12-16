@@ -24,6 +24,13 @@ or log line. Required runtime cells additionally compare their complete first
 answers through the shared parity comparator, with independent confirmation
 and refresh receipts; ordinary reports retain the fingerprint contract.
 
+For detected fields and labels the fingerprint compares sorted names in
+`fields` and `detectedLabels`. When a response also supplies `data`, it must
+match the named list. An empty object represents an empty list only on
+`/detected_fields`. The full comparison still checks the returned attributes,
+including parser names, JSON paths and cardinalities. The registry tracks
+these checks under `quality/detected-metadata-signatures`.
+
 Results are compared with Loki only on the runs Loki computed. Each run moves the
 window back a minute, and from run 1 on Loki's results cache usually answers the
 request whole from the extents of the runs before it (its own counters: every
@@ -443,6 +450,14 @@ and `-probes.json`.
   10 s, is 68 MB; at 64 MiB those requests timed out at 180 s instead of
   answering in seconds). Only `pr_smoke.py` writes that overlay;
   the weekly `daily.py` run does not.
+- Both profiles in the generated history overlay set the ingester store
+  lookback to the age of the oldest fixture plus the measurement margin,
+  rounded up to whole days. This keeps the moving store boundary outside
+  the query windows. The harness checks the effective value on Loki's
+  `/config` before measuring each profile. Missing or different values fail
+  the run. The overlay leaves step alignment, cache freshness and query
+  ranges unchanged. Loki timings across different lookback settings can
+  reflect different backend work. Compare the two builds in the same run.
 - A stitched Loki reference (Loki could not answer the whole request) reads
   each piece in its own correctness spelling: pieces of one split interval
   under a shared spelling would be answered from the results-cache entry the
@@ -967,9 +982,10 @@ The mode is set in `perf-ab.yaml` by `--over-2x-loki`:
   only ever warns.
 
 Two kinds of difference from Loki are not a proxy defect and the runtime proof accepts them, each for exactly what it
-names. A `topk` or `bottomk` answer is compared by the ranked values at every step and the label names, not by which of
+names. A `topk` or `bottomk` answer, alone or under `label_replace` calls (they relabel each ranked series and keep
+its value), is compared by the ranked values at every step and the label names, not by which of
 several series tied at the cutoff was kept: Loki's own pick between them changes with the spelling of an equivalent
-query (`bench/parity/differ.py diff_ranked`; a wrong value, a missing or extra step and a different number of ranked
+query and between two asks of the same query (`bench/parity/differ.py diff_ranked`, `ranked_expression`; a wrong value, a missing or extra step and a different number of ranked
 series still differ). A shape may name, in `shapes.json` as `documented_values`, the registry deviation its *value*
 differences come from (B2 and F1-F4, counts of series: `metric-identity/structured-metadata-splits-series`,
 owner-accepted; for F1-F4 the Loki engine oracle over a real window's lines gives Loki's answer with their

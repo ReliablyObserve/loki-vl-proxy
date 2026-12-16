@@ -3319,6 +3319,11 @@ func (p *Proxy) handleQueryRange(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
+		if plan := listedLogfmtUnwrapPlan(logqlQuery); plan != nil {
+			status := p.serveTemplatePlan(w, r, plan, false)
+			p.recordRangeRequest(r.Context(), "query_range", status, time.Since(start))
+			return
+		}
 		r = r.WithContext(withTemplatesChecked(r.Context()))
 	}
 	logqlQuery = applyKeepSeriesGrouping(r, logqlQuery, true)
@@ -3531,6 +3536,9 @@ func (p *Proxy) handleQueryRange(w http.ResponseWriter, r *http.Request) {
 			status := p.fail(w, r, unplacedSyntaxError(errors.New("unresolved range selector "+strconv.Quote(spec.rangeWindowExpr))))
 			p.recordRangeRequest(r.Context(), "query_range", status, time.Since(start))
 			return
+		}
+		if stepsRun != nil && stepsRun.root && stepsRun.owns(r) {
+			stepsRun.arm()
 		}
 		p.proxyBareParserMetricQueryRange(w, r, start, logqlQuery, resolvedSpec)
 		return
@@ -3757,7 +3765,7 @@ func (p *Proxy) queryRangeCacheKey(r *http.Request, logqlQuery string) string {
 	var key strings.Builder
 	key.Grow(len(logqlQuery) + 256)
 	key.WriteString("query_range:v3:" + logLineCacheKeyVersion + ":")
-	key.WriteString(responseKeyFences(r, logqlQuery, responseKeyInnerQueryRange))
+	key.WriteString(responseKeyFencesForMode(r, logqlQuery, responseKeyInnerQueryRange, p.queryPlanLowering))
 	writePart := func(value string) {
 		var digits [20]byte
 		key.Write(strconv.AppendInt(digits[:0], int64(len(value)), 10))
@@ -3900,6 +3908,11 @@ func (p *Proxy) handleQuery(w http.ResponseWriter, r *http.Request) {
 				p.metrics.RecordRequest("query", status, time.Since(start))
 				return
 			}
+		}
+		if plan := listedLogfmtUnwrapPlan(logqlQuery); plan != nil {
+			status := p.serveTemplatePlan(w, r, plan, true)
+			p.metrics.RecordRequest("query", status, time.Since(start))
+			return
 		}
 		r = r.WithContext(withTemplatesChecked(r.Context()))
 	}

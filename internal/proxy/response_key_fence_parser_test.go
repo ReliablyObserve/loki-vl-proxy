@@ -400,7 +400,7 @@ func fenceWants(query string) map[string]bool {
 	// fence reads (which holds the plan of the keyword lower cased text).
 	if plan, err := queryplan.Build(expr, queryplan.Inputs{}); err == nil {
 		queryplan.Resolve(plan)
-		want["unwrap-dynamic-identity"] = lower.WritesDynamicUnwrapIdentity(plan)
+		want["unwrap-dynamic-identity"] = dynamicIdentityAnswer(plan)
 		want["unwrap-root-sum-series"] = refRootSumIdentity(plan.Root)
 		// The request has a step of 15s: an extraction list's identity at the root over a longer range is fenced.
 		if va, ok := plan.Root.(*queryplan.VectorAgg); ok && listedWindowsPlan(plan) {
@@ -428,7 +428,7 @@ func fenceWants(query string) map[string]bool {
 			want["label-replace-ranking"] = want["label-replace-ranking"] || rf.labelReplaceRanking
 			if plan, err := queryplan.Build(rexpr, queryplan.Inputs{}); err == nil {
 				queryplan.Resolve(plan)
-				want["unwrap-dynamic-identity"] = want["unwrap-dynamic-identity"] || lower.WritesDynamicUnwrapIdentity(plan)
+				want["unwrap-dynamic-identity"] = want["unwrap-dynamic-identity"] || dynamicIdentityAnswer(plan)
 				want["unwrap-root-sum-series"] = want["unwrap-root-sum-series"] || refRootSumIdentity(plan.Root)
 				want["count-stdvar-series"] = want["count-stdvar-series"] || lower.WritesCountVarianceSeries(plan)
 			}
@@ -907,6 +907,7 @@ func fenceFires(name, query string) bool {
 		"logfmt-presence":         func() string { return logfmtPresenceResponseKeyVersion(r, query) },
 		"stream-level-series":     func() string { return streamLevelSeriesResponseKeyVersion(query) },
 		"unwrap-dynamic-identity": func() string { return dynamicUnwrapIdentityResponseKeyVersion(query) },
+		"unwrap-list-conversion":  func() string { return unwrapListConversionResponseKeyVersion(query, spelledOtherwise(query)) },
 		"unwrap-root-sum-series":  func() string { return rootSumIdentityResponseKeyVersion(query) },
 		"rank-over-binary": func() string {
 			return rankOverBinaryFence(query)

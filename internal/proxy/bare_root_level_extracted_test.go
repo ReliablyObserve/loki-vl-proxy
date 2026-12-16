@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -20,6 +21,11 @@ import (
 // rootSeriesLabelSets is the label sets (sorted keys) of the series the query's answer holds, with lowering on (the
 // bucket merge) or off (the raw evaluator).
 func rootSeriesLabelSets(t *testing.T, s dynWindowScenario, lowering bool) []string {
+	t.Helper()
+	return rootSeriesLabelSetsWithProbe(t, s, lowering, false)
+}
+
+func rootSeriesLabelSetsWithProbe(t *testing.T, s dynWindowScenario, lowering, spellingProbe bool) []string {
 	t.Helper()
 	emu := &vlemu.Emulator{T: t, Rows: s.rows, Field: "amount", Version: "v1.56.0"}
 	backend := httptest.NewServer(emu.Handler())
@@ -40,7 +46,16 @@ func rootSeriesLabelSets(t *testing.T, s dynWindowScenario, lowering bool) []str
 	if res.Code != 200 {
 		t.Fatalf("%d %s", res.Code, res.Body.String())
 	}
-	if lowering {
+	reads := emu.EndpointCalls("/select/logsql/query")
+	if spellingProbe {
+		reads = slices.DeleteFunc(slices.Clone(reads), func(q string) bool { return strings.Contains(q, `| filter __lvp_bad:="1"`) })
+		// JSON level_extracted can hide a dotted or nested spelling. Only the
+		// filtered spelling probe is expected, never the full raw evaluator.
+		if len(reads) != 1 || !strings.Contains(reads[0], ") AND _msg:~") ||
+			!strings.Contains(reads[0], "extracted") || !strings.Contains(reads[0], "| fields _time, _msg, __lvp_sid, __lvp_v | limit ") {
+			t.Fatalf("%s: expected one filtered level_extracted probe, got %v", s.query(), reads)
+		}
+	} else if lowering {
 		requireRootBucketStatsRead(t, emu, s.query())
 	}
 	var out []string
@@ -171,7 +186,7 @@ func TestBareRootBucketMergeBothKeysAreOneAnswer(t *testing.T) {
 			s := collisionScenario("avg_over_time", parser, `{app="dw",pod="a",level="info"}`, map[string]string{"level": level, "level_extracted": "a"})
 			want := "level_extracted=" + level
 			for i := 0; i < 12; i++ {
-				sets := rootSeriesLabelSets(t, s, true)
+				sets := rootSeriesLabelSetsWithProbe(t, s, true, parser == "json")
 				if len(sets) != 1 || !strings.Contains(","+sets[0]+",", ","+want+",") {
 					t.Fatalf("%s level %s run %d: %v, want one series with %s", parser, level, i, sets, want)
 				}

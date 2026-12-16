@@ -255,7 +255,25 @@ def seed_regexp_exact_fixture(st, end):
              "z" * 9000, "z" * 8999 + "\n")
     values = [[str((end - 240 + i) * 1_000_000_000 + 500_000_000), line] for i, line in enumerate(lines)]
     # No production env label: the ordinary generator scenes and their controls do not read these witnesses.
-    payload = json.dumps({"streams": [{"stream": {"app": app, "service_name": app}, "values": values}]}).encode()
+    push_plain_fixture(st, {"app": app, "service_name": app}, values)
+
+
+def seed_nested_keys_fixture(st, end):
+    """Only the first spelling on the third row gives the east minimum of 3."""
+    # 20 minutes before the end, outside the Drilldown landing page's 15m window: this tiny service has 0 bytes in
+    # Loki's whole-kilobyte volume and ~185 through VictoriaLogs, so inside that window it took a landing slot on
+    # one side and pushed out a different tied fixture on the other (see seed_packed_unpack_fixture).
+    rows = ({"zone.code": "east", "duration_ms": 11},
+            {"zone.code": "west", "duration_ms": 17},
+            {"zone": {"code": "east"}, "zone.code": "west", "duration_ms": 3},
+            {"zone.code": "west", "duration_ms": 23})
+    values = [[str((end - 1200 + i) * 1_000_000_000 + 500_000_000), json.dumps(row)]
+              for i, row in enumerate(rows)]
+    push_plain_fixture(st, {"job": "kn", "service_name": "api"}, values)
+
+
+def push_plain_fixture(st, labels, values):
+    payload = json.dumps({"streams": [{"stream": labels, "values": values}]}).encode()
     for url in (f"{st.loki}/loki/api/v1/push",
                 f"{st.vl}/insert/loki/api/v1/push?disable_message_parsing=1"):
         request = urllib.request.Request(url, data=payload,
@@ -423,6 +441,7 @@ def up(a):
         seed_extraction_list_fixture(st, end)
         seed_field_sample_fixture(st, end)
         seed_regexp_exact_fixture(st, end)
+        seed_nested_keys_fixture(st, end)
         seed_packed_unpack_fixture(st, end)
         ab.log(f"seeding Loki + VictoriaLogs: last {a.loki_hours}h")
         timed("seed_loki", st.seed, end - loki_start, end)

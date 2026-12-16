@@ -400,6 +400,30 @@ class FixtureRetentionTest(unittest.TestCase):
             self.assertIn("-validation.reject-old-samples.max-age=96h", services["loki"]["command"])
             self.assertIn("-retentionPeriod=7d", services["victorialogs"]["command"])
 
+    def test_store_lookback_covers_the_seed_and_is_checked_on_both_profiles(self):
+        st = stack.Stack("proof")
+        flag = "-ingester.query-store-max-look-back-period"
+        config = {"services": {"loki": {"command": [flag + "=3h"]},
+                               "victorialogs": {"command": []}}}
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(st, "compose", return_value=json.dumps(config)):
+            for age, hours in ((6, 24), (24, 48), (73, 96)):
+                st.configure_history(tmp, stack.PROFILES, age * 3600)
+                for profile in stack.PROFILES:
+                    st.profile = profile
+                    with open(st.overlays[-1]) as f:
+                        services = json.load(f)["services"]
+                    self.assertEqual([x for x in services["loki"]["command"] if x.startswith(flag)],
+                                     [f"{flag}={hours}h"])
+                    self.assertFalse(any(flag in x for x in services["victorialogs"]["command"]))
+                    key = "  query_store_max_look_back_period: "
+                    for bad in ("", "ingester:\n" + key + "2h41m0s", "other:\n" + key + f"{hours}h0m0s"):
+                        with mock.patch.object(stack, "http_get", return_value=(200, bad.encode())):
+                            with self.assertRaisesRegex(RuntimeError, "lookback"):
+                                st.loki_settings()
+                    body = f"ingester:\n{key}{hours}h0m0s\n"
+                    with mock.patch.object(stack, "http_get", return_value=(200, body.encode())):
+                        self.assertEqual(st.loki_settings(), stack.profile_settings(body))
+
     def test_every_profile_loki_takes_large_inner_results(self):
         """perf-smoke: B2 1h timed out when a 93,196,813-byte sharded inner result passed the 64 MiB gRPC limit. Both
         profiles get the flags once, whatever the resolved command already says; VictoriaLogs gets none of them; the

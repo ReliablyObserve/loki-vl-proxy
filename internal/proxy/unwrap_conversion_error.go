@@ -725,6 +725,7 @@ func buildUnwrapCountedGate(field, conv string, errors, stringify bool) string {
 // unwrapHit is a bucket of a stats answer that held a flagged row (or a raw row the conversion rejects): the query
 // before the gate, the gate's field and conversion, and the bucket's time span [from, to).
 type unwrapHit struct {
+	rootCount         bool // first-window lookup beside the series count
 	base, field, conv string
 	from, to          time.Time
 }
@@ -1550,6 +1551,10 @@ func (c *unwrapCheck) lookupHit(ctx context.Context, p *Proxy, probe unwrapError
 	if probe.numeric {
 		// The numeric check reads the marked rows' stored rows in one read.
 		stored, storeErr = p.unwrapStoredRows(ctx, visible)
+	} else if h.rootCount {
+		// Read each candidate on demand. The first confirmed failure
+		// decides the window without fetching later stored rows.
+		stored = visible
 	} else {
 		stored = make([]map[string]string, len(visible))
 		var wg sync.WaitGroup
@@ -1564,6 +1569,9 @@ func (c *unwrapCheck) lookupHit(ctx context.Context, p *Proxy, probe unwrapError
 	}
 	clean := 0
 	for _, row := range stored {
+		if h.rootCount && !probe.numeric {
+			row, _ = p.unwrapStoredRow(ctx, probe, row)
+		}
 		if row == nil {
 			continue
 		}
@@ -1880,10 +1888,12 @@ func unwrapLokiLabels(probe unwrapErrorProbe, base map[string]string, line, form
 		switch s := st.(type) {
 		case *logqlpkg.ParserStage:
 			if probe.listedSum {
-				if !unwrapListedSumLabels(s, text, labels, parsed) {
-					return nil, nil, false
+				// A stored label may change the name of the rejected field.
+				for _, field := range s.Fields {
+					if _, exists := labels[field.Name]; exists {
+						return nil, nil, false
+					}
 				}
-				continue
 			}
 			var generated *string
 			if includeSourceErrors {
@@ -2044,34 +2054,6 @@ func unwrapDropUnhinted(hints map[string]bool, labels map[string]string, parsed 
 	}
 }
 
-// unwrapListedSumLabels confirms the rejected value on the original line. Loki includes every
-// named key in the error series, even a missing key (with an empty value), and no unlisted keys.
-// A collision with a stored label or a malformed JSON line needs different parser semantics.
-func unwrapListedSumLabels(stage *logqlpkg.ParserStage, line string, labels map[string]string, parsed map[string]bool) bool {
-	raw := []byte(line)
-	if stage.Type == logqlpkg.ParserJSON && !json.Valid(raw) {
-		return false
-	}
-	for _, field := range stage.Fields {
-		if _, exists := labels[field.Name]; exists {
-			return false
-		}
-		labels[field.Name] = ""
-		parsed[field.Name] = true
-		if stage.Type == logqlpkg.ParserJSON {
-			labels[field.Name] = jsonLineValue(raw, []string{field.Name})
-		}
-	}
-	if stage.Type == logqlpkg.ParserLogfmt {
-		lokiLogfmtPairs(line, func(name, value string) {
-			if parsed[name] && labels[name] == "" {
-				labels[name] = lokiLabelValue(value)
-			}
-		})
-	}
-	return true
-}
-
 // unwrapParseLine runs one parser stage over the line into labels, as Loki's parser does (recorded:
 // TestUnwrapParsersMatchRecordedLoki): a name the stage extracts that a stored label already holds gets the
 // _extracted suffix, a name an earlier stage extracted is kept, and the stage's own first non-empty value of a
@@ -2089,9 +2071,12 @@ func unwrapParseLine(stage *logqlpkg.ParserStage, line string, labels map[string
 		}
 		labels[name], parsed[name] = value, true
 	}
+	if len(stage.Fields) > 0 {
+		return unwrapParseList(stage, line, labels, parsed, add, preserveError, generated)
+	}
 	switch stage.Type {
 	case logqlpkg.ParserJSON:
-		if stage.Param != "" || len(stage.Fields) > 0 {
+		if stage.Param != "" {
 			return false
 		}
 		own := map[string]bool{}
@@ -2114,7 +2099,7 @@ func unwrapParseLine(stage *logqlpkg.ParserStage, line string, labels map[string
 		}
 		return true
 	case logqlpkg.ParserLogfmt:
-		if stage.Param != "" || len(stage.Fields) > 0 {
+		if stage.Param != "" {
 			return false
 		}
 		own := map[string]bool{}
@@ -2155,6 +2140,91 @@ func unwrapParseLine(stage *logqlpkg.ParserStage, line string, labels map[string
 		return true
 	}
 	return false
+}
+
+// unwrapParseList is a json or logfmt stage with an extraction list over line (false: not reproduced).
+func unwrapParseList(stage *logqlpkg.ParserStage, line string, labels map[string]string, parsed map[string]bool, add func(name, value string, last bool), preserveError bool, generated *string) bool {
+	switch {
+	case stage.Type == logqlpkg.ParserJSON:
+		return unwrapParseJSONList(stage, line, labels, parsed, add, preserveError, generated)
+	case stage.Type == logqlpkg.ParserLogfmt && !stage.Strict && !stage.KeepEmpty:
+		unwrapParseLogfmtList(stage, line, labels, parsed, add)
+		return true
+	}
+	return false
+}
+
+// unwrapParseLogfmtList is the logfmt parser's extraction list over line: it reads the listed keys alone, each under
+// the label it names (`a="key"`, or the key itself); a listed key the line does not hold, or holds empty, is that
+// label empty, which the error's series names (recorded: TestUnwrapErrorAfterExtractionListMatchesLoki).
+func unwrapParseLogfmtList(stage *logqlpkg.ParserStage, line string, labels map[string]string, parsed map[string]bool, add func(name, value string, last bool)) {
+	listed := make(map[string][]string, len(stage.Fields))
+	for _, f := range stage.Fields {
+		listed[f.Expression] = append(listed[f.Expression], f.Name)
+	}
+	found := map[string]bool{}
+	lokiLogfmtPairs(line, func(key, value string) {
+		if value == "" {
+			return
+		}
+		for _, name := range listed[key] {
+			if !found[name] {
+				found[name] = true
+				add(name, lokiLabelValue(value), false)
+			}
+		}
+	})
+	unwrapEmptyListed(stage, labels, parsed, found)
+}
+
+// unwrapParseJSONList is the json parser's extraction list over line: each listed expression that names a top-level
+// key (letters, digits and underscores) gives its scalar value to the label the entry names, a key the line does not
+// hold or holds as null gives none. A line that is not one JSON object marks the error the all-keys parser marks. An
+// expression that is a path, or a key holding an object or an array, is not reproduced (false).
+func unwrapParseJSONList(stage *logqlpkg.ParserStage, line string, labels map[string]string, parsed map[string]bool, add func(name, value string, last bool), preserveError bool, generated *string) bool {
+	for _, f := range stage.Fields {
+		if !unwrapPlainLabelName(f.Expression) {
+			return false
+		}
+	}
+	if unwrapWalkJSON([]byte(line), "", 0, func(string, string) {}) != nil {
+		labels[errorLabel] = "JSONParserErr"
+		if generated != nil {
+			*generated = "JSONParserErr"
+		}
+		// Loki sets no __error_details__ under an extraction list (semantics/unwrap-json-extraction-list-parser-error).
+		if preserveError {
+			labels["__preserve_error__"] = "true"
+		}
+		return true
+	}
+	found := map[string]bool{}
+	for _, f := range stage.Fields {
+		value, kind, _, err := jsonparser.Get([]byte(line), f.Expression)
+		if err != nil || kind == jsonparser.NotExist || kind == jsonparser.Null {
+			continue
+		}
+		if kind == jsonparser.Object || kind == jsonparser.Array {
+			return false
+		}
+		if v := orderedJSONScalar(value, kind); v != "" && !found[f.Name] {
+			found[f.Name] = true
+			add(f.Name, v, false)
+		}
+	}
+	unwrapEmptyListed(stage, labels, parsed, found)
+	return true
+}
+
+// unwrapEmptyListed gives the labels of an extraction list that the line did not give a value (found) the empty value
+// Loki gives them (semantics/extraction-list-empty-label). A name a stored label already has is left alone: the label
+// the parser would write for it is not reproduced.
+func unwrapEmptyListed(stage *logqlpkg.ParserStage, labels map[string]string, parsed, found map[string]bool) {
+	for _, f := range stage.Fields {
+		if _, stored := labels[f.Name]; !found[f.Name] && !stored {
+			labels[f.Name], parsed[f.Name] = "", true
+		}
+	}
 }
 
 // unwrapRegexpParam is a regexp parser's expression: its string literal unquoted.
