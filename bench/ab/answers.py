@@ -57,6 +57,9 @@ def metadata_endpoint(shape):
     return correctness_endpoint(shape) in ("labels", "label_values", "detected_labels", "detected_fields", "patterns", "index_stats", "volume", "volume_range")
 
 
+DETECTED_LISTS = {"detected_fields": ("fields", "fields"), "detected_labels": ("detectedLabels", "labels")}
+
+
 def metadata_schema(parsed, endpoint):
     """Actual Loki API envelopes, not query-result lookalikes or unwrapped guesses."""
     uint = lambda value: type(value) is int and value >= 0
@@ -66,10 +69,14 @@ def metadata_schema(parsed, endpoint):
         return strings(rows) and len(set(rows)) == len(rows)
     if endpoint == "index_stats":
         return all(uint(parsed.get(k)) for k in ("streams", "chunks", "bytes", "entries"))
-    if endpoint in ("detected_fields", "detected_labels"):
+    if endpoint in DETECTED_LISTS:
         if endpoint == "detected_fields" and not parsed:
             return True  # semantics/detected-fields-empty-answer: Loki omits empty fields and limit.
-        rows = parsed.get("fields" if endpoint == "detected_fields" else "detectedLabels")
+        rows = parsed.get(DETECTED_LISTS[endpoint][0])
+        # The proxy also exposes the named list as data. Do not mask a stale or malformed alias.
+        # Compare JSON types too: Python considers True equal to 1.
+        if "data" in parsed and json.dumps(parsed["data"], sort_keys=True) != json.dumps(rows, sort_keys=True):
+            return False
         return isinstance(rows, list) and all(isinstance(v, dict) and isinstance(v.get("label"), str)
             and uint(v.get("cardinality")) and (endpoint != "detected_fields" or isinstance(v.get("type"), str)
             and (v.get("parsers") is None or strings(v["parsers"])) and strings(v.get("jsonPath", []))) for v in rows) and len({v["label"] for v in rows}) == len(rows)
