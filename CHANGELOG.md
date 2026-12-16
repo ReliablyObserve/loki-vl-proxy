@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- When the line count for a `/patterns` range times out, the proxy returns the timeout
+  without starting grouped reads or sampling. The same replica backs off that count
+  for ten seconds for the same tenant, selector and window (#2288).
+
 - A metric query over `| unwrap` after a json or logfmt parser that names its keys, such as
   `max_over_time({app="api-gateway"} | logfmt duration_ms | unwrap duration_ms [5m])` or
   `sum by (app) (avg_over_time({app="api-gateway"} | json duration_ms | unwrap duration_ms [5m]))`, now answers Loki's
