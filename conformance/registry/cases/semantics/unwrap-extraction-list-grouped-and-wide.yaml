@@ -69,8 +69,8 @@ compare:
 gap:
   status: fixed
   fixed_by: "#2305"
-  visual: none
-  visual_reason: 'An API status, error body and series difference on generator data, proven by the recorded engine differential; the Explore page of the alias range read is covered by explore-unwrap-extraction-list-alias-range.'
+  visual: graph
+  visual_reason: 'explore-listed-logfmt-alias-grouped draws the grouped alias; main draws no series where Loki and the PR draw one. The error rows are proven by the recorded engine differential.'
   impact: explore-visible
   effort: M
   area: 'internal/proxy/template_pipeline.go listedLogfmtUnwrapPlan, internal/proxy/listed_logfmt_unwrap_wide.go'

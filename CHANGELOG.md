@@ -26,9 +26,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   lines that hold only `duration_ms` answers no series, as Loki does), the first pairs that complete the labels the
   query needs win, and `... by (msg)` keeps `{msg=""}` where the list wrote msg empty; a range grouping by another
   listed label is read the same way. The sum, avg, min, max or count right around such a range function is folded
-  as the answer is built instead of encoding every series and reading them back (a grouped alias over one hour of
-  24,000 lines: 156 MiB and 1.19 M allocations to 21 MiB and 184 k). Answers cached before the fix for these queries
-  are not served.
+  as the answer is built instead of encoding every series and reading them back. These shapes now read every
+  matching row, as Loki does, where main answered from VictoriaLogs' stats with the wrong answer, so a cold read costs
+  more than on main. Answers cached before the fix for these queries are not served.
 
 ## [2.479.0] - 2026-12-16
 
