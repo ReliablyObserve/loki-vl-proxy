@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The route rule also decides the bucket merge for an operand of a binary operation: the handlers evaluate each operand as a query of its own, so a `max_over_time({...} | logfmt | unwrap v [5m]) * 2` operand sends the merge's requests on the Loki-compatible profile. Answers and requests do not change.
+  - The route parity test runs those binary operations on the Loki-compatible profile (10 more runs, 6 predicted call for call, 0 mismatches); its 31,100 earlier runs are unchanged.
+  - The Loki differential of metric queries routes 1 more query through the plan (1,158, from 1,157), and the added run answers as Loki does.
+  - Still delegated: operands of one selector (the handlers send a request they share once), operands of different windows on one selector (they share a level probe), a step longer than the range, a long window read in parts, an instant window of 3h or more, and a binary operation around a ranking, a `label_replace` or an aggregation of the merge's function.
+
 ## [2.477.0] - 2026-12-16
 
 ### Changed
@@ -17,10 +24,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Still delegated: a request whose step is longer than the range, a long window the merge reads in time parts side by side, an instant window of 3h or more, a label filter after the unwrap other than `__error__=""` or on another label, `stdvar_over_time`, `sum_over_time`, and the operand of a ranking or `label_replace`. The extra reads the handlers make when a series holds keys Loki names alike are data-dependent and not in the model (the parity runs' stub answers hold no such keys).
 - The route rule also decides the root bucket merge when `__error__=""` follows the unwrap (`min_over_time({app="a"} | json | unwrap n | __error__="" [5m])`): the filter drops the samples the conversion rejects, and the handlers send the same requests as without it. Answers and requests do not change.
   - Any other filter after the unwrap stays delegated; the counts of both entries are the ones above.
-- The route rule also decides the bucket merge for an operand of a binary operation: the handlers evaluate each operand as a query of its own, so a `max_over_time({...} | logfmt | unwrap v [5m]) * 2` operand sends the merge's requests on the Loki-compatible profile. Answers and requests do not change.
-  - The route parity test runs those binary operations on the Loki-compatible profile (10 more runs, 6 predicted call for call, 0 mismatches); its 31,100 earlier runs are unchanged.
-  - The Loki differential of metric queries routes 1 more query through the plan (1,158, from 1,157), and the added run answers as Loki does.
-  - Still delegated: operands of one selector (the handlers send a request they share once), operands of different windows on one selector (they share a level probe), a step longer than the range, a long window read in parts, an instant window of 3h or more, and a binary operation around a ranking, a `label_replace` or an aggregation of the merge's function.
 - The documentation of `-query-plan-lowering=false`, the rollback to the string translator, says that its answers differ
   from Loki's on the series of a range function over an unwrapped label after a line filter, an error filter, a keep or
   a parser, and on `rate_counter` and `quantile` over such a read. The string translator is frozen and those
