@@ -40,7 +40,7 @@ compare:
     200 with Loki's series and values.
 gap:
   status: fixed
-  fixed_by: '#2294'
+  fixed_by: '#2300'
   visual: none
   visual_reason: 'A 500 on main becomes a graph only above the buffered-size limit, which the visual stack''s data does not reach; the values are held to Loki by recorded API requests (TestPlanMatchesLokiOnMetricQueries, TestExtractionListIdentityMatchLoki) and by the A/B stack rows of the pull request.'
   impact: explore-visible
