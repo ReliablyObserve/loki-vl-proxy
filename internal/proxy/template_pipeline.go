@@ -1378,8 +1378,8 @@ func listedLogfmtUnwrapPlan(query string) *templatePipelinePlan {
 		return nil
 	}
 	field := ps.Fields[0]
-	if field.Name == uw.Label && field.Expression == field.Name {
-		return nil // Plain keys retain the stats path.
+	if field.Name == uw.Label && field.Expression == field.Name && listedStatsFuncs[ra.Op] {
+		return nil // Plain keys retain the stats path (tryUnwrapViaStatsFastPath).
 	}
 	plan := &templatePipelinePlan{expr: expr, rangeOp: ra.Op, window: ra.RangeDuration, rangeText: ra.Range, rawPrefix: true}
 	if templateUnwrapPlan(plan, ra, inner, i+1) == nil {
@@ -1407,6 +1407,14 @@ func listedLogfmtUnwrapPlan(query string) *templatePipelinePlan {
 		plan.storedLabel = uw.Label
 	}
 	return plan
+}
+
+// listedStatsFuncs are the range functions the stats fast path answers for a plain listed key (`| logfmt k | unwrap
+// k`): their buckets compose to the window. Any other function over a plain listed key reads the rows here, streamed:
+// the bucket merge reads bare parsers only, and the raw read that answered them before buffers one response under
+// -backend-max-buffered-response-bytes and refused a long window that Loki answers.
+var listedStatsFuncs = map[logqlpkg.RangeOp]bool{
+	logqlpkg.RangeSumOverTime: true, logqlpkg.RangeMaxOverTime: true, logqlpkg.RangeMinOverTime: true,
 }
 
 // listedStoredLabelName is an unwrapped label whose stored field VictoriaLogs

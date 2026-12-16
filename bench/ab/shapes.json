@@ -2373,7 +2373,7 @@
    ]
   },
   "listed-logfmt-unwrap-range": {
-   "description": "A root range function after a single logfmt alias (W10r) or after a list that leaves the unwrapped label out (W11r), on query_range (semantics/unwrap-extraction-list-route-open): the bounded row evaluator keeps its settled steps, reads the alias from the line's pairs and reads an omitted label only from the logs that store it. W10 and W11 are the instant forms in unwrap-sum-without. Run with the control set.",
+   "description": "A root range function after a single logfmt alias (W10r), after a list that leaves the unwrapped label out (W11r) or over a plain listed key (W12r, which answered 500 over 6h and 24h), on query_range (semantics/unwrap-extraction-list-route-open): the bounded row evaluator keeps its settled steps, reads the alias from the line's pairs and reads an omitted label only from the logs that store it. W10 and W11 are the instant forms in unwrap-sum-without. Run with the control set.",
    "ranges": [
     "1h",
     "6h",
@@ -2395,6 +2395,16 @@
      "query": "max_over_time({app=\"payment-service\"} | logfmt msg | unwrap amount [5m])",
      "covers": [
       "semantics/unwrap-extraction-list-alias-and-unnamed-label",
+      "semantics/unwrap-extraction-list-route-open",
+      "loki_api_v1_query_range",
+      "quality/query-range-settled-steps"
+     ]
+    },
+    {
+     "name": "W12r plain logfmt key, range",
+     "query": "avg_over_time({app=\"payment-service\"} | logfmt amount | unwrap amount [5m])",
+     "covers": [
+      "semantics/unwrap-listed-plain-key-long-window",
       "semantics/unwrap-extraction-list-route-open",
       "loki_api_v1_query_range",
       "quality/query-range-settled-steps"
