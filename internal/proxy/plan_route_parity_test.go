@@ -584,10 +584,12 @@ func runRouteParityCounting(t *testing.T, rows []routeRow, predict routePredicti
 
 // routeRowProfiles are the request profiles a row runs under: every profile, and every profile again on the
 // Loki-compatible profile (routeProfile.loki) for a range function at the root its handlers answer from the bucket
-// merge there (lower.RootDynamicUnwrapIdentity), which only that profile serves. Those runs are counted apart, under
-// "<profile>/<construct> (loki profile)".
+// merge there (lower.RootDynamicUnwrapIdentity), or a binary operation with such an operand (the handlers evaluate
+// each operand as a query of its own: lower.RootIdentityOperand), which only that profile serves. A ranking or a
+// label_replace over one reads the translator's stats, not the merge: it runs once. Those runs are counted apart,
+// under "<profile>/<construct> (loki profile)".
 func routeRowProfiles(row routeRow, profiles []routeProfile) []routeProfile {
-	if !lower.RootDynamicUnwrapIdentity(row.plan) {
+	if !lower.RootDynamicUnwrapIdentity(row.plan) && !lower.RootIdentityOperand(row.plan) {
 		return profiles
 	}
 	out := slices.Clone(profiles)
@@ -694,12 +696,17 @@ var routeProbeQueries = []string{
 
 // routeRootMergeProbeQueries are range functions at the root the bucket merge answers on the Loki-compatible
 // profile, one of a short range (a request whose step is longer than the range goes to the raw evaluator), one with
-// an offset and one that keeps only the samples the conversion accepts (`__error__=""` after the unwrap).
+// an offset, one that keeps only the samples the conversion accepts (`__error__=""` after the unwrap), and binary
+// operations whose operands it answers: a number, two operands of their own selectors (read side by side) and one
+// beside a stats read.
 var routeRootMergeProbeQueries = []string{
 	`avg_over_time({app="uw"} | logfmt | unwrap amount [30s])`,
 	`min_over_time({app="uw"} | logfmt | unwrap amount [5m] offset 2m)`,
 	`first_over_time({app="api-gateway",env="production"} | json | unwrap duration_ms [5m])`,
 	`min_over_time({app="uw"} | json | unwrap amount | __error__="" [5m])`,
+	`max_over_time({app="uw"} | json | unwrap amount [5m]) * 2`,
+	`avg_over_time({app="uw"} | logfmt | unwrap amount [5m]) / min_over_time({app="uo"} | json | unwrap amount [5m])`,
+	`last_over_time({app="uw"} | json | unwrap amount [5m]) / sum(rate({app="uo"}[5m]))`,
 }
 
 // routeRequestOf is the route request runRoute sends for a range of rangeDur under a request profile, and the step it
