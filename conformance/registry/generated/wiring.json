@@ -3649,6 +3649,7 @@
       "internal/proxy/bare_root_bucket_merge_test.go",
       "internal/proxy/bare_root_level_extracted_test.go",
       "internal/proxy/memory_body_test.go",
+      "internal/proxy/plan_route_metric_test.go",
       "internal/proxy/root_admission_test.go",
       "internal/proxy/root_ahead_test.go",
       "internal/proxy/root_memory_test.go",
@@ -6739,7 +6740,8 @@
       "architecture-syntax-package-layering",
       "semantics/regexp-dot-matches-newline-on-fast-paths",
       "semantics/regexp-explicit-dotall-flag-dropped-on-slow-path",
-      "semantics/regexp-line-filter-exact-below-vl-1-56"
+      "semantics/regexp-line-filter-exact-below-vl-1-56",
+      "semantics/unwrap-bare-root-series-bucket-merge"
     ],
     "internal/proxy/plan_route_parity_test.go": [
       "architecture-syntax-package-layering"
