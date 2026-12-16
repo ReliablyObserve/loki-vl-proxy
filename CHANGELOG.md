@@ -31,6 +31,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   of the first row returned by VictoriaLogs. The internal window phase
   no longer appears in the error labels.
 
+## [2.475.2] - 2026-12-16
+
+### Changed
+
+- The documentation of `-query-plan-lowering=false`, the rollback to the string translator, says that its answers differ
+  from Loki's on the series of a range function over an unwrapped label after a line filter, an error filter, a keep or
+  a parser, and on `rate_counter` and `quantile` over such a read. The string translator is frozen and those
+  differences are removed with it. The flag help, the configuration reference, the Helm values comment and the
+  registry cases say so; no behaviour changes.
+
 ## [2.475.1] - 2026-12-15
 
 ### Changed
