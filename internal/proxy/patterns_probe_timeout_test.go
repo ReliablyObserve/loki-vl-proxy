@@ -14,7 +14,7 @@ import (
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/lokierr"
 )
 
-// conformance: drilldown/patterns-full-range-counts, loki_api_v1_patterns
+// conformance: performance/patterns-probe-timeout, drilldown/patterns-full-range-counts, loki_api_v1_patterns
 func TestPatternProbeTimeout(t *testing.T) {
 	var calls atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -49,7 +49,7 @@ func TestPatternProbeTimeout(t *testing.T) {
 	}
 }
 
-// conformance: drilldown/patterns-full-range-counts, loki_api_v1_patterns
+// conformance: performance/patterns-probe-timeout, drilldown/patterns-full-range-counts, loki_api_v1_patterns
 func TestPatternProbeTimeoutRetention(t *testing.T) {
 	p, fb := retryTestProxy(t, Config{})
 	p.patternState = newPatternStateStoreFor(1<<30, DefaultPatternsStateStreamIdle, 200)
@@ -86,7 +86,7 @@ func TestPatternProbeTimeoutRetention(t *testing.T) {
 	}
 }
 
-// conformance: drilldown/patterns-full-range-counts, loki_api_v1_patterns
+// conformance: performance/patterns-probe-timeout, drilldown/patterns-full-range-counts, loki_api_v1_patterns
 func TestPatternProbeTimeoutHold(t *testing.T) {
 	var h patternProbeHolds
 	a, b := patternProbeKey{1, 2}, patternProbeKey{1, 3}
@@ -106,7 +106,7 @@ func TestPatternProbeTimeoutHold(t *testing.T) {
 	}
 }
 
-// conformance: performance/patterns-owner-wait, peer-cache-patterns, drilldown/patterns-full-range-counts, loki_api_v1_patterns
+// conformance: performance/patterns-probe-timeout, performance/patterns-owner-wait, peer-cache-patterns, drilldown/patterns-full-range-counts, loki_api_v1_patterns
 func TestPatternProbeTimeoutOwner(t *testing.T) {
 	vl := &fakeStateVL{countStatus: http.StatusGatewayTimeout}
 	now := stateNow
@@ -134,4 +134,31 @@ func TestPatternProbeTimeoutOwner(t *testing.T) {
 			t.Fatalf("peer %d repeated the read", peer)
 		}
 	}
+}
+
+// conformance: performance/patterns-probe-timeout, drilldown/patterns-full-range-counts, semantics/error-layer-silent-success, loki_api_v1_patterns
+func TestPatternProbeTimeoutTransport(t *testing.T) {
+	p, fb := retryTestProxy(t, Config{PatternsExactMaxLines: 100, PatternsCounts: true})
+	fb.step = func(n int, r *http.Request) (*http.Response, error) {
+		if n == 1 {
+			return nil, context.DeadlineExceeded
+		}
+		return statusAnswer(r, http.StatusOK, `{"c":"0"}`), nil
+	}
+	run := func(selector string, status, calls int) {
+		t.Helper()
+		params := url.Values{"query": {selector}, "start": {"1793988900"}, "end": {"1793990100"}}
+		req := httptest.NewRequest(http.MethodGet, "/loki/api/v1/patterns?"+params.Encode(), nil)
+		w := httptest.NewRecorder()
+		p.handlePatterns(w, req)
+		if w.Code != status || fb.count() != calls {
+			t.Fatalf("selector %s returned %d after %d calls, want %d after %d", selector, w.Code, fb.count(), status, calls)
+		}
+		if status == http.StatusGatewayTimeout && w.Body.String() != lokierr.Deadline(nil).Error() {
+			t.Fatalf("unexpected timeout body %q", w.Body.String())
+		}
+	}
+	run(`{level="info"}`, http.StatusGatewayTimeout, 1)
+	run(`{level="info"}`, http.StatusGatewayTimeout, 1)
+	run(`{level="error"}`, http.StatusOK, 2)
 }

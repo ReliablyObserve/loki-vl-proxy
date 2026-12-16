@@ -478,7 +478,7 @@
         "callers": [
           "patterns_exact.go#patternsFromLines"
         ],
-        "case": "drilldown/patterns-full-range-counts",
+        "case": "performance/patterns-probe-timeout",
         "test": "TestPatternProbeTimeout"
       },
       {
