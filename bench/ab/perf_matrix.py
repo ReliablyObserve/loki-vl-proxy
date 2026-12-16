@@ -1290,7 +1290,7 @@ def main():
                     if capture:
                         row["step_headers"] = diagnostics
                         row["covers"] = shape.get("covers", [])
-                    if args.step_matrix and status >= 400 and body:
+                    if args.step_matrix and status >= 400:
                         # signature() truncates errors. Retain the full body digest without publishing its contents.
                         row["error_sha256"] = hashlib.sha256(body).hexdigest()
                     if recorded:

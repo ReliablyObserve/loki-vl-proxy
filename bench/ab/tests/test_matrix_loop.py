@@ -506,9 +506,12 @@ class StepMatrixTest(unittest.TestCase):
             seen[target] = run + 1
             headers = {}
             if target == "main":
-                headers = {"X-Loki-VL-Backend-Calls": str(1 - run), "X-Loki-VL-Query-Plan-Lowering": "on",
+                headers = {"X-Loki-VL-Backend-Calls": str(int(run == 0)), "X-Loki-VL-Query-Plan-Lowering": "on",
                            "X-Loki-VL-Route": "ordered-json-raw", "X-Loki-VL-Cache-Result": "miss",
                            "X-Loki-VL-Query-Steps": "cache=partial" if run else "cache=miss"}
+            if run == 2:
+                message = b"unexpected" if target == "main" else b""
+                raise urllib.error.HTTPError(req.full_url, 400, "", headers, io.BytesIO(message))
             if run:
                 # The signatures are identical after clipping. Only one proxy sent the full matching error.
                 message = b"invalid " + b"x" * 100 + (b"!" if target == "main" else b"?")
@@ -521,7 +524,7 @@ class StepMatrixTest(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as d:
             raw_file = os.path.join(d, "raw.json")
-            argv = ["perf_matrix.py", "--set", "test", "--step-matrix", "--runs", "2", "--out", raw_file]
+            argv = ["perf_matrix.py", "--set", "test", "--step-matrix", "--runs", "3", "--out", raw_file]
             for name, url in URLS.items():
                 argv += ["--target", f"{name}={url}"]
             with mock.patch.object(sys, "argv", argv), mock.patch.object(perf_matrix, "load_shapes", return_value=spec), \
@@ -531,13 +534,15 @@ class StepMatrixTest(unittest.TestCase):
                 perf_matrix.main()
             with open(raw_file) as f:
                 raw = json.load(f)
-            self.assertEqual(seen, {"main": 2, "release": 2, "loki": 2})
+            self.assertEqual(seen, {"main": 3, "release": 3, "loki": 3})
             summary = summarize(raw)
             self.assertEqual(report.refresh_timings(raw)[("sample", "1h")]["steps"], summary["rows"][0]["step_matrix"]["matrix"])
             pr_smoke.write_summaries([summary], d)
             with open(os.path.join(d, "step-matrix.json")) as f:
                 rows = {(r["target"], r["run"]): r for r in json.load(f)}
-            self.assertEqual(len(rows), 4)
+            self.assertEqual(len(rows), 6)
+            self.assertIs(rows["main", 2]["error_body_match"], False)
+            self.assertIs(rows["release", 2]["error_body_match"], True)
             self.assertEqual(rows["main", 0]["covers"], ["quality/query-range-settled-steps"])
             self.assertTrue(rows["main", 0]["signature_match"])
             later = rows["main", 1]
@@ -549,7 +554,7 @@ class StepMatrixTest(unittest.TestCase):
             self.assertTrue(rows["release", 1]["error_body_match"])
             for key in ("planner", "route", "eligible", "vl_calls", "lookup"):
                 self.assertIsNone(rows["release", 1][key])
-            self.assertIn("| main | on | 0 | 1 | 1 |", pr_smoke.step_summary([summary]))
+            self.assertIn("| main | on | 0 | 2 | 1 |", pr_smoke.step_summary([summary]))
             self.assertIn("| release | unknown |", pr_smoke.step_summary([summary]))
 
     def test_bypass_fallback_and_missing_reference_are_distinct(self):

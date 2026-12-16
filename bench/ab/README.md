@@ -79,7 +79,9 @@ The PR smoke probes support for `-debug-vl-calls-header` on each build and runs
 data requests. Each shard and the merged artifact contain `step-matrix.json`.
 Filter by set, shape, range, registry IDs (`covers`), profile, target, phase
 (matrix, refresh or confirm), run and end time. The first run of each pass
-is run 0. First-pass and confirmation rows stay separate.
+is run 0. First-pass and confirmation rows stay separate. Confirmation includes
+every remeasured range of a selected shape, even when the timing verdict
+for that range still uses the first pass.
 
 - `planner` is the observed query plan lowering setting. `route` names the
   observed step evaluator. A build with lowering on can still delegate.
@@ -92,7 +94,8 @@ is run 0. First-pass and confirmation rows stay separate.
   can exclude later streaming calls. `response_cache` reports the separate
   whole-answer cache. Absent observations are null, including on older builds.
 - `status`, `loki_status`, `code_match` and `error_body_match` compare
-  matching windows, using a digest of the entire error body. The latter is
+  matching windows, using a digest of the entire error body, including a
+  zero-byte HTTP error. The latter is
   independent of documented error variations. `signature_match` compares
   the timing run's compact signatures. Only `oracle_parity` carries a
   completed original-window differential verdict. `reference_skip` records

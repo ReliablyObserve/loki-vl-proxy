@@ -890,6 +890,24 @@ class ArgsTest(unittest.TestCase):
 
 
 class ConfirmTest(unittest.TestCase):
+    def test_confirm_reports_every_measured_range_without_replacing_stable_timings(self):
+        old = {"set": "control", "rows": [
+            {"shape": "s", "range": "1h", "verdict": "slower"},
+            {"shape": "s", "range": "6h", "verdict": "same", "p50": {"pr": 0.1},
+             "step_matrix": {"matrix": [{"lookup": "miss"}]}}]}
+        observation = {"lookup": "error", "code_match": False, "error_body_match": False}
+        again = {"rows": [
+            {"shape": "s", "range": "1h", "verdict": "same"},
+            {"shape": "s", "range": "6h", "verdict": "slower", "p50": {"pr": 0.3},
+             "step_matrix": {"matrix": [observation]}}]}
+        with mock.patch.object(pr_smoke, "run_matrix", return_value=again), mock.patch.object(pr_smoke.stack, "log"):
+            result = pr_smoke.confirm(old, args(), {"confirm_end": END}, None, "/out", [])
+        stable = result["rows"][1]
+        self.assertEqual(stable["verdict"], "same")
+        self.assertEqual(stable["p50"], {"pr": 0.1})
+        self.assertNotIn("confirmed", stable)
+        self.assertEqual(stable["step_matrix"], {"matrix": [{"lookup": "miss"}], "confirm": [observation]})
+
     def test_confirm_preserves_distinct_original_window_proofs(self):
         old = {"set": "control", "valid": True, "rows": [{"shape": "s", "range": "1h", "verdict": "slower",
                "parity_vs_reference": "n/a", "original_window_correctness": {"matrix": {"proof": "first"}}}]}

@@ -238,11 +238,18 @@ def confirm(summary, args, plan, st, out, targets, baseline=None, bounds=None, o
                        unlike=summary.get("not_like_for_like") or ())
     redo = {(row["shape"], row["range"]): row for row in again["rows"]}
     for i, row in enumerate(summary["rows"]):
-        if (row["shape"], row["range"]) in redo and (row["verdict"] in moved or row["shape"] in over):
-            new = dict(redo[(row["shape"], row["range"])], confirmed=True,
+        repeat = redo.get((row["shape"], row["range"]))
+        if repeat is None:
+            continue
+        # The confirm pass measures all ranges of a selected shape. Keep every
+        # observation even when the first timing remains the verdict.
+        if "step_matrix" in repeat:
+            row.setdefault("step_matrix", {})["confirm"] = repeat["step_matrix"].get("matrix", [])
+        if row["verdict"] in moved or row["shape"] in over:
+            new = dict(repeat, confirmed=True,
                        **{k: row[k] for k in KEEP_ON_CONFIRM if k in row})
-            if row.get("step_matrix"):
-                new["step_matrix"] = {**row["step_matrix"], "confirm": new.get("step_matrix", {}).get("matrix", [])}
+            if "step_matrix" in row:
+                new["step_matrix"] = row["step_matrix"]
             if row.get("runtime_samples"):
                 new["runtime_samples"] = {**row["runtime_samples"], "confirm": new.get("runtime_samples", {}).get("matrix", {})}
             if row.get("original_window_correctness"):
