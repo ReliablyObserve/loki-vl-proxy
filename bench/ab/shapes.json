@@ -2368,7 +2368,17 @@
       "semantics/unwrap-extraction-list-alias-and-unnamed-label",
       "loki_api_v1_query"
      ]
-    },
+    }
+   ]
+  },
+  "listed-logfmt-unwrap-range": {
+   "description": "A root range function after a single logfmt alias (W10r) or after a list that leaves the unwrapped label out (W11r), on query_range (semantics/unwrap-extraction-list-route-open): the bounded row evaluator keeps its settled steps, reads the alias from the line's pairs and reads an omitted label only from the logs that store it. W10 and W11 are the instant forms in unwrap-sum-without. Run with the control set.",
+   "ranges": [
+    "1h",
+    "6h",
+    "24h"
+   ],
+   "shapes": [
     {
      "name": "W10r logfmt alias, range",
      "query": "avg_over_time({app=\"payment-service\"} | logfmt a=\"amount\" | unwrap a [5m])",
