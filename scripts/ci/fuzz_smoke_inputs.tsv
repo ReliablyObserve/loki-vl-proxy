@@ -95,6 +95,7 @@ sites	internal/queryplan/lower/rate_bench_test.go	1
 sites	internal/queryplan/lower/route_bench_test.go	2
 sites	internal/queryplan/lower/route_query_test.go	1
 sites	internal/queryplan/lower/route_rank_test.go	1
+sites	internal/queryplan/lower/route_root_merge_test.go	1
 sites	internal/queryplan/lower/route_test.go	1
 sites	internal/queryplan/lower/unwrap_bench_test.go	1
 sites	internal/queryplan/lower/vector_agg_bench_test.go	1
