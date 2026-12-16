@@ -3198,6 +3198,7 @@
     "internal/proxy/plan_route_metric_test.go | semantics/regexp-dot-matches-newline-on-fast-paths",
     "internal/proxy/plan_route_metric_test.go | semantics/regexp-explicit-dotall-flag-dropped-on-slow-path",
     "internal/proxy/plan_route_metric_test.go | semantics/regexp-line-filter-exact-below-vl-1-56",
+    "internal/proxy/plan_route_metric_test.go | semantics/unwrap-bare-root-series-bucket-merge",
     "internal/proxy/plan_route_parity_test.go | architecture-syntax-package-layering",
     "internal/proxy/plan_served_test.go | architecture-syntax-package-layering",
     "internal/proxy/plan_served_test.go | semantics/keep-before-unwrap-series-identity",
