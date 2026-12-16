@@ -25,6 +25,8 @@ class StackFixtureTest(unittest.TestCase):
         self.assertEqual(rows[2]["zone"]["code"], "east")
         self.assertEqual(rows[2]["zone.code"], "west")
         self.assertEqual([row["duration_ms"] for row in rows], [11, 17, 3, 23])
+        # Outside the Drilldown landing page's 15m window, where this tiny service would take a tied slot.
+        self.assertTrue(all(int(ts) < (7200 - 900) * 1_000_000_000 for ts, _ in stream["values"]))
 
     def test_regexp_fixture_mirrors_matrix_inputs_without_message_parsing(self):
         sent = []
