@@ -406,6 +406,14 @@
         ],
         "case": "semantics/translator-writes-unpack-as-unpack-json",
         "test": "TestUnpackSplitKeepsSettledSteps"
+      },
+      {
+        "family": "listed logfmt unwrap",
+        "callers": [
+          "template_pipeline.go#serveTemplatePlan"
+        ],
+        "case": "semantics/unwrap-extraction-list-route-open",
+        "test": "TestListedLogfmtStepsMatchTheWholeWindow"
       }
     ],
     "reviews": [
@@ -443,7 +451,7 @@
       {
         "family": "single logfmt alias or omitted unwrap label",
         "status": "excluded",
-        "reason": "The bounded row evaluator runs the parser and conversion together, so no second error replay is needed.",
+        "reason": "The bounded row evaluator runs the parser and conversion together (the alias a list writes and unwraps is read from the line's pairs, an omitted label only from the entries that store it), so no second error replay is needed.",
         "case": "semantics/unwrap-extraction-list-alias-and-unnamed-label"
       },
       {

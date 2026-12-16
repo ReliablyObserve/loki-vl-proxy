@@ -31,7 +31,7 @@ func TestVLCallsHeaderOffByDefault(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status %d: %s", rec.Code, rec.Body)
 	}
-	for _, name := range []string{vlBackendCallsHeader, vlCacheResultHeader} {
+	for _, name := range []string{vlBackendCallsHeader, vlCacheResultHeader, vlStepsHeader, vlRouteHeader, vlPlanHeader} {
 		if got := rec.Header().Values(name); len(got) != 0 {
 			t.Fatalf("%s sent with the flag off: %q", name, got)
 		}
@@ -152,5 +152,51 @@ func TestStatusCaptureAddsHeadersBeforeSending(t *testing.T) {
 				t.Fatalf("hook ran %d times, header %q", runs, rec.Header().Get(vlBackendCallsHeader))
 			}
 		})
+	}
+}
+
+// conformance: quality/query-range-settled-steps
+func TestVLCallsHeaderSettledSteps(t *testing.T) {
+	start := time.Unix(1700000400, 0).UTC()
+	srv, _ := newExtentShim(t, (&vlemu.Emulator{T: t, Rows: queryStepsRows(start, 3*time.Hour, nil), Field: "amount", Version: "v1.50.0"}).Handler())
+	p := newExtentTestProxy(t, srv.URL, true, 256<<20)
+	p.debugVLCallsHeader = true
+	for _, tc := range []struct {
+		from, to int
+		decision string
+	}{{15, 75, "cache=miss"}, {16, 76, "cache=partial"}, {17, 74, "cache=hit"}} {
+		at := func(n int) string { return strconv.FormatInt(start.Add(time.Duration(n)*time.Minute).UnixNano(), 10) }
+		params := url.Values{"query": {queryStepsQueries[5]}, "start": {at(tc.from)}, "end": {at(tc.to)}, "step": {"10"}}
+		rec := doCompatProxyRequest(p, "/loki/api/v1/query_range?"+params.Encode(), nil)
+		p.statsExtentStores.wait()
+		h := rec.Result().Header
+		if rec.Code != 200 || h.Get(vlPlanHeader) != "on" || h.Get(vlStepsHeader) != tc.decision || h.Get(vlRouteHeader) == "" {
+			t.Fatalf("%s: %d %v", tc.decision, rec.Code, h)
+		}
+	}
+}
+
+func TestVLCallsHeaderStepIsolation(t *testing.T) {
+	d := &stepDebug{}
+	p := &Proxy{debugVLCallsHeader: true}
+	ctx := context.WithValue(t.Context(), stepDebugKey{}, d)
+	p.debugSteps(ctx, "eligibility=shape", "", nil)
+	p.debugSteps(ctx, "cache=hit", "raw", nil)
+	h := http.Header{}
+	h.Set(vlRouteHeader, "previous")
+	d.headers(h, false)
+	if h.Get(vlStepsHeader) != "eligibility=shape" || h.Get(vlRouteHeader) != "" || h.Get(vlPlanHeader) != "off" {
+		t.Fatal(h)
+	}
+}
+
+func TestVLCallsHeaderRejectsForeignRoute(t *testing.T) {
+	for _, route := range []string{"tenant", "buckets-secret", "raw\r\nInjected: yes", "counter-one-sample-12345"} {
+		h := http.Header{}
+		d := stepDebug{route: route, events: "cache=hit"}
+		d.headers(h, true)
+		if h.Get(vlRouteHeader) != "" {
+			t.Fatal(h)
+		}
 	}
 }
