@@ -1286,7 +1286,10 @@ type rootCountingGate struct {
 // rootCountingGateOf reads the counting gate of base for the request's check.
 func rootCountingGateOf(ctx context.Context, base string) rootCountingGate {
 	check := unwrapCheckFrom(ctx)
-	if check == nil || check.writer == nil {
+	// The speculative lookup is shared by the request. With multiple probes
+	// its first operand cannot supply the selectors of the other operands.
+	// Keep the regular series count and confirm each stats hit on its own base.
+	if check == nil || check.writer == nil || len(check.probes) != 1 {
 		return rootCountingGate{}
 	}
 	_, hitBase, field, conv, ok := unwrapCountingQuery(base+" "+rootSeriesCount.String(), check.accepts)

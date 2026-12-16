@@ -265,8 +265,9 @@ func predictMetricRoute(q string, p *queryplan.Plan, rp routeProfile, data bool,
 	}
 	out := routeRecord{Status: 200, queryShape: true}
 	steps := []string{"operation prefer_working_parser bypass", "operation translate_query translated"}
-	if route.Binary {
-		// The operation is translated once for the whole query and read again for each operand.
+	if route.Binary && !routeAllRootMerge(route) {
+		// The operation is translated once for the whole query and read again for each operand the translator's text
+		// answers; an operand the bucket merge answers is read from its plan (lower.MetricRoute.RootMerge).
 		steps = append(steps, "operation translate_query cache_hit")
 	}
 	if !rp.instant {
@@ -277,7 +278,7 @@ func predictMetricRoute(q string, p *queryplan.Plan, rp routeProfile, data bool,
 			mutate(&operand)
 		}
 		op := texts[i]
-		calls, opSteps, err := routeOperandRun(op.text, op.plan, operand, rp, data, req)
+		calls, opSteps, err := routeOperandRun(op.text, op.plan, operand, rp, data, req, q)
 		if err != nil {
 			return routeRecord{}, err
 		}
@@ -291,10 +292,20 @@ func predictMetricRoute(q string, p *queryplan.Plan, rp routeProfile, data bool,
 		out.Started = instantBinaryReads(out.Calls)
 	}
 	out.Calls, out.Steps = uniqueSorted(out.Calls), uniqueSorted(steps)
-	if route.Binary && !rp.instant && len(out.Calls) < out.Started {
+	if route.Binary && (!rp.instant || !routeNoRootMerge(route)) && len(out.Calls) < out.Started {
 		return routeRecord{}, routeTextDelegation(p, "shared operand read")
 	}
 	return out, nil
+}
+
+// routeAllRootMerge reports a route whose every operand the handlers' bucket merge answers.
+func routeAllRootMerge(route lower.QueryRoute) bool {
+	return !slices.ContainsFunc(route.Operands(), func(r lower.MetricRoute) bool { return !r.RootMerge })
+}
+
+// routeNoRootMerge reports a route none of whose operands the handlers' bucket merge answers.
+func routeNoRootMerge(route lower.QueryRoute) bool {
+	return !slices.ContainsFunc(route.Operands(), func(r lower.MetricRoute) bool { return r.RootMerge })
 }
 
 // instantBinaryReads is the requests an instant binary evaluation sends of calls, its operands' requests in order: a
@@ -455,13 +466,13 @@ func routeOffsets(n queryplan.Node) int {
 
 // routeOperandRun is the VictoriaLogs requests and the route steps the handlers record for one aggregation (the
 // query, or one operand of a binary operation) on route, besides the steps every request records.
-func routeOperandRun(q string, p *queryplan.Plan, route lower.MetricRoute, rp routeProfile, data bool, req lower.RouteRequest) (calls, steps []string, err error) {
+func routeOperandRun(q string, p *queryplan.Plan, route lower.MetricRoute, rp routeProfile, data bool, req lower.RouteRequest, requestQuery string) (calls, steps []string, err error) {
 	// Translation normalizes the base before the handlers inspect it and build
 	// their window and without-fold requests; guarding only the final call misses
 	// the spelling those builders actually read.
 	route.Text = exactTranslation(route.Text, routeLoweringProfile().Caps.ExactRegexps)
 	if route.RootMerge {
-		calls, err := routeRootMergeRun(q, route, rp, data, req)
+		calls, err := routeRootMergeRun(requestQuery, route, rp, data, req)
 		return calls, nil, err
 	}
 	rangeDur := firstRange(p.Root)
@@ -584,11 +595,15 @@ func routeRootMergeRun(q string, route lower.MetricRoute, rp routeProfile, data 
 			return nil, err
 		}
 		check := unwrapCheck{probes: unwrapErrorProbes(expr)}
-		if _, raw, field, conv, ok := unwrapCountingQuery(base+" "+rootSeriesCount.String(), check.accepts); ok {
+		if _, raw, field, conv, ok := unwrapCountingQuery(base+" "+rootSeriesCount.String(), check.accepts); ok && len(check.probes) == 1 {
 			count = raw + unwrapCountedGate(raw, field, conv) + " " + head + " " + rootSeriesCountRejectedPipe.String()
 			lookup := unwrapLookupQuery(raw, field, conv) + " | limit 3"
+			firstEnd := startT
+			if _, binary := expr.(*logql.BinOpExpr); binary && req.Step > 0 {
+				firstEnd = firstEnd.Add(-time.Duration(firstEnd.UnixNano() % int64(req.Step)))
+			}
 			first := url.Values{"query": {routeQueryShape(routePredictedText(lookup))}, "timeout": {routeTimeout},
-				"start": {routeTime(fetchStart.Add(1))}, "end": {routeTime(startT.Add(1))}}
+				"start": {routeTime(firstEnd.Add(1 - route.Range))}, "end": {routeTime(firstEnd.Add(1))}}
 			calls = append(calls, "/select/logsql/query?"+first.Encode())
 		}
 		form := url.Values{"query": {routeQueryShape(routePredictedText(count))}, "timeout": {routeTimeout},
@@ -1053,6 +1068,106 @@ func TestMetricRouteWithoutEdges(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A binary operation hands each operand to the handlers as a query of its own, so an operand that is a range function
+// at the root over an unwrapped label after a bare json or logfmt takes the bucket merge on the Loki-compatible
+// profile, as it does alone; a ranking or a label_replace reads the translator's stats and never merges, so the route
+// rule keeps them (and the operations around them) delegated. Every request predicts what the handlers send, or is
+// delegated by the name the rule gives it, under both stub answers.
+//
+// conformance: architecture-syntax-package-layering, semantics/unwrap-bare-root-series-bucket-merge
+func TestMetricRouteBinaryRootMergeOperands(t *testing.T) {
+	t.Cleanup(querycorpus.PauseRecording())
+	const window, parts = "BinOp operand RangeAgg route root window", "BinOp operand RangeAgg route root parts"
+	// native on an instant request, a tumbling window and a sliding one; a step over the range is read by the raw
+	// evaluator and a 24h window in parts
+	merged := map[string]string{"step>range": window, "24h chunk": parts}
+	for _, c := range []struct {
+		q string
+		// delegated maps a request profile to the name of the delegation (empty: predicted call for call)
+		delegated map[string]string
+	}{
+		{q: `max_over_time({app="samples"} | logfmt | unwrap v [1m]) * 2`, delegated: merged},
+		{q: `2 * first_over_time({app="samples"} | json | unwrap v [5m])`, delegated: merged},
+		{q: `max_over_time({app="samples"} | logfmt | unwrap v [5m]) / vector(2)`, delegated: merged},
+		// an operand that keeps only the samples the conversion accepts is the merge's too
+		{q: `max_over_time({app="samples"} | logfmt | unwrap v | __error__="" [5m]) * 2`, delegated: merged},
+		// two operands of their own selectors, and with a vector matching
+		{q: `avg_over_time({app="samples"} | json | unwrap v [5m]) / avg_over_time({app="other"} | json | unwrap v [5m])`, delegated: merged},
+		{q: `max_over_time({app="samples"} | logfmt | unwrap v [5m]) / on(app) min_over_time({app="o"} | logfmt | unwrap v [5m])`, delegated: merged},
+		// one operand the merge reads and one the stats read
+		{q: `max_over_time({app="samples"} | logfmt | unwrap v [1m]) / sum(rate({app="other"}[1m]))`, delegated: merged},
+		{q: `sum(rate({app="other"}[1m])) / last_over_time({app="samples"} | json | unwrap v [1m])`, delegated: merged},
+		// the offset of both operands: a moved bound off the step's grid reads another window
+		{q: `max_over_time({app="samples"} | logfmt | unwrap v [5m] offset 1m) / min_over_time({app="o"} | logfmt | unwrap v [5m] offset 1m)`,
+			delegated: map[string]string{"step=range": "BinOp route offset step", "step>range": window, "24h chunk": parts}},
+		// operands of one selector share requests the handlers send once (an instant request) or answer from one
+		// another (a range request), and the windows of operands that differ share a level probe
+		{q: `max_over_time({app="samples"} | logfmt | unwrap v [1m]) - min_over_time({app="samples"} | logfmt | unwrap v [1m])`,
+			delegated: map[string]string{"instant": "BinOp route shared operand read", "step=range": "BinOp route shared operand read", "step<range": "BinOp route shared operand read", "step>range": window, "24h chunk": parts}},
+		{q: `avg_over_time({app="samples"} | json | unwrap v [5m]) / avg_over_time({app="samples"} | json | unwrap v [10m])`,
+			delegated: map[string]string{"step=range": "BinOp route shared level probe", "step<range": "BinOp route shared level probe", "step>range": window, "24h chunk": parts}},
+		// an instant window of 3h or more races a raw read
+		{q: `max_over_time({app="samples"} | logfmt | unwrap v [3h]) * 2`, delegated: map[string]string{"instant": "BinOp operand RangeAgg route root raw race", "step>range": window, "24h chunk": parts}},
+		// the functions and shapes the merge does not answer
+		{q: `max_over_time({app="samples"} | logfmt | unwrap v [5m]) / stdvar_over_time({app="o"} | logfmt | unwrap v [5m])`, delegated: routeDelegatedAs("BinOp operand RangeAgg route unwrap stdvar", merged)},
+		{q: `max_over_time({app="samples"} | logfmt | unwrap v [5m]) / quantile_over_time(0.5, {app="o"} | logfmt | unwrap v [5m])`, delegated: routeDelegatedAs("BinOp operand RangeAgg route unwrap quantile", merged)},
+		{q: `sum_over_time({app="samples"} | logfmt | unwrap v [5m]) * 2`, delegated: merged},
+		{q: `max_over_time({app="samples"} | logfmt | unwrap v | v > 3 [5m]) * 2`, delegated: routeDelegatedAs("BinOp operand RangeAgg route unwrap pipeline", nil)},
+		// a listed key (an alias) is the template pipeline's row evaluator on the handlers' side: the operand stays delegated
+		{q: `max_over_time({app="samples"} | logfmt a="v" | unwrap a [5m]) * 2`, delegated: routeDelegatedAs("BinOp operand RangeAgg route unwrap pipeline", nil)},
+		{q: `sum(max_over_time({app="samples"} | logfmt | unwrap v [5m])) * 2`, delegated: routeDelegatedAs("BinOp operand VectorAgg route unwrap pipeline", nil)},
+		// the operands the handlers read another way, around the merge's own operand
+		{q: `topk(2, max_over_time({app="samples"} | logfmt | unwrap v [5m])) * 2`, delegated: routeDelegatedAs("BinOp operand Rank", nil)},
+		{q: `label_replace(max_over_time({app="samples"} | logfmt | unwrap v [5m]), "r", "$1", "app", "(.*)") * 2`, delegated: routeDelegatedAs("BinOp operand LabelReplace", nil)},
+		{q: `sum without () (max_over_time({app="samples"} | logfmt | unwrap v [5m])) * 2`, delegated: routeDelegatedAs("BinOp operand VectorAgg without empty", nil)},
+		{q: `max_over_time({app="samples"} | logfmt | unwrap v [5m]) > bool 3`, delegated: routeDelegatedAs("BinOp bool", nil)},
+		{q: `max_over_time({app="samples"} | logfmt | unwrap v [5m]) and min_over_time({app="o"} | logfmt | unwrap v [5m])`, delegated: routeDelegatedAs("BinOp set operator", nil)},
+		// a ranking or a label_replace over the merge's function reads the translator's stats: delegated, whatever the profile
+		{q: `topk(2, last_over_time({app="p"} | logfmt | unwrap amount [5m]))`, delegated: routeDelegatedAs("Rank operand RangeAgg route unwrap pipeline", nil)},
+		{q: `sort(avg_over_time({app="p"} | json | unwrap amount [5m]))`, delegated: routeDelegatedAs("Rank operand RangeAgg route unwrap pipeline", nil)},
+		{q: `label_replace(min_over_time({app="samples"} | logfmt | unwrap v [1m]), "r2", "$1", "route", "/(.*)")`, delegated: routeDelegatedAs("LabelReplace operand RangeAgg route unwrap pipeline", nil)},
+	} {
+		row := routeRowOf(t, c.q)
+		native := 0
+		for _, rp := range routeProfiles() {
+			rp.loki = true
+			for _, data := range []bool{true, false} {
+				got := runRoute(t, c.q, row.rangeDur, rp, data)
+				want, err := nativeRoute(c.q, row.plan, rp, data, got)
+				name := c.delegated[rp.name]
+				var nl *lower.NotLoweredError
+				switch {
+				case name != "":
+					if !errors.As(err, &nl) || nl.Construct != name {
+						t.Errorf("%s data=%v %q: route = %v, want the delegation %q", rp.name, data, c.q, err, name)
+					}
+				case err != nil:
+					t.Errorf("%s data=%v %q: %v", rp.name, data, c.q, err)
+				case !want.equal(got):
+					t.Errorf("%s data=%v %q:\n predicted %s\n recorded  %s", rp.name, data, c.q, want, got)
+				default:
+					native++
+				}
+			}
+		}
+		if wantNative := 2 * (len(routeProfiles()) - len(c.delegated)); native != wantNative {
+			t.Errorf("%q: %d native runs, want %d", c.q, native, wantNative)
+		}
+	}
+}
+
+// routeDelegatedAs is the delegation named for every request profile, except the profiles of rest, which keep theirs.
+func routeDelegatedAs(name string, rest map[string]string) map[string]string {
+	out := map[string]string{}
+	for _, rp := range routeProfiles() {
+		out[rp.name] = name
+		if v, ok := rest[rp.name]; ok {
+			out[rp.name] = v
+		}
+	}
+	return out
 }
 
 // routeRowOf is the plan-corpus row of one query.
