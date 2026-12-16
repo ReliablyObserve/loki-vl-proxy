@@ -9,6 +9,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Ordered JSON and `unpack` split queries now share the checks that keep
+  truncated results and nested requests out of the parent window's step cache.
+  The same queries remain eligible for reuse.
+
+### Fixed
+
+- When the step exceeds the range of an `unpack` metric, a JSON parser
+  error now names the earliest visible failing row in the split instead
+  of the first row returned by VictoriaLogs. The internal window phase
+  no longer appears in the error labels.
+
+## [2.475.2] - 2026-12-16
+
+### Changed
+
 - The documentation of `-query-plan-lowering=false`, the rollback to the string translator, says that its answers differ
   from Loki's on the series of a range function over an unwrapped label after a line filter, an error filter, a keep or
   a parser, and on `rate_counter` and `quantile` over such a read. The string translator is frozen and those
