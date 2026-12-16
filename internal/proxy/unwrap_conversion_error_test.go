@@ -1069,7 +1069,7 @@ func BenchmarkUnwrapParseLineExtractionList(b *testing.B) {
 	}
 }
 
-// conformance: semantics/unwrap-extraction-list-alias-and-unnamed-label
+// conformance: semantics/unwrap-extraction-list-alias-and-unnamed-label, semantics/unwrap-extraction-list-route-open
 func TestListedLogfmtUnwrapPlan(t *testing.T) {
 	for _, tc := range []struct {
 		pipeline string
