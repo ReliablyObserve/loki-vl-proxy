@@ -2365,6 +2365,7 @@
      "name": "J1 json no-error count by service_name, one service",
      "query": "sum by (service_name) (count_over_time({service_name=\"api-gateway\"} | json | __error__=\"\" [5m]))",
      "covers": [
+      "quality/query-range-settled-steps",
       "semantics/json-error-filter-metric-split-pushdown",
       "parser-error-and-label-collision",
       "loki_api_v1_query_range"
@@ -4189,7 +4190,7 @@
    ]
   },
   "unpack-sum": {
-   "description": "A sum with no by or without clause, or an empty by clause, of a count, a rate or an absence check over `| unpack`, at the root, under a binary operation, a label_replace or a ranking, and behind a keep. The count and the rate are served from the query plan with no unpack pipe (semantics/ungrouped-sum-skips-unpack); the absence check keeps the string translator's text. The seeded lines are JSON objects with no `_entry`, which unpack leaves as they are.",
+   "description": "A sum with no by or without clause, or an empty by clause, of a count, a rate or an absence check over `| unpack`, at the root, under a binary operation, a label_replace or a ranking, and behind a keep. The count and the rate are served from the query plan with no unpack pipe (semantics/ungrouped-sum-skips-unpack); the absence check keeps the string translator's text. The seeded lines are JSON objects with no `_entry`, which unpack leaves as they are. UP10 uses a grouped byte count to exercise the unpack split and its settled steps.",
    "ranges": [
     "1h",
     "6h",
@@ -4282,6 +4283,17 @@
      "name": "UP3 sum absent_over_time over unpack with no stream",
      "query": "sum(absent_over_time({env=\"production\", app=\"no-such-service\"} | unpack [5m]))",
      "covers": [
+      "semantics/translator-writes-unpack-as-unpack-json",
+      "parser-unpack",
+      "loki_api_v1_query_range"
+     ]
+    },
+    {
+     "name": "UP10 bytes over unpack by app",
+     "query": "sum by (app) (bytes_over_time({env=\"production\", app=\"api-gateway\"} | unpack [5m]))",
+     "covers": [
+      "semantics/unpack-parser-error-not-raised",
+      "quality/query-range-settled-steps",
       "semantics/translator-writes-unpack-as-unpack-json",
       "parser-unpack",
       "loki_api_v1_query_range"
