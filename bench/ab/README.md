@@ -24,6 +24,13 @@ or log line. Required runtime cells additionally compare their complete first
 answers through the shared parity comparator, with independent confirmation
 and refresh receipts; ordinary reports retain the fingerprint contract.
 
+For detected fields and labels the fingerprint compares sorted names in
+`fields` and `detectedLabels`. When a response also supplies `data`, it must
+match the named list. An empty object represents an empty list only on
+`/detected_fields`. The full comparison still checks the returned attributes,
+including parser names, JSON paths and cardinalities. The registry tracks
+these checks under `quality/detected-metadata-signatures`.
+
 Results are compared with Loki only on the runs Loki computed. Each run moves the
 window back a minute, and from run 1 on Loki's results cache usually answers the
 request whole from the extents of the runs before it (its own counters: every
