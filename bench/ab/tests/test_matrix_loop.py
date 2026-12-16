@@ -1307,6 +1307,14 @@ class BoundedCompareTest(unittest.TestCase):
                     body.replace(b'[60, "1"]', b'[NaN, "1"]'), body.replace(b'[60, "1"]', b'[60, "oops"]')):
             self.assertIsNone(perf_matrix.bounded_summary(200, bad, 100))
 
+    def test_progress_distinguishes_no_observation_from_zero_cache_hits(self):
+        row = dict(end=27, response_bytes=150, cache={"statsResult": {"entriesFound": 8}})
+        self.assertEqual(perf_matrix.matrix_progress(row), " end=27 bytes=150 result_hits=?/? vl_calls=?")
+        row.update(vl_calls_header=0, cache={"result": {"entriesFound": 0, "entriesRequested": 2}})
+        self.assertEqual(perf_matrix.matrix_progress(row), " end=27 bytes=150 result_hits=0/2 vl_calls=0")
+        row["cache"]["result"]["entriesFound"] = 1
+        self.assertIn("result_hits=1/2", perf_matrix.matrix_progress(row))
+
     def test_rs1_stream_preserves_signature_cache_and_sample_validation(self):
         from selection import load_shapes
         shape = load_shapes()["sets"]["unwrap-root-sum-series"]["shapes"][0]

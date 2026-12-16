@@ -283,6 +283,19 @@ def cache_counters(cache):
     return stats or None
 
 
+def matrix_progress(row):
+    """Keep numeric receipts for large shapes even if the runner stops before writing the artifact."""
+    result = row.get("cache", {}).get("result", {})
+
+    def number(value):
+        return str(value) if type(value) is int and value >= 0 else "?"
+
+    hits = number(result.get("entriesFound"))
+    requests = number(result.get("entriesRequested"))
+    return (f" end={row['end']} bytes={row['response_bytes']} result_hits={hits}/{requests}"
+            f" vl_calls={number(row.get('vl_calls_header'))}")
+
+
 def refresh_problem(refresh_s, runs, steps):
     """Why a refresh interval cannot be used, or None: it must divide every step, with two runs at least."""
     if not refresh_s:
@@ -1407,7 +1420,8 @@ def main():
                     if cache:
                         row["cache"] = cache
                     rows.append(row)
-                    print(f"{shape['name'][:44]:44} {rname:>7} run{run} {tname:8} {status} {dt:7.2f}s {row['signature'][:70]}", flush=True)
+                    receipt = matrix_progress(row) if spec else ""
+                    print(f"{shape['name'][:44]:44} {rname:>7} run{run} {tname:8} {status} {dt:7.2f}s {row['signature'][:70]}{receipt}", flush=True)
                     if tname == REFERENCE_TARGET and (is_timeout(status, body) or args.range_plan and unavailable_reference_row(row)):
                         timed_out[key] = row
                         timeouts.append({k: row[k] for k in ("target", "shape", "range", "run", "status", "seconds", "signature")})
