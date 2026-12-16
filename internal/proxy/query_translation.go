@@ -1644,6 +1644,10 @@ func reportUnwrapRejectedEntry(ctx context.Context, entry map[string]interface{}
 	})
 }
 
+// rawRowsOver reports a raw metric read past its row budget (manualMetricRowBudget): the raw evaluator's read and the
+// bucket merge's read of the rows of keys Loki names alike (rootSameLineRows) stop there.
+func rawRowsOver(rows, budget int) bool { return rows > budget }
+
 func (p *Proxy) fetchBareParserMetricSeries(ctx context.Context, originalQuery string, spec bareParserMetricCompatSpec, start, end string) ([]bareParserMetricSeries, error) {
 	lt := p.labelsFor(ctx)
 	logsqlQuery, err := p.translateQueryWithContext(ctx, spec.readQuery())
@@ -1696,12 +1700,8 @@ func (p *Proxy) fetchBareParserMetricSeries(ctx context.Context, originalQuery s
 	smBuf := metadataMapPool.Get().(map[string]string)
 	pfBuf := metadataMapPool.Get().(map[string]string)
 	defer func() {
-		for k := range smBuf {
-			delete(smBuf, k)
-		}
-		for k := range pfBuf {
-			delete(pfBuf, k)
-		}
+		clear(smBuf)
+		clear(pfBuf)
 		metadataMapPool.Put(smBuf)
 		metadataMapPool.Put(pfBuf)
 	}()
@@ -1717,6 +1717,7 @@ func (p *Proxy) fetchBareParserMetricSeries(ctx context.Context, originalQuery s
 	// query and are part of Loki's series identity even without a filter after
 	// the parser, so they are kept whatever the pipeline looks like.
 	captureLabels := logqlpkg.ParserCaptureLabels(spec.baseQuery)
+	alikeLogfmt, alikeLineOrder := p.rawLineOrderAlikeKeys(originalQuery, spec, includeParsedInMetric)
 
 	rows, badRows := 0, 0
 	for scanner.Scan() {
@@ -1728,7 +1729,7 @@ func (p *Proxy) fetchBareParserMetricSeries(ctx context.Context, originalQuery s
 			continue
 		}
 		rows++
-		if rows > rowLimit {
+		if rawRowsOver(rows, rowLimit) {
 			return nil, manualRowLimitError(rowLimit)
 		}
 
@@ -1765,7 +1766,14 @@ func (p *Proxy) fetchBareParserMetricSeries(ctx context.Context, originalQuery s
 		metric := cloneStringMap(desc.translatedLabels)
 		setBareParserMetricDetectedLevel(metric, entry, desc, &rowLevels)
 		hideUnlistedBareParserMetricLevel(metric, entry, desc, exposure)
+		var emptyLabels []string
+		if alikeLineOrder {
+			emptyLabels = lineOrderAlikeKeys(lt, entry, desc.rawLabels, alikeLogfmt)
+		}
 		p.addBareParserMetricFields(metric, entry, desc, spec.unwrapField, exposure, captureLabels, includeParsedInMetric, exposureCache, smBuf, pfBuf)
+		for _, label := range emptyLabels {
+			metric[label] = "" // Loki's json parser keeps a first key's empty value
+		}
 		seriesKey := canonicalLabelsKey(metric)
 		series, ok := seriesByKey[seriesKey]
 		if !ok {
@@ -2443,7 +2451,7 @@ func (p *Proxy) proxyBareParserMetricQueryRange(w http.ResponseWriter, r *http.R
 	// (translator.UnwrapGateFor), duration() and bytes() included.
 	// max and min over time at the root of a parser of every key name Loki's series (the bucket merge below); the stats
 	// fast path names a series per stream.
-	if !p.rootIdentityAnswer(originalQuery) && p.tryUnwrapViaStatsFastPath(w, r, start, originalQuery, spec, startNanos, endNanos, stepNanos) {
+	if !p.rootParserIdentity(originalQuery) && p.tryUnwrapViaStatsFastPath(w, r, start, originalQuery, spec, startNanos, endNanos, stepNanos) {
 		return
 	}
 
@@ -2460,7 +2468,7 @@ func (p *Proxy) proxyBareParserMetricQueryRange(w http.ResponseWriter, r *http.R
 	}
 	series, err := p.rawBareResult(r.Context(), raw, rawRead)
 	if err != nil && rawMeter.over && p.serveRawChunks(w, r, start, originalQuery, spec, startNanos, endNanos, stepNanos) {
-		// quantile_over_time and rate_counter of a window past the buffered bound, from time chunks (bare_raw_chunks.go).
+		// Oversized raw reads split at step boundaries (bare_raw_chunks.go).
 		return
 	}
 	if err != nil {

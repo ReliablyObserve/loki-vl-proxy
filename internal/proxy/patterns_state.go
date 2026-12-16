@@ -205,6 +205,48 @@ type patternFoldedCluster struct {
 	samples        map[int64]int
 }
 
+// countPatternBuild counts the retention and, when contained, the requested
+// range. A failed retention read can still leave a usable range count.
+func (p *Proxy) countPatternBuild(ctx context.Context, scope patternQueryScope, retainFrom int64, buildLimit int) (lines, retained int, ok bool) {
+	// A range inside the retention is counted with it, for the caller to answer the request without the
+	// state when the retention holds too many; a longer range costs more to count than the retention and is
+	// counted only then, by the caller.
+	var wg sync.WaitGroup
+	var rangeErr error
+	var overCap bool
+	lines = -1
+	retentionCtx := ctx
+	if scope.startNs >= retainFrom {
+		var cancel context.CancelCauseFunc
+		retentionCtx, cancel = context.WithCancelCause(ctx)
+		defer cancel(nil)
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			lines, rangeErr = p.countPatternLines(ctx, scope, scope.startNs, patternSamplesEndNs(scope.endNs))
+			// The range is a subset of the retention. If it alone rules out
+			// both builds, the caller only needs its count to answer locally.
+			overCap = rangeErr == nil && lines > buildLimit
+			if overCap {
+				cancel(errAbandonedByProxy)
+			}
+		}()
+	}
+	retained, retainedErr := p.countPatternLines(retentionCtx, scope, retainFrom, patternSamplesEndNs(scope.endNs))
+	wg.Wait()
+	if rangeErr != nil {
+		lines = -1
+	}
+	if overCap {
+		p.observeInternalOperation(ctx, "patterns_state", "over_cap", 0)
+		return lines, 0, false
+	}
+	if retainedErr != nil {
+		return lines, 0, false
+	}
+	return lines, retained, true
+}
+
 // patternsFromState answers a request from the tenant's pattern state, building the state for the selector from
 // Loki's retention when it has none (if that holds at most maxLines lines) and reading the lines after what it
 // read when the range ends later. A range that starts before the retention is answered with the retention's
@@ -259,25 +301,9 @@ func (p *Proxy) patternsFromState(r *http.Request, scope patternQueryScope, maxL
 	// mined on workers when they are many.
 	expected := -1
 	if s == nil {
-		// A range inside the retention is counted with it, for the caller to answer the request without the
-		// state when the retention holds too many; a longer range costs more to count than the retention and is
-		// counted only then, by the caller.
 		var retained int
-		var retainedErr, rangeErr error
-		var wg sync.WaitGroup
-		if scope.startNs >= retainFrom {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				lines, rangeErr = p.countPatternLines(ctx, scope, scope.startNs, patternSamplesEndNs(scope.endNs))
-			}()
-		}
-		retained, retainedErr = p.countPatternLines(ctx, scope, retainFrom, patternSamplesEndNs(scope.endNs))
-		wg.Wait()
-		if rangeErr != nil {
-			lines = -1
-		}
-		if retainedErr != nil {
+		lines, retained, ok = p.countPatternBuild(ctx, scope, retainFrom, max(maxLines, store.maxBuildLines))
+		if !ok {
 			return nil, 0, lines, false
 		}
 		if retained > maxLines {

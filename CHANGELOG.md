@@ -7,6 +7,48 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.475.1] - 2026-12-15
+
+### Changed
+
+- Refreshing a range query with `min_over_time` or `max_over_time` over a numeric `| json | unwrap` field can reuse settled steps when the range cache is enabled. The proxy evaluates the missing steps and checks the combined result against the request limits.
+
+## [2.475.0] - 2026-12-15
+
+### Fixed
+
+- A range function at the root over an unwrapped label after `| json` or `| logfmt`, such as `avg_over_time(... | json | unwrap duration_ms [5m])`, no longer answers `500` where some lines hold `zone.code` and others `zone_code`. Loki names both keys `zone_code`, so they are one series. The per-series stats buckets (`avg`, `max`, `min`, `stddev` and `stdvar` over time) now fold that series from both keys. For `first_over_time` and `last_over_time`, where both keys fall in one bucket, the proxy reads the time of each key's bucket row from VictoriaLogs and keeps the earlier or the later row. A line holding both keys is now named by the one Loki keeps: the first in line order for `| json`, the first non-empty value for `| logfmt`. Before, the proxy left such a window to its row evaluator, which answered `500` past `-backend-max-buffered-response-bytes` where Loki answers `200`, and named a line holding both keys by either of them. Cached answers of these queries from earlier builds are not served (the response key fence moved to `v6`). With lowering disabled the raw evaluator also preserves the first spelling and splits oversized reads at step boundaries when each window fits the configured limit. Peers with different `-query-plan-lowering` settings now cache these answers separately. For small windows with a confirmed same-line collision the proxy reads the lines and timestamps together when the buffer allows it. With a tight buffer VictoriaLogs can return a short index for each known label set, and the proxy checks the series limit alongside the next window’s read after a successful probe. A json line whose first key of a label's spellings is empty now gives the series that label with an empty value, as Loki does, and a nested object next to a dotted key on one line (`{"zone":{"code":..},"zone.code":..}`, which VictoriaLogs stores under one name) is named by the nested one: the proxy reads the rows whose line holds two spellings of a label the series keeps (one extra read with a `_msg` regular expression, for `| json` only) and names each from its line, and reads its values' buckets again without them. Lines of one series at the same nanosecond still pick by a fixed rule: VictoriaLogs keeps no push order (a documented difference, registry case `semantics/unwrap-first-last-same-nanosecond-ties`). Registry case `semantics/unwrap-bare-root-alike-keys-merge`, issue #2072.
+
+## [2.474.0] - 2026-12-15
+
+### Changed
+
+- A replica waiting for the owner of a Logs Drilldown pattern state now
+  waits up to 5s by default (previously 30s). When local state covers the
+  complete range, `-peer-timeout` also bounds that wait. Set
+  `-patterns-owner-forward-timeout=30s` for the previous cold wait.
+  A range too large for either state build can now stop the longer
+  retention count. The request's operation breakdown records
+  `patterns_fallback:timeout` when the owner times out (#2248).
+
+### Fixed
+
+- Logs Drilldown now counts whole 10s samples before grouping them into
+  chart steps on the patterns counts path. A 1h chart with its default
+  14s step could put lines in the wrong step. Older cached answers and
+  snapshots are skipped on upgrade. Successful patterns responses include
+  Loki's UTF-8 charset.
+- A metric query such as `avg by (app) (stdvar_over_time({app="api-gateway"} | logfmt | unwrap duration_ms [5m]))`
+  now answers Loki's `SampleExtractionErr` 400 when a line holds a value the unwrap cannot convert and the step is
+  shorter than the range. It used to answer 200 with the query plan's lowering on. The same applied to other range
+  functions over `| unwrap` (such as `avg_over_time`, `max_over_time` or `last_over_time`, plain or with `duration()`
+  or `bytes()`) under `sum`, `avg`, `max` or `min` after a bare `| json` or `| logfmt`, also inside a binary operation.
+  The check that reads the rejected line again now reads it without the series grouping written ahead of the
+  conversion, which had cleared the line's stream id. Reads of clean data send nothing new. Answers cached as a 200
+  for such queries are not served after the upgrade. Refs #2210.
+
+## [2.473.0] - 2026-12-15
+
 ### Added
 
 - Set `-stats-memory-max-parts` to 2 through 16 to recover a fixed VictoriaLogs

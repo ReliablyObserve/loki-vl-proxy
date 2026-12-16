@@ -1466,7 +1466,13 @@ func (c *unwrapCheck) confirmHits(ctx context.Context, p *Proxy, hits []unwrapHi
 // lookupHit reads the flagged rows of the hit's query between from and to (inclusive) and returns Loki's error
 // for the first row Loki fails on.
 func (c *unwrapCheck) lookupHit(ctx context.Context, p *Proxy, probe unwrapErrorProbe, h unwrapHit, from, to time.Time) *orderedJSONPipelineError {
-	query := unwrapLookupQuery(h.base, h.field, h.conv)
+	// The rows are read again as stored by their _stream_id: a base that ends with the series identity the plan
+	// writes ahead of the gate (a window evaluator's read) is read without it (lower.UnwrapLookupBase).
+	base := h.base
+	if c.query != "" {
+		base = lower.UnwrapLookupBase(resolvedPlan(dynamicQuery(c.query)), base)
+	}
+	query := unwrapLookupQuery(base, h.field, h.conv)
 	started := time.Now()
 	observe := func(outcome string) {
 		if probe.numeric {

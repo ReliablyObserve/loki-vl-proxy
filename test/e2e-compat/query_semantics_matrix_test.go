@@ -312,6 +312,9 @@ const unwrapSingleInvalidLinePrefix = "unwrap_single_invalid_line_"
 // Keep the recorded api-gateway selector. The invalid _TIME stream must
 // not contribute an extra row to the regular api-gateway fixture.
 func (tc querySemanticsCase) fixtureRunID(tenant string) string {
+	if strings.HasPrefix(tc.ID, "unwrap_alike_keys_") {
+		return tenant + "-alike"
+	}
 	if strings.HasPrefix(tc.ID, unwrapSingleInvalidLinePrefix+"reserved_") {
 		return tenant + "-reserved"
 	}
@@ -376,7 +379,7 @@ func validateQuerySemanticsMatrix(matrix querySemanticsMatrix) error {
 			return fmt.Errorf("query semantics case must define id, endpoint, query, and expectation: %+v", tc)
 		}
 		switch tc.Endpoint {
-		case "query", "query_range", "detected_fields":
+		case "query", "query_range", "detected_fields", "patterns":
 		default:
 			return fmt.Errorf("unsupported query semantics endpoint %q in case %q", tc.Endpoint, tc.ID)
 		}
@@ -388,6 +391,9 @@ func validateQuerySemanticsMatrix(matrix querySemanticsMatrix) error {
 		if tc.Proxy == "cold" && (tc.Endpoint != "query_range" || tc.Expectation != "success" || tc.Compare != "log_entries" || !tc.RequireNonEmpty) {
 			return fmt.Errorf("cold case %q must compare nonempty complete log answers", tc.ID)
 		}
+		if tc.Endpoint == "patterns" && tc.Compare != "pattern_samples" {
+			return fmt.Errorf("patterns case %q must compare samples", tc.ID)
+		}
 		switch tc.Expectation {
 		case "success", "client_error", "server_error":
 		default:
@@ -395,7 +401,7 @@ func validateQuerySemanticsMatrix(matrix querySemanticsMatrix) error {
 		}
 		if tc.Window != "" {
 			window, err := time.ParseDuration(tc.Window)
-			if tc.Endpoint != "query_range" || err != nil || window <= 0 {
+			if (tc.Endpoint != "query_range" && tc.Endpoint != "patterns") || err != nil || window <= 0 {
 				return fmt.Errorf("case %q needs a positive query_range window", tc.ID)
 			}
 		}
@@ -416,6 +422,10 @@ func validateQuerySemanticsMatrix(matrix querySemanticsMatrix) error {
 		}
 		metric := tc.ExpectResultType == "matrix" || tc.ExpectResultType == "vector"
 		switch tc.Compare {
+		case "pattern_samples":
+			if tc.Endpoint != "patterns" || tc.Window != "1h" || tc.Step != "" || !tc.RequireNonEmpty {
+				return fmt.Errorf("patterns case %q needs a nonempty one-hour chart at the derived step", tc.ID)
+			}
 		case "detected_field_sample":
 			if tc.Endpoint != "detected_fields" || tc.LineLimit <= 0 || len(tc.ExpectedFields) == 0 {
 				return fmt.Errorf("detected field case %q needs the sample endpoint, line limit and field labels", tc.ID)
@@ -495,7 +505,7 @@ func querySemanticsParams(tc querySemanticsCase, evaluation time.Time) url.Value
 	evaluation = querySemanticsEvaluation(tc, evaluation)
 	params := url.Values{}
 	params.Set("query", tc.Query)
-	if tc.Endpoint == "query_range" || tc.Endpoint == "detected_fields" {
+	if tc.Endpoint == "query_range" || tc.Endpoint == "detected_fields" || tc.Endpoint == "patterns" {
 		window := 10 * time.Minute
 		if tc.Window != "" {
 			// The manifest validator checks the optional request window before any row runs.
@@ -505,7 +515,7 @@ func querySemanticsParams(tc querySemanticsCase, evaluation time.Time) url.Value
 		params.Set("end", fmt.Sprintf("%d", evaluation.UnixNano()))
 		if tc.Endpoint == "detected_fields" {
 			params.Set("line_limit", strconv.Itoa(tc.LineLimit))
-		} else {
+		} else if tc.Endpoint != "patterns" {
 			params.Set("limit", "1000")
 			if tc.Step != "" {
 				params.Set("step", tc.Step)
@@ -1210,9 +1220,14 @@ func pushQuerySemanticsRegexpFixture(t *testing.T, at time.Time, tenant string) 
 
 func newQuerySemanticsNativeProxy(t *testing.T, tenant string, cold bool) (*proxy.Proxy, string) {
 	t.Helper()
+	return newQuerySemanticsProxy(t, tenant, cold, proxy.LabelStylePassthrough, proxy.MetadataFieldModeNative)
+}
+
+func newQuerySemanticsProxy(t *testing.T, tenant string, cold bool, labels proxy.LabelStyle, metadata proxy.MetadataFieldMode) (*proxy.Proxy, string) {
+	t.Helper()
 	cfg := proxy.Config{
 		BackendURL: vlURL, Cache: cache.NewDisabled(), LogLevel: "error",
-		LabelStyle: proxy.LabelStylePassthrough, MetadataFieldMode: proxy.MetadataFieldModeNative, EmitStructuredMetadata: true,
+		LabelStyle: labels, MetadataFieldMode: metadata, EmitStructuredMetadata: true,
 		TenantMap: map[string]proxy.TenantMapping{tenant: {AccountID: tenant, ProjectID: "0"}},
 	}
 	if cold {
@@ -1424,6 +1439,14 @@ func querySemanticsStrictAnswers(t *testing.T, tc querySemanticsCase, proxyStatu
 		if got := querySemanticsDetectedFields(t, proxyStatus, proxyBody); strings.Join(got, "\n") != strings.Join(want, "\n") {
 			t.Fatalf("proxy fields %v; Loki %v", got, want)
 		}
+	case tc.Expectation == "success" && tc.Compare == "metric_points":
+		if proxyStatus != http.StatusOK || lokiStatus != http.StatusOK || !checkStatus(proxyResp) || !checkStatus(lokiResp) {
+			t.Fatalf("expected successful metrics, proxy=%d %s Loki=%d %s", proxyStatus, proxyBody, lokiStatus, lokiBody)
+		}
+		if strings.HasPrefix(tc.ID, "unwrap_alike_keys_") && querySemanticsResultCount(lokiResp) != 2 {
+			t.Fatalf("expected east and west series: %s", lokiBody)
+		}
+		compareQuerySemanticsMetricPoints(t, tc, lokiBody, proxyBody)
 	case tc.Expectation == "success" && tc.Compare == "log_entries":
 		if proxyStatus != http.StatusOK || lokiStatus != http.StatusOK || !checkStatus(proxyResp) || !checkStatus(lokiResp) {
 			t.Fatalf("expected successful log answers, proxy=%d %s Loki=%d %s", proxyStatus, proxyBody, lokiStatus, lokiBody)
@@ -1453,6 +1476,93 @@ func querySemanticsCompareLogEntries(t *testing.T, tc querySemanticsCase, proxyB
 	}
 	if !querySemanticsSameLogEntries(proxyEntries, lokiEntries) {
 		t.Fatalf("log-entry mismatch for %s: proxy=%v Loki=%v", tc.ID, proxyEntries, lokiEntries)
+	}
+}
+
+func compareQuerySemanticsMetricPoints(t *testing.T, tc querySemanticsCase, lokiBody, proxyBody string) {
+	t.Helper()
+	responses := make([]map[string]map[string]string, 0, 2)
+	for _, backend := range []struct{ name, body string }{{"Loki", lokiBody}, {"proxy", proxyBody}} {
+		var response map[string]interface{}
+		decoder := json.NewDecoder(strings.NewReader(backend.body))
+		decoder.UseNumber()
+		if err := decoder.Decode(&response); err != nil {
+			t.Fatalf("%s metric JSON: %v", backend.name, err)
+		}
+		if warnings, ok := response["warnings"].([]interface{}); ok && len(warnings) != 0 {
+			t.Fatalf("%s returned partial metric data with warnings: %v", backend.name, warnings)
+		}
+		samples, err := metricparity.DecodeSamples(response)
+		if err != nil {
+			t.Fatalf("%s metric samples: %v", backend.name, err)
+		}
+		responses = append(responses, samples)
+	}
+	compare := metricparity.Difference
+	if tc.Compare == "ranked_values" {
+		compare = metricparity.RankedValuesDifference
+	}
+	if err := compare(responses[0], responses[1], tc.RequireNonEmpty); err != nil {
+		t.Fatalf("%s: %v", tc.ID, err)
+	}
+}
+
+func waitQuerySemanticsAlikeKeys(t *testing.T, evaluation time.Time, tenant string) {
+	t.Helper()
+	for _, job := range []string{"ka", "kf", "kn"} {
+		waitForFixtureRawRowsOnBothBackends(t, fmt.Sprintf(`job:=%q query_semantics_run_id:=%q`, job, tenant+"-alike"),
+			fmt.Sprintf(`{job=%q,query_semantics_run_id=%q}`, job, tenant+"-alike"), evaluation.Add(-5*time.Minute), evaluation, 4, tenant)
+	}
+}
+
+// conformance: semantics/unwrap-bare-root-alike-keys-merge, semantics/unwrap-bare-root-json-nested-next-to-dotted, loki_api_v1_query_range
+func TestQuerySemanticsMatrixAlikeKeys(t *testing.T) {
+	tenant := isolatedNumericTenantID(t)
+	// Use the compose parity profile. Passthrough deliberately preserves
+	// zone.code, so it cannot exercise the zone_code collision.
+	_, translatedURL := newQuerySemanticsProxy(t, tenant, false, proxy.LabelStyleUnderscores, proxy.MetadataFieldModeTranslated)
+	evaluation := time.Now().Add(-time.Minute).Truncate(time.Minute)
+	pushQuerySemanticsAlikeKeys(t, evaluation, tenant)
+	forceVLFlush(t)
+	waitQuerySemanticsAlikeKeys(t, evaluation, tenant)
+	count := 0
+	for _, tc := range loadQuerySemanticsMatrix(t).Cases {
+		if strings.HasPrefix(tc.ID, "unwrap_alike_keys_") {
+			count++
+			t.Run(tc.ID, func(t *testing.T) { runQuerySemanticsStrictCase(t, translatedURL, tc, evaluation, tenant) })
+		}
+	}
+	if count != 3 {
+		t.Fatalf("found %d alike-key controls, want JSON, logfmt and nested JSON", count)
+	}
+}
+
+// Separate these streams from the broad matrix selectors. A last-key-wins
+// parser moves the two larger values to the wrong series.
+func pushQuerySemanticsAlikeKeys(t *testing.T, evaluation time.Time, tenant string) {
+	t.Helper()
+	runID := tenant + "-alike"
+	for job, lines := range map[string][]string{
+		"kn": {
+			`{"zone.code":"east","duration_ms":11}`, `{"zone.code":"west","duration_ms":17}`,
+			`{"zone":{"code":"east"},"zone.code":"west","duration_ms":3}`,
+			`{"zone.code":"west","duration_ms":23}`,
+		},
+		"ka": {
+			`{"zone.code":"east","duration_ms":1}`, `{"zone_code":"east","duration_ms":3}`,
+			`{"zone.code":"east","zone_code":"west","duration_ms":7}`,
+			`{"zone_code":"west","zone.code":"east","duration_ms":13}`,
+		},
+		"kf": {
+			`zone.code=east duration_ms=1`, `zone_code=east duration_ms=3`,
+			`zone.code=east zone_code=west duration_ms=7`,
+			`zone_code=west zone.code=east duration_ms=13`,
+		},
+	} {
+		pushStreamForTenant(t, evaluation.Add(-90*time.Second), streamDef{
+			Labels: map[string]string{"job": job, "service_name": "api", "query_semantics_run_id": runID},
+			Lines:  lines,
+		}, tenant)
 	}
 }
 
@@ -1566,7 +1676,7 @@ func TestVLCapability_DetectedFieldsTypes(t *testing.T) {
 	}
 }
 
-// conformance: loki_api_v1_query, loki_api_v1_query_range, loki_api_v1_detected_fields, range_function-count-over-time, range_function-rate, parser-json, parser-logfmt, parser-pattern, parser-regexp, semantics/regexp-line-filter-exact-below-vl-1-56, semantics/regexp-dot-matches-newline-on-fast-paths, semantics/regexp-explicit-dotall-flag-dropped-on-slow-path, semantics/regexp-cold-tier-inexact-below-vl-1-56
+// conformance: semantics/unwrap-bare-root-alike-keys-merge, semantics/unwrap-bare-root-json-nested-next-to-dotted, loki_api_v1_query, loki_api_v1_query_range, loki_api_v1_detected_fields, range_function-count-over-time, range_function-rate, parser-json, parser-logfmt, parser-pattern, parser-regexp, semantics/regexp-line-filter-exact-below-vl-1-56, semantics/regexp-dot-matches-newline-on-fast-paths, semantics/regexp-explicit-dotall-flag-dropped-on-slow-path, semantics/regexp-cold-tier-inexact-below-vl-1-56
 func TestQuerySemanticsMatrix(t *testing.T) {
 	waitForReady(t, proxyURL+"/ready", 30*time.Second)
 	waitForReady(t, lineKeysProxyURL+"/ready", 30*time.Second)
@@ -1656,6 +1766,7 @@ func TestQuerySemanticsMatrix(t *testing.T) {
 	// Raw-complement queries retain their recorded one-minute window. Seed
 	// once inside that window, not at the older general fixture anchor.
 	evaluation := ingestionAnchor.Add(2 * time.Minute).Truncate(time.Minute)
+	pushQuerySemanticsAlikeKeys(t, evaluation, tenant)
 	unwrapEvaluation := pushQuerySemanticsUnwrapSingleInvalidLine(t, evaluation, tenant)
 	for _, witness := range casefixtures.OrderedMixedParserRawComplement() {
 		labels := witness.Stream.Labels
@@ -1666,6 +1777,7 @@ func TestQuerySemanticsMatrix(t *testing.T) {
 	}
 	pushQuerySemanticsRegexpFixture(t, ingestionAnchor, tenant)
 	forceVLFlush(t)
+	waitQuerySemanticsAlikeKeys(t, evaluation, tenant)
 	waitQuerySemanticsUnwrapSingleInvalidLine(t, unwrapEvaluation, tenant)
 	waitForLokiMetricDataSelectorForTenant(t, `{app="api-gateway"}`, tenant)
 	waitForLokiMetricDataSelectorForTenant(t, fmt.Sprintf(`{app="matrix-restriction",query_semantics_run_id=%q}`, tenant), tenant)
@@ -1704,6 +1816,10 @@ func TestQuerySemanticsMatrix(t *testing.T) {
 	for _, tc := range matrix.Cases {
 		tc := tc
 		t.Run(tc.ID, func(t *testing.T) {
+			if tc.Compare == "pattern_samples" {
+				runPatternsMatrixCase(t, tc)
+				return
+			}
 			// A filtered subtest must also prove its source. Cache only completed
 			// positive checks in this isolated run, never a missing or failed one.
 			if control, ok := sources[tc.SourceControl]; ok && !sourcePassed[control.ID] {
@@ -1815,30 +1931,7 @@ func TestQuerySemanticsMatrix(t *testing.T) {
 							t.Fatalf("metric series order %v, Loki %v", got, want)
 						}
 					}
-					responses := make([]map[string]map[string]string, 0, 2)
-					for _, backend := range []struct{ name, body string }{{"Loki", lokiBody}, {"proxy", proxyBody}} {
-						var response map[string]interface{}
-						decoder := json.NewDecoder(strings.NewReader(backend.body))
-						decoder.UseNumber()
-						if err := decoder.Decode(&response); err != nil {
-							t.Fatalf("%s metric JSON: %v", backend.name, err)
-						}
-						if warnings, ok := response["warnings"].([]interface{}); ok && len(warnings) != 0 {
-							t.Fatalf("%s returned partial metric data with warnings: %v", backend.name, warnings)
-						}
-						samples, err := metricparity.DecodeSamples(response)
-						if err != nil {
-							t.Fatalf("%s metric samples: %v", backend.name, err)
-						}
-						responses = append(responses, samples)
-					}
-					compare := metricparity.Difference
-					if tc.Compare == "ranked_values" {
-						compare = metricparity.RankedValuesDifference
-					}
-					if err := compare(responses[0], responses[1], tc.RequireNonEmpty); err != nil {
-						t.Fatalf("%s: %v", tc.ID, err)
-					}
+					compareQuerySemanticsMetricPoints(t, tc, lokiBody, proxyBody)
 				case "series_count":
 					proxyCount := querySemanticsResultCount(proxyResp)
 					lokiCount := querySemanticsResultCount(lokiResp)

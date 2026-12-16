@@ -539,9 +539,12 @@ func (p *Proxy) buildResponseKey(head, endpoint string, r *http.Request, rawQuer
 		if endpoint == "query_range" {
 			site = responseKeyCompatQueryRange
 		}
-		fences = responseKeyFences(r, query, site)
+		fences = responseKeyFencesForMode(r, query, site, p.queryPlanLowering)
 	}
 	version := readCacheKeyVersion(endpoint)
+	if endpoint == "patterns" {
+		version = strings.TrimSuffix(p.patternsKeyPrefix(), ":")
+	}
 	// A sample limit changes the set of fields. It must not replace the
 	// version of their types. Keep the existing field-values key unchanged.
 	sampled := p.sampledFieldCacheVersion(r, endpoint)
@@ -966,6 +969,9 @@ func (p *Proxy) compatCacheMiddleware(endpoint, route string, next http.HandlerF
 		// answered with the no-state reply (patterns_owner.go): it shares no
 		// cache entry or flight with clients' requests.
 		forwardedMark := p.patternsForwardedKeyMark(endpoint, r)
+		if forwardedMark != "" {
+			w.Header().Set(patternsVersionHeader, p.patternsKeyPrefix())
+		}
 		if cacheable {
 			cacheKey += forwardedMark
 		}
@@ -1068,7 +1074,11 @@ func (p *Proxy) writeCompatValue(endpoint string, w http.ResponseWriter, r *http
 	if p.serveCompatHitWithStats(w, r, cacheKey, value, remainingTTL) {
 		return
 	}
-	w.Header().Set("Content-Type", "application/json")
+	contentType := "application/json"
+	if endpoint == "patterns" {
+		contentType = patternsContentType
+	}
+	w.Header().Set("Content-Type", contentType)
 	value = compatHitBody(endpoint, value)
 	body := value
 	if encoding, minBytes := p.compatCacheResponseEncoding(r); encoding != "" {

@@ -393,7 +393,7 @@ otherwise. A unit is in the key's name where one applies (`_ms`, `_bytes`, `_sec
 | `proxy.operation_duration_ms_by_type` | `query_translation.go` | map | none |
 | `proxy.operation_duration_types` | `query_translation.go` | scalar | none |
 | `proxy.operation_types` | `query_translation.go` | scalar | none |
-| `proxy.operations_by_type` | `query_translation.go` | map | none |
+| `proxy.operations_by_type` | `query_translation.go` | map | A timed-out pattern owner records `patterns_fallback:timeout` alongside `patterns_owner:peer_failed` when the request can still run locally. A complete answer from the owner records `patterns_owner:forwarded`. |
 | `proxy.overhead_ms` | `query_translation.go` | scalar | none |
 | `proxy.steps` | `slow_query_log.go` | list of maps | none |
 | `proxy.steps_dropped` | `slow_query_log.go` | scalar | none |

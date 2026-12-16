@@ -201,7 +201,7 @@
       "compared_with_loki": 11,
       "endpoints": 11,
       "name": "Logs Drilldown",
-      "open_differences": 18,
+      "open_differences": 17,
       "proven": 9,
       "routed": 11
     },
@@ -232,12 +232,12 @@
     "open": 224,
     "open_by_impact": {
       "api-only": 26,
-      "drilldown-visible": 18,
-      "edge": 59,
+      "drilldown-visible": 17,
+      "edge": 60,
       "explore-visible": 119,
       "grafana-datasource": 2
     },
-    "ranked": 258
+    "ranked": 259
   },
   "distribution": [
     {

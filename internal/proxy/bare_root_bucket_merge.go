@@ -7,6 +7,7 @@ import (
 	fj "github.com/valyala/fastjson"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -31,11 +32,11 @@ import (
 // A bucket then keeps the function's partial aggregate per series (unwrapBucketAgg: the row first and last pick, the
 // sum and count of avg, the mean, count and deviation of stddev and stdvar), and the windows of Loki's evaluation
 // (t-range, t] are merged from the buckets as every other unwrap function merges them (buildHitsRangeMetricMatrix).
-// No raw row crosses the backend, so the read is bounded by the series the query has, not by the lines of the range.
+// The main stats read is bounded by the series. When the canonical value loses the order of keys with the
+// same Loki name, the merge also reads the affected lines under the raw evaluator's bounds.
 //
-// The read answers only what the raw evaluator would answer byte for byte; every other shape (a range shorter than
-// the step, no bucket grid, a stored field the canonical value does not carry, two values that name one Loki series,
-// a failed or oversized read) goes on to the raw evaluator as before.
+// If the bucket grid or the stored fields prevent a merge, or an additional read fails or exceeds its bound,
+// the raw evaluator handles the window.
 
 // rootIdentityKey marks a translation that writes the root dynamic identity (lower Profile RootIdentity).
 type rootIdentityKey struct{}
@@ -133,41 +134,74 @@ func (p *Proxy) serveBareRootBucketMergeRace(w http.ResponseWriter, r *http.Requ
 		}
 		return p.rootVerdict(verdict), nil
 	}
-	var raw *rawBareRead
 	ctx := context.WithValue(r.Context(), rootIdentityKey{}, true)
 	stage := time.Now()
 	text, err := p.translateQueryOpts(ctx, logqlpkg.CanonicalizeLogRanges(query), false)
 	if err != nil {
 		p.rootStage("translate", "failed", stage)
-		return p.rootVerdict(rootNotRoot), raw
+		return p.rootVerdict(rootNotRoot), nil
 	}
 	base, ok := rootIdentityBase(text)
 	if !ok {
 		p.rootStage("translate", "failed", stage)
-		return p.rootVerdict(rootNotRoot), raw
+		return p.rootVerdict(rootNotRoot), nil
 	}
 	p.rootStage("translate", "ok", stage)
 	c.base = base
+	buckets := readGridBuckets(c.startT, c.endT, c.window, c.bucket)
+	// A complete projection proves the exact series count. A failed
+	// projection leaves both routing probes and the raw fallback intact.
+	if !instant && !requestKeepsPartialSeries(ctx) && (c.manualFunc == "min" || c.manualFunc == "max") {
+		if series, ok := p.rootSpelledExtrema(ctx, c); ok {
+			noteRootBucketRead(ctx, c, buckets)
+			return p.rootWriteAnswer(w, ctx, c, series, false, true), nil
+		}
+	}
+	return p.serveProbedRootWindow(w, r, ctx, c, buckets, instant, rawRead)
+}
+
+// serveProbedRootWindow coordinates the series and field probes with the
+// speculative reads when a projection cannot answer the window directly.
+func (p *Proxy) serveProbedRootWindow(w http.ResponseWriter, r *http.Request, ctx context.Context, c rootChunkRead, buckets int64, instant bool, rawRead rawBareReadFunc) (bool, *rawBareRead) {
+	var raw *rawBareRead
 	fetchStart, endT := c.startT.Add(-c.window), c.endT
-	// The series limit first: a window over it goes to the raw evaluator before any read of the merge, and that
-	// evaluator answers it as on a build without the merge (Loki's series-limit error at its bound+1st series).
-	if p.rootOverSeriesLimit(ctx, base, fetchStart, endT) {
+	// A cold window must pass the series count before any other merge read.
+	// With a tight buffer and an earlier pass, overlap that count with the
+	// existing read-ahead. Its result still takes precedence over every probe.
+	overlap := !instant && rootChunksFirst(rootFirstTailRows, int64(p.limits().BufferedBackendBodyBytes))
+	var ahead *rootStatsAhead
+	var over <-chan bool
+	fieldCtx := ctx
+	if overlap {
+		ahead = p.startRootStatsAhead(ctx, c, buckets, instant)
+	}
+	if ahead != nil {
+		var stopFields context.CancelFunc
+		fieldCtx, stopFields = context.WithCancel(ctx)
+		defer stopFields()
+		over = p.rootLimitAhead(ctx, c, stopFields, ahead.cancel)
+	} else if p.rootOverSeriesLimit(ctx, c.base, fetchStart, endT) {
 		return p.rootVerdict(rootSeriesLimit), nil
 	}
-	buckets := readGridBuckets(c.startT, endT, c.window, c.bucket)
 	// A window whose probes let the stats read through before reads its stats beside them (rootStatsAhead). A request
 	// the time chunks cannot answer (an instant query, a Logs Drilldown request that keeps its first series) starts a
 	// long window's raw read now, before the merge's own probes (rootSpeculateSpan): a request the merge then gives
 	// back has lost no time to them.
-	ahead := p.startRootStatsAhead(ctx, c, buckets, instant)
+	if !overlap {
+		ahead = p.startRootStatsAhead(ctx, c, buckets, instant)
+	}
 	defer ahead.stop()
 	chunksServe := !instant && !requestKeepsPartialSeries(ctx)
 	if ahead == nil && rawRead != nil && !chunksServe && endT.Sub(fetchStart) >= rootSpeculateSpan {
 		raw = p.startRawBareRead(r.Context(), rawRead)
 	}
-	stage = time.Now()
-	verdict, rows := p.rootFieldsProbe(ctx, base, fetchStart, endT, spec.unwrapField, buckets+1, c.statsAggFunc)
+	stage := time.Now()
+	verdict, rows := p.rootFieldsProbe(fieldCtx, c.base, fetchStart, endT, c.spec.unwrapField, buckets+1, c.statsAggFunc)
 	p.rootStage("fields_probe", rootStageOutcome(verdict), stage)
+	if over != nil && <-over {
+		ahead.refused(p, ctx, c, rootSeriesLimit)
+		return p.rootVerdict(rootSeriesLimit), nil
+	}
 	ahead.refused(p, ctx, c, verdict)
 	c.rows = rows
 	if verdict == rootTooLarge { // the window's verdict, cached
@@ -187,7 +221,7 @@ func (p *Proxy) serveBareRootBucketMergeRace(w http.ResponseWriter, r *http.Requ
 	// time chunks or the raw read. A window it leaves open starts its raw read beside the count over its tail when that
 	// read may be its answer (rootRawReadUseful), at once for a long window or once it holds rootSpeculateRows rows.
 	stage = time.Now()
-	verdict, rawDecides, raw := p.rootSeriesVerdict(r, ctx, c, raw, rawRead, ahead == nil, chunksServe, spec.unwrapField, fetchStart, endT, buckets)
+	verdict, rawDecides, raw := p.rootSeriesVerdict(r, ctx, c, raw, rawRead, ahead == nil, chunksServe, c.spec.unwrapField, fetchStart, endT, buckets)
 	if rawDecides {
 		p.rootStage("series_probe", "raw_first", stage)
 		// The raw read answered first: main's answer, at main's time.
@@ -217,11 +251,27 @@ func (p *Proxy) serveBareRootBucketMergeRace(w http.ResponseWriter, r *http.Requ
 		raw = nil
 	}
 	p.noteRootProceed(ctx, c, true)
-	read, done, served := p.rootFinishRead(w, ctx, c, buckets, ahead.take(func() rootStatsAnswer { return p.rootStatsRead(ctx, c, buckets, instant) }))
+	answer := ahead.take(func() rootStatsAnswer { return p.rootStatsRead(ctx, c, buckets, instant) })
+	read, done, served := p.rootFinishRead(w, ctx, c, buckets, answer)
 	if done {
 		return served, raw
 	}
-	return p.rootWriteAnswer(w, ctx, c, read, instant), raw
+	return p.rootWriteAnswer(w, ctx, c, read, instant, false), raw
+}
+
+// rootLimitAhead stops both speculative reads as soon as the count sends the
+// request back to the raw evaluator. Its request context must remain usable.
+func (p *Proxy) rootLimitAhead(ctx context.Context, c rootChunkRead, stopFields, stopStats context.CancelFunc) <-chan bool {
+	done := make(chan bool, 1)
+	go func() {
+		over := p.rootOverSeriesLimit(ctx, c.base, c.startT.Add(-c.window), c.endT)
+		if over {
+			stopFields()
+			stopStats()
+		}
+		done <- over
+	}()
+	return done
 }
 
 // rootSeriesVerdict is the series probe of a window the field probe let through (c.rows known): the small first
@@ -327,12 +377,16 @@ func (p *Proxy) rootStatsRead(ctx context.Context, c rootChunkRead, buckets int6
 	return rootStatsAnswer{read: read}
 }
 
-// rootFinishRead takes the stats read the probes let through: done is true when the request ended here, served is
-// then the caller's answer (the series-limit error written, or false with the verdict counted for the raw evaluator).
-func (p *Proxy) rootFinishRead(w http.ResponseWriter, ctx context.Context, c rootChunkRead, buckets int64, res rootStatsAnswer) (read map[string]manualSeriesSamples, done, served bool) {
+func noteRootBucketRead(ctx context.Context, c rootChunkRead, buckets int64) {
 	noteReadGrid(ctx, "root-buckets", c.step, c.window, c.bucket, buckets)
 	markQueryStepsRoute(ctx, "root-buckets")
 	noteReadRoute(ctx, "root-buckets")
+}
+
+// rootFinishRead takes the stats read the probes let through: done is true when the request ended here, served is
+// then the caller's answer (the series-limit error written, or false with the verdict counted for the raw evaluator).
+func (p *Proxy) rootFinishRead(w http.ResponseWriter, ctx context.Context, c rootChunkRead, buckets int64, res rootStatsAnswer) (read map[string]manualSeriesSamples, done, served bool) {
+	noteRootBucketRead(ctx, c, buckets)
 	switch res.verdict {
 	case "":
 		return res.read, false, false
@@ -462,12 +516,14 @@ func (p *Proxy) rootVerdictSet(key string, v []byte, end time.Time, fresh time.D
 
 // rootWriteAnswer names the series read by their Loki labels and writes the answer; false (the verdict counted) when
 // the labels cannot be proved, which leaves the request to the raw evaluator.
-func (p *Proxy) rootWriteAnswer(w http.ResponseWriter, ctx context.Context, c rootChunkRead, read map[string]manualSeriesSamples, instant bool) bool {
+func (p *Proxy) rootWriteAnswer(w http.ResponseWriter, ctx context.Context, c rootChunkRead, series map[string]manualSeriesSamples, instant, named bool) bool {
 	stage := time.Now()
-	series, ok := p.rootSeriesLabels(ctx, read, c.exposure, c.spec)
-	if !ok {
-		p.rootStage("merge", "labels", stage)
-		return p.rootVerdict(rootLabelsUnproven)
+	if !named {
+		var ok bool
+		if series, ok = p.rootSeriesLabels(ctx, series, c); !ok {
+			p.rootStage("merge", "labels", stage)
+			return p.rootVerdict(rootLabelsUnproven)
+		}
 	}
 	endpoint := "query_range"
 	var status int
@@ -476,7 +532,17 @@ func (p *Proxy) rootWriteAnswer(w http.ResponseWriter, ctx context.Context, c ro
 		status = p.writeHitsInstantVector(w, c.manualFunc, series, c.endT, c.window)
 	} else {
 		// Past the buffered bound the answer streams (answer_stream.go), as Loki answers it.
+		// The steps writer decides whether to capture on its first Write.
+		run, _ := ctx.Value(queryStepsRunKey{}).(*queryStepsRun)
+		if run != nil && run.root {
+			markQueryStepsEvaluated(ctx)
+		}
 		status = p.writeRootMatrix(ctx, w, c, series)
+		if run != nil && run.root && (status != http.StatusOK || unwrapAnswerFailed(ctx, nil) || unwrapAnswerUncertain(ctx, nil)) {
+			run.mu.Lock()
+			run.perStep = false
+			run.mu.Unlock()
+		}
 	}
 	p.rootStage("merge", "served", stage)
 	elapsed := time.Since(c.start)
@@ -545,25 +611,171 @@ var rootStoredFields = map[string]bool{"_time": true, "_msg": true, "_stream": t
 
 // rootSeriesLabels turns the series the bucket stats read, named by the canonical value of their labels, into the
 // series of the answer, named by their Loki labels exactly as the raw evaluator names them (stream labels, the level
-// fields, the parsed labels under addBareParserMetricFields). ok is false when that cannot be proved: two values that
-// name one series, or a stored field of the selected rows the canonical value does not hold. read is consumed: each
-// series leaves it as it is named, so its canonical key and value are garbage before the next is named (a day of a
-// series per line held both sets of names at once otherwise).
-func (p *Proxy) rootSeriesLabels(ctx context.Context, read map[string]manualSeriesSamples, exposure *lineFieldExposure, spec bareParserMetricCompatSpec) (map[string]manualSeriesSamples, bool) {
-	n := p.newRootNamer(ctx, exposure, spec)
+// fields, the parsed labels under addBareParserMetricFields). Two values that name one series (keys Loki names alike
+// on different lines, such as k.q on one and k_q on another) are one series in Loki: their buckets are merged
+// (mergeAlikeRootSeries), and the buckets of first and last that both hold are picked by their rows' time
+// (resolveRootAlike). A value holding two keys Loki names alike on one line is named from its lines
+// (bare_root_alike_keys.go). ok is false when the labels cannot be proved: a read of those that failed or passed its
+// bound, two values whose buckets cannot be merged, or a stored field of the selected rows the canonical value does
+// not hold. read is consumed: each series leaves it as it is named, so its canonical key and value are garbage before
+// the next is named (a day of a series per line held both sets of names at once otherwise).
+func (p *Proxy) rootSeriesLabels(ctx context.Context, read map[string]manualSeriesSamples, c rootChunkRead) (map[string]manualSeriesSamples, bool) {
+	n := p.newRootNamer(ctx, c.exposure, c.spec)
 	defer n.close()
+	manualFunc := bareRootMergeFunc(c.spec.funcName)
+	timed := manualFunc == "first" || manualFunc == "last"
 	out := make(map[string]manualSeriesSamples, len(read))
+	if result, ok := p.rootCompactRows(ctx, c, n, read); ok {
+		return result, true
+	}
+	var alike rootAlike
+	var ok bool
+	if alike.lineRows, alike.excludedBase, ok = p.rootSpellingRows(ctx, c, n, read); !ok {
+		return nil, false
+	}
 	for canonical, entry := range read {
 		delete(read, canonical)
-		// The series is kept under its metric as the answer writes it, with no label map (MetricKey).
-		key := rawMetricJSON(n.metric(rootCanonicalValue(canonical, entry)))
-		if _, dup := out[key]; dup {
-			return nil, false
+		value := rootCanonicalValue(canonical, entry)
+		fields := parseStreamLabelsUncached(value)
+		if n.rootAlikeGroups(fields) != nil {
+			alike.sameLine = append(alike.sameLine, value)
+			continue
 		}
+		metric := n.metricFields(fields)
+		// The series is kept under its metric as the answer writes it, with no label map (MetricKey).
+		key := rawMetricJSON(metric)
 		entry.Metric, entry.MetricKey = nil, true
+		if timed {
+			alike.note(key, value, entry, len(read))
+		}
+		if alike.isTimed(key) {
+			continue
+		}
+		if prev, dup := out[key]; dup {
+			if timed && sharesBucket(prev.Samples, entry.Samples) {
+				alike.pickTimed(key)
+				continue
+			}
+			var ok bool
+			if entry, ok = mergeAlikeRootSeries(manualFunc, prev, entry); !ok {
+				return nil, false
+			}
+		}
 		out[key] = entry
 	}
+	if !alike.empty() && !p.resolveRootAlike(ctx, c, n, out, &alike) {
+		return nil, false
+	}
 	return out, true
+}
+
+// mergeAlikeRootSeries is the series of two canonical values that name one Loki series: Loki's window of that series
+// holds the samples of both. Every function the merge serves but first and last takes its window from the partials
+// of the buckets it holds, whichever value they came from (mergeUnwrapBuckets: the sums, the extremes, avg's sums and
+// counts, the means, counts and deviations of stddev and stdvar), so the buckets of both are kept in time order, a
+// bucket both hold twice. first and last pick a row by its time, which a bucket does not keep: a bucket both values
+// hold cannot be decided, and ok is false. The buckets holding lines (PresentBuckets) are the union of both. A folded
+// series is not merged.
+func mergeAlikeRootSeries(manualFunc string, a, b manualSeriesSamples) (manualSeriesSamples, bool) {
+	if manualFunc == "" || a.Folded || b.Folded || (a.PresentBuckets == nil) != (b.PresentBuckets == nil) {
+		return a, false
+	}
+	if (manualFunc == "first" || manualFunc == "last") && sharesBucket(a.Samples, b.Samples) {
+		return a, false
+	}
+	var ok bool
+	if a.Samples, ok = mergeBucketsInTime(a.Samples, b.Samples); !ok {
+		return a, false
+	}
+	if a.Counts, ok = mergeBucketsInTime(a.Counts, b.Counts); !ok {
+		return a, false
+	}
+	if a.Deviations, ok = mergeBucketsInTime(a.Deviations, b.Deviations); !ok {
+		return a, false
+	}
+	if a.PresentBuckets != nil {
+		if a.PresentBuckets, ok = unionBuckets(a.PresentBuckets, b.PresentBuckets); !ok {
+			return a, false
+		}
+	}
+	return a, true
+}
+
+// unionBuckets is the ascending union of two ascending lists of bucket edges, each edge once. ok is false for a list
+// out of order.
+func unionBuckets(a, b []int64) ([]int64, bool) {
+	if !slices.IsSorted(a) || !slices.IsSorted(b) {
+		return nil, false
+	}
+	out := make([]int64, 0, len(a)+len(b))
+	i, j := 0, 0
+	for i < len(a) || j < len(b) {
+		var v int64
+		switch {
+		case j == len(b) || i < len(a) && a[i] < b[j]:
+			v, i = a[i], i+1
+		case i == len(a) || b[j] < a[i]:
+			v, j = b[j], j+1
+		default:
+			v, i, j = a[i], i+1, j+1
+		}
+		if n := len(out); n == 0 || out[n-1] != v {
+			out = append(out, v)
+		}
+	}
+	return out, true
+}
+
+// mergeBucketsInTime merges two ascending bucket lists into one, a before b at an equal time, so the lists of one
+// series (samples, counts, deviations) stay aligned bucket by bucket. ok is false for a list out of order.
+func mergeBucketsInTime(a, b []rangeMetricSample) ([]rangeMetricSample, bool) {
+	if !bucketsAscending(a) || !bucketsAscending(b) {
+		return nil, false
+	}
+	if len(b) == 0 {
+		return a, true
+	}
+	if len(a) == 0 {
+		return b, true
+	}
+	out := make([]rangeMetricSample, 0, len(a)+len(b))
+	i, j := 0, 0
+	for i < len(a) && j < len(b) {
+		if b[j].ts < a[i].ts {
+			out = append(out, b[j])
+			j++
+		} else {
+			out = append(out, a[i])
+			i++
+		}
+	}
+	out = append(out, a[i:]...)
+	return append(out, b[j:]...), true
+}
+
+// bucketsAscending reports a bucket list in time order (equal times allowed).
+func bucketsAscending(s []rangeMetricSample) bool {
+	for i := 1; i < len(s); i++ {
+		if s[i].ts < s[i-1].ts {
+			return false
+		}
+	}
+	return true
+}
+
+// sharesBucket reports two ascending bucket lists holding a bucket of the same time.
+func sharesBucket(a, b []rangeMetricSample) bool {
+	for i, j := 0, 0; i < len(a) && j < len(b); {
+		switch {
+		case a[i].ts == b[j].ts:
+			return true
+		case a[i].ts < b[j].ts:
+			i++
+		default:
+			j++
+		}
+	}
+	return false
 }
 
 // rootIdentitySeriesKey is the series key of a stats result of a root identity read (on): its canonical value, when
@@ -611,13 +823,15 @@ type rootNamer struct {
 	streamDescriptorCache map[string]cachedLogQueryStreamDescriptor
 	exposureCache         map[string][]metadataFieldExposure
 	smBuf, pfBuf          map[string]string
+	// lokiNames holds the Loki label of each parsed key met (rootNamer.lokiName).
+	lokiNames map[string]string
 }
 
 func (p *Proxy) newRootNamer(ctx context.Context, exposure *lineFieldExposure, spec bareParserMetricCompatSpec) *rootNamer {
 	return &rootNamer{p: p, lt: p.labelsFor(ctx), spec: spec, exposure: exposure, captureLabels: logqlpkg.ParserCaptureLabels(spec.baseQuery),
 		streamLabelCache: make(map[string]map[string]string, 16), streamDescriptorCache: make(map[string]cachedLogQueryStreamDescriptor, 16),
-		exposureCache: make(map[string][]metadataFieldExposure, 16),
-		smBuf:         metadataMapPool.Get().(map[string]string), pfBuf: metadataMapPool.Get().(map[string]string)}
+		exposureCache: make(map[string][]metadataFieldExposure, 16), lokiNames: make(map[string]string, 16),
+		smBuf: metadataMapPool.Get().(map[string]string), pfBuf: metadataMapPool.Get().(map[string]string)}
 }
 
 func (n *rootNamer) close() {
@@ -627,9 +841,19 @@ func (n *rootNamer) close() {
 	metadataMapPool.Put(n.pfBuf)
 }
 
-// metric is the Loki labels of the series of the canonical value.
-func (n *rootNamer) metric(value string) map[string]string {
+// metric is the Loki labels of the series of the canonical value. ok is false for a value holding two parsed keys
+// Loki names alike (k.q and k_q on one line): Loki keeps the first of them in line order, which the value does not
+// keep (rootLineFields names such a value from its lines).
+func (n *rootNamer) metric(value string) (map[string]string, bool) {
 	fields := parseStreamLabelsUncached(value)
+	if n.rootAlikeGroups(fields) != nil {
+		return nil, false
+	}
+	return n.metricFields(fields), true
+}
+
+// metricFields is the Loki labels of the series of a canonical value's fields that hold no two keys Loki names alike.
+func (n *rootNamer) metricFields(fields map[string]string) map[string]string {
 	rawStream := fields["_stream"]
 	row := make(map[string]interface{}, len(fields))
 	row["_stream"] = rawStream

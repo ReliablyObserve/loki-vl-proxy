@@ -942,7 +942,7 @@ const (
 	maxLabelValuesPeerSnapshotBytes  = 8 << 20
 	maxUpstreamErrorBodyBytes        = 4 << 10
 	labelValuesIndexSnapshotCacheKey = "__label_values_index_snapshot:v1"
-	patternsSnapshotCacheKey         = "__patterns_snapshot:v2" // patternsSnapshotVersion
+	patternsSnapshotCacheKey         = "__patterns_snapshot:v3" // patternsSnapshotVersion
 	// Keep pattern cache entries effectively permanent; updates replace by cache key.
 	patternsCacheRetention = 100 * 365 * 24 * time.Hour
 )
@@ -1399,7 +1399,8 @@ type patternSnapshotEntry struct {
 // Version 2: a snapshot entry is found by its tenant and query alone, so an
 // answer a build before it saved, which may have been translated with another
 // tenant's learned field aliases, is not restored (label_alias_scopes.go).
-const patternsSnapshotVersion = 2
+// Version 3 excludes counts that split a single Loki sample across steps.
+const patternsSnapshotVersion = 3
 
 type patternsSnapshot struct {
 	Version         int                             `json:"version"`
@@ -3531,6 +3532,9 @@ func (p *Proxy) handleQueryRange(w http.ResponseWriter, r *http.Request) {
 			p.recordRangeRequest(r.Context(), "query_range", status, time.Since(start))
 			return
 		}
+		if stepsRun != nil && stepsRun.root && stepsRun.owns(r) {
+			stepsRun.arm()
+		}
 		p.proxyBareParserMetricQueryRange(w, r, start, logqlQuery, resolvedSpec)
 		return
 	}
@@ -3752,7 +3756,7 @@ func (p *Proxy) queryRangeCacheKey(r *http.Request, logqlQuery string) string {
 	var key strings.Builder
 	key.Grow(len(logqlQuery) + 256)
 	key.WriteString("query_range:v3:" + logLineCacheKeyVersion + ":")
-	key.WriteString(responseKeyFences(r, logqlQuery, responseKeyInnerQueryRange))
+	key.WriteString(responseKeyFencesForMode(r, logqlQuery, responseKeyInnerQueryRange, p.queryPlanLowering))
 	writePart := func(value string) {
 		var digits [20]byte
 		key.Write(strconv.AppendInt(digits[:0], int64(len(value)), 10))

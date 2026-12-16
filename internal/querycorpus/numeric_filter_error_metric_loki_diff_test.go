@@ -50,6 +50,10 @@ var numericFilterErrorQueries = []string{
 	// The same volume without a numeric filter (the instant request's route of reference).
 	`sum by (level, detected_level) (count_over_time({app="x"} | json | drop __error__, __error_details__ [5m]))`,
 	`sum by (detected_level) (count_over_time({app="x"} | json | status > 300 | drop __error__ [5m]))`,
+	// A bytes unwrap under a vector aggregation: at a step shorter than the range the series identity is written ahead
+	// of the unwrap, and the rejected line is read again without it (lower.UnwrapLookupBase, #2210).
+	`sum by (cluster) (max_over_time({app="x"} | json | status > 300 | unwrap bytes(b) [5m]))`,
+	`sum by (cluster) (max_over_time({app="x"} | json | unwrap bytes(b) [5m]))`,
 }
 
 // numericFilterErrorOpenQueries are numeric label filters the plan does not yet hold to Loki's error: on a stream
@@ -84,14 +88,10 @@ var numericFilterErrorOpenQueries = map[string]string{
 	`topk(1, rate({app="x"} | json [5m]))`:                                                              "the topk string path",
 	`max by (cluster) (quantile_over_time(0.5, {app="x"} | json | status >= 300 | unwrap status [5m]))`: "a vector aggregation over a quantile",
 	`max by (cluster) (quantile_over_time(0.5, {app="x"} | json | unwrap status [5m]))`:                 "a vector aggregation over a quantile",
-	// A bytes unwrap at a step shorter than the range (the stats route) answers where Loki fails the value bytes()
-	// does not convert, with no numeric filter too: an unwrap conversion difference, not a numeric filter's.
-	`sum by (cluster) (max_over_time({app="x"} | json | status > 300 | unwrap bytes(b) [5m]))`: "a bytes unwrap on the stats route",
 	// A drop of __error__ alone leaves __error_details__ on Loki's series: the series themselves, and a fold that tells
 	// them apart, keep the unguarded text, which drops the line Loki keeps.
 	`count_over_time({app="x"} | json | status > 300 | drop __error__ [5m])`:                      "a drop of __error__ alone, which keeps __error_details__ on Loki's series",
 	`count by (cluster) (count_over_time({app="x"} | json | status > 300 | drop __error__ [5m]))`: "a drop of __error__ alone under a count of the series",
-	`sum by (cluster) (max_over_time({app="x"} | json | unwrap bytes(b) [5m]))`:                   "a bytes unwrap on the stats route",
 	// topk over a parsed label filter takes the string path, which answers other series than Loki.
 	`topk(1, count_over_time({app="x"} | json | status > 300 [5m]))`: "the topk string path",
 }

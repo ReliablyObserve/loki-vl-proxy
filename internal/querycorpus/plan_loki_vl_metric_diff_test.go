@@ -116,6 +116,10 @@ type metricRequest struct {
 	// -range-metric-step-mode ("": the default).
 	bufLimit int
 	stepMode string
+	// Record both read strategies against exactly the same Loki answer.
+	alsoDefaultBuffer bool
+	// loweringOff runs the request on a proxy with -query-plan-lowering=false (the string translator serves it).
+	loweringOff bool
 }
 
 // metricQuery is one corpus row of the differential.
@@ -131,6 +135,9 @@ type metricQuery struct {
 	streamNames []string
 	// delegated is why the plan does not route the row for any request of the first profile (empty: it does).
 	delegated string
+	// httpReceipts keeps, in the row's record, Loki's error answers as its HTTP error writer puts them on the wire
+	// (metricLokiAnswer.HTTP).
+	httpReceipts bool
 }
 
 // metricRequests are a query's requests: instant at metricEnd, and query_range over metricWindow before it, both
@@ -462,6 +469,9 @@ type metricLokiAnswer struct {
 	Status int             `json:"status"`
 	Body   json.RawMessage `json:"body,omitempty"`
 	Error  string          `json:"error,omitempty"`
+	// HTTP is an error answer as Loki writes it over HTTP (status, Content-Type and every byte of the body), kept
+	// for the rows that ask for it (metricQuery.httpReceipts).
+	HTTP *oraclerun.EngineHTTPAnswer `json:"http,omitempty"`
 }
 
 type metricRecord struct {
@@ -694,7 +704,11 @@ func recordMetricAnswers(t *testing.T, path string, queries []metricQuery) {
 	for i, mq := range queries {
 		for _, r := range mq.reqs {
 			a := loki[strconv.Itoa(i)+"/"+r.kind]
-			recs[i].Loki[r.kind] = metricLokiAnswer{Status: a.Status, Body: a.Body, Error: a.Error}
+			ans := metricLokiAnswer{Status: a.Status, Body: a.Body, Error: a.Error}
+			if mq.httpReceipts {
+				ans.HTTP = a.HTTP
+			}
+			recs[i].Loki[r.kind] = ans
 		}
 	}
 	recordLogAnswers(t, queries, recs)
@@ -733,6 +747,15 @@ func recordMetricAnswers(t *testing.T, path string, queries []metricQuery) {
 					// Twice: a probe a sibling's answer cancels in one run may be sent in another.
 					runMetricHandler(t, prof, r, front)
 					runMetricHandler(t, prof, r, front)
+					if path == alikeKeysAnswersPath {
+						runAlikeKeysLegacy(t, prof, r, front, nil)
+					}
+					if r.alsoDefaultBuffer {
+						defaults := r
+						defaults.bufLimit = 0
+						runMetricHandler(t, prof, defaults, front)
+						runMetricHandler(t, prof, defaults, front)
+					}
 					if settle {
 						settleMetricRuns(t, prof, r, front)
 					}
