@@ -42,6 +42,7 @@ smoke	internal/proxy	FuzzConvertUnwrap	12s	-	the unwrap conversion is ParseFloat
 smoke	internal/proxy	FuzzLokiLogfmtPairs	12s	-	the logfmt reading terminates, yields valid keys and reads back the pairs it yields
 smoke	internal/proxy	FuzzUnwrapParseLineExtractionList	12s	-	a parser extraction list reads any line, writes the listed labels and no other, and gives each one empty when the line lacks the key
 smoke	internal/proxy	FuzzListedLogfmtUnwrapPlan	12s	-	a logfmt list of two keys before an unwrap: the listed row read never takes a plain unwrapped key and gives each listed label the last pair of its source key or its own name
+smoke	internal/proxy	FuzzListedStatsWitnesses	12s	-	a line the listed stats read's witnesses leave unflagged reads the same alias and listed values in VictoriaLogs' unpack_logfmt (its model) as in Loki's list
 smoke	internal/proxy	FuzzListedOutputSampleMatchesTheGeneralSample	12s	-	any line under a logfmt alias before an unwrap, with or without Loki's parser hints: the sample read straight from the line's pairs equals the general parse and sample of the same plan
 smoke	internal/proxy	FuzzListedHintedNarrowingKeepsTheSampledRows	12s	-	any line under a listed alias read with Loki's parser hints: a line whose read writes the unwrapped alias passes the narrowing's line filter
 smoke	internal/proxy	FuzzResponseKeyFencesMatchParsedTree	12s	-	every response key fence fires for the construct the parsed tree holds, in any keyword case, comment and name spelling, and keeps the keys its older screen fired for
