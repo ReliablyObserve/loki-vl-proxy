@@ -219,6 +219,11 @@ func (p *Proxy) handleLabelValues(w http.ResponseWriter, r *http.Request) {
 		}
 
 		result := lokiLabelsResponse(values)
+		if len(values) == 0 {
+			// Loki leaves data out when a selector matches no value of the label
+			// (a label no stream of the selector carries).
+			result = []byte(`{"status":"success"}`)
+		}
 		p.setMetadataListCache("label_values", cacheKey, result, len(values), labelValuesTTL)
 		p.recordMetadataEdgeRead(cacheKey, started)
 		p.storeDrilldownLastAnswer(lastAnswer, started, result)
@@ -430,13 +435,14 @@ func (p *Proxy) setMetadataListCache(endpoint, cacheKey string, body []byte, n i
 }
 
 // metadataListPayloadEmpty reports whether a Loki label-list body carries no
-// items ({"data":[]} or {"data":null}). Such negative entries are short-lived
+// items ({"data":[]}, {"data":null} or Loki's answer with no data key). Such negative entries are short-lived
 // and are never refreshed in the background.
 func metadataListPayloadEmpty(body []byte) bool {
 	if len(body) > 64 {
 		return false
 	}
-	return bytes.Contains(body, []byte(`"data":[]`)) || bytes.Contains(body, []byte(`"data":null`))
+	return bytes.Contains(body, []byte(`"data":[]`)) || bytes.Contains(body, []byte(`"data":null`)) ||
+		bytes.Equal(body, []byte(`{"status":"success"}`))
 }
 
 // handleSeries returns stream/series metadata.

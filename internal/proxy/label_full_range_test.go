@@ -335,7 +335,7 @@ func TestMetadataListPayloadEmpty(t *testing.T) {
 	for body, want := range map[string]bool{
 		string(lokiLabelsResponse([]string{})):      true,
 		string(lokiLabelsResponse(nil)):             true,
-		`{"status":"success"}`:                      false,
+		`{"status":"success"}`:                      true, // Loki's empty answer has no data key
 		string(lokiLabelsResponse([]string{"app"})): false,
 	} {
 		if got := metadataListPayloadEmpty([]byte(body)); got != want {

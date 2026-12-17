@@ -140,9 +140,21 @@ func TestContract_LabelValues_EmptyResult(t *testing.T) {
 	resp := doGet(t, vlBackend.URL, "/loki/api/v1/label/nonexistent/values")
 	assertLokiSuccess(t, resp)
 
-	data := assertDataIsStringArray(t, resp)
-	if len(data) != 0 {
-		t.Errorf("expected empty array, got %v", data)
+	// Loki leaves data out when no value matches (live 3.7.10, with and without a selector).
+	if _, ok := resp["data"]; ok {
+		t.Errorf("expected no data key, got %v", resp["data"])
+	}
+}
+
+// conformance: loki_api_v1_label_name_values semantics/stream-label-names-renamed
+func TestContract_LabelValues_EmptyResultWithSelector(t *testing.T) {
+	vlBackend := mockVLFieldValues(t, "a", nil)
+	defer vlBackend.Close()
+
+	resp := doGet(t, vlBackend.URL, "/loki/api/v1/label/a/values?query=%7Benv%3D%22production%22%7D")
+	assertLokiSuccess(t, resp)
+	if _, ok := resp["data"]; ok {
+		t.Errorf("expected no data key, got %v", resp["data"])
 	}
 }
 

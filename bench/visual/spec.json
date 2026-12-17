@@ -2990,7 +2990,7 @@
    "query": "{service_name=\"slname-visual\"}",
    "ranges": ["1h"],
    "ci_ranges": ["1h"],
-   "covers": ["semantics/stream-label-names-renamed", "loki_api_v1_query_range"],
+   "covers": ["semantics/stream-label-names-renamed", "loki_api_v1_query_range", "loki_api_v1_labels"],
    "fixes": ["semantics/stream-label-names-renamed"]
   },
   {
@@ -2999,7 +2999,7 @@
    "query": "sum by (a__b, a_, __x) (count_over_time({service_name=\"slname-visual\"}[$__auto]))",
    "ranges": ["1h"],
    "ci_ranges": ["1h"],
-   "covers": ["semantics/stream-label-names-renamed", "loki_api_v1_query_range"],
+   "covers": ["semantics/stream-label-names-renamed", "loki_api_v1_query_range", "loki_api_v1_labels"],
    "fixes": ["semantics/stream-label-names-renamed"]
   },
   {
