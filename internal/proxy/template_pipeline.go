@@ -88,6 +88,8 @@ type templatePipelinePlan struct {
 	// (listedLogfmtUnwrapPlan): an entry that does not store it reads its sample straight from the line
 	// (listedOutputSample).
 	listedOutput string
+	// listedStats is the stats read of a root listed logfmt extremum (listedStatsReadOf), nil for the raw read only.
+	listedStats *listedStatsRead
 	// listedParse is the logfmt list of a listed logfmt read, run as Loki's parser runs it under the query's parser
 	// hints (listedLogfmtUnwrapPlan).
 	listedParse *listedLogfmtParse
@@ -1481,6 +1483,7 @@ func (p *Proxy) listedLogfmtUnwrapRoute(ctx context.Context, query string) *temp
 	lt := p.labelsFor(ctx)
 	plan.vlNarrow = listedHintedNarrowing(plan, lt)
 	if plan.storedLabel == "" {
+		plan.listedStats = listedStatsReadOf(plan, lt)
 		return plan
 	}
 	label := plan.storedLabel
@@ -2292,7 +2295,9 @@ func (p *Proxy) templateUnwrapMetric(r *http.Request, plan *templatePipelinePlan
 	}
 	var series map[string]manualSeriesSamples
 	var err error
-	if plan.rawPrefix {
+	if stats, ok := p.listedStatsSeries(ctx, plan, from, to, step); ok {
+		series = stats
+	} else if plan.rawPrefix {
 		series, err = p.templateRawSeriesOf(ctx, plan, builder, sample, from, to, step, false)
 	} else {
 		series, err = p.templatePagedSeriesOf(r, plan, sample, from, to, step, false)

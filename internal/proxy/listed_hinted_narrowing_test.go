@@ -131,6 +131,9 @@ func FuzzListedHintedNarrowingKeepsTheSampledRows(f *testing.F) {
 //
 // conformance: semantics/unwrap-extraction-list-range-grouping-hints
 func TestListedHintedNarrowingReachesTheRead(t *testing.T) {
+	// The raw read's narrowing: the stats read of the unhinted shape (listedStatsReadOf) is off.
+	listedStatsOff.Store(true)
+	t.Cleanup(func() { listedStatsOff.Store(false) })
 	var mu sync.Mutex
 	var reads []string
 	vl := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
