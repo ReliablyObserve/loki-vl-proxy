@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.480.0] - 2026-12-17
+
 ### Changed
 
 - A range function over a label one logfmt list writes and unwraps, whether an alias
