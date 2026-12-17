@@ -1336,6 +1336,18 @@
    ]
   },
   {
+   "id": "explore-logfmt-identity-count",
+   "kind": "explore",
+   "query": "count_over_time({job=\"kf\"} | logfmt [5m])",
+   "ranges": [
+    "1h"
+   ],
+   "covers": [
+    "semantics/ungrouped-logfmt-count-drops-parsed-labels",
+    "loki_api_v1_query_range"
+   ]
+  },
+  {
    "id": "explore-bare-json-metric-labels",
    "kind": "explore",
    "query": "count_over_time({app=\"visual-bare-json-metric\"} | json [3m])",

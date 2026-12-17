@@ -49,10 +49,17 @@ gap:
   fixed_by: "this change"
   impact: explore-visible
   effort: M
-  area: 'internal/proxy http_utils.go (withSentParserFlags), logfmt_identity_route.go (logfmtIdentityStageOf), logfmt_identity_lines.go, response_key_fences.go (sentParserFlagsFence), template_pipeline.go (invalid key position); internal/queryplan/lower logfmt_identity_screen.go (LogfmtIdentityFlags)'
+  area: 'internal/proxy http_utils.go (withSentParserFlags), internal/proxy/logfmt_identity_route.go (logfmtIdentityStageOf), internal/proxy/logfmt_identity_lines.go, response_key_fences.go (sentParserFlagsFence), template_pipeline.go (invalid key position); internal/queryplan/lower/logfmt_identity_screen.go (LogfmtIdentityFlags)'
   loki: 'the series with every key the flagged parser names; the pipeline error of the first step that reads a rejected line'
   proxy: 'the same on windows within the line read''s bound, with the plan lowering on'
   planned_test: 'TestLogfmtIdentityScreenMatchesLoki, TestLogfmtIdentityRouteMatchesLoki, TestLogfmtIdentityStageOfSentFlags, TestLogfmtIdentityLineSeriesReadsOnlyStepWindows, TestLogfmtIdentityFlaggedLineReadOnly, TestLogfmtIdentityFlaggedMovedWindow, TestLogfmtIdentityKeepEmptyPastBoundSeriesLimit (internal/proxy); TestParserErrorsUnderWrappersMatchLoki (internal/querycorpus)'
   clusters: []
   visual: none
   visual_reason: 'found on the API; Explore shows the same series labels and the same error text'
+perf:
+  max_ratio: 2.0
+  target_ratio: 1.0
+  modes: [cold, warm, refresh]
+  locked: false
+  locked_since: null
+  effort_exception: null

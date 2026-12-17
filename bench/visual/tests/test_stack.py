@@ -28,6 +28,22 @@ class StackFixtureTest(unittest.TestCase):
         # Outside the Drilldown landing page's 15m window, where this tiny service would take a tied slot.
         self.assertTrue(all(int(ts) < (7200 - 900) * 1_000_000_000 for ts, _ in stream["values"]))
 
+    def test_logfmt_identity_fixture_sends_the_same_lines_to_both_backends(self):
+        backend = type("Backend", (), {"loki": "http://loki", "vl": "http://vl"})()
+        with patch.object(stack.urllib.request, "urlopen") as send:
+            stack.seed_logfmt_identity_fixture(backend, 7200)
+        loki, vl = [call.args[0] for call in send.call_args_list]
+        self.assertEqual(loki.data, vl.data)
+        self.assertTrue(vl.full_url.endswith("/insert/loki/api/v1/push?disable_message_parsing=1"))
+        stream = json.loads(loki.data)["streams"][0]
+        self.assertEqual(stream["stream"], {"job": "kf", "service_name": "api"})
+        lines = [line for _, line in stream["values"]]
+        self.assertIn("zone.code=east zone_code=west duration_ms=3", lines)
+        self.assertIn("op=read status=200 ", lines)
+        self.assertEqual(len({ts for ts, _ in stream["values"]}), len(lines))
+        # Outside the Drilldown landing page's 15m window, where this tiny service would take a tied slot.
+        self.assertTrue(all(int(ts) < (7200 - 900) * 1_000_000_000 for ts, _ in stream["values"]))
+
     def test_regexp_fixture_mirrors_matrix_inputs_without_message_parsing(self):
         sent = []
 

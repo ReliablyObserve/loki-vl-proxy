@@ -81,6 +81,48 @@
     }
    ]
   },
+  "logfmt-identity": {
+   "description": "A log range function at the root over one bare `| logfmt`, with and without its --strict and --keep-empty flags, answers Loki's series with every parsed key (semantics/ungrouped-logfmt-count-drops-parsed-labels, semantics/logfmt-flags-bare-metric-identity). It reads job kf, which the A/B stack seeds for this set: a bounded key set whose dotted and underscored keys Loki names alike, so the dirty-row screen marks half the rows and the route reads them again.",
+   "ranges": [
+    "1h",
+    "6h",
+    "24h"
+   ],
+   "shapes": [
+    {
+     "name": "LI1 count_over_time, bare logfmt",
+     "query": "count_over_time({job=\"kf\"} | logfmt [5m])",
+     "covers": [
+      "semantics/ungrouped-logfmt-count-drops-parsed-labels",
+      "loki_api_v1_query_range"
+     ]
+    },
+    {
+     "name": "LI2 bytes_rate, bare logfmt",
+     "query": "bytes_rate({job=\"kf\"} | logfmt [5m])",
+     "covers": [
+      "semantics/ungrouped-logfmt-count-drops-parsed-labels",
+      "loki_api_v1_query_range"
+     ]
+    },
+    {
+     "name": "LI3 count_over_time, logfmt --strict",
+     "query": "count_over_time({job=\"kf\"} | logfmt --strict [5m])",
+     "covers": [
+      "semantics/logfmt-flags-bare-metric-identity",
+      "loki_api_v1_query_range"
+     ]
+    },
+    {
+     "name": "LI4 rate, logfmt --keep-empty",
+     "query": "rate({job=\"kf\"} | logfmt --keep-empty [5m])",
+     "covers": [
+      "semantics/logfmt-flags-bare-metric-identity",
+      "loki_api_v1_query_range"
+     ]
+    }
+   ]
+  },
   "regexp-exact": {
    "description": "Affected regexp line filters over the public api-gateway production generator: literal boundaries, negation, a common-prefix or, dot repetition and explicit dot-all. The six populated-history ranges measure real-volume cold, repeat and refresh cost; the separate 15m matrix scenes provide newline witnesses and are not long-window performance evidence. RXC1 and RXC2 preserve substring and anchored-selector controls; run with the control set.",
    "ranges": ["1h", "6h", "12h", "18h", "24h", "48h"],
