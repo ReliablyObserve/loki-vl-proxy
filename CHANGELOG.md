@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- When the line count for a `/patterns` range times out, the proxy returns the timeout
+  without starting grouped reads or sampling. The same replica backs off that count
+  for ten seconds for the same tenant, selector and window (#2288).
+
 ## [2.479.1] - 2026-12-17
 
 ### Fixed
@@ -19,9 +25,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   stood apart in the query still apart: `| a .b! > "v"` was printed as `| a .b!>"v"`, which reads the pattern filter
   operator `!>`, so a metric query over a trailing `keep` with such a stage was rewritten into a query that does not
   read back. Loki rejects such a query (`unexpected .`); the proxy still keeps it under the dotted-name decision.
-- When the line count for a `/patterns` range times out, the proxy returns the timeout
-  without starting grouped reads or sampling. The same replica backs off that count
-  for ten seconds for the same tenant, selector and window (#2288).
 
 ## [2.479.0] - 2026-12-16
 
