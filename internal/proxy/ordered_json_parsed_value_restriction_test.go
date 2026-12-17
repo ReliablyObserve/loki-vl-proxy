@@ -142,6 +142,14 @@ func (b *restrictionBackend) serveFieldNames(t testing.TB, w http.ResponseWriter
 	_, _ = w.Write([]byte(`{"values":[` + strings.Join(items, ",") + `]}`))
 }
 
+// rawReadCount is the raw reads counted so far, read under the backend's lock: a read the proxy cancelled may still
+// reach the backend while a test reads the count.
+func (b *restrictionBackend) rawReadCount() int {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.rawReads
+}
+
 func (b *restrictionBackend) reset() {
 	b.mu.Lock()
 	b.rawBytes, b.rawReads, b.listings, b.callPaths = 0, 0, nil, nil
