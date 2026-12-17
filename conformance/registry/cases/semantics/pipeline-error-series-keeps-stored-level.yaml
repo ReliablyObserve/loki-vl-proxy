@@ -1,0 +1,52 @@
+id: semantics/pipeline-error-series-keeps-stored-level
+title: A pipeline error the raw-row evaluator finds names the failing series with its stored detected_level, like Loki (fixed)
+pending: true
+proves:
+  - parser-error-and-label-collision
+  - loki_api_v1_query_range
+  - loki_api_v1_query
+consumer: api
+why: |
+  Loki fails `sum(count_over_time({app="ngv"} | json | error_name="ErrX" [5m]))`
+  with its pipeline error for the failing line's series, which holds the
+  line's structured metadata, `detected_level` among it. The JSON row
+  evaluator reads its raw rows through a field projection (the fields the
+  plan's labels can come from) that kept `level` but not the stored
+  `detected_level`, so the series the proxy named lacked it:
+  `{__error__="JSONParserErr", ..., app="ngv", cluster="c1", error_name="ErrX", service_name="checkout"}`
+  where Loki names the same series with `detected_level="info"`.
+
+  Found by the same-series rule of the Loki metric differential
+  (quality/pipeline-error-series-chosen-at-random): 17 queries, on every
+  request kind, named a series no draw of Loki names at the first failing
+  step. The projection now keeps `detected_level`; every one of them names a
+  series of Loki's first step with a byte-equal complete answer, on both
+  VictoriaLogs versions.
+request:
+  method: GET
+  path: /loki/api/v1/query
+  params:
+    query: 'sum(count_over_time({app="ngv"} | json | error_name="ErrX" [5m]))'
+    time: '2026-01-01T00:00:00Z'
+  headers:
+    X-Scope-OrgID: "0"
+  verify:
+    blocked_by: fixture
+    reason: "held by the recorded engine answers of the metric differential (the fixture's absolute hour is outside both stores' retention)"
+compare:
+  mode: observed
+  fields: [status, content type, error text]
+  expect: |
+    400, text/plain, Loki's pipeline error naming the failing line's series with detected_level.
+gap:
+  status: fixed
+  fixed_by: 'this branch (fix/outer-by-level-label); the PR number once it is opened'
+  impact: api-only
+  effort: S
+  area: 'internal/proxy/ordered_json_valid_split.go orderedJSONRowProjection: the fields the JSON row evaluator reads from a raw row'
+  loki: 'the failing line series holds its structured metadata, detected_level among it'
+  proxy: 'the raw-row projection keeps the stored detected_level, so the named series holds it'
+  planned_test: 'TestPlanMatchesLokiOnMetricQueries (internal/querycorpus, recorded Loki and VictoriaLogs answers: same-series equality of every pipeline-error observation); TestOrderedJSONRowProjection (internal/proxy)'
+  visual: none
+  visual_reason: 'an error answer; Explore shows its text, which the differential compares byte for byte'
+  clusters: []
