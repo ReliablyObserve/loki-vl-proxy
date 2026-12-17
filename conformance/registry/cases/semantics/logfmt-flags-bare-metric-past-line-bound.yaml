@@ -16,6 +16,9 @@ why: |
   A --keep-empty window past the bound whose series the series probe proves over the limit (a series per line, as
   `ts=N ... trace_id=...` lines) answers Loki's series limit error, as the window without the flag does: the flag only
   adds labels, so the window has at least the series the probe names (semantics/logfmt-flags-bare-metric-identity).
+  The probe counts series over the window's first rows, where Loki counts them per step: the closure holds for windows
+  over the limit in every step (the per-line set); a window over the limit only in total (a unique key per line, few
+  lines per step) is not yet compared with Loki, for the flag or without it.
   Still open: such a window the probe does not prove over the limit (the lines above), and --strict past the bound,
   which the probe does not prove: Loki stops a strict line's parse at its first error, so the probe's series are not
   the window's (Loki answers 400 for the per-line set with --strict, the proxy 200).

@@ -69,7 +69,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   without its flags: 6 series where Loki answers 264 in one measurement). A
   `--keep-empty` window with more distinct lines than the series limit answers
   Loki's series limit error when the series probe proves its series over the limit,
-  as the same window without the flag does. Any other flagged window with more
+  as the same window without the flag does (the probe counts series over the
+  window's first rows, where Loki counts them per step: a window over the limit
+  only in total is not yet compared with Loki). Any other flagged window with more
   distinct lines than the series limit still reads the parser without its flags,
   and a `--strict` query under an aggregation, a ranking or `label_replace` still
   answers without Loki's error. The strict reader's position for an invalid key is
