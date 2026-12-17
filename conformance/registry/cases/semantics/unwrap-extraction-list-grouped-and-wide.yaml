@@ -74,15 +74,23 @@ why: |
   labels merge), and the windows merge the buckets in
   the raw read's evaluator, so the answer is byte for byte the raw read's
   (TestListedStatsAnswersAsTheRawRead) and keeps the `@unwrap-list-row-v1:`
-  fence. TestUnwrapExtractionListStatsMatchesLoki (internal/querycorpus, 109
-  queries over clean lines, a table of 81 hostile lines and 19 stored fields
-  (semantics/stored-label-names-as-loki), and the series limit at its
-  boundary (4 and 5 series at the same steps and spread over the window, read
-  by the stats query and by the raw rows, Loki's max_query_series and the
-  proxy's limit both 4; 400 with Loki's text above it) and a clean row also
-  asked under a raw-row bound of 10, Loki's engine and VictoriaLogs v1.56.0
-  and v1.49.0) answers as Loki on every request, 159 of them from the stats
-  read and 281 from the raw rows; TestListedStatsOneReadAndFallback holds the clean read to one call; TestListedStatsWitnessesAreLoadBearing drops each witness in turn,
+  fence. TestUnwrapExtractionListStatsMatchesLoki (internal/querycorpus, 121
+  queries over clean lines, a table of 81 hostile lines and 24 stored fields
+  (pushed to VictoriaLogs as written and to Loki under the names its ingest
+  gives them: semantics/stored-label-names-as-loki), errors set by an earlier
+  stage of the row evaluator, the series limit at its boundary (4 and 5
+  series at the same steps and spread over the window, read by the stats
+  query and by the raw rows, Loki's max_query_series and the proxy's limit
+  both 4; 400 with Loki's text above it) and raw-row bounds (the first clean
+  row and a hostile row under 10 rows, the raw rows past the series limit
+  under a bound of as many rows as they read, which answers Loki's error, and
+  of one fewer, the proxy's own limit refusal held as
+  limits/row-limit-answers-loki-limit-text), Loki's engine and VictoriaLogs
+  v1.56.0 and v1.49.0) answers as Loki on every other request, 179 of them
+  from the stats read and 321 from the raw rows; two rows other reads serve
+  differ on main too and are held as open cases
+  (semantics/json-parse-error-unwrap-stored-field,
+  semantics/drop-error-unwrap-range-keeps-labels); TestListedStatsOneReadAndFallback holds the clean read to one call; TestListedStatsWitnessesAreLoadBearing drops each witness in turn,
   TestVLLogfmtModelMatchesVictoriaLogs and FuzzListedStatsWitnesses hold an
   unflagged line to the same read in both parsers.
 request:

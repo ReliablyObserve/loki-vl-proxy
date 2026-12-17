@@ -15,8 +15,8 @@ import (
 // /label/{name}/values and the label-name inventory. The same key addresses the
 // memory, disk (L2) and peer (L3) tiers and the stale-on-error lookup, so
 // bumping it makes entries written by older binaries unreachable everywhere.
-// "@full-range-form-v4": older binaries named a valid stored label name with a double, leading-double or trailing
-// underscore as its collapsed form under -label-style=underscores (`__other` as `_other`, `a_` as `a`).
+// "@full-range-form-v4": older binaries trimmed a trailing underscore from a stored label name and collapsed a
+// double-underscore wrapper under -label-style=underscores (`a_` as `a`, `__name__` as `_name`), where Loki keeps both.
 // "@full-range-form-v3": older binaries cached answers covering only the most recent
 // minutes (names) or hours (values) of the requested range. '@' cannot appear
 // in a Loki label name or in an encoded query string, so versioned keys never
@@ -31,7 +31,7 @@ const labelMetadataCacheKeyVersion = "@full-range-form-v4"
 // one without share one entry. Keys with the extensions on are unchanged.
 const labelParamsIgnoredCacheKeyVersion = "@params-ignored-v1"
 
-// volumeCacheKeyVersion: "@bytes-form-v3" fences the collapsed label names of older binaries (labelMetadataCacheKeyVersion).
+// volumeCacheKeyVersion: "@bytes-form-v3" fences the trimmed label names of older binaries (labelMetadataCacheKeyVersion).
 // Older binaries cached volumes as line counts stamped
 // at bucket starts; volumes are now bytes stamped like Loki. The form version
 // fences entries written under URL-only POST identities.
@@ -43,8 +43,8 @@ const indexStatsCacheKeyVersion = "@form-v1"
 
 // logLineCacheKeyVersion versions the cache keys of log query responses and
 // query_range windows, which the disk (L2) and peer (L3) tiers keep for up to
-// a day. "line-v7": older binaries named a valid stored label name with double or trailing underscores as its
-// collapsed form under -label-style=underscores (labelMetadataCacheKeyVersion). "line-v6": older binaries also hid a stored level beside a JSON line
+// a day. "line-v7": older binaries trimmed a trailing underscore from a stored label name and collapsed a
+// double-underscore wrapper under -label-style=underscores (labelMetadataCacheKeyVersion). "line-v6": older binaries also hid a stored level beside a JSON line
 // holding a level key when the row stores fields beside its line
 // (storesFieldsBesideLine). "line-v5": older binaries also exposed an unlisted
 // projected level field from JSON/logfmt extraction-list lines and their range
@@ -53,14 +53,14 @@ const indexStatsCacheKeyVersion = "@form-v1"
 const logLineCacheKeyVersion = "line-v7"
 
 // detectedMetadataCacheKeyVersion versions the cache keys of /detected_fields,
-// /detected_field/{name}/values and /detected_labels. "@detected-level-form-v3" fences the collapsed label names of
+// /detected_field/{name}/values and /detected_labels. "@detected-level-form-v3" fences the trimmed label names of
 // older binaries (labelMetadataCacheKeyVersion). "@detected-level-form-v2":
 // older binaries listed detected_level with parsers and the stored level
 // values, and hid a detected_level stream label. The form version also fences
 // entries written under URL-only POST identities.
 const detectedMetadataCacheKeyVersion = "@detected-level-form-v3"
 
-// seriesCacheKeyVersion versions the cache keys of /series answers: "@label-names-v1" fences the collapsed label names
+// seriesCacheKeyVersion versions the cache keys of /series answers: "@label-names-v1" fences the trimmed label names
 // of older binaries (labelMetadataCacheKeyVersion).
 const seriesCacheKeyVersion = "@label-names-v1"
 

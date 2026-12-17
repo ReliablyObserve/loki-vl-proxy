@@ -47,6 +47,7 @@ import (
 	"github.com/grafana/loki/v3/pkg/util/marshal"
 	"github.com/grafana/loki/v3/pkg/util/server"
 	"github.com/grafana/loki/v3/pkg/util/validation"
+	"github.com/prometheus/otlptranslator"
 	"github.com/prometheus/prometheus/model/labels"
 )
 
@@ -84,6 +85,9 @@ type Input struct {
 	Requests []Request `json:"requests"`
 	// MaxSeries is the tenant's max_query_series for the data set's requests; 0 sets none a data set reaches.
 	MaxSeries int `json:"max_series,omitempty"`
+	// IngestNames renames every structured metadata name as Loki's distributor does at push (the OTLP label namer
+	// at its defaults), which the engine alone skips; a name the namer refuses fails the data set, as the push fails.
+	IngestNames bool `json:"ingest_names,omitempty"`
 }
 
 // Answer is Loki's answer to one request: the HTTP status and the body (the response JSON for a 200, with its
@@ -133,6 +137,11 @@ func run(in, out string) error {
 		var input Input
 		if err := json.Unmarshal(sc.Bytes(), &input); err != nil {
 			return err
+		}
+		if input.IngestNames {
+			if err := ingestNames(input.Streams); err != nil {
+				return err
+			}
 		}
 		q := newQuerier(input.Streams)
 		lim := limits{maxSeries: input.MaxSeries}
@@ -284,6 +293,28 @@ type stream struct {
 	labels  labels.Labels
 	hash    uint64
 	entries []Entry
+}
+
+// ingestNames renames the structured metadata names of every entry as a push to Loki stores them.
+func ingestNames(in []Stream) error {
+	namer := otlptranslator.LabelNamer{}
+	for _, s := range in {
+		for i, e := range s.Entries {
+			if len(e.Metadata) == 0 {
+				continue
+			}
+			renamed := make(map[string]string, len(e.Metadata))
+			for name, value := range e.Metadata {
+				n, err := namer.Build(name)
+				if err != nil {
+					return fmt.Errorf("push refused: %w", err)
+				}
+				renamed[n] = value
+			}
+			s.Entries[i].Metadata = renamed
+		}
+	}
+	return nil
 }
 
 func newQuerier(in []Stream) *querier {

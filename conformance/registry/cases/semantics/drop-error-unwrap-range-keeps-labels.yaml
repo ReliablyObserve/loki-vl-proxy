@@ -1,0 +1,45 @@
+id: semantics/drop-error-unwrap-range-keeps-labels
+title: A range function after `| logfmt | json | drop __error__ | unwrap` drops the parsed and stored labels from its series at range kinds (open)
+pending: true
+proves:
+  - loki_api_v1_query_range
+consumer: explore
+why: |
+  Recorded from Loki's engine and VictoriaLogs v1.56.0 and v1.49.0
+  (TestUnwrapExtractionListStatsMatchesLoki, internal/querycorpus, the
+  err-prov rows):
+
+    min_over_time({case="err-prov"} | logfmt | json | drop __error__ | unwrap amount [5m])
+
+  Loki's series keeps every label but the unwrapped one: the stream labels,
+  the parsed msg and n, and the stored stored_amount. The proxy's range answer
+  (its stats pushdown) keeps the stream labels only; the instant answer (raw
+  rows) equals Loki's. Main answers the same. Not changed here: the request is
+  served by the generic parser stats pushdown, not by the listed logfmt stats
+  route.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'min_over_time({app="ledger"} | logfmt | json | drop __error__ | unwrap amount [5m])'
+    start: 'now-1h'
+    end: 'now'
+    step: '60s'
+  headers:
+    X-Scope-OrgID: "0"
+compare:
+  mode: observed
+  fields: [status, series]
+  expect: |
+    Loki's series: every label but the unwrapped one.
+gap:
+  status: open
+  impact: explore-visible
+  effort: M
+  area: 'internal/proxy parser stats pushdown after two parsers and drop __error__'
+  loki: 'the series of a range function without grouping keeps the parsed and stored labels'
+  proxy: 'stream labels only at range kinds'
+  planned_test: 'TestUnwrapExtractionListStatsMatchesLoki (internal/querycorpus: the rows are held as this known difference)'
+  visual: none
+  visual_reason: 'series labels in a panel legend; held by the recorded engine differential'
+  clusters: []

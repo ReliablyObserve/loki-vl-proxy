@@ -500,18 +500,25 @@ func (lt *LabelTranslator) metadataFieldExposures(vlField string, mode MetadataF
 	return result
 }
 
-// isValidLabelName reports whether name is a label name Loki answers as stored, which SanitizeLabelName returns
-// unchanged: ASCII [a-zA-Z_][a-zA-Z0-9_]*, underscores in any number and place (`__other`, `a__b`, `a_`, `_`).
+// isValidLabelName reports whether SanitizeLabelName returns name unchanged: ASCII [a-zA-Z_][a-zA-Z0-9_]* with no
+// run of two underscores, and not a lone underscore (`a_`, `_odd`, `a_b`). A name that is not (`a__b`, `__name__`)
+// takes the slow path, which may still return it unchanged.
 // Precondition: name is not empty (SanitizeLabelName guards against empty input).
 func isValidLabelName(name string) bool {
 	c0 := name[0]
 	if c0 >= '0' && c0 <= '9' {
 		return false // would need "key_" prefix
 	}
+	if name == "_" {
+		return false
+	}
 	for i := 0; i < len(name); i++ {
 		c := name[i]
 		if c >= utf8.RuneSelf {
 			return false // multi-byte: fall through to slow path
+		}
+		if c == '_' && i > 0 && name[i-1] == '_' {
+			return false
 		}
 		if (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') && (c < '0' || c > '9') && c != '_' {
 			return false
@@ -520,53 +527,51 @@ func isValidLabelName(name string) bool {
 	return true
 }
 
-// SanitizeLabelName converts a field name to a valid Prometheus/Loki label name.
-// A name that is one already (isValidLabelName) is returned unchanged, with no allocation: Loki answers a stored
-// `__other`, `a__b` or `a_` under that name. Any other name: replace [^a-zA-Z0-9_] with _, collapse consecutive
-// underscores, trim trailing underscores, prefix "key_" if the result starts with a digit.
-// Slow-path: single-pass O(n) scan — avoids regex allocation and the O(n²) double-underscore
-// collapse loop of the previous implementation.
+// SanitizeLabelName converts a field name to the label name Loki stores a structured metadata field of that name
+// under: Loki renames every structured metadata name at ingest (recorded from a live Loki push:
+// semantics/stored-label-names-as-loki). Every run of characters other than [a-zA-Z0-9] (underscores included)
+// becomes one underscore; a name wrapped in double underscores (`__name__`, `__error__`) keeps the wrapper around
+// its renamed inside; "key_" is prefixed to a name that starts with a digit. A trailing underscore is kept. A name
+// that renames to underscores only (`_`, `___`, `é`) is one Loki refuses to store: it is answered as key_empty, as
+// is the empty name.
+// The fast path (isValidLabelName) returns a name the renaming leaves unchanged with no allocation; the slow path
+// is one O(n) scan.
 func SanitizeLabelName(name string) string {
 	if name == "" {
 		return "key_empty"
 	}
-	// Fast-path: if name is already a valid Prometheus label, return as-is.
 	if isValidLabelName(name) {
 		return name
 	}
-	// Slow path: sanitize invalid names
-	b := make([]byte, 0, len(name))
+	inner, wrapped := name, len(name) >= 4 && strings.HasPrefix(name, "__") && strings.HasSuffix(name, "__")
+	if wrapped {
+		inner = name[2 : len(name)-2]
+	}
+	b := make([]byte, 0, len(name)+4)
+	if wrapped {
+		b = append(b, '_', '_')
+	}
 	prevUnderscore := false
-	for i := 0; i < len(name); {
-		r, size := rune(name[i]), 1
-		if name[i] >= utf8.RuneSelf {
-			r, size = utf8.DecodeRuneInString(name[i:])
+	for i := 0; i < len(inner); {
+		r, size := rune(inner[i]), 1
+		if inner[i] >= utf8.RuneSelf {
+			r, size = utf8.DecodeRuneInString(inner[i:])
 		}
 		i += size
-		valid := (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '_'
-		if !valid {
-			if prevUnderscore {
-				continue // collapse: invalid char after underscore → skip
-			}
-			b = append(b, '_')
-			prevUnderscore = true
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') {
+			b = append(b, byte(r)) // safe: only ASCII at this point
+			prevUnderscore = false
 			continue
 		}
-		if r == '_' {
-			if prevUnderscore {
-				continue // collapse consecutive underscores
-			}
+		if !prevUnderscore {
+			b = append(b, '_')
 			prevUnderscore = true
-		} else {
-			prevUnderscore = false
 		}
-		b = append(b, byte(r)) // safe: only ASCII at this point
 	}
-	// Trim trailing underscores.
-	for len(b) > 0 && b[len(b)-1] == '_' {
-		b = b[:len(b)-1]
+	if wrapped {
+		b = append(b, '_', '_')
 	}
-	if len(b) == 0 {
+	if strings.Trim(string(b), "_") == "" {
 		return "key_empty"
 	}
 	if b[0] >= '0' && b[0] <= '9' {

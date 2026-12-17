@@ -23,15 +23,17 @@ func TestIsValidLabelName(t *testing.T) {
 		{"a_b_c", true},
 		{"_a", true},
 		{"_ab_cd", true},
-		// Underscores in any number and place: Loki answers these names as stored.
-		{"foo__bar", true},
+		// A single underscore anywhere, a trailing one included: Loki stores the name as it is.
 		{"foo_", true},
 		{"_foo_", true},
-		{"___", true},
-		{"_", true},
 		{"_trailing_", true},
-		{"__lvp_bad", true},
-		{"__name__", true},
+
+		// A run of underscores, or a lone one: Loki renames them at ingest (the slow path).
+		{"foo__bar", false},
+		{"___", false},
+		{"_", false},
+		{"__lvp_bad", false},
+		{"__name__", false},
 
 		// Names needing sanitization (would be modified)
 		{"service.name", false}, // dot would be replaced with underscore
@@ -74,13 +76,19 @@ func TestSanitizeLabelName(t *testing.T) {
 		{"", "key_empty"},
 		{"normal_label", "normal_label"},
 		{"MixedCase.Field", "MixedCase_Field"},
-		// A valid name is kept as stored, as Loki answers it; only an invalid one is rewritten (and collapsed).
-		{"__other", "__other"},
-		{"a__b", "a__b"},
+		// Loki's ingest renaming of a structured metadata name (recorded: TestSanitizeLabelNameMatchesRecordedLokiIngest).
+		{"__other", "_other"},
+		{"a__b", "a_b"},
 		{"a_", "a_"},
-		{"__", "__"},
+		{"a__", "a_"},
+		{"__", "key_empty"},
+		{"_", "key_empty"},
+		{"__name__", "__name__"},
+		{"__error_details__", "__error_details__"},
+		{"__a__b__", "__a_b__"},
 		{"a..b", "a_b"},
 		{"a._b", "a_b"},
+		{"café", "caf_"},
 	}
 
 	for _, tt := range tests {

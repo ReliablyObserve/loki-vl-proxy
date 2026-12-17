@@ -37,13 +37,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   escapes, control bytes, Unicode spaces, an empty key, a `=` inside a listed value, a pair of the alias's own name, a
   stored field of a listed name) and values the conversion rejects are found in the same query and still answered
   from the rows, so every answer stays Loki's. The stats query is the request's only VictoriaLogs call.
-- Under `-label-style=underscores`, a stored field whose name is already a valid label name keeps it, as Loki answers
-  it: structured metadata `__other`, `a__b`, `a_` and `_` were answered as `_other`, `a_b`, `a` and `key_empty`, and a
-  stored `a_` beside `| logfmt a="amount", msg | unwrap a` was read as the unwrapped label (400 where Loki answers).
-  Names that are not valid label names, such as dotted ones, are written as before. A range function over an
-  unwrapped label read row by row now fails with Loki's pipeline error on a stored `__error__` (its series keeps the
-  unwrapped label) and leaves a stored `__error_details__` without `__error__` out of the series. Answers cached
-  before the fix are not served.
+- Under `-label-style=underscores`, a stored field answers under the name Loki gives a structured metadata name at
+  ingest: a trailing underscore is kept (`a_` was answered as `a`, and beside `| logfmt a="amount", msg | unwrap a` it
+  was read as the unwrapped label, 400 where Loki answers), and a name wrapped in double underscores keeps its wrapper
+  (`__name__` was `_name`). Runs of underscores and dots are still written as one underscore (`a__b`, `a.b` as `a_b`),
+  as Loki writes them. A range function over an unwrapped label read row by row now fails with Loki's pipeline error
+  on a stored `__error__` (its series keeps the unwrapped label) and leaves a stored `__error_details__` without
+  `__error__` out of the series. Answers cached before the fix are not served.
 
 ## [2.479.1] - 2026-12-17
 

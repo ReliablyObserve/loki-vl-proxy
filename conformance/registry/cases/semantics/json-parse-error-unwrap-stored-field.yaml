@@ -1,0 +1,47 @@
+id: semantics/json-parse-error-unwrap-stored-field
+title: A range function over a stored field unwrapped after `| json` on lines that are not JSON answers 200 where Loki answers the parser error (open)
+pending: true
+proves:
+  - loki_api_v1_query_range
+  - loki_api_v1_query
+consumer: explore
+why: |
+  Recorded from Loki's engine and VictoriaLogs v1.56.0 and v1.49.0
+  (TestUnwrapExtractionListStatsMatchesLoki, internal/querycorpus, the
+  err-prov rows):
+
+    max_over_time({case="err-prov"} | json | unwrap stored_amount [5m])
+
+  over logfmt lines with a structured metadata field stored_amount: every
+  line fails the json parser, so Loki answers 400 `pipeline error:
+  'JSONParserErr' for series: ...` (the unwrapped value converts; the error
+  stays). The proxy reads the stored field, leaves the parser's error out and
+  answers 200 with the values, instant and every range kind, lowering on and
+  off. Main answers the same. Not changed here: the request is served by the
+  generic json unwrap read, not by the listed logfmt stats route.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'max_over_time({app="ledger"} | json | unwrap stored_amount [5m])'
+    start: 'now-1h'
+    end: 'now'
+    step: '60s'
+  headers:
+    X-Scope-OrgID: "0"
+compare:
+  mode: observed
+  fields: [status, error]
+  expect: |
+    400, Loki's pipeline error text for the JSONParserErr series.
+gap:
+  status: open
+  impact: edge
+  effort: M
+  area: 'internal/proxy json unwrap read (unpack_json raw rows and its stats pushdown)'
+  loki: 'a parser error on the line fails the metric query even when the unwrapped label is a stored field that converts'
+  proxy: '200 with the stored field''s values'
+  planned_test: 'TestUnwrapExtractionListStatsMatchesLoki (internal/querycorpus: the rows are held as this known difference)'
+  visual: none
+  visual_reason: 'an error answer Explore shows as text; held by the recorded engine differential'
+  clusters: []

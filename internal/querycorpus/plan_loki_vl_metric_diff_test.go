@@ -706,6 +706,7 @@ func recordMetricAnswers(t *testing.T, path string, queries []metricQuery) {
 		recs[i] = &metricRecord{Q: mq.q, Inputs: mq.inputsHash(), Loki: map[string]metricLokiAnswer{}, VL: map[string]map[string]metricVLAnswer{}}
 		sets[i].Streams = mq.fix.lokiStreams()
 		sets[i].MaxSeries = mq.maxSeries
+		sets[i].IngestNames = mq.fix.IngestNames
 		for _, r := range mq.reqs {
 			sets[i].Requests = append(sets[i].Requests, oraclerun.EngineRequest{ID: strconv.Itoa(i) + "/" + r.kind, Instant: r.instant, Form: r.form.Encode()})
 		}

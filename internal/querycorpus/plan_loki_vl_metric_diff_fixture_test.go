@@ -59,6 +59,9 @@ type metricFixture struct {
 	Entries []metricEntry       `json:"entries"`
 	// Selected is how many entries a selector of the query selects.
 	Selected int `json:"-"`
+	// IngestNames pushes each structured metadata name to VictoriaLogs as written and to Loki, which renames it at
+	// ingest (the engine oracle's ingest_names): the two stores of one push.
+	IngestNames bool `json:"ingest_names,omitempty"`
 }
 
 // metricStreamLevels are the detected_level values of the streams, by stream index.
@@ -266,9 +269,10 @@ func (f metricFixture) vlRows(toVL func(string) string) []oraclerun.ServeRow {
 		}
 		for _, k := range sortedKeys(e.Metadata) {
 			name := toVL(k)
-			if k == "detected_level" {
+			if k == "detected_level" || f.IngestNames {
 				// The Loki push API stores structured metadata under its own name: the level is the field
-				// detected_level, whatever name the profile reads a level label from.
+				// detected_level, whatever name the profile reads a level label from, and a pushed name is
+				// stored as written.
 				name = k
 			}
 			fields = append(fields, [2]string{name, e.Metadata[k]})
