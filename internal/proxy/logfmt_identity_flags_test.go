@@ -209,7 +209,8 @@ func TestLogfmtIdentityFlaggedLineReadOnly(t *testing.T) {
 
 // logfmtIdentityRepeatBackend is a VictoriaLogs whose rows repeat one of distinct lines bucket after bucket: bucket k
 // holds the line `b= n=<k mod distinct>`, so a window has at most distinct groups however long it is, and two spans of
-// one window hold the same lines. The bound counts a span's buckets of the request's grid (bucket wide). A stats read that is not the line read (the flag-blind routes) is counted as blind.
+// one window hold the same lines. The bound counts a span's buckets of the request's grid (bucket wide). A stats read that is not the line read (the flag-blind routes, answered with each line's canonical value) is counted as blind, and the
+// distinct lines of a --strict window's screen (each well formed) as distinct.
 // A raw-row read (the per-entry evaluator's) answers a row a bucket, the line `connection <k mod distinct> closed`
 // (text without pairs: one series bare or --strict), and is counted as rows.
 func logfmtIdentityRepeatBackend(t *testing.T, distinct int64, bucket time.Duration) (*httptest.Server, func() map[string]int) {
@@ -230,12 +231,12 @@ func logfmtIdentityRepeatBackend(t *testing.T, distinct int64, bucket time.Durat
 		case "/select/logsql/stream_field_names":
 			_, _ = w.Write([]byte(`{"values":[{"value":"app","hits":1}]}`))
 		case "/select/logsql/stats_query_range":
-			if !strings.Contains(query, "| stats by (_stream, level, detected_level, _msg) count() as c") {
+			line := strings.Contains(query, "| stats by (_stream, level, detected_level, _msg) count() as c")
+			if line {
+				note("line")
+			} else {
 				note("blind")
-				_, _ = w.Write([]byte(`{"status":"success","data":{"resultType":"matrix","result":[]}}`))
-				return
 			}
-			note("line")
 			start, _ := parseVLStatsTime(r.Form.Get("start"))
 			end, _ := parseVLStatsTime(r.Form.Get("end"))
 			step, _ := parseVLWholeDuration(r.Form.Get("step"))
@@ -247,8 +248,14 @@ func logfmtIdentityRepeatBackend(t *testing.T, distinct int64, bucket time.Durat
 			}
 			series := make([]string, 0, len(values))
 			for i := int64(0); i < distinct; i++ { // in VictoriaLogs' order of the labels, as the extent cache keeps them
-				if v := values[i]; len(v) > 0 {
+				v := values[i]
+				switch {
+				case len(v) == 0:
+				case line:
 					series = append(series, fmt.Sprintf(`{"metric":{"__name__":"c","_stream":"{app=\"a\"}","_msg":"b= n=%03d"},"values":[%s]}`, i, strings.Join(v, ",")))
+				default:
+					// the screened read: each line's canonical value, as the series probe reads it
+					series = append(series, fmt.Sprintf(`{"metric":{"__name__":"c","__lvp_sid":"{__lvp_p_n=\"%03d\",_stream=\"{app=\\\"a\\\"}\",detected_level=\"info\"}","__lvp_d":""},"values":[%s]}`, i, strings.Join(v, ",")))
 				}
 			}
 			fmt.Fprintf(w, `{"status":"success","data":{"resultType":"matrix","result":[%s]}}`, strings.Join(series, ","))
@@ -258,6 +265,14 @@ func logfmtIdentityRepeatBackend(t *testing.T, distinct int64, bucket time.Durat
 				note("probe")
 				for i := int64(0); i < distinct; i++ {
 					fmt.Fprintf(w, `{"__lvp_sid":"{__lvp_p_n=\"%03d\",_stream=\"{app=\\\"a\\\"}\",detected_level=\"info\"}","__lvp_d":""}`+"\n", i)
+				}
+				return
+			}
+			if strings.Contains(query, "| stats by (_msg) count() as c") {
+				// the distinct lines a --strict window is screened with: the line read's lines, each well formed
+				note("distinct")
+				for i := int64(0); i < distinct; i++ {
+					fmt.Fprintf(w, `{"_msg":"b= n=%03d","c":"1"}`+"\n", i)
 				}
 				return
 			}
@@ -272,7 +287,11 @@ func logfmtIdentityRepeatBackend(t *testing.T, distinct int64, bucket time.Durat
 				fmt.Fprintf(w, `{"n":"%d"}`+"\n", n)
 				return
 			}
-			note("rows")
+			if strings.Contains(query, " as __p_h ") {
+				note("levels") // the stored level fields' presence, not a row read
+			} else {
+				note("rows")
+			}
 			from, _ := time.Parse(time.RFC3339Nano, r.Form.Get("start"))
 			to, _ := time.Parse(time.RFC3339Nano, r.Form.Get("end"))
 			for k := statsExtentFloorDiv(from.UnixNano()+int64(bucket)-1, int64(bucket)); k*int64(bucket) < to.UnixNano(); k++ {

@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"math"
@@ -16,6 +17,7 @@ import (
 	fj "github.com/valyala/fastjson"
 
 	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/lower"
 )
@@ -36,7 +38,10 @@ import (
 // A query written with logfmt flags (`--strict`, `--keep-empty`, logfmtIdentityStageOf) names each group with them, as
 // Loki's reader reads them: under --strict the first pair it rejects answers its pipeline error, under --keep-empty a
 // key with an empty value is a label. The screened read reads the line with VictoriaLogs' parser, which has neither, so
-// such a query is answered by the line read alone: a window the line read does not take is not the route's.
+// such a query is answered by the line read alone: a window the line read does not take is not the route's. One
+// exception: a --strict query (without --keep-empty) whose window holds no line Loki's strict reader rejects is the
+// query without the flag (a well-formed line's pairs are the same either way), so after the bound a list of the
+// window's distinct lines (logfmtStrictLinesWellFormed) sends it to the screened read instead of the line read.
 
 // logfmtIdentityLineOp names the line read's decisions in the internal operation metrics.
 const logfmtIdentityLineOp = "logfmt_identity_line_read"
@@ -143,6 +148,11 @@ func (p *Proxy) fetchLogfmtIdentityLines(ctx context.Context, plan *queryplan.Pl
 			return nil, false, flagged, held, nil
 		}
 		p.recordLogfmtIdentityLine("line", started)
+	}
+	if flagged && stage.Strict && !stage.KeepEmpty && p.logfmtStrictLinesWellFormed(ctx, selector, params) {
+		// --strict rejects none of the window's lines: Loki reads each as the stage without the flag does (the pairs
+		// of a well-formed line are the same), so the screened read answers the window.
+		return nil, false, false, held, nil
 	}
 	resp, err := p.vlPost(ctx, "/select/logsql/stats_query_range", params)
 	if err != nil {
@@ -424,6 +434,55 @@ func (p *Proxy) logfmtIdentityLinesWithin(ctx context.Context, text string, from
 		return false, false
 	}
 	return n <= int64(budget), true
+}
+
+// logfmtStrictLinesWellFormed reports whether Loki's --strict reader (templateLogfmtStrictPairs) rejects none of the
+// distinct lines of the line read's window (params' start and end), read with one row per line
+// (lower.LogfmtIdentityDistinctLines). The window was bounded before (no more distinct lines than the line read's
+// groups), and the list is a small part of the line read, which groups each line again in every bucket. false when
+// a line is malformed or the list could not be read: the line read answers the window then.
+func (p *Proxy) logfmtStrictLinesWellFormed(ctx context.Context, selector logsql.FilterExpr, params url.Values) bool {
+	started := time.Now()
+	list := url.Values{
+		"query": {logfmtIdentityLineText(selector, lower.LogfmtIdentityDistinctLines()...)},
+		"start": {params.Get("start")},
+		"end":   {params.Get("end")},
+	}
+	resp, err := p.vlPost(ctx, "/select/logsql/query", list)
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= http.StatusBadRequest {
+		return false
+	}
+	const maxBytes = 64 << 20
+	body, err := readBodyLimited(resp.Body, maxBytes)
+	if err != nil {
+		return false
+	}
+	var parser fj.Parser
+	for len(body) > 0 {
+		row := body
+		if i := bytes.IndexByte(body, '\n'); i >= 0 {
+			row, body = body[:i], body[i+1:]
+		} else {
+			body = nil
+		}
+		if len(bytes.TrimSpace(row)) == 0 {
+			continue
+		}
+		v, err := parser.ParseBytes(row)
+		if err != nil {
+			return false
+		}
+		if templateLogfmtStrictPairs(string(v.GetStringBytes("_msg")), func(string, string) bool { return true }) != "" {
+			p.recordLogfmtIdentityLine("strict_malformed", started)
+			return false
+		}
+	}
+	p.recordLogfmtIdentityLine("strict_well_formed", started)
+	return true
 }
 
 // logfmtIdentityFlaggedSeriesProbe answers Loki's series limit error for a window written with --keep-empty alone whose

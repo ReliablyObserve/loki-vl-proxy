@@ -18,23 +18,26 @@ import (
 )
 
 // A --strict leaf under an aggregation is answered through the identity route alone when the route takes its window
-// (the line read, no raw row), the series limit held on the aggregation's series with the limit's own number (the
-// folded operands' ceiling never shows), and a window the route turns away (its bound cannot be read) is read once,
-// by the aggregation's own entry read: the leaf never reads the entries itself.
+// (no raw row): every distinct line well formed, by the screened read (--strict rejects none of them); a window that
+// holds a malformed line, by the line read. The series limit is held on the aggregation's series with the limit's own
+// number (the folded operands' ceiling never shows), and a window the route turns away (its bound cannot be read) is
+// read once, by the aggregation's own entry read: the leaf never reads the entries itself.
 //
-// conformance: semantics/logfmt-strict-parser-error-not-raised
+// conformance: semantics/logfmt-strict-parser-error-not-raised, semantics/logfmt-flags-bare-metric-identity
 func TestLogfmtIdentityWrappedStrictLeafReadOnce(t *testing.T) {
 	for _, c := range []struct {
 		name       string
 		distinct   int64
 		boundFails bool
+		malformed  bool
 		code       int
 		series     int
-		line, rows bool
+		read       string
 	}{
-		{"leaf within the limit", 20, false, http.StatusOK, 20, true, false},
-		{"aggregation past the limit", 100, false, http.StatusBadRequest, 0, true, false},
-		{"leaf turned away", 20, true, http.StatusOK, 1, false, true},
+		{"leaf within the limit", 20, false, false, http.StatusOK, 20, "blind"},
+		{"leaf within the limit, a malformed line", 20, false, true, http.StatusOK, 20, "line"},
+		{"aggregation past the limit", 100, false, false, http.StatusBadRequest, 0, "blind"},
+		{"leaf turned away", 20, true, false, http.StatusOK, 1, "rows"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			srv, calls := logfmtIdentityRepeatBackend(t, c.distinct, 5*time.Second)
@@ -45,8 +48,13 @@ func TestLogfmtIdentityWrappedStrictLeafReadOnce(t *testing.T) {
 				body, _ := io.ReadAll(r.Body)
 				r.Body = io.NopCloser(bytes.NewReader(body))
 				form, _ := url.ParseQuery(string(body))
-				if c.boundFails && strings.Contains(form.Get("query")+r.URL.Query().Get("query"), "count_uniq(_stream, level, detected_level, _msg)") {
+				query := form.Get("query") + r.URL.Query().Get("query")
+				if c.boundFails && strings.Contains(query, "count_uniq(_stream, level, detected_level, _msg)") {
 					http.Error(w, "busy", http.StatusServiceUnavailable)
+					return
+				}
+				if c.malformed && strings.Contains(query, "| stats by (_msg) count() as c") {
+					_, _ = w.Write([]byte(`{"_msg":"b= n=000","c":"1"}` + "\n" + `{"_msg":"b=x\"y","c":"1"}` + "\n"))
 					return
 				}
 				forward.ServeHTTP(w, r)
@@ -70,8 +78,10 @@ func TestLogfmtIdentityWrappedStrictLeafReadOnce(t *testing.T) {
 			if c.code != http.StatusOK && !strings.Contains(body, "maximum number of series (60)") {
 				t.Fatalf("limit text %.300s", body)
 			}
-			if (got["line"] > 0) != c.line || (got["rows"] > 0) != c.rows {
-				t.Fatalf("calls %v, want line %v rows %v", got, c.line, c.rows)
+			for _, read := range []string{"blind", "line", "rows"} {
+				if (got[read] > 0) != (read == c.read) {
+					t.Fatalf("calls %v, want the %s read alone", got, c.read)
+				}
 			}
 		})
 	}

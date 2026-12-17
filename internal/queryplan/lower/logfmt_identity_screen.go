@@ -69,6 +69,13 @@ func LogfmtIdentityLineBound(budget int) []logsql.Pipe {
 	}}}}
 }
 
+// LogfmtIdentityDistinctLines are the pipes that list the distinct lines of a window, one row each: a --strict
+// query whose lines Loki's strict reader rejects none of is read as the query without the flag. Read after the line
+// bound, so it lists no more lines than the line read has groups.
+func LogfmtIdentityDistinctLines() []logsql.Pipe {
+	return []logsql.Pipe{logsql.PipeStats{By: []logsql.GroupKey{{Field: "_msg"}}, Funcs: []logsql.StatsFuncAlias{{Func: logsql.Count{}, Alias: "c"}}}}
+}
+
 // LogfmtIdentityDirtyField is the field the screen writes "1" into for a row VictoriaLogs may read differently.
 const LogfmtIdentityDirtyField = "__lvp_d"
 

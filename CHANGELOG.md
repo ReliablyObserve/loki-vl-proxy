@@ -14,6 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`| logfmt amount | unwrap amount`), answers a cold query_range of 30 minutes or more 25-50% faster. VictoriaLogs now
   sends only the listed keys' values instead of every line, and keeps the line where its logfmt reader and Loki's may
   differ. A read shorter than 20 minutes still reads the whole rows. The answers are unchanged.
+- A range function over `| logfmt --strict` (for example `sum by (level) (count_over_time({app="api"} | logfmt --strict [5m]))`)
+  whose window holds no line the strict parser rejects is answered as the same query without the flag. The proxy
+  first lists the window's distinct lines once and checks each with Loki's strict reading, instead of grouping every
+  line again in every bucket. A window with a rejected line is read as before. The answers are unchanged.
 
 ### Fixed
 

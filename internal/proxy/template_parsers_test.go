@@ -211,9 +211,10 @@ func TestTemplateGroupedRead(t *testing.T) {
 }
 
 // FuzzTemplateLogfmtStrict holds the --strict reading of logfmt on any line: it never panics, an error names a position
-// on the line (1 to its length + 1), and a line it reads without an error gives the pairs the lenient reading gives.
+// on the line (1 to its length + 1), and a line it reads without an error gives the pairs the lenient reading gives
+// (a --strict window none of whose lines it rejects is read as the window without the flag).
 //
-// conformance: semantics/template-function-parsers-and-unwrap
+// conformance: semantics/template-function-parsers-and-unwrap, semantics/logfmt-flags-bare-metric-identity
 func FuzzTemplateLogfmtStrict(f *testing.F) {
 	for _, s := range []string{`a=1 b= c="q z" d e=1`, `a=1 b="open`, `a=1 =x`, `k"y=1`, `b=x"y`, `b=x=y`, `b="\q"`, `b="x"c=2`, "é=1 \xff=2", ""} {
 		f.Add(s)
