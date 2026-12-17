@@ -3,6 +3,7 @@ package proxy
 import (
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -76,6 +77,7 @@ func responseKeyFencesForMode(r *http.Request, query string, site responseKeySit
 	var b fenceChain
 	b.add(orderedJSONVectorFence(r, query, other, jsonWord))
 	b.add(bareJSONMetricFence(r, query, jsonWord))
+	b.add(sentParserFlagsFence(r, logfmtWord))
 	if site == responseKeyInnerQueryRange {
 		b.add(logfmtPresenceFence(r, query, logfmtWord))
 	}
@@ -741,4 +743,19 @@ func dropReadResponseKeyVersion(query string, other bool) string {
 		return dropReadResponseVersion
 	}
 	return ""
+}
+
+// sentParserFlagsFence keys an answer to a query whose handler text left out its logfmt flags with the query as sent
+// (sentParserFlagsText), length-prefixed: the identity route reads the lines with the flags (logfmtIdentityStageOf),
+// so that answer is never the one of the same query without them. logfmtWord is whether the query holds the word
+// logfmt.
+func sentParserFlagsFence(r *http.Request, logfmtWord bool) string {
+	if r == nil || !logfmtWord {
+		return ""
+	}
+	sent := sentParserFlagsText(r.Context())
+	if sent == "" {
+		return ""
+	}
+	return ":lfpf" + strconv.Itoa(len(sent)) + ":" + sent
 }

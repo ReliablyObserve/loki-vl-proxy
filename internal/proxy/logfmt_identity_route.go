@@ -19,6 +19,7 @@ import (
 	fj "github.com/valyala/fastjson"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/cache"
+	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/lower"
@@ -73,12 +74,16 @@ func (p *Proxy) serveLogfmtIdentity(w http.ResponseWriter, r *http.Request, star
 		return false
 	}
 	ctx := r.Context()
+	stage, ok := logfmtIdentityStageOf(ctx, plan)
+	if !ok {
+		return false
+	}
 	endpoint := "query_range"
 	if instant {
 		endpoint = "query"
 	}
 	readAt := time.Now().UnixNano()
-	series, ok, err := p.fetchLogfmtIdentityBuckets(ctx, plan, spec, startNanos, endNanos, stepNanos)
+	series, ok, err := p.fetchLogfmtIdentityBuckets(ctx, plan, stage, spec, startNanos, endNanos, stepNanos)
 	if !ok {
 		return false
 	}
@@ -103,6 +108,28 @@ func (p *Proxy) serveLogfmtIdentity(w http.ResponseWriter, r *http.Request, star
 	p.recordRangeRequest(ctx, endpoint, unwrapRecordedStatus(ctx, status), elapsed)
 	p.queryTracker.Record(endpoint, originalQuery, elapsed, status != http.StatusOK)
 	return true
+}
+
+// logfmtIdentityStageOf is the logfmt stage the identity reads plan's lines with: the flags the query as sent writes
+// on it (sentParserFlagsText; the handler text leaves them out), read from the plan of that text
+// (lower.LogfmtIdentityFlags); the bare stage when it has none. ok is false when the flags cannot be told.
+func logfmtIdentityStageOf(ctx context.Context, plan *queryplan.Plan) (*logqlpkg.ParserStage, bool) {
+	sent := sentParserFlagsText(ctx)
+	if sent == "" {
+		return logfmtIdentityStage, true
+	}
+	sentPlan := resolvedPlan(sent)
+	if sentPlan == nil {
+		return nil, false
+	}
+	strict, keepEmpty, ok := lower.LogfmtIdentityFlags(sentPlan, plan.Root.(*queryplan.RangeAgg))
+	switch {
+	case !ok:
+		return nil, false
+	case !strict && !keepEmpty:
+		return logfmtIdentityStage, true
+	}
+	return &logqlpkg.ParserStage{Type: logqlpkg.ParserLogfmt, Strict: strict, KeepEmpty: keepEmpty}, true
 }
 
 // logfmtIdentityStepsRoute names the route the identity answers keep their settled steps under.
@@ -177,7 +204,7 @@ func logfmtIdentityText(selector logsql.FilterExpr, keepStream bool, more ...log
 
 // fetchLogfmtIdentityBuckets reads the buckets of every series of the identity: the samples carry their bucket's left
 // edge, as fetchBareParserStatsBuckets' do. ok is false for a window the route does not answer.
-func (p *Proxy) fetchLogfmtIdentityBuckets(ctx context.Context, plan *queryplan.Plan, spec bareParserMetricCompatSpec, evalStart, evalEnd, stepNs int64) (map[string]manualSeriesSamples, bool, error) {
+func (p *Proxy) fetchLogfmtIdentityBuckets(ctx context.Context, plan *queryplan.Plan, stage *logqlpkg.ParserStage, spec bareParserMetricCompatSpec, evalStart, evalEnd, stepNs int64) (map[string]manualSeriesSamples, bool, error) {
 	bucket, ok := slidingStatsBucket(time.Duration(stepNs), spec.rangeWindow)
 	if !ok {
 		return nil, false, nil
@@ -196,7 +223,8 @@ func (p *Proxy) fetchLogfmtIdentityBuckets(ctx context.Context, plan *queryplan.
 	// whole, the new and the fresh buckets of a moved window (logfmtIdentityUncovered).
 	from, to, read := p.logfmtIdentityUncovered(ctx, params, fetchStart, fetchEnd)
 	screened := logfmtIdentitySpan{from, to, read}
-	lines, served, done, held, err := p.fetchLogfmtIdentityLines(ctx, plan, spec, fetchStart, fetchEnd, bucket, bytesFunc, screened)
+	grid := logfmtIdentityGrid{evalStart: evalStart, evalEnd: evalEnd, step: stepNs, rng: int64(spec.rangeWindow)}
+	lines, served, done, held, err := p.fetchLogfmtIdentityLines(ctx, plan, stage, spec, grid, fetchStart, fetchEnd, bucket, bytesFunc, screened)
 	if done {
 		return lines, served, err
 	}

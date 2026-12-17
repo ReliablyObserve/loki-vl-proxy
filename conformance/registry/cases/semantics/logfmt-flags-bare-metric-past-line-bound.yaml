@@ -1,0 +1,34 @@
+id: semantics/logfmt-flags-bare-metric-past-line-bound
+title: "A log range function over `| logfmt --keep-empty` or `--strict` past the line read's bound reads the bare parser (open)"
+pending: true
+proves:
+  - loki_api_v1_query_range
+consumer: explore
+why: |
+  The logfmt identity answers a query written with logfmt flags with its line read alone
+  (semantics/logfmt-flags-bare-metric-identity): VictoriaLogs groups the rows by line and the proxy names each line
+  with the flags. A window with more distinct lines than the series limit (counted over the whole window) is not the
+  route's: the routes after it read the line without the flags and answer the bare parser's series. Over 1,200
+  distinct lines without pairs (`connection N closed`), `count_over_time({app="lfp"} | logfmt --keep-empty [5m])`
+  at a 60 s or 300 s step answers one series where Loki's engine answers one per line (`connection=""`, `_N=""`,
+  `closed=""`; each step reads 300 of them, under Loki's limit).
+
+  Fix to make: a bounded line read for flagged queries past the bound that holds Loki's series limit as Loki counts it
+  (per step), or a flag-aware lowering of the parser in VictoriaLogs.
+request:
+  scope: query-grammar
+  entry: "TestLogfmtIdentityRouteMatchesLoki (internal/proxy, live oracles): the lfp --keep-empty runs at 60 s and 300 s steps (logfmtRouteOpen)"
+  setup: "Send count_over_time({app=\"lfp\"} | logfmt --keep-empty [5m]) as /loki/api/v1/query_range over 1,200 distinct lines without pairs, step 60."
+compare:
+  mode: exact
+  fields: [status, series labels, values]
+  expect: "Loki's series, one per line, with the empty-valued keys."
+gap:
+  status: open
+  impact: edge
+  effort: M
+  area: 'internal/proxy logfmt_identity_lines.go (the line read bound declines flagged windows past the limit)'
+  loki: 'one series per line'
+  proxy: 'the bare parser''s series'
+  planned_test: 'TestLogfmtIdentityRouteMatchesLoki (internal/proxy) holds the runs open in logfmtRouteOpen'
+  clusters: []

@@ -12,8 +12,10 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/grafana/jsonparser"
 	fj "github.com/valyala/fastjson"
 
+	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/lower"
 )
@@ -30,6 +32,11 @@ import (
 // window, proves the assembled read holds at most the series limit of them (an upper bound: a group in both counts
 // twice); a window with more (lines that differ while naming fewer series, such as text without pairs), a request
 // without a series limit, or a bound that could not be read is answered by the screened read instead.
+//
+// A query written with logfmt flags (`--strict`, `--keep-empty`, logfmtIdentityStageOf) names each group with them, as
+// Loki's reader reads them: under --strict the first pair it rejects answers its pipeline error, under --keep-empty a
+// key with an empty value is a label. The screened read reads the line with VictoriaLogs' parser, which has neither, so
+// such a query is answered by the line read alone: a window the line read does not take is not the route's.
 
 // logfmtIdentityLineOp names the line read's decisions in the internal operation metrics.
 const logfmtIdentityLineOp = "logfmt_identity_line_read"
@@ -66,22 +73,24 @@ func (s logfmtIdentitySpan) smaller(o logfmtIdentitySpan) bool {
 // again); ok is false (with done) for a window the route does not answer. A window the screened read's extent cache
 // holds more of than the line read's (screened, its span still to read) stays with the screened read, so a window
 // the bound once sent there is not listed and bounded again on every request.
-func (p *Proxy) fetchLogfmtIdentityLines(ctx context.Context, plan *queryplan.Plan, spec bareParserMetricCompatSpec, fetchStart, fetchEnd time.Time, bucket time.Duration, bytesFunc bool, screened logfmtIdentitySpan) (series map[string]manualSeriesSamples, ok, done bool, held logfmtIdentityHeld, err error) {
+func (p *Proxy) fetchLogfmtIdentityLines(ctx context.Context, plan *queryplan.Plan, stage *logqlpkg.ParserStage, spec bareParserMetricCompatSpec, grid logfmtIdentityGrid, fetchStart, fetchEnd time.Time, bucket time.Duration, bytesFunc bool, screened logfmtIdentitySpan) (series map[string]manualSeriesSamples, ok, done bool, held logfmtIdentityHeld, err error) {
+	// flagged: the screened read cannot answer the query, so every outcome but the line read declines the window.
+	flagged := stage != logfmtIdentityStage
 	limit := p.resolvedMaxStatsQuerySeries(ctx)
 	if limit <= 0 {
 		p.recordLogfmtIdentityLine("unbounded", time.Time{})
-		return nil, false, false, held, nil
+		return nil, false, flagged, held, nil
 	}
 	selector, err := p.logfmtIdentitySelector(ctx, plan)
 	if err != nil {
-		return nil, false, false, held, nil
+		return nil, false, flagged, held, nil
 	}
 	params := url.Values{}
 	params.Set("query", logfmtIdentityLineText(selector, lower.LogfmtIdentityLineStats()...))
 	setSlidingStatsRangeParams(params, fetchStart, fetchEnd, bucket)
 	// As the screened read: the listings and the bound read only what the stats extent cache does not hold.
 	from, to, read, heldGroups := p.logfmtIdentityUncoveredGroups(ctx, params, fetchStart, fetchEnd)
-	if read && screened.smaller(logfmtIdentitySpan{from, to, read}) {
+	if !flagged && read && screened.smaller(logfmtIdentitySpan{from, to, read}) {
 		p.recordLogfmtIdentityLine("screened_held", time.Time{})
 		return nil, false, false, held, nil
 	}
@@ -90,7 +99,7 @@ func (p *Proxy) fetchLogfmtIdentityLines(ctx context.Context, plan *queryplan.Pl
 	// windows of their own: held past the limit together, it is the screened read's.
 	if heldGroups > limit {
 		p.recordLogfmtIdentityLine("screened", time.Time{})
-		return nil, false, false, held, nil
+		return nil, false, flagged, held, nil
 	}
 	if read {
 		// The listings and the bound read at once: neither needs the other's answer, and a bound read for a window the
@@ -113,10 +122,10 @@ func (p *Proxy) fetchLogfmtIdentityLines(ctx context.Context, plan *queryplan.Pl
 		switch {
 		case !known:
 			p.recordLogfmtIdentityLine("bound_failed", started)
-			return nil, false, false, held, nil
+			return nil, false, flagged, held, nil
 		case !within:
 			p.recordLogfmtIdentityLine("screened", started)
-			return nil, false, false, held, nil
+			return nil, false, flagged, held, nil
 		}
 		p.recordLogfmtIdentityLine("line", started)
 	}
@@ -134,16 +143,9 @@ func (p *Proxy) fetchLogfmtIdentityLines(ctx context.Context, plan *queryplan.Pl
 	if err != nil {
 		return nil, true, true, held, err
 	}
-	v, err := fj.ParseBytes(body)
-	if err != nil {
-		return nil, true, true, held, fmt.Errorf("parse stats_query_range: %w", err)
-	}
-	if status := string(v.GetStringBytes("status")); status != "success" {
-		return nil, true, true, held, fmt.Errorf("stats_query_range non-success status: %s", status)
-	}
 	namer := p.newRootNamer(ctx, nil, spec)
 	defer namer.close()
-	series, err = logfmtIdentityLineSeries(ctx, namer, p.newLogRowLevels(), v.GetArray("data", "result"), fetchStart, bucket, bytesFunc, limit)
+	series, err = logfmtIdentityLineSeriesOf(ctx, namer, stage, p.newLogRowLevels(), body, grid, fetchStart, bucket, bytesFunc, limit)
 	if err != nil {
 		return nil, true, true, held, err
 	}
@@ -151,61 +153,167 @@ func (p *Proxy) fetchLogfmtIdentityLines(ctx context.Context, plan *queryplan.Pl
 	return series, true, true, held, err
 }
 
-// logfmtIdentityLineSeries names the groups of a line read and sums the buckets of the groups that name one series:
-// a group's sample is its rows, or for a bytes function its rows times its line's bytes (the group's lines are one
-// line). Every group a line names without __error__ is named first, with the series limit held on each new series; a
-// group whose line names __error__ then answers Loki's pipeline error, the earliest such group's series named in it.
-func logfmtIdentityLineSeries(ctx context.Context, namer *rootNamer, rowLevels logRowLevels, results []*fj.Value, fetchStart time.Time, bucket time.Duration, bytesFunc bool, limit int) (map[string]manualSeriesSamples, error) {
-	series := make(map[string]manualSeriesSamples)
-	var errored map[string]string
-	erroredAt := int64(math.MaxInt64)
+// logfmtIdentityLineSeries names the groups of a line read with stage (the query's logfmt stage) and sums the buckets
+// of the groups that name one series: a group's sample is its rows, or for a bytes function its rows times its line's
+// bytes (the group's lines are one line). Only the buckets some step of grid reads count (a step above the range
+// leaves buckets between its windows, which Loki never reads); a group with none names no series. Every group a line
+// names without __error__ is named first, with the series limit held on each new series; a group whose line names
+// __error__ then answers Loki's pipeline error at the first step that reads one, that step's least such series named
+// in it.
+func logfmtIdentityLineSeries(ctx context.Context, namer *rootNamer, stage *logqlpkg.ParserStage, rowLevels logRowLevels, results []*fj.Value, grid logfmtIdentityGrid, fetchStart time.Time, bucket time.Duration, bytesFunc bool, limit int) (map[string]manualSeriesSamples, error) {
+	c := newLogfmtIdentityLineCollector(ctx, namer, stage, rowLevels, grid, fetchStart, bucket, bytesFunc, limit)
 	for _, res := range results {
-		entry, line := logfmtIdentityLineEntry(res.GetObject("metric"))
-		labels := namer.logfmtIdentityRowLabels(entry, &rowLevels)
-		values := res.GetArray("values")
-		if labels[errorLabel] != "" {
-			if at := firstBucketOf(values, fetchStart, bucket); at < erroredAt || at == erroredAt && canonicalLabelsKey(labels) < canonicalLabelsKey(errored) {
-				errored, erroredAt = labels, at
-			}
+		if err := c.add(res); err != nil {
+			return nil, err
+		}
+	}
+	return c.finish()
+}
+
+// logfmtIdentityLineSeriesOf is logfmtIdentityLineSeries over a stats_query_range answer (body), read one group at a
+// time (eachStatsJSONSeries): one pooled parser whose arena holds the largest group, not a tree of the whole answer.
+// The answer's status and result array are found with one scan each; every group is parsed whole, and an answer
+// whose array cannot be found that way is parsed whole.
+func logfmtIdentityLineSeriesOf(ctx context.Context, namer *rootNamer, stage *logqlpkg.ParserStage, rowLevels logRowLevels, body []byte, grid logfmtIdentityGrid, fetchStart time.Time, bucket time.Duration, bytesFunc bool, limit int) (map[string]manualSeriesSamples, error) {
+	status, statusErr := jsonparser.GetString(body, "status")
+	raw, kind, _, resultErr := jsonparser.Get(body, "data", "result")
+	if statusErr != nil || resultErr != nil || kind != jsonparser.Array {
+		v, err := fj.ParseBytes(body)
+		if err != nil {
+			return nil, fmt.Errorf("parse stats_query_range: %w", err)
+		}
+		if status := string(v.GetStringBytes("status")); status != "success" {
+			return nil, fmt.Errorf("stats_query_range non-success status: %s", status)
+		}
+		return logfmtIdentityLineSeries(ctx, namer, stage, rowLevels, v.GetArray("data", "result"), grid, fetchStart, bucket, bytesFunc, limit)
+	}
+	if status != "success" {
+		return nil, fmt.Errorf("stats_query_range non-success status: %s", status)
+	}
+	c := newLogfmtIdentityLineCollector(ctx, namer, stage, rowLevels, grid, fetchStart, bucket, bytesFunc, limit)
+	parser := statsTranslateFJPool.Get()
+	largest := 0
+	defer func() { releaseFJParser(&statsTranslateFJPool, parser, largest) }()
+	var err error
+	if !eachStatsJSONSeries(raw, parser, &largest, func(res *fj.Value) {
+		if err == nil {
+			err = c.add(res)
+		}
+	}) {
+		return nil, fmt.Errorf("parse stats_query_range: a group is not an object")
+	}
+	if err != nil {
+		return nil, err
+	}
+	return c.finish()
+}
+
+// logfmtIdentityLineCollector is logfmtIdentityLineSeries' state over the groups of one answer.
+type logfmtIdentityLineCollector struct {
+	ctx        context.Context
+	namer      *rootNamer
+	stage      *logqlpkg.ParserStage
+	rowLevels  logRowLevels
+	grid       logfmtIdentityGrid
+	fetchStart time.Time
+	bucket     time.Duration
+	bytesFunc  bool
+	limit      int
+	series     map[string]manualSeriesSamples
+	errored    map[string]string
+	erroredAt  int64
+	// buckets is the current group's buckets that a step reads, reused from group to group.
+	buckets []rangeMetricSample
+}
+
+func newLogfmtIdentityLineCollector(ctx context.Context, namer *rootNamer, stage *logqlpkg.ParserStage, rowLevels logRowLevels, grid logfmtIdentityGrid, fetchStart time.Time, bucket time.Duration, bytesFunc bool, limit int) *logfmtIdentityLineCollector {
+	return &logfmtIdentityLineCollector{ctx: ctx, namer: namer, stage: stage, rowLevels: rowLevels, grid: grid, fetchStart: fetchStart,
+		bucket: bucket, bytesFunc: bytesFunc, limit: limit, series: make(map[string]manualSeriesSamples), erroredAt: math.MaxInt64}
+}
+
+// add names one group and adds its buckets; nothing of res is kept after it returns.
+func (c *logfmtIdentityLineCollector) add(res *fj.Value) error {
+	c.buckets = c.buckets[:0]
+	at, read := int64(math.MaxInt64), false
+	for _, pair := range res.GetArray("values") {
+		arr := pair.GetArray()
+		if len(arr) < 2 {
 			continue
 		}
-		key := canonicalLabelsKey(labels)
-		s, seen := series[key]
-		if !seen {
-			if err := seriesLimitCollecting(ctx, len(series), limit); err != nil {
-				return nil, err
-			}
-			s.Metric = labels
+		ts, tsOK := snapSlidingBucketTimestamp(arr[0], c.fetchStart, c.bucket)
+		rows, valErr := strconv.ParseFloat(string(arr[1].GetStringBytes()), 64)
+		if !tsOK || valErr != nil || math.IsNaN(rows) || math.IsInf(rows, 0) || rows <= 0 {
+			continue
 		}
-		for _, pair := range values {
-			arr := pair.GetArray()
-			if len(arr) < 2 {
-				continue
-			}
-			ts, tsOK := snapSlidingBucketTimestamp(arr[0], fetchStart, bucket)
-			rows, valErr := strconv.ParseFloat(string(arr[1].GetStringBytes()), 64)
-			if !tsOK || valErr != nil || math.IsNaN(rows) || math.IsInf(rows, 0) || rows <= 0 {
-				continue
-			}
-			value := rows
-			if bytesFunc {
-				value = rows * float64(len(line))
-				s.PresentBuckets = append(s.PresentBuckets, ts)
-			}
-			s.Samples = append(s.Samples, rangeMetricSample{ts: ts, value: value})
+		t, ok := c.grid.stepReading(ts, int64(c.bucket))
+		if !ok {
+			continue // between two steps' windows: Loki never reads it
 		}
-		series[key] = s
+		if t < at {
+			at, read = t, true
+		}
+		c.buckets = append(c.buckets, rangeMetricSample{ts: ts, value: rows})
 	}
-	if errored != nil {
-		return nil, lokiPipelineError(errored)
+	if !read {
+		return nil
 	}
-	for key, s := range series {
+	entry, line := logfmtIdentityLineEntry(res.GetObject("metric"))
+	labels := c.namer.logfmtIdentityRowLabelsWith(c.stage, entry, &c.rowLevels)
+	if labels[errorLabel] != "" {
+		if at < c.erroredAt || at == c.erroredAt && canonicalLabelsKey(labels) < canonicalLabelsKey(c.errored) {
+			c.errored, c.erroredAt = labels, at
+		}
+		return nil
+	}
+	key := canonicalLabelsKey(labels)
+	s, seen := c.series[key]
+	if !seen {
+		if err := seriesLimitCollecting(c.ctx, len(c.series), c.limit); err != nil {
+			return err
+		}
+		s.Metric = labels
+	}
+	lineBytes := float64(len(line))
+	for _, b := range c.buckets {
+		if c.bytesFunc {
+			b.value *= lineBytes
+			s.PresentBuckets = append(s.PresentBuckets, b.ts)
+		}
+		s.Samples = append(s.Samples, b)
+	}
+	c.series[key] = s
+	return nil
+}
+
+// finish answers the pipeline error of the first erroring step, or the series with their samples in time order.
+func (c *logfmtIdentityLineCollector) finish() (map[string]manualSeriesSamples, error) {
+	if c.errored != nil {
+		return nil, lokiPipelineError(c.errored)
+	}
+	for key, s := range c.series {
 		sort.Slice(s.Samples, func(i, j int) bool { return s.Samples[i].ts < s.Samples[j].ts })
 		s.Samples = mergeEqualBucketSamples(s.Samples)
 		s.PresentBuckets = uniqueSortedBuckets(s.PresentBuckets)
-		series[key] = s
+		c.series[key] = s
 	}
-	return series, nil
+	return c.series, nil
+}
+
+// logfmtIdentityGrid is the evaluation grid of an identity request: steps evalStart, evalStart+step, ... evalEnd, each
+// reading the window (t-rng, t] (an instant request: evalStart == evalEnd).
+type logfmtIdentityGrid struct{ evalStart, evalEnd, step, rng int64 }
+
+// stepReading is the first step whose window (t-rng, t] holds the bucket (edge, edge+size].
+func (g logfmtIdentityGrid) stepReading(edge, size int64) (int64, bool) {
+	t := g.evalStart
+	if g.step > 0 && edge+size > t {
+		k := (edge + size - t + g.step - 1) / g.step
+		t += k * g.step
+	}
+	if t > g.evalEnd || t-g.rng > edge {
+		return 0, false
+	}
+	return t, true
 }
 
 // logfmtIdentityLineEntry is a line read group's row as the exact reader reads one (logfmtIdentityRowLabels): its
@@ -250,19 +358,6 @@ func vlJSONText(b []byte) string {
 		b = b[n:]
 	}
 	return s.String()
-}
-
-// firstBucketOf is the earliest bucket of a group's values with rows, math.MaxInt64 for none.
-func firstBucketOf(values []*fj.Value, fetchStart time.Time, bucket time.Duration) int64 {
-	first := int64(math.MaxInt64)
-	for _, pair := range values {
-		if arr := pair.GetArray(); len(arr) >= 2 {
-			if ts, ok := snapSlidingBucketTimestamp(arr[0], fetchStart, bucket); ok && ts < first {
-				first = ts
-			}
-		}
-	}
-	return first
 }
 
 // uniqueSortedBuckets is buckets sorted, each once.

@@ -148,6 +148,18 @@ var logfmtRouteQueries = []string{
 	`bytes_over_time({app="lfu"} | logfmt [5m])`,
 	// The json parser over logfmt lines: not the identity's query.
 	`count_over_time({app="lfg"} | json [5m])`,
+	// The logfmt flags, which the handler text leaves out: --strict answers Loki's pipeline error at the first step
+	// that reads a pair it rejects, --keep-empty names a key without a value.
+	`count_over_time({app="lfa"} | logfmt --strict [5m])`,
+	`count_over_time({app="lfa"} | logfmt --keep-empty [5m])`,
+	`bytes_rate({app="lfa"} | logfmt --strict --keep-empty [2m])`,
+	`rate({app="lfg"} | logfmt --strict [1m])`,
+	`count_over_time({app="lfq"} | logfmt --keep-empty [5m])`,
+	`bytes_over_time({app="lfq"} | logfmt --strict [5m])`,
+	`count_over_time({app="lfu"} | logfmt --strict [5m])`,
+	`count_over_time({app="lfu"} | logfmt --keep-empty [5m])`,
+	`count_over_time({app="lfp"} | logfmt --keep-empty [5m])`,
+	`count_over_time({app="lfp"} | logfmt --strict [5m])`,
 }
 
 // reduceLogfmtRoute is the whole answer: the status and error text, or every series' labels and points (values to
@@ -198,7 +210,7 @@ func reduceLogfmtRoute(status int, body []byte, errText string) string {
 // parser over the same lines (not the
 // identity's query, answered by the routes after it).
 //
-// conformance: semantics/ungrouped-logfmt-count-drops-parsed-labels
+// conformance: semantics/ungrouped-logfmt-count-drops-parsed-labels, semantics/logfmt-flags-bare-metric-identity, semantics/logfmt-flags-bare-metric-past-line-bound
 func TestLogfmtIdentityRouteMatchesLoki(t *testing.T) {
 	if os.Getenv("LVP_RUN_ORACLES") != "1" {
 		t.Skip("LVP_RUN_ORACLES=1 runs Loki's engine and VictoriaLogs")
@@ -233,6 +245,7 @@ func TestLogfmtIdentityRouteMatchesLoki(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	strictLines := logfmtRouteStrictLines(t)
 	for _, v := range []struct{ version, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.56.0", ""}} {
 		t.Run(v.version, func(t *testing.T) {
 			srv, err := oraclerun.StartVLServe(filepath.Join("..", "..", "test", "oracle", "vl"), v.modfile, []oraclerun.ServeDataSet{rows})
@@ -253,9 +266,16 @@ func TestLogfmtIdentityRouteMatchesLoki(t *testing.T) {
 					if wantRead := logfmtRouteWantRead(q, mode); read != wantRead {
 						t.Errorf("%s %s: read %q, want %q", mode, q, read, wantRead)
 					}
-					if got != want {
+					if got != want && !logfmtRouteSameError(got, want, logfmtRouteFirstErrorSeries(q, mode, strictLines)) {
+						if reason := logfmtRouteOpen(q, mode); reason != "" {
+							t.Logf("%s %s: open (%s)", mode, q, reason)
+							continue
+						}
 						t.Errorf("%s %s:\n got %s\nLoki %s", mode, q, got, want)
 						continue
+					}
+					if reason := logfmtRouteOpen(q, mode); reason != "" {
+						t.Errorf("%s %s is listed open (%s) but matches Loki: drop it from logfmtRouteOpen", mode, q, reason)
 					}
 					same++
 				}
@@ -263,6 +283,166 @@ func TestLogfmtIdentityRouteMatchesLoki(t *testing.T) {
 			t.Logf("%d of %d answers equal to Loki's; reads %v", same, len(logfmtRouteQueries)*len(modes), reads)
 		})
 	}
+}
+
+// logfmtRouteStrictLine is a line of a stream the oracle reads with --strict, with the labels Loki's pipeline gives it
+// (test/oracle/loki process): the stream's, the line's detected_level, the parsed keys, __error__ when it rejects one.
+type logfmtRouteStrictLine struct {
+	app    string
+	ts     int64
+	labels map[string]string
+}
+
+// logfmtRouteStrictLines reads every line of the oracle's streams with each --strict query's parser stage.
+func logfmtRouteStrictLines(t *testing.T) map[string][]logfmtRouteStrictLine {
+	t.Helper()
+	type at struct {
+		stage string
+		app   string
+		ts    int64
+	}
+	var cases []oraclerun.ProcessCase
+	var where []at
+	for _, q := range logfmtRouteQueries {
+		if !strings.Contains(q, "--strict") {
+			continue
+		}
+		stage := logfmtRouteStage(q)
+		for _, st := range logfmtRouteStreams() {
+			if !strings.Contains(q, `"`+st.app+`"`) {
+				continue
+			}
+			for _, l := range st.lines {
+				meta := map[string]string{}
+				if l.level != "" {
+					meta[detectedLevelLabel] = l.level
+				}
+				cases = append(cases, oraclerun.ProcessCase{ID: strconv.Itoa(len(cases)), Query: `{app="` + st.app + `"} ` + stage,
+					Labels: map[string]string{"app": st.app, "service_name": st.app}, Line: l.line, Metadata: meta})
+				where = append(where, at{stage, st.app, l.ts})
+			}
+		}
+	}
+	answers, err := oraclerun.LokiProcess(filepath.Join("..", "..", "test", "oracle", "loki"), cases)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[string][]logfmtRouteStrictLine{}
+	for i, a := range answers {
+		labels := map[string]string{}
+		for k, v := range cases[i].Metadata {
+			labels[k] = v
+		}
+		for k, v := range a.Labels {
+			labels[k] = v
+		}
+		out[where[i].stage] = append(out[where[i].stage], logfmtRouteStrictLine{app: where[i].app, ts: where[i].ts, labels: labels})
+	}
+	return out
+}
+
+// logfmtRouteStage is the parser stage of an oracle query, flags included.
+func logfmtRouteStage(q string) string {
+	from := strings.Index(q, "| logfmt")
+	return q[from:strings.LastIndex(q, " [")]
+}
+
+// logfmtRouteFirstErrorSeries is the series Loki may name in the pipeline error of a --strict query in mode: the
+// labels of every line its parser rejects that the first step reading such a line reads (Loki fails at that step,
+// naming any one of them: the order it reads a step's series in is not fixed). nil for a query without --strict.
+func logfmtRouteFirstErrorSeries(q, mode string, lines map[string][]logfmtRouteStrictLine) []map[string]string {
+	if !strings.Contains(q, "--strict") {
+		return nil
+	}
+	open := strings.LastIndex(q, "[")
+	rng, err := time.ParseDuration(q[open+1 : strings.Index(q[open:], "]")+open])
+	if err != nil {
+		return nil
+	}
+	steps := []int64{oracleBase}
+	if mode != "instant" {
+		step, _ := strconv.ParseInt(mode, 10, 64)
+		steps = nil
+		for ts := oracleBase - 900; ts <= oracleBase; ts += step {
+			steps = append(steps, ts)
+		}
+	}
+	for _, step := range steps {
+		end := step * 1e9
+		var set []map[string]string
+		for _, l := range lines[logfmtRouteStage(q)] {
+			if strings.Contains(q, `"`+l.app+`"`) && l.labels[errorLabel] != "" && l.ts > end-int64(rng) && l.ts <= end {
+				set = append(set, l.labels)
+			}
+		}
+		if set != nil {
+			return set
+		}
+	}
+	return nil
+}
+
+// logfmtRouteSameError reports two pipeline error answers of a --strict query that read alike but for the series they
+// name, each a series of set (logfmtRouteFirstErrorSeries).
+func logfmtRouteSameError(got, want string, set []map[string]string) bool {
+	const prefix = "pipeline error: 'LogfmtParserErr' for series: '"
+	if set == nil || !strings.Contains(got, prefix) || !strings.Contains(want, prefix) {
+		return false
+	}
+	split := func(answer string) (string, map[string]string) {
+		at := strings.Index(answer, prefix) + len(prefix)
+		end := strings.Index(answer[at:], "}'") + at + 1
+		return answer[:at] + answer[end:], parseLogfmtRouteLabels(answer[at:end])
+	}
+	in := func(m map[string]string) bool {
+		for _, s := range set {
+			if fmt.Sprint(s) == fmt.Sprint(m) {
+				return true
+			}
+		}
+		return false
+	}
+	gotText, gotSeries := split(got)
+	wantText, wantSeries := split(want)
+	return gotText == wantText && in(gotSeries) && in(wantSeries)
+}
+
+// parseLogfmtRouteLabels reads a series as Loki writes it in an error, `{a="x", b="y"}`.
+func parseLogfmtRouteLabels(text string) map[string]string {
+	out := map[string]string{}
+	text = strings.TrimSuffix(strings.TrimPrefix(text, "{"), "}")
+	for text != "" {
+		eq := strings.Index(text, "=")
+		if eq < 0 {
+			break
+		}
+		name := strings.TrimSpace(text[:eq])
+		rest := text[eq+1:]
+		end := 1
+		for end < len(rest) && rest[end] != '"' {
+			if rest[end] == '\\' {
+				end++
+			}
+			end++
+		}
+		value, err := strconv.Unquote(rest[:end+1])
+		if err != nil {
+			value = rest[1:end]
+		}
+		out[name] = value
+		text = strings.TrimPrefix(strings.TrimPrefix(rest[min(end+1, len(rest)):], ","), " ")
+	}
+	return out
+}
+
+// logfmtRouteOpen is the reason a run of the oracle is held open, "" for a run that must equal Loki. A query written
+// with logfmt flags over a window with more distinct lines than the series limit is not the identity route's (only
+// the line read reads the flags), and the routes after it read the line without them.
+func logfmtRouteOpen(q, mode string) string {
+	if strings.Contains(q, `"lfp"`) && strings.Contains(q, "--keep-empty") && (mode == "60" || mode == "300") {
+		return "semantics/logfmt-flags-bare-metric-past-line-bound"
+	}
+	return ""
 }
 
 // logfmtRouteWantRead is the identity read that answers q in mode: the line read takes every window of the identity's

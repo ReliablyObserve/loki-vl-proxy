@@ -79,7 +79,7 @@ func TestLogfmtIdentitySeriesProbe(t *testing.T) {
 		if !ok {
 			t.Fatal("unresolved window")
 		}
-		_, served, err := p.fetchLogfmtIdentityBuckets(ctx, plan, spec, end.Add(-time.Hour).UnixNano(), end.UnixNano(), int64(time.Minute))
+		_, served, err := p.fetchLogfmtIdentityBuckets(ctx, plan, logfmtIdentityStage, spec, end.Add(-time.Hour).UnixNano(), end.UnixNano(), int64(time.Minute))
 		if !served {
 			t.Fatal("the route did not serve the window")
 		}
@@ -307,7 +307,7 @@ func testLogfmtIdentityExtentHit(t *testing.T, q string, marked, line bool) {
 		if !ok {
 			t.Fatal("unresolved window")
 		}
-		series, served, err := p.fetchLogfmtIdentityBuckets(ctx, plan, spec, start.UnixNano(), end.UnixNano(), int64(time.Minute))
+		series, served, err := p.fetchLogfmtIdentityBuckets(ctx, plan, logfmtIdentityStage, spec, start.UnixNano(), end.UnixNano(), int64(time.Minute))
 		if !served {
 			t.Fatal("the route did not serve the window")
 		}

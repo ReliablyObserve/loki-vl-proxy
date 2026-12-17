@@ -119,7 +119,7 @@ func TestLogfmtIdentityLineReadGate(t *testing.T) {
 			if !ok {
 				t.Fatal("unresolved window")
 			}
-			series, served, err := p.fetchLogfmtIdentityBuckets(ctx, plan, spec, end.Add(-time.Hour).UnixNano(), end.UnixNano(), int64(time.Minute))
+			series, served, err := p.fetchLogfmtIdentityBuckets(ctx, plan, logfmtIdentityStage, spec, end.Add(-time.Hour).UnixNano(), end.UnixNano(), int64(time.Minute))
 			if err != nil || served != c.served {
 				t.Fatalf("served %v, err %v", served, err)
 			}
@@ -171,7 +171,7 @@ func TestLogfmtIdentityLineSeries(t *testing.T) {
 		}
 		namer := p.newRootNamer(ctx, nil, spec)
 		defer namer.close()
-		return logfmtIdentityLineSeries(ctx, namer, p.newLogRowLevels(), v.GetArray(), fetchStart, time.Minute, bytesFunc, limit)
+		return logfmtIdentityLineSeries(ctx, namer, logfmtIdentityStage, p.newLogRowLevels(), v.GetArray(), lineGrid(fetchStart), fetchStart, time.Minute, bytesFunc, limit)
 	}
 	group := func(line string, at int64, rows int) string {
 		return fmt.Sprintf(`{"metric":{"_stream":"{app=\"a\"}","_msg":%q},"values":[[%d,"%d"]]}`, line, at, rows)
@@ -204,7 +204,7 @@ func TestLogfmtIdentityLineSeries(t *testing.T) {
 			t.Fatal(err)
 		}
 		namer := p.newRootNamer(ctx, nil, spec)
-		series, err := logfmtIdentityLineSeries(ctx, namer, p.newLogRowLevels(), v.GetArray(), fetchStart, time.Minute, bytesFunc, 500)
+		series, err := logfmtIdentityLineSeries(ctx, namer, logfmtIdentityStage, p.newLogRowLevels(), v.GetArray(), lineGrid(fetchStart), fetchStart, time.Minute, bytesFunc, 500)
 		levels := p.newLogRowLevels()
 		exact := namer.logfmtIdentityRowLabels(map[string]interface{}{"_stream": `{app="a"}`, "_msg": "a=\uFFFD"}, &levels)
 		namer.close()
@@ -301,7 +301,7 @@ func TestLogfmtIdentityLineReadBoundsHeldGroups(t *testing.T) {
 		if !ok {
 			t.Fatal("unresolved window")
 		}
-		if _, served, err := p.fetchLogfmtIdentityBuckets(ctx, plan, spec, start.UnixNano(), end.UnixNano(), int64(time.Minute)); !served || err != nil {
+		if _, served, err := p.fetchLogfmtIdentityBuckets(ctx, plan, logfmtIdentityStage, spec, start.UnixNano(), end.UnixNano(), int64(time.Minute)); !served || err != nil {
 			t.Fatalf("served %v, err %v", served, err)
 		}
 	}
@@ -319,10 +319,77 @@ func TestLogfmtIdentityLineReadBoundsHeldGroups(t *testing.T) {
 	start := end.Add(-time.Hour)
 	spec, _ := p.bareParserMetricSpec(p.labelsFor(ctx), q)
 	spec, _ = resolveBareParserMetricRangeWindow(spec, fmt.Sprint(start.Add(-time.Hour).Unix()), fmt.Sprint(end.Add(30*time.Minute).Unix()), "60")
-	if _, served, err := p.fetchLogfmtIdentityBuckets(ctx, plan, spec, start.Add(-time.Hour).UnixNano(), end.Add(30*time.Minute).UnixNano(), int64(time.Minute)); !served || err != nil {
+	if _, served, err := p.fetchLogfmtIdentityBuckets(ctx, plan, logfmtIdentityStage, spec, start.Add(-time.Hour).UnixNano(), end.Add(30*time.Minute).UnixNano(), int64(time.Minute)); !served || err != nil {
 		t.Fatalf("wider window: served %v, err %v", served, err)
 	}
 	if got := internalOperationCount(p, logfmtIdentityLineOp, "screened"); got != 1 {
 		t.Fatalf("held and new lines past the limit: %v screened reads, bounds %v", got, bounds)
 	}
+}
+
+// lineGrid is a range request's grid over the hour after fetchStart, one-minute steps of a one-minute range: every
+// bucket of the minute grid at or after fetchStart is read by a step.
+func lineGrid(fetchStart time.Time) logfmtIdentityGrid {
+	return logfmtIdentityGrid{evalStart: fetchStart.Add(time.Minute).UnixNano(), evalEnd: fetchStart.Add(time.Hour).UnixNano(), step: int64(time.Minute), rng: int64(time.Minute)}
+}
+
+// BenchmarkLogfmtIdentityLineSeries reads a line read's answer the size of a 6 h window at Explore's step (240 groups,
+// 2,190 buckets each, about 9 MB): parsed whole and then named ("whole"), or one group at a time with one pooled
+// parser ("groups", logfmtIdentityLineSeriesOf).
+func BenchmarkLogfmtIdentityLineSeries(b *testing.B) {
+	p, err := New(Config{BackendURL: "http://127.0.0.1:1", Cache: cache.New(60*time.Second, 1000), LogLevel: "error",
+		LabelStyle: LabelStyleUnderscores, MetadataFieldMode: MetadataFieldModeTranslated, MaxStatsQuerySeries: 500})
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer closeTestProxy(p)
+	ctx := context.Background()
+	spec, _ := p.bareParserMetricSpec(p.labelsFor(ctx), `count_over_time({app="a"} | logfmt [10s])`)
+	fetchStart := time.Unix(1_800_000_000, 0)
+	const groups, buckets = 240, 2190
+	var body strings.Builder
+	body.WriteString(`{"status":"success","data":{"resultType":"matrix","result":[`)
+	for g := range groups {
+		if g > 0 {
+			body.WriteByte(',')
+		}
+		fmt.Fprintf(&body, `{"metric":{"__name__":"c","_stream":"{app=\"a\",pod=\"p%d\"}","level":"info","detected_level":"info","_msg":"level=info msg=\"request served\" path=/api/v%d status=200"},"values":[`, g%12, g)
+		for k := range buckets {
+			if k > 0 {
+				body.WriteByte(',')
+			}
+			fmt.Fprintf(&body, `[%d,"%d"]`, fetchStart.Unix()+int64(k)*10, 1+k%7)
+		}
+		body.WriteString(`]}`)
+	}
+	body.WriteString(`]}}`)
+	raw := []byte(body.String())
+	grid := logfmtIdentityGrid{evalStart: fetchStart.Add(10 * time.Second).UnixNano(), evalEnd: fetchStart.Add(buckets * 10 * time.Second).UnixNano(), step: int64(10 * time.Second), rng: int64(10 * time.Second)}
+	b.Logf("answer %d bytes", len(raw))
+	b.Run("whole", func(b *testing.B) {
+		b.ReportAllocs()
+		for range b.N {
+			v, err := fj.ParseBytes(raw)
+			if err != nil {
+				b.Fatal(err)
+			}
+			namer := p.newRootNamer(ctx, nil, spec)
+			series, err := logfmtIdentityLineSeries(ctx, namer, logfmtIdentityStage, p.newLogRowLevels(), v.GetArray("data", "result"), grid, fetchStart, 10*time.Second, false, 500)
+			namer.close()
+			if err != nil || len(series) != groups {
+				b.Fatalf("%d series, %v", len(series), err)
+			}
+		}
+	})
+	b.Run("groups", func(b *testing.B) {
+		b.ReportAllocs()
+		for range b.N {
+			namer := p.newRootNamer(ctx, nil, spec)
+			series, err := logfmtIdentityLineSeriesOf(ctx, namer, logfmtIdentityStage, p.newLogRowLevels(), raw, grid, fetchStart, 10*time.Second, false, 500)
+			namer.close()
+			if err != nil || len(series) != groups {
+				b.Fatalf("%d series, %v", len(series), err)
+			}
+		}
+	})
 }

@@ -17,6 +17,7 @@ import (
 
 	fj "github.com/valyala/fastjson"
 
+	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/lower"
 	"github.com/ReliablyObserve/Loki-VL-proxy/test/oraclerun"
@@ -182,7 +183,7 @@ const logfmtIdentityVLRecordingPath = "testdata/logfmt-identity-screen-vl.json.g
 // label or metadata of the same name, the first value of a repeated key. The rows the screen marks are counted; the
 // exact reader answers those.
 //
-// conformance: semantics/ungrouped-logfmt-count-drops-parsed-labels
+// conformance: semantics/ungrouped-logfmt-count-drops-parsed-labels, semantics/logfmt-flags-bare-metric-identity
 func TestLogfmtIdentityScreenMatchesLoki(t *testing.T) {
 	live := os.Getenv("LVP_RUN_ORACLES") == "1"
 	var recorded logfmtVLRecording
@@ -285,7 +286,7 @@ func TestLogfmtIdentityScreenMatchesLoki(t *testing.T) {
 				t.Fatalf("%d clean rows, %d with __error__: the table no longer holds plain lines or error keys", clean, errored)
 			}
 			t.Logf("%s: %d rows, %d clean (folded), %d read exactly, %d name __error__ (Loki's pipeline error)", version.name, len(rows), clean, dirty, errored)
-			checkLogfmtIdentityLineRead(t, p, namer, backend, recorded, version.name, at, rows, answers)
+			checkLogfmtIdentityLineRead(t, p, namer, backend, recorded, version.name, at, rows, answers, cases)
 		})
 	}
 }
@@ -295,7 +296,11 @@ func TestLogfmtIdentityScreenMatchesLoki(t *testing.T) {
 // per row (each row has a stream of its own), and every group is named as the route names it (logfmtIdentityLineEntry,
 // logfmtIdentityRowLabels) with the labels Loki gives its line, and its line's bytes are the bytes of the line Loki
 // stores (a bytes function's sample).
-func checkLogfmtIdentityLineRead(t *testing.T, p *Proxy, namer *rootNamer, backend *oraclerun.VLServer, recorded logfmtVLRecording, version string, at time.Time, rows []logfmtIdentityRow, answers []oraclerun.ProcessAnswer) {
+//
+// The query's logfmt flags (logfmtIdentityStageOf) name the same groups with Loki's labels for `| logfmt --strict`
+// (the first pair it rejects names __error__), `| logfmt --keep-empty` (a key without a value is a label) and both
+// (recorded with the pipeline oracle).
+func checkLogfmtIdentityLineRead(t *testing.T, p *Proxy, namer *rootNamer, backend *oraclerun.VLServer, recorded logfmtVLRecording, version string, at time.Time, rows []logfmtIdentityRow, answers []oraclerun.ProcessAnswer, cases []oraclerun.ProcessCase) {
 	t.Helper()
 	query := logfmtIdentityLineText(logsql.Wildcard{}, lower.LogfmtIdentityLineStats()...)
 	form := url.Values{"query": {query}, "start": {at.Add(-time.Minute).Format(time.RFC3339)}, "end": {at.Add(time.Minute).Format(time.RFC3339)}, "step": {"5m"}}
@@ -337,6 +342,55 @@ func checkLogfmtIdentityLineRead(t *testing.T, p *Proxy, namer *rootNamer, backe
 		t.Fatalf("%d of %d groups are named otherwise than Loki names their line", len(wrong), len(rows))
 	}
 	t.Logf("%s: line read, %d groups named as Loki names them", version, len(rows))
+	for _, flags := range logfmtIdentityFlagStages {
+		flagged := make([]oraclerun.ProcessCase, len(cases))
+		for i, c := range cases {
+			c.Query = `{app="e"} ` + flags.text
+			flagged[i] = c
+		}
+		want := lokiProcessAnswers(t, "logfmt_identity_flags_"+flags.name, flagged)
+		rowLevels := p.newLogRowLevels()
+		var wrong []string
+		differs, errored := 0, 0
+		for _, res := range results {
+			entry, _ := logfmtIdentityLineEntry(res.GetObject("metric"))
+			i, _ := strconv.Atoi(parseStreamLabelsUncached(asString(entry["_stream"]))["i"])
+			got := namer.logfmtIdentityRowLabelsWith(flags.stage, entry, &rowLevels)
+			if fmt.Sprint(got) != fmt.Sprint(want[i].Labels) {
+				wrong = append(wrong, fmt.Sprintf("%s line %q: line read %v, Loki %v", flags.text, rows[i].line, got, want[i].Labels))
+			}
+			if fmt.Sprint(want[i].Labels) != fmt.Sprint(answers[i].Labels) {
+				differs++
+			}
+			if want[i].Labels[errorLabel] != "" {
+				errored++
+			}
+		}
+		sort.Strings(wrong)
+		for i, w := range wrong {
+			if i == 30 {
+				break
+			}
+			t.Error(w)
+		}
+		if len(wrong) > 0 {
+			t.Fatalf("%s: %d of %d groups are named otherwise than Loki names their line", flags.text, len(wrong), len(rows))
+		}
+		if differs < 1000 {
+			t.Fatalf("%s: %d lines Loki names otherwise than without the flags: the table no longer tells them apart", flags.text, differs)
+		}
+		t.Logf("%s: %s: %d groups named as Loki names them, %d otherwise than the bare parser, %d with __error__", version, flags.text, len(rows), differs, errored)
+	}
+}
+
+// logfmtIdentityFlagStages are the logfmt flags the identity's line read names its groups with.
+var logfmtIdentityFlagStages = []struct {
+	name, text string
+	stage      *logqlpkg.ParserStage
+}{
+	{"strict", "| logfmt --strict", &logqlpkg.ParserStage{Type: logqlpkg.ParserLogfmt, Strict: true}},
+	{"keep_empty", "| logfmt --keep-empty", &logqlpkg.ParserStage{Type: logqlpkg.ParserLogfmt, KeepEmpty: true}},
+	{"strict_keep_empty", "| logfmt --strict --keep-empty", &logqlpkg.ParserStage{Type: logqlpkg.ParserLogfmt, Strict: true, KeepEmpty: true}},
 }
 
 // metadata is what Loki stores beside the row as structured metadata, and VictoriaLogs as its fields.

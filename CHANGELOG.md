@@ -53,6 +53,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   VictoriaLogs' time for a 24-hour read drops from about 1.5-2.6 s to about
   0.25-0.32 s in one measurement. Windows with more distinct lines keep the
   screened read.
+- The same functions over `| logfmt --strict` or `| logfmt --keep-empty`, alone or
+  under a binary operation or comparison, now read the flags as Loki does instead of
+  answering as a bare `| logfmt`: with `--keep-empty` a key without a value is a
+  label (`a=""`), and with `--strict` a line the parser rejects answers Loki's 400
+  `pipeline error: 'LogfmtParserErr' ...` at the first step that reads it. A rejected
+  line between two steps' windows (a step longer than the range) no longer fails the
+  query. Such queries are answered from the line read only; a window with more
+  distinct lines than the series limit still reads the parser without its flags,
+  and a `--strict` query under an aggregation, a ranking or `label_replace` still
+  answers without Loki's error. The strict reader's position for an invalid key is
+  now the byte after the key, as Loki writes it. Answers to flagged queries are
+  cached apart from the bare query's.
 
 ## [2.479.0] - 2026-12-16
 

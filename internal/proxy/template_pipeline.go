@@ -846,7 +846,8 @@ func templateLogfmtStrictPairs(line string, yield func(key, value string)) strin
 		case key == "":
 			return fail(pos, "unexpected '='")
 		case !logfmtKeyValid(key):
-			return fail(start, "invalid key")
+			// At the byte after the key, as every other error of the reading.
+			return fail(pos, "invalid key")
 		}
 		if pos == len(line) || line[pos] != '=' {
 			yield(key, "")

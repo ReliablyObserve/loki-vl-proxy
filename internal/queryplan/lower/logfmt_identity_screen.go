@@ -189,19 +189,101 @@ func RootLogfmtIdentity(p *queryplan.Plan) bool {
 		return false
 	}
 	ra, ok := p.Root.(*queryplan.RangeAgg)
-	if !ok || ra.By != nil || ra.In == nil {
+	if !ok {
 		return false
+	}
+	parser, ok := logfmtIdentityParser(ra)
+	return ok && !parser.Strict && !parser.KeepEmpty
+}
+
+// logfmtIdentityParser is the one logfmt stage of a range function the identity reads (RootLogfmtIdentity's shape),
+// with or without its flags.
+func logfmtIdentityParser(ra *queryplan.RangeAgg) (*queryplan.Parse, bool) {
+	if ra == nil || ra.By != nil || ra.In == nil {
+		return nil, false
 	}
 	switch ra.Op {
 	case logql.RangeCountOverTime, logql.RangeRate, logql.RangeBytesOverTime, logql.RangeBytesRate:
 	default:
-		return false
+		return nil, false
 	}
 	if len(ra.In.Stages) != 1 {
-		return false
+		return nil, false
 	}
 	parser, ok := ra.In.Stages[0].(*queryplan.Parse)
-	return ok && parser.Type == logql.ParserLogfmt && parser.Param == "" && parser.Fields == nil && !parser.Strict && !parser.KeepEmpty
+	if !ok || parser.Type != logql.ParserLogfmt || parser.Param != "" || parser.Fields != nil {
+		return nil, false
+	}
+	return parser, true
+}
+
+// LogfmtIdentityFlags is the flags (--strict, --keep-empty) the query as sent (sent, its plan) writes on the logfmt
+// stage of leaf, a range function of RootLogfmtIdentity's shape read from the query without its flags: the range
+// functions of sent with the identity's shape and leaf's function, range and matchers, and its offset (a handler that
+// moved the offset into the request's time reads the leaf without it: then any offset). ok is false when no such
+// function, or two that carry other flags, are found: which one leaf is cannot be told.
+func LogfmtIdentityFlags(sent *queryplan.Plan, leaf *queryplan.RangeAgg) (strict, keepEmpty, ok bool) {
+	if sent == nil || leaf == nil {
+		return false, false, false
+	}
+	for _, anyOffset := range []bool{false, true} {
+		found, agree := false, true
+		eachRangeAgg(sent.Root, func(ra *queryplan.RangeAgg) {
+			parser, shape := logfmtIdentityParser(ra)
+			if !shape || !sameIdentityLeaf(ra, leaf, anyOffset) {
+				return
+			}
+			if found && (parser.Strict != strict || parser.KeepEmpty != keepEmpty) {
+				agree = false
+			}
+			found, strict, keepEmpty = true, parser.Strict, parser.KeepEmpty
+		})
+		if found {
+			if !agree {
+				return false, false, false
+			}
+			return strict, keepEmpty, true
+		}
+	}
+	return false, false, false
+}
+
+// sameIdentityLeaf reports two range functions of the identity's shape that read the same rows the same way, flags
+// aside, and the offset too with anyOffset.
+func sameIdentityLeaf(a, b *queryplan.RangeAgg, anyOffset bool) bool {
+	if a == nil || b == nil || a.In == nil || b.In == nil || a.Op != b.Op || a.Range != b.Range {
+		return false
+	}
+	if !anyOffset && (a.Offset != b.Offset || a.HasOffset != b.HasOffset) {
+		return false
+	}
+	if len(a.In.Matchers) != len(b.In.Matchers) {
+		return false
+	}
+	for i := range a.In.Matchers {
+		x, y := a.In.Matchers[i], b.In.Matchers[i]
+		if x.Name != y.Name || x.Op != y.Op || x.Value != y.Value {
+			return false
+		}
+	}
+	return true
+}
+
+// eachRangeAgg calls f with every range function of n, at any depth.
+func eachRangeAgg(n queryplan.Node, f func(*queryplan.RangeAgg)) {
+	switch n := n.(type) {
+	case *queryplan.RangeAgg:
+		f(n)
+	case *queryplan.VectorAgg:
+		eachRangeAgg(n.In, f)
+	case *queryplan.Rank:
+		eachRangeAgg(n.In, f)
+	case *queryplan.LabelReplace:
+		eachRangeAgg(n.In, f)
+	case *queryplan.BinOp:
+		eachRangeAgg(n.L, f)
+		eachRangeAgg(n.R, f)
+	}
 }
 
 // LogfmtIdentityStreamField holds a row's stream in the identity's exact read, where the canonical value takes
