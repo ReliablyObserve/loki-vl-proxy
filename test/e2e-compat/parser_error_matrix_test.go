@@ -18,7 +18,7 @@ import (
 // contract under grouped and nested vector functions in the core CI shard.
 // Loki's aggregation hints can skip parsing entirely for aggregate-all queries;
 // therefore an unfiltered parser is not universally expected to fail.
-// conformance: semantics/pipeline-error-text-parity, semantics/nested-aggregation-outer-by-native-routes, semantics/non-sum-vector-aggregation-unreduced, semantics/json-error-filter-metric-split-pushdown
+// conformance: quality/pipeline-error-series-chosen-at-random, semantics/pipeline-error-text-parity, semantics/nested-aggregation-outer-by-native-routes, semantics/non-sum-vector-aggregation-unreduced, semantics/json-error-filter-metric-split-pushdown
 func TestChaining_ParserErrorNestedAggregations(t *testing.T) {
 	service := fmt.Sprintf("parser-matrix-%d", time.Now().UnixNano())
 	evaluation := time.Now().Add(-4 * time.Minute).Truncate(time.Minute)
@@ -68,6 +68,32 @@ func TestChaining_ParserErrorNestedAggregations(t *testing.T) {
 		if wantStatus != http.StatusBadRequest || !bytes.Contains(want, []byte(`detected_level="unknown"`)) ||
 			gotStatus != wantStatus || !bytes.Equal(got, want) {
 			t.Fatalf("Loki %d %q, proxy %d %q", wantStatus, want, gotStatus, got)
+		}
+	})
+	t.Run("rate_by_level_multiple_errors", func(t *testing.T) {
+		// Both malformed streams fail in the first step. Ask Loki for each
+		// complete body independently of which stream the proxy reports.
+		read := func(target, filter string) []byte {
+			query := `sum by (level) (rate({service_name="` + service + `"` + filter + `} | json [5m]))`
+			params := parserErrorQueryParams(query, evaluation, "query_range")
+			status, body := hardeningRequest(t, http.MethodGet, target+"/loki/api/v1/query_range?"+params.Encode(), "", nil)
+			if status != http.StatusBadRequest || !bytes.Contains(body, []byte("JSONParserErr")) {
+				t.Fatalf("%s %s: expected JSON parser error, got %d %q", target, filter, status, body)
+			}
+			return body
+		}
+		plain := read(lokiURL, `,kind="plain"`)
+		truncated := read(lokiURL, `,kind="truncated"`)
+		if bytes.Equal(plain, truncated) {
+			t.Fatal("expected distinct Loki errors for the two streams")
+		}
+		paired := read(lokiURL, "")
+		got := read(proxyURL, "")
+		t.Logf("same unrestricted HTTP 400 body: %t", bytes.Equal(paired, got))
+		for _, body := range [][]byte{paired, got} {
+			if !bytes.Equal(body, plain) && !bytes.Equal(body, truncated) {
+				t.Fatalf("unexpected full body %q, Loki returned %q and %q", body, plain, truncated)
+			}
 		}
 	})
 	for _, function := range []string{"rate", "count_over_time"} {

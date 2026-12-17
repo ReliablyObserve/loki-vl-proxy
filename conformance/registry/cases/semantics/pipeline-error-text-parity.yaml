@@ -33,8 +33,10 @@ why: |
   fallback when body scanning is disabled. The core compatibility test
   TestChaining_ParserErrorNestedAggregations/rate_by_level_single_error
   compares the whole response with live Loki on one plain line.
-  The choice among several failing
-  series is covered by quality/pipeline-error-series-chosen-at-random.
+  The rate_by_level_multiple_errors subtest compares both unrestricted
+  responses against the two complete HTTP 400 bodies returned by Loki
+  for the individual failing streams. It also reports paired byte equality.
+  See quality/pipeline-error-series-chosen-at-random.
 
   Now, for a `| json` metric whose pipeline neither drops `__error__` nor
   carries a label filter an unparsed line fails (and that requires labels,
