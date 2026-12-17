@@ -1,0 +1,37 @@
+id: semantics/logfmt-keep-empty-empty-label-output-merge
+title: "`sum without` or `label_replace` over `| logfmt --keep-empty`, where some lines hold a key without a value and others lack it, merges the two series' points as Loki does (open)"
+pending: true
+proves:
+  - loki_api_v1_query_range
+consumer: explore
+why: |
+  With `--keep-empty` a key without a value is a label with an empty value (`e=""`). Loki keeps it apart from the
+  entries without the key through a vector aggregation: `sum by (e)` answers `{e=""}` and `{}` as two series (the
+  proxy now does too). Under `sum without (...)` and `label_replace`, Loki keeps the two groups apart, then writes
+  the answer without the empty label: the two series then share one label set, and Loki answers it as one series
+  holding both groups' points, the same timestamp twice (recorded from Loki's engine, Loki 3.7.10:
+  `sum without (app) (count_over_time({app="lfm"} | logfmt --keep-empty [1m]))` over twelve lines `n=<k> e=` in
+  turn and one line `n=1 q="unterminated` answers `{n="1", ...}` with `[t, "1"], [t, "2"]` at that line's step). The
+  proxy merges the two groups' counts into one point (`3` where Loki writes `1` and `2`) under `sum without`, and
+  keeps `e=""` in the labels under `label_replace`.
+
+  Fix to make: keep the empty-valued group apart in the evaluator's aggregation for `without` too, and write the
+  answer as Loki writes it: labels without empty values, the points of series that then share a label set in one
+  series, in Loki's order.
+request:
+  scope: query-grammar
+  entry: "TestLogfmtIdentityFlagsMatchLoki (internal/querycorpus): the sum without and label_replace rows over lfm with --keep-empty"
+  setup: "Send sum without (app) (count_over_time({app=\"lfm\"} | logfmt --keep-empty [1m])) as /loki/api/v1/query_range over lines `n=1 e=` and one line `n=1 q=\"x`."
+compare:
+  mode: exact
+  fields: [series labels, values]
+  expect: "Loki's answer: one series per label set without empty values, holding the points of every group that writes it."
+gap:
+  status: open
+  impact: edge
+  effort: M
+  area: 'internal/proxy template pipeline evaluator (vector aggregation without, label_replace output)'
+  loki: 'one series holding two points at the same time'
+  proxy: 'one point, the groups summed (without); the empty label kept (label_replace)'
+  planned_test: 'TestLogfmtIdentityFlagsMatchLoki (internal/querycorpus) lists the runs as known differences (logfmtFlagsKnown)'
+  clusters: []

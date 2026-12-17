@@ -1,5 +1,5 @@
 id: semantics/logfmt-strict-parser-error-not-raised
-title: "A strict logfmt parser error does not fail an aggregation, a ranking or a label_replace over the metric (open)"
+title: "A strict logfmt parser error fails an aggregation, a ranking or a label_replace over the metric, as in Loki"
 pending: true
 proves:
   - parser-error-and-label-collision
@@ -15,14 +15,17 @@ why: |
   TestParserErrorsUnderWrappersMatchLoki lists every such run as this case).
 
   The leaf alone (count_over_time, rate, bytes_over_time, bytes_rate over the one strict stage) and the leaf under
-  binary operations and comparisons now answer Loki's error (semantics/logfmt-flags-bare-metric-identity: the
-  logfmt identity names each line with the strict reader). Still open: the leaf under an aggregation, a ranking or a
-  label_replace (sum, avg, max, count by, sort, sort_desc, topk, bottomk, label_replace), which other routes answer
-  (parserErrorStrictOpen).
-
-  Fix to make: mark the lines Loki's strict logfmt parser rejects in the metric's own reads, as the JSON
-  check does, and confirm them with a Loki-faithful strict logfmt parser that writes Loki's position and
-  message.
+  binary operations and comparisons answer Loki's error (semantics/logfmt-flags-bare-metric-identity). Under an
+  aggregation, a ranking or a label_replace (sum, avg, max, count by, sort, sort_desc, topk, bottomk,
+  label_replace) the stage now runs on each entry (the template pipeline evaluator, logfmt_identity_route.go
+  serveWrappedFlaggedLogfmt), with Loki's step order of the pipeline error and the series limit. Two of Loki's
+  parser hints hold: under a sum without labels the parser does not run, so no line fails (Loki answers 200, as the
+  handlers do); under a `sum by (...)` directly over the range function the stage extracts only the grouped keys
+  and reads a line no further once it has them, so the failing series Loki names carries those keys only, and a
+  malformed pair after them fails nothing. Recorded with Loki's engine (Loki 3.7.10) and VictoriaLogs v1.49.0 and
+  v1.56.0: TestParserErrorsUnderWrappersMatchLoki holds every strict run (status, and the failing series named among
+  those of Loki's first failing step), and TestLogfmtIdentityFlagsMatchLoki holds the wrapped strict rows over a
+  stream with one rejected line a step, every error body to the byte.
 request:
   scope: query-grammar
   entry: "TestParserErrorsUnderWrappersMatchLoki (internal/querycorpus): the runs of the logfmt --strict leaf under an aggregation, a ranking or a label_replace that Loki fails"
@@ -30,13 +33,13 @@ request:
 compare:
   mode: exact
   fields: [status, error_text]
-  expect: "Loki's 400 with the LogfmtParserErr pipeline error."
+  expect: "Loki's 400 with the LogfmtParserErr pipeline error, or its 200 under a sum without labels."
 gap:
-  status: open
+  status: fixed
   impact: edge
   effort: M
-  area: 'internal/proxy (no check marks strict logfmt syntax errors)'
-  loki: '400 LogfmtParserErr'
-  proxy: '200 with the series'
-  planned_test: 'TestParserErrorsUnderWrappersMatchLoki (internal/querycorpus) lists the runs as known differences (parserErrorStrictOpen)'
+  area: 'internal/proxy logfmt_identity_route.go (serveWrappedFlaggedLogfmt), template_pipeline.go (parser hints)'
+  loki: '400 LogfmtParserErr; 200 under a sum without labels'
+  proxy: 'the same'
+  planned_test: 'TestParserErrorsUnderWrappersMatchLoki, TestLogfmtIdentityFlagsMatchLoki (internal/querycorpus)'
   clusters: []

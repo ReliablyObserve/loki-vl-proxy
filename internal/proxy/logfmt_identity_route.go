@@ -73,7 +73,7 @@ func (p *Proxy) serveLogfmtIdentity(w http.ResponseWriter, r *http.Request, star
 	// the window, a stage that changes nothing) keeps the checks of the query it was.
 	plan := p.logfmtIdentityPlan(originalQuery)
 	if plan == nil || p.logfmtIdentityPlan(r.FormValue("query")) == nil {
-		return p.serveLogfmtIdentityUnlowered(w, r, start, originalQuery, instant)
+		return false
 	}
 	ctx := r.Context()
 	stage, ok := logfmtIdentityStageOf(ctx, plan)
@@ -161,34 +161,17 @@ func (p *Proxy) serveLogfmtIdentityEntries(w http.ResponseWriter, r *http.Reques
 	return true
 }
 
-// serveLogfmtIdentityUnlowered answers a flagged identity query with the plan lowering off, which the identity's reads
-// need: the routes after this one read the parser without its flags, so the stage runs on each entry
-// (serveLogfmtIdentityEntries). Any other query is left to them.
-func (p *Proxy) serveLogfmtIdentityUnlowered(w http.ResponseWriter, r *http.Request, start time.Time, originalQuery string, instant bool) bool {
-	if p.queryPlanLowering || !p.lokiCompatibleProfile() {
-		return false
-	}
-	plan := resolvedPlan(originalQuery)
-	if !lower.RootLogfmtIdentity(plan) || !lower.RootLogfmtIdentity(resolvedPlan(r.FormValue("query"))) {
-		return false
-	}
-	stage, ok := logfmtIdentityStageOf(r.Context(), plan)
-	if !ok || stage == logfmtIdentityStage {
-		return false
-	}
-	return p.serveLogfmtIdentityEntries(w, r, start, originalQuery, stage, instant)
-}
-
-// serveWrappedStrictLogfmt answers a query (the handler text, without its logfmt flags) whose root is one or more of
+// serveWrappedFlaggedLogfmt answers a query (the handler text, without its logfmt flags) whose root is one or more of
 // the vector aggregations and rankings the evaluator runs (sum, avg, min, max, count, topk, bottomk, sort, sort_desc)
-// over a range function of the identity's class whose stage the query as sent marks --strict: the handlers read the
-// stage without its flag, so Loki's pipeline error was lost under them. The stage runs on each entry (the evaluator's
-// metric read), with Loki's step order of the pipeline error and the series limit, and the aggregations around it.
+// over a range function of the identity's class whose stage the query as sent flags (--strict, --keep-empty): the
+// handlers read the stage without its flags, so Loki's pipeline error and its empty-valued labels were lost under
+// them. The stage runs on each entry (the evaluator's metric read), with Loki's step order of the pipeline error and
+// the series limit, and the aggregations around it.
 // label_replace calls at the root are applied to the evaluator's answer of the expression under them, as the handlers
 // apply them (writeLabelReplaced). The flags are read from the leaf of the query as sent that is this query's leaf
 // (lower.LogfmtIdentityFlags), so an operand's nested request finds its own, or from the handler text itself when it
 // kept them (label_replace's). Any other query is left to the handlers.
-func (p *Proxy) serveWrappedStrictLogfmt(w http.ResponseWriter, r *http.Request, query string, instant bool) (int, bool) {
+func (p *Proxy) serveWrappedFlaggedLogfmt(w http.ResponseWriter, r *http.Request, query string, instant bool) (int, bool) {
 	if !strings.Contains(query, "--") && sentParserFlagsText(r.Context()) == "" || !p.lokiCompatibleProfile() {
 		return 0, false
 	}
@@ -205,8 +188,11 @@ func (p *Proxy) serveWrappedStrictLogfmt(w http.ResponseWriter, r *http.Request,
 			}
 			inner = next.Inner
 		}
+		if inner == nil {
+			return 0, false
+		}
 		tp := logfmtFlaggedPlan(r.Context(), inner, instant, true)
-		if inner == nil || tp == nil || len(tp.aggs) > 0 && sumSkipsParser(tp.aggs[0]) {
+		if tp == nil || len(tp.aggs) > 0 && sumSkipsParser(tp.aggs[0]) {
 			return 0, false
 		}
 		transforms, lerr := labelTransformsOf(query)
@@ -230,9 +216,9 @@ func (p *Proxy) serveWrappedStrictLogfmt(w http.ResponseWriter, r *http.Request,
 // logfmtFlaggedPlan is the evaluator's plan of expr (a fresh parse of the handler text, which leaves out the logfmt
 // flags), with the stage's flags read from the query as sent (sentParserFlagsText, lower.LogfmtIdentityFlags), run
 // from its logfmt stage on: vector aggregations the evaluator runs over a range function of the identity's class
-// (the selector, the one logfmt stage). nil when expr is not of that shape, the flags cannot be told, or strict is
-// asked and the stage is not --strict.
-func logfmtFlaggedPlan(ctx context.Context, expr logqlpkg.Expr, instant, strict bool) *templatePipelinePlan {
+// (the selector, the one logfmt stage). nil when expr is not of that shape, the flags cannot be told, or flagged is
+// asked and the stage has no flag.
+func logfmtFlaggedPlan(ctx context.Context, expr logqlpkg.Expr, instant, flagged bool) *templatePipelinePlan {
 	leafExpr := expr
 	for {
 		agg, ok := leafExpr.(*logqlpkg.VectorAggregation)
@@ -267,7 +253,7 @@ func logfmtFlaggedPlan(ctx context.Context, expr logqlpkg.Expr, instant, strict 
 			return nil
 		}
 	}
-	if strict && !sentStrict {
+	if flagged && !sentStrict && !keepEmpty {
 		return nil
 	}
 	stage.Strict, stage.KeepEmpty = sentStrict, keepEmpty
@@ -275,13 +261,20 @@ func logfmtFlaggedPlan(ctx context.Context, expr logqlpkg.Expr, instant, strict 
 	if tp == nil || tp.rangeOp == "" || tp.unwrap != nil || len(tp.stages) != 1 {
 		return nil
 	}
+	if len(tp.aggs) > 0 {
+		// Loki's parser hints: a sum by labels directly over the range function asks the parser for those labels.
+		if g := tp.aggs[0].Grouping; tp.aggs[0].Op == logqlpkg.VectorSum && g != nil && !g.Without && len(g.Labels) > 0 {
+			tp.parserHints = slices.Clone(g.Labels)
+		}
+	}
 	return tp
 }
 
 // sumSkipsParser reports a sum without labels (no grouping, or `by ()`) directly over a range function of the
 // identity's class: Loki's parser hints ask the parser for no label there, so it does not parse the lines and
-// --strict fails none (recorded Loki answers: TestParserErrorsUnderWrappersMatchLoki), as for the JSON parser
-// (orderedJSONMetricPlan.setParserHints). The handlers answer it: they count every line, as Loki does.
+// its flags change nothing: --strict fails no line (recorded Loki answers: TestParserErrorsUnderWrappersMatchLoki), as
+// for the JSON parser (orderedJSONMetricPlan.setParserHints), and no label is kept. The handlers answer it: they
+// count every line, as Loki does.
 func sumSkipsParser(agg *logqlpkg.VectorAggregation) bool {
 	return agg.Op == logqlpkg.VectorSum && (agg.Grouping == nil || !agg.Grouping.Without && len(agg.Grouping.Labels) == 0)
 }
@@ -342,10 +335,12 @@ func logfmtIdentityStageOf(ctx context.Context, plan *queryplan.Plan) (*logqlpkg
 // logfmtIdentityStepsRoute names the route the identity answers keep their settled steps under.
 const logfmtIdentityStepsRoute = "logfmt-identity"
 
-// logfmtIdentityPlan is the plan of a query the identity route answers (lower.RootLogfmtIdentity), with the typed
-// lowering on and the Loki-compatible profile; nil for any other.
+// logfmtIdentityPlan is the plan of a query the identity route answers (lower.RootLogfmtIdentity), with the
+// Loki-compatible profile; nil for any other. The plan lowering off (-query-plan-lowering=false) does not turn the
+// route away: the string translator reads the stage as one series per stream, without the keys Loki's parser
+// extracts, its flags or Loki's series limit, and no other route reads them.
 func (p *Proxy) logfmtIdentityPlan(query string) *queryplan.Plan {
-	if !p.queryPlanLowering || !p.lokiCompatibleProfile() {
+	if !p.lokiCompatibleProfile() {
 		return nil
 	}
 	if plan := resolvedPlan(query); lower.RootLogfmtIdentity(plan) {

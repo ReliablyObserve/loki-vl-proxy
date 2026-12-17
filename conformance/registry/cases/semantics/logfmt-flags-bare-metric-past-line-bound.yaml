@@ -23,7 +23,9 @@ why: |
   the step after it the series limit).
 
   Fixed: such a window runs the query's logfmt stage on each entry (the per-entry evaluator's metric read over the
-  selector's raw rows), with the plan lowering off too; the evaluator now decides the two errors by the grid's steps,
+  selector's raw rows). With the plan lowering off the identity now answers as with it on (its line read, bound,
+  probe and per-entry read), the query bare too: the translator answered one series per stream without the parsed
+  keys and without Loki's series limit (recorded rows of TestLogfmtIdentityFlagsMatchLoki). The evaluator now decides the two errors by the grid's steps,
   not by the order VictoriaLogs returns the rows in (ordered_json_step_order.go: the earliest failing step and the
   step at which the series of the steps read so far pass the limit, memory held to the limit). The identity's own
   reads no longer count the series of lines between two steps' windows against the limit (a step above the range),

@@ -32,11 +32,12 @@ why: |
   its series over the limit (the flag only adds labels), as the window without the flag does.
 
   A flagged window the line read does not take (more distinct lines than the series limit, no series limit, a stored
-  field beside the line, the plan lowering off) runs the stage on each entry, as Loki does
-  (semantics/logfmt-flags-bare-metric-past-line-bound).
+  field beside the line, a read that failed) runs the stage on each entry, as Loki does
+  (semantics/logfmt-flags-bare-metric-past-line-bound). With the plan lowering off the identity answers as with it on.
 
-  The fix has the Loki-compatible profile's scope (the default). Open elsewhere: a --strict leaf under an
-  aggregation, a ranking or a label_replace (semantics/logfmt-strict-parser-error-not-raised).
+  The fix has the Loki-compatible profile's scope (the default). A flagged leaf under an aggregation, a ranking or a
+  label_replace: semantics/logfmt-strict-parser-error-not-raised (fixed) and
+  semantics/logfmt-keep-empty-empty-label-output-merge (open).
 request:
   scope: query-grammar
   entry: "TestLogfmtIdentityScreenMatchesLoki (internal/proxy): every hostile line named with each flag set as Loki's engine names it; TestParserErrorsUnderWrappersMatchLoki (internal/querycorpus): status, error text and totals of the --strict leaf alone, with an offset and under binary operations and comparisons, and of --keep-empty leaves over lines with valueless words; TestLogfmtIdentityRouteMatchesLoki (internal/proxy, live oracles): the flagged queries over the route's data sets"
@@ -52,7 +53,7 @@ gap:
   effort: M
   area: 'internal/proxy http_utils.go (withSentParserFlags), internal/proxy/logfmt_identity_route.go (logfmtIdentityStageOf), internal/proxy/logfmt_identity_lines.go, response_key_fences.go (sentParserFlagsFence), template_pipeline.go (invalid key position); internal/queryplan/lower/logfmt_identity_screen.go (LogfmtIdentityFlags)'
   loki: 'the series with every key the flagged parser names; the pipeline error of the first step that reads a rejected line'
-  proxy: 'the same on windows within the line read''s bound, with the plan lowering on'
+  proxy: 'the same on windows within the line read''s bound, the plan lowering on or off'
   planned_test: 'TestLogfmtIdentityScreenMatchesLoki, TestLogfmtIdentityRouteMatchesLoki, TestLogfmtIdentityStageOfSentFlags, TestLogfmtIdentityLineSeriesReadsOnlyStepWindows, TestLogfmtIdentityFlaggedLineReadOnly, TestLogfmtIdentityFlaggedMovedWindow, TestLogfmtIdentityKeepEmptyPastBoundSeriesLimit (internal/proxy); TestParserErrorsUnderWrappersMatchLoki, TestLogfmtIdentityFlagsMatchLoki (internal/querycorpus)'
   clusters: []
   visual: none

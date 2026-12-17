@@ -220,7 +220,7 @@ func FuzzTemplateLogfmtStrict(f *testing.F) {
 	}
 	f.Fuzz(func(t *testing.T, line string) {
 		var strict, lenient [][2]string
-		details := templateLogfmtStrictPairs(line, func(k, v string) { strict = append(strict, [2]string{k, v}) })
+		details := templateLogfmtStrictPairs(line, func(k, v string) bool { strict = append(strict, [2]string{k, v}); return true })
 		if details != "" {
 			var pos int
 			if _, err := fmt.Sscanf(details, "logfmt syntax error at pos %d :", &pos); err != nil || pos < 1 || pos > len(line)+1 {
@@ -245,7 +245,7 @@ func TestTemplateLogfmtStrictBareValueErrors(t *testing.T) {
 		`a=b"c`:    `logfmt syntax error at pos 4 : unexpected '"'`,
 		`x=1 a=b=`: "logfmt syntax error at pos 8 : unexpected '='",
 	} {
-		if got := templateLogfmtStrictPairs(line, func(string, string) {}); got != want {
+		if got := templateLogfmtStrictPairs(line, func(string, string) bool { return true }); got != want {
 			t.Errorf("%s: %q, want %q", line, got, want)
 		}
 	}

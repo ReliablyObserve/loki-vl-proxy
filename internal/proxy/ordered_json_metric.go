@@ -100,11 +100,14 @@ type orderedJSONMetricPlan struct {
 	window     time.Duration
 	// unwrapFunc, when set, evaluates each window over its samples (aggregateManualWindow's function name, quantile
 	// its φ) in place of function's sum: a range function over an unwrapped label (templateUnwrapMetric).
-	unwrapFunc            string
-	quantile              float64
-	stages                []orderedJSONStage
-	grouping              *logqlpkg.Grouping
-	aggregated            bool
+	unwrapFunc string
+	quantile   float64
+	stages     []orderedJSONStage
+	grouping   *logqlpkg.Grouping
+	aggregated bool
+	// keepsEmpty marks a sum over a `| logfmt --keep-empty` stage (the template evaluator's): a grouping label the
+	// stage wrote with an empty value is a group of its own, apart from the entries without it, as Loki groups.
+	keepsEmpty            bool
 	mixedParsers          bool
 	mixedErrorsCanSurvive bool
 	reducesLabels         bool
@@ -4276,7 +4279,7 @@ func (plan *orderedJSONMetricPlan) groupLabels(labels map[string]string) map[str
 		for _, wanted := range plan.grouping.Labels {
 			included = included || name == wanted
 		}
-		if included != plan.grouping.Without && name != "__name__" && value != "" {
+		if included != plan.grouping.Without && name != "__name__" && (value != "" || plan.keepsEmpty && !plan.grouping.Without) {
 			group[name] = value
 		}
 	}

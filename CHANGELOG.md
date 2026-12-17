@@ -67,7 +67,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   limit answers Loki's series limit error when the series probe proves its series
   over the limit, as the same window without the flag does. Every other flagged
   window the line read does not take (more distinct lines than the series limit, no
-  series limit, a stored field beside the line, the plan lowering off) runs the
+  series limit, a stored field beside the line, a read that failed) runs the
   stage on each entry as Loki does, through the per-entry evaluator: before, it read
   the parser without its flags, or with `--strict` answered one series without the
   parsed keys (a 200 where Loki answers 400 over 1,920 lines that each carry a key
@@ -78,8 +78,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   which error answered, and which failing series the error named). Over a grid
   whose step is longer than the range, the series of lines between two steps'
   windows no longer count against the limit (a 400 where Loki answers 200, with or
-  without a flag). A `--strict` query under an aggregation, a ranking or
-  `label_replace` still answers without Loki's error. The strict reader's position
+  without a flag). With `-query-plan-lowering=false` these functions, with or
+  without flags, are answered by the same route as with it on: before, the
+  translator answered one series per stream without the parsed keys (where Loki
+  answers a series per key set) and without Loki's series limit. A flagged stage
+  under `sum`, `avg`, `min`, `max`, `count`, `topk`, `bottomk`, `sort`,
+  `sort_desc` or `label_replace` now runs on each entry too: `--strict` answers
+  Loki's pipeline error and `--keep-empty` its empty-valued labels (a group of
+  their own under `sum by`), where they answered as a bare `| logfmt`; under a
+  `sum by (...)` the stage reads only the grouped keys and stops once it has
+  them, as Loki's parser hints do, so the error names the series Loki names, and
+  under a `sum` without labels it is not run, as in Loki. Still different:
+  `sum without` and `label_replace` over `--keep-empty` lines where some lines
+  hold a key without a value and others lack it (Loki writes the two groups as
+  one series holding both points). The strict reader's position
   for an invalid key is now the byte after the key, as Loki writes it. Answers to
   flagged queries are cached apart from the bare query's.
 

@@ -82,7 +82,7 @@ func (n *rootNamer) logfmtIdentityRowLabelsWith(stage *logqlpkg.ParserStage, ent
 	desc := n.p.logQueryStreamDescriptor(n.lt, asString(entry["_stream"]), asString(entry["level"]), n.streamLabelCache, n.streamDescriptorCache)
 	labels := cloneStringMap(desc.translatedLabels)
 	setBareParserMetricDetectedLevel(labels, entry, desc, rowLevels)
-	templateExpressionParse(stage, msg, labels, map[string]bool{})
+	templateExpressionParse(stage, msg, labels, map[string]bool{}, nil)
 	return labels
 }
 

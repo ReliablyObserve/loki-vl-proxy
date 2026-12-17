@@ -3308,9 +3308,9 @@ func (p *Proxy) handleQueryRange(w http.ResponseWriter, r *http.Request) {
 			p.recordRangeRequest(r.Context(), "query_range", status, time.Since(start))
 			return
 		}
-		// A vector aggregation, a ranking or label_replace over one `| logfmt --strict` leaf of the identity's class:
-		// the stage runs on each entry, as Loki runs it (logfmt_identity_route.go).
-		if status, served := p.serveWrappedStrictLogfmt(w, r, logqlQuery, false); served {
+		// A vector aggregation, a ranking or label_replace over one flagged `| logfmt` leaf of the identity's class
+		// (--strict, --keep-empty): the stage runs on each entry, as Loki runs it (logfmt_identity_route.go).
+		if status, served := p.serveWrappedFlaggedLogfmt(w, r, logqlQuery, false); served {
 			p.recordRangeRequest(r.Context(), "query_range", status, time.Since(start))
 			return
 		}
@@ -3907,9 +3907,9 @@ func (p *Proxy) handleQuery(w http.ResponseWriter, r *http.Request) {
 			p.metrics.RecordRequest("query", status, time.Since(start))
 			return
 		}
-		// A vector aggregation, a ranking or label_replace over one `| logfmt --strict` leaf of the identity's class:
-		// the stage runs on each entry, as Loki runs it (logfmt_identity_route.go).
-		if status, served := p.serveWrappedStrictLogfmt(w, r, logqlQuery, true); served {
+		// A vector aggregation, a ranking or label_replace over one flagged `| logfmt` leaf of the identity's class
+		// (--strict, --keep-empty): the stage runs on each entry, as Loki runs it (logfmt_identity_route.go).
+		if status, served := p.serveWrappedFlaggedLogfmt(w, r, logqlQuery, true); served {
 			p.metrics.RecordRequest("query", status, time.Since(start))
 			return
 		}

@@ -302,13 +302,10 @@ func TestLogfmtIdentityRouteMatchesLoki(t *testing.T) {
 					}
 					proofs.check(t, q, mode, a, res, strictLines)
 					same++
-					if !strings.Contains(q, "--") {
-						continue
-					}
-					// With the plan lowering off the stage runs on each entry of every window.
+					// With the plan lowering off the identity answers as with it on, with the same reads.
 					got, read, res = logfmtRouteProxyReadWith(t, front.URL, q, mode, true)
-					if read != "entries" {
-						t.Errorf("lowering off: %s %s: read %q, want entries", mode, q, read)
+					if wantRead := logfmtRouteWantRead(q, mode); read != wantRead {
+						t.Errorf("lowering off: %s %s: read %q, want %q", mode, q, read, wantRead)
 					}
 					if got != want && !logfmtRouteSameError(got, want, logfmtRouteFirstErrorSeries(q, mode, strictLines)) {
 						t.Errorf("lowering off: %s %s:\n got %s\nLoki %s", mode, q, got, want)
@@ -318,7 +315,7 @@ func TestLogfmtIdentityRouteMatchesLoki(t *testing.T) {
 					unlowered++
 				}
 			}
-			t.Logf("%d of %d answers equal to Loki's; reads %v; %d flagged answers with the lowering off", same, len(logfmtRouteQueries)*len(modes), reads, unlowered)
+			t.Logf("%d of %d answers equal to Loki's; reads %v; %d answers with the lowering off", same, len(logfmtRouteQueries)*len(modes), reads, unlowered)
 			proofs.prove(t, strictLines)
 		})
 	}

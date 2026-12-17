@@ -555,6 +555,11 @@ func (g *statsExtentStoreGroup) done() {
 	}
 }
 
+// WaitOffRequestPathStores returns once no cache store started off a request's path (the stats extents' and the
+// settled steps') is running: the next request reads what the earlier ones stored, as a later request on a busy
+// proxy would.
+func (p *Proxy) WaitOffRequestPathStores() { p.statsExtentStores.wait() }
+
 // wait returns once no store is running.
 func (g *statsExtentStoreGroup) wait() {
 	if g == nil {
