@@ -1,8 +1,8 @@
 {
  "generated_by": "go run ./test/dailyreport",
- "date": "2026-12-16",
- "commit": "d1707bbe7641591048c5e11e95c434ea94a8b410",
- "run": "https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/49752013848",
+ "date": "2026-12-17",
+ "commit": "8179a954b8a6858de627184bc6d71eee88fe9f7e",
+ "run": "https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/50008475925",
  "loki_version": "3.7.10",
  "victorialogs_versions": [
   "v1.49.0",
@@ -11,7 +11,7 @@
  "red": true,
  "reasons": [
   "drilldown/index_volume/single-sample-returns-vector differs from Loki on VictoriaLogs v1.49.0, and the registry holds it fixed",
-  "drilldown/patterns-counts-tier-step-buckets differs from Loki on VictoriaLogs v1.49.0, and the registry holds it fixed",
+  "drilldown/patterns-one-series-per-level differs from Loki on VictoriaLogs v1.49.0, and the registry holds it fixed",
   "limits/label-values-not-truncated-by-default differs from Loki on VictoriaLogs v1.49.0, and the registry holds it fixed",
   "profiles/label-browse-params-ignored differs from Loki on VictoriaLogs v1.49.0, and the registry holds it fixed",
   "profiles/label-endpoints-window-and-data differs from Loki on VictoriaLogs v1.49.0, and the registry holds it fixed",
@@ -68,16 +68,17 @@
   "scheduled workflow compat-loki.yaml: last scheduled run 2026-12-14 ended failure",
   "scheduled workflow parity-refresh.yaml: last scheduled run 2026-12-12 ended failure",
   "scheduled workflow perf-daily.yaml: last scheduled run 2026-12-14 ended failure",
-  "scheduled workflow query-corpus.yaml: last scheduled run 2026-12-16 ended failure",
+  "scheduled workflow query-corpus.yaml: last scheduled run 2026-12-17 ended failure",
   "error answers: the stack's Loki answers 0 recorded row(s) differently (re-record exit 0)",
-  "query-corpus.yaml: the live re-verification of the sweep and the differentials ended failure on 2026-12-16",
-  "perf smoke: 5 row(s) above 2x Loki",
+  "query-corpus.yaml: the live re-verification of the sweep and the differentials ended failure on 2026-12-17",
+  "parity slice: 1 difference cluster(s) are claimed by no registry case",
+  "perf smoke: 14 row(s) above 2x Loki",
   "perf smoke: 8 row(s) of the weekly ratchet lost",
   "perf smoke: 1 first ask(s) above their absolute bound",
-  "perf smoke: 7 row(s) reuse the proxy's cache less than the day before"
+  "perf smoke: 8 row(s) reuse the proxy's cache less than the day before"
  ],
  "workflows": {
-  "checked_at": "2026-12-16T08:20:11Z",
+  "checked_at": "2026-12-17T08:18:00Z",
   "scheduled": 13,
   "problems": [
    {
@@ -96,17 +97,17 @@
     "workflow": "perf-daily.yaml"
    },
    {
-    "problem": "last scheduled run 2026-12-16 ended failure",
-    "url": "https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/49701446370",
+    "problem": "last scheduled run 2026-12-17 ended failure",
+    "url": "https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/49959341268",
     "workflow": "query-corpus.yaml"
    }
   ]
  },
  "registry": {
-  "cases": 656,
+  "cases": 660,
   "by_status": {
    "documented": 20,
-   "fixed": 268,
+   "fixed": 272,
    "no gap": 129,
    "open": 224,
    "owner-kept": 9,
@@ -115,8 +116,8 @@
   "open_by_impact": {
    "api-only": 26,
    "drilldown-visible": 17,
-   "edge": 60,
-   "explore-visible": 119,
+   "edge": 61,
+   "explore-visible": 118,
    "grafana-datasource": 2
   },
   "case_status": {
@@ -245,6 +246,7 @@
    "quality/caller-authentication": "fixed",
    "quality/chart-image-digest": "fixed",
    "quality/detected-metadata-proxy-cache": "open",
+   "quality/detected-metadata-signatures": "fixed",
    "quality/docs-site-base-url": "fixed",
    "quality/drilldown-answer-budget": "owner-kept",
    "quality/edge-cache-oversized-reply": "no gap",
@@ -711,7 +713,9 @@
    "semantics/unwrap-conversion-error-undetected-shapes": "open",
    "semantics/unwrap-count-avg-without-after-parser": "open",
    "semantics/unwrap-duration-seconds": "fixed",
-   "semantics/unwrap-extraction-list-conversion-error": "open",
+   "semantics/unwrap-extraction-list-alias-and-unnamed-label": "fixed",
+   "semantics/unwrap-extraction-list-conversion-error": "fixed",
+   "semantics/unwrap-extraction-list-route-open": "open",
    "semantics/unwrap-extraction-list-series-identity": "open",
    "semantics/unwrap-first-last-per-line-range-longer-than-step": "fixed",
    "semantics/unwrap-first-last-range-longer-than-step": "fixed",
@@ -723,6 +727,7 @@
    "semantics/unwrap-identity-nan-partials": "fixed",
    "semantics/unwrap-in-log-query": "fixed",
    "semantics/unwrap-json-extraction-list-parser-error": "open",
+   "semantics/unwrap-listed-plain-key-long-window": "fixed",
    "semantics/unwrap-name-before-parenthesis-accepted": "fixed",
    "semantics/unwrap-over-time-range-windows": "fixed",
    "semantics/unwrap-over-time-range-windows-residual-forms": "open",
@@ -780,66 +785,68 @@
  },
  "cases": {
   "v1.49.0": {
-   "behaviour_changed": 6,
-   "counts": {
-    "blocked": 191,
-    "data_unchecked": 13,
-    "differs": 97,
-    "empty": 35,
-    "matches": 214,
-    "not_comparable": 1,
-    "not_executable": 105
-   },
-   "proposed_close": 35,
-   "regressions": 27,
-   "reuse": {
-    "counts": {
-     "cache_not_reused": 1,
-     "reused": 297
-    },
-    "not_reused": [
-     "drilldown/fields-pill-json-path-extracted-empty"
-    ],
-    "cold_vl_calls": 577,
-    "repeat_vl_calls": 2,
-    "repeat_hit_ratio": {
-     "loki:l1_memory": 0.984914,
-     "loki:l2_disk": 0,
-     "loki:l3_peer": 0,
-     "unknown:l1_memory": 0,
-     "vl:l1_memory": 0,
-     "vl:l2_disk": 0,
-     "vl:l3_peer": 0
-    },
-    "background_vl_calls": 2,
-    "calls_from_header": 298
-   }
-  },
-  "v1.56.0": {
    "behaviour_changed": 7,
    "counts": {
     "blocked": 191,
     "data_unchecked": 13,
-    "differs": 97,
+    "differs": 96,
     "empty": 35,
-    "matches": 214,
+    "matches": 217,
     "not_comparable": 1,
-    "not_executable": 105
+    "not_executable": 106,
+    "unstable": 1
    },
-   "proposed_close": 35,
-   "regressions": 28,
+   "proposed_close": 36,
+   "regressions": 27,
    "reuse": {
     "counts": {
      "cache_not_reused": 1,
-     "reused": 297
+     "reused": 300
     },
     "not_reused": [
      "drilldown/fields-pill-json-path-extracted-empty"
     ],
-    "cold_vl_calls": 578,
+    "cold_vl_calls": 581,
     "repeat_vl_calls": 2,
     "repeat_hit_ratio": {
-     "loki:l1_memory": 0.987041,
+     "loki:l1_memory": 0.985106,
+     "loki:l2_disk": 0,
+     "loki:l3_peer": 0,
+     "unknown:l1_memory": 0,
+     "unknown:l2_disk": 0,
+     "vl:l1_memory": 0.181818,
+     "vl:l2_disk": 0,
+     "vl:l3_peer": 0
+    },
+    "background_vl_calls": 6,
+    "calls_from_header": 301
+   }
+  },
+  "v1.56.0": {
+   "behaviour_changed": 6,
+   "counts": {
+    "blocked": 191,
+    "data_unchecked": 13,
+    "differs": 98,
+    "empty": 35,
+    "matches": 216,
+    "not_comparable": 1,
+    "not_executable": 106
+   },
+   "proposed_close": 36,
+   "regressions": 28,
+   "reuse": {
+    "counts": {
+     "cache_not_reused": 1,
+     "reused": 300
+    },
+    "not_reused": [
+     "drilldown/fields-pill-json-path-extracted-empty"
+    ],
+    "cold_vl_calls": 586,
+    "repeat_vl_calls": 2,
+    "repeat_hit_ratio": {
+     "loki:l1_memory": 0.985106,
      "loki:l2_disk": 0,
      "loki:l3_peer": 0,
      "unknown:l1_memory": 0,
@@ -848,7 +855,7 @@
      "vl:l3_peer": 0
     },
     "background_vl_calls": 2,
-    "calls_from_header": 298
+    "calls_from_header": 301
    }
   }
  },
@@ -887,73 +894,75 @@
   },
   "live_check": {
    "conclusion": "failure",
-   "date": "2026-12-16",
-   "url": "https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/49734989424",
+   "date": "2026-12-17",
+   "url": "https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/49959341268",
    "workflow": "query-corpus.yaml"
   },
   "recorded_file": "conformance/registry/grammar-sweep.json"
  },
  "parity": {
-  "clusters": 18,
+  "clusters": 17,
   "conformance_ok": false,
   "exit": 0,
   "loki": "v3.7.10",
   "mode": "validate",
   "not_reproducible": 0,
-  "problems": 887,
-  "ref": "2cd44783",
-  "requests": 212,
-  "unclaimed": 0,
-  "unclaimed_ids": [],
+  "problems": 890,
+  "ref": "a8d43481",
+  "requests": 214,
+  "unclaimed": 1,
+  "unclaimed_ids": [
+   "2c5b3fcc"
+  ],
   "verdicts": {
    "blocked": 0,
-   "both_empty": 45,
-   "differ": 33,
-   "same": 134
+   "both_empty": 43,
+   "differ": 32,
+   "same": 139
   }
  },
  "perf_daily": {
-  "commit": "2cd4478367b5bc882c8be322d7ca40b7979e7b52",
-  "comparable": 543,
-  "date": "2026-12-16",
+  "commit": "a8d43481107acc21c3c9aacef1c5e577f3102bff",
+  "comparable": 570,
+  "date": "2026-12-17",
   "distribution": {
    "cold": {
-    "above": 1,
+    "above": 6,
     "below": 122,
-    "between": 10,
-    "close": 109,
-    "green": 231,
-    "rows": 242,
-    "share_below": 50.4,
-    "share_green": 95.5
+    "between": 11,
+    "close": 114,
+    "green": 236,
+    "rows": 253,
+    "share_below": 48.2,
+    "share_green": 93.3
    },
    "warm": {
-    "above": 4,
-    "below": 19,
+    "above": 8,
+    "below": 17,
     "between": 0,
-    "close": 278,
-    "green": 297,
-    "rows": 301,
-    "share_below": 6.3,
-    "share_green": 98.7
+    "close": 292,
+    "green": 309,
+    "rows": 317,
+    "share_below": 5.4,
+    "share_green": 97.5
    }
   },
   "first_ask": [
    {
-    "loki_s": 0.022,
+    "loki_s": 0.024,
     "max_s": 0.6,
     "profile": "loki-defaults",
-    "proxy_s": 0.214,
+    "proxy_s": 0.237,
     "range": "1h",
     "set": "drilldown-patterns",
     "shape": "DP1 patterns of a plain-text service",
     "state": "within"
    },
    {
-    "loki_s": 0.244,
+    "loki_s": 0.273,
     "max_s": 1.6,
     "profile": "loki-defaults",
-    "proxy_s": 1.926,
+    "proxy_s": 2.341,
     "range": "1h",
     "set": "drilldown-patterns",
     "shape": "DP2 patterns of an environment",
@@ -962,10 +971,10 @@
   ],
   "first_ask_over": [
    {
-    "loki_s": 0.244,
+    "loki_s": 0.273,
     "max_s": 1.6,
     "profile": "loki-defaults",
-    "proxy_s": 1.926,
+    "proxy_s": 2.341,
     "range": "1h",
     "set": "drilldown-patterns",
     "shape": "DP2 patterns of an environment",
@@ -975,103 +984,184 @@
   "loki_failed": 24,
   "over_2x": [
    {
-    "loki_s": 0.066,
-    "mode": "warm",
-    "profile": "loki-defaults",
-    "proxy_s": 0.138,
-    "range": "6h",
-    "set": "offset-ranked-binary",
-    "shape": "O1 sort over a per-service ratio, offset on one side"
-   },
-   {
-    "loki_s": 0.061,
-    "mode": "warm",
-    "profile": "loki-defaults",
-    "proxy_s": 0.127,
-    "range": "6h",
-    "set": "offset-ranked-binary",
-    "shape": "O2 sort_desc over a per-service difference, offset on one side"
-   },
-   {
-    "loki_s": 0.051,
-    "mode": "warm",
-    "profile": "aligned",
-    "proxy_s": 0.137,
-    "range": "6h",
-    "set": "offset-ranked-binary",
-    "shape": "O1 sort over a per-service ratio, offset on one side"
-   },
-   {
-    "loki_s": 0.042,
-    "mode": "warm",
-    "profile": "aligned",
-    "proxy_s": 0.13,
-    "range": "6h",
-    "set": "offset-ranked-binary",
-    "shape": "O2 sort_desc over a per-service difference, offset on one side"
-   },
-   {
-    "loki_s": 0.238,
+    "loki_s": 0.145,
     "mode": "cold",
-    "profile": "aligned",
-    "proxy_s": 0.499,
+    "profile": "loki-defaults",
+    "proxy_s": 0.32,
+    "range": "6h",
+    "set": "listed-logfmt-unwrap-range",
+    "shape": "W10r logfmt alias, range"
+   },
+   {
+    "loki_s": 0.024,
+    "mode": "cold",
+    "profile": "loki-defaults",
+    "proxy_s": 0.124,
+    "range": "6h",
+    "set": "unwrap-bare-root",
+    "shape": "R1 json latency_ms max_over_time at the root, one app, level and error"
+   },
+   {
+    "loki_s": 0.01,
+    "mode": "warm",
+    "profile": "loki-defaults",
+    "proxy_s": 0.075,
+    "range": "6h",
+    "set": "unwrap-bare-root",
+    "shape": "R1 json latency_ms max_over_time at the root, one app, level and error"
+   },
+   {
+    "loki_s": 0.01,
+    "mode": "warm",
+    "profile": "loki-defaults",
+    "proxy_s": 0.066,
+    "range": "6h",
+    "set": "unwrap-bare-root",
+    "shape": "R2 logfmt latency_ms avg_over_time at the root, one app, level, provider and attempt"
+   },
+   {
+    "loki_s": 0.065,
+    "mode": "warm",
+    "profile": "loki-defaults",
+    "proxy_s": 0.18,
+    "range": "6h",
+    "set": "offset-ranked-binary",
+    "shape": "O1 sort over a per-service ratio, offset on one side"
+   },
+   {
+    "loki_s": 0.06,
+    "mode": "warm",
+    "profile": "loki-defaults",
+    "proxy_s": 0.165,
+    "range": "6h",
+    "set": "offset-ranked-binary",
+    "shape": "O2 sort_desc over a per-service difference, offset on one side"
+   },
+   {
+    "loki_s": 0.458,
+    "mode": "cold",
+    "profile": "loki-defaults",
+    "proxy_s": 0.927,
     "range": "6h",
     "set": "mixed-parser-metrics",
-    "shape": "explicit JSON then logfmt grouped count"
+    "shape": "logfmt then JSON grouped count"
+   },
+   {
+    "loki_s": 0.217,
+    "mode": "cold",
+    "profile": "loki-defaults",
+    "proxy_s": 0.477,
+    "range": "6h",
+    "set": "field-mapping-alias-collision",
+    "shape": "FA2 breakdown of a renamed key, json rate"
+   },
+   {
+    "loki_s": 0.028,
+    "mode": "cold",
+    "profile": "aligned",
+    "proxy_s": 0.093,
+    "range": "6h",
+    "set": "unwrap-bare-root",
+    "shape": "R1 json latency_ms max_over_time at the root, one app, level and error"
+   },
+   {
+    "loki_s": 0.011,
+    "mode": "warm",
+    "profile": "aligned",
+    "proxy_s": 0.067,
+    "range": "6h",
+    "set": "unwrap-bare-root",
+    "shape": "R1 json latency_ms max_over_time at the root, one app, level and error"
+   },
+   {
+    "loki_s": 0.01,
+    "mode": "warm",
+    "profile": "aligned",
+    "proxy_s": 0.066,
+    "range": "6h",
+    "set": "unwrap-bare-root",
+    "shape": "R2 logfmt latency_ms avg_over_time at the root, one app, level, provider and attempt"
+   },
+   {
+    "loki_s": 0.065,
+    "mode": "warm",
+    "profile": "aligned",
+    "proxy_s": 0.16,
+    "range": "6h",
+    "set": "offset-ranked-binary",
+    "shape": "O1 sort over a per-service ratio, offset on one side"
+   },
+   {
+    "loki_s": 0.04,
+    "mode": "warm",
+    "profile": "aligned",
+    "proxy_s": 0.148,
+    "range": "6h",
+    "set": "offset-ranked-binary",
+    "shape": "O2 sort_desc over a per-service difference, offset on one side"
+   },
+   {
+    "loki_s": 0.231,
+    "mode": "cold",
+    "profile": "aligned",
+    "proxy_s": 0.479,
+    "range": "6h",
+    "set": "field-mapping-alias-collision",
+    "shape": "FA2 breakdown of a renamed key, json rate"
    }
   ],
   "ratchet_lost": [
    {
-    "detail": "cold 255 ms → 293 ms against Loki's computed 172 ms → 212 ms, held for two runs",
+    "detail": "cold 293 ms → 365 ms against Loki's computed 212 ms → 224 ms, held for two runs",
     "profile": "loki-defaults",
     "range": "1h",
     "set": "json-filter-pushdown",
     "shape": "A explore volume, 2 filters, drop"
    },
    {
-    "detail": "cold 1.23 s → 1.40 s against Loki's computed 973 ms → 778 ms, held for two runs",
+    "detail": "cold 1.40 s → 1.68 s against Loki's computed 778 ms → 1.23 s, held for two runs",
     "profile": "loki-defaults",
     "range": "6h",
     "set": "json-filter-pushdown",
     "shape": "A explore volume, 2 filters, drop"
    },
    {
-    "detail": "cold 1.21 s → 1.35 s against Loki's computed 831 ms → 1.03 s, held for two runs",
+    "detail": "cold 1.35 s → 1.54 s against Loki's computed 1.03 s → 985 ms, held for two runs",
     "profile": "loki-defaults",
     "range": "6h",
     "set": "extracted-pushdown",
     "shape": "X1 json filter level_extracted, by level"
    },
    {
-    "detail": "cold 267 ms → 320 ms against Loki's computed 194 ms → 229 ms, held for two runs",
+    "detail": "cold 320 ms → 334 ms against Loki's computed 229 ms → 252 ms, held for two runs",
     "profile": "loki-defaults",
     "range": "6h",
     "set": "unwrap-conversion-error",
     "shape": "E2 json duration_ms p95 by service"
    },
    {
-    "detail": "cold 709 ms → 804 ms against Loki's computed 346 ms → 411 ms, held for two runs",
+    "detail": "cold 804 ms → 927 ms against Loki's computed 411 ms → 458 ms, held for two runs",
     "profile": "loki-defaults",
     "range": "6h",
     "set": "mixed-parser-metrics",
     "shape": "logfmt then JSON grouped count"
    },
    {
-    "detail": "cold 1.19 s → 1.40 s against Loki's computed 785 ms → 897 ms, held for two runs",
+    "detail": "cold 1.40 s → 1.81 s against Loki's computed 897 ms → 953 ms, held for two runs",
     "profile": "aligned",
     "range": "6h",
     "set": "json-filter-pushdown",
     "shape": "A explore volume, 2 filters, drop"
    },
    {
-    "detail": "cold 1.19 s → 1.35 s against Loki's computed 829 ms → 965 ms, held for two runs",
+    "detail": "cold 1.35 s → 1.53 s against Loki's computed 965 ms → 1.03 s, held for two runs",
     "profile": "aligned",
     "range": "6h",
     "set": "extracted-pushdown",
     "shape": "X1 json filter level_extracted, by level"
    },
    {
-    "detail": "cold 698 ms → 808 ms against Loki's computed 395 ms → 459 ms, held for two runs",
+    "detail": "cold 808 ms → 924 ms against Loki's computed 459 ms → 493 ms, held for two runs",
     "profile": "aligned",
     "range": "6h",
     "set": "mixed-parser-metrics",
@@ -1080,69 +1170,76 @@
   ],
   "ratchet_problem": "",
   "reuse": {
-   "cold_vl_bytes": 124494905,
-   "cold_vl_calls": 782,
+   "cold_vl_bytes": 191367290,
+   "cold_vl_calls": 914,
    "exact_problems": 12,
    "exact_repeat_vl_calls": 0,
-   "exact_rows": 301,
-   "exact_without_vl_calls": 301,
-   "repeat_vl_bytes": 30871763,
-   "repeat_vl_calls": 752.5,
+   "exact_rows": 317,
+   "exact_without_vl_calls": 317,
+   "repeat_vl_bytes": 35131658.5,
+   "repeat_vl_calls": 841,
    "repeat_without_vl_calls": 24,
-   "rows": 313
+   "rows": 329
   },
   "reuse_lost": [
    {
-    "detail": "moved-window repeat VictoriaLogs bytes 0 -> 117806",
+    "detail": "moved-window repeat VictoriaLogs bytes 40899 -> 65250.5",
     "profile": "loki-defaults",
     "range": "1h",
-    "set": "drilldown-patterns",
-    "shape": "DP1 patterns of a plain-text service"
+    "set": "level-filter",
+    "shape": "LF1 logs, detected_level equals"
    },
    {
-    "detail": "loki:l1_memory hit ratio 1.00 -> 0.60; vl:l1_memory hit ratio 0.86 -> 0.67",
+    "detail": "moved-window repeat VictoriaLogs bytes 40899 -> 65250.5",
     "profile": "loki-defaults",
-    "range": "1h",
-    "set": "metadata-freshness",
-    "shape": "label values env ending now"
+    "range": "6h",
+    "set": "level-filter",
+    "shape": "LF1 logs, detected_level equals"
    },
    {
-    "detail": "loki:l1_memory hit ratio 1.00 -> 0.60",
+    "detail": "moved-window repeat VictoriaLogs bytes 210748 -> 403392",
+    "profile": "loki-defaults",
+    "range": "6h",
+    "set": "level-filter",
+    "shape": "LF2 logs, detected_level regexp"
+   },
+   {
+    "detail": "vl:l1_memory hit ratio 0.83 -> 0.62",
     "profile": "loki-defaults",
     "range": "6h",
     "set": "metadata-freshness",
-    "shape": "label values env ending now"
+    "shape": "labels ending now"
    },
    {
-    "detail": "loki:l1_memory hit ratio 1.00 -> 0.33",
+    "detail": "vl:l1_memory hit ratio 0.48 -> 0.00",
     "profile": "loki-defaults",
     "range": "1h",
     "set": "metadata-inventory",
     "shape": "explore labels (label browser)"
    },
    {
-    "detail": "loki:l1_memory hit ratio 1.00 -> 0.33",
+    "detail": "vl:l1_memory hit ratio 0.69 -> 0.00",
     "profile": "loki-defaults",
     "range": "6h",
     "set": "metadata-inventory",
     "shape": "explore labels (label browser)"
    },
    {
-    "detail": "loki:l1_memory hit ratio 1.00 -> 0.50",
+    "detail": "vl:l1_memory hit ratio 0.48 -> 0.00",
     "profile": "loki-defaults",
     "range": "1h",
     "set": "metadata-inventory",
     "shape": "explore labels with selector"
    },
    {
-    "detail": "loki:l1_memory hit ratio 1.00 -> 0.50",
+    "detail": "vl:l1_memory hit ratio 0.69 -> 0.00",
     "profile": "loki-defaults",
     "range": "6h",
     "set": "metadata-inventory",
     "shape": "explore labels with selector"
    }
   ],
-  "rows": 313
+  "rows": 329
  },
  "perf_weekly": {
   "date": "2026-12-14",
@@ -1193,12 +1290,12 @@
  },
  "coverage": {
   "v1.49.0": {
-   "cases": 656,
-   "proven_live": 311,
-   "proven_by_test": 243,
+   "cases": 660,
+   "proven_live": 313,
+   "proven_by_test": 245,
    "not_proven": 102,
    "not_proven_by": {
-    "blocked: empty_answer": 3,
+    "blocked: empty_answer": 2,
     "blocked: fault": 1,
     "blocked: fixture": 40,
     "blocked: moved_window": 15,
@@ -1206,87 +1303,45 @@
     "blocked: volume": 6,
     "blocked: write": 1,
     "empty": 13,
-    "not_executable": 20
+    "not_executable": 21
    },
    "ci": {
     "workflow": "ci.yaml",
-    "conclusion": "cancelled",
-    "date": "2026-12-15",
-    "url": "https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/49654857088",
+    "conclusion": "success",
+    "date": "2026-12-16",
+    "url": "https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/49895707513",
     "jobs": {
-     "bench": "cancelled",
-     "conformance": "success",
-     "docker": "success",
+     "bench": "skipped",
+     "conformance": "skipped",
+     "docker": "skipped",
      "e2e-compat": "success",
-     "e2e-compat (core)": "success",
-     "e2e-compat (delete)": "success",
-     "e2e-compat (drilldown)": "success",
-     "e2e-compat (error-flights)": "success",
-     "e2e-compat (otel-edge)": "success",
-     "e2e-compat (semantics)": "success",
-     "e2e-compat (tail-multitenancy)": "success",
-     "e2e-compat (tail-template)": "success",
-     "e2e-fleet": "success",
-     "e2e-ui (comprehensive-drilldown-mt)": "success",
-     "e2e-ui (drilldown-core-tail)": "success",
-     "e2e-ui (explore-core)": "success",
-     "e2e-ui (ops-mt)": "success",
-     "e2e-ui (regression-datasource)": "success",
+     "e2e-compat (${{ matrix.group.name }})": "skipped",
+     "e2e-fleet": "skipped",
+     "e2e-ui (${{ matrix.shard.name }})": "skipped",
      "fuzz-smoke": "success",
-     "fuzz-smoke-shard (1)": "success",
-     "fuzz-smoke-shard (2)": "success",
-     "fuzz-smoke-shard (3)": "success",
-     "fuzz-smoke-shard (4)": "success",
+     "fuzz-smoke-shard (${{ matrix.shard }})": "skipped",
      "helm": "success",
-     "image": "success",
+     "image": "skipped",
      "lint": "success",
-     "memory-leak-tests": "success",
+     "memory-leak-tests": "skipped",
      "race-stress": "success",
-     "race-stress-shard (1)": "success",
-     "race-stress-shard (10)": "success",
-     "race-stress-shard (11)": "success",
-     "race-stress-shard (12)": "success",
-     "race-stress-shard (2)": "success",
-     "race-stress-shard (3)": "success",
-     "race-stress-shard (4)": "success",
-     "race-stress-shard (5)": "success",
-     "race-stress-shard (6)": "success",
-     "race-stress-shard (7)": "success",
-     "race-stress-shard (8)": "success",
-     "race-stress-shard (9)": "success",
-     "race-stress-shard (other)": "success",
+     "race-stress-shard (${{ matrix.shard }})": "skipped",
      "scope / scope": "success",
-     "stress-tests": "success",
-     "test": "success",
-     "test-shard (1)": "success",
-     "test-shard (10)": "success",
-     "test-shard (11)": "success",
-     "test-shard (12)": "success",
-     "test-shard (13)": "success",
-     "test-shard (14)": "success",
-     "test-shard (15)": "success",
-     "test-shard (16)": "success",
-     "test-shard (2)": "success",
-     "test-shard (3)": "success",
-     "test-shard (4)": "success",
-     "test-shard (5)": "success",
-     "test-shard (6)": "success",
-     "test-shard (7)": "success",
-     "test-shard (8)": "success",
-     "test-shard (9)": "success",
-     "test-shard (rest)": "success",
-     "tuple-contract": "success",
-     "tuple-smoke": "success"
+     "stress-tests": "skipped",
+     "test": "skipped",
+     "test-shard (${{ matrix.shard }})": "skipped",
+     "tuple-contract": "skipped",
+     "tuple-smoke": "skipped"
     }
    }
   },
   "v1.56.0": {
-   "cases": 656,
-   "proven_live": 311,
-   "proven_by_test": 243,
+   "cases": 660,
+   "proven_live": 314,
+   "proven_by_test": 244,
    "not_proven": 102,
    "not_proven_by": {
-    "blocked: empty_answer": 3,
+    "blocked: empty_answer": 2,
     "blocked: fault": 1,
     "blocked: fixture": 40,
     "blocked: moved_window": 15,
@@ -1294,77 +1349,35 @@
     "blocked: volume": 6,
     "blocked: write": 1,
     "empty": 13,
-    "not_executable": 20
+    "not_executable": 21
    },
    "ci": {
     "workflow": "ci.yaml",
-    "conclusion": "cancelled",
-    "date": "2026-12-15",
-    "url": "https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/49654857088",
+    "conclusion": "success",
+    "date": "2026-12-16",
+    "url": "https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/49895707513",
     "jobs": {
-     "bench": "cancelled",
-     "conformance": "success",
-     "docker": "success",
+     "bench": "skipped",
+     "conformance": "skipped",
+     "docker": "skipped",
      "e2e-compat": "success",
-     "e2e-compat (core)": "success",
-     "e2e-compat (delete)": "success",
-     "e2e-compat (drilldown)": "success",
-     "e2e-compat (error-flights)": "success",
-     "e2e-compat (otel-edge)": "success",
-     "e2e-compat (semantics)": "success",
-     "e2e-compat (tail-multitenancy)": "success",
-     "e2e-compat (tail-template)": "success",
-     "e2e-fleet": "success",
-     "e2e-ui (comprehensive-drilldown-mt)": "success",
-     "e2e-ui (drilldown-core-tail)": "success",
-     "e2e-ui (explore-core)": "success",
-     "e2e-ui (ops-mt)": "success",
-     "e2e-ui (regression-datasource)": "success",
+     "e2e-compat (${{ matrix.group.name }})": "skipped",
+     "e2e-fleet": "skipped",
+     "e2e-ui (${{ matrix.shard.name }})": "skipped",
      "fuzz-smoke": "success",
-     "fuzz-smoke-shard (1)": "success",
-     "fuzz-smoke-shard (2)": "success",
-     "fuzz-smoke-shard (3)": "success",
-     "fuzz-smoke-shard (4)": "success",
+     "fuzz-smoke-shard (${{ matrix.shard }})": "skipped",
      "helm": "success",
-     "image": "success",
+     "image": "skipped",
      "lint": "success",
-     "memory-leak-tests": "success",
+     "memory-leak-tests": "skipped",
      "race-stress": "success",
-     "race-stress-shard (1)": "success",
-     "race-stress-shard (10)": "success",
-     "race-stress-shard (11)": "success",
-     "race-stress-shard (12)": "success",
-     "race-stress-shard (2)": "success",
-     "race-stress-shard (3)": "success",
-     "race-stress-shard (4)": "success",
-     "race-stress-shard (5)": "success",
-     "race-stress-shard (6)": "success",
-     "race-stress-shard (7)": "success",
-     "race-stress-shard (8)": "success",
-     "race-stress-shard (9)": "success",
-     "race-stress-shard (other)": "success",
+     "race-stress-shard (${{ matrix.shard }})": "skipped",
      "scope / scope": "success",
-     "stress-tests": "success",
-     "test": "success",
-     "test-shard (1)": "success",
-     "test-shard (10)": "success",
-     "test-shard (11)": "success",
-     "test-shard (12)": "success",
-     "test-shard (13)": "success",
-     "test-shard (14)": "success",
-     "test-shard (15)": "success",
-     "test-shard (16)": "success",
-     "test-shard (2)": "success",
-     "test-shard (3)": "success",
-     "test-shard (4)": "success",
-     "test-shard (5)": "success",
-     "test-shard (6)": "success",
-     "test-shard (7)": "success",
-     "test-shard (8)": "success",
-     "test-shard (9)": "success",
-     "test-shard (rest)": "success",
-     "tuple-contract": "success",
-     "tuple-smoke": "success"
+     "stress-tests": "skipped",
+     "test": "skipped",
+     "test-shard (${{ matrix.shard }})": "skipped",
+     "tuple-contract": "skipped",
+     "tuple-smoke": "skipped"
     }
    }
   }
