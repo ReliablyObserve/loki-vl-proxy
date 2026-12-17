@@ -2417,3 +2417,26 @@ func pushdownRawReadsAre(raw, full, want int) bool {
 func isStoredSpellingRead(query string) bool { return storedSpellingReadRE.MatchString(query) }
 
 var storedSpellingReadRE = regexp.MustCompile(`\| filter (?:"[^"]+":\* OR )*"[^"]+":\* \| limit 1$`)
+
+// A single failing series makes the full HTTP error deterministic. Loki 3.7.10,
+// POST /loki/api/v1/push with this stream and line, then a 1h range.
+// conformance: quality/pipeline-error-series-chosen-at-random
+func TestOrderedJSONPipelineErrorLevelAbsent(t *testing.T) {
+	start := time.Unix(1700000400, 0).UTC()
+	srv, fake := newPushdownFakeVL(t, []pushdownRow{
+		{ts: start.Add(-30 * time.Second), stream: map[string]string{"env": "production", "pod": "p0", "service_name": "demo"}, msg: "hello"},
+	}, nil)
+	p := newFilterPushdownProxy(t, srv.URL)
+	fake.stored = p.labelTranslator.ToVL
+	params := url.Values{"query": {`sum by (level) (rate({env="production"} | json [5m]))`}, "start": {strconv.FormatInt(start.Unix(), 10)}, "end": {strconv.FormatInt(start.Add(time.Hour).Unix(), 10)}, "step": {"60"}}
+	rec := httptest.NewRecorder()
+	p.handleQueryRange(rec, httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range?"+params.Encode(), nil))
+	const want = `pipeline error: 'JSONParserErr' for series: '{__error__="JSONParserErr", __error_details__="Value looks like object, but can't find closing '}' symbol", detected_level="unknown", env="production", pod="p0", service_name="demo"}'.
+Use a label filter to intentionally skip this error. (e.g | __error__!="JSONParserErr").
+To skip all potential errors you can match empty errors.(e.g __error__="")
+The label filter can also be specified after unwrap. (e.g | unwrap latency | __error__="" )
+`
+	if rec.Code != http.StatusBadRequest || rec.Body.String() != want {
+		t.Fatalf("got %d %q, want 400 %q", rec.Code, rec.Body.String(), want)
+	}
+}

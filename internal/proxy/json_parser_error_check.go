@@ -1671,14 +1671,8 @@ func (p *Proxy) orderedJSONRowErrorDecision(ctx context.Context, plan *orderedJS
 	if err != nil {
 		return nil, false
 	}
-	levels := p.newLogRowLevels()
-	if !plan.acceptDerivedLevel(base, &levels, row, desc) {
+	if !p.acceptJSONErrorLevel(plan, base, row, desc) {
 		return nil, false
-	}
-	if base[detectedLevelLabel] == "" {
-		// Loki's error names the failing sample's labels, which carry the level its ingest set under any
-		// aggregation (detected_level="unknown" on a line that names none), though a sum by other labels drops it.
-		withDerivedLevel(base, levels.stringRow(row, levels.streamLabels(row["_stream"], desc.streamLabels)), desc.streamLabels)
 	}
 	if plan.unpacksLine() && isVLMissingMsg(row["_msg"], p.defaultMsgValue()) {
 		// VictoriaLogs keeps no line for an empty one or for a JSON object it unpacked at ingest (a Loki push):
@@ -1690,6 +1684,21 @@ func (p *Proxy) orderedJSONRowErrorDecision(ctx context.Context, plan *orderedJS
 		return nil, err == nil && !keep
 	}
 	return labels, false
+}
+
+// acceptJSONErrorLevel prepares a candidate error series before the parser
+// and its keep/drop stages run, including for the unparsed-line shortcut.
+func (p *Proxy) acceptJSONErrorLevel(plan *orderedJSONMetricPlan, base, row map[string]string, desc cachedLogQueryStreamDescriptor) bool {
+	levels := p.newLogRowLevels()
+	if !plan.acceptDerivedLevel(base, &levels, row, desc) {
+		return false
+	}
+	if base[detectedLevelLabel] == "" {
+		// Loki's error names the failing sample's labels, which carry the level its ingest set under any
+		// aggregation (detected_level="unknown" on a line that names none), though a sum by other labels drops it.
+		withDerivedLevel(base, levels.stringRow(row, levels.streamLabels(row["_stream"], desc.streamLabels)), desc.streamLabels)
+	}
+	return true
 }
 
 // jsonStripResponse applies strip to a 200 stats answer; when the answer held
