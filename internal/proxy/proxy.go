@@ -1088,6 +1088,7 @@ type Proxy struct {
 	patternsAutodetectFromQueries     bool
 	patternsCounts                    bool
 	patternsExactMaxLines             int
+	patternProbeHolds                 patternProbeHolds
 	patternState                      *patternStateStore
 	patternsOwnerForwardTimeout       time.Duration
 	patternsOwnerForwardMargin        time.Duration

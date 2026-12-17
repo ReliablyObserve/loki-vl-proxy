@@ -1099,3 +1099,28 @@ func TestListedLogfmtUnwrapPlan(t *testing.T) {
 		}
 	}
 }
+
+// conformance: semantics/unwrap-conversion-error, quality/pipeline-error-series-chosen-at-random, semantics/pipeline-error-text-parity
+func TestUnwrapRowReplayIngestLevel(t *testing.T) {
+	p := newFilterPushdownProxy(t, "http://127.0.0.1:1")
+	p.detectedLevelBodyScan = true
+	for _, tc := range []struct{ pipeline, line, level string }{
+		{"logfmt | unwrap ttl", "ttl=34s", "unknown"},
+		{"json | unwrap trace_id", `{"trace_id":"a5f934"}`, "unknown"},
+		{"logfmt | unwrap ttl", "level=warn ttl=34s", "warn"},
+	} {
+		expr, err := logqlpkg.Parse(`max by (service_name) (max_over_time({service_name="demo"} | ` + tc.pipeline + ` [1m]))`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		probes := unwrapErrorProbes(expr)
+		if len(probes) != 1 {
+			t.Fatalf("expected one probe for %s", tc.pipeline)
+		}
+		row := map[string]string{"_stream": `{service_name="demo"}`, "service_name": "demo", "_msg": tc.line}
+		got, _ := p.unwrapRowReplay(t.Context(), probes[0], row)
+		if got == nil || got.series[errorLabel] != "SampleExtractionErr" || got.series[detectedLevelLabel] != tc.level {
+			t.Fatalf("%s: expected conversion error with level %q, got %v", tc.line, tc.level, got)
+		}
+	}
+}

@@ -554,5 +554,42 @@
         "case": "semantics/unwrap-extraction-list-route-open"
       }
     ]
+  },
+  {
+    "mechanism": "pattern-probe-backoff",
+    "package": "internal/proxy",
+    "helper": "patternProbeDeadline",
+    "uses": [
+      {
+        "family": "pattern range",
+        "callers": [
+          "patterns_exact.go#patternsFromLines"
+        ],
+        "case": "performance/patterns-probe-timeout",
+        "test": "TestPatternProbeTimeout"
+      },
+      {
+        "family": "pattern state build",
+        "callers": [
+          "patterns_state.go#countPatternBuild"
+        ],
+        "case": "performance/patterns-owner-wait",
+        "test": "TestPatternProbeTimeoutOwner"
+      }
+    ],
+    "reviews": [
+      {
+        "family": "pattern history",
+        "status": "candidate",
+        "reason": "Check independent window deadlines and complete history coverage before suppressing a retry.",
+        "case": "semantics/patterns-history-window-reads"
+      },
+      {
+        "family": "peer transport timeouts",
+        "status": "excluded",
+        "reason": "A missed forwarding budget does not establish that the backend count timed out.",
+        "case": "performance/patterns-owner-wait"
+      }
+    ]
   }
 ]

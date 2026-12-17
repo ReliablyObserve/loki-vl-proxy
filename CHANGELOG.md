@@ -21,6 +21,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   its stream labels, instead of the series of `max by (env)` (one `{}` series when the lines carry no env). A
   `topk` or `bottomk` over a `max` by labels now ranks the groups, as Loki does.
 
+## [2.481.1] - 2026-12-17
+
+### Fixed
+- When the line count for a `/patterns` range times out, the proxy returns the timeout
+  without starting grouped reads or sampling. The same replica backs off that count
+  for ten seconds for the same tenant, selector and window (#2288).
+
+## [2.481.0] - 2026-12-17
+
+### Fixed
+
+- Grouped JSON metrics and unwrap conversion errors now include `detected_level` in the HTTP 400 response when the failing
+  stream has no stored level. The error quotes the level derived from the log line or `unknown`.
+- A JSON metric over unordered log rows now checks earlier windows before naming a later failing series
+  in an HTTP 400 response, including `stddev(count_over_time(...))`.
+
 ## [2.480.0] - 2026-12-17
 
 ### Changed

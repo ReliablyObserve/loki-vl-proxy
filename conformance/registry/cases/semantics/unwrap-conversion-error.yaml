@@ -7,6 +7,11 @@ proves:
   - loki_api_v1_query
 consumer: explore
 why: |
+  TestUnwrapRowReplayIngestLevel and the unwrap_logfmt and unwrap_json
+  subtests of TestChaining_ParserErrorNestedAggregations cover conversion
+  failures without a stored level. The replay derives the ingest level
+  before parsing, and the HTTP tests compare the complete body with Loki.
+
   Loki v3.7.7 skips a line whose unwrapped label is
   absent or empty and marks a value its conversion rejects (strconv.ParseFloat,
   time.ParseDuration for duration() and duration_seconds(), humanize.ParseBytes

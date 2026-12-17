@@ -491,7 +491,8 @@ func (p *Proxy) readPatternAnswer(ctx context.Context, q *logsql.Query, startNs,
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return errPatternCounts{"status " + strconv.Itoa(resp.StatusCode)}
+		body, _ := readBodyLimited(resp.Body, maxUpstreamErrorBodyBytes)
+		return p.redactedBackendStatusError("", resp.StatusCode, body)
 	}
 	return scan(resp.Body)
 }

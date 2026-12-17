@@ -44,6 +44,10 @@ class FakeLoki:
         q = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(url).query))
         if "step" in q:
             start, end = int(q["start"]), int(q["end"])
+            if ' | ttl="' in q["query"]:
+                for ts, labels in self.lines:
+                    if start - 60 < ts <= end and (' | ttl=' + json.dumps(labels["ttl"])) in q["query"]:
+                        return 400, error(self.kind, series(labels["ttl"], labels["pod"])).encode()
             first = min((ts for ts, _ in self.lines), default=None)
             if first is not None and start - 60 < first <= end:
                 return 400, error(self.kind, series("0s")).encode()
@@ -71,6 +75,49 @@ class ErrorSeriesTest(unittest.TestCase):
         self.assertTrue(ok, receipt)
         self.assertEqual(receipt["t0"], 1205)  # the first step whose window holds a line
         self.assertGreater(receipt["lines"], 0)
+
+    def test_same_series_metric_requires_every_byte_and_status(self):
+        text = error("SampleExtractionErr", series("60675s"))
+        for status, body in [(400, text.rstrip().encode()), (400, text.encode() + b" "), (200, text.encode())]:
+            loki = FakeLoki([(1203, plain(series("60675s")))])
+
+            def changed(url):
+                params = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)
+                if "step" in params and ' | ttl="' in params["query"][0]:
+                    return status, body
+                return loki(url)
+
+            ok, receipt = self.run_check(changed, text)
+            self.assertFalse(ok)
+            self.assertFalse(receipt["same_series_bytes"])
+
+    def test_failed_earlier_probe_cannot_prove_first_step(self):
+        loki = FakeLoki([(1203, plain(series("60675s")))])
+
+        def unavailable(url):
+            params = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)
+            return (503, b"busy") if params["end"] == [str(START)] else loki(url)
+
+        self.assertFalse(self.run_check(unavailable, error("SampleExtractionErr", series("60675s")))[0])
+
+    def test_shifted_window_preserves_unrestricted_difference(self):
+        import unittest.mock as mock
+        import perf_matrix
+        proxy = error("SampleExtractionErr", series("60675s")).encode()
+        reference = error("SampleExtractionErr", series("12777s")).encode()
+        loki = FakeLoki([(1203, plain(series("60675s"))), (1201, plain(series("12777s")))])
+        end = START + STEP * STEPS - 60
+        responses = {target: {"row": {"status": 400, "end": end, "run": 1}, "reply": (400, body)}
+                     for target, body in [("loki", reference), ("pr", proxy)]}
+        with mock.patch.object(perf_matrix, "request_full", side_effect=lambda url, *_: loki(url)):
+            perf_matrix.verify_series_window(responses, SHAPE, SHAPE["query"], end, STEP * STEPS,
+                                             STEP, {"loki": "http://loki"}, "0", 30)
+        proof = responses["pr"]["row"]["error_series"]
+        self.assertTrue(proof["verified"])
+        self.assertEqual(proof["t0"], 1205)
+        self.assertEqual(proof["metric_sha256"], proof["proxy_sha256"])
+        self.assertNotEqual(proof["loki_sha256"], proof["proxy_sha256"])
+        self.assertIn("start=940", loki.urls[0])
 
     def test_a_series_that_errs_only_later_fails(self):
         loki = FakeLoki([(1201, plain(series("12777s"))), (1400, plain(series("7s")))])
