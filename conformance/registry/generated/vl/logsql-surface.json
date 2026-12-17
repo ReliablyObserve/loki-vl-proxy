@@ -228,6 +228,7 @@
         "internal/proxy/bare_root_alike_keys.go",
         "internal/proxy/detected_level_presence.go",
         "internal/proxy/json_line_keys.go",
+        "internal/proxy/listed_logfmt_projection.go",
         "internal/proxy/listed_logfmt_unwrap_stats.go",
         "internal/proxy/logfmt_filter_class.go",
         "internal/proxy/numeric_label_filter_error.go",
@@ -636,6 +637,7 @@
       "used_by_proxy": true,
       "used_in": [
         "internal/proxy/drilldown.go",
+        "internal/proxy/listed_logfmt_projection.go",
         "internal/proxy/listed_logfmt_unwrap_stats.go",
         "internal/proxy/logfmt_filter_class.go",
         "internal/proxy/ordered_json_presence_class.go",
