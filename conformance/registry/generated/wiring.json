@@ -3738,8 +3738,10 @@
       "internal/querycorpus/unwrap_extraction_list_error_loki_diff_test.go"
     ],
     "semantics/unwrap-extraction-list-route-open": [
+      "internal/proxy/listed_logfmt_projection_test.go",
       "internal/proxy/listed_logfmt_unwrap_route_test.go",
-      "internal/proxy/unwrap_conversion_error_test.go"
+      "internal/proxy/unwrap_conversion_error_test.go",
+      "internal/querycorpus/listed_projection_hazard_loki_diff_test.go"
     ],
     "semantics/unwrap-extraction-list-series-identity": [
       "internal/proxy/extraction_list_outside_without_test.go",
@@ -6023,6 +6025,9 @@
     "internal/proxy/line_format_funcs_test.go": [
       "semantics/line-format-template-functions"
     ],
+    "internal/proxy/listed_logfmt_projection_test.go": [
+      "semantics/unwrap-extraction-list-route-open"
+    ],
     "internal/proxy/listed_logfmt_unwrap_route_test.go": [
       "quality/query-range-settled-steps",
       "semantics/unwrap-extraction-list-alias-and-unnamed-label",
@@ -7953,6 +7958,9 @@
     "internal/querycorpus/level_after_stage_grid_test.go": [
       "semantics/level-filter-after-stage"
     ],
+    "internal/querycorpus/listed_projection_hazard_loki_diff_test.go": [
+      "semantics/unwrap-extraction-list-route-open"
+    ],
     "internal/querycorpus/listed_window_chunks_loki_diff_test.go": [
       "metric-series-identity",
       "semantics/unwrap-per-series-identity-raw-rows"
@@ -9810,7 +9818,7 @@
       "quality/query-range-settled-steps"
     ]
   },
-  "tests_with_markers": 1193,
+  "tests_with_markers": 1195,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
