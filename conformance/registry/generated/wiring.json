@@ -323,6 +323,7 @@
       "internal/proxy/patterns_history_rows_test.go",
       "internal/proxy/patterns_history_vl_test.go",
       "internal/proxy/patterns_mine_parallel_test.go",
+      "internal/proxy/patterns_probe_timeout_test.go",
       "internal/proxy/patterns_sample_end_test.go",
       "internal/proxy/patterns_state_test.go",
       "test/e2e-compat/patterns_counts_test.go"
@@ -755,6 +756,7 @@
       "internal/proxy/patterns_non_selector_test.go",
       "internal/proxy/patterns_owner_test.go",
       "internal/proxy/patterns_owner_wait_test.go",
+      "internal/proxy/patterns_probe_timeout_test.go",
       "internal/proxy/patterns_retention_cancel_test.go",
       "internal/proxy/patterns_row_fields_test.go",
       "internal/proxy/patterns_rows_memory_test.go",
@@ -1399,6 +1401,7 @@
       "internal/proxy/patterns_mine_parallel_test.go",
       "internal/proxy/patterns_owner_test.go",
       "internal/proxy/patterns_owner_wait_test.go",
+      "internal/proxy/patterns_probe_timeout_test.go",
       "internal/proxy/patterns_retention_cancel_test.go",
       "internal/proxy/patterns_sample_end_test.go",
       "internal/proxy/patterns_state_test.go",
@@ -1442,9 +1445,13 @@
     ],
     "performance/patterns-owner-wait": [
       "internal/proxy/patterns_owner_wait_test.go",
+      "internal/proxy/patterns_probe_timeout_test.go",
       "internal/proxy/patterns_retention_cancel_test.go",
       "internal/proxy/patterns_sample_end_test.go",
       "test/e2e-compat/patterns_counts_test.go"
+    ],
+    "performance/patterns-probe-timeout": [
+      "internal/proxy/patterns_probe_timeout_test.go"
     ],
     "pipe-coalesce": [
       "internal/capability/probes_oracle_test.go"
@@ -2168,6 +2175,7 @@
       "internal/proxy/error_layer_sites_test.go",
       "internal/proxy/malformed_backend_body_test.go",
       "internal/proxy/patterns_backend_failure_test.go",
+      "internal/proxy/patterns_probe_timeout_test.go",
       "internal/proxy/perf_hardening_test.go",
       "internal/proxy/perf_regression_test.go",
       "internal/proxy/proxy_test.go",
@@ -4366,7 +4374,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 928,
+  "registry_items": 929,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -6676,6 +6684,14 @@
     ],
     "internal/proxy/patterns_persistence_test.go": [
       "peer-cache-replication"
+    ],
+    "internal/proxy/patterns_probe_timeout_test.go": [
+      "drilldown/patterns-full-range-counts",
+      "loki_api_v1_patterns",
+      "peer-cache-patterns",
+      "performance/patterns-owner-wait",
+      "performance/patterns-probe-timeout",
+      "semantics/error-layer-silent-success"
     ],
     "internal/proxy/patterns_retention_cancel_test.go": [
       "loki_api_v1_patterns",
@@ -9832,7 +9848,7 @@
       "quality/query-range-settled-steps"
     ]
   },
-  "tests_with_markers": 1195,
+  "tests_with_markers": 1196,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
@@ -10003,5 +10019,5 @@
     "versions/capabilities-floor-vs-matrix",
     "versions/rejected-stats-query-wording-vl-1.47"
   ],
-  "wired_items": 646
+  "wired_items": 647
 }
