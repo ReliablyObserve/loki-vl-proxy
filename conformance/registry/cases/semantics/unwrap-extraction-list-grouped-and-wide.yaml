@@ -64,20 +64,21 @@ why: |
   single-quoted or backquoted value, a quote outside a well-formed
   key="value" pair or a `="` inside an unquoted value, a '=' inside a listed
   key's unquoted value, a pair of the
-  alias's own name, and VictoriaLogs' missing-message placeholder. A flagged
-  row, a value the gate does not pass (rejected or NaN), a stored field whose
-  name starts with a byte other than an ASCII letter or digit (the field
-  listing of the read's hours, read beside it and cached), a level only the
-  line decides, or more series than the limit sends the request to the
-  raw-row read. The series are the raw read's (the stored fields packed per
-  row, named by orderedJSONBaseLabels), and the windows merge the buckets in
+  alias's own name, VictoriaLogs' missing-message placeholder, and a stored
+  field of a name the read writes. A flagged row, a value the gate does not
+  pass (rejected or NaN), a level only the line decides, or more series than
+  the limit sends the request to the raw-row read. There is no other call:
+  the series are the raw read's (every field of the row packed but the line,
+  the quote copy and the stream id, with _time and the unwrapped key's value
+  emptied in the pack, named by orderedJSONBaseLabels; groups of the same
+  labels merge), and the windows merge the buckets in
   the raw read's evaluator, so the answer is byte for byte the raw read's
   (TestListedStatsAnswersAsTheRawRead) and keeps the `@unwrap-list-row-v1:`
-  fence. TestUnwrapExtractionListStatsMatchesLoki (internal/querycorpus, 88
-  queries over clean lines and a table of 81 hostile lines and 4 stored
+  fence. TestUnwrapExtractionListStatsMatchesLoki (internal/querycorpus, 89
+  queries over clean lines and a table of 81 hostile lines and 5 stored
   fields, Loki's engine and VictoriaLogs v1.56.0 and v1.49.0) answers as Loki
-  on every request, 104 of them from the stats read and 248 from the raw
-  rows; TestListedStatsWitnessesAreLoadBearing drops each witness in turn,
+  on every request, 112 of them from the stats read and 244 from the raw
+  rows; TestListedStatsOneReadAndFallback holds the clean read to one call; TestListedStatsWitnessesAreLoadBearing drops each witness in turn,
   TestVLLogfmtModelMatchesVictoriaLogs and FuzzListedStatsWitnesses hold an
   unflagged line to the same read in both parsers.
 request:

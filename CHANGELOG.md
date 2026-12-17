@@ -40,7 +40,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   VictoriaLogs stats query instead of every matching row. Lines VictoriaLogs could read differently from Loki (quotes,
   escapes, control bytes, Unicode spaces, an empty key, a `=` inside a listed value, a pair of the alias's own name, a
   stored field of a listed name) and values the conversion rejects are found in the same query and still answered
-  from the rows, so every answer stays Loki's.
+  from the rows, so every answer stays Loki's. The stats query is the request's only VictoriaLogs call.
 
 ## [2.479.0] - 2026-12-16
 
