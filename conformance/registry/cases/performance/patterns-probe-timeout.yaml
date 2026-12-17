@@ -1,0 +1,56 @@
+id: performance/patterns-probe-timeout
+title: A timed-out pattern range count stops grouped reads and immediate retries
+pending: true
+proves:
+  - loki_api_v1_patterns
+  - peer-cache-patterns
+  - patterns-loki-mining
+consumer: drilldown
+why: |
+  After a range count timed out, the proxy could send the same count again,
+  then read grouped messages and timelines or sample the same selector.
+  The owner now returns the shared deadline response and remembers the
+  failed count locally for ten seconds. Only the exact tenant, credentials,
+  profile, selector and count interval can hit that hold. A different chart
+  step can use it because it does not change the count.
+request:
+  method: GET
+  path: /loki/api/v1/patterns
+  params:
+    query: '{level="info"}'
+    start: '1793988900'
+    end: '1793990100'
+  headers:
+    X-Scope-OrgID: "0"
+  setup: |
+    Inject a transport deadline or HTTP 504 on the VictoriaLogs count.
+    Repeat the same request, change its step, then change the selector,
+    tenant or window. Also forward a request to the owner in a three-peer
+    fleet. DP3 and dd-patterns exercise successful reads separately.
+  verify:
+    blocked_by: fault
+    reason: 'Requires an injected VictoriaLogs count deadline and a live caller.'
+compare:
+  mode: observed
+  fields: [status, body]
+  expect: |
+    Return HTTP 504 with the exact lokierr.Deadline text. Do not start
+    grouped reads or sampling. The repeat sends no count. An independent
+    selector can still return 200. Client cancellation never creates a hold.
+gap:
+  status: fixed
+  fixed_by: pending
+  impact: drilldown-visible
+  effort: M
+  area: 'internal/proxy/patterns_probe_timeout.go, internal/proxy/patterns_exact.go, internal/proxy/patterns_owner.go, internal/proxy/patterns_state.go'
+  loki: 'The shared deadline error contract supplies the expected status and body.'
+  proxy: 'Suppress the failed count on its owner and propagate that timeout to forwarding peers.'
+  planned_test: 'TestPatternProbeTimeout, TestPatternProbeTimeoutTransport, TestPatternProbeTimeoutRetention, TestPatternProbeTimeoutHold, TestPatternProbeTimeoutOwner'
+  note: 'Issue #2288 also concerns the memory used by grouped reads and Fields. This case covers only the count timeout.'
+perf:
+  max_ratio: 2.0
+  target_ratio: 1.0
+  modes: [cold, warm, refresh]
+  locked: false
+  locked_since: null
+  effort_exception: null

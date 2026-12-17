@@ -56,10 +56,11 @@ const (
 // otherwise). Neither is set when no peer was asked or the forward failed: the caller answers as it would without
 // peers.
 type patternsOwnerAnswer struct {
-	entries  []patternResultEntry
-	answered bool
-	noState  bool
-	lines    int
+	probeTimeout bool
+	entries      []patternResultEntry
+	answered     bool
+	noState      bool
+	lines        int
 }
 
 // patternsForwardBudget is how long a forward may wait for the owner: -patterns-owner-forward-timeout, or less when
@@ -272,6 +273,11 @@ func (p *Proxy) forwardPatterns(r *http.Request, peer string, budget time.Durati
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+		// Only a matching owner can identify a timed-out backend probe.
+		// Losing the peer or exhausting its forward budget still permits a local read.
+		if resp.StatusCode == http.StatusGatewayTimeout && resp.Header.Get(patternsVersionHeader) == p.patternsKeyPrefix() && resp.Header.Get(patternsNoStateHeader) == "probe-timeout" {
+			return patternsOwnerAnswer{probeTimeout: true}, nil
+		}
 		return patternsOwnerAnswer{}, patternsPeerStatusError{resp.StatusCode}
 	}
 	if resp.Header.Get(patternsNoStateHeader) == "none" {
