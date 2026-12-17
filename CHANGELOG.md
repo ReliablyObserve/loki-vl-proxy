@@ -77,6 +77,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   answers without Loki's error. The strict reader's position for an invalid key is
   now the byte after the key, as Loki writes it. Answers to flagged queries are
   cached apart from the bare query's.
+- A stage the proxy keeps as text (a dotted name such as `| a .b`) is written back with the operator characters that
+  stood apart in the query still apart: `| a .b! > "v"` was printed as `| a .b!>"v"`, which reads the pattern filter
+  operator `!>`, so a metric query over a trailing `keep` with such a stage was rewritten into a query that does not
+  read back. Loki rejects such a query (`unexpected .`); the proxy still keeps it under the dotted-name decision.
 
 ## [2.479.0] - 2026-12-16
 
