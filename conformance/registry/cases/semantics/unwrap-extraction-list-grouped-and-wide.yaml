@@ -43,7 +43,10 @@ why: |
   names a failing series at random (quality/pipeline-error-series-chosen-at-random)
   run over data with one series. On the base commit 24 of the 31 queries
   outside the range grouping rows differ from Loki. Cached answers are fenced by `@unwrap-list-row-v1:`
-  (lower.ListedLogfmtRowRead): only queries whose read moved change keys.
+  (lower.ListedLogfmtRowRead) on every query the listed read answers, a
+  single key at the root included (its keys are now sanitized and a value
+  that is not valid UTF-8 written empty, as Loki's parser does); the plain
+  keys the stats path answers and every other query keep their keys.
   The row evaluator folds a sum, avg, min, max or count right around the
   range function as it builds the answer (matrix-fold), byte-identical to the
   fold of the encoded matrix (TestTemplateUnwrapFoldMatchesTheEncodedFold).

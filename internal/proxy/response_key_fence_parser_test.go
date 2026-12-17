@@ -408,7 +408,7 @@ func fenceWants(query string) map[string]bool {
 			}
 		}
 		want["count-stdvar-series"] = lower.WritesCountVarianceSeries(plan)
-		// A listed logfmt read the row evaluator answers under an aggregation, with an offset or with several keys.
+		// A listed logfmt read the row evaluator answers (Loki's parser over the list: keys sanitized, invalid UTF-8 empty).
 		want["unwrap-list-row"] = lower.ListedLogfmtRowRead(plan)
 		// A numeric, duration or bytes equality after a json or logfmt parser, which the plan compares as a number.
 		want["numeric-equality"] = lower.WritesNumericEquality(plan)
@@ -959,8 +959,12 @@ func TestResponseKeyFencesFireOnTheSpellingsTheParserReads(t *testing.T) {
 		{"unwrap-list-row", `max_over_time({a="b"} |= "x" | logfmt d="duration_ms", msg | unwrap d [5m])`, true},
 		{"unwrap-list-row", `max_over_time({a="b"} | logfmt d="duration_ms" | unwrap d [5m] offset 1m)`, true},
 		{"unwrap-list-row", `label_replace(max_over_time({a="b"} | logfmt d="duration_ms" | unwrap d [5m]), "x", "$1", "a", "(.*)")`, true},
-		{"unwrap-list-row", `max_over_time({a="b"} | logfmt d="duration_ms" | unwrap d [5m]) * 2`, false},
-		{"unwrap-list-row", `max_over_time({a="b"} | logfmt d="duration_ms" | unwrap d [5m])`, false},
+		{"unwrap-list-row", `max_over_time({a="b"} | logfmt d="duration_ms" | unwrap d [5m]) * 2`, true},
+		{"unwrap-list-row", `max_over_time({a="b"} | logfmt d="duration_ms" | unwrap d [5m])`, true},
+		{"unwrap-list-row", `Avg_Over_Time({a="b"} | Logfmt duration_ms | Unwrap duration_ms [5m])`, true},
+		{"unwrap-list-row", `max_over_time({a="b"} | logfmt duration_ms | unwrap duration_ms [5m])`, false},
+		{"unwrap-list-row", `avg_over_time({a="b"} | logfmt duration_ms | unwrap duration_ms [5m] offset 1m)`, false},
+		{"unwrap-list-row", `avg_over_time({a="b"} | logfmt | unwrap duration_ms [5m])`, false},
 		{"unwrap-list-row", `sum by (app) (max_over_time({a="b"} | logfmt duration_ms, route | unwrap duration_ms [5m]))`, false},
 		{"unwrap-list-row", `sum by (app) (max_over_time({a="b"} | json d="duration_ms" | unwrap d [5m]))`, false},
 		{"unwrap-list-row", `sum by (app) (max_over_time({a="b"} | logfmt --strict d="duration_ms" | unwrap d [5m]))`, false},

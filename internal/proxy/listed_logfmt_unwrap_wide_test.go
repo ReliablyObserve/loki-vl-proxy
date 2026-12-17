@@ -201,11 +201,11 @@ func FuzzListedLogfmtUnwrapPlan(f *testing.F) {
 	})
 }
 
-// TestListedLogfmtRowFenceCoversTheRoute: every query the listed read now answers where it did not before, or answers
-// otherwise (an aggregation, a ranking or label_replace around it, an offset, two or more keys, Loki's parser hints,
-// at any depth of a binary operation; a plain key whose hints require it alone) carries the @unwrap-list-row-v1
-// fence, so an answer cached before the fix is not served, and no other query does: a single key at the root without
-// an offset or hints (read so before), the other plain keys and the lists the route declines keep their keys.
+// TestListedLogfmtRowFenceCoversTheRoute: every query the listed read answers (Loki's parser over the list: keys
+// sanitized as label names, a value that is not valid UTF-8 written empty, parser hints; at the root or under an
+// aggregation, a ranking or label_replace, with an offset, with several keys, at any depth of a binary operation)
+// carries the @unwrap-list-row-v1 fence, so an answer cached before is not served, and no other query does: the plain
+// keys the stats path answers and the lists the route declines keep their keys.
 //
 // conformance: semantics/unwrap-extraction-list-grouped-and-wide, cache-response-key-versions
 func TestListedLogfmtRowFenceCoversTheRoute(t *testing.T) {
@@ -253,15 +253,7 @@ func TestListedLogfmtRowFenceCoversTheRoute(t *testing.T) {
 		if listedLogfmtLabelReplace(q) {
 			return true
 		}
-		plan := listedLogfmtUnwrapPlan(q)
-		if plan == nil {
-			return false
-		}
-		required, f := plan.listedParse.required, plan.listedParse.fields[0]
-		if len(plan.listedParse.fields) == 1 && f.Name == f.Expression && f.Name == plan.unwrap.Label {
-			return len(required) == 1 && required[f.Name]
-		}
-		return len(plan.aggs) > 0 || plan.offset > 0 || listedKeyCount(expr) > 1 || required != nil
+		return listedLogfmtUnwrapPlan(q) != nil
 	}
 	fenced := 0
 	for _, q := range queries {
@@ -277,31 +269,24 @@ func TestListedLogfmtRowFenceCoversTheRoute(t *testing.T) {
 			fenced++
 		}
 	}
-	for _, q := range []string{alias, omitted, alias + " * 2", `avg_over_time({app="a"} | logfmt amount | unwrap amount [5m])`} {
+	for _, q := range []string{
+		`max_over_time({app="a"} | logfmt duration_ms | unwrap duration_ms [5m])`,
+		`sum by (app) (avg_over_time({app="a"} | logfmt amount | unwrap amount [5m]))`,
+		`avg_over_time({app="a"} | logfmt amount | unwrap amount [5m] offset 1m)`,
+		`avg_over_time({app="a"} | json d="duration_ms" | unwrap d [5m])`,
+		`avg_over_time({app="a"} | logfmt --strict d="duration_ms" | unwrap d [5m])`,
+		`sum by (app) (count_over_time({app="a"} | logfmt d="duration_ms" [5m]))`,
+	} {
 		if listedLogfmtRowResponseKeyVersion(q, false, true) != "" {
 			t.Errorf("%s: fenced", q)
+		}
+	}
+	for _, q := range []string{alias, omitted, alias + " * 2", `avg_over_time({app="a"} | logfmt amount | unwrap amount [5m])`} {
+		if listedLogfmtRowResponseKeyVersion(q, false, true) == "" {
+			t.Errorf("%s: not fenced", q)
 		}
 	}
 	if fenced < 15 {
 		t.Fatalf("%d fenced queries: the run proves little", fenced)
 	}
-}
-
-// listedKeyCount is the number of keys the logfmt list under expr's range function names.
-func listedKeyCount(expr logqlpkg.Expr) int {
-	_, root := templateAggregationsOf(expr)
-	ra, ok := root.(*logqlpkg.RangeAggregation)
-	if !ok {
-		return 0
-	}
-	inner, ok := ra.Inner.(*logqlpkg.LogQuery)
-	if !ok {
-		return 0
-	}
-	for _, st := range inner.Pipeline {
-		if ps, ok := st.(*logqlpkg.ParserStage); ok {
-			return len(ps.Fields)
-		}
-	}
-	return 0
 }

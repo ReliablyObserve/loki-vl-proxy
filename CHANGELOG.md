@@ -28,7 +28,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   listed label is read the same way. The sum, avg, min, max or count right around such a range function is folded
   as the answer is built instead of encoding every series and reading them back. These shapes now read every
   matching row, as Loki does, where main answered from VictoriaLogs' stats with the wrong answer, so a cold read costs
-  more than on main. Answers cached before the fix for these queries are not served.
+  more than on main. Every logfmt list the proxy reads row by row before `unwrap`, a single key at the root such as
+  `avg_over_time({app="payment-service"} | logfmt d="duration_ms" | unwrap d [5m])` included, now names a line's keys
+  as Loki's parser does (`duration.ms` is the key `duration_ms`) and writes a value that is not valid UTF-8 as empty,
+  as Loki does. Answers cached before the fix for these queries are not served.
 
 ## [2.479.0] - 2026-12-16
 

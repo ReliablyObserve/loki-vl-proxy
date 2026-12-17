@@ -48,37 +48,37 @@ func listBeforeUnwrap(stages []queryplan.Stage) bool {
 	return false
 }
 
-// ListedLogfmtRowRead reports a plan whose answer the listed logfmt row read now gives where it did not before
+// ListedLogfmtRowRead reports a plan holding, at any depth, a range aggregation the listed logfmt row read answers
 // (semantics/unwrap-extraction-list-grouped-and-wide, semantics/unwrap-extraction-list-range-grouping-hints): a range
-// aggregation over line filters, a logfmt list without flags whose names and keys are all distinct and none the key
-// of another field's name, and an unwrap of a label the list does not name as a plain key (an alias, or a label it
-// leaves out), with two or more keys, an offset, Loki's parser hints (ParserHints), or a vector aggregation, a ranking
-// of at least one or a label_replace right around it; and a plain key read alone at the root (a binary operation asks
-// each operand as one) whose parser hints require only it, so that the first of its pairs wins. A single key at the
-// root of a request without an offset or parser hints kept its read, and its key.
+// aggregation over line filters, a logfmt list without flags right before the unwrap, and either a list whose names
+// and keys are all distinct and none the key of another field's name that does not name the unwrapped label as a
+// plain key (under any vector aggregation, ranking or label_replace the evaluator applies, with or without an offset),
+// or a plain key read alone at the root (a binary operation asks each operand as one) without an offset by a function
+// the stats path does not answer. Every such read runs Loki's parser as the listed read does (listedLogfmtParse: keys
+// sanitized, a value that is not valid UTF-8 written empty, parser hints), so no answer cached before is served.
 func ListedLogfmtRowRead(p *queryplan.Plan) bool {
-	var walk func(n queryplan.Node, wrapped bool, parent *queryplan.VectorAgg) bool
-	walk = func(n queryplan.Node, wrapped bool, parent *queryplan.VectorAgg) bool {
+	var walk func(n queryplan.Node, wrapped bool) bool
+	walk = func(n queryplan.Node, wrapped bool) bool {
 		switch n := n.(type) {
 		case *queryplan.RangeAgg:
-			return listedLogfmtRowMoved(n, wrapped, parent)
+			return listedLogfmtRowMoved(n, wrapped)
 		case *queryplan.VectorAgg:
-			return walk(n.In, true, n)
+			return walk(n.In, true)
 		case *queryplan.Rank:
-			return (n.K >= 1 || n.Op == logql.VectorSort || n.Op == logql.VectorSortDesc) && walk(n.In, true, nil)
+			return (n.K >= 1 || n.Op == logql.VectorSort || n.Op == logql.VectorSortDesc) && walk(n.In, true)
 		case *queryplan.LabelReplace:
-			return walk(n.In, true, nil)
+			return walk(n.In, true)
 		case *queryplan.BinOp:
-			return walk(n.L, false, nil) || walk(n.R, false, nil)
+			return walk(n.L, false) || walk(n.R, false)
 		}
 		return false
 	}
-	return p != nil && walk(p.Root, false, nil)
+	return p != nil && walk(p.Root, false)
 }
 
 // listedLogfmtRowMoved is ListedLogfmtRowRead of one range aggregation, wrapped when an aggregation, a ranking or a
-// label_replace is around it, parent the vector aggregation right around it.
-func listedLogfmtRowMoved(ra *queryplan.RangeAgg, wrapped bool, parent *queryplan.VectorAgg) bool {
+// label_replace is around it.
+func listedLogfmtRowMoved(ra *queryplan.RangeAgg, wrapped bool) bool {
 	if ra.In == nil {
 		return false
 	}
@@ -97,22 +97,12 @@ func listedLogfmtRowMoved(ra *queryplan.RangeAgg, wrapped bool, parent *querypla
 	if !ok {
 		return false
 	}
-	var parentOp logql.VectorOp
-	var parentBy *queryplan.Grouping
-	if parent != nil {
-		parentOp, parentBy = parent.Op, parent.By
-	}
-	hints := ParserHints(ra.Op, ra.By, parentOp, parentBy, uw.Label, ra.In.Stages[i+2:])
 	f := ps.Fields[0]
 	if len(ps.Fields) == 1 && f.Name == uw.Label && f.Expression == f.Name {
 		// A plain key: the listed read takes it alone at the root without an offset, where the stats path does not.
-		plainRead := !wrapped && !ra.HasOffset && ra.Op != logql.RangeSumOverTime && ra.Op != logql.RangeMaxOverTime && ra.Op != logql.RangeMinOverTime
-		return plainRead && len(hints) == 1 && hints[uw.Label]
+		return !wrapped && !ra.HasOffset && ra.Op != logql.RangeSumOverTime && ra.Op != logql.RangeMaxOverTime && ra.Op != logql.RangeMinOverTime
 	}
-	if !listedFieldsDistinct(ps.Fields, uw.Label) {
-		return false
-	}
-	return wrapped || ra.HasOffset || len(ps.Fields) > 1 || hints != nil
+	return listedFieldsDistinct(ps.Fields, uw.Label)
 }
 
 // ParserHints are the labels Loki's parser hints require of a range function op over an unwrap of label, with its

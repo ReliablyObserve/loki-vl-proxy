@@ -32,8 +32,7 @@ why: |
   under the hints (listedLogfmtParse, hints from lower.ParserHints) and takes
   the range grouping by another listed label too; answers cached before are
   fenced by `@unwrap-list-row-v1:` (lower.ListedLogfmtRowRead fires on every
-  hinted listed read, and on a plain key at the root whose hints require it
-  alone). Proven against Loki's engine and VictoriaLogs v1.56.0 and v1.49.0
+  query the listed read answers). Proven against Loki's engine and VictoriaLogs v1.56.0 and v1.49.0
   through the real handlers, lowering on and off, instant and the three range
   kinds: 12 rows of the parser hints and the 3 range grouping rows that
   differed on the base commit, all equal to Loki.

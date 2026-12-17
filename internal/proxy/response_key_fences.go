@@ -671,14 +671,16 @@ func unwrapListConversionResponseKeyVersion(query string, other bool) string {
 }
 
 // listedLogfmtRowResponseVersion fences the answers cached before the listed logfmt row read answered a logfmt list
-// under a vector aggregation, a ranking or a label_replace, with an offset, or with two or more keys (a conversion
-// error answered 200, a label the list leaves out made samples): such an answer is not served after the upgrade
-// (semantics/unwrap-extraction-list-grouped-and-wide).
+// before an unwrap as Loki's parser reads it (keys sanitized as label names, a value that is not valid UTF-8 written
+// empty, parser hints), under a vector aggregation, a ranking or a label_replace, with an offset, or with two or more
+// keys (a conversion error answered 200, a label the list leaves out made samples): such an answer is not served after
+// the upgrade (semantics/unwrap-extraction-list-grouped-and-wide).
 const listedLogfmtRowResponseVersion = "@unwrap-list-row-v1:"
 
 // listedLogfmtRowResponseKeyVersion is the fence of a query whose plan holds such a read at any depth
 // (lower.ListedLogfmtRowRead), read from the query's shared plan after a text screen of the words every such query
-// holds (logfmt, read once for the chain, and unwrap): no other query's key changes, a single key at the root without an offset keeps its key.
+// holds (logfmt, read once for the chain, and unwrap): no other query's key changes; a plain key the stats path
+// answers keeps its key.
 func listedLogfmtRowResponseKeyVersion(query string, other, logfmtWord bool) string {
 	if !logfmtWord || !containsWord(query, "unwrap", other) {
 		return ""
