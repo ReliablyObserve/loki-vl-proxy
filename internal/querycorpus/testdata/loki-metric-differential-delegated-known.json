@@ -1863,13 +1863,6 @@
     "delegation": "VectorAgg route evaluated level",
     "q": "count(stddev by (app) (count_over_time({env=\"production\"}[5m])))"
   },
-  "q-e7a8cb9cb6da": {
-    "classes": {
-      "writes another error text": "the pipeline-error text names another series than Loki's"
-    },
-    "delegation": "RangeAgg route pipeline",
-    "q": "count_over_time({service_name=\"api-gateway\"} | json | line_format \"{{.msg}}\" [5m])"
-  },
   "q-e844d8fac220": {
     "classes": {
       "adds a point Loki does not have": "a point Loki does not return is added",

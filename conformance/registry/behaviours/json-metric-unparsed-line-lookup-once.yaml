@@ -55,6 +55,7 @@ implementation:
   - internal/proxy/ordered_json_unparsed_row.go
   - internal/proxy/ordered_json_valid_split.go
   - internal/proxy/ordered_json_metric.go
+  - internal/proxy/json_parser_error_check.go
 
 decisions:
   - id: remember-the-unparsed-line-row
@@ -97,7 +98,7 @@ decisions:
       at once, and each step's window reaches back at least one step, so the
       earliest rejected line, when needed, lies in the first step holding one.
     evidence: 'TestUnparsedLineErrorSeriesMatchesLokiFirstStep (LVP_RUN_ORACLES=1, Loki engine plus VictoriaLogs v1.49.0 and v1.54.0, 2026-12-03): base names payment-21, outside the first step, in 6 of 6 runs; head names a first-step series in 6 of 6 with Loki''s text otherwise equal; Loki itself named 8 different series of 9 over 20 asks. TestParserErrorsUnderWrappersMatchLoki re-recorded: 644 of 1330 Loki 400 answers name a series of Loki''s first failing step, match counts unchanged.'
-    code: [internal/proxy/ordered_json_unparsed_row.go, internal/proxy/ordered_json_metric.go]
-    tests: [TestOrderedJSONUnparsedLine_ErrorNamesTheFirstFailingStep, TestUnparsedLineErrorSeriesMatchesLokiFirstStep, FuzzUnparsedLineErrorNamesFirstStepSeries, TestParserErrorsUnderWrappersMatchLoki]
-    quality: 'The 400 names a series of Loki''s first failing step; the text is otherwise unchanged; clean windows and windows whose found row is already in the first step send the same calls as before.'
+    code: [internal/proxy/ordered_json_unparsed_row.go, internal/proxy/ordered_json_metric.go, internal/proxy/json_parser_error_check.go]
+    tests: [TestOrderedJSONPipelineErrorLevelAbsent, TestOrderedJSONUnparsedLine_ErrorNamesTheFirstFailingStep, TestUnparsedLineErrorSeriesMatchesLokiFirstStep, FuzzUnparsedLineErrorNamesFirstStepSeries, TestParserErrorsUnderWrappersMatchLoki]
+    quality: 'The 400 names a series of Loki''s first failing step; the lookup derives a missing detected_level from the same row as the parser error probe does, with no extra read; clean windows and windows whose found row is already in the first step send the same calls as before.'
     performance: 'BenchmarkUnparsedLinePipelineError (Apple M5 Pro, GOMAXPROCS=4, count 10, interleaved, 2026-12-03): row in the first window unchanged (69 us, ~ p=0.67, 269 allocs both); late row, cold: one more VictoriaLogs call (66 to 116 us on an instant fake, 269 to 504 allocs); repeat: time unchanged (6.6 us, ~ p=0.80), 69 to 72 allocs (the named row''s fields). VictoriaLogs v1.54.0 serve, 24h of data: `limit 1` over the whole window p50 0.5 ms and over one step''s window (1 to 5 minutes) p50 1.4 to 1.8 ms, `first 1 by (_time)` p50 16 to 39 ms, asked only when the first step''s window holds no rejected line. Loki answers the same request in 1 to 6.5 s.'

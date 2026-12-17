@@ -44,6 +44,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   as Loki writes them. A range function over an unwrapped label read row by row now fails with Loki's pipeline error
   on a stored `__error__` (its series keeps the unwrapped label) and leaves a stored `__error_details__` without
   `__error__` out of the series. Answers cached before the fix are not served.
+- Grouped JSON metrics and unwrap conversion errors now include `detected_level` in the HTTP 400 response when the failing
+  stream has no stored level. The error quotes the level derived from the log line or `unknown`.
+- A JSON metric over unordered log rows now checks earlier windows before naming a later failing series
+  in an HTTP 400 response, including `stddev(count_over_time(...))`.
 
 ## [2.480.0] - 2026-12-17
 

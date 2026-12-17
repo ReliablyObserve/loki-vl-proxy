@@ -2,6 +2,7 @@ package querycorpus_test
 
 import (
 	"encoding/json"
+	"maps"
 	"reflect"
 	"strings"
 	"time"
@@ -62,6 +63,9 @@ type metricFixture struct {
 	// IngestNames pushes each structured metadata name to VictoriaLogs as written and to Loki, which renames it at
 	// ingest (the engine oracle's ingest_names): the two stores of one push.
 	IngestNames bool `json:"ingest_names,omitempty"`
+	// LokiIngestLevel supplies a constant level per stream when the engine
+	// fixture bypasses Loki push. Keep the original VL rows unchanged.
+	LokiIngestLevel map[int]string `json:"loki_ingest_level,omitempty"`
 }
 
 // metricStreamLevels are the detected_level values of the streams, by stream index.
@@ -253,7 +257,13 @@ func (f metricFixture) lokiStreams() []oraclerun.EngineStream {
 		out[i].Labels = s
 	}
 	for _, e := range f.Entries {
-		out[e.Stream].Entries = append(out[e.Stream].Entries, oraclerun.EngineEntry{TS: e.TS, Line: e.Line, Metadata: e.Metadata})
+		metadata := e.Metadata
+		if level := f.LokiIngestLevel[e.Stream]; level != "" && metadata["detected_level"] == "" {
+			metadata = make(map[string]string, len(e.Metadata)+1)
+			maps.Copy(metadata, e.Metadata)
+			metadata["detected_level"] = level
+		}
+		out[e.Stream].Entries = append(out[e.Stream].Entries, oraclerun.EngineEntry{TS: e.TS, Line: e.Line, Metadata: metadata})
 	}
 	return out
 }

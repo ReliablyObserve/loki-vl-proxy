@@ -3828,8 +3828,7 @@ func (p *Proxy) unparsedRowPipelineError(ctx context.Context, plan *orderedJSONM
 	}
 	// The lookup reads the rows a filter on the level can let through; the one
 	// it finds may be a row the filter rejects, which Loki never parses.
-	levels := p.newLogRowLevels()
-	if !plan.acceptDerivedLevel(base, &levels, row, desc) {
+	if !p.acceptJSONErrorLevel(plan, base, row, desc) {
 		return nil, nil
 	}
 	labels, keep, err := plan.processWithContext(ctx, p.placeholderRowLine(row, desc.rawLabels), base, desc.finalLabels(), row)
