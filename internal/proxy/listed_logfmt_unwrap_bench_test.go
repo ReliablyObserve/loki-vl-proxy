@@ -30,9 +30,37 @@ func listedUnwrapFakeVL(s0 time.Time, rows int) benchRoundTrip {
 			line, stream, i%720, ts.UTC().Format(time.RFC3339Nano), pod)
 	}
 	payload := body.Bytes()
+	// The stats read of a root listed extremum (listedStatsReadOf): a group per stream and msg, a bucket per line (its
+	// lines are 108s apart), the line's amount its extreme.
+	var stats bytes.Buffer
+	stats.WriteString(`{"status":"success","data":{"resultType":"matrix","result":[`)
+	for s := 0; s < 720 && s < rows; s++ {
+		if s > 0 {
+			stats.WriteByte(',')
+		}
+		pod := fmt.Sprintf("payment-%04d", s)
+		stream := `{app="payment-service",env="production",level="info",namespace="prod",pod="` + pod + `"}`
+		md := `{"app":"payment-service","env":"production","level":"info","namespace":"prod","pod":"` + pod + `"}`
+		fmt.Fprintf(&stats, `{"metric":{"__name__":"c","_stream":%q,"__lvp_md":%q,"__lvp_bad":"0","__lvp_hz":"","__lvp_p_msg":"payment processed"},"values":[`, stream, md)
+		for i := s; i < rows; i += 720 {
+			if i > s {
+				stats.WriteByte(',')
+			}
+			ts := s0.Add(time.Duration(i) * 150 * time.Millisecond)
+			// The bucket (edge, edge+5s] that holds the line, labelled by its edge.
+			edge := (ts.UnixNano()+5e9-1)/5e9*5e9 - 5e9
+			fmt.Fprintf(&stats, `[%d,"%d.%02d"]`, edge/1e9, i%9999, i%100)
+		}
+		stats.WriteString(`]}`)
+	}
+	stats.WriteString(`]}}`)
+	statsPayload := stats.Bytes()
 	return benchRoundTrip(func(r *http.Request) (*http.Response, error) {
 		_ = r.ParseForm()
 		answer, ctype := []byte(`{}`), "application/json"
+		if r.URL.Path == "/select/logsql/stats_query_range" && strings.Contains(r.Form.Get("query"), "__lvp_md") {
+			answer = statsPayload
+		}
 		if r.URL.Path == "/select/logsql/query" {
 			answer, ctype = nil, "application/stream+json"
 			if !strings.Contains(r.Form.Get("query"), `amount:!""`) {

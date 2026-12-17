@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/cache"
@@ -502,4 +503,55 @@ var vlLogfmtRecorded = [][4]string{
 	{"amount=1 msg=`a b` c=1", "1", "a b", ""},
 	{"k=`v` amount=1 msg=x", "1", "x", ""},
 	{"k='v' amount=1 msg=x", "1", "x", ""},
+}
+
+// TestListedStatsAnswersAsTheRawRead: over the same lines, the stats read answers byte for byte as the raw read, so
+// both keep the answer cache's fence (lower.ListedLogfmtRowRead).
+//
+// conformance: semantics/unwrap-extraction-list-grouped-and-wide
+func TestListedStatsAnswersAsTheRawRead(t *testing.T) {
+	s0 := time.Unix(1700000400, 0).UTC()
+	answer := func(off bool, query string) string {
+		listedStatsOff.Store(off)
+		defer listedStatsOff.Store(false)
+		p, err := New(Config{BackendURL: "http://127.0.0.1:1", Cache: cache.NewDisabled(), LogLevel: "error"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = p.Shutdown(context.Background()) }()
+		fake := listedUnwrapFakeVL(s0, 24000)
+		raws := 0
+		p.client.Transport = benchRoundTrip(func(r *http.Request) (*http.Response, error) {
+			if r.URL.Path == "/select/logsql/query" {
+				raws++
+			}
+			return fake(r)
+		})
+		p.storeBackendVersion("v1.50.0", "v1.50.0")
+		defer func() {
+			if (raws == 0) != !off {
+				t.Errorf("stats read off %v: %d raw reads", off, raws)
+			}
+		}()
+		v := url.Values{"query": {query}, "start": {strconv.FormatInt(s0.Add(5*time.Minute).Unix(), 10)},
+			"end": {strconv.FormatInt(s0.Add(time.Hour).Unix(), 10)}, "step": {"5"}}
+		rec := httptest.NewRecorder()
+		p.handleQueryRange(rec, httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range?"+v.Encode(), nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%d %s", rec.Code, rec.Body)
+		}
+		return rec.Body.String()
+	}
+	for _, q := range []string{
+		`max_over_time({app="payment-service"} | logfmt a="amount", msg | unwrap a [5m])`,
+		`min_over_time({app="payment-service"} | logfmt a="amount", msg | unwrap a [5m])`,
+	} {
+		stats, raw := answer(false, q), answer(true, q)
+		if !strings.Contains(raw, `"msg":"payment processed"`) {
+			t.Fatalf("%s: the raw read answers no series: %.300s", q, raw)
+		}
+		if stats != raw {
+			t.Errorf("%s: the stats read answers otherwise than the raw read:\n stats %.400s\n   raw %.400s", q, stats, raw)
+		}
+	}
 }
