@@ -447,7 +447,7 @@
       {
         "family": "line_format template parse of a json or logfmt stage without a list",
         "callers": [
-          "template_pipeline.go#templateParse"
+          "template_pipeline.go#templateParseLabels"
         ],
         "case": "semantics/line-format-template-functions",
         "test": "TestTemplateParsersMatchLoki"
