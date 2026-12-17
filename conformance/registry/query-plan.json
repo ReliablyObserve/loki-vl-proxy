@@ -850,11 +850,11 @@
       "24h chunk/BinOp (loki profile)": "f2da7441d52ed102",
       "24h chunk/LabelReplace": "750b6b623fdcd224",
       "24h chunk/LogSelect": "0b9d0c620b2f2bc1",
-      "24h chunk/RangeAgg": "32179b3e28af2d63",
+      "24h chunk/RangeAgg": "486da6b50d963897",
       "24h chunk/RangeAgg (loki profile)": "df1c45ee3373f67e",
       "24h chunk/Rank": "f8bc70685af84d5c",
       "24h chunk/Scalar": "2c7012c3274c662d",
-      "24h chunk/VectorAgg": "10ec92ed41c0b258",
+      "24h chunk/VectorAgg": "f48afa630c053ffa",
       "24h chunk/VectorLit": "7aa978e4ba5a3f44",
       "instant/BinOp": "5b56eec1eecd9b96",
       "instant/BinOp (loki profile)": "154696102dfb173a",
@@ -870,31 +870,31 @@
       "step\u003crange/BinOp (loki profile)": "f145fa47716e79ac",
       "step\u003crange/LabelReplace": "893daacd4865dc98",
       "step\u003crange/LogSelect": "e5302b7a3025c00e",
-      "step\u003crange/RangeAgg": "8671e8376519819e",
+      "step\u003crange/RangeAgg": "6fe39c37027b9429",
       "step\u003crange/RangeAgg (loki profile)": "94c856ad61080b82",
       "step\u003crange/Rank": "4e65e6402389a2c3",
       "step\u003crange/Scalar": "6db69b6718a0b07a",
-      "step\u003crange/VectorAgg": "6fbfa250379a8d7f",
+      "step\u003crange/VectorAgg": "40a55841d38659d7",
       "step\u003crange/VectorLit": "58ad28055f0b3615",
       "step=range/BinOp": "58710447217b0177",
       "step=range/BinOp (loki profile)": "1cfb25a8b5530f5b",
       "step=range/LabelReplace": "ecb94fb17a3f6d78",
       "step=range/LogSelect": "e5302b7a3025c00e",
-      "step=range/RangeAgg": "14ea82689909cb99",
+      "step=range/RangeAgg": "a5830a348bcfd131",
       "step=range/RangeAgg (loki profile)": "e0a09bdae0af5778",
       "step=range/Rank": "1a0c3399202a6ff2",
       "step=range/Scalar": "6db69b6718a0b07a",
-      "step=range/VectorAgg": "78ed355debb90bba",
+      "step=range/VectorAgg": "b7f37096b21e61cd",
       "step=range/VectorLit": "58ad28055f0b3615",
       "step\u003erange/BinOp": "15b782c4cbe6dc5e",
       "step\u003erange/BinOp (loki profile)": "937ef9ac287eb053",
       "step\u003erange/LabelReplace": "ae71381bc125b659",
       "step\u003erange/LogSelect": "e5302b7a3025c00e",
-      "step\u003erange/RangeAgg": "eb72f0bf743c6e94",
+      "step\u003erange/RangeAgg": "a156491fe195b5a0",
       "step\u003erange/RangeAgg (loki profile)": "5e3e45ae8db475da",
       "step\u003erange/Rank": "da58bec1c92698f9",
       "step\u003erange/Scalar": "6db69b6718a0b07a",
-      "step\u003erange/VectorAgg": "1acfd168f20ba253",
+      "step\u003erange/VectorAgg": "b5980a8e03b28d41",
       "step\u003erange/VectorLit": "58ad28055f0b3615"
     },
     "vl_calls": {
@@ -924,7 +924,7 @@
       },
       "24h chunk/RangeAgg": {
         "runs": 1330,
-        "cold": 1741,
+        "cold": 1761,
         "repeat": 0,
         "repeat_runs": 0
       },
@@ -948,7 +948,7 @@
       },
       "24h chunk/VectorAgg": {
         "runs": 2544,
-        "cold": 4305,
+        "cold": 4313,
         "repeat": 0,
         "repeat_runs": 0
       },
@@ -1044,7 +1044,7 @@
       },
       "step\u003crange/RangeAgg": {
         "runs": 1330,
-        "cold": 1691,
+        "cold": 1711,
         "repeat": 0,
         "repeat_runs": 0
       },
@@ -1068,7 +1068,7 @@
       },
       "step\u003crange/VectorAgg": {
         "runs": 2544,
-        "cold": 4301,
+        "cold": 4309,
         "repeat": 0,
         "repeat_runs": 0
       },
@@ -1104,7 +1104,7 @@
       },
       "step=range/RangeAgg": {
         "runs": 1330,
-        "cold": 1645,
+        "cold": 1665,
         "repeat": 0,
         "repeat_runs": 0
       },
@@ -1128,7 +1128,7 @@
       },
       "step=range/VectorAgg": {
         "runs": 2544,
-        "cold": 4288,
+        "cold": 4296,
         "repeat": 0,
         "repeat_runs": 0
       },
@@ -1164,7 +1164,7 @@
       },
       "step\u003erange/RangeAgg": {
         "runs": 1330,
-        "cold": 1659,
+        "cold": 1679,
         "repeat": 0,
         "repeat_runs": 0
       },
@@ -1188,7 +1188,7 @@
       },
       "step\u003erange/VectorAgg": {
         "runs": 2544,
-        "cold": 4290,
+        "cold": 4298,
         "repeat": 0,
         "repeat_runs": 0
       },

@@ -18,9 +18,10 @@ import (
 
 // listedUnwrapFakeVL answers in process the raw row reads of the listed logfmt route with an hour of logfmt lines of a payment
 // service (one every 150ms over 720 streams, an amount in every line), the rows of a read filtered on a stored
-// field it does not hold with none, and every other endpoint with no data.
+// field it does not hold with none, the projection's rows for a projected read (every field a stream field), and every
+// other endpoint with no data.
 func listedUnwrapFakeVL(s0 time.Time, rows int) benchRoundTrip {
-	var body bytes.Buffer
+	var body, projected bytes.Buffer
 	for i := 0; i < rows; i++ {
 		ts := s0.Add(time.Duration(i) * 150 * time.Millisecond)
 		pod := fmt.Sprintf("payment-%04d", i%720)
@@ -28,16 +29,26 @@ func listedUnwrapFakeVL(s0 time.Time, rows int) benchRoundTrip {
 		line := fmt.Sprintf(`level=info msg="payment processed" tx_id=tx_%08x amount=%d.%02d currency=USD provider=stripe latency_ms=%d user_id=user_%d`, i*7919, i%9999, i%100, i%8000, i%500)
 		fmt.Fprintf(&body, `{"_msg":%q,"_stream":%q,"_stream_id":"0000%020d","_time":%q,"app":"payment-service","env":"production","level":"info","namespace":"prod","pod":%q}`+"\n",
 			line, stream, i%720, ts.UTC().Format(time.RFC3339Nano), pod)
+		// The projection's row (listedProjectionPipes): the listed key's value, no line, no stream-only field.
+		fmt.Fprintf(&projected, `{"__lvp_u_amount":"%d.%02d","_stream":%q,"_time":%q,"level":"info"}`+"\n", i%9999, i%100, stream, ts.UTC().Format(time.RFC3339Nano))
 	}
 	payload := body.Bytes()
+	listing := []byte(`{"values":[{"value":"app","hits":` + strconv.Itoa(rows) + `},{"value":"env","hits":` + strconv.Itoa(rows) +
+		`},{"value":"level","hits":` + strconv.Itoa(rows) + `},{"value":"namespace","hits":` + strconv.Itoa(rows) + `},{"value":"pod","hits":` + strconv.Itoa(rows) + `}]}`)
 	return benchRoundTrip(func(r *http.Request) (*http.Response, error) {
 		_ = r.ParseForm()
 		answer, ctype := []byte(`{}`), "application/json"
 		if r.URL.Path == "/select/logsql/query" {
 			answer, ctype = nil, "application/stream+json"
-			if !strings.Contains(r.Form.Get("query"), `amount:!""`) {
+			switch q := r.Form.Get("query"); {
+			case strings.Contains(q, "unpack_logfmt fields"):
+				answer = projected.Bytes()
+			case !strings.Contains(q, `amount:!""`):
 				answer = payload
 			}
+		}
+		if r.URL.Path == "/select/logsql/field_names" || r.URL.Path == "/select/logsql/stream_field_names" {
+			answer = listing
 		}
 		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {ctype}}, Body: io.NopCloser(bytes.NewReader(answer)),
 			Request: r, ProtoMajor: 1, ProtoMinor: 1}, nil

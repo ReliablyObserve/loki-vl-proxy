@@ -86,6 +86,9 @@ type templatePipelinePlan struct {
 	// (listedLogfmtUnwrapPlan): an entry that does not store it reads its sample straight from the line
 	// (listedOutputSample).
 	listedOutput string
+	// projectKeys are the line keys of a listed read of listedOutput that VictoriaLogs unpacks for the evaluator
+	// (listedProjectionPipes), nil when the evaluator reads every line.
+	projectKeys []string
 }
 
 // templateUnwrapFuncs are the range functions over an unwrapped label the evaluator answers, by the name
@@ -1430,13 +1433,22 @@ var listedStoredLabelName = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9]*$`)
 // omits the label reads no row where no line holds it.
 func (p *Proxy) listedLogfmtUnwrapRoute(ctx context.Context, query string) *templatePipelinePlan {
 	plan := listedLogfmtUnwrapPlan(query)
-	if plan == nil || plan.storedLabel == "" {
+	if plan == nil {
+		return nil
+	}
+	lt := p.labelsFor(ctx)
+	ownName := func(label string) bool {
+		return label != "level" && (lt == nil || lt.ToVL(label) == label && !lt.isAliasLabel(label))
+	}
+	if out := plan.listedOutput; out != "" && plan.unwrap.Converter == "" && listedSafeKey.MatchString(out) &&
+		!strings.HasPrefix(out, "_") && out != detectedLevelLabel && ownName(out) {
+		plan.projectKeys = listedProjectKeys(plan)
+	}
+	if plan.storedLabel == "" {
 		return plan
 	}
 	label := plan.storedLabel
-	lt := p.labelsFor(ctx)
-	if !listedStoredLabelName.MatchString(label) || label == "level" ||
-		lt != nil && (lt.ToVL(label) != label || lt.isAliasLabel(label)) {
+	if !listedStoredLabelName.MatchString(label) || !ownName(label) {
 		plan.storedLabel = ""
 		return plan
 	}
@@ -2297,6 +2309,24 @@ func (p *Proxy) templateRawSeriesOf(ctx context.Context, plan *templatePipelineP
 	if err != nil {
 		return nil, err
 	}
+	var keys []string
+	if !gridded && listedProjectionServes(plan, start, end) {
+		keys = plan.projectKeys
+	}
+	if keys != nil {
+		pipes := listedProjectionPipes(keys, plan.listedOutput, p.defaultMsgValue(),
+			p.listedStreamOnlyFields(ctx, query, start.Add(-plan.window), end))
+		series, err := p.templateRawSeriesRead(ctx, plan, builder, sample, query+pipes, keys, start, end, step, gridded)
+		if !errors.Is(err, errListedProjection) {
+			return series, err
+		}
+	}
+	return p.templateRawSeriesRead(ctx, plan, builder, sample, query, nil, start, end, step, gridded)
+}
+
+// templateRawSeriesRead is one read of templateRawSeriesOf: query is the translated prefix, with the listed
+// projection's pipes when keys are its keys.
+func (p *Proxy) templateRawSeriesRead(ctx context.Context, plan *templatePipelinePlan, builder *orderedJSONMetricPlan, sample func(*templatePipelineEntry) (map[string]string, float64, bool, error), query string, keys []string, start, end time.Time, step time.Duration, gridded bool) (map[string]manualSeriesSamples, error) {
 	reader, err := p.newOrderedJSONRowReader()
 	if err != nil {
 		return nil, err
@@ -2304,9 +2334,26 @@ func (p *Proxy) templateRawSeriesOf(ctx context.Context, plan *templatePipelineP
 	if gridded {
 		reader.grid = newOrderedJSONSampleGrid(start, end, step, plan.window)
 	}
+	var projection *listedProjectionRows
+	if keys != nil {
+		projection = newListedProjectionRows(keys, plan.unwrap.Converter)
+		reader.memo = projection
+	}
 	reader.rowSample = func(_ context.Context, ts int64, row, base map[string]string, desc cachedLogQueryStreamDescriptor, levels *logRowLevels) (map[string]string, float64, bool, error) {
 		if base[detectedLevelLabel] == "" {
 			withDerivedLevel(base, levels.stringRow(row, levels.streamLabels(row["_stream"], desc.streamLabels)), desc.streamLabels)
+		}
+		if projection != nil && projection.projected {
+			if err := listedProjectedBase(plan, base); err != nil {
+				return nil, 0, false, err
+			}
+			labels := builder.groupLabels(base)
+			projection.remember(labels)
+			value, keep, err := listedProjectedValue(plan, projection.raw)
+			if err != nil || !keep {
+				return nil, 0, false, err
+			}
+			return labels, value, true, nil
 		}
 		line := p.placeholderRowLine(row, desc.rawLabels)
 		if plan.listedOutput != "" && !gridded {
