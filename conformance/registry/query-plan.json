@@ -360,7 +360,7 @@
       "VectorAgg stddev parsed label operand": 2,
       "VectorAgg without empty": 2
     },
-    "delegated_differ_rows": 265,
+    "delegated_differ_rows": 264,
     "profiles": {
       "v1.49 loki profile": {
         "instant": {

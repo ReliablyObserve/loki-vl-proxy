@@ -1634,13 +1634,6 @@
     "delegation": "RangeAgg route pipeline",
     "q": "rate({app=\"payment-service\",env=\"production\"} | json [5m])"
   },
-  "q-ccf3e307d08c": {
-    "classes": {
-      "writes another error text": "the pipeline-error text names another series than Loki's"
-    },
-    "delegation": "RangeAgg route pipeline",
-    "q": "count_over_time({service_name=\"api-gateway\"} | json [3m])"
-  },
   "q-ce49b8ddc6b2": {
     "classes": {
       "writes another value": "a value differs from Loki's"
