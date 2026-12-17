@@ -17,6 +17,15 @@ why: |
   rows) equals Loki's. Main answers the same. Not changed here: the request is
   served by the generic parser stats pushdown, not by the listed logfmt stats
   route.
+
+  In the metric corpus this shape
+  (`min_over_time({app="ledger"} | logfmt | json | drop __error__ | unwrap amount [5m])`)
+  is the row the plan delegates under "RangeAgg route unwrap pipeline"
+  (plan_delegated grew 1462 -> 1463 with it, LVP_QUERY_PLAN_ALLOW_GROWTH names
+  this case). Loki's series needs every label the two parsers write, which a
+  stats pushdown can only group by when it knows their names; the exact
+  options are the raw-row read the instant answer already uses, or a pack of
+  the parsed fields in the stats `by` (as the listed logfmt stats read does).
 request:
   method: GET
   path: /loki/api/v1/query_range

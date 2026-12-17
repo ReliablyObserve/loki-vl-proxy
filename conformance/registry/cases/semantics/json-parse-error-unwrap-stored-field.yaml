@@ -19,6 +19,19 @@ why: |
   answers 200 with the values, instant and every range kind, lowering on and
   off. Main answers the same. Not changed here: the request is served by the
   generic json unwrap read, not by the listed logfmt stats route.
+
+  Loki's rule, from its engine over the same lines: a line the json parser
+  rejects fails the query only when the unwrapped label still has a value on
+  it (a stored field, a stream label, an earlier parser's label), since only
+  then is a sample made, and it carries the error. With `| unwrap amount`,
+  where `amount` would come from the json parser alone, the label is empty, no
+  sample is made, and Loki answers 200 with no series, as the proxy does. The
+  proxy read for this request is the translator's raw `unpack_json` rows (one
+  read, `| limit` at -manual-range-metric-row-limit + 1). VictoriaLogs marks
+  nothing on a line it cannot unpack, so a fix checks each row's line with the
+  proxy's Loki json parser where the unwrapped value is held. In the metric
+  corpus the same shape (`{app="ledger"}`, JSON lines) is plan-routed and
+  equals Loki.
 request:
   method: GET
   path: /loki/api/v1/query_range
