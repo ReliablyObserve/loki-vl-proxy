@@ -224,6 +224,15 @@ func (lt *LabelTranslator) learnAliases(fields []string, stream bool) {
 		return
 	}
 
+	// The scope the view reads: a view made before its scope was registered holds none, and the live one is read.
+	var streamKept func(string) bool = func(string) bool { return false }
+	if !stream {
+		sc := lt.learned
+		if sc == nil {
+			sc = lt.learnedScopes.lookup(*lt.scopeKey)
+		}
+		streamKept = sc.isStreamKept
+	}
 	buckets := make(map[string]map[string]struct{}, len(fields))
 	var kept []string
 	for _, field := range fields {
@@ -238,7 +247,7 @@ func (lt *LabelTranslator) learnAliases(fields []string, stream bool) {
 				kept = append(kept, field)
 			}
 		} else {
-			if lt.learned.isStreamKept(field) {
+			if streamKept(field) {
 				continue
 			}
 			alias = strings.TrimSpace(lt.ToLoki(field))
@@ -647,7 +656,7 @@ func isLokiLabelIdentifier(name string) bool {
 
 // StreamLabelName is the name Loki answers a stream label stored under name as: the name itself when Loki can hold it
 // as a stream label (isLokiLabelIdentifier: `a__b`, `a_`, `__x`, `_x` stay as written, where a structured metadata
-// name is renamed at ingest), a rewrite to a name it can hold for one it cannot (`a.b`, `a-b`).
+// name is renamed at ingest), the name its OTLP index label normalization gives for one it cannot (`a.b`, `a-b`).
 func StreamLabelName(name string) string {
 	if isLokiLabelIdentifier(name) {
 		return name
@@ -655,26 +664,21 @@ func StreamLabelName(name string) string {
 	return holdableStreamName(name)
 }
 
-// holdableStreamName rewrites a name Loki cannot hold as a stream label to one it can: each run of characters outside
-// [A-Za-z0-9_] becomes one underscore, a trailing underscore is dropped and a leading digit gets a key_ prefix. It is
-// the rule the proxy named every field by before stream labels were told from stored fields, kept apart from
-// SanitizeLabelName (the rule of structured metadata names), so a change to one does not move the other.
+// holdableStreamName rewrites a name Loki cannot hold as a stream label to the name Loki answers it as when the label
+// comes in through an OTLP resource attribute kept as an index label (the only way such a name reaches a stream): each
+// run of characters outside [A-Za-z0-9] (underscores included) becomes one underscore, a trailing one stays and a
+// leading digit gets a key_ prefix. Written apart from SanitizeLabelName, whose rule is the ingest rule of structured
+// metadata names, so a change to one does not move the other.
 func holdableStreamName(name string) string {
 	b := make([]byte, 0, len(name))
 	for _, r := range name {
-		if r < utf8.RuneSelf && (r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '_') {
-			if r == '_' && len(b) > 0 && b[len(b)-1] == '_' {
-				continue // a run of underscores is one
-			}
+		if r < utf8.RuneSelf && (r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9') {
 			b = append(b, byte(r))
 			continue
 		}
 		if len(b) == 0 || b[len(b)-1] != '_' {
 			b = append(b, '_')
 		}
-	}
-	for len(b) > 0 && b[len(b)-1] == '_' {
-		b = b[:len(b)-1]
 	}
 	switch {
 	case len(b) == 0:

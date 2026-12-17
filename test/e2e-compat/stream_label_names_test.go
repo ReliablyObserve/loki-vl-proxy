@@ -20,7 +20,7 @@ import (
 func streamLabelNameFixture(t *testing.T) (svc string, names []string, start, end time.Time) {
 	t.Helper()
 	svc = fmt.Sprintf("slname-%d", time.Now().UnixNano())
-	names = []string{"a__b", "a_", "__x", "_x", "a_b"}
+	names = []string{"a__b", "a_", "__x", "_x", "a_b", "Ab__C"}
 	base := time.Now().Add(-time.Minute).Truncate(time.Second)
 	labels := map[string]string{"service_name": svc}
 	for _, n := range names {
@@ -179,7 +179,7 @@ func TestCompat_StreamLabelNamesLikeLoki(t *testing.T) {
 	}
 
 	// A metric grouped by the labels: the series carry the label names as written.
-	for _, by := range []string{"a__b", "a_", "__x", "_x", "a_b", "a__b, a_b"} {
+	for _, by := range []string{"a__b", "a_", "__x", "_x", "a_b", "Ab__C", "a__b, a_b"} {
 		query := fmt.Sprintf(`sum by (%s) (count_over_time(%s[1m]))`, by, selector)
 		metricNames := func(base string) (int, []string) {
 			status, p := get(base, "/loki/api/v1/query_range", window(url.Values{"query": {query}, "step": {"30"}}))

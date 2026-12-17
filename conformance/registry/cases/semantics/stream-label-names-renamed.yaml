@@ -1,5 +1,5 @@
 id: semantics/stream-label-names-renamed
-title: A stream label is answered under the name it was pushed with, a run of underscores and the trailing and leading ones included, like Loki (fixed)
+title: A stream label is answered under the name it was pushed with, a run of underscores and the trailing and leading ones included, like Loki (open until the live Loki differential runs)
 proves:
   - loki_api_v1_query_range
   - loki_api_v1_series
@@ -32,8 +32,8 @@ why: |
   label. The cache keys of the answers that carry label names (labels,
   volume, lines, detected metadata, series, and the Drilldown chart's last
   answer) name the new spelling, so an answer made under the old rule is
-  never served; the fleet runs it at replication factors 1 and 2
-  (TestFleet_StreamLabelNamesVerbatimAcrossReplicas).
+  never served; the fleet test for it is
+  TestFleet_StreamLabelNamesVerbatimAcrossReplicas.
 
   The name a stream label has when Loki cannot hold the name pushed (a dot or
   a dash, reachable only through OTLP index labels) keeps the earlier rule.
@@ -56,14 +56,14 @@ compare:
     a_b as five labels), in the log streams, the series, the label list, the
     values of each label and the metric grouped by them.
 gap:
-  status: fixed
-  fixed_by: "#0"
+  status: open
   impact: edge
   effort: M
   area: 'internal/proxy labels.go (LabelTranslator.ToLokiStream, StreamLabelName, learnAliases); label_alias_scopes.go (streamKept); cache_keys.go (the label-name tokens); the stream-flavour call sites of TranslateStreamLabelsMap'
   loki: 'a stream label is kept as written; only structured metadata names are renamed at ingest'
   proxy: 'a name read from a stream is answered under StreamLabelName; a stored field keeps the structured metadata rule'
   planned_test: 'TestStreamLabelNamesAreKeptAsWritten, TestStreamLabelNamesGroupedMetricsAreKeptAsWritten, TestStreamLabelNameKeepsWhatLokiKeeps, TestStreamKeptFieldsTeachNoAlias and FuzzStreamLabelName (internal/proxy); TestCompat_StreamLabelNamesLikeLoki (test/e2e-compat)'
+  note: 'The proxy side is done and held by the unit tests above. Open until TestCompat_StreamLabelNamesLikeLoki (test/e2e-compat) and TestFleet_StreamLabelNamesVerbatimAcrossReplicas (test/e2e-fleet, RF1 and RF2) have run against a live Loki and are wired into the CI lists; then status becomes fixed with the pull request number in fixed_by.'
   visual: none
   visual_reason: 'stream labels of this shape are not in the stack data'
   clusters: []

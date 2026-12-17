@@ -17,13 +17,17 @@ import (
 
 // streamNamesStream is one stream whose labels have names Loki keeps as written (a__b, a_, __x, _x), beside names a
 // stream label cannot carry in Loki (a.b, a-b), which are renamed as before.
-const streamNamesStream = `{a__b="v1",a_="v2",__x="v3",_x="v4",a.b="v5",a-b="v6",app="shop"}`
+const streamNamesStream = `{a__b="v1",a_="v2",__x="v3",_x="v4",Ab__C="v7",a.b="v5",a-b="v6",app="shop"}`
 
 // streamNamesLoki is the names Loki answers streamNamesStream's labels under.
-var streamNamesLoki = []string{"__x", "_x", "a_", "a__b", "a_b", "app", "service_name"}
+var streamNamesLoki = []string{"Ab__C", "__x", "_x", "a_", "a__b", "a_b", "app", "service_name"}
 
 // streamNamesBackend answers the VictoriaLogs calls the endpoints under test make with streamNamesStream's data.
-func streamNamesBackend(t *testing.T) *httptest.Server {
+func streamNamesBackend(t *testing.T) *httptest.Server { return streamNamesBackendWith(t, true) }
+
+// streamNamesBackendWith is streamNamesBackend; dotted false leaves the dotted names out of the listings, so no stored
+// name of them shares a Loki name with the stream fields.
+func streamNamesBackendWith(t *testing.T, dotted bool) *httptest.Server {
 	t.Helper()
 	rows := func(n int) string {
 		var b strings.Builder
@@ -37,7 +41,10 @@ func streamNamesBackend(t *testing.T) *httptest.Server {
 		}
 		return b.String()
 	}
-	names := `{"values":[{"value":"a__b","hits":3},{"value":"a_","hits":3},{"value":"__x","hits":3},{"value":"_x","hits":3},{"value":"a.b","hits":3},{"value":"a-b","hits":3},{"value":"app","hits":3}]}`
+	names := `{"values":[{"value":"a__b","hits":3},{"value":"a_","hits":3},{"value":"__x","hits":3},{"value":"_x","hits":3},{"value":"Ab__C","hits":3},{"value":"a.b","hits":3},{"value":"a-b","hits":3},{"value":"app","hits":3}]}`
+	if !dotted {
+		names = `{"values":[{"value":"a__b","hits":3},{"value":"a_","hits":3},{"value":"__x","hits":3},{"value":"_x","hits":3},{"value":"Ab__C","hits":3},{"value":"app","hits":3}]}`
+	}
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_ = r.ParseForm()
 		switch r.URL.Path {
@@ -82,9 +89,14 @@ func streamNamesBackend(t *testing.T) *httptest.Server {
 }
 
 func newStreamNamesProxy(t *testing.T, backend string) *Proxy {
+	return newStreamNamesProxyWith(t, backend, false)
+}
+
+func newStreamNamesProxyWith(t *testing.T, backend string, streamResponse bool) *Proxy {
 	t.Helper()
 	p, err := New(Config{
 		BackendURL:        backend,
+		StreamResponse:    streamResponse,
 		Cache:             cache.New(60*time.Second, 1000),
 		LogLevel:          "error",
 		LabelStyle:        LabelStyleUnderscores,
@@ -138,7 +150,7 @@ func TestStreamLabelNamesAreKeptAsWritten(t *testing.T) {
 		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
 			t.Fatalf("labels answer %s: %v", w.Body, err)
 		}
-		for _, want := range []string{"a__b", "a_", "__x", "_x", "a_b", "app"} {
+		for _, want := range []string{"a__b", "a_", "__x", "_x", "a_b", "Ab__C", "app"} {
 			if !contains(got.Data, want) {
 				t.Errorf("labels %v lack %q", got.Data, want)
 			}
@@ -150,26 +162,33 @@ func TestStreamLabelNamesAreKeptAsWritten(t *testing.T) {
 		}
 	})
 
-	t.Run("log lines", func(t *testing.T) {
-		w := doCompatProxyRequest(p, "/loki/api/v1/query_range?"+win+"&"+url.Values{"query": {`{app="shop"}`}, "limit": {"10"}}.Encode(), hdr)
-		var got struct {
-			Data struct {
-				Result []struct {
-					Stream map[string]string `json:"stream"`
-				} `json:"result"`
-			} `json:"data"`
-		}
-		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || len(got.Data.Result) == 0 {
-			t.Fatalf("query_range answer %s: %v", w.Body, err)
-		}
-		for _, r := range got.Data.Result {
-			for _, want := range []string{"a__b", "a_", "__x", "_x", "a_b"} {
-				if _, ok := r.Stream[want]; !ok {
-					t.Errorf("stream %v lacks %q", streamNamesKeys(r.Stream), want)
+	for _, streamed := range []bool{false, true} {
+		streamed := streamed
+		t.Run(fmt.Sprintf("log lines streamed=%v", streamed), func(t *testing.T) {
+			p := p
+			if streamed {
+				p = newStreamNamesProxyWith(t, vl.URL, true)
+			}
+			w := doCompatProxyRequest(p, "/loki/api/v1/query_range?"+win+"&"+url.Values{"query": {`{app="shop"}`}, "limit": {"10"}}.Encode(), hdr)
+			var got struct {
+				Data struct {
+					Result []struct {
+						Stream map[string]string `json:"stream"`
+					} `json:"result"`
+				} `json:"data"`
+			}
+			if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || len(got.Data.Result) == 0 {
+				t.Fatalf("query_range answer %s: %v", w.Body, err)
+			}
+			for _, r := range got.Data.Result {
+				for _, want := range []string{"a__b", "a_", "__x", "_x", "a_b", "Ab__C"} {
+					if _, ok := r.Stream[want]; !ok {
+						t.Errorf("stream %v lacks %q", streamNamesKeys(r.Stream), want)
+					}
 				}
 			}
-		}
-	})
+		})
+	}
 
 	t.Run("label values", func(t *testing.T) {
 		// `a__b` is a stream label here: Loki lists its values under that name; `a_b` is no label of this stream.
@@ -209,7 +228,7 @@ func TestStreamLabelNamesAreKeptAsWritten(t *testing.T) {
 		if !ok {
 			t.Fatal("no tail entry")
 		}
-		for _, want := range []string{"a__b", "a_", "__x", "_x", "a_b"} {
+		for _, want := range []string{"a__b", "a_", "__x", "_x", "a_b", "Ab__C"} {
 			if _, found := entry.stream[want]; !found {
 				t.Errorf("tail entry %v lacks %q", streamNamesKeys(entry.stream), want)
 			}
@@ -249,7 +268,7 @@ func TestStreamLabelNamesAreKeptAsWritten(t *testing.T) {
 		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || len(got.Data.Result) == 0 {
 			t.Fatalf("metric answer %s: %v", w.Body, err)
 		}
-		for _, want := range []string{"a__b", "a_", "__x", "_x", "a_b"} {
+		for _, want := range []string{"a__b", "a_", "__x", "_x", "a_b", "Ab__C"} {
 			if _, ok := got.Data.Result[0].Metric[want]; !ok {
 				t.Errorf("series %v lacks %q", streamNamesKeys(got.Data.Result[0].Metric), want)
 			}
@@ -303,7 +322,7 @@ func TestStreamLabelNamesGroupedMetricsAreKeptAsWritten(t *testing.T) {
 //
 // conformance: semantics/stream-label-names-renamed, semantics/learned-aliases-per-tenant
 func TestStreamKeptFieldsTeachNoAlias(t *testing.T) {
-	fields := []string{"a__b", "a.b", "app"}
+	fields := []string{"a__b", "app"}
 	for _, order := range []string{"fields-first", "stream-first"} {
 		t.Run(order, func(t *testing.T) {
 			base := newBoundedAliasTranslator(4, 2, 8, 16)
@@ -311,7 +330,7 @@ func TestStreamKeptFieldsTeachNoAlias(t *testing.T) {
 			if order == "fields-first" {
 				a.LearnFieldAliases(fields)
 			}
-			a.LearnStreamFieldAliases([]string{"a__b", "a.b"})
+			a.LearnStreamFieldAliases([]string{"a__b"})
 			if order == "stream-first" {
 				a.LearnFieldAliases(fields)
 			}
@@ -373,4 +392,99 @@ func TestStreamLabelNamesGroupingIsReadFromTheTypedQuery(t *testing.T) {
 	if got := keys(`sum by (a__b) (count_over_time({app="shop"} |= "x" [1m]))`); strings.Join(got, ",") != "a__b" {
 		t.Errorf("a grouping that spells a__b is answered %v, want a__b as written", got)
 	}
+}
+
+// Every place that lists stream field names records them as stream fields: a listing of every field that holds one
+// afterwards teaches no alias for the name Loki gives a stored field of it (`a_b` is no label of a stream label a__b).
+// Each site is taken alone, on a tenant whose listings hold no dotted name that could share the alias.
+//
+// conformance: semantics/stream-label-names-renamed, semantics/learned-aliases-per-tenant
+func TestStreamFieldListingsTeachNoAliasForKeptNames(t *testing.T) {
+	read := func(t *testing.T, p *Proxy) string {
+		t.Helper()
+		// What a listing of every field (field_names) would teach after the stream listing.
+		p.labelsFor(aliasScopeContext(t, p, "0")).LearnFieldAliases([]string{"a__b", "a_", "__x", "Ab__C", "app"})
+		return p.labelsFor(aliasScopeContext(t, p, "0")).ToVL("a_b")
+	}
+	sites := map[string]func(t *testing.T, p *Proxy){
+		"stream_field_names listing": func(t *testing.T, p *Proxy) {
+			if _, err := p.fetchVLFieldNames(aliasScopeContext(t, p, "0"), "/select/logsql/stream_field_names", url.Values{"query": {"*"}}); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"stream label names refresh": func(t *testing.T, p *Proxy) {
+			p.tenantStreamLabelNames(aliasScopeContext(t, p, "0"))
+			waitRefreshDone(t, p)
+		},
+		"detected labels names": func(t *testing.T, p *Proxy) {
+			if names, _ := p.detectedLabelNames(aliasScopeContext(t, p, "0"), `{app="shop"}`, "1790935000000000000", "1790935400000000000"); len(names) == 0 {
+				t.Fatal("no detected label names")
+			}
+		},
+	}
+	for name, site := range sites {
+		t.Run(name, func(t *testing.T) {
+			vl := streamNamesBackendWith(t, false)
+			defer vl.Close()
+			p := newStreamNamesProxy(t, vl.URL)
+			site(t, p)
+			if got := read(t, p); got != "a_b" {
+				t.Errorf("a_b reads %q after the %s: the stream field a__b is no stored field a_b", got, name)
+			}
+		})
+	}
+	// Control: a stored a__b alone is a_b to Loki.
+	vl := streamNamesBackendWith(t, false)
+	defer vl.Close()
+	p := newStreamNamesProxy(t, vl.URL)
+	if got := read(t, p); got != "a__b" {
+		t.Errorf("a stored a__b: a_b reads %q, want a__b", got)
+	}
+}
+
+// The detected labels of a selector are named as Loki names stream labels, and the structured metadata listing of the
+// Fields tab does not expose a stream label that keeps its name as a stored field of another name.
+//
+// conformance: semantics/stream-label-names-renamed, loki_api_v1_detected_labels
+func TestStreamLabelNamesDetectedLabelsAndFieldExposure(t *testing.T) {
+	vl := streamNamesBackendWith(t, false)
+	defer vl.Close()
+	p := newStreamNamesProxy(t, vl.URL)
+	summaries, err := p.detectNativeLabelsViaFieldValues(aliasScopeContext(t, p, "0"), `{app="shop"}`, "1790935000000000000", "1790935400000000000")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"a__b", "a_", "__x", "Ab__C"} {
+		if _, ok := summaries[want]; !ok {
+			t.Errorf("detected labels lack %q (have %v)", want, len(summaries))
+		}
+	}
+	stream := map[string]string{"a__b": "v1", "a_": "v2", "__x": "v3", "app": "shop"}
+	lt := p.labelsFor(aliasScopeContext(t, p, "0"))
+	for _, key := range []string{"a__b", "a_", "__x", "app"} {
+		if shouldExposeStructuredField(key, stream, lt) {
+			t.Errorf("the stream label %q is exposed as a structured field", key)
+		}
+	}
+}
+
+// A metric series keeps the stream labels as written in the manual evaluator's series entries too, with and without
+// the level hidden by a grouping.
+//
+// conformance: semantics/stream-label-names-renamed, loki_api_v1_query_range
+func TestStreamLabelNamesMetricSeriesEntries(t *testing.T) {
+	vl := streamNamesBackend(t)
+	defer vl.Close()
+	p := newStreamNamesProxy(t, vl.URL)
+	lt := p.labelsFor(aliasScopeContext(t, p, "0"))
+	check := func(label string, got map[string]string) {
+		t.Helper()
+		for _, want := range []string{"a__b", "a_", "__x", "_x", "Ab__C", "a_b"} {
+			if _, ok := got[want]; !ok {
+				t.Errorf("%s: series %v lacks %q", label, streamNamesKeys(got), want)
+			}
+		}
+	}
+	check("series entry", p.buildMetricSeriesEntry(lt, streamNamesStream, "", nil, nil, false, nil).translated)
+	check("series entry, level hidden", p.manualSeriesEntry(lt, map[string]*metricSeriesCacheEntry{}, nil, streamNamesStream, "", nil, "", nil, nil, false, false, true).translated)
 }

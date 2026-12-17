@@ -40,7 +40,7 @@ func TestFleet_StreamLabelNamesVerbatimAcrossReplicas(t *testing.T) {
 
 func streamLabelNamesVerbatimAcrossReplicas(t *testing.T) {
 	svc := fmt.Sprintf("slname-fleet-%d", time.Now().UnixNano())
-	names := []string{"a__b", "a_", "__x", "_x", "a_b"}
+	names := []string{"a__b", "a_", "__x", "_x", "a_b", "Ab__C"}
 	about := map[string]bool{}
 	for _, n := range names {
 		about[n] = true
@@ -103,7 +103,7 @@ func streamLabelNamesVerbatimAcrossReplicas(t *testing.T) {
 		{"labels", "/loki/api/v1/labels?" + with(url.Values{"query": {selector}})},
 		{"values of a__b", "/loki/api/v1/label/a__b/values?" + with(url.Values{"query": {selector}})},
 		{"values of a_", "/loki/api/v1/label/a_/values?" + with(url.Values{"query": {selector}})},
-		{"metric by the labels", "/loki/api/v1/query_range?" + with(url.Values{"query": {`sum by (a__b, a_, __x, _x, a_b) (count_over_time(` + selector + `[5m]))`}, "step": {"300"}})},
+		{"metric by the labels", "/loki/api/v1/query_range?" + with(url.Values{"query": {`sum by (a__b, a_, __x, _x, a_b, Ab__C) (count_over_time(` + selector + `[5m]))`}, "step": {"300"}})},
 		{"log streams", "/loki/api/v1/query_range?" + with(url.Values{"query": {selector}, "limit": {"5"}})},
 	}
 	// names reads the fixture's label names an answer carries: of a series, a stream or a metric, of a label list or
