@@ -438,6 +438,11 @@ def up(a):
         seed_keep_metadata_fixture(st, end)
         seed_detected_level_stage_fixture(st, end)
         seed_bare_json_metric_fixture(st, end)
+        # Keep each large sample in its own one-minute unwrap window.
+        push_plain_fixture(st, {"app": "large", "service_name": "large"}, [
+            [str((end - 181 + i * 60) * 1_000_000_000), "amount=" + value]
+            for i, value in enumerate(("1152921504606846976", "1e19", "-1e19", "1e300"))
+        ])
         seed_extraction_list_fixture(st, end)
         seed_field_sample_fixture(st, end)
         seed_regexp_exact_fixture(st, end)
