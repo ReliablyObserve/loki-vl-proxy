@@ -694,6 +694,7 @@
      "covers": [
       "loki_api_v1_patterns",
       "performance/patterns-owner-wait",
+      "performance/patterns-probe-timeout",
       "drilldown/patterns-counts-tier-step-buckets"
      ]
     }

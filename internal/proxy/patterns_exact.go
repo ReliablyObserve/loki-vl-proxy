@@ -70,11 +70,20 @@ func (p *Proxy) patternsFromLines(r *http.Request, query, startParam, endParam, 
 	if !ok {
 		return nil, false, false, noState
 	}
+	key := p.patternProbeKey(r, scope)
+	if p.patternProbeHolds.held(key, time.Now()) {
+		noState.timeout = context.DeadlineExceeded
+		return nil, false, false, noState
+	}
 	lines := -1
 	useState := true
 	if p.patternState != nil {
 		// One peer holds a selector's state, so every peer answers it with the same patterns.
 		own := p.patternsFromOwner(r, scope)
+		if own.probeTimeout {
+			noState.timeout = context.DeadlineExceeded
+			return nil, false, false, noState
+		}
 		if own.answered {
 			// An empty answer from the owner is not kept as read: the owner may answer empty only because the
 			// lines have not reached VictoriaLogs yet, and it says nothing about whether it read any.
@@ -87,7 +96,12 @@ func (p *Proxy) patternsFromLines(r *http.Request, query, startParam, endParam, 
 		}
 	}
 	if useState {
-		entries, fromNs, stateLines, ok := p.patternsFromState(r, scope, maxLines, patternLimit)
+		entries, fromNs, stateLines, ok, timeout := p.patternsFromState(r, scope, maxLines, patternLimit)
+		if timeout != nil && r.Context().Err() == nil {
+			p.patternProbeHolds.remember(r.Context(), key)
+			noState.timeout = timeout
+			return nil, false, false, noState
+		}
 		if ok && (!p.patternsFullRange || len(entries) > 0 || scope.startNs >= fromNs) {
 			// (With -patterns-full-range, a range the state has no pattern for, such as one before its samples or a
 			// service quiet since, is mined from the range's own lines below, so its chart is not empty.)
@@ -115,6 +129,10 @@ func (p *Proxy) patternsFromLines(r *http.Request, query, startParam, endParam, 
 	if lines < 0 { // not counted by the state
 		var err error
 		if lines, err = p.countPatternLines(ctx, scope, scope.startNs, patternSamplesEndNs(scope.endNs)); err != nil {
+			if patternProbeDeadline(err) {
+				p.patternProbeHolds.remember(ctx, key)
+				noState.timeout = err
+			}
 			return nil, false, false, noState
 		}
 	}
@@ -134,8 +152,9 @@ func (p *Proxy) patternsFromLines(r *http.Request, query, startParam, endParam, 
 // patternsNoState is set when the state owner's reply to a forwarding peer is that its state cannot answer the
 // request; lines is the count of the range's lines made on the way, -1 when none was.
 type patternsNoState struct {
-	set   bool
-	lines int
+	timeout error
+	set     bool
+	lines   int
 }
 
 // minePatternLines reads the lines of the scope, sorted by stream and time, and mines them as they come, on

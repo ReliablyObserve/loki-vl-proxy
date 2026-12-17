@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.481.1] - 2026-12-17
+
+### Fixed
+- When the line count for a `/patterns` range times out, the proxy returns the timeout
+  without starting grouped reads or sampling. The same replica backs off that count
+  for ten seconds for the same tenant, selector and window (#2288).
+
+## [2.481.0] - 2026-12-17
+
 ### Fixed
 
 - A logfmt extraction list before `unwrap` now answers as Loki does under a vector aggregation, with an offset, and

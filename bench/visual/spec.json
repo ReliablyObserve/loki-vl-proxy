@@ -2462,10 +2462,12 @@
    "serviceName": "cache-redis",
    "covers": [
     "drilldown/detected-fields-type-inference",
+    "performance/patterns-probe-timeout",
     "loki_api_v1_patterns"
    ],
    "fixes": [
     "drilldown/detected-fields-type-inference",
+    "performance/patterns-probe-timeout",
     "drilldown/patterns-full-range-counts",
     "drilldown/patterns-one-series-per-level",
     "drilldown/patterns-counts-tier-step-buckets"

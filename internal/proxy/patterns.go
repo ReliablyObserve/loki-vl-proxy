@@ -358,6 +358,13 @@ func (p *Proxy) handlePatterns(w http.ResponseWriter, r *http.Request) {
 				perStreamFilled, exactAnswered, exactRead = true, true, read
 				return entries, true
 			}
+			if noState.timeout != nil {
+				if p.patternsNoStateAsked(r) {
+					w.Header().Set(patternsNoStateHeader, "probe-timeout")
+				}
+				diag.fail(noState.timeout)
+				return nil, false
+			}
 			if noState.set {
 				ownerNoState = noState
 				return nil, false

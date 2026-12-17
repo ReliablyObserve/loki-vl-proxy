@@ -34,6 +34,7 @@ type fakeStateVL struct {
 	countsCalls int
 	// beforeCount, when set, runs before a count query is answered (outside the lock).
 	beforeCount func()
+	countStatus int
 	// beforeLines, when set, runs before a lines query is answered (outside the lock).
 	beforeLines func()
 	// beforeCollapse, when set, runs before a counts query that collapses numbers is answered (outside the lock).
@@ -128,6 +129,10 @@ func (f *fakeStateVL) server(t testing.TB) *httptest.Server {
 		from, _ := strconv.ParseInt(r.Form.Get("start"), 10, 64)
 		to, _ := strconv.ParseInt(r.Form.Get("end"), 10, 64)
 		f.received.Add(1)
+		if f.countStatus != 0 && strings.HasSuffix(q, "| stats count() as c") {
+			http.Error(w, "backend timeout", f.countStatus)
+			return
+		}
 		if f.beforeCount != nil && strings.HasSuffix(q, "| stats count() as c") {
 			f.beforeCount()
 		}
@@ -288,7 +293,7 @@ func TestPatternStateCountsOnlyARangeInsideTheRetentionAlongside(t *testing.T) {
 		vl.mu.Unlock()
 		p := newStateProxy(t, vl, &now, 1<<30)
 		scope, _ := p.patternScope(p.labelTranslator, `{app="api"}`, strconv.FormatInt(c.start.UnixNano(), 10), strconv.FormatInt(now.UnixNano(), 10), "")
-		_, _, lines, answered := p.patternsFromState(httptest.NewRequest(http.MethodGet, "/", nil), scope, 1000, 100)
+		_, _, lines, answered, _ := p.patternsFromState(httptest.NewRequest(http.MethodGet, "/", nil), scope, 1000, 100)
 		vl.mu.Lock()
 		counts := vl.counts
 		vl.mu.Unlock()
@@ -309,7 +314,7 @@ func TestPatternStateAnswersARangeEndingAfterNow(t *testing.T) {
 	p := newStateProxy(t, vl, &now, 1<<30)
 	ask := func(start, end time.Time) ([]patternResultEntry, bool) {
 		scope, _ := p.patternScope(p.labelTranslator, `{app="api"}`, strconv.FormatInt(start.UnixNano(), 10), strconv.FormatInt(end.UnixNano(), 10), "300")
-		entries, _, _, ok := p.patternsFromState(httptest.NewRequest(http.MethodGet, "/", nil), scope, 1000, 100)
+		entries, _, _, ok, _ := p.patternsFromState(httptest.NewRequest(http.MethodGet, "/", nil), scope, 1000, 100)
 		return entries, ok
 	}
 	want, ok := ask(now.Add(-time.Hour), now)
@@ -433,10 +438,10 @@ func TestPatternStateAnswersOnlyInsideItsBounds(t *testing.T) {
 	if !ok {
 		t.Fatal("scope")
 	}
-	if _, _, _, answered := p.patternsFromState(httptest.NewRequest(http.MethodGet, "/", nil), scope, 99, 100); answered {
+	if _, _, _, answered, _ := p.patternsFromState(httptest.NewRequest(http.MethodGet, "/", nil), scope, 99, 100); answered {
 		t.Fatal("a selector with more lines than the cap was answered from the state")
 	}
-	if _, _, _, answered := p.patternsFromState(httptest.NewRequest(http.MethodGet, "/", nil), scope, 100, 100); !answered {
+	if _, _, _, answered, _ := p.patternsFromState(httptest.NewRequest(http.MethodGet, "/", nil), scope, 100, 100); !answered {
 		t.Fatal("a selector within the cap was not answered from the state")
 	}
 }
@@ -544,7 +549,7 @@ func TestPatternStateBuiltInTheBackgroundForBusySelectors(t *testing.T) {
 	scope, _ := p.patternScope(p.labelTranslator, `{app="api"}`, strconv.FormatInt(now.Add(-time.Hour).UnixNano(), 10), strconv.FormatInt(now.UnixNano(), 10), "")
 	ctx, answer := context.WithCancel(context.Background())
 	req := httptest.NewRequest(http.MethodGet, "/", nil).WithContext(ctx)
-	_, _, lines, answered := p.patternsFromState(req, scope, 1000, 100)
+	_, _, lines, answered, _ := p.patternsFromState(req, scope, 1000, 100)
 	if answered {
 		t.Fatal("a selector over the exact cap was answered before its state was built")
 	}
@@ -564,12 +569,12 @@ func TestPatternStateBuiltInTheBackgroundForBusySelectors(t *testing.T) {
 		t.Fatalf("background build read %d windows, want one per hour of the retention", len(vl.lineRanges))
 	}
 	req = httptest.NewRequest(http.MethodGet, "/", nil)
-	got, _, _, answered := p.patternsFromState(req, scope, 1000, 100)
+	got, _, _, answered, _ := p.patternsFromState(req, scope, 1000, 100)
 	if !answered {
 		t.Fatal("built state did not answer")
 	}
 	direct := newStateProxy(t, vl, &now, 1<<30)
-	want, _, _, _ := direct.patternsFromState(req, scope, 100_000, 100)
+	want, _, _, _, _ := direct.patternsFromState(req, scope, 100_000, 100)
 	gotJSON, _ := json.Marshal(got)
 	wantJSON, _ := json.Marshal(want)
 	if string(gotJSON) != string(wantJSON) {
