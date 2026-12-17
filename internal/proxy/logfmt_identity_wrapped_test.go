@@ -335,3 +335,113 @@ func TestLogfmtIdentityEntriesFirstStepDecides(t *testing.T) {
 		})
 	}
 }
+
+// An aggregation over a flagged range function whose operand names more series over the range than the folded
+// operands' ceiling (a key on every line), each step's few, is read in spans of steps whose windows hold no more lines
+// than the ceiling: the answer is the range read whole (a proxy without the ceiling: its limit above it), to the
+// byte, and a pipeline error in a later span is the answer as the whole read writes it.
+//
+// conformance: semantics/logfmt-strict-parser-error-not-raised
+func TestLogfmtIdentityWrappedOperandReadInSpans(t *testing.T) {
+	end := time.Now().Add(-3 * time.Hour).Truncate(time.Hour)
+	start := end.Add(-30 * time.Minute)
+	const every = 50 * time.Millisecond
+	first := start.Add(-time.Minute)
+	for _, c := range []struct {
+		q   string
+		bad bool
+	}{
+		{`avg by (method) (bytes_rate({app="a"} | logfmt --strict [1m]))`, false},
+		{`sort_desc(max by (method) (count_over_time({app="a"} | logfmt --strict [1m])))`, false},
+		{`topk(1, avg by (method) (rate({app="a"} | logfmt --keep-empty [1m])))`, false},
+		{`avg by (method) (count_over_time({app="a"} | logfmt --strict [1m]))`, true},
+	} {
+		t.Run(c.q, func(t *testing.T) {
+			line := func(at time.Time) string {
+				if c.bad && at.Equal(start.Add(20*time.Minute)) {
+					return `method=GET k="unterminated`
+				}
+				return fmt.Sprintf("method=GET k%d=1", at.UnixMilli())
+			}
+			var mu sync.Mutex
+			raw := 0
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_ = r.ParseForm()
+				query := r.Form.Get("query")
+				from, _ := time.Parse(time.RFC3339Nano, r.Form.Get("start"))
+				to, _ := time.Parse(time.RFC3339Nano, r.Form.Get("end"))
+				lines := func(fn func(at time.Time)) {
+					for at := first; !at.After(end); at = at.Add(every) {
+						if !at.Before(from) && !at.After(to) {
+							fn(at)
+						}
+					}
+				}
+				switch r.URL.Path {
+				case "/select/logsql/field_names":
+					_, _ = w.Write([]byte(`{"values":[{"value":"_msg","hits":100},{"value":"app","hits":100}]}`))
+				case "/select/logsql/stream_field_names":
+					_, _ = w.Write([]byte(`{"values":[{"value":"app","hits":1}]}`))
+				case "/select/logsql/stats_query_range":
+					if !strings.HasSuffix(query, "| stats count() as c") {
+						_, _ = w.Write([]byte(`{"status":"success","data":{"resultType":"matrix","result":[]}}`))
+						return
+					}
+					step, _ := time.ParseDuration(r.Form.Get("step"))
+					counts := map[int64]int{}
+					lines(func(at time.Time) { counts[from.Add(at.Sub(from).Truncate(step)).Unix()]++ })
+					var values []string
+					for at := from; at.Before(to); at = at.Add(step) {
+						if n := counts[at.Unix()]; n > 0 {
+							values = append(values, fmt.Sprintf(`[%d,"%d"]`, at.Unix(), n))
+						}
+					}
+					_, _ = w.Write([]byte(`{"status":"success","data":{"resultType":"matrix","result":[{"metric":{},"values":[` + strings.Join(values, ",") + `]}]}}`))
+				case "/select/logsql/query":
+					switch {
+					case strings.Contains(query, "count_uniq("):
+						// past every bound: the line read turns the window away, the entries are read
+						_, _ = w.Write([]byte(`{"n":"1000000"}` + "\n"))
+					case strings.Contains(query, "uniq by ("), strings.Contains(query, "| stats"):
+					default:
+						mu.Lock()
+						raw++
+						mu.Unlock()
+						lines(func(at time.Time) {
+							fmt.Fprintf(w, `{"_time":%q,"_stream":"{app=\"a\"}","app":"a","_msg":%q}`+"\n", at.UTC().Format(time.RFC3339Nano), line(at))
+						})
+					}
+				default:
+					http.NotFound(w, r)
+				}
+			}))
+			defer srv.Close()
+			ask := func(limit int) (*httptest.ResponseRecorder, int) {
+				mu.Lock()
+				raw = 0
+				mu.Unlock()
+				p, err := New(Config{BackendURL: srv.URL, Cache: cache.New(60*time.Second, 1000), LogLevel: "error",
+					LabelStyle: LabelStyleUnderscores, MetadataFieldMode: MetadataFieldModeTranslated, MaxStatsQuerySeries: limit})
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer closeTestProxy(p)
+				params := url.Values{"query": {c.q}, "start": {fmt.Sprint(start.UnixNano())}, "end": {fmt.Sprint(end.UnixNano())}, "step": {"60"}}
+				rec := httptest.NewRecorder()
+				p.lowercaseQueryKeywords(p.handleQueryRange)(rec, httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range?"+params.Encode(), nil))
+				mu.Lock()
+				defer mu.Unlock()
+				return rec, raw
+			}
+			whole, _ := ask(foldedGroupsSeriesCeiling * 2)
+			spanned, reads := ask(30)
+			if spanned.Code != whole.Code || spanned.Body.String() != whole.Body.String() {
+				t.Fatalf("spans %d %.400s\nwhole %d %.400s", spanned.Code, spanned.Body.String(), whole.Code, whole.Body.String())
+			}
+			if c.bad != (whole.Code == http.StatusBadRequest) || reads < 3 ||
+				!c.bad && strings.Count(whole.Body.String(), "[") < 30 || c.bad && !strings.Contains(whole.Body.String(), "LogfmtParserErr") {
+				t.Fatalf("answer %d %.300s, %d raw reads", whole.Code, whole.Body.String(), reads)
+			}
+		})
+	}
+}

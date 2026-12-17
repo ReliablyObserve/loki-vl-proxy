@@ -117,7 +117,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   that answers fewer series than its flagged operand (`avg by`, `max by`, `sum without`,
   `topk` and the like) holds Loki's series limit on its own series when its operand is
   read entry by entry too: an operand with a key on every line no longer answers the
-  series limit error where Loki answers the aggregation.
+  series limit error where Loki answers the aggregation. Such an operand that names
+  more series over the range than the proxy holds at once (20,000), each step's few,
+  is read in spans of steps whose windows hold no more lines than that, up to four
+  at a time, and the spans' answers joined in step order.
 
 ## [2.480.0] - 2026-12-17
 

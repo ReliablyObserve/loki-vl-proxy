@@ -405,6 +405,13 @@ func (p *Proxy) serveWrappedFlagged(r *http.Request, expr logqlpkg.Expr, tp *tem
 		if decided := opening(); decided != nil {
 			return decided
 		}
+		if reduces && !instant && tp.parserHints == nil {
+			// An operand naming more series over the range than the folded ceiling, each step's few: read by spans
+			// (under the parser hints the operand names the grouped labels' series alone).
+			if spanned := p.readWrappedInSpans(r, expr, tp); spanned != nil {
+				return spanned
+			}
+		}
 		p.recordLogfmtIdentityLine(entries, time.Time{})
 		return heldEntryAnswer(0)
 	}

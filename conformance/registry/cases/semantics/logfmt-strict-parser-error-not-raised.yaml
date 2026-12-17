@@ -49,5 +49,5 @@ gap:
   area: 'internal/proxy logfmt_identity_route.go (serveWrappedFlaggedLogfmt, serveWrappedFlagged, askIdentityLeaf, holdWrappedSeriesLimit), template_pipeline.go (parser hints)'
   loki: '400 LogfmtParserErr; 200 under a sum without labels'
   proxy: 'the same'
-  planned_test: 'TestParserErrorsUnderWrappersMatchLoki, TestLogfmtIdentityFlagsMatchLoki (internal/querycorpus); TestLogfmtIdentityWrappedStrictLeafReadOnce, TestOrderedJSONPipelineErrorFailingAt, TestLogfmtIdentityWrappedEntriesCountTheirOwnSeries (internal/proxy)'
+  planned_test: 'TestParserErrorsUnderWrappersMatchLoki, TestLogfmtIdentityFlagsMatchLoki (internal/querycorpus); TestLogfmtIdentityWrappedStrictLeafReadOnce, TestOrderedJSONPipelineErrorFailingAt, TestLogfmtIdentityWrappedEntriesCountTheirOwnSeries, TestLogfmtIdentityWrappedOperandReadInSpans (internal/proxy)'
   clusters: []

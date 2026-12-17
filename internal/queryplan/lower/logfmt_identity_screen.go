@@ -76,6 +76,12 @@ func LogfmtIdentityDistinctLines() []logsql.Pipe {
 	return []logsql.Pipe{logsql.PipeStats{By: []logsql.GroupKey{{Field: "_msg"}}, Funcs: []logsql.StatsFuncAlias{{Func: logsql.Count{}, Alias: "c"}}}}
 }
 
+// LogfmtIdentityLineCount counts the lines of each bucket of a stats_query_range read: an upper bound of the series a
+// window's entries can name (one per line at most), which sizes the spans an aggregation's operand is read in.
+func LogfmtIdentityLineCount() []logsql.Pipe {
+	return []logsql.Pipe{logsql.PipeStats{Funcs: []logsql.StatsFuncAlias{{Func: logsql.Count{}, Alias: "c"}}}}
+}
+
 // LogfmtIdentityDirtyField is the field the screen writes "1" into for a row VictoriaLogs may read differently.
 const LogfmtIdentityDirtyField = "__lvp_d"
 
