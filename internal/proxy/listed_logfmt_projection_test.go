@@ -468,31 +468,33 @@ func TestListedDupFilterNeedsTheWords(t *testing.T) {
 	}
 }
 
-// TestListedProjectionStreamsRowsPerStream: a listing of fewer than two rows per stream keeps the rows' _stream (a
-// read by _stream_id would send more bytes with its listing) and still gives the stream fields' hits; a listing past
-// listedProjectionStreamsMax streams gives neither.
+// TestListedProjectionStreamsByteSaving: rows whose _stream is no longer than their _stream_id keep their _stream
+// (a read by _stream_id would send no fewer bytes); either way the listing gives the stream fields' hits. A listing
+// past listedProjectionStreamsMax streams gives neither.
 //
 // conformance: semantics/unwrap-listed-plain-key-long-window
-func TestListedProjectionStreamsRowsPerStream(t *testing.T) {
-	listing := func(streams, rows int) []byte {
+func TestListedProjectionStreamsByteSaving(t *testing.T) {
+	listing := func(streams, rows int, id string) []byte {
 		var b bytes.Buffer
 		for i := range streams {
-			fmt.Fprintf(&b, `{"_stream_id":"id%d","_stream":"{app=\"pay\",pod=\"p%d\"}","%s":"%d"}`+"\n", i, i, listedStreamRowsField, rows)
+			fmt.Fprintf(&b, `{"_stream_id":"%s%d","_stream":"{app=\"pay\",pod=\"p%d\"}","%s":"%d"}`+"\n", id, i, i, listedStreamRowsField, rows)
 		}
 		return b.Bytes()
 	}
+	long := strings.Repeat("0", 48)
 	for _, tc := range []struct {
 		streams, rows int
+		id            string
 		byID, fields  bool
 	}{
-		{3, 1, false, true},
-		{3, 2, true, true},
-		{listedProjectionStreamsMax, 2, true, true},
-		{listedProjectionStreamsMax + 1, 2, false, false},
+		{3, 1, "id", true, true},
+		{3, 5, long, false, true},
+		{listedProjectionStreamsMax, 2, "id", true, true},
+		{listedProjectionStreamsMax + 1, 2, "id", false, false},
 	} {
-		streams, fields := listedStreamsOf(listing(tc.streams, tc.rows))
+		streams, fields := listedStreamsOf(listing(tc.streams, tc.rows, tc.id))
 		if (streams != nil) != tc.byID || (fields != nil) != tc.fields {
-			t.Fatalf("%d streams of %d rows: streams %t, stream fields %t; want %t, %t", tc.streams, tc.rows, streams != nil, fields != nil, tc.byID, tc.fields)
+			t.Fatalf("%d streams of %d rows, ids %q: streams %t, stream fields %t; want %t, %t", tc.streams, tc.rows, tc.id, streams != nil, fields != nil, tc.byID, tc.fields)
 		}
 		if tc.fields {
 			want := []vlValueHits{{Value: "app", Hits: int64(tc.streams * tc.rows)}, {Value: "pod", Hits: int64(tc.streams * tc.rows)}}

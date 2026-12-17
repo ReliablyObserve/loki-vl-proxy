@@ -311,9 +311,9 @@ func checkListedStreamFieldHits(t *testing.T, version string, vl listedKeepOracl
 		}
 		body = append(append(body, b...), '\n')
 	}
-	streams, summed := listedStreamsOf(body)
-	if len(streams) != len(listedStreamFieldRows) {
-		t.Fatalf("%s: %d streams listed, want %d", version, len(streams), len(listedStreamFieldRows))
+	_, summed := listedStreamsOf(body)
+	if len(vl.StreamListing) != len(listedStreamFieldRows) || summed == nil {
+		t.Fatalf("%s: %d streams listed, want %d, read %t", version, len(vl.StreamListing), len(listedStreamFieldRows), summed != nil)
 	}
 	hits := func(rows [][]string) []vlValueHits {
 		var out []vlValueHits

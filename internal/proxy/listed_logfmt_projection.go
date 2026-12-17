@@ -245,11 +245,6 @@ func listedHeadParams(query string, from, to time.Time) url.Values {
 // churning workload lists tens of thousands of streams (26k streams of 20 rows each on the A/B stack).
 const listedProjectionStreamsMax = 1<<16 - 1
 
-// listedProjectionRowsPerStream is the fewest rows per stream at which a projected read by _stream_id sends fewer
-// bytes than one keeping _stream: each row drops its _stream for a _stream_id (about 140 bytes less), and the listing
-// names each stream once (about 280 bytes).
-const listedProjectionRowsPerStream = 2
-
 // listedProjectionStreamsMaxBytes bounds the body of the stream listing: listedProjectionStreamsMax streams of 1 KiB.
 const listedProjectionStreamsMaxBytes = listedProjectionStreamsMax << 10
 
@@ -290,9 +285,9 @@ func (p *Proxy) listedProjectionInputs(ctx context.Context, query string, from, 
 // listedProjectionStreams lists the streams of the rows the selector and line filters of query select in [from, to]:
 // each _stream_id with its _stream and its rows, and from them the hits of each stream field. A stream's _stream_id
 // names one stream of one tenant (the tenant and a hash of its sorted labels), so a projected row that keeps only its
-// _stream_id has the _stream listed here. Nil streams keep each row's _stream: fewer than
-// listedProjectionRowsPerStream rows per stream, or no listing (nil stream fields too: more than
-// listedProjectionStreamsMax streams, a failed or unreadable read, an id listed with two streams).
+// _stream_id has the _stream listed here. Nil streams keep each row's _stream: where the rows' _stream is no longer
+// than their _stream_id, or without a listing (nil stream fields too: more than listedProjectionStreamsMax streams, a
+// failed or unreadable read, an id listed with two streams).
 func (p *Proxy) listedProjectionStreams(ctx context.Context, query string, from, to time.Time) (map[string]string, []vlValueHits) {
 	params := listedHeadParams(query, from, to)
 	params.Set("query", params.Get("query")+" "+logsql.PipeStats{
@@ -313,12 +308,12 @@ func (p *Proxy) listedProjectionStreams(ctx context.Context, query string, from,
 
 // listedStreamsOf reads the stream listing's rows: each _stream_id's _stream, and each stream field's hits, the rows
 // of the streams that carry it (as VictoriaLogs' stream_field_names counts them). Both are nil for an unreadable row,
-// one id with two streams or more than listedProjectionStreamsMax streams; the streams alone are nil below
-// listedProjectionRowsPerStream rows per stream.
+// one id with two streams or more than listedProjectionStreamsMax streams; the streams alone are nil when the rows
+// would send no fewer bytes by _stream_id (the listing is read for the stream fields either way).
 func listedStreamsOf(body []byte) (map[string]string, []vlValueHits) {
 	streams := make(map[string]string)
 	hits := make(map[string]int64)
-	var rows int64
+	var saved int64 // bytes the rows send less by _stream_id than by _stream
 	for len(body) > 0 {
 		var line []byte
 		line, body, _ = bytes.Cut(body, []byte{'\n'})
@@ -342,7 +337,7 @@ func listedStreamsOf(body []byte) (map[string]string, []vlValueHits) {
 			return nil, nil // one id with two streams
 		}
 		streams[id] = stream
-		rows += n
+		saved += n * int64(len(stream)-len(id))
 		for name := range parseStreamLabelsUncached(stream) {
 			hits[name] += n
 		}
@@ -354,7 +349,7 @@ func listedStreamsOf(body []byte) (map[string]string, []vlValueHits) {
 	for name, n := range hits {
 		streamFields = append(streamFields, vlValueHits{Value: name, Hits: n})
 	}
-	if rows < listedProjectionRowsPerStream*int64(len(streams)) {
+	if saved <= 0 {
 		return nil, streamFields
 	}
 	return streams, streamFields

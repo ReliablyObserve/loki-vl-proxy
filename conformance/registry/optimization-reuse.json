@@ -554,9 +554,9 @@
         "case": "semantics/unwrap-listed-plain-key-long-window"
       },
       {
-        "family": "window of fewer than two rows per stream",
+        "family": "streams whose _stream is no longer than their _stream_id",
         "status": "excluded",
-        "reason": "A row by _stream_id saves about 140 bytes and the listing costs about 280 bytes per stream, so below two rows per stream (listedProjectionRowsPerStream) the rows keep their _stream; the listing still gives the stream fields' hits.",
+        "reason": "The listing is read for the stream fields either way; a read by _stream_id is chosen only when the rows send fewer bytes by it (the listing's row counts times the _stream and _stream_id length difference), otherwise the rows keep their _stream.",
         "case": "semantics/unwrap-listed-plain-key-long-window"
       },
       {

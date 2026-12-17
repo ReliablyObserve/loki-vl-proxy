@@ -16,8 +16,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   differ. A read shorter than 20 minutes still reads the whole rows. The answers are unchanged.
 - The same range functions read each stream's labels once instead of on every row: VictoriaLogs sends each row's
   `_stream_id` and one listing of the window's streams with their rows, which also replaces the `stream_field_names`
-  listing. VictoriaLogs sends half the bytes at 6h and 24h, and a cold query_range answers 6-8% faster. A window of
-  fewer than two rows per stream, of more than 65,535 streams, or a failed listing reads as before. The projection
+  listing. VictoriaLogs sends half the bytes at 6h and 24h, and a cold query_range answers 6-8% faster. Streams
+  whose labels are shorter than their `_stream_id`, a window of more than 65,535 streams, or a failed listing read as
+  before. The projection
   also no longer sends a clause for VictoriaLogs' own missing-message value, which another clause already keeps.
 
 ### Fixed
