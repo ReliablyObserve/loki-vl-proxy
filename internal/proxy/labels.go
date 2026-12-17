@@ -500,43 +500,30 @@ func (lt *LabelTranslator) metadataFieldExposures(vlField string, mode MetadataF
 	return result
 }
 
-// isValidLabelName reports whether name can be returned unchanged from SanitizeLabelName.
-// Checks: ASCII only, [a-zA-Z_][a-zA-Z0-9_]*, no consecutive underscores, no trailing underscore.
+// isValidLabelName reports whether name is a label name Loki answers as stored, which SanitizeLabelName returns
+// unchanged: ASCII [a-zA-Z_][a-zA-Z0-9_]*, underscores in any number and place (`__other`, `a__b`, `a_`, `_`).
 // Precondition: name is not empty (SanitizeLabelName guards against empty input).
 func isValidLabelName(name string) bool {
 	c0 := name[0]
 	if c0 >= '0' && c0 <= '9' {
 		return false // would need "key_" prefix
 	}
-	prevUnderscore := false
 	for i := 0; i < len(name); i++ {
 		c := name[i]
 		if c >= utf8.RuneSelf {
 			return false // multi-byte: fall through to slow path
 		}
-		valid := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_'
-		if !valid {
+		if (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') && (c < '0' || c > '9') && c != '_' {
 			return false
 		}
-		if c == '_' {
-			if prevUnderscore {
-				return false // consecutive underscores would be collapsed
-			}
-			prevUnderscore = true
-		} else {
-			prevUnderscore = false
-		}
-	}
-	if prevUnderscore {
-		return false // trailing underscore would be trimmed
 	}
 	return true
 }
 
 // SanitizeLabelName converts a field name to a valid Prometheus/Loki label name.
-// Rules: replace [^a-zA-Z0-9_] with _, collapse consecutive underscores, trim
-// trailing underscores, prefix "key_" if the result starts with a digit.
-// Fast-path: if name is already valid, returns the input unchanged (zero allocation).
+// A name that is one already (isValidLabelName) is returned unchanged, with no allocation: Loki answers a stored
+// `__other`, `a__b` or `a_` under that name. Any other name: replace [^a-zA-Z0-9_] with _, collapse consecutive
+// underscores, trim trailing underscores, prefix "key_" if the result starts with a digit.
 // Slow-path: single-pass O(n) scan — avoids regex allocation and the O(n²) double-underscore
 // collapse loop of the previous implementation.
 func SanitizeLabelName(name string) string {

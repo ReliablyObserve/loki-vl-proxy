@@ -716,7 +716,12 @@ func testOrderedMixedReal48RecordedSource(t *testing.T, streams []oraclerun.Engi
 	}
 }
 
-// conformance: semantics/two-parsers-keep-one
+// TestOrderedMixedStatsActualSourceAliasesMatchCanonicalLoki stores a field whose name is the line key with a trailing
+// or double underscore (`k_`, `user__id`, `___`) beside a JSON line holding the key, in Loki and VictoriaLogs alike:
+// Loki keeps the stored name as its own label (semantics/stored-label-names-as-loki), so the key's label holds the
+// line's value, and the proxy answers the same.
+//
+// conformance: semantics/two-parsers-keep-one, semantics/stored-label-names-as-loki
 func TestOrderedMixedStatsActualSourceAliasesMatchCanonicalLoki(t *testing.T) {
 	if os.Getenv("LVP_RUN_ORACLES") != "1" {
 		t.Skip("requires existing VictoriaLogs storage/HTTP and recorded Loki oracles")
@@ -733,10 +738,10 @@ func TestOrderedMixedStatsActualSourceAliasesMatchCanonicalLoki(t *testing.T) {
 			entry := oraclerun.EngineEntry{TS: at.UnixNano(), Line: line}
 			row := oraclerun.ServeRow{TS: at.UnixNano(), Stream: [][2]string{{"app", app}}, Fields: [][2]string{{"_msg", line}}}
 			if stream {
-				labels[alias.canonical] = "stored"
+				labels[alias.physical] = "stored"
 				row.Stream = append(row.Stream, [2]string{alias.physical, "stored"})
 			} else {
-				entry.Metadata = map[string]string{alias.canonical: "stored"}
+				entry.Metadata = map[string]string{alias.physical: "stored"}
 				row.Fields = append(row.Fields, [2]string{alias.physical, "stored"})
 			}
 			engine.Streams = append(engine.Streams, oraclerun.EngineStream{Labels: labels, Entries: []oraclerun.EngineEntry{entry}})
@@ -783,9 +788,6 @@ func TestOrderedMixedStatsActualSourceAliasesMatchCanonicalLoki(t *testing.T) {
 						if served {
 							body, err = buildMixedJSONStatsMatrix(plan, series, at, at.Add(30*time.Second), 30*time.Second, 1<<20)
 						} else {
-							if keys[request.ID] != "key_empty" {
-								t.Fatalf("%s: ordinary alias case bypassed classified collector", request.ID)
-							}
 							series, err = p.collectOrderedJSONMetric(context.Background(), plan, at, at.Add(30*time.Second), 30*time.Second)
 							if err == nil {
 								body, err = buildOrderedJSONMetric(context.Background(), plan, series, at, at.Add(30*time.Second), 30*time.Second, true, 1<<20)
@@ -795,8 +797,8 @@ func TestOrderedMixedStatsActualSourceAliasesMatchCanonicalLoki(t *testing.T) {
 							t.Fatalf("%s: %v", request.ID, err)
 						}
 						want := answers[request.ID]
-						if !strings.Contains(string(want.Body), `"stored"`) || strings.Contains(string(want.Body), `"blue"`) {
-							t.Fatalf("%s: canonical Loki control did not retain source value: %s", request.ID, want.Body)
+						if strings.Contains(string(want.Body), `"stored"`) || !strings.Contains(string(want.Body), `"blue"`) {
+							t.Fatalf("%s: Loki control did not keep the stored name apart from the line key: %s", request.ID, want.Body)
 						}
 						if err := recordedParserDifference(recordedParserCase{Status: want.Status, Response: want.Body}, http.StatusOK, body); err != nil {
 							t.Fatalf("%s: %v", request.ID, err)

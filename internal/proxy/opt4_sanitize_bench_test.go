@@ -10,7 +10,13 @@ import (
 // a reference for parity testing. It must never be called in production.
 var sanitizeLabelNameRefRE = regexp.MustCompile(`[^a-zA-Z0-9_]`)
 
+// sanitizeLabelNameRefValid matches a name Loki answers as stored, which the reference keeps unchanged.
+var sanitizeLabelNameRefValid = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_]*$`)
+
 func sanitizeLabelNameRef(name string) string {
+	if sanitizeLabelNameRefValid.MatchString(name) {
+		return name
+	}
 	sanitized := sanitizeLabelNameRefRE.ReplaceAllString(name, "_")
 	for strings.Contains(sanitized, "__") {
 		sanitized = strings.ReplaceAll(sanitized, "__", "_")

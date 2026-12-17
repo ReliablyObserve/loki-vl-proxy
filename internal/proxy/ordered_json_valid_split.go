@@ -357,8 +357,8 @@ func (p *Proxy) orderedJSONRowProjection(lt *LabelTranslator, plan *orderedJSONM
 			continue
 		}
 		if strings.Contains(label, "__") || strings.HasSuffix(label, "_") {
-			// SanitizeLabelName never yields consecutive or trailing underscores,
-			// so only the field of the label's own name exposes it.
+			// SanitizeLabelName yields consecutive or trailing underscores only for a field of that
+			// very name (a valid name passes unchanged), so only the field of the label's own name exposes it.
 			continue
 		}
 		lead := label

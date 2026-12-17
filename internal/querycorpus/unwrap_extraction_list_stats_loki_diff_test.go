@@ -104,10 +104,15 @@ var extractionListStatsHostile = []string{
 	`k='v' amount=1 msg=x`,
 }
 
-// extractionListStatsStored are the hostile cases of a stored field: structured metadata of a listed name or key, and
-// of a name that starts with an underscore or with VictoriaLogs' own _time, which the pack of every field names.
+// extractionListStatsStored are the hostile cases of a stored field: structured metadata of a listed name or key, of
+// a name that starts with an underscore or with VictoriaLogs' own _time, which the pack of every field names, of a
+// name the proxy's own fields use (__lvp_), of a valid name with double, leading or trailing underscores (Loki keeps
+// every such name as stored), and of Loki's error labels and __name__.
 var extractionListStatsStored = []map[string]string{
 	{"amount": "99"}, {"msg": "zz"}, {"a": "7"}, {"_odd": "x"}, {"_timex": "q"},
+	{"__lvp_bad": "x"}, {"__lvp_p_amount": "5"}, {"__lvp_md": "m"}, {"__lvp_zzz": "t"}, {"__lvp_window_phase": "t"},
+	{"__other": "x"}, {"a__b": "y"}, {"a_": "t"}, {"a___b": "t"}, {"_": "t"}, {"__": "t"},
+	{"__error__": "t"}, {"__error_details__": "t"}, {"__name__": "t"},
 }
 
 // extractionListStatsQuery is the query of the stats read over the streams of sel.
@@ -142,21 +147,34 @@ func extractionListStatsRows(t *testing.T) []metricQuery {
 		n++
 	}
 	var out []metricQuery
-	add := func(q string, fix metricFixture) {
+	// addLimited adds the row of q over fix; with seriesLimit, Loki's max_query_series and the proxy's series limit
+	// are both seriesLimit, and with rowLimit each request is asked again of a proxy with that raw-row bound.
+	addLimited := func(q string, fix metricFixture, seriesLimit, rowLimit int) {
 		p, err := planOfText(q)
 		if err != nil {
 			t.Fatalf("%s: %v", q, err)
 		}
 		reqs := metricRequests(q, firstRangeOf(p.Root))
+		for i := range reqs {
+			reqs[i].seriesLimit = seriesLimit
+		}
+		if rowLimit > 0 {
+			for _, r := range reqs[:len(reqs):len(reqs)] {
+				r.kind += fmt.Sprintf(" rows=%d", rowLimit)
+				r.rowLimit = rowLimit
+				reqs = append(reqs, r)
+			}
+		}
 		for _, r := range reqs[:len(reqs):len(reqs)] {
 			r.kind += " lowering off"
 			r.loweringOff = true
 			reqs = append(reqs, r)
 		}
 		fix.Selected = len(fix.Entries)
-		out = append(out, metricQuery{q: q, id: queryID("logql", q), plan: p, fix: fix, reqs: reqs, httpReceipts: true})
+		out = append(out, metricQuery{q: q, id: queryID("logql", q), plan: p, fix: fix, reqs: reqs, httpReceipts: true, maxSeries: seriesLimit})
 	}
-	add(extractionListStatsQuery("max_over_time", `{app="ledger"}`), clean)
+	add := func(q string, fix metricFixture) { addLimited(q, fix, 0, 0) }
+	addLimited(extractionListStatsQuery("max_over_time", `{app="ledger"}`), clean, 0, extractionListStatsRowLimit)
 	add(extractionListStatsQuery("min_over_time", `{app="ledger"}`), clean)
 	add(extractionListStatsQuery("max_over_time", `{app="ledger", env="qa"}`), clean)
 	hostile := func(c int, line string, md map[string]string) {
@@ -181,13 +199,45 @@ func extractionListStatsRows(t *testing.T) []metricQuery {
 	for i, md := range extractionListStatsStored {
 		hostile(len(extractionListStatsHostile)+i, "msg=x amount=1", md)
 	}
+	// The series limit at its boundary: series as many as the limit, and one more, all at the same steps, read by the
+	// stats query and (a hostile line beside them) by the raw rows; and one more than the limit spread over the window
+	// so that no step holds more than the limit.
+	limited := func(name string, series int, line string, spread bool) {
+		fix := metricFixture{Streams: []map[string]string{{"app": "ledger", "case": name, "service_name": "ledger"}}}
+		for i := 0; i < series; i++ {
+			at := metricEnd.Add(-2*time.Minute + time.Duration(i)*time.Second)
+			if spread && i < series/2 {
+				at = at.Add(-40 * time.Minute)
+			}
+			l := fmt.Sprintf("msg=m%d amount=%d", i, 10+i)
+			if i == 0 && line != "" {
+				l = line
+			}
+			fix.Entries = append(fix.Entries, metricEntry{Stream: 0, TS: at.UnixNano(), Line: l, Metadata: map[string]string{"detected_level": "info"}})
+		}
+		addLimited(extractionListStatsQuery("max_over_time", fmt.Sprintf(`{case=%q}`, name)), fix, extractionListStatsSeriesLimit, 0)
+	}
+	lim := extractionListStatsSeriesLimit
+	limited("limit-at", lim, "", false)
+	limited("limit-over", lim+1, "", false)
+	limited("limit-at-raw", lim, `msg="m0"x amount=10`, false)
+	limited("limit-over-raw", lim+1, `msg="m0"x amount=10`, false)
+	limited("limit-over-spread", lim+1, "", true)
+	limited("limit-over-spread-raw", lim+1, `msg="m0"x amount=10`, true)
 	return out
 }
+
+// extractionListStatsSeriesLimit is the series limit of the boundary rows, Loki's and the proxy's alike;
+// extractionListStatsRowLimit the raw-row bound the first clean row is also asked under, below its rows.
+const (
+	extractionListStatsSeriesLimit = 4
+	extractionListStatsRowLimit    = 10
+)
 
 // TestUnwrapExtractionListStatsMatchesLoki replays the recorded answers through the handlers: every request, with
 // the lowering on and off, answers as Loki does, an error to the last byte of its body.
 //
-// conformance: semantics/unwrap-extraction-list-grouped-and-wide
+// conformance: semantics/unwrap-extraction-list-grouped-and-wide, semantics/stored-label-names-as-loki
 func TestUnwrapExtractionListStatsMatchesLoki(t *testing.T) {
 	if testing.Short() && os.Getenv("CI") == "" && os.Getenv("LVP_RUN_ORACLES") != "1" {
 		t.Skip("runs every shape on a fresh proxy per request; run without -short")

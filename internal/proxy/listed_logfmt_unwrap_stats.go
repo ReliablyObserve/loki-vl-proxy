@@ -351,6 +351,14 @@ func (p *Proxy) listedStatsLabels(lt *LabelTranslator, reader *orderedJSONRowRea
 	if err != nil {
 		return nil, false, false
 	}
+	// A stored error label is the pipeline's: Loki fails the query on __error__ and hides __error_details__ without
+	// it, which the raw read answers.
+	if _, stored := base[errorLabel]; stored {
+		return nil, false, false
+	}
+	if _, stored := base[errorDetailsLabel]; stored {
+		return nil, false, false
+	}
 	if base[detectedLevelLabel] == "" {
 		level, decided := reader.levels.storedRowLevel(row, reader.levels.streamLabels(stream, desc.streamLabels))
 		if !decided {

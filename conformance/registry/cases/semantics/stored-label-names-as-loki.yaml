@@ -1,0 +1,62 @@
+id: semantics/stored-label-names-as-loki
+title: 'A stored field whose name is a valid label name (`__other`, `a__b`, `a_`, `_`) keeps that name under -label-style=underscores, and a stored __error__ or __error_details__ answers as Loki'
+pending: true
+proves:
+  - loki_api_v1_query_range
+  - loki_api_v1_query
+consumer: explore
+why: |
+  Under -label-style=underscores (the Loki-compatible profile) the proxy named
+  every field through SanitizeLabelName, which also collapsed consecutive
+  underscores and trimmed trailing ones from names that are already valid
+  label names: structured metadata `__other`, `a__b`, `a___b`, `a_`, `_`, `__`
+  and `__name__` were answered as `_other`, `a_b`, `a_b`, `a`, `key_empty`,
+  `key_empty` and `_name`, where Loki's engine keeps each name as stored. A
+  stored `a_` beside the alias `a` of `| logfmt a="amount", msg | unwrap a`
+  even became the unwrapped label, so the proxy answered 400 where Loki
+  answers 200. A name the proxy's own fields use (`__lvp_bad`, `__lvp_md`,
+  `__lvp_window_phase`) was answered as `_lvp_...`.
+
+  A valid name ([a-zA-Z_][a-zA-Z0-9_]*) now passes unchanged; any other name
+  (dots, dashes, a leading digit, non-ASCII) is translated as before. For the
+  row evaluator of a range function over an unwrapped label
+  (templateUnwrapSample) a stored `__error__` fails the query with Loki's
+  pipeline error, whose series keeps the unwrapped label as Loki's does, and a
+  stored `__error_details__` without `__error__` is not in the series; the
+  stats read of a listed logfmt extremum sends both to that evaluator.
+  Answers cached before the fix are not served: the label, volume, detected
+  metadata, series, log line and query_range key versions moved.
+
+  Proven against Loki's engine and VictoriaLogs v1.56.0 and v1.49.0 through
+  the real handlers, lowering on and off, instant and the three range kinds:
+  TestUnwrapExtractionListStatsMatchesLoki (internal/querycorpus, the stored
+  fields table). Dotted names (`a.b`, `a..b`) are outside this case: the
+  profile writes them with underscores by design.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'max_over_time({app="payment-service"} | logfmt a="amount", msg | unwrap a [5m])'
+    start: 'now-1h'
+    end: 'now'
+    step: '60s'
+  headers:
+    X-Scope-OrgID: "0"
+compare:
+  mode: observed
+  fields: [status, error, series]
+  expect: |
+    Every stored label under its stored name, Loki's pipeline error for a
+    stored __error__, no __error_details__ without __error__.
+gap:
+  status: fixed
+  fixed_by: "#2305"
+  impact: edge
+  effort: S
+  area: 'internal/proxy/labels.go SanitizeLabelName, internal/proxy/template_pipeline.go templateUnwrapSample, internal/proxy/listed_logfmt_unwrap_stats.go, internal/proxy/cache_keys.go'
+  loki: 'a stored structured metadata name is a series label as stored; __error__ fails the metric query, __error_details__ only beside it'
+  proxy: 'same names, status, error bytes and series, lowering on and off'
+  planned_test: 'TestUnwrapExtractionListStatsMatchesLoki (internal/querycorpus); TestIsValidLabelName, TestSanitizeLabelName, TestOPT4_SanitizeLabelName_ParityWithReference (internal/proxy)'
+  visual: none
+  visual_reason: 'stored names of this kind are not in the stack data; proven by the recorded engine differential'
+  clusters: []

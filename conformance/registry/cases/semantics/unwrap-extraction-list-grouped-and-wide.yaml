@@ -74,11 +74,15 @@ why: |
   labels merge), and the windows merge the buckets in
   the raw read's evaluator, so the answer is byte for byte the raw read's
   (TestListedStatsAnswersAsTheRawRead) and keeps the `@unwrap-list-row-v1:`
-  fence. TestUnwrapExtractionListStatsMatchesLoki (internal/querycorpus, 89
-  queries over clean lines and a table of 81 hostile lines and 5 stored
-  fields, Loki's engine and VictoriaLogs v1.56.0 and v1.49.0) answers as Loki
-  on every request, 112 of them from the stats read and 244 from the raw
-  rows; TestListedStatsOneReadAndFallback holds the clean read to one call; TestListedStatsWitnessesAreLoadBearing drops each witness in turn,
+  fence. TestUnwrapExtractionListStatsMatchesLoki (internal/querycorpus, 109
+  queries over clean lines, a table of 81 hostile lines and 19 stored fields
+  (semantics/stored-label-names-as-loki), and the series limit at its
+  boundary (4 and 5 series at the same steps and spread over the window, read
+  by the stats query and by the raw rows, Loki's max_query_series and the
+  proxy's limit both 4; 400 with Loki's text above it) and a clean row also
+  asked under a raw-row bound of 10, Loki's engine and VictoriaLogs v1.56.0
+  and v1.49.0) answers as Loki on every request, 159 of them from the stats
+  read and 281 from the raw rows; TestListedStatsOneReadAndFallback holds the clean read to one call; TestListedStatsWitnessesAreLoadBearing drops each witness in turn,
   TestVLLogfmtModelMatchesVictoriaLogs and FuzzListedStatsWitnesses hold an
   unflagged line to the same read in both parsers.
 request:

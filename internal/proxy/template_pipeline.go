@@ -2325,9 +2325,13 @@ func templateUnwrapSample(run *templatePipelineRun, plan *templatePipelinePlan, 
 		return nil, 0, false, nil
 	}
 	value, convErr := convertUnwrap(raw.value, plan.unwrap.Converter)
-	if convErr == nil {
+	switch {
+	case e.hasError():
+		// An entry that already holds an error, a stored __error__ included, keeps the unwrapped label in the
+		// error's series (recorded from Loki's engine: TestUnwrapExtractionListStatsMatchesLoki).
+	case convErr == nil:
 		delete(e.labels, plan.unwrap.Label)
-	} else if !e.hasError() {
+	default:
 		// The error's series keeps the label whose value the conversion rejects (recorded from Loki's engine).
 		e.setError("SampleExtractionErr", convErr.Error())
 	}
@@ -2339,6 +2343,11 @@ func templateUnwrapSample(run *templatePipelineRun, plan *templatePipelinePlan, 
 	labels := e.flat()
 	if labels[errorLabel] != "" && labels["__preserve_error__"] != "true" {
 		return nil, 0, false, lokiPipelineError(labels)
+	}
+	if labels[errorLabel] == "" {
+		// Loki shows __error_details__ only beside __error__: a stored one is not in a series without an error
+		// (recorded from Loki's engine: TestUnwrapExtractionListStatsMatchesLoki).
+		delete(labels, errorDetailsLabel)
 	}
 	group := builder.groupLabels(labels)
 	if plan.listedParse != nil && builder.aggregated && plan.grouping != nil && !plan.grouping.Without {
@@ -2407,13 +2416,16 @@ func (p *Proxy) templateRawSeriesOf(ctx context.Context, plan *templatePipelineP
 // (plan.listedOutput) for an entry whose labels are base, without the entry's label maps: the label is the value of
 // the line's last pair whose key the list names (empty when there is none), an empty label makes no sample, and the
 // entry's series is base. It reads nothing (read false) where the general sample answers otherwise: base stores the
-// label (the list writes it with the _extracted suffix) or an error label, or the value does not convert (the error's
-// series). TestListedOutputSampleMatchesTheGeneralSample holds it to templateUnwrapSample.
+// label (the list writes it with the _extracted suffix), an error label or its details, or the value does not convert
+// (the error's series). TestListedOutputSampleMatchesTheGeneralSample holds it to templateUnwrapSample.
 func listedOutputSample(plan *templatePipelinePlan, line string, base map[string]string) (value float64, keep, read bool) {
 	if _, stored := base[plan.listedOutput]; stored {
 		return 0, false, false
 	}
 	if _, stored := base[errorLabel]; stored {
+		return 0, false, false
+	}
+	if _, stored := base[errorDetailsLabel]; stored {
 		return 0, false, false
 	}
 	// The one listed label is written by a pair of its own name, or of its source key unless the parser hints leave
