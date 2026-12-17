@@ -296,7 +296,7 @@ func parserErrorFixture() metricFixture {
 // TestParserErrorsUnderWrappersMatchLoki replays the recorded answers through the handlers and holds every run to
 // Loki's status and error text, or to its listed difference.
 //
-// conformance: semantics/json-parser-error-under-wrappers, semantics/pipeline-error-text-parity, semantics/logfmt-strict-parser-error-not-raised, semantics/unwrap-conversion-error-set-operand, semantics/json-parser-error-hazard-lines-not-marked
+// conformance: semantics/json-parser-error-under-wrappers, semantics/pipeline-error-text-parity, semantics/logfmt-strict-parser-error-not-raised, semantics/unwrap-conversion-error-set-operand, semantics/json-parser-error-hazard-lines-not-marked, semantics/unwrap-bare-root-sum-series
 func TestParserErrorsUnderWrappersMatchLoki(t *testing.T) {
 	if testing.Short() && os.Getenv("CI") == "" && os.Getenv("LVP_RUN_ORACLES") != "1" {
 		t.Skip("runs every shape on a fresh proxy per request; run without -short")

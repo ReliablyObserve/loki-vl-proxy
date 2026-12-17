@@ -358,6 +358,9 @@ type metricHandlerRun struct {
 	header http.Header
 	// sent are the request keys the handler sent; missing those the recorded answers lack.
 	sent, missing []string
+	// conversionFirst: a 400 the bare root bucket merge decided from the first window's conversion lookup, before any
+	// read of its own (the route's conversion_first stage with outcome error), read from the proxy's metrics.
+	conversionFirst bool
 }
 
 // runMetricHandler serves a request from a fresh proxy of the profile (every cache cold) in front of front.
@@ -468,10 +471,16 @@ func runMetricHandlerAtClock(t *testing.T, prof diffProfile, mr metricRequest, f
 	front.sent, front.missing = nil, nil
 	front.mu.Unlock()
 	mux.ServeHTTP(rec, req)
+	conversionFirst := false
+	if rec.Code == http.StatusBadRequest {
+		m := httptest.NewRecorder()
+		mux.ServeHTTP(m, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+		conversionFirst = strings.Contains(m.Body.String(), `loki_vl_proxy_internal_operation_total{operation="bare_root_conversion_first",outcome="error"} 1`)
+	}
 	closeRun()
 	front.mu.Lock()
 	defer front.mu.Unlock()
-	return metricHandlerRun{status: rec.Code, body: rec.Body.String(), header: rec.Header(), sent: uniqueSorted(front.sent), missing: uniqueSorted(front.missing)}
+	return metricHandlerRun{status: rec.Code, body: rec.Body.String(), header: rec.Header(), sent: uniqueSorted(front.sent), missing: uniqueSorted(front.missing), conversionFirst: conversionFirst}
 }
 
 // warmStreamLabelNames sends req once, which starts the proxy's background listing of the tenant's stream label names,

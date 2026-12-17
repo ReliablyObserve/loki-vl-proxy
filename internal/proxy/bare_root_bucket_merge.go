@@ -21,7 +21,7 @@ import (
 )
 
 // The bucket merge of a range function at the root of a query over an unwrapped label after a json or logfmt
-// parser (first, last, avg, stddev and stdvar over time: lower.RootDynamicUnwrapIdentity).
+// parser (sum, first, last, avg, stddev, stdvar, max and min over time: lower.RootDynamicUnwrapIdentity).
 //
 // Loki's series of such a query are the stream, its level fields and every key the parser extracts, less the
 // unwrapped one, so a line with a key of its own (a request id) is a series of its own. VictoriaLogs' stats group by
@@ -51,6 +51,8 @@ func rootIdentityFrom(ctx context.Context) bool {
 // other.
 func bareRootMergeFunc(funcName string) string {
 	switch funcName {
+	case "sum_over_time":
+		return "sum"
 	case "first_over_time":
 		return "first"
 	case "last_over_time":
@@ -170,7 +172,8 @@ func (p *Proxy) serveProbedRootWindow(w http.ResponseWriter, r *http.Request, ct
 	// existing read-ahead. Its result still takes precedence over every probe.
 	overlap := !instant && rootChunksFirst(rootFirstTailRows, int64(p.limits().BufferedBackendBodyBytes))
 	var ahead *rootStatsAhead
-	var over <-chan bool
+	gate := rootCountingGateOf(ctx, c.base)
+	var over <-chan rootCountResult
 	fieldCtx := ctx
 	if overlap {
 		ahead = p.startRootStatsAhead(ctx, c, buckets, instant)
@@ -179,9 +182,11 @@ func (p *Proxy) serveProbedRootWindow(w http.ResponseWriter, r *http.Request, ct
 		var stopFields context.CancelFunc
 		fieldCtx, stopFields = context.WithCancel(ctx)
 		defer stopFields()
-		over = p.rootLimitAhead(ctx, c, stopFields, ahead.cancel)
-	} else if p.rootOverSeriesLimit(ctx, c.base, fetchStart, endT) {
+		over = p.rootLimitAhead(ctx, c, gate, stopFields, ahead.cancel)
+	} else if limit, rejected := p.rootCountBesideLookup(ctx, c.base, gate, fetchStart, endT); limit {
 		return p.rootVerdict(rootSeriesLimit), nil
+	} else if p.rootConversionFirst(ctx, gate, rejected) {
+		return true, nil
 	}
 	// A window whose probes let the stats read through before reads its stats beside them (rootStatsAhead). A request
 	// the time chunks cannot answer (an instant query, a Logs Drilldown request that keeps its first series) starts a
@@ -198,9 +203,16 @@ func (p *Proxy) serveProbedRootWindow(w http.ResponseWriter, r *http.Request, ct
 	stage := time.Now()
 	verdict, rows := p.rootFieldsProbe(fieldCtx, c.base, fetchStart, endT, c.spec.unwrapField, buckets+1, c.statsAggFunc)
 	p.rootStage("fields_probe", rootStageOutcome(verdict), stage)
-	if over != nil && <-over {
-		ahead.refused(p, ctx, c, rootSeriesLimit)
-		return p.rootVerdict(rootSeriesLimit), nil
+	if over != nil {
+		result := <-over
+		if result.over {
+			ahead.refused(p, ctx, c, rootSeriesLimit)
+			return p.rootVerdict(rootSeriesLimit), nil
+		}
+		if p.rootConversionFirst(ctx, gate, result.rejected) {
+			p.noteRootProceed(ctx, c, false)
+			return true, nil
+		}
 	}
 	ahead.refused(p, ctx, c, verdict)
 	c.rows = rows
@@ -250,6 +262,12 @@ func (p *Proxy) serveProbedRootWindow(w http.ResponseWriter, r *http.Request, ct
 		p.recordLoweringShadow(shadowSpeculativeCancelled, rootRawRead)
 		raw = nil
 	}
+	if ahead == nil {
+		// The detected_level presence probe runs once for the whole window, now that the probes let the stats read
+		// through, and every read and time part takes its mask (root_level_mask.go). A stats read already running
+		// ahead probed its own window. The read's end is a nanosecond past the window's (setSlidingStatsRangeParams).
+		ctx = p.withRootLevelMask(ctx, c.base, fetchStart, endT.Add(time.Nanosecond))
+	}
 	p.noteRootProceed(ctx, c, true)
 	answer := ahead.take(func() rootStatsAnswer { return p.rootStatsRead(ctx, c, buckets, instant) })
 	read, done, served := p.rootFinishRead(w, ctx, c, buckets, answer)
@@ -259,17 +277,19 @@ func (p *Proxy) serveProbedRootWindow(w http.ResponseWriter, r *http.Request, ct
 	return p.rootWriteAnswer(w, ctx, c, read, instant, false), raw
 }
 
+type rootCountResult struct{ over, rejected bool }
+
 // rootLimitAhead stops both speculative reads as soon as the count sends the
 // request back to the raw evaluator. Its request context must remain usable.
-func (p *Proxy) rootLimitAhead(ctx context.Context, c rootChunkRead, stopFields, stopStats context.CancelFunc) <-chan bool {
-	done := make(chan bool, 1)
+func (p *Proxy) rootLimitAhead(ctx context.Context, c rootChunkRead, gate rootCountingGate, stopFields, stopStats context.CancelFunc) <-chan rootCountResult {
+	done := make(chan rootCountResult, 1)
 	go func() {
-		over := p.rootOverSeriesLimit(ctx, c.base, c.startT.Add(-c.window), c.endT)
+		over, rejected := p.rootCountBesideLookup(ctx, c.base, gate, c.startT.Add(-c.window), c.endT)
 		if over {
 			stopFields()
 			stopStats()
 		}
-		done <- over
+		done <- rootCountResult{over, rejected}
 	}()
 	return done
 }
@@ -359,7 +379,7 @@ type rootStatsAnswer struct {
 // one read otherwise. It writes and counts nothing (rootFinishRead does), so it may run ahead of the probes.
 func (p *Proxy) rootStatsRead(ctx context.Context, c rootChunkRead, buckets int64, instant bool) rootStatsAnswer {
 	stage := time.Now()
-	if parts := p.rootReadPartsFor(); rootSplitsRead(buckets, c.rows) && !instant && parts >= 2 {
+	if parts := rootPartsFor(buckets, c.rows, p.rootReadPartsFor()); !instant && parts >= 2 {
 		// A long window is read in time parts side by side (rootPartsRead).
 		read, verdict, limitErr := p.rootPartsRead(ctx, c, parts)
 		p.rootStage("stats_read", map[bool]string{true: "parts", false: "failed"}[verdict == ""], stage)
@@ -1139,24 +1159,176 @@ func rootCostRows(rows int64) int64 {
 // Loki's series decides the error. It runs only for a bound under rootFirstCountRows (the count reads twice as many
 // rows) and not for a Logs Drilldown request, which keeps its first series with a warning on the raw route. A count
 // that cannot be read decides nothing.
-func (p *Proxy) rootOverSeriesLimit(ctx context.Context, base string, from, to time.Time) bool {
+//
+// For a request whose unwrap conversion check counts the label's rejected values (gate.ok), the count reads the rows
+// through the counting gate: the first rows that hold the label, the series and rows counted among those with a value,
+// and rejected reports a row among them whose value the gate rejects. Without it a window whose values are all rejected
+// passed every row to the count's filter, which read the whole window before the merge read it again in its probes and
+// stats parts, and only then decided the error.
+func (p *Proxy) rootOverSeriesLimit(ctx context.Context, base string, gate rootCountingGate, from, to time.Time) (over, rejected bool) {
+	if !p.rootSeriesCountRuns(ctx) {
+		return false, false
+	}
 	bounds := p.requestBounds(ctx)
 	limit := bounds.Value(limitspec.QuerySeries)
-	if limit <= 0 || limit >= rootFirstCountRows || requestKeepsPartialSeries(ctx) {
-		return false
-	}
 	started := time.Now()
-	series, _, ok := p.rootSeriesCountIn(ctx, base, logsql.PipeLimit{N: int(2*limit + 2)}.String(), from, to)
+	head := logsql.PipeLimit{N: int(2*limit + 2)}.String()
+	var (
+		series int64
+		ok     bool
+	)
+	if gate.ok {
+		series, rejected, ok = p.rootSeriesCountRejected(ctx, gate, head, from, to)
+	} else {
+		series, _, ok = p.rootSeriesCountIn(ctx, base, head, from, to)
+	}
 	if !ok {
 		p.rootStage("series_limit", "failed", started)
-		return false
+		return false, false
 	}
 	if bounds.Check(limitspec.QuerySeries, series) != nil {
 		p.rootStage("series_limit", "over", started)
-		return true
+		return true, rejected
 	}
 	p.rootStage("series_limit", "proceed", started)
-	return false
+	return false, rejected
+}
+
+// rootSeriesCountRuns reports whether rootOverSeriesLimit counts the window's series: a series limit under
+// rootFirstCountRows, and not a Logs Drilldown request that keeps its first series.
+func (p *Proxy) rootSeriesCountRuns(ctx context.Context) bool {
+	limit := p.requestBounds(ctx).Value(limitspec.QuerySeries)
+	return limit > 0 && limit < rootFirstCountRows && !requestKeepsPartialSeries(ctx)
+}
+
+// rootCountBesideLookup is rootOverSeriesLimit with the unwrap conversion check's lookup of the first evaluation window
+// beside it (gate.ok): both start together, and a lookup that finds a row Loki fails on stops the count and reports
+// rejected, so Loki's error is decided after the lookup alone (rootConversionFirst). A clean lookup waits for the
+// count; the count's answer then decides as rootOverSeriesLimit's. The lookup is the one a heavy read starts
+// (unwrapCheck.startFirstWindow), once per request: the check's confirm reuses it. Without a count there is no lookup.
+func (p *Proxy) rootCountBesideLookup(ctx context.Context, base string, gate rootCountingGate, from, to time.Time) (over, rejected bool) {
+	if !gate.ok || !p.rootSeriesCountRuns(ctx) {
+		return p.rootOverSeriesLimit(ctx, base, gate, from, to)
+	}
+	first := gate.check.startFirstWindow(unwrapHit{rootCount: true, base: gate.base, field: gate.field, conv: gate.conv}, false)
+	countCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	type counted struct {
+		over, rejected bool
+		panicked       any
+	}
+	done := make(chan counted, 1)
+	go func() {
+		var c counted
+		defer func() {
+			// A panic of the count is the request's, as without the lookup beside it: raised again below.
+			c.panicked = recover()
+			done <- c
+		}()
+		c.over, c.rejected = p.rootOverSeriesLimit(countCtx, base, gate, from, to)
+	}()
+	var c counted
+	select {
+	case c = <-done:
+	case <-first.done:
+		if first.err != nil {
+			cancel()
+			if c = <-done; c.panicked == nil { // the count ends with its context; its answer is not needed
+				return false, true
+			}
+		} else {
+			c = <-done
+		}
+	}
+	if c.panicked != nil {
+		panic(c.panicked)
+	}
+	return c.over, c.rejected
+}
+
+// rootSeriesCountRejected is rootSeriesCountIn through the counting gate (rootSeriesCountRejectedPipe): the series
+// among the rows with a value, and whether a row the pipe keeps holds a value the conversion rejects.
+func (p *Proxy) rootSeriesCountRejected(ctx context.Context, gate rootCountingGate, pipe string, from, to time.Time) (series int64, rejected, ok bool) {
+	row, ok := p.rateCounterStatsRow(ctx, gate.base+unwrapCountedGate(gate.base, gate.field, gate.conv)+" "+pipe+" "+rootSeriesCountRejectedPipe.String(), from, to)
+	if !ok {
+		return 0, false, false
+	}
+	series, err := strconv.ParseInt(row["u"], 10, 64)
+	if err != nil {
+		return 0, false, false
+	}
+	bad, _ := strconv.ParseInt(row["b"], 10, 64)
+	return series, bad > 0, true
+}
+
+// rootSeriesCountRejectedPipe is rootSeriesCount over the rows of the counting gate: the series and rows of the rows with
+// a value (flag 0), and the rows whose value the conversion rejects (flag 1) as b.
+var rootSeriesCountRejectedPipe = logsql.PipeStats{Funcs: []logsql.StatsFuncAlias{
+	{Func: logsql.CountUniqHash{Field: dynamicSeriesHashLabel}, Alias: "u", If: rootValueFlag("0")},
+	{Func: logsql.Count{}, Alias: "n", If: rootValueFlag("0")},
+	{Func: logsql.Count{}, Alias: "b", If: rootValueFlag("1")},
+}}
+
+// rootValueFlag matches the rows of the counting gate's flag.
+func rootValueFlag(flag string) logsql.FilterExpr {
+	return logsql.FieldFilter{Field: unwrapBadField, Op: logsql.FieldOpExact, Value: flag}
+}
+
+// rootCountingGate is the request's unwrap conversion check over the merge's base: the base before the unwrap gate,
+// and the gate's label (its VictoriaLogs name) and conversion; ok is false when the request's check does not count the
+// label's rejected values (no check, an __error__ filter after the unwrap, ...).
+type rootCountingGate struct {
+	check             *unwrapCheck
+	base, field, conv string
+	ok                bool
+}
+
+// rootCountingGateOf reads the counting gate of base for the request's check.
+func rootCountingGateOf(ctx context.Context, base string) rootCountingGate {
+	check := unwrapCheckFrom(ctx)
+	// The speculative lookup is shared by the request. With multiple probes
+	// its first operand cannot supply the selectors of the other operands.
+	// Keep the regular series count and confirm each stats hit on its own base.
+	if check == nil || check.writer == nil || len(check.probes) != 1 {
+		return rootCountingGate{}
+	}
+	_, hitBase, field, conv, ok := unwrapCountingQuery(base+" "+rootSeriesCount.String(), check.accepts)
+	return rootCountingGate{check: check, base: hitBase, field: field, conv: conv, ok: ok}
+}
+
+// rootConversionFirst decides the request's unwrap conversion check before the merge's probes and stats read, from the
+// lookup of the first evaluation window that rootOverSeriesLimit started beside the series-limit count
+// (unwrapCheck.startFirstWindow, the lookup a heavy read starts). A row there that fails Loki's conversion fails Loki's
+// first step, and Loki's error is written at once (true), with the series of that row, as the check writes it after
+// the read. wait, set when the count met a rejected value, waits for the lookup; otherwise only a lookup that has
+// already ended decides, and one still running is waited for by the check's confirm after the merge. Without such a
+// row the merge goes on as before, and the check decides on its reads' hits.
+func (p *Proxy) rootConversionFirst(ctx context.Context, gate rootCountingGate, wait bool) bool {
+	if !gate.ok {
+		return false
+	}
+	gate.check.mu.Lock()
+	first := gate.check.first
+	gate.check.mu.Unlock()
+	if first == nil {
+		return false // no count ran (rootOverSeriesLimit), so no lookup either
+	}
+	started := time.Now()
+	if wait {
+		<-first.done
+	} else {
+		select {
+		case <-first.done:
+		default:
+			return false
+		}
+	}
+	if first.err == nil {
+		p.rootStage("conversion_first", "none", started)
+		return false
+	}
+	p.rootStage("conversion_first", "error", started)
+	return unwrapAnswerFailed(ctx, nil)
 }
 
 // rootRawRowCells is how many points of a stats answer (series x buckets x partial values) cost what one raw row
@@ -1216,20 +1388,27 @@ func (p *Proxy) lowerRootIdentity(canon string, prof lower.Profile) (text string
 
 // plainParserExposure is whether the profile's reading of the pipeline (nil when the profile reads none) adds nothing
 // to the canonical value of a full json or logfmt parser: no extraction list, regexp, label_format, label filter
-// (but the error filter), keep or placeholder line, which each hide, rename or add a label by the line.
+// before the parser (the error filter and a filter after it are the query's own), keep or placeholder line, which each
+// hide, rename or add a label by the line.
 func plainParserExposure(e *lineFieldExposure) bool {
 	if e == nil {
 		return true
 	}
 	return (e.jsonAll || e.logfmtAll) && !e.unpack && !e.placeholderLine && len(e.extractions) == 0 &&
-		len(e.regexps) == 0 && len(e.labelFormats) == 0 && e.kept == nil && onlyErrorFilters(e.filters)
+		len(e.regexps) == 0 && len(e.labelFormats) == 0 && e.kept == nil && filtersAfterParser(e.filters)
 }
 
-// onlyErrorFilters is whether every label filter of the pipeline is on __error__ (the error filter of an unwrap, which
-// the lowering writes into the query itself): any other filter is a label of the line the raw evaluator replays.
-func onlyErrorFilters(filters []lineFieldFilter) bool {
+// filtersAfterParser is whether every label filter of the pipeline is the error filter of an unwrap or stands after a
+// full json or logfmt parser. The lowering writes such a filter into the stats read after the unpack, on the label the
+// parser gave the row, so the canonical value of the series is that of the rows the filter keeps. A filter before the
+// parser, or behind one that does not expose its key, is evaluated on a label the entry may not have (dropsRow): the
+// raw evaluator replays that row by row. A level filter held behind a removal is the plan's own (lineFieldFilter.heldLevel).
+func filtersAfterParser(filters []lineFieldFilter) bool {
 	for _, f := range filters {
-		if f.name != "__error__" {
+		if f.name == "__error__" {
+			continue
+		}
+		if f.heldLevel || !f.before.jsonAll && !f.before.logfmtAll {
 			return false
 		}
 	}

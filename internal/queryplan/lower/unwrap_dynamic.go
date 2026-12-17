@@ -118,15 +118,23 @@ func dynamicIdentity(va *queryplan.VectorAgg, ra *queryplan.RangeAgg) (parser *q
 
 // dynamicRangeIdentity is the parser of a range function whose series are a dynamic identity (the stream and every key
 // a json or logfmt parser extracts, or an extraction list's plain keys, less the unwrapped label): the part of
-// dynamicIdentity that reads the range aggregation alone.
+// dynamicIdentity that reads the range aggregation alone. The sum over time is not one: under a vector aggregation the
+// sums of the series add up whatever their identity, so its stats group by the aggregation's labels.
 func dynamicRangeIdentity(ra *queryplan.RangeAgg) (parser *queryplan.Parse, ok bool) {
-	if ra.By != nil || ra.In == nil {
-		return nil, false
-	}
 	switch ra.Op {
 	case logql.RangeAvgOverTime, logql.RangeMaxOverTime, logql.RangeMinOverTime, logql.RangeStddevOverTime,
 		logql.RangeStdvarOverTime, logql.RangeFirstOverTime, logql.RangeLastOverTime:
 	default:
+		return nil, false
+	}
+	return parsedRangeIdentity(ra)
+}
+
+// parsedRangeIdentity is dynamicRangeIdentity without the function: the parser of a range aggregation with no grouping
+// whose stages are line and label filters, one json or logfmt parser of every key or of an extraction list of plain
+// keys, and the unwrap.
+func parsedRangeIdentity(ra *queryplan.RangeAgg) (parser *queryplan.Parse, ok bool) {
+	if ra.By != nil || ra.In == nil {
 		return nil, false
 	}
 	var unwrap *queryplan.Unwrap
@@ -170,9 +178,9 @@ func dynamicRangeIdentity(ra *queryplan.RangeAgg) (parser *queryplan.Parse, ok b
 
 // RootDynamicUnwrapIdentity reports a range function at the root of the plan (no vector aggregation, no range
 // grouping) whose series are the dynamic identity of a parser of every key (dynamicRangeIdentity) and whose function
-// keeps a partial aggregate per bucket the proxy merges into Loki's windows: avg, stddev, stdvar, first, last, max and
-// min over time. An extraction list's identity and the additive function (sum over time) are not named: they keep the
-// series the proxy reads for them today. The lowering writes the identity as Profile RootIdentity asks.
+// keeps a partial aggregate per bucket the proxy merges into Loki's windows: sum, avg, stddev, stdvar, first, last, max
+// and min over time. An extraction list's identity is not named: it keeps the series the proxy reads for it today. The
+// lowering writes the identity as Profile RootIdentity asks.
 func RootDynamicUnwrapIdentity(p *queryplan.Plan) bool {
 	ra, ok := p.Root.(*queryplan.RangeAgg)
 	if !ok {
@@ -182,15 +190,79 @@ func RootDynamicUnwrapIdentity(p *queryplan.Plan) bool {
 	return ok
 }
 
+// PlainSumExtraction reports a JSON or logfmt list of plain keys that includes the unwrapped label.
+// Only these lists can be replayed as top-level fields on the conversion check's rejected line.
+func PlainSumExtraction(st *queryplan.Parse, label string) bool {
+	if st == nil || len(st.Fields) == 0 || st.Strict || st.KeepEmpty ||
+		st.Type != logql.ParserJSON && st.Type != logql.ParserLogfmt || !plainExtraction(st) {
+		return false
+	}
+	for _, f := range st.Fields {
+		if f.Name == label {
+			return true
+		}
+	}
+	return false
+}
+
+// listedSumConversion reports a direct list and unwrap for which a cached 200 may now be a conversion error.
+func listedSumConversion(ra *queryplan.RangeAgg) bool {
+	if ra.In == nil || ra.By != nil || len(ra.In.Stages) != 2 {
+		return false
+	}
+	parser, _ := ra.In.Stages[0].(*queryplan.Parse)
+	uw, ok := ra.In.Stages[1].(*queryplan.Unwrap)
+	return ok && PlainSumExtraction(parser, uw.Label)
+}
+
+// WritesRootSumIdentity reports a sum whose cached answers predate the series identity fix for a full parser
+// (issue 2072) or conversion error confirmation for a plain extraction list. A binary operation, a ranking or
+// label_replace can expose the same result. Vector aggregations keep their grouped stats.
+func WritesRootSumIdentity(p *queryplan.Plan) bool {
+	var walk func(n queryplan.Node) bool
+	walk = func(n queryplan.Node) bool {
+		switch n := n.(type) {
+		case *queryplan.RangeAgg:
+			_, ok := rootIdentityParser(n)
+			return n.Op == logql.RangeSumOverTime && (ok || listedSumConversion(n))
+		case *queryplan.BinOp:
+			return walk(n.L) || walk(n.R)
+		case *queryplan.Rank:
+			return walk(n.In)
+		case *queryplan.LabelReplace:
+			return walk(n.In)
+		}
+		return false
+	}
+	return walk(p.Root)
+}
+
+// RootSumOperand reports the operand of a ranking (topk, bottomk, sort, sort_desc) or a label_replace that is a sum
+// over time whose series are the root dynamic identity, under label_replace calls: the handlers evaluate it as a query
+// of its own, so it names Loki's series, and the ranking keeps Loki's.
+func RootSumOperand(n queryplan.Node) bool {
+	for {
+		switch v := n.(type) {
+		case *queryplan.LabelReplace:
+			n = v.In
+		case *queryplan.RangeAgg:
+			_, ok := rootIdentityParser(v)
+			return ok && v.Op == logql.RangeSumOverTime
+		default:
+			return false
+		}
+	}
+}
+
 // rootIdentityParser is the parser of a range aggregation whose series are a root dynamic identity.
 func rootIdentityParser(ra *queryplan.RangeAgg) (*queryplan.Parse, bool) {
 	switch ra.Op {
-	case logql.RangeAvgOverTime, logql.RangeStddevOverTime, logql.RangeStdvarOverTime, logql.RangeFirstOverTime, logql.RangeLastOverTime,
-		logql.RangeMaxOverTime, logql.RangeMinOverTime:
+	case logql.RangeSumOverTime, logql.RangeAvgOverTime, logql.RangeStddevOverTime, logql.RangeStdvarOverTime,
+		logql.RangeFirstOverTime, logql.RangeLastOverTime, logql.RangeMaxOverTime, logql.RangeMinOverTime:
 	default:
 		return nil, false
 	}
-	parser, ok := dynamicRangeIdentity(ra)
+	parser, ok := parsedRangeIdentity(ra)
 	if !ok || parser.Fields != nil {
 		return nil, false
 	}

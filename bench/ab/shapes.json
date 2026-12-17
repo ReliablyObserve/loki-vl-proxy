@@ -46,6 +46,81 @@
   ]
  },
  "sets": {
+  "unwrap-root-sum-series": {
+   "description": "Bare sum_over_time parsed-series identity (#2085). RS1 keeps the exact reported full-parser query, including Loki series-limit errors on high-cardinality generated windows. RS2-RS7 bound the parsed dimensions with extraction lists and are positive controls for root answers, post-parser filters, scalar operands, ranking and relabeling; these controls use the raw route where extraction lists require it and do not claim bucket-merge performance. Run with control. Dedicated full-parser small-fixture matrix/fleet cases retain strict positive bucket-merge coverage.",
+   "ranges": [
+    "1h",
+    "6h",
+    "12h",
+    "18h",
+    "24h",
+    "48h"
+   ],
+   "shapes": [
+    {
+     "name": "RS1 original full-parser reproducer",
+     "bounded_compare": {
+      "top_n": 100,
+      "order": "value-desc-labels-asc"
+     },
+     "query": "sum_over_time({app=\"api-gateway\",env=\"production\"} | json | unwrap duration_ms [5m])",
+     "covers": [
+      "semantics/unwrap-bare-root-sum-series",
+      "loki_api_v1_query_range"
+     ]
+    },
+    {
+     "name": "RS2 json extraction-list positive control",
+     "query": "sum_over_time({app=\"api-gateway\",env=\"production\"} | json method=\"method\",status=\"status\",duration_ms=\"duration_ms\" | unwrap duration_ms [5m])",
+     "covers": [
+      "semantics/unwrap-bare-root-sum-series",
+      "loki_api_v1_query_range"
+     ]
+    },
+    {
+     "name": "RS3 logfmt extraction-list positive control",
+     "query": "sum_over_time({app=\"payment-service\"} | logfmt currency,provider,amount | unwrap amount [5m])",
+     "covers": [
+      "semantics/unwrap-bare-root-sum-series",
+      "loki_api_v1_query_range"
+     ]
+    },
+    {
+     "name": "RS4 json parsed-filter positive control",
+     "query": "sum_over_time({app=\"api-gateway\",env=\"production\"} | json method=\"method\",status=\"status\",duration_ms=\"duration_ms\" | status=\"500\" | unwrap duration_ms [5m])",
+     "covers": [
+      "semantics/unwrap-bare-root-sum-series",
+      "loki_api_v1_query_range"
+     ]
+    },
+    {
+     "name": "RS5 json scalar operand positive control",
+     "query": "sum_over_time({app=\"api-gateway\",env=\"production\"} | json method=\"method\",status=\"status\",duration_ms=\"duration_ms\" | unwrap duration_ms [5m]) * 2",
+     "covers": [
+      "semantics/unwrap-bare-root-sum-series",
+      "loki_api_v1_query_range"
+     ]
+    },
+    {
+     "name": "RS6 json topk instant control",
+     "query": "topk(2, sum_over_time({app=\"api-gateway\",env=\"production\"} | json method=\"method\",status=\"status\",duration_ms=\"duration_ms\" | unwrap duration_ms [5m]))",
+     "covers": [
+      "semantics/unwrap-bare-root-sum-series",
+      "loki_api_v1_query"
+     ],
+     "instant": true
+    },
+    {
+     "name": "RS7 json label_replace instant control",
+     "query": "label_replace(sum_over_time({app=\"api-gateway\",env=\"production\"} | json method=\"method\",status=\"status\",duration_ms=\"duration_ms\" | unwrap duration_ms [5m]), \"method_copy\", \"$1\", \"method\", \"(.*)\")",
+     "covers": [
+      "semantics/unwrap-bare-root-sum-series",
+      "loki_api_v1_query"
+     ],
+     "instant": true
+    }
+   ]
+  },
   "unwrap-alike-keys": {
    "description": "Bare root averages over either key order and minima over nested and dotted JSON keys. The A/B stack seeds jobs ka, kf and kn for this set.",
    "ranges": [

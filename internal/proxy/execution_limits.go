@@ -111,6 +111,7 @@ type executionLimits struct {
 	BinaryDepth                    int
 	BinaryOperandSamples           int
 	BinaryOutputSamples            int
+	outputSamplesConfigured        bool
 	MetricEvalPoints               int
 	JSONErrorCheckMaxProbes        int
 	JSONErrorCheckMaxProbeDepth    int
@@ -258,6 +259,7 @@ func resolveExecutionLimits(cfg ExecutionLimitsConfig) executionLimits {
 	set(&limits.BinaryDepth, cfg.BinaryMetricMaxDepth)
 	set(&limits.BinaryOperandSamples, cfg.BinaryMetricMaxOperandSamples)
 	set(&limits.BinaryOutputSamples, cfg.BinaryMetricMaxOutputSamples)
+	limits.outputSamplesConfigured = cfg.BinaryMetricMaxOutputSamples > 0
 	set(&limits.MetricEvalPoints, cfg.MetricEvalMaxPoints)
 	set(&limits.TemplateFunctionBytes, cfg.TemplateFunctionMaxBytes)
 	set(&limits.TemplateRegexpWork, cfg.TemplateRegexpMaxWork)

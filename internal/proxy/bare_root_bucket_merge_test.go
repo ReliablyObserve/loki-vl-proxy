@@ -105,13 +105,13 @@ func hasSeriesTie(s dynWindowScenario) bool {
 }
 
 // TestBareRootBucketMergeMatchesReference: over generated rows and sliding windows (a range equal to the step, twice
-// it, five times it, and one the step does not divide), first, last, avg, stddev and stdvar over time at the root over
+// it, five times it, and one the step does not divide), first, last, avg, stddev, stdvar and sum over time at the root over
 // a json or a logfmt parser answer the reference's series and values from one stats read, with no raw rows, on
 // VictoriaLogs v1.49.0 and v1.56.0.
 //
-// conformance: semantics/unwrap-bare-root-series-bucket-merge
+// conformance: semantics/unwrap-bare-root-series-bucket-merge, semantics/unwrap-bare-root-sum-series
 func TestBareRootBucketMergeMatchesReference(t *testing.T) {
-	fns := []string{"first_over_time", "last_over_time", "avg_over_time", "stddev_over_time", "stdvar_over_time"}
+	fns := []string{"first_over_time", "last_over_time", "avg_over_time", "stddev_over_time", "stdvar_over_time", "sum_over_time"}
 	for _, version := range []string{"v1.49.0", "v1.56.0"} {
 		for _, parser := range []string{"json", "logfmt"} {
 			for _, fn := range fns {
@@ -139,12 +139,7 @@ func TestBareRootBucketMergeMatchesReference(t *testing.T) {
 							t.Fatalf("#%d %s: the answer names the series value: %.300s", i, s.query(), body)
 						}
 						compareDynWindows(t, fmt.Sprintf("#%d", i), s, withoutDerivedLevel(got), lokiRootWindows(s))
-						if raw := emu.EndpointCalls("/select/logsql/query"); len(raw) > 0 {
-							t.Fatalf("#%d %s: read raw rows: %s", i, s.query(), raw[0])
-						}
-						if reads := emu.EndpointCalls("/select/logsql/stats_query_range"); len(reads) != 1 {
-							t.Fatalf("#%d %s: %d stats reads, want one: %v", i, s.query(), len(reads), reads)
-						}
+						requireRootBucketStatsRead(t, emu, fmt.Sprintf("#%d %s", i, s.query()))
 					}
 				})
 			}
@@ -446,4 +441,16 @@ func TestRootProbeVerdicts(t *testing.T) {
 			t.Fatal("a verdict was read across tenants")
 		}
 	})
+}
+
+// requireRootBucketStatsRead distinguishes the first-window conversion check from a raw evaluator scan.
+func requireRootBucketStatsRead(t *testing.T, emu *vlemu.Emulator, query string) {
+	t.Helper()
+	raw := emu.EndpointCalls("/select/logsql/query")
+	if len(raw) > 1 || len(raw) == 1 && !strings.Contains(raw[0], `| filter __lvp_bad:="1"`) {
+		t.Fatalf("%s: expected at most the first-window conversion check, got %v", query, raw)
+	}
+	if reads := emu.EndpointCalls("/select/logsql/stats_query_range"); len(reads) != 1 {
+		t.Fatalf("%s: %d stats reads, want one: %v", query, len(reads), reads)
+	}
 }

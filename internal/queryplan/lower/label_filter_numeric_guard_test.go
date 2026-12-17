@@ -39,7 +39,8 @@ func TestNumericGuardTemplatesPrintTheTreesText(t *testing.T) {
 						spellings = exactSpellingsPattern(e)
 					}
 					wantGuard, wantClassify, wantFilter, wantFailure := numericGuardedTrees(field, flag, bound, spellings, tc.kind, cmp)
-					guard, classify, filter, failure := numericGuardedFilters(field, flag, e)
+					guard, classifier, filter, failure := numericGuardedFilters(field, flag, e)
+					classify := classifier.pipe(false)
 					want := (logsql.PipeFormat{Template: "1", ResultField: flag, If: wantGuard}).String()
 					if got := guard.String(); got != want {
 						t.Errorf("%s %s %s guard:\n got %s\nwant %s", field, cmp, tc.value, got, want)
@@ -53,6 +54,11 @@ func TestNumericGuardTemplatesPrintTheTreesText(t *testing.T) {
 					}
 					if got, want := failure.String(), wantFailure.String(); got != want {
 						t.Errorf("%s %s %s failure:\n got %s\nwant %s", field, cmp, tc.value, got, want)
+					}
+					wantPresent := logsql.AllOf{logsql.Exclude{Expr: fieldFilter(field, logsql.FieldOpExact, "")}, wantClassify}
+					want = (logsql.PipeFormat{Template: "2", ResultField: flag, If: wantPresent}).String()
+					if got := classifier.pipe(true).String(); got != want {
+						t.Errorf("%s %s %s classify present:\n got %s\nwant %s", field, cmp, tc.value, got, want)
 					}
 					// Inside another filter the template binds as its tree does.
 					for _, outer := range []logsql.FilterExpr{logsql.AllOf{logsql.Word{Value: "x"}, failure}, logsql.Exclude{Expr: failure}} {
@@ -73,7 +79,7 @@ func TestNumericGuardTemplatesPrintTheTreesText(t *testing.T) {
 	}
 	for k := range numericTemplates {
 		tpl := &numericTemplates[k]
-		for _, tree := range []logsql.FilterExpr{tpl.guard, tpl.classify, tpl.failure} {
+		for _, tree := range []logsql.FilterExpr{tpl.guard, tpl.classify, tpl.classifyPresent, tpl.failure} {
 			if !logsql.ValidTemplate(tree) {
 				t.Errorf("kind %d: a template tree holds a node Template does not substitute in", k)
 			}

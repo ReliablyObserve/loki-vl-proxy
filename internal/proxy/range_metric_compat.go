@@ -2270,6 +2270,7 @@ func (p *Proxy) collectRangeMetricSamples(ctx context.Context, baseQuery string,
 	// A metric checked for JSON parser errors marks the lines VictoriaLogs
 	// cannot vouch for in the same read; the mark is taken off each row below.
 	jsonCheck := jsonErrorCheckFrom(ctx)
+	baseQuery = unwrapCheckFrom(ctx).legacyNumericSumRows(baseQuery)
 	params.Set("query", jsonCheck.rawRowsQuery(baseQuery)+" | limit "+strconv.Itoa(rowLimit+1))
 	if err := p.precheckRawMetricRows(ctx, precheckQuery, params, end.Sub(start), rowLimit); err != nil {
 		return nil, err
@@ -3270,13 +3271,24 @@ func hitsRangeMetricSeriesBounded(manualFunc string, series map[string]manualSer
 	return hitsRangeMetricSeriesStreamed(manualFunc, series, start, end, step, window, maxBytes, sink, ctx, maxPoints, nil, ctx)
 }
 
+// hitsMatrixOutput reserves space only for series the builder will keep.
+// An active stream writes each series immediately. A fold keeps its own groups.
+func hitsMatrixOutput(ctx context.Context, stream *answerStream, sink *matrixFoldSink, maxBytes, series int) (answerBudget, []map[string]interface{}) {
+	budget := answerBudget{max: stream.threshold(maxBytes), stream: stream, ctx: ctx}
+	if stream != nil && stream.started {
+		budget.max = math.MaxInt
+		return budget, nil
+	}
+	if sink != nil {
+		return budget, nil
+	}
+	return budget, make([]map[string]interface{}, 0, series)
+}
+
 // hitsRangeMetricSeriesStreamed is hitsRangeMetricSeriesBounded; with stream (and no sink), an answer whose
 // encoding passes maxBytes is not refused: the series encoded so far are written to the stream, and every further
 // series is written to it as it is encoded (answer_stream.go).
 func hitsRangeMetricSeriesStreamed(manualFunc string, series map[string]manualSeriesSamples, start, end time.Time, step, window time.Duration, maxBytes int, sink *matrixFoldSink, ctx context.Context, maxPoints int, stream *answerStream, held context.Context) ([]map[string]interface{}, error) {
-	// The encoded size so far, against maxBytes (a stream is never given with a sink: the folded answer is the
-	// groups').
-	budget := answerBudget{max: stream.threshold(maxBytes), stream: stream, ctx: held}
 	var done <-chan struct{}
 	if ctx != nil {
 		if err := ctx.Err(); err != nil {
@@ -3304,10 +3316,7 @@ func hitsRangeMetricSeriesStreamed(manualFunc string, series map[string]manualSe
 	expectedBuckets := min(int(end.Sub(start)/step)+1, 32768) // pre-size cap; appends grow beyond it
 
 	var folded []typedPoint
-	var results []map[string]interface{}
-	if sink == nil {
-		results = make([]map[string]interface{}, 0, len(keys))
-	}
+	budget, results := hitsMatrixOutput(held, stream, sink, maxBytes, len(keys))
 	for _, key := range keys {
 		if ctx != nil {
 			if err := ctx.Err(); err != nil {

@@ -476,3 +476,23 @@ func BenchmarkOperandSamplesOver(b *testing.B) {
 		}
 	}
 }
+
+// conformance: semantics/metric-answer-samples-loki-maximum
+func TestLimitResolver_RootStreamBounds(t *testing.T) {
+	p := answerStreamProxy(t, true, 64<<10, Config{MaxStatsQuerySeries: 1000, TenantLimits: map[string]map[string]any{"limited": {"max_query_series": 600}}})
+	ctx := context.WithValue(t.Context(), orgIDKey, "limited")
+	ctx = withExecutionLimits(ctx, p.requestExecutionLimits("limited"))
+	sampleErr := p.requestBounds(ctx).Check(limitspec.BinaryOutputSamples, 5500001)
+	if sampleErr == nil {
+		t.Fatal("missing sample error")
+	}
+	if err := p.rootStreamBounds(ctx, 600, 11000, sampleErr); err != nil {
+		t.Fatalf("at both bounds: %v", err)
+	}
+	if got := p.rootStreamBounds(ctx, 601, 11000, sampleErr); limitFlagOf(got) != flagMaxStatsQuerySeries {
+		t.Fatalf("series cap: %v", got)
+	}
+	if got := p.rootStreamBounds(ctx, 600, 11001, sampleErr); got == nil || got.Error() != lokierr.TooManyPoints().Error() {
+		t.Fatalf("point cap: %v", got)
+	}
+}

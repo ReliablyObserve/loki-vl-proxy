@@ -269,6 +269,8 @@ func TestResponseKeyFencesByteIdentical(t *testing.T) {
 			// The ordered logfmt evaluator fence (semantics/ordered-logfmt-escaped-quote) follows it.
 			logfmtEvaluator := orderedLogfmtEvaluatorResponseKeyVersion(query, containsWord(query, "logfmt", spelledOtherwise(query)))
 			added += logfmtEvaluator
+			// The root sum identity fence (semantics/unwrap-bare-root-sum-series) follows it.
+			added += rootSumIdentityResponseKeyVersion(query)
 			// The template function fence (semantics/line-format-template-functions) ends the query chains.
 			added += templateFunctionResponseKeyVersion(query)
 			// The regexp exact fence (semantics/regexp-line-filter-exact-below-vl-1-56) ends every chain.
@@ -294,6 +296,7 @@ func TestResponseKeyFencesByteIdentical(t *testing.T) {
 				streamLevelSeriesResponseVersion, rankOverBinaryResponseVersion, rankOverBinaryLabelReplaceResponseVersion, unpackMetricResponseVersion,
 				markerBytesLabelValueResponseVersion, numericEqualityResponseVersion, numericSumStatsResponseVersion, skippedParsersResponseVersion,
 				levelAfterStageResponseVersion, otelLabelAfterParserResponseVersion, orderedLogfmtEvaluatorResponseVersion, templateFunctionResponseVersion, storedSpellingResponseVersion, regexpExactResponseVersion,
+				rootSumIdentityResponseVersion,
 			} {
 				if strings.Contains(oldInner, f) {
 					fired[f] = true
@@ -329,7 +332,7 @@ func TestResponseKeyFencesByteIdentical(t *testing.T) {
 		streamLevelSeriesResponseVersion, rankOverBinaryResponseVersion, rankOverBinaryLabelReplaceResponseVersion, unpackMetricResponseVersion,
 		markerBytesLabelValueResponseVersion, numericEqualityResponseVersion, numericSumStatsResponseVersion, levelAfterStageResponseVersion,
 		otelLabelAfterParserResponseVersion,
-		orderedLogfmtEvaluatorResponseVersion, storedSpellingResponseVersion,
+		orderedLogfmtEvaluatorResponseVersion, storedSpellingResponseVersion, rootSumIdentityResponseVersion,
 	} {
 		if !fired[f] {
 			t.Errorf("no corpus query fires %s: the differential does not cover it", f)

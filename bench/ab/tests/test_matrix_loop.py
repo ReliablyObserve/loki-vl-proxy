@@ -1269,6 +1269,7 @@ class BoundedCompareTest(unittest.TestCase):
         # A forged proof: facets not those of the summaries, a summary of another size, a bounded proof of small answers.
         from copy import deepcopy
         for mutation, change in {
+            "digest-dropped": lambda w: w["proof"]["targets"]["pr"]["bounded"].pop("matrix_sha256"),
             "facets-dropped": lambda w: w["proof"]["targets"]["pr"]["bounded"].update(series=self.SERIES + 1),
             "top-short": lambda w: w["proof"]["reference"]["bounded"]["top"].pop(),
             "other-n": lambda w: w["proof"].update(bounded={"top_n": 10, "order": perf_matrix.BOUNDED_ORDER}),
@@ -1277,6 +1278,52 @@ class BoundedCompareTest(unittest.TestCase):
             changed = deepcopy(wrapper)
             change(changed)
             self.assertTrue(self.check(changed, samples), mutation)
+
+    def test_series_outside_the_top_are_compared_even_when_totals_match(self):
+        def answer(target, start, end, step, _):
+            obj = json.loads(self.answer(start, end, step, cache=target == "loki"))
+            rows = obj["data"]["result"]
+            if target == "pr":
+                rows[-1]["values"][0][0] -= step
+            if target != "loki":
+                rows.reverse()
+            return json.dumps(obj).encode()
+
+        raw, _ = self.run_matrix(answer)
+        wrapper, samples = self.proof_of(raw)
+        targets = wrapper["proof"]["targets"]
+        self.assertEqual(targets["base"]["parity_vs_reference"], "same")
+        self.assertEqual(targets["pr"]["parity_vs_reference"], "differs")
+        self.assertEqual(len(targets["pr"]["facets"]), 1)
+        self.assertIn("matrix_sha256", str(targets["pr"]["facets"]))
+        self.assertEqual(self.check(wrapper, samples), ["original-window answer differs or reference incomplete"])
+
+    def test_matrix_stream_rejects_bad_envelopes_and_duplicate_identities(self):
+        body = self.answer(0, 60, 5)
+        for bad in (body[:-1], body + b"{}", body.replace(b'"status":', b'"bad":NaN,"status":'),
+                    body.replace(b'"result":', b'"result":[],"result":'),
+                    body.replace(b'"result":', b'"other":{"result":[]},"result":'),
+                    body.replace(b"job-0119", b"job-0118"), body.replace(b'[60, "1"]', b'[60, "1"],[60, "1"]'),
+                    body.replace(b'[60, "1"]', b'[NaN, "1"]'), body.replace(b'[60, "1"]', b'[60, "oops"]')):
+            self.assertIsNone(perf_matrix.bounded_summary(200, bad, 100))
+
+    def test_progress_distinguishes_no_observation_from_zero_cache_hits(self):
+        row = dict(end=27, response_bytes=150, cache={"statsResult": {"entriesFound": 8}})
+        self.assertEqual(perf_matrix.matrix_progress(row), " end=27 bytes=150 result_hits=?/? vl_calls=?")
+        row.update(vl_calls_header=0, cache={"result": {"entriesFound": 0, "entriesRequested": 2}})
+        self.assertEqual(perf_matrix.matrix_progress(row), " end=27 bytes=150 result_hits=0/2 vl_calls=0")
+        row["cache"]["result"]["entriesFound"] = 1
+        self.assertIn("result_hits=1/2", perf_matrix.matrix_progress(row))
+
+    def test_rs1_stream_preserves_signature_cache_and_sample_validation(self):
+        from selection import load_shapes
+        shape = load_shapes()["sets"]["unwrap-root-sum-series"]["shapes"][0]
+        self.assertTrue(shape["name"].startswith("RS1 "))
+        body = self.answer(0, 60, 5)
+        summary, sig = perf_matrix.matrix_measurement(200, body, perf_matrix.bounded_spec(shape)["top_n"])
+        self.assertEqual(sig, perf_matrix.signature(200, body, False))
+        self.assertEqual(perf_matrix.cache_counters(summary["cache_raw"]), perf_matrix.loki_cache_stats(body))
+        self.assertEqual(perf_matrix.answer_proof(200, body, shape), "answer")
 
     def test_a_difference_in_the_counts_the_sum_or_the_top_series_fails(self):
         for name, answers in {

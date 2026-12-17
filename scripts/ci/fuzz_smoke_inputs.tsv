@@ -55,6 +55,7 @@ sites	internal/proxy/reserved_field_case_fence_test.go	2
 sites	internal/proxy/reserved_field_test.go	2
 sites	internal/proxy/response_key_fence_parser_test.go	2
 sites	internal/proxy/response_key_fences_test.go	5
+sites	internal/proxy/root_output_stream_test.go	1
 sites	internal/proxy/security_policy_regression_test.go	1
 sites	internal/proxy/tenant_auth_loki_answers_test.go	1
 sites	internal/proxy/tenant_routing_test.go	1

@@ -42,6 +42,8 @@ import (
 // label, its conversion, the range, the stages before and after the unwrap, and the parser hints (the labels the
 // parsers extract; nil extracts every label).
 type unwrapErrorProbe struct {
+	jsonSum        *logqlpkg.RangeAggregation
+	listedSum      bool // a direct sum over plain JSON or logfmt extraction keys
 	numeric        bool // a numeric label-filter error, without an unwrap
 	numericSource  string
 	label          string
@@ -134,6 +136,19 @@ func unwrapErrorProbeFor(ra *logqlpkg.RangeAggregation, parent *logqlpkg.VectorA
 		offset:   ra.OffsetDuration,
 		pipeline: pipeline,
 		post:     post,
+	}
+	if ra.Op == logqlpkg.RangeSumOverTime && ra.Grouping == nil && len(post) == 0 &&
+		(parent == nil || parent.Op == logqlpkg.VectorTopK || parent.Op == logqlpkg.VectorBottomK ||
+			parent.Op == logqlpkg.VectorSort || parent.Op == logqlpkg.VectorSortDesc) {
+		switch len(pipeline) {
+		case 1:
+			parser, _ := pipeline[0].(*logqlpkg.ParserStage)
+			probe.listedSum = lower.PlainSumExtraction(parser, uw.Label)
+		case 2:
+			if numericJSONUnwrap(pipeline, uw) {
+				probe.jsonSum = ra
+			}
+		}
 	}
 	probe.hints = unwrapParserHints(ra, parent, pipeline, post, uw.Label)
 	return probe, true
@@ -710,6 +725,7 @@ func buildUnwrapCountedGate(field, conv string, errors, stringify bool) string {
 // unwrapHit is a bucket of a stats answer that held a flagged row (or a raw row the conversion rejects): the query
 // before the gate, the gate's field and conversion, and the bucket's time span [from, to).
 type unwrapHit struct {
+	rootCount         bool // first-window lookup beside the series count
 	base, field, conv string
 	from, to          time.Time
 }
@@ -1074,6 +1090,8 @@ type unwrapCheckKey struct{}
 // unwrapCheck is a request's unwrap conversion check: its probes, the bounds Loki evaluates, the hits its
 // VictoriaLogs reads met, and the writer that holds the answer until the check decides.
 type unwrapCheck struct {
+	legacyTranslation bool
+
 	probes       []unwrapErrorProbe
 	vlName       func(string) string
 	instant      bool
@@ -1168,6 +1186,9 @@ func (c *unwrapCheck) countingStatsQuery(path string, params url.Values) (_ url.
 		errors := c.accepts(field, conv)
 		return errors, errors || conv == ""
 	})
+	if ok && errors && c.legacyTranslation && conv == "" {
+		rewritten, base = c.legacyNumericSumGate(rewritten, base, field)
+	}
 	if !ok && c.accepts(errorLabel, numericFilterConversion) {
 		field, conv, errors = errorLabel, numericFilterConversion, true
 		// The range read unpacks only the fields it reads when a route admitted its text (numeric_unpack_projection.go).
@@ -1232,7 +1253,7 @@ func unwrapParamTime(raw string) time.Time {
 }
 
 // rawRowRejected reports a raw row (of the query base, at ts) whose unwrapped value is present and the conversion
-// rejects; value reads a field of the row.
+// rejects inside a window of the probe; value reads a field of the row.
 func (c *unwrapCheck) rawRowRejected(base string, ts int64, value func(field string) string) {
 	if c == nil {
 		return
@@ -1244,6 +1265,11 @@ func (c *unwrapCheck) rawRowRejected(base string, ts int64, value func(field str
 				continue
 			}
 			if _, err := convertUnwrap(v, probe.conv); err == nil {
+				break
+			}
+			// A row no window of the probe holds (a range shorter than the step leaves lines between the windows)
+			// fails no sample in Loki: it is not a hit, so it spends none of the lookups the hits in a window need.
+			if _, _, last := c.windows(probe); !c.visible(ts, probe, last) {
 				break
 			}
 			// A raw row's hit is its own time: the lookup reads that instant (and a nanosecond on either side).
@@ -1509,6 +1535,15 @@ func (c *unwrapCheck) lookupHit(ctx context.Context, p *Proxy, probe unwrapError
 		}
 		return nil
 	}
+	// A ranked or relabelled sum can read several windows in one lookup. VictoriaLogs
+	// can return the later hit first; Loki evaluates the earlier window first.
+	if probe.listedSum && !c.instant && len(visible) > 1 {
+		sort.SliceStable(visible, func(i, j int) bool {
+			a, _ := time.Parse(time.RFC3339Nano, visible[i]["_time"])
+			b, _ := time.Parse(time.RFC3339Nano, visible[j]["_time"])
+			return a.Before(b)
+		})
+	}
 	var (
 		stored   []map[string]string
 		storeErr error
@@ -1516,6 +1551,10 @@ func (c *unwrapCheck) lookupHit(ctx context.Context, p *Proxy, probe unwrapError
 	if probe.numeric {
 		// The numeric check reads the marked rows' stored rows in one read.
 		stored, storeErr = p.unwrapStoredRows(ctx, visible)
+	} else if h.rootCount {
+		// Read each candidate on demand. The first confirmed failure
+		// decides the window without fetching later stored rows.
+		stored = visible
 	} else {
 		stored = make([]map[string]string, len(visible))
 		var wg sync.WaitGroup
@@ -1530,12 +1569,18 @@ func (c *unwrapCheck) lookupHit(ctx context.Context, p *Proxy, probe unwrapError
 	}
 	clean := 0
 	for _, row := range stored {
+		if h.rootCount && !probe.numeric {
+			row, _ = p.unwrapStoredRow(ctx, probe, row)
+		}
 		if row == nil {
 			continue
 		}
 		err, replayed := p.unwrapRowReplay(ctx, probe, row)
 		if err != nil {
 			observe(numericCheckError)
+			if earlier := c.earlierJSONError(ctx, p, probe, row["_time"]); earlier != nil {
+				return earlier
+			}
 			return err
 		}
 		if replayed {
@@ -1842,6 +1887,14 @@ func unwrapLokiLabels(probe unwrapErrorProbe, base map[string]string, line, form
 	for _, st := range probe.pipeline {
 		switch s := st.(type) {
 		case *logqlpkg.ParserStage:
+			if probe.listedSum {
+				// A stored label may change the name of the rejected field.
+				for _, field := range s.Fields {
+					if _, exists := labels[field.Name]; exists {
+						return nil, nil, false
+					}
+				}
+			}
 			var generated *string
 			if includeSourceErrors {
 				generated = &generatedError
@@ -2248,7 +2301,7 @@ func (p *Proxy) startUnwrapConversionCheck(w http.ResponseWriter, r *http.Reques
 	if err != nil {
 		return r, nil
 	}
-	check := &unwrapCheck{probes: unwrapErrorProbes(expr), instant: !isRange, query: logql}
+	check := &unwrapCheck{legacyTranslation: !p.queryPlanLowering, probes: unwrapErrorProbes(expr), instant: !isRange, query: logql}
 	if len(check.probes) == 0 && !unwrapExprHasUnwrap(expr) {
 		return r, nil
 	}
