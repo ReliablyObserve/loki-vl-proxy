@@ -1471,12 +1471,14 @@ func TestPlanMatchesLokiOnMetricQueries(t *testing.T) {
 }
 
 // metricDelegatedKnown are the rows whose answer the plan does not give and the handler's differs from Loki's: per
-// row id, its text, the plan's reason for not routing it (empty when only some requests are delegated), and per
-// difference class a short reason. The set may only shrink: an entry is an open item.
+// row id, its text, the plan's reason for not routing it (empty when only some requests are delegated), per
+// difference class a short reason, and the registry case that holds the row open (a case naming the query, or the
+// case of its class). The set may only shrink: an entry is an open item.
 type metricDelegatedKnown map[string]struct {
 	Query      string            `json:"q"`
 	Delegation string            `json:"delegation,omitempty"`
 	Classes    map[string]string `json:"classes"`
+	Case       string            `json:"case"`
 }
 
 func readMetricDelegatedKnown(t *testing.T) metricDelegatedKnown {
