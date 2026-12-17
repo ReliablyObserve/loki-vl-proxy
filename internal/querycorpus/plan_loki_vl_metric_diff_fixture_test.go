@@ -2,6 +2,7 @@ package querycorpus_test
 
 import (
 	"encoding/json"
+	"maps"
 	"reflect"
 	"strings"
 	"time"
@@ -59,6 +60,9 @@ type metricFixture struct {
 	Entries []metricEntry       `json:"entries"`
 	// Selected is how many entries a selector of the query selects.
 	Selected int `json:"-"`
+	// LokiIngestLevel supplies a constant level per stream when the engine
+	// fixture bypasses Loki push. Keep the original VL rows unchanged.
+	LokiIngestLevel map[int]string `json:"loki_ingest_level,omitempty"`
 }
 
 // metricStreamLevels are the detected_level values of the streams, by stream index.
@@ -250,7 +254,13 @@ func (f metricFixture) lokiStreams() []oraclerun.EngineStream {
 		out[i].Labels = s
 	}
 	for _, e := range f.Entries {
-		out[e.Stream].Entries = append(out[e.Stream].Entries, oraclerun.EngineEntry{TS: e.TS, Line: e.Line, Metadata: e.Metadata})
+		metadata := e.Metadata
+		if level := f.LokiIngestLevel[e.Stream]; level != "" && metadata["detected_level"] == "" {
+			metadata = make(map[string]string, len(e.Metadata)+1)
+			maps.Copy(metadata, e.Metadata)
+			metadata["detected_level"] = level
+		}
+		out[e.Stream].Entries = append(out[e.Stream].Entries, oraclerun.EngineEntry{TS: e.TS, Line: e.Line, Metadata: metadata})
 	}
 	return out
 }

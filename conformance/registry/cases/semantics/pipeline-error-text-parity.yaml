@@ -25,6 +25,10 @@ why: |
   owner's session when it did not.
 
   For the control shape `sum by (level) (rate({env="production"} | json [5m]))`,
+  TestRankedParserWindowMatchesLoki covers the unfiltered topk over
+  edge-json-mixed. Loki push adds detected_level="unknown" to the
+  level-free lines before the engine runs. The engine fixture supplies
+  it separately so the VL lookup still has to derive it.
   Loki 3.7.10 quotes detected_level="unknown" for the line "hello" and
   detected_level="warn" for "level=warn" on a stream with no stored level.
   The unparsed-line lookup and parser error probe derive the level before
