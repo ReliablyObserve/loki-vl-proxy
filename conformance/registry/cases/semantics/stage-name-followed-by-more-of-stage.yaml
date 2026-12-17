@@ -44,6 +44,13 @@ why: |
   translation joins into one name, which Loki rejects with `unexpected .`); see
   docs/logql-parser.md.
 
+  Operator characters that stand apart in the text of a kept stage stay apart
+  when it is printed (`| a .b! > "v"` printed as `| a .b!>"v"`, which reads the
+  pattern filter operator `!>`), so the rewrite of a keep query reads back
+  (FuzzKeepSeriesGrouping, `rAte({}|keep A|A .A! >[0])`). Loki rejects every such
+  query at the dot (`unexpected .`, recorded with the oracle check); the proxy
+  keeps answering it with the dotted names, which stay open under that decision.
+
   Breaking for a client that sent such a stage: Loki never accepted it.
 request:
   method: GET
@@ -69,7 +76,7 @@ gap:
   area: 'internal/logql parser.go parseNameStage (atStageEnd), appendStageToken (opaqueText)'
   loki: 'the label filter grammar: a stage name is a label filter, IDENTIFIER followed by a comparison operator; recorded with the Loki oracle'
   proxy: 'rejected with Loki''s text at parse time, before the response cache, the keep series grouping rewrite, the plan or any VictoriaLogs call'
-  planned_test: 'TestStageNameFollowersMatchLoki and TestUnicodeRunesMatchLoki (internal/logql, recorded Loki answers); TestKeepSeriesGrouping_StageSpacing, FuzzKeepSeriesGrouping (seed keep_label_filter_number_spacing), TestRejectedQueryNeverReachesVictoriaLogs and TestCompatEdgeDoesNotServeAnAnswerCachedBeforeTheRuneFix (internal/proxy: zero VictoriaLogs requests on every route, no cached 200 served)'
+  planned_test: 'TestStageNameFollowersMatchLoki and TestUnicodeRunesMatchLoki (internal/logql, recorded Loki answers); TestKeepSeriesGrouping_StageSpacing, FuzzKeepSeriesGrouping (seeds keep_label_filter_number_spacing, keep_operator_chars_apart), the operator-character rows of spacedDottedStages and FuzzPrintReparse (internal/logql), TestRejectedQueryNeverReachesVictoriaLogs and TestCompatEdgeDoesNotServeAnAnswerCachedBeforeTheRuneFix (internal/proxy: zero VictoriaLogs requests on every route, no cached 200 served)'
   visual: none
   visual_reason: 'a parse error; no Grafana panel writes such a stage'
   clusters: []
