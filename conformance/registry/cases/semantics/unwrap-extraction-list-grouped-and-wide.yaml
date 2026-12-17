@@ -62,7 +62,8 @@ why: |
   otherwise than Loki's list: a stored or stream field of a listed name or
   key, control bytes, backslash, Unicode spaces or U+FFFD, an empty key or a
   single-quoted or backquoted value, a quote outside a well-formed
-  key="value" pair, a '=' inside a listed key's unquoted value, a pair of the
+  key="value" pair or a `="` inside an unquoted value, a '=' inside a listed
+  key's unquoted value, a pair of the
   alias's own name, and VictoriaLogs' missing-message placeholder. A flagged
   row, a value the gate does not pass (rejected or NaN), a stored field whose
   name starts with a byte other than an ASCII letter or digit (the field
@@ -72,10 +73,10 @@ why: |
   row, named by orderedJSONBaseLabels), and the windows merge the buckets in
   the raw read's evaluator, so the answer is byte for byte the raw read's
   (TestListedStatsAnswersAsTheRawRead) and keeps the `@unwrap-list-row-v1:`
-  fence. TestUnwrapExtractionListStatsMatchesLoki (internal/querycorpus, 86
-  queries over clean lines and a table of 79 hostile lines and 4 stored
+  fence. TestUnwrapExtractionListStatsMatchesLoki (internal/querycorpus, 88
+  queries over clean lines and a table of 81 hostile lines and 4 stored
   fields, Loki's engine and VictoriaLogs v1.56.0 and v1.49.0) answers as Loki
-  on every request, 104 of them from the stats read and 240 from the raw
+  on every request, 104 of them from the stats read and 248 from the raw
   rows; TestListedStatsWitnessesAreLoadBearing drops each witness in turn,
   TestVLLogfmtModelMatchesVictoriaLogs and FuzzListedStatsWitnesses hold an
   unflagged line to the same read in both parsers.

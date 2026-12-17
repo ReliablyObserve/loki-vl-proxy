@@ -46,7 +46,7 @@ func TestListedStatsReadScope(t *testing.T) {
 		`max_over_time({app="pay"} | logfmt a="amount", b="msg" | unwrap a [5m])`:          false,
 		`max_over_time({app="pay"} | logfmt msg, amount | unwrap amount [5m])`:             false,
 		`max_over_time({app="pay"} | logfmt a="amount", amount | unwrap a [5m])`:           false,
-		`max_over_time({app="pay"} | logfmt a="amount", msg, b, c, d | unwrap a [5m])`:     false,
+		`max_over_time({app="pay"} | logfmt a="amount", msg, b, c, d | unwrap a [5m])`:     true,
 	} {
 		plan := p.listedLogfmtUnwrapRoute(context.Background(), q)
 		if got := plan != nil && plan.listedStats != nil; got != want {

@@ -25,6 +25,8 @@ var extractionListStatsHostile = []string{
 	`x="v"y msg=hello amount=3`,
 	`="zz amount=1" amount=2 msg=m`,
 	`="a amount=5 b" msg=x`,
+	`0==" 0=" amount=5 msg=x`,
+	`0=a=" 0=" msg=x amount=5`,
 	`=" amount=7" msg=a amount=8`,
 	"msg='hi there' amount=4",
 	"msg=`hi there` amount=4",

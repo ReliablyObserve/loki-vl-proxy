@@ -33,9 +33,6 @@ import (
 // listedStatsOff turns the stats read off (tests compare it with the raw read).
 var listedStatsOff atomic.Bool
 
-// listedStatsMaxLabels bounds the listed labels the stats read groups by.
-const listedStatsMaxLabels = 4
-
 // listedStatsRead is the stats read of a listed logfmt plan: label is the unwrapped label, an alias of the key
 // source; others are the other listed labels, each its own key; extreme is the stats function (max or min).
 type listedStatsRead struct {
@@ -72,7 +69,7 @@ func listedStatsReadOf(plan *templatePipelinePlan, lt *LabelTranslator) *listedS
 		return nil
 	}
 	fields := plan.listedParse.fields
-	if len(fields) < 2 || len(fields) > listedStatsMaxLabels {
+	if len(fields) < 2 {
 		return nil
 	}
 	seen := make(map[string]bool, 2*len(fields))
@@ -137,12 +134,15 @@ func (p *Proxy) listedStatsWitnesses(r *listedStatsRead) []logsql.Pipe {
 	pipes := []logsql.Pipe{
 		flag(listedStatsFlagStored, stored),
 		flag(listedStatsFlagClass, logsql.FieldRegexp("_msg", listedStatsLineClass)),
-		flag(listedStatsFlagEmptyKey, logsql.Or(logsql.FieldRegexp("_msg", `(?:^| )=`), logsql.FieldRegexp("_msg", `=[\x27\x60]`))),
-		// A line with a quote is copied with a space at its end, its well-formed `="value" ` pairs are cut out, and a
-		// quote left over is one the parsers read differently.
+		// Three regexps: each has a literal VictoriaLogs finds fast, which one alternation does not.
+		flag(listedStatsFlagEmptyKey, logsql.Or(logsql.Or(logsql.FieldRegexp("_msg", ` =`), logsql.FieldRegexp("_msg", `^=`)),
+			logsql.FieldRegexp("_msg", `=[\x27\x60]`))),
+		// A line with a quote is copied with a space at its end and its well-formed `="value" ` pairs are cut out: a
+		// quote left over is one the parsers read differently, and so is a `="` inside an unquoted value, where a cut
+		// pair would not start at a key.
 		logsql.PipeFormat{Template: "<_msg> ", ResultField: listedStatsQuote, If: logsql.FieldRegexp("_msg", `\x22`)},
 		logsql.PipeReplaceRegexp{Field: listedStatsQuote, Regex: `=\x22[^\x22]*\x22 `, Replacement: "=Q "},
-		flag(listedStatsFlagQuote, logsql.FieldRegexp(listedStatsQuote, `\x22`)),
+		flag(listedStatsFlagQuote, logsql.Or(logsql.FieldRegexp(listedStatsQuote, `\x22`), logsql.FieldRegexp("_msg", `=[^ \x22]*=\x22`))),
 	}
 	for _, o := range r.others {
 		pipes = append(pipes, flag(listedStatsFlagEquals, logsql.FieldRegexp("_msg", regexp.QuoteMeta(o)+`=[^ \x22]*=`)))
