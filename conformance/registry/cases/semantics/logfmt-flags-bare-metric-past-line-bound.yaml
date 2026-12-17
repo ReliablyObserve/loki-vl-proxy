@@ -1,5 +1,5 @@
 id: semantics/logfmt-flags-bare-metric-past-line-bound
-title: "A log range function over `| logfmt --keep-empty` or `--strict` past the line read's bound reads the bare parser (open)"
+title: "A log range function over `| logfmt --keep-empty` or `--strict` past the line read's bound, or with the lowering off, reads the bare parser (open)"
 pending: true
 proves:
   - loki_api_v1_query_range
@@ -12,6 +12,9 @@ why: |
   distinct lines without pairs (`connection N closed`), `count_over_time({app="lfp"} | logfmt --keep-empty [5m])`
   at a 60 s or 300 s step answers one series where Loki's engine answers one per line (`connection=""`, `_N=""`,
   `closed=""`; each step reads 300 of them, under Loki's limit).
+
+  The same holds for every flagged query of the identity's class with the plan lowering off (the identity route
+  needs it): the translator path reads the parser without its flags.
 
   Fix to make: a bounded line read for flagged queries past the bound that holds Loki's series limit as Loki counts it
   (per step), or a flag-aware lowering of the parser in VictoriaLogs.
@@ -29,6 +32,6 @@ gap:
   effort: M
   area: 'internal/proxy logfmt_identity_lines.go (the line read bound declines flagged windows past the limit)'
   loki: 'one series per line'
-  proxy: 'the bare parser''s series'
+  proxy: 'the bare parser''s series (past the bound, or with the plan lowering off)'
   planned_test: 'TestLogfmtIdentityRouteMatchesLoki (internal/proxy) holds the runs open in logfmtRouteOpen'
   clusters: []

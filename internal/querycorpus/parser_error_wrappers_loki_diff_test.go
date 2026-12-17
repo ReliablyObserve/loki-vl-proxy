@@ -70,10 +70,15 @@ var (
 
 // parserErrorFlagLeaves are logfmt leaves written with the flags the logfmt identity reads
 // (semantics/logfmt-flags-bare-metric-identity): --strict fails on the lines it rejects; each alone, as a binary
-// operand and with an offset into the stretch of rejected lines. The logfmt lines here hold no key without a value, so
-// the --keep-empty rows hold that the flag changes nothing else (its empty-valued labels are held line by line by
-// TestLogfmtIdentityScreenMatchesLoki and on the route by TestLogfmtIdentityRouteMatchesLoki).
+// operand and with an offset into the stretch of rejected lines. The logfmt lines hold no key without a value; the
+// json streams' lines read as logfmt are words without a value (`plain text line`, a JSON object as one word), which
+// --keep-empty names as empty labels. A query holding the word json keeps its flags in the handler text (the mixed
+// parser check), so another route answers it; the same streams selected without that word (enc=~"js.n") are the
+// logfmt identity's. This test compares status, error text and totals, not series labels: the empty-valued labels
+// are held line by line by TestLogfmtIdentityScreenMatchesLoki and per series by TestLogfmtIdentityRouteMatchesLoki.
 var parserErrorFlagLeaves = []string{
+	`count_over_time({job="sp", enc="json"} | logfmt --keep-empty [1m])`,
+	`count_over_time({job="sp", enc=~"js.n"} | logfmt --keep-empty [1m])`,
 	`count_over_time({job="sp", enc="logfmt"} | logfmt --keep-empty [1m])`,
 	`bytes_rate({job="sp", enc="logfmt"} | logfmt --keep-empty [1m])`,
 	`rate({job="sp", enc="logfmt"} | logfmt --strict --keep-empty [1m])`,

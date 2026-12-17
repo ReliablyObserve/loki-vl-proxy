@@ -24,12 +24,13 @@ why: |
   flag: a flagged query is answered by the line read alone. Answers read with flags are keyed apart from the bare
   query's (the response key carries the query as sent).
 
-  Open elsewhere: a flagged query over a window with more distinct lines than the series limit
+  The fix is the identity route's, so it has that route's scope: the plan lowering on and the Loki-compatible
+  profile (the defaults). Open elsewhere: the same queries with the lowering off, a flagged query over a window with more distinct lines than the series limit
   (semantics/logfmt-flags-bare-metric-past-line-bound), and a --strict leaf under an aggregation, a ranking or a
   label_replace (semantics/logfmt-strict-parser-error-not-raised).
 request:
   scope: query-grammar
-  entry: "TestLogfmtIdentityScreenMatchesLoki (internal/proxy): every hostile line named with each flag set as Loki's engine names it; TestParserErrorsUnderWrappersMatchLoki (internal/querycorpus): the --strict leaf alone, with an offset and under binary operations and comparisons; TestLogfmtIdentityRouteMatchesLoki (internal/proxy, live oracles): the flagged queries over the route's data sets"
+  entry: "TestLogfmtIdentityScreenMatchesLoki (internal/proxy): every hostile line named with each flag set as Loki's engine names it; TestParserErrorsUnderWrappersMatchLoki (internal/querycorpus): status, error text and totals of the --strict leaf alone, with an offset and under binary operations and comparisons, and of --keep-empty leaves over lines with valueless words; TestLogfmtIdentityRouteMatchesLoki (internal/proxy, live oracles): the flagged queries over the route's data sets"
   setup: "Send count_over_time({app=\"a\"} | logfmt --keep-empty [5m]) over lines with a word without `=` (`connection 7 closed`) and count_over_time({job=\"sp\", enc=\"logfmt\"} | logfmt --strict [1m]) over logfmt lines with an unterminated quote, as /loki/api/v1/query_range."
 compare:
   mode: exact
@@ -42,7 +43,7 @@ gap:
   effort: M
   area: 'internal/proxy http_utils.go (withSentParserFlags), logfmt_identity_route.go (logfmtIdentityStageOf), logfmt_identity_lines.go, response_key_fences.go (sentParserFlagsFence), template_pipeline.go (invalid key position); internal/queryplan/lower logfmt_identity_screen.go (LogfmtIdentityFlags)'
   loki: 'the series with every key the flagged parser names; the pipeline error of the first step that reads a rejected line'
-  proxy: 'the same on windows within the line read''s bound'
+  proxy: 'the same on windows within the line read''s bound, with the plan lowering on'
   planned_test: 'TestLogfmtIdentityScreenMatchesLoki, TestLogfmtIdentityRouteMatchesLoki, TestLogfmtIdentityStageOfSentFlags, TestLogfmtIdentityLineSeriesReadsOnlyStepWindows, TestLogfmtIdentityFlaggedLineReadOnly (internal/proxy); TestParserErrorsUnderWrappersMatchLoki (internal/querycorpus)'
   clusters: []
   visual: none
