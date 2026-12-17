@@ -171,6 +171,72 @@ func TestStreamLabelNamesAreKeptAsWritten(t *testing.T) {
 		}
 	})
 
+	t.Run("label values", func(t *testing.T) {
+		// `a__b` is a stream label here: Loki lists its values under that name; `a_b` is no label of this stream.
+		w := doCompatProxyRequest(p, "/loki/api/v1/label/a__b/values?"+win, hdr)
+		var got struct {
+			Data []string `json:"data"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || !contains(got.Data, "v1") {
+			t.Fatalf("values of a__b: %s: %v", w.Body, err)
+		}
+	})
+
+	t.Run("volume", func(t *testing.T) {
+		// Loki's volume series carry the labels the selector names.
+		w := doCompatProxyRequest(p, "/loki/api/v1/index/volume?"+win+"&"+url.Values{"query": {`{a__b="v1", a_="v2", __x="v3"}`}}.Encode(), hdr)
+		var got struct {
+			Data struct {
+				Result []struct {
+					Metric map[string]string `json:"metric"`
+				} `json:"result"`
+			} `json:"data"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || len(got.Data.Result) == 0 {
+			t.Fatalf("volume answer %s: %v", w.Body, err)
+		}
+		for _, want := range []string{"a__b", "a_", "__x"} {
+			if _, ok := got.Data.Result[0].Metric[want]; !ok {
+				t.Errorf("volume series %v lacks %q", streamNamesKeys(got.Data.Result[0].Metric), want)
+			}
+		}
+	})
+
+	t.Run("tail entry", func(t *testing.T) {
+		entry, ok := p.indexLabelTailEntry(p.labelsFor(aliasScopeContext(t, p, "0")), map[string]interface{}{
+			"_time": "2026-12-17T10:00:00Z", "_msg": "line", "_stream": streamNamesStream,
+		}, nil)
+		if !ok {
+			t.Fatal("no tail entry")
+		}
+		for _, want := range []string{"a__b", "a_", "__x", "_x", "a_b"} {
+			if _, found := entry.stream[want]; !found {
+				t.Errorf("tail entry %v lacks %q", streamNamesKeys(entry.stream), want)
+			}
+		}
+	})
+
+	t.Run("detected labels", func(t *testing.T) {
+		w := doCompatProxyRequest(p, "/loki/api/v1/detected_labels?"+win+"&"+url.Values{"query": {`{app="shop"}`}}.Encode(), hdr)
+		var got struct {
+			DetectedLabels []struct {
+				Label string `json:"label"`
+			} `json:"detectedLabels"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || len(got.DetectedLabels) == 0 {
+			t.Fatalf("detected_labels answer %s: %v", w.Body, err)
+		}
+		var names []string
+		for _, d := range got.DetectedLabels {
+			names = append(names, d.Label)
+		}
+		for _, want := range []string{"a__b", "a_"} {
+			if !contains(names, want) {
+				t.Errorf("detected labels %v lack %q", names, want)
+			}
+		}
+	})
+
 	t.Run("metric series by stream", func(t *testing.T) {
 		w := doCompatProxyRequest(p, "/loki/api/v1/query_range?"+win+"&"+url.Values{"query": {`count_over_time({app="shop"}[1m])`}, "step": {"60"}}.Encode(), hdr)
 		var got struct {
@@ -267,5 +333,44 @@ func TestStreamKeptFieldsTeachNoAlias(t *testing.T) {
 	checkAliasStoreInvariants(t, base.learnedScopes)
 	if got := aliasEntries(base.learnedScopes); got > 2 {
 		t.Errorf("the tenant holds %d names past its budget of 2", got)
+	}
+}
+
+// The grouping is read from the typed query, not its text: a by() inside a line filter names nothing, a stored field
+// `a__b` is answered `a_b` whatever the text holds, and a without() grouping names no label.
+//
+// conformance: semantics/stream-label-names-renamed, loki_api_v1_query_range
+func TestStreamLabelNamesGroupingIsReadFromTheTypedQuery(t *testing.T) {
+	vl := streamNamesBackend(t)
+	defer vl.Close()
+	p := newStreamNamesProxy(t, vl.URL)
+	hdr := map[string]string{"X-Scope-OrgID": "0"}
+	// A tenant whose a__b is a stored field only: the listing of every field taught the alias a_b, no stream listing.
+	p.labelsFor(aliasScopeContext(t, p, "0")).LearnFieldAliases([]string{"a__b"})
+	win := "start=1790935000000000000&end=1790935400000000000"
+	keys := func(query string) []string {
+		w := doCompatProxyRequest(p, "/loki/api/v1/query_range?"+win+"&step=60&"+url.Values{"query": {query}}.Encode(), hdr)
+		var got struct {
+			Data struct {
+				Result []struct {
+					Metric map[string]string `json:"metric"`
+				} `json:"result"`
+			} `json:"data"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || len(got.Data.Result) == 0 {
+			t.Fatalf("%s: answer %d %s: %v", query, w.Code, w.Body, err)
+		}
+		return streamNamesKeys(got.Data.Result[0].Metric)
+	}
+	for _, q := range []string{
+		`sum by (a_b) (count_over_time({app="shop"} |= "by (a__b)" [1m]))`,
+		`sum by (a_b) (count_over_time({app="shop"} |= "x__" [1m]))`,
+	} {
+		if got := keys(q); strings.Join(got, ",") != "a_b" {
+			t.Errorf("%s: series names %v, want a_b", q, got)
+		}
+	}
+	if got := keys(`sum by (a__b) (count_over_time({app="shop"} |= "x" [1m]))`); strings.Join(got, ",") != "a__b" {
+		t.Errorf("a grouping that spells a__b is answered %v, want a__b as written", got)
 	}
 }

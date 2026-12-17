@@ -2635,26 +2635,75 @@ var statsTranslateFJPool fj.ParserPool
 // query's by() clauses name. known is false when no by() clause names either.
 type levelGroupingRequest struct {
 	known, level, detectedLevel bool
-	// query is the query the grouping was read from: the label names its by() clauses spell are read again from it
-	// when a stats answer's field is renamed (fieldName).
-	query string
+	// spelled are the labels a by() grouping of the typed query names, for a query that may name a stream label Loki
+	// keeps as written (fieldName); nil for any other.
+	spelled map[string]struct{}
 }
 
-// fieldName is the Loki label a field of a stats answer is answered as (name is the translator's): the name the by() clause spells when
-// that is the field's own (a stream label `a__b`, which Loki keeps as written, is grouped by as `a__b` and answered
-// so), else the translator's name for the stored field.
+// fieldName is the Loki label a field of a stats answer is answered as (name is the translator's): the name a by()
+// grouping of the query spells when that is the field's own (a stream label `a__b`, which Loki keeps as written, is
+// grouped by as `a__b` and answered so), else the translator's name for the stored field.
 func (req levelGroupingRequest) fieldName(field, name string) string {
-	if name == field || !strings.Contains(req.query, field) {
+	if name == field || req.spelled == nil {
 		return name
 	}
-	for _, match := range byClauseRE.FindAllStringSubmatch(req.query, -1) {
-		for _, label := range strings.Split(match[1], ",") {
-			if strings.TrimSpace(label) == field {
-				return field
-			}
-		}
+	if _, ok := req.spelled[field]; ok {
+		return field
 	}
 	return name
+}
+
+// mayNameKeptLabel reports a query that holds a name the stored rule renames and a stream label keeps (a run of
+// underscores, or one at the end): the only names spelledGroupLabels is read for.
+func mayNameKeptLabel(logql string) bool {
+	for i := 0; i < len(logql); i++ {
+		if logql[i] != '_' {
+			continue
+		}
+		if i+1 == len(logql) {
+			return true
+		}
+		if c := logql[i+1]; c == '_' || !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9') {
+			return true
+		}
+	}
+	return false
+}
+
+// spelledGroupLabels are the labels the by() groupings of the typed query name (a without() grouping and a label in a
+// string are not read), nil when it names none.
+func spelledGroupLabels(logql string) map[string]struct{} {
+	expr, ok := sharedLogQLExpr(logql)
+	if !ok {
+		return nil
+	}
+	var out map[string]struct{}
+	add := func(g *logqlpkg.Grouping) {
+		if g == nil || g.Without {
+			return
+		}
+		for _, label := range g.Labels {
+			if out == nil {
+				out = make(map[string]struct{}, len(g.Labels))
+			}
+			out[label] = struct{}{}
+		}
+	}
+	var walk func(logqlpkg.Expr)
+	walk = func(e logqlpkg.Expr) {
+		switch e := e.(type) {
+		case *logqlpkg.VectorAggregation:
+			add(e.Grouping)
+			walk(e.Inner)
+		case *logqlpkg.RangeAggregation:
+			add(e.Grouping)
+		case *logqlpkg.BinOpExpr:
+			walk(e.Left)
+			walk(e.Right)
+		}
+	}
+	walk(expr)
+	return out
 }
 
 var byClauseRE = regexp.MustCompile(`\bby\s*\(([^)]*)\)`)
@@ -2686,7 +2735,10 @@ func (req levelGroupingRequest) apply(labels, translated, stream map[string]stri
 }
 
 func requestedLevelGrouping(logql string) levelGroupingRequest {
-	req := levelGroupingRequest{query: logql}
+	var req levelGroupingRequest
+	if mayNameKeptLabel(logql) {
+		req.spelled = spelledGroupLabels(logql)
+	}
 	if !strings.Contains(logql, "level") {
 		return req
 	}
