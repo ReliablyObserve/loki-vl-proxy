@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `max by (pod, zone, rack) (count without (baz) (rate({app="uw"}[30s])))` on query_range with a step other than
+  the range answered one series per level, the level written into a by label the series lack (`{rack="info"}`),
+  where Loki answers `{}`. An outer `by` over a `without` now keeps only the labels the series have, as Loki does.
+
 ## [2.479.1] - 2026-12-17
 
 ### Fixed

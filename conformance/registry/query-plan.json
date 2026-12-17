@@ -407,9 +407,9 @@
           "not_plan": {
             "the route rule delegates the request": 1503
           },
-          "plan_matches_loki": 1099,
+          "plan_matches_loki": 1107,
           "plan_matches_loki_empty": 349,
-          "translator_matches_loki": 2400,
+          "translator_matches_loki": 2408,
           "float_tolerance": 0,
           "loki_choices": {
             "error series": 1,
@@ -421,19 +421,18 @@
           "pipeline_error_first_step_member": 421,
           "pipeline_error_same_series_equal": 421,
           "plan_differs_by_class": {
-            "adds a series Loki does not have": 9,
-            "misses a series Loki has": 2,
-            "series: adds a label": 7,
+            "adds a series Loki does not have": 1,
+            "series: adds a label": 1,
             "series: adds detected_level": 1
           },
           "translator_differs_by_class": {
             "adds a point Loki does not have": 40,
-            "adds a series Loki does not have": 34,
+            "adds a series Loki does not have": 26,
             "answers status 200 where Loki answers 400": 50,
             "answers status 400 where Loki answers 200": 1,
             "misses a point Loki has": 11,
-            "misses a series Loki has": 48,
-            "series: adds a label": 19,
+            "misses a series Loki has": 46,
+            "series: adds a label": 13,
             "series: adds detected_level": 2,
             "series: misses a label": 25,
             "series: misses an _extracted label": 1,
@@ -492,9 +491,9 @@
           "not_plan": {
             "the route rule delegates the request": 1556
           },
-          "plan_matches_loki": 1046,
+          "plan_matches_loki": 1054,
           "plan_matches_loki_empty": 312,
-          "translator_matches_loki": 2432,
+          "translator_matches_loki": 2440,
           "float_tolerance": 0,
           "loki_choices": {
             "error series": 12,
@@ -506,19 +505,18 @@
           "pipeline_error_first_step_member": 351,
           "pipeline_error_same_series_equal": 351,
           "plan_differs_by_class": {
-            "adds a series Loki does not have": 9,
-            "misses a series Loki has": 2,
-            "series: adds a label": 7,
+            "adds a series Loki does not have": 1,
+            "series: adds a label": 1,
             "series: adds detected_level": 1
           },
           "translator_differs_by_class": {
             "adds a point Loki does not have": 36,
-            "adds a series Loki does not have": 25,
+            "adds a series Loki does not have": 17,
             "answers status 200 where Loki answers 400": 55,
             "answers status 400 where Loki answers 200": 1,
             "misses a point Loki has": 3,
-            "misses a series Loki has": 37,
-            "series: adds a label": 21,
+            "misses a series Loki has": 35,
+            "series: adds a label": 15,
             "series: adds detected_level": 2,
             "series: misses a label": 39,
             "series: misses an _extracted label": 1,
@@ -574,9 +572,9 @@
           "not_plan": {
             "the route rule delegates the request": 1503
           },
-          "plan_matches_loki": 1099,
+          "plan_matches_loki": 1107,
           "plan_matches_loki_empty": 349,
-          "translator_matches_loki": 2400,
+          "translator_matches_loki": 2408,
           "float_tolerance": 0,
           "loki_choices": {
             "error series": 1,
@@ -588,19 +586,18 @@
           "pipeline_error_first_step_member": 421,
           "pipeline_error_same_series_equal": 421,
           "plan_differs_by_class": {
-            "adds a series Loki does not have": 9,
-            "misses a series Loki has": 2,
-            "series: adds a label": 7,
+            "adds a series Loki does not have": 1,
+            "series: adds a label": 1,
             "series: adds detected_level": 1
           },
           "translator_differs_by_class": {
             "adds a point Loki does not have": 40,
-            "adds a series Loki does not have": 34,
+            "adds a series Loki does not have": 26,
             "answers status 200 where Loki answers 400": 50,
             "answers status 400 where Loki answers 200": 1,
             "misses a point Loki has": 11,
-            "misses a series Loki has": 48,
-            "series: adds a label": 19,
+            "misses a series Loki has": 46,
+            "series: adds a label": 13,
             "series: adds detected_level": 2,
             "series: misses a label": 25,
             "series: misses an _extracted label": 1,
@@ -659,9 +656,9 @@
           "not_plan": {
             "the route rule delegates the request": 1556
           },
-          "plan_matches_loki": 1046,
+          "plan_matches_loki": 1054,
           "plan_matches_loki_empty": 312,
-          "translator_matches_loki": 2432,
+          "translator_matches_loki": 2440,
           "float_tolerance": 0,
           "loki_choices": {
             "error series": 12,
@@ -673,19 +670,18 @@
           "pipeline_error_first_step_member": 351,
           "pipeline_error_same_series_equal": 351,
           "plan_differs_by_class": {
-            "adds a series Loki does not have": 9,
-            "misses a series Loki has": 2,
-            "series: adds a label": 7,
+            "adds a series Loki does not have": 1,
+            "series: adds a label": 1,
             "series: adds detected_level": 1
           },
           "translator_differs_by_class": {
             "adds a point Loki does not have": 36,
-            "adds a series Loki does not have": 25,
+            "adds a series Loki does not have": 17,
             "answers status 200 where Loki answers 400": 55,
             "answers status 400 where Loki answers 200": 1,
             "misses a point Loki has": 3,
-            "misses a series Loki has": 37,
-            "series: adds a label": 21,
+            "misses a series Loki has": 35,
+            "series: adds a label": 15,
             "series: adds detected_level": 2,
             "series: misses a label": 39,
             "series: misses an _extracted label": 1,

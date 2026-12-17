@@ -384,6 +384,11 @@ func parseOriginalByLabels(logql string) []string {
 	if labels, ok := innermostByLabels(logql); ok {
 		return labels
 	}
+	if innermostWithout(logql) {
+		// The stats read each series' own labels (its stream and level) for the without to fold: no by label of a
+		// level above names a column of them.
+		return nil
+	}
 	var raw string
 	if m := outerByAfterRE.FindStringSubmatch(logql); m != nil {
 		raw = m[1]
@@ -400,6 +405,27 @@ func parseOriginalByLabels(logql string) []string {
 		}
 	}
 	return out
+}
+
+// innermostWithout reports a chain of vector aggregations (under any label_replace) whose innermost level groups
+// `without`.
+func innermostWithout(logql string) bool {
+	if !strings.Contains(logql, "without") {
+		return false
+	}
+	expr, ok := sharedLogQLExpr(stripOuterLabelReplace(strings.TrimSpace(logql)))
+	if !ok {
+		return false
+	}
+	var innermost *logqlpkg.VectorAggregation
+	for {
+		agg, ok := expr.(*logqlpkg.VectorAggregation)
+		if !ok {
+			break
+		}
+		innermost, expr = agg, agg.Inner
+	}
+	return innermost != nil && innermost.Grouping != nil && innermost.Grouping.Without
 }
 
 func (p *Proxy) handleStatsCompatRange(w http.ResponseWriter, r *http.Request, originalLogql string, stats physical.VLStats) bool {
