@@ -360,6 +360,23 @@ class ComputedReferenceParityTest(unittest.TestCase):
     """Daily 2026-11-04 (main 69d07019): every run whose answer differed from Loki's was one Loki's results
     cache answered whole; the run Loki computed matched main."""
 
+    def test_unverified_shifted_pipeline_error_blocks_the_candidate(self):
+        raw = daily_rows(["ERR"] * 2, ["ERR"] * 2, runs=2)
+        raw["step_matrix"] = True
+        for row in raw["rows"]:
+            row.pop("cache", None)
+            row.update(status=400, error_sha256=row["target"])
+            if row["target"] == "main" and row["run"] == 1:
+                row["error_series"] = {"verified": False, "problem": "missing proof"}
+        summary, _ = daily_summary(raw)
+        self.assertTrue(summary["valid"])
+        self.assertEqual(summary["rows"][0]["verdict"], "broken")
+        self.assertEqual(summary["rows"][0]["parity_vs_reference"], "differs")
+        observed = next(o for o in summary["rows"][0]["step_matrix"]["matrix"]
+                        if o["target"] == "main" and o["run"] == 1)
+        self.assertFalse(observed["error_body_match"])
+        self.assertFalse(observed["error_series"]["verified"])
+
     def test_topk_more_points_than_k_per_step_on_cached_runs(self):
         # control "topk rate by app" 1h: 5 x 721 steps = 3605 points; Loki's cached runs held up to 3612.
         main = ["series=ranked points=3605 sum=9812.4"] + [f"series=ranked points=3605 sum={9810 - k}" for k in range(1, 7)]

@@ -20,10 +20,13 @@ Loki could have named, proven against the same Loki:
   erroring sample at t0. Error labels are pinned and compared only where the log query sees them (a parser error,
   not an unwrap conversion, which happens after the last stage a log query runs).
 
+* the original metric with those label filters at the first failing step returns exactly the proxy's 400 bytes.
+
 Any other outcome (another type or template, a series without the error, no 400 for the whole window, no line, a
 request that fails) keeps the difference.
 """
 
+import hashlib
 import json
 import re
 import urllib.parse
@@ -40,7 +43,7 @@ def parts(text):
     m = PIPELINE_ERROR.match(text) if isinstance(text, str) else None
     if not m:
         return None
-    return m.group(1), m.group(2), m.group(3).strip()
+    return m.group(1), m.group(2), m.group(3)
 
 
 def labels_of(series):
@@ -115,16 +118,21 @@ def check(shape, loki_text, proxy_text, loki_url, query, start, step, steps, req
     if labels is None or labels.get("__error__") != proxy[0]:
         return False, dict(receipt, problem="the proxy's series does not carry the error")
     probes = []
+    invalid = []
 
     def ask(k):
         params = {"query": query, "start": start, "end": start + k * step, "step": step, "limit": 1, "direction": "backward"}
         status, body = request(f"{loki_url}/loki/api/v1/query_range?" + urllib.parse.urlencode(params))
         text = body.decode(errors="replace") if isinstance(body, bytes) else str(body)
+        if status != 200 and not same_error(status, text, proxy[0]):
+            invalid.append(k)
         probes.append([k, status])
         return status, text
 
     k = first_erroring_step(ask, start, step, steps, proxy[0])
     receipt["probes"] = probes
+    if invalid:
+        return False, dict(receipt, problem="first erroring step unavailable")
     if k is None:
         return False, dict(receipt, problem="Loki's whole window answers no pipeline error of that type")
     t0 = start + k * step
@@ -144,4 +152,17 @@ def check(shape, loki_text, proxy_text, loki_url, query, start, step, steps, req
     receipt.update(t0=t0, log_query=log, log_status=status, lines=lines)
     if status != 200 or lines == 0:
         return False, dict(receipt, problem="no line of the proxy's series in Loki's first erroring step")
+    # Keep the original metric and all of its stages. Pin the labels immediately
+    # after the declared log pipeline, before any unwrap. Compare the entire
+    # response, including the error details, quoting and final newline.
+    if query.count(spec["log_query"]) != 1:
+        return False, dict(receipt, problem="ambiguous metric pipeline")
+    metric = query.replace(spec["log_query"], pinned_query(spec["log_query"], labels, False), 1)
+    params = {"query": metric, "start": t0, "end": t0, "step": step}
+    status, body = request(f"{loki_url}/loki/api/v1/query_range?" + urllib.parse.urlencode(params))
+    exact = status == 400 and body == proxy_text.encode("utf-8")
+    receipt.update(metric_status=status, same_series_bytes=exact,
+                   metric_sha256=hashlib.sha256(body).hexdigest() if isinstance(body, bytes) else None)
+    if not exact:
+        return False, dict(receipt, problem="same-series metric did not return identical HTTP 400 bytes")
     return True, receipt

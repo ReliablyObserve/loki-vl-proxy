@@ -747,6 +747,34 @@ def empty_metadata_answer(status, body, shape):
     return isinstance(parsed, dict) and "error" not in parsed and parsed.get(key) in (None, [])
 
 
+def series_receipt(shape, reference, body, loki_url, query, end, secs, step, tenant, timeout):
+    """Keep the original byte comparison independent of the first-step oracle."""
+    digests = dict(loki_sha256=hashlib.sha256(reference).hexdigest(), proxy_sha256=hashlib.sha256(body).hexdigest())
+    try:
+        loki_text, proxy_text = reference.decode(), body.decode()
+    except UnicodeError:
+        return dict(digests, verified=False, problem="invalid UTF-8 error")
+    ok, receipt = error_series.check(shape, loki_text, proxy_text, loki_url, query, end - secs, step, secs // step,
+                                     lambda url: request_full(url, {}, tenant, timeout)[:2])
+    return dict(receipt, **digests, verified=ok)
+
+
+def verify_series_window(responses, shape, query, end, secs, step, targets, tenant, timeout):
+    """Check each measured window after all timed requests have finished."""
+    ref = responses.get("loki", {}).get("reply")
+    for name, value in responses.items():
+        if name == "loki":
+            continue
+        row, reply = value["row"], value.get("reply")
+        if row.get("status") != 400 and (not ref or ref[0] != 400):
+            continue
+        if not ref or not reply or ref[0] != 400 or reply[0] != 400:
+            row["error_series"] = dict(verified=False, problem="missing paired 400")
+        elif ref[1] != reply[1]:
+            row["error_series"] = series_receipt(shape, ref[1], reply[1], targets["loki"], query,
+                                                  end, secs, step, tenant, timeout)
+
+
 def first_window_correctness(responses, shape, rng, query, secs, step, end, targets, tenant, timeout, stitched=None):
     proof = dict(complete=False, end=end, history_start=end-secs-query_lookback(query), query=query,
                  range=rng, run=0, extra_reads=0, targets={}, measured_reference=None)
@@ -808,15 +836,15 @@ def first_window_correctness(responses, shape, rng, query, secs, step, end, targ
         facets = differ.diff(endpoint, ref["status"], decoded, status, parsed,
                              limit=shape.get("limit", 0), direction=shape.get("direction", "backward"), query=query,
                              documented_values=shape.get("documented_values"))
-        candidate = None
+        candidate = value.get("row", {}).get("error_series")
         if (shape.get("error_series") and status == ref["status"] == 400 and not shape.get("instant")
-                and facets and all(f["kind"] == "error-text" for f in facets)):
-            # Loki names a series of its first erroring step at random: the proxy's is accepted only when it is one
-            # Loki could have named, asked of the same Loki (error_series.check).
-            ok, candidate = error_series.check(shape, differ.error_text(decoded), differ.error_text(parsed), targets["loki"],
-                                               query, end - secs, step, secs // step,
-                                               lambda url: request_full(url, {}, tenant, timeout)[:2])
-            if ok:
+                and not unavailable and body != responses["loki"]["reply"][1]):
+            if candidate is None:
+                candidate = series_receipt(shape, responses["loki"]["reply"][1], body, targets["loki"],
+                                           query, end, secs, step, tenant, timeout)
+            if not facets:
+                facets = [differ.facet("error-text", "400 with different bytes", "raw body digests differ")]
+            if candidate["verified"] and all(f["kind"] == "error-text" for f in facets):
                 facets = [differ.facet(f["kind"], f["detail"], f["example"], documented=differ.DOC_ERROR_SERIES) for f in facets]
         proof["targets"][name] = dict(status=status, response_bytes=len(body), body_sha256=hashlib.sha256(body).hexdigest(),
                                       answer_proof=answer, parity_vs_reference=report.correctness_parity(shape, facets), facets=facets)
@@ -1239,6 +1267,7 @@ def main():
             query = shape_query(shape, step)
             for run in range(args.runs):
                 source_bodies, retained_bytes = {}, 0
+                verify_series = shape.get("error_series") and not shape.get("instant") and REFERENCE_TARGET in dict(targets)
                 if run == 0:
                     for flush_url in args.flush_before_run0:
                         flush_cache(flush_url, os.environ.get("AB_ADMIN_TOKEN", ""))
@@ -1298,7 +1327,7 @@ def main():
                         row["error_sha256"] = hashlib.sha256(body).hexdigest()
                     if recorded:
                         row["loki_source"] = "pre-flush"
-                    if args.range_plan and run == 0:
+                    if (args.range_plan and run == 0) or verify_series:
                         row["body_sha256"] = hashlib.sha256(body).hexdigest()
                         row["request_url"] = url
                         retained_bytes += len(body)
@@ -1339,6 +1368,9 @@ def main():
                         break
                 if aborted:
                     break
+                if verify_series:
+                    verify_series_window(source_bodies, shape, query, run_end, secs, step, dict(targets),
+                                         args.tenant, args.timeout)
                 if args.range_plan and run == 0:
                     original = first_window_correctness(source_bodies, shape, rname, query, secs, step, run_end,
                                                         dict(targets), args.tenant, args.timeout,

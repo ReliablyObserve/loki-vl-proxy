@@ -52,6 +52,10 @@ why: |
   log query with every label of the series pinned answers a line whose labels
   are exactly the series' in t0's range window. Error labels are pinned only
   where the log query sees them (a parser error, not an unwrap conversion).
+  For each differing original or moved window, the metric at t0 with
+  the ordinary labels pinned must also return HTTP 400 and the exact bytes
+  of the proxy response. The unrestricted digests remain distinct in the
+  report. A failed earlier probe cannot establish first-step membership.
   The facet is then marked with this case; any other outcome keeps the
   difference (tests: bench/ab/tests/test_error_series.py, a later series, a
   series no line has, a line with more labels, another type or template, a
@@ -70,7 +74,7 @@ compare:
   mode: observed
   fields: [status, error]
   expect: |
-    HTTP 400 with Loki's error type and template; the quoted series is one of
+    HTTP 400 with the complete Loki body for the named series, which belongs to
     Loki's first erroring step, which may differ from the one Loki quoted.
 gap:
   status: upstream

@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Grouped JSON metrics and unwrap conversion errors now include `detected_level` in the HTTP 400 response when the failing
+  stream has no stored level. The error quotes the level derived from the log line or `unknown`.
+- A JSON metric over unordered log rows now checks earlier windows before naming a later failing series
+  in an HTTP 400 response, including `stddev(count_over_time(...))`.
 - When the line count for a `/patterns` range times out, the proxy returns the timeout
   without starting grouped reads or sampling. The same replica backs off that count
   for ten seconds for the same tenant, selector and window (#2288).

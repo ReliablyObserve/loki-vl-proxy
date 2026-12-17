@@ -1736,7 +1736,9 @@ func (p *Proxy) unwrapRowReplay(ctx context.Context, probe unwrapErrorProbe, row
 	if err != nil {
 		return nil, false
 	}
-	if probe.numeric {
+	// A conversion error names the ingest level even when the outer
+	// aggregation omits it. Keep a stored level and derive only a missing one.
+	if probe.numeric || base[detectedLevelLabel] == "" {
 		levels := p.newLogRowLevels()
 		stream := levels.stream([]byte(row["_stream"]))
 		name := detectedLevelName(stream.labels)

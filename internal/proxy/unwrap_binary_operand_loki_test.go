@@ -41,7 +41,10 @@ func TestUnwrapBinaryOperandMatchesRecordedLoki(t *testing.T) {
 	ranged := func(q string) url.Values {
 		return url.Values{"query": {q}, "start": {strconv.FormatInt(at.UnixNano(), 10)}, "end": {strconv.FormatInt(at.Add(10*time.Minute).UnixNano(), 10)}, "step": {"60"}}
 	}
-	set := oraclerun.EngineDataSet{Streams: []oraclerun.EngineStream{{Labels: stream, Entries: []oraclerun.EngineEntry{{TS: badTS.UnixNano(), Line: line}}}}}
+	// The engine fixture bypasses HTTP ingestion. Supply the structured
+	// metadata Loki 3.7.10 assigns when this line is pushed without a level.
+	entry := oraclerun.EngineEntry{TS: badTS.UnixNano(), Line: line, Metadata: map[string]string{"detected_level": "unknown"}}
+	set := oraclerun.EngineDataSet{Streams: []oraclerun.EngineStream{{Labels: stream, Entries: []oraclerun.EngineEntry{entry}}}}
 	for i, q := range queries {
 		set.Requests = append(set.Requests,
 			oraclerun.EngineRequest{ID: fmt.Sprintf("instant/%d", i), Instant: true, Form: instant(q).Encode()},
