@@ -7,15 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [2.480.0] - 2026-12-17
-
 ### Changed
 
-- A range function over a label one logfmt list writes and unwraps, whether an alias
-  (`avg_over_time({app="payment-service"} | logfmt a="amount" | unwrap a [5m])`) or a plain key
-  (`| logfmt amount | unwrap amount`), answers a cold query_range of 30 minutes or more 25-50% faster. VictoriaLogs now
-  sends only the listed keys' values instead of every line, and keeps the line where its logfmt reader and Loki's may
-  differ. A read shorter than 20 minutes still reads the whole rows. The answers are unchanged.
 - A range function over `| logfmt --strict` (for example `sum by (level) (count_over_time({app="api"} | logfmt --strict [5m]))`)
   whose window holds no line the strict parser rejects is answered as the same query without the flag. The proxy
   first lists the window's distinct lines once and checks each with Loki's strict reading, instead of grouping every
@@ -119,6 +112,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   parser hints) now reads the first step's window alone first: when Loki's
   pipeline error or series limit is raised there (for example a key on every
   line), that is the answer and the rest of the range is not read.
+
+## [2.480.0] - 2026-12-17
+
+### Changed
+
+- A range function over a label one logfmt list writes and unwraps, whether an alias
+  (`avg_over_time({app="payment-service"} | logfmt a="amount" | unwrap a [5m])`) or a plain key
+  (`| logfmt amount | unwrap amount`), answers a cold query_range of 30 minutes or more 25-50% faster. VictoriaLogs now
+  sends only the listed keys' values instead of every line, and keeps the line where its logfmt reader and Loki's may
+  differ. A read shorter than 20 minutes still reads the whole rows. The answers are unchanged.
 
 ## [2.479.1] - 2026-12-17
 
