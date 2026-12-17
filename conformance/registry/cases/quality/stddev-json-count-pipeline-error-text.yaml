@@ -26,7 +26,8 @@ why: |-
 
   This isolates which window supplies the error. The seeded workload can
   have multiple failing pods in that window. Independent error text for
-  those requests remains open under #2167. Keep the F3 comparison in
+  those requests remains open under https://github.com/ReliablyObserve/loki-vl-proxy/issues/2167.
+  Keep the F3 comparison in
   bench/ab/base-differences.json until the full workload is verified.
 request:
   method: GET
