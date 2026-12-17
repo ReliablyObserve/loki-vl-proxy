@@ -530,7 +530,7 @@ func (c *unwrapCheck) startJSONEarlyOldest(ctx context.Context, p *Proxy) {
 		if end := from.Add(probe.window); end.Before(to) {
 			to = end
 		}
-		if f, outcome, err := c.jsonOldest(ctx, p, probe, run, base, from, to, last); err == nil && outcome == jsonOldestKept {
+		if f, outcome, err := c.jsonOldest(ctx, p, probe, run, base, from, to, last, true); err == nil && outcome == jsonOldestKept {
 			j.mu.Lock()
 			stopped := j.earlyStopped
 			if !stopped {
@@ -1004,13 +1004,16 @@ func (j *jsonErrorCheck) confirmHits(ctx context.Context, p *Proxy, c *unwrapChe
 		for i := range j.probes {
 			probe := &j.probes[i]
 			from, to, last := c.jsonWindows(probe)
-			// A raw row's mark is one instant: a line in no window of the probe (a step longer than its range
-			// leaves gaps between windows) gives Loki no sample, and takes no lookup.
-			if !h.from.IsZero() && h.to.Sub(h.from) == time.Nanosecond && !c.jsonVisible(h.from.UnixNano(), probe, last) {
-				continue
-			}
+			// A raw read is unordered. A mark in the first window can be
+			// confirmed at its timestamp. For a later mark, keep the prefix
+			// so jsonLookup checks the first window and then searches up to
+			// the mark in time order. Stats hits already delimit their buckets.
+			raw := !h.from.IsZero() && h.to.Sub(h.from) == time.Nanosecond
 			if !h.from.IsZero() {
-				if h.from.After(from) {
+				if raw && !c.jsonVisible(h.from.UnixNano(), probe, last) {
+					continue
+				}
+				if h.from.After(from) && (!raw || h.from.Before(from.Add(probe.window))) {
 					from = h.from
 				}
 				if h.to.Before(to) {
@@ -1039,7 +1042,7 @@ func (j *jsonErrorCheck) confirmHits(ctx context.Context, p *Proxy, c *unwrapChe
 				j.setUnsure()
 				return jsonFoundError{}, false
 			}
-			f, ok, err := c.jsonLookup(ctx, p, probe, from, to)
+			f, ok, err := c.jsonLookup(ctx, p, probe, from, to, raw)
 			if errors.Is(err, errJSONLookupUnbuilt) {
 				j.setUnsure() // no lookup to send: the marks stay unconfirmed
 				continue
@@ -1131,7 +1134,7 @@ func (c *unwrapCheck) jsonVisible(ts int64, probe *jsonErrorProbe, last time.Tim
 // (jsonCensus), or, where the census cannot group the rows, the next pages, each a
 // lookup of the request's budget (-json-error-check-max-lookups). Past the budget
 // the marks stay unconfirmed.
-func (c *unwrapCheck) jsonLookup(ctx context.Context, p *Proxy, probe *jsonErrorProbe, from, to time.Time) (jsonFoundError, bool, error) {
+func (c *unwrapCheck) jsonLookup(ctx context.Context, p *Proxy, probe *jsonErrorProbe, from, to time.Time, raw bool) (jsonFoundError, bool, error) {
 	base, run, err := c.jsonLookupBase(ctx, p, probe)
 	if err != nil {
 		return jsonFoundError{}, false, err
@@ -1147,7 +1150,7 @@ func (c *unwrapCheck) jsonLookup(ctx context.Context, p *Proxy, probe *jsonError
 	outcome := jsonOldestUnknown
 	if to.Sub(from) > time.Nanosecond {
 		var found jsonFoundError
-		found, outcome, err = c.jsonOldest(ctx, p, probe, run, base, from, chunkEnd, last)
+		found, outcome, err = c.jsonOldest(ctx, p, probe, run, base, from, chunkEnd, last, !raw)
 		if err != nil || outcome == jsonOldestKept {
 			return found, outcome == jsonOldestKept, err
 		}
@@ -1224,7 +1227,7 @@ func (c *unwrapCheck) jsonLookupBase(ctx context.Context, p *Proxy, probe *jsonE
 // found is Loki's error for the earliest kept one); dropped, when Loki fails on it and the plan or the tail drops it;
 // none, for a span without a failing row; unknown otherwise (Loki parses it, it is in no window, the answer does not
 // read). The request reads each probe's span once.
-func (c *unwrapCheck) jsonOldest(ctx context.Context, p *Proxy, probe *jsonErrorProbe, run *templatePipelineRun, base string, from, to, last time.Time) (jsonFoundError, jsonOldestOutcome, error) {
+func (c *unwrapCheck) jsonOldest(ctx context.Context, p *Proxy, probe *jsonErrorProbe, run *templatePipelineRun, base string, from, to, last time.Time, resolveTies bool) (jsonFoundError, jsonOldestOutcome, error) {
 	key := probe.plan.fetchQuery + "\x00" + probe.tailText + "\x00" + from.String() + "\x00" + to.String()
 	j := c.json
 	j.mu.Lock()
@@ -1280,6 +1283,12 @@ func (c *unwrapCheck) jsonOldest(ctx context.Context, p *Proxy, probe *jsonError
 		return jsonFoundError{}, jsonOldestUnknown, err
 	}
 	if outcome == jsonOldestKept {
+		// For an unordered raw mark, this row already proves a failure at
+		// the first step. Do not fetch a second series at the same instant
+		// or populate the tie-resolved cache used by the stats route.
+		if !resolveTies {
+			return found, outcome, nil
+		}
 		// Rows of other streams may share its instant, and the row the stats read returns is any of them: the lookup
 		// page of that one instant picks among them as a lookup does.
 		if page, built := spec.Lookup(base, int(j.Value(limitspec.JSONErrorLookupRows)), "__lvp_window_phase"); built {

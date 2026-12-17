@@ -881,3 +881,61 @@ func TestJSONEarlyOldestDecidesBeforeTheStatsRead(t *testing.T) {
 		})
 	}
 }
+
+// conformance: semantics/json-parser-error-fail-fast, quality/pipeline-error-series-chosen-at-random, semantics/pipeline-error-text-parity
+func TestJSONRawMarkNamesFirstFailingStep(t *testing.T) {
+	const query = `stddev(count_over_time({app="pay"} | json [5m]))`
+	start := time.Unix(1700000000, 0)
+	stamp := func(at time.Time) string { return at.UTC().Format(time.RFC3339Nano) }
+	early, late := start.Add(-time.Minute), start.Add(3*time.Minute)
+	row := func(at time.Time, pod string, marked bool) string {
+		fields := map[string]string{"_time": stamp(at), "_stream": `{app="pay",pod="` + pod + `"}`, "app": "pay", "pod": pod, "_msg": "not json"}
+		if marked {
+			fields[jsonErrorField] = "1"
+		}
+		b, _ := json.Marshal(fields)
+		return string(b)
+	}
+	var lookups atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/select/logsql/query" {
+			return
+		}
+		_ = r.ParseForm()
+		q := r.Form.Get("query")
+		if !strings.Contains(q, "| filter NOT "+jsonValidField+":*") {
+			// A raw read is unordered. The later stream happens to arrive first.
+			_, _ = io.WriteString(w, row(late, "late", true)+"\n"+row(early, "early", true)+"\n")
+			return
+		}
+		lookups.Add(1)
+		from, _ := time.Parse(time.RFC3339Nano, r.Form.Get("start"))
+		to, _ := time.Parse(time.RFC3339Nano, r.Form.Get("end"))
+		answer := ""
+		for _, x := range []struct {
+			at  time.Time
+			pod string
+		}{{early, "early"}, {late, "late"}} {
+			if !x.at.Before(from) && x.at.Before(to) {
+				answer = row(x.at, x.pod, false)
+				break
+			}
+		}
+		if strings.Contains(q, "row_min(_time)") {
+			_ = json.NewEncoder(w).Encode(map[string]string{censusRowField: answer})
+		} else if answer != "" {
+			_, _ = io.WriteString(w, answer+"\n")
+		}
+	}))
+	defer srv.Close()
+	p := newTestProxy(t, srv.URL)
+	v := url.Values{"query": {query}, "start": {stamp(start)}, "end": {stamp(start.Add(time.Hour))}, "step": {"5"}}
+	rec := httptest.NewRecorder()
+	p.handleQueryRange(rec, httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range?"+v.Encode(), nil))
+	if n := lookups.Load(); n != 1 {
+		t.Fatalf("want one confirmation of the early pod, got %d", n)
+	}
+	if rec.Code != 400 || !strings.Contains(rec.Body.String(), `pod="early"`) {
+		t.Fatalf("want the first step error, got %d %s", rec.Code, rec.Body.String())
+	}
+}
