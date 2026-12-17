@@ -31,7 +31,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   more than on main. Every logfmt list the proxy reads row by row before `unwrap`, a single key at the root such as
   `avg_over_time({app="payment-service"} | logfmt d="duration_ms" | unwrap d [5m])` included, now names a line's keys
   as Loki's parser does (`duration.ms` is the key `duration_ms`) and writes a value that is not valid UTF-8 as empty,
-  as Loki does. Answers cached before the fix for these queries are not served.
+  as Loki does. Answers cached before the fix for these queries are not served. Under Loki's parser hints an alias
+  whose source key the query does not name, such as
+  `max_over_time({app="payment-service"} | logfmt a="amount", msg | unwrap a [5m]) by (msg)`, now reads only the logs
+  whose line holds the alias's own key or that store the label: the others give no sample.
 
 ## [2.479.0] - 2026-12-16
 

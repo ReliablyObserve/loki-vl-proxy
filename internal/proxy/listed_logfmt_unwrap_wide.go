@@ -1,11 +1,13 @@
 package proxy
 
 import (
+	"regexp"
 	"slices"
 	"strings"
 	"unicode/utf8"
 
 	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/lower"
 )
 
@@ -205,4 +207,36 @@ func listedPlanFields(ra *logqlpkg.RangeAggregation, aggs int, ps *logqlpkg.Pars
 		return ps.Fields, aggs == 0 && !ra.HasOffset()
 	}
 	return listedLogfmtFields(ps.Fields, label)
+}
+
+// listedKeyTrailingSpace is the class of characters that may close a logfmt key before its '=' and that the label
+// name sanitizer trims: the Unicode white space above ASCII (a byte at or below ' ' ends the key before its '=').
+const listedKeyTrailingSpace = `[\x{85}\x{A0}\x{1680}\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{205F}\x{3000}]*`
+
+// listedHintedNarrowing is the VictoriaLogs filter of the rows a listed read under Loki's parser hints can take a
+// sample from, nil when it cannot tell. Under the hints the parser does not read a source key the query does not
+// name, so the alias the query unwraps (`| logfmt a="amount", msg | unwrap a [5m]) by (msg)`) is written only by a
+// key of its own name: a key whose name, trimmed and sanitized, is the alias, which for an alias of letters and digits
+// is the alias itself before its '=' (a key ends at a blank or '='; only Unicode white space may follow it there). A
+// row that stores the label unwraps the stored value, so it is kept too. Every other row has no sample and, the list
+// having no flag, no error: dropping it changes no answer (TestListedHintedNarrowingKeepsTheSampledRows).
+func listedHintedNarrowing(plan *templatePipelinePlan, lt *LabelTranslator) logsql.FilterExpr {
+	lp := plan.listedParse
+	if lp == nil || lp.required == nil || plan.unwrap == nil {
+		return nil
+	}
+	label := plan.unwrap.Label
+	i := slices.IndexFunc(lp.fields, func(f logqlpkg.ExtractionField) bool { return f.Name == label })
+	if i < 0 || lp.fields[i].Expression == label || lp.should(lp.fields[i].Expression) {
+		return nil
+	}
+	if !listedStoredLabelName.MatchString(label) || label == "level" ||
+		lt != nil && (lt.ToVL(label) != label || lt.isAliasLabel(label)) {
+		return nil
+	}
+	return logsql.Group{Expr: logsql.OrExpr{
+		Left: logsql.FieldFilter{Field: "_msg", Op: logsql.FieldOpRegexp,
+			Value: regexp.QuoteMeta(label) + listedKeyTrailingSpace + "=", Backquoted: true},
+		Right: logsql.FieldFilter{Field: label, Op: logsql.FieldOpAny},
+	}}
 }

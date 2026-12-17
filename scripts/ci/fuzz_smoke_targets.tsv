@@ -43,6 +43,7 @@ smoke	internal/proxy	FuzzLokiLogfmtPairs	12s	-	the logfmt reading terminates, yi
 smoke	internal/proxy	FuzzUnwrapParseLineExtractionList	12s	-	a parser extraction list reads any line, writes the listed labels and no other, and gives each one empty when the line lacks the key
 smoke	internal/proxy	FuzzListedLogfmtUnwrapPlan	12s	-	a logfmt list of two keys before an unwrap: the listed row read never takes a plain unwrapped key and gives each listed label the last pair of its source key or its own name
 smoke	internal/proxy	FuzzListedOutputSampleMatchesTheGeneralSample	12s	-	any line under a logfmt alias before an unwrap, with or without Loki's parser hints: the sample read straight from the line's pairs equals the general parse and sample of the same plan
+smoke	internal/proxy	FuzzListedHintedNarrowingKeepsTheSampledRows	12s	-	any line under a listed alias read with Loki's parser hints: a line whose read writes the unwrapped alias passes the narrowing's line filter
 smoke	internal/proxy	FuzzResponseKeyFencesMatchParsedTree	12s	-	every response key fence fires for the construct the parsed tree holds, in any keyword case, comment and name spelling, and keeps the keys its older screen fired for
 smoke	internal/proxy	FuzzNumericEqualityFence	12s	-	the numeric equality response fence fires on every query whose plan writes a numeric, duration or bytes equality after a json or logfmt parser
 smoke	internal/proxy	FuzzLevelAfterStageFence	12s	-	the fence of a detected_level filter after a stage fires on every query whose plan writes one

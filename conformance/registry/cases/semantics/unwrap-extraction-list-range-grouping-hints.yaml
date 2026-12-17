@@ -32,7 +32,13 @@ why: |
   under the hints (listedLogfmtParse, hints from lower.ParserHints) and takes
   the range grouping by another listed label too; answers cached before are
   fenced by `@unwrap-list-row-v1:` (lower.ListedLogfmtRowRead fires on every
-  query the listed read answers). Proven against Loki's engine and VictoriaLogs v1.56.0 and v1.49.0
+  query the listed read answers). Under the hints an alias whose source key
+  the hints leave out is written only by a key of its own name, so the raw
+  read asks VictoriaLogs only for the rows whose line holds that key before
+  an '=' (Unicode white space between them, which the sanitizer trims) or
+  that store the label (listedHintedNarrowing): every other row has no
+  sample and no error (TestListedHintedNarrowingKeepsTheSampledRows, with
+  mutations, and its fuzz). Proven against Loki's engine and VictoriaLogs v1.56.0 and v1.49.0
   through the real handlers, lowering on and off, instant and the three range
   kinds: 12 rows of the parser hints and the 3 range grouping rows that
   differed on the base commit, all equal to Loki.
@@ -56,10 +62,10 @@ gap:
   visual_reason: 'A series label and value difference on lines whose key order or source keys matter; proven by the recorded engine differential.'
   impact: edge
   effort: M
-  area: 'internal/proxy/listed_logfmt_unwrap_wide.go listedLogfmtParse, internal/queryplan/lower/unwrap_list_fence.go ParserHints'
+  area: 'internal/proxy/listed_logfmt_unwrap_wide.go listedLogfmtParse and listedHintedNarrowing, internal/queryplan/lower/unwrap_list_fence.go ParserHints'
   loki: 'only the keys the query needs, up to the pair that completes them; {msg=""} for a listed label written empty'
   proxy: 'Same series and values, lowering on and off'
-  planned_test: 'TestUnwrapExtractionListWideMatchesLoki (internal/querycorpus), TestListedOutputSampleMatchesTheGeneralSample, TestListedLogfmtRowFenceCoversTheRoute (internal/proxy), TestListedLogfmtRowRead (internal/queryplan/lower)'
+  planned_test: 'TestUnwrapExtractionListWideMatchesLoki (internal/querycorpus), TestListedOutputSampleMatchesTheGeneralSample, TestListedLogfmtRowFenceCoversTheRoute, TestListedHintedNarrowingKeepsTheSampledRows, TestListedHintedNarrowingReachesTheRead (internal/proxy), TestListedLogfmtRowRead (internal/queryplan/lower)'
   clusters: []
 perf:
   max_ratio: 2.0

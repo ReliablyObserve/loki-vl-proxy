@@ -21,6 +21,7 @@ import (
 	"unicode/utf8"
 
 	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/lokierr"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translator"
 )
@@ -90,6 +91,9 @@ type templatePipelinePlan struct {
 	// listedParse is the logfmt list of a listed logfmt read, run as Loki's parser runs it under the query's parser
 	// hints (listedLogfmtUnwrapPlan).
 	listedParse *listedLogfmtParse
+	// vlNarrow, when set, is a VictoriaLogs filter every row that can make a sample passes, added to the raw read of
+	// the prefix (listedHintedNarrowing).
+	vlNarrow logsql.FilterExpr
 }
 
 // templateUnwrapFuncs are the range functions over an unwrapped label the evaluator answers, by the name
@@ -1471,11 +1475,15 @@ var listedStoredLabelName = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9]*$`)
 // omits the label reads no row where no line holds it.
 func (p *Proxy) listedLogfmtUnwrapRoute(ctx context.Context, query string) *templatePipelinePlan {
 	plan := listedLogfmtUnwrapPlan(query)
-	if plan == nil || plan.storedLabel == "" {
+	if plan == nil {
+		return nil
+	}
+	lt := p.labelsFor(ctx)
+	plan.vlNarrow = listedHintedNarrowing(plan, lt)
+	if plan.storedLabel == "" {
 		return plan
 	}
 	label := plan.storedLabel
-	lt := p.labelsFor(ctx)
 	if !listedStoredLabelName.MatchString(label) || label == "level" ||
 		lt != nil && (lt.ToVL(label) != label || lt.isAliasLabel(label)) {
 		plan.storedLabel = ""
@@ -2354,6 +2362,9 @@ func (p *Proxy) templateRawSeriesOf(ctx context.Context, plan *templatePipelineP
 	query, err := p.translateQueryWithContext(ctx, plan.prefix)
 	if err != nil {
 		return nil, err
+	}
+	if plan.vlNarrow != nil {
+		query += " " + logsql.PipeFilter{Expr: plan.vlNarrow}.String()
 	}
 	reader, err := p.newOrderedJSONRowReader()
 	if err != nil {
