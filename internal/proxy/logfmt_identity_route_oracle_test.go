@@ -507,12 +507,8 @@ func logfmtRouteWantRead(q, mode string) string {
 	return "line"
 }
 
-func logfmtRouteProxyRead(t *testing.T, backend, q, mode string) (string, string) {
-	got, read, _ := logfmtRouteProxyReadWith(t, backend, q, mode, false)
-	return got, read
-}
-
-// logfmtRouteProxyReadWith is logfmtRouteProxyRead, with the plan lowering off when unlowered.
+// logfmtRouteProxyReadWith answers q through a proxy over backend at the replay grid mode, with the plan lowering off
+// when unlowered: the answer, the route that read it, and the response.
 func logfmtRouteProxyReadWith(t *testing.T, backend, q, mode string, unlowered bool) (string, string, *httptest.ResponseRecorder) {
 	t.Helper()
 	p, err := New(Config{BackendURL: backend, Cache: cache.New(60*time.Second, 1000), LogLevel: "error", BackendMinVersion: "v1.40.0",

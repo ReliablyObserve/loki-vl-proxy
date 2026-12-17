@@ -287,13 +287,9 @@ func (p *Proxy) orderedJSONSpanRows(ctx context.Context, query string, s timeSpa
 
 func ceilDiv64(a, b int64) int64 { return (a + b - 1) / b }
 
-// mergeOrderedJSONGridChunk adds a span's series to reader's, holding the series limit as new series come.
-func (p *Proxy) mergeOrderedJSONGridChunk(ctx context.Context, reader *orderedJSONRowReader, series map[string]manualSeriesSamples) error {
-	return p.mergeOrderedJSONGridPart(ctx, reader, series, nil)
-}
-
-// mergeOrderedJSONGridPart is mergeOrderedJSONGridChunk of a part read with its own step order (steps, nil for none),
-// which the reader's takes in first: past the limit the reader keeps no samples.
+// mergeOrderedJSONGridPart adds a part's series to reader's, holding the series limit as new series come. A part read
+// with its own step order (steps, nil for none) gives it to the reader's first: past the limit the reader keeps no
+// samples.
 func (p *Proxy) mergeOrderedJSONGridPart(ctx context.Context, reader *orderedJSONRowReader, series map[string]manualSeriesSamples, steps *orderedJSONStepOrder) error {
 	if reader.steps != nil && steps != nil {
 		reader.steps.merge(steps)

@@ -40,6 +40,7 @@ compare:
   expect: "Loki's answer: its series, its series limit error, or its pipeline error naming a series of its first failing step, the body byte for byte."
 gap:
   status: fixed
+  fixed_by: "this change"
   impact: edge
   effort: M
   area: 'internal/proxy logfmt_identity_route.go (serveLogfmtIdentityEntries), ordered_json_step_order.go'

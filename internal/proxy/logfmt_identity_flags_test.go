@@ -210,6 +210,8 @@ func TestLogfmtIdentityFlaggedLineReadOnly(t *testing.T) {
 // logfmtIdentityRepeatBackend is a VictoriaLogs whose rows repeat one of distinct lines bucket after bucket: bucket k
 // holds the line `b= n=<k mod distinct>`, so a window has at most distinct groups however long it is, and two spans of
 // one window hold the same lines. The bound counts a span's buckets of the request's grid (bucket wide). A stats read that is not the line read (the flag-blind routes) is counted as blind.
+// A raw-row read (the per-entry evaluator's) answers a row a bucket, the line `connection <k mod distinct> closed`
+// (text without pairs: one series bare or --strict), and is counted as rows.
 func logfmtIdentityRepeatBackend(t *testing.T, distinct int64, bucket time.Duration) (*httptest.Server, func() map[string]int) {
 	t.Helper()
 	var mu sync.Mutex
@@ -268,6 +270,14 @@ func logfmtIdentityRepeatBackend(t *testing.T, distinct int64, bucket time.Durat
 					n = distinct
 				}
 				fmt.Fprintf(w, `{"n":"%d"}`+"\n", n)
+				return
+			}
+			note("rows")
+			from, _ := time.Parse(time.RFC3339Nano, r.Form.Get("start"))
+			to, _ := time.Parse(time.RFC3339Nano, r.Form.Get("end"))
+			for k := statsExtentFloorDiv(from.UnixNano()+int64(bucket)-1, int64(bucket)); k*int64(bucket) < to.UnixNano(); k++ {
+				ts := time.Unix(0, k*int64(bucket)).UTC().Format(time.RFC3339Nano)
+				fmt.Fprintf(w, `{"_time":%q,"_stream":"{app=\"a\"}","app":"a","_msg":"connection %03d closed"}`+"\n", ts, ((k%distinct)+distinct)%distinct)
 			}
 		default:
 			http.NotFound(w, r)
@@ -335,7 +345,8 @@ func TestLogfmtIdentityFlaggedMovedWindow(t *testing.T) {
 
 // A window written with --keep-empty whose distinct lines are past the line read's bound answers what the window
 // without the flag answers when the series probe proves its series over the limit: Loki's series limit error (the
-// flag only adds labels). --strict past the bound stays open (semantics/logfmt-flags-bare-metric-past-line-bound).
+// flag only adds labels). --strict past the bound is not proved by the probe: the stage runs on each entry
+// (TestLogfmtIdentityEntriesSettledSteps, semantics/logfmt-flags-bare-metric-past-line-bound).
 //
 // conformance: semantics/logfmt-flags-bare-metric-identity
 func TestLogfmtIdentityKeepEmptyPastBoundSeriesLimit(t *testing.T) {
@@ -367,9 +378,57 @@ func TestLogfmtIdentityKeepEmptyPastBoundSeriesLimit(t *testing.T) {
 	if c := calls(); c["probe"] != 1 || c["blind"] != 0 || c["line"] != 0 {
 		t.Fatalf("--keep-empty past the bound: calls %v", c)
 	}
-	// --strict is not proved by the probe's series: the window is declined without it.
+	// --strict is not proved by the probe's series: the stage runs on each entry without it.
 	get(`count_over_time({app="a"} | logfmt --strict --keep-empty [5m])`, end.Add(2*time.Minute))
-	if c := calls(); c["probe"] != 0 || c["line"] != 0 {
+	if c := calls(); c["probe"] != 0 || c["line"] != 0 || c["rows"] == 0 {
 		t.Fatalf("--strict past the bound: calls %v", c)
+	}
+}
+
+// A flagged window past the line read's bound runs the stage on each entry (serveLogfmtIdentityEntries), each step's
+// sample reading the entries of its window alone: a window moved past one the proxy answered reads its settled steps
+// from the query steps cache and answers what a proxy that holds nothing answers.
+//
+// conformance: semantics/logfmt-flags-bare-metric-past-line-bound
+func TestLogfmtIdentityEntriesSettledSteps(t *testing.T) {
+	srv, calls := logfmtIdentityRepeatBackend(t, 100, 5*time.Second)
+	defer srv.Close()
+	newProxy := func() *Proxy {
+		cc := cache.NewWithMaxBytes(time.Minute, 100000, 256<<20)
+		t.Cleanup(cc.Close)
+		p, err := New(Config{BackendURL: srv.URL, Cache: cc, LogLevel: "error", LabelStyle: LabelStyleUnderscores,
+			MetadataFieldMode: MetadataFieldModeTranslated, MaxStatsQuerySeries: 60,
+			QueryRangeExtentCache: true, QueryRangeExtentCacheTTL: time.Hour})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { closeTestProxy(p) })
+		return p
+	}
+	// 100 distinct lines past a limit of 60, one series under --strict (no pairs).
+	const q = `count_over_time({app="a"} | logfmt --strict [1m])`
+	get := func(p *Proxy, start, end time.Time) (int, string) {
+		t.Helper()
+		params := url.Values{"query": {q}, "start": {fmt.Sprint(start.UnixNano())}, "end": {fmt.Sprint(end.UnixNano())}, "step": {"60"}}
+		rec := httptest.NewRecorder()
+		p.lowercaseQueryKeywords(p.handleQueryRange)(rec, httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range?"+params.Encode(), nil))
+		p.WaitOffRequestPathStores()
+		return rec.Code, rec.Body.String()
+	}
+	cached := newProxy()
+	end := time.Now().Add(-3 * time.Hour).Truncate(time.Minute)
+	code, cold := get(cached, end.Add(-time.Hour), end)
+	if c := calls(); code != http.StatusOK || c["rows"] == 0 || c["blind"] != 0 || strings.Count(cold, `"metric"`) != 1 {
+		t.Fatalf("cold window: %d %.300s, calls %v", code, cold, c)
+	}
+	before := internalOperationCount(cached, "query_steps_cache", "partial")
+	code, got := get(cached, end.Add(5*time.Minute-time.Hour), end.Add(5*time.Minute))
+	calls()
+	wantCode, want := get(newProxy(), end.Add(5*time.Minute-time.Hour), end.Add(5*time.Minute))
+	if code != wantCode || got != want {
+		t.Fatalf("moved window: %d %.400s\nwant %d %.400s", code, got, wantCode, want)
+	}
+	if internalOperationCount(cached, "query_steps_cache", "partial") <= before {
+		t.Fatal("the moved window read none of its settled steps from the cache")
 	}
 }

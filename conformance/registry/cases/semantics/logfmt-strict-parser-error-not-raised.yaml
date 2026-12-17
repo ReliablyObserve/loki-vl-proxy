@@ -36,6 +36,7 @@ compare:
   expect: "Loki's 400 with the LogfmtParserErr pipeline error, or its 200 under a sum without labels."
 gap:
   status: fixed
+  fixed_by: "this change"
   impact: edge
   effort: M
   area: 'internal/proxy logfmt_identity_route.go (serveWrappedFlaggedLogfmt), template_pipeline.go (parser hints)'

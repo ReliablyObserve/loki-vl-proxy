@@ -406,6 +406,22 @@ func logfmtIdentityText(selector logsql.FilterExpr, keepStream bool, more ...log
 
 // fetchLogfmtIdentityBuckets reads the buckets of every series of the identity: the samples carry their bucket's left
 // edge, as fetchBareParserStatsBuckets' do. ok is false for a window the route does not answer.
+// addBucketValues adds a stats_query_range group's finite bucket values to entry, at their buckets' times.
+func addBucketValues(entry *manualSeriesSamples, values []*fj.Value, start time.Time, bucket time.Duration) {
+	for _, pair := range values {
+		arr := pair.GetArray()
+		if len(arr) < 2 {
+			continue
+		}
+		ts, tsOK := snapSlidingBucketTimestamp(arr[0], start, bucket)
+		val, valErr := strconv.ParseFloat(string(arr[1].GetStringBytes()), 64)
+		if !tsOK || valErr != nil || math.IsNaN(val) || math.IsInf(val, 0) {
+			continue
+		}
+		entry.Samples = append(entry.Samples, rangeMetricSample{ts: ts, value: val})
+	}
+}
+
 func (p *Proxy) fetchLogfmtIdentityBuckets(ctx context.Context, plan *queryplan.Plan, stage *logqlpkg.ParserStage, spec bareParserMetricCompatSpec, evalStart, evalEnd, stepNs int64) (map[string]manualSeriesSamples, bool, error) {
 	bucket, ok := slidingStatsBucket(time.Duration(stepNs), spec.rangeWindow)
 	if !ok {
@@ -494,18 +510,7 @@ func (p *Proxy) fetchLogfmtIdentityBuckets(ctx context.Context, plan *queryplan.
 			series[key] = entry
 			continue
 		}
-		for _, pair := range values {
-			arr := pair.GetArray()
-			if len(arr) < 2 {
-				continue
-			}
-			ts, tsOK := snapSlidingBucketTimestamp(arr[0], fetchStart, bucket)
-			val, valErr := strconv.ParseFloat(string(arr[1].GetStringBytes()), 64)
-			if !tsOK || valErr != nil || math.IsNaN(val) || math.IsInf(val, 0) {
-				continue
-			}
-			entry.Samples = append(entry.Samples, rangeMetricSample{ts: ts, value: val})
-		}
+		addBucketValues(&entry, values, fetchStart, bucket)
 		series[key] = entry
 	}
 	if anyDirty {

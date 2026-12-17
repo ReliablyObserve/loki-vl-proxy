@@ -4518,16 +4518,11 @@ func (p *Proxy) readOrderedJSONMetricSpan(ctx context.Context, plan *orderedJSON
 	query += " | limit " + strconv.Itoa(reader.limit-reader.rows+1)
 	lt := p.labelsFor(ctx)
 	// VL's end is exclusive; Loki evaluation includes a line exactly at end.
-	params := url.Values{"query": {query}, "start": {from.UTC().Format(time.RFC3339Nano)}, "end": {to.Add(time.Nanosecond).UTC().Format(time.RFC3339Nano)}}
-	resp, err := p.vlPost(ctx, "/select/logsql/query", params)
+	resp, err := p.postOrderedJSONSpan(ctx, query, from, to)
 	if err != nil {
 		return err
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode >= 400 {
-		body, _ := readBodyLimited(resp.Body, maxUpstreamErrorBodyBytes)
-		return p.redactedBackendStatusError("backend returned", resp.StatusCode, body)
-	}
 	readLimit := reader.maxBytes - reader.read
 	if readLimit < math.MaxInt64 {
 		readLimit++ // one byte past the cap detects overflow
@@ -4546,6 +4541,7 @@ func (p *Proxy) readOrderedJSONMetricSpan(ctx context.Context, plan *orderedJSON
 	var firstErr *orderedJSONPipelineError
 	var firstTS int64
 	var row map[string]string
+	seriesLimit := p.resolvedMaxStatsQuerySeries(ctx)
 	for scanner.Scan() {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -4585,41 +4581,21 @@ func (p *Proxy) readOrderedJSONMetricSpan(ctx context.Context, plan *orderedJSON
 		}
 		labels, value, keep, err := sample(ctx, ts, row, base, desc, &reader.levels)
 		if err != nil {
-			// Raw rows arrive unordered. Keep the earliest visible failure
-			// in this span without sorting or issuing another backend read.
-			if failure, ok := err.(*orderedJSONPipelineError); ok && reader.steps != nil {
-				reader.steps.failure(ts, failure)
-				continue
+			held, err := reader.holdFailure(err, ts, phasedUnpack)
+			if err != nil {
+				return err
 			}
-			if failure, ok := err.(*orderedJSONPipelineError); phasedUnpack && ok {
-				firstErr, firstTS = failure, ts
-				continue
+			if held != nil {
+				firstErr, firstTS = held, ts
 			}
-			return err
+			continue
 		}
 		if firstErr != nil || !keep || labelsHoldReplacementChar(labels) {
 			continue
 		}
-		key := canonicalLabelsKey(labels)
-		if reader.steps != nil && !reader.steps.add(key, ts) {
-			clear(reader.series) // past the limit: the answer is an error, the samples are not kept
-			continue
+		if err := reader.keepSample(ctx, seriesLimit, labels, ts, value); err != nil {
+			return err
 		}
-		entry, exists := reader.series[key]
-		if !exists {
-			if reader.steps == nil {
-				if err := seriesLimitCollecting(ctx, len(reader.series), p.resolvedMaxStatsQuerySeries(ctx)); err != nil {
-					return err
-				}
-			}
-			entry.Metric = labels
-		}
-		if reader.grid != nil {
-			entry.Samples = appendGridSample(entry.Samples, rangeMetricSample{ts: reader.grid.canonical(ts), value: value})
-		} else {
-			entry.Samples = append(entry.Samples, rangeMetricSample{ts: ts, value: value})
-		}
-		reader.series[key] = entry
 	}
 	if err := scanner.Err(); err != nil {
 		return err
@@ -4632,6 +4608,64 @@ func (p *Proxy) readOrderedJSONMetricSpan(ctx context.Context, plan *orderedJSON
 		return firstErr
 	}
 	return ctx.Err()
+}
+
+// holdFailure keeps a sample's pipeline error at ts instead of ending the read: raw rows arrive unordered, so the
+// earliest visible failure is chosen without sorting or another backend read. In Loki's step order the order holds it
+// (nil, nil); in a phased unpack read it is returned for the caller to keep. Any other error ends the read.
+func (reader *orderedJSONRowReader) holdFailure(err error, ts int64, phasedUnpack bool) (*orderedJSONPipelineError, error) {
+	failure, ok := err.(*orderedJSONPipelineError)
+	switch {
+	case ok && reader.steps != nil:
+		reader.steps.failure(ts, failure)
+		return nil, nil
+	case ok && phasedUnpack:
+		return failure, nil
+	}
+	return nil, err
+}
+
+// postOrderedJSONSpan asks VictoriaLogs for the raw rows of query in [from, to]; an error status is the backend's
+// redacted error.
+func (p *Proxy) postOrderedJSONSpan(ctx context.Context, query string, from, to time.Time) (*http.Response, error) {
+	params := url.Values{"query": {query}, "start": {from.UTC().Format(time.RFC3339Nano)}, "end": {to.Add(time.Nanosecond).UTC().Format(time.RFC3339Nano)}}
+	resp, err := p.vlPost(ctx, "/select/logsql/query", params)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode >= 400 {
+		defer resp.Body.Close()
+		body, _ := readBodyLimited(resp.Body, maxUpstreamErrorBodyBytes)
+		return nil, p.redactedBackendStatusError("backend returned", resp.StatusCode, body)
+	}
+	return resp, nil
+}
+
+// keepSample adds a sample of the series labels name to the reader's series. In Loki's step order (reader.steps) a
+// series past the limit makes the answer the limit's error, which the order decides at the end, and no sample is kept
+// any more; without it the limit is checked as the series come.
+func (reader *orderedJSONRowReader) keepSample(ctx context.Context, limit int, labels map[string]string, ts int64, value float64) error {
+	key := canonicalLabelsKey(labels)
+	if reader.steps != nil && !reader.steps.add(key, ts) {
+		clear(reader.series)
+		return nil
+	}
+	entry, exists := reader.series[key]
+	if !exists {
+		if reader.steps == nil {
+			if err := seriesLimitCollecting(ctx, len(reader.series), limit); err != nil {
+				return err
+			}
+		}
+		entry.Metric = labels
+	}
+	if reader.grid != nil {
+		entry.Samples = appendGridSample(entry.Samples, rangeMetricSample{ts: reader.grid.canonical(ts), value: value})
+	} else {
+		entry.Samples = append(entry.Samples, rangeMetricSample{ts: ts, value: value})
+	}
+	reader.series[key] = entry
+	return nil
 }
 
 func (reader *orderedJSONRowReader) decodeSpanRow(scanner *bufio.Scanner, row map[string]string) (map[string]string, error) {
