@@ -18,7 +18,6 @@ import (
 	"time"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/cache"
-	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
 )
 
 // TestListedSafeLineReadsAsBothReadersDo: the lines the projection answers without their line (listedSafeLine) are
@@ -99,6 +98,8 @@ type projectionFakeVL struct {
 	// 500, "miss" leaves out the first row's stream.
 	streams                                       string
 	projected, byID, reads, listings, streamReads atomic.Int64
+	// lightReads counts the listings and projected reads that are not heavy reads (isHeavyBackendRequest).
+	lightReads atomic.Int64
 }
 
 func (f *projectionFakeVL) RoundTrip(r *http.Request) (*http.Response, error) {
@@ -107,18 +108,29 @@ func (f *projectionFakeVL) RoundTrip(r *http.Request) (*http.Response, error) {
 	var body bytes.Buffer
 	switch r.URL.Path {
 	case "/select/logsql/query":
-		if strings.Contains(q, "| uniq by (_stream_id, _stream)") {
+		if !isHeavyBackendRequest(r.URL.Path, r.Form, time.Hour) && (strings.Contains(q, "unpack_logfmt fields") || strings.Contains(q, "| stats by (_stream_id")) {
+			f.lightReads.Add(1)
+		}
+		if strings.Contains(q, "| stats by (_stream_id, _stream) count() as "+listedStreamRowsField) {
 			f.streamReads.Add(1)
 			if f.streams == "fail" {
 				return &http.Response{StatusCode: http.StatusInternalServerError, Body: io.NopCloser(strings.NewReader("down")), Request: r}, nil
 			}
-			seen := map[string]bool{}
-			for i, row := range f.rows {
-				if seen[row["_stream_id"]] || f.streams == "miss" && row["_stream_id"] == f.rows[0]["_stream_id"] {
+			counts, order := map[string]int{}, []string{}
+			streamOf := map[string]string{}
+			for _, row := range f.rows {
+				id := row["_stream_id"]
+				if f.streams == "miss" && id == f.rows[0]["_stream_id"] {
 					continue
 				}
-				seen[row["_stream_id"]] = true
-				b, _ := json.Marshal(map[string]string{"_stream_id": row["_stream_id"], "_stream": f.rows[i]["_stream"]})
+				if _, seen := counts[id]; !seen {
+					order = append(order, id)
+					streamOf[id] = row["_stream"]
+				}
+				counts[id]++
+			}
+			for _, id := range order {
+				b, _ := json.Marshal(map[string]string{"_stream_id": id, "_stream": streamOf[id], listedStreamRowsField: strconv.Itoa(counts[id])})
 				body.Write(append(b, '\n'))
 			}
 			break
@@ -128,7 +140,7 @@ func (f *projectionFakeVL) RoundTrip(r *http.Request) (*http.Response, error) {
 		if project {
 			f.projected.Add(1)
 		}
-		byID := strings.Contains(q, "| delete _msg, _stream,") || strings.HasSuffix(q, "| delete _msg, _stream")
+		byID := regexp.MustCompile(`\| delete _msg, _stream(,| |$)`).MatchString(q)
 		if project && byID {
 			f.byID.Add(1)
 		}
@@ -301,7 +313,12 @@ func TestListedProjectionMatchesTheWholeRows(t *testing.T) {
 						t.Fatalf("instant %t, fake %d: %d projected reads and %d stream listings, want 1 each at least", instant, i, f.projected.Load(), f.streamReads.Load())
 					}
 				}
-				if fakes[1].byID.Load() == 0 || fakes[2].byID.Load() != 0 {
+				for i, f := range fakes[1:] {
+					if f.lightReads.Load() != 0 {
+						t.Fatalf("instant %t, fake %d: %d stream listings or projected reads are not heavy reads; each is one, one after the other", instant, i+1, f.lightReads.Load())
+					}
+				}
+				if fakes[1].byID.Load() == 0 || fakes[2].byID.Load() != 0 || fakes[3].byID.Load() == 0 {
 					t.Fatalf("instant %t: rows read by _stream_id %d times with the listing and %d without it", instant, fakes[1].byID.Load(), fakes[2].byID.Load())
 				}
 				// The stored row is in the range's windows, not in the instant's; a stream the listing misses
@@ -451,15 +468,38 @@ func TestListedDupFilterNeedsTheWords(t *testing.T) {
 	}
 }
 
-// TestListedProjectionStreamsReadIsNotHeavy: the stream listing of a projected read is a read of log-query size, so it
-// takes no heavy-query slot next to the projected read it serves.
+// TestListedProjectionStreamsRowsPerStream: a listing of fewer than two rows per stream keeps the rows' _stream (a
+// read by _stream_id would send more bytes with its listing) and still gives the stream fields' hits; a listing past
+// listedProjectionStreamsMax streams gives neither.
 //
 // conformance: semantics/unwrap-listed-plain-key-long-window
-func TestListedProjectionStreamsReadIsNotHeavy(t *testing.T) {
-	params := listedHeadParams(`{app="pay"} | unpack_logfmt`, time.Unix(0, 0), time.Unix(86400*7, 0))
-	params.Set("query", params.Get("query")+" "+logsql.PipeUniq{By: []string{"_stream_id", "_stream"}}.String()+" "+
-		logsql.PipeLimit{N: listedProjectionStreamsMax + 1}.String())
-	if rawFetchRowBound(params) != listedProjectionStreamsMax+1 || isHeavyBackendRequest("/select/logsql/query", params, time.Hour) {
-		t.Fatalf("the stream listing %q is heavy (row bound %d)", params.Get("query"), rawFetchRowBound(params))
+func TestListedProjectionStreamsRowsPerStream(t *testing.T) {
+	listing := func(streams, rows int) []byte {
+		var b bytes.Buffer
+		for i := range streams {
+			fmt.Fprintf(&b, `{"_stream_id":"id%d","_stream":"{app=\"pay\",pod=\"p%d\"}","%s":"%d"}`+"\n", i, i, listedStreamRowsField, rows)
+		}
+		return b.Bytes()
+	}
+	for _, tc := range []struct {
+		streams, rows int
+		byID, fields  bool
+	}{
+		{3, 1, false, true},
+		{3, 2, true, true},
+		{listedProjectionStreamsMax, 2, true, true},
+		{listedProjectionStreamsMax + 1, 2, false, false},
+	} {
+		streams, fields := listedStreamsOf(listing(tc.streams, tc.rows))
+		if (streams != nil) != tc.byID || (fields != nil) != tc.fields {
+			t.Fatalf("%d streams of %d rows: streams %t, stream fields %t; want %t, %t", tc.streams, tc.rows, streams != nil, fields != nil, tc.byID, tc.fields)
+		}
+		if tc.fields {
+			want := []vlValueHits{{Value: "app", Hits: int64(tc.streams * tc.rows)}, {Value: "pod", Hits: int64(tc.streams * tc.rows)}}
+			slices.SortFunc(fields, func(a, b vlValueHits) int { return strings.Compare(a.Value, b.Value) })
+			if !slices.Equal(fields, want) {
+				t.Fatalf("%d streams of %d rows: stream fields %v, want %v", tc.streams, tc.rows, fields, want)
+			}
+		}
 	}
 }

@@ -538,19 +538,25 @@
     "helper": "listedProjectionStreams",
     "uses": [
       {
-        "family": "listed projection by _stream_id: each stream's labels read once per read, side by side with the field listings",
+        "family": "listed projection by _stream_id: each stream's labels and rows read once per read, side by side with field_names (in place of stream_field_names)",
         "callers": [
           "listed_logfmt_projection.go#listedProjectionInputs"
         ],
         "case": "semantics/unwrap-listed-plain-key-long-window",
-        "test": "TestListedProjectionMatchesTheWholeRows"
+        "test": "TestListedKeepFilterEachClauseMatters"
       }
     ],
     "reviews": [
       {
-        "family": "window of more than 9,999 streams",
+        "family": "window of more than 65,535 streams",
         "status": "excluded",
-        "reason": "The listing is bounded below a heavy read (listedProjectionStreamsMax); past it the rows keep their _stream, as before.",
+        "reason": "The listing is bounded (listedProjectionStreamsMax; a heavy read, as the projected read after it is); past it, or when it fails, the rows keep their _stream and a stream_field_names listing runs after it, one listing later on the critical path than the side-by-side listings without the stream listing; the A/B stack's 24h window lists 25,951 streams.",
+        "case": "semantics/unwrap-listed-plain-key-long-window"
+      },
+      {
+        "family": "window of fewer than two rows per stream",
+        "status": "excluded",
+        "reason": "A row by _stream_id saves about 140 bytes and the listing costs about 280 bytes per stream, so below two rows per stream (listedProjectionRowsPerStream) the rows keep their _stream; the listing still gives the stream fields' hits.",
         "case": "semantics/unwrap-listed-plain-key-long-window"
       },
       {

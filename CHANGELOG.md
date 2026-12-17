@@ -14,6 +14,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`| logfmt amount | unwrap amount`), answers a cold query_range of 30 minutes or more 25-50% faster. VictoriaLogs now
   sends only the listed keys' values instead of every line, and keeps the line where its logfmt reader and Loki's may
   differ. A read shorter than 20 minutes still reads the whole rows. The answers are unchanged.
+- The same range functions read each stream's labels once instead of on every row: VictoriaLogs sends each row's
+  `_stream_id` and one listing of the window's streams with their rows, which also replaces the `stream_field_names`
+  listing. VictoriaLogs sends half the bytes at 6h and 24h, and a cold query_range answers 6-8% faster. A window of
+  fewer than two rows per stream, of more than 65,535 streams, or a failed listing reads as before. The projection
+  also no longer sends a clause for VictoriaLogs' own missing-message value, which another clause already keeps.
 
 ### Fixed
 

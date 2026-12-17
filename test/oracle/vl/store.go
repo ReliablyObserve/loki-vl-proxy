@@ -151,10 +151,18 @@ func runStoreQuery(s *logstorage.Storage, tenant logstorage.TenantID, id, q stri
 			v = StoreVerdict{ID: id, Error: fmt.Sprintf("panic: %v", p)}
 		}
 	}()
+	listing, rest, isListing := strings.Cut(q, " ")
+	isListing = isListing && (listing == storeFieldNames || listing == storeStreamFieldNames)
+	if isListing {
+		q = rest
+	}
 	pq, err := logstorage.ParseQuery(q)
 	if err != nil {
 		v.Error = err.Error()
 		return v
+	}
+	if isListing {
+		return runStoreListing(s, tenant, v, listing, pq)
 	}
 	var mu sync.Mutex
 	write := func(_ uint, db *logstorage.DataBlock) {
@@ -177,6 +185,32 @@ func runStoreQuery(s *logstorage.Storage, tenant logstorage.TenantID, id, q stri
 	if err := s.RunQuery(qctx, write); err != nil {
 		v.Error = err.Error()
 		return v
+	}
+	sort.Slice(v.Rows, func(i, j int) bool { return fmt.Sprint(v.Rows[i]) < fmt.Sprint(v.Rows[j]) })
+	return v
+}
+
+// storeFieldNames and storeStreamFieldNames start a query answered by the field_names or stream_field_names
+// listing of the rest of it (what /select/logsql/field_names and /select/logsql/stream_field_names answer).
+const (
+	storeFieldNames       = "field_names"
+	storeStreamFieldNames = "stream_field_names"
+)
+
+// runStoreListing is VictoriaLogs' listing of the fields of the rows pq selects, a row per field (hits=N, value=name).
+func runStoreListing(s *logstorage.Storage, tenant logstorage.TenantID, v StoreVerdict, listing string, pq *logstorage.Query) StoreVerdict {
+	qctx := logstorage.NewQueryContext(context.Background(), &logstorage.QueryStats{}, []logstorage.TenantID{tenant}, pq, false, nil)
+	list := s.GetFieldNames
+	if listing == storeStreamFieldNames {
+		list = s.GetStreamFieldNames
+	}
+	names, err := list(qctx, "")
+	if err != nil {
+		v.Error = err.Error()
+		return v
+	}
+	for _, n := range names {
+		v.Rows = append(v.Rows, []string{fmt.Sprintf("hits=%d", n.Hits), "value=" + n.Value})
 	}
 	sort.Slice(v.Rows, func(i, j int) bool { return fmt.Sprint(v.Rows[i]) < fmt.Sprint(v.Rows[j]) })
 	return v

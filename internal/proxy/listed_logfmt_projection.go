@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -203,35 +204,16 @@ func listedProjectionPipes(keys []string, output, defaultMsg string, streamOnly 
 	return b.String()
 }
 
-// listedStreamOnlyFields are the stored fields of the window's rows that are stream fields on every row holding them
-// (stream_field_names counts as many rows as field_names): the row's _stream carries them, so the projection drops
-// them. A field some row stores as structured metadata stays. The two listings are read at once; a failed one drops
-// no field.
-func (p *Proxy) listedStreamOnlyFields(ctx context.Context, query string, from, to time.Time) []string {
-	params := listedHeadParams(query, from, to)
-	// Like the bucket merge's listings of its selector (rootStoredFields) they read block headers only, so they take
-	// no metadata-scan slot.
-	ctx = context.WithValue(ctx, rootFieldListingKey{}, true)
-	type listing struct {
-		items []vlValueHits
-		err   error
-	}
-	streams := make(chan listing, 1)
-	go func() {
-		items, err := p.fetchVLListingOnce(ctx, "/select/logsql/stream_field_names", params)
-		streams <- listing{items, err}
-	}()
-	fields, err := p.fetchVLListingOnce(ctx, "/select/logsql/field_names", params)
-	s := <-streams
-	if err != nil || s.err != nil {
-		return nil
-	}
+// listedStreamOnly are the fields of the field listing whose hits equal their stream-field hits: every row holding
+// them has them as stream fields, so the row's _stream carries them and the projection drops them (a field some row
+// stores as structured metadata stays), other than the level fields and VictoriaLogs' own.
+func listedStreamOnly(fields, streamFields []vlValueHits) []string {
 	hits := make(map[string]int64, len(fields))
 	for _, f := range fields {
 		hits[f.Value] = f.Hits
 	}
 	var out []string
-	for _, f := range s.items {
+	for _, f := range streamFields {
 		if f.Value == "level" || f.Value == detectedLevelLabel || strings.HasPrefix(f.Value, "_") {
 			continue // the evaluator reads the level fields; VictoriaLogs' own fields are dropped by name
 		}
@@ -258,40 +240,85 @@ func listedHeadParams(query string, from, to time.Time) url.Values {
 }
 
 // listedProjectionStreamsMax bounds the streams a projected read lists; a window of more keeps each row's _stream.
-// The listing asks for one stream more, which stays within a read of log-query size (heavyQueryRowThreshold), so it
-// waits for no heavy-query slot next to the projected read.
-const listedProjectionStreamsMax = heavyQueryRowThreshold - 1
+// Asking for more than heavyQueryRowThreshold rows makes the listing a heavy read, as the projected read after it is
+// (its row bound is above the threshold too): one request holds one heavy-query slot at a time. A 24h window of a
+// churning workload lists tens of thousands of streams (26k streams of 20 rows each on the A/B stack).
+const listedProjectionStreamsMax = 1<<16 - 1
+
+// listedProjectionRowsPerStream is the fewest rows per stream at which a projected read by _stream_id sends fewer
+// bytes than one keeping _stream: each row drops its _stream for a _stream_id (about 140 bytes less), and the listing
+// names each stream once (about 280 bytes).
+const listedProjectionRowsPerStream = 2
 
 // listedProjectionStreamsMaxBytes bounds the body of the stream listing: listedProjectionStreamsMax streams of 1 KiB.
 const listedProjectionStreamsMaxBytes = listedProjectionStreamsMax << 10
 
-// listedProjectionInputs reads what a projected read of query over [from, to] needs: the stream-only fields
-// (listedStreamOnlyFields) and the window's streams by _stream_id (listedProjectionStreams), side by side.
+// listedProjectionInputs reads what a projected read of query over [from, to] needs, side by side: the window's
+// streams by _stream_id with their row counts (listedProjectionStreams) and the field listing. The streams give each
+// stream field's hits as VictoriaLogs' stream_field_names counts them (the rows of the streams that carry the field),
+// so the stream-only fields need no stream_field_names listing. Without the streams (a failed listing, too many
+// streams) the rows keep their _stream and a stream_field_names listing, read after it, decides them.
 func (p *Proxy) listedProjectionInputs(ctx context.Context, query string, from, to time.Time) ([]string, map[string]string) {
-	done := make(chan map[string]string, 1)
-	go func() { done <- p.listedProjectionStreams(ctx, query, from, to) }()
-	streamOnly := p.listedStreamOnlyFields(ctx, query, from, to)
-	return streamOnly, <-done
+	type listed struct {
+		streams      map[string]string
+		streamFields []vlValueHits
+	}
+	done := make(chan listed, 1)
+	go func() {
+		streams, streamFields := p.listedProjectionStreams(ctx, query, from, to)
+		done <- listed{streams, streamFields}
+	}()
+	// Like the bucket merge's listings of its selector (rootStoredFields) the field listings read block headers only,
+	// so they take no metadata-scan slot.
+	listingCtx := context.WithValue(ctx, rootFieldListingKey{}, true)
+	params := listedHeadParams(query, from, to)
+	fields, err := p.fetchVLListingOnce(listingCtx, "/select/logsql/field_names", params)
+	l := <-done
+	if err != nil {
+		return nil, l.streams // a failed listing drops no field
+	}
+	if l.streamFields == nil {
+		streamFields, err := p.fetchVLListingOnce(listingCtx, "/select/logsql/stream_field_names", params)
+		if err != nil {
+			return nil, nil
+		}
+		return listedStreamOnly(fields, streamFields), nil
+	}
+	return listedStreamOnly(fields, l.streamFields), l.streams
 }
 
 // listedProjectionStreams lists the streams of the rows the selector and line filters of query select in [from, to]:
-// each _stream_id with its _stream. A stream's _stream_id names one stream of one tenant, so a projected row that
-// keeps only its _stream_id has the _stream listed here. Nil (no listing, more than listedProjectionStreamsMax
-// streams, a failed or unreadable read) keeps each row's _stream.
-func (p *Proxy) listedProjectionStreams(ctx context.Context, query string, from, to time.Time) map[string]string {
+// each _stream_id with its _stream and its rows, and from them the hits of each stream field. A stream's _stream_id
+// names one stream of one tenant (the tenant and a hash of its sorted labels), so a projected row that keeps only its
+// _stream_id has the _stream listed here. Nil streams keep each row's _stream: fewer than
+// listedProjectionRowsPerStream rows per stream, or no listing (nil stream fields too: more than
+// listedProjectionStreamsMax streams, a failed or unreadable read, an id listed with two streams).
+func (p *Proxy) listedProjectionStreams(ctx context.Context, query string, from, to time.Time) (map[string]string, []vlValueHits) {
 	params := listedHeadParams(query, from, to)
-	params.Set("query", params.Get("query")+" "+logsql.PipeUniq{By: []string{"_stream_id", "_stream"}}.String()+" "+
-		logsql.PipeLimit{N: listedProjectionStreamsMax + 1}.String())
+	params.Set("query", params.Get("query")+" "+logsql.PipeStats{
+		By:    []logsql.GroupKey{{Field: "_stream_id"}, {Field: "_stream"}},
+		Funcs: []logsql.StatsFuncAlias{{Func: logsql.Count{}, Alias: listedStreamRowsField}},
+	}.String()+" "+logsql.PipeLimit{N: listedProjectionStreamsMax + 1}.String())
 	resp, err := p.vlPost(ctx, "/select/logsql/query", params)
 	if err != nil {
-		return nil
+		return nil, nil
 	}
 	defer resp.Body.Close()
 	body, err := readBodyLimited(resp.Body, listedProjectionStreamsMaxBytes)
 	if err != nil || resp.StatusCode != http.StatusOK {
-		return nil
+		return nil, nil
 	}
+	return listedStreamsOf(body)
+}
+
+// listedStreamsOf reads the stream listing's rows: each _stream_id's _stream, and each stream field's hits, the rows
+// of the streams that carry it (as VictoriaLogs' stream_field_names counts them). Both are nil for an unreadable row,
+// one id with two streams or more than listedProjectionStreamsMax streams; the streams alone are nil below
+// listedProjectionRowsPerStream rows per stream.
+func listedStreamsOf(body []byte) (map[string]string, []vlValueHits) {
 	streams := make(map[string]string)
+	hits := make(map[string]int64)
+	var rows int64
 	for len(body) > 0 {
 		var line []byte
 		line, body, _ = bytes.Cut(body, []byte{'\n'})
@@ -301,20 +328,40 @@ func (p *Proxy) listedProjectionStreams(ctx context.Context, query string, from,
 		var row struct {
 			ID     string `json:"_stream_id"`
 			Stream string `json:"_stream"`
+			Rows   string `json:"__lvp_n"` // listedStreamRowsField
 		}
-		if json.Unmarshal(line, &row) != nil || row.ID == "" || row.Stream == "" {
-			return nil
+		if json.Unmarshal(line, &row) != nil {
+			return nil, nil
 		}
-		if old, seen := streams[row.ID]; seen && old != row.Stream {
-			return nil
+		id, stream := row.ID, row.Stream
+		n, nerr := strconv.ParseInt(row.Rows, 10, 64)
+		if id == "" || stream == "" || nerr != nil {
+			return nil, nil
 		}
-		streams[row.ID] = row.Stream
+		if _, seen := streams[id]; seen {
+			return nil, nil // one id with two streams
+		}
+		streams[id] = stream
+		rows += n
+		for name := range parseStreamLabelsUncached(stream) {
+			hits[name] += n
+		}
 	}
 	if len(streams) > listedProjectionStreamsMax {
-		return nil
+		return nil, nil
 	}
-	return streams
+	streamFields := make([]vlValueHits, 0, len(hits))
+	for name, n := range hits {
+		streamFields = append(streamFields, vlValueHits{Value: name, Hits: n})
+	}
+	if rows < listedProjectionRowsPerStream*int64(len(streams)) {
+		return nil, streamFields
+	}
+	return streams, streamFields
 }
+
+// listedStreamRowsField names the row count of each stream in the stream listing.
+const listedStreamRowsField = "__lvp_n"
 
 // listedProjectedBase reports a projected row whose series the line-free sample cannot answer: base stores the
 // listed label (the list writes it with the _extracted suffix) or an error label.

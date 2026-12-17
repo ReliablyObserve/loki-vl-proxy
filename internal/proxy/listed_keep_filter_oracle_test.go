@@ -77,9 +77,27 @@ func listedKeepOracleTexts() []string {
 	for i := range parts {
 		texts = append(texts, join(i))
 	}
+	listing := " " + logsql.PipeStats{By: []logsql.GroupKey{{Field: "_stream_id"}, {Field: "_stream"}},
+		Funcs: []logsql.StatsFuncAlias{{Func: logsql.Count{}, Alias: listedStreamRowsField}}}.String()
 	return append(texts,
-		`{app="lk"} `+logsql.PipeUniq{By: []string{"_stream_id", "_stream"}}.String(),
-		`{app="lk"} `+logsql.PipeFields{Labels: []string{"row", "_stream_id", "_stream"}}.String())
+		`{app="lk"}`+listing,
+		`{app="lk"} `+logsql.PipeFields{Labels: []string{"row", "_stream_id", "_stream"}}.String(),
+		`{app="sf"}`+listing,
+		`stream_field_names {app="sf"}`,
+		`field_names {app="sf"}`)
+}
+
+// listedStreamFieldRows are streams of several rows sharing labels, where team is a stream label of some streams and
+// a stored field of another's rows: the stream listing's hits must equal stream_field_names' for each of them.
+var listedStreamFieldRows = []struct {
+	stream [][2]string
+	fields [][2]string
+	rows   int
+}{
+	{[][2]string{{"app", "sf"}, {"team", "pay"}, {"zone", "a"}}, nil, 3},
+	{[][2]string{{"app", "sf"}, {"team", "pay"}}, nil, 2},
+	{[][2]string{{"app", "sf"}, {"zone", "b"}}, [][2]string{{"team", "ops"}}, 1},
+	{[][2]string{{"app", "sf"}}, [][2]string{{"region", "x"}}, 2},
 }
 
 func listedKeepOracleRows() []oraclerun.StoreRow {
@@ -90,6 +108,12 @@ func listedKeepOracleRows() []oraclerun.StoreRow {
 			fields = append(fields, [2]string{"_msg", w.line})
 		}
 		rows[i] = oraclerun.StoreRow{Stream: [][2]string{{"app", "lk"}, {"row", strconv.Itoa(i)}}, Fields: fields}
+	}
+	for _, sf := range listedStreamFieldRows {
+		for n := range sf.rows {
+			fields := append(slices.Clone(sf.fields), [2]string{"_msg", "amount=" + strconv.Itoa(n)})
+			rows = append(rows, oraclerun.StoreRow{Stream: sf.stream, Fields: fields})
+		}
 	}
 	return rows
 }
@@ -116,6 +140,13 @@ type listedKeepOracleVL struct {
 	// Listed maps each listed _stream_id to its _stream; Rows maps each row's index to its own _stream_id and _stream.
 	Listed map[string]string    `json:"listed"`
 	Rows   map[string][2]string `json:"rows"`
+	// Counts are the listed streams' row counts.
+	Counts []string `json:"counts"`
+	// StreamListing, StreamFieldNames and FieldNames are the rows VictoriaLogs answers for the stream listing,
+	// stream_field_names and field_names of listedStreamFieldRows, each row its fields as name=value.
+	StreamListing    [][]string `json:"stream_listing"`
+	StreamFieldNames [][]string `json:"stream_field_names"`
+	FieldNames       [][]string `json:"field_names"`
 }
 
 func recordListedKeepOracle(t *testing.T) {
@@ -134,7 +165,7 @@ func recordListedKeepOracle(t *testing.T) {
 				t.Fatalf("%s: VictoriaLogs rejects %s: %s", v.version, texts[i], a.Error)
 			}
 		}
-		keepTexts := len(texts) - 2
+		keepTexts := len(texts) - 5
 		for _, a := range got[:keepTexts] {
 			var rows []int
 			for _, s := range selectedRows(a) {
@@ -155,10 +186,12 @@ func recordListedKeepOracle(t *testing.T) {
 		out.Listed, out.Rows = map[string]string{}, map[string][2]string{}
 		for _, r := range got[keepTexts].Rows {
 			out.Listed[field(r, "_stream_id")] = field(r, "_stream")
+			out.Counts = append(out.Counts, field(r, listedStreamRowsField))
 		}
 		for _, r := range got[keepTexts+1].Rows {
 			out.Rows[field(r, "row")] = [2]string{field(r, "_stream_id"), field(r, "_stream")}
 		}
+		out.StreamListing, out.StreamFieldNames, out.FieldNames = got[keepTexts+2].Rows, got[keepTexts+3].Rows, got[keepTexts+4].Rows
 		rec.VL[v.version] = out
 	}
 	f, err := os.Create(listedKeepOraclePath)
@@ -185,7 +218,9 @@ func recordListedKeepOracle(t *testing.T) {
 //   - left out one at a time, each clause loses the row only it keeps: no clause can go without a hazard row
 //     answering otherwise (a mutation test of the filter);
 //   - the stream listing of a projection by _stream_id (listedProjectionStreams) gives each row's own _stream for
-//     its _stream_id, one _stream per _stream_id.
+//     its _stream_id, one _stream per _stream_id, with the stream's row count;
+//   - the stream-field hits the proxy sums from that listing (listedStreamsOf) equal stream_field_names' name for
+//     name, so the stream-only fields (listedStreamOnly) are the ones both field listings give.
 //
 // conformance: semantics/unwrap-extraction-list-route-open
 func TestListedKeepFilterEachClauseMatters(t *testing.T) {
@@ -245,10 +280,64 @@ func TestListedKeepFilterEachClauseMatters(t *testing.T) {
 		if len(vl.Rows) != len(listedKeepWitnesses) || len(vl.Listed) != len(listedKeepWitnesses) {
 			t.Fatalf("%s: %d rows and %d listed streams, want %d each", version, len(vl.Rows), len(vl.Listed), len(listedKeepWitnesses))
 		}
+		for _, n := range vl.Counts {
+			if n != "1" {
+				t.Errorf("%s: a stream of one row is listed with %s rows", version, n)
+			}
+		}
 		for row, idStream := range vl.Rows {
 			if idStream[0] == "" || vl.Listed[idStream[0]] != idStream[1] {
 				t.Errorf("%s: row %s has _stream_id %q and _stream %q; the listing gives %q", version, row, idStream[0], idStream[1], vl.Listed[idStream[0]])
 			}
 		}
+		checkListedStreamFieldHits(t, version, vl)
+	}
+}
+
+// checkListedStreamFieldHits holds the stream-field hits listedStreamsOf sums from VictoriaLogs' stream listing to
+// VictoriaLogs' own stream_field_names, and the stream-only fields of both to app and zone (team is also stored).
+func checkListedStreamFieldHits(t *testing.T, version string, vl listedKeepOracleVL) {
+	t.Helper()
+	var body []byte
+	for _, r := range vl.StreamListing {
+		row := map[string]string{}
+		for _, f := range r {
+			name, value, _ := strings.Cut(f, "=")
+			row[name] = value
+		}
+		b, err := json.Marshal(row)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body = append(append(body, b...), '\n')
+	}
+	streams, summed := listedStreamsOf(body)
+	if len(streams) != len(listedStreamFieldRows) {
+		t.Fatalf("%s: %d streams listed, want %d", version, len(streams), len(listedStreamFieldRows))
+	}
+	hits := func(rows [][]string) []vlValueHits {
+		var out []vlValueHits
+		for _, r := range rows {
+			n, err := strconv.ParseInt(strings.TrimPrefix(r[0], "hits="), 10, 64)
+			if err != nil || !strings.HasPrefix(r[1], "value=") {
+				t.Fatalf("%s: listing row %v", version, r)
+			}
+			out = append(out, vlValueHits{Value: strings.TrimPrefix(r[1], "value="), Hits: n})
+		}
+		return out
+	}
+	byName := func(items []vlValueHits) []vlValueHits {
+		items = slices.Clone(items)
+		slices.SortFunc(items, func(a, b vlValueHits) int { return strings.Compare(a.Value, b.Value) })
+		return items
+	}
+	want := hits(vl.StreamFieldNames)
+	if !slices.Equal(byName(summed), byName(want)) {
+		t.Errorf("%s: stream-field hits summed from the listing %v, stream_field_names %v", version, byName(summed), byName(want))
+	}
+	fields := hits(vl.FieldNames)
+	got, own := listedStreamOnly(fields, summed), listedStreamOnly(fields, want)
+	if !slices.Equal(got, own) || !slices.Equal(own, []string{"app", "zone"}) {
+		t.Errorf("%s: stream-only fields %v from the listing, %v from stream_field_names, want [app zone]", version, got, own)
 	}
 }

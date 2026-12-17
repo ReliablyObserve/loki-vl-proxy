@@ -30,10 +30,10 @@ func listedUnwrapFakeVL(s0 time.Time, rows int) benchRoundTrip {
 		fmt.Fprintf(&body, `{"_msg":%q,"_stream":%q,"_stream_id":"0000%020d","_time":%q,"app":"payment-service","env":"production","level":"info","namespace":"prod","pod":%q}`+"\n",
 			line, stream, i%720, ts.UTC().Format(time.RFC3339Nano), pod)
 		// The projection's row (listedProjectionPipes): the listed key's value, the stream ID, no line, no stream field;
-		// the stream listing (listedProjectionStreams) names each stream once.
+		// the stream listing (listedProjectionStreams) names each stream once with its rows.
 		fmt.Fprintf(&projected, `{"__lvp_u_amount":"%d.%02d","_stream_id":"0000%020d","_time":%q,"level":"info"}`+"\n", i%9999, i%100, i%720, ts.UTC().Format(time.RFC3339Nano))
 		if i < 720 {
-			fmt.Fprintf(&streams, `{"_stream_id":"0000%020d","_stream":%q}`+"\n", i, stream)
+			fmt.Fprintf(&streams, `{"_stream_id":"0000%020d","_stream":%q,"%s":"%d"}`+"\n", i, stream, listedStreamRowsField, (rows-i+719)/720)
 		}
 	}
 	payload := body.Bytes()
@@ -45,7 +45,7 @@ func listedUnwrapFakeVL(s0 time.Time, rows int) benchRoundTrip {
 		if r.URL.Path == "/select/logsql/query" {
 			answer, ctype = nil, "application/stream+json"
 			switch q := r.Form.Get("query"); {
-			case strings.Contains(q, "| uniq by (_stream_id, _stream)"):
+			case strings.Contains(q, "| stats by (_stream_id, _stream) count()"):
 				answer = streams.Bytes()
 			case strings.Contains(q, "unpack_logfmt fields"):
 				answer = projected.Bytes()
