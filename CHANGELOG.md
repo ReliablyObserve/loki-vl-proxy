@@ -12,6 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Grouped JSON metrics and unwrap conversion errors now include `detected_level` in the HTTP 400 response when the failing
   stream has no stored level. The error quotes the level derived from the log line or `unknown`.
 
+## [2.480.0] - 2026-12-17
+
 ### Changed
 
 - A range function over a label one logfmt list writes and unwraps, whether an alias
