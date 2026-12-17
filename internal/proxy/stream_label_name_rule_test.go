@@ -122,3 +122,36 @@ func TestStreamLabelNameMatchesRecordedLoki(t *testing.T) {
 		}
 	}
 }
+
+// BenchmarkStreamLabelNames is the cost of naming one stream label: a plain name, a name a stream keeps and a stored
+// field renames, and a name Loki cannot hold. The stored rule on the same names is the reference.
+func BenchmarkStreamLabelNames(b *testing.B) {
+	for _, name := range []string{"service_name", "a__b", "k8s.pod.name"} {
+		b.Run("stream/"+name, func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				_ = StreamLabelName(name)
+			}
+		})
+		b.Run("stored/"+name, func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				_ = SanitizeLabelName(name)
+			}
+		})
+	}
+	lt := NewLabelTranslator(LabelStyleUnderscores, nil).forAliasScope(aliasKeyOf(1))
+	stream := map[string]string{"service_name": "x", "a__b": "y", "a_": "z", "app": "w", "k8s.pod.name": "p"}
+	b.Run("TranslateStreamLabelsMap", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			_ = lt.TranslateStreamLabelsMap(stream)
+		}
+	})
+	b.Run("TranslateLabelsMap", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			_ = lt.TranslateLabelsMap(stream)
+		}
+	})
+}

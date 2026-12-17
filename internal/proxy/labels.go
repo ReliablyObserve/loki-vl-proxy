@@ -224,16 +224,11 @@ func (lt *LabelTranslator) learnAliases(fields []string, stream bool) {
 		return
 	}
 
-	// The scope the view reads: a view made before its scope was registered holds none, and the live one is read.
-	var streamKept func(string) bool = func(string) bool { return false }
-	if !stream {
-		sc := lt.learned
-		if sc == nil {
-			sc = lt.learnedScopes.lookup(*lt.scopeKey)
-		}
-		streamKept = sc.isStreamKept
-	}
-	buckets := make(map[string]map[string]struct{}, len(fields))
+	// The scope the view reads, found when a name first needs it: a view made before its scope was registered holds
+	// none, and the live one is read.
+	var scope *learnedAliasScope
+	scoped := false
+	var buckets map[string]map[string]struct{}
 	var kept []string
 	for _, field := range fields {
 		field = strings.TrimSpace(field)
@@ -247,10 +242,18 @@ func (lt *LabelTranslator) learnAliases(fields []string, stream bool) {
 				kept = append(kept, field)
 			}
 		} else {
-			if streamKept(field) {
-				continue
-			}
 			alias = strings.TrimSpace(lt.ToLoki(field))
+			if alias != field && alias != "" {
+				if !scoped {
+					if scope = lt.learned; scope == nil {
+						scope = lt.learnedScopes.lookup(*lt.scopeKey)
+					}
+					scoped = true
+				}
+				if scope.isStreamKept(field) {
+					continue
+				}
+			}
 		}
 		if alias == "" || alias == field {
 			continue
@@ -261,6 +264,9 @@ func (lt *LabelTranslator) learnAliases(fields []string, stream bool) {
 		}
 		if _, ok := knownUnderscoreToDot[alias]; ok {
 			continue
+		}
+		if buckets == nil {
+			buckets = make(map[string]map[string]struct{}, len(fields))
 		}
 		bucket := buckets[alias]
 		if bucket == nil {
@@ -533,8 +539,13 @@ func (lt *LabelTranslator) learnFieldAliasesFromMap(labels map[string]string, ki
 	if lt == nil || lt.style != LabelStyleUnderscores || len(labels) == 0 {
 		return
 	}
+	// A name the stored rule leaves as it is (isValidLabelName) teaches nothing to either learner, so the common map
+	// of plain names allocates nothing and reads no scope.
 	var fields, streamFields []string
 	for field := range labels {
+		if field != "" && isValidLabelName(field) {
+			continue
+		}
 		if kind == labelsAreStream {
 			streamFields = append(streamFields, field)
 			continue

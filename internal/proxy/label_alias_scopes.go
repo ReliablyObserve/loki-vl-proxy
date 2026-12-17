@@ -98,8 +98,9 @@ type learnedAliasScope struct {
 	ambiguous map[string]struct{}
 	// streamKept are the stream fields whose Loki name is the field's own where a stored field of that name is
 	// renamed (a__b, a_, __x): they teach no alias from a listing of every field (LearnStreamFieldAliases).
-	streamKept map[string]struct{}
-	held       int64 // names reserved by and installed in this scope, guarded by the store's mu
+	streamKept    map[string]struct{}
+	anyStreamKept atomic.Bool // streamKept holds a name: the stored learners read it only then
+	held          int64       // names reserved by and installed in this scope, guarded by the store's mu
 
 	view *LabelTranslator // guarded by the store's mu
 }
@@ -345,6 +346,7 @@ func (s *learnedAliasStore) learn(view *LabelTranslator, buckets map[string]map[
 				sc.streamKept = make(map[string]struct{})
 			}
 			sc.streamKept[field] = struct{}{}
+			sc.anyStreamKept.Store(true)
 			added++
 			if alias := view.ToLoki(field); sc.lokiToVL[alias] == field {
 				delete(sc.lokiToVL, alias)
@@ -545,7 +547,7 @@ func (s *learnedAliasStore) dropViews() {
 
 // isStreamKept reports a stream field the scope knows keeps its name; false for a nil scope.
 func (sc *learnedAliasScope) isStreamKept(field string) bool {
-	if sc == nil {
+	if sc == nil || !sc.anyStreamKept.Load() {
 		return false
 	}
 	sc.mu.RLock()
