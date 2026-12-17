@@ -82,7 +82,7 @@ func listedStatsEval(t testing.TB, pipes []logsql.Pipe, line string, stored map[
 			case logsql.FieldOpPhrase:
 				// A word: a run of letters, digits and underscores.
 				ok = slices.Contains(strings.FieldsFunc(v, func(r rune) bool {
-					return !(r == '_' || r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= utf8.RuneSelf)
+					return r != '_' && (r < '0' || r > '9') && (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') && r < utf8.RuneSelf
 				}), f.Value)
 			default:
 				t.Fatalf("op %v", f.Op)

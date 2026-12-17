@@ -139,7 +139,7 @@ func (p *Proxy) listedStatsWitnesses(r *listedStatsRead) []logsql.Pipe {
 	flag := func(value string, cond logsql.FilterExpr) logsql.Pipe {
 		return logsql.PipeFormat{Template: value, ResultField: listedStatsHazard, If: cond}
 	}
-	var stored logsql.FilterExpr = logsql.Or(logsql.FieldAny(r.label), logsql.FieldAny(r.source))
+	stored := logsql.Or(logsql.FieldAny(r.label), logsql.FieldAny(r.source))
 	for _, o := range r.others {
 		stored = logsql.Or(stored, logsql.FieldAny(o))
 	}
