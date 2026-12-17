@@ -269,6 +269,8 @@ func TestListedStatsWitnessesAreLoadBearing(t *testing.T) {
 		stored     map[string]string
 	}{
 		{listedStatsFlagStored, "msg=x amount=1", map[string]string{"msg": "zz"}},
+		{listedStatsFlagStored, "msg=x amount=1", map[string]string{unwrapBadField: "0"}},
+		{listedStatsFlagStored, "msg=x amount=1", map[string]string{listedStatsPrefix + "amount": "9"}},
 		{listedStatsFlagClass, "msg=a\x01b amount=5", nil},
 		{listedStatsFlagEmptyKey, `="a amount=5 b" msg=x`, nil},
 		{listedStatsFlagEmptyKey, "msg='hi there' amount=4", nil},
@@ -320,9 +322,9 @@ func FuzzListedStatsWitnesses(f *testing.F) {
 	})
 }
 
-// listedStatsFake is a VictoriaLogs that answers the stats read with stats, the field listing with fields and the
-// raw read with one row, and counts the reads by path.
-func listedStatsFake(t *testing.T, stats string, fields []string) (*httptest.Server, func() map[string]int) {
+// listedStatsFake is a VictoriaLogs that answers the stats read with stats and the raw read with one row, and counts
+// the reads by path.
+func listedStatsFake(t *testing.T, stats string) (*httptest.Server, func() map[string]int) {
 	var mu sync.Mutex
 	calls := map[string]int{}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -334,12 +336,6 @@ func listedStatsFake(t *testing.T, stats string, fields []string) (*httptest.Ser
 		case "/select/logsql/stats_query_range":
 			w.Header().Set("Content-Type", "application/json")
 			fmt.Fprint(w, stats)
-		case "/select/logsql/field_names":
-			var vals []string
-			for _, f := range fields {
-				vals = append(vals, fmt.Sprintf(`{"value":%q,"hits":1}`, f))
-			}
-			fmt.Fprintf(w, `{"values":[%s]}`, strings.Join(vals, ","))
 		default:
 			w.Header().Set("Content-Type", "application/stream+json")
 			fmt.Fprintln(w, `{"_time":"2026-01-01T00:02:30Z","_stream":"{app=\"pay\"}","_msg":"amount=3 msg=x","app":"pay","detected_level":"info"}`)
@@ -359,11 +355,23 @@ func listedStatsFake(t *testing.T, stats string, fields []string) (*httptest.Ser
 
 // listedStatsAnswer is a stats answer of one group with hazard flag hz and one bucket of value v at ts.
 func listedStatsAnswer(hz string, ts int64, v string) string {
-	return fmt.Sprintf(`{"status":"success","data":{"resultType":"matrix","result":[{"metric":{"__name__":"c","_stream":"{app=\"pay\"}","__lvp_md":"{\"app\":\"pay\",\"detected_level\":\"info\"}","__lvp_bad":"0","__lvp_hz":%q,"__lvp_p_msg":"x"},"values":[[%d,%q]]}]}}`, hz, ts, v)
+	return listedStatsAnswerOf(listedStatsGroup(`{\"_time\":\"\",\"_stream\":\"{app=\\\"pay\\\"}\",\"app\":\"pay\",\"detected_level\":\"info\",\"__lvp_p_msg\":\"x\",\"__lvp_p_amount\":\"\"}`, hz, ts, v))
 }
 
-// TestListedStatsOneReadAndFallback: a clean answer is served from the one stats read (the field listing beside it is
-// read once and then cached), and a flagged group sends the request to the raw read.
+// listedStatsGroup is one group of a stats answer: the pack md (JSON text, escaped for a JSON string), hazard flag
+// hz and one bucket of value v at ts.
+func listedStatsGroup(md, hz string, ts int64, v string) string {
+	return fmt.Sprintf(`{"metric":{"__name__":"c","_stream":"{app=\"pay\"}","__lvp_md":"%s","__lvp_bad":"0","__lvp_hz":%q,"__lvp_p_msg":"x"},"values":[[%d,%q]]}`, md, hz, ts, v)
+}
+
+// listedStatsAnswerOf is the stats answer of groups.
+func listedStatsAnswerOf(groups ...string) string {
+	return `{"status":"success","data":{"resultType":"matrix","result":[` + strings.Join(groups, ",") + `]}}`
+}
+
+// TestListedStatsOneReadAndFallback: a clean answer is served from the one stats read and nothing else, groups whose
+// packs name the same labels merge into one series, and a flagged group, a value the gate does not pass or an answer
+// without the read's groups sends the request to the raw read.
 //
 // conformance: semantics/unwrap-extraction-list-grouped-and-wide
 func TestListedStatsOneReadAndFallback(t *testing.T) {
@@ -385,30 +393,36 @@ func TestListedStatsOneReadAndFallback(t *testing.T) {
 		return p
 	}
 	// The bucket labelled 00:02:00 is (00:02:00, 00:03:00].
-	clean, calls := listedStatsFake(t, listedStatsAnswer("", 1767225720, "7.5"), []string{"_msg", "_time", "_stream", "_stream_id", "app", "detected_level"})
+	clean, calls := listedStatsFake(t, listedStatsAnswer("", 1767225720, "7.5"))
 	p := newProxy(clean.URL)
 	body := ask(p)
-	if got := calls(); got["/select/logsql/stats_query_range"] != 1 || got["/select/logsql/query"] != 0 || got["/select/logsql/field_names"] != 1 {
-		t.Fatalf("clean: reads %v, want one stats read and one listing", got)
+	if got := calls(); got["/select/logsql/stats_query_range"] != 1 || len(got) != 1 {
+		t.Fatalf("clean: reads %v, want the one stats read", got)
 	}
 	if !strings.Contains(body, `"7.5"`) || !strings.Contains(body, `"msg":"x"`) || strings.Contains(body, `"a":`) {
 		t.Fatalf("clean: %s", body)
 	}
-	ask(p)
-	if got := calls(); got["/select/logsql/stats_query_range"] != 2 || got["/select/logsql/field_names"] != 1 || got["/select/logsql/query"] != 0 {
-		t.Fatalf("repeat: reads %v, want the listing from the cache", got)
+	// Two packs of the same labels: an empty field and another key order, and a row's _time the pack kept. The
+	// series takes the larger value of the bucket both hold, and the bucket only one holds.
+	merged, calls := listedStatsFake(t, listedStatsAnswerOf(
+		listedStatsGroup(`{\"_time\":\"\",\"app\":\"pay\",\"detected_level\":\"info\",\"empty\":\"\"}`, "", 1767225720, "4"),
+		listedStatsGroup(`{\"_time\":\"2026-01-01T00:02:10Z\",\"detected_level\":\"info\",\"app\":\"pay\"}`, "", 1767225720, "9"),
+		listedStatsGroup(`{\"detected_level\":\"info\",\"app\":\"pay\",\"__lvp_hz\":\"\",\"__lvp_p_amount\":\"5\"}`, "", 1767225840, "2"),
+	))
+	body = ask(newProxy(merged.URL))
+	if got := calls(); got["/select/logsql/stats_query_range"] != 1 || len(got) != 1 {
+		t.Fatalf("merged: reads %v, want the one stats read", got)
 	}
-	for name, tc := range map[string]struct {
-		stats  string
-		fields []string
-	}{
-		"flagged":      {listedStatsAnswer(listedStatsFlagClass, 1767225720, "x"), []string{"app"}},
-		"odd field":    {listedStatsAnswer("", 1767225720, "7.5"), []string{"app", "_odd"}},
-		"dotted field": {listedStatsAnswer("", 1767225720, "7.5"), []string{"app", ".odd"}},
-		"bad value":    {strings.Replace(listedStatsAnswer("", 1767225720, "7.5"), `"__lvp_bad":"0"`, `"__lvp_bad":"1"`, 1), []string{"app"}},
-		"nan":          {strings.Replace(listedStatsAnswer("", 1767225720, "7.5"), `"__lvp_bad":"0"`, `"__lvp_bad":"2"`, 1), []string{"app"}},
+	if strings.Count(body, `"metric"`) != 1 || strings.Contains(body, `"4"`) || !strings.Contains(body, `"9"`) || !strings.Contains(body, `"2"`) || strings.Contains(body, "__lvp") || strings.Contains(body, "_time") {
+		t.Fatalf("merged: %s, want one series of 9 then 2", body)
+	}
+	for name, stats := range map[string]string{
+		"flagged":   listedStatsAnswer(listedStatsFlagClass, 1767225720, "x"),
+		"bad value": strings.Replace(listedStatsAnswer("", 1767225720, "7.5"), `"__lvp_bad":"0"`, `"__lvp_bad":"1"`, 1),
+		"nan":       strings.Replace(listedStatsAnswer("", 1767225720, "7.5"), `"__lvp_bad":"0"`, `"__lvp_bad":"2"`, 1),
+		"no groups": `{"status":"success","data":{"resultType":"matrix","result":[{"metric":{"app":"pay"},"values":[[1767225720,"1"]]}]}}`,
 	} {
-		srv, calls := listedStatsFake(t, tc.stats, tc.fields)
+		srv, calls := listedStatsFake(t, stats)
 		body := ask(newProxy(srv.URL))
 		if got := calls(); got["/select/logsql/query"] != 1 {
 			t.Errorf("%s: reads %v, want the raw read", name, got)

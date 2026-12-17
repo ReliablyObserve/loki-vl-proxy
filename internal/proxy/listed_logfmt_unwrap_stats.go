@@ -15,6 +15,7 @@ import (
 
 	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translate"
 )
 
 // A listed logfmt extremum at the root, `max_over_time({...} | logfmt a="amount", msg | unwrap a [5m])` (or
@@ -48,6 +49,18 @@ const (
 	listedStatsPrefix = "__lvp_p_"
 	listedStatsPack   = "__lvp_md"
 )
+
+// ownFields are the fields the stats read writes, its gate's and stats' included: a stored field of one of these
+// names is flagged (listedStatsFlagStored), so a field the pack holds under one of them is the read's own and no
+// label.
+func (r *listedStatsRead) ownFields() []string {
+	out := []string{listedStatsHazard, listedStatsQuote, listedStatsPack, listedStatsPrefix + r.source,
+		unwrapBadField, unwrapNumberText, translate.UnwrapValueAlias, rowBucketInner}
+	for _, o := range r.others {
+		out = append(out, listedStatsPrefix+o)
+	}
+	return out
+}
 
 // listedStatsReadOf is the stats read of plan, nil when the plan is not one it answers exactly: a root max or min
 // over a time range with no offset, no grouping, no label filter after the unwrap, no parser hints, a plain unwrap of
@@ -112,7 +125,7 @@ const listedStatsLineClass = `[\x00-\x1f\x5c\x{85}\x{A0}\x{1680}\x{2000}-\x{200A
 
 // The witness flags (the value of listedStatsHazard): each names the hazard that set it.
 const (
-	listedStatsFlagStored   = "7" // a stored or stream field of a listed name or key
+	listedStatsFlagStored   = "7" // a stored or stream field of a listed name or key, or of a field the read writes
 	listedStatsFlagClass    = "4" // a byte of listedStatsLineClass
 	listedStatsFlagEmptyKey = "5" // an empty key, or a value in single quotes or backquotes
 	listedStatsFlagQuote    = "9" // a quote outside a well-formed key="value" pair
@@ -129,6 +142,9 @@ func (p *Proxy) listedStatsWitnesses(r *listedStatsRead) []logsql.Pipe {
 	var stored logsql.FilterExpr = logsql.Or(logsql.FieldAny(r.label), logsql.FieldAny(r.source))
 	for _, o := range r.others {
 		stored = logsql.Or(stored, logsql.FieldAny(o))
+	}
+	for _, own := range r.ownFields() {
+		stored = logsql.Or(stored, logsql.FieldAny(own))
 	}
 	pipes := []logsql.Pipe{
 		flag(listedStatsFlagStored, stored),
@@ -154,19 +170,16 @@ func (p *Proxy) listedStatsWitnesses(r *listedStatsRead) []logsql.Pipe {
 	return pipes
 }
 
-// listedStatsPackFields are the stored fields the pack names: every name that starts with an ASCII letter or digit.
-// A field of another name is read from the field listing (listedStatsOddFields).
-var listedStatsPackFields = func() []string {
-	var out []string
-	for _, set := range []string{"abcdefghijklmnopqrstuvwxyz", "ABCDEFGHIJKLMNOPQRSTUVWXYZ", "0123456789"} {
-		for _, c := range set {
-			out = append(out, string(c)+"*")
-		}
-	}
-	return out
-}()
+// listedStatsPackValue is the regexp of a JSON string value in the pack: a quote, then any byte but a quote or a
+// backslash, or an escape, up to the closing quote. Inside a packed string every quote is escaped, so `"name":"`
+// with its quotes bare starts only the pair of the field name.
+const listedStatsPackValue = `"(?:[^"\\]|\\.)*"`
 
-// listedStatsQuery is the stats read of r over the translated prefix query.
+// listedStatsQuery is the stats read of r over the translated prefix query. The pack holds every field of the row
+// but the line, the quote copy and the stream id (the stream groups), deleted before it, and the two that differ row
+// by row, emptied in it: _time, which the buckets group by, and the unpacked value of the unwrapped key, which the
+// stats read. VictoriaLogs packs _time first; a pack it would not begin is one group per row, which the merge of
+// equal labels answers alike (listedStatsSeriesOf) or the group bound sends to the raw read.
 func (p *Proxy) listedStatsQuery(query string, r *listedStatsRead) string {
 	keys := append([]string{r.source}, r.others...)
 	b := []byte(query)
@@ -176,7 +189,11 @@ func (p *Proxy) listedStatsQuery(query string, r *listedStatsRead) string {
 	amount := listedStatsPrefix + r.source
 	for _, pipe := range []logsql.Pipe{
 		logsql.PipeUnpackLogfmt{Fields: keys, ResultPrefix: listedStatsPrefix},
-		logsql.PipePackJSON{Fields: listedStatsPackFields, ResultField: listedStatsPack},
+		logsql.PipeDelete{Labels: []string{"_msg", listedStatsQuote, "_stream_id"}},
+		logsql.PipePackJSON{ResultField: listedStatsPack},
+		logsql.PipeReplaceRegexp{Field: listedStatsPack, Regex: `^\{"_time":"[^"]*"`, Replacement: `{"_time":""`},
+		logsql.PipeReplaceRegexp{Field: listedStatsPack, Regex: `"` + regexp.QuoteMeta(amount) + `":` + listedStatsPackValue,
+			Replacement: `"` + amount + `":""`},
 		// A flagged row is kept as a value the gate rejects, so it reaches the answer whatever the parsers read.
 		logsql.PipeFormat{Template: "x", ResultField: amount, If: logsql.FieldAny(listedStatsHazard)},
 	} {
@@ -195,8 +212,8 @@ func (p *Proxy) listedStatsQuery(query string, r *listedStatsRead) string {
 }
 
 // listedStatsSeries reads the series of the stats read of plan over [from, to] on the grid of step, ok false when
-// the raw read must answer: no bucket grid, a flagged row or a value the gate does not pass, a stored field the pack
-// does not name, a level only the line decides, a series past the limit, or a read past its bounds or failing.
+// the raw read must answer: no bucket grid, a flagged row or a value the gate does not pass, a level only the line
+// decides, a series past the limit, or a read past its bounds or failing.
 func (p *Proxy) listedStatsSeries(ctx context.Context, plan *templatePipelinePlan, from, to time.Time, step time.Duration) (map[string]manualSeriesSamples, bool) {
 	r := plan.listedStats
 	if r == nil || listedStatsOff.Load() {
@@ -210,14 +227,11 @@ func (p *Proxy) listedStatsSeries(ctx context.Context, plan *templatePipelinePla
 	if err != nil {
 		return nil, false
 	}
-	// The field listing is read beside the stats read; a listing the cache holds is not read again.
-	odd := make(chan bool, 1)
-	go func() { odd <- p.listedStatsOddFields(ctx, query, from.Add(-plan.window), to) }()
 	params := url.Values{}
 	params.Set("query", p.listedStatsQuery(query, r))
 	setSlidingStatsRangeParams(params, from.Add(-plan.window), to, bucket)
 	body, err := p.listedStatsBody(ctx, params)
-	if <-odd || err != nil {
+	if err != nil {
 		return nil, false
 	}
 	return p.listedStatsSeriesOf(ctx, plan, body, from, to, step, bucket)
@@ -236,32 +250,6 @@ func (p *Proxy) listedStatsBody(ctx context.Context, params url.Values) ([]byte,
 	}
 	limit := 2 * p.resolvedMaxStatsQuerySeries(ctx)
 	return readBodyLimited(&seriesCountingReader{r: resp.Body, limit: limit}, int64(p.limits().BufferedBackendBodyBytes))
-}
-
-// listedStatsOddFields reports whether the rows of query in [from, to] may hold a stored field whose name the pack
-// does not name (listedStatsPackFields) other than VictoriaLogs' own: the field listing of the read's hours
-// (seriesMetadataListing, cached), true when it cannot be read.
-func (p *Proxy) listedStatsOddFields(ctx context.Context, query string, from, to time.Time) bool {
-	align := metadataSeriesDiscoveryAlign.Nanoseconds()
-	lo := from.UnixNano() / align * align
-	hi := (to.UnixNano()+align-1)/align*align + align
-	params := url.Values{}
-	params.Set("query", query)
-	params.Set("start", strconv.FormatInt(lo, 10))
-	params.Set("end", strconv.FormatInt(hi, 10))
-	fields, err := p.seriesMetadataListing(ctx, "/select/logsql/field_names", "smfn:", params)
-	if err != nil {
-		return true
-	}
-	for _, name := range fields {
-		if name == "" || isVLInternalField(name) {
-			continue
-		}
-		if c := name[0]; !('a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || '0' <= c && c <= '9') {
-			return true
-		}
-	}
-	return false
 }
 
 // listedStatsSeriesOf is listedStatsSeries of the stats answer body.
@@ -351,6 +339,9 @@ func (p *Proxy) listedStatsLabels(lt *LabelTranslator, reader *orderedJSONRowRea
 		})
 		if failed {
 			return nil, false, false
+		}
+		for _, own := range r.ownFields() {
+			delete(row, own)
 		}
 	}
 	stream := string(metric.Get("_stream").GetStringBytes())
