@@ -7,12 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.479.1] - 2026-12-17
+
 ### Fixed
 
 - `avg_over_time({app="payment-service"} | logfmt amount | unwrap amount [5m])` over 6h or 24h answered 500 with
   the proxy's message size limit where Loki answers. A range function over a plain key one logfmt list extracts now
   reads its rows streamed, as an alias does; `sum_over_time`, `max_over_time` and `min_over_time` keep their stats
   path.
+- A stage the proxy keeps as text (a dotted name such as `| a .b`) is written back with the operator characters that
+  stood apart in the query still apart: `| a .b! > "v"` was printed as `| a .b!>"v"`, which reads the pattern filter
+  operator `!>`, so a metric query over a trailing `keep` with such a stage was rewritten into a query that does not
+  read back. Loki rejects such a query (`unexpected .`); the proxy still keeps it under the dotted-name decision.
 
 ## [2.479.0] - 2026-12-16
 

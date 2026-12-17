@@ -470,6 +470,12 @@ func TestKeepSeriesGrouping_StageSpacing(t *testing.T) {
 		{`rate({app="x"} | keep a | a .b "v" [1m])`, `sum by (a) (rate({app="x"} | keep a | a .b"v"[1m]))`},
 		{`rate({app="x"} | keep a | a .b .5 [1m])`, `sum by (a) (rate({app="x"} | keep a | a .b .5[1m]))`},
 		{"rate({app=\"x\"} | keep a | custom . `p.q.` = `v` [1m])", "sum by (a) (rate({app=\"x\"} | keep a | custom .`p.q.`=`v`[1m]))"},
+		// Operator characters that stand apart stay apart: `! >` written as `!>` read the pattern filter operator, and
+		// the rewrite did not parse (the fuzz input `rAte({}|keep A|A .A! >[0])`).
+		{`rAte({}|keep A|A .A! >[0])`, `sum by (A) (rate({} | keep A | A .A! >[0]))`},
+		{`rate({app="x"} | keep A | A .A! > [1m])`, `sum by (A) (rate({app="x"} | keep A | A .A! >[1m]))`},
+		{`rate({app="x"} | keep A | A .A! = "v" [1m])`, `sum by (A) (rate({app="x"} | keep A | A .A! ="v"[1m]))`},
+		{`rate({app="x"} | keep A | A .A < = 1 [1m])`, `sum by (A) (rate({app="x"} | keep A | A .A< =1[1m]))`},
 	} {
 		got, changed := keepSeriesGrouping(tc.in)
 		if !changed || got != tc.want {
