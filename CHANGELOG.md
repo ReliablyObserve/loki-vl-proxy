@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- A grouped `| json` metric now includes `detected_level` in its HTTP 400 pipeline error when the failing
+- Grouped JSON metrics and unwrap conversion errors now include `detected_level` in the HTTP 400 response when the failing
   stream has no stored level. The error quotes the level derived from the log line or `unknown`.
 
 ## [2.479.1] - 2026-12-17

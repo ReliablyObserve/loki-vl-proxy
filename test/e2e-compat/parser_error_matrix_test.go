@@ -18,7 +18,7 @@ import (
 // contract under grouped and nested vector functions in the core CI shard.
 // Loki's aggregation hints can skip parsing entirely for aggregate-all queries;
 // therefore an unfiltered parser is not universally expected to fail.
-// conformance: quality/pipeline-error-series-chosen-at-random, semantics/pipeline-error-text-parity, semantics/nested-aggregation-outer-by-native-routes, semantics/non-sum-vector-aggregation-unreduced, semantics/json-error-filter-metric-split-pushdown
+// conformance: semantics/unwrap-conversion-error, quality/pipeline-error-series-chosen-at-random, semantics/pipeline-error-text-parity, semantics/nested-aggregation-outer-by-native-routes, semantics/non-sum-vector-aggregation-unreduced, semantics/json-error-filter-metric-split-pushdown
 func TestChaining_ParserErrorNestedAggregations(t *testing.T) {
 	service := fmt.Sprintf("parser-matrix-%d", time.Now().UnixNano())
 	evaluation := time.Now().Add(-4 * time.Minute).Truncate(time.Minute)
@@ -27,7 +27,7 @@ func TestChaining_ParserErrorNestedAggregations(t *testing.T) {
 		{"east", "valid", `{"message":"east-two"}`},
 		{"west", "valid", `{"message":"west"}`},
 		{"east", "truncated", `{"message":"truncated"`},
-		{"west", "plain", "plain parser-matrix-canary"},
+		{"west", "plain", "plain parser-matrix-canary ttl=34s"},
 	} {
 		stamp := evaluation.Add(-30*time.Second + time.Duration(index)*time.Millisecond)
 		labels := map[string]string{"service_name": service, "cluster": fixture.cluster, "kind": fixture.kind}
@@ -70,6 +70,21 @@ func TestChaining_ParserErrorNestedAggregations(t *testing.T) {
 			t.Fatalf("Loki %d %q, proxy %d %q", wantStatus, want, gotStatus, got)
 		}
 	})
+	for _, conversion := range []struct{ name, pipeline string }{
+		{"unwrap_logfmt", `,kind="plain"} | logfmt | unwrap ttl`},
+		{"unwrap_json", `,kind="valid",cluster="west"} | json | unwrap message`},
+	} {
+		t.Run(conversion.name, func(t *testing.T) {
+			query := `max by (service_name) (max_over_time({service_name="` + service + `"` + conversion.pipeline + ` [1m]))`
+			path := "/loki/api/v1/query_range?" + parserErrorQueryParams(query, evaluation, "query_range").Encode()
+			wantStatus, want := hardeningRequest(t, http.MethodGet, lokiURL+path, "", nil)
+			gotStatus, got := hardeningRequest(t, http.MethodGet, proxyURL+path, "", nil)
+			if wantStatus != http.StatusBadRequest || !bytes.Contains(want, []byte("SampleExtractionErr")) ||
+				gotStatus != wantStatus || !bytes.Equal(got, want) {
+				t.Fatalf("Loki %d %q, proxy %d %q", wantStatus, want, gotStatus, got)
+			}
+		})
+	}
 	t.Run("rate_by_level_multiple_errors", func(t *testing.T) {
 		// Both malformed streams fail in the first step. Ask Loki for each
 		// complete body independently of which stream the proxy reports.
