@@ -7,14 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Changed
-
-- A range function over a label one logfmt list writes and unwraps, whether an alias
-  (`avg_over_time({app="payment-service"} | logfmt a="amount" | unwrap a [5m])`) or a plain key
-  (`| logfmt amount | unwrap amount`), answers a cold query_range of 30 minutes or more 25-50% faster. VictoriaLogs now
-  sends only the listed keys' values instead of every line, and keeps the line where its logfmt reader and Loki's may
-  differ. A read shorter than 20 minutes still reads the whole rows. The answers are unchanged.
-
 ### Fixed
 
 - A metric over `| json` that Loki fails with its pipeline error named the failing line's series without its stored
@@ -28,6 +20,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `bottomk(5, max by (env) (count_over_time({app="api"}[1h])))` on query_range ranked each stream's series, with
   its stream labels, instead of the series of `max by (env)` (one `{}` series when the lines carry no env). A
   `topk` or `bottomk` over a `max` by labels now ranks the groups, as Loki does.
+
+## [2.480.0] - 2026-12-17
+
+### Changed
+
+- A range function over a label one logfmt list writes and unwraps, whether an alias
+  (`avg_over_time({app="payment-service"} | logfmt a="amount" | unwrap a [5m])`) or a plain key
+  (`| logfmt amount | unwrap amount`), answers a cold query_range of 30 minutes or more 25-50% faster. VictoriaLogs now
+  sends only the listed keys' values instead of every line, and keeps the line where its logfmt reader and Loki's may
+  differ. A read shorter than 20 minutes still reads the whole rows. The answers are unchanged.
 
 ## [2.479.1] - 2026-12-17
 
