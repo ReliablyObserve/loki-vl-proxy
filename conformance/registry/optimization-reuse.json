@@ -536,6 +536,93 @@
     ]
   },
   {
+    "mechanism": "listed-line-sample",
+    "package": "internal/proxy",
+    "helper": "listedOutputSample",
+    "uses": [
+      {
+        "family": "logfmt extraction list of one label it writes and unwraps: alias (W10r) and plain key (W12r)",
+        "callers": [
+          "template_pipeline.go#templateRawSeriesRead"
+        ],
+        "case": "semantics/unwrap-listed-plain-key-long-window",
+        "test": "TestListedOutputSampleMatchesTheGeneralSample"
+      }
+    ],
+    "reviews": [
+      {
+        "family": "sum, max and min over a plain listed key",
+        "status": "excluded",
+        "reason": "The stats fast path answers them from buckets that compose to the window (tryUnwrapViaStatsFastPath); the row read is slower there.",
+        "case": "semantics/unwrap-listed-plain-key-long-window"
+      }
+    ]
+  },
+  {
+    "mechanism": "listed-logfmt-projection",
+    "package": "internal/proxy",
+    "helper": "listedProjectionPipes",
+    "uses": [
+      {
+        "family": "listed read of one label a logfmt list writes and unwraps with no conversion: alias (W10r) and plain key (W12r)",
+        "callers": [
+          "template_pipeline.go#templateRawSeriesOf"
+        ],
+        "case": "semantics/unwrap-extraction-list-route-open",
+        "test": "TestListedProjectionMatchesTheWholeRows"
+      }
+    ],
+    "reviews": [
+      {
+        "family": "read shorter than 20 minutes with its range windows",
+        "status": "excluded",
+        "reason": "The two field listings the projection waits for cost more than the narrower read saves (moved windows, instant queries over [5m]); TestListedProjectionSkipsAShortRead.",
+        "case": "semantics/unwrap-extraction-list-route-open"
+      },
+      {
+        "family": "gridded reads (counts of lines and bytes)",
+        "status": "excluded",
+        "reason": "They read no listed value; the grid counts the lines the prefix selects.",
+        "case": "semantics/unwrap-extraction-list-route-open"
+      },
+      {
+        "family": "unwrap with a conversion (bytes, duration)",
+        "status": "excluded",
+        "reason": "The keep filter names plain numbers only; a converted value keeps the whole-row read.",
+        "case": "semantics/unwrap-extraction-list-route-open"
+      },
+      {
+        "family": "projected row the line-free sample cannot answer",
+        "status": "excluded",
+        "reason": "The hazard fallback (errListedProjection) reads the window again whole; TestListedProjectionHazardsMatchLoki holds every hazard line to Loki.",
+        "case": "semantics/unwrap-extraction-list-route-open"
+      }
+    ]
+  },
+  {
+    "mechanism": "listed-projection-row-memo",
+    "package": "internal/proxy",
+    "helper": "newListedProjectionRows",
+    "uses": [
+      {
+        "family": "projected rows of a series already seen",
+        "callers": [
+          "template_pipeline.go#templateRawSeriesRead"
+        ],
+        "case": "semantics/unwrap-extraction-list-route-open",
+        "test": "TestListedProjectionRowsKeyIsUnambiguous"
+      }
+    ],
+    "reviews": [
+      {
+        "family": "whole-row listed reads and the raw-row evaluator",
+        "status": "candidate",
+        "reason": "Rows of a series already seen could skip building labels in the whole-row read too (a per-stream base-label memo in the shared row reader); not measured yet.",
+        "case": "semantics/unwrap-extraction-list-route-open"
+      }
+    ]
+  },
+  {
     "mechanism": "outbound-regexp-guard",
     "package": "internal/logsql",
     "helper": "guardRegexpMode",

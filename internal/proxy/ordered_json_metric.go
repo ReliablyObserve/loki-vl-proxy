@@ -4365,6 +4365,9 @@ type orderedJSONRowReader struct {
 	grid *orderedJSONSampleGrid
 	// rowSample, when set, gives each row's series and value in place of the plan's stages (orderedJSONPlanSample).
 	rowSample orderedJSONRowSample
+	// memo, when set, answers a row whose series it already knows before the row's labels are built; rowSample
+	// answers every other row (listedProjectionRows).
+	memo orderedJSONRowMemo
 	// firstRowOver reports a read that passed a byte bound on its first row: that row alone is larger than the
 	// bound, so no smaller span holding it fits either (readOrderedJSONGridRows keeps the read's error).
 	firstRowOver bool
@@ -4585,6 +4588,18 @@ func (p *Proxy) readOrderedJSONMetricSpan(ctx context.Context, plan *orderedJSON
 		if reader.steps != nil && reader.steps.skip(ts) {
 			continue
 		}
+		if done, err := p.memoRowSample(ctx, reader, seriesLimit, row, ts); done {
+			if err != nil {
+				held, err := reader.holdFailure(err, ts, phasedUnpack)
+				if err != nil {
+					return err
+				}
+				if held != nil {
+					firstErr, firstTS = held, ts
+				}
+			}
+			continue
+		}
 		desc := p.logQueryStreamDescriptor(lt, row["_stream"], row["level"], reader.streamLabels, reader.descriptors)
 		base, err := p.orderedJSONBaseLabels(row, desc, reader.exposures)
 		if err != nil {
@@ -4656,7 +4671,11 @@ func (p *Proxy) postOrderedJSONSpan(ctx context.Context, query string, from, to 
 // series past the limit makes the answer the limit's error, which the order decides at the end, and no sample is kept
 // any more; without it the limit is checked as the series come.
 func (reader *orderedJSONRowReader) keepSample(ctx context.Context, limit int, labels map[string]string, ts int64, value float64) error {
-	key := canonicalLabelsKey(labels)
+	return reader.keepSampleKey(ctx, limit, canonicalLabelsKey(labels), labels, ts, value)
+}
+
+// keepSampleKey is keepSample for a series whose canonicalLabelsKey is key.
+func (reader *orderedJSONRowReader) keepSampleKey(ctx context.Context, limit int, key string, labels map[string]string, ts int64, value float64) error {
 	if reader.steps != nil && !reader.steps.add(key, ts) {
 		clear(reader.series)
 		return nil
@@ -4677,6 +4696,25 @@ func (reader *orderedJSONRowReader) keepSample(ctx context.Context, limit int, l
 	}
 	reader.series[key] = entry
 	return nil
+}
+
+// memoRowSample adds the sample of a row reader.memo answers, before its labels are built (keepSampleKey, under
+// limit and the reader's step order): done when the memo answered the row or failed (err).
+func (p *Proxy) memoRowSample(ctx context.Context, reader *orderedJSONRowReader, limit int, row map[string]string, ts int64) (done bool, err error) {
+	if reader.memo == nil {
+		return false, nil
+	}
+	key, labels, value, keep, hit, err := reader.memo.lookup(row)
+	if err != nil || !hit || !keep {
+		return hit || err != nil, err
+	}
+	return true, reader.keepSampleKey(ctx, limit, key, labels, ts, value)
+}
+
+// orderedJSONRowMemo answers the rows of a read whose series it has seen: hit reports a row it answers (keep false: no
+// sample), key and labels the series' canonicalLabelsKey and labels.
+type orderedJSONRowMemo interface {
+	lookup(row map[string]string) (key string, labels map[string]string, value float64, keep, hit bool, err error)
 }
 
 func (reader *orderedJSONRowReader) decodeSpanRow(scanner *bufio.Scanner, row map[string]string) (map[string]string, error) {
