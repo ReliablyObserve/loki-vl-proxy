@@ -1894,6 +1894,18 @@
    ]
   },
   {
+   "id": "explore-bottomk-over-max-by-label",
+   "kind": "explore",
+   "query": "bottomk(3, max by (env) (count_over_time({env=\"production\"}[5m])))",
+   "covers": [
+    "semantics/rank-over-stream-first-aggregation-range",
+    "loki_api_v1_query_range"
+   ],
+   "fixes": [
+    "semantics/rank-over-stream-first-aggregation-range"
+   ]
+  },
+  {
    "id": "explore-label-replace-keep-unwrap",
    "kind": "explore",
    "query": "label_replace(first_over_time({app=\"api-gateway\"} | json | keep app, duration_ms | unwrap duration_ms [5m]), \"svc\", \"$1\", \"app\", \"(.*)\")",

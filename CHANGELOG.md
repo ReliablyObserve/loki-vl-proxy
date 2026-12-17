@@ -12,6 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `max by (pod, zone, rack) (count without (baz) (rate({app="uw"}[30s])))` on query_range with a step other than
   the range answered one series per level, the level written into a by label the series lack (`{rack="info"}`),
   where Loki answers `{}`. An outer `by` over a `without` now keeps only the labels the series have, as Loki does.
+- `bottomk(5, max by (env) (count_over_time({app="api"}[1h])))` on query_range ranked each stream's series, with
+  its stream labels, instead of the series of `max by (env)` (one `{}` series when the lines carry no env). A
+  `topk` or `bottomk` over a `max` by labels now ranks the groups, as Loki does.
 
 ## [2.479.1] - 2026-12-17
 

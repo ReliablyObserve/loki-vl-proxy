@@ -1,10 +1,1 @@
-{
-  "q-603234d66702": {
-    "classes": {
-      "adds a series Loki does not have": "semantics/rank-over-stream-first-aggregation-range",
-      "series: adds a label": "semantics/rank-over-stream-first-aggregation-range",
-      "series: adds detected_level": "semantics/rank-over-stream-first-aggregation-range"
-    },
-    "q": "bottomk(5, max by (env) (count_over_time({app=\"api\"}[1h])))"
-  }
-}
+{}

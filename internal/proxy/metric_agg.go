@@ -9,6 +9,7 @@ import (
 	"math"
 	"net/http"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -993,7 +994,7 @@ func (p *Proxy) proxyRankedTopKRange(sc *statusCapture, innerR *http.Request, st
 	}
 	spec, ok := statsSpecOf(stats)
 	orig, hasOrig := parseOriginalRangeMetricSpec(postAgg.inner)
-	if !ok || !hasOrig || orig.Window <= 0 {
+	if !ok || !hasOrig || orig.Window <= 0 || combinesStreamSeries(postAgg.inner, spec.GroupBy) {
 		return false
 	}
 	fn := normalizeManualMetricFunction(spec, orig)
@@ -1006,6 +1007,27 @@ func (p *Proxy) proxyRankedTopKRange(sc *statusCapture, innerR *http.Request, st
 		return p.proxyManualRangeMetricRange(sc, rankedR, spec, orig, fn)
 	}
 	return false
+}
+
+// combinesStreamSeries reports a ranked operand that is a max whose stats count each stream first (groupBy holds
+// _stream): it combines the streams' series in a stats pipe of its own, which the window stats of the ranked route do
+// not read. The stats route answers the operand with that level, and the ranking runs on its series.
+func combinesStreamSeries(operand string, groupBy []string) bool {
+	if !slices.Contains(groupBy, "_stream") {
+		return false
+	}
+	expr, ok := sharedLogQLExpr(strings.TrimSpace(operand))
+	if !ok {
+		return false
+	}
+	agg, ok := expr.(*logqlpkg.VectorAggregation)
+	if !ok || agg.Grouping != nil && agg.Grouping.Without {
+		return false
+	}
+	// A max picks one stream's series per group. A sum adds the streams' series up: the ranked route reads an
+	// ungrouped one as the sum of every stream (isSumAllLogRange), and one by labels groups its stats by them. The
+	// other operations are left to the route as they were, with no recorded row to hold a change.
+	return agg.Op == logqlpkg.VectorMax
 }
 
 // applyMatrixPostAggregation applies topk/bottomk/sort/stddev/stdvar to a matrix result.
