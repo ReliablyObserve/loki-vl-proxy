@@ -111,6 +111,12 @@ func (e *Emulator) levelOfFields(f map[string]string) string {
 	return e.LevelOf(f["level"], f["_msg"])
 }
 
+// projectedFieldsRE is a projection's unpack pipe: its quoted keys and result prefix.
+var projectedFieldsRE = regexp.MustCompile(`unpack_logfmt fields \(([^)]*)\) result_prefix "([^"]*)"`)
+
+// projectedNameRE is one quoted key of a projection's unpack pipe.
+var projectedNameRE = regexp.MustCompile(`"([^"]*)"`)
+
 // StreamLabels returns the name="value" pairs of a stream.
 func StreamLabels(stream string) map[string]string {
 	out := map[string]string{}
@@ -318,9 +324,20 @@ func (e *Emulator) serveRaw(w http.ResponseWriter, r *http.Request) {
 			"_stream_id": row.Stream,
 			"_msg":       e.Line(row),
 		}
-		parsed := !e.ParsedFieldsOnUnpack || strings.Contains(r.FormValue("query"), "unpack_")
+		parsed := !e.ParsedFieldsOnUnpack || strings.Contains(r.FormValue("query"), "unpack_") &&
+			!strings.Contains(r.FormValue("query"), "unpack_logfmt fields")
 		if parsed {
 			fields[e.Field] = row.Text()
+		}
+		if m := projectedFieldsRE.FindStringSubmatch(r.FormValue("query")); m != nil && e.ParsedFieldsOnUnpack {
+			// A projection unpacks only the named keys, under the prefix.
+			for _, name := range projectedNameRE.FindAllStringSubmatch(m[1], -1) {
+				if name[1] == e.Field {
+					fields[m[2]+name[1]] = row.Text()
+				} else if v, ok := row.Labels[name[1]]; ok {
+					fields[m[2]+name[1]] = v
+				}
+			}
 		}
 		stream := StreamLabels(row.Stream)
 		if e.RowStreamFields {

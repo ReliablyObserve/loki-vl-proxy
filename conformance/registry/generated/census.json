@@ -2786,6 +2786,7 @@
     "internal/proxy/line_format_funcs_route_test.go | semantics/line-format-template-functions",
     "internal/proxy/line_format_funcs_route_test.go | semantics/line-format-template-functions-on-victorialogs",
     "internal/proxy/line_format_funcs_test.go | semantics/line-format-template-functions",
+    "internal/proxy/listed_logfmt_projection_test.go | semantics/unwrap-extraction-list-route-open",
     "internal/proxy/listed_logfmt_unwrap_route_test.go | quality/query-range-settled-steps",
     "internal/proxy/listed_logfmt_unwrap_route_test.go | semantics/unwrap-extraction-list-alias-and-unnamed-label",
     "internal/proxy/listed_logfmt_unwrap_route_test.go | semantics/unwrap-extraction-list-conversion-error",
@@ -3910,6 +3911,7 @@
     "internal/querycorpus/label_filter_parsed_grid_test.go | architecture-syntax-package-layering",
     "internal/querycorpus/label_replace_ranking_loki_diff_test.go | semantics/label-replace-around-ranking-and-vector",
     "internal/querycorpus/level_after_stage_grid_test.go | semantics/level-filter-after-stage",
+    "internal/querycorpus/listed_projection_hazard_loki_diff_test.go | semantics/unwrap-extraction-list-route-open",
     "internal/querycorpus/listed_window_chunks_loki_diff_test.go | metric-series-identity",
     "internal/querycorpus/listed_window_chunks_loki_diff_test.go | semantics/unwrap-per-series-identity-raw-rows",
     "internal/querycorpus/logql_surface_loki_test.go | architecture-syntax-package-layering",
@@ -4959,7 +4961,7 @@
       "operator": 19
     },
     "claiming_tests": {
-      "go": 1190,
+      "go": 1192,
       "playwright": 3
     },
     "page_kinds": {
