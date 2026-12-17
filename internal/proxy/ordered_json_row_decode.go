@@ -2,20 +2,24 @@ package proxy
 
 import (
 	"encoding/json"
+	"strings"
 	"unicode/utf8"
 )
 
 // orderedJSONRowDecoder decodes the NDJSON rows of a VictoriaLogs /select/logsql/query answer into the reader's row
 // map. encoding/json's reflection took most of the raw-row evaluator's decode time: a row that is a flat object of
 // plain strings without blanks, which is what VictoriaLogs writes, is read by a scanner instead, with the field names
-// and the values that repeat from row to row (the stream, its ID, stored fields; not the line and the timestamp)
+// and the values that repeat from row to row (the stream, its ID, stored fields; not the line, the timestamp and the
+// listed projection's values)
 // interned. Every other row (a \u escape or a malformed one, a control byte, invalid UTF-8, a blank between tokens, a
 // value that is no string, malformed JSON) goes to json.Unmarshal, so the map and the error are json.Unmarshal's on
 // every input (FuzzOrderedJSONRowDecodeMatchesUnmarshal).
 type orderedJSONRowDecoder struct {
 	names  map[string]string
 	values map[string]string
-	buf    []byte
+	// last is, by field name, the value last read that the full values table does not hold.
+	last map[string]string
+	buf  []byte
 }
 
 // orderedJSONRowDecoderNames and orderedJSONRowDecoderValues bound what one reader interns: rows of one selector
@@ -47,6 +51,7 @@ func (d *orderedJSONRowDecoder) plain(line []byte, m map[string]string) bool {
 	if d.names == nil {
 		d.names = make(map[string]string, 32)
 		d.values = make(map[string]string, 64)
+		d.last = make(map[string]string, 8)
 	}
 	if len(line) < 2 || line[0] != '{' {
 		return false
@@ -71,14 +76,19 @@ func (d *orderedJSONRowDecoder) plain(line []byte, m map[string]string) bool {
 		if !ok || next >= len(line) {
 			return false
 		}
-		if name == "_msg" || name == "_time" || len(val) > orderedJSONRowDecoderValueBytes {
+		if name == "_msg" || name == "_time" || len(val) > orderedJSONRowDecoderValueBytes || strings.HasPrefix(name, listedValuePrefix) {
 			m[name] = string(val)
 		} else if v, hit := d.values[string(val)]; hit {
+			m[name] = v
+		} else if v, hit := d.last[name]; hit && v == string(val) {
+			// A full table still shares a value with the row before: VictoriaLogs writes a block's rows together.
 			m[name] = v
 		} else {
 			v := string(val)
 			if len(d.values) < orderedJSONRowDecoderValues {
 				d.values[v] = v
+			} else {
+				d.last[name] = v
 			}
 			m[name] = v
 		}
