@@ -358,7 +358,9 @@ func TestLiveDifferenceNamesTheSideThatMoved(t *testing.T) {
 	vl := tieRecord(lokiMatrix(lokiSeries("a", `[[1,"9"],[2,"7"]]`)), `{"values":[1]}`, 200)
 	vl.Loki["range"] = committed.Loki["range"]
 	vl.VL["v1.54.0"]["other"] = metricVLAnswer{Status: 200, Body: "{}"}
-	check("VictoriaLogs", vl, "VictoriaLogs v1.54.0 k: live 200", "live request no record holds: other")
+	// The live record knows the text of the requests it sent; the report names a request the record lacks by it.
+	vl.VLText = map[string]map[string]string{"v1.54.0": {"other": "/select/logsql/query?query=app%3A%3D%22a%22"}}
+	check("VictoriaLogs", vl, "VictoriaLogs v1.54.0 k: live 200", "live request no record holds: other", "request /select/logsql/query?query=app%3A%3D%22a%22")
 	if got := liveDifference(vl, nil); len(got) != 1 || !strings.Contains(got[0], "no committed record") {
 		t.Errorf("no committed record: %q", got)
 	}

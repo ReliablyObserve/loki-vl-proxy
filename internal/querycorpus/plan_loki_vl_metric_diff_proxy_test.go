@@ -56,8 +56,11 @@ type metricFront struct {
 
 	mu       sync.Mutex
 	recorded map[string]metricVLAnswer
-	missing  []string
-	sent     []string
+	// texts are the request keys of recorded by their hashes (record mode), for a live check to name a request the
+	// record lacks; the file keeps the hashes only.
+	texts   map[string]string
+	missing []string
+	sent    []string
 }
 
 // metricRequestKey is a request as the front server keys it: the path and every form parameter, sorted (the query
@@ -128,6 +131,9 @@ func (s *metricFront) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 			s.mu.Lock()
 			s.recorded[shortHash(key)] = a
+			if s.texts != nil {
+				s.texts[shortHash(key)] = key
+			}
 			s.mu.Unlock()
 		}
 	} else {

@@ -1332,6 +1332,9 @@ func liveDifference(live, committed *metricRecord) []string {
 		for _, key := range sortedKeysOf(lv) {
 			if _, ok := cv[key]; !ok {
 				out = append(out, fmt.Sprintf("  VictoriaLogs %s: live request no record holds: %.200s", version, key))
+				if text := live.VLText[version][key]; text != "" {
+					out = append(out, fmt.Sprintf("    request %.2000s", text))
+				}
 			}
 		}
 	}

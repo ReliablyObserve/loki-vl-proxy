@@ -496,6 +496,8 @@ type metricRecord struct {
 	Loki   map[string]metricLokiAnswer `json:"loki"`
 	// VL are VictoriaLogs' answers per version, by the hash of the request key (shortHash of metricRequestKey).
 	VL map[string]map[string]metricVLAnswer `json:"-"`
+	// VLText are the request keys of VL by version and hash, for a record made in this run (never stored).
+	VLText map[string]map[string]string `json:"-"`
 }
 
 // metricStoredRecord is a record as the file holds it: each distinct VictoriaLogs body once (the versions mostly
@@ -861,7 +863,7 @@ func recordVLAnswers(t *testing.T, path string, queries []metricQuery, recs []*m
 			t.Fatal(err)
 		}
 		for i, mq := range queries {
-			front := &metricFront{version: version, upstream: srv.URL, tenant: tenants[i], recorded: map[string]metricVLAnswer{}}
+			front := &metricFront{version: version, upstream: srv.URL, tenant: tenants[i], recorded: map[string]metricVLAnswer{}, texts: map[string]string{}}
 			for _, prof := range profs {
 				for _, r := range mq.reqs {
 					// Twice: a probe a sibling's answer cancels in one run may be sent in another.
@@ -888,6 +890,10 @@ func recordVLAnswers(t *testing.T, path string, queries []metricQuery, recs []*m
 				}
 			}
 			recs[i].VL[version] = front.recorded
+			if recs[i].VLText == nil {
+				recs[i].VLText = map[string]map[string]string{}
+			}
+			recs[i].VLText[version] = front.texts
 			// LVP_RECORD_PACE (a duration) waits after each query: every run is a fresh proxy with its own
 			// connections, and a recording of many queries can use up the host's ephemeral ports while the closed
 			// ones wait out TIME_WAIT (a run that cannot dial records no answer).
