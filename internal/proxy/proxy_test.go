@@ -146,7 +146,7 @@ func TestContract_LabelValues_EmptyResult(t *testing.T) {
 	}
 }
 
-// conformance: loki_api_v1_label_name_values semantics/stream-label-names-renamed
+// conformance: semantics/stream-label-names-renamed, loki_api_v1_label_name_values
 func TestContract_LabelValues_EmptyResultWithSelector(t *testing.T) {
 	vlBackend := mockVLFieldValues(t, "a", nil)
 	defer vlBackend.Close()
