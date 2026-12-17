@@ -666,8 +666,8 @@
     }
   },
   "route_parity": {
-    "rows": 3000,
-    "runs": 31170,
+    "rows": 3004,
+    "runs": 31210,
     "profiles": [
       "instant",
       "step=range",
@@ -727,7 +727,7 @@
       "RangeAgg route root window": 192,
       "RangeAgg route unwrap absent": 90,
       "RangeAgg route unwrap grouping": 30,
-      "RangeAgg route unwrap pipeline": 2270,
+      "RangeAgg route unwrap pipeline": 2290,
       "RangeAgg route unwrap quantile": 710,
       "RangeAgg route unwrap rate": 20,
       "RangeAgg route unwrap rate_counter": 80,
@@ -764,7 +764,7 @@
       "VectorAgg route operand": 80,
       "VectorAgg route pipeline": 3280,
       "VectorAgg route unwrap filter": 10,
-      "VectorAgg route unwrap pipeline": 1260,
+      "VectorAgg route unwrap pipeline": 1280,
       "VectorAgg route unwrap quantile": 90,
       "VectorAgg route unwrap rate": 220,
       "VectorAgg route unwrap rate_counter": 30,
@@ -774,7 +774,7 @@
       "VectorLit": 10
     },
     "statuses": {
-      "200": 30342,
+      "200": 30382,
       "400": 828
     },
     "routes": {
@@ -782,51 +782,51 @@
       "24h chunk/BinOp (loki profile)": "3c09af572adfb628",
       "24h chunk/LabelReplace": "e1d2e2ccced0ffd0",
       "24h chunk/LogSelect": "d52627e5605f424c",
-      "24h chunk/RangeAgg": "bcf25b4c72788027",
+      "24h chunk/RangeAgg": "7eab14d8f8b12fec",
       "24h chunk/RangeAgg (loki profile)": "6446c406070410c9",
       "24h chunk/Rank": "f111239081b62b4a",
       "24h chunk/Scalar": "b01ddfee0a162681",
-      "24h chunk/VectorAgg": "cb80b38e1aee4d3e",
+      "24h chunk/VectorAgg": "408becaf87658915",
       "24h chunk/VectorLit": "fafe78111335aec9",
       "instant/BinOp": "9369d5cc578ac350",
       "instant/BinOp (loki profile)": "8c2219b84ab639af",
       "instant/LabelReplace": "4bdf8df7d5a54043",
       "instant/LogSelect": "0f47fb5d7ae6a3ef",
-      "instant/RangeAgg": "58703997dbcd4868",
+      "instant/RangeAgg": "bb52012da15e8c60",
       "instant/RangeAgg (loki profile)": "f1a0cabfb153b3e0",
       "instant/Rank": "512c9ed1176c6659",
       "instant/Scalar": "058ee94c303a0c46",
-      "instant/VectorAgg": "a8afe2789f2d06c5",
+      "instant/VectorAgg": "12d5e2ef6e1a43b8",
       "instant/VectorLit": "29ac61516bcfbcbb",
       "step\u003crange/BinOp": "f1940f313e9102a4",
       "step\u003crange/BinOp (loki profile)": "3c09af572adfb628",
       "step\u003crange/LabelReplace": "8db1373703dc82aa",
       "step\u003crange/LogSelect": "d52627e5605f424c",
-      "step\u003crange/RangeAgg": "5014974defa9b7cd",
+      "step\u003crange/RangeAgg": "3fc04b34e368e666",
       "step\u003crange/RangeAgg (loki profile)": "6446c406070410c9",
       "step\u003crange/Rank": "115afcf943dca775",
       "step\u003crange/Scalar": "b01ddfee0a162681",
-      "step\u003crange/VectorAgg": "7281f973a27a38a3",
+      "step\u003crange/VectorAgg": "56d50a4fd95d146c",
       "step\u003crange/VectorLit": "fafe78111335aec9",
       "step=range/BinOp": "6b71638137b189de",
       "step=range/BinOp (loki profile)": "3c09af572adfb628",
       "step=range/LabelReplace": "e4a9424c7d9d9593",
       "step=range/LogSelect": "d52627e5605f424c",
-      "step=range/RangeAgg": "6242bc1dee885bfe",
+      "step=range/RangeAgg": "084380a3a1daa73d",
       "step=range/RangeAgg (loki profile)": "6446c406070410c9",
       "step=range/Rank": "68971de925dc73de",
       "step=range/Scalar": "b01ddfee0a162681",
-      "step=range/VectorAgg": "d27ecc39be88f497",
+      "step=range/VectorAgg": "2776c391434d08b6",
       "step=range/VectorLit": "fafe78111335aec9",
       "step\u003erange/BinOp": "009d598535b1dd4b",
       "step\u003erange/BinOp (loki profile)": "3c09af572adfb628",
       "step\u003erange/LabelReplace": "6fa0df17fa07d058",
       "step\u003erange/LogSelect": "d52627e5605f424c",
-      "step\u003erange/RangeAgg": "b80bfeb5db68becc",
+      "step\u003erange/RangeAgg": "5b66b79af12ed306",
       "step\u003erange/RangeAgg (loki profile)": "6446c406070410c9",
       "step\u003erange/Rank": "fe5192c9dc2dff4a",
       "step\u003erange/Scalar": "b01ddfee0a162681",
-      "step\u003erange/VectorAgg": "eb66d9fdff179b17",
+      "step\u003erange/VectorAgg": "c2f657eac1789811",
       "step\u003erange/VectorLit": "fafe78111335aec9"
     },
     "calls": {
@@ -834,51 +834,51 @@
       "24h chunk/BinOp (loki profile)": "f2da7441d52ed102",
       "24h chunk/LabelReplace": "750b6b623fdcd224",
       "24h chunk/LogSelect": "0b9d0c620b2f2bc1",
-      "24h chunk/RangeAgg": "6226b01b527d8349",
+      "24h chunk/RangeAgg": "249559a5d28a54e0",
       "24h chunk/RangeAgg (loki profile)": "df1c45ee3373f67e",
       "24h chunk/Rank": "f8bc70685af84d5c",
       "24h chunk/Scalar": "2c7012c3274c662d",
-      "24h chunk/VectorAgg": "f20121a6d3aa8b7f",
+      "24h chunk/VectorAgg": "aeddb11d950cd552",
       "24h chunk/VectorLit": "7aa978e4ba5a3f44",
       "instant/BinOp": "5b56eec1eecd9b96",
       "instant/BinOp (loki profile)": "154696102dfb173a",
       "instant/LabelReplace": "c38f23375b56811a",
       "instant/LogSelect": "d1dcba0b3c13874e",
-      "instant/RangeAgg": "421bd47b0091db94",
+      "instant/RangeAgg": "8c5ce453703cccc2",
       "instant/RangeAgg (loki profile)": "8372fe2ceebb8eec",
       "instant/Rank": "ebccd23cfd08df1c",
       "instant/Scalar": "4989874b8a3c42dc",
-      "instant/VectorAgg": "12cbf6cb10b46014",
+      "instant/VectorAgg": "24e74f8f5b985dec",
       "instant/VectorLit": "0dc325c3d1510308",
       "step\u003crange/BinOp": "a84dad2c11269f90",
       "step\u003crange/BinOp (loki profile)": "f145fa47716e79ac",
       "step\u003crange/LabelReplace": "893daacd4865dc98",
       "step\u003crange/LogSelect": "e5302b7a3025c00e",
-      "step\u003crange/RangeAgg": "cacf55a2ceee9da5",
+      "step\u003crange/RangeAgg": "9e8f65e26c467bd7",
       "step\u003crange/RangeAgg (loki profile)": "94c856ad61080b82",
       "step\u003crange/Rank": "4e65e6402389a2c3",
       "step\u003crange/Scalar": "6db69b6718a0b07a",
-      "step\u003crange/VectorAgg": "33881969611d902f",
+      "step\u003crange/VectorAgg": "1d0f5a42a4bffe26",
       "step\u003crange/VectorLit": "58ad28055f0b3615",
       "step=range/BinOp": "58710447217b0177",
       "step=range/BinOp (loki profile)": "1cfb25a8b5530f5b",
       "step=range/LabelReplace": "ecb94fb17a3f6d78",
       "step=range/LogSelect": "e5302b7a3025c00e",
-      "step=range/RangeAgg": "9ef103a3839e900d",
+      "step=range/RangeAgg": "1882276db0620127",
       "step=range/RangeAgg (loki profile)": "e0a09bdae0af5778",
       "step=range/Rank": "1a0c3399202a6ff2",
       "step=range/Scalar": "6db69b6718a0b07a",
-      "step=range/VectorAgg": "174ebda21061ae8d",
+      "step=range/VectorAgg": "62c3698d2d30349b",
       "step=range/VectorLit": "58ad28055f0b3615",
       "step\u003erange/BinOp": "15b782c4cbe6dc5e",
       "step\u003erange/BinOp (loki profile)": "937ef9ac287eb053",
       "step\u003erange/LabelReplace": "ae71381bc125b659",
       "step\u003erange/LogSelect": "e5302b7a3025c00e",
-      "step\u003erange/RangeAgg": "335e69d9b0f2bc95",
+      "step\u003erange/RangeAgg": "145f1df13b5c06f9",
       "step\u003erange/RangeAgg (loki profile)": "5e3e45ae8db475da",
       "step\u003erange/Rank": "da58bec1c92698f9",
       "step\u003erange/Scalar": "6db69b6718a0b07a",
-      "step\u003erange/VectorAgg": "1b9e1fc4e88863bd",
+      "step\u003erange/VectorAgg": "c9928406d47eec3f",
       "step\u003erange/VectorLit": "58ad28055f0b3615"
     },
     "vl_calls": {
@@ -907,8 +907,8 @@
         "repeat_runs": 0
       },
       "24h chunk/RangeAgg": {
-        "runs": 1334,
-        "cold": 1745,
+        "runs": 1338,
+        "cold": 1749,
         "repeat": 0,
         "repeat_runs": 0
       },
@@ -931,8 +931,8 @@
         "repeat_runs": 0
       },
       "24h chunk/VectorAgg": {
-        "runs": 2548,
-        "cold": 4309,
+        "runs": 2552,
+        "cold": 4313,
         "repeat": 0,
         "repeat_runs": 0
       },
@@ -967,8 +967,8 @@
         "repeat_runs": 0
       },
       "instant/RangeAgg": {
-        "runs": 1334,
-        "cold": 1407,
+        "runs": 1338,
+        "cold": 1411,
         "repeat": 0,
         "repeat_runs": 0
       },
@@ -991,8 +991,8 @@
         "repeat_runs": 0
       },
       "instant/VectorAgg": {
-        "runs": 2548,
-        "cold": 2969,
+        "runs": 2552,
+        "cold": 2973,
         "repeat": 0,
         "repeat_runs": 0
       },
@@ -1027,8 +1027,8 @@
         "repeat_runs": 0
       },
       "step\u003crange/RangeAgg": {
-        "runs": 1334,
-        "cold": 1695,
+        "runs": 1338,
+        "cold": 1699,
         "repeat": 0,
         "repeat_runs": 0
       },
@@ -1051,8 +1051,8 @@
         "repeat_runs": 0
       },
       "step\u003crange/VectorAgg": {
-        "runs": 2548,
-        "cold": 4305,
+        "runs": 2552,
+        "cold": 4309,
         "repeat": 0,
         "repeat_runs": 0
       },
@@ -1087,8 +1087,8 @@
         "repeat_runs": 0
       },
       "step=range/RangeAgg": {
-        "runs": 1334,
-        "cold": 1649,
+        "runs": 1338,
+        "cold": 1653,
         "repeat": 0,
         "repeat_runs": 0
       },
@@ -1111,8 +1111,8 @@
         "repeat_runs": 0
       },
       "step=range/VectorAgg": {
-        "runs": 2548,
-        "cold": 4292,
+        "runs": 2552,
+        "cold": 4296,
         "repeat": 0,
         "repeat_runs": 0
       },
@@ -1147,8 +1147,8 @@
         "repeat_runs": 0
       },
       "step\u003erange/RangeAgg": {
-        "runs": 1334,
-        "cold": 1663,
+        "runs": 1338,
+        "cold": 1667,
         "repeat": 0,
         "repeat_runs": 0
       },
@@ -1171,8 +1171,8 @@
         "repeat_runs": 0
       },
       "step\u003erange/VectorAgg": {
-        "runs": 2548,
-        "cold": 4294,
+        "runs": 2552,
+        "cold": 4298,
         "repeat": 0,
         "repeat_runs": 0
       },
