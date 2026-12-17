@@ -922,7 +922,8 @@ func checkLiveMetricAnswers(t *testing.T, path string, queries []metricQuery, re
 			continue
 		}
 		if changed++; changed <= 5 {
-			t.Errorf("the oracles answer %s otherwise than %s records", r.Q, path)
+			t.Errorf("the oracles answer %s otherwise than %s records (delegated %v):\n%s", r.Q, path, delegated[r.Q], strings.Join(liveDifference(r, c), "\n"))
+			dumpLiveDifference(t, r, c)
 		}
 	}
 	if changed > 0 || len(committed) != len(recs) {

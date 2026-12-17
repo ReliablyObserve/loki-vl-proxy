@@ -333,3 +333,33 @@ func TestKeepLokiChoicesKeepsTheCommittedAnswerOfAProvenChoice(t *testing.T) {
 		t.Errorf("another value keeps the new answer and counts it: changed %d, body %s", n, fresh.Loki["range"].Body)
 	}
 }
+
+// TestLiveDifferenceNamesTheSideThatMoved holds the live check's report of a difference (liveDifference): it names
+// Loki's answers and VictoriaLogs' answers apart, says whether a Loki answer is a proven random choice, and names a
+// request only one side sent.
+//
+// conformance: quality/pipeline-error-series-chosen-at-random
+func TestLiveDifferenceNamesTheSideThatMoved(t *testing.T) {
+	committed := tieRecord(lokiMatrix(lokiSeries("a", `[[1,"9"],[2,"7"]]`)), `{"values":[]}`, 200)
+	a := committed.Loki["range"]
+	a.Operand = tieOperand()
+	committed.Loki["range"] = a
+	check := func(name string, live *metricRecord, want ...string) {
+		t.Helper()
+		got := strings.Join(liveDifference(live, committed), "\n")
+		for _, w := range want {
+			if !strings.Contains(got, w) {
+				t.Errorf("%s: %q lacks %q", name, got, w)
+			}
+		}
+	}
+	check("a tie", tieRecord(lokiMatrix(lokiSeries("b", `[[1,"9"],[2,"7"]]`)), `{"values":[]}`, 200), "Loki range", "a proven random choice (rank tie)")
+	check("another value", tieRecord(lokiMatrix(lokiSeries("a", `[[1,"9"],[2,"8"]]`)), `{"values":[]}`, 200), "Loki range", "no proven random choice")
+	vl := tieRecord(lokiMatrix(lokiSeries("a", `[[1,"9"],[2,"7"]]`)), `{"values":[1]}`, 200)
+	vl.Loki["range"] = committed.Loki["range"]
+	vl.VL["v1.54.0"]["other"] = metricVLAnswer{Status: 200, Body: "{}"}
+	check("VictoriaLogs", vl, "VictoriaLogs v1.54.0 k: live 200", "live request no record holds: other")
+	if got := liveDifference(vl, nil); len(got) != 1 || !strings.Contains(got[0], "no committed record") {
+		t.Errorf("no committed record: %q", got)
+	}
+}

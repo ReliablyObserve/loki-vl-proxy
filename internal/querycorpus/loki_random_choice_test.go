@@ -1274,3 +1274,90 @@ func floatPointsLacking(rec, x metricLokiAnswer, values map[string]map[string][]
 	sort.Strings(out)
 	return out
 }
+
+// liveDifference names, per side, what a live record changed against the committed one: the inputs, each Loki answer
+// (its digest both ways, and whether the comparison proves it a random choice) and each VictoriaLogs answer (digests,
+// and requests one side sent the other did not). A digest is of the status, the Content-Type and every body byte.
+func liveDifference(live, committed *metricRecord) []string {
+	if committed == nil {
+		return []string{"  no committed record"}
+	}
+	var out []string
+	if live.Inputs != committed.Inputs {
+		out = append(out, fmt.Sprintf("  inputs: live %s, recorded %s", live.Inputs, committed.Inputs))
+	}
+	digest := func(a metricLokiAnswer) string {
+		b, _ := json.Marshal(a)
+		return shortHash(string(b))
+	}
+	for _, kind := range sortedKeysOf(live.Loki) {
+		l, c := live.Loki[kind], committed.Loki[kind]
+		if digest(l) == digest(c) {
+			continue
+		}
+		how, ok := lokiChoiceOnly(live.Q, c, l)
+		verdict := "no proven random choice"
+		if ok {
+			verdict = "a proven random choice (" + how + ")"
+			if how == "" {
+				verdict = "a recorded answer"
+			}
+		}
+		out = append(out, fmt.Sprintf("  Loki %s: live %s (%d, body %s), recorded %s (%d, body %s): %s", kind,
+			digest(l), l.Status, shortHash(string(l.Body)+l.Error), digest(c), c.Status, shortHash(string(c.Body)+c.Error), verdict))
+		if !ok {
+			for _, part := range []struct {
+				name string
+				a, b string
+			}{{"first step", fmt.Sprint(l.FirstStep), fmt.Sprint(c.FirstStep)}, {"operand", string(l.Operand), string(c.Operand)}, {"float values", fmt.Sprint(l.FloatValues), fmt.Sprint(c.FloatValues)}} {
+				if part.a != part.b {
+					out = append(out, fmt.Sprintf("    %s differs: live %s, recorded %s", part.name, shortHash(part.a), shortHash(part.b)))
+				}
+			}
+		}
+	}
+	for _, version := range sortedKeysOf(committed.VL) {
+		lv, cv := live.VL[version], committed.VL[version]
+		for _, key := range sortedKeysOf(cv) {
+			la, ok := lv[key]
+			if !ok {
+				out = append(out, fmt.Sprintf("  VictoriaLogs %s: recorded request not sent live: %.200s", version, key))
+				continue
+			}
+			if ca := cv[key]; la.Status != ca.Status || la.Body != ca.Body {
+				out = append(out, fmt.Sprintf("  VictoriaLogs %s %.200s: live %d %s, recorded %d %s", version, key,
+					la.Status, shortHash(la.Body), ca.Status, shortHash(ca.Body)))
+			}
+		}
+		for _, key := range sortedKeysOf(lv) {
+			if _, ok := cv[key]; !ok {
+				out = append(out, fmt.Sprintf("  VictoriaLogs %s: live request no record holds: %.200s", version, key))
+			}
+		}
+	}
+	if len(out) == 0 {
+		out = append(out, "  no answer differs (the record's layout does)")
+	}
+	return out
+}
+
+// dumpLiveDifference writes both records, whole, to LVP_METRIC_DIFF_DUMP (a directory) when it is set, so a live
+// difference can be read byte for byte after the run.
+func dumpLiveDifference(t *testing.T, live, committed *metricRecord) {
+	dir := os.Getenv("LVP_METRIC_DIFF_DUMP")
+	if dir == "" {
+		return
+	}
+	for name, r := range map[string]*metricRecord{"live": live, "recorded": committed} {
+		if r == nil {
+			continue
+		}
+		b, err := json.MarshalIndent(r.stored(), "", " ")
+		if err == nil {
+			err = os.WriteFile(filepath.Join(dir, shortHash(live.Q)+"."+name+".json"), b, 0o644)
+		}
+		if err != nil {
+			t.Logf("dump %s: %v", name, err)
+		}
+	}
+}
