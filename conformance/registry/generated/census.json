@@ -211,6 +211,10 @@
     "performance/patterns-owner-wait | gap:fixed",
     "performance/patterns-owner-wait | perf",
     "performance/patterns-owner-wait | query",
+    "performance/patterns-probe-timeout | compare:observed",
+    "performance/patterns-probe-timeout | gap:fixed",
+    "performance/patterns-probe-timeout | perf",
+    "performance/patterns-probe-timeout | query",
     "profiles/detected-fields-dotted-json-keys | compare:exact",
     "profiles/detected-fields-dotted-json-keys | query",
     "profiles/detected-fields-no-extracted-suffix | compare:observed",
@@ -3159,6 +3163,12 @@
     "internal/proxy/patterns_owner_wait_test.go | peer-cache-patterns",
     "internal/proxy/patterns_owner_wait_test.go | performance/patterns-owner-wait",
     "internal/proxy/patterns_persistence_test.go | peer-cache-replication",
+    "internal/proxy/patterns_probe_timeout_test.go | drilldown/patterns-full-range-counts",
+    "internal/proxy/patterns_probe_timeout_test.go | loki_api_v1_patterns",
+    "internal/proxy/patterns_probe_timeout_test.go | peer-cache-patterns",
+    "internal/proxy/patterns_probe_timeout_test.go | performance/patterns-owner-wait",
+    "internal/proxy/patterns_probe_timeout_test.go | performance/patterns-probe-timeout",
+    "internal/proxy/patterns_probe_timeout_test.go | semantics/error-layer-silent-success",
     "internal/proxy/patterns_retention_cancel_test.go | loki_api_v1_patterns",
     "internal/proxy/patterns_retention_cancel_test.go | peer-cache-patterns",
     "internal/proxy/patterns_retention_cancel_test.go | performance/patterns-owner-wait",
@@ -4962,13 +4972,13 @@
     "case_consumers": {
       "any": 66,
       "api": 133,
-      "drilldown": 84,
+      "drilldown": 85,
       "explore": 354,
       "grafana-datasource": 4,
       "operator": 19
     },
     "claiming_tests": {
-      "go": 1192,
+      "go": 1193,
       "playwright": 3
     },
     "page_kinds": {
@@ -4988,10 +4998,10 @@
       "pipeline_error": 15,
       "ranked_values": 2
     },
-    "shape_covers_distinct": 165,
+    "shape_covers_distinct": 166,
     "shapes_path_only": 10,
     "unwired_items": 167,
-    "wired_items": 646
+    "wired_items": 647
   },
   "gates": [
     "A/B shape selection",
