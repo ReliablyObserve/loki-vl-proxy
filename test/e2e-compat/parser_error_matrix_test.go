@@ -3,6 +3,7 @@
 package e2e_compat
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -56,6 +57,19 @@ func TestChaining_ParserErrorNestedAggregations(t *testing.T) {
 	// Reuse the exact readiness gate with the two malformed rows. This waits for
 	// range metrics, not merely successful ingestion or log visibility.
 	waitForParserErrorCanaryMetrics(t, `{service_name="`+service+`",kind!="valid"}`, evaluation)
+	// One plain line fixes the series in Loki's error. Compare the whole
+	// response, including the ingest level absent from the stored stream.
+	t.Run("rate_by_level_single_error", func(t *testing.T) {
+		query := `sum by (level) (rate({service_name="` + service + `",kind="plain"} | json [5m]))`
+		params := parserErrorQueryParams(query, evaluation, "query_range")
+		path := "/loki/api/v1/query_range?" + params.Encode()
+		wantStatus, want := hardeningRequest(t, http.MethodGet, lokiURL+path, "", nil)
+		gotStatus, got := hardeningRequest(t, http.MethodGet, proxyURL+path, "", nil)
+		if wantStatus != http.StatusBadRequest || !bytes.Contains(want, []byte(`detected_level="unknown"`)) ||
+			gotStatus != wantStatus || !bytes.Equal(got, want) {
+			t.Fatalf("Loki %d %q, proxy %d %q", wantStatus, want, gotStatus, got)
+		}
+	})
 	for _, function := range []string{"rate", "count_over_time"} {
 		factor := 1.0
 		if function == "rate" {

@@ -2420,23 +2420,45 @@ var storedSpellingReadRE = regexp.MustCompile(`\| filter (?:"[^"]+":\* OR )*"[^"
 
 // A single failing series makes the full HTTP error deterministic. Loki 3.7.10,
 // POST /loki/api/v1/push with this stream and line, then a 1h range.
-// conformance: quality/pipeline-error-series-chosen-at-random
+// conformance: parser-error-and-label-collision, status-400, semantics/pipeline-error-text-parity, quality/pipeline-error-series-chosen-at-random
 func TestOrderedJSONPipelineErrorLevelAbsent(t *testing.T) {
+	quietProxyLog(t)
 	start := time.Unix(1700000400, 0).UTC()
-	srv, fake := newPushdownFakeVL(t, []pushdownRow{
-		{ts: start.Add(-30 * time.Second), stream: map[string]string{"env": "production", "pod": "p0", "service_name": "demo"}, msg: "hello"},
-	}, nil)
-	p := newFilterPushdownProxy(t, srv.URL)
-	fake.stored = p.labelTranslator.ToVL
-	params := url.Values{"query": {`sum by (level) (rate({env="production"} | json [5m]))`}, "start": {strconv.FormatInt(start.Unix(), 10)}, "end": {strconv.FormatInt(start.Add(time.Hour).Unix(), 10)}, "step": {"60"}}
-	rec := httptest.NewRecorder()
-	p.handleQueryRange(rec, httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range?"+params.Encode(), nil))
-	const want = `pipeline error: 'JSONParserErr' for series: '{__error__="JSONParserErr", __error_details__="Value looks like object, but can't find closing '}' symbol", detected_level="unknown", env="production", pod="p0", service_name="demo"}'.
+	params := url.Values{
+		"query": {`sum by (level) (rate({env="production"} | json [5m]))`},
+		"start": {strconv.FormatInt(start.Unix(), 10)},
+		"end":   {strconv.FormatInt(start.Add(time.Hour).Unix(), 10)},
+		"step":  {"60"},
+	}
+	const unknown = `pipeline error: 'JSONParserErr' for series: '{__error__="JSONParserErr", __error_details__="Value looks like object, but can't find closing '}' symbol", detected_level="unknown", env="production", pod="p0", service_name="demo"}'.
 Use a label filter to intentionally skip this error. (e.g | __error__!="JSONParserErr").
 To skip all potential errors you can match empty errors.(e.g __error__="")
 The label filter can also be specified after unwrap. (e.g | unwrap latency | __error__="" )
 `
-	if rec.Code != http.StatusBadRequest || rec.Body.String() != want {
-		t.Fatalf("got %d %q, want 400 %q", rec.Code, rec.Body.String(), want)
+	for _, tc := range []struct {
+		name, line string
+		bodyScan   bool
+		want       string
+	}{
+		{"missing", "hello", true, unknown},
+		{"derived", "level=warn", true, strings.Replace(unknown, `detected_level="unknown"`, `detected_level="warn"`, 1)},
+		// With body scanning disabled, only a stored level can override unknown.
+		{"stored-only", "level=warn", false, unknown},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv, fake := newPushdownFakeVL(t, []pushdownRow{{
+				ts:     start.Add(-30 * time.Second),
+				stream: map[string]string{"env": "production", "pod": "p0", "service_name": "demo"},
+				msg:    tc.line,
+			}}, nil)
+			p := newFilterPushdownProxy(t, srv.URL)
+			p.detectedLevelBodyScan = tc.bodyScan
+			fake.stored = p.labelTranslator.ToVL
+			rec := httptest.NewRecorder()
+			p.handleQueryRange(rec, httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range?"+params.Encode(), nil))
+			if rec.Code != http.StatusBadRequest || rec.Body.String() != tc.want {
+				t.Fatalf("got %d %q, want 400 %q", rec.Code, rec.Body.String(), tc.want)
+			}
+		})
 	}
 }
