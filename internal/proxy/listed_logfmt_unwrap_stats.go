@@ -7,7 +7,6 @@ import (
 	"net/url"
 	"regexp"
 	"strconv"
-	"strings"
 	"sync/atomic"
 	"time"
 	"unicode/utf8"
@@ -191,7 +190,7 @@ func (p *Proxy) listedStatsQuery(query string, r *listedStatsRead) string {
 	if r.extreme == "min" {
 		agg = minBucketStats
 	}
-	by := " | stats by (" + strings.Join(group, ", ") + ") "
+	by := statsByText(group)
 	return string(b) + unwrapCountedGateText(amount, "") + by + agg + rowBucketPick(agg, by)
 }
 
