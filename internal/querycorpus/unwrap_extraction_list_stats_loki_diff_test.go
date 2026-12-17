@@ -105,9 +105,9 @@ var extractionListStatsHostile = []string{
 }
 
 // extractionListStatsStored are the hostile cases of a stored field: structured metadata of a listed name or key, and
-// metadata the pack of stored fields does not name.
+// of a name that starts with an underscore or with VictoriaLogs' own _time, which the pack of every field names.
 var extractionListStatsStored = []map[string]string{
-	{"amount": "99"}, {"msg": "zz"}, {"a": "7"}, {"_odd": "x"},
+	{"amount": "99"}, {"msg": "zz"}, {"a": "7"}, {"_odd": "x"}, {"_timex": "q"},
 }
 
 // extractionListStatsQuery is the query of the stats read over the streams of sel.
