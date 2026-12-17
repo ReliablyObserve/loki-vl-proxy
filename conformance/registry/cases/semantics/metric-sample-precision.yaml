@@ -34,7 +34,8 @@ compare:
   expect: |
     Each timestamp and sample string matches the Loki response for 2^60, 1e19, -1e19 and 1e300.
 gap:
-  status: open
+  status: fixed
+  fixed_by: "#2319"
   impact: explore-visible
   effort: S
   area: 'internal/proxy/ordered_json_metric.go, internal/proxy/query_translation.go, internal/proxy/range_metric_compat.go'
