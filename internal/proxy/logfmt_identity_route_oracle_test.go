@@ -122,7 +122,22 @@ func logfmtRouteStreams() []logfmtRouteStream {
 			u.lines = append(u.lines, logfmtRouteLine{ts: oracleLineTS(i*4 + k), line: line, level: "info"})
 		}
 	}
-	return []logfmtRouteStream{a, g, e, m, b, l, d, x, q, pl, u}
+	// A key of its own on every line, two lines a second over the whole read: more series than the limit over the
+	// steps of a 60 s grid, fewer over the steps of a 300 s grid, whose [1m] windows leave gaps that hold most of the
+	// lines; and the same lines with one line --strict rejects, in the step whose series pass the limit (Loki fails
+	// with the pipeline error there) or in the step after it (the series limit first), and in a gap of the 300 s grid.
+	unique := func(app string, rejected int) logfmtRouteStream {
+		st := logfmtRouteStream{app: app}
+		for i := range 1920 {
+			line := "id=" + strconv.Itoa(i) + " x=1"
+			if i == rejected {
+				line = "id=" + strconv.Itoa(i) + ` x="unterminated`
+			}
+			st.lines = append(st.lines, logfmtRouteLine{ts: oracleBase*1e9 - int64(i)*5e8 - 25e7, line: line, level: "info"})
+		}
+		return st
+	}
+	return []logfmtRouteStream{a, g, e, m, b, l, d, x, q, pl, u, unique("lfk", -1), unique("lfs8", 900), unique("lfs9", 780)}
 }
 
 var logfmtRouteQueries = []string{
@@ -160,6 +175,12 @@ var logfmtRouteQueries = []string{
 	`count_over_time({app="lfu"} | logfmt --keep-empty [5m])`,
 	`count_over_time({app="lfp"} | logfmt --keep-empty [5m])`,
 	`count_over_time({app="lfp"} | logfmt --strict [5m])`,
+	`count_over_time({app="lfk"} | logfmt [1m])`,
+	`count_over_time({app="lfk"} | logfmt --strict [1m])`,
+	`count_over_time({app="lfk"} | logfmt --keep-empty [1m])`,
+	`count_over_time({app="lfs8"} | logfmt --strict [1m])`,
+	`count_over_time({app="lfs9"} | logfmt --strict [1m])`,
+	`count_over_time({app="lfs8"} | logfmt [1m])`,
 }
 
 // reduceLogfmtRoute is the whole answer: the status and error text, or every series' labels and points (values to
@@ -216,7 +237,8 @@ func TestLogfmtIdentityRouteMatchesLoki(t *testing.T) {
 		t.Skip("LVP_RUN_ORACLES=1 runs Loki's engine and VictoriaLogs")
 	}
 	t.Cleanup(querycorpus.PauseRecording())
-	set := oraclerun.EngineDataSet{}
+	// Loki's max_query_series at the proxy's default series limit (-max-stats-query-series 0, 1000).
+	set := oraclerun.EngineDataSet{MaxSeries: 1000}
 	var rows oraclerun.ServeDataSet
 	for _, st := range logfmtRouteStreams() {
 		es := oraclerun.EngineStream{Labels: map[string]string{"app": st.app, "service_name": st.app}}
@@ -255,13 +277,14 @@ func TestLogfmtIdentityRouteMatchesLoki(t *testing.T) {
 			defer srv.Stop()
 			front := httptest.NewServer(levelSweepVLFront(v.version, srv.URL))
 			defer front.Close()
-			same := 0
+			same, unlowered := 0, 0
 			reads := map[string]int{}
+			proofs := &logfmtRouteErrorProofs{}
 			for qi, q := range logfmtRouteQueries {
 				for _, mode := range modes {
 					a := answers[id(qi, mode)]
 					want := reduceLogfmtRoute(a.Status, a.Body, a.Error)
-					got, read := logfmtRouteProxyRead(t, front.URL, q, mode)
+					got, read, res := logfmtRouteProxyReadWith(t, front.URL, q, mode, false)
 					reads[read]++
 					if wantRead := logfmtRouteWantRead(q, mode); read != wantRead {
 						t.Errorf("%s %s: read %q, want %q", mode, q, read, wantRead)
@@ -277,10 +300,26 @@ func TestLogfmtIdentityRouteMatchesLoki(t *testing.T) {
 					if reason := logfmtRouteOpen(q, mode); reason != "" {
 						t.Errorf("%s %s is listed open (%s) but matches Loki: drop it from logfmtRouteOpen", mode, q, reason)
 					}
+					proofs.check(t, q, mode, a, res, strictLines)
 					same++
+					if !strings.Contains(q, "--") {
+						continue
+					}
+					// With the plan lowering off the stage runs on each entry of every window.
+					got, read, res = logfmtRouteProxyReadWith(t, front.URL, q, mode, true)
+					if read != "entries" {
+						t.Errorf("lowering off: %s %s: read %q, want entries", mode, q, read)
+					}
+					if got != want && !logfmtRouteSameError(got, want, logfmtRouteFirstErrorSeries(q, mode, strictLines)) {
+						t.Errorf("lowering off: %s %s:\n got %s\nLoki %s", mode, q, got, want)
+						continue
+					}
+					proofs.check(t, q, mode, a, res, strictLines)
+					unlowered++
 				}
 			}
-			t.Logf("%d of %d answers equal to Loki's; reads %v", same, len(logfmtRouteQueries)*len(modes), reads)
+			t.Logf("%d of %d answers equal to Loki's; reads %v; %d flagged answers with the lowering off", same, len(logfmtRouteQueries)*len(modes), reads, unlowered)
+			proofs.prove(t, strictLines)
 		})
 	}
 }
@@ -351,13 +390,19 @@ func logfmtRouteStage(q string) string {
 // labels of every line its parser rejects that the first step reading such a line reads (Loki fails at that step,
 // naming any one of them: the order it reads a step's series in is not fixed). nil for a query without --strict.
 func logfmtRouteFirstErrorSeries(q, mode string, lines map[string][]logfmtRouteStrictLine) []map[string]string {
+	_, set := logfmtRouteFirstErrorStep(q, mode, lines)
+	return set
+}
+
+// logfmtRouteFirstErrorStep is logfmtRouteFirstErrorSeries with the step that reads them (Unix nanoseconds).
+func logfmtRouteFirstErrorStep(q, mode string, lines map[string][]logfmtRouteStrictLine) (int64, []map[string]string) {
 	if !strings.Contains(q, "--strict") {
-		return nil
+		return 0, nil
 	}
 	open := strings.LastIndex(q, "[")
 	rng, err := time.ParseDuration(q[open+1 : strings.Index(q[open:], "]")+open])
 	if err != nil {
-		return nil
+		return 0, nil
 	}
 	steps := []int64{oracleBase}
 	if mode != "instant" {
@@ -376,10 +421,10 @@ func logfmtRouteFirstErrorSeries(q, mode string, lines map[string][]logfmtRouteS
 			}
 		}
 		if set != nil {
-			return set
+			return end, set
 		}
 	}
-	return nil
+	return 0, nil
 }
 
 // logfmtRouteSameError reports two pipeline error answers of a --strict query that read alike but for the series they
@@ -435,38 +480,48 @@ func parseLogfmtRouteLabels(text string) map[string]string {
 	return out
 }
 
-// logfmtRouteOpen is the reason a run of the oracle is held open, "" for a run that must equal Loki. A query written
-// with logfmt flags over a window with more distinct lines than the series limit is not the identity route's (only
-// the line read reads the flags), and the routes after it read the line without them.
-func logfmtRouteOpen(q, mode string) string {
-	if strings.Contains(q, `"lfp"`) && strings.Contains(q, "--keep-empty") && (mode == "60" || mode == "300") {
-		return "semantics/logfmt-flags-bare-metric-past-line-bound"
-	}
-	return ""
-}
+// logfmtRouteOpen is the reason a run of the oracle is held open, "" for a run that must equal Loki: none is.
+func logfmtRouteOpen(_, _ string) string { return "" }
 
 // logfmtRouteWantRead is the identity read that answers q in mode: the line read takes every window of the identity's
 // streams but those that hold more distinct lines than the series limit, which the screened read answers: the 1200
 // lines of text without pairs read whole by the 60 s and 300 s steps (a 5 m instant window and the 900 s step's read
-// hold fewer). The json parser is not the identity's query.
+// hold fewer), and the 1920 lines of a key of their own read by the 60 s and 300 s steps. A query with flags past that
+// bound is answered by the stage run on each entry (entries), but where the series probe proves the window over the
+// limit first (--keep-empty at 60 s: a step above the range leaves the probe out). The json parser is not the
+// identity's query.
 func logfmtRouteWantRead(q, mode string) string {
+	flagged := strings.Contains(q, "--")
 	switch {
 	case strings.Contains(q, "| json"):
 		return ""
-	case strings.Contains(q, `"lfp"`) && (mode == "60" || mode == "300"):
+	case mode != "60" && mode != "300":
+		return "line"
+	case strings.Contains(q, `"lfp"`) && flagged, strings.Contains(q, `"lf`) && strings.Contains(q, "--strict") && !strings.Contains(q, `"lfp"`) && (strings.Contains(q, `"lfk"`) || strings.Contains(q, `"lfs`)):
+		return "screened+entries"
+	case strings.Contains(q, `"lfk"`) && strings.Contains(q, "--keep-empty"):
+		if mode == "60" {
+			return "screened"
+		}
+		return "screened+entries"
+	case strings.Contains(q, `"lfp"`), strings.Contains(q, `"lfk"`), strings.Contains(q, `"lfs`):
 		return "screened"
 	}
 	return "line"
 }
 
-// logfmtRouteProxyRead is oracleProxyAnswer on the Loki-compatible profile (underscore labels, translated metadata),
-// where the identity route serves, with the identity's read that answered: "line" (the line read), "screened" (the
-// bound sent the window to the screened read), "" (neither decided: another route answered).
 func logfmtRouteProxyRead(t *testing.T, backend, q, mode string) (string, string) {
+	got, read, _ := logfmtRouteProxyReadWith(t, backend, q, mode, false)
+	return got, read
+}
+
+// logfmtRouteProxyReadWith is logfmtRouteProxyRead, with the plan lowering off when unlowered.
+func logfmtRouteProxyReadWith(t *testing.T, backend, q, mode string, unlowered bool) (string, string, *httptest.ResponseRecorder) {
 	t.Helper()
 	p, err := New(Config{BackendURL: backend, Cache: cache.New(60*time.Second, 1000), LogLevel: "error", BackendMinVersion: "v1.40.0",
 		BackendVersionCheckTimeout: time.Second, LabelStyle: LabelStyleUnderscores, MetadataFieldMode: MetadataFieldModeTranslated,
-		AlignQueriesWithStep: true}) // the deployed default, as Loki's engine aligns
+		AlignQueriesWithStep:     true, // the deployed default, as Loki's engine aligns
+		DisableQueryPlanLowering: unlowered})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -491,7 +546,7 @@ func logfmtRouteProxyRead(t *testing.T, backend, q, mode string) (string, string
 		}
 	}
 	read := ""
-	for _, outcome := range []string{"line", "screened", "bound_failed", "unbounded"} {
+	for _, outcome := range []string{"line", "screened", "bound_failed", "unbounded", "entries"} {
 		if internalOperationCount(p, logfmtIdentityLineOp, outcome) > 0 {
 			if read != "" {
 				read += "+"
@@ -499,5 +554,123 @@ func logfmtRouteProxyRead(t *testing.T, backend, q, mode string) (string, string
 			read += outcome
 		}
 	}
-	return reduceLogfmtRoute(res.Code, res.Body.Bytes(), errText), read
+	return reduceLogfmtRoute(res.Code, res.Body.Bytes(), errText), read, res
+}
+
+// logfmtRouteErrorProofs holds the oracle's error answers to Loki's to the byte (standing rule for a pipeline error
+// whose series Loki picks at random, registry case quality/pipeline-error-series-chosen-at-random): an answer equal to
+// Loki's (status, Content-Type, every byte of the body) counts as paired; a pipeline error that names another series
+// than Loki's must name one of the series of Loki's first failing step (membership), and its body must equal, byte for
+// byte, Loki's answer to the same request over the same rows without the failing lines of every other series, where
+// Loki's first failing step is the same and names that series alone (same series).
+type logfmtRouteErrorProofs struct {
+	paired, member, sameSeries int
+	pending                    []logfmtRouteErrorProof
+}
+
+type logfmtRouteErrorProof struct {
+	q, mode     string
+	at          int64
+	named       map[string]string
+	status      int
+	contentType string
+	body        string
+}
+
+func (pr *logfmtRouteErrorProofs) check(t *testing.T, q, mode string, a oraclerun.EngineAnswer, res *httptest.ResponseRecorder, lines map[string][]logfmtRouteStrictLine) {
+	t.Helper()
+	if a.Status == http.StatusOK {
+		return
+	}
+	w := a.HTTP
+	if w == nil {
+		t.Fatalf("%s %s: Loki's error has no HTTP answer", mode, q)
+	}
+	if res.Code == w.Status && res.Header().Get("Content-Type") == w.ContentType && res.Body.String() == w.Body {
+		pr.paired++
+		return
+	}
+	at, set := logfmtRouteFirstErrorStep(q, mode, lines)
+	named := logfmtRouteNamedSeries(res.Body.String())
+	if set == nil || named == nil {
+		t.Errorf("%s %s: answers %d %q %q, Loki %d %q %q", mode, q, res.Code, res.Header().Get("Content-Type"), res.Body.String(),
+			w.Status, w.ContentType, w.Body)
+		return
+	}
+	for _, s := range set {
+		if fmt.Sprint(s) == fmt.Sprint(named) {
+			pr.member++
+			pr.pending = append(pr.pending, logfmtRouteErrorProof{q: q, mode: mode, at: at, named: named, status: res.Code,
+				contentType: res.Header().Get("Content-Type"), body: res.Body.String()})
+			return
+		}
+	}
+	t.Errorf("%s %s: the error names %v, not a series of Loki's first failing step %v", mode, q, named, set)
+}
+
+// prove asks Loki each pending answer's request over the rows without the failing lines of the other series.
+func (pr *logfmtRouteErrorProofs) prove(t *testing.T, lines map[string][]logfmtRouteStrictLine) {
+	t.Helper()
+	if len(pr.pending) > 0 {
+		var sets []oraclerun.EngineDataSet
+		for i, proof := range pr.pending {
+			drop := map[int64]bool{}
+			for _, l := range lines[logfmtRouteStage(proof.q)] {
+				if strings.Contains(proof.q, `"`+l.app+`"`) && l.labels[errorLabel] != "" && fmt.Sprint(l.labels) != fmt.Sprint(proof.named) {
+					drop[l.ts] = true
+				}
+			}
+			set := oraclerun.EngineDataSet{MaxSeries: 1000}
+			for _, st := range logfmtRouteStreams() {
+				if !strings.Contains(proof.q, `"`+st.app+`"`) {
+					continue
+				}
+				es := oraclerun.EngineStream{Labels: map[string]string{"app": st.app, "service_name": st.app}}
+				for _, l := range st.lines {
+					if drop[l.ts] {
+						continue
+					}
+					entry := oraclerun.EngineEntry{TS: l.ts, Line: l.line}
+					if l.level != "" {
+						entry.Metadata = map[string]string{detectedLevelLabel: l.level}
+					}
+					es.Entries = append(es.Entries, entry)
+				}
+				sort.Slice(es.Entries, func(i, j int) bool { return es.Entries[i].TS < es.Entries[j].TS })
+				set.Streams = append(set.Streams, es)
+			}
+			set.Requests = []oraclerun.EngineRequest{{ID: strconv.Itoa(i), Instant: proof.mode == "instant", Form: oracleForm(proof.q, proof.mode).Encode()}}
+			sets = append(sets, set)
+		}
+		answers, err := oraclerun.LokiEngine(filepath.Join("..", "..", "test", "oracle", "loki"), sets)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, proof := range pr.pending {
+			w := answers[strconv.Itoa(i)].HTTP
+			if w == nil || proof.status != w.Status || proof.contentType != w.ContentType || proof.body != w.Body {
+				t.Errorf("%s %s: the answer naming %v is not Loki's for that series: %d %q %q, Loki %+v", proof.mode, proof.q,
+					proof.named, proof.status, proof.contentType, proof.body, w)
+				continue
+			}
+			pr.sameSeries++
+		}
+	}
+	t.Logf("error answers: %d equal to Loki's to the byte; %d other series of Loki's first failing step, %d of them equal to the byte to Loki's answer naming that series",
+		pr.paired, pr.member, pr.sameSeries)
+}
+
+// logfmtRouteNamedSeries is the series a pipeline error names, nil for another answer.
+func logfmtRouteNamedSeries(body string) map[string]string {
+	const prefix = "pipeline error: 'LogfmtParserErr' for series: '"
+	at := strings.Index(body, prefix)
+	if at < 0 {
+		return nil
+	}
+	at += len(prefix)
+	end := strings.Index(body[at:], "}'")
+	if end < 0 {
+		return nil
+	}
+	return parseLogfmtRouteLabels(body[at : at+end+1])
 }

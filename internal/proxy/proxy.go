@@ -3308,6 +3308,12 @@ func (p *Proxy) handleQueryRange(w http.ResponseWriter, r *http.Request) {
 			p.recordRangeRequest(r.Context(), "query_range", status, time.Since(start))
 			return
 		}
+		// A vector aggregation, a ranking or label_replace over one `| logfmt --strict` leaf of the identity's class:
+		// the stage runs on each entry, as Loki runs it (logfmt_identity_route.go).
+		if status, served := p.serveWrappedStrictLogfmt(w, r, logqlQuery, false); served {
+			p.recordRangeRequest(r.Context(), "query_range", status, time.Since(start))
+			return
+		}
 		// A nested request of an operand (the binary evaluator's) keeps its parent's decision.
 		if err := p.templateRootRefusal(r.Context(), logqlQuery, false); err != nil {
 			status, served := p.serveTemplatePipeline(w, r, logqlQuery, false)
@@ -3898,6 +3904,12 @@ func (p *Proxy) handleQuery(w http.ResponseWriter, r *http.Request) {
 	if !multiTenantRequest(r) {
 		// Vector aggregations over a label_replace call: the call is asked alone, then aggregated.
 		if status, served := p.serveAggregatedLabelReplace(w, r, logqlQuery, true); served {
+			p.metrics.RecordRequest("query", status, time.Since(start))
+			return
+		}
+		// A vector aggregation, a ranking or label_replace over one `| logfmt --strict` leaf of the identity's class:
+		// the stage runs on each entry, as Loki runs it (logfmt_identity_route.go).
+		if status, served := p.serveWrappedStrictLogfmt(w, r, logqlQuery, true); served {
 			p.metrics.RecordRequest("query", status, time.Since(start))
 			return
 		}

@@ -1,47 +1,47 @@
 id: semantics/logfmt-flags-bare-metric-past-line-bound
-title: "A log range function over `| logfmt --keep-empty` or `--strict` past the line read's bound, or with the lowering off, reads the bare parser (open)"
+title: "A log range function over `| logfmt --keep-empty` or `--strict` past the line read's bound, or with the lowering off, answers Loki's series, limit and pipeline error"
 pending: true
 proves:
   - loki_api_v1_query_range
 consumer: explore
 why: |
-  The logfmt identity answers a query written with logfmt flags with its line read alone
-  (semantics/logfmt-flags-bare-metric-identity): VictoriaLogs groups the rows by line and the proxy names each line
-  with the flags. A window with more distinct lines than the series limit (counted over the whole window) is not the
-  route's: the routes after it read the line without the flags and answer the bare parser's series. Over 1,200
-  distinct lines without pairs (`connection N closed`), `count_over_time({app="lfp"} | logfmt --keep-empty [5m])`
-  at a 60 s or 300 s step answers one series where Loki's engine answers one per line (`connection=""`, `_N=""`,
-  `closed=""`; each step reads 300 of them, under Loki's limit).
+  The logfmt identity answers a query written with logfmt flags with its line read (semantics/logfmt-flags-bare-metric-identity):
+  VictoriaLogs groups the rows by line and the proxy names each line with the flags. A window with more distinct
+  lines than the series limit is not the line read's, and the routes after the identity read the line without the
+  flags: over 1,200 distinct lines without pairs (`connection N closed`), `count_over_time({app="lfp"} | logfmt
+  --keep-empty [5m])` answered one series where Loki answers one per line (`connection=""`, `_N=""`, `closed=""`), and
+  over 1,920 lines that each carry a key of their own `count_over_time({app="lfk"} | logfmt --strict [1m])` answered
+  one series without the parsed keys (200) where Loki answers its series limit error, or its pipeline error for a
+  rejected line. The same held for every flagged query of the identity's class with the plan lowering off (the
+  identity route needs it).
 
-  A --keep-empty window past the bound whose series the series probe proves over the limit (a series per line, as
-  `ts=N ... trace_id=...` lines) answers Loki's series limit error, as the window without the flag does: the flag only
-  adds labels, so the window has at least the series the probe names (semantics/logfmt-flags-bare-metric-identity).
-  The probe counts series over the window's first rows, where Loki counts them per step: the closure holds for windows
-  over the limit in every step (the per-line set); a window over the limit only in total (a unique key per line, few
-  lines per step) is not yet compared with Loki, for the flag or without it.
-  Still open: such a window the probe does not prove over the limit (the lines above), and --strict past the bound,
-  which the probe does not prove: Loki stops a strict line's parse at its first error, so the probe's series are not
-  the window's (Loki answers 400 for the per-line set with --strict, the proxy 200).
+  Loki evaluates the steps in order: at each one a series that carries an error fails the query with the pipeline
+  error, then the step's series join those of the steps before it, and more of them than max_query_series fails it
+  with the series limit (Loki's engine over a key a line at one line a second under [1m]: a 5 m window at a 60 s step
+  answers 200 with 360 series at a limit of 500, a 10 m window 400; a 30 m window at a 300 s step 200, its steps read
+  420 of the lines; a rejected line in the step at which the series pass the limit answers the pipeline error, one in
+  the step after it the series limit).
 
-  The same holds for every flagged query of the identity's class with the plan lowering off (the identity route
-  needs it): the translator path reads the parser without its flags.
-
-  Fix to make: a bounded line read for flagged queries past the bound that holds Loki's series limit as Loki counts it
-  (per step), or a flag-aware lowering of the parser in VictoriaLogs.
+  Fixed: such a window runs the query's logfmt stage on each entry (the per-entry evaluator's metric read over the
+  selector's raw rows), with the plan lowering off too; the evaluator now decides the two errors by the grid's steps,
+  not by the order VictoriaLogs returns the rows in (ordered_json_step_order.go: the earliest failing step and the
+  step at which the series of the steps read so far pass the limit, memory held to the limit). The identity's own
+  reads no longer count the series of lines between two steps' windows against the limit (a step above the range),
+  with or without a flag.
 request:
   scope: query-grammar
-  entry: "TestLogfmtIdentityRouteMatchesLoki (internal/proxy, live oracles): the lfp --keep-empty runs at 60 s and 300 s steps (logfmtRouteOpen)"
+  entry: "TestLogfmtIdentityFlagsMatchLoki (internal/querycorpus, recorded, normal CI): keys a line, a rejected line in the crossing step, rejected lines in two steps, text without pairs, with and without flags, instant and three steps, the lowering on and off, errors to the byte; TestLogfmtIdentityRouteMatchesLoki (internal/proxy, live oracles): the lfk, lfs8, lfs9 and lfp runs, the lowering off, error bodies to the byte"
   setup: "Send count_over_time({app=\"lfp\"} | logfmt --keep-empty [5m]) as /loki/api/v1/query_range over 1,200 distinct lines without pairs, step 60."
 compare:
   mode: exact
-  fields: [status, series labels, values]
-  expect: "Loki's series, one per line, with the empty-valued keys."
+  fields: [status, error_text, series labels, values]
+  expect: "Loki's answer: its series, its series limit error, or its pipeline error naming a series of its first failing step, the body byte for byte."
 gap:
-  status: open
+  status: fixed
   impact: edge
   effort: M
-  area: 'internal/proxy logfmt_identity_lines.go (the line read bound declines flagged windows past the limit)'
-  loki: 'one series per line'
-  proxy: 'the bare parser''s series (past the bound, or with the plan lowering off)'
-  planned_test: 'TestLogfmtIdentityRouteMatchesLoki (internal/proxy) holds the runs open in logfmtRouteOpen'
+  area: 'internal/proxy logfmt_identity_route.go (serveLogfmtIdentityEntries), ordered_json_step_order.go'
+  loki: 'one series per line; the series limit and the pipeline error by step'
+  proxy: 'the same'
+  planned_test: 'TestLogfmtIdentityFlagsMatchLoki (internal/querycorpus); TestLogfmtIdentityRouteMatchesLoki, TestOrderedJSONStepOrderMatchesStepEvaluation, TestOrderedJSONStepOrderKeepsTheLimitBounded (internal/proxy)'
   clusters: []

@@ -451,17 +451,21 @@ func runMetricHandlerAtClock(t *testing.T, prof diffProfile, mr metricRequest, f
 	if mr.instant {
 		path = "/loki/api/v1/query"
 	}
-	newRequest := func() *http.Request {
-		req := httptest.NewRequest(http.MethodGet, path+"?"+mr.form.Encode(), nil)
+	newRequestOf := func(form url.Values) *http.Request {
+		req := httptest.NewRequest(http.MethodGet, path+"?"+form.Encode(), nil)
 		req.Header.Set("X-Scope-OrgID", "0")
 		if mr.drilldown {
 			req.Header.Set("X-Query-Tags", "Source=grafana-lokiexplore-app")
 		}
 		return req
 	}
+	newRequest := func() *http.Request { return newRequestOf(mr.form) }
 	req := newRequest()
 	if len(front.streamNames) > 0 {
 		warmStreamLabelNames(t, mux, newRequest())
+	}
+	if mr.prior != nil {
+		mux.ServeHTTP(httptest.NewRecorder(), newRequestOf(mr.prior))
 	}
 	rec := httptest.NewRecorder()
 	front.mu.Lock()

@@ -112,6 +112,12 @@ func templatePipelinePlanOf(query string, instant bool) *templatePipelinePlan {
 
 // templatePipelinePlanOfExpr is templatePipelinePlanOf of a parsed expression.
 func templatePipelinePlanOfExpr(expr logqlpkg.Expr, instant bool) *templatePipelinePlan {
+	return templatePipelinePlanSplit(expr, instant, templatePipelineSplit)
+}
+
+// templatePipelinePlanSplit is templatePipelinePlanOfExpr with the stage the evaluator runs the pipeline from chosen
+// by splitOf (templatePipelineSplit's signature: the pipeline, whether it is a metric's; -1 for none).
+func templatePipelinePlanSplit(expr logqlpkg.Expr, instant bool, splitOf func([]logqlpkg.Stage, bool) int) *templatePipelinePlan {
 	plan := &templatePipelinePlan{expr: expr}
 	for {
 		agg, ok := expr.(*logqlpkg.VectorAggregation)
@@ -166,7 +172,7 @@ func templatePipelinePlanOfExpr(expr logqlpkg.Expr, instant bool) *templatePipel
 	if plan.rangeOp != "" && plan.rangeOp != logqlpkg.RangeBytesOverTime && plan.rangeOp != logqlpkg.RangeBytesRate {
 		pipeline = lokiRemoveLineFormat(pipeline)
 	}
-	split := templatePipelineSplit(pipeline, plan.rangeOp != "")
+	split := splitOf(pipeline, plan.rangeOp != "")
 	if split < 0 {
 		return nil
 	}
@@ -1518,6 +1524,12 @@ func (p *Proxy) serveTemplateLabelReplace(w http.ResponseWriter, r *http.Request
 	} else {
 		p.handleQueryRange(buffered, child)
 	}
+	return writeLabelReplaced(w, buffered, transforms), true
+}
+
+// writeLabelReplaced writes the answer of the expression under label_replace calls (buffered) with the calls applied
+// (transforms), or its error as it is.
+func writeLabelReplaced(w http.ResponseWriter, buffered *bufferedResponseWriter, transforms labelTransforms) int {
 	status, body := buffered.code, buffered.body
 	if status == 0 {
 		status = http.StatusOK
@@ -1533,7 +1545,7 @@ func (p *Proxy) serveTemplateLabelReplace(w http.ResponseWriter, r *http.Request
 	}
 	w.WriteHeader(status)
 	_, _ = w.Write(body) // nosemgrep: go.lang.security.audit.xss.no-direct-write-to-responsewriter -- the handlers' own JSON or error, Content-Type copied above
-	return status, true
+	return status
 }
 
 // serveTemplateBinary answers a binary operation (under vector aggregations the evaluator applies) whose operand
@@ -2304,6 +2316,10 @@ func (p *Proxy) templateRawSeriesOf(ctx context.Context, plan *templatePipelineP
 	}
 	if gridded {
 		reader.grid = newOrderedJSONSampleGrid(start, end, step, plan.window)
+		if !requestKeepsPartialSeries(ctx) {
+			// Loki's order of the pipeline error and the series limit, step by step (ordered_json_step_order.go).
+			reader.steps = newOrderedJSONStepOrder(reader.grid, p.resolvedMaxStatsQuerySeries(ctx))
+		}
 	}
 	reader.rowSample = func(_ context.Context, ts int64, row, base map[string]string, desc cachedLogQueryStreamDescriptor, levels *logRowLevels) (map[string]string, float64, bool, error) {
 		if base[detectedLevelLabel] == "" {
@@ -2325,6 +2341,9 @@ func (p *Proxy) templateRawSeriesOf(ctx context.Context, plan *templatePipelineP
 		return sample(e)
 	}
 	if err := p.readOrderedJSONMetricRows(ctx, builder, reader, query, start.Add(-plan.window), end, start, end, step); err != nil {
+		return nil, err
+	}
+	if err := reader.steps.decide(ctx); err != nil {
 		return nil, err
 	}
 	return capSeriesForRequest(ctx, reader.series, p.resolvedMaxStatsQuerySeries(ctx))

@@ -99,7 +99,7 @@ func (p *Proxy) fetchLogfmtIdentityLines(ctx context.Context, plan *queryplan.Pl
 	// windows of their own: held past the limit together, it is the screened read's.
 	if heldGroups > limit {
 		p.recordLogfmtIdentityLine("screened", time.Time{})
-		if err := p.logfmtIdentityFlaggedSeriesProbe(ctx, plan, stage, spec, fetchStart, fetchEnd, limit); err != nil {
+		if err := p.logfmtIdentityFlaggedSeriesProbe(ctx, plan, stage, spec, grid, fetchStart, fetchEnd, limit); err != nil {
 			return nil, true, true, held, err
 		}
 		return nil, false, flagged, held, nil
@@ -137,7 +137,7 @@ func (p *Proxy) fetchLogfmtIdentityLines(ctx context.Context, plan *queryplan.Pl
 			return nil, false, flagged, held, nil
 		case !within:
 			p.recordLogfmtIdentityLine("screened", started)
-			if err := p.logfmtIdentityFlaggedSeriesProbe(ctx, plan, stage, spec, fetchStart, fetchEnd, limit); err != nil {
+			if err := p.logfmtIdentityFlaggedSeriesProbe(ctx, plan, stage, spec, grid, fetchStart, fetchEnd, limit); err != nil {
 				return nil, true, true, held, err
 			}
 			return nil, false, flagged, held, nil
@@ -318,6 +318,26 @@ func (c *logfmtIdentityLineCollector) finish() (map[string]manualSeriesSamples, 
 // reading the window (t-rng, t] (an instant request: evalStart == evalEnd).
 type logfmtIdentityGrid struct{ evalStart, evalEnd, step, rng int64 }
 
+// gapped reports a grid whose steps' windows leave time between them (a range request whose step is above the range).
+func (g logfmtIdentityGrid) gapped() bool { return g.evalEnd > g.evalStart && g.step > g.rng }
+
+// readsAny reports whether some step reads one of a stats group's buckets (values, labelled from fetchStart on the
+// bucket grid).
+func (g logfmtIdentityGrid) readsAny(values []*fj.Value, fetchStart time.Time, bucket time.Duration) bool {
+	for _, pair := range values {
+		arr := pair.GetArray()
+		if len(arr) < 2 {
+			continue
+		}
+		if ts, ok := snapSlidingBucketTimestamp(arr[0], fetchStart, bucket); ok {
+			if _, read := g.stepReading(ts, int64(bucket)); read {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // stepReading is the first step whose window (t-rng, t] holds the bucket (edge, edge+size].
 func (g logfmtIdentityGrid) stepReading(edge, size int64) (int64, bool) {
 	t := g.evalStart
@@ -411,13 +431,13 @@ func (p *Proxy) logfmtIdentityLinesWithin(ctx context.Context, text string, from
 // only adds labels (a key written without a value), so two lines of other series without it are of other series with
 // it, and the window has at least the series the probe names. A --strict window is not proved this way: Loki stops
 // such a line's parse at its first error, so the probe's series are not the window's.
-func (p *Proxy) logfmtIdentityFlaggedSeriesProbe(ctx context.Context, plan *queryplan.Plan, stage *logqlpkg.ParserStage, spec bareParserMetricCompatSpec, fetchStart, fetchEnd time.Time, limit int) error {
+func (p *Proxy) logfmtIdentityFlaggedSeriesProbe(ctx context.Context, plan *queryplan.Plan, stage *logqlpkg.ParserStage, spec bareParserMetricCompatSpec, grid logfmtIdentityGrid, fetchStart, fetchEnd time.Time, limit int) error {
 	if stage == logfmtIdentityStage || stage.Strict {
 		return nil
 	}
 	namer := p.newRootNamer(ctx, nil, spec)
 	defer namer.close()
-	return p.logfmtIdentitySeriesProbe(ctx, namer, plan, fetchStart, fetchEnd, limit)
+	return p.logfmtIdentitySeriesProbe(ctx, namer, plan, grid, fetchStart, fetchEnd, limit)
 }
 
 // recordLogfmtIdentityLine counts a decision of the line read: line, screened (more distinct lines than the budget),

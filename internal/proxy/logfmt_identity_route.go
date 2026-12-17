@@ -5,11 +5,13 @@ import (
 	"bytes"
 	"context"
 	stdjson "encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -71,7 +73,7 @@ func (p *Proxy) serveLogfmtIdentity(w http.ResponseWriter, r *http.Request, star
 	// the window, a stage that changes nothing) keeps the checks of the query it was.
 	plan := p.logfmtIdentityPlan(originalQuery)
 	if plan == nil || p.logfmtIdentityPlan(r.FormValue("query")) == nil {
-		return false
+		return p.serveLogfmtIdentityUnlowered(w, r, start, originalQuery, instant)
 	}
 	ctx := r.Context()
 	stage, ok := logfmtIdentityStageOf(ctx, plan)
@@ -85,7 +87,10 @@ func (p *Proxy) serveLogfmtIdentity(w http.ResponseWriter, r *http.Request, star
 	readAt := time.Now().UnixNano()
 	series, ok, err := p.fetchLogfmtIdentityBuckets(ctx, plan, stage, spec, startNanos, endNanos, stepNanos)
 	if !ok {
-		return false
+		if stage == logfmtIdentityStage {
+			return false
+		}
+		return p.serveLogfmtIdentityEntries(w, r, start, originalQuery, stage, instant)
 	}
 	if !instant && err == nil {
 		// Complete answers are kept per step (settled steps, query_range_steps.go), as the unpack split does: a step's
@@ -108,6 +113,208 @@ func (p *Proxy) serveLogfmtIdentity(w http.ResponseWriter, r *http.Request, star
 	p.recordRangeRequest(ctx, endpoint, unwrapRecordedStatus(ctx, status), elapsed)
 	p.queryTracker.Record(endpoint, originalQuery, elapsed, status != http.StatusOK)
 	return true
+}
+
+// serveLogfmtIdentityEntries answers a window of a flagged identity query (--strict, --keep-empty) that the line read
+// does not take (more distinct lines than it reads, no series limit, a stored field beside the line, a read that
+// failed): the flags change the series of the lines they apply to, which no stats read of VictoriaLogs tells, so the
+// query's logfmt stage runs on each entry of the window as Loki runs it (the template pipeline evaluator's metric read,
+// template_pipeline.go): the series of every key, --keep-empty's empty values, --strict's first malformed pair with
+// Loki's LogfmtParserErr and its pipeline error, and Loki's series limit. ok is false only for a query the evaluator
+// does not plan, which the routes after this one answer.
+func (p *Proxy) serveLogfmtIdentityEntries(w http.ResponseWriter, r *http.Request, start time.Time, originalQuery string, stage *logqlpkg.ParserStage, instant bool) bool {
+	ctx := r.Context()
+	tp := logfmtIdentityEntryPlan(ctx, originalQuery, stage, instant)
+	if tp == nil {
+		p.recordLogfmtIdentityLine("entries_unplanned", time.Time{})
+		return false
+	}
+	started := time.Now()
+	readAt := started.UnixNano()
+	body, err := p.templatePipelineMetric(r, tp, !instant)
+	p.recordLogfmtIdentityLine("entries", started)
+	if !instant && err == nil {
+		// As serveLogfmtIdentity's answers: each step's sample reads the entries of its window alone.
+		armCompleteQuerySteps(r, logfmtIdentityStepsRoute, readAt)
+	}
+	endpoint := "query_range"
+	if instant {
+		endpoint = "query"
+	}
+	status := http.StatusOK
+	var failure *templatePrefixFailure
+	switch {
+	case errors.As(err, &failure) && failure.pipeline != nil:
+		status = p.fail(w, r, failure.pipeline)
+	case errors.As(err, &failure):
+		writeTemplatePrefixFailure(w, failure)
+		status = failure.code
+	case err != nil:
+		status = p.fail(w, r, err)
+	default:
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(body) // nosemgrep: go.lang.security.audit.xss.no-direct-write-to-responsewriter -- Content-Type set above; the evaluator's own JSON
+	}
+	elapsed := time.Since(start)
+	p.recordRangeRequest(ctx, endpoint, unwrapRecordedStatus(ctx, status), elapsed)
+	p.queryTracker.Record(endpoint, originalQuery, elapsed, status != http.StatusOK)
+	return true
+}
+
+// serveLogfmtIdentityUnlowered answers a flagged identity query with the plan lowering off, which the identity's reads
+// need: the routes after this one read the parser without its flags, so the stage runs on each entry
+// (serveLogfmtIdentityEntries). Any other query is left to them.
+func (p *Proxy) serveLogfmtIdentityUnlowered(w http.ResponseWriter, r *http.Request, start time.Time, originalQuery string, instant bool) bool {
+	if p.queryPlanLowering || !p.lokiCompatibleProfile() {
+		return false
+	}
+	plan := resolvedPlan(originalQuery)
+	if !lower.RootLogfmtIdentity(plan) || !lower.RootLogfmtIdentity(resolvedPlan(r.FormValue("query"))) {
+		return false
+	}
+	stage, ok := logfmtIdentityStageOf(r.Context(), plan)
+	if !ok || stage == logfmtIdentityStage {
+		return false
+	}
+	return p.serveLogfmtIdentityEntries(w, r, start, originalQuery, stage, instant)
+}
+
+// serveWrappedStrictLogfmt answers a query (the handler text, without its logfmt flags) whose root is one or more of
+// the vector aggregations and rankings the evaluator runs (sum, avg, min, max, count, topk, bottomk, sort, sort_desc)
+// over a range function of the identity's class whose stage the query as sent marks --strict: the handlers read the
+// stage without its flag, so Loki's pipeline error was lost under them. The stage runs on each entry (the evaluator's
+// metric read), with Loki's step order of the pipeline error and the series limit, and the aggregations around it.
+// label_replace calls at the root are applied to the evaluator's answer of the expression under them, as the handlers
+// apply them (writeLabelReplaced). The flags are read from the leaf of the query as sent that is this query's leaf
+// (lower.LogfmtIdentityFlags), so an operand's nested request finds its own, or from the handler text itself when it
+// kept them (label_replace's). Any other query is left to the handlers.
+func (p *Proxy) serveWrappedStrictLogfmt(w http.ResponseWriter, r *http.Request, query string, instant bool) (int, bool) {
+	if !strings.Contains(query, "--") && sentParserFlagsText(r.Context()) == "" || !p.lokiCompatibleProfile() {
+		return 0, false
+	}
+	expr, err := logqlpkg.Parse(query)
+	if err != nil {
+		return 0, false
+	}
+	if call, ok := expr.(*logqlpkg.OpaqueMetricExpr); ok && call.Func == "label_replace" {
+		inner := call.Inner
+		for {
+			next, ok := inner.(*logqlpkg.OpaqueMetricExpr)
+			if !ok || next.Func != "label_replace" {
+				break
+			}
+			inner = next.Inner
+		}
+		tp := logfmtFlaggedPlan(r.Context(), inner, instant, true)
+		if inner == nil || tp == nil || len(tp.aggs) > 0 && sumSkipsParser(tp.aggs[0]) {
+			return 0, false
+		}
+		transforms, lerr := labelTransformsOf(query)
+		if lerr != nil {
+			return p.fail(w, r, lerr), true
+		}
+		p.recordLogfmtIdentityLine("wrapped_label_replace", time.Time{})
+		markQueryStepsRoute(r.Context(), "template-pipeline-label-replace")
+		buffered := &bufferedResponseWriter{header: make(http.Header)}
+		p.serveTemplatePlan(buffered, r, tp, instant)
+		return writeLabelReplaced(w, buffered, transforms), true
+	}
+	tp := logfmtFlaggedPlan(r.Context(), expr, instant, true)
+	if tp == nil || len(tp.aggs) == 0 || sumSkipsParser(tp.aggs[0]) {
+		return 0, false
+	}
+	p.recordLogfmtIdentityLine("wrapped_entries", time.Time{})
+	return p.serveTemplatePlan(w, r, tp, instant), true
+}
+
+// logfmtFlaggedPlan is the evaluator's plan of expr (a fresh parse of the handler text, which leaves out the logfmt
+// flags), with the stage's flags read from the query as sent (sentParserFlagsText, lower.LogfmtIdentityFlags), run
+// from its logfmt stage on: vector aggregations the evaluator runs over a range function of the identity's class
+// (the selector, the one logfmt stage). nil when expr is not of that shape, the flags cannot be told, or strict is
+// asked and the stage is not --strict.
+func logfmtFlaggedPlan(ctx context.Context, expr logqlpkg.Expr, instant, strict bool) *templatePipelinePlan {
+	leafExpr := expr
+	for {
+		agg, ok := leafExpr.(*logqlpkg.VectorAggregation)
+		if !ok {
+			break
+		}
+		leafExpr = agg.Inner
+	}
+	leaf, ok := leafExpr.(*logqlpkg.RangeAggregation)
+	if !ok {
+		return nil
+	}
+	inner, ok := leaf.Inner.(*logqlpkg.LogQuery)
+	if !ok || len(inner.Pipeline) != 1 {
+		return nil
+	}
+	stage, ok := inner.Pipeline[0].(*logqlpkg.ParserStage)
+	if !ok || stage.Type != logqlpkg.ParserLogfmt || stage.Param != "" || len(stage.Fields) > 0 {
+		return nil
+	}
+	leafPlan := resolvedPlan(leaf.String())
+	if leafPlan == nil {
+		return nil
+	}
+	ra, ok := leafPlan.Root.(*queryplan.RangeAgg)
+	if !ok {
+		return nil
+	}
+	sentStrict, keepEmpty := stage.Strict, stage.KeepEmpty // a handler text that kept its flags
+	if sent := sentParserFlagsText(ctx); sent != "" {
+		if sentStrict, keepEmpty, ok = lower.LogfmtIdentityFlags(resolvedPlan(sent), ra); !ok {
+			return nil
+		}
+	}
+	if strict && !sentStrict {
+		return nil
+	}
+	stage.Strict, stage.KeepEmpty = sentStrict, keepEmpty
+	tp := templatePipelinePlanSplit(expr, instant, logfmtStageSplit)
+	if tp == nil || tp.rangeOp == "" || tp.unwrap != nil || len(tp.stages) != 1 {
+		return nil
+	}
+	return tp
+}
+
+// sumSkipsParser reports a sum without labels (no grouping, or `by ()`) directly over a range function of the
+// identity's class: Loki's parser hints ask the parser for no label there, so it does not parse the lines and
+// --strict fails none (recorded Loki answers: TestParserErrorsUnderWrappersMatchLoki), as for the JSON parser
+// (orderedJSONMetricPlan.setParserHints). The handlers answer it: they count every line, as Loki does.
+func sumSkipsParser(agg *logqlpkg.VectorAggregation) bool {
+	return agg.Op == logqlpkg.VectorSum && (agg.Grouping == nil || !agg.Grouping.Without && len(agg.Grouping.Labels) == 0)
+}
+
+// logfmtStageSplit splits a pipeline at its logfmt stage, when the evaluator runs every stage from it (-1: none).
+func logfmtStageSplit(pipeline []logqlpkg.Stage, _ bool) int {
+	at := slices.IndexFunc(pipeline, func(s logqlpkg.Stage) bool {
+		ps, ok := s.(*logqlpkg.ParserStage)
+		return ok && ps.Type == logqlpkg.ParserLogfmt
+	})
+	if at < 0 || slices.ContainsFunc(pipeline[at:], func(s logqlpkg.Stage) bool { return !templateStageRuns(s) }) {
+		return -1
+	}
+	return at
+}
+
+// logfmtIdentityEntryPlan is the evaluator's plan of query (the identity's handler text) with the flags of stage (the
+// ones logfmtIdentityStageOf read from the query as sent), run from its logfmt stage on: the selector is VictoriaLogs'
+// read of the raw rows and the stage runs on each entry. nil when the evaluator does not plan the query or the flags
+// of the query as sent are not stage's.
+func logfmtIdentityEntryPlan(ctx context.Context, query string, stage *logqlpkg.ParserStage, instant bool) *templatePipelinePlan {
+	expr, err := logqlpkg.Parse(query)
+	if err != nil {
+		return nil
+	}
+	tp := logfmtFlaggedPlan(ctx, expr, instant, false)
+	if tp == nil || len(tp.aggs) > 0 {
+		return nil
+	}
+	if ps, ok := tp.stages[0].(*logqlpkg.ParserStage); !ok || ps.Strict != stage.Strict || ps.KeepEmpty != stage.KeepEmpty {
+		return nil
+	}
+	return tp
 }
 
 // logfmtIdentityStageOf is the logfmt stage the identity reads plan's lines with: the flags the query as sent writes
@@ -235,7 +442,7 @@ func (p *Proxy) fetchLogfmtIdentityBuckets(ctx context.Context, plan *queryplan.
 		if !held.covers(from, to) && !p.rootStoredFieldsHeld(ctx, statsText, from, to, "") {
 			return nil, false, nil
 		}
-		if err := p.logfmtIdentitySeriesProbe(ctx, namer, plan, from, to, limit); err != nil {
+		if err := p.logfmtIdentitySeriesProbe(ctx, namer, plan, grid, from, to, limit); err != nil {
 			return nil, true, err
 		}
 	}
@@ -275,6 +482,10 @@ func (p *Proxy) fetchLogfmtIdentityBuckets(ctx context.Context, plan *queryplan.
 			dirtyGroups[sid], anyDirty = true, true
 			continue
 		}
+		values := res.GetArray("values")
+		if !grid.readsAny(values, fetchStart, bucket) {
+			continue // every bucket of the group lies between two steps' windows: Loki reads none of its lines
+		}
 		key := canonicalLabelsKey(metric)
 		entry, seen := series[key]
 		if !seen {
@@ -283,7 +494,6 @@ func (p *Proxy) fetchLogfmtIdentityBuckets(ctx context.Context, plan *queryplan.
 			}
 			entry.Metric = metric
 		}
-		values := res.GetArray("values")
 		if bytesFunc && string(metricObj.Get("__name__").GetStringBytes()) == "__sample_count" {
 			addPresentBuckets(&entry, values, fetchStart, bucket)
 			series[key] = entry
@@ -304,7 +514,7 @@ func (p *Proxy) fetchLogfmtIdentityBuckets(ctx context.Context, plan *queryplan.
 		series[key] = entry
 	}
 	if anyDirty {
-		if err := p.readLogfmtIdentityRows(ctx, namer, plan, dirtyGroups, fetchStart, fetchEnd, bucket, bytesFunc, series, limit); err != nil {
+		if err := p.readLogfmtIdentityRows(ctx, namer, plan, grid, dirtyGroups, fetchStart, fetchEnd, bucket, bytesFunc, series, limit); err != nil {
 			return nil, true, err
 		}
 	}
@@ -421,9 +631,11 @@ func logfmtIdentitySeriesRows(limit int) int { return 2*limit + 2 }
 // logfmtIdentitySeriesProbe answers Loki's series limit error for a window whose series are over the limit before the
 // stats read, which VictoriaLogs answers with every series at every bucket: the clean canonical values of the
 // window's first rows (lower.LogfmtIdentitySeriesProbe) name series the window holds, so more of them than the limit
-// is the window's answer. A request that keeps a partial answer at the limit (requestKeepsPartialSeries) reads on.
-func (p *Proxy) logfmtIdentitySeriesProbe(ctx context.Context, namer *rootNamer, plan *queryplan.Plan, from, to time.Time, limit int) error {
-	if limit <= 0 || requestKeepsPartialSeries(ctx) {
+// is the window's answer. A request that keeps a partial answer at the limit (requestKeepsPartialSeries) reads on, and
+// so does a grid whose steps leave lines between their windows (a step above the range): Loki counts only the series
+// of lines some step reads, which the window's first rows do not tell.
+func (p *Proxy) logfmtIdentitySeriesProbe(ctx context.Context, namer *rootNamer, plan *queryplan.Plan, grid logfmtIdentityGrid, from, to time.Time, limit int) error {
+	if limit <= 0 || requestKeepsPartialSeries(ctx) || grid.gapped() {
 		return nil
 	}
 	started := time.Now()
@@ -505,7 +717,7 @@ func (n *rootNamer) logfmtIdentityGroupMetric(value string) (map[string]string, 
 
 // readLogfmtIdentityRows reads the rows the screen or the group marks and adds each to the series Loki's logfmt reader
 // names it with: one sample (its line's bytes for a bytes function) in the bucket that holds it.
-func (p *Proxy) readLogfmtIdentityRows(ctx context.Context, namer *rootNamer, plan *queryplan.Plan, dirtyGroups map[string]bool, from, to time.Time, bucket time.Duration, bytesFunc bool, series map[string]manualSeriesSamples, limit int) error {
+func (p *Proxy) readLogfmtIdentityRows(ctx context.Context, namer *rootNamer, plan *queryplan.Plan, grid logfmtIdentityGrid, dirtyGroups map[string]bool, from, to time.Time, bucket time.Duration, bytesFunc bool, series map[string]manualSeriesSamples, limit int) error {
 	rowLimit, err := p.manualMetricRowBudget()
 	if err != nil {
 		return err
@@ -515,7 +727,7 @@ func (p *Proxy) readLogfmtIdentityRows(ctx context.Context, namer *rootNamer, pl
 		values = append(values, v)
 	}
 	sort.Strings(values)
-	r := &logfmtIdentityRowRead{namer: namer, rowLevels: p.newLogRowLevels(), from: from, to: to, bucket: bucket, bytesFunc: bytesFunc,
+	r := &logfmtIdentityRowRead{namer: namer, rowLevels: p.newLogRowLevels(), grid: grid, from: from, to: to, bucket: bucket, bytesFunc: bytesFunc,
 		series: series, limit: limit, rowLimit: rowLimit}
 	// The rows the screen marks with the first batch of marked groups, then the other groups a batch per read: as many
 	// rendered terms as the room the read's own text leaves (logfmtIdentityReadTextBytes). The row bound counts every
@@ -604,6 +816,7 @@ func logfmtIdentityGroupTerm(value string, room int) logsql.FieldFilter {
 type logfmtIdentityRowRead struct {
 	namer           *rootNamer
 	rowLevels       logRowLevels
+	grid            logfmtIdentityGrid
 	from, to        time.Time
 	bucket          time.Duration
 	bytesFunc       bool
@@ -669,6 +882,10 @@ func (p *Proxy) readLogfmtIdentityBatch(ctx context.Context, plan *queryplan.Pla
 		if !ok {
 			continue
 		}
+		edge := logfmtIdentityRowEdge(tsNanos, anchor, size)
+		if _, read := r.grid.stepReading(edge, size); !read {
+			continue // between two steps' windows: Loki never reads it
+		}
 		msg, _ := entry["_msg"].(string)
 		labels := namer.logfmtIdentityRowLabels(entry, rowLevels)
 		if labels[errorLabel] != "" {
@@ -682,7 +899,6 @@ func (p *Proxy) readLogfmtIdentityBatch(ctx context.Context, plan *queryplan.Pla
 			}
 			s.Metric = labels
 		}
-		edge := logfmtIdentityRowEdge(tsNanos, anchor, size)
 		value := 1.0
 		if bytesFunc {
 			value = float64(len(msg))

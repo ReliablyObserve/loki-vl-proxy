@@ -4359,6 +4359,9 @@ type orderedJSONRowReader struct {
 	// splitBase is the selector whose stream count decides a grid read in parallel parts (ordered_json_rows_split.go);
 	// empty for a read never split so, such as a part's.
 	splitBase string
+	// steps, when set, decides the pipeline error and the series limit by the grid's steps, as Loki's evaluation
+	// does, not by the order the rows come in (ordered_json_step_order.go): no row ends the read with either error.
+	steps *orderedJSONStepOrder
 }
 
 func (p *Proxy) newOrderedJSONRowReader() (*orderedJSONRowReader, error) {
@@ -4569,6 +4572,9 @@ func (p *Proxy) readOrderedJSONMetricSpan(ctx context.Context, plan *orderedJSON
 				continue
 			}
 		}
+		if reader.steps != nil && reader.steps.skip(ts) {
+			continue
+		}
 		desc := p.logQueryStreamDescriptor(lt, row["_stream"], row["level"], reader.streamLabels, reader.descriptors)
 		base, err := p.orderedJSONBaseLabels(row, desc, reader.exposures)
 		if err != nil {
@@ -4578,6 +4584,10 @@ func (p *Proxy) readOrderedJSONMetricSpan(ctx context.Context, plan *orderedJSON
 		if err != nil {
 			// Raw rows arrive unordered. Keep the earliest visible failure
 			// in this span without sorting or issuing another backend read.
+			if failure, ok := err.(*orderedJSONPipelineError); ok && reader.steps != nil {
+				reader.steps.failure(ts, failure)
+				continue
+			}
 			if failure, ok := err.(*orderedJSONPipelineError); phasedUnpack && ok {
 				firstErr, firstTS = failure, ts
 				continue
@@ -4588,10 +4598,16 @@ func (p *Proxy) readOrderedJSONMetricSpan(ctx context.Context, plan *orderedJSON
 			continue
 		}
 		key := canonicalLabelsKey(labels)
+		if reader.steps != nil && !reader.steps.add(key, ts) {
+			clear(reader.series) // past the limit: the answer is an error, the samples are not kept
+			continue
+		}
 		entry, exists := reader.series[key]
 		if !exists {
-			if err := seriesLimitCollecting(ctx, len(reader.series), p.resolvedMaxStatsQuerySeries(ctx)); err != nil {
-				return err
+			if reader.steps == nil {
+				if err := seriesLimitCollecting(ctx, len(reader.series), p.resolvedMaxStatsQuerySeries(ctx)); err != nil {
+					return err
+				}
 			}
 			entry.Metric = labels
 		}

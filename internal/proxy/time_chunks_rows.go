@@ -137,6 +137,7 @@ func (reader *orderedJSONRowReader) chunkReader(p *Proxy) *orderedJSONRowReader 
 		maxBytes:     reader.maxBytes,
 		grid:         reader.grid,
 		rowSample:    reader.rowSample,
+		steps:        reader.steps.fresh(),
 	}
 }
 
@@ -173,7 +174,7 @@ func (p *Proxy) readOrderedJSONGridRows(ctx context.Context, plan *orderedJSONMe
 			return splitTimeSpan(s, p.orderedJSONOverParts(ctx, query, s, over))
 		},
 		add: func(_ timeSpan, part *orderedJSONRowReader) error {
-			return p.mergeOrderedJSONGridChunk(ctx, reader, part.series)
+			return p.mergeOrderedJSONGridPart(ctx, reader, part.series, part.steps)
 		},
 	}
 	if parts, release, ok := p.orderedJSONRowsSplit(ctx, reader, window, params); ok {
@@ -195,7 +196,7 @@ func (p *Proxy) readOrderedJSONGridRows(ctx context.Context, plan *orderedJSONMe
 		if err != nil {
 			return err
 		}
-		return p.mergeOrderedJSONGridChunk(ctx, reader, whole.series)
+		return p.mergeOrderedJSONGridPart(ctx, reader, whole.series, whole.steps)
 	}
 	if whole.firstRowOver {
 		// One row alone passes the bound: every span holding it would too, so the window is not split.
@@ -288,6 +289,31 @@ func ceilDiv64(a, b int64) int64 { return (a + b - 1) / b }
 
 // mergeOrderedJSONGridChunk adds a span's series to reader's, holding the series limit as new series come.
 func (p *Proxy) mergeOrderedJSONGridChunk(ctx context.Context, reader *orderedJSONRowReader, series map[string]manualSeriesSamples) error {
+	return p.mergeOrderedJSONGridPart(ctx, reader, series, nil)
+}
+
+// mergeOrderedJSONGridPart is mergeOrderedJSONGridChunk of a part read with its own step order (steps, nil for none),
+// which the reader's takes in first: past the limit the reader keeps no samples.
+func (p *Proxy) mergeOrderedJSONGridPart(ctx context.Context, reader *orderedJSONRowReader, series map[string]manualSeriesSamples, steps *orderedJSONStepOrder) error {
+	if reader.steps != nil && steps != nil {
+		reader.steps.merge(steps)
+		if reader.steps.over {
+			clear(reader.series)
+			return ctx.Err()
+		}
+		for key, next := range series {
+			entry, exists := reader.series[key]
+			if !exists {
+				reader.series[key] = next
+				continue
+			}
+			for _, s := range next.Samples {
+				entry.Samples = appendGridSample(entry.Samples, s)
+			}
+			reader.series[key] = entry
+		}
+		return ctx.Err()
+	}
 	limit := p.resolvedMaxStatsQuerySeries(ctx)
 	for key, next := range series {
 		entry, exists := reader.series[key]

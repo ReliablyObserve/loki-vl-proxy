@@ -167,26 +167,6 @@ var parserErrorKnown = func() map[string]map[string]string {
 	return known
 }()
 
-// parserErrorStrictCase holds open the strict logfmt parser's errors under an aggregation, a ranking or a
-// label_replace: VictoriaLogs' unpack_logfmt accepts every line, and no check marks the lines Loki's strict parser
-// rejects, so the proxy answers where Loki fails. The leaf alone and the leaf under binary operations and comparisons
-// are the logfmt identity's (its line read names each line with the flags): those runs match Loki.
-const parserErrorStrictCase = "semantics/logfmt-strict-parser-error-not-raised"
-
-// parserErrorStrictOpen reports a run of a --strict leaf that parserErrorStrictCase holds open: the leaf under an
-// aggregation, a ranking or a label_replace, which the identity route does not answer.
-func parserErrorStrictOpen(q string) bool {
-	if !strings.Contains(q, "logfmt --strict") {
-		return false
-	}
-	for _, wrapper := range []string{"sum", "avg", "max", "count by", "sort", "topk(", "bottomk(", "label_replace("} {
-		if strings.HasPrefix(q, wrapper) {
-			return true
-		}
-	}
-	return false
-}
-
 // parserErrorHazardCase holds open the lines both parsers read as JSON while Loki's rejects them (a value NaN, .5 or
 // +1, an invalid escape in a key): the mark relies on VictoriaLogs' parser, and the filter that finds such lines
 // costs every request a regular expression per line.
@@ -194,9 +174,6 @@ const parserErrorHazardCase = "semantics/json-parser-error-hazard-lines-not-mark
 
 // parserErrorKnownFor is the registry case holding a run's difference open, "" when the run must match Loki.
 func parserErrorKnownFor(q, kind string, loki metricLokiAnswer) string {
-	if parserErrorStrictOpen(q) && loki.Status == 400 {
-		return parserErrorStrictCase
-	}
 	if strings.Contains(q, `{job="hz"`) && loki.Status == 400 && (strings.HasPrefix(q, "sort(") || strings.HasPrefix(q, "topk(")) {
 		// The ordered JSON evaluator, which answers the other wrappers' leaves, finds such lines with a probe.
 		return parserErrorHazardCase

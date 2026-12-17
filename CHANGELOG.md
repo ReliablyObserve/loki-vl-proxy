@@ -60,19 +60,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   label (`a=""`), and with `--strict` a line the parser rejects answers Loki's 400
   `pipeline error: 'LogfmtParserErr' ...` at the first step that reads it. A rejected
   line between two steps' windows (a step longer than the range) no longer fails the
-  query. Such queries are answered from the line read only, a moved window of a
-  cached one included (before the recount above, such a window read the parser
-  without its flags: 6 series where Loki answers 264 in one measurement). A
-  `--keep-empty` window with more distinct lines than the series limit answers
-  Loki's series limit error when the series probe proves its series over the limit,
-  as the same window without the flag does (the probe counts series over the
-  window's first rows, where Loki counts them per step: a window over the limit
-  only in total is not yet compared with Loki). Any other flagged window with more
-  distinct lines than the series limit still reads the parser without its flags,
-  and a `--strict` query under an aggregation, a ranking or `label_replace` still
-  answers without Loki's error. The strict reader's position for an invalid key is
-  now the byte after the key, as Loki writes it. Answers to flagged queries are
-  cached apart from the bare query's.
+  query. Such queries are answered from the line read where it reads the window, a
+  moved window of a cached one included (before the recount above, such a window
+  read the parser without its flags: 6 series where Loki answers 264 in one
+  measurement). A `--keep-empty` window with more distinct lines than the series
+  limit answers Loki's series limit error when the series probe proves its series
+  over the limit, as the same window without the flag does. Every other flagged
+  window the line read does not take (more distinct lines than the series limit, no
+  series limit, a stored field beside the line, the plan lowering off) runs the
+  stage on each entry as Loki does, through the per-entry evaluator: before, it read
+  the parser without its flags, or with `--strict` answered one series without the
+  parsed keys (a 200 where Loki answers 400 over 1,920 lines that each carry a key
+  of their own). Loki counts its series limit over the series of every step it has
+  evaluated so far, and a step's pipeline error comes before its series are
+  counted: the evaluator now decides both errors that way, whatever order
+  VictoriaLogs returns the rows in (before, the row that arrived first decided
+  which error answered, and which failing series the error named). Over a grid
+  whose step is longer than the range, the series of lines between two steps'
+  windows no longer count against the limit (a 400 where Loki answers 200, with or
+  without a flag). A `--strict` query under an aggregation, a ranking or
+  `label_replace` still answers without Loki's error. The strict reader's position
+  for an invalid key is now the byte after the key, as Loki writes it. Answers to
+  flagged queries are cached apart from the bare query's.
 
 
 ## [2.479.1] - 2026-12-17

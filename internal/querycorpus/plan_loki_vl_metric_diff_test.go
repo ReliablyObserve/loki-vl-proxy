@@ -120,6 +120,9 @@ type metricRequest struct {
 	alsoDefaultBuffer bool
 	// loweringOff runs the request on a proxy with -query-plan-lowering=false (the string translator serves it).
 	loweringOff bool
+	// prior is a request the same proxy answers first, whose answer is not compared: this request is a window moved
+	// from it (a dashboard's refresh), read with what the first left in the proxy's caches.
+	prior url.Values
 }
 
 // metricQuery is one corpus row of the differential.
@@ -138,6 +141,9 @@ type metricQuery struct {
 	// httpReceipts keeps, in the row's record, Loki's error answers as its HTTP error writer puts them on the wire
 	// (metricLokiAnswer.HTTP).
 	httpReceipts bool
+	// maxSeries, when set, is Loki's max_query_series for the row's requests: the proxy's series limit of the replay
+	// (500), for a row whose data passes it. Zero leaves Loki without a limit the data reaches.
+	maxSeries int
 }
 
 // metricRequests are a query's requests: instant at metricEnd, and query_range over metricWindow before it, both
@@ -551,9 +557,15 @@ func (mq metricQuery) inputsHash() string {
 	b.WriteString(mq.fix.hash())
 	for _, r := range mq.reqs {
 		b.WriteString("\x00" + r.kind + "\x00" + r.form.Encode())
+		if r.prior != nil {
+			b.WriteString("\x00prior\x00" + r.prior.Encode())
+		}
 	}
 	if len(mq.streamNames) > 0 {
 		b.WriteString("\x00streams\x00" + strings.Join(mq.streamNames, ","))
+	}
+	if mq.maxSeries > 0 {
+		b.WriteString("\x00max_series\x00" + strconv.Itoa(mq.maxSeries))
 	}
 	return shortHash(b.String())
 }
@@ -697,6 +709,7 @@ func recordMetricAnswers(t *testing.T, path string, queries []metricQuery) {
 	for i, mq := range queries {
 		recs[i] = &metricRecord{Q: mq.q, Inputs: mq.inputsHash(), Loki: map[string]metricLokiAnswer{}, VL: map[string]map[string]metricVLAnswer{}}
 		sets[i].Streams = mq.fix.lokiStreams()
+		sets[i].MaxSeries = mq.maxSeries
 		for _, r := range mq.reqs {
 			sets[i].Requests = append(sets[i].Requests, oraclerun.EngineRequest{ID: strconv.Itoa(i) + "/" + r.kind, Instant: r.instant, Form: r.form.Encode()})
 		}
