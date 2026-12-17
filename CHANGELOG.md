@@ -97,7 +97,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   has no labels (`{}` first, `_3540` before `_35402`): they were ordered by
   their text. The strict reader's position
   for an invalid key is now the byte after the key, as Loki writes it. Answers to
-  flagged queries are cached apart from the bare query's.
+  flagged queries are cached apart from the bare query's. Under an aggregation, a
+  `--strict` stage whose window the line read takes is now answered from that read
+  (stats only, no raw row), the series limit held on the aggregation's own series
+  step by step as Loki holds it; a window it turns away is read once, by the entry
+  read. Under Loki's parser hints, a query whose lines fail at the first step now
+  reads that step's window alone (one small read) before the rest of the range.
 
 
 ## [2.479.1] - 2026-12-17

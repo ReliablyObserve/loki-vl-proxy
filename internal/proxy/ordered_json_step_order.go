@@ -132,7 +132,7 @@ func (o *orderedJSONStepOrder) decide(ctx context.Context) error {
 	}
 	switch {
 	case o.fail != nil && o.failAt <= crossed:
-		return o.fail
+		return o.fail.failingAt(o.failAt)
 	case o.over:
 		return newSeriesLimitError(ctx, o.limit)
 	}

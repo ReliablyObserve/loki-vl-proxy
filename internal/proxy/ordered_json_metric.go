@@ -3679,9 +3679,19 @@ func (plan *orderedJSONMetricPlan) mixedProjectionStages(key string) bool {
 type orderedJSONPipelineError struct {
 	message string
 	series  map[string]string
+	// at is the evaluation (Unix ns) whose window first reads a failing entry, when the reader that raised the
+	// error knows it (0 otherwise).
+	at int64
 }
 
 func (e *orderedJSONPipelineError) Error() string { return e.message }
+
+// failingAt is e raised at the evaluation at (Unix ns).
+func (e *orderedJSONPipelineError) failingAt(at int64) *orderedJSONPipelineError {
+	c := *e
+	c.at = at
+	return &c
+}
 
 // lokiSeriesString renders labels as Loki's labels.Labels.String(): sorted
 // by name, `{a="1", b="2"}`, values Go-quoted.

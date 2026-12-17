@@ -303,7 +303,7 @@ func (c *logfmtIdentityLineCollector) add(res *fj.Value) error {
 // finish answers the pipeline error of the first erroring step, or the series with their samples in time order.
 func (c *logfmtIdentityLineCollector) finish() (map[string]manualSeriesSamples, error) {
 	if c.errored != nil {
-		return nil, lokiPipelineError(c.errored)
+		return nil, lokiPipelineError(c.errored).failingAt(c.erroredAt)
 	}
 	for key, s := range c.series {
 		sort.Slice(s.Samples, func(i, j int) bool { return s.Samples[i].ts < s.Samples[j].ts })

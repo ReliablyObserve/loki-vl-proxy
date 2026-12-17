@@ -90,6 +90,13 @@ func (p *Proxy) serveLogfmtIdentity(w http.ResponseWriter, r *http.Request, star
 		if stage == logfmtIdentityStage {
 			return false
 		}
+		if declined, ok := ctx.Value(identityLeafOnlyKey{}).(*bool); ok {
+			// A wrapped query's leaf the route does not take is read by the wrapped query's own entry read
+			// (serveWrappedFlagged), never twice: nothing is written, the caller is told.
+			p.recordLogfmtIdentityLine("leaf_declined", time.Time{})
+			*declined = true
+			return true
+		}
 		return p.serveLogfmtIdentityEntries(w, r, start, originalQuery, stage, instant)
 	}
 	if !instant && err == nil {
@@ -200,18 +207,238 @@ func (p *Proxy) serveWrappedFlaggedLogfmt(w http.ResponseWriter, r *http.Request
 			return p.fail(w, r, lerr), true
 		}
 		transforms.dropsEmpty = templateKeepsEmpty(tp.stages)
-		p.recordLogfmtIdentityLine("wrapped_label_replace", time.Time{})
 		markQueryStepsRoute(r.Context(), "template-pipeline-label-replace")
-		buffered := &bufferedResponseWriter{header: make(http.Header)}
-		p.serveTemplatePlan(buffered, r, tp, instant)
-		return writeLabelReplaced(w, buffered, transforms), true
+		return writeLabelReplaced(w, p.serveWrappedFlagged(r, inner, tp, instant, "wrapped_label_replace"), transforms), true
 	}
 	tp := logfmtFlaggedPlan(r.Context(), expr, instant, true)
 	if tp == nil || len(tp.aggs) == 0 || sumSkipsParser(tp.aggs[0]) {
 		return 0, false
 	}
-	p.recordLogfmtIdentityLine("wrapped_entries", time.Time{})
-	return p.serveTemplatePlan(w, r, tp, instant), true
+	return writeLabelReplaced(w, p.serveWrappedFlagged(r, expr, tp, instant, "wrapped_entries"), labelTransforms{}), true
+}
+
+// serveWrappedFlagged answers tp, the plan of expr (aggregations over a flagged range function of the identity's
+// class), into a buffer. A --strict leaf the identity route answers (identityLeafText) is asked alone through it
+// (askIdentityLeaf: its stats reads and settled steps instead of every entry of the window) and aggregated here. Loki
+// aggregates the series of each step's sample vector and holds its series limit on the query's own series (the
+// aggregation's), step by step, a step's pipeline error raised before its series are counted: an aggregation that may
+// answer fewer series than its operand reads the leaf under the folded operands' ceiling (foldedGroupsKey,
+// wrappedReducesSeries) and holdWrappedSeriesLimit holds the limit on the aggregation's series. Any other query, a
+// leaf the identity route turns away (the window over its bounds) or refuses, a Logs Drilldown request (its limit keeps
+// the busiest series), and an error under Loki's parser hints (a pair the hinted stage never reads fails nothing, and
+// the error's series holds only the hinted labels) are answered by the evaluator from every entry of the window
+// (entries names the outcome then); under the hints the first evaluation's window is read first, where Loki's error at
+// the first step decides the answer.
+func (p *Proxy) serveWrappedFlagged(r *http.Request, expr logqlpkg.Expr, tp *templatePipelinePlan, instant bool, entries string) *bufferedResponseWriter {
+	ctx := r.Context()
+	entryAnswer := func(endNs int64) *bufferedResponseWriter {
+		buffered := &bufferedResponseWriter{header: make(http.Header)}
+		p.serveTemplatePlan(buffered, foldedRequestEnding(r, endNs, false), tp, instant)
+		if buffered.code == 0 {
+			buffered.code = http.StatusOK
+		}
+		return buffered
+	}
+	leaf := ""
+	if !requestKeepsPartialSeries(ctx) {
+		leaf = p.identityLeafText(ctx, expr, instant)
+	}
+	if leaf == "" {
+		p.recordLogfmtIdentityLine(entries, time.Time{})
+		return entryAnswer(0)
+	}
+	folded := wrappedReducesSeries(tp)
+	leafAnswer := func(endNs int64) *bufferedResponseWriter {
+		child := p.askIdentityLeaf(r, leaf, instant, endNs, folded)
+		if child.code == http.StatusOK {
+			child.body = aggregateIdentityLeaf(child.body, tp, !instant)
+		}
+		return child
+	}
+	var pipelineErr *orderedJSONPipelineError
+	if tp.parserHints != nil && !instant {
+		// Under the hints only the entry read names Loki's failing series: a line that fails in the first evaluation's
+		// window decides the answer there, so that window alone is read first (one small read).
+		if start, _, _, err := orderedJSONMetricTimes(r, true); err == nil {
+			opening := entryAnswer(start.UnixNano())
+			if opening.code != http.StatusOK && errors.As(opening.failure, &pipelineErr) {
+				p.recordLogfmtIdentityLine("wrapped_first_step_error", time.Time{})
+				return opening
+			}
+		}
+	}
+	first := leafAnswer(0)
+	failed := first.code != http.StatusOK && errors.As(first.failure, &pipelineErr)
+	switch {
+	case first.code == http.StatusOK, failed && pipelineErr.at != 0 && tp.parserHints == nil:
+	case failed && tp.parserHints != nil:
+		p.recordLogfmtIdentityLine(entries, time.Time{})
+		return entryAnswer(0)
+	default:
+		p.recordLogfmtIdentityLine("wrapped_leaf_refused", time.Time{})
+		p.recordLogfmtIdentityLine(entries, time.Time{})
+		return entryAnswer(0)
+	}
+	p.recordLogfmtIdentityLine("wrapped_leaf", time.Time{})
+	return p.holdWrappedSeriesLimit(r, first, leafAnswer, instant)
+}
+
+// holdWrappedSeriesLimit is res, the answer of a wrapped flagged query read under the folded operands' ceiling, with
+// the request's series limit held on its series in Loki's step order (serveWrappedFlagged); answer reads the query
+// again with its evaluations ending at the given time (Unix ns).
+func (p *Proxy) holdWrappedSeriesLimit(r *http.Request, res *bufferedResponseWriter, answer func(endNs int64) *bufferedResponseWriter, instant bool) *bufferedResponseWriter {
+	ctx := r.Context()
+	limit := p.resolvedMaxStatsQuerySeries(ctx)
+	if limit <= 0 {
+		return res
+	}
+	over := func(body []byte) *bufferedResponseWriter {
+		if lokiResultSeriesCount(body) <= limit {
+			return nil
+		}
+		failed := &bufferedResponseWriter{header: make(http.Header)}
+		p.fail(failed, r, newSeriesLimitError(ctx, limit))
+		return failed
+	}
+	if res.code == http.StatusOK {
+		if failed := over(res.body); failed != nil {
+			return failed
+		}
+		return res
+	}
+	var pipelineErr *orderedJSONPipelineError
+	if instant || !errors.As(res.failure, &pipelineErr) || pipelineErr.at == 0 {
+		return res
+	}
+	start, _, step, err := orderedJSONMetricTimes(r, true)
+	if err != nil || pipelineErr.at <= start.UnixNano() {
+		return res
+	}
+	if before := answer(pipelineErr.at - int64(step)); before.code == http.StatusOK {
+		if failed := over(before.body); failed != nil {
+			return failed
+		}
+	}
+	return res
+}
+
+// foldedRequestEnding is r, under the folded operands' series ceiling when folded (foldedGroupsKey: the caller holds
+// the limit on the aggregation's series), its evaluations ending at endNs when it is not 0.
+func foldedRequestEnding(r *http.Request, endNs int64, folded bool) *http.Request {
+	if folded {
+		r = r.WithContext(context.WithValue(r.Context(), foldedGroupsKey{}, true))
+	}
+	if endNs == 0 {
+		return r
+	}
+	r = cloneMetricQueryRequest(r, r.FormValue("query"))
+	end := time.Unix(0, endNs).UTC().Format(time.RFC3339Nano)
+	r.Form.Set("end", end)
+	if r.Method == http.MethodPost {
+		r.PostForm.Set("end", end)
+	}
+	params := r.URL.Query()
+	params.Set("end", end)
+	r.URL.RawQuery = params.Encode()
+	return r
+}
+
+// identityLeafText is the text of expr's range function (under its aggregations) when the identity route answers it
+// with the flags of the query as sent exactly and its answer is the aggregation's operand: a --strict stage the entry
+// read plans too. "" otherwise: without a flag the handlers answer the leaf without the route, and under --keep-empty
+// the leaf's series that differ only by an empty label are written as one label set, which the aggregation reads
+// apart (semantics/logfmt-keep-empty-empty-label-output-merge), so the entry read answers it.
+func (p *Proxy) identityLeafText(ctx context.Context, expr logqlpkg.Expr, instant bool) string {
+	leaf := expr
+	for {
+		agg, ok := leaf.(*logqlpkg.VectorAggregation)
+		if !ok {
+			break
+		}
+		leaf = agg.Inner
+	}
+	text := leaf.String()
+	if sentParserFlagsText(ctx) == "" {
+		// The handler text kept its flags (label_replace's): the leaf's text asks them itself, and its nested request
+		// is the flagged query as a client sends it (askIdentityLeaf).
+		ra, ok := leaf.(*logqlpkg.RangeAggregation)
+		if !ok {
+			return ""
+		}
+		inner, ok := ra.Inner.(*logqlpkg.LogQuery)
+		if !ok || len(inner.Pipeline) != 1 {
+			return ""
+		}
+		stage, ok := inner.Pipeline[0].(*logqlpkg.ParserStage)
+		if !ok || !stage.Strict || stage.KeepEmpty || p.logfmtIdentityPlan(logqlpkg.StripParserFlags(text)) == nil {
+			return ""
+		}
+		return text
+	}
+	plan := p.logfmtIdentityPlan(text)
+	if plan == nil {
+		return ""
+	}
+	stage, ok := logfmtIdentityStageOf(ctx, plan)
+	if !ok || !stage.Strict || stage.KeepEmpty || logfmtIdentityEntryPlan(ctx, text, stage, instant) == nil {
+		return ""
+	}
+	return text
+}
+
+// wrappedReducesSeries reports aggregations that may answer fewer series than their operand (any but sort and
+// sort_desc): their operand is read under the folded operands' ceiling, the limit held on their own series.
+func wrappedReducesSeries(tp *templatePipelinePlan) bool {
+	return slices.ContainsFunc(tp.aggs, func(agg *logqlpkg.VectorAggregation) bool {
+		return agg.Op != logqlpkg.VectorSort && agg.Op != logqlpkg.VectorSortDesc
+	})
+}
+
+// identityLeafOnlyKey marks the nested request of a wrapped query's leaf (askIdentityLeaf), its value a *bool: the
+// identity route answers the leaf or sets it (turned away), and never reads the leaf's entries itself.
+type identityLeafOnlyKey struct{}
+
+// askIdentityLeaf asks the leaf text of r alone through the handlers (a nested request the identity route answers,
+// its keys fenced by the query as sent, sentParserFlagsFence, identityLeafOnlyKey), its evaluations ending at endNs
+// when it is not 0 (folded as in foldedRequestEnding). The answer's status is never 0.
+func (p *Proxy) askIdentityLeaf(r *http.Request, text string, instant bool, endNs int64, folded bool) *bufferedResponseWriter {
+	child := &bufferedResponseWriter{header: make(http.Header)}
+	nested := foldedRequestEnding(cloneMetricQueryRequest(r, text), endNs, folded)
+	declined := new(bool)
+	nested = nested.WithContext(context.WithValue(nested.Context(), identityLeafOnlyKey{}, declined))
+	if handlerText, err := p.requestTextUnderBudget(nested, text, p.limits()); err == nil && handlerText != text {
+		// A leaf that asks its flags itself is read as a client's query is (lowercaseQueryKeywords): the handler
+		// text without them, the query as sent in the context.
+		setRequestQuery(nested, handlerText)
+		nested = withSentParserFlags(nested, text)
+	}
+	if instant {
+		p.handleQuery(child, nested)
+	} else {
+		p.handleQueryRange(child, nested)
+	}
+	switch {
+	case *declined:
+		// Not an answer: the caller reads the window's entries itself.
+		child.code = http.StatusServiceUnavailable
+	case child.code == 0:
+		child.code = http.StatusOK
+	}
+	return child
+}
+
+// aggregateIdentityLeaf applies tp's aggregations, innermost first, to the answer of its leaf, as the evaluator
+// applies them (templatePipelineMetric): under --keep-empty, a first sum without writes each group without its empty
+// labels, the groups that end with one label set kept apart.
+func aggregateIdentityLeaf(body []byte, tp *templatePipelinePlan, isRange bool) []byte {
+	keepsEmpty := templateKeepsEmpty(tp.stages)
+	for i, agg := range tp.aggs {
+		body = applyTemplateAggregation(body, agg, isRange)
+		if i == 0 && keepsEmpty && agg.Op == logqlpkg.VectorSum && agg.Grouping != nil && agg.Grouping.Without {
+			body = sortSeriesByLabels(dropEmptySeriesLabels(body), false)
+		}
+	}
+	return body
 }
 
 // logfmtFlaggedPlan is the evaluator's plan of expr (the shared parse of the handler text, read only; the handler

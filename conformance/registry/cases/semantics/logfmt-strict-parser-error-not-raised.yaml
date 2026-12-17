@@ -26,6 +26,13 @@ why: |
   v1.56.0: TestParserErrorsUnderWrappersMatchLoki holds every strict run (status, and the failing series named among
   those of Loki's first failing step), and TestLogfmtIdentityFlagsMatchLoki holds the wrapped strict rows over a
   stream with one rejected line a step, every error body to the byte.
+
+  A --strict leaf under an aggregation whose window the identity's line read takes is answered from that read alone
+  (askIdentityLeaf: stats only, no raw row) and aggregated by the proxy; the series limit is held on the
+  aggregation's series, a pipeline error at a step after the first winning unless the series of the steps before it
+  pass the limit (holdWrappedSeriesLimit, with the evaluation of the error from the line read's collector). A window
+  the line read turns away is read once, by the entry read (TestLogfmtIdentityWrappedStrictLeafReadOnce). Under
+  parser hints a failing leaf is read by the entry read, the first step's window alone first.
 request:
   scope: query-grammar
   entry: "TestParserErrorsUnderWrappersMatchLoki (internal/querycorpus): the runs of the logfmt --strict leaf under an aggregation, a ranking or a label_replace that Loki fails"
@@ -39,8 +46,8 @@ gap:
   fixed_by: "this change"
   impact: edge
   effort: M
-  area: 'internal/proxy logfmt_identity_route.go (serveWrappedFlaggedLogfmt), template_pipeline.go (parser hints)'
+  area: 'internal/proxy logfmt_identity_route.go (serveWrappedFlaggedLogfmt, serveWrappedFlagged, askIdentityLeaf, holdWrappedSeriesLimit), template_pipeline.go (parser hints)'
   loki: '400 LogfmtParserErr; 200 under a sum without labels'
   proxy: 'the same'
-  planned_test: 'TestParserErrorsUnderWrappersMatchLoki, TestLogfmtIdentityFlagsMatchLoki (internal/querycorpus)'
+  planned_test: 'TestParserErrorsUnderWrappersMatchLoki, TestLogfmtIdentityFlagsMatchLoki (internal/querycorpus); TestLogfmtIdentityWrappedStrictLeafReadOnce, TestOrderedJSONPipelineErrorFailingAt (internal/proxy)'
   clusters: []

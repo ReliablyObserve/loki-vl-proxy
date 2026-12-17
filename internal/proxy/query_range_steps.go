@@ -1098,6 +1098,14 @@ type queryStepsTee struct {
 	sent http.Header
 }
 
+// recordFailure passes the error behind a failed answer to the writer below the tee, for a nested request's caller
+// that decides on its type (failureRecorder).
+func (t *queryStepsTee) recordFailure(err error) {
+	if rec, ok := t.ResponseWriter.(failureRecorder); ok {
+		rec.recordFailure(err)
+	}
+}
+
 func (t *queryStepsTee) WriteHeader(code int) {
 	if code < http.StatusBadRequest {
 		t.Header().Set("Content-Type", "application/json")
