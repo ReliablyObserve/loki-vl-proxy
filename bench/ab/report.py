@@ -209,6 +209,8 @@ def step_observations(by_target, reference, tolerance):
                         "vl_calls": row.get("vl_calls_header"), "status": row.get("status"),
                         "loki_status": ref.get("status"), "code_match": None, "error_body_match": None,
                         "signature_match": None, "oracle_parity": None}
+            if "error_series" in row:
+                observed["error_series"] = row["error_series"]
             observations.append(observed)
             proof = row.get("original_window_correctness") or {}
             if proof.get("complete") and proof.get("end") == row.get("end"):
@@ -398,6 +400,18 @@ def summarize(args):
     unlike = set(raw.get("not_like_for_like") or [])
     # perf_matrix.py --exact-repeat: what the second of two identical asks at a settled window cost, per target.
     exact = {(e["shape"], e["range"], e["target"]): e for e in raw.get("exact_repeats") or []}
+    # A failed proof is a correctness failure even if truncated error
+    # signatures agree. Keep the timings and restart status intact.
+    failures = {}
+    for phase, source in (("matrix", raw), ("refresh", refresh_raw or {})):
+        for row in source.get("rows", []):
+            if row["target"] != args.candidate or "error_series" not in row:
+                continue
+            proof = row["error_series"]
+            if not (proof.get("verified") and proof.get("same_series_bytes") and proof.get("lines", 0) > 0
+                    and proof.get("metric_sha256") and proof["metric_sha256"] == proof.get("proxy_sha256")):
+                failures.setdefault((row["shape"], row["range"]), []).append(
+                    {"phase": phase, "run": row["run"], "problem": proof.get("problem", "missing series proof")})
     out = []
     for shape, rng in keys:
         entry = {"shape": shape, "range": rng, "p50": {}, "p95": {}, "cold": {}, "status": {}, "vl_cpu_max": {}}
@@ -509,6 +523,9 @@ def summarize(args):
                 entry.setdefault("reuse", {}).setdefault(t, {})["refresh"] = d
         b, c = entry["p50"].get(args.baseline), entry["p50"].get(args.candidate)
         entry["speedup"] = round(b / c, 2) if b and c and b_ok and c_ok else None
+        if (shape, rng) in failures:
+            entry.update(verdict="broken", parity_vs_reference="differs", speedup=None,
+                         note="Unverified Loki HTTP 400 response", error_series_failures=failures[shape, rng])
         out.append(entry)
 
     counts = {}

@@ -360,7 +360,7 @@
       "VectorAgg stddev parsed label operand": 2,
       "VectorAgg without empty": 2
     },
-    "delegated_differ_rows": 265,
+    "delegated_differ_rows": 264,
     "profiles": {
       "v1.49 loki profile": {
         "instant": {
@@ -405,7 +405,7 @@
           },
           "plan_matches_loki": 1089,
           "plan_matches_loki_empty": 349,
-          "translator_matches_loki": 2379,
+          "translator_matches_loki": 2380,
           "float_tolerance": 0,
           "plan_differs_by_class": {
             "adds a point Loki does not have": 10,
@@ -428,7 +428,7 @@
             "series: misses an _extracted label": 1,
             "series: writes another value of a label": 4,
             "series: writes another value of detected_level": 5,
-            "writes another error text": 18,
+            "writes another error text": 17,
             "writes another value": 54,
             "writes another value in the last digits": 8
           }
@@ -444,7 +444,7 @@
           },
           "plan_matches_loki": 1139,
           "plan_matches_loki_empty": 373,
-          "translator_matches_loki": 2391,
+          "translator_matches_loki": 2392,
           "float_tolerance": 3,
           "plan_differs_by_class": {
             "adds a point Loki does not have": 8,
@@ -463,7 +463,7 @@
             "series: misses an _extracted label": 1,
             "series: writes another value of a label": 4,
             "series: writes another value of detected_level": 4,
-            "writes another error text": 21,
+            "writes another error text": 20,
             "writes another value": 48,
             "writes another value in the last digits": 10
           }
@@ -479,7 +479,7 @@
           },
           "plan_matches_loki": 1038,
           "plan_matches_loki_empty": 312,
-          "translator_matches_loki": 2407,
+          "translator_matches_loki": 2406,
           "float_tolerance": 0,
           "plan_differs_by_class": {
             "adds a point Loki does not have": 7,
@@ -501,7 +501,7 @@
             "series: misses an _extracted label": 1,
             "series: writes another value of a label": 9,
             "series: writes another value of detected_level": 13,
-            "writes another error text": 26,
+            "writes another error text": 27,
             "writes another value": 11,
             "writes another value in the last digits": 4
           }
@@ -550,7 +550,7 @@
           },
           "plan_matches_loki": 1089,
           "plan_matches_loki_empty": 349,
-          "translator_matches_loki": 2379,
+          "translator_matches_loki": 2380,
           "float_tolerance": 0,
           "plan_differs_by_class": {
             "adds a point Loki does not have": 10,
@@ -573,7 +573,7 @@
             "series: misses an _extracted label": 1,
             "series: writes another value of a label": 4,
             "series: writes another value of detected_level": 5,
-            "writes another error text": 18,
+            "writes another error text": 17,
             "writes another value": 54,
             "writes another value in the last digits": 8
           }
@@ -589,7 +589,7 @@
           },
           "plan_matches_loki": 1139,
           "plan_matches_loki_empty": 373,
-          "translator_matches_loki": 2391,
+          "translator_matches_loki": 2392,
           "float_tolerance": 3,
           "plan_differs_by_class": {
             "adds a point Loki does not have": 8,
@@ -608,7 +608,7 @@
             "series: misses an _extracted label": 1,
             "series: writes another value of a label": 4,
             "series: writes another value of detected_level": 4,
-            "writes another error text": 21,
+            "writes another error text": 20,
             "writes another value": 48,
             "writes another value in the last digits": 10
           }
@@ -624,7 +624,7 @@
           },
           "plan_matches_loki": 1038,
           "plan_matches_loki_empty": 312,
-          "translator_matches_loki": 2407,
+          "translator_matches_loki": 2406,
           "float_tolerance": 0,
           "plan_differs_by_class": {
             "adds a point Loki does not have": 7,
@@ -646,7 +646,7 @@
             "series: misses an _extracted label": 1,
             "series: writes another value of a label": 9,
             "series: writes another value of detected_level": 13,
-            "writes another error text": 26,
+            "writes another error text": 27,
             "writes another value": 11,
             "writes another value in the last digits": 4
           }
