@@ -7,15 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [2.481.1] - 2026-12-17
-
-### Fixed
-- When the line count for a `/patterns` range times out, the proxy returns the timeout
-  without starting grouped reads or sampling. The same replica backs off that count
-  for ten seconds for the same tenant, selector and window (#2288).
-
-## [2.481.0] - 2026-12-17
-
 ### Fixed
 
 - A logfmt extraction list before `unwrap` now answers as Loki does under a vector aggregation, with an offset, and
@@ -53,6 +44,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   as Loki writes them. A range function over an unwrapped label read row by row now fails with Loki's pipeline error
   on a stored `__error__` (its series keeps the unwrapped label) and leaves a stored `__error_details__` without
   `__error__` out of the series. Answers cached before the fix are not served.
+
+## [2.481.1] - 2026-12-17
+
+### Fixed
+- When the line count for a `/patterns` range times out, the proxy returns the timeout
+  without starting grouped reads or sampling. The same replica backs off that count
+  for ten seconds for the same tenant, selector and window (#2288).
+
+## [2.481.0] - 2026-12-17
+
+### Fixed
+
 - Grouped JSON metrics and unwrap conversion errors now include `detected_level` in the HTTP 400 response when the failing
   stream has no stored level. The error quotes the level derived from the log line or `unknown`.
 - A JSON metric over unordered log rows now checks earlier windows before naming a later failing series
