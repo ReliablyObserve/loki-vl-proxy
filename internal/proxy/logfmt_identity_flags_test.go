@@ -3,9 +3,11 @@ package proxy
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -169,7 +171,8 @@ func TestLogfmtIdentityFlaggedLineReadOnly(t *testing.T) {
 		want   map[string]int
 	}{
 		{"within the limit", 2, 500, true, map[string]int{"listing": 1, "bound": 1, "line": 1}},
-		{"past the limit", 501, 500, false, map[string]int{"listing": 1, "bound": 1}},
+		// the series probe does not prove the window's series over the limit (semantics/logfmt-flags-bare-metric-past-line-bound)
+		{"past the limit", 501, 500, false, map[string]int{"listing": 1, "bound": 1, "probe": 1}},
 		{"bound fails", -1, 500, false, map[string]int{"listing": 1, "bound": 1}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -201,5 +204,172 @@ func TestLogfmtIdentityFlaggedLineReadOnly(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// logfmtIdentityRepeatBackend is a VictoriaLogs whose rows repeat one of distinct lines bucket after bucket: bucket k
+// holds the line `b= n=<k mod distinct>`, so a window has at most distinct groups however long it is, and two spans of
+// one window hold the same lines. The bound counts a span's buckets of the request's grid (bucket wide). A stats read that is not the line read (the flag-blind routes) is counted as blind.
+func logfmtIdentityRepeatBackend(t *testing.T, distinct int64, bucket time.Duration) (*httptest.Server, func() map[string]int) {
+	t.Helper()
+	var mu sync.Mutex
+	calls := map[string]int{}
+	note := func(kind string) {
+		mu.Lock()
+		calls[kind]++
+		mu.Unlock()
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		query := r.Form.Get("query")
+		switch r.URL.Path {
+		case "/select/logsql/field_names":
+			_, _ = w.Write([]byte(`{"values":[{"value":"_msg","hits":100},{"value":"app","hits":100}]}`))
+		case "/select/logsql/stream_field_names":
+			_, _ = w.Write([]byte(`{"values":[{"value":"app","hits":1}]}`))
+		case "/select/logsql/stats_query_range":
+			if !strings.Contains(query, "| stats by (_stream, level, detected_level, _msg) count() as c") {
+				note("blind")
+				_, _ = w.Write([]byte(`{"status":"success","data":{"resultType":"matrix","result":[]}}`))
+				return
+			}
+			note("line")
+			start, _ := parseVLStatsTime(r.Form.Get("start"))
+			end, _ := parseVLStatsTime(r.Form.Get("end"))
+			step, _ := parseVLWholeDuration(r.Form.Get("step"))
+			offset, _ := parseVLWholeDuration(r.Form.Get("offset"))
+			values := map[int64][]string{}
+			for k := statsExtentFloorDiv(start+offset, step); k <= statsExtentFloorDiv(end-1+offset, step); k++ {
+				i := ((k % distinct) + distinct) % distinct
+				values[i] = append(values[i], fmt.Sprintf(`[%.9f,"1"]`, float64(k*step-offset)/1e9))
+			}
+			series := make([]string, 0, len(values))
+			for i := int64(0); i < distinct; i++ { // in VictoriaLogs' order of the labels, as the extent cache keeps them
+				if v := values[i]; len(v) > 0 {
+					series = append(series, fmt.Sprintf(`{"metric":{"__name__":"c","_stream":"{app=\"a\"}","_msg":"b= n=%03d"},"values":[%s]}`, i, strings.Join(v, ",")))
+				}
+			}
+			fmt.Fprintf(w, `{"status":"success","data":{"resultType":"matrix","result":[%s]}}`, strings.Join(series, ","))
+		case "/select/logsql/query":
+			if strings.Contains(query, "| uniq by (__lvp_sid, __lvp_d)") {
+				// the series probe: the canonical value of each distinct line, a series of its own
+				note("probe")
+				for i := int64(0); i < distinct; i++ {
+					fmt.Fprintf(w, `{"__lvp_sid":"{__lvp_p_n=\"%03d\",_stream=\"{app=\\\"a\\\"}\",detected_level=\"info\"}","__lvp_d":""}`+"\n", i)
+				}
+				return
+			}
+			if strings.Contains(query, "| stats count_uniq(_stream, level, detected_level, _msg) limit ") {
+				note("bound")
+				from, _ := parseVLStatsTime(r.Form.Get("start"))
+				to, _ := parseVLStatsTime(r.Form.Get("end"))
+				n := int64(to-from) / int64(bucket)
+				if n > distinct {
+					n = distinct
+				}
+				fmt.Fprintf(w, `{"n":"%d"}`+"\n", n)
+			}
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	return srv, func() map[string]int {
+		mu.Lock()
+		defer mu.Unlock()
+		out := calls
+		calls = map[string]int{}
+		return out
+	}
+}
+
+// A flagged window moved past the one the caches hold is answered by the line read with the flags, as the window
+// asked cold is: the lines the held buckets and the new ones share are one group each, so a window of fewer distinct
+// lines than the series limit (and more held and new together) is not turned away, and no route that reads the
+// line without the flags answers it.
+//
+// conformance: semantics/logfmt-flags-bare-metric-identity
+func TestLogfmtIdentityFlaggedMovedWindow(t *testing.T) {
+	srv, calls := logfmtIdentityRepeatBackend(t, 50, 5*time.Second)
+	defer srv.Close()
+	newProxy := func() *Proxy {
+		cc := cache.NewWithMaxBytes(time.Minute, 100000, 256<<20)
+		t.Cleanup(cc.Close)
+		p, err := New(Config{BackendURL: srv.URL, Cache: cc, LogLevel: "error", LabelStyle: LabelStyleUnderscores,
+			MetadataFieldMode: MetadataFieldModeTranslated, MaxStatsQuerySeries: 60,
+			QueryRangeExtentCache: true, QueryRangeExtentCacheTTL: time.Hour})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { closeTestProxy(p) })
+		return p
+	}
+	// Explore's 1 h window: a 5 s step of a 5 m range, read in 5 s buckets.
+	const q = `count_over_time({app="a"} | logfmt --keep-empty [5m])`
+	get := func(p *Proxy, start, end time.Time) (int, string) {
+		t.Helper()
+		params := url.Values{"query": {q}, "start": {fmt.Sprint(start.UnixNano())}, "end": {fmt.Sprint(end.UnixNano())}, "step": {"5"}}
+		rec := httptest.NewRecorder()
+		p.lowercaseQueryKeywords(p.handleQueryRange)(rec, httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range?"+params.Encode(), nil))
+		p.statsExtentStores.wait()
+		return rec.Code, rec.Body.String()
+	}
+	cached := newProxy()
+	end := time.Now().Add(-3 * time.Hour).Truncate(time.Minute)
+	if code, _ := get(cached, end.Add(-time.Hour), end); code != http.StatusOK {
+		t.Fatalf("cold window: %d", code)
+	}
+	if got := calls(); got["blind"] != 0 || got["line"] == 0 {
+		t.Fatalf("cold window calls %v", got)
+	}
+	for _, shift := range []time.Duration{time.Minute, 2 * time.Minute, 5 * time.Minute} {
+		code, got := get(cached, end.Add(shift-time.Hour), end.Add(shift))
+		moved := calls()
+		wantCode, want := get(newProxy(), end.Add(shift-time.Hour), end.Add(shift))
+		calls()
+		if code != wantCode || got != want || moved["blind"] != 0 {
+			t.Fatalf("moved by %v: calls %v, screened %v\n got %d %.400s\nwant %d %.400s", shift, moved,
+				internalOperationCount(cached, logfmtIdentityLineOp, "screened"), code, got, wantCode, want)
+		}
+	}
+}
+
+// A window written with --keep-empty whose distinct lines are past the line read's bound answers what the window
+// without the flag answers when the series probe proves its series over the limit: Loki's series limit error (the
+// flag only adds labels). --strict past the bound stays open (semantics/logfmt-flags-bare-metric-past-line-bound).
+//
+// conformance: semantics/logfmt-flags-bare-metric-identity
+func TestLogfmtIdentityKeepEmptyPastBoundSeriesLimit(t *testing.T) {
+	srv, calls := logfmtIdentityRepeatBackend(t, 100, 5*time.Second)
+	defer srv.Close()
+	p, err := New(Config{BackendURL: srv.URL, Cache: cache.NewWithMaxBytes(time.Minute, 100000, 256<<20), LogLevel: "error",
+		LabelStyle: LabelStyleUnderscores, MetadataFieldMode: MetadataFieldModeTranslated, MaxStatsQuerySeries: 60})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeTestProxy(p)
+	get := func(q string, end time.Time) (int, string) {
+		t.Helper()
+		params := url.Values{"query": {q}, "start": {fmt.Sprint(end.Add(-time.Hour).UnixNano())}, "end": {fmt.Sprint(end.UnixNano())}, "step": {"5"}}
+		rec := httptest.NewRecorder()
+		p.lowercaseQueryKeywords(p.handleQueryRange)(rec, httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range?"+params.Encode(), nil))
+		return rec.Code, rec.Body.String()
+	}
+	end := time.Now().Add(-3 * time.Hour).Truncate(time.Minute)
+	wantCode, want := get(`count_over_time({app="a"} | logfmt [5m])`, end)
+	if wantCode != http.StatusBadRequest || !strings.Contains(want, "maximum number of series (60) reached") {
+		t.Fatalf("the window without the flag: %d %s, calls %v", wantCode, want, calls())
+	}
+	calls()
+	code, got := get(`count_over_time({app="a"} | logfmt --keep-empty [5m])`, end.Add(time.Minute))
+	if code != wantCode || got != want {
+		t.Fatalf("--keep-empty past the bound: %d %s\nwant %d %s", code, got, wantCode, want)
+	}
+	if c := calls(); c["probe"] != 1 || c["blind"] != 0 || c["line"] != 0 {
+		t.Fatalf("--keep-empty past the bound: calls %v", c)
+	}
+	// --strict is not proved by the probe's series: the window is declined without it.
+	get(`count_over_time({app="a"} | logfmt --strict --keep-empty [5m])`, end.Add(2*time.Minute))
+	if c := calls(); c["probe"] != 0 || c["line"] != 0 {
+		t.Fatalf("--strict past the bound: calls %v", c)
 	}
 }

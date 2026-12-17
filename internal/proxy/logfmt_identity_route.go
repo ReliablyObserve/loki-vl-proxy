@@ -353,6 +353,16 @@ func (p *Proxy) logfmtIdentityExtentRequest(ctx context.Context, params url.Valu
 	return req, statsExtentFloorDiv(horizon+req.offset, req.step) - 1, true
 }
 
+// logfmtIdentityWholeSpan is the span (from, to] the line read of the window (fetchStart, fetchEnd] covers on the extent
+// cache's grid, held buckets and uncovered ones together; the window itself without the extent cache.
+func (p *Proxy) logfmtIdentityWholeSpan(ctx context.Context, params url.Values, fetchStart, fetchEnd time.Time) (from, to time.Time) {
+	req, _, ok := p.logfmtIdentityExtentRequest(ctx, params)
+	if !ok {
+		return fetchStart, fetchEnd
+	}
+	return logfmtIdentityEdgeSpan(req, req.first, req.last)
+}
+
 // logfmtIdentityEdgeSpan is the span (from, to] of whole buckets [first, last] of req's grid: bucket k holds
 // VictoriaLogs' [edge(k), edge(k+1)), Loki's (edge(k)-1ns, edge(k+1)-1ns] (setSlidingStatsRangeParams).
 func logfmtIdentityEdgeSpan(req *statsExtentRequest, first, last int64) (from, to time.Time) {

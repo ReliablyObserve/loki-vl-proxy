@@ -13,6 +13,13 @@ why: |
   at a 60 s or 300 s step answers one series where Loki's engine answers one per line (`connection=""`, `_N=""`,
   `closed=""`; each step reads 300 of them, under Loki's limit).
 
+  A --keep-empty window past the bound whose series the series probe proves over the limit (a series per line, as
+  `ts=N ... trace_id=...` lines) answers Loki's series limit error, as the window without the flag does: the flag only
+  adds labels, so the window has at least the series the probe names (semantics/logfmt-flags-bare-metric-identity).
+  Still open: such a window the probe does not prove over the limit (the lines above), and --strict past the bound,
+  which the probe does not prove: Loki stops a strict line's parse at its first error, so the probe's series are not
+  the window's (Loki answers 400 for the per-line set with --strict, the proxy 200).
+
   The same holds for every flagged query of the identity's class with the plan lowering off (the identity route
   needs it): the translator path reads the parser without its flags.
 

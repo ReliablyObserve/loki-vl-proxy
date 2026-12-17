@@ -24,8 +24,16 @@ why: |
   flag: a flagged query is answered by the line read alone. Answers read with flags are keyed apart from the bare
   query's (the response key carries the query as sent).
 
+  A moved window of a cached one is answered as the window asked cold is: the line read's bound added the distinct
+  lines of the cached buckets to those of the new buckets, so a line in both counted twice and a window of lines that
+  repeat (Explore's 1 h window at a 5 s step over 264 series) crossed the series limit and was declined to the reads
+  without the flags (6 series). Past the limit summed, the bound now counts the window's distinct lines again over the
+  whole window. A --keep-empty window past the bound answers Loki's series limit error when the series probe proves
+  its series over the limit (the flag only adds labels), as the window without the flag does.
+
   The fix is the identity route's, so it has that route's scope: the plan lowering on and the Loki-compatible
-  profile (the defaults). Open elsewhere: the same queries with the lowering off, a flagged query over a window with more distinct lines than the series limit
+  profile (the defaults). Open elsewhere: the same queries with the lowering off, a flagged query over a window with more
+  distinct lines than the series limit that the probe does not prove over it, or written with --strict
   (semantics/logfmt-flags-bare-metric-past-line-bound), and a --strict leaf under an aggregation, a ranking or a
   label_replace (semantics/logfmt-strict-parser-error-not-raised).
 request:
@@ -44,7 +52,7 @@ gap:
   area: 'internal/proxy http_utils.go (withSentParserFlags), logfmt_identity_route.go (logfmtIdentityStageOf), logfmt_identity_lines.go, response_key_fences.go (sentParserFlagsFence), template_pipeline.go (invalid key position); internal/queryplan/lower logfmt_identity_screen.go (LogfmtIdentityFlags)'
   loki: 'the series with every key the flagged parser names; the pipeline error of the first step that reads a rejected line'
   proxy: 'the same on windows within the line read''s bound, with the plan lowering on'
-  planned_test: 'TestLogfmtIdentityScreenMatchesLoki, TestLogfmtIdentityRouteMatchesLoki, TestLogfmtIdentityStageOfSentFlags, TestLogfmtIdentityLineSeriesReadsOnlyStepWindows, TestLogfmtIdentityFlaggedLineReadOnly (internal/proxy); TestParserErrorsUnderWrappersMatchLoki (internal/querycorpus)'
+  planned_test: 'TestLogfmtIdentityScreenMatchesLoki, TestLogfmtIdentityRouteMatchesLoki, TestLogfmtIdentityStageOfSentFlags, TestLogfmtIdentityLineSeriesReadsOnlyStepWindows, TestLogfmtIdentityFlaggedLineReadOnly, TestLogfmtIdentityFlaggedMovedWindow, TestLogfmtIdentityKeepEmptyPastBoundSeriesLimit (internal/proxy); TestParserErrorsUnderWrappersMatchLoki (internal/querycorpus)'
   clusters: []
   visual: none
   visual_reason: 'found on the API; Explore shows the same series labels and the same error text'

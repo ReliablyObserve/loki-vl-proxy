@@ -99,6 +99,9 @@ func (p *Proxy) fetchLogfmtIdentityLines(ctx context.Context, plan *queryplan.Pl
 	// windows of their own: held past the limit together, it is the screened read's.
 	if heldGroups > limit {
 		p.recordLogfmtIdentityLine("screened", time.Time{})
+		if err := p.logfmtIdentityFlaggedSeriesProbe(ctx, plan, stage, spec, fetchStart, fetchEnd, limit); err != nil {
+			return nil, true, true, held, err
+		}
 		return nil, false, flagged, held, nil
 	}
 	if read {
@@ -119,12 +122,24 @@ func (p *Proxy) fetchLogfmtIdentityLines(ctx context.Context, plan *queryplan.Pl
 		}
 		held = logfmtIdentityHeld{from, to}
 		within, known := b.within, b.known
+		if known && !within && heldGroups > 0 {
+			// The held groups and the span's were counted apart, so their sum counts a line both hold twice: over the
+			// limit together, the window's own distinct groups decide, counted at once over the whole window (a count
+			// that stops at the limit, as the span's). A moved window of lines that repeat (fewer distinct lines than
+			// the limit, more than it summed) keeps the line read.
+			p.recordLogfmtIdentityLine("recount", time.Time{})
+			wholeFrom, wholeTo := p.logfmtIdentityWholeSpan(ctx, params, fetchStart, fetchEnd)
+			within, known = p.logfmtIdentityLinesWithin(ctx, logfmtIdentityLineText(selector, lower.LogfmtIdentityLineBound(limit)...), wholeFrom, wholeTo, limit)
+		}
 		switch {
 		case !known:
 			p.recordLogfmtIdentityLine("bound_failed", started)
 			return nil, false, flagged, held, nil
 		case !within:
 			p.recordLogfmtIdentityLine("screened", started)
+			if err := p.logfmtIdentityFlaggedSeriesProbe(ctx, plan, stage, spec, fetchStart, fetchEnd, limit); err != nil {
+				return nil, true, true, held, err
+			}
 			return nil, false, flagged, held, nil
 		}
 		p.recordLogfmtIdentityLine("line", started)
@@ -391,8 +406,23 @@ func (p *Proxy) logfmtIdentityLinesWithin(ctx context.Context, text string, from
 	return n <= int64(budget), true
 }
 
+// logfmtIdentityFlaggedSeriesProbe answers Loki's series limit error for a window written with --keep-empty alone whose
+// lines are past the line read's bound, when the series probe proves the window's series over the limit: the flag
+// only adds labels (a key written without a value), so two lines of other series without it are of other series with
+// it, and the window has at least the series the probe names. A --strict window is not proved this way: Loki stops
+// such a line's parse at its first error, so the probe's series are not the window's.
+func (p *Proxy) logfmtIdentityFlaggedSeriesProbe(ctx context.Context, plan *queryplan.Plan, stage *logqlpkg.ParserStage, spec bareParserMetricCompatSpec, fetchStart, fetchEnd time.Time, limit int) error {
+	if stage == logfmtIdentityStage || stage.Strict {
+		return nil
+	}
+	namer := p.newRootNamer(ctx, nil, spec)
+	defer namer.close()
+	return p.logfmtIdentitySeriesProbe(ctx, namer, plan, fetchStart, fetchEnd, limit)
+}
+
 // recordLogfmtIdentityLine counts a decision of the line read: line, screened (more distinct lines than the budget),
-// bound_failed, unbounded (no series limit).
+// bound_failed, unbounded (no series limit); recount counts a window whose held and new groups summed past the limit
+// and were counted again over the whole window.
 func (p *Proxy) recordLogfmtIdentityLine(outcome string, started time.Time) {
 	if p.metrics == nil {
 		return

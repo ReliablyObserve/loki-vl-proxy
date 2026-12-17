@@ -52,14 +52,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   line once, the way Loki parses it, and counts and byte sums share that one read.
   VictoriaLogs' time for a 24-hour read drops from about 1.5-2.6 s to about
   0.25-0.32 s in one measurement. Windows with more distinct lines keep the
-  screened read.
+  screened read. On a moved window, the lines its cached buckets hold and the
+  lines of its new buckets are counted apart, so a line in both counted twice;
+  when that sum is past the limit, the window's distinct lines are counted again
+  over the whole window (one more VictoriaLogs count). A moved window whose lines
+  repeat, with fewer distinct lines than the limit, keeps the line read as the
+  same window asked cold does.
 - The same functions over `| logfmt --strict` or `| logfmt --keep-empty`, alone or
   under a binary operation or comparison, now read the flags as Loki does instead of
   answering as a bare `| logfmt`: with `--keep-empty` a key without a value is a
   label (`a=""`), and with `--strict` a line the parser rejects answers Loki's 400
   `pipeline error: 'LogfmtParserErr' ...` at the first step that reads it. A rejected
   line between two steps' windows (a step longer than the range) no longer fails the
-  query. Such queries are answered from the line read only; a window with more
+  query. Such queries are answered from the line read only, a moved window of a
+  cached one included (before the recount above, such a window read the parser
+  without its flags: 6 series where Loki answers 264 in one measurement). A
+  `--keep-empty` window with more distinct lines than the series limit answers
+  Loki's series limit error when the series probe proves its series over the limit,
+  as the same window without the flag does. Any other flagged window with more
   distinct lines than the series limit still reads the parser without its flags,
   and a `--strict` query under an aggregation, a ranking or `label_replace` still
   answers without Loki's error. The strict reader's position for an invalid key is
