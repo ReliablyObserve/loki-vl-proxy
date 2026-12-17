@@ -1,0 +1,45 @@
+id: semantics/metric-sample-precision
+title: Large metric samples preserve Loki's fixed-point decimal text
+proves:
+  - loki_api_v1_query_range
+  - loki_api_v1_query
+consumer: explore
+pending: true
+why: |
+  An integral float can have a shorter decimal representation than its exact integer.
+  Converting to int64 also loses the value outside the signed integer range.
+  The string and direct byte writers share the same small-integer check.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'sum_over_time({app="large"} | logfmt a="amount" | unwrap a [1m])'
+    start: '1700000000'
+    end: '1700000180'
+    step: '60'
+  headers:
+    X-Scope-OrgID: "0"
+  verify:
+    blocked_by: fixture
+    reason: "Requires one numeric logfmt field per minute, held by the recorded engine differential."
+corpus:
+  size: 2
+  dimensions:
+    shapes:
+      - query: 'sum_over_time({app="large"} | logfmt a="amount" | unwrap a [1m])'
+      - query: 'max_over_time({app="large"} | logfmt a="amount" | unwrap a [1m])'
+compare:
+  mode: observed
+  fields: [status, series, labels, values]
+  expect: |
+    Each timestamp and sample string matches the Loki response for 2^60, 1e19, -1e19 and 1e300.
+gap:
+  status: open
+  impact: explore-visible
+  effort: S
+  area: 'internal/proxy/ordered_json_metric.go, internal/proxy/query_translation.go, internal/proxy/range_metric_compat.go'
+  loki: 'Shortest fixed-point decimal spelling, including integral values outside int64.'
+  proxy: 'Both the instant and range writers only convert small exact integers to int64.'
+  planned_test: 'TestMetricSamplePrecisionMatchesLoki and FuzzMetricSamplePrecision (internal/proxy), TestQuerySemanticsMatrix (test/e2e-compat)'
+  note: 'Reported in issue #2307. The recorded Loki engine answers in metric_sample_precision.jsonl.gz cover both operations, including repeats and shifted windows. The matrix uses the same queries with a large numeric sample.'
+  clusters: []
