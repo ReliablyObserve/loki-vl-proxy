@@ -364,17 +364,14 @@
     "profiles": {
       "v1.49 loki profile": {
         "instant": {
-          "runs": 2611,
-          "not_comparable": {
-            "Loki rejects the query at parse": 1
-          },
+          "runs": 2612,
           "plan_runs": 1158,
           "not_plan": {
-            "the route rule delegates the request": 1453
+            "the route rule delegates the request": 1454
           },
           "plan_matches_loki": 1158,
           "plan_matches_loki_empty": 534,
-          "translator_matches_loki": 2527,
+          "translator_matches_loki": 2528,
           "float_tolerance": 1,
           "loki_choices": {
             "error series": 17
@@ -398,17 +395,14 @@
           }
         },
         "step\u003crange": {
-          "runs": 2611,
-          "not_comparable": {
-            "Loki rejects the query at parse": 1
-          },
+          "runs": 2612,
           "plan_runs": 1108,
           "not_plan": {
-            "the route rule delegates the request": 1503
+            "the route rule delegates the request": 1504
           },
           "plan_matches_loki": 1108,
           "plan_matches_loki_empty": 349,
-          "translator_matches_loki": 2420,
+          "translator_matches_loki": 2421,
           "float_tolerance": 0,
           "loki_choices": {
             "error series": 1,
@@ -437,17 +431,14 @@
           }
         },
         "step=range": {
-          "runs": 2611,
-          "not_comparable": {
-            "Loki rejects the query at parse": 1
-          },
+          "runs": 2612,
           "plan_runs": 1147,
           "not_plan": {
-            "the route rule delegates the request": 1464
+            "the route rule delegates the request": 1465
           },
           "plan_matches_loki": 1147,
           "plan_matches_loki_empty": 373,
-          "translator_matches_loki": 2425,
+          "translator_matches_loki": 2426,
           "float_tolerance": 3,
           "loki_choices": {
             "error series": 4,
@@ -476,17 +467,14 @@
           }
         },
         "step\u003erange": {
-          "runs": 2611,
-          "not_comparable": {
-            "Loki rejects the query at parse": 1
-          },
+          "runs": 2612,
           "plan_runs": 1055,
           "not_plan": {
-            "the route rule delegates the request": 1556
+            "the route rule delegates the request": 1557
           },
           "plan_matches_loki": 1055,
           "plan_matches_loki_empty": 312,
-          "translator_matches_loki": 2451,
+          "translator_matches_loki": 2452,
           "float_tolerance": 0,
           "loki_choices": {
             "error series": 17,
@@ -517,17 +505,14 @@
       },
       "v1.56 loki profile": {
         "instant": {
-          "runs": 2611,
-          "not_comparable": {
-            "Loki rejects the query at parse": 1
-          },
+          "runs": 2612,
           "plan_runs": 1158,
           "not_plan": {
-            "the route rule delegates the request": 1453
+            "the route rule delegates the request": 1454
           },
           "plan_matches_loki": 1158,
           "plan_matches_loki_empty": 534,
-          "translator_matches_loki": 2527,
+          "translator_matches_loki": 2528,
           "float_tolerance": 1,
           "loki_choices": {
             "error series": 19
@@ -551,17 +536,14 @@
           }
         },
         "step\u003crange": {
-          "runs": 2611,
-          "not_comparable": {
-            "Loki rejects the query at parse": 1
-          },
+          "runs": 2612,
           "plan_runs": 1108,
           "not_plan": {
-            "the route rule delegates the request": 1503
+            "the route rule delegates the request": 1504
           },
           "plan_matches_loki": 1108,
           "plan_matches_loki_empty": 349,
-          "translator_matches_loki": 2420,
+          "translator_matches_loki": 2421,
           "float_tolerance": 0,
           "loki_choices": {
             "error series": 1,
@@ -590,17 +572,14 @@
           }
         },
         "step=range": {
-          "runs": 2611,
-          "not_comparable": {
-            "Loki rejects the query at parse": 1
-          },
+          "runs": 2612,
           "plan_runs": 1147,
           "not_plan": {
-            "the route rule delegates the request": 1464
+            "the route rule delegates the request": 1465
           },
           "plan_matches_loki": 1147,
           "plan_matches_loki_empty": 373,
-          "translator_matches_loki": 2425,
+          "translator_matches_loki": 2426,
           "float_tolerance": 3,
           "loki_choices": {
             "error series": 4,
@@ -629,17 +608,14 @@
           }
         },
         "step\u003erange": {
-          "runs": 2611,
-          "not_comparable": {
-            "Loki rejects the query at parse": 1
-          },
+          "runs": 2612,
           "plan_runs": 1055,
           "not_plan": {
-            "the route rule delegates the request": 1556
+            "the route rule delegates the request": 1557
           },
           "plan_matches_loki": 1055,
           "plan_matches_loki_empty": 312,
-          "translator_matches_loki": 2451,
+          "translator_matches_loki": 2452,
           "float_tolerance": 0,
           "loki_choices": {
             "error series": 17,

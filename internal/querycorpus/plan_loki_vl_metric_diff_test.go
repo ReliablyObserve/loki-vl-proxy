@@ -1580,7 +1580,8 @@ func runMetricDiff(t *testing.T, queries []metricQuery, answers map[string]*metr
 					stale = append(stale, mr.kind+" pipeline error proof of "+mq.q)
 					continue
 				}
-				if loki.Status == 400 && strings.HasPrefix(loki.Error, "parse error") {
+				if loki.Status == 400 && strings.HasPrefix(loki.Error, "parse error") && loki.HTTP == nil {
+					// A parse error recorded without its wire answer: re-record the row (the engine keeps it now).
 					c.NotComparable["Loki rejects the query at parse"]++
 					continue
 				}
