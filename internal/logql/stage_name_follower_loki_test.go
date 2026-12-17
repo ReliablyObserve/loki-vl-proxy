@@ -125,6 +125,21 @@ var spacedDottedStages = []struct{ query, printed string }{
 	{`{app="x"} | a .b, c`, `{app="x"} | a .b, c`},
 	{`{app="x"} | a .b .5`, `{app="x"} | a .b .5`},
 	{"{app=\"x\"} | custom . `p.q.` = `v`", "{app=\"x\"} | custom .`p.q.`=`v`"},
+	// Operator characters that stand apart in the source stay apart: written together they read as one longer token
+	// (`! >` as `!>`, the pattern filter operator, which the stage text then ends at), and the stage no longer prints
+	// back as the tokens it read (FuzzKeepSeriesGrouping, `rAte({}|keep A|A .A! >[0])`).
+	{`{app="x"} | a .b! > "v"`, `{app="x"} | a .b! >"v"`},
+	{`{app="x"} | a .b! > "v" | json`, `{app="x"} | a .b! >"v" | json`},
+	{`{app="x"} | a .b! = "v"`, `{app="x"} | a .b! ="v"`},
+	{`{app="x"} | a .b! ~ "v"`, `{app="x"} | a .b! ~"v"`},
+	{`{app="x"} | a .b < = 1`, `{app="x"} | a .b< =1`},
+	{`{app="x"} | a .b > = 1`, `{app="x"} | a .b> =1`},
+	{`{app="x"} | a .b = = 1`, `{app="x"} | a .b= =1`},
+	{`{app="x"} | a .b = ~ "v"`, `{app="x"} | a .b= ~"v"`},
+	{`{app="x"} | a .b >= 1`, `{app="x"} | a .b>=1`},
+	{`{app="x"} | a .b!= 1`, `{app="x"} | a .b!=1`},
+	{`rate({app="x"} | keep A | A .A! >[1m])`, `rate({app="x"} | keep A | A .A! >[1m])`},
+	{`rAte({A="x"}|keep A|A .A! >[0])`, `rate({A="x"} | keep A | A .A! >[0])`},
 }
 
 // A name that opens a stage and is followed by more of the stage is rejected with Loki's status and text at the token
