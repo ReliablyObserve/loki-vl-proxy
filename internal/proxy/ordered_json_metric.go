@@ -4589,14 +4589,8 @@ func (p *Proxy) readOrderedJSONMetricSpan(ctx context.Context, plan *orderedJSON
 			continue
 		}
 		if done, err := p.memoRowSample(ctx, reader, seriesLimit, row, ts); done {
-			if err != nil {
-				held, err := reader.holdFailure(err, ts, phasedUnpack)
-				if err != nil {
-					return err
-				}
-				if held != nil {
-					firstErr, firstTS = held, ts
-				}
+			if err := reader.holdFirst(err, ts, phasedUnpack, &firstErr, &firstTS); err != nil {
+				return err
 			}
 			continue
 		}
@@ -4607,12 +4601,8 @@ func (p *Proxy) readOrderedJSONMetricSpan(ctx context.Context, plan *orderedJSON
 		}
 		labels, value, keep, err := sample(ctx, ts, row, base, desc, &reader.levels)
 		if err != nil {
-			held, err := reader.holdFailure(err, ts, phasedUnpack)
-			if err != nil {
+			if err := reader.holdFirst(err, ts, phasedUnpack, &firstErr, &firstTS); err != nil {
 				return err
-			}
-			if held != nil {
-				firstErr, firstTS = held, ts
 			}
 			continue
 		}
@@ -4649,6 +4639,19 @@ func (reader *orderedJSONRowReader) holdFailure(err error, ts int64, phasedUnpac
 		return failure, nil
 	}
 	return nil, err
+}
+
+// holdFirst is holdFailure in a span read's loop: a failure the read keeps becomes its first (first at firstTS); nil
+// err holds nothing.
+func (reader *orderedJSONRowReader) holdFirst(err error, ts int64, phasedUnpack bool, first **orderedJSONPipelineError, firstTS *int64) error {
+	if err == nil {
+		return nil
+	}
+	held, err := reader.holdFailure(err, ts, phasedUnpack)
+	if held != nil {
+		*first, *firstTS = held, ts
+	}
+	return err
 }
 
 // postOrderedJSONSpan asks VictoriaLogs for the raw rows of query in [from, to]; an error status is the backend's
