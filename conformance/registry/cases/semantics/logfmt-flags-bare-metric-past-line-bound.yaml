@@ -30,6 +30,10 @@ why: |
   step at which the series of the steps read so far pass the limit, memory held to the limit). The identity's own
   reads no longer count the series of lines between two steps' windows against the limit (a step above the range),
   with or without a flag.
+
+  An entry read of a range reads the first evaluation's window alone first: Loki evaluates the steps from the first,
+  so its pipeline error or its series limit there is the answer (a key per line passes the limit at the first step),
+  and the rest of the range is not read. A first evaluation that decides nothing costs that one small read.
 request:
   scope: query-grammar
   entry: "TestLogfmtIdentityFlagsMatchLoki (internal/querycorpus, recorded, normal CI): keys a line, a rejected line in the crossing step, rejected lines in two steps, text without pairs, with and without flags, instant and three steps, the lowering on and off, errors to the byte; TestLogfmtIdentityRouteMatchesLoki (internal/proxy, live oracles): the lfk, lfs8, lfs9 and lfp runs, the lowering off, error bodies to the byte"
@@ -43,8 +47,8 @@ gap:
   fixed_by: "this change"
   impact: edge
   effort: M
-  area: 'internal/proxy logfmt_identity_route.go (serveLogfmtIdentityEntries), ordered_json_step_order.go'
+  area: 'internal/proxy logfmt_identity_route.go (serveLogfmtIdentityEntries, templatePipelineFirstStep, serveWrappedFlagged), ordered_json_step_order.go'
   loki: 'one series per line; the series limit and the pipeline error by step'
   proxy: 'the same'
-  planned_test: 'TestLogfmtIdentityFlagsMatchLoki (internal/querycorpus); TestLogfmtIdentityRouteMatchesLoki, TestOrderedJSONStepOrderMatchesStepEvaluation, TestOrderedJSONStepOrderKeepsTheLimitBounded (internal/proxy)'
+  planned_test: 'TestLogfmtIdentityFlagsMatchLoki (internal/querycorpus); TestLogfmtIdentityRouteMatchesLoki, TestOrderedJSONStepOrderMatchesStepEvaluation, TestOrderedJSONStepOrderKeepsTheLimitBounded, TestLogfmtIdentityEntriesFirstStepDecides (internal/proxy)'
   clusters: []

@@ -23,6 +23,7 @@ import (
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/cache"
 	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/lokierr"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/lower"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translate"
@@ -138,8 +139,14 @@ func (p *Proxy) serveLogfmtIdentityEntries(w http.ResponseWriter, r *http.Reques
 	}
 	started := time.Now()
 	readAt := started.UnixNano()
-	body, err := p.templatePipelineMetric(r, tp, !instant)
-	p.recordLogfmtIdentityLine("entries", started)
+	var body []byte
+	err := p.templatePipelineFirstStep(r, tp, instant)
+	if err != nil {
+		p.recordLogfmtIdentityLine("entries_first_step", started)
+	} else {
+		body, err = p.templatePipelineMetric(r, tp, !instant)
+		p.recordLogfmtIdentityLine("entries", started)
+	}
 	if !instant && err == nil {
 		// As serveLogfmtIdentity's answers: each step's sample reads the entries of its window alone.
 		armCompleteQuerySteps(r, logfmtIdentityStepsRoute, readAt)
@@ -166,6 +173,23 @@ func (p *Proxy) serveLogfmtIdentityEntries(w http.ResponseWriter, r *http.Reques
 	p.recordRangeRequest(ctx, endpoint, unwrapRecordedStatus(ctx, status), elapsed)
 	p.queryTracker.Record(endpoint, originalQuery, elapsed, status != http.StatusOK)
 	return true
+}
+
+// templatePipelineFirstStep reads a range request's first evaluation alone (its window's entries: one small read)
+// and returns its error when that decides the whole range (firstStepDecides: Loki evaluates the steps from the
+// first); nil otherwise, and for an instant request or one that keeps a partial answer at the limit.
+func (p *Proxy) templatePipelineFirstStep(r *http.Request, tp *templatePipelinePlan, instant bool) error {
+	if instant || requestKeepsPartialSeries(r.Context()) {
+		return nil
+	}
+	start, _, _, err := orderedJSONMetricTimes(r, true)
+	if err != nil {
+		return nil
+	}
+	if _, err := p.templatePipelineMetric(foldedRequestEnding(r, start.UnixNano(), false), tp, true); firstStepDecides(http.StatusBadRequest, err) {
+		return err
+	}
+	return nil
 }
 
 // serveWrappedFlaggedLogfmt answers a query (the handler text, without its logfmt flags) whose root is one or more of
@@ -227,8 +251,9 @@ func (p *Proxy) serveWrappedFlaggedLogfmt(w http.ResponseWriter, r *http.Request
 // leaf the identity route turns away (the window over its bounds) or refuses, a Logs Drilldown request (its limit keeps
 // the busiest series), and an error under Loki's parser hints (a pair the hinted stage never reads fails nothing, and
 // the error's series holds only the hinted labels) are answered by the evaluator from every entry of the window
-// (entries names the outcome then); under the hints the first evaluation's window is read first, where Loki's error at
-// the first step decides the answer.
+// (entries names the outcome then). An entry read of a range reads the first evaluation's window alone first (under
+// the hints, before the leaf): Loki's pipeline error or series limit at the first step is the answer, and the rest of
+// the range is never read.
 func (p *Proxy) serveWrappedFlagged(r *http.Request, expr logqlpkg.Expr, tp *templatePipelinePlan, instant bool, entries string) *bufferedResponseWriter {
 	ctx := r.Context()
 	entryAnswer := func(endNs int64) *bufferedResponseWriter {
@@ -239,13 +264,38 @@ func (p *Proxy) serveWrappedFlagged(r *http.Request, expr logqlpkg.Expr, tp *tem
 		}
 		return buffered
 	}
+	partial := requestKeepsPartialSeries(ctx)
+	// opened reads the first evaluation's window alone (one small read), once: Loki evaluates the steps from the
+	// first, so a pipeline error or the series limit there is the answer, and the rest of the range is never read.
+	opened := false
+	opening := func() *bufferedResponseWriter {
+		if opened || instant || partial {
+			return nil
+		}
+		opened = true
+		start, _, _, err := orderedJSONMetricTimes(r, true)
+		if err != nil {
+			return nil
+		}
+		if answer := entryAnswer(start.UnixNano()); firstStepDecides(answer.code, answer.failure) {
+			p.recordLogfmtIdentityLine("wrapped_first_step_error", time.Time{})
+			return answer
+		}
+		return nil
+	}
+	entryRead := func() *bufferedResponseWriter {
+		if decided := opening(); decided != nil {
+			return decided
+		}
+		p.recordLogfmtIdentityLine(entries, time.Time{})
+		return entryAnswer(0)
+	}
 	leaf := ""
-	if !requestKeepsPartialSeries(ctx) {
+	if !partial {
 		leaf = p.identityLeafText(ctx, expr, instant)
 	}
 	if leaf == "" {
-		p.recordLogfmtIdentityLine(entries, time.Time{})
-		return entryAnswer(0)
+		return entryRead()
 	}
 	folded := wrappedReducesSeries(tp)
 	leafAnswer := func(endNs int64) *bufferedResponseWriter {
@@ -255,32 +305,41 @@ func (p *Proxy) serveWrappedFlagged(r *http.Request, expr logqlpkg.Expr, tp *tem
 		}
 		return child
 	}
-	var pipelineErr *orderedJSONPipelineError
-	if tp.parserHints != nil && !instant {
-		// Under the hints only the entry read names Loki's failing series: a line that fails in the first evaluation's
-		// window decides the answer there, so that window alone is read first (one small read).
-		if start, _, _, err := orderedJSONMetricTimes(r, true); err == nil {
-			opening := entryAnswer(start.UnixNano())
-			if opening.code != http.StatusOK && errors.As(opening.failure, &pipelineErr) {
-				p.recordLogfmtIdentityLine("wrapped_first_step_error", time.Time{})
-				return opening
-			}
+	if tp.parserHints != nil {
+		// Under the hints only the entry read names Loki's failing series: the first evaluation's window is read
+		// before the leaf.
+		if decided := opening(); decided != nil {
+			return decided
 		}
 	}
+	var pipelineErr *orderedJSONPipelineError
 	first := leafAnswer(0)
 	failed := first.code != http.StatusOK && errors.As(first.failure, &pipelineErr)
 	switch {
 	case first.code == http.StatusOK, failed && pipelineErr.at != 0 && tp.parserHints == nil:
 	case failed && tp.parserHints != nil:
-		p.recordLogfmtIdentityLine(entries, time.Time{})
-		return entryAnswer(0)
+		return entryRead()
 	default:
 		p.recordLogfmtIdentityLine("wrapped_leaf_refused", time.Time{})
-		p.recordLogfmtIdentityLine(entries, time.Time{})
-		return entryAnswer(0)
+		return entryRead()
 	}
 	p.recordLogfmtIdentityLine("wrapped_leaf", time.Time{})
 	return p.holdWrappedSeriesLimit(r, first, leafAnswer, instant)
+}
+
+// firstStepDecides reports an answer of the first evaluation alone that is the whole range's answer: Loki's pipeline
+// error or its series limit there (Loki's own message, lokierr.MsgSeriesLimit; the steps are evaluated from the
+// first, and either ends the evaluation).
+func firstStepDecides(code int, failure error) bool {
+	var pipelineErr *orderedJSONPipelineError
+	var prefix *templatePrefixFailure
+	if code == http.StatusOK {
+		return false
+	}
+	if typed, ok := lokierr.As(failure); ok && typed.Msg() == lokierr.MsgSeriesLimit {
+		return true
+	}
+	return errors.As(failure, &pipelineErr) || errors.As(failure, &prefix) && prefix.pipeline != nil
 }
 
 // holdWrappedSeriesLimit is res, the answer of a wrapped flagged query read under the folded operands' ceiling, with

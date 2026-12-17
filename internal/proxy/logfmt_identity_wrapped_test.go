@@ -10,6 +10,7 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -133,5 +134,70 @@ func TestLogfmtIdentityWrappedLeafCeilingStaysOwn(t *testing.T) {
 	wantCode, want := get(newProxy(), leaf)
 	if code != wantCode || got != want {
 		t.Fatalf("leaf alone after the wrapped query: %d %.300s\nwant %d %.300s", code, got, wantCode, want)
+	}
+}
+
+// A flagged range the line read turns away whose first evaluation passes the series limit (a key per line) is
+// answered with Loki's series limit error from that evaluation's window alone: no read of the rest of the range,
+// for the leaf alone and under a wrapper.
+//
+// conformance: semantics/logfmt-flags-bare-metric-past-line-bound
+func TestLogfmtIdentityEntriesFirstStepDecides(t *testing.T) {
+	for _, q := range []string{
+		`count_over_time({app="a"} | logfmt --strict [1m])`,
+		`label_replace(count_over_time({app="a"} | logfmt --strict [1m]), "dst", "$1", "app", "(.*)")`,
+	} {
+		t.Run(q, func(t *testing.T) {
+			var mu sync.Mutex
+			var widest time.Duration
+			raw := 0
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_ = r.ParseForm()
+				query := r.Form.Get("query")
+				switch r.URL.Path {
+				case "/select/logsql/field_names":
+					_, _ = w.Write([]byte(`{"values":[{"value":"_msg","hits":100},{"value":"app","hits":100}]}`))
+				case "/select/logsql/stream_field_names":
+					_, _ = w.Write([]byte(`{"values":[{"value":"app","hits":1}]}`))
+				case "/select/logsql/stats_query_range":
+					_, _ = w.Write([]byte(`{"status":"success","data":{"resultType":"matrix","result":[]}}`))
+				case "/select/logsql/query":
+					switch {
+					case strings.Contains(query, "count_uniq("):
+						_, _ = w.Write([]byte(`{"n":"100000"}` + "\n"))
+					case strings.Contains(query, "uniq by ("), strings.Contains(query, "| stats"):
+					default:
+						from, _ := time.Parse(time.RFC3339Nano, r.Form.Get("start"))
+						to, _ := time.Parse(time.RFC3339Nano, r.Form.Get("end"))
+						mu.Lock()
+						raw++
+						widest = max(widest, to.Sub(from))
+						mu.Unlock()
+						for ts := from.Truncate(time.Second).Add(time.Second); ts.Before(to); ts = ts.Add(time.Second) {
+							fmt.Fprintf(w, `{"_time":%q,"_stream":"{app=\"a\"}","app":"a","_msg":"k%d=1"}`+"\n", ts.UTC().Format(time.RFC3339Nano), ts.Unix())
+						}
+					}
+				default:
+					http.NotFound(w, r)
+				}
+			}))
+			defer srv.Close()
+			p, err := New(Config{BackendURL: srv.URL, Cache: cache.New(60*time.Second, 1000), LogLevel: "error",
+				LabelStyle: LabelStyleUnderscores, MetadataFieldMode: MetadataFieldModeTranslated, MaxStatsQuerySeries: 30})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer closeTestProxy(p)
+			end := time.Now().Add(-3 * time.Hour).Truncate(time.Minute)
+			params := url.Values{"query": {q}, "start": {fmt.Sprint(end.Add(-time.Hour).UnixNano())}, "end": {fmt.Sprint(end.UnixNano())}, "step": {"60"}}
+			rec := httptest.NewRecorder()
+			p.lowercaseQueryKeywords(p.handleQueryRange)(rec, httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range?"+params.Encode(), nil))
+			if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "maximum number of series (30)") {
+				t.Fatalf("answer %d %.300s", rec.Code, rec.Body.String())
+			}
+			if raw == 0 || widest > 2*time.Minute {
+				t.Fatalf("raw reads %d, widest window %v: want the first evaluation's window alone", raw, widest)
+			}
+		})
 	}
 }

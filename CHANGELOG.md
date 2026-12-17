@@ -101,8 +101,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `--strict` stage whose window the line read takes is now answered from that read
   (stats only, no raw row), the series limit held on the aggregation's own series
   step by step as Loki holds it; a window it turns away is read once, by the entry
-  read. Under Loki's parser hints, a query whose lines fail at the first step now
-  reads that step's window alone (one small read) before the rest of the range.
+  read. A flagged range read entry by entry (past the line read, or under the
+  parser hints) now reads the first step's window alone first: when Loki's
+  pipeline error or series limit is raised there (for example a key on every
+  line), that is the answer and the rest of the range is not read.
 
 
 ## [2.479.1] - 2026-12-17
