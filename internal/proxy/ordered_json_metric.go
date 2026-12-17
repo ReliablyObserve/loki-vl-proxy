@@ -105,8 +105,9 @@ type orderedJSONMetricPlan struct {
 	stages     []orderedJSONStage
 	grouping   *logqlpkg.Grouping
 	aggregated bool
-	// keepsEmpty marks a sum over a `| logfmt --keep-empty` stage (the template evaluator's): a grouping label the
-	// stage wrote with an empty value is a group of its own, apart from the entries without it, as Loki groups.
+	// keepsEmpty marks a sum over a `| logfmt --keep-empty` stage (the template evaluator's): a label the stage wrote
+	// with an empty value keeps its entries a group of their own, apart from the entries without it, as Loki groups.
+	// `by` writes the empty label; `without` writes the group without it (templatePipelineMetric).
 	keepsEmpty            bool
 	mixedParsers          bool
 	mixedErrorsCanSurvive bool
@@ -4279,7 +4280,7 @@ func (plan *orderedJSONMetricPlan) groupLabels(labels map[string]string) map[str
 		for _, wanted := range plan.grouping.Labels {
 			included = included || name == wanted
 		}
-		if included != plan.grouping.Without && name != "__name__" && (value != "" || plan.keepsEmpty && !plan.grouping.Without) {
+		if included != plan.grouping.Without && name != "__name__" && (value != "" || plan.keepsEmpty) {
 			group[name] = value
 		}
 	}
@@ -4880,16 +4881,9 @@ func buildOrderedJSONMetric(ctx context.Context, plan *orderedJSONMetricPlan, se
 	if step <= 0 || end.Before(start) {
 		return nil, fmt.Errorf("invalid ordered JSON metric evaluation bounds")
 	}
-	var keys []string
-	if plan.mixedParsers {
-		keys = seriesKeysInLabelOrder(series, func(s manualSeriesSamples) map[string]string { return s.Metric })
-	} else {
-		keys = make([]string, 0, len(series))
-		for key := range series {
-			keys = append(keys, key)
-		}
-		sort.Strings(keys)
-	}
+	// Loki's order of the series: by label set, label by label (a set that is a prefix of another first, `{}` before
+	// any), which the order of the keys' text is not where a label name is a prefix of another.
+	keys := seriesKeysInLabelOrder(series, func(s manualSeriesSamples) map[string]string { return s.Metric })
 	result := make([]map[string]interface{}, 0, len(keys))
 	totalPoints := 0
 	sampleLimit := int64(metricSampleLimit(ctx)) // read once: the loop below runs for every point of every series

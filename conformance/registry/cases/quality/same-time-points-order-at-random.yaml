@@ -1,0 +1,56 @@
+id: quality/same-time-points-order-at-random
+title: Loki writes the points of one time in a series, the elements of one label set in an instant answer, and an instant sort's elements of one value, in an order of its own each request (upstream)
+proves:
+  - loki_api_v1_query_range
+  - loki_api_v1_query
+consumer: explore
+why: |
+  Where two groups of a step end up under one label set, Loki writes both: a
+  range series holds a point of each at that time, an instant answer an
+  element of each. It happens when a `| logfmt --keep-empty` key is written
+  without a value on some lines and is missing from others: Loki keeps the two
+  groups apart, then `sum without (...)` and `label_replace` write each series
+  without its empty labels (semantics/logfmt-keep-empty-empty-label-output-merge).
+  The two points come out of Loki's map of the step's series, so their order
+  differs between identical requests: over seven lines (`n=1 e=`, `n=1`,
+  `n=2 e=`, `n=2`) the Loki engine oracle, asked the same request 40 times,
+  wrote 3 orders for each of `sum without (app)` and `label_replace`, range and
+  instant, and the same series, times and values every time
+  (TestLokiSameTimePointsOrderIsRandom, LVP_RUN_ORACLES=1). An instant
+  `sort` or `sort_desc` leaves elements of one value in that map order too:
+  six series of one count each, asked 40 times, came in 6 orders (a range
+  `sort` is ordered by label set, one order); the differential's recordings
+  hold it as well, two identical Loki requests over `lfm` and `lfp` answering
+  their ties in different orders.
+
+  The differential that holds those answers (TestLogfmtIdentityFlagsMatchLoki)
+  compares every answer with values as written: the series in Loki's order,
+  each series' points in order, every point of a time. Only the order of the
+  points of one time (of the elements of one label set) may differ from the
+  recorded answer, and they must be the same points; the count of answers in
+  Loki's exact order and in another order of one time's points is reported
+  apart. An instant sort's run of elements of one value is compared the same
+  way.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'sum without (app) (count_over_time({app="a"} | logfmt --keep-empty [1m]))'
+    start: '0'
+    end: '240'
+    step: '60'
+compare:
+  mode: observed
+  fields: [series labels, values]
+  expect: |
+    Loki's series in Loki's order, each with Loki's points; the points of one
+    time in any order.
+gap:
+  status: upstream
+  impact: edge
+  effort: S
+  area: 'internal/querycorpus logfmt_identity_flags_loki_diff_test.go (compareResultOrder)'
+  loki: 'the points of one time in an order of its own each request (3 orders over 40 requests)'
+  proxy: 'the same points, in one order'
+  planned_test: 'TestLokiSameTimePointsOrderIsRandom, TestLogfmtIdentityFlagsMatchLoki (internal/querycorpus)'
+  clusters: []

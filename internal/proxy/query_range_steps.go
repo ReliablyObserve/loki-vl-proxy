@@ -649,23 +649,36 @@ func (p *Proxy) storeQuerySteps(req *statsExtentRequest, key string, lastStored 
 		chunks = map[int64]*statsExtentChunk{}
 	}
 	p.storeStatsExtentChunks(req, lastStored, chunks, fragments)
-	// The order of the series, learned from an answer that has several.
 	for _, f := range fragments {
-		if len(f.series) > 1 && f.names[2] != mixedRawStepsRoute {
-			p.cache.SetWithTTL(key+":order", []byte(strconv.Itoa(queryStepsOrders(f))), p.queryRangeExtentCacheTTL)
-		}
+		p.storeQueryStepsOrder(key, f)
 	}
 }
 
+// storeQueryStepsOrder keeps the order of the series, learned from an answer that has several. Prometheus' label order
+// is kept under a key of its own: a binary that knows only the first two orders reads :order, and finds no order it
+// does not know.
+func (p *Proxy) storeQueryStepsOrder(key string, f *statsExtentFragment) {
+	if len(f.series) < 2 || f.names[2] == mixedRawStepsRoute {
+		return
+	}
+	orders := queryStepsOrders(f)
+	p.cache.SetWithTTL(key+":order", []byte(strconv.Itoa(orders&^queryStepsOrderPrometheus)), p.queryRangeExtentCacheTTL)
+	p.cache.SetWithTTL(key+":order-labels", []byte(strconv.Itoa(orders&queryStepsOrderPrometheus)), p.queryRangeExtentCacheTTL)
+}
+
 // Series orders the evaluator writes: by canonicalLabelsKey (the series map
-// key of the window builders) and by the key of a typed fold (typedBody.fold).
+// key of the window builders), by the key of a typed fold (typedBody.fold),
+// and by Prometheus' label order, Loki's (the ordered JSON evaluator's,
+// buildOrderedJSONMetric).
 const (
 	queryStepsOrderLabels = 1 << iota
 	queryStepsOrderFold
+	queryStepsOrderPrometheus
 )
 
 type queryStepsSeriesKeys struct {
 	labels, fold string
+	prom         orderedLabelSet
 }
 
 func queryStepsKeysOf(metric []byte) (queryStepsSeriesKeys, bool) {
@@ -689,12 +702,12 @@ func queryStepsKeysOf(metric []byte) (queryStepsSeriesKeys, bool) {
 		fold.WriteString(m[name])
 		fold.WriteByte(';')
 	}
-	return queryStepsSeriesKeys{labels: canonicalLabelsKey(m), fold: fold.String()}, true
+	return queryStepsSeriesKeys{labels: canonicalLabelsKey(m), fold: fold.String(), prom: prepareLabelOrder(m)}, true
 }
 
 // queryStepsOrders returns the orders the series of f are written in.
 func queryStepsOrders(f *statsExtentFragment) int {
-	rules := queryStepsOrderLabels | queryStepsOrderFold
+	rules := queryStepsOrderLabels | queryStepsOrderFold | queryStepsOrderPrometheus
 	var prev queryStepsSeriesKeys
 	for i, series := range f.series {
 		keys, ok := queryStepsKeysOf(series.metric)
@@ -707,6 +720,9 @@ func queryStepsOrders(f *statsExtentFragment) int {
 			}
 			if prev.fold >= keys.fold {
 				rules &^= queryStepsOrderFold
+			}
+			if prev.prom.compare(keys.prom) >= 0 {
+				rules &^= queryStepsOrderPrometheus
 			}
 		}
 		prev = keys
@@ -876,11 +892,17 @@ func (p *Proxy) orderQuerySteps(ctx context.Context, key string, order []*statsE
 	if len(order) < 2 {
 		return order, true
 	}
-	rules := queryStepsOrderLabels | queryStepsOrderFold
+	rules := queryStepsOrderLabels | queryStepsOrderFold | queryStepsOrderPrometheus
 	known := false
 	if raw, ok := p.cacheGet(ctx, p.cache, key+":order"); ok {
 		if n, err := strconv.Atoi(string(raw)); err == nil {
-			rules, known = n, true
+			// An order learned without :order-labels (a binary that did not know Prometheus' order) allows it not.
+			rules, known = n&^queryStepsOrderPrometheus, true
+			if raw, ok := p.cacheGet(ctx, p.cache, key+":order-labels"); ok {
+				if m, err := strconv.Atoi(string(raw)); err == nil {
+					rules |= m & queryStepsOrderPrometheus
+				}
+			}
 		}
 	}
 	for _, f := range fresh {
@@ -901,16 +923,19 @@ func (p *Proxy) orderQuerySteps(ctx context.Context, key string, order []*statsE
 		keys[s] = k
 	}
 	var sorted []*statsExtentSeries
-	for _, rule := range []int{queryStepsOrderLabels, queryStepsOrderFold} {
+	for _, rule := range []int{queryStepsOrderLabels, queryStepsOrderFold, queryStepsOrderPrometheus} {
 		if rules&rule == 0 {
 			continue
 		}
 		candidate := slices.Clone(order)
 		sort.Slice(candidate, func(i, j int) bool {
-			if rule == queryStepsOrderLabels {
+			switch rule {
+			case queryStepsOrderLabels:
 				return keys[candidate[i]].labels < keys[candidate[j]].labels
+			case queryStepsOrderFold:
+				return keys[candidate[i]].fold < keys[candidate[j]].fold
 			}
-			return keys[candidate[i]].fold < keys[candidate[j]].fold
+			return keys[candidate[i]].prom.compare(keys[candidate[j]].prom) < 0
 		})
 		if sorted != nil && !slices.Equal(sorted, candidate) {
 			return nil, false // the orders the answers allow disagree here

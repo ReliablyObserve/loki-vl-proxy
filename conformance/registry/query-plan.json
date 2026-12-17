@@ -16,8 +16,8 @@
   },
   "logical_key_sound": {
     "v1.49 identity": {
-      "rows": 3037,
-      "keys": 2982,
+      "rows": 3042,
+      "keys": 2987,
       "shared_texts": 55,
       "text_only": 0,
       "phrase_text": 5,
@@ -25,8 +25,8 @@
       "unsound": 0
     },
     "v1.49 stream fields": {
-      "rows": 3037,
-      "keys": 2982,
+      "rows": 3042,
+      "keys": 2987,
       "shared_texts": 55,
       "text_only": 0,
       "phrase_text": 5,
@@ -34,8 +34,8 @@
       "unsound": 0
     },
     "v1.49 underscores": {
-      "rows": 3037,
-      "keys": 2982,
+      "rows": 3042,
+      "keys": 2987,
       "shared_texts": 55,
       "text_only": 0,
       "phrase_text": 5,
@@ -43,8 +43,8 @@
       "unsound": 0
     },
     "v1.54 identity": {
-      "rows": 3037,
-      "keys": 2982,
+      "rows": 3042,
+      "keys": 2987,
       "shared_texts": 55,
       "text_only": 0,
       "phrase_text": 5,
@@ -52,8 +52,8 @@
       "unsound": 0
     },
     "v1.54 no body scan": {
-      "rows": 3037,
-      "keys": 2982,
+      "rows": 3042,
+      "keys": 2987,
       "shared_texts": 55,
       "text_only": 0,
       "phrase_text": 5,
@@ -61,8 +61,8 @@
       "unsound": 0
     },
     "v1.54 no body scan, stream fields, keepLine": {
-      "rows": 3037,
-      "keys": 2982,
+      "rows": 3042,
+      "keys": 2987,
       "shared_texts": 55,
       "text_only": 0,
       "phrase_text": 0,
@@ -70,8 +70,8 @@
       "unsound": 0
     },
     "v1.54 stream fields": {
-      "rows": 3037,
-      "keys": 2982,
+      "rows": 3042,
+      "keys": 2987,
       "shared_texts": 55,
       "text_only": 0,
       "phrase_text": 5,
@@ -79,8 +79,8 @@
       "unsound": 0
     },
     "v1.54 stream fields and labels": {
-      "rows": 3037,
-      "keys": 2982,
+      "rows": 3042,
+      "keys": 2987,
       "shared_texts": 55,
       "text_only": 0,
       "phrase_text": 5,
@@ -88,8 +88,8 @@
       "unsound": 0
     },
     "v1.54 stream labels": {
-      "rows": 3037,
-      "keys": 2982,
+      "rows": 3042,
+      "keys": 2987,
       "shared_texts": 55,
       "text_only": 0,
       "phrase_text": 5,
@@ -97,8 +97,8 @@
       "unsound": 0
     },
     "v1.54 stream labels keepLine": {
-      "rows": 3037,
-      "keys": 2982,
+      "rows": 3042,
+      "keys": 2987,
       "shared_texts": 55,
       "text_only": 0,
       "phrase_text": 0,
@@ -106,8 +106,8 @@
       "unsound": 0
     },
     "v1.54 underscores": {
-      "rows": 3037,
-      "keys": 2982,
+      "rows": 3042,
+      "keys": 2987,
       "shared_texts": 55,
       "text_only": 0,
       "phrase_text": 5,
@@ -115,8 +115,8 @@
       "unsound": 0
     },
     "v1.54 underscores keepLine": {
-      "rows": 3037,
-      "keys": 2982,
+      "rows": 3042,
+      "keys": 2987,
       "shared_texts": 55,
       "text_only": 0,
       "phrase_text": 0,
@@ -271,14 +271,14 @@
     }
   },
   "loki_metric_differential": {
-    "queries": 2612,
-    "entries": 108689,
+    "queries": 2617,
+    "entries": 108859,
     "excluded": {
       "the query selects no line, so its fixture compares nothing": 15
     },
-    "compared": 2612,
+    "compared": 2617,
     "plan_routed": 1158,
-    "plan_delegated": 1454,
+    "plan_delegated": 1459,
     "plan_delegated_by_reason": {
       "BinOp bool": 7,
       "BinOp operand BinOp": 14,
@@ -310,8 +310,8 @@
       "RangeAgg LogSelect unpack parser order": 1,
       "RangeAgg route level filter": 2,
       "RangeAgg route offset bounds": 1,
-      "RangeAgg route pipeline": 128,
-      "RangeAgg route rewrite": 2,
+      "RangeAgg route pipeline": 130,
+      "RangeAgg route rewrite": 4,
       "RangeAgg route spelling": 2,
       "RangeAgg route unwrap absent": 9,
       "RangeAgg route unwrap grouping": 3,
@@ -350,7 +350,7 @@
       "VectorAgg route level filter": 12,
       "VectorAgg route operand": 8,
       "VectorAgg route pipeline": 327,
-      "VectorAgg route rewrite": 2,
+      "VectorAgg route rewrite": 3,
       "VectorAgg route unwrap filter": 1,
       "VectorAgg route unwrap pipeline": 124,
       "VectorAgg route unwrap quantile": 9,
@@ -364,17 +364,17 @@
     "profiles": {
       "v1.49 loki profile": {
         "instant": {
-          "runs": 2611,
+          "runs": 2616,
           "not_comparable": {
             "Loki rejects the query at parse": 1
           },
           "plan_runs": 1158,
           "not_plan": {
-            "the route rule delegates the request": 1453
+            "the route rule delegates the request": 1458
           },
           "plan_matches_loki": 1155,
           "plan_matches_loki_empty": 534,
-          "translator_matches_loki": 2502,
+          "translator_matches_loki": 2507,
           "float_tolerance": 1,
           "plan_differs_by_class": {
             "adds a series Loki does not have": 3,
@@ -395,17 +395,17 @@
           }
         },
         "step\u003crange": {
-          "runs": 2611,
+          "runs": 2616,
           "not_comparable": {
             "Loki rejects the query at parse": 1
           },
           "plan_runs": 1108,
           "not_plan": {
-            "the route rule delegates the request": 1503
+            "the route rule delegates the request": 1508
           },
           "plan_matches_loki": 1089,
           "plan_matches_loki_empty": 349,
-          "translator_matches_loki": 2399,
+          "translator_matches_loki": 2404,
           "float_tolerance": 0,
           "plan_differs_by_class": {
             "adds a point Loki does not have": 10,
@@ -434,17 +434,17 @@
           }
         },
         "step=range": {
-          "runs": 2611,
+          "runs": 2616,
           "not_comparable": {
             "Loki rejects the query at parse": 1
           },
           "plan_runs": 1147,
           "not_plan": {
-            "the route rule delegates the request": 1464
+            "the route rule delegates the request": 1469
           },
           "plan_matches_loki": 1139,
           "plan_matches_loki_empty": 373,
-          "translator_matches_loki": 2411,
+          "translator_matches_loki": 2416,
           "float_tolerance": 3,
           "plan_differs_by_class": {
             "adds a point Loki does not have": 8,
@@ -469,17 +469,17 @@
           }
         },
         "step\u003erange": {
-          "runs": 2611,
+          "runs": 2616,
           "not_comparable": {
             "Loki rejects the query at parse": 1
           },
           "plan_runs": 1055,
           "not_plan": {
-            "the route rule delegates the request": 1556
+            "the route rule delegates the request": 1561
           },
           "plan_matches_loki": 1038,
           "plan_matches_loki_empty": 312,
-          "translator_matches_loki": 2428,
+          "translator_matches_loki": 2433,
           "float_tolerance": 0,
           "plan_differs_by_class": {
             "adds a point Loki does not have": 7,
@@ -508,17 +508,17 @@
       },
       "v1.56 loki profile": {
         "instant": {
-          "runs": 2611,
+          "runs": 2616,
           "not_comparable": {
             "Loki rejects the query at parse": 1
           },
           "plan_runs": 1158,
           "not_plan": {
-            "the route rule delegates the request": 1453
+            "the route rule delegates the request": 1458
           },
           "plan_matches_loki": 1155,
           "plan_matches_loki_empty": 534,
-          "translator_matches_loki": 2502,
+          "translator_matches_loki": 2507,
           "float_tolerance": 1,
           "plan_differs_by_class": {
             "adds a series Loki does not have": 3,
@@ -539,17 +539,17 @@
           }
         },
         "step\u003crange": {
-          "runs": 2611,
+          "runs": 2616,
           "not_comparable": {
             "Loki rejects the query at parse": 1
           },
           "plan_runs": 1108,
           "not_plan": {
-            "the route rule delegates the request": 1503
+            "the route rule delegates the request": 1508
           },
           "plan_matches_loki": 1089,
           "plan_matches_loki_empty": 349,
-          "translator_matches_loki": 2399,
+          "translator_matches_loki": 2404,
           "float_tolerance": 0,
           "plan_differs_by_class": {
             "adds a point Loki does not have": 10,
@@ -578,17 +578,17 @@
           }
         },
         "step=range": {
-          "runs": 2611,
+          "runs": 2616,
           "not_comparable": {
             "Loki rejects the query at parse": 1
           },
           "plan_runs": 1147,
           "not_plan": {
-            "the route rule delegates the request": 1464
+            "the route rule delegates the request": 1469
           },
           "plan_matches_loki": 1139,
           "plan_matches_loki_empty": 373,
-          "translator_matches_loki": 2411,
+          "translator_matches_loki": 2416,
           "float_tolerance": 3,
           "plan_differs_by_class": {
             "adds a point Loki does not have": 8,
@@ -613,17 +613,17 @@
           }
         },
         "step\u003erange": {
-          "runs": 2611,
+          "runs": 2616,
           "not_comparable": {
             "Loki rejects the query at parse": 1
           },
           "plan_runs": 1055,
           "not_plan": {
-            "the route rule delegates the request": 1556
+            "the route rule delegates the request": 1561
           },
           "plan_matches_loki": 1038,
           "plan_matches_loki_empty": 312,
-          "translator_matches_loki": 2428,
+          "translator_matches_loki": 2433,
           "float_tolerance": 0,
           "plan_differs_by_class": {
             "adds a point Loki does not have": 7,
@@ -1183,9 +1183,9 @@
     }
   },
   "shadow": {
-    "rows": 28062,
+    "rows": 28107,
     "profiles": 12,
-    "native": 25772,
+    "native": 25817,
     "native_proxy_evaluated": 4680,
     "native_loki_held": 1964,
     "mismatches": 0,

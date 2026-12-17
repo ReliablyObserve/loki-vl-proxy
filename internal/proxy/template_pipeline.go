@@ -1841,6 +1841,14 @@ func templateStreamOrderKey(labels map[string]string) string {
 // templatePipelineMetric is the answer to a range aggregation: each entry of its prefix in the windows of the
 // evaluations that the stages keep is a sample of its labels (or of the labels an inner sum keeps), on the evaluation
 // grid of the raw-row evaluator, then the vector aggregations around are applied.
+// templateKeepsEmpty reports whether stages hold a `| logfmt --keep-empty`, whose labels can be empty.
+func templateKeepsEmpty(stages []logqlpkg.Stage) bool {
+	return slices.ContainsFunc(stages, func(s logqlpkg.Stage) bool {
+		ps, ok := s.(*logqlpkg.ParserStage)
+		return ok && ps.Type == logqlpkg.ParserLogfmt && ps.KeepEmpty
+	})
+}
+
 func (p *Proxy) templatePipelineMetric(r *http.Request, plan *templatePipelinePlan, isRange bool) ([]byte, error) {
 	ctx := r.Context()
 	start, end, step, err := orderedJSONMetricTimes(r, isRange)
@@ -1862,11 +1870,7 @@ func (p *Proxy) templatePipelineMetric(r *http.Request, plan *templatePipelinePl
 		}
 		return body, nil
 	}
-	builder := &orderedJSONMetricPlan{function: string(plan.rangeOp), window: plan.window}
-	builder.keepsEmpty = slices.ContainsFunc(plan.stages, func(s logqlpkg.Stage) bool {
-		ps, ok := s.(*logqlpkg.ParserStage)
-		return ok && ps.Type == logqlpkg.ParserLogfmt && ps.KeepEmpty
-	})
+	builder := &orderedJSONMetricPlan{function: string(plan.rangeOp), window: plan.window, keepsEmpty: templateKeepsEmpty(plan.stages)}
 	aggs := plan.aggs
 	if len(aggs) > 0 && aggs[0].Op == logqlpkg.VectorSum {
 		builder.aggregated, builder.grouping, aggs = true, aggs[0].Grouping, aggs[1:]
@@ -1908,6 +1912,11 @@ func (p *Proxy) templatePipelineMetric(r *http.Request, plan *templatePipelinePl
 	body, err := buildOrderedJSONMetric(withMetricSampleLimit(ctx, p.maxMetricSamples()), builder, series, start, end, step, isRange, p.orderedJSONMetricMaxBytes())
 	if err != nil {
 		return nil, err
+	}
+	if builder.keepsEmpty && builder.aggregated && builder.grouping != nil && builder.grouping.Without {
+		// Loki's sum without writes each group without its empty labels: the group of the entries with an empty
+		// value and the group of those without the label are then one series holding the points of both.
+		body = sortSeriesByLabels(dropEmptySeriesLabels(body), false)
 	}
 	for _, agg := range aggs {
 		body = applyTemplateAggregation(body, agg, isRange)

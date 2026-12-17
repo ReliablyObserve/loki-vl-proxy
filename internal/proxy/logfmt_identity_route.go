@@ -175,8 +175,8 @@ func (p *Proxy) serveWrappedFlaggedLogfmt(w http.ResponseWriter, r *http.Request
 	if !strings.Contains(query, "--") && sentParserFlagsText(r.Context()) == "" || !p.lokiCompatibleProfile() {
 		return 0, false
 	}
-	expr, err := logqlpkg.Parse(query)
-	if err != nil {
+	expr, ok := sharedLogQLExpr(query) // read only: the flags are set on a copy of the stage (logfmtFlaggedPlan)
+	if !ok {
 		return 0, false
 	}
 	if call, ok := expr.(*logqlpkg.OpaqueMetricExpr); ok && call.Func == "label_replace" {
@@ -199,6 +199,7 @@ func (p *Proxy) serveWrappedFlaggedLogfmt(w http.ResponseWriter, r *http.Request
 		if lerr != nil {
 			return p.fail(w, r, lerr), true
 		}
+		transforms.dropsEmpty = templateKeepsEmpty(tp.stages)
 		p.recordLogfmtIdentityLine("wrapped_label_replace", time.Time{})
 		markQueryStepsRoute(r.Context(), "template-pipeline-label-replace")
 		buffered := &bufferedResponseWriter{header: make(http.Header)}
@@ -213,8 +214,8 @@ func (p *Proxy) serveWrappedFlaggedLogfmt(w http.ResponseWriter, r *http.Request
 	return p.serveTemplatePlan(w, r, tp, instant), true
 }
 
-// logfmtFlaggedPlan is the evaluator's plan of expr (a fresh parse of the handler text, which leaves out the logfmt
-// flags), with the stage's flags read from the query as sent (sentParserFlagsText, lower.LogfmtIdentityFlags), run
+// logfmtFlaggedPlan is the evaluator's plan of expr (the shared parse of the handler text, read only; the handler
+// text leaves out the logfmt flags), with the stage's flags read from the query as sent (sentParserFlagsText, lower.LogfmtIdentityFlags), run
 // from its logfmt stage on: vector aggregations the evaluator runs over a range function of the identity's class
 // (the selector, the one logfmt stage). nil when expr is not of that shape, the flags cannot be told, or flagged is
 // asked and the stage has no flag.
@@ -256,11 +257,17 @@ func logfmtFlaggedPlan(ctx context.Context, expr logqlpkg.Expr, instant, flagged
 	if flagged && !sentStrict && !keepEmpty {
 		return nil
 	}
-	stage.Strict, stage.KeepEmpty = sentStrict, keepEmpty
 	tp := templatePipelinePlanSplit(expr, instant, logfmtStageSplit)
 	if tp == nil || tp.rangeOp == "" || tp.unwrap != nil || len(tp.stages) != 1 {
 		return nil
 	}
+	if _, ok := tp.stages[0].(*logqlpkg.ParserStage); !ok {
+		return nil
+	}
+	// expr is the shared parse of the query: the plan runs a copy of its stage, with the flags of the query as sent.
+	flaggedStage := *stage
+	flaggedStage.Strict, flaggedStage.KeepEmpty = sentStrict, keepEmpty
+	tp.stages = []logqlpkg.Stage{&flaggedStage}
 	if len(tp.aggs) > 0 {
 		// Loki's parser hints: a sum by labels directly over the range function asks the parser for those labels.
 		if g := tp.aggs[0].Grouping; tp.aggs[0].Op == logqlpkg.VectorSum && g != nil && !g.Without && len(g.Labels) > 0 {
@@ -296,8 +303,8 @@ func logfmtStageSplit(pipeline []logqlpkg.Stage, _ bool) int {
 // read of the raw rows and the stage runs on each entry. nil when the evaluator does not plan the query or the flags
 // of the query as sent are not stage's.
 func logfmtIdentityEntryPlan(ctx context.Context, query string, stage *logqlpkg.ParserStage, instant bool) *templatePipelinePlan {
-	expr, err := logqlpkg.Parse(query)
-	if err != nil {
+	expr, ok := sharedLogQLExpr(query) // read only: the flags are set on a copy of the stage (logfmtFlaggedPlan)
+	if !ok {
 		return nil
 	}
 	tp := logfmtFlaggedPlan(ctx, expr, instant, false)

@@ -1,9 +1,14 @@
 package querycorpus_test
 
 import (
+	"bytes"
+	"encoding/json"
+	"fmt"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -64,6 +69,12 @@ var logfmtFlagsQueries = []string{
 	`label_replace(count_over_time({app="lfm"} | logfmt --keep-empty [1m]), "dst", "$1", "n", "(.*)")`,
 	`sort_desc(bytes_over_time({app="lfp"} | logfmt --keep-empty [1m]))`,
 	`max by (app) (count_over_time({app="lfp"} | logfmt --strict [1m]))`,
+	// Lines holding e without a value beside lines without e, in every window: Loki keeps the two groups apart, then
+	// writes them without the empty label, one series holding the points of both (an instant answer an element of
+	// each), the points of one time in an order of its own each request (quality/same-time-points-order-at-random).
+	`sum without (app) (count_over_time({app="lfe"} | logfmt --keep-empty [1m]))`,
+	`label_replace(count_over_time({app="lfe"} | logfmt --keep-empty [1m]), "dst", "$1", "n", "(.*)")`,
+	`sum by (e) (count_over_time({app="lfe"} | logfmt --keep-empty [1m]))`,
 }
 
 // logfmtFlagsFixture is the differential's data (see above). The hour's step grids start at metricEnd less the hour.
@@ -105,6 +116,12 @@ func logfmtFlagsFixture() metricFixture {
 		}
 		return "n=" + strconv.Itoa(i%12) + " e="
 	})
+	add("lfe", func(i int, _ time.Time) string {
+		if i%3 == 0 {
+			return "n=" + strconv.Itoa(i%4)
+		}
+		return "n=" + strconv.Itoa(i%4) + " e="
+	})
 	return fix
 }
 
@@ -139,29 +156,6 @@ func logfmtFlagsRows(t *testing.T) []metricQuery {
 	return out
 }
 
-// logfmtFlagsKnown are the runs semantics/logfmt-keep-empty-empty-label-output-merge holds open: under `sum without`
-// and label_replace Loki writes the `e=""` group and the group without e, which then share a label set, as one
-// series holding both groups' points.
-var logfmtFlagsKnown = func() map[string]map[string]string {
-	const id = "semantics/logfmt-keep-empty-empty-label-output-merge"
-	known := map[string]map[string]string{}
-	for q, kinds := range map[string][]string{
-		`sum without (app) (count_over_time({app="lfm"} | logfmt --keep-empty [1m]))`:                      {"step=range", "step<range"},
-		`label_replace(count_over_time({app="lfm"} | logfmt --keep-empty [1m]), "dst", "$1", "n", "(.*)")`: {"instant", "step=range", "step<range", "step>range"},
-	} {
-		known[q] = map[string]string{}
-		for _, kind := range kinds {
-			for _, variant := range []string{"", " lowering off", " moved"} {
-				if kind == "instant" && variant == " moved" {
-					continue
-				}
-				known[q][kind+variant] = id
-			}
-		}
-	}
-	return known
-}()
-
 // movedFrom is form's range request five (n) steps earlier: the window a dashboard showed before it moved to form's.
 func movedFrom(t *testing.T, form url.Values, n int) url.Values {
 	t.Helper()
@@ -186,7 +180,7 @@ func movedFrom(t *testing.T, form url.Values, n int) url.Values {
 // TestLogfmtIdentityFlagsMatchLoki replays the recorded answers through the handlers: every request, with the
 // lowering on and off, answers as Loki does, an error to the last byte of its body.
 //
-// conformance: semantics/logfmt-flags-bare-metric-past-line-bound, semantics/logfmt-flags-bare-metric-identity, semantics/logfmt-strict-parser-error-not-raised, semantics/logfmt-keep-empty-empty-label-output-merge
+// conformance: semantics/logfmt-flags-bare-metric-past-line-bound, semantics/logfmt-flags-bare-metric-identity, semantics/logfmt-strict-parser-error-not-raised, semantics/logfmt-keep-empty-empty-label-output-merge, quality/same-time-points-order-at-random, semantics/metric-series-order-label-prefix
 func TestLogfmtIdentityFlagsMatchLoki(t *testing.T) {
 	if testing.Short() && os.Getenv("CI") == "" && os.Getenv("LVP_RUN_ORACLES") != "1" {
 		t.Skip("runs every request on a fresh proxy; run without -short")
@@ -196,27 +190,40 @@ func TestLogfmtIdentityFlagsMatchLoki(t *testing.T) {
 	if os.Getenv("LVP_RUN_ORACLES") == "1" {
 		recordMetricAnswers(t, logfmtFlagsAnswersPath, queries)
 	}
-	errors, values := checkErrorDifferential(t, logfmtFlagsAnswersPath, queries, logfmtFlagsKnown)
+	errors, values := checkErrorDifferential(t, logfmtFlagsAnswersPath, queries, nil)
 	t.Logf("%d error answers (to the byte) and %d answers with values compared", errors, values)
 	if errors == 0 || values == 0 {
 		t.Fatalf("%d error answers and %d answers with values compared, want both", errors, values)
 	}
+	// Each answer with values is Loki's in order too, which the comparison above, by label set and time, does not
+	// read: the series in Loki's order, each series' points in order, and every point of a time (a series Loki writes
+	// for two groups holds two). The order of the points of one time is Loki's map order, another each request
+	// (quality/same-time-points-order-at-random): those points must be Loki's, in any order.
+	//
 	// A moved window is a moved window only when its prior was answered and stored: the prior must answer as Loki's
 	// recorded window would let it (no missing answer), and a moved request after a prior that answered 200 must read
 	// some of it again from the proxy's caches.
 	answers := readMetricAnswersFrom(t, logfmtFlagsAnswersPath)
-	moved, reused := 0, 0
+	moved, reused, inOrder, sameTimeOrder := 0, 0, 0, 0
 	for _, mq := range queries {
 		for _, prof := range diffProfiles() {
 			for _, mr := range mq.reqs {
-				if mr.prior == nil {
-					continue
-				}
 				run := runMetricHandler(t, prof, mr, &metricFront{version: prof.version, answers: answers[mq.q].VL[prof.version]})
 				if missing := answerRequests(run.missing); len(missing) > 0 {
 					t.Fatalf("%s %s %s: VictoriaLogs request %s was not recorded: record them again", prof.name, mr.kind, mq.q, missing[0])
 				}
-				if run.priorStatus != 200 {
+				if loki := answers[mq.q].Loki[mr.kind]; loki.Status == 200 && run.status == 200 {
+					ties := strings.HasPrefix(mq.q, "sort(") || strings.HasPrefix(mq.q, "sort_desc(")
+					switch exact, same, diff := compareResultOrder(loki.Body, []byte(run.body), ties); {
+					case exact:
+						inOrder++
+					case same:
+						sameTimeOrder++
+					default:
+						t.Errorf("%s %s %s: %s", prof.name, mr.kind, mq.q, diff)
+					}
+				}
+				if mr.prior == nil || run.priorStatus != 200 {
 					continue
 				}
 				moved++
@@ -232,8 +239,150 @@ func TestLogfmtIdentityFlagsMatchLoki(t *testing.T) {
 			}
 		}
 	}
+	t.Logf("%d answers with values in Loki's order, %d of them in another order of the points of one time only", inOrder+sameTimeOrder, sameTimeOrder)
 	t.Logf("%d moved windows after a prior answered 200, %d of them read again from the caches (every one of a range function alone)", moved, reused)
 	if moved == 0 {
 		t.Fatal("no moved window followed a prior that answered 200")
 	}
+}
+
+// orderedResult is a matrix or vector answer as written: its series in order, each its labels and its points in
+// order (a vector element is a series of one point).
+type orderedResult struct {
+	resultType string
+	series     []orderedResultSeries
+}
+
+type orderedResultSeries struct {
+	labels string
+	points [][2]string
+}
+
+func decodeOrderedResult(body []byte) (orderedResult, error) {
+	var top struct {
+		Data struct {
+			ResultType string `json:"resultType"`
+			Result     []struct {
+				Metric map[string]string `json:"metric"`
+				Values [][2]json.Number  `json:"values"`
+				Value  *[2]json.Number   `json:"value"`
+			} `json:"result"`
+		} `json:"data"`
+	}
+	dec := json.NewDecoder(bytes.NewReader(body))
+	dec.UseNumber()
+	if err := dec.Decode(&top); err != nil {
+		return orderedResult{}, err
+	}
+	out := orderedResult{resultType: top.Data.ResultType}
+	for _, r := range top.Data.Result {
+		values := r.Values
+		if r.Value != nil {
+			values = [][2]json.Number{*r.Value}
+		}
+		s := orderedResultSeries{labels: labelsKey(r.Metric)}
+		for _, v := range values {
+			s.points = append(s.points, [2]string{v[0].String(), v[1].String()})
+		}
+		out.series = append(out.series, s)
+	}
+	return out, nil
+}
+
+// compareResultOrder compares two answers with values as written. exact is a match in every order. same is a match
+// but for the order of points of one time: in a series, a run of points of one time holds the same points in another
+// order, and in a vector a run of elements of one label set holds the same values in another order. With ties (an
+// instant sort or sort_desc), a vector's run of elements of one value may hold the same elements in another order:
+// Loki's sort leaves equal values in the order its map of series gave them. diff tells the first difference
+// otherwise.
+func compareResultOrder(lokiBody, proxyBody []byte, ties bool) (exact, same bool, diff string) {
+	want, err := decodeOrderedResult(lokiBody)
+	if err != nil {
+		return false, false, "Loki's answer does not decode: " + err.Error()
+	}
+	got, err := decodeOrderedResult(proxyBody)
+	if err != nil {
+		return false, false, "the answer does not decode: " + err.Error()
+	}
+	if got.resultType != want.resultType {
+		return false, false, fmt.Sprintf("result type %s, Loki %s", got.resultType, want.resultType)
+	}
+	if want.resultType == "vector" && ties {
+		return compareValueRuns(want, got)
+	}
+	if want.resultType == "vector" {
+		// The elements of one label set are a run of one time's points.
+		fold := func(r orderedResult) orderedResult {
+			out := orderedResult{resultType: r.resultType}
+			for _, s := range r.series {
+				if n := len(out.series); n > 0 && out.series[n-1].labels == s.labels {
+					out.series[n-1].points = append(out.series[n-1].points, s.points...)
+					continue
+				}
+				out.series = append(out.series, orderedResultSeries{labels: s.labels, points: slices.Clone(s.points)})
+			}
+			return out
+		}
+		want, got = fold(want), fold(got)
+	}
+	if len(got.series) != len(want.series) {
+		return false, false, fmt.Sprintf("%d series, Loki %d", len(got.series), len(want.series))
+	}
+	exact = true
+	for i, w := range want.series {
+		g := got.series[i]
+		if g.labels != w.labels {
+			return false, false, fmt.Sprintf("series %d is {%s}, Loki's {%s}", i, g.labels, w.labels)
+		}
+		if len(g.points) != len(w.points) {
+			return false, false, fmt.Sprintf("{%s}: %d points, Loki %d", w.labels, len(g.points), len(w.points))
+		}
+		for j := 0; j < len(w.points); {
+			k := j
+			for k < len(w.points) && w.points[k][0] == w.points[j][0] {
+				k++
+			}
+			wr, gr := slices.Clone(w.points[j:k]), slices.Clone(g.points[j:k])
+			if !slices.Equal(wr, gr) {
+				exact = false
+				for _, r := range [][][2]string{wr, gr} {
+					slices.SortFunc(r, func(a, b [2]string) int { return strings.Compare(a[0]+" "+a[1], b[0]+" "+b[1]) })
+				}
+				if !slices.Equal(wr, gr) {
+					return false, false, fmt.Sprintf("{%s} at %s: %v, Loki %v", w.labels, w.points[j][0], g.points[j:k], w.points[j:k])
+				}
+			}
+			j = k
+		}
+	}
+	return exact, true, ""
+}
+
+// compareValueRuns compares two vectors element by element, a run of elements of one value as a set.
+func compareValueRuns(want, got orderedResult) (exact, same bool, diff string) {
+	if len(got.series) != len(want.series) {
+		return false, false, fmt.Sprintf("%d elements, Loki %d", len(got.series), len(want.series))
+	}
+	element := func(s orderedResultSeries) string { return fmt.Sprintf("{%s} %v", s.labels, s.points) }
+	exact = true
+	for j := 0; j < len(want.series); {
+		k := j
+		for k < len(want.series) && slices.Equal(want.series[k].points, want.series[j].points) {
+			k++
+		}
+		var wr, gr []string
+		for i := j; i < k; i++ {
+			wr, gr = append(wr, element(want.series[i])), append(gr, element(got.series[i]))
+		}
+		if !slices.Equal(wr, gr) {
+			exact = false
+			slices.Sort(wr)
+			slices.Sort(gr)
+			if !slices.Equal(wr, gr) {
+				return false, false, fmt.Sprintf("elements %d to %d: %v, Loki %v", j, k-1, gr, wr)
+			}
+		}
+		j = k
+	}
+	return exact, true, ""
 }

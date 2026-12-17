@@ -1,37 +1,39 @@
 id: semantics/logfmt-keep-empty-empty-label-output-merge
-title: "`sum without` or `label_replace` over `| logfmt --keep-empty`, where some lines hold a key without a value and others lack it, merges the two series' points as Loki does (open)"
-pending: true
+title: "`sum without` or `label_replace` over `| logfmt --keep-empty`, where some lines hold a key without a value and others lack it, writes the two groups as Loki does"
 proves:
   - loki_api_v1_query_range
+  - loki_api_v1_query
 consumer: explore
 why: |
   With `--keep-empty` a key without a value is a label with an empty value (`e=""`). Loki keeps it apart from the
-  entries without the key through a vector aggregation: `sum by (e)` answers `{e=""}` and `{}` as two series (the
-  proxy now does too). Under `sum without (...)` and `label_replace`, Loki keeps the two groups apart, then writes
-  the answer without the empty label: the two series then share one label set, and Loki answers it as one series
-  holding both groups' points, the same timestamp twice (recorded from Loki's engine, Loki 3.7.10:
-  `sum without (app) (count_over_time({app="lfm"} | logfmt --keep-empty [1m]))` over twelve lines `n=<k> e=` in
-  turn and one line `n=1 q="unterminated` answers `{n="1", ...}` with `[t, "1"], [t, "2"]` at that line's step). The
-  proxy merges the two groups' counts into one point (`3` where Loki writes `1` and `2`) under `sum without`, and
-  keeps `e=""` in the labels under `label_replace`.
+  entries without the key through a vector aggregation: `sum by (e)` answers `{e=""}` and `{}` as two series. Under
+  `sum without (...)` and `label_replace`, Loki keeps the two groups apart, then writes each without its empty
+  labels: the two then share one label set, and Loki answers one range series holding both groups' points (the same
+  time twice, `[t, "1"], [t, "2"]`) and, for an instant query, an element of each under that label set (Loki's
+  engine, Loki 3.7.10). The order of the two points of one time is Loki's map order, another on each request
+  (quality/same-time-points-order-at-random).
 
-  Fix to make: keep the empty-valued group apart in the evaluator's aggregation for `without` too, and write the
-  answer as Loki writes it: labels without empty values, the points of series that then share a label set in one
-  series, in Loki's order.
+  Before, the proxy summed the two groups into one point under `sum without` (`3` where Loki writes `1` and `2`) and
+  kept `e=""` in the labels under `label_replace`. Fixed: the evaluator keeps a group with an empty value apart under
+  `without` too, then writes the answer without empty labels, one range series holding the points of every group
+  that writes its label set, in time order, an instant element of each, ordered by label set
+  (template_pipeline.go templatePipelineMetric; vector_matching.go dropEmptySeriesLabels and labelTransforms.dropsEmpty
+  for label_replace over the flagged leaf, logfmt_identity_route.go serveWrappedFlaggedLogfmt).
 request:
   scope: query-grammar
-  entry: "TestLogfmtIdentityFlagsMatchLoki (internal/querycorpus): the sum without and label_replace rows over lfm with --keep-empty"
-  setup: "Send sum without (app) (count_over_time({app=\"lfm\"} | logfmt --keep-empty [1m])) as /loki/api/v1/query_range over lines `n=1 e=` and one line `n=1 q=\"x`."
+  entry: "TestLogfmtIdentityFlagsMatchLoki (internal/querycorpus): the sum without, sum by (e) and label_replace rows over lfm and lfe (both groups in every window) with --keep-empty, compared as written"
+  setup: "Send sum without (app) (count_over_time({app=\"lfe\"} | logfmt --keep-empty [1m])) as /loki/api/v1/query_range over lines `n=<k> e=` and `n=<k>` in turn."
 compare:
   mode: exact
   fields: [series labels, values]
-  expect: "Loki's answer: one series per label set without empty values, holding the points of every group that writes it."
+  expect: "Loki's answer: one series per label set without empty values, holding the points of every group that writes it; the points of one time in any order."
 gap:
-  status: open
+  status: fixed
+  fixed_by: "this change"
   impact: edge
   effort: M
-  area: 'internal/proxy template pipeline evaluator (vector aggregation without, label_replace output)'
-  loki: 'one series holding two points at the same time'
-  proxy: 'one point, the groups summed (without); the empty label kept (label_replace)'
-  planned_test: 'TestLogfmtIdentityFlagsMatchLoki (internal/querycorpus) lists the runs as known differences (logfmtFlagsKnown)'
+  area: 'internal/proxy template_pipeline.go (templatePipelineMetric), vector_matching.go (dropEmptySeriesLabels, labelTransforms.dropsEmpty), ordered_json_metric.go (groupLabels keepsEmpty)'
+  loki: 'one series holding the points of both groups; an instant element of each'
+  proxy: 'the same'
+  planned_test: 'TestLogfmtIdentityFlagsMatchLoki, TestLokiSameTimePointsOrderIsRandom (internal/querycorpus)'
   clusters: []

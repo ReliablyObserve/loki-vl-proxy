@@ -1,0 +1,34 @@
+id: semantics/logfmt-identity-plan-delegated
+title: "The query plan delegates a log range function over one `| logfmt` (with or without --strict and --keep-empty, alone or under aggregations) to the logfmt identity route (open: planner)"
+proves:
+  - loki_api_v1_query_range
+  - loki_api_v1_query
+consumer: explore
+why: |
+  count_over_time, rate, bytes_over_time and bytes_rate over one `| logfmt` stage, its flags, and the aggregations,
+  rankings and label_replace over it are answered by the logfmt identity route (logfmt_identity_route.go: the line
+  read, its bound and series probe, and the per-entry evaluator) and its wrapped form, not by a plan route: the plan
+  resolves them and the handler's route answers. Their answers equal Loki's (semantics/logfmt-flags-bare-metric-identity,
+  semantics/logfmt-flags-bare-metric-past-line-bound, semantics/logfmt-strict-parser-error-not-raised,
+  semantics/logfmt-keep-empty-empty-label-output-merge), but the metric differential counts them as delegated rows
+  (RangeAgg route pipeline and rewrite, VectorAgg route rewrite).
+
+  To do: give the identity's reads a plan route (a MetricRoute of the identity class whose lowering is the line read,
+  the bound and the probe, and the per-entry read past them), so the rows count as plan-routed.
+request:
+  scope: query-grammar
+  entry: "TestPlanMatchesLokiOnMetricQueries (internal/querycorpus): the kf rows and sum without (app) (count_over_time({app=\"a\"} | logfmt --keep-empty [1m])), delegated"
+  setup: "Send count_over_time({job=\"kf\"} | logfmt --strict [5m]) as /loki/api/v1/query_range."
+compare:
+  mode: exact
+  fields: [route]
+  expect: "A plan route answers the row."
+gap:
+  status: open
+  impact: edge
+  effort: L
+  area: 'internal/proxy logfmt_identity_route.go; internal/queryplan lower (no identity MetricRoute)'
+  loki: 'n/a (an internal route)'
+  proxy: 'the handler''s identity route answers; the plan delegates'
+  planned_test: 'TestPlanMatchesLokiOnMetricQueries (internal/querycorpus)'
+  clusters: []

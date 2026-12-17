@@ -983,6 +983,21 @@ func labelsKey(m map[string]string) string {
 }
 
 // decodeMetricBody reads a Loki-shaped query answer.
+// addMetricPoint adds the value v at ts to points. Loki writes a point of one time more than once where groups share
+// a label set (semantics/logfmt-keep-empty-empty-label-output-merge), in an order of its own each request
+// (quality/same-time-points-order-at-random): the values of one time are kept together, in value order, so a
+// repeated point is compared whatever its order and differs from a single one.
+func addMetricPoint(points map[string]string, ts, v string) {
+	have, ok := points[ts]
+	if !ok {
+		points[ts] = v
+		return
+	}
+	values := append(strings.Split(have, " | "), v)
+	slices.Sort(values)
+	points[ts] = strings.Join(values, " | ")
+}
+
 func decodeMetricBody(body []byte) (metricResult, error) {
 	var resp struct {
 		Data struct {
@@ -1036,17 +1051,13 @@ func decodeMetricBody(body []byte) (metricResult, error) {
 				if err != nil {
 					return metricResult{}, err
 				}
-				ms.points[ts] = v
+				addMetricPoint(ms.points, ts, v)
 			}
 			key := labelsKey(ms.labels)
 			if prev, dup := out.series[key]; dup {
-				// A series written twice keeps every point; a repeated point is a difference of its own.
+				// A series written twice (an instant answer's elements of one label set) keeps every point.
 				for ts, v := range ms.points {
-					if _, ok := prev.points[ts]; ok {
-						prev.points[ts+" (twice)"] = v
-					} else {
-						prev.points[ts] = v
-					}
+					addMetricPoint(prev.points, ts, v)
 				}
 				continue
 			}
@@ -1483,6 +1494,11 @@ func runMetricDiff(t *testing.T, queries []metricQuery, answers map[string]*metr
 				}
 				c.Runs++
 				d := compareMetric(loki, run)
+				// Loki names a series of its first failing step at random: an error answer that is, to the byte, one
+				// Loki wrote for the identical request is Loki's (TestLogfmtStrictErrorSeriesIsOneLokiNames).
+				if _, other := d.classes["writes another error text"]; other && len(d.classes) == 1 && lokiWroteAnswer(t, mq.q, mr.kind, run) {
+					d.classes = map[string]string{}
+				}
 				route := mq.routes[prof.name][mr.kind]
 				notPlan := ""
 				switch {

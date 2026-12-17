@@ -88,10 +88,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   their own under `sum by`), where they answered as a bare `| logfmt`; under a
   `sum by (...)` the stage reads only the grouped keys and stops once it has
   them, as Loki's parser hints do, so the error names the series Loki names, and
-  under a `sum` without labels it is not run, as in Loki. Still different:
-  `sum without` and `label_replace` over `--keep-empty` lines where some lines
-  hold a key without a value and others lack it (Loki writes the two groups as
-  one series holding both points). The strict reader's position
+  under a `sum` without labels it is not run, as in Loki. Under `sum without`
+  and `label_replace`, `--keep-empty` lines that hold a key without a value and
+  lines that lack it are written as Loki writes them: one series holding a
+  point of each group at a time (an instant answer, an element of each), where
+  the proxy summed them or kept the empty label. Metric answers now list their
+  series in Loki's order where a label name is a prefix of another or a series
+  has no labels (`{}` first, `_3540` before `_35402`): they were ordered by
+  their text. The strict reader's position
   for an invalid key is now the byte after the key, as Loki writes it. Answers to
   flagged queries are cached apart from the bare query's.
 
