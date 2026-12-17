@@ -156,9 +156,9 @@ func holdsAll(s string, subs ...string) bool {
 	return true
 }
 
-// A query written with logfmt flags is answered by the line read alone: past the bound or with a bound that fails the
-// route declines the window (the screened read reads the line without the flags), and the
-// line read names the groups with the flags.
+// A query written with logfmt flags whose window holds a line the flags read otherwise is answered by the line read
+// alone (the window's distinct lines listed once): past the bound or with a bound that fails the route declines the
+// window (the screened read reads the line without the flags), and the line read names the groups with the flags.
 //
 // conformance: semantics/logfmt-flags-bare-metric-identity
 func TestLogfmtIdentityFlaggedLineReadOnly(t *testing.T) {
@@ -170,7 +170,7 @@ func TestLogfmtIdentityFlaggedLineReadOnly(t *testing.T) {
 		served bool
 		want   map[string]int
 	}{
-		{"within the limit", 2, 500, true, map[string]int{"listing": 1, "bound": 1, "line": 1}},
+		{"within the limit", 2, 500, true, map[string]int{"listing": 1, "bound": 1, "distinct": 1, "line": 1}},
 		// the series probe does not prove the window's series over the limit (semantics/logfmt-flags-bare-metric-past-line-bound)
 		{"past the limit", 501, 500, false, map[string]int{"listing": 1, "bound": 1, "probe": 1}},
 		{"bound fails", -1, 500, false, map[string]int{"listing": 1, "bound": 1}},

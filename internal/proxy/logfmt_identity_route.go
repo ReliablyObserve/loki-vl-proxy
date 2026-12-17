@@ -230,6 +230,12 @@ func (p *Proxy) serveWrappedFlaggedLogfmt(w http.ResponseWriter, r *http.Request
 		if lerr != nil {
 			return p.fail(w, r, lerr), true
 		}
+		// The flags changing nothing in the window, the operand without them is label_replace's, as for a query
+		// written without them.
+		neutral, r := p.serveFlagsNeutral(r, inner, tp, instant)
+		if neutral != nil {
+			return writeLabelReplaced(w, neutral, transforms), true
+		}
 		transforms.dropsEmpty = templateKeepsEmpty(tp.stages)
 		markQueryStepsRoute(r.Context(), "template-pipeline-label-replace")
 		return writeLabelReplaced(w, p.serveWrappedFlagged(r, inner, tp, instant, "wrapped_label_replace"), transforms), true
@@ -238,7 +244,104 @@ func (p *Proxy) serveWrappedFlaggedLogfmt(w http.ResponseWriter, r *http.Request
 	if tp == nil || len(tp.aggs) == 0 || sumSkipsParser(tp.aggs[0]) {
 		return 0, false
 	}
+	neutral, r := p.serveFlagsNeutral(r, expr, tp, instant)
+	if neutral != nil {
+		return writeLabelReplaced(w, neutral, labelTransforms{}), true
+	}
 	return writeLabelReplaced(w, p.serveWrappedFlagged(r, expr, tp, instant, "wrapped_entries"), labelTransforms{}), true
+}
+
+// flagsScreenedKey marks a request whose window serveFlagsNeutral listed and found a line the flags read otherwise:
+// the identity's leaf route does not list it again.
+type flagsScreenedKey struct{}
+
+// flagsNeutralKey marks the nested request of a range function whose flags serveFlagsNeutral dropped (its window's
+// lines all read with them as without them, lines already counted and listed): the identity route answers it by the
+// screened read, as it answers such a window of the flagged function.
+type flagsNeutralKey struct{}
+
+// serveFlagsNeutral answers a wrapped flagged query (expr under its label_replace calls, tp its plan) from its range
+// function without the logfmt flags when the flags change nothing in its window: every distinct line of the window is
+// one --strict does not reject and, under --keep-empty, one with no key without a value (logfmtLinesNeutral). Loki's
+// reader gives such a line the same pairs with the flags or without them, so the range function's series, values and
+// errors without them are the flagged one's: the identity route answers the range function without the flags by the
+// screened read (askIdentityLeaf, flagsNeutralKey: no line read, no raw row) and tp's aggregations run on that answer, an aggregation that may answer fewer series
+// than its operand reading it under the folded operands' ceiling with the series limit held on its own series, as
+// the flagged leaf is read (serveWrappedFlagged). The window's distinct lines are counted first, no further than the
+// series limit (lower.LogfmtIdentityLineBound, as the identity's line read is bounded), then listed once. nil when
+// the window is not read this way (a Drilldown request, an offset, no series limit, more distinct lines than the
+// limit, a line the flags read otherwise, a read or a range function answer that failed): the flagged routes answer
+// it, with the request returned (marked flagsScreenedKey when the list found a line the flags read otherwise).
+func (p *Proxy) serveFlagsNeutral(r *http.Request, expr logqlpkg.Expr, tp *templatePipelinePlan, instant bool) (*bufferedResponseWriter, *http.Request) {
+	ctx := r.Context()
+	stage, ok := tp.stages[0].(*logqlpkg.ParserStage)
+	limit := p.resolvedMaxStatsQuerySeries(ctx)
+	if !ok || requestKeepsPartialSeries(ctx) || limit <= 0 {
+		return nil, r
+	}
+	leaf := expr
+	for {
+		agg, ok := leaf.(*logqlpkg.VectorAggregation)
+		if !ok {
+			break
+		}
+		leaf = agg.Inner
+	}
+	bare := logqlpkg.StripParserFlags(leaf.String())
+	plan := p.logfmtIdentityPlan(bare)
+	if plan == nil || strings.Contains(bare, "--") {
+		return nil, r
+	}
+	ra, ok := plan.Root.(*queryplan.RangeAgg)
+	if !ok || ra.HasOffset {
+		return nil, r
+	}
+	start, end, _, err := orderedJSONMetricTimes(r, !instant)
+	if err != nil {
+		return nil, r
+	}
+	selector, err := p.logfmtIdentitySelector(ctx, plan)
+	if err != nil {
+		return nil, r
+	}
+	started := time.Now()
+	from := start.Add(-ra.Range)
+	within, known := p.logfmtIdentityLinesWithin(ctx, logfmtIdentityLineText(selector, lower.LogfmtIdentityLineBound(limit)...), from, end, limit)
+	if !known || !within {
+		p.recordLogfmtIdentityLine("wrapped_unscreened", started)
+		return nil, r
+	}
+	if !p.logfmtLinesNeutral(ctx, selector, from, end, stage) {
+		return nil, r.WithContext(context.WithValue(ctx, flagsScreenedKey{}, true))
+	}
+	// The range function without the flags, asked as a client sends it: no flags in the query as sent.
+	unflagged := r.WithContext(context.WithValue(context.WithValue(ctx, sentParserFlagsKey{}, ""), flagsNeutralKey{}, true))
+	plain := *tp
+	plainStage := *stage
+	plainStage.Strict, plainStage.KeepEmpty = false, false
+	plain.stages = []logqlpkg.Stage{&plainStage}
+	folded := wrappedReducesSeries(&plain)
+	leafAnswer := func(endNs int64) *bufferedResponseWriter {
+		child := p.askIdentityLeaf(unflagged, bare, instant, endNs, folded)
+		if child.code == http.StatusOK {
+			child.body = aggregateIdentityLeaf(child.body, &plain, !instant)
+		}
+		return child
+	}
+	first := leafAnswer(0)
+	switch {
+	case first.code == http.StatusOK:
+	case !folded && first.code == http.StatusBadRequest:
+		// The range function's own error (its series limit) is the query's: nothing above it reduces its series.
+	default:
+		p.recordLogfmtIdentityLine("wrapped_neutral_refused", started)
+		return nil, r
+	}
+	p.recordLogfmtIdentityLine("wrapped_neutral", started)
+	if !folded {
+		return first, r
+	}
+	return p.holdWrappedSeriesLimit(r, first, leafAnswer, instant), r
 }
 
 // serveWrappedFlagged answers tp, the plan of expr (aggregations over a flagged range function of the identity's
@@ -256,15 +359,30 @@ func (p *Proxy) serveWrappedFlaggedLogfmt(w http.ResponseWriter, r *http.Request
 // the range is never read.
 func (p *Proxy) serveWrappedFlagged(r *http.Request, expr logqlpkg.Expr, tp *templatePipelinePlan, instant bool, entries string) *bufferedResponseWriter {
 	ctx := r.Context()
+	partial := requestKeepsPartialSeries(ctx)
+	// An aggregation that may answer fewer series than its operand reads the operand under the folded operands'
+	// ceiling and holds the limit on its own series, as Loki counts them (holdWrappedSeriesLimit); a Drilldown request
+	// keeps its own limit.
+	reduces := wrappedReducesSeries(tp) && !partial
 	entryAnswer := func(endNs int64) *bufferedResponseWriter {
 		buffered := &bufferedResponseWriter{header: make(http.Header)}
-		p.serveTemplatePlan(buffered, foldedRequestEnding(r, endNs, false), tp, instant)
+		p.serveTemplatePlan(buffered, foldedRequestEnding(r, endNs, reduces), tp, instant)
 		if buffered.code == 0 {
 			buffered.code = http.StatusOK
 		}
 		return buffered
 	}
-	partial := requestKeepsPartialSeries(ctx)
+	heldEntryAnswer := func(endNs int64) *bufferedResponseWriter {
+		res := entryAnswer(endNs)
+		if !reduces {
+			return res
+		}
+		held := r
+		if endNs != 0 {
+			held = foldedRequestEnding(r, endNs, false)
+		}
+		return p.holdWrappedSeriesLimit(held, res, entryAnswer, instant)
+	}
 	// opened reads the first evaluation's window alone (one small read), once: Loki evaluates the steps from the
 	// first, so a pipeline error or the series limit there is the answer, and the rest of the range is never read.
 	opened := false
@@ -277,7 +395,7 @@ func (p *Proxy) serveWrappedFlagged(r *http.Request, expr logqlpkg.Expr, tp *tem
 		if err != nil {
 			return nil
 		}
-		if answer := entryAnswer(start.UnixNano()); firstStepDecides(answer.code, answer.failure) {
+		if answer := heldEntryAnswer(start.UnixNano()); firstStepDecides(answer.code, answer.failure) {
 			p.recordLogfmtIdentityLine("wrapped_first_step_error", time.Time{})
 			return answer
 		}
@@ -288,7 +406,7 @@ func (p *Proxy) serveWrappedFlagged(r *http.Request, expr logqlpkg.Expr, tp *tem
 			return decided
 		}
 		p.recordLogfmtIdentityLine(entries, time.Time{})
-		return entryAnswer(0)
+		return heldEntryAnswer(0)
 	}
 	leaf := ""
 	if !partial {

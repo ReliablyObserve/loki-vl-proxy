@@ -21,13 +21,15 @@ why: |
   distinct line with them (the strict reader's error position is the byte after the key for an invalid key, as Loki
   writes it). Only the buckets some step reads count, so a rejected line between two steps' windows (a step above the
   range) fails nothing, as in Loki. The screened read reads the line with VictoriaLogs' parser, which has neither
-  flag: a flagged query is answered by the line read alone, with one exception. A --strict query (without
-  --keep-empty) whose window holds no line Loki's strict reader rejects is the query without the flag (the strict
-  reader gives a well-formed line's pairs as the bare one does, FuzzTemplateLogfmtStrict): after the bound, a list of
-  the window's distinct lines (lower.LogfmtIdentityDistinctLines, one row per line) is read with the strict reader,
-  and a window with none rejected is answered by the screened read. The list is far smaller than the line read, which
-  groups each line again in every bucket: over 6 h of 30,000 service lines VictoriaLogs answers it in 22 ms against
-  the line read's 309 ms. Answers read with flags are keyed apart from the bare query's (the response key carries the
+  flag: a flagged query is answered by the line read alone, with one exception. A window whose distinct lines the
+  flags all read as the bare stage does (--strict rejects none of them, FuzzTemplateLogfmtStrict: a well-formed
+  line's pairs are the bare reader's; under --keep-empty none holds a key without a value) is the query without the
+  flags, so it is answered as that query (logfmtLinesNeutral): after the line read's bound for a range function
+  alone, and for the leaf under an aggregation, ranking or label_replace after a bound of its own
+  (serveFlagsNeutral, the same count of distinct lines, no further than the series limit). The window's distinct
+  lines are listed once (lower.LogfmtIdentityDistinctLines, one row per line): on the stack's 6 h realistic stream
+  VictoriaLogs answers the list in 22 ms where the line read takes 309 ms. Held to Loki by the flags differential's
+  lfc and lfe rows. Answers read with flags are keyed apart from the bare query's (the response key carries the
   query as sent).
 
   A moved window of a cached one is answered as the window asked cold is: the line read's bound added the distinct
@@ -60,7 +62,7 @@ gap:
   area: 'internal/proxy http_utils.go (withSentParserFlags), internal/proxy/logfmt_identity_route.go (logfmtIdentityStageOf), internal/proxy/logfmt_identity_lines.go, response_key_fences.go (sentParserFlagsFence), template_pipeline.go (invalid key position); internal/queryplan/lower/logfmt_identity_screen.go (LogfmtIdentityFlags)'
   loki: 'the series with every key the flagged parser names; the pipeline error of the first step that reads a rejected line'
   proxy: 'the same on windows within the line read''s bound, the plan lowering on or off'
-  planned_test: 'TestLogfmtIdentityScreenMatchesLoki, TestLogfmtIdentityRouteMatchesLoki, TestLogfmtIdentityStageOfSentFlags, TestLogfmtIdentityLineSeriesReadsOnlyStepWindows, TestLogfmtIdentityFlaggedLineReadOnly, TestLogfmtIdentityFlaggedMovedWindow, TestLogfmtIdentityKeepEmptyPastBoundSeriesLimit, TestLogfmtIdentityWrappedStrictLeafReadOnce, FuzzTemplateLogfmtStrict (internal/proxy); TestParserErrorsUnderWrappersMatchLoki, TestLogfmtIdentityFlagsMatchLoki (internal/querycorpus)'
+  planned_test: 'TestLogfmtIdentityScreenMatchesLoki, TestLogfmtIdentityRouteMatchesLoki, TestLogfmtIdentityStageOfSentFlags, TestLogfmtIdentityLineSeriesReadsOnlyStepWindows, TestLogfmtIdentityFlaggedLineReadOnly, TestLogfmtIdentityFlaggedMovedWindow, TestLogfmtIdentityKeepEmptyPastBoundSeriesLimit, TestLogfmtIdentityWrappedStrictLeafReadOnce, TestLogfmtIdentityWrappedKeepEmptyNeutral, FuzzTemplateLogfmtStrict (internal/proxy); TestParserErrorsUnderWrappersMatchLoki, TestLogfmtIdentityFlagsMatchLoki (internal/querycorpus)'
   clusters: []
   visual: none
   visual_reason: 'found on the API; Explore shows the same series labels and the same error text'

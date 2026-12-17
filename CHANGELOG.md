@@ -9,10 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- A range function over `| logfmt --strict` (for example `sum by (level) (count_over_time({app="api"} | logfmt --strict [5m]))`)
-  whose window holds no line the strict parser rejects is answered as the same query without the flag. The proxy
-  first lists the window's distinct lines once and checks each with Loki's strict reading, instead of grouping every
-  line again in every bucket. A window with a rejected line is read as before. The answers are unchanged.
+- A range function over `| logfmt --strict` or `| logfmt --keep-empty`, alone or under an aggregation, ranking or
+  `label_replace` (for example `sum by (level) (count_over_time({app="api"} | logfmt --strict [5m]))`), whose
+  window holds no line the flags read differently is answered as the same query without the flags: no line the strict
+  parser rejects, and with `--keep-empty` no key without a value. The proxy counts the window's distinct lines (up to
+  the series limit), lists them once and checks each with Loki's reading, instead of reading every line or grouping
+  every line again in every bucket. A window with such a line is read as before. The answers are unchanged.
 
 ### Fixed
 
@@ -111,7 +113,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   read. A flagged range read entry by entry (past the line read, or under the
   parser hints) now reads the first step's window alone first: when Loki's
   pipeline error or series limit is raised there (for example a key on every
-  line), that is the answer and the rest of the range is not read.
+  line), that is the answer and the rest of the range is not read. An aggregation
+  that answers fewer series than its flagged operand (`avg by`, `max by`, `sum without`,
+  `topk` and the like) holds Loki's series limit on its own series when its operand is
+  read entry by entry too: an operand with a key on every line no longer answers the
+  series limit error where Loki answers the aggregation.
 
 ## [2.480.0] - 2026-12-17
 

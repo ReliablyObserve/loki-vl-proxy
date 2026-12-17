@@ -29,7 +29,9 @@ import (
 //     in two steps (lfs2: Loki names the earlier step's); text without pairs, a distinct line each (lfp: one series
 //     bare or --strict, a series per line with --keep-empty).
 //     A stream of fewer distinct lines than the limit (lfm: twelve lines in turn, `e=` without a value, and one line
-//     --strict rejects) is answered by the line read, whose buckets a moved window reads again from the caches.
+//     --strict rejects) is answered by the line read, whose buckets a moved window reads again from the caches; one
+//     whose lines the flags read as the bare stage does (lfc: three groups of uneven counts, no key without a value)
+//     as the query without the flags.
 //   - Requests: the metric differential's four (instant, and the hour at step = range, step < range and step > range:
 //     the 180 s grid's [1m] windows read 420 of the 1,220 lines the hour's windows hold, under the limit), each with
 //     the lowering on and off, and each range request again on a proxy that answered the window five steps earlier
@@ -75,6 +77,18 @@ var logfmtFlagsQueries = []string{
 	`sum without (app) (count_over_time({app="lfe"} | logfmt --keep-empty [1m]))`,
 	`label_replace(count_over_time({app="lfe"} | logfmt --keep-empty [1m]), "dst", "$1", "n", "(.*)")`,
 	`sum by (e) (count_over_time({app="lfe"} | logfmt --keep-empty [1m]))`,
+	// Windows whose lines the flags read as the bare stage does (--strict rejects none; under --keep-empty no key is
+	// without a value) are answered as the query without the flags (serveFlagsNeutral, logfmtLinesNeutral).
+	`count_over_time({app="lfe"} | logfmt --strict [1m])`,
+	`sum by (n) (count_over_time({app="lfe"} | logfmt --strict [1m]))`,
+	`count_over_time({app="lfc"} | logfmt --keep-empty [1m])`,
+	`sum without (app) (count_over_time({app="lfc"} | logfmt --keep-empty [1m]))`,
+	`topk(1, sum by (n) (rate({app="lfc"} | logfmt --keep-empty [1m])))`,
+	`label_replace(count_over_time({app="lfc"} | logfmt --strict --keep-empty [1m]), "dst", "$1", "n", "(.*)")`,
+	// An aggregation answering fewer series than its operand: Loki counts the query's series against the limit, not
+	// the operand's (a key per line, past the limit), and fails at the step of a rejected line (lfs8).
+	`avg by (app) (count_over_time({app="lfk"} | logfmt --strict [1m]))`,
+	`avg by (app) (count_over_time({app="lfs8"} | logfmt --strict [1m]))`,
 }
 
 // logfmtFlagsFixture is the differential's data (see above). The hour's step grids start at metricEnd less the hour.
@@ -122,6 +136,8 @@ func logfmtFlagsFixture() metricFixture {
 		}
 		return "n=" + strconv.Itoa(i%4) + " e="
 	})
+	// Lines the flags read as the bare stage does, three groups of uneven counts.
+	add("lfc", func(i int, _ time.Time) string { return "n=" + strconv.Itoa([]int{0, 0, 0, 1, 1, 2}[i%6]) + " m=x" })
 	return fix
 }
 

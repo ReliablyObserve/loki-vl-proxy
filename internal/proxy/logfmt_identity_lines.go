@@ -39,9 +39,9 @@ import (
 // Loki's reader reads them: under --strict the first pair it rejects answers its pipeline error, under --keep-empty a
 // key with an empty value is a label. The screened read reads the line with VictoriaLogs' parser, which has neither, so
 // such a query is answered by the line read alone: a window the line read does not take is not the route's. One
-// exception: a --strict query (without --keep-empty) whose window holds no line Loki's strict reader rejects is the
-// query without the flag (a well-formed line's pairs are the same either way), so after the bound a list of the
-// window's distinct lines (logfmtStrictLinesWellFormed) sends it to the screened read instead of the line read.
+// exception: a window whose lines the flags all read as the bare stage does (--strict rejects none, --keep-empty finds
+// no key without a value) is the query without the flags, so after the bound a list of the window's distinct lines
+// (logfmtLinesNeutral) sends it to the screened read instead of the line read.
 
 // logfmtIdentityLineOp names the line read's decisions in the internal operation metrics.
 const logfmtIdentityLineOp = "logfmt_identity_line_read"
@@ -81,6 +81,12 @@ func (s logfmtIdentitySpan) smaller(o logfmtIdentitySpan) bool {
 func (p *Proxy) fetchLogfmtIdentityLines(ctx context.Context, plan *queryplan.Plan, stage *logqlpkg.ParserStage, spec bareParserMetricCompatSpec, grid logfmtIdentityGrid, fetchStart, fetchEnd time.Time, bucket time.Duration, bytesFunc bool, screened logfmtIdentitySpan) (series map[string]manualSeriesSamples, ok, done bool, held logfmtIdentityHeld, err error) {
 	// flagged: the screened read cannot answer the query, so every outcome but the line read declines the window.
 	flagged := stage != logfmtIdentityStage
+	if !flagged && ctx.Value(flagsNeutralKey{}) != nil {
+		// A flagged function's window serveFlagsNeutral bounded and listed, asked without its flags: the screened
+		// read answers it, as it answers such a window asked with them (logfmtLinesNeutral below).
+		p.recordLogfmtIdentityLine("flags_neutral_leaf", time.Time{})
+		return nil, false, false, held, nil
+	}
 	limit := p.resolvedMaxStatsQuerySeries(ctx)
 	if limit <= 0 {
 		p.recordLogfmtIdentityLine("unbounded", time.Time{})
@@ -149,9 +155,9 @@ func (p *Proxy) fetchLogfmtIdentityLines(ctx context.Context, plan *queryplan.Pl
 		}
 		p.recordLogfmtIdentityLine("line", started)
 	}
-	if flagged && stage.Strict && !stage.KeepEmpty && p.logfmtStrictLinesWellFormed(ctx, selector, params) {
-		// --strict rejects none of the window's lines: Loki reads each as the stage without the flag does (the pairs
-		// of a well-formed line are the same), so the screened read answers the window.
+	if flagged && ctx.Value(flagsScreenedKey{}) == nil && p.logfmtLinesNeutralWithin(ctx, selector, params, stage) {
+		// The flags read none of the window's lines otherwise (logfmtLinesNeutral): Loki reads each as the stage
+		// without them does, so the screened read answers the window.
 		return nil, false, false, held, nil
 	}
 	resp, err := p.vlPost(ctx, "/select/logsql/stats_query_range", params)
@@ -436,17 +442,27 @@ func (p *Proxy) logfmtIdentityLinesWithin(ctx context.Context, text string, from
 	return n <= int64(budget), true
 }
 
-// logfmtStrictLinesWellFormed reports whether Loki's --strict reader (templateLogfmtStrictPairs) rejects none of the
-// distinct lines of the line read's window (params' start and end), read with one row per line
-// (lower.LogfmtIdentityDistinctLines). The window was bounded before (no more distinct lines than the line read's
-// groups), and the list is a small part of the line read, which groups each line again in every bucket. false when
-// a line is malformed or the list could not be read: the line read answers the window then.
-func (p *Proxy) logfmtStrictLinesWellFormed(ctx context.Context, selector logsql.FilterExpr, params url.Values) bool {
+// logfmtLinesNeutralWithin is logfmtLinesNeutral over the line read's window (params' start and end).
+func (p *Proxy) logfmtLinesNeutralWithin(ctx context.Context, selector logsql.FilterExpr, params url.Values, stage *logqlpkg.ParserStage) bool {
+	from, err1 := time.Parse(time.RFC3339Nano, params.Get("start"))
+	to, err2 := time.Parse(time.RFC3339Nano, params.Get("end"))
+	if err1 != nil || err2 != nil {
+		return false
+	}
+	return p.logfmtLinesNeutral(ctx, selector, from, to, stage)
+}
+
+// logfmtLinesNeutral reports whether stage's flags read every distinct line of the window [from, to] as the stage
+// without them does (logfmtLineNeutral), the lines listed with one row each (lower.LogfmtIdentityDistinctLines). The
+// caller bounded the window's distinct lines before (no more than the series limit), so the list is small: a part of
+// the line read, which groups each line again in every bucket. false when a line is not neutral or the list could
+// not be read.
+func (p *Proxy) logfmtLinesNeutral(ctx context.Context, selector logsql.FilterExpr, from, to time.Time, stage *logqlpkg.ParserStage) bool {
 	started := time.Now()
 	list := url.Values{
 		"query": {logfmtIdentityLineText(selector, lower.LogfmtIdentityDistinctLines()...)},
-		"start": {params.Get("start")},
-		"end":   {params.Get("end")},
+		"start": {from.UTC().Format(time.RFC3339Nano)},
+		"end":   {to.UTC().Format(time.RFC3339Nano)},
 	}
 	resp, err := p.vlPost(ctx, "/select/logsql/query", list)
 	if err != nil {
@@ -476,12 +492,27 @@ func (p *Proxy) logfmtStrictLinesWellFormed(ctx context.Context, selector logsql
 		if err != nil {
 			return false
 		}
-		if templateLogfmtStrictPairs(string(v.GetStringBytes("_msg")), func(string, string) bool { return true }) != "" {
-			p.recordLogfmtIdentityLine("strict_malformed", started)
+		if !logfmtLineNeutral(string(v.GetStringBytes("_msg")), stage) {
+			p.recordLogfmtIdentityLine("flags_read", started)
 			return false
 		}
 	}
-	p.recordLogfmtIdentityLine("strict_well_formed", started)
+	p.recordLogfmtIdentityLine("flags_neutral", started)
+	return true
+}
+
+// logfmtLineNeutral reports whether stage's flags read line as the stage without them does: --strict rejects none of
+// its pairs (a well-formed line's pairs are the bare reader's, FuzzTemplateLogfmtStrict), and under --keep-empty no
+// key is without a value (`a=`, `a=""`, a word without `=`), which only --keep-empty writes as a label.
+func logfmtLineNeutral(line string, stage *logqlpkg.ParserStage) bool {
+	if stage.Strict && templateLogfmtStrictPairs(line, func(string, string) bool { return true }) != "" {
+		return false
+	}
+	if stage.KeepEmpty {
+		empty := false
+		lokiLogfmtPairs(line, func(_, value string) { empty = empty || value == "" })
+		return !empty
+	}
 	return true
 }
 

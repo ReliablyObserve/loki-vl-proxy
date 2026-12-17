@@ -61,6 +61,11 @@ func logfmtIdentityGateBackend(t *testing.T, n int, extra string) (*httptest.Ser
 				fmt.Fprintf(w, `{"n":"%d"}`+"\n", n)
 			case strings.Contains(query, "| uniq by (__lvp_sid, __lvp_d)"):
 				add("probe")
+			case strings.Contains(query, "| stats by (_msg) count() as c"):
+				// the distinct lines a flagged window is screened with: one with a key without a value, which
+				// --keep-empty reads otherwise, so the flagged reads keep the line read
+				add("distinct")
+				_, _ = w.Write([]byte(`{"_msg":"a=1 b=2","c":"2"}` + "\n" + `{"_msg":"b=2  a=1 e=","c":"1"}` + "\n"))
 			}
 		default:
 			http.NotFound(w, r)
