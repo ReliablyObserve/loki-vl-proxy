@@ -357,7 +357,7 @@ func (p *Proxy) streamLogQuery(ctx context.Context, w http.ResponseWriter, resp 
 		keeps.entry(structuredMetadata, parsedFields, lt)
 		translatedLabels := labels
 		if !lt.IsPassthrough() {
-			translatedLabels = lt.TranslateLabelsMap(labels)
+			translatedLabels = lt.TranslateStreamLabelsMap(labels)
 		}
 		ensureSyntheticServiceName(translatedLabels)
 		if named := p.storedBothNames(translatedLabels); named != nil {
@@ -1303,7 +1303,7 @@ func (p *Proxy) logRowStreamDescriptor(lt *LabelTranslator, rawStream []byte, s 
 
 	translatedLabels := rawLabels
 	if lt != nil && !lt.IsPassthrough() {
-		translatedLabels = lt.TranslateLabelsMap(rawLabels)
+		translatedLabels = lt.TranslateStreamLabelsMap(rawLabels)
 		ensureSyntheticServiceName(translatedLabels)
 	}
 	var staged *stagedStreamLabels
@@ -1365,7 +1365,7 @@ func (p *Proxy) logQueryStreamDescriptorMiss(lt *LabelTranslator, rawStream, lev
 	passthrough := lt == nil || lt.IsPassthrough()
 	translatedLabels := rawLabels
 	if !passthrough {
-		translatedLabels = lt.TranslateLabelsMap(rawLabels)
+		translatedLabels = lt.TranslateStreamLabelsMap(rawLabels)
 		ensureStreamDetectedLevel(translatedLabels, baseLabels)
 		ensureSyntheticServiceName(translatedLabels)
 	}

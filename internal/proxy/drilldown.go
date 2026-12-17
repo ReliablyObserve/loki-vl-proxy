@@ -256,7 +256,7 @@ func shouldExposeStructuredField(key string, streamLabels map[string]string, lt 
 	if lt == nil {
 		return false
 	}
-	return lt.ToLoki(key) != key
+	return lt.ToLokiStream(key) != key
 }
 
 func (p *Proxy) metadataFieldExposures(vlField string) []metadataFieldExposure {
@@ -1513,7 +1513,7 @@ func (p *Proxy) detectFieldSummariesStream(r io.Reader) ([]map[string]interface{
 		for key, value := range rawStreamLabels {
 			lokiLabel := key
 			if p.labelTranslator != nil {
-				if t := p.labelTranslator.ToLoki(key); t != "" {
+				if t := p.labelTranslator.ToLokiStream(key); t != "" {
 					lokiLabel = t
 				}
 				if alias, ok := p.labelTranslator.aliasAnswer(key); ok {
@@ -2603,7 +2603,7 @@ func (p *Proxy) detectedLabelNames(ctx context.Context, query, start, end string
 		if len(names) == 0 {
 			continue
 		}
-		p.labelsFor(ctx).LearnFieldAliases(names)
+		p.labelsFor(ctx).LearnStreamFieldAliases(names)
 		return names, params
 	}
 	return nil, nil
@@ -2634,7 +2634,7 @@ func (p *Proxy) detectNativeLabelsViaFieldValues(ctx context.Context, query, sta
 	var firstErr error
 	sem := make(chan struct{}, 8)
 	for _, name := range labelNames {
-		lokiLabel := p.labelTranslator.ToLoki(name)
+		lokiLabel := p.labelTranslator.ToLokiStream(name)
 		if lokiLabel == "" {
 			continue
 		}

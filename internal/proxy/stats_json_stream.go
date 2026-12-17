@@ -385,7 +385,7 @@ func (p *Proxy) translateStatsQRMetricFJ(metricVal *fj.Value, levelGrouping leve
 			for streamKey, streamValue := range stream {
 				lokiKey := streamKey
 				if !p.labelTranslator.IsPassthrough() {
-					lokiKey = p.labelTranslator.ToLoki(streamKey)
+					lokiKey = p.labelTranslator.ToLokiStream(streamKey)
 				}
 				if streamValue != "" || translated[lokiKey] == "" {
 					translated[lokiKey] = streamValue
@@ -395,7 +395,7 @@ func (p *Proxy) translateStatsQRMetricFJ(metricVal *fj.Value, levelGrouping leve
 		default:
 			lokiKey := key
 			if !p.labelTranslator.IsPassthrough() {
-				lokiKey = p.labelTranslator.ToLoki(key)
+				lokiKey = levelGrouping.fieldName(key, p.labelTranslator.ToLoki(key))
 			}
 			if lokiKey != key {
 				changed = true

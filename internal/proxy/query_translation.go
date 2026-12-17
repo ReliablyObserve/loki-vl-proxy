@@ -1991,7 +1991,7 @@ func (p *Proxy) fetchBareParserMetricSeriesViaHits(
 		for k, v := range hit.Fields {
 			// A declared field the stream lacks comes back as ""; Loki omits it.
 			if v != "" {
-				translated[lt.ToLoki(k)] = v
+				translated[lt.ToLokiStream(k)] = v
 			}
 		}
 		key := canonicalLabelsKey(translated)
@@ -2114,7 +2114,7 @@ func (p *Proxy) fetchBareParserStatsBuckets(
 		metric := make(map[string]string, len(baseLabels))
 		for k, lv := range baseLabels {
 			if lt != nil {
-				metric[lt.ToLoki(k)] = lv
+				metric[lt.ToLokiStream(k)] = lv
 			} else {
 				metric[k] = lv
 			}
@@ -2635,6 +2635,26 @@ var statsTranslateFJPool fj.ParserPool
 // query's by() clauses name. known is false when no by() clause names either.
 type levelGroupingRequest struct {
 	known, level, detectedLevel bool
+	// query is the query the grouping was read from: the label names its by() clauses spell are read again from it
+	// when a stats answer's field is renamed (fieldName).
+	query string
+}
+
+// fieldName is the Loki label a field of a stats answer is answered as (name is the translator's): the name the by() clause spells when
+// that is the field's own (a stream label `a__b`, which Loki keeps as written, is grouped by as `a__b` and answered
+// so), else the translator's name for the stored field.
+func (req levelGroupingRequest) fieldName(field, name string) string {
+	if name == field || !strings.Contains(req.query, field) {
+		return name
+	}
+	for _, match := range byClauseRE.FindAllStringSubmatch(req.query, -1) {
+		for _, label := range strings.Split(match[1], ",") {
+			if strings.TrimSpace(label) == field {
+				return field
+			}
+		}
+	}
+	return name
 }
 
 var byClauseRE = regexp.MustCompile(`\bby\s*\(([^)]*)\)`)
@@ -2666,7 +2686,7 @@ func (req levelGroupingRequest) apply(labels, translated, stream map[string]stri
 }
 
 func requestedLevelGrouping(logql string) levelGroupingRequest {
-	var req levelGroupingRequest
+	req := levelGroupingRequest{query: logql}
 	if !strings.Contains(logql, "level") {
 		return req
 	}
@@ -2778,7 +2798,7 @@ func (p *Proxy) translateStatsResponseLabelsWithContext(ctx context.Context, bod
 					for streamKey, streamValue := range stream {
 						lokiKey := streamKey
 						if !p.labelTranslator.IsPassthrough() {
-							lokiKey = p.labelTranslator.ToLoki(streamKey)
+							lokiKey = p.labelTranslator.ToLokiStream(streamKey)
 						}
 						// Coalesce: prefer non-empty when multiple source fields map
 						// to the same Loki key (e.g. "service.name" and "service_name").
@@ -2792,7 +2812,7 @@ func (p *Proxy) translateStatsResponseLabelsWithContext(ctx context.Context, bod
 					if name, ok := groupNames[key]; ok {
 						lokiKey = name
 					} else if !p.labelTranslator.IsPassthrough() {
-						lokiKey = p.labelTranslator.ToLoki(key)
+						lokiKey = levelGrouping.fieldName(key, p.labelTranslator.ToLoki(key))
 					}
 					if lokiKey != key {
 						changed = true

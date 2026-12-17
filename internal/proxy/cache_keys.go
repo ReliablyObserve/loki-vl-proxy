@@ -15,12 +15,14 @@ import (
 // /label/{name}/values and the label-name inventory. The same key addresses the
 // memory, disk (L2) and peer (L3) tiers and the stale-on-error lookup, so
 // bumping it makes entries written by older binaries unreachable everywhere.
+// "+stream-names": older binaries renamed a stream label's name as they rename a stored field's (`a__b` as `a_b`, `a_`
+// as `a`, `__x` as `_x`), where Loki keeps every stream label under the name it was pushed with.
 // "@full-range-form-v3": older binaries cached answers covering only the most recent
 // minutes (names) or hours (values) of the requested range. '@' cannot appear
 // in a Loki label name or in an encoded query string, so versioned keys never
 // collide with unversioned ones. The form version also fences entries written
 // by POST requests whose body parameters were absent from the key.
-const labelMetadataCacheKeyVersion = "@full-range-form-v3"
+const labelMetadataCacheKeyVersion = "@full-range-form-v3+stream-names"
 
 // labelParamsIgnoredCacheKeyVersion follows labelMetadataCacheKeyVersion in the
 // /labels and /label/{name}/values keys of a proxy that ignores the browse
@@ -32,11 +34,15 @@ const labelParamsIgnoredCacheKeyVersion = "@params-ignored-v1"
 // volumeCacheKeyVersion: older binaries cached volumes as line counts stamped
 // at bucket starts; volumes are now bytes stamped like Loki. The form version
 // fences entries written under URL-only POST identities.
-const volumeCacheKeyVersion = "@bytes-form-v2"
+const volumeCacheKeyVersion = "@bytes-form-v2+stream-names"
 
 // indexStatsCacheKeyVersion fences URL-only POST identities, which could omit
 // a selector or window and collide with a different request's response.
 const indexStatsCacheKeyVersion = "@form-v1"
+
+// seriesCacheKeyVersion versions the cache keys of /series answers: "@stream-names-v1" fences the stream label names
+// of older binaries (labelMetadataCacheKeyVersion).
+const seriesCacheKeyVersion = "@stream-names-v1"
 
 // logLineCacheKeyVersion versions the cache keys of log query responses and
 // query_range windows, which the disk (L2) and peer (L3) tiers keep for up to
@@ -46,14 +52,14 @@ const indexStatsCacheKeyVersion = "@form-v1"
 // projected level field from JSON/logfmt extraction-list lines and their range
 // metrics. v3 had already fenced wrapped _msg and missing-message placeholder
 // responses.
-const logLineCacheKeyVersion = "line-v6"
+const logLineCacheKeyVersion = "line-v6+stream-names"
 
 // detectedMetadataCacheKeyVersion versions the cache keys of /detected_fields,
 // /detected_field/{name}/values and /detected_labels. "@detected-level-form-v2":
 // older binaries listed detected_level with parsers and the stored level
 // values, and hid a detected_level stream label. The form version also fences
 // entries written under URL-only POST identities.
-const detectedMetadataCacheKeyVersion = "@detected-level-form-v2"
+const detectedMetadataCacheKeyVersion = "@detected-level-form-v2+stream-names"
 
 // detectedFieldsVersion fences both the scan and the reply for /detected_fields.
 // Older answers typed bare zero as a duration or missed the extracted suffix.
@@ -95,6 +101,8 @@ func readCacheKeyVersion(endpoint string) string {
 		return detectedMetadataCacheKeyVersion + detectedFieldsVersion
 	case "detected_field_values", "detected_labels":
 		return detectedMetadataCacheKeyVersion
+	case "series":
+		return seriesCacheKeyVersion
 	default:
 		return ""
 	}

@@ -355,7 +355,11 @@ func (p *Proxy) fetchVLFieldNames(ctx context.Context, path string, params url.V
 		return nil, err
 	}
 	fields := listingValues(items)
-	p.labelsFor(ctx).LearnFieldAliases(fields)
+	if strings.HasSuffix(path, "/stream_field_names") {
+		p.labelsFor(ctx).LearnStreamFieldAliases(fields)
+	} else {
+		p.labelsFor(ctx).LearnFieldAliases(fields)
+	}
 	return fields, nil
 }
 

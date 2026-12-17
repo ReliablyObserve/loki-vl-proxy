@@ -1,0 +1,69 @@
+id: semantics/stream-label-names-renamed
+title: A stream label is answered under the name it was pushed with, a run of underscores and the trailing and leading ones included, like Loki (fixed)
+proves:
+  - loki_api_v1_query_range
+  - loki_api_v1_series
+  - loki_api_v1_labels
+  - loki_api_v1_label_name_values
+consumer: explore
+why: |
+  Loki (3.7.10) renames structured metadata names at ingest (a run of
+  non-alphanumerics becomes one underscore, a trailing one is kept, a leading
+  digit gets a key_ prefix) but keeps a stream label under the name it was
+  pushed with: `a__b`, `a_`, `__x` and `_x` are stream labels as written, and
+  a stored field `a__b` is `a_b` while a stream label `a__b` stays `a__b`.
+  Under -label-style=underscores the proxy named every VictoriaLogs field by
+  the structured metadata rule whatever its category, so a stream label
+  `a__b` was answered as `a_b`, `a_` as `a` and `__x` as `_x`, in log streams,
+  series, label lists, label values, metric grouping, volume and detected
+  labels, and a query on `a_b` read the stream field `a__b` through the alias
+  a listing of every field taught.
+
+  Fixed: the label translator names a field by where it comes from. A name
+  read from a stream (a key of a row's _stream, a stream field listing, a
+  declared label field, volume, series, tail) is answered under
+  StreamLabelName (ToLokiStream): a name Loki holds as a stream label is kept
+  as written, one it cannot hold (a dot, a dash, a leading digit) is renamed
+  as before. Stored and parsed fields keep ToLoki. A grouping that spells a
+  stream label as written is answered as written. A stream field that keeps
+  its name teaches no alias from a listing of every field, in either order of
+  the two listings (the scope remembers the names, per tenant, inside the
+  alias store's budgets), so `a_b` reads the field `a_b`, as Loki reads its
+  label. The cache keys of the answers that carry label names (labels,
+  volume, lines, detected metadata, series, and the Drilldown chart's last
+  answer) name the new spelling, so an answer made under the old rule is
+  never served; the fleet runs it at replication factors 1 and 2
+  (TestFleet_StreamLabelNamesVerbatimAcrossReplicas).
+
+  The name a stream label has when Loki cannot hold the name pushed (a dot or
+  a dash, reachable only through OTLP index labels) keeps the earlier rule.
+  VictoriaLogs calls: none added; the stream field names the translator
+  needs come from listings the request path already makes.
+request:
+  method: GET
+  path: /loki/api/v1/series
+  params:
+    match[]: '{service_name="slname"}'
+    start: 'now-1h'
+    end: 'now'
+  headers:
+    X-Scope-OrgID: "0"
+compare:
+  mode: observed
+  fields: [status, series]
+  expect: |
+    Every stream label under the name it was pushed with (a__b, a_, __x, _x,
+    a_b as five labels), in the log streams, the series, the label list, the
+    values of each label and the metric grouped by them.
+gap:
+  status: fixed
+  fixed_by: "#0"
+  impact: edge
+  effort: M
+  area: 'internal/proxy labels.go (LabelTranslator.ToLokiStream, StreamLabelName, learnAliases); label_alias_scopes.go (streamKept); cache_keys.go (the label-name tokens); the stream-flavour call sites of TranslateStreamLabelsMap'
+  loki: 'a stream label is kept as written; only structured metadata names are renamed at ingest'
+  proxy: 'a name read from a stream is answered under StreamLabelName; a stored field keeps the structured metadata rule'
+  planned_test: 'TestStreamLabelNamesAreKeptAsWritten, TestStreamLabelNamesGroupedMetricsAreKeptAsWritten, TestStreamLabelNameKeepsWhatLokiKeeps, TestStreamKeptFieldsTeachNoAlias and FuzzStreamLabelName (internal/proxy); TestCompat_StreamLabelNamesLikeLoki (test/e2e-compat)'
+  visual: none
+  visual_reason: 'stream labels of this shape are not in the stack data'
+  clusters: []

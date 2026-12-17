@@ -96,7 +96,10 @@ type learnedAliasScope struct {
 	mu        sync.RWMutex
 	lokiToVL  map[string]string
 	ambiguous map[string]struct{}
-	held      int64 // names reserved by and installed in this scope, guarded by the store's mu
+	// streamKept are the stream fields whose Loki name is the field's own where a stored field of that name is
+	// renamed (a__b, a_, __x): they teach no alias from a listing of every field (LearnStreamFieldAliases).
+	streamKept map[string]struct{}
+	held       int64 // names reserved by and installed in this scope, guarded by the store's mu
 
 	view *LabelTranslator // guarded by the store's mu
 }
@@ -266,7 +269,7 @@ func (lt *LabelTranslator) aliasMemoKey() string {
 // name): an alias naming exactly one field maps to it unless it is ambiguous or already maps to another field, which
 // makes it ambiguous. The scope is created on the first name it learns. New names are reserved from the tenant's and
 // the store's budgets before they are installed, so concurrent learners never pass a bound.
-func (s *learnedAliasStore) learn(view *LabelTranslator, buckets map[string]map[string]struct{}) {
+func (s *learnedAliasStore) learn(view *LabelTranslator, buckets map[string]map[string]struct{}, kept []string) {
 	sc := view.learned
 	if sc == nil || sc.evicted.Load() {
 		// The view's scope learned nothing yet, or was dropped: learn into the live scope of its key.
@@ -283,9 +286,14 @@ func (s *learnedAliasStore) learn(view *LabelTranslator, buckets map[string]map[
 			fresh++
 		}
 	}
+	for _, field := range kept {
+		if _, known := sc.streamKept[field]; !known {
+			fresh++
+		}
+	}
 	sc.mu.RUnlock()
 	granted := s.reserve(sc, fresh) // names this call may add; what it does not use is given back
-	added := int64(0)
+	added, dropped := int64(0), int64(0)
 	skipped := granted < fresh
 	sc.mu.Lock()
 	if !sc.evicted.Load() {
@@ -322,10 +330,31 @@ func (s *learnedAliasStore) learn(view *LabelTranslator, buckets map[string]map[
 			sc.lokiToVL[alias] = candidate
 			added++
 		}
+		// A stream field that keeps its name teaches no alias, and an alias a listing of every field taught for it
+		// before this stream listing is dropped (the field is the stream label of Loki's name for it, not a stored
+		// field of that name).
+		for _, field := range kept {
+			if _, known := sc.streamKept[field]; known {
+				continue
+			}
+			if added >= granted {
+				skipped = true
+				break
+			}
+			if sc.streamKept == nil {
+				sc.streamKept = make(map[string]struct{})
+			}
+			sc.streamKept[field] = struct{}{}
+			added++
+			if alias := view.ToLoki(field); sc.lokiToVL[alias] == field {
+				delete(sc.lokiToVL, alias)
+				dropped++ // its name is given back below
+			}
+		}
 	}
 	sc.mu.Unlock()
-	if added < granted {
-		s.release(sc, granted-added)
+	if given := granted - added + dropped; given > 0 {
+		s.release(sc, given)
 	}
 	if skipped {
 		s.note("saturated")
@@ -512,6 +541,17 @@ func (s *learnedAliasStore) dropViews() {
 		sc.view = nil
 	}
 	s.mu.Unlock()
+}
+
+// isStreamKept reports a stream field the scope knows keeps its name; false for a nil scope.
+func (sc *learnedAliasScope) isStreamKept(field string) bool {
+	if sc == nil {
+		return false
+	}
+	sc.mu.RLock()
+	defer sc.mu.RUnlock()
+	_, ok := sc.streamKept[field]
+	return ok
 }
 
 func (sc *learnedAliasScope) resolve(lokiLabel string) (string, bool) {

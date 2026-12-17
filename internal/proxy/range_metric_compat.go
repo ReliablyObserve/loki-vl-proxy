@@ -2401,7 +2401,7 @@ func (p *Proxy) manualSeriesEntry(lt *LabelTranslator, seriesCache map[string]*m
 			seriesEntry = p.buildMetricSeriesEntry(lt, streamStr, levelStr, derived, groupBy, byExplicit, origGroupBy)
 			if hideLevel {
 				delete(seriesEntry.metricLabels, "level")
-				seriesEntry.translated = lt.TranslateLabelsMap(seriesEntry.metricLabels)
+				seriesEntry.translated = lt.TranslateStreamLabelsMap(seriesEntry.metricLabels)
 				seriesEntry.key = canonicalLabelsKey(seriesEntry.translated)
 			}
 			seriesCache[cacheKey] = seriesEntry
@@ -2429,7 +2429,7 @@ func (p *Proxy) manualSeriesEntry(lt *LabelTranslator, seriesCache map[string]*m
 		if hideLevel {
 			delete(metricLabels, "level")
 		}
-		translatedParsed := lt.TranslateLabelsMap(metricLabels)
+		translatedParsed := lt.TranslateRowLabelsMap(metricLabels, base.metricLabels)
 		seriesEntry = &metricSeriesCacheEntry{
 			metricLabels: metricLabels,
 			translated:   translatedParsed,
@@ -2595,7 +2595,7 @@ func (p *Proxy) buildMetricSeriesEntry(lt *LabelTranslator, streamStr, levelStr 
 		}
 	}
 
-	translated := lt.TranslateLabelsMap(metricLabels)
+	translated := lt.TranslateStreamLabelsMap(metricLabels)
 	return &metricSeriesCacheEntry{
 		metricLabels: metricLabels,
 		translated:   translated,

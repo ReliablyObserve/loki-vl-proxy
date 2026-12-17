@@ -183,7 +183,7 @@ func (p *Proxy) drilldownChartLayer(endpoint, route string, next http.HandlerFun
 		if served {
 			return
 		}
-		ref := p.drilldownLastAnswerFor(r, "query_range", orgID)
+		ref := p.drilldownLastAnswerFor(r, "query_range", orgID, logLineCacheKeyVersion)
 		if !ref.ok {
 			next.ServeHTTP(w, r)
 			return

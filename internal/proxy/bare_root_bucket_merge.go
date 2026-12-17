@@ -910,7 +910,7 @@ func (p *Proxy) rootStoredFields(ctx context.Context, base string, from, to time
 		// edge piece: 16 to 50 calls on the probe's path for a selector seen first.
 		names, err := p.seriesMetadataListing(ctx, "/select/logsql/stream_field_names", "smsfn:", params)
 		if err == nil {
-			p.labelsFor(ctx).LearnFieldAliases(names)
+			p.labelsFor(ctx).LearnStreamFieldAliases(names)
 		}
 		streamsCh <- streamsRead{names, err}
 	}()
