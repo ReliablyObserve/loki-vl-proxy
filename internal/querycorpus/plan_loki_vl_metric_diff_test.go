@@ -1585,12 +1585,8 @@ func runMetricDiff(t *testing.T, queries []metricQuery, answers map[string]*metr
 					continue
 				}
 				run := runMetricHandler(t, prof, mr, &metricFront{version: prof.version, answers: recorded})
-				// A handler that races its probes, or reads raw rows in parallel chunks, sends a varying set of
-				// requests: a run that sent one the recording lacks is run again (up to 20 times), and only a run
-				// that stays short of an answer is stale.
-				for try := 0; try < 20 && len(answerRequests(run.missing)) > 0; try++ {
-					run = runMetricHandler(t, prof, mr, &metricFront{version: prof.version, answers: recorded})
-				}
+				// One run: its probes are marked deterministic (runMetricHandler), so a run that sends a request the
+				// recording lacks is stale, never run again until it matches.
 				// The background refresh of the stream label names decides no answer (answerRequests): a run may or may
 				// not send it before it ends, so a recording cannot hold it.
 				if missing := answerRequests(run.missing); len(missing) > 0 {

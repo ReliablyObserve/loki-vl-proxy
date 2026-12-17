@@ -1,0 +1,34 @@
+id: quality/metric-recording-scheduler-independent
+title: 'A recorded metric row replays with the same VictoriaLogs requests on one thread as on many'
+pending: true
+proves:
+  - architecture-syntax-package-layering
+consumer: operator
+why: |
+  Where the handler races its probes (the parse-risk checks beside a stats attempt), the first risky verdict cancels
+  the others, so which requests reach VictoriaLogs depended on which probe answered first. The answer did not change:
+  a risky verdict discards the stats either way. The recorded differentials held the requests one schedule sent, so
+  a replay on one thread asked for 84 requests the record lacked (the presence probe and the narrowed level chain of
+  14 logfmt and detected_level rows), the live check against the oracles failed now and then, and three replays ran
+  a run again until it matched. Every differential run is now marked deterministic: every probe and the stats a
+  verdict discards run to their end before the verdict is read, so a run sends the same requests on every schedule,
+  and each run is run once.
+request:
+  scope: test
+  entry: 'go test ./internal/querycorpus -run "^(TestMetricReplayOnOneThreadSendsTheRecordedRequests|TestPlanMatchesLokiOnMetricQueries)$"'
+compare:
+  mode: exact
+  expect: |
+    Every recorded run sends only recorded requests at GOMAXPROCS=1 and at the CI default, with no second run; the
+    live recording (LVP_RUN_ORACLES=1 LVP_LOKI_DIFF_CHECK=1) equals the committed one.
+gap:
+  status: fixed
+  fixed_by: 'this branch (fix/outer-by-level-label); the PR number once it is opened'
+  impact: edge
+  effort: S
+  area: 'internal/querycorpus/plan_loki_vl_metric_diff_proxy_test.go'
+  loki: 'n/a (test harness)'
+  proxy: 'the recorded request set depended on goroutine scheduling; replays ran again until they matched'
+  planned_test: 'TestMetricReplayOnOneThreadSendsTheRecordedRequests, TestPlanMatchesLokiOnMetricQueries (internal/querycorpus)'
+  note: 'Planner/AST: test-only. The proxy marks no request itself (internal/proxy/deterministic_probes.go); production keeps racing its probes.'
+  clusters: []

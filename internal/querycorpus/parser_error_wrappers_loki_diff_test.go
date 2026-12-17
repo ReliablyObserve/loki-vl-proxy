@@ -317,8 +317,6 @@ func TestParserErrorsUnderWrappersMatchLoki(t *testing.T) {
 	lokiErrors, answered, refetched, named := 0, 0, 0, 0
 	// markedTexts are the marked VictoriaLogs texts the runs sent, for VictoriaLogs' own parser (recording only).
 	markedTexts := map[string]bool{}
-	// retryBudget bounds the time the retries below sleep in one run of the test.
-	retryBudget, retries := 30*time.Second, 0
 	for _, mq := range queries {
 		rec := answers[mq.q]
 		if rec == nil || rec.Inputs != mq.inputsHash() {
@@ -337,16 +335,8 @@ func TestParserErrorsUnderWrappersMatchLoki(t *testing.T) {
 					lokiErrors++
 				}
 				run := runMetricHandler(t, prof, mr, &metricFront{version: prof.version, answers: rec.VL[prof.version]})
-				// A run whose request set depends on process-wide state (a proxy pointer or a test server port reused by
-				// an earlier run) or that met a host out of ephemeral ports is run again on a fresh proxy; a real
-				// difference stays through the retries.
-				for retry := 0; retry < 3 && retryBudget > 0 && (len(answerRequests(run.missing)) > 0 || run.status == 500 && loki.Status != 500); retry++ {
-					wait := time.Duration(1+retry*retry*4) * time.Second // 1s, 5s, 17s: a TIME_WAIT on a busy host
-					retryBudget -= wait
-					retries++
-					time.Sleep(wait)
-					run = runMetricHandler(t, prof, mr, &metricFront{version: prof.version, answers: rec.VL[prof.version]})
-				}
+				// One run: its requests are marked deterministic (runMetricHandler), so the run sends the recorded
+				// requests or the recording is stale; it is never run again until it matches.
 				if missing := answerRequests(run.missing); len(missing) > 0 {
 					t.Fatalf("%s %s %s: VictoriaLogs request %s was not recorded: record them again with LVP_RUN_ORACLES=1", prof.name, mr.kind, mq.q, missing[0])
 				}
@@ -414,8 +404,8 @@ func TestParserErrorsUnderWrappersMatchLoki(t *testing.T) {
 	for _, k := range keys {
 		fmt.Fprintf(&b, "\n  %-36s %4d of %4d match Loki", k, table[k].match, table[k].runs)
 	}
-	t.Logf("parser errors under wrappers against Loki (%d Loki 400 answers, %d naming a series Loki fails on at its first failing step; %d runs Loki answers, without a lookup but job=oke's; %d stats answers of job=oke read again; %d runs retried):%s",
-		lokiErrors, named, answered, refetched, retries, b.String())
+	t.Logf("parser errors under wrappers against Loki (%d Loki 400 answers, %d naming a series Loki fails on at its first failing step; %d runs Loki answers, without a lookup but job=oke's; %d stats answers of job=oke read again):%s",
+		lokiErrors, named, answered, refetched, b.String())
 	if named == 0 {
 		t.Error("no error run was held to Loki's failing series")
 	}

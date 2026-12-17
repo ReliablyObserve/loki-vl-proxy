@@ -448,10 +448,6 @@ func TestParserErrorFailFastMatchesLoki(t *testing.T) {
 						mr.bufLimit = 256 << 10 // below the fixture's rows (about 600 KiB): the read ends at its limit unless the check ends it first
 					}
 					run := runMetricHandler(t, prof, mr, &metricFront{version: prof.version, answers: rec.VL[prof.version]})
-					for retry := 0; retry < 3 && (len(answerRequests(run.missing)) > 0 || run.status == 500 && loki.Status != 500); retry++ {
-						time.Sleep(time.Duration(1+retry*retry*4) * time.Second)
-						run = runMetricHandler(t, prof, mr, &metricFront{version: prof.version, answers: rec.VL[prof.version]})
-					}
 					if missing := answerRequests(run.missing); len(missing) > 0 {
 						t.Fatalf("%s %s %s: VictoriaLogs request %s was not recorded: record them again with LVP_RUN_ORACLES=1", prof.name, mr.kind, mq.q, missing[0])
 					}
