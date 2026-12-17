@@ -50,6 +50,35 @@ why: |
   The row evaluator folds a sum, avg, min, max or count right around the
   range function as it builds the answer (matrix-fold), byte-identical to the
   fold of the encoded matrix (TestTemplateUnwrapFoldMatchesTheEncodedFold).
+
+  A root max_over_time or min_over_time over an alias the list writes beside
+  plain keys (`max_over_time({app="payment-service"} | logfmt a="amount", msg | unwrap a [5m])`,
+  every name a plain one the translator neither maps nor aliases, no level
+  label, no offset, grouping, label filter, parser hint or conversion) reads
+  one stats_query_range (listedStatsReadOf): the extreme's text per stream,
+  stored-field set, listed label and bucket (the gcd of step and range, the
+  sliding grid), with the conversion gate of the single-key path and, in the
+  same scan, witnesses for every row VictoriaLogs' unpack_logfmt may read
+  otherwise than Loki's list: a stored or stream field of a listed name or
+  key, control bytes, backslash, Unicode spaces or U+FFFD, an empty key or a
+  single-quoted or backquoted value, a quote outside a well-formed
+  key="value" pair, a '=' inside a listed key's unquoted value, a pair of the
+  alias's own name, and VictoriaLogs' missing-message placeholder. A flagged
+  row, a value the gate does not pass (rejected or NaN), a stored field whose
+  name starts with a byte other than an ASCII letter or digit (the field
+  listing of the read's hours, read beside it and cached), a level only the
+  line decides, or more series than the limit sends the request to the
+  raw-row read. The series are the raw read's (the stored fields packed per
+  row, named by orderedJSONBaseLabels), and the windows merge the buckets in
+  the raw read's evaluator, so the answer is byte for byte the raw read's
+  (TestListedStatsAnswersAsTheRawRead) and keeps the `@unwrap-list-row-v1:`
+  fence. TestUnwrapExtractionListStatsMatchesLoki (internal/querycorpus, 86
+  queries over clean lines and a table of 79 hostile lines and 4 stored
+  fields, Loki's engine and VictoriaLogs v1.56.0 and v1.49.0) answers as Loki
+  on every request, 104 of them from the stats read and 240 from the raw
+  rows; TestListedStatsWitnessesAreLoadBearing drops each witness in turn,
+  TestVLLogfmtModelMatchesVictoriaLogs and FuzzListedStatsWitnesses hold an
+  unflagged line to the same read in both parsers.
 request:
   method: GET
   path: /loki/api/v1/query
@@ -76,10 +105,10 @@ gap:
   visual_reason: 'explore-listed-logfmt-alias-grouped draws the grouped alias; main draws no series where Loki and the PR draw one. The error rows are proven by the recorded engine differential.'
   impact: explore-visible
   effort: M
-  area: 'internal/proxy/template_pipeline.go listedLogfmtUnwrapPlan, internal/proxy/listed_logfmt_unwrap_wide.go'
+  area: 'internal/proxy/template_pipeline.go listedLogfmtUnwrapPlan, internal/proxy/listed_logfmt_unwrap_wide.go, internal/proxy/listed_logfmt_unwrap_stats.go'
   loki: '400 SampleExtractionErr for a rejected value, no sample for a label the list does not write'
   proxy: 'Same status, error bytes and series, lowering on and off'
-  planned_test: 'TestUnwrapExtractionListWideMatchesLoki (internal/querycorpus), TestListedLogfmtUnwrapPlanWide, TestListedLogfmtFields, TestListedLogfmtLabelReplace, FuzzListedLogfmtUnwrapPlan, TestListedLogfmtStepsMatchTheWholeWindow, TestResponseKeyFencesFireOnTheSpellingsTheParserReads, TestTemplateUnwrapFoldMatchesTheEncodedFold (internal/proxy)'
+  planned_test: 'TestUnwrapExtractionListWideMatchesLoki (internal/querycorpus), TestListedLogfmtUnwrapPlanWide, TestListedLogfmtFields, TestListedLogfmtLabelReplace, FuzzListedLogfmtUnwrapPlan, TestListedLogfmtStepsMatchTheWholeWindow, TestResponseKeyFencesFireOnTheSpellingsTheParserReads, TestTemplateUnwrapFoldMatchesTheEncodedFold, TestListedStatsReadScope, TestListedStatsWitnessesAreLoadBearing, TestVLLogfmtModelMatchesVictoriaLogs, FuzzListedStatsWitnesses, TestListedStatsOneReadAndFallback, TestListedStatsAnswersAsTheRawRead (internal/proxy), TestUnwrapExtractionListStatsMatchesLoki (internal/querycorpus)'
   clusters: []
 perf:
   max_ratio: 2.0

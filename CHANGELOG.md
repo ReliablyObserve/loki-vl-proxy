@@ -35,6 +35,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   whose source key the query does not name, such as
   `max_over_time({app="payment-service"} | logfmt a="amount", msg | unwrap a [5m]) by (msg)`, now reads only the logs
   whose line holds the alias's own key or that store the label: the others give no sample.
+- `max_over_time({app="payment-service"} | logfmt a="amount", msg | unwrap a [5m])` and the same with
+  `min_over_time` (a root maximum or minimum over an alias a logfmt list writes beside plain keys) now read one
+  VictoriaLogs stats query instead of every matching row. Lines VictoriaLogs could read differently from Loki (quotes,
+  escapes, control bytes, Unicode spaces, an empty key, a `=` inside a listed value, a pair of the alias's own name, a
+  stored field of a listed name) and values the conversion rejects are found in the same query and still answered
+  from the rows, so every answer stays Loki's.
 
 ## [2.479.0] - 2026-12-16
 

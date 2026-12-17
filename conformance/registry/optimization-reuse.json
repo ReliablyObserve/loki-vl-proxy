@@ -76,7 +76,30 @@
       {
         "family": "listed logfmt min and max",
         "status": "excluded",
-        "reason": "A sample the list reads can still be vetoed by the conversion check of another line in the window (a 400 for the whole request), so a VictoriaLogs extremum cannot stand for it; the evaluator's settled steps already serve moved windows.",
+        "reason": "The settled-steps admission of rootStepsExtrema stays with the evaluator's settled steps: a sample the list reads can be vetoed by the conversion check of another line of the window. A root listed min or max is read from VictoriaLogs' extremum by the listed-stats-read mechanism instead, whose gate and witnesses classify every row in the same read and send any flagged one to the raw rows.",
+        "case": "semantics/unwrap-extraction-list-grouped-and-wide"
+      }
+    ]
+  },
+  {
+    "mechanism": "listed-stats-read",
+    "package": "internal/proxy",
+    "helper": "listedStatsWitnesses",
+    "uses": [
+      {
+        "family": "root listed logfmt min and max",
+        "callers": [
+          "listed_logfmt_unwrap_stats.go#listedStatsQuery"
+        ],
+        "case": "semantics/unwrap-extraction-list-grouped-and-wide",
+        "test": "TestListedStatsWitnessesAreLoadBearing"
+      }
+    ],
+    "reviews": [
+      {
+        "family": "listed logfmt sum, avg and the other range functions, groupings, offsets and parser hints",
+        "status": "candidate",
+        "reason": "The same witnesses hold for any list read; a sum or avg merges from bucket partials and a grouping or hint changes which pairs Loki reads, each to be proven against Loki's engine before it is served from stats.",
         "case": "semantics/unwrap-extraction-list-grouped-and-wide"
       }
     ]
