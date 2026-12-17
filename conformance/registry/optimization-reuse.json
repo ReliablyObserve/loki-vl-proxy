@@ -115,7 +115,7 @@
       {
         "family": "logfmt identity listings, line read bound and series probe",
         "callers": [
-          "logfmt_identity_route.go#logfmtIdentityUncovered"
+          "logfmt_identity_route.go#logfmtIdentityUncoveredGroups"
         ],
         "case": "quality/query-range-extent-cache",
         "test": "TestLogfmtIdentityExtentHitReadsNothing"
@@ -402,7 +402,7 @@
       {
         "family": "logfmt identity line read bound",
         "status": "excluded",
-        "reason": "The line read's bound counts distinct (stream, level, detected_level, line) groups with count_uniq ... limit (series limit + 1), read through the same rateCounterStatsRow as this helper; this helper's count has no limit and adds a row count, so a window with a line per row would pay every distinct line. Measured: 3-8 ms on 1001+ distinct lines, 14-43 ms on 240-384 groups (6h and 24h).",
+        "reason": "The line read's bound counts the distinct (stream, level, detected_level, line) groups of the span the extent cache does not hold with count_uniq ... limit (series limit - held groups + 1), adding the groups the cache holds in the window, read through the same rateCounterStatsRow as this helper; this helper's count has no limit and adds a row count, so a window with a line per row would pay every distinct line. Measured: 3-8 ms on 1001+ distinct lines, 14-43 ms on 240-384 groups (6h and 24h).",
         "case": "semantics/ungrouped-logfmt-count-drops-parsed-labels"
       },
       {
