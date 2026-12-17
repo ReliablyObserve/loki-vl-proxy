@@ -56,6 +56,25 @@ why: |
   difference (tests: bench/ab/tests/test_error_series.py, a later series, a
   series no line has, a line with more labels, another type or template, a
   series without the error, a window with no error).
+
+  The metric differential (internal/querycorpus) holds the same rule per
+  request with the Loki engine oracle and no text normalization. Its recording
+  keeps, for every request whose Loki answer is a pipeline error: the first
+  failing step on the request's own grid (the request ending one step earlier
+  answers 200, the request ending at the step answers the error), the series
+  Loki names when the request ending at that step is asked again and again,
+  and one complete answer (status, Content-Type and every byte of the body as
+  Loki's HTTP error writer puts them on the wire) per series Loki names for
+  the request itself, both sets from the same number of identical requests
+  (128, doubled up to 1024 until the two sets agree). A proxy answer is
+  accepted only when the series it names is one of the first failing step's
+  and its complete answer is byte-equal to Loki's answer naming that same
+  series; paired equality with the recorded answer, first-step membership and
+  same-series equality are counted apart in the loki_metric_differential
+  section of query-plan.json. Every answer the recording holds counts the
+  same, so a run's classes, and the known lists, do not depend on which answer
+  the recording happens to hold (checked on every replay, and against other
+  recordings with LVP_METRIC_DIFF_LOKI_FROM).
 request:
   method: GET
   path: /loki/api/v1/query_range
@@ -79,7 +98,7 @@ gap:
   area: 'bench/ab/error_series.py (the perf smoke''s acceptance); the proxy''s choice in internal/proxy (earliest failing line)'
   loki: 'one series of the first erroring step, chosen at random (engine oracle: 6 and 12 series over 40 identical requests)'
   proxy: 'a failing line''s series of the first erroring step (for `| json` over lines that are not objects: the lookup''s row when it lies in the first step''s window, otherwise a row of that window or else the earliest row)'
-  planned_test: 'TestLokiPipelineErrorSeriesIsChosenAtRandom (internal/querycorpus); bench/ab/tests/test_error_series.py; TestOrderedJSONUnparsedLine_ErrorNamesTheFirstFailingStep, FuzzUnparsedLineErrorNamesFirstStepSeries (internal/proxy)'
+  planned_test: 'TestLokiPipelineErrorSeriesIsChosenAtRandom, TestPlanMatchesLokiOnMetricQueries, TestCompareMetricLokiAcceptsOnlyLokisAnswerForTheSameSeries, TestLokiChoiceDifferenceAcceptsOnlyProvenRandomChoices, TestKeepLokiChoicesKeepsTheCommittedAnswerOfAProvenChoice, TestMetricAnswersHoldTheDiffVersions (internal/querycorpus); bench/ab/tests/test_error_series.py; TestOrderedJSONUnparsedLine_ErrorNamesTheFirstFailingStep, FuzzUnparsedLineErrorNamesFirstStepSeries (internal/proxy)'
   clusters:
     - '0c1cfe6d'
     - 'a858bec7'

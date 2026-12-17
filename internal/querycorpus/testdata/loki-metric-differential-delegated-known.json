@@ -106,13 +106,6 @@
     "delegation": "VectorAgg route pipeline",
     "q": "avg without (pod) (count_over_time({app=\"uw\"} | logfmt [1m]))"
   },
-  "q-0ac0c53066e8": {
-    "classes": {
-      "writes another value in the last digits": "a value equals Loki's only within a relative 1e-9 (the digits differ)"
-    },
-    "delegation": "VectorAgg route evaluated level",
-    "q": "stddev(bytes_rate({env=\"production\"} | logfmt [150s])) by (route)"
-  },
   "q-0b7aa6e44a69": {
     "classes": {
       "adds a series Loki does not have": "a series Loki does not return is added",
@@ -223,13 +216,6 @@
     "delegation": "Rank operand VectorAgg route evaluated level",
     "q": "sort_desc(stddev by (app) (count_over_time({env=\"production\"}[5m])))"
   },
-  "q-1953bc52427d": {
-    "classes": {
-      "writes another error text": "the pipeline-error text names another series than Loki's"
-    },
-    "delegation": "RangeAgg route pipeline",
-    "q": "count_over_time({app=\"x\"} | unpack | drop a [5m])"
-  },
   "q-1958caf7f0d2": {
     "classes": {
       "writes another error text": "the pipeline-error text names another series than Loki's"
@@ -258,13 +244,6 @@
     },
     "delegation": "LabelReplace operand VectorAgg route pipeline",
     "q": "label_replace(sum by (app) (count_over_time({env=\"production\"} | json  [5m])), \"app_short\", \"$1\", \"app\", \"(.*)-.*\")"
-  },
-  "q-19c7fd596b20": {
-    "classes": {
-      "writes another error text": "the pipeline-error text names another series than Loki's"
-    },
-    "delegation": "Rank operand RangeAgg route pipeline",
-    "q": "sort(bytes_rate({service_name=\"api-gateway\"} | json [5m]))"
   },
   "q-1b0bc90d7d67": {
     "classes": {
@@ -342,13 +321,6 @@
     },
     "delegation": "VectorAgg parser extracted label",
     "q": "sum by (level_extracted) (rate({service_name=\"api-gateway\"} | json | level_extracted!=\"\"[1m]))"
-  },
-  "q-24e70131b3b0": {
-    "classes": {
-      "writes another value in the last digits": "a value equals Loki's only within a relative 1e-9 (the digits differ)"
-    },
-    "delegation": "VectorAgg route evaluated level",
-    "q": "stdvar(bytes_rate({env=\"production\"} | logfmt [150s])) by (route)"
   },
   "q-24f77d8f48ef": {
     "classes": {
@@ -449,20 +421,6 @@
     "delegation": "RangeAgg LogSelect unpack label read",
     "q": "max_over_time({app=\"x\"} | unpack | unwrap duration_seconds(v) | __error__=~\".*\" [30s])"
   },
-  "q-3881b7d53b21": {
-    "classes": {
-      "writes another error text": "the pipeline-error text names another series than Loki's"
-    },
-    "delegation": "VectorAgg route pipeline",
-    "q": "count by( ) (bytes_rate({env=\"production\"} | json [5m]))"
-  },
-  "q-38a23ed609f8": {
-    "classes": {
-      "writes another error text": "the pipeline-error text names another series than Loki's"
-    },
-    "delegation": "RangeAgg route unwrap pipeline",
-    "q": "sum_over_time({a=\"b\"} | json | unwrap a [5m])"
-  },
   "q-38a42073ff3e": {
     "classes": {
       "writes another value": "a value differs from Loki's"
@@ -560,13 +518,6 @@
     },
     "delegation": "VectorAgg route unwrap pipeline",
     "q": "sum(stddev_over_time({app=\"api-gateway\"} | json | keep app, duration_ms | unwrap duration_ms [5m]))"
-  },
-  "q-4022a5537507": {
-    "classes": {
-      "writes another error text": "the pipeline-error text names another series than Loki's"
-    },
-    "delegation": "Rank operand RangeAgg route pipeline",
-    "q": "topk(3, bytes_over_time({service_name=\"api-gateway\"} | json [5m]))"
   },
   "q-40c7ce8d93a5": {
     "classes": {
@@ -761,15 +712,6 @@
     "delegation": "RangeAgg route offset bounds",
     "q": "count_over_time({app=\"x\"}[1m] offset -2562047h)"
   },
-  "q-5b58d60043b5": {
-    "classes": {
-      "adds a point Loki does not have": "a point Loki does not return is added",
-      "misses a point Loki has": "a point Loki returns is missing",
-      "misses a series Loki has": "a series Loki returns is missing"
-    },
-    "delegation": "Rank route rewrite",
-    "q": "topK(1, rate({app=\"api-gateway\"}[5m]))"
-  },
   "q-5b5ac08f4f26": {
     "classes": {
       "adds a point Loki does not have": "a point Loki does not return is added",
@@ -819,13 +761,6 @@
     "delegation": "RangeAgg route pipeline",
     "q": "count_over_time({app=~\"bare-.*\"} | logfmt [1m])"
   },
-  "q-5dfe21b34071": {
-    "classes": {
-      "writes another error text": "the pipeline-error text names another series than Loki's"
-    },
-    "delegation": "RangeAgg route pipeline",
-    "q": "rate({namespace=\"prod\"}|json[5m])"
-  },
   "q-5e7bb48a4266": {
     "classes": {
       "answers status 200 where Loki answers 400": "Loki fails the query on a pipeline error series; the proxy answers 200"
@@ -863,20 +798,6 @@
     },
     "delegation": "VectorAgg route pipeline",
     "q": "sum(rate({env=\"production\"} | json | level_extracted=\"error\" [1m]))"
-  },
-  "q-631b730e3786": {
-    "classes": {
-      "writes another error text": "the pipeline-error text names another series than Loki's"
-    },
-    "delegation": "RangeAgg route pipeline",
-    "q": "count_over_time({app=\"billing\"} | json [5m])"
-  },
-  "q-65d8af8f84d7": {
-    "classes": {
-      "writes another error text": "the pipeline-error text names another series than Loki's"
-    },
-    "delegation": "VectorAgg route pipeline",
-    "q": "sum by (tenant_id, missing) (count_over_time({app=\"matrix-mixed-error\"} | logfmt | drop __error__ | json [5m]))"
   },
   "q-65fe46f6c478": {
     "classes": {
@@ -1032,8 +953,7 @@
   },
   "q-75853a74aa79": {
     "classes": {
-      "writes another value": "a value differs from Loki's",
-      "writes another value in the last digits": "a value equals Loki's only within a relative 1e-9 (the digits differ)"
+      "writes another value": "a value differs from Loki's"
     },
     "delegation": "VectorAgg route evaluated level",
     "q": "stddev by (route) (bytes_rate({env=\"production\"} | logfmt [5m]))"
@@ -1099,8 +1019,7 @@
   },
   "q-826b063b0d64": {
     "classes": {
-      "writes another value": "a value differs from Loki's",
-      "writes another value in the last digits": "a value equals Loki's only within a relative 1e-9 (the digits differ)"
+      "writes another value": "a value differs from Loki's"
     },
     "delegation": "VectorAgg route evaluated level",
     "q": "stdvar(bytes_rate({env=\"production\"} | logfmt [5m])) by (route)"
@@ -1180,20 +1099,6 @@
     "delegation": "VectorAgg route evaluated level",
     "q": "stdvar(count_over_time({env=\"production\"} | logfmt [5m])) by (route)"
   },
-  "q-8eef3e6f5176": {
-    "classes": {
-      "writes another error text": "the pipeline-error text names another series than Loki's"
-    },
-    "delegation": "VectorAgg route pipeline",
-    "q": "sum(count_over_time({app=\"x\"} | json | logfmt | a!=\"\" [5m]))"
-  },
-  "q-8f5c6227c1aa": {
-    "classes": {
-      "writes another error text": "the pipeline-error text names another series than Loki's"
-    },
-    "delegation": "BinOp operand RangeAgg route pipeline",
-    "q": "rate({service_name=\"api-gateway\"}[5m]) + count_over_time({service_name=\"api-gateway\"} | json [1h])"
-  },
   "q-90baabd1d222": {
     "classes": {
       "misses a point Loki has": "a point Loki returns is missing",
@@ -1201,13 +1106,6 @@
     },
     "delegation": "VectorAgg route unwrap pipeline",
     "q": "count by (level) (last_over_time({service_name=\"api-gateway\"} | json | unwrap duration_ms | __error__=\"\" [5m]))"
-  },
-  "q-9211f3aa010b": {
-    "classes": {
-      "writes another value in the last digits": "a value equals Loki's only within a relative 1e-9 (the digits differ)"
-    },
-    "delegation": "VectorAgg route evaluated level",
-    "q": "stddev by (app, route) (bytes_rate({env=\"production\"} | logfmt [150s]))"
   },
   "q-921ac71182a8": {
     "classes": {
@@ -1289,13 +1187,6 @@
     "delegation": "VectorAgg route pipeline",
     "q": "avg by (zone) (sum by (pod, svc) (max by (pod, zone, svc) (count_over_time({app=\"uw\"} | logfmt [5m]))))"
   },
-  "q-9bdd8626b69a": {
-    "classes": {
-      "writes another error text": "the pipeline-error text names another series than Loki's"
-    },
-    "delegation": "RangeAgg route pipeline",
-    "q": "count_over_time({app=\"x\"} | unpack [5m])"
-  },
   "q-9d36824c6a15": {
     "classes": {
       "writes another value": "a value differs from Loki's"
@@ -1332,21 +1223,6 @@
     "delegation": "VectorAgg route evaluated level",
     "q": "stddev by (level) (count_over_time({service_name=\"payment-service\"} | logfmt [5m]))"
   },
-  "q-a0c406c11919": {
-    "classes": {
-      "writes another error text": "the pipeline-error text names another series than Loki's"
-    },
-    "delegation": "VectorAgg without empty",
-    "q": "sum without () (count_over_time({app=\"x\"} | unpack [5m]))"
-  },
-  "q-a2b148520e29": {
-    "classes": {
-      "adds a point Loki does not have": "a point Loki does not return is added",
-      "misses a point Loki has": "a point Loki returns is missing"
-    },
-    "delegation": "Rank operand VectorAgg route pipeline",
-    "q": "topk(2, sum by (level) (count_over_time({app=\"x\"} | json | logfmt | drop __error__, __error_details__ [5m])))"
-  },
   "q-a304be857aeb": {
     "classes": {
       "adds a series Loki does not have": "a series Loki does not return is added",
@@ -1371,13 +1247,6 @@
     },
     "delegation": "Rank operand RangeAgg route pipeline",
     "q": "sort(count_over_time({service_name=\"api-gateway\"} | regexp \"(?P<a>x)\" | json a, b | detected_level=\"error\" [5m]))"
-  },
-  "q-a5b90edf9363": {
-    "classes": {
-      "writes another value in the last digits": "a value equals Loki's only within a relative 1e-9 (the digits differ)"
-    },
-    "delegation": "VectorAgg route evaluated level",
-    "q": "stdvar(rate({app=\"nginx\"}[5m])) by (host)"
   },
   "q-a6264ea32840": {
     "classes": {
@@ -1416,18 +1285,10 @@
   },
   "q-aad6e50dac71": {
     "classes": {
-      "writes another value": "a value differs from Loki's",
-      "writes another value in the last digits": "a value equals Loki's only within a relative 1e-9 (the digits differ)"
+      "writes another value": "a value differs from Loki's"
     },
     "delegation": "VectorAgg route evaluated level",
     "q": "stddev by (app, route) (bytes_rate({env=\"production\"} | logfmt [5m]))"
-  },
-  "q-abe00d8105cc": {
-    "classes": {
-      "writes another error text": "the pipeline-error text names another series than Loki's"
-    },
-    "delegation": "VectorAgg route pipeline",
-    "q": "sum by (missing) (count_over_time({app=\"matrix-mixed-body-level\"} | logfmt | json [5m]))"
   },
   "q-adbce24ec37a": {
     "classes": {
@@ -1472,40 +1333,12 @@
     "delegation": "VectorAgg route pipeline",
     "q": "sum by (level) (bytes_over_time({env=\"production\"} | json | level_extracted=~\"err.*|warn\" [5m]))"
   },
-  "q-b5daae3244f5": {
-    "classes": {
-      "writes another value in the last digits": "a value equals Loki's only within a relative 1e-9 (the digits differ)"
-    },
-    "delegation": "VectorAgg route evaluated level",
-    "q": "stdvar by (app) (rate({app=\"api\"}[5m]))"
-  },
   "q-b6a81f9dec50": {
     "classes": {
       "writes another value": "a value differs from Loki's"
     },
     "delegation": "Rank operand VectorAgg route evaluated level",
     "q": "topk(2, stddev by (app) (count_over_time({env=\"production\"}[5m])))"
-  },
-  "q-b75337432ad8": {
-    "classes": {
-      "writes another value in the last digits": "a value equals Loki's only within a relative 1e-9 (the digits differ)"
-    },
-    "delegation": "VectorAgg route evaluated level",
-    "q": "stdvar by (app, route) (bytes_rate({env=\"production\"} | logfmt [150s]))"
-  },
-  "q-b7cec8ca7555": {
-    "classes": {
-      "writes another value in the last digits": "a value equals Loki's only within a relative 1e-9 (the digits differ)"
-    },
-    "delegation": "VectorAgg route evaluated level",
-    "q": "stdvar(rate({app=\"api\"}[5m]))"
-  },
-  "q-b8013de4778b": {
-    "classes": {
-      "writes another error text": "the pipeline-error text names another series than Loki's"
-    },
-    "delegation": "LabelReplace operand RangeAgg route pipeline",
-    "q": "label_replace(count_over_time({service_name=\"api-gateway\"} | json [1h]), \"d\", \"$1\", \"a\", \"(.*)\")"
   },
   "q-b93e080d508b": {
     "classes": {
@@ -1528,26 +1361,12 @@
     "delegation": "RangeAgg route pipeline",
     "q": "bytes_over_time({app=\"api-gateway\",env=\"production\"} | json | status >= 500 [5m])"
   },
-  "q-b9c27a794c57": {
-    "classes": {
-      "adds a point Loki does not have": "a point Loki does not return is added",
-      "misses a point Loki has": "a point Loki returns is missing"
-    },
-    "q": "bottomk by( ) (1, rate({env=\"production\"}[5m]))"
-  },
   "q-b9cbf9cb22aa": {
     "classes": {
       "writes another value": "a value differs from Loki's"
     },
     "delegation": "VectorAgg route pipeline",
     "q": "max by (zone) (min by (pod, zone) (max by (pod, zone, svc) (rate({app=\"uw\"} | logfmt [5m]))))"
-  },
-  "q-bab01e1fcc65": {
-    "classes": {
-      "writes another value in the last digits": "a value equals Loki's only within a relative 1e-9 (the digits differ)"
-    },
-    "delegation": "VectorAgg route evaluated level",
-    "q": "stdvar by (route) (bytes_rate({env=\"production\"} | logfmt [150s]))"
   },
   "q-bb3ca443fd15": {
     "classes": {
@@ -1627,26 +1446,12 @@
     "delegation": "VectorAgg route pipeline",
     "q": "sum(count_over_time({env=\"production\"} | json | pipeline=`logs/loki` [1m]))"
   },
-  "q-cb8f41a8007d": {
-    "classes": {
-      "writes another error text": "the pipeline-error text names another series than Loki's"
-    },
-    "delegation": "RangeAgg route pipeline",
-    "q": "rate({app=\"payment-service\",env=\"production\"} | json [5m])"
-  },
   "q-ce49b8ddc6b2": {
     "classes": {
       "writes another value": "a value differs from Loki's"
     },
     "delegation": "VectorAgg route pipeline",
     "q": "max by () (avg without (pod) (rate({app=\"uw\"} | logfmt [5m])))"
-  },
-  "q-ce8d77ee69f5": {
-    "classes": {
-      "writes another error text": "the pipeline-error text names another series than Loki's"
-    },
-    "delegation": "VectorAgg route evaluated level",
-    "q": "stddev(count_over_time({env=\"production\"} | json [5m]))"
   },
   "q-cf3c86a596c4": {
     "classes": {
@@ -1655,13 +1460,6 @@
     },
     "delegation": "VectorAgg route pipeline",
     "q": "sum by (level) (count_over_time({env=\"production\"} | json pipeline, level | drop __error__, __error_details__ [1m]))"
-  },
-  "q-d03c698e84a6": {
-    "classes": {
-      "adds a point Loki does not have": "a point Loki does not return is added",
-      "misses a point Loki has": "a point Loki returns is missing"
-    },
-    "q": "topk(1, rate({env=\"production\"}[5m])) by( )"
   },
   "q-d04ca56f21d3": {
     "classes": {
@@ -1934,13 +1732,6 @@
     "delegation": "RangeAgg LogSelect unpack label read",
     "q": "max_over_time({app=\"x\"} | unpack | k!=\"zz\" | unwrap duration_seconds(v) | __error_details__=\"\" [1m])"
   },
-  "q-f3f2f5d45245": {
-    "classes": {
-      "writes another error text": "the pipeline-error text names another series than Loki's"
-    },
-    "delegation": "Rank operand LabelReplace operand BinOp operand VectorAgg route pipeline",
-    "q": "sort(label_replace(sum by (tenant_id, missing) (count_over_time({app=\"matrix-mixed-error\"} | logfmt | drop __error__ | json [5m])) + 1, \"copy\", \"$1\", \"tenant_id\", \"(.+)\"))"
-  },
   "q-f733fa7b7e2e": {
     "classes": {
       "series: misses a label": "a label Loki returns is missing from the series"
@@ -1970,13 +1761,6 @@
     "delegation": "VectorAgg route pipeline",
     "q": "sum by (level) (rate({env=\"production\"} | json [5m]))"
   },
-  "q-facc1b2fde05": {
-    "classes": {
-      "writes another error text": "the pipeline-error text names another series than Loki's"
-    },
-    "delegation": "RangeAgg route pipeline",
-    "q": "rate({app=\"x\"} | unpack [5m])"
-  },
   "q-fb08561e5635": {
     "classes": {
       "answers status 200 where Loki answers 400": "Loki fails the query on a pipeline error series; the proxy answers 200",
@@ -2001,8 +1785,7 @@
   },
   "q-fdac20a3c2b9": {
     "classes": {
-      "writes another value": "a value differs from Loki's",
-      "writes another value in the last digits": "a value equals Loki's only within a relative 1e-9 (the digits differ)"
+      "writes another value": "a value differs from Loki's"
     },
     "delegation": "VectorAgg route evaluated level",
     "q": "stdvar by (route) (bytes_rate({env=\"production\"} | logfmt [5m]))"
