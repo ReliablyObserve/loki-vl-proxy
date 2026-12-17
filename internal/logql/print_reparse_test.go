@@ -255,6 +255,8 @@ func FuzzPrintReparse(f *testing.F) {
 		`{A="0"}|A<- 0X0`, `{A="0"} | A >= - 0o7 or B != - 0x1p3`, `{A="0"} | A<- 0e1 | B == - 0_1`,
 		// a keep or drop list of only a blank Loki reads as a name prints it back: `| keep ` alone is no query
 		"{a=\"b\"} | keep\f", "rate({a=\"b\"} | keep\u00a0,\v[1m])", "{a=\"b\"} | drop\u2028| json", "sum by () (count_over_time({} | keep\u0085 [5m]))",
+		// operator characters apart in a stage kept as text stay apart: `! >` printed as `!>` read another token
+		`{app="x"} | a .b! > "v"`, `rAte({}|keep A|A .A! >[0])`, `{app="x"} | a .b < = 1`,
 		`{app="nginx"}`,
 		`{app="nginx"} |= "error" != "debug"`,
 		`{app="\x41", env=` + "`b`" + `} |~ "\101b" !~ "a\tb"`, // a value spelled other than Go quotes it

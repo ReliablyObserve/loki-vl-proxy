@@ -2201,8 +2201,10 @@ func zeroLineToken(name string) bool {
 //	(c) in the text of a stage kept as text, alphanumeric, `.` or non-ASCII + a
 //	    token that starts with `.`: `a`+`.5` → `a.5` and `a`+`.`+`b` → `a.b`
 //	    read as one name
+//	(d) an operator character that reads as one longer token with the character
+//	    before it: `!`+`>` → `!>` (the pattern filter operator), `<`+`=` → `<=`
 //
-// Rules (a) and (c) do not apply to tokens that touch in the source: the scanner
+// Rules (a), (c) and (d) do not apply to tokens that touch in the source: the scanner
 // cuts one literal into several (`1h5m` is `1h` `5m`, `1e3` is `1e` `3`), and a
 // space there would change it (`1h 5m`).
 func (p *parser) appendStageToken(b *strings.Builder) {
@@ -2222,8 +2224,26 @@ func (p *parser) appendStageToken(b *strings.Builder) {
 		if prev := b.String()[b.Len()-1]; isAlphanumeric(prev) || prev == '.' || prev >= 0x80 {
 			b.WriteByte(' ')
 		}
+	} else if raw != "" && !touches && b.Len() > 0 && operatorsMerge(b.String()[b.Len()-1], raw[0]) {
+		b.WriteByte(' ')
 	}
 	b.WriteString(raw)
+}
+
+// operatorsMerge reports two operator characters that read as one longer token when written together: the `!` that
+// starts no token of its own (a character of a stage kept as text, `| a.b! > 1`) and `>` are `!>`, and `!` `=` is
+// `!=`; so are `<=`, `>=`, `==`, `=~` and `!~`. Written together they change the tokens of the stage kept as text:
+// `A .A! >[1m]` printed as `A .A!>[1m]` reads a pattern filter operator (`!>`) where the source had a comparison.
+func operatorsMerge(prev, next byte) bool {
+	switch prev {
+	case '!':
+		return next == '=' || next == '~' || next == '>'
+	case '<', '>':
+		return next == '='
+	case '=':
+		return next == '=' || next == '~'
+	}
+	return false
 }
 
 // signedZero reports a minus followed by the number 0, or by a number that starts with a 0 and a letter or `_`
