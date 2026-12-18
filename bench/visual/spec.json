@@ -1346,6 +1346,24 @@
     "semantics/ungrouped-logfmt-count-drops-parsed-labels",
     "loki_api_v1_query_range"
    ]
+   },
+   {
+   "id": "explore-precision-sum",
+   "kind": "explore",
+   "case_id": "metric_sample_precision_sum_over_time",
+   "ranges": ["1h", "6h", "24h"],
+   "ci_ranges": ["1h"],
+   "covers": ["semantics/metric-sample-precision", "loki_api_v1_query_range"],
+   "fixes": ["semantics/metric-sample-precision"]
+  },
+  {
+   "id": "explore-precision-max",
+   "kind": "explore",
+   "case_id": "metric_sample_precision_max_over_time",
+   "ranges": ["1h", "6h", "24h"],
+   "ci_ranges": ["1h"],
+   "covers": ["semantics/metric-sample-precision", "loki_api_v1_query_range"],
+   "fixes": ["semantics/metric-sample-precision"]
   },
   {
    "id": "explore-bare-json-metric-labels",
