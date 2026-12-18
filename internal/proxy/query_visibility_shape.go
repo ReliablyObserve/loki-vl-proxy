@@ -25,13 +25,12 @@ func visibilityShapeOf(query string) queryVisibilityShape {
 	if !ok {
 		// The caller records the original LogQL. If the handler rewrote it,
 		// consult only the cached spelling, never the canonicalizer itself.
-		var cached any
-		if len(query) <= validationCacheMaxQueryBytes {
-			cached, _ = requestTextCache.Load(query)
-		} else if longQuery(query) {
-			cached, _ = longQueryMemo.load(longRequestTextKey(query))
+		normalized, found := cachedShortRequestText(query)
+		if !found && longQuery(query) {
+			cached, _ := longQueryMemo.load(longRequestTextKey(query))
+			normalized, found = cached.(string)
 		}
-		if normalized, found := cached.(string); found && normalized != query {
+		if found && normalized != query {
 			e, ok = planMemoLoad(normalized)
 		}
 	}

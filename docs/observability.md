@@ -655,7 +655,8 @@ root and range function, distinct functions in traversal order, explicit step,
 selector range, window and start age bands, serving class and read path.
 Check sample counts alongside nearest-rank p50 and p95 in microseconds.
 These summaries expire with the ring. For longer comparisons retain sampled
-JSON request lines with `query_visibility` in a restricted log store.
+JSON request lines with `loki_vl_proxy.read_path`, `loki_vl_proxy.query_functions`
+and the other flat analytics fields in a restricted log store.
 
 Each recent request's `visibility` includes the original requested bounds
 as ages, window, explicit step and grid size when known, AST depth and node

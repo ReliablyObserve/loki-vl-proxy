@@ -62,8 +62,8 @@ func TestQueryVisibilityReadPaths(t *testing.T) {
 		t.Fatal(lines)
 	}
 	for i, want := range []string{"backend_only", "cache_only"} {
-		v, ok := lines[i]["query_visibility"].(map[string]any)
-		if !ok || v["read_path"] != want {
+		v := lines[i]
+		if v["loki_vl_proxy.read_path"] != want {
 			t.Fatalf("request %d want %s got %+v", i, want, lines[i])
 		}
 	}
@@ -80,8 +80,8 @@ func TestQueryVisibilityReadPaths(t *testing.T) {
 	if len(lines) != 1 {
 		t.Fatal(lines)
 	}
-	v, ok := lines[0]["query_visibility"].(map[string]any)
-	if !ok || v["read_path"] != "cache_and_backend" || v["cache_hits"] != float64(1) || v["cache_misses"] != float64(1) || v["cache_bytes"] != float64(5) {
+	v := lines[0]
+	if v["loki_vl_proxy.read_path"] != "cache_and_backend" || v["loki_vl_proxy.primary_attempts"] != float64(1) || v["flow.cache.hits"] != float64(1) || v["flow.cache.misses"] != float64(1) || v["flow.cache.bytes"] != float64(5) {
 		t.Fatal(lines)
 	}
 }

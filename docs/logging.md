@@ -397,6 +397,26 @@ otherwise. A unit is in the key's name where one applies (`_ms`, `_bytes`, `_sec
 | `proxy.overhead_ms` | `query_translation.go` | scalar | none |
 | `proxy.steps` | `slow_query_log.go` | list of maps | none |
 | `proxy.steps_dropped` | `slow_query_log.go` | scalar | none |
+| `loki_vl_proxy.ast_depth` | `query_visibility.go` | scalar | none |
+| `loki_vl_proxy.ast_nodes` | `query_visibility.go` | scalar | none |
+| `loki_vl_proxy.cold_attempts` | `query_visibility.go` | scalar | none |
+| `loki_vl_proxy.cold_elapsed_ms` | `query_visibility.go` | scalar | none |
+| `loki_vl_proxy.cold_errors` | `query_visibility.go` | scalar | none |
+| `loki_vl_proxy.cold_reported_ms` | `query_visibility.go` | scalar | none |
+| `loki_vl_proxy.cold_response_bytes` | `query_visibility.go` | scalar | none |
+| `loki_vl_proxy.primary_attempts` | `query_visibility.go` | scalar | none |
+| `loki_vl_proxy.primary_elapsed_ms` | `query_visibility.go` | scalar | none |
+| `loki_vl_proxy.primary_errors` | `query_visibility.go` | scalar | none |
+| `loki_vl_proxy.primary_reported_ms` | `query_visibility.go` | scalar | none |
+| `loki_vl_proxy.primary_response_bytes` | `query_visibility.go` | scalar | none |
+| `loki_vl_proxy.query_function` | `query_visibility.go` | scalar | none |
+| `loki_vl_proxy.query_functions` | `query_visibility.go` | scalar | none |
+| `loki_vl_proxy.query_start_age_ms` | `query_visibility.go` | scalar | none |
+| `loki_vl_proxy.query_step_ms` | `query_visibility.go` | scalar | none |
+| `loki_vl_proxy.query_window_ms` | `query_visibility.go` | scalar | none |
+| `loki_vl_proxy.range_function` | `query_visibility.go` | scalar | none |
+| `loki_vl_proxy.read_path` | `query_visibility.go` | scalar | none |
+| `loki_vl_proxy.selector_range_ms` | `query_visibility.go` | scalar | none |
 | `query` | `cold_dispatch.go`, `delete_api.go`, `warmer.go` | scalar | none |
 | `ranked` | `cache_handover.go` | scalar | none |
 | `read_span_seconds` | `backend_read_observation.go` | scalar | none |

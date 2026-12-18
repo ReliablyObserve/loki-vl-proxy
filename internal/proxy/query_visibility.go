@@ -81,3 +81,54 @@ func finishVisibility(ctx context.Context, v *metrics.QueryVisibility, query str
 	v.Primary = backendVisibility(rt.actualVL(), start)
 	v.Cold = backendVisibility(rt.actualCold(), start)
 }
+
+// Keep request logs scalar. The protected history retains the full shape.
+func appendVisibilityAttrs(attrs []any, v *metrics.QueryVisibility) []any {
+	attrs = append(attrs,
+		"loki_vl_proxy.read_path", v.ReadPath,
+		"loki_vl_proxy.query_function", v.Function,
+		"loki_vl_proxy.primary_attempts", v.Primary.Calls,
+		"loki_vl_proxy.cold_attempts", v.Cold.Calls,
+		"loki_vl_proxy.primary_response_bytes", v.Primary.Bytes,
+		"loki_vl_proxy.cold_response_bytes", v.Cold.Bytes,
+		"loki_vl_proxy.primary_elapsed_ms", float64(v.Primary.DurationUS)/1000,
+		"loki_vl_proxy.cold_elapsed_ms", float64(v.Cold.DurationUS)/1000,
+		"loki_vl_proxy.primary_errors", v.Primary.Errors,
+		"loki_vl_proxy.cold_errors", v.Cold.Errors,
+	)
+	names := strings.Join(v.Functions, ",")
+	if short := truncateText(names, 256); short != names {
+		names = short[:max(0, strings.LastIndexByte(short, ','))]
+	}
+	if v.RangeFunction != "" {
+		attrs = append(attrs, "loki_vl_proxy.range_function", v.RangeFunction)
+	}
+	if names != "" {
+		attrs = append(attrs, "loki_vl_proxy.query_functions", names)
+	}
+	if v.Nodes > 0 {
+		attrs = append(attrs, "loki_vl_proxy.ast_nodes", v.Nodes)
+	}
+	if v.Depth > 0 {
+		attrs = append(attrs, "loki_vl_proxy.ast_depth", v.Depth)
+	}
+	if v.WindowMS != nil {
+		attrs = append(attrs, "loki_vl_proxy.query_window_ms", float64(*v.WindowMS))
+	}
+	if v.StartAgeMS != nil {
+		attrs = append(attrs, "loki_vl_proxy.query_start_age_ms", float64(*v.StartAgeMS))
+	}
+	if v.StepMS > 0 {
+		attrs = append(attrs, "loki_vl_proxy.query_step_ms", float64(v.StepMS))
+	}
+	if v.RangeMS > 0 {
+		attrs = append(attrs, "loki_vl_proxy.selector_range_ms", float64(v.RangeMS))
+	}
+	if v.Primary.ReportedDurations > 0 {
+		attrs = append(attrs, "loki_vl_proxy.primary_reported_ms", float64(v.Primary.ReportedUS)/1000)
+	}
+	if v.Cold.ReportedDurations > 0 {
+		attrs = append(attrs, "loki_vl_proxy.cold_reported_ms", float64(v.Cold.ReportedUS)/1000)
+	}
+	return attrs
+}

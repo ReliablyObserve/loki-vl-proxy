@@ -212,7 +212,7 @@ func (p *Proxy) requestLogger(endpoint, route string, next http.HandlerFunc) htt
 			// The rows and reuse counts are written only when the request had them, so other lines keep their size.
 			logAttrs = append(logAttrs, "flow.served", servedClassNames[served])
 			if visibility != nil {
-				logAttrs = append(logAttrs, "query_visibility", visibility)
+				logAttrs = appendVisibilityAttrs(logAttrs, visibility)
 			}
 			if telemetry.flow.vlRows > 0 {
 				logAttrs = append(logAttrs, "flow.vl.rows", telemetry.flow.vlRows)
