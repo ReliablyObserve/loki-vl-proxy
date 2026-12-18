@@ -2663,7 +2663,7 @@ func mayNameKeptLabel(logql string) bool {
 		if i+1 == len(logql) {
 			return true
 		}
-		if c := logql[i+1]; c == '_' || !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9') {
+		if c := logql[i+1]; c == '_' || (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') && (c < '0' || c > '9') {
 			return true
 		}
 	}
