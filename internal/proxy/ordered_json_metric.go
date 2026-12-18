@@ -3925,14 +3925,7 @@ func (plan *orderedJSONMetricPlan) processWithContext(ctx context.Context, line 
 				}
 			}
 		case stage.filter != nil:
-			value := labels[stage.filter.Field]
-			switch stage.filter.Field {
-			case errorLabel:
-				value = labels[generatedErrorKey]
-			case errorDetailsLabel:
-				value = labels[generatedErrorDetailsKey]
-			}
-			if !stage.filter.Matches(value) {
+			if !stage.filter.Matches(rowFilterValue(stage.filter.Field, labels)) {
 				return nil, false, nil
 			}
 		case stage.line != nil:
@@ -3946,9 +3939,27 @@ func (plan *orderedJSONMetricPlan) processWithContext(ctx context.Context, line 
 			}
 		}
 	}
+	plan.finishRowLabels(labels)
+	return labels, true, nil
+}
+
+// rowFilterValue is the value a label filter reads from a row's labels: for __error__ and __error_details__ the error
+// a parser of the plan set (generatedErrorKey), never a key of the line named alike.
+func rowFilterValue(field string, labels map[string]string) string {
+	switch field {
+	case errorLabel:
+		return labels[generatedErrorKey]
+	case errorDetailsLabel:
+		return labels[generatedErrorDetailsKey]
+	}
+	return labels[field]
+}
+
+// finishRowLabels removes the parser's error keys from a row's labels once its stages ran. Without a parser error the
+// sample keeps only the labels its grouping names, so a key of the line named __error__ outside it leaves no error on
+// the series (semantics/json-key-named-error-label).
+func (plan *orderedJSONMetricPlan) finishRowLabels(labels map[string]string) {
 	if labels[generatedErrorKey] == "" {
-		// Without a parser error the sample keeps only the labels its grouping names, so a key of the line named
-		// __error__ outside it leaves no error on the series (semantics/json-key-named-error-label).
 		for _, name := range []string{errorLabel, errorDetailsLabel} {
 			if plan.groupingDrops(name) {
 				delete(labels, name)
@@ -3957,7 +3968,6 @@ func (plan *orderedJSONMetricPlan) processWithContext(ctx context.Context, line 
 	}
 	delete(labels, generatedErrorKey)
 	delete(labels, generatedErrorDetailsKey)
-	return labels, true, nil
 }
 
 // groupingDrops reports whether an aggregation's grouping, which Loki applies to each sample when no parser error is
@@ -4589,31 +4599,18 @@ func (p *Proxy) readOrderedJSONMetricSpan(ctx context.Context, plan *orderedJSON
 	// The phase filter is injected only for disjoint unpack windows. Its
 	// scratch field must not become structured metadata in a pipeline error.
 	phasedUnpack := plan.split == jsonSplitUnpack && step > plan.window
-	var firstErr *orderedJSONPipelineError
-	var firstTS int64
-	// failed reports a failure to answer when the span passes its bound: the earliest failing row read so far, which
-	// is never later than the first one VictoriaLogs returned (what this read answered before it kept the earliest),
-	// so a busy window after a failing line still fails fast with the pipeline error. The disjoint unpack windows
-	// keep their bound and are read again in parts instead.
-	failed := func() bool { return firstErr != nil && !phasedUnpack && ctx.Err() == nil }
+	fail := spanFailure{phased: phasedUnpack}
 	var row map[string]string
 	for scanner.Scan() {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		if limited.N <= 0 {
-			if failed() {
-				return firstErr
-			}
-			reader.noteRowOverBytes(scanner.Bytes())
-			return orderedJSONResponseLimitError(reader.maxBytes)
+			return fail.overBytes(ctx, reader, scanner.Bytes())
 		}
 		reader.rows++
 		if reader.rows > reader.limit {
-			if failed() {
-				return firstErr
-			}
-			return manualRowLimitError(reader.limit)
+			return fail.atBound(ctx, manualRowLimitError(reader.limit))
 		}
 		row, err = reader.decodeSpanRow(scanner, row)
 		if err != nil {
@@ -4629,12 +4626,12 @@ func (p *Proxy) readOrderedJSONMetricSpan(ctx context.Context, plan *orderedJSON
 		if phasedUnpack {
 			delete(row, "__lvp_window_phase")
 		}
-		if firstErr != nil && ts >= firstTS {
+		if fail.err != nil && ts >= fail.ts {
 			continue
 		}
 		if done, err := p.memoRowSample(ctx, reader, row, ts); done {
 			if failure, ok := err.(*orderedJSONPipelineError); ok {
-				firstErr, firstTS = failure, ts
+				fail.err, fail.ts = failure, ts
 				continue
 			}
 			if err != nil {
@@ -4653,12 +4650,12 @@ func (p *Proxy) readOrderedJSONMetricSpan(ctx context.Context, plan *orderedJSON
 			// another backend read: Loki fails at the first evaluation whose window holds a failing line, and an
 			// earlier line's first evaluation is never later.
 			if failure, ok := err.(*orderedJSONPipelineError); ok {
-				firstErr, firstTS = failure, ts
+				fail.err, fail.ts = failure, ts
 				continue
 			}
 			return err
 		}
-		if firstErr != nil || !keep || labelsHoldReplacementChar(labels) {
+		if fail.err != nil || !keep || labelsHoldReplacementChar(labels) {
 			continue
 		}
 		if err := p.addOrderedJSONRowSample(ctx, reader, canonicalLabelsKey(labels), labels, ts, value); err != nil {
@@ -4669,16 +4666,40 @@ func (p *Proxy) readOrderedJSONMetricSpan(ctx context.Context, plan *orderedJSON
 		return err
 	}
 	if limited.N <= 0 {
-		if failed() {
-			return firstErr
-		}
-		return orderedJSONResponseLimitError(reader.maxBytes)
+		return fail.atBound(ctx, orderedJSONResponseLimitError(reader.maxBytes))
 	}
 	// An incomplete span cannot establish which failure came first.
-	if firstErr != nil && ctx.Err() == nil {
-		return firstErr
+	if fail.err != nil && ctx.Err() == nil {
+		return fail.err
 	}
 	return ctx.Err()
+}
+
+// spanFailure is the earliest failing row a span read holds (err, at ts). When the read passes its row or byte bound
+// it answers that row's pipeline error, which is never later than the first failing row VictoriaLogs returned, so a
+// busy window after a failing line still fails fast with the pipeline error. The disjoint unpack windows (phased)
+// keep their bound and are read again in parts instead.
+type spanFailure struct {
+	err    *orderedJSONPipelineError
+	ts     int64
+	phased bool
+}
+
+// atBound is the answer of a read that passed a bound: the earliest failing row's error, else limitErr.
+func (f *spanFailure) atBound(ctx context.Context, limitErr error) error {
+	if f.err != nil && !f.phased && ctx.Err() == nil {
+		return f.err
+	}
+	return limitErr
+}
+
+// overBytes is atBound for the byte bound, which notes the row past it when no failing row answers.
+func (f *spanFailure) overBytes(ctx context.Context, reader *orderedJSONRowReader, row []byte) error {
+	if err := f.atBound(ctx, nil); err != nil {
+		return err
+	}
+	reader.noteRowOverBytes(row)
+	return orderedJSONResponseLimitError(reader.maxBytes)
 }
 
 // addOrderedJSONRowSample adds a row's sample to its series, key the series' canonicalLabelsKey.
