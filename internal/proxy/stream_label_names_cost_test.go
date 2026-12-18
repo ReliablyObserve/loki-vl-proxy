@@ -45,22 +45,26 @@ type costRun struct {
 	status map[string][3]int
 	calls  map[string][3]int
 	body   map[string][3]string
+	plan   map[string]string // X-Loki-VL-Query-Plan-Lowering of the first read: on or off
+	route  map[string]string // X-Loki-VL-Route of the first read ("" when no step route ran)
 }
 
 // runStreamNamesCost issues the shapes of the stream label names set against a proxy that reports each request's own
 // VictoriaLogs calls (X-Loki-VL-Backend-Calls). A missing header fails the test: a missing count is not a zero.
 func runStreamNamesCost(t *testing.T, w costWorkload) costRun {
-	return runStreamNamesCostWith(t, w, true)
+	return runStreamNamesCostWith(t, w, true, true)
 }
 
-// runStreamNamesCostWith is runStreamNamesCost with the calls header on or off (off: the counts are zero).
-func runStreamNamesCostWith(t *testing.T, w costWorkload, header bool) costRun {
+// runStreamNamesCostWith is runStreamNamesCost with the calls header on or off (off: the counts are zero) and the
+// typed query-plan lowering on or off (off: every query goes to the string translator, the planner setting
+// -query-plan-lowering=false).
+func runStreamNamesCostWith(t *testing.T, w costWorkload, header, lowering bool) costRun {
 	t.Helper()
 	var backendCalls atomic.Int64
 	backend := streamNamesBackendFor(t, w.stream, w.names, &backendCalls)
 	defer backend.Close()
 	p, err := New(Config{
-		BackendURL: backend.URL, Cache: cache.New(60*time.Second, 1000), LogLevel: "error",
+		BackendURL: backend.URL, Cache: cache.New(60*time.Second, 1000), LogLevel: "error", DisableQueryPlanLowering: !lowering,
 		LabelStyle: LabelStyleUnderscores, MetadataFieldMode: MetadataFieldModeTranslated, DebugVLCallsHeader: header,
 	})
 	if err != nil {
@@ -89,9 +93,15 @@ func runStreamNamesCostWith(t *testing.T, w costWorkload, header bool) costRun {
 		{"label values", "/loki/api/v1/label/" + w.first + "/values", url.Values{"query": {sel}}, nil},
 		{"detected labels", "/loki/api/v1/detected_labels", url.Values{"query": {sel}}, http.Header{"X-Query-Tags": {"Source=grafana-lokiexplore-app"}}},
 		{"volume", "/loki/api/v1/index/volume", url.Values{"query": {sel}}, nil},
+		// The lowering covers a log query with a line filter natively; a parser stage and an unwrapped range
+		// function are translated by the string translator or evaluated by the proxy (named in the route header).
+		{"lowered logs", "/loki/api/v1/query_range", url.Values{"query": {sel + ` |= "x"`}, "limit": {"100"}}, nil},
+		{"parser logs", "/loki/api/v1/query_range", url.Values{"query": {sel + " | json"}, "limit": {"100"}}, nil},
+		{"unwrap metric", "/loki/api/v1/query_range", url.Values{"query": {fmt.Sprintf("sum by (%s) (sum_over_time(%s | json | unwrap n [1m]))", w.first, sel)}, "step": {"60"}}, nil},
 		{"error", "/loki/api/v1/query_range", url.Values{"query": {"sum by ("}, "step": {"60"}}, nil},
 	}
-	run := costRun{status: map[string][3]int{}, calls: map[string][3]int{}, body: map[string][3]string{}}
+	run := costRun{status: map[string][3]int{}, calls: map[string][3]int{}, body: map[string][3]string{},
+		plan: map[string]string{}, route: map[string]string{}}
 	for _, s := range shapes {
 		var st, cl [3]int
 		var bd [3]string
@@ -116,6 +126,10 @@ func runStreamNamesCostWith(t *testing.T, w costWorkload, header bool) costRun {
 			}
 			b, _ := io.ReadAll(rec.Result().Body)
 			st[i], cl[i], bd[i] = rec.Code, n, string(b)
+			if i == 0 {
+				run.plan[s.name] = rec.Header().Get("X-Loki-VL-Query-Plan-Lowering")
+				run.route[s.name] = rec.Header().Get("X-Loki-VL-Route")
+			}
 		}
 		run.status[s.name], run.calls[s.name], run.body[s.name] = st, cl, bd
 	}
@@ -166,7 +180,7 @@ func TestStreamLabelNamesAddNoBackendCalls(t *testing.T) {
 				t.Errorf("error: status %d with %d calls, want 400 with none", got.status["error"][0], got.calls["error"][0])
 			}
 			// The telemetry setting keeps the answer: with the calls header off the metadata answers are the same bytes.
-			plain := runStreamNamesCostWith(t, costWorkloadOf("named "+c.name, c.named), false)
+			plain := runStreamNamesCostWith(t, costWorkloadOf("named "+c.name, c.named), false, true)
 			for _, s := range []string{"series", "labels", "label values", "detected labels"} {
 				if plain.body[s] != got.body[s] || plain.status[s] != got.status[s] {
 					t.Errorf("%s: the answer differs with the calls header off", s)
@@ -185,6 +199,43 @@ func TestStreamLabelNamesAddNoBackendCalls(t *testing.T) {
 				if !have[l] {
 					t.Errorf("label %q is not listed as pushed (%d names listed)", l, len(labels.Data))
 				}
+			}
+		})
+	}
+}
+
+// The rule adds no VictoriaLogs read under either planner setting: with the typed query-plan lowering on (a log query
+// with a line filter is lowered natively) and off (-query-plan-lowering=false: every query goes to the string
+// translator, the rollback), every shape makes as many calls on the stream whose names Loki keeps as written as on the
+// control stream, answers the same status, and answers an exact repeat with no more calls than the first read. The
+// planner setting each read ran under (X-Loki-VL-Query-Plan-Lowering: on is the native path, off the delegated string
+// translator) and the step route (X-Loki-VL-Route, empty for these single-call reads) must be the same for the named
+// stream and the control, so a name never moves a query between the native and the delegated path.
+//
+// conformance: semantics/stream-label-names-renamed
+func TestStreamLabelNamesAddNoBackendCallsPlannerSettings(t *testing.T) {
+	named := []string{"a__b", "a_", "__x", "_x", "Ab__C"}
+	control := []string{"pa", "pb", "pc", "pd", "pe"}
+	for _, lowering := range []bool{true, false} {
+		mode := map[bool]string{true: "lowering on", false: "lowering off"}[lowering]
+		t.Run(mode, func(t *testing.T) {
+			got := runStreamNamesCostWith(t, costWorkloadOf("named", named), true, lowering)
+			want := runStreamNamesCostWith(t, costWorkloadOf("control", control), true, lowering)
+			for s := range got.calls {
+				if got.calls[s] != want.calls[s] || got.status[s] != want.status[s] {
+					t.Errorf("%s: calls %v status %v on the named stream, calls %v status %v on the control",
+						s, got.calls[s], got.status[s], want.calls[s], want.status[s])
+				}
+				if got.plan[s] != want.plan[s] || got.route[s] != want.route[s] {
+					t.Errorf("%s: plan %q route %q on the named stream, plan %q route %q on the control",
+						s, got.plan[s], got.route[s], want.plan[s], want.route[s])
+				}
+				if got.calls[s][1] > got.calls[s][0] {
+					t.Errorf("%s: an exact repeat made %d calls, more than the first read's %d", s, got.calls[s][1], got.calls[s][0])
+				}
+			}
+			for _, s := range []string{"lowered logs", "parser logs", "unwrap metric", "logs", "grouped metric"} {
+				t.Logf("%-15s %s: plan=%q route=%q calls first/repeat/moved %v status %v", mode, s, got.plan[s], got.route[s], got.calls[s], got.status[s])
 			}
 		})
 	}
