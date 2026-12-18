@@ -1803,6 +1803,9 @@ func (p *Proxy) orderedJSONStatsBucketsWith(ctx context.Context, plan *orderedJS
 	if phased {
 		bucket, fetchStart, sampleShift = step, start.Add(-step), step-plan.window
 		probeBase = withWindowPhaseFilter(statsCtx, base, start, step, plan.window)
+		if plan.storedJSONErrorPossible() {
+			ctx = context.WithValue(ctx, phasedJSONProbe{}, p.storedFilterRestriction(plan, stored))
+		}
 	}
 	probeBase += copies
 	groupBy, lokiGroupBy, bytesMetric, statsAggFunc, query := pipes.groupBy, pipes.lokiGroupBy, pipes.bytesMetric, pipes.aggFunc, pipes.query
@@ -2721,6 +2724,48 @@ func (plan *orderedJSONMetricPlan) sharedLevelUnpack(storedLevel bool, allKeys, 
 	return &translator.SharedUnpack{Keys: allKeys, Cond: orderedJSONUnpackCond(allKeys, stored)}
 }
 
+// A stored filter can let an error through even when no JSON label
+// was parsed. Its error series includes every stored metadata label.
+func (plan *orderedJSONMetricPlan) storedJSONErrorPossible() bool {
+	if plan.parser != "json" || len(plan.pushdownErrorFilters) == 0 {
+		return false
+	}
+	// String filters reject a missing key. The typed IP comparison has
+	// separate error semantics and is not a string filter.
+	for _, filter := range plan.pushdownFilters {
+		if _, ip := filter.IPFilter(filter.Field); ip {
+			return false
+		}
+	}
+	for _, key := range plan.pushdownErrorFilters {
+		if _, extracted := orderedJSONExtractedBase(key); !extracted {
+			return true
+		}
+	}
+	return false
+}
+
+type phasedJSONProbe struct{}
+
+// A different stored value cannot pass a single exact filter. In that case
+// do not fall back to raw rows just because a different stream failed JSON.
+// Keep the broad probe for alternate spellings and compound filters.
+func (p *Proxy) storedFilterRestriction(plan *orderedJSONMetricPlan, stored map[string]string) string {
+	var restriction string
+	if len(plan.pushdownFilters) == 1 {
+		filter := plan.pushdownFilters[0]
+		if filter.Op == "=" && filter.Value != "" && stored[filter.Field] == "" {
+			restriction = logsQLLabelFilter(filter)
+		}
+	}
+	// A stored JSON line that VictoriaLogs replaced with a placeholder
+	// has no body to unpack. Keep the existing stats path for those rows.
+	if !p.jsonLineKeysActive() {
+		restriction = appendPipes(restriction, logsql.PipeFilter{Expr: logsql.Not(p.placeholderMsg())})
+	}
+	return restriction
+}
+
 // statsPushdownStoredFieldRisk reports whether a selected line carries one of
 // the labels the pushdown relies on to exclude unparsed lines as a stored
 // field while its body yields no value for it: such a line passes the filter
@@ -2741,9 +2786,15 @@ func (p *Proxy) statsPushdownStoredFieldRisk(ctx context.Context, parser, base s
 	query := base + " | filter " + strings.Join(present, " or ")
 	if parser != "" {
 		unpack := " | unpack_" + parser + " fields (" + strings.Join(fields, ", ") + ")"
-		if ctx.Value(storedSpellingCopied{}) != nil && slices.ContainsFunc(fields, func(f string) bool { return storedSpellingNames(p.labelsFor(ctx), f) != nil }) {
-			// A name a stored spelling may have been copied to (storedSpellingCopyPipes): a line the parser rejects
-			// leaves the copy in place, so what the body holds is read under a prefix of its own.
+		// After a window-phase filter, a failed JSON unpack can leave the
+		// stored label in place, just as a copied spelling can. Read the
+		// body separately so the existing row evaluator handles that risk.
+		restriction, pipedJSON := ctx.Value(phasedJSONProbe{}).(string)
+		if pipedJSON {
+			// A stored scratch label must not stand in for a parsed key.
+			query = appendPipes(query+restriction, logsql.PipeDelete{Labels: []string{spellingProbePrefix + "*"}})
+		}
+		if pipedJSON || ctx.Value(storedSpellingCopied{}) != nil && slices.ContainsFunc(fields, func(f string) bool { return storedSpellingNames(p.labelsFor(ctx), f) != nil }) {
 			unpack += ` result_prefix "` + spellingProbePrefix + `"`
 			for i, field := range fields {
 				empty[i] = quoteLogsQLIdent(spellingProbePrefix+field) + `:=""`
@@ -3248,7 +3299,10 @@ func (p *Proxy) cachedStatsPushdownRisk(ctx context.Context, parser, base string
 		}
 	}
 	labels := func(ctx context.Context) (bool, error) {
-		key := "stats-pushdown-risk:v5:" + getOrgID(ctx) + ":" + parser + ":" + strings.Join(spelled, ",") + ":" + strings.Join(errorFilters, ",") + ":" + base + riskRestriction(ctx) + nestedValueGuardsVerdictKey(ctx)
+		// A clean result restricted to one stored value says nothing
+		// about a different value on the same field.
+		restriction, _ := ctx.Value(phasedJSONProbe{}).(string)
+		key := "stats-pushdown-risk:v6:" + getOrgID(ctx) + ":" + parser + ":" + strings.Join(spelled, ",") + ":" + strings.Join(errorFilters, ",") + ":" + base + riskRestriction(ctx) + nestedValueGuardsVerdictKey(ctx) + "\n" + restriction
 		return p.rememberedRisk(ctx, key, start, end, func(from, to time.Time, seen *logfmtCandidatesState) []func(context.Context) (bool, error) {
 			probes := []func(context.Context) (bool, error){
 				func(ctx context.Context) (bool, error) {

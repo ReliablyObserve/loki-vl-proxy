@@ -40,6 +40,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A JSON metric filtered by a stream label now returns Loki's parser error
+  when a matching invalid line falls inside a window shorter than the step (#2148).
 - A sum by labels over a flagged range function whose window holds more distinct lines than the series limit (for
   example `sum by (level) (count_over_time({app="api"} | logfmt --strict [5m]))` over 24 hours with a key on every
   line) answered 429 "too many outstanding requests" where Loki answers 200: the proxy read the window in spans of
