@@ -59,7 +59,7 @@ gap:
   status: open
   impact: edge
   effort: M
-  area: 'internal/proxy labels.go (LabelTranslator.ToLokiStream, StreamLabelName, learnAliases); label_alias_scopes.go (streamKept); cache_keys.go (the label-name tokens); the stream-flavour call sites of TranslateStreamLabelsMap'
+  area: 'internal/proxy/labels.go LabelTranslator.ToLokiStream, StreamLabelName, learnAliases; internal/proxy/label_alias_scopes.go streamKept; internal/proxy/cache_keys.go label-name tokens; internal/proxy/stream_processing.go, internal/proxy/series_union.go, internal/proxy/volume.go, internal/proxy/tail.go and internal/proxy/range_metric_compat.go stream-flavour call sites of TranslateStreamLabelsMap'
   loki: 'a stream label is kept as written; only structured metadata names are renamed at ingest'
   proxy: 'a name read from a stream is answered under StreamLabelName; a stored field keeps the structured metadata rule'
   planned_test: 'TestStreamLabelNamesAreKeptAsWritten, TestStreamLabelNamesGroupedMetricsAreKeptAsWritten, TestStreamLabelNameKeepsWhatLokiKeeps, TestStreamKeptFieldsTeachNoAlias and FuzzStreamLabelName (internal/proxy); TestCompat_StreamLabelNamesLikeLoki (test/e2e-compat)'

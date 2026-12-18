@@ -3746,6 +3746,154 @@
     }
    ]
   },
+  "stream-label-names": {
+   "description": "Stream labels whose names carry runs and edges of underscores (a__b, a_, __x, _x, Ab__C beside a_b), pushed as one stream {service_name=\"slname\"} (no env label, so no control set reads it): Loki keeps them as written (semantics/stream-label-names-renamed). SN1 is its log lines, SN2 a count grouped by three of them, SN3 and SN4 the Logs Drilldown labels tab breakdowns, SN5 the label list, SN6 the values of a__b, SN7 the series, SN8 the detected labels, SN9 the volume, SN10 and SN11 the label reads of a moved window. Run with the control set.",
+   "ranges": [
+    "1h",
+    "6h",
+    "24h"
+   ],
+   "shapes": [
+    {
+     "name": "SN1 logs by stream label",
+     "query": "{service_name=\"slname\"}",
+     "headers": {
+      "X-Query-Tags": "Source=grafana-lokiexplore-app"
+     },
+     "covers": [
+      "semantics/stream-label-names-renamed",
+      "loki_api_v1_query_range"
+     ]
+    },
+    {
+     "name": "SN2 count grouped by the stream labels as written",
+     "query": "sum by (a__b, a_, __x) (count_over_time({service_name=\"slname\"}[$__auto]))",
+     "covers": [
+      "semantics/stream-label-names-renamed",
+      "loki_api_v1_query_range",
+      "quality/query-range-settled-steps"
+     ]
+    },
+    {
+     "name": "SN3 labels tab breakdown by a__b",
+     "query": "sum(count_over_time({service_name=\"slname\" ,a__b != \"\"} [$__auto])) by (a__b)",
+     "headers": {
+      "X-Query-Tags": "Source=grafana-lokiexplore-app"
+     },
+     "covers": [
+      "semantics/stream-label-names-renamed",
+      "loki_api_v1_query_range",
+      "quality/query-range-settled-steps"
+     ]
+    },
+    {
+     "name": "SN4 labels tab breakdown by a_",
+     "query": "sum(count_over_time({service_name=\"slname\" ,a_ != \"\"} [$__auto])) by (a_)",
+     "headers": {
+      "X-Query-Tags": "Source=grafana-lokiexplore-app"
+     },
+     "covers": [
+      "semantics/stream-label-names-renamed",
+      "loki_api_v1_query_range",
+      "quality/query-range-settled-steps"
+     ]
+    },
+    {
+     "name": "SN5 labels with selector",
+     "path": "/loki/api/v1/labels",
+     "query": "{service_name=\"slname\"}",
+     "covers": [
+      "semantics/stream-label-names-renamed",
+      "loki_api_v1_labels"
+     ]
+    },
+    {
+     "name": "SN6 label values a__b",
+     "path": "/loki/api/v1/label/a__b/values",
+     "query": "{service_name=\"slname\"}",
+     "covers": [
+      "semantics/stream-label-names-renamed",
+      "loki_api_v1_label_name_values"
+     ]
+    },
+    {
+     "name": "SN7 series of the stream",
+     "path": "/loki/api/v1/series",
+     "params": {
+      "match[]": "{service_name=\"slname\"}"
+     },
+     "covers": [
+      "semantics/stream-label-names-renamed",
+      "loki_api_v1_series"
+     ]
+    },
+    {
+     "name": "SN8 detected labels",
+     "path": "/loki/api/v1/detected_labels",
+     "query": "{service_name=\"slname\"}",
+     "headers": {
+      "X-Query-Tags": "Source=grafana-lokiexplore-app"
+     },
+     "covers": [
+      "semantics/stream-label-names-renamed",
+      "loki_api_v1_detected_labels"
+     ]
+    },
+    {
+     "name": "SN9 volume by the stream labels",
+     "path": "/loki/api/v1/index/volume",
+     "query": "{service_name=\"slname\", a__b=~\".+\"}",
+     "params": {
+      "limit": "5000"
+     },
+     "headers": {
+      "X-Query-Tags": "Source=grafana-lokiexplore-app"
+     },
+     "covers": [
+      "semantics/stream-label-names-renamed",
+      "loki_api_v1_index_volume"
+     ]
+    },
+    {
+     "name": "SN10 refresh labels with selector",
+     "path": "/loki/api/v1/labels",
+     "query": "{service_name=\"slname\"}",
+     "ranges": [
+      "1h",
+      "6h",
+      "24h"
+     ],
+     "shift": {
+      "1h": 317,
+      "6h": 317,
+      "24h": 3617
+     },
+     "covers": [
+      "semantics/stream-label-names-renamed",
+      "loki_api_v1_labels"
+     ]
+    },
+    {
+     "name": "SN11 refresh label values a__b",
+     "path": "/loki/api/v1/label/a__b/values",
+     "query": "{service_name=\"slname\"}",
+     "ranges": [
+      "1h",
+      "6h",
+      "24h"
+     ],
+     "shift": {
+      "1h": 317,
+      "6h": 317,
+      "24h": 3617
+     },
+     "covers": [
+      "semantics/stream-label-names-renamed",
+      "loki_api_v1_label_name_values"
+     ]
+    }
+   ]
+  },
   "stream-label-shadowed": {
    "description": "A Logs Drilldown labels tab breakdown by a stream label that a JSON line's key shadows in VictoriaLogs (semantics/stream-label-shadowed-by-ingest-json-key): api-gateway's stream label version=\"v2\" under JSON lines with a version key of v1 or v2. SL1 is the labels tab with a level pill, SL2 without, SL3 a breakdown by a stream label no key shadows (cluster), SL4 a Drilldown field breakdown by structured metadata the stream does not hold (span_id): the restore runs for both and must keep their values and cost. Run with the control set.",
    "ranges": [
