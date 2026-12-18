@@ -268,6 +268,12 @@ func logfmtIdentityRepeatBackend(t *testing.T, distinct int64, bucket time.Durat
 				}
 				return
 			}
+			if strings.Contains(query, "NOT _msg:~") && strings.Contains(query, "| stats count_uniq(_msg) limit ") {
+				// the flag screen's candidates: every line is plain (`b= n=<k>`)
+				note("candidates")
+				_, _ = w.Write([]byte(`{"n":"0"}` + "\n"))
+				return
+			}
 			if strings.Contains(query, "| stats by (_msg) count() as c") {
 				// the distinct lines a --strict window is screened with: the line read's lines, each well formed
 				note("distinct")

@@ -34,6 +34,18 @@ why: |
   An entry read of a range reads the first evaluation's window alone first: Loki evaluates the steps from the first,
   so its pipeline error or its series limit there is the answer (a key per line passes the limit at the first step),
   and the rest of the range is not read. A first evaluation that decides nothing costs that one small read.
+
+  An aggregation over such a range function whose window holds more distinct lines than the series limit (a key on
+  every line) was read in spans of steps sized by the line count, about one span per 20,000 lines: 156 VictoriaLogs
+  reads for `sort_desc(avg by (method) (bytes_rate({app="lf-perline"} | logfmt --strict [5m])))` over 24 h at 20
+  lines a second, which the heavy-query queue answered 429 where Loki answers 200. Fixed: a flag screen counts the
+  window's lines of any shape but a plain one (keys of printable ASCII, bare values without `=` or `"`, quoted values
+  of ASCII without a quote or a backslash; under --keep-empty every key with a value), which the flags read as the
+  bare reader does, in one VictoriaLogs read. A window without such a line, or whose few such lines Loki's reader
+  reads alike with and without the flags, is the query without the flags, asked through the handlers as a client
+  sends it; under --strict alone a rejected line ends the evaluation at the first step whose window reads it, that
+  step's window read alone for Loki's pipeline error, the steps before answered as the query without the flag (its
+  series limit first). The reads are bounded whatever the window's lines.
 request:
   scope: query-grammar
   entry: "TestLogfmtIdentityFlagsMatchLoki (internal/querycorpus, recorded, normal CI): keys a line, a rejected line in the crossing step, rejected lines in two steps, text without pairs, with and without flags, instant and three steps, the lowering on and off, errors to the byte; TestLogfmtIdentityRouteMatchesLoki (internal/proxy, live oracles): the lfk, lfs8, lfs9 and lfp runs, the lowering off, error bodies to the byte"
@@ -47,8 +59,8 @@ gap:
   fixed_by: "this change"
   impact: edge
   effort: M
-  area: 'internal/proxy logfmt_identity_route.go (serveLogfmtIdentityEntries, templatePipelineFirstStep, serveWrappedFlagged), ordered_json_step_order.go'
+  area: 'internal/proxy logfmt_identity_route.go (serveLogfmtIdentityEntries, templatePipelineFirstStep, serveWrappedFlagged), logfmt_flag_candidates.go, ordered_json_step_order.go; internal/queryplan/lower logfmt_identity_screen.go (LogfmtFlagCandidates)'
   loki: 'one series per line; the series limit and the pipeline error by step'
   proxy: 'the same'
-  planned_test: 'TestLogfmtIdentityFlagsMatchLoki (internal/querycorpus); TestLogfmtIdentityRouteMatchesLoki, TestOrderedJSONStepOrderMatchesStepEvaluation, TestOrderedJSONStepOrderKeepsTheLimitBounded, TestLogfmtIdentityEntriesFirstStepDecides (internal/proxy)'
+  planned_test: 'TestLogfmtIdentityFlagsMatchLoki (internal/querycorpus); TestLogfmtIdentityRouteMatchesLoki, TestOrderedJSONStepOrderMatchesStepEvaluation, TestOrderedJSONStepOrderKeepsTheLimitBounded, TestLogfmtIdentityEntriesFirstStepDecides, TestLogfmtFlagScreenPastTheLimit, TestLogfmtFlagCandidatesHoldEveryLine, TestLogfmtIdentityScreenMatchesLoki (internal/proxy)'
   clusters: []

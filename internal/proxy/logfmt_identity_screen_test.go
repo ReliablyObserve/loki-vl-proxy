@@ -379,8 +379,54 @@ func checkLogfmtIdentityLineRead(t *testing.T, p *Proxy, namer *rootNamer, backe
 		if differs < 1000 {
 			t.Fatalf("%s: %d lines Loki names otherwise than without the flags: the table no longer tells them apart", flags.text, differs)
 		}
+		checkLogfmtFlagCandidates(t, backend, recorded, version, at, rows, flags.name, flags.stage, answers, want)
 		t.Logf("%s: %s: %d groups named as Loki names them, %d otherwise than the bare parser, %d with __error__", version, flags.text, len(rows), differs, errored)
 	}
+}
+
+// checkLogfmtFlagCandidates holds the flag screen (lower.LogfmtFlagCandidates) to Loki over the table, as VictoriaLogs
+// reads its regexp: every row the screen leaves out is a line Loki names with the flags as without them (want, the
+// flagged answers; bare, the answers without the flags).
+func checkLogfmtFlagCandidates(t *testing.T, backend *oraclerun.VLServer, recorded logfmtVLRecording, version string, at time.Time, rows []logfmtIdentityRow, name string, stage *logqlpkg.ParserStage, bare, want []oraclerun.ProcessAnswer) {
+	t.Helper()
+	query := logfmtIdentityLineText(logsql.AllOf{logsql.Wildcard{}, lower.LogfmtFlagCandidates(stage.KeepEmpty)}, logsql.PipeFields{Labels: []string{"_stream"}})
+	form := url.Values{"query": {query}, "start": {at.Add(-time.Minute).Format(time.RFC3339)}, "end": {at.Add(time.Minute).Format(time.RFC3339)}}
+	body := logfmtVLAnswer(t, backend, recorded, version, "flag_candidates_"+name, query, form)
+	candidate := map[int]bool{}
+	for _, text := range strings.Split(strings.TrimSpace(string(body)), "\n") {
+		if text == "" {
+			continue
+		}
+		var row map[string]string
+		if err := json.Unmarshal([]byte(text), &row); err != nil {
+			t.Fatal(err)
+		}
+		i, err := strconv.Atoi(parseStreamLabelsUncached(row["_stream"])["i"])
+		if err != nil {
+			t.Fatalf("row %s: %v", text, err)
+		}
+		candidate[i] = true
+	}
+	plain, otherwise := 0, 0
+	for i := range rows {
+		if candidate[i] {
+			continue
+		}
+		plain++
+		if fmt.Sprint(want[i].Labels) != fmt.Sprint(bare[i].Labels) {
+			otherwise++
+			if otherwise <= 30 {
+				t.Errorf("%s: line %q left out by the flag screen, named %v with the flags, %v without", name, rows[i].line, want[i].Labels, bare[i].Labels)
+			}
+		}
+	}
+	if otherwise > 0 {
+		t.Fatalf("%s: %d of %d plain lines are named otherwise with the flags", name, otherwise, plain)
+	}
+	if plain < 100 || len(candidate) < 100 {
+		t.Fatalf("%s: %d plain lines, %d candidates: the table no longer holds both", name, plain, len(candidate))
+	}
+	t.Logf("%s: %s: %d lines left out by the flag screen, each named as without the flags; %d candidates", version, name, plain, len(candidate))
 }
 
 // logfmtIdentityFlagStages are the logfmt flags the identity's line read names its groups with.

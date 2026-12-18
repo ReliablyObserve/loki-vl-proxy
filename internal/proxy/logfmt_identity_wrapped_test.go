@@ -20,7 +20,8 @@ import (
 // A --strict leaf under an aggregation is answered through the identity route alone when the route takes its window
 // (no raw row): every distinct line well formed, by the screened read of the query without the flag
 // (serveFlagsNeutral: --strict rejects none of them); a window that holds a malformed line, by the line read, the
-// window listed once. The series limit is held on the aggregation's series with the limit's own
+// window listed once; a window of more distinct lines than the limit, by the flag screen and the query without the flag
+// (serveFlagsByCandidates). The series limit is held on the aggregation's series with the limit's own
 // number (the folded operands' ceiling never shows), and a window the route turns away (its bound cannot be read) is
 // read once, by the aggregation's own entry read: the leaf never reads the entries itself.
 //

@@ -23,7 +23,6 @@ import (
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/cache"
 	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
-	"github.com/ReliablyObserve/Loki-VL-proxy/internal/lokierr"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/lower"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translate"
@@ -316,6 +315,12 @@ func (p *Proxy) serveFlagsNeutral(r *http.Request, expr logqlpkg.Expr, tp *templ
 	started := time.Now()
 	from := start.Add(-ra.Range)
 	within, known := p.logfmtIdentityLinesWithin(ctx, logfmtIdentityLineText(selector, lower.LogfmtIdentityLineBound(limit)...), from, end, limit)
+	if known && !within {
+		// More distinct lines than the limit: the flag screen reads the lines the flags may read otherwise alone.
+		if answer := p.serveFlagsByCandidates(r, expr, tp, instant, selector, stage, ra.Range, limit); answer != nil {
+			return answer, r
+		}
+	}
 	if !known || !within {
 		p.recordLogfmtIdentityLine("wrapped_unscreened", started)
 		return nil, r
@@ -518,7 +523,7 @@ func firstStepDecides(code int, failure error) bool {
 	if code == http.StatusOK {
 		return false
 	}
-	if typed, ok := lokierr.As(failure); ok && typed.Msg() == lokierr.MsgSeriesLimit {
+	if seriesLimitFailure(failure) {
 		return true
 	}
 	return errors.As(failure, &pipelineErr) || errors.As(failure, &prefix) && prefix.pipeline != nil

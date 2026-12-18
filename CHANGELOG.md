@@ -23,6 +23,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- An aggregation over a flagged range function whose window holds more distinct lines than the series limit (for
+  example `sort_desc(avg by (method) (bytes_rate({app="api"} | logfmt --strict [5m])))` over 24 hours with a key on
+  every line) answered 429 "too many outstanding requests" where Loki answers 200: the proxy read the window in spans
+  of about 20,000 lines each, over a hundred VictoriaLogs reads for one request. The proxy now counts the window's
+  lines that the flags could read differently in one read. Without such a line the query is answered as the same
+  query without the flags. Under `--strict` alone, a line the parser rejects gives Loki's pipeline error at the first
+  step that reads it; only that step's window is read entry by entry. A request makes a bounded number of reads
+  whatever its window holds.
+
 - A range metric over `| logfmt`, `| json`, `| regexp` or `| pattern` that the proxy
   reads from raw rows now labels its series with the `detected_level` stored with each
   line, as Loki does. It no longer takes the `level` key the parser read from the line.

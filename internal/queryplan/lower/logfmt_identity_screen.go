@@ -76,6 +76,47 @@ func LogfmtIdentityDistinctLines() []logsql.Pipe {
 	return []logsql.Pipe{logsql.PipeStats{By: []logsql.GroupKey{{Field: "_msg"}}, Funcs: []logsql.StatsFuncAlias{{Func: logsql.Count{}, Alias: "c"}}}}
 }
 
+// The flag screen of a window past the line bound. A line Loki's `| logfmt` reads alike with its flags and without
+// them is one of a plain shape: spaces (any byte up to the space), then tokens apart by spaces, each a key of printable
+// ASCII other than `=` and `"`, alone or followed by `=` and a bare value of the same bytes or a quoted value of ASCII
+// without a quote or a backslash. --strict rejects no such line, and its pairs are the bare reader's; under
+// --keep-empty a line is plain when every key has a non-empty value (a key alone, `a=` and `a=""` are the keys only
+// --keep-empty writes). Both regexps hold one-byte classes of ASCII only, which VictoriaLogs reads in one pass
+// (no class holds the Kelvin sign, logfmtIdentityBareEquals). A line of any other shape is a candidate, which the
+// proxy reads with Loki's reader: no plain line is read otherwise by a flag (TestLogfmtFlagCandidatesHoldEveryLine).
+const (
+	logfmtStrictPlainLine    = `^[\x00- ]*(?:[!#-<>-~]+(?:=(?:[!#-<>-~]+|"[\x00-!#-\[\]-\x7f]*")?)?(?:[\x00- ]+|$))*$`
+	logfmtKeepEmptyPlainLine = `^[\x00- ]*(?:[!#-<>-~]+=(?:[!#-<>-~]+|"[\x00-!#-\[\]-\x7f]+")(?:[\x00- ]+|$))*$`
+)
+
+// LogfmtFlagCandidateAlias names the candidate bound's answer and the time of a listed candidate line.
+const LogfmtFlagCandidateAlias = "n"
+
+// LogfmtFlagCandidates is the filter of a window's lines the logfmt flags may read otherwise than the bare reader: the
+// lines not of the plain shape (--keep-empty's when keepEmpty, --strict's alone otherwise).
+func LogfmtFlagCandidates(keepEmpty bool) logsql.FilterExpr {
+	plain := logfmtStrictPlainLine
+	if keepEmpty {
+		plain = logfmtKeepEmptyPlainLine
+	}
+	return logsql.FieldFilter{Field: "_msg", Op: logsql.FieldOpRegexp, Value: plain, Negate: true}
+}
+
+// LogfmtFlagCandidateBound counts the distinct candidate lines of a window no further than budget+1.
+func LogfmtFlagCandidateBound(budget int) []logsql.Pipe {
+	return []logsql.Pipe{logsql.PipeStats{Funcs: []logsql.StatsFuncAlias{{
+		Func:  logsql.CountUniq{Field: "_msg", Limit: budget + 1},
+		Alias: LogfmtFlagCandidateAlias,
+	}}}}
+}
+
+// LogfmtFlagCandidateLines lists the distinct candidate lines of a window with the time of each one's first row.
+func LogfmtFlagCandidateLines() []logsql.Pipe {
+	return []logsql.Pipe{logsql.PipeStats{By: []logsql.GroupKey{{Field: "_msg"}}, Funcs: []logsql.StatsFuncAlias{{
+		Func: logsql.Min{Field: "_time"}, Alias: LogfmtFlagCandidateAlias,
+	}}}}
+}
+
 // LogfmtIdentityLineCount counts the lines of each bucket of a stats_query_range read: an upper bound of the series a
 // window's entries can name (one per line at most), which sizes the spans an aggregation's operand is read in.
 func LogfmtIdentityLineCount() []logsql.Pipe {

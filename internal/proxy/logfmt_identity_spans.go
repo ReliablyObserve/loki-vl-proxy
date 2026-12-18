@@ -72,12 +72,7 @@ func (p *Proxy) readWrappedInSpans(r *http.Request, expr logql.Expr, tp *templat
 	}
 	p.recordLogfmtIdentityLine("wrapped_spans", started)
 	answer := func(span [2]int64, endNs int64) *bufferedResponseWriter {
-		buffered := &bufferedResponseWriter{header: make(http.Header)}
-		p.serveTemplatePlan(buffered, requestSpanning(r, span[0], endNs, true), tp, false)
-		if buffered.code == 0 {
-			buffered.code = http.StatusOK
-		}
-		return buffered
+		return p.spanAnswer(r, tp, span[0], endNs, true)
 	}
 	answers := make([]*bufferedResponseWriter, len(spans))
 	var wg sync.WaitGroup
@@ -175,6 +170,17 @@ func (p *Proxy) joinSpanAnswers(r *http.Request, spans [][2]int64, answers []*bu
 		return nil
 	}
 	return out
+}
+
+// spanAnswer is the evaluator's answer of tp over the range request r's steps from startNs to endNs (Unix ns), under
+// the folded operands' ceiling when folded is set. Its status is never 0.
+func (p *Proxy) spanAnswer(r *http.Request, tp *templatePipelinePlan, startNs, endNs int64, folded bool) *bufferedResponseWriter {
+	buffered := &bufferedResponseWriter{header: make(http.Header)}
+	p.serveTemplatePlan(buffered, requestSpanning(r, startNs, endNs, folded), tp, false)
+	if buffered.code == 0 {
+		buffered.code = http.StatusOK
+	}
+	return buffered
 }
 
 // foldedCeilingFailure reports the series limit raised at the folded operands' ceiling.
