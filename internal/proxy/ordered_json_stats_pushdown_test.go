@@ -894,3 +894,40 @@ func TestLogfmtParseRiskUsesRowEvaluator(t *testing.T) {
 		t.Fatalf("expected the row evaluator to answer: raw=%d stats=%d guard=%d", fake.rawCalls, len(fake.statsCalls), len(fake.guardCalls))
 	}
 }
+
+// A clean stream cannot authorize stats for a different stored value.
+//
+// conformance: semantics/json-parser-error-conditional-unpack, parser-error-and-label-collision, loki_api_v1_query_range
+func TestOrderedJSONStoredFilterVerdictIsPerValue(t *testing.T) {
+	var mu sync.Mutex
+	var queries []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.FormValue("query")
+		mu.Lock()
+		queries = append(queries, q)
+		mu.Unlock()
+		if strings.Contains(q, ` | filter app:="worker"`) {
+			_, _ = fmt.Fprintln(w, `{"app":"worker","_msg":"plain"}`)
+		}
+	}))
+	defer srv.Close()
+	p := newSlidingTestProxy(t, srv.URL)
+	start := time.Now().Add(-2 * time.Hour).Truncate(time.Minute)
+	for _, app := range []string{"api", "api", "worker"} {
+		filter, err := translator.NewLabelFilterCondition("app", "=", app)
+		if err != nil {
+			t.Fatal(err)
+		}
+		plan := orderedJSONMetricPlan{pushdownFilters: []translator.DropCondition{filter}}
+		ctx := context.WithValue(t.Context(), phasedJSONProbe{}, p.storedFilterRestriction(&plan, nil))
+		risky, err := p.cachedStatsPushdownRisk(ctx, "json", `env:="demo"`, nil, nil, []string{"app"}, false, start, start.Add(time.Hour))
+		if err != nil || risky != (app == "worker") {
+			t.Fatalf("%s: risky=%v err=%v", app, risky, err)
+		}
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(queries) != 2 || !strings.Contains(queries[0], ` | filter app:="api"`) || !strings.Contains(queries[0], vlDefaultMsgValue) || !strings.Contains(queries[0], ` | delete __lvp_body_* | unpack_json fields (app) result_prefix "__lvp_body_" | filter __lvp_body_app:=""`) {
+		t.Fatalf("want two isolated stored-label probes, got %q", queries)
+	}
+}
