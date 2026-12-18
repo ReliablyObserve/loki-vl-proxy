@@ -585,13 +585,18 @@ func (p *Proxy) serveFlight(endpoint, route string, w http.ResponseWriter, r *ht
 	if k.r != nil {
 		hint = heldHintKey(key)
 	}
-	if hint != "" && ef.Peek(hint) != nil {
-		// A failure of this pre-key is held: read it under the exact key.
-		if held := ef.Peek(k.exactKey()); held != nil {
-			p.errorFlightCounters.held[held.Class].Add(1)
-			p.writeFlightAnswer(endpoint, route, w, r, held, start, metrics.ReuseHeldFailure)
-			return
+	// Only the exact key can answer a request. Another profile may have
+	// published a hint for the same pre-key.
+	heldExact := func() *cache.Answer {
+		if hint == "" || ef.Peek(hint) == nil {
+			return nil
 		}
+		return ef.Peek(k.exactKey())
+	}
+	if held := heldExact(); held != nil {
+		p.errorFlightCounters.held[held.Class].Add(1)
+		p.writeFlightAnswer(endpoint, route, w, r, held, start, metrics.ReuseHeldFailure)
+		return
 	}
 	if now := cache.Now().UnixNano(); p.windowFreeSeenUntil.Load() > now {
 		// A backend failure that does not depend on the window is held for
@@ -627,17 +632,13 @@ func (p *Proxy) serveFlight(endpoint, route string, w http.ResponseWriter, r *ht
 			return
 		}
 		if leads {
-			if hint != "" && ef.Peek(hint) != nil {
-				// A leader of this pre-key ended after the check above, its
-				// failure held under its exact key: when that is this
-				// request's, answer it; the flight just started hands nothing,
-				// so a request that joined it starts again and reads it too.
-				if held := ef.Peek(k.exactKey()); held != nil {
-					ef.Finish(key, f, cache.OutcomeUnshared, nil, cache.Policy{})
-					p.errorFlightCounters.held[held.Class].Add(1)
-					p.writeFlightAnswer(endpoint, route, w, r, held, start, metrics.ReuseHeldFailure)
-					return
-				}
+			// A previous leader may have published the failure just before
+			// Join. Release any followers to check their own exact keys.
+			if held := heldExact(); held != nil {
+				ef.Finish(key, f, cache.OutcomeUnshared, nil, cache.Policy{})
+				p.errorFlightCounters.held[held.Class].Add(1)
+				p.writeFlightAnswer(endpoint, route, w, r, held, start, metrics.ReuseHeldFailure)
+				return
 			}
 			lead.f = f
 			p.leadFlight(endpoint, w, r, lead, run)
@@ -685,8 +686,14 @@ func (p *Proxy) serveFlight(endpoint, route string, w http.ResponseWriter, r *ht
 			run(w, r, nil)
 			return
 		}
-		// The leader handed nothing (it went away, or failed in a class
-		// never shared): start again.
+		// A leader that found its held failure hands nothing to followers.
+		// Check before retrying, including on the last round, so a series
+		// of such leaders cannot send an identical request to the backend.
+		if held := heldExact(); held != nil {
+			p.errorFlightCounters.held[held.Class].Add(1)
+			p.writeFlightAnswer(endpoint, route, w, r, held, start, metrics.ReuseHeldFailure)
+			return
+		}
 	}
 	run(w, r, nil)
 }
