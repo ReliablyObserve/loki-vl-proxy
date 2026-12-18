@@ -88,10 +88,24 @@ const quotedBody = `[^\x22\\]*(?:\\.[^\x22\\]*)*`
 // (lib/logstorage/pipe_extract.go writeBlock), so every entry of a run with an
 // empty capture would get the first entry's original field.
 func streamTagRestorePipes(names []string) string {
+	return streamTagPipes(names, true)
+}
+
+// RestoreStreamLevel reads the stream tag before the parser saves the stored field.
+// Only valid for metrics that never evaluate detected_level.
+func RestoreStreamLevel(query string) string {
+	at := FirstTopLevelPipe(query)
+	if at < 0 {
+		return query
+	}
+	return query[:at] + streamTagPipes([]string{"level"}, false) + " " + query[at:]
+}
+
+func streamTagPipes(names []string, preserveDetected bool) string {
 	var b strings.Builder
 	i := 0
 	for _, n := range names {
-		if slices.Contains(DetectedLevelFieldNames, n) {
+		if preserveDetected && slices.Contains(DetectedLevelFieldNames, n) {
 			// The detected_level derivation reads these names as stored
 			// (severity-detected-level-derivation); they keep the stored field.
 			continue

@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/lokierr"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translate"
 )
@@ -109,6 +110,14 @@ func (p *Proxy) plainStreamLabelNames(ctx context.Context, query string) []strin
 func (p *Proxy) plainStreamLabelNamesFrom(ctx context.Context, query string, known func(context.Context) []string) []string {
 	if ctx.Value(origRequestKey) == nil || !p.lokiCompatibleProfile() {
 		return nil
+	}
+	// The grouping key has to survive the parser on the first request,
+	// including on replicas without a tenant label listing yet.
+	if isBareLevelCount(query) {
+		lt := p.labelsFor(ctx)
+		if lt.ToVL("level") == "level" && !lt.isAliasLabel("level") {
+			return []string{"level"}
+		}
 	}
 	if !parserKeywordRE.MatchString(query) {
 		if !rangeFunctionRE.MatchString(query) {
@@ -422,4 +431,31 @@ func (p *Proxy) responseNamesCacheKey(r *http.Request, query string) string {
 // streamLabelsCacheKey keys a translation by the names it was made for.
 func streamLabelsCacheKey(names []string) string {
 	return "\x00sl:" + strings.Join(names, ",")
+}
+
+// isBareLevelCount scopes the stream-tag restoration to sums that only
+// group by level. Restoring it before deriving detected_level would change
+// that label, and filters and later stages can observe parser collisions.
+func isBareLevelCount(q string) bool {
+	if !strings.Contains(q, "level") || !containsWord(q, "logfmt", spelledOtherwise(q)) {
+		return false
+	}
+	e, ok := sharedLogQLExpr(q)
+	if !ok {
+		return false
+	}
+	v, ok := e.(*logql.VectorAggregation)
+	if !ok || v.Op != logql.VectorSum || v.Grouping == nil || v.Grouping.Without || len(v.Grouping.Labels) != 1 || v.Grouping.Labels[0] != "level" {
+		return false
+	}
+	a, ok := v.Inner.(*logql.RangeAggregation)
+	if !ok || a.Op != logql.RangeCountOverTime || a.Grouping != nil {
+		return false
+	}
+	l, ok := a.Inner.(*logql.LogQuery)
+	if !ok || len(l.Pipeline) != 1 {
+		return false
+	}
+	p, ok := l.Pipeline[0].(*logql.ParserStage)
+	return ok && p.Type == logql.ParserLogfmt && !p.Strict && !p.KeepEmpty && len(p.Fields) == 0 && p.Param == ""
 }
