@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/iotest"
 	"testing/synctest"
@@ -53,6 +54,9 @@ type metricFront struct {
 	// beforeReply is an optional in-memory latency/cancellation control.
 	beforeReply   func(*http.Request, string)
 	forwardNative func(*http.Request, []byte) metricVLAnswer
+	// bubbled counts the runs serving from inside a fake-clock bubble (runMetricHandler's replays), where an
+	// unrecorded request waits for its cancel at no wall time.
+	bubbled atomic.Int32
 
 	mu       sync.Mutex
 	recorded map[string]metricVLAnswer
@@ -132,7 +136,27 @@ func (s *metricFront) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	} else {
 		var ok bool
-		if a, ok = s.answers[shortHash(key)]; !ok {
+		if a, ok = s.answers[shortHash(key)]; !ok && s.bubbled.Load() > 0 {
+			// A request the proxy gives up before its answer (a speculative ask whose result a sibling read made
+			// moot, canceled) shapes no answer, so its absence from the recordings is no staleness: how far such a
+			// request gets before the cancel depends on scheduling. Wait for the cancel (a fake clock advances only
+			// when every goroutine waits, so a request nothing cancels still fails, at no wall time: the wait is long
+			// so that the handler's own timers come first).
+			select {
+			case <-r.Context().Done():
+				s.mu.Lock()
+				for i := len(s.sent) - 1; i >= 0; i-- {
+					if s.sent[i] == key {
+						s.sent = append(s.sent[:i], s.sent[i+1:]...)
+						break
+					}
+				}
+				s.mu.Unlock()
+				return
+			case <-time.After(10 * time.Hour):
+			}
+		}
+		if !ok {
 			s.mu.Lock()
 			s.missing = append(s.missing, key)
 			s.mu.Unlock()
@@ -399,6 +423,10 @@ func runMetricHandler(t *testing.T, prof diffProfile, mr metricRequest, front *m
 		}()
 	}
 	var result metricHandlerRun
+	if front.upstream == "" {
+		front.bubbled.Add(1)
+		defer front.bubbled.Add(-1)
+	}
 	synctest.Test(t, func(t *testing.T) {
 		// Every fixture window is historical. Keep the clock after its last input,
 		// while elapsed time and bounded probe deadlines stay deterministic.

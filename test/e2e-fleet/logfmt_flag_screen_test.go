@@ -19,7 +19,7 @@ import (
 //   - replica a screens a window (one read of the whole window); b and c answer a window inside a's hours from a's
 //     verdicts, with no screen read (pushed to the key's replicas, or read from one);
 //   - b, after losing its memory and its disk, reads the verdicts from its peers again (two copies a key);
-//   - with a and c down, b answers a window it has the verdicts of;
+//   - with a and c down, b answers a window it has the verdicts of (with two copies a key, from its own copy: no read);
 //   - with every replica's caches lost, a screens the window from VictoriaLogs again, with the answer it gave first,
 //     equal to Loki's.
 //
@@ -110,6 +110,11 @@ func logfmtFlagScreenVerdictsReachPeers(t *testing.T, rf int) {
 	waitProxyReady(t, proxyAddrs[0])
 	waitProxyReady(t, proxyAddrs[2])
 	t.Logf("replica b alone answered in %s with %v screen reads", took, aloneReads)
+	if rf >= 2 && aloneReads != 0 {
+		// b read the verdicts from its peers after losing its disk (step 3) and keeps them: the owners down, it answers
+		// from them.
+		t.Fatalf("replica b alone: %v screen reads, want none (it holds the verdicts)", aloneReads)
+	}
 	requireSameMatrix(t, "replica b alone", alone, ask(2, f, e))
 
 	// 5. Every replica loses its caches: a screens the window from VictoriaLogs again, with its first answer, Loki's.
