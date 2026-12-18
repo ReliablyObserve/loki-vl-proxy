@@ -1271,7 +1271,8 @@
    "id": "explore-logfmt-level-count",
    "kind": "explore",
    "case_id": "logfmt_level_count_range",
-   "ranges": ["1h", "3h"],
+   "ranges": ["1h", "6h"],
+   "ci_ranges": ["1h"],
    "covers": ["semantics/logfmt-level-group-membership-residual", "parser-logfmt", "loki_api_v1_query_range"],
    "fixes": ["semantics/logfmt-level-group-membership-residual"]
   },
