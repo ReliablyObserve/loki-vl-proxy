@@ -88,6 +88,7 @@ smoke	internal/proxy	FuzzQueryRangeWindowGridPieces	20s	60s	windowed log query h
 smoke	internal/proxy	FuzzQueryStepsRoundTrip	12s	-	settled steps parse, merge and write-back
 smoke	internal/proxy	FuzzSlidingWithoutCut	12s	-	sliding sum without cut vs per-stream fold
 smoke	internal/proxy	FuzzQuantileSlider	12s	-	sliding quantile vs window sort
+smoke	internal/proxy	FuzzMetricSamplePrecision	12s	-	metric sample text for string and byte writers
 smoke	internal/proxy	FuzzSortQuantileSamples	12s	-	quantile counts time sort
 smoke	internal/proxy	FuzzRateCounterOneSample	12s	-	rate_counter one-sample proof vs Loki
 smoke	internal/proxy	FuzzFoldBinaryAggregation	12s	-	fold an aggregation over a binary
