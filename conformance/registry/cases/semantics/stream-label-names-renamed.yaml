@@ -67,3 +67,11 @@ gap:
   visual: none
   visual_reason: 'stream labels of this shape are not in the stack data'
   clusters: []
+
+perf:
+  max_ratio: 2.0
+  target_ratio: 1.0
+  modes: [cold, warm, refresh]
+  locked: false
+  locked_since: null
+  effort_exception: null
