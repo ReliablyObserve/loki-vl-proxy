@@ -1,0 +1,199 @@
+package proxy
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/hex"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// The flag screen's clean verdicts. The screen (logfmtFlagCandidates) counts the rows of a window its candidates
+// filter keeps; a count of none says the window holds no row the flags may read otherwise. That is a fact about the
+// stored rows of each hour of the window, the same for every query of the same selector and candidates filter: each
+// settled hour (epoch-aligned) a clean read covered is kept as clean, with the part of the hour the read covered, so a
+// later window of the selector reads only the part no verdict covers (a refresh: the hours after the last settled one),
+// and a window every verdict covers reads nothing.
+//
+//   - Settled hours only (rootVerdictSettled: the hour ended before -query-range-freshness), kept in memory, on disk and
+//     at the key's peer owner for -query-range-history-cache-ttl; an hour near now is never kept: rows still arrive.
+//   - The key is every input the count reads, each length-prefixed (appendField) and hashed: the verdict version
+//     (flagScreenCleanVersion), the VictoriaLogs gate set, the request's scope (tenant, routing, forwarded identity),
+//     the read's filter text (the selector and the candidates filter, which carries the flags and the grouping labels)
+//     and the hour. A key computed with forwarded credentials stays on its replica (credentialScopeMark).
+//   - Only a clean count is kept. A window with candidates is read again on each request.
+//   - Deleted rows only remove candidates: a clean verdict stays true. A row ingested later than the freshness window
+//     into a settled hour is the hazard every settled answer shares; the history TTL bounds it.
+
+// flagScreenChunk is the length of the time a clean verdict covers (epoch-aligned).
+const flagScreenChunk = time.Hour
+
+// flagScreenCleanVersion names what a clean verdict means and how its key is built; bump it when either changes, so
+// no replica reads a verdict another build wrote under other rules.
+const flagScreenCleanVersion = "1"
+
+// flagScreenOperation is the internal operation counting the screen's reads and verdicts
+// (loki_vl_proxy_internal_operation_total{operation="logfmt_flag_screen"}): outcomes warm (no read: every part
+// covered), narrowed (a read of the uncovered part only), cold (a read of the whole window), chunk_hit, chunk_miss,
+// stored, bypass_cache_off (no cache or no history TTL), bypass_recent (no settled hour in the window).
+const flagScreenOperation = "logfmt_flag_screen"
+
+// flagScreenCleanKey is the key of filter's clean verdict over the hour starting at hour.
+func (p *Proxy) flagScreenCleanKey(ctx context.Context, filter string, hour time.Time) string {
+	scope := p.contextScopeFingerprint(ctx)
+	in := make([]byte, 0, 96+len(scope)+len(filter))
+	in = appendField(in, flagScreenCleanVersion)
+	in = appendField(in, p.caps.Backend().Digest())
+	in = appendField(in, scope)
+	in = appendField(in, filter)
+	in = binary.AppendVarint(in, hour.Unix())
+	sum := sha256.Sum256(in)
+	return "logfmt-flag-screen-clean:v" + flagScreenCleanVersion + ":" + hex.EncodeToString(sum[:]) + credentialScopeMark(scope)
+}
+
+// flagScreenCacheable reports whether the hour starting at hour may hold a clean verdict: it has settled.
+func (p *Proxy) flagScreenCacheable(hour time.Time) bool {
+	return p.cache != nil && p.rootVerdictSettled(hour.Add(flagScreenChunk))
+}
+
+// flagScreenPart is the part of [from, to] (both included) in the hour starting at hour.
+func flagScreenPart(hour, from, to time.Time) (time.Time, time.Time) {
+	lo, hi := hour, hour.Add(flagScreenChunk-time.Nanosecond)
+	if from.After(lo) {
+		lo = from
+	}
+	if to.Before(hi) {
+		hi = to
+	}
+	return lo, hi
+}
+
+// flagScreenCovered reads the clean verdict of filter's hour: the part of the hour a clean read covered.
+func (p *Proxy) flagScreenCovered(ctx context.Context, filter string, hour time.Time) (from, to time.Time, ok bool) {
+	raw, hit := p.cacheGet(ctx, p.cache, p.flagScreenCleanKey(ctx, filter, hour))
+	if hit {
+		if a, b, found := strings.Cut(string(raw), " "); found {
+			fromNs, err1 := strconv.ParseInt(a, 10, 64)
+			toNs, err2 := strconv.ParseInt(b, 10, 64)
+			if err1 == nil && err2 == nil && fromNs <= toNs {
+				p.recordFlagScreen("chunk_hit")
+				return time.Unix(0, fromNs), time.Unix(0, toNs), true
+			}
+		}
+	}
+	p.recordFlagScreen("chunk_miss")
+	return time.Time{}, time.Time{}, false
+}
+
+// flagScreenSpan is the part of [from, to] (both included) the screen of filter still reads: from the first instant
+// no clean verdict covers to the last, one read. read is false when verdicts cover the whole window. The hours are
+// looked up from the oldest on to the first one not covered, then from the newest settled one back to the last one
+// not covered: a cold window looks up two hours, a covered one each of its hours once.
+func (p *Proxy) flagScreenSpan(ctx context.Context, filter string, from, to time.Time) (lo, hi time.Time, read bool) {
+	if p.cache == nil || p.queryRangeHistoryCacheTTL <= 0 {
+		p.recordFlagScreen("bypass_cache_off")
+		return from, to, true
+	}
+	first := from.Truncate(flagScreenChunk)
+	if !p.flagScreenCacheable(first) {
+		p.recordFlagScreen("bypass_recent")
+		return from, to, true
+	}
+	last := first // the newest settled hour of the window
+	for h := first.Add(flagScreenChunk); !h.After(to) && p.flagScreenCacheable(h); h = h.Add(flagScreenChunk) {
+		last = h
+	}
+	lo, hi = from, to
+	h := first
+	for ; !h.After(last); h = h.Add(flagScreenChunk) {
+		partFrom, partTo := flagScreenPart(h, from, to)
+		coveredFrom, coveredTo, ok := p.flagScreenCovered(ctx, filter, h)
+		if ok && !coveredFrom.After(partFrom) && !coveredTo.Before(partTo) {
+			continue
+		}
+		if ok && !coveredFrom.After(partFrom) && !coveredTo.Before(partFrom) {
+			partFrom = coveredTo.Add(time.Nanosecond)
+		}
+		lo = partFrom
+		break
+	}
+	if h.After(last) {
+		if lastTo := last.Add(flagScreenChunk - time.Nanosecond); !lastTo.Before(to) {
+			p.recordFlagScreen("warm")
+			return from, to, false // every hour of the window covered
+		}
+		lo = last.Add(flagScreenChunk) // the hours after the last settled one
+		p.recordFlagScreen("narrowed")
+		return lo, to, true
+	}
+	if to.Before(last.Add(flagScreenChunk)) {
+		// The window ends in a settled hour: the newest uncovered instant is found from that hour back.
+		for k := last; k.After(h); k = k.Add(-flagScreenChunk) {
+			partFrom, partTo := flagScreenPart(k, from, to)
+			coveredFrom, coveredTo, ok := p.flagScreenCovered(ctx, filter, k)
+			if ok && !coveredFrom.After(partFrom) && !coveredTo.Before(partTo) {
+				hi = partFrom.Add(-time.Nanosecond)
+				continue
+			}
+			hi = partTo
+			if ok && !coveredFrom.After(partTo) && !coveredTo.Before(partTo) {
+				hi = coveredFrom.Add(-time.Nanosecond)
+			}
+			break
+		}
+	}
+	if lo.Equal(from) && hi.Equal(to) {
+		p.recordFlagScreen("cold")
+	} else {
+		p.recordFlagScreen("narrowed")
+	}
+	return lo, hi, true
+}
+
+// storeFlagScreenClean keeps filter's clean verdict for every settled hour a clean read of [from, to] (both included)
+// covered, with the part of the hour it covered.
+func (p *Proxy) storeFlagScreenClean(ctx context.Context, filter string, from, to time.Time) {
+	if p.cache == nil || p.queryRangeHistoryCacheTTL <= 0 {
+		return
+	}
+	for h := from.Truncate(flagScreenChunk); !h.After(to) && p.flagScreenCacheable(h); h = h.Add(flagScreenChunk) {
+		partFrom, partTo := flagScreenPart(h, from, to)
+		if coveredFrom, coveredTo, ok := p.flagScreenPeek(ctx, filter, h); ok &&
+			!coveredFrom.After(partTo.Add(time.Nanosecond)) && !coveredTo.Before(partFrom.Add(-time.Nanosecond)) {
+			// Adjacent or overlapping parts of one hour join.
+			if coveredFrom.Before(partFrom) {
+				partFrom = coveredFrom
+			}
+			if coveredTo.After(partTo) {
+				partTo = coveredTo
+			}
+		}
+		value := strconv.FormatInt(partFrom.UnixNano(), 10) + " " + strconv.FormatInt(partTo.UnixNano(), 10)
+		p.cache.SetWithTTL(p.flagScreenCleanKey(ctx, filter, h), []byte(value), p.queryRangeHistoryCacheTTL)
+		p.recordFlagScreen("stored")
+	}
+}
+
+// flagScreenPeek reads this replica's memory of filter's hour (no peer read): the part an earlier verdict covered,
+// joined with a new one when they meet.
+func (p *Proxy) flagScreenPeek(ctx context.Context, filter string, hour time.Time) (from, to time.Time, ok bool) {
+	raw, hit := p.cachePeek(ctx, p.cache, p.flagScreenCleanKey(ctx, filter, hour))
+	if !hit {
+		return time.Time{}, time.Time{}, false
+	}
+	a, b, found := strings.Cut(string(raw), " ")
+	fromNs, err1 := strconv.ParseInt(a, 10, 64)
+	toNs, err2 := strconv.ParseInt(b, 10, 64)
+	if !found || err1 != nil || err2 != nil || fromNs > toNs {
+		return time.Time{}, time.Time{}, false
+	}
+	return time.Unix(0, fromNs), time.Unix(0, toNs), true
+}
+
+func (p *Proxy) recordFlagScreen(outcome string) {
+	if p.metrics != nil {
+		p.metrics.RecordInternalOperation(flagScreenOperation, outcome, 0)
+	}
+}

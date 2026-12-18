@@ -1,0 +1,315 @@
+package proxy
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/cache"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/lower"
+)
+
+// TestFlagScreenCleanKeyKeepsEveryFieldApart: the clean verdict's key names its version, the VictoriaLogs gate set, the
+// request's scope, the read's filter text and the hour, each length-prefixed: two filters that would join to the same
+// text with a delimiter, two tenants and two hours get keys of their own, and a key computed with forwarded
+// credentials stays recognisable (no peer push).
+//
+// conformance: quality/logfmt-flag-screen-clean-verdicts
+func TestFlagScreenCleanKeyKeepsEveryFieldApart(t *testing.T) {
+	p := newTestProxyWithOptions(t)
+	ctx := context.WithValue(context.Background(), orgIDKey, "a")
+	other := context.WithValue(context.Background(), orgIDKey, "b")
+	hour := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	keys := map[string]string{}
+	for name, k := range map[string]string{
+		"base":         p.flagScreenCleanKey(ctx, `{app="a"} NOT _msg:~"x"`, hour),
+		"other filter": p.flagScreenCleanKey(ctx, `{app="a"} NOT _msg:~"y"`, hour),
+		"other tenant": p.flagScreenCleanKey(other, `{app="a"} NOT _msg:~"x"`, hour),
+		"other hour":   p.flagScreenCleanKey(ctx, `{app="a"} NOT _msg:~"x"`, hour.Add(time.Hour)),
+		"split field":  p.flagScreenCleanKey(ctx, `{app="a"} NOT _msg:~"x"`+"\x00", hour),
+	} {
+		if prev, dup := keys[k]; dup {
+			t.Fatalf("%s and %s share the key %s", name, prev, k)
+		}
+		keys[k] = name
+		if !strings.HasPrefix(k, "logfmt-flag-screen-clean:v"+flagScreenCleanVersion+":") || !peerPushAllowed(k) {
+			t.Fatalf("%s: key %q", name, k)
+		}
+	}
+	if got := appendField(appendField(nil, "ab"), "c"); string(got) == string(appendField(appendField(nil, "a"), "bc")) {
+		t.Fatal("appendField joins two field lists to the same bytes")
+	}
+}
+
+// flagScreenBackend is a VictoriaLogs serving app="a" lines of a key each (more distinct lines than any series limit),
+// one a second from first to last, every one plain for the flag screen unless bad names it: a candidate --strict
+// rejects. It counts each kind of read and keeps the windows of the screen's counts. When overlap is set, a screen's
+// count and the unflagged query's stats read each wait (up to two seconds) for the other, and overlapped tells
+// whether both were in flight at once.
+type flagScreenBackend struct {
+	mu          sync.Mutex
+	first, last time.Time
+	bad         time.Time
+	calls       map[string]int
+	screened    [][2]time.Time
+	overlap     bool
+	statsSeen   chan struct{}
+	screenSeen  chan struct{}
+	overlapped  bool
+	statsAlone  bool
+}
+
+// once closes c unless it is closed.
+func once(c chan struct{}) {
+	select {
+	case <-c:
+	default:
+		close(c)
+	}
+}
+
+func (b *flagScreenBackend) line(at time.Time) string {
+	if at.Equal(b.bad) {
+		return `k="unterminated method=GET`
+	}
+	return fmt.Sprintf("method=GET k%d=1", at.Unix())
+}
+
+func (b *flagScreenBackend) reset() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.calls, b.screened = map[string]int{}, nil
+	b.statsSeen, b.screenSeen, b.overlapped, b.statsAlone = make(chan struct{}), make(chan struct{}), false, false
+}
+
+func (b *flagScreenBackend) server(t *testing.T) *httptest.Server {
+	plain := regexp.MustCompile(lower.LogfmtFlagCandidates(false).(logsql.FieldFilter).Value)
+	stamp := func(v string) time.Time {
+		if ns, err := strconv.ParseInt(v, 10, 64); err == nil {
+			return time.Unix(0, ns)
+		}
+		at, _ := time.Parse(time.RFC3339Nano, v)
+		return at
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		query := r.Form.Get("query")
+		from, to := stamp(r.Form.Get("start")), stamp(r.Form.Get("end"))
+		lines := func(fn func(at time.Time)) {
+			for at := b.first; !at.After(b.last); at = at.Add(time.Second) {
+				if !at.Before(from) && at.Before(to) {
+					fn(at)
+				}
+			}
+		}
+		switch r.URL.Path {
+		case "/select/logsql/field_names":
+			_, _ = w.Write([]byte(`{"values":[{"value":"_msg","hits":100},{"value":"app","hits":100}]}`))
+		case "/select/logsql/stream_field_names":
+			_, _ = w.Write([]byte(`{"values":[{"value":"app","hits":1}]}`))
+		case "/select/logsql/stats_query_range":
+			b.mu.Lock()
+			b.calls["stats"]++
+			seen, screenSeen, wait := b.statsSeen, b.screenSeen, b.overlap
+			b.mu.Unlock()
+			once(seen)
+			if wait {
+				// Both reads in flight at once: the stats read waits for the screen's count as the count waits for it.
+				select {
+				case <-screenSeen:
+				case <-time.After(2 * time.Second):
+					b.mu.Lock()
+					b.statsAlone = true
+					b.mu.Unlock()
+				}
+			}
+			_, _ = w.Write([]byte(`{"status":"success","data":{"resultType":"matrix","result":[]}}`))
+		case "/select/logsql/query":
+			switch {
+			case strings.Contains(query, "NOT _msg:~") && strings.Contains(query, "count_uniq("):
+				b.mu.Lock()
+				b.calls["screen"]++
+				b.screened = append(b.screened, [2]time.Time{from, to})
+				wait, seen, screenSeen := b.overlap, b.statsSeen, b.screenSeen
+				b.mu.Unlock()
+				once(screenSeen)
+				if wait {
+					select {
+					case <-seen:
+						b.mu.Lock()
+						b.overlapped = true
+						b.mu.Unlock()
+					case <-time.After(2 * time.Second):
+					}
+				}
+				groups := map[string]bool{}
+				lines(func(at time.Time) {
+					if l := b.line(at); !plain.MatchString(l) {
+						groups[l] = true
+					}
+				})
+				fmt.Fprintf(w, `{"n":"%d"}`+"\n", len(groups))
+			case strings.Contains(query, "NOT _msg:~") && strings.Contains(query, "min(_time)"):
+				b.mu.Lock()
+				b.calls["list"]++
+				b.mu.Unlock()
+				lines(func(at time.Time) {
+					if l := b.line(at); !plain.MatchString(l) {
+						fmt.Fprintf(w, `{"_stream":"{app=\"a\"}","level":"","detected_level":"","_msg":%q,"n":%q}`+"\n", l, at.UTC().Format(time.RFC3339Nano))
+					}
+				})
+			case strings.Contains(query, "count_uniq("):
+				b.mu.Lock()
+				b.calls["bound"]++
+				b.mu.Unlock()
+				_, _ = w.Write([]byte(`{"n":"1000000"}` + "\n"))
+			default:
+				b.mu.Lock()
+				b.calls["rows"]++
+				b.mu.Unlock()
+				lines(func(at time.Time) {
+					fmt.Fprintf(w, `{"_time":%q,"_stream":"{app=\"a\"}","app":"a","_msg":%q}`+"\n", at.UTC().Format(time.RFC3339Nano), b.line(at))
+				})
+			}
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func (b *flagScreenBackend) snapshot() (map[string]int, [][2]time.Time, bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	calls := map[string]int{}
+	for k, v := range b.calls {
+		calls[k] = v
+	}
+	return calls, append([][2]time.Time(nil), b.screened...), b.overlapped && !b.statsAlone
+}
+
+func flagScreenProxy(t *testing.T, backend string, historyTTL time.Duration) *Proxy {
+	t.Helper()
+	p, err := New(Config{BackendURL: backend, Cache: cache.New(60*time.Second, 1000), LogLevel: "error",
+		LabelStyle: LabelStyleUnderscores, MetadataFieldMode: MetadataFieldModeTranslated, MaxStatsQuerySeries: 30,
+		QueryRangeHistoryCacheTTL: historyTTL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { closeTestProxy(p) })
+	return p
+}
+
+func askFlagScreen(p *Proxy, q string, start, end time.Time) *httptest.ResponseRecorder {
+	params := url.Values{"query": {q}, "start": {fmt.Sprint(start.UnixNano())}, "end": {fmt.Sprint(end.UnixNano())}, "step": {"60"}}
+	rec := httptest.NewRecorder()
+	p.lowercaseQueryKeywords(p.handleQueryRange)(rec, httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range?"+params.Encode(), nil))
+	return rec
+}
+
+// TestLogfmtFlagScreenKeepsSettledHoursClean: a clean screen (no candidate row) keeps each settled hour it read as
+// clean, so the next window of the selector reads only the part no verdict covers: a window inside the covered hours
+// reads nothing, a window moved past them reads the new part alone (one read), a window near now reads its recent
+// hours again on every request (never kept), a window with a candidate keeps nothing, and with the history TTL off
+// nothing is kept. Every answer is the query without the flags, as without the verdicts.
+//
+// conformance: quality/logfmt-flag-screen-clean-verdicts
+func TestLogfmtFlagScreenKeepsSettledHoursClean(t *testing.T) {
+	const q = `sum by (method) (count_over_time({app="a"} | logfmt --strict [1m]))`
+	const unflagged = `sum by (method) (count_over_time({app="a"} | logfmt [1m]))`
+	now := time.Now()
+	h := now.Truncate(time.Hour).Add(-6 * time.Hour)
+	b := &flagScreenBackend{first: h.Add(-time.Hour), last: now.Add(time.Hour)}
+	srv := b.server(t)
+	check := func(p *Proxy, start, end time.Time, wantScreens int, what string) [][2]time.Time {
+		t.Helper()
+		b.reset()
+		got := askFlagScreen(p, q, start, end)
+		calls, screened, _ := b.snapshot()
+		if calls["screen"] != wantScreens {
+			t.Fatalf("%s: %d screen reads %v (calls %v), want %d", what, calls["screen"], screened, calls, wantScreens)
+		}
+		want := askFlagScreen(flagScreenProxy(t, srv.URL, 0), unflagged, start, end)
+		if got.Code != http.StatusOK || got.Code != want.Code || got.Body.String() != want.Body.String() {
+			t.Fatalf("%s: %d %.200s, the unflagged query %d %.200s", what, got.Code, got.Body.String(), want.Code, want.Body.String())
+		}
+		return screened
+	}
+	p := flagScreenProxy(t, srv.URL, time.Hour)
+	start, end := h.Add(10*time.Minute), h.Add(3*time.Hour+20*time.Minute) // settled: ends hours before now
+	if s := check(p, start, end, 1, "cold"); !s[0][0].Equal(start.Add(-time.Minute)) {
+		t.Fatalf("cold: read %v, want the whole window from %v", s, start.Add(-time.Minute))
+	}
+	check(p, start.Add(5*time.Minute), end.Add(-5*time.Minute), 0, "inside the covered hours")
+	moved := check(p, start.Add(20*time.Minute), end.Add(20*time.Minute), 1, "moved past them")
+	if got := moved[0]; got[0].Before(end) || got[1].After(end.Add(20*time.Minute+time.Second)) {
+		t.Fatalf("moved: read %v, want only (%v, %v]", got, end, end.Add(20*time.Minute))
+	}
+	check(p, start.Add(20*time.Minute), end.Add(20*time.Minute), 0, "the moved window again")
+
+	// Near now: the hours that have not settled are read on every request, and never kept.
+	recentStart := now.Add(-90 * time.Minute)
+	check(p, recentStart, now, 1, "near now")
+	s := check(p, recentStart.Add(time.Minute), now.Add(time.Minute), 1, "near now, moved")
+	settled := now.Add(-10 * time.Minute).Truncate(time.Hour) // -query-range-freshness 10m
+	if !s[0][0].Before(settled.Add(time.Nanosecond)) || s[0][0].Before(settled.Add(-time.Hour)) {
+		t.Fatalf("near now, moved: read %v, want from the first hour not settled (%v) on", s, settled)
+	}
+	if _, _, ok := p.flagScreenCovered(context.Background(), "", now.Truncate(time.Hour)); ok {
+		t.Fatal("an hour near now holds a verdict")
+	}
+
+	// Without the history TTL nothing is kept.
+	off := flagScreenProxy(t, srv.URL, 0)
+	check(off, start, end, 1, "history TTL off, cold")
+	check(off, start.Add(5*time.Minute), end.Add(-5*time.Minute), 1, "history TTL off, inside")
+}
+
+// TestLogfmtFlagScreenKeepsNothingWithCandidates: a window holding a row --strict rejects keeps no clean verdict for
+// any of its hours, and its answer is Loki's pipeline error as before.
+//
+// conformance: quality/logfmt-flag-screen-clean-verdicts
+func TestLogfmtFlagScreenKeepsNothingWithCandidates(t *testing.T) {
+	const q = `sum by (method) (count_over_time({app="a"} | logfmt --strict [1m]))`
+	h := time.Now().Truncate(time.Hour).Add(-6 * time.Hour)
+	b := &flagScreenBackend{first: h.Add(-time.Hour), last: h.Add(5 * time.Hour), bad: h.Add(2*time.Hour + 30*time.Minute)}
+	srv := b.server(t)
+	p := flagScreenProxy(t, srv.URL, time.Hour)
+	start, end := h.Add(10*time.Minute), h.Add(3*time.Hour+20*time.Minute)
+	for i, w := range [][2]time.Time{{start, end}, {start.Add(5 * time.Minute), end.Add(-5 * time.Minute)}} {
+		b.reset()
+		got := askFlagScreen(p, q, w[0], w[1])
+		calls, _, _ := b.snapshot()
+		if got.Code != http.StatusBadRequest || !strings.Contains(got.Body.String(), "LogfmtParserErr") || calls["screen"] != 1 {
+			t.Fatalf("request %d: %d %.200s, calls %v: want Loki's pipeline error after one screen read", i, got.Code, got.Body.String(), calls)
+		}
+	}
+}
+
+// TestLogfmtFlagScreenAsksUnflaggedBeside: the unflagged query's answer is asked while the screen reads (its stats
+// read arrives before the screen's count answers), so a clean window costs the longer of the two reads.
+//
+// conformance: quality/logfmt-flag-screen-clean-verdicts
+func TestLogfmtFlagScreenAsksUnflaggedBeside(t *testing.T) {
+	const q = `sum by (method) (count_over_time({app="a"} | logfmt --strict [1m]))`
+	h := time.Now().Truncate(time.Hour).Add(-6 * time.Hour)
+	b := &flagScreenBackend{first: h.Add(-time.Hour), last: h.Add(5 * time.Hour), overlap: true}
+	srv := b.server(t)
+	p := flagScreenProxy(t, srv.URL, time.Hour)
+	b.reset()
+	got := askFlagScreen(p, q, h.Add(10*time.Minute), h.Add(2*time.Hour))
+	calls, _, overlapped := b.snapshot()
+	if got.Code != http.StatusOK || calls["screen"] != 1 || !overlapped {
+		t.Fatalf("%d %.200s, calls %v, the unflagged read beside the screen: %v", got.Code, got.Body.String(), calls, overlapped)
+	}
+}

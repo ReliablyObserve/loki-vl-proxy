@@ -1,0 +1,69 @@
+id: quality/logfmt-flag-screen-clean-verdicts
+title: the flag screen of a hinted sum by over `| logfmt --strict` or `--keep-empty` past the series limit keeps each settled clean hour, and asks the unflagged answer beside its read (fixed)
+proves:
+  - data-probing-and-freshness
+  - loki_api_v1_query_range
+consumer: explore
+why: |
+  A wrapped flagged logfmt query whose window holds more distinct lines than
+  the series limit, under a sum by labels Loki's parser hints read, is
+  answered by the flag screen: VictoriaLogs counts the window's rows a flag
+  may read otherwise (the candidates); a window without one is the query
+  without the flags, asked through the handlers. On the 2026-12-18 stack
+  (20 lines a second, `sum by (path) (rate({app="lf-perline"} | logfmt
+  --keep-empty [5m]))`) the count read the whole window on every request,
+  about 760 ms at 24h, then the unflagged query was asked after it.
+
+  Fixed: the count of a window without a candidate is a fact about the stored
+  rows of each hour of it, the same for every query of the same selector and
+  candidates filter. Each settled hour (epoch-aligned, ended before
+  -query-range-freshness) a clean count covered is kept as clean with the part
+  of the hour it covered, in the shared cache tiers (memory, disk, the key's
+  peer owner) for -query-range-history-cache-ttl. A later window of the
+  selector counts only the part no kept hour covers, in one read: a window
+  inside the kept hours reads nothing, a refresh reads the hours that have
+  not settled. The unflagged query's answer is asked beside the count and
+  dropped (its read stopped) when the count finds a candidate, so a clean
+  window costs the longer of the two reads, not their sum, with the same two
+  reads per request.
+
+  The key holds, each length-prefixed and hashed: the verdict version, the
+  VictoriaLogs gate set, the request's scope (tenant, routing, forwarded
+  identity; a key computed with forwarded credentials stays on its replica),
+  the count's filter text (the selector and the candidates filter, which
+  carries the flags and the grouping labels) and the hour. Only a clean count
+  is kept; an hour near now never is. A delete only removes rows, so a clean
+  hour stays clean; a row ingested into a settled hour later than the
+  freshness window shows once the verdict expires, as for every settled
+  answer. The count is a /select/logsql/query read without a row limit, so it
+  takes a heavy-query slot from -backend-heavy-query-min-range (6h) on, as
+  before; a request's two reads beside each other may hold two.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'sum by (path) (rate({app="lf-perline"} | logfmt --keep-empty [5m]))'
+    start: 'now-24h'
+    end: 'now'
+    step: '60'
+  headers:
+    X-Scope-OrgID: "0"
+compare:
+  mode: exact
+  fields: [data.result]
+  expect: |
+    The answer of the query without the flags, as before; a window inside
+    kept hours sends the count no read, a moved window counts its new part
+    alone.
+gap:
+  status: fixed
+  fixed_by: "this change"
+  impact: explore-visible
+  visual: none
+  visual_reason: 'a latency change: every answer is the one the screen gave before, proven by the cache-on/off tests and the flags differential'
+  effort: M
+  area: 'internal/proxy/logfmt_flag_screen_cache.go (flagScreenSpan, storeFlagScreenClean); internal/proxy/logfmt_flag_candidates.go (logfmtFlagCandidates, serveFlagsByCandidates)'
+  loki: 'answers from its results cache per split; the flags change no cost there'
+  proxy: 'settled clean hours kept in the shared tiers; the unflagged answer asked beside the count'
+  planned_test: 'TestFlagScreenCleanKeyKeepsEveryFieldApart, TestLogfmtFlagScreenKeepsSettledHoursClean, TestLogfmtFlagScreenKeepsNothingWithCandidates, TestLogfmtFlagScreenAsksUnflaggedBeside (internal/proxy); TestFleet_LogfmtFlagScreenVerdictsReachPeers (test/e2e-fleet)'
+  clusters: []

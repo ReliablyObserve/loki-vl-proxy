@@ -688,5 +688,40 @@
         "case": "performance/patterns-owner-wait"
       }
     ]
+  },
+  {
+    "mechanism": "logfmt-flag-screen-verdicts",
+    "package": "internal/proxy",
+    "helper": "flagScreenSpan",
+    "uses": [
+      {
+        "family": "flag screen of a hinted sum by over logfmt --strict or --keep-empty past the series limit",
+        "callers": [
+          "logfmt_flag_candidates.go#logfmtFlagCandidates"
+        ],
+        "case": "quality/logfmt-flag-screen-clean-verdicts",
+        "test": "TestLogfmtFlagScreenKeepsSettledHoursClean"
+      }
+    ],
+    "reviews": [
+      {
+        "family": "bounded distinct line count of the logfmt identity (the screen's first read)",
+        "status": "candidate",
+        "reason": "A settled hour that alone holds more distinct lines than the limit decides every window holding it (past the limit) with no read; a count under the limit does not add across hours (lines repeat), so only the past-the-limit verdict could be kept per hour. Not measured yet: the count's cost per window on the stack first.",
+        "case": "quality/logfmt-flag-screen-clean-verdicts"
+      },
+      {
+        "family": "covered window probe of the parser checks and level presence",
+        "status": "excluded",
+        "reason": "Its entry is one contiguous covered window per key, kept on the replica alone; the screen's verdicts are per hour, shared with the peers, and an hour holds no candidate whatever the window around it.",
+        "case": "semantics/json-metric-detected-level-derivation"
+      },
+      {
+        "family": "flagged windows with candidates (the span read, the paged rows)",
+        "status": "excluded",
+        "reason": "Their answer depends on the rows the flags read otherwise and on the steps around them; only a count of none is a fact about an hour alone.",
+        "case": "semantics/logfmt-flags-bare-metric-identity"
+      }
+    ]
   }
 ]

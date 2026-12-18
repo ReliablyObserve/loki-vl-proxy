@@ -20,6 +20,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   alongside that check, and answers a pipeline error there (as Loki does, from the first failing step) without waiting
   for the whole window to be counted and listed. One request counts a window's distinct lines once: the check and the
   line read that follows it share the count. The answers are unchanged.
+- That check of a sum by labels over a flagged range function whose window holds more distinct lines than the series
+  limit (for example `sum by (path) (rate({app="api"} | logfmt --keep-empty [5m]))`) remembers each settled hour that
+  holds no line the flags read differently, in memory, on disk and at the key's peer replica, for
+  `-query-range-history-cache-ttl`. A later window of the same selector checks only the hours no earlier check
+  covered: a window inside them makes no check read, a refresh checks its newest hours alone. The query without the
+  flags is asked while the check runs, and dropped when the check finds such a line. The answers are unchanged.
 
 ### Fixed
 

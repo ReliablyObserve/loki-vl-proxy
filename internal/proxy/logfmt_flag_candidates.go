@@ -92,6 +92,13 @@ type flagCandidates struct {
 func (p *Proxy) logfmtFlagCandidates(ctx context.Context, selector logsql.FilterExpr, from, to time.Time, screen flagScreen, budget int) (flagCandidates, bool) {
 	filter := logsql.AllOf{selector, screen.candidates}
 	strictOnly := screen.rejects != nil
+	// The settled hours clean verdicts cover hold no candidate row: the window's candidates are those of the part they
+	// do not cover (logfmt_flag_screen_cache.go), read alone.
+	filterText := logfmtIdentityLineText(filter)
+	from, to, read := p.flagScreenSpan(ctx, filterText, from, to)
+	if !read {
+		return flagCandidates{clean: true}, true
+	}
 	row, ok := p.rateCounterStatsRow(ctx, logfmtIdentityLineText(filter, lower.LogfmtFlagCandidateBound(budget)...), from, to)
 	if !ok {
 		return flagCandidates{}, false
@@ -101,6 +108,7 @@ func (p *Proxy) logfmtFlagCandidates(ctx context.Context, selector logsql.Filter
 	case err != nil || n > int64(budget) && !strictOnly:
 		return flagCandidates{}, false
 	case n == 0:
+		p.storeFlagScreenClean(ctx, filterText, from, to)
 		return flagCandidates{clean: true}, true
 	}
 	paged := n > int64(budget)
@@ -182,6 +190,31 @@ func (p *Proxy) serveFlagsByCandidates(r *http.Request, expr logqlpkg.Expr, tp *
 		return nil
 	}
 	from := start.Add(-rng)
+	text := logqlpkg.StripParserFlags(expr.String())
+	// The answer of a clean window, the query without the flags over every step, is asked beside the screen and
+	// dropped (its read stopped) when the screen finds candidates: a clean window costs the longer of the two reads,
+	// not their sum, and the request's calls are the same two.
+	askCtx, stopAsk := context.WithCancel(ctx)
+	asked := make(chan *bufferedResponseWriter, 1)
+	go func() {
+		defer func() {
+			if v := recover(); v != nil {
+				asked <- nil // the panic value can hold query text, so it is not logged: the flagged routes answer
+			}
+		}()
+		asked <- p.askUnflagged(r.WithContext(askCtx), text, instant, 0)
+	}()
+	var whole *bufferedResponseWriter
+	wait := func() *bufferedResponseWriter {
+		if asked != nil {
+			whole, asked = <-asked, nil
+		}
+		return whole
+	}
+	defer func() {
+		stopAsk()
+		wait()
+	}()
 	screen, done := p.flagScreenOf(ctx, expr, tp, stage)
 	defer done()
 	found, ok := p.logfmtFlagCandidates(ctx, selector, from, end, screen, limit)
@@ -189,7 +222,6 @@ func (p *Proxy) serveFlagsByCandidates(r *http.Request, expr logqlpkg.Expr, tp *
 		p.recordLogfmtIdentityLine("wrapped_candidates_refused", started)
 		return nil
 	}
-	text := logqlpkg.StripParserFlags(expr.String())
 	reduces := wrappedReducesSeries(tp)
 	// unflagged is the query without the flags over the steps up to endNs (0: all). The series limit it answers for
 	// an aggregation that may answer fewer series than its operand is not taken: the handlers may hold it on the
@@ -202,8 +234,8 @@ func (p *Proxy) serveFlagsByCandidates(r *http.Request, expr logqlpkg.Expr, tp *
 		return answer, true
 	}
 	clean := func() *bufferedResponseWriter {
-		answer, ok := unflagged(0)
-		if !ok {
+		answer := wait() // unflagged(0), asked beside the screen
+		if answer == nil || answer.code != http.StatusOK && (reduces || !seriesLimitFailure(answer.failure)) {
 			p.recordLogfmtIdentityLine("wrapped_candidates_refused", started)
 			return nil
 		}
@@ -227,6 +259,7 @@ func (p *Proxy) serveFlagsByCandidates(r *http.Request, expr logqlpkg.Expr, tp *
 	if at > end.UnixNano() {
 		return clean() // past the last step: no window reads it
 	}
+	stopAsk() // a step reads a rejected row: the answer is not the unflagged query's over every step
 	failed := p.spanAnswer(r, tp, at, at, reduces)
 	var pipelineErr *orderedJSONPipelineError
 	if failed.code == http.StatusOK || !errors.As(failed.failure, &pipelineErr) {
