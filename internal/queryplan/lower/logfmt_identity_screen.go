@@ -119,7 +119,8 @@ func LogfmtKeepEmptyGroupCandidates(groups []string) (logsql.FilterExpr, bool) {
 		}
 		for i := 0; i < len(g); i++ {
 			c := g[i]
-			if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || i > 0 && c >= '0' && c <= '9') {
+			letter := c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
+			if digit := c >= '0' && c <= '9'; !letter && (!digit || i == 0) {
 				return nil, false
 			}
 		}
