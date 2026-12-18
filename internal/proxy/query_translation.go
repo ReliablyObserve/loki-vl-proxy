@@ -571,6 +571,15 @@ func templateTranslateRefusal(ctx context.Context, logql string) error {
 	return templateFunctionOnVictoriaLogs(logql)
 }
 
+// finishTranslation applies the same stream label restoration to both
+// translation paths before caching the final query.
+func (p *Proxy) finishTranslation(configured *LabelTranslator, cacheKey, normalized string, streamLabels []string, text string) string {
+	if len(streamLabels) == 1 && streamLabels[0] == "level" && isBareLevelCount(normalized) {
+		text = translator.RestoreStreamLevel(text)
+	}
+	return p.cacheTranslation(configured, cacheKey, text)
+}
+
 // translateQueryOpts translates a query; keepLine translates a log query
 // with translator.TranslateLogQueryKeepingLine.
 func (p *Proxy) translateQueryOpts(ctx context.Context, logql string, keepLine bool) (string, error) {
@@ -648,12 +657,6 @@ func (p *Proxy) translateQueryOpts(ctx context.Context, logql string, keepLine b
 		caps.NoDetectedLevelBodyScan = !p.detectedLevelBodyScan
 		caps.ExactRegexps = exact // the key's reading of the gate (cacheKey)
 
-		finish := func(text string) string {
-			if len(streamLabels) == 1 && streamLabels[0] == "level" && isBareLevelCount(normalized) {
-				text = translator.RestoreStreamLevel(text)
-			}
-			return p.cacheTranslation(configured, cacheKey, text)
-		}
 		canon := logqlpkg.CanonicalizeLogRanges(normalized)
 		// A query the typed lowering covers is served from it: the same text, so the shadow has nothing to compare.
 		if p.queryPlanLowering {
@@ -678,7 +681,7 @@ func (p *Proxy) translateQueryOpts(ctx context.Context, logql string, keepLine b
 			}
 			seg.end(false)
 			if ok {
-				return translationResult{query: finish(lowered)}, nil
+				return translationResult{query: p.finishTranslation(configured, cacheKey, normalized, streamLabels, lowered)}, nil
 			}
 		}
 
@@ -707,7 +710,7 @@ func (p *Proxy) translateQueryOpts(ctx context.Context, logql string, keepLine b
 		}
 		legacy := translated
 		translated = exactTranslation(translated, caps.ExactRegexps)
-		translated = finish(translated)
+		translated = p.finishTranslation(configured, cacheKey, normalized, streamLabels, translated)
 		if p.loweringShadow != nil {
 			p.shadowLowering(shadowInput{query: normalized, keepLine: keepLine, label: labelFn, streamFields: streamFieldsMap, caps: caps, legacy: legacy, guardBytes: p.numericGuardMaxQueryBytes})
 		}
