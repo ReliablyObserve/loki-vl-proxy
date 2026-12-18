@@ -3934,6 +3934,7 @@
     "internal/querycorpus/listed_window_chunks_loki_diff_test.go | semantics/unwrap-per-series-identity-raw-rows",
     "internal/querycorpus/logql_surface_loki_test.go | architecture-syntax-package-layering",
     "internal/querycorpus/loki_tie_check_test.go | semantics/rank-over-binary-operation",
+    "internal/querycorpus/metric_replay_stability_test.go | architecture-syntax-package-layering",
     "internal/querycorpus/metric_stages_grid_test.go | architecture-syntax-package-layering",
     "internal/querycorpus/min_max_digits_loki_diff_test.go | semantics/min-max-over-time-loki-digits",
     "internal/querycorpus/min_max_digits_loki_diff_test.go | semantics/min-max-over-time-loki-digits-stats-route",
@@ -4984,7 +4985,7 @@
       "operator": 19
     },
     "claiming_tests": {
-      "go": 1195,
+      "go": 1196,
       "playwright": 3
     },
     "page_kinds": {
