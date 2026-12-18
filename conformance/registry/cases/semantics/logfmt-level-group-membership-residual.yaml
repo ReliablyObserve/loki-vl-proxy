@@ -64,7 +64,12 @@ why: |
   TestBareLevelCountCold covers the level-only grouped count below. It checks
   both lowering modes before a tenant stream listing is available, restores
   the stream tag ahead of the stored field copy, and fences earlier answers.
-  This translation check does not establish bare operand identity, max unwrap
+  TestBareLogfmtLevelCountMatchesLoki checks the exact ordered results against
+  recorded Loki and VictoriaLogs answers in logfmt-level-count-loki-diff.jsonl.gz.
+  The four fixtures cover a stream label, parsed-only level, metadata, and a
+  metadata collision with the stream tag. TestQuerySemanticsMatrix checks
+  logfmt_level_count_range and logfmt_level_count_instant with live backends.
+  The comparison does not establish bare operand identity, max unwrap
   or grouping by detected_level. The wider case remains open.
 
   Closure controls: Preserved-line fixture with separate stream level,
