@@ -874,7 +874,9 @@
      "path": "/loki/api/v1/detected_labels",
      "query": "{service_name=\"api-gateway\"}",
      "pre_flush_loki_ranges": [
-      "1h"
+      "1h",
+      "6h",
+      "24h"
      ],
      "headers": {
       "X-Query-Tags": "Source=grafana-lokiexplore-app",
@@ -882,6 +884,7 @@
      },
      "covers": [
       "loki_api_v1_detected_labels",
+      "drilldown/detected-labels-sampled-cardinality",
       "backend-admission-and-heavy-query-queueing"
      ]
     },
