@@ -21,7 +21,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   one range before, and read the rows around a flagged bucket in VictoriaLogs' order. It now looks the first window
   up when its read started after that window's start, and keeps the rows of the flagged step, earliest first, so the
   answer is Loki's complete 400 for a series of its first failing step. A request that answers no conversion error
-  makes no extra VictoriaLogs request.
+  makes no extra VictoriaLogs request. When the only value that does not convert was in the first window before that
+  read's start, the request answered 200 with no series where Loki fails. The read now starts at the bucket that
+  holds the first window, with the same number of VictoriaLogs calls.
 - A sum with no label over a rate or a count behind a `| keep` answered 400 `JSONParserErr` where Loki answers 200:
   `sum(rate({app="api"} | json | keep foo, pod [1m]))` failed on a line that is no JSON object. Loki needs no label
   of such a sum, so its parser skips every line; the proxy now does too, and answers Loki's value.
