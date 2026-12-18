@@ -3932,8 +3932,20 @@
     "internal/querycorpus/listed_projection_hazard_loki_diff_test.go | semantics/unwrap-extraction-list-route-open",
     "internal/querycorpus/listed_window_chunks_loki_diff_test.go | metric-series-identity",
     "internal/querycorpus/listed_window_chunks_loki_diff_test.go | semantics/unwrap-per-series-identity-raw-rows",
+    "internal/querycorpus/logfmt_filter_slow_probe_test.go | architecture-syntax-package-layering",
+    "internal/querycorpus/logfmt_filter_slow_probe_test.go | loki_api_v1_query_range",
+    "internal/querycorpus/logfmt_filter_slow_probe_test.go | parser-logfmt",
+    "internal/querycorpus/logfmt_filter_slow_probe_test.go | semantics/logfmt-filter-native-guards",
+    "internal/querycorpus/logfmt_offset_probe_test.go | architecture-syntax-package-layering",
+    "internal/querycorpus/logfmt_offset_probe_test.go | loki_api_v1_query_range",
+    "internal/querycorpus/logfmt_offset_probe_test.go | parser-json",
+    "internal/querycorpus/logfmt_offset_probe_test.go | parser-logfmt",
+    "internal/querycorpus/logfmt_offset_probe_test.go | semantics/avg-over-time-loki-mean",
+    "internal/querycorpus/logfmt_offset_probe_test.go | semantics/unwrap-conversion-error",
+    "internal/querycorpus/logfmt_offset_probe_test.go | semantics/unwrap-over-time-range-windows",
     "internal/querycorpus/logql_surface_loki_test.go | architecture-syntax-package-layering",
     "internal/querycorpus/loki_tie_check_test.go | semantics/rank-over-binary-operation",
+    "internal/querycorpus/metric_replay_stability_test.go | architecture-syntax-package-layering",
     "internal/querycorpus/metric_stages_grid_test.go | architecture-syntax-package-layering",
     "internal/querycorpus/min_max_digits_loki_diff_test.go | semantics/min-max-over-time-loki-digits",
     "internal/querycorpus/min_max_digits_loki_diff_test.go | semantics/min-max-over-time-loki-digits-stats-route",
@@ -4984,7 +4996,7 @@
       "operator": 19
     },
     "claiming_tests": {
-      "go": 1195,
+      "go": 1198,
       "playwright": 3
     },
     "page_kinds": {

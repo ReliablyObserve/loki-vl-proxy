@@ -518,6 +518,27 @@
       "require_non_empty": true
     },
     {
+      "id": "logfmt_level_count_range",
+      "family": "metric_aggregation",
+      "endpoint": "query_range",
+      "query": "sum by (level) (count_over_time({service_name=\"cache-redis\"} | logfmt [1m]))",
+      "step": "5",
+      "expectation": "success",
+      "expect_result_type": "matrix",
+      "compare": "metric_points",
+      "require_non_empty": true
+    },
+    {
+      "id": "logfmt_level_count_instant",
+      "family": "metric_aggregation",
+      "endpoint": "query",
+      "query": "sum by (level) (count_over_time({service_name=\"cache-redis\"} | logfmt [1m]))",
+      "expectation": "success",
+      "expect_result_type": "vector",
+      "compare": "metric_points",
+      "require_non_empty": true
+    },
+    {
       "id": "count_over_time_by_level",
       "family": "metric_aggregation",
       "endpoint": "query_range",
@@ -3204,6 +3225,16 @@
       "id": "count_with_logfmt",
       "category": "metric_range",
       "case_id": "perf_count_with_logfmt"
+    },
+    {
+      "id": "logfmt_level_count_range",
+      "category": "metric_agg",
+      "case_id": "logfmt_level_count_range"
+    },
+    {
+      "id": "logfmt_level_count_instant",
+      "category": "metric_agg",
+      "case_id": "logfmt_level_count_instant"
     },
     {
       "id": "sum_by",

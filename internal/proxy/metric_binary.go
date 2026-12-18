@@ -1953,6 +1953,11 @@ func (p *Proxy) proxyStatsQuery(w http.ResponseWriter, r *http.Request, stats ph
 	if topK, topKDesc, topKGroup, hasTopK := parseTopKWrapper(r.FormValue("query")); hasTopK {
 		body = applyTopKToVector(body, topK, topKDesc, topKGroup)
 	}
+	// Stats may return level groups in completion order. Loki orders the
+	// unranked instant result by its final labels, before a partial response.
+	if isBareLevelCount(originalLogql) {
+		body = sortSeriesByLabels(body, false)
+	}
 	// Loki applies max_query_series to instant queries as well: an error for a
 	// plain client, a partial vector with a warning for Logs Drilldown.
 	// An inner manual fold can still read under its row budget or grouped
