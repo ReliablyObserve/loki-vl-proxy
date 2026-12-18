@@ -48,7 +48,11 @@ why: |
     v1.49 step = range answer of this row now names `ok` (a series of the same
     first failing step, byte-equal to Loki's answer naming it, one of Loki's
     recorded choices) where it named `db timeout`: the re-recorded `limit 3`
-    lookup returns other rows of the window. TestUnwrapReadFromMissesFirstWindow
+    lookup returns other rows of the window. That run stays a raw paired
+    difference (the proxy's answer differs from Loki's primary answer), counted
+    apart from the verified nondeterminism of Loki's choice: it is a first-step
+    member and same-series equal, byte-equal to Loki's own recorded choice
+    naming `ok`. TestUnwrapReadFromMissesFirstWindow
     and TestUnwrapHitStepRows (internal/proxy) hold the two rules;
   - a comparison: `| unwrap v | v > 3` (Loki 3.7.7 answers 400 on a value v
     that does not parse; VictoriaLogs' `v:>3` drops it), `| unwrap v | n > 3`;
