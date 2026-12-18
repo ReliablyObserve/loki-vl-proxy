@@ -63,3 +63,49 @@ func TestOrderedJSONSpanErrorNamesEarliestFailingSeries(t *testing.T) {
 		})
 	}
 }
+
+// A failing row read before the span passes its row bound still fails the metric with Loki's pipeline error: the
+// read answers the earliest failing row it holds when it passes the bound, so a busy window after the failing line
+// answers the error at once, not the row limit.
+//
+// conformance: semantics/pipeline-error-series-outside-evaluated-windows, semantics/pipeline-error-text-parity
+func TestOrderedJSONSpanErrorPastTheRowBound(t *testing.T) {
+	start := time.Unix(1700000400, 0).UTC()
+	end := start.Add(2 * time.Minute)
+	plan, ok := compileOrderedMetric(`sum by (app) (count_over_time({app="a"} | json [1m]))`, true)
+	if !ok {
+		t.Fatal("expected an ordered JSON plan")
+	}
+	type line struct {
+		at  time.Time
+		msg string
+	}
+	lines := []line{{start.Add(61 * time.Second), "plain"}}
+	for i := 0; i < 40; i++ {
+		lines = append(lines, line{start.Add(62*time.Second + time.Duration(i)*time.Second), `{"k":"v"}`})
+	}
+	var reads int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		if r.URL.Path != "/select/logsql/query" {
+			http.Error(w, "unsupported", http.StatusBadRequest)
+			return
+		}
+		reads++
+		from, _ := time.Parse(time.RFC3339Nano, r.Form.Get("start"))
+		to, _ := time.Parse(time.RFC3339Nano, r.Form.Get("end"))
+		for _, l := range lines {
+			if !l.at.Before(from) && l.at.Before(to) {
+				_, _ = fmt.Fprintf(w, `{"_time":%q,"_stream":"{app=\"a\"}","_msg":%q,"app":"a"}`+"\n", l.at.Format(time.RFC3339Nano), l.msg)
+			}
+		}
+	}))
+	defer srv.Close()
+	p := newFilterPushdownProxy(t, srv.URL)
+	p.rangeMetricRowLimit = 8
+	_, err := p.collectOrderedJSONRowSpans(t.Context(), plan, "*", [][2]time.Time{{start, end}}, start, end, time.Minute)
+	if err == nil || !strings.Contains(err.Error(), "JSONParserErr") {
+		t.Fatalf("expected the pipeline error, got %v", err)
+	}
+	t.Logf("%d row reads", reads)
+}

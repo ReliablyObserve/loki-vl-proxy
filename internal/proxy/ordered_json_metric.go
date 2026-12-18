@@ -4541,17 +4541,28 @@ func (p *Proxy) readOrderedJSONMetricSpan(ctx context.Context, plan *orderedJSON
 	phasedUnpack := plan.split == jsonSplitUnpack && step > plan.window
 	var firstErr *orderedJSONPipelineError
 	var firstTS int64
+	// failed reports a failure to answer when the span passes its bound: the earliest failing row read so far, which
+	// is never later than the first one VictoriaLogs returned (what this read answered before it kept the earliest),
+	// so a busy window after a failing line still fails fast with the pipeline error. The disjoint unpack windows
+	// keep their bound and are read again in parts instead.
+	failed := func() bool { return firstErr != nil && !phasedUnpack && ctx.Err() == nil }
 	var row map[string]string
 	for scanner.Scan() {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		if limited.N <= 0 {
+			if failed() {
+				return firstErr
+			}
 			reader.noteRowOverBytes(scanner.Bytes())
 			return orderedJSONResponseLimitError(reader.maxBytes)
 		}
 		reader.rows++
 		if reader.rows > reader.limit {
+			if failed() {
+				return firstErr
+			}
 			return manualRowLimitError(reader.limit)
 		}
 		row, err = reader.decodeSpanRow(scanner, row)
@@ -4608,6 +4619,9 @@ func (p *Proxy) readOrderedJSONMetricSpan(ctx context.Context, plan *orderedJSON
 		return err
 	}
 	if limited.N <= 0 {
+		if failed() {
+			return firstErr
+		}
 		return orderedJSONResponseLimitError(reader.maxBytes)
 	}
 	// An incomplete span cannot establish which failure came first.

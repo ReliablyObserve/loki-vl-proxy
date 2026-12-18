@@ -26,7 +26,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   that holds a failing line; the stream's `level` label as `detected_level` where the line was pushed with its own
   `detected_level` (Loki keeps the pushed one); and no `level_extracted` for a `level` the line was pushed with beside
   a `level` stream label. The error now names the earliest failing line's series with the pushed `detected_level` and
-  `level_extracted`, and its 400 body is Loki's byte for byte.
+  `level_extracted`, and its 400 body is Loki's byte for byte. A busy window after the failing line still answers
+  the pipeline error at once, as before.
 - `max by (pod, zone, rack) (count without (baz) (rate({app="uw"}[30s])))` on query_range with a step other than
   the range answered one series per level, the level written into a by label the series lack (`{rack="info"}`),
   where Loki answers `{}`. An outer `by` over a `without` now keeps only the labels the series have, as Loki does.
