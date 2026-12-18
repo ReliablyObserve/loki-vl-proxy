@@ -1125,6 +1125,23 @@ jobs:
             exit 1
           }
 
+      # The ordinary race shard checks the two historical controls. Audit the
+      # additional rows only when the metric recording changed in this PR.
+      - name: First-attempt stability of changed metric recordings
+        if: ${{ github.event_name == 'pull_request' }}
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          file=internal/querycorpus/testdata/plan-loki-vl-metric-diff.jsonl.gz
+          git show "${BASE_SHA}:${file}" > "${RUNNER_TEMP}/base-metric.jsonl.gz"
+          if ! cmp -s "${RUNNER_TEMP}/base-metric.jsonl.gz" "$file"; then
+            GOMAXPROCS=2 LVP_METRIC_REPLAY_BASE="${RUNNER_TEMP}/base-metric.jsonl.gz" \
+              go test -race -count=1 -timeout=90m -run '^TestMetricReplayStability$' -v ./internal/querycorpus \
+              | tee "${RUNNER_TEMP}/metric-replay.log"
+            grep -q -- '--- PASS: TestMetricReplayStability' "${RUNNER_TEMP}/metric-replay.log"
+          fi
+
       - name: Retain current conformance evidence
         if: ${{ always() && (steps.conformance_gate.outcome == 'success' || steps.conformance_gate.outcome == 'failure') }}
         run: |
