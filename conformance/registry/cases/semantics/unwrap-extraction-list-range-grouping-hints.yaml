@@ -42,6 +42,14 @@ why: |
   through the real handlers, lowering on and off, instant and the three range
   kinds: 12 rows of the parser hints and the 3 range grouping rows that
   differed on the base commit, all equal to Loki.
+
+  Partly fixed: a sum's hints over a list of plain names that holds the
+  unwrapped label (`sum by (currency) (sum_over_time({app="till"} | logfmt
+  currency, amount | unwrap amount [5m]))`, whose parser stops at the first
+  listed key of the line) are still read by the stats path, which reads every
+  pair; with the parser under a sum's hints without an unwrap, the bare parser
+  and a single listed key they are semantics/logfmt-parent-sum-hints-without-unwrap
+  (open), recorded from Loki's engine in TestExtractionListParentHintsMatchLoki.
 request:
   method: GET
   path: /loki/api/v1/query

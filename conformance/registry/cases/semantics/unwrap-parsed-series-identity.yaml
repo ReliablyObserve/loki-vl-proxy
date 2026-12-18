@@ -1,0 +1,56 @@
+id: semantics/unwrap-parsed-series-identity
+pending: true
+title: an aggregation reading one value per series of an unwrapped label after a logfmt parser takes each line as a series (open)
+proves:
+  - metric-series-identity
+  - loki_api_v1_query_range
+  - loki_api_v1_query
+consumer: explore
+why: |
+  A Loki series of a range function over an unwrapped label is the stream and
+  the labels the parser writes, less the unwrapped one, however many lines it
+  holds. Behind a logfmt parser (a list or every key) the proxy tells the
+  series of such a function apart by the stream and the line, so an
+  aggregation that reads one value per series answers per line: over lines
+  that share a series, `count(sum_over_time({app="till"} | logfmt currency,
+  amount | unwrap amount [5m]))` answers 13 where Loki answers 8 (10 with the
+  bare parser), `max(sum_over_time(...))` 12 where Loki answers 33,
+  `avg(rate(...))` 0.238 where Loki answers 0.0596, `stddev(sum_over_time(...))`
+  0.78 where Loki answers 7.88, and `topk(1, sum_over_time(...))` answers a
+  series that carries the line as a `_msg` label. A sum over a sum by labels
+  of such a function, with a step shorter than the range, answers per step:
+  `sum by (env) (sum by (env, service_name) (sum_over_time(... | logfmt |
+  unwrap amount [5m])))` answers 10 where Loki answers 66. The same answers
+  come with the lowering on and off: the route rule delegates every parser
+  pipeline to the handlers, and the translator's text groups by the stream and
+  the line (lower/unwrap.go streamLine; the dynamic identity covers sum, max,
+  min and avg over the extremes, average, deviation, first and last only).
+
+  Recorded from Loki's engine (TestExtractionListParentHintsMatchLoki,
+  internal/querycorpus, VictoriaLogs v1.49.0 and v1.56.0): the 40 queries of
+  extractionListSeriesIdentityQueries (count, max, avg, stddev and topk over
+  sum_over_time, rate, max_over_time and quantile_over_time, with a list and
+  with the bare parser) and the nested sums, every run listed in
+  extractionListParentHintsKnown.
+request:
+  method: GET
+  path: /loki/api/v1/query
+  params:
+    query: 'count(sum_over_time({service_name="payment-service"} | logfmt currency, amount | unwrap amount [5m]))'
+    time: 'now'
+  headers:
+    X-Scope-OrgID: "0"
+compare:
+  mode: observed
+  fields: [series, values]
+  expect: |
+    One series per stream and parsed label set, however many lines it holds.
+gap:
+  status: open
+  impact: explore-visible
+  effort: L
+  area: 'internal/queryplan/lower/unwrap.go and unwrap_dynamic.go series identity behind a parser; the route rule (route.go routeFunction) delegates parser pipelines'
+  loki: 'a series is the stream and the parsed labels, less the unwrapped one'
+  proxy: 'a series is the stream and the line'
+  planned_test: 'TestExtractionListParentHintsMatchLoki (internal/querycorpus) lists the runs in extractionListParentHintsKnown'
+  clusters: []
