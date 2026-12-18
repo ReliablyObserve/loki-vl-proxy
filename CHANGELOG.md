@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.481.2] - 2026-12-18
+
 ### Fixed
 
 - Instant and range metric queries now preserve large sample values when writing
