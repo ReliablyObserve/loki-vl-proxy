@@ -24,14 +24,56 @@ why: |
   or comparison
   (semantics/unwrap-sum-without-collapses, TestSumWithoutSeriesLimitOnFoldedAnswer).
 
-  A vector the query still reduces is never what Loki counts: the operands of
-  a binary operation under an aggregation (`count(sum by (id) (...) >= 3)`,
-  `count by (l) (a * on (id) group_left (r) b)`) and the operand of a topk or
-  bottomk at the root. Where the proxy meets the limit on such a vector the
-  answer is a limit only the proxy has (`limit reached while evaluating the
-  query`, `X-Loki-VL-Own-Limit: true`, the status of `-own-limit-status`), never
-  Loki's series limit error, so a gateway can have Loki answer the query
-  (TestSeriesLimit_ReducedOperandAnswersTheProxysOwnLimit).
+  A vector the query still reduces is never what Loki counts. The operands of
+  a binary operation under an aggregation (a comparison with a number inside
+  it, `count(sum by (id) (...) >= 3)`, `sum(... >= bool 3)`; a join or a set
+  operation, `count by (l) (a * on (id) group_left (r) b)`, `count(a unless b)`)
+  and the operand of a topk or bottomk at the root over a grouped vector
+  aggregation (`topk(5, sum by (id) (...))`, with or without `by`) are read
+  under the raw-row budget and the tenant's limit is applied to the folded or
+  ranked answer (TestSeriesLimit_BinaryUnderAggregationCountsTheFoldedAnswer,
+  TestSeriesLimit_RankingAtTheRootCountsTheRankedAnswer and its query_range
+  twin, TestSeriesLimit_FinalAnswerKeepsLokisLimit); a ranking over a range
+  aggregation or a log query keeps the route that serves it, with its limit
+  (TestRankingRootReadsAGroupedVectorOperandUnderTheBudget). A binary
+  operation under an aggregation that is itself the operand of a ranking
+  (`topk(2, sum by (id) (sum by (id) (...) >= 1))`) folds under the raw-row
+  budget too, and the ranked answer takes the limit
+  (TestSeriesLimit_RankingOverANestedFoldCountsTheRankedAnswer). Where a route
+  still meets the limit on such an intermediate vector (the operand of the
+  layers around a ranking) the answer is a limit only the proxy has (`limit
+  reached while evaluating the query`, `X-Loki-VL-Own-Limit: true`, the status
+  of `-own-limit-status`), never Loki's series limit error, so a gateway can
+  have Loki answer the query (TestNewSeriesLimitError_ReducedOperand).
+
+  Which Loki answers this way depends on its query frontend. Loki counts
+  `max_query_series` in two places: its engine counts the answer of the whole
+  query (`JoinSampleVector`), and when the frontend shards a query
+  (`query_range.parallelise_shardable_queries`, true by default, for the shapes
+  the shard mapper splits and when the index planner picks more than one
+  shard; grafana.com/docs/loki configure reference) the frontend's series
+  limiter counts the union of the shards' series of the shardable inner vector
+  before the outer layer runs, so the same query answers 200 or 400 depending
+  on the data, the time range and the shard planning. The proxy answers as the
+  unsharded engine: the limit applies to the answer of the whole query and to
+  the vectors the proxy itself holds (its own limit class), the one profile a
+  proxy can reproduce without Loki's shard planning. It did so before this
+  change for `count(sum by (id) (...))` and `sum(topk(k, sum by (id) (...)))`
+  (measured on an isolated stack at `max_query_series` 3 and
+  `-max-stats-query-series` 3, on query and query_range: 200 from the proxy
+  and from a Loki without sharding, 400 from a Loki with sharding), and this
+  change extends it to the comparison inside an aggregation, the ranking at
+  the root and the nested fold. TestSeriesLimit_MatchedLimitProfilesMatchLoki holds
+  both profiles' answers to the reviewer's rows and the controls (`count(X >=
+  3)`, `topk(2, X)`, `topk(2, sum by (id) (X >= 1))`, `X`, `count(X)`,
+  `sum(topk(2, X))`, `X >= 3`; X a grouped vector of six series over a limit of
+  three) at the same limit on both sides, on query and query_range: the proxy
+  is checked against the unsharded profile's recorded engine answers, Loki's
+  400 body byte for byte and text/plain without `X-Loki-VL-Own-Limit`, the
+  sharded profile's answers stand beside them as the recorded difference, and
+  with LVP_LIVE_LOKI_UNSHARDED_URL and LVP_LIVE_LOKI_SHARDED_URL both are
+  checked against live Lokis whose effective `max_query_series` and
+  `parallelise_shardable_queries` the test reads from /config.
 request:
   method: GET
   path: /loki/api/v1/query_range
