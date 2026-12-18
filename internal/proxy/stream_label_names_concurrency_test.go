@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -59,9 +60,15 @@ func firstDiff(a, b string) string {
 	return fmt.Sprintf("at byte %d: %q vs %q", i, a[lo:min(len(a), i+60)], b[lo:min(len(b), i+60)])
 }
 
-// withoutQueryStats is the answer without the query stats a Loki-style answer carries: their timings differ per run, and
-// the stats are the one part of an answer that is measured and not read.
-func withoutQueryStats(body string) string {
+// comparable is the answer in the form two answers are compared in. The labels, label values and detected labels
+// answers are compared as their raw bytes. The other answers (log streams, metric results, series, volume) are
+// compared as the same JSON value: the proxy writes the members of a label object in no fixed order (neither does
+// Loki), and a Loki-style answer carries a query stats block whose timings differ per run, so the stats are dropped
+// and the keys sorted before the comparison.
+func comparable(path, body string) string {
+	if strings.HasSuffix(path, "/labels") || strings.Contains(path, "/values") || strings.HasSuffix(path, "/detected_labels") {
+		return strings.TrimSuffix(body, "\n")
+	}
 	var v map[string]any
 	if json.Unmarshal([]byte(body), &v) != nil {
 		return body
@@ -81,7 +88,7 @@ func (r namesRequest) do(h http.Handler) (int, string, string) {
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	b, _ := io.ReadAll(rec.Result().Body)
-	return rec.Code, withoutQueryStats(string(b)), rec.Header().Get("X-Loki-VL-Backend-Calls")
+	return rec.Code, comparable(r.path, string(b)), rec.Header().Get("X-Loki-VL-Backend-Calls")
 }
 
 // slowNamesBackend is streamNamesBackendFor behind a fixed delay, so requests made at once overlap in the proxy.
@@ -100,7 +107,7 @@ func slowNamesBackend(t *testing.T, w costWorkload, calls *atomic.Int64, delay t
 }
 
 // Eight clients that send the same request at once make no more VictoriaLogs calls than one client does, and every
-// one of them is answered the same bytes: the stream label name rule adds no read per client, on a stream whose names
+// one of them is answered the same answer (see comparable for what the same means): the stream label name rule adds no read per client, on a stream whose names
 // Loki keeps as written. The control is the single client on the same stream, so a read made once per client (a
 // redundant read on the rule's path) raises the concurrent total above the single total and fails this test.
 //
@@ -160,12 +167,12 @@ func TestStreamLabelNamesConcurrentClientsCoalesce(t *testing.T) {
 
 // A restarted proxy answers from the disk tier the bytes the first one answered: the same requests are made to a first
 // proxy (cold, so it reads VictoriaLogs), which is shut down and reopened on the same disk file, and the second proxy
-// answers each from the disk-loaded cache, byte for byte. The labels, label values, detected labels and volume answers
+// answers each from the disk-loaded cache, the same answer (see comparable). The labels, label values, detected labels and volume answers
 // are held by the disk tier and make 0 VictoriaLogs calls after the restart. A log query, a grouped metric query and
 // a series request are not held by it in this configuration: they read VictoriaLogs once after a restart, the same
 // as on a control stream no rule touches, which is what the test pins (the rule adds nothing to the restart cost).
 // The names are the stream label names Loki keeps as written; the learned-name store is memory only and starts empty
-// after a restart, so a name restored in another spelling changes a byte and fails this test.
+// after a restart, so a name restored in another spelling changes the answer and fails this test.
 //
 // conformance: semantics/stream-label-names-renamed, cache-restart-handover
 func TestStreamLabelNamesRestartAnswersFromDiskWithNoCalls(t *testing.T) {

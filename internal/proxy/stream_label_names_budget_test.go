@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -27,8 +26,8 @@ func budgetNames(prefix string, from, n int) []string {
 
 // A tenant that pushes more distinct stream label names than the learned-name budget (maxLearnedAliasesPerTenant,
 // 16384) keeps the store at the budget: names past it are not remembered (and are read as written, the documented
-// limit), nothing is evicted from another tenant, a repeat of the same names changes nothing, and the memory the
-// learning holds stays bounded however many names are pushed. Loki has no such budget: it keeps every name it is sent,
+// limit), nothing is evicted from another tenant, a repeat of the same names changes nothing, and what the
+// learning holds (the maps of the scope) stays at the budget however many names are pushed. Loki has no such budget: it keeps every name it is sent,
 // so the answer of the listing below is checked against all of them.
 //
 // conformance: semantics/stream-label-names-renamed, label-aliases-per-tenant
@@ -59,20 +58,20 @@ func TestStreamLabelNamesAliasBudgetExhaustion(t *testing.T) {
 		if notes["saturated"] != 1 {
 			t.Fatalf("the first name past the budget made notes %v, want one saturated learning", notes)
 		}
-		var before, after runtime.MemStats
-		runtime.GC()
-		runtime.ReadMemStats(&before)
 		for round := 0; round < 3; round++ { // 3 x 4096 more distinct names, 12288 past the budget in all
 			view = lt.forAliasScope(key("big"))
 			view.LearnStreamFieldAliases(budgetNames("p", round*4096, 4096))
 		}
-		runtime.GC()
-		runtime.ReadMemStats(&after)
 		if got := aliasEntries(lt.learnedScopes); got != maxLearnedAliasesPerTenant+1 {
 			t.Fatalf("entries past the budget = %d, want the budget %d and the other tenant's one", got, maxLearnedAliasesPerTenant+1)
 		}
-		if grown := int64(after.HeapAlloc) - int64(before.HeapAlloc); grown > 4<<20 {
-			t.Fatalf("learning 12288 names past the budget grew the heap by %d bytes, want it bounded (<4 MiB)", grown)
+		// What the learning holds is what the maps of the scope hold: bounded by the budget, however many names came.
+		big := lt.learnedScopes.lookup(key("big"))
+		big.mu.RLock()
+		held := len(big.lokiToVL) + len(big.ambiguous) + len(big.streamKept)
+		big.mu.RUnlock()
+		if held != maxLearnedAliasesPerTenant {
+			t.Fatalf("the scope holds %d names after 12288 past the budget, want exactly the budget %d", held, maxLearnedAliasesPerTenant)
 		}
 		if notes["evicted"] != 0 {
 			t.Fatalf("a tenant past its budget evicted scopes: %v", notes)

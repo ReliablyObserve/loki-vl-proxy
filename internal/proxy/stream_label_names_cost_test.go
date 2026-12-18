@@ -47,6 +47,21 @@ type costRun struct {
 	body   map[string][3]string
 	plan   map[string]string // X-Loki-VL-Query-Plan-Lowering of the first read: on or off
 	route  map[string]string // X-Loki-VL-Route of the first read ("" when no step route ran)
+	// served is "native" when the first read was answered by the typed lowering (loki_vl_proxy_lowering_shadow_total
+	// result="flipped" grew) and "delegated" when the string translator or the proxy's own evaluation answered it.
+	served map[string]string
+}
+
+// flippedCount is the sum of loki_vl_proxy_lowering_shadow_total{result="flipped"} over the constructs.
+func flippedCount(t *testing.T, p *Proxy) int {
+	t.Helper()
+	n := 0
+	for k, v := range shadowCounts(t, p) {
+		if strings.HasPrefix(k, shadowFlipped+" ") {
+			n += v
+		}
+	}
+	return n
 }
 
 // runStreamNamesCost issues the shapes of the stream label names set against a proxy that reports each request's own
@@ -101,11 +116,12 @@ func runStreamNamesCostWith(t *testing.T, w costWorkload, header, lowering bool)
 		{"error", "/loki/api/v1/query_range", url.Values{"query": {"sum by ("}, "step": {"60"}}, nil},
 	}
 	run := costRun{status: map[string][3]int{}, calls: map[string][3]int{}, body: map[string][3]string{},
-		plan: map[string]string{}, route: map[string]string{}}
+		plan: map[string]string{}, route: map[string]string{}, served: map[string]string{}}
 	for _, s := range shapes {
 		var st, cl [3]int
 		var bd [3]string
 		for i, shift := range []time.Duration{0, 0, 5 * time.Minute} {
+			flippedBefore := flippedCount(t, p)
 			q := window(shift)
 			for k, v := range s.params {
 				q[k] = v
@@ -129,6 +145,10 @@ func runStreamNamesCostWith(t *testing.T, w costWorkload, header, lowering bool)
 			if i == 0 {
 				run.plan[s.name] = rec.Header().Get("X-Loki-VL-Query-Plan-Lowering")
 				run.route[s.name] = rec.Header().Get("X-Loki-VL-Route")
+				run.served[s.name] = "delegated"
+				if flippedCount(t, p) > flippedBefore {
+					run.served[s.name] = "native"
+				}
 			}
 		}
 		run.status[s.name], run.calls[s.name], run.body[s.name] = st, cl, bd
@@ -208,8 +228,9 @@ func TestStreamLabelNamesAddNoBackendCalls(t *testing.T) {
 // with a line filter is lowered natively) and off (-query-plan-lowering=false: every query goes to the string
 // translator, the rollback), every shape makes as many calls on the stream whose names Loki keeps as written as on the
 // control stream, answers the same status, and answers an exact repeat with no more calls than the first read. The
-// planner setting each read ran under (X-Loki-VL-Query-Plan-Lowering: on is the native path, off the delegated string
-// translator) and the step route (X-Loki-VL-Route, empty for these single-call reads) must be the same for the named
+// planner setting each read ran under (X-Loki-VL-Query-Plan-Lowering), whether the lowering answered it (native:
+// loki_vl_proxy_lowering_shadow_total result="flipped" grew) or the string translator or the proxy's own evaluation did
+// (delegated), and the step route (X-Loki-VL-Route, empty for these single-call reads) must be the same for the named
 // stream and the control, so a name never moves a query between the native and the delegated path.
 //
 // conformance: semantics/stream-label-names-renamed
@@ -226,16 +247,22 @@ func TestStreamLabelNamesAddNoBackendCallsPlannerSettings(t *testing.T) {
 					t.Errorf("%s: calls %v status %v on the named stream, calls %v status %v on the control",
 						s, got.calls[s], got.status[s], want.calls[s], want.status[s])
 				}
-				if got.plan[s] != want.plan[s] || got.route[s] != want.route[s] {
-					t.Errorf("%s: plan %q route %q on the named stream, plan %q route %q on the control",
-						s, got.plan[s], got.route[s], want.plan[s], want.route[s])
+				if got.plan[s] != want.plan[s] || got.route[s] != want.route[s] || got.served[s] != want.served[s] {
+					t.Errorf("%s: plan %q route %q served %s on the named stream, plan %q route %q served %s on the control",
+						s, got.plan[s], got.route[s], got.served[s], want.plan[s], want.route[s], want.served[s])
+				}
+				if !lowering && got.served[s] == "native" {
+					t.Errorf("%s: answered by the lowering with -query-plan-lowering=false", s)
 				}
 				if got.calls[s][1] > got.calls[s][0] {
 					t.Errorf("%s: an exact repeat made %d calls, more than the first read's %d", s, got.calls[s][1], got.calls[s][0])
 				}
 			}
+			if lowering && got.served["lowered logs"] != "native" {
+				t.Errorf("a log query with a line filter is expected to be lowered natively, it was %s", got.served["lowered logs"])
+			}
 			for _, s := range []string{"lowered logs", "parser logs", "unwrap metric", "logs", "grouped metric"} {
-				t.Logf("%-15s %s: plan=%q route=%q calls first/repeat/moved %v status %v", mode, s, got.plan[s], got.route[s], got.calls[s], got.status[s])
+				t.Logf("%-15s %s: plan=%q served=%s route=%q calls first/repeat/moved %v status %v", mode, s, got.plan[s], got.served[s], got.route[s], got.calls[s], got.status[s])
 			}
 		})
 	}
