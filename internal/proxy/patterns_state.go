@@ -207,7 +207,7 @@ type patternFoldedCluster struct {
 
 // countPatternBuild counts the retention and, when contained, the requested
 // range. A failed retention read can still leave a usable range count.
-func (p *Proxy) countPatternBuild(ctx context.Context, scope patternQueryScope, retainFrom int64, buildLimit int) (lines, retained int, ok bool) {
+func (p *Proxy) countPatternBuild(ctx context.Context, scope patternQueryScope, retainFrom int64, buildLimit int) (lines, retained int, ok bool, timeout error) {
 	// A range inside the retention is counted with it, for the caller to answer the request without the
 	// state when the retention holds too many; a longer range costs more to count than the retention and is
 	// counted only then, by the caller.
@@ -227,24 +227,27 @@ func (p *Proxy) countPatternBuild(ctx context.Context, scope patternQueryScope, 
 			// The range is a subset of the retention. If it alone rules out
 			// both builds, the caller only needs its count to answer locally.
 			overCap = rangeErr == nil && lines > buildLimit
-			if overCap {
+			if overCap || patternProbeDeadline(rangeErr) {
 				cancel(errAbandonedByProxy)
 			}
 		}()
 	}
 	retained, retainedErr := p.countPatternLines(retentionCtx, scope, retainFrom, patternSamplesEndNs(scope.endNs))
 	wg.Wait()
+	if patternProbeDeadline(rangeErr) {
+		return -1, 0, false, rangeErr
+	}
 	if rangeErr != nil {
 		lines = -1
 	}
 	if overCap {
 		p.observeInternalOperation(ctx, "patterns_state", "over_cap", 0)
-		return lines, 0, false
+		return lines, 0, false, nil
 	}
 	if retainedErr != nil {
-		return lines, 0, false
+		return lines, 0, false, nil
 	}
-	return lines, retained, true
+	return lines, retained, true, nil
 }
 
 // patternsFromState answers a request from the tenant's pattern state, building the state for the selector from
@@ -258,17 +261,17 @@ func (p *Proxy) countPatternBuild(ctx context.Context, scope patternQueryScope, 
 // the state's samples start at, the range before it left to the caller (addPatternHistory). lines is the range's
 // count of lines when the state counted it (a range inside the retention, on the request that finds no state for
 // the selector, counted along with the retention's), -1 otherwise.
-func (p *Proxy) patternsFromState(r *http.Request, scope patternQueryScope, maxLines, patternLimit int) (entries []patternResultEntry, fromNs int64, lines int, ok bool) {
+func (p *Proxy) patternsFromState(r *http.Request, scope patternQueryScope, maxLines, patternLimit int) (entries []patternResultEntry, fromNs int64, lines int, ok bool, timeout error) {
 	store := p.patternState
 	if store == nil {
-		return nil, 0, -1, false
+		return nil, 0, -1, false, nil
 	}
 	now := store.now()
 	retainFrom := now.Add(-lokiPatternRetention).Truncate(time.Hour).UnixNano()
 	// A range may end a few steps after now (Drilldown's moving window); one that ends later is answered from its
 	// own lines (the caller), not from a state read up to now.
 	if scope.endNs > now.Add(max(time.Minute, patternStateFutureSteps*scope.step)).UnixNano() {
-		return nil, 0, -1, false
+		return nil, 0, -1, false, nil
 	}
 	ctx := r.Context()
 	selector := scope.filter.String()
@@ -278,11 +281,11 @@ func (p *Proxy) patternsFromState(r *http.Request, scope patternQueryScope, maxL
 	if t.building.Load() {
 		// The build holds the lock while it reads a window: answered without the state now, not after the read.
 		p.observeInternalOperation(ctx, "patterns_state", "building", 0)
-		return nil, 0, -1, false
+		return nil, 0, -1, false, nil
 	}
 	if t.mu.lockCtx(ctx) != nil {
 		// The client went away while another request or the build read the state: nothing more is read for it.
-		return nil, 0, -1, false
+		return nil, 0, -1, false, nil
 	}
 	defer t.mu.Unlock()
 
@@ -294,7 +297,7 @@ func (p *Proxy) patternsFromState(r *http.Request, scope patternQueryScope, maxL
 	}
 	if s != nil && s.building {
 		p.observeInternalOperation(ctx, "patterns_state", "building", 0)
-		return nil, 0, -1, false
+		return nil, 0, -1, false, nil
 	}
 	lines = -1
 	// expected is how many lines the read below holds, when this request counted them: a state built now is
@@ -302,9 +305,9 @@ func (p *Proxy) patternsFromState(r *http.Request, scope patternQueryScope, maxL
 	expected := -1
 	if s == nil {
 		var retained int
-		lines, retained, ok = p.countPatternBuild(ctx, scope, retainFrom, max(maxLines, store.maxBuildLines))
+		lines, retained, ok, timeout = p.countPatternBuild(ctx, scope, retainFrom, max(maxLines, store.maxBuildLines))
 		if !ok {
-			return nil, 0, lines, false
+			return nil, 0, lines, false, timeout
 		}
 		if retained > maxLines {
 			if retained <= store.maxBuildLines && p.buildPatternStateInBackground(r, t, key, selector, scope, retainFrom, now) {
@@ -312,7 +315,7 @@ func (p *Proxy) patternsFromState(r *http.Request, scope patternQueryScope, maxL
 			} else {
 				p.observeInternalOperation(ctx, "patterns_state", "over_cap", 0)
 			}
-			return nil, 0, lines, false
+			return nil, 0, lines, false, nil
 		}
 		s = &patternSelectorState{fromNs: retainFrom, toNs: retainFrom, streams: make(map[string]struct{}), selector: selector}
 		t.selectors[selector] = s
@@ -334,7 +337,7 @@ func (p *Proxy) patternsFromState(r *http.Request, scope patternQueryScope, maxL
 		if err := p.readPatternStateLines(ctx, t, s, scope, readFrom, readTo, maxLines, expected); err != nil {
 			delete(t.selectors, selector)
 			p.observeInternalOperation(ctx, "patterns_state", "error", time.Since(started))
-			return nil, 0, lines, false
+			return nil, 0, lines, false, nil
 		}
 		cold := s.toNs == s.fromNs
 		s.toNs = readTo
@@ -362,7 +365,7 @@ func (p *Proxy) patternsFromState(r *http.Request, scope patternQueryScope, maxL
 		t.prewarmedAt = now
 		p.prewarmPatternHistory(r, scope.filter, now, retainFrom)
 	}
-	return entries, fromNs, lines, true
+	return entries, fromNs, lines, true, nil
 }
 
 // buildPatternStateInBackground builds the selector's state from retainFromNs to now in the background, a window

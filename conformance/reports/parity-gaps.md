@@ -450,6 +450,7 @@ Last run: 2026-12-05T14:28:37Z on `80dba6e0`, window [1796474820, 1796478420].
 | `drilldown/patterns-rows-fields` — The sampled /patterns read keeps only the fields mining reads, and a read VictoriaLogs refuses for memory is sent again with fewer rows (... | #1852 | 0 | 0 |
 | `limits/drilldown-series-limit-range-cut-at-trip-step` — A Logs Drilldown range answer over the series limit ends at the step where the limit trips, as on Loki (fixed; -drilldown-series-limit-mo... | #1672 | 0 | 0 |
 | `performance/patterns-owner-wait` — A slow pattern owner gets one bounded forward before the replica answers locally | #2255 | 0 | 0 |
+| `performance/patterns-probe-timeout` — A timed-out pattern range count stops grouped reads and immediate retries | pending | 0 | 0 |
 | `quality/index-volume-settled-segments` — An instant /index/volume moved by a refresh reads only its edges from VictoriaLogs, with the answer of one whole-window call (fixed) | #1043 | 0 | 0 |
 | `semantics/detected-fields-empty-answer` — detected_fields of a query that matches no line answers Loki's empty body (fixed) | #1096 | 0 | 0 |
 | `semantics/detected-fields-index-outside-sample` — The Loki profile discovers fields from the sampled lines | #1711 | 0 | 0 |

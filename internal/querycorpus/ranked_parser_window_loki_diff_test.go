@@ -200,7 +200,13 @@ func rankedParserMetricQueries(t *testing.T) []metricQuery {
 		if err != nil {
 			t.Fatalf("%s: %v", q, err)
 		}
-		out = append(out, metricQuery{q: q, id: queryID("logql", q), plan: p, fix: fix, reqs: rankedParserRequests(q)})
+		fixture := fix
+		if rankedParserLokiFails(q) {
+			// The mixed stream has no level in its labels or lines. Loki push
+			// attaches unknown to each line before the parser runs.
+			fixture.LokiIngestLevel = map[int]string{3: "unknown"}
+		}
+		out = append(out, metricQuery{q: q, id: queryID("logql", q), plan: p, fix: fixture, reqs: rankedParserRequests(q)})
 	}
 	return out
 }
@@ -250,7 +256,7 @@ func rankedParserLokiFails(q string) bool {
 // TestRankedParserWindowMatchesLoki replays the recorded answers through the handler: every run is Loki's answer,
 // with and without a row bound the hour of lines passes.
 //
-// conformance: semantics/ranked-parser-window-fine-step
+// conformance: semantics/ranked-parser-window-fine-step, semantics/pipeline-error-text-parity
 func TestRankedParserWindowMatchesLoki(t *testing.T) {
 	if testing.Short() && os.Getenv("CI") == "" && os.Getenv("LVP_RUN_ORACLES") != "1" {
 		t.Skip("runs every shape on a fresh proxy per request; run without -short")
