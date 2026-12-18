@@ -51,6 +51,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `bottomk(5, max by (env) (count_over_time({app="api"}[1h])))` on query_range ranked each stream's series, with
   its stream labels, instead of the series of `max by (env)` (one `{}` series when the lines carry no env). A
   `topk` or `bottomk` over a `max` by labels now ranks the groups, as Loki does.
+- Instant and range metric queries now preserve large sample values when writing
+  decimal strings. For example, an unwrapped `1e19` is returned as
+  `10000000000000000000` instead of being clipped to a signed integer (#2307).
 
 ## [2.481.1] - 2026-12-17
 

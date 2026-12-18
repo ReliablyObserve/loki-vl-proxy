@@ -3726,11 +3726,15 @@ func appendManualJSONFloat(dst []byte, v float64) ([]byte, bool) {
 	return appendFixedFloat(dst, v), true
 }
 
-// appendFixedFloat retains FormatFloat's fixed-point spelling, including
-// nonfinite sample strings and negative zero. Positive exact small integers
-// need only the integer writer; the other values keep the existing float path.
+// smallFixedInteger reports when integer formatting retains the shortest
+// fixed-point spelling. Larger integers can round-trip with different last
+// digits, and converting negative zero to int64 would lose its sign.
+func smallFixedInteger(v float64) bool {
+	return math.Abs(v) < 1<<53 && v == math.Trunc(v) && (v != 0 || !math.Signbit(v))
+}
+
 func appendFixedFloat(dst []byte, v float64) []byte {
-	if !math.Signbit(v) && v < 1<<53 && v == float64(int64(v)) {
+	if smallFixedInteger(v) {
 		return strconv.AppendInt(dst, int64(v), 10)
 	}
 	return strconv.AppendFloat(dst, v, 'f', -1, 64)
