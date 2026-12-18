@@ -911,6 +911,9 @@ func (q *unwrapQuery) vectorRate(op logql.VectorOp, fn logsql.StatsFunc, seconds
 	if ident == nil {
 		ident = seriesIdentity(q.parser)
 	}
+	if len(labels) > 0 && !without {
+		labels = translate.LabelsWithCaptureMarkers(log.captureSets, labels)
+	}
 	pipes := rateVectorPipes(vectorStats(op, fn, true, seconds, labels, without, ident), op, labels, log, true)
 	for i, p := range pipes {
 		if st, ok := p.(logsql.PipeStats); ok {

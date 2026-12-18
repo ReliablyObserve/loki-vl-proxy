@@ -16,7 +16,7 @@ import (
 //   - a parser and a stream label the string translator copies aside because the pipeline reads it;
 //   - a stage whose text the string translator reads differently from the typed stage (translate.JSONAliasCopies,
 //     a keep that mixes names and matchers, a matcher value holding the characters its splitting trips on).
-func stagePipes(sel *queryplan.LogSelect, prof Profile, defs stageDefs) (built [][]logsql.Pipe, read []string, restore []logsql.Pipe, err error) {
+func stagePipes(sel *queryplan.LogSelect, prof Profile, defs stageDefs) (built [][]logsql.Pipe, read []string, restore []logsql.Pipe, sets []translate.CaptureSet, err error) {
 	parsed := false
 	// keepLine is whether the first line_format still has to keep the stored line aside.
 	keepLine := prof.KeepLine
@@ -28,14 +28,18 @@ func stagePipes(sel *queryplan.LogSelect, prof Profile, defs stageDefs) (built [
 		var ps []logsql.Pipe
 		names.note(defs, i)
 		if stageNamesReservedField(st) {
-			return nil, nil, nil, &NotLoweredError{Construct: reservedStageConstruct}
+			return nil, nil, nil, nil, &NotLoweredError{Construct: reservedStageConstruct}
 		}
 		switch st := st.(type) {
 		case *queryplan.LineFilter:
 			err = lineFilterAfter(sel, i)
 		case *queryplan.LabelFilter:
 		case *queryplan.Parse:
-			ps, err = parserPipes(st)
+			var set translate.CaptureSet
+			ps, set, err = parserPipes(st)
+			if set.Marker != "" {
+				sets = append(sets, set)
+			}
 			if err != nil && st.Type == logql.ParserUnpack && !prof.metric {
 				err = &NotLoweredError{Construct: unpackLineConstruct}
 			}
@@ -81,7 +85,7 @@ func stagePipes(sel *queryplan.LogSelect, prof Profile, defs stageDefs) (built [
 			err = &NotLoweredError{Construct: "LogSelect pipeline"}
 		}
 		if err != nil {
-			return nil, nil, nil, err
+			return nil, nil, nil, nil, err
 		}
 		if len(ps) > 0 {
 			if built == nil {
@@ -91,9 +95,9 @@ func stagePipes(sel *queryplan.LogSelect, prof Profile, defs stageDefs) (built [
 		}
 	}
 	if streamErr != nil {
-		return nil, nil, nil, streamErr
+		return nil, nil, nil, nil, streamErr
 	}
-	return built, read, restore, nil
+	return built, read, restore, sets, nil
 }
 
 // streamReads are the stream labels the pipeline of a query with a parser reads from their stored values, or why
@@ -162,30 +166,33 @@ var (
 	logfmtUnpackPipes = []logsql.Pipe{translate.LogfmtUnpack()}[0:1:1]
 )
 
-// parserPipes are the pipes of a json, logfmt, regexp or pattern stage.
-func parserPipes(st *queryplan.Parse) ([]logsql.Pipe, error) {
+// parserPipes are the pipes of a json, logfmt, regexp or pattern stage, and for a regexp stage its capture set
+// (translate.ExtractRegexpStage: the set is read from the stage once, with its pipes, and never again from the
+// printed text), the zero set for the other parsers.
+func parserPipes(st *queryplan.Parse) ([]logsql.Pipe, translate.CaptureSet, error) {
 	switch st.Type {
 	case logql.ParserJSON:
 		if len(st.Fields) == 0 {
-			return jsonUnpackPipes, nil
+			return jsonUnpackPipes, translate.CaptureSet{}, nil
 		}
 		copies, ok := translate.JSONAliasCopies(st.Fields, st.Param)
 		if !ok {
-			return nil, &NotLoweredError{Construct: "LogSelect json extraction"}
+			return nil, translate.CaptureSet{}, &NotLoweredError{Construct: "LogSelect json extraction"}
 		}
 		ps := make([]logsql.Pipe, 0, 1+len(copies))
-		return append(append(ps, translate.JSONUnpack()), copies...), nil
+		return append(append(ps, translate.JSONUnpack()), copies...), translate.CaptureSet{}, nil
 	case logql.ParserLogfmt:
-		return logfmtUnpackPipes, nil
+		return logfmtUnpackPipes, translate.CaptureSet{}, nil
 	case logql.ParserRegexp:
-		return []logsql.Pipe{translate.ExtractRegexp(st.Param)}, nil
+		pipes, set := translate.ExtractRegexpStage(st.Param)
+		return pipes, set, nil
 	case logql.ParserPattern:
 		if p, ok := translate.ExtractPattern(st.Param); ok {
-			return []logsql.Pipe{p}, nil
+			return []logsql.Pipe{p}, translate.CaptureSet{}, nil
 		}
-		return nil, nil // a wildcard-only pattern writes no pipe
+		return nil, translate.CaptureSet{}, nil // a wildcard-only pattern writes no pipe
 	}
-	return nil, &NotLoweredError{Construct: unpackParserConstruct}
+	return nil, translate.CaptureSet{}, &NotLoweredError{Construct: unpackParserConstruct}
 }
 
 // dropPipes are the pipes of a drop stage: none for a drop of matchers, whose values the string translator's

@@ -1131,7 +1131,7 @@ func (t labelTransforms) apply(body []byte) []byte {
 // points of each, in time order (transformSeriesLabels), an instant answer keeps an element of each.
 func dropEmptySeriesLabels(body []byte) []byte {
 	return transformSeriesLabels(body, func(in map[string]string) map[string]string {
-		dropEmptyLabelValues(in)
+		dropEmptyLabelValues(in, nil) // every empty label, the kept captures included: the builder drops them all here
 		return in
 	})
 }

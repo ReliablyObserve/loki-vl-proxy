@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A `| regexp` named group that matched nothing, or took no part in the match (an optional group, a branch of an
+  alternation not taken), is again a label with an empty value on every line the regexp matched, as in Loki.
+  `sum by (g) (count_over_time({app="a"} | regexp "\"owner\":\"(?P<g>[^\"]*)\"" [5m]))` answered the lines
+  whose owner is empty in the series `{}` with the lines that have no owner; it answers them in `{g=""}` now, apart
+  from `{}`. `sum by (g) (count_over_time({app="a"} | regexp "(?P<g>zzz_never)?" [5m]))` answered `{}` and answers
+  `{g=""}`; `sum by (oid, kind) (count_over_time({app="a"} | regexp "orderId: (?P<oid>[0-9a-f-]{36})(, error:
+  (?P<kind>[A-Z_]+))?" [5m]))` names `kind=""` on the lines without the optional part where it left the label out.
+  The stream labels of a log answer (`{app="a"} | regexp "..."`, with or without `| g=""`) and the series of an
+  ungrouped range function carry the empty label the same way. A line the regexp does not match keeps its labels,
+  as before. The proxy sends such a regexp wrapped in a marker group (`extract_regexp "(?P<__lvp_rm_…>…)"`, or a
+  `format if (_msg:~"…")` marker for a regexp that matches the empty string under an anchor) and groups a stats
+  read by the marker too, which it never answers; a regexp none of whose named groups can be empty is sent and
+  read as before, and one that matches every line needs no marker. A `| json` key with an empty value and an empty
+  `| logfmt` value are unchanged (see the known differences).
+
 ## [2.494.2] - 2026-12-22
 
 ### Changed

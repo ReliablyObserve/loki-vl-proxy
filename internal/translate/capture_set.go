@@ -1,0 +1,283 @@
+package translate
+
+import (
+	"encoding/hex"
+	"hash/fnv"
+	"regexp/syntax"
+	"strconv"
+	"strings"
+
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
+)
+
+// A `| regexp` stage sets every named group of its regexp on a line the regexp matches: the group's text, or the
+// empty string for a group that matched nothing or did not take part in the match (an optional group, a branch of an
+// alternation not taken). A line the regexp does not match keeps its labels. VictoriaLogs' extract_regexp writes the
+// same fields, but an empty value for both an empty group and a line not matched, and its answers (rows and stats
+// groups) leave an empty field out: read back, "no value" cannot tell the two apart. A capture set says how the
+// proxy tells them apart for one stage: by a marker field the stage writes on the lines it matched, by the regexp
+// matching every line, or not at all where no group can be empty (then no value is no match, as before).
+
+// CaptureSet is the labels a `| regexp` or `| pattern` stage sets on a line it matches, and how a row of
+// VictoriaLogs' answer tells that it matched the line.
+type CaptureSet struct {
+	// Names are the labels the stage sets, in the order of the regexp's groups (or the pattern's placeholders), each
+	// once.
+	Names []string
+	// Marker is the field a matched line carries with a non-empty value, empty when the set has none: either the
+	// stage matches every line (Always) or none of its groups can be empty, so an empty value is a line not matched.
+	Marker string
+	// Always is a stage whose regexp matches every line: its labels are set on every row.
+	Always bool
+}
+
+// SetsOn reports whether the stage set its labels on a row, given the value the row holds under Marker ("" when the
+// row has none). A set with no marker and not Always reports false: its labels are set only where the row holds a
+// value, as before.
+func (c CaptureSet) SetsOn(markerValue string) bool {
+	return c.Always || c.Marker != "" && markerValue != ""
+}
+
+// Decided reports whether the set can tell a matched line from one not matched: it has a marker or matches every
+// line.
+func (c CaptureSet) Decided() bool { return c.Always || c.Marker != "" }
+
+// captureMarkerPrefix starts the marker field of a stage; the proxy leaves every __lvp_ field out of its answers.
+const captureMarkerPrefix = "__lvp_rm_"
+
+// captureMarker is the marker field of a stage, from the text of its regexp: two stages with one regexp share it,
+// and set the same labels.
+func captureMarker(pattern string) string {
+	h := fnv.New64a()
+	h.Write([]byte(pattern))
+	var sum [8]byte
+	return captureMarkerPrefix + hex.EncodeToString(h.Sum(sum[:0]))
+}
+
+// RegexpCaptureSet is the capture set of a `| regexp` stage with this regexp, with no pipe: ExtractRegexpStage gives
+// both. A regexp Go does not compile defines no names and no set.
+func RegexpCaptureSet(pattern string) CaptureSet {
+	_, set := regexpStage(pattern)
+	return set
+}
+
+// ExtractRegexpStage is the pipes of a `| regexp` stage and its capture set: `| extract_regexp "<regexp>"` as
+// ExtractRegexp writes it when no named group can be empty, or when the regexp matches every line (Always); the
+// regexp wrapped in the marker group, `| extract_regexp "(?P<marker><regexp>)"`, when every match of the regexp has
+// a character (the marker then holds the match, and is empty on a line not matched); and the plain pipe followed by
+// `| format if (_msg:~"<regexp>") "1" as <marker>` for a regexp that matches the empty string under an anchor or a
+// word boundary, whose match can be empty where it holds.
+func ExtractRegexpStage(pattern string) ([]logsql.Pipe, CaptureSet) {
+	return regexpStage(pattern)
+}
+
+func regexpStage(pattern string) ([]logsql.Pipe, CaptureSet) {
+	plain := []logsql.Pipe{ExtractRegexp(pattern)}
+	re, err := syntax.Parse(pattern, syntax.Perl)
+	if err != nil {
+		return plain, CaptureSet{}
+	}
+	set := CaptureSet{Names: captureNames(re)}
+	if len(set.Names) == 0 || !namedGroupMayBeEmpty(re, false) {
+		return plain, set
+	}
+	switch {
+	case !nullable(re):
+		set.Marker = captureMarker(pattern)
+		return []logsql.Pipe{ExtractRegexp("(?P<" + set.Marker + ">" + pattern + ")")}, set
+	case !holdsAnchor(re):
+		set.Always = true
+		return plain, set
+	default:
+		set.Marker = captureMarker(pattern)
+		return append(plain, logsql.PipeFormat{
+			Template:    "1",
+			ResultField: set.Marker,
+			If:          logsql.FieldFilter{Field: "_msg", Op: logsql.FieldOpRegexp, Value: pattern},
+		}), set
+	}
+}
+
+// captureNames are the names of the named groups of a parsed regexp, in order, each once.
+func captureNames(re *syntax.Regexp) []string {
+	var names []string
+	for _, n := range re.CapNames() {
+		if n != "" && !contains(names, n) {
+			names = append(names, n)
+		}
+	}
+	return names
+}
+
+func contains(list []string, s string) bool {
+	for _, v := range list {
+		if v == s {
+			return true
+		}
+	}
+	return false
+}
+
+// nullable reports whether the regexp matches the empty string (in some context: an anchor matches it only where it
+// holds).
+func nullable(re *syntax.Regexp) bool {
+	switch re.Op {
+	case syntax.OpEmptyMatch, syntax.OpBeginLine, syntax.OpEndLine, syntax.OpBeginText, syntax.OpEndText,
+		syntax.OpWordBoundary, syntax.OpNoWordBoundary, syntax.OpStar, syntax.OpQuest:
+		return true
+	case syntax.OpLiteral:
+		return len(re.Rune) == 0
+	case syntax.OpCharClass, syntax.OpAnyChar, syntax.OpAnyCharNotNL, syntax.OpNoMatch:
+		return false
+	case syntax.OpCapture, syntax.OpPlus:
+		return nullable(re.Sub[0])
+	case syntax.OpRepeat:
+		return re.Min == 0 || nullable(re.Sub[0])
+	case syntax.OpConcat:
+		for _, s := range re.Sub {
+			if !nullable(s) {
+				return false
+			}
+		}
+		return true
+	case syntax.OpAlternate:
+		for _, s := range re.Sub {
+			if nullable(s) {
+				return true
+			}
+		}
+		return false
+	}
+	return false
+}
+
+// holdsAnchor reports whether the regexp holds an anchor or a word boundary: a nullable regexp without one matches
+// every line; with one, only where the anchor holds.
+func holdsAnchor(re *syntax.Regexp) bool {
+	switch re.Op {
+	case syntax.OpBeginLine, syntax.OpEndLine, syntax.OpBeginText, syntax.OpEndText, syntax.OpWordBoundary, syntax.OpNoWordBoundary:
+		return true
+	}
+	for _, s := range re.Sub {
+		if holdsAnchor(s) {
+			return true
+		}
+	}
+	return false
+}
+
+// namedGroupMayBeEmpty reports whether a named group of the regexp can hold the empty string on a line the regexp
+// matches: its own text matches the empty string, or it can stay out of the match (under ?, *, a repeat from zero,
+// or in an alternation). optional is whether the node itself can stay out of the match.
+func namedGroupMayBeEmpty(re *syntax.Regexp, optional bool) bool {
+	switch re.Op {
+	case syntax.OpCapture:
+		if re.Name != "" && (optional || nullable(re.Sub[0])) {
+			return true
+		}
+	case syntax.OpStar, syntax.OpQuest:
+		optional = true
+	case syntax.OpRepeat:
+		optional = optional || re.Min == 0
+	case syntax.OpAlternate:
+		optional = optional || len(re.Sub) > 1
+	}
+	for _, s := range re.Sub {
+		if namedGroupMayBeEmpty(s, optional) {
+			return true
+		}
+	}
+	return false
+}
+
+// IsCaptureMarker reports whether a field is a capture marker: the proxy's own, never a label of an answer.
+func IsCaptureMarker(field string) bool { return strings.HasPrefix(field, captureMarkerPrefix) }
+
+// LogsQLCaptureSets are the decided capture sets (Decided) the extract_regexp pipes of a LogsQL text carry: a
+// regexp wrapped in its marker group, one followed by its format marker pipe, and one that matches every line
+// (Always). A reader of a stats answer that has the LogsQL alone reads the sets from it.
+func LogsQLCaptureSets(logsql string) []CaptureSet {
+	const pipe = "| extract_regexp "
+	var sets []CaptureSet
+	for rest := logsql; ; {
+		i := strings.Index(rest, pipe)
+		if i < 0 {
+			return sets
+		}
+		rest = rest[i+len(pipe):]
+		quoted, err := strconv.QuotedPrefix(rest)
+		if err != nil {
+			continue
+		}
+		pattern, err := strconv.Unquote(quoted)
+		if err != nil {
+			continue
+		}
+		rest = rest[len(quoted):]
+		if strings.HasPrefix(pattern, "(?P<"+captureMarkerPrefix) {
+			end := strings.IndexByte(pattern, '>')
+			if end < 0 || !strings.HasSuffix(pattern, ")") {
+				continue
+			}
+			marker := pattern[len("(?P<"):end]
+			sets = append(sets, CaptureSet{Names: RegexpCaptureNames(pattern[end+1 : len(pattern)-1]), Marker: marker})
+			continue
+		}
+		set := RegexpCaptureSet(pattern)
+		switch {
+		case set.Always:
+			sets = append(sets, set)
+		case set.Marker != "" && strings.HasPrefix(rest, " | format if (_msg:~") && strings.Contains(rest, " as "+set.Marker):
+			sets = append(sets, set)
+		}
+	}
+}
+
+// ByLabelsWithCaptureMarkers is a comma-separated by() list of a stats pipe over logsql with the markers of the
+// capture sets that name one of its labels appended, so the stats groups tell a label a stage set empty from one it
+// did not set: the proxy reads the marker back and leaves it out of the answer.
+func ByLabelsWithCaptureMarkers(logsql, byLabels string) string {
+	if byLabels == "" || !strings.Contains(logsql, captureMarkerPrefix) {
+		return byLabels
+	}
+	labels := strings.Split(byLabels, ",")
+	for i := range labels {
+		labels[i] = strings.TrimSpace(labels[i])
+	}
+	for _, set := range LogsQLCaptureSets(logsql) {
+		if set.Marker == "" || contains(labels, set.Marker) {
+			continue
+		}
+		for _, name := range set.Names {
+			if contains(labels, name) {
+				byLabels += ", " + set.Marker
+				labels = append(labels, set.Marker)
+				break
+			}
+		}
+	}
+	return byLabels
+}
+
+// LabelsWithCaptureMarkers is ByLabelsWithCaptureMarkers over a list of by() labels and the sets of the pipes they
+// group: the list with the markers of the sets that name one of its labels appended, or the list itself when none
+// does.
+func LabelsWithCaptureMarkers(sets []CaptureSet, labels []string) []string {
+	out := labels
+	for _, set := range sets {
+		if set.Marker == "" || contains(out, set.Marker) {
+			continue
+		}
+		for _, name := range set.Names {
+			if contains(labels, name) {
+				if len(out) == len(labels) {
+					out = append(labels[:len(labels):len(labels)], set.Marker)
+				} else {
+					out = append(out, set.Marker)
+				}
+				break
+			}
+		}
+	}
+	return out
+}

@@ -294,6 +294,7 @@ func (p *Proxy) streamLogQuery(ctx context.Context, w http.ResponseWriter, resp 
 	}()
 
 	captureFields := regexpCaptureFields(originalQuery)
+	captureSets := queryCaptureSets(originalQuery)
 	jsonLineErrors := logQueryJSONLineErrors(originalQuery)
 	lineFields := logQueryLineFields(originalQuery)
 	classifyAsParsed := hasLabelParserStage(originalQuery)
@@ -347,6 +348,9 @@ func (p *Proxy) streamLogQuery(ctx context.Context, w http.ResponseWriter, resp 
 			delete(structuredMetadata, name)
 		}
 		parsedFields = promoteRegexpCaptureFields(captureFields, structuredMetadata, parsedFields)
+		if len(captureSets) > 0 {
+			parsedFields = setEmptyCaptures(captureSets, func(field string) string { return asString(entry[field]) }, structuredMetadata, parsedFields, streamLabels, pfBuf2)
+		}
 		if line, ok := p.jsonParserLineOfEntry(entry, msg); ok {
 			parsedFields = setJSONLineErrorLabels(jsonLineErrors, line, parsedFields, pfBuf2)
 		}
@@ -749,6 +753,7 @@ func (p *Proxy) vlReaderToLokiStreams(ctx context.Context, r io.Reader, original
 	exposure := p.lineFieldExposure(originalQuery)
 	mergeParsed := mergesParsedStreamLabels(classifyAsParsed, categorizedLabels, emitStructuredMetadata)
 	captureFields := regexpCaptureFields(originalQuery)
+	captureSets := queryCaptureSets(originalQuery)
 	jsonLineErrors := logQueryJSONLineErrors(originalQuery)
 	mergeParsed, captureFields, mergeMetadata := exposure.streamLabelMerge(mergeParsed, captureFields, categorizedLabels, emitStructuredMetadata)
 	lineFields := logQueryLineFields(originalQuery)
@@ -858,6 +863,9 @@ func (p *Proxy) vlReaderToLokiStreams(ctx context.Context, r io.Reader, original
 				structuredMetadata = setDetectedLevelMetadata(structuredMetadata, smBuf, rowStream.labels, detected, levelStages)
 			}
 			parsedFields = promoteRegexpCaptureFields(captureFields, structuredMetadata, parsedFields)
+			if len(captureSets) > 0 {
+				parsedFields = setEmptyCaptures(captureSets, func(field string) string { return string(fjVal.GetStringBytes(field)) }, structuredMetadata, parsedFields, desc.rawLabels, pfBuf)
+			}
 			if line, ok := p.jsonParserLine(fjVal, msg); ok {
 				parsedFields = setJSONLineErrorLabels(jsonLineErrors, line, parsedFields, pfBuf)
 			}

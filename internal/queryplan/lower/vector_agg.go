@@ -181,6 +181,11 @@ func buildVectorAggClauses(va *queryplan.VectorAgg, ra *queryplan.RangeAgg, src 
 	if without && (textHas(log, "  ") || selectionHas(ra.In, "  ")) {
 		return builtVector{}, &NotLoweredError{Construct: "VectorAgg quoted clause"}
 	}
+	// A by() label a regexp stage sets: its marker joins the grouping, as the translator writes it
+	// (translate.ByLabelsWithCaptureMarkers), so the stats tell a label set empty from one not set.
+	if len(labels) > 0 && !without {
+		labels = translate.LabelsWithCaptureMarkers(log.captureSets, labels)
+	}
 	stats := vectorStats(va.Op, fn, rate, seconds, labels, without, identity)
 	keys, err := vectorKeyPipes(stats, fn, log, rate && va.Op == logql.VectorSum && len(labels) > 0, seriesLevel || len(labels) > 0)
 	if err != nil {

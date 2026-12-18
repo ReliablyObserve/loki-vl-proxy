@@ -124,6 +124,7 @@
       "used_in": [
         "internal/proxy/label_values_stream_proof.go",
         "internal/proxy/range_metric_compat.go",
+        "internal/translate/capture_set.go",
         "internal/translate/extract_stages.go",
         "internal/translate/unwrap_gate.go",
         "internal/translator/plain_stream_labels.go",
@@ -244,6 +245,7 @@
         "internal/proxy/stored_spellings.go",
         "internal/proxy/unpack_split.go",
         "internal/proxy/unwrap_conversion_error.go",
+        "internal/translate/capture_set.go",
         "internal/translate/extracted_label.go",
         "internal/translate/line_format.go",
         "internal/translate/parsed_labels.go",

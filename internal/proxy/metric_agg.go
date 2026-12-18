@@ -19,6 +19,7 @@ import (
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/lower"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/physical"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translate"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translator"
 )
 
@@ -628,6 +629,8 @@ func addStatsByStreamClause(logsqlQuery string, captureLabels []string) string {
 	for _, label := range captureLabels {
 		group += ", " + quoteLogsQLIdent(label)
 	}
+	// A capture a regexp stage sets: its marker joins the grouping (translate.ByLabelsWithCaptureMarkers).
+	group = translate.ByLabelsWithCaptureMarkers(logsqlQuery[:idx], group)
 	grouped := logsqlQuery[:statsStart] + "by (" + group + ") " + logsqlQuery[statsStart:]
 	if strings.Contains(withoutDerivedLevelChain(logsqlQuery), "| unpack_json") {
 		// The evaluators that answer a bare | json metric read its labels from

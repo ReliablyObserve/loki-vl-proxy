@@ -3162,6 +3162,15 @@
    "ci_ranges": ["1h"],
    "covers": ["semantics/stream-label-names-renamed", "loki_api_v1_detected_labels", "loki_api_v1_labels"],
    "fixes": ["semantics/stream-label-names-renamed"]
+  },
+  {
+   "id": "explore-regexp-empty-group-by",
+   "kind": "explore",
+   "query": "sum by (err) (count_over_time({env=\"production\",app=\"api-gateway\",query_semantics_run_id=\"\"} | regexp \"\\\"version\\\": \\\"v1\\\"(, \\\"error\\\": \\\"(?P<err>[^\\\"]*)\\\")?\" [$__auto]))",
+   "ranges": ["15m", "1h"],
+   "ci_ranges": ["15m", "1h"],
+   "covers": ["semantics/regexp-empty-group-label", "parser-regexp", "loki_api_v1_query_range"],
+   "fixes": ["semantics/regexp-empty-group-label"]
   }
  ],
  "loki_capture_max_s": 86400,

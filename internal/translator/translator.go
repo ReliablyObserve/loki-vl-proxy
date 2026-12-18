@@ -1281,8 +1281,15 @@ func translatePipelineStage(stage string, labelFn LabelTranslateFunc, caps logsq
 		return "| extract " + patternExpr
 	}
 	if strings.HasPrefix(stage, "regexp ") {
-		// | regexp "..." → | extract_regexp "..."
-		return "| extract_regexp " + normalizeQuotedStageExpr(stage[7:])
+		// | regexp "..." → | extract_regexp "...", with the stage's capture marker where a named group can be
+		// empty (translate.ExtractRegexpStage); the text as written otherwise.
+		quoted := normalizeQuotedStageExpr(stage[7:])
+		if pattern, err := strconv.Unquote(quoted); err == nil {
+			if pipes, set := translate.ExtractRegexpStage(pattern); set.Marker != "" {
+				return joinPipes(pipes)
+			}
+		}
+		return "| extract_regexp " + quoted
 	}
 	if strings.HasPrefix(stage, "extract ") {
 		// Defensive pass-through for pre-translated queries.
@@ -2328,6 +2335,8 @@ func buildStatsQueryGated(baseQuery, statsExpr, byLabels, alias, gateField, gate
 			statsExpr = statsExpr[:i] + UnwrapValueAlias + ")" + statsExpr[i+len(gateField)+1:]
 		}
 	}
+	// A by() label a regexp stage sets: its marker joins the grouping, so a label set empty is told from one not set.
+	byLabels = translate.ByLabelsWithCaptureMarkers(query, byLabels)
 	// emptyByGrouping requires explicit "by ()" — PipeStats can't represent
 	// an empty-but-explicit grouping without a dedicated struct field.
 	if byLabels == emptyByGrouping {
@@ -2410,6 +2419,7 @@ func addByClauseLast(query, labels string, labelFn LabelTranslateFunc) string {
 	if labels == "" {
 		return query
 	}
+	labels = translate.ByLabelsWithCaptureMarkers(query, labels)
 	idx := strings.LastIndex(query, "| stats ")
 	if idx < 0 {
 		return query + " | stats by (" + labels + ")"
@@ -3023,6 +3033,7 @@ func addByClause(query, labels string, labelFn LabelTranslateFunc) string {
 	if labels == "" {
 		return query
 	}
+	labels = translate.ByLabelsWithCaptureMarkers(query, labels)
 	// Insert by(labels) into the stats pipe
 	idx := strings.Index(query, "| stats ")
 	if idx < 0 {
@@ -4019,4 +4030,16 @@ func rewriteJSONAliasedFilter(stage string, aliases map[string]string) string {
 
 func isLabelFilterOpByte(c byte) bool {
 	return c == '=' || c == '!' || c == '<' || c == '>' || c == '~'
+}
+
+// joinPipes writes pipes one after the other, as the stage translators write their text.
+func joinPipes(pipes []logsql.Pipe) string {
+	var b strings.Builder
+	for i, p := range pipes {
+		if i > 0 {
+			b.WriteByte(' ')
+		}
+		b.WriteString(p.String())
+	}
+	return b.String()
 }

@@ -30,6 +30,7 @@ import (
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/lower"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/physical"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translate"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translator"
 )
 
@@ -1889,8 +1890,10 @@ func (p *Proxy) collectRangeMetricHitsAux(
 	// stats_query_range understands stream labels (stored in _stream), unlike /hits.
 	by := " | stats "
 	if len(groupBy) > 0 && !byExplicit {
-		by = statsByText(groupBy)
+		// A by() label a regexp stage sets: its marker joins the grouping (translate.LabelsWithCaptureMarkers).
+		by = statsByText(translate.LabelsWithCaptureMarkers(translate.LogsQLCaptureSets(baseQuery), groupBy))
 	}
+	markedSets := translate.LogsQLCaptureSets(baseQuery)
 	// first and last over time read the row's value with a second stats of the
 	// same groups (rowBucketPick).
 	pick := rowBucketPick(statsAggFunc, by)
@@ -1976,12 +1979,9 @@ func (p *Proxy) collectRangeMetricHitsAux(
 	largestMetricInput := 0
 	defer func() { releaseFJParser(&statsQRFJPool, parser, largestMetricInput) }()
 
-	// Stream-grouped series carry the labels the raw evaluator derives from
-	// _stream and level.
-	streamGrouped := slices.Contains(groupBy, "_stream")
-	streamGroupedByDetectedLevel := streamGrouped && slices.Contains(groupBy, "detected_level")
 	seriesMap := make(map[string]manualSeriesSamples)
-	rootRows := rootIdentityRows(ctx, fold, groupBy)
+	groups := hitsAuxGroups{lt: lt, fold: fold, groupBy: groupBy, origGroupBy: origGroupBy, byExplicit: byExplicit,
+		vlToLoki: vlToLoki, rootRows: rootIdentityRows(ctx, fold, groupBy), markedSets: markedSets}
 	devs := newDeviationPartials(statsAggFunc)
 	var auxEdges []int64
 	var resultErr error
@@ -2007,20 +2007,7 @@ func (p *Proxy) collectRangeMetricHitsAux(
 			return
 		}
 		metricObj := mv.GetObject()
-		var metric map[string]string
-		var seriesKey string
-		// A folded row of the stream identity has no stream: its labels are the read's other columns.
-		if streamGroupedRow(streamGrouped, fold, metricObj) {
-			derived := statsGroupDerivedLevel(metricObj, streamGroupedByDetectedLevel)
-			entry := p.buildMetricSeriesEntry(lt, string(metricObj.Get("_stream").GetStringBytes()), strings.TrimSpace(string(metricObj.Get("level").GetStringBytes())), derived, groupBy, byExplicit, origGroupBy)
-			metric, seriesKey = entry.translated, entry.key
-			if keepsParsedGroupLabels(ctx) {
-				metric = p.withParsedGroupLabels(metric, metricObj, groupBy, vlToLoki)
-				seriesKey = canonicalLabelsKey(metric)
-			}
-		} else {
-			metric, seriesKey = p.statsGroupSeries(rootRows, metricObj, vlToLoki)
-		}
+		metric, seriesKey := p.hitsAuxGroupSeries(ctx, groups, metricObj)
 		if fold != nil && fold.readsRow(seriesMap, seriesKey, metricObj, metric, name, values, start, hitStep) {
 			return
 		}
@@ -2053,6 +2040,45 @@ func (p *Proxy) collectRangeMetricHitsAux(
 	series, err := capHitSeries(ctx, seriesMap, limit, aux)
 	noteStatsRead(ctx, len(body), len(seriesMap), err)
 	return series, auxEdges, err
+}
+
+// hitsAuxGroups is what collectRangeMetricHitsAux reads a stats group's series labels with (hitsAuxGroupSeries).
+type hitsAuxGroups struct {
+	lt                   *LabelTranslator
+	fold                 *seriesFoldRead
+	groupBy, origGroupBy []string
+	byExplicit           bool
+	vlToLoki             map[string]string
+	rootRows             bool
+	markedSets           []translate.CaptureSet
+}
+
+// hitsAuxGroupSeries is the series of one stats group of collectRangeMetricHitsAux: its Loki labels and key. A
+// stream-grouped group carries the labels the raw evaluator derives from _stream and level, with the parsed by()
+// labels where the read keeps them; a folded row of the stream identity has no stream, and its labels are the read's
+// other columns (statsGroupSeries). A by() label a capture set put on the group's lines with no value is carried
+// empty, as Loki's series carries it (withEmptyGroupCaptures).
+func (p *Proxy) hitsAuxGroupSeries(ctx context.Context, g hitsAuxGroups, metricObj *fj.Object) (map[string]string, string) {
+	var metric map[string]string
+	var seriesKey string
+	streamGrouped := slices.Contains(g.groupBy, "_stream")
+	if streamGroupedRow(streamGrouped, g.fold, metricObj) {
+		derived := statsGroupDerivedLevel(metricObj, streamGrouped && slices.Contains(g.groupBy, "detected_level"))
+		entry := p.buildMetricSeriesEntry(g.lt, string(metricObj.Get("_stream").GetStringBytes()), strings.TrimSpace(string(metricObj.Get("level").GetStringBytes())), derived, g.groupBy, g.byExplicit, g.origGroupBy)
+		metric, seriesKey = entry.translated, entry.key
+		if keepsParsedGroupLabels(ctx) {
+			metric = p.withParsedGroupLabels(metric, metricObj, g.groupBy, g.vlToLoki)
+			seriesKey = canonicalLabelsKey(metric)
+		}
+	} else {
+		metric, seriesKey = p.statsGroupSeries(g.rootRows, metricObj, g.vlToLoki)
+	}
+	if len(g.markedSets) > 0 && metric != nil {
+		if grown, ok := withEmptyGroupCaptures(metric, g.markedSets, fjObjMarkerValue(metricObj), g.groupBy); ok {
+			metric, seriesKey = grown, canonicalLabelsKey(grown)
+		}
+	}
+	return metric, seriesKey
 }
 
 // statsBucketsUnreadableError reports a 2xx stats_query_range answer that is not
@@ -2284,6 +2310,8 @@ func (p *Proxy) collectRangeMetricSamples(ctx context.Context, baseQuery string,
 	streamIdentity := slices.Contains(groupBy, "_stream") && slices.Contains(groupBy, "level") && slices.Contains(groupBy, "detected_level")
 	// A filter after the unwrap that keeps only the rejected samples reads the rows the counting gate flags.
 	baseQuery = unwrapRejectedOnlyRows(baseQuery)
+	// The capture sets of the query's regexp stages (translate.LogsQLCaptureSets): the by() labels they set empty.
+	captures := translate.LogsQLCaptureSets(baseQuery)
 	precheckQuery := baseQuery
 	lt := p.labelsFor(ctx)
 	if streamIdentity {
@@ -2385,7 +2413,11 @@ func (p *Proxy) collectRangeMetricSamples(ctx context.Context, baseQuery string,
 		}
 
 		hideLevel := exposure.hidesMetricRowLevel(v, levelStr, streamStr)
-		seriesEntry := p.manualSeriesEntry(lt, seriesCache, v, streamStr, levelStr, derived, derivedKey, groupBy, origGroupBy, byExplicit, includeParsedLabels, hideLevel)
+		if len(captures) > 0 {
+			// The capture sets the row matched tell its series apart from one that holds the same values unmatched.
+			derivedKey += rowCaptureMarkers(captures, fjMarkerValue(v))
+		}
+		seriesEntry := p.manualSeriesEntry(lt, seriesCache, v, streamStr, levelStr, derived, derivedKey, groupBy, origGroupBy, byExplicit, includeParsedLabels, hideLevel, captures)
 
 		current := seriesMap[seriesEntry.key]
 		if current.Metric == nil {
@@ -2422,7 +2454,7 @@ func (p *Proxy) collectRangeMetricSamples(ctx context.Context, baseQuery string,
 // read the same way): the stream and level labels, plus, when
 // includeParsedLabels is set and the query groups, the by(...) fields the row
 // holds beyond them. seriesCache holds the entries built in this request.
-func (p *Proxy) manualSeriesEntry(lt *LabelTranslator, seriesCache map[string]*metricSeriesCacheEntry, v *fj.Value, streamStr, levelStr string, derived *string, derivedKey string, groupBy, origGroupBy []string, byExplicit, includeParsedLabels, hideLevel bool) *metricSeriesCacheEntry {
+func (p *Proxy) manualSeriesEntry(lt *LabelTranslator, seriesCache map[string]*metricSeriesCacheEntry, v *fj.Value, streamStr, levelStr string, derived *string, derivedKey string, groupBy, origGroupBy []string, byExplicit, includeParsedLabels, hideLevel bool, captures []translate.CaptureSet) *metricSeriesCacheEntry {
 	if hideLevel {
 		derivedKey += "|hidden-level"
 	}
@@ -2460,6 +2492,10 @@ func (p *Proxy) manualSeriesEntry(lt *LabelTranslator, seriesCache map[string]*m
 		// Loki groups by stream labels only when no by(...) is present; parsed
 		// fields become metric dimensions only when explicitly named in by(...).
 		addGroupByParsedLabelsFJ(metricLabels, v, groupBy)
+		if len(captures) > 0 {
+			// A by() label a capture set put on the row with no value: Loki's series carries it empty.
+			setEmptyGroupCaptures(captures, fjMarkerValue(v), groupBy, metricLabels)
+		}
 		if hideLevel {
 			delete(metricLabels, "level")
 		}

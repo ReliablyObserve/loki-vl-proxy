@@ -157,7 +157,7 @@ func Plan(p *queryplan.Plan, prof Profile) (physical.Op, error) {
 // its own (the translator wraps it as it translates it, where a line filter is wrapped once the query is
 // assembled). Any other stage, and a label filter after a parser, is not lowered yet.
 func logSelectText(sel *queryplan.LogSelect, prof Profile) (string, error) {
-	q, _, err := logSelectQuery(sel, prof)
+	q, _, _, err := logSelectQuery(sel, prof)
 	if err != nil {
 		return "", err
 	}
@@ -207,27 +207,29 @@ func numericGuardTextBytes(prof Profile) int {
 	return DefaultNumericGuardMaxQueryBytes
 }
 
-func logSelectQuery(sel *queryplan.LogSelect, prof Profile) (logsql.Query, bool, error) {
-	q, wrote, guarded, err := logSelectQueryForm(sel, prof)
+func logSelectQuery(sel *queryplan.LogSelect, prof Profile) (logsql.Query, []translate.CaptureSet, bool, error) {
+	q, sets, wrote, guarded, err := logSelectQueryForm(sel, prof)
 	if err != nil || !guarded || len(q.String()) <= numericGuardTextBytes(prof) {
-		return q, wrote, err
+		return q, sets, wrote, err
 	}
 	prof.numericUnguarded = true
-	q, wrote, _, err = logSelectQueryForm(sel, prof)
-	return q, wrote, err
+	q, sets, wrote, _, err = logSelectQueryForm(sel, prof)
+	return q, sets, wrote, err
 }
 
 // logSelectQueryForm is logSelectQuery in the form prof asks for; guarded reports a query written with the guarded
-// numeric form.
-func logSelectQueryForm(sel *queryplan.LogSelect, prof Profile) (_ logsql.Query, _, guarded bool, _ error) {
+// numeric form. The capture sets are those of the query's regexp and pattern stages that carry a marker, in stage
+// order (stagePipes): what a stats over the query groups by (withCaptureMarkerKeys), as the string translator reads
+// them back from its text (translate.LogsQLCaptureSets).
+func logSelectQueryForm(sel *queryplan.LogSelect, prof Profile) (_ logsql.Query, sets []translate.CaptureSet, _, guarded bool, _ error) {
 	sel, levels, c := detectedLevelStages(sel, prof)
 	if c != "" {
-		return logsql.Query{}, false, false, &NotLoweredError{Construct: c}
+		return logsql.Query{}, nil, false, false, &NotLoweredError{Construct: c}
 	}
 	defs := definitions(sel)
-	staged, read, restore, err := stagePipes(sel, prof, defs)
+	staged, read, restore, sets, err := stagePipes(sel, prof, defs)
 	if err != nil {
-		return logsql.Query{}, false, false, err
+		return logsql.Query{}, nil, false, false, err
 	}
 	// The label filters of a metric row read the field the stored value was put back into, not the copy.
 	filterRead := read
@@ -236,11 +238,11 @@ func logSelectQueryForm(sel *queryplan.LogSelect, prof Profile) (_ logsql.Query,
 	}
 	lf, err := labelFilters(sel, prof, filterRead, defs, levels.any)
 	if err != nil {
-		return logsql.Query{}, false, false, err
+		return logsql.Query{}, nil, false, false, err
 	}
 	if len(lf.bases) > 0 {
 		if staged, err = extractedUnpacks(sel, staged, lf.bases); err != nil {
-			return logsql.Query{}, false, false, err
+			return logsql.Query{}, nil, false, false, err
 		}
 	}
 	if prof.keepStoredFields && len(lf.numeric) > 0 {
@@ -270,6 +272,7 @@ func logSelectQueryForm(sel *queryplan.LogSelect, prof Profile) (_ logsql.Query,
 				if _, ok := st.(*queryplan.Parse); ok {
 					afterParser = true
 					pipes = level.guard(pipes)
+					sets = withoutGuardedMarker(sets, pipes)
 				}
 				q.pipe(pipes...)
 			}
@@ -281,7 +284,7 @@ func logSelectQueryForm(sel *queryplan.LogSelect, prof Profile) (_ logsql.Query,
 		}
 		lf, ok := st.(*queryplan.LineFilter)
 		if !ok {
-			return logsql.Query{}, false, false, &NotLoweredError{Construct: "LogSelect pipeline"}
+			return logsql.Query{}, nil, false, false, &NotLoweredError{Construct: "LogSelect pipeline"}
 		}
 		if lf.Op == logql.LineFilterContainsPat || lf.Op == logql.LineFilterExcludePat {
 			values := []string{lf.Value}
@@ -298,7 +301,7 @@ func logSelectQueryForm(sel *queryplan.LogSelect, prof Profile) (_ logsql.Query,
 		}
 		f, ok := translate.LineFilter(lf)
 		if !ok {
-			return logsql.Query{}, false, false, &NotLoweredError{Construct: "LogSelect line filter"}
+			return logsql.Query{}, nil, false, false, &NotLoweredError{Construct: "LogSelect line filter"}
 		}
 		if f != nil {
 			q.add(f)
@@ -312,9 +315,34 @@ func logSelectQueryForm(sel *queryplan.LogSelect, prof Profile) (_ logsql.Query,
 	f, err := translate.StreamSelectorFilterOpts(sel.Matchers, prof.Label, prof.StreamFields, logsql.QuoteFieldName,
 		translate.SelectorOptions{ServiceNameStreamLabelOnly: prof.ServiceNameStreamLabelOnly})
 	if err != nil {
-		return logsql.Query{}, false, false, err
+		return logsql.Query{}, nil, false, false, err
 	}
-	return selectQuery(f, q.filters, q.pipes), level.wrote, len(lf.numericFlags) > 0, nil
+	return selectQuery(f, q.filters, q.pipes), sets, level.wrote, len(lf.numericFlags) > 0, nil
+}
+
+// withoutGuardedMarker is sets without the set of a regexp stage whose marker is written by a format pipe after an
+// extract_regexp pipe the level guard flagged (levelWriter.guard, keep_original_fields): the string translator reads
+// its sets back from its text, where the marker pipe counts only right after the quoted regexp
+// (translate.LogsQLCaptureSets), so a stats over that text groups by no marker of the stage, and neither does the
+// lowering's. pipes are the stage's pipes as written (the stream labels' restore may follow them).
+func withoutGuardedMarker(sets []translate.CaptureSet, pipes []logsql.Pipe) []translate.CaptureSet {
+	for i := 0; i+1 < len(pipes) && len(sets) > 0; i++ {
+		extract, ok := pipes[i].(logsql.PipeExtractRegexp)
+		if !ok || !extract.KeepOriginalFields {
+			continue
+		}
+		format, ok := pipes[i+1].(logsql.PipeFormat)
+		if !ok || !translate.IsCaptureMarker(format.ResultField) {
+			continue
+		}
+		for j, set := range sets {
+			if set.Marker == format.ResultField {
+				sets = append(sets[:j:j], sets[j+1:]...)
+				break
+			}
+		}
+	}
+	return sets
 }
 
 // queryParts are the parts of a log query the lowering writes, in the string translator's order: the filters in

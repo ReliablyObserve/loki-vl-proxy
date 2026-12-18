@@ -487,6 +487,21 @@ func semanticsStreamsRest() []Stream {
 			Route:   RouteLokiPushRaw,
 		},
 		{
+			// Lines whose owner key is empty, has a value or is absent, and an order id with and without a reason
+			// (semantics/regexp-empty-group-label): a regexp group that matched nothing is the series {g=""}.
+			Name:   "regexp-empty",
+			Cases:  []string{"semantics/regexp-empty-group-label"},
+			Labels: m{"app": "regexp-empty"},
+			Entries: lines(
+				`"owner":"", x`,
+				`"owner":"bob", x`,
+				`owner none`,
+				`orderId: 123e4567-e89b-12d3-a456-426614174000, reason: TIMEOUT`,
+				`orderId: 123e4567-e89b-12d3-a456-426614174001`,
+			),
+			Route: RouteLokiPushRaw,
+		},
+		{
 			// Keys named like OpenTelemetry attributes on the line only (host_id is host.id under -label-style=underscores):
 			// the filter after the parser reads the parsed key where the entry stores no host.id field.
 			Name:   "otel-parsed-label",
