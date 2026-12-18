@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
@@ -1136,9 +1137,10 @@ type unwrapCheck struct {
 	// no line of that window's early part.
 	readFrom time.Time
 
-	// json is the request's JSON parser error detection, nil when the query
-	// has nothing to check (json_parser_error_check.go).
-	json *jsonErrorCheck
+	// jsonCheck is the request's JSON parser error detection, nil when the query has nothing to check
+	// (json_parser_error_check.go). It is attached after the conversion check started its first-slice probe
+	// (startNumericFirstSlice), whose calls read it concurrently, so it is read through jsonErr.
+	jsonCheck atomic.Pointer[jsonErrorCheck]
 	// numericFailure holds an unconfirmed numeric error flag. Such an answer
 	// must fail closed rather than cache a success with a flagged group missing.
 	numericFailure error
@@ -1159,6 +1161,11 @@ type unwrapCheck struct {
 type unwrapFirstWindow struct {
 	done chan struct{}
 	err  *orderedJSONPipelineError
+}
+
+// jsonErr is the request's JSON parser error detection, nil when the query has nothing to check.
+func (c *unwrapCheck) jsonErr() *jsonErrorCheck {
+	return c.jsonCheck.Load()
 }
 
 // unwrapCheckFrom returns the request's check, nil when the request has none.
@@ -2517,15 +2524,15 @@ func (l *unwrapLookupWriter) decide() {
 	}
 	l.err = l.check.confirmUnwrap(l.ctx, l.p)
 	unwrapFailed := l.err != nil
-	if l.err == nil && l.check.json != nil {
-		l.err = l.check.json.confirm(l.ctx, l.p, l.check)
+	if l.err == nil && l.check.jsonErr() != nil {
+		l.err = l.check.jsonErr().confirm(l.ctx, l.p, l.check)
 	}
 	if l.err == nil {
 		l.check.mu.Lock()
 		l.backendErr = l.check.numericFailure
 		l.check.mu.Unlock()
 		if l.backendErr == nil {
-			l.backendErr = l.check.json.backendFailure()
+			l.backendErr = l.check.jsonErr().backendFailure()
 		}
 		if l.backendErr != nil {
 			// A JSON parser error lookup VictoriaLogs did not answer: Loki's failed-backend answer, through the
@@ -2542,7 +2549,7 @@ func (l *unwrapLookupWriter) decide() {
 		// lookup finds); a JSON parser error starts a later request's early oldest-row read at once.
 		if key := l.recentHitKey(); unwrapFailed && key != "" {
 			l.p.unwrapRecentErrors.mark(key)
-		} else if !unwrapFailed && l.check.json != nil && l.check.json.stopEarly != nil {
+		} else if !unwrapFailed && l.check.jsonErr() != nil && l.check.jsonErr().stopEarly != nil {
 			// A JSON parser error of a request with an early read: the next one sends that read at once.
 			l.p.unwrapRecentErrors.mark(l.check.jsonRecentKey(l.ctx, l.p))
 		}
@@ -2679,7 +2686,7 @@ func (l *unwrapLookupWriter) uncertain() bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.decide()
-	return l.check.json.uncertain()
+	return l.check.jsonErr().uncertain()
 }
 
 // unwrapRecordedStatus is the status a route records for its request: Loki's 400 when the check answers the
