@@ -67,7 +67,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `bottomk(5, max by (env) (count_over_time({app="api"}[1h])))` on query_range ranked each stream's series, with
   its stream labels, instead of the series of `max by (env)` (one `{}` series when the lines carry no env). A
   `topk` or `bottomk` over a `max` by labels now ranks the groups, as Loki does, with one VictoriaLogs request
-  per range read as before (the stats read without the level presence probe).
+  per range read as before (the stats read without the level presence probe). Over lines with structured metadata,
+  such as a per-line trace_id, Loki's series split per metadata set: with `-structured-metadata-series-identity` the
+  ranking equals Loki's; without it (the default) the proxy's series are the streams, the known series-identity
+  difference, and every series and value equals Loki's over the same lines without their metadata.
 
 ## [2.482.0] - 2026-12-18
 

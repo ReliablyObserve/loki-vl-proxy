@@ -49,6 +49,24 @@ why: |
   had their VictoriaLogs answers recorded again without the probe requests;
   their Loki answers are unchanged and every one equals Loki on all four
   request kinds and both VictoriaLogs versions.
+
+  Over lines with structured metadata (a per-line trace_id or span_id) Loki's
+  series split per metadata set, so the max of each group reads smaller
+  per-line series than the proxy's per-stream ones. That is the series-identity
+  difference metric-identity/structured-metadata-splits-series (owner-kept),
+  not a difference of the ranking: TestStructuredMetadataSeriesMatchLoki holds
+  `bottomk(5, max by (app) (count_over_time({env="production"}[5m])))` and
+  `topk(3, max by (env) (rate({env="production"}[5m])))`, instant and range
+  at a step below, at and above the range, over VictoriaLogs v1.49.0 and
+  v1.56.0. With -structured-metadata-series-identity every answer equals the
+  Loki engine's over the lines with their metadata; without it every answer
+  (series and values) equals the Loki engine's over the same lines without
+  their metadata, and the step 60 and 300 ranges differ from Loki's with it.
+  main answers 6 of those 8 requests per version wrong both ways (a series
+  per stream under the ranking). The bench stack's ranked signature compares
+  points and the value sum only (series labels masked), so its TK1 row is a
+  points/sum check, not a series equality: main's per-stream series pass it
+  where every value is 1, and the PR's flag-off row fails it by the split.
 request:
   method: GET
   path: /loki/api/v1/query_range
@@ -72,5 +90,5 @@ gap:
   area: 'internal/proxy/metric_agg.go proxyRankedTopKRange (combinesStreamSeries): the ranked range route over an operand whose first stats pipe groups by the stream'
   loki: 'the series of the aggregation under the ranking (internal/querycorpus plan-loki-vl-metric-diff.jsonl.gz, recorded Loki answers)'
   proxy: 'the stats route answers the combining level and the ranking runs on its series'
-  planned_test: 'TestPlanMatchesLokiOnMetricQueries (internal/querycorpus: the row left testdata/loki-metric-differential-known.json); TestCombinesStreamSeriesLeavesTheStreamFirstOperand (internal/proxy); TestRouteQueryOfARankingOrLabelReplace (internal/queryplan/lower); TestPlanRouteParity (internal/proxy: the Rank calls)'
+  planned_test: 'TestPlanMatchesLokiOnMetricQueries (internal/querycorpus: the row left testdata/loki-metric-differential-known.json); TestStructuredMetadataSeriesMatchLoki (internal/proxy: structured-metadata split, flag on and off); TestCombinesStreamSeriesLeavesTheStreamFirstOperand (internal/proxy); TestRouteQueryOfARankingOrLabelReplace (internal/queryplan/lower); TestPlanRouteParity (internal/proxy: the Rank calls)'
   clusters: []
