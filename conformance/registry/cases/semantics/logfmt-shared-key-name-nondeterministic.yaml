@@ -1,0 +1,78 @@
+id: semantics/logfmt-shared-key-name-nondeterministic
+pending: true
+title: a logfmt list that names one key plain and under an alias is nondeterministic in Loki; the proxy gives the key to the name listed first, an answer Loki gives (upstream)
+proves:
+  - loki_api_v1_query_range
+  - loki_api_v1_query
+consumer: explore
+why: |
+  A logfmt extraction list may name one key both plain and under an alias:
+  `| logfmt d="duration_ms", duration_ms` or `| logfmt duration_ms,
+  d="duration_ms"`. Loki writes every listed name empty, then gives the key's
+  value to one of the two names, chosen anew for every line, and the other
+  name stays empty. So the same request over the same data answers
+  differently from one Loki run to the next, in its values, its series and
+  its status: with an unwrap that does not convert, the line that holds the
+  rejected value fails the query with 400 SampleExtractionErr when it gave
+  the key to the unwrapped name and gives no sample when it did not.
+
+  Evidence (nondeterministic in Loki): nine queries of this shape (both
+  orders, unwrapping either name, at the root and under parser hints, with
+  and without the rejected value), four request kinds each, asked of Loki's
+  engine twice per run (lowering on and off are two requests to Loki) over
+  three runs of the engine on the same data: 72 answer sets of 3 answers, of
+  which 51 differ in their bytes and 23 in their status
+  (internal/querycorpus/testdata/logfmt-shared-key-loki-nondeterminism.json,
+  TestLokiSharedListedKeyAnswersVary; LVP_RUN_ORACLES=1
+  LVP_SHARED_KEY_EVIDENCE=1 records it again). Three earlier recordings of
+  the same queries gave 53 and 18. No answer equals Loki's on every run, so
+  this is not a defect row of the proxy.
+
+  Before #2305 the listed row read declined such a list, and the route that
+  took it wrote the key's value to both names, an answer no Loki run gives
+  (for `d="duration_ms", duration_ms | unwrap duration_ms` a 400 whose series
+  holds d="abc", where Loki's series always holds one of the two names
+  empty). The listed read now takes one key listed plain and under one alias
+  (lower.ListedFieldsDistinct, shared by the route and the plan's fence) and
+  gives the key to the name listed first on every line; two aliases of one
+  key, and an alias of another alias's key, keep their routes. Under parser
+  hints the read does not narrow the rows to the alias's own key when that
+  key's source is also listed plain (listedHintedNarrowing).
+
+  Proof: the name listed first on every line is Loki's own answer to the list
+  where the later name reads a key no line holds (`d="duration_ms",
+  duration_ms="lvp_absent_key"`), which is deterministic in Loki (three
+  recordings, 0 of 72 answers differ). TestSharedListedKeyIsAnAnswerLokiGives
+  replays the recorded answers through the handlers, VictoriaLogs v1.56 and
+  v1.49, lowering on and off, and holds every run to that outcome: 96 answers
+  with values equal and 48 errors equal to the byte, the series the error
+  names included. The paired comparison with one recorded Loki run of each
+  query itself is logged apart, not held: 88 runs equal and 56 differ in the
+  committed recording, as Loki's own runs differ from each other.
+  FuzzListedLogfmtUnwrapPlan holds the read to that reading for any two-key
+  list and line.
+
+  The registry request below is a neighbour that equals Loki on every run:
+  no request of this shape can.
+request:
+  method: GET
+  path: /loki/api/v1/query
+  params:
+    query: 'sum by (app) (avg_over_time({app="payment-service"} | logfmt d="duration_ms" | unwrap d [5m]))'
+    time: 'now'
+  headers:
+    X-Scope-OrgID: "0"
+compare:
+  mode: observed
+  fields: [status, error, series]
+  expect: |
+    For the shared-key shape: an answer Loki gives (the name listed first takes the key on every line); Loki's own answer varies between runs.
+gap:
+  status: upstream
+  impact: explore-visible
+  effort: S
+  area: 'internal/queryplan/lower/unwrap_list_fence.go ListedFieldsDistinct, internal/proxy/listed_logfmt_unwrap_wide.go listedLogfmtFields, listedPlanFields, listedHintedNarrowing'
+  loki: 'nondeterministic: the key goes to one of the two names, chosen per line (51 of 72 answer sets differ over three engine runs, 23 in status)'
+  proxy: 'the name listed first on every line: equal to the bytes of Loki''s answer for that outcome, lowering on and off'
+  planned_test: 'TestSharedListedKeyIsAnAnswerLokiGives, TestLokiSharedListedKeyAnswersVary (internal/querycorpus), TestListedLogfmtFields, FuzzListedLogfmtUnwrapPlan, TestListedHintedNarrowingSkipsASharedKey (internal/proxy), TestListedLogfmtRowRead (internal/queryplan/lower)'
+  clusters: []

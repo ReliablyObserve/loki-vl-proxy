@@ -18,8 +18,10 @@ import (
 	"sync/atomic"
 	"text/template"
 	"time"
+	"unicode/utf8"
 
 	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/lokierr"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translator"
 )
@@ -86,6 +88,14 @@ type templatePipelinePlan struct {
 	// (listedLogfmtUnwrapPlan): an entry that does not store it reads its sample straight from the line
 	// (listedOutputSample).
 	listedOutput string
+	// listedStats is the stats read of a root listed logfmt extremum (listedStatsReadOf), nil for the raw read only.
+	listedStats *listedStatsRead
+	// listedParse is the logfmt list of a listed logfmt read, run as Loki's parser runs it under the query's parser
+	// hints (listedLogfmtUnwrapPlan).
+	listedParse *listedLogfmtParse
+	// vlNarrow, when set, is a VictoriaLogs filter every row that can make a sample passes, added to the raw read of
+	// the prefix (listedHintedNarrowing).
+	vlNarrow logsql.FilterExpr
 	// projectKeys are the line keys of a listed read of listedOutput that VictoriaLogs unpacks for the evaluator
 	// (listedProjectionPipes), nil when the evaluator reads every line.
 	projectKeys []string
@@ -482,8 +492,9 @@ type templateStageRun struct {
 	formats []templateLabelFormat
 	filter  func(string) bool // a line filter
 	label   templateLabelFilter
-	fields  orderedJSONStage // a drop or a keep
-	regexp  *regexp.Regexp   // a regexp parser
+	fields  orderedJSONStage   // a drop or a keep
+	regexp  *regexp.Regexp     // a regexp parser
+	listed  *listedLogfmtParse // the logfmt list of a listed read (listedLogfmtUnwrapPlan)
 }
 
 // templateLabelFormat is one format of a label_format: a rename of source, or a template.
@@ -500,6 +511,16 @@ type templatePipelineRun struct {
 	entry templateEntry
 	// budgets give each template its execution budget again before an entry (instrumentTemplateBudgetPerExecution).
 	budgets map[*template.Template]func()
+}
+
+// newTemplatePlanRun is newTemplatePipelineRun of the plan's stages, whose logfmt list of a listed read runs as
+// listedLogfmtParse.
+func newTemplatePlanRun(ctx context.Context, plan *templatePipelinePlan) (*templatePipelineRun, error) {
+	run, err := newTemplatePipelineRun(ctx, plan.stages)
+	if err == nil && plan.listedParse != nil {
+		run.stages[0].listed = plan.listedParse
+	}
+	return run, err
 }
 
 // newTemplatePipelineRun compiles the stages for the request ctx belongs to. A template that does not parse is Loki's
@@ -650,6 +671,12 @@ func (run *templatePipelineRun) apply(e *templatePipelineEntry) (keep bool, err 
 		case *logqlpkg.DecolorizeStage:
 			e.line = ansiEscapeRe.ReplaceAllString(e.line, "")
 		case *logqlpkg.ParserStage:
+			if s.listed != nil {
+				templateParseEntry(e, func(labels map[string]string, parsed map[string]bool) {
+					s.listed.parse(e.line, labels, parsed)
+				})
+				continue
+			}
 			templateParse(st, s.regexp, e)
 		default:
 			return false, fmt.Errorf("template pipeline: stage %T not run", st)
@@ -663,6 +690,14 @@ func (run *templatePipelineRun) apply(e *templatePipelineEntry) (keep bool, err 
 // suffix, a key a parsed label already holds (an earlier parser's, a label_format's) is left as it is, and every label
 // the parser writes, its error included, is a parsed label.
 func templateParse(stage *logqlpkg.ParserStage, re *regexp.Regexp, e *templatePipelineEntry) {
+	templateParseEntry(e, func(labels map[string]string, parsed map[string]bool) {
+		templateParseLabels(stage, re, e, labels, parsed)
+	})
+}
+
+// templateParseEntry runs parse over the entry's labels (stored and parsed, parsed marking the parsed ones) and keeps
+// every label it writes as a parsed label.
+func templateParseEntry(e *templatePipelineEntry, parse func(labels map[string]string, parsed map[string]bool)) {
 	labels := e.flat()
 	parsed := make(map[string]bool, len(labels))
 	for name, l := range e.labels {
@@ -670,6 +705,16 @@ func templateParse(stage *logqlpkg.ParserStage, re *regexp.Regexp, e *templatePi
 			parsed[name] = true
 		}
 	}
+	parse(labels, parsed)
+	for name, value := range labels {
+		if l, had := e.labels[name]; !had || l.value != value {
+			e.setParsed(name, value)
+		}
+	}
+}
+
+// templateParseLabels is templateParse over the entry's labels.
+func templateParseLabels(stage *logqlpkg.ParserStage, re *regexp.Regexp, e *templatePipelineEntry, labels map[string]string, parsed map[string]bool) {
 	switch stage.Type {
 	case logqlpkg.ParserRegexp:
 		// Loki's regexp parser: each named group of the first match is a parsed label, nothing when the line does not
@@ -696,11 +741,6 @@ func templateParse(stage *logqlpkg.ParserStage, re *regexp.Regexp, e *templatePi
 			break
 		}
 		unwrapParseLine(stage, e.line, labels, parsed, false, false, nil)
-	}
-	for name, value := range labels {
-		if l, had := e.labels[name]; !had || l.value != value {
-			e.setParsed(name, value)
-		}
 	}
 }
 
@@ -1352,6 +1392,9 @@ func (p *Proxy) serveTemplatePipeline(w http.ResponseWriter, r *http.Request, qu
 // listedLogfmtUnwrapPlan selects the row evaluator when unpacking every key
 // would read a different value. A listed alias reads its source key and a
 // missing output name can only come from the labels already on the entry.
+// The range function may carry an offset and sit under the vector
+// aggregations the evaluator applies, and the list may name several keys
+// (listedLogfmtFields): TestUnwrapExtractionListWideMatchesLoki.
 func listedLogfmtUnwrapPlan(query string) *templatePipelinePlan {
 	if !strings.Contains(query, "logfmt") || !strings.Contains(query, "unwrap") {
 		return nil
@@ -1360,8 +1403,9 @@ func listedLogfmtUnwrapPlan(query string) *templatePipelinePlan {
 	if !ok {
 		return nil
 	}
-	ra, ok := expr.(*logqlpkg.RangeAggregation)
-	if !ok || ra.HasOffset() || ra.RangeDuration <= 0 || templateUnwrapFuncs[ra.Op] == "" {
+	aggs, root := templateAggregationsOf(expr)
+	ra, ok := root.(*logqlpkg.RangeAggregation)
+	if !ok || ra.HasOffset() && ra.OffsetDuration <= 0 || ra.RangeDuration <= 0 || templateUnwrapFuncs[ra.Op] == "" {
 		return nil
 	}
 	inner, ok := ra.Inner.(*logqlpkg.LogQuery)
@@ -1373,7 +1417,7 @@ func listedLogfmtUnwrapPlan(query string) *templatePipelinePlan {
 		return nil
 	}
 	ps, ok := inner.Pipeline[i].(*logqlpkg.ParserStage)
-	if !ok || ps.Type != logqlpkg.ParserLogfmt || len(ps.Fields) != 1 || ps.Strict || ps.KeepEmpty {
+	if !ok || ps.Type != logqlpkg.ParserLogfmt || len(ps.Fields) == 0 || ps.Strict || ps.KeepEmpty {
 		return nil
 	}
 	uw, ok := inner.Pipeline[i+1].(*logqlpkg.UnwrapStage)
@@ -1381,10 +1425,12 @@ func listedLogfmtUnwrapPlan(query string) *templatePipelinePlan {
 		return nil
 	}
 	field := ps.Fields[0]
-	if field.Name == uw.Label && field.Expression == field.Name && listedStatsFuncs[ra.Op] {
-		return nil // Plain keys retain the stats path (tryUnwrapViaStatsFastPath).
+	fields, ok := listedPlanFields(ra, len(aggs), ps, uw.Label)
+	if !ok {
+		return nil
 	}
-	plan := &templatePipelinePlan{expr: expr, rangeOp: ra.Op, window: ra.RangeDuration, rangeText: ra.Range, rawPrefix: true}
+	plan := &templatePipelinePlan{expr: expr, rangeOp: ra.Op, window: ra.RangeDuration, rangeText: ra.Range, rawPrefix: true,
+		aggs: aggs, offset: ra.OffsetDuration, offsetText: ra.Offset}
 	if templateUnwrapPlan(plan, ra, inner, i+1) == nil {
 		return nil
 	}
@@ -1394,19 +1440,20 @@ func listedLogfmtUnwrapPlan(query string) *templatePipelinePlan {
 	// wins in either order (TestUnwrapErrorAfterExtractionListMatchesLoki).
 	// Keep the shared AST and other template queries unchanged.
 	stage := *ps
-	if field.Expression != field.Name {
-		stage.Fields = []logqlpkg.ExtractionField{field, {Name: field.Name, Expression: field.Name}}
-	}
+	stage.Fields = fields
 	plan.stages = []logqlpkg.Stage{&stage}
+	plan.listedParse = &listedLogfmtParse{fields: ps.Fields, required: listedParserHints(aggs, ra, uw.Label, inner.Pipeline[i+2:])}
 	plan.stepsRoute = listedLogfmtStepsRoute
-	if uw.Label == field.Name && len(plan.post) == 0 {
+	if len(ps.Fields) == 1 && uw.Label == field.Name && len(plan.post) == 0 {
 		plan.listedOutput = field.Name
 	}
 	// A list writes only the names it lists (the name with _extracted when a
 	// stored label holds it) and an unflagged list never sets a parser error,
 	// so an unwrapped label it does not name is a stored label of the entry
 	// or no sample at all (Loki skips an entry whose unwrapped label is empty).
-	if uw.Label != field.Name && uw.Label != field.Name+"_extracted" {
+	if !slices.ContainsFunc(ps.Fields, func(f logqlpkg.ExtractionField) bool {
+		return uw.Label == f.Name || uw.Label == f.Name+"_extracted"
+	}) {
 		plan.storedLabel = uw.Label
 	}
 	return plan
@@ -1437,6 +1484,7 @@ func (p *Proxy) listedLogfmtUnwrapRoute(ctx context.Context, query string) *temp
 		return nil
 	}
 	lt := p.labelsFor(ctx)
+	plan.vlNarrow = listedHintedNarrowing(plan, lt)
 	ownName := func(label string) bool {
 		return label != "level" && (lt == nil || lt.ToVL(label) == label && !lt.isAliasLabel(label))
 	}
@@ -1445,6 +1493,7 @@ func (p *Proxy) listedLogfmtUnwrapRoute(ctx context.Context, query string) *temp
 		plan.projectKeys = listedProjectKeys(plan)
 	}
 	if plan.storedLabel == "" {
+		plan.listedStats = listedStatsReadOf(plan, lt)
 		return plan
 	}
 	label := plan.storedLabel
@@ -1809,16 +1858,23 @@ func (p *Proxy) templatePipelineMetric(r *http.Request, plan *templatePipelinePl
 	if err != nil {
 		return nil, err
 	}
-	run, err := newTemplatePipelineRun(ctx, plan.stages)
+	run, err := newTemplatePlanRun(ctx, plan)
 	if err != nil {
 		return nil, err
 	}
 	if plan.unwrap != nil {
-		body, err := p.templateUnwrapMetric(r, plan, run, start, end, step, isRange)
+		aggs := plan.aggs
+		var fold *matrixFold
+		if isRange && len(aggs) > 0 && templateFoldsInBuilder(aggs[0]) {
+			// The builder folds each series into the innermost aggregation as it evaluates it: the same answer as
+			// applyTemplateAggregation over the encoded matrix (TestTemplateUnwrapFoldMatchesTheEncodedFold).
+			fold, aggs = &matrixFold{levels: []foldLevel{foldLevelOf(aggs[0])}}, aggs[1:]
+		}
+		body, err := p.templateUnwrapMetric(r, plan, run, start, end, step, isRange, fold)
 		if err != nil {
 			return nil, err
 		}
-		for _, agg := range plan.aggs {
+		for _, agg := range aggs {
 			body = applyTemplateAggregation(body, agg, isRange)
 		}
 		return body, nil
@@ -2220,9 +2276,9 @@ func templateMetricSample(run *templatePipelineRun, builder *orderedJSONMetricPl
 // samples: a quantile, a deviation, the first and the last), bounded by the entries read; each step's window
 // (t-range, t] is evaluated by aggregateManualWindow, the raw evaluators' window function, on the raw-row
 // evaluator's grid of steps (buildOrderedJSONMetric).
-func (p *Proxy) templateUnwrapMetric(r *http.Request, plan *templatePipelinePlan, run *templatePipelineRun, start, end time.Time, step time.Duration, isRange bool) ([]byte, error) {
+func (p *Proxy) templateUnwrapMetric(r *http.Request, plan *templatePipelinePlan, run *templatePipelineRun, start, end time.Time, step time.Duration, isRange bool, fold *matrixFold) ([]byte, error) {
 	ctx := r.Context()
-	builder := &orderedJSONMetricPlan{function: string(plan.rangeOp), window: plan.window}
+	builder := &orderedJSONMetricPlan{function: string(plan.rangeOp), window: plan.window, fold: fold}
 	if plan.grouping != nil {
 		builder.aggregated, builder.grouping = true, plan.grouping
 	}
@@ -2248,7 +2304,9 @@ func (p *Proxy) templateUnwrapMetric(r *http.Request, plan *templatePipelinePlan
 	}
 	var series map[string]manualSeriesSamples
 	var err error
-	if plan.rawPrefix {
+	if stats, ok := p.listedStatsSeries(ctx, plan, from, to, step); ok {
+		series = stats
+	} else if plan.rawPrefix {
 		series, err = p.templateRawSeriesOf(ctx, plan, builder, sample, from, to, step, false)
 	} else {
 		series, err = p.templatePagedSeriesOf(r, plan, sample, from, to, step, false)
@@ -2276,9 +2334,13 @@ func templateUnwrapSample(run *templatePipelineRun, plan *templatePipelinePlan, 
 		return nil, 0, false, nil
 	}
 	value, convErr := convertUnwrap(raw.value, plan.unwrap.Converter)
-	if convErr == nil {
+	switch {
+	case e.hasError():
+		// An entry that already holds an error, a stored __error__ included, keeps the unwrapped label in the
+		// error's series (recorded from Loki's engine: TestUnwrapExtractionListStatsMatchesLoki).
+	case convErr == nil:
 		delete(e.labels, plan.unwrap.Label)
-	} else if !e.hasError() {
+	default:
 		// The error's series keeps the label whose value the conversion rejects (recorded from Loki's engine).
 		e.setError("SampleExtractionErr", convErr.Error())
 	}
@@ -2291,7 +2353,22 @@ func templateUnwrapSample(run *templatePipelineRun, plan *templatePipelinePlan, 
 	if labels[errorLabel] != "" && labels["__preserve_error__"] != "true" {
 		return nil, 0, false, lokiPipelineError(labels)
 	}
-	return builder.groupLabels(labels), value, true, nil
+	if labels[errorLabel] == "" {
+		// Loki shows __error_details__ only beside __error__: a stored one is not in a series without an error
+		// (recorded from Loki's engine: TestUnwrapExtractionListStatsMatchesLoki).
+		delete(labels, errorDetailsLabel)
+	}
+	group := builder.groupLabels(labels)
+	if plan.listedParse != nil && builder.aggregated && plan.grouping != nil && !plan.grouping.Without {
+		// A range function's `by` keeps a label the list wrote empty (recorded from Loki's engine:
+		// TestUnwrapExtractionListWideMatchesLoki, `... by (msg)` answers {msg=""}).
+		for _, name := range plan.grouping.Labels {
+			if l, ok := e.labels[name]; ok && l.value == "" && l.category == categoryParsed {
+				group[name] = ""
+			}
+		}
+	}
+	return group, value, true, nil
 }
 
 // templateRawSeries reads the prefix as raw rows with the raw-row evaluator's reader (one streamed VictoriaLogs read
@@ -2308,6 +2385,9 @@ func (p *Proxy) templateRawSeriesOf(ctx context.Context, plan *templatePipelineP
 	query, err := p.translateQueryWithContext(ctx, plan.prefix)
 	if err != nil {
 		return nil, err
+	}
+	if plan.vlNarrow != nil {
+		query += " " + logsql.PipeFilter{Expr: plan.vlNarrow}.String()
 	}
 	var keys []string
 	if !gridded && listedProjectionServes(plan, start, end) {
@@ -2380,8 +2460,8 @@ func (p *Proxy) templateRawSeriesRead(ctx context.Context, plan *templatePipelin
 // (plan.listedOutput) for an entry whose labels are base, without the entry's label maps: the label is the value of
 // the line's last pair whose key the list names (empty when there is none), an empty label makes no sample, and the
 // entry's series is base. It reads nothing (read false) where the general sample answers otherwise: base stores the
-// label (the list writes it with the _extracted suffix) or an error label, or the value does not convert (the error's
-// series). TestListedOutputSampleMatchesTheGeneralSample holds it to templateUnwrapSample.
+// label (the list writes it with the _extracted suffix), an error label or its details, or the value does not convert
+// (the error's series). TestListedOutputSampleMatchesTheGeneralSample holds it to templateUnwrapSample.
 func listedOutputSample(plan *templatePipelinePlan, line string, base map[string]string) (value float64, keep, read bool) {
 	if _, stored := base[plan.listedOutput]; stored {
 		return 0, false, false
@@ -2389,17 +2469,28 @@ func listedOutputSample(plan *templatePipelinePlan, line string, base map[string
 	if _, stored := base[errorLabel]; stored {
 		return 0, false, false
 	}
-	stage := plan.stages[0].(*logqlpkg.ParserStage)
-	raw := ""
+	if _, stored := base[errorDetailsLabel]; stored {
+		return 0, false, false
+	}
+	// The one listed label is written by a pair of its own name, or of its source key unless the parser hints leave
+	// that key out; the last such pair wins, the first when the label is all the hints require
+	// (listedLogfmtParse).
+	lp := plan.listedParse
+	field := lp.fields[0]
+	source := field.Expression == field.Name || lp.should(field.Expression)
+	first := len(lp.required) == 1 && lp.required[field.Name]
+	label, found := "", false
 	lokiLogfmtPairs(line, func(key, v string) {
-		for _, f := range stage.Fields {
-			if key == f.Expression {
-				raw = v
-				return
-			}
+		if found && first {
+			return
+		}
+		if key = orderedJSONLabelName(key, true); key == field.Name || source && key == field.Expression {
+			label, found = v, true
 		}
 	})
-	label := lokiLabelValue(raw)
+	if !utf8.ValidString(label) || strings.ContainsRune(label, utf8.RuneError) {
+		label = ""
+	}
 	if label == "" {
 		return 0, false, true
 	}
@@ -2455,6 +2546,16 @@ func (p *Proxy) templatePagedSeriesOf(r *http.Request, plan *templatePipelinePla
 		return true, nil
 	})
 	return series, err
+}
+
+// templateFoldsInBuilder is a vector aggregation applyTemplateAggregation answers by foldByGrouping: sum, avg, min, max
+// or count, which a range answer's builder folds as it evaluates the series (orderedJSONMetricPlan.fold).
+func templateFoldsInBuilder(agg *logqlpkg.VectorAggregation) bool {
+	switch agg.Op {
+	case logqlpkg.VectorSum, logqlpkg.VectorAvg, logqlpkg.VectorMin, logqlpkg.VectorMax, logqlpkg.VectorCount:
+		return true
+	}
+	return false
 }
 
 // applyTemplateAggregation applies one vector aggregation to a matrix or vector answer, as the raw-row evaluator's

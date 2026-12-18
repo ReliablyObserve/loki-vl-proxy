@@ -500,86 +500,80 @@ func (lt *LabelTranslator) metadataFieldExposures(vlField string, mode MetadataF
 	return result
 }
 
-// isValidLabelName reports whether name can be returned unchanged from SanitizeLabelName.
-// Checks: ASCII only, [a-zA-Z_][a-zA-Z0-9_]*, no consecutive underscores, no trailing underscore.
+// isValidLabelName reports whether SanitizeLabelName returns name unchanged: ASCII [a-zA-Z_][a-zA-Z0-9_]* with no
+// run of two underscores, and not a lone underscore (`a_`, `_odd`, `a_b`). A name that is not (`a__b`, `__name__`)
+// takes the slow path, which may still return it unchanged.
 // Precondition: name is not empty (SanitizeLabelName guards against empty input).
 func isValidLabelName(name string) bool {
 	c0 := name[0]
 	if c0 >= '0' && c0 <= '9' {
 		return false // would need "key_" prefix
 	}
-	prevUnderscore := false
+	if name == "_" {
+		return false
+	}
 	for i := 0; i < len(name); i++ {
 		c := name[i]
 		if c >= utf8.RuneSelf {
 			return false // multi-byte: fall through to slow path
 		}
-		valid := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_'
-		if !valid {
+		if c == '_' && i > 0 && name[i-1] == '_' {
 			return false
 		}
-		if c == '_' {
-			if prevUnderscore {
-				return false // consecutive underscores would be collapsed
-			}
-			prevUnderscore = true
-		} else {
-			prevUnderscore = false
+		if (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') && (c < '0' || c > '9') && c != '_' {
+			return false
 		}
-	}
-	if prevUnderscore {
-		return false // trailing underscore would be trimmed
 	}
 	return true
 }
 
-// SanitizeLabelName converts a field name to a valid Prometheus/Loki label name.
-// Rules: replace [^a-zA-Z0-9_] with _, collapse consecutive underscores, trim
-// trailing underscores, prefix "key_" if the result starts with a digit.
-// Fast-path: if name is already valid, returns the input unchanged (zero allocation).
-// Slow-path: single-pass O(n) scan — avoids regex allocation and the O(n²) double-underscore
-// collapse loop of the previous implementation.
+// SanitizeLabelName converts a field name to the label name Loki stores a structured metadata field of that name
+// under: Loki renames every structured metadata name at ingest (recorded from a live Loki push:
+// semantics/stored-label-names-as-loki). Every run of characters other than [a-zA-Z0-9] (underscores included)
+// becomes one underscore; a name wrapped in double underscores (`__name__`, `__error__`) keeps the wrapper around
+// its renamed inside; "key_" is prefixed to a name that starts with a digit. A trailing underscore is kept. A name
+// that renames to underscores only (`_`, `___`, `é`) is one Loki refuses to store: it is answered as key_empty, as
+// is the empty name.
+// The fast path (isValidLabelName) returns a name the renaming leaves unchanged with no allocation; the slow path
+// is one O(n) scan.
 func SanitizeLabelName(name string) string {
 	if name == "" {
 		return "key_empty"
 	}
-	// Fast-path: if name is already a valid Prometheus label, return as-is.
 	if isValidLabelName(name) {
 		return name
 	}
-	// Slow path: sanitize invalid names
+	inner, wrapped := name, len(name) >= 4 && strings.HasPrefix(name, "__") && strings.HasSuffix(name, "__")
+	if wrapped {
+		inner = name[2 : len(name)-2]
+	}
+	// The renamed name is never longer than name: the wrapper's underscores are name's own, and every rune of the
+	// inside becomes at most one byte.
 	b := make([]byte, 0, len(name))
+	if wrapped {
+		b = append(b, '_', '_')
+	}
 	prevUnderscore := false
-	for i := 0; i < len(name); {
-		r, size := rune(name[i]), 1
-		if name[i] >= utf8.RuneSelf {
-			r, size = utf8.DecodeRuneInString(name[i:])
+	for i := 0; i < len(inner); {
+		r, size := rune(inner[i]), 1
+		if inner[i] >= utf8.RuneSelf {
+			r, size = utf8.DecodeRuneInString(inner[i:])
 		}
 		i += size
-		valid := (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '_'
-		if !valid {
-			if prevUnderscore {
-				continue // collapse: invalid char after underscore → skip
-			}
-			b = append(b, '_')
-			prevUnderscore = true
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') {
+			b = append(b, byte(r)) // safe: only ASCII at this point
+			prevUnderscore = false
 			continue
 		}
-		if r == '_' {
-			if prevUnderscore {
-				continue // collapse consecutive underscores
-			}
+		if !prevUnderscore {
+			b = append(b, '_')
 			prevUnderscore = true
-		} else {
-			prevUnderscore = false
 		}
-		b = append(b, byte(r)) // safe: only ASCII at this point
 	}
-	// Trim trailing underscores.
-	for len(b) > 0 && b[len(b)-1] == '_' {
-		b = b[:len(b)-1]
+	if wrapped {
+		b = append(b, '_', '_')
 	}
-	if len(b) == 0 {
+	if strings.Trim(string(b), "_") == "" {
 		return "key_empty"
 	}
 	if b[0] >= '0' && b[0] <= '9' {
@@ -665,28 +659,45 @@ func canonicalLabelsKey(labels map[string]string) string {
 	if len(labels) == 0 {
 		return "{}"
 	}
-	// One allocation for the text (its length is known before it is written) and none for a few keys.
-	var buf [16]string
-	keys := buf[:0]
-	size := 1
+	// None allocated for a few labels.
+	var buf [16][2]string
+	pairs := buf[:0]
 	for key, value := range labels {
-		keys = append(keys, key)
-		size += len(key) + len(value) + 4
+		pairs = append(pairs, [2]string{key, value})
 	}
-	slices.Sort(keys)
+	slices.SortFunc(pairs, func(a, b [2]string) int { return strings.Compare(a[0], b[0]) })
+	return canonicalLabelsKeyOfSorted(pairs)
+}
 
+// maxCanonicalLabelsKeyHint caps the room canonicalLabelsKeyOfSorted reserves before writing.
+const maxCanonicalLabelsKeyHint = 1 << 16
+
+// canonicalLabelsKeyOfSorted is canonicalLabelsKey of the labels pairs holds, sorted by name, each name once.
+func canonicalLabelsKeyOfSorted(pairs [][2]string) string {
+	if len(pairs) == 0 {
+		return "{}"
+	}
+	// One allocation for the text (its length is known before it is written); the hint is capped, a longer text
+	// grows as it is written.
+	size := 1
+	for _, pair := range pairs {
+		if size += len(pair[0]) + len(pair[1]) + 4; size > maxCanonicalLabelsKeyHint {
+			size = maxCanonicalLabelsKeyHint
+			break
+		}
+	}
 	var b strings.Builder
 	b.Grow(size)
 	b.WriteByte('{')
-	for i, key := range keys {
+	for i, pair := range pairs {
 		if i > 0 {
 			b.WriteByte(',')
 		}
-		b.WriteString(key)
+		b.WriteString(pair[0])
 		b.WriteString(`="`)
 		// Each quote of the value is written escaped, in place: no copy of the value per escaped label (a parser's
 		// series value holds the quotes of every label it packs).
-		value := labels[key]
+		value := pair[1]
 		for {
 			at := strings.IndexByte(value, '"')
 			if at < 0 {

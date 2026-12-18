@@ -18,8 +18,9 @@ import (
 // non-ASCII text, duplicate keys, broken JSON and unclosed quotes, which give __error__ rows, and stored ID fields in
 // the stream and in structured metadata) over the grid's rows: every row the evaluator keeps (the full read's answer)
 // is a row VictoriaLogs returns for the restricted query, and VictoriaLogs returns exactly the rows the unit tests'
-// model of the filter keeps. A stored spelling the restriction does not name (ID. under the underscore style) is
-// listed by VictoriaLogs' field names and fails the coverage check, which sends the request to the full read.
+// model of the filter keeps. A stored spelling the restriction does not name (I..D, which the underscore style names
+// I_D as Loki renames it at ingest) is listed by VictoriaLogs' field names and fails the coverage check of a
+// restriction on I_D, which sends the request to the full read.
 // conformance: semantics/parsed-value-restriction
 func TestParsedValueRestrictionVictoriaLogsSuperset(t *testing.T) {
 	if os.Getenv("LVP_RUN_ORACLES") != "1" {
@@ -71,8 +72,8 @@ func TestParsedValueRestrictionVictoriaLogsSuperset(t *testing.T) {
 			}
 		}
 	}
-	// A stored spelling of ID the restriction does not name.
-	collision := pushdownRow{stream: map[string]string{"app": "coll"}, msg: `level=info msg=x`, vl: map[string]string{"ID.": "vvv", "rid": strconv.Itoa(rid)}}
+	// A stored spelling of I_D the restriction does not name.
+	collision := pushdownRow{stream: map[string]string{"app": "coll"}, msg: `level=info msg=x`, vl: map[string]string{"I..D": "vvv", "rid": strconv.Itoa(rid)}}
 	rows = append(rows, storeRow(collision))
 	queries = append(queries, `app:="coll" | field_names`)
 	for _, version := range []struct{ name, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.56.0", ""}} {
@@ -129,9 +130,9 @@ func TestParsedValueRestrictionVictoriaLogsSuperset(t *testing.T) {
 				}
 			}
 			sort.Strings(names)
-			plan, _ := compileOrderedJSONMetric(`sum by (detected_level) (count_over_time({app="coll"} | logfmt | ID="vvv" [1m]))`)
-			if r := p.parsedValueRestriction(p.labelTranslator, plan); !strings.Contains(strings.Join(names, ","), "ID.") || r.coversFieldNames(p, names) {
-				t.Fatalf("VictoriaLogs' field names %v must list ID. and fail the coverage check", names)
+			plan, _ := compileOrderedJSONMetric(`sum by (detected_level) (count_over_time({app="coll"} | logfmt | I_D="vvv" [1m]))`)
+			if r := p.parsedValueRestriction(p.labelTranslator, plan); r == nil || !strings.Contains(strings.Join(names, ","), "I..D") || r.coversFieldNames(p, names) {
+				t.Fatalf("VictoriaLogs' field names %v must list I..D and fail the coverage check", names)
 			}
 			if passing == 0 || len(checks) < 100 {
 				t.Fatalf("too little checked: %d queries, %d passing rows", len(checks), passing)

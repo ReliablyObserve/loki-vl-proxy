@@ -40,6 +40,9 @@ type EngineDataSet struct {
 	Requests []EngineRequest `json:"requests"`
 	// MaxSeries is the tenant's max_query_series for the requests; 0 sets none a data set reaches.
 	MaxSeries int `json:"max_series,omitempty"`
+	// IngestNames renames the structured metadata names as a push to Loki stores them (Loki's distributor renames
+	// them, the engine alone does not).
+	IngestNames bool `json:"ingest_names,omitempty"`
 }
 
 // EngineAnswer is Loki's answer to one request (test/oracle/loki engine): the HTTP status, and the body Loki's HTTP
