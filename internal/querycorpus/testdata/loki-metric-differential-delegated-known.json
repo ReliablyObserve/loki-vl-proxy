@@ -1030,14 +1030,6 @@
     "delegation": "VectorAgg route evaluated level",
     "q": "avg(stdvar by (app) (count_over_time({env=\"production\"}[5m])))"
   },
-  "q-9de25e32cebd": {
-    "case": "semantics/unwrap-conversion-error-postfilter-forms",
-    "classes": {
-      "writes another error text": "Loki fails the query on the pipeline error of a line of its first failing step; the proxy's conversion check names a line outside that step (its lookup reads one bucket on each side and replays the rows in VictoriaLogs' order)"
-    },
-    "delegation": "RangeAgg route unwrap pipeline",
-    "q": "sum_over_time({service_name=\"payment-service\"} | logfmt | unwrap msg | __error__!=\"\" [5m])"
-  },
   "q-9e39a93c675b": {
     "case": "semantics/keep-composition-retains-discarded-identity-in-count-metrics",
     "classes": {

@@ -15,6 +15,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   [5m])`. The filter was sent ahead of the unwrap's conversion check, where it left no row to check. The query plan now
   places it after the check, so these queries answer Loki's 400 with its complete text, and no series when every value
   converts.
+- `sum_over_time({service_name="payment-service"} | logfmt | unwrap msg | __error__!="" [5m])` on query_range with
+  a step shorter than the range named a series of a later step in its `SampleExtractionErr` answer, where Loki names
+  a series of its first failing step. The conversion check counted the lines from one step before the start, not
+  one range before, and read the rows around a flagged bucket in VictoriaLogs' order. It now looks the first window
+  up when its read started after that window's start, and keeps the rows of the flagged step, earliest first, so the
+  answer is Loki's complete 400 for a series of its first failing step. A request that answers no conversion error
+  makes no extra VictoriaLogs request.
 - A sum with no label over a rate or a count behind a `| keep` answered 400 `JSONParserErr` where Loki answers 200:
   `sum(rate({app="api"} | json | keep foo, pod [1m]))` failed on a line that is no JSON object. Loki needs no label
   of such a sum, so its parser skips every line; the proxy now does too, and answers Loki's value.

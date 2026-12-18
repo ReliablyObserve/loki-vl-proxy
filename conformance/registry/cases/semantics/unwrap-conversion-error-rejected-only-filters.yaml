@@ -43,10 +43,10 @@ why: |
   series Loki names, and Loki's 200 where it answers no series: q-09d5f551a82a, q-2b32df2fa660, q-e5fc086db5f5,
   q-0640d6e7bfcb, q-358873a6b7cf.
 
-  Still open: `sum_over_time({service_name="payment-service"} | logfmt | unwrap msg | __error__!="" [5m])`
-  (q-9de25e32cebd, semantics/unwrap-conversion-error-postfilter-forms) answers Loki's instant 400 now, but its range
-  answers name a row outside Loki's first failing step (the conversion check's row lookup, not this filter's
-  placement).
+  `sum_over_time({service_name="payment-service"} | logfmt | unwrap msg | __error__!="" [5m])` (q-9de25e32cebd,
+  semantics/unwrap-conversion-error-postfilter-forms) answered Loki's instant 400 but named a row outside Loki's first
+  failing step on a range longer than the step (the conversion check's row lookup, not this filter's placement); the
+  check's first-window lookup closes it on every kind (see that case).
 request:
   method: GET
   path: /loki/api/v1/query_range

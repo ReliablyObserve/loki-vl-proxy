@@ -3,6 +3,7 @@ package proxy
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -1130,6 +1131,10 @@ type unwrapCheck struct {
 	looked             map[unwrapHit]bool
 	// query is the request's query as it arrived, the key of the recent errors.
 	query string
+	// readFrom is the earliest start of the request's counting stats_query_range reads, zero when none ran: a read
+	// that starts after the first evaluation window's start (a shifted read of a range longer than the step) counts
+	// no line of that window's early part.
+	readFrom time.Time
 
 	// json is the request's JSON parser error detection, nil when the query
 	// has nothing to check (json_parser_error_check.go).
@@ -1228,6 +1233,9 @@ func (c *unwrapCheck) countingStatsQuery(path string, params url.Values) (_ url.
 	}
 	span := unwrapVLSpan(params)
 	heavy := errors && c.firstMinSpan > 0 && isHeavyBackendRequest(path, params, c.firstMinSpan)
+	if errors && path == "/select/logsql/stats_query_range" {
+		c.noteReadFrom(unwrapParamTime(params.Get("start")))
+	}
 	strip := func(body []byte) ([]byte, error) {
 		stripped, times, err := stripUnwrapFlags(body, nan)
 		if err != nil {
@@ -1254,6 +1262,38 @@ func (c *unwrapCheck) countingStatsQuery(path string, params url.Values) (_ url.
 		return stripped, nil
 	}
 	return out, strip, projection, true
+}
+
+// noteReadFrom remembers the start of a counting read, keeping the earliest.
+func (c *unwrapCheck) noteReadFrom(from time.Time) {
+	if from.IsZero() {
+		return
+	}
+	c.mu.Lock()
+	if c.readFrom.IsZero() || from.Before(c.readFrom) {
+		c.readFrom = from
+	}
+	c.mu.Unlock()
+}
+
+// missesFirstWindow reports a range request whose counting reads started after the start of the first evaluation
+// window of a probe of h: lines of that window before the read's start were never counted, and every one of them
+// belongs to the first evaluation time (they are older than the read, which starts at or before it), so Loki's first
+// failing step may be there with no hit to show it.
+func (c *unwrapCheck) missesFirstWindow(h unwrapHit, readFrom time.Time) bool {
+	if c.instant || c.step <= 0 || readFrom.IsZero() {
+		return false
+	}
+	probes := c.probesFor(h.field, h.conv)
+	if h.conv == numericFilterConversion {
+		probes = c.numericProbesFor(h.base)
+	}
+	for _, probe := range probes {
+		if from, _, _ := c.windows(probe); readFrom.After(from) {
+			return true
+		}
+	}
+	return false
 }
 
 // unwrapParamTime reads a VictoriaLogs time parameter (RFC 3339 or Unix time); zero when it is neither.
@@ -1433,9 +1473,18 @@ func (c *unwrapCheck) confirmUnwrap(ctx context.Context, p *Proxy) *orderedJSONP
 	heavy := c.heavy
 	hits := append([]unwrapHit(nil), c.hits[c.confirmed:]...)
 	c.confirmed = len(c.hits)
+	readFrom := c.readFrom
 	c.mu.Unlock()
 	if fw == nil && heavy != nil {
 		fw = c.startFirstWindow(*heavy, false)
+	}
+	if fw == nil && len(hits) > 0 {
+		earliest := slices.MinFunc(hits, func(a, b unwrapHit) int { return a.from.Compare(b.from) })
+		if c.missesFirstWindow(earliest, readFrom) {
+			// The read met a rejected value, so the answer fails: the first window, which the read did not count
+			// from its start, is looked up first, as for a heavy read.
+			fw = c.startFirstWindow(earliest, false)
+		}
 	}
 	if fw != nil {
 		// The lookup reads with the request's context and ends with it.
@@ -1538,6 +1587,13 @@ func (c *unwrapCheck) lookupHit(ctx context.Context, p *Proxy, probe unwrapError
 		}
 		visible = append(visible, row)
 	}
+	if own, narrowed := c.hitStepRows(probe, h, from, to, visible); narrowed {
+		if len(own) == 0 && len(visible) > 0 {
+			// The widened read returned rows of later steps only: the hit's own bucket is read alone.
+			return c.lookupHit(ctx, p, probe, h, h.from, h.to.Add(-1))
+		}
+		visible = own
+	}
 	if len(visible) == 0 {
 		if probe.numeric {
 			c.failNumericProof(io.ErrUnexpectedEOF)
@@ -1594,6 +1650,46 @@ func (c *unwrapCheck) lookupHit(ctx context.Context, p *Proxy, probe unwrapError
 		observe(numericCheckUnconfirmed)
 	}
 	return nil
+}
+
+// hitStepRows keeps the rows of a hit's lookup whose first evaluation time is at most the hit's own (the evaluation
+// time its bucket's middle belongs to), earliest first: Loki fails at the first evaluation time holding a rejected
+// value, and a lookup widened around the hit can return rows of a later one first. narrowed is false where the rule
+// does not apply (an instant request, a numeric check, the hit's own bucket read alone).
+func (c *unwrapCheck) hitStepRows(probe unwrapErrorProbe, h unwrapHit, from, to time.Time, rows []map[string]string) (own []map[string]string, narrowed bool) {
+	if c.instant || c.step <= 0 || probe.numeric || !from.Before(h.from) && !to.After(h.to.Add(-1)) {
+		return rows, false
+	}
+	limit := c.firstStepAt(h.from.Add(h.to.Sub(h.from)/2), probe)
+	type timed struct {
+		at  int64
+		row map[string]string
+	}
+	var kept []timed
+	for _, row := range rows {
+		ts, err := time.Parse(time.RFC3339Nano, row["_time"])
+		if err != nil {
+			continue
+		}
+		if at := c.firstStepAt(ts, probe); at <= limit {
+			kept = append(kept, timed{at, row})
+		}
+	}
+	slices.SortStableFunc(kept, func(a, b timed) int { return cmp.Compare(a.at, b.at) })
+	for _, k := range kept {
+		own = append(own, k.row)
+	}
+	return own, true
+}
+
+// firstStepAt is the first evaluation time (Unix nanoseconds) whose window holds a line at ts (stored time).
+func (c *unwrapCheck) firstStepAt(ts time.Time, probe unwrapErrorProbe) int64 {
+	at := ts.UnixNano() + int64(probe.offset)
+	start, step := c.start.UnixNano(), int64(c.step)
+	if at <= start {
+		return start
+	}
+	return start + (at-start+step-1)/step*step
 }
 
 // windows are the bounds of the lines Loki reads for probe, in the stored time (the offset applied): from is

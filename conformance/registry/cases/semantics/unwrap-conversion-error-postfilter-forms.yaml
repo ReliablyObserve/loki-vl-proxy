@@ -21,14 +21,35 @@ why: |
   - a filter that keeps only the error (`| unwrap v | __error__="SampleExtractionErr"`,
     `| unwrap v | __error__!=""`): the plan writes it after the gate since
     semantics/unwrap-conversion-error-rejected-only-filters, which closes these
-    forms but one row. `sum_over_time({service_name="payment-service"} | logfmt |
-    unwrap msg | __error__!="" [5m])` (q-9de25e32cebd) answers Loki's instant 400,
-    but its range answers name another series than Loki's: the conversion check's
-    lookup widens the flagged bucket by one bucket on each side and replays the
-    rows in VictoriaLogs' order, so it can name a row of the next step, and on a
-    range longer than the step the per-line series read starts one step before the
-    query's start, not one range before, so it misses rows of Loki's first failing
-    step;
+    forms. Its last row, `sum_over_time({service_name="payment-service"} | logfmt |
+    unwrap msg | __error__!="" [5m])` (q-9de25e32cebd), answered Loki's instant 400
+    but named another series than Loki's on a range: on a range longer than the
+    step the counting read starts one step before the query's start, not one range
+    before, so it misses the early lines of Loki's first failing step, and the
+    lookup of a flagged bucket, widened by one bucket on each side, replayed the
+    rows in VictoriaLogs' order, so it could name a row of a later step. The check
+    now records the earliest start of its counting reads; when that read started
+    after the first window's start and met a rejected value, it looks the first
+    window up (every line there belongs to the first evaluation time) before the
+    hits, and a hit's lookup keeps the rows whose first evaluation time is at most
+    the hit's own, earliest first (the hit's bucket alone is read when none is).
+    The request fails either way, so the lookup is spent only on a 400: at most
+    one first-window lookup per probe of the request (one row read with `limit 3`
+    and the stored rows it names, at most three), and at most one exact bucket
+    read per looked-up hit; a request with no conversion error makes no extra
+    VictoriaLogs request. The row equals Loki on every kind and both VictoriaLogs
+    versions: on step < range the complete 400 body names `db timeout`, a series
+    of Loki's first failing step (2025-12-31T23:00:00Z), byte-equal to Loki's
+    recorded answer for it, and to the primary (paired). It left
+    testdata/loki-metric-differential-delegated-known.json (176 to 175 rows).
+    Recorded again: the VictoriaLogs answers of the 41 rows whose step < range
+    requests on the Loki-compatible profile now send the first-window lookup
+    (their Loki answers are unchanged; every one equals Loki as before). The
+    v1.49 step = range answer of this row now names `ok` (a series of the same
+    first failing step, byte-equal to Loki's answer naming it, one of Loki's
+    recorded choices) where it named `db timeout`: the re-recorded `limit 3`
+    lookup returns other rows of the window. TestUnwrapReadFromMissesFirstWindow
+    and TestUnwrapHitStepRows (internal/proxy) hold the two rules;
   - a comparison: `| unwrap v | v > 3` (Loki 3.7.7 answers 400 on a value v
     that does not parse; VictoriaLogs' `v:>3` drops it), `| unwrap v | n > 3`;
   - an and/or expression: `| unwrap v | __error__="" or v="1"`.
@@ -58,7 +79,7 @@ gap:
   area: 'internal/proxy/unwrap_conversion_error.go unwrapErrorPostFilters; the translator''s post-filter placement'
   loki: 'a filter after an unwrap runs on a sample marked SampleExtractionErr: a string filter on __error__ compares the error text, a comparison drops a sample whose label is missing (captured on Loki 3.7.7, in this case)'
   proxy: 'no detection; 200 without the rows that do not convert'
-  planned_test: 'TestUnwrapErrorProbePlans and TestUnwrapConversionErrorDifferential (internal/proxy) assert the detection stays off for these forms; flip them to compare'
+  planned_test: 'TestUnwrapErrorProbePlans and TestUnwrapConversionErrorDifferential (internal/proxy) assert the detection stays off for these forms; flip them to compare. TestUnwrapReadFromMissesFirstWindow, TestUnwrapHitStepRows (internal/proxy) and TestPlanMatchesLokiOnMetricQueries (internal/querycorpus, q-9de25e32cebd) hold the closed row'
   clusters:
     - 92b24c6c
     - b8486866
