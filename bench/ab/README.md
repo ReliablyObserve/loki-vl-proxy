@@ -441,7 +441,10 @@ and `-probes.json`.
   `cold` in the summary JSON. A shape is `faster` or `slower` only when the p50
   moves by more than 25% and 50 ms (`--noise`, `--min-delta`).
 - `fixed` and `broken` compare HTTP status: the baseline failed and the
-  candidate answers, or the other way round.
+  candidate answers, or the other way round. A row is also `fixed` when the
+  baseline answers 200 with an answer that differs from Loki's and the
+  candidate's equals Loki's: a wrong answer has no timing to compare with. The
+  2× Loki bounds (cold, warm, moved) still hold the candidate on such a row.
 - `result vs loki` compares each run's answer with Loki's for the same window.
   Differences the baseline also had are counted as pre-existing, not as new.
   Near the live edge Loki can answer from its results cache or lag on the
