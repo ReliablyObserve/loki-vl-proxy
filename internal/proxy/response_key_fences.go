@@ -249,7 +249,8 @@ func labelFilterHoldsIP(e *logqlpkg.LabelFilterExpr) bool {
 // (semantics/two-parsers-keep-one).
 const mixedParserMetricResponseVersion = "@ordered-mixed-parser-metric-v2:"
 
-const orderedJSONEvaluatorResponseVersion = "@ordered-json-evaluator-v2:"
+// v3 excludes successful replies that missed a JSON error behind a window-phase filter.
+const orderedJSONEvaluatorResponseVersion = "@ordered-json-evaluator-v3:"
 
 // The ordered row evaluator changed both projected-value handling and required
 // JSON label hints. Simple grouped JSON is neither a bare metric nor a nested
