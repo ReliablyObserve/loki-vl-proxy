@@ -13,6 +13,17 @@ import (
 // It is on the exact, compatibility and steps caches and their copies on cache peers, through the response key.
 const orderedLogfmtEvaluatorResponseVersion = "@ordered-logfmt-evaluator-v2:"
 
+// bareLevelCountVersion fences grouped logfmt counts that depended on the
+// listing at the time of the request or on metadata shadowing a stream tag.
+const bareLevelCountVersion = "@bare-logfmt-level-count-v1:"
+
+func bareLevelCountFence(query string, logfmtWord bool) string {
+	if logfmtWord && isBareLevelCount(fenceVariablesResolved(query)) {
+		return bareLevelCountVersion
+	}
+	return ""
+}
+
 // orderedLogfmtEvaluatorResponseKeyVersion is the fence of a query naming logfmt and detected_level whose parsed tree
 // holds a sum grouped by detected_level over a range over `| logfmt` without `| json` (the ordered evaluator's logfmt
 // plans; a query with both parsers kept the decoder it had). A query without the two words costs two word scans; it

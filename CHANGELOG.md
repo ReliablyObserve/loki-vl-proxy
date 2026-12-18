@@ -69,6 +69,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `topk` or `bottomk` over a `max` by labels now ranks the groups, as Loki does, with one VictoriaLogs request
   per range read as before (the stats read without the level presence probe).
 
+## [2.482.0] - 2026-12-18
+
+### Fixed
+
+- A count grouped by `level` after a bare `logfmt` stage now preserves the stream
+  label on the first request, including when metadata has another level (#2206).
+
+## [2.481.3] - 2026-12-18
+
+### Fixed
+
+- Concurrent identical form POST queries reuse a held backend error even when
+  several requests finish while another is waiting. The proxy checks the exact
+  request before retrying so a different client profile keeps its own response.
+
 ## [2.481.2] - 2026-12-18
 
 ### Fixed
