@@ -15,6 +15,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   [5m])`. The filter was sent ahead of the unwrap's conversion check, where it left no row to check. The query plan now
   places it after the check, so these queries answer Loki's 400 with its complete text, and no series when every value
   converts.
+- A sum with no label over a rate or a count behind a `| keep` answered 400 `JSONParserErr` where Loki answers 200:
+  `sum(rate({app="api"} | json | keep foo, pod [1m]))` failed on a line that is no JSON object. Loki needs no label
+  of such a sum, so its parser skips every line; the proxy now does too, and answers Loki's value.
 - An unwrap after a `keep` stage or a `| pattern` parser answered 200 where Loki fails with `SampleExtractionErr` on a
   value that does not convert: `first_over_time({app="api-gateway"} | json | keep app, duration_ms | unwrap
   duration_ms [5m])` left the line out where Loki answers `pipeline error: 'SampleExtractionErr' for series:

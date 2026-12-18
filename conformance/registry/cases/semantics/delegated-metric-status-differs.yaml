@@ -27,6 +27,9 @@ why: |
   Closed: an unwrap followed by a filter that keeps only the rejected samples answers Loki's SampleExtractionErr
   (semantics/unwrap-conversion-error-rejected-only-filters); 5 rows left the list,
   all listed under this case.
+
+  Closed: a sum with no label over a rate behind a keep skips the JSON parser like Loki
+  (semantics/keep-grouping-sum-parser-hints); q-a9ae35990339 left the list.
 request:
   method: GET
   path: /loki/api/v1/query_range

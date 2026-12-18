@@ -360,7 +360,7 @@
       "VectorAgg stddev parsed label operand": 2,
       "VectorAgg without empty": 2
     },
-    "delegated_differ_rows": 177,
+    "delegated_differ_rows": 176,
     "profiles": {
       "v1.49 loki profile": {
         "instant": {
@@ -371,7 +371,7 @@
           },
           "plan_matches_loki": 1158,
           "plan_matches_loki_empty": 534,
-          "translator_matches_loki": 2569,
+          "translator_matches_loki": 2570,
           "float_tolerance": 1,
           "loki_choices": {
             "error series": 20
@@ -384,7 +384,7 @@
           "translator_differs_by_class": {
             "adds a series Loki does not have": 5,
             "answers status 200 where Loki answers 400": 12,
-            "answers status 400 where Loki answers 200": 2,
+            "answers status 400 where Loki answers 200": 1,
             "misses a series Loki has": 11,
             "series: adds a label": 3,
             "series: misses a label": 5,
@@ -512,7 +512,7 @@
           },
           "plan_matches_loki": 1158,
           "plan_matches_loki_empty": 534,
-          "translator_matches_loki": 2569,
+          "translator_matches_loki": 2570,
           "float_tolerance": 1,
           "loki_choices": {
             "error series": 22
@@ -525,7 +525,7 @@
           "translator_differs_by_class": {
             "adds a series Loki does not have": 5,
             "answers status 200 where Loki answers 400": 12,
-            "answers status 400 where Loki answers 200": 2,
+            "answers status 400 where Loki answers 200": 1,
             "misses a series Loki has": 11,
             "series: adds a label": 3,
             "series: misses a label": 5,

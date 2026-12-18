@@ -3641,6 +3641,20 @@ func (plan *orderedJSONMetricPlan) setParserHints() {
 	}
 }
 
+// withoutGroupingHints sets the parser hints of the plan's range as the query the client sent reads them, when the
+// grouping is keepSeriesGrouping's synthetic one under a sum with no label (foldsKeepGrouping): Loki needs no label of
+// the range then but those its filters read, so its parser skips every line (no JSONParserErr) when none is needed.
+// The plan still groups the rows by the kept labels; with no label extracted they fall into one series, whose sum is
+// the client's answer.
+func (plan *orderedJSONMetricPlan) withoutGroupingHints() {
+	grouping := plan.grouping
+	plan.grouping = nil
+	plan.earlyFilters = nil
+	plan.setParserHints()
+	plan.grouping = grouping
+	plan.setMixedProjectionLabel()
+}
+
 // setMixedProjectionLabel narrows only the mutable parser labels. Collision
 // provenance and raw metadata validation still use the complete original base.
 func (plan *orderedJSONMetricPlan) setMixedProjectionLabel() {

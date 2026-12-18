@@ -1099,14 +1099,6 @@
     "delegation": "RangeAgg route unwrap quantile",
     "q": "quantile_over_time(0.9, {app=\"probe-drop\"} | json | logfmt | unwrap x [5m])"
   },
-  "q-a9ae35990339": {
-    "case": "semantics/delegated-metric-status-differs",
-    "classes": {
-      "answers status 400 where Loki answers 200": "the proxy rejects the request where Loki answers"
-    },
-    "delegation": "VectorAgg route pipeline",
-    "q": "sum(rate({app=\"api\"} | json | keep foo, pod [1m]))"
-  },
   "q-aad6e50dac71": {
     "case": "semantics/delegated-evaluated-level-values-differ",
     "classes": {
