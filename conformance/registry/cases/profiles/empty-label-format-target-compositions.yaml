@@ -1,5 +1,5 @@
 id: profiles/empty-label-format-target-compositions
-title: Simple label_format targets lose empty parsed labels in stage compositions
+title: Simple label_format targets lose empty parsed labels in stage compositions (fixed)
 pending: true
 evidence: needs recording
 proves:
@@ -37,14 +37,18 @@ compare:
   expect: Retain the empty target label and its parsed category wherever Loki creates it, while preserving subsequent
     stage behavior and all other fields.
 gap:
-  status: open
+  status: fixed
+  fixed_by: "#2403"
   impact: explore-visible
   effort: M
   area: Existing source-controlled Loki comparison and registry-driven query execution
   loki: The exact recorded request contract; full diagnostic or result evidence remains required
   proxy: The linked recorded facets differ; the observations are not declared equivalent
-  planned_test: Extend the existing typed query matrix, recorded Loki oracle and bench/parity comparison for these
-    exact source-controlled facets; no separate catalog.
+  planned_test: 'TestLabelFormatEmptyValueLabelsMatchLoki (internal/proxy: a label_format template that renders nothing
+    writes its label empty, and a label filter on the empty value keeps the line, as in Loki); the row that held this
+    case in TestPlanMatchesLokiOnLogQueries (internal/querycorpus) answers Loki''s answer and left the known list'
+  visual: none
+  visual_reason: 'a label with an empty value is not shown in a Grafana legend; the lines a filter on it keeps change, compared with Loki''s engine over the same lines'
   clusters:
     - 145e676b
     - 15d3c56b

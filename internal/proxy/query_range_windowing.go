@@ -119,10 +119,11 @@ func newLogQueryShape(query string) logQueryShape {
 	lq, err := parseLogQLQuery(noFlowCtx, query)
 	if err != nil {
 		// Each helper keeps its own fallback for queries the parser rejects.
+		sets := queryCaptureSets(query)
 		shape := logQueryShape{
-			classifyAsParsed: hasLabelParserStage(query),
+			classifyAsParsed: hasLabelParserStage(query) || formatSetsIn(sets),
 			captureFields:    regexpCaptureFields(query),
-			captureSets:      queryCaptureSets(query),
+			captureSets:      sets,
 			lineFields:       logQueryLineFields(query),
 			fingerprint:      logQueryShapeFingerprint(responseKeyFences(nil, query, responseKeyLogWindowShape) + query),
 		}
@@ -134,7 +135,7 @@ func newLogQueryShape(query string) logQueryShape {
 		stages = append(stages, stage.String())
 	}
 	shape := logQueryShape{
-		classifyAsParsed: pipelineHasParserStageOf(lq.Pipeline, true, true),
+		classifyAsParsed: pipelineHasParserStageOf(lq.Pipeline, true, true) || formatSetsIn(pipelineCaptureSets(lq.Pipeline)),
 		exposure:         pipelineAddsLabels(lq.Pipeline),
 		parsed:           true,
 		pipeline:         lq.Pipeline,
@@ -1979,7 +1980,7 @@ func (p *Proxy) vlLogsToLokiWindowEntriesStreamTail(ctx context.Context, r io.Re
 			}
 			parsedFields = promoteRegexpCaptureFields(captureFields, structuredMetadata, parsedFields)
 			if len(shape.captureSets) > 0 {
-				parsedFields = setEmptyCaptures(shape.captureSets, func(field string) string { return string(fjVal.GetStringBytes(field)) }, structuredMetadata, parsedFields, desc.rawLabels, pfBuf)
+				parsedFields = setEmptyCaptures(shape.captureSets, func(field string) string { return string(fjVal.GetStringBytes(field)) }, nil, structuredMetadata, parsedFields, desc.rawLabels, pfBuf)
 			}
 			if line, ok := p.jsonParserLine(fjVal, msg); ok {
 				parsedFields = setJSONLineErrorLabels(shape.jsonLineErrors, line, parsedFields, pfBuf)

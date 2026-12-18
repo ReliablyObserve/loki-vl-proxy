@@ -34,6 +34,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the rest of the line, as before; a stats read groups by the marker of the literal before each placeholder it
   groups by, and by no other. The log answer's stream labels and the ungrouped range function's series carry the
   empty label the same way.
+- A `label_format` template that renders nothing writes its label with an empty value, as in Loki. `sum by (x)
+  (count_over_time({app="a"} | json | label_format x="{{.platform}}" [5m]))` answered the lines without a
+  platform key in `{}`; it answers them in `{x=""}` now, and `label_format x="{{.owner}}"` answers the lines whose
+  owner is empty or absent in `{x=""}`, after `| json` and `| logfmt`, on the ordered JSON evaluator, the stats
+  routes and the log routes (`{app="a"} | logfmt | label_format x="{{.key}}"` carries `x=""` where the key is
+  missing). A rename (`label_format x=src`) writes its label only where the source is, as before, and a template
+  that calls a function was already answered so.
 
 ## [2.494.2] - 2026-12-22
 

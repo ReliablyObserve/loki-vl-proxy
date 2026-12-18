@@ -17,8 +17,10 @@ import (
 // answers with the query's capture sets (translate.CaptureSet: which stages set their labels on which rows) and
 // keeps the empty labels those stages set, while an empty value of a parsed key stays left out.
 
-// queryCaptureSets are the decided capture sets (translate.CaptureSet.Decided) of a log query's regexp and pattern
-// stages, in pipeline order; nil for a query the parser rejects or one with none.
+// queryCaptureSets are the decided capture sets (translate.CaptureSet.Decided) of a log query's regexp, pattern
+// and label_format stages, in pipeline order; nil for a query the parser rejects or one with none. The query's
+// parse is the one the request's validation kept (parsedLogQuery): the sets are read from it, never from a parse
+// of their own.
 func queryCaptureSets(query string) []translate.CaptureSet {
 	lq, err := parsedLogQuery(query)
 	if err != nil {
@@ -31,6 +33,19 @@ func queryCaptureSets(query string) []translate.CaptureSet {
 func pipelineCaptureSets(pipeline []logqlpkg.Stage) []translate.CaptureSet {
 	var sets []translate.CaptureSet
 	for _, stage := range pipeline {
+		if format, ok := stage.(*logqlpkg.LabelFormatStage); ok {
+			// A template writes its label on every line, whatever it renders; a rename only where the source is.
+			var names []string
+			for _, f := range format.Formats {
+				if !f.Rename && !containsString(names, f.Name) {
+					names = append(names, f.Name)
+				}
+			}
+			if len(names) > 0 {
+				sets = append(sets, translate.CaptureSet{Names: names, Always: true, Format: true})
+			}
+			continue
+		}
 		parser, ok := stage.(*logqlpkg.ParserStage)
 		if !ok {
 			continue
@@ -52,10 +67,12 @@ func pipelineCaptureSets(pipeline []logqlpkg.Stage) []translate.CaptureSet {
 }
 
 // setEmptyCaptures adds to parsed the labels a capture set put on the row with no value: each name of a set that
-// set its labels on the row (translate.CaptureSet.SetsOn, from the row's marker through markerValue) that neither
+// set its labels on the row (translate.CaptureSet.SetNames, from the row's markers through markerValue) that neither
 // parsed nor sm holds, as "", named <name>_extracted when a stream label has the name, as Loki names a parsed label
-// that collides with one. buf is the map to write into when parsed is nil. It returns parsed.
-func setEmptyCaptures(sets []translate.CaptureSet, markerValue func(string) string, sm, parsed, streamLabels, buf map[string]string) map[string]string {
+// that collides with one. rowHas, when not nil, reports whether the row itself holds a value under a name: a
+// label_format label the row holds but the caller left out of parsed is not its identity, and is not added empty.
+// buf is the map to write into when parsed is nil. It returns parsed.
+func setEmptyCaptures(sets []translate.CaptureSet, markerValue func(string) string, rowHas func(string) bool, sm, parsed, streamLabels, buf map[string]string) map[string]string {
 	for _, set := range sets {
 		for _, name := range set.SetNames(markerValue) {
 			if _, ok := parsed[name]; ok {
@@ -64,8 +81,11 @@ func setEmptyCaptures(sets []translate.CaptureSet, markerValue func(string) stri
 			if _, ok := sm[name]; ok {
 				continue
 			}
+			if set.Format && rowHas != nil && rowHas(name) {
+				continue
+			}
 			target := name
-			if _, ok := streamLabels[name]; ok {
+			if _, ok := streamLabels[name]; ok && !set.Format {
 				target = name + extractedSuffix
 			}
 			if _, ok := parsed[target]; ok {
@@ -110,9 +130,6 @@ func emptyLabelPlan(query string) (map[string]bool, []translate.CaptureSet) {
 					keep(name)
 				}
 			}
-			for _, name := range pipelineAlwaysSetLabels(n.Pipeline) {
-				keep(name)
-			}
 		case *logqlpkg.RangeAggregation:
 			visit(n.Inner)
 		case *logqlpkg.VectorAggregation:
@@ -152,13 +169,6 @@ func markedEmptyLabels(kept map[string]bool, marked []translate.CaptureSet, matc
 		}
 	}
 	return out
-}
-
-// pipelineAlwaysSetLabels are the labels every line of the pipeline carries once it ran, whatever the line holds,
-// outside the capture sets: none yet.
-func pipelineAlwaysSetLabels(pipeline []logqlpkg.Stage) []string {
-	_ = pipeline
-	return nil
 }
 
 // fjMarkerValue reads a row's marker fields from its parsed JSON.
@@ -223,4 +233,29 @@ func withEmptyGroupCaptures(metric map[string]string, sets []translate.CaptureSe
 		return metric, false
 	}
 	return grown, true
+}
+
+// withoutFormatSets is sets without the label_format sets when drop is set, sets itself otherwise.
+func withoutFormatSets(sets []translate.CaptureSet, drop bool) []translate.CaptureSet {
+	if !drop {
+		return sets
+	}
+	var out []translate.CaptureSet
+	for _, set := range sets {
+		if !set.Format {
+			out = append(out, set)
+		}
+	}
+	return out
+}
+
+// formatSetsIn reports whether sets holds a label_format set: a log answer then classifies its rows' fields and
+// merges the parsed labels into the stream labels as it does after a parser, so the label it writes empty is read.
+func formatSetsIn(sets []translate.CaptureSet) bool {
+	for _, set := range sets {
+		if set.Format {
+			return true
+		}
+	}
+	return false
 }

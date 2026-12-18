@@ -5087,6 +5087,15 @@
      "semantics/pattern-empty-capture-label",
      "loki_api_v1_query_range"
     ]
+   },
+   {
+    "name": "E5 count by a label_format label that renders empty",
+    "query": "sum by (x, method) (count_over_time({app=\"nginx-ingress\"} | pattern \"<_> \\\"<method> <_>\\\" <_>\" | label_format x=\"{{.referer}}\" [5m]))",
+    "covers": [
+     "semantics/label-format-empty-value-label",
+     "semantics/pattern-empty-capture-label",
+     "loki_api_v1_query_range"
+    ]
    }
   ]
  }

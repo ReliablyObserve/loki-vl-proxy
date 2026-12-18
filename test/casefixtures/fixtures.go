@@ -481,7 +481,7 @@ func semanticsStreamsRest() []Stream {
 			// A JSON object with an empty value, one with a value and one without the key (semantics/json-empty-value-label-series):
 			// Loki answers the empty `a` as a series of its own, the proxy merges it into the series without the label.
 			Name:    "json-empty",
-			Cases:   []string{"semantics/json-empty-value-label-series"},
+			Cases:   []string{"semantics/json-empty-value-label-series", "semantics/label-format-empty-value-label"},
 			Labels:  m{"app": "json-empty"},
 			Entries: lines(`{"a":""}`, `{"a":"x"}`, `{"b":1}`),
 			Route:   RouteLokiPushRaw,

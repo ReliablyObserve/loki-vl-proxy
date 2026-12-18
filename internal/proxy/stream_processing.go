@@ -297,7 +297,7 @@ func (p *Proxy) streamLogQuery(ctx context.Context, w http.ResponseWriter, resp 
 	captureSets := queryCaptureSets(originalQuery)
 	jsonLineErrors := logQueryJSONLineErrors(originalQuery)
 	lineFields := logQueryLineFields(originalQuery)
-	classifyAsParsed := hasLabelParserStage(originalQuery)
+	classifyAsParsed := hasLabelParserStage(originalQuery) || formatSetsIn(captureSets)
 	exposure := p.lineFieldExposure(originalQuery)
 	rowLines := rowLineFieldsOf(exposure, lineFields)
 	mergeParsed := mergesParsedStreamLabels(classifyAsParsed, categorizedLabels, emitStructuredMetadata)
@@ -349,7 +349,7 @@ func (p *Proxy) streamLogQuery(ctx context.Context, w http.ResponseWriter, resp 
 		}
 		parsedFields = promoteRegexpCaptureFields(captureFields, structuredMetadata, parsedFields)
 		if len(captureSets) > 0 {
-			parsedFields = setEmptyCaptures(captureSets, func(field string) string { return asString(entry[field]) }, structuredMetadata, parsedFields, streamLabels, pfBuf2)
+			parsedFields = setEmptyCaptures(captureSets, func(field string) string { return asString(entry[field]) }, nil, structuredMetadata, parsedFields, streamLabels, pfBuf2)
 		}
 		if line, ok := p.jsonParserLineOfEntry(entry, msg); ok {
 			parsedFields = setJSONLineErrorLabels(jsonLineErrors, line, parsedFields, pfBuf2)
@@ -749,11 +749,11 @@ func (p *Proxy) vlReaderToLokiStreams(ctx context.Context, r io.Reader, original
 	rowLevels := p.newLogRowLevels()
 	lt := p.labelsFor(ctx)
 	exposureCache := make(map[string][]metadataFieldExposure, 16)
-	classifyAsParsed := hasLabelParserStage(originalQuery)
+	captureSets := queryCaptureSets(originalQuery)
+	classifyAsParsed := hasLabelParserStage(originalQuery) || formatSetsIn(captureSets)
 	exposure := p.lineFieldExposure(originalQuery)
 	mergeParsed := mergesParsedStreamLabels(classifyAsParsed, categorizedLabels, emitStructuredMetadata)
 	captureFields := regexpCaptureFields(originalQuery)
-	captureSets := queryCaptureSets(originalQuery)
 	jsonLineErrors := logQueryJSONLineErrors(originalQuery)
 	mergeParsed, captureFields, mergeMetadata := exposure.streamLabelMerge(mergeParsed, captureFields, categorizedLabels, emitStructuredMetadata)
 	lineFields := logQueryLineFields(originalQuery)
@@ -864,7 +864,7 @@ func (p *Proxy) vlReaderToLokiStreams(ctx context.Context, r io.Reader, original
 			}
 			parsedFields = promoteRegexpCaptureFields(captureFields, structuredMetadata, parsedFields)
 			if len(captureSets) > 0 {
-				parsedFields = setEmptyCaptures(captureSets, func(field string) string { return string(fjVal.GetStringBytes(field)) }, structuredMetadata, parsedFields, desc.rawLabels, pfBuf)
+				parsedFields = setEmptyCaptures(captureSets, func(field string) string { return string(fjVal.GetStringBytes(field)) }, nil, structuredMetadata, parsedFields, desc.rawLabels, pfBuf)
 			}
 			if line, ok := p.jsonParserLine(fjVal, msg); ok {
 				parsedFields = setJSONLineErrorLabels(jsonLineErrors, line, parsedFields, pfBuf)

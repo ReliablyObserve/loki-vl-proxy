@@ -30,20 +30,23 @@ func emptyLabelRows(s0 time.Time) []pushdownRow {
 	return rows
 }
 
-// emptyLabelLogRequests are log query_range requests of q, backward with a limit of 100, with each encoding. In this
-// configuration (no line field exposure) the categorized answer carries a regexp capture in the stream labels where
-// Loki keeps it in the entry's parsed category, empty or not: held at its registry case.
-func emptyLabelLogRequests(rows []struct{ id, q string }) []templatePipelineRequest {
+// emptyLabelLogRequests are log query_range requests of q, backward with a limit of 100, with each encoding; the
+// categorized request is held at the registry case categorizedKnown when it is not empty.
+func emptyLabelLogRequests(categorizedKnown string, rows []struct{ id, q string }) []templatePipelineRequest {
 	var out []templatePipelineRequest
 	for _, m := range rows {
 		out = append(out,
 			templatePipelineRequest{id: m.id, query: m.q, limit: 100},
-			templatePipelineRequest{id: m.id + "/categorized", query: m.q, limit: 100, categorized: true,
-				known: "semantics/regexp-captures-in-categorized-stream-labels"},
+			templatePipelineRequest{id: m.id + "/categorized", query: m.q, limit: 100, categorized: true, known: categorizedKnown},
 		)
 	}
 	return out
 }
+
+// categorizedCaptures is the registry case the categorized log requests of a regexp or pattern stage are held at: in
+// this configuration (no line field exposure) the categorized answer carries a capture in the stream labels where
+// Loki keeps it in the entry's parsed category, empty or not.
+const categorizedCaptures = "semantics/regexp-captures-in-categorized-stream-labels"
 
 // regexpEmptyGroupVLAnswers holds what VictoriaLogs answered the proxy for TestRegexpEmptyGroupLabelsMatchLoki.
 const regexpEmptyGroupVLAnswers = "testdata/regexp_empty_group_vl_answers.json.gz"
@@ -72,7 +75,7 @@ func TestRegexpEmptyGroupLabelsMatchLoki(t *testing.T) {
 		{"by-env", `sum by (env, g) (count_over_time({app="a"} | regexp "\"owner\":\"(?P<g>[^\"]*)\"" [5m]))`},
 		{"topk", `topk(2, sum by (g) (count_over_time({app="a"} | regexp "(?P<g>x)?" [5m])))`},
 	})
-	logs := emptyLabelLogRequests([]struct{ id, q string }{
+	logs := emptyLabelLogRequests(categorizedCaptures, []struct{ id, q string }{
 		{"log-empty-match", `{app="a"} | regexp "\"owner\":\"(?P<g>[^\"]*)\""`},
 		{"log-optional-never", `{app="a"} | regexp "(?P<g>zzz_never)?"`},
 		{"log-filter-empty", `{app="a"} | regexp "\"owner\":\"(?P<g>[^\"]*)\"" | g=""`},
@@ -111,11 +114,62 @@ func TestPatternEmptyCaptureLabelsMatchLoki(t *testing.T) {
 		{"topk-leading-literal", "topk(3, sum by (g) (count_over_time({app=\"a\"} | pattern `\"owner\":\"<g>\"<_>` [5m])))"},
 		{"rate-by-env", "sum by (env, g) (rate({app=\"a\"} | pattern `<_>\"owner\":\"<g>\"<_>` [5m]))"},
 	})
-	logs := emptyLabelLogRequests([]struct{ id, q string }{
+	logs := emptyLabelLogRequests(categorizedCaptures, []struct{ id, q string }{
 		{"log-empty-between-quotes", "{app=\"a\"} | pattern `<_>\"owner\":\"<g>\"<_>`"},
 		{"log-missing-tail-literal", "{app=\"a\"} | pattern `orderId: <oid>, reason: <g>`"},
 		{"log-two-placeholders", "{app=\"a\"} | pattern `<a>:<b>`"},
 		{"log-filter-empty", "{app=\"a\"} | pattern `<_>\"owner\":\"<g>\"<_>` | g=\"\""},
 	})
 	compareRowsWithLoki(t, "pattern_empty_capture", patternEmptyCaptureVLAnswers, emptyLabelRows, append(metrics, logs...))
+}
+
+// emptyFormatRows are JSON and logfmt lines for the label_format, json and logfmt empty value tests: a JSON stream
+// whose owner key is empty, has a value or is absent (and a platform key present or not), and a logfmt stream whose
+// key is empty (`key=`), absent or has a value.
+func emptyFormatRows(s0 time.Time) []pushdownRow {
+	jsonLines := []string{`{"owner":"","platform":"ios"}`, `{"owner":"bob","platform":"web"}`, `{"platform":"web"}`, `{"other":1}`, `{"owner":""}`}
+	logfmtLines := []string{`key= other=1`, `other=2`, `key=v other=3`}
+	var rows []pushdownRow
+	for i := 0; i < 60; i++ {
+		ts := s0.Add(time.Duration(i) * 9 * time.Second)
+		rows = append(rows, pushdownRow{ts: ts, stream: map[string]string{"app": "j", "service_name": "j"}, msg: jsonLines[i%len(jsonLines)]})
+		rows = append(rows, pushdownRow{ts: ts.Add(time.Second), stream: map[string]string{"app": "l", "service_name": "l"}, msg: logfmtLines[i%len(logfmtLines)]})
+	}
+	return rows
+}
+
+// labelFormatEmptyVLAnswers holds what VictoriaLogs answered the proxy for TestLabelFormatEmptyValueLabelsMatchLoki.
+const labelFormatEmptyVLAnswers = "testdata/label_format_empty_vl_answers.json.gz"
+
+// A label_format template that renders nothing writes its label with an empty value, as in Loki: `sum by (x)
+// (count_over_time({app="j"} | json | label_format x="{{.platform}}" [5m]))` answers {x=""} for the lines without a
+// platform key, and `label_format x="{{.owner}}"` {x=""} for the lines whose owner is empty or absent, after json
+// and logfmt, on the ordered JSON evaluator, the stats route and the log route; a rename writes its label only where
+// the source is. Range and instant, VictoriaLogs v1.49.0 and v1.56.0, against Loki's engine over the same lines.
+//
+// conformance: semantics/label-format-empty-value-label, loki_api_v1_query_range, loki_api_v1_query
+func TestLabelFormatEmptyValueLabelsMatchLoki(t *testing.T) {
+	metrics := metricRequests([]struct{ id, q string }{
+		{"json-absent-key", `sum by (x) (count_over_time({app="j"} | json | label_format x="{{.platform}}" [5m]))`},
+		{"json-empty-value", `sum by (x) (count_over_time({app="j"} | json | label_format x="{{.owner}}" [5m]))`},
+		{"json-two", `sum by (x, y) (count_over_time({app="j"} | json | label_format x="{{.platform}}", y="{{.owner}}" [5m]))`},
+		{"json-filter-empty", `sum by (x) (count_over_time({app="j"} | json | label_format x="{{.platform}}" | x="" [5m]))`},
+		{"logfmt-empty-value", `sum by (x) (count_over_time({app="l"} | logfmt | label_format x="{{.key}}" [5m]))`},
+		{"no-parser-missing", `sum by (x) (count_over_time({app="l"} | label_format x="{{.missing}}" [5m]))`},
+		{"rename-missing", `sum by (x) (count_over_time({app="l"} | logfmt | label_format x=key [5m]))`},
+	})
+	for _, m := range []struct{ id, q, known string }{
+		{"logfmt-ungrouped", `count_over_time({app="l"} | logfmt | label_format x="{{.key}}" [5m])`, "semantics/ungrouped-metric-after-logfmt-label-format-drops-parsed-labels"},
+	} {
+		metrics = append(metrics,
+			templatePipelineRequest{id: m.id, query: m.q, step: time.Minute, metric: true, known: m.known},
+			templatePipelineRequest{id: m.id + "/instant", query: m.q, metric: true, known: m.known},
+		)
+	}
+	logs := emptyLabelLogRequests("", []struct{ id, q string }{
+		{"log-logfmt-format", `{app="l"} | logfmt | label_format x="{{.key}}"`},
+		{"log-logfmt-format-filter", `{app="l"} | logfmt | label_format x="{{.key}}" | x=""`},
+		{"log-no-parser-format", `{app="l"} | label_format x="{{.missing}}"`},
+	})
+	compareRowsWithLoki(t, "label_format_empty", labelFormatEmptyVLAnswers, emptyFormatRows, append(metrics, logs...))
 }

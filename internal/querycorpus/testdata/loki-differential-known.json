@@ -223,19 +223,6 @@
     },
     "q": "{app=\"api-gateway\",env=\"production\"} | json | drop trace_id, upstream"
   },
-  "q-6396ba5598db": {
-    "classes": {
-      "categorized: parsed: misses a parsed label": "semantics/pattern-capture-label-residual",
-      "misses a parsed label": "semantics/pattern-capture-label-residual"
-    },
-    "q": "{service_name=\"api-gateway\"} | regexp \"(?P<a>x)\" | json a, b | pattern `<ip> - <_>`"
-  },
-  "q-63ccc3e60bac": {
-    "classes": {
-      "VictoriaLogs rejects the text": "semantics/pattern-capture-before-bracket-text"
-    },
-    "q": "{app=\"nginx\"} | pattern \"<_> <a><b\""
-  },
   "q-66edc63f5a3e": {
     "classes": {
       "categorized: keeps a line Loki drops": "semantics/stream-label-shadowed-after-json-parser",
@@ -522,13 +509,6 @@
     },
     "q": "{app=\"x\"} | logfmt | keep level, app | level=\"info\""
   },
-  "q-d293dde69332": {
-    "classes": {
-      "categorized: parsed: misses a parsed label with an empty value": "profiles/empty-label-format-target-compositions",
-      "misses a parsed label with an empty value": "profiles/empty-label-format-target-compositions"
-    },
-    "q": "{namespace=\"prod\"} | label_format a=`{{.b}}` | a=\"\" |= \"a\" or ip(\"1.1.1.1\")"
-  },
   "q-e1221b9ff16a": {
     "classes": {
       "categorized: parsed: misses a parsed label with an empty value": "semantics/json-empty-value-label-series",
@@ -560,6 +540,15 @@
       "misses a parsed label with an empty value": "semantics/logfmt-keep-empty-json-token-labels"
     },
     "q": "{service_name=\"payment-service\"} | keep a=~\"x\" | logfmt --keep-empty | a!=\"b\""
+  },
+  "q-ee47c40ff136": {
+    "classes": {
+      "categorized: parsed: misses a parsed label with an empty value": "semantics/json-empty-value-label-series",
+      "categorized: parsed: misses an _extracted label": "semantics/partial-parse-before-error",
+      "misses a parsed label with an empty value": "semantics/json-empty-value-label-series",
+      "misses an _extracted label": "semantics/partial-parse-before-error"
+    },
+    "q": "{app=\"json-empty\"} | json | label_format x=\"{{.b}}\""
   },
   "q-f04e92ad5490": {
     "classes": {

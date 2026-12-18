@@ -262,6 +262,15 @@
     "delegation": "VectorAgg route evaluated level",
     "q": "stddev(bytes_over_time({env=\"production\"} | logfmt [5m])) by (route)"
   },
+  "q-33c158bc141a": {
+    "case": "semantics/raw-row-parsed-value-trimmed",
+    "classes": {
+      "adds a series Loki does not have": "a series Loki does not return is added",
+      "misses a series Loki has": "a series Loki returns is missing"
+    },
+    "delegation": "VectorAgg route pipeline",
+    "q": "sum by (a, b) (count_over_time({app=\"a\"} | pattern `<a>:<b>` [5m]))"
+  },
   "q-370d3758107a": {
     "case": "semantics/delegated-unpack-label-read-adds-series",
     "classes": {
@@ -378,18 +387,6 @@
     "delegation": "BinOp operand BinOp",
     "q": "(sum by (status) (count_over_time({app=\"a\"} | json status=`http.status`, method | status=\"200\"[5m])) + on(status) sum by (status) (count_over_time({app=\"a\"} | json status=`http.status`, method | status=\"200\"[5m]))) / on(status) sum by (status) (count_over_time({app=\"a\"} | json status=`http.status`, method | status=\"200\"[5m]))"
   },
-  "q-4629e010afa2": {
-    "case": "semantics/delegated-metric-series-set-differs",
-    "classes": {
-      "adds a point Loki does not have": "a point Loki does not return is added",
-      "series: adds a label": "a label Loki does not return is added to the series",
-      "series: misses a label": "a label Loki returns is missing from the series",
-      "series: writes another value of a label": "a label value differs from Loki's",
-      "series: writes another value of detected_level": "a label value differs from Loki's"
-    },
-    "delegation": "RangeAgg route pipeline",
-    "q": "count_over_time({app=\"x\"} | pattern \"<_> <method> <path>\" [1m])"
-  },
   "q-4640772cc5f4": {
     "case": "semantics/delegated-unwrap-series-labels-differ",
     "classes": {
@@ -489,17 +486,6 @@
     "delegation": "RangeAgg route offset bounds",
     "q": "count_over_time({app=\"x\"}[1m] offset -2562047h)"
   },
-  "q-5b5ac08f4f26": {
-    "case": "semantics/translator-copies-unspaced-parser",
-    "classes": {
-      "adds a point Loki does not have": "a point Loki does not return is added",
-      "misses a series Loki has": "a series Loki returns is missing",
-      "series: misses a label": "a label Loki returns is missing from the series",
-      "writes another value": "a value differs from Loki's"
-    },
-    "delegation": "VectorAgg route pipeline",
-    "q": "sum by (m) (count_over_time({app=\"nginx\"} |pattern\"<_> <m> <_>\" [5m]))"
-  },
   "q-5b7970dceb45": {
     "case": "semantics/ranked-parser-metric-identity-residual",
     "classes": {
@@ -558,9 +544,6 @@
   "q-6939e75421cc": {
     "case": "semantics/delegated-metric-series-set-differs",
     "classes": {
-      "adds a series Loki does not have": "a series Loki does not return is added",
-      "series: adds a label": "a label Loki does not return is added to the series",
-      "series: misses a label": "a label Loki returns is missing from the series",
       "series: writes another value of a label": "a label value differs from Loki's"
     },
     "delegation": "RangeAgg route pipeline",
@@ -582,6 +565,15 @@
     },
     "delegation": "RangeAgg LogSelect unpack label read",
     "q": "max_over_time({app=\"x\"} | unpack | unwrap duration_seconds(x) | k!=\"a\" | __error__!=\"SampleExtractionErr\" [30s])"
+  },
+  "q-6c201659f3a7": {
+    "case": "semantics/raw-row-parsed-value-trimmed",
+    "classes": {
+      "adds a series Loki does not have": "a series Loki does not return is added",
+      "misses a series Loki has": "a series Loki returns is missing"
+    },
+    "delegation": "VectorAgg route pipeline",
+    "q": "sum by (a) (count_over_time({app=\"a\"} | pattern `<a>order` [5m]))"
   },
   "q-727deec7036d": {
     "case": "semantics/extraction-list-empty-label",
@@ -889,16 +881,6 @@
     },
     "delegation": "VectorAgg LogSelect label format function",
     "q": "sum by (x) (count_over_time({env=\"production\"} | label_format x=\"{{ .level | ToUpper }}\" [5m]))"
-  },
-  "q-c45c0dbcf387": {
-    "case": "semantics/translator-copies-unspaced-parser",
-    "classes": {
-      "adds a point Loki does not have": "a point Loki does not return is added",
-      "misses a series Loki has": "a series Loki returns is missing",
-      "series: misses a label": "a label Loki returns is missing from the series"
-    },
-    "delegation": "RangeAgg route pipeline",
-    "q": "count_over_time({app=\"nginx\"} |pattern\"<_> <m> <_>\" [5m])"
   },
   "q-c4d7641c95b3": {
     "case": "semantics/delegated-unwrap-series-labels-differ",

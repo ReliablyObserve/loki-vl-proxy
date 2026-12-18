@@ -74,6 +74,7 @@ var OwnStreamCases = []string{
 	// stream makes them live cases.
 	"semantics/regexp-empty-group-label",
 	"semantics/pattern-empty-capture-label",
+	"semantics/label-format-empty-value-label",
 }
 
 // Unservable are the empty cases no seeded stream can fix, each with the reason. The window is the case, or the

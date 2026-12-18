@@ -106,3 +106,47 @@ func TestCaptureSetSetsOn(t *testing.T) {
 		t.Error("a marked set sets its labels where the row holds the marker")
 	}
 }
+
+// LogsQLCaptureSets reads the sets back from the LogsQL the proxy writes: a wrapped regexp with its lead marker, a
+// pattern's tail markers, a regexp that matches every line, a format marker pipe, and the label a label_format
+// template writes (`| format "<t>" as x`, not a rename's conditional format nor the proxy's own fields); and
+// ByLabelsWithCaptureMarkers appends to a by() list the markers that decide its labels (CaptureSet.MarkersFor).
+//
+// conformance: semantics/regexp-empty-group-label, semantics/pattern-empty-capture-label, semantics/label-format-empty-value-label
+func TestLogsQLCaptureSets(t *testing.T) {
+	wrapped, set := ExtractRegexpStage(`"owner":"(?P<g>[^"]*)"`)
+	pat, pset, _ := ExtractPatternStage(`orderId: <oid>, reason: <g>`)
+	always, aset := ExtractRegexpStage(`(?P<g>x)?`)
+	anchored, anset := ExtractRegexpStage(`(?P<g>x*)$`)
+	text := `app:="a" ` + wrapped[0].String() + ` ` + pat[0].String() + ` ` + always[0].String() + ` ` +
+		anchored[0].String() + ` ` + anchored[1].String() +
+		` | format "<platform>" as x | format if (src:*) "<src>" as dst skip_empty_results | delete src` +
+		` | format "<n>" as __lvp_s | format "line <a>" | unpack_json` +
+		` | format "<__dl>" as detected_level | format "<svc>" as service_name keep_original_fields`
+	got := LogsQLCaptureSets(text)
+	want := []CaptureSet{{Names: []string{"x"}, Always: true, Format: true}, set, pset, aset, anset}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("LogsQLCaptureSets:\n got %+v\nwant %+v", got, want)
+	}
+	// g is a head name of the regexps' sets (their lead markers) and a tail name of the pattern's (the tail's marker,
+	// not the lead); oid is the pattern's head name (the lead marker alone).
+	by := ByLabelsWithCaptureMarkers(text, "g, _stream")
+	if want := "g, _stream, " + set.Marker + ", " + pset.Tails[0].Marker + ", " + anset.Marker; by != want {
+		t.Errorf("ByLabelsWithCaptureMarkers = %q, want %q", by, want)
+	}
+	if by := ByLabelsWithCaptureMarkers(text, "oid"); by != "oid, "+pset.Marker {
+		t.Errorf("ByLabelsWithCaptureMarkers(oid) = %q", by)
+	}
+	if by := ByLabelsWithCaptureMarkers(text, "x, env"); by != "x, env" {
+		t.Errorf("ByLabelsWithCaptureMarkers(x, env) = %q: a format set has no marker", by)
+	}
+	if got := LogsQLCaptureSets(`app:="a" | format "<__dl>" as detected_level | stats by (detected_level) count() as c`); len(got) != 0 {
+		t.Errorf("LogsQLCaptureSets(detected_level chain) = %+v, want none: the proxy's own format pipe is no label_format", got)
+	}
+	if got := LogsQLCaptureSets(`app:="a" | format "<__j_level>" as level | format "lit" as x`); !reflect.DeepEqual(got, []CaptureSet{{Names: []string{"x"}, Always: true, Format: true}}) {
+		t.Errorf("LogsQLCaptureSets(scratch template and literal template) = %+v, want only x", got)
+	}
+	if by := ByLabelsWithCaptureMarkers(`app:="a" | unpack_json`, "g"); by != "g" {
+		t.Errorf("ByLabelsWithCaptureMarkers without a set = %q", by)
+	}
+}

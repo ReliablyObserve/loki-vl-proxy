@@ -35,6 +35,9 @@ type CaptureSet struct {
 	// pattern order: a tail after one whose marker the row lacks is not set either. The names before the first
 	// tail are set on every matched row.
 	Tails []CaptureTail
+	// Format is the set of a label_format's templates: the labels it writes on every line (Always), whatever the
+	// template renders, empty included. A label_format writes a label of any name, a stream label's too.
+	Format bool
 }
 
 // CaptureTail is the names a stage sets on a row only where it holds Marker.
@@ -302,12 +305,14 @@ func setOfGroups(names []string, always bool) CaptureSet {
 	return set
 }
 
-// LogsQLCaptureSets are the decided capture sets (Decided) the extract_regexp pipes of a LogsQL text carry: a
-// regexp wrapped in its marker group, one followed by its format marker pipe, and one that matches every line
-// (Always). A reader of a stats answer that has the LogsQL alone reads the sets from it.
+// LogsQLCaptureSets are the decided capture sets (Decided) the pipes of a LogsQL text carry: an extract_regexp
+// of a regexp wrapped in its marker group, one followed by its format marker pipe, one that matches every line
+// (Always), and the label a label_format's template writes (`| format "<template>" as <label>`, Format). A reader
+// of a stats answer that has the LogsQL alone reads the sets from it.
 func LogsQLCaptureSets(logsql string) []CaptureSet {
 	const pipe = "| extract_regexp "
 	var sets []CaptureSet
+	sets = append(sets, formatCaptureSets(logsql)...)
 	for rest := logsql; ; {
 		i := strings.Index(rest, pipe)
 		if i < 0 {
@@ -341,6 +346,72 @@ func LogsQLCaptureSets(logsql string) []CaptureSet {
 		case set.Marker != "" && strings.HasPrefix(rest, " | format if (_msg:~") && strings.Contains(rest, " as "+set.Marker):
 			sets = append(sets, set)
 		}
+	}
+}
+
+// formatCaptureSets are the sets of the label_format templates of a LogsQL text: each `| format "<template>" as
+// <label>` pipe without a condition (a rename is written with one, and only where the source exists) and with a
+// label that is not the proxy's own writes its label on every line. The proxy's own format pipes are left out: a
+// label with a _ prefix, a pipe with a flag (label_format writes none) and a template that reads only the proxy's
+// scratch fields (`__` prefix), such as the detected_level chain's `format "<__dl>" as detected_level`.
+func formatCaptureSets(logsql string) []CaptureSet {
+	const pipe = "| format "
+	var sets []CaptureSet
+	for rest := logsql; ; {
+		i := strings.Index(rest, pipe)
+		if i < 0 {
+			return sets
+		}
+		rest = rest[i+len(pipe):]
+		quoted, err := strconv.QuotedPrefix(rest)
+		if err != nil {
+			continue
+		}
+		template, err := strconv.Unquote(quoted)
+		if err != nil {
+			continue
+		}
+		rest = rest[len(quoted):]
+		if !strings.HasPrefix(rest, " as ") {
+			continue
+		}
+		name := rest[len(" as "):]
+		if end := strings.IndexAny(name, " |"); end >= 0 {
+			name = name[:end]
+		}
+		if name == "" || strings.HasPrefix(name, "_") || formatPipeHasFlag(rest[len(" as ")+len(name):]) ||
+			templateReadsOnlyScratch(template) {
+			continue
+		}
+		sets = append(sets, CaptureSet{Names: []string{name}, Always: true, Format: true})
+	}
+}
+
+// formatPipeHasFlag reports whether the text after a format pipe's result field starts with one of the pipe's
+// flags, which the proxy writes on its own pipes and never on a label_format template.
+func formatPipeHasFlag(after string) bool {
+	return strings.HasPrefix(after, " keep_original_fields") || strings.HasPrefix(after, " skip_empty_results")
+}
+
+// templateReadsOnlyScratch reports whether a format template reads at least one field and every field it reads is
+// one of the proxy's scratch fields (a __ prefix).
+func templateReadsOnlyScratch(template string) bool {
+	fields := 0
+	for rest := template; ; {
+		open := strings.IndexByte(rest, '<')
+		if open < 0 {
+			return fields > 0
+		}
+		rest = rest[open+1:]
+		end := strings.IndexByte(rest, '>')
+		if end < 0 {
+			return fields > 0
+		}
+		if !strings.HasPrefix(rest[:end], "__") {
+			return false
+		}
+		fields++
+		rest = rest[end+1:]
 	}
 }
 

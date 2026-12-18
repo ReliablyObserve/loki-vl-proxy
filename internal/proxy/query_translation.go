@@ -1755,7 +1755,8 @@ func (p *Proxy) fetchBareParserMetricSeries(ctx context.Context, originalQuery s
 	// query and are part of Loki's series identity even without a filter after
 	// the parser, so they are kept whatever the pipeline looks like.
 	captureLabels := logqlpkg.ParserCaptureLabels(spec.baseQuery)
-	captureSets := queryCaptureSets(spec.baseQuery)
+	// The labels a label_format writes are part of the identity only with the other parsed labels.
+	captureSets := withoutFormatSets(queryCaptureSets(spec.baseQuery), !includeParsedInMetric)
 	alikeLogfmt, alikeLineOrder := p.rawLineOrderAlikeKeys(originalQuery, spec, includeParsedInMetric)
 
 	rows, badRows := 0, 0
@@ -1812,7 +1813,8 @@ func (p *Proxy) fetchBareParserMetricSeries(ctx context.Context, originalQuery s
 		p.addBareParserMetricFields(metric, entry, desc, spec.unwrapField, exposure, captureLabels, includeParsedInMetric, exposureCache, smBuf, pfBuf)
 		if len(captureSets) > 0 {
 			// A capture the regexp set to "" on this line: Loki's series carries it.
-			setEmptyCaptures(captureSets, func(field string) string { return asString(entry[field]) }, nil, metric, desc.rawLabels, metric)
+			setEmptyCaptures(captureSets, func(field string) string { return asString(entry[field]) },
+				func(field string) bool { return asString(entry[field]) != "" }, nil, metric, desc.rawLabels, metric)
 		}
 		for _, label := range emptyLabels {
 			metric[label] = "" // Loki's json parser keeps a first key's empty value
