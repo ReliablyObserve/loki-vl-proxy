@@ -61,6 +61,28 @@ why: |
   Captured on Loki 3.7.7: `sum_over_time({...} | logfmt | unwrap v | v > 3 [5m])`,
   `... | __error__="SampleExtractionErr"` and `... | __error__!=""` answer 400 over a
   fixture whose v holds `x<k>` on odd lines; the proxy answers 200.
+
+  The truth for the closed row is Loki's engine on the request's own grid, not
+  its query frontend's split. On the bench stack (Loki 3.7.10, 1h split, the
+  generator's payment-service lines) the row's range answer names a different
+  series on 39 or 40 of 40 repeats, and none of 20 checked is a series of
+  the request's first failing step: each of 24 sampled names a line 890 to
+  1080 s before the end, the first step of the frontend's last 1h split, the sub-query that
+  answers first. Recorded at 1h, it named
+  `{... msg="payment processed", tx_id="tx_4e189ecc", user_id="usr_888"}`.
+  With the frontend's split off (-querier.split-queries-by-interval=0, a
+  test-only overlay, 2026-12-18, VictoriaLogs v1.56.0, proxy with
+  -structured-metadata-series-identity), 60 of 60 Loki answers at 1h (1744
+  failing series in the first step) and 60 of 60 at 6h (1884) name a series of
+  the request's first failing step, still a different one almost every time
+  (39 of 40 and 20 of 20 distinct texts at 1h, 40 of 40 and 20 of 20 at 6h). Recorded at 1h, it named
+  `{... msg="payment processed", tx_id="tx_b0afd581", user_id="usr_77"}`.
+  The proxy's 400 named a first-step series in 10 of 10 requests at each range
+  (`{... msg="payment retry", tx_id="tx_04e42280"}` at 1h). Status,
+  content type, and the text before and after the series are byte-equal to
+  Loki's in every answer. The split's choice is a frontend artefact; the
+  rule held in CI is first-step membership (TestPlanMatchesLokiOnMetricQueries
+  replays the engine's recorded choices for this row, as above).
 request:
   method: GET
   path: /loki/api/v1/query_range
