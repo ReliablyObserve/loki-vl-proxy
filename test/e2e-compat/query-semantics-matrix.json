@@ -3,6 +3,33 @@
   "oracle": "docker-compose Loki reference",
   "cases": [
     {
+      "id": "empty_label_names",
+      "family": "metadata",
+      "endpoint": "labels",
+      "query": "{app=\"nomatch\"}",
+      "window": "1h",
+      "expectation": "success",
+      "compare": "empty_label_list"
+    },
+    {
+      "id": "empty_label_values",
+      "family": "metadata",
+      "endpoint": "label/app/values",
+      "query": "{app=\"nomatch\"}",
+      "window": "1h",
+      "expectation": "success",
+      "compare": "empty_label_list"
+    },
+    {
+      "id": "absent_label_values",
+      "family": "metadata",
+      "endpoint": "label/nonexistent/values",
+      "query": "{app=\"api-gateway\"}",
+      "window": "1h",
+      "expectation": "success",
+      "compare": "empty_label_list"
+    },
+    {
       "id": "patterns_level_info_hour",
       "family": "drilldown",
       "endpoint": "patterns",

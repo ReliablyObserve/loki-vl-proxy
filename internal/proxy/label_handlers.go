@@ -430,13 +430,13 @@ func (p *Proxy) setMetadataListCache(endpoint, cacheKey string, body []byte, n i
 }
 
 // metadataListPayloadEmpty reports whether a Loki label-list body carries no
-// items ({"data":[]} or {"data":null}). Such negative entries are short-lived
+// items (status alone, or legacy empty arrays and null). Negative entries are short-lived
 // and are never refreshed in the background.
 func metadataListPayloadEmpty(body []byte) bool {
 	if len(body) > 64 {
 		return false
 	}
-	return bytes.Contains(body, []byte(`"data":[]`)) || bytes.Contains(body, []byte(`"data":null`))
+	return string(bytes.TrimSpace(body)) == emptyLokiLabels || bytes.Contains(body, []byte(`"data":[]`)) || bytes.Contains(body, []byte(`"data":null`))
 }
 
 // handleSeries returns stream/series metadata.

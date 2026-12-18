@@ -331,11 +331,48 @@ func TestLabelsNegativeCache_EmptyListsExpireAndDataAppears(t *testing.T) {
 	}
 }
 
+// Empty responses recorded from Loki 3.7.10 for an absent label and a
+// selector that matches no streams. A negative hit must replay the same bytes.
+//
+// conformance: semantics/empty-label-list-omits-data, loki_api_v1_labels, loki_api_v1_label_name_values
+func TestEmptyLabelListMatchesLokiColdAndCached(t *testing.T) {
+	for _, path := range []string{
+		"/loki/api/v1/label/nonexistent/values",
+		"/loki/api/v1/labels?query=" + url.QueryEscape(`{app="nomatch"}`),
+		"/loki/api/v1/label/app/values?query=" + url.QueryEscape(`{app="nomatch"}`),
+		"/loki/api/v1/label/nonexistent/values?query=" + url.QueryEscape(`{app="nomatch"}`),
+	} {
+		t.Run(path, func(t *testing.T) {
+			var calls atomic.Int64
+			srv := countingEmptyVL(t, &calls)
+			_, mux := newBehaviorProxy(t, srv.URL, 0)
+			req := httptest.NewRequest(http.MethodGet, path, nil)
+			q := req.URL.Query()
+			q.Set("start", "1703980800000000000")
+			q.Set("end", "1703984400000000000")
+			req.URL.RawQuery = q.Encode()
+			for i := range 2 {
+				before := calls.Load()
+				rec := httptest.NewRecorder()
+				mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, req.URL.String(), nil))
+				if rec.Code != http.StatusOK || rec.Body.String() != "{\"status\":\"success\"}\n" {
+					t.Fatalf("read %d: %d %q", i, rec.Code, rec.Body.String())
+				}
+				if delta := calls.Load() - before; (delta > 0) != (i == 0) {
+					t.Fatalf("read %d made %d backend calls, only the first should fetch", i, delta)
+				}
+			}
+		})
+	}
+}
+
 func TestMetadataListPayloadEmpty(t *testing.T) {
 	for body, want := range map[string]bool{
-		string(lokiLabelsResponse([]string{})):      true,
-		string(lokiLabelsResponse(nil)):             true,
-		`{"status":"success"}`:                      false,
+		`{"data":[],"status":"success"}`:            true,
+		`{"data":null,"status":"success"}`:          true,
+		`{"status":"success"}`:                      true,
+		"{\"status\":\"success\"}\n":                true,
+		`{"status":"error"}`:                        false,
 		string(lokiLabelsResponse([]string{"app"})): false,
 	} {
 		if got := metadataListPayloadEmpty([]byte(body)); got != want {

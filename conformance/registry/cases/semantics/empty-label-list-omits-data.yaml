@@ -1,0 +1,47 @@
+id: semantics/empty-label-list-omits-data
+title: Empty label name and value lists omit data
+pending: true
+proves:
+  - loki_api_v1_labels
+  - loki_api_v1_label_name_values
+consumer: explore
+why: |
+  Loki 3.7.10 returns HTTP 200 with {"status":"success"} and a trailing newline
+  for a nonexistent label or a selector with no matching streams. Grafana
+  13.3.1 forwards that shape through its Loki datasource resources. The proxy
+  used to include an empty data array. A cache hit must preserve the same
+  omission and use the short lifetime of a negative answer.
+  internal/proxy/stream_processing.go encodes both lists. The handlers in
+  internal/proxy/label_handlers.go recognize negative entries and
+  internal/proxy/cache_keys.go fences pre-upgrade HTTP bodies.
+  internal/proxy/multitenant.go also omits data for an empty tenant selection.
+
+  A one-hour window over tenant 0 contained matching streams with app="qv"
+  and service_name="qv" via Loki push and VictoriaLogs JSON lines with both
+  fields indexed. The query {app="nomatch"} matched none. The same request
+  for label app without the query listed qv. TestEmptyLabelListMatchesLokiColdAndCached
+  checks the four empty HTTP responses. The metadata matrix exercises
+  empty_label_names, empty_label_values and absent_label_values against Loki.
+request:
+  method: GET
+  path: /loki/api/v1/label/nonexistent/values
+  params:
+    start: now-1h
+    end: now
+  headers:
+    X-Scope-OrgID: "0"
+  verify:
+    empty_is_answer: "The label is absent. Loki omits the entire data member."
+compare:
+  mode: exact
+  fields: [status, data]
+  expect: |
+    HTTP 200 with only the success status. An empty array, null and a missing
+    status are different responses. Populated answers keep the sorted list.
+perf:
+  max_ratio: 2.0
+  target_ratio: 1.0
+  modes: [cold, warm, refresh]
+  locked: false
+  locked_since: null
+  effort_exception: null

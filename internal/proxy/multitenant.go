@@ -512,7 +512,7 @@ func (p *Proxy) tupleModeCacheKey(r *http.Request) string {
 func emptyMultiTenantResponse(endpoint string) map[string]interface{} {
 	switch endpoint {
 	case "labels", "label_values":
-		return map[string]interface{}{"status": "success", "data": []string{}}
+		return map[string]interface{}{"status": "success"}
 	case "series":
 		return map[string]interface{}{"status": "success", "data": []interface{}{}}
 	case "query":

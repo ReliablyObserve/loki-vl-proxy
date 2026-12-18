@@ -33,12 +33,15 @@ func randomLabelValue(r *rand.Rand) string {
 }
 
 func marshalLabelsResponse(labels []string) []byte {
+	if len(labels) == 0 {
+		return []byte("{\"status\":\"success\"}\n")
+	}
 	out, _ := stdjson.Marshal(map[string]interface{}{"status": "success", "data": labels})
 	return out
 }
 
 // The label answer and the listing size the response cap sees are byte for
-// byte json.Marshal's, for plain and escaped values, nil and empty lists.
+// byte json.Marshal's for populated lists. Empty lists match Loki's status-only answer.
 // conformance: semantics/label-values-large-answer-allocations, loki_api_v1_label_name_values
 func TestLokiLabelsResponseMatchesMarshal(t *testing.T) {
 	r := rand.New(rand.NewPCG(1, 2))

@@ -12,15 +12,17 @@ import (
 )
 
 // labelMetadataCacheKeyVersion versions the cache keys of /labels,
-// /label/{name}/values and the label-name inventory. The same key addresses the
+// /label/{name}/values and their merged answers. The same key addresses the
 // memory, disk (L2) and peer (L3) tiers and the stale-on-error lookup, so
 // bumping it makes entries written by older binaries unreachable everywhere.
-// "@full-range-form-v3": older binaries cached answers covering only the most recent
+// Before v4, cached empty lists included a data field. Preserve the v3
+// inventory keys because they store intermediate names, not HTTP bodies.
+// Before v3, older binaries cached answers covering only the most recent
 // minutes (names) or hours (values) of the requested range. '@' cannot appear
 // in a Loki label name or in an encoded query string, so versioned keys never
 // collide with unversioned ones. The form version also fences entries written
 // by POST requests whose body parameters were absent from the key.
-const labelMetadataCacheKeyVersion = "@full-range-form-v3"
+const labelMetadataCacheKeyVersion = "@full-range-form-v4"
 
 // labelParamsIgnoredCacheKeyVersion follows labelMetadataCacheKeyVersion in the
 // /labels and /label/{name}/values keys of a proxy that ignores the browse
@@ -85,7 +87,9 @@ func (p *Proxy) exactFieldSampleWindow(endpoint string, r *http.Request) bool {
 // readCacheKeyVersion returns the key version segment for endpoint, if any.
 func readCacheKeyVersion(endpoint string) string {
 	switch endpoint {
-	case "labels", "label_values", "label_inventory":
+	case "label_inventory":
+		return "@full-range-form-v3"
+	case "labels", "label_values":
 		return labelMetadataCacheKeyVersion
 	case "volume", "volume_range":
 		return volumeCacheKeyVersion

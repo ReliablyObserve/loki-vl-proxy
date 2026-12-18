@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Empty `/labels` and `/label/{name}/values` responses now omit `data` as Loki
+  does, including on cache hits. Upgrades refresh cached label responses
+  while retaining the underlying label inventory.
+
 ## [2.482.0] - 2026-12-18
 
 ### Fixed
