@@ -659,28 +659,45 @@ func canonicalLabelsKey(labels map[string]string) string {
 	if len(labels) == 0 {
 		return "{}"
 	}
-	// One allocation for the text (its length is known before it is written) and none for a few keys.
-	var buf [16]string
-	keys := buf[:0]
-	size := 1
+	// None allocated for a few labels.
+	var buf [16][2]string
+	pairs := buf[:0]
 	for key, value := range labels {
-		keys = append(keys, key)
-		size += len(key) + len(value) + 4
+		pairs = append(pairs, [2]string{key, value})
 	}
-	slices.Sort(keys)
+	slices.SortFunc(pairs, func(a, b [2]string) int { return strings.Compare(a[0], b[0]) })
+	return canonicalLabelsKeyOfSorted(pairs)
+}
 
+// maxCanonicalLabelsKeyHint caps the room canonicalLabelsKeyOfSorted reserves before writing.
+const maxCanonicalLabelsKeyHint = 1 << 16
+
+// canonicalLabelsKeyOfSorted is canonicalLabelsKey of the labels pairs holds, sorted by name, each name once.
+func canonicalLabelsKeyOfSorted(pairs [][2]string) string {
+	if len(pairs) == 0 {
+		return "{}"
+	}
+	// One allocation for the text (its length is known before it is written); the hint is capped, a longer text
+	// grows as it is written.
+	size := 1
+	for _, pair := range pairs {
+		if size += len(pair[0]) + len(pair[1]) + 4; size > maxCanonicalLabelsKeyHint {
+			size = maxCanonicalLabelsKeyHint
+			break
+		}
+	}
 	var b strings.Builder
 	b.Grow(size)
 	b.WriteByte('{')
-	for i, key := range keys {
+	for i, pair := range pairs {
 		if i > 0 {
 			b.WriteByte(',')
 		}
-		b.WriteString(key)
+		b.WriteString(pair[0])
 		b.WriteString(`="`)
 		// Each quote of the value is written escaped, in place: no copy of the value per escaped label (a parser's
 		// series value holds the quotes of every label it packs).
-		value := labels[key]
+		value := pair[1]
 		for {
 			at := strings.IndexByte(value, '"')
 			if at < 0 {

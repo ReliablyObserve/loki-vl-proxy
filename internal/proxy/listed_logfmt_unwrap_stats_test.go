@@ -569,3 +569,20 @@ func TestListedStatsAnswersAsTheRawRead(t *testing.T) {
 		}
 	}
 }
+
+// The quote flag's filter (unquotedPairBeforeQuote) selects the lines `=[^ "]*="` does: the class without the Kelvin
+// sign, or the whole run on a line that holds one.
+func TestUnquotedPairBeforeQuoteMatchesTheClass(t *testing.T) {
+	plain, run := regexp.MustCompile(`=[^ \x22`+vlFoldBreak+`]*=\x22`), regexp.MustCompile(`=`+vlNotInRunFast(` \x22`, "")+`=\x22`)
+	kelvin, want := regexp.MustCompile(vlFoldBreak), regexp.MustCompile(`=[^ "]*="`)
+	lines := append(slices.Clone(vlNotInLines), `a=b="c"`, `a=b c="d"`, "a=K=\"c\"", "a=bKc=\"d\"", "a=K \"=\"", `a==""`, `a="b"`, "a=b\xff=\"c\"")
+	for _, line := range lines {
+		got := plain.MatchString(line) || kelvin.MatchString(line) && run.MatchString(line)
+		if got != want.MatchString(line) {
+			t.Errorf("%q: the filter selects it %v, the class %v", line, got, want.MatchString(line))
+		}
+	}
+	if f := unquotedPairBeforeQuote().String(); !strings.Contains(f, `\\x{212A}`) {
+		t.Errorf("filter %s", f)
+	}
+}

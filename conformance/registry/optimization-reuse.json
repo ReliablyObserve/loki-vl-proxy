@@ -186,6 +186,30 @@
     "reviews": []
   },
   {
+    "mechanism": "series-label-keys",
+    "package": "internal/proxy",
+    "helper": "queryStepsKeysOf",
+    "uses": [
+      {
+        "family": "settled series merged by their metric text: one label read per series, not one per series per piece, and the keys passed on to the order (no second read)",
+        "callers": [
+          "query_range_steps.go#mergeQuerySteps"
+        ],
+        "case": "quality/query-range-settled-steps",
+        "test": "TestMergeQueryStepsReadsLabelsOncePerSeries"
+      },
+      {
+        "family": "order of the fresh answers with several series",
+        "callers": [
+          "query_range_steps.go#queryStepsOrders"
+        ],
+        "case": "quality/query-range-settled-steps",
+        "test": "TestQueryStepsKeysOfMatchesUnmarshal"
+      }
+    ],
+    "reviews": []
+  },
+  {
     "mechanism": "ordered-admission",
     "package": "internal/proxy",
     "helper": "armOrderedJSONSteps",

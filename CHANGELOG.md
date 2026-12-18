@@ -45,6 +45,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   on a stored `__error__` (its series keeps the unwrapped label) and leaves a stored `__error_details__` without
   `__error__` out of the series. Answers cached before the fix are not served.
 
+### Performance
+
+- A `query_range` answered from its settled steps reads each series' labels once instead of once per cached piece and
+  again to order the series, and the logfmt list read before `unwrap` no longer asks VictoriaLogs to parse two
+  costly regular expressions on every request.
+  `max_over_time({app="payment-service"} | logfmt a="amount", msg | unwrap a [5m])` over 24h with about 32,000
+  series answers a moved window in about a third of the time it took. The answers are unchanged.
+
 ## [2.482.0] - 2026-12-18
 
 ### Fixed

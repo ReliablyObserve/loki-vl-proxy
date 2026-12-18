@@ -154,13 +154,13 @@ func (p *Proxy) listedStatsWitnesses(r *listedStatsRead) []logsql.Pipe {
 			logsql.FieldRegexp("_msg", `=[\x27\x60]`))),
 		// A line with a quote is copied with a space at its end and its well-formed `="value" ` pairs are cut out: a
 		// quote left over is one the parsers read differently, and so is a `="` inside an unquoted value, where a cut
-		// pair would not start at a key.
+		// pair would not start at a key. The unquoted value is a run VictoriaLogs parses cheaply (vlNotInRunFast).
 		logsql.PipeFormat{Template: "<_msg> ", ResultField: listedStatsQuote, If: logsql.FieldRegexp("_msg", `\x22`)},
 		logsql.PipeReplaceRegexp{Field: listedStatsQuote, Regex: `=\x22[^\x22]*\x22 `, Replacement: "=Q "},
-		flag(listedStatsFlagQuote, logsql.Or(logsql.FieldRegexp(listedStatsQuote, `\x22`), logsql.FieldRegexp("_msg", `=[^ \x22]*=\x22`))),
+		flag(listedStatsFlagQuote, logsql.Or(logsql.FieldRegexp(listedStatsQuote, `\x22`), unquotedPairBeforeQuote())),
 	}
 	for _, o := range r.others {
-		pipes = append(pipes, flag(listedStatsFlagEquals, logsql.FieldRegexp("_msg", regexp.QuoteMeta(o)+`=[^ \x22]*=`)))
+		pipes = append(pipes, flag(listedStatsFlagEquals, logsql.FieldRegexp("_msg", regexp.QuoteMeta(o)+`=`+vlNotInRunFast(` \x22`, "")+`=`)))
 	}
 	pipes = append(pipes,
 		flag(listedStatsFlagAliasKey, logsql.And(logsql.FieldFilter{Field: "_msg", Op: logsql.FieldOpPhrase, Value: r.label},
@@ -406,4 +406,14 @@ func (l *logRowLevels) storedRowLevel(entry map[string]string, s logRowStream) (
 		}
 	}
 	return deriveRowLevel(s.levels, &fields, nil, false, false), true
+}
+
+// unquotedPairBeforeQuote is _msg:~`=[^ "]*="`, a `="` inside an unquoted value, written so that VictoriaLogs parses
+// it cheaply and scans it as fast as the plain class: a line without the Kelvin sign (vlFoldBreak, which the class
+// leaves out so that it is not fold-closed) is read by the class alone, a line with one by the whole run
+// (vlNotInRunFast). The two match the lines the plain class does.
+func unquotedPairBeforeQuote() logsql.FilterExpr {
+	plain := logsql.FieldRegexp("_msg", `=[^ \x22`+vlFoldBreak+`]*=\x22`)
+	run := logsql.FieldRegexp("_msg", `=`+vlNotInRunFast(` \x22`, "")+`=\x22`)
+	return logsql.Or(plain, logsql.And(logsql.FieldRegexp("_msg", vlFoldBreak), run))
 }
