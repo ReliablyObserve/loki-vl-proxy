@@ -23,10 +23,10 @@ why: |
   Intended difference from a Loki deployment that shards queries (query
   frontend `parallelise_shardable_queries: true`, the default): the frontend
   evaluates the sum again over the shards' answers, one sample per series and
-  step, so a series holding two points of one time keeps only the first point
-  of each sharded sub-query (with `split_queries_by_interval: 1h`: one point at
-  the window's start, one at each split boundary), and an instant answer sums
-  the two elements into one. The truth is the engine's answer of the unsplit,
+  step, so a series holding two points of one time keeps one of the two points
+  at each sharded sub-query's first time and none after it (with
+  `split_queries_by_interval: 1h`: one point at the window's start, one at each
+  split boundary), and an instant answer sums the two elements into one. The truth is the engine's answer of the unsplit,
   unsharded query (query splitting and sharding are deployment settings); the
   proxy writes it. Measured on the stack (2026-12-18, Loki 3.7.10, lines
   `level=info a= path=/x status=200` beside `level=info deadbeef path=/x
@@ -38,9 +38,15 @@ why: |
   instant elements; with sharding on, 38,322 points over 6h (7 per merged
   series at 1h splitting, 1 with splitting off), each one of the proxy's two
   points at that time, and 26 instant elements, each merged one the sum of the
-  proxy's two. label_replace over the same leaf (not sharded), sum by labels
-  and the query without `--keep-empty` (no two groups share a label set)
-  answered alike under all four settings, equal to the proxy.
+  proxy's two (36 times the first of the proxy's two points at that time, 27
+  times the second). label_replace over the same leaf (not sharded) and
+  `sum by (path, status)` over it (no two groups share a label set) answered
+  alike under all four settings, equal to the proxy. Two other shapes answered
+  alike under all four settings but differ from the proxy, open apart from
+  this case: `sum without (pod) (count_over_time(... | logfmt [5m]))` without
+  the flags (Loki 27 series, the proxy 3 without the parsed keys) and
+  `sum by (level, path) (rate(... | logfmt [5m]))` over lines the parser stops
+  before `path` (Loki 3 more `{level=...}` series).
 request:
   scope: query-grammar
   entry: "TestLogfmtIdentityFlagsMatchLoki (internal/querycorpus): the sum without, sum by (e) and label_replace rows over lfm and lfe (both groups in every window) with --keep-empty, compared as written"
