@@ -437,6 +437,8 @@ VictoriaLogs stores OTel attributes with native dotted names (`service.name`), w
 
 Built-in reverse mappings cover 50+ OTel semantic convention fields.
 
+In the response direction `underscores` names a field as Loki names a structured metadata field at ingest: every run of characters other than letters and digits (underscores included) becomes one underscore (`a.b`, `a__b` and `a..b` are `a_b`), a trailing underscore is kept (`a_`, and `a.` is `a_`), a name wrapped in double underscores keeps the wrapper (`__name__`), and a name starting with a digit gets `key_`. A name Loki refuses to store (one that renames to underscores only, such as `_`) is answered as `key_empty`.
+
 ## E2E Test Architecture
 
 ```mermaid
