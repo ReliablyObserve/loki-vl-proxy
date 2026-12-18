@@ -50,6 +50,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   as Loki writes them. A range function over an unwrapped label read row by row now fails with Loki's pipeline error
   on a stored `__error__` (its series keeps the unwrapped label) and leaves a stored `__error_details__` without
   `__error__` out of the series. Answers cached before the fix are not served.
+- A JSON metric filtered by a stream label now returns Loki's parser error
+  when a matching invalid line falls inside a window shorter than the step (#2148).
 
 ### Performance
 

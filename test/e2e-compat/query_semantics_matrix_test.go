@@ -312,6 +312,9 @@ const unwrapSingleInvalidLinePrefix = "unwrap_single_invalid_line_"
 // Keep the recorded api-gateway selector. The invalid _TIME stream must
 // not contribute an extra row to the regular api-gateway fixture.
 func (tc querySemanticsCase) fixtureRunID(tenant string) string {
+	if strings.HasPrefix(tc.ID, "json_stored_label_") {
+		return tenant + "-" + tc.ID
+	}
 	if strings.HasPrefix(tc.ID, "logfmt_level_count_") {
 		return tenant + "-level-count"
 	}
@@ -534,6 +537,9 @@ func querySemanticsParams(tc querySemanticsCase, evaluation time.Time) url.Value
 }
 
 func querySemanticsEvaluation(tc querySemanticsCase, evaluation time.Time) time.Time {
+	if strings.HasPrefix(tc.ID, "json_stored_label_") {
+		return evaluation.Truncate(2 * time.Minute)
+	}
 	if tc.evaluationGrid == 0 {
 		return evaluation
 	}
@@ -1682,7 +1688,7 @@ func TestVLCapability_DetectedFieldsTypes(t *testing.T) {
 	}
 }
 
-// conformance: semantics/unwrap-bare-root-alike-keys-merge, semantics/unwrap-bare-root-json-nested-next-to-dotted, loki_api_v1_query, loki_api_v1_query_range, loki_api_v1_detected_fields, range_function-count-over-time, range_function-rate, parser-json, parser-logfmt, parser-pattern, parser-regexp, semantics/regexp-line-filter-exact-below-vl-1-56, semantics/regexp-dot-matches-newline-on-fast-paths, semantics/regexp-explicit-dotall-flag-dropped-on-slow-path, semantics/regexp-cold-tier-inexact-below-vl-1-56, semantics/metric-sample-precision, semantics/logfmt-level-group-membership-residual
+// conformance: semantics/json-parser-error-conditional-unpack, semantics/unwrap-bare-root-alike-keys-merge, semantics/unwrap-bare-root-json-nested-next-to-dotted, loki_api_v1_query, loki_api_v1_query_range, loki_api_v1_detected_fields, range_function-count-over-time, range_function-rate, parser-json, parser-logfmt, parser-pattern, parser-regexp, semantics/regexp-line-filter-exact-below-vl-1-56, semantics/regexp-dot-matches-newline-on-fast-paths, semantics/regexp-explicit-dotall-flag-dropped-on-slow-path, semantics/regexp-cold-tier-inexact-below-vl-1-56, semantics/metric-sample-precision, semantics/logfmt-level-group-membership-residual
 func TestQuerySemanticsMatrix(t *testing.T) {
 	waitForReady(t, proxyURL+"/ready", 30*time.Second)
 	waitForReady(t, lineKeysProxyURL+"/ready", 30*time.Second)
@@ -1772,6 +1778,17 @@ func TestQuerySemanticsMatrix(t *testing.T) {
 	// Raw-complement queries retain their recorded one-minute window. Seed
 	// once inside that window, not at the older general fixture anchor.
 	evaluation := ingestionAnchor.Add(2 * time.Minute).Truncate(time.Minute)
+	// One invalid line falls in the gap before the last 1m
+	// window. The other fixture has both lines inside it. The body cannot
+	// overwrite the stream label, even when it contains a pipeline key.
+	storedEnd := evaluation.Truncate(2 * time.Minute)
+	for id, delta := range map[string]time.Duration{"json_stored_label_gap": 90 * time.Second, "json_stored_label_error": 15 * time.Second} {
+		pushStreamForTenant(t, storedEnd.Add(-delta), streamDef{
+			Labels:             map[string]string{"env": "production", "service_name": "stored-json", "pipeline": "logs/loki", "level": "info", "query_semantics_run_id": tenant + "-" + id},
+			StructuredMetadata: map[string]string{"detected_level": "info"},
+			Lines:              []string{`level=info msg="plain"`, `{"pipeline":"other","msg":"json"}`}, Interval: delta - 5*time.Second,
+		}, tenant)
+	}
 	// A parsed level must not replace the stream label on the first read.
 	pushStreamForTenant(t, evaluation.Add(-15*time.Second), streamDef{
 		Labels: map[string]string{"app": "cache-redis", "service_name": "cache-redis", "level": "debug", "query_semantics_run_id": tenant + "-level-count"},
@@ -1793,6 +1810,8 @@ func TestQuerySemanticsMatrix(t *testing.T) {
 	}
 	pushQuerySemanticsRegexpFixture(t, ingestionAnchor, tenant)
 	forceVLFlush(t)
+	waitForFixtureRawRowsOnBothBackends(t, `service_name:="stored-json"`,
+		`{service_name="stored-json"}`, storedEnd.Add(-2*time.Minute), storedEnd, 4, tenant)
 	waitForFixtureRawRowsOnBothBackends(t, fmt.Sprintf(`service_name:="cache-redis" query_semantics_run_id:=%q`, tenant+"-level-count"),
 		fmt.Sprintf(`{service_name="cache-redis",query_semantics_run_id=%q}`, tenant+"-level-count"), evaluation.Add(-time.Minute), evaluation, 2, tenant)
 	waitForFixtureRawRowsOnBothBackends(t, fmt.Sprintf(`app:="large" query_semantics_run_id:=%q`, tenant+"-precision"),

@@ -90,6 +90,7 @@ func BenchmarkOrderedJSONStepWiderThanRange(b *testing.B) {
 		hours       int
 		step        time.Duration
 	}{
+		{"stored-label/24h-step120", `sum by (level) (count_over_time({env="prod"} | json | level="info" [1m]))`, 24, 2 * time.Minute},
 		{"DLV3/48h-step120", `sum by (detected_level) (count_over_time({env="prod"} | json [1m]))`, 48, 2 * time.Minute},
 		{"DLV3/24h-step120", `sum by (detected_level) (count_over_time({env="prod"} | json [1m]))`, 24, 2 * time.Minute},
 		{"DLV3/24h-step60", `sum by (detected_level) (count_over_time({env="prod"} | json [1m]))`, 24, time.Minute},
