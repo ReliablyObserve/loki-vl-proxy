@@ -641,9 +641,14 @@ used both sources. A waiter may share work performed on another replica.
 stale entries, bytes and time include intermediate lookups.
 
 The Docker compatibility job (`core`) uploads `e2e-query-visibility`.
-Each JSON line records a first read, exact repeat or one-minute shift for
-`labels`, `label_values` or `sum(count_over_time(...[5m]))` over one hour,
-with query-plan lowering on and off. Check `loki_match` for the HTTP status
+Each JSON line records a first read, exact repeat, one-minute shift or
+limit rejection for
+`labels`, `label_values` or `sum(count_over_time(...[5m]))` with query-plan
+lowering on and off. The successful cases use a one-hour window. The
+32-day control exceeds the metadata range limit or the metric resolution
+limit at a 60-second step. It must return Loki’s HTTP 400, Content-Type and
+complete error body byte for byte with zero cache hits and backend calls.
+Check `loki_match` for this comparison or, on success, the HTTP status
 and nonempty ordered JSON result excluding execution stats. Compare
 `visibility.duration_us`, `cache_hits`, and the `calls` and `response_bytes`
 under `primary` and `cold`. An exact repeat must use only cache. The test

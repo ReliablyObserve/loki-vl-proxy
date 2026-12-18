@@ -115,7 +115,7 @@ func TestCompat_QueryVisibility(t *testing.T) {
 
 func runVisibilitySequence(t *testing.T, fx slidingLiveFixture, end time.Time, shape, mode, base string, proof *json.Encoder) {
 	t.Helper()
-	for _, phase := range []string{"cold", "repeat", "shift"} {
+	for _, phase := range []string{"cold", "repeat", "shift", "limit"} {
 		stop := end
 		if phase == "shift" {
 			stop = stop.Add(time.Minute)
@@ -130,11 +130,16 @@ func runVisibilitySequence(t *testing.T, fx slidingLiveFixture, end time.Time, s
 			params.Set("query", "sum(count_over_time("+fx.selector()+"[5m]))")
 			params.Set("step", "60")
 		}
+		// A 32-day range exceeds the metadata query length limit and the
+		// 11,000-point query_range ceiling at this step. Both are local.
+		if phase == "limit" {
+			params.Set("start", fmt.Sprint(stop.Add(-32*24*time.Hour).UnixNano()))
+		}
 		path := "/loki/api/v1/" + endpoint + "?" + params.Encode()
 		tag := fx.app + "-" + mode + "-" + phase
 		headers := map[string]string{"X-Scope-OrgID": "0", "X-Query-Tags": "Source=" + tag}
-		wantCode, _, want := doJSONGET(t, lokiURL+path, headers)
-		gotCode, _, got := doJSONGET(t, base+path, headers)
+		wantCode, wantBody, want, wantHeader := doJSONGETWithHeaders(t, lokiURL+path, headers)
+		gotCode, gotBody, got, gotHeader := doJSONGETWithHeaders(t, base+path, headers)
 		rec := visibilityRecord(t, base, tag)
 		v := rec.Visibility
 		if v == nil || rec.Status != gotCode {
@@ -150,16 +155,26 @@ func runVisibilitySequence(t *testing.T, fx slidingLiveFixture, end time.Time, s
 			rows = extractArray(extractMap(want, "data"), "result")
 		}
 		match := wantCode == 200 && gotCode == wantCode && len(rows) > 0 && want["status"] == "success" && want["warnings"] == nil && reflect.DeepEqual(want, got)
+		if phase == "limit" {
+			match = wantCode == http.StatusBadRequest && gotCode == wantCode && wantBody != "" && gotBody == wantBody && gotHeader.Get("Content-Type") == wantHeader.Get("Content-Type")
+			if !match {
+				t.Errorf("limit: Loki HTTP %d %q %q proxy HTTP %d %q %q", wantCode, wantHeader.Get("Content-Type"), wantBody, gotCode, gotHeader.Get("Content-Type"), gotBody)
+			}
+		}
 		if proof != nil {
 			if err := proof.Encode(visibilityProof{mode, shape, phase, gotCode, wantCode, match, v}); err != nil {
 				t.Fatal(err)
 			}
 		}
 		t.Logf("%s HTTP=%d Loki=%d match=%t path=%s elapsed_us=%d primary=%d cold=%d backend_bytes=%d hits=%d cache_bytes=%d", phase, gotCode, wantCode, match, v.ReadPath, v.DurationUS, v.Primary.Calls, v.Cold.Calls, v.Primary.Bytes+v.Cold.Bytes, v.CacheHits, v.CacheBytes)
-		if !match {
+		if !match && phase != "limit" {
 			t.Errorf("%s Loki=%v proxy=%v", phase, want, got)
 		}
 		switch phase {
+		case "limit":
+			if v.ReadPath != "no_observed_read" || v.Primary.Calls != 0 || v.Cold.Calls != 0 || v.Primary.Bytes != 0 || v.Cold.Bytes != 0 || v.CacheHits != 0 {
+				t.Error("limit rejection must not read from cache or either backend")
+			}
 		case "cold":
 			if v.Primary.Calls+v.Cold.Calls == 0 || v.Primary.Bytes+v.Cold.Bytes == 0 || v.ReadPath != "backend_only" && v.ReadPath != "cache_and_backend" {
 				t.Error("new selector missing backend attempts, body bytes or backend read path")
@@ -179,7 +194,6 @@ func runVisibilitySequence(t *testing.T, fx slidingLiveFixture, end time.Time, s
 			if checkVisibilityRepeat(injected) == nil {
 				t.Error("extra cold call escaped detection")
 			}
-
 		}
 	}
 }
