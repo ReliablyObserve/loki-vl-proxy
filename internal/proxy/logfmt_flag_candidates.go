@@ -19,37 +19,96 @@ import (
 // The flag screen of a wrapped flagged query whose window holds more distinct lines than the series limit (the line
 // bound serveFlagsNeutral counts first). Most lines are of a plain shape the flags read as the bare reader does
 // (lower.LogfmtFlagCandidates); VictoriaLogs counts the window's other lines, the candidates, in one read. A window
-// without a candidate, or whose few candidates Loki's reader reads alike with the flags and without them
-// (logfmtLineNeutral), is the query without the flags: it is asked as a client sends that query, through the handlers
-// (askUnflagged), so its cost is the unflagged query's, whatever the window's lines. Under --strict alone, a candidate
-// line the strict reader rejects ends the evaluation at the first step whose window reads it: the steps before read
-// only lines the flag reads alike (their answer is the unflagged query's over them, with its series limit), and that
-// step's window alone is read entry by entry for Loki's pipeline error. Any other window is left to the flagged routes.
+// without a candidate, or whose candidates the query's reader reads alike with the flags and without them, is the
+// query without the flags: it is asked as a client sends that query, through the handlers (askUnflagged), so its cost
+// is the unflagged query's, whatever the window's lines. Under --strict alone a candidate is read otherwise only when
+// the strict reader rejects it under the query's parser hints (a hinted read stops at its last hinted key: the pairs
+// before are the bare reader's): the evaluation ends at the first step whose window reads such a row, the steps
+// before read only rows the flag reads alike (their answer is the unflagged query's over them, with its series limit),
+// and that step's window alone is read entry by entry for Loki's pipeline error. A window of more candidate groups
+// than the bound is screened by its first candidate rows in time order, a bounded page: the first rejected row among
+// them, or none in a page that holds every candidate. Any other window is left to the flagged routes.
 
-// flagCandidates is what the screen found in a window: clean when no line is read otherwise by the flags, else
-// failAt, the first row (Unix ns) of a line --strict rejects.
+// flagScreen is how a query's window is screened: candidates, the filter of the rows the flags may read otherwise
+// (lower.LogfmtFlagCandidates), and either rejects (under --strict alone: a row the strict reader rejects under the
+// query's parser hints) or alike (any other flag: a row the query reads alike with the flags and without them).
+type flagScreen struct {
+	candidates logsql.FilterExpr
+	rejects    func(entry map[string]interface{}) bool
+	alike      func(entry map[string]interface{}) bool
+}
+
+// flagScreenOf is the screen of a wrapped query (tp its plan) of stage's flags. Under --keep-empty alone, a sum by
+// labels directly over a range function of the parser alone (no unwrap, no other stage) reads only its grouping
+// labels: a row is read alike when each of them, and the error label, has the value (or no value) the bare reader
+// gives it (lower.LogfmtKeepEmptyGroupCandidates), whatever other key the row writes without a value.
+func (p *Proxy) flagScreenOf(ctx context.Context, expr logqlpkg.Expr, tp *templatePipelinePlan, stage *logqlpkg.ParserStage) (flagScreen, func()) {
+	if stage.Strict && !stage.KeepEmpty {
+		namer := p.newRootNamer(ctx, nil, bareParserMetricCompatSpec{baseQuery: logqlpkg.StripParserFlags(wrappedLeafLogQuery(expr))})
+		rowLevels := p.newLogRowLevels()
+		return flagScreen{candidates: lower.LogfmtFlagCandidates(false), rejects: func(entry map[string]interface{}) bool {
+			return namer.logfmtIdentityRowLabelsHinted(stage, tp.parserHints, entry, &rowLevels)[errorLabel] != ""
+		}}, namer.close
+	}
+	if stage.KeepEmpty && !stage.Strict && len(tp.stages) == 1 && tp.unwrap == nil && tp.grouping == nil && len(tp.aggs) > 0 && tp.aggs[0].Op == logqlpkg.VectorSum {
+		if g := tp.aggs[0].Grouping; g != nil && !g.Without {
+			if candidates, ok := lower.LogfmtKeepEmptyGroupCandidates(g.Labels); ok {
+				bare := &logqlpkg.ParserStage{Type: logqlpkg.ParserLogfmt}
+				return flagScreen{candidates: candidates, alike: func(entry map[string]interface{}) bool {
+					line, _ := entry["_msg"].(string)
+					flagged, plain := map[string]string{}, map[string]string{}
+					templateExpressionParse(stage, line, flagged, map[string]bool{}, tp.parserHints)
+					templateExpressionParse(bare, line, plain, map[string]bool{}, tp.parserHints)
+					for _, name := range append([]string{errorLabel}, g.Labels...) {
+						f, fok := flagged[name]
+						b, bok := plain[name]
+						if f != b || fok != bok {
+							return false
+						}
+					}
+					return true
+				}}, func() {}
+			}
+		}
+	}
+	return flagScreen{candidates: lower.LogfmtFlagCandidates(stage.KeepEmpty), alike: func(entry map[string]interface{}) bool {
+		line, _ := entry["_msg"].(string)
+		return logfmtLineNeutral(line, stage)
+	}}, func() {}
+}
+
+// flagCandidates is what the screen found in a window: clean when no row is read otherwise by the flags, else
+// failAt, the first row (Unix ns) --strict rejects.
 type flagCandidates struct {
 	clean  bool
 	failAt int64
 }
 
-// logfmtFlagCandidates screens the window [from, to] of selector for stage's flags, counting the distinct candidate
-// lines no further than budget and listing them when there are any. ok is false when a read failed, the candidates
-// are more than budget, or a candidate is read otherwise in a way the screen does not answer (a key --keep-empty
-// writes, a rejected line under both flags).
-func (p *Proxy) logfmtFlagCandidates(ctx context.Context, selector logsql.FilterExpr, from, to time.Time, stage *logqlpkg.ParserStage, budget int) (flagCandidates, bool) {
-	filter := logsql.AllOf{selector, lower.LogfmtFlagCandidates(stage.KeepEmpty)}
+// logfmtFlagCandidates screens the window [from, to] of selector for stage's flags: the distinct candidate groups
+// counted no further than budget and listed with their first rows, or past budget under --strict alone the first
+// budget candidate rows. rejects reads a row (its line read's fields) as the query's reader does: true when --strict
+// rejects it. ok is false when a read failed, a candidate is read otherwise in a way the screen does not answer (a key
+// --keep-empty writes, a rejected line under both flags), or the page holds no rejected row.
+func (p *Proxy) logfmtFlagCandidates(ctx context.Context, selector logsql.FilterExpr, from, to time.Time, screen flagScreen, budget int) (flagCandidates, bool) {
+	filter := logsql.AllOf{selector, screen.candidates}
+	strictOnly := screen.rejects != nil
 	row, ok := p.rateCounterStatsRow(ctx, logfmtIdentityLineText(filter, lower.LogfmtFlagCandidateBound(budget)...), from, to)
 	if !ok {
 		return flagCandidates{}, false
 	}
-	switch n, err := strconv.ParseInt(row[lower.LogfmtFlagCandidateAlias], 10, 64); {
-	case err != nil || n > int64(budget):
+	n, err := strconv.ParseInt(row[lower.LogfmtFlagCandidateAlias], 10, 64)
+	switch {
+	case err != nil || n > int64(budget) && !strictOnly:
 		return flagCandidates{}, false
 	case n == 0:
 		return flagCandidates{clean: true}, true
 	}
-	resp, err := p.rateCounterQuery(ctx, logfmtIdentityLineText(filter, lower.LogfmtFlagCandidateLines()...), from, to)
+	paged := n > int64(budget)
+	pipes, timeField := lower.LogfmtFlagCandidateLines(), lower.LogfmtFlagCandidateAlias
+	if paged {
+		pipes, timeField = lower.LogfmtFlagCandidateRows(budget), "_time"
+	}
+	resp, err := p.rateCounterQuery(ctx, logfmtIdentityLineText(filter, pipes...), from, to)
 	if err != nil {
 		return flagCandidates{}, false
 	}
@@ -74,19 +133,31 @@ func (p *Proxy) logfmtFlagCandidates(ctx context.Context, selector logsql.Filter
 		if err != nil {
 			return flagCandidates{}, false
 		}
-		if logfmtLineNeutral(string(v.GetStringBytes("_msg")), stage) {
-			continue
+		entry := map[string]interface{}{}
+		for _, f := range lower.LogfmtIdentityLineFields {
+			entry[f] = string(v.GetStringBytes(f))
 		}
-		if !stage.Strict || stage.KeepEmpty {
+		if !strictOnly {
+			if screen.alike(entry) {
+				continue
+			}
 			return flagCandidates{}, false
 		}
-		first, err := time.Parse(time.RFC3339Nano, string(v.GetStringBytes(lower.LogfmtFlagCandidateAlias)))
+		if !screen.rejects(entry) {
+			continue
+		}
+		first, err := time.Parse(time.RFC3339Nano, string(v.GetStringBytes(timeField)))
 		if err != nil {
 			return flagCandidates{}, false
 		}
 		if found.clean || first.UnixNano() < found.failAt {
 			found = flagCandidates{failAt: first.UnixNano()}
 		}
+	}
+	if paged && found.clean {
+		// A page of candidates none of which is rejected, and more after it (more groups than the page holds rows):
+		// the window is not screened.
+		return flagCandidates{}, false
 	}
 	return found, true
 }
@@ -101,8 +172,19 @@ func (p *Proxy) serveFlagsByCandidates(r *http.Request, expr logqlpkg.Expr, tp *
 		return nil
 	}
 	started := time.Now()
+	if tp.parserHints == nil || len(tp.aggs) != 1 {
+		// Only a sum by labels directly over the range function is the unflagged query's answer through the handlers:
+		// Loki's parser hints ask both readers for its labels alone, so its series are theirs. Under any other
+		// aggregation Loki's operand series are the whole parsed label sets, which the handlers do not keep past the
+		// series limit (an avg by over a key per line: Loki 1, the handlers the window's line count). An aggregation
+		// over the sum is left too: the handlers write a topk's or a sort_desc's series in another order than Loki's.
+		p.recordLogfmtIdentityLine("wrapped_candidates_refused", started)
+		return nil
+	}
 	from := start.Add(-rng)
-	found, ok := p.logfmtFlagCandidates(ctx, selector, from, end, stage, limit)
+	screen, done := p.flagScreenOf(ctx, expr, tp, stage)
+	defer done()
+	found, ok := p.logfmtFlagCandidates(ctx, selector, from, end, screen, limit)
 	if !ok {
 		p.recordLogfmtIdentityLine("wrapped_candidates_refused", started)
 		return nil
@@ -131,10 +213,10 @@ func (p *Proxy) serveFlagsByCandidates(r *http.Request, expr logqlpkg.Expr, tp *
 	if found.clean {
 		return clean()
 	}
-	// A line --strict rejects: the first step whose window reads it. The screen reads the window from its first
-	// row on, and a step reads (s-rng, s]: a grid with gaps between the windows, or a line no window reads, is left
-	// to the flagged routes, as is a stage under Loki's parser hints (the hinted reader stops before a later error).
-	if instant || tp.parserHints != nil || step <= 0 || step > rng || found.failAt <= from.UnixNano() {
+	// A row --strict rejects: the first step whose window reads it. The screen reads the window from its first
+	// row on, and a step reads (s-rng, s]: a grid with gaps between the windows, or a row no window reads, is left
+	// to the flagged routes.
+	if instant || step <= 0 || step > rng || found.failAt <= from.UnixNano() {
 		p.recordLogfmtIdentityLine("wrapped_candidates_refused", started)
 		return nil
 	}
@@ -190,4 +272,12 @@ func (p *Proxy) askUnflagged(r *http.Request, text string, instant bool, endNs i
 func seriesLimitFailure(failure error) bool {
 	typed, ok := lokierr.As(failure)
 	return ok && typed.Msg() == lokierr.MsgSeriesLimit
+}
+
+// wrappedLeafLogQuery is the log query of the range function under expr's vector aggregations, "" when it has none.
+func wrappedLeafLogQuery(expr logqlpkg.Expr) string {
+	if ra, ok := wrappedLeaf(expr).(*logqlpkg.RangeAggregation); ok && ra.Inner != nil {
+		return ra.Inner.String()
+	}
+	return ""
 }

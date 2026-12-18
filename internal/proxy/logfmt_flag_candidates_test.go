@@ -43,10 +43,48 @@ func TestLogfmtFlagCandidatesHoldEveryLine(t *testing.T) {
 	}
 	alphabet := []string{"a", "b", "k", "Z", "0", "=", "=", "=", `"`, `"`, `"`, `\`, `\`, " ", " ", "\t", "\x01", "\x7f",
 		"é", "�", "\xff", "K", ".", ":", "/", "-", "{", "'", "n", "u"}
+	// --keep-empty under a sum by a label (lower.LogfmtKeepEmptyGroupCandidates): a line the group filter leaves out
+	// has the label, and the error label, the bare reader gives it, with Loki's parser hints and without them.
+	keepEmpty, bare := &logqlpkg.ParserStage{Type: logqlpkg.ParserLogfmt, KeepEmpty: true}, &logqlpkg.ParserStage{Type: logqlpkg.ParserLogfmt}
+	type groupScreen struct {
+		group string
+		re    *regexp.Regexp
+	}
+	var groups []groupScreen
+	for _, g := range []string{"a", "level", "k", "Z"} {
+		f, ok := lower.LogfmtKeepEmptyGroupCandidates([]string{g})
+		any, isAny := f.(logsql.AnyOf)
+		if !ok || !isAny || len(any) != 1 {
+			t.Fatalf("group %s: screen %v", g, f)
+		}
+		groups = append(groups, groupScreen{g, regexp.MustCompile(any[0].(logsql.FieldFilter).Value)})
+	}
+	for _, g := range []string{"", "x_y", "_a", "0a", "a.b"} {
+		if _, ok := lower.LogfmtKeepEmptyGroupCandidates([]string{g}); ok {
+			t.Errorf("group %q screened: another key may be written as it", g)
+		}
+	}
 	check := func(line string) {
 		for _, s := range stages {
 			if s.re.MatchString(line) && !logfmtLineNeutral(line, s.stage) {
 				t.Fatalf("%q: left out by the screen (strict %v, keep-empty %v), read otherwise by the flags", line, s.stage.Strict, s.stage.KeepEmpty)
+			}
+		}
+		for _, g := range groups {
+			if g.re.MatchString(line) {
+				continue
+			}
+			for _, hints := range [][]string{nil, {g.group}} {
+				flagged, plain := map[string]string{}, map[string]string{}
+				templateExpressionParse(keepEmpty, line, flagged, map[string]bool{}, hints)
+				templateExpressionParse(bare, line, plain, map[string]bool{}, hints)
+				for _, name := range []string{g.group, errorLabel} {
+					f, fok := flagged[name]
+					b, bok := plain[name]
+					if f != b || fok != bok {
+						t.Fatalf("%q: left out by the %s group screen (hints %v), %s %q/%v with --keep-empty, %q/%v without", line, g.group, hints, name, f, fok, b, bok)
+					}
+				}
 			}
 		}
 	}
@@ -67,7 +105,7 @@ func TestLogfmtFlagCandidatesHoldEveryLine(t *testing.T) {
 			if k > 0 {
 				p.WriteString(strings.Repeat(" ", 1+r.Intn(2)))
 			}
-			p.WriteString([]string{"a", "level", "k_1", "x.y"}[r.Intn(4)])
+			p.WriteString([]string{"a", "level", "k_1", "x.y", "ab", "Z", "k"}[r.Intn(7)])
 			switch r.Intn(6) {
 			case 0:
 			case 1:
@@ -116,19 +154,35 @@ func TestLogfmtFlagScreenPastTheLimit(t *testing.T) {
 	first := start.Add(-time.Minute)
 	plain := regexp.MustCompile(lower.LogfmtFlagCandidates(false).(logsql.FieldFilter).Value)
 	for _, c := range []struct {
-		q   string
-		bad bool
+		q                   string
+		bad, paged, refused bool
+		badLine             string
 	}{
-		{`avg by (method) (bytes_rate({app="a"} | logfmt --strict [1m]))`, false},
-		{`sort_desc(max by (method) (count_over_time({app="a"} | logfmt --strict [1m])))`, false},
-		{`avg by (method) (count_over_time({app="a"} | logfmt --strict [1m]))`, true},
+		{q: `sum by (method) (bytes_rate({app="a"} | logfmt --strict [1m]))`},
+		{q: `sort_desc(sum by (method) (count_over_time({app="a"} | logfmt --strict [1m])))`, refused: true},
+		{q: `topk(1, sum by (method) (count_over_time({app="a"} | logfmt --strict [1m])))`, refused: true},
+		// Under --keep-empty alone, a sum by a label no line writes without a value.
+		{q: `sum by (method) (count_over_time({app="a"} | logfmt --keep-empty [1m]))`},
+		{q: `sum by (method) (count_over_time({app="a"} | logfmt --strict [1m]))`, bad: true},
+		// Under Loki's parser hints (a sum by the grouping) the reader stops at its hinted key: a line broken after
+		// it is not rejected.
+		{q: `sum by (method) (count_over_time({app="a"} | logfmt --strict [1m]))`, badLine: `method=GET k="unterminated`},
+		// More candidate groups than the limit (escaped quotes, read alike), all after the rejected row: the page of
+		// the first candidate rows finds it.
+		{q: `sum by (method) (count_over_time({app="a"} | logfmt --strict [1m]))`, bad: true, paged: true},
+		// An aggregation whose operand series are the whole parsed label sets: not screened.
+		{q: `avg by (method) (count_over_time({app="a"} | logfmt --strict [1m]))`, refused: true},
 	} {
 		t.Run(c.q, func(t *testing.T) {
 			failing := start.Add(20 * time.Minute)
 			line := func(at time.Time) string {
 				switch {
+				case at.Equal(failing) && c.badLine != "":
+					return c.badLine
 				case c.bad && at.Equal(failing):
-					return `method=GET k="unterminated`
+					return `k="unterminated method=GET`
+				case c.paged && at.After(failing) && at.UnixMilli()%9 == 0:
+					return fmt.Sprintf(`method=GET k%d="a \"b\""`, at.UnixMilli()) // a candidate --strict reads
 				case at.UnixMilli()%7 == 0:
 					return fmt.Sprintf(`method=GET k%d="a b"`, at.UnixMilli()) // a quoted value: plain
 				}
@@ -192,18 +246,30 @@ func TestLogfmtFlagScreenPastTheLimit(t *testing.T) {
 					_, _ = w.Write([]byte(`{"status":"success","data":{"resultType":"matrix","result":[{"metric":{},"values":[` + strings.Join(values, ",") + `]}]}}`))
 				case "/select/logsql/query":
 					switch {
-					case strings.Contains(query, "NOT _msg:~") && strings.Contains(query, "count_uniq(_msg)"):
+					case strings.Contains(query, `_msg:~"method`) && strings.Contains(query, "count_uniq("):
+						calls["candidates"]++ // --keep-empty under a sum by method: no line writes method without a value
+						_, _ = w.Write([]byte(`{"n":"0"}` + "\n"))
+					case strings.Contains(query, "NOT _msg:~") && strings.Contains(query, "count_uniq("):
 						calls["candidates"]++
-						n := len(candidates())
 						if !screen {
-							n = 1000000
+							http.Error(w, "screen off", http.StatusServiceUnavailable)
+							return
 						}
-						fmt.Fprintf(w, `{"n":"%d"}`+"\n", n)
+						fmt.Fprintf(w, `{"n":"%d"}`+"\n", len(candidates()))
 					case strings.Contains(query, "NOT _msg:~") && strings.Contains(query, "min(_time)"):
 						calls["list"]++
 						for l, at := range candidates() {
-							fmt.Fprintf(w, `{"_msg":%q,"n":%q}`+"\n", l, at.UTC().Format(time.RFC3339Nano))
+							fmt.Fprintf(w, `{"_stream":"{app=\"a\"}","level":"","detected_level":"","_msg":%q,"n":%q}`+"\n", l, at.UTC().Format(time.RFC3339Nano))
 						}
+					case strings.Contains(query, "NOT _msg:~") && strings.Contains(query, "| sort by (_time) limit "):
+						calls["page"]++
+						n, _ := strconv.Atoi(query[strings.LastIndex(query, " limit ")+7 : strings.Index(query[strings.LastIndex(query, " limit "):], " |")+strings.LastIndex(query, " limit ")])
+						lines(func(at time.Time) {
+							if l := line(at); !plain.MatchString(l) && n > 0 {
+								n--
+								fmt.Fprintf(w, `{"_time":%q,"_stream":"{app=\"a\"}","level":"","detected_level":"","_msg":%q}`+"\n", at.UTC().Format(time.RFC3339Nano), l)
+							}
+						})
 					case strings.Contains(query, "count_uniq("):
 						calls["bound"]++
 						_, _ = w.Write([]byte(`{"n":"1000000"}` + "\n"))
@@ -243,12 +309,18 @@ func TestLogfmtFlagScreenPastTheLimit(t *testing.T) {
 			for _, n := range reads {
 				total += n
 			}
+			if c.refused {
+				if reads["candidates"] != 0 {
+					t.Fatalf("reads %v: want no screen", reads)
+				}
+				return
+			}
 			if reads["candidates"] != 1 || total > 12 {
 				t.Fatalf("reads %v: want the screen once and a bounded answer", reads)
 			}
 			if !c.bad {
 				want, _, _ := ask(logqlpkg.StripParserFlags(c.q), true)
-				if got.Code != want.Code || got.Body.String() != want.Body.String() || reads["list"] != 0 {
+				if got.Code != want.Code || got.Body.String() != want.Body.String() || reads["list"] != 0 && c.badLine == "" {
 					t.Fatalf("screened %d %.300s (reads %v)\nunflagged %d %.300s", got.Code, got.Body.String(), reads, want.Code, want.Body.String())
 				}
 				return
@@ -257,7 +329,9 @@ func TestLogfmtFlagScreenPastTheLimit(t *testing.T) {
 			if got.Code != http.StatusBadRequest || got.Code != whole.Code || got.Body.String() != whole.Body.String() || !strings.Contains(got.Body.String(), "LogfmtParserErr") {
 				t.Fatalf("screened %d %.300s (reads %v)\nwhole %d %.300s (reads %v)", got.Code, got.Body.String(), reads, whole.Code, whole.Body.String(), wholeReads)
 			}
-			if reads["list"] != 1 || reads["rows"] != 1 || wide > 2*time.Minute {
+			// The failing step's window, and under the parser hints the first step's, read beside the screen
+			// (screenFlagsOrFirstStep).
+			if reads["list"]+reads["page"] != 1 || c.paged != (reads["page"] == 1) || reads["rows"] < 1 || reads["rows"] > 2 || wide > 2*time.Minute {
 				t.Fatalf("reads %v, widest entry read %v: want the failing step's window alone", reads, wide)
 			}
 		})

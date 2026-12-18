@@ -102,19 +102,59 @@ func LogfmtFlagCandidates(keepEmpty bool) logsql.FilterExpr {
 	return logsql.FieldFilter{Field: "_msg", Op: logsql.FieldOpRegexp, Value: plain, Negate: true}
 }
 
-// LogfmtFlagCandidateBound counts the distinct candidate lines of a window no further than budget+1.
+// LogfmtKeepEmptyGroupCandidates is the filter of the lines on which `| logfmt --keep-empty` may give a grouping
+// label of groups another value than the bare reader does: a line holding one of the names followed by `=` and a
+// quote, a space or the end, or by a space or the end alone (a key written without a value, which --keep-empty writes
+// as an empty label and the bare reader skips). A sum by groups reads no other label, so a window without such a line
+// is the sum without the flag. ok is false when a name is not one only its own key is written as (letters and digits,
+// a letter first).
+func LogfmtKeepEmptyGroupCandidates(groups []string) (logsql.FilterExpr, bool) {
+	if len(groups) == 0 {
+		return nil, false
+	}
+	any := make(logsql.AnyOf, 0, len(groups))
+	for _, g := range groups {
+		if g == "" {
+			return nil, false
+		}
+		for i := 0; i < len(g); i++ {
+			c := g[i]
+			if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || i > 0 && c >= '0' && c <= '9') {
+				return nil, false
+			}
+		}
+		any = append(any, logsql.FieldFilter{Field: "_msg", Op: logsql.FieldOpRegexp, Value: g + `(?:=(?:"|[\x00- ]|$)|[\x00- ]|$)`})
+	}
+	return any, true
+}
+
+// LogfmtFlagCandidateBound counts the distinct candidate groups of a window (the line read's fields,
+// LogfmtIdentityLineFields: a row's labels are a function of them) no further than budget+1.
 func LogfmtFlagCandidateBound(budget int) []logsql.Pipe {
 	return []logsql.Pipe{logsql.PipeStats{Funcs: []logsql.StatsFuncAlias{{
-		Func:  logsql.CountUniq{Field: "_msg", Limit: budget + 1},
+		Func:  logsql.CountUniq{Field: strings.Join(LogfmtIdentityLineFields, ", "), Limit: budget + 1},
 		Alias: LogfmtFlagCandidateAlias,
 	}}}}
 }
 
-// LogfmtFlagCandidateLines lists the distinct candidate lines of a window with the time of each one's first row.
+// LogfmtFlagCandidateLines lists the distinct candidate groups of a window with the time of each one's first row.
 func LogfmtFlagCandidateLines() []logsql.Pipe {
-	return []logsql.Pipe{logsql.PipeStats{By: []logsql.GroupKey{{Field: "_msg"}}, Funcs: []logsql.StatsFuncAlias{{
+	by := make([]logsql.GroupKey, len(LogfmtIdentityLineFields))
+	for i, f := range LogfmtIdentityLineFields {
+		by[i] = logsql.GroupKey{Field: f}
+	}
+	return []logsql.Pipe{logsql.PipeStats{By: by, Funcs: []logsql.StatsFuncAlias{{
 		Func: logsql.Min{Field: "_time"}, Alias: LogfmtFlagCandidateAlias,
 	}}}}
+}
+
+// LogfmtFlagCandidateRows are a window's first n candidate rows in time order, with the fields a row's labels are
+// read from: the earliest rows a window of more candidate groups than the bound is screened with.
+func LogfmtFlagCandidateRows(n int) []logsql.Pipe {
+	return []logsql.Pipe{
+		logsql.PipeSort{By: []logsql.SortField{{Field: "_time"}}, Limit: n},
+		logsql.PipeFields{Labels: append([]string{"_time"}, LogfmtIdentityLineFields...)},
+	}
 }
 
 // LogfmtIdentityLineCount counts the lines of each bucket of a stats_query_range read: an upper bound of the series a

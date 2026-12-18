@@ -78,11 +78,17 @@ func (n *rootNamer) logfmtIdentityRowLabels(entry map[string]interface{}, rowLev
 // logfmtIdentityRowLabelsWith is logfmtIdentityRowLabels with the query's logfmt stage, its flags read as Loki reads
 // them (templateExpressionParse).
 func (n *rootNamer) logfmtIdentityRowLabelsWith(stage *logqlpkg.ParserStage, entry map[string]interface{}, rowLevels *logRowLevels) map[string]string {
+	return n.logfmtIdentityRowLabelsHinted(stage, nil, entry, rowLevels)
+}
+
+// logfmtIdentityRowLabelsHinted is logfmtIdentityRowLabelsWith under Loki's parser hints (nil for none): the labels
+// the evaluator reads the row with (templateExpressionParse).
+func (n *rootNamer) logfmtIdentityRowLabelsHinted(stage *logqlpkg.ParserStage, hints []string, entry map[string]interface{}, rowLevels *logRowLevels) map[string]string {
 	msg, _ := entry["_msg"].(string)
 	desc := n.p.logQueryStreamDescriptor(n.lt, asString(entry["_stream"]), asString(entry["level"]), n.streamLabelCache, n.streamDescriptorCache)
 	labels := cloneStringMap(desc.translatedLabels)
 	setBareParserMetricDetectedLevel(labels, entry, desc, rowLevels)
-	templateExpressionParse(stage, msg, labels, map[string]bool{}, nil)
+	templateExpressionParse(stage, msg, labels, map[string]bool{}, hints)
 	return labels
 }
 

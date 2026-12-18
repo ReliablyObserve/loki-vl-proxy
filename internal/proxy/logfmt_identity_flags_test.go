@@ -268,7 +268,7 @@ func logfmtIdentityRepeatBackend(t *testing.T, distinct int64, bucket time.Durat
 				}
 				return
 			}
-			if strings.Contains(query, "NOT _msg:~") && strings.Contains(query, "| stats count_uniq(_msg) limit ") {
+			if strings.Contains(query, "NOT _msg:~") && strings.Contains(query, "| stats count_uniq(") {
 				// the flag screen's candidates: every line is plain (`b= n=<k>`)
 				note("candidates")
 				_, _ = w.Write([]byte(`{"n":"0"}` + "\n"))

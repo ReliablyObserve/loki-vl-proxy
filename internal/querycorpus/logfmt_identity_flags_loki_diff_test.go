@@ -26,7 +26,8 @@ import (
 //     distinct lines than the series limit: a key of its own on every line (lfk); the same with one line --strict
 //     rejects in the step at which a 60 s grid's series pass the limit (lfs8: Loki fails with the pipeline error
 //     there, a 12 s grid passes the limit first, a 180 s grid never reads the line); the same with two rejected lines
-//     in two steps (lfs2: Loki names the earlier step's); text without pairs, a distinct line each (lfp: one series
+//     in two steps (lfs2: Loki names the earlier step's); the same with x written without a value on every fifth
+//     line (lfke); text without pairs, a distinct line each (lfp: one series
 //     bare or --strict, a series per line with --keep-empty).
 //     A stream of fewer distinct lines than the limit (lfm: twelve lines in turn, `e=` without a value, and one line
 //     --strict rejects) is answered by the line read, whose buckets a moved window reads again from the caches; one
@@ -88,6 +89,19 @@ var logfmtFlagsQueries = []string{
 	// An aggregation answering fewer series than its operand: Loki counts the query's series against the limit, not
 	// the operand's (a key per line, past the limit), and fails at the step of a rejected line (lfs8).
 	`avg by (app) (count_over_time({app="lfk"} | logfmt --strict [1m]))`,
+	// Past the limit under a sum by labels (Loki's parser hints): the flag screen's windows. A window whose lines
+	// the flags read alike is the query without them (its twin beside it); under --strict a rejected line is read up
+	// to the hinted key (lfs8's lines break after x, so a sum by x fails); under --keep-empty a line may leave the
+	// grouping label empty (lfke): the span read. An aggregation over the sum is the span read too (the screen leaves it).
+	`sum by (x) (count_over_time({app="lfk"} | logfmt --strict [1m]))`,
+	`sum by (x) (count_over_time({app="lfk"} | logfmt --keep-empty [1m]))`,
+	`sum by (x) (count_over_time({app="lfk"} | logfmt [1m]))`,
+	`sort_desc(sum by (x) (count_over_time({app="lfke"} | logfmt --strict [1m])))`,
+	`topk(2, sum by (x) (rate({app="lfke"} | logfmt --strict [1m])))`,
+	`sum by (x) (count_over_time({app="lfs8"} | logfmt --strict [1m]))`,
+	`sum by (app) (count_over_time({app="lfs8"} | logfmt [1m]))`,
+	`topk(2, sum by (x) (rate({app="lfke"} | logfmt --keep-empty [1m])))`,
+	`sum by (x) (rate({app="lfke"} | logfmt --keep-empty [1m]))`,
 	`avg by (app) (count_over_time({app="lfs8"} | logfmt --strict [1m]))`,
 }
 
@@ -120,6 +134,12 @@ func logfmtFlagsFixture() metricFixture {
 		}
 	}
 	add("lfk", key)
+	add("lfke", func(i int, _ time.Time) string {
+		if i%5 == 0 {
+			return "id=" + strconv.Itoa(i) + " x="
+		}
+		return key(i, time.Time{})
+	})
 	// The 60 s grid's union of 20 series a step passes 500 at its 26th step, (start+24m, start+25m].
 	add("lfs8", rejectAt(24*time.Minute+30*time.Second))
 	add("lfs2", rejectAt(17*time.Minute+10*time.Second, 6*time.Minute+40*time.Second))
