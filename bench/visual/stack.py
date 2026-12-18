@@ -271,7 +271,7 @@ def seed_logfmt_level_shadow_fixture(st, end):
 
 
 def seed_stored_json_gap(st, end):
-    """The malformed line is between one-second windows on Explore's wider grid."""
+    """The malformed line falls outside the 1s control but inside the 1750ms error window."""
     anchor = (end - 1200) * 1_000_000_000
     push_plain_fixture(st, {"service_name": "stored-json", "pipeline": "logs/loki"}, [
         [str(anchor - 1_500_000_000), "level=info msg=plain"],

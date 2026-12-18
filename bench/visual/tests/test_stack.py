@@ -4,6 +4,7 @@ import os
 import sys
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
@@ -28,7 +29,7 @@ class StackFixtureTest(unittest.TestCase):
             self.assertEqual(line, "level=info msg=miss")
             self.assertEqual(metadata, {"level": "warn"})
 
-    def test_stored_json_gap_preserves_the_stream_label_and_excludes_the_plain_line(self):
+    def test_stored_json_windows_keep_a_success_control_and_reproduce_the_error(self):
         backend = type("Backend", (), {"loki": "http://loki", "vl": "http://vl"})()
         end = 7200
         with patch.object(stack.urllib.request, "urlopen") as send:
@@ -43,9 +44,18 @@ class StackFixtureTest(unittest.TestCase):
         plain, parsed = stream["values"]
         self.assertEqual(json.loads(parsed[1])["pipeline"], "other")
         self.assertRaises(ValueError, json.loads, plain[1])
+        spec = json.loads((Path(stack.__file__).parent / "spec.json").read_text())
+        pages = {page["id"]: page for page in spec["pages"]}
+        gap = pages["explore-json-stored-label-gap"]
+        error = pages["explore-json-stored-label-error"]
+        self.assertIn("[1s]", gap["query"])
+        self.assertEqual(error["query"], gap["query"].replace("[1s]", "[1750ms]"))
+        self.assertEqual(error["ranges"], ["1h"])
+        self.assertIn("semantics/json-parser-error-conditional-unpack", error["fixes"])
         for step in (2, 5, 10, 15, 30, 60):
-            hits = [line for ts, line in stream["values"] if (-int(ts)) % (step * 10**9) < 10**9]
-            self.assertEqual(hits, [parsed[1]])
+            for window_ms, expected in ((1000, [parsed[1]]), (1750, [plain[1], parsed[1]])):
+                hits = [line for ts, line in stream["values"] if (-int(ts)) % (step * 10**9) < window_ms * 10**6]
+                self.assertEqual(hits, expected)
 
     def test_precision_fixture_preserves_explore_windows_outside_landing(self):
         backend = type("Backend", (), {"loki": "http://loki", "vl": "http://vl"})()

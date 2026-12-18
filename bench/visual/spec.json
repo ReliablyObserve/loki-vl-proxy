@@ -1214,6 +1214,14 @@
    "fixes": ["semantics/json-parser-error-conditional-unpack"]
   },
   {
+   "id": "explore-json-stored-label-error",
+   "kind": "explore",
+   "query": "sum by (pipeline) (count_over_time({service_name=\"stored-json\"} | json | pipeline=`logs/loki` [1750ms]))",
+   "ranges": ["1h"],
+   "covers": ["semantics/json-parser-error-conditional-unpack", "parser-error-and-label-collision", "loki_api_v1_query_range"],
+   "fixes": ["semantics/json-parser-error-conditional-unpack"]
+  },
+  {
    "id": "explore-B",
    "kind": "explore",
    "query": "sum by (level) (count_over_time({env=\"production\"} | json | pipeline=`logs/loki` [$__auto]))",
