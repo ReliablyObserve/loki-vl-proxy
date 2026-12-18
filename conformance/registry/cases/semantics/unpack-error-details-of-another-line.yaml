@@ -34,6 +34,7 @@ compare:
     The 400 body equals one Loki writes at its first failing step, byte for byte.
 gap:
   status: fixed
+  fixed_by: "1018bc800"
   visual: none
   visual_reason: 'an error text of a query that fails; Grafana shows the text as written'
   impact: api-only
