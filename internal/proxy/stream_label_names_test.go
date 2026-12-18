@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -29,41 +30,51 @@ func streamNamesBackend(t *testing.T) *httptest.Server { return streamNamesBacke
 // name of them shares a Loki name with the stream fields.
 func streamNamesBackendWith(t *testing.T, dotted bool) *httptest.Server {
 	t.Helper()
+	names := `{"values":[{"value":"a__b","hits":3},{"value":"a_","hits":3},{"value":"__x","hits":3},{"value":"_x","hits":3},{"value":"Ab__C","hits":3},{"value":"a.b","hits":3},{"value":"a-b","hits":3},{"value":"app","hits":3}]}`
+	if !dotted {
+		names = `{"values":[{"value":"a__b","hits":3},{"value":"a_","hits":3},{"value":"__x","hits":3},{"value":"_x","hits":3},{"value":"Ab__C","hits":3},{"value":"app","hits":3}]}`
+	}
+	return streamNamesBackendFor(t, streamNamesStream, names, nil)
+}
+
+// streamNamesBackendFor answers the calls with one stream (its _stream text) and the field names listing `names`; every
+// call counts into calls when it is not nil.
+func streamNamesBackendFor(t *testing.T, stream, names string, calls *atomic.Int64) *httptest.Server {
+	t.Helper()
 	rows := func(n int) string {
 		var b strings.Builder
 		for i := 0; i < n; i++ {
 			row, _ := json.Marshal(map[string]string{
 				"_time": fmt.Sprintf("2026-12-17T10:00:0%d.000000000Z", i), "_msg": fmt.Sprintf("line %d", i),
-				"_stream": streamNamesStream, "_stream_id": "0000000000000000aaaaaaaaaaaaaaaa",
+				"_stream": stream, "_stream_id": "0000000000000000aaaaaaaaaaaaaaaa",
 			})
 			b.Write(row)
 			b.WriteByte('\n')
 		}
 		return b.String()
 	}
-	names := `{"values":[{"value":"a__b","hits":3},{"value":"a_","hits":3},{"value":"__x","hits":3},{"value":"_x","hits":3},{"value":"Ab__C","hits":3},{"value":"a.b","hits":3},{"value":"a-b","hits":3},{"value":"app","hits":3}]}`
-	if !dotted {
-		names = `{"values":[{"value":"a__b","hits":3},{"value":"a_","hits":3},{"value":"__x","hits":3},{"value":"_x","hits":3},{"value":"Ab__C","hits":3},{"value":"app","hits":3}]}`
-	}
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_ = r.ParseForm()
+		if calls != nil {
+			calls.Add(1)
+		}
 		switch r.URL.Path {
 		case "/select/logsql/stream_field_names", "/select/logsql/field_names":
 			_, _ = w.Write([]byte(names))
 		case "/select/logsql/stream_field_values", "/select/logsql/field_values":
 			_, _ = w.Write([]byte(`{"values":[{"value":"v1","hits":3}]}`))
 		case "/select/logsql/streams":
-			v, _ := json.Marshal(streamNamesStream)
+			v, _ := json.Marshal(stream)
 			_, _ = fmt.Fprintf(w, `{"values":[{"value":%s,"hits":3}]}`, v)
 		case "/select/logsql/query":
 			if strings.Contains(r.Form.Get("query"), "uniq by (_stream)") {
-				v, _ := json.Marshal(streamNamesStream)
+				v, _ := json.Marshal(stream)
 				_, _ = fmt.Fprintf(w, "{\"_stream\":%s}\n", v)
 				return
 			}
 			_, _ = w.Write([]byte(rows(2)))
 		case "/select/logsql/stats_query_range", "/select/logsql/stats_query":
-			metric := map[string]string{"_stream": streamNamesStream}
+			metric := map[string]string{"_stream": stream}
 			if q := r.Form.Get("query"); strings.Contains(q, "| stats by (") {
 				// A grouping by named fields: the stats answer names each field as the query does.
 				list := q[strings.LastIndex(q, "| stats by (")+len("| stats by ("):]
@@ -80,7 +91,7 @@ func streamNamesBackendWith(t *testing.T, dotted bool) *httptest.Server {
 			m, _ := json.Marshal(metric)
 			_, _ = fmt.Fprintf(w, `{"status":"success","data":{"resultType":"matrix","result":[{"metric":%s,"values":[[1790935200,"3"],[1790935260,"2"]]}]}}`, m)
 		case "/select/logsql/hits":
-			v, _ := json.Marshal(streamNamesStream)
+			v, _ := json.Marshal(stream)
 			_, _ = fmt.Fprintf(w, `{"hits":[{"fields":{"_stream":%s},"timestamps":["2026-12-17T10:00:00Z"],"values":[3],"total":3}]}`, v)
 		default:
 			http.NotFound(w, r)
