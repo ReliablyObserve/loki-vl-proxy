@@ -30,8 +30,13 @@ why: |
   internal/querycorpus, VictoriaLogs v1.49.0 and v1.56.0): the 40 queries of
   extractionListSeriesIdentityQueries (count, max, avg, stddev and topk over
   sum_over_time, rate, max_over_time and quantile_over_time, with a list and
-  with the bare parser) and the nested sums, every run listed in
-  extractionListParentHintsKnown.
+  with the bare parser) and the nested sums, recorded in
+  testdata/extraction-list-parent-hints-loki-diff.jsonl.gz: 42 queries differ
+  from Loki in 624 runs, each listed under this case in
+  extractionListParentHintsKnown, and the test fails the day one matches. The
+  request below is a probe that equals Loki on the payment fixture
+  (TestPlanMatchesLokiOnMetricQueries), so the plan corpus holds no differing
+  row of this case.
 request:
   method: GET
   path: /loki/api/v1/query
