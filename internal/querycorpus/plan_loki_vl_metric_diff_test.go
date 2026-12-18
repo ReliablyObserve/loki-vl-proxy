@@ -762,6 +762,13 @@ func recordMetricAnswers(t *testing.T, path string, queries []metricQuery) {
 					}
 					if settle {
 						settleMetricRuns(t, prof, r, front)
+						// The caller guard can win every ordinary settle run. Record the
+						// delayed order too, including the row reads following stats (#2163).
+						if mq.q == slowProbeLogfmtQuery {
+							front.beforeReply = delayLogfmtProbe
+							settleMetricRuns(t, prof, r, front)
+							front.beforeReply = nil
+						}
 					}
 					if len(mq.streamNames) > 0 {
 						front.streamNames = mq.streamNames
