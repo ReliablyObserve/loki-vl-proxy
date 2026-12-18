@@ -11,6 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - A count grouped by `level` after a bare `logfmt` stage now preserves the stream
   label on the first request, including when metadata has another level (#2206).
+- Concurrent identical form POST queries reuse a held backend error even when
+  several requests finish while another is waiting. The proxy checks the exact
+  request before retrying so a different client profile keeps its own response.
 
 ## [2.481.2] - 2026-12-18
 
