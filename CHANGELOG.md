@@ -20,6 +20,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Label values answer `{"status":"success"}` without a `data` key when no value matches, as Loki does, with or
   without a selector.
 
+## [2.481.2] - 2026-12-18
+
+### Fixed
+
+- Instant and range metric queries now preserve large sample values when writing
+  decimal strings. For example, an unwrapped `1e19` is returned as
+  `10000000000000000000` instead of being clipped to a signed integer (#2307).
+
 ## [2.481.1] - 2026-12-17
 
 ### Fixed

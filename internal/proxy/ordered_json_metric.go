@@ -4788,20 +4788,9 @@ func orderedJSONAppendPoint(dst []byte, n int, ns int64, v float64) []byte {
 	return append(dst, '"', ']')
 }
 
-// appendMetricSampleValue appends formatMetricSampleValue(v) without its string: an integral value as an integer
-// (math.Mod(v, 1) == 0 is v == math.Trunc(v) for a finite v), any other in the shortest fixed-point form.
+// appendMetricSampleValue writes formatMetricSampleValue(v) without a temporary string.
 func appendMetricSampleValue(dst []byte, v float64) []byte {
-	switch {
-	case math.IsNaN(v):
-		return append(dst, "NaN"...)
-	case math.IsInf(v, 1):
-		return append(dst, "+Inf"...)
-	case math.IsInf(v, -1):
-		return append(dst, "-Inf"...)
-	case v == math.Trunc(v):
-		return strconv.AppendInt(dst, int64(v), 10)
-	}
-	return strconv.AppendFloat(dst, v, 'f', -1, 64)
+	return appendFixedFloat(dst, v)
 }
 
 // orderedJSONFirstEvalAtOrAfter is the first evaluation of the grid of eval and step that is not before eval and
