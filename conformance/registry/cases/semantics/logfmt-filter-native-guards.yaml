@@ -24,6 +24,11 @@ why: |
   the row evaluator at once, as before. Held to Loki 3.7.10's recorded answers
   over the forward-order table on VictoriaLogs v1.49.0 and v1.54.0
   (TestLogfmtFilterClassGuardsMatchRecordedLoki).
+
+  Issue #2163 exposed missing VictoriaLogs answers when the bounded probes
+  finished late. The metric replay also delays these probes under a virtual
+  clock and checks the caller presence filter against the recorded Loki
+  result on both VictoriaLogs v1.49.0 and v1.56.0, without retrying.
 request:
   method: GET
   path: /loki/api/v1/query_range
@@ -55,7 +60,7 @@ gap:
   area: 'internal/proxy/logfmt_filter_class.go, internal/proxy/ordered_json_metric.go orderedJSONStatsPipeline, splitStatsQuery'
   loki: 'one pass of the logfmt parser per line; the label filter reads its keys'
   proxy: 'a grammar probe over the whole window before the stats, 0.5-2.5 s cold on 6-24 h'
-  planned_test: 'TestLogfmtFilterClassGuardsMatchRecordedLoki, TestCompat_Issue1937ShapesLikeLoki'
+  planned_test: 'TestLogfmtFilterSlowProbeMatchesLoki, TestLogfmtFilterClassGuardsMatchRecordedLoki, TestCompat_Issue1937ShapesLikeLoki'
   fixed_by: "#2130"
   clusters: []
   visual: none

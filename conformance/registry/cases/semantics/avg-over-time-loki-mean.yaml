@@ -19,6 +19,10 @@ why: |
   such a request to the raw evaluator was built and measured: it answers Loki's digits, but turns chunked answers
   (read in time chunks because one read passes its bound) from 200 into the row limit's 400 and moves 37 route
   parity runs, so it waits for the owner's decision (raw evaluation in time chunks, or the difference kept).
+
+  Issue #2163 also exercises two overlapping logfmt windows. The order in which the chunks finish can change
+  which intervals the detected-level probes read. These two fixtures must replay on the first attempt and
+  preserve every recorded Loki point exactly. They do not resolve the general multi-sample bucket gap.
 request:
   method: GET
   path: /loki/api/v1/query_range
@@ -32,6 +36,11 @@ request:
   verify:
     blocked_by: fixture
     reason: "needs lines of decimal values a few seconds apart and bursts within one second; held by the engine recording"
+corpus:
+  dimensions:
+    shapes:
+      - query: 'avg_over_time({app="uw"} | logfmt | unwrap amount [30s] offset 3m)'
+      - query: 'avg_over_time({app="uw"} | logfmt | unwrap amount [45s] offset 2m)'
 compare:
   mode: observed
   fields: [status, series labels, values]
@@ -46,6 +55,6 @@ gap:
   area: 'internal/proxy/range_metric_compat.go (lokiMean, aggregateManualWindow), internal/proxy/unwrap_samples.go (mergeUnwrapBuckets, avgSeveralSamples), internal/proxy/query_translation.go (bareParserMetricWindowValue)'
   loki: 'the running mean of the window in time order'
   proxy: 'the running mean on the raw rows and on buckets of one sample; the window sum over its count where a bucket holds several samples'
-  planned_test: 'TestAvgAndQuantileMatchLokiDigits, TestLokiMean (internal/proxy)'
+  planned_test: 'TestLogfmtOffsetMeanFirstAttemptMatchesLoki (internal/querycorpus), TestAvgAndQuantileMatchLokiDigits, TestLokiMean (internal/proxy)'
   note: 'Held by TestAvgAndQuantileMatchLokiDigits (every point as text against Loki 3.7.10 engine answers in testdata/loki_engine/avg_quantile_digits.jsonl.gz: lines 7 s apart on the bucket merge, bursts of three lines in a second and instant avg held within 1e-12 on that data until the open part is decided, ungrouped and by pod, range and instant). The mean has no multiplication, so its digits are the same on every platform. Not covered: a window no longer than the step whose parser query VictoriaLogs answers natively with avg() (its sum over its count). Planner: delegated (`RangeAgg route unwrap pipeline`, counted in loki_metric_differential.excluded). The open part (the bucket merge of several samples) is the plan step that reads raw rows in time chunks; it moves into the differential when lower.RouteQuery routes a range function of an unwrapped label after a parser (lower.MetricRoute giving the bucket, sliding and keep routes their function).'
   clusters: []
