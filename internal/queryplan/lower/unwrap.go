@@ -868,7 +868,11 @@ func unwrapVectorStats(va *queryplan.VectorAgg, ra *queryplan.RangeAgg, prof Pro
 	if without {
 		out = physical.Fold{Levels: []physical.FoldLevel{{Op: string(va.Op), Labels: raw, Without: true}}, In: out}
 	}
-	return out, statsView{log: log, chain: q.chain, shape: q.shape}, nil
+	// The first stats pipe's grouping, as builtVector.view reads it.
+	shape := q.shape
+	shape.stream = slices.Contains(q.firstBy, "_stream")
+	shape.labels = len(q.firstBy) > 0 && !shape.stream
+	return out, statsView{log: log, chain: q.chain, shape: shape}, nil
 }
 
 // vectorClause reads the by or without clause of a vector aggregation: the labels as VictoriaLogs names them (for a

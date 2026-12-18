@@ -59,7 +59,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   where Loki answers `{}`. An outer `by` over a `without` now keeps only the labels the series have, as Loki does.
 - `bottomk(5, max by (env) (count_over_time({app="api"}[1h])))` on query_range ranked each stream's series, with
   its stream labels, instead of the series of `max by (env)` (one `{}` series when the lines carry no env). A
-  `topk` or `bottomk` over a `max` by labels now ranks the groups, as Loki does.
+  `topk` or `bottomk` over a `max` by labels now ranks the groups, as Loki does, with one VictoriaLogs request
+  per range read as before (the stats read without the level presence probe).
 
 ## [2.481.2] - 2026-12-18
 

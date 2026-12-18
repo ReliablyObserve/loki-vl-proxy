@@ -29,6 +29,26 @@ why: |
   row to hold a change. The row equals Loki's answer on all four
   request kinds and both VictoriaLogs versions (the range equal to the step now
   reads VictoriaLogs' own two stats pipes, recorded for the row).
+
+  That stats read is one VictoriaLogs request, as the ranked route's read
+  was: the route sends it with the full detected_level chain and without the
+  level presence probe (one `stats count() if (...)` request per range read).
+  The probe never changes an answer: it only narrows the chain to the level
+  fields and body keys the window holds, and a narrowed read whose witness
+  flags a row the narrowed chain does not read reads the full chain again
+  (pruneLevelChain, TestDetectedLevelWitnessCatchesALateLine,
+  TestDetectedLevelPresenceProbeFailureKeepsFullChain), so the full chain is
+  the answer the narrowed read gives. The plan's route says the same
+  (lower.MetricRoute LevelProbe off for a topk or bottomk over a max whose
+  stats group by the stream, TestRouteQueryOfARankingOrLabelReplace), and the
+  route parity holds the calls: the Rank class sends 562 cold calls on a
+  range equal to the step (main 574: one raw-row read per run) and 582 on
+  the other range kinds (main 596). The seven rows of that shape in the
+  recorded corpus (this one and six `topk(5, max by (pod) (<fn>_over_time(...
+  | unwrap amount [...])))` rows, whose reads lose their probe the same way)
+  had their VictoriaLogs answers recorded again without the probe requests;
+  their Loki answers are unchanged and every one equals Loki on all four
+  request kinds and both VictoriaLogs versions.
 request:
   method: GET
   path: /loki/api/v1/query_range
@@ -52,5 +72,5 @@ gap:
   area: 'internal/proxy/metric_agg.go proxyRankedTopKRange (combinesStreamSeries): the ranked range route over an operand whose first stats pipe groups by the stream'
   loki: 'the series of the aggregation under the ranking (internal/querycorpus plan-loki-vl-metric-diff.jsonl.gz, recorded Loki answers)'
   proxy: 'the stats route answers the combining level and the ranking runs on its series'
-  planned_test: 'TestPlanMatchesLokiOnMetricQueries (internal/querycorpus: the row left testdata/loki-metric-differential-known.json); TestCombinesStreamSeriesLeavesTheStreamFirstOperand (internal/proxy)'
+  planned_test: 'TestPlanMatchesLokiOnMetricQueries (internal/querycorpus: the row left testdata/loki-metric-differential-known.json); TestCombinesStreamSeriesLeavesTheStreamFirstOperand (internal/proxy); TestRouteQueryOfARankingOrLabelReplace (internal/queryplan/lower); TestPlanRouteParity (internal/proxy: the Rank calls)'
   clusters: []

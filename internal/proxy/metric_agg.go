@@ -994,8 +994,18 @@ func (p *Proxy) proxyRankedTopKRange(sc *statusCapture, innerR *http.Request, st
 	}
 	spec, ok := statsSpecOf(stats)
 	orig, hasOrig := parseOriginalRangeMetricSpec(postAgg.inner)
-	if !ok || !hasOrig || orig.Window <= 0 || combinesStreamSeries(postAgg.inner, spec.GroupBy) {
+	if !ok || !hasOrig || orig.Window <= 0 {
 		return false
+	}
+	if combinesStreamSeries(postAgg.inner, spec.GroupBy) {
+		// The stats route answers the combining level in one stats_query_range read. It reads the full
+		// detected_level chain without the presence probe (pruneLevelChain): the probe only narrows the chain to the
+		// fields and keys the window holds, and a narrowed read whose witness flags a row reads the full chain again,
+		// so the full chain is the answer the narrowed read gives. Skipping it keeps this route at one VictoriaLogs
+		// read, as the ranked rows read was.
+		full := innerR.WithContext(context.WithValue(innerR.Context(), levelFullChainKey{}, true))
+		p.proxyStatsQueryRange(sc, full, stats)
+		return true
 	}
 	fn := normalizeManualMetricFunction(spec, orig)
 	switch fn {
