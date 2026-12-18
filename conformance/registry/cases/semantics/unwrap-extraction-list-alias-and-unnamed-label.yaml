@@ -18,8 +18,9 @@ why: |
   TestUnwrapErrorAfterExtractionListMatchesLoki checks the full error, both
   key orders and the empty result across four grids, lowering on and off,
   with VictoriaLogs 1.49 and 1.56. The extraction-list response fence also
-  covers both cases. This case does not cover grouped outer aggregations,
-  multiple fields, parser flags or offsets.
+  covers both cases. Outer aggregations, several fields and offsets are
+  semantics/unwrap-extraction-list-grouped-and-wide; parser flags keep their
+  routes.
 request:
   method: GET
   path: /loki/api/v1/query

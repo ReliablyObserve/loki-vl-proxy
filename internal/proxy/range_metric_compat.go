@@ -1829,6 +1829,12 @@ func (p *Proxy) collectRangeMetricHits(
 	return series, err
 }
 
+// statsByText is a bucket read's stats pipe up to its function, grouped by groups: " | stats by (g, ...) ", the by
+// rowBucketPick repeats.
+func statsByText(groups []string) string {
+	return " | stats by (" + strings.Join(groups, ", ") + ") "
+}
+
 // collectRangeMetricHitsAux is collectRangeMetricHits where statsAggFunc also
 // computes the result aux: it is not a series, and the left edges of the
 // buckets where it is above zero are returned instead. With an aux result (a
@@ -1857,7 +1863,7 @@ func (p *Proxy) collectRangeMetricHitsAux(
 	// stats_query_range understands stream labels (stored in _stream), unlike /hits.
 	by := " | stats "
 	if len(groupBy) > 0 && !byExplicit {
-		by = " | stats by (" + strings.Join(groupBy, ", ") + ") "
+		by = statsByText(groupBy)
 	}
 	// first and last over time read the row's value with a second stats of the
 	// same groups (rowBucketPick).

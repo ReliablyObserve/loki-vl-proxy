@@ -73,6 +73,7 @@ var limitInternalCapacities = map[string]string{
 	// owner relays a failure up to it (fleet_flight.go). A larger failure is not shared: the follower or the asking
 	// replica answers the request itself, with the same answer, so no client answer changes.
 	"errorFlightMaxAnswerBytes": "largest failed answer a flight shares; a larger one is answered by each request itself",
+	"maxCanonicalLabelsKeyHint": "room reserved before a series key is written (labels.go); a longer key grows as it is written; no client answer depends on it",
 	// The sources a replica keeps a request rate for as the owner of fleet flight keys (fleet_flight_guard.go): past it
 	// the sources share one rate, so a peer is held to a common budget at worst and no answer changes.
 	"fleetFlightMaxSources": "size of the per-source rate table of the fleet flight route",

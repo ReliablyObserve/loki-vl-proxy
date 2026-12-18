@@ -1,0 +1,47 @@
+id: semantics/labels-order-across-split-days
+title: '/labels over a range that crosses a UTC day lists each day''s new names after the earlier day''s, where the proxy sorts the whole list (open)'
+pending: true
+proves:
+  - loki_api_v1_labels
+consumer: grafana-datasource
+why: |
+  Measured on the visual stack (Loki 3.7.10 and VictoriaLogs holding the same
+  25 hours, Grafana's /labels request of an Explore page at 24h, start and end
+  on two UTC days): Loki answers the 18 names as two sorted runs, the names of
+  the earlier day first, then the names only the later day holds
+  (`... service_name, version, case, detected_level, job`: the fixture
+  streams seeded in the last hour). At 1h and 6h, inside one day, Loki's list
+  is sorted and the proxy's equals it. The proxy answers the same 18 names
+  sorted as one list; main answers as the PR. Grafana sorts the names it
+  shows, so the label browser looks the same; the response bytes differ.
+
+  The order fits a split of the request at UTC day boundaries whose answers
+  are merged in time order, each one sorted, a name kept where it first
+  appears. Not changed in #2305: the fix (the same split over VictoriaLogs'
+  field names per day, its reads cached per day) touches the label read path
+  and its caches, and goes in a change of its own.
+request:
+  method: GET
+  path: /loki/api/v1/labels
+  params:
+    start: 'now-24h'
+    end: 'now'
+  headers:
+    X-Scope-OrgID: "0"
+compare:
+  mode: observed
+  fields: [status, body]
+  expect: |
+    Loki's order: the names of each UTC day the range touches, in day order,
+    each day's new names sorted.
+gap:
+  status: open
+  impact: grafana-datasource
+  effort: M
+  area: 'internal/proxy label names read (/labels over more than one UTC day)'
+  loki: 'names in day order, each day''s new names sorted'
+  proxy: 'every name sorted as one list'
+  planned_test: 'a recorded /labels answer over two days of the label inventory fixtures (to be added with the fix)'
+  visual: none
+  visual_reason: 'Grafana sorts the label names it shows; the difference is in the response bytes'
+  clusters: []
