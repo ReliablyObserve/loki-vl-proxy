@@ -107,15 +107,87 @@ func reducedOperandValues(t *testing.T, rec *httptest.ResponseRecorder) map[stri
 	return out
 }
 
-// Loki applies max_query_series to the answer of the whole query. A vector an
-// outer construct still reduces, the operands of a binary operation under an
-// aggregation (a comparison with a number inside a count or a sum, a join
-// under a count by) and the operand of a topk or bottomk at the root, is one
-// it never counts, so a series limit the proxy meets on it is the proxy's own:
-// the answer carries X-Loki-VL-Own-Limit: true, the text of the proxy's query
-// limits and the status of -own-limit-status, so a gateway can have Loki
-// answer the query. The answer of the whole query keeps Loki's limit, status
-// and text.
+// Loki applies max_query_series to the answer of the whole query, so the
+// operands of a binary operation under an aggregation are never counted: a
+// comparison with a number inside a count or a sum (without `bool` the series
+// that fail are dropped, with it every series stays valued 0 or 1), a join under
+// a count by, a set operation. The proxy reads them under the raw-row budget
+// and applies the tenant's limit to the folded answer: within it the answer is
+// Loki's whatever the number of groups of the operands; over it Loki's error
+// (`sum by (id) (... >= 1)` keeps the groups); past the row budget the
+// proxy's own limit.
+//
+// conformance: limits/series-limit-error, loki_api_v1_query, loki_api_v1_query_range
+func TestSeriesLimit_BinaryUnderAggregationCountsTheFoldedAnswer(t *testing.T) {
+	left := `sum by (id, reason) (count_over_time({app="a"} |= "x" | regexp "id: (?P<id>[0-9a-f-]+) reason: (?P<reason>r[0-9])" [5m]))`
+	byReason := map[string]float64{`{"reason":"r0"}`: 2, `{"reason":"r1"}`: 2, `{"reason":"r2"}`: 2}
+	for _, tc := range []struct {
+		name, query string
+		want        map[string]float64 // nil: Loki's series limit error
+	}{
+		// Six ids, written 1 to 6 times: four of them at least 3 times.
+		{"comparison inside count", `count(` + reducedOperandInner + ` >= 3)`, map[string]float64{`{}`: 4}},
+		{"comparison inside count keeps every group", `count(` + reducedOperandInner + ` > 0)`, map[string]float64{`{}`: 6}},
+		{"comparison inside sum drops the series that fail", `sum(` + reducedOperandInner + ` >= 3)`, map[string]float64{`{}`: 18}},
+		{"bool comparison inside sum counts the series that pass", `sum(` + reducedOperandInner + ` >= bool 3)`, map[string]float64{`{}`: 4}},
+		{"bool comparison inside count keeps every series", `count(` + reducedOperandInner + ` >= bool 3)`, map[string]float64{`{}`: 6}},
+		{"join under count by", reducedOperandJoin, byReason},
+		{"group_right join under count by", `count by (reason) (` + reducedOperandInner + ` * on (id) group_right () ` + left + `)`, byReason},
+		{"unless under count", `count(` + reducedOperandInner + ` unless ` + reducedOperandInner + ` >= 3)`, map[string]float64{`{}`: 2}},
+		{"or under count", `count(` + reducedOperandInner + ` or ` + reducedOperandInner + `)`, map[string]float64{`{}`: 6}},
+		{"the folded answer over the limit", `sum by (id) (` + reducedOperandInner + ` >= 1)`, nil},
+	} {
+		for _, instant := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%s/instant=%v", tc.name, instant), func(t *testing.T) {
+				rec := serveReducedOperandQuery(t, tc.query, instant, 3, nil)
+				if tc.want != nil {
+					if got := reducedOperandValues(t, rec); fmt.Sprint(got) != fmt.Sprint(tc.want) {
+						t.Fatalf("got %v, want %v", got, tc.want)
+					}
+				} else {
+					assertLokiSeriesLimitError(t, rec, 3)
+				}
+				// The operands are read under the raw-row budget: a budget below the groups of the inner vector (and not
+				// below the tenant's limit) answers the proxy's own limit, however small the folded answer.
+				rec = serveReducedOperandQuery(t, tc.query, instant, 3, func(p *Proxy) { p.rangeMetricRowLimit = 4 })
+				assertOwnLimitAnswer(t, rec, http.StatusBadRequest)
+			})
+		}
+	}
+}
+
+// assertLokiSeriesLimitError checks Loki's series limit answer: 400, Loki's text, no own-limit header.
+func assertLokiSeriesLimitError(t *testing.T, rec *httptest.ResponseRecorder, limit int) {
+	t.Helper()
+	if rec.Code != http.StatusBadRequest || rec.Header().Get(OwnLimitHeader) != "" {
+		t.Fatalf("status %d %s=%q, want Loki's 400 without the header: %s", rec.Code, OwnLimitHeader, rec.Header().Get(OwnLimitHeader), rec.Body.String())
+	}
+	if body := readErrorRec(t, rec); body.Error != lokierr.SeriesLimit(limit).Error() {
+		t.Fatalf("body %q, want Loki's series limit text", rec.Body.String())
+	}
+}
+
+// assertOwnLimitAnswer checks the answer of a limit only the proxy has: status, the header and the class's text.
+func assertOwnLimitAnswer(t *testing.T, rec *httptest.ResponseRecorder, status int) {
+	t.Helper()
+	if rec.Code != status {
+		t.Fatalf("status %d, want %d: %s", rec.Code, status, rec.Body.String())
+	}
+	if got := rec.Header().Get(OwnLimitHeader); got != "true" {
+		t.Fatalf("%s: %q, want %q", OwnLimitHeader, got, "true")
+	}
+	if body := readErrorRec(t, rec); body.Error != rowLimitErrorText {
+		t.Fatalf("body %q, want %q", rec.Body.String(), rowLimitErrorText)
+	}
+}
+
+// A vector an outer construct still reduces that the proxy still reads under
+// the tenant's series limit (the operand of a topk or bottomk at the root) is
+// one Loki never counts, so a series limit the proxy meets on it is the
+// proxy's own: the answer carries X-Loki-VL-Own-Limit: true, the text of the
+// proxy's query limits and the status of -own-limit-status, so a gateway can
+// have Loki answer the query. The answer of the whole query keeps Loki's
+// limit, status and text.
 //
 // conformance: limits/series-limit-error, semantics/error-layer-proxy-limit-status
 // conformance: loki_api_v1_query, loki_api_v1_query_range
@@ -124,10 +196,7 @@ func TestSeriesLimit_ReducedOperandAnswersTheProxysOwnLimit(t *testing.T) {
 		name, query string
 		instant     []bool
 	}{
-		{"comparison inside count", `count(` + reducedOperandInner + ` >= 3)`, []bool{true, false}},
-		{"bool comparison inside sum", `sum(` + reducedOperandInner + ` >= bool 3)`, []bool{true, false}},
 		{"topk at the root", `topk(2, ` + reducedOperandInner + `)`, []bool{true}},
-		{"join under count by", reducedOperandJoin, []bool{true}},
 	}
 	for _, tc := range reduced {
 		for _, instant := range tc.instant {
@@ -138,15 +207,7 @@ func TestSeriesLimit_ReducedOperandAnswersTheProxysOwnLimit(t *testing.T) {
 					if status != 0 {
 						want = status
 					}
-					if rec.Code != want {
-						t.Fatalf("status %d, want %d: %s", rec.Code, want, rec.Body.String())
-					}
-					if got := rec.Header().Get(OwnLimitHeader); got != "true" {
-						t.Fatalf("%s: %q, want %q", OwnLimitHeader, got, "true")
-					}
-					if body := readErrorRec(t, rec); body.Error != rowLimitErrorText {
-						t.Fatalf("body %q, want %q", rec.Body.String(), rowLimitErrorText)
-					}
+					assertOwnLimitAnswer(t, rec, want)
 				})
 			}
 		}
@@ -169,12 +230,7 @@ func TestSeriesLimit_ReducedOperandAnswersTheProxysOwnLimit(t *testing.T) {
 					}
 					return
 				}
-				if rec.Code != http.StatusBadRequest || rec.Header().Get(OwnLimitHeader) != "" {
-					t.Fatalf("status %d %s=%q, want Loki's 400 without the header: %s", rec.Code, OwnLimitHeader, rec.Header().Get(OwnLimitHeader), rec.Body.String())
-				}
-				if body := readErrorRec(t, rec); body.Error != lokierr.SeriesLimit(3).Error() {
-					t.Fatalf("body %q, want Loki's series limit text", rec.Body.String())
-				}
+				assertLokiSeriesLimitError(t, rec, 3)
 			})
 		}
 	}

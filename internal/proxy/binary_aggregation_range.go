@@ -15,15 +15,29 @@ import (
 // outer aggregation reduces the series. Retry only that bounded failure on
 // disjoint evaluation steps. Each step is independent, so folding each part
 // before merging gives the same series and values as folding the whole range.
+//
+// The operation's answer is a vector the chain reduces, and Loki counts
+// max_query_series on the folded answer only (registry limits/series-limit-error):
+// the operands are read under the raw-row budget (withReducedOperandBudget), a
+// comparison with a number inside the chain (`count(sum by (id) (...) >= 3)`:
+// without `bool` the series that fail are dropped, with it every series stays
+// valued 0 or 1, as the binary route evaluates it) and a join
+// (`count by (l) (a * on (id) group_left (r) b)`) see every group of their
+// operands, and the tenant's limit is applied to the fold (capWithoutFold).
 func (p *Proxy) binaryAggregationResponse(r *http.Request, binary *logqlpkg.BinOpExpr, chain []*logqlpkg.VectorAggregation, resultType string, depth int) *bufferedResponseWriter {
 	buf := &bufferedResponseWriter{}
-	// The operation's answer is a vector the chain reduces: Loki counts the series of the folded answer
-	// (withReducedOperand); the fold below is the answer of the whole query.
-	p.proxyBinaryLogQL(buf, withReducedOperand(r), binary, resultType)
+	p.proxyBinaryLogQL(buf, p.withReducedOperandBudget(r), binary, resultType)
 	if buf.code == 0 || buf.code == http.StatusOK {
 		for _, agg := range chain {
 			buf.body = foldBinaryAggregation(buf.body, agg)
 		}
+		capped, err := p.capWithoutFold(r.Context(), buf.body)
+		if err != nil {
+			failed := &bufferedResponseWriter{}
+			p.writeErr(failed, r.Context(), err)
+			return failed
+		}
+		buf.body = capped
 		return buf
 	}
 	if resultType != "matrix" || depth >= 6 || buf.code != http.StatusInternalServerError || !errors.Is(buf.failure, errManualMetricResponseTooLarge) {
@@ -47,7 +61,7 @@ func (p *Proxy) binaryAggregationResponse(r *http.Request, binary *logqlpkg.BinO
 		p.writeErr(failed, r.Context(), err)
 		return failed
 	}
-	merged, err = capSeriesToLimit(r.Context(), merged, p.resolvedMaxStatsQuerySeries(r.Context()))
+	merged, err = p.capWithoutFold(r.Context(), merged)
 	if err != nil {
 		failed := &bufferedResponseWriter{}
 		p.writeErr(failed, r.Context(), err)

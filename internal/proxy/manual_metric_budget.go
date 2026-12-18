@@ -184,6 +184,22 @@ func reducedOperand(ctx context.Context) bool {
 	return reduced
 }
 
+// withReducedOperandBudget is withReducedOperand for an operand the proxy reads
+// whole and reduces itself: the operand is read under the raw-row budget
+// (-manual-range-metric-row-limit, as a without fold reads: foldedSumKey, the
+// budget recorded in the request's scope and in the scope of a handler the
+// operand enters, withSeriesLimitScope) instead of the tenant's series limit,
+// and the manual evaluators count no series of their own (outerFoldedSeriesKey).
+// The caller applies the tenant's limit to the reduced answer (capWithoutFold:
+// Loki's error for a plain client, the busiest series with Loki's warning for
+// Logs Drilldown). Past the budget the operand answers the row-limit error, a
+// limit only the proxy has.
+func (p *Proxy) withReducedOperandBudget(r *http.Request) *http.Request {
+	p.recordFoldBudget(r.Context())
+	r = withFoldedSeries(withReducedOperand(r))
+	return r.WithContext(context.WithValue(r.Context(), foldedSumKey{}, true))
+}
+
 func (e *seriesLimitError) Error() string {
 	if e.rowBudget {
 		return "metric result over the raw-row budget of a request that folds its series; narrow the query or increase -manual-range-metric-row-limit"
@@ -253,7 +269,14 @@ func (p *Proxy) withSeriesLimitScope(r *http.Request) (*http.Request, *seriesLim
 			scope.noWarning = true
 		}
 	}
-	return r.WithContext(context.WithValue(r.Context(), seriesLimitScopeKey{}, scope)), scope
+	r = r.WithContext(context.WithValue(r.Context(), seriesLimitScopeKey{}, scope))
+	if folding, _ := r.Context().Value(foldedSumKey{}).(bool); folding {
+		// A request entered folding (the operand of a binary operation under an aggregation, withReducedOperandBudget)
+		// reads under the raw-row budget as a without fold does: the budget is recorded in its own scope, the one its
+		// reads consult; the request that folds its answer applies the tenant's limit to the fold.
+		p.recordFoldBudget(r.Context())
+	}
+	return r, scope
 }
 
 func seriesLimitScopeFrom(ctx context.Context) *seriesLimitScope {

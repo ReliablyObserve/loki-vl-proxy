@@ -21,6 +21,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the request error log line, so a gateway that keeps Loki behind the proxy can have Loki answer it. The answer of
   the whole query keeps Loki's limit, status and text (`count(sum by (id) (...))`, `count(...) >= 3`, and a
   comparison at the root, which keeps its groups, are unchanged).
+- A metric query whose series limit trips on a vector the query still reduces is answered as a limit only the proxy
+  has, not as Loki's `max_query_series` error. Loki counts the series of the answer of the whole query, so the
+  operand of a `topk` or `bottomk` at the root (`topk(5, sum by (id) (count_over_time({app="a"} |= "x" | regexp
+  "id: (?P<id>[0-9a-f-]+)" [6h])))`) is never counted there and Loki answers 200 however many `id` groups it holds,
+  where the proxy, reading it under the tenant's limit, answered 400 `maximum number of series (500) reached for a
+  single query`. Such a query now answers `limit reached while evaluating the query` with the header
+  `X-Loki-VL-Own-Limit: true` and the status of `-own-limit-status` (400 unset), under `-max-stats-query-series` in
+  the request error log line, so a gateway that keeps Loki behind the proxy can have Loki answer it. The answer of
+  the whole query keeps Loki's limit, status and text (`count(sum by (id) (...))`, `count(...) >= 3`, and a
+  comparison at the root, which keeps its groups, are unchanged).
+
+### Fixed
+
+- A binary operation under an aggregation is answered with the series limit applied to the folded answer, as Loki
+  applies `max_query_series` to the answer of the whole query. A comparison with a number inside the aggregation
+  (`count(sum by (id) (count_over_time({app="a"} |= "x" | regexp "id: (?P<id>[0-9a-f-]+)" [6h])) >= 3)`,
+  `count(... > 0)`, `sum(... >= bool 3)`; without `bool` the series that fail are dropped, with it every series stays
+  valued 0 or 1) and a join or set operation under one (`count by (reason) (sum by (id, reason) (...) * on (id)
+  group_left () sum by (id) (...))`, `count(a unless b >= 3)`) answered 400 `maximum number of series (500) reached
+  for a single query` when the inner grouped vector held more groups than the tenant's limit, where Loki answers 200
+  (`count(sum by (id) (...))` and `count(...) >= 3`, which the proxy folds, answered 200 already). The operands
+  are now read under `-manual-range-metric-row-limit`, as a `without` fold reads its series, and the tenant's limit
+  is applied to the folded answer: Loki's error for a plain client (`sum by (id) (... >= 1)` over the limit still
+  answers it), the busiest series with Loki's warning for Logs Drilldown; past the row budget the answer is that
+  limit's (`limit reached while evaluating the query`, `X-Loki-VL-Own-Limit: true`).
 
 ## [2.493.1] - 2026-12-21
 
