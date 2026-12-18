@@ -7,8 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [2.481.3] - 2026-12-18
-
 ### Fixed
 
 - A logfmt extraction list before `unwrap` now answers as Loki does under a vector aggregation, with an offset, and
@@ -46,6 +44,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   as Loki writes them. A range function over an unwrapped label read row by row now fails with Loki's pipeline error
   on a stored `__error__` (its series keeps the unwrapped label) and leaves a stored `__error_details__` without
   `__error__` out of the series. Answers cached before the fix are not served.
+
+## [2.481.3] - 2026-12-18
+
+### Fixed
+
 - Concurrent identical form POST queries reuse a held backend error even when
   several requests finish while another is waiting. The proxy checks the exact
   request before retrying so a different client profile keeps its own response.
