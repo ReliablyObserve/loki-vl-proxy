@@ -24,10 +24,17 @@ why: |
   accounting by its own evidence: Loki's streams equal the proxy's, its entries
   and its chunk count are both an exact whole multiple k (k at least 2) of the
   proxy's, and Loki's own earlier answer to the same request in the same run (the
-  first pass, kept next to a recapture) equalled the proxy's current streams,
+  first pass before recapture or a same-shard seed read) equalled the proxy's current streams,
   entries and chunks. The proxy's count is unchanged, so Loki moved and the proxy
   did not; without that earlier answer, or with any other difference in streams
   or entries, the difference stays counted.
+
+  For Explore, the seed read also requires agreement with Loki's /series and
+  sum(count_over_time(...)) for the exact selector and bounds. Both proxy builds
+  must return one identical stats answer. The raw difference remains visible.
+  A 360-stream fixture with 21,612 lines showed 360 then 720 chunks and
+  21,612 then 43,224 entries on Loki 3.7.10 with no writes between reads.
+  The independent counts remained 360 and 21,612.
 request:
   method: GET
   path: /loki/api/v1/index/stats
@@ -50,6 +57,6 @@ gap:
   area: 'none (Loki chunk index accounting)'
   loki: 'entries and bytes are chunk metadata, pro rata by time, every copy read is summed (TestDrilldown_IndexStatsLikeLoki)'
   proxy: 'exact counts'
-  planned_test: 'bench/parity cross-check (run.py loki_counts_itself); TestDrilldown_IndexStatsLikeLoki (test/e2e-compat, group drilldown)'
+  planned_test: 'bench/parity cross-check (run.py loki_own_counts); TestDrilldown_IndexStatsLikeLoki (test/e2e-compat, group drilldown); test_seed_index_stats_checks_one_window_against_loki_itself and test_seed_stats_require_same_window_both_builds_and_verified_loki_counts (bench/visual/tests)'
   clusters:
     - 00a34ca2
