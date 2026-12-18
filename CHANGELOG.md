@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.481.3] - 2026-12-18
+
 ### Fixed
 
 - A logfmt extraction list before `unwrap` now answers as Loki does under a vector aggregation, with an offset, and
