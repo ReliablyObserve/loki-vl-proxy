@@ -17,7 +17,8 @@ import (
 // label) come out of Loki's map of the step's series. The same request over the same data, asked again and again of
 // the Loki engine oracle, writes those points in more than one order and the same points every time. Each answer of
 // a request is otherwise one: the series, their order, the times and the values. An instant sort writes the elements
-// of one value in an order of its own each request too (a range sort is ordered by label set).
+// of one value in an order of its own each request too, and so does an instant sort_desc (a range sort is ordered by
+// label set).
 //
 // conformance: quality/same-time-points-order-at-random
 func TestLokiSameTimePointsOrderIsRandom(t *testing.T) {
@@ -42,6 +43,8 @@ func TestLokiSameTimePointsOrderIsRandom(t *testing.T) {
 		`label_replace(count_over_time({app="a"} | logfmt --keep-empty [1m]), "dst", "$1", "n", "(.*)")`,
 		// An instant sort keeps elements of one value in the order of its map of series: here every series counts 1.
 		`sort(count_over_time({app="b"} | logfmt [1m]))`,
+		// sort_desc keeps elements of one value in that order too.
+		`sort_desc(count_over_time({app="b"} | logfmt [1m]))`,
 	}
 	for k, q := range queries {
 		for r := 0; r < runs; r++ {
