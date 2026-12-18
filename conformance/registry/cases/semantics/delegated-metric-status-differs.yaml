@@ -10,6 +10,15 @@ why: |
   which the handler does not raise on that route), or 400 where Loki answers 200. The rows are listed
   with this case id in internal/querycorpus/testdata/loki-metric-differential-delegated-known.json
   (field case); a row leaves the list when its answer equals Loki's.
+
+  Closed: a label filter after `| json` that the ordered plan does not compile (a comparison with a
+  number, a duration or a byte size, an `and` or `or` of filters, e.g. `| json | status >= 500`,
+  `status == 200`, `status>=200 and status<300`) now runs on each failing line as the tail of the JSON
+  parser error check, with Loki's filter semantics: a failing line without the label is dropped, one
+  that parsed the label before it failed and passes keeps its JSONParserErr. 12 rows left the list
+  (TestJSONErrorProbesNumericFilterTail; the metric differential). `status >= 1s` still names the
+  JSONParserErr of a failing line where Loki fails first on the LabelFilterErr of a parsed line
+  (semantics/label-filter-numeric-error-label).
 request:
   method: GET
   path: /loki/api/v1/query_range

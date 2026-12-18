@@ -191,13 +191,13 @@ func withoutFormatTail(ra *logqlpkg.RangeAggregation) (stripped *logqlpkg.RangeA
 	}
 	pipeline := lq.Pipeline
 	first := -1
-	if slices.ContainsFunc(pipeline, isLabelFormatStage) { // the common pipeline has none: no stage is compiled
+	if slices.ContainsFunc(pipeline, startsFormatTail) { // the common pipeline has none: no stage is compiled
 		from := len(pipeline)
 		for from > 0 && formatTailStage(pipeline[from-1]) {
 			from--
 		}
 		for i := from; i < len(pipeline); i++ {
-			if isLabelFormatStage(pipeline[i]) {
+			if startsFormatTail(pipeline[i]) {
 				first = i
 				break
 			}
@@ -238,6 +238,23 @@ func withoutFormatTail(ra *logqlpkg.RangeAggregation) (stripped *logqlpkg.RangeA
 	out := *ra
 	out.Inner = &cut
 	return &out, tail, reads, all, true
+}
+
+// startsFormatTail is whether a tail withoutFormatTail strips starts at stage: a label_format, or a label filter the
+// ordered plan does not compile (a comparison with a number, a duration or a byte size, an `and` or `or` of filters),
+// which the template evaluator runs as Loki does (templateLabelFilterKeeps): it drops a failing line without the label
+// and keeps one whose extracted value passes, so that line's parser error reaches the metric
+// (semantics/delegated-metric-status-differs: `| json | status >= 500`).
+func startsFormatTail(stage logqlpkg.Stage) bool {
+	if isLabelFormatStage(stage) {
+		return true
+	}
+	filter, ok := stage.(*logqlpkg.LabelFilterStage)
+	if !ok {
+		return false
+	}
+	_, compiled := compileOrderedJSONStage(filter)
+	return !compiled
 }
 
 // formatTailStage is whether stage can be part of a tail withoutFormatTail strips: a stage the template evaluator runs

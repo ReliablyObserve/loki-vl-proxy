@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A metric over `| json` followed by a numeric, duration or byte-size label filter, or an `and`/`or` of filters,
+  answered 200 where Loki fails with its pipeline error: `count_over_time({app="api-gateway"} | json | status >= 500
+  [5m])` counted the lines while Loki answers `pipeline error: 'JSONParserErr'` for a line that parsed
+  `status="500"` before it failed. The JSON parser error check now runs such a filter on each failing line as Loki
+  does (a line without the label is dropped, one that passes keeps its error), so these queries answer Loki's 400.
 - A metric over `| json` that Loki fails with its pipeline error named the failing line's series without its stored
   `detected_level`: `sum(count_over_time({app="ngv"} | json | error_name="ErrX" [5m]))` answered
   `{__error__="JSONParserErr", ..., app="ngv", cluster="c1", error_name="ErrX", service_name="checkout"}` where Loki

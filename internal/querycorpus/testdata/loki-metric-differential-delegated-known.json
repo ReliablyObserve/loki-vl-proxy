@@ -383,14 +383,6 @@
     "delegation": "VectorAgg route evaluated level",
     "q": "stddev(bytes_over_time({env=\"production\"} | logfmt [5m])) by (route)"
   },
-  "q-2ff1cb4f38c2": {
-    "case": "semantics/delegated-metric-status-differs",
-    "classes": {
-      "answers status 200 where Loki answers 400": "Loki fails the query on a pipeline error series; the proxy answers 200"
-    },
-    "delegation": "BinOp operand VectorAgg route pipeline",
-    "q": "sum(count_over_time({service_name=\"api-gateway\"} | json | status >= 4e2 [1m])) / sum(count_over_time({service_name=\"api-gateway\"} [1m]))"
-  },
   "q-347cf9af4c73": {
     "case": "semantics/delegated-metric-series-set-differs",
     "classes": {
@@ -429,18 +421,10 @@
   "q-38c39ba93486": {
     "case": "semantics/label-filter-numeric-error-label",
     "classes": {
-      "answers status 200 where Loki answers 400": "Loki fails the query on a pipeline error series; the proxy answers 200"
+      "writes another error text": "the proxy names a failing JSON line's JSONParserErr where Loki fails first on the LabelFilterErr of a parsed line whose status is no duration"
     },
     "delegation": "VectorAgg route pipeline",
     "q": "sum(count_over_time({service_name=\"api-gateway\"} | json | status >= 1s [1m]))"
-  },
-  "q-38d0a1b5c6f6": {
-    "case": "semantics/delegated-metric-status-differs",
-    "classes": {
-      "answers status 200 where Loki answers 400": "Loki fails the query on a pipeline error series; the proxy answers 200"
-    },
-    "delegation": "RangeAgg route pipeline",
-    "q": "count_over_time({app=\"api-gateway\",env=\"production\"} | json | status >= 500 [5m])"
   },
   "q-390fcd5447e9": {
     "case": "semantics/delegated-metric-series-set-differs",
@@ -598,14 +582,6 @@
     "delegation": "Rank operand VectorAgg route unwrap pipeline",
     "q": "topk(5, sum by (pod) (avg_over_time({app=\"uw\"} | json | unwrap amount | __error__=\"\" [5m])))"
   },
-  "q-47f282a9b01f": {
-    "case": "semantics/delegated-metric-status-differs",
-    "classes": {
-      "answers status 200 where Loki answers 400": "Loki fails the query on a pipeline error series; the proxy answers 200"
-    },
-    "delegation": "VectorAgg route pipeline",
-    "q": "sum by (method) (rate({service_name=\"api-gateway\"} | json | status >= 400 [5m]))"
-  },
   "q-4b5d23470f82": {
     "case": "semantics/delegated-metric-series-set-differs",
     "classes": {
@@ -614,14 +590,6 @@
     },
     "delegation": "VectorAgg route pipeline",
     "q": "avg without (pod) (count_over_time({app=\"uw\"} | logfmt [90s]))"
-  },
-  "q-4ddca19af092": {
-    "case": "semantics/delegated-metric-status-differs",
-    "classes": {
-      "answers status 200 where Loki answers 400": "Loki fails the query on a pipeline error series; the proxy answers 200"
-    },
-    "delegation": "VectorAgg route pipeline",
-    "q": "sum(count_over_time({service_name=\"api-gateway\"} | json | status >= 500 [1m]))"
   },
   "q-4fd1df315cf0": {
     "case": "semantics/delegated-metric-series-set-differs",
@@ -965,14 +933,6 @@
     "delegation": "VectorAgg route evaluated level",
     "q": "stddev by (route) (bytes_rate({env=\"production\"} | logfmt [5m]))"
   },
-  "q-760b4acaf0fc": {
-    "case": "semantics/delegated-metric-status-differs",
-    "classes": {
-      "answers status 200 where Loki answers 400": "Loki fails the query on a pipeline error series; the proxy answers 200"
-    },
-    "delegation": "VectorAgg route pipeline",
-    "q": "sum by (level) (count_over_time({env=\"production\"} | json | (service_version=`0.96.0` or pipeline=`logs/loki`), level!=\"debug\" [1m]))"
-  },
   "q-791ab235fedd": {
     "case": "semantics/delegated-unwrap-series-labels-differ",
     "classes": {
@@ -1015,14 +975,6 @@
     },
     "delegation": "RangeAgg route pipeline",
     "q": "count_over_time({app=\"payment-service\",env=\"production\"} | logfmt | level=\"error\" [5m])"
-  },
-  "q-80c35d6bbcc3": {
-    "case": "semantics/delegated-metric-status-differs",
-    "classes": {
-      "answers status 200 where Loki answers 400": "Loki fails the query on a pipeline error series; the proxy answers 200"
-    },
-    "delegation": "RangeAgg route pipeline",
-    "q": "bytes_rate({app=\"api-gateway\",env=\"production\"} | json | status >= 500 [5m])"
   },
   "q-826b063b0d64": {
     "case": "semantics/delegated-evaluated-level-values-differ",
@@ -1259,14 +1211,6 @@
     "delegation": "Rank operand RangeAgg route pipeline",
     "q": "sort(count_over_time({service_name=\"api-gateway\"} | regexp \"(?P<a>x)\" | json a, b | detected_level=\"error\" [5m]))"
   },
-  "q-a6464dbaf0fd": {
-    "case": "semantics/delegated-metric-status-differs",
-    "classes": {
-      "answers status 200 where Loki answers 400": "Loki fails the query on a pipeline error series; the proxy answers 200"
-    },
-    "delegation": "VectorAgg route pipeline",
-    "q": "sum by (app) (count_over_time({app=\"api-gateway\",env=\"production\"} | json | status >= 500 [5m]))"
-  },
   "q-a8af1754ad50": {
     "case": "semantics/delegated-unwrap-series-labels-differ",
     "classes": {
@@ -1331,14 +1275,6 @@
     "delegation": "RangeAgg route unwrap pipeline",
     "q": "sum_over_time({app=\"uw\"} | json | unwrap amount | __error__=\"\" [45s])"
   },
-  "q-b423f11c567c": {
-    "case": "semantics/delegated-metric-status-differs",
-    "classes": {
-      "answers status 200 where Loki answers 400": "Loki fails the query on a pipeline error series; the proxy answers 200"
-    },
-    "delegation": "RangeAgg route pipeline",
-    "q": "count_over_time({app=\"api-gateway\"} | json | status >= 500 [5m])"
-  },
   "q-b532412c2c7d": {
     "case": "semantics/delegated-metric-status-differs",
     "classes": {
@@ -1363,14 +1299,6 @@
     "delegation": "VectorAgg route unwrap pipeline",
     "q": "sum by (app) (stddev_over_time({app=\"api-gateway\"} | json | keep app, pod, duration_ms | unwrap duration_ms [5m]))"
   },
-  "q-b9b1cd2a5e4e": {
-    "case": "semantics/delegated-metric-status-differs",
-    "classes": {
-      "answers status 200 where Loki answers 400": "Loki fails the query on a pipeline error series; the proxy answers 200"
-    },
-    "delegation": "RangeAgg route pipeline",
-    "q": "bytes_over_time({app=\"api-gateway\",env=\"production\"} | json | status >= 500 [5m])"
-  },
   "q-b9cbf9cb22aa": {
     "case": "semantics/delegated-metric-values-differ",
     "classes": {
@@ -1386,14 +1314,6 @@
     },
     "delegation": "RangeAgg route pipeline",
     "q": "count_over_time({app=\"api-gateway\",env=\"production\"} | regexp \"\\\"status\\\":(?P<status>[0-9]+)\" | status=~\"5..\" [5m])"
-  },
-  "q-bd43fbdbe159": {
-    "case": "semantics/delegated-metric-status-differs",
-    "classes": {
-      "answers status 200 where Loki answers 400": "Loki fails the query on a pipeline error series; the proxy answers 200"
-    },
-    "delegation": "VectorAgg route pipeline",
-    "q": "sum(count_over_time({service_name=\"api-gateway\"} | json | status == 200 [1m]))"
   },
   "q-bff09a924c64": {
     "case": "semantics/delegated-metric-series-labels-differ",
@@ -1508,14 +1428,6 @@
     },
     "delegation": "RangeAgg LogSelect unpack label read",
     "q": "max_over_time({app=\"x\"} | unpack | unwrap duration_seconds(x) | __error__!=\"SampleExtractionErr\" | __error__!=\"SampleExtractionErr\" [30s])"
-  },
-  "q-d1e773ba00ae": {
-    "case": "semantics/delegated-metric-status-differs",
-    "classes": {
-      "answers status 200 where Loki answers 400": "Loki fails the query on a pipeline error series; the proxy answers 200"
-    },
-    "delegation": "RangeAgg route pipeline",
-    "q": "rate({app=\"a\"} | json | status>=200 and status<300 [5m])"
   },
   "q-d24cf6c5806f": {
     "case": "semantics/delegated-metric-status-differs",
@@ -1788,14 +1700,6 @@
     },
     "delegation": "VectorAgg route pipeline",
     "q": "sum by (app) (count_over_time({app=\"nginx-ingress\",env=\"production\"} | pattern \"<_> - - <_> \\\"<method> <uri> <_>\\\" <status> <size>\" | status >= 400 [5m]))"
-  },
-  "q-fb3256eb4e35": {
-    "case": "semantics/delegated-metric-status-differs",
-    "classes": {
-      "answers status 200 where Loki answers 400": "Loki fails the query on a pipeline error series; the proxy answers 200"
-    },
-    "delegation": "VectorAgg route pipeline",
-    "q": "sum by (app) (count_over_time({app=\"api-gateway\",level=\"info\",env=\"production\"} | json | status!=999999 [5m]))"
   },
   "q-fd418e5c1fb4": {
     "case": "semantics/delegated-metric-status-differs",
