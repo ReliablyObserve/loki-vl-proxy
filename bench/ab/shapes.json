@@ -5061,12 +5061,30 @@
     ]
    },
    {
+    "name": "E3 count by a pattern placeholder",
+    "query": "sum by (method) (count_over_time({app=\"nginx-ingress\"} | pattern \"<_> - <_> [<_>] \\\"<method> <_>\\\" <_>\" [5m]))",
+    "covers": [
+     "semantics/pattern-empty-capture-label",
+     "loki_api_v1_query_range"
+    ]
+   },
+   {
     "name": "E2 logs, optional regexp group",
     "query": "{app=\"nginx-ingress\"} | regexp \"\\\"[A-Z]+ /api(?P<v2>/v2)?/\"",
     "logs": true,
     "limit": 100,
     "covers": [
      "semantics/regexp-empty-group-label",
+     "loki_api_v1_query_range"
+    ]
+   },
+   {
+    "name": "E4 logs, pattern with literals",
+    "query": "{app=\"nginx-ingress\"} | pattern \"<_> \\\"<method> <path> HTTP/1.1\\\" <status> <_>\"",
+    "logs": true,
+    "limit": 100,
+    "covers": [
+     "semantics/pattern-empty-capture-label",
      "loki_api_v1_query_range"
     ]
    }

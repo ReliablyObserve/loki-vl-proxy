@@ -338,7 +338,7 @@
         {
           "query": "{a=~\"b.*\"} | pattern `\u003cip\u003e - \u003c_\u003e` | json a, b != \"a\" or \"b\"",
           "loki": "accepted",
-          "proxy": "LogsQL a:~\"^(?s:b.*)$\" | extract \"\u003cip\u003e - \u003c_\u003e\" | unpack_json | copy \"a\\\" or \\\"b\" as b ! -\u003e VictoriaLogs cannot parse \"copy\" pipe: unexpected token: \"!\"; expecting ',', '|' or ')'; context: [p\u003e - \u003c_\u003e\" |..."
+          "proxy": "LogsQL a:~\"^(?s:b.*)$\" | extract_regexp \"^(?P\u003cip\u003e(?s:.*?))(?:(?P\u003c__lvp_rm_4c6ffdaba0abba70_1\u003e - )(?s:.*)|\\\\z)\" | unpack_json | copy \"a\\\" or \\\"b\" as b ! -\u003e VictoriaLogs cannot parse \"copy\" pipe: unexpe..."
         }
       ]
     },
@@ -376,7 +376,7 @@
         {
           "query": "{a=~\"b.*\"} | pattern `\u003cip\u003e - \u003c_\u003e` | json a, b != \"a\" or \"b\"",
           "loki": "accepted",
-          "proxy": "LogsQL a:~\"^(?s:b.*)$\" | extract \"\u003cip\u003e - \u003c_\u003e\" | unpack_json | copy \"a\\\" or \\\"b\" as b ! -\u003e VictoriaLogs cannot parse \"copy\" pipe: unexpected token: \"!\"; expecting ',', '|', ';' or ')'; context: [p\u003e - \u003c..."
+          "proxy": "LogsQL a:~\"^(?s:b.*)$\" | extract_regexp \"^(?P\u003cip\u003e(?s:.*?))(?:(?P\u003c__lvp_rm_4c6ffdaba0abba70_1\u003e - )(?s:.*)|\\\\z)\" | unpack_json | copy \"a\\\" or \\\"b\" as b ! -\u003e VictoriaLogs cannot parse \"copy\" pipe: unexpe..."
         }
       ]
     },

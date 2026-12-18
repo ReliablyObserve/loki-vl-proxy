@@ -257,6 +257,13 @@ func TestPlanRateText(t *testing.T) {
 			t.Errorf("%s:\n got %.300s\nwant %.300s", c.q, got, want)
 		}
 	}
+	// A kept label a pattern stage sets: the stage's marker joins the groupings, as the translator writes them
+	// (semantics/pattern-empty-capture-label).
+	if op, err := Plan(rangeAggPlan(`rate({app="a"} | pattern "<a> <b>" | keep a [5m])`), Profile{}); err != nil {
+		t.Error(err)
+	} else if got, want := op.(physical.VLQuery).Text, `app:="a" `+patternPipe(`<a> <b>`)+` | fields _time, _msg, _stream, a | stats by (a`+patternMarkerSuffix(`<a> <b>`, "a")+`) count() as __lvp_inner | math __lvp_inner/300 as __lvp_rate | stats by (a`+patternMarkerSuffix(`<a> <b>`, "a")+`) sum(__lvp_rate)`; got != want {
+		t.Errorf("rate over a kept pattern label:\n got %s\nwant %s", got, want)
+	}
 	// A pattern filter that extracts goes after the chain, with the pipes of the query.
 	op, err := Plan(rangeAggPlan(`rate({app="a"} |> "<_> x <_> y" |= "k"[5m])`), Profile{})
 	if err != nil {

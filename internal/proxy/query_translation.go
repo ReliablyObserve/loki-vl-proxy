@@ -826,9 +826,10 @@ func (p *Proxy) cacheTranslation(configured *LabelTranslator, cacheKey, translat
 }
 
 var (
-	jsonParserStageRE   = regexp.MustCompile(`\|\s*json(?:\s+[^|]+)?`)
-	logfmtParserStageRE = regexp.MustCompile(`\|\s*logfmt(?:\s+[^|]+)?`)
-	regexpParserStageRE = regexp.MustCompile(`\|\s*regexp\b`)
+	jsonParserStageRE    = regexp.MustCompile(`\|\s*json(?:\s+[^|]+)?`)
+	logfmtParserStageRE  = regexp.MustCompile(`\|\s*logfmt(?:\s+[^|]+)?`)
+	regexpParserStageRE  = regexp.MustCompile(`\|\s*regexp\b`)
+	patternParserStageRE = regexp.MustCompile(`\|\s*pattern\b`)
 
 	// logqlOffsetRE matches the "offset <duration>" clause that appears after a
 	// range window bracket, e.g. "[5m] offset 1h". Capture group 1 is the

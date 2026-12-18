@@ -1,6 +1,7 @@
 package lower
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
@@ -181,12 +182,7 @@ func buildVectorAggClauses(va *queryplan.VectorAgg, ra *queryplan.RangeAgg, src 
 	if without && (textHas(log, "  ") || selectionHas(ra.In, "  ")) {
 		return builtVector{}, &NotLoweredError{Construct: "VectorAgg quoted clause"}
 	}
-	// A by() label a regexp stage sets: its marker joins the grouping, as the translator writes it
-	// (translate.ByLabelsWithCaptureMarkers), so the stats tell a label set empty from one not set.
-	if len(labels) > 0 && !without {
-		labels = translate.LabelsWithCaptureMarkers(log.captureSets, labels)
-	}
-	stats := vectorStats(va.Op, fn, rate, seconds, labels, without, identity)
+	stats := withCaptureMarkerKeys(vectorStats(va.Op, fn, rate, seconds, labels, without, identity), log.captureSets)
 	keys, err := vectorKeyPipes(stats, fn, log, rate && va.Op == logql.VectorSum && len(labels) > 0, seriesLevel || len(labels) > 0)
 	if err != nil {
 		return builtVector{}, err
@@ -420,6 +416,55 @@ func textReadAsClause(m metricLog) bool { return textHas(m, statsPipePrefix) }
 
 // statsPipePrefix is how a stats pipe starts in the printed query ("| stats "), taken from the typed pipe.
 var statsPipePrefix = strings.TrimSuffix(logsql.PipeStats{Funcs: []logsql.StatsFuncAlias{{Func: logsql.Count{}}}}.String(), logsql.Count{}.String())
+
+// withCaptureMarkerKeys appends to the grouping of each stats pipe the markers of sets (the capture sets of the log
+// query's regexp and pattern stages, metricLog.captureSets) that name one of its keys, as the translator writes it
+// (translate.ByLabelsWithCaptureMarkers): the stats tell a label a regexp or pattern stage set empty from one it
+// did not set. Without a set the pipes are returned as they are, nothing read or allocated.
+func withCaptureMarkerKeys(stats []logsql.Pipe, sets []translate.CaptureSet) []logsql.Pipe {
+	if len(sets) == 0 {
+		return stats
+	}
+	// The keys' names, in room a grouping rarely outgrows.
+	var nameBuf [8]string
+	for i, p := range stats {
+		st, ok := p.(logsql.PipeStats)
+		if !ok || len(st.By) == 0 {
+			continue
+		}
+		names := nameBuf[:0]
+		for _, k := range st.By {
+			names = append(names, k.Field)
+		}
+		extended := translate.LabelsWithCaptureMarkers(sets, names)
+		if len(extended) == len(names) {
+			continue
+		}
+		st.By = withMarkerKeys(st.By, extended[len(names):])
+		stats[i] = st
+	}
+	return stats
+}
+
+// withMarkerKeys is keys with the markers appended, ahead of the detected_level the series identity added last
+// (statsPipe: a grouping by the stream and its level), as the translator writes a grouping's markers before the
+// detected_level its chain appends.
+func withMarkerKeys(keys []logsql.GroupKey, markers []string) []logsql.GroupKey {
+	n := len(keys)
+	if n > 0 && keys[n-1].Field == translate.DetectedLevelLabel && hasKey(keys, "_stream") && hasKey(keys, "level") {
+		n--
+	}
+	out := make([]logsql.GroupKey, 0, len(keys)+len(markers))
+	out = append(out, keys[:n]...)
+	for _, marker := range markers {
+		out = append(out, logsql.GroupKey{Field: marker})
+	}
+	return append(out, keys[n:]...)
+}
+
+func hasKey(keys []logsql.GroupKey, field string) bool {
+	return slices.ContainsFunc(keys, func(k logsql.GroupKey) bool { return k.Field == field })
+}
 
 // seriesIdentity is what the translator takes to tell the series of a metric apart: the stream and its stored level
 // (with the detected_level the chain derives), or the stream alone when the log query has a parser, whose labels

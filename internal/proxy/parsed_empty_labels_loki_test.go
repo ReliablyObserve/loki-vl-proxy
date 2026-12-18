@@ -81,3 +81,41 @@ func TestRegexpEmptyGroupLabelsMatchLoki(t *testing.T) {
 	})
 	compareRowsWithLoki(t, "regexp_empty_group", regexpEmptyGroupVLAnswers, emptyLabelRows, append(metrics, logs...))
 }
+
+// patternEmptyCaptureVLAnswers holds what VictoriaLogs answered the proxy for TestPatternEmptyCaptureLabelsMatchLoki.
+const patternEmptyCaptureVLAnswers = "testdata/pattern_empty_capture_vl_answers.json.gz"
+
+// A `| pattern` placeholder between two literals captures the empty string when nothing stands between them, as in
+// Loki (`<_>"owner":"<g>"<_>` on `"owner":"", x` gives g=""; VictoriaLogs' extract pipe read the closing quote as the
+// start of a quoted string); a leading literal must start the line; a placeholder whose literal is missing takes the
+// rest of the line and the placeholders after it stay unset; a placeholder at the end takes the rest. The series of a
+// sum by a placeholder, of the ungrouped range function, the lines a label filter keeps and the stream labels of a log
+// answer, range and instant, VictoriaLogs v1.49.0 and v1.56.0, against Loki's engine over the same lines.
+//
+// conformance: semantics/pattern-empty-capture-label, loki_api_v1_query_range, loki_api_v1_query
+func TestPatternEmptyCaptureLabelsMatchLoki(t *testing.T) {
+	metrics := metricRequests([]struct{ id, q string }{
+		{"empty-between-quotes", "sum by (g) (count_over_time({app=\"a\"} | pattern `<_>\"owner\":\"<g>\"<_>` [5m]))"},
+		{"ungrouped", "count_over_time({app=\"a\"} | pattern `<_>\"owner\":\"<g>\"<_>` [5m])"},
+		{"missing-tail-literal", "sum by (oid, g) (count_over_time({app=\"a\"} | pattern `orderId: <oid>, reason: <g>` [5m]))"},
+		{"missing-tail-by-first", "sum by (oid) (count_over_time({app=\"a\"} | pattern `orderId: <oid>, reason: <g>` [5m]))"},
+		// A grouping by the second tail's placeholder alone: the lines that matched no literal and those that matched
+		// the first only are one series, {}, as in Loki (the group carries the second tail's marker, not the first's).
+		{"missing-tail-by-second", "sum by (g) (count_over_time({app=\"a\"} | pattern `<_>: <oid>, reason: <g>` [5m]))"},
+		{"leading-placeholder-rest", "sum by (a) (count_over_time({app=\"a\"} | pattern `<a> order here` [5m]))"},
+		{"leading-literal", "sum by (a) (count_over_time({app=\"a\"} | pattern `no <a> here` [5m]))"},
+		// `<a>:<b>` and `<a>order` capture text with a blank at an end (` 1`, `no `), which the instant raw-row route
+		// trims (semantics/raw-row-parsed-value-trimmed): the log request below holds the first, the unit test both.
+		{"empty-between-letters", "sum by (a) (count_over_time({app=\"a\"} | pattern `o<a>r` [5m]))"},
+		{"filter-empty", "sum by (g) (count_over_time({app=\"a\"} | pattern `<_>\"owner\":\"<g>\"<_>` | g=\"\" [5m]))"},
+		{"topk-leading-literal", "topk(3, sum by (g) (count_over_time({app=\"a\"} | pattern `\"owner\":\"<g>\"<_>` [5m])))"},
+		{"rate-by-env", "sum by (env, g) (rate({app=\"a\"} | pattern `<_>\"owner\":\"<g>\"<_>` [5m]))"},
+	})
+	logs := emptyLabelLogRequests([]struct{ id, q string }{
+		{"log-empty-between-quotes", "{app=\"a\"} | pattern `<_>\"owner\":\"<g>\"<_>`"},
+		{"log-missing-tail-literal", "{app=\"a\"} | pattern `orderId: <oid>, reason: <g>`"},
+		{"log-two-placeholders", "{app=\"a\"} | pattern `<a>:<b>`"},
+		{"log-filter-empty", "{app=\"a\"} | pattern `<_>\"owner\":\"<g>\"<_>` | g=\"\""},
+	})
+	compareRowsWithLoki(t, "pattern_empty_capture", patternEmptyCaptureVLAnswers, emptyLabelRows, append(metrics, logs...))
+}

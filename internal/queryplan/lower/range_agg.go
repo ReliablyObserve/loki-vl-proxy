@@ -88,6 +88,8 @@ func rangeAgg(ra *queryplan.RangeAgg, prof Profile) (physical.Op, error) {
 			keys, by = groupKeys(ident), ident
 		}
 		ratePipes := translate.RateStatsPipesBy(rateFunc(ra.Op), ra.Range.Seconds(), keys)
+		// A kept label a regexp or pattern stage sets groups by the stage's marker too (withCaptureMarkerKeys).
+		copy(ratePipes[:], withCaptureMarkerKeys(ratePipes[:], log.captureSets))
 		resolved, err := log.keyPipes(by, rateFunc(ra.Op), statArg(rateFunc(ra.Op)), "RangeAgg", true)
 		if err != nil {
 			return nil, err
@@ -168,9 +170,10 @@ type metricLog struct {
 	restore string
 	// pipes is the log query's pipes printed, each after a space.
 	pipes string
-	// captureSets are the capture sets of the log query's regexp stages that carry a marker, in stage order
-	// (logSelectQuery, read once with the stages' pipes): a stats that groups by a label such a stage sets groups
-	// by the stage's marker too, as the string translator writes it. Nil when no stage carries one.
+	// captureSets are the capture sets of the log query's regexp and pattern stages that carry a marker, in stage
+	// order (logSelectQuery, read once with the stages' pipes): a stats that groups by a label such a stage sets
+	// groups by the stage's marker too (withCaptureMarkerKeys), as the string translator writes it. Nil when no
+	// stage carries one.
 	captureSets []translate.CaptureSet
 	// parser says the log query has a parser stage: the translator then takes the series of a metric to be the
 	// stream (and, for an unwrapped label, each line), where it takes the stream and its level without one.

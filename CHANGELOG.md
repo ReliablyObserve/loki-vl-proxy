@@ -23,6 +23,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   read by the marker too, which it never answers; a regexp none of whose named groups can be empty is sent and
   read as before, and one that matches every line needs no marker. A `| json` key with an empty value and an empty
   `| logfmt` value are unchanged (see the known differences).
+- A `| pattern` placeholder between two literals that captures nothing is a label with an empty value, as in Loki,
+  and a line that starts with a quote is read as Loki reads it. `sum by (g) (count_over_time({app="a"} | pattern
+  `<_>"owner":"<g>"<_>` [5m]))` answered the lines with `"owner":""` in `{g=","}` on a JSON line (VictoriaLogs'
+  extract pipe read the closing quote as the start of a quoted string) or in `{}` on a line such as `"owner":"", x`,
+  and gave `"owner":"bob", x` no label at all; it answers `{g=""}` and `{g="bob"}` now. A leading literal must start
+  the line, as in Loki, where VictoriaLogs' extract found it anywhere. The stage is sent as the regexp of the pattern
+  (`extract_regexp`, each placeholder a lazy group up to its literal, each literal after a placeholder in a marker
+  group of the proxy's own), so a placeholder after a literal the line lacks stays unset and the one before it takes
+  the rest of the line, as before; a stats read groups by the marker of the literal before each placeholder it
+  groups by, and by no other. The log answer's stream labels and the ungrouped range function's series carry the
+  empty label the same way.
 
 ## [2.494.2] - 2026-12-22
 

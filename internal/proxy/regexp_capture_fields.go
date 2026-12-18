@@ -4,10 +4,11 @@ import (
 	"regexp"
 
 	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translate"
 )
 
 func regexpCaptureFields(query string) map[string]bool {
-	if !regexpParserStageRE.MatchString(query) {
+	if !regexpParserStageRE.MatchString(query) && !patternParserStageRE.MatchString(query) {
 		return nil
 	}
 	lq, err := parseLogQLQuery(noFlowCtx, query)
@@ -19,23 +20,34 @@ func regexpCaptureFields(query string) map[string]bool {
 
 func pipelineRegexpCaptureFields(pipeline []logqlpkg.Stage) map[string]bool {
 	var names map[string]bool
+	add := func(name string) {
+		if name == "" {
+			return
+		}
+		if names == nil {
+			names = make(map[string]bool)
+		}
+		names[name] = true
+	}
 	for _, stage := range pipeline {
 		parser, ok := stage.(*logqlpkg.ParserStage)
-		if !ok || parser.Type != logqlpkg.ParserRegexp {
+		if !ok {
 			continue
 		}
-		re, err := regexp.Compile(parser.Param)
-		if err != nil {
-			continue
-		}
-		for _, name := range re.SubexpNames() {
-			if name == "" {
+		switch parser.Type {
+		case logqlpkg.ParserRegexp:
+			re, err := regexp.Compile(parser.Param)
+			if err != nil {
 				continue
 			}
-			if names == nil {
-				names = make(map[string]bool)
+			for _, name := range re.SubexpNames() {
+				add(name)
 			}
-			names[name] = true
+		case logqlpkg.ParserPattern:
+			// A pattern's placeholders come back as the fields of the regexp the stage is sent as.
+			for _, name := range translate.PatternCaptureNames(parser.Param) {
+				add(name)
+			}
 		}
 	}
 	return names

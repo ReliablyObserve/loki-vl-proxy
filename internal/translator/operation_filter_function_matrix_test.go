@@ -115,7 +115,7 @@ func TestMatrix_LokiPipeFunctions_Supported(t *testing.T) {
 		{name: "decolorize", logql: `{app="x"} | decolorize`, wantFragments: []string{"| decolorize"}},
 		{name: "drop", logql: `{app="x"} | drop temp`, wantFragments: []string{"| delete temp"}},
 		{name: "keep", logql: `{app="x"} | keep app, level`, wantFragments: []string{"| fields _time, _msg, _stream, app, level"}},
-		{name: "pattern", logql: `{app="x"} | pattern "<method> <path>"`, wantFragments: []string{"| extract "}},
+		{name: "pattern", logql: `{app="x"} | pattern "<method> <path>"`, wantFragments: []string{"| extract_regexp "}},
 		{name: "regexp", logql: `{app="x"} | regexp "(?P<method>GET|POST)"`, wantFragments: []string{"| extract_regexp "}},
 	}
 

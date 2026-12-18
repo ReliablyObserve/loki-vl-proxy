@@ -1270,13 +1270,19 @@ func translatePipelineStage(stage string, labelFn LabelTranslateFunc, caps logsq
 		return "| unpack_logfmt"
 	}
 	if strings.HasPrefix(stage, "pattern ") {
-		// | pattern "..." → | extract "..."
+		// | pattern "..." → | extract_regexp "<the pattern as a regexp>" (translate.ExtractPatternStage): VictoriaLogs'
+		// extract pipe reads a placeholder's text that starts with a quote as a quoted string and finds a leading
+		// literal anywhere in the line, which Loki's pattern does not.
 		patternExpr := normalizeQuotedStageExpr(stage[8:])
 		if isNoopPatternExpression(patternExpr) {
 			// Defensive compatibility: some Drilldown flows emit wildcard-only
-			// patterns like `(.*)`. VL extract requires named placeholders and
-			// rejects these, so treat them as a no-op stage.
+			// patterns like `(.*)`. Loki's pattern needs a placeholder; treat them as a no-op stage.
 			return ""
+		}
+		if text, err := strconv.Unquote(patternExpr); err == nil {
+			if pipes, _, ok := translate.ExtractPatternStage(text); ok {
+				return joinPipes(pipes)
+			}
 		}
 		return "| extract " + patternExpr
 	}

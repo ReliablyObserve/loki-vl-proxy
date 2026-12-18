@@ -17,8 +17,8 @@ import (
 // answers with the query's capture sets (translate.CaptureSet: which stages set their labels on which rows) and
 // keeps the empty labels those stages set, while an empty value of a parsed key stays left out.
 
-// queryCaptureSets are the decided capture sets (translate.CaptureSet.Decided) of a log query's regexp stages, in
-// pipeline order; nil for a query the parser rejects or one with none.
+// queryCaptureSets are the decided capture sets (translate.CaptureSet.Decided) of a log query's regexp and pattern
+// stages, in pipeline order; nil for a query the parser rejects or one with none.
 func queryCaptureSets(query string) []translate.CaptureSet {
 	lq, err := parsedLogQuery(query)
 	if err != nil {
@@ -39,6 +39,8 @@ func pipelineCaptureSets(pipeline []logqlpkg.Stage) []translate.CaptureSet {
 		switch parser.Type {
 		case logqlpkg.ParserRegexp:
 			set = translate.RegexpCaptureSet(parser.Param)
+		case logqlpkg.ParserPattern:
+			set = translate.PatternCaptureSet(parser.Param)
 		default:
 			continue
 		}
@@ -55,14 +57,7 @@ func pipelineCaptureSets(pipeline []logqlpkg.Stage) []translate.CaptureSet {
 // that collides with one. buf is the map to write into when parsed is nil. It returns parsed.
 func setEmptyCaptures(sets []translate.CaptureSet, markerValue func(string) string, sm, parsed, streamLabels, buf map[string]string) map[string]string {
 	for _, set := range sets {
-		value := ""
-		if set.Marker != "" {
-			value = markerValue(set.Marker)
-		}
-		if !set.SetsOn(value) {
-			continue
-		}
-		for _, name := range set.Names {
+		for _, name := range set.SetNames(markerValue) {
 			if _, ok := parsed[name]; ok {
 				continue
 			}
@@ -107,7 +102,7 @@ func emptyLabelPlan(query string) (map[string]bool, []translate.CaptureSet) {
 		switch n := node.(type) {
 		case *logqlpkg.LogQuery:
 			for _, set := range pipelineCaptureSets(n.Pipeline) {
-				if set.Marker != "" {
+				if set.Marker != "" || len(set.Tails) > 0 {
 					marked = append(marked, set)
 					continue
 				}
@@ -145,11 +140,14 @@ func markedEmptyLabels(kept map[string]bool, marked []translate.CaptureSet, matc
 	for name := range kept {
 		out[name] = true
 	}
-	for _, set := range marked {
-		if !matched[set.Marker] {
-			continue
+	held := func(marker string) string {
+		if matched[marker] {
+			return "1"
 		}
-		for _, name := range set.Names {
+		return ""
+	}
+	for _, set := range marked {
+		for _, name := range set.SetNames(held) {
 			out[name] = true
 		}
 	}
@@ -174,12 +172,12 @@ func rowCaptureMarkers(sets []translate.CaptureSet, markerValue func(string) str
 	var b strings.Builder
 	b.WriteString("|c")
 	for _, set := range sets {
-		switch {
-		case set.Marker == "":
-		case markerValue(set.Marker) != "":
-			b.WriteByte('1')
-		default:
-			b.WriteByte('0')
+		for _, marker := range set.Markers() {
+			if markerValue(marker) != "" {
+				b.WriteByte('1')
+			} else {
+				b.WriteByte('0')
+			}
 		}
 	}
 	return b.String()
@@ -189,14 +187,7 @@ func rowCaptureMarkers(sets []translate.CaptureSet, markerValue func(string) str
 // value (translate.CaptureSet.SetsOn): Loki's series carries it empty where a key the line does not hold gives none.
 func setEmptyGroupCaptures(sets []translate.CaptureSet, markerValue func(string) string, groupBy []string, metricLabels map[string]string) {
 	for _, set := range sets {
-		value := ""
-		if set.Marker != "" {
-			value = markerValue(set.Marker)
-		}
-		if !set.SetsOn(value) {
-			continue
-		}
-		for _, name := range set.Names {
+		for _, name := range set.SetNames(markerValue) {
 			if _, ok := metricLabels[name]; ok || !containsString(groupBy, name) {
 				continue
 			}
@@ -215,14 +206,7 @@ func fjObjMarkerValue(o *fj.Object) func(string) string {
 func withEmptyGroupCaptures(metric map[string]string, sets []translate.CaptureSet, markerValue func(string) string, groupBy []string) (map[string]string, bool) {
 	var grown map[string]string
 	for _, set := range sets {
-		value := ""
-		if set.Marker != "" {
-			value = markerValue(set.Marker)
-		}
-		if !set.SetsOn(value) {
-			continue
-		}
-		for _, name := range set.Names {
+		for _, name := range set.SetNames(markerValue) {
 			if _, ok := metric[name]; ok || !containsString(groupBy, name) {
 				continue
 			}

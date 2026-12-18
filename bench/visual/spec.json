@@ -3171,6 +3171,15 @@
    "ci_ranges": ["15m", "1h"],
    "covers": ["semantics/regexp-empty-group-label", "parser-regexp", "loki_api_v1_query_range"],
    "fixes": ["semantics/regexp-empty-group-label"]
+  },
+  {
+   "id": "explore-pattern-empty-capture-by",
+   "kind": "explore",
+   "query": "sum by (rest) (count_over_time({env=\"production\",app=\"api-gateway\",query_semantics_run_id=\"\"} | pattern `<_>\"version\": \"v1\"<rest>}` [$__auto]))",
+   "ranges": ["15m", "1h"],
+   "ci_ranges": ["15m", "1h"],
+   "covers": ["semantics/pattern-empty-capture-label", "parser-pattern", "loki_api_v1_query_range"],
+   "fixes": ["semantics/pattern-empty-capture-label"]
   }
  ],
  "loki_capture_max_s": 86400,

@@ -37,7 +37,7 @@ func stagePipes(sel *queryplan.LogSelect, prof Profile, defs stageDefs) (built [
 		case *queryplan.Parse:
 			var set translate.CaptureSet
 			ps, set, err = parserPipes(st)
-			if set.Marker != "" {
+			if set.Marker != "" || len(set.Tails) > 0 {
 				sets = append(sets, set)
 			}
 			if err != nil && st.Type == logql.ParserUnpack && !prof.metric {
@@ -166,9 +166,9 @@ var (
 	logfmtUnpackPipes = []logsql.Pipe{translate.LogfmtUnpack()}[0:1:1]
 )
 
-// parserPipes are the pipes of a json, logfmt, regexp or pattern stage, and for a regexp stage its capture set
-// (translate.ExtractRegexpStage: the set is read from the stage once, with its pipes, and never again from the
-// printed text), the zero set for the other parsers.
+// parserPipes are the pipes of a json, logfmt, regexp or pattern stage, and for a regexp or pattern stage its
+// capture set (translate.ExtractRegexpStage, translate.ExtractPatternStage: the set is read from the stage once,
+// with its pipes, and never again from the printed text), the zero set for the other parsers.
 func parserPipes(st *queryplan.Parse) ([]logsql.Pipe, translate.CaptureSet, error) {
 	switch st.Type {
 	case logql.ParserJSON:
@@ -187,10 +187,15 @@ func parserPipes(st *queryplan.Parse) ([]logsql.Pipe, translate.CaptureSet, erro
 		pipes, set := translate.ExtractRegexpStage(st.Param)
 		return pipes, set, nil
 	case logql.ParserPattern:
+		if pipes, set, ok := translate.ExtractPatternStage(st.Param); ok {
+			return pipes, set, nil
+		}
+		// A pattern with no named placeholder or one the regexp reading rejects is sent as the extract pipe, as the
+		// string translator sends it; a wildcard-only pattern writes no pipe.
 		if p, ok := translate.ExtractPattern(st.Param); ok {
 			return []logsql.Pipe{p}, translate.CaptureSet{}, nil
 		}
-		return nil, translate.CaptureSet{}, nil // a wildcard-only pattern writes no pipe
+		return nil, translate.CaptureSet{}, nil
 	}
 	return nil, translate.CaptureSet{}, &NotLoweredError{Construct: unpackParserConstruct}
 }

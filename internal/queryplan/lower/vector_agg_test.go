@@ -58,6 +58,9 @@ func TestPlanVectorAggregationText(t *testing.T) {
 		{`min by (detected_level) (count_over_time({app="a"}[5m]))`, v54, `app:="a" <DL> | stats by (detected_level, _stream, level) count() as __lvp_inner | stats by (detected_level) min(__lvp_inner)`},
 		{`sum(rate({app="a"}[5m]))`, v54, `app:="a" <DL> | stats by (_stream, level, detected_level) count() as __lvp_inner | math __lvp_inner/300 as __lvp_rate | stats sum(__lvp_rate)`},
 		{`sum by (app) (rate({app="a"}[5m]))`, v54, `app:="a" | stats by (app) count() as __lvp_inner | math __lvp_inner/300 as __lvp_rate | stats by (app) sum(__lvp_rate)`},
+		// A label a pattern stage sets: the stage's marker joins each grouping that names it, ahead of the
+		// detected_level the identity appends, as the translator writes it (semantics/pattern-empty-capture-label).
+		{`min by (level, a) (rate({app="a"} | pattern "<a> <b>" [5m]))`, v54, `app:="a" <DL> ` + patternPipe(`<a> <b>`) + ` | stats by (level, a, _stream` + patternMarkerSuffix(`<a> <b>`, "level", "a") + `, detected_level) count() as __lvp_inner | math __lvp_inner/300 as __lvp_rate | stats by (level, a` + patternMarkerSuffix(`<a> <b>`, "level", "a") + `) min(__lvp_rate)`},
 		{`sum by (service_name) (bytes_rate({app="a"}[1m]))`, v49, `app:="a" <SN> | stats by (service_name) sum_len(_msg) as __lvp_inner | math __lvp_inner/60 as __lvp_rate | stats by (service_name) sum(__lvp_rate)`},
 		{`count by (app) (rate({app="a"}[5m]))`, v54, `app:="a" <DL> | stats by (app, _stream, level, detected_level) count() as __lvp_inner | stats by (app) count()`},
 		{`avg(rate({app="a"}[5m]))`, v54, `app:="a" <DL> | stats by (_stream, level, detected_level) count() as __lvp_inner | math __lvp_inner/300 as __lvp_rate | stats avg(__lvp_rate)`},
@@ -251,4 +254,10 @@ func FuzzVectorAggLowering(f *testing.F) {
 			}
 		}
 	})
+}
+
+// patternPipe is the extract_regexp pipe of a `| pattern` stage.
+func patternPipe(text string) string {
+	pipes, _, _ := translate.ExtractPatternStage(text)
+	return pipes[0].String()
 }

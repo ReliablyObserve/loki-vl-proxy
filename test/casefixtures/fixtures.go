@@ -488,9 +488,10 @@ func semanticsStreamsRest() []Stream {
 		},
 		{
 			// Lines whose owner key is empty, has a value or is absent, and an order id with and without a reason
-			// (semantics/regexp-empty-group-label): a regexp group that matched nothing is the series {g=""}.
+			// (semantics/regexp-empty-group-label, semantics/pattern-empty-capture-label): a regexp group or a pattern
+			// placeholder that matched nothing is the series {g=""}.
 			Name:   "regexp-empty",
-			Cases:  []string{"semantics/regexp-empty-group-label"},
+			Cases:  []string{"semantics/regexp-empty-group-label", "semantics/pattern-empty-capture-label"},
 			Labels: m{"app": "regexp-empty"},
 			Entries: lines(
 				`"owner":"", x`,

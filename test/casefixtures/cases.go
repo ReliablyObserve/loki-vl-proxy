@@ -70,8 +70,10 @@ var OwnStreamCases = []string{
 	"semantics/logfmt-filter-native-guards",
 	// The case was blocked (it needs a stream no shared stream holds), not empty; its stream makes it a live case.
 	"semantics/json-empty-value-label-series",
-	// A fixed case with lines of its own (a regexp group that matched nothing): its stream makes it a live case.
+	// Fixed cases with lines of their own (a regexp group or a pattern placeholder that matched nothing): their
+	// stream makes them live cases.
 	"semantics/regexp-empty-group-label",
+	"semantics/pattern-empty-capture-label",
 }
 
 // Unservable are the empty cases no seeded stream can fix, each with the reason. The window is the case, or the

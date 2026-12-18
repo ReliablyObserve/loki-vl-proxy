@@ -111,7 +111,7 @@ func TestParserCaptures_StatsBucketsKeepCaptureLabels(t *testing.T) {
 func TestParserCaptures_BareMetricGroupsByDetectedLevel(t *testing.T) {
 	for _, tc := range []struct{ name, query, by, stage string }{
 		{"regexp", `count_over_time({app="x"} | regexp "job_id=(?P<jid>\\w+)" [1m])`, "by (_stream, level, jid, detected_level) ", "| extract_regexp"},
-		{"pattern", `count_over_time({app="x"} | pattern "<_> <method>" [1m])`, "by (_stream, level, method, detected_level) ", "| extract "},
+		{"pattern", `count_over_time({app="x"} | pattern "<_> <method>" [1m])`, "by (_stream, level, method, ", "| extract_regexp"}, // the pattern's marker follows method, then detected_level
 		{"logfmt", `count_over_time({app="x"} | logfmt [1m])`, "by (_stream, level, detected_level) ", "| unpack_logfmt"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translate"
 	"io"
 	"net/http"
 	"net/url"
@@ -207,9 +208,15 @@ type slidingStats struct {
 	windowGrid  bool
 	groupFields []string // VictoriaLogs field names, ordered by Loki label name
 	lokiNames   []string
-	ids         map[string]int32
-	keys        []string
-	records     []slidingRecord
+	// marker flags the group fields that are capture markers (translate.IsCaptureMarker): a part of the series
+	// identity the answer never carries. sets are the capture sets of the base query's regexp and pattern stages,
+	// read through the markers; groupBy the Loki names of the other group fields.
+	marker  []bool
+	sets    []translate.CaptureSet
+	groupBy []string
+	ids     map[string]int32
+	keys    []string
+	records []slidingRecord
 }
 
 func newSlidingStats(spec statsCompatSpec) *slidingStats {
@@ -230,20 +237,45 @@ func newSlidingStats(spec statsCompatSpec) *slidingStats {
 	for _, f := range fields {
 		s.groupFields = append(s.groupFields, f.vl)
 		s.lokiNames = append(s.lokiNames, f.loki)
+		marker := translate.IsCaptureMarker(f.vl)
+		s.marker = append(s.marker, marker)
+		if !marker {
+			s.groupBy = append(s.groupBy, f.loki)
+		}
+	}
+	if len(s.groupBy) < len(s.groupFields) {
+		s.sets = translate.LogsQLCaptureSets(spec.BaseQuery)
 	}
 	return s
 }
 
+// metric is the Loki labels of a series: its group values under their Loki names, the markers left out, and each
+// by() label a capture set put on the group's lines with no value carried empty, as Loki's series carries it
+// (setEmptyGroupCaptures).
 func (s *slidingStats) metric(series int32) map[string]string {
 	metric := make(map[string]string, len(s.lokiNames))
 	if len(s.lokiNames) == 0 {
 		return metric
 	}
+	var markers map[string]string
 	for i, value := range strings.Split(s.keys[series], "\xff") {
+		if i >= len(s.lokiNames) {
+			break
+		}
+		if i < len(s.marker) && s.marker[i] {
+			if markers == nil {
+				markers = make(map[string]string, len(s.sets))
+			}
+			markers[s.groupFields[i]] = value
+			continue
+		}
 		// Loki drops empty label values from aggregation results.
-		if value != "" && i < len(s.lokiNames) {
+		if value != "" {
 			metric[s.lokiNames[i]] = value
 		}
+	}
+	if len(s.sets) > 0 {
+		setEmptyGroupCaptures(s.sets, func(field string) string { return markers[field] }, s.groupBy, metric)
 	}
 	return metric
 }

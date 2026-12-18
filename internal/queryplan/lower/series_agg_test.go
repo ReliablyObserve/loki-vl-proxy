@@ -2,7 +2,9 @@ package lower
 
 import (
 	"errors"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translate"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
@@ -174,7 +176,7 @@ func TestPlanRebuildsParsedLabelOperand(t *testing.T) {
 		`stdvar by (route) (rate({app="a"} | logfmt [5m]))`:                                `app:="a" | unpack_logfmt | stats by (route, _stream) count() as __lvp_inner | math __lvp_inner/300 as __lvp_rate | stats by (route, _stream) sum(__lvp_rate)`,
 		`stddev by (route) (bytes_rate({app="a"} | json [5m]))`:                            `app:="a" | unpack_json | stats by (route, _stream) sum_len(_msg) as __lvp_inner | math __lvp_inner/300 as __lvp_rate | stats by (route, _stream) sum(__lvp_rate)`,
 		`stddev by (route) (count_over_time({app="a"} | regexp "(?P<route>\\w+)" [5m]))`:   `app:="a" | extract_regexp "(?P<route>\\w+)" | stats by (route, _stream) count()`,
-		`stddev by (route) (count_over_time({app="a"} | pattern "<route> <_>" [5m]))`:      `app:="a" | extract "<route> <_>" | stats by (route, _stream) count()`,
+		`stddev by (route) (count_over_time({app="a"} | pattern "<route> <_>" [5m]))`:      `app:="a" ` + patternPipeWithMarker(`<route> <_>`, "route, _stream") + ` count()`,
 		`stddev by (route) (sum by (route, pod) (count_over_time({app="a"} | json [5m])))`: `app:="a" | unpack_json | stats by (route, pod) count()`,
 	} {
 		got, err := PlanQuery(q, rangeAggPlan(q), Profile{})
@@ -221,4 +223,19 @@ func TestRouteOperandCutDeclines(t *testing.T) {
 	if !ok || len(got) != 3 || got[2].String() != "| stats by (route, _stream) sum(__lvp_rate)" {
 		t.Errorf("a rate: got %v %v", got, ok)
 	}
+}
+
+// patternPipeWithMarker is the extract_regexp pipe of a `| pattern` stage followed by `| stats by (<by>, <tail
+// markers>)`: the markers of the pattern's literals that decide the by() placeholders join the grouping
+// (semantics/pattern-empty-capture-label, translate.CaptureSet.MarkersFor).
+func patternPipeWithMarker(text, by string) string {
+	pipes, set, _ := translate.ExtractPatternStage(text)
+	var labels []string
+	for _, l := range strings.Split(by, ",") {
+		labels = append(labels, strings.TrimSpace(l))
+	}
+	for _, marker := range set.MarkersFor(labels) {
+		by += ", " + marker
+	}
+	return pipes[0].String() + " | stats by (" + by + ")"
 }

@@ -115,7 +115,7 @@ func TestAdvanced_ComplexPipelines(t *testing.T) {
 func TestAdvanced_NginxAccessLogPattern(t *testing.T) {
 	// Common nginx access log parsing pattern
 	logql := `{app="nginx"} | pattern "<ip> - - <_> \"<method> <uri> <_>\" <status> <size>" | status >= 400`
-	want := `app:="nginx" | extract "<ip> - - <_> \"<method> <uri> <_>\" <status> <size>" | filter status:>=400`
+	want := `app:="nginx" ` + patternPipe(`<ip> - - <_> "<method> <uri> <_>" <status> <size>`) + ` | filter status:>=400`
 
 	got, err := TranslateLogQL(logql)
 	if err != nil {
