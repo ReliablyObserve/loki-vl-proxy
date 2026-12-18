@@ -649,57 +649,6 @@ func isValidLabelName(name string) bool {
 	return true
 }
 
-// isLokiLabelIdentifier reports whether name is a label name Loki's push API stores as a stream label as written:
-// [A-Za-z_][A-Za-z0-9_]* (its label parser refuses every other name).
-func isLokiLabelIdentifier(name string) bool {
-	if name == "" {
-		return false
-	}
-	for i := 0; i < len(name); i++ {
-		c := name[i]
-		if c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '_' || i > 0 && c >= '0' && c <= '9' {
-			continue
-		}
-		return false
-	}
-	return true
-}
-
-// StreamLabelName is the name Loki answers a stream label stored under name as: the name itself when Loki can hold it
-// as a stream label (isLokiLabelIdentifier: `a__b`, `a_`, `__x`, `_x` stay as written, where a structured metadata
-// name is renamed at ingest), the name its OTLP index label normalization gives for one it cannot (`a.b`, `a-b`).
-func StreamLabelName(name string) string {
-	if isLokiLabelIdentifier(name) {
-		return name
-	}
-	return holdableStreamName(name)
-}
-
-// holdableStreamName rewrites a name Loki cannot hold as a stream label to the name Loki answers it as when the label
-// comes in through an OTLP resource attribute kept as an index label (the only way such a name reaches a stream): each
-// run of characters outside [A-Za-z0-9] (underscores included) becomes one underscore, a trailing one stays and a
-// leading digit gets a key_ prefix. Written apart from SanitizeLabelName, whose rule is the ingest rule of structured
-// metadata names, so a change to one does not move the other.
-func holdableStreamName(name string) string {
-	b := make([]byte, 0, len(name))
-	for _, r := range name {
-		if r < utf8.RuneSelf && (r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9') {
-			b = append(b, byte(r))
-			continue
-		}
-		if len(b) == 0 || b[len(b)-1] != '_' {
-			b = append(b, '_')
-		}
-	}
-	switch {
-	case len(b) == 0:
-		return "key_empty"
-	case b[0] >= '0' && b[0] <= '9':
-		return "key_" + string(b)
-	}
-	return string(b)
-}
-
 // SanitizeLabelName converts a field name to a valid Prometheus/Loki label name.
 // Rules: replace [^a-zA-Z0-9_] with _, collapse consecutive underscores, trim
 // trailing underscores, prefix "key_" if the result starts with a digit.
@@ -868,4 +817,55 @@ func canonicalLabelsKey(labels map[string]string) string {
 	}
 	b.WriteByte('}')
 	return b.String()
+}
+
+// isLokiLabelIdentifier reports whether name is a label name Loki's push API stores as a stream label as written:
+// [A-Za-z_][A-Za-z0-9_]* (its label parser refuses every other name).
+func isLokiLabelIdentifier(name string) bool {
+	if name == "" {
+		return false
+	}
+	for i := 0; i < len(name); i++ {
+		c := name[i]
+		if c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '_' || i > 0 && c >= '0' && c <= '9' {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+// StreamLabelName is the name Loki answers a stream label stored under name as: the name itself when Loki can hold it
+// as a stream label (isLokiLabelIdentifier: `a__b`, `a_`, `__x`, `_x` stay as written, where a structured metadata
+// name is renamed at ingest), the name its OTLP index label normalization gives for one it cannot (`a.b`, `a-b`).
+func StreamLabelName(name string) string {
+	if isLokiLabelIdentifier(name) {
+		return name
+	}
+	return holdableStreamName(name)
+}
+
+// holdableStreamName rewrites a name Loki cannot hold as a stream label to the name Loki answers it as when the label
+// comes in through an OTLP resource attribute kept as an index label (the only way such a name reaches a stream): each
+// run of characters outside [A-Za-z0-9] (underscores included) becomes one underscore, a trailing one stays and a
+// leading digit gets a key_ prefix. Written apart from SanitizeLabelName, whose rule is the ingest rule of structured
+// metadata names, so a change to one does not move the other.
+func holdableStreamName(name string) string {
+	b := make([]byte, 0, len(name))
+	for _, r := range name {
+		if r < utf8.RuneSelf && (r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9') {
+			b = append(b, byte(r))
+			continue
+		}
+		if len(b) == 0 || b[len(b)-1] != '_' {
+			b = append(b, '_')
+		}
+	}
+	switch {
+	case len(b) == 0:
+		return "key_empty"
+	case b[0] >= '0' && b[0] <= '9':
+		return "key_" + string(b)
+	}
+	return string(b)
 }
