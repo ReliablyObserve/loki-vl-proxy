@@ -488,3 +488,44 @@ func TestStreamLabelNamesMetricSeriesEntries(t *testing.T) {
 	check("series entry", p.buildMetricSeriesEntry(lt, streamNamesStream, "", nil, nil, false, nil).translated)
 	check("series entry, level hidden", p.manualSeriesEntry(lt, map[string]*metricSeriesCacheEntry{}, nil, streamNamesStream, "", nil, "", nil, nil, false, false, true).translated)
 }
+
+// The cache keys of every answer that carries label names name the stream label naming rule, so an answer made under
+// the earlier rule is never served: labels and values, volume, series, lines, detected metadata and the chart's last
+// answer each carry the version of the rule.
+//
+// conformance: semantics/stream-label-names-renamed
+func TestStreamLabelNamesCacheKeysCarryTheRuleVersion(t *testing.T) {
+	for endpoint, want := range map[string]string{
+		"labels":                "stream-names",
+		"label_values":          "stream-names",
+		"label_inventory":       "stream-names",
+		"series":                "stream-names-v1",
+		"volume":                "stream-names",
+		"volume_range":          "stream-names",
+		"detected_labels":       "stream-names",
+		"detected_field_values": "stream-names",
+		"detected_fields":       "stream-names",
+	} {
+		if got := readCacheKeyVersion(endpoint); !strings.Contains(got, want) {
+			t.Errorf("readCacheKeyVersion(%s) = %q, want it to name %q", endpoint, got, want)
+		}
+	}
+	if !strings.Contains(logLineCacheKeyVersion, "stream-names") {
+		t.Errorf("logLineCacheKeyVersion = %q, want it to name stream-names", logLineCacheKeyVersion)
+	}
+	p := newTestProxy(t, "http://127.0.0.1:1")
+	p.drilldownMaxStaleness = 5 * time.Minute
+	now := time.Now()
+	req := httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range?"+url.Values{
+		"query": {`sum(count_over_time({app="shop"}[1m]))`}, "step": {"60"},
+		"start": {fmt.Sprint(now.Add(-time.Hour).UnixNano())}, "end": {fmt.Sprint(now.UnixNano())},
+	}.Encode(), nil)
+	req.Header.Set("X-Query-Tags", drilldownQueryTags)
+	ref := p.drilldownChartLastAnswer(req, "1")
+	if !ref.ok {
+		t.Fatal("no last-answer reference for a Drilldown chart request")
+	}
+	if !strings.Contains(ref.key, logLineCacheKeyVersion) {
+		t.Errorf("chart last-answer key %q does not carry %q", ref.key, logLineCacheKeyVersion)
+	}
+}
