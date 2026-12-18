@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A long `/patterns` request after a shorter one now retries history reads
+  in smaller windows when VictoriaLogs refuses them for memory. If history
+  still cannot be read, the proxy returns an error and does not cache a
+  chart showing only recent samples.
 - A JSON metric filtered by a stream label now returns Loki's parser error
   when a matching invalid line falls inside a window shorter than the step (#2148).
 

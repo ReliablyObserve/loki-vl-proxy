@@ -162,7 +162,7 @@ func TestPatternsLocalCoverageRequiresCompleteState(t *testing.T) {
 // conformance: performance/patterns-owner-wait
 func TestPatternsOwnerRejectsLegacyAnswer(t *testing.T) {
 	p := &Proxy{client: http.DefaultClient, peerAuthToken: "secret"}
-	for _, version := range []string{"", "patterns:v5-selector:", p.patternsKeyPrefix()} {
+	for _, version := range []string{"", "patterns:v6:", "patterns:v5-selector:", p.patternsKeyPrefix()} {
 		peer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			if version != "" {
 				w.Header().Set(patternsVersionHeader, version)

@@ -54,7 +54,7 @@ func BenchmarkPatternHistoryCachedWindows(b *testing.B) {
 	b.ReportMetric(float64(size)/float64(len(windows))/1e6, "MB/window")
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		if _, ok := p.patternHistoryInputs(r, scope); !ok {
+		if _, err := p.patternHistoryInputs(r, scope); err != nil {
 			b.Fatal("history read failed")
 		}
 	}
