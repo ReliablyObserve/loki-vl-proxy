@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"bytes"
+	"cmp"
 	"compress/gzip"
 	"context"
 	"encoding/json"
@@ -548,34 +549,38 @@ func TestParsedValueRestrictionMatchesFullRead(t *testing.T) {
 }
 
 // A stored field the restriction does not name but the label translation exposes as the filtered label (a field
-// `ID.` the underscore style sanitizes to ID) is found by the field names listed after the read, and the request
+// `ID.` the underscore style names ID_, as Loki renames it at ingest) is found by the field names listed after the read, and the request
 // reads the full rows: the answer keeps that row. A custom mapping names its field in the restriction itself, and the
 // passthrough style needs no listing.
 // conformance: semantics/parsed-value-restriction
 func TestParsedValueRestrictionStoredFields(t *testing.T) {
 	s0 := time.Unix(1700000400, 0).UTC()
 	start, end := s0.Add(time.Minute), s0.Add(6*time.Minute)
-	query := `sum by (detected_level) (count_over_time({app="a"} | logfmt | ID="vvv" [1m]))`
-	plan, ok := compileOrderedJSONMetric(query)
-	if !ok {
-		t.Fatal("not an ordered metric plan")
+	planOf := func(label string) *orderedJSONMetricPlan {
+		plan, ok := compileOrderedJSONMetric(`sum by (detected_level) (count_over_time({app="a"} | logfmt | ` + label + `="vvv" [1m]))`)
+		if !ok {
+			t.Fatal("not an ordered metric plan")
+		}
+		return plan
 	}
-	rows := func(field string) []pushdownRow {
+	rowsOf := func(field, label string) []pushdownRow {
 		out := restrictionRows(s0, 200, "logfmt")
 		for i := 5; i < len(out); i += 50 {
 			out[i].msg = `level=error other=1 msg="x \"q\""` // no vvv in the line: only the stored field holds it
-			out[i].vl, out[i].loki = map[string]string{field: "vvv"}, map[string]string{"ID": "vvv"}
+			out[i].vl, out[i].loki = map[string]string{field: "vvv"}, map[string]string{label: "vvv"}
 		}
 		return out
 	}
 	for _, tc := range []struct {
 		name      string
 		field     string
+		label     string // the filtered label ("": ID)
 		translate func(p *Proxy)
 		reads     int // raw reads: 2 when the listing sends the request to the full read
 		listings  int
 	}{
-		{name: "sanitized spelling", field: "ID.", reads: 2, listings: 1},
+		{name: "sanitized spelling", field: "ID.", label: "ID_", reads: 2, listings: 1},
+		{name: "spelling of another label", field: "ID.", reads: 1, listings: 1},
 		{name: "stored as the label", field: "ID", reads: 1, listings: 1},
 		{name: "custom mapping", field: "id.x", reads: 1, listings: 1, translate: func(p *Proxy) {
 			p.labelTranslator = NewLabelTranslator(LabelStyleUnderscores, []FieldMapping{{VLField: "id.x", LokiLabel: "ID"}})
@@ -589,7 +594,9 @@ func TestParsedValueRestrictionStoredFields(t *testing.T) {
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			data := rows(tc.field)
+			label := cmp.Or(tc.label, "ID")
+			plan := planOf(label)
+			data := rowsOf(tc.field, label)
 			b := newRestrictionBackend(t, data)
 			p := newRestrictionProxy(t, b.url, 0)
 			if tc.translate != nil {
@@ -605,13 +612,14 @@ func TestParsedValueRestrictionStoredFields(t *testing.T) {
 				t.Fatalf("raw reads %d, listings %d; want %d, %d", b.rawReads, len(b.listings), tc.reads, tc.listings)
 			}
 			// The rows held by the stored field count: without them the answer would be smaller.
-			if r := p.parsedValueRestriction(p.labelTranslator, plan); r == nil || (tc.reads == 1 && !strings.Contains(r.pipe, quoteLogsQLIdent(tc.field)+":*")) {
+			if r := p.parsedValueRestriction(p.labelTranslator, plan); r == nil || (tc.reads == 1 && p.exposesLabel(p.labelTranslator, tc.field, label) && !strings.Contains(r.pipe, quoteLogsQLIdent(tc.field)+":*")) {
 				t.Fatalf("restriction %+v does not keep the rows of %s", r, tc.field)
 			}
 		})
 	}
 	// Mutant: a restriction that skips the listing loses the rows of the sanitized spelling.
-	b := newRestrictionBackend(t, rows("ID."))
+	plan := planOf("ID_")
+	b := newRestrictionBackend(t, rowsOf("ID.", "ID_"))
 	p := newRestrictionProxy(t, b.url, 0)
 	r := p.parsedValueRestriction(p.labelTranslator, plan)
 	r.verify = false
@@ -621,7 +629,7 @@ func TestParsedValueRestrictionStoredFields(t *testing.T) {
 	got, _, err := p.readRestrictedOrderedJSONRows(ctx, plan, r, reader, base, base, start.Add(-plan.window), start, end, time.Minute)
 	want, wantErr := fullReadSeries(t, p, plan, start, end, time.Minute)
 	if seriesBody(t, plan, got, err, start, end, time.Minute) == seriesBody(t, plan, want, wantErr, start, end, time.Minute) {
-		t.Fatal("the fixture does not need the listing: a row held only by the field ID. must change the answer")
+		t.Fatal("the fixture does not need the listing: a row held only by the field ID. must change the answer of ID_")
 	}
 }
 
@@ -880,9 +888,15 @@ func TestParsedValueRestrictionOverCapReadsInChunks(t *testing.T) {
 
 func TestParsedValueRestrictionExposures(t *testing.T) {
 	p := newRestrictionProxy(t, "http://127.0.0.1:1", 0)
-	for name, want := range map[string]bool{"ID": true, "ID.": true, "ID..": true, "I.D": false, "IDx": false, "_msg": false} {
+	for name, want := range map[string]bool{"ID": true, "ID.": false, "ID..": false, "I.D": false, "IDx": false, "_msg": false} {
 		if got := p.exposesLabel(p.labelTranslator, name, "ID"); got != want {
 			t.Fatalf("underscore style: field %q exposes ID %v, want %v", name, got, want)
+		}
+	}
+	// Loki renames a stored ID., ID.. or ID__ to ID_ at ingest: each exposes the label ID_.
+	for name, want := range map[string]bool{"ID_": true, "ID.": true, "ID..": true, "ID__": true, "ID-": true, "ID": false, "I.D": false} {
+		if got := p.exposesLabel(p.labelTranslator, name, "ID_"); got != want {
+			t.Fatalf("underscore style: field %q exposes ID_ %v, want %v", name, got, want)
 		}
 	}
 	p.labelTranslator = NewLabelTranslator(LabelStylePassthrough, nil)
@@ -989,10 +1003,10 @@ func TestParsedValueRestrictionTooLongReadsFullRows(t *testing.T) {
 func TestParsedValueRestrictionFallbackKeepsReadBudgetPerRead(t *testing.T) {
 	s0 := time.Unix(1700000400, 0).UTC()
 	start, end := s0.Add(time.Minute), s0.Add(6*time.Minute)
-	plan, _ := compileOrderedJSONMetric(`sum by (detected_level) (count_over_time({app="a"} | logfmt | ID="vvv" [1m]))`)
+	plan, _ := compileOrderedJSONMetric(`sum by (detected_level) (count_over_time({app="a"} | logfmt | ID_="vvv" [1m]))`)
 	rows := restrictionRows(s0, 200, "logfmt")
 	for i := 5; i < len(rows); i += 50 {
-		rows[i].vl, rows[i].loki = map[string]string{"ID.": "vvv"}, map[string]string{"ID": "vvv"}
+		rows[i].vl, rows[i].loki = map[string]string{"ID.": "vvv"}, map[string]string{"ID_": "vvv"}
 	}
 	answer := func(p *Proxy) []byte {
 		t.Helper()
@@ -1064,20 +1078,21 @@ func TestParsedValueRestrictionRemembersUnproven(t *testing.T) {
 		}},
 		{"sanitized spelling learned", nil, []request{
 			{"vvv", start, 2, 1, "uncovered"},  // the listing finds ID., not covered: the full read
-			{"vvv", start, 1, 0, "restricted"}, // ID. is now an alias of ID: restricted, proven by the cached listing
+			{"vvv", start, 1, 0, "restricted"}, // ID. is now an alias of ID_: restricted, proven by the cached listing
 			{"other1", start.Add(time.Minute), 1, 1, "restricted"},
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			rows := restrictionRows(s0, 2000, "logfmt")
 			for i := 5; i < len(rows); i += 50 {
-				rows[i].vl, rows[i].loki = map[string]string{"ID.": "vvv"}, map[string]string{"ID": "vvv"}
+				rows[i].vl, rows[i].loki = map[string]string{"ID.": "vvv"}, map[string]string{"ID_": "vvv"}
 			}
 			b := newRestrictionBackend(t, rows)
 			b.fieldNames = tc.fieldNames
 			p := newRestrictionProxy(t, b.url, 0)
 			for i, rq := range tc.requests {
-				plan, _ := compileOrderedJSONMetric(`sum by (detected_level) (count_over_time({app="a"} | logfmt | ID="` + rq.value + `" [1m]))`)
+				// Loki renames a stored ID. to ID_ at ingest: the filter on ID_ reads it.
+				plan, _ := compileOrderedJSONMetric(`sum by (detected_level) (count_over_time({app="a"} | logfmt | ID_="` + rq.value + `" [1m]))`)
 				want, wantErr := fullReadSeries(t, p, plan, rq.start, end, time.Minute)
 				b.reset()
 				got, outcome, err := collectRestricted(t, p, plan, rq.start, end)

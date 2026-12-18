@@ -2,6 +2,7 @@ package querycorpus_test
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"io"
@@ -433,7 +434,7 @@ func runMetricHandlerAtClock(t *testing.T, prof diffProfile, mr metricRequest, f
 		// The recorded VictoriaLogs requests were made at 500 series, the limit
 		// some of them name (a top-values `| limit 501`); they stay valid only
 		// at that limit, whatever the proxy's built-in default is.
-		MaxStatsQuerySeries: 500,
+		MaxStatsQuerySeries: cmp.Or(mr.seriesLimit, 500),
 		// The recordings hold the queries' requests only: the gates come from the recorded release, not from
 		// feature probes, which would add requests the oracles were never asked.
 		BackendFeatureProbesDisabled: true,

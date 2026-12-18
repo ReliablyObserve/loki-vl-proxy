@@ -695,6 +695,11 @@ func TestOrderedJSONRowProjection(t *testing.T) {
 		// Sanitized from a field without a common prefix (a leading digit or symbol).
 		{`sum by (key_1a) (count_over_time({env="prod"} | json | __error__="" [1m]))`, ""},
 		{`sum by (_x) (count_over_time({env="prod"} | json | __error__="" [1m]))`, ""},
+		// Loki renames a stored a. or a__ to a_ at ingest, and __a.b__ to __a_b__: every field with the lead.
+		{`sum by (a_) (count_over_time({env="prod"} | json | __error__="" [1m]))`,
+			" | fields _time, _stream, _msg, level, __error__, a_, a*"},
+		{`sum by (__a_b__) (count_over_time({env="prod"} | json | __error__="" [1m]))`,
+			" | fields _time, _stream, _msg, level, __a_b__, __a*, __error__"},
 	} {
 		t.Run(tc.query, func(t *testing.T) {
 			plan, ok := compileOrderedJSONMetric(tc.query)

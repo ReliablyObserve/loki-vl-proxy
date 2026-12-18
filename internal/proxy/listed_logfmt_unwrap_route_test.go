@@ -49,6 +49,12 @@ func TestListedLogfmtStepsMatchTheWholeWindow(t *testing.T) {
 	queries := []string{
 		`max_over_time({app="pay", level="info"} | logfmt a="amount" | unwrap a [5m])`,
 		`avg_over_time({app="pay", level="info"} | logfmt a="amount" | unwrap a [2m])`,
+		// Under a vector aggregation, with two keys, under label_replace (asked alone through the handlers), and a
+		// ranking with an offset.
+		`sum by (app) (max_over_time({app="pay", level="info"} | logfmt a="amount" | unwrap a [5m]))`,
+		`max_over_time({app="pay", level="info"} | logfmt a="amount", msg | unwrap a [5m])`,
+		`label_replace(max by (app) (max_over_time({app="pay", level="info"} | logfmt a="amount" | unwrap a [5m])), "x", "$1", "app", "(.*)")`,
+		`topk(1, max_over_time({app="pay", level="info"} | logfmt a="amount" | unwrap a [5m] offset 10m))`,
 	}
 	for _, tc := range []struct {
 		name    string
@@ -104,6 +110,59 @@ func listedStepsRows(s0 time.Time, raw func(at time.Duration, app string) string
 	return rows
 }
 
+var listedOutputSampleQueries = []string{
+	`max_over_time({app="pay"} | logfmt a="amount" | unwrap a [5m])`,
+	`avg_over_time({app="pay"} | logfmt a="amount" | unwrap duration(a) [5m])`,
+	`sum_over_time({app="pay"} | logfmt a="amount" | unwrap bytes(a) [5m])`,
+	`max_over_time({app="pay"} | logfmt amount="a" | unwrap amount [5m])`,
+	`sum by (app) (max_over_time({app="pay"} | logfmt a="amount" | unwrap a [5m]))`,
+	`max_over_time({app="pay"} | logfmt a="amount" | unwrap a [5m] offset 1m)`,
+	// Under parser hints: the source key is read only when the hints name it, the first pair wins when the label
+	// is all they require.
+	`max_over_time({app="pay"} | logfmt a="amount" | unwrap a [5m]) by (app)`,
+	`max_over_time({app="pay"} | logfmt a="amount" | unwrap a [5m]) by ()`,
+	`max_over_time({app="pay"} | logfmt a="amount" | unwrap a [5m]) by (amount)`,
+	`sum by (app) (sum_over_time({app="pay"} | logfmt a="amount" | unwrap a [5m]))`,
+	`sum(rate({app="pay"} | logfmt a="amount" | unwrap a [5m]))`,
+	`avg_over_time({app="pay"} | logfmt amount | unwrap amount [5m]) by ()`,
+}
+
+var listedOutputSampleBases = []map[string]string{
+	{"app": "pay"},
+	{"app": "pay", "a": "stored"},
+	{"app": "pay", "amount": "8"},
+	{"app": "pay", "a_extracted": "s"},
+	{"app": "pay", errorLabel: "x"},
+}
+
+// checkListedOutputSample compares the listed output sample of one line with the general parse and sample of the
+// same plan; it reports whether the sample read the line.
+func checkListedOutputSample(t *testing.T, query, line string, base map[string]string) bool {
+	t.Helper()
+	plan := listedLogfmtUnwrapPlan(query)
+	if plan == nil || plan.listedOutput == "" {
+		t.Fatalf("%s: no listed output", query)
+	}
+	builder := &orderedJSONMetricPlan{function: string(plan.rangeOp), window: plan.window}
+	value, keep, read := listedOutputSample(plan, line, cloneStringMap(base))
+	if !read {
+		return false
+	}
+	run, err := newTemplatePlanRun(t.Context(), plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := &templatePipelineEntry{line: line, labels: map[string]templateLabel{}}
+	for name, v := range base {
+		e.labels[name] = templateLabel{value: v}
+	}
+	labels, want, wantKeep, err := templateUnwrapSample(run, plan, builder, e)
+	if err != nil || keep != wantKeep || keep && (value != want && !(math.IsNaN(value) && math.IsNaN(want)) || !maps.Equal(labels, base)) {
+		t.Errorf("%s over %q with %v: %v %t, general %v %v %t %v", query, line, base, value, keep, labels, want, wantKeep, err)
+	}
+	return true
+}
+
 // TestListedOutputSampleMatchesTheGeneralSample: the sample a listed logfmt read takes straight from the line is the
 // general sample's (templateUnwrapSample over the entry's label maps) for every line and stored label set where it
 // answers, and it leaves to the general sample a stored label of the listed name, a stored error label and a value
@@ -115,53 +174,39 @@ func TestListedOutputSampleMatchesTheGeneralSample(t *testing.T) {
 		`amount=12.5`, `a=3 amount=4`, `amount=4 a=3`, `amount=4 a=`, `a= amount=4`, `amount=x7`, `amount="1 2"`,
 		`amount="7"`, `amount=1e3`, `amount=-0`, `msg="amount=9" amount=2`, `amount`, `amount=`, `level=info`, ``,
 		`amount=5 amount=6`, `a=1 a=2`, `amount="é"`, "amount=\xff", `amount=12ms`, `amount=3KB`, `amount=NaN`,
-		`amount=+Inf`, `amountx=5`, `Amount=5`, `amount=0x10`, `x="unterminated amount=5`,
-	}
-	bases := []map[string]string{
-		{"app": "pay"},
-		{"app": "pay", "a": "stored"},
-		{"app": "pay", "amount": "8"},
-		{"app": "pay", "a_extracted": "s"},
-		{"app": "pay", errorLabel: "x"},
-	}
-	queries := []string{
-		`max_over_time({app="pay"} | logfmt a="amount" | unwrap a [5m])`,
-		`avg_over_time({app="pay"} | logfmt a="amount" | unwrap duration(a) [5m])`,
-		`sum_over_time({app="pay"} | logfmt a="amount" | unwrap bytes(a) [5m])`,
-		`max_over_time({app="pay"} | logfmt amount="a" | unwrap amount [5m])`,
+		`amount=+Inf`, `amountx=5`, `Amount=5`, `amount=0x10`, `x="unterminated amount=5`, `a=1 amount=2 a=3`,
+		`amount=1 a=2 amount=3`, `a=1 a=2 amount=3`, `a-=4`, `1a=4`, "a=\uFFFD", `a="é" amount=2`,
 	}
 	answered := 0
-	for _, query := range queries {
-		plan := listedLogfmtUnwrapPlan(query)
-		if plan == nil || plan.listedOutput == "" {
-			t.Fatalf("%s: no listed output", query)
-		}
-		builder := &orderedJSONMetricPlan{function: string(plan.rangeOp), window: plan.window}
+	for _, query := range listedOutputSampleQueries {
 		for _, line := range lines {
-			for _, base := range bases {
-				value, keep, read := listedOutputSample(plan, line, cloneStringMap(base))
-				if !read {
-					continue
-				}
-				answered++
-				run, err := newTemplatePipelineRun(t.Context(), plan.stages)
-				if err != nil {
-					t.Fatal(err)
-				}
-				e := &templatePipelineEntry{line: line, labels: map[string]templateLabel{}}
-				for name, v := range base {
-					e.labels[name] = templateLabel{value: v}
-				}
-				labels, want, wantKeep, err := templateUnwrapSample(run, plan, builder, e)
-				if err != nil || keep != wantKeep || keep && (value != want && !(math.IsNaN(value) && math.IsNaN(want)) || !maps.Equal(labels, base)) {
-					t.Errorf("%s over %q with %v: %v %t, general %v %v %t %v", query, line, base, value, keep, labels, want, wantKeep, err)
+			for _, base := range listedOutputSampleBases {
+				if checkListedOutputSample(t, query, line, base) {
+					answered++
 				}
 			}
 		}
 	}
-	if answered < len(queries)*len(lines) {
+	if answered < len(listedOutputSampleQueries)*len(lines) {
 		t.Fatalf("the sample answered %d entries: the run proves little", answered)
 	}
+}
+
+// FuzzListedOutputSampleMatchesTheGeneralSample: over any line, the listed output sample (the alias read from the
+// line's pairs, under Loki's parser hints or without them) answers as the general parse and sample of the same plan.
+//
+// conformance: semantics/unwrap-extraction-list-range-grouping-hints
+func FuzzListedOutputSampleMatchesTheGeneralSample(f *testing.F) {
+	for _, line := range []string{`a=3 amount=4`, `amount=4 a=3`, `amount=1 a=2 amount=3`, "a=\uFFFD", `x="unterminated amount=5`} {
+		f.Add(line, uint8(7), uint8(0))
+	}
+	f.Fuzz(func(t *testing.T, line string, query, base uint8) {
+		if len(line) > 256 {
+			return
+		}
+		q := listedOutputSampleQueries[int(query)%len(listedOutputSampleQueries)]
+		checkListedOutputSample(t, q, line, listedOutputSampleBases[int(base)%len(listedOutputSampleBases)])
+	})
 }
 
 // TestListedLogfmtUnwrapRouteNarrowsTheRead: a list that leaves the unwrapped label out reads only the entries that
@@ -182,6 +227,9 @@ func TestListedLogfmtUnwrapRouteNarrowsTheRead(t *testing.T) {
 		{`max_over_time({app="pay"} | logfmt msg | unwrap service_name [5m])`, `{app="pay"}`},
 		{`max_over_time({app="pay"} | logfmt msg | unwrap msg_extracted [5m])`, `{app="pay"}`},
 		{`max_over_time({app="pay"} | logfmt a="amount" | unwrap a [5m])`, `{app="pay"}`},
+		{`sum by (app) (max_over_time({app="pay"} | logfmt msg | unwrap amount [5m]))`, `{app="pay"} | amount!=""`},
+		{`max_over_time({app="pay"} | logfmt msg, route | unwrap amount [5m] offset 1h)`, `{app="pay"} | amount!=""`},
+		{`max_over_time({app="pay"} | logfmt msg, a="amount" | unwrap a [5m])`, `{app="pay"}`},
 	} {
 		plan := p.listedLogfmtUnwrapRoute(t.Context(), tc.query)
 		if plan == nil {

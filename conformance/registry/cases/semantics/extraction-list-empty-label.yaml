@@ -18,6 +18,11 @@ why: |
   internal/querycorpus, VictoriaLogs v1.49.0 and v1.53.0): the bare range
   functions over an extraction list naming a key some lines lack, on an instant
   query (count_over_time, rate, bytes_over_time) and on query_range.
+  TestExtractionListParentHintsMatchLoki (VictoriaLogs v1.49.0 and v1.56.0,
+  testdata/extraction-list-parent-hints-loki-diff.jsonl.gz) records the same
+  defect under a sum's parser hints, on lines whose listed key is missing or
+  quoted: 14 queries differ from Loki in 224 runs, each listed under this case
+  in extractionListParentHintsKnown.
 request:
   method: GET
   path: /loki/api/v1/query
