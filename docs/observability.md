@@ -640,7 +640,9 @@ used both sources. A waiter may share work performed on another replica.
 `cache_result` records the request cache outcome. Lookup hits, misses,
 stale entries, bytes and time include intermediate lookups.
 
-The Docker compatibility job (`core`) uploads `e2e-query-visibility`.
+The Docker compatibility job (`core`) shows request costs and Loki matches
+in its GitHub Actions summary and uploads `e2e-query-visibility`. A missing
+or duplicate combination of shape, lowering mode and phase fails the job.
 Each JSON line records a first read, exact repeat, one-minute shift or
 limit rejection for
 `labels`, `label_values` or `sum(count_over_time(...[5m]))` with query-plan

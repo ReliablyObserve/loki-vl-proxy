@@ -62,6 +62,8 @@ proxy: |
   cache hits or backend attempts. Exact repeats require cache-only reads
   and zero observed backend attempts. The e2e-query-visibility artifact
   records both backend pools, cache hits, elapsed time and Loki matches.
+  VisibilitySummaryTest checks the job summary for missing or duplicate
+  observations, invalid costs and mismatches across all 24 combinations.
 
 implementation:
   - internal/proxy/query_visibility_shape.go
