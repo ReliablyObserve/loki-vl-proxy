@@ -48,14 +48,6 @@
     "delegation": "RangeAgg route pipeline",
     "q": "count_over_time({app=~\"bare-.*\"} | logfmt | drop __error__ [1m])"
   },
-  "q-0640d6e7bfcb": {
-    "case": "semantics/delegated-metric-status-differs",
-    "classes": {
-      "answers status 200 where Loki answers 400": "Loki fails the query on a pipeline error series; the proxy answers 200"
-    },
-    "delegation": "RangeAgg route unwrap pipeline",
-    "q": "max_over_time({app=\"x\"} | json | k!=\"zz\" | unwrap duration(x) | __error_details__=\"\" | __error__=\"SampleExtractionErr\" [2m])"
-  },
   "q-0706b2c619ee": {
     "case": "semantics/delegated-metric-series-set-differs",
     "classes": {
@@ -77,14 +69,6 @@
     },
     "delegation": "RangeAgg route pipeline",
     "q": "count_over_time({service_name=\"payment-service\"} | logfmt [1m])"
-  },
-  "q-09d5f551a82a": {
-    "case": "semantics/delegated-metric-status-differs",
-    "classes": {
-      "answers status 200 where Loki answers 400": "Loki fails the query on a pipeline error series; the proxy answers 200"
-    },
-    "delegation": "RangeAgg route unwrap pipeline",
-    "q": "max_over_time({app=\"x\"} | logfmt | unwrap duration_seconds(x) | __error__=\"SampleExtractionErr\" [5m])"
   },
   "q-0aab301a3823": {
     "case": "semantics/delegated-metric-series-set-differs",
@@ -351,14 +335,6 @@
     "delegation": "Rank operand RangeAgg route unwrap pipeline",
     "q": "sort(stddev_over_time({service_name=\"api-gateway\"} | json | unwrap duration_ms | __error__=\"\" [5m]))"
   },
-  "q-2b32df2fa660": {
-    "case": "semantics/delegated-metric-status-differs",
-    "classes": {
-      "answers status 200 where Loki answers 400": "Loki fails the query on a pipeline error series; the proxy answers 200"
-    },
-    "delegation": "RangeAgg route unwrap pipeline",
-    "q": "sum_over_time({service_name=\"pay\"} | logfmt | unwrap v | __error__!=\"\" [5m])"
-  },
   "q-2b3e992ff29a": {
     "case": "semantics/delegated-unpack-label-read-adds-series",
     "classes": {
@@ -385,14 +361,6 @@
     },
     "delegation": "RangeAgg route pipeline",
     "q": "count_over_time({app=~\"bare-.*\"} | logfmt [2m])"
-  },
-  "q-358873a6b7cf": {
-    "case": "semantics/delegated-metric-status-differs",
-    "classes": {
-      "answers status 200 where Loki answers 400": "Loki fails the query on a pipeline error series; the proxy answers 200"
-    },
-    "delegation": "RangeAgg route unwrap pipeline",
-    "q": "max_over_time({app=\"x\"} | json | k!=\"zz\" | unwrap duration_seconds(v) | __error__=\"SampleExtractionErr\" | k!=\"a\" [5m])"
   },
   "q-370d3758107a": {
     "case": "semantics/delegated-unpack-label-read-adds-series",
@@ -1065,7 +1033,7 @@
   "q-9de25e32cebd": {
     "case": "semantics/unwrap-conversion-error-postfilter-forms",
     "classes": {
-      "answers status 200 where Loki answers 400": "Loki fails the query on a pipeline error series; the proxy answers 200"
+      "writes another error text": "Loki fails the query on the pipeline error of a line of its first failing step; the proxy's conversion check names a line outside that step (its lookup reads one bucket on each side and replays the rows in VictoriaLogs' order)"
     },
     "delegation": "RangeAgg route unwrap pipeline",
     "q": "sum_over_time({service_name=\"payment-service\"} | logfmt | unwrap msg | __error__!=\"\" [5m])"
@@ -1467,14 +1435,6 @@
     },
     "delegation": "VectorAgg route pipeline",
     "q": "sum by (region) (count_over_time({app=\"api-gateway\"} | json | region=~\"us-east-1|eu-west-1\" [1m]))"
-  },
-  "q-e5fc086db5f5": {
-    "case": "semantics/delegated-metric-status-differs",
-    "classes": {
-      "answers status 200 where Loki answers 400": "Loki fails the query on a pipeline error series; the proxy answers 200"
-    },
-    "delegation": "RangeAgg route unwrap pipeline",
-    "q": "max_over_time({app=\"x\"} | json | drop __error__ | unwrap v | __error__=\"SampleExtractionErr\" | __error__=~\".*\" [30s])"
   },
   "q-e6b6fede88fd": {
     "case": "semantics/delegated-metric-values-differ",

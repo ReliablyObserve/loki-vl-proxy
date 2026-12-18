@@ -46,7 +46,7 @@ func TestRegexpSelectorPreservesUnwrapCounting(t *testing.T) {
 // rejects, and which the detection evaluates. The commented status is Loki
 // 3.7.7's answer captured on a fixture holding such values
 // (semantics/unwrap-conversion-error).
-// conformance: semantics/unwrap-conversion-error, semantics/unwrap-conversion-error-postfilter-forms, parser-error-and-label-collision
+// conformance: semantics/unwrap-conversion-error, semantics/unwrap-conversion-error-postfilter-forms, semantics/unwrap-conversion-error-rejected-only-filters, parser-error-and-label-collision
 func TestUnwrapErrorProbePlans(t *testing.T) {
 	const sel = `{service_name="pay"}`
 	for _, tc := range []struct {
@@ -84,12 +84,14 @@ func TestUnwrapErrorProbePlans(t *testing.T) {
 		{query: `sum_over_time(` + sel + ` | logfmt | unwrap v [5m]) * 2`, probes: 1}, // 400
 		{query: `sum_over_time(` + sel + ` | logfmt | unwrap v [5m]) / sum_over_time(` + sel + ` | logfmt | unwrap n [5m])`, probes: 2},
 		{query: `count_over_time(` + sel + ` | logfmt [5m])`, probes: 0},
+		// A filter that keeps only the rejected samples: the plan writes it after the gate, so the check counts the
+		// flagged rows (semantics/unwrap-conversion-error-rejected-only-filters).
+		{query: `sum_over_time(` + sel + ` | logfmt | unwrap v | __error__="SampleExtractionErr" [5m])`, probes: 1}, // 400
+		{query: `sum_over_time(` + sel + ` | logfmt | unwrap v | __error__!="" [5m])`, probes: 1},                   // 400
 		// Outside what the detection evaluates: VictoriaLogs' answer to the post
 		// filter differs from Loki's for a failing row, so the query answers as
 		// before (semantics/unwrap-conversion-error-postfilter-forms).
-		{query: `sum_over_time(` + sel + ` | logfmt | unwrap v | __error__="SampleExtractionErr" [5m])`, probes: 0}, // 400 in Loki
-		{query: `sum_over_time(` + sel + ` | logfmt | unwrap v | __error__!="" [5m])`, probes: 0},                   // 400 in Loki
-		{query: `sum_over_time(` + sel + ` | logfmt | unwrap v | v > 3 [5m])`, probes: 0},                           // 400 in Loki
+		{query: `sum_over_time(` + sel + ` | logfmt | unwrap v | v > 3 [5m])`, probes: 0}, // 400 in Loki
 		{query: `sum_over_time(` + sel + ` | logfmt | unwrap v | n > 3 [5m])`, probes: 0},
 		{query: `sum_over_time(` + sel + ` | logfmt | unwrap v | __error__="" or v="1" [5m])`, probes: 0},
 	} {
@@ -418,7 +420,7 @@ func newConversionFakeVL(t *testing.T, fake *conversionFakeVL) *httptest.Server 
 // parser gives the line another value (an array, a key named like stored
 // metadata), where the metric's answer stands. The status the route records is
 // the status sent.
-// conformance: semantics/unwrap-conversion-error, semantics/unwrap-conversion-error-keep-and-pattern, status-400, parser-error-and-label-collision, loki_api_v1_query_range, loki_api_v1_query
+// conformance: semantics/unwrap-conversion-error, semantics/unwrap-conversion-error-keep-and-pattern, semantics/unwrap-conversion-error-rejected-only-filters, status-400, parser-error-and-label-collision, loki_api_v1_query_range, loki_api_v1_query
 func TestUnwrapConversionErrorAnswersLokiText(t *testing.T) {
 	at := time.Unix(1700000000, 0)
 	stream := `{detected_level="unknown",service_name="pay"}`
@@ -522,6 +524,17 @@ func TestUnwrapConversionErrorAnswersLokiText(t *testing.T) {
 		{"a pattern parser's capture", "/loki/api/v1/query_range", rangeParams(`sum_over_time({service_name="pay"} | pattern "<_> <y>" | unwrap y [5m])`),
 			[]map[string]string{row(badTS, "n=1 v=x7 t=abc", map[string]string{"y": "v=x7 t=abc"})}, []map[string]string{storedLogfmt},
 			`{__error__="SampleExtractionErr", __error_details__="strconv.ParseFloat: parsing \"v=x7 t=abc\": invalid syntax", detected_level="unknown", service_name="pay", y="v=x7 t=abc"}`},
+		// A filter after the unwrap that keeps only the rejected samples follows the gate: the flagged row reaches the
+		// counter, and Loki fails on it.
+		{"a filter after the unwrap that keeps only the rejected samples", "/loki/api/v1/query_range", rangeParams(`sum_over_time({service_name="pay"} | logfmt | unwrap v | __error__="SampleExtractionErr" [5m])`),
+			[]map[string]string{logfmtBad}, []map[string]string{storedLogfmt},
+			`{__error__="SampleExtractionErr", __error_details__="strconv.ParseFloat: parsing \"x7\": invalid syntax", detected_level="unknown", n="1", service_name="pay", t="abc", v="x7"}`},
+		{"a non-empty error filter after the unwrap, instant", "/loki/api/v1/query", url.Values{"query": {`sum(sum_over_time({service_name="pay"} | logfmt | unwrap v | __error__!="" [5m]))`}, "time": {strconv.FormatInt(badTS.Add(time.Minute).UnixNano(), 10)}},
+			[]map[string]string{logfmtBad}, []map[string]string{storedLogfmt},
+			`{__error__="SampleExtractionErr", __error_details__="strconv.ParseFloat: parsing \"x7\": invalid syntax", detected_level="unknown", service_name="pay", v="x7"}`},
+		// Every value converts: Loki's filter drops each sample and answers no series.
+		{"a filter after the unwrap that keeps only the rejected samples, every value converts", "/loki/api/v1/query_range", rangeParams(`sum_over_time({service_name="pay"} | logfmt | unwrap v | __error__="SampleExtractionErr" [5m])`),
+			[]map[string]string{row(badTS, "n=1 v=5 t=abc", map[string]string{"n": "1", "v": "5", "t": "abc"})}, []map[string]string{row(badTS, "n=1 v=5 t=abc", nil)}, ""},
 		{"a JSON array VictoriaLogs renders as a string", "/loki/api/v1/query_range", rangeParams(`sum by (service_name) (sum_over_time({service_name="pay"} | json | unwrap v [5m]))`),
 			[]map[string]string{row(badTS, `{"v":[1,2]}`, map[string]string{"v": "[1,2]"})}, []map[string]string{row(badTS, `{"v":[1,2]}`, nil)}, ""},
 		{"a parsed key named like stored metadata", "/loki/api/v1/query_range", rangeParams(`sum by (service_name) (sum_over_time({service_name="pay"} | logfmt | unwrap x [5m]))`),
@@ -536,6 +549,9 @@ func TestUnwrapConversionErrorAnswersLokiText(t *testing.T) {
 			if tc.series == "" {
 				if rec.Code != http.StatusOK {
 					t.Fatalf("Loki answers this line with the metric: got %d %s", rec.Code, rec.Body)
+				}
+				if strings.Contains(tc.params.Get("query"), `__error__="SampleExtractionErr"`) && !strings.Contains(rec.Body.String(), `"result":[]`) {
+					t.Fatalf("a filter that keeps only the rejected samples leaves Loki no series: %s", rec.Body)
 				}
 				return
 			}

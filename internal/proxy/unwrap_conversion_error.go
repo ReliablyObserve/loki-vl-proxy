@@ -20,6 +20,7 @@ import (
 
 	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translate"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translator"
 	"github.com/grafana/jsonparser"
 )
@@ -143,7 +144,9 @@ func unwrapErrorProbeFor(ra *logqlpkg.RangeAggregation, parent *logqlpkg.VectorA
 // failed can pass them (Loki then fails the query), known whether the detection evaluates them the way Loki does.
 // A filter on __error__ or __error_details__ is decided here: at that point Loki holds __error__ as
 // SampleExtractionErr and __error_details__ empty (recorded). VictoriaLogs' rows hold neither, so a filter that
-// keeps Loki's failing line but drops a VictoriaLogs row hides the line from the counter: not evaluated. A string
+// keeps Loki's failing line but drops a VictoriaLogs row hides the line from the counter: not evaluated, unless it
+// keeps only the rejected samples (lower.UnwrapRejectedOnlyFilter), which the plan writes after the gate as a read of
+// the flagged rows (semantics/unwrap-conversion-error-rejected-only-filters). A string
 // filter on another label is evaluated per line (unwrapLabelFilterKeeps). Anything else (a numeric comparison, a
 // group, and, or) is not evaluated.
 func unwrapErrorPostFilters(post []logqlpkg.Stage) (fails, known bool) {
@@ -174,7 +177,7 @@ func unwrapErrorPostFilters(post []logqlpkg.Stage) (fails, known bool) {
 		switch {
 		case !lokiKeeps:
 			fails = false
-		case !vlKeeps:
+		case !vlKeeps && !lower.UnwrapRejectedOnlyFilter(lf):
 			return false, false
 		}
 	}
@@ -297,7 +300,10 @@ func unwrapLookupQuery(base, field, conv string) string {
 
 // unwrapBadField is the counting gate's flag: 0 a value that makes a sample, 1 a value the conversion rejects,
 // 2 nan, 3 infinity (read as inf, then 0).
-const unwrapBadField = "__lvp_bad"
+const unwrapBadField = translate.UnwrapRejectedField
+
+// unwrapRejectedOnlyPipe is translate.UnwrapRejectedOnlyPipe as one pipe of unwrapSplitPipes.
+var unwrapRejectedOnlyPipe = strings.TrimPrefix(translate.UnwrapRejectedOnlyPipe, " | ")
 
 // unwrapGateFieldRE finds the pipe that may start an unwrap gate: the format pipe of a stringified gate (group 1)
 // or the filter of a text gate (group 2).
@@ -344,6 +350,31 @@ func unwrapCountingRewrite(query string, accept func(field, conv string) (errors
 	}
 	base = query[:at]
 	return base + unwrapCountedGateMode(field, conv, errors, stringify) + rest, base, field, conv, errors, true
+}
+
+// unwrapRejectedOnlyRows rewrites a raw-row read whose plain unwrap gate is followed by the filter that keeps only
+// the rejected samples (translate.UnwrapRejectedOnlyPipe) into the counting gate with that filter: the plain gate
+// drops the rows the filter keeps, so the read held no row, where the counting gate flags them and the filter keeps
+// them. The evaluator then reads the rows whose value does not convert, makes no sample of them and reports them to
+// the conversion check (reportUnwrapRejectedRow), as Loki keeps only those samples and fails on the first one
+// (semantics/unwrap-conversion-error-rejected-only-filters). Any other query is returned unchanged.
+func unwrapRejectedOnlyRows(query string) string {
+	if !strings.Contains(query, translate.UnwrapRejectedOnlyPipe) {
+		return query
+	}
+	for _, m := range unwrapGateFieldRE.FindAllStringSubmatchIndex(query, -1) {
+		name, form, ok := translator.UnwrapGateMarker(query[m[0]:m[1]])
+		if !ok {
+			continue
+		}
+		for _, c := range []string{"", "duration", "bytes"} {
+			gate := translator.UnwrapGateForForm(name, c, form)
+			if strings.HasPrefix(query[m[0]:], gate+translate.UnwrapRejectedOnlyPipe) {
+				return query[:m[0]] + unwrapCountedGateMode(name, c, true, form) + query[m[0]+len(gate):]
+			}
+		}
+	}
+	return query
 }
 
 // unwrapGroupStatsByFlag adds the flag to the grouping of every stats pipe of rest (the pipes after the gate) but a
@@ -429,6 +460,11 @@ var unwrapRowPipes = []string{"math ", "unpack_json ", "unpack_logfmt ", "delete
 // unwrapRowPipe reports a pipe the flag passes: a row-wise pipe, or a filter on the proxy's own fields (the window
 // phase, the rate's presence), which flagged rows pass like any other.
 func unwrapRowPipe(pipe string) bool {
+	if pipe == unwrapRejectedOnlyPipe {
+		// The lowering's filter after the gate of a query that keeps only the rejected samples: it keeps the
+		// flagged rows the counter reads.
+		return true
+	}
 	if strings.HasPrefix(pipe, "filter __lvp_") {
 		return !strings.Contains(pipe, " or ") && !strings.Contains(pipe, unwrapBadField)
 	}

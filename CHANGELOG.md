@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- An unwrap followed by a filter that keeps only the samples whose value does not convert answered 200 with no
+  series where Loki fails with `SampleExtractionErr`: `max_over_time({app="x"} | logfmt | unwrap duration_seconds(x) |
+  __error__="SampleExtractionErr" [5m])` and `sum_over_time({service_name="pay"} | logfmt | unwrap v | __error__!=""
+  [5m])`. The filter was sent ahead of the unwrap's conversion check, where it left no row to check. The query plan now
+  places it after the check, so these queries answer Loki's 400 with its complete text, and no series when every value
+  converts.
 - An unwrap after a `keep` stage or a `| pattern` parser answered 200 where Loki fails with `SampleExtractionErr` on a
   value that does not convert: `first_over_time({app="api-gateway"} | json | keep app, duration_ms | unwrap
   duration_ms [5m])` left the line out where Loki answers `pipeline error: 'SampleExtractionErr' for series:

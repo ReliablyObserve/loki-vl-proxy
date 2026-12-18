@@ -121,6 +121,8 @@ func unwrapLog(sel *queryplan.LogSelect, prof Profile, owner string) (metricLog,
 	if err != nil {
 		return metricLog{}, nil, err
 	}
+	rejectedOnly := false
+	rest.Stages, rejectedOnly = withoutRejectedOnlyFilters(sel, rest.Stages)
 	if namesReservedFieldFor(u.Label, prof.Label) {
 		return metricLog{}, nil, &NotLoweredError{Construct: owner + " " + reservedStageConstruct}
 	}
@@ -137,8 +139,103 @@ func unwrapLog(sel *queryplan.LogSelect, prof Profile, owner string) (metricLog,
 	if textReadAsClause(log) || !log.parser && textHas(log, "| unpack_") || readsUnwrapOrParser(&rest, log, true, !log.parser) {
 		return metricLog{}, nil, quotedClauseError(owner)
 	}
+	log.rejectedOnly = rejectedOnly
 	return log, u, nil
 }
+
+// withoutRejectedOnlyFilters is rest, the stages of sel without its unwrap stage, less the label filters after the
+// unwrap that keep only the samples the conversion rejects (UnwrapRejectedOnlyFilter), and whether it held one. Each
+// other stage stays where it stands: a filter after the unwrap on any other label is read before the gate, where the
+// rows hold the same labels (the gate defines only the value). Such a filter is written after the gate instead
+// (translate.UnwrapRejectedOnlyPipe): before it, it would test the empty __error__ of every row the gate reads and
+// leave none for the gate to flag.
+func withoutRejectedOnlyFilters(sel *queryplan.LogSelect, rest []queryplan.Stage) ([]queryplan.Stage, bool) {
+	at := slices.IndexFunc(sel.Stages, func(st queryplan.Stage) bool { _, ok := st.(*queryplan.Unwrap); return ok })
+	if at < 0 {
+		return rest, false
+	}
+	found := false
+	out := rest[:at]
+	for _, st := range rest[at:] {
+		if lf, ok := st.(*queryplan.LabelFilter); ok && UnwrapRejectedOnlyFilter(lf) {
+			found = true
+			continue
+		}
+		out = append(out, st)
+	}
+	return out, found
+}
+
+// UnwrapRejectedOnlyFilter reports a label filter after an unwrap that keeps only the samples the conversion
+// rejects: one string comparison of __error__ that Loki's mark of such a sample (SampleExtractionErr) passes and
+// the empty value of a sample that converts fails, as `__error__="SampleExtractionErr"` and `__error__!=""` do.
+// A group, an and, an or and any other label are not read here.
+func UnwrapRejectedOnlyFilter(lf *queryplan.LabelFilter) bool {
+	e := lf.Expr
+	if e == nil || !e.IsLeaf() || strings.HasPrefix(strings.TrimSpace(lf.Raw), "(") || e.Kind != logql.LabelFilterValueString || e.Name != unwrapErrorLabel {
+		return false
+	}
+	cond, err := translate.NewLabelFilterCondition(e.Name, e.Cmp, e.Value)
+	return err == nil && cond.Matches(unwrapRejectedMark) && !cond.Matches("")
+}
+
+// WritesUnwrapRejectedOnly reports a plan with, at any depth, a range function over an unwrapped label whose filter
+// after the unwrap keeps only the samples the conversion rejects (UnwrapRejectedOnlyFilter): the lowering writes it
+// after the gate (translate.UnwrapRejectedOnlyPipe), where the string translator writes it ahead of the gate, where it
+// tests the empty __error__ of every row and leaves no row for the conversion check. The proxy serves such a plan from
+// the lowering under the flip of its construct (semantics/unwrap-conversion-error-rejected-only-filters); the shadows
+// hold it to Loki, not to the translator.
+func WritesUnwrapRejectedOnly(p *queryplan.Plan) bool {
+	var walk func(n queryplan.Node) bool
+	walk = func(n queryplan.Node) bool {
+		switch n := n.(type) {
+		case *queryplan.RangeAgg:
+			return n.In != nil && rejectsOnly(n.In)
+		case *queryplan.VectorAgg:
+			return walk(n.In)
+		case *queryplan.Rank:
+			return walk(n.In)
+		case *queryplan.LabelReplace:
+			return walk(n.In)
+		case *queryplan.BinOp:
+			return walk(n.L) || walk(n.R)
+		}
+		return false
+	}
+	return walk(p.Root)
+}
+
+// ServesUnwrapRejectedOnly reports the plans of WritesUnwrapRejectedOnly whose root reads the rejected-only filter: a
+// range function alone or under vector aggregations. An operand of a binary operation, a ranking or a label_replace
+// call is translated as a query of its own by the handlers, which reach it there.
+func ServesUnwrapRejectedOnly(p *queryplan.Plan) bool {
+	n := p.Root
+	for {
+		v, ok := n.(*queryplan.VectorAgg)
+		if !ok {
+			break
+		}
+		n = v.In
+	}
+	ra, ok := n.(*queryplan.RangeAgg)
+	return ok && ra.In != nil && rejectsOnly(ra.In)
+}
+
+// rejectsOnly reports a log query with a filter after its unwrap stage that keeps only the rejected samples.
+func rejectsOnly(sel *queryplan.LogSelect) bool {
+	at := slices.IndexFunc(sel.Stages, func(st queryplan.Stage) bool { _, ok := st.(*queryplan.Unwrap); return ok })
+	return at >= 0 && slices.ContainsFunc(sel.Stages[at+1:], func(st queryplan.Stage) bool {
+		lf, ok := st.(*queryplan.LabelFilter)
+		return ok && UnwrapRejectedOnlyFilter(lf)
+	})
+}
+
+// unwrapErrorLabel and unwrapRejectedMark are the label Loki marks a sample's error in and its value for a value the
+// unwrap conversion rejects.
+const (
+	unwrapErrorLabel   = "__error__"
+	unwrapRejectedMark = "SampleExtractionErr"
+)
 
 // withoutUnwrap is a range aggregation that reads no unwrapped value (absent_over_time) written with an unwrap
 // stage: the translator drops the stage, so the aggregation is the same over the query without it.
@@ -636,7 +733,7 @@ func (q *unwrapQuery) text(log metricLog, field, conv, keys string, prof Profile
 		match, convert = translate.UnwrapGatePartsStored(field, conv)
 	}
 	inRange := translate.UnwrapInRange(conv)
-	n := len(match) + len(convert) + len(translate.UnwrapFilterPipe) + len(inRange) + len(keys) + len(q.ahead)
+	n := len(match) + len(convert) + len(translate.UnwrapFilterPipe) + len(inRange) + len(keys) + len(q.ahead) + len(translate.UnwrapRejectedOnlyPipe)
 	for _, p := range q.pipes {
 		n += len(p) + 1
 	}
@@ -650,6 +747,9 @@ func (q *unwrapQuery) text(log metricLog, field, conv, keys string, prof Profile
 	b.WriteString(convert)
 	b.WriteString(translate.UnwrapFilterPipe)
 	b.WriteString(inRange)
+	if log.rejectedOnly {
+		b.WriteString(translate.UnwrapRejectedOnlyPipe)
+	}
 	for _, p := range q.pipes {
 		b.WriteByte(' ')
 		b.WriteString(p)

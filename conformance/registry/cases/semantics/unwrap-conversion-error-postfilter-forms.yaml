@@ -18,9 +18,17 @@ why: |
   __error_details__. For the other forms the query answers as before (200,
   without the rows that do not convert), where Loki fails it:
 
-  - a filter that keeps only the error: `| unwrap v | __error__="SampleExtractionErr"`,
-    `| unwrap v | __error__!=""`, `| unwrap v | __error__=~"Sample.+"`
-    (VictoriaLogs rows have no __error__, so the query reads no row);
+  - a filter that keeps only the error (`| unwrap v | __error__="SampleExtractionErr"`,
+    `| unwrap v | __error__!=""`): the plan writes it after the gate since
+    semantics/unwrap-conversion-error-rejected-only-filters, which closes these
+    forms but one row. `sum_over_time({service_name="payment-service"} | logfmt |
+    unwrap msg | __error__!="" [5m])` (q-9de25e32cebd) answers Loki's instant 400,
+    but its range answers name another series than Loki's: the conversion check's
+    lookup widens the flagged bucket by one bucket on each side and replays the
+    rows in VictoriaLogs' order, so it can name a row of the next step, and on a
+    range longer than the step the per-line series read starts one step before the
+    query's start, not one range before, so it misses rows of Loki's first failing
+    step;
   - a comparison: `| unwrap v | v > 3` (Loki 3.7.7 answers 400 on a value v
     that does not parse; VictoriaLogs' `v:>3` drops it), `| unwrap v | n > 3`;
   - an and/or expression: `| unwrap v | __error__="" or v="1"`.

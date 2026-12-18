@@ -2276,6 +2276,8 @@ func (p *Proxy) collectRangeMetricSamples(ctx context.Context, baseQuery string,
 	// carries the derivation pipes, which filter nothing, so the pipe-free row
 	// count precheck runs on the query without them.
 	streamIdentity := slices.Contains(groupBy, "_stream") && slices.Contains(groupBy, "level") && slices.Contains(groupBy, "detected_level")
+	// A filter after the unwrap that keeps only the rejected samples reads the rows the counting gate flags.
+	baseQuery = unwrapRejectedOnlyRows(baseQuery)
 	precheckQuery := baseQuery
 	lt := p.labelsFor(ctx)
 	if streamIdentity {

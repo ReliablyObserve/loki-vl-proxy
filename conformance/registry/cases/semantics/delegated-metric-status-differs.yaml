@@ -23,6 +23,10 @@ why: |
   Closed: an unwrap after a keep stage or a pattern parser over a value that does not convert answers Loki's
   SampleExtractionErr (semantics/unwrap-conversion-error-keep-and-pattern); 14 rows left the list, 10 of them
   listed under this case.
+
+  Closed: an unwrap followed by a filter that keeps only the rejected samples answers Loki's SampleExtractionErr
+  (semantics/unwrap-conversion-error-rejected-only-filters); 5 rows left the list,
+  all listed under this case.
 request:
   method: GET
   path: /loki/api/v1/query_range
