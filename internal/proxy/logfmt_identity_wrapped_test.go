@@ -445,3 +445,220 @@ func TestLogfmtIdentityWrappedOperandReadInSpans(t *testing.T) {
 		})
 	}
 }
+
+// flaggedWindowBackend is a VictoriaLogs whose rows hold line(k) in the k-th bucket (bucket wide) and whose distinct
+// lines are line(0..distinct-1): the whole-window screen (the bound count and the distinct lines) waits screenDelay
+// first, or until the request is cancelled. The calls are counted by kind: bound (with its window), distinct, line
+// (the line read), rows (a raw read, with its window's length) and other.
+func flaggedWindowBackend(t *testing.T, line func(k int64) string, distinct int64, bucket, screenDelay time.Duration) (*httptest.Server, func() []string) {
+	t.Helper()
+	var mu sync.Mutex
+	var calls []string
+	note := func(kind string) {
+		mu.Lock()
+		calls = append(calls, kind)
+		mu.Unlock()
+	}
+	wait := func(r *http.Request) {
+		select {
+		case <-time.After(screenDelay):
+		case <-r.Context().Done():
+		}
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		query := r.Form.Get("query")
+		switch r.URL.Path {
+		case "/select/logsql/field_names":
+			_, _ = w.Write([]byte(`{"values":[{"value":"_msg","hits":100},{"value":"app","hits":100}]}`))
+		case "/select/logsql/stream_field_names":
+			_, _ = w.Write([]byte(`{"values":[{"value":"app","hits":1}]}`))
+		case "/select/logsql/stats_query_range":
+			from, _ := parseVLStatsTime(r.Form.Get("start"))
+			to, _ := parseVLStatsTime(r.Form.Get("end"))
+			step, _ := parseVLWholeDuration(r.Form.Get("step"))
+			if !strings.Contains(query, "_msg) count() as c") {
+				note("other")
+				_, _ = w.Write([]byte(`{"status":"success","data":{"resultType":"matrix","result":[]}}`))
+				return
+			}
+			note("line")
+			values := map[string][]string{}
+			var order []string
+			for k := statsExtentFloorDiv(from, step); k*step < to; k++ {
+				l := line(k * step / int64(bucket))
+				if values[l] == nil {
+					order = append(order, l)
+				}
+				values[l] = append(values[l], fmt.Sprintf(`[%.9f,"1"]`, float64(k*step)/1e9))
+			}
+			series := make([]string, 0, len(order))
+			for _, l := range order {
+				series = append(series, fmt.Sprintf(`{"metric":{"__name__":"c","_stream":"{app=\"a\"}","_msg":%q},"values":[%s]}`, l, strings.Join(values[l], ",")))
+			}
+			fmt.Fprintf(w, `{"status":"success","data":{"resultType":"matrix","result":[%s]}}`, strings.Join(series, ","))
+		case "/select/logsql/query":
+			switch {
+			case strings.Contains(query, "count_uniq("):
+				note("bound " + r.Form.Get("start") + " " + r.Form.Get("end"))
+				wait(r)
+				fmt.Fprintf(w, `{"n":"%d"}`+"\n", distinct)
+			case strings.Contains(query, "| stats by (_msg) count() as c"):
+				note("distinct")
+				wait(r)
+				for k := int64(0); k < distinct; k++ {
+					fmt.Fprintf(w, `{"_msg":%q,"c":"1"}`+"\n", line(k))
+				}
+			case strings.Contains(query, "| stats"), strings.Contains(query, "uniq by"):
+				note("other")
+			default:
+				from, _ := time.Parse(time.RFC3339Nano, r.Form.Get("start"))
+				to, _ := time.Parse(time.RFC3339Nano, r.Form.Get("end"))
+				note(fmt.Sprintf("rows %v", to.Sub(from).Round(time.Minute)))
+				for k := statsExtentFloorDiv(from.UnixNano()+int64(bucket)-1, int64(bucket)); k*int64(bucket) < to.UnixNano(); k++ {
+					ts := time.Unix(0, k*int64(bucket)).UTC().Format(time.RFC3339Nano)
+					fmt.Fprintf(w, `{"_time":%q,"_stream":"{app=\"a\"}","app":"a","_msg":%q}`+"\n", ts, line(k))
+				}
+			}
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	return srv, func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return append([]string(nil), calls...)
+	}
+}
+
+// askFlaggedRange answers q over the hour ending three hours ago at a one-minute step, from a proxy on srv with a
+// series limit of 60.
+func askFlaggedRange(t *testing.T, srv *httptest.Server, q string) (*httptest.ResponseRecorder, time.Duration) {
+	t.Helper()
+	p, err := New(Config{BackendURL: srv.URL, Cache: cache.New(60*time.Second, 1000), LogLevel: "error",
+		LabelStyle: LabelStyleUnderscores, MetadataFieldMode: MetadataFieldModeTranslated, MaxStatsQuerySeries: 60})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeTestProxy(p)
+	end := time.Now().Add(-3 * time.Hour).Truncate(time.Minute)
+	params := url.Values{"query": {q}, "start": {fmt.Sprint(end.Add(-time.Hour).UnixNano())}, "end": {fmt.Sprint(end.UnixNano())}, "step": {"60"}}
+	rec := httptest.NewRecorder()
+	began := time.Now()
+	p.lowercaseQueryKeywords(p.handleQueryRange)(rec, httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range?"+params.Encode(), nil))
+	return rec, time.Since(began)
+}
+
+// A range query under Loki's parser hints (sum by labels over the flagged range function) whose first evaluation
+// fails is answered by that first window's read, which runs alongside the whole-window flags screen and does not wait
+// for it: the answer is the one the screen-first order writes (the screen answering at once), to the byte, and a
+// window the first step does not decide reads that window once.
+//
+// conformance: semantics/logfmt-strict-parser-error-not-raised
+func TestLogfmtIdentityWrappedFirstStepBeforeScreen(t *testing.T) {
+	const q = `sum by (level) (count_over_time({app="a"} | logfmt --strict [5m]))`
+	bad := func(k int64) string {
+		if k%20 == 0 {
+			return `=x level=info n=1` // rejected by --strict before the hinted level is read
+		}
+		return fmt.Sprintf("level=info n=%03d", k%20)
+	}
+	late := func(k int64) string {
+		if k%20 == 0 {
+			return `level=info n=1 =x` // rejected by --strict after the hinted level: no error under the hints
+		}
+		return fmt.Sprintf("level=info n=%03d", k%20)
+	}
+	t.Run("first step fails", func(t *testing.T) {
+		quick, _ := flaggedWindowBackend(t, bad, 20, 5*time.Second, 0)
+		defer quick.Close()
+		want, _ := askFlaggedRange(t, quick, q)
+		slow, calls := flaggedWindowBackend(t, bad, 20, 5*time.Second, 30*time.Second)
+		defer slow.Close()
+		got, took := askFlaggedRange(t, slow, q)
+		if got.Code != http.StatusBadRequest || !strings.Contains(got.Body.String(), "LogfmtParserErr") ||
+			got.Body.String() != want.Body.String() || got.Code != want.Code {
+			t.Fatalf("answer %d %.300s\nscreen first %d %.300s", got.Code, got.Body.String(), want.Code, want.Body.String())
+		}
+		if took > 10*time.Second {
+			t.Fatalf("answered after %v (calls %v): the first step waited for the screen", took, calls())
+		}
+	})
+	t.Run("first step decides nothing", func(t *testing.T) {
+		// Not neutral (the screen finds the rejected line), no error under the hints: the evaluator answers, and the
+		// first evaluation's window is not read a second time.
+		srv, calls := flaggedWindowBackend(t, late, 20, 5*time.Second, 0)
+		defer srv.Close()
+		got, _ := askFlaggedRange(t, srv, q)
+		first := 0
+		for _, c := range calls() {
+			if c == "rows 5m0s" {
+				first++
+			}
+		}
+		if got.Code != http.StatusOK || first > 1 {
+			t.Fatalf("answer %d %.300s, calls %v: want the first window read at most once", got.Code, got.Body.String(), calls())
+		}
+	})
+}
+
+// A window's bounded line count is read once per request: the flags screen (under the series limit) and the leaf's
+// line read (under the folded operands' ceiling) count one window, and the screen's exact count answers the leaf.
+//
+// conformance: semantics/logfmt-strict-parser-error-not-raised
+func TestLogfmtIdentityWrappedBoundCountedOnce(t *testing.T) {
+	line := func(k int64) string {
+		if k%20 == 0 {
+			return `=x level=info n=1`
+		}
+		return fmt.Sprintf("level=info n=%03d", k%20)
+	}
+	srv, calls := flaggedWindowBackend(t, line, 20, 5*time.Second, 0)
+	defer srv.Close()
+	got, _ := askFlaggedRange(t, srv, `sort_desc(avg by (n) (bytes_rate({app="a"} | logfmt --strict [5m])))`)
+	if got.Code != http.StatusBadRequest || !strings.Contains(got.Body.String(), "LogfmtParserErr") {
+		t.Fatalf("answer %d %.300s", got.Code, got.Body.String())
+	}
+	seen := map[string]int{}
+	for _, c := range calls() {
+		if strings.HasPrefix(c, "bound ") {
+			seen[c]++
+		}
+	}
+	for window, n := range seen {
+		if n > 1 {
+			t.Fatalf("bound read %d times for one window (%s): calls %v", n, window, calls())
+		}
+	}
+	if len(seen) == 0 {
+		t.Fatalf("no bound read: calls %v", calls())
+	}
+}
+
+func TestLineBoundCounts(t *testing.T) {
+	c := &lineBoundCounts{n: map[lineBoundKey]lineBoundCount{}}
+	k := lineBoundKey{text: "q", from: 1, to: 2}
+	if _, ok := c.within(k, 10); ok {
+		t.Fatal("empty answered")
+	}
+	c.put(k, lineBoundCount{n: 61, budget: 60, capped: true})
+	if within, ok := c.within(k, 50); !ok || within {
+		t.Fatalf("capped past a smaller budget: %v %v", within, ok)
+	}
+	if _, ok := c.within(k, 100); ok {
+		t.Fatal("capped answered a larger budget")
+	}
+	c.put(k, lineBoundCount{n: 30, budget: 20, capped: true}) // a smaller cap does not replace a larger one
+	if within, ok := c.within(k, 55); !ok || within {
+		t.Fatalf("held cap replaced: %v %v", within, ok)
+	}
+	c.put(k, lineBoundCount{n: 75, budget: 20000})
+	if within, ok := c.within(k, 100); !ok || !within {
+		t.Fatalf("exact count: %v %v", within, ok)
+	}
+	var none *lineBoundCounts
+	none.put(k, lineBoundCount{n: 1})
+	if _, ok := none.within(k, 1); ok {
+		t.Fatal("nil answered")
+	}
+}

@@ -210,6 +210,7 @@ func (p *Proxy) serveWrappedFlaggedLogfmt(w http.ResponseWriter, r *http.Request
 	if !ok {
 		return 0, false
 	}
+	r = r.WithContext(withLineBoundCounts(r.Context()))
 	if call, ok := expr.(*logqlpkg.OpaqueMetricExpr); ok && call.Func == "label_replace" {
 		inner := call.Inner
 		for {
@@ -232,7 +233,12 @@ func (p *Proxy) serveWrappedFlaggedLogfmt(w http.ResponseWriter, r *http.Request
 		}
 		// The flags changing nothing in the window, the operand without them is label_replace's, as for a query
 		// written without them.
-		neutral, r := p.serveFlagsNeutral(r, inner, tp, instant)
+		neutral, r, decided := p.screenFlagsOrFirstStep(r, inner, tp, instant)
+		if decided != nil {
+			markQueryStepsRoute(r.Context(), "template-pipeline-label-replace")
+			transforms.dropsEmpty = templateKeepsEmpty(tp.stages)
+			return writeLabelReplaced(w, decided, transforms), true
+		}
 		if neutral != nil {
 			return writeLabelReplaced(w, neutral, transforms), true
 		}
@@ -244,7 +250,10 @@ func (p *Proxy) serveWrappedFlaggedLogfmt(w http.ResponseWriter, r *http.Request
 	if tp == nil || len(tp.aggs) == 0 || sumSkipsParser(tp.aggs[0]) {
 		return 0, false
 	}
-	neutral, r := p.serveFlagsNeutral(r, expr, tp, instant)
+	neutral, r, decided := p.screenFlagsOrFirstStep(r, expr, tp, instant)
+	if decided != nil {
+		return writeLabelReplaced(w, decided, labelTransforms{}), true
+	}
 	if neutral != nil {
 		return writeLabelReplaced(w, neutral, labelTransforms{}), true
 	}
@@ -360,46 +369,17 @@ func (p *Proxy) serveFlagsNeutral(r *http.Request, expr logqlpkg.Expr, tp *templ
 func (p *Proxy) serveWrappedFlagged(r *http.Request, expr logqlpkg.Expr, tp *templatePipelinePlan, instant bool, entries string) *bufferedResponseWriter {
 	ctx := r.Context()
 	partial := requestKeepsPartialSeries(ctx)
-	// An aggregation that may answer fewer series than its operand reads the operand under the folded operands'
-	// ceiling and holds the limit on its own series, as Loki counts them (holdWrappedSeriesLimit); a Drilldown request
-	// keeps its own limit.
-	reduces := wrappedReducesSeries(tp) && !partial
-	entryAnswer := func(endNs int64) *bufferedResponseWriter {
-		buffered := &bufferedResponseWriter{header: make(http.Header)}
-		p.serveTemplatePlan(buffered, foldedRequestEnding(r, endNs, reduces), tp, instant)
-		if buffered.code == 0 {
-			buffered.code = http.StatusOK
-		}
-		return buffered
-	}
-	heldEntryAnswer := func(endNs int64) *bufferedResponseWriter {
-		res := entryAnswer(endNs)
-		if !reduces {
-			return res
-		}
-		held := r
-		if endNs != 0 {
-			held = foldedRequestEnding(r, endNs, false)
-		}
-		return p.holdWrappedSeriesLimit(held, res, entryAnswer, instant)
-	}
+	reduces, heldEntryAnswer := p.wrappedEntryAnswers(r, tp, instant)
 	// opened reads the first evaluation's window alone (one small read), once: Loki evaluates the steps from the
 	// first, so a pipeline error or the series limit there is the answer, and the rest of the range is never read.
-	opened := false
+	// A request whose first evaluation screenFlagsOrFirstStep read already (it decided nothing) does not read it again.
+	opened := ctx.Value(firstStepReadKey{}) != nil
 	opening := func() *bufferedResponseWriter {
 		if opened || instant || partial {
 			return nil
 		}
 		opened = true
-		start, _, _, err := orderedJSONMetricTimes(r, true)
-		if err != nil {
-			return nil
-		}
-		if answer := heldEntryAnswer(start.UnixNano()); firstStepDecides(answer.code, answer.failure) {
-			p.recordLogfmtIdentityLine("wrapped_first_step_error", time.Time{})
-			return answer
-		}
-		return nil
+		return p.wrappedFirstStep(r, heldEntryAnswer)
 	}
 	entryRead := func() *bufferedResponseWriter {
 		if decided := opening(); decided != nil {
@@ -450,6 +430,83 @@ func (p *Proxy) serveWrappedFlagged(r *http.Request, expr logqlpkg.Expr, tp *tem
 	}
 	p.recordLogfmtIdentityLine("wrapped_leaf", time.Time{})
 	return p.holdWrappedSeriesLimit(r, first, leafAnswer, instant)
+}
+
+// wrappedEntryAnswers is the evaluator's answer of tp from every entry of a window (ending at endNs, or the request's
+// end at 0) with the series limit held as Loki holds it: an aggregation that may answer fewer series than its operand
+// reads the operand under the folded operands' ceiling and holds the limit on its own series
+// (holdWrappedSeriesLimit); a Drilldown request keeps its own limit. reduces reports the first.
+func (p *Proxy) wrappedEntryAnswers(r *http.Request, tp *templatePipelinePlan, instant bool) (reduces bool, held func(endNs int64) *bufferedResponseWriter) {
+	reduces = wrappedReducesSeries(tp) && !requestKeepsPartialSeries(r.Context())
+	entryAnswer := func(endNs int64) *bufferedResponseWriter {
+		buffered := &bufferedResponseWriter{header: make(http.Header)}
+		p.serveTemplatePlan(buffered, foldedRequestEnding(r, endNs, reduces), tp, instant)
+		if buffered.code == 0 {
+			buffered.code = http.StatusOK
+		}
+		return buffered
+	}
+	return reduces, func(endNs int64) *bufferedResponseWriter {
+		res := entryAnswer(endNs)
+		if !reduces {
+			return res
+		}
+		limited := r
+		if endNs != 0 {
+			limited = foldedRequestEnding(r, endNs, false)
+		}
+		return p.holdWrappedSeriesLimit(limited, res, entryAnswer, instant)
+	}
+}
+
+// wrappedFirstStep reads a range query's first evaluation's window alone (held: wrappedEntryAnswers'): its answer
+// when it is the whole range's (firstStepDecides), else nil.
+func (p *Proxy) wrappedFirstStep(r *http.Request, held func(endNs int64) *bufferedResponseWriter) *bufferedResponseWriter {
+	start, _, _, err := orderedJSONMetricTimes(r, true)
+	if err != nil {
+		return nil
+	}
+	if answer := held(start.UnixNano()); firstStepDecides(answer.code, answer.failure) {
+		p.recordLogfmtIdentityLine("wrapped_first_step_error", time.Time{})
+		return answer
+	}
+	return nil
+}
+
+// firstStepReadKey marks a request whose first evaluation's window was read alone and decided nothing.
+type firstStepReadKey struct{}
+
+// screenFlagsOrFirstStep is serveFlagsNeutral, with decided the answer of a range query under Loki's parser hints
+// whose first evaluation's window, read alongside the screen, decides the range (wrappedFirstStep): serveWrappedFlagged
+// reads that window first under the hints whatever the screen finds, and a neutral window has no pipeline error, so
+// the whole-window screen is not waited for then. A first step that decides nothing marks the request returned
+// (firstStepReadKey), so it is not read again.
+func (p *Proxy) screenFlagsOrFirstStep(r *http.Request, expr logqlpkg.Expr, tp *templatePipelinePlan, instant bool) (neutral *bufferedResponseWriter, next *http.Request, decided *bufferedResponseWriter) {
+	if instant || tp.parserHints == nil || requestKeepsPartialSeries(r.Context()) {
+		neutral, next = p.serveFlagsNeutral(r, expr, tp, instant)
+		return neutral, next, nil
+	}
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+	type screened struct {
+		neutral *bufferedResponseWriter
+		marked  bool
+	}
+	done := make(chan screened, 1)
+	go func() {
+		n, after := p.serveFlagsNeutral(r.WithContext(ctx), expr, tp, instant)
+		done <- screened{neutral: n, marked: after.Context().Value(flagsScreenedKey{}) != nil}
+	}()
+	_, held := p.wrappedEntryAnswers(r, tp, instant)
+	if first := p.wrappedFirstStep(r, held); first != nil {
+		return nil, r, first
+	}
+	s := <-done
+	ctx = context.WithValue(r.Context(), firstStepReadKey{}, true)
+	if s.marked {
+		ctx = context.WithValue(ctx, flagsScreenedKey{}, true)
+	}
+	return s.neutral, r.WithContext(ctx), nil
 }
 
 // firstStepDecides reports an answer of the first evaluation alone that is the whole range's answer: Loki's pipeline

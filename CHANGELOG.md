@@ -15,6 +15,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   parser rejects, and with `--keep-empty` no key without a value. The proxy counts the window's distinct lines (up to
   the series limit), lists them once and checks each with Loki's reading, instead of reading every line or grouping
   every line again in every bucket. A window with such a line is read as before. The answers are unchanged.
+- A range query that sums by labels over a flagged range function (for example
+  `sum by (level) (count_over_time({app="api"} | logfmt --strict [5m]))`) reads its first evaluation's window
+  alongside that check, and answers a pipeline error there (as Loki does, from the first failing step) without waiting
+  for the whole window to be counted and listed. One request counts a window's distinct lines once: the check and the
+  line read that follows it share the count. The answers are unchanged.
 
 ### Fixed
 

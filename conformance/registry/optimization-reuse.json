@@ -410,6 +410,12 @@
         "status": "candidate",
         "reason": "Starting the line read with its bound would hide the bound's 14-43 ms on windows within the limit, but a window past it would pay a stats read of every distinct line before the screened read; needs a cancel on the bound's verdict and its own load proof.",
         "case": "semantics/ungrouped-logfmt-count-drops-parsed-labels"
+      },
+      {
+        "family": "logfmt identity bound shared by the flags check and the line read",
+        "status": "excluded",
+        "reason": "The flags check (under the series limit) and the line read that follows it (under the folded operands' ceiling) count one window with one text in one request; the second reads the first's count from a request-scoped table (lineBoundCounts: an exact count answers any budget, a capped one a budget no larger than its own) instead of this helper, which has no limit. Nothing is kept across requests, so no cache key or fleet path changes.",
+        "case": "semantics/logfmt-strict-parser-error-not-raised"
       }
     ]
   },

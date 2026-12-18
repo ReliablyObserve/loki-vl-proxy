@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -431,6 +432,13 @@ func uniqueSortedBuckets(buckets []int64) []int64 {
 // (rateCounterStatsRow: the window's start is read too, which can only count more); known is false when the count
 // could not be read.
 func (p *Proxy) logfmtIdentityLinesWithin(ctx context.Context, text string, from, to time.Time, budget int) (within, known bool) {
+	counts, _ := ctx.Value(lineBoundCountsKey{}).(*lineBoundCounts)
+	// The count is kept without its cap (budget+1, lower.LogfmtIdentityLineBound): one counted under another budget
+	// answers this one when it is exact (under its cap) or its cap is past this budget.
+	key := lineBoundKey{text: strings.Replace(text, fmt.Sprintf(" limit %d as ", budget+1), " as ", 1), from: from.UnixNano(), to: to.UnixNano()}
+	if within, ok := counts.within(key, int64(budget)); ok {
+		return within, true
+	}
 	row, ok := p.rateCounterStatsRow(ctx, text, from, to)
 	if !ok {
 		return false, false
@@ -439,7 +447,71 @@ func (p *Proxy) logfmtIdentityLinesWithin(ctx context.Context, text string, from
 	if err != nil {
 		return false, false
 	}
+	counts.put(key, lineBoundCount{n: n, capped: n > int64(budget), budget: int64(budget)})
 	return n <= int64(budget), true
+}
+
+// lineBoundCountsKey carries a request's bounded line counts (lineBoundCounts): a wrapped flagged query's screen
+// (serveFlagsNeutral) and its leaf's line read count one window, each under its own budget, and the later count reads
+// the earlier one when it tells.
+type lineBoundCountsKey struct{}
+
+type lineBoundKey struct {
+	text     string
+	from, to int64
+}
+
+// lineBoundCount is one bounded count: n the window's groups, exact unless capped (more groups than budget, counted
+// no further than budget+1).
+type lineBoundCount struct {
+	n, budget int64
+	capped    bool
+}
+
+// lineBoundCounts are the bounded counts one request read, by text (without its cap) and window; a nil one keeps
+// nothing.
+type lineBoundCounts struct {
+	mu sync.Mutex
+	n  map[lineBoundKey]lineBoundCount
+}
+
+func withLineBoundCounts(ctx context.Context) context.Context {
+	if _, ok := ctx.Value(lineBoundCountsKey{}).(*lineBoundCounts); ok {
+		return ctx
+	}
+	return context.WithValue(ctx, lineBoundCountsKey{}, &lineBoundCounts{n: map[lineBoundKey]lineBoundCount{}})
+}
+
+// within answers budget from a held count: an exact one always, a capped one (more groups than its budget) when
+// budget is no larger than its budget.
+func (c *lineBoundCounts) within(k lineBoundKey, budget int64) (within, ok bool) {
+	if c == nil {
+		return false, false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	held, ok := c.n[k]
+	switch {
+	case !ok:
+		return false, false
+	case !held.capped:
+		return held.n <= budget, true
+	case budget <= held.budget:
+		return false, true
+	}
+	return false, false
+}
+
+// put keeps a count, an exact one or one capped past the held one's budget replacing the held one.
+func (c *lineBoundCounts) put(k lineBoundKey, count lineBoundCount) {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	if held, ok := c.n[k]; !ok || held.capped && (!count.capped || count.budget > held.budget) {
+		c.n[k] = count
+	}
+	c.mu.Unlock()
 }
 
 // logfmtLinesNeutralWithin is logfmtLinesNeutral over the line read's window (params' start and end).
