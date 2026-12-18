@@ -21,6 +21,10 @@ why: |
   the answer with every part that asks for it (deterministicMark.window, TestDeterministicMarkChecksAWindowOnce); only
   the exact window is shared, so the calls do not depend on which part asks first, and a failed check is not shared.
   An unmarked request takes the code path it took before (the remembered verdict), so production calls do not change.
+  A whole-run comparison of unmarked requests cannot prove that by equality: two unmarked route parity runs of the
+  same code differ on 116 rows (their probes race; 47313 and 47302 cold calls in all), and unmarked runs before and
+  after this change differ on 117 rows (47313 and 47299), inside that band. The proof is the code path (a context
+  without the mark reaches the remembered verdict as before) and the coveredWindowProbe tests.
   What the mark still checks apart is a window inside another of the same request: the operands of
   `sum(rate({app="api"}[5m])) - sum(rate({app="api"}[1m]))` and of
   `sum_over_time({namespace="prod"} | unwrap c [5m]) or avg by (a, b) (count_over_time({namespace="prod"}[1m]))`
