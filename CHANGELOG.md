@@ -28,6 +28,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a `level` stream label. The error now names the earliest failing line's series with the pushed `detected_level` and
   `level_extracted`, and its 400 body is Loki's byte for byte. A busy window after the failing line still answers
   the pipeline error at once, as before.
+- A metric over `| json | __error__!=""` counted a JSON line holding a key named `__error__` (`{"__error__":"z"}`)
+  as a failing line, and `| json | __error__=""` dropped it. Loki's filter reads the error its parser set, not a
+  key of the line named alike: `rate({app="test"} | json | __error__!="" [5m])` now fails with the parser's
+  `JSONParserErr` as Loki does, and a drop or keep of `__error__` applies to the parser's error the same way. A sum
+  such as `sum by (app) (count_over_time({namespace="prod"} | json | __error__="" [5m]))` now counts that line in
+  its group, as Loki does, where it missed it.
 - `max by (pod, zone, rack) (count without (baz) (rate({app="uw"}[30s])))` on query_range with a step other than
   the range answered one series per level, the level written into a by label the series lack (`{rack="info"}`),
   where Loki answers `{}`. An outer `by` over a `without` now keeps only the labels the series have, as Loki does.

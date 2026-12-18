@@ -109,3 +109,50 @@ func TestOrderedJSONSpanErrorPastTheRowBound(t *testing.T) {
 	}
 	t.Logf("%d row reads", reads)
 }
+
+// A filter on __error__ or __error_details__ reads the error a parser set, never a key of the line named alike: Loki's
+// `| json | __error__!=""` drops a JSON line holding "__error__":"z" and keeps a line the parser rejects, a drop of
+// __error__ drops the parser's error, and a series that keeps the key still carries it.
+//
+// conformance: semantics/json-key-named-error-label
+func TestOrderedJSONErrorFilterReadsTheParsersError(t *testing.T) {
+	for _, tc := range []struct {
+		query, line string
+		keep        bool
+		wantErr     string
+	}{
+		{`rate({app="a"} | json | __error__!="" [1m])`, `{"__error__":"z","msg":"m"}`, false, ""},
+		{`rate({app="a"} | json | __error__!="" [1m])`, `{"msg":"m"`, true, "JSONParserErr"},
+		{`rate({app="a"} | json | __error__="" [1m])`, `{"__error__":"z","msg":"m"}`, true, "z"},
+		{`rate({app="a"} | json | __error_details__!="" [1m])`, `{"__error_details__":"d"}`, false, ""},
+		{`rate({app="a"} | json | drop __error__ | __error__!="" [1m])`, `{"msg":"m"`, false, ""},
+		{`rate({app="a"} | json | keep msg | __error__!="" [1m])`, `{"msg":"m"`, true, "JSONParserErr"},
+		// Without a parser error a sum keeps only its grouping, so the key named __error__ leaves no error behind.
+		{`sum by (app) (count_over_time({app="a"} | json | __error__="" [1m]))`, `{"__error__":"z","msg":"m"}`, true, ""},
+		{`sum(count_over_time({app="a"} | json | __error__="" [1m]))`, `{"__error__":"z","msg":"m"}`, true, ""},
+		{`sum by (__error__) (count_over_time({app="a"} | json | __error__="" [1m]))`, `{"__error__":"z","msg":"m"}`, true, "z"},
+		{`sum without (app) (count_over_time({app="a"} | json | __error__="" [1m]))`, `{"__error__":"z","msg":"m"}`, true, "z"},
+		{`sum without (__error__) (count_over_time({app="a"} | json | __error__="" [1m]))`, `{"__error__":"z","msg":"m"}`, true, ""},
+		{`sum by (app) (count_over_time({app="a"} | json | __error__!="" [1m]))`, `{"msg":"m"`, true, "JSONParserErr"},
+	} {
+		plan, ok := compileOrderedMetric(tc.query, true)
+		if !ok {
+			t.Fatalf("%s: expected an ordered JSON plan", tc.query)
+		}
+		labels, keep, err := plan.process(tc.line, map[string]string{"app": "a"})
+		if err != nil || keep != tc.keep {
+			t.Fatalf("%s on %s: keep %v err %v, want keep %v", tc.query, tc.line, keep, err, tc.keep)
+		}
+		if !keep {
+			continue
+		}
+		if labels["__error__"] != tc.wantErr {
+			t.Fatalf("%s on %s: __error__ %q, want %q", tc.query, tc.line, labels["__error__"], tc.wantErr)
+		}
+		for name := range labels {
+			if strings.ContainsRune(name, 0) {
+				t.Fatalf("%s on %s: internal key %q left in the labels", tc.query, tc.line, name)
+			}
+		}
+	}
+}

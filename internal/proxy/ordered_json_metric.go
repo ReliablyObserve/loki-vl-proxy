@@ -3925,7 +3925,14 @@ func (plan *orderedJSONMetricPlan) processWithContext(ctx context.Context, line 
 				}
 			}
 		case stage.filter != nil:
-			if !stage.filter.Matches(labels[stage.filter.Field]) {
+			value := labels[stage.filter.Field]
+			switch stage.filter.Field {
+			case errorLabel:
+				value = labels[generatedErrorKey]
+			case errorDetailsLabel:
+				value = labels[generatedErrorDetailsKey]
+			}
+			if !stage.filter.Matches(value) {
 				return nil, false, nil
 			}
 		case stage.line != nil:
@@ -3939,7 +3946,30 @@ func (plan *orderedJSONMetricPlan) processWithContext(ctx context.Context, line 
 			}
 		}
 	}
+	if labels[generatedErrorKey] == "" {
+		// Without a parser error the sample keeps only the labels its grouping names, so a key of the line named
+		// __error__ outside it leaves no error on the series (semantics/json-key-named-error-label).
+		for _, name := range []string{errorLabel, errorDetailsLabel} {
+			if plan.groupingDrops(name) {
+				delete(labels, name)
+			}
+		}
+	}
+	delete(labels, generatedErrorKey)
+	delete(labels, generatedErrorDetailsKey)
 	return labels, true, nil
+}
+
+// groupingDrops reports whether an aggregation's grouping, which Loki applies to each sample when no parser error is
+// set, leaves out the label name.
+func (plan *orderedJSONMetricPlan) groupingDrops(name string) bool {
+	if !plan.aggregated {
+		return false
+	}
+	if plan.grouping == nil {
+		return true
+	}
+	return slices.Contains(plan.grouping.Labels, name) == plan.grouping.Without
 }
 
 // applyRowStage is a stage of a row that neither parses keys nor filters: an unpack, of which only the parser error
@@ -3968,7 +3998,14 @@ func applyOrderedJSONFields(stage orderedJSONStage, labels map[string]string) {
 	if stage.keep && len(stage.fields) == 0 && len(stage.match) == 0 {
 		return
 	}
-	for name, value := range labels {
+	for key, value := range labels {
+		name := key
+		switch key {
+		case generatedErrorKey:
+			name = errorLabel // a drop of __error__ drops the parser's error too
+		case generatedErrorDetailsKey:
+			name = errorDetailsLabel
+		}
 		if stage.keep && (name == "__error__" || name == "__error_details__" || name == "__preserve_error__") {
 			continue
 		}
@@ -3977,7 +4014,7 @@ func applyOrderedJSONFields(stage orderedJSONStage, labels map[string]string) {
 			matched = matched || (condition.Field == name && condition.Matches(value))
 		}
 		if matched != stage.keep {
-			delete(labels, name)
+			delete(labels, key)
 		}
 	}
 }
@@ -4169,6 +4206,15 @@ func orderedJSONScalarType(kind jsonparser.ValueType) bool {
 	}
 }
 
+// generatedErrorKey and generatedErrorDetailsKey hold, beside a row's labels while its stages run, the error a parser
+// of the plan set: a filter on __error__ or __error_details__ reads it, never a key of the line that sanitizes to the
+// same name (semantics/json-key-named-error-label: a JSON line holding "__error__":"z" fails __error__!="" in Loki).
+// No label name holds a NUL byte, so neither collides with a parsed key; processWithContext removes both.
+const (
+	generatedErrorKey        = "\x00error"
+	generatedErrorDetailsKey = "\x00error_details"
+)
+
 func (plan *orderedJSONMetricPlan) recordJSONError(labels map[string]string, err error) error {
 	if err == nil || errors.Is(err, errOrderedJSONHintsComplete) {
 		return nil
@@ -4178,6 +4224,7 @@ func (plan *orderedJSONMetricPlan) recordJSONError(labels map[string]string, err
 	}
 	labels["__error__"] = "JSONParserErr"
 	labels["__error_details__"] = err.Error()
+	labels[generatedErrorKey], labels[generatedErrorDetailsKey] = "JSONParserErr", err.Error()
 	if plan.preserveError {
 		labels["__preserve_error__"] = "true"
 	}
@@ -4202,6 +4249,9 @@ func orderedJSONScalar(value []byte, kind jsonparser.ValueType) string {
 }
 
 func (plan *orderedJSONMetricPlan) acceptExtractedLabel(name, value string) bool {
+	if name == errorLabel || name == errorDetailsLabel {
+		return true // a filter on these reads the parser's error, not a key named alike (generatedErrorKey)
+	}
 	for _, filter := range plan.earlyFilters {
 		if filter.Field == name {
 			return filter.Matches(value)

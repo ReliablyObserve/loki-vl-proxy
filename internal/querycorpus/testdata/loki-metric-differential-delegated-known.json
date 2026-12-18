@@ -1,12 +1,4 @@
 {
-  "q-0216dd397956": {
-    "case": "semantics/delegated-metric-series-set-differs",
-    "classes": {
-      "misses a series Loki has": "a series Loki returns is missing"
-    },
-    "delegation": "VectorAgg route pipeline",
-    "q": "sum by (app) (count_over_time({namespace=\"prod\"} | json | __error__=\"\" [5m]))"
-  },
   "q-0296883df7df": {
     "case": "semantics/logfmt-drop-error-offset-count-failure",
     "classes": {
@@ -94,14 +86,6 @@
     "delegation": "RangeAgg route unwrap pipeline",
     "q": "max_over_time({app=\"x\"} | logfmt | unwrap duration_seconds(x) | __error__=\"SampleExtractionErr\" [5m])"
   },
-  "q-0a0c702bb9f0": {
-    "case": "semantics/delegated-metric-series-set-differs",
-    "classes": {
-      "misses a series Loki has": "a series Loki returns is missing"
-    },
-    "delegation": "VectorAgg route pipeline",
-    "q": "count(sum by(cluster)(count_over_time({service_name=\"parser-matrix-1793533229550679000\"} | json | __error__=\"\" [5m])))"
-  },
   "q-0aab301a3823": {
     "case": "semantics/delegated-metric-series-set-differs",
     "classes": {
@@ -186,14 +170,6 @@
     },
     "delegation": "RangeAgg route pipeline",
     "q": "bytes_over_time({app=~\"bare-.*\"} | logfmt [1m])"
-  },
-  "q-1431c980c6b7": {
-    "case": "semantics/delegated-metric-series-set-differs",
-    "classes": {
-      "misses a series Loki has": "a series Loki returns is missing"
-    },
-    "delegation": "VectorAgg route pipeline",
-    "q": "sum by (service_name) (count_over_time({service_name=\"api-gateway\"} | json | __error__=\"\" [5m]))"
   },
   "q-145125f18f1b": {
     "case": "semantics/delegated-metric-status-differs",
@@ -483,14 +459,6 @@
     "delegation": "RangeAgg route pipeline",
     "q": "count_over_time({service_name=\"payment-service\"} | logfmt route [5m])"
   },
-  "q-3abda8182fbd": {
-    "case": "semantics/delegated-metric-series-set-differs",
-    "classes": {
-      "misses a series Loki has": "a series Loki returns is missing"
-    },
-    "delegation": "VectorAgg route pipeline",
-    "q": "sum by (method) (count_over_time({service_name=\"api-gateway\"} | json | __error__=\"\" [5m]))"
-  },
   "q-3b3e7c6e5f76": {
     "case": "semantics/delegated-metric-status-differs",
     "classes": {
@@ -732,22 +700,6 @@
     "delegation": "RangeAgg route pipeline",
     "q": "count_over_time({app=\"payment-service\",env=\"production\"} | logfmt | level=\"error\"[5m])"
   },
-  "q-562c08f3d702": {
-    "case": "semantics/delegated-metric-series-set-differs",
-    "classes": {
-      "misses a series Loki has": "a series Loki returns is missing"
-    },
-    "delegation": "VectorAgg route pipeline",
-    "q": "sum by (service_name) (count_over_time({env=\"production\"} | json | __error__=\"\" [5m]))"
-  },
-  "q-56d989741f71": {
-    "case": "semantics/delegated-metric-series-set-differs",
-    "classes": {
-      "misses a series Loki has": "a series Loki returns is missing"
-    },
-    "delegation": "VectorAgg route pipeline",
-    "q": "sum by (app) (bytes_rate({namespace=\"prod\"} | json | __error__=\"\" [5m]))"
-  },
   "q-57876aba051a": {
     "case": "semantics/delegated-metric-values-differ",
     "classes": {
@@ -952,14 +904,6 @@
     "delegation": "VectorAgg route unwrap pipeline",
     "q": "sum by (app) (last_over_time({app=\"api-gateway\"} | json | keep app, duration_ms | unwrap duration_ms [5m]))"
   },
-  "q-6cc08cf0f04d": {
-    "case": "semantics/delegated-metric-series-set-differs",
-    "classes": {
-      "misses a series Loki has": "a series Loki returns is missing"
-    },
-    "delegation": "LabelReplace service_name grouping",
-    "q": "label_replace(sum by (service_name) (count_over_time({service_name=\"api-gateway\"} | json | __error__=\"\" [5m])), \"svc_short\", \"$1\", \"service_name\", \"(.*)-.*\")"
-  },
   "q-727deec7036d": {
     "case": "semantics/extraction-list-empty-label",
     "classes": {
@@ -967,14 +911,6 @@
     },
     "delegation": "RangeAgg route pipeline",
     "q": "count_over_time({app=\"uw\"} | logfmt route [5m])"
-  },
-  "q-730f7dfb9de0": {
-    "case": "semantics/json-key-named-error-label",
-    "classes": {
-      "writes another error text": "the pipeline-error text names another series than Loki's"
-    },
-    "delegation": "RangeAgg route pipeline",
-    "q": "rate({app=\"test\"}|json|__error__!=\"\"[5m])"
   },
   "q-7361a08e8d6f": {
     "case": "semantics/delegated-unwrap-series-labels-differ",
@@ -1037,14 +973,6 @@
     "delegation": "VectorAgg route pipeline",
     "q": "sum by (level) (count_over_time({env=\"production\"} | json | (service_version=`0.96.0` or pipeline=`logs/loki`), level!=\"debug\" [1m]))"
   },
-  "q-7643b876f3f8": {
-    "case": "semantics/delegated-metric-series-set-differs",
-    "classes": {
-      "misses a series Loki has": "a series Loki returns is missing"
-    },
-    "delegation": "Rank operand VectorAgg route pipeline",
-    "q": "bottomk(1,sum by(cluster)(rate({app=\"test\"}|json|__error__=\"\"[5m])))"
-  },
   "q-791ab235fedd": {
     "case": "semantics/delegated-unwrap-series-labels-differ",
     "classes": {
@@ -1103,14 +1031,6 @@
     },
     "delegation": "VectorAgg route evaluated level",
     "q": "stdvar(bytes_rate({env=\"production\"} | logfmt [5m])) by (route)"
-  },
-  "q-829ea74ed232": {
-    "case": "semantics/delegated-metric-series-set-differs",
-    "classes": {
-      "misses a series Loki has": "a series Loki returns is missing"
-    },
-    "delegation": "VectorAgg route pipeline",
-    "q": "sum by (app) (rate({app=~\"api-gateway|payment-service\",env=\"production\"} | json | __error__=\"\" [5m]))"
   },
   "q-82aa33a715b0": {
     "case": "semantics/delegated-metric-series-labels-differ",
@@ -1442,14 +1362,6 @@
     },
     "delegation": "VectorAgg route unwrap pipeline",
     "q": "sum by (app) (stddev_over_time({app=\"api-gateway\"} | json | keep app, pod, duration_ms | unwrap duration_ms [5m]))"
-  },
-  "q-b9692c60802a": {
-    "case": "semantics/delegated-metric-series-set-differs",
-    "classes": {
-      "misses a series Loki has": "a series Loki returns is missing"
-    },
-    "delegation": "Rank operand VectorAgg route pipeline",
-    "q": "topk(1,sum by(cluster)(rate({service_name=\"parser-matrix-1793533229550679000\"} | json | __error__=\"\" [5m])))"
   },
   "q-b9b1cd2a5e4e": {
     "case": "semantics/delegated-metric-status-differs",
@@ -1900,13 +1812,5 @@
     },
     "delegation": "VectorAgg route evaluated level",
     "q": "stdvar by (route) (bytes_rate({env=\"production\"} | logfmt [5m]))"
-  },
-  "q-fe18eee72db7": {
-    "case": "semantics/delegated-metric-series-set-differs",
-    "classes": {
-      "misses a series Loki has": "a series Loki returns is missing"
-    },
-    "delegation": "LabelReplace operand VectorAgg route pipeline",
-    "q": "label_replace(sum by (app) (count_over_time({env=\"production\"} | json | __error__=\"\" [5m])), \"app_short\", \"$1\", \"app\", \"(.*)-.*\")"
   }
 }
