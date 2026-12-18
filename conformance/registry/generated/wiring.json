@@ -791,6 +791,7 @@
       "internal/proxy/parser_probe_window_test.go",
       "internal/proxy/parser_sum_probe_test.go",
       "internal/proxy/physical_sites_test.go",
+      "internal/proxy/plain_stream_labels_test.go",
       "internal/proxy/plan_spellings_loki_test.go",
       "internal/proxy/ranking_binary_operand_loki_test.go",
       "internal/proxy/request_ends_within_test.go",
@@ -2768,6 +2769,11 @@
       "internal/proxy/logfmt_filter_class_unit_test.go",
       "internal/proxy/logfmt_filter_server_test.go",
       "internal/querycorpus/logfmt_filter_slow_probe_test.go"
+    ],
+    "semantics/logfmt-level-group-membership-residual": [
+      "internal/proxy/plain_stream_labels_test.go",
+      "internal/querycorpus/logfmt_level_count_loki_diff_test.go",
+      "test/e2e-compat/query_semantics_matrix_test.go"
     ],
     "semantics/logfmt-quoted-apostrophe-escape": [
       "internal/proxy/ordered_json_logfmt_loki_test.go",
@@ -6786,7 +6792,9 @@
       "profiles/stage-field-exposure"
     ],
     "internal/proxy/plain_stream_labels_test.go": [
+      "loki_api_v1_query",
       "loki_api_v1_query_range",
+      "semantics/logfmt-level-group-membership-residual",
       "semantics/plain-name-after-parser-reads-stream-label"
     ],
     "internal/proxy/plan_defect_test.go": [
@@ -8019,6 +8027,9 @@
       "loki_api_v1_query_range",
       "parser-logfmt",
       "semantics/logfmt-filter-native-guards"
+    ],
+    "internal/querycorpus/logfmt_level_count_loki_diff_test.go": [
+      "semantics/logfmt-level-group-membership-residual"
     ],
     "internal/querycorpus/logfmt_offset_probe_test.go": [
       "architecture-syntax-package-layering",
@@ -9436,6 +9447,7 @@
       "parser-regexp",
       "range_function-count-over-time",
       "range_function-rate",
+      "semantics/logfmt-level-group-membership-residual",
       "semantics/metric-sample-precision",
       "semantics/regexp-cold-tier-inexact-below-vl-1-56",
       "semantics/regexp-dot-matches-newline-on-fast-paths",
@@ -9892,7 +9904,7 @@
       "quality/query-range-settled-steps"
     ]
   },
-  "tests_with_markers": 1201,
+  "tests_with_markers": 1202,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
@@ -9995,7 +10007,6 @@
     "semantics/logfmt-filter-class-route-outside-plan",
     "semantics/logfmt-keep-empty-json-token-labels",
     "semantics/logfmt-level-filter-extra-entries",
-    "semantics/logfmt-level-group-membership-residual",
     "semantics/logfmt-level-projection-sum-count-values",
     "semantics/logfmt-malformed-lines",
     "semantics/logfmt-over-json-line-reads-stored-fields",
@@ -10062,5 +10073,5 @@
     "versions/capabilities-floor-vs-matrix",
     "versions/rejected-stats-query-wording-vl-1.47"
   ],
-  "wired_items": 649
+  "wired_items": 650
 }

@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.482.0] - 2026-12-18
+
 ### Fixed
 
 - A stream label with a run of underscores or an underscore at either end is answered under the name it was pushed
