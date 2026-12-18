@@ -9,12 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- A range function over `| logfmt --strict` or `| logfmt --keep-empty`, alone or under an aggregation, ranking or
+- A range function over `| logfmt --strict` or `| logfmt --keep-empty` under an aggregation, ranking or
   `label_replace` (for example `sum by (level) (count_over_time({app="api"} | logfmt --strict [5m]))`), whose
   window holds no line the flags read differently is answered as the same query without the flags: no line the strict
   parser rejects, and with `--keep-empty` no key without a value. The proxy counts the window's distinct lines (up to
   the series limit), lists them once and checks each with Loki's reading, instead of reading every line or grouping
   every line again in every bucket. A window with such a line is read as before. The answers are unchanged.
+- The same range function alone (for example `count_over_time({app="api"} | logfmt --strict [5m])`), over a window
+  of at most the series limit of distinct lines, is read grouped by line whether or not the flags read a line
+  differently, as the query without the flags is. Before, a window whose lines the flags all read alike was listed
+  line by line and then answered as the query without the flags by its per-row parse, which reads again every row
+  VictoriaLogs may parse differently from Loki: on a log whose keys Loki names alike (dotted and underscored) that
+  was half the rows. Both queries now share one read and its cache. Under an aggregation, a ranking or
+  `label_replace`, the query without the flags that such a window is answered as is read the way that query alone is
+  read, instead of always by the per-row parse. The answers are unchanged.
 - A range query that sums by labels over a flagged range function (for example
   `sum by (level) (count_over_time({app="api"} | logfmt --strict [5m]))`) reads its first evaluation's window
   alongside that check, and answers a pipeline error there (as Loki does, from the first failing step) without waiting

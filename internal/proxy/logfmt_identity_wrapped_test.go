@@ -18,11 +18,12 @@ import (
 )
 
 // A --strict leaf under an aggregation is answered through the identity route alone when the route takes its window
-// (no raw row): every distinct line well formed, by the screened read of the query without the flag
-// (serveFlagsNeutral: --strict rejects none of them); a window that holds a malformed line, by the line read, the
-// window listed once; a window of more distinct lines than the limit, by the flag screen and the query without the flag
-// (serveFlagsByCandidates). The series limit is held on the aggregation's series with the limit's own
-// number (the folded operands' ceiling never shows), and a window the route turns away (its bound cannot be read) is
+// (no raw row): every distinct line well formed, by the line read of the query without the flag (serveFlagsNeutral:
+// --strict rejects none of them); a window that holds a malformed line, by the line read, the window listed once; a
+// window of more distinct lines than the limit, by the flag screen and the query without the flag
+// (serveFlagsByCandidates), or past it by the leaf's line read under the folded operands' ceiling. The series limit is
+// held on the aggregation's series with the limit's own number (the folded operands' ceiling never shows), and a
+// window the route turns away (its bound cannot be read) is
 // read once, by the aggregation's own entry read: the leaf never reads the entries itself.
 //
 // conformance: semantics/logfmt-strict-parser-error-not-raised, semantics/logfmt-flags-bare-metric-identity
@@ -36,9 +37,9 @@ func TestLogfmtIdentityWrappedStrictLeafReadOnce(t *testing.T) {
 		series     int
 		read       string
 	}{
-		{"leaf within the limit", 20, false, false, http.StatusOK, 20, "blind"},
+		{"leaf within the limit", 20, false, false, http.StatusOK, 20, "line"},
 		{"leaf within the limit, a malformed line", 20, false, true, http.StatusOK, 20, "line"},
-		{"aggregation past the limit", 100, false, false, http.StatusBadRequest, 0, "blind"},
+		{"aggregation past the limit", 100, false, false, http.StatusBadRequest, 0, "line"},
 		{"leaf turned away", 20, true, false, http.StatusOK, 1, "rows"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -93,7 +94,7 @@ func TestLogfmtIdentityWrappedStrictLeafReadOnce(t *testing.T) {
 }
 
 // A --keep-empty query under an aggregation whose window holds no key without a value is answered as the query without
-// the flag (serveFlagsNeutral): the screened read, no raw row. A window with such a key (`b=`) is read entry by entry,
+// the flag (serveFlagsNeutral): the line read of that query, no raw row. A window with such a key (`b=`) is read entry by entry,
 // as Loki's reader writes the key as a label.
 //
 // conformance: semantics/logfmt-flags-bare-metric-identity
@@ -103,7 +104,7 @@ func TestLogfmtIdentityWrappedKeepEmptyNeutral(t *testing.T) {
 		clean bool
 		read  string
 	}{
-		{"no key without a value", true, "blind"},
+		{"no key without a value", true, "line"},
 		{"a key without a value", false, "rows"},
 	} {
 		t.Run(c.name, func(t *testing.T) {

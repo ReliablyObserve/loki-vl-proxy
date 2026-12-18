@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -156,8 +157,8 @@ func holdsAll(s string, subs ...string) bool {
 	return true
 }
 
-// A query written with logfmt flags whose window holds a line the flags read otherwise is answered by the line read
-// alone (the window's distinct lines listed once): past the bound or with a bound that fails the route declines the
+// A query written with logfmt flags is answered by the line read alone (no list of the window's distinct lines, whether
+// the flags read any of them otherwise or not): past the bound or with a bound that fails the route declines the
 // window (the screened read reads the line without the flags), and the line read names the groups with the flags.
 //
 // conformance: semantics/logfmt-flags-bare-metric-identity
@@ -170,7 +171,7 @@ func TestLogfmtIdentityFlaggedLineReadOnly(t *testing.T) {
 		served bool
 		want   map[string]int
 	}{
-		{"within the limit", 2, 500, true, map[string]int{"listing": 1, "bound": 1, "distinct": 1, "line": 1}},
+		{"within the limit", 2, 500, true, map[string]int{"listing": 1, "bound": 1, "line": 1}},
 		// the series probe does not prove the window's series over the limit (semantics/logfmt-flags-bare-metric-past-line-bound)
 		{"past the limit", 501, 500, false, map[string]int{"listing": 1, "bound": 1, "probe": 1}},
 		{"bound fails", -1, 500, false, map[string]int{"listing": 1, "bound": 1}},
@@ -455,5 +456,85 @@ func TestLogfmtIdentityEntriesSettledSteps(t *testing.T) {
 	}
 	if internalOperationCount(cached, "query_steps_cache", "partial") <= before {
 		t.Fatal("the moved window read none of its settled steps from the cache")
+	}
+}
+
+// A range function written with logfmt flags alone, over a window whose lines the flags all read as the bare reader
+// does, is answered by the line read, the read of the same function without the flags: a window that function read
+// before is answered from the stats extent cache with no VictoriaLogs call, and a moved window reads only its new
+// buckets with that one read, no list of the window's lines and no per-row read of the rows VictoriaLogs may parse
+// otherwise. The answers equal the uncached ones.
+//
+// conformance: semantics/logfmt-flags-bare-metric-identity, quality/query-range-extent-cache
+func TestLogfmtIdentityFlaggedSharesLineRead(t *testing.T) {
+	for _, stage := range []*logqlpkg.ParserStage{
+		{Type: logqlpkg.ParserLogfmt, Strict: true},
+		{Type: logqlpkg.ParserLogfmt, KeepEmpty: true},
+	} {
+		t.Run(stage.String(), func(t *testing.T) {
+			log := &logfmtIdentityCallLog{}
+			var wide atomic.Int64
+			var dirty atomic.Bool
+			dirty.Store(true)
+			srv := logfmtIdentityExtentBackend(t, log, &wide, &dirty, true)
+			defer srv.Close()
+			newProxy := func(extent bool) *Proxy {
+				c := cache.NewWithMaxBytes(time.Minute, 100000, 256<<20)
+				t.Cleanup(c.Close)
+				p, err := New(Config{BackendURL: srv.URL, Cache: c, LogLevel: "error", LabelStyle: LabelStyleUnderscores,
+					MetadataFieldMode: MetadataFieldModeTranslated, MaxStatsQuerySeries: 500,
+					QueryRangeExtentCache: extent, QueryRangeExtentCacheTTL: time.Hour})
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { closeTestProxy(p) })
+				return p
+			}
+			cached, uncached := newProxy(true), newProxy(false)
+			const q = `count_over_time({app="a"} | logfmt [5m])`
+			fetch := func(p *Proxy, st *logqlpkg.ParserStage, end time.Time) (string, []string) {
+				t.Helper()
+				ctx := context.Background()
+				if p.queryRangeExtentCache {
+					ctx = context.WithValue(ctx, statsExtentRequestKey{}, true)
+				}
+				plan := p.logfmtIdentityPlan(q)
+				spec, _ := p.bareParserMetricSpec(p.labelsFor(ctx), q)
+				start := end.Add(-time.Hour)
+				spec, _ = resolveBareParserMetricRangeWindow(spec, fmt.Sprint(start.Unix()), fmt.Sprint(end.Unix()), "60")
+				series, served, err := p.fetchLogfmtIdentityBuckets(ctx, plan, st, spec, start.UnixNano(), end.UnixNano(), int64(time.Minute))
+				if !served || err != nil {
+					t.Fatalf("served %v, err %v", served, err)
+				}
+				answer, err := buildHitsRangeMetricMatrix(spec.funcName, series, start, end, time.Minute, spec.rangeWindow, 64<<20)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return string(answer), log.take()
+			}
+			onlyLineReads := func(calls []string) bool {
+				for _, c := range calls {
+					if strings.Contains(c, "__lvp_") || strings.Contains(c, "| stats by (_msg)") {
+						return false
+					}
+				}
+				return true
+			}
+			end := time.Now().Add(-3 * time.Hour).Truncate(time.Minute)
+			bare, _ := fetch(cached, logfmtIdentityStage, end)
+			want, _ := fetch(uncached, stage, end)
+			if want != bare {
+				t.Fatalf("the flags read a neutral window otherwise:\n%s\n%s", want, bare)
+			}
+			if got, calls := fetch(cached, stage, end); got != want || len(calls) != 0 {
+				t.Fatalf("a window the bare query read made %d calls: %v", len(calls), calls)
+			}
+			moved := end.Add(10 * time.Minute)
+			want, _ = fetch(uncached, stage, moved)
+			got, calls := fetch(cached, stage, moved)
+			if got != want || len(calls) == 0 || !onlyLineReads(calls) {
+				t.Fatalf("moved window: equal %v, calls %v", got == want, calls)
+			}
+		})
 	}
 }

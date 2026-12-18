@@ -39,10 +39,10 @@ import (
 // A query written with logfmt flags (`--strict`, `--keep-empty`, logfmtIdentityStageOf) names each group with them, as
 // Loki's reader reads them: under --strict the first pair it rejects answers its pipeline error, under --keep-empty a
 // key with an empty value is a label. The screened read reads the line with VictoriaLogs' parser, which has neither, so
-// such a query is answered by the line read alone: a window the line read does not take is not the route's. One
-// exception: a window whose lines the flags all read as the bare stage does (--strict rejects none, --keep-empty finds
-// no key without a value) is the query without the flags, so after the bound a list of the window's distinct lines
-// (logfmtLinesNeutral) sends it to the screened read instead of the line read.
+// such a query is answered by the line read alone: a window the line read does not take is not the route's. A window
+// whose lines the flags all read as the bare stage does is answered by the line read too: it names each line exactly
+// with or without the flags, in one read that shares its extent cache with the query without them, where the screened
+// read would read every row it marks again.
 
 // logfmtIdentityLineOp names the line read's decisions in the internal operation metrics.
 const logfmtIdentityLineOp = "logfmt_identity_line_read"
@@ -82,12 +82,6 @@ func (s logfmtIdentitySpan) smaller(o logfmtIdentitySpan) bool {
 func (p *Proxy) fetchLogfmtIdentityLines(ctx context.Context, plan *queryplan.Plan, stage *logqlpkg.ParserStage, spec bareParserMetricCompatSpec, grid logfmtIdentityGrid, fetchStart, fetchEnd time.Time, bucket time.Duration, bytesFunc bool, screened logfmtIdentitySpan) (series map[string]manualSeriesSamples, ok, done bool, held logfmtIdentityHeld, err error) {
 	// flagged: the screened read cannot answer the query, so every outcome but the line read declines the window.
 	flagged := stage != logfmtIdentityStage
-	if !flagged && ctx.Value(flagsNeutralKey{}) != nil {
-		// A flagged function's window serveFlagsNeutral bounded and listed, asked without its flags: the screened
-		// read answers it, as it answers such a window asked with them (logfmtLinesNeutral below).
-		p.recordLogfmtIdentityLine("flags_neutral_leaf", time.Time{})
-		return nil, false, false, held, nil
-	}
 	limit := p.resolvedMaxStatsQuerySeries(ctx)
 	if limit <= 0 {
 		p.recordLogfmtIdentityLine("unbounded", time.Time{})
@@ -155,11 +149,6 @@ func (p *Proxy) fetchLogfmtIdentityLines(ctx context.Context, plan *queryplan.Pl
 			return nil, false, flagged, held, nil
 		}
 		p.recordLogfmtIdentityLine("line", started)
-	}
-	if flagged && ctx.Value(flagsScreenedKey{}) == nil && p.logfmtLinesNeutralWithin(ctx, selector, params, stage) {
-		// The flags read none of the window's lines otherwise (logfmtLinesNeutral): Loki reads each as the stage
-		// without them does, so the screened read answers the window.
-		return nil, false, false, held, nil
 	}
 	resp, err := p.vlPost(ctx, "/select/logsql/stats_query_range", params)
 	if err != nil {
@@ -512,16 +501,6 @@ func (c *lineBoundCounts) put(k lineBoundKey, count lineBoundCount) {
 		c.n[k] = count
 	}
 	c.mu.Unlock()
-}
-
-// logfmtLinesNeutralWithin is logfmtLinesNeutral over the line read's window (params' start and end).
-func (p *Proxy) logfmtLinesNeutralWithin(ctx context.Context, selector logsql.FilterExpr, params url.Values, stage *logqlpkg.ParserStage) bool {
-	from, err1 := time.Parse(time.RFC3339Nano, params.Get("start"))
-	to, err2 := time.Parse(time.RFC3339Nano, params.Get("end"))
-	if err1 != nil || err2 != nil {
-		return false
-	}
-	return p.logfmtLinesNeutral(ctx, selector, from, to, stage)
 }
 
 // logfmtLinesNeutral reports whether stage's flags read every distinct line of the window [from, to] as the stage

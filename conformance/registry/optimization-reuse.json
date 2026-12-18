@@ -121,7 +121,14 @@
         "test": "TestLogfmtIdentityExtentHitReadsNothing"
       }
     ],
-    "reviews": []
+    "reviews": [
+      {
+        "family": "logfmt identity flagged range function alone over a window the flags read as the bare reader does",
+        "status": "excluded",
+        "reason": "Not a consumer of its own: such a window takes the line read itself, whose text is the query's without the flags, so it shares the use above (its uncovered span, listings, bound and extent buckets) with that query (TestLogfmtIdentityFlaggedSharesLineRead). It no longer lists the window's distinct lines and answers from the screened read of the query without the flags, which read again every row the screen marks: on a key set Loki names alike (bench set logfmt-identity, LI3 and LI4) that was half the rows and most of the request's cost.",
+        "case": "semantics/logfmt-flags-bare-metric-identity"
+      }
+    ]
   },
   {
     "mechanism": "extent-storage",

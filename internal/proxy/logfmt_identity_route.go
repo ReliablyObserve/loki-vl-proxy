@@ -263,19 +263,15 @@ func (p *Proxy) serveWrappedFlaggedLogfmt(w http.ResponseWriter, r *http.Request
 // the identity's leaf route does not list it again.
 type flagsScreenedKey struct{}
 
-// flagsNeutralKey marks the nested request of a range function whose flags serveFlagsNeutral dropped (its window's
-// lines all read with them as without them, lines already counted and listed): the identity route answers it by the
-// screened read, as it answers such a window of the flagged function.
-type flagsNeutralKey struct{}
-
 // serveFlagsNeutral answers a wrapped flagged query (expr under its label_replace calls, tp its plan) from its range
 // function without the logfmt flags when the flags change nothing in its window: every distinct line of the window is
 // one --strict does not reject and, under --keep-empty, one with no key without a value (logfmtLinesNeutral). Loki's
 // reader gives such a line the same pairs with the flags or without them, so the range function's series, values and
-// errors without them are the flagged one's: the identity route answers the range function without the flags by the
-// screened read (askIdentityLeaf, flagsNeutralKey: no line read, no raw row) and tp's aggregations run on that answer, an aggregation that may answer fewer series
-// than its operand reading it under the folded operands' ceiling with the series limit held on its own series, as
-// the flagged leaf is read (serveWrappedFlagged). The window's distinct lines are counted first, no further than the
+// errors without them are the flagged one's: the identity route answers the range function without the flags as it
+// answers that function asked alone (askIdentityLeaf: the line read within its bound, which shares its read and
+// extent cache with that function), and tp's aggregations run on that answer, an aggregation that may answer fewer
+// series than its operand reading it under the folded operands' ceiling with the series limit held on its own series,
+// as the flagged leaf is read (serveWrappedFlagged). The window's distinct lines are counted first, no further than the
 // series limit (lower.LogfmtIdentityLineBound, as the identity's line read is bounded), then listed once. nil when
 // the window is not read this way (a Drilldown request, an offset, no series limit, more distinct lines than the
 // limit, a line the flags read otherwise, a read or a range function answer that failed): the flagged routes answer
@@ -329,7 +325,7 @@ func (p *Proxy) serveFlagsNeutral(r *http.Request, expr logqlpkg.Expr, tp *templ
 		return nil, r.WithContext(context.WithValue(ctx, flagsScreenedKey{}, true))
 	}
 	// The range function without the flags, asked as a client sends it: no flags in the query as sent.
-	unflagged := r.WithContext(context.WithValue(context.WithValue(ctx, sentParserFlagsKey{}, ""), flagsNeutralKey{}, true))
+	unflagged := r.WithContext(context.WithValue(ctx, sentParserFlagsKey{}, ""))
 	plain := *tp
 	plainStage := *stage
 	plainStage.Strict, plainStage.KeepEmpty = false, false
