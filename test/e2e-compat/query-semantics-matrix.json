@@ -599,6 +599,32 @@
       "require_non_empty": true
     },
     {
+      "id": "json_stored_label_error",
+      "family": "metric_aggregation",
+      "endpoint": "query_range",
+      "query": "sum(count_over_time({env=\"production\"} | json | pipeline=`logs/loki` [1m]))",
+      "step": "120",
+      "window": "1h",
+      "expectation": "client_error",
+      "compare": "pipeline_error",
+      "expected_error_labels": {
+        "__error__": "JSONParserErr",
+        "pipeline": "logs/loki"
+      }
+    },
+    {
+      "id": "json_stored_label_gap",
+      "family": "metric_aggregation",
+      "endpoint": "query_range",
+      "query": "sum by (level) (count_over_time({env=\"production\"} | json | pipeline=`logs/loki` [1m]))",
+      "step": "120",
+      "window": "1h",
+      "expectation": "success",
+      "compare": "metric_points",
+      "expect_result_type": "matrix",
+      "require_non_empty": true
+    },
+    {
       "id": "parser_metric_range_filter",
       "family": "metric_aggregation",
       "endpoint": "query_range",
