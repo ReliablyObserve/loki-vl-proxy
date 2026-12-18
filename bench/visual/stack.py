@@ -258,6 +258,18 @@ def seed_regexp_exact_fixture(st, end):
     push_plain_fixture(st, {"app": app, "service_name": app}, values)
 
 
+def seed_logfmt_level_shadow_fixture(st, end):
+    """Keep the stream tag distinct from both the stored field and the parsed line."""
+    # The ordinary Redis scene can warm the label listing before the first metric request.
+    # This collision still exercises the stream restore after that listing is available.
+    # Stay outside the 15m landing page and the production selectors.
+    service = "cache-redis-shadow"
+    push_plain_fixture(st, {"app": service, "service_name": service, "level": "debug"}, [
+        [str((end - 1380 + i * 10) * 1_000_000_000), "level=info msg=miss", {"level": "warn"}]
+        for i in range(18)
+    ])
+
+
 def seed_metric_precision_fixture(st, end):
     """Keep distinct one-minute windows inside Explore's 1h range, outside the 15m landing page."""
     # As in seed_nested_keys_fixture, a tiny service can displace a different service on each backend.
@@ -459,6 +471,7 @@ def up(a):
         seed_keep_metadata_fixture(st, end)
         seed_detected_level_stage_fixture(st, end)
         seed_bare_json_metric_fixture(st, end)
+        seed_logfmt_level_shadow_fixture(st, end)
         seed_metric_precision_fixture(st, end)
         seed_extraction_list_fixture(st, end)
         seed_field_sample_fixture(st, end)

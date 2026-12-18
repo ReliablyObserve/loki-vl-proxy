@@ -136,6 +136,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   is read in spans of steps whose windows hold no more lines than that, up to four
   at a time, and the spans' answers joined in step order.
 
+## [2.482.0] - 2026-12-18
+
+### Fixed
+
+- A count grouped by `level` after a bare `logfmt` stage now preserves the stream
+  label on the first request, including when metadata has another level (#2206).
+
 ## [2.481.3] - 2026-12-18
 
 ### Fixed

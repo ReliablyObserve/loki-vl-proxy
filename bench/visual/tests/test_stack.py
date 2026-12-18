@@ -11,6 +11,23 @@ import stack  # noqa: E402
 
 
 class StackFixtureTest(unittest.TestCase):
+    def test_logfmt_level_shadow_retains_three_distinct_levels_outside_landing(self):
+        backend = type("Backend", (), {"loki": "http://loki", "vl": "http://vl"})()
+        end = 7200
+        with patch.object(stack.urllib.request, "urlopen") as send:
+            stack.seed_logfmt_level_shadow_fixture(backend, end)
+        loki, vl = [call.args[0] for call in send.call_args_list]
+        self.assertEqual(loki.data, vl.data)
+        self.assertTrue(vl.full_url.endswith("/insert/loki/api/v1/push?disable_message_parsing=1"))
+        stream = json.loads(loki.data)["streams"][0]
+        self.assertEqual(stream["stream"], {"app": "cache-redis-shadow", "service_name": "cache-redis-shadow",
+                                            "level": "debug"})
+        self.assertEqual(len(stream["values"]), 18)
+        for ts, line, metadata in stream["values"]:
+            self.assertTrue(900 < end - int(ts) / 1_000_000_000 < 3600)
+            self.assertEqual(line, "level=info msg=miss")
+            self.assertEqual(metadata, {"level": "warn"})
+
     def test_precision_fixture_preserves_explore_windows_outside_landing(self):
         backend = type("Backend", (), {"loki": "http://loki", "vl": "http://vl"})()
         end = 7200

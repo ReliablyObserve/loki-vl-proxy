@@ -1268,6 +1268,23 @@
    ]
   },
   {
+   "id": "explore-level-shadow",
+   "kind": "explore",
+   "query": "sum by (level) (count_over_time({service_name=\"cache-redis-shadow\"} | logfmt [1m]))",
+   "ranges": ["1h"],
+   "covers": ["semantics/logfmt-level-group-membership-residual", "parser-logfmt", "loki_api_v1_query_range"],
+   "fixes": ["semantics/logfmt-level-group-membership-residual"]
+  },
+  {
+   "id": "explore-logfmt-level-count",
+   "kind": "explore",
+   "case_id": "logfmt_level_count_range",
+   "ranges": ["1h", "6h"],
+   "ci_ranges": ["1h"],
+   "covers": ["semantics/logfmt-level-group-membership-residual", "parser-logfmt", "loki_api_v1_query_range"],
+   "fixes": ["semantics/logfmt-level-group-membership-residual"]
+  },
+  {
    "id": "explore-logfmt-presence-ungrouped",
    "kind": "explore",
    "query": "sum(count_over_time({service_name=\"cache-redis\"} | logfmt | op!=\"\" [5m]))",
