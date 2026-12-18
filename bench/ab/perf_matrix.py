@@ -238,6 +238,51 @@ def target_order(targets, k):
     return list(targets)
 
 
+def settle_pattern_history(targets, initial, stage, timeout=120):
+    """Wait outside timed requests for the work started by this selector's short window.
+
+    Never send a query to force a hit. An older selector's completed work
+    is already present in initial and cannot satisfy this check.
+    """
+    started = time.monotonic()
+    evidence, work = {}, {}
+    for name, url in targets:
+        if name == REFERENCE_TARGET:
+            continue
+        before = initial.get(name)
+        if before is None:
+            raise RuntimeError(f"{name} missing initial patterns counters")
+        while True:
+            current = reuse.scrape(url)
+            if current is None:
+                raise RuntimeError(f"{name} missing patterns counters during {stage}")
+            changes = reuse.delta(before, current)
+            if any(current.get(key, 0) < value for key, value in before.items() if key.startswith("patterns_")):
+                raise RuntimeError(f"{name} patterns counters reset during {stage}")
+            if any(changes.get(key) for key in ("patterns_state:build_failed", "patterns_history:prewarm_failed",
+                                                "patterns_state:error", "patterns_history:error")):
+                raise RuntimeError(f"{name} failed to prepare pattern history")
+            if changes.get("patterns_state:over_cap"):
+                state = "over_cap"
+            elif stage == "build" and (changes.get("patterns_state:read") or changes.get("patterns_state:built")):
+                state = "built"
+            elif stage == "history" and changes.get("patterns_history:prewarmed"):
+                state = "prewarmed"
+            else:
+                if time.monotonic() - started >= timeout:
+                    raise RuntimeError(f"{name} timed out waiting for patterns {stage}")
+                time.sleep(0.25)
+                continue
+            evidence[name] = state
+            work[name] = changes
+            break
+    if len(set(evidence.values())) != 1:
+        raise RuntimeError(f"unmatched patterns {stage}: {evidence}")
+    elapsed = round(time.monotonic() - started, 3)
+    print(f"patterns {stage} after 1h: {evidence}, waited {elapsed}s", flush=True)
+    return {"stage": stage, "states": evidence, "wait_s": elapsed, "since_start": work}
+
+
 def quiet_before(targets, tname, logs, quiet, cap):
     """Seconds spent waiting for the other builds' logs to go quiet before a cold request to `tname`.
 
@@ -1145,6 +1190,8 @@ def main():
     ap.add_argument("--target", action="append", required=True, metavar="NAME=URL",
                     help="repeatable; name the Loki reference 'loki'")
     ap.add_argument("--runs", type=int, default=5)
+    ap.add_argument("--settle-pattern-history", action="store_true",
+                    help="check the initial pattern build and prewarm before measuring longer windows")
     ap.add_argument("--ranges", default="", help="comma-separated override of the set's ranges")
     ap.add_argument("--shapes", default="", help="comma-separated shape name prefixes (default all)")
     ap.add_argument("--shape", action="append", default=[], metavar="NAME",
@@ -1251,6 +1298,7 @@ def main():
     restart0, rows, timings, timeouts, aborted = restarts(), [], [], [], False
     exact_repeats, stitch_failed = [], set()
     pair, quiet_waited = 0, 0.0
+    pattern_waits = []
     for shape in shape_set["shapes"]:
         if wanted and not any(shape["name"].startswith(w) for w in wanted):
             continue
@@ -1261,6 +1309,10 @@ def main():
             shape_ranges = [r for r in shape_ranges if r in range_plan.get(f"{args.set}/{shape['name']}", [])]
         elif f"{args.set}/{shape['name']}" in own_ranges:
             shape_ranges = own_ranges[f"{args.set}/{shape['name']}"]
+        settle = (args.settle_pattern_history and args.proxy_metrics and not args.refresh_s and
+                  shape.get("path") == "/loki/api/v1/patterns" and shape_ranges[:1] == ["1h"] and
+                  len(shape_ranges) > 1 and args.runs > 1)
+        initial = {}
         for rname in shape_ranges:
             pair += 1
             secs, step = range_defs.get(rname, (0, 0))
@@ -1304,6 +1356,8 @@ def main():
                     headers = request_headers(shape)
                     metered = args.proxy_metrics and tname != REFERENCE_TARGET
                     before = reuse.scrape(base) if metered else None
+                    if settle and rname == "1h" and run == 0 and metered:
+                        initial[tname] = before
                     recorded = (pre_flush_reply(pre_flush, shape, rname, url, headers)
                                 if tname == REFERENCE_TARGET else None)
                     diagnostics = {}
@@ -1368,6 +1422,10 @@ def main():
                         break
                 if aborted:
                     break
+                if settle and rname == "1h" and run in (0, args.runs - 1):
+                    stage = "build" if run == 0 else "history"
+                    receipt = settle_pattern_history(targets, initial, stage)
+                    pattern_waits.append({"shape": shape["name"], **receipt})
                 if verify_series:
                     verify_series_window(source_bodies, shape, query, run_end, secs, step, dict(targets),
                                          args.tenant, args.timeout)
@@ -1398,6 +1456,8 @@ def main():
               "quiet_wait_s": round(quiet_waited, 1),
               "exact_repeat_age_s": EXACT_REPEAT_AGE if args.exact_repeat else None, "exact_repeats": exact_repeats,
               "timeouts": timeouts, "rows": rows}
+    if pattern_waits:
+        result["pattern_waits"] = pattern_waits
     if args.step_matrix:
         result["step_matrix"] = True
     with open(args.out, "w") as f:

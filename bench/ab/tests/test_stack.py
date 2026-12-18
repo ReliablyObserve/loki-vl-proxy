@@ -27,6 +27,26 @@ class CountQueryTest(unittest.TestCase):
         self.assertIsNotNone(re.search(r"\[600s\]", q))
 
 
+# conformance: drilldown/detected-labels-sampled-cardinality
+class SeedCoverageTest(unittest.TestCase):
+    def check_counts(self, start, *pairs):
+        st = mock.Mock()
+        st.counts.side_effect = pairs
+        with mock.patch.object(stack.time, "time", side_effect=[0] + [1] * len(pairs) + [15]), \
+                mock.patch.object(stack.time, "sleep"), mock.patch.object(stack, "log"):
+            stack.Stack.wait_equal_counts(st, start, 1800, 10)
+        return st.counts.call_count
+
+    def test_equal_but_incomplete_seed_does_not_authorize_recordings(self):
+        for vl in ({600: 1, 1200: 0, 1800: 0}, {600: 1, 1800: 1}):
+            with self.subTest(vl), self.assertRaisesRegex(RuntimeError, "empty or missing, first ending at 1200"):
+                self.check_counts(0, (vl, vl))
+
+    def test_partial_leading_slice_can_be_empty_but_full_slices_must_converge(self):
+        counts = {600: 0, 1200: 2, 1800: 3}
+        self.assertEqual(self.check_counts(599, ({1200: 2}, counts), (counts, counts)), 2)
+
+
 class BuildAndSeedResourcesTest(unittest.TestCase):
     def test_both_capped_builds_finish_before_unchanged_seed(self):
         events = []

@@ -704,14 +704,14 @@ def selection(*sets):
 
 
 class PreFlushLokiPlanTest(unittest.TestCase):
-    def test_only_the_declared_cell_of_the_seeding_profile_is_read_before_the_flush(self):
+    def test_only_the_declared_cells_of_the_seeding_profile_is_read_before_the_flush(self):
         spec = pr_smoke.selection.load_shapes()
         declared = [(name, s["name"], s["pre_flush_loki_ranges"]) for name, group in spec["sets"].items()
                     for s in group["shapes"] if s.get("pre_flush_loki_ranges")]
-        self.assertEqual(declared, [("metadata-inventory", "drilldown detected labels", ["1h"])])
+        self.assertEqual(declared, [("metadata-inventory", "drilldown detected labels", ["1h", "6h", "24h"])])
         sel = selection("control", "metadata-inventory")
         sel["runtime_proof"] = {"required": True, "cells": {"metadata-inventory/drilldown detected labels": ["1h", "6h", "24h"]}}
-        a = args(ranges=["1h", "6h", "24h"])
+        a = args(ranges=["1h", "6h", "24h"], refresh_s=60)
         runs = [("loki-defaults", "control", sel["sets"]["control"]),
                 ("loki-defaults", "metadata-inventory", sel["sets"]["metadata-inventory"]),
                 ("aligned", "metadata-inventory", sel["sets"]["metadata-inventory"])]
@@ -719,10 +719,16 @@ class PreFlushLokiPlanTest(unittest.TestCase):
         got = pr_smoke.pre_flush_loki_requests(plans, runs, sel, spec, a, "loki-defaults", "http://loki")
         shape = next(s for s in spec["sets"]["metadata-inventory"]["shapes"] if s["name"] == "drilldown detected labels")
         plan = plans[1]
-        ends = [perf_matrix.run_end_for(plan["end"], shape, "1h", r, a.runs) for r in range(a.runs)] + [
-            perf_matrix.run_end_for(plan["confirm_end"], shape, "1h", r, a.confirm_runs) for r in range(a.confirm_runs)]
-        self.assertEqual(got, [(perf_matrix.request_url("http://loki", shape, shape["query"], 3600, 0, e),
-                                perf_matrix.request_headers(shape)) for e in ends])  # 1h only, matrix and confirm runs
+        expected = []
+        for rng in ("1h", "6h", "24h"):
+            seconds, step = spec["ranges"][rng]
+            for key, count, shift in (("end", a.runs, 0), ("confirm_end", a.confirm_runs, 0),
+                                      ("refresh_end", a.refresh_runs, a.refresh_s)):
+                for run in range(count):
+                    end = perf_matrix.run_end_for(plan[key], shape, rng, run, count, shift)
+                    url = perf_matrix.request_url("http://loki", shape, shape["query"], seconds, step, end)
+                    expected.append((url, perf_matrix.request_headers(shape)))
+        self.assertCountEqual(got, expected)
         # Each profile's requests are its own block's: the aligned pass's windows are not the seeding profile's.
         aligned = pr_smoke.pre_flush_loki_requests(plans, runs, sel, spec, a, "aligned", "http://loki")
         self.assertEqual(len(aligned), len(got))
@@ -754,6 +760,22 @@ class PreFlushLokiPlanTest(unittest.TestCase):
                 self.assertEqual("--pre-flush-loki" in cmd, want)
                 if want:
                     self.assertEqual(cmd[cmd.index("--pre-flush-loki") + 1], "/out/pre-flush-loki.json")
+
+
+# conformance: semantics/patterns-history-window-reads
+class PatternHistoryPlanTest(unittest.TestCase):
+    def test_only_the_initial_pattern_matrix_waits(self):
+        a = args(runtime_range_plan="/out/selection.json")
+        st = type("St", (), {"vl_container": "vl", "vl": "http://vl"})()
+        for name, tag, expected in (("drilldown-patterns", "", True), ("control", "", False),
+                                    ("drilldown-patterns", "-confirm", False)):
+            with self.subTest(name, tag=tag), mock.patch.object(pr_smoke.subprocess, "run") as run, \
+                    mock.patch.object(pr_smoke, "open", mock.mock_open(read_data="{}"), create=True):
+                targets = [("base", "a"), ("pr", "b"), ("loki", "l")]
+                pr_smoke.run_matrix(name, [], targets, a, END, st, "/out", 4, profile="loki-defaults",
+                                    tag=tag, refresh=(END, 60, 4))
+                self.assertEqual("--settle-pattern-history" in run.call_args_list[0].args[0], expected)
+                self.assertNotIn("--settle-pattern-history", run.call_args_list[1].args[0])
 
 
 class WindowPlanTest(unittest.TestCase):

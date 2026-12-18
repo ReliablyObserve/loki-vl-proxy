@@ -2,7 +2,6 @@ package metrics
 
 import (
 	"cmp"
-	"fmt"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -32,7 +31,7 @@ func ageIndex(age time.Duration, known bool) int {
 }
 
 var ageSources = [...]string{"primary", "cold"}
-var ageMeasures = [...]struct{ name, help, unit string }{
+var ageMeasures = [...]analyticsMeasure{
 	{"loki_vl_proxy_backend_age_reads_total", "Backend HTTP attempts by age of the requested start at dispatch, including retries.", "{attempt}"},
 	{"loki_vl_proxy_backend_age_response_bytes_total", "Response bytes consumed at the transport, attributed to the start age of the entire read. Not scanned bytes.", "By"},
 	{"loki_vl_proxy_backend_age_duration_milliseconds_total", "Summed backend request time by requested start age, including overlapping calls.", "ms"},
@@ -75,29 +74,11 @@ func (m *Metrics) visitReadAge(measure int, visit func(string, string, int64)) {
 	}
 }
 func (m *Metrics) writeReadAge(sb *strings.Builder) {
-	for i, d := range ageMeasures {
-		started := false
-		m.visitReadAge(i, func(source, age string, value int64) {
-			if !started {
-				fmt.Fprintf(sb, "# HELP %s %s\n# TYPE %s counter\n", d.name, d.help, d.name)
-				started = true
-			}
-			fmt.Fprintf(sb, "%s{backend=%q,start_age=%q} %d\n", d.name, source, age, value)
-		})
-	}
+	writeAnalyticsCounters(sb, ageMeasures[:], "backend", "start_age", m.visitReadAge)
 }
+
 func (p *OTLPPusher) readAgeMetrics(now int64) []map[string]interface{} {
-	var out []map[string]interface{}
-	for i, d := range ageMeasures {
-		var points []map[string]interface{}
-		p.metrics.visitReadAge(i, func(source, age string, value int64) {
-			points = append(points, p.counterDP(d.name, value, now, attr("backend", source), attr("start_age", age)))
-		})
-		if len(points) > 0 {
-			out = append(out, p.sumMetric(d.name, d.help, d.unit, points...))
-		}
-	}
-	return out
+	return p.analyticsCounters(now, ageMeasures[:], "backend", "start_age", p.metrics.visitReadAge)
 }
 
 // BackendAttempts counts transport work observed by the time the client

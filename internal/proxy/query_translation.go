@@ -46,12 +46,12 @@ func (p *Proxy) requestLogger(endpoint, route string, next http.HandlerFunc) htt
 		tenant := r.Header.Get("X-Scope-OrgID")
 		query := r.FormValue("query")
 		var visibility *metrics.QueryVisibility
-		if p.enableQueryAnalytics {
-			visibility = clientVisibility(r, endpoint, start)
-		}
 		if timeShaped {
-			// The window as the client sent it, before step alignment rewrites it.
-			if end, aligned, ok := p.requestTimeShape(endpoint, r, start); ok {
+			window := readClientWindow(endpoint, r)
+			if p.enableQueryAnalytics {
+				visibility = clientVisibility(r, endpoint, start, window)
+			}
+			if end, aligned, ok := p.requestTimeShape(endpoint, r, start, window); ok {
 				p.metrics.RecordRequestTimeShape(timeShapeEndpoint, end, aligned)
 			}
 		}

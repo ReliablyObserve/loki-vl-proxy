@@ -19,38 +19,34 @@ func visibilityAge(now, bound time.Time) *int64 {
 
 // Read the original bounds before alignment and request rewriting. Missing
 // bounds stay unknown except for the default instant evaluation time.
-func clientVisibility(r *http.Request, endpoint string, start time.Time) *metrics.QueryVisibility {
-	if _, ok := metrics.TimeShapeEndpointIndex(endpoint); !ok {
-		return nil
+func clientVisibility(r *http.Request, endpoint string, start time.Time, w clientWindow) *metrics.QueryVisibility {
+	// Keep the optional millisecond values with their owner, avoiding a separate
+	// allocation for each populated bound in the recent request ring.
+	storage := new(struct {
+		metrics.QueryVisibility
+		lo, hi, span int64
+	})
+	v := &storage.QueryVisibility
+	v.Endpoint = endpoint
+	if endpoint == "query" && w.valid && !w.hasStart {
+		v.StartAgeMS, v.EndAgeMS, v.WindowMS = &storage.lo, &storage.hi, &storage.span
+		v.Steps = 1
+		return v
 	}
-	v := &metrics.QueryVisibility{Endpoint: endpoint}
-	lo := strings.TrimSpace(firstNonEmpty(r.FormValue("start"), r.FormValue("from")))
-	hi := strings.TrimSpace(firstNonEmpty(r.FormValue("end"), r.FormValue("to")))
-	if endpoint == "query" {
-		lo = strings.TrimSpace(r.FormValue("time"))
-		if lo == "" {
-			zero := int64(0)
-			v.StartAgeMS = &zero
-			v.EndAgeMS = &zero
-			v.WindowMS = &zero
-			v.Steps = 1
-			return v
-		}
-		hi = lo
-	}
-	a, hasA := lokiBoundUnixNano(lo)
-	b, hasB := lokiBoundUnixNano(hi)
+	a, b, hasA, hasB := w.startNs, w.endNs, w.hasStart, w.hasEnd
 	if hasA {
-		v.StartAgeMS = visibilityAge(start, time.Unix(0, a))
+		storage.lo = start.Sub(time.Unix(0, a)).Milliseconds()
+		v.StartAgeMS = &storage.lo
 	}
 	if hasB {
-		v.EndAgeMS = visibilityAge(start, time.Unix(0, b))
+		storage.hi = start.Sub(time.Unix(0, b)).Milliseconds()
+		v.EndAgeMS = &storage.hi
 	}
 	if !hasA || !hasB || b < a {
 		return v
 	}
-	span := time.Duration(shiftNs(b, a)).Milliseconds()
-	v.WindowMS = &span
+	storage.span = time.Duration(shiftNs(b, a)).Milliseconds()
+	v.WindowMS = &storage.span
 	if endpoint == "query" {
 		v.Steps = 1
 	}

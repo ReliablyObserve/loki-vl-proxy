@@ -667,7 +667,14 @@ instance and `LVP_QUERY_VISIBILITY_PROOF` to an output file for both modes.
 Prometheus and OTLP expose `loki_vl_proxy_query_read_path_total`,
 `loki_vl_proxy_query_backend_attempts_total` and
 `loki_vl_proxy_query_elapsed_milliseconds_total` by `family` and `read_path`.
-With analytics enabled, 540 query and 84 backend-age series start at zero.
+With analytics enabled, these six counters add at most **624 series per replica**
+before external scrape labels. Each exporter uses the same fixed combinations.
+The three query counters use 45 families and four read paths (540 series).
+Three backend counters use two backend roles and 14 age bands (84 series).
+These series start at zero. Unrecognized functions use `unknown`.
+Tenant IDs, selector text, request sources, individual labels and exact durations
+never extend these sets. Keep these details out of metric labels when forwarding
+logs. Use the protected request history to investigate individual callers.
 Scrape before traffic and again afterwards so rates include newly used paths.
 Family is the metadata endpoint or the range function (mixed for distinct
 range functions), falling back to the root expression. The twelve time-window
