@@ -18,9 +18,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Instant and range metric queries now preserve large sample values when writing
-  decimal strings. For example, an unwrapped `1e19` is returned as
-  `10000000000000000000` instead of being clipped to a signed integer (#2307).
 - A range metric over `| logfmt`, `| json`, `| regexp` or `| pattern` that the proxy
   reads from raw rows now labels its series with the `detected_level` stored with each
   line, as Loki does. It no longer takes the `level` key the parser read from the line.
@@ -124,6 +121,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   more series over the range than the proxy holds at once (20,000), each step's few,
   is read in spans of steps whose windows hold no more lines than that, up to four
   at a time, and the spans' answers joined in step order.
+
+## [2.481.2] - 2026-12-18
+
+### Fixed
+
+- Instant and range metric queries now preserve large sample values when writing
+  decimal strings. For example, an unwrapped `1e19` is returned as
+  `10000000000000000000` instead of being clipped to a signed integer (#2307).
 
 ## [2.481.1] - 2026-12-17
 
