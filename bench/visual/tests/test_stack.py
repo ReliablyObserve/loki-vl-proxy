@@ -11,6 +11,21 @@ import stack  # noqa: E402
 
 
 class StackFixtureTest(unittest.TestCase):
+    def test_precision_fixture_preserves_explore_windows_outside_landing(self):
+        backend = type("Backend", (), {"loki": "http://loki", "vl": "http://vl"})()
+        end = 7200
+        with patch.object(stack.urllib.request, "urlopen") as send:
+            stack.seed_metric_precision_fixture(backend, end)
+        loki, vl = [call.args[0] for call in send.call_args_list]
+        self.assertEqual(loki.data, vl.data)
+        stream = json.loads(loki.data)["streams"][0]
+        self.assertEqual(stream["stream"], {"app": "large", "service_name": "large"})
+        times, lines = zip(*stream["values"])
+        self.assertEqual(lines, ("amount=1152921504606846976", "amount=1e19", "amount=-1e19", "amount=1e300"))
+        ages = [(end * 1_000_000_000 - int(ts)) for ts in times]
+        self.assertTrue(all(900 * 1_000_000_000 < age < 3600 * 1_000_000_000 for age in ages))
+        self.assertEqual([a - b for a, b in zip(ages, ages[1:])], [60 * 1_000_000_000] * 3)
+
     def test_nested_keys_fixture_keeps_source_order_and_the_winning_minimum(self):
         backend = type("Backend", (), {"loki": "http://loki", "vl": "http://vl"})()
         with patch.object(stack.urllib.request, "urlopen") as send:

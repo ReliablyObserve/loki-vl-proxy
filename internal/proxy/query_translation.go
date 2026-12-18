@@ -1604,16 +1604,7 @@ func inferUnwrapConv(query string) string {
 }
 
 func formatMetricSampleValue(v float64) string {
-	if math.IsNaN(v) {
-		return "NaN"
-	}
-	if math.IsInf(v, 1) {
-		return "+Inf"
-	}
-	if math.IsInf(v, -1) {
-		return "-Inf"
-	}
-	if math.Mod(v, 1) == 0 {
+	if smallFixedInteger(v) {
 		return strconv.FormatInt(int64(v), 10)
 	}
 	return strconv.FormatFloat(v, 'f', -1, 64)

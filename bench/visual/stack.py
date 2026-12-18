@@ -258,6 +258,15 @@ def seed_regexp_exact_fixture(st, end):
     push_plain_fixture(st, {"app": app, "service_name": app}, values)
 
 
+def seed_metric_precision_fixture(st, end):
+    """Keep distinct one-minute windows inside Explore's 1h range, outside the 15m landing page."""
+    # As in seed_nested_keys_fixture, a tiny service can displace a different service on each backend.
+    push_plain_fixture(st, {"app": "large", "service_name": "large"}, [
+        [str((end - 1381 + i * 60) * 1_000_000_000), "amount=" + value]
+        for i, value in enumerate(("1152921504606846976", "1e19", "-1e19", "1e300"))
+    ])
+
+
 def seed_nested_keys_fixture(st, end):
     """Only the first spelling on the third row gives the east minimum of 3."""
     # 20 minutes before the end, outside the Drilldown landing page's 15m window: this tiny service has 0 bytes in
@@ -450,6 +459,7 @@ def up(a):
         seed_keep_metadata_fixture(st, end)
         seed_detected_level_stage_fixture(st, end)
         seed_bare_json_metric_fixture(st, end)
+        seed_metric_precision_fixture(st, end)
         seed_extraction_list_fixture(st, end)
         seed_field_sample_fixture(st, end)
         seed_regexp_exact_fixture(st, end)
