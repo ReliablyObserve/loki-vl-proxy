@@ -52,7 +52,7 @@ gap:
   area: 'internal/proxy/patterns_state.go (pattern state), patterns_history.go (counts before the state), patterns_exact.go, patterns_counts.go'
   loki: 'every line counted per step over the whole range, at a 10 s resolution (TestDrilldown_Patterns_CountEveryLineAtLokisStep)'
   proxy: 'Loki''s samples inside the retention; with -patterns-full-range the whole range'
-  planned_test: 'TestDrilldown_Patterns_CountEveryLineAtLokisStep, TestDrilldown_Patterns_TextsMatchLokisOnTheSameLines (test/e2e-compat, group drilldown); TestPatternStateRefreshReadsOnlyNewLines, TestPatternStateFullRangeCountsTheHistoryOntoItsPatterns, TestPatternSamplesAreCountedInTenSecondSamplesThenSteps, TestPatternsFromCountsCountEveryLine, TestPatternCountsStepIsLokis (internal/proxy)'
+  planned_test: 'TestDrilldown_Patterns_CountEveryLineAtLokisStep, TestDrilldown_Patterns_TextsMatchLokisOnTheSameLines (test/e2e-compat, group drilldown); TestPatternStateRefreshReadsOnlyNewLines, TestPatternStateFullRangeCountsTheHistoryOntoItsPatterns, TestPatternSamplesAreCountedInTenSecondSamplesThenSteps, TestPatternsFromCountsCountEveryLine, TestPatternCountsStepIsLokis, TestPatternProbeTimeout, TestPatternProbeTimeoutRetention, TestPatternProbeTimeoutHold, TestPatternProbeTimeoutOwner (internal/proxy)'
   clusters: []
 perf:
   max_ratio: 2.0
