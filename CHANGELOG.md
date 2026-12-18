@@ -12,6 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Concurrent identical form POST queries reuse a held backend error even when
   several requests finish while another is waiting. The proxy checks the exact
   request before retrying so a different client profile keeps its own response.
+- Instant and range metric queries now preserve large sample values when writing
+  decimal strings. For example, an unwrapped `1e19` is returned as
+  `10000000000000000000` instead of being clipped to a signed integer (#2307).
 
 ## [2.481.1] - 2026-12-17
 
