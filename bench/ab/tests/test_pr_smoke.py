@@ -756,6 +756,22 @@ class PreFlushLokiPlanTest(unittest.TestCase):
                     self.assertEqual(cmd[cmd.index("--pre-flush-loki") + 1], "/out/pre-flush-loki.json")
 
 
+# conformance: semantics/patterns-history-window-reads
+class PatternHistoryPlanTest(unittest.TestCase):
+    def test_only_the_initial_pattern_matrix_waits(self):
+        a = args(runtime_range_plan="/out/selection.json")
+        st = type("St", (), {"vl_container": "vl", "vl": "http://vl"})()
+        for name, tag, expected in (("drilldown-patterns", "", True), ("control", "", False),
+                                    ("drilldown-patterns", "-confirm", False)):
+            with self.subTest(name, tag=tag), mock.patch.object(pr_smoke.subprocess, "run") as run, \
+                    mock.patch.object(pr_smoke, "open", mock.mock_open(read_data="{}"), create=True):
+                targets = [("base", "a"), ("pr", "b"), ("loki", "l")]
+                pr_smoke.run_matrix(name, [], targets, a, END, st, "/out", 4, profile="loki-defaults",
+                                    tag=tag, refresh=(END, 60, 4))
+                self.assertEqual("--settle-pattern-history" in run.call_args_list[0].args[0], expected)
+                self.assertNotIn("--settle-pattern-history", run.call_args_list[1].args[0])
+
+
 class WindowPlanTest(unittest.TestCase):
     def test_real_four_way_shards_have_stable_range_ties_and_historic_history(self):
         import subprocess

@@ -60,6 +60,12 @@ def step_headers(headers):
 
 
 def keys_of(name, labels):
+    if name == "loki_vl_proxy_internal_operation_total":
+        operation, outcome = labels.get("operation"), labels.get("outcome")
+        if operation == "patterns_state" and outcome in ("read", "build_started", "built", "build_failed", "over_cap", "error"):
+            return ["patterns_state:" + outcome]
+        if operation == "patterns_history" and outcome in ("prewarmed", "prewarm_failed", "error"):
+            return ["patterns_history:" + outcome]
     if name == "loki_vl_proxy_backend_duration_seconds_count":
         return ["vl_calls", "vl_calls:" + labels.get("endpoint", "")]
     if name == "loki_vl_proxy_backend_read_bytes_total":

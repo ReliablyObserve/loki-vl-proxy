@@ -1084,6 +1084,23 @@ request built), keep the 2× bound. A bound is set from measured runs of the
 shape on the stack, and only for a request whose speed rests on a structure
 Loki builds at ingest.
 
+For the first multi-range `drilldown-patterns` runtime matrix, both builds
+must finish the same preparation before the next range starts. After the
+first 1h request, `--settle-pattern-history` waits for the selector build.
+After the shifted 1h requests it waits for both history counts to finish.
+If both builds report the selector above the build cap, the test keeps that
+path. Failed work, a timeout, missing evidence or inconsistent states stop
+the comparison. The check polls proxy metrics only. It adds no query to
+Loki or VictoriaLogs and leaves confirmation and refresh requests unchanged.
+
+The raw and summary JSON field `pattern_waits` records the states, time
+waiting outside requests and cumulative process counter changes from the
+first 1h request. These include background work. The two snapshots overlap,
+so do not add them. The 6h and 24h times measure the first request for that
+range after the shorter window. A process started directly at 24h can use
+a different pattern set. Compare the full answers and preserve the first
+request timings when investigating this difference.
+
 For docs, read `history/<set>.jsonl` (one JSON object per line; zip `cols`
 with each row) or reuse `history/trend.md` as is. A pull request that edits
 the daily pipeline runs a short version of it (control set, 1h, 3 runs) that
