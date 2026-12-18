@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   chart showing only recent samples.
 - A JSON metric filtered by a stream label now returns Loki's parser error
   when a matching invalid line falls inside a window shorter than the step (#2148).
+- The performance comparison now records Loki's detected labels for 6h
+  and 24h before the benchmark flush can empty the reference response.
 
 ## [2.482.0] - 2026-12-18
 

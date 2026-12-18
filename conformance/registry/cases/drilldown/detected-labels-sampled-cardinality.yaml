@@ -76,5 +76,16 @@ gap:
   area: 'internal/proxy/patterns.go handleDetectedLabels; internal/proxy/detected_labels_count.go'
   loki: 'cardinality over every stream the ingesters hold, whatever the requested window'
   proxy: 'cardinality over the requested window'
-  planned_test: 'bench/parity diff rule (documented facet)'
+  planned_test: |
+    bench/parity diff rule (documented facet). In perf-smoke the metadata-inventory
+    shape drilldown detected labels records each 1h, 6h and 24h Loki window before
+    the final flush. PreFlushLokiTest checks missing and empty replies. A complete
+    recording alone does not establish equal cardinalities.
   clusters: []
+perf:
+  max_ratio: 2.0
+  target_ratio: 1.0
+  modes: [cold, warm, refresh]
+  locked: true
+  locked_since: '2026-12-14'
+  effort_exception: null
