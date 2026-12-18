@@ -547,7 +547,9 @@ func SanitizeLabelName(name string) string {
 	if wrapped {
 		inner = name[2 : len(name)-2]
 	}
-	b := make([]byte, 0, len(name)+4)
+	// The renamed name is never longer than name: the wrapper's underscores are name's own, and every rune of the
+	// inside becomes at most one byte.
+	b := make([]byte, 0, len(name))
 	if wrapped {
 		b = append(b, '_', '_')
 	}

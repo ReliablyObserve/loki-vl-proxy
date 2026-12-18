@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"strings"
 	"testing"
 )
 
@@ -648,4 +649,25 @@ func learnedFieldAliases(lt *LabelTranslator, fields []string) *LabelTranslator 
 		return lt
 	}
 	return lt.forAliasScope(*lt.scopeKey)
+}
+
+// A very long name is renamed in one buffer no longer than the name, byte for byte as a short one: every run of
+// other characters is one underscore, the wrapper stays, a leading digit takes key_.
+func TestSanitizeLabelNameLongName(t *testing.T) {
+	const n = 1 << 20
+	cases := []struct{ name, want string }{
+		{strings.Repeat("a.", n), strings.Repeat("a_", n)},
+		{"__" + strings.Repeat("é-", n) + "x__", "___x__"},
+		{"9" + strings.Repeat("-b", n), "key_9" + strings.Repeat("_b", n)},
+		{strings.Repeat(".", n), "key_empty"},
+	}
+	for _, tc := range cases {
+		got := SanitizeLabelName(tc.name)
+		if got != tc.want {
+			t.Fatalf("SanitizeLabelName(len %d) = len %d %.40q, want len %d %.40q", len(tc.name), len(got), got, len(tc.want), tc.want)
+		}
+		if len(got) > len(tc.name)+len("key_") {
+			t.Fatalf("renamed name of len %d is len %d", len(tc.name), len(got))
+		}
+	}
 }

@@ -98,7 +98,7 @@ func (lp *listedLogfmtParse) listed(name string) bool {
 
 // parse runs the list over line: labels are the entry's labels, parsed marks the ones a parser wrote.
 func (lp *listedLogfmtParse) parse(line string, labels map[string]string, parsed map[string]bool) {
-	extracted := make(map[string]bool, len(lp.fields)+1)
+	extracted := make(map[string]bool, len(lp.fields))
 	stored := func(name string) bool {
 		_, ok := labels[name]
 		return ok && !parsed[name]
