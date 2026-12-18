@@ -105,6 +105,23 @@ class DashboardCacheTierTests(unittest.TestCase):
 
 
 class DashboardQueryVisibilityTests(unittest.TestCase):
+    def test_backend_age_hides_zero_only_legend_entries(self):
+        # The exporter initializes both backends and every age band. With only
+        # primary traffic, fourteen idle cold bands otherwise precede the first
+        # active series. Keep the zero baseline and earlier bursts visible.
+        for path in DASHBOARDS:
+            panels = {p["id"]: p for p in json.loads(path.read_text())["panels"]}
+            for panel_id in (113, 114, 115, 116):
+                with self.subTest(path=path, panel=panel_id):
+                    panel = panels[panel_id]
+                    (override,) = panel["fieldConfig"]["overrides"]
+                    self.assertEqual(override["matcher"], {
+                        "id": "byValue", "options": {"reducer": "max", "op": "eq", "value": 0},
+                    })
+                    self.assertEqual(override["properties"], [{
+                        "id": "custom.hideFrom", "value": {"legend": True, "tooltip": True, "viz": False},
+                    }])
+
     def test_client_requests_grouped_by_observed_read_path(self):
         dashboard = json.loads(DASHBOARDS[0].read_text())
         panel = next(p for p in dashboard["panels"] if p["id"] == 117)

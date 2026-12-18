@@ -98,19 +98,28 @@ func (m *Metrics) RecordQueryReadPath(v *QueryVisibility) {
 	c[0].Add(1)
 }
 
+// EnableQueryBaseline publishes zeroes before the first read. A new counter
+// with just one sample is absent from rate(), biasing cache shares towards
+// whichever paths happened to have been used at the previous scrape.
+func (m *Metrics) EnableQueryBaseline() {
+	m.queryBaseline.Store(true)
+}
+
 // Store microseconds until export so repeated sub-millisecond cache hits count.
 func (m *Metrics) visitQueryReads(measure int, visit func(string, string, int64)) {
+	baseline := m.queryBaseline.Load()
 	for i, path := range queryReadPaths {
 		for j := range m.queryReads[i] {
 			c := &m.queryReads[i][j]
-			if c[0].Load() == 0 {
+			family := queryReadFamilyName(j)
+			if family == "query" || family == "query_range" || (!baseline && c[0].Load() == 0) {
 				continue
 			}
 			value := c[measure].Load()
 			if measure == 2 {
 				value /= 1000
 			}
-			visit(path, queryReadFamilyName(j), value)
+			visit(path, family, value)
 		}
 	}
 }

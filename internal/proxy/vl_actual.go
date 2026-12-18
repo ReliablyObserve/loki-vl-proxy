@@ -18,6 +18,8 @@ type vlActual struct {
 	calls, errors               int
 	bytes                       int64
 	dur                         time.Duration
+	reported                    time.Duration
+	reports                     int
 	raw, stats, metadata, other int
 	knownStarts                 int
 	oldest, newest              time.Time
@@ -77,6 +79,7 @@ type vlActualTransport struct {
 }
 
 func (p *Proxy) observeVLReads() {
+	p.metrics.EnableQueryBaseline()
 	p.client.Transport = &vlActualTransport{inner: p.client.Transport, backend: p.backend, record: p.metrics.RecordVLReadAge}
 	if cr := p.coldRouter; cr != nil {
 		cr.observeReads = true
@@ -104,6 +107,9 @@ func (t *vlActualTransport) RoundTrip(req *http.Request) (*http.Response, error)
 	totals := rt.beginVLRead(t.cold, backendReadKind(path), window)
 	b := &vlAttemptBody{ctx: ctx, rt: rt, totals: totals, transport: t, began: time.Now(), start: window.start}
 	resp, err := t.inner.RoundTrip(req)
+	if resp != nil {
+		b.reported, b.hasReport = vlReportedDuration(resp.Header.Get("Vl-Request-Duration-Seconds"))
+	}
 	b.failed = resp != nil && resp.StatusCode >= http.StatusBadRequest
 	if err != nil || resp == nil || resp.Body == nil || resp.Body == http.NoBody {
 		b.finish(err)
@@ -144,7 +150,24 @@ func (rt *requestTelemetry) beginVLRead(cold bool, kind string, w vlReadWindow) 
 	return v
 }
 
+// Keep the backend's own timing separate from transport elapsed time.
+// Missing and malformed durations must not contribute a zero observation.
+func vlReportedDuration(raw string) (time.Duration, bool) {
+	if raw == "" || len(raw) > 32 {
+		return 0, false
+	}
+	for _, c := range raw {
+		if (c < '0' || c > '9') && c != '.' {
+			return 0, false
+		}
+	}
+	d, err := time.ParseDuration(raw + "s")
+	return d, err == nil
+}
+
 type vlAttemptBody struct {
+	reported  time.Duration
+	hasReport bool
 	io.ReadCloser
 	ctx          context.Context
 	rt           *requestTelemetry
@@ -180,6 +203,10 @@ func (b *vlAttemptBody) finish(err error) {
 	b.rt.mu.Lock()
 	b.totals.bytes += n
 	b.totals.dur += dur
+	if b.hasReport {
+		b.totals.reports++
+		b.totals.reported += b.reported
+	}
 	if failed {
 		b.totals.errors++
 	}

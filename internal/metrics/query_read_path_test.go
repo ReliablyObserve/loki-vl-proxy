@@ -128,3 +128,43 @@ func BenchmarkRecordQueryReadPath(b *testing.B) {
 		m.RecordQueryReadPath(&v)
 	}
 }
+
+// conformance: observability-query-flow
+func TestQueryReadBaselineBeforeFirstMixedRead(t *testing.T) {
+	m := NewMetrics()
+	scrape := func() string {
+		w := httptest.NewRecorder()
+		m.Handler(w, httptest.NewRequest("GET", "/metrics", nil))
+		return w.Body.String()
+	}
+	if strings.Contains(scrape(), "loki_vl_proxy_query_read_path_total") {
+		t.Fatal("disabled observer exported zeroes")
+	}
+	m.EnableQueryBaseline()
+	before := scrape()
+	m.RecordQueryReadPath(&QueryVisibility{Function: "logs", CacheHits: 1, Primary: BackendAttempts{Calls: 3}})
+	after := scrape()
+	for _, tc := range []struct{ key, value string }{
+		{`loki_vl_proxy_query_read_path_total{read_path="cache_and_backend",family="logs"}`, "1"},
+		{`loki_vl_proxy_query_backend_attempts_total{read_path="cache_and_backend",family="logs"}`, "3"},
+	} {
+		if !strings.Contains(before, tc.key+" 0\n") || !strings.Contains(after, tc.key+" "+tc.value+"\n") {
+			t.Fatal(tc.key)
+		}
+	}
+	p := NewOTLPPusher(OTLPConfig{Endpoint: "http://unused"}, m)
+	families := append(p.queryReadMetrics(1), p.readAgeMetrics(1)...)
+	if len(families) != 6 {
+		t.Fatal(len(families))
+	}
+	for i, f := range families {
+		want := 180
+		if i >= 3 {
+			want = 28
+		}
+		points := f["sum"].(map[string]interface{})["dataPoints"].([]map[string]interface{})
+		if len(points) != want || strings.Count(before, "\n"+f["name"].(string)+"{") != want {
+			t.Fatal(f["name"], len(points))
+		}
+	}
+}

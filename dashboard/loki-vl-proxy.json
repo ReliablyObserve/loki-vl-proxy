@@ -5551,7 +5551,7 @@
       "type": "timeseries",
       "id": 113,
       "title": "Backend HTTP Attempts by Requested Start Age",
-      "description": "Requires -server.enable-query-analytics. Age at dispatch, grouped by the backend contacted (primary or separate cold router). Bands include the upper bound. Unknown means no usable start. Future means a start after dispatch. Counts retries separately. The backend identifies a route, not a physical storage tier.",
+      "description": "Requires -server.enable-query-analytics. Age at dispatch, grouped by the backend contacted (primary or separate cold router). Bands include the upper bound. Unknown means no usable start. Future means a start after dispatch. Counts retries separately. The backend identifies a route, not a physical storage tier. The legend and tooltip omit series that stay at zero throughout the selected time range.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -5580,7 +5580,28 @@
           "unit": "reqps",
           "fillOpacity": 1.0
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byValue",
+              "options": {
+                "reducer": "max",
+                "op": "eq",
+                "value": 0
+              }
+            },
+            "properties": [
+              {
+                "id": "custom.hideFrom",
+                "value": {
+                  "legend": true,
+                  "tooltip": true,
+                  "viz": false
+                }
+              }
+            ]
+          }
+        ]
       },
       "targets": [
         {
@@ -5598,7 +5619,7 @@
       "type": "timeseries",
       "id": 114,
       "title": "Response Transfer by Requested Start Age",
-      "description": "Requires -server.enable-query-analytics. Age at dispatch, grouped by the backend contacted (primary or separate cold router). Bands include the upper bound. Unknown means no usable start. Future means a start after dispatch. The entire response body consumed is attributed to the start, regardless of the interval covered. This does not measure scanned bytes or S3 traffic.",
+      "description": "Requires -server.enable-query-analytics. Age at dispatch, grouped by the backend contacted (primary or separate cold router). Bands include the upper bound. Unknown means no usable start. Future means a start after dispatch. The entire response body consumed is attributed to the start, regardless of the interval covered. This does not measure scanned bytes or S3 traffic. The legend and tooltip omit series that stay at zero throughout the selected time range.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -5627,7 +5648,28 @@
           "unit": "Bps",
           "fillOpacity": 1.0
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byValue",
+              "options": {
+                "reducer": "max",
+                "op": "eq",
+                "value": 0
+              }
+            },
+            "properties": [
+              {
+                "id": "custom.hideFrom",
+                "value": {
+                  "legend": true,
+                  "tooltip": true,
+                  "viz": false
+                }
+              }
+            ]
+          }
+        ]
       },
       "targets": [
         {
@@ -5645,7 +5687,7 @@
       "type": "timeseries",
       "id": 115,
       "title": "Backend HTTP Attempts for Reads Starting Before Each Cutoff",
-      "description": "Requires -server.enable-query-analytics. Each line includes requests whose start was strictly older than the cutoff at dispatch. Thresholds overlap. Do not add them. Unknown and future starts are excluded. Counts retries separately. The backend identifies a route, not a physical storage tier.",
+      "description": "Requires -server.enable-query-analytics. Each line includes requests whose start was strictly older than the cutoff at dispatch. Thresholds overlap. Do not add them. Unknown and future starts are excluded. Counts retries separately. The backend identifies a route, not a physical storage tier. The legend and tooltip omit series that stay at zero throughout the selected time range.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -5674,7 +5716,28 @@
           "unit": "reqps",
           "fillOpacity": 1.0
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byValue",
+              "options": {
+                "reducer": "max",
+                "op": "eq",
+                "value": 0
+              }
+            },
+            "properties": [
+              {
+                "id": "custom.hideFrom",
+                "value": {
+                  "legend": true,
+                  "tooltip": true,
+                  "viz": false
+                }
+              }
+            ]
+          }
+        ]
       },
       "targets": [
         {
@@ -5719,7 +5782,7 @@
       "type": "timeseries",
       "id": 116,
       "title": "Response Transfer for Reads Starting Before Each Cutoff",
-      "description": "Requires -server.enable-query-analytics. Each line includes requests whose start was strictly older than the cutoff at dispatch. Thresholds overlap. Do not add them. Unknown and future starts are excluded. The entire response body consumed is attributed to the start, regardless of the interval covered. This does not measure scanned bytes or S3 traffic.",
+      "description": "Requires -server.enable-query-analytics. Each line includes requests whose start was strictly older than the cutoff at dispatch. Thresholds overlap. Do not add them. Unknown and future starts are excluded. The entire response body consumed is attributed to the start, regardless of the interval covered. This does not measure scanned bytes or S3 traffic. The legend and tooltip omit series that stay at zero throughout the selected time range.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -5748,7 +5811,28 @@
           "unit": "Bps",
           "fillOpacity": 1.0
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byValue",
+              "options": {
+                "reducer": "max",
+                "op": "eq",
+                "value": 0
+              }
+            },
+            "properties": [
+              {
+                "id": "custom.hideFrom",
+                "value": {
+                  "legend": true,
+                  "tooltip": true,
+                  "viz": false
+                }
+              }
+            ]
+          }
+        ]
       },
       "targets": [
         {

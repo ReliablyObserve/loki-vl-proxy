@@ -101,6 +101,7 @@ type Metrics struct {
 	patternsPersistWriteBytesTotal    atomic.Int64
 	backendReadBytes                  [4]atomic.Int64
 	backendAge                        backendAge
+	queryBaseline                     atomic.Bool
 	queryReads                        queryReadCounters
 	patternsRestoredDiskBytesTotal    atomic.Int64
 	patternsRestoredPeerBytesTotal    atomic.Int64

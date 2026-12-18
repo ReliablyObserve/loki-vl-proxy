@@ -59,10 +59,11 @@ func (m *Metrics) recordReadAge(source int, age time.Duration, known bool, bytes
 	a[2].Add(max(0, duration.Nanoseconds()))
 }
 func (m *Metrics) visitReadAge(measure int, visit func(string, string, int64)) {
+	baseline := m.queryBaseline.Load()
 	for i, src := range ageSources {
 		for j, name := range readAgeNames {
 			a := &m.backendAge[i][j]
-			if a[0].Load() == 0 {
+			if !baseline && a[0].Load() == 0 {
 				continue
 			}
 			value := a[measure].Load()
@@ -102,17 +103,19 @@ func (p *OTLPPusher) readAgeMetrics(now int64) []map[string]interface{} {
 // BackendAttempts counts transport work observed by the time the client
 // handler returns. A late read can still contribute to the age counters.
 type BackendAttempts struct {
-	Calls       int    `json:"calls"`
-	Errors      int    `json:"errors"`
-	Bytes       int64  `json:"response_bytes"`
-	DurationUS  int64  `json:"duration_us"`
-	Raw         int    `json:"raw"`
-	Stats       int    `json:"stats"`
-	Metadata    int    `json:"metadata"`
-	Other       int    `json:"other"`
-	KnownStarts int    `json:"known_starts"`
-	OldestAgeMS *int64 `json:"oldest_start_age_ms,omitempty"`
-	NewestAgeMS *int64 `json:"newest_end_age_ms,omitempty"`
+	ReportedDurations int    `json:"reported_durations"`
+	ReportedUS        int64  `json:"reported_us"`
+	Calls             int    `json:"calls"`
+	Errors            int    `json:"errors"`
+	Bytes             int64  `json:"response_bytes"`
+	DurationUS        int64  `json:"duration_us"`
+	Raw               int    `json:"raw"`
+	Stats             int    `json:"stats"`
+	Metadata          int    `json:"metadata"`
+	Other             int    `json:"other"`
+	KnownStarts       int    `json:"known_starts"`
+	OldestAgeMS       *int64 `json:"oldest_start_age_ms,omitempty"`
+	NewestAgeMS       *int64 `json:"newest_end_age_ms,omitempty"`
 }
 
 // QueryVisibility joins client intent and backend work. Nil ages mean

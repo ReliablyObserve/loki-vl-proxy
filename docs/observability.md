@@ -643,6 +643,8 @@ stale entries, bytes and time include intermediate lookups.
 Prometheus and OTLP expose `loki_vl_proxy_query_read_path_total`,
 `loki_vl_proxy_query_backend_attempts_total` and
 `loki_vl_proxy_query_elapsed_milliseconds_total` by `family` and `read_path`.
+With analytics enabled, 540 query and 84 backend-age series start at zero.
+Scrape before traffic and again afterwards so rates include newly used paths.
 Family is the metadata endpoint or the range function (mixed for distinct
 range functions), falling back to the root expression. The twelve time-window
 endpoints are covered. Live tail is excluded. No user or query text is a label.
@@ -660,7 +662,11 @@ as ages, window, explicit step and grid size when known, AST depth and node
 count, lookback, queue time, response size and separate `primary` and `cold`
 attempts. A missing parsed expression gives `unknown`. Opaque operands may
 hide nested functions. Existing `vl_calls` counts logical calls. Transport
-attempts include retries of instrumented GET and POST select reads. Durations
+attempts include retries of instrumented GET and POST select reads.
+Within each backend, `duration_us` measures transport time through body
+consumption. `reported_us` sums valid `Vl-Request-Duration-Seconds` headers
+across `reported_durations` attempts. A count of zero means unavailable.
+Durations
 may overlap. Late completions can update counters after the request snapshot.
 
 #### How far back do backend reads reach?

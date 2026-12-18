@@ -18,6 +18,7 @@ import (
 func TestVLActualReads(t *testing.T) {
 	var attempts atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Vl-Request-Duration-Seconds", "0.002")
 		if r.URL.Path == "/hot/select/logsql/query" && attempts.Add(1) == 1 {
 			w.WriteHeader(http.StatusServiceUnavailable)
 			_, _ = io.WriteString(w, "busy")
@@ -63,6 +64,14 @@ func TestVLActualReads(t *testing.T) {
 	read(p.coldRouter.ColdGet(ctx, "/select/logsql/hits", url.Values{"start": {"invalid"}}))
 	read(p.coldRouter.ColdPost(ctx, "/select/logsql/query", url.Values{"start": {"4102444800000000000"}}))
 	hot, cold := rt.actualVL(), rt.actualCold()
+	if v := backendVisibility(hot, time.Now()); v.ReportedDurations != 3 || v.ReportedUS != 6000 {
+		t.Fatal(v)
+	}
+	for _, bad := range []string{"", "NaN", "-1", "1m2", "1.2.3", "9999999999999999"} {
+		if _, ok := vlReportedDuration(bad); ok {
+			t.Fatal(bad)
+		}
+	}
 	// At log level error the retry closes the 503 without consuming its body.
 	if attempts.Load() != 2 || hot.calls != 3 || hot.raw != 2 || hot.metadata != 1 || hot.errors != 1 || hot.bytes != 4 || hot.dur <= 0 || hot.knownStarts != 2 || hot.oldest.Unix() != 1735689600 || hot.newest.Unix() != 1735693200 {
 		t.Fatalf("hot attempts %+v, query attempts %d", hot, attempts.Load())
