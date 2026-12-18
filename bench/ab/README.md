@@ -508,16 +508,21 @@ and `-probes.json`.
 - Loki answers `detected_labels` for a window in its newest hours from its
   ingesters only, and the seed's final `/flush` (`chunk_retain_period: 0s`)
   empties them: after it, `drilldown detected labels` 1h got `{}` from Loki
-  and had no Loki answer to compare. A shape's `pre_flush_loki_ranges` (only
-  that shape, only 1h) sends its Loki requests at those ranges once every line
+  and had no Loki answer to compare. The 6h and 24h requests also returned
+  empty objects after the flush in run 50340741379. The shape’s
+  `pre_flush_loki_ranges` declaration (1h, 6h and 24h) sends its Loki requests at those ranges once every line
   is in and before the flush, while the ingesters hold the window as a live
   Loki's do: every matrix, confirm and refresh window of the seeding profile
   (`pr_smoke.pre_flush_loki_requests`, `Stack.before_flush`,
   `pre-flush-loki.json`). The matrix answers those Loki requests from the
   recorded replies (row `loki_source: "pre-flush"`, Loki's timing is the
-  recorded one) only for the same URL and headers and a 200 answer; any other
+  recorded one) only for the same URL and headers and a nonempty 200 answer; any other
   request is sent to Loki as before. The builds are measured as always and
-  compared with that answer.
+  compared with that answer. Loki can list streams outside the requested
+  window. The independent seed check requires a positive production count
+  in every full ten-minute slice as well as equality between backends.
+  This check reuses the existing counts. It cannot prove the cardinality
+  of an individual label, which still needs its own comparison.
 - Repeated 24h raw-row scans can exhaust the shared VictoriaLogs. When a
   baseline still takes a raw-row path, cap its long ranges with `--long-runs`.
 
