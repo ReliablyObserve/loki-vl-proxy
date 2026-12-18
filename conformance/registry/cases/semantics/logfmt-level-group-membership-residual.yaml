@@ -61,6 +61,12 @@ why: |
   admission, labels, caps or errors still need their own evidence. This remains OPEN and
   pending, not a passing compatibility or performance result.
 
+  TestBareLevelCountCold covers the level-only grouped count below. It checks
+  both lowering modes before a tenant stream listing is available, restores
+  the stream tag ahead of the stored field copy, and fences earlier answers.
+  This translation check does not establish bare operand identity, max unwrap
+  or grouping by detected_level. The wider case remains open.
+
   Closure controls: Preserved-line fixture with separate stream level,
   structured-metadata level and line level, including collisions, then compare the
   parser operand before the outer grouping. Check count and max unwrap under identical

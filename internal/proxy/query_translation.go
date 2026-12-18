@@ -648,6 +648,12 @@ func (p *Proxy) translateQueryOpts(ctx context.Context, logql string, keepLine b
 		caps.NoDetectedLevelBodyScan = !p.detectedLevelBodyScan
 		caps.ExactRegexps = exact // the key's reading of the gate (cacheKey)
 
+		finish := func(text string) string {
+			if len(streamLabels) == 1 && streamLabels[0] == "level" && isBareLevelCount(normalized) {
+				text = translator.RestoreStreamLevel(text)
+			}
+			return p.cacheTranslation(configured, cacheKey, text)
+		}
 		canon := logqlpkg.CanonicalizeLogRanges(normalized)
 		// A query the typed lowering covers is served from it: the same text, so the shadow has nothing to compare.
 		if p.queryPlanLowering {
@@ -672,7 +678,7 @@ func (p *Proxy) translateQueryOpts(ctx context.Context, logql string, keepLine b
 			}
 			seg.end(false)
 			if ok {
-				return translationResult{query: p.cacheTranslation(configured, cacheKey, lowered)}, nil
+				return translationResult{query: finish(lowered)}, nil
 			}
 		}
 
@@ -701,7 +707,7 @@ func (p *Proxy) translateQueryOpts(ctx context.Context, logql string, keepLine b
 		}
 		legacy := translated
 		translated = exactTranslation(translated, caps.ExactRegexps)
-		translated = p.cacheTranslation(configured, cacheKey, translated)
+		translated = finish(translated)
 		if p.loweringShadow != nil {
 			p.shadowLowering(shadowInput{query: normalized, keepLine: keepLine, label: labelFn, streamFields: streamFieldsMap, caps: caps, legacy: legacy, guardBytes: p.numericGuardMaxQueryBytes})
 		}
