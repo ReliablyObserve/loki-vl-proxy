@@ -54,6 +54,7 @@
       "internal/querycorpus/label_filter_grid_test.go",
       "internal/querycorpus/label_filter_parsed_grid_test.go",
       "internal/querycorpus/logql_surface_loki_test.go",
+      "internal/querycorpus/metric_replay_stability_test.go",
       "internal/querycorpus/metric_stages_grid_test.go",
       "internal/querycorpus/oracle_test.go",
       "internal/querycorpus/oracle_tests_ci_test.go",
@@ -8008,6 +8009,9 @@
     "internal/querycorpus/loki_tie_check_test.go": [
       "semantics/rank-over-binary-operation"
     ],
+    "internal/querycorpus/metric_replay_stability_test.go": [
+      "architecture-syntax-package-layering"
+    ],
     "internal/querycorpus/metric_stages_grid_test.go": [
       "architecture-syntax-package-layering"
     ],
@@ -9862,7 +9866,7 @@
       "quality/query-range-settled-steps"
     ]
   },
-  "tests_with_markers": 1198,
+  "tests_with_markers": 1199,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
