@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"strconv"
 	"testing"
+	"time"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/lokierr"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/testutil/vlemu"
@@ -181,38 +182,92 @@ func assertOwnLimitAnswer(t *testing.T, rec *httptest.ResponseRecorder, status i
 	}
 }
 
-// A vector an outer construct still reduces that the proxy still reads under
-// the tenant's series limit (the operand of a topk or bottomk at the root) is
-// one Loki never counts, so a series limit the proxy meets on it is the
-// proxy's own: the answer carries X-Loki-VL-Own-Limit: true, the text of the
-// proxy's query limits and the status of -own-limit-status, so a gateway can
-// have Loki answer the query. The answer of the whole query keeps Loki's
-// limit, status and text.
+// A topk or bottomk at the root keeps k series (per group) of its operand, and
+// Loki counts max_query_series on that answer: the operand is read under the
+// raw-row budget and the tenant's limit is applied to the ranked answer. A
+// ranking over more groups than the limit answers its k series; one that keeps
+// more than the limit answers Loki's error; a sort, which keeps every series,
+// is unchanged; past the row budget the proxy's own limit answers.
 //
-// conformance: limits/series-limit-error, semantics/error-layer-proxy-limit-status
-// conformance: loki_api_v1_query, loki_api_v1_query_range
-func TestSeriesLimit_ReducedOperandAnswersTheProxysOwnLimit(t *testing.T) {
-	reduced := []struct {
+// conformance: limits/series-limit-error, loki_api_v1_query
+func TestSeriesLimit_RankingAtTheRootCountsTheRankedAnswer(t *testing.T) {
+	for _, tc := range []struct {
 		name, query string
-		instant     []bool
+		want        map[string]float64 // nil: Loki's series limit error
 	}{
-		{"topk at the root", `topk(2, ` + reducedOperandInner + `)`, []bool{true}},
+		{"topk", `topk(2, ` + reducedOperandInner + `)`, map[string]float64{`{"id":"a4"}`: 5, `{"id":"a5"}`: 6}},
+		{"bottomk", `bottomk(2, ` + reducedOperandInner + `)`, map[string]float64{`{"id":"a0"}`: 1, `{"id":"a1"}`: 2}},
+		{"topk by", `topk by (pod) (1, sum by (id, pod) (count_over_time({app="a"} |= "x" | regexp "id: (?P<id>[0-9a-f-]+)" [5m])))`,
+			map[string]float64{`{"id":"a4","pod":"p0"}`: 5, `{"id":"a5","pod":"p1"}`: 6}},
+		{"topk over a comparison", `topk(2, ` + reducedOperandInner + ` > 0)`, map[string]float64{`{"id":"a4"}`: 5, `{"id":"a5"}`: 6}},
+		{"topk keeping more than the limit", `topk(4, ` + reducedOperandInner + `)`, nil},
+		{"sort keeps every series", `sort(` + reducedOperandInner + `)`, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := serveReducedOperandQuery(t, tc.query, true, 3, nil)
+			if tc.want != nil {
+				if got := reducedOperandValues(t, rec); fmt.Sprint(got) != fmt.Sprint(tc.want) {
+					t.Fatalf("got %v, want %v", got, tc.want)
+				}
+			} else {
+				assertLokiSeriesLimitError(t, rec, 3)
+			}
+			if tc.name == "sort keeps every series" {
+				return // its operand is the answer: read under the tenant's limit, not the budget
+			}
+			rec = serveReducedOperandQuery(t, tc.query, true, 3, func(p *Proxy) { p.rangeMetricRowLimit = 4 })
+			assertOwnLimitAnswer(t, rec, http.StatusBadRequest)
+		})
 	}
-	for _, tc := range reduced {
-		for _, instant := range tc.instant {
-			for _, status := range []int{0, http.StatusInternalServerError} {
-				t.Run(fmt.Sprintf("%s/instant=%v/own-limit-status=%d", tc.name, instant, status), func(t *testing.T) {
-					rec := serveReducedOperandQuery(t, tc.query, instant, 3, func(p *Proxy) { p.execLimits.OwnLimitStatus = status })
-					want := http.StatusBadRequest
-					if status != 0 {
-						want = status
+}
+
+// The same on query_range, over the window stats routes (the window grids of a
+// sliding window, the buckets of a tumbling one): a ranking over more groups than
+// the limit answers its k series per step, one that keeps more than the limit
+// answers Loki's error for a plain client and the busiest limit series with
+// Loki's warning for Logs Drilldown.
+//
+// conformance: limits/series-limit-error, limits/drilldown-partial-with-warning, loki_api_v1_query_range
+func TestSeriesLimit_RankingAtTheRootCountsTheRankedAnswerRange(t *testing.T) {
+	base := time.Unix(1700000400, 0).UTC()
+	start, end := base.Add(5*time.Minute), base.Add(10*time.Minute)
+	instants := []time.Time{base.Add(6*time.Minute + 10*time.Second), base.Add(8*time.Minute + 20*time.Second), base.Add(9*time.Minute + 30*time.Second)}
+	const pods, limit = 6, 3
+	for _, tc := range []struct {
+		name, query string
+		kept        int // the series of the answer; over the limit: Loki's error or Drilldown's partial answer
+	}{
+		{"topk", `topk(2, sum by (pod) (count_over_time({app="top"}[5m])))`, 2},
+		{"bottomk", `bottomk(2, sum by (pod) (count_over_time({app="top"}[5m])))`, 2},
+		{"topk over a comparison", `topk(2, sum by (pod) (count_over_time({app="top"}[5m])) > 0)`, 2},
+		{"topk keeping more than the limit", `topk(4, sum by (pod) (count_over_time({app="top"}[5m])))`, 4},
+	} {
+		for _, step := range []time.Duration{time.Minute, 5 * time.Minute} {
+			for _, drilldown := range []bool{false, true} {
+				t.Run(fmt.Sprintf("%s/step=%v/drilldown=%v", tc.name, step, drilldown), func(t *testing.T) {
+					fake := &seriesLimitFakeVL{t: t, lines: seriesLimitFixture(pods, instants...)}
+					srv := httptest.NewServer(fake)
+					defer srv.Close()
+					p := newSlidingTestProxy(t, srv.URL)
+					p.drilldownSeriesLimitMode = drilldownSeriesLimitBusiest
+					p.maxStatsQuerySeries = limit
+					header := http.Header{}
+					if drilldown {
+						header.Set("X-Query-Tags", "Source=grafana-lokiexplore-app")
 					}
-					assertOwnLimitAnswer(t, rec, want)
+					rec := serveTumblingQuery(p, "/loki/api/v1/query_range", tumblingRangeParams(tc.query, start, end, step), header)
+					assertSeriesLimitAnswer(t, rec, limit, tc.kept, drilldown, "pod", "[p3 p4 p5]")
 				})
 			}
 		}
 	}
-	// The answer of the whole query: within the limit it is whole, over it Loki's error without the header.
+}
+
+// The answer of the whole query keeps Loki's limit, status and text: within the
+// limit it is whole, over it Loki's error without the own-limit header.
+//
+// conformance: limits/series-limit-error, loki_api_v1_query, loki_api_v1_query_range
+func TestSeriesLimit_FinalAnswerKeepsLokisLimit(t *testing.T) {
 	for _, tc := range []struct {
 		name, query string
 		want        map[string]float64 // nil: Loki's series limit error
@@ -233,6 +288,92 @@ func TestSeriesLimit_ReducedOperandAnswersTheProxysOwnLimit(t *testing.T) {
 				assertLokiSeriesLimitError(t, rec, 3)
 			})
 		}
+	}
+}
+
+// A topk or bottomk at the root over a binary aggregation chain (`topk(2, sum
+// by (id) (X >= 1))`, X a grouped vector) ranks the chain's fold, a vector Loki
+// never counts either: the chain is evaluated as a query of its own
+// (serveOperandAsQuery) and folds under the raw-row budget it was read under
+// (capReducedFold), and the tenant's limit is applied to the ranked answer. A
+// chain at the root (`sum by (id) (X >= 1)`) still answers Loki's error, and
+// past the row budget the proxy's own limit answers, on query and query_range.
+//
+// conformance: limits/series-limit-error, loki_api_v1_query, loki_api_v1_query_range
+func TestSeriesLimit_RankingOverANestedFoldCountsTheRankedAnswer(t *testing.T) {
+	nested := `sum by (id) (` + reducedOperandInner + ` >= 1)`
+	for _, tc := range []struct {
+		name, query string
+		want        map[string]float64 // nil: Loki's series limit error
+	}{
+		{"topk over the fold", `topk(2, ` + nested + `)`, map[string]float64{`{"id":"a4"}`: 5, `{"id":"a5"}`: 6}},
+		{"bottomk over the fold", `bottomk(2, ` + nested + `)`, map[string]float64{`{"id":"a0"}`: 1, `{"id":"a1"}`: 2}},
+		{"topk over a comparison with the fold", `topk(2, ` + nested + ` > 0)`, map[string]float64{`{"id":"a4"}`: 5, `{"id":"a5"}`: 6}},
+		{"count over the fold", `count(` + nested + `)`, map[string]float64{`{}`: 6}},
+		{"the fold at the root", nested, nil},
+	} {
+		for _, instant := range []bool{true, false} {
+			name := tc.name + "/range"
+			if instant {
+				name = tc.name + "/instant"
+			}
+			t.Run(name, func(t *testing.T) {
+				rec := serveReducedOperandQuery(t, tc.query, instant, 3, nil)
+				if tc.want == nil {
+					assertLokiSeriesLimitError(t, rec, 3)
+				} else if got := reducedOperandValues(t, rec); fmt.Sprint(got) != fmt.Sprint(tc.want) {
+					t.Fatalf("%s: %v, want %v", tc.query, got, tc.want)
+				}
+				// The operands of the chain are read under the raw-row budget: past it the proxy's own limit answers.
+				rec = serveReducedOperandQuery(t, tc.query, instant, 3, func(p *Proxy) { p.rangeMetricRowLimit = 4 })
+				assertOwnLimitAnswer(t, rec, http.StatusBadRequest)
+			})
+		}
+	}
+}
+
+// TestRankingRootReadsAGroupedVectorOperandUnderTheBudget pins the operands a
+// topk or bottomk at the root reads under the raw-row budget: a grouped vector
+// aggregation, the same under label_replace, or a binary expression over one.
+// A ranking over a range aggregation, a log query or an ungrouped aggregation
+// keeps the route that serves it, and that route's VictoriaLogs requests (the
+// recorded differentials of internal/querycorpus replay them); a sort, and a
+// ranking under other layers, are never read under the budget.
+//
+// conformance: limits/series-limit-error
+func TestRankingRootReadsAGroupedVectorOperandUnderTheBudget(t *testing.T) {
+	for _, tc := range []struct {
+		name, inner string
+		root        bool
+	}{
+		{"grouped vector aggregation", `sum by (id) (count_over_time({app="a"}[5m]))`, true},
+		{"without clause", `sum without (pod) (count_over_time({app="a"}[5m]))`, true},
+		{"comparison over a grouped aggregation", `sum by (id) (count_over_time({app="a"}[5m])) > 0`, true},
+		{"join over a grouped aggregation", `sum by (id) (count_over_time({app="a"}[5m])) * on (id) group_left () sum by (id) (count_over_time({app="b"}[5m]))`, true},
+		{"label_replace over a grouped aggregation", `label_replace(sum by (id) (count_over_time({app="a"}[5m])), "x", "$1", "id", "(.*)")`, true},
+		{"ungrouped aggregation", `sum(count_over_time({app="a"}[5m]))`, false},
+		{"range aggregation", `max_over_time({app="a"} | logfmt amount, route | unwrap amount [5m])`, false},
+		{"range aggregation with by", `count_over_time({app="a"}[5m]) by (pod)`, false},
+		{"comparison over a range aggregation", `rate({app="a"}[5m]) > 0`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			expr, err := parseLogQLExpr(context.Background(), tc.inner)
+			if err != nil {
+				t.Fatalf("parse %s: %v", tc.inner, err)
+			}
+			for _, name := range []string{"topk", "bottomk"} {
+				if got := rankingRoot(instantMetricPostAgg{name: name, inner: tc.inner, k: 2}, expr); got != tc.root {
+					t.Fatalf("%s(2, %s) rankingRoot %v, want %v", name, tc.inner, got, tc.root)
+				}
+			}
+			under := instantMetricPostAgg{name: "topk", inner: tc.inner, k: 2, outer: &instantMetricPostAgg{name: "sum"}}
+			if rankingRoot(under, expr) {
+				t.Fatalf("sum(topk(2, %s)) is read under the budget", tc.inner)
+			}
+			if rankingRoot(instantMetricPostAgg{name: "sort", inner: tc.inner}, expr) {
+				t.Fatalf("sort(%s) is read under the budget", tc.inner)
+			}
+		})
 	}
 }
 

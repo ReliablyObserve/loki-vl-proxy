@@ -189,6 +189,29 @@ func foldAcrossSeries(r *http.Request, postAgg instantMetricPostAgg) *http.Reque
 	return r.WithContext(context.WithValue(ctx, foldedGroupsKey{}, true))
 }
 
+// markReducedOperand marks the operand request of a post-aggregation whose answer the proxy reduces itself: a stddev
+// or stdvar fold (foldAcrossSeries), or a topk or bottomk at the root of a grouped vector aggregation (rankingRoot),
+// whose operand is read under the raw-row budget (withReducedOperandBudget) and whose ranked answer capReducedAnswer
+// holds to the tenant's limit.
+func (p *Proxy) markReducedOperand(r *http.Request, postAgg instantMetricPostAgg, parsedInner logqlpkg.Expr) *http.Request {
+	r = foldAcrossSeries(r, postAgg)
+	if rankingRoot(postAgg, parsedInner) {
+		r = p.withReducedOperandBudget(r)
+	}
+	return r
+}
+
+// capReducedAnswer applies the tenant's series limit to the answer of a post-aggregation that read its operand under
+// the raw-row budget: a `without` fold (foldWithout) or a ranking at the root (rankingRoot). The folded, or ranked,
+// answer is the answer of the whole query (a range ranking's holds every series ranked at some step), where Loki
+// counts max_query_series; any other answer is returned as it is, its operand's route having applied the limit.
+func (p *Proxy) capReducedAnswer(ctx context.Context, body []byte, foldWithout bool, postAgg instantMetricPostAgg, parsedInner logqlpkg.Expr) ([]byte, error) {
+	if !foldWithout && !rankingRoot(postAgg, parsedInner) {
+		return body, nil
+	}
+	return p.capWithoutFold(ctx, body)
+}
+
 // withDeviationBuilderFold marks the operand request of a stddev or stdvar of Loki's structured-metadata series
 // (-structured-metadata-series-identity) over one range aggregation, whose series the bucket matrix builder folds
 // into the groups as it builds them (matrixFold.deviation, applyMatrixStddevAgg's fold): the operand holds a series
@@ -622,12 +645,30 @@ func (p *Proxy) handleInstantMetricPostAggregation(w http.ResponseWriter, r *htt
 	p.answerInstantMetricPostAggregation(w, r, start, originalQuery, postAgg, relabel)
 }
 
-// rankingRoot reports a topk or bottomk that is the top layer of the query: it keeps k series (per group) of its
-// operand, so the operand is a vector the query reduces and Loki counts the series of the ranked answer
-// (withReducedOperand; registry limits/series-limit-error). A sort keeps every series, and a ranking under other
-// layers is theirs to fold (withFoldedSeries).
-func rankingRoot(postAgg instantMetricPostAgg) bool {
-	return postAgg.outer == nil && (postAgg.name == "topk" || postAgg.name == "bottomk")
+// rankingRoot reports a topk or bottomk that is the top layer of the query over a grouped vector aggregation
+// (rankedVectorOperand): it keeps k series (per group) of an operand whose series the proxy's vector-aggregation
+// routes would otherwise count against max_query_series, where Loki counts the series of the ranked answer (registry
+// limits/series-limit-error). The operand is read under the raw-row budget (withReducedOperandBudget) and the
+// tenant's limit is applied to the ranked answer (capWithoutFold). A sort keeps every series, a ranking under other
+// layers is theirs to fold (withFoldedSeries), and a ranking over any other operand (a range aggregation, a log
+// query) keeps the route that serves it natively, with its limit.
+func rankingRoot(postAgg instantMetricPostAgg, parsedInner logqlpkg.Expr) bool {
+	return postAgg.outer == nil && (postAgg.name == "topk" || postAgg.name == "bottomk") && rankedVectorOperand(parsedInner)
+}
+
+// rankedVectorOperand reports an operand of a root ranking that is a grouped vector aggregation (sum by (id) (...)),
+// the same under label_replace, or a binary expression with such an aggregation on a side (sum by (id) (...) > 0),
+// whose operands the binary routes evaluate under the same budget.
+func rankedVectorOperand(e logqlpkg.Expr) bool {
+	switch x := e.(type) {
+	case *logqlpkg.VectorAggregation:
+		return x.Grouping != nil
+	case *logqlpkg.BinOpExpr:
+		return rankedVectorOperand(x.Left) || rankedVectorOperand(x.Right)
+	case *logqlpkg.OpaqueMetricExpr:
+		return x.Func == "label_replace" && x.Inner != nil && rankedVectorOperand(x.Inner)
+	}
+	return false
 }
 
 // rankingRelabel reads the label_replace calls around a ranking of query (rankingUnderLabelReplace) for the
@@ -691,10 +732,7 @@ func (p *Proxy) answerInstantMetricPostAggregation(w http.ResponseWriter, r *htt
 		r = p.withWithoutFold(r)
 	}
 	seriesLimit := p.resolvedMaxStatsQuerySeries(r.Context())
-	r = foldAcrossSeries(r, postAgg)
-	if rankingRoot(postAgg) {
-		r = withReducedOperand(r)
-	}
+	r = p.markReducedOperand(r, postAgg, parsedInner)
 	if postAgg.outer != nil {
 		// The stats handlers read the query from the request: hand them the
 		// operand of the ranking layer, which is ranked below once its
@@ -789,14 +827,11 @@ func (p *Proxy) answerInstantMetricPostAggregation(w http.ResponseWriter, r *htt
 		return
 	}
 
-	result := applyInstantVectorPostAggregation(bw.body, postAgg)
-	if foldWithout {
-		var capErr error
-		if result, capErr = p.capWithoutFold(r.Context(), result); capErr != nil {
-			p.writeErr(w, r.Context(), capErr)
-			p.metrics.RecordRequest("query", unwrapRecordedStatus(r.Context(), http.StatusBadRequest), time.Since(start))
-			return
-		}
+	result, capErr := p.capReducedAnswer(r.Context(), applyInstantVectorPostAggregation(bw.body, postAgg), foldWithout, postAgg, parsedInner)
+	if capErr != nil {
+		p.writeErr(w, r.Context(), capErr)
+		p.metrics.RecordRequest("query", unwrapRecordedStatus(r.Context(), http.StatusBadRequest), time.Since(start))
+		return
 	}
 	result, ok := p.capFoldedGroups(w, r, result, postAgg, seriesLimit)
 	if !ok {
@@ -868,10 +903,7 @@ func (p *Proxy) answerRangeMetricPostAggregation(w http.ResponseWriter, r *http.
 		r = p.withWithoutFold(r)
 	}
 	seriesLimit := p.resolvedMaxStatsQuerySeries(r.Context())
-	r = foldAcrossSeries(r, postAgg)
-	if rankingRoot(postAgg) {
-		r = withReducedOperand(r)
-	}
+	r = p.markReducedOperand(r, postAgg, parsedInner)
 	r, builtDeviation := withDeviationBuilderFold(r, postAgg, parsedInner, withoutLabels, binaryOperand, replaces)
 
 	// proxyStatsQueryRange reads r.FormValue("query") as originalLogql for the stats
@@ -939,15 +971,13 @@ func (p *Proxy) answerRangeMetricPostAggregation(w http.ResponseWriter, r *http.
 	}
 
 	result, mixedSort := postAgg.rankUnfoldedOperand(bw.body, builtDeviation, parsedInner, binaryOperand, rankFirst, transforms)
-	if foldWithout {
-		var capErr error
-		if result, capErr = p.capWithoutFold(r.Context(), result); capErr != nil {
-			p.writeErr(w, r.Context(), capErr)
-			if code := unwrapRecordedStatus(r.Context(), http.StatusBadRequest); !silent {
-				p.recordRangeRequest(r.Context(), "query_range", code, time.Since(start))
-			}
-			return
+	result, capErr := p.capReducedAnswer(r.Context(), result, foldWithout, postAgg, parsedInner)
+	if capErr != nil {
+		p.writeErr(w, r.Context(), capErr)
+		if code := unwrapRecordedStatus(r.Context(), http.StatusBadRequest); !silent {
+			p.recordRangeRequest(r.Context(), "query_range", code, time.Since(start))
 		}
+		return
 	}
 	result, ok := p.capFoldedGroups(w, r, result, postAgg, seriesLimit)
 	if !ok {
