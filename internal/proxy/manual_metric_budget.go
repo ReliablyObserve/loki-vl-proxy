@@ -124,11 +124,25 @@ var (
 // request hits before the fold, whatever its value: it answers the row-limit
 // message. A caller that applies the tenant's own limit to such a request clears
 // the fold from its context first (see tenantSeriesLimitContext).
+//
+// A result that is not the answer of the whole query (reducedOperand: the
+// operand of a binary operation under an aggregation, of a ranking at the root,
+// or of the layers around a ranking, outerSeriesFolded) is one Loki never
+// counts: it applies max_query_series to the final answer only (registry
+// limits/series-limit-error). The proxy reading such a result under the
+// tenant's limit is a limit of its own, answered as one (lokierr.OwnLimit:
+// the header, and the status of -own-limit-status), under the series limit's
+// flag, so a gateway that keeps Loki behind the proxy can have Loki answer the
+// query. The typed cause stays the series limit's, for the routes that degrade
+// on it.
 func newSeriesLimitError(ctx context.Context, limit int) error {
 	if folding, _ := ctx.Value(foldedSumKey{}).(bool); folding {
 		if scope, _ := ctx.Value(seriesLimitScopeKey{}).(*seriesLimitScope); scope != nil && scope.foldBudget > 0 {
 			return lokierr.LimitReached(flagManualRangeMetricRowLimit, int64(limit), seriesLimitBudgetCause)
 		}
+	}
+	if reducedOperand(ctx) || outerSeriesFolded(ctx) {
+		return limitExceededBy(limitspec.QuerySeries, int64(limit), seriesLimitCause)
 	}
 	return limitExceeded(limitspec.QuerySeries, int64(limit), int64(limit)+1)
 }
@@ -137,6 +151,37 @@ func newSeriesLimitError(ctx context.Context, limit int) error {
 // limit: the request is not read under the raw-row budget there.
 func tenantSeriesLimitContext(ctx context.Context) context.Context {
 	return context.WithValue(ctx, foldedSumKey{}, false)
+}
+
+// finalSeriesLimitContext is ctx for the series limit check on the answer of
+// the whole query: the answer is neither read under the raw-row budget nor an
+// operand an outer construct reduces, so the limit answers Loki's error
+// (newSeriesLimitError) and the tenant's own value (resolvedMaxStatsQuerySeries).
+func finalSeriesLimitContext(ctx context.Context) context.Context {
+	ctx = tenantSeriesLimitContext(ctx)
+	ctx = context.WithValue(ctx, outerFoldedSeriesKey{}, false)
+	return context.WithValue(ctx, reducedOperandKey{}, false)
+}
+
+// reducedOperandKey marks the request of a vector an outer construct of the
+// query still reduces before the answer: the operands of a binary operation
+// under an aggregation (`count(sum by (id) (...) >= 3)`, `count by (l) (a * on
+// (id) group_left (r) b)`) and the operand of a topk or bottomk at the root.
+// Loki counts max_query_series on the answer of the whole query, never on such
+// a vector, so a series limit the proxy meets on it is the proxy's own
+// (newSeriesLimitError). Unlike outerFoldedSeriesKey the mark changes no
+// bound: a route that limits the operand still does, with the other answer.
+type reducedOperandKey struct{}
+
+// withReducedOperand marks r as the request of a vector an outer construct
+// reduces (reducedOperandKey).
+func withReducedOperand(r *http.Request) *http.Request {
+	return r.WithContext(context.WithValue(r.Context(), reducedOperandKey{}, true))
+}
+
+func reducedOperand(ctx context.Context) bool {
+	reduced, _ := ctx.Value(reducedOperandKey{}).(bool)
+	return reduced
 }
 
 func (e *seriesLimitError) Error() string {

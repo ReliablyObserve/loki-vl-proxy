@@ -17,7 +17,9 @@ import (
 // before merging gives the same series and values as folding the whole range.
 func (p *Proxy) binaryAggregationResponse(r *http.Request, binary *logqlpkg.BinOpExpr, chain []*logqlpkg.VectorAggregation, resultType string, depth int) *bufferedResponseWriter {
 	buf := &bufferedResponseWriter{}
-	p.proxyBinaryLogQL(buf, r, binary, resultType)
+	// The operation's answer is a vector the chain reduces: Loki counts the series of the folded answer
+	// (withReducedOperand); the fold below is the answer of the whole query.
+	p.proxyBinaryLogQL(buf, withReducedOperand(r), binary, resultType)
 	if buf.code == 0 || buf.code == http.StatusOK {
 		for _, agg := range chain {
 			buf.body = foldBinaryAggregation(buf.body, agg)

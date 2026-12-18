@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- A metric query whose series limit trips on a vector the query still reduces is answered as a limit only the proxy
+  has, not as Loki's `max_query_series` error. Loki counts the series of the answer of the whole query, so a
+  comparison with a number inside an aggregation (`count(sum by (id) (count_over_time({app="a"} |= "x" | regexp
+  "id: (?P<id>[0-9a-f-]+)" [6h])) >= 3)`, `sum(... >= bool 3)`), a `topk` or `bottomk` at the root
+  (`topk(5, sum by (id) (...))`) and a join under an aggregation (`count by (reason) (sum by (id, reason) (...) *
+  on (id) group_left () sum by (id) (...))`) answer 200 there however many `id` groups the inner vector holds,
+  where the proxy, reading the inner vector under the tenant's limit, answered 400 `maximum number of series (500)
+  reached for a single query`. Such a query now answers `limit reached while evaluating the query` with the header
+  `X-Loki-VL-Own-Limit: true` and the status of `-own-limit-status` (400 unset), under `-max-stats-query-series` in
+  the request error log line, so a gateway that keeps Loki behind the proxy can have Loki answer it. The answer of
+  the whole query keeps Loki's limit, status and text (`count(sum by (id) (...))`, `count(...) >= 3`, and a
+  comparison at the root, which keeps its groups, are unchanged).
+
 ## [2.493.1] - 2026-12-21
 
 ### Fixed

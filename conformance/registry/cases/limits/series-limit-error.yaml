@@ -23,6 +23,15 @@ why: |
   answer, on query_range, at an instant and around a topk, sort, label_replace
   or comparison
   (semantics/unwrap-sum-without-collapses, TestSumWithoutSeriesLimitOnFoldedAnswer).
+
+  A vector the query still reduces is never what Loki counts: the operands of
+  a binary operation under an aggregation (`count(sum by (id) (...) >= 3)`,
+  `count by (l) (a * on (id) group_left (r) b)`) and the operand of a topk or
+  bottomk at the root. Where the proxy meets the limit on such a vector the
+  answer is a limit only the proxy has (`limit reached while evaluating the
+  query`, `X-Loki-VL-Own-Limit: true`, the status of `-own-limit-status`), never
+  Loki's series limit error, so a gateway can have Loki answer the query
+  (TestSeriesLimit_ReducedOperandAnswersTheProxysOwnLimit).
 request:
   method: GET
   path: /loki/api/v1/query_range

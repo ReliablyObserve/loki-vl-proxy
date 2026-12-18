@@ -622,6 +622,14 @@ func (p *Proxy) handleInstantMetricPostAggregation(w http.ResponseWriter, r *htt
 	p.answerInstantMetricPostAggregation(w, r, start, originalQuery, postAgg, relabel)
 }
 
+// rankingRoot reports a topk or bottomk that is the top layer of the query: it keeps k series (per group) of its
+// operand, so the operand is a vector the query reduces and Loki counts the series of the ranked answer
+// (withReducedOperand; registry limits/series-limit-error). A sort keeps every series, and a ranking under other
+// layers is theirs to fold (withFoldedSeries).
+func rankingRoot(postAgg instantMetricPostAgg) bool {
+	return postAgg.outer == nil && (postAgg.name == "topk" || postAgg.name == "bottomk")
+}
+
 // rankingRelabel reads the label_replace calls around a ranking of query (rankingUnderLabelReplace) for the
 // post-aggregation handlers, with the request the ranking under them is evaluated with. A regexp that does not compile
 // is Loki's 400, answered before any VictoriaLogs request (recorded as endpoint's request unless silent), and ok is
@@ -684,6 +692,9 @@ func (p *Proxy) answerInstantMetricPostAggregation(w http.ResponseWriter, r *htt
 	}
 	seriesLimit := p.resolvedMaxStatsQuerySeries(r.Context())
 	r = foldAcrossSeries(r, postAgg)
+	if rankingRoot(postAgg) {
+		r = withReducedOperand(r)
+	}
 	if postAgg.outer != nil {
 		// The stats handlers read the query from the request: hand them the
 		// operand of the ranking layer, which is ranked below once its
@@ -858,6 +869,9 @@ func (p *Proxy) answerRangeMetricPostAggregation(w http.ResponseWriter, r *http.
 	}
 	seriesLimit := p.resolvedMaxStatsQuerySeries(r.Context())
 	r = foldAcrossSeries(r, postAgg)
+	if rankingRoot(postAgg) {
+		r = withReducedOperand(r)
+	}
 	r, builtDeviation := withDeviationBuilderFold(r, postAgg, parsedInner, withoutLabels, binaryOperand, replaces)
 
 	// proxyStatsQueryRange reads r.FormValue("query") as originalLogql for the stats
@@ -1068,7 +1082,9 @@ func (p *Proxy) applyOuterPostAggregation(w http.ResponseWriter, r *http.Request
 			body = applyInstantSortTopkAgg(body, *layer)
 		}
 	}
-	capped, err := capSeriesToLimit(r.Context(), body, p.resolvedMaxStatsQuerySeries(r.Context()))
+	// The request was marked for the layer below (withFoldedSeries): this is the answer of the whole query.
+	ctx := finalSeriesLimitContext(r.Context())
+	capped, err := capSeriesToLimit(ctx, body, p.resolvedMaxStatsQuerySeries(ctx))
 	if err != nil {
 		p.writeErr(w, r.Context(), err)
 		p.recordRangeRequest(r.Context(), endpoint, unwrapRecordedStatus(r.Context(), http.StatusBadRequest), time.Since(start))

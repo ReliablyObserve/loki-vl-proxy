@@ -82,6 +82,7 @@ func (p *Proxy) serveWrappedBinaryOperand(w http.ResponseWriter, r *http.Request
 func (p *Proxy) serveOperandAsQuery(w http.ResponseWriter, r *http.Request, operand logqlpkg.Expr, resultType string) {
 	response := p.evaluateBinaryLogQLOperand(r, operand, resultType)
 	if response.status >= http.StatusBadRequest {
+		copyOwnLimitHeader(w.Header(), response.Header())
 		setReplayContentType(w, response.status)
 		w.WriteHeader(response.status)
 		_, _ = w.Write(response.body.Bytes())

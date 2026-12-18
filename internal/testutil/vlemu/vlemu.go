@@ -309,6 +309,11 @@ func (e *Emulator) serveRaw(w http.ResponseWriter, r *http.Request) {
 		}
 		rows = kept
 	}
+	// The extract_regexp pipes of the query (a `| regexp` stage): their named groups are fields of the row.
+	var extracts []*regexp.Regexp
+	for _, m := range emuExtractRegexpRE.FindAllStringSubmatch(r.FormValue("query"), -1) {
+		extracts = append(extracts, regexp.MustCompile(unquoteEmuString(e.T, m[1])))
+	}
 	w.Header().Set("Content-Type", "application/x-ndjson")
 	for _, row := range rows {
 		fields := map[string]string{
@@ -329,6 +334,14 @@ func (e *Emulator) serveRaw(w http.ResponseWriter, r *http.Request) {
 					fields[m[2]+name[1]] = row.Text()
 				} else if v, ok := row.Labels[name[1]]; ok {
 					fields[m[2]+name[1]] = v
+				}
+			}
+		}
+		for _, re := range extracts {
+			m := re.FindStringSubmatch(fields["_msg"])
+			for i, name := range re.SubexpNames() {
+				if m != nil && name != "" {
+					fields[name] = m[i]
 				}
 			}
 		}
@@ -391,6 +404,18 @@ func seriesKeysIn(query string) (map[string]bool, bool) {
 	}
 }
 
+// unquoteEmuString reads a LogsQL string literal: double-quoted (Go escapes) or in backticks.
+func unquoteEmuString(t testing.TB, literal string) string {
+	if raw, ok := strings.CutPrefix(literal, "`"); ok {
+		return strings.TrimSuffix(raw, "`")
+	}
+	s, err := strconv.Unquote(literal)
+	if err != nil {
+		t.Fatalf("emulator: string literal %s: %v", literal, err)
+	}
+	return s
+}
+
 type emuRec struct {
 	t int64
 	f map[string]string
@@ -399,6 +424,12 @@ type emuRec struct {
 // emuPresentRE is a presence filter on a computed field: the translator adds it
 // behind a copy of the value.
 var emuPresentRE = regexp.MustCompile(`^filter (\w+):\*$`)
+
+// emuExtractRegexpPipeRE is the plain extract_regexp pipe: one double-quoted or backtick literal and nothing else.
+var emuExtractRegexpPipeRE = regexp.MustCompile("^extract_regexp (\"(?:[^\"\\\\]|\\\\.)*\"|`[^`]*`)$")
+
+// emuExtractRegexpRE reads the plain extract_regexp pipes of a raw query (the pipe above, after its bar).
+var emuExtractRegexpRE = regexp.MustCompile("\\| extract_regexp (\"(?:[^\"\\\\]|\\\\.)*\"|`[^`]*`)(?: \\||$)")
 
 var (
 	emuStatsRE = regexp.MustCompile(`^stats (?:by \(([^)]*)\) )?(.+)$`)
@@ -746,6 +777,21 @@ func (e *Emulator) statsRecs(r *http.Request, before []string) []emuRec {
 		}
 		if pipe == `format "<__dl>" as detected_level` {
 			fieldOps = append(fieldOps, func(f map[string]string) { f["detected_level"] = e.levelOfFields(f) })
+		}
+		if m := emuExtractRegexpPipeRE.FindStringSubmatch(pipe); m != nil {
+			// extract_regexp "<re>" (a `| regexp` stage): the named groups of the expression matched on the line are
+			// fields of the row; a line the expression does not match keeps none. The conditional form of the
+			// detected_level chain (`extract_regexp if (...) ... from _msg`) is not run: the emulator applies Loki's
+			// rule to the row instead (format "<__dl>" as detected_level).
+			re := regexp.MustCompile(unquoteEmuString(e.T, m[1]))
+			fieldOps = append(fieldOps, func(f map[string]string) {
+				m := re.FindStringSubmatch(f["_msg"])
+				for i, name := range re.SubexpNames() {
+					if m != nil && name != "" {
+						f[name] = m[i]
+					}
+				}
+			})
 		}
 		if names, ok := strings.CutPrefix(pipe, "delete "); ok {
 			fieldOps = append(fieldOps, func(f map[string]string) {

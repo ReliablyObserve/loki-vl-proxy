@@ -780,8 +780,10 @@ func TestWithoutFoldRowBudgetIsNotASeriesLimit(t *testing.T) {
 // before the fold is told by the request, not by whether the budget and the
 // tenant's limit happen to be equal: under the budget (budget at or above the
 // tenant's limit) the row-limit message names the flag, as a rejection (400);
-// when the tenant's limit is the lower bound it stays Loki's series message; and
-// a check against the tenant's own limit is Loki's message even at the budget's
+// when the tenant's limit is the lower bound it stays Loki's series message for
+// the answer of the whole query and is the proxy's own limit for the fold under
+// the layers around a ranking, an intermediate vector Loki never counts; and a
+// check against the tenant's own limit is Loki's message even at the budget's
 // value.
 //
 // conformance: semantics/unwrap-sum-without-collapses, limits/series-limit-error
@@ -828,10 +830,16 @@ func TestWithoutFoldRowBudgetError(t *testing.T) {
 					params.Set("query", guarded)
 					res := doCompatProxyRequest(p, target+params.Encode(), map[string]string{"X-Scope-OrgID": "0"})
 					body := res.Body.String()
-					if tc.wantRowText && (res.Code != http.StatusBadRequest || body != "limit reached while evaluating the query") {
+					// Under the layers around the ranking the fold's answer is an intermediate vector Loki never
+					// counts: the tenant's limit met on it is the proxy's own (newSeriesLimitError, outerSeriesFolded).
+					intermediate := guarded != query
+					if (tc.wantRowText || intermediate) && (res.Code != http.StatusBadRequest || body != "limit reached while evaluating the query") {
 						t.Fatalf("%s: %d %s, want Loki's limit text as a 400", guarded, res.Code, body)
 					}
-					if !tc.wantRowText && (res.Code != http.StatusBadRequest || !strings.Contains(body, "maximum number of series (4)")) {
+					if intermediate && res.Header().Get(OwnLimitHeader) != "true" {
+						t.Fatalf("%s: %s=%q, want the proxy's own limit", guarded, OwnLimitHeader, res.Header().Get(OwnLimitHeader))
+					}
+					if !tc.wantRowText && !intermediate && (res.Code != http.StatusBadRequest || !strings.Contains(body, "maximum number of series (4)")) {
 						t.Fatalf("%s: %d %s, want Loki's series limit error of the tenant's limit as a 400", guarded, res.Code, body)
 					}
 				}
