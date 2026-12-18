@@ -7,8 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [2.481.2] - 2026-12-18
-
 ### Fixed
 
 - An unwrap after a `keep` stage or a `| pattern` parser answered 200 where Loki fails with `SampleExtractionErr` on a
@@ -53,6 +51,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `bottomk(5, max by (env) (count_over_time({app="api"}[1h])))` on query_range ranked each stream's series, with
   its stream labels, instead of the series of `max by (env)` (one `{}` series when the lines carry no env). A
   `topk` or `bottomk` over a `max` by labels now ranks the groups, as Loki does.
+
+## [2.481.2] - 2026-12-18
+
+### Fixed
+
 - Instant and range metric queries now preserve large sample values when writing
   decimal strings. For example, an unwrapped `1e19` is returned as
   `10000000000000000000` instead of being clipped to a signed integer (#2307).
