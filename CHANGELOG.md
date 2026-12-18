@@ -13,6 +13,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   reach each backend and how far back they read. The operator dashboard and
   the filtered recent history help compare query latency and cache use.
 
+### Fixed
+
+- A JSON metric filtered by a stream label now returns Loki's parser error
+  when a matching invalid line falls inside a window shorter than the step (#2148).
+
 ## [2.482.0] - 2026-12-18
 
 ### Fixed

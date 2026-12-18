@@ -1206,10 +1206,27 @@
    ]
   },
   {
+   "id": "explore-json-stored-label-gap",
+   "kind": "explore",
+   "query": "sum by (pipeline) (count_over_time({service_name=\"stored-json\"} | json | pipeline=`logs/loki` [1s]))",
+   "ranges": ["1h"],
+   "covers": ["semantics/json-parser-error-conditional-unpack", "parser-error-and-label-collision", "loki_api_v1_query_range"],
+   "fixes": ["semantics/json-parser-error-conditional-unpack"]
+  },
+  {
+   "id": "explore-json-stored-label-error",
+   "kind": "explore",
+   "query": "sum by (pipeline) (count_over_time({service_name=\"stored-json\"} | json | pipeline=`logs/loki` [1750ms]))",
+   "ranges": ["1h"],
+   "covers": ["semantics/json-parser-error-conditional-unpack", "parser-error-and-label-collision", "loki_api_v1_query_range"],
+   "fixes": ["semantics/json-parser-error-conditional-unpack"]
+  },
+  {
    "id": "explore-B",
    "kind": "explore",
    "query": "sum by (level) (count_over_time({env=\"production\"} | json | pipeline=`logs/loki` [$__auto]))",
    "covers": [
+    "semantics/json-parser-error-conditional-unpack",
     "semantics/json-filter-pushdown-without-error-drop",
     "parser-error-and-label-collision",
     "loki_api_v1_query_range"
@@ -1220,6 +1237,7 @@
    "kind": "explore",
    "query": "sum(count_over_time({env=\"production\"} | json | pipeline=`logs/loki` [$__auto]))",
    "covers": [
+    "semantics/json-parser-error-conditional-unpack",
     "semantics/json-filter-pushdown-ungrouped-sum",
     "parser-error-and-label-collision",
     "loki_api_v1_query_range"
