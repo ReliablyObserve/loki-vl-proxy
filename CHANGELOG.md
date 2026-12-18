@@ -127,6 +127,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   is read in spans of steps whose windows hold no more lines than that, up to four
   at a time, and the spans' answers joined in step order.
 
+## [2.481.3] - 2026-12-18
+
+### Fixed
+
 - Concurrent identical form POST queries reuse a held backend error even when
   several requests finish while another is waiting. The proxy checks the exact
   request before retrying so a different client profile keeps its own response.
