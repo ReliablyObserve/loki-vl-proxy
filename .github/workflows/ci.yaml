@@ -1356,6 +1356,21 @@ jobs:
           docker compose up -d --no-build
           ../../scripts/ci/wait_e2e_stack.sh 180
 
+      - name: Start isolated query analytics peer with lowering off
+        if: matrix.group.name == 'core'
+        working-directory: test/e2e-compat
+        run: |
+          set -euo pipefail
+          service=loki-vl-proxy-patterns-autodetect
+          mapfile -t args < <(docker compose config --format json | jq -r --arg service "$service" '.services[$service].command[]')
+          test "${#args[@]}" -gt 0
+          # Never open the running proxy's Bolt file or patterns snapshot.
+          docker compose run --rm -d --no-deps --volume /cache --publish 127.0.0.1:13188:3100 \
+            "$service" "${args[@]}" -query-plan-lowering=false > "$RUNNER_TEMP/visibility-container"
+          curl -fsS --retry 30 --retry-all-errors --retry-delay 1 --max-time 3 http://127.0.0.1:13188/ready
+          echo "PROXY_QUERY_VISIBILITY_OFF_URL=http://127.0.0.1:13188" >> "$GITHUB_ENV"
+          echo "LVP_QUERY_VISIBILITY_PROOF=$RUNNER_TEMP/query-visibility.jsonl" >> "$GITHUB_ENV"
+
       - name: Run compatibility tests
         id: compat
         env:
@@ -1391,6 +1406,22 @@ jobs:
             echo "COMPAT_DETAIL=no tests ran" >> "$GITHUB_OUTPUT"
           fi
           exit "$status"
+
+      - name: Upload query read paths and Loki comparisons
+        if: always() && matrix.group.name == 'core' && steps.compat.outcome != 'skipped'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
+        with:
+          name: e2e-query-visibility
+          path: ${{ runner.temp }}/query-visibility.jsonl
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Stop the lowering-off proxy
+        if: always() && matrix.group.name == 'core'
+        run: |
+          if [[ -s "$RUNNER_TEMP/visibility-container" ]]; then
+            docker stop "$(cat "$RUNNER_TEMP/visibility-container")"
+          fi
 
       - name: Preserve failed core stack diagnostics
         if: (failure() || cancelled()) && matrix.group.name == 'core'

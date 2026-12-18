@@ -55,6 +55,11 @@ proxy: |
   family and age counters exclude caller and selector text. Recent groups
   use filtered request history. Response bytes measure body consumption.
   No additional query is sent and the client answer is unchanged.
+  TestCompat_QueryVisibility in the Docker core group compares labels,
+  label values and sum(count_over_time) with Loki on first read, repeat and
+  shift with lowering on and off. Exact repeats require cache-only reads
+  and zero observed backend attempts. The e2e-query-visibility artifact
+  records both backend pools, cache hits, elapsed time and Loki matches.
 
 implementation:
   - internal/proxy/query_visibility_shape.go

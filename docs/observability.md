@@ -640,6 +640,23 @@ used both sources. A waiter may share work performed on another replica.
 `cache_result` records the request cache outcome. Lookup hits, misses,
 stale entries, bytes and time include intermediate lookups.
 
+The Docker compatibility job (`core`) uploads `e2e-query-visibility`.
+Each JSON line records a first read, exact repeat or one-minute shift for
+`labels`, `label_values` or `sum(count_over_time(...[5m]))` over one hour,
+with query-plan lowering on and off. Check `loki_match` for the HTTP status
+and nonempty ordered JSON result excluding execution stats. Compare
+`visibility.duration_us`, `cache_hits`, and the `calls` and `response_bytes`
+under `primary` and `cold`. An exact repeat must use only cache. The test
+also checks that adding one attempt to a copy of that observation fails.
+Timings and shifted read paths are diagnostic. The artifact excludes
+queries and caller identities.
+
+To run against the local compatibility stack, use
+`go test -tags=e2e -count=1 -v -run '^TestCompat_QueryVisibility$' ./test/e2e-compat/`.
+The default target is the analytics-enabled proxy on localhost port 13110.
+Set `PROXY_QUERY_VISIBILITY_OFF_URL` to an isolated local lowering-off
+instance and `LVP_QUERY_VISIBILITY_PROOF` to an output file for both modes.
+
 Prometheus and OTLP expose `loki_vl_proxy_query_read_path_total`,
 `loki_vl_proxy_query_backend_attempts_total` and
 `loki_vl_proxy_query_elapsed_milliseconds_total` by `family` and `read_path`.
