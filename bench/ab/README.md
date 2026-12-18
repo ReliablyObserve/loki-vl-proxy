@@ -518,7 +518,11 @@ and `-probes.json`.
   recorded replies (row `loki_source: "pre-flush"`, Loki's timing is the
   recorded one) only for the same URL and headers and a nonempty 200 answer; any other
   request is sent to Loki as before. The builds are measured as always and
-  compared with that answer.
+  compared with that answer. Loki can list streams outside the requested
+  window. The independent seed check requires a positive production count
+  in every full ten-minute slice as well as equality between backends.
+  This check reuses the existing counts. It cannot prove the cardinality
+  of an individual label, which still needs its own comparison.
 - Repeated 24h raw-row scans can exhaust the shared VictoriaLogs. When a
   baseline still takes a raw-row path, cap its long ranges with `--long-runs`.
 
