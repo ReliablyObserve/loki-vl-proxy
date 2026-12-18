@@ -4,15 +4,16 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
 )
 
 // TestListedLogfmtFields: an alias also reads the key of its own name, a plain key stays as listed, and a list whose
-// unwrapped label is a plain key, or that maps one key to two labels (a repeated name or key, a name that is another
-// field's key), is not read by the row evaluator.
+// unwrapped label is a plain key, or that maps one key to two labels (a repeated name, two aliases of a key, a name
+// that is another field's key), is not read by the row evaluator; one key listed plain and under one alias is.
 //
-// conformance: semantics/unwrap-extraction-list-grouped-and-wide
+// conformance: semantics/unwrap-extraction-list-grouped-and-wide, semantics/logfmt-shared-key-name-nondeterministic
 func TestListedLogfmtFields(t *testing.T) {
 	f := func(name, expr string) logqlpkg.ExtractionField {
 		return logqlpkg.ExtractionField{Name: name, Expression: expr}
@@ -33,7 +34,15 @@ func TestListedLogfmtFields(t *testing.T) {
 		{"plain unwrapped key", []logqlpkg.ExtractionField{f("d", "duration_ms"), f("msg", "msg")}, "msg", nil},
 		{"repeated name", []logqlpkg.ExtractionField{f("d", "duration_ms"), f("d", "latency")}, "d", nil},
 		{"repeated key", []logqlpkg.ExtractionField{f("d", "duration_ms"), f("e", "duration_ms")}, "d", nil},
-		{"name of another key", []logqlpkg.ExtractionField{f("d", "duration_ms"), f("duration_ms", "duration_ms")}, "d", nil},
+		// One key listed plain and under an alias: the name listed first takes the value (listedLogfmtParse).
+		{"alias and plain name of one key", []logqlpkg.ExtractionField{f("d", "duration_ms"), f("duration_ms", "duration_ms")}, "d",
+			[]logqlpkg.ExtractionField{f("d", "duration_ms"), f("duration_ms", "duration_ms"), f("d", "d")}},
+		{"plain name and alias of one key", []logqlpkg.ExtractionField{f("duration_ms", "duration_ms"), f("d", "duration_ms")}, "d",
+			[]logqlpkg.ExtractionField{f("duration_ms", "duration_ms"), f("d", "duration_ms"), f("d", "d")}},
+		{"plain unwrapped key beside its alias", []logqlpkg.ExtractionField{f("d", "duration_ms"), f("duration_ms", "duration_ms")}, "duration_ms",
+			[]logqlpkg.ExtractionField{f("d", "duration_ms"), f("duration_ms", "duration_ms"), f("d", "d")}},
+		{"two aliases and the plain name of one key", []logqlpkg.ExtractionField{f("d", "duration_ms"), f("e", "duration_ms"), f("duration_ms", "duration_ms")}, "d", nil},
+		{"alias of an aliased name", []logqlpkg.ExtractionField{f("x", "d"), f("d", "duration_ms")}, "x", nil},
 		{"swapped names", []logqlpkg.ExtractionField{f("a", "b"), f("b", "a")}, "a", nil},
 		{"alias named after a key", []logqlpkg.ExtractionField{f("x", "d"), f("d", "duration_ms")}, "d", nil},
 		{"empty", nil, "d", nil},
@@ -142,12 +151,15 @@ func TestTemplateAggregationsOf(t *testing.T) {
 	}
 }
 
-// FuzzListedLogfmtUnwrapPlan: any extraction list and line: the plan never panics, never reads a plain unwrapped key,
-// and the evaluator's stage gives every label the list writes the value of the line's last pair whose key is its source
-// key or its own name (Loki's reading, recorded by TestUnwrapErrorAfterExtractionListMatchesLoki and
-// TestUnwrapExtractionListWideMatchesLoki), the empty value when the line holds neither, and writes no other label.
+// FuzzListedLogfmtUnwrapPlan: any extraction list and line: the plan never panics, never reads a plain unwrapped key
+// unless an alias shares it, and the listed read (listedLogfmtParse, what the route runs) gives every label the list
+// writes the value of the line's last pair whose key is its source key or its own name (Loki's reading, recorded by
+// TestUnwrapErrorAfterExtractionListMatchesLoki and TestUnwrapExtractionListWideMatchesLoki), the empty value when the
+// line holds neither, and writes no other label. A key listed plain and under an alias writes the name listed first
+// only: of the names Loki picks between on each line, that is one (TestSharedListedKeyIsAnAnswerLokiGives). With
+// distinct keys the evaluator's stage reads the same.
 //
-// conformance: semantics/unwrap-extraction-list-grouped-and-wide
+// conformance: semantics/unwrap-extraction-list-grouped-and-wide, semantics/logfmt-shared-key-name-nondeterministic
 func FuzzListedLogfmtUnwrapPlan(f *testing.F) {
 	f.Add("d", "duration_ms", "msg", "msg", "d", "d=42 msg=harvested duration_ms=17")
 	f.Add("d", "duration_ms", "msg", "msg", "d", "duration_ms=17 d=42")
@@ -155,6 +167,10 @@ func FuzzListedLogfmtUnwrapPlan(f *testing.F) {
 	f.Add("d", "duration_ms", "m", "msg", "d", `msg="a b" duration_ms=abc m=1`)
 	f.Add("d", "duration_ms", "d", "latency", "d", "latency=1 duration_ms=2")
 	f.Add("d", "x", "x", "d", "d", "x=1 d=2")
+	f.Add("d", "duration_ms", "duration_ms", "duration_ms", "d", "duration_ms=abc d=3")
+	f.Add("duration_ms", "duration_ms", "d", "duration_ms", "d", "d=3 duration_ms=abc")
+	f.Add("d", "duration_ms", "duration_ms", "duration_ms", "duration_ms", "duration_ms=1 duration_ms=2")
+	f.Add("d", "duration_ms", "e", "duration_ms", "d", "duration_ms=1")
 	f.Fuzz(func(t *testing.T, n1, k1, n2, k2, label, line string) {
 		if len(line) > 256 {
 			return
@@ -169,34 +185,62 @@ func FuzzListedLogfmtUnwrapPlan(f *testing.F) {
 		if plan == nil {
 			return
 		}
-		stage := plan.stages[0].(*logqlpkg.ParserStage)
 		listed := []logqlpkg.ExtractionField{{Name: n1, Expression: k1}, {Name: n2, Expression: k2}}
+		shared := k1 == k2
 		for _, fd := range listed {
 			// max_over_time keeps the stats path for a plain key, which only a single key at the root leaves for others.
-			if fd.Name == label && fd.Expression == label {
+			if fd.Name == label && fd.Expression == label && !shared {
 				t.Fatalf("%s: a plain unwrapped key is read by the row evaluator", query)
 			}
 		}
-		labels, parsed := map[string]string{"app": "a"}, map[string]bool{}
-		templateExpressionParse(stage, line, labels, parsed)
-		want := map[string]string{"app": "a"}
-		for _, fd := range listed {
-			want[fd.Name] = ""
+		if shared && (n1 != k1 && n2 != k2 || n1 == n2) {
+			t.Fatalf("%s: two aliases of one key are read by the row evaluator", query)
 		}
-		lokiLogfmtPairs(line, func(key, value string) {
+		// expect is the labels the list writes from line, value reading a pair's value.
+		expect := func(value func(string) string) map[string]string {
+			want := map[string]string{"app": "a"}
 			for _, fd := range listed {
-				if key == fd.Expression || key == fd.Name {
-					want[fd.Name] = lokiLabelValue(value)
+				want[fd.Name] = ""
+			}
+			lokiLogfmtPairs(line, func(key, v string) {
+				// The first name whose source key is key, else the name key itself.
+				for _, fd := range listed {
+					if key == fd.Expression {
+						want[fd.Name] = value(v)
+						return
+					}
+				}
+				for _, fd := range listed {
+					if key == fd.Name {
+						want[fd.Name] = value(v)
+					}
+				}
+			})
+			return want
+		}
+		check := func(read string, labels, want map[string]string) {
+			for name, v := range want {
+				if got, ok := labels[name]; !ok || got != v {
+					t.Fatalf("%s over %q (%s): %s=%q, want %q (%v)", query, line, read, name, got, v, labels)
 				}
 			}
-		})
-		for name, v := range want {
-			if got, ok := labels[name]; !ok || got != v {
-				t.Fatalf("%s over %q: %s=%q, want %q (%v)", query, line, name, got, v, labels)
+			if len(labels) != len(want) {
+				t.Fatalf("%s over %q (%s): labels %v, want %v", query, line, read, labels, want)
 			}
 		}
-		if len(labels) != len(want) {
-			t.Fatalf("%s over %q: labels %v, want %v", query, line, labels, want)
+		labels, parsed := map[string]string{"app": "a"}, map[string]bool{}
+		plan.listedParse.parse(line, labels, parsed)
+		// The listed read writes a value that is not valid UTF-8, or holds U+FFFD, empty (listedLogfmtParse).
+		check("listed read", labels, expect(func(v string) string {
+			if !utf8.ValidString(v) || strings.ContainsRune(v, utf8.RuneError) {
+				return ""
+			}
+			return v
+		}))
+		if !shared {
+			labels, parsed = map[string]string{"app": "a"}, map[string]bool{}
+			templateExpressionParse(plan.stages[0].(*logqlpkg.ParserStage), line, labels, parsed)
+			check("stage", labels, expect(lokiLabelValue))
 		}
 	})
 }

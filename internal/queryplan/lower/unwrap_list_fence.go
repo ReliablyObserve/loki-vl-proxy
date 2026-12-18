@@ -102,7 +102,7 @@ func listedLogfmtRowMoved(ra *queryplan.RangeAgg, wrapped bool) bool {
 		// A plain key: the listed read takes it alone at the root without an offset, where the stats path does not.
 		return !wrapped && !ra.HasOffset && ra.Op != logql.RangeSumOverTime && ra.Op != logql.RangeMaxOverTime && ra.Op != logql.RangeMinOverTime
 	}
-	return listedFieldsDistinct(ps.Fields, uw.Label)
+	return ListedFieldsDistinct(ps.Fields, uw.Label)
 }
 
 // ParserHints are the labels Loki's parser hints require of a range function op over an unwrap of label, with its
@@ -158,19 +158,34 @@ func filterLabels(e *logql.LabelFilterExpr, add func(string)) {
 	filterLabels(e.Right, add)
 }
 
-// listedFieldsDistinct is a list whose names and keys are all distinct, whose aliases do not take another field's key
-// or name, and that does not name label as a plain key.
-func listedFieldsDistinct(fields []logql.ExtractionField, label string) bool {
-	names := make(map[string]bool, len(fields))
-	keys := make(map[string]bool, len(fields))
+// ListedFieldsDistinct is a list the listed row read takes before `| unwrap label`: its names are distinct, it does not
+// name label as a plain key unless an alias shares that key, and each key writes one label, except that one key may be listed both plain and under one
+// alias (`| logfmt d="duration_ms", duration_ms`), where Loki writes the key's value to the name listed first and the
+// other name empty (recorded: TestUnwrapErrorAfterExtractionListMatchesLoki). Two aliases of one key, an alias of
+// another alias's key or named after another field's key keep their routes.
+func ListedFieldsDistinct(fields []logql.ExtractionField, label string) bool {
+	names := make(map[string]string, len(fields))
+	keys := make(map[string]int, len(fields))
 	for _, f := range fields {
-		if f.Name == label && f.Expression == f.Name || names[f.Name] || keys[f.Expression] {
+		if _, ok := names[f.Name]; ok {
 			return false
 		}
-		names[f.Name], keys[f.Expression] = true, true
+		names[f.Name] = f.Expression
+		keys[f.Expression]++
+	}
+	// A plain unwrapped key keeps the stats path unless an alias shares it.
+	if names[label] == label && keys[label] == 1 {
+		return false
 	}
 	for _, f := range fields {
-		if f.Expression != f.Name && (keys[f.Name] || names[f.Expression]) {
+		if f.Expression == f.Name {
+			continue
+		}
+		if _, ok := keys[f.Name]; ok {
+			return false
+		}
+		// A shared key: this alias and the plain field of its key, nothing else.
+		if expr, ok := names[f.Expression]; ok && expr != f.Expression || keys[f.Expression] > 1 && !ok || keys[f.Expression] > 2 {
 			return false
 		}
 	}

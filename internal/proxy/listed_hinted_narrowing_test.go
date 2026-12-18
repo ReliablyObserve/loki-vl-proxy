@@ -170,3 +170,25 @@ func TestListedHintedNarrowingReachesTheRead(t *testing.T) {
 		mu.Unlock()
 	}
 }
+
+// TestListedHintedNarrowingSkipsASharedKey: when the alias's source key is also listed plain, the parser reads that
+// key for the plain name under the hints and gives it to the alias when the alias is listed first, so no line filter
+// on the alias's own name may drop a row; a list whose source key is not listed keeps its narrowing.
+//
+// conformance: semantics/logfmt-shared-key-name-nondeterministic
+func TestListedHintedNarrowingSkipsASharedKey(t *testing.T) {
+	for q, narrowed := range map[string]bool{
+		`max_over_time({app="pay"} | logfmt a="amount", msg | unwrap a [5m]) by (msg)`:               true,
+		`max_over_time({app="pay"} | logfmt a="amount", amount, msg | unwrap a [5m]) by (msg)`:       false,
+		`max_over_time({app="pay"} | logfmt amount, a="amount", msg | unwrap a [5m]) by (msg)`:       false,
+		`sum by (msg) (max_over_time({app="pay"} | logfmt a="amount", amount, msg | unwrap a [5m]))`: false,
+	} {
+		plan := listedLogfmtUnwrapPlan(q)
+		if plan == nil {
+			t.Fatalf("%s: no listed plan", q)
+		}
+		if got := listedHintedNarrowing(plan, nil) != nil; got != narrowed {
+			t.Errorf("%s: narrowed %t, want %t", q, got, narrowed)
+		}
+	}
+}

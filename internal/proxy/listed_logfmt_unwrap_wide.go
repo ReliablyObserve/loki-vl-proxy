@@ -37,32 +37,18 @@ func templateAggregationsOf(expr logqlpkg.Expr) ([]*logqlpkg.VectorAggregation, 
 //
 // Loki writes a listed label from two keys of the line: its source key and a key named like the label, the last such
 // pair of the line winning (recorded: TestUnwrapErrorAfterExtractionListMatchesLoki), so every alias also reads the
-// key of its own name. A list whose names or keys repeat, or that names a label after another field's key, maps one
-// key to several labels; it keeps the routes it had.
+// key of its own name. A key listed both plain and under an alias writes the name listed first
+// (listedLogfmtParse); any other list that maps one key to several labels keeps the routes it had
+// (lower.ListedFieldsDistinct, the plan's fence).
 func listedLogfmtFields(fields []logqlpkg.ExtractionField, label string) ([]logqlpkg.ExtractionField, bool) {
-	if len(fields) == 0 {
+	if len(fields) == 0 || !lower.ListedFieldsDistinct(fields, label) {
 		return nil, false
-	}
-	names := make(map[string]bool, len(fields))
-	keys := make(map[string]bool, len(fields))
-	for _, f := range fields {
-		if f.Name == label && f.Expression == f.Name {
-			return nil, false
-		}
-		if names[f.Name] || keys[f.Expression] {
-			return nil, false
-		}
-		names[f.Name], keys[f.Expression] = true, true
 	}
 	out := slices.Clip(slices.Clone(fields))
 	for _, f := range fields {
-		if f.Expression == f.Name {
-			continue
+		if f.Expression != f.Name {
+			out = append(out, logqlpkg.ExtractionField{Name: f.Name, Expression: f.Name})
 		}
-		if keys[f.Name] || names[f.Expression] {
-			return nil, false
-		}
-		out = append(out, logqlpkg.ExtractionField{Name: f.Name, Expression: f.Name})
 	}
 	return out, true
 }
@@ -200,11 +186,8 @@ func listedLogfmtLabelReplace(query string) bool {
 // root and without an offset (semantics/unwrap-listed-plain-key-long-window); any other list is listedLogfmtFields'.
 func listedPlanFields(ra *logqlpkg.RangeAggregation, aggs int, ps *logqlpkg.ParserStage, label string) ([]logqlpkg.ExtractionField, bool) {
 	field := ps.Fields[0]
-	if field.Name == label && field.Expression == field.Name && listedStatsFuncs[ra.Op] {
-		return nil, false
-	}
 	if len(ps.Fields) == 1 && field.Name == label && field.Expression == field.Name {
-		return ps.Fields, aggs == 0 && !ra.HasOffset()
+		return ps.Fields, aggs == 0 && !ra.HasOffset() && !listedStatsFuncs[ra.Op]
 	}
 	return listedLogfmtFields(ps.Fields, label)
 }
@@ -227,7 +210,8 @@ func listedHintedNarrowing(plan *templatePipelinePlan, lt *LabelTranslator) logs
 	}
 	label := plan.unwrap.Label
 	i := slices.IndexFunc(lp.fields, func(f logqlpkg.ExtractionField) bool { return f.Name == label })
-	if i < 0 || lp.fields[i].Expression == label || lp.should(lp.fields[i].Expression) {
+	// A source key the list also names plain is read for that name, and writes the alias when listed after it.
+	if i < 0 || lp.fields[i].Expression == label || lp.should(lp.fields[i].Expression) || lp.listed(lp.fields[i].Expression) {
 		return nil
 	}
 	if !listedStoredLabelName.MatchString(label) || label == "level" ||
