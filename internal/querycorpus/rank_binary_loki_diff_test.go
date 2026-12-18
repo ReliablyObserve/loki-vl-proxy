@@ -84,14 +84,7 @@ var rankBinaryShapes = []string{
 
 // rankBinaryKnown are the runs that differ from Loki, by query and request kind, with the registry case holding the
 // difference open.
-var rankBinaryKnown = map[string]map[string]string{
-	// Status 400 and Loki's pipeline error text; the series the text names is not the one Loki names first, which is
-	// not deterministic in Loki either (as for the same query with no binary operation).
-	`topk(2, count_over_time({job="rb"} | json [1m]) > 0)`: {
-		"instant": "semantics/pipeline-error-text-parity", "step=range": "semantics/pipeline-error-text-parity",
-		"step<range": "semantics/pipeline-error-text-parity", "step>range": "semantics/pipeline-error-text-parity",
-	},
-}
+var rankBinaryKnown = map[string]map[string]string{}
 
 // rankBinaryFixture is the data of every query.
 func rankBinaryFixture() metricFixture {
@@ -138,6 +131,16 @@ func rankBinaryFixture() metricFixture {
 			}
 			f.Entries = append(f.Entries, metricEntry{Stream: s, TS: at.UnixNano(), Line: line})
 			at = at.Add(pace)
+		}
+	}
+	// The level Loki's push stores with each line, which the engine oracle reads without a push: a stream's level label
+	// where it has one, otherwise unknown (no level field or word in the line), as the recorded answers of a real Loki
+	// show (internal/proxy/testdata/detected_level_golden.json: the stream rows and live/plain-nolevel).
+	f.LokiIngestLevel = map[int]string{}
+	for s, labels := range f.Streams {
+		f.LokiIngestLevel[s] = "unknown"
+		if level := labels["level"]; level != "" {
+			f.LokiIngestLevel[s] = level
 		}
 	}
 	sort.SliceStable(f.Entries, func(i, j int) bool { return f.Entries[i].TS < f.Entries[j].TS })

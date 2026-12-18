@@ -3,15 +3,18 @@ package querycorpus_test
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -282,7 +285,7 @@ func floatOrderOnly(a, b metricLokiAnswer) bool {
 		return false
 	}
 	bare := metricLokiAnswer{Status: a.Status, Body: a.Body}
-	d := compareMetric(bare, metricHandlerRun{status: b.Status, body: string(b.Body)})
+	d := compareOneMetricAnswer(bare, metricHandlerRun{status: b.Status, body: string(b.Body)})
 	return len(d.classes) == 0 && d.float
 }
 
@@ -305,7 +308,62 @@ type metricOutcome struct {
 // exactMatch is a comparison with no class and no value equal only within the float tolerance.
 func exactMatch(d metricDiff) bool { return len(d.classes) == 0 && !d.float }
 
-// compareMetricLoki compares a run with every answer the recording holds for the request (compareMetric with each):
+// compareMetric holds a run to Loki's recorded answers for the request as compareMetricLoki does, without a ranking's
+// tie proof (that reads the query). A pipeline error is Loki's only when the series the proxy names fails at Loki's
+// recorded first failing step and the proxy's complete answer is Loki's recorded answer naming that series: a record
+// without Loki's random choices and first step holds no pipeline error (record it again with LVP_RUN_ORACLES=1).
+// LVP_PIPELINE_PROOF_REPORT names a file each pipeline error's proof is appended to, one JSON line per comparison.
+func compareMetric(loki metricLokiAnswer, run metricHandlerRun) metricDiff {
+	d, out := compareMetricLoki("", loki, run)
+	if out.pipeline {
+		notePipelineProof(loki, run, d, out)
+	}
+	return d
+}
+
+var pipelineProofMu sync.Mutex
+
+// notePipelineProof appends a pipeline error's proof to LVP_PIPELINE_PROOF_REPORT: the calling test, the series
+// both sides name, and the three properties held apart (the primary's series, a series of the first failing step, the
+// complete answer naming the proxy's series).
+func notePipelineProof(loki metricLokiAnswer, run metricHandlerRun, d metricDiff, out metricOutcome) {
+	path := os.Getenv("LVP_PIPELINE_PROOF_REPORT")
+	if path == "" {
+		return
+	}
+	// The test is the first Test function up the stack (the comparison may sit in a shared helper).
+	test := ""
+	pcs := make([]uintptr, 32)
+	frames := runtime.CallersFrames(pcs[:runtime.Callers(2, pcs)])
+	for {
+		f, more := frames.Next()
+		if name := f.Function[strings.LastIndex(f.Function, ".")+1:]; strings.HasPrefix(name, "Test") {
+			test = name
+			break
+		}
+		if !more {
+			break
+		}
+	}
+	line, err := json.Marshal(map[string]any{
+		"test": test, "loki_series": namedSeries(loki.Error), "proxy_series": namedSeries(run.body),
+		"paired": out.paired, "choice": out.choice, "first_step_member": out.firstStep,
+		"same_series_equal": out.sameSeriesSame, "accepted": len(d.classes) == 0,
+	})
+	if err != nil {
+		return
+	}
+	pipelineProofMu.Lock()
+	defer pipelineProofMu.Unlock()
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	_, _ = f.Write(append(line, '\n'))
+}
+
+// compareMetricLoki compares a run with every answer the recording holds for the request (compareOneMetricAnswer with each):
 // the primary, each recorded choice, and for a ranking at the root the tie proof. A run that equals none gets the
 // classes of the nearest answer, so its classes do not depend on which answer is the primary.
 func compareMetricLoki(q string, loki metricLokiAnswer, run metricHandlerRun) (metricDiff, metricOutcome) {
@@ -329,7 +387,7 @@ func compareMetricLoki(q string, loki metricLokiAnswer, run metricHandlerRun) (m
 	accepted := func(d metricDiff) bool {
 		return exactMatch(d) && (!out.pipeline || (out.firstStep && out.sameSeriesSame))
 	}
-	d := compareMetric(loki, run)
+	d := compareOneMetricAnswer(loki, run)
 	if accepted(d) {
 		if d.floatChoice {
 			out.choice = choiceFloatOrder
@@ -339,7 +397,7 @@ func compareMetricLoki(q string, loki metricLokiAnswer, run metricHandlerRun) (m
 		return d, out
 	}
 	for _, c := range loki.Choices {
-		if dc := compareMetric(c.answer(), run); accepted(dc) {
+		if dc := compareOneMetricAnswer(c.answer(), run); accepted(dc) {
 			out.choice = c.Kind
 			return dc, out
 		}
@@ -350,7 +408,7 @@ func compareMetricLoki(q string, loki metricLokiAnswer, run metricHandlerRun) (m
 	}
 	best := d
 	for _, c := range loki.Choices {
-		if dc := compareMetric(c.answer(), run); nearer(dc, best) {
+		if dc := compareOneMetricAnswer(c.answer(), run); nearer(dc, best) {
 			best = dc
 		}
 	}
@@ -510,7 +568,7 @@ func unixSeconds(t time.Time) string {
 // series Loki names there and one complete answer per series it names; a ranking with a cut at the root gets Loki's
 // answer to its operand; other answers that differ only in the last digits of a float are kept as choices. Any other
 // difference among identical requests fails the recording: it is no random choice the comparison accepts.
-func recordLokiChoices(t *testing.T, queries []metricQuery, recs []*metricRecord) {
+func recordLokiChoices(t *testing.T, queries []metricQuery, recs []*metricRecord, errorsOnly bool) {
 	t.Helper()
 	draws := metricDraws()
 	var cells []lokiCell
@@ -520,6 +578,9 @@ func recordLokiChoices(t *testing.T, queries []metricQuery, recs []*metricRecord
 		}
 	}
 	primary := func(c lokiCell) metricLokiAnswer { return recs[c.q].Loki[c.req.kind] }
+	// errorsOnly (lokiErrorChoices): only the pipeline errors get draws, a first failing step and their complete wire
+	// answers; no other answer's draws and no ranking's operand are recorded.
+	inScope := func(i int) bool { return !errorsOnly || pipelineError(primary(cells[i])) }
 	id := func(i int, tag string, d int) string { return strconv.Itoa(i) + "/" + tag + "/" + strconv.Itoa(d) }
 	// distinct answers of every cell's identical requests, by key, in the order first seen.
 	type drawn struct {
@@ -578,8 +639,16 @@ func recordLokiChoices(t *testing.T, queries []metricQuery, recs []*metricRecord
 	}
 	// Every cell: 16 identical requests show whether Loki varies; a pipeline error and a cell that varies get draws.
 	const probe = 16
-	ask(func(int) int { return probe })
 	ask(func(i int) int {
+		if !inScope(i) {
+			return 0
+		}
+		return probe
+	})
+	ask(func(i int) int {
+		if !inScope(i) {
+			return 0
+		}
 		if pipelineError(primary(cells[i])) || len(full[i].keys) > 1 || !sameLokiAnswer(full[i].answers[full[i].keys[0]], primary(cells[i])) {
 			return draws
 		}
@@ -764,7 +833,7 @@ func recordLokiChoices(t *testing.T, queries []metricQuery, recs []*metricRecord
 	// recording or on another platform, and only the operand proves that a tie.
 	operandOf := map[int]*logql.VectorAggregation{}
 	for i, c := range cells {
-		if r := rankAtRoot(queries[c.q].q); r != nil {
+		if r := rankAtRoot(queries[c.q].q); r != nil && !errorsOnly {
 			operandOf[i] = r
 		}
 	}
@@ -821,10 +890,19 @@ func recordLokiChoices(t *testing.T, queries []metricQuery, recs []*metricRecord
 				choices = append(choices, metricLokiChoice{Kind: choiceErrorSeries, Status: a.Status, Body: a.Body, Error: a.Error, HTTP: a.HTTP})
 			case ranked && rankTieProven(operandOf[i], p, operand, a.Status, string(a.Body)):
 				// A tie at the cut: proven by the operand, which the record keeps; the answer itself is not kept.
+			case ranked && operandOf[i] == nil && rankedTieOnly(p, metricHandlerRun{status: a.Status, body: string(a.Body)}):
+				// A ranking under a wrapper (label_replace) the operand proof does not reach: the same values kept at
+				// every step, another of the samples tied at the cut (the comparisons that read it: rankedTieOnly).
+			case mq.plan != nil && aggregatedUnderCalls(mq.plan) && sameSamplesAtEachStep(p, metricHandlerRun{status: a.Status, body: string(a.Body)}):
+				// Several series of an aggregation one label set under calls: Loki writes their samples in the order of a
+				// Go map (the comparisons that read it: sameSamplesAtEachStep).
 			case sorted && p.Status == http.StatusOK && reorderedTie(p.Body, a.Body):
 				// A reordered tie of sort or sort_desc: the comparison reads series by their labels.
 			case floatOrderOnly(p, a):
 				p.FloatValues = addFloatValues(p.FloatValues, p, a)
+			case p.Status == http.StatusOK && a.Status == http.StatusOK && sameLogEntries(p.Body, a.Body):
+				// A log answer whose streams or entries come in another order: the comparison reads the entries by
+				// timestamp and line with their labels (logDiffOf), so the answer itself is not kept.
 			default:
 				t.Errorf("%s %s: Loki answers identical requests otherwise than by a random choice the comparison accepts: %d %.300q, primary %d %.300q",
 					mq.q, c.req.kind, a.Status, string(a.Body)+a.Error, p.Status, string(p.Body)+p.Error)
@@ -850,6 +928,16 @@ func recordLokiChoices(t *testing.T, queries []metricQuery, recs []*metricRecord
 		}
 		recs[c.q].Loki[c.req.kind] = p
 	}
+}
+
+// sameLogEntries reports two log answers with the same entries (timestamp and line), each with the same labels.
+func sameLogEntries(a, b []byte) bool {
+	ea, err := logAnswerEntries(a)
+	if err != nil || len(ea) == 0 {
+		return false
+	}
+	eb, err := logAnswerEntries(b)
+	return err == nil && maps.Equal(ea, eb)
 }
 
 // has reports a series of the first failing step.

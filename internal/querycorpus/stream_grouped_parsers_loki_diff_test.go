@@ -189,7 +189,7 @@ var streamGroupedKnown = func() map[string]unpackSumOpen {
 	ranged := []string{"v1.56.0 step=range", "v1.56.0 step<range", "v1.56.0 step>range", "v1.49.0 step=range", "v1.49.0 step<range", "v1.49.0 step>range"}
 	instant := []string{"v1.56.0 instant", "v1.49.0 instant"}
 	all := append(append([]string(nil), instant...), ranged...)
-	return map[string]unpackSumOpen{
+	known := map[string]unpackSumOpen{
 		// Lines without the label: Loki keeps an empty label in an instant vector and counts them where the
 		// evaluator adds a point to the series with no label.
 		`sum by (level) (count_over_time({job="nl"} | json | logfmt | drop __error__, __error_details__ [1m]))`:            {twoParsers, all},
@@ -202,6 +202,34 @@ var streamGroupedKnown = func() map[string]unpackSumOpen {
 		// The query with no parser: VictoriaLogs stores the structured metadata field over the stream label's value.
 		`sum by (level) (count_over_time({job="sm"} [1m]))`: {"semantics/stream-level-shadowed-by-ingest-json-key", all},
 	}
+	// Pipeline errors whose 400 names another series than every series Loki names at its first failing step (100 runs):
+	// 22 name another stream or another __error_details__ (the two parsers' error naming); 50 name Loki's series with
+	// detected_level from the stream's level label where Loki keeps the stored detected_level, and every other one
+	// adds service_name, which the fixture's streams lack and a Loki push would add (both noted as open in the case).
+	for _, e := range []struct {
+		q    string
+		runs []string
+	}{
+		{`label_replace(sum by (level) (count_over_time({job="lf"} | json | logfmt [1m])), "dst", "$1", "level", "(.*)")`, all},
+		{`sum by (level) (count_over_time({job="lf"} | json | logfmt [1m]))`, all},
+		{`sum by (level) (count_over_time({job="lf"} | logfmt | json [1m]))`, all},
+		{`sum by (level) (count_over_time({job="ln"} | json | logfmt [1m]))`, all},
+		{`sum by (level) (count_over_time({job="lt"} | json | logfmt [1m]))`, all},
+		{`sum by (level) (count_over_time({job="nl"} | json | logfmt [1m]))`, []string{"v1.56.0 step=range", "v1.56.0 step<range", "v1.56.0 step>range", "v1.49.0 step=range", "v1.49.0 step<range", "v1.49.0 step>range"}},
+		{`sum by (level) (count_over_time({job="sg"} | json | logfmt [1m] offset 40m))`, []string{"v1.56.0 step=range", "v1.56.0 step<range", "v1.56.0 step>range", "v1.49.0 step=range", "v1.49.0 step<range", "v1.49.0 step>range"}},
+		{`sum by (level) (count_over_time({job="sg"} | json | logfmt [1m]))`, all},
+		{`sum by (level) (count_over_time({job="sg"} | logfmt | json [1m]))`, all},
+		{`sum by (level) (count_over_time({job="sg"} | logfmt | json [1m])) * 2`, all},
+		{`sum by (level) (count_over_time({job="sm"} | json | logfmt [1m]))`, all},
+		{`sum by (level) (count_over_time({job="so"} | json | logfmt [1m]))`, all},
+		{`topk(2, sum by (level) (count_over_time({job="sg"} | json | logfmt [1m])))`, all},
+	} {
+		o := known[e.q]
+		o.id = twoParsers
+		o.runs = append(o.runs, e.runs...)
+		known[e.q] = o
+	}
+	return known
 }()
 
 // streamGroupedCutData reports a request whose window holds only lines of streams with the labels q groups by

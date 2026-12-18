@@ -4712,16 +4712,17 @@ func (p *Proxy) orderedJSONPlanSample(lt *LabelTranslator, plan *orderedJSONMetr
 }
 
 // orderedJSONSpanRowError is the error a row whose pipeline set __error__ answers (none when the row keeps the label
-// with __preserve_error__): Loki's pipeline error, which for an unpack split names the failing sample's labels with
-// the level its ingest set.
+// with __preserve_error__): Loki's pipeline error, which names the failing sample's labels with the level its ingest
+// set.
 func (p *Proxy) orderedJSONSpanRowError(ctx context.Context, plan *orderedJSONMetricPlan, row, labels map[string]string) error {
 	if labels["__error__"] == "" || labels["__preserve_error__"] == "true" {
 		return nil
 	}
-	if plan.split == jsonSplitUnpack {
-		if pipelineErr := p.orderedJSONRowPipelineError(ctx, plan, row); pipelineErr != nil {
-			return pipelineErr
-		}
+	// The failing sample's labels with the level Loki's ingest stored with the line, which the row's own labels lack
+	// when an aggregated plan reads no level (acceptDerivedLevel); the stages run again on them, so a drop or keep of
+	// the level applies as in Loki.
+	if pipelineErr := p.orderedJSONRowPipelineError(ctx, plan, row); pipelineErr != nil {
+		return pipelineErr
 	}
 	return lokiPipelineError(labels)
 }

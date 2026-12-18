@@ -1,8 +1,6 @@
 package querycorpus_test
 
 import (
-	"fmt"
-	"maps"
 	"os"
 	"sort"
 	"strconv"
@@ -356,13 +354,25 @@ func parserErrorFailFastFixture() metricFixture {
 		for i := 0; i < lines; i++ {
 			at := first.Add(span*time.Duration(i)/time.Duration(lines) + time.Duration(s)*7*time.Millisecond + 500*time.Microsecond)
 			if line := k.line(i); line != "" {
-				f.Entries = append(f.Entries, metricEntry{Stream: s, TS: at.UnixNano(), Line: line})
+				f.Entries = append(f.Entries, metricEntry{Stream: s, TS: at.UnixNano(), Line: line, LokiLevel: failFastIngestLevel(line)})
 			}
 		}
 	}
 	sort.SliceStable(f.Entries, func(i, j int) bool { return f.Entries[i].TS < f.Entries[j].TS })
 	f.Selected = len(f.Entries)
 	return f
+}
+
+// failFastIngestLevel is the level Loki's push stores with a line of the fixture, as the recorded answers of a real
+// Loki (internal/proxy/testdata/detected_level_golden.json) show for each shape: a logfmt line with level=info and a
+// JSON line with "level":"info" are info; a line with neither a level field nor a level word (an access log line, a
+// database log line, JSON cut short or without a level, a stack frame; live/plain-nolevel) is unknown. Loki names the
+// stored level in the series of a parser error, so the engine oracle needs it too.
+func failFastIngestLevel(line string) string {
+	if strings.HasPrefix(line, "level=info ") || strings.Contains(line, `"level":"info"`) {
+		return "info"
+	}
+	return "unknown"
 }
 
 func parserErrorFailFastMetricQueries(t *testing.T) []metricQuery {
@@ -472,8 +482,6 @@ func TestParserErrorFailFastMatchesLoki(t *testing.T) {
 					}
 					if diff := parserErrorDiff(loki, run, false); diff != "" {
 						t.Errorf("%s %s limited=%v %s: %s", prof.name, mr.kind, limited, mq.q, diff)
-					} else if diff := parserErrorSeriesLabelsDiff(loki, run); diff != "" {
-						t.Errorf("%s %s limited=%v %s: %s", prof.name, mr.kind, limited, mq.q, diff)
 					}
 				}
 			}
@@ -483,55 +491,4 @@ func TestParserErrorFailFastMatchesLoki(t *testing.T) {
 		t.Errorf("the differential needs both Loki's errors and answers: %d errors, %d answers", lokiErrors, lokiAnswers)
 	}
 	t.Logf("%d runs Loki fails, %d it answers, every one held to Loki's status and error text; open rows: %d runs equal, %d differ, held as recorded", lokiErrors, lokiAnswers, openEqual, openDiffer)
-}
-
-// parserErrorSeriesLabelsDiff holds the series a pipeline error names to the labels Loki gives a failing sample, "" when
-// they hold. Loki names one failing series of its first erroring step at random, so the two series may be different
-// samples; the labels a sample carries are not random: the stream's, those the parser extracted, the error labels, and
-// the labels a label_format after the parser writes (a rename moves its source, a template writes the label even when
-// it renders empty). Series of the same stream are equal label for label; series of other streams carry the same label
-// names (a series without service_name, which a keep or a drop removed, is of no stream the comparison can tell).
-// __error_details__ is left out of the comparison of two series of the same stream: lines of one stream cut at
-// different places fail with other details (stream trunc-service), and one step can hold several of them.
-// detected_level is left out where Loki's series carries none: the engine oracle runs no ingest-time level
-// discovery, the stack's Loki does (the perf smoke's error_series check holds it there).
-func parserErrorSeriesLabelsDiff(loki metricLokiAnswer, run metricHandlerRun) string {
-	if loki.Status != 400 || run.status != 400 {
-		return ""
-	}
-	_, wantSeries := maskPipelineErrorSeries(strings.TrimSpace(loki.Error))
-	_, gotSeries := maskPipelineErrorSeries(strings.TrimSpace(proxyErrorText(run.body)))
-	if wantSeries == "" || gotSeries == "" {
-		return ""
-	}
-	want, err := parserErrorLabels(wantSeries)
-	if err != nil {
-		return "Loki's series does not read: " + err.Error()
-	}
-	got, err := parserErrorLabels(gotSeries)
-	if err != nil {
-		return "the proxy's series does not read: " + err.Error()
-	}
-	if _, ok := want["detected_level"]; !ok {
-		delete(got, "detected_level")
-	}
-	names := func(m map[string]string) string {
-		out := make([]string, 0, len(m))
-		for name := range m {
-			out = append(out, name)
-		}
-		sort.Strings(out)
-		return strings.Join(out, ",")
-	}
-	if names(got) != names(want) {
-		return fmt.Sprintf("names a series with labels %s where Loki's failing samples carry %s: proxy %s, Loki %s", names(got), names(want), gotSeries, wantSeries)
-	}
-	// A series a keep or a drop left without its stream's labels names no stream: any failing sample's labels hold.
-	gotSame, wantSame := maps.Clone(got), maps.Clone(want)
-	delete(gotSame, "__error_details__")
-	delete(wantSame, "__error_details__")
-	if got["service_name"] != "" && got["service_name"] == want["service_name"] && !maps.Equal(gotSame, wantSame) {
-		return fmt.Sprintf("names another series of the same stream: proxy %s, Loki %s", gotSeries, wantSeries)
-	}
-	return ""
 }

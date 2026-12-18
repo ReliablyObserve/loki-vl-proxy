@@ -14,6 +14,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `{__error__="JSONParserErr", ..., app="ngv", cluster="c1", error_name="ErrX", service_name="checkout"}` where Loki
   writes the same series with `detected_level="info"`. The raw rows the JSON evaluator reads now keep the stored
   `detected_level`, and the 400 body is Loki's byte for byte.
+- A grouped metric over `| json` whose lines carry no stored level, such as
+  `sum by (app) (count_over_time({env="production"} | json | app="worker-service" [1m]))`, failed with a pipeline
+  error that named the failing line's series without `detected_level`. Loki's ingest stores a level with every line
+  (`info` for `level=info`, `unknown` for a line that names none), and its error names it:
+  `{__error__="JSONParserErr", ..., app="worker-service", ..., detected_level="info", ...}`. The error now names the
+  level the line's ingest would store, and a `drop` or `keep` of it after the parser applies as in Loki.
 - `max by (pod, zone, rack) (count without (baz) (rate({app="uw"}[30s])))` on query_range with a step other than
   the range answered one series per level, the level written into a by label the series lack (`{rack="info"}`),
   where Loki answers `{}`. An outer `by` over a `without` now keeps only the labels the series have, as Loki does.

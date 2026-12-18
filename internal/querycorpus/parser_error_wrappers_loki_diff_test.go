@@ -148,7 +148,94 @@ var parserErrorKnown = func() map[string]map[string]string {
 			known[q][kind] = "semantics/unwrap-conversion-error-set-operand"
 		}
 	}
+	// The failing-line lookup reads lines outside the windows Loki evaluates: at a step wider than the range, and
+	// at instant under an offset for some wrappers, the 400 names a series Loki does not name at its first failing
+	// step (both VictoriaLogs versions).
+	for q, kinds := range parserErrorWindowKnown {
+		if known[q] == nil {
+			known[q] = map[string]string{}
+		}
+		for _, kind := range kinds {
+			known[q][kind] = parserErrorWindowCase
+		}
+	}
 	return known
+}()
+
+// parserErrorWindowCase holds open the runs whose pipeline error names a series of a line outside the windows Loki
+// evaluates.
+const parserErrorWindowCase = "semantics/pipeline-error-series-outside-evaluated-windows"
+
+// parserErrorWindowKnown are the runs of parserErrorWindowCase, by query and request kind.
+var parserErrorWindowKnown = func() map[string][]string {
+	out := map[string][]string{}
+	for _, q := range []string{
+		`2 * rate({job="sp", enc="json"} | json [1m] offset 40m)`,
+		`2 * rate({job="sp", enc="json"} | json [1m])`,
+		`avg(rate({job="sp", enc="json"} | json [1m]))`,
+		`bottomk(2, rate({job="sp", enc="json"} | json [1m]))`,
+		`count by (pod) (rate({job="sp", enc="json"} | json [1m]))`,
+		`count_over_time({job="ok"}[1m]) or rate({job="sp", enc="json"} | json [1m] offset 40m)`,
+		`count_over_time({job="ok"}[1m]) or rate({job="sp", enc="json"} | json [1m])`,
+		`label_replace(rate({job="sp", enc="json"} | JSON [1m]), "dst", "$1", "app", "(.*)")`,
+		`label_replace(rate({job="sp", enc="json"} | json [1m] offset 40m), "dst", "$1", "app", "(.*)")`,
+		`label_replace(rate({job="sp", enc="json"} | json [1m]), "dst", "$1", "app", "(.*)")`,
+		`max by (app) (rate({job="sp", enc="json"} | json [1m]))`,
+		`max by (detected_level) (rate({job="sp", enc="json"} | json [1m]))`,
+		`max(sort(rate({job="sp", enc="json"} | json [1m])))`,
+		`rate({job="sp", enc="json"} | JSON [1m])`,
+		`rate({job="sp", enc="json"} | JSON [1m]) + rate({job="sp", enc="json"} | JSON [1m])`,
+		`rate({job="sp", enc="json"} | json [1m] offset 40m)`,
+		`rate({job="sp", enc="json"} | json [1m] offset 40m) * 2`,
+		`rate({job="sp", enc="json"} | json [1m] offset 40m) + rate({job="sp", enc="json"} | json [1m] offset 40m)`,
+		`rate({job="sp", enc="json"} | json [1m] offset 40m) > 0`,
+		`rate({job="sp", enc="json"} | json [1m] offset 40m) and count_over_time({job="ok"}[1m])`,
+		`rate({job="sp", enc="json"} | json [1m] offset 40m) and rate({job="sp", enc="json"} | json [1m] offset 40m)`,
+		`rate({job="sp", enc="json"} | json [1m] offset 40m) or rate({job="sp", enc="json"} | json [1m] offset 40m)`,
+		`rate({job="sp", enc="json"} | json [1m] offset 40m) unless rate({job="sp", enc="json"} | json [1m] offset 40m)`,
+		`rate({job="sp", enc="json"} | json [1m])`,
+		`rate({job="sp", enc="json"} | json [1m]) * 2`,
+		`rate({job="sp", enc="json"} | json [1m]) + rate({job="sp", enc="json"} | json [1m])`,
+		`rate({job="sp", enc="json"} | json [1m]) > 0`,
+		`rate({job="sp", enc="json"} | json [1m]) and count_over_time({job="ok"}[1m])`,
+		`rate({job="sp", enc="json"} | json [1m]) and rate({job="sp", enc="json"} | json [1m])`,
+		`rate({job="sp", enc="json"} | json [1m]) or rate({job="sp", enc="json"} | json [1m])`,
+		`rate({job="sp", enc="json"} | json [1m]) unless rate({job="sp", enc="json"} | json [1m])`,
+		`sort(rate({job="sp", enc="json"} | JSON [1m]))`,
+		`sort(rate({job="sp", enc="json"} | json [1m]))`,
+		`sort(sum by (app) (rate({job="sp", enc="json"} | json [1m])))`,
+		`sort_desc(rate({job="sp", enc="json"} | json [1m]))`,
+		`sum by (app) (count by (app, pod) (rate({job="sp", enc="json"} | json [1m])))`,
+		`sum by (app) (rate({job="sp", enc="json"} | JSON [1m]))`,
+		`sum by (app) (rate({job="sp", enc="json"} | json [1m] offset 40m))`,
+		`sum by (app) (rate({job="sp", enc="json"} | json [1m] offset 40m)) / on (app) sum by (app) (rate({job="sp", enc="json"} | json [1m] offset 40m))`,
+		`sum by (app) (rate({job="sp", enc="json"} | json [1m]))`,
+		`sum by (app) (rate({job="sp", enc="json"} | json [1m])) / on (app) sum by (app) (rate({job="sp", enc="json"} | json [1m]))`,
+		`sum(sum by (app) (rate({job="sp", enc="json"} | json [1m] offset 40m)))`,
+		`sum(sum by (app) (rate({job="sp", enc="json"} | json [1m])))`,
+		`topk(1, sum by (app) (rate({job="sp", enc="json"} | json [1m] offset 40m)))`,
+		`topk(1, sum by (app) (rate({job="sp", enc="json"} | json [1m])))`,
+		`topk(2, rate({job="sp", enc="json"} | JSON [1m]))`,
+		`topk(2, rate({job="sp", enc="json"} | json [1m]))`,
+	} {
+		out[q] = []string{"step>range"}
+	}
+	for _, q := range []string{
+		`avg(rate({job="sp", enc="json"} | json [1m] offset 40m))`,
+		`bottomk(2, rate({job="sp", enc="json"} | json [1m] offset 40m))`,
+		`count by (pod) (rate({job="sp", enc="json"} | json [1m] offset 40m))`,
+		`max by (app) (rate({job="sp", enc="json"} | json [1m] offset 40m))`,
+		`max by (detected_level) (rate({job="sp", enc="json"} | json [1m] offset 40m))`,
+		`max(sort(rate({job="sp", enc="json"} | json [1m] offset 40m)))`,
+		`sort(rate({job="sp", enc="json"} | json [1m] offset 40m))`,
+		`sort(sum by (app) (rate({job="sp", enc="json"} | json [1m] offset 40m)))`,
+		`sort_desc(rate({job="sp", enc="json"} | json [1m] offset 40m))`,
+		`sum by (app) (count by (app, pod) (rate({job="sp", enc="json"} | json [1m] offset 40m)))`,
+		`topk(2, rate({job="sp", enc="json"} | json [1m] offset 40m))`,
+	} {
+		out[q] = []string{"instant", "step>range"}
+	}
+	return out
 }()
 
 // parserErrorStrictCase holds open the strict logfmt parser's errors: VictoriaLogs' unpack_logfmt accepts every
@@ -296,7 +383,7 @@ func parserErrorFixture() metricFixture {
 // TestParserErrorsUnderWrappersMatchLoki replays the recorded answers through the handlers and holds every run to
 // Loki's status and error text, or to its listed difference.
 //
-// conformance: semantics/json-parser-error-under-wrappers, semantics/pipeline-error-text-parity, semantics/logfmt-strict-parser-error-not-raised, semantics/unwrap-conversion-error-set-operand, semantics/json-parser-error-hazard-lines-not-marked
+// conformance: semantics/json-parser-error-under-wrappers, semantics/pipeline-error-text-parity, semantics/logfmt-strict-parser-error-not-raised, semantics/unwrap-conversion-error-set-operand, semantics/json-parser-error-hazard-lines-not-marked, semantics/pipeline-error-series-outside-evaluated-windows
 func TestParserErrorsUnderWrappersMatchLoki(t *testing.T) {
 	if testing.Short() && os.Getenv("CI") == "" && os.Getenv("LVP_RUN_ORACLES") != "1" {
 		t.Skip("runs every shape on a fresh proxy per request; run without -short")
@@ -414,12 +501,11 @@ func TestParserErrorsUnderWrappersMatchLoki(t *testing.T) {
 	}
 }
 
-// parserErrorDiff is how a run differs from Loki's answer in what the differential holds: the status, and for an
-// error its text with the series it names masked, and with values an answer's total per timestamp (the sum over its
-// series, which the owner-kept stream identity of parser metrics does not change); "" when it does not. Loki names the series of the first failing
-// sample its evaluation meets, and among the series failing at one step its choice changes from run to run (two
-// recordings of one query name different series), so the series is held to its form instead: a label set holding
-// __error__ of the error's own type (parserErrorSeriesForm).
+// parserErrorDiff is how a run differs from Loki's answer in what the differential holds: the status; for an error,
+// Loki's complete answer (compareMetric: a pipeline error must name a series of Loki's recorded first failing step,
+// with Loki's complete answer naming that series, and any other error must be Loki's answer as written on the wire);
+// and with values an answer's total per timestamp (the sum over its series, which the owner-kept stream identity of
+// parser metrics does not change). "" when it does not differ.
 func parserErrorDiff(loki metricLokiAnswer, run metricHandlerRun, values bool) string {
 	if loki.Status != run.status {
 		return fmt.Sprintf("status %d where Loki answers %d: proxy %.160q, Loki %.160q", run.status, loki.Status, proxyErrorText(run.body), loki.Error)
@@ -430,18 +516,16 @@ func parserErrorDiff(loki metricLokiAnswer, run metricHandlerRun, values bool) s
 	if loki.Status == 200 {
 		return parserErrorTotalsDiff(loki.Body, []byte(run.body))
 	}
-	got, want := strings.TrimSpace(proxyErrorText(run.body)), strings.TrimSpace(loki.Error)
-	gotMasked, gotSeries := maskPipelineErrorSeries(got)
-	wantMasked, _ := maskPipelineErrorSeries(want)
-	if gotMasked != wantMasked {
-		return fmt.Sprintf("another error text: proxy %.200q, Loki %.200q", got, want)
+	d := compareMetric(loki, run)
+	classes := make([]string, 0, len(d.classes))
+	for c := range d.classes {
+		classes = append(classes, c)
 	}
-	if gotSeries != "" {
-		if problem := parserErrorSeriesForm(gotMasked, gotSeries); problem != "" {
-			return "names a series " + problem + ": " + gotSeries
-		}
+	if len(classes) == 0 {
+		return ""
 	}
-	return ""
+	sort.Strings(classes)
+	return classes[0] + ": " + d.classes[classes[0]]
 }
 
 // maskPipelineErrorSeries replaces the series of a Loki pipeline error text with a placeholder and returns it.
@@ -457,33 +541,6 @@ func maskPipelineErrorSeries(text string) (masked, series string) {
 		return text, ""
 	}
 	return text[:at+len(open)] + "{…" + rest[end:], rest[:end+1]
-}
-
-// parserErrorSeriesForm checks a named series: Loki's label set rendering (names in byte order, `, ` between pairs,
-// values Go-quoted) holding __error__ of the error's type and __error_details__; "" when it holds.
-func parserErrorSeriesForm(masked, series string) string {
-	typ := strings.TrimPrefix(masked, "pipeline error: '")
-	typ = typ[:strings.Index(typ, "'")]
-	labels, err := parserErrorLabels(series)
-	if err != nil {
-		return "Loki's parser does not read as a selector (" + err.Error() + ")"
-	}
-	if labels["__error__"] != typ || labels["__error_details__"] == "" {
-		return "without __error__ " + typ + " and its details"
-	}
-	names := make([]string, 0, len(labels))
-	for name := range labels {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	parts := make([]string, len(names))
-	for i, name := range names {
-		parts[i] = name + "=" + strconv.Quote(labels[name])
-	}
-	if want := "{" + strings.Join(parts, ", ") + "}"; series != want {
-		return "not rendered as Loki renders a label set (" + want + ")"
-	}
-	return ""
 }
 
 // parserErrorExtraCalls counts, among the request keys a run sent, the JSON parser error lookups and the stats

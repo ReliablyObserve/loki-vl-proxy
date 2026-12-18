@@ -30,6 +30,14 @@ why: |
   remaining ten differences name another series in the same window.
   Pinning an observed response does not approve it as a Loki answer.
 
+  Since the differentials record Loki's random choices and first failing
+  step (quality/pipeline-error-series-chosen-at-random), the original
+  recording's instant and 60s pairs (360/346, 80/73) are proven: r6-346 and
+  r6-73 are series of Loki's first failing step there, and the proxy's
+  complete answer is byte-equal to Loki's recorded answer naming them, so
+  TestExtractionListIdentityMatchLoki lists them no more. The second
+  recording's pairs stay open as above.
+
   Both observations retain the complete Loki 3.7.10 engine answer and
   VictoriaLogs replies. Each expected pair pins the full bodies including
   route when present and the final newline. The replay contract in

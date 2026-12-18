@@ -354,8 +354,9 @@ func checkExtractionNamedLines(t *testing.T, mq metricQuery, original *metricRec
 //     that stream as one series, after `| logfmt amount, route` the metadata is the listed label and is read;
 //   - semantics/extraction-list-empty-label: Loki labels a line without an extracted key with the key empty;
 //   - semantics/unwrap-rate-counter-window-extrapolation: rate_counter's sixth digit;
-//   - semantics/unwrap-conversion-error-names-another-line: these are the original active profile
-//     differences. checkExtractionNamedLines also checks the historical pin and the second recording.
+//   - semantics/unwrap-conversion-error-names-another-line: checkExtractionNamedLines checks the historical pin and
+//     the second recording. The original recording's instant and 60s rows name a series of Loki's recorded first
+//     failing step with Loki's complete answer for it (compareMetric), so they are no longer listed.
 var extractionListKnownRuns = []struct {
 	id, q string
 	kinds []string
@@ -415,7 +416,6 @@ var extractionListKnownRuns = []struct {
 	{"semantics/extraction-list-empty-label", `bytes_over_time({app="uw"} | logfmt route [5m])`, []string{"instant", "step=range", "step<range", "step>range"}},
 	{"semantics/unwrap-rate-counter-window-extrapolation", `rate_counter({app="uw"} | logfmt amount | unwrap amount [5m])`, []string{"instant", "step=range", "step<range", "step>range"}},
 	{"semantics/unwrap-rate-counter-window-extrapolation", `rate_counter({app="uw"} | logfmt amount, route | unwrap amount [5m])`, []string{"instant", "step=range", "step<range", "step>range"}},
-	{"semantics/unwrap-conversion-error-names-another-line", `max(max_over_time({app="ub"} | logfmt | unwrap amount [5m]))`, []string{"instant", "step<range"}},
 	{"semantics/unwrap-extraction-list-series-identity", `count by (ns) (stdvar_over_time({app="uw"} | logfmt amount, route | unwrap amount [5m]))`, []string{"instant", "step=range", "step<range", "step>range"}},
 	{"semantics/unwrap-extraction-list-series-identity", `count by (ns) (stdvar_over_time({app="uj"} | json amount, route | unwrap amount [5m]))`, []string{"instant", "step=range", "step<range", "step>range"}},
 	{"semantics/unwrap-extraction-list-series-identity", `sum(stdvar_over_time({app="uj"} | json a="amount", route | unwrap a [5m]))`, []string{"instant", "step=range", "step>range"}},

@@ -58,7 +58,10 @@ why: |
   keeps its JSON error
   envelope (`{"status":"error","errorType":"bad_data","error":...}`); Loki
   writes the text as `text/plain`. Which failing line Loki names first is
-  not deterministic across its shards, so the series is compared by shape.
+  not deterministic across its shards: the recorded differentials keep every
+  series Loki names at its first failing step over repeated requests, and a
+  400 matches when it names one of them with Loki's complete body for that
+  series (quality/pipeline-error-series-chosen-at-random).
 
   Supported vector functions around an ordered JSON sum preserve that inner evaluator's
   parser hints, runtime errors, filter order and rate units. The nested

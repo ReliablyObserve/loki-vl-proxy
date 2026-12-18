@@ -53,6 +53,9 @@ type metricEntry struct {
 	TS       int64             `json:"ts"`
 	Line     string            `json:"line"`
 	Metadata map[string]string `json:"metadata,omitempty"`
+	// LokiLevel is the level Loki's push stores with the line (detected_level in its structured metadata), for the
+	// engine oracle, which reads the lines without a push; the VictoriaLogs rows do not carry it.
+	LokiLevel string `json:"loki_level,omitempty"`
 }
 
 type metricFixture struct {
@@ -255,7 +258,11 @@ func (f metricFixture) lokiStreams() []oraclerun.EngineStream {
 	}
 	for _, e := range f.Entries {
 		metadata := e.Metadata
-		if level := f.LokiIngestLevel[e.Stream]; level != "" && metadata["detected_level"] == "" {
+		level := e.LokiLevel
+		if level == "" {
+			level = f.LokiIngestLevel[e.Stream]
+		}
+		if level != "" && metadata["detected_level"] == "" {
 			metadata = make(map[string]string, len(e.Metadata)+1)
 			maps.Copy(metadata, e.Metadata)
 			metadata["detected_level"] = level

@@ -57,6 +57,10 @@ var parserSumKnown = func() map[string]unpackSumOpen {
 		`max(count_over_time({job="lf"} | logfmt [1m]))`:                                                         {twoParsers, []string{"v1.56.0 step=range", "v1.56.0 step<range", "v1.56.0 step>range", "v1.49.0 step=range", "v1.49.0 step<range", "v1.49.0 step>range"}},
 		`sum(rate({job="lf"} | json | logfmt | keep a [1m]))`:                                                    {twoParsers, []string{"v1.56.0 step=range", "v1.56.0 step<range", "v1.56.0 step>range", "v1.49.0 step=range", "v1.49.0 step<range", "v1.49.0 step>range"}},
 		`sum(bytes_over_time({job="lf"} | json | logfmt [1m]))`:                                                  {twoParsers, []string{"v1.56.0 step=range", "v1.56.0 step<range", "v1.56.0 step>range", "v1.49.0 step=range", "v1.49.0 step<range", "v1.49.0 step>range"}},
+		// The ungrouped sum with a label filter after both parsers fails as Loki does, but its 400 names a series of
+		// another stream than every series Loki names at its first failing step.
+		`sum(count_over_time({job="mix"} | json | logfmt | a!="" [1m]))`: {twoParsers, []string{"v1.56.0 step<range", "v1.49.0 step<range"}},
+		`sum(count_over_time({job="lf"} | json | logfmt | a!="" [1m]))`:  {twoParsers, []string{"v1.56.0 step=range", "v1.56.0 step<range", "v1.56.0 step>range", "v1.49.0 step=range", "v1.49.0 step<range", "v1.49.0 step>range"}},
 	}
 }()
 

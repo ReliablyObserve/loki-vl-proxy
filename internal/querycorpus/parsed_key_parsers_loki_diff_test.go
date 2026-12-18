@@ -143,6 +143,7 @@ func parsedKeyQueries() []string {
 // semantics/topk-per-step-membership-differs, open on main for the pkc data. A listed run that matches fails too.
 var parsedKeyKnown = func() map[string]unpackSumOpen {
 	ranged := []string{"v1.56.0 step=range", "v1.56.0 step<range", "v1.56.0 step>range", "v1.49.0 step=range", "v1.49.0 step<range", "v1.49.0 step>range"}
+	all := append([]string{"v1.56.0 instant", "v1.49.0 instant"}, ranged...)
 	const twoParsers, topk = "semantics/two-parsers-keep-one", "semantics/topk-per-step-membership-differs"
 	return map[string]unpackSumOpen{
 		// An empty value: Loki keeps a series whose label has no value, which the evaluator merges into the series
@@ -150,6 +151,11 @@ var parsedKeyKnown = func() map[string]unpackSumOpen {
 		`sum by (method) (count_over_time({job="pke"} | json | logfmt | drop __error__, __error_details__ [1m]))`: {twoParsers, ranged},
 		`sum by (method) (count_over_time({job="pke"} | logfmt | json | drop __error__, __error_details__ [1m]))`: {twoParsers, ranged},
 		`sum by (method) (count_over_time({job="pke"} | json | logfmt [1m]))`:                                     {twoParsers, ranged},
+		// Lines both parsers fail: the 400 names a series Loki's first failing step does not name (Loki's series carries
+		// the key one parser extracted before the other failed; the fixture's streams have no service_name, which a
+		// Loki push would add). Held since the comparison reads the complete error text of the same series.
+		`sum by (method) (count_over_time({job="pkl"} | json | logfmt [1m]))`: {twoParsers, all},
+		`sum by (method) (count_over_time({job="pki"} | json | logfmt [1m]))`: {twoParsers, all},
 		// Ties at some steps: Loki's pick of the member it keeps differs.
 		`topk(2, sum by (method) (count_over_time({job="pkc"} | json | logfmt | drop __error__, __error_details__ [1m])))`: {topk, ranged},
 		`topk(2, sum by (method) (count_over_time({job="pkv"} | json | logfmt | drop __error__, __error_details__ [1m])))`: {topk, []string{"v1.56.0 step=range", "v1.56.0 step<range", "v1.49.0 step=range", "v1.49.0 step<range"}},
