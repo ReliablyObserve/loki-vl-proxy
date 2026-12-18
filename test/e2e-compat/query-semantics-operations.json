@@ -109,6 +109,8 @@
         "sum_over_time_unwrap",
         "unwrap_alike_keys_nested",
         "unwrap_alike_keys_json",
+        "metric_sample_precision_sum_over_time",
+        "metric_sample_precision_max_over_time",
         "unwrap_alike_keys_logfmt",
         "avg_over_time_unwrap",
         "max_over_time_unwrap",

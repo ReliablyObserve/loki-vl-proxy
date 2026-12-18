@@ -315,6 +315,9 @@ func (tc querySemanticsCase) fixtureRunID(tenant string) string {
 	if strings.HasPrefix(tc.ID, "logfmt_level_count_") {
 		return tenant + "-level-count"
 	}
+	if strings.HasPrefix(tc.ID, "metric_sample_precision_") {
+		return tenant + "-precision"
+	}
 	if strings.HasPrefix(tc.ID, "unwrap_alike_keys_") {
 		return tenant + "-alike"
 	}
@@ -1679,7 +1682,7 @@ func TestVLCapability_DetectedFieldsTypes(t *testing.T) {
 	}
 }
 
-// conformance: semantics/unwrap-bare-root-alike-keys-merge, semantics/unwrap-bare-root-json-nested-next-to-dotted, loki_api_v1_query, loki_api_v1_query_range, loki_api_v1_detected_fields, range_function-count-over-time, range_function-rate, parser-json, parser-logfmt, parser-pattern, parser-regexp, semantics/regexp-line-filter-exact-below-vl-1-56, semantics/regexp-dot-matches-newline-on-fast-paths, semantics/regexp-explicit-dotall-flag-dropped-on-slow-path, semantics/regexp-cold-tier-inexact-below-vl-1-56, semantics/logfmt-level-group-membership-residual
+// conformance: semantics/unwrap-bare-root-alike-keys-merge, semantics/unwrap-bare-root-json-nested-next-to-dotted, loki_api_v1_query, loki_api_v1_query_range, loki_api_v1_detected_fields, range_function-count-over-time, range_function-rate, parser-json, parser-logfmt, parser-pattern, parser-regexp, semantics/regexp-line-filter-exact-below-vl-1-56, semantics/regexp-dot-matches-newline-on-fast-paths, semantics/regexp-explicit-dotall-flag-dropped-on-slow-path, semantics/regexp-cold-tier-inexact-below-vl-1-56, semantics/metric-sample-precision, semantics/logfmt-level-group-membership-residual
 func TestQuerySemanticsMatrix(t *testing.T) {
 	waitForReady(t, proxyURL+"/ready", 30*time.Second)
 	waitForReady(t, lineKeysProxyURL+"/ready", 30*time.Second)
@@ -1774,6 +1777,11 @@ func TestQuerySemanticsMatrix(t *testing.T) {
 		Labels: map[string]string{"app": "cache-redis", "service_name": "cache-redis", "level": "debug", "query_semantics_run_id": tenant + "-level-count"},
 		Lines:  []string{"level=info msg=miss", "level=debug msg=hit"},
 	}, tenant)
+	// Keep the large value outside ordinary selectors and their aggregates.
+	pushStreamForTenant(t, evaluation.Add(-15*time.Second), streamDef{
+		Labels: map[string]string{"app": "large", "service_name": "large", "query_semantics_run_id": tenant + "-precision"},
+		Lines:  []string{"amount=1e19"},
+	}, tenant)
 	pushQuerySemanticsAlikeKeys(t, evaluation, tenant)
 	unwrapEvaluation := pushQuerySemanticsUnwrapSingleInvalidLine(t, evaluation, tenant)
 	for _, witness := range casefixtures.OrderedMixedParserRawComplement() {
@@ -1787,6 +1795,8 @@ func TestQuerySemanticsMatrix(t *testing.T) {
 	forceVLFlush(t)
 	waitForFixtureRawRowsOnBothBackends(t, fmt.Sprintf(`service_name:="cache-redis" query_semantics_run_id:=%q`, tenant+"-level-count"),
 		fmt.Sprintf(`{service_name="cache-redis",query_semantics_run_id=%q}`, tenant+"-level-count"), evaluation.Add(-time.Minute), evaluation, 2, tenant)
+	waitForFixtureRawRowsOnBothBackends(t, fmt.Sprintf(`app:="large" query_semantics_run_id:=%q`, tenant+"-precision"),
+		fmt.Sprintf(`{app="large",query_semantics_run_id=%q}`, tenant+"-precision"), evaluation.Add(-time.Minute), evaluation, 1, tenant)
 	waitQuerySemanticsAlikeKeys(t, evaluation, tenant)
 	waitQuerySemanticsUnwrapSingleInvalidLine(t, unwrapEvaluation, tenant)
 	waitForLokiMetricDataSelectorForTenant(t, `{app="api-gateway"}`, tenant)

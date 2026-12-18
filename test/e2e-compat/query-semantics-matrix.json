@@ -1226,6 +1226,28 @@
       "require_non_empty": true
     },
     {
+      "id": "metric_sample_precision_sum_over_time",
+      "family": "metric_aggregation",
+      "endpoint": "query_range",
+      "query": "sum_over_time({app=\"large\"} | logfmt a=\"amount\" | unwrap a [1m])",
+      "step": "60",
+      "expectation": "success",
+      "expect_result_type": "matrix",
+      "compare": "metric_points",
+      "require_non_empty": true
+    },
+    {
+      "id": "metric_sample_precision_max_over_time",
+      "family": "metric_aggregation",
+      "endpoint": "query_range",
+      "query": "max_over_time({app=\"large\"} | logfmt a=\"amount\" | unwrap a [1m])",
+      "step": "60",
+      "expectation": "success",
+      "expect_result_type": "matrix",
+      "compare": "metric_points",
+      "require_non_empty": true
+    },
+    {
       "id": "unwrap_alike_keys_logfmt",
       "family": "metric_aggregation",
       "endpoint": "query_range",
@@ -3278,6 +3300,16 @@
       "id": "unwrap_alike_keys_json",
       "category": "unwrap",
       "case_id": "unwrap_alike_keys_json"
+    },
+    {
+      "id": "metric_sample_precision_sum_over_time",
+      "category": "unwrap",
+      "case_id": "metric_sample_precision_sum_over_time"
+    },
+    {
+      "id": "metric_sample_precision_max_over_time",
+      "category": "unwrap",
+      "case_id": "metric_sample_precision_max_over_time"
     },
     {
       "id": "unwrap_alike_keys_logfmt",
