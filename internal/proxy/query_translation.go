@@ -571,13 +571,13 @@ func templateTranslateRefusal(ctx context.Context, logql string) error {
 	return templateFunctionOnVictoriaLogs(logql)
 }
 
-// finishTranslation applies the same stream label restoration to both
+// restoreGroupedLevel applies the same stream label restoration to both
 // translation paths before caching the final query.
-func (p *Proxy) finishTranslation(configured *LabelTranslator, cacheKey, normalized string, streamLabels []string, text string) string {
+func restoreGroupedLevel(normalized string, streamLabels []string, text string) string {
 	if len(streamLabels) == 1 && streamLabels[0] == "level" && isBareLevelCount(normalized) {
-		text = translator.RestoreStreamLevel(text)
+		return translator.RestoreStreamLevel(text)
 	}
-	return p.cacheTranslation(configured, cacheKey, text)
+	return text
 }
 
 // translateQueryOpts translates a query; keepLine translates a log query
@@ -681,7 +681,8 @@ func (p *Proxy) translateQueryOpts(ctx context.Context, logql string, keepLine b
 			}
 			seg.end(false)
 			if ok {
-				return translationResult{query: p.finishTranslation(configured, cacheKey, normalized, streamLabels, lowered)}, nil
+				lowered = restoreGroupedLevel(normalized, streamLabels, lowered)
+				return translationResult{query: p.cacheTranslation(configured, cacheKey, lowered)}, nil
 			}
 		}
 
@@ -710,7 +711,8 @@ func (p *Proxy) translateQueryOpts(ctx context.Context, logql string, keepLine b
 		}
 		legacy := translated
 		translated = exactTranslation(translated, caps.ExactRegexps)
-		translated = p.finishTranslation(configured, cacheKey, normalized, streamLabels, translated)
+		translated = restoreGroupedLevel(normalized, streamLabels, translated)
+		translated = p.cacheTranslation(configured, cacheKey, translated)
 		if p.loweringShadow != nil {
 			p.shadowLowering(shadowInput{query: normalized, keepLine: keepLine, label: labelFn, streamFields: streamFieldsMap, caps: caps, legacy: legacy, guardBytes: p.numericGuardMaxQueryBytes})
 		}
