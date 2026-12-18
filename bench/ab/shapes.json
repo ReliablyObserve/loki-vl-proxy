@@ -3747,7 +3747,7 @@
    ]
   },
   "stream-label-names": {
-   "description": "Stream labels whose names carry runs and edges of underscores (a__b, a_, __x, _x, Ab__C beside a_b), pushed as one stream {service_name=\"slname\"} (no env label, so no control set reads it): Loki keeps them as written (semantics/stream-label-names-renamed). SN1 is its log lines, SN2 a count grouped by three of them, SN3 and SN4 the Logs Drilldown labels tab breakdowns, SN5 the label list, SN6 the values of a__b, SN7 the series, SN8 the detected labels, SN9 the volume, SN10 and SN11 the label reads of a moved window. Run with the control set.",
+   "description": "Stream labels whose names carry runs and edges of underscores (a__b, a_, __x, _x, Ab__C beside a_b), pushed as one stream with the label service_name slname (no env label, so no control set reads it): Loki keeps them as written (semantics/stream-label-names-renamed). SN1 is its log lines, SN2 a count grouped by three of them, SN3 and SN4 the Logs Drilldown labels tab breakdowns, SN5 the label list, SN6 the values of a__b, SN7 the series, SN8 the detected labels, SN9 the volume, SN10 and SN11 the label reads of a moved window. Run with the control set.",
    "ranges": [
     "1h",
     "6h",
