@@ -19,6 +19,28 @@ why: |
   that writes its label set, in time order, an instant element of each, ordered by label set
   (template_pipeline.go templatePipelineMetric; vector_matching.go dropEmptySeriesLabels and labelTransforms.dropsEmpty
   for label_replace over the flagged leaf, logfmt_identity_route.go serveWrappedFlaggedLogfmt).
+
+  Intended difference from a Loki deployment that shards queries (query
+  frontend `parallelise_shardable_queries: true`, the default): the frontend
+  evaluates the sum again over the shards' answers, one sample per series and
+  step, so a series holding two points of one time keeps only the first point
+  of each sharded sub-query (with `split_queries_by_interval: 1h`: one point at
+  the window's start, one at each split boundary), and an instant answer sums
+  the two elements into one. The truth is the engine's answer of the unsplit,
+  unsharded query (query splitting and sharding are deployment settings); the
+  proxy writes it. Measured on the stack (2026-12-18, Loki 3.7.10, lines
+  `level=info a= path=/x status=200` beside `level=info deadbeef path=/x
+  status=200` at 3 lines a second, two streams by pod, 1h and 6h, steps 5 s and
+  10 s): with sharding off (splitting off, or 1h splitting) Loki answered
+  exactly the proxy's points, two per time on each of the 9 merged series
+  (6h: 77,103 points, 19,395 times twice) for `sum without (pod)` over
+  count_over_time, rate and bytes_over_time with `--keep-empty`, and 35
+  instant elements; with sharding on, 38,322 points over 6h (7 per merged
+  series at 1h splitting, 1 with splitting off), each one of the proxy's two
+  points at that time, and 26 instant elements, each merged one the sum of the
+  proxy's two. label_replace over the same leaf (not sharded), sum by labels
+  and the query without `--keep-empty` (no two groups share a label set)
+  answered alike under all four settings, equal to the proxy.
 request:
   scope: query-grammar
   entry: "TestLogfmtIdentityFlagsMatchLoki (internal/querycorpus): the sum without, sum by (e) and label_replace rows over lfm and lfe (both groups in every window) with --keep-empty, compared as written"
@@ -26,7 +48,7 @@ request:
 compare:
   mode: exact
   fields: [series labels, values]
-  expect: "Loki's answer: one series per label set without empty values, holding the points of every group that writes it; the points of one time in any order."
+  expect: "Loki's engine answer: one series per label set without empty values, holding the points of every group that writes it; the points of one time in any order. A sharding query frontend writes fewer points (intended difference, see why)."
 gap:
   status: fixed
   fixed_by: "this change"
