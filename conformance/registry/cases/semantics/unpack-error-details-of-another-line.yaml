@@ -1,6 +1,5 @@
 id: semantics/unpack-error-details-of-another-line
-title: 'A metric over a line filter and an unpack fails with the error details of a line Loki does not name at its first failing step (open)'
-pending: true
+title: 'A metric over a line filter and an unpack fails with the error details of a line Loki names at its first failing step (fixed)'
 proves:
   - loki_api_v1_query_range
   - loki_api_v1_query
@@ -13,6 +12,8 @@ why: |
   object it cannot close ("Value looks like object, but can't find closing '}' symbol"). The complete 400 bodies
   differ, so these runs are held by name at step=range and step<range on VictoriaLogs v1.49 and v1.56
   (unpackSumKnown in internal/querycorpus/unpack_sum_loki_diff_test.go).
+  The span read now keeps the earliest failing line whatever order VictoriaLogs returns the rows in (it kept the
+  first one returned), so the details are Loki's; TestUnpackSumMatchesLoki holds every run byte for byte.
 request:
   method: GET
   path: /loki/api/v1/query_range
@@ -32,7 +33,7 @@ compare:
   expect: |
     The 400 body equals one Loki writes at its first failing step, byte for byte.
 gap:
-  status: open
+  status: fixed
   visual: none
   visual_reason: 'an error text of a query that fails; Grafana shows the text as written'
   impact: api-only
@@ -40,6 +41,6 @@ gap:
   area: 'internal/proxy unpack error check (which failing line of the series names the details)'
   loki: 'the details of a line at the first failing step'
   proxy: 'the details of another failing line of the same series'
-  planned_test: 'TestUnpackSumMatchesLoki (internal/querycorpus)'
+  planned_test: 'TestUnpackSumMatchesLoki (internal/querycorpus); TestOrderedJSONSpanErrorNamesEarliestFailingSeries (internal/proxy)'
   note: 'Seen once the differential compared the complete 400 body of the same series instead of the text with its series cut out.'
   clusters: []

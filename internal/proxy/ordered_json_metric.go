@@ -4567,11 +4567,15 @@ func (p *Proxy) readOrderedJSONMetricSpan(ctx context.Context, plan *orderedJSON
 		}
 		if phasedUnpack {
 			delete(row, "__lvp_window_phase")
-			if firstErr != nil && ts >= firstTS {
-				continue
-			}
+		}
+		if firstErr != nil && ts >= firstTS {
+			continue
 		}
 		if done, err := p.memoRowSample(ctx, reader, row, ts); done {
+			if failure, ok := err.(*orderedJSONPipelineError); ok {
+				firstErr, firstTS = failure, ts
+				continue
+			}
 			if err != nil {
 				return err
 			}
@@ -4584,9 +4588,10 @@ func (p *Proxy) readOrderedJSONMetricSpan(ctx context.Context, plan *orderedJSON
 		}
 		labels, value, keep, err := sample(ctx, ts, row, base, desc, &reader.levels)
 		if err != nil {
-			// Raw rows arrive unordered. Keep the earliest visible failure
-			// in this span without sorting or issuing another backend read.
-			if failure, ok := err.(*orderedJSONPipelineError); phasedUnpack && ok {
+			// Raw rows arrive unordered. Keep the earliest visible failure in this span without sorting or issuing
+			// another backend read: Loki fails at the first evaluation whose window holds a failing line, and an
+			// earlier line's first evaluation is never later.
+			if failure, ok := err.(*orderedJSONPipelineError); ok {
 				firstErr, firstTS = failure, ts
 				continue
 			}

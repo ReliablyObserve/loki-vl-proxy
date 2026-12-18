@@ -1,0 +1,65 @@
+package proxy
+
+import (
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+)
+
+// A span read's pipeline error names the series Loki's first failing evaluation names: the earliest failing row
+// whatever order VictoriaLogs returns the rows in, with the level the line was pushed with (a stored detected_level
+// over the stream's level label) and a pushed level beside a level stream label as level_extracted. Held against
+// Loki by TestStreamGroupedParsersMatchLoki (internal/querycorpus).
+//
+// conformance: semantics/two-parsers-keep-one, semantics/pipeline-error-text-parity, semantics/pipeline-error-series-outside-evaluated-windows, semantics/unpack-error-details-of-another-line
+func TestOrderedJSONSpanErrorNamesEarliestFailingSeries(t *testing.T) {
+	start := time.Unix(1700000400, 0).UTC()
+	end := start.Add(2 * time.Minute)
+	plan, ok := compileOrderedMetric(`sum by (level) (count_over_time({job="sg"} | json | logfmt [1m]))`, true)
+	if !ok {
+		t.Fatal("expected an ordered JSON plan")
+	}
+	row := func(offset time.Duration, app, fields string) string {
+		stream := fmt.Sprintf(`{app="%s",job="sg",level="warn"}`, app)
+		return fmt.Sprintf(`{"_time":%q,"_stream":%q,"_msg":"plain text line","app":%q,"job":"sg"%s}`+"\n",
+			start.Add(offset).Format(time.RFC3339Nano), stream, app, fields)
+	}
+	first := row(75*time.Second, "first", `,"level":"meta","detected_level":"error"`)
+	later := row(95*time.Second, "later", `,"level":"warn","detected_level":"warn"`)
+	plain := row(100*time.Second, "plain", `,"level":"warn"`)
+	for _, tc := range []struct {
+		name, body string
+		want       []string
+		absent     []string
+	}{
+		{"earliest last", later + plain + first, []string{`app="first"`, `detected_level="error"`, `level_extracted="meta"`, `level="warn"`}, nil},
+		{"earliest first", first + later + plain, []string{`app="first"`, `detected_level="error"`, `level_extracted="meta"`}, nil},
+		{"stored equals the label", later + plain, []string{`app="later"`, `detected_level="warn"`}, []string{"level_extracted"}},
+		{"no stored level", plain, []string{`app="plain"`, `detected_level="warn"`}, []string{"level_extracted"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = fmt.Fprint(w, tc.body)
+			}))
+			defer srv.Close()
+			p := newFilterPushdownProxy(t, srv.URL)
+			_, err := p.collectOrderedJSONRowSpans(t.Context(), plan, "*", [][2]time.Time{{start, end}}, start, end, time.Minute)
+			if err == nil {
+				t.Fatal("expected a pipeline error")
+			}
+			for _, w := range tc.want {
+				if !strings.Contains(err.Error(), w) {
+					t.Fatalf("error %q lacks %s", err, w)
+				}
+			}
+			for _, a := range tc.absent {
+				if strings.Contains(err.Error(), a) {
+					t.Fatalf("error %q names %s", err, a)
+				}
+			}
+		})
+	}
+}

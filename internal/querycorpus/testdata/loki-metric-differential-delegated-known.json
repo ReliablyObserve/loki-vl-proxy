@@ -35,14 +35,6 @@
     "delegation": "RangeAgg route unwrap pipeline",
     "q": "sum_over_time({app=\"uw\"} | json | unwrap amount | __error__=\"\" [45s] offset 3m)"
   },
-  "q-05a39e0ecced": {
-    "case": "semantics/delegated-metric-error-text-differs",
-    "classes": {
-      "writes another error text": "the pipeline-error text names another series than Loki's"
-    },
-    "delegation": "VectorAgg route pipeline",
-    "q": "sum by (level) (count_over_time({env=\"production\", app=\"api-gateway\"} | json | logfmt [5m]))"
-  },
   "q-05a6adc3a2ba": {
     "case": "semantics/delegated-unwrap-series-labels-differ",
     "classes": {
@@ -259,14 +251,6 @@
     },
     "delegation": "VectorAgg route pipeline",
     "q": "sum(count_over_time({service_name=\"auth-service\"} | json | ip=ip(\"10.0.0.0-10.2.255.255\") [1m]))"
-  },
-  "q-1b0bc90d7d67": {
-    "case": "semantics/delegated-metric-error-text-differs",
-    "classes": {
-      "writes another error text": "the pipeline-error text names another series than Loki's"
-    },
-    "delegation": "RangeAgg route pipeline",
-    "q": "bytes_rate({app=\"bare-json\"} | json [90s])"
   },
   "q-1b82c6b51ab8": {
     "case": "quality/bare-parser-fold-projection-unverified",
@@ -887,14 +871,6 @@
     "delegation": "RangeAgg route pipeline",
     "q": "count_over_time({app=~\"bare-.*\"} | logfmt [30s])"
   },
-  "q-6706a901e012": {
-    "case": "semantics/delegated-metric-error-text-differs",
-    "classes": {
-      "writes another error text": "the pipeline-error text names another series than Loki's"
-    },
-    "delegation": "VectorAgg route pipeline",
-    "q": "sum(count_over_time({app=\"mixed-ungrouped-filter\"} | json | logfmt | caller!=\"\" [1m]))"
-  },
   "q-67a96ae88a5d": {
     "case": "semantics/delegated-evaluated-level-values-differ",
     "classes": {
@@ -991,6 +967,14 @@
     },
     "delegation": "RangeAgg route pipeline",
     "q": "count_over_time({app=\"uw\"} | logfmt route [5m])"
+  },
+  "q-730f7dfb9de0": {
+    "case": "semantics/json-key-named-error-label",
+    "classes": {
+      "writes another error text": "the pipeline-error text names another series than Loki's"
+    },
+    "delegation": "RangeAgg route pipeline",
+    "q": "rate({app=\"test\"}|json|__error__!=\"\"[5m])"
   },
   "q-7361a08e8d6f": {
     "case": "semantics/delegated-unwrap-series-labels-differ",
@@ -1605,14 +1589,6 @@
     "delegation": "RangeAgg route pipeline",
     "q": "count_over_time({service_name=\"pay\"} | logfmt [5m])"
   },
-  "q-d1a652b19a2c": {
-    "case": "semantics/delegated-metric-error-text-differs",
-    "classes": {
-      "writes another error text": "the pipeline-error text names another series than Loki's"
-    },
-    "delegation": "RangeAgg route pipeline",
-    "q": "bytes_over_time({app=\"bare-json\"} | json [90s])"
-  },
   "q-d1ca13102d89": {
     "case": "semantics/delegated-unpack-label-read-adds-series",
     "classes": {
@@ -1891,14 +1867,6 @@
     },
     "delegation": "VectorAgg route pipeline",
     "q": "sum by (level) (count_over_time({env=\"production\"} | json | level_extracted!=\"\" [1m]))"
-  },
-  "q-f8faa00c9522": {
-    "case": "semantics/delegated-metric-error-text-differs",
-    "classes": {
-      "writes another error text": "the pipeline-error text names another series than Loki's"
-    },
-    "delegation": "VectorAgg route pipeline",
-    "q": "sum by (detected_level) (count_over_time({env=\"production\", app=\"api-gateway\"} | json [30s]))"
   },
   "q-fb08561e5635": {
     "case": "semantics/delegated-metric-status-differs",

@@ -1,6 +1,5 @@
 id: semantics/pipeline-error-series-outside-evaluated-windows
-title: 'A pipeline error at a step wider than the range, or at an offset instant, names a series of a line outside the windows Loki evaluates (open)'
-pending: true
+title: 'A pipeline error at a step wider than the range, or at an offset instant, names a series of a line outside the windows Loki evaluates (fixed)'
 proves:
   - loki_api_v1_query_range
   - loki_api_v1_query
@@ -16,6 +15,9 @@ why: |
   these runs are held by name: `rate({job="sp", enc="json"} | json [1m])` and its wrappers at
   step>range, and 11 of the offset 40m wrappers at instant, on VictoriaLogs v1.49 and v1.56
   (parserErrorWindowKnown in internal/querycorpus/parser_error_wrappers_loki_diff_test.go).
+  The span read now keeps the earliest failing line whatever order VictoriaLogs returns the rows in (it kept the
+  first one returned, which could lie in a later window than Loki's first failing one); TestParserErrorsUnderWrappersMatchLoki
+  holds every run byte for byte, the 138 runs listed before included.
 request:
   method: GET
   path: /loki/api/v1/query_range
@@ -35,7 +37,7 @@ compare:
   expect: |
     The 400 body names a series Loki names at its first failing step, byte for byte.
 gap:
-  status: open
+  status: fixed
   visual: none
   visual_reason: 'an error text of a query that fails; Grafana shows the text as written'
   impact: api-only
@@ -43,6 +45,6 @@ gap:
   area: 'internal/proxy ordered JSON failing-line lookup (the window of the earliest failing evaluation)'
   loki: 'the series of a failing line inside the first evaluated window that holds one'
   proxy: 'the series of a failing line outside the evaluated windows'
-  planned_test: 'TestParserErrorsUnderWrappersMatchLoki (internal/querycorpus)'
+  planned_test: 'TestParserErrorsUnderWrappersMatchLoki (internal/querycorpus); TestOrderedJSONSpanErrorNamesEarliestFailingSeries (internal/proxy)'
   note: 'The span rule (keep the failure of the earliest evaluation whose window holds a failing row) closes it once the __error__ key read lands first.'
   clusters: []

@@ -66,6 +66,9 @@ type metricFixture struct {
 	// LokiIngestLevel supplies a constant level per stream when the engine
 	// fixture bypasses Loki push. Keep the original VL rows unchanged.
 	LokiIngestLevel map[int]string `json:"loki_ingest_level,omitempty"`
+	// LokiStreamLabels are stream labels Loki's push adds to a stream (service_name, derived from the first of its
+	// discovery labels: service-name/derived-from-app), for the engine oracle, which reads the streams without a push.
+	LokiStreamLabels map[int]map[string]string `json:"loki_stream_labels,omitempty"`
 }
 
 // metricStreamLevels are the detected_level values of the streams, by stream index.
@@ -255,6 +258,10 @@ func (f metricFixture) lokiStreams() []oraclerun.EngineStream {
 	out := make([]oraclerun.EngineStream, len(f.Streams))
 	for i, s := range f.Streams {
 		out[i].Labels = s
+		if extra := f.LokiStreamLabels[i]; len(extra) > 0 {
+			out[i].Labels = maps.Clone(s)
+			maps.Copy(out[i].Labels, extra)
+		}
 	}
 	for _, e := range f.Entries {
 		metadata := e.Metadata

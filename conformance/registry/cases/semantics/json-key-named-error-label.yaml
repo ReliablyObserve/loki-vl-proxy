@@ -25,6 +25,11 @@ why: |
   single-parser numeric equality filters now read the generated conversion
   predicates independently of source keys. The bare-parser query above and
   partial/malformed-parser cases remain separate open axes.
+
+  A metric over the same filter reads it alike: `rate({app="test"}|json|__error__!=""[5m])` at instant fails in Loki
+  with the JSONParserErr of a rejected line, and the proxy, which keeps the line with the key as a failing sample,
+  names `__error__="z"` once its span read keeps the earliest failing line (listed in
+  internal/querycorpus/testdata/loki-metric-differential-delegated-known.json as q-730f7dfb9de0).
 request:
   method: GET
   path: /loki/api/v1/query_range

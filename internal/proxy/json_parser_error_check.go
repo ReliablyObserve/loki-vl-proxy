@@ -1680,6 +1680,11 @@ func (p *Proxy) orderedJSONRowErrorDecision(ctx context.Context, plan *orderedJS
 	if err != nil {
 		return nil, false
 	}
+	if stored, stream := row["level"], desc.streamLabels["level"]; stored != "" && stream != "" && stored != stream {
+		// A level the line was pushed with beside a level stream label: VictoriaLogs' row holds the line's value and
+		// its stream the label's, and Loki's failing sample names the line's level_extracted.
+		base["level"+extractedSuffix] = stored
+	}
 	if !p.acceptJSONErrorLevel(plan, base, row, desc) {
 		return nil, false
 	}
@@ -1699,6 +1704,11 @@ func (p *Proxy) orderedJSONRowErrorDecision(ctx context.Context, plan *orderedJS
 // and its keep/drop stages run, including for the unparsed-line shortcut.
 func (p *Proxy) acceptJSONErrorLevel(plan *orderedJSONMetricPlan, base, row map[string]string, desc cachedLogQueryStreamDescriptor) bool {
 	levels := p.newLogRowLevels()
+	if stored := row[detectedLevelLabel]; stored != "" && desc.streamLabels[detectedLevelLabel] == "" {
+		// Loki's ingest keeps the detected_level a line was pushed with over the stream's level label (rule 1 of
+		// deriveRowLevel), and the failing sample carries that one; the stream descriptor names the label's.
+		base[detectedLevelLabel] = normalizedDetectedLevel([]byte(stored)).String()
+	}
 	if !plan.acceptDerivedLevel(base, &levels, row, desc) {
 		return false
 	}

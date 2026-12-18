@@ -91,7 +91,11 @@ why: |
   differs is listed by name with an open case (the json | logfmt series, the
   windows a wider step skips, the unpack details of another line). Comparing
   the complete body surfaced them: the engine fixtures of the fail-fast and
-  ranking differentials now carry the level a Loki push stores with each line. A new recording
+  ranking differentials now carry the level a Loki push stores with each line,
+  the stream-grouped fixture the service_name a Loki push derives from app
+  (service-name/derived-from-app), and the span read names the earliest
+  failing line with its pushed detected_level and level_extracted, which
+  closed the stream-grouped differential's 100 held error runs. A new recording
   keeps the committed Loki answer where the new one is a proven random choice,
   and LVP_METRIC_DIFF_RECORD=loki records Loki's side alone, keeping every
   VictoriaLogs byte. Before this, a live check of the fail-fast differential
