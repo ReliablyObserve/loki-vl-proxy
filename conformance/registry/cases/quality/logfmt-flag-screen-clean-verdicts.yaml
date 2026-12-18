@@ -11,8 +11,11 @@ why: |
   may read otherwise (the candidates); a window without one is the query
   without the flags, asked through the handlers. On the 2026-12-18 stack
   (20 lines a second, `sum by (path) (rate({app="lf-perline"} | logfmt
-  --keep-empty [5m]))`) the count read the whole window on every request,
-  about 760 ms at 24h, then the unflagged query was asked after it.
+  --keep-empty [5m]))` and `sum by (level) (count_over_time({app="lf-perline"}
+  | logfmt --strict [5m]))`) the count read the whole window on every request
+  and the unflagged query was asked after it: a window moved by 60 s took
+  37-80 ms (--keep-empty) and 86-541 ms (--strict) at 1h-24h, a window inside
+  the last one 29-488 ms, 3-4 VictoriaLogs calls each.
 
   Fixed: the count of a window without a candidate is a fact about the stored
   rows of each hour of it, the same for every query of the same selector and
@@ -23,9 +26,46 @@ why: |
   selector counts only the part no kept hour covers, in one read: a window
   inside the kept hours reads nothing, a refresh reads the hours that have
   not settled. The unflagged query's answer is asked beside the count and
-  dropped (its read stopped) when the count finds a candidate, so a clean
+  dropped (its read canceled) when the count finds a candidate, so a clean
   window costs the longer of the two reads, not their sum, with the same two
-  reads per request.
+  reads per request. A replica that saw a query's count find candidates in the
+  last 10 minutes asks that query's unflagged answer after the count, only for
+  a clean window, so a window with candidates starts no read it drops after
+  its first request.
+
+  Measured on the stack (2026-12-18, Loki 3.7.10, VictoriaLogs v1.56, 20 lines
+  a second; X-Loki-VL-Backend-Calls; before = this change's base, after = this
+  change; one sample each, medians of three for moved windows):
+
+  | cell | phase | Loki ms | main ms (calls) | before ms (calls) | after ms (calls) |
+  |---|---|---|---|---|---|
+  | --strict 1h | cold | 80 | 57 (1) | 158 (4) | 97 (4) |
+  | --strict 1h | moved 60 s | 22 | 5 (1) | 86 (4) | 23 (4) |
+  | --strict 1h | inside | 2 | 1 (0) | 80 (3) | 22 (2) |
+  | --strict 6h | cold | 230 | 113 (1) | 375 (4) | 266 (4) |
+  | --strict 6h | moved 60 s | 32 | 7 (1) | 255 (4) | 33 (4) |
+  | --strict 6h | inside | 4 | 1 (0) | 224 (3) | 27 (2) |
+  | --strict 24h | cold | 847 | 277 (1) | 751 (4) | 845 (4) |
+  | --strict 24h | moved 60 s | 31 | 6 (1) | 541 (4) | 38 (4) |
+  | --strict 24h | inside | 33 | 1 (0) | 488 (3) | 32 (2) |
+  | --keep-empty 24h | cold | 1,038 | 267 (2) | 312 (5) | 300 (5) |
+  | --keep-empty 24h | moved 60 s | 33 | 6 (1) | 80 (4) | 34 (4) |
+  | --keep-empty 24h | inside | 4 | 1 (0) | 54 (3) | 29 (2) |
+  | --strict 24h, a window with candidates | cold | 83 (400) | 181 (1, 200) | 22 (3, 400) | 24 (4, 400) |
+
+  The screen's outcome per request (loki_vl_proxy_internal_operation_total,
+  operation logfmt_flag_screen): cold windows read once and keep 2/7/25
+  hours at 1h/6h/24h; a moved window reads its new part alone (narrowed, the
+  kept hours hit); a window inside reads nothing (warm). Direct VictoriaLogs
+  timing of the lowered reads at 24h: the --strict count over the window
+  442-528 ms, the --keep-empty count 52-59 ms, the count of one hour 11-12 ms,
+  the unflagged stats 15-17 ms; the count and the unflagged stats at once
+  take the count's time. Two clients asking the same window at once: 4 calls
+  in all, as one client alone (the second is answered by the first's reads).
+  The window with candidates measured one call more than before (the
+  unflagged read started beside the count and canceled); that measurement
+  predates the memo above, which leaves the first request of such a query
+  only with the extra call.
 
   The key holds, each length-prefixed and hashed: the verdict version, the
   VictoriaLogs gate set, the request's scope (tenant, routing, forwarded

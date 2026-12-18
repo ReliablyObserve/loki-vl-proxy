@@ -192,35 +192,22 @@ func (p *Proxy) serveFlagsByCandidates(r *http.Request, expr logqlpkg.Expr, tp *
 	from := start.Add(-rng)
 	text := logqlpkg.StripParserFlags(expr.String())
 	// The answer of a clean window, the query without the flags over every step, is asked beside the screen and
-	// dropped (its read stopped) when the screen finds candidates: a clean window costs the longer of the two reads,
-	// not their sum, and the request's calls are the same two.
-	askCtx, stopAsk := context.WithCancel(ctx)
-	asked := make(chan *bufferedResponseWriter, 1)
-	go func() {
-		defer func() {
-			if v := recover(); v != nil {
-				asked <- nil // the panic value can hold query text, so it is not logged: the flagged routes answer
-			}
-		}()
-		asked <- p.askUnflagged(r.WithContext(askCtx), text, instant, 0)
-	}()
-	var whole *bufferedResponseWriter
-	wait := func() *bufferedResponseWriter {
-		if asked != nil {
-			whole, asked = <-asked, nil
-		}
-		return whole
-	}
-	defer func() {
-		stopAsk()
-		wait()
-	}()
+	// dropped (its read canceled) when the screen finds candidates: a clean window costs the longer of the two reads,
+	// not their sum, and the request's calls are the same two. A query whose screen found candidates lately on this
+	// replica asks it after the screen, only when the window is clean: no read is started to be dropped.
+	flagged := expr.String()
+	besides := !p.flagScreenAskAfter && !p.flagScreenSawCandidates(ctx, flagged)
+	wait, stopAsk, release := p.askUnflaggedBeside(r, text, instant, besides)
+	defer release()
 	screen, done := p.flagScreenOf(ctx, expr, tp, stage)
 	defer done()
 	found, ok := p.logfmtFlagCandidates(ctx, selector, from, end, screen, limit)
 	if !ok {
 		p.recordLogfmtIdentityLine("wrapped_candidates_refused", started)
 		return nil
+	}
+	if !found.clean {
+		p.rememberFlagScreenCandidates(ctx, flagged)
 	}
 	reduces := wrappedReducesSeries(tp)
 	// unflagged is the query without the flags over the steps up to endNs (0: all). The series limit it answers for
@@ -279,6 +266,48 @@ func (p *Proxy) serveFlagsByCandidates(r *http.Request, expr logqlpkg.Expr, tp *
 	}
 	p.recordLogfmtIdentityLine("wrapped_candidates_failure", started)
 	return failed
+}
+
+// askUnflaggedBeside starts the unflagged answer of a flag screen's window (askUnflagged over every step) beside the
+// screen when besides holds, or leaves it to be asked on the first wait. wait returns the answer (nil when the
+// request ended first); stop cancels a read in flight; release, deferred, cancels and drains it.
+func (p *Proxy) askUnflaggedBeside(r *http.Request, text string, instant, besides bool) (wait func() *bufferedResponseWriter, stop, release func()) {
+	ctx := r.Context()
+	askCtx, stopAsk := context.WithCancel(ctx)
+	asked := make(chan *bufferedResponseWriter, 1)
+	if besides {
+		p.recordFlagScreen("ask_beside")
+		go func() {
+			defer func() {
+				if v := recover(); v != nil {
+					asked <- nil // the panic value can hold query text, so it is not logged: the flagged routes answer
+				}
+			}()
+			asked <- p.askUnflagged(r.WithContext(askCtx), text, instant, 0)
+		}()
+	} else {
+		p.recordFlagScreen("ask_after")
+	}
+	var whole *bufferedResponseWriter
+	waited := false
+	wait = func() *bufferedResponseWriter {
+		if !waited {
+			waited = true
+			if besides {
+				whole = <-asked
+			} else if ctx.Err() == nil {
+				whole = p.askUnflagged(r, text, instant, 0)
+			}
+		}
+		return whole
+	}
+	release = func() {
+		stopAsk()
+		if besides {
+			wait()
+		}
+	}
+	return wait, stopAsk, release
 }
 
 // askUnflagged asks text, a query without logfmt flags, through the handlers as a client sends it (the handler text,

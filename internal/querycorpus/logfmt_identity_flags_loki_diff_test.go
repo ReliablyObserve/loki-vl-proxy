@@ -76,6 +76,8 @@ var logfmtFlagsQueries = []string{
 	// writes them without the empty label, one series holding the points of both (an instant answer an element of
 	// each), the points of one time in an order of its own each request (quality/same-time-points-order-at-random).
 	`sum without (app) (count_over_time({app="lfe"} | logfmt --keep-empty [1m]))`,
+	`sum without (app) (rate({app="lfe"} | logfmt --keep-empty [1m]))`,
+	`sum without (app) (bytes_over_time({app="lfe"} | logfmt --keep-empty [1m]))`,
 	`label_replace(count_over_time({app="lfe"} | logfmt --keep-empty [1m]), "dst", "$1", "n", "(.*)")`,
 	`sum by (e) (count_over_time({app="lfe"} | logfmt --keep-empty [1m]))`,
 	// Windows whose lines the flags read as the bare stage does (--strict rejects none; under --keep-empty no key is

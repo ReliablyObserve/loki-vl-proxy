@@ -268,6 +268,9 @@ type Config struct {
 	BackendVersionReprobeInterval time.Duration
 	// BackendFeatureProbesDisabled turns the gates' feature probes off: the gates are decided from the release alone.
 	BackendFeatureProbesDisabled bool
+	// FlagScreenAskAfter asks the unflagged answer of a flag screen after the screen's count, never beside it: the
+	// VictoriaLogs requests a request sends then do not depend on scheduling (replays of recorded requests).
+	FlagScreenAskAfter bool
 	// BackendVersionStrict, when true, promotes /health unreachability, non-2xx
 	// responses, and missing/sub-min backend semver to a hard startup error
 	// from ValidateBackendVersionCompatibility. Default false preserves the
@@ -1262,6 +1265,7 @@ type Proxy struct {
 	caps                               *capability.Layer // every gate: the VictoriaLogs release(s), probes, client profile
 	backendReprobeInterval             time.Duration
 	backendFeatureProbesDisabled       bool
+	flagScreenAskAfter                 bool
 	backendVersionProbedAt             atomic.Int64   // Unix ns of the last probe round a traffic trigger started
 	versionSource                      *versionSource // -backend-version-url; nil reads the backend's /metrics
 	versionLogMu                       sync.Mutex
@@ -2083,6 +2087,7 @@ func New(cfg Config) (*Proxy, error) {
 		caps:                                  capability.New(capability.Options{}),
 		backendReprobeInterval:                max(cfg.BackendVersionReprobeInterval, 0),
 		backendFeatureProbesDisabled:          cfg.BackendFeatureProbesDisabled,
+		flagScreenAskAfter:                    cfg.FlagScreenAskAfter,
 		labelValuesIndex:                      make(map[string]*labelValuesIndexState),
 		readCacheKeyMemo:                      make(map[canonicalReadCacheMemoKey]string, 2048),
 		coldRouter:                            coldRouter,

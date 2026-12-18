@@ -282,16 +282,22 @@ func TestLogfmtFlagScreenKeepsSettledHoursClean(t *testing.T) {
 func TestLogfmtFlagScreenKeepsNothingWithCandidates(t *testing.T) {
 	const q = `sum by (method) (count_over_time({app="a"} | logfmt --strict [1m]))`
 	h := time.Now().Truncate(time.Hour).Add(-6 * time.Hour)
-	b := &flagScreenBackend{first: h.Add(-time.Hour), last: h.Add(5 * time.Hour), bad: h.Add(2*time.Hour + 30*time.Minute)}
+	// overlap: the screen's count waits for a stats read in flight (up to 2 s), so a read asked beside it is seen.
+	b := &flagScreenBackend{first: h.Add(-time.Hour), last: h.Add(5 * time.Hour), bad: h.Add(2*time.Hour + 30*time.Minute), overlap: true}
 	srv := b.server(t)
 	p := flagScreenProxy(t, srv.URL, time.Hour)
 	start, end := h.Add(10*time.Minute), h.Add(3*time.Hour+20*time.Minute)
 	for i, w := range [][2]time.Time{{start, end}, {start.Add(5 * time.Minute), end.Add(-5 * time.Minute)}} {
 		b.reset()
 		got := askFlagScreen(p, q, w[0], w[1])
-		calls, _, _ := b.snapshot()
+		calls, _, beside := b.snapshot()
 		if got.Code != http.StatusBadRequest || !strings.Contains(got.Body.String(), "LogfmtParserErr") || calls["screen"] != 1 {
 			t.Fatalf("request %d: %d %.200s, calls %v: want Loki's pipeline error after one screen read", i, got.Code, got.Body.String(), calls)
+		}
+		// The first request asks the unflagged answer beside the screen and drops it; the replica then remembers the
+		// candidates, so the next request of the query starts no read to drop.
+		if beside != (i == 0) {
+			t.Fatalf("request %d: an unflagged read beside the screen: %v, want %v", i, beside, i == 0)
 		}
 	}
 }

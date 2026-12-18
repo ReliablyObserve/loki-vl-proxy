@@ -719,7 +719,7 @@
       {
         "family": "flagged windows with candidates (the span read, the paged rows)",
         "status": "excluded",
-        "reason": "Their answer depends on the rows the flags read otherwise and on the steps around them; only a count of none is a fact about an hour alone.",
+        "reason": "Their answer depends on the rows the flags read otherwise and on the steps around them; only a count of none is a fact about an hour alone. The replica remembers for 10 minutes (memory only, a hint no answer reads) that a query's screen found candidates, only to skip the unflagged read it would start beside the next screen and drop (TestLogfmtFlagScreenKeepsNothingWithCandidates).",
         "case": "semantics/logfmt-flags-bare-metric-identity"
       }
     ]
