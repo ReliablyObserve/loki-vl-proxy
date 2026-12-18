@@ -5533,6 +5533,460 @@
           "refId": "A"
         }
       ]
+    },
+    {
+      "type": "row",
+      "id": 112,
+      "title": "Backend Read Age and S3 Planning (opt-in)",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 281,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "type": "timeseries",
+      "id": 113,
+      "title": "Backend HTTP Attempts by Requested Start Age",
+      "description": "Requires -server.enable-query-analytics. Age at dispatch, grouped by the backend contacted (primary or separate cold router). Bands include the upper bound. Unknown means no usable start. Future means a start after dispatch. Counts retries separately. The backend identifies a route, not a physical storage tier.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 282,
+        "w": 12,
+        "h": 8
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "fillOpacity": 1.0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum by (backend, start_age) (rate(loki_vl_proxy_backend_age_reads_total{job=~\"$job\",instance=~\"$instance\"}[5m]))",
+          "legendFormat": "{{backend}} \u00b7 {{start_age}}",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "id": 114,
+      "title": "Response Transfer by Requested Start Age",
+      "description": "Requires -server.enable-query-analytics. Age at dispatch, grouped by the backend contacted (primary or separate cold router). Bands include the upper bound. Unknown means no usable start. Future means a start after dispatch. The entire response body consumed is attributed to the start, regardless of the interval covered. This does not measure scanned bytes or S3 traffic.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 282,
+        "w": 12,
+        "h": 8
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "Bps",
+          "fillOpacity": 1.0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum by (backend, start_age) (rate(loki_vl_proxy_backend_age_response_bytes_total{job=~\"$job\",instance=~\"$instance\"}[5m]))",
+          "legendFormat": "{{backend}} \u00b7 {{start_age}}",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "id": 115,
+      "title": "Backend HTTP Attempts for Reads Starting Before Each Cutoff",
+      "description": "Requires -server.enable-query-analytics. Each line includes requests whose start was strictly older than the cutoff at dispatch. Thresholds overlap. Do not add them. Unknown and future starts are excluded. Counts retries separately. The backend identifies a route, not a physical storage tier.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 290,
+        "w": 12,
+        "h": 8
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "fillOpacity": 1.0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum by (backend) (rate(loki_vl_proxy_backend_age_reads_total{job=~\"$job\",instance=~\"$instance\",start_age=~\"7d_14d|14d_30d|30d_60d|60d_90d|90d_180d|180d_365d|over_365d\"}[5m]))",
+          "legendFormat": "{{backend}} >7d",
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum by (backend) (rate(loki_vl_proxy_backend_age_reads_total{job=~\"$job\",instance=~\"$instance\",start_age=~\"14d_30d|30d_60d|60d_90d|90d_180d|180d_365d|over_365d\"}[5m]))",
+          "legendFormat": "{{backend}} >14d",
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum by (backend) (rate(loki_vl_proxy_backend_age_reads_total{job=~\"$job\",instance=~\"$instance\",start_age=~\"30d_60d|60d_90d|90d_180d|180d_365d|over_365d\"}[5m]))",
+          "legendFormat": "{{backend}} >30d",
+          "refId": "C"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum by (backend) (rate(loki_vl_proxy_backend_age_reads_total{job=~\"$job\",instance=~\"$instance\",start_age=~\"90d_180d|180d_365d|over_365d\"}[5m]))",
+          "legendFormat": "{{backend}} >90d",
+          "refId": "D"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "id": 116,
+      "title": "Response Transfer for Reads Starting Before Each Cutoff",
+      "description": "Requires -server.enable-query-analytics. Each line includes requests whose start was strictly older than the cutoff at dispatch. Thresholds overlap. Do not add them. Unknown and future starts are excluded. The entire response body consumed is attributed to the start, regardless of the interval covered. This does not measure scanned bytes or S3 traffic.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 290,
+        "w": 12,
+        "h": 8
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "Bps",
+          "fillOpacity": 1.0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum by (backend) (rate(loki_vl_proxy_backend_age_response_bytes_total{job=~\"$job\",instance=~\"$instance\",start_age=~\"7d_14d|14d_30d|30d_60d|60d_90d|90d_180d|180d_365d|over_365d\"}[5m]))",
+          "legendFormat": "{{backend}} >7d",
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum by (backend) (rate(loki_vl_proxy_backend_age_response_bytes_total{job=~\"$job\",instance=~\"$instance\",start_age=~\"14d_30d|30d_60d|60d_90d|90d_180d|180d_365d|over_365d\"}[5m]))",
+          "legendFormat": "{{backend}} >14d",
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum by (backend) (rate(loki_vl_proxy_backend_age_response_bytes_total{job=~\"$job\",instance=~\"$instance\",start_age=~\"30d_60d|60d_90d|90d_180d|180d_365d|over_365d\"}[5m]))",
+          "legendFormat": "{{backend}} >30d",
+          "refId": "C"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum by (backend) (rate(loki_vl_proxy_backend_age_response_bytes_total{job=~\"$job\",instance=~\"$instance\",start_age=~\"90d_180d|180d_365d|over_365d\"}[5m]))",
+          "legendFormat": "{{backend}} >90d",
+          "refId": "D"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "id": 117,
+      "title": "Client Requests by Observed Read Path",
+      "description": "Requires -server.enable-query-analytics. Each client request counts once across all query families. Cache means an explicit cache response or any recorded hit. A hit can cover just part of a request. Backend includes primary and cold reads. The no_observed_read group can include errors and requests that shared work with another request.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 298,
+        "w": 24,
+        "h": 8
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "fillOpacity": 1.0
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum by (read_path) (rate(loki_vl_proxy_query_read_path_total{job=~\"$job\",instance=~\"$instance\"}[5m]))",
+          "legendFormat": "{{read_path}}",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "type": "table",
+      "id": 118,
+      "title": "Client Cache Use and Backend Work by Query Family",
+      "description": "Requires -server.enable-query-analytics. Rates over the dashboard range use all client requests in each active family as the denominator, including errors and shared work. Cache only means a cache response or recorded hit without an observed backend attempt. A hit alone does not prove that the entire response came from cache. Mixed means both a cache hit and a backend attempt. Attempts include retries to primary or cold backends. Mean latency covers the client request.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 306,
+        "w": 24,
+        "h": 9
+      },
+      "options": {
+        "showHeader": true,
+        "sortBy": [
+          {
+            "displayName": "Attempts / request",
+            "desc": true
+          }
+        ]
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 2
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Cache only"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percentunit"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Mixed"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percentunit"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Attempts / request"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "short"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Mean client latency"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "ms"
+              }
+            ]
+          }
+        ]
+      },
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "renameByName": {
+              "family": "Family",
+              "Value #A": "Cache only",
+              "Value #B": "Mixed",
+              "Value #C": "Attempts / request",
+              "Value #D": "Mean client latency"
+            }
+          }
+        }
+      ],
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum by (family) (rate(loki_vl_proxy_query_read_path_total{job=~\"$job\",instance=~\"$instance\",read_path=\"cache_only\"}[$__range])) / (sum by (family) (rate(loki_vl_proxy_query_read_path_total{job=~\"$job\",instance=~\"$instance\"}[$__range])) > 0) or on (family) (0 * (sum by (family) (rate(loki_vl_proxy_query_read_path_total{job=~\"$job\",instance=~\"$instance\"}[$__range])) > 0))",
+          "legendFormat": "",
+          "refId": "A",
+          "format": "table",
+          "instant": true,
+          "range": false
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum by (family) (rate(loki_vl_proxy_query_read_path_total{job=~\"$job\",instance=~\"$instance\",read_path=\"cache_and_backend\"}[$__range])) / (sum by (family) (rate(loki_vl_proxy_query_read_path_total{job=~\"$job\",instance=~\"$instance\"}[$__range])) > 0) or on (family) (0 * (sum by (family) (rate(loki_vl_proxy_query_read_path_total{job=~\"$job\",instance=~\"$instance\"}[$__range])) > 0))",
+          "legendFormat": "",
+          "refId": "B",
+          "format": "table",
+          "instant": true,
+          "range": false
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum by (family) (rate(loki_vl_proxy_query_backend_attempts_total{job=~\"$job\",instance=~\"$instance\"}[$__range])) / (sum by (family) (rate(loki_vl_proxy_query_read_path_total{job=~\"$job\",instance=~\"$instance\"}[$__range])) > 0)",
+          "legendFormat": "",
+          "refId": "C",
+          "format": "table",
+          "instant": true,
+          "range": false
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum by (family) (rate(loki_vl_proxy_query_elapsed_milliseconds_total{job=~\"$job\",instance=~\"$instance\"}[$__range])) / (sum by (family) (rate(loki_vl_proxy_query_read_path_total{job=~\"$job\",instance=~\"$instance\"}[$__range])) > 0)",
+          "legendFormat": "",
+          "refId": "D",
+          "format": "table",
+          "instant": true,
+          "range": false
+        }
+      ]
     }
   ],
   "refresh": "30s",

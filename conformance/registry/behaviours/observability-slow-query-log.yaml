@@ -50,7 +50,16 @@ proxy: |
   and the recent requests with their caller and cost;
   loki_vl_proxy_tenant_vl_*_total count each tenant's VictoriaLogs cost.
 
+  With query analytics enabled, request visibility separates cache reuse
+  from observed primary and cold HTTP attempts, including retries. Bounded
+  family and age counters exclude caller and selector text. Recent groups
+  use filtered request history. Response bytes measure body consumption.
+  No additional query is sent and the client answer is unchanged.
+
 implementation:
+  - internal/proxy/query_visibility_shape.go
+  - internal/proxy/vl_actual.go
+  - internal/metrics/query_visibility.go
   - internal/proxy/slow_query_log.go
   - internal/proxy/telemetry.go
   - internal/proxy/backend_read_observation.go

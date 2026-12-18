@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Query analytics now shows which query families use cache, how many requests
+  reach each backend and how far back they read. The operator dashboard and
+  the filtered recent history help compare query latency and cache use.
+
 ## [2.482.0] - 2026-12-18
 
 ### Fixed

@@ -24,7 +24,8 @@ const (
 )
 
 type requestTelemetry struct {
-	mu sync.Mutex
+	mu      sync.Mutex
+	vlReads *vlReadTotals
 
 	cacheResult       string
 	upstreamCalls     int

@@ -619,6 +619,68 @@ in memory; query each replica, or use the per-tenant metrics below for a
 fleet-wide view. Live tail is left out (it lasts as long as the client keeps
 it open).
 
+#### Which queries reuse cache?
+
+Enable `-server.enable-query-analytics` on a protected admin listener. The
+operator dashboard shows the read mix and a family table for the selected
+interval. Start with high-volume families with high attempts per request.
+Compare mean client latency with the same window and refresh schedule. A hit
+on an inexpensive metadata lookup can accompany an expensive data read.
+
+| Observed read path | Cache use | Local primary or cold HTTP attempts |
+|---|---|---|
+| `cache_only` | yes | zero |
+| `cache_and_backend` | yes | one or more |
+| `backend_only` | none observed | one or more |
+| `no_observed_read` | none observed | zero |
+
+Check `served` separately for successful cache answers, shared work, peer
+answers, partial reuse, local answers and errors. A failed request may have
+used both sources. A waiter may share work performed on another replica.
+`cache_result` records the request cache outcome. Lookup hits, misses,
+stale entries, bytes and time include intermediate lookups.
+
+Prometheus and OTLP expose `loki_vl_proxy_query_read_path_total`,
+`loki_vl_proxy_query_backend_attempts_total` and
+`loki_vl_proxy_query_elapsed_milliseconds_total` by `family` and `read_path`.
+Family is the metadata endpoint or the range function (mixed for distinct
+range functions), falling back to the root expression. The twelve time-window
+endpoints are covered. Live tail is excluded. No user or query text is a label.
+
+For a closer look, inspect `callers.recent_workloads` on `/debug/queries`.
+Groups split the filtered 256-request replica history by endpoint, surface,
+root and range function, distinct functions in traversal order, explicit step,
+selector range, window and start age bands, serving class and read path.
+Check sample counts alongside nearest-rank p50 and p95 in microseconds.
+These summaries expire with the ring. For longer comparisons retain sampled
+JSON request lines with `query_visibility` in a restricted log store.
+
+Each recent request's `visibility` includes the original requested bounds
+as ages, window, explicit step and grid size when known, AST depth and node
+count, lookback, queue time, response size and separate `primary` and `cold`
+attempts. A missing parsed expression gives `unknown`. Opaque operands may
+hide nested functions. Existing `vl_calls` counts logical calls. Transport
+attempts include retries of instrumented GET and POST select reads. Durations
+may overlap. Late completions can update counters after the request snapshot.
+
+#### How far back do backend reads reach?
+
+The `loki_vl_proxy_backend_age_` counters ending in `reads_total`,
+`response_bytes_total` and `duration_milliseconds_total` split work by
+`backend` and `start_age`. Age at dispatch uses inclusive upper limits
+of 1h, 6h, 1d, 3d, 7d, 14d, 30d, 60d, 90d, 180d and 365d, then over 365d.
+Check unknown and future starts separately. Each attempt contributes its
+entire consumed response body size to one band when it ends.
+
+Compare the overlapping >7, >14, >30 and >90 day dashboard thresholds
+over a representative cycle including incident searches. A broad read
+may touch many recent partitions. The cold backend can use any storage.
+To choose a disk cutoff, combine these measurements with actual partition
+access, disk I/O, object GETs, retrieved bytes and tail latency under load.
+Scanned chunks, series, rows and bytes cannot be inferred from transport
+bytes, returned rows or Loki-compatible estimates. The observer never
+issues a second query or changes retention.
+
 #### Per-tenant cost metrics
 
 With `-metrics.export-sensitive-labels`, like the other tenant metrics,

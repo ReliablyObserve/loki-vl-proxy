@@ -48,7 +48,15 @@ proxy: |
   loki_vl_proxy_internal_operation (operation metadata_inventory_piece,
   outcome scan, edge or count).
 
+  With query analytics enabled, request visibility separates cache reuse
+  from observed primary and cold HTTP attempts, including retries. Bounded
+  family and age counters exclude caller and selector text. Recent groups
+  use filtered request history. Response bytes measure body consumption.
+  No additional query is sent and the client answer is unchanged.
+
 implementation:
+  - internal/proxy/query_visibility.go
+  - internal/metrics/query_read_path.go
   - internal/proxy/query_flow.go
   - internal/proxy/telemetry.go
   - internal/proxy/slow_query_log.go

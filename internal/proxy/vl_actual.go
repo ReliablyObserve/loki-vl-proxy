@@ -1,0 +1,193 @@
+package proxy
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
+	"sync/atomic"
+	"time"
+)
+
+// vlActual counts transport attempts, including retries, on the request
+// that started them. Duration sums overlapping reads. Bytes are consumed
+// response body bytes at RoundTrip, not wire bytes or backend scan volume.
+type vlActual struct {
+	calls, errors               int
+	bytes                       int64
+	dur                         time.Duration
+	raw, stats, metadata, other int
+	knownStarts                 int
+	oldest, newest              time.Time
+}
+
+type vlReadTotals struct{ primary, cold vlActual }
+
+func (rt *requestTelemetry) actualVL() vlActual   { return rt.actualReads(false) }
+func (rt *requestTelemetry) actualCold() vlActual { return rt.actualReads(true) }
+
+func (rt *requestTelemetry) actualReads(cold bool) vlActual {
+	if rt == nil {
+		return vlActual{}
+	}
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	if rt.vlReads == nil {
+		return vlActual{}
+	}
+	return *rt.vlReads.store(cold)
+}
+
+func (v *vlReadTotals) store(cold bool) *vlActual {
+	if cold {
+		return &v.cold
+	}
+	return &v.primary
+}
+
+type vlReadWindowKey struct{}
+type vlReadWindow struct{ start, end time.Time }
+
+// Capture only the outgoing bounds, before form encoding. Never read or
+// retain the POST body, and leave omitted or invalid bounds unknown.
+func withVLReadWindow(ctx context.Context, enabled bool, params url.Values) context.Context {
+	if !enabled || getRequestTelemetry(ctx) == nil {
+		return ctx
+	}
+	var w vlReadWindow
+	if n, ok := parseLokiTimeToUnixNano(params.Get("start")); ok {
+		w.start = time.Unix(0, n)
+	}
+	if n, ok := parseLokiTimeToUnixNano(params.Get("end")); ok {
+		w.end = time.Unix(0, n)
+	}
+	if w.start.IsZero() && w.end.IsZero() {
+		return ctx
+	}
+	return context.WithValue(ctx, vlReadWindowKey{}, w)
+}
+
+type vlActualTransport struct {
+	inner   http.RoundTripper
+	backend *url.URL
+	record  func(time.Duration, bool, int64, time.Duration)
+	cold    bool
+}
+
+func (p *Proxy) observeVLReads() {
+	p.client.Transport = &vlActualTransport{inner: p.client.Transport, backend: p.backend, record: p.metrics.RecordVLReadAge}
+	if cr := p.coldRouter; cr != nil {
+		cr.observeReads = true
+		cr.client.Transport = &vlActualTransport{inner: cr.client.Transport, backend: cr.coldBackend, record: p.metrics.RecordColdReadAge, cold: true}
+	}
+}
+
+func (t *vlActualTransport) CloseIdleConnections() {
+	if c, ok := t.inner.(interface{ CloseIdleConnections() }); ok {
+		c.CloseIdleConnections()
+	}
+}
+
+func (t *vlActualTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	ctx := req.Context()
+	rt := getRequestTelemetry(ctx)
+	if rt == nil || req.URL == nil || req.URL.Host != t.backend.Host || (req.Method != http.MethodGet && req.Method != http.MethodPost) {
+		return t.inner.RoundTrip(req)
+	}
+	path, ok := strings.CutPrefix(req.URL.Path, strings.TrimSuffix(t.backend.Path, "/"))
+	if !ok || !strings.HasPrefix(path, "/select/") || path == "/select/logsql/tail" || strings.HasSuffix(path, "/delete") {
+		return t.inner.RoundTrip(req)
+	}
+	window, _ := ctx.Value(vlReadWindowKey{}).(vlReadWindow)
+	totals := rt.beginVLRead(t.cold, backendReadKind(path), window)
+	b := &vlAttemptBody{ctx: ctx, rt: rt, totals: totals, transport: t, began: time.Now(), start: window.start}
+	resp, err := t.inner.RoundTrip(req)
+	b.failed = resp != nil && resp.StatusCode >= http.StatusBadRequest
+	if err != nil || resp == nil || resp.Body == nil || resp.Body == http.NoBody {
+		b.finish(err)
+	} else {
+		b.ReadCloser = resp.Body
+		resp.Body = b
+	}
+	return resp, err
+}
+
+func (rt *requestTelemetry) beginVLRead(cold bool, kind string, w vlReadWindow) *vlActual {
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	if rt.vlReads == nil {
+		rt.vlReads = &vlReadTotals{}
+	}
+	v := rt.vlReads.store(cold)
+	v.calls++
+	switch kind {
+	case "raw":
+		v.raw++
+	case "metadata":
+		v.metadata++
+	case "stats":
+		v.stats++
+	default:
+		v.other++
+	}
+	if !w.start.IsZero() {
+		v.knownStarts++
+		if v.oldest.IsZero() || w.start.Before(v.oldest) {
+			v.oldest = w.start
+		}
+	}
+	if w.end.After(v.newest) {
+		v.newest = w.end
+	}
+	return v
+}
+
+type vlAttemptBody struct {
+	io.ReadCloser
+	ctx          context.Context
+	rt           *requestTelemetry
+	totals       *vlActual
+	transport    *vlActualTransport
+	began, start time.Time
+	bytes        atomic.Int64
+	done         atomic.Bool
+	failed       bool
+}
+
+func (b *vlAttemptBody) Read(buf []byte) (int, error) {
+	n, err := b.ReadCloser.Read(buf)
+	b.bytes.Add(int64(n))
+	if err != nil {
+		b.finish(err)
+	}
+	return n, err
+}
+
+func (b *vlAttemptBody) Close() error {
+	err := b.ReadCloser.Close()
+	b.finish(err)
+	return err
+}
+
+func (b *vlAttemptBody) finish(err error) {
+	if b.done.Swap(true) {
+		return
+	}
+	dur, n := time.Since(b.began), b.bytes.Load()
+	failed := b.failed || (err != nil && !errors.Is(err, io.EOF) && !errors.Is(b.ctx.Err(), context.Canceled))
+	b.rt.mu.Lock()
+	b.totals.bytes += n
+	b.totals.dur += dur
+	if failed {
+		b.totals.errors++
+	}
+	b.rt.mu.Unlock()
+	known := !b.start.IsZero()
+	var age time.Duration
+	if known {
+		age = b.began.Sub(b.start)
+	}
+	b.transport.record(age, known, n, dur)
+}

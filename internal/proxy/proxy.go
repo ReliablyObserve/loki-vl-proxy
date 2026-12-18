@@ -2115,6 +2115,9 @@ func New(cfg Config) (*Proxy, error) {
 		drilldownScanTimeout:                  cfg.DrilldownScanTimeout,
 	}
 	p.observeLearnedAliases(p.labelTranslator)
+	if p.enableQueryAnalytics {
+		p.observeVLReads()
+	}
 	if p.debugVLCallsHeader {
 		p.countVLCalls()
 	}
