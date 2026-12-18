@@ -36,6 +36,10 @@
    300,
    0.2
   ],
+  "24h-120s": [
+   86400,
+   120
+  ],
   "24h-20s": [
    86400,
    20
@@ -4625,6 +4629,30 @@
      "query": "sum by (app) (count_over_time({service_name=\"api-gateway\"} | json | line_format \"{{.method}}\" [5m]))",
      "covers": [
       "semantics/json-parser-error-fail-fast",
+      "parser-error-and-label-collision",
+      "loki_api_v1_query_range"
+     ]
+    }
+   ]
+  },
+  "json-stored-filter": {
+   "description": "Count over disjoint windows with the same JSON label filters as B and C, so rows outside each minute cannot contribute counts or parser errors (#2148).",
+   "ranges": ["24h-120s"],
+   "shapes": [
+    {
+     "name": "F5 disjoint JSON windows with grouping",
+     "query": "sum by (level) (count_over_time({env=\"production\"} | json | pipeline=`logs/loki` [1m]))",
+     "covers": [
+      "semantics/json-parser-error-conditional-unpack",
+      "parser-error-and-label-collision",
+      "loki_api_v1_query_range"
+     ]
+    },
+    {
+     "name": "F6 disjoint JSON windows without grouping",
+     "query": "sum(count_over_time({env=\"production\"} | json | pipeline=`logs/loki` [1m]))",
+     "covers": [
+      "semantics/json-parser-error-conditional-unpack",
       "parser-error-and-label-collision",
       "loki_api_v1_query_range"
      ]

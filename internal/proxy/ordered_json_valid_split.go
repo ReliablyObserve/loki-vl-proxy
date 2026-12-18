@@ -328,7 +328,7 @@ func mergeOrderedJSONRowSeries(merged, rows map[string]manualSeriesSamples, byte
 func (p *Proxy) orderedJSONRowProjection(lt *LabelTranslator, plan *orderedJSONMetricPlan) string {
 	// A surviving mixed-parser error carries the entire failing series;
 	// unrelated stored metadata and the ingest level are part of its message.
-	if plan.required == nil || plan.derivesLevel || plan.mixedErrorsCanSurvive {
+	if plan.required == nil || plan.derivesLevel || plan.mixedErrorsCanSurvive || plan.storedJSONErrorPossible() {
 		return ""
 	}
 	fields := []string{"_time", "_stream", "_msg", "level"}
