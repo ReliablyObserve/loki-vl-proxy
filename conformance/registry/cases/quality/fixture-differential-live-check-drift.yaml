@@ -1,0 +1,56 @@
+id: quality/fixture-differential-live-check-drift
+title: 'The fixture differentials hold requests and answers the live oracles no longer send or give (open)'
+pending: true
+proves:
+  - architecture-syntax-package-layering
+consumer: operator
+why: |
+  Every fixture differential of internal/querycorpus (the *MatchLoki* and *MatchesLoki* tests over their own data
+  sets) replays committed VictoriaLogs and Loki answers in CI. Run live against the in-process oracles in check
+  mode, 25 of them answer otherwise than they record. This is the same on origin/main (f22310ca9):
+  TestUnwrapIdentityNaNPartialsMatchLoki fails 14 of 14 queries there as on this branch. The replay in CI passes,
+  because every request a replay sends is still recorded.
+
+  A live pass over every fixture differential (arm64, 2026-12-18) found:
+
+  | what differs | lines |
+  |---|---|
+  | a recorded VictoriaLogs request the live run no longer sends | about 1,900 |
+  | a live VictoriaLogs request no record holds (mostly the proxy's background stream_field_names listing) | about 100 |
+  | a VictoriaLogs answer to the same request with other bytes | 48 |
+  | a Loki answer that differs by no proven random choice | 40 (TestLabelReplaceAroundRankingMatchesLoki 15, TestUnwrapDynamicIdentityMatchLoki 16, TestSeriesFoldMatchLoki 5, TestListedWindowChunksMatchLoki 4) |
+  | a Loki answer that differs by a proven random choice (float order) | 18 (TestExtractionListIdentityMatchLoki) |
+
+  The tests: TestBareRootAlikeKeysMatchesLoki, TestBareRootBucketMergeMatchesLoki,
+  TestBinaryOperandFilterMatchesLoki, TestBinaryOperationsMatchLoki, TestEmptyWithoutOperandsMatchLoki,
+  TestExtractionListIdentityMatchLoki, TestFirstLastMatchLoki, TestFirstLastOffsetMatchLoki,
+  TestJSONNumberFilterInstantMatchesLoki, TestKeepMatchersMetricMatchLoki, TestKeepUnwrapIdentityMatchLoki,
+  TestLabelReplaceAroundRankingMatchesLoki, TestListedProjectionHazardsMatchLoki, TestListedWindowChunksMatchLoki,
+  TestMinMaxOverTimeMatchLokiDigits, TestNumericUnpackProjectionMatchesLoki, TestParserErrorFailFastMatchesLoki,
+  TestRangeStepAdaptMatchesLoki, TestSeriesFoldMatchLoki, TestStddevStdvarMatchLoki, TestUnpackSumMatchesLoki,
+  TestUnwrapDynamicIdentityMatchLoki, TestUnwrapDynamicValueFormsMatchLoki, TestUnwrapIdentityKeyOrderMatchLoki,
+  TestUnwrapIdentityNaNPartialsMatchLoki.
+
+  A one-time re-record fixes the request-set drift. TestUnwrapIdentityNaNPartialsMatchLoki was recorded again on
+  origin/main and then passed the live check twice and the CI replay. Its Loki answers did not move: 126 recorded
+  requests became 84. The 40 Loki lines without a proven random choice are not a re-record's to accept. Each row is
+  read first: a tie or order Loki picks at random that the check does not prove yet, or a Loki answer that changed.
+  Only then is it recorded again.
+request:
+  scope: test
+  entry: 'LVP_RUN_ORACLES=1 LVP_LOKI_DIFF_CHECK=1 GOMEMLIMIT=4GiB GOMAXPROCS=8 go test -count=1 -p 1 ./internal/querycorpus -run "MatchesLoki|MatchLoki|MatchLokiDigits" -timeout 120m'
+compare:
+  mode: exact
+  expect: |
+    Every fixture differential's live record equals the committed one: the same VictoriaLogs requests and answers,
+    and Loki's answers equal or different only by a proven random choice.
+gap:
+  status: open
+  impact: edge
+  effort: M
+  area: 'internal/querycorpus/testdata (the fixture recordings) and the random-choice proof of internal/querycorpus/loki_random_choice_test.go'
+  loki: 'n/a (test harness)'
+  proxy: 'replays pass; the live check fails on 25 fixture differentials, on origin/main as on this branch'
+  planned_test: 'the entry above, then each listed test with LVP_RUN_ORACLES=1 to record it again once its Loki lines are read'
+  note: 'Planner/AST: test-only. The nightly oracle workflow (query-corpus.yaml) runs the live check only on TestPlanMatchesLokiOnLogQueries and TestPlanMatchesLokiOnMetricQueries, which pass.'
+  clusters: []
