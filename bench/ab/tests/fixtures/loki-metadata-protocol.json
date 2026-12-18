@@ -50,6 +50,12 @@
       "status": 200,
       "sha256": "27f3226b2519b76559f053012261c7e29ee5e04033c580b4e64f2381f8678486",
       "body": "{\"streams\":82,\"chunks\":91,\"bytes\":984064,\"entries\":1209}\n"
+    },
+    {
+      "path": "/loki/api/v1/label/a__b/values",
+      "status": "200",
+      "sha256": "bf0c5227f86538f85714d29b8de24b8fca1dcfce271ebe949a69c3b85dbd56e7",
+      "body": "{\"status\":\"success\",\"data\":[\"v-a__b\"]}\n"
     }
   ]
 }

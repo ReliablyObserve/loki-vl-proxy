@@ -18,6 +18,7 @@ import urllib.error
 import urllib.parse
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+import answers  # noqa: E402
 import perf_matrix  # noqa: E402
 import report  # noqa: E402
 
@@ -36,8 +37,8 @@ class FirstWindowCorrectnessTest(unittest.TestCase):
         for row in fixture["responses"]:
             self.assertEqual(hashlib.sha256(row["body"].encode()).hexdigest(), row["sha256"])
         bodies = {r["path"]: r["body"].encode() for r in fixture["responses"]}
-        shapes = [s for group in load_shapes()["sets"].values() for s in group["shapes"] if s.get("path")]
-        self.assertEqual(len(shapes), 21)
+        shapes = [s for group in load_shapes()["sets"].values() for s in group["shapes"] if s.get("path") and answers.metadata_endpoint(s)]
+        self.assertEqual(len(shapes), 27)
         self.assertTrue(any(s["path"] == "/loki/api/v1/patterns" and s["query"] == '{level="info"}'
                             and "performance/patterns-owner-wait" in s["covers"] for s in shapes))
         for shape in shapes + [{"path": "/loki/api/v1/index/stats"}]:
@@ -632,6 +633,14 @@ class MetadataShapeTest(unittest.TestCase):
                 self.assertEqual(perf_matrix.signature(200, bad, False), "unparseable")
             for bad in ({key: [None]}, {key: rows + rows}, {"data": rows}, {"data": {key: rows}}):
                 self.assertEqual(perf_matrix.signature(200, json.dumps(bad).encode(), False, shape=shape), "unparseable")
+
+    def test_series_signature_ignores_label_key_order(self):
+        """Loki lists a series' labels in map order, which differs per answer; the same labels are the same answer."""
+        a = json.dumps({"status": "success", "data": [{"a__b": "1", "service_name": "x", "__x": "2"}]}).encode()
+        b = json.dumps({"status": "success", "data": [{"service_name": "x", "__x": "2", "a__b": "1"}]}).encode()
+        renamed = json.dumps({"status": "success", "data": [{"a_b": "1", "service_name": "x", "_x": "2"}]}).encode()
+        self.assertEqual(perf_matrix.signature(200, a, False), perf_matrix.signature(200, b, False))
+        self.assertNotEqual(perf_matrix.signature(200, a, False), perf_matrix.signature(200, renamed, False))
 
     def test_matching_name_signature_still_checks_field_attributes(self):
         shape = {"path": "/loki/api/v1/detected_fields"}

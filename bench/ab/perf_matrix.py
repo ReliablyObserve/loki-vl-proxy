@@ -1075,8 +1075,9 @@ def signature(status, body, logs, ranked=False, shape=None):
         steps = len({s[0] for p in data for s in p.get("samples") or [] if s})
         return f"patterns lines={lines} steps={steps}"
     if isinstance(data, list):
-        # /labels, /label/<name>/values: the sorted set of names is the answer.
-        return name_set_signature("names", [str(v) for v in data])
+        # /labels, /label/<name>/values: the sorted set of names is the answer. /series rows are label maps whose key
+        # order Loki leaves to a Go map: a row is its keys sorted.
+        return name_set_signature("names", [json.dumps(v, sort_keys=True) if isinstance(v, dict) else str(v) for v in data])
     if data.get("resultType") in ("scalar", "string"):
         return data["resultType"] + "=" + hashlib.sha256(json.dumps(data.get("result"), separators=(",", ":")).encode()).hexdigest()
     result = data.get("result", [])

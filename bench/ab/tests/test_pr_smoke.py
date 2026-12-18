@@ -25,7 +25,7 @@ class RuntimeProofTest(unittest.TestCase):
         with open(path) as source:
             fixture = json.load(source)
         bodies = {r["path"]: r["body"].encode() for r in fixture["responses"]}
-        shapes = [s for group in pr_smoke.selection.load_shapes()["sets"].values() for s in group["shapes"] if s.get("path")]
+        shapes = [s for group in pr_smoke.selection.load_shapes()["sets"].values() for s in group["shapes"] if s.get("path") and answers.metadata_endpoint(s)]
         end = fixture["end"]
         meta = {"end": end, "seed_s": 7200}
         for shape in shapes + [{"path": "/loki/api/v1/index/stats"}]:
