@@ -11,6 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - A count grouped by `level` after a bare `logfmt` stage now preserves the stream
   label on the first request, including when metadata has another level (#2206).
+
+## [2.481.2] - 2026-12-18
+
+### Fixed
+
 - Instant and range metric queries now preserve large sample values when writing
   decimal strings. For example, an unwrapped `1e19` is returned as
   `10000000000000000000` instead of being clipped to a signed integer (#2307).
