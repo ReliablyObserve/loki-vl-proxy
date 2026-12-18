@@ -46,7 +46,7 @@ func TestRequestTimeShape(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := httptest.NewRequest(http.MethodGet, "/x?"+tc.form.Encode(), nil)
-			end, start, ok := p.requestTimeShape(tc.endpoint, r, now)
+			end, start, ok := p.requestTimeShape(tc.endpoint, r, now, readClientWindow(tc.endpoint, r))
 			if ok != tc.ok || (ok && (end != tc.end || start != tc.start)) {
 				t.Fatalf("got %v %v %v, want %v %v %v", end, start, ok, tc.end, tc.start, tc.ok)
 			}
@@ -55,7 +55,7 @@ func TestRequestTimeShape(t *testing.T) {
 	// Grafana's integer bounds are read without allocating.
 	r := httptest.NewRequest(http.MethodGet, "/x?"+url.Values{"start": {ns(time.Hour)}, "end": {ns(0)}, "step": {"60"}}.Encode(), nil)
 	_ = r.FormValue("start")
-	if allocs := testing.AllocsPerRun(100, func() { p.requestTimeShape("query_range", r, now) }); allocs != 0 && !raceDetectorEnabled {
+	if allocs := testing.AllocsPerRun(100, func() { p.requestTimeShape("query_range", r, now, readClientWindow("query_range", r)) }); allocs != 0 && !raceDetectorEnabled {
 		t.Fatalf("%v allocations", allocs)
 	}
 }

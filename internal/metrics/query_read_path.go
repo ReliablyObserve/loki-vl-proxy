@@ -1,7 +1,6 @@
 package metrics
 
 import (
-	"fmt"
 	"strings"
 	"sync/atomic"
 )
@@ -44,7 +43,7 @@ var queryReadPaths = [...]string{
 	noObservedRead: "no_observed_read", cacheOnlyRead: "cache_only", backendOnlyRead: "backend_only", mixedRead: "cache_and_backend",
 }
 
-var queryReadMeasures = [...]struct{ name, help, unit string }{
+var queryReadMeasures = [...]analyticsMeasure{
 	{"loki_vl_proxy_query_read_path_total", "Completed requests with query analytics by observed read path and query family.", "{request}"},
 	{"loki_vl_proxy_query_backend_attempts_total", "Primary and cold backend HTTP attempts observed by request completion, including retries.", "{attempt}"},
 	{"loki_vl_proxy_query_elapsed_milliseconds_total", "Summed elapsed time of completed requests with query analytics, in milliseconds.", "ms"},
@@ -125,28 +124,9 @@ func (m *Metrics) visitQueryReads(measure int, visit func(string, string, int64)
 }
 
 func (m *Metrics) writeQueryReads(sb *strings.Builder) {
-	for i, d := range queryReadMeasures {
-		started := false
-		m.visitQueryReads(i, func(path, family string, value int64) {
-			if !started {
-				fmt.Fprintf(sb, "# HELP %s %s\n# TYPE %s counter\n", d.name, d.help, d.name)
-				started = true
-			}
-			fmt.Fprintf(sb, "%s{read_path=%q,family=%q} %d\n", d.name, path, family, value)
-		})
-	}
+	writeAnalyticsCounters(sb, queryReadMeasures[:], "read_path", "family", m.visitQueryReads)
 }
 
 func (p *OTLPPusher) queryReadMetrics(now int64) []map[string]interface{} {
-	var out []map[string]interface{}
-	for i, d := range queryReadMeasures {
-		var points []map[string]interface{}
-		p.metrics.visitQueryReads(i, func(path, family string, value int64) {
-			points = append(points, p.counterDP(d.name, value, now, attr("read_path", path), attr("family", family)))
-		})
-		if len(points) > 0 {
-			out = append(out, p.sumMetric(d.name, d.help, d.unit, points...))
-		}
-	}
-	return out
+	return p.analyticsCounters(now, queryReadMeasures[:], "read_path", "family", p.metrics.visitQueryReads)
 }

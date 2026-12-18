@@ -509,9 +509,13 @@ func (p *OTLPPusher) connectionMetrics(now int64) []map[string]interface{} {
 }
 
 func (p *OTLPPusher) counterDP(name string, value int64, timeUnixNano int64, attrs ...map[string]interface{}) map[string]interface{} {
+	return counterPoint(value, fmt.Sprintf("%d", timeUnixNano), attrs...)
+}
+
+func counterPoint(value int64, stamp string, attrs ...map[string]interface{}) map[string]interface{} {
 	dp := map[string]interface{}{
 		"asInt":        value,
-		"timeUnixNano": fmt.Sprintf("%d", timeUnixNano),
+		"timeUnixNano": stamp,
 	}
 	if len(attrs) > 0 {
 		dp["attributes"] = attrs

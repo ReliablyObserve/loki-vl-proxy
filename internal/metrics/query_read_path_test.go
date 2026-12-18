@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // conformance: observability-slow-query-log
@@ -167,4 +168,95 @@ func TestQueryReadBaselineBeforeFirstMixedRead(t *testing.T) {
 			t.Fatal(f["name"], len(points))
 		}
 	}
+}
+
+// conformance: observability-query-flow, observability-slow-query-log
+func TestQueryVisibilityCardinality(t *testing.T) {
+	m := NewMetrics()
+	m.EnableQueryBaseline()
+	tracker := NewCallerTracker()
+	p := NewOTLPPusher(OTLPConfig{Endpoint: "http://unused"}, m)
+	// Preserve every allowed metric/label tuple, including unused zero baselines.
+	check := func() map[string]bool {
+		t.Helper()
+		var sb strings.Builder
+		m.writeQueryReads(&sb)
+		m.writeReadAge(&sb)
+		prom := map[string]bool{}
+		for line := range strings.SplitSeq(sb.String(), "\n") {
+			if line == "" || line[0] == '#' {
+				continue
+			}
+			key, _, _ := strings.Cut(line, " ")
+			if prom[key] {
+				t.Fatalf("duplicate sample %s", key)
+			}
+			prom[key] = true
+		}
+		if len(prom) != 624 {
+			t.Fatalf("analytics series = %d, want 624", len(prom))
+		}
+		seen := map[string]bool{}
+		for _, metric := range append(p.queryReadMetrics(1), p.readAgeMetrics(1)...) {
+			name := metric["name"].(string)
+			x, y := "read_path", "family"
+			if strings.HasPrefix(name, "loki_vl_proxy_backend_age_") {
+				x, y = "backend", "start_age"
+			}
+			for _, point := range metricPointsByType(t, metric, "sum") {
+				attrs := flattenAnyAttrs(t, point.(map[string]any)["attributes"])
+				key := fmt.Sprintf("%s{%s=%q,%s=%q}", name, x, attrs[x], y, attrs[y])
+				if len(attrs) != 2 || seen[key] || !prom[key] {
+					t.Fatalf("unexpected OTLP series %s %v", name, attrs)
+				}
+				seen[key] = true
+			}
+		}
+		if len(seen) != len(prom) {
+			t.Fatalf("OTLP series = %d, want %d", len(seen), len(prom))
+		}
+		return prom
+	}
+	before := check()
+	for i := range 10000 {
+		raw := fmt.Sprintf("private-%d", i)
+		v := &QueryVisibility{Endpoint: "query_range", Function: raw, Functions: []string{raw}, CacheHits: i % 2, Primary: BackendAttempts{Calls: (i / 2) % 2}}
+		if i%3 == 0 {
+			v.Endpoint = raw
+		}
+		m.RecordQueryReadPath(v)
+		tracker.Record(CallerRequest{Tenant: raw, User: raw, GrafanaSource: raw, Query: fmt.Sprintf(`{app=%q}`, raw), Visibility: v})
+		m.RecordVLReadAge(time.Duration(i)*time.Hour, true, 1, 1)
+		m.RecordColdReadAge(-time.Duration(i)*time.Second, i%2 == 0, 1, 1)
+	}
+	for key := range check() {
+		if !before[key] {
+			t.Fatalf("input changed exported series %s", key)
+		}
+	}
+	view := tracker.View("", "", 10)
+	if !view.Overflowed || len(view.RecentRequests) != 256 || len(view.RecentWorkloads) > 256 {
+		t.Fatalf("overflow=%t requests=%d groups=%d", view.Overflowed, len(view.RecentRequests), len(view.RecentWorkloads))
+	}
+}
+
+func BenchmarkQueryVisibilityExport(b *testing.B) {
+	m := NewMetrics()
+	m.EnableQueryBaseline()
+	b.Run("Prometheus", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			var sb strings.Builder
+			m.writeQueryReads(&sb)
+			m.writeReadAge(&sb)
+		}
+	})
+	b.Run("OTLP", func(b *testing.B) {
+		p := NewOTLPPusher(OTLPConfig{Endpoint: "http://unused"}, m)
+		b.ReportAllocs()
+		for b.Loop() {
+			p.queryReadMetrics(1)
+			p.readAgeMetrics(1)
+		}
+	})
 }

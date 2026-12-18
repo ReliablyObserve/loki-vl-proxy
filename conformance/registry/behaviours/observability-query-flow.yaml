@@ -57,6 +57,8 @@ proxy: |
 implementation:
   - internal/proxy/query_visibility.go
   - internal/metrics/query_read_path.go
+  - internal/metrics/analytics_counters.go
+  - internal/proxy/request_time_shape.go
   - internal/proxy/query_flow.go
   - internal/proxy/telemetry.go
   - internal/proxy/slow_query_log.go

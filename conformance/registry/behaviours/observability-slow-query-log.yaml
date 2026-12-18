@@ -52,7 +52,8 @@ proxy: |
 
   With query analytics enabled, request visibility separates cache reuse
   from observed primary and cold HTTP attempts, including retries. Bounded
-  family and age counters exclude caller and selector text. Recent groups
+  family and age counters exclude caller and selector text. The six counters
+  use the same 624 fixed series in Prometheus and OTLP. Recent groups
   use filtered request history. Response bytes measure body consumption.
   No additional query is sent and the client answer is unchanged.
 
