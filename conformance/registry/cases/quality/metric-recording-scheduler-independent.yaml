@@ -13,6 +13,19 @@ why: |
   a run again until it matched. Every differential run is now marked deterministic: every probe and the stats a
   verdict discards run to their end before the verdict is read, so a run sends the same requests on every schedule,
   and each run is run once.
+
+  A marked run also reads and writes no remembered window verdict (coveredWindowProbe): the parts of one read would
+  otherwise probe what the others had not yet covered. That alone made the route parity harness, which marks its
+  requests too, count one more cold VictoriaLogs call for each identical operand (`rate(x) / rate(x)`: BinOp 39 calls
+  on each grid, VectorAgg 2). A run marked by WithDeterministicProbes now checks an identical window once and shares
+  the answer with every part that asks for it (deterministicMark.window, TestDeterministicMarkChecksAWindowOnce); only
+  the exact window is shared, so the calls do not depend on which part asks first, and a failed check is not shared.
+  An unmarked request takes the code path it took before (the remembered verdict), so production calls do not change.
+  What the mark still checks apart is a window inside another of the same request: the operands of
+  `sum(rate({app="api"}[5m])) - sum(rate({app="api"}[1m]))` and of
+  `sum_over_time({namespace="prod"} | unwrap c [5m]) or avg by (a, b) (count_over_time({namespace="prod"}[1m]))`
+  (one call each on the step<range and 24h-chunk grids, BinOp 1249 to 1251). Sharing a covering window would make
+  the calls depend on which operand asks first.
 request:
   scope: test
   entry: 'go test ./internal/querycorpus -run "^(TestMetricReplayOnOneThreadSendsTheRecordedRequests|TestPlanMatchesLokiOnMetricQueries)$"'
@@ -29,6 +42,6 @@ gap:
   area: 'internal/querycorpus/plan_loki_vl_metric_diff_proxy_test.go'
   loki: 'n/a (test harness)'
   proxy: 'the recorded request set depended on goroutine scheduling; replays ran again until they matched'
-  planned_test: 'TestMetricReplayOnOneThreadSendsTheRecordedRequests, TestPlanMatchesLokiOnMetricQueries (internal/querycorpus)'
+  planned_test: 'TestMetricReplayOnOneThreadSendsTheRecordedRequests, TestPlanMatchesLokiOnMetricQueries (internal/querycorpus); TestDeterministicMarkChecksAWindowOnce, TestPlanRouteParity (internal/proxy)'
   note: 'Planner/AST: test-only. The proxy marks no request itself (internal/proxy/deterministic_probes.go); production keeps racing its probes.'
   clusters: []
