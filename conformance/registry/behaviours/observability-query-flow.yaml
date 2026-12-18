@@ -48,7 +48,15 @@ proxy: |
   loki_vl_proxy_internal_operation (operation metadata_inventory_piece,
   outcome scan, edge or count).
 
+  Optional OTLP tracing links request and upstream log fields trace.id and
+  span.id to local server and client spans. An incoming parent supplies the
+  trace context. Sampling, queue size and completed child spans are bounded.
+  No query, tenant, trace ID or span ID becomes a metric label here.
+
 implementation:
+  - internal/proxy/trace_otlp.go
+  - internal/proxy/trace_request.go
+  - internal/proxy/log_schema.go
   - internal/proxy/query_flow.go
   - internal/proxy/telemetry.go
   - internal/proxy/slow_query_log.go

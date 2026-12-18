@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Optional OTLP request traces link proxy and VictoriaLogs timings to
+  `trace.id` and `span.id` in logs. Set `-otlp-traces-endpoint` to enable export.
+
 ### Fixed
 
 - A JSON metric filtered by a stream label now returns Loki's parser error

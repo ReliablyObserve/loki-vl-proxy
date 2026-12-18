@@ -203,6 +203,7 @@ type proxyRuntimeConfig struct {
 	registerInstrumentation             *bool
 	enablePprof                         bool
 	enableQueryAnalytics                bool
+	tracing                             proxy.TraceConfig
 	adminAuthToken                      string
 	tailAllowedOrigins                  string
 	tailMode                            string
@@ -709,6 +710,8 @@ func run(
 	tenantLimitsJSON := fs.String("tenant-limits", "", `JSON map of per-tenant Loki limits keyed by X-Scope-OrgID, above -tenant-default-limits; enforced and published like it. Requires tenancy (-tenant.numeric-passthrough=true, -tenant-map, -tenant-map-file, -tenant-label, -auth.enabled or -require-tenant-header): with tenancy off the proxy refuses to start, since the header is ignored`)
 
 	// OTLP telemetry flags
+	traceEndpoint := fs.String("otlp-traces-endpoint", "", "Full OTLP/HTTP JSON URL for request traces, including /v1/traces (empty disables tracing)")
+	traceRate := fs.Int("otlp-traces-rate", 10, "Maximum sampled requests per second, including remote parents (0-1000, zero logs IDs only when tracing is enabled)")
 	otlpEndpoint := fs.String("otlp-endpoint", "", "OTLP HTTP endpoint (e.g., http://otel-collector:4318/v1/metrics)")
 	otlpInterval := fs.Duration("otlp-interval", 30*time.Second, "OTLP push interval")
 	otlpCompression := fs.String("otlp-compression", "none", "OTLP compression: none, gzip, zstd")
@@ -1122,7 +1125,11 @@ func run(
 	}
 
 	adminTarget := resolveAdminTarget(envCfg.listenAddr, *adminListen, *adminAuthToken)
-	if err := validateAdminExposure(adminTarget, *registerInstrumentation, *enablePprof, *enableQueryAnalytics, *adminAuthToken); err != nil {
+	tracing := proxy.TraceConfig{Endpoint: *traceEndpoint, Rate: *traceRate, ServiceName: envCfg.serviceName}
+	if err := errors.Join(
+		validateAdminExposure(adminTarget, *registerInstrumentation, *enablePprof, *enableQueryAnalytics, *adminAuthToken),
+		tracing.Validate(),
+	); err != nil {
 		return err
 	}
 	if err := validatePeerAuth(*peerDiscovery, *peerStatic, *peerAuthToken, *peerInsecureIPAllowlist); err != nil {
@@ -1324,6 +1331,7 @@ func run(
 			registerInstrumentation:             registerInstrumentation,
 			enablePprof:                         *enablePprof,
 			enableQueryAnalytics:                *enableQueryAnalytics,
+			tracing:                             tracing,
 			adminAuthToken:                      *adminAuthToken,
 			tailAllowedOrigins:                  *tailAllowedOrigins,
 			tailMode:                            *tailMode,
@@ -2947,6 +2955,7 @@ func buildProxyConfig(cfg proxyRuntimeConfig) (proxy.Config, error) {
 		RegisterInstrumentation:            cfg.registerInstrumentation,
 		EnablePprof:                        cfg.enablePprof,
 		EnableQueryAnalytics:               cfg.enableQueryAnalytics,
+		Tracing:                            cfg.tracing,
 		AdminAuthToken:                     cfg.adminAuthToken,
 		ClientAuth:                         clientAuth,
 		TailAllowedOrigins:                 parseCSV(cfg.tailAllowedOrigins),
