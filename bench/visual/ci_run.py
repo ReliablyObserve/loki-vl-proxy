@@ -470,6 +470,59 @@ def apply_runtime_repeats(rows, repeats, n=RUNTIME_REPEATS):
     return rows
 
 
+def seed_index_stats(plan, end, loki_port, seconds, budget=10):
+    """Pin Loki's own counts before its chunk index can change during the browser run."""
+    from bench.parity.corpus import scan_selectors
+    from plan import load_spec
+
+    spec = load_spec()
+    windows = set()
+    for page in spec["pages"]:
+        entry = plan["entries"].get(page["id"])
+        if not entry or page["kind"] != "explore":
+            continue
+        query = page.get("query", "")
+        for i, j in scan_selectors(query):
+            for rng in entry["ranges"]:
+                width = spec["ranges"][rng]
+                if 0 < width <= seconds:
+                    windows.add((query[i:j], width))
+
+    deadline = time.monotonic() + budget
+
+    def read(path, **params):
+        url = f"http://127.0.0.1:{loki_port}/loki/api/v1/{path}?" + urllib.parse.urlencode(params)
+        req = urllib.request.Request(url, headers={"X-Scope-OrgID": "0", "Cache-Control": "no-cache"})
+        left = deadline - time.monotonic()
+        if left <= 0:
+            raise TimeoutError
+        with urllib.request.urlopen(req, timeout=min(2, left)) as resp:
+            body = json.load(resp)
+            if not isinstance(body, dict) or body.get("warnings") or body.get("status", "success") != "success":
+                raise ValueError("incomplete seed answer")
+            return body
+
+    evidence = {}
+    for selector, width in sorted(windows):
+        if time.monotonic() >= deadline:
+            break
+        bounds = {"start": (end - width) * 10**9, "end": end * 10**9}
+        params = dict(query=selector, **bounds)
+        try:
+            stats = read("index/stats", **params)
+            series = read("series", **{"match[]": selector}, **bounds)["data"]
+            result = read("query", query=f"sum(count_over_time({selector}[{width}s]))", time=end)["data"]["result"]
+            if not isinstance(series, list) or not isinstance(result, list) or len(result) != 1:
+                continue
+            count = int(result[0]["value"][1])
+            if not isinstance(stats, dict) or count <= 0 or stats.get("entries") != count or stats.get("streams") != len(series):
+                continue
+        except (OSError, ValueError, KeyError, TypeError, IndexError):
+            continue  # No independent evidence. The normal strict comparison still runs.
+        evidence[urllib.parse.urlencode(params)] = dict(stats=stats, series=len(series), count=count)
+    return evidence
+
+
 def capture(a, out, plan, end, port, meta, loki_port):
     """The static captures; a failed Playwright test leaves a capture missing, which the verdict reports."""
     static = [p for p, e in plan["entries"].items() if e["kind"] != "tail"]
@@ -481,6 +534,8 @@ def capture(a, out, plan, end, port, meta, loki_port):
     meta["loki_metric_wait_s"] = wait_loki_metric(loki_port, end)
     state = load_json(os.path.join(out, "state.json"))
     meta["seed"] = seed_fingerprint(state, loki_port, state["ports"]["vl"])
+    dump_json(os.path.join(out, "seed-index-stats.json"),
+              seed_index_stats(plan, end, loki_port, state.get("loki_hours", 1.5) * 3600))
     # The first drilldown load of a fresh Grafana is slow: load it once, unrecorded, before any capture.
     run(["npx", "playwright", "test"], cwd=HERE, env=dict(env, VP_WARMUP="1"), log=log, check=False)
     phase(meta, "warmup", t0)
