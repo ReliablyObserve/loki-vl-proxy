@@ -23,9 +23,10 @@ import (
 //     (flagScreenCleanVersion), the VictoriaLogs gate set, the request's scope (tenant, routing, forwarded identity),
 //     the read's filter text (the selector and the candidates filter, which carries the flags and the grouping labels)
 //     and the hour. A key computed with forwarded credentials stays on its replica (credentialScopeMark).
-//   - Only a clean count is kept. A window with candidates is read again on each request; that it held candidates is
-//     remembered on the replica for a while (flagScreenCandidatesMemo), only to skip the unflagged answer asked beside
-//     the next screen of the same query, which such a window drops (a hint: no answer reads it).
+//   - Only a clean count is kept. A window with candidates is read again on each request; that a query's screen did
+//     not prove its window clean (candidates, or a screen that could not decide) is remembered on the replica for a
+//     while (flagScreenCandidatesMemo), only to skip the unflagged answer asked beside the next screen of the same
+//     query, which such a window drops (a hint: no answer reads it).
 //   - Deleted rows only remove candidates: a clean verdict stays true. A row ingested later than the freshness window
 //     into a settled hour is the hazard every settled answer shares; the history TTL bounds it.
 
@@ -36,14 +37,15 @@ const flagScreenChunk = time.Hour
 // no replica reads a verdict another build wrote under other rules.
 const flagScreenCleanVersion = "1"
 
-// flagScreenCandidatesMemo is how long a replica remembers that a query's screen found candidates.
+// flagScreenCandidatesMemo is how long a replica remembers that a query's screen did not prove its window clean.
 const flagScreenCandidatesMemo = 10 * time.Minute
 
 // flagScreenOperation is the internal operation counting the screen's reads and verdicts
 // (loki_vl_proxy_internal_operation_total{operation="logfmt_flag_screen"}): outcomes warm (no read: every part
 // covered), narrowed (a read of the uncovered part only), cold (a read of the whole window), chunk_hit, chunk_miss,
 // stored, bypass_cache_off (no cache or no history TTL), bypass_recent (no settled hour in the window), ask_beside (the
-// unflagged answer asked beside the screen), ask_after (not asked beside: the query's last screen found candidates).
+// unflagged answer asked beside the screen), ask_after (not asked beside: the query's last screen did not prove its
+// window clean).
 const flagScreenOperation = "logfmt_flag_screen"
 
 // flagScreenCleanKey is the key of filter's clean verdict over the hour starting at hour.
@@ -212,7 +214,7 @@ func (p *Proxy) flagScreenCandidatesKey(ctx context.Context, query string) strin
 	return "logfmt-flag-screen-candidates:v" + flagScreenCleanVersion + ":" + hex.EncodeToString(sum[:])
 }
 
-// flagScreenSawCandidates reports whether query's screen found candidates on this replica lately.
+// flagScreenSawCandidates reports whether query's screen did not prove its window clean on this replica lately.
 func (p *Proxy) flagScreenSawCandidates(ctx context.Context, query string) bool {
 	if p.cache == nil {
 		return false
@@ -221,7 +223,7 @@ func (p *Proxy) flagScreenSawCandidates(ctx context.Context, query string) bool 
 	return hit
 }
 
-// rememberFlagScreenCandidates notes on this replica (memory only) that query's screen found candidates.
+// rememberFlagScreenCandidates notes on this replica (memory only) that query's screen did not prove its window clean.
 func (p *Proxy) rememberFlagScreenCandidates(ctx context.Context, query string) {
 	if p.cache != nil {
 		p.cache.SetLocalOnlyWithTTL(p.flagScreenCandidatesKey(ctx, query), []byte{1}, flagScreenCandidatesMemo)

@@ -202,12 +202,12 @@ func (p *Proxy) serveFlagsByCandidates(r *http.Request, expr logqlpkg.Expr, tp *
 	screen, done := p.flagScreenOf(ctx, expr, tp, stage)
 	defer done()
 	found, ok := p.logfmtFlagCandidates(ctx, selector, from, end, screen, limit)
+	if !ok || !found.clean {
+		p.rememberFlagScreenCandidates(ctx, flagged) // the window is not proven clean: the unflagged answer is dropped
+	}
 	if !ok {
 		p.recordLogfmtIdentityLine("wrapped_candidates_refused", started)
 		return nil
-	}
-	if !found.clean {
-		p.rememberFlagScreenCandidates(ctx, flagged)
 	}
 	reduces := wrappedReducesSeries(tp)
 	// unflagged is the query without the flags over the steps up to endNs (0: all). The series limit it answers for

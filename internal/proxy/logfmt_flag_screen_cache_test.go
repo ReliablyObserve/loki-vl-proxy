@@ -66,6 +66,7 @@ type flagScreenBackend struct {
 	screenSeen  chan struct{}
 	overlapped  bool
 	statsAlone  bool
+	screenFails bool // the screen's count answers 500: the screen cannot decide
 }
 
 // once closes c unless it is closed.
@@ -150,6 +151,10 @@ func (b *flagScreenBackend) server(t *testing.T) *httptest.Server {
 						b.mu.Unlock()
 					case <-time.After(2 * time.Second):
 					}
+				}
+				if b.screenFails {
+					http.Error(w, "unavailable", http.StatusInternalServerError)
+					return
 				}
 				groups := map[string]bool{}
 				lines(func(at time.Time) {
@@ -298,6 +303,28 @@ func TestLogfmtFlagScreenKeepsNothingWithCandidates(t *testing.T) {
 		// candidates, so the next request of the query starts no read to drop.
 		if beside != (i == 0) {
 			t.Fatalf("request %d: an unflagged read beside the screen: %v, want %v", i, beside, i == 0)
+		}
+	}
+}
+
+// TestLogfmtFlagScreenUndecidedAsksAfter: a screen that cannot decide (its count fails) refuses the window to the
+// flagged routes, which drop the unflagged answer asked beside it; the replica remembers it, so the next request of
+// the query starts no read to drop.
+//
+// conformance: quality/logfmt-flag-screen-clean-verdicts
+func TestLogfmtFlagScreenUndecidedAsksAfter(t *testing.T) {
+	const q = `sum by (method) (count_over_time({app="a"} | logfmt --strict [1m]))`
+	h := time.Now().Truncate(time.Hour).Add(-6 * time.Hour)
+	b := &flagScreenBackend{first: h.Add(-time.Hour), last: h.Add(5 * time.Hour), overlap: true, screenFails: true}
+	srv := b.server(t)
+	p := flagScreenProxy(t, srv.URL, time.Hour)
+	for i := 0; i < 2; i++ {
+		b.reset()
+		shift := time.Duration(i) * 5 * time.Minute // another window: the first one's unflagged answer is cached
+		_ = askFlagScreen(p, q, h.Add(10*time.Minute+shift), h.Add(2*time.Hour+shift))
+		calls, _, beside := b.snapshot()
+		if calls["screen"] != 1 || beside != (i == 0) {
+			t.Fatalf("request %d: calls %v, an unflagged read beside the screen: %v, want %v", i, calls, beside, i == 0)
 		}
 	}
 }

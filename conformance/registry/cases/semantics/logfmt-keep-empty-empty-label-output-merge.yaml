@@ -49,7 +49,7 @@ why: |
   before `path` (Loki 3 more `{level=...}` series).
 request:
   scope: query-grammar
-  entry: "TestLogfmtIdentityFlagsMatchLoki (internal/querycorpus): the sum without, sum by (e) and label_replace rows over lfm and lfe (both groups in every window) with --keep-empty, compared as written"
+  entry: "TestLogfmtIdentityFlagsMatchLoki (internal/querycorpus): the sum without (count_over_time, rate, bytes_over_time), sum by (e) and label_replace rows over lfm and lfe (both groups in every window) with --keep-empty, compared as written (the engine answer: query splitting and sharding off)"
   setup: "Send sum without (app) (count_over_time({app=\"lfe\"} | logfmt --keep-empty [1m])) as /loki/api/v1/query_range over lines `n=<k> e=` and `n=<k>` in turn."
 compare:
   mode: exact

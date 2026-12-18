@@ -1,0 +1,43 @@
+id: semantics/logfmt-unterminated-quote-ends-line
+title: "Loki's logfmt reads an unterminated quoted value to the end of the line, so no key after it is extracted; VictoriaLogs' unpack_logfmt reads on (open)"
+proves:
+  - loki_api_v1_query_range
+  - loki_api_v1_query
+consumer: explore
+why: |
+  Loki engine, 2026-12-18 (Loki 3.7.10), one stream per line form, `count_over_time({app=~"b."} | logfmt [5m])`:
+  `level=info msg="unterminated path=/b` and `level=info x="a\"b path=/h`
+  extract level alone (no path, no msg or x label) and carry no __error__ (a
+  `| __error__=""` filter keeps them); `=oops path=/c`, `"k k"=1 path=/d`, a
+  bare word (`k path=/f`) and `k== path=/g` keep path. VictoriaLogs' serve
+  oracle (the repo's pin) unpacks `msg="unterminated` as the value of msg and
+  reads path=/b after it. Under `sum by (level, path) (rate(... | logfmt
+  [5m]))` such lines are a `{level}` series without path in Loki and are
+  counted under their path in the proxy: on the stack (lf-flagsbad, 1h and
+  6h) Loki answered 12 series, the proxy 9 (main the same), and the 9 shared
+  series differ in value.
+
+  To do: read a bare `| logfmt` through the line screen the flagged leaf has
+  (lines the clean grammar does not match: the identity line read, which
+  parses as Loki does), or a lowering that blanks the keys after an
+  unterminated quote; windows past the line bound need a VictoriaLogs-side
+  rule. Then recorded engine rows in a CI differential.
+request:
+  scope: query-grammar
+  entry: "the Loki engine oracle (test/oracle/loki) and the VictoriaLogs serve oracle; no CI differential row yet (a delegated row may not add a difference to the metric differential's ratchet)"
+  setup: "sum by (level, path) (rate({app=\"lf-flagsbad\"} | logfmt [5m])): Send it as /loki/api/v1/query_range over lines that hold `msg=\"unterminated path=/b` beside clean `level=<l> method=GET path=<p> status=200` lines."
+compare:
+  mode: exact
+  fields: [data.result]
+  expect: "Loki's series: a line holding an unterminated quoted value before path is counted under {level} alone."
+gap:
+  status: open
+  impact: explore-visible
+  visual: none
+  visual_reason: 'series and values of a metric query'
+  effort: L
+  area: 'internal/queryplan/lower (unpack_logfmt lowering of a bare logfmt); the logfmt identity screen'
+  loki: 'an unterminated quoted value runs to the end of the line'
+  proxy: 'VictoriaLogs ends the value at the next space and extracts the keys after it'
+  planned_test: 'a recorded engine differential over the rows above (owed)'
+  clusters: []

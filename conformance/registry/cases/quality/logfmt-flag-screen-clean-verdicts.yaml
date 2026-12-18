@@ -28,10 +28,10 @@ why: |
   not settled. The unflagged query's answer is asked beside the count and
   dropped (its read canceled) when the count finds a candidate, so a clean
   window costs the longer of the two reads, not their sum, with the same two
-  reads per request. A replica that saw a query's count find candidates in the
-  last 10 minutes asks that query's unflagged answer after the count, only for
-  a clean window, so a window with candidates starts no read it drops after
-  its first request.
+  reads per request. A replica whose screen of a query did not prove the
+  window clean in the last 10 minutes (candidates, or a screen that could not
+  decide) asks that query's unflagged answer after the count, only for a clean
+  window, so such a window starts no read it drops after its first request.
 
   Measured on the stack (2026-12-18, Loki 3.7.10, VictoriaLogs v1.56, 20 lines
   a second; X-Loki-VL-Backend-Calls; before = this change's base, after = this
@@ -62,10 +62,14 @@ why: |
   the unflagged stats 15-17 ms; the count and the unflagged stats at once
   take the count's time. Two clients asking the same window at once: 4 calls
   in all, as one client alone (the second is answered by the first's reads).
-  The window with candidates measured one call more than before (the
-  unflagged read started beside the count and canceled); that measurement
-  predates the memo above, which leaves the first request of such a query
-  only with the extra call.
+  A window the screen does not prove clean drops the unflagged answer
+  started beside the count: its first request on a replica makes one call
+  more than before, the next ones none. Measured again with the memo (same
+  stack, `lf-perbad`, --strict, 400 as Loki): 24h cold 4 calls (before 3),
+  repeat 3/0/0, moved 60 s 3/3/3 (before 3/2/3), inside 3 (before 3); 6h
+  cold 3, moved 3/3/3, inside 3, as before; times 24-31 ms after, 25-32 ms
+  before. The clean control (--strict 24h) after the memo: cold 653 ms (4),
+  moved 26 ms (4), inside 24 ms (2); before 718 / 504 / 536 ms.
 
   The key holds, each length-prefixed and hashed: the verdict version, the
   VictoriaLogs gate set, the request's scope (tenant, routing, forwarded
@@ -105,5 +109,5 @@ gap:
   area: 'internal/proxy/logfmt_flag_screen_cache.go (flagScreenSpan, storeFlagScreenClean); internal/proxy/logfmt_flag_candidates.go (logfmtFlagCandidates, serveFlagsByCandidates)'
   loki: 'answers from its results cache per split; the flags change no cost there'
   proxy: 'settled clean hours kept in the shared tiers; the unflagged answer asked beside the count'
-  planned_test: 'TestFlagScreenCleanKeyKeepsEveryFieldApart, TestLogfmtFlagScreenKeepsSettledHoursClean, TestLogfmtFlagScreenKeepsNothingWithCandidates, TestLogfmtFlagScreenAsksUnflaggedBeside (internal/proxy); TestFleet_LogfmtFlagScreenVerdictsReachPeers (test/e2e-fleet)'
+  planned_test: 'TestFlagScreenCleanKeyKeepsEveryFieldApart, TestLogfmtFlagScreenKeepsSettledHoursClean, TestLogfmtFlagScreenKeepsNothingWithCandidates, TestLogfmtFlagScreenUndecidedAsksAfter, TestLogfmtFlagScreenAsksUnflaggedBeside (internal/proxy); TestFleet_LogfmtFlagScreenVerdictsReachPeers (test/e2e-fleet)'
   clusters: []
