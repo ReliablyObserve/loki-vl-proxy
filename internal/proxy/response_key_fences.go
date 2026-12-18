@@ -148,6 +148,7 @@ func responseKeyFencesForMode(r *http.Request, query string, site responseKeySit
 	b.add(otelLabelAfterParserResponseKeyVersion(query, jsonWord, logfmtWord))
 	b.add(storedSpellingResponseKeyVersion(query))
 	b.add(orderedLogfmtEvaluatorResponseKeyVersion(query, logfmtWord))
+	b.add(bareLevelCountFence(query, logfmtWord))
 	b.add(templateFunctionResponseKeyVersion(query))
 	b.add(regexpExactResponseKeyVersion(query))
 	// The listed logfmt row fence (semantics/unwrap-extraction-list-grouped-and-wide) ends the metric chains.

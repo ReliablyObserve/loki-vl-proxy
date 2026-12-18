@@ -269,6 +269,7 @@ func TestResponseKeyFencesByteIdentical(t *testing.T) {
 			// The ordered logfmt evaluator fence (semantics/ordered-logfmt-escaped-quote) follows it.
 			logfmtEvaluator := orderedLogfmtEvaluatorResponseKeyVersion(query, containsWord(query, "logfmt", spelledOtherwise(query)))
 			added += logfmtEvaluator
+			added += bareLevelCountFence(query, containsWord(query, "logfmt", spelledOtherwise(query)))
 			// The template function fence (semantics/line-format-template-functions) ends the query chains.
 			added += templateFunctionResponseKeyVersion(query)
 			// The regexp exact fence (semantics/regexp-line-filter-exact-below-vl-1-56) ends every chain.

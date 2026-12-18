@@ -185,8 +185,8 @@ func TestPlainStreamLabel_ExcludedNames(t *testing.T) {
 	}
 }
 
-// A slow or failing listing never adds latency to a query: the first
-// translation uses no names (the plain translation), a failed refresh is not
+// A slow or failing listing never adds latency to a query: a grouping by
+// level preserves it even on cold replicas. A failed refresh is not
 // retried within the retry window, and the query keeps working.
 func TestPlainStreamLabel_SlowOrFailingListingAddsNoLatency(t *testing.T) {
 	for name, mk := range map[string]func(*plainLabelsBackend){
@@ -194,16 +194,22 @@ func TestPlainStreamLabel_SlowOrFailingListingAddsNoLatency(t *testing.T) {
 		"429":  func(b *plainLabelsBackend) { b.status = http.StatusTooManyRequests },
 	} {
 		t.Run(name, func(t *testing.T) {
-			b := &plainLabelsBackend{names: []string{"app", "level"}}
+			b := &plainLabelsBackend{names: []string{"app", "level", "pod"}}
 			mk(b)
 			srv := httptest.NewServer(b)
 			defer srv.Close()
 			p := streamLabelsProxy(t, srv.URL, "buffered")
 			ctx := scopedRequest(p, "/").Context()
 			begin := time.Now()
+			// A listing-dependent query starts the refresh. Level grouping must
+			// already preserve the label while it is still missing.
+			const listed = `sum by (pod) (count_over_time({app="col"} | logfmt [5m]))`
+			if got, err := p.translateQueryWithContext(ctx, listed); err != nil || strings.Contains(got, "__lxsv") {
+				t.Fatalf("unlisted pod must keep its plain translation: %s %v", got, err)
+			}
 			got, err := p.translateQueryWithContext(ctx, `sum by (level) (count_over_time({app="col"} | logfmt [5m]))`)
-			if err != nil || strings.Contains(got, "__lxsv") {
-				t.Fatalf("cold translation must be the plain one: %s %v", got, err)
+			if err != nil || !strings.Contains(got, "copy level as __lxsv_level") || !strings.Contains(got, "from _stream") {
+				t.Fatalf("cold translation must preserve stream level: %s %v", got, err)
 			}
 			if d := time.Since(begin); d > 200*time.Millisecond {
 				t.Fatalf("translation waited %s for the listing", d)
@@ -223,6 +229,7 @@ func TestPlainStreamLabel_SlowOrFailingListingAddsNoLatency(t *testing.T) {
 				time.Sleep(20 * time.Millisecond)
 			}
 			for i := 0; i < 5; i++ {
+				p.translateQueryWithContext(ctx, listed)                                                        //nolint:errcheck
 				p.translateQueryWithContext(ctx, `sum by (level) (count_over_time({app="col"} | logfmt [5m]))`) //nolint:errcheck
 			}
 			p.streamLabelNames.mu.Lock()
@@ -472,5 +479,59 @@ func TestPlainStreamLabel_TenantMapReloadForgetsNames(t *testing.T) {
 	}
 	if got := p.knownTenantStreamLabelNames(latest); got != nil {
 		t.Fatalf("names listed under an earlier routing served to the current one: %v", got)
+	}
+}
+
+// conformance: semantics/logfmt-level-group-membership-residual, loki_api_v1_query_range, loki_api_v1_query
+func TestBareLevelCountCold(t *testing.T) {
+	const query = `sum by (level) (count_over_time({service_name="cache-redis"} | logfmt [1m]))`
+	srv := httptest.NewServer(&plainLabelsBackend{names: []string{"level"}})
+	defer srv.Close()
+	var previous string
+	for _, lower := range []bool{false, true} {
+		p := streamLabelsProxy(t, srv.URL, "buffered")
+		p.queryPlanLowering = lower
+		req := scopedRequest(p, "/")
+		ctx := context.WithValue(req.Context(), origRequestKey, req)
+		names := p.plainStreamLabelNamesFrom(ctx, query, func(context.Context) []string { t.Fatal("consulted tenant listing"); return nil })
+		if len(names) != 1 || names[0] != "level" {
+			t.Fatalf("got %v", names)
+		}
+		got, err := p.translateQueryWithContext(ctx, query)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tag := strings.Index(got, "from _stream")
+		copyAt := strings.Index(got, "copy level as __lxsv_level")
+		parser := strings.Index(got, "unpack_logfmt")
+		if tag < 0 || tag >= copyAt || copyAt >= parser || !strings.Contains(got[parser:], "__lxsv_level") {
+			t.Fatalf("lower=%t %s", lower, got)
+		}
+		if previous != "" && previous != got {
+			t.Fatalf("lowering mismatch %s vs %s", previous, got)
+		}
+		previous = got
+	}
+	for _, test := range []struct {
+		q    string
+		want bool
+	}{
+		{query, true},
+		{strings.Replace(query, "logfmt", "LOGFMT", 1), true},
+		{strings.Replace(query, "1m", "$__interval", 1), true},
+		{strings.Replace(query, "by", "without", 1), false},
+		{strings.Replace(query, "(level)", "(level, detected_level)", 1), false},
+		{strings.Replace(query, "sum", "max", 1), false},
+		{strings.Replace(query, "logfmt", "json", 1), false},
+		{strings.Replace(query, "logfmt", "logfmt --strict", 1), false},
+		{strings.Replace(query, "logfmt", "logfmt level", 1), false},
+		{strings.Replace(query, "count_over_time", "rate", 1), false},
+		{strings.Replace(query, "logfmt", "logfmt | level=\"info\"", 1), false},
+	} {
+		for _, site := range []responseKeySite{responseKeyCompatQuery, responseKeyCompatQueryRange, responseKeyInnerQueryRange} {
+			if got := strings.Contains(responseKeyFences(httptest.NewRequest("GET", "/", nil), test.q, site), bareLevelCountVersion); got != test.want {
+				t.Errorf("%s site=%d fence=%t", test.q, site, got)
+			}
+		}
 	}
 }
