@@ -207,7 +207,7 @@ func TestStripUnwrapCounter(t *testing.T) {
 // Loki's parsers (the counter cannot tell VictoriaLogs' rendering of an array or
 // a boolean from a string, nor a parsed key from a stored field of the same
 // name). Each row is checked against Loki 3.7.7's answer on the same line.
-// conformance: semantics/unwrap-conversion-error, parser-error-and-label-collision
+// conformance: semantics/unwrap-conversion-error, semantics/unwrap-conversion-error-keep-and-pattern, parser-error-and-label-collision
 func TestUnwrapLokiLabels(t *testing.T) {
 	jsonLine := `{"a":[1,2],"b":null,"c":true,"d":5,"e":{"x":1},"f":"[1,2]","g":"7","s":"abc"}`
 	stream := map[string]string{"service_name": "pay", "detected_level": "unknown"}
@@ -248,7 +248,7 @@ func TestUnwrapLokiLabels(t *testing.T) {
 		{"regexp captures", `sum_over_time({a="b"} | regexp "took (?P<ms>\\S+)" | unwrap ms [5m])`, "took 12x", nil, "ms", "12x", true},
 		{"drop removes the label", `sum_over_time({a="b"} | logfmt | drop y | unwrap y [5m])`, "y=abc", nil, "y", "", true},
 		{"label_format writing the label is not reproduced", `sum_over_time({a="b"} | logfmt | label_format y="{{.x}}" | unwrap y [5m])`, "x=abc", nil, "y", "", false},
-		{"pattern is not reproduced", `sum_over_time({a="b"} | pattern "<_> <y>" | unwrap y [5m])`, "a abc", nil, "y", "", false},
+		{"pattern captures", `sum_over_time({a="b"} | pattern "<_> <y>" | unwrap y [5m])`, "a abc", nil, "y", "abc", true},
 		{"json list alias reads its key", `sum_over_time({a="b"} | json y="v" | unwrap y [5m])`, `{"v":"abc"}`, nil, "y", "abc", true},
 		{"json list path is not reproduced", `sum_over_time({a="b"} | json y="v.w" | unwrap y [5m])`, `{"v":{"w":"abc"}}`, nil, "y", "", false},
 		{"json list key holding an object is not reproduced", `sum_over_time({a="b"} | json v | unwrap v [5m])`, `{"v":{"w":"abc"}}`, nil, "v", "", false},
@@ -314,6 +314,39 @@ type conversionFakeVL struct {
 	reads     int
 }
 
+// lookupKeptFields are the fields a lookup's fields pipe keeps (a keep stage's), as VictoriaLogs answers them; nil
+// when the lookup has none.
+func lookupKeptFields(query string) map[string]bool {
+	q, err := logsql.Parse(query)
+	if err != nil {
+		return nil
+	}
+	var kept map[string]bool
+	for _, p := range q.Pipes {
+		if f, ok := p.(logsql.PipeFields); ok {
+			kept = map[string]bool{}
+			for _, l := range f.Labels {
+				kept[l] = true
+			}
+		}
+	}
+	return kept
+}
+
+// projectRow is row with only the kept fields and the gate's own (__lvp_*), all of it when kept is nil.
+func projectRow(row map[string]string, kept map[string]bool) map[string]string {
+	if kept == nil {
+		return row
+	}
+	out := map[string]string{}
+	for k, v := range row {
+		if kept[k] || strings.HasPrefix(k, "__lvp_") {
+			out[k] = v
+		}
+	}
+	return out
+}
+
 func newConversionFakeVL(t *testing.T, fake *conversionFakeVL) *httptest.Server {
 	t.Helper()
 	// The lookup is the counting gate with the flagged rows kept: the format that opens the gate names the
@@ -361,13 +394,14 @@ func newConversionFakeVL(t *testing.T, fake *conversionFakeVL) *httptest.Server 
 						conv = c
 					}
 				}
+				kept := lookupKeptFields(query)
 				for _, row := range fake.rows {
 					// the conversion's own verdict: a value outside the syntax, or one that overflows
 					if v := row[field]; v != "" {
 						if _, err := convertUnwrap(v, conv); err == nil {
 							continue
 						}
-						b, _ := json.Marshal(row)
+						b, _ := json.Marshal(projectRow(row, kept))
 						_, _ = w.Write(append(b, '\n'))
 					}
 				}
@@ -384,7 +418,7 @@ func newConversionFakeVL(t *testing.T, fake *conversionFakeVL) *httptest.Server 
 // parser gives the line another value (an array, a key named like stored
 // metadata), where the metric's answer stands. The status the route records is
 // the status sent.
-// conformance: semantics/unwrap-conversion-error, status-400, parser-error-and-label-collision, loki_api_v1_query_range, loki_api_v1_query
+// conformance: semantics/unwrap-conversion-error, semantics/unwrap-conversion-error-keep-and-pattern, status-400, parser-error-and-label-collision, loki_api_v1_query_range, loki_api_v1_query
 func TestUnwrapConversionErrorAnswersLokiText(t *testing.T) {
 	at := time.Unix(1700000000, 0)
 	stream := `{detected_level="unknown",service_name="pay"}`
@@ -476,6 +510,18 @@ func TestUnwrapConversionErrorAnswersLokiText(t *testing.T) {
 		{"sum of absent_over_time", "/loki/api/v1/query_range", rangeParams(`sum(absent_over_time({service_name="pay"} | logfmt | unwrap v [5m]))`),
 			[]map[string]string{logfmtBad}, []map[string]string{storedLogfmt},
 			`{__error__="SampleExtractionErr", __error_details__="strconv.ParseFloat: parsing \"x7\": invalid syntax", detected_level="unknown", service_name="pay", v="x7"}`},
+		// A keep before the unwrap lowers to a fields pipe; the lookup keeps _stream_id past it, so the flagged row is
+		// read again as stored and Loki's error names the kept labels.
+		{"a keep before the unwrap", "/loki/api/v1/query_range", rangeParams(`first_over_time({service_name="pay"} | logfmt | keep service_name, v | unwrap v [5m])`),
+			[]map[string]string{logfmtBad}, []map[string]string{storedLogfmt},
+			`{__error__="SampleExtractionErr", __error_details__="strconv.ParseFloat: parsing \"x7\": invalid syntax", service_name="pay", v="x7"}`},
+		{"a keep before the unwrap under a sum, instant", "/loki/api/v1/query", url.Values{"query": {`sum(stddev_over_time({service_name="pay"} | logfmt | keep service_name, v | unwrap v [5m]))`}, "time": {strconv.FormatInt(badTS.Add(time.Minute).UnixNano(), 10)}},
+			[]map[string]string{logfmtBad}, []map[string]string{storedLogfmt},
+			`{__error__="SampleExtractionErr", __error_details__="strconv.ParseFloat: parsing \"x7\": invalid syntax", service_name="pay", v="x7"}`},
+		// A pattern parser's capture: Loki's pattern parser reads "v=x7 t=abc" into y after the first space.
+		{"a pattern parser's capture", "/loki/api/v1/query_range", rangeParams(`sum_over_time({service_name="pay"} | pattern "<_> <y>" | unwrap y [5m])`),
+			[]map[string]string{row(badTS, "n=1 v=x7 t=abc", map[string]string{"y": "v=x7 t=abc"})}, []map[string]string{storedLogfmt},
+			`{__error__="SampleExtractionErr", __error_details__="strconv.ParseFloat: parsing \"v=x7 t=abc\": invalid syntax", detected_level="unknown", service_name="pay", y="v=x7 t=abc"}`},
 		{"a JSON array VictoriaLogs renders as a string", "/loki/api/v1/query_range", rangeParams(`sum by (service_name) (sum_over_time({service_name="pay"} | json | unwrap v [5m]))`),
 			[]map[string]string{row(badTS, `{"v":[1,2]}`, map[string]string{"v": "[1,2]"})}, []map[string]string{row(badTS, `{"v":[1,2]}`, nil)}, ""},
 		{"a parsed key named like stored metadata", "/loki/api/v1/query_range", rangeParams(`sum by (service_name) (sum_over_time({service_name="pay"} | logfmt | unwrap x [5m]))`),

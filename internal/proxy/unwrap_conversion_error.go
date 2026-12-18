@@ -1472,7 +1472,7 @@ func (c *unwrapCheck) lookupHit(ctx context.Context, p *Proxy, probe unwrapError
 	if c.query != "" {
 		base = lower.UnwrapLookupBase(resolvedPlan(dynamicQuery(c.query)), base)
 	}
-	query := unwrapLookupQuery(base, h.field, h.conv)
+	query := unwrapLookupQuery(unwrapLookupRead(base), h.field, h.conv)
 	started := time.Now()
 	observe := func(outcome string) {
 		if probe.numeric {
@@ -1480,7 +1480,7 @@ func (c *unwrapCheck) lookupHit(ctx context.Context, p *Proxy, probe unwrapError
 		}
 	}
 	if probe.numeric {
-		query = h.base + " " + numericErrorLookupPipe
+		query = unwrapLookupRead(h.base) + " " + numericErrorLookupPipe
 		if !c.instant && c.step > probe.window {
 			query = withWindowPhaseFilter(ctx, query, c.start.Add(-probe.offset), c.step, probe.window)
 		}
@@ -1640,6 +1640,17 @@ func orderedJSONScalarText(value []byte, kind jsonparser.ValueType) string {
 		}
 	}
 	return string(value)
+}
+
+// unwrapLookupRead is base as the conversion check reads its flagged rows: a keep stage's fields pipe keeps
+// _stream_id too, so each row can be read again as stored (unwrapStoredRow, unwrapStoredRows). Without it a keep
+// before the unwrap left the rows without their id, no row was replayed and Loki's error was lost. Every other
+// read is base as it is.
+func unwrapLookupRead(base string) string {
+	if out, ok := logsql.FieldsKeepStreamID(base); ok {
+		return out
+	}
+	return base
 }
 
 // unwrapFormattedField carries the lookup's line (after the query's line_format stages) with the stored row.
@@ -2074,21 +2085,34 @@ func unwrapParseLine(stage *logqlpkg.ParserStage, line string, labels map[string
 		}
 		unwrapPackedLabels(line, add)
 		return true
-	case logqlpkg.ParserRegexp:
-		re, err := regexp.Compile(unwrapRegexpParam(stage.Param))
-		if err != nil {
-			return false
-		}
-		m := re.FindStringSubmatch(line)
-		for i, name := range re.SubexpNames() {
-			if name == "" || i >= len(m) || m == nil {
-				continue
-			}
-			add(name, m[i], false)
-		}
-		return true
+	case logqlpkg.ParserRegexp, logqlpkg.ParserPattern:
+		return unwrapParseCaptures(stage, line, labels, parsed, add)
 	}
 	return false
+}
+
+// unwrapParseCaptures is a regexp or pattern parser over line: its named captures are parsed labels. The pattern
+// parser is the one the template evaluator runs (recorded from Loki's engine: TestTemplateParsersMatchLoki).
+func unwrapParseCaptures(stage *logqlpkg.ParserStage, line string, labels map[string]string, parsed map[string]bool, add func(name, value string, last bool)) bool {
+	if stage.Type == logqlpkg.ParserPattern {
+		if stage.Param == "" {
+			return false
+		}
+		templatePatternParse(stage.Param, line, labels, parsed)
+		return true
+	}
+	re, err := regexp.Compile(unwrapRegexpParam(stage.Param))
+	if err != nil {
+		return false
+	}
+	m := re.FindStringSubmatch(line)
+	for i, name := range re.SubexpNames() {
+		if name == "" || i >= len(m) || m == nil {
+			continue
+		}
+		add(name, m[i], false)
+	}
+	return true
 }
 
 // unwrapParseList is a json or logfmt stage with an extraction list over line (false: not reproduced).

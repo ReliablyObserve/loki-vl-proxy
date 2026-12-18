@@ -19,6 +19,10 @@ why: |
   (TestJSONErrorProbesNumericFilterTail; the metric differential). `status >= 1s` still names the
   JSONParserErr of a failing line where Loki fails first on the LabelFilterErr of a parsed line
   (semantics/label-filter-numeric-error-label).
+
+  Closed: an unwrap after a keep stage or a pattern parser over a value that does not convert answers Loki's
+  SampleExtractionErr (semantics/unwrap-conversion-error-keep-and-pattern); 14 rows left the list, 10 of them
+  listed under this case.
 request:
   method: GET
   path: /loki/api/v1/query_range

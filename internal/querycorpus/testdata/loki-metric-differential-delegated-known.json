@@ -113,14 +113,6 @@
     "delegation": "VectorAgg route pipeline",
     "q": "avg without (pod) (count_over_time({app=\"uw\"} | logfmt [30s]))"
   },
-  "q-0cb3604c2575": {
-    "case": "semantics/last-over-time-vl149-row-max-wrong-row",
-    "classes": {
-      "answers status 200 where Loki answers 400": "Loki fails the query on a pipeline error series; the proxy answers 200"
-    },
-    "delegation": "VectorAgg route unwrap pipeline",
-    "q": "sum by (service_name) (last_over_time({service_name=\"payment-service\"} | logfmt | keep service_name, amount | unwrap amount [5m]))"
-  },
   "q-0cdf65234e48": {
     "case": "semantics/delegated-evaluated-level-values-differ",
     "classes": {
@@ -470,14 +462,6 @@
     "delegation": "RangeAgg route pipeline",
     "q": "count_over_time({app=\"a\"} | logfmt | level=\"error\" and duration>1000 [5m])"
   },
-  "q-3f226c43f8fe": {
-    "case": "semantics/delegated-metric-status-differs",
-    "classes": {
-      "answers status 200 where Loki answers 400": "Loki fails the query on a pipeline error series; the proxy answers 200"
-    },
-    "delegation": "LabelReplace operand RangeAgg route unwrap pipeline",
-    "q": "label_replace(first_over_time({app=\"api-gateway\"} | json | keep app, duration_ms | unwrap duration_ms [5m]), \"svc\", \"$1\", \"app\", \"(.*)\")"
-  },
   "q-3f6f296266f5": {
     "case": "semantics/delegated-metric-series-set-differs",
     "classes": {
@@ -496,14 +480,6 @@
     },
     "delegation": "RangeAgg LogSelect unpack label read",
     "q": "max_over_time({app=\"x\"} | unpack | unwrap duration_seconds(v) | __error_details__=\"\" | __error__!=\"SampleExtractionErr\" [1m])"
-  },
-  "q-3ffae3213380": {
-    "case": "semantics/delegated-metric-status-differs",
-    "classes": {
-      "answers status 200 where Loki answers 400": "Loki fails the query on a pipeline error series; the proxy answers 200"
-    },
-    "delegation": "VectorAgg route unwrap pipeline",
-    "q": "sum(stddev_over_time({app=\"api-gateway\"} | json | keep app, duration_ms | unwrap duration_ms [5m]))"
   },
   "q-40c7ce8d93a5": {
     "case": "semantics/delegated-metric-values-differ",
@@ -599,14 +575,6 @@
     },
     "delegation": "VectorAgg route pipeline",
     "q": "count without (pod) (count_over_time({app=\"uw\"} | logfmt [5m]))"
-  },
-  "q-502b4758933f": {
-    "case": "semantics/delegated-metric-status-differs",
-    "classes": {
-      "answers status 200 where Loki answers 400": "Loki fails the query on a pipeline error series; the proxy answers 200"
-    },
-    "delegation": "VectorAgg route unwrap quantile",
-    "q": "sum by (app) (quantile_over_time(0.9, {app=\"api-gateway\"} | json | keep app, duration_ms | unwrap duration_ms [5m]))"
   },
   "q-506bdf2bafcd": {
     "case": "semantics/delegated-metric-values-differ",
@@ -746,14 +714,6 @@
     "delegation": "RangeAgg route pipeline",
     "q": "count_over_time({app=~\"bare-.*\"} | logfmt [1m])"
   },
-  "q-5e7bb48a4266": {
-    "case": "semantics/delegated-metric-status-differs",
-    "classes": {
-      "answers status 200 where Loki answers 400": "Loki fails the query on a pipeline error series; the proxy answers 200"
-    },
-    "delegation": "RangeAgg route unwrap pipeline",
-    "q": "first_over_time({app=\"api-gateway\"} | json | keep app, duration_ms | unwrap duration_ms [5m])"
-  },
   "q-60cec6f044a9": {
     "case": "semantics/nested-value-guard",
     "classes": {
@@ -761,14 +721,6 @@
     },
     "delegation": "VectorAgg route pipeline",
     "q": "sum(count_over_time({app=\"ngv\"} | json | error_name=\"ErrX\" [5m]))"
-  },
-  "q-61d281aff53f": {
-    "case": "semantics/keep-before-parser-unwrap-identity",
-    "classes": {
-      "answers status 200 where Loki answers 400": "Loki fails the query on a pipeline error series; the proxy answers 200"
-    },
-    "delegation": "VectorAgg route unwrap quantile",
-    "q": "sum by (app) (quantile_over_time(0.9, {app=\"api-gateway\"} | keep app | json | unwrap duration_ms [5m]))"
   },
   "q-629d46796659": {
     "case": "semantics/delegated-metric-status-differs",
@@ -807,14 +759,6 @@
     },
     "delegation": "VectorAgg LogSelect json extraction",
     "q": "sum by (gk_verb) (count_over_time({app=\"compat-grouping-<ts>\"} | json gk_verb=\"[\\\"gk.verb\\\"]\" | drop __error__,__error_details__ | gk_verb!=\"\" [60s]))"
-  },
-  "q-68a1b9d12586": {
-    "case": "semantics/delegated-metric-status-differs",
-    "classes": {
-      "answers status 200 where Loki answers 400": "Loki fails the query on a pipeline error series; the proxy answers 200"
-    },
-    "delegation": "VectorAgg route unwrap pipeline",
-    "q": "max by (app) (avg_over_time({app=\"api-gateway\"} | json | keep app, pod, duration_ms | unwrap duration_ms [5m]))"
   },
   "q-6939e75421cc": {
     "case": "semantics/delegated-metric-series-set-differs",
@@ -864,14 +808,6 @@
     "delegation": "VectorAgg route pipeline",
     "q": "avg without (pod) (rate({app=\"uw\"} | logfmt [5m]))"
   },
-  "q-6c8c79541e25": {
-    "case": "semantics/delegated-metric-status-differs",
-    "classes": {
-      "answers status 200 where Loki answers 400": "Loki fails the query on a pipeline error series; the proxy answers 200"
-    },
-    "delegation": "VectorAgg route unwrap pipeline",
-    "q": "sum by (app) (last_over_time({app=\"api-gateway\"} | json | keep app, duration_ms | unwrap duration_ms [5m]))"
-  },
   "q-727deec7036d": {
     "case": "semantics/extraction-list-empty-label",
     "classes": {
@@ -887,14 +823,6 @@
     },
     "delegation": "RangeAgg route unwrap pipeline",
     "q": "sum_over_time({app=\"uw\"} | json | unwrap amount | __error__=\"\" [30s])"
-  },
-  "q-739697b23f65": {
-    "case": "semantics/delegated-metric-status-differs",
-    "classes": {
-      "answers status 200 where Loki answers 400": "Loki fails the query on a pipeline error series; the proxy answers 200"
-    },
-    "delegation": "RangeAgg route unwrap pipeline",
-    "q": "sum_over_time({a=\"b\"} | pattern \"<_> <y>\" | unwrap y [5m])"
   },
   "q-73f33070a9a1": {
     "case": "semantics/delegated-metric-series-set-differs",
@@ -1037,14 +965,6 @@
     "delegation": "RangeAgg route pipeline",
     "q": "count_over_time({app=\"gap-bare\"} | logfmt [300s])"
   },
-  "q-8989cb5e3b45": {
-    "case": "semantics/delegated-metric-status-differs",
-    "classes": {
-      "answers status 200 where Loki answers 400": "Loki fails the query on a pipeline error series; the proxy answers 200"
-    },
-    "delegation": "VectorAgg route unwrap stdvar",
-    "q": "sum(stdvar_over_time({app=\"api-gateway\"} | json | keep app, duration_ms | unwrap duration_ms [5m]))"
-  },
   "q-8c1ad88466dd": {
     "case": "semantics/delegated-evaluated-level-values-differ",
     "classes": {
@@ -1061,14 +981,6 @@
     },
     "delegation": "VectorAgg route unwrap pipeline",
     "q": "count by (level) (last_over_time({service_name=\"api-gateway\"} | json | unwrap duration_ms | __error__=\"\" [5m]))"
-  },
-  "q-921ac71182a8": {
-    "case": "semantics/delegated-metric-status-differs",
-    "classes": {
-      "answers status 200 where Loki answers 400": "Loki fails the query on a pipeline error series; the proxy answers 200"
-    },
-    "delegation": "VectorAgg route unwrap pipeline",
-    "q": "sum(last_over_time({service_name=\"payment-service\"} | logfmt | keep service_name, amount | unwrap amount [5m]))"
   },
   "q-93af1e7c5bd1": {
     "case": "semantics/delegated-metric-series-set-differs",
@@ -1107,14 +1019,6 @@
     },
     "delegation": "VectorAgg route pipeline",
     "q": "min without (pod) (rate({app=\"uw\"} | logfmt [1m]))"
-  },
-  "q-96ae98412c5b": {
-    "case": "semantics/unwrap-rate-counter-window-extrapolation",
-    "classes": {
-      "answers status 200 where Loki answers 400": "Loki fails the query on a pipeline error series; the proxy answers 200"
-    },
-    "delegation": "VectorAgg route unwrap rate_counter",
-    "q": "sum(rate_counter({app=\"api-gateway\"} | json | keep app, duration_ms | unwrap duration_ms [5m]))"
   },
   "q-985e252df28b": {
     "case": "profiles/json-extraction-list-missing-key",
@@ -1290,14 +1194,6 @@
     },
     "delegation": "Rank operand VectorAgg route evaluated level",
     "q": "topk(2, stddev by (app) (count_over_time({env=\"production\"}[5m])))"
-  },
-  "q-b93e080d508b": {
-    "case": "semantics/keep-identity-outer-by-drops-kept-label",
-    "classes": {
-      "answers status 200 where Loki answers 400": "Loki fails the query on a pipeline error series; the proxy answers 200"
-    },
-    "delegation": "VectorAgg route unwrap pipeline",
-    "q": "sum by (app) (stddev_over_time({app=\"api-gateway\"} | json | keep app, pod, duration_ms | unwrap duration_ms [5m]))"
   },
   "q-b9cbf9cb22aa": {
     "case": "semantics/delegated-metric-values-differ",
@@ -1700,14 +1596,6 @@
     },
     "delegation": "VectorAgg route pipeline",
     "q": "sum by (app) (count_over_time({app=\"nginx-ingress\",env=\"production\"} | pattern \"<_> - - <_> \\\"<method> <uri> <_>\\\" <status> <size>\" | status >= 400 [5m]))"
-  },
-  "q-fd418e5c1fb4": {
-    "case": "semantics/delegated-metric-status-differs",
-    "classes": {
-      "answers status 200 where Loki answers 400": "Loki fails the query on a pipeline error series; the proxy answers 200"
-    },
-    "delegation": "RangeAgg route unwrap quantile",
-    "q": "quantile_over_time(0.9, {app=\"api-gateway\"} | json | keep app, duration_ms | unwrap duration_ms [5m])"
   },
   "q-fdac20a3c2b9": {
     "case": "semantics/delegated-evaluated-level-values-differ",
