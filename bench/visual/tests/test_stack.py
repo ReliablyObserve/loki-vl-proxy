@@ -28,6 +28,25 @@ class StackFixtureTest(unittest.TestCase):
             self.assertEqual(line, "level=info msg=miss")
             self.assertEqual(metadata, {"level": "warn"})
 
+    def test_stored_json_gap_preserves_the_stream_label_and_excludes_the_plain_line(self):
+        backend = type("Backend", (), {"loki": "http://loki", "vl": "http://vl"})()
+        end = 7200
+        with patch.object(stack.urllib.request, "urlopen") as send:
+            stack.seed_stored_json_gap(backend, end)
+        loki, vl = [call.args[0] for call in send.call_args_list]
+        self.assertEqual(loki.data, vl.data)
+        self.assertTrue(vl.full_url.endswith("/insert/loki/api/v1/push?disable_message_parsing=1"))
+        stream = json.loads(loki.data)["streams"][0]
+        self.assertEqual(stream["stream"], {"service_name": "stored-json", "pipeline": "logs/loki"})
+        for ts, _ in stream["values"]:
+            self.assertTrue(900 < end - int(ts) / 10**9 < 3600)
+        plain, parsed = stream["values"]
+        self.assertEqual(json.loads(parsed[1])["pipeline"], "other")
+        self.assertRaises(ValueError, json.loads, plain[1])
+        for step in (2, 5, 10, 15, 30, 60):
+            hits = [line for ts, line in stream["values"] if (-int(ts)) % (step * 10**9) < 10**9]
+            self.assertEqual(hits, [parsed[1]])
+
     def test_precision_fixture_preserves_explore_windows_outside_landing(self):
         backend = type("Backend", (), {"loki": "http://loki", "vl": "http://vl"})()
         end = 7200
