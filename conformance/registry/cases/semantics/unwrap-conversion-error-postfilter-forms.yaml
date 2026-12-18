@@ -67,8 +67,8 @@ why: |
   generator's payment-service lines) the row's range answer names a different
   series on 39 or 40 of 40 repeats, and none of 20 checked is a series of
   the request's first failing step: each of 24 sampled names a line 890 to
-  1080 s before the end, the first step of the frontend's last 1h split, the sub-query that
-  answers first. Recorded at 1h, it named
+  1080 s (1h range) or 810 to 1030 s (6h range) before the end, in the first
+  step of the frontend's last 1h split. Recorded at 1h, it named
   `{... msg="payment processed", tx_id="tx_4e189ecc", user_id="usr_888"}`.
   With the frontend's split off (-querier.split-queries-by-interval=0, a
   test-only overlay, 2026-12-18, VictoriaLogs v1.56.0, proxy with
@@ -80,9 +80,15 @@ why: |
   The proxy's 400 named a first-step series in 10 of 10 requests at each range
   (`{... msg="payment retry", tx_id="tx_04e42280"}` at 1h). Status,
   content type, and the text before and after the series are byte-equal to
-  Loki's in every answer. The split's choice is a frontend artefact; the
-  rule held in CI is first-step membership (TestPlanMatchesLokiOnMetricQueries
-  replays the engine's recorded choices for this row, as above).
+  Loki's in every answer. The proxy's own choice is not fixed either at 6h (2
+  distinct texts in 3 requests, 4 in 10; one at 1h), each a first-step series. The
+  split's choice is a frontend artefact; the rule held in CI is first-step
+  membership on the request's own grid: TestPlanMatchesLokiOnMetricQueries
+  accepts the proxy's 400 for this row only when the series it names is one
+  of the first failing step's series in the engine's recorded draws and its
+  complete answer is byte-equal to the engine's answer naming that series
+  (the rule TestCompareMetricLokiAcceptsOnlyLokisAnswerForTheSameSeries
+  holds).
 request:
   method: GET
   path: /loki/api/v1/query_range
