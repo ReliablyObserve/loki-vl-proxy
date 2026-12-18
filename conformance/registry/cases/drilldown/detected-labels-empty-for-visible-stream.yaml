@@ -11,6 +11,18 @@ why: |
   Loki returned 130 log entries and the requested field breakdowns from
   the same fixture. The conditions under which Loki omits the labels
   still need a controlled lifecycle test.
+
+  Measured on the bench stack (Loki 3.7.10, a stream of the stream label
+  names set pushed during a 1h seed, its chunks flushed, its data older than
+  30m; recorded in bench/ab/tests/fixtures/loki-detected-labels-window.json):
+  /labels and /series list the stream at every window, but detected_labels
+  answers `{}` for a window shorter than about 2h45m ending now and lists the
+  eight labels for a longer one (the boundary lies between 9500 s and 10000 s
+  in three rounds a minute apart and moved neither with the clock nor with
+  five minutes of settling). A stream still held by the ingester is listed at
+  every window. So the empty answer depends on the window and on the stream
+  having left the ingester, not on the labels. The proxy lists the labels at
+  every window.
 request:
   method: GET
   path: /loki/api/v1/detected_labels
@@ -21,7 +33,7 @@ request:
 compare:
   mode: observed
   fields: [detectedLabels.label]
-  expect: Compare the stream labels with Loki before and after a flush, over the same settled window.
+  expect: Compare the stream labels with Loki before and after a flush, over the same settled window; a flushed stream over a window shorter than about 2h45m is empty in Loki.
 gap:
   status: open
   impact: drilldown-visible
