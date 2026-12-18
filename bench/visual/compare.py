@@ -999,7 +999,7 @@ def _index_stats(a, b, earlier=()):
     When Loki reads the same chunks from its ingesters and from its store, its entries and its chunk count are both an
     exact whole multiple of the proxy's while its streams stay equal. That signature alone would also fit a proxy that
     undercounts by exactly 1/k, so it is explained only with evidence that Loki's own count moved and the proxy's did
-    not: `earlier`, Loki's answers to the same request in the first pass of this run, must include one whose streams,
+    not: `earlier`, Loki's answers to the same request in this run must include one whose streams,
     entries and chunks equal the proxy's current numbers. Without that evidence the difference stays counted, as does
     any other difference in streams or entries, including entries that are not a multiple of the proxy's."""
     if {k: a.get(k) for k in ("streams", "entries")} != {k: b.get(k) for k in ("streams", "entries")}:
@@ -1092,7 +1092,7 @@ def explain_one_sided(key):
 
 def explain_vs_loki(key, a, b, earlier=()):
     """Why the PR's answer a differs from Loki's answer b by design, or None (a real difference). earlier: Loki's
-    answers to the same request in the first pass of this run (empty in the first pass itself)."""
+    answers to the same request in the seed check or first pass of this run."""
     if not isinstance(a, dict) or not isinstance(b, dict):
         return None
     if key[0] == "query":
@@ -1235,6 +1235,8 @@ def main():
             os.unlink(path)
     from plan import load_spec
     spec = load_spec()
+    seed_path = Path(a.out, "seed-index-stats.json")
+    seed_stats = load_json(seed_path) if seed_path.exists() else {}
     plan_path = os.path.join(a.out, "plan.json")
     plan = load_json(plan_path) if os.path.exists(plan_path) else {}
     runtime_required = bool(plan.get("runtime_proof", {}).get("required"))
@@ -1273,6 +1275,15 @@ def main():
         if os.path.exists(first_loki):
             records(first_loki, earlier, {})
         sl, l = records(os.path.join(d, "loki.json"), raw["loki"], gap["loki"]) if has_loki else (True, {})
+        # Only the very same resource URL on this shard, with one identical answer from both builds.
+        for params, proof in seed_stats.items():
+            key = ("resource", "/api/datasources/uid/*/resources/index/stats?" + params)
+            answers = raw["pr"].get(key, [])
+            stats = proof.get("stats") if isinstance(proof, dict) else None
+            if (isinstance(stats, dict) and stats.get("entries") == proof.get("count")
+                    and stats.get("streams") == proof.get("series") and len(answers) == 1
+                    and answers == raw["main"].get(key) and len(raw["loki"].get(key, [])) == 1):
+                earlier[key].append(stats)
         references = load_json(os.path.join(d, "loki.json")).get("step_references") or [] if has_loki else []
         page_entry = next((x for x in spec["pages"] if x["id"] == page), {})
         adjusted = (raw["pr"], references, STEP_ADAPT_CASE in (page_entry.get("fixes") or []))
