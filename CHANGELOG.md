@@ -154,6 +154,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   more series over the range than the proxy holds at once (20,000), each step's few,
   is read in spans of steps whose windows hold no more lines than that, up to four
   at a time, and the spans' answers joined in step order.
+- The performance comparison now records Loki's detected labels for 6h
+  and 24h before the benchmark flush can empty the reference response.
 
 ## [2.482.0] - 2026-12-18
 
