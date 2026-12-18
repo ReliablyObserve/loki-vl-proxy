@@ -61,7 +61,9 @@ func firstDiff(a, b string) string {
 }
 
 // comparable is the answer in the form two answers are compared in. The labels, label values and detected labels
-// answers are compared as their raw bytes. The other answers (log streams, metric results, series, volume) are
+// answers are compared as their raw bytes, except that one trailing newline is ignored: an answer read from the cache
+// lacks the newline the fresh one ends with, on main and for a control stream alike (not a name effect: the open case
+// profiles/json-answers-trailing-newline). The other answers (log streams, metric results, series, volume) are
 // compared as the same JSON value: the proxy writes the members of a label object in no fixed order (neither does
 // Loki), and a Loki-style answer carries a query stats block whose timings differ per run, so the stats are dropped
 // and the keys sorted before the comparison.
