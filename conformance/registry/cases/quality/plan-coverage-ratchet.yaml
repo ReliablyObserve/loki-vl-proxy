@@ -15,14 +15,19 @@ why: |
   documented case, named in the pull request body ("Plan coverage growth:" line), and the required conformance job holds
   every pull request's section to its base commit's. Every test that skips without LVP_RUN_ORACLES=1 is run by a
   workflow or listed local-only with its reason, and the list only shrinks.
+  Issue #2163 exposed missing VictoriaLogs answers when logfmt probes raced. The race shard checks the
+  caller="a.go:1" and method="card" controls even when no recordings change. Conformance also checks each
+  added or changed metric recording against the PR base. LVP_METRIC_REPLAY_STRESS=1 checks the full corpus.
 request:
   scope: test
-  entry: 'go test ./internal/querycorpus -run "^(TestPlanMatchesLokiOnMetricQueries|TestMetricCoverageDirections|TestOracleTestsRunInCIOrAreListed|TestOracleTestScanSeesASkip)$"'
+  entry: 'go test ./internal/querycorpus -run "^(TestPlanMatchesLokiOnMetricQueries|TestMetricCoverageDirections|TestOracleTestsRunInCIOrAreListed|TestOracleTestScanSeesASkip)$" && go test -race ./internal/querycorpus -count=1 -run "^TestMetricReplayStability$"'
 compare:
   mode: exact
   expect: |
     Every compared row's answer equals Loki's or is listed; a count that moves the wrong way fails the test or the
-    re-record.
+    re-record. Each audited request on each VictoriaLogs version must find its recorded answers on at least 38
+    of 40 first attempts under -race with GOMAXPROCS=2. This check does not retry missing probes. The separate
+    differential continues comparing answers against Loki.
 gap:
   status: fixed
   fixed_by: "pending"
@@ -31,6 +36,6 @@ gap:
   area: 'internal/querycorpus plan_loki_vl_metric_diff_test.go, plan_coverage_ratchet_test.go, oracle_tests_ci_test.go; conformance/registry/oracle-tests.json'
   loki: 'n/a (test coverage)'
   proxy: 'delegated metric rows were not compared with Loki; coverage counts could grow'
-  planned_test: 'TestPlanMatchesLokiOnMetricQueries, TestMetricCoverageDirections, TestMetricCoverageAgainstBase, TestOracleTestsRunInCIOrAreListed (internal/querycorpus); CI step "Plan coverage against the base commit" (conformance job) runs TestMetricCoverageAgainstBase against the base query-plan.json; scripts/ci/tests/test_check_local_proof_pr.py holds the growth-line parser'
+  planned_test: 'TestMetricReplayStability, TestPlanMatchesLokiOnMetricQueries, TestMetricCoverageDirections, TestMetricCoverageAgainstBase, TestOracleTestsRunInCIOrAreListed (internal/querycorpus); CI step "Plan coverage against the base commit" (conformance job) runs TestMetricCoverageAgainstBase against the base query-plan.json; scripts/ci/tests/test_check_local_proof_pr.py holds the growth-line parser'
   note: 'Planner/AST: test-only. The rows the handler answers differently from Loki are the delegated known-differences set; each class names its open case.'
   clusters: []
