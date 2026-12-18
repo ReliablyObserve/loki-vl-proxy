@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The performance comparison now records Loki's detected labels for 6h
+  and 24h before the benchmark flush can empty the reference response.
+
 ## [2.482.0] - 2026-12-18
 
 ### Fixed
