@@ -1095,3 +1095,86 @@ func TestErrorFlights_StaggeredBurstOneCall(t *testing.T) {
 		})
 	}
 }
+
+// Flight.Wait selects on the request context after joining. End each
+// controlled flight at that point, without relying on scheduler timing.
+type preKeyRetryContext struct {
+	context.Context
+	onWait func()
+}
+
+func (c preKeyRetryContext) Done() <-chan struct{} {
+	c.onWait()
+	return c.Context.Done()
+}
+
+// conformance: semantics/error-coalescing-request-flights
+func TestErrorFlights_PreKeyRetryHeldFailure(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		publishAt    int
+		otherProfile bool
+	}{
+		{"first", 1, false},
+		{"last", maxFlightRounds, false},
+		{"other-profile", 1, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p, _ := newFlightProxy(t, "http://127.0.0.1:1", nil)
+			_, form, _ := strings.Cut(flightLogTarget, "?")
+			req := httptest.NewRequest(http.MethodPost, "/loki/api/v1/query_range", strings.NewReader(form))
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			req.Header.Set("X-Scope-OrgID", "team-a")
+			if err := req.ParseForm(); err != nil {
+				t.Fatal(err)
+			}
+			k := p.uncachedFlightKey("query_range", req)
+			writer := req.Clone(req.Context())
+			if tc.otherProfile {
+				writer.Header.Set("User-Agent", "Grafana/12.1.0")
+				writer.Header.Set("X-Query-Tags", "Source=grafana-lokiexplore-app")
+			}
+			publisher := p.uncachedFlightKey("query_range", writer)
+			if publisher.join != k.join || (publisher.exactKey() != k.exactKey()) != tc.otherProfile {
+				t.Fatal("unexpected pre-key or exact key")
+			}
+			ef := p.errorFlights
+			_, f, _ := ef.Lookup(k.join)
+			rounds := 0
+			req = req.WithContext(preKeyRetryContext{req.Context(), func() {
+				if f == nil || f.Joined() == 0 {
+					return
+				}
+				rounds++
+				// The original failure becomes visible after the initial
+				// hint check. Late leaders release without handing it on.
+				if rounds == tc.publishAt {
+					a := answerOf(500, http.Header{}, []byte("held failure"), cache.ErrorTransient)
+					a.Key = publisher.exactKey()
+					ef.Hold(a.Key, a, time.Minute)
+					ef.Hold(heldHintKey(k.join), cache.HeldHint, time.Minute)
+				}
+				ef.Finish(k.join, f, cache.OutcomeUnshared, nil, cache.Policy{})
+				f = nil
+				if rounds < maxFlightRounds {
+					_, f, _ = ef.Lookup(k.join)
+				}
+			}})
+			rec := httptest.NewRecorder()
+			calls := 0
+			p.serveFlight("query_range", "", rec, req, k, time.Now(), func(w http.ResponseWriter, _ *http.Request, _ *flightLead) {
+				calls++
+				w.WriteHeader(200)
+			})
+			if tc.otherProfile {
+				if calls != 1 || rec.Code != 200 || rec.Body.Len() != 0 || rounds != maxFlightRounds {
+					t.Fatalf("other profile got %d calls, answer %d %q after %d rounds", calls, rec.Code, rec.Body.String(), rounds)
+				}
+				return
+			}
+			if calls != 0 || rec.Code != 500 || rec.Body.String() != "held failure" || rounds != tc.publishAt {
+				t.Fatalf("got %d calls, answer %d %q after %d rounds", calls, rec.Code, rec.Body.String(), rounds)
+			}
+		})
+	}
+}

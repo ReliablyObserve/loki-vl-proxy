@@ -15,6 +15,9 @@ why: |
   stages. W10, W11 and the API case add corpus examples of that decision. A
   native route must preserve the order of pairs, full conversion errors and
   empty results before taking over the decision.
+  The two aliases in semantics/metric-sample-precision also take this route.
+  A native replacement must preserve their exact sample text for large
+  values on instant and range queries (TestMetricSamplePrecisionMatchesLoki).
   On query_range the evaluator keeps its settled steps (a moved window reads
   only its new steps; windows without series merge too). A list that leaves the
   unwrapped label out reads only the entries that store it, and an alias the

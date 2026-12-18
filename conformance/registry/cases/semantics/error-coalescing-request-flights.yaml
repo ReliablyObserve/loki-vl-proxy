@@ -16,9 +16,15 @@ request:
     A stub VictoriaLogs that holds every select call until 20 identical
     requests wait, then answers 500 (or a log line); the same with POST
     form-encoded requests and with -stream-response.
+    For a form POST, publish an exact failure and its hint while a follower
+    waits on the first or final attempt. Repeat with a different Grafana
+    profile sharing only the pre-key.
 compare:
   mode: exact
   expect: |
     One VictoriaLogs call; every request gets the same status and body; the
     followers report X-Loki-VL-Backend-Calls 0. A streamed success releases
     the followers to run on their own.
+    The POST follower returns the held HTTP 500 and exact body as soon as
+    its own failure appears, including on the last attempt. A profile that
+    shares only the pre-key runs once after bounded retries.

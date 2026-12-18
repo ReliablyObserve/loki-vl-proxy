@@ -15,11 +15,20 @@ why: |-
   and the pull request failed identically at 3h, 6h and 24h in both Loki
   profiles. Earlier pull request runs failed on F3 too.
 
-  The cause is not established. Until it is fixed,
-  bench/ab/base-differences.json names F3 with this case and issue
-  https://github.com/ReliablyObserve/loki-vl-proxy/issues/2167, and the runtime
-  proof reports the row as a base difference. This is an open difference, not
-  a fix and not an accepted deviation.
+  An unordered read could return a later failing stream first. Since #2311
+  the raw JSON check searches the earlier windows before naming that stream.
+  TestStddevJSONCountFirstWindowMatchesLoki replays the exact F3 expression
+  over 3h, 6h and 24h at a 60s step. Only worker-39 fails in the first
+  window. Another 39 pods fail later. The recorded Loki HTTP status,
+  Content-Type and complete error body must match with alignment and lowering
+  independently on and off on VL 1.49 and 1.56. The recording is in
+  internal/querycorpus/testdata/stddev-json-count-first-window-loki-diff.jsonl.gz.
+
+  This isolates which window supplies the error. The seeded workload can
+  have multiple failing pods in that window. Independent error text for
+  those requests remains open under https://github.com/ReliablyObserve/loki-vl-proxy/issues/2167.
+  Keep the F3 comparison in
+  bench/ab/base-differences.json until the full workload is verified.
 request:
   method: GET
   path: /loki/api/v1/query_range
@@ -50,4 +59,4 @@ gap:
   area: JSON parser error text of a range aggregation (internal/proxy) and the perf smoke's series check (bench/ab/error_series.py)
   loki: 400 pipeline error naming a series of its first erroring step
   proxy: 400 pipeline error whose text differs from Loki's
-  planned_test: The perf smoke's original-window proof (bench/ab/pr_smoke.py) on F3, once the cause in issue 2167 is fixed
+  planned_test: TestStddevJSONCountFirstWindowMatchesLoki (internal/querycorpus) and the original F3 windows in bench/ab/pr_smoke.py
