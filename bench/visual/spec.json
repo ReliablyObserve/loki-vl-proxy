@@ -1210,6 +1210,7 @@
    "kind": "explore",
    "query": "sum by (level) (count_over_time({env=\"production\"} | json | pipeline=`logs/loki` [$__auto]))",
    "covers": [
+    "semantics/json-parser-error-conditional-unpack",
     "semantics/json-filter-pushdown-without-error-drop",
     "parser-error-and-label-collision",
     "loki_api_v1_query_range"
@@ -1220,6 +1221,7 @@
    "kind": "explore",
    "query": "sum(count_over_time({env=\"production\"} | json | pipeline=`logs/loki` [$__auto]))",
    "covers": [
+    "semantics/json-parser-error-conditional-unpack",
     "semantics/json-filter-pushdown-ungrouped-sum",
     "parser-error-and-label-collision",
     "loki_api_v1_query_range"

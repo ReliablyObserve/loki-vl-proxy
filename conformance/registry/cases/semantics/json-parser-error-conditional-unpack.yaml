@@ -34,7 +34,7 @@ compare:
   expect: 'HTTP 400 with the complete Loki JSONParserErr and Content-Type for a surviving invalid row. A gap between evaluated windows cannot trigger an error.'
 gap:
   status: fixed
-  fixed_by: "#2148"
+  fixed_by: "#2333"
   impact: edge
   effort: M
   area: 'internal/proxy/ordered_json_metric.go statsPushdownStoredFieldRisk'
