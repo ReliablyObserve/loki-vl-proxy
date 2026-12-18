@@ -22,6 +22,8 @@ var vlNotInPatterns = []struct{ name, before, after string }{
 	{"whole line", `^[^"]*$`, `^` + vlNotInRun(`"`) + `$`},
 	{"whole line, control bytes", `^[^\x00-\x20="]*$`, `^` + vlNotInRun(`\x00-\x20="`) + `$`},
 	{"between literals", `a[^"\\]*b`, `a` + vlNotInRun(`"\\`) + `b`},
+	{"listed logfmt pair inside an unquoted value", `msg=[^ "]*=`, `msg=` + vlNotInRunFast(` \x22`, "") + `=`},
+	{"listed logfmt quote inside an unquoted value", `=[^ "]*="`, `=` + vlNotInRunFast(` \x22`, "") + `=\x22`},
 }
 
 // vlNotInLines are lines that tell the spellings apart if anything does: escapes inside keys and values, quotes,
@@ -39,6 +41,8 @@ var vlNotInLines = []string{
 	`a="b"c`, `a="b" c`, `a="b"`, `a="b"é`, "a=\"b\"\n", `a="b"=`, `a="b\"c"d`, `a="b\"c" d`, `a="b`, `a="b\"c`,
 	`a=\"b`, `a="b" c="d`, `a="" b`, `a=""Z`, `x a="b\\"c`, "a=\"b\xff\"c",
 	"a=\"\u212a\"\u212a", "a=\"b\u212a", `\"` + "\u212a\u212a", `a="\` + "\u212a\" ", "\u212a=\"k\"K",
+	// The listed logfmt flags': a `="` or a `msg=` pair inside an unquoted value, with and without the Kelvin sign.
+	`a=b="c"`, `a=b c="d"`, "a=\u212a=\"c\"", "a=b\u212ac=\"d\"", "a=\u212a \"=\"", `x msg=a=b`, "msg=\u212a=b", `msg="a=b"`,
 }
 
 // conformance: quality/probe-regexp-parse-cost, quality/presence-guard-regexp-parse-cost

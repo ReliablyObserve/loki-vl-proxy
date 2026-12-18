@@ -1,0 +1,41 @@
+id: semantics/stream-label-names-renamed
+title: A stream label with a run of underscores (`a__b`, `__lvp_s`) is answered under the structured metadata renaming where Loki keeps it as written (open)
+pending: true
+proves:
+  - loki_api_v1_query_range
+  - loki_series
+consumer: explore
+why: |
+  Recorded from a live Loki 3.7.10 push (the stored names recording of
+  semantics/stored-label-names-as-loki): Loki renames structured metadata
+  names at ingest, but keeps a stream label as written, `a__b`, `a_`,
+  `__other`, `__lvp_s` and `k__` alike. Under -label-style=underscores the
+  proxy names every VictoriaLogs field by one rule, whatever its category, so
+  a stream label `a__b` is answered as `a_b` and `__other` as `_other` (main
+  answered them so too, and also trimmed `a_` to `a`). Not changed here: the
+  label name translation does not know whether a field is a stream field.
+request:
+  method: GET
+  path: /loki/api/v1/series
+  params:
+    match[]: '{app="namecheck"}'
+    start: 'now-1h'
+    end: 'now'
+  headers:
+    X-Scope-OrgID: "0"
+compare:
+  mode: observed
+  fields: [status, series]
+  expect: |
+    Every stream label under the name it was pushed with.
+gap:
+  status: open
+  impact: edge
+  effort: M
+  area: 'internal/proxy/labels.go LabelTranslator.ToLoki (category-blind field naming)'
+  loki: 'a stream label is kept as written; only structured metadata names are renamed at ingest'
+  proxy: 'a stream label with a run of underscores or a non-wrapping double-underscore prefix is renamed'
+  planned_test: 'TestSanitizeLabelNameMatchesRecordedLokiIngest (internal/proxy) holds the structured metadata rule; a stream-category differential is the planned test'
+  visual: none
+  visual_reason: 'stream labels of this shape are not in the stack data'
+  clusters: []
