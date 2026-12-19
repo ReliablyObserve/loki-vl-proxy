@@ -1,9 +1,11 @@
 package querycorpus_test
 
 import (
+	"encoding/json"
 	"fmt"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/querycorpus"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -95,6 +97,39 @@ func TestRootSumRankedMatchesLoki(t *testing.T) {
 	}
 }
 
+const rootSumErrorSeriesEvidencePath = "testdata/root-sum-error-series-loki-nondeterminism.json"
+
+// rootSumErrorSeriesObserved reads the answers Loki gave to a row whose named error series varies between runs on
+// identical inputs: the key is the query, the request kind and the data hash.
+func rootSumErrorSeriesObserved(t *testing.T) map[string][]string {
+	t.Helper()
+	raw, err := os.ReadFile(rootSumErrorSeriesEvidencePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var file struct {
+		Queries []struct {
+			Q        string `json:"q"`
+			Inputs   string `json:"inputs"`
+			Kind     string `json:"kind"`
+			Observed []struct {
+				Error string `json:"error"`
+			} `json:"observed"`
+		} `json:"queries"`
+	}
+	if err := json.Unmarshal(raw, &file); err != nil {
+		t.Fatal(err)
+	}
+	out := map[string][]string{}
+	for _, q := range file.Queries {
+		key := q.Q + "\x00" + q.Kind + "\x00" + q.Inputs
+		for _, o := range q.Observed {
+			out[key] = append(out[key], o.Error)
+		}
+	}
+	return out
+}
+
 func rootSumEarlierJSON(id string) bool {
 	return id == "q-cc6eab765014" || id == "q-b795a1b5d886"
 }
@@ -106,6 +141,7 @@ func rootSumEarlierJSON(id string) bool {
 func TestRootSumEarlierJSONMatchesLoki(t *testing.T) {
 	t.Cleanup(querycorpus.PauseRecording())
 	answers := readMetricAnswers(t)
+	observed := rootSumErrorSeriesObserved(t)
 	checked := 0
 	for _, mq := range metricDiffQueries(t).queries {
 		if !rootSumEarlierJSON(mq.id) {
@@ -131,7 +167,12 @@ func TestRootSumEarlierJSONMatchesLoki(t *testing.T) {
 					if missing := answerRequests(run.missing); len(missing) > 0 {
 						t.Fatalf("%s %s %s loweringOff=%t: missing VictoriaLogs answers %v", mq.id, prof.name, mr.kind, off, missing)
 					}
-					if run.status != want.Status || run.body != want.Error {
+					// Where Loki's named error series varies between runs, the proxy's answer is one Loki gave.
+					seen := observed[mq.q+"\x00"+mr.kind+"\x00"+mq.inputsHash()]
+					if len(seen) > 0 && !slices.Contains(seen, want.Error) {
+						t.Fatalf("%s %s: the recorded Loki answer is not among the observed ones", mq.id, mr.kind)
+					}
+					if run.status != want.Status || (run.body != want.Error && !slices.Contains(seen, run.body)) {
 						t.Errorf("%s %s %s loweringOff=%t: proxy %d %q, Loki %d %q", mq.id, prof.name, mr.kind, off, run.status, run.body, want.Status, want.Error)
 					}
 					checked++

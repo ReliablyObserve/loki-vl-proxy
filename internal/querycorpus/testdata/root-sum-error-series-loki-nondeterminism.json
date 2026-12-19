@@ -1,0 +1,20 @@
+{
+ "note": "Loki names one erroring series of the window; which one varies between runs on identical inputs and data. Each entry holds the answers observed from Loki 3.7.10; the proxy names the first erroring series, which equals one of them.",
+ "queries": [
+  {
+   "q": "sort_desc(sum_over_time({app=\"matrix-root-sum-json\",env=\"production\"} | json | duration_ms>=3 | unwrap duration_ms [5m]))",
+   "inputs": "38fa600e9bb0c9eb",
+   "kind": "step>range",
+   "observed": [
+    {
+     "sha256": "aae0e5233bf78de5307770ae3e8ee9f8565297a5a105ae22aa4cdd0b1a572497",
+     "error": "pipeline error: 'JSONParserErr' for series: '{__error__=\"JSONParserErr\", __error_details__=\"Value looks like object, but can't find closing '}' symbol\", app=\"matrix-root-sum-json\", cluster=\"c1\", detected_level=\"info\", duration_ms=\"3\", env=\"production\", service_name=\"checkout\"}'.\nUse a label filter to intentionally skip this error. (e.g | __error__!=\"JSONParserErr\").\nTo skip all potential errors you can match empty errors.(e.g __error__=\"\")\nThe label filter can also be specified after unwrap. (e.g | unwrap latency | __error__=\"\" )\n"
+    },
+    {
+     "sha256": "087413be61a3ce5d0c9f387c66d15d51dea2415585d0aa1d0478c7e38dd2dcb9",
+     "error": "pipeline error: 'JSONParserErr' for series: '{__error__=\"JSONParserErr\", __error_details__=\"Value looks like object, but can't find closing '}' symbol\", app=\"matrix-root-sum-json\", cluster=\"c2\", detected_level=\"error\", duration_ms=\"4\", env=\"production\", k8s_namespace_name=\"ns-1\", service_name=\"checkout\"}'.\nUse a label filter to intentionally skip this error. (e.g | __error__!=\"JSONParserErr\").\nTo skip all potential errors you can match empty errors.(e.g __error__=\"\")\nThe label filter can also be specified after unwrap. (e.g | unwrap latency | __error__=\"\" )\n"
+    }
+   ]
+  }
+ ]
+}
