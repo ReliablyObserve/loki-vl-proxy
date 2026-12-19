@@ -92,7 +92,9 @@ func replayRequestParamAnswers(t *testing.T) {
 	compared := 0
 	for _, row := range rows {
 		reply := row.replay(t, addr)
-		if row.NotComparable != "" {
+		// Reversed label ranges return a lookback error even with the
+		// default zero lookback. Compare these recordings byte for byte.
+		if row.NotComparable != "" && row.Route != "labels" && row.Route != "label_values" {
 			continue
 		}
 		compared++

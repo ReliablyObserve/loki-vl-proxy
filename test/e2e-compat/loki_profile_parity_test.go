@@ -3,6 +3,7 @@
 package e2e_compat
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -179,6 +180,30 @@ func TestCompat_LabelBrowseParamsIgnoredLikeLoki(t *testing.T) {
 			}
 			if !agreed {
 				t.Errorf("%s %s: limit/offset/search changed the answer on every stable read: %s", target.name, path, strings.Join(differences, "; "))
+			}
+		}
+	}
+}
+
+// conformance: semantics/error-request-validation-parity
+func TestCompat_ReversedLabelBoundsLikeLoki(t *testing.T) {
+	end := time.Now().Add(-time.Minute).UnixNano()
+	for _, path := range []string{"/loki/api/v1/labels", "/loki/api/v1/label/app/values"} {
+		for _, selector := range []string{`{app="test"}`, "{"} {
+			params := url.Values{
+				"query": {selector},
+				"start": {strconv.FormatInt(end+1, 10)},
+				"end":   {strconv.FormatInt(end, 10)},
+			}
+			code, body := rejectedQueryGet(t, lokiURL, path, params, "0", nil)
+			if code != http.StatusBadRequest || !bytes.Contains(body, []byte("max_query_lookback")) {
+				t.Fatalf("Loki %s selector %q: expected lookback rejection, got %d %q", path, selector, code, body)
+			}
+			for profile, base := range lokiProfileProxies() {
+				got, reply := rejectedQueryGet(t, base, path, params, "0", nil)
+				if got != code || !bytes.Equal(reply, body) {
+					t.Errorf("%s %s selector %q: got %d %q, Loki %d %q", profile, path, selector, got, reply, code, body)
+				}
 			}
 		}
 	}
