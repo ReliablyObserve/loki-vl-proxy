@@ -54,11 +54,22 @@ proxy: |
   use filtered request history. Response bytes measure body consumption.
   No additional query is sent and the client answer is unchanged.
 
+  Optional OTLP tracing links request and upstream log fields trace.id and
+  span.id to local server and client spans. An incoming parent supplies the
+  trace context. Sampling, queue size and completed child spans are bounded.
+  No query, tenant, trace ID or span ID becomes a metric label here.
+  The otel-edge Docker group runs test/e2e-compat/verify_tracing.py against
+  one VictoriaTraces server. Both Grafana adapters must return the logged
+  server and upstream spans for a miss and a server-only trace for its hit.
+
 implementation:
   - internal/proxy/query_visibility.go
   - internal/metrics/query_read_path.go
   - internal/metrics/analytics_counters.go
   - internal/proxy/request_time_shape.go
+  - internal/proxy/trace_otlp.go
+  - internal/proxy/trace_request.go
+  - internal/proxy/log_schema.go
   - internal/proxy/query_flow.go
   - internal/proxy/telemetry.go
   - internal/proxy/slow_query_log.go
@@ -90,7 +101,7 @@ decisions:
       call 757 -> 757. A cache read under 4-way contention: 252 ns raw, 360 ns through the
       wrapper, 0 allocs.
     code: [internal/proxy/query_flow.go, internal/proxy/telemetry.go, internal/metrics/request_flow.go]
-    tests: [TestRequestFlowAccumulatesFromParallelCalls, TestCacheReadsKeepTheirResultsAndRecordTierResultAndBytes, TestParseHelpersMatchTheParserAndCountInTheRequest, TestRequestLogFlowOnACacheMissAndACacheHit, TestSlowRequestCarriesTheFlowAndCacheSteps, TestRequestFlowIsMeasuredWhateverTheRequestLogSampling, TestRequestFlowMetricsExposition]
+    tests: [TestOTLPTraceRequestLogs, TestOTLPTraceSampling, TestOTLPTraceCorrelationOnly, TestOTLPTraceBounds, TestOTLPTraceShutdown, TestOTLPTraceDisabled, TestOTLPTraceCollectorAcknowledgement, TestOTLPTraceCollectorFailure, TestRequestFlowAccumulatesFromParallelCalls, TestCacheReadsKeepTheirResultsAndRecordTierResultAndBytes, TestParseHelpersMatchTheParserAndCountInTheRequest, TestRequestLogFlowOnACacheMissAndACacheHit, TestSlowRequestCarriesTheFlowAndCacheSteps, TestRequestFlowIsMeasuredWhateverTheRequestLogSampling, TestRequestFlowMetricsExposition]
     quality: |
       flow.parse.count is a lower bound: it counts parses made where the
       request's context is in reach (the handlers' entry points), not the

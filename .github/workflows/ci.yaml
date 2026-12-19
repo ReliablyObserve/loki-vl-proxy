@@ -1417,6 +1417,11 @@ jobs:
           docker load --input "$RUNNER_TEMP/proxy-image/proxy-image.tar"
           docker tag loki-vl-proxy:ci "$PROXY_IMAGE"
 
+      - name: Enable the isolated tracing peer and VictoriaTraces
+        if: matrix.group.name == 'otel-edge'
+        working-directory: test/e2e-compat
+        run: echo "COMPOSE_FILE=$PWD/docker-compose.yml:$PWD/docker-compose.tracing.yml" >> "$GITHUB_ENV"
+
       - name: Start e2e stack
         working-directory: test/e2e-compat
         run: |
@@ -1437,6 +1442,11 @@ jobs:
           curl -fsS --retry 30 --retry-all-errors --retry-delay 1 --max-time 3 http://127.0.0.1:13188/ready
           echo "PROXY_QUERY_VISIBILITY_OFF_URL=http://127.0.0.1:13188" >> "$GITHUB_ENV"
           echo "LVP_QUERY_VISIBILITY_PROOF=$RUNNER_TEMP/query-visibility.jsonl" >> "$GITHUB_ENV"
+
+      - name: Match proxy logs to VictoriaTraces through both Grafana adapters
+        if: matrix.group.name == 'otel-edge'
+        working-directory: test/e2e-compat
+        run: python3 verify_tracing.py
 
       - name: Run compatibility tests
         id: compat

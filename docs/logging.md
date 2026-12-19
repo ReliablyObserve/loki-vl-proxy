@@ -65,6 +65,7 @@ is a prompt to check, not a finding.
 | Body | Level | When | Limited by | Main keys | OTel convention |
 |---|---|---|---|---|---|
 | `request` | `INFO`; `WARN` for 4xx; `ERROR` for 5xx | One per client request | Adaptive sampler (`-log-rate-threshold`, `-log-request-sample-rate`). Errors are always logged when quiet. | `http.route`, `url.path`, `http.request.method`, `http.response.status_code`, `loki.request.type`, `loki.tenant.id`, `loki.query` (first 200 bytes), `cache.result`, `proxy.duration_ms`, `upstream.calls`, `flow.*`, `enduser.*`, `client.address` | partial: the HTTP keys follow, the `loki.*`, `proxy.*`, `upstream.*` and `flow.*` keys have no standard |
+| `trace_export_incomplete` | `WARN` | The exporter dropped a request group, failed to send a batch or received a partial rejection | Once per reporting interval with losses and on final flush | `requests` | none |
 | `request_digest` | `INFO` | A summary every `-log-stats-interval` | One per interval | `requests.total`, `requests.ok`, `requests.errors`, `latency.avg_ms`, `cache.hit_pct` | none |
 | `slow_request` | `WARN` (`-slow-query-log-level`) | A request at or over `-slow-query-threshold` | Never sampled | The `request` keys that a slow line holds, `slow.threshold_ms`, `proxy.steps`, `flow.*`, `vl.account_id`, `vl.project_id` | partial: as `request`; `proxy.steps` is a list of maps (not flat) |
 | `slow_upstream_request` | `WARN` (`-slow-query-log-level`) | One VictoriaLogs call at or over `-slow-upstream-threshold` | Never sampled | `http.route`, `slow.threshold_ms`, `vl.query`, `vl.window`, `vl.body_bytes`, `vl.body_outcome`, `http.parent_route`, `proxy.background` | partial |
@@ -427,6 +428,7 @@ otherwise. A unit is in the key's name where one applies (`_ms`, `_bytes`, `_sec
 | `release` | `backend_capabilities.go` | scalar | none |
 | `remaining_windows` | `query_range_windowing.go` | scalar | none |
 | `replayed` | `peer_push_buffer.go` | scalar | none |
+| `requests` | `trace_otlp.go` | Request groups affected by a dropped or incomplete export, including all groups in a partially rejected batch | none |
 | `retired` | `delete_tombstones.go` | scalar | none |
 | `retry_in` | `label_metadata.go` | scalar | none |
 | `route_levels` | `lowering_shadow_evaluated.go` | scalar | none |
@@ -509,8 +511,8 @@ not copy every key.
 | `event.name` | a line whose body is an identifier (`request`, `slow_request`, `upstream_request`, `backend_body_read`, `request_digest`) | the body | partial: the registry moved `event.name` to the top-level EventName field of the data model |
 | `error.type` | `request` and `slow_request` of a failed request (status 400 or more) | `canceled` (499), `timeout` (504), `upstream_error`, or the status code as text | follows |
 | `exception.message` | `upstream_request` of a failed call | a copy of the redacted `error.message`, at most 1024 bytes in all, cut on a rune boundary and ending with `...` when cut. Written only in `both` and `otel`. `error.message` itself is not changed in any mode | follows |
-| `trace_id` | every line of a request that carried a valid W3C `traceparent` header | the trace id, 32 hex digits | follows: the data model's TraceId, as a flat key |
-| `span_id` | as `trace_id` | the caller's span id, 16 hex digits | follows: the data model's SpanId, as a flat key |
+| `trace_id` | a request with a valid W3C `traceparent` or locally enabled trace context | the trace id, 32 hex digits | follows: the data model's TraceId, as a flat key |
+| `span_id` | as `trace_id` | the active span ID when tracing is enabled, otherwise the caller's span ID, 16 hex digits | follows: the data model's SpanId, as a flat key |
 | `loki_vl_proxy.request_id` | every line that belongs to a client request, with the request's context | 16 hex digits, new for each client request | none: no standard. It is for the logs only. The proxy does not send it to VictoriaLogs, does not use it in a cache key and does not make it a metric label |
 | `loki_vl_proxy.duration_ms` | `request`, `upstream_request`, `slow_request`, `slow_upstream_request` | `event.duration` in milliseconds | none |
 | `loki_vl_proxy.upstream.status_code` | `request` | companion of `upstream.status_code` | none |
@@ -535,7 +537,22 @@ not copy every key.
 
 Lines written without a request context (a start-up line, or a line of work that no request started) carry no
 request id. A `request error` line of a client request carries the id, because it is written with the request's
-context. A refusal that the proxy writes before a request reaches the request logger carries none. The trace context is the caller's: the proxy reads `traceparent`, it does not start a span.
+context. A refusal that the proxy writes before a request reaches the request logger carries none. With tracing disabled the proxy only reads the caller's `traceparent`.
+
+When [request tracing](observability.md#request-traces-and-log-correlation)
+is configured, all log schemas add `trace.id` (32 hexadecimal digits),
+`span.id` (16 hexadecimal digits) and `trace.sampled` (boolean) to lines
+carrying the active trace context. A valid incoming W3C parent supplies
+the trace ID. Its span ID is the parent of the proxy's new server span.
+Without a valid parent the proxy starts a new trace. Join logs across services
+by `trace.id`. Use both fields to isolate one operation. For example, the
+request and an upstream call share the trace ID and have different span IDs.
+The `both` and `otel` schemas also emit `trace_id` and `span_id` with the same
+values. Tracing starts at the request logger, after admission and tenant
+checks. Sampled requests bypass adaptive request log sampling. Severity
+thresholds and compact upstream logging still apply.
+Keep these as structured log fields. The trace exporter omits the query,
+caller identity, headers and raw request URL.
 
 The `both` and `otel` modes add keys to every line, so a line grows. The size depends on the line: a real line with a
 user, a Grafana source and a long query is larger than a test line, so the share is smaller. The `legacy` mode costs
