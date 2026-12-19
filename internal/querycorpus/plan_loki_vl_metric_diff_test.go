@@ -1793,12 +1793,15 @@ func checkMetricSection(t *testing.T, got metricSection) {
 	t.Helper()
 	file, readErr := readPlanFile()
 	if os.Getenv("LVP_QUERY_PLAN_UPDATE") == "1" {
-		// The saved section is the baseline: a re-record that moves a count the wrong way writes nothing.
+		// The baseline is the pull request's base section when LVP_PLAN_COVERAGE_BASE names it (the rule
+		// TestMetricCoverageAgainstBase holds a pull request to), else the saved section: a re-record that moves a
+		// count the wrong way writes nothing.
 		var saved metricSection
-		if json.Unmarshal(file["loki_metric_differential"], &saved) == nil && saved.Compared > 0 {
-			if v := metricCoverageViolations(saved, got, allowedMetricGrowth(t)); len(v) > 0 {
-				t.Fatalf("the re-recorded counts move the wrong way, nothing written (growth of the delegated counts needs %s=<open or documented case id>, named in the pull request body):\n%s",
-					metricCoverageAllowEnv, strings.Join(v, "\n"))
+		_ = json.Unmarshal(file["loki_metric_differential"], &saved)
+		if baseline, from := metricUpdateBaseline(t, saved); baseline.Compared > 0 {
+			if v := metricCoverageViolations(baseline, got, allowedMetricGrowth(t)); len(v) > 0 {
+				t.Fatalf("the re-recorded counts move the wrong way against %s, nothing written (growth of the delegated counts needs %s=<open or documented case id>, named in the pull request body):\n%s",
+					from, metricCoverageAllowEnv, strings.Join(v, "\n"))
 			}
 		}
 		writePlanSection(t, file, "loki_metric_differential", got)
