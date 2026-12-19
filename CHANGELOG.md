@@ -7,8 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [2.484.0] - 2026-12-18
-
 ### Fixed
 
 - A stream label with a run of underscores or an underscore at either end is answered under the name it was pushed
@@ -21,6 +19,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the label, volume, series, line and detected-field cache keys carry a new version.
   Label values answer `{"status":"success"}` without a `data` key when no value matches, as Loki does, with or
   without a selector.
+
+## [2.484.0] - 2026-12-18
+
+### Fixed
+
 - A logfmt extraction list before `unwrap` now answers as Loki does under a vector aggregation, with an offset, and
   with two or more keys. `sum by (app) (avg_over_time({app="payment-service"} | logfmt d="duration_ms" | unwrap d [5m]))`
   and `max_over_time({app="payment-service"} | logfmt d="duration_ms", msg | unwrap d [5m])` answer Loki's 400
