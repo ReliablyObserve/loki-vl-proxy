@@ -13,10 +13,10 @@ func benchPodValues(n int) []string {
 	return values
 }
 
-// BenchmarkLokiLabelsResponse encodes a label values answer: a small label
-// (10 values) and a day of pods (324,000 values).
+// BenchmarkLokiLabelsResponse encodes a label values answer: an empty answer,
+// a small label (10 values) and a day of pods (324,000 values).
 func BenchmarkLokiLabelsResponse(b *testing.B) {
-	for _, n := range []int{10, 324000} {
+	for _, n := range []int{0, 10, 324000} {
 		values := benchPodValues(n)
 		b.Run("values="+strconv.Itoa(n), func(b *testing.B) {
 			b.ReportAllocs()

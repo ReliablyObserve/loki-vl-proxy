@@ -2,6 +2,11 @@
   "description": "Tracked Loki-facing query operations that must stay covered by the e2e semantics matrix.",
   "operations": [
     {
+      "name": "empty_label_list_omits_data",
+      "category": "metadata",
+      "cases": ["empty_label_names", "empty_label_values", "absent_label_values"]
+    },
+    {
       "name": "patterns_counts_whole_samples",
       "category": "metadata",
       "cases": ["patterns_level_info_hour"]
