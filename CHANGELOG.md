@@ -13,16 +13,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   mode keeps the existing admin view. Off (the default) also stops collecting
   query fingerprints in memory. The existing boolean flag still works.
 
-## [2.488.0] - 2026-12-19
-
-### Added
-
-- The Helm guide includes a tested query analytics example and explains how
-  scrape settings affect metric volume and access to query history.
-- Query analytics now shows which query families use cache, how many requests
-  reach each backend and how far back they read. The operator dashboard and
-  the filtered recent history help compare query latency and cache use.
-
 ### Changed
 
 - A range function over `| logfmt --strict` or `| logfmt --keep-empty` under an aggregation, ranking or
@@ -212,6 +202,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   more series over the range than the proxy holds at once (20,000), each step's few,
   is read in spans of steps whose windows hold no more lines than that, up to four
   at a time, and the spans' answers joined in step order.
+
+## [2.488.0] - 2026-12-19
+
+### Added
+
+- The Helm guide includes a tested query analytics example and explains how
+  scrape settings affect metric volume and access to query history.
+- Query analytics now shows which query families use cache, how many requests
+  reach each backend and how far back they read. The operator dashboard and
+  the filtered recent history help compare query latency and cache use.
+
+### Fixed
 
 - A stream label with a run of underscores or an underscore at either end is answered under the name it was pushed
   with, as Loki answers it. A stream `{a__b="x", a_="y", __x="z"}` came back as `a_b`, `a` and `_x` in log streams,
