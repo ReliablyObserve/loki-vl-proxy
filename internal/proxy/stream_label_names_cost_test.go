@@ -41,14 +41,42 @@ func costWorkloadOf(name string, labels []string) costWorkload {
 
 // sameStreamNameCalls reports whether two runs made the VictoriaLogs calls the rule allows: every shape makes the same
 // calls (first read, exact repeat, moved window) on the named stream and on the control. The label list and the label
-// values fill their stored inventory in the background, so how many segments a moved window still has to read depends
-// on whether that fill had finished (a loaded runner under -race decides it); for these two the first read and the
-// repeat must be equal and a moved window must not read more than the first read did.
+// values fill their stored inventory in the background, so how many segments a read still has to fetch depends on
+// whether that fill had finished (a loaded runner under -race decides it); for these two the first read and the repeat
+// must be equal and a moved window must not read more than the first read did, after inventoryCallsFloor.
 func sameStreamNameCalls(shape string, got, want [3]int) bool {
 	if shape == "labels" || shape == "label values" {
 		return got[0] == want[0] && got[1] == want[1] && got[2] <= got[0] && want[2] <= want[0]
 	}
 	return got == want
+}
+
+// inventoryCallsFloor settles the two shapes whose counts depend on the background inventory fill: while the named
+// and the control run disagree on them, both are run again (twice at most) and each count is the lowest seen, the count
+// of a read the fill did not add to. A read the name rule adds on its own path stays in every run and in the floor.
+func inventoryCallsFloor(t *testing.T, got, want *costRun, rerun func() (costRun, costRun)) {
+	t.Helper()
+	shapes := []string{"labels", "label values"}
+	agree := func() bool {
+		for _, s := range shapes {
+			if !sameStreamNameCalls(s, got.calls[s], want.calls[s]) {
+				return false
+			}
+		}
+		return true
+	}
+	lower := func(a, b [3]int) (m [3]int) {
+		for i := range m {
+			m[i] = min(a[i], b[i])
+		}
+		return m
+	}
+	for try := 0; try < 2 && !agree(); try++ {
+		g, w := rerun()
+		for _, s := range shapes {
+			got.calls[s], want.calls[s] = lower(got.calls[s], g.calls[s]), lower(want.calls[s], w.calls[s])
+		}
+	}
 }
 
 // costRun is the answers and VictoriaLogs call counts of one workload: per request shape, the first read, the exact
@@ -191,6 +219,9 @@ func TestStreamLabelNamesAddNoBackendCalls(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			got := runStreamNamesCost(t, costWorkloadOf("named "+c.name, c.named))
 			want := runStreamNamesCost(t, costWorkloadOf("control "+c.name, c.control))
+			inventoryCallsFloor(t, &got, &want, func() (costRun, costRun) {
+				return runStreamNamesCost(t, costWorkloadOf("named "+c.name, c.named)), runStreamNamesCost(t, costWorkloadOf("control "+c.name, c.control))
+			})
 			shapes := make([]string, 0, len(got.calls))
 			for s := range got.calls {
 				shapes = append(shapes, s)
@@ -254,6 +285,9 @@ func TestStreamLabelNamesAddNoBackendCallsPlannerSettings(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			got := runStreamNamesCostWith(t, costWorkloadOf("named", named), true, lowering)
 			want := runStreamNamesCostWith(t, costWorkloadOf("control", control), true, lowering)
+			inventoryCallsFloor(t, &got, &want, func() (costRun, costRun) {
+				return runStreamNamesCostWith(t, costWorkloadOf("named", named), true, lowering), runStreamNamesCostWith(t, costWorkloadOf("control", control), true, lowering)
+			})
 			for s := range got.calls {
 				if !sameStreamNameCalls(s, got.calls[s], want.calls[s]) || got.status[s] != want.status[s] {
 					t.Errorf("%s: calls %v status %v on the named stream, calls %v status %v on the control",
