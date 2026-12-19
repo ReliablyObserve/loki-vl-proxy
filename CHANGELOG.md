@@ -12,6 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Optional OTLP request traces link proxy and VictoriaLogs timings to
   `trace.id` and `span.id` in logs. Set `-otlp-traces-endpoint` to enable export.
 
+## [2.484.0] - 2026-12-18
+
 ### Fixed
 
 - A logfmt extraction list before `unwrap` now answers as Loki does under a vector aggregation, with an offset, and
@@ -55,8 +57,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   as Loki writes them. A range function over an unwrapped label read row by row now fails with Loki's pipeline error
   on a stored `__error__` (its series keeps the unwrapped label) and leaves a stored `__error_details__` without
   `__error__` out of the series. Answers cached before the fix are not served.
-- A JSON metric filtered by a stream label now returns Loki's parser error
-  when a matching invalid line falls inside a window shorter than the step (#2148).
 - The performance comparison now records Loki's detected labels for 6h
   and 24h before the benchmark flush can empty the reference response.
 
@@ -67,6 +67,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   costly regular expressions on every request.
   `max_over_time({app="payment-service"} | logfmt a="amount", msg | unwrap a [5m])` over 24h with about 32,000
   series answers a moved window in about a third of the time it took. The answers are unchanged.
+
+## [2.483.0] - 2026-12-18
+
+### Fixed
+
+- A JSON metric filtered by a stream label now returns Loki's parser error
+  when a matching invalid line falls inside a window shorter than the step (#2148).
 
 ## [2.482.0] - 2026-12-18
 
