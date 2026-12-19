@@ -55,6 +55,7 @@ const (
 	ckAggregateBy                         // aggregateBy: series or labels
 	ckDelayFor                            // delay_for: an integer from 0 to 5
 	ckEndAfterStart                       // the end is not before the start
+	ckLabelBounds                         // reversed label ranges use the tenant lookback error
 	ckResolution                          // at most 11,000 points per series
 	ckLength                              // max_query_length
 	ckLengthSeconds                       // max_query_length on a start and end rounded down to whole seconds
@@ -66,7 +67,7 @@ const (
 //
 // What is checked on a route is what a recorded Loki request shows it
 // checking: a parameter the recorded answers accept in every form is not
-// checked (patterns and series ignore limit; labels, label values and series
+// checked (patterns and series ignore limit; series
 // do not check end against start; the instant query ignores step and interval;
 // detected_labels and detected field values do not read since). Two routes
 // differ in the length check, as recorded: the volume route rounds its start
@@ -75,8 +76,8 @@ const (
 var requestParamChecks = map[string][]paramCheck{
 	"query_range":           {ckSince, ckEnd, ckStart, ckLimitPositive, ckDirection, ckStep, ckInterval, ckEndAfterStart, ckResolution},
 	"query":                 {ckLimitPositive, ckDirection, ckTime},
-	"labels":                {ckSince, ckEnd, ckStart, ckLength},
-	"label_values":          {ckSince, ckEnd, ckStart, ckLength},
+	"labels":                {ckSince, ckEnd, ckStart, ckLabelBounds, ckLength},
+	"label_values":          {ckSince, ckEnd, ckStart, ckLabelBounds, ckLength},
 	"series":                {ckSince, ckEnd, ckStart, ckLength},
 	"detected_labels":       {ckEnd, ckStart, ckLength},
 	"index_stats":           {ckSince, ckEnd, ckStart, ckEndAfterStart, ckLength},
@@ -150,6 +151,12 @@ func (p *Proxy) runParamCheck(c paramCheck, s *paramScan) *lokierr.Error {
 	case ckEndAfterStart:
 		if s.end.Before(s.start) {
 			return lokierr.EndBeforeStart()
+		}
+	case ckLabelBounds:
+		// Label lists accept a point but reject even a one-nanosecond
+		// reversal before parsing the selector, including at zero lookback.
+		if s.end.Before(s.start) {
+			return lokierr.Lookback(p.queryLimitsFor(r.Header.Get("X-Scope-OrgID")).MaxQueryLookback)
 		}
 	case ckResolution:
 		if s.haveStep && s.end.Sub(s.start)/s.step > lokiMaxPointsPerSeries {
