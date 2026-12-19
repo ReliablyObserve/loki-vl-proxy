@@ -195,7 +195,7 @@ decisions:
     quality: |
       stream scope answers equal Loki's (the 27 recorded answers); selector scope
       answers each selector from its own lines only, every line once, and its
-      answers are cached under their own key (patterns:v5-selector:).
+      answers are cached under their own key (patterns:v6-selector:).
     performance:
       tracked: ['patterns DP2 (stream scope)']
       bound: 'selector scope reads the same lines as stream scope; no extra VictoriaLogs call'

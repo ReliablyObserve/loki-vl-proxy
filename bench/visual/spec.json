@@ -1206,10 +1206,27 @@
    ]
   },
   {
+   "id": "explore-json-stored-label-gap",
+   "kind": "explore",
+   "query": "sum by (pipeline) (count_over_time({service_name=\"stored-json\"} | json | pipeline=`logs/loki` [1s]))",
+   "ranges": ["1h"],
+   "covers": ["semantics/json-parser-error-conditional-unpack", "parser-error-and-label-collision", "loki_api_v1_query_range"],
+   "fixes": ["semantics/json-parser-error-conditional-unpack"]
+  },
+  {
+   "id": "explore-json-stored-label-error",
+   "kind": "explore",
+   "query": "sum by (pipeline) (count_over_time({service_name=\"stored-json\"} | json | pipeline=`logs/loki` [1750ms]))",
+   "ranges": ["1h"],
+   "covers": ["semantics/json-parser-error-conditional-unpack", "parser-error-and-label-collision", "loki_api_v1_query_range"],
+   "fixes": ["semantics/json-parser-error-conditional-unpack"]
+  },
+  {
    "id": "explore-B",
    "kind": "explore",
    "query": "sum by (level) (count_over_time({env=\"production\"} | json | pipeline=`logs/loki` [$__auto]))",
    "covers": [
+    "semantics/json-parser-error-conditional-unpack",
     "semantics/json-filter-pushdown-without-error-drop",
     "parser-error-and-label-collision",
     "loki_api_v1_query_range"
@@ -1220,6 +1237,7 @@
    "kind": "explore",
    "query": "sum(count_over_time({env=\"production\"} | json | pipeline=`logs/loki` [$__auto]))",
    "covers": [
+    "semantics/json-parser-error-conditional-unpack",
     "semantics/json-filter-pushdown-ungrouped-sum",
     "parser-error-and-label-collision",
     "loki_api_v1_query_range"
@@ -1266,6 +1284,23 @@
     "severity-detected-level-derivation",
     "loki_api_v1_query_range"
    ]
+  },
+  {
+   "id": "explore-level-shadow",
+   "kind": "explore",
+   "query": "sum by (level) (count_over_time({service_name=\"cache-redis-shadow\"} | logfmt [1m]))",
+   "ranges": ["1h"],
+   "covers": ["semantics/logfmt-level-group-membership-residual", "parser-logfmt", "loki_api_v1_query_range"],
+   "fixes": ["semantics/logfmt-level-group-membership-residual"]
+  },
+  {
+   "id": "explore-logfmt-level-count",
+   "kind": "explore",
+   "case_id": "logfmt_level_count_range",
+   "ranges": ["1h", "6h"],
+   "ci_ranges": ["1h"],
+   "covers": ["semantics/logfmt-level-group-membership-residual", "parser-logfmt", "loki_api_v1_query_range"],
+   "fixes": ["semantics/logfmt-level-group-membership-residual"]
   },
   {
    "id": "explore-logfmt-presence-ungrouped",
@@ -1334,6 +1369,24 @@
    "fixes": [
     "semantics/unwrap-bare-root-json-nested-next-to-dotted"
    ]
+  },
+  {
+   "id": "explore-precision-sum",
+   "kind": "explore",
+   "case_id": "metric_sample_precision_sum_over_time",
+   "ranges": ["1h", "6h", "24h"],
+   "ci_ranges": ["1h"],
+   "covers": ["semantics/metric-sample-precision", "loki_api_v1_query_range"],
+   "fixes": ["semantics/metric-sample-precision"]
+  },
+  {
+   "id": "explore-precision-max",
+   "kind": "explore",
+   "case_id": "metric_sample_precision_max_over_time",
+   "ranges": ["1h", "6h", "24h"],
+   "ci_ranges": ["1h"],
+   "covers": ["semantics/metric-sample-precision", "loki_api_v1_query_range"],
+   "fixes": ["semantics/metric-sample-precision"]
   },
   {
    "id": "explore-bare-json-metric-labels",
@@ -1591,6 +1644,19 @@
    ]
   },
   {
+   "id": "explore-unwrap-conversion-error-keep",
+   "kind": "explore",
+   "query": "max by (service_name) (max_over_time({service_name=\"auth-service\"} | json | keep service_name, trace_id | unwrap trace_id [1m]))",
+   "covers": [
+    "semantics/unwrap-conversion-error-keep-and-pattern",
+    "parser-error-and-label-collision",
+    "loki_api_v1_query_range"
+   ],
+   "fixes": [
+    "semantics/unwrap-conversion-error-keep-and-pattern"
+   ]
+  },
+  {
    "id": "explore-stored-spelling-filter",
    "kind": "explore",
    "query": "sum by (detected_level) (count_over_time({service_name=\"checkout-svc\"} | trace_id=~\"[0-7].*\" [1m]))",
@@ -1630,6 +1696,52 @@
    ],
    "fixes": [
     "semantics/unwrap-rate-ungrouped-sum-per-stream"
+   ]
+  },
+  {
+   "id": "explore-listed-logfmt-alias-grouped",
+   "kind": "explore",
+   "query": "sum by (app) (avg_over_time({app=\"payment-service\"} | logfmt a=\"amount\" | unwrap a [5m]))",
+   "covers": [
+    "semantics/unwrap-extraction-list-grouped-and-wide",
+    "loki_api_v1_query_range"
+   ],
+   "fixes": [
+    "semantics/unwrap-extraction-list-grouped-and-wide"
+   ]
+  },
+  {
+   "id": "explore-unwrap-extraction-list-max-msg",
+   "kind": "explore",
+   "query": "max_over_time({app=\"payment-service\"} | logfmt a=\"amount\", msg | unwrap a [5m])",
+   "ranges": [
+    "1h",
+    "6h",
+    "24h"
+   ],
+   "covers": [
+    "semantics/unwrap-extraction-list-grouped-and-wide",
+    "loki_api_v1_query_range"
+   ],
+   "fixes": [
+    "semantics/unwrap-extraction-list-grouped-and-wide"
+   ]
+  },
+  {
+   "id": "explore-unwrap-extraction-list-min-msg",
+   "kind": "explore",
+   "query": "min_over_time({app=\"payment-service\"} | logfmt a=\"amount\", msg | unwrap a [5m])",
+   "ranges": [
+    "1h",
+    "6h",
+    "24h"
+   ],
+   "covers": [
+    "semantics/unwrap-extraction-list-grouped-and-wide",
+    "loki_api_v1_query_range"
+   ],
+   "fixes": [
+    "semantics/unwrap-extraction-list-grouped-and-wide"
    ]
   },
   {
@@ -1891,6 +2003,18 @@
    ],
    "fixes": [
     "semantics/label-replace-around-ranking-and-vector"
+   ]
+  },
+  {
+   "id": "explore-bottomk-over-max-by-label",
+   "kind": "explore",
+   "query": "bottomk(3, max by (env) (count_over_time({env=\"production\"}[5m])))",
+   "covers": [
+    "semantics/rank-over-stream-first-aggregation-range",
+    "loki_api_v1_query_range"
+   ],
+   "fixes": [
+    "semantics/rank-over-stream-first-aggregation-range"
    ]
   },
   {
@@ -2416,10 +2540,12 @@
    "serviceName": "cache-redis",
    "covers": [
     "drilldown/detected-fields-type-inference",
+    "performance/patterns-probe-timeout",
     "loki_api_v1_patterns"
    ],
    "fixes": [
     "drilldown/detected-fields-type-inference",
+    "performance/patterns-probe-timeout",
     "drilldown/patterns-full-range-counts",
     "drilldown/patterns-one-series-per-level",
     "drilldown/patterns-counts-tier-step-buckets"

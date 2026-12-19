@@ -1,0 +1,133 @@
+id: semantics/unwrap-extraction-list-grouped-and-wide
+pending: true
+title: a logfmt list before unwrap under a vector aggregation, with an offset or with two keys answers as Loki (fixed)
+proves:
+  - loki_api_v1_query_range
+  - loki_api_v1_query
+consumer: explore
+why: |
+  After semantics/unwrap-extraction-list-alias-and-unnamed-label the row
+  evaluator read a single logfmt alias, or a list that leaves the unwrapped
+  label out, only for a range function at the root without an offset. Every
+  other read of such a list unpacked the whole line or read raw rows without
+  the conversion check, so it differed from Loki:
+  `sum by (app) (avg_over_time({app="payment-service"} | logfmt d="duration_ms" | unwrap d [5m]))`
+  answered 200 where Loki answers 400 SampleExtractionErr,
+  `sum by (app) (max_over_time({app="payment-service"} | logfmt msg | unwrap duration_ms [5m]))`
+  added a series Loki does not have (the list does not write duration_ms, so
+  Loki has no sample), and
+  `max_over_time({app="payment-service"} | logfmt d="duration_ms", msg | unwrap d [5m])`
+  answered 200 where Loki answers 400. The same held under sort, topk, a
+  binary operation, label_replace, sum without and stddev, for an alias named
+  like the unwrapped label beside a plain key
+  (`| logfmt duration_ms="d", msg | unwrap duration_ms`), and with an offset
+  on the alias (a series Loki has was missing).
+
+  The listed read (listedLogfmtUnwrapPlan) now also takes the vector
+  aggregations the row evaluator applies around the range function, a
+  positive offset, and lists of several keys whose names and keys are all
+  distinct (listedLogfmtFields: every alias also reads the key of its own
+  name, the last pair of the line winning, as Loki's engine answered with
+  both key orders, grouped and ungrouped). label_replace calls over such a
+  query ask it alone through the handlers (serveTemplateLabelReplace). A
+  plain unwrapped key (`| logfmt k | unwrap k`), --strict and --keep-empty
+  keep the routes they had. Under a grouping Loki's parser hints read, the
+  list is read as Loki's parser reads it then
+  (semantics/unwrap-extraction-list-range-grouping-hints).
+
+  Proven against Loki's engine and VictoriaLogs v1.56.0 and v1.49.0 through
+  the real handlers, lowering on and off, instant and the three range kinds:
+  TestUnwrapExtractionListWideMatchesLoki (internal/querycorpus, 46 queries,
+  all equal to Loki on every request, data and error bytes, 12 of them for
+  the parser hints). Rows where Loki
+  names a failing series at random (quality/pipeline-error-series-chosen-at-random)
+  run over data with one series. On the base commit 24 of the 31 queries
+  outside the range grouping rows differ from Loki. Cached answers are fenced by `@unwrap-list-row-v1:`
+  (lower.ListedLogfmtRowRead) on every query the listed read answers, a
+  single key at the root included (its keys are now sanitized and a value
+  that is not valid UTF-8 written empty, as Loki's parser does); the plain
+  keys the stats path answers and every other query keep their keys.
+  The row evaluator folds a sum, avg, min, max or count right around the
+  range function as it builds the answer (matrix-fold), byte-identical to the
+  fold of the encoded matrix (TestTemplateUnwrapFoldMatchesTheEncodedFold).
+
+  A root max_over_time or min_over_time over an alias the list writes beside
+  plain keys (`max_over_time({app="payment-service"} | logfmt a="amount", msg | unwrap a [5m])`,
+  every name a plain one the translator neither maps nor aliases, no level
+  label, no offset, grouping, label filter, parser hint or conversion) reads
+  one stats_query_range (listedStatsReadOf): the extreme's text per stream,
+  stored-field set, listed label and bucket (the gcd of step and range, the
+  sliding grid), with the conversion gate of the single-key path and, in the
+  same scan, witnesses for every row VictoriaLogs' unpack_logfmt may read
+  otherwise than Loki's list: a stored or stream field of a listed name or
+  key, control bytes, backslash, Unicode spaces or U+FFFD, an empty key or a
+  single-quoted or backquoted value, a quote outside a well-formed
+  key="value" pair or a `="` inside an unquoted value, a '=' inside a listed
+  key's unquoted value, a pair of the
+  alias's own name, VictoriaLogs' missing-message placeholder, and a stored
+  field of a name the read writes. A flagged row, a value the gate does not
+  pass (rejected or NaN), a level only the line decides, or more series than
+  the limit sends the request to the raw-row read. There is no other call:
+  the series are the raw read's (every field of the row packed but the line,
+  the quote copy and the stream id, with _time and the unwrapped key's value
+  emptied in the pack, named by orderedJSONBaseLabels; groups of the same
+  labels merge), and the windows merge the buckets in
+  the raw read's evaluator, so the answer is byte for byte the raw read's
+  (TestListedStatsAnswersAsTheRawRead) and keeps the `@unwrap-list-row-v1:`
+  fence. TestUnwrapExtractionListStatsMatchesLoki (internal/querycorpus, 121
+  queries over clean lines, a table of 81 hostile lines and 24 stored fields
+  (pushed to VictoriaLogs as written and to Loki under the names its ingest
+  gives them: semantics/stored-label-names-as-loki), errors set by an earlier
+  stage of the row evaluator, the series limit at its boundary (4 and 5
+  series at the same steps and spread over the window, read by the stats
+  query and by the raw rows, Loki's max_query_series and the proxy's limit
+  both 4; 400 with Loki's text above it) and raw-row bounds (the first clean
+  row and a hostile row under 10 rows, the raw rows past the series limit
+  under a bound of as many rows as they read, which answers Loki's error, and
+  of one fewer, the proxy's own limit refusal held as
+  limits/row-limit-answers-loki-limit-text), Loki's engine and VictoriaLogs
+  v1.56.0 and v1.49.0) answers as Loki on every other request, 179 of them
+  from the stats read and 321 from the raw rows; two rows other reads serve
+  differ on main too and are held as open cases
+  (semantics/json-parse-error-unwrap-stored-field,
+  semantics/drop-error-unwrap-range-keeps-labels); TestListedStatsOneReadAndFallback holds the clean read to one call; TestListedStatsWitnessesAreLoadBearing drops each witness in turn,
+  TestVLLogfmtModelMatchesVictoriaLogs and FuzzListedStatsWitnesses hold an
+  unflagged line to the same read in both parsers.
+request:
+  method: GET
+  path: /loki/api/v1/query
+  params:
+    query: 'sum by (app) (avg_over_time({app="payment-service"} | logfmt d="duration_ms" | unwrap d [5m]))'
+    time: 'now'
+  headers:
+    X-Scope-OrgID: "0"
+corpus:
+  size: 2
+  dimensions:
+    shapes:
+      - query: 'sum by (app) (max_over_time({app="payment-service"} | logfmt msg | unwrap duration_ms [5m]))'
+      - query: 'max_over_time({app="payment-service"} | logfmt d="duration_ms", msg | unwrap d [5m])'
+compare:
+  mode: observed
+  fields: [status, error, series]
+  expect: |
+    400 with Loki's SampleExtractionErr text for a value the conversion rejects, no series for a label the list does not write, Loki's series and values otherwise.
+gap:
+  status: fixed
+  fixed_by: "#2305"
+  visual: graph
+  visual_reason: 'explore-listed-logfmt-alias-grouped draws the grouped alias; main draws no series where Loki and the PR draw one. The error rows are proven by the recorded engine differential.'
+  impact: explore-visible
+  effort: M
+  area: 'internal/proxy/template_pipeline.go listedLogfmtUnwrapPlan, internal/proxy/listed_logfmt_unwrap_wide.go, internal/proxy/listed_logfmt_unwrap_stats.go'
+  loki: '400 SampleExtractionErr for a rejected value, no sample for a label the list does not write'
+  proxy: 'Same status, error bytes and series, lowering on and off'
+  planned_test: 'TestUnwrapExtractionListWideMatchesLoki (internal/querycorpus), TestListedLogfmtUnwrapPlanWide, TestListedLogfmtFields, TestListedLogfmtLabelReplace, FuzzListedLogfmtUnwrapPlan, TestListedLogfmtStepsMatchTheWholeWindow, TestResponseKeyFencesFireOnTheSpellingsTheParserReads, TestTemplateUnwrapFoldMatchesTheEncodedFold, TestListedStatsReadScope, TestListedStatsWitnessesAreLoadBearing, TestVLLogfmtModelMatchesVictoriaLogs, FuzzListedStatsWitnesses, TestListedStatsOneReadAndFallback, TestListedStatsAnswersAsTheRawRead (internal/proxy), TestUnwrapExtractionListStatsMatchesLoki (internal/querycorpus)'
+  clusters: []
+perf:
+  max_ratio: 2.0
+  target_ratio: 1.0
+  modes: [cold, warm, refresh]
+  locked: false
+  locked_since: null
+  effort_exception: null

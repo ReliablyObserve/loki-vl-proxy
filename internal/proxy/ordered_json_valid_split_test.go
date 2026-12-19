@@ -680,21 +680,29 @@ func TestJSONValidSplitCountsDeepLinesLikeLoki(t *testing.T) {
 }
 
 // The raw rows keep the fields the row evaluator reads: the stream, the line,
-// level and every stored field that can expose a required label.
+// level, the stored detected_level (a pipeline error names the failing line's
+// series with it, as Loki does) and every stored field that can expose a
+// required label.
+// conformance: semantics/pipeline-error-series-keeps-stored-level
 func TestOrderedJSONRowProjection(t *testing.T) {
 	p := &Proxy{labelTranslator: NewLabelTranslator(LabelStyleUnderscores, nil)}
 	for _, tc := range []struct{ query, want string }{
 		{`sum by (app) (count_over_time({env="prod"} | json | __error__="" [1m]))`,
-			" | fields _time, _stream, _msg, level, __error__, app, app*"},
+			" | fields _time, _stream, _msg, level, detected_level, __error__, app, app*"},
 		{`sum by (service_version) (count_over_time({env="prod"} | json | __error__="" [1m]))`,
-			" | fields _time, _stream, _msg, level, __error__, service_version, `service.version`, service*"},
+			" | fields _time, _stream, _msg, level, detected_level, __error__, service_version, `service.version`, service*"},
 		{`sum by (level_extracted) (count_over_time({env="prod"} | json | __error__="" [1m]))`,
-			" | fields _time, _stream, _msg, level, __error__, level*, level_extracted"},
+			" | fields _time, _stream, _msg, level, detected_level, __error__, level*, level_extracted"},
 		// No hints: every label can matter.
 		{`sum without (app) (count_over_time({env="prod"} | json | __error__="" [1m]))`, ""},
 		// Sanitized from a field without a common prefix (a leading digit or symbol).
 		{`sum by (key_1a) (count_over_time({env="prod"} | json | __error__="" [1m]))`, ""},
 		{`sum by (_x) (count_over_time({env="prod"} | json | __error__="" [1m]))`, ""},
+		// Loki renames a stored a. or a__ to a_ at ingest, and __a.b__ to __a_b__: every field with the lead.
+		{`sum by (a_) (count_over_time({env="prod"} | json | __error__="" [1m]))`,
+			" | fields _time, _stream, _msg, level, detected_level, __error__, a_, a*"},
+		{`sum by (__a_b__) (count_over_time({env="prod"} | json | __error__="" [1m]))`,
+			" | fields _time, _stream, _msg, level, detected_level, __a_b__, __a*, __error__"},
 	} {
 		t.Run(tc.query, func(t *testing.T) {
 			plan, ok := compileOrderedJSONMetric(tc.query)

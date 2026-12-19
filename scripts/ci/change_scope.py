@@ -539,7 +539,7 @@ CI_WORKFLOW = ".github/workflows/ci.yaml"
 ALWAYS_ON_CI = ("scope", "lint", "helm")
 CI_JOBS = (
     "test-shard", "test", "tuple-contract", "fuzz-smoke-shard", "fuzz-smoke",
-    "race-stress-shard", "race-stress", "image", "tuple-smoke", "bench",
+    "metric-replay-shard", "metric-replay", "race-stress-shard", "race-stress", "image", "tuple-smoke", "bench",
     "conformance", "docker", "e2e-compat-group", "e2e-compat", "e2e-fleet",
     "e2e-ui", "stress-tests", "memory-leak-tests",
 )
@@ -547,6 +547,7 @@ CI_JOBS = (
 CI_PARTNERS = (
     ("test-shard", "test"),
     ("fuzz-smoke-shard", "fuzz-smoke"),
+    ("metric-replay-shard", "metric-replay"),
     ("race-stress-shard", "race-stress"),
     ("e2e-compat-group", "e2e-compat"),
 )

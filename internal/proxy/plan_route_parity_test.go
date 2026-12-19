@@ -152,6 +152,11 @@ func (s *routeStub) body(path, query string) string {
 		if !s.data {
 			return `{"status":"success","data":{"resultType":"matrix","result":[]}}`
 		}
+		if strings.Contains(query, listedStatsPack) {
+			// The listed stats read groups by its own fields, and VictoriaLogs answers every group with them: a clean
+			// group of the stub's stream (an answer without them sends the read to the raw rows).
+			return `{"status":"success","data":{"resultType":"matrix","result":[{"metric":{"_stream":"{app=\"a\"}","__lvp_md":"{\"app\":\"a\",\"level\":\"error\"}","__lvp_bad":"0","__lvp_hz":""},"values":[[` + sec + `,"1"]]}]}}`
+		}
 		return `{"status":"success","data":{"resultType":"matrix","result":[{"metric":{"app":"a","level":"error"},"values":[[` + sec + `,"1"]]}]}}`
 	case "/select/logsql/stats_query":
 		if !s.data {
@@ -292,7 +297,7 @@ func serveRoute(t *testing.T, mux *http.ServeMux, q string, rangeDur time.Durati
 	}
 	req := httptest.NewRequest(http.MethodGet, path+"?"+form.Encode(), nil)
 	req.Header.Set("X-Scope-OrgID", "0")
-	req = req.WithContext(context.WithValue(req.Context(), deterministicProbesKey{}, true))
+	req = req.WithContext(WithDeterministicProbes(req.Context()))
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, req)
 	started, err := strconv.Atoi(rec.Header().Get(vlBackendCallsHeader))

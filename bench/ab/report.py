@@ -31,6 +31,11 @@ reference run has no result verdict (n/a). Timing is unchanged.
 Timing verdicts use warm p50 (runs after the first); the first run is reported
 as cold. A shape is slower or faster only when the p50 moves by more than
 --noise (relative, default 25%) and --min-delta seconds (default 0.05).
+
+A base that answers 200 with an answer that differs from the reference (on the
+measured runs or a complete original-window proof), where the candidate's equals
+it, has no timing to compare: the row reads "fixed" (corrects_base). The 2x Loki
+bounds do not read the verdict, so they still hold the candidate.
 """
 import argparse
 import datetime
@@ -209,6 +214,8 @@ def step_observations(by_target, reference, tolerance):
                         "vl_calls": row.get("vl_calls_header"), "status": row.get("status"),
                         "loki_status": ref.get("status"), "code_match": None, "error_body_match": None,
                         "signature_match": None, "oracle_parity": None}
+            if "error_series" in row:
+                observed["error_series"] = row["error_series"]
             observations.append(observed)
             proof = row.get("original_window_correctness") or {}
             if proof.get("complete") and proof.get("end") == row.get("end"):
@@ -266,6 +273,28 @@ def parity(a, b, tolerance):
         if rel <= tolerance:
             return f"same series, sum ±{rel * 100:.2f}%"
     return "differs"
+
+
+def proven_parity(entry, target):
+    """The parity with the reference of target's original-window answers, one per pass whose proof is complete."""
+    out = set()
+    for wrapper in (entry.get("original_window_correctness") or {}).values():
+        proof = wrapper.get("proof") if isinstance(wrapper, dict) else None
+        if isinstance(proof, dict) and proof.get("complete") is True:
+            out.add(((proof.get("targets") or {}).get(target) or {}).get("parity_vs_reference"))
+    return out
+
+
+def corrects_base(entry, baseline, candidate):
+    """The base answers 200 with an answer that differs from the reference on the compared signature (the measured
+    runs or a complete original-window proof), and the candidate equals the reference wherever it is compared: the
+    candidate fixes a wrong answer, so its timing has no base to be compared with. The reference bounds (2x Loki cold,
+    warm and moved) still apply to the candidate; they do not read this verdict."""
+    base_proofs, cand_proofs = proven_parity(entry, baseline), proven_parity(entry, candidate)
+    base_wrong = entry.get("baseline_parity_vs_reference") == "differs" or "differs" in base_proofs
+    measured = entry.get("parity_vs_reference")
+    cand_equal = (measured == "same" or measured == "n/a" and bool(cand_proofs)) and cand_proofs <= {"same"}
+    return base_wrong and cand_equal
 
 
 def timing_verdict(base, cand, noise, min_delta):
@@ -398,6 +427,18 @@ def summarize(args):
     unlike = set(raw.get("not_like_for_like") or [])
     # perf_matrix.py --exact-repeat: what the second of two identical asks at a settled window cost, per target.
     exact = {(e["shape"], e["range"], e["target"]): e for e in raw.get("exact_repeats") or []}
+    # A failed proof is a correctness failure even if truncated error
+    # signatures agree. Keep the timings and restart status intact.
+    failures = {}
+    for phase, source in (("matrix", raw), ("refresh", refresh_raw or {})):
+        for row in source.get("rows", []):
+            if row["target"] != args.candidate or "error_series" not in row:
+                continue
+            proof = row["error_series"]
+            if not (proof.get("verified") and proof.get("same_series_bytes") and proof.get("lines", 0) > 0
+                    and proof.get("metric_sha256") and proof["metric_sha256"] == proof.get("proxy_sha256")):
+                failures.setdefault((row["shape"], row["range"]), []).append(
+                    {"phase": phase, "run": row["run"], "problem": proof.get("problem", "missing series proof")})
     out = []
     for shape, rng in keys:
         entry = {"shape": shape, "range": rng, "p50": {}, "p95": {}, "cold": {}, "status": {}, "vl_cpu_max": {}}
@@ -485,6 +526,9 @@ def summarize(args):
             verdict = "n/a"
             entry["note"] = "not like-for-like with the Loki profile: " + ", ".join(
                 sorted(unlike & {args.baseline, args.candidate}))
+        elif b_ok and c_ok and corrects_base(entry, args.baseline, args.candidate):
+            verdict = "fixed"
+            entry["note"] = "the base's answer differs from the reference's and the candidate's equals it"
         else:
             verdict = timing_verdict(entry["p50"].get(args.baseline), entry["p50"].get(args.candidate),
                                      args.noise, args.min_delta)
@@ -509,6 +553,9 @@ def summarize(args):
                 entry.setdefault("reuse", {}).setdefault(t, {})["refresh"] = d
         b, c = entry["p50"].get(args.baseline), entry["p50"].get(args.candidate)
         entry["speedup"] = round(b / c, 2) if b and c and b_ok and c_ok else None
+        if (shape, rng) in failures:
+            entry.update(verdict="broken", parity_vs_reference="differs", speedup=None,
+                         note="Unverified Loki HTTP 400 response", error_series_failures=failures[shape, rng])
         out.append(entry)
 
     counts = {}

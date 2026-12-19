@@ -4,6 +4,7 @@ import os
 import sys
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
@@ -11,6 +12,66 @@ import stack  # noqa: E402
 
 
 class StackFixtureTest(unittest.TestCase):
+    def test_logfmt_level_shadow_retains_three_distinct_levels_outside_landing(self):
+        backend = type("Backend", (), {"loki": "http://loki", "vl": "http://vl"})()
+        end = 7200
+        with patch.object(stack.urllib.request, "urlopen") as send:
+            stack.seed_logfmt_level_shadow_fixture(backend, end)
+        loki, vl = [call.args[0] for call in send.call_args_list]
+        self.assertEqual(loki.data, vl.data)
+        self.assertTrue(vl.full_url.endswith("/insert/loki/api/v1/push?disable_message_parsing=1"))
+        stream = json.loads(loki.data)["streams"][0]
+        self.assertEqual(stream["stream"], {"app": "cache-redis-shadow", "service_name": "cache-redis-shadow",
+                                            "level": "debug"})
+        self.assertEqual(len(stream["values"]), 18)
+        for ts, line, metadata in stream["values"]:
+            self.assertTrue(900 < end - int(ts) / 1_000_000_000 < 3600)
+            self.assertEqual(line, "level=info msg=miss")
+            self.assertEqual(metadata, {"level": "warn"})
+
+    def test_stored_json_windows_keep_a_success_control_and_reproduce_the_error(self):
+        backend = type("Backend", (), {"loki": "http://loki", "vl": "http://vl"})()
+        end = 7200
+        with patch.object(stack.urllib.request, "urlopen") as send:
+            stack.seed_stored_json_gap(backend, end)
+        loki, vl = [call.args[0] for call in send.call_args_list]
+        self.assertEqual(loki.data, vl.data)
+        self.assertTrue(vl.full_url.endswith("/insert/loki/api/v1/push?disable_message_parsing=1"))
+        stream = json.loads(loki.data)["streams"][0]
+        self.assertEqual(stream["stream"], {"service_name": "stored-json", "pipeline": "logs/loki"})
+        for ts, _ in stream["values"]:
+            self.assertTrue(900 < end - int(ts) / 10**9 < 3600)
+        plain, parsed = stream["values"]
+        self.assertEqual(json.loads(parsed[1])["pipeline"], "other")
+        self.assertRaises(ValueError, json.loads, plain[1])
+        spec = json.loads((Path(stack.__file__).parent / "spec.json").read_text())
+        pages = {page["id"]: page for page in spec["pages"]}
+        gap = pages["explore-json-stored-label-gap"]
+        error = pages["explore-json-stored-label-error"]
+        self.assertIn("[1s]", gap["query"])
+        self.assertEqual(error["query"], gap["query"].replace("[1s]", "[1750ms]"))
+        self.assertEqual(error["ranges"], ["1h"])
+        self.assertIn("semantics/json-parser-error-conditional-unpack", error["fixes"])
+        for step in (2, 5, 10, 15, 30, 60):
+            for window_ms, expected in ((1000, [parsed[1]]), (1750, [plain[1], parsed[1]])):
+                hits = [line for ts, line in stream["values"] if (-int(ts)) % (step * 10**9) < window_ms * 10**6]
+                self.assertEqual(hits, expected)
+
+    def test_precision_fixture_preserves_explore_windows_outside_landing(self):
+        backend = type("Backend", (), {"loki": "http://loki", "vl": "http://vl"})()
+        end = 7200
+        with patch.object(stack.urllib.request, "urlopen") as send:
+            stack.seed_metric_precision_fixture(backend, end)
+        loki, vl = [call.args[0] for call in send.call_args_list]
+        self.assertEqual(loki.data, vl.data)
+        stream = json.loads(loki.data)["streams"][0]
+        self.assertEqual(stream["stream"], {"app": "large", "service_name": "large"})
+        times, lines = zip(*stream["values"])
+        self.assertEqual(lines, ("amount=1152921504606846976", "amount=1e19", "amount=-1e19", "amount=1e300"))
+        ages = [(end * 1_000_000_000 - int(ts)) for ts in times]
+        self.assertTrue(all(900 * 1_000_000_000 < age < 3600 * 1_000_000_000 for age in ages))
+        self.assertEqual([a - b for a, b in zip(ages, ages[1:])], [60 * 1_000_000_000] * 3)
+
     def test_nested_keys_fixture_keeps_source_order_and_the_winning_minimum(self):
         backend = type("Backend", (), {"loki": "http://loki", "vl": "http://vl"})()
         with patch.object(stack.urllib.request, "urlopen") as send:

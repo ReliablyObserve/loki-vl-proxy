@@ -2,6 +2,7 @@ package querycorpus_test
 
 import (
 	"encoding/json"
+	"maps"
 	"reflect"
 	"strings"
 	"time"
@@ -52,6 +53,9 @@ type metricEntry struct {
 	TS       int64             `json:"ts"`
 	Line     string            `json:"line"`
 	Metadata map[string]string `json:"metadata,omitempty"`
+	// LokiLevel is the level Loki's push stores with the line (detected_level in its structured metadata), for the
+	// engine oracle, which reads the lines without a push; the VictoriaLogs rows do not carry it.
+	LokiLevel string `json:"loki_level,omitempty"`
 }
 
 type metricFixture struct {
@@ -59,6 +63,15 @@ type metricFixture struct {
 	Entries []metricEntry       `json:"entries"`
 	// Selected is how many entries a selector of the query selects.
 	Selected int `json:"-"`
+	// IngestNames pushes each structured metadata name to VictoriaLogs as written and to Loki, which renames it at
+	// ingest (the engine oracle's ingest_names): the two stores of one push.
+	IngestNames bool `json:"ingest_names,omitempty"`
+	// LokiIngestLevel supplies a constant level per stream when the engine
+	// fixture bypasses Loki push. Keep the original VL rows unchanged.
+	LokiIngestLevel map[int]string `json:"loki_ingest_level,omitempty"`
+	// LokiStreamLabels are stream labels Loki's push adds to a stream (service_name, derived from the first of its
+	// discovery labels: service-name/derived-from-app), for the engine oracle, which reads the streams without a push.
+	LokiStreamLabels map[int]map[string]string `json:"loki_stream_labels,omitempty"`
 }
 
 // metricStreamLevels are the detected_level values of the streams, by stream index.
@@ -248,9 +261,23 @@ func (f metricFixture) lokiStreams() []oraclerun.EngineStream {
 	out := make([]oraclerun.EngineStream, len(f.Streams))
 	for i, s := range f.Streams {
 		out[i].Labels = s
+		if extra := f.LokiStreamLabels[i]; len(extra) > 0 {
+			out[i].Labels = maps.Clone(s)
+			maps.Copy(out[i].Labels, extra)
+		}
 	}
 	for _, e := range f.Entries {
-		out[e.Stream].Entries = append(out[e.Stream].Entries, oraclerun.EngineEntry{TS: e.TS, Line: e.Line, Metadata: e.Metadata})
+		metadata := e.Metadata
+		level := e.LokiLevel
+		if level == "" {
+			level = f.LokiIngestLevel[e.Stream]
+		}
+		if level != "" && metadata["detected_level"] == "" {
+			metadata = make(map[string]string, len(e.Metadata)+1)
+			maps.Copy(metadata, e.Metadata)
+			metadata["detected_level"] = level
+		}
+		out[e.Stream].Entries = append(out[e.Stream].Entries, oraclerun.EngineEntry{TS: e.TS, Line: e.Line, Metadata: metadata})
 	}
 	return out
 }
@@ -266,9 +293,10 @@ func (f metricFixture) vlRows(toVL func(string) string) []oraclerun.ServeRow {
 		}
 		for _, k := range sortedKeys(e.Metadata) {
 			name := toVL(k)
-			if k == "detected_level" {
+			if k == "detected_level" || f.IngestNames {
 				// The Loki push API stores structured metadata under its own name: the level is the field
-				// detected_level, whatever name the profile reads a level label from.
+				// detected_level, whatever name the profile reads a level label from, and a pushed name is
+				// stored as written.
 				name = k
 			}
 			fields = append(fields, [2]string{name, e.Metadata[k]})

@@ -149,8 +149,11 @@ func responseKeyFencesForMode(r *http.Request, query string, site responseKeySit
 	b.add(storedSpellingResponseKeyVersion(query))
 	b.add(orderedLogfmtEvaluatorResponseKeyVersion(query, logfmtWord))
 	b.add(rootSumIdentityAfterParserVersion(query, jsonWord, logfmtWord))
+	b.add(bareLevelCountFence(query, logfmtWord))
 	b.add(templateFunctionResponseKeyVersion(query))
 	b.add(regexpExactResponseKeyVersion(query))
+	// The listed logfmt row fence (semantics/unwrap-extraction-list-grouped-and-wide) ends the metric chains.
+	b.add(listedLogfmtRowResponseKeyVersion(query, other, logfmtWord))
 	return b.String()
 }
 
@@ -249,7 +252,8 @@ func labelFilterHoldsIP(e *logqlpkg.LabelFilterExpr) bool {
 // (semantics/two-parsers-keep-one).
 const mixedParserMetricResponseVersion = "@ordered-mixed-parser-metric-v2:"
 
-const orderedJSONEvaluatorResponseVersion = "@ordered-json-evaluator-v2:"
+// v3 excludes successful replies that missed a JSON error behind a window-phase filter.
+const orderedJSONEvaluatorResponseVersion = "@ordered-json-evaluator-v3:"
 
 // The ordered row evaluator changed both projected-value handling and required
 // JSON label hints. Simple grouped JSON is neither a bare metric nor a nested
@@ -665,6 +669,27 @@ func unwrapListConversionResponseKeyVersion(query string, other bool) string {
 	}
 	if plan := resolvedPlan(fenceVariablesResolved(query)); plan != nil && lower.UnwrapAfterExtractionList(plan) {
 		return unwrapListConversionResponseVersion
+	}
+	return ""
+}
+
+// listedLogfmtRowResponseVersion fences the answers cached before the listed logfmt row read answered a logfmt list
+// before an unwrap as Loki's parser reads it (keys sanitized as label names, a value that is not valid UTF-8 written
+// empty, parser hints), under a vector aggregation, a ranking or a label_replace, with an offset, or with two or more
+// keys (a conversion error answered 200, a label the list leaves out made samples): such an answer is not served after
+// the upgrade (semantics/unwrap-extraction-list-grouped-and-wide).
+const listedLogfmtRowResponseVersion = "@unwrap-list-row-v1:"
+
+// listedLogfmtRowResponseKeyVersion is the fence of a query whose plan holds such a read at any depth
+// (lower.ListedLogfmtRowRead), read from the query's shared plan after a text screen of the words every such query
+// holds (logfmt, read once for the chain, and unwrap): no other query's key changes; a plain key the stats path
+// answers keeps its key.
+func listedLogfmtRowResponseKeyVersion(query string, other, logfmtWord bool) string {
+	if !logfmtWord || !containsWord(query, "unwrap", other) {
+		return ""
+	}
+	if plan := resolvedPlan(fenceVariablesResolved(query)); plan != nil && lower.ListedLogfmtRowRead(plan) {
+		return listedLogfmtRowResponseVersion
 	}
 	return ""
 }

@@ -24,6 +24,24 @@ why: |
   blocks: 3 ms when the first block held a plain line, 1.6 s p50 in the
   owner's session when it did not.
 
+  For the control shape `sum by (level) (rate({env="production"} | json [5m]))`,
+  TestRankedParserWindowMatchesLoki covers the unfiltered topk over
+  edge-json-mixed. Loki push adds detected_level="unknown" to the
+  level-free lines before the engine runs. The engine fixture supplies
+  it separately so the VL lookup still has to derive it.
+  Loki 3.7.10 quotes detected_level="unknown" for the line "hello" and
+  detected_level="warn" for "level=warn" on a stream with no stored level.
+  The unparsed-line lookup and parser error probe derive the level before
+  keep and drop stages run. TestOrderedJSONPipelineErrorLevelAbsent checks
+  the complete HTTP 400 body with one failing series and the stored-only
+  fallback when body scanning is disabled. The core compatibility test
+  TestChaining_ParserErrorNestedAggregations/rate_by_level_single_error
+  compares the whole response with live Loki on one plain line.
+  The rate_by_level_multiple_errors subtest compares both unrestricted
+  responses against the two complete HTTP 400 bodies returned by Loki
+  for the individual failing streams. It also reports paired byte equality.
+  See quality/pipeline-error-series-chosen-at-random.
+
   Now, for a `| json` metric whose pipeline neither drops `__error__` nor
   carries a label filter an unparsed line fails (and that requires labels,
   so the parser runs), one `| limit 1` lookup of a selected line that is
@@ -40,7 +58,10 @@ why: |
   keeps its JSON error
   envelope (`{"status":"error","errorType":"bad_data","error":...}`); Loki
   writes the text as `text/plain`. Which failing line Loki names first is
-  not deterministic across its shards, so the series is compared by shape.
+  not deterministic across its shards: the recorded differentials keep every
+  series Loki names at its first failing step over repeated requests, and a
+  400 matches when it names one of them with Loki's complete body for that
+  series (quality/pipeline-error-series-chosen-at-random).
 
   Supported vector functions around an ordered JSON sum preserve that inner evaluator's
   parser hints, runtime errors, filter order and rate units. The nested

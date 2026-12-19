@@ -518,6 +518,27 @@
       "require_non_empty": true
     },
     {
+      "id": "logfmt_level_count_range",
+      "family": "metric_aggregation",
+      "endpoint": "query_range",
+      "query": "sum by (level) (count_over_time({service_name=\"cache-redis\"} | logfmt [1m]))",
+      "step": "5",
+      "expectation": "success",
+      "expect_result_type": "matrix",
+      "compare": "metric_points",
+      "require_non_empty": true
+    },
+    {
+      "id": "logfmt_level_count_instant",
+      "family": "metric_aggregation",
+      "endpoint": "query",
+      "query": "sum by (level) (count_over_time({service_name=\"cache-redis\"} | logfmt [1m]))",
+      "expectation": "success",
+      "expect_result_type": "vector",
+      "compare": "metric_points",
+      "require_non_empty": true
+    },
+    {
       "id": "count_over_time_by_level",
       "family": "metric_aggregation",
       "endpoint": "query_range",
@@ -548,6 +569,32 @@
       "expectation": "success",
       "expect_result_type": "matrix",
       "compare": "metric_points",
+      "require_non_empty": true
+    },
+    {
+      "id": "json_stored_label_error",
+      "family": "metric_aggregation",
+      "endpoint": "query_range",
+      "query": "sum(count_over_time({env=\"production\"} | json | pipeline=`logs/loki` [1m]))",
+      "step": "120",
+      "window": "1h",
+      "expectation": "client_error",
+      "compare": "pipeline_error",
+      "expected_error_labels": {
+        "__error__": "JSONParserErr",
+        "pipeline": "logs/loki"
+      }
+    },
+    {
+      "id": "json_stored_label_gap",
+      "family": "metric_aggregation",
+      "endpoint": "query_range",
+      "query": "sum by (level) (count_over_time({env=\"production\"} | json | pipeline=`logs/loki` [1m]))",
+      "step": "120",
+      "window": "1h",
+      "expectation": "success",
+      "compare": "metric_points",
+      "expect_result_type": "matrix",
       "require_non_empty": true
     },
     {
@@ -1197,6 +1244,28 @@
       "family": "metric_aggregation",
       "endpoint": "query_range",
       "query": "avg_over_time({job=\"ka\"} | json | unwrap duration_ms [5m])",
+      "step": "60",
+      "expectation": "success",
+      "expect_result_type": "matrix",
+      "compare": "metric_points",
+      "require_non_empty": true
+    },
+    {
+      "id": "metric_sample_precision_sum_over_time",
+      "family": "metric_aggregation",
+      "endpoint": "query_range",
+      "query": "sum_over_time({app=\"large\"} | logfmt a=\"amount\" | unwrap a [1m])",
+      "step": "60",
+      "expectation": "success",
+      "expect_result_type": "matrix",
+      "compare": "metric_points",
+      "require_non_empty": true
+    },
+    {
+      "id": "metric_sample_precision_max_over_time",
+      "family": "metric_aggregation",
+      "endpoint": "query_range",
+      "query": "max_over_time({app=\"large\"} | logfmt a=\"amount\" | unwrap a [1m])",
       "step": "60",
       "expectation": "success",
       "expect_result_type": "matrix",
@@ -3372,6 +3441,16 @@
       "case_id": "perf_count_with_logfmt"
     },
     {
+      "id": "logfmt_level_count_range",
+      "category": "metric_agg",
+      "case_id": "logfmt_level_count_range"
+    },
+    {
+      "id": "logfmt_level_count_instant",
+      "category": "metric_agg",
+      "case_id": "logfmt_level_count_instant"
+    },
+    {
       "id": "sum_by",
       "category": "metric_agg",
       "case_id": "count_over_time_by_level"
@@ -3435,6 +3514,16 @@
       "id": "unwrap_alike_keys_json",
       "category": "unwrap",
       "case_id": "unwrap_alike_keys_json"
+    },
+    {
+      "id": "metric_sample_precision_sum_over_time",
+      "category": "unwrap",
+      "case_id": "metric_sample_precision_sum_over_time"
+    },
+    {
+      "id": "metric_sample_precision_max_over_time",
+      "category": "unwrap",
+      "case_id": "metric_sample_precision_max_over_time"
     },
     {
       "id": "unwrap_alike_keys_logfmt",

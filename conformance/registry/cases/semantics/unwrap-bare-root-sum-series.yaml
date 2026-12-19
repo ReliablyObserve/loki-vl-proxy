@@ -75,6 +75,15 @@ why: |
   of all label sets and timestamped samples in the original window. The top
   100 series are retained for diagnosis. BoundedCompareTest checks that
   changing a timestamp outside those 100 still fails the comparison.
+
+  Not named here: a sum over time (and max, min, avg and the other root functions) after an
+  extraction list of keys (`| json method="method",status="status",duration_ms="duration_ms"`,
+  `| logfmt route,amount`) at a range step keeps one series per stream and level, as `main`
+  does, where Loki has one per stream and listed label set (measured 2026-12-19 on generated
+  data whose listed keys vary per line: 2 series against 8 for a json list, 5 against 20 for
+  a logfmt list, on `main` and on this change alike; instant queries equal Loki). Those list
+  shapes stay in the corpus for the conversion error they share with the shapes above, and
+  their series are an open difference, not covered by this fix.
 corpus:
   dimensions:
     shapes:

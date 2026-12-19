@@ -15,6 +15,11 @@ why: |
   later operand records, as long as nothing of the answer went out. Before,
   the first operand's recorded status decided, so a rejected value only in a
   later operand answered 200.
+
+  The engine fixture supplies detected_level=unknown as structured metadata.
+  The HTTP ingest path adds it to the line n=1 v=x7 on a stream with only
+  service_name=pay. The direct engine starts after ingestion. The proxy
+  derives the level from the stored row when replaying the rejected value.
 request:
   method: GET
   path: /loki/api/v1/query_range

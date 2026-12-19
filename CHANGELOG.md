@@ -9,8 +9,75 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A long `/patterns` request after a shorter one now retries history reads
+  in smaller windows when VictoriaLogs refuses them for memory. If history
+  still cannot be read, the proxy returns an error and does not cache a
+  chart showing only recent samples.
+- An unwrap followed by a filter that keeps only the samples whose value does not convert answered 200 with no
+  series where Loki fails with `SampleExtractionErr`: `max_over_time({app="x"} | logfmt | unwrap duration_seconds(x) |
+  __error__="SampleExtractionErr" [5m])` and `sum_over_time({service_name="pay"} | logfmt | unwrap v | __error__!=""
+  [5m])`. The filter was sent ahead of the unwrap's conversion check, where it left no row to check. The query plan now
+  places it after the check, so these queries answer Loki's 400 with its complete text, and no series when every value
+  converts.
+- `sum_over_time({service_name="payment-service"} | logfmt | unwrap msg | __error__!="" [5m])` on query_range with
+  a step shorter than the range named a series of a later step in its `SampleExtractionErr` answer, where Loki names
+  a series of its first failing step. The conversion check counted the lines from one step before the start, not
+  one range before, and read the rows around a flagged bucket in VictoriaLogs' order. It now looks the first window
+  up when its read started after that window's start, and keeps the rows of the flagged step, earliest first, so the
+  answer is Loki's complete 400 for a series of its first failing step. A request that answers no conversion error
+  makes no extra VictoriaLogs request. When the only value that does not convert was in the first window before that
+  read's start, the request answered 200 with no series where Loki fails. The read now starts at the bucket that
+  holds the first window, with the same number of VictoriaLogs calls.
+- A sum with no label over a rate or a count behind a `| keep` answered 400 `JSONParserErr` where Loki answers 200:
+  `sum(rate({app="api"} | json | keep foo, pod [1m]))` failed on a line that is no JSON object. Loki needs no label
+  of such a sum, so its parser skips every line; the proxy now does too, and answers Loki's value.
+- An unwrap after a `keep` stage or a `| pattern` parser answered 200 where Loki fails with `SampleExtractionErr` on a
+  value that does not convert: `first_over_time({app="api-gateway"} | json | keep app, duration_ms | unwrap
+  duration_ms [5m])` left the line out where Loki answers its `SampleExtractionErr` pipeline error for the series
+  of the line whose duration_ms is `abc` (that series' app and duration_ms labels). The conversion check's lookup now
+  keeps each row's stream id past the keep, so the row is read again as stored, and the check replays the pattern
+  parser. These queries now answer Loki's 400 with its complete text. Every other request is unchanged.
+- A metric over `| json` followed by a numeric, duration or byte-size label filter, or an `and`/`or` of filters,
+  answered 200 where Loki fails with its pipeline error: `count_over_time({app="api-gateway"} | json | status >= 500
+  [5m])` counted the lines while Loki answers `pipeline error: 'JSONParserErr'` for a line that parsed
+  `status="500"` before it failed. The JSON parser error check now runs such a filter on each failing line as Loki
+  does (a line without the label is dropped, one that passes keeps its error), so these queries answer Loki's 400.
+- A metric over `| json` that Loki fails with its pipeline error named the failing line's series without its stored
+  `detected_level`: `sum(count_over_time({app="ngv"} | json | error_name="ErrX" [5m]))` answered
+  `{__error__="JSONParserErr", ..., app="ngv", cluster="c1", error_name="ErrX", service_name="checkout"}` where Loki
+  writes the same series with `detected_level="info"`. The raw rows the JSON evaluator reads now keep the stored
+  `detected_level`, and the 400 body is Loki's byte for byte.
+- A grouped metric over `| json` whose lines carry no stored level, such as
+  `sum by (app) (count_over_time({env="production"} | json | app="worker-service" [1m]))`, failed with a pipeline
+  error that named the failing line's series without `detected_level`. Loki's ingest stores a level with every line
+  (`info` for `level=info`, `unknown` for a line that names none), and its error names it:
+  `{__error__="JSONParserErr", ..., app="worker-service", ..., detected_level="info", ...}`. The error now names the
+  level the line's ingest would store, and a `drop` or `keep` of it after the parser applies as in Loki.
+- A metric over `| json` (alone or before `| logfmt`) that Loki fails with its pipeline error named another series
+  than Loki's on a stream of mixed lines, such as `sum by (level) (count_over_time({job="sg"} | json | logfmt [1m]))`:
+  the series of whichever failing line VictoriaLogs returned first, where Loki names one of the earliest evaluation
+  that holds a failing line; the stream's `level` label as `detected_level` where the line was pushed with its own
+  `detected_level` (Loki keeps the pushed one); and no `level_extracted` for a `level` the line was pushed with beside
+  a `level` stream label. The error now names the earliest failing line's series with the pushed `detected_level` and
+  `level_extracted`, and its 400 body is Loki's byte for byte. A busy window after the failing line still answers
+  the pipeline error at once, as before.
+- A metric over `| json | __error__!=""` counted a JSON line holding a key named `__error__` (`{"__error__":"z"}`)
+  as a failing line, and `| json | __error__=""` dropped it. Loki's filter reads the error its parser set, not a
+  key of the line named alike: `rate({app="test"} | json | __error__!="" [5m])` now fails with the parser's
+  `JSONParserErr` as Loki does, and a drop or keep of `__error__` applies to the parser's error the same way. A sum
+  such as `sum by (app) (count_over_time({namespace="prod"} | json | __error__="" [5m]))` now counts that line in
+  its group, as Loki does, where it missed it.
+- `max by (pod, zone, rack) (count without (baz) (rate({app="uw"}[30s])))` on query_range with a step other than
+  the range answered one series per level, the level written into a by label the series lack (`{rack="info"}`),
+  where Loki answers `{}`. An outer `by` over a `without` now keeps only the labels the series have, as Loki does.
+- `bottomk(5, max by (env) (count_over_time({app="api"}[1h])))` on query_range ranked each stream's series, with
+  its stream labels, instead of the series of `max by (env)` (one `{}` series when the lines carry no env). A
+  `topk` or `bottomk` over a `max` by labels now ranks the groups, as Loki does, with one VictoriaLogs request
+  per range read as before (the stats read without the level presence probe). Over lines with structured metadata,
+  such as a per-line trace_id, Loki's series split per metadata set: with `-structured-metadata-series-identity` the
+  ranking equals Loki's; without it (the default) the proxy's series are the streams, the known series-identity
+  difference, and every series and value equals Loki's over the same lines without their metadata.
 - A top-level parser range query such as `sum_over_time({app="api"} | json | unwrap duration_ms [5m])` can stream more than 5,500,000 samples when the configured series limit permits it. Previously the proxy could return HTTP 400 where Loki returned 200. This applies to bucket results with a bounded write deadline. Explicit positive sample limits, tenant limits and the limits on buffered answers still apply. Refs #2072.
-
 - `sum_over_time` of an unwrapped label after `| json` or `| logfmt`, with no aggregation around it, now names Loki's series: one per stream and set of parsed labels, less the unwrapped one. Before, the proxy answered one series per stream and level, each the sum of every parsed label set under it. It now takes the per-series stats buckets of `avg_over_time` and the other functions. The same holds where such a sum is an operand of a binary operation (`sum_over_time(...) * 2`). `sum by (...) (sum_over_time(...))` is unchanged. A label filter after the parser (`| json | status="500" | unwrap ...`) is read from the same buckets, no longer row by row, and `topk`, `bottomk`, `sort`, `sort_desc` and `label_replace` around such a sum rank and relabel Loki's series, where they ranked one series per line (68 to 1,500 series where Loki answers its 15). Cached answers of these queries are not served again (cache fence `@unwrap-root-sum-series-v1:`) (registry case `semantics/unwrap-bare-root-sum-series`, issue #2072).
 - A direct `sum_over_time` with a plain JSON or logfmt extraction list such as `| logfmt currency,provider,amount | unwrap amount`
   now returns Loki's 400 and error series when a listed value fails conversion. Previously it could return 200.
@@ -23,6 +90,108 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - A bare range function over an unwrapped label after `| json` or `| logfmt` (`sum`, `avg`, `first`, `last`, `max`, `min`, `stddev` or `stdvar` over time) that takes the per-series stats buckets reads them sooner. The detected_level presence probe that narrows the level chain of the stats read runs once for the whole window, where each time part probed its own. A window shorter than the long-window bounds (under 360 buckets, or under 10,000 rows) with 2,400 rows or more is read in a time part per 1,200 rows, up to four, side by side: VictoriaLogs reads a block on one core. The answer is unchanged (registry case `semantics/unwrap-bare-root-series-bucket-merge`, refs #2072).
 - Such a bare range function whose unwrapped values the conversion rejects (`avg_over_time({app="x"} | json | unwrap level [5m])` over lines whose `level` is a word) answers Loki's `pipeline error: 'SampleExtractionErr'` from its first VictoriaLogs read. The conversion check's lookup of the first evaluation window now runs beside the series-limit count the per-series buckets start with, and a row there that the conversion rejects answers the error at once, before the probes and stats parts (Loki checks its first step's error before the series limit); the count also reads the rows through the conversion check's counting gate and waits for the lookup when it meets a rejected value. Measured against an in-process VictoriaLogs v1.54.0 over two JSON lines a second whose every value is rejected, request time only: `avg_over_time` sends 6 VictoriaLogs requests where it sent 22, and answers in a median 14 ms at 6 h and at 24 h where it took 266 ms and 762 ms; `max_over_time` the same (7 ms and 31 ms where it took 201 ms and 578 ms). `sum_over_time`, which takes the buckets with this release, keeps the 6 requests of its earlier route for this error and answers in 10 ms and 27 ms (12 ms and 44 ms before). A query whose first window holds no rejected value sends the lookup as one VictoriaLogs request more, beside the count, with no measured change of its time. The answer is unchanged (registry case `semantics/unwrap-conversion-error`).
+
+## [2.484.0] - 2026-12-18
+
+### Fixed
+
+- A logfmt extraction list before `unwrap` now answers as Loki does under a vector aggregation, with an offset, and
+  with two or more keys. `sum by (app) (avg_over_time({app="payment-service"} | logfmt d="duration_ms" | unwrap d [5m]))`
+  and `max_over_time({app="payment-service"} | logfmt d="duration_ms", msg | unwrap d [5m])` answer Loki's 400
+  SampleExtractionErr for a value the conversion rejects instead of 200, and
+  `sum by (app) (max_over_time({app="payment-service"} | logfmt msg | unwrap duration_ms [5m]))` no longer adds a
+  series for a label the list does not write. The same holds under sort, topk, a binary operation, label_replace,
+  `sum without` and stddev, for `| logfmt duration_ms="d", msg | unwrap duration_ms`, and with an offset on the
+  alias (a series was missing). Under a grouping Loki's parser hints read (the range function's own `by`, also
+  `by ()`, or a `sum` around `sum_over_time` or `rate`), the list is now read as Loki's parser reads it: a source key
+  the query does not name writes nothing (`max_over_time(... | logfmt d="duration_ms" | unwrap d [5m]) by (app)` over
+  lines that hold only `duration_ms` answers no series, as Loki does), the first pairs that complete the labels the
+  query needs win, and `... by (msg)` keeps `{msg=""}` where the list wrote msg empty; a range grouping by another
+  listed label is read the same way. The sum, avg, min, max or count right around such a range function is folded
+  as the answer is built instead of encoding every series and reading them back. These shapes now read every
+  matching row, as Loki does, where main answered from VictoriaLogs' stats with the wrong answer, so a cold read costs
+  more than on main. Every logfmt list the proxy reads row by row before `unwrap`, a single key at the root such as
+  `avg_over_time({app="payment-service"} | logfmt d="duration_ms" | unwrap d [5m])` included, now names a line's keys
+  as Loki's parser does (`duration.ms` is the key `duration_ms`) and writes a value that is not valid UTF-8 as empty,
+  as Loki does. Answers cached before the fix for these queries are not served. Under Loki's parser hints an alias
+  whose source key the query does not name, such as
+  `max_over_time({app="payment-service"} | logfmt a="amount", msg | unwrap a [5m]) by (msg)`, now reads only the logs
+  whose line holds the alias's own key or that store the label: the others give no sample.
+- A logfmt list that names one key both plain and under an alias, such as
+  `max_over_time({app="payment-service"} | logfmt d="duration_ms", duration_ms | unwrap duration_ms [5m])`, no longer
+  writes the key's value to both names, which Loki never does. Loki gives the value to one of the two names, chosen
+  anew for each line, so its own answer to such a query changes from one run to the next; the proxy now gives it to
+  the name listed first on every line, one of the answers Loki gives. Answers cached before the change for these
+  queries are not served.
+- `max_over_time({app="payment-service"} | logfmt a="amount", msg | unwrap a [5m])` and the same with
+  `min_over_time` (a root maximum or minimum over an alias a logfmt list writes beside plain keys) now read one
+  VictoriaLogs stats query instead of every matching row. Lines VictoriaLogs could read differently from Loki (quotes,
+  escapes, control bytes, Unicode spaces, an empty key, a `=` inside a listed value, a pair of the alias's own name, a
+  stored field of a listed name) and values the conversion rejects are found in the same query and still answered
+  from the rows, so every answer stays Loki's. The stats query is the request's only VictoriaLogs call.
+- Under `-label-style=underscores`, a stored field answers under the name Loki gives a structured metadata name at
+  ingest: a trailing underscore is kept (`a_` was answered as `a`, and beside `| logfmt a="amount", msg | unwrap a` it
+  was read as the unwrapped label, 400 where Loki answers), and a name wrapped in double underscores keeps its wrapper
+  (`__name__` was `_name`). Runs of underscores and dots are still written as one underscore (`a__b`, `a.b` as `a_b`),
+  as Loki writes them. A range function over an unwrapped label read row by row now fails with Loki's pipeline error
+  on a stored `__error__` (its series keeps the unwrapped label) and leaves a stored `__error_details__` without
+  `__error__` out of the series. Answers cached before the fix are not served.
+- The performance comparison now records Loki's detected labels for 6h
+  and 24h before the benchmark flush can empty the reference response.
+
+### Performance
+
+- A `query_range` answered from its settled steps reads each series' labels once instead of once per cached piece and
+  again to order the series, and the logfmt list read before `unwrap` no longer asks VictoriaLogs to parse two
+  costly regular expressions on every request.
+  `max_over_time({app="payment-service"} | logfmt a="amount", msg | unwrap a [5m])` over 24h with about 32,000
+  series answers a moved window in about a third of the time it took. The answers are unchanged.
+
+## [2.483.0] - 2026-12-18
+
+### Fixed
+
+- A JSON metric filtered by a stream label now returns Loki's parser error
+  when a matching invalid line falls inside a window shorter than the step (#2148).
+
+## [2.482.0] - 2026-12-18
+
+### Fixed
+
+- A count grouped by `level` after a bare `logfmt` stage now preserves the stream
+  label on the first request, including when metadata has another level (#2206).
+
+## [2.481.3] - 2026-12-18
+
+### Fixed
+
+- Concurrent identical form POST queries reuse a held backend error even when
+  several requests finish while another is waiting. The proxy checks the exact
+  request before retrying so a different client profile keeps its own response.
+
+## [2.481.2] - 2026-12-18
+
+### Fixed
+
+- Instant and range metric queries now preserve large sample values when writing
+  decimal strings. For example, an unwrapped `1e19` is returned as
+  `10000000000000000000` instead of being clipped to a signed integer (#2307).
+
+## [2.481.1] - 2026-12-17
+
+### Fixed
+- When the line count for a `/patterns` range times out, the proxy returns the timeout
+  without starting grouped reads or sampling. The same replica backs off that count
+  for ten seconds for the same tenant, selector and window (#2288).
+
+## [2.481.0] - 2026-12-17
+
+### Fixed
+
+- Grouped JSON metrics and unwrap conversion errors now include `detected_level` in the HTTP 400 response when the failing
+  stream has no stored level. The error quotes the level derived from the log line or `unknown`.
+- A JSON metric over unordered log rows now checks earlier windows before naming a later failing series
+  in an HTTP 400 response, including `stddev(count_over_time(...))`.
 
 ## [2.480.0] - 2026-12-17
 

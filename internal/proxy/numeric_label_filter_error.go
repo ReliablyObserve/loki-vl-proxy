@@ -116,7 +116,7 @@ func (c *unwrapCheck) failNumericProof(err error) {
 // caller inspects those rows itself, so sharing the transport cannot lose its
 // request-local hits. Stats rewrites still confirm hits inside the transport.
 func (c *unwrapCheck) sharedNumericRawRead(path string) bool {
-	if c == nil || c.json != nil || len(c.probes) == 0 || path != "/select/logsql/query" {
+	if c == nil || c.jsonErr() != nil || len(c.probes) == 0 || path != "/select/logsql/query" {
 		return false
 	}
 	for _, probe := range c.probes {

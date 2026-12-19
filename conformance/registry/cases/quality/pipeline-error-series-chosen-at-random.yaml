@@ -52,10 +52,55 @@ why: |
   log query with every label of the series pinned answers a line whose labels
   are exactly the series' in t0's range window. Error labels are pinned only
   where the log query sees them (a parser error, not an unwrap conversion).
+  For each differing original or moved window, the metric at t0 with
+  the ordinary labels pinned must also return HTTP 400 and the exact bytes
+  of the proxy response. The unrestricted digests remain distinct in the
+  report. A failed earlier probe cannot establish first-step membership.
   The facet is then marked with this case; any other outcome keeps the
   difference (tests: bench/ab/tests/test_error_series.py, a later series, a
   series no line has, a line with more labels, another type or template, a
   series without the error, a window with no error).
+
+  The metric differential (internal/querycorpus) holds the same rule per
+  request with the Loki engine oracle and no text normalization. Its recording
+  keeps, for every request whose Loki answer is a pipeline error: the first
+  failing step on the request's own grid (the request ending one step earlier
+  answers 200, the request ending at the step answers the error), the series
+  Loki names when the request ending at that step is asked again and again,
+  and one complete answer (status, Content-Type and every byte of the body as
+  Loki's HTTP error writer puts them on the wire) per series Loki names for
+  the request itself, both sets from the same number of identical requests
+  (128, doubled up to 1024 until the two sets agree). A proxy answer is
+  accepted only when the series it names is one of the first failing step's
+  and its complete answer is byte-equal to Loki's answer naming that same
+  series; paired equality with the recorded answer, first-step membership and
+  same-series equality are counted apart in the loki_metric_differential
+  section of query-plan.json. Every answer the recording holds counts the
+  same, so a run's classes, and the known lists, do not depend on which answer
+  the recording happens to hold (checked on every replay, and against other
+  recordings with LVP_METRIC_DIFF_LOKI_FROM).
+
+  Every other recorded metric differential of internal/querycorpus (the
+  parser error, fail-fast, wrapper, unpack, parsed-key, stream-grouped,
+  numeric-filter, extraction-list, identity and ranking ones) records Loki's
+  answers the same way (draws, first failing step, complete wire answers) and
+  holds a pipeline error by the same rule (compareMetric,
+  TestDifferentialsHoldPipelineErrorsToTheFirstStep): no comparison with Loki
+  cuts the series out of a text or checks only the labels a series carries,
+  and a record without its first step holds no pipeline error. A run that
+  differs is listed by name with an open case (the json | logfmt series, the
+  windows a wider step skips, the unpack details of another line). Comparing
+  the complete body surfaced them: the engine fixtures of the fail-fast and
+  ranking differentials now carry the level a Loki push stores with each line,
+  the stream-grouped fixture the service_name a Loki push derives from app
+  (service-name/derived-from-app), and the span read names the earliest
+  failing line with its pushed detected_level and level_extracted, which
+  closed the stream-grouped differential's 100 held error runs. A new recording
+  keeps the committed Loki answer where the new one is a proven random choice,
+  and LVP_METRIC_DIFF_RECORD=loki records Loki's side alone, keeping every
+  VictoriaLogs byte. Before this, a live check of the fail-fast differential
+  (LVP_RUN_ORACLES=1 LVP_LOKI_DIFF_CHECK=1) failed on 35 and 37 of its 122
+  queries in two runs from Loki's random choice alone.
 request:
   method: GET
   path: /loki/api/v1/query_range
@@ -70,7 +115,7 @@ compare:
   mode: observed
   fields: [status, error]
   expect: |
-    HTTP 400 with Loki's error type and template; the quoted series is one of
+    HTTP 400 with the complete Loki body for the named series, which belongs to
     Loki's first erroring step, which may differ from the one Loki quoted.
 gap:
   status: upstream
@@ -79,7 +124,7 @@ gap:
   area: 'bench/ab/error_series.py (the perf smoke''s acceptance); the proxy''s choice in internal/proxy (earliest failing line)'
   loki: 'one series of the first erroring step, chosen at random (engine oracle: 6 and 12 series over 40 identical requests)'
   proxy: 'a failing line''s series of the first erroring step (for `| json` over lines that are not objects: the lookup''s row when it lies in the first step''s window, otherwise a row of that window or else the earliest row)'
-  planned_test: 'TestLokiPipelineErrorSeriesIsChosenAtRandom (internal/querycorpus); bench/ab/tests/test_error_series.py; TestOrderedJSONUnparsedLine_ErrorNamesTheFirstFailingStep, FuzzUnparsedLineErrorNamesFirstStepSeries (internal/proxy)'
+  planned_test: 'TestLokiPipelineErrorSeriesIsChosenAtRandom, TestPlanMatchesLokiOnMetricQueries, TestCompareMetricLokiAcceptsOnlyLokisAnswerForTheSameSeries, TestLokiChoiceDifferenceAcceptsOnlyProvenRandomChoices, TestKeepLokiChoicesKeepsTheCommittedAnswerOfAProvenChoice, TestMetricAnswersHoldTheDiffVersions, TestDifferentialsHoldPipelineErrorsToTheFirstStep (internal/querycorpus); bench/ab/tests/test_error_series.py; TestOrderedJSONUnparsedLine_ErrorNamesTheFirstFailingStep, FuzzUnparsedLineErrorNamesFirstStepSeries (internal/proxy)'
   clusters:
     - '0c1cfe6d'
     - 'a858bec7'

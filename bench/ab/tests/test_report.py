@@ -104,6 +104,67 @@ def timed(seconds, cache=None, targets=("main", "branch", "loki"), runs=3, **ext
     return {"set": "x", "runs": runs, "rows": rows, **extra}
 
 
+def corrected(base_sig="series=0 points=0 sum=0", pr_sig="series=2 points=4 sum=9", loki_sig="series=2 points=4 sum=9",
+              proofs=None, skip_reference=False):
+    """A row where the base answers fast and 200, the PR slower; proofs are the original-window parities by target."""
+    raw = timed({"main": (0.3, 0.006), "branch": (2.4, 0.107), "loki": (1.7, 0.297)}, runtime_proof=True)
+    for row in raw["rows"]:
+        row["signature"] = {"main": base_sig, "branch": pr_sig, "loki": loki_sig}[row["target"]]
+        if row["target"] == "loki":
+            if skip_reference:
+                row["cache"] = {"result": {"entriesFound": 1, "entriesRequested": 1}}
+            if row["run"] == 0 and proofs is not None:
+                row["original_window_correctness"] = {"complete": True, "targets": {
+                    t: {"parity_vs_reference": p} for t, p in proofs.items()}}
+    return summarize(raw)
+
+
+class CorrectedBaseTest(unittest.TestCase):
+    """A base that answers 200 with an answer that differs from Loki has no timing to be compared with: the PR that
+    equals Loki fixes it. Every other combination keeps the timing verdict."""
+
+    def test_a_wrong_200_base_and_a_pr_equal_to_loki_on_the_measured_runs_is_fixed(self):
+        entry = corrected()
+        self.assertEqual((entry["verdict"], entry["baseline_parity_vs_reference"], entry["parity_vs_reference"]),
+                         ("fixed", "differs", "same"))
+        self.assertIn("differs from the reference", entry["note"])
+
+    def test_a_wrong_200_base_proven_on_the_original_window_alone_is_fixed(self):
+        # Loki's results cache answered every measured run, so only the original-window proof compares answers.
+        entry = corrected(proofs={"main": "differs", "branch": "same"}, skip_reference=True)
+        self.assertEqual((entry["parity_vs_reference"], entry["verdict"]), ("n/a", "fixed"))
+
+    def test_a_pr_that_differs_from_loki_keeps_the_timing_verdict(self):
+        self.assertEqual(corrected(pr_sig="series=1 points=1 sum=1")["verdict"], "slower")
+        self.assertEqual(corrected(proofs={"main": "differs", "branch": "differs"}, skip_reference=True)["verdict"],
+                         "slower")
+        # Equal on the measured runs, different on the original window: not a fix.
+        self.assertEqual(corrected(proofs={"main": "differs", "branch": "differs"})["verdict"], "slower")
+
+    def test_a_base_equal_to_loki_keeps_the_timing_verdict(self):
+        self.assertEqual(corrected(base_sig="series=2 points=4 sum=9")["verdict"], "slower")
+        self.assertEqual(corrected(proofs={"main": "same", "branch": "same"}, skip_reference=True)["verdict"], "slower")
+
+    def test_no_comparison_with_loki_keeps_the_timing_verdict(self):
+        self.assertEqual(corrected(skip_reference=True)["verdict"], "slower")
+
+    def test_the_2x_loki_bound_still_reads_a_fixed_row(self):
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+        import over2x  # noqa: E402
+        row = {"shape": "s", "range": "1h", "verdict": "fixed", "parity_vs_reference": "same",
+               "baseline_parity_vs_reference": "differs", "p50": {"base": 0.006, "pr": 0.9, "loki": 0.3},
+               "cold": {"base": 0.3, "pr": 0.9, "loki": 0.3}, "status": {"base": "200", "pr": "200", "loki": "200"}}
+        s = {"set": "control", "baseline": "base", "candidate": "pr", "reference": "loki", "runs": 4, "valid": True,
+             "restart_before": "0", "restart_after": "0", "rows": [row]}
+        def found():
+            return [(f["mode"], f["kind"]) for f in over2x.gate(s, {}, 0.30, 0.10)]
+        fixed = found()
+        self.assertIn(("cold", "new"), fixed)
+        self.assertIn(("warm", "new"), fixed)
+        row["verdict"] = "slower"
+        self.assertEqual(found(), fixed)  # the bound does not read the verdict
+
+
 class PointCountParityTest(unittest.TestCase):
     def test_measured_semantic_base_rejection_requires_successful_matching_current_answers(self):
         raw = timed({k: [0.1, 0.03] for k in ("main", "branch", "loki")}, runtime_proof=True)
@@ -359,6 +420,23 @@ def daily_summary(raw):
 class ComputedReferenceParityTest(unittest.TestCase):
     """Daily 2026-11-04 (main 69d07019): every run whose answer differed from Loki's was one Loki's results
     cache answered whole; the run Loki computed matched main."""
+
+    def test_unverified_shifted_pipeline_error_blocks_the_candidate(self):
+        raw = daily_rows(["ERR"] * 2, ["ERR"] * 2, runs=2)
+        raw["step_matrix"] = True
+        for row in raw["rows"]:
+            row.pop("cache", None)
+            row.update(status=400, error_sha256=row["target"])
+            if row["target"] == "main" and row["run"] == 1:
+                row["error_series"] = {"verified": False, "problem": "missing proof"}
+        summary, _ = daily_summary(raw)
+        self.assertTrue(summary["valid"])
+        self.assertEqual(summary["rows"][0]["verdict"], "broken")
+        self.assertEqual(summary["rows"][0]["parity_vs_reference"], "differs")
+        observed = next(o for o in summary["rows"][0]["step_matrix"]["matrix"]
+                        if o["target"] == "main" and o["run"] == 1)
+        self.assertFalse(observed["error_body_match"])
+        self.assertFalse(observed["error_series"]["verified"])
 
     def test_topk_more_points_than_k_per_step_on_cached_runs(self):
         # control "topk rate by app" 1h: 5 x 721 steps = 3605 points; Loki's cached runs held up to 3612.

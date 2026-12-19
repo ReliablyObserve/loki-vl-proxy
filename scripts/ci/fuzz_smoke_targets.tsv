@@ -18,6 +18,8 @@ smoke	internal/clientauth	FuzzParseAuthorization	12s	-	Authorization header pars
 smoke	internal/proxy	FuzzNormalizeMetadataPairsFromJSON	12s	-	structured metadata normalization
 smoke	internal/proxy	FuzzMergeLokiQueryResponsesStructuredMetadataContract	12s	-	merged categorized stream contract
 smoke	internal/proxy	FuzzFieldMappingLabelMode	12s	-	field-mapping label modes keep query names and list only names of their field
+smoke	internal/proxy	FuzzSanitizeLabelNameMatchesReference	12s	-	any field name gets the label name Loki renames a structured metadata name to at ingest, the fast path only for a name it leaves unchanged
+smoke	internal/proxy	FuzzQueryStepsKeysOfFlat	12s	-	the labels of a settled series read without json.Unmarshal give its keys and its refusal
 smoke	internal/proxy	FuzzLearnedAliasScopes	12s	-	learned field aliases are kept per tenant: each reads as a reference only its own listings reached
 smoke	internal/proxy	FuzzFieldValueTranslation	12s	-	field value translation never panics, reports a change only when the text differs and is stable
 smoke	internal/proxy	FuzzLokiFirstKeyValue	12s	-	the value Loki keeps of keys it names alike on one line: no panic, no empty logfmt value found
@@ -41,6 +43,10 @@ smoke	internal/proxy	FuzzUnwrapWindowForm	12s	-	the unwrap window forms, and a r
 smoke	internal/proxy	FuzzConvertUnwrap	12s	-	the unwrap conversion is ParseFloat's, ParseDuration's and humanize v1.0.1's ParseBytes', and the gate keeps every value it converts
 smoke	internal/proxy	FuzzLokiLogfmtPairs	12s	-	the logfmt reading terminates, yields valid keys and reads back the pairs it yields
 smoke	internal/proxy	FuzzUnwrapParseLineExtractionList	12s	-	a parser extraction list reads any line, writes the listed labels and no other, and gives each one empty when the line lacks the key
+smoke	internal/proxy	FuzzListedLogfmtUnwrapPlan	12s	-	a logfmt list of two keys before an unwrap: the listed row read never takes a plain unwrapped key and gives each listed label the last pair of its source key or its own name
+smoke	internal/proxy	FuzzListedStatsWitnesses	12s	-	a line the listed stats read's witnesses leave unflagged reads the same alias and listed values in VictoriaLogs' unpack_logfmt (its model) as in Loki's list
+smoke	internal/proxy	FuzzListedOutputSampleMatchesTheGeneralSample	12s	-	any line under a logfmt alias before an unwrap, with or without Loki's parser hints: the sample read straight from the line's pairs equals the general parse and sample of the same plan
+smoke	internal/proxy	FuzzListedHintedNarrowingKeepsTheSampledRows	12s	-	any line under a listed alias read with Loki's parser hints: a line whose read writes the unwrapped alias passes the narrowing's line filter
 smoke	internal/proxy	FuzzResponseKeyFencesMatchParsedTree	12s	-	every response key fence fires for the construct the parsed tree holds, in any keyword case, comment and name spelling, and keeps the keys its older screen fired for
 smoke	internal/proxy	FuzzNumericEqualityFence	12s	-	the numeric equality response fence fires on every query whose plan writes a numeric, duration or bytes equality after a json or logfmt parser
 smoke	internal/proxy	FuzzLevelAfterStageFence	12s	-	the fence of a detected_level filter after a stage fires on every query whose plan writes one
@@ -88,6 +94,7 @@ smoke	internal/proxy	FuzzQueryRangeWindowGridPieces	20s	60s	windowed log query h
 smoke	internal/proxy	FuzzQueryStepsRoundTrip	12s	-	settled steps parse, merge and write-back
 smoke	internal/proxy	FuzzSlidingWithoutCut	12s	-	sliding sum without cut vs per-stream fold
 smoke	internal/proxy	FuzzQuantileSlider	12s	-	sliding quantile vs window sort
+smoke	internal/proxy	FuzzMetricSamplePrecision	12s	-	metric sample text for string and byte writers
 smoke	internal/proxy	FuzzSortQuantileSamples	12s	-	quantile counts time sort
 smoke	internal/proxy	FuzzRateCounterOneSample	12s	-	rate_counter one-sample proof vs Loki
 smoke	internal/proxy	FuzzFoldBinaryAggregation	12s	-	fold an aggregation over a binary
@@ -287,3 +294,4 @@ smoke	internal/proxy	FuzzOrderedJSONRowDecodeMatchesUnmarshal	12s	-	raw-row JSON
 smoke	internal/logsql	FuzzProjectUnpack	12s	-	the projected unpack of a query parses again, keeps its pipes and lists every field it reads
 smoke	internal/proxy	FuzzTailTemplateEntry	12s	-	a live tail entry the template pipeline evaluated reads back with its time, line and labels in each category
 smoke	internal/proxy	FuzzDeleteTombstonePeerMessage	12s	-	a pushed delete tombstone message, whatever its bytes, holds only a canonical tenant, a task id, a live expiry and a filter that reads again as a LogsQL filter
+smoke	internal/logsql	FuzzFieldsKeepStreamID	12s	-	the fields rewrite that keeps _stream_id terminates on any text and reads back with as many pipes

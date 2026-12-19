@@ -71,7 +71,7 @@ The owner's rule (2026-10-28): at most 2× Loki in the worst case; close to Loki
 for most queries. Each registry item an A/B shape covers carries a `perf:` block (`max_ratio` 2.0, the
 hard bound; `target_ratio` 1.0); a locked item's rows above their bound are a regression on the daily
 run and in perf-smoke, and a row between 1× and 2× needs an `effort_exception` on an item that covers it.
-32 of 165 items are locked; 8 carry an effort exception.
+34 of 172 items are locked; 8 carry an effort exception.
 
 Rows compared: both sides answered 200 and, on cold, Loki's results cache did not answer (the
 definitions of `bench/ab/over2x.py`). Unlike the summary above, warm is counted for every run as
@@ -197,6 +197,7 @@ as slower above or in the registry table. Re-measure them before acting on them.
 | `backend-admission-and-heavy-query-queueing` | 7 × 4 ranges | 28 same | worst 0.25s / 0.02s (6h) | 0.61s † / 0.32s | differs | not locked |
 | `data-probing-and-freshness` | 4 × 4 ranges | 16 same | worst 0.02s / 0.01s (24h) | 0.05s † / 0.05s | differs | locked 2026-10-27 |
 | `drilldown-service-landing` | 7 × 5 ranges | 21 same | worst 0.39s / 0.01s (24h) | 3.00s / 0.03s | same | not locked |
+| `drilldown/detected-labels-sampled-cardinality` | 1 × 4 ranges | 4 same | worst 0.25s / 0.02s (6h) | 0.61s † / 0.32s | differs | locked 2026-12-14 |
 | `drilldown/fields-pill-json-path-extracted-empty` | 2 × 3 ranges | 6 same | worst 0.26s / 0.01s (24h) | 0.48s / 0.01s | same | not locked |
 | `drilldown/patterns-counts-tier-step-buckets` | — | not measured | | | | not locked |
 | `drilldown/patterns-full-range-counts` | 2 × 3 ranges | 6 same | worst 0.89s / 0.05s (1h) | 0.19s / 0.18s | differs; 2 slower than Loki cold | not locked |
@@ -228,6 +229,7 @@ as slower above or in the registry table. Re-measure them before acting on them.
 | `parser-logfmt` | 22 × 5 ranges | 60 same | worst 2.29s / 0.43s (24h) | 4.96s / 0.43s | same; 1 slower than Loki cold | not locked |
 | `parser-unpack` | 9 × 4 ranges | 23 same | worst 0.03s / 0.00s (24h) | 0.50s / 0.01s | same | not locked |
 | `performance/patterns-owner-wait` | — | not measured | | | | not locked |
+| `performance/patterns-probe-timeout` | — | not measured | | | | not locked |
 | `profiles/dotted-name-parse-error` | 2 × 4 ranges | 8 same | worst 0.00s (**400**) / 0.00s (**400**) (1h) | 0.00s / 0.00s | same | not locked |
 | `profiles/label-filter-on-line-field` | 3 × 4 ranges | 12 same | worst 0.07s / 0.01s (24h) | 1.94s † / 0.05s | same | locked 2026-10-27 |
 | `profiles/label-filter-regexp-anchoring` | 2 × 2 ranges | 4 same | worst 0.13s / 0.00s (6h) | 0.15s / 0.01s | same | not locked |
@@ -274,6 +276,7 @@ as slower above or in the registry table. Re-measure them before acting on them.
 | `semantics/json-label-spelling-probe` | 2 × 4 ranges | 8 same | worst 3.18s / 0.01s (24h) | 3.20s / 0.08s | same | not locked |
 | `semantics/json-metric-detected-level-derivation` | 12 × 3 ranges | 36 same | worst 1.48s / 0.01s (24h) | 4.01s / 0.06s | same | not locked |
 | `semantics/json-metric-step-wider-than-range` | 2 × 3 ranges | 6 same | worst 0.49s / 0.01s (24h) | 0.66s / 0.02s | same | not locked |
+| `semantics/json-parser-error-conditional-unpack` | — | not measured | | | | not locked |
 | `semantics/json-parser-error-fail-fast` | 4 × 4 ranges | 16 same | worst 0.32s / 0.01s (24h) | 0.49s / 0.01s | same | not locked |
 | `semantics/keep-derived-label-matcher-metric-series` | 1 × 3 ranges | 3 same | worst 0.14s / 0.01s (24h) | 0.42s / 0.01s | same | not locked |
 | `semantics/keep-leaves-labels-loki-drops` | 6 × 4 ranges | 16 same | worst 0.66s / 0.01s (24h) | 0.67s / 0.01s | same; 1 slower than Loki cold | not locked |
@@ -296,6 +299,7 @@ as slower above or in the registry table. Re-measure them before acting on them.
 | `semantics/line-format-template-functions` | 2 × 1 ranges | 2 same | worst 0.03s / 0.03s (1h) | 0.03s / 0.03s | same | not locked |
 | `semantics/line-format-template-functions-on-victorialogs` | 3 × 2 ranges | 3 same | worst 0.22s / 0.20s (instant) | 0.79s † / 0.82s | same | not locked |
 | `semantics/logfmt-filter-native-guards` | 3 × 3 ranges | 9 same | worst 0.07s / 0.02s (24h) | 0.14s † / 0.01s | same | not locked; exception |
+| `semantics/logfmt-level-group-membership-residual` | 1 × 2 ranges | 2 same | worst 0.01s / 0.00s (3h) | 0.02s † / 0.01s | same | locked 2026-12-18 |
 | `semantics/metadata-answers-include-last-24h-like-loki` | 4 × 4 ranges | 16 same | worst 0.02s / 0.01s (24h) | 0.05s † / 0.05s | differs | locked 2026-10-27 |
 | `semantics/nested-aggregation-outer-by-native-routes` | 16 × 3 ranges | 27 same | worst 0.47s / 0.01s (6h) | 1.06s / 0.05s | same | not locked |
 | `semantics/nested-value-guard` | 1 × 4 ranges | 4 same | worst 0.22s / 0.01s (24h) | 0.42s † / 0.02s | same | not locked |
@@ -336,8 +340,11 @@ as slower above or in the registry table. Re-measure them before acting on them.
 | `semantics/unwrap-bare-root-json-nested-next-to-dotted` | — | not measured | | | | not locked |
 | `semantics/unwrap-bare-root-series-bucket-merge` | — | not measured | | | | not locked |
 | `semantics/unwrap-conversion-error` | 21 × 5 ranges | 1 faster, 2 fixed, 72 same | worst 0.95s / 0.01s (24h) | 5.06s / 0.07s | differs | not locked; exception |
+| `semantics/unwrap-conversion-error-keep-and-pattern` | — | not measured | | | | not locked |
 | `semantics/unwrap-duration-seconds` | 4 × 3 ranges | 6 same | worst 0.13s / 0.01s (24h) | 0.14s / 0.01s | same | not locked; exception |
 | `semantics/unwrap-extraction-list-alias-and-unnamed-label` | — | not measured | | | | not locked |
+| `semantics/unwrap-extraction-list-grouped-and-wide` | — | not measured | | | | not locked |
+| `semantics/unwrap-extraction-list-range-grouping-hints` | — | not measured | | | | not locked |
 | `semantics/unwrap-extraction-list-route-open` | — | not measured | | | | not locked |
 | `semantics/unwrap-first-last-per-line-range-longer-than-step` | 1 × 3 ranges | 3 same | worst 1.23s / 0.01s (24h) | 0.89s / 0.01s | same; 2 slower than Loki cold | not locked |
 | `semantics/unwrap-first-last-range-longer-than-step` | 1 × 3 ranges | 3 same | worst 0.17s / 0.01s (24h) | 0.30s / 0.01s | same | not locked |

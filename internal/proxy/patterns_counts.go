@@ -416,6 +416,10 @@ func (p *Proxy) countPatternWindowInputs(ctx context.Context, filter logsql.Filt
 	switch {
 	case errors.Is(groupsErr, errPatternCountsRows) || errors.Is(timelineErr, errPatternCountsRows):
 		return patternWindowInputs{}, errPatternCountsRows
+	case timelineErr != nil && errors.Is(groupsErr, context.Canceled):
+		// The timeline can fail first and cancel its sibling. Keep the
+		// actual refusal for history splitting and the client error layer.
+		return patternWindowInputs{}, timelineErr
 	case groupsErr != nil:
 		return patternWindowInputs{}, groupsErr
 	case timelineErr != nil:
@@ -491,7 +495,8 @@ func (p *Proxy) readPatternAnswer(ctx context.Context, q *logsql.Query, startNs,
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return errPatternCounts{"status " + strconv.Itoa(resp.StatusCode)}
+		body, _ := readBodyLimited(resp.Body, maxUpstreamErrorBodyBytes)
+		return p.redactedBackendStatusError("", resp.StatusCode, body)
 	}
 	return scan(resp.Body)
 }

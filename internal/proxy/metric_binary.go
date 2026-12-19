@@ -101,6 +101,13 @@ func (p *Proxy) proxyStatsQueryRange(w http.ResponseWriter, r *http.Request, sta
 		relabel := &statsTumblingRelabel{}
 		relabel.keep, relabel.relabel = snappedTumblingRelabel(origStartNs, endNs, origSpec.Window.Nanoseconds())
 		shiftedR := shiftedStatsRequest(r, context.WithValue(r.Context(), statsTumblingRelabelKey{}, relabel), origStartNs, endNs, origSpec.Window.Nanoseconds())
+		if lead := tumblingLead(rng, origSpec.Window); lead > origSpec.Window {
+			// A range longer than the step: Loki's first window (start-range, start] begins before the bucket one
+			// step before the start, so the read starts at the bucket that holds the window's start. The buckets
+			// before the first evaluation time are no sample (the relabel keeps none before the start), but the
+			// unwrap conversion check counts their lines: a value it rejects there fails Loki's first step.
+			shiftedR.Form["start"] = []string{strconv.FormatInt(origStartNs-lead.Nanoseconds(), 10)}
+		}
 		p.proxyStatsQueryRangeDirectAnchored(buf, shiftedR, query, origSpec.Window)
 		code := buf.code
 		if code == 0 {
@@ -1007,6 +1014,15 @@ func statsRangeShift(originalLogql string, r *http.Request) (origSpec originalRa
 		return
 	}
 	return spec, rng, startNs, true
+}
+
+// tumblingLead is how far before the first evaluation time a tumbling read of step buckets starts so that it holds
+// Loki's first window of rng: whole steps, at least one.
+func tumblingLead(rng, step time.Duration) time.Duration {
+	if step <= 0 || rng <= step {
+		return step
+	}
+	return (rng + step - 1) / step * step
 }
 
 // shiftedStatsRequest is r on ctx with the form of the tumbling fetch: start
@@ -1952,6 +1968,11 @@ func (p *Proxy) proxyStatsQuery(w http.ResponseWriter, r *http.Request, stats ph
 	}
 	if topK, topKDesc, topKGroup, hasTopK := parseTopKWrapper(r.FormValue("query")); hasTopK {
 		body = applyTopKToVector(body, topK, topKDesc, topKGroup)
+	}
+	// Stats may return level groups in completion order. Loki orders the
+	// unranked instant result by its final labels, before a partial response.
+	if isBareLevelCount(originalLogql) {
+		body = sortSeriesByLabels(body, false)
 	}
 	// Loki applies max_query_series to instant queries as well: an error for a
 	// plain client, a partial vector with a warning for Logs Drilldown.

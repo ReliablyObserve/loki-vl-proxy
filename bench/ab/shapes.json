@@ -36,6 +36,10 @@
    300,
    0.2
   ],
+  "24h-120s": [
+   86400,
+   120
+  ],
   "24h-20s": [
    86400,
    20
@@ -47,18 +51,17 @@
  },
  "sets": {
   "unwrap-root-sum-series": {
-   "description": "Bare sum_over_time parsed-series identity (#2085). RS1 keeps the exact reported full-parser query, including Loki series-limit errors on high-cardinality generated windows. RS2-RS7 bound the parsed dimensions with extraction lists and are positive controls for root answers, post-parser filters, scalar operands, ranking and relabeling; these controls use the raw route where extraction lists require it and do not claim bucket-merge performance. Run with control. Dedicated full-parser small-fixture matrix/fleet cases retain strict positive bucket-merge coverage.",
+   "description": "Bare sum_over_time parsed-series identity (#2085): RS1 keeps the exact reported full-parser query, whose Loki answer is hundreds of thousands of series on the generated high-cardinality windows. It runs alone in its set to 18h: at 24h both Loki and the proxy refuse it with the series limit and at 48h Loki times out, which tells nothing and costs about ten minutes a range. Dedicated full-parser small-fixture matrix and fleet cases hold the strict bucket-merge coverage. Run with control.",
    "ranges": [
     "1h",
     "6h",
     "12h",
-    "18h",
-    "24h",
-    "48h"
+    "18h"
    ],
    "shapes": [
     {
      "name": "RS1 original full-parser reproducer",
+     "cost_factor": 7,
      "bounded_compare": {
       "top_n": 100,
       "order": "value-desc-labels-asc"
@@ -68,7 +71,19 @@
       "semantics/unwrap-bare-root-sum-series",
       "loki_api_v1_query_range"
      ]
-    },
+    }
+   ]
+  },
+  "unwrap-root-sum-series-lists": {
+   "description": "Bare sum_over_time over extraction lists (#2085): RS2-RS7 bound the parsed dimensions with extraction lists and check root answers, post-parser filters, scalar operands, ranking and relabeling. Run with control.",
+   "ranges": [
+    "1h",
+    "6h",
+    "12h",
+    "18h",
+    "24h"
+   ],
+   "shapes": [
     {
      "name": "RS2 json extraction-list positive control",
      "query": "sum_over_time({app=\"api-gateway\",env=\"production\"} | json method=\"method\",status=\"status\",duration_ms=\"duration_ms\" | unwrap duration_ms [5m])",
@@ -769,6 +784,7 @@
      "covers": [
       "loki_api_v1_patterns",
       "performance/patterns-owner-wait",
+      "performance/patterns-probe-timeout",
       "drilldown/patterns-counts-tier-step-buckets"
      ]
     }
@@ -932,7 +948,9 @@
      "path": "/loki/api/v1/detected_labels",
      "query": "{service_name=\"api-gateway\"}",
      "pre_flush_loki_ranges": [
-      "1h"
+      "1h",
+      "6h",
+      "24h"
      ],
      "headers": {
       "X-Query-Tags": "Source=grafana-lokiexplore-app",
@@ -940,6 +958,7 @@
      },
      "covers": [
       "loki_api_v1_detected_labels",
+      "drilldown/detected-labels-sampled-cardinality",
       "backend-admission-and-heavy-query-queueing"
      ]
     },
@@ -1582,6 +1601,7 @@
      "name": "P4 logfmt count by level",
      "query": "sum by (level) (count_over_time({service_name=\"cache-redis\"} | logfmt [1m]))",
      "covers": [
+      "semantics/logfmt-level-group-membership-residual",
       "semantics/plain-name-after-parser-reads-stream-label",
       "loki-compatible-profile",
       "loki_api_v1_query_range"
@@ -1850,7 +1870,7 @@
    ]
   },
   "unwrap-conversion-error": {
-   "description": "Unwrap range metrics without an error filter: the metric's own VictoriaLogs stats query counts the values the unwrap conversion rejects (Loki fails the query with SampleExtractionErr) in groups of their own, and only a hit costs a bounded lookup. E1-E5, E8 and E9 hold only numbers, so they measure the counter's cost on the common path (clean queries must stay within noise of main at every range); E6 and E7 hold values Loki rejects (a unit string, hexadecimal ids), so main answers 200 and the branch answers Loki's 400. Run with the control set.",
+   "description": "Unwrap range metrics without an error filter: the metric's own VictoriaLogs stats query counts the values the unwrap conversion rejects (Loki fails the query with SampleExtractionErr) in groups of their own, and only a hit costs a bounded lookup. E1-E5, E8 and E9 hold only numbers, so they measure the counter's cost on the common path (clean queries must stay within noise of main at every range); E6, E7 and E10 hold values Loki rejects (a unit string, hexadecimal ids; E10 behind a keep stage, semantics/unwrap-conversion-error-keep-and-pattern), so main answers 200 and the branch answers Loki's 400. Run with the control set.",
    "ranges": [
     "1h",
     "6h",
@@ -1952,6 +1972,22 @@
      "name": "E9 logfmt latency_ms sum by service, namespace prod",
      "query": "sum by (service_name) (sum_over_time({namespace=\"prod\"} | logfmt | unwrap latency_ms [5m]))",
      "covers": [
+      "semantics/unwrap-conversion-error",
+      "parser-error-and-label-collision",
+      "loki_api_v1_query_range",
+      "quality/query-range-settled-steps"
+     ]
+    },
+    {
+     "name": "E10 json keep hexadecimal trace_id (Loki 400)",
+     "error_series": {
+      "log_query": "{service_name=\"auth-service\"} | json | keep service_name, trace_id",
+      "range_s": 60,
+      "pin_error_labels": false
+     },
+     "query": "max by (service_name) (max_over_time({service_name=\"auth-service\"} | json | keep service_name, trace_id | unwrap trace_id [1m]))",
+     "covers": [
+      "semantics/unwrap-conversion-error-keep-and-pattern",
       "semantics/unwrap-conversion-error",
       "parser-error-and-label-collision",
       "loki_api_v1_query_range",
@@ -2480,6 +2516,52 @@
      "covers": [
       "semantics/unwrap-listed-plain-key-long-window",
       "semantics/unwrap-extraction-list-route-open",
+      "loki_api_v1_query_range",
+      "quality/query-range-settled-steps"
+     ]
+    }
+   ]
+  },
+  "listed-logfmt-unwrap-wide": {
+   "description": "A logfmt list before unwrap under a vector aggregation (LW1r alias, LW2r a list that leaves the unwrapped label out) and with two keys (LW3r), and under a range grouping by a listed label (LW4r, Loki's parser hints: semantics/unwrap-extraction-list-range-grouping-hints), on query_range (semantics/unwrap-extraction-list-grouped-and-wide): the bounded row evaluator answers them with Loki's conversion error and series and keeps its settled steps. Run with the control set.",
+   "ranges": [
+    "1h",
+    "6h",
+    "24h"
+   ],
+   "shapes": [
+    {
+     "name": "LW1r sum by app over a logfmt alias, range",
+     "query": "sum by (app) (avg_over_time({app=\"payment-service\"} | logfmt a=\"amount\" | unwrap a [5m]))",
+     "covers": [
+      "semantics/unwrap-extraction-list-grouped-and-wide",
+      "loki_api_v1_query_range",
+      "quality/query-range-settled-steps"
+     ]
+    },
+    {
+     "name": "LW2r sum by app over an omitted logfmt key, range",
+     "query": "sum by (app) (max_over_time({app=\"payment-service\"} | logfmt msg | unwrap amount [5m]))",
+     "covers": [
+      "semantics/unwrap-extraction-list-grouped-and-wide",
+      "loki_api_v1_query_range",
+      "quality/query-range-settled-steps"
+     ]
+    },
+    {
+     "name": "LW3r two-key logfmt list, range",
+     "query": "max_over_time({app=\"payment-service\"} | logfmt a=\"amount\", msg | unwrap a [5m])",
+     "covers": [
+      "semantics/unwrap-extraction-list-grouped-and-wide",
+      "loki_api_v1_query_range",
+      "quality/query-range-settled-steps"
+     ]
+    },
+    {
+     "name": "LW4r range grouping by a listed label (parser hints), range",
+     "query": "max_over_time({app=\"payment-service\"} | logfmt a=\"amount\", msg | unwrap a [5m]) by (msg)",
+     "covers": [
+      "semantics/unwrap-extraction-list-range-grouping-hints",
       "loki_api_v1_query_range",
       "quality/query-range-settled-steps"
      ]
@@ -4698,6 +4780,30 @@
      "query": "sum by (app) (count_over_time({service_name=\"api-gateway\"} | json | line_format \"{{.method}}\" [5m]))",
      "covers": [
       "semantics/json-parser-error-fail-fast",
+      "parser-error-and-label-collision",
+      "loki_api_v1_query_range"
+     ]
+    }
+   ]
+  },
+  "json-stored-filter": {
+   "description": "Count over disjoint windows with the same JSON label filters as B and C, so rows outside each minute cannot contribute counts or parser errors (#2148).",
+   "ranges": ["24h-120s"],
+   "shapes": [
+    {
+     "name": "F5 disjoint JSON windows with grouping",
+     "query": "sum by (level) (count_over_time({env=\"production\"} | json | pipeline=`logs/loki` [1m]))",
+     "covers": [
+      "semantics/json-parser-error-conditional-unpack",
+      "parser-error-and-label-collision",
+      "loki_api_v1_query_range"
+     ]
+    },
+    {
+     "name": "F6 disjoint JSON windows without grouping",
+     "query": "sum(count_over_time({env=\"production\"} | json | pipeline=`logs/loki` [1m]))",
+     "covers": [
+      "semantics/json-parser-error-conditional-unpack",
       "parser-error-and-label-collision",
       "loki_api_v1_query_range"
      ]

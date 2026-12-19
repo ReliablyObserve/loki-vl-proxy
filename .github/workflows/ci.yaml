@@ -446,6 +446,87 @@ jobs:
           echo "fuzz-smoke shards: $SHARD_RESULT (scope product=$PRODUCT selected=$SELECTED)"
           exit 1
 
+  metric-replay-shard:
+    # First-attempt stability of the metric recordings a pull request changes: TestMetricReplayStability
+    # under -race (GOMAXPROCS=2, 40 attempts per request and profile) over every row whose recording
+    # differs from the base commit's; the ordinary race shard checks only the two probe controls. A
+    # re-record of most of the corpus did not fit one job's 90 minutes (2,620 of 2,630 rows: about 32
+    # rows a minute locally, about 82 minutes, slower on the runner). Six shards, chosen by a hash of each
+    # row's query (LVP_METRIC_REPLAY_SHARD), hold at most about 460 changed rows each: about 15 minutes
+    # locally. The probe controls run in every shard. A pull request whose recording is the base's skips
+    # the audit after the checkout.
+    name: metric-replay-shard (${{ matrix.shard }})
+    runs-on: ubuntu-latest
+    needs: [scope]
+    if: ${{ !cancelled() && (needs.scope.outputs.product != 'false' || contains(format(',{0},', needs.scope.outputs.jobs), ',ci/metric-replay-shard,')) }}
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          persist-credentials: false
+
+      - name: Did the metric recording change
+        id: changed
+        if: ${{ github.event_name == 'pull_request' }}
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "${BASE_SHA}"
+          file=internal/querycorpus/testdata/plan-loki-vl-metric-diff.jsonl.gz
+          git show "${BASE_SHA}:${file}" > "${RUNNER_TEMP}/base-metric.jsonl.gz"
+          if cmp -s "${RUNNER_TEMP}/base-metric.jsonl.gz" "$file"; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7
+        if: ${{ steps.changed.outputs.changed == 'true' }}
+        with:
+          go-version: "1.27.5"
+          cache: true
+
+      - name: First-attempt stability of changed metric recordings (shard ${{ matrix.shard }} of 6)
+        if: ${{ steps.changed.outputs.changed == 'true' }}
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          set -euo pipefail
+          GOMAXPROCS=2 LVP_METRIC_REPLAY_BASE="${RUNNER_TEMP}/base-metric.jsonl.gz" LVP_METRIC_REPLAY_SHARD="${SHARD}/6" \
+            go test -race -count=1 -timeout=90m -run '^TestMetricReplayStability$' -v ./internal/querycorpus \
+            | tee "${RUNNER_TEMP}/metric-replay.log"
+          grep -q -- '--- PASS: TestMetricReplayStability' "${RUNNER_TEMP}/metric-replay.log"
+
+  metric-replay:
+    # Aggregate gate of the metric-replay shards; fails unless every shard succeeded.
+    # The shards are skipped, and that is a pass, only when the scope job says no
+    # product path changed and the shards were not selected.
+    if: always()
+    runs-on: ubuntu-latest
+    needs: [scope, metric-replay-shard]
+    steps:
+      - name: Require all metric-replay shards to pass
+        env:
+          SHARD_RESULT: ${{ needs.metric-replay-shard.result }}
+          PRODUCT: ${{ needs.scope.outputs.product }}
+          SELECTED: ${{ contains(format(',{0},', needs.scope.outputs.jobs), ',ci/metric-replay-shard,') }}
+        run: |
+          if [ "$SHARD_RESULT" = "success" ]; then
+            exit 0
+          fi
+          if [ "$SHARD_RESULT" = "skipped" ] && [ "$PRODUCT" = "false" ] && [ "$SELECTED" != "true" ]; then
+            echo "Skipped: no product path changed"
+            exit 0
+          fi
+          echo "metric-replay shards: $SHARD_RESULT (scope product=$PRODUCT selected=$SELECTED)"
+          exit 1
+
   race-stress-shard:
     # Dedicated race-detector gate for concurrency hot paths. Catches issues
     # like the v1.55.1 production race in extractLogPatternsFromWindowEntries
@@ -1124,6 +1205,9 @@ jobs:
             echo "::error::TestMetricCoverageAgainstBase did not pass (a skip is a failure here: the base file is set)"
             exit 1
           }
+
+      # The first-attempt stability of changed metric recordings runs in the
+      # metric-replay-shard jobs (its own matrix, gated by the metric-replay check).
 
       - name: Retain current conformance evidence
         if: ${{ always() && (steps.conformance_gate.outcome == 'success' || steps.conformance_gate.outcome == 'failure') }}

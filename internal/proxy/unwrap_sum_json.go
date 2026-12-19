@@ -57,10 +57,12 @@ func (c *unwrapCheck) earlierJSONError(ctx context.Context, p *Proxy, probe unwr
 	parser.tailFilters = true
 	parser.tailReads = []string{probe.label}
 	parser.tailText = parser.tail[0].String()
-	check := &unwrapCheck{start: c.start, end: c.end, step: c.step, instant: c.instant, json: p.newJSONErrorCheck([]jsonErrorProbe{parser}, boundsOf(p.execLimits))}
+	check := &unwrapCheck{start: c.start, end: c.end, step: c.step, instant: c.instant}
+	jsonCheck := p.newJSONErrorCheck([]jsonErrorProbe{parser}, boundsOf(p.execLimits))
+	check.jsonCheck.Store(jsonCheck)
 	from, _, _ := check.jsonWindows(&parser)
 	hit := jsonErrorHit{from: from, to: time.Unix(0, ts)}
-	if found, ok := check.json.confirmHits(ctx, p, check, []jsonErrorHit{hit}); ok {
+	if found, ok := jsonCheck.confirmHits(ctx, p, check, []jsonErrorHit{hit}); ok {
 		return found.err
 	}
 	// A failed or inconclusive secondary lookup cannot disprove the

@@ -384,6 +384,11 @@ func parseOriginalByLabels(logql string) []string {
 	if labels, ok := innermostByLabels(logql); ok {
 		return labels
 	}
+	if innermostWithout(logql) {
+		// The stats read each series' own labels (its stream and level) for the without to fold: no by label of a
+		// level above names a column of them.
+		return nil
+	}
 	var raw string
 	if m := outerByAfterRE.FindStringSubmatch(logql); m != nil {
 		raw = m[1]
@@ -400,6 +405,27 @@ func parseOriginalByLabels(logql string) []string {
 		}
 	}
 	return out
+}
+
+// innermostWithout reports a chain of vector aggregations (under any label_replace) whose innermost level groups
+// `without`.
+func innermostWithout(logql string) bool {
+	if !strings.Contains(logql, "without") {
+		return false
+	}
+	expr, ok := sharedLogQLExpr(stripOuterLabelReplace(strings.TrimSpace(logql)))
+	if !ok {
+		return false
+	}
+	var innermost *logqlpkg.VectorAggregation
+	for {
+		agg, ok := expr.(*logqlpkg.VectorAggregation)
+		if !ok {
+			break
+		}
+		innermost, expr = agg, agg.Inner
+	}
+	return innermost != nil && innermost.Grouping != nil && innermost.Grouping.Without
 }
 
 func (p *Proxy) handleStatsCompatRange(w http.ResponseWriter, r *http.Request, originalLogql string, stats physical.VLStats) bool {
@@ -1829,6 +1855,12 @@ func (p *Proxy) collectRangeMetricHits(
 	return series, err
 }
 
+// statsByText is a bucket read's stats pipe up to its function, grouped by groups: " | stats by (g, ...) ", the by
+// rowBucketPick repeats.
+func statsByText(groups []string) string {
+	return " | stats by (" + strings.Join(groups, ", ") + ") "
+}
+
 // collectRangeMetricHitsAux is collectRangeMetricHits where statsAggFunc also
 // computes the result aux: it is not a series, and the left edges of the
 // buckets where it is above zero are returned instead. With an aux result (a
@@ -1857,7 +1889,7 @@ func (p *Proxy) collectRangeMetricHitsAux(
 	// stats_query_range understands stream labels (stored in _stream), unlike /hits.
 	by := " | stats "
 	if len(groupBy) > 0 && !byExplicit {
-		by = " | stats by (" + strings.Join(groupBy, ", ") + ") "
+		by = statsByText(groupBy)
 	}
 	// first and last over time read the row's value with a second stats of the
 	// same groups (rowBucketPick).
@@ -2250,6 +2282,8 @@ func (p *Proxy) collectRangeMetricSamples(ctx context.Context, baseQuery string,
 	// carries the derivation pipes, which filter nothing, so the pipe-free row
 	// count precheck runs on the query without them.
 	streamIdentity := slices.Contains(groupBy, "_stream") && slices.Contains(groupBy, "level") && slices.Contains(groupBy, "detected_level")
+	// A filter after the unwrap that keeps only the rejected samples reads the rows the counting gate flags.
+	baseQuery = unwrapRejectedOnlyRows(baseQuery)
 	precheckQuery := baseQuery
 	lt := p.labelsFor(ctx)
 	if streamIdentity {
@@ -3709,11 +3743,15 @@ func appendManualJSONFloat(dst []byte, v float64) ([]byte, bool) {
 	return appendFixedFloat(dst, v), true
 }
 
-// appendFixedFloat retains FormatFloat's fixed-point spelling, including
-// nonfinite sample strings and negative zero. Positive exact small integers
-// need only the integer writer; the other values keep the existing float path.
+// smallFixedInteger reports when integer formatting retains the shortest
+// fixed-point spelling. Larger integers can round-trip with different last
+// digits, and converting negative zero to int64 would lose its sign.
+func smallFixedInteger(v float64) bool {
+	return math.Abs(v) < 1<<53 && v == math.Trunc(v) && (v != 0 || !math.Signbit(v))
+}
+
 func appendFixedFloat(dst []byte, v float64) []byte {
-	if !math.Signbit(v) && v < 1<<53 && v == float64(int64(v)) {
+	if smallFixedInteger(v) {
 		return strconv.AppendInt(dst, int64(v), 10)
 	}
 	return strconv.AppendFloat(dst, v, 'f', -1, 64)

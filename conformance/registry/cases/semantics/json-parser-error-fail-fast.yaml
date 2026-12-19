@@ -39,12 +39,12 @@ why: |
   since they do not change which rows Loki fails on. What changes is the parser's hints: a label_format's reads (a template's {{.name}}, a
   rename's source) join the grouping's and the filters' (a sum without grouping then parses, and a line cut before
   such a label fails), a line_format's template adds none (recorded on lines cut after and before the keys: stream
-  edge-service of the differential). The raw-row reads decide the check at the first marked row (decideOnMark),
-  in the order the rows are read (main confirmed them in time order after the read): the same lookup budget (eight
-  a request), the same lookups for the same marked rows, so a request Loki answers sends no other request, and a
-  request Loki fails ends its read at the first failing line it reads and answers Loki's 400 (never the proxy's
-  limit error, never after the whole body). The series the error names is the first failing row read, which Loki
-  chooses arbitrarily among the series failing at its first failing step as well.
+  edge-service of the differential). Raw rows can arrive out of time order. When a mark lies after the
+  first evaluation window, the lookup starts at the original left-open boundary and ends at the mark.
+  It checks the oldest candidate in the first window before paging the prefix in timestamp order.
+  A mark within the first window keeps the single-timestamp lookup. Both use the existing request
+  budget. TestJSONRawMarkNamesFirstFailingStep sends a later pod first on the F3 stddev route.
+  The HTTP 400 must name the pod with an error at the first step.
 
   Its labels are not arbitrary: Loki runs the stages after the parser on the line it rejected, so the series holds
   what a trailing label_format writes (a template's label even when it renders empty, a rename's target in place of

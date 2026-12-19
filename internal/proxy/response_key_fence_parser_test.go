@@ -409,6 +409,8 @@ func fenceWants(query string) map[string]bool {
 			}
 		}
 		want["count-stdvar-series"] = lower.WritesCountVarianceSeries(plan)
+		// A listed logfmt read the row evaluator answers (Loki's parser over the list: keys sanitized, invalid UTF-8 empty).
+		want["unwrap-list-row"] = lower.ListedLogfmtRowRead(plan)
 		// A numeric, duration or bytes equality after a json or logfmt parser, which the plan compares as a number.
 		want["numeric-equality"] = lower.WritesNumericEquality(plan)
 		// A log query with a stage and a label filter value that holds a \x00, \x01 or \x02 byte, read from the values
@@ -909,6 +911,9 @@ func fenceFires(name, query string) bool {
 		"unwrap-dynamic-identity": func() string { return dynamicUnwrapIdentityResponseKeyVersion(query) },
 		"unwrap-list-conversion":  func() string { return unwrapListConversionResponseKeyVersion(query, spelledOtherwise(query)) },
 		"unwrap-root-sum-series":  func() string { return rootSumIdentityResponseKeyVersion(query) },
+		"unwrap-list-row": func() string {
+			return listedLogfmtRowResponseKeyVersion(query, spelledOtherwise(query), containsWord(query, "logfmt", spelledOtherwise(query)))
+		},
 		"rank-over-binary": func() string {
 			return rankOverBinaryFence(query)
 		},
@@ -990,6 +995,21 @@ func TestResponseKeyFencesFireOnTheSpellingsTheParserReads(t *testing.T) {
 		{"keep-metadata-projection", `{a="b"} | keeper="x"`, false},
 		{"keep-metadata-projection", `{a="b"} | json | drop keep`, false},
 		{"keep-metadata-projection", `{a="b"} |= "keep"`, false},
+		{"unwrap-list-row", `sum by (app) (avg_over_time({a="b"} | logfmt d="duration_ms" | unwrap d [5m]))`, true},
+		{"unwrap-list-row", `SUM BY (app) (AVG_OVER_TIME({a="b"} | LOGFMT d="duration_ms" | UNWRAP d [5m]))`, true},
+		{"unwrap-list-row", "sum by (app) (max_over_t\u0130me({a=\"b\"} | # c\n Logfmt msg | Unwrap duration_ms [5m]))", true},
+		{"unwrap-list-row", `max_over_time({a="b"} |= "x" | logfmt d="duration_ms", msg | unwrap d [5m])`, true},
+		{"unwrap-list-row", `max_over_time({a="b"} | logfmt d="duration_ms" | unwrap d [5m] offset 1m)`, true},
+		{"unwrap-list-row", `label_replace(max_over_time({a="b"} | logfmt d="duration_ms" | unwrap d [5m]), "x", "$1", "a", "(.*)")`, true},
+		{"unwrap-list-row", `max_over_time({a="b"} | logfmt d="duration_ms" | unwrap d [5m]) * 2`, true},
+		{"unwrap-list-row", `max_over_time({a="b"} | logfmt d="duration_ms" | unwrap d [5m])`, true},
+		{"unwrap-list-row", `Avg_Over_Time({a="b"} | Logfmt duration_ms | Unwrap duration_ms [5m])`, true},
+		{"unwrap-list-row", `max_over_time({a="b"} | logfmt duration_ms | unwrap duration_ms [5m])`, false},
+		{"unwrap-list-row", `avg_over_time({a="b"} | logfmt duration_ms | unwrap duration_ms [5m] offset 1m)`, false},
+		{"unwrap-list-row", `avg_over_time({a="b"} | logfmt | unwrap duration_ms [5m])`, false},
+		{"unwrap-list-row", `sum by (app) (max_over_time({a="b"} | logfmt duration_ms, route | unwrap duration_ms [5m]))`, false},
+		{"unwrap-list-row", `sum by (app) (max_over_time({a="b"} | json d="duration_ms" | unwrap d [5m]))`, false},
+		{"unwrap-list-row", `sum by (app) (max_over_time({a="b"} | logfmt --strict d="duration_ms" | unwrap d [5m]))`, false},
 		{"keep-unwrap-identity", `sum(sum_over_time({a="b"} | json | KEEP x | UNWRAP n [5m]))`, true},
 		{"keep-unwrap-identity", `sum(sum_over_time({a="b"} | json | Keep x | Unwrap n [5m]))`, true},
 		{"keep-unwrap-identity", `sum(sum_over_time({a="b"} | json | keep x | unwrap n [5m]))`, true},

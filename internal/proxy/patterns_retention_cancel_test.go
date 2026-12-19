@@ -99,7 +99,7 @@ func TestPatternsRangeAtBuildCapStillTrains(t *testing.T) {
 				t.Fatal("invalid pattern scope")
 			}
 			req := httptest.NewRequest(http.MethodGet, "/", nil)
-			entries, _, lines, answered := p.patternsFromState(req, scope, tc.exact, 100)
+			entries, _, lines, answered, _ := p.patternsFromState(req, scope, tc.exact, 100)
 			if lines != 200 || answered != (tc.exact == 200) {
 				t.Fatalf("lines=%d answered=%v", lines, answered)
 			}
@@ -137,7 +137,7 @@ func TestPatternsInvalidRangeCountCannotRuleOutState(t *testing.T) {
 		}
 		return statusAnswer(r, 200, `{"c":"0"}`), nil
 	}
-	_, _, lines, answered := p.patternsFromState(httptest.NewRequest(http.MethodGet, "/", nil), scope, 50, 100)
+	_, _, lines, answered, _ := p.patternsFromState(httptest.NewRequest(http.MethodGet, "/", nil), scope, 50, 100)
 	if !answered || lines != -1 || fb.count() != 3 {
 		t.Fatalf("answered=%v lines=%d calls=%d, want trained state and unknown range count", answered, lines, fb.count())
 	}

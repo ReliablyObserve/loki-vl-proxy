@@ -571,6 +571,15 @@ func templateTranslateRefusal(ctx context.Context, logql string) error {
 	return templateFunctionOnVictoriaLogs(logql)
 }
 
+// restoreGroupedLevel applies the same stream label restoration to both
+// translation paths before caching the final query.
+func restoreGroupedLevel(normalized string, streamLabels []string, text string) string {
+	if len(streamLabels) == 1 && streamLabels[0] == "level" && isBareLevelCount(normalized) {
+		return translator.RestoreStreamLevel(text)
+	}
+	return text
+}
+
 // translateQueryOpts translates a query; keepLine translates a log query
 // with translator.TranslateLogQueryKeepingLine.
 func (p *Proxy) translateQueryOpts(ctx context.Context, logql string, keepLine bool) (string, error) {
@@ -672,6 +681,7 @@ func (p *Proxy) translateQueryOpts(ctx context.Context, logql string, keepLine b
 			}
 			seg.end(false)
 			if ok {
+				lowered = restoreGroupedLevel(normalized, streamLabels, lowered)
 				return translationResult{query: p.cacheTranslation(configured, cacheKey, lowered)}, nil
 			}
 		}
@@ -701,6 +711,7 @@ func (p *Proxy) translateQueryOpts(ctx context.Context, logql string, keepLine b
 		}
 		legacy := translated
 		translated = exactTranslation(translated, caps.ExactRegexps)
+		translated = restoreGroupedLevel(normalized, streamLabels, translated)
 		translated = p.cacheTranslation(configured, cacheKey, translated)
 		if p.loweringShadow != nil {
 			p.shadowLowering(shadowInput{query: normalized, keepLine: keepLine, label: labelFn, streamFields: streamFieldsMap, caps: caps, legacy: legacy, guardBytes: p.numericGuardMaxQueryBytes})
@@ -1306,7 +1317,32 @@ func (p *Proxy) bareParserMetricSpec(lt *LabelTranslator, query string) (barePar
 	if _, kept := p.keepUnwrapIdentity(lt, query); kept {
 		return bareParserMetricCompatSpec{}, false
 	}
+	if p.servesRejectedOnly(lt, query) {
+		return bareParserMetricCompatSpec{}, false
+	}
 	return parseBareParserMetricCompatSpec(query)
+}
+
+// servesRejectedOnly reports a query the typed lowering serves for its filter after the unwrap that keeps only the
+// samples the conversion rejects (rejectedOnlyConstruct): its read is the lowered text, whose gate the conversion
+// check counts, not the base the bare parser routes write, which holds the filter ahead of the gate and so no row. A
+// query without both words is not planned.
+func (p *Proxy) servesRejectedOnly(lt *LabelTranslator, query string) bool {
+	if !p.queryPlanLowering || !rejectedOnlyScreen(query) {
+		return false
+	}
+	query = strings.TrimSpace(query)
+	plan := resolvedPlan(query)
+	if plan == nil || !lower.ServesUnwrapRejectedOnly(plan) {
+		return false
+	}
+	p.configMu.RLock()
+	streamFields := p.streamFieldsMap
+	p.configMu.RUnlock()
+	prof := p.loweringProfile(translate.WithStreamLabels(lt.ToVL, nil), streamFields, p.logsqlCapabilities(), false)
+	prof = lt.withAliases(prof)
+	_, err := lower.PlanQuery(logqlpkg.CanonicalizeLogRanges(query), plan, prof)
+	return err == nil
 }
 
 // keepUnwrapIdentity is the series identity a keep before the unwrap of the query decides
@@ -1604,16 +1640,7 @@ func inferUnwrapConv(query string) string {
 }
 
 func formatMetricSampleValue(v float64) string {
-	if math.IsNaN(v) {
-		return "NaN"
-	}
-	if math.IsInf(v, 1) {
-		return "+Inf"
-	}
-	if math.IsInf(v, -1) {
-		return "-Inf"
-	}
-	if math.Mod(v, 1) == 0 {
+	if smallFixedInteger(v) {
 		return strconv.FormatInt(int64(v), 10)
 	}
 	return strconv.FormatFloat(v, 'f', -1, 64)

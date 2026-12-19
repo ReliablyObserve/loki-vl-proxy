@@ -258,6 +258,36 @@ def seed_regexp_exact_fixture(st, end):
     push_plain_fixture(st, {"app": app, "service_name": app}, values)
 
 
+def seed_logfmt_level_shadow_fixture(st, end):
+    """Keep the stream tag distinct from both the stored field and the parsed line."""
+    # The ordinary Redis scene can warm the label listing before the first metric request.
+    # This collision still exercises the stream restore after that listing is available.
+    # Stay outside the 15m landing page and the production selectors.
+    service = "cache-redis-shadow"
+    push_plain_fixture(st, {"app": service, "service_name": service, "level": "debug"}, [
+        [str((end - 1380 + i * 10) * 1_000_000_000), "level=info msg=miss", {"level": "warn"}]
+        for i in range(18)
+    ])
+
+
+def seed_stored_json_gap(st, end):
+    """The malformed line falls outside the 1s control but inside the 1750ms error window."""
+    anchor = (end - 1200) * 1_000_000_000
+    push_plain_fixture(st, {"service_name": "stored-json", "pipeline": "logs/loki"}, [
+        [str(anchor - 1_500_000_000), "level=info msg=plain"],
+        [str(anchor - 500_000_000), '{"pipeline":"other","msg":"json"}'],
+    ])
+
+
+def seed_metric_precision_fixture(st, end):
+    """Keep distinct one-minute windows inside Explore's 1h range, outside the 15m landing page."""
+    # As in seed_nested_keys_fixture, a tiny service can displace a different service on each backend.
+    push_plain_fixture(st, {"app": "large", "service_name": "large"}, [
+        [str((end - 1381 + i * 60) * 1_000_000_000), "amount=" + value]
+        for i, value in enumerate(("1152921504606846976", "1e19", "-1e19", "1e300"))
+    ])
+
+
 def seed_nested_keys_fixture(st, end):
     """Only the first spelling on the third row gives the east minimum of 3."""
     # 20 minutes before the end, outside the Drilldown landing page's 15m window: this tiny service has 0 bytes in
@@ -438,6 +468,9 @@ def up(a):
         seed_keep_metadata_fixture(st, end)
         seed_detected_level_stage_fixture(st, end)
         seed_bare_json_metric_fixture(st, end)
+        seed_logfmt_level_shadow_fixture(st, end)
+        seed_stored_json_gap(st, end)
+        seed_metric_precision_fixture(st, end)
         seed_extraction_list_fixture(st, end)
         seed_field_sample_fixture(st, end)
         seed_regexp_exact_fixture(st, end)

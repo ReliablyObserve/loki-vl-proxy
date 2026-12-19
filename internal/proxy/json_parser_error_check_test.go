@@ -162,6 +162,52 @@ func TestJSONErrorProbesFormatStages(t *testing.T) {
 	}
 }
 
+// A label filter the ordered plan does not compile (a number, duration or byte size comparison, an `and` or `or` of
+// filters) starts the probe's tail: the template evaluator runs it on each failing row as Loki does, so a failing
+// line that parsed the label before it failed and passes the comparison fails the metric with JSONParserErr
+// (recorded Loki answers: internal/querycorpus plan-loki-vl-metric-diff.jsonl.gz, `| json | status >= 500`). The
+// labels it reads join the parser's hints, so a sum without grouping parses for them.
+//
+// conformance: semantics/delegated-metric-status-differs
+func TestJSONErrorProbesNumericFilterTail(t *testing.T) {
+	for _, tc := range []struct {
+		query    string
+		probes   int
+		tail     int
+		reads    []string
+		noLabels bool
+	}{
+		{`count_over_time({app="a"} | json | status >= 500 [5m])`, 1, 1, []string{"status"}, false},
+		{`sum(count_over_time({app="a"} | json | status == 200 [1m]))`, 1, 1, []string{"status"}, false},
+		{`sum by (app) (count_over_time({app="a"} | json | status!=999999 [5m]))`, 1, 1, []string{"status"}, false},
+		{`rate({app="a"} | json | status>=200 and status<300 [5m])`, 1, 1, []string{"status", "status"}, false},
+		{`sum by (level) (count_over_time({app="a"} | json | (v=` + "`x`" + ` or p=` + "`y`" + `), level!="debug" [1m]))`, 1, 1, []string{"v", "p", "level"}, false},
+		{`sum(count_over_time({app="a"} | json | d >= 1s [1m]))`, 1, 1, []string{"d"}, false},
+		{`sum(count_over_time({app="a"} | json | b > 1KB [1m]))`, 1, 1, []string{"b"}, false},
+		// A filter the plan compiles stays in the plan; one on __error__ lets Loki answer: not checked.
+		{`count_over_time({app="a"} | json | status="500" [5m])`, 1, 0, nil, false},
+		{`count_over_time({app="a"} | json | status >= 500 | __error__="" [5m])`, 0, 0, nil, false},
+		// A numeric filter before the parser reads stream labels: no tail, the plan does not compile it.
+		{`count_over_time({app="a"} | status >= 500 | json [5m])`, 0, 0, nil, false},
+	} {
+		expr, err := logqlpkg.Parse(tc.query)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.query, err)
+		}
+		probes := jsonErrorProbes(expr)
+		if len(probes) != tc.probes {
+			t.Errorf("%s: %d probes, want %d", tc.query, len(probes), tc.probes)
+			continue
+		}
+		for _, p := range probes {
+			if len(p.tail) != tc.tail || !p.tailFilters != (tc.tail == 0) || !slices.Equal(p.tailReads, tc.reads) || p.plan.noLabels != tc.noLabels {
+				t.Errorf("%s: tail %d filters %v reads %v noLabels %v, want tail %d reads %v noLabels %v", tc.query,
+					len(p.tail), p.tailFilters, p.tailReads, p.plan.noLabels, tc.tail, tc.reads, tc.noLabels)
+			}
+		}
+	}
+}
+
 // The labels the probe asks the parser for are the grouping's, the filters' and a label_format's reads, not a
 // line_format's.
 //

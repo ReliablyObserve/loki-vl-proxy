@@ -1,0 +1,334 @@
+{
+ "loki": "3.7.10",
+ "how": "one structured metadata field per entry pushed to a live Loki 3.7.10 /loki/api/v1/push (JSON); loki_name is the name its log query answers the field under; a name whose rename collides with a stream label (service.name beside the derived service_name) is left out: Loki adds _extracted to it, another rule",
+ "names": [
+  {
+   "name": "__other",
+   "push_status": 204,
+   "push_error": "",
+   "loki_name": "_other"
+  },
+  {
+   "name": "a__b",
+   "push_status": 204,
+   "push_error": "",
+   "loki_name": "a_b"
+  },
+  {
+   "name": "a___b",
+   "push_status": 204,
+   "push_error": "",
+   "loki_name": "a_b"
+  },
+  {
+   "name": "a_",
+   "push_status": 204,
+   "push_error": "",
+   "loki_name": "a_"
+  },
+  {
+   "name": "_",
+   "push_status": 500,
+   "push_error": "normalization for label name \"_\" resulted in invalid name \"_\""
+  },
+  {
+   "name": "__",
+   "push_status": 500,
+   "push_error": "normalization for label name \"__\" resulted in invalid name \"_\""
+  },
+  {
+   "name": "___",
+   "push_status": 500,
+   "push_error": "normalization for label name \"___\" resulted in invalid name \"_\""
+  },
+  {
+   "name": "____",
+   "push_status": 500,
+   "push_error": "normalization for label name \"____\" resulted in invalid name \"____\""
+  },
+  {
+   "name": "__name__",
+   "push_status": 204,
+   "push_error": "",
+   "loki_name": "__name__"
+  },
+  {
+   "name": "__error__",
+   "push_status": 204,
+   "push_error": "",
+   "loki_name": "__error__"
+  },
+  {
+   "name": "__error_details__",
+   "push_status": 204,
+   "push_error": "",
+   "loki_name": "__error_details__"
+  },
+  {
+   "name": "__lvp_bad",
+   "push_status": 204,
+   "push_error": "",
+   "loki_name": "_lvp_bad"
+  },
+  {
+   "name": "__lvp_p_amount",
+   "push_status": 204,
+   "push_error": "",
+   "loki_name": "_lvp_p_amount"
+  },
+  {
+   "name": "__lvp_md",
+   "push_status": 204,
+   "push_error": "",
+   "loki_name": "_lvp_md"
+  },
+  {
+   "name": "_odd",
+   "push_status": 204,
+   "push_error": "",
+   "loki_name": "_odd"
+  },
+  {
+   "name": "_timex",
+   "push_status": 204,
+   "push_error": "",
+   "loki_name": "_timex"
+  },
+  {
+   "name": "a.b",
+   "push_status": 204,
+   "push_error": "",
+   "loki_name": "a_b"
+  },
+  {
+   "name": "a._b",
+   "push_status": 204,
+   "push_error": "",
+   "loki_name": "a_b"
+  },
+  {
+   "name": "a..b",
+   "push_status": 204,
+   "push_error": "",
+   "loki_name": "a_b"
+  },
+  {
+   "name": "user__id",
+   "push_status": 204,
+   "push_error": "",
+   "loki_name": "user_id"
+  },
+  {
+   "name": "k_",
+   "push_status": 204,
+   "push_error": "",
+   "loki_name": "k_"
+  },
+  {
+   "name": "k__",
+   "push_status": 204,
+   "push_error": "",
+   "loki_name": "k_"
+  },
+  {
+   "name": "__a__b__",
+   "push_status": 204,
+   "push_error": "",
+   "loki_name": "__a_b__"
+  },
+  {
+   "name": "1abc",
+   "push_status": 204,
+   "push_error": "",
+   "loki_name": "key_1abc"
+  },
+  {
+   "name": "é",
+   "push_status": 500,
+   "push_error": "normalization for label name \"é\" resulted in invalid name \"_\""
+  },
+  {
+   "name": "x-y",
+   "push_status": 204,
+   "push_error": "",
+   "loki_name": "x_y"
+  },
+  {
+   "name": "a-b-c",
+   "push_status": 204,
+   "push_error": "",
+   "loki_name": "a_b_c"
+  },
+  {
+   "name": "a..",
+   "push_status": 204,
+   "push_error": "",
+   "loki_name": "a_"
+  },
+  {
+   "name": ".a",
+   "push_status": 204,
+   "push_error": "",
+   "loki_name": "_a"
+  },
+  {
+   "name": "a.",
+   "push_status": 204,
+   "push_error": "",
+   "loki_name": "a_"
+  },
+  {
+   "name": "__a",
+   "push_status": 204,
+   "push_error": "",
+   "loki_name": "_a"
+  },
+  {
+   "name": "a__",
+   "push_status": 204,
+   "push_error": "",
+   "loki_name": "a_"
+  },
+  {
+   "name": "_a_",
+   "push_status": 204,
+   "push_error": "",
+   "loki_name": "_a_"
+  },
+  {
+   "name": "__a_",
+   "push_status": 204,
+   "push_error": "",
+   "loki_name": "_a_"
+  },
+  {
+   "name": "_a__",
+   "push_status": 204,
+   "push_error": "",
+   "loki_name": "_a_"
+  },
+  {
+   "name": "____a____",
+   "push_status": 204,
+   "push_error": "",
+   "loki_name": "___a___"
+  },
+  {
+   "name": "__x.y__",
+   "push_status": 204,
+   "push_error": "",
+   "loki_name": "__x_y__"
+  },
+  {
+   "name": "9",
+   "push_status": 204,
+   "push_error": "",
+   "loki_name": "key_9"
+  },
+  {
+   "name": "9a_b",
+   "push_status": 204,
+   "push_error": "",
+   "loki_name": "key_9a_b"
+  },
+  {
+   "name": "a9",
+   "push_status": 204,
+   "push_error": "",
+   "loki_name": "a9"
+  },
+  {
+   "name": "A__B",
+   "push_status": 204,
+   "push_error": "",
+   "loki_name": "A_B"
+  },
+  {
+   "name": "a b",
+   "push_status": 204,
+   "push_error": "",
+   "loki_name": "a_b"
+  },
+  {
+   "name": "a/b",
+   "push_status": 204,
+   "push_error": "",
+   "loki_name": "a_b"
+  },
+  {
+   "name": "ü-x",
+   "push_status": 204,
+   "push_error": "",
+   "loki_name": "_x"
+  },
+  {
+   "name": "xéy",
+   "push_status": 204,
+   "push_error": "",
+   "loki_name": "x_y"
+  },
+  {
+   "name": "a___",
+   "push_status": 204,
+   "push_error": "",
+   "loki_name": "a_"
+  },
+  {
+   "name": "k__x",
+   "push_status": 204,
+   "push_error": "",
+   "loki_name": "k_x"
+  },
+  {
+   "name": "k8s.pod.name",
+   "push_status": 204,
+   "push_error": "",
+   "loki_name": "k8s_pod_name"
+  },
+  {
+   "name": "__.__",
+   "push_status": 500,
+   "push_error": "normalization for label name \"__.__\" resulted in invalid name \"_____\""
+  },
+  {
+   "name": "_.",
+   "push_status": 500,
+   "push_error": "normalization for label name \"_.\" resulted in invalid name \"_\""
+  },
+  {
+   "name": "x_.y",
+   "push_status": 204,
+   "push_error": "",
+   "loki_name": "x_y"
+  },
+  {
+   "name": "_9",
+   "push_status": 204,
+   "push_error": "",
+   "loki_name": "_9"
+  },
+  {
+   "name": "__9__",
+   "push_status": 204,
+   "push_error": "",
+   "loki_name": "__9__"
+  },
+  {
+   "name": "a☃b",
+   "push_status": 204,
+   "push_error": "",
+   "loki_name": "a_b"
+  },
+  {
+   "name": "__é__",
+   "push_status": 500,
+   "push_error": "normalization for label name \"__é__\" resulted in invalid name \"_____\""
+  },
+  {
+   "name": "trace_id",
+   "push_status": 204,
+   "push_error": "",
+   "loki_name": "trace_id"
+  }
+ ]
+}

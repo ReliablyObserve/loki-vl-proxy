@@ -69,7 +69,7 @@ func TestPatternHistoryCountsMatchTheLinesOnVictoriaLogs(t *testing.T) {
 				scope := patternQueryScope{filter: filter, startNs: start.UnixNano(), endNs: now.Add(-lokiPatternRetention).UnixNano(), step: step}
 				if round > 0 {
 					// An earlier read cached the windows; some are lost since, so cached windows and runs read again mix.
-					if _, ok := p.patternHistoryInputsWith(r, scope, 1); !ok {
+					if _, err := p.patternHistoryInputsWith(r, scope, 1); err != nil {
 						t.Fatalf("round %d: first history read failed", round)
 					}
 					for _, w := range patternHistoryWindows(scope) {
@@ -78,8 +78,8 @@ func TestPatternHistoryCountsMatchTheLinesOnVictoriaLogs(t *testing.T) {
 						}
 					}
 				}
-				inputs, ok := p.patternHistoryInputsWith(r, scope, 1+rng.Intn(3))
-				if !ok {
+				inputs, err := p.patternHistoryInputsWith(r, scope, 1+rng.Intn(3))
+				if err != nil {
 					t.Fatalf("round %d: history not counted", round)
 				}
 				got := map[string]int{}
