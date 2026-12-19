@@ -52,6 +52,8 @@ var statusName = regexp.MustCompile(`(?i)status|code`)
 // limitInternalCapacities are constants a comparison may use without a registry entry, each with the reason it never
 // changes a client answer (memo sizes, log gates, probe depths, batch sizes). Review every addition.
 var limitInternalCapacities = map[string]string{
+	"traceRateMax":     "startup validation of the local export sampling rate, never checked against client traffic",
+	"traceClientLimit": "maximum completed VictoriaLogs spans exported per trace, extra calls are counted and their results are unchanged",
 	// rootSpelledExtrema is optional. None of these select a client error or
 	// truncate an answer. The ordinary stats and spelling reads remain available.
 	"rootSpellingRepeatThreshold": "minimum repetition to try grouping on the next range read",

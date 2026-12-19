@@ -117,6 +117,9 @@ func (p *Proxy) recordUpstreamObservation(ctx context.Context, system, method, r
 		p.metrics.RecordBackendDurationWithRoute(requestType, observedRoute, duration)
 	}
 
+	if p.traces != nil && system == "vl" {
+		ctx = upstreamSpan(ctx, duration, statusCode, err != nil)
+	}
 	level := p.upstreamLogLevel(ctx, statusCode, err)
 	if !p.log.Enabled(ctx, level) {
 		return

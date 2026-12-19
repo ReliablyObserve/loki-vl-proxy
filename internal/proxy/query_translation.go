@@ -61,7 +61,10 @@ func (p *Proxy) requestLogger(endpoint, route string, next http.HandlerFunc) htt
 		rt.noteClientDeadline(r.Context())
 		ctx := context.WithValue(r.Context(), requestTelemetryKey, rt)
 		ctx = context.WithValue(ctx, requestRouteMetaKey, requestRouteMeta{endpoint: endpoint, route: route, req: r})
-		if p.logSchema != logSchemaLegacy || p.logBody != logBodyEvent {
+		var trace *requestTrace
+		if p.traces != nil {
+			ctx, trace = p.traces.start(ctx, r.Header, route, start)
+		} else if p.logSchema != logSchemaLegacy || p.logBody != logBodyEvent {
 			ctx = withLogCorrelation(ctx, r.Header)
 		}
 		grafanaProfile := detectGrafanaClientProfile(r, endpoint, route)
@@ -116,6 +119,9 @@ func (p *Proxy) requestLogger(endpoint, route string, next http.HandlerFunc) htt
 		p.metrics.RecordUpstreamCallsPerRequestWithRoute(endpoint, route, telemetry.upstreamCalls)
 		flow := telemetry.flow.metricsFlow(elapsed, telemetry.sharedWait)
 		flow.CacheReads = telemetry.cacheReads.counts()
+		if trace != nil {
+			trace.finish(p.traces, sc.code, elapsed, flow)
+		}
 		p.metrics.RecordRequestFlow(endpoint, route, flow)
 		served := servedClass(sc.code, telemetry.flow.vlCalls, telemetry.flow.cacheHits(), telemetry.reuse)
 		p.metrics.RecordServedRequest(endpoint, route, served, elapsed, int64(sc.bytesWritten), metrics.VLWork{
@@ -319,7 +325,7 @@ func (p *Proxy) requestLogger(endpoint, route string, next http.HandlerFunc) htt
 				return
 			}
 		}
-		if !shouldLog {
+		if !shouldLog && trace == nil {
 			return
 		}
 		p.log.Log(reqCtx, logLevel, "request", requestAttrs(make([]interface{}, 0, 88))...) // 88 values: 1408 B, a size class
