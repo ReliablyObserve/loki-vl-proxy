@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.489.1] - 2026-12-19
+
 ### Changed
 
 - Basic query analytics counts VictoriaLogs attempts without allocating
