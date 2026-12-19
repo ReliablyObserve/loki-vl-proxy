@@ -29,8 +29,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   of such a sum, so its parser skips every line; the proxy now does too, and answers Loki's value.
 - An unwrap after a `keep` stage or a `| pattern` parser answered 200 where Loki fails with `SampleExtractionErr` on a
   value that does not convert: `first_over_time({app="api-gateway"} | json | keep app, duration_ms | unwrap
-  duration_ms [5m])` left the line out where Loki answers `pipeline error: 'SampleExtractionErr' for series:
-  '{__error__="SampleExtractionErr", ..., app="api-gateway", duration_ms="abc"}'`. The conversion check's lookup now
+  duration_ms [5m])` left the line out where Loki answers its `SampleExtractionErr` pipeline error for the series
+  of the line whose duration_ms is `abc` (that series' app and duration_ms labels). The conversion check's lookup now
   keeps each row's stream id past the keep, so the row is read again as stored, and the check replays the pattern
   parser. These queries now answer Loki's 400 with its complete text. Every other request is unchanged.
 - A metric over `| json` followed by a numeric, duration or byte-size label filter, or an `and`/`or` of filters,

@@ -12,7 +12,7 @@ why: |
 
   | query | Loki | proxy before |
   |---|---|---|
-  | `first_over_time({app="api-gateway"} \| json \| keep app, duration_ms \| unwrap duration_ms [5m])` | 400 `pipeline error: 'SampleExtractionErr' for series: '{__error__="SampleExtractionErr", __error_details__="strconv.ParseFloat: parsing \"abc\": invalid syntax", app="api-gateway", duration_ms="abc"}'` | 200 without the line |
+  | `first_over_time({app="api-gateway"} \| json \| keep app, duration_ms \| unwrap duration_ms [5m])` | 400 `pipeline error: 'SampleExtractionErr' for series: ...` naming the series of the line whose duration_ms is `abc`: its app and duration_ms labels, `__error__` SampleExtractionErr and `__error_details__` `strconv.ParseFloat: parsing "abc": invalid syntax` | 200 without the line |
   | `sum_over_time({a="b"} \| pattern "<_> <y>" \| unwrap y [5m])` | 400 SampleExtractionErr | 200 without the line |
 
   The conversion check (semantics/unwrap-conversion-error) flags the rows whose unwrapped value does not convert,

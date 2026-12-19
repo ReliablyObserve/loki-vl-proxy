@@ -20,6 +20,11 @@ why: |
 
   The bench shape "F2 volume, filter on an underscore name with no mapping (explore)" joined the plan corpus in
   #2122 as one more such row; the plan's delegated count grew by one for this case (owner decision 2026-12-11).
+  The bench shape "E10 json keep hexadecimal trace_id (Loki 400)" (`max by (service_name) (max_over_time(
+  {service_name="auth-service"} | json | keep service_name, trace_id | unwrap trace_id [1m]))`, the targeted shape of
+  semantics/unwrap-conversion-error-keep-and-pattern) joined the plan corpus in #2345 as one more parser row the
+  plan delegates, as "VectorAgg route unwrap pipeline"; its answers equal Loki's, and the plan's delegated count grew
+  by one for this case.
   The first parser route in the plan closes this case: the route must write the handler's requests for the class
   (the existence read and the copy pipes of a stored spelling included) and hold them to Loki through the
   differential.
