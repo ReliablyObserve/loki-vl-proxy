@@ -61,6 +61,8 @@ proxy: |
   The otel-edge Docker group runs test/e2e-compat/verify_tracing.py against
   one VictoriaTraces server. Both Grafana adapters must return the logged
   server and upstream spans for a miss and a server-only trace for its hit.
+  The same requests check that analytics reports backend_only then cache_only,
+  with one primary attempt per upstream span and no cold backend attempts.
 
 implementation:
   - internal/proxy/query_visibility.go

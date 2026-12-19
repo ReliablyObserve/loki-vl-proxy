@@ -13,6 +13,7 @@ services:
       - "-backend=http://victorialogs:9428"
       - "-otlp-traces-endpoint=http://victoriatraces:10428/insert/opentelemetry/v1/traces"
       - "-otlp-traces-rate=100"
+      - "-server.enable-query-analytics=true"
       - "-log-field-schema=both"
       - "-log-level=info"
       - "-labels-cache-warm=false"
