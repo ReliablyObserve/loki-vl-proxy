@@ -731,8 +731,10 @@ Each bound is one series per duration histogram series: per request route, backe
 
 #### Request traces and log correlation
 
-Set `-otlp-traces-endpoint=http://otel-collector:4318/v1/traces` to send
-OTLP/HTTP JSON to a local collector with a traces pipeline. Use HTTPS
+Set `-otlp-traces-endpoint=http://victoriatraces:10428/insert/opentelemetry/v1/traces`
+to send OTLP/HTTP JSON to VictoriaTraces on a private Docker network.
+The exporter accepts an empty HTTP 200 acknowledgement from VictoriaTraces.
+An OTLP collector with a traces pipeline can also receive these requests. Use HTTPS
 across a network. The URL must include a path and cannot include credentials,
 a query or a fragment. Trace export is off by default. It is independent of
 metrics push and query analytics. Configure authentication to the destination
@@ -1785,3 +1787,30 @@ The packaged alert set and incident procedures live in:
 - OTLP push and Prometheus scrape share the same important proxy metrics and metric names.
 - The OTLP export is intentionally lightweight and does not pull in the full OpenTelemetry Go SDK.
 - Structured logs are already safe for JSON ingestion; agents can forward them directly or transform them into OTLP logs.
+
+### Verify traces with VictoriaTraces and Grafana
+
+The optional E2E overlay runs one VictoriaTraces server and an isolated
+proxy with tracing enabled. The existing Grafana instance gets two built-in
+datasources. Both read that server. Jaeger uses `/select/jaeger` and Tempo
+uses `/select/tempo`. The latter implements an [experimental API subset](https://docs.victoriametrics.com/victoriatraces/querying/).
+The trace lookup check does not imply support for every TraceQL operation.
+No separate Jaeger server, Tempo server or collector is required.
+
+From a clean E2E environment, run the following commands.
+
+```sh
+cd test/e2e-compat
+export COMPOSE_FILE=docker-compose.yml:docker-compose.tracing.yml
+docker compose up -d --build --wait victorialogs victoriatraces loki-vl-proxy proxy-traced grafana
+python3 verify_tracing.py
+```
+
+The `otel-edge` CI group checks both Grafana datasource health endpoints,
+then reads labels twice. The first request needs VictoriaLogs. The exact
+repeat must hit cache without upstream spans. The test fetches both traces
+through Grafana, checks the remote parent and matches the complete set of
+server and client spans to the structured request and upstream logs.
+Only the phase and span counts appear in the summary.
+In Grafana Explore, choose either VictoriaTraces datasource and search
+by the request log's `trace.id`. Match `span.id` to inspect one operation.

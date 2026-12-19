@@ -218,12 +218,23 @@ func (e *traceExporter) send(ctx context.Context, c *http.Client, spans []traceS
 	if res.StatusCode != http.StatusOK {
 		return false
 	}
-	var response struct {
+	// VictoriaTraces can acknowledge an accepted batch with an empty 200.
+	// Read to a clean EOF before accepting it or a JSON acknowledgement:
+	// a broken transfer can end before any bytes or after a complete object.
+	body := &io.LimitedReader{R: res.Body, N: (64 << 10) + 1}
+	payload, err := io.ReadAll(body)
+	if err != nil || body.N == 0 {
+		return false
+	}
+	if len(payload) == 0 {
+		return true
+	}
+	var response *struct {
 		Partial struct {
 			Rejected json.RawMessage `json:"rejectedSpans"`
 		} `json:"partialSuccess"`
 	}
-	if json.NewDecoder(io.LimitReader(res.Body, 65536)).Decode(&response) != nil {
+	if json.Unmarshal(payload, &response) != nil || response == nil {
 		return false
 	}
 	n := string(response.Partial.Rejected)

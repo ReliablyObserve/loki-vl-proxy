@@ -287,6 +287,45 @@ func TestOTLPTraceDisabled(t *testing.T) {
 }
 
 // conformance: observability-query-flow
+func TestOTLPTraceCollectorAcknowledgement(t *testing.T) {
+	for _, tc := range []struct {
+		name, length, body string
+		want               bool
+	}{
+		{"victoriatraces", "0", "", true},
+		{"empty_chunked", "", "", true},
+		{"empty_object", "", "{}", true},
+		{"no_rejections", "", `{"partialSuccess":{"rejectedSpans":"0"}}`, true},
+		{"partial", "", `{"partialSuccess":{"rejectedSpans":1}}`, false},
+		{"missing_body", "2", "", false},
+		{"short_transfer", "3", "{}", false},
+		{"unfinished_json", "", "{", false},
+		{"trailing_json", "", "{}{}", false},
+		{"whitespace", "", " ", false},
+		{"null", "", "null", false},
+		{"oversized", "", "{}" + strings.Repeat(" ", 64<<10), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				if tc.length != "" {
+					w.Header().Set("Content-Length", tc.length)
+				}
+				w.WriteHeader(http.StatusOK)
+				if tc.length == "" {
+					w.(http.Flusher).Flush()
+				}
+				_, _ = io.WriteString(w, tc.body)
+			}))
+			defer server.Close()
+			e := traceExporter{cfg: TraceConfig{Endpoint: server.URL + "/v1/traces"}}
+			if got := e.send(t.Context(), server.Client(), []traceSpan{{Name: "test"}}); got != tc.want {
+				t.Errorf("accepted = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+// conformance: observability-query-flow
 func TestOTLPTraceCollectorFailure(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
