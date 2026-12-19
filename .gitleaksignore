@@ -15,3 +15,8 @@ b416200f324830b422af1d8c38143d03d2fe6796:bench/numeric-equality/results/2026-11-
 # A digest of a recorded Loki answer's inputs (TestMetricAnswerSamplesMatchRecordedLoki), not a credential; the field
 # is named "inputs" from the next commit. Only this exact historical occurrence is ignored.
 b771f5396bc231f5f10334e71e1a500a37dcebd4:internal/proxy/testdata/loki_engine/metric_answer_samples_2072_quantile.json:generic-api-key:2
+# Loki's SampleExtractionErr text for a value that does not convert, which quoted a series' app and duration_ms labels
+# in a CHANGELOG entry and a registry case of b55e71cd1 (the text is prose since b66bf5785), not a credential. Only
+# these two exact historical occurrences are ignored.
+b55e71cd12c66f1e2120e578c8bccb622fa5bfe2:CHANGELOG.md:generic-api-key:15
+b55e71cd12c66f1e2120e578c8bccb622fa5bfe2:conformance/registry/cases/semantics/unwrap-conversion-error-keep-and-pattern.yaml:generic-api-key:15
