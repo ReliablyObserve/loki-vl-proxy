@@ -1031,6 +1031,14 @@
     "delegation": "VectorAgg route evaluated level",
     "q": "stddev by (level) (count_over_time({service_name=\"payment-service\"} | logfmt [5m]))"
   },
+  "q-a189ceeeaf20": {
+    "case": "semantics/unwrap-error-derived-label-filter-ahead",
+    "classes": {
+      "answers status 200 where Loki answers 400": "Loki fails the query on a pipeline error series; the proxy answers 200"
+    },
+    "delegation": "RangeAgg LogSelect level filter unwrap",
+    "q": "sum_over_time({service_name=\"payment-service\"} | logfmt | detected_level=\"error\" | unwrap msg | __error__!=\"\" [5m])"
+  },
   "q-a304be857aeb": {
     "case": "semantics/stddev-stdvar-nested-or-binary",
     "classes": {

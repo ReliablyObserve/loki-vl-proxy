@@ -1,7 +1,9 @@
 package querycorpus_test
 
 import (
+	"net/http"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/querycorpus"
@@ -89,5 +91,21 @@ func TestUnwrapErrorDerivedLabelFilterAheadHeld(t *testing.T) {
 		}
 	}
 	errs, values := checkErrorDifferential(t, derivedAheadAnswersPath, rows, known)
+	// A held run answers as main does: 200, with no series where a filter after the unwrap keeps only the rejected
+	// samples. A run that answers otherwise (a 400 naming another series) is a change of this branch, not main's.
+	for _, mq := range rows {
+		for _, prof := range diffProfiles() {
+			for _, mr := range mq.reqs {
+				if known[mq.q][mr.kind] == "" {
+					continue
+				}
+				run := runMetricHandler(t, prof, mr, &metricFront{version: prof.version, answers: answers[mq.q].VL[prof.version]})
+				if run.status != http.StatusOK || strings.Contains(mq.q, "__error__") && !answersNoSeries(run) {
+					t.Errorf("%s %s %s: answers %d %.300q, where main answers 200%s", prof.name, mr.kind, mq.q, run.status, run.body,
+						map[bool]string{true: " with no series", false: ""}[strings.Contains(mq.q, "__error__")])
+				}
+			}
+		}
+	}
 	t.Logf("%d error answers (to the byte) and %d answers with values compared; the other runs are held open (%s)", errs, values, derivedAheadCase)
 }
