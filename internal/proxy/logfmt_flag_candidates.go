@@ -99,25 +99,43 @@ func (p *Proxy) logfmtFlagCandidates(ctx context.Context, selector logsql.Filter
 	if !read {
 		return flagCandidates{clean: true}, true
 	}
+	countText := logfmtIdentityLineText(filter, lower.LogfmtFlagCandidateBound(budget)...)
 	store := func() { p.storeFlagScreenClean(ctx, filterText, from, to) }
-	if !front[0].IsZero() {
-		// A window moved back: its front and the part after the covered hours, one read of both. The parts come before
-		// the candidates filter, so the rows between them are left before the line checks run.
-		filter = logsql.AllOf{selector, logsql.AnyOf{flagScreenTimeFilter(front[0], front[1]), flagScreenTimeFilter(from, to)}, screen.candidates}
+	var n int64
+	var ok bool
+	if front[0].IsZero() {
+		if n, ok = p.flagScreenCount(ctx, countText, from, to); !ok {
+			return flagCandidates{}, false
+		}
+	} else {
+		// A window moved back: its front and the part after the covered hours, each counted over its own span (a read
+		// spans the time range it is asked for, whatever its filters), both in flight at once. The sum counts a line
+		// both parts hold twice: it only ever sends a window to the routes after this one. A window with candidates is
+		// listed in one read of both parts; they come before the candidates filter, so the rows between them are left
+		// before the line checks run.
 		lo, hi := from, to
+		var nFront int64
+		var okFront bool
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			nFront, okFront = p.flagScreenCount(ctx, countText, front[0], front[1])
+		}()
+		n, ok = p.flagScreenCount(ctx, countText, lo, hi)
+		<-done
+		if !ok || !okFront {
+			return flagCandidates{}, false
+		}
+		n += nFront
+		filter = logsql.AllOf{selector, logsql.AnyOf{flagScreenTimeFilter(front[0], front[1]), flagScreenTimeFilter(lo, hi)}, screen.candidates}
 		store = func() {
 			p.storeFlagScreenClean(ctx, filterText, front[0], front[1])
 			p.storeFlagScreenClean(ctx, filterText, lo, hi)
 		}
 		from = front[0]
 	}
-	row, ok := p.rateCounterStatsRow(ctx, logfmtIdentityLineText(filter, lower.LogfmtFlagCandidateBound(budget)...), from, to)
-	if !ok {
-		return flagCandidates{}, false
-	}
-	n, err := strconv.ParseInt(row[lower.LogfmtFlagCandidateAlias], 10, 64)
 	switch {
-	case err != nil || n > int64(budget) && !strictOnly:
+	case n > int64(budget) && !strictOnly:
 		return flagCandidates{}, false
 	case n == 0:
 		store()
@@ -180,6 +198,16 @@ func (p *Proxy) logfmtFlagCandidates(ctx context.Context, selector logsql.Filter
 		return flagCandidates{}, false
 	}
 	return found, true
+}
+
+// flagScreenCount is the count read of a screen (text, lower.LogfmtFlagCandidateBound) over [from, to].
+func (p *Proxy) flagScreenCount(ctx context.Context, text string, from, to time.Time) (int64, bool) {
+	row, ok := p.rateCounterStatsRow(ctx, text, from, to)
+	if !ok {
+		return 0, false
+	}
+	n, err := strconv.ParseInt(row[lower.LogfmtFlagCandidateAlias], 10, 64)
+	return n, err == nil
 }
 
 // serveFlagsByCandidates answers a wrapped flagged query (expr, tp its plan, stage its logfmt stage, rng its range

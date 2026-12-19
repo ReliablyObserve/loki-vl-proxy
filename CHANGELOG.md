@@ -51,7 +51,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   holds no line the flags read differently, in memory, on disk and at the key's peer replica, for
   `-query-range-history-cache-ttl`. A later window of the same selector checks only the hours no earlier check
   covered: a window inside them makes no check read, a refresh checks its newest hours alone, and a window that
-  starts earlier than the checked part of its first hour checks that earlier part and its newest hours in one read. The query without the
+  starts earlier than the checked part of its first hour checks that earlier part and its newest hours, each over its own span, in two reads sent at once. The query without the
   flags is asked while the check runs, and dropped when the check finds such a line; a replica that saw the check of
   a query find such a line in the last 10 minutes asks it after the check instead. On a 24h window moved by a minute
   the request took 38 ms instead of 541 ms (`--strict`) and 34 ms instead of 80 ms (`--keep-empty`). The answers are

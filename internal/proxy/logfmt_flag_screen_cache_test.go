@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -227,7 +228,7 @@ func askFlagScreen(p *Proxy, q string, start, end time.Time) *httptest.ResponseR
 // TestLogfmtFlagScreenKeepsSettledHoursClean: a clean screen (no candidate row) keeps each settled hour it read as
 // clean, so the next window of the selector reads only the part no verdict covers: a window inside the covered hours
 // reads nothing, a window moved past them reads the new part alone (one read), a window moved back inside its first
-// hour reads only the part before the covered one (with the recent hours, one read of both parts), a window near now
+// hour reads only the part before the covered one (with the recent hours, a read of each part, both at once), a window near now
 // reads its recent hours again on every request (never kept), a window with a candidate keeps nothing, and with the history TTL off
 // nothing is kept. Every answer is the query without the flags, as without the verdicts.
 //
@@ -280,8 +281,8 @@ func TestLogfmtFlagScreenKeepsSettledHoursClean(t *testing.T) {
 	if !s[0][0].Before(settled.Add(time.Nanosecond)) || s[0][0].Before(settled.Add(-time.Hour)) {
 		t.Fatalf("near now, moved: read %v, want from the first hour not settled (%v) on", s, settled)
 	}
-	// Near now and moved back inside its first settled hour: one read of the front and of the hours not settled, the
-	// covered hours between them not read again.
+	// Near now and moved back inside its first settled hour: the front and the hours not settled, each read over its
+	// own span (two reads in flight at once), the covered hours between them not read again.
 	fresh := flagScreenProxy(t, srv.URL, time.Hour)
 	b.reset()
 	askFlagScreen(fresh, q, recentStart.Add(-2*time.Hour), now)
@@ -291,10 +292,13 @@ func TestLogfmtFlagScreenKeepsSettledHoursClean(t *testing.T) {
 	b.mu.Lock()
 	texts := append([]string(nil), b.screenTexts...)
 	b.mu.Unlock()
-	if calls["screen"] != 1 || len(texts) != 1 || strings.Count(texts[0], "_time:[") != 2 ||
-		!screened[0][0].Equal(recentStart.Add(-2*time.Hour-2*time.Minute)) {
-		t.Fatalf("near now, moved back: %d reads %v %q, want one read of two parts from %v", calls["screen"], screened, texts,
-			recentStart.Add(-2*time.Hour-2*time.Minute))
+	sort.Slice(screened, func(i, j int) bool { return screened[i][0].Before(screened[j][0]) })
+	frontFrom, firstCovered := recentStart.Add(-2*time.Hour-2*time.Minute), recentStart.Add(-2*time.Hour-time.Minute)
+	if calls["screen"] != 2 || len(texts) != 2 || strings.Contains(texts[0]+texts[1], "_time:[") ||
+		!screened[0][0].Equal(frontFrom) || screened[0][1].After(firstCovered) ||
+		!screened[1][0].After(firstCovered.Add(time.Hour)) {
+		t.Fatalf("near now, moved back: %d reads %v %q, want the front from %v and the hours not settled, each alone", calls["screen"],
+			screened, texts, frontFrom)
 	}
 	if _, _, ok := p.flagScreenCovered(context.Background(), "", now.Truncate(time.Hour)); ok {
 		t.Fatal("an hour near now holds a verdict")
