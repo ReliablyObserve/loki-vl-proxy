@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -28,21 +29,8 @@ import (
 // conformance: backend-admission-and-heavy-query-queueing, heavy-metric-fetch-bounds, series-limits-and-partial-results, limits/heavy-query-queue-429, limits/metadata-not-queued, limits/drilldown-stats-rejection-keeps-429, limits/top-n-ranking-not-silent, semantics/sliding-window-recurrence-exact, loki_api_v1_query_range
 func TestCompat_HeavyQueryProtection(t *testing.T) {
 	id := time.Now().UnixNano()
-	now := time.Now()
-	s0 := now.Add(-20 * time.Hour).Truncate(time.Hour)
-	fixtures := make([]slidingLiveFixture, 0, 3)
-	for copies, name := range []string{"a", "b", "c"} {
-		fx := slidingLiveFixture{app: fmt.Sprintf("heavy-%d-%s", id, name)}
-		// Every timestamp carries 1, 2 and 3 lines for a, b and c, so window
-		// counts never tie between apps and topk has one answer.
-		for ts := s0.Add(7 * time.Second); ts.Before(s0.Add(12 * time.Hour)); ts = ts.Add(41 * time.Second) {
-			for i := 0; i <= copies; i++ {
-				fx.lines = append(fx.lines, slidingLiveLine{ts: ts.Add(time.Duration(i) * time.Millisecond), msg: fmt.Sprintf("heavy %s %d", name, i)})
-			}
-		}
-		fixtures = append(fixtures, fx)
-	}
-	ingestSlidingFixtures(t, fixtures...)
+	s0 := heavyFixtureStart(time.Now())
+	ingestSlidingFixtures(t, heavyRankingFixtures(id, s0)...)
 	selector := fmt.Sprintf(`{app=~"heavy-%d-.*"}`, id)
 
 	t.Run("windows that do not divide the step match Loki", func(t *testing.T) {
@@ -219,6 +207,90 @@ func TestCompat_HeavyQueryProtection(t *testing.T) {
 			t.Fatalf("VictoriaLogs restarted during the load: start timestamp %s -> %s", startedBefore, startedAfter)
 		}
 	})
+}
+
+// TestCompat_HeavyRankingFixtureNeverTies checks the ranking fixtures without
+// a stack: for the 87 s, 10 m and 601 s steps of
+// TestCompat_HeavyQueryProtection and every alignment of the fixture start to
+// the step, no two apps have the same nonzero line count or byte count in any
+// (t-5m, t] window of the 13 hour grid, so topk and bottomk have one answer.
+//
+// conformance: limits/top-n-ranking-not-silent, semantics/sliding-window-recurrence-exact
+func TestCompat_HeavyRankingFixtureNeverTies(t *testing.T) {
+	const window = 5 * time.Minute
+	for _, step := range []int64{87, 600, 601} {
+		base := (1_800_000_000 / step) * step
+		for offset := int64(0); offset < step; offset++ {
+			s0 := time.Unix(base+offset, 0)
+			type app struct {
+				name      string
+				ts        []int64
+				countUpTo []int
+				bytesUpTo []int
+			}
+			apps := []app{}
+			for _, fx := range heavyRankingFixtures(1, s0) {
+				a := app{name: fx.app, countUpTo: []int{0}, bytesUpTo: []int{0}}
+				for i, line := range fx.lines {
+					if i > 0 && line.ts.Before(fx.lines[i-1].ts) {
+						t.Fatalf("%s: lines out of order", fx.app)
+					}
+					a.ts = append(a.ts, line.ts.UnixNano())
+					a.countUpTo = append(a.countUpTo, i+1)
+					a.bytesUpTo = append(a.bytesUpTo, a.bytesUpTo[i]+len(line.msg))
+				}
+				apps = append(apps, a)
+			}
+			start := time.Unix((s0.Unix()/step)*step, 0)
+			end := start.Add(13 * time.Hour)
+			for at := start; !at.After(end); at = at.Add(time.Duration(step) * time.Second) {
+				counts, sizes := map[int]string{}, map[int]string{}
+				for _, a := range apps {
+					// Lines with at-5m < ts <= at.
+					hi := sort.Search(len(a.ts), func(i int) bool { return a.ts[i] > at.UnixNano() })
+					lo := sort.Search(len(a.ts), func(i int) bool { return a.ts[i] > at.Add(-window).UnixNano() })
+					n, b := a.countUpTo[hi]-a.countUpTo[lo], a.bytesUpTo[hi]-a.bytesUpTo[lo]
+					if n == 0 {
+						continue
+					}
+					if other, ok := counts[n]; ok {
+						t.Fatalf("step %ds, start %s, at %s: %s and %s both count %d lines", step, s0.UTC().Format(time.RFC3339), at.UTC().Format(time.RFC3339), other, a.name, n)
+					}
+					if other, ok := sizes[b]; ok {
+						t.Fatalf("step %ds, start %s, at %s: %s and %s both hold %d bytes", step, s0.UTC().Format(time.RFC3339), at.UTC().Format(time.RFC3339), other, a.name, b)
+					}
+					counts[n], sizes[b] = a.name, a.name
+				}
+			}
+		}
+	}
+}
+
+// heavyFixtureStart is where the ranking fixtures begin: 20 hours back, on the
+// hour.
+var heavyFixtureStart = func(now time.Time) time.Time {
+	return now.Add(-20 * time.Hour).Truncate(time.Hour)
+}
+
+// heavyRankingFixtures writes apps a, b and c with 1, 2 and 3 lines on every
+// timestamp, every 41 s from s0+7s for 12 hours. All lines of a timestamp share
+// it, so a window (t-5m, t] holds all of them or none: n timestamps count n, 2n
+// and 3n lines and 9n, 18n and 27n bytes. No two apps tie at any whole-second
+// grid, so topk and bottomk have one answer at every step. Spreading the lines
+// of a timestamp over a few milliseconds would let a step that lands on the
+// first timestamp hold one line of each app: 1, 1, 1.
+func heavyRankingFixtures(id int64, s0 time.Time) []slidingLiveFixture {
+	fixtures := make([]slidingLiveFixture, 0, 3)
+	for copies, name := range []string{"a", "b", "c"} {
+		fx := slidingLiveFixture{app: fmt.Sprintf("heavy-%d-%s", id, name)}
+		for ts := s0.Add(7 * time.Second); ts.Before(s0.Add(12 * time.Hour)); ts = ts.Add(41 * time.Second) {
+			for i := 0; i <= copies; i++ {
+				fx.lines = append(fx.lines, slidingLiveLine{ts: ts, msg: fmt.Sprintf("heavy %s %d", name, i)})
+			}
+		}
+		fixtures = append(fixtures, fx)
+	}
+	return fixtures
 }
 
 // ingestHeavyRankFixture writes identical lines with app and pod stream labels
