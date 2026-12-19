@@ -48,7 +48,9 @@ proxy: |
   loki_vl_proxy_internal_operation (operation metadata_inventory_piece,
   outcome scan, edge or count).
 
-  With query analytics enabled, request visibility separates cache reuse
+  Off and basic skip the analytics query tracker and expose no query history.
+  Detailed retains the protected view, including when selected by the legacy
+  boolean. Both basic and detailed separate cache reuse
   from observed primary and cold HTTP attempts, including retries. Bounded
   family and age counters exclude caller and selector text. Recent groups
   use filtered request history. Response bytes measure body consumption.

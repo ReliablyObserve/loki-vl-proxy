@@ -18,8 +18,7 @@ import (
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/testutil/vlemu"
 )
 
-// BenchmarkQueryVisibility pairs identical builds with query analytics off
-// and on. Measure the registered handler chain, including a fresh request,
+// BenchmarkQueryVisibility compares off, basic and detailed analytics. Measure the registered handler chain, including a fresh request,
 // response capture, and the same in-process VictoriaLogs fixture in each arm.
 // The administrative read and JSON decoding run outside the timed region.
 // Run with -run '^$' -bench '^BenchmarkQueryVisibility$' -benchmem -count=5.
@@ -43,11 +42,12 @@ func BenchmarkQueryVisibility(b *testing.B) {
 
 func benchmarkVisibilityPair(b *testing.B, name, target, want, path string, shift time.Duration) {
 	b.Helper()
-	for _, enabled := range []bool{false, true} {
-		b.Run(fmt.Sprintf("%s/%s/analytics=%t", name, path, enabled), func(b *testing.B) {
+	for _, mode := range []string{"off", "basic", "detailed"} {
+		enabled := mode == "detailed"
+		b.Run(fmt.Sprintf("%s/%s/analytics=%s", name, path, mode), func(b *testing.B) {
 			compat := cache.New(time.Hour, 100)
 			b.Cleanup(compat.Close)
-			p := benchBackendProxy(b, Config{CompatCache: compat, AuthEnabled: true, EnableQueryAnalytics: enabled,
+			p := benchBackendProxy(b, Config{CompatCache: compat, AuthEnabled: true, EnableQueryAnalytics: enabled, BasicQueryAnalytics: mode == "basic",
 				TenantMap:             map[string]TenantMapping{"team-a": {AccountID: "1", ProjectID: "0"}},
 				QueryRangeExtentCache: path == "cache_and_backend", QueryRangeExtentCacheTTL: time.Hour,
 			})
@@ -74,7 +74,7 @@ func benchmarkVisibilityPair(b *testing.B, name, target, want, path string, shif
 			})
 			// Install the observer after replacing the transport so actual reads
 			// remain visible, just as on a network-backed proxy.
-			if enabled {
+			if p.observeQueryCosts() {
 				p.observeVLReads()
 			}
 			mux := http.NewServeMux()
@@ -123,8 +123,8 @@ func benchmarkVisibilityPair(b *testing.B, name, target, want, path string, shif
 				}
 				recent := out.Callers.RecentRequests
 				if !enabled {
-					if len(recent) != 0 {
-						b.Fatal("analytics off still recorded callers")
+					if len(recent) != 0 || p.queryTracker.TotalQueries.Load() != 0 {
+						b.Fatalf("unexpected history in %s mode", mode)
 					}
 					return
 				}

@@ -519,7 +519,7 @@ func (p *Proxy) vlGetInner(ctx context.Context, path string, params url.Values) 
 	}
 
 	p.log.Log(ctx, slog.LevelDebug, "VL request", "method", "GET", "url", u.Path, "params", redactQuery(params.Encode(), p.debugLogRawQueries))
-	req, err := http.NewRequestWithContext(withVLReadWindow(ctx, p.enableQueryAnalytics, params), "GET", u.String(), nil)
+	req, err := http.NewRequestWithContext(withVLReadWindow(ctx, p.observeQueryCosts(), params), "GET", u.String(), nil)
 	if err != nil {
 		return nil, err
 	}
@@ -761,7 +761,7 @@ func (p *Proxy) sendScopedPost(ctx context.Context, path string, params url.Valu
 		// Built only when written: the encoded form, its hash and the URL cost a request's worth of bytes.
 		p.log.Log(ctx, slog.LevelDebug, "VL request", "method", "POST", "url", u.String(), "params", redactQuery(body, p.debugLogRawQueries))
 	}
-	req, err := http.NewRequestWithContext(withVLReadWindow(ctx, p.enableQueryAnalytics, sendParams), "POST", u.String(), strings.NewReader(body))
+	req, err := http.NewRequestWithContext(withVLReadWindow(ctx, p.observeQueryCosts(), sendParams), "POST", u.String(), strings.NewReader(body))
 	if err != nil {
 		return nil, err
 	}

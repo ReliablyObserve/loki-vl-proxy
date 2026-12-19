@@ -6,13 +6,17 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/cache"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/metrics"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/proxy"
 )
 
 type visibilityProof struct {
@@ -69,7 +73,7 @@ func checkVisibilityRepeat(v metrics.QueryVisibility) error {
 	return nil
 }
 
-// conformance: observability-slow-query-log
+// conformance: observability-slow-query-log, observability-query-flow
 func TestCompat_QueryVisibility(t *testing.T) {
 	targets := map[string]string{"on": patternsAutodetectProxyURL}
 	if off := os.Getenv("PROXY_QUERY_VISIBILITY_OFF_URL"); off != "" {
@@ -104,6 +108,9 @@ func TestCompat_QueryVisibility(t *testing.T) {
 	// Loki can answer instant queries before its range queries see a fresh
 	// stream. Probe only Loki, outside the measured proxy sequence.
 	waitForParserErrorCanaryMetrics(t, fixtures[2].selector(), end)
+	for _, lowering := range []bool{false, true} {
+		t.Run(fmt.Sprintf("basic/lowering=%t", lowering), func(t *testing.T) { checkBasicVisibility(t, fixtures[2], end, lowering) })
+	}
 	for i, shape := range shapes {
 		for mode, base := range targets {
 			t.Run(mode+"/"+shape, func(t *testing.T) {
@@ -194,6 +201,57 @@ func runVisibilitySequence(t *testing.T, fx slidingLiveFixture, end time.Time, s
 			if checkVisibilityRepeat(injected) == nil {
 				t.Error("extra cold call escaped detection")
 			}
+		}
+	}
+}
+
+// Exercise aggregate-only collection against the same live fixture. The
+// protected history used by the detailed proof must not exist in this mode.
+func checkBasicVisibility(t *testing.T, fx slidingLiveFixture, end time.Time, lowering bool) {
+	t.Helper()
+	c := cache.New(time.Minute, 100)
+	defer c.Close()
+	p, err := proxy.New(proxy.Config{BackendURL: vlURL, Cache: c, LogLevel: "error", BasicQueryAnalytics: true, DisableQueryPlanLowering: !lowering})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = p.Shutdown(t.Context()) }()
+	mux := http.NewServeMux()
+	p.RegisterRoutes(mux)
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	headers := map[string]string{"X-Scope-OrgID": "0"}
+	params := url.Values{"query": {"sum(count_over_time(" + fx.selector() + "[5m]))"}, "start": {fmt.Sprint(end.Add(-time.Hour).UnixNano())}, "end": {fmt.Sprint(end.UnixNano())}, "step": {"60"}}
+	for _, phase := range []string{"cold", "repeat", "reversed"} {
+		if phase == "reversed" {
+			params.Set("start", fmt.Sprint(end.Add(time.Minute).UnixNano()))
+		}
+		path := "/loki/api/v1/query_range?" + params.Encode()
+		wc, wb, w, wh := doJSONGETWithHeaders(t, lokiURL+path, headers)
+		gc, gb, g, gh := doJSONGETWithHeaders(t, srv.URL+path, headers)
+		if phase == "reversed" {
+			if wc != 400 || gc != wc || wb == "" || gb != wb || gh.Get("Content-Type") != wh.Get("Content-Type") {
+				t.Fatalf("basic reversed Loki %d %q proxy %d %q", wc, wb, gc, gb)
+			}
+			continue
+		}
+		delete(extractMap(w, "data"), "stats")
+		delete(extractMap(g, "data"), "stats")
+		if wc != 200 || gc != wc || len(extractArray(extractMap(w, "data"), "result")) == 0 || !reflect.DeepEqual(g, w) {
+			t.Fatalf("basic %s differs from Loki: %d vs %d", phase, gc, wc)
+		}
+	}
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest("GET", "/debug/queries", nil))
+	if rec.Code != 404 || p.GetQueryTracker().TotalQueries.Load() != 0 {
+		t.Fatal("basic mode retained query history")
+	}
+	rec = httptest.NewRecorder()
+	p.GetMetrics().Handler(rec, httptest.NewRequest("GET", "/metrics", nil))
+	for _, path := range []string{"backend_only", "cache_only"} {
+		key := `loki_vl_proxy_query_read_path_total{read_path="` + path + `",family="count_over_time"} 1`
+		if !strings.Contains(rec.Body.String(), key+"\n") {
+			t.Errorf("missing %s", key)
 		}
 	}
 }

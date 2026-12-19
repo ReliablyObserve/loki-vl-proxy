@@ -489,6 +489,7 @@ Non-Kubernetes examples (static, Consul, Prometheus SD, CoreDNS) are in [`exampl
 - **Read-only by default** — `/push` returns `405`; `/loki/api/v1/delete` answers `404` like Loki unless `-delete-api-enabled` is set, which needs its own token and runs Loki's create and cancel as VictoriaLogs delete tasks (what is not served is listed in [details](docs/security-hardening-migration.md#remaining-delete-api-gap)); debug/admin disabled unless explicitly enabled
 - **Cold storage routing** — time-boundary split to Victoria Lakehouse for long-range queries
 - **Loki's default limits** — `query_range` time-range limit as Loki's `max_query_length` (`-default-max-query-length`, default `721h`, per-tenant override via `max_query_length` in `-tenant-limits` / `-tenant-default-limits`); a range log query that sends no `limit` returns Loki's default of 100 entries
+- **Cache and backend usage** — choose [basic query analytics](docs/observability.md#which-queries-reuse-cache) for per-family counters without retaining analytics history.
 - **Who ran what** — request logs carry the tenant, the end user (with `-log-user-header`) and the Grafana app; `loki_vl_proxy_tenant_vl_calls_total` and related metrics count the VictoriaLogs work per tenant; `/debug/queries` (with `-server.enable-query-analytics`, on the admin listener) lists the heaviest callers
 
 ---

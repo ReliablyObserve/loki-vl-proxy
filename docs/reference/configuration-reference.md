@@ -2,7 +2,7 @@
 
 # Configuration reference
 
-Every command-line flag of the proxy (410), grouped by category, with the Helm value that sets it. Narrative guidance lives in [configuration.md](../configuration.md); the bounds on work are collected in [limits-registry.md](limits-registry.md).
+Every command-line flag of the proxy (411), grouped by category, with the Helm value that sets it. Narrative guidance lives in [configuration.md](../configuration.md); the bounds on work are collected in [limits-registry.md](limits-registry.md).
 
 Helm passes any flag through `extraArgs.<flag>`; the chart sets a few of them from dedicated values, marked chart-managed.
 
@@ -401,8 +401,9 @@ Helm passes any flag through `extraArgs.<flag>`; the chart sets a few of them fr
 | `-server.auth-users-file` | string | (empty) | `clientAuth.existingSecret (chart-managed)` | Caller authentication: path of a YAML users file (users: [&#123;name, password_hash (bcrypt) or token_sha256 (hex SHA-256 of a bearer token), tenant (optional pin)&#125;]). Set, every route on every listener except /ready, /health, /healthz, /alive, /livez, /metrics and the /_cache/* peer routes (-peer-auth-token) needs Authorization: Basic or Bearer, and a missing or wrong credential gets 401 with WWW-Authenticate (a difference from Loki, which has no caller authentication). A missing, empty or invalid file stops the start; the file is re-read every -server.auth-users-reload-interval and a bad version keeps the last good users. A user with a tenant may only send that X-Scope-OrgID (none sends it for them). The credential is removed before VictoriaLogs unless -forward-authorization is set; admin and delete tokens then go in X-Admin-Token and X-Delete-Token. Empty: no caller authentication |
 | `-server.auth-users-reload-interval` | duration | `30s` | `extraArgs.server.auth-users-reload-interval` | How often -server.auth-users-file is re-read; a changed file that parses replaces the users (verified credentials are verified again), one that does not keeps the last good users and is reported (log, loki_vl_proxy_auth_users_reload_failures_total). 0 reads it at start only |
 | `-server.enable-pprof` | bool | `false` | `extraArgs.server.enable-pprof` | Expose /debug/pprof/* handlers |
-| `-server.enable-query-analytics` | bool | `false` | `extraArgs.server.enable-query-analytics` | Expose /debug/queries query analytics |
+| `-server.enable-query-analytics` | bool | `false` | `extraArgs.server.enable-query-analytics` | Enable detailed query analytics and /debug/queries (legacy alias) |
 | `-server.metrics-max-concurrency` | int | `1` | `extraArgs.server.metrics-max-concurrency` | Maximum concurrent /metrics scrapes served at once (0 disables the cap) |
+| `-server.query-analytics-mode` | string | `"off"` | `extraArgs.server.query-analytics-mode` | Query analytics: off, basic (aggregate counters only), detailed (also keep query history and expose /debug/queries) |
 | `-server.register-instrumentation` | bool | `false` | `extraArgs.server.register-instrumentation` | Register instrumentation handlers such as /metrics. Default false (BREAKING in v1.56.0; was true). Set true and optionally pair with --metrics-listen for a dedicated scrape port. The Helm chart sets this to true automatically so ServiceMonitor scrapes keep working without operator action. |
 | `-tls-cert-file` | string | (empty) | `extraArgs.tls-cert-file` | TLS certificate file for HTTPS server |
 | `-tls-client-ca-file` | string | (empty) | `extraArgs.tls-client-ca-file` | CA certificate file used to verify HTTPS client certificates |

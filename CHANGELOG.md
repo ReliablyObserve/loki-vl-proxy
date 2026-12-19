@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Query analytics now offers basic counters without query history. Detailed
+  mode keeps the existing admin view. Off (the default) also stops collecting
+  query fingerprints in memory. The existing boolean flag still works.
+
 ## [2.488.0] - 2026-12-19
 
 ### Added

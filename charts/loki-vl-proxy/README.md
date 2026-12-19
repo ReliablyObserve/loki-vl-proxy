@@ -231,14 +231,18 @@ The ServiceMonitor sets `honorLabels: true` (`serviceMonitor.honorLabels`), so t
 
 ### Query analytics
 
-Set `extraArgs.server.enable-query-analytics` to `"true"` to enable request
-history and all six query and backend counters. The default is off. This
+Use `extraArgs.server.query-analytics-mode` to select `off` (default),
+`basic` (all six counters) or `detailed` (also retain query history).
+Older releases accept only `server.enable-query-analytics`. That boolean
+still works, with true selecting detailed and false selecting off. Remove
+it before setting a mode, including when reusing Helm values. Remove the
+mode before rolling back to a binary that predates it. This
 example also configures a ServiceMonitor. Replace `monitoring` with the
 scraper namespace. Omit the last two sections if you already scrape metrics.
 
 ```yaml
 extraArgs:
-  server.enable-query-analytics: "true"
+  server.query-analytics-mode: "basic"
   server.register-instrumentation: "true"
   server.metrics-max-concurrency: "1"
   metrics.export-sensitive-labels: "false"
@@ -254,9 +258,10 @@ networkPolicy:
   monitoringNamespace: monitoring
 ```
 
-Keep the admin listener private. The last 256 requests on each replica can
+Keep the admin listener private. In detailed mode the last 256 requests on each replica can
 include the first 512 bytes of query text in `/debug/queries` even with raw
-slow query logging disabled. Tracing is configured separately.
+slow query logging disabled. The top query tables can retain full queries.
+Logs and tracing have independent settings in every mode.
 
 The counters add 624 series per replica. A 60s interval halves the samples
 compared with 30s. The number of series stays the same. The concurrency

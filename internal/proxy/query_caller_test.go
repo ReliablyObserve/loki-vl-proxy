@@ -322,7 +322,7 @@ func TestLogUserHeaderNeverSplitsTheCacheReachesVictoriaLogsOrLabelsAMetric(t *t
 // conformance: observability-slow-query-log
 func TestDebugQueriesShowsCallersAndTheirCost(t *testing.T) {
 	p, _ := slowLogProxy(t, 40*time.Millisecond)
-	p.enableQueryAnalytics = true
+	enableDetailedHistoryForTest(p)
 	p.logUser, _ = parseLogUserHeader("X-Grafana-User", "")
 	for _, user := range []string{"alice", "bob", "alice"} {
 		serveCallerLog(p, http.Header{"X-Scope-Orgid": {"team-a"}, "X-Grafana-User": {user}, "X-Query-Tags": {"Source=grafana-lokiexplore-app"}})
@@ -365,7 +365,7 @@ func TestDebugQueriesShowsCallersAndTheirCost(t *testing.T) {
 // conformance: observability-slow-query-log
 func TestDebugQueriesCallerTrustAndBounds(t *testing.T) {
 	p, _ := slowLogProxy(t, 0)
-	p.enableQueryAnalytics = true
+	enableDetailedHistoryForTest(p)
 	p.logUser, _ = parseLogUserHeader("X-Grafana-User", "10.0.0.0/8")
 	serve := func(peer, user string) {
 		req := httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range?query="+url.QueryEscape(`{app="api"}`), nil)
