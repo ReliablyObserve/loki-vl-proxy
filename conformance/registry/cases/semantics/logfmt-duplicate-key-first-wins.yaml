@@ -19,9 +19,14 @@ why: |
   Open. The recorded differential holds the difference as it is: the four queries over lines that write a grouping
   label's key twice answer otherwise than Loki on every request, with the plan lowering on and off, and the query
   over lines that write each key once answers as Loki does. A run that comes to match Loki fails the test until it
-  leaves the known list. The fix in progress counts a window's lines that may write a grouping label's key twice
-  beside the proxy's answer and reads such a window with Loki's reader; it lands once a cold window costs at most
-  twice Loki, a repeated window makes no VictoriaLogs call and busy services are no slower than before.
+  leaves the known list.
+
+  Design note (not built). Within a bound on the window's distinct lines the identity route's line read, parsed with
+  Loki's reader, is exact; the cost is the bound. Measured directly on VictoriaLogs (24h, median of 7): a bounded
+  distinct-line count asked beside the handlers' read takes 1.8 to 2.8 times that read on busy services, and a
+  count of the lines that write a key twice 6 to 15 times; within the bound the line read alone is 4 to 6 times
+  Loki's cold answer. The fix needs a bound with no VictoriaLogs read: distinct-line counts per settled hour kept from
+  data the proxy already caches (a proxy index), the line read asked only for windows such counts keep within it.
 request:
   scope: query-grammar
   entry: "TestLogfmtDuplicateKeysMatchLoki (internal/querycorpus): recorded Loki engine and VictoriaLogs answers, lowering on and off, the differing runs listed as known"
