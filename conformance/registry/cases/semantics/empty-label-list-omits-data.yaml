@@ -20,7 +20,8 @@ why: |
   and service_name="qv" via Loki push and VictoriaLogs JSON lines with both
   fields indexed. The query {app="nomatch"} matched none. The same request
   for label app without the query listed qv. TestEmptyLabelListMatchesLokiColdAndCached
-  checks the four empty HTTP responses. The metadata matrix exercises
+  checks the four empty HTTP responses and the exact Content-Type
+  (application/json; charset=UTF-8) on first and cached reads. The metadata matrix exercises
   empty_label_names, empty_label_values and absent_label_values against Loki.
   The matrix and A/B runs use the recorded selector {app="window-budget-fixture"}
   for the two no-match cases. Neither stack seeds that app.

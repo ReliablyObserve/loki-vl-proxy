@@ -76,7 +76,7 @@ func (p *Proxy) handleMultiTenantFanout(w http.ResponseWriter, r *http.Request, 
 				if endpoint == "patterns" {
 					writePatternSuccess(w, cached)
 				} else {
-					w.Header().Set("Content-Type", "application/json")
+					w.Header().Set("Content-Type", cachedJSONContentType(endpoint))
 					_, _ = w.Write(cached)
 				}
 				return true
@@ -755,7 +755,7 @@ func mergeMultiTenantResponses(endpoint string, tenantIDs []string, recorders []
 			values = append(values, resp.Data...)
 		}
 		values = append(values, "__tenant_id__")
-		return lokiLabelsResponse(uniqueSortedStrings(values)), "application/json", nil
+		return lokiLabelsResponse(uniqueSortedStrings(values)), lokiJSONUTF8, nil
 	case "label_values":
 		values := make([]string, 0)
 		for _, rec := range recorders {
@@ -765,7 +765,7 @@ func mergeMultiTenantResponses(endpoint string, tenantIDs []string, recorders []
 			}
 			values = append(values, resp.Data...)
 		}
-		return lokiLabelsResponse(uniqueSortedStrings(values)), "application/json", nil
+		return lokiLabelsResponse(uniqueSortedStrings(values)), lokiJSONUTF8, nil
 	case "series":
 		return mergeSeriesResponses(tenantIDs, recorders)
 	case "query", "query_range", "volume", "volume_range":
@@ -1428,7 +1428,7 @@ func mergePatternsResponses(recorders []*httptest.ResponseRecorder) ([]byte, str
 		out = append(out, respItem)
 	}
 	body, err := json.Marshal(patternsResponse{Status: "success", Data: out})
-	return body, patternsContentType, err
+	return body, lokiJSONUTF8, err
 }
 
 func numberToInt64(v interface{}) (int64, bool) {

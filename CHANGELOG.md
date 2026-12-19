@@ -10,8 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Empty `/labels` and `/label/{name}/values` responses now omit `data` as Loki
-  does, including on cache hits. Upgrades refresh cached label responses
-  while retaining the underlying label inventory.
+  does. Label lists use Loki’s UTF-8 content type, including on cache hits.
+  Upgrades refresh cached responses while retaining the label inventory.
 - A long `/patterns` request after a shorter one now retries history reads
   in smaller windows when VictoriaLogs refuses them for memory. If history
   still cannot be read, the proxy returns an error and does not cache a

@@ -2077,3 +2077,15 @@ func buildConcurrencyLimiter(limit int) chan struct{} {
 	}
 	return make(chan struct{}, limit)
 }
+
+const lokiJSONUTF8 = "application/json; charset=UTF-8"
+
+// Cached responses retain the media type of the corresponding live handler.
+func cachedJSONContentType(endpoint string) string {
+	switch endpoint {
+	case "patterns", "labels", "label_values":
+		return lokiJSONUTF8
+	default:
+		return "application/json"
+	}
+}

@@ -485,7 +485,7 @@ func (p *Proxy) serveStaleReadCacheOnError(ctx context.Context, w http.ResponseW
 		return false
 	}
 	if strings.TrimSpace(w.Header().Get("Content-Type")) == "" {
-		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Content-Type", cachedJSONContentType(endpoint))
 	}
 	markStaleResponse(w.Header())
 	_, _ = w.Write(body)

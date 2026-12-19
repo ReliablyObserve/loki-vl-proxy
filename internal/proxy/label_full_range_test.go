@@ -355,6 +355,9 @@ func TestEmptyLabelListMatchesLokiColdAndCached(t *testing.T) {
 				before := calls.Load()
 				rec := httptest.NewRecorder()
 				mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, req.URL.String(), nil))
+				if got := rec.Header().Get("Content-Type"); got != "application/json; charset=UTF-8" {
+					t.Fatalf("read %d: unexpected Content-Type %q", i, got)
+				}
 				if rec.Code != http.StatusOK || rec.Body.String() != "{\"status\":\"success\"}\n" {
 					t.Fatalf("read %d: %d %q", i, rec.Code, rec.Body.String())
 				}

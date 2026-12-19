@@ -1074,11 +1074,7 @@ func (p *Proxy) writeCompatValue(endpoint string, w http.ResponseWriter, r *http
 	if p.serveCompatHitWithStats(w, r, cacheKey, value, remainingTTL) {
 		return
 	}
-	contentType := "application/json"
-	if endpoint == "patterns" {
-		contentType = patternsContentType
-	}
-	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("Content-Type", cachedJSONContentType(endpoint))
 	value = compatHitBody(endpoint, value)
 	body := value
 	if encoding, minBytes := p.compatCacheResponseEncoding(r); encoding != "" {
