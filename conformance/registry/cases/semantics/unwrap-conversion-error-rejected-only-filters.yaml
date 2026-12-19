@@ -1,0 +1,80 @@
+id: semantics/unwrap-conversion-error-rejected-only-filters
+title: An unwrap whose post filter keeps only the rejected samples fails like Loki when a value does not convert (fixed)
+proves:
+  - parser-error-and-label-collision
+  - status-400
+  - loki_api_v1_query_range
+  - loki_api_v1_query
+consumer: explore
+why: |
+  Recorded by TestPlanMatchesLokiOnMetricQueries (internal/querycorpus): Loki's engine through the Loki oracle,
+  VictoriaLogs v1.49.0, v1.54.0 and v1.56.0 through the store oracle, the proxy's handlers.
+
+  Loki runs the label filters after an unwrap on a sample whose value did not convert with __error__ set to
+  SampleExtractionErr and __error_details__ empty. A filter that keeps that value and drops the empty one
+  (`__error__="SampleExtractionErr"`, `__error__!=""`, `__error__=~"Sample.+"`) keeps exactly the rejected samples,
+  so Loki fails the query with its pipeline error on the first one, and answers no series when every value converts.
+
+  | query | Loki | proxy before |
+  |---|---|---|
+  | `max_over_time({app="x"} \| logfmt \| unwrap duration_seconds(x) \| __error__="SampleExtractionErr" [5m])` | 400 `pipeline error: 'SampleExtractionErr' for series: ...` | 200, no series |
+  | `sum_over_time({service_name="pay"} \| logfmt \| unwrap v \| __error__!="" [5m])` | 400 SampleExtractionErr | 200, no series |
+
+  The string translator wrote such a filter ahead of the unwrap gate. VictoriaLogs' rows hold no __error__, so the
+  filter left no row, and the conversion check (semantics/unwrap-conversion-error) counted none. The plan now drops
+  the filter from the stages ahead of the gate and writes it after the gate as a read of the flagged rows only
+  (translate.UnwrapRejectedOnlyPipe; lower.UnwrapRejectedOnlyFilter decides the filters, with Loki's matcher
+  semantics: a regexp alternation whose branch keeps everything keeps no empty value). The plain gate drops the
+  flagged rows, so the read answers no sample; the counting form keeps them, so the check counts the rejected rows,
+  reads them again as stored and replays Loki's pipeline over them, the post filters with __error__ set to
+  SampleExtractionErr. The proxy serves these plans from the lowering (construct UnwrapRejectedOnly,
+  lower.ServesUnwrapRejectedOnly), and the bare parser routes, whose base holds the filter ahead of the gate, leave
+  them to it; the corpus shadows hold them to Loki, not to the translator. A raw-row read of such a plan (an instant
+  query over `| json`) reads the rows the counting gate flags, so the evaluator reports them to the check
+  (unwrapRejectedOnlyRows). The check of such a filter runs only for a query the lowering serves
+  (servesRejectedOnly): a query left to the string translator (the lowering off, or a plan the lowering cannot write)
+  keeps the translator's answer as before this case, with no check (semantics/unwrap-conversion-error-postfilter-forms,
+  lowering off; semantics/unwrap-error-derived-label-filter-ahead).
+
+  Proof: TestPlanWritesRejectedOnlyFiltersAfterTheGate and TestUnwrapRejectedOnlyFilter (internal/queryplan/lower);
+  TestUnwrapConversionErrorAnswersLokiText (internal/proxy; cases "a filter after the unwrap that keeps only the
+  rejected samples" and "a non-empty error filter after the unwrap, instant" fail without the fix, "... every value
+  converts" answers 200 with no series); TestUnwrapRejectedOnlyRows and TestQueryPlanLowering_CorpusTextParity
+  (internal/proxy). In the metric differential, 5 queries leave
+  testdata/loki-metric-differential-delegated-known.json on every kind (instant, step=range, step<range, step>range)
+  and both VictoriaLogs profiles, with the complete 400 body byte-equal to Loki's at Loki's first failing step, for the
+  series Loki names, and Loki's 200 where it answers no series: q-09d5f551a82a, q-2b32df2fa660, q-e5fc086db5f5,
+  q-0640d6e7bfcb, q-358873a6b7cf.
+
+  `sum_over_time({service_name="payment-service"} | logfmt | unwrap msg | __error__!="" [5m])` (q-9de25e32cebd,
+  semantics/unwrap-conversion-error-postfilter-forms) answered Loki's instant 400 but named a row outside Loki's first
+  failing step on a range longer than the step (the conversion check's row lookup, not this filter's placement); the
+  check's first-window lookup closes it on every kind (see that case).
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'max_over_time({app="x"} | logfmt | unwrap duration_seconds(x) | __error__="SampleExtractionErr" [5m])'
+    start: 'now-1h'
+    end: 'now'
+    step: '60'
+  headers:
+    X-Scope-OrgID: "0"
+compare:
+  mode: exact
+  fields: [status, content_type, error_text]
+  expect: |
+    HTTP 400 text/plain; charset=utf-8 on both, with the same complete pipeline error text.
+gap:
+  status: fixed
+  fixed_by: 'this branch (test/f2-stored-level); the PR number once it is opened'
+  impact: explore-visible
+  effort: M
+  area: 'internal/queryplan/lower/unwrap.go (withoutRejectedOnlyFilters, UnwrapRejectedOnlyFilter, WritesUnwrapRejectedOnly, ServesUnwrapRejectedOnly); internal/translate/unwrap_gate.go (UnwrapRejectedOnlyPipe); internal/proxy/query_lowering.go (rejectedOnlyConstruct); internal/proxy/unwrap_conversion_error.go (unwrapRowPipe, unwrapErrorPostFilters, unwrapRejectedOnlyRows); internal/proxy/query_translation.go (servesRejectedOnly); internal/proxy/range_metric_compat.go (collectRangeMetricSamples); internal/proxy/bare_root_bucket_merge.go (rootIdentityBase)'
+  loki: 'the recorded answers above (Loki oracle)'
+  proxy: '400 with Loki''s complete text; 200 with no series when every value converts'
+  planned_test: 'TestPlanWritesRejectedOnlyFiltersAfterTheGate, TestUnwrapRejectedOnlyFilter (internal/queryplan/lower); TestUnwrapConversionErrorAnswersLokiText, TestUnwrapRejectedOnlyRows, TestQueryPlanLowering_CorpusTextParity (internal/proxy); TestPlanMatchesLokiOnMetricQueries (internal/querycorpus)'
+  note: 'Planner/AST: in plan (the filter placement and the read) with the conversion check of the handlers delegated. Related: semantics/unwrap-conversion-error-postfilter-forms (the forms still left out).'
+  clusters: []
+  visual: none
+  visual_reason: 'an error answer: Explore shows Loki''s pipeline error text, which the recorded differential compares byte for byte'

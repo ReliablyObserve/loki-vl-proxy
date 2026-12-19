@@ -133,6 +133,18 @@ func UnwrapPlainConvert(field, infinityIf string) string {
 // UnwrapFilterPipe is what the range filter of the gate (UnwrapInRange) follows.
 const UnwrapFilterPipe = " | filter "
 
+// UnwrapRejectedField is the flag the counting form of the gate (the proxy's unwrap conversion check) writes on each
+// row it passes: 0 a value that makes a sample, 1 a value the conversion rejects, 2 nan, 3 infinity. The gate as
+// written here writes none: it drops the rejected rows.
+const UnwrapRejectedField = "__lvp_bad"
+
+// UnwrapRejectedOnlyPipe follows the gate of a query with a label filter after the unwrap that keeps only the
+// samples Loki marks __error__="SampleExtractionErr" (`__error__="SampleExtractionErr"`, `__error__!=""`): every
+// sample that converts is dropped. It keeps the rows the counting form flags as rejected, so the gate as written
+// here, which drops them, leaves no row (Loki's empty answer when no value fails) and the counting form leaves the
+// rows whose value fails the query.
+const UnwrapRejectedOnlyPipe = " | filter " + UnwrapRejectedField + `:="1"`
+
 // UnwrapGateFor is UnwrapGate for the unwrap conversion conv: "" (a plain
 // number), "duration" or "bytes".
 func UnwrapGateFor(field, conv string) string {

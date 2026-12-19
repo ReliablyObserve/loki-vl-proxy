@@ -9,6 +9,74 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A long `/patterns` request after a shorter one now retries history reads
+  in smaller windows when VictoriaLogs refuses them for memory. If history
+  still cannot be read, the proxy returns an error and does not cache a
+  chart showing only recent samples.
+- An unwrap followed by a filter that keeps only the samples whose value does not convert answered 200 with no
+  series where Loki fails with `SampleExtractionErr`: `max_over_time({app="x"} | logfmt | unwrap duration_seconds(x) |
+  __error__="SampleExtractionErr" [5m])` and `sum_over_time({service_name="pay"} | logfmt | unwrap v | __error__!=""
+  [5m])`. The filter was sent ahead of the unwrap's conversion check, where it left no row to check. The query plan now
+  places it after the check, so these queries answer Loki's 400 with its complete text, and no series when every value
+  converts.
+- `sum_over_time({service_name="payment-service"} | logfmt | unwrap msg | __error__!="" [5m])` on query_range with
+  a step shorter than the range named a series of a later step in its `SampleExtractionErr` answer, where Loki names
+  a series of its first failing step. The conversion check counted the lines from one step before the start, not
+  one range before, and read the rows around a flagged bucket in VictoriaLogs' order. It now looks the first window
+  up when its read started after that window's start, and keeps the rows of the flagged step, earliest first, so the
+  answer is Loki's complete 400 for a series of its first failing step. A request that answers no conversion error
+  makes no extra VictoriaLogs request. When the only value that does not convert was in the first window before that
+  read's start, the request answered 200 with no series where Loki fails. The read now starts at the bucket that
+  holds the first window, with the same number of VictoriaLogs calls.
+- A sum with no label over a rate or a count behind a `| keep` answered 400 `JSONParserErr` where Loki answers 200:
+  `sum(rate({app="api"} | json | keep foo, pod [1m]))` failed on a line that is no JSON object. Loki needs no label
+  of such a sum, so its parser skips every line; the proxy now does too, and answers Loki's value.
+- An unwrap after a `keep` stage or a `| pattern` parser answered 200 where Loki fails with `SampleExtractionErr` on a
+  value that does not convert: `first_over_time({app="api-gateway"} | json | keep app, duration_ms | unwrap
+  duration_ms [5m])` left the line out where Loki answers its `SampleExtractionErr` pipeline error for the series
+  of the line whose duration_ms is `abc` (that series' app and duration_ms labels). The conversion check's lookup now
+  keeps each row's stream id past the keep, so the row is read again as stored, and the check replays the pattern
+  parser. These queries now answer Loki's 400 with its complete text. Every other request is unchanged.
+- A metric over `| json` followed by a numeric, duration or byte-size label filter, or an `and`/`or` of filters,
+  answered 200 where Loki fails with its pipeline error: `count_over_time({app="api-gateway"} | json | status >= 500
+  [5m])` counted the lines while Loki answers `pipeline error: 'JSONParserErr'` for a line that parsed
+  `status="500"` before it failed. The JSON parser error check now runs such a filter on each failing line as Loki
+  does (a line without the label is dropped, one that passes keeps its error), so these queries answer Loki's 400.
+- A metric over `| json` that Loki fails with its pipeline error named the failing line's series without its stored
+  `detected_level`: `sum(count_over_time({app="ngv"} | json | error_name="ErrX" [5m]))` answered
+  `{__error__="JSONParserErr", ..., app="ngv", cluster="c1", error_name="ErrX", service_name="checkout"}` where Loki
+  writes the same series with `detected_level="info"`. The raw rows the JSON evaluator reads now keep the stored
+  `detected_level`, and the 400 body is Loki's byte for byte.
+- A grouped metric over `| json` whose lines carry no stored level, such as
+  `sum by (app) (count_over_time({env="production"} | json | app="worker-service" [1m]))`, failed with a pipeline
+  error that named the failing line's series without `detected_level`. Loki's ingest stores a level with every line
+  (`info` for `level=info`, `unknown` for a line that names none), and its error names it:
+  `{__error__="JSONParserErr", ..., app="worker-service", ..., detected_level="info", ...}`. The error now names the
+  level the line's ingest would store, and a `drop` or `keep` of it after the parser applies as in Loki.
+- A metric over `| json` (alone or before `| logfmt`) that Loki fails with its pipeline error named another series
+  than Loki's on a stream of mixed lines, such as `sum by (level) (count_over_time({job="sg"} | json | logfmt [1m]))`:
+  the series of whichever failing line VictoriaLogs returned first, where Loki names one of the earliest evaluation
+  that holds a failing line; the stream's `level` label as `detected_level` where the line was pushed with its own
+  `detected_level` (Loki keeps the pushed one); and no `level_extracted` for a `level` the line was pushed with beside
+  a `level` stream label. The error now names the earliest failing line's series with the pushed `detected_level` and
+  `level_extracted`, and its 400 body is Loki's byte for byte. A busy window after the failing line still answers
+  the pipeline error at once, as before.
+- A metric over `| json | __error__!=""` counted a JSON line holding a key named `__error__` (`{"__error__":"z"}`)
+  as a failing line, and `| json | __error__=""` dropped it. Loki's filter reads the error its parser set, not a
+  key of the line named alike: `rate({app="test"} | json | __error__!="" [5m])` now fails with the parser's
+  `JSONParserErr` as Loki does, and a drop or keep of `__error__` applies to the parser's error the same way. A sum
+  such as `sum by (app) (count_over_time({namespace="prod"} | json | __error__="" [5m]))` now counts that line in
+  its group, as Loki does, where it missed it.
+- `max by (pod, zone, rack) (count without (baz) (rate({app="uw"}[30s])))` on query_range with a step other than
+  the range answered one series per level, the level written into a by label the series lack (`{rack="info"}`),
+  where Loki answers `{}`. An outer `by` over a `without` now keeps only the labels the series have, as Loki does.
+- `bottomk(5, max by (env) (count_over_time({app="api"}[1h])))` on query_range ranked each stream's series, with
+  its stream labels, instead of the series of `max by (env)` (one `{}` series when the lines carry no env). A
+  `topk` or `bottomk` over a `max` by labels now ranks the groups, as Loki does, with one VictoriaLogs request
+  per range read as before (the stats read without the level presence probe). Over lines with structured metadata,
+  such as a per-line trace_id, Loki's series split per metadata set: with `-structured-metadata-series-identity` the
+  ranking equals Loki's; without it (the default) the proxy's series are the streams, the known series-identity
+  difference, and every series and value equals Loki's over the same lines without their metadata.
 - A stream label with a run of underscores or an underscore at either end is answered under the name it was pushed
   with, as Loki answers it. A stream `{a__b="x", a_="y", __x="z"}` came back as `a_b`, `a` and `_x` in log streams,
   series, the label list, label values, metric grouping (`sum by (a__b)`), volume, detected labels and the tail; it now

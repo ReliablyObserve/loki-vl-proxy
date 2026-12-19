@@ -97,6 +97,16 @@ var smOracleQueries = []string{
 	`sum by (app) (count_over_time({env="production"}[5m]))`,
 	`sum(rate({env="production"}[5m]))`,
 	`count(count_over_time({app="plain-a"}[5m]))`,
+	`bottomk(5, max by (app) (count_over_time({env="production"}[5m])))`,
+	`topk(3, max by (env) (rate({env="production"}[5m])))`,
+}
+
+// smOracleStreamIdentityQueries are smOracleQueries whose answer without the flag is also held to Loki's over the
+// same lines without their structured metadata: a ranking over a max by labels (rank-over-stream-first-aggregation-
+// range) differs from Loki's without the flag by the series identity alone, every series and value of it.
+var smOracleStreamIdentityQueries = map[string]bool{
+	`bottomk(5, max by (app) (count_over_time({env="production"}[5m])))`: true,
+	`topk(3, max by (env) (rate({env="production"}[5m])))`:               true,
 }
 
 // smOracleSeriesLimit is the tenant's max_query_series of the limited run: the data set's series per stream fit it,
@@ -118,10 +128,11 @@ var smOracleLimitQueries = []string{
 // engine's (test/oracle/loki engine) over the same rows: the metadata Loki's push API stores (sanitized names) on
 // Loki's side, the fields as sent on VictoriaLogs'. Every function and wrapper of smOracleQueries, instant and range
 // (a step below, at and above the range), with and without the flag: with it every answer is Loki's; without it the
-// series-level answers differ (the stream identity) and the sums do not. The reads the flag rebuilds carry the
+// series-level answers differ (the stream identity) and the sums do not; those of smOracleStreamIdentityQueries
+// equal Loki's over the same lines without their structured metadata. The reads the flag rebuilds carry the
 // set_stream_fields pipe and survive VictoriaLogs' parser.
 //
-// conformance: metric-identity/structured-metadata-splits-series
+// conformance: metric-identity/structured-metadata-splits-series, semantics/rank-over-stream-first-aggregation-range
 func TestStructuredMetadataSeriesMatchLoki(t *testing.T) {
 	if os.Getenv("LVP_RUN_ORACLES") != "1" {
 		t.Skip("LVP_RUN_ORACLES=1 runs VictoriaLogs and Loki")
@@ -181,7 +192,21 @@ func TestStructuredMetadataSeriesMatchLoki(t *testing.T) {
 			limited.Requests = append(limited.Requests, oraclerun.EngineRequest{ID: id, Instant: instant, Form: form.Encode()})
 		}
 	}
-	loki, err := oraclerun.LokiEngine(filepath.Join("..", "..", "test", "oracle", "loki"), []oraclerun.EngineDataSet{set, limited})
+	// The same lines with no structured metadata but the level Loki detects: Loki's series are the streams.
+	streamOnly := oraclerun.EngineDataSet{}
+	for _, s := range streams {
+		es := oraclerun.EngineStream{Labels: s.labels}
+		for _, l := range s.lines {
+			es.Entries = append(es.Entries, oraclerun.EngineEntry{TS: l.ts, Line: l.line, Metadata: map[string]string{"detected_level": s.labels["level"]}})
+		}
+		streamOnly.Streams = append(streamOnly.Streams, es)
+	}
+	for i, r := range set.Requests {
+		if smOracleStreamIdentityQueries[requests[i].query] {
+			streamOnly.Requests = append(streamOnly.Requests, oraclerun.EngineRequest{ID: "s" + r.ID, Instant: r.Instant, Form: r.Form})
+		}
+	}
+	loki, err := oraclerun.LokiEngine(filepath.Join("..", "..", "test", "oracle", "loki"), []oraclerun.EngineDataSet{set, limited, streamOnly})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -225,6 +250,7 @@ func TestStructuredMetadataSeriesMatchLoki(t *testing.T) {
 		foldChunked := smOracleProxyWith(t, fs.URL, Config{StructuredMetadataSeriesIdentity: true, MetadataSeriesMaxReadRows: 400, StreamedAnswerWriteTimeout: time.Minute})
 		foldChunkedSame, foldChunkedRequests := 0, 0
 		matched, offDiffers, series := 0, 0, 0
+		streamOnlySame := 0
 		for _, r := range requests {
 			want := loki[r.id]
 			if want.Status != http.StatusOK {
@@ -345,8 +371,18 @@ func TestStructuredMetadataSeriesMatchLoki(t *testing.T) {
 				rowsSame++
 			}
 			series += len(wantResult)
-			if base := doCompatProxyRequest(off, r.target, map[string]string{"X-Scope-OrgID": "0"}); compare(wantResult, smResult(t, base.Body.Bytes())) != "" {
+			base := doCompatProxyRequest(off, r.target, map[string]string{"X-Scope-OrgID": "0"})
+			if compare(wantResult, smResult(t, base.Body.Bytes())) != "" {
 				offDiffers++
+			}
+			if smOracleStreamIdentityQueries[r.query] {
+				if base.Code != http.StatusOK {
+					t.Errorf("%s %s: proxy without the flag answered %d %s", v.version, r.target, base.Code, base.Body.String())
+				} else if diff := smCompare(smResult(t, loki["s"+r.id].Body), smResult(t, base.Body.Bytes())); diff != "" {
+					t.Errorf("%s %s without the flag, against Loki over the lines without structured metadata:\n%s", v.version, r.target, diff)
+				} else {
+					streamOnlySame++
+				}
 			}
 		}
 		capped := smOracleProxyLimited(t, fs.URL)
@@ -413,6 +449,10 @@ func TestStructuredMetadataSeriesMatchLoki(t *testing.T) {
 		t.Logf("VictoriaLogs %s: under a %d-byte stats body bound, %d of %d bare range and builder-folded answers equal Loki's (%v read in merged chunks), %d refused one step over it", v.version, smOracleChunkedBodyBound, chunkedSame, chunkedRequests, merged, chunkedRefused)
 		if merged == 0 || chunkedSame+chunkedRefused != chunkedRequests {
 			t.Errorf("%s: %d of %d answers under the small body bound equal Loki's, %v merged, %d refused", v.version, chunkedSame, chunkedRequests, merged, chunkedRefused)
+		}
+		t.Logf("VictoriaLogs %s: without the flag, %d of %d answers equal Loki's over the lines without structured metadata", v.version, streamOnlySame, len(streamOnly.Requests))
+		if streamOnlySame != len(streamOnly.Requests) {
+			t.Errorf("%s: without the flag, %d of %d answers equal Loki's over the lines without structured metadata", v.version, streamOnlySame, len(streamOnly.Requests))
 		}
 		if offDiffers == 0 {
 			t.Errorf("%s: no answer differs without the flag: the data set does not reach the identity", v.version)

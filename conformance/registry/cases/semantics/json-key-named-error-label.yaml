@@ -25,6 +25,15 @@ why: |
   single-parser numeric equality filters now read the generated conversion
   predicates independently of source keys. The bare-parser query above and
   partial/malformed-parser cases remain separate open axes.
+
+  The ordered JSON metric evaluator reads Loki's rule: a filter on __error__ or __error_details__ (and a drop or
+  keep of them) reads the error a parser set, never a key of the line named alike, and a series that keeps such a
+  key still carries it. Without a parser error a sum keeps only its grouping, so a line holding the key counts in
+  `sum by (app) (count_over_time({namespace="prod"} | json | __error__="" [5m]))` instead of being dropped, as in
+  Loki. `rate({app="test"}|json|__error__!=""[5m])` at instant fails with the JSONParserErr of a rejected line as
+  Loki does. Proof: TestOrderedJSONErrorFilterReadsTheParsersError and the metric differential of
+  internal/querycorpus, where 12 queries left testdata/loki-metric-differential-delegated-known.json (11 of them
+  `| json | __error__=""` sums the proxy answered with a missing series). The log query above stays open.
 request:
   method: GET
   path: /loki/api/v1/query_range

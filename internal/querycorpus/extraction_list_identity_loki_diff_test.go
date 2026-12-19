@@ -239,9 +239,18 @@ var namedLineOriginal = map[string]namedLinePair{
 }
 var namedLineSecond = map[string]namedLinePair{
 	"instant":    {"r6-360", "r6-353"},
-	"step=range": {"r6-73", "r6-101"},
+	"step=range": {"r6-73", "r6-73"},
 	"step<range": {"r6-87", "r6-73"},
-	"step>range": {"r6-80", "r6-150"},
+	"step>range": {"r6-80", "r6-87"},
+}
+
+// On the second recording the two versions' rows of the first window differ at
+// 900s: each names a line of Loki's first failing window (22:55, 23:00].
+var namedLineSecondV156 = map[string]namedLinePair{
+	"instant":    namedLineSecond["instant"],
+	"step=range": namedLineSecond["step=range"],
+	"step<range": namedLineSecond["step<range"],
+	"step>range": {"r6-80", "r6-73"},
 }
 
 // SHA-256 of each complete observed engine or handler error including its
@@ -291,7 +300,7 @@ func TestExtractionListNamedLineGuards(t *testing.T) {
 			t.Errorf("accepted changed %s", tc.name)
 		}
 	}
-	if namedLineSecond["step=range"].check(loki, metricHandlerRun{status: 400, body: loki.Error}) == nil {
+	if second := rec.Loki["step<range"]; namedLineSecond["step<range"].check(second, metricHandlerRun{status: 400, body: second.Error}) == nil {
 		t.Error("accepted a match in place of the second recording's mismatch")
 	}
 }
@@ -304,7 +313,7 @@ func checkExtractionNamedLines(t *testing.T, mq metricQuery, original *metricRec
 		profiles map[string]map[string]namedLinePair
 	}{
 		{extractionListAnswersPath, original, map[string]map[string]namedLinePair{"v1.49.0": namedLineOriginal, "v1.54.0": namedLineOriginal, "v1.56.0": namedLineOriginal}},
-		{namedLineSecondPath, readMetricAnswersFrom(t, namedLineSecondPath)[mq.q], map[string]map[string]namedLinePair{"v1.49.0": namedLineSecond, "v1.56.0": namedLineSecond}},
+		{namedLineSecondPath, readMetricAnswersFrom(t, namedLineSecondPath)[mq.q], map[string]map[string]namedLinePair{"v1.49.0": namedLineSecond, "v1.56.0": namedLineSecondV156}},
 	} {
 		rec := observation.rec
 		if rec == nil || rec.Inputs != "9dc6f709df9bc1ee" || rec.Inputs != mq.inputsHash() || len(rec.VL) != len(observation.profiles) || len(rec.Loki) != 4 || len(mq.reqs) != 4 {
@@ -354,8 +363,9 @@ func checkExtractionNamedLines(t *testing.T, mq metricQuery, original *metricRec
 //     that stream as one series, after `| logfmt amount, route` the metadata is the listed label and is read;
 //   - semantics/extraction-list-empty-label: Loki labels a line without an extracted key with the key empty;
 //   - semantics/unwrap-rate-counter-window-extrapolation: rate_counter's sixth digit;
-//   - semantics/unwrap-conversion-error-names-another-line: these are the original active profile
-//     differences. checkExtractionNamedLines also checks the historical pin and the second recording.
+//   - semantics/unwrap-conversion-error-names-another-line: checkExtractionNamedLines checks the historical pin and
+//     the second recording. The original recording's instant and 60s rows name a series of Loki's recorded first
+//     failing step with Loki's complete answer for it (compareMetric), so they are no longer listed.
 var extractionListKnownRuns = []struct {
 	id, q string
 	kinds []string
@@ -415,7 +425,6 @@ var extractionListKnownRuns = []struct {
 	{"semantics/extraction-list-empty-label", `bytes_over_time({app="uw"} | logfmt route [5m])`, []string{"instant", "step=range", "step<range", "step>range"}},
 	{"semantics/unwrap-rate-counter-window-extrapolation", `rate_counter({app="uw"} | logfmt amount | unwrap amount [5m])`, []string{"instant", "step=range", "step<range", "step>range"}},
 	{"semantics/unwrap-rate-counter-window-extrapolation", `rate_counter({app="uw"} | logfmt amount, route | unwrap amount [5m])`, []string{"instant", "step=range", "step<range", "step>range"}},
-	{"semantics/unwrap-conversion-error-names-another-line", `max(max_over_time({app="ub"} | logfmt | unwrap amount [5m]))`, []string{"instant", "step<range"}},
 	{"semantics/unwrap-extraction-list-series-identity", `count by (ns) (stdvar_over_time({app="uw"} | logfmt amount, route | unwrap amount [5m]))`, []string{"instant", "step=range", "step<range", "step>range"}},
 	{"semantics/unwrap-extraction-list-series-identity", `count by (ns) (stdvar_over_time({app="uj"} | json amount, route | unwrap amount [5m]))`, []string{"instant", "step=range", "step<range", "step>range"}},
 	{"semantics/unwrap-extraction-list-series-identity", `sum(stdvar_over_time({app="uj"} | json a="amount", route | unwrap a [5m]))`, []string{"instant", "step=range", "step>range"}},

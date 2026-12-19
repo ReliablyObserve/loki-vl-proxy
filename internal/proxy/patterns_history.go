@@ -20,15 +20,15 @@ import (
 // Loki's patterns: VictoriaLogs counts the range's groups per step a window at a time (patternWindowInputsCached,
 // settled windows cached and shared with peers), and each group's counts go to the most specific pattern of its
 // level its line matches as Drilldown's pattern filter (|>) matches it. A group no pattern matches is not counted:
-// the patterns are the state's. When VictoriaLogs fails, entries are returned as they are.
-func (p *Proxy) addPatternHistory(r *http.Request, scope patternQueryScope, entries []patternResultEntry) []patternResultEntry {
+// the patterns are the state's. Missing history must not turn a retention-only result into a full-range answer.
+func (p *Proxy) addPatternHistory(r *http.Request, scope patternQueryScope, entries []patternResultEntry) ([]patternResultEntry, error) {
 	if len(entries) == 0 || scope.startNs >= scope.endNs {
-		return entries
+		return entries, nil
 	}
-	inputs, ok := p.patternHistoryInputs(r, scope)
-	if !ok {
+	inputs, err := p.patternHistoryInputs(r, scope)
+	if err != nil {
 		p.observeInternalOperation(r.Context(), "patterns_history", "error", 0)
-		return entries
+		return nil, err
 	}
 
 	// The patterns of each level, most specific first: the most literal text, then the most lines.
@@ -110,7 +110,7 @@ func (p *Proxy) addPatternHistory(r *http.Request, scope patternQueryScope, entr
 		entries[i].Samples = out
 	}
 	p.observeInternalOperation(r.Context(), "patterns_history", "counted", 0)
-	return entries
+	return entries, nil
 }
 
 // patternHistoryRanges are the ranges whose history the holder of a selector's state counts ahead, Logs
@@ -148,7 +148,7 @@ func (p *Proxy) prewarmPatternHistory(r *http.Request, filter logsql.FilterExpr,
 				continue
 			}
 			step, _ := patternCountsStep(startNs, now.UnixNano(), "")
-			if _, ok := p.patternHistoryInputsWith(req, patternQueryScope{filter: filter, startNs: startNs, endNs: retainFromNs, step: step}, 1); !ok {
+			if _, err := p.patternHistoryInputsWith(req, patternQueryScope{filter: filter, startNs: startNs, endNs: retainFromNs, step: step}, 1); err != nil {
 				p.observeInternalOperation(ctx, "patterns_history", "prewarm_failed", 0)
 				return
 			}
@@ -163,7 +163,7 @@ func (p *Proxy) prewarmPatternHistory(r *http.Request, filter logsql.FilterExpr,
 // its length and later ones reuse the windows. A span whose rows pass -patterns-max-counts-rows is read in chunks
 // of windows that fit (readPatternHistoryChunks). The window the range's moving start cuts is not cached. A request
 // reads its cached windows patternHistoryParallel at a time (readPatternHistoryCached).
-func (p *Proxy) patternHistoryInputs(r *http.Request, scope patternQueryScope) ([]patternWindowInputs, bool) {
+func (p *Proxy) patternHistoryInputs(r *http.Request, scope patternQueryScope) ([]patternWindowInputs, error) {
 	return p.patternHistoryInputsWith(r, scope, patternHistoryParallel())
 }
 
@@ -178,7 +178,7 @@ func patternHistoryParallel() int {
 
 // patternHistoryInputsWith is patternHistoryInputs reading up to parallel cached windows at a time: the background
 // prewarm reads one at a time, so it never takes more of the cache and the CPU than a request's own reads.
-func (p *Proxy) patternHistoryInputsWith(r *http.Request, scope patternQueryScope, parallel int) ([]patternWindowInputs, bool) {
+func (p *Proxy) patternHistoryInputsWith(r *http.Request, scope patternQueryScope, parallel int) ([]patternWindowInputs, error) {
 	windows := patternHistoryWindows(scope)
 	inputs := make([]patternWindowInputs, len(windows))
 	keys := make([]string, len(windows))
@@ -200,11 +200,11 @@ func (p *Proxy) patternHistoryInputsWith(r *http.Request, scope patternQueryScop
 		}
 	}
 	if len(missing) == 0 {
-		return inputs, true
+		return inputs, nil
 	}
 	if r.Context().Err() != nil {
 		// Cancelled: the windows not read are not read from VictoriaLogs either.
-		return nil, false
+		return nil, r.Context().Err()
 	}
 	// Each run of adjacent missing windows is read once over its span: a step that starts before the run counts,
 	// in this read, only the lines inside it, which belong to the run's first window; a run never covers a cached
@@ -216,13 +216,13 @@ func (p *Proxy) patternHistoryInputsWith(r *http.Request, scope patternQueryScop
 		for run < len(missing) && windows[missing[run]].startNs-windows[missing[run-1]].endNs <= 1 {
 			run++
 		}
-		if !p.readPatternHistoryChunks(r, scope, windows, missing[:run], inputs, keys) {
-			return nil, false
+		if err := p.readPatternHistoryChunks(r, scope, windows, missing[:run], inputs, keys); err != nil {
+			return nil, err
 		}
 		missing = missing[run:]
 	}
 	p.observeInternalOperation(r.Context(), "patterns_history", "read", 0)
-	return inputs, true
+	return inputs, nil
 }
 
 // patternHistoryWindows is the windows of the history's range. The window the range's start cuts is counted whole,
@@ -308,7 +308,7 @@ func (p *Proxy) patternHistoryWindowKey(r *http.Request, filter logsql.FilterExp
 }
 
 // patternHistoryChunkKey names, per tenant, selector and step, how many windows a history read held within
-// -patterns-max-counts-rows the last time a run needed splitting.
+// the row and memory budgets the last time a run needed splitting.
 func (p *Proxy) patternHistoryChunkKey(r *http.Request, scope patternQueryScope) string {
 	stepParam := strconv.FormatInt(int64(scope.step/time.Second), 10) + "s"
 	return p.patternWindowCacheKey(r, "history-chunk "+scope.filter.String(), stepParam, 0, p.limits().PatternsCountsRows, 0, 0)
@@ -319,10 +319,10 @@ const patternHistoryChunkTTL = time.Hour
 
 // readPatternHistoryChunks reads a run of adjacent missing windows in as few reads as -patterns-max-counts-rows
 // allows: the whole run in one groups and one timeline query when its rows fit, as most selectors' do, so a history
-// costs one round of VictoriaLogs calls whatever its length. A read with more rows than the bound is split in
-// halves until it fits, down to one window; the size that fit is remembered for the selector and step, so its next
-// runs (the prewarm's, the next request's) are read in chunks of that size at once.
-func (p *Proxy) readPatternHistoryChunks(r *http.Request, scope patternQueryScope, windows []queryRangeWindow, run []int, inputs []patternWindowInputs, keys []string) bool {
+// costs one round of VictoriaLogs calls whatever its length. A read exceeding the row or VictoriaLogs memory
+// budget is halved until it fits, down to one window. Remember a successful size for the selector and step so
+// the prewarm and later requests can use it directly.
+func (p *Proxy) readPatternHistoryChunks(r *http.Request, scope patternQueryScope, windows []queryRangeWindow, run []int, inputs []patternWindowInputs, keys []string) error {
 	chunkKey := p.patternHistoryChunkKey(r, scope)
 	size := len(run)
 	if v, ok := p.cacheGet(r.Context(), p.cache, chunkKey); ok {
@@ -330,21 +330,28 @@ func (p *Proxy) readPatternHistoryChunks(r *http.Request, scope patternQueryScop
 			size = n
 		}
 	}
+	rememberSize := false
 	for len(run) > 0 {
 		n := min(size, len(run))
 		err := p.readPatternHistoryRun(r, scope, windows, run[:n], inputs, keys)
-		if errors.Is(err, errPatternCountsRows) && n > 1 {
+		if err != nil && n > 1 && r.Context().Err() == nil && (errors.Is(err, errPatternCountsRows) || isVLMemoryLimit(err)) {
 			size = (n + 1) / 2
-			p.cache.SetWithTTL(chunkKey, []byte(strconv.Itoa(size)), patternHistoryChunkTTL)
+			rememberSize = true
 			p.observeInternalOperation(r.Context(), "patterns_history", "split", 0)
 			continue
 		}
 		if err != nil {
-			return false
+			return err
+		}
+		if rememberSize {
+			// A global budget may be exhausted even at one window. Publish
+			// a smaller size only after a complete read at that size.
+			p.cache.SetWithTTL(chunkKey, []byte(strconv.Itoa(size)), patternHistoryChunkTTL)
+			rememberSize = false
 		}
 		run = run[n:]
 	}
-	return true
+	return nil
 }
 
 // readPatternHistoryRun reads the run of adjacent windows (indexes into windows, oldest first) in one groups and
