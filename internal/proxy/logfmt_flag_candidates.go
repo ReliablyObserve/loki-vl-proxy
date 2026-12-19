@@ -101,8 +101,9 @@ func (p *Proxy) logfmtFlagCandidates(ctx context.Context, selector logsql.Filter
 	}
 	store := func() { p.storeFlagScreenClean(ctx, filterText, from, to) }
 	if !front[0].IsZero() {
-		// A window moved back: its front and the part after the covered hours, one read of both.
-		filter = logsql.AllOf{selector, screen.candidates, logsql.AnyOf{flagScreenTimeFilter(front[0], front[1]), flagScreenTimeFilter(from, to)}}
+		// A window moved back: its front and the part after the covered hours, one read of both. The parts come before
+		// the candidates filter, so the rows between them are left before the line checks run.
+		filter = logsql.AllOf{selector, logsql.AnyOf{flagScreenTimeFilter(front[0], front[1]), flagScreenTimeFilter(from, to)}, screen.candidates}
 		lo, hi := from, to
 		store = func() {
 			p.storeFlagScreenClean(ctx, filterText, front[0], front[1])
