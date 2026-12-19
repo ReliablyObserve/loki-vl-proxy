@@ -951,6 +951,22 @@ class ExplainedVsLokiTest(unittest.TestCase):
         row = self.check(pr, resources(("detected_labels?q=1", {}), uid="vp-loki"))
         self.assertEqual(len(row["loki_diffs"]), 1)
 
+    def test_detected_labels_of_a_short_window_may_be_a_subset_of_the_ingester_held_labels(self):
+        short = "detected_labels?end=2026-12-19T10%3A26%3A00.000Z&start=2026-12-19T10%3A11%3A00.000Z"
+        wide = "detected_labels?end=2026-12-19T10%3A26%3A00.000Z&start=2026-12-19T08%3A26%3A00.000Z&x=1"
+        pr = {"detectedLabels": [{"label": "app", "cardinality": 1}]}
+        loki = {"detectedLabels": [{"label": "app", "cardinality": 1}, {"label": "a__b", "cardinality": 1}]}
+        row = self.check(resources((short, pr)), resources((short, loki), uid="vp-loki"))
+        self.assertEqual(row["loki_diffs"], [])
+        self.assertIn("ingester-held streams", row["loki_explained"][0])
+        # a window of an hour or more, a label only the proxy lists, and an empty proxy answer are real differences
+        row = self.check(resources((wide, pr)), resources((wide, loki), uid="vp-loki"))
+        self.assertEqual(len(row["loki_diffs"]), 1)
+        row = self.check(resources((short, loki)), resources((short, pr), uid="vp-loki"))
+        self.assertEqual(len(row["loki_diffs"]), 1)
+        row = self.check(resources((short, {})), resources((short, loki), uid="vp-loki"))
+        self.assertEqual(len(row["loki_diffs"]), 1)
+
     def test_index_stats_bytes_explained_entries_not(self):
         loki = resources(("index/stats?q=1", {"streams": 13513, "chunks": 13513, "bytes": 62091264, "entries": 289279}), uid="vp-loki")
         row = self.check(resources(("index/stats?q=1", {"streams": 13513, "chunks": 13513, "bytes": 28927900, "entries": 289279})), loki)

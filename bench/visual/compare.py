@@ -976,10 +976,41 @@ def _detected_fields(a, b):
                  "Loki lists fields in no fixed order" if order else "")
 
 
-def _detected_labels(a, b):
+SHORT_WINDOW_S = 3600  # a request window shorter than this is one Loki's ingester-held streams outlast
+
+
+def _window_s(url):
+    """The seconds a request's start and end params span (ISO times, or Unix seconds, milliseconds or nanoseconds), or None."""
+    from datetime import datetime
+    from urllib.parse import parse_qs, urlsplit
+    q = parse_qs(urlsplit(str(url)).query)
+
+    def moment(name):
+        raw = (q.get(name) or [""])[0]
+        if raw.isdigit():
+            v = int(raw)
+            return v / (1e9 if v > 1e17 else 1e3 if v > 1e11 else 1)
+        try:
+            return datetime.fromisoformat(raw.replace("Z", "+00:00")).timestamp()
+        except ValueError:
+            return None
+    start, end = moment("start"), moment("end")
+    return None if start is None or end is None or end < start else end - start
+
+
+def _detected_labels(a, b, url=None):
     def labels(body):
         return {x.get("label"): x.get("cardinality") for x in (body.get("detectedLabels") or [])}
     pa, lb = labels(a), labels(b)
+    window = _window_s(url) if url else None
+    if pa and set(pa) < set(lb) and window is not None and window < SHORT_WINDOW_S:
+        # Loki lists the labels of every stream its ingesters hold whatever window a short request names (registry
+        # drilldown/detected-labels-empty-for-visible-stream: "a stream still held by the ingester is listed at every
+        # window"); the proxy lists the window's labels, here a subset of Loki's. A label the proxy lists that Loki
+        # does not, or an empty answer, is not explained by this.
+        return _join("ingester-held streams: Loki lists the labels of every stream its ingesters hold, whatever short "
+                     "window the request names (registry drilldown/detected-labels-empty-for-visible-stream); the "
+                     "proxy lists the window's labels, a subset of Loki's", _envelope(a, b))
     if not lb or sorted(pa) != sorted(lb):
         return None
     cardinality = "" if pa == lb else ("sampled cardinality: Loki counts every stream its ingesters hold, not the requested window "
@@ -1099,7 +1130,7 @@ def explain_vs_loki(key, a, b, earlier=()):
         return _log_frames(a, b)
     for fragment, rule in RESOURCE_RULES:
         if fragment in key[1]:
-            return rule(a, b, earlier) if rule is _index_stats else rule(a, b)
+            return rule(a, b, earlier) if rule is _index_stats else rule(a, b, key[1]) if rule is _detected_labels else rule(a, b)
     return None
 
 

@@ -23,6 +23,13 @@ why: |
   every window. So the empty answer depends on the window and on the stream
   having left the ingester, not on the labels. The proxy lists the labels at
   every window.
+
+  The same rule shows in the visual stack: a stream the ingester still holds
+  is listed by Loki at every window, so the Drilldown landing page at 15m lists
+  the labels of fixtures whose lines are older than 15m (25 labels in Loki, 17
+  in the proxy, which lists the window's), on main as on a branch. The visual
+  comparison explains a short window (under an hour) whose proxy labels are a
+  subset of Loki's with this case, and nothing else.
 request:
   method: GET
   path: /loki/api/v1/detected_labels
