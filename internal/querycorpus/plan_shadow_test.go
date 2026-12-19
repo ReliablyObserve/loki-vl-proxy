@@ -111,6 +111,7 @@ var servedDivergences = map[string]string{
 	knownKeepIdentity:    "TestKeepUnwrapIdentityMatchLoki (internal/querycorpus)",
 	knownDynamicIdentity: "TestKeepUnwrapIdentityMatchLoki, TestStddevStdvarMatchLoki (internal/querycorpus)",
 	knownCountVariance:   "TestStddevStdvarMatchLoki, TestExtractionListIdentityMatchLoki (internal/querycorpus)",
+	knownRejectedOnly:    "TestPlanMatchesLokiOnMetricQueries (internal/querycorpus), TestPlanWritesRejectedOnlyFiltersAfterTheGate (internal/queryplan/lower)",
 	knownSkippedUnpack:   "TestUnpackSumMatchesLoki (internal/querycorpus)",
 	knownSkippedParsers:  "TestParserSumMatchesLoki (internal/querycorpus)",
 	"semantics/translator-writes-reserved-field-names":        "TestReservedFieldLabelsMatchLoki (internal/queryplan/lower), TestPlanMatchesLokiOnMetricQueries (internal/querycorpus)",
@@ -290,6 +291,11 @@ func runShadowSlices(t *testing.T, lowerFn lowering, served servedText, limit in
 				// (lowerDynamicIdentity).
 				caseID, ok = knownDynamicIdentity, true
 			}
+			if !ok && lower.WritesUnwrapRejectedOnly(plan) && !sameAsTranslator(got, legacy) {
+				// A filter after the unwrap keeps only the rejected samples: the plan writes it after the gate, the
+				// translator ahead of it, and the proxy serves the plan's text under the flip of its construct (lowerMetric).
+				caseID, ok = knownRejectedOnly, true
+			}
 			if !ok && lower.WritesCountVarianceSeries(plan) && !sameAsTranslator(got, legacy) {
 				// A count by labels over stdvar_over_time: the plan counts the series, the translator answers the
 				// variance of the group's pooled samples, and the proxy serves the plan's text (lowerMetric).
@@ -445,6 +451,11 @@ const knownDynamicIdentity = "semantics/unwrap-per-series-identity-raw-rows"
 // knownCountVariance is the registry case of a count by labels over stdvar_over_time, which the proxy serves from the
 // lowering (the count of the series) where the string translator writes the group's variance.
 const knownCountVariance = "semantics/count-over-stdvar-answers-variance"
+
+// knownRejectedOnly is the registry case of a filter after the unwrap that keeps only the rejected samples, which the
+// plan writes after the unwrap gate and the proxy serves from the lowering where the string translator writes it
+// ahead of the gate.
+const knownRejectedOnly = "semantics/unwrap-conversion-error-rejected-only-filters"
 
 // sameAsTranslator reports a lowering that writes the string translator's operators and text: a keep whose
 // identity the translator happens to write too (an outer by that holds every kept label) is native.
@@ -627,9 +638,10 @@ func TestPlanShadowCatchesAWrongLowering(t *testing.T) {
 	}
 	t.Run("a wrong query is a mismatch", func(t *testing.T) {
 		// A row whose series a keep before the unwrap, or a parser's labels, decide is held to Loki
-		// (TestKeepUnwrapIdentityMatchLoki), not to the translator: a lowering that differs there is that divergence,
+		// (TestKeepUnwrapIdentityMatchLoki), not to the translator, and so is a filter after the unwrap that keeps only
+		// the rejected samples (TestPlanMatchesLokiOnMetricQueries): a lowering that differs there is that divergence,
 		// not a mismatch.
-		if bad, _ := runShadow(t, wrong, rows); bad.Native != 0 || bad.Mismatches < sec.Rows-known-bad.DelegatedByConstruct["known divergence "+knownKeepIdentity]-bad.DelegatedByConstruct["known divergence "+knownDynamicIdentity]-bad.DelegatedByConstruct["known divergence "+knownCountVariance]-(bad.DelegatedByConstruct["known divergence "+knownLevelAfterStage]-sec.DelegatedByConstruct["known divergence "+knownLevelAfterStage])-(bad.DelegatedByConstruct["known divergence "+knownKeepNames]-sec.DelegatedByConstruct["known divergence "+knownKeepNames]) {
+		if bad, _ := runShadow(t, wrong, rows); bad.Native != 0 || bad.Mismatches < sec.Rows-known-bad.DelegatedByConstruct["known divergence "+knownKeepIdentity]-bad.DelegatedByConstruct["known divergence "+knownDynamicIdentity]-bad.DelegatedByConstruct["known divergence "+knownCountVariance]-bad.DelegatedByConstruct["known divergence "+knownRejectedOnly]-(bad.DelegatedByConstruct["known divergence "+knownLevelAfterStage]-sec.DelegatedByConstruct["known divergence "+knownLevelAfterStage])-(bad.DelegatedByConstruct["known divergence "+knownKeepNames]-sec.DelegatedByConstruct["known divergence "+knownKeepNames]) {
 			t.Fatalf("a lowering that answers `*` for everything: %+v", bad)
 		}
 	})
@@ -641,7 +653,7 @@ func TestPlanShadowCatchesAWrongLowering(t *testing.T) {
 		return physical.LabelMap{Replace: []physical.LabelReplace{{DstLabel: "x"}}, In: op}, nil
 	}
 	t.Run("a changed post-processing is a mismatch", func(t *testing.T) {
-		if bad, _ := runShadow(t, subtle, rows); bad.Native != 0 || bad.Mismatches != sec.Rows-known-bad.DelegatedByConstruct["known divergence "+knownKeepIdentity]-bad.DelegatedByConstruct["known divergence "+knownDynamicIdentity]-bad.DelegatedByConstruct["known divergence "+knownCountVariance]-(bad.DelegatedByConstruct["known divergence "+knownLevelAfterStage]-sec.DelegatedByConstruct["known divergence "+knownLevelAfterStage])-(bad.DelegatedByConstruct["known divergence "+knownKeepNames]-sec.DelegatedByConstruct["known divergence "+knownKeepNames]) {
+		if bad, _ := runShadow(t, subtle, rows); bad.Native != 0 || bad.Mismatches != sec.Rows-known-bad.DelegatedByConstruct["known divergence "+knownKeepIdentity]-bad.DelegatedByConstruct["known divergence "+knownDynamicIdentity]-bad.DelegatedByConstruct["known divergence "+knownCountVariance]-bad.DelegatedByConstruct["known divergence "+knownRejectedOnly]-(bad.DelegatedByConstruct["known divergence "+knownLevelAfterStage]-sec.DelegatedByConstruct["known divergence "+knownLevelAfterStage])-(bad.DelegatedByConstruct["known divergence "+knownKeepNames]-sec.DelegatedByConstruct["known divergence "+knownKeepNames]) {
 			t.Fatalf("a lowering that adds a label_replace to each answer: %+v", bad)
 		}
 	})

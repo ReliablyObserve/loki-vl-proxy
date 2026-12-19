@@ -111,7 +111,12 @@ func (p *Proxy) patternsFromLines(r *http.Request, query, startParam, endParam, 
 				entries = dropPatternsBelowMinLines(entries, fromNs, scope.endNs)
 				history := scope
 				history.endNs = fromNs
-				entries = p.addPatternHistory(r, history, entries)
+				var err error
+				entries, err = p.addPatternHistory(r, history, entries)
+				if err != nil {
+					noState.historyErr = err
+					return nil, false, false, noState
+				}
 			}
 			return entries, true, true, noState
 		}
@@ -152,9 +157,10 @@ func (p *Proxy) patternsFromLines(r *http.Request, query, startParam, endParam, 
 // patternsNoState is set when the state owner's reply to a forwarding peer is that its state cannot answer the
 // request; lines is the count of the range's lines made on the way, -1 when none was.
 type patternsNoState struct {
-	timeout error
-	set     bool
-	lines   int
+	historyErr error // the state answered but a required history window failed
+	timeout    error
+	set        bool
+	lines      int
 }
 
 // minePatternLines reads the lines of the scope, sorted by stream and time, and mines them as they come, on

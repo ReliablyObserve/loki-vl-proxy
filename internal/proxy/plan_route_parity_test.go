@@ -297,7 +297,7 @@ func serveRoute(t *testing.T, mux *http.ServeMux, q string, rangeDur time.Durati
 	}
 	req := httptest.NewRequest(http.MethodGet, path+"?"+form.Encode(), nil)
 	req.Header.Set("X-Scope-OrgID", "0")
-	req = req.WithContext(context.WithValue(req.Context(), deterministicProbesKey{}, true))
+	req = req.WithContext(WithDeterministicProbes(req.Context()))
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, req)
 	started, err := strconv.Atoi(rec.Header().Get(vlBackendCallsHeader))

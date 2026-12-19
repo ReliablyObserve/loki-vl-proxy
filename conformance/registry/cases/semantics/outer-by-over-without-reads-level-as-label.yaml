@@ -1,5 +1,5 @@
 id: semantics/outer-by-over-without-reads-level-as-label
-title: An outer by over a without aggregation, on a range request whose step is not its range, gives a by label the series lack the value of detected_level (open)
+title: An outer by over a without aggregation, on a range request whose step is not its range, keeps only the by labels the series have, like Loki (fixed)
 pending: true
 proves:
   - metric-series-identity
@@ -26,9 +26,15 @@ why: |
     * `min(sum(rate({app="uw"} [30s])) without (baz, rack)) by (pod, baz, pod_name)`:
       `{pod_name="info"}`, `{pod_name="error"}`, Loki `{}`.
   The instant request and the range request with the step equal to the range
-  answer as Loki does, so the windowed routes (bucket sums, the window phase
-  filter) fold the series by position, and the detected_level the series
-  carry takes the place of a missing by label.
+  answered as Loki does. The windowed routes (bucket sums, the window phase
+  filter) name the stats columns by the query's by labels, by position: under
+  a without the stats group by each series' own labels (its stream and level)
+  for the without to fold, and the outer by list took the place of those
+  columns, so the level column's value landed under the by label at its
+  position. The by labels are now read only from a chain whose innermost
+  level groups by labels; a chain whose innermost level is a without names no
+  column, as a single without never did, and every row equals Loki's answer
+  on all four request kinds and both VictoriaLogs versions.
 request:
   method: GET
   path: /loki/api/v1/query_range
@@ -48,13 +54,14 @@ compare:
   expect: |
     One series {} per step, the largest count of the without's series.
 gap:
-  status: open
+  status: fixed
+  fixed_by: 'this branch (fix/outer-by-level-label); the PR number once it is opened'
   impact: edge
   effort: M
-  area: 'internal/proxy without fold under an outer aggregation on the windowed metric routes'
+  area: 'internal/proxy range_metric_compat.go parseOriginalByLabels (innermostWithout): the by labels the windowed metric routes read the stats columns by'
   loki: 'a by label a series lacks is left out of its labels'
-  proxy: 'a by label the series lack takes the value of detected_level on the step<range and step>range routes'
-  planned_test: 'TestPlanMatchesLokiOnMetricQueries (testdata/loki-metric-differential-known.json lists the rows); an edge-case table over the windowed routes when the fix is made'
+  proxy: 'a chain whose innermost level groups without names no by label of a level above as a stats column, so the folded series keep only the by labels they have'
+  planned_test: 'TestPlanMatchesLokiOnMetricQueries (internal/querycorpus, recorded Loki and VictoriaLogs answers: the eight rows left testdata/loki-metric-differential-known.json); TestParseOriginalByLabelsOverAWithoutNamesNoColumn and TestInnermostWithoutReadsTheChain (internal/proxy)'
   visual: none
   visual_reason: 'nested by over without is hand-written; Grafana builders do not write it'
   clusters: []

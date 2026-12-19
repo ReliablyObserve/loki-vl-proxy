@@ -316,6 +316,12 @@ func gridShadow(t *testing.T, grid []string, byteExact bool) (rows, native int, 
 				delegated["known divergence "+knownDynamicIdentity]++
 				continue
 			}
+			if lower.WritesUnwrapRejectedOnly(plan) && !sameAsTranslator(got, legacy) {
+				// A filter after the unwrap that keeps only the rejected samples follows the gate: held to Loki
+				// (TestPlanMatchesLokiOnMetricQueries).
+				delegated["known divergence "+knownRejectedOnly]++
+				continue
+			}
 			if lower.WritesCountVarianceSeries(plan) && !sameAsTranslator(got, legacy) {
 				// A count by labels over stdvar_over_time counts the series: held to Loki (TestStddevStdvarMatchLoki).
 				delegated["known divergence "+knownCountVariance]++

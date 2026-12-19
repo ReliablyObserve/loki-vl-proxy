@@ -481,6 +481,17 @@ type metricLokiAnswer struct {
 	// HTTP is an error answer as Loki writes it over HTTP (status, Content-Type and every byte of the body), kept
 	// for the rows that ask for it (metricQuery.httpReceipts).
 	HTTP *oraclerun.EngineHTTPAnswer `json:"http,omitempty"`
+	// Choices, FirstStep, Operand and Draws make the comparison independent of Loki's random choices
+	// (loki_random_choice_test.go): the other answers Loki gives the same request over the same data, a pipeline
+	// error's first failing step and the series Loki names there, Loki's answer to the operand of a ranking at the
+	// root, and the number of identical requests the choices come from.
+	Choices []metricLokiChoice `json:"choices,omitempty"`
+	// FloatValues are, per series (labelsKey) and timestamp, the other values Loki's identical requests gave where they
+	// differ from this answer only in the last digits (another order of a float sum).
+	FloatValues map[string]map[string][]string `json:"float_values,omitempty"`
+	FirstStep   *metricFirstStep               `json:"first_step,omitempty"`
+	Operand     json.RawMessage                `json:"operand,omitempty"`
+	Draws       int                            `json:"draws,omitempty"`
 }
 
 type metricRecord struct {
@@ -490,6 +501,8 @@ type metricRecord struct {
 	Loki   map[string]metricLokiAnswer `json:"loki"`
 	// VL are VictoriaLogs' answers per version, by the hash of the request key (shortHash of metricRequestKey).
 	VL map[string]map[string]metricVLAnswer `json:"-"`
+	// VLText are the request keys of VL by version and hash, for a record made in this run (never stored).
+	VLText map[string]map[string]string `json:"-"`
 }
 
 // metricStoredRecord is a record as the file holds it: each distinct VictoriaLogs body once (the versions mostly
@@ -663,11 +676,29 @@ func recordMissingMetricAnswers(t *testing.T, path string, queries []metricQuery
 			}
 		}
 	}
+	// A record keeps only the VictoriaLogs versions diffProfiles names; one that lacks a version is recorded again, so
+	// a VictoriaLogs bump records every row (TestMetricAnswersHoldTheDiffVersions fails on any other version).
+	dropped := 0
+	for _, c := range committed {
+		stale, _ := metricRecordVersions(c)
+		for _, v := range stale {
+			delete(c.VL, v)
+			dropped++
+		}
+	}
 	var missing []metricQuery
 	for _, mq := range queries {
-		if c := committed[mq.q]; c == nil || c.Inputs != mq.inputsHash() || again[mq.q] {
+		c := committed[mq.q]
+		var lacks []string
+		if c != nil {
+			_, lacks = metricRecordVersions(c)
+		}
+		if c == nil || c.Inputs != mq.inputsHash() || again[mq.q] || len(lacks) > 0 {
 			missing = append(missing, mq)
 		}
+	}
+	if dropped > 0 {
+		t.Logf("dropped %d VictoriaLogs version answers diffProfiles no longer names", dropped)
 	}
 	seen := map[uint32]string{}
 	for _, mq := range queries {
@@ -681,8 +712,12 @@ func recordMissingMetricAnswers(t *testing.T, path string, queries []metricQuery
 	fresh := map[string]*metricRecord{}
 	if len(missing) > 0 {
 		aside := filepath.Join(t.TempDir(), "missing.jsonl.gz")
-		recordMetricAnswers(t, aside, missing)
+		recordMetricAnswersTo(t, aside, aside, missing, choiceScope(path))
 		fresh = readMetricAnswersFrom(t, aside)
+		for q, r := range fresh {
+			// A row recorded again keeps its committed Loki answers where the new ones differ only by a random choice.
+			keepLokiChoices(t, r, committed[q])
+		}
 	}
 	recs := make([]*metricRecord, 0, len(queries))
 	for _, mq := range queries {
@@ -695,9 +730,114 @@ func recordMissingMetricAnswers(t *testing.T, path string, queries []metricQuery
 	writeMetricAnswers(t, path, recs)
 }
 
-// recordMetricAnswers runs the oracles into path: Loki's engine over every query's requests, and every request the handler
-// sends, under every profile, through VictoriaLogs' query server of each version.
+// recordAllMetricAnswers records every query again (LVP_RUN_ORACLES=1, or LVP_METRIC_DIFF_RECORD=full): both oracles
+// answer afresh, and where Loki's new answer differs from the committed one only by a random choice the committed
+// record proves, the committed answer stays and the choices of both recordings are kept (keepLokiChoices). A new
+// recording so moves no answer, count or known list by Loki's random choices.
+func recordAllMetricAnswers(t *testing.T, path string, queries []metricQuery) {
+	t.Helper()
+	committed := map[string]*metricRecord{}
+	if _, err := os.Stat(path); err == nil {
+		committed = readMetricAnswersFrom(t, path)
+	}
+	aside := filepath.Join(t.TempDir(), "all.jsonl.gz")
+	recordMetricAnswersTo(t, path, aside, queries, choiceScope(path))
+	writeKeptMetricAnswers(t, path, queries, readMetricAnswersFrom(t, aside), committed)
+}
+
+// recordMetricLokiAnswersAgain records Loki's answers again and keeps every committed VictoriaLogs answer
+// (LVP_METRIC_DIFF_RECORD=loki): a change of the Loki side alone (its recorded choices) moves no VictoriaLogs byte.
+// Every query must have a committed record of its inputs.
+func recordMetricLokiAnswersAgain(t *testing.T, path string, queries []metricQuery) {
+	t.Helper()
+	committed := readMetricAnswersFrom(t, path)
+	recs := recordLokiAnswers(t, queries, choiceScope(path))
+	fresh := map[string]*metricRecord{}
+	for _, r := range recs {
+		c := committed[r.Q]
+		if c == nil || c.Inputs != r.Inputs {
+			t.Fatalf("%s: no committed record of its inputs; record every answer (LVP_METRIC_DIFF_RECORD=full)", r.Q)
+		}
+		r.VL = c.VL
+		fresh[r.Q] = r
+	}
+	writeKeptMetricAnswers(t, path, queries, fresh, committed)
+}
+
+// writeKeptMetricAnswers writes fresh records in the order of queries, keeping committed Loki answers where the new
+// ones differ only by a proven random choice.
+func writeKeptMetricAnswers(t *testing.T, path string, queries []metricQuery, fresh, committed map[string]*metricRecord) {
+	t.Helper()
+	recs := make([]*metricRecord, 0, len(queries))
+	changed := 0
+	for _, mq := range queries {
+		r := fresh[mq.q]
+		if r == nil {
+			t.Fatalf("%s: not recorded", mq.q)
+		}
+		changed += keepLokiChoices(t, r, committed[mq.q])
+		recs = append(recs, r)
+	}
+	writeMetricAnswers(t, path, recs)
+	t.Logf("recorded %s: %d queries, %d Loki answers changed otherwise than by a random choice", path, len(recs), changed)
+}
+
+// recordMetricAnswers runs the oracles into path: Loki's engine over every query's requests, with Loki's random choices
+// and first failing steps (recordLokiChoices), and every request the handler sends, under every profile, through
+// VictoriaLogs' query server of each version. A new recording keeps the committed Loki answers where the new ones
+// differ only by a random choice (recordAllMetricAnswers); LVP_METRIC_DIFF_RECORD=loki records Loki's side alone and
+// keeps every VictoriaLogs byte (recordMetricLokiAnswersAgain); LVP_LOKI_DIFF_CHECK=1 compares with path instead.
 func recordMetricAnswers(t *testing.T, path string, queries []metricQuery) {
+	t.Helper()
+	switch {
+	case os.Getenv("LVP_LOKI_DIFF_CHECK") == "1":
+		recordMetricAnswersTo(t, path, path, queries, choiceScope(path))
+	case os.Getenv("LVP_METRIC_DIFF_RECORD") == "loki":
+		recordMetricLokiAnswersAgain(t, path, queries)
+	default:
+		recordAllMetricAnswers(t, path, queries)
+	}
+}
+
+// lokiChoiceScope is which of Loki's random choices a recording keeps (recordLokiChoices).
+type lokiChoiceScope int
+
+const (
+	// noLokiChoices records Loki's one answer per request.
+	noLokiChoices lokiChoiceScope = iota
+	// lokiErrorChoices records, for a pipeline error only, the series Loki names over identical requests, its first
+	// failing step and every complete wire answer: what compareMetric needs to hold a pipeline error.
+	lokiErrorChoices
+	// allLokiChoices records every request's random choices too: float orders, ties and a ranking's operand.
+	allLokiChoices
+)
+
+// choiceScope is the scope of path's recording: every choice, but for the ranked parser window, whose rankings at
+// 50 ms steps have operands of about 50 MB a request (beyond what a record line can hold) and whose committed record
+// keeps no other choice: a pipeline error's there.
+func choiceScope(path string) lokiChoiceScope {
+	if path == rankedParserAnswersPath {
+		return lokiErrorChoices
+	}
+	return allLokiChoices
+}
+
+// recordMetricAnswersTo records into out (LVP_LOKI_DIFF_CHECK=1: compares with path instead); choices records Loki's
+// random choices in its scope (recordLokiChoices) and every Loki error as written on the wire.
+func recordMetricAnswersTo(t *testing.T, path, out string, queries []metricQuery, choices lokiChoiceScope) {
+	t.Helper()
+	recs := recordLokiAnswers(t, queries, choices)
+	recordVLAnswers(t, path, queries, recs)
+	if os.Getenv("LVP_LOKI_DIFF_CHECK") == "1" {
+		checkLiveMetricAnswers(t, path, queries, recs)
+		return
+	}
+	writeMetricAnswers(t, out, recs)
+	t.Logf("recorded %s: %d queries", out, len(recs))
+}
+
+// recordLokiAnswers runs Loki's engine over every query's requests (and, with choices, recordLokiChoices).
+func recordLokiAnswers(t *testing.T, queries []metricQuery, choices lokiChoiceScope) []*metricRecord {
 	t.Helper()
 	root := filepath.Join("..", "..")
 	recs := make([]*metricRecord, len(queries))
@@ -719,13 +859,24 @@ func recordMetricAnswers(t *testing.T, path string, queries []metricQuery) {
 		for _, r := range mq.reqs {
 			a := loki[strconv.Itoa(i)+"/"+r.kind]
 			ans := metricLokiAnswer{Status: a.Status, Body: a.Body, Error: a.Error}
-			if mq.httpReceipts {
+			if mq.httpReceipts || choices != noLokiChoices {
 				ans.HTTP = a.HTTP
 			}
 			recs[i].Loki[r.kind] = ans
 		}
 	}
 	recordLogAnswers(t, queries, recs)
+	if choices != noLokiChoices {
+		recordLokiChoices(t, queries, recs, choices == lokiErrorChoices)
+	}
+	return recs
+}
+
+// recordVLAnswers runs every request the handler sends, under every profile, through VictoriaLogs' query server of each
+// version, into recs.
+func recordVLAnswers(t *testing.T, path string, queries []metricQuery, recs []*metricRecord) {
+	t.Helper()
+	root := filepath.Join("..", "..")
 	byVersion := map[string][]diffProfile{}
 	var versions []string
 	for _, prof := range diffProfiles() {
@@ -755,7 +906,7 @@ func recordMetricAnswers(t *testing.T, path string, queries []metricQuery) {
 			t.Fatal(err)
 		}
 		for i, mq := range queries {
-			front := &metricFront{version: version, upstream: srv.URL, tenant: tenants[i], recorded: map[string]metricVLAnswer{}}
+			front := &metricFront{version: version, upstream: srv.URL, tenant: tenants[i], recorded: map[string]metricVLAnswer{}, texts: map[string]string{}}
 			for _, prof := range profs {
 				for _, r := range mq.reqs {
 					// Twice: a probe a sibling's answer cancels in one run may be sent in another.
@@ -789,6 +940,10 @@ func recordMetricAnswers(t *testing.T, path string, queries []metricQuery) {
 				}
 			}
 			recs[i].VL[version] = front.recorded
+			if recs[i].VLText == nil {
+				recs[i].VLText = map[string]map[string]string{}
+			}
+			recs[i].VLText[version] = front.texts
 			// LVP_RECORD_PACE (a duration) waits after each query: every run is a fresh proxy with its own
 			// connections, and a recording of many queries can use up the host's ephemeral ports while the closed
 			// ones wait out TIME_WAIT (a run that cannot dial records no answer).
@@ -798,33 +953,39 @@ func recordMetricAnswers(t *testing.T, path string, queries []metricQuery) {
 		}
 		srv.Stop()
 	}
-	if os.Getenv("LVP_LOKI_DIFF_CHECK") == "1" {
-		committed := readMetricAnswersFrom(t, path)
-		delegated := map[string]bool{}
-		for _, mq := range queries {
-			delegated[mq.q] = mq.delegated != ""
-		}
-		changed := 0
-		for _, r := range recs {
-			got, _ := json.Marshal(r.stored())
-			var want []byte
-			if c := committed[r.Q]; c != nil {
-				want, _ = json.Marshal(c.stored())
-			}
-			if string(got) != string(want) && !lokiTieOnlyDifference(r, committed[r.Q]) && (!delegated[r.Q] || !delegatedStatusOnlyDifference(r, committed[r.Q])) {
-				if changed++; changed <= 5 {
-					t.Errorf("the oracles answer %s otherwise than %s records", r.Q, path)
-				}
-			}
-		}
-		if changed > 0 || len(committed) != len(recs) {
-			t.Fatalf("%d of %d queries answered otherwise (%d recorded): record them again with LVP_RUN_ORACLES=1", changed, len(recs), len(committed))
-		}
-		t.Logf("the oracles answer the %d queries as %s records", len(recs), path)
-		return
+}
+
+// checkLiveMetricAnswers compares a live recording with the committed one (CI's oracle step): every record must be equal
+// up to Loki's random choices the committed record holds (lokiChoiceDifference), or, for a row the plan does not route,
+// answer with the same statuses (delegatedStatusOnlyDifference).
+func checkLiveMetricAnswers(t *testing.T, path string, queries []metricQuery, recs []*metricRecord) {
+	t.Helper()
+	committed := readMetricAnswersFrom(t, path)
+	delegated := map[string]bool{}
+	for _, mq := range queries {
+		delegated[mq.q] = mq.delegated != ""
 	}
-	writeMetricAnswers(t, path, recs)
-	t.Logf("recorded %s: %d queries", path, len(recs))
+	changed := 0
+	for _, r := range recs {
+		got, _ := json.Marshal(r.stored())
+		var want []byte
+		c := committed[r.Q]
+		if c != nil {
+			want, _ = json.Marshal(c.stored())
+		}
+		if string(got) == string(want) || lokiChoiceDifference(t, r, c) ||
+			(delegated[r.Q] && delegatedStatusOnlyDifference(r, c) && lokiChoicesHold(t, r, c)) {
+			continue
+		}
+		if changed++; changed <= 5 {
+			t.Errorf("the oracles answer %s otherwise than %s records (delegated %v):\n%s", r.Q, path, delegated[r.Q], strings.Join(liveDifference(r, c), "\n"))
+			dumpLiveDifference(t, r, c)
+		}
+	}
+	if changed > 0 || len(committed) != len(recs) {
+		t.Fatalf("%d of %d queries answered otherwise (%d recorded): record them again with LVP_RUN_ORACLES=1", changed, len(recs), len(committed))
+	}
+	t.Logf("the oracles answer the %d queries as %s records", len(recs), path)
 }
 
 // delegatedStatusOnlyDifference reports a live record of a row the plan does not route that differs from the
@@ -874,62 +1035,6 @@ func settleMetricRuns(t *testing.T, prof diffProfile, r metricRequest, front *me
 		}
 		front.mu.Unlock()
 	}
-}
-
-// lokiTieOnlyDifference reports a live record that differs from the committed one only in how Loki broke a tie: which of
-// the series tied at the cut of a ranking it keeps, or the order sort and sort_desc return series of one value in. Loki
-// follows the order of a Go map there, so two runs of the same engine on the same data differ (the check failed on main
-// on such recorded rankings at random). Everything else must be equal: the inputs, every VictoriaLogs answer and every
-// Loki status and error. A sorted vector must hold the committed series with the committed values in the committed value
-// order (reorderedTie). A topk or bottomk must keep the committed values at every step (sameRankedValues); tied series
-// may differ in their label names too, so a kept series is accepted when some committed Loki answer of the query holds a
-// series with the same label names.
-func lokiTieOnlyDifference(live, committed *metricRecord) bool {
-	if live == nil || committed == nil || live.Inputs != committed.Inputs || len(live.Loki) != len(committed.Loki) {
-		return false
-	}
-	a, b := live.stored(), committed.stored()
-	a.Loki, b.Loki = nil, nil
-	ja, _ := json.Marshal(a)
-	jb, _ := json.Marshal(b)
-	if string(ja) != string(jb) {
-		return false
-	}
-	ranked := strings.Contains(live.Q, "topk") || strings.Contains(live.Q, "bottomk")
-	sorted := strings.Contains(live.Q, "sort(") || strings.Contains(live.Q, "sort_desc(")
-	recorded := map[string]bool{}
-	for _, c := range committed.Loki {
-		if r, err := decodeMetricBody(c.Body); err == nil {
-			for _, s := range r.series {
-				recorded[strings.Join(sortedKeys(s.labels), ",")] = true
-			}
-		}
-	}
-	differed := false
-	for kind, l := range live.Loki {
-		c, ok := committed.Loki[kind]
-		if !ok || l.Status != c.Status || l.Error != c.Error {
-			return false
-		}
-		if string(l.Body) == string(c.Body) {
-			continue
-		}
-		if sorted && l.Status == http.StatusOK && reorderedTie(c.Body, l.Body) {
-			differed = true
-			continue
-		}
-		want, got, ok := rankedAnswers(c, metricHandlerRun{status: l.Status, body: string(l.Body)})
-		if !ranked || !ok || !sameRankedValues(want, got) {
-			return false
-		}
-		for _, s := range got.series {
-			if !recorded[strings.Join(sortedKeys(s.labels), ",")] {
-				return false
-			}
-		}
-		differed = true
-	}
-	return differed
 }
 
 // reorderedTie reports two vectors that hold the same samples, with the same values at every position: they differ only
@@ -1108,6 +1213,8 @@ func metricLabelClass(name string) string {
 type metricDiff struct {
 	classes map[string]string
 	float   bool
+	// floatChoice: a value matched only another value Loki's identical requests gave (metricLokiAnswer.FloatValues).
+	floatChoice bool
 }
 
 func (d *metricDiff) add(class, example string) {
@@ -1116,8 +1223,10 @@ func (d *metricDiff) add(class, example string) {
 	}
 }
 
-// compareMetric holds the handler's answer to Loki's.
-func compareMetric(loki metricLokiAnswer, run metricHandlerRun) metricDiff {
+// compareOneMetricAnswer holds the handler's answer to one Loki answer: its status, an error as Loki writes it on the
+// wire (or its text where no wire answer is recorded), an answer's series and values. compareMetric holds it to Loki's
+// recorded random choices and first failing step too.
+func compareOneMetricAnswer(loki metricLokiAnswer, run metricHandlerRun) metricDiff {
 	d := metricDiff{classes: map[string]string{}}
 	if loki.Status != run.status {
 		lokiText, proxyText := loki.Error, proxyErrorText(run.body)
@@ -1128,6 +1237,15 @@ func compareMetric(loki metricLokiAnswer, run metricHandlerRun) metricDiff {
 			proxyText = "an answer"
 		}
 		d.add(fmt.Sprintf("answers status %d where Loki answers %d", run.status, loki.Status), fmt.Sprintf("proxy %.200q, Loki %.200q", proxyText, lokiText))
+		return d
+	}
+	if loki.Status != 200 && loki.HTTP != nil {
+		// Loki's error as its HTTP error writer puts it on the wire: the status, the Content-Type and every byte of the
+		// body, with no change to either side's text.
+		if !sameCompleteError(loki, run) {
+			d.add("writes another error text", fmt.Sprintf("proxy %d %q %.200q, Loki %d %q %.200q", run.status, run.header.Get("Content-Type"), run.body,
+				loki.HTTP.Status, loki.HTTP.ContentType, loki.HTTP.Body))
+		}
 		return d
 	}
 	if loki.Status != 200 {
@@ -1157,7 +1275,7 @@ func compareMetric(loki metricLokiAnswer, run metricHandlerRun) metricDiff {
 			missing = append(missing, w)
 			continue
 		}
-		comparePoints(&d, k, g, w)
+		comparePoints(&d, k, g, w, loki.FloatValues[k])
 	}
 	for k, g := range got.series {
 		if _, ok := want.series[k]; !ok {
@@ -1169,16 +1287,26 @@ func compareMetric(loki metricLokiAnswer, run metricHandlerRun) metricDiff {
 }
 
 // comparePoints compares the points of a series both sides answer.
-func comparePoints(d *metricDiff, key string, got, want metricSeries) {
+func comparePoints(d *metricDiff, key string, got, want metricSeries, others map[string][]string) {
 	for ts, w := range want.points {
 		g, ok := got.points[ts]
 		switch {
 		case !ok:
 			d.add("misses a point Loki has", fmt.Sprintf("{%s} at %s: Loki %s", key, ts, w))
 		case g != w:
+			if slices.Contains(others[ts], g) {
+				// Another value Loki itself gave this point for the same request (another order of a float sum).
+				d.floatChoice = true
+				continue
+			}
 			gf, gerr := strconv.ParseFloat(g, 64)
-			wf, werr := strconv.ParseFloat(w, 64)
-			if gerr == nil && werr == nil && math.Abs(gf-wf) <= metricFloatTolerance*math.Max(math.Abs(gf), math.Abs(wf)) {
+			close := false
+			for _, v := range append([]string{w}, others[ts]...) {
+				if wf, werr := strconv.ParseFloat(v, 64); gerr == nil && werr == nil && math.Abs(gf-wf) <= metricFloatTolerance*math.Max(math.Abs(gf), math.Abs(wf)) {
+					close = true
+				}
+			}
+			if close {
 				d.float = true
 				continue
 			}
@@ -1259,6 +1387,19 @@ type metricKindCounts struct {
 	PlanMatchesLokiEmpty  int `json:"plan_matches_loki_empty"`
 	TranslatorMatchesLoki int `json:"translator_matches_loki"`
 	FloatTolerance        int `json:"float_tolerance"`
+	// LokiChoices are the runs that match a recorded Loki answer other than the primary, by the kind of Loki's random
+	// choice (loki_random_choice_test.go); RankCutTies the runs that differ from Loki's answer only by a tie at the cut of
+	// a ranking at the root, proven against Loki's answer to its operand.
+	LokiChoices map[string]int `json:"loki_choices,omitempty"`
+	RankCutTies int            `json:"rank_cut_ties,omitempty"`
+	// Pipeline errors, counted apart (runs where Loki's recorded answer is a pipeline error and the proxy answers 400):
+	// PipelineErrorPaired the runs whose complete answer equals the recorded primary's, PipelineErrorFirstStep those
+	// whose named series is a series of Loki's first failing step, PipelineErrorSameSeries those whose complete answer
+	// equals Loki's answer naming the same series.
+	PipelineErrorRuns       int `json:"pipeline_error_runs,omitempty"`
+	PipelineErrorPaired     int `json:"pipeline_error_paired_equal,omitempty"`
+	PipelineErrorFirstStep  int `json:"pipeline_error_first_step_member,omitempty"`
+	PipelineErrorSameSeries int `json:"pipeline_error_same_series_equal,omitempty"`
 	// PlanDiffersByClass counts, by difference class, the plan's runs that differ from Loki.
 	PlanDiffersByClass       map[string]int `json:"plan_differs_by_class,omitempty"`
 	TranslatorDiffersByClass map[string]int `json:"translator_differs_by_class,omitempty"`
@@ -1281,6 +1422,9 @@ type metricSection struct {
 	// DelegatedDifferRows are the rows with a run the plan does not answer whose handler answer differs from Loki's.
 	DelegatedDifferRows int                                     `json:"delegated_differ_rows"`
 	Profiles            map[string]map[string]*metricKindCounts `json:"profiles"`
+	// PipelineErrors are the runs where Loki's recorded answer is a pipeline error and the proxy answers 400, each with
+	// both raw answers' digests and the three verdicts (the report's "pipeline_errors"; not part of query-plan.json).
+	PipelineErrors []pipelineObservation `json:"-"`
 }
 
 // TestPlanMatchesLokiOnMetricQueries runs the metric differential over the recorded answers (LVP_RUN_ORACLES=1
@@ -1298,14 +1442,23 @@ func TestPlanMatchesLokiOnMetricQueries(t *testing.T) {
 		t.Fatalf("%d metric queries the plan routes, expected the curated rows and the capture sample", len(queries))
 	}
 	if os.Getenv("LVP_RUN_ORACLES") == "1" {
-		if os.Getenv("LVP_METRIC_DIFF_RECORD") == "missing" && os.Getenv("LVP_LOKI_DIFF_CHECK") != "1" {
-			recordMissingMetricAnswers(t, metricAnswersPath, queries)
-		} else {
+		switch mode := os.Getenv("LVP_METRIC_DIFF_RECORD"); {
+		case os.Getenv("LVP_LOKI_DIFF_CHECK") == "1":
 			recordMetricAnswers(t, metricAnswersPath, queries)
+		case mode == "missing":
+			recordMissingMetricAnswers(t, metricAnswersPath, queries)
+		case mode == "loki":
+			recordMetricLokiAnswersAgain(t, metricAnswersPath, queries)
+		default:
+			recordAllMetricAnswers(t, metricAnswersPath, queries)
 		}
 	}
 	answers := readMetricAnswers(t)
 	known := readMetricKnown(t)
+	control := os.Getenv("LVP_METRIC_DIFF_LOKI_FROM")
+	if control != "" {
+		spliceLokiPrimaries(t, answers, readMetricAnswersFrom(t, control))
+	}
 	if raceDetectorEnabled {
 		// A sample for the race detector (every eighth row): its differences must be listed; the counts are held
 		// without -race.
@@ -1362,16 +1515,22 @@ func TestPlanMatchesLokiOnMetricQueries(t *testing.T) {
 	sec.DelegatedDifferRows = len(handlerDiffers)
 	dumpDelegatedDiffers(t, scope, handlerDiffers)
 	checkMetricDelegatedKnown(t, readMetricDelegatedKnown(t), handlerDiffers)
+	if control != "" {
+		// The control holds the known lists only: the paired counts are the other recording's.
+		return
+	}
 	checkMetricSection(t, sec)
 }
 
 // metricDelegatedKnown are the rows whose answer the plan does not give and the handler's differs from Loki's: per
-// row id, its text, the plan's reason for not routing it (empty when only some requests are delegated), and per
-// difference class a short reason. The set may only shrink: an entry is an open item.
+// row id, its text, the plan's reason for not routing it (empty when only some requests are delegated), per
+// difference class a short reason, and the registry case that holds the row open (a case naming the query, or the
+// case of its class). The set may only shrink: an entry is an open item.
 type metricDelegatedKnown map[string]struct {
 	Query      string            `json:"q"`
 	Delegation string            `json:"delegation,omitempty"`
 	Classes    map[string]string `json:"classes"`
+	Case       string            `json:"case"`
 }
 
 func readMetricDelegatedKnown(t *testing.T) metricDelegatedKnown {
@@ -1468,17 +1627,19 @@ func runMetricDiff(t *testing.T, queries []metricQuery, answers map[string]*metr
 					stale = append(stale, mr.kind+" of "+mq.q)
 					continue
 				}
-				if loki.Status == 400 && strings.HasPrefix(loki.Error, "parse error") {
+				if pipelineError(loki) && (loki.FirstStep == nil || loki.HTTP == nil) {
+					// A pipeline error is compared only with its first failing step and its complete wire answer.
+					stale = append(stale, mr.kind+" pipeline error proof of "+mq.q)
+					continue
+				}
+				if loki.Status == 400 && strings.HasPrefix(loki.Error, "parse error") && loki.HTTP == nil {
+					// A parse error recorded without its wire answer: re-record the row (the engine keeps it now).
 					c.NotComparable["Loki rejects the query at parse"]++
 					continue
 				}
 				run := runMetricHandler(t, prof, mr, &metricFront{version: prof.version, answers: recorded})
-				// A handler that races its probes, or reads raw rows in parallel chunks, sends a varying set of
-				// requests: a run that sent one the recording lacks is run again (up to 20 times), and only a run
-				// that stays short of an answer is stale.
-				for try := 0; try < 20 && len(answerRequests(run.missing)) > 0; try++ {
-					run = runMetricHandler(t, prof, mr, &metricFront{version: prof.version, answers: recorded})
-				}
+				// One run: its probes are marked deterministic (runMetricHandler), so a run that sends a request the
+				// recording lacks is stale, never run again until it matches.
 				// The background refresh of the stream label names decides no answer (answerRequests): a run may or may
 				// not send it before it ends, so a recording cannot hold it.
 				if missing := answerRequests(run.missing); len(missing) > 0 {
@@ -1486,7 +1647,32 @@ func runMetricDiff(t *testing.T, queries []metricQuery, answers map[string]*metr
 					continue
 				}
 				c.Runs++
-				d := compareMetric(loki, run)
+				d, how := compareMetricLoki(mq.q, loki, run)
+				if len(loki.Choices) > 0 && !pickIndependent(mq.q, loki, run) {
+					t.Errorf("%s %s %s: the classes depend on which recorded Loki answer is the primary", prof.name, mr.kind, mq.q)
+				}
+				if how.pipeline {
+					sec.PipelineErrors = append(sec.PipelineErrors, observePipelineError(prof.name, mr, mq, loki, run, how, len(d.classes) == 0))
+					c.PipelineErrorRuns++
+					if sameCompleteError(loki, run) {
+						c.PipelineErrorPaired++
+					}
+					if how.firstStep {
+						c.PipelineErrorFirstStep++
+					}
+					if how.sameSeriesSame {
+						c.PipelineErrorSameSeries++
+					}
+				}
+				if how.choice != "" {
+					if c.LokiChoices == nil {
+						c.LokiChoices = map[string]int{}
+					}
+					c.LokiChoices[how.choice]++
+				}
+				if how.rankTie {
+					c.RankCutTies++
+				}
 				route := mq.routes[prof.name][mr.kind]
 				notPlan := ""
 				switch {
@@ -1607,12 +1793,15 @@ func checkMetricSection(t *testing.T, got metricSection) {
 	t.Helper()
 	file, readErr := readPlanFile()
 	if os.Getenv("LVP_QUERY_PLAN_UPDATE") == "1" {
-		// The saved section is the baseline: a re-record that moves a count the wrong way writes nothing.
+		// The baseline is the pull request's base section when LVP_PLAN_COVERAGE_BASE names it (the rule
+		// TestMetricCoverageAgainstBase holds a pull request to), else the saved section: a re-record that moves a
+		// count the wrong way writes nothing.
 		var saved metricSection
-		if json.Unmarshal(file["loki_metric_differential"], &saved) == nil && saved.Compared > 0 {
-			if v := metricCoverageViolations(saved, got, allowedMetricGrowth(t)); len(v) > 0 {
-				t.Fatalf("the re-recorded counts move the wrong way, nothing written (growth of the delegated counts needs %s=<open or documented case id>, named in the pull request body):\n%s",
-					metricCoverageAllowEnv, strings.Join(v, "\n"))
+		_ = json.Unmarshal(file["loki_metric_differential"], &saved)
+		if baseline, from := metricUpdateBaseline(t, saved); baseline.Compared > 0 {
+			if v := metricCoverageViolations(baseline, got, allowedMetricGrowth(t)); len(v) > 0 {
+				t.Fatalf("the re-recorded counts move the wrong way against %s, nothing written (growth of the delegated counts needs %s=<open or documented case id>, named in the pull request body):\n%s",
+					from, metricCoverageAllowEnv, strings.Join(v, "\n"))
 			}
 		}
 		writePlanSection(t, file, "loki_metric_differential", got)
@@ -1668,7 +1857,7 @@ func reportMetricDiff(t *testing.T, sec metricSection, examples []metricExample)
 	}
 	if path := os.Getenv("LVP_LOKI_METRIC_DIFF_REPORT"); path != "" {
 		sort.SliceStable(examples, func(i, j int) bool { return examples[i].Class < examples[j].Class })
-		b, _ := json.MarshalIndent(map[string]any{"section": sec, "examples": examples}, "", "  ")
+		b, _ := json.MarshalIndent(map[string]any{"section": sec, "examples": examples, "pipeline_errors": sec.PipelineErrors}, "", "  ")
 		if err := os.WriteFile(path, b, 0o600); err != nil {
 			t.Error(err)
 		}

@@ -864,7 +864,7 @@ func (p *Proxy) vlPostCoalesced(ctx context.Context, key, path string, params ur
 	// hides the unwrap conversion gate and can turn Loki's 400 into a sum.
 	key, _ = p.guardCoalescedQuery(key, params)
 	key += ":scope:" + p.contextScopeFingerprint(ctx)
-	if c := unwrapCheckFrom(ctx); c != nil && (len(c.probes) > 0 || c.json != nil) && !c.sharedNumericRawRead(path) {
+	if c := unwrapCheckFrom(ctx); c != nil && (len(c.probes) > 0 || c.jsonErr() != nil) && !c.sharedNumericRawRead(path) {
 		// The answer is read by this request's unwrap conversion check; another
 		// request's call does not report its hits here. A check without a probe
 		// (it only counts the nan values) records nothing: the rewrite and the
