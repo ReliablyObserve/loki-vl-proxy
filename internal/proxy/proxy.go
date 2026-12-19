@@ -3321,6 +3321,12 @@ func (p *Proxy) handleQueryRange(w http.ResponseWriter, r *http.Request) {
 			p.recordRangeRequest(r.Context(), "query_range", status, time.Since(start))
 			return
 		}
+		// A vector aggregation with a `without` clause over one bare `| logfmt` range function of the identity's class:
+		// the range function through the identity route, aggregated here (logfmt_identity_without.go).
+		if status, served := p.serveLogfmtIdentityWithout(w, r, logqlQuery, false); served {
+			p.recordRangeRequest(r.Context(), "query_range", status, time.Since(start))
+			return
+		}
 		// A nested request of an operand (the binary evaluator's) keeps its parent's decision.
 		if err := p.templateRootRefusal(r.Context(), logqlQuery, false); err != nil {
 			status, served := p.serveTemplatePipeline(w, r, logqlQuery, false)
@@ -3923,6 +3929,12 @@ func (p *Proxy) handleQuery(w http.ResponseWriter, r *http.Request) {
 		// A vector aggregation, a ranking or label_replace over one flagged `| logfmt` leaf of the identity's class
 		// (--strict, --keep-empty): the stage runs on each entry, as Loki runs it (logfmt_identity_route.go).
 		if status, served := p.serveWrappedFlaggedLogfmt(w, r, logqlQuery, true); served {
+			p.metrics.RecordRequest("query", status, time.Since(start))
+			return
+		}
+		// A vector aggregation with a `without` clause over one bare `| logfmt` range function of the identity's class:
+		// the range function through the identity route, aggregated here (logfmt_identity_without.go).
+		if status, served := p.serveLogfmtIdentityWithout(w, r, logqlQuery, true); served {
 			p.metrics.RecordRequest("query", status, time.Since(start))
 			return
 		}

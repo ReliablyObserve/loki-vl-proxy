@@ -84,14 +84,6 @@
     "delegation": "VectorAgg route pipeline",
     "q": "count(sum by(cluster)(count_over_time({service_name=\"parser-matrix-1793533229550679000\"} | json | __error__=\"\" [5m])))"
   },
-  "q-0aab301a3823": {
-    "classes": {
-      "adds a point Loki does not have": "a point Loki does not return is added",
-      "misses a series Loki has": "a series Loki returns is missing"
-    },
-    "delegation": "VectorAgg route pipeline",
-    "q": "avg without (pod) (count_over_time({app=\"uw\"} | logfmt [1m]))"
-  },
   "q-0ac0c53066e8": {
     "classes": {
       "writes another value in the last digits": "a value equals Loki's only within a relative 1e-9 (the digits differ)"
@@ -106,14 +98,6 @@
     },
     "delegation": "VectorAgg route pipeline",
     "q": "sum by (host_id) (count_over_time({app=\"otel-parsed-label\"} | logfmt | drop __error__, __error_details__ | host_id!=\"\" [1m]))"
-  },
-  "q-0c4d43caa8fc": {
-    "classes": {
-      "adds a point Loki does not have": "a point Loki does not return is added",
-      "misses a series Loki has": "a series Loki returns is missing"
-    },
-    "delegation": "VectorAgg route pipeline",
-    "q": "avg without (pod) (count_over_time({app=\"uw\"} | logfmt [30s]))"
   },
   "q-0cb3604c2575": {
     "classes": {
@@ -255,14 +239,6 @@
     },
     "delegation": "VectorAgg route pipeline",
     "q": "avg(count(count_over_time({app=\"uw\"} | logfmt [5m])) by (pod, zone)) by (zone)"
-  },
-  "q-22dc4086c871": {
-    "classes": {
-      "adds a point Loki does not have": "a point Loki does not return is added",
-      "misses a series Loki has": "a series Loki returns is missing"
-    },
-    "delegation": "VectorAgg route pipeline",
-    "q": "count without (pod) (count_over_time({app=\"uw\"} | logfmt [90s]))"
   },
   "q-2319e399bb22": {
     "classes": {
@@ -463,16 +439,6 @@
     "delegation": "LabelReplace operand RangeAgg route unwrap pipeline",
     "q": "label_replace(first_over_time({app=\"api-gateway\"} | json | keep app, duration_ms | unwrap duration_ms [5m]), \"svc\", \"$1\", \"app\", \"(.*)\")"
   },
-  "q-3f6f296266f5": {
-    "classes": {
-      "adds a point Loki does not have": "a point Loki does not return is added",
-      "series: adds a label": "a label Loki does not return is added to the series",
-      "series: misses a label": "a label Loki returns is missing from the series",
-      "series: writes another value of a label": "a label value differs from Loki's"
-    },
-    "delegation": "VectorAgg route pipeline",
-    "q": "avg without (svc) (sum without (pod) (count_over_time({app=\"uw\"} | logfmt [2m])))"
-  },
   "q-3f8237971bff": {
     "classes": {
       "adds a series Loki does not have": "a series Loki does not return is added"
@@ -547,14 +513,6 @@
     "delegation": "RangeAgg route unwrap pipeline",
     "q": "max_over_time({app=\"x\"} | logfmt | drop __error__ | unwrap x | __error__=\"\" | __error_details__=\"\" [5m])"
   },
-  "q-477f946459dc": {
-    "classes": {
-      "adds a point Loki does not have": "a point Loki does not return is added",
-      "misses a series Loki has": "a series Loki returns is missing"
-    },
-    "delegation": "VectorAgg route pipeline",
-    "q": "count without (pod) (rate({app=\"uw\"} | logfmt [150s]))"
-  },
   "q-47b68fbc6c80": {
     "classes": {
       "writes another value": "a value differs from Loki's"
@@ -569,28 +527,12 @@
     "delegation": "VectorAgg route pipeline",
     "q": "sum by (method) (rate({service_name=\"api-gateway\"} | json | status >= 400 [5m]))"
   },
-  "q-4b5d23470f82": {
-    "classes": {
-      "adds a point Loki does not have": "a point Loki does not return is added",
-      "misses a series Loki has": "a series Loki returns is missing"
-    },
-    "delegation": "VectorAgg route pipeline",
-    "q": "avg without (pod) (count_over_time({app=\"uw\"} | logfmt [90s]))"
-  },
   "q-4ddca19af092": {
     "classes": {
       "answers status 200 where Loki answers 400": "Loki fails the query on a pipeline error series; the proxy answers 200"
     },
     "delegation": "VectorAgg route pipeline",
     "q": "sum(count_over_time({service_name=\"api-gateway\"} | json | status >= 500 [1m]))"
-  },
-  "q-4fd1df315cf0": {
-    "classes": {
-      "adds a point Loki does not have": "a point Loki does not return is added",
-      "misses a series Loki has": "a series Loki returns is missing"
-    },
-    "delegation": "VectorAgg route pipeline",
-    "q": "count without (pod) (count_over_time({app=\"uw\"} | logfmt [5m]))"
   },
   "q-502b4758933f": {
     "classes": {
@@ -844,15 +786,6 @@
     "delegation": "RangeAgg LogSelect unpack label read",
     "q": "max_over_time({app=\"x\"} | unpack | unwrap duration_seconds(x) | k!=\"a\" | __error__!=\"SampleExtractionErr\" [30s])"
   },
-  "q-6ac6d8b8d19b": {
-    "classes": {
-      "adds a point Loki does not have": "a point Loki does not return is added",
-      "misses a series Loki has": "a series Loki returns is missing",
-      "writes another value": "a value differs from Loki's"
-    },
-    "delegation": "VectorAgg route pipeline",
-    "q": "avg without (pod) (rate({app=\"uw\"} | logfmt [5m]))"
-  },
   "q-6c8c79541e25": {
     "classes": {
       "answers status 200 where Loki answers 400": "Loki fails the query on a pipeline error series; the proxy answers 200"
@@ -937,14 +870,6 @@
     },
     "delegation": "RangeAgg LogSelect unpack label read",
     "q": "count_over_time({app=\"x\"} | unpack | a=\"1\" [5m])"
-  },
-  "q-7e048219d4c5": {
-    "classes": {
-      "adds a point Loki does not have": "a point Loki does not return is added",
-      "misses a series Loki has": "a series Loki returns is missing"
-    },
-    "delegation": "VectorAgg route pipeline",
-    "q": "count without (pod) (rate({app=\"uw\"} | logfmt [30s]))"
   },
   "q-80a14dfb8997": {
     "classes": {
@@ -1061,14 +986,6 @@
     "delegation": "VectorAgg route unwrap pipeline",
     "q": "sum(last_over_time({service_name=\"payment-service\"} | logfmt | keep service_name, amount | unwrap amount [5m]))"
   },
-  "q-93af1e7c5bd1": {
-    "classes": {
-      "adds a point Loki does not have": "a point Loki does not return is added",
-      "misses a series Loki has": "a series Loki returns is missing"
-    },
-    "delegation": "VectorAgg route pipeline",
-    "q": "max without (pod) (rate({app=\"uw\"} | logfmt [150s]))"
-  },
   "q-943137b96aa5": {
     "classes": {
       "adds a series Loki does not have": "a series Loki does not return is added",
@@ -1079,14 +996,6 @@
     },
     "delegation": "RangeAgg route pipeline",
     "q": "count_over_time({service_name=\"api-gateway\"} | logfmt | detected_level!=\"info\" [5m])"
-  },
-  "q-967dfb872cec": {
-    "classes": {
-      "adds a point Loki does not have": "a point Loki does not return is added",
-      "misses a series Loki has": "a series Loki returns is missing"
-    },
-    "delegation": "VectorAgg route pipeline",
-    "q": "min without (pod) (rate({app=\"uw\"} | logfmt [1m]))"
   },
   "q-96ae98412c5b": {
     "classes": {
@@ -1413,14 +1322,6 @@
     "delegation": "RangeAgg route unwrap pipeline",
     "q": "sum_over_time({app=\"uw\"} | json | unwrap amount | __error__=\"\" [5m])"
   },
-  "q-c7008f60cd88": {
-    "classes": {
-      "adds a point Loki does not have": "a point Loki does not return is added",
-      "misses a series Loki has": "a series Loki returns is missing"
-    },
-    "delegation": "VectorAgg route pipeline",
-    "q": "count without (pod) (rate({app=\"uw\"} | logfmt [90s]))"
-  },
   "q-cac5b7a27e15": {
     "classes": {
       "adds a series Loki does not have": "a series Loki does not return is added",
@@ -1443,13 +1344,6 @@
     },
     "delegation": "RangeAgg route pipeline",
     "q": "count_over_time({service_name=\"api-gateway\"} | json [3m])"
-  },
-  "q-ce49b8ddc6b2": {
-    "classes": {
-      "writes another value": "a value differs from Loki's"
-    },
-    "delegation": "VectorAgg route pipeline",
-    "q": "max by () (avg without (pod) (rate({app=\"uw\"} | logfmt [5m])))"
   },
   "q-ce8d77ee69f5": {
     "classes": {
@@ -1581,13 +1475,6 @@
     "delegation": "LabelReplace operand VectorAgg",
     "q": "label_replace( sum by (job) ( sum_over_time( {service_name=\"api-gateway\"} |= \"level=error\" | json | avg=5 and bar<25ms | unwrap duration(latency) | __error__!~\".*\" [5m] offset 1h ) / count_over_time({service_name=\"api-gateway\"} | logfmt | label_format foo=bar[5m] offset 1h) ), \"foo\", \"$1\", \"service\", \"(.*):.*\" )"
   },
-  "q-e4045447000f": {
-    "classes": {
-      "writes another value": "a value differs from Loki's"
-    },
-    "delegation": "VectorAgg route pipeline",
-    "q": "count(max(count_over_time({app=\"uw\"} | logfmt [5m])) without (baz)) by (zone)"
-  },
   "q-e49d276bcd86": {
     "classes": {
       "adds a series Loki does not have": "a series Loki does not return is added"
@@ -1630,14 +1517,6 @@
     "delegation": "VectorAgg route operand",
     "q": "sum(topk(2, stddev by (app) (count_over_time({env=\"production\"}[5m]))))"
   },
-  "q-e9cb8a98a0d1": {
-    "classes": {
-      "adds a point Loki does not have": "a point Loki does not return is added",
-      "misses a series Loki has": "a series Loki returns is missing"
-    },
-    "delegation": "VectorAgg route pipeline",
-    "q": "avg without (pod) (rate({app=\"uw\"} | logfmt [1m]))"
-  },
   "q-ea7a9a7df241": {
     "classes": {
       "writes another value": "a value differs from Loki's"
@@ -1651,22 +1530,6 @@
     },
     "delegation": "RangeAgg route unwrap pipeline",
     "q": "sum_over_time({app=\"uw\"} | json | unwrap amount | __error__=\"\" [150s] offset 1m)"
-  },
-  "q-f02cba4d0eab": {
-    "classes": {
-      "adds a point Loki does not have": "a point Loki does not return is added",
-      "misses a series Loki has": "a series Loki returns is missing"
-    },
-    "delegation": "VectorAgg route pipeline",
-    "q": "avg without (pod) (rate({app=\"uw\"} | logfmt [90s]))"
-  },
-  "q-f2e91ada32af": {
-    "classes": {
-      "adds a point Loki does not have": "a point Loki does not return is added",
-      "misses a series Loki has": "a series Loki returns is missing"
-    },
-    "delegation": "VectorAgg route pipeline",
-    "q": "min without (pod) (rate({app=\"uw\"} | logfmt [90s]))"
   },
   "q-f3679e62c350": {
     "classes": {

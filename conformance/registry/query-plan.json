@@ -360,7 +360,7 @@
       "VectorAgg stddev parsed label operand": 2,
       "VectorAgg without empty": 2
     },
-    "delegated_differ_rows": 238,
+    "delegated_differ_rows": 221,
     "profiles": {
       "v1.49 loki profile": {
         "instant": {
@@ -405,7 +405,7 @@
           },
           "plan_matches_loki": 1090,
           "plan_matches_loki_empty": 350,
-          "translator_matches_loki": 2429,
+          "translator_matches_loki": 2446,
           "float_tolerance": 0,
           "plan_differs_by_class": {
             "adds a point Loki does not have": 10,
@@ -416,20 +416,20 @@
             "series: adds detected_level": 1
           },
           "translator_differs_by_class": {
-            "adds a point Loki does not have": 32,
+            "adds a point Loki does not have": 17,
             "adds a series Loki does not have": 34,
             "answers status 200 where Loki answers 400": 50,
             "answers status 400 where Loki answers 200": 1,
             "misses a point Loki has": 23,
-            "misses a series Loki has": 28,
-            "series: adds a label": 19,
+            "misses a series Loki has": 14,
+            "series: adds a label": 18,
             "series: adds detected_level": 2,
-            "series: misses a label": 25,
+            "series: misses a label": 24,
             "series: misses an _extracted label": 1,
-            "series: writes another value of a label": 4,
+            "series: writes another value of a label": 3,
             "series: writes another value of detected_level": 1,
             "writes another error text": 11,
-            "writes another value": 45,
+            "writes another value": 42,
             "writes another value in the last digits": 8
           }
         },
@@ -444,27 +444,27 @@
           },
           "plan_matches_loki": 1140,
           "plan_matches_loki_empty": 374,
-          "translator_matches_loki": 2441,
+          "translator_matches_loki": 2458,
           "float_tolerance": 3,
           "plan_differs_by_class": {
             "adds a point Loki does not have": 8,
             "misses a point Loki has": 8
           },
           "translator_differs_by_class": {
-            "adds a point Loki does not have": 32,
+            "adds a point Loki does not have": 17,
             "adds a series Loki does not have": 22,
             "answers status 200 where Loki answers 400": 50,
             "answers status 400 where Loki answers 200": 1,
             "misses a point Loki has": 16,
-            "misses a series Loki has": 26,
-            "series: adds a label": 11,
+            "misses a series Loki has": 12,
+            "series: adds a label": 10,
             "series: adds detected_level": 1,
-            "series: misses a label": 26,
+            "series: misses a label": 25,
             "series: misses an _extracted label": 1,
-            "series: writes another value of a label": 4,
+            "series: writes another value of a label": 3,
             "series: writes another value of detected_level": 2,
             "writes another error text": 14,
-            "writes another value": 39,
+            "writes another value": 36,
             "writes another value in the last digits": 10
           }
         },
@@ -479,7 +479,7 @@
           },
           "plan_matches_loki": 1038,
           "plan_matches_loki_empty": 312,
-          "translator_matches_loki": 2456,
+          "translator_matches_loki": 2471,
           "float_tolerance": 0,
           "plan_differs_by_class": {
             "adds a point Loki does not have": 7,
@@ -489,15 +489,15 @@
             "series: adds detected_level": 1
           },
           "translator_differs_by_class": {
-            "adds a point Loki does not have": 26,
+            "adds a point Loki does not have": 12,
             "adds a series Loki does not have": 26,
             "answers status 200 where Loki answers 400": 50,
             "answers status 400 where Loki answers 200": 1,
             "misses a point Loki has": 3,
-            "misses a series Loki has": 37,
+            "misses a series Loki has": 23,
             "series: adds a label": 12,
             "series: adds detected_level": 2,
-            "series: misses a label": 28,
+            "series: misses a label": 27,
             "series: misses an _extracted label": 1,
             "series: writes another value of detected_level": 1,
             "writes another error text": 26,
@@ -549,7 +549,7 @@
           },
           "plan_matches_loki": 1090,
           "plan_matches_loki_empty": 350,
-          "translator_matches_loki": 2429,
+          "translator_matches_loki": 2446,
           "float_tolerance": 0,
           "plan_differs_by_class": {
             "adds a point Loki does not have": 10,
@@ -560,20 +560,20 @@
             "series: adds detected_level": 1
           },
           "translator_differs_by_class": {
-            "adds a point Loki does not have": 32,
+            "adds a point Loki does not have": 17,
             "adds a series Loki does not have": 34,
             "answers status 200 where Loki answers 400": 50,
             "answers status 400 where Loki answers 200": 1,
             "misses a point Loki has": 23,
-            "misses a series Loki has": 28,
-            "series: adds a label": 19,
+            "misses a series Loki has": 14,
+            "series: adds a label": 18,
             "series: adds detected_level": 2,
-            "series: misses a label": 25,
+            "series: misses a label": 24,
             "series: misses an _extracted label": 1,
-            "series: writes another value of a label": 4,
+            "series: writes another value of a label": 3,
             "series: writes another value of detected_level": 1,
             "writes another error text": 11,
-            "writes another value": 45,
+            "writes another value": 42,
             "writes another value in the last digits": 8
           }
         },
@@ -588,27 +588,27 @@
           },
           "plan_matches_loki": 1140,
           "plan_matches_loki_empty": 374,
-          "translator_matches_loki": 2441,
+          "translator_matches_loki": 2458,
           "float_tolerance": 3,
           "plan_differs_by_class": {
             "adds a point Loki does not have": 8,
             "misses a point Loki has": 8
           },
           "translator_differs_by_class": {
-            "adds a point Loki does not have": 32,
+            "adds a point Loki does not have": 17,
             "adds a series Loki does not have": 22,
             "answers status 200 where Loki answers 400": 50,
             "answers status 400 where Loki answers 200": 1,
             "misses a point Loki has": 16,
-            "misses a series Loki has": 26,
-            "series: adds a label": 11,
+            "misses a series Loki has": 12,
+            "series: adds a label": 10,
             "series: adds detected_level": 1,
-            "series: misses a label": 26,
+            "series: misses a label": 25,
             "series: misses an _extracted label": 1,
-            "series: writes another value of a label": 4,
+            "series: writes another value of a label": 3,
             "series: writes another value of detected_level": 2,
             "writes another error text": 14,
-            "writes another value": 39,
+            "writes another value": 36,
             "writes another value in the last digits": 10
           }
         },
@@ -623,7 +623,7 @@
           },
           "plan_matches_loki": 1038,
           "plan_matches_loki_empty": 312,
-          "translator_matches_loki": 2456,
+          "translator_matches_loki": 2471,
           "float_tolerance": 0,
           "plan_differs_by_class": {
             "adds a point Loki does not have": 7,
@@ -633,15 +633,15 @@
             "series: adds detected_level": 1
           },
           "translator_differs_by_class": {
-            "adds a point Loki does not have": 26,
+            "adds a point Loki does not have": 12,
             "adds a series Loki does not have": 26,
             "answers status 200 where Loki answers 400": 50,
             "answers status 400 where Loki answers 200": 1,
             "misses a point Loki has": 3,
-            "misses a series Loki has": 37,
+            "misses a series Loki has": 23,
             "series: adds a label": 12,
             "series: adds detected_level": 2,
-            "series: misses a label": 28,
+            "series: misses a label": 27,
             "series: misses an _extracted label": 1,
             "series: writes another value of detected_level": 1,
             "writes another error text": 26,

@@ -291,6 +291,38 @@ func RootLogfmtIdentity(p *queryplan.Plan) bool {
 	return ok && !parser.Strict && !parser.KeepEmpty
 }
 
+// WithoutOverLogfmtIdentity reports vector aggregations (sum, avg, min, max, count) at the root whose innermost one,
+// over a range function of RootLogfmtIdentity's shape, has a `without` clause. Loki groups such a clause by every label
+// of its operand's series but the excluded ones, the keys the parser extracts included, so the operand is the
+// identity's series, aggregated in the proxy; a stats read grouped by named fields cannot name keys it does not know.
+// An innermost `by` clause names its labels: the aggregations above it read only those.
+func WithoutOverLogfmtIdentity(p *queryplan.Plan) bool {
+	if p == nil {
+		return false
+	}
+	without := false
+	n := p.Root
+	for {
+		v, ok := n.(*queryplan.VectorAgg)
+		if !ok {
+			break
+		}
+		switch v.Op {
+		case logql.VectorSum, logql.VectorAvg, logql.VectorMin, logql.VectorMax, logql.VectorCount:
+		default:
+			return false
+		}
+		without = v.By != nil && v.By.Without // the innermost aggregation's clause, the one over the range function
+		n = v.In
+	}
+	ra, ok := n.(*queryplan.RangeAgg)
+	if !ok || !without {
+		return false
+	}
+	parser, ok := logfmtIdentityParser(ra)
+	return ok && !parser.Strict && !parser.KeepEmpty
+}
+
 // logfmtIdentityParser is the one logfmt stage of a range function the identity reads (RootLogfmtIdentity's shape),
 // with or without its flags.
 func logfmtIdentityParser(ra *queryplan.RangeAgg) (*queryplan.Parse, bool) {

@@ -154,3 +154,33 @@ func foldWalk(ranges []rune) int {
 	}
 	return n
 }
+
+// TestWithoutOverLogfmtIdentity: aggregations whose innermost one has a `without` clause over a bare `| logfmt` range
+// function of the identity's shape are the identity's operand folded in the proxy; an innermost `by` clause, a flagged
+// or listed stage, another stage, a ranking or another aggregation are not.
+//
+// conformance: semantics/logfmt-without-parsed-labels-dropped
+func TestWithoutOverLogfmtIdentity(t *testing.T) {
+	for q, want := range map[string]bool{
+		`sum without (pod) (count_over_time({app="a"} | logfmt [5m]))`:                      true,
+		`sum without (pod, level) (rate({app="a"} | logfmt [5m]))`:                          true,
+		`count without (pod) (bytes_over_time({app="a"} | logfmt [5m]))`:                    true,
+		`max without () (bytes_rate({app="a"} | logfmt [5m]))`:                              true,
+		`sum by (path) (avg without (pod) (count_over_time({app="a"} | logfmt [5m])))`:      true,
+		`sum by (path) (count_over_time({app="a"} | logfmt [5m]))`:                          false,
+		`max without (pod) (sum by (pod, path) (count_over_time({app="a"} | logfmt [5m])))`: false,
+		`sum(count_over_time({app="a"} | logfmt [5m]))`:                                     false,
+		`sum without (pod) (count_over_time({app="a"} | logfmt --strict [5m]))`:             false,
+		`sum without (pod) (count_over_time({app="a"} | logfmt path [5m]))`:                 false,
+		`sum without (pod) (count_over_time({app="a"} | logfmt | path="/x" [5m]))`:          false,
+		`sum without (pod) (count_over_time({app="a"} | json [5m]))`:                        false,
+		`stddev without (pod) (count_over_time({app="a"} | logfmt [5m]))`:                   false,
+		`topk(2, sum without (pod) (count_over_time({app="a"} | logfmt [5m])))`:             false,
+		`sum without (pod) (sum_over_time({app="a"} | logfmt | unwrap n [5m]))`:             false,
+		`count_over_time({app="a"} | logfmt [5m])`:                                          false,
+	} {
+		if got := WithoutOverLogfmtIdentity(planOf(t, q)); got != want {
+			t.Errorf("%s: %v, want %v", q, got, want)
+		}
+	}
+}

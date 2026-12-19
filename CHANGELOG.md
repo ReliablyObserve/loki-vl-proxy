@@ -59,6 +59,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `sum`, `avg`, `min`, `max` and `count` with a `without` clause over a bare `| logfmt` range function (for example
+  `sum without (pod) (count_over_time({app="checkout"} | logfmt [5m]))`, and aggregations over such a `without`) now
+  keep the keys the parser extracts, as Loki does: the series are every label of the range function's series but the excluded ones, a key named like a
+  stream label as `<key>_extracted`. Before, the proxy grouped by the stream labels alone and dropped every parsed
+  key (3 series where Loki answers 27). The range function is read through the logfmt identity route and aggregated
+  in the proxy; the series limit is counted on the aggregation's series, as Loki counts it. A Logs Drilldown request,
+  a range function with an offset and a window past the identity's line bound keep the previous answer.
 - A bare `| logfmt` range function whose window's distinct lines read past the buffered response bound (for example
   `count_over_time({app="auth-service"} | logfmt [5m])` over a busy day) now answers Loki's message-size error (500
   ResourceExhausted, the log line naming `-backend-max-buffered-response-bytes`) instead of a plain-text `Internal
