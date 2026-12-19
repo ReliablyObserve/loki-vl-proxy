@@ -19,7 +19,7 @@ import (
 // aliasFreeMembers are the members of LabelTranslator that read its settings only, never a learned alias: a request
 // path may read them on the configured translator.
 var aliasFreeMembers = map[string]bool{
-	"ToLoki": true, "IsPassthrough": true, "listsAliases": true, "answersBothNames": true, "addBothNames": true,
+	"ToLoki": true, "ToLokiStream": true, "nameOf": true, "IsPassthrough": true, "listsAliases": true, "answersBothNames": true, "addBothNames": true,
 	"addBothNamesFJ": true, "withBothNamesBody": true, "style": true, "vlToLoki": true, "lokiToVL": true,
 	"translateOTel": true, "labelMode": true, "listing": true, "metadataFieldExposures": true,
 	"ResolveMetadataCandidates": true, "firstLabelCandidate": true, "isAliasLabel": true, "aliasField": true,
@@ -38,6 +38,8 @@ var aliasFreeMembers = map[string]bool{
 var aliasReadingMembers = map[string]bool{
 	"ToVL": true, "LearnFieldAliases": true, "learnFieldAliasesFromMap": true, "ResolveLabelCandidates": true,
 	"TranslateLabelsList": true, "TranslateLabelsMap": true, "TranslateLabelsMapInto": true, "resolveLearnedAlias": true,
+	"TranslateStreamLabelsMap": true, "TranslateStreamLabelsMapInto": true, "TranslateRowLabelsMap": true,
+	"translateLabelsMap": true, "translateLabelsMapInto": true, "LearnStreamFieldAliases": true, "learnAliases": true,
 	"forAliasScope": true, "aliasMemoKey": true, "SetTranslateOTel": true, "SetFieldMappingLabelMode": true,
 	"learnedScopes": true, "learned": true, "scopeKey": true,
 }

@@ -1034,7 +1034,7 @@ func (p *Proxy) indexLabelTailEntry(lt *LabelTranslator, vlLine map[string]inter
 		labels[k] = v
 	}
 	if !lt.IsPassthrough() {
-		labels = lt.TranslateLabelsMap(labels)
+		labels = lt.TranslateStreamLabelsMap(labels)
 	}
 	if lt.answersBothNames() {
 		lt.addBothNames(labels, nil)

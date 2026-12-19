@@ -1502,6 +1502,7 @@ def measure(args, sel, out, base_sha, meta=None, baseline=None, bounds=None):
         # The first profile runs on the Loki the seed writes to: its requests that need the newest hours in the
         # ingesters are sent before the seed's flush (perf_matrix.read_pre_flush_loki).
         st.alike_keys = any(name == "unwrap-alike-keys" for _, name, _ in runs)
+        st.stream_names = any(name == "stream-label-names" for _, name, _ in runs)
         early = pre_flush_loki_requests(plans, runs, sel, spec, args, profiles[0], st.loki) if profiles else []
         if early:
             path = os.path.join(out, "pre-flush-loki.json")

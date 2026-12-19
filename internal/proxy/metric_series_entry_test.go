@@ -77,7 +77,7 @@ func refBuildMetricSeriesEntry(p *Proxy, streamStr, levelStr string, derived *st
 			}
 		}
 	}
-	translated := p.labelTranslator.TranslateLabelsMap(metricLabels)
+	translated := p.labelTranslator.TranslateStreamLabelsMap(metricLabels)
 	return &metricSeriesCacheEntry{metricLabels: metricLabels, translated: translated, key: refCanonicalLabelsKey(translated)}
 }
 
@@ -222,10 +222,10 @@ func FuzzBuildMetricSeriesEntryMatchesReference(f *testing.F) {
 		want := refBuildMetricSeriesEntry(p, c.stream, c.level, c.derived, c.groupBy, c.byExplicit, c.orig)
 		written := map[string]string{}
 		for k, v := range want.metricLabels {
-			if w, ok := written[p.labelTranslator.ToLoki(k)]; ok && w != v {
+			if w, ok := written[p.labelTranslator.ToLokiStream(k)]; ok && w != v {
 				return
 			}
-			written[p.labelTranslator.ToLoki(k)] = v
+			written[p.labelTranslator.ToLokiStream(k)] = v
 		}
 		checkSeriesEntry(t, p, c)
 	})

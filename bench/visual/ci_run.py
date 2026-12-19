@@ -270,15 +270,38 @@ REPEAT_ORDERS = (("pr", "main"), ("main", "pr"))  # the first pass asked main fi
 FLUSH_QUIET_S, FLUSH_QUIET_CAP_S = 2.0, 10.0
 
 
+def resource_answers_differ_only(r):
+    """The row's data differs from the base's in resource answers only (the label lists Grafana asks for), and the PR
+    differs from Loki in nothing the PR changed.
+
+    That is the page of a fixed case whose answers moved to Loki's (a label name the PR now keeps as pushed): the
+    browser gets the same requests and does the same work, only on other names. A difference from Loki that the base
+    has too, in the same words (compare.py: not in loki_new), and that is a resource answer (an index/stats body, a
+    volume), is not the PR's: the PR neither introduced nor moved it. A page whose query or panel data differs, whose
+    PR differs from Loki in a request, a series or a resource the base did not (loki_new), or whose Loki capture is
+    missing although Loki holds the range, is not this."""
+    diffs = r.get("main_pr_diffs") or []
+    return (bool(diffs) and all(str(d).startswith("resource ") for d in diffs)
+            and all(str(d).startswith("resource ") for d in r.get("loki_diffs") or [])
+            and not r.get("loki_new") and not r.get("loki_missing"))
+
+
 def runtime_repeat_candidate(r, recaptured=()):
     """A static capture whose only finding is a base-vs-PR runtime regression of the first pass.
 
     Not a recaptured row (its observations stay under keep_runtime_observations), not a fix page (its findings are
     against Loki, `runtime regression vs Loki:`, and Loki's results cache ignores no-cache), and nothing else that fails
-    the row: no data difference, settled, no "No data" panel or error banner only the PR shows, no error answer."""
+    the row: no data difference, settled, no "No data" panel or error banner only the PR shows, no error answer.
+
+    The one data difference allowed is resource answers equal to Loki's (resource_answers_differ_only). The first
+    pass loads the base first and the PR second, and on such pages the PR showed a second or so more in the first pass
+    and none in cold pairs that alternate the order (the same three requests either way): the first pass alone cannot
+    decide the gate, the median of the cold repeats does. The data difference itself is judged as before."""
     problems = r.get("runtime_problems") or []
+    sole_data_difference = resource_answers_differ_only(r) and not needs_second_look({**r, "main_pr_diffs": []})
     return (r["range"] != "live" and f"{r['page']} {r['range']}" not in set(recaptured) and bool(problems)
-            and all(p.startswith(REGRESSION) for p in problems) and not needs_second_look(r) and not r.get("errors_pr")
+            and all(p.startswith(REGRESSION) for p in problems) and (not needs_second_look(r) or sole_data_difference)
+            and not r.get("errors_pr")
             and not ui_problems(r.get("ui_main") or {}, r.get("ui_pr") or {}, loki_ui_for_gate(r)))
 
 

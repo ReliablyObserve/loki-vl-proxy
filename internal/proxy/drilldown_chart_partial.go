@@ -183,7 +183,7 @@ func (p *Proxy) drilldownChartLayer(endpoint, route string, next http.HandlerFun
 		if served {
 			return
 		}
-		ref := p.drilldownLastAnswerFor(r, "query_range", orgID)
+		ref := p.drilldownChartLastAnswer(r, orgID)
 		if !ref.ok {
 			next.ServeHTTP(w, r)
 			return
@@ -662,4 +662,11 @@ func spliceDrilldownChart(cut, prev []byte, cutNs, untilNs, stepNs int64) ([]byt
 		return nil, 0, false
 	}
 	return body, newest, true
+}
+
+// drilldownChartLastAnswer is the last-answer reference of a Drilldown chart
+// request. Its key carries the log line version, so an answer made under an
+// earlier label naming rule is never served as the chart's last answer.
+func (p *Proxy) drilldownChartLastAnswer(r *http.Request, orgID string) drilldownLastAnswerRef {
+	return p.drilldownLastAnswerFor(r, "query_range", orgID, logLineCacheKeyVersion)
 }

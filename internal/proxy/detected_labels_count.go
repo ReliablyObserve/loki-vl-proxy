@@ -108,7 +108,7 @@ func (p *Proxy) streamFieldNamesFromMemory(ctx context.Context, params url.Value
 	}
 	p.observeInternalOperation(ctx, "metadata_inventory", "memory", time.Since(now))
 	names := listingValues(items)
-	p.labelsFor(ctx).LearnFieldAliases(names)
+	p.labelsFor(ctx).LearnStreamFieldAliases(names)
 	return names, true
 }
 

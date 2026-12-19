@@ -72,6 +72,20 @@ class StackFixtureTest(unittest.TestCase):
         self.assertTrue(all(900 * 1_000_000_000 < age < 3600 * 1_000_000_000 for age in ages))
         self.assertEqual([a - b for a, b in zip(ages, ages[1:])], [60 * 1_000_000_000] * 3)
 
+    def test_stream_names_fixture_pushes_the_names_as_written_outside_the_landing_page(self):
+        backend = type("Backend", (), {"loki": "http://loki", "vl": "http://vl"})()
+        with patch.object(stack.urllib.request, "urlopen") as send:
+            stack.seed_stream_names_fixture(backend, 7200)
+        loki, vl = [call.args[0] for call in send.call_args_list]
+        self.assertEqual(loki.data, vl.data)
+        stream = json.loads(loki.data)["streams"][0]
+        self.assertEqual(stream["stream"]["service_name"], "slname-visual")
+        for name in ("a__b", "a_", "__x", "_x", "a_b", "Ab__C"):
+            self.assertEqual(stream["stream"][name], "v-" + name)
+        ages = [7200 * 1_000_000_000 - int(ts) for ts, _ in stream["values"]]
+        self.assertTrue(all(900 * 1_000_000_000 < age < 3600 * 1_000_000_000 for age in ages))
+        self.assertTrue(all(len(line) > 600 and line == line.rstrip() for _, line in stream["values"]))
+
     def test_nested_keys_fixture_keeps_source_order_and_the_winning_minimum(self):
         backend = type("Backend", (), {"loki": "http://loki", "vl": "http://vl"})()
         with patch.object(stack.urllib.request, "urlopen") as send:

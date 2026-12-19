@@ -17,15 +17,17 @@ import (
 // bumping it makes entries written by older binaries unreachable everywhere.
 // "@full-range-form-v5": earlier responses included data for empty lists.
 // Inventory entries store names independently of the response envelope and
-// retain the v4 corrections to stored label names.
+// retain the v4 corrections to stored label names (and the "+stream-names" fence below).
 // "@full-range-form-v4": older binaries trimmed a trailing underscore from a stored label name and collapsed a
 // double-underscore wrapper under -label-style=underscores (`a_` as `a`, `__name__` as `_name`), where Loki keeps both.
+// "+stream-names" (appended to the form version): older binaries renamed a stream label's name as they rename a stored field's (`a__b` as `a_b`, `a_`
+// as `a`, `__x` as `_x`), where Loki keeps every stream label under the name it was pushed with.
 // "@full-range-form-v3": older binaries cached answers covering only the most recent
 // minutes (names) or hours (values) of the requested range. '@' cannot appear
 // in a Loki label name or in an encoded query string, so versioned keys never
 // collide with unversioned ones. The form version also fences entries written
 // by POST requests whose body parameters were absent from the key.
-const labelMetadataCacheKeyVersion = "@full-range-form-v5"
+const labelMetadataCacheKeyVersion = "@full-range-form-v5+stream-names"
 
 // labelParamsIgnoredCacheKeyVersion follows labelMetadataCacheKeyVersion in the
 // /labels and /label/{name}/values keys of a proxy that ignores the browse
@@ -38,7 +40,7 @@ const labelParamsIgnoredCacheKeyVersion = "@params-ignored-v1"
 // Older binaries cached volumes as line counts stamped
 // at bucket starts; volumes are now bytes stamped like Loki. The form version
 // fences entries written under URL-only POST identities.
-const volumeCacheKeyVersion = "@bytes-form-v3"
+const volumeCacheKeyVersion = "@bytes-form-v3+stream-names"
 
 // indexStatsCacheKeyVersion fences URL-only POST identities, which could omit
 // a selector or window and collide with a different request's response.
@@ -53,7 +55,7 @@ const indexStatsCacheKeyVersion = "@form-v1"
 // projected level field from JSON/logfmt extraction-list lines and their range
 // metrics. v3 had already fenced wrapped _msg and missing-message placeholder
 // responses.
-const logLineCacheKeyVersion = "line-v7"
+const logLineCacheKeyVersion = "line-v7+stream-names"
 
 // detectedMetadataCacheKeyVersion versions the cache keys of /detected_fields,
 // /detected_field/{name}/values and /detected_labels. "@detected-level-form-v3" fences the trimmed label names of
@@ -61,11 +63,11 @@ const logLineCacheKeyVersion = "line-v7"
 // older binaries listed detected_level with parsers and the stored level
 // values, and hid a detected_level stream label. The form version also fences
 // entries written under URL-only POST identities.
-const detectedMetadataCacheKeyVersion = "@detected-level-form-v3"
+const detectedMetadataCacheKeyVersion = "@detected-level-form-v3+stream-names"
 
 // seriesCacheKeyVersion versions the cache keys of /series answers: "@label-names-v1" fences the trimmed label names
-// of older binaries (labelMetadataCacheKeyVersion).
-const seriesCacheKeyVersion = "@label-names-v1"
+// of older binaries, "+stream-names" the renamed stream label names (labelMetadataCacheKeyVersion).
+const seriesCacheKeyVersion = "@label-names-v1+stream-names"
 
 // detectedFieldsVersion fences both the scan and the reply for /detected_fields.
 // Older answers typed bare zero as a duration or missed the extracted suffix.
@@ -98,7 +100,7 @@ func (p *Proxy) exactFieldSampleWindow(endpoint string, r *http.Request) bool {
 func readCacheKeyVersion(endpoint string) string {
 	switch endpoint {
 	case "label_inventory":
-		return "@full-range-form-v4"
+		return "@full-range-form-v4+stream-names"
 	case "labels", "label_values":
 		return labelMetadataCacheKeyVersion
 	case "volume", "volume_range":

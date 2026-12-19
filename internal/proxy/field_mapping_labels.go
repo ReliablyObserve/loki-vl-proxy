@@ -269,7 +269,7 @@ func (lt *LabelTranslator) listedNames(vlField string, one *[1]string) []string 
 	if names, ok := lt.listing[vlField]; ok {
 		return names
 	}
-	one[0] = lt.ToLoki(vlField)
+	one[0] = lt.ToLokiStream(vlField)
 	return one[:]
 }
 
@@ -376,7 +376,7 @@ func (lt *LabelTranslator) answerName(label string) (string, bool) {
 	if !ok {
 		return "", false
 	}
-	return lt.ToLoki(field), true
+	return lt.ToLokiStream(field), true
 }
 
 // addRequestedNames gives labels, keyed by answer names, a value under each of
@@ -403,7 +403,7 @@ func (lt *LabelTranslator) otherListedNames(labels map[string]string) []string {
 	}
 	var out []string
 	for field, names := range lt.listing {
-		if labels[lt.ToLoki(field)] == "" {
+		if labels[lt.ToLokiStream(field)] == "" {
 			continue
 		}
 		for _, name := range names {
@@ -446,7 +446,7 @@ func (p *Proxy) declaredListingNames(lt *LabelTranslator, listed []string) []str
 		return nil
 	}
 	// The default mode learns these from the listing it appends them to.
-	lt.LearnFieldAliases(p.declaredLabelFields)
+	lt.LearnStreamFieldAliases(p.declaredLabelFields)
 	have := make(map[string]struct{}, len(listed))
 	for _, field := range listed {
 		have[field] = struct{}{}
@@ -472,7 +472,7 @@ func (p *Proxy) declaredListingNames(lt *LabelTranslator, listed []string) []str
 		if _, mapped := lt.listing[field]; mapped {
 			out = appendUniqueString(out, lt.baseName(field))
 		} else {
-			out = appendUniqueString(out, lt.ToLoki(field))
+			out = appendUniqueString(out, lt.ToLokiStream(field))
 		}
 	}
 	return out

@@ -1,0 +1,58 @@
+id: profiles/json-answers-trailing-newline
+title: JSON answers end with a newline in Loki; the proxy's metadata answers end with it only when written fresh, and some never do
+proves:
+  - loki_api_v1_detected_labels
+  - loki_api_v1_detected_fields
+  - loki_api_v1_index_volume
+  - loki_api_v1_labels
+  - loki_api_v1_label_name_values
+consumer: explore
+why: |
+  Every recorded Loki 3.7.10 JSON answer of the metadata routes ends with a
+  newline (bench/ab/tests/fixtures/loki-metadata-protocol.json, the labels,
+  label values, series, detected labels and volume bodies;
+  bench/ab/tests/fixtures/loki-detected-labels-window.json, the listed body
+  `{"detectedLabels":[...]}` and the empty body `{}`, each ending `\n`).
+
+  Measured on this branch and, identically, on main (one request, then its
+  exact repeat, both from the response cache of one process):
+    detected_labels, detected_fields, index/volume: fresh answer ends with the
+      newline, the repeat (read from the cache) does not;
+    labels, series, label values: neither the fresh answer nor the repeat
+      ends with it.
+  The restart path shows the same: a detected labels answer read from the disk
+  tier is one byte shorter than the one the first proxy wrote. The cause is
+  the cache serve path, not the stream label name rule: the answers are
+  cached as json.Marshal output (setEndpointJSONCacheWithTTL,
+  storeAndWriteJSONAnswer, the Drilldown last answer) and written fresh by the
+  encoder that adds the newline (writeJSON), and the labels, series and label
+  values handlers write the marshalled body with none.
+
+  A client that parses the answer is unaffected, and the differential
+  compares parsed JSON. The difference is in the bytes, so it is a named gap
+  and not a name effect. It is wider than the stream label names change: it
+  touches every metadata endpoint that caches an answer, and a change of
+  cached bytes needs the fleet proof at replication factors 1 and 2 and a
+  cache key version, so it is not made in that pull request.
+request:
+  method: GET
+  path: /loki/api/v1/detected_labels
+  params:
+    query: '{service_name="visual-fields-sample"}'
+  headers:
+    X-Scope-OrgID: "0"
+compare:
+  mode: observed
+  fields: [response body bytes]
+  expect: |
+    The raw body of each metadata answer ends with a newline whether it is
+    written fresh, read from the memory cache, or restored from the disk tier.
+gap:
+  status: open
+  impact: edge
+  effort: S
+  area: 'internal/proxy/cache_keys.go setEndpointJSONCacheWithTTL; internal/proxy/drilldown_answer_budget.go storeAndWriteJSONAnswer; internal/proxy/label_handlers.go; internal/proxy/series handlers'
+  loki: 'every JSON answer body ends with a newline'
+  proxy: 'detected labels, detected fields and volume end with it when fresh and not when cached; labels, series and label values never'
+  planned_test: 'TestJSONAnswersEndWithLokisNewline (internal/proxy): fresh, repeated from memory and restored from disk, every metadata route ends with the newline of the recorded Loki bodies; with a cache key version for the cached bytes and the fleet test at RF1 and RF2'
+  clusters: []

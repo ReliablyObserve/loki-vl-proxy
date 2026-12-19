@@ -861,7 +861,7 @@ func checkAliasStoreInvariants(t *testing.T, s *learnedAliasStore) {
 	var held, counted int64
 	for _, sc := range s.scopes {
 		sc.mu.RLock()
-		held += int64(len(sc.lokiToVL) + len(sc.ambiguous))
+		held += int64(len(sc.lokiToVL) + len(sc.ambiguous) + len(sc.streamKept))
 		sc.mu.RUnlock()
 		counted += sc.held
 	}

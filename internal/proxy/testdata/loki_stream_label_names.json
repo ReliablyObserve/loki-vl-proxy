@@ -1,0 +1,306 @@
+{
+ "loki": "3.7.10",
+ "note": "Recorded from a live Loki 3.7.10: the stream label names it answers for a label pushed through /loki/api/v1/push (push) and for an OTLP resource attribute configured as an index label (otlp). loki_name is empty where Loki refused the name.",
+ "names": [
+  {
+   "path": "push",
+   "name": "a.b",
+   "accepted": false,
+   "loki_name": ""
+  },
+  {
+   "path": "push",
+   "name": "a-b",
+   "accepted": false,
+   "loki_name": ""
+  },
+  {
+   "path": "push",
+   "name": "a_",
+   "accepted": true,
+   "loki_name": "a_"
+  },
+  {
+   "path": "push",
+   "name": "a__b",
+   "accepted": true,
+   "loki_name": "a__b"
+  },
+  {
+   "path": "push",
+   "name": "a___b",
+   "accepted": true,
+   "loki_name": "a___b"
+  },
+  {
+   "path": "push",
+   "name": "__x",
+   "accepted": true,
+   "loki_name": "__x"
+  },
+  {
+   "path": "push",
+   "name": "_x",
+   "accepted": true,
+   "loki_name": "_x"
+  },
+  {
+   "path": "push",
+   "name": "x_",
+   "accepted": true,
+   "loki_name": "x_"
+  },
+  {
+   "path": "push",
+   "name": "1a",
+   "accepted": false,
+   "loki_name": ""
+  },
+  {
+   "path": "push",
+   "name": "a1",
+   "accepted": true,
+   "loki_name": "a1"
+  },
+  {
+   "path": "push",
+   "name": "é",
+   "accepted": false,
+   "loki_name": ""
+  },
+  {
+   "path": "push",
+   "name": "aé",
+   "accepted": false,
+   "loki_name": ""
+  },
+  {
+   "path": "push",
+   "name": "a b",
+   "accepted": false,
+   "loki_name": ""
+  },
+  {
+   "path": "push",
+   "name": "a:b",
+   "accepted": false,
+   "loki_name": ""
+  },
+  {
+   "path": "push",
+   "name": "a/b",
+   "accepted": false,
+   "loki_name": ""
+  },
+  {
+   "path": "push",
+   "name": "a_.b",
+   "accepted": false,
+   "loki_name": ""
+  },
+  {
+   "path": "push",
+   "name": "a._b",
+   "accepted": false,
+   "loki_name": ""
+  },
+  {
+   "path": "push",
+   "name": "A",
+   "accepted": true,
+   "loki_name": "A"
+  },
+  {
+   "path": "push",
+   "name": "__name__",
+   "accepted": true,
+   "loki_name": "__name__"
+  },
+  {
+   "path": "push",
+   "name": "__error__",
+   "accepted": true,
+   "loki_name": "__error__"
+  },
+  {
+   "path": "push",
+   "name": "__a__b__",
+   "accepted": true,
+   "loki_name": "__a__b__"
+  },
+  {
+   "path": "push",
+   "name": "key_x",
+   "accepted": true,
+   "loki_name": "key_x"
+  },
+  {
+   "path": "push",
+   "name": "_",
+   "accepted": true,
+   "loki_name": "_"
+  },
+  {
+   "path": "push",
+   "name": "__",
+   "accepted": true,
+   "loki_name": "__"
+  },
+  {
+   "path": "push",
+   "name": "k8s.pod.name",
+   "accepted": false,
+   "loki_name": ""
+  },
+  {
+   "path": "push",
+   "name": "a..b",
+   "accepted": false,
+   "loki_name": ""
+  },
+  {
+   "path": "push",
+   "name": "a.b.",
+   "accepted": false,
+   "loki_name": ""
+  },
+  {
+   "path": "push",
+   "name": "a1b",
+   "accepted": true,
+   "loki_name": "a1b"
+  },
+  {
+   "path": "push",
+   "name": "ab_c",
+   "accepted": true,
+   "loki_name": "ab_c"
+  },
+  {
+   "path": "push",
+   "name": "ab__c",
+   "accepted": true,
+   "loki_name": "ab__c"
+  },
+  {
+   "path": "otlp",
+   "name": "a.b",
+   "accepted": true,
+   "loki_name": "a_b"
+  },
+  {
+   "path": "otlp",
+   "name": "a-b",
+   "accepted": true,
+   "loki_name": "a_b"
+  },
+  {
+   "path": "otlp",
+   "name": "a_",
+   "accepted": true,
+   "loki_name": "a_"
+  },
+  {
+   "path": "otlp",
+   "name": "a__b",
+   "accepted": true,
+   "loki_name": "a_b"
+  },
+  {
+   "path": "otlp",
+   "name": "a___b",
+   "accepted": true,
+   "loki_name": "a_b"
+  },
+  {
+   "path": "otlp",
+   "name": "__x",
+   "accepted": true,
+   "loki_name": "_x"
+  },
+  {
+   "path": "otlp",
+   "name": "_x",
+   "accepted": true,
+   "loki_name": "_x"
+  },
+  {
+   "path": "otlp",
+   "name": "x_",
+   "accepted": true,
+   "loki_name": "x_"
+  },
+  {
+   "path": "otlp",
+   "name": "a_.b",
+   "accepted": true,
+   "loki_name": "a_b"
+  },
+  {
+   "path": "otlp",
+   "name": "a._b",
+   "accepted": true,
+   "loki_name": "a_b"
+  },
+  {
+   "path": "otlp",
+   "name": "a..b",
+   "accepted": true,
+   "loki_name": "a_b"
+  },
+  {
+   "path": "otlp",
+   "name": "a.b.",
+   "accepted": true,
+   "loki_name": "a_b_"
+  },
+  {
+   "path": "otlp",
+   "name": "k8s.pod.name",
+   "accepted": true,
+   "loki_name": "k8s_pod_name"
+  },
+  {
+   "path": "otlp",
+   "name": "myapp.v1",
+   "accepted": true,
+   "loki_name": "myapp_v1"
+  },
+  {
+   "path": "otlp",
+   "name": "a1b",
+   "accepted": true,
+   "loki_name": "a1b"
+  },
+  {
+   "path": "otlp",
+   "name": "A.B",
+   "accepted": true,
+   "loki_name": "A_B"
+  },
+  {
+   "path": "otlp",
+   "name": "_a.b",
+   "accepted": true,
+   "loki_name": "_a_b"
+  },
+  {
+   "path": "otlp",
+   "name": "1a",
+   "accepted": true,
+   "loki_name": "key_1a"
+  },
+  {
+   "path": "otlp",
+   "name": "aé",
+   "accepted": true,
+   "loki_name": "a_"
+  },
+  {
+   "path": "otlp",
+   "name": "é",
+   "accepted": false,
+   "loki_name": ""
+  }
+ ]
+}
