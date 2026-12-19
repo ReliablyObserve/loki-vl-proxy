@@ -231,7 +231,6 @@ var extractionListParentHintsKnown = []struct {
 	{`stddev(rate({app="till"} | logfmt currency, amount | unwrap amount [5m]))`, extractionListIdentityCase, nil},
 	{`stddev(rate({app="till"} | logfmt | unwrap amount [5m]))`, extractionListIdentityCase, nil},
 	{`stddev(sum_over_time({app="till"} | logfmt currency, amount | unwrap amount [5m]))`, extractionListIdentityCase, nil},
-	{`stddev(sum_over_time({app="till"} | logfmt | unwrap amount [5m]))`, extractionListIdentityCase, nil},
 	{`sum by (amount) (sum_over_time({app="till-one"} | logfmt amount | unwrap amount [5m]))`, extractionListHintsCase, nil},
 	{`sum by (currency) (bytes_over_time({app="till"} | logfmt currency, amount [5m]))`, extractionListHintsCase, nil},
 	{`sum by (currency) (bytes_over_time({app="till-other"} | logfmt currency, amount [5m]))`, extractionListEmptyCase, nil},
@@ -270,7 +269,6 @@ var extractionListParentHintsKnown = []struct {
 	{`topk(1, rate({app="till"} | logfmt currency, amount | unwrap amount [5m]))`, extractionListIdentityCase, nil},
 	{`topk(1, rate({app="till"} | logfmt | unwrap amount [5m]))`, extractionListIdentityCase, nil},
 	{`topk(1, sum_over_time({app="till"} | logfmt currency, amount | unwrap amount [5m]))`, extractionListIdentityCase, nil},
-	{`topk(1, sum_over_time({app="till"} | logfmt | unwrap amount [5m]))`, extractionListIdentityCase, nil},
 }
 
 // TestExtractionListParentHintsMatchLoki replays the recorded answers of logfmt lists under a parent sum through the

@@ -109,6 +109,75 @@ func TestWritesRootSumIdentity(t *testing.T) {
 	}
 }
 
+// A ranking or a label_replace evaluates its operand as a query of its own only for a sum over time whose series are
+// the root dynamic identity, under label_replace calls: not for another function, a vector aggregation, an extraction
+// list or a sum with a range grouping.
+//
+// conformance: semantics/unwrap-bare-root-sum-series
+func TestRootSumOperand(t *testing.T) {
+	const s = `sum_over_time({app="a"} | json | unwrap n [5m])`
+	for q, want := range map[string]bool{
+		s: true,
+		`sum_over_time({app="a"} | logfmt | unwrap n [5m])`:                                           true,
+		`label_replace(` + s + `, "x", "$1", "app", "(.*)")`:                                          true,
+		`label_replace(label_replace(` + s + `, "x", "$1", "app", "(.*)"), "y", "$1", "app", "(.*)")`: true,
+		`avg_over_time({app="a"} | json | unwrap n [5m])`:                                             false,
+		`sum(` + s + `)`: false,
+		`sum_over_time({app="a"} | json n | unwrap n [5m])`:        false,
+		`sum_over_time({app="a"} | json | unwrap n [5m]) by (app)`: false,
+		`label_replace(sum(` + s + `), "x", "$1", "app", "(.*)")`:  false,
+	} {
+		p := rangeAggPlan(q)
+		if p == nil {
+			t.Fatalf("%s: does not parse", q)
+		}
+		if got := RootSumOperand(p.Root); got != want {
+			t.Errorf("%s: RootSumOperand is %v, want %v", q, got, want)
+		}
+	}
+}
+
+// A list of plain keys that includes the unwrapped label is replayed on a rejected line; a list that leaves it out,
+// a strict or keep-empty parser, a rename and a parser of every key are not.
+//
+// conformance: semantics/unwrap-bare-root-sum-series
+func TestPlainSumExtraction(t *testing.T) {
+	for q, want := range map[string]bool{
+		`sum_over_time({app="a"} | json n, m | unwrap n [5m])`:             true,
+		`sum_over_time({app="a"} | logfmt n, m | unwrap n [5m])`:           true,
+		`sum_over_time({app="a"} | json m | unwrap n [5m])`:                false,
+		`sum_over_time({app="a"} | json | unwrap n [5m])`:                  false,
+		`sum_over_time({app="a"} | logfmt --strict n | unwrap n [5m])`:     false,
+		`sum_over_time({app="a"} | logfmt --keep-empty n | unwrap n [5m])`: false,
+		`sum_over_time({app="a"} | json x="n" | unwrap x [5m])`:            false,
+	} {
+		p := rangeAggPlan(q)
+		if p == nil {
+			t.Fatalf("%s: does not parse", q)
+		}
+		ra, ok := p.Root.(*queryplan.RangeAgg)
+		if !ok || ra.In == nil {
+			t.Fatalf("%s: not a range aggregation", q)
+		}
+		var parse *queryplan.Parse
+		label := ""
+		for _, st := range ra.In.Stages {
+			switch st := st.(type) {
+			case *queryplan.Parse:
+				parse = st
+			case *queryplan.Unwrap:
+				label = st.Label
+			}
+		}
+		if got := PlainSumExtraction(parse, label); got != want {
+			t.Errorf("%s: PlainSumExtraction is %v, want %v", q, got, want)
+		}
+	}
+	if PlainSumExtraction(nil, "n") {
+		t.Error("a missing parser is not a plain extraction")
+	}
+}
+
 // The root identity's text: the canonical value of the series (no hash) before the unwrap gate, the detected_level
 // chain every row needs, and the stats grouped by the value; without the profile flag the text is the stream's and
 // each line's, as before.

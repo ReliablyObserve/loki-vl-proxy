@@ -15,9 +15,7 @@ why: |
   that share a series, `count(sum_over_time({app="till"} | logfmt currency,
   amount | unwrap amount [5m]))` answers 13 where Loki answers 8 (10 with the
   bare parser), `max(sum_over_time(...))` 12 where Loki answers 33,
-  `avg(rate(...))` 0.238 where Loki answers 0.0596, `stddev(sum_over_time(...))`
-  0.78 where Loki answers 7.88, and `topk(1, sum_over_time(...))` answers a
-  series that carries the line as a `_msg` label. A sum over a sum by labels
+  `avg(rate(...))` 0.238 where Loki answers 0.0596. A sum over a sum by labels
   of such a function, with a step shorter than the range, answers per step:
   `sum by (env) (sum by (env, service_name) (sum_over_time(... | logfmt |
   unwrap amount [5m])))` answers 10 where Loki answers 66. The same answers
@@ -31,9 +29,23 @@ why: |
   extractionListSeriesIdentityQueries (count, max, avg, stddev and topk over
   sum_over_time, rate, max_over_time and quantile_over_time, with a list and
   with the bare parser) and the nested sums, recorded in
-  testdata/extraction-list-parent-hints-loki-diff.jsonl.gz: 42 queries differ
-  from Loki in 624 runs, each listed under this case in
+  testdata/extraction-list-parent-hints-loki-diff.jsonl.gz: 40 queries differ
+  from Loki in 592 runs, each listed under this case in
   extractionListParentHintsKnown, and the test fails the day one matches. The
+  `stddev(sum_over_time(...))` and `topk(1, sum_over_time(...))` over the bare
+  logfmt parser left the list once `sum_over_time` named Loki's series at the
+  root of a parser (semantics/unwrap-bare-root-sum-series): they equal Loki in
+  all their runs.
+
+  Also open here, measured 2026-12-19 on generated data whose listed keys vary
+  per line: a root `sum_over_time` or `max_over_time` after an extraction list
+  (`| json method="method",status="status",duration_ms="duration_ms"`,
+  `| logfmt route,amount`) at a range step answers one series per stream and
+  level where Loki has one per stream and listed label set (2 against 8, 5
+  against 20 on the fixtures of the registry differential; instant queries
+  equal Loki). The same on `main`; the bench shapes RS2 to RS5 of
+  `unwrap-root-sum-series-lists` track it.
+
   request below is a probe that equals Loki on the payment fixture
   (TestPlanMatchesLokiOnMetricQueries), so the plan corpus holds no differing
   row of this case.

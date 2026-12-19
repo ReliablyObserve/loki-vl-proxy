@@ -83,7 +83,8 @@ why: |
   data whose listed keys vary per line: 2 series against 8 for a json list, 5 against 20 for
   a logfmt list, on `main` and on this change alike; instant queries equal Loki). Those list
   shapes stay in the corpus for the conversion error they share with the shapes above, and
-  their series are an open difference, not covered by this fix.
+  their series are an open difference, not covered by this fix, tracked by the open case
+  semantics/unwrap-parsed-series-identity.
 corpus:
   dimensions:
     shapes:

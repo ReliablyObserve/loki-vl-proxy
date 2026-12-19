@@ -51,12 +51,11 @@
  },
  "sets": {
   "unwrap-root-sum-series": {
-   "description": "Bare sum_over_time parsed-series identity (#2085): RS1 keeps the exact reported full-parser query, whose Loki answer is hundreds of thousands of series on the generated high-cardinality windows. It runs alone in its set to 18h: at 24h both Loki and the proxy refuse it with the series limit and at 48h Loki times out, which tells nothing and costs about ten minutes a range. Dedicated full-parser small-fixture matrix and fleet cases hold the strict bucket-merge coverage. Run with control.",
+   "description": "Bare sum_over_time parsed-series identity (#2085): RS1 keeps the exact reported full-parser query, whose Loki answer is hundreds of thousands of series on the generated high-cardinality windows. It runs alone in its set to 12h (the 18h cell was dropped: its hosted runs were cancelled twice between 12h and 18h on the shard time limit; 12h still covers the reported 12h to 48h window): at 24h both Loki and the proxy refuse it with the series limit and at 48h Loki times out, which tells nothing and costs about ten minutes a range. Dedicated full-parser small-fixture matrix and fleet cases hold the strict bucket-merge coverage. Run with control.",
    "ranges": [
     "1h",
     "6h",
-    "12h",
-    "18h"
+    "12h"
    ],
    "shapes": [
     {
@@ -85,7 +84,7 @@
    ],
    "shapes": [
     {
-     "name": "RS2 json extraction-list positive control",
+     "name": "RS2 json extraction-list",
      "query": "sum_over_time({app=\"api-gateway\",env=\"production\"} | json method=\"method\",status=\"status\",duration_ms=\"duration_ms\" | unwrap duration_ms [5m])",
      "covers": [
       "semantics/unwrap-bare-root-sum-series",
@@ -93,7 +92,7 @@
      ]
     },
     {
-     "name": "RS3 logfmt extraction-list positive control",
+     "name": "RS3 logfmt extraction-list",
      "query": "sum_over_time({app=\"payment-service\"} | logfmt currency,provider,amount | unwrap amount [5m])",
      "covers": [
       "semantics/unwrap-bare-root-sum-series",
@@ -101,7 +100,7 @@
      ]
     },
     {
-     "name": "RS4 json parsed-filter positive control",
+     "name": "RS4 json parsed-filter",
      "query": "sum_over_time({app=\"api-gateway\",env=\"production\"} | json method=\"method\",status=\"status\",duration_ms=\"duration_ms\" | status=\"500\" | unwrap duration_ms [5m])",
      "covers": [
       "semantics/unwrap-bare-root-sum-series",
@@ -109,7 +108,7 @@
      ]
     },
     {
-     "name": "RS5 json scalar operand positive control",
+     "name": "RS5 json scalar operand",
      "query": "sum_over_time({app=\"api-gateway\",env=\"production\"} | json method=\"method\",status=\"status\",duration_ms=\"duration_ms\" | unwrap duration_ms [5m]) * 2",
      "covers": [
       "semantics/unwrap-bare-root-sum-series",
