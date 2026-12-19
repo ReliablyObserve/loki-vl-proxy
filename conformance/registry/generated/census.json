@@ -313,6 +313,8 @@
     "profiles/volume-detected-level-extension | compare:observed",
     "profiles/volume-detected-level-extension | gap:documented",
     "profiles/volume-detected-level-extension | query",
+    "quality/ab-pass-step-grid | compare:exact",
+    "quality/ab-pass-step-grid | gap:fixed",
     "quality/answer-cache-settled-ttl | compare:observed",
     "quality/answer-cache-settled-ttl | query",
     "quality/bare-parser-fold-projection-unverified | compare:observed",
@@ -2009,6 +2011,7 @@
     "cmd/proxy/tenant_routing_test.go | tenant-auth-follows-loki",
     "cmd/proxy/tenant_routing_test.go | tenant-numeric-routing",
     "cmd/proxy/tenant_routing_test.go | tenant-query-limits",
+    "cmd/proxy/trace_flags_test.go | observability-query-flow",
     "internal/cache/cache_coverage_test.go | observability-query-flow",
     "internal/cache/cache_test.go | shutdown-releases-background-work",
     "internal/cache/disk_rebuild_readahead_test.go | cache-restart-handover",
@@ -3768,6 +3771,7 @@
     "internal/proxy/topk_tie_nondeterminism_test.go | loki_api_v1_query_range",
     "internal/proxy/topk_tie_nondeterminism_test.go | semantics/topk-bottomk-range-series",
     "internal/proxy/topk_tie_nondeterminism_test.go | semantics/topk-grouped-spellings",
+    "internal/proxy/trace_otlp_test.go | observability-query-flow",
     "internal/proxy/tumbling_axis_parity_test.go | limits/drilldown-partial-with-warning",
     "internal/proxy/tumbling_axis_parity_test.go | limits/series-limit-error",
     "internal/proxy/tumbling_axis_parity_test.go | loki_api_v1_query",
@@ -5158,12 +5162,12 @@
       "any": 66,
       "api": 134,
       "drilldown": 85,
-      "explore": 379,
+      "explore": 380,
       "grafana-datasource": 5,
       "operator": 22
     },
     "claiming_tests": {
-      "go": 1231,
+      "go": 1233,
       "playwright": 3
     },
     "page_kinds": {
@@ -5186,7 +5190,7 @@
     },
     "shape_covers_distinct": 173,
     "shapes_path_only": 10,
-    "unwired_items": 171,
+    "unwired_items": 172,
     "wired_items": 673
   },
   "gates": [

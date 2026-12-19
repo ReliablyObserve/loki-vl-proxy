@@ -1219,6 +1219,7 @@
       "test/helm/servicemonitor_test.go"
     ],
     "observability-query-flow": [
+      "cmd/proxy/trace_flags_test.go",
       "internal/cache/cache_coverage_test.go",
       "internal/metrics/cache_since_start_metrics_test.go",
       "internal/metrics/request_flow_test.go",
@@ -1228,7 +1229,8 @@
       "internal/proxy/query_flow_test.go",
       "internal/proxy/query_lowering_shared_parse_test.go",
       "internal/proxy/query_lowering_test.go",
-      "internal/proxy/request_flight_telemetry_test.go"
+      "internal/proxy/request_flight_telemetry_test.go",
+      "internal/proxy/trace_otlp_test.go"
     ],
     "observability-slow-query-log": [
       "internal/metrics/callertracker_test.go",
@@ -4519,7 +4521,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 959,
+  "registry_items": 960,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -4575,6 +4577,9 @@
       "tenant-auth-follows-loki",
       "tenant-numeric-routing",
       "tenant-query-limits"
+    ],
+    "cmd/proxy/trace_flags_test.go": [
+      "observability-query-flow"
     ],
     "internal/cache/cache_coverage_test.go": [
       "observability-query-flow"
@@ -7741,6 +7746,9 @@
       "semantics/topk-bottomk-range-series",
       "semantics/topk-grouped-spellings"
     ],
+    "internal/proxy/trace_otlp_test.go": [
+      "observability-query-flow"
+    ],
     "internal/proxy/tumbling_axis_parity_test.go": [
       "limits/drilldown-partial-with-warning",
       "limits/series-limit-error",
@@ -10162,7 +10170,7 @@
       "quality/query-range-settled-steps"
     ]
   },
-  "tests_with_markers": 1234,
+  "tests_with_markers": 1236,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
@@ -10213,6 +10221,7 @@
     "profiles/multi-tenant-volume-merge",
     "profiles/volume-bytes-accounting",
     "profiles/volume-detected-level-extension",
+    "quality/ab-pass-step-grid",
     "quality/bare-parser-fold-projection-unverified",
     "quality/detected-metadata-proxy-cache",
     "quality/detected-metadata-signatures",
