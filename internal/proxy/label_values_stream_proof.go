@@ -139,7 +139,9 @@ func (p *Proxy) streamLabelValuesByProof(ctx context.Context, field string, para
 // exactStreamCandidate accepts only a single equality on the resolved field.
 // The value is a hint until both stream probes succeed.
 func exactStreamCandidate(field, query string) string {
-	if !strings.Contains(query, ":=") {
+	// Skip parsing unrelated filters. Only the parsed expression can
+	// supply a candidate, and both stream checks still have to succeed.
+	if !strings.Contains(query, ":=") || !strings.Contains(query, field) {
 		return ""
 	}
 	expr, err := logsql.ParseFilter(query)
