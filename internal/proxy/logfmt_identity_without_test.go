@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/cache"
+	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
 )
 
 // A without aggregation over a bare logfmt range function counts its window's distinct lines first, with the
@@ -138,5 +140,62 @@ func TestLogfmtIdentityWithoutKeepsFoldedSteps(t *testing.T) {
 				t.Fatalf("the proxy without the steps cache counted %v", out)
 			}
 		})
+	}
+}
+
+// A sum over a rate or a bytes_rate adds the counts or the bytes of its series and divides the sum by the range once, as
+// Loki does: ten series of 0.1 a second add to 0.9999999999999999, six lines a minute over ten series are exactly one a
+// second. Any other leaf is asked as it is and divided by nothing (an avg of rates, a sum of counts).
+//
+// conformance: semantics/logfmt-unterminated-quote-ends-line
+func TestLogfmtIdentityWithoutCountsBeforeItDivides(t *testing.T) {
+	plan := func(q string) (*templatePipelinePlan, *logqlpkg.RangeAggregation, string) {
+		t.Helper()
+		expr, ok := sharedLogQLExpr(q)
+		if !ok {
+			t.Fatalf("%s: not parsed", q)
+		}
+		leaf, ra := innermostRangeAggregation(expr)
+		tp := logfmtFlaggedPlan(context.Background(), expr, false, false)
+		if ra == nil || tp == nil {
+			t.Fatalf("%s: no range function or plan", q)
+		}
+		return tp, ra, leaf.String()
+	}
+	for _, c := range []struct {
+		query, leaf string
+		seconds     float64
+	}{
+		{`sum without (pod) (rate({app="ks"} | logfmt [1m]))`, `count_over_time({app="ks"} | logfmt[1m])`, 60},
+		{`sum without (pod) (bytes_rate({app="ks"} | logfmt [5m]))`, `bytes_over_time({app="ks"} | logfmt[5m])`, 300},
+		{`sum without (pod) (count_over_time({app="ks"} | logfmt [1m]))`, `count_over_time({app="ks"} | logfmt[1m])`, 0},
+		{`avg without (pod) (rate({app="ks"} | logfmt [1m]))`, `rate({app="ks"} | logfmt[1m])`, 0},
+	} {
+		tp, ra, text := plan(c.query)
+		gotLeaf, gotSeconds := countingLeaf(tp, ra, text)
+		if gotLeaf != c.leaf || gotSeconds != c.seconds {
+			t.Errorf("%s: asked %q divided by %v, want %q by %v", c.query, gotLeaf, gotSeconds, c.leaf, c.seconds)
+		}
+	}
+
+	// Ten series of six lines in the minute: the sum of their rates is 1, not 0.9999999999999999.
+	var series []string
+	for i := 0; i < 10; i++ {
+		series = append(series, fmt.Sprintf(`{"metric":{"app":"ks","pod":"q%d"},"values":[[1700000000,"6"]]}`, i))
+	}
+	body := []byte(`{"status":"success","data":{"resultType":"matrix","result":[` + strings.Join(series, ",") + `]}}`)
+	tp, ra, text := plan(`sum without (pod) (rate({app="ks"} | logfmt [1m]))`)
+	_, seconds := countingLeaf(tp, ra, text)
+	got := string(aggregateCountedLeaf(body, tp, true, seconds))
+	if !strings.Contains(got, `"values":[[1700000000,"1"]]`) {
+		t.Fatalf("the sum of ten rates of six lines a minute: %s, want 1", got)
+	}
+	// The control: the sum of each series' own quotient, which is what the division first gives.
+	sum := 0.0
+	for i := 0; i < 10; i++ {
+		sum += 6.0 / 60
+	}
+	if sum == 1 {
+		t.Fatal("the control no longer differs from 1: the fixture shows nothing")
 	}
 }
