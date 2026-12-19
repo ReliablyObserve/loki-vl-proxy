@@ -470,6 +470,7 @@ Every option that decides who a request is attributed to, with its default:
 | `-metrics.trust-proxy-headers` | `false` | Trusts `X-Grafana-User`, `X-Forwarded-User`, `X-Webauth-User` and `X-Auth-Request-User` (first one set wins) as the user, and `X-Forwarded-For` as the client address. It also labels the per-client metrics with that user (below), forwards those headers and `X-Forwarded-Proto`, `X-Forwarded-Host`, `X-Real-Ip`, `Forwarded` to VictoriaLogs, and makes them part of every cache key |
 | `-metrics.export-sensitive-labels` | `false` | Exports the per-tenant and per-client metrics at all |
 | `-metrics.max-tenants`, `-metrics.max-clients` | `256`, `256` | Distinct tenant and client label values kept before the rest become `__overflow__` |
+| `-server.query-analytics-mode` | `off` | Basic enables the counters. Detailed also enables query history. |
 | `-server.enable-query-analytics` | `false` | Serves `/debug/queries`, with the callers view |
 
 Which identity a line names, in order: the `-log-user-header` value from a
@@ -621,7 +622,22 @@ it open).
 
 #### Which queries reuse cache?
 
-Enable `-server.enable-query-analytics` on a protected admin listener. The
+Select `-server.query-analytics-mode` at startup.
+
+| Mode | Query and backend counters | Query tracker and admin history |
+|---|---|---|
+| `off` (default) | None | Disabled |
+| `basic` | All six | Disabled |
+| `detailed` | All six | Enabled |
+
+Only detailed mode exposes `/debug/queries`. Protect it on the admin listener.
+It can retain full LogQL for up to 10,000 fingerprints and a separate recent
+history. Off and basic skip fingerprinting and retention in the analytics tracker.
+Request logs, tracing, normal caches and other metrics have independent settings.
+The legacy `-server.enable-query-analytics=true` selects detailed and false
+selects off. Use one flag. Conflicting explicit values fail startup.
+
+The
 operator dashboard shows the read mix and a family table for the selected
 interval. Start with high-volume families with high attempts per request.
 Compare mean client latency with the same window and refresh schedule. A hit
@@ -681,8 +697,8 @@ range functions), falling back to the root expression. The twelve time-window
 endpoints are covered. Live tail is excluded. No user or query text is a label.
 
 The [Helm example](https://github.com/ReliablyObserve/loki-vl-proxy/blob/main/charts/loki-vl-proxy/README.md#query-analytics)
-enables all six counters and request history together. There is no separate
-detail level or request sampling rate for analytics. Trace sampling, log
+selects basic mode. Both enabled modes record all requests in scope.
+There is no analytics sampling rate. Trace sampling, log
 sampling and the tenant and client label caps leave these counters unchanged.
 
 To reduce scrape work, increase the scrape interval and keep

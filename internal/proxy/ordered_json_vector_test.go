@@ -99,6 +99,7 @@ func TestOrderedJSONVectorAppliesFinalSeriesLimit(t *testing.T) {
 			{"max(%s)", 200}, {"topk(1,%s)", 200}, {"sum by(cluster)(%s)", 400},
 		} {
 			p := newTestProxy(t, backend.URL)
+			enableDetailedHistoryForTest(p)
 			p.maxStatsQuerySeries = 1
 			query := fmt.Sprintf(tc.wrap, `sum by(cluster)(rate({app="test"}|json|__error__=""[5m]))`)
 			params := url.Values{"query": {query}, "time": {"2026-01-01T00:00:02Z"}, "start": {"2026-01-01T00:00:02Z"}, "end": {"2026-01-01T00:00:02Z"}, "step": {"60"}}
