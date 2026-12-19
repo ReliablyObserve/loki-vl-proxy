@@ -1,0 +1,37 @@
+id: quality/ab-pass-step-grid
+title: A/B schedules metric passes on a common step boundary
+pending: true
+proves:
+  - window-bounds-and-step-alignment
+  - loki_api_v1_query_range
+consumer: explore
+why: |
+  At end 1797680340 the F5 and F6 requests in json-stored-filter ended
+  halfway through a 120s step. The two builds agreed but their last
+  evaluation preceded the default Loki splitter's last evaluation by 120s.
+  On a flushed stream with env=production, level=info and one JSON line
+  containing pipeline=logs/loki per minute, both queries returned 722 points
+  on Loki 3.7.10 with alignment off and 721 with alignment on over this 24h
+  interval. On the shared grid both returned 721. The separate off-grid
+  behavior remains documented in semantics/query-range-step-alignment.
+request:
+  scope: test
+  entry: 'python3 -m unittest bench.ab.tests.test_windows.PlanTest.test_pass_anchors_share_the_selected_step_grid_even_between_blocks'
+compare:
+  mode: exact
+  expect: |
+    Matrix and confirmation anchors and the refresh pass end are multiples
+    of the selected 120s step. Every run stays inside its reserved block.
+    One-minute shifts still include off-grid requests.
+gap:
+  status: fixed
+  fixed_by: "pending"
+  impact: edge
+  effort: S
+  visual: none
+  visual_reason: 'This only schedules A/B requests. Dashboard queries do not change.'
+  area: 'bench/ab/perf_matrix.py plan_windows'
+  loki: 'Default splitting can return one more point for an off-grid end.'
+  proxy: 'The aligned proxy and aligned Loki both floor the end.'
+  planned_test: 'PlanTest.test_pass_anchors_share_the_selected_step_grid_even_between_blocks in bench/ab/tests/test_windows.py'
+  clusters: []

@@ -422,6 +422,8 @@ RULE_CASES = [
     ("test/ciworkflows/inventory.go", True, "P-default"),
     # Lanes: not the full product, but not nothing.
     ("test/e2e-compat/docker-compose.yml", False, "S1"),
+    ("test/e2e-compat/docker-compose.tracing.yml", False, "S1"),
+    ("test/e2e-compat/grafana-traces.yaml", False, "S1"),
     ("test/e2e-fleet/docker-compose.yml", False, "S1"),
     ("test/e2e-pipeline/docker-compose.yml", False, "S1"),
     ("test/e2e-compat/loki-local-config.yaml", False, "S1"),
@@ -735,11 +737,15 @@ class LaneRepositoryTests(unittest.TestCase):
                     self.assertTrue(path.startswith(("test/e2e-compat/", "test/e2e-fleet/", "test/e2e-pipeline/")), path)
 
     def test_the_stack_configs_are_mounted_by_a_ci_compose_file(self):
-        mounted = (REPO / "test/e2e-compat/docker-compose.yml").read_text()
+        base = "test/e2e-compat/docker-compose.yml"
+        tracing = "test/e2e-compat/docker-compose.tracing.yml"
+        mounted = {path: (REPO / path).read_text() for path in (base, tracing)}
+        self.assertIn("docker-compose.tracing.yml", (REPO / ".github/workflows/ci.yaml").read_text())
         for path in TRACKED:
-            if lane(path) == ("stack", "S1") and path.startswith("test/e2e-compat/") and not path.endswith("docker-compose.yml"):
+            if lane(path) == ("stack", "S1") and path.startswith("test/e2e-compat/") and path not in mounted:
                 with self.subTest(path=path):
-                    self.assertIn(path.rsplit("/", 1)[1], mounted)
+                    compose = tracing if path == "test/e2e-compat/grafana-traces.yaml" else base
+                    self.assertIn(path.rsplit("/", 1)[1], mounted[compose])
 
     def test_every_lane_rule_has_a_tracked_file(self):
         for rule, name, globs in LANES:

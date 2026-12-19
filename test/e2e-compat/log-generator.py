@@ -899,6 +899,16 @@ def alike_keys_batch(ts_ns: int) -> list:
     return streams
 
 
+def stream_names_batch(ts_ns: int) -> list:
+    """One stream whose label names carry runs and edges of underscores (a__b, a_, __x, _x, Ab__C beside a_b), for the
+    stream-label-names A/B set. Loki keeps a stream label under the name it was pushed with. The stream has no env
+    label, so the production selector of the control sets does not read it."""
+    labels = {"service_name": "slname", "job": "slname", "a__b": "v-a__b", "a_": "v-a_", "__x": "v-__x",
+              "_x": "v-_x", "a_b": "v-a_b", "Ab__C": "v-Ab__C"}
+    return [{"stream": labels,
+             "values": [[str(ts_ns + i * 1_000_000), f"stream names line {ts_ns // 1_000_000_000} {i}"] for i in range(3)]}]
+
+
 def backfill(seconds: int, interval: int):
     """Write `seconds` of history ending now, oldest first, to both backends.
 
@@ -915,6 +925,7 @@ def backfill(seconds: int, interval: int):
     if flush_streams < 0:
         raise ValueError("LOG_BACKFILL_FLUSH_STREAMS must be nonnegative")
     alike_keys = os.getenv("LOG_BACKFILL_ALIKE_KEYS") == "1"
+    stream_names = os.getenv("LOG_BACKFILL_STREAM_NAMES") == "1"
     since_flush, checkpoints = 0, 0
     if BACKFILL_SEED:
         random.seed(BACKFILL_SEED)
@@ -932,6 +943,8 @@ def backfill(seconds: int, interval: int):
         pending.extend(services_batch(random.randint(max(1, BATCH_SIZE * 2 // 3), BATCH_SIZE * 4 // 3)))
         if alike_keys:
             pending.extend(alike_keys_batch(_virtual_ns))
+        if stream_names:
+            pending.extend(stream_names_batch(_virtual_ns))
         t += interval
         if len(pending) >= 400 or t >= end:
             payload = {"streams": pending}

@@ -44,19 +44,9 @@ const (
 // replica (memory only) per range function and window length, so a moved or refreshed window asks the handlers or
 // the identity route alone.
 func (p *Proxy) serveLogfmtIdentityWithout(w http.ResponseWriter, r *http.Request, query string, instant bool, phase identityWithoutPhase) (int, bool) {
-	if !p.lokiCompatibleProfile() || requestKeepsPartialSeries(r.Context()) || sentParserFlagsText(r.Context()) != "" {
+	without, eligible := p.identityWithoutShape(r, query, phase)
+	if !eligible {
 		return 0, false
-	}
-	if asked, _ := r.Context().Value(identityWithoutHandlersKey{}).(bool); asked {
-		return 0, false // the handlers' answer asked beside the count
-	}
-	root := resolvedPlan(query)
-	without := lower.WithoutOverLogfmtIdentity(root)
-	if !without && (!lower.SumByOverLogfmtIdentity(root) || r.Context().Value(flagScreenAnswerKey{}) != nil) {
-		return 0, false // not a sum by over the identity's shape, or the flag screen read this window
-	}
-	if without != (phase != identityWithoutBeforeSteps) && phase != identityWithoutInstant {
-		return 0, false // the other phase's shape
 	}
 	expr, ok := sharedLogQLExpr(query) // read only
 	if !ok {
@@ -97,27 +87,11 @@ func (p *Proxy) serveLogfmtIdentityWithout(w http.ResponseWriter, r *http.Reques
 		p.recordLogfmtIdentityLine("wrapped_without_past_memo", started)
 		return 0, false
 	case identityWithoutUnknown:
-		selector, serr := p.logfmtIdentitySelector(ctx, plan)
-		if serr != nil {
+		switch status, outcome := p.serveWithoutPastBound(w, r, query, instant, plan, memo, text, from, end, started); outcome {
+		case sumByScreenServed:
+			return status, true
+		case sumByScreenDeclined:
 			return 0, false
-		}
-		handlers := r.WithContext(context.WithValue(context.WithValue(ctx, identityWithoutHandlersKey{}, true), queryStepsRunKey{}, (*queryStepsRun)(nil)))
-		wait, stop, release := p.askUnflaggedBeside(handlers, query, instant, !p.flagScreenAskAfter)
-		within, known := p.logfmtIdentityLinesWithin(ctx, logfmtIdentityLineText(selector, lower.LogfmtIdentityLineBound(foldedGroupsSeriesCeiling)...), from, end, foldedGroupsSeriesCeiling)
-		if known && !within {
-			p.rememberIdentityWithout(ctx, memo, identityWithoutPast)
-			res := wait()
-			release()
-			if res == nil {
-				return 0, false
-			}
-			p.recordLogfmtIdentityLine("wrapped_without_past", started)
-			return writeLabelReplaced(w, res, labelTransforms{}), true
-		}
-		stop()
-		release()
-		if known {
-			p.rememberIdentityWithout(ctx, memo, identityWithoutWithin)
 		}
 	}
 	folded := wrappedReducesSeries(tp)
@@ -149,6 +123,58 @@ func (p *Proxy) serveLogfmtIdentityWithout(w http.ResponseWriter, r *http.Reques
 		armCompleteQuerySteps(r, logfmtIdentityWithoutStepsRoute, started.UnixNano())
 	}
 	return writeLabelReplaced(w, res, labelTransforms{}), true
+}
+
+// identityWithoutShape reports whether the request is one this route answers in phase (eligible), and whether it is a
+// without aggregation (otherwise a sum by, screened for lines whose quote never closes).
+func (p *Proxy) identityWithoutShape(r *http.Request, query string, phase identityWithoutPhase) (without, eligible bool) {
+	ctx := r.Context()
+	if !p.lokiCompatibleProfile() || requestKeepsPartialSeries(ctx) || sentParserFlagsText(ctx) != "" {
+		return false, false
+	}
+	if asked, _ := ctx.Value(identityWithoutHandlersKey{}).(bool); asked {
+		return false, false // the handlers' answer asked beside the count
+	}
+	root := resolvedPlan(query)
+	without = lower.WithoutOverLogfmtIdentity(root)
+	if !without && (!lower.SumByOverLogfmtIdentity(root) || ctx.Value(flagScreenAnswerKey{}) != nil) {
+		return false, false // not a sum by over the identity's shape, or the flag screen read this window
+	}
+	if without != (phase != identityWithoutBeforeSteps) && phase != identityWithoutInstant {
+		return false, false // the other phase's shape
+	}
+	return without, true
+}
+
+// serveWithoutPastBound counts the distinct lines of the window beside the handlers' answer (the verdict of the range
+// function over this window length is not known): past the folded operands' ceiling the handlers' answer is the
+// query's and is written (sumByScreenServed), the verdict is kept either way; within it the request goes on to the
+// identity route (sumByScreenDirty), and sumByScreenDeclined leaves it to the handlers.
+func (p *Proxy) serveWithoutPastBound(w http.ResponseWriter, r *http.Request, query string, instant bool, plan *queryplan.Plan, memo, text string, from, end, started time.Time) (int, sumByScreen) {
+	ctx := r.Context()
+	selector, err := p.logfmtIdentitySelector(ctx, plan)
+	if err != nil {
+		return 0, sumByScreenDeclined
+	}
+	handlers := r.WithContext(context.WithValue(context.WithValue(ctx, identityWithoutHandlersKey{}, true), queryStepsRunKey{}, (*queryStepsRun)(nil)))
+	wait, stop, release := p.askUnflaggedBeside(handlers, query, instant, !p.flagScreenAskAfter)
+	within, known := p.logfmtIdentityLinesWithin(ctx, logfmtIdentityLineText(selector, lower.LogfmtIdentityLineBound(foldedGroupsSeriesCeiling)...), from, end, foldedGroupsSeriesCeiling)
+	if known && !within {
+		p.rememberIdentityWithout(ctx, memo, identityWithoutPast)
+		res := wait()
+		release()
+		if res == nil {
+			return 0, sumByScreenDeclined
+		}
+		p.recordLogfmtIdentityLine("wrapped_without_past", started)
+		return writeLabelReplaced(w, res, labelTransforms{}), sumByScreenServed
+	}
+	stop()
+	release()
+	if known {
+		p.rememberIdentityWithout(ctx, memo, identityWithoutWithin)
+	}
+	return 0, sumByScreenDirty
 }
 
 // logfmtIdentityWithoutStepsRoute names the route of the settled steps this route's folded answers are kept under: a

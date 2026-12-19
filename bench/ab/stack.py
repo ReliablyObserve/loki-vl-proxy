@@ -205,6 +205,7 @@ class Stack:
         self.project, self.loki_port, self.vl_port, self.root = project, loki_port, vl_port, root
         self.no_level_label = no_level_label  # seed rows whose level lives only in the line
         self.alike_keys = False
+        self.stream_names = False
         self.before_flush = None  # called by seed() after the last push, before Loki's /flush
         self.history_overlays = {}
         self.history_lookback = {}
@@ -440,6 +441,8 @@ class Stack:
                    LOG_BACKFILL_FLUSH_STREAMS="10000")
         if self.alike_keys:
             env["LOG_BACKFILL_ALIKE_KEYS"] = "1"
+        if self.stream_names:
+            env["LOG_BACKFILL_STREAM_NAMES"] = "1"
         if self.no_level_label:
             env["LOG_NO_LEVEL_LABEL"] = "1"
         t0 = time.time()

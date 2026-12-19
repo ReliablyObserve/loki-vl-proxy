@@ -34,6 +34,8 @@ type planMemoEntry struct {
 	plan *queryplan.Plan // resolved before it is stored; nil until built
 	// templates is what the template screens read of expr (queryTemplateFacts), computed on first use.
 	templates atomic.Pointer[templateFacts]
+	// visibility holds only bounded, read-only shape facts from this parse.
+	visibility atomic.Pointer[queryVisibilityShape]
 }
 
 var (

@@ -283,7 +283,6 @@ TestLogfmtOffsetMeanFirstAttemptMatchesLoki	6.8	internal/querycorpus
 TestLogfmtFilterSlowProbeMatchesLoki	6.5	internal/querycorpus
 TestLokiMetricDifferentialFixtures	6.2	internal/querycorpus
 TestLokiMetricDifferentialCatchesAWrongAnswer	6.2	internal/querycorpus
-TestLogfmtStrictErrorSeriesIsOneLokiNames	5.9	internal/querycorpus
 TestBinaryOperationsMatchLoki	5.8	internal/querycorpus
 TestStddevStdvarMatchLoki	5.7	internal/querycorpus
 TestOracleTestsRunInCIOrAreListed	5.7	internal/querycorpus

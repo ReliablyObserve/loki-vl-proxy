@@ -590,8 +590,13 @@ and `-probes.json`.
    instead of measuring someone else's process.
 4. `perf_matrix.py` runs the selected shapes over 1h (instant shapes at one
    instant), 4 runs each, base, PR and Loki interleaved per request on the
-   same step-aligned windows, each set in its own block of windows ending at or
-   below the seeded data's end. No target gets a `Cache-Control` header; a query
+   same windows, each set in its own block ending at or below the seeded
+   data's end. Matrix, confirmation and refresh anchors use a whole minute
+   shared by the selected whole-second metric steps. The seed includes any
+   extra gap between passes. A minute alone can cut a two-minute step in half.
+   On such a request Loki defaults extend the end to the next step while
+   aligned builds stop at the preceding one. Per-run shifts and explicit
+   offsets still exercise off-grid requests. No target gets a `Cache-Control` header; a query
    an earlier set already ran takes that set's computed Loki cold.
    Required runtime cells retain complete first-pass bodies up to 32 MiB per
    target and 96 MiB per cell. After timed targets finish, a cached Loki
@@ -1091,6 +1096,23 @@ warm and refresh runs, and its other ranges (served from the state the first
 request built), keep the 2× bound. A bound is set from measured runs of the
 shape on the stack, and only for a request whose speed rests on a structure
 Loki builds at ingest.
+
+For the first multi-range `drilldown-patterns` runtime matrix, both builds
+must finish the same preparation before the next range starts. After the
+first 1h request, `--settle-pattern-history` waits for the selector build.
+After the shifted 1h requests it waits for both history counts to finish.
+If both builds report the selector above the build cap, the test keeps that
+path. Failed work, a timeout, missing evidence or inconsistent states stop
+the comparison. The check polls proxy metrics only. It adds no query to
+Loki or VictoriaLogs and leaves confirmation and refresh requests unchanged.
+
+The raw and summary JSON field `pattern_waits` records the states, time
+waiting outside requests and cumulative process counter changes from the
+first 1h request. These include background work. The two snapshots overlap,
+so do not add them. The 6h and 24h times measure the first request for that
+range after the shorter window. A process started directly at 24h can use
+a different pattern set. Compare the full answers and preserve the first
+request timings when investigating this difference.
 
 For docs, read `history/<set>.jsonl` (one JSON object per line; zip `cols`
 with each row) or reuse `history/trend.md` as is. A pull request that edits

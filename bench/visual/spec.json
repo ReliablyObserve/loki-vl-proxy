@@ -1656,6 +1656,19 @@
    ]
   },
   {
+   "id": "explore-unwrap-conversion-error-keep",
+   "kind": "explore",
+   "query": "max by (service_name) (max_over_time({service_name=\"auth-service\"} | json | keep service_name, trace_id | unwrap trace_id [1m]))",
+   "covers": [
+    "semantics/unwrap-conversion-error-keep-and-pattern",
+    "parser-error-and-label-collision",
+    "loki_api_v1_query_range"
+   ],
+   "fixes": [
+    "semantics/unwrap-conversion-error-keep-and-pattern"
+   ]
+  },
+  {
    "id": "explore-stored-spelling-filter",
    "kind": "explore",
    "query": "sum by (detected_level) (count_over_time({service_name=\"checkout-svc\"} | trace_id=~\"[0-7].*\" [1m]))",
@@ -2002,6 +2015,18 @@
    ],
    "fixes": [
     "semantics/label-replace-around-ranking-and-vector"
+   ]
+  },
+  {
+   "id": "explore-bottomk-over-max-by-label",
+   "kind": "explore",
+   "query": "bottomk(3, max by (env) (count_over_time({env=\"production\"}[5m])))",
+   "covers": [
+    "semantics/rank-over-stream-first-aggregation-range",
+    "loki_api_v1_query_range"
+   ],
+   "fixes": [
+    "semantics/rank-over-stream-first-aggregation-range"
    ]
   },
   {
@@ -3096,6 +3121,35 @@
     "parser-logfmt",
     "loki_api_v1_query_range"
    ]
+  },
+  {
+   "id": "explore-stream-label-names-logs",
+   "kind": "explore",
+   "query": "{service_name=\"slname-visual\"}",
+   "ranges": ["1h"],
+   "ci_ranges": ["1h"],
+   "covers": ["semantics/stream-label-names-renamed", "loki_api_v1_query_range", "loki_api_v1_labels"],
+   "fixes": ["semantics/stream-label-names-renamed"]
+  },
+  {
+   "id": "explore-stream-label-names-by",
+   "kind": "explore",
+   "query": "sum by (a__b, a_, __x) (count_over_time({service_name=\"slname-visual\"}[$__auto]))",
+   "ranges": ["1h"],
+   "ci_ranges": ["1h"],
+   "covers": ["semantics/stream-label-names-renamed", "loki_api_v1_query_range", "loki_api_v1_labels"],
+   "fixes": ["semantics/stream-label-names-renamed"]
+  },
+  {
+   "id": "dd-stream-label-names-labels",
+   "kind": "drilldown",
+   "path": "service/{service}/labels",
+   "service": true,
+   "serviceName": "slname-visual",
+   "ranges": ["1h"],
+   "ci_ranges": ["1h"],
+   "covers": ["semantics/stream-label-names-renamed", "loki_api_v1_detected_labels", "loki_api_v1_labels"],
+   "fixes": ["semantics/stream-label-names-renamed"]
   }
  ],
  "loki_capture_max_s": 86400,

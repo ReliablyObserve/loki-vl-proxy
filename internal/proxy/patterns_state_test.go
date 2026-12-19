@@ -39,6 +39,8 @@ type fakeStateVL struct {
 	beforeLines func()
 	// beforeCollapse, when set, runs before a counts query that collapses numbers is answered (outside the lock).
 	beforeCollapse func()
+	// rejectCollapse can refuse one half of a groups/timeline pair before the other finishes.
+	rejectCollapse func(http.ResponseWriter, string, time.Duration) bool
 	// received counts every request the fake answers.
 	received atomic.Int32
 }
@@ -138,6 +140,9 @@ func (f *fakeStateVL) server(t testing.TB) *httptest.Server {
 		}
 		if f.beforeLines != nil && strings.Contains(q, "| sort by (_stream_id, _time, _msg)") {
 			f.beforeLines()
+		}
+		if f.rejectCollapse != nil && strings.Contains(q, "collapse_nums at _lvp_collapsed") && f.rejectCollapse(w, q, time.Duration(to-from)) {
+			return
 		}
 		if f.beforeCollapse != nil && strings.Contains(q, "collapse_nums at _lvp_collapsed") {
 			f.beforeCollapse()

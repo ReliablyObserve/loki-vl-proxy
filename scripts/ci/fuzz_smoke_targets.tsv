@@ -294,3 +294,5 @@ smoke	internal/proxy	FuzzOrderedJSONRowDecodeMatchesUnmarshal	12s	-	raw-row JSON
 smoke	internal/logsql	FuzzProjectUnpack	12s	-	the projected unpack of a query parses again, keeps its pipes and lists every field it reads
 smoke	internal/proxy	FuzzTailTemplateEntry	12s	-	a live tail entry the template pipeline evaluated reads back with its time, line and labels in each category
 smoke	internal/proxy	FuzzDeleteTombstonePeerMessage	12s	-	a pushed delete tombstone message, whatever its bytes, holds only a canonical tenant, a task id, a live expiry and a filter that reads again as a LogsQL filter
+smoke	internal/proxy	FuzzStreamLabelName	12s	-	a stream label name Loki holds is kept as written, any other becomes one it holds, stable
+smoke	internal/logsql	FuzzFieldsKeepStreamID	12s	-	the fields rewrite that keeps _stream_id terminates on any text and reads back with as many pipes

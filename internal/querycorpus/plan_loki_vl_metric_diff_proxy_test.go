@@ -51,14 +51,21 @@ type metricFront struct {
 	// fast (record mode) answers a request already recorded from the record, as a replay does, and forwards only a
 	// new one: the handler's races then run at the speed of a replay.
 	fast bool
+	// racingProbes sends the request unmarked: its probes race as in production, the first risky verdict cancelling
+	// the others. Every other run is marked (proxy.WithDeterministicProbes), so which calls reach VictoriaLogs does
+	// not depend on which probe answers first and a recording equals every replay of it.
+	racingProbes bool
 	// beforeReply is an optional in-memory latency/cancellation control.
 	beforeReply   func(*http.Request, string)
 	forwardNative func(*http.Request, []byte) metricVLAnswer
 
 	mu       sync.Mutex
 	recorded map[string]metricVLAnswer
-	missing  []string
-	sent     []string
+	// texts are the request keys of recorded by their hashes (record mode), for a live check to name a request the
+	// record lacks; the file keeps the hashes only.
+	texts   map[string]string
+	missing []string
+	sent    []string
 }
 
 // metricRequestKey is a request as the front server keys it: the path and every form parameter, sorted (the query
@@ -129,6 +136,9 @@ func (s *metricFront) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 			s.mu.Lock()
 			s.recorded[shortHash(key)] = a
+			if s.texts != nil {
+				s.texts[shortHash(key)] = key
+			}
 			s.mu.Unlock()
 		}
 	} else {
@@ -220,7 +230,7 @@ func TestMetricHandlerProbeDeadlineCancelsDelayedMemoryReply(t *testing.T) {
 	}
 	var mu sync.Mutex
 	var canceled []time.Duration
-	front := &metricFront{answers: map[string]metricVLAnswer{}}
+	front := &metricFront{answers: map[string]metricVLAnswer{}, racingProbes: true}
 	front.beforeReply = func(r *http.Request, key string) {
 		start := time.Now()
 		select {
@@ -469,6 +479,9 @@ func runMetricHandlerAtClock(t *testing.T, prof diffProfile, mr metricRequest, f
 		req.Header.Set("X-Scope-OrgID", "0")
 		if mr.drilldown {
 			req.Header.Set("X-Query-Tags", "Source=grafana-lokiexplore-app")
+		}
+		if !front.racingProbes {
+			req = req.WithContext(proxy.WithDeterministicProbes(req.Context()))
 		}
 		return req
 	}

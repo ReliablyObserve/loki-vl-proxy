@@ -202,6 +202,7 @@ LANES = [
     # mounts (loki-local-config.yaml also feeds the bench drift guard, which
     # lint runs).
     ("S1", STACK, (
+        "test/e2e-compat/docker-compose.tracing.yml",
         "test/e2e-compat/docker-compose.yml",
         "test/e2e-fleet/docker-compose.yml",
         "test/e2e-pipeline/docker-compose.yml",
@@ -539,7 +540,7 @@ CI_WORKFLOW = ".github/workflows/ci.yaml"
 ALWAYS_ON_CI = ("scope", "lint", "helm")
 CI_JOBS = (
     "test-shard", "test", "tuple-contract", "fuzz-smoke-shard", "fuzz-smoke",
-    "race-stress-shard", "race-stress", "image", "tuple-smoke", "bench",
+    "metric-replay-shard", "metric-replay", "race-stress-shard", "race-stress", "image", "tuple-smoke", "bench",
     "conformance", "docker", "e2e-compat-group", "e2e-compat", "e2e-fleet",
     "e2e-ui", "stress-tests", "memory-leak-tests",
 )
@@ -547,6 +548,7 @@ CI_JOBS = (
 CI_PARTNERS = (
     ("test-shard", "test"),
     ("fuzz-smoke-shard", "fuzz-smoke"),
+    ("metric-replay-shard", "metric-replay"),
     ("race-stress-shard", "race-stress"),
     ("e2e-compat-group", "e2e-compat"),
 )
@@ -669,6 +671,7 @@ JOB_MAP = [
     ("J10", ("test/e2e-ui/package.json", "test/e2e-ui/package-lock.json"), E2E_UI_JOBS),
     # The compose files and configs the stack jobs start.
     ("J11", (
+        "test/e2e-compat/docker-compose.tracing.yml",
         "test/e2e-compat/docker-compose.yml", "test/e2e-fleet/docker-compose.yml",
         "test/e2e-pipeline/docker-compose.yml", "test/e2e-compat/loki-local-config.yaml",
         "test/e2e-compat/grafana-*.yaml", "test/e2e-compat/vm*.yml", "test/e2e-compat/nginx-tail.conf",

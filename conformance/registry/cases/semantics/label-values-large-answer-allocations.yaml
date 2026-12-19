@@ -46,5 +46,5 @@ compare:
   mode: observed
   fields: [status, data]
   expect: |
-    The same bytes as before for every answer: json.Marshal's encoding of
+    The same bytes as before for every non-empty answer: json.Marshal's encoding of
     {"data": values, "status": "success"}, values sorted and distinct.

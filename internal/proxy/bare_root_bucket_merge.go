@@ -17,6 +17,7 @@ import (
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/lower"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/physical"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translate"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translator"
 )
 
@@ -82,11 +83,18 @@ func rootIdentityBase(text string) (string, bool) {
 	if b, ok := op.(physical.Binary); ok {
 		op = b.L
 	}
-	_, base, field, conv, _, ok := unwrapCountingRewrite(physical.Encode(op), func(string, string) (bool, bool) { return true, true })
+	encoded := physical.Encode(op)
+	_, base, field, conv, _, ok := unwrapCountingRewrite(encoded, func(string, string) (bool, bool) { return true, true })
 	if !ok || !strings.Contains(base, rootSeriesPipe) {
 		return "", false
 	}
-	return base + translator.UnwrapGateForBase(base, field, conv), true
+	gated := base + translator.UnwrapGateForBase(base, field, conv)
+	if strings.HasPrefix(encoded[len(gated):], translate.UnwrapRejectedOnlyPipe) {
+		// A filter after the unwrap that keeps only the rejected samples follows the gate (lower.UnwrapRejectedOnlyFilter):
+		// every read of the merge keeps it, so none reads a sample Loki drops.
+		gated += translate.UnwrapRejectedOnlyPipe
+	}
+	return gated, true
 }
 
 // rootSeriesPipe is the pipe that names a series by its canonical value, written before the unwrap gate.
@@ -910,7 +918,7 @@ func (p *Proxy) rootStoredFields(ctx context.Context, base string, from, to time
 		// edge piece: 16 to 50 calls on the probe's path for a selector seen first.
 		names, err := p.seriesMetadataListing(ctx, "/select/logsql/stream_field_names", "smsfn:", params)
 		if err == nil {
-			p.labelsFor(ctx).LearnFieldAliases(names)
+			p.labelsFor(ctx).LearnStreamFieldAliases(names)
 		}
 		streamsCh <- streamsRead{names, err}
 	}()

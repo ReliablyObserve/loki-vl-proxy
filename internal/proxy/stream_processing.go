@@ -357,7 +357,7 @@ func (p *Proxy) streamLogQuery(ctx context.Context, w http.ResponseWriter, resp 
 		keeps.entry(structuredMetadata, parsedFields, lt)
 		translatedLabels := labels
 		if !lt.IsPassthrough() {
-			translatedLabels = lt.TranslateLabelsMap(labels)
+			translatedLabels = lt.TranslateStreamLabelsMap(labels)
 		}
 		ensureSyntheticServiceName(translatedLabels)
 		if named := p.storedBothNames(translatedLabels); named != nil {
@@ -473,13 +473,15 @@ func streamStringMap(value interface{}) map[string]string {
 
 // --- Response converters ---
 
-// lokiLabelsResponse encodes {"data":labels,"status":"success"} into one
-// buffer sized up front, byte for byte what json.Marshal of that map writes:
+const emptyLokiLabels = `{"status":"success"}`
+
+// Loki omits data for an empty list. Encode non-empty lists into one
+// buffer sized up front, byte for byte what json.Marshal of the response map writes:
 // a large answer (hundreds of thousands of pod values) is written without
 // the encoder's buffer growth.
 func lokiLabelsResponse(labels []string) []byte {
-	if labels == nil {
-		return []byte(`{"data":null,"status":"success"}`)
+	if len(labels) == 0 {
+		return []byte(emptyLokiLabels + "\n")
 	}
 	size := len(`{"data":[],"status":"success"}`)
 	for _, label := range labels {
@@ -1303,7 +1305,7 @@ func (p *Proxy) logRowStreamDescriptor(lt *LabelTranslator, rawStream []byte, s 
 
 	translatedLabels := rawLabels
 	if lt != nil && !lt.IsPassthrough() {
-		translatedLabels = lt.TranslateLabelsMap(rawLabels)
+		translatedLabels = lt.TranslateStreamLabelsMap(rawLabels)
 		ensureSyntheticServiceName(translatedLabels)
 	}
 	var staged *stagedStreamLabels
@@ -1365,7 +1367,7 @@ func (p *Proxy) logQueryStreamDescriptorMiss(lt *LabelTranslator, rawStream, lev
 	passthrough := lt == nil || lt.IsPassthrough()
 	translatedLabels := rawLabels
 	if !passthrough {
-		translatedLabels = lt.TranslateLabelsMap(rawLabels)
+		translatedLabels = lt.TranslateStreamLabelsMap(rawLabels)
 		ensureStreamDetectedLevel(translatedLabels, baseLabels)
 		ensureSyntheticServiceName(translatedLabels)
 	}

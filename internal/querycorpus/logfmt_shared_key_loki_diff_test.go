@@ -95,7 +95,7 @@ func TestSharedListedKeyIsAnAnswerLokiGives(t *testing.T) {
 	t.Cleanup(querycorpus.PauseRecording())
 	queries, outcomes := sharedKeyRows(t)
 	if os.Getenv("LVP_RUN_ORACLES") == "1" {
-		recordMetricAnswers(t, sharedKeyAnswersPath, append(append([]metricQuery{}, queries...), outcomes...))
+		recordSharedKeyAnswers(t, queries, outcomes)
 	}
 	reference := map[string]string{}
 	for i, mq := range queries {
@@ -125,6 +125,30 @@ func TestSharedListedKeyIsAnAnswerLokiGives(t *testing.T) {
 		}
 	}
 	t.Logf("paired with Loki's recorded answer to the query itself: %d runs equal, %d differ", same, differ)
+}
+
+// recordSharedKeyAnswers records the queries and their first-name outcomes (recordMetricAnswers), with Loki's first
+// failing step and its random choices recorded for the outcomes only: they are what a run is held to, and the queries
+// themselves answer anew on every run of Loki (the shared key goes to either name, per line), so no first failing step
+// holds over identical requests of theirs.
+func recordSharedKeyAnswers(t *testing.T, queries, outcomes []metricQuery) {
+	t.Helper()
+	all := append(append([]metricQuery{}, queries...), outcomes...)
+	recs := append(recordLokiAnswers(t, queries, noLokiChoices), recordLokiAnswers(t, outcomes, allLokiChoices)...)
+	recordVLAnswers(t, sharedKeyAnswersPath, all, recs)
+	if os.Getenv("LVP_LOKI_DIFF_CHECK") == "1" {
+		checkLiveMetricAnswers(t, sharedKeyAnswersPath, all, recs)
+		return
+	}
+	committed := map[string]*metricRecord{}
+	if _, err := os.Stat(sharedKeyAnswersPath); err == nil {
+		committed = readMetricAnswersFrom(t, sharedKeyAnswersPath)
+	}
+	fresh := map[string]*metricRecord{}
+	for _, r := range recs {
+		fresh[r.Q] = r
+	}
+	writeKeptMetricAnswers(t, sharedKeyAnswersPath, all, fresh, committed)
 }
 
 // sharedKeyEvidence is Loki's answers to the queries over several runs of its engine: per query, the inputs hash of

@@ -117,6 +117,9 @@ func (p *Proxy) recordUpstreamObservation(ctx context.Context, system, method, r
 		p.metrics.RecordBackendDurationWithRoute(requestType, observedRoute, duration)
 	}
 
+	if p.traces != nil && system == "vl" {
+		ctx = upstreamSpan(ctx, duration, statusCode, err != nil)
+	}
 	level := p.upstreamLogLevel(ctx, statusCode, err)
 	if !p.log.Enabled(ctx, level) {
 		return
@@ -516,7 +519,7 @@ func (p *Proxy) vlGetInner(ctx context.Context, path string, params url.Values) 
 	}
 
 	p.log.Log(ctx, slog.LevelDebug, "VL request", "method", "GET", "url", u.Path, "params", redactQuery(params.Encode(), p.debugLogRawQueries))
-	req, err := http.NewRequestWithContext(ctx, "GET", u.String(), nil)
+	req, err := http.NewRequestWithContext(withVLReadWindow(ctx, p.enableQueryAnalytics, params), "GET", u.String(), nil)
 	if err != nil {
 		return nil, err
 	}
@@ -758,7 +761,7 @@ func (p *Proxy) sendScopedPost(ctx context.Context, path string, params url.Valu
 		// Built only when written: the encoded form, its hash and the URL cost a request's worth of bytes.
 		p.log.Log(ctx, slog.LevelDebug, "VL request", "method", "POST", "url", u.String(), "params", redactQuery(body, p.debugLogRawQueries))
 	}
-	req, err := http.NewRequestWithContext(ctx, "POST", u.String(), strings.NewReader(body))
+	req, err := http.NewRequestWithContext(withVLReadWindow(ctx, p.enableQueryAnalytics, sendParams), "POST", u.String(), strings.NewReader(body))
 	if err != nil {
 		return nil, err
 	}
@@ -861,7 +864,7 @@ func (p *Proxy) vlPostCoalesced(ctx context.Context, key, path string, params ur
 	// hides the unwrap conversion gate and can turn Loki's 400 into a sum.
 	key, _ = p.guardCoalescedQuery(key, params)
 	key += ":scope:" + p.contextScopeFingerprint(ctx)
-	if c := unwrapCheckFrom(ctx); c != nil && (len(c.probes) > 0 || c.json != nil) && !c.sharedNumericRawRead(path) {
+	if c := unwrapCheckFrom(ctx); c != nil && (len(c.probes) > 0 || c.jsonErr() != nil) && !c.sharedNumericRawRead(path) {
 		// The answer is read by this request's unwrap conversion check; another
 		// request's call does not report its hits here. A check without a probe
 		// (it only counts the nan values) records nothing: the rewrite and the

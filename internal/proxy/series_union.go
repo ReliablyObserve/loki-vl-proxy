@@ -188,7 +188,7 @@ func (p *Proxy) buildSeriesAnswer(ctx context.Context, r io.Reader, limit int64)
 			return nil
 		}
 		clear(labels)
-		lt.TranslateLabelsMapInto(stream, labels)
+		lt.TranslateStreamLabelsMapInto(stream, labels)
 		ensureSyntheticServiceName(labels)
 		keys = keys[:0]
 		for k := range labels {

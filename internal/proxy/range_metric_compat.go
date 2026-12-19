@@ -384,6 +384,11 @@ func parseOriginalByLabels(logql string) []string {
 	if labels, ok := innermostByLabels(logql); ok {
 		return labels
 	}
+	if innermostWithout(logql) {
+		// The stats read each series' own labels (its stream and level) for the without to fold: no by label of a
+		// level above names a column of them.
+		return nil
+	}
 	var raw string
 	if m := outerByAfterRE.FindStringSubmatch(logql); m != nil {
 		raw = m[1]
@@ -400,6 +405,27 @@ func parseOriginalByLabels(logql string) []string {
 		}
 	}
 	return out
+}
+
+// innermostWithout reports a chain of vector aggregations (under any label_replace) whose innermost level groups
+// `without`.
+func innermostWithout(logql string) bool {
+	if !strings.Contains(logql, "without") {
+		return false
+	}
+	expr, ok := sharedLogQLExpr(stripOuterLabelReplace(strings.TrimSpace(logql)))
+	if !ok {
+		return false
+	}
+	var innermost *logqlpkg.VectorAggregation
+	for {
+		agg, ok := expr.(*logqlpkg.VectorAggregation)
+		if !ok {
+			break
+		}
+		innermost, expr = agg, agg.Inner
+	}
+	return innermost != nil && innermost.Grouping != nil && innermost.Grouping.Without
 }
 
 func (p *Proxy) handleStatsCompatRange(w http.ResponseWriter, r *http.Request, originalLogql string, stats physical.VLStats) bool {
@@ -2256,6 +2282,8 @@ func (p *Proxy) collectRangeMetricSamples(ctx context.Context, baseQuery string,
 	// carries the derivation pipes, which filter nothing, so the pipe-free row
 	// count precheck runs on the query without them.
 	streamIdentity := slices.Contains(groupBy, "_stream") && slices.Contains(groupBy, "level") && slices.Contains(groupBy, "detected_level")
+	// A filter after the unwrap that keeps only the rejected samples reads the rows the counting gate flags.
+	baseQuery = unwrapRejectedOnlyRows(baseQuery)
 	precheckQuery := baseQuery
 	lt := p.labelsFor(ctx)
 	if streamIdentity {
@@ -2407,7 +2435,7 @@ func (p *Proxy) manualSeriesEntry(lt *LabelTranslator, seriesCache map[string]*m
 			seriesEntry = p.buildMetricSeriesEntry(lt, streamStr, levelStr, derived, groupBy, byExplicit, origGroupBy)
 			if hideLevel {
 				delete(seriesEntry.metricLabels, "level")
-				seriesEntry.translated = lt.TranslateLabelsMap(seriesEntry.metricLabels)
+				seriesEntry.translated = lt.TranslateStreamLabelsMap(seriesEntry.metricLabels)
 				seriesEntry.key = canonicalLabelsKey(seriesEntry.translated)
 			}
 			seriesCache[cacheKey] = seriesEntry
@@ -2435,7 +2463,7 @@ func (p *Proxy) manualSeriesEntry(lt *LabelTranslator, seriesCache map[string]*m
 		if hideLevel {
 			delete(metricLabels, "level")
 		}
-		translatedParsed := lt.TranslateLabelsMap(metricLabels)
+		translatedParsed := lt.TranslateRowLabelsMap(metricLabels, base.metricLabels)
 		seriesEntry = &metricSeriesCacheEntry{
 			metricLabels: metricLabels,
 			translated:   translatedParsed,
@@ -2601,7 +2629,7 @@ func (p *Proxy) buildMetricSeriesEntry(lt *LabelTranslator, streamStr, levelStr 
 		}
 	}
 
-	translated := lt.TranslateLabelsMap(metricLabels)
+	translated := lt.TranslateStreamLabelsMap(metricLabels)
 	return &metricSeriesCacheEntry{
 		metricLabels: metricLabels,
 		translated:   translated,

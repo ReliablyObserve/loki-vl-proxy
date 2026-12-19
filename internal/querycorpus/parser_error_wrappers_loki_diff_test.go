@@ -338,8 +338,6 @@ func TestParserErrorsUnderWrappersMatchLoki(t *testing.T) {
 	lokiErrors, answered, refetched, named := 0, 0, 0, 0
 	// markedTexts are the marked VictoriaLogs texts the runs sent, for VictoriaLogs' own parser (recording only).
 	markedTexts := map[string]bool{}
-	// retryBudget bounds the time the retries below sleep in one run of the test.
-	retryBudget, retries := 30*time.Second, 0
 	for _, mq := range queries {
 		rec := answers[mq.q]
 		if rec == nil || rec.Inputs != mq.inputsHash() {
@@ -358,16 +356,8 @@ func TestParserErrorsUnderWrappersMatchLoki(t *testing.T) {
 					lokiErrors++
 				}
 				run := runMetricHandler(t, prof, mr, &metricFront{version: prof.version, answers: rec.VL[prof.version]})
-				// A run whose request set depends on process-wide state (a proxy pointer or a test server port reused by
-				// an earlier run) or that met a host out of ephemeral ports is run again on a fresh proxy; a real
-				// difference stays through the retries.
-				for retry := 0; retry < 3 && retryBudget > 0 && (len(answerRequests(run.missing)) > 0 || run.status == 500 && loki.Status != 500); retry++ {
-					wait := time.Duration(1+retry*retry*4) * time.Second // 1s, 5s, 17s: a TIME_WAIT on a busy host
-					retryBudget -= wait
-					retries++
-					time.Sleep(wait)
-					run = runMetricHandler(t, prof, mr, &metricFront{version: prof.version, answers: rec.VL[prof.version]})
-				}
+				// One run: its requests are marked deterministic (runMetricHandler), so the run sends the recorded
+				// requests or the recording is stale; it is never run again until it matches.
 				if missing := answerRequests(run.missing); len(missing) > 0 {
 					t.Fatalf("%s %s %s: VictoriaLogs request %s was not recorded: record them again with LVP_RUN_ORACLES=1", prof.name, mr.kind, mq.q, missing[0])
 				}
@@ -435,8 +425,8 @@ func TestParserErrorsUnderWrappersMatchLoki(t *testing.T) {
 	for _, k := range keys {
 		fmt.Fprintf(&b, "\n  %-36s %4d of %4d match Loki", k, table[k].match, table[k].runs)
 	}
-	t.Logf("parser errors under wrappers against Loki (%d Loki 400 answers, %d naming a series Loki fails on at its first failing step; %d runs Loki answers, without a lookup but job=oke's; %d stats answers of job=oke read again; %d runs retried):%s",
-		lokiErrors, named, answered, refetched, retries, b.String())
+	t.Logf("parser errors under wrappers against Loki (%d Loki 400 answers, %d naming a series Loki fails on at its first failing step; %d runs Loki answers, without a lookup but job=oke's; %d stats answers of job=oke read again):%s",
+		lokiErrors, named, answered, refetched, b.String())
 	if named == 0 {
 		t.Error("no error run was held to Loki's failing series")
 	}
@@ -445,12 +435,11 @@ func TestParserErrorsUnderWrappersMatchLoki(t *testing.T) {
 	}
 }
 
-// parserErrorDiff is how a run differs from Loki's answer in what the differential holds: the status, and for an
-// error its text with the series it names masked, and with values an answer's total per timestamp (the sum over its
-// series, which the owner-kept stream identity of parser metrics does not change); "" when it does not. Loki names the series of the first failing
-// sample its evaluation meets, and among the series failing at one step its choice changes from run to run (two
-// recordings of one query name different series), so the series is held to its form instead: a label set holding
-// __error__ of the error's own type (parserErrorSeriesForm).
+// parserErrorDiff is how a run differs from Loki's answer in what the differential holds: the status; for an error,
+// Loki's complete answer (compareMetric: a pipeline error must name a series of Loki's recorded first failing step,
+// with Loki's complete answer naming that series, and any other error must be Loki's answer as written on the wire);
+// and with values an answer's total per timestamp (the sum over its series, which the owner-kept stream identity of
+// parser metrics does not change). "" when it does not differ.
 func parserErrorDiff(loki metricLokiAnswer, run metricHandlerRun, values bool) string {
 	if loki.Status != run.status {
 		return fmt.Sprintf("status %d where Loki answers %d: proxy %.160q, Loki %.160q", run.status, loki.Status, proxyErrorText(run.body), loki.Error)
@@ -461,18 +450,16 @@ func parserErrorDiff(loki metricLokiAnswer, run metricHandlerRun, values bool) s
 	if loki.Status == 200 {
 		return parserErrorTotalsDiff(loki.Body, []byte(run.body))
 	}
-	got, want := strings.TrimSpace(proxyErrorText(run.body)), strings.TrimSpace(loki.Error)
-	gotMasked, gotSeries := maskPipelineErrorSeries(got)
-	wantMasked, _ := maskPipelineErrorSeries(want)
-	if gotMasked != wantMasked {
-		return fmt.Sprintf("another error text: proxy %.200q, Loki %.200q", got, want)
+	d := compareMetric(loki, run)
+	classes := make([]string, 0, len(d.classes))
+	for c := range d.classes {
+		classes = append(classes, c)
 	}
-	if gotSeries != "" {
-		if problem := parserErrorSeriesForm(gotMasked, gotSeries); problem != "" {
-			return "names a series " + problem + ": " + gotSeries
-		}
+	if len(classes) == 0 {
+		return ""
 	}
-	return ""
+	sort.Strings(classes)
+	return classes[0] + ": " + d.classes[classes[0]]
 }
 
 // maskPipelineErrorSeries replaces the series of a Loki pipeline error text with a placeholder and returns it.
@@ -488,33 +475,6 @@ func maskPipelineErrorSeries(text string) (masked, series string) {
 		return text, ""
 	}
 	return text[:at+len(open)] + "{…" + rest[end:], rest[:end+1]
-}
-
-// parserErrorSeriesForm checks a named series: Loki's label set rendering (names in byte order, `, ` between pairs,
-// values Go-quoted) holding __error__ of the error's type and __error_details__; "" when it holds.
-func parserErrorSeriesForm(masked, series string) string {
-	typ := strings.TrimPrefix(masked, "pipeline error: '")
-	typ = typ[:strings.Index(typ, "'")]
-	labels, err := parserErrorLabels(series)
-	if err != nil {
-		return "Loki's parser does not read as a selector (" + err.Error() + ")"
-	}
-	if labels["__error__"] != typ || labels["__error_details__"] == "" {
-		return "without __error__ " + typ + " and its details"
-	}
-	names := make([]string, 0, len(labels))
-	for name := range labels {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	parts := make([]string, len(names))
-	for i, name := range names {
-		parts[i] = name + "=" + strconv.Quote(labels[name])
-	}
-	if want := "{" + strings.Join(parts, ", ") + "}"; series != want {
-		return "not rendered as Loki renders a label set (" + want + ")"
-	}
-	return ""
 }
 
 // parserErrorExtraCalls counts, among the request keys a run sent, the JSON parser error lookups and the stats

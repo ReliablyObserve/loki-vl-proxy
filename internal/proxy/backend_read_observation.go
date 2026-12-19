@@ -87,16 +87,7 @@ func (g *backendReadObservation) Close() error {
 			outcome, level = "error", slog.LevelWarn
 		}
 		elapsed := time.Since(g.start)
-		kind := "other"
-		switch g.path {
-		case "/select/logsql/query":
-			kind = "raw"
-		case "/select/logsql/stats_query_range", "/select/logsql/stats_query", "/select/logsql/hits":
-			kind = "stats"
-		case "/select/logsql/field_names", "/select/logsql/field_values", "/select/logsql/stream_field_names", "/select/logsql/stream_field_values", "/select/logsql/streams":
-			kind = "metadata"
-		}
-		g.p.metrics.RecordBackendReadBytes(kind, g.read.Load())
+		g.p.metrics.RecordBackendReadBytes(backendReadKind(g.path), g.read.Load())
 		g.p.metrics.AddBackendInflightBodyBytes(-g.read.Load()) // the body's bytes leave the in-flight gauge
 		recordFlowVLRows(g.ctx, g.rows.Load())
 		g.p.observeInternalOperation(g.ctx, "backend_body_read", outcome, elapsed)
@@ -110,4 +101,16 @@ func (g *backendReadObservation) Close() error {
 		}
 	})
 	return g.closeErr
+}
+
+func backendReadKind(path string) string {
+	switch path {
+	case "/select/logsql/query":
+		return "raw"
+	case "/select/logsql/stats_query_range", "/select/logsql/stats_query", "/select/logsql/hits":
+		return "stats"
+	case "/select/logsql/field_names", "/select/logsql/field_values", "/select/logsql/stream_field_names", "/select/logsql/stream_field_values", "/select/logsql/streams":
+		return "metadata"
+	}
+	return "other"
 }

@@ -45,9 +45,13 @@ func (p *Proxy) requestLogger(endpoint, route string, next http.HandlerFunc) htt
 		start := time.Now()
 		tenant := r.Header.Get("X-Scope-OrgID")
 		query := r.FormValue("query")
+		var visibility *metrics.QueryVisibility
 		if timeShaped {
-			// The window as the client sent it, before step alignment rewrites it.
-			if end, aligned, ok := p.requestTimeShape(endpoint, r, start); ok {
+			window := readClientWindow(endpoint, r)
+			if p.enableQueryAnalytics {
+				visibility = clientVisibility(r, endpoint, start, window)
+			}
+			if end, aligned, ok := p.requestTimeShape(endpoint, r, start, window); ok {
 				p.metrics.RecordRequestTimeShape(timeShapeEndpoint, end, aligned)
 			}
 		}
@@ -61,7 +65,10 @@ func (p *Proxy) requestLogger(endpoint, route string, next http.HandlerFunc) htt
 		rt.noteClientDeadline(r.Context())
 		ctx := context.WithValue(r.Context(), requestTelemetryKey, rt)
 		ctx = context.WithValue(ctx, requestRouteMetaKey, requestRouteMeta{endpoint: endpoint, route: route, req: r})
-		if p.logSchema != logSchemaLegacy || p.logBody != logBodyEvent {
+		var trace *requestTrace
+		if p.traces != nil {
+			ctx, trace = p.traces.start(ctx, r.Header, route, start)
+		} else if p.logSchema != logSchemaLegacy || p.logBody != logBodyEvent {
 			ctx = withLogCorrelation(ctx, r.Header)
 		}
 		grafanaProfile := detectGrafanaClientProfile(r, endpoint, route)
@@ -116,6 +123,9 @@ func (p *Proxy) requestLogger(endpoint, route string, next http.HandlerFunc) htt
 		p.metrics.RecordUpstreamCallsPerRequestWithRoute(endpoint, route, telemetry.upstreamCalls)
 		flow := telemetry.flow.metricsFlow(elapsed, telemetry.sharedWait)
 		flow.CacheReads = telemetry.cacheReads.counts()
+		if trace != nil {
+			trace.finish(p.traces, sc.code, elapsed, flow)
+		}
 		p.metrics.RecordRequestFlow(endpoint, route, flow)
 		served := servedClass(sc.code, telemetry.flow.vlCalls, telemetry.flow.cacheHits(), telemetry.reuse)
 		p.metrics.RecordServedRequest(endpoint, route, served, elapsed, int64(sc.bytesWritten), metrics.VLWork{
@@ -123,8 +133,14 @@ func (p *Proxy) requestLogger(endpoint, route string, next http.HandlerFunc) htt
 
 		// Per-tenant metrics
 		p.metrics.RecordTenantRequestWithRoute(tenant, endpoint, route, sc.code, elapsed)
+		if visibility != nil {
+			finishVisibility(reqWithTelemetry.Context(), visibility, query, start, elapsed, sc.bytesWritten, served, &telemetry.flow)
+			visibility.CacheResult = telemetry.cacheResult
+			visibility.SharedWaitUS = telemetry.sharedWait.Microseconds()
+			p.metrics.RecordQueryReadPath(visibility)
+		}
 		p.recordCallerCost(reqWithTelemetry.Context(), tenant, query, sc.code, elapsed,
-			vlCost{telemetry.flow.vlCalls, telemetry.flow.vlDur, telemetry.flow.vlBytes, telemetry.flow.vlRows})
+			vlCost{telemetry.flow.vlCalls, telemetry.flow.vlDur, telemetry.flow.vlBytes, telemetry.flow.vlRows}, visibility)
 
 		// Per-client identity metrics (Grafana user > tenant > IP)
 		p.metrics.RecordClientIdentityWithRoute(clientID, endpoint, route, elapsed, int64(sc.bytesWritten))
@@ -201,6 +217,9 @@ func (p *Proxy) requestLogger(endpoint, route string, next http.HandlerFunc) htt
 			logAttrs = append(logAttrs, telemetry.flow.logAttrs(elapsed, telemetry.sharedWait)...)
 			// The rows and reuse counts are written only when the request had them, so other lines keep their size.
 			logAttrs = append(logAttrs, "flow.served", servedClassNames[served])
+			if visibility != nil {
+				logAttrs = appendVisibilityAttrs(logAttrs, visibility)
+			}
 			if telemetry.flow.vlRows > 0 {
 				logAttrs = append(logAttrs, "flow.vl.rows", telemetry.flow.vlRows)
 			}
@@ -319,7 +338,7 @@ func (p *Proxy) requestLogger(endpoint, route string, next http.HandlerFunc) htt
 				return
 			}
 		}
-		if !shouldLog {
+		if !shouldLog && trace == nil {
 			return
 		}
 		p.log.Log(reqCtx, logLevel, "request", requestAttrs(make([]interface{}, 0, 88))...) // 88 values: 1408 B, a size class
@@ -1317,7 +1336,32 @@ func (p *Proxy) bareParserMetricSpec(lt *LabelTranslator, query string) (barePar
 	if _, kept := p.keepUnwrapIdentity(lt, query); kept {
 		return bareParserMetricCompatSpec{}, false
 	}
+	if p.servesRejectedOnly(lt, query) {
+		return bareParserMetricCompatSpec{}, false
+	}
 	return parseBareParserMetricCompatSpec(query)
+}
+
+// servesRejectedOnly reports a query the typed lowering serves for its filter after the unwrap that keeps only the
+// samples the conversion rejects (rejectedOnlyConstruct): its read is the lowered text, whose gate the conversion
+// check counts, not the base the bare parser routes write, which holds the filter ahead of the gate and so no row. A
+// query without both words is not planned.
+func (p *Proxy) servesRejectedOnly(lt *LabelTranslator, query string) bool {
+	if !p.queryPlanLowering || !rejectedOnlyScreen(query) {
+		return false
+	}
+	query = strings.TrimSpace(query)
+	plan := resolvedPlan(query)
+	if plan == nil || !lower.ServesUnwrapRejectedOnly(plan) {
+		return false
+	}
+	p.configMu.RLock()
+	streamFields := p.streamFieldsMap
+	p.configMu.RUnlock()
+	prof := p.loweringProfile(translate.WithStreamLabels(lt.ToVL, nil), streamFields, p.logsqlCapabilities(), false)
+	prof = lt.withAliases(prof)
+	_, err := lower.PlanQuery(logqlpkg.CanonicalizeLogRanges(query), plan, prof)
+	return err == nil
 }
 
 // keepUnwrapIdentity is the series identity a keep before the unwrap of the query decides
@@ -2009,7 +2053,7 @@ func (p *Proxy) fetchBareParserMetricSeriesViaHits(
 		for k, v := range hit.Fields {
 			// A declared field the stream lacks comes back as ""; Loki omits it.
 			if v != "" {
-				translated[lt.ToLoki(k)] = v
+				translated[lt.ToLokiStream(k)] = v
 			}
 		}
 		key := canonicalLabelsKey(translated)
@@ -2132,7 +2176,7 @@ func (p *Proxy) fetchBareParserStatsBuckets(
 		metric := make(map[string]string, len(baseLabels))
 		for k, lv := range baseLabels {
 			if lt != nil {
-				metric[lt.ToLoki(k)] = lv
+				metric[lt.ToLokiStream(k)] = lv
 			} else {
 				metric[k] = lv
 			}
@@ -2661,6 +2705,75 @@ var statsTranslateFJPool fj.ParserPool
 // query's by() clauses name. known is false when no by() clause names either.
 type levelGroupingRequest struct {
 	known, level, detectedLevel bool
+	// spelled are the labels a by() grouping of the typed query names, for a query that may name a stream label Loki
+	// keeps as written (fieldName); nil for any other.
+	spelled map[string]struct{}
+}
+
+// fieldName is the Loki label a field of a stats answer is answered as (name is the translator's): the name a by()
+// grouping of the query spells when that is the field's own (a stream label `a__b`, which Loki keeps as written, is
+// grouped by as `a__b` and answered so), else the translator's name for the stored field.
+func (req levelGroupingRequest) fieldName(field, name string) string {
+	if name == field || req.spelled == nil {
+		return name
+	}
+	if _, ok := req.spelled[field]; ok {
+		return field
+	}
+	return name
+}
+
+// mayNameKeptLabel reports a query that holds a name the stored rule renames and a stream label keeps (a run of
+// underscores, or one at the end): the only names spelledGroupLabels is read for.
+func mayNameKeptLabel(logql string) bool {
+	for i := 0; i < len(logql); i++ {
+		if logql[i] != '_' {
+			continue
+		}
+		if i+1 == len(logql) {
+			return true
+		}
+		if c := logql[i+1]; c == '_' || (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') && (c < '0' || c > '9') {
+			return true
+		}
+	}
+	return false
+}
+
+// spelledGroupLabels are the labels the by() groupings of the typed query name (a without() grouping and a label in a
+// string are not read), nil when it names none.
+func spelledGroupLabels(logql string) map[string]struct{} {
+	expr, ok := sharedLogQLExpr(logql)
+	if !ok {
+		return nil
+	}
+	var out map[string]struct{}
+	add := func(g *logqlpkg.Grouping) {
+		if g == nil || g.Without {
+			return
+		}
+		for _, label := range g.Labels {
+			if out == nil {
+				out = make(map[string]struct{}, len(g.Labels))
+			}
+			out[label] = struct{}{}
+		}
+	}
+	var walk func(logqlpkg.Expr)
+	walk = func(e logqlpkg.Expr) {
+		switch e := e.(type) {
+		case *logqlpkg.VectorAggregation:
+			add(e.Grouping)
+			walk(e.Inner)
+		case *logqlpkg.RangeAggregation:
+			add(e.Grouping)
+		case *logqlpkg.BinOpExpr:
+			walk(e.Left)
+			walk(e.Right)
+		}
+	}
+	walk(expr)
+	return out
 }
 
 var byClauseRE = regexp.MustCompile(`\bby\s*\(([^)]*)\)`)
@@ -2693,6 +2806,9 @@ func (req levelGroupingRequest) apply(labels, translated, stream map[string]stri
 
 func requestedLevelGrouping(logql string) levelGroupingRequest {
 	var req levelGroupingRequest
+	if mayNameKeptLabel(logql) {
+		req.spelled = spelledGroupLabels(logql)
+	}
 	if !strings.Contains(logql, "level") {
 		return req
 	}
@@ -2804,7 +2920,7 @@ func (p *Proxy) translateStatsResponseLabelsWithContext(ctx context.Context, bod
 					for streamKey, streamValue := range stream {
 						lokiKey := streamKey
 						if !p.labelTranslator.IsPassthrough() {
-							lokiKey = p.labelTranslator.ToLoki(streamKey)
+							lokiKey = p.labelTranslator.ToLokiStream(streamKey)
 						}
 						// Coalesce: prefer non-empty when multiple source fields map
 						// to the same Loki key (e.g. "service.name" and "service_name").
@@ -2818,7 +2934,7 @@ func (p *Proxy) translateStatsResponseLabelsWithContext(ctx context.Context, bod
 					if name, ok := groupNames[key]; ok {
 						lokiKey = name
 					} else if !p.labelTranslator.IsPassthrough() {
-						lokiKey = p.labelTranslator.ToLoki(key)
+						lokiKey = levelGrouping.fieldName(key, p.labelTranslator.ToLoki(key))
 					}
 					if lokiKey != key {
 						changed = true

@@ -1,0 +1,61 @@
+id: profiles/derive-narrow-stream-filter-from-label-inventory
+title: A {service_name="x"} read sends the derived service_name filter over every stream of the window; the stream filter alone is 13x to 23x cheaper on a first read of a 24h window and is not proven exact without a declaration (open)
+proves:
+  - loki_api_v1_query_range
+  - loki_api_v1_series
+consumer: explore
+why: |
+  Loki derives service_name from the first present of a list of labels. The
+  proxy answers a {service_name="x"} selector with the same derivation as a
+  VictoriaLogs filter: an OR over about 15 candidate fields, each term
+  requiring the earlier ones to be empty, which VictoriaLogs evaluates over
+  every stream of the window. The stream filter {service_name="x"} alone reads
+  only the streams that carry it.
+
+  Measured on a live stack (one seeded stream of the set stream-label-names,
+  first read of a window nobody asked, direct VictoriaLogs, medians of 7
+  rounds, ms): grouped count 24h 5.2 against 68.2 for the derived filter (6h
+  5.6 against 36.0, 1h 3.5 against 8.6); series 24h 3.2 against 73.1 (6h 2.7
+  against 29.9); logs 24h 5.7 against 13.2. The proxy adds nothing to the
+  derived read (grouped count 24h: 77.2 direct, 72.0 through the proxy), and
+  Loki answers the same windows in 7 to 10 ms, so the gap to Loki on a cold
+  read of a service is this filter, not the proxy.
+
+  The narrow form answers the same only where the declaration of
+  -service-name-stream-label-only holds (service_name is stored only as a
+  stream label, never as a regular field of another stream). It is therefore
+  an opt-in flag today. The follow-up is to derive the narrow filter without a
+  declaration: the label inventory the proxy caches per window already lists
+  which streams carry service_name or one of the candidate fields, so the
+  narrowing can be proven for a window and used when it holds, and the derived
+  filter kept otherwise. The proof of exactness (a window whose inventory
+  lists a stream where the narrow filter would miss rows) and the cache key
+  version belong to that change.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'sum by (a__b) (count_over_time({service_name="slname"}[1m]))'
+    start: 'now-24h'
+    end: 'now'
+    step: '60'
+  headers:
+    X-Scope-OrgID: "0"
+compare:
+  mode: observed
+  fields: [status, matrix]
+  expect: |
+    The same matrix as Loki's, read from VictoriaLogs in no more than twice
+    Loki's time on a first read of a 24h window, with the narrow stream filter
+    whenever the window's inventory proves it exact.
+gap:
+  status: open
+  impact: edge
+  effort: M
+  area: 'internal/proxy service_name derivation filter (query translation); internal/proxy label inventory per window'
+  loki: 'a service_name selector reads the streams that carry the label'
+  proxy: 'the derived filter is evaluated over every stream of the window unless -service-name-stream-label-only is declared'
+  planned_test: 'a differential of the narrowed read against the derived read over inventories with and without a stream where they differ (internal/proxy), with the two timings recorded in the A/B set stream-label-names'
+  visual: none
+  visual_reason: 'a latency difference, the answers are equal where the narrowing holds'
+  clusters: []

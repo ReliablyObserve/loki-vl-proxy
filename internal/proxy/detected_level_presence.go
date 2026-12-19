@@ -773,7 +773,15 @@ func (p *Proxy) windowProbeKey(ctx context.Context, key string) string {
 // timestamps are checked on every request, and it keeps the age of the check
 // that covered each part: extending an entry leaves its expiry where it was,
 // because a part checked long ago must not look checked now.
+//
+// A request marked by a test harness (deterministicProbes) neither reads nor writes the entry: concurrent parts of
+// one request (the time chunks of a read) would otherwise each probe what the others had not yet covered, so the
+// windows sent would depend on which part probed first. It checks each window once per request instead
+// (deterministicMark.window): parts that ask for the same window share one check.
 func (p *Proxy) coveredWindowProbe(ctx context.Context, key string, start, end time.Time, check func(from, to time.Time, acc string) (string, bool, error)) (string, bool, error) {
+	if deterministicProbes(ctx) {
+		return deterministicMarkOf(ctx).window(ctx, p.windowProbeKey(ctx, key), start, end, func() (string, bool, error) { return check(start, end, "") })
+	}
 	if p.cache == nil {
 		return check(start, end, "")
 	}

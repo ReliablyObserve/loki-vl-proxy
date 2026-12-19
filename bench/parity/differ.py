@@ -481,6 +481,10 @@ def unique_rows(rows, key=None):
     return out
 
 
+def empty_label_answer(endpoint, body):
+    return endpoint in ("labels", "label_values") and body == {"status": "success"}
+
+
 def diff_labels(loki, proxy, stream_labels=()):
     a, b = (unique_rows(body.get("data")) for body in (loki, proxy))
     if a is None or b is None:
@@ -680,6 +684,9 @@ def diff(endpoint, loki_status, loki, proxy_status, proxy, stream_labels=(), lim
         if result_type(loki) != result_type(proxy):
             return [facet("result-type", f"{result_type(loki)} vs {result_type(proxy)}", "")]
         out += diff_series(loki, proxy, stream_labels, documented_values=DOC_VOLUME_BYTES)
+    elif empty_label_answer(endpoint, loki) or empty_label_answer(endpoint, proxy):
+        if loki != proxy:
+            out.append(facet("shape", "empty label envelope differs", "Loki omits data for an empty list"))
     elif endpoint == "labels":
         out += diff_labels(loki, proxy, stream_labels)
     elif endpoint in ("label_values", "detected_field_values"):

@@ -444,7 +444,7 @@ func TestAnswerCacheTTLUnsetKeysMatchMain(t *testing.T) {
 	mtKey, _ := p.multiTenantCacheKey(mt, "labels")
 	for got, want := range map[string]string{
 		p.canonicalReadCacheKey("index_stats", "0", r): "index_stats:0:@form-v1:auth:*:end=1700003600000000000&query=%7Bapp%3D%22api%22%7D&start=1700000000000000000",
-		mtKey: "mt:labels:a|b:@full-range-form-v4:auth:*:end=1700003700000000000&query=%2A&start=1699999800000000000",
+		mtKey: "mt:labels:a|b:@full-range-form-v5+stream-names:auth:*:end=1700003700000000000&query=%2A&start=1699999800000000000",
 		p.detectedFieldsCacheKey(context.Background(), `{app="api"}`, "1", "2", 1000): `detect_fields@integer-zero-v2::{app="api"}:1:2:1000`, // fenced: drilldown/detected-fields-type-inference
 		p.detectedLabelsCacheKey(context.Background(), `{app="api"}`, "1", "2", 1000): `detect_labels::{app="api"}:1:2:1000`,
 	} {

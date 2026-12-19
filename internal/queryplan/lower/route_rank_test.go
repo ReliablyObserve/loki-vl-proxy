@@ -88,6 +88,8 @@ func TestRouteQueryOfARankingOrLabelReplace(t *testing.T) {
 		grid   bool
 		fold   WithoutFold
 		binary bool
+		// probe is the detected_level presence probe of the operand's read ("yes" or "no"), unchecked when "".
+		probe string
 		// construct names the delegation the query is left to.
 		construct string
 	}{
@@ -106,6 +108,13 @@ func TestRouteQueryOfARankingOrLabelReplace(t *testing.T) {
 		{q: `topk(2, count_over_time({app="a"}[5m]))`, req: tumbling, construct: "Rank route ranked rows"},
 		{q: `topk(2, count_over_time({app="a"}[5m]))`, req: buckets, window: WindowBuckets},
 		{q: `bottomk(5, max by (app) (count_over_time({app="a"}[5m])))`, req: tumbling, construct: "Rank route ranked rows"},
+		// a max that counts each stream first is read from the stats route with the full chain, without the probe
+		{q: `bottomk(5, max by (app) (count_over_time({app="a"}[5m])))`, req: buckets, window: WindowBuckets, probe: "no"},
+		{q: `topk(5, max(count_over_time({app="a"}[5m])))`, req: buckets, window: WindowBuckets, probe: "no"},
+		{q: `topk(5, max by (pod) (avg_over_time({app="a"} | unwrap n [5m])))`, req: buckets, window: WindowBuckets, probe: "no"},
+		// a min, a sort, or a max by labels alone keeps the probe
+		{q: `topk(5, min by (app) (count_over_time({app="a"}[5m])))`, req: buckets, window: WindowBuckets, probe: "yes"},
+		{q: `sort(max by (app) (count_over_time({app="a"}[5m])))`, req: buckets, window: WindowBuckets, probe: "yes"},
 		{q: `topk(1, sum without (pod) (count_over_time({app="a"}[5m])))`, req: tumbling, construct: "Rank route ranked rows"},
 		// a without under a ranking is folded by the handlers, not pushed down
 		{q: `sort(sum without (pod) (count_over_time({app="a"}[5m])))`, req: tumbling, window: WindowTumbling, fold: FoldRows},
@@ -143,6 +152,9 @@ func TestRouteQueryOfARankingOrLabelReplace(t *testing.T) {
 			if got.Binary != c.binary || r.Window != c.window || r.RankedGrid != c.grid || r.Fold != c.fold {
 				t.Fatalf("binary %v window %d grid %v fold %d, want %v %d %v %d", got.Binary, r.Window, r.RankedGrid, r.Fold, c.binary, c.window, c.grid, c.fold)
 			}
+			if c.probe != "" && r.LevelProbe != (c.probe == "yes") {
+				t.Fatalf("level probe %v, want %s", r.LevelProbe, c.probe)
+			}
 		})
 	}
 }
@@ -165,9 +177,10 @@ func TestRouteQueryOfAnOperandIsTheOperandAlone(t *testing.T) {
 		}
 		operand := LabelReplaceOperand(p.Root)
 		kind := "LabelReplace"
+		var rank *queryplan.Rank
 		if r, ok := p.Root.(*queryplan.Rank); ok {
 			kind = "Rank"
-			_, operand = RankedOperand(r)
+			rank, operand = RankedOperand(r)
 		}
 		sub := *p
 		sub.Root = operand
@@ -191,6 +204,9 @@ func TestRouteQueryOfAnOperandIsTheOperandAlone(t *testing.T) {
 						a.Fold = FoldRows
 					}
 					a.RankedGrid = r.RankedGrid
+					if r.LevelProbe != a.LevelProbe && combinesStreamMax(rank, operand, a) {
+						a.LevelProbe = r.LevelProbe
+					}
 				}
 				if r != a {
 					t.Fatalf("%q under %+v: operand %d routed as %+v, alone as %+v", q, req, i, r, a)
@@ -237,7 +253,7 @@ func FuzzRouteEvaluated(f *testing.F) {
 		operand := LabelReplaceOperand(p.Root)
 		r, ranks := p.Root.(*queryplan.Rank)
 		if ranks {
-			_, operand = RankedOperand(r)
+			r, operand = RankedOperand(r)
 		}
 		sub := *p
 		sub.Root = operand
@@ -255,6 +271,12 @@ func FuzzRouteEvaluated(f *testing.F) {
 					t.Fatalf("%q: a ranked grid on %+v", q, a)
 				}
 				a.RankedGrid = o.RankedGrid
+				if o.LevelProbe != a.LevelProbe {
+					if !combinesStreamMax(r, operand, a) || o.LevelProbe {
+						t.Fatalf("%q: level probe %v on %+v", q, o.LevelProbe, a)
+					}
+					a.LevelProbe = o.LevelProbe
+				}
 			} else if o.RankedGrid {
 				t.Fatalf("%q: a ranked grid under no ranking", q)
 			}

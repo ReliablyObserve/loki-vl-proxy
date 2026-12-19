@@ -1172,14 +1172,15 @@ func (p *Proxy) templateTailPipelineError(r *http.Request, plan *templatePipelin
 	if err != nil {
 		return nil, false, nil
 	}
-	c := &unwrapCheck{instant: !isRange, start: start, end: end, step: step, json: p.newJSONErrorCheck(probes, bounds)}
-	if found, ok := c.json.confirmHits(r.Context(), p, c, []jsonErrorHit{{}}); ok {
+	c := &unwrapCheck{instant: !isRange, start: start, end: end, step: step}
+	c.jsonCheck.Store(p.newJSONErrorCheck(probes, bounds))
+	if found, ok := c.jsonErr().confirmHits(r.Context(), p, c, []jsonErrorHit{{}}); ok {
 		return found.err, true, nil
 	}
-	if err := c.json.backendFailure(); err != nil {
+	if err := c.jsonErr().backendFailure(); err != nil {
 		return nil, false, err
 	}
-	return nil, !c.json.uncertain(), nil
+	return nil, !c.jsonErr().uncertain(), nil
 }
 
 // withoutPrefixErrors is the plan whose prefix drops the parser's error labels (`| drop __error__, __error_details__`):

@@ -446,6 +446,87 @@ jobs:
           echo "fuzz-smoke shards: $SHARD_RESULT (scope product=$PRODUCT selected=$SELECTED)"
           exit 1
 
+  metric-replay-shard:
+    # First-attempt stability of the metric recordings a pull request changes: TestMetricReplayStability
+    # under -race (GOMAXPROCS=2, 40 attempts per request and profile) over every row whose recording
+    # differs from the base commit's; the ordinary race shard checks only the two probe controls. A
+    # re-record of most of the corpus did not fit one job's 90 minutes (2,620 of 2,630 rows: about 32
+    # rows a minute locally, about 82 minutes, slower on the runner). Six shards, chosen by a hash of each
+    # row's query (LVP_METRIC_REPLAY_SHARD), hold at most about 460 changed rows each: about 15 minutes
+    # locally. The probe controls run in every shard. A pull request whose recording is the base's skips
+    # the audit after the checkout.
+    name: metric-replay-shard (${{ matrix.shard }})
+    runs-on: ubuntu-latest
+    needs: [scope]
+    if: ${{ !cancelled() && (needs.scope.outputs.product != 'false' || contains(format(',{0},', needs.scope.outputs.jobs), ',ci/metric-replay-shard,')) }}
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          persist-credentials: false
+
+      - name: Did the metric recording change
+        id: changed
+        if: ${{ github.event_name == 'pull_request' }}
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "${BASE_SHA}"
+          file=internal/querycorpus/testdata/plan-loki-vl-metric-diff.jsonl.gz
+          git show "${BASE_SHA}:${file}" > "${RUNNER_TEMP}/base-metric.jsonl.gz"
+          if cmp -s "${RUNNER_TEMP}/base-metric.jsonl.gz" "$file"; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7
+        if: ${{ steps.changed.outputs.changed == 'true' }}
+        with:
+          go-version: "1.27.5"
+          cache: true
+
+      - name: First-attempt stability of changed metric recordings (shard ${{ matrix.shard }} of 6)
+        if: ${{ steps.changed.outputs.changed == 'true' }}
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          set -euo pipefail
+          GOMAXPROCS=2 LVP_METRIC_REPLAY_BASE="${RUNNER_TEMP}/base-metric.jsonl.gz" LVP_METRIC_REPLAY_SHARD="${SHARD}/6" \
+            go test -race -count=1 -timeout=90m -run '^TestMetricReplayStability$' -v ./internal/querycorpus \
+            | tee "${RUNNER_TEMP}/metric-replay.log"
+          grep -q -- '--- PASS: TestMetricReplayStability' "${RUNNER_TEMP}/metric-replay.log"
+
+  metric-replay:
+    # Aggregate gate of the metric-replay shards; fails unless every shard succeeded.
+    # The shards are skipped, and that is a pass, only when the scope job says no
+    # product path changed and the shards were not selected.
+    if: always()
+    runs-on: ubuntu-latest
+    needs: [scope, metric-replay-shard]
+    steps:
+      - name: Require all metric-replay shards to pass
+        env:
+          SHARD_RESULT: ${{ needs.metric-replay-shard.result }}
+          PRODUCT: ${{ needs.scope.outputs.product }}
+          SELECTED: ${{ contains(format(',{0},', needs.scope.outputs.jobs), ',ci/metric-replay-shard,') }}
+        run: |
+          if [ "$SHARD_RESULT" = "success" ]; then
+            exit 0
+          fi
+          if [ "$SHARD_RESULT" = "skipped" ] && [ "$PRODUCT" = "false" ] && [ "$SELECTED" != "true" ]; then
+            echo "Skipped: no product path changed"
+            exit 0
+          fi
+          echo "metric-replay shards: $SHARD_RESULT (scope product=$PRODUCT selected=$SELECTED)"
+          exit 1
+
   race-stress-shard:
     # Dedicated race-detector gate for concurrency hot paths. Catches issues
     # like the v1.55.1 production race in extractLogPatternsFromWindowEntries
@@ -1127,22 +1208,8 @@ jobs:
             exit 1
           }
 
-      # The ordinary race shard checks the two historical controls. Audit the
-      # additional rows only when the metric recording changed in this PR.
-      - name: First-attempt stability of changed metric recordings
-        if: ${{ github.event_name == 'pull_request' }}
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: |
-          set -euo pipefail
-          file=internal/querycorpus/testdata/plan-loki-vl-metric-diff.jsonl.gz
-          git show "${BASE_SHA}:${file}" > "${RUNNER_TEMP}/base-metric.jsonl.gz"
-          if ! cmp -s "${RUNNER_TEMP}/base-metric.jsonl.gz" "$file"; then
-            GOMAXPROCS=2 LVP_METRIC_REPLAY_BASE="${RUNNER_TEMP}/base-metric.jsonl.gz" \
-              go test -race -count=1 -timeout=90m -run '^TestMetricReplayStability$' -v ./internal/querycorpus \
-              | tee "${RUNNER_TEMP}/metric-replay.log"
-            grep -q -- '--- PASS: TestMetricReplayStability' "${RUNNER_TEMP}/metric-replay.log"
-          fi
+      # The first-attempt stability of changed metric recordings runs in the
+      # metric-replay-shard jobs (its own matrix, gated by the metric-replay check).
 
       - name: Retain current conformance evidence
         if: ${{ always() && (steps.conformance_gate.outcome == 'success' || steps.conformance_gate.outcome == 'failure') }}
@@ -1230,7 +1297,7 @@ jobs:
         run: python3 scripts/ci/check_generated_edits.py --base HEAD^1 --head HEAD
 
       - name: Unit tests (quality gate policy)
-        run: python3 -m unittest scripts.ci.tests.test_grafana_resource_guard scripts.ci.tests.test_generated_files scripts.ci.tests.test_regenerate_generated scripts.ci.tests.test_check_quality_gate scripts.ci.tests.test_collect_quality_metrics scripts.ci.tests.test_load_abab scripts.ci.tests.test_pr_evidence scripts.ci.tests.test_fork_report_comment scripts.ci.tests.test_pr_quality_report scripts.ci.tests.test_quality_scope scripts.ci.tests.test_quality_comparison scripts.ci.tests.test_check_changelog_pr scripts.ci.tests.test_commit_via_api scripts.ci.tests.test_workflow_pins scripts.ci.tests.test_tool_pins scripts.ci.tests.test_release_pr_validation scripts.ci.tests.test_change_scope scripts.ci.tests.test_scope_wiring scripts.ci.tests.test_job_selection scripts.ci.tests.test_go_toolchain_pins scripts.ci.tests.test_race_sensitive_tests scripts.ci.tests.test_collect_release_assets scripts.ci.tests.test_scan_release_image scripts.ci.tests.test_push_release_chart scripts.ci.tests.test_cancel_conflicted_pr_runs scripts.ci.tests.test_conformance_scope scripts.ci.tests.test_check_conformance_reports scripts.ci.tests.test_error_registry scripts.ci.tests.test_matrix_pins scripts.ci.tests.test_dashboard_cache_tiers scripts.ci.tests.test_e2e_selection scripts.ci.tests.test_fuzz_smoke scripts.ci.tests.test_failing_test_output scripts.ci.tests.test_changelog_release scripts.ci.tests.test_release_plan scripts.ci.tests.test_release_metadata scripts.ci.tests.test_release_replay scripts.ci.tests.test_release_pipeline_wiring scripts.ci.tests.test_preflight scripts.ci.tests.test_validate_compose
+        run: python3 -m unittest scripts.ci.tests.test_grafana_resource_guard scripts.ci.tests.test_generated_files scripts.ci.tests.test_regenerate_generated scripts.ci.tests.test_check_quality_gate scripts.ci.tests.test_collect_quality_metrics scripts.ci.tests.test_load_abab scripts.ci.tests.test_pr_evidence scripts.ci.tests.test_fork_report_comment scripts.ci.tests.test_pr_quality_report scripts.ci.tests.test_quality_scope scripts.ci.tests.test_quality_comparison scripts.ci.tests.test_check_changelog_pr scripts.ci.tests.test_commit_via_api scripts.ci.tests.test_workflow_pins scripts.ci.tests.test_tool_pins scripts.ci.tests.test_release_pr_validation scripts.ci.tests.test_change_scope scripts.ci.tests.test_scope_wiring scripts.ci.tests.test_job_selection scripts.ci.tests.test_go_toolchain_pins scripts.ci.tests.test_race_sensitive_tests scripts.ci.tests.test_collect_release_assets scripts.ci.tests.test_scan_release_image scripts.ci.tests.test_push_release_chart scripts.ci.tests.test_cancel_conflicted_pr_runs scripts.ci.tests.test_conformance_scope scripts.ci.tests.test_check_conformance_reports scripts.ci.tests.test_error_registry scripts.ci.tests.test_matrix_pins scripts.ci.tests.test_dashboard_cache_tiers scripts.ci.tests.test_e2e_selection scripts.ci.tests.test_query_visibility_summary scripts.ci.tests.test_fuzz_smoke scripts.ci.tests.test_failing_test_output scripts.ci.tests.test_changelog_release scripts.ci.tests.test_release_plan scripts.ci.tests.test_release_metadata scripts.ci.tests.test_release_replay scripts.ci.tests.test_release_pipeline_wiring scripts.ci.tests.test_preflight scripts.ci.tests.test_validate_compose
 
       # bench/ is a separate Go module, so the root ./... of the test job does not
       # cover it. Its tests include the drift guard that keeps the benchmark Loki
@@ -1352,11 +1419,36 @@ jobs:
           docker load --input "$RUNNER_TEMP/proxy-image/proxy-image.tar"
           docker tag loki-vl-proxy:ci "$PROXY_IMAGE"
 
+      - name: Enable the isolated tracing peer and VictoriaTraces
+        if: matrix.group.name == 'otel-edge'
+        working-directory: test/e2e-compat
+        run: echo "COMPOSE_FILE=$PWD/docker-compose.yml:$PWD/docker-compose.tracing.yml" >> "$GITHUB_ENV"
+
       - name: Start e2e stack
         working-directory: test/e2e-compat
         run: |
           docker compose up -d --no-build
           ../../scripts/ci/wait_e2e_stack.sh 180
+
+      - name: Start isolated query analytics peer with lowering off
+        if: matrix.group.name == 'core'
+        working-directory: test/e2e-compat
+        run: |
+          set -euo pipefail
+          service=loki-vl-proxy-patterns-autodetect
+          mapfile -t args < <(docker compose config --format json | jq -r --arg service "$service" '.services[$service].command[]')
+          test "${#args[@]}" -gt 0
+          # Never open the running proxy's Bolt file or patterns snapshot.
+          docker compose run --rm -d --no-deps --volume /cache --publish 127.0.0.1:13188:3100 \
+            "$service" "${args[@]}" -query-plan-lowering=false > "$RUNNER_TEMP/visibility-container"
+          curl -fsS --retry 30 --retry-all-errors --retry-delay 1 --max-time 3 http://127.0.0.1:13188/ready
+          echo "PROXY_QUERY_VISIBILITY_OFF_URL=http://127.0.0.1:13188" >> "$GITHUB_ENV"
+          echo "LVP_QUERY_VISIBILITY_PROOF=$RUNNER_TEMP/query-visibility.jsonl" >> "$GITHUB_ENV"
+
+      - name: Match proxy logs to VictoriaTraces through both Grafana adapters
+        if: matrix.group.name == 'otel-edge'
+        working-directory: test/e2e-compat
+        run: python3 verify_tracing.py
 
       - name: Run compatibility tests
         id: compat
@@ -1393,6 +1485,26 @@ jobs:
             echo "COMPAT_DETAIL=no tests ran" >> "$GITHUB_OUTPUT"
           fi
           exit "$status"
+
+      - name: Show query costs and verify both lowering modes
+        if: always() && matrix.group.name == 'core' && steps.compat.outcome != 'skipped'
+        run: python3 scripts/ci/query_visibility_summary.py "$RUNNER_TEMP/query-visibility.jsonl" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload query read paths and Loki comparisons
+        if: always() && matrix.group.name == 'core' && steps.compat.outcome != 'skipped'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
+        with:
+          name: e2e-query-visibility
+          path: ${{ runner.temp }}/query-visibility.jsonl
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Stop the lowering-off proxy
+        if: always() && matrix.group.name == 'core'
+        run: |
+          if [[ -s "$RUNNER_TEMP/visibility-container" ]]; then
+            docker stop "$(cat "$RUNNER_TEMP/visibility-container")"
+          fi
 
       - name: Preserve failed core stack diagnostics
         if: (failure() || cancelled()) && matrix.group.name == 'core'
@@ -1503,7 +1615,7 @@ jobs:
             export FLEET_PROOF_REPORT="$RUNNER_TEMP/fleet-peer-cache-proof-rf$rf.json"
             docker compose -f test/e2e-fleet/docker-compose.yml --profile edge --profile handover --profile labelmode --profile warmhorizon --profile ddlast --profile settled down -v
             docker compose -f test/e2e-fleet/docker-compose.yml up -d --no-build --wait --wait-timeout 180
-            go test -v -count=1 -tags=e2e -timeout=20m -run '^(TestFleetSmoke_QueryRangeWarmHitIncrementsCacheMetrics|TestFleetPeerCacheProof|TestFleet_QueryRangeSettledStepsReachPeers|TestFleet_StatsExtentKeepsAnswersLargerThanOneEntry|TestFleet_QueryRangeWindowsServeMovedRangesOnPeers|TestFleet_PushesBufferedForAPausedReplicaReachItWhenItAnswers|TestFleet_VLRefusalHeldAcrossReplicas|TestFleet_RestartHandoverKeepsTheResponseCacheWarm|TestFleet_FieldMappingLabelModesShareOnlyTheirOwnAnswers|TestFleet_PeerRestoreRefillsAWipedDisk|TestFleet_ServiceNameRouteViolationReachesPeers|TestFleet_InventoryWarmHorizonSharedThroughPeers|TestFleet_LabelValuesIndexServedFromPeerSegments|TestFleet_InventoryWarmTenantAndProbeRestoredFromPeer|TestFleet_DrilldownLastAnswerServesMovedWindowsOnPeers|TestFleet_DrilldownShorterRangeServesANewRangeOnPeers|TestFleet_DrilldownChartPartialFromPeers|TestFleet_SettledAnswersReachPeersWithTheirTTL|TestFleet_BareRootVerdictsReachPeers|TestFleet_LogfmtFlagScreenVerdictsReachPeers|TestFleet_LogfmtUnterminatedVerdictsReachPeers|TestFleet_LogfmtWithoutFoldedStepsReachPeers|TestFleet_DeleteTombstonesReachEveryReplica|TestFleet_AlikeKeysRootAnswerReachesPeers)$' ./test/e2e-fleet/
+            go test -v -count=1 -tags=e2e -timeout=20m -run '^(TestFleetSmoke_QueryRangeWarmHitIncrementsCacheMetrics|TestFleetPeerCacheProof|TestFleet_QueryRangeSettledStepsReachPeers|TestFleet_StatsExtentKeepsAnswersLargerThanOneEntry|TestFleet_QueryRangeWindowsServeMovedRangesOnPeers|TestFleet_PushesBufferedForAPausedReplicaReachItWhenItAnswers|TestFleet_VLRefusalHeldAcrossReplicas|TestFleet_RestartHandoverKeepsTheResponseCacheWarm|TestFleet_FieldMappingLabelModesShareOnlyTheirOwnAnswers|TestFleet_PeerRestoreRefillsAWipedDisk|TestFleet_ServiceNameRouteViolationReachesPeers|TestFleet_InventoryWarmHorizonSharedThroughPeers|TestFleet_LabelValuesIndexServedFromPeerSegments|TestFleet_InventoryWarmTenantAndProbeRestoredFromPeer|TestFleet_DrilldownLastAnswerServesMovedWindowsOnPeers|TestFleet_DrilldownShorterRangeServesANewRangeOnPeers|TestFleet_DrilldownChartPartialFromPeers|TestFleet_SettledAnswersReachPeersWithTheirTTL|TestFleet_BareRootVerdictsReachPeers|TestFleet_DeleteTombstonesReachEveryReplica|TestFleet_LogfmtFlagScreenVerdictsReachPeers|TestFleet_LogfmtUnterminatedVerdictsReachPeers|TestFleet_LogfmtWithoutFoldedStepsReachPeers|TestFleet_AlikeKeysRootAnswerReachesPeers|TestFleet_StreamLabelNamesVerbatimAcrossReplicas)$' ./test/e2e-fleet/
             docker compose -f test/e2e-fleet/docker-compose.yml --profile edge --profile handover --profile labelmode --profile warmhorizon --profile ddlast --profile settled down -v
             # The fleet flight is off by default: its own test runs on a fleet that has it on, fresh for each RF.
             export FLEET_FLIGHT_ARG="-fleet-flight=true"

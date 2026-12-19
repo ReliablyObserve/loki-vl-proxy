@@ -132,6 +132,20 @@ func (lt *LabelTranslator) ToLoki(vlField string) string {
 	}
 }
 
+// ToLokiStream translates the name of a VictoriaLogs stream field (a key of a row's _stream, a name a stream field
+// listing holds) to the stream label name Loki answers it under (response direction). Loki keeps a stream label under
+// the name it was pushed with, whatever the name holds (`a__b`, `a_`, `__x`); only the names a stream label cannot
+// carry in Loki (a dot, a dash) are renamed, as ToLoki renames every field. Custom mappings take precedence.
+func (lt *LabelTranslator) ToLokiStream(vlField string) string {
+	if mapped, ok := lt.vlToLoki[vlField]; ok {
+		return mapped
+	}
+	if lt.style == LabelStyleUnderscores {
+		return StreamLabelName(vlField)
+	}
+	return vlField
+}
+
 // ToVL translates a Loki label name to a VL field name (query direction).
 func (lt *LabelTranslator) ToVL(lokiLabel string) string {
 	// Custom mapping takes precedence
@@ -193,17 +207,54 @@ func (lt *LabelTranslator) SetTranslateOTel(v bool) {
 // installed only when an alias resolves to exactly one VL field; collisions are
 // marked ambiguous.
 func (lt *LabelTranslator) LearnFieldAliases(fields []string) {
+	lt.learnAliases(fields, false)
+}
+
+// LearnStreamFieldAliases is LearnFieldAliases for names of stream fields (a stream field listing, the _stream of a
+// row): a stream field is answered under StreamLabelName, so only a name that one renames teaches an alias (`a.b` as
+// `a_b`), never `a__b`, which Loki keeps as written. The scope also remembers the stream fields that keep their name
+// where a stored field of that name would be renamed: a listing of every field (field_names) holds them too, and
+// teaches no alias for them (`a_b` is no Loki label of a stream label `a__b`).
+func (lt *LabelTranslator) LearnStreamFieldAliases(fields []string) {
+	lt.learnAliases(fields, true)
+}
+
+func (lt *LabelTranslator) learnAliases(fields []string, stream bool) {
 	if lt == nil || lt.style != LabelStyleUnderscores || lt.scopeKey == nil || len(fields) == 0 {
 		return
 	}
 
-	buckets := make(map[string]map[string]struct{}, len(fields))
+	// The scope the view reads, found when a name first needs it: a view made before its scope was registered holds
+	// none, and the live one is read.
+	var scope *learnedAliasScope
+	scoped := false
+	var buckets map[string]map[string]struct{}
+	var kept []string
 	for _, field := range fields {
 		field = strings.TrimSpace(field)
 		if field == "" {
 			continue
 		}
-		alias := strings.TrimSpace(lt.ToLoki(field))
+		alias := ""
+		if stream {
+			alias = strings.TrimSpace(lt.ToLokiStream(field))
+			if _, mapped := lt.vlToLoki[field]; !mapped && alias == field && lt.ToLoki(field) != field {
+				kept = append(kept, field)
+			}
+		} else {
+			alias = strings.TrimSpace(lt.ToLoki(field))
+			if alias != field && alias != "" {
+				if !scoped {
+					if scope = lt.learned; scope == nil {
+						scope = lt.learnedScopes.lookup(*lt.scopeKey)
+					}
+					scoped = true
+				}
+				if scope.isStreamKept(field) {
+					continue
+				}
+			}
+		}
 		if alias == "" || alias == field {
 			continue
 		}
@@ -214,6 +265,9 @@ func (lt *LabelTranslator) LearnFieldAliases(fields []string) {
 		if _, ok := knownUnderscoreToDot[alias]; ok {
 			continue
 		}
+		if buckets == nil {
+			buckets = make(map[string]map[string]struct{}, len(fields))
+		}
 		bucket := buckets[alias]
 		if bucket == nil {
 			bucket = make(map[string]struct{}, 1)
@@ -221,11 +275,11 @@ func (lt *LabelTranslator) LearnFieldAliases(fields []string) {
 		}
 		bucket[field] = struct{}{}
 	}
-	if len(buckets) == 0 {
+	if len(buckets) == 0 && len(kept) == 0 {
 		return
 	}
 
-	lt.learnedScopes.learn(lt, buckets)
+	lt.learnedScopes.learn(lt, buckets, kept)
 }
 
 func appendUniqueString(values []string, value string) []string {
@@ -324,7 +378,7 @@ func (lt *LabelTranslator) ResolveLabelCandidates(lokiLabel string, available []
 	for _, field := range available {
 		translated := field
 		if lt != nil {
-			translated = lt.ToLoki(field)
+			translated = lt.ToLokiStream(field)
 		}
 		if translated == label {
 			candidates = appendUniqueString(candidates, field)
@@ -369,11 +423,50 @@ func (lt *LabelTranslator) ResolveMetadataCandidates(fieldName string, available
 	}
 }
 
-// TranslateLabelsMap translates all keys in a labels map (response direction).
+// TranslateLabelsMap translates all keys in a labels map of stored fields (response direction): ToLoki names each.
 // Always returns a new map — callers may mutate the result (e.g. ensureSyntheticServiceName)
 // and the input may be a cached map from parseStreamLabels.
 func (lt *LabelTranslator) TranslateLabelsMap(labels map[string]string) map[string]string {
-	lt.learnFieldAliasesFromMap(labels)
+	return lt.translateLabelsMap(labels, labelsAreStored, nil)
+}
+
+// TranslateStreamLabelsMap is TranslateLabelsMap for the labels of a stream (a row's parsed _stream and the labels
+// derived from it): ToLokiStream names each, so Loki's stream label names stay as written.
+func (lt *LabelTranslator) TranslateStreamLabelsMap(labels map[string]string) map[string]string {
+	return lt.translateLabelsMap(labels, labelsAreStream, nil)
+}
+
+// TranslateRowLabelsMap is TranslateLabelsMap for the labels of a series or row that holds stream labels beside
+// fields of another kind (a stats group by (...) beside _stream): a key the row's stream holds is named as a stream
+// label, any other as a stored field.
+func (lt *LabelTranslator) TranslateRowLabelsMap(labels, stream map[string]string) map[string]string {
+	return lt.translateLabelsMap(labels, labelsOfRow, stream)
+}
+
+// labelKind says which names a labels map holds for translateLabelsMap.
+type labelKind uint8
+
+const (
+	labelsAreStored labelKind = iota // stored fields (structured metadata, parsed keys)
+	labelsAreStream                  // stream labels
+	labelsOfRow                      // stream labels beside other fields, told apart by the row's stream
+)
+
+// nameOf is the Loki name of key k of a map of kind kind.
+func (lt *LabelTranslator) nameOf(k string, kind labelKind, stream map[string]string) string {
+	switch kind {
+	case labelsAreStream:
+		return lt.ToLokiStream(k)
+	case labelsOfRow:
+		if _, ok := stream[k]; ok {
+			return lt.ToLokiStream(k)
+		}
+	}
+	return lt.ToLoki(k)
+}
+
+func (lt *LabelTranslator) translateLabelsMap(labels map[string]string, kind labelKind, stream map[string]string) map[string]string {
+	lt.learnFieldAliasesFromMap(labels, kind, stream)
 	result := make(map[string]string, len(labels))
 	if lt.style == LabelStylePassthrough && len(lt.vlToLoki) == 0 {
 		for k, v := range labels {
@@ -382,7 +475,7 @@ func (lt *LabelTranslator) TranslateLabelsMap(labels map[string]string) map[stri
 		return result
 	}
 	for k, v := range labels {
-		lokiKey := lt.ToLoki(k)
+		lokiKey := lt.nameOf(k, kind, stream)
 		// Coalesce: prefer non-empty when multiple source fields map to the same
 		// Loki key (e.g. "service.name" and "service_name" both become "service_name").
 		if v != "" || result[lokiKey] == "" {
@@ -396,7 +489,16 @@ func (lt *LabelTranslator) TranslateLabelsMap(labels map[string]string) map[stri
 // dst must be empty (caller's responsibility). It is filled in-place so the caller
 // can pool the backing map and avoid per-call allocation.
 func (lt *LabelTranslator) TranslateLabelsMapInto(src, dst map[string]string) {
-	lt.learnFieldAliasesFromMap(src)
+	lt.translateLabelsMapInto(src, dst, labelsAreStored)
+}
+
+// TranslateStreamLabelsMapInto is TranslateLabelsMapInto for the labels of a stream (TranslateStreamLabelsMap).
+func (lt *LabelTranslator) TranslateStreamLabelsMapInto(src, dst map[string]string) {
+	lt.translateLabelsMapInto(src, dst, labelsAreStream)
+}
+
+func (lt *LabelTranslator) translateLabelsMapInto(src, dst map[string]string, kind labelKind) {
+	lt.learnFieldAliasesFromMap(src, kind, nil)
 	if lt.style == LabelStylePassthrough && len(lt.vlToLoki) == 0 {
 		for k, v := range src {
 			dst[k] = v
@@ -404,7 +506,7 @@ func (lt *LabelTranslator) TranslateLabelsMapInto(src, dst map[string]string) {
 		return
 	}
 	for k, v := range src {
-		lokiKey := lt.ToLoki(k)
+		lokiKey := lt.nameOf(k, kind, nil)
 		if v != "" || dst[lokiKey] == "" {
 			dst[lokiKey] = v
 		}
@@ -433,15 +535,29 @@ func (lt *LabelTranslator) TranslateLabelsList(labels []string) []string {
 	return result
 }
 
-func (lt *LabelTranslator) learnFieldAliasesFromMap(labels map[string]string) {
+func (lt *LabelTranslator) learnFieldAliasesFromMap(labels map[string]string, kind labelKind, stream map[string]string) {
 	if lt == nil || lt.style != LabelStyleUnderscores || len(labels) == 0 {
 		return
 	}
-	fields := make([]string, 0, len(labels))
+	// A name the stored rule leaves as it is (isValidLabelName) teaches nothing to either learner, so the common map
+	// of plain names allocates nothing and reads no scope.
+	var fields, streamFields []string
 	for field := range labels {
+		if field != "" && isValidLabelName(field) {
+			continue
+		}
+		if kind == labelsAreStream {
+			streamFields = append(streamFields, field)
+			continue
+		}
+		if _, ok := stream[field]; ok && kind == labelsOfRow {
+			streamFields = append(streamFields, field)
+			continue
+		}
 		fields = append(fields, field)
 	}
 	lt.LearnFieldAliases(fields)
+	lt.LearnStreamFieldAliases(streamFields)
 }
 
 // IsPassthrough returns true if no translation is needed.
@@ -712,4 +828,55 @@ func canonicalLabelsKeyOfSorted(pairs [][2]string) string {
 	}
 	b.WriteByte('}')
 	return b.String()
+}
+
+// isLokiLabelIdentifier reports whether name is a label name Loki's push API stores as a stream label as written:
+// [A-Za-z_][A-Za-z0-9_]* (its label parser refuses every other name).
+func isLokiLabelIdentifier(name string) bool {
+	if name == "" {
+		return false
+	}
+	for i := 0; i < len(name); i++ {
+		c := name[i]
+		if c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '_' || i > 0 && c >= '0' && c <= '9' {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+// StreamLabelName is the name Loki answers a stream label stored under name as: the name itself when Loki can hold it
+// as a stream label (isLokiLabelIdentifier: `a__b`, `a_`, `__x`, `_x` stay as written, where a structured metadata
+// name is renamed at ingest), the name its OTLP index label normalization gives for one it cannot (`a.b`, `a-b`).
+func StreamLabelName(name string) string {
+	if isLokiLabelIdentifier(name) {
+		return name
+	}
+	return holdableStreamName(name)
+}
+
+// holdableStreamName rewrites a name Loki cannot hold as a stream label to the name Loki answers it as when the label
+// comes in through an OTLP resource attribute kept as an index label (the only way such a name reaches a stream): each
+// run of characters outside [A-Za-z0-9] (underscores included) becomes one underscore, a trailing one stays and a
+// leading digit gets a key_ prefix. Written apart from SanitizeLabelName, whose rule is the ingest rule of structured
+// metadata names, so a change to one does not move the other.
+func holdableStreamName(name string) string {
+	b := make([]byte, 0, len(name))
+	for _, r := range name {
+		if r < utf8.RuneSelf && (r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9') {
+			b = append(b, byte(r))
+			continue
+		}
+		if len(b) == 0 || b[len(b)-1] != '_' {
+			b = append(b, '_')
+		}
+	}
+	switch {
+	case len(b) == 0:
+		return "key_empty"
+	case b[0] >= '0' && b[0] <= '9':
+		return "key_" + string(b)
+	}
+	return string(b)
 }

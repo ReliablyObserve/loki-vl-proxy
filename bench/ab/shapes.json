@@ -852,6 +852,18 @@
      ]
     },
     {
+     "name": "empty label names",
+     "path": "/loki/api/v1/labels",
+     "query": "{app=\"window-budget-fixture\"}",
+     "covers": ["loki_api_v1_labels", "semantics/empty-label-list-omits-data"]
+    },
+    {
+     "name": "empty label values",
+     "path": "/loki/api/v1/label/app/values",
+     "query": "{app=\"window-budget-fixture\"}",
+     "covers": ["loki_api_v1_label_name_values", "semantics/empty-label-list-omits-data"]
+    },
+    {
      "name": "explore labels with selector",
      "path": "/loki/api/v1/labels",
      "ranges": [
@@ -1842,7 +1854,7 @@
    ]
   },
   "unwrap-conversion-error": {
-   "description": "Unwrap range metrics without an error filter: the metric's own VictoriaLogs stats query counts the values the unwrap conversion rejects (Loki fails the query with SampleExtractionErr) in groups of their own, and only a hit costs a bounded lookup. E1-E5, E8 and E9 hold only numbers, so they measure the counter's cost on the common path (clean queries must stay within noise of main at every range); E6 and E7 hold values Loki rejects (a unit string, hexadecimal ids), so main answers 200 and the branch answers Loki's 400. Run with the control set.",
+   "description": "Unwrap range metrics without an error filter: the metric's own VictoriaLogs stats query counts the values the unwrap conversion rejects (Loki fails the query with SampleExtractionErr) in groups of their own, and only a hit costs a bounded lookup. E1-E5, E8 and E9 hold only numbers, so they measure the counter's cost on the common path (clean queries must stay within noise of main at every range); E6, E7 and E10 hold values Loki rejects (a unit string, hexadecimal ids; E10 behind a keep stage, semantics/unwrap-conversion-error-keep-and-pattern), so main answers 200 and the branch answers Loki's 400. Run with the control set.",
    "ranges": [
     "1h",
     "6h",
@@ -1944,6 +1956,22 @@
      "name": "E9 logfmt latency_ms sum by service, namespace prod",
      "query": "sum by (service_name) (sum_over_time({namespace=\"prod\"} | logfmt | unwrap latency_ms [5m]))",
      "covers": [
+      "semantics/unwrap-conversion-error",
+      "parser-error-and-label-collision",
+      "loki_api_v1_query_range",
+      "quality/query-range-settled-steps"
+     ]
+    },
+    {
+     "name": "E10 json keep hexadecimal trace_id (Loki 400)",
+     "error_series": {
+      "log_query": "{service_name=\"auth-service\"} | json | keep service_name, trace_id",
+      "range_s": 60,
+      "pin_error_labels": false
+     },
+     "query": "max by (service_name) (max_over_time({service_name=\"auth-service\"} | json | keep service_name, trace_id | unwrap trace_id [1m]))",
+     "covers": [
+      "semantics/unwrap-conversion-error-keep-and-pattern",
       "semantics/unwrap-conversion-error",
       "parser-error-and-label-collision",
       "loki_api_v1_query_range",
@@ -3853,6 +3881,148 @@
       "semantics/unwrap-first-last-under-aggregation",
       "loki_api_v1_query_range",
       "quality/query-range-settled-steps"
+     ]
+    }
+   ]
+  },
+  "stream-label-names": {
+   "description": "Stream labels whose names carry runs and edges of underscores (a__b, a_, __x, _x, Ab__C beside a_b), pushed as one stream with the label service_name slname (no env label, so no control set reads it): Loki keeps them as written (semantics/stream-label-names-renamed). SN1 is its log lines, SN2 a count grouped by three of them, SN3 and SN4 the Logs Drilldown labels tab breakdowns, SN5 the label list, SN6 the values of a__b, SN7 the detected labels, SN8 the volume, SN9 and SN10 the label reads of a moved window (the series read is held by the Go tests and the recorded replay: the harness has no answer check for /series). Run with the control set.",
+   "ranges": [
+    "1h",
+    "6h",
+    "24h"
+   ],
+   "shapes": [
+    {
+     "name": "SN1 logs by stream label",
+     "query": "{service_name=\"slname\"}",
+     "headers": {
+      "X-Query-Tags": "Source=grafana-lokiexplore-app"
+     },
+     "covers": [
+      "semantics/stream-label-names-renamed",
+      "loki_api_v1_query_range"
+     ]
+    },
+    {
+     "name": "SN2 count grouped by the stream labels as written",
+     "query": "sum by (a__b, a_, __x) (count_over_time({service_name=\"slname\"}[$__auto]))",
+     "covers": [
+      "semantics/stream-label-names-renamed",
+      "loki_api_v1_query_range",
+      "quality/query-range-settled-steps"
+     ]
+    },
+    {
+     "name": "SN3 labels tab breakdown by a__b",
+     "query": "sum(count_over_time({service_name=\"slname\" ,a__b != \"\"} [$__auto])) by (a__b)",
+     "headers": {
+      "X-Query-Tags": "Source=grafana-lokiexplore-app"
+     },
+     "covers": [
+      "semantics/stream-label-names-renamed",
+      "loki_api_v1_query_range",
+      "quality/query-range-settled-steps"
+     ]
+    },
+    {
+     "name": "SN4 labels tab breakdown by a_",
+     "query": "sum(count_over_time({service_name=\"slname\" ,a_ != \"\"} [$__auto])) by (a_)",
+     "headers": {
+      "X-Query-Tags": "Source=grafana-lokiexplore-app"
+     },
+     "covers": [
+      "semantics/stream-label-names-renamed",
+      "loki_api_v1_query_range",
+      "quality/query-range-settled-steps"
+     ]
+    },
+    {
+     "name": "SN5 labels with selector",
+     "path": "/loki/api/v1/labels",
+     "query": "{service_name=\"slname\"}",
+     "covers": [
+      "semantics/stream-label-names-renamed",
+      "loki_api_v1_labels"
+     ]
+    },
+    {
+     "name": "SN6 label values a__b",
+     "path": "/loki/api/v1/label/a__b/values",
+     "query": "{service_name=\"slname\"}",
+     "covers": [
+      "semantics/stream-label-names-renamed",
+      "loki_api_v1_label_name_values"
+     ]
+    },
+    {
+     "name": "SN7 detected labels",
+     "path": "/loki/api/v1/detected_labels",
+     "query": "{service_name=\"slname\"}",
+     "pre_flush_loki_ranges": [
+      "1h",
+      "6h",
+      "24h"
+     ],
+     "headers": {
+      "X-Query-Tags": "Source=grafana-lokiexplore-app"
+     },
+     "covers": [
+      "semantics/stream-label-names-renamed",
+      "loki_api_v1_detected_labels"
+     ]
+    },
+    {
+     "name": "SN8 volume by the stream labels",
+     "path": "/loki/api/v1/index/volume",
+     "query": "{service_name=\"slname\", a__b=~\".+\"}",
+     "params": {
+      "limit": "5000"
+     },
+     "headers": {
+      "X-Query-Tags": "Source=grafana-lokiexplore-app"
+     },
+     "covers": [
+      "semantics/stream-label-names-renamed",
+      "loki_api_v1_index_volume"
+     ]
+    },
+    {
+     "name": "SN9 refresh labels with selector",
+     "path": "/loki/api/v1/labels",
+     "query": "{service_name=\"slname\"}",
+     "ranges": [
+      "1h",
+      "6h",
+      "24h"
+     ],
+     "shift": {
+      "1h": 317,
+      "6h": 317,
+      "24h": 3617
+     },
+     "covers": [
+      "semantics/stream-label-names-renamed",
+      "loki_api_v1_labels"
+     ]
+    },
+    {
+     "name": "SN10 refresh label values a__b",
+     "path": "/loki/api/v1/label/a__b/values",
+     "query": "{service_name=\"slname\"}",
+     "ranges": [
+      "1h",
+      "6h",
+      "24h"
+     ],
+     "shift": {
+      "1h": 317,
+      "6h": 317,
+      "24h": 3617
+     },
+     "covers": [
+      "semantics/stream-label-names-renamed",
+      "loki_api_v1_label_name_values"
      ]
     }
    ]

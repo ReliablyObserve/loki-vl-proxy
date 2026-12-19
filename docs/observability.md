@@ -619,6 +619,106 @@ in memory; query each replica, or use the per-tenant metrics below for a
 fleet-wide view. Live tail is left out (it lasts as long as the client keeps
 it open).
 
+#### Which queries reuse cache?
+
+Enable `-server.enable-query-analytics` on a protected admin listener. The
+operator dashboard shows the read mix and a family table for the selected
+interval. Start with high-volume families with high attempts per request.
+Compare mean client latency with the same window and refresh schedule. A hit
+on an inexpensive metadata lookup can accompany an expensive data read.
+
+| Observed read path | Cache use | Local primary or cold HTTP attempts |
+|---|---|---|
+| `cache_only` | yes | zero |
+| `cache_and_backend` | yes | one or more |
+| `backend_only` | none observed | one or more |
+| `no_observed_read` | none observed | zero |
+
+Check `served` separately for successful cache answers, shared work, peer
+answers, partial reuse, local answers and errors. A failed request may have
+used both sources. A waiter may share work performed on another replica.
+`cache_result` records the request cache outcome. Lookup hits, misses,
+stale entries, bytes and time include intermediate lookups.
+
+The Docker compatibility job (`core`) shows request costs and Loki matches
+in its GitHub Actions summary and uploads `e2e-query-visibility`. A missing
+or duplicate combination of shape, lowering mode and phase fails the job.
+Each JSON line records a first read, exact repeat, one-minute shift or
+limit rejection for
+`labels`, `label_values` or `sum(count_over_time(...[5m]))` with query-plan
+lowering on and off. The successful cases use a one-hour window. The
+32-day control exceeds the metadata range limit or the metric resolution
+limit at a 60-second step. It must return Loki’s HTTP 400, Content-Type and
+complete error body byte for byte with zero cache hits and backend calls.
+Check `loki_match` for this comparison or, on success, the HTTP status
+and nonempty ordered JSON result excluding execution stats. Compare
+`visibility.duration_us`, `cache_hits`, and the `calls` and `response_bytes`
+under `primary` and `cold`. An exact repeat must use only cache. The test
+also checks that adding one attempt to a copy of that observation fails.
+Timings and shifted read paths are diagnostic. The artifact excludes
+queries and caller identities.
+
+To run against the local compatibility stack, use
+`go test -tags=e2e -count=1 -v -run '^TestCompat_QueryVisibility$' ./test/e2e-compat/`.
+The default target is the analytics-enabled proxy on localhost port 13110.
+Set `PROXY_QUERY_VISIBILITY_OFF_URL` to an isolated local lowering-off
+instance and `LVP_QUERY_VISIBILITY_PROOF` to an output file for both modes.
+
+Prometheus and OTLP expose `loki_vl_proxy_query_read_path_total`,
+`loki_vl_proxy_query_backend_attempts_total` and
+`loki_vl_proxy_query_elapsed_milliseconds_total` by `family` and `read_path`.
+With analytics enabled, these six counters add at most **624 series per replica**
+before external scrape labels. Each exporter uses the same fixed combinations.
+The three query counters use 45 families and four read paths (540 series).
+Three backend counters use two backend roles and 14 age bands (84 series).
+These series start at zero. Unrecognized functions use `unknown`.
+Tenant IDs, selector text, request sources, individual labels and exact durations
+never extend these sets. Keep these details out of metric labels when forwarding
+logs. Use the protected request history to investigate individual callers.
+Scrape before traffic and again afterwards so rates include newly used paths.
+Family is the metadata endpoint or the range function (mixed for distinct
+range functions), falling back to the root expression. The twelve time-window
+endpoints are covered. Live tail is excluded. No user or query text is a label.
+
+For a closer look, inspect `callers.recent_workloads` on `/debug/queries`.
+Groups split the filtered 256-request replica history by endpoint, surface,
+root and range function, distinct functions in traversal order, explicit step,
+selector range, window and start age bands, serving class and read path.
+Check sample counts alongside nearest-rank p50 and p95 in microseconds.
+These summaries expire with the ring. For longer comparisons retain sampled
+JSON request lines with `loki_vl_proxy.read_path`, `loki_vl_proxy.query_functions`
+and the other flat analytics fields in a restricted log store.
+
+Each recent request's `visibility` includes the original requested bounds
+as ages, window, explicit step and grid size when known, AST depth and node
+count, lookback, queue time, response size and separate `primary` and `cold`
+attempts. A missing parsed expression gives `unknown`. Opaque operands may
+hide nested functions. Existing `vl_calls` counts logical calls. Transport
+attempts include retries of instrumented GET and POST select reads.
+Within each backend, `duration_us` measures transport time through body
+consumption. `reported_us` sums valid `Vl-Request-Duration-Seconds` headers
+across `reported_durations` attempts. A count of zero means unavailable.
+Durations
+may overlap. Late completions can update counters after the request snapshot.
+
+#### How far back do backend reads reach?
+
+The `loki_vl_proxy_backend_age_` counters ending in `reads_total`,
+`response_bytes_total` and `duration_milliseconds_total` split work by
+`backend` and `start_age`. Age at dispatch uses inclusive upper limits
+of 1h, 6h, 1d, 3d, 7d, 14d, 30d, 60d, 90d, 180d and 365d, then over 365d.
+Check unknown and future starts separately. Each attempt contributes its
+entire consumed response body size to one band when it ends.
+
+Compare the overlapping >7, >14, >30 and >90 day dashboard thresholds
+over a representative cycle including incident searches. A broad read
+may touch many recent partitions. The cold backend can use any storage.
+To choose a disk cutoff, combine these measurements with actual partition
+access, disk I/O, object GETs, retrieved bytes and tail latency under load.
+Scanned chunks, series, rows and bytes cannot be inferred from transport
+bytes, returned rows or Loki-compatible estimates. The observer never
+issues a second query or changes retention.
+
 #### Per-tenant cost metrics
 
 With `-metrics.export-sensitive-labels`, like the other tenant metrics,
@@ -728,6 +828,45 @@ The duration histograms (`loki_vl_proxy_request_duration_seconds`, `backend_dura
 `-metrics.duration-buckets` (Helm `observability.metrics.durationBuckets`) replaces the list: finite numbers above zero, ascending, at most 32. It applies to `/metrics` and OTLP push. `cache_lookup_seconds`, `peer_cache_fetch_duration_seconds` and the count histograms (`upstream_calls_per_request`, `request_fanout`, `window_count`, `client_query_length_chars`) keep fixed bounds of their own.
 
 Each bound is one series per duration histogram series: per request route, backend route, phase and route, internal operation and outcome, and, with `-metrics.export-sensitive-labels`, per identity and route (the identity families are by far the largest). To spend fewer series, list fewer bounds. Roll a changed list out to every replica before reading quantiles: replicas with different `le` sets do not aggregate correctly.
+
+#### Request traces and log correlation
+
+Set `-otlp-traces-endpoint=http://victoriatraces:10428/insert/opentelemetry/v1/traces`
+to send OTLP/HTTP JSON to VictoriaTraces on a private Docker network.
+The exporter accepts an empty HTTP 200 acknowledgement from VictoriaTraces.
+An OTLP collector with a traces pipeline can also receive these requests. Use HTTPS
+across a network. The URL must include a path and cannot include credentials,
+a query or a fragment. Trace export is off by default. It is independent of
+metrics push and query analytics. Configure authentication to the destination
+at the collector. The proxy does not reuse the metrics export headers.
+
+Start with `-otlp-traces-rate=1` on a busy replica. The default admits up
+to 10 sampled requests per second per replica. Values from 0 to 1000 are
+valid. With a configured endpoint, zero keeps local log correlation and
+disables export. Remote sampled requests also count towards the cap. A
+valid unsampled parent stays unsampled. The rate limit selects requests
+in arrival order, so use metrics for population percentiles.
+
+1. Find a request or slow request line with `trace.sampled=true`. Look
+   up its `trace.id` in the trace store. Match `span.id` to the server span.
+2. Check the registered HTTP route, status and elapsed time. The attributes
+   `proxy.parse.duration_ns`, `proxy.translate.duration_ns`,
+   `proxy.cache.duration_ns`, `proxy.shared_wait.duration_ns` and
+   `proxy.vl.duration_ns` describe accumulated work. Parallel operations
+   overlap. Adding these values can exceed elapsed time.
+   `proxy.residual.duration_ns` is an estimate, not process CPU time.
+3. Inspect the VictoriaLogs client spans and their matching upstream logs.
+   Up to 32 completed calls attach to one request. Check
+   `proxy.vl.omitted_spans` for overflow. Background calls that finish
+   after the request closes cannot extend the exported trace.
+
+The exporter queues up to 128 request groups. It sends batches of up to
+16 groups on a one-second interval or when full. A full queue drops work.
+Requests do not wait for the collector. Export has a two-second timeout,
+without retries or redirects. Sampling does not guarantee delivery.
+Check `trace_export_incomplete` warnings for dropped or rejected groups.
+Trace IDs and span IDs belong in log fields and trace context only. Do
+not promote them to Prometheus labels or Loki stream labels.
 
 #### OTLP Push
 
@@ -1748,3 +1887,30 @@ The packaged alert set and incident procedures live in:
 - OTLP push and Prometheus scrape share the same important proxy metrics and metric names.
 - The OTLP export is intentionally lightweight and does not pull in the full OpenTelemetry Go SDK.
 - Structured logs are already safe for JSON ingestion; agents can forward them directly or transform them into OTLP logs.
+
+### Verify traces with VictoriaTraces and Grafana
+
+The optional E2E overlay runs one VictoriaTraces server and an isolated
+proxy with tracing enabled. The existing Grafana instance gets two built-in
+datasources. Both read that server. Jaeger uses `/select/jaeger` and Tempo
+uses `/select/tempo`. The latter implements an [experimental API subset](https://docs.victoriametrics.com/victoriatraces/querying/).
+The trace lookup check does not imply support for every TraceQL operation.
+No separate Jaeger server, Tempo server or collector is required.
+
+From a clean E2E environment, run the following commands.
+
+```sh
+cd test/e2e-compat
+export COMPOSE_FILE=docker-compose.yml:docker-compose.tracing.yml
+docker compose up -d --build --wait victorialogs victoriatraces loki-vl-proxy proxy-traced grafana
+python3 verify_tracing.py
+```
+
+The `otel-edge` CI group checks both Grafana datasource health endpoints,
+then reads labels twice. The first request needs VictoriaLogs. The exact
+repeat must hit cache without upstream spans. The test fetches both traces
+through Grafana, checks the remote parent and matches the complete set of
+server and client spans to the structured request and upstream logs.
+Only the phase and span counts appear in the summary.
+In Grafana Explore, choose either VictoriaTraces datasource and search
+by the request log's `trace.id`. Match `span.id` to inspect one operation.

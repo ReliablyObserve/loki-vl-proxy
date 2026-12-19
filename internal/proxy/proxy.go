@@ -625,6 +625,7 @@ type Config struct {
 	RegisterInstrumentation *bool
 	EnablePprof             bool
 	EnableQueryAnalytics    bool
+	Tracing                 TraceConfig
 	AdminAuthToken          string
 
 	// Tail/WebSocket hardening
@@ -1306,6 +1307,7 @@ type Proxy struct {
 	slowUpstreamThreshold              time.Duration
 	slowQueryLogRawQueries             bool
 	logCompact                         bool
+	traces                             *traceExporter
 	logSchema                          logSchema // -log-field-schema
 	logBody                            logBody   // -log-body-format
 	slowLogLevel                       slog.Level
@@ -1561,10 +1563,17 @@ func New(cfg Config) (*Proxy, error) {
 	if err != nil {
 		return nil, err
 	}
-	logger := slog.New(NewRedactingHandler(newBodyHandler(newSchemaHandler(&levelFilterHandler{
+	if err := cfg.Tracing.Validate(); err != nil {
+		return nil, err
+	}
+	logHandler := newSchemaHandler(&levelFilterHandler{
 		inner: baseLogger.Handler(),
 		min:   level,
-	}, schema), body))).With("component", "proxy")
+	}, schema)
+	if schema == logSchemaLegacy && cfg.Tracing.Endpoint != "" {
+		logHandler = &schemaHandler{inner: logHandler, mode: schema}
+	}
+	logger := slog.New(NewRedactingHandler(newBodyHandler(logHandler, body))).With("component", "proxy")
 
 	maxConcurrent := cfg.MaxConcurrent
 	if maxConcurrent < 0 {
@@ -2122,6 +2131,9 @@ func New(cfg Config) (*Proxy, error) {
 		drilldownScanTimeout:                  cfg.DrilldownScanTimeout,
 	}
 	p.observeLearnedAliases(p.labelTranslator)
+	if p.enableQueryAnalytics {
+		p.observeVLReads()
+	}
 	if p.debugVLCallsHeader {
 		p.countVLCalls()
 	}
@@ -2380,6 +2392,7 @@ func New(cfg Config) (*Proxy, error) {
 	// Each settled class's boundary reads the freshness settings set above.
 	p.answerSettledTTLs = p.settleAnswerClasses(answerSettledTTLs)
 	p.bindJSONMarkMemo()
+	p.traces = newTraceExporter(cfg.Tracing, logger)
 	return p, nil
 }
 
@@ -2579,6 +2592,9 @@ func (p *Proxy) rejectAdmission(w http.ResponseWriter, r *http.Request, err *lok
 
 // Shutdown flushes in-memory caches that should survive rolling restarts.
 func (p *Proxy) Shutdown(ctx context.Context) error {
+	if p.traces != nil {
+		defer p.traces.shutdown(ctx)
+	}
 	// The start-up warm-up stops first: nothing loads while the flush runs.
 	p.stopResponseCacheWarm()
 	if c := p.fleetFlight.client; c != nil {

@@ -109116,6 +109116,7 @@
       "warm_p50": 0.006
     }
   ],
+  "semantics/empty-label-list-omits-data": [],
   "semantics/extracted-suffix-collision": [
     {
       "baseline": "release",
@@ -143170,6 +143171,7 @@
       "warm_p50": 0.005
     }
   ],
+  "semantics/stream-label-names-renamed": [],
   "semantics/stream-label-shadowed-by-ingest-json-key": [
     {
       "baseline": "release",
@@ -151095,6 +151097,7 @@
       "warm_p50": 0.001
     }
   ],
+  "semantics/unwrap-conversion-error-keep-and-pattern": [],
   "semantics/unwrap-duration-seconds": [
     {
       "baseline": "release",

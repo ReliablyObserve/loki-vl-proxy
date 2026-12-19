@@ -20,15 +20,30 @@ why: |
   Original extraction-list-identity-loki-diff recording, VL 1.49, 1.54 and 1.56:
   360/346, 80/73, 73/73, 80/80. The last two pairs match in full.
   Second extraction-list-named-line-loki-diff recording, VL 1.49 and 1.56:
-  360/353, 87/73, 73/101, 80/150. All four pairs differ.
+  360/353, 87/73, 73/73, 80/87 on 1.49 and 80/73 at 900s on 1.56. The 300s
+  pair matches in full.
 
-  All 20 pairs return 400, but only six complete bodies match. On the
-  second recording, r6-101 at 23:02:05.805500 UTC and r6-150 at
-  23:12:42.036500 UTC both fall outside the first evaluation window
-  (22:55, 23:00] on 2025-12-31. The 300s and 900s mismatches on both
-  versions are the separate first-window defect tracked in #2215. The
-  remaining ten differences name another series in the same window.
+  All 20 pairs return 400, and eight complete bodies match. The second
+  recording's 300s and 900s pairs named r6-101 (23:02:05.805500 UTC) and
+  r6-150 (23:12:42.036500 UTC), both outside the first evaluation window
+  (22:55, 23:00] on 2025-12-31 (the first-window defect of #2215): the
+  conversion check's lookup of a flagged bucket, widened by a bucket on each
+  side, replayed the rows in VictoriaLogs' order. It now keeps the rows whose
+  first evaluation time is at most the flagged bucket's, earliest first
+  (semantics/unwrap-conversion-error-postfilter-forms, TestUnwrapHitStepRows),
+  and names r6-73 (22:56:01.473500) at 300s on both versions and at 900s
+  on 1.56, and r6-87 (22:59:03.639500) at 900s on 1.49, all in that window. Every remaining difference names another
+  series of the same first window; this recording holds no first-step record
+  of Loki's, so they stay open.
   Pinning an observed response does not approve it as a Loki answer.
+
+  Since the differentials record Loki's random choices and first failing
+  step (quality/pipeline-error-series-chosen-at-random), the original
+  recording's instant and 60s pairs (360/346, 80/73) are proven: r6-346 and
+  r6-73 are series of Loki's first failing step there, and the proxy's
+  complete answer is byte-equal to Loki's recorded answer naming them, so
+  TestExtractionListIdentityMatchLoki lists them no more. The second
+  recording's pairs stay open as above.
 
   Both observations retain the complete Loki 3.7.10 engine answer and
   VictoriaLogs replies. Each expected pair pins the full bodies including

@@ -18,6 +18,7 @@ import urllib.error
 import urllib.parse
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+import answers  # noqa: E402
 import perf_matrix  # noqa: E402
 import report  # noqa: E402
 
@@ -27,22 +28,94 @@ W9 = "W9 label_replace control, instant"
 URLS = {"release": "http://release", "main": "http://main", "loki": "http://loki"}
 
 
+# conformance: semantics/patterns-history-window-reads
+class PatternHistoryBarrierTest(unittest.TestCase):
+    targets = [("base", "a"), ("loki", "l"), ("pr", "b")]
+
+    def snapshot(self, operation, outcome, n=1):
+        return perf_matrix.reuse.parse(
+            f'loki_vl_proxy_internal_operation_total{{operation="patterns_{operation}",outcome="{outcome}"}} {n}')
+
+    def test_build_and_history_use_only_the_two_proxies_and_new_completions(self):
+        old = self.snapshot("history", "prewarmed")
+        built = self.snapshot("state", "built")
+        ready = self.snapshot("history", "prewarmed", 2)
+        snapshots = [self.snapshot("state", "build_started"), built, self.snapshot("state", "read"),
+                     old, ready, ready]
+        with mock.patch.object(perf_matrix.reuse, "scrape", side_effect=snapshots) as read, \
+                mock.patch.object(perf_matrix.time, "sleep") as pause:
+            for stage, status in (("build", "built"), ("history", "prewarmed")):
+                initial = old if stage == "history" else {}
+                receipt = perf_matrix.settle_pattern_history(self.targets, {"base": initial, "pr": initial}, stage)
+                self.assertEqual(receipt["states"], {"base": status, "pr": status})
+            self.assertEqual([c.args[0] for c in read.call_args_list], ["a", "a", "b"] * 2)
+            self.assertEqual(pause.call_count, 2)
+
+    def test_waits_survive_summary_and_send_no_extra_query(self):
+        spec = {"ranges": {"1h": [3600, 5], "6h": [21600, 10]}, "sets": {"test": {
+            "ranges": ["1h", "6h"], "shapes": [{"name": "DP", "path": "/loki/api/v1/patterns",
+                                               "query": '{app="a"}'}]}}}
+        steps = {url: 0 for url in URLS.values()}
+
+        def scrape(url):
+            steps[url] += 1
+            if steps[url] == 1:
+                return {}
+            return {"patterns_state:read": 1, "patterns_history:prewarmed": 1, "vl_calls": 4}
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "raw.json")
+            argv = ["perf_matrix.py", "--set", "test", "--runs", "2", "--proxy-metrics",
+                    "--settle-pattern-history", "--out", path]
+            for name, url in URLS.items():
+                argv += ["--target", f"{name}={url}"]
+            with mock.patch.object(sys, "argv", argv), mock.patch.object(perf_matrix, "load_shapes", return_value=spec), \
+                    mock.patch.object(perf_matrix, "CPUSampler", FakeSampler), \
+                    mock.patch.object(perf_matrix.subprocess, "check_output", return_value="0\n"), \
+                    mock.patch.object(perf_matrix.reuse, "scrape", side_effect=scrape), \
+                    mock.patch.object(perf_matrix, "request_full",
+                                      return_value=(200, b'{"status":"success","data":[]}', 0.1, 123, None)) as query, \
+                    mock.patch.object(perf_matrix.urllib.request, "urlopen") as health, contextlib.redirect_stdout(io.StringIO()):
+                health.return_value.__enter__.return_value.status = 200
+                perf_matrix.main()
+            with open(path) as source:
+                raw = json.load(source)
+        self.assertEqual(query.call_count, 12)
+        waits = summarize(raw)["pattern_waits"]
+        self.assertEqual([w["stage"] for w in waits], ["build", "history"])
+        self.assertEqual(waits[1]["since_start"]["main"]["vl_calls"], 4)
+
+    def test_fail_closed_on_unmatched_states_errors_or_missing_evidence(self):
+        cap = self.snapshot("state", "over_cap")
+        for snapshots in ([None], [{}], [self.snapshot("history", "prewarm_failed")],
+                          [self.snapshot("state", "build_failed")],
+                          [{**cap, **self.snapshot("state", "error")}],
+                          [{**cap, **self.snapshot("history", "error")}], [cap, self.snapshot("history", "prewarmed")]):
+            with self.subTest(snapshots), mock.patch.object(perf_matrix.reuse, "scrape", side_effect=snapshots):
+                with self.assertRaises(RuntimeError):
+                    perf_matrix.settle_pattern_history(self.targets, {"base": {}, "pr": {}}, "history", timeout=0)
+        with mock.patch.object(perf_matrix.reuse, "scrape", return_value=cap):
+            receipt = perf_matrix.settle_pattern_history(self.targets, {"base": {}, "pr": {}}, "history")
+            self.assertEqual(receipt["states"], {"base": "over_cap", "pr": "over_cap"})
+
+
 class FirstWindowCorrectnessTest(unittest.TestCase):
     def test_recorded_metadata_protocol_validates_all_current_path_shapes_without_extra_reads(self):
         from selection import load_shapes
         with open(os.path.join(os.path.dirname(FIXTURE), "loki-metadata-protocol.json")) as source:
             fixture = json.load(source)
         import hashlib
-        for row in fixture["responses"]:
+        for row in [*fixture["responses"], fixture["empty_labels"]]:
             self.assertEqual(hashlib.sha256(row["body"].encode()).hexdigest(), row["sha256"])
         bodies = {r["path"]: r["body"].encode() for r in fixture["responses"]}
         shapes = [s for group in load_shapes()["sets"].values() for s in group["shapes"] if s.get("path")]
-        self.assertEqual(len(shapes), 21)
+        self.assertEqual(len(shapes), 29)
         self.assertTrue(any(s["path"] == "/loki/api/v1/patterns" and s["query"] == '{level="info"}'
                             and "performance/patterns-owner-wait" in s["covers"] for s in shapes))
         for shape in shapes + [{"path": "/loki/api/v1/index/stats"}]:
             with self.subTest(path=shape["path"], name=shape.get("name")):
-                body = bodies[shape["path"]]
+                empty = "semantics/empty-label-list-omits-data" in shape.get("covers", [])
+                body = fixture["empty_labels"]["body"].encode() if empty else bodies[shape["path"]]
                 self.assertEqual(perf_matrix.answer_proof(200, body, shape), "answer")
                 query = perf_matrix.shape_query(shape, 60)
                 with mock.patch.object(perf_matrix, "request_full", side_effect=AssertionError("extra metadata read")):
@@ -53,6 +126,17 @@ class FirstWindowCorrectnessTest(unittest.TestCase):
                 if shape["path"] != "/loki/api/v1/index/volume":
                     self.assertEqual((proof["reference"]["reference_kind"], proof["reference"]["cache_status"]),
                                      ("metadata-api-response", "unavailable"))
+
+    def test_empty_labels_preserve_omitted_data(self):
+        for path in ("labels", "label/app/values"):
+            shape = {"path": "/loki/api/v1/" + path}
+            empty = b'{"status":"success"}\n'
+            self.assertEqual(perf_matrix.answer_proof(200, empty, shape), "answer")
+            self.assertEqual(perf_matrix.signature(200, empty, False, shape=shape), "names data omitted")
+            for body in (b'{}', b'{"status":"success","data":null}', b'{"status":"success","extra":0}'):
+                self.assertIsNone(perf_matrix.answer_proof(200, body, shape))
+            self.assertNotEqual(perf_matrix.signature(200, b'{"status":"success","data":[]}', False, shape=shape),
+                                "names data omitted")
 
     def test_metadata_cache_presence_and_schema_are_fail_closed(self):
         valid = perf_matrix.answer_proof
@@ -645,6 +729,14 @@ class MetadataShapeTest(unittest.TestCase):
                 self.assertEqual(perf_matrix.signature(200, bad, False), "unparseable")
             for bad in ({key: [None]}, {key: rows + rows}, {"data": rows}, {"data": {key: rows}}):
                 self.assertEqual(perf_matrix.signature(200, json.dumps(bad).encode(), False, shape=shape), "unparseable")
+
+    def test_series_signature_ignores_label_key_order(self):
+        """Loki lists a series' labels in map order, which differs per answer; the same labels are the same answer."""
+        a = json.dumps({"status": "success", "data": [{"a__b": "1", "service_name": "x", "__x": "2"}]}).encode()
+        b = json.dumps({"status": "success", "data": [{"service_name": "x", "__x": "2", "a__b": "1"}]}).encode()
+        renamed = json.dumps({"status": "success", "data": [{"a_b": "1", "service_name": "x", "_x": "2"}]}).encode()
+        self.assertEqual(perf_matrix.signature(200, a, False), perf_matrix.signature(200, b, False))
+        self.assertNotEqual(perf_matrix.signature(200, a, False), perf_matrix.signature(200, renamed, False))
 
     def test_matching_name_signature_still_checks_field_attributes(self):
         shape = {"path": "/loki/api/v1/detected_fields"}

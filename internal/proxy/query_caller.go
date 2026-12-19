@@ -215,7 +215,7 @@ func (rt *requestTelemetry) setCallerAttrs(c requestCaller) {
 // -server.enable-query-analytics, to the /debug/queries callers view. Live tail is left out: it lasts as long as
 // the client keeps it open.
 // The metric takes the tenant as sent (metricTenant), like loki_vl_proxy_tenant_requests_total.
-func (p *Proxy) recordCallerCost(ctx context.Context, metricTenant, query string, status int, elapsed time.Duration, vl vlCost) {
+func (p *Proxy) recordCallerCost(ctx context.Context, metricTenant, query string, status int, elapsed time.Duration, vl vlCost, visibility *metrics.QueryVisibility) {
 	meta := requestRouteMetaFromContext(ctx)
 	endpoint, route := meta.endpoint, meta.route
 	if slowRequestExempt(endpoint, route) {
@@ -238,7 +238,7 @@ func (p *Proxy) recordCallerCost(ctx context.Context, metricTenant, query string
 		Tenant: c.tenant, User: c.user, UserSource: c.userSource, GrafanaSource: c.sourceTag,
 		Surface: c.client.Surface.Label(), GrafanaVersion: c.grafanaVersion,
 		DatasourceVersion: c.datasourceVersion, DrilldownVersion: versionLabel(c.client.Drilldown),
-		Endpoint: endpoint, Route: route, Status: status, Query: query,
+		Endpoint: endpoint, Route: route, Status: status, Query: query, Visibility: visibility,
 		CallerCost: metrics.CallerCost{
 			DurationMs: elapsed.Milliseconds(), VLCalls: int64(vl.calls), VLMs: vl.dur.Milliseconds(),
 			VLBytes: vl.bytes, VLRows: vl.rows,

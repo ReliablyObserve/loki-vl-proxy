@@ -81,7 +81,7 @@ func (p *Proxy) translateVolumeMetric(lt *LabelTranslator, fields map[string]str
 	}
 	translated := fields
 	if lt != nil && !lt.IsPassthrough() {
-		translated = lt.TranslateLabelsMap(fields)
+		translated = lt.TranslateStreamLabelsMap(fields)
 	}
 	if translated == nil {
 		return nil

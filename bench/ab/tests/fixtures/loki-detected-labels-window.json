@@ -1,0 +1,688 @@
+{
+ "source": "Loki 3.7.10 on the bench stack of bench/ab: a stream pushed by test/e2e-compat/log-generator.py during a 1h seed (its chunks flushed, its data older than 30m), detected_labels of {service_name=\"slname\"} with the Drilldown client header; evidence for drilldown/detected-labels-empty-for-visible-stream",
+ "empty_body": "{}\n",
+ "listed_body": "{\"detectedLabels\":[{\"label\":\"__x\",\"cardinality\":1},{\"label\":\"_x\",\"cardinality\":1},{\"label\":\"a_\",\"cardinality\":1},{\"label\":\"a__b\",\"cardinality\":1},{\"label\":\"a_b\",\"cardinality\":1},{\"label\":\"job\",\"cardinality\":1},{\"label\":\"service_name\",\"cardinality\":1},{\"label\":\"Ab__C\",\"cardinality\":1}]}\n",
+ "flushed_stream_windows_ending_at_seed_end_and_now": [
+  {
+   "round": 1,
+   "window_end": "seed-end",
+   "secs": 300,
+   "bytes": 3,
+   "labels": 0
+  },
+  {
+   "round": 1,
+   "window_end": "seed-end",
+   "secs": 900,
+   "bytes": 3,
+   "labels": 0
+  },
+  {
+   "round": 1,
+   "window_end": "seed-end",
+   "secs": 1800,
+   "bytes": 3,
+   "labels": 0
+  },
+  {
+   "round": 1,
+   "window_end": "seed-end",
+   "secs": 3600,
+   "bytes": 3,
+   "labels": 0
+  },
+  {
+   "round": 1,
+   "window_end": "seed-end",
+   "secs": 7200,
+   "bytes": 3,
+   "labels": 0
+  },
+  {
+   "round": 1,
+   "window_end": "seed-end",
+   "secs": 21600,
+   "bytes": 287,
+   "labels": 8
+  },
+  {
+   "round": 1,
+   "window_end": "seed-end",
+   "secs": 86400,
+   "bytes": 287,
+   "labels": 8
+  },
+  {
+   "round": 1,
+   "window_end": "now",
+   "secs": 300,
+   "bytes": 3,
+   "labels": 0
+  },
+  {
+   "round": 1,
+   "window_end": "now",
+   "secs": 900,
+   "bytes": 3,
+   "labels": 0
+  },
+  {
+   "round": 1,
+   "window_end": "now",
+   "secs": 1800,
+   "bytes": 3,
+   "labels": 0
+  },
+  {
+   "round": 1,
+   "window_end": "now",
+   "secs": 3600,
+   "bytes": 3,
+   "labels": 0
+  },
+  {
+   "round": 1,
+   "window_end": "now",
+   "secs": 7200,
+   "bytes": 3,
+   "labels": 0
+  },
+  {
+   "round": 1,
+   "window_end": "now",
+   "secs": 21600,
+   "bytes": 287,
+   "labels": 8
+  },
+  {
+   "round": 1,
+   "window_end": "now",
+   "secs": 86400,
+   "bytes": 287,
+   "labels": 8
+  },
+  {
+   "round": 2,
+   "window_end": "seed-end",
+   "secs": 300,
+   "bytes": 3,
+   "labels": 0
+  },
+  {
+   "round": 2,
+   "window_end": "seed-end",
+   "secs": 900,
+   "bytes": 3,
+   "labels": 0
+  },
+  {
+   "round": 2,
+   "window_end": "seed-end",
+   "secs": 1800,
+   "bytes": 3,
+   "labels": 0
+  },
+  {
+   "round": 2,
+   "window_end": "seed-end",
+   "secs": 3600,
+   "bytes": 3,
+   "labels": 0
+  },
+  {
+   "round": 2,
+   "window_end": "seed-end",
+   "secs": 7200,
+   "bytes": 3,
+   "labels": 0
+  },
+  {
+   "round": 2,
+   "window_end": "seed-end",
+   "secs": 21600,
+   "bytes": 287,
+   "labels": 8
+  },
+  {
+   "round": 2,
+   "window_end": "seed-end",
+   "secs": 86400,
+   "bytes": 287,
+   "labels": 8
+  },
+  {
+   "round": 2,
+   "window_end": "now",
+   "secs": 300,
+   "bytes": 3,
+   "labels": 0
+  },
+  {
+   "round": 2,
+   "window_end": "now",
+   "secs": 900,
+   "bytes": 3,
+   "labels": 0
+  },
+  {
+   "round": 2,
+   "window_end": "now",
+   "secs": 1800,
+   "bytes": 3,
+   "labels": 0
+  },
+  {
+   "round": 2,
+   "window_end": "now",
+   "secs": 3600,
+   "bytes": 3,
+   "labels": 0
+  },
+  {
+   "round": 2,
+   "window_end": "now",
+   "secs": 7200,
+   "bytes": 3,
+   "labels": 0
+  },
+  {
+   "round": 2,
+   "window_end": "now",
+   "secs": 21600,
+   "bytes": 287,
+   "labels": 8
+  },
+  {
+   "round": 2,
+   "window_end": "now",
+   "secs": 86400,
+   "bytes": 287,
+   "labels": 8
+  }
+ ],
+ "flushed_stream_windows_ending_now_5000_to_14000": [
+  {
+   "round": 0,
+   "secs": 5000,
+   "labels": 0
+  },
+  {
+   "round": 0,
+   "secs": 5500,
+   "labels": 0
+  },
+  {
+   "round": 0,
+   "secs": 6000,
+   "labels": 0
+  },
+  {
+   "round": 0,
+   "secs": 6500,
+   "labels": 0
+  },
+  {
+   "round": 0,
+   "secs": 7000,
+   "labels": 0
+  },
+  {
+   "round": 0,
+   "secs": 7500,
+   "labels": 0
+  },
+  {
+   "round": 0,
+   "secs": 8000,
+   "labels": 0
+  },
+  {
+   "round": 0,
+   "secs": 8500,
+   "labels": 0
+  },
+  {
+   "round": 0,
+   "secs": 9000,
+   "labels": 0
+  },
+  {
+   "round": 0,
+   "secs": 9500,
+   "labels": 0
+  },
+  {
+   "round": 0,
+   "secs": 10000,
+   "labels": 8
+  },
+  {
+   "round": 0,
+   "secs": 10500,
+   "labels": 8
+  },
+  {
+   "round": 0,
+   "secs": 11000,
+   "labels": 8
+  },
+  {
+   "round": 0,
+   "secs": 11500,
+   "labels": 8
+  },
+  {
+   "round": 0,
+   "secs": 12000,
+   "labels": 8
+  },
+  {
+   "round": 0,
+   "secs": 12500,
+   "labels": 8
+  },
+  {
+   "round": 0,
+   "secs": 13000,
+   "labels": 8
+  },
+  {
+   "round": 0,
+   "secs": 13500,
+   "labels": 8
+  },
+  {
+   "round": 0,
+   "secs": 14000,
+   "labels": 8
+  },
+  {
+   "round": 1,
+   "secs": 5000,
+   "labels": 0
+  },
+  {
+   "round": 1,
+   "secs": 5500,
+   "labels": 0
+  },
+  {
+   "round": 1,
+   "secs": 6000,
+   "labels": 0
+  },
+  {
+   "round": 1,
+   "secs": 6500,
+   "labels": 0
+  },
+  {
+   "round": 1,
+   "secs": 7000,
+   "labels": 0
+  },
+  {
+   "round": 1,
+   "secs": 7500,
+   "labels": 0
+  },
+  {
+   "round": 1,
+   "secs": 8000,
+   "labels": 0
+  },
+  {
+   "round": 1,
+   "secs": 8500,
+   "labels": 0
+  },
+  {
+   "round": 1,
+   "secs": 9000,
+   "labels": 0
+  },
+  {
+   "round": 1,
+   "secs": 9500,
+   "labels": 0
+  },
+  {
+   "round": 1,
+   "secs": 10000,
+   "labels": 8
+  },
+  {
+   "round": 1,
+   "secs": 10500,
+   "labels": 8
+  },
+  {
+   "round": 1,
+   "secs": 11000,
+   "labels": 8
+  },
+  {
+   "round": 1,
+   "secs": 11500,
+   "labels": 8
+  },
+  {
+   "round": 1,
+   "secs": 12000,
+   "labels": 8
+  },
+  {
+   "round": 1,
+   "secs": 12500,
+   "labels": 8
+  },
+  {
+   "round": 1,
+   "secs": 13000,
+   "labels": 8
+  },
+  {
+   "round": 1,
+   "secs": 13500,
+   "labels": 8
+  },
+  {
+   "round": 1,
+   "secs": 14000,
+   "labels": 8
+  },
+  {
+   "round": 2,
+   "secs": 5000,
+   "labels": 0
+  },
+  {
+   "round": 2,
+   "secs": 5500,
+   "labels": 0
+  },
+  {
+   "round": 2,
+   "secs": 6000,
+   "labels": 0
+  },
+  {
+   "round": 2,
+   "secs": 6500,
+   "labels": 0
+  },
+  {
+   "round": 2,
+   "secs": 7000,
+   "labels": 0
+  },
+  {
+   "round": 2,
+   "secs": 7500,
+   "labels": 0
+  },
+  {
+   "round": 2,
+   "secs": 8000,
+   "labels": 0
+  },
+  {
+   "round": 2,
+   "secs": 8500,
+   "labels": 0
+  },
+  {
+   "round": 2,
+   "secs": 9000,
+   "labels": 0
+  },
+  {
+   "round": 2,
+   "secs": 9500,
+   "labels": 0
+  },
+  {
+   "round": 2,
+   "secs": 10000,
+   "labels": 8
+  },
+  {
+   "round": 2,
+   "secs": 10500,
+   "labels": 8
+  },
+  {
+   "round": 2,
+   "secs": 11000,
+   "labels": 8
+  },
+  {
+   "round": 2,
+   "secs": 11500,
+   "labels": 8
+  },
+  {
+   "round": 2,
+   "secs": 12000,
+   "labels": 8
+  },
+  {
+   "round": 2,
+   "secs": 12500,
+   "labels": 8
+  },
+  {
+   "round": 2,
+   "secs": 13000,
+   "labels": 8
+  },
+  {
+   "round": 2,
+   "secs": 13500,
+   "labels": 8
+  },
+  {
+   "round": 2,
+   "secs": 14000,
+   "labels": 8
+  }
+ ],
+ "stream_still_in_the_ingester_visual_stack": [
+  {
+   "round": 1,
+   "window_end": "seed-end",
+   "secs": 300,
+   "bytes": 287,
+   "labels": 8
+  },
+  {
+   "round": 1,
+   "window_end": "seed-end",
+   "secs": 900,
+   "bytes": 287,
+   "labels": 8
+  },
+  {
+   "round": 1,
+   "window_end": "seed-end",
+   "secs": 1800,
+   "bytes": 287,
+   "labels": 8
+  },
+  {
+   "round": 1,
+   "window_end": "seed-end",
+   "secs": 3600,
+   "bytes": 287,
+   "labels": 8
+  },
+  {
+   "round": 1,
+   "window_end": "seed-end",
+   "secs": 7200,
+   "bytes": 287,
+   "labels": 8
+  },
+  {
+   "round": 1,
+   "window_end": "seed-end",
+   "secs": 21600,
+   "bytes": 287,
+   "labels": 8
+  },
+  {
+   "round": 1,
+   "window_end": "seed-end",
+   "secs": 86400,
+   "bytes": 287,
+   "labels": 8
+  },
+  {
+   "round": 1,
+   "window_end": "now",
+   "secs": 300,
+   "bytes": 287,
+   "labels": 8
+  },
+  {
+   "round": 1,
+   "window_end": "now",
+   "secs": 900,
+   "bytes": 287,
+   "labels": 8
+  },
+  {
+   "round": 1,
+   "window_end": "now",
+   "secs": 1800,
+   "bytes": 287,
+   "labels": 8
+  },
+  {
+   "round": 1,
+   "window_end": "now",
+   "secs": 3600,
+   "bytes": 287,
+   "labels": 8
+  },
+  {
+   "round": 1,
+   "window_end": "now",
+   "secs": 7200,
+   "bytes": 287,
+   "labels": 8
+  },
+  {
+   "round": 1,
+   "window_end": "now",
+   "secs": 21600,
+   "bytes": 287,
+   "labels": 8
+  },
+  {
+   "round": 1,
+   "window_end": "now",
+   "secs": 86400,
+   "bytes": 287,
+   "labels": 8
+  },
+  {
+   "round": 2,
+   "window_end": "seed-end",
+   "secs": 300,
+   "bytes": 287,
+   "labels": 8
+  },
+  {
+   "round": 2,
+   "window_end": "seed-end",
+   "secs": 900,
+   "bytes": 287,
+   "labels": 8
+  },
+  {
+   "round": 2,
+   "window_end": "seed-end",
+   "secs": 1800,
+   "bytes": 287,
+   "labels": 8
+  },
+  {
+   "round": 2,
+   "window_end": "seed-end",
+   "secs": 3600,
+   "bytes": 287,
+   "labels": 8
+  },
+  {
+   "round": 2,
+   "window_end": "seed-end",
+   "secs": 7200,
+   "bytes": 287,
+   "labels": 8
+  },
+  {
+   "round": 2,
+   "window_end": "seed-end",
+   "secs": 21600,
+   "bytes": 287,
+   "labels": 8
+  },
+  {
+   "round": 2,
+   "window_end": "seed-end",
+   "secs": 86400,
+   "bytes": 287,
+   "labels": 8
+  },
+  {
+   "round": 2,
+   "window_end": "now",
+   "secs": 300,
+   "bytes": 287,
+   "labels": 8
+  },
+  {
+   "round": 2,
+   "window_end": "now",
+   "secs": 900,
+   "bytes": 287,
+   "labels": 8
+  },
+  {
+   "round": 2,
+   "window_end": "now",
+   "secs": 1800,
+   "bytes": 287,
+   "labels": 8
+  },
+  {
+   "round": 2,
+   "window_end": "now",
+   "secs": 3600,
+   "bytes": 287,
+   "labels": 8
+  },
+  {
+   "round": 2,
+   "window_end": "now",
+   "secs": 7200,
+   "bytes": 287,
+   "labels": 8
+  },
+  {
+   "round": 2,
+   "window_end": "now",
+   "secs": 21600,
+   "bytes": 287,
+   "labels": 8
+  },
+  {
+   "round": 2,
+   "window_end": "now",
+   "secs": 86400,
+   "bytes": 287,
+   "labels": 8
+  }
+ ]
+}
