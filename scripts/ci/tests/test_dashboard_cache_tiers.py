@@ -152,7 +152,8 @@ class DashboardQueryVisibilityTests(unittest.TestCase):
             "D": ("elapsed_milliseconds", "", "ms"),
         }
         source = (ROOT / "internal/metrics/query_read_path.go").read_text()
-        self.assertIn("{read_path=%q,family=%q}", source)
+        self.assertIn('writeAnalyticsCounters(sb, queryReadMeasures[:], "read_path", "family", m.visitQueryReads)', source)
+        self.assertIn('p.analyticsCounters(now, queryReadMeasures[:], "read_path", "family", p.metrics.visitQueryReads)', source)
         self.assertEqual([t["refId"] for t in panel["targets"]], list(columns))
         for target in panel["targets"]:
             ref = target["refId"]
