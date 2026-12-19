@@ -68,7 +68,7 @@ func BenchmarkRequestParamChecks(b *testing.B) {
 	r := httptest.NewRequest(http.MethodGet, "/", nil)
 	r.Form = url.Values{"query": {`{app="x"}`}, "start": {"1794567075000000000"}, "end": {"1794570675000000000"}, "step": {"15"}, "limit": {"1000"}, "direction": {"backward"}}
 	now := time.Unix(1794570675, 0)
-	for _, route := range []string{"query_range", "labels", "volume_range", "tail"} {
+	for _, route := range []string{"query_range", "labels", "label_values", "volume_range", "tail"} {
 		checks := requestParamChecks[route]
 		b.Run(route, func(b *testing.B) {
 			b.ReportAllocs()

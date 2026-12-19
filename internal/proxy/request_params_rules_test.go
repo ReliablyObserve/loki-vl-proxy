@@ -164,7 +164,7 @@ var paramColumns = map[paramCheck][]string{
 	ckSince: {"since"}, ckEnd: {"end"}, ckStart: {"start"}, ckTime: {"time"},
 	ckLimitPositive: {"limit"}, ckLimitSigned: {"limit"}, ckDirection: {"direction"},
 	ckStep: {"step"}, ckInterval: {"interval"}, ckAggregateBy: {"aggregateBy"}, ckDelayFor: {"delay_for"},
-	ckEndAfterStart: {"end"}, ckResolution: {"step"}, ckLength: {"start"}, ckLengthSeconds: {"start"},
+	ckEndAfterStart: {"end"}, ckLabelBounds: {"start", "end"}, ckResolution: {"step"}, ckLength: {"start"}, ckLengthSeconds: {"start"},
 }
 
 // TestEveryParamCheckIsRecorded: a route checks a parameter only where a
@@ -218,14 +218,14 @@ func TestEveryParamCheckIsRecorded(t *testing.T) {
 type requestParamModel struct {
 	since, end, start, limit, direction, step, interval, aggregateBy, delayFor, timeParam bool
 	limitLeast                                                                            int
-	endBefore, resolution, length, lengthSeconds                                          bool
+	endBefore, labelBounds, resolution, length, lengthSeconds                             bool
 }
 
 var requestParamModels = map[string]requestParamModel{
 	"query_range":           {since: true, end: true, start: true, limit: true, limitLeast: 1, direction: true, step: true, interval: true, endBefore: true, resolution: true},
 	"query":                 {limit: true, limitLeast: 1, direction: true, timeParam: true},
-	"labels":                {since: true, end: true, start: true, length: true},
-	"label_values":          {since: true, end: true, start: true, length: true},
+	"labels":                {since: true, end: true, start: true, labelBounds: true, length: true},
+	"label_values":          {since: true, end: true, start: true, labelBounds: true, length: true},
 	"series":                {since: true, end: true, start: true, length: true},
 	"detected_labels":       {end: true, start: true, length: true},
 	"index_stats":           {since: true, end: true, start: true, endBefore: true, length: true},
@@ -423,6 +423,9 @@ func (m requestParamModel) rejectedBy(v map[string]string, now time.Time, maxLen
 	if m.endBefore && end.Cmp(start) < 0 {
 		out["end-before-start"] = true
 	}
+	if m.labelBounds && end.Cmp(start) < 0 {
+		out["limit-lookback"] = true
+	}
 	if m.resolution && step != nil && new(big.Int).Quo(diff, step).Cmp(big.NewInt(lokiMaxPointsPerSeries)) > 0 {
 		out["step-too-many-points"] = true
 	}
@@ -583,7 +586,7 @@ func TestRequestParamChecksAllocate(t *testing.T) {
 	r := httptest.NewRequest(http.MethodGet, "/", nil)
 	r.Form = url.Values{"query": {`{app="x"}`}, "start": {"1794567075000000000"}, "end": {"1794570675000000000"}, "step": {"15"}, "limit": {"1000"}, "direction": {"backward"}}
 	now := time.Unix(1794570675, 0)
-	for _, route := range []string{"query_range", "volume_range", "labels", "series", "tail"} {
+	for _, route := range []string{"query_range", "volume_range", "labels", "label_values", "series", "tail"} {
 		checks := requestParamChecks[route]
 		if allocs := testing.AllocsPerRun(100, func() {
 			if err := p.requestParamError(checks, r, now); err != nil {
@@ -639,5 +642,30 @@ func TestWithSinceWindow(t *testing.T) {
 	_ = r.ParseForm()
 	if got := withSinceWindow(r, requestParamChecks["detected_labels"], now); got != r {
 		t.Error("detected_labels was rewritten for a since it does not read")
+	}
+}
+
+// conformance: semantics/error-request-validation-parity
+func TestLabelBoundsUseTenantLookback(t *testing.T) {
+	p, _ := newTenantLimitsProxy(t, "http://127.0.0.1:1", Config{
+		TenantDefaultLimits: map[string]any{"max_query_lookback": "1h"},
+		TenantLimits:        map[string]map[string]any{"tenant-a": {"max_query_lookback": "30m"}},
+	})
+	now := time.Unix(1794570675, 0)
+	for _, route := range []string{"labels", "label_values"} {
+		for org, limit := range map[string]string{"tenant-a": "30m", "tenant-b": "1h", "tenant-b|tenant-a": "30m"} {
+			r := httptest.NewRequest(http.MethodGet, "/", nil)
+			r.Header.Set("X-Scope-OrgID", org)
+			r.Form = url.Values{"start": {"1794570675000000001"}, "end": {"1794570675000000000"}}
+			got := p.requestParamError(requestParamChecks[route], r, now)
+			want := "this data is no longer available, it is past now - max_query_lookback (" + limit + ")"
+			if got == nil || got.Text() != want {
+				t.Errorf("%s %s: got %v, want %q", route, org, got, want)
+			}
+			r.Form.Set("start", r.Form.Get("end"))
+			if err := p.requestParamError(requestParamChecks[route], r, now); err != nil {
+				t.Errorf("%s %s: point rejected: %v", route, org, err)
+			}
+		}
 	}
 }

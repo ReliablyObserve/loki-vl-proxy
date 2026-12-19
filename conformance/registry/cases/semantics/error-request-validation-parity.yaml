@@ -3,6 +3,8 @@ title: "Requests Loki rejects are answered 200, or with other wording, by the pr
 pending: true
 proves:
   - loki_api_v1_query_range
+  - loki_api_v1_labels
+  - loki_api_v1_label_name_values
   - status-400
 consumer: any
 why: |
@@ -32,7 +34,12 @@ why: |
   delay_for; an end before the start (an equal end is served); the 11,000-point
   resolution; max_query_length. Where Loki accepts every form (limit on series,
   labels and patterns, step and interval on the instant query, end before start on
-  labels, label values, series and patterns) the proxy accepts it. A start, end or
+  series and patterns) the proxy accepts it. For label names and values, a
+  reversed range returns the tenant lookback error even at zero lookback.
+  The replay includes the twelve label requests originally excluded for that
+  setting. TestCompat_ReversedLabelBoundsLikeLoki checks the exact response
+  before selector parsing for Explore, Drilldown and the parity proxy.
+  A start, end or
   time is read as Loki reads it (an integer of up to ten characters is seconds, a
   longer one nanoseconds, a decimal point means float seconds, anything else RFC
   3339, no trimming), which makes `now` and `now-1h` invalid, as in Loki. The text
