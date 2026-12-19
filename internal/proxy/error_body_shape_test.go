@@ -245,7 +245,7 @@ func TestErrorBody_SuccessKeepsItsHeaders(t *testing.T) {
 	p.RegisterRoutes(mux)
 	rec := httptest.NewRecorder()
 	shippedChain(mux).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/loki/api/v1/labels", nil))
-	if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "application/json" || rec.Header().Get("X-Content-Type-Options") != "nosniff" {
+	if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "application/json; charset=UTF-8" || rec.Header().Get("X-Content-Type-Options") != "nosniff" {
 		t.Fatalf("success: %d %v", rec.Code, rec.Header())
 	}
 }

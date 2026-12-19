@@ -295,6 +295,7 @@ func waitForProxyLabels(t *testing.T) {
 	t.Log("warning: proxy label index not fully populated after 30s — labels tests may be flaky")
 }
 
+// conformance: semantics/empty-label-list-omits-data
 func TestDrilldown_GrafanaResourceContracts(t *testing.T) {
 	ensureDataIngested(t)
 	ingestPatternData(t)
@@ -946,12 +947,12 @@ func TestDrilldown_GrafanaResourceContracts(t *testing.T) {
 		params.Set("start", start)
 		params.Set("end", end)
 
-		resp := getJSON(t, grafanaURL+"/api/datasources/uid/"+dsUID+"/resources/label/does_not_exist/values?"+params.Encode())
-		if _, ok := resp["data"]; ok {
-			t.Fatalf("expected no data key for unknown label response (Loki leaves it out), got %v", resp)
-		}
-		if resp["status"] != "success" {
-			t.Fatalf("expected success status for unknown label response, got %v", resp)
+		path := "/resources/label/does_not_exist/values?" + params.Encode()
+		for _, uid := range []string{grafanaDatasourceUID(t, "Loki (direct)"), dsUID} {
+			status, body, _, _ := doJSONGETWithHeaders(t, grafanaURL+"/api/datasources/uid/"+uid+path, nil)
+			if status != http.StatusOK || body != "{\"status\":\"success\"}\n" {
+				t.Fatalf("Grafana datasource %s: got %d %q for unknown label", uid, status, body)
+			}
 		}
 	})
 

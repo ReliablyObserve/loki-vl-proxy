@@ -473,13 +473,15 @@ func streamStringMap(value interface{}) map[string]string {
 
 // --- Response converters ---
 
-// lokiLabelsResponse encodes {"data":labels,"status":"success"} into one
-// buffer sized up front, byte for byte what json.Marshal of that map writes:
+const emptyLokiLabels = `{"status":"success"}`
+
+// Loki omits data for an empty list. Encode non-empty lists into one
+// buffer sized up front, byte for byte what json.Marshal of the response map writes:
 // a large answer (hundreds of thousands of pod values) is written without
 // the encoder's buffer growth.
 func lokiLabelsResponse(labels []string) []byte {
-	if labels == nil {
-		return []byte(`{"data":null,"status":"success"}`)
+	if len(labels) == 0 {
+		return []byte(emptyLokiLabels + "\n")
 	}
 	size := len(`{"data":[],"status":"success"}`)
 	for _, label := range labels {

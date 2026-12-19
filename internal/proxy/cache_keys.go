@@ -12,9 +12,12 @@ import (
 )
 
 // labelMetadataCacheKeyVersion versions the cache keys of /labels,
-// /label/{name}/values and the label-name inventory. The same key addresses the
+// /label/{name}/values and their merged answers. The same key addresses the
 // memory, disk (L2) and peer (L3) tiers and the stale-on-error lookup, so
 // bumping it makes entries written by older binaries unreachable everywhere.
+// "@full-range-form-v5": earlier responses included data for empty lists.
+// Inventory entries store names independently of the response envelope and
+// retain the v4 corrections to stored label names (and the "+stream-names" fence below).
 // "@full-range-form-v4": older binaries trimmed a trailing underscore from a stored label name and collapsed a
 // double-underscore wrapper under -label-style=underscores (`a_` as `a`, `__name__` as `_name`), where Loki keeps both.
 // "+stream-names" (appended to the form version): older binaries renamed a stream label's name as they rename a stored field's (`a__b` as `a_b`, `a_`
@@ -24,7 +27,7 @@ import (
 // in a Loki label name or in an encoded query string, so versioned keys never
 // collide with unversioned ones. The form version also fences entries written
 // by POST requests whose body parameters were absent from the key.
-const labelMetadataCacheKeyVersion = "@full-range-form-v4+stream-names"
+const labelMetadataCacheKeyVersion = "@full-range-form-v5+stream-names"
 
 // labelParamsIgnoredCacheKeyVersion follows labelMetadataCacheKeyVersion in the
 // /labels and /label/{name}/values keys of a proxy that ignores the browse
@@ -96,7 +99,9 @@ func (p *Proxy) exactFieldSampleWindow(endpoint string, r *http.Request) bool {
 // readCacheKeyVersion returns the key version segment for endpoint, if any.
 func readCacheKeyVersion(endpoint string) string {
 	switch endpoint {
-	case "labels", "label_values", "label_inventory":
+	case "label_inventory":
+		return "@full-range-form-v4+stream-names"
+	case "labels", "label_values":
 		return labelMetadataCacheKeyVersion
 	case "volume", "volume_range":
 		return volumeCacheKeyVersion
@@ -482,7 +487,7 @@ func (p *Proxy) serveStaleReadCacheOnError(ctx context.Context, w http.ResponseW
 		return false
 	}
 	if strings.TrimSpace(w.Header().Get("Content-Type")) == "" {
-		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Content-Type", cachedJSONContentType(endpoint))
 	}
 	markStaleResponse(w.Header())
 	_, _ = w.Write(body)

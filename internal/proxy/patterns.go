@@ -161,11 +161,9 @@ func (p *Proxy) recordPatternFetchDiagnostics(diag patternFetchDiagnostics) {
 	)
 }
 
-const patternsContentType = "application/json; charset=UTF-8"
-
 // writePatternSuccess keeps Loki's media type on both mined and cached answers.
 func writePatternSuccess(w http.ResponseWriter, body []byte) {
-	w.Header().Set("Content-Type", patternsContentType)
+	w.Header().Set("Content-Type", lokiJSONUTF8)
 	if body == nil {
 		_ = json.NewEncoder(w).Encode(emptyMultiTenantResponse("patterns"))
 		return

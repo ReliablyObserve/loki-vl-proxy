@@ -1057,7 +1057,9 @@ def signature(status, body, logs, ranked=False, shape=None):
         # Classify the wire envelope before unwrapping data. Both detected endpoints expose a
         # named list and the proxy also supplies data. Only the fields endpoint accepts {}.
         endpoint = correctness_endpoint(shape) if shape and shape.get("path") else None
-        parsed = strict_json(body) if endpoint in DETECTED_LISTS else json.loads(body)
+        parsed = strict_json(body) if endpoint in DETECTED_LISTS or endpoint in ("labels", "label_values") else json.loads(body)
+        if differ.empty_label_answer(endpoint, parsed):
+            return "names data omitted"
         if endpoint is None and isinstance(parsed, dict):
             endpoint = next((name for name, (key, _) in DETECTED_LISTS.items() if key in parsed), None)
         if endpoint in DETECTED_LISTS:
