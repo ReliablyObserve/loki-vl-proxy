@@ -1254,6 +1254,55 @@ def fix_page_runtime(row, captures):
     return moved
 
 
+# A page the base answers with a wrong data set that a fixed registry case corrects (the page's labels list, a series
+# list: any resource answer, not a query) is judged on that data against Loki, which is the reference: the browser
+# does work on the corrected data that it did not do on the wrong one (a longer label list, extra series), as it does
+# on Loki's answer, and the base's time is no measure of the PR. A first-pass settlement regression against the base is
+# explained when ALL hold: the row's main-vs-PR differences are resource answers only; the PR equals Loki on the whole
+# row; the plan registers a fix (status fixed; its own page proof is judged apart); Loki was captured and settled; the
+# PR settles within SETTLE_VS_LOKI of Loki's settlement and gets its first API data within FIRST_API_VS_LOKI_MS of
+# Loki's (a first API data time moves by about 0.8 s between runs of one page on Loki alone). A PR slower than Loki, any other difference or a finding of another kind stays.
+SETTLE_VS_LOKI = 1.10
+FIRST_API_VS_LOKI_MS = 1000
+
+
+def fix_consequence_runtime(row, captures, fix_cases):
+    """Set aside a first-pass settlement regression that follows from the fixed data (see above); returns the findings
+    set aside, and records them with the case ids in row["runtime_explained"]."""
+    problems = row["runtime_problems"]
+    cases = sorted(cid for cid, case in (fix_cases or {}).items() if case.get("status") == "fixed")
+    settle = [x for x in problems if x.startswith("runtime regression: Grafana settlement")]
+    diffs = row.get("main_pr_diffs") or []
+    if (not cases or not settle or len(settle) != len(problems) or not diffs
+            or not all(str(d).startswith("resource ") for d in diffs)
+            or not row.get("loki_compared") or row.get("loki_diffs") or row.get("loki_new")
+            or row.get("errors_pr") or row.get("settled_pr") is False):
+        return []
+    loki, pr = captures.get("loki"), captures.get("pr")
+    if not isinstance(loki, dict) or not isinstance(pr, dict) or loki.get("settled") is not True or pr.get("settled") is not True:
+        return []
+
+    def number(capture, *path):
+        value = capture
+        for key in path:
+            value = value.get(key) if isinstance(value, dict) else None
+        return value if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) else None
+    settle_loki, settle_pr = number(loki, "settle_ms"), number(pr, "settle_ms")
+    first_loki, first_pr = number(loki, "runtime", "first_api_data_ms"), number(pr, "runtime", "first_api_data_ms")
+    if None in (settle_loki, settle_pr, first_loki, first_pr):
+        return []
+    if settle_pr > settle_loki * SETTLE_VS_LOKI or first_pr > first_loki + FIRST_API_VS_LOKI_MS:
+        return []
+    row["runtime_problems"] = []
+    row["runtime_explained"] = {"cases": cases, "findings": settle, "settle_ms": {"pr": settle_pr, "loki": settle_loki},
+                                "first_api_data_ms": {"pr": first_pr, "loki": first_loki}}
+    row["base_comparison_note"] = ("The page's data differs from the base's only in resource answers the PR gives as Loki does "
+                                   f"(registry {', '.join(cases)}, fixed): the browser does more work on the corrected data, "
+                                   f"as it does on Loki's (settlement PR {settle_pr:g} ms, Loki {settle_loki:g} ms; first API data "
+                                   f"PR {first_pr:g} ms, Loki {first_loki:g} ms). The base's findings: " + "; ".join(settle))
+    return settle
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("out")
@@ -1427,6 +1476,8 @@ def main():
             fix_page_runtime(row, captures)
         elif runtime_required and page in declared_pages and row["main_pr_diffs"]:
             fix_page_runtime(row, captures)
+        elif runtime_required:
+            fix_consequence_runtime(row, captures, plan.get("fix_cases"))
     md = render_md(rows)
     write_text(os.path.join(a.out, "compare.md"), "\n".join(md) + "\n")
     dump_json(os.path.join(a.out, "compare.json"), rows)

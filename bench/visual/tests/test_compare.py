@@ -167,6 +167,55 @@ class CompareTest(unittest.TestCase):
         compare.fix_page_runtime(r, {"pr": cap(12564, 2.5), "loki": cap(11000, 2.4)})
         self.assertEqual(r["runtime_problems"], ["runtime proof: pr missing/invalid settle_ms"])
 
+    def test_a_settlement_regression_that_follows_from_the_fixed_data_is_judged_against_loki(self):
+        # explore-topk-by-per-step at 1h on #2344: the PR lists the 25 label names Loki lists where the base listed 23, and
+        # Grafana settles later on the PR and on Loki than on the base.
+        cases = {"semantics/stream-label-names-renamed": {"status": "fixed", "entries": ["dd-stream-label-names-labels"]}}
+        finding = ["runtime regression: Grafana settlement 5089 -> 6565 ms"]
+        cap = lambda settle, first, settled=True: {"settled": settled, "settle_ms": settle, "runtime": {"first_api_data_ms": first}}
+        caps = lambda **kw: {"pr": cap(6565, 3075), "loki": cap(7567, 2475), **kw}
+
+        def row(**kw):
+            base = dict(runtime_problems=list(finding), main_pr_diffs=["resource /api/datasources/uid/*/resources/labels?start=1: body: content differs (rows 23 vs 25)"],
+                        loki_compared=True, loki_diffs=[], loki_new=[], errors_pr=[], settled_pr=True)
+            base.update(kw)
+            return base
+        # Explained: the PR is not slower than Loki (first API data 600 ms over Loki's is within 1000 ms).
+        r = row()
+        moved = compare.fix_consequence_runtime(r, caps(), cases)
+        self.assertEqual(moved, finding)
+        self.assertEqual(r["runtime_problems"], [])
+        self.assertEqual(r["runtime_explained"]["cases"], ["semantics/stream-label-names-renamed"])
+        self.assertIn("semantics/stream-label-names-renamed", r["base_comparison_note"])
+        self.assertIn(finding[0], r["base_comparison_note"])
+        # Red: the PR settles later than Loki (over 10%), or gets its first API data later than Loki by over 1000 ms.
+        for pr_cap in (cap(8400, 2475), cap(6565, 3600)):
+            r = row()
+            self.assertEqual(compare.fix_consequence_runtime(r, caps(pr=pr_cap), cases), [])
+            self.assertEqual(r["runtime_problems"], finding)
+            self.assertNotIn("runtime_explained", r)
+        # Red: any other data difference (a query answer, a series), a difference from Loki, a new request, an error.
+        for kw in (dict(main_pr_diffs=["query A: series differ"]), dict(main_pr_diffs=[]),
+                   dict(main_pr_diffs=row()["main_pr_diffs"] + ["query A: series differ"]),
+                   dict(loki_diffs=["resource /x: body: content differs"]), dict(loki_new=["resource /y"]),
+                   dict(loki_compared=False), dict(errors_pr=["boom"]), dict(settled_pr=False)):
+            r = row(**kw)
+            self.assertEqual(compare.fix_consequence_runtime(r, caps(), cases), [], kw)
+            self.assertEqual(r["runtime_problems"], finding)
+        # Red: no registered fix, a case that is not fixed, no Loki capture, an unsettled one, a missing number.
+        for fixes, c in ((None, caps()), ({}, caps()), ({"x": {"status": "open"}}, caps()), (cases, {"pr": cap(6565, 3075)}),
+                         (cases, caps(loki=cap(7567, 2475, settled=False))), (cases, caps(loki={"settled": True, "settle_ms": 7567})),
+                         (cases, caps(pr={"settled": True, "settle_ms": 6565}))):
+            r = row()
+            self.assertEqual(compare.fix_consequence_runtime(r, c, fixes), [])
+            self.assertEqual(r["runtime_problems"], finding)
+        # Red: a finding of another kind, or one more problem next to the settlement, is never set aside.
+        for problems in (finding + ["runtime regression: browser thread CPU 1 -> 2"], ["runtime regression: browser thread CPU 1 -> 2"],
+                         finding + ["runtime proof: pr missing/invalid settle_ms"]):
+            r = row(runtime_problems=list(problems))
+            self.assertEqual(compare.fix_consequence_runtime(r, caps(), cases), [])
+            self.assertEqual(r["runtime_problems"], problems)
+
     def test_an_answer_the_other_side_also_gave_one_more_time_is_no_difference(self):
         # explore-unwrap-conversion-error at 6h: Grafana asked the rejected query twice on the base and once on the PR.
         a, b = {("error", ""): ("error", "pipeline error")}, {("series", "x"): ("metric", {"a": 1})}

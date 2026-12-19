@@ -39,6 +39,15 @@ why: |
   a dash, reachable only through OTLP index labels) keeps the earlier rule.
   VictoriaLogs calls: none added; the stream field names the translator
   needs come from listings the request path already makes.
+
+  Visual gate: the fixture stream of this case is inside the 1h window of the
+  Explore metric pages, so their label list is Loki's 25 names where the base
+  lists 23, and Grafana settles later on the PR and on Loki than on the base
+  on those pages (first pass, three runs: topk by per step 1h 5.1 to 5.6 s on
+  the base, 6.6 s on the PR, 6.6 to 8.1 s on Loki). The proxy's own part is
+  equal (one stats call, 0.5 ms either way). The gate sets such a regression
+  aside (bench/visual compare.py fix_consequence_runtime) only for resource
+  answers that equal Loki's, with the PR no slower than Loki.
 request:
   method: GET
   path: /loki/api/v1/series

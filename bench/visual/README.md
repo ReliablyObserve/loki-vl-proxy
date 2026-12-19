@@ -297,6 +297,17 @@ the base lacks, and no other runtime problem remains (a PR-side problem, a missi
 regression is never set aside). The page's own fix proof still decides whether the PR is right. A page of a case that
 is not `fixed` gets no allowance.
 
+**A page that does more work on the corrected data.** When the plan registers a case this pull request turns to `fixed`
+(`fix_cases`), a page the fix does not target can still receive a corrected resource answer (a longer label list: the
+PR lists the names Loki lists where the base listed fewer), and Grafana then settles later on the PR and on Loki than on
+the base. `compare.py` (`fix_consequence_runtime`) sets such a first-pass settlement regression against the base aside, and
+records it with the case ids in the row's `runtime_explained` and `base_comparison_note`, only when ALL hold: the row's
+main-vs-PR differences are resource answers only; the PR equals Loki on the whole row (no difference, no request Loki
+lacks); Loki was captured and settled; the PR settles within 10% of Loki's settlement and gets its first API data within one
+second of Loki's. A PR slower than Loki, any other data difference (a query answer, a series), no fixed case, no Loki
+capture, an error, and a finding of any other kind (browser CPU, heap, wire bytes, a proof gap) stay failures. The fixed
+case's own page proof still decides whether the answer is right.
+
 **Loki's index/stats counts every copy of a chunk.** Besides the older rule (bytes and chunk count have no
 VictoriaLogs equivalent when streams and entries match), `index/stats` is explained when Loki read the same chunks
 from its ingesters and its store: streams equal, and entries and chunks both an exact whole multiple k (k at least 2)
