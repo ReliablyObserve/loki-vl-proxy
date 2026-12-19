@@ -22,6 +22,8 @@ def wait_for(check, description):
             if result:
                 return result
         except (error.URLError, ConnectionError, TimeoutError):
+            # Grafana may still be starting or VictoriaTraces may not have indexed
+            # the trace yet. Retry both under the same deadline as empty results.
             pass
         if time.monotonic() >= deadline:
             raise RuntimeError(f"missing {description}")
