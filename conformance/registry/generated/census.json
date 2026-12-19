@@ -647,6 +647,8 @@
     "semantics/eager-pipeline-validation | compare:observed",
     "semantics/eager-pipeline-validation | gap:documented",
     "semantics/eager-pipeline-validation | query",
+    "semantics/empty-label-list-omits-data | compare:exact",
+    "semantics/empty-label-list-omits-data | perf",
     "semantics/empty-line-format-unpack-content | compare:observed",
     "semantics/empty-line-format-unpack-content | gap:open",
     "semantics/empty-line-format-unpack-content | query",
@@ -2771,6 +2773,7 @@
     "internal/proxy/label_browser_gates_test.go | semantics/label-inventory-exact-and-incremental",
     "internal/proxy/label_cache_behavior_test.go | loki_api_v1_labels",
     "internal/proxy/label_cache_behavior_test.go | quality/label-cache-aged-labels-kept",
+    "internal/proxy/label_cache_upgrade_test.go | semantics/empty-label-list-omits-data",
     "internal/proxy/label_empty_run_test.go | semantics/metadata-answers-include-last-24h-like-loki",
     "internal/proxy/label_filter_expression_test.go | loki_api_v1_query_range",
     "internal/proxy/label_filter_expression_test.go | semantics/label-filter-expression-syntax",
@@ -2778,6 +2781,9 @@
     "internal/proxy/label_filter_readers_differential_test.go | semantics/detected-fields-empty-answer",
     "internal/proxy/label_filter_readers_differential_test.go | semantics/line-format-template-error-keeps-entry",
     "internal/proxy/label_filter_readers_differential_test.go | semantics/unwrap-conversion-error",
+    "internal/proxy/label_full_range_test.go | loki_api_v1_label_name_values",
+    "internal/proxy/label_full_range_test.go | loki_api_v1_labels",
+    "internal/proxy/label_full_range_test.go | semantics/empty-label-list-omits-data",
     "internal/proxy/label_inventory_cover_oracle_test.go | loki_api_v1_labels",
     "internal/proxy/label_inventory_cover_oracle_test.go | semantics/label-browser-latency-cold-and-refresh",
     "internal/proxy/label_inventory_cover_oracle_test.go | semantics/label-inventory-exact-and-incremental",
@@ -3359,6 +3365,7 @@
     "internal/proxy/post_aggregation_physical_test.go | architecture-syntax-package-layering",
     "internal/proxy/presence_scan_split_test.go | semantics/ungrouped-mixed-parser-sum-filter",
     "internal/proxy/proxy_helpers_test.go | semantics/absent-over-time-semantics",
+    "internal/proxy/proxy_test.go | semantics/empty-label-list-omits-data",
     "internal/proxy/proxy_test.go | semantics/error-layer-silent-success",
     "internal/proxy/quantile_histogram_test.go | quality/query-range-settled-steps",
     "internal/proxy/quantile_histogram_test.go | semantics/unwrap-quantile-response-limit",
@@ -4539,6 +4546,7 @@
     "test/e2e-compat/detected_level_variants_test.go | semantics/json-metric-detected-level-derivation",
     "test/e2e-compat/drilldown_chunked_merge_lock_test.go | drilldown/long-range-pieces-answer-like-loki",
     "test/e2e-compat/drilldown_chunked_merge_lock_test.go | loki_api_v1_query_range",
+    "test/e2e-compat/drilldown_compat_test.go | semantics/empty-label-list-omits-data",
     "test/e2e-compat/drilldown_detected_labels_window_test.go | drilldown/detected-labels-sampled-cardinality",
     "test/e2e-compat/drilldown_field_bounds_test.go | limits/drilldown-breakdown-exact",
     "test/e2e-compat/drilldown_field_bounds_test.go | limits/drilldown-series-limit-range-cut-at-trip-step",
@@ -4855,6 +4863,8 @@
     "test/e2e-compat/query_range_window_moved_reuse_test.go | window-bounds-and-step-alignment",
     "test/e2e-compat/query_semantics_matrix_test.go | drilldown/detected-fields-type-inference",
     "test/e2e-compat/query_semantics_matrix_test.go | loki_api_v1_detected_fields",
+    "test/e2e-compat/query_semantics_matrix_test.go | loki_api_v1_label_name_values",
+    "test/e2e-compat/query_semantics_matrix_test.go | loki_api_v1_labels",
     "test/e2e-compat/query_semantics_matrix_test.go | loki_api_v1_query",
     "test/e2e-compat/query_semantics_matrix_test.go | loki_api_v1_query_range",
     "test/e2e-compat/query_semantics_matrix_test.go | parser-json",
@@ -4863,6 +4873,7 @@
     "test/e2e-compat/query_semantics_matrix_test.go | parser-regexp",
     "test/e2e-compat/query_semantics_matrix_test.go | range_function-count-over-time",
     "test/e2e-compat/query_semantics_matrix_test.go | range_function-rate",
+    "test/e2e-compat/query_semantics_matrix_test.go | semantics/empty-label-list-omits-data",
     "test/e2e-compat/query_semantics_matrix_test.go | semantics/json-parser-error-conditional-unpack",
     "test/e2e-compat/query_semantics_matrix_test.go | semantics/logfmt-level-group-membership-residual",
     "test/e2e-compat/query_semantics_matrix_test.go | semantics/metric-sample-precision",
@@ -5147,12 +5158,12 @@
       "any": 66,
       "api": 134,
       "drilldown": 85,
-      "explore": 378,
+      "explore": 379,
       "grafana-datasource": 5,
       "operator": 22
     },
     "claiming_tests": {
-      "go": 1228,
+      "go": 1231,
       "playwright": 3
     },
     "page_kinds": {
@@ -5165,6 +5176,7 @@
     "qsm_modes": {
       "any_non_empty": 5,
       "detected_field_sample": 5,
+      "empty_label_list": 3,
       "expect:client_error": 12,
       "log_entries": 62,
       "metric_points": 179,
@@ -5172,10 +5184,10 @@
       "pipeline_error": 16,
       "ranked_values": 2
     },
-    "shape_covers_distinct": 172,
+    "shape_covers_distinct": 173,
     "shapes_path_only": 10,
     "unwired_items": 171,
-    "wired_items": 672
+    "wired_items": 673
   },
   "gates": [
     "A/B shape selection",
@@ -5596,6 +5608,7 @@
     "url-state.spec.ts | shard:explore-core"
   ],
   "qsm": [
+    "absent_label_values",
     "absent_over_time_missing",
     "avg_over_time_unwrap",
     "bottomk_metric",
@@ -5608,6 +5621,8 @@
     "detected_fields_types_json",
     "detected_fields_types_logfmt",
     "drop_pipeline",
+    "empty_label_names",
+    "empty_label_values",
     "field_body_key_after_parser",
     "field_body_key_before_parser",
     "first_over_time_unwrap",
@@ -6076,6 +6091,8 @@
     "metadata-inventory/drilldown detected fields, plain-text level pill",
     "metadata-inventory/drilldown detected labels",
     "metadata-inventory/drilldown landing volume",
+    "metadata-inventory/empty label names",
+    "metadata-inventory/empty label values",
     "metadata-inventory/explore label values env",
     "metadata-inventory/explore label values service_name",
     "metadata-inventory/explore labels (label browser)",
