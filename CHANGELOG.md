@@ -64,49 +64,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Server Error`, and reads the lines under that flag instead of a fixed 64 MiB. A shared backend read past its read
   limit answers the same. Loki answers these queries in full: still a known difference
   (semantics/logfmt-line-read-past-buffer-bound).
-- A logfmt extraction list before `unwrap` now answers as Loki does under a vector aggregation, with an offset, and
-  with two or more keys. `sum by (app) (avg_over_time({app="payment-service"} | logfmt d="duration_ms" | unwrap d [5m]))`
-  and `max_over_time({app="payment-service"} | logfmt d="duration_ms", msg | unwrap d [5m])` answer Loki's 400
-  SampleExtractionErr for a value the conversion rejects instead of 200, and
-  `sum by (app) (max_over_time({app="payment-service"} | logfmt msg | unwrap duration_ms [5m]))` no longer adds a
-  series for a label the list does not write. The same holds under sort, topk, a binary operation, label_replace,
-  `sum without` and stddev, for `| logfmt duration_ms="d", msg | unwrap duration_ms`, and with an offset on the
-  alias (a series was missing). Under a grouping Loki's parser hints read (the range function's own `by`, also
-  `by ()`, or a `sum` around `sum_over_time` or `rate`), the list is now read as Loki's parser reads it: a source key
-  the query does not name writes nothing (`max_over_time(... | logfmt d="duration_ms" | unwrap d [5m]) by (app)` over
-  lines that hold only `duration_ms` answers no series, as Loki does), the first pairs that complete the labels the
-  query needs win, and `... by (msg)` keeps `{msg=""}` where the list wrote msg empty; a range grouping by another
-  listed label is read the same way. The sum, avg, min, max or count right around such a range function is folded
-  as the answer is built instead of encoding every series and reading them back. These shapes now read every
-  matching row, as Loki does, where main answered from VictoriaLogs' stats with the wrong answer, so a cold read costs
-  more than on main. Every logfmt list the proxy reads row by row before `unwrap`, a single key at the root such as
-  `avg_over_time({app="payment-service"} | logfmt d="duration_ms" | unwrap d [5m])` included, now names a line's keys
-  as Loki's parser does (`duration.ms` is the key `duration_ms`) and writes a value that is not valid UTF-8 as empty,
-  as Loki does. Answers cached before the fix for these queries are not served. Under Loki's parser hints an alias
-  whose source key the query does not name, such as
-  `max_over_time({app="payment-service"} | logfmt a="amount", msg | unwrap a [5m]) by (msg)`, now reads only the logs
-  whose line holds the alias's own key or that store the label: the others give no sample.
-- A logfmt list that names one key both plain and under an alias, such as
-  `max_over_time({app="payment-service"} | logfmt d="duration_ms", duration_ms | unwrap duration_ms [5m])`, no longer
-  writes the key's value to both names, which Loki never does. Loki gives the value to one of the two names, chosen
-  anew for each line, so its own answer to such a query changes from one run to the next; the proxy now gives it to
-  the name listed first on every line, one of the answers Loki gives. Answers cached before the change for these
-  queries are not served.
-- `max_over_time({app="payment-service"} | logfmt a="amount", msg | unwrap a [5m])` and the same with
-  `min_over_time` (a root maximum or minimum over an alias a logfmt list writes beside plain keys) now read one
-  VictoriaLogs stats query instead of every matching row. Lines VictoriaLogs could read differently from Loki (quotes,
-  escapes, control bytes, Unicode spaces, an empty key, a `=` inside a listed value, a pair of the alias's own name, a
-  stored field of a listed name) and values the conversion rejects are found in the same query and still answered
-  from the rows, so every answer stays Loki's. The stats query is the request's only VictoriaLogs call.
-- Under `-label-style=underscores`, a stored field answers under the name Loki gives a structured metadata name at
-  ingest: a trailing underscore is kept (`a_` was answered as `a`, and beside `| logfmt a="amount", msg | unwrap a` it
-  was read as the unwrapped label, 400 where Loki answers), and a name wrapped in double underscores keeps its wrapper
-  (`__name__` was `_name`). Runs of underscores and dots are still written as one underscore (`a__b`, `a.b` as `a_b`),
-  as Loki writes them. A range function over an unwrapped label read row by row now fails with Loki's pipeline error
-  on a stored `__error__` (its series keeps the unwrapped label) and leaves a stored `__error_details__` without
-  `__error__` out of the series. Answers cached before the fix are not served.
-- A JSON metric filtered by a stream label now returns Loki's parser error
-  when a matching invalid line falls inside a window shorter than the step (#2148).
 - A sum by labels over a flagged range function whose window holds more distinct lines than the series limit (for
   example `sum by (level) (count_over_time({app="api"} | logfmt --strict [5m]))` over 24 hours with a key on every
   line) answered 429 "too many outstanding requests" where Loki answers 200: the proxy read the window in spans of
@@ -115,7 +72,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   label empty). Without such a line the query is answered as the same query without the flags. Under `--strict`
   alone, a line the parser rejects gives Loki's pipeline error at the first step that reads it; only that step's
   window is read entry by entry. Such a request makes a bounded number of reads whatever its window holds.
-
 - A range metric over `| logfmt`, `| json`, `| regexp` or `| pattern` that the proxy
   reads from raw rows now labels its series with the `detected_level` stored with each
   line, as Loki does. It no longer takes the `level` key the parser read from the line.
@@ -219,6 +175,52 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   more series over the range than the proxy holds at once (20,000), each step's few,
   is read in spans of steps whose windows hold no more lines than that, up to four
   at a time, and the spans' answers joined in step order.
+
+## [2.484.0] - 2026-12-18
+
+### Fixed
+
+- A logfmt extraction list before `unwrap` now answers as Loki does under a vector aggregation, with an offset, and
+  with two or more keys. `sum by (app) (avg_over_time({app="payment-service"} | logfmt d="duration_ms" | unwrap d [5m]))`
+  and `max_over_time({app="payment-service"} | logfmt d="duration_ms", msg | unwrap d [5m])` answer Loki's 400
+  SampleExtractionErr for a value the conversion rejects instead of 200, and
+  `sum by (app) (max_over_time({app="payment-service"} | logfmt msg | unwrap duration_ms [5m]))` no longer adds a
+  series for a label the list does not write. The same holds under sort, topk, a binary operation, label_replace,
+  `sum without` and stddev, for `| logfmt duration_ms="d", msg | unwrap duration_ms`, and with an offset on the
+  alias (a series was missing). Under a grouping Loki's parser hints read (the range function's own `by`, also
+  `by ()`, or a `sum` around `sum_over_time` or `rate`), the list is now read as Loki's parser reads it: a source key
+  the query does not name writes nothing (`max_over_time(... | logfmt d="duration_ms" | unwrap d [5m]) by (app)` over
+  lines that hold only `duration_ms` answers no series, as Loki does), the first pairs that complete the labels the
+  query needs win, and `... by (msg)` keeps `{msg=""}` where the list wrote msg empty; a range grouping by another
+  listed label is read the same way. The sum, avg, min, max or count right around such a range function is folded
+  as the answer is built instead of encoding every series and reading them back. These shapes now read every
+  matching row, as Loki does, where main answered from VictoriaLogs' stats with the wrong answer, so a cold read costs
+  more than on main. Every logfmt list the proxy reads row by row before `unwrap`, a single key at the root such as
+  `avg_over_time({app="payment-service"} | logfmt d="duration_ms" | unwrap d [5m])` included, now names a line's keys
+  as Loki's parser does (`duration.ms` is the key `duration_ms`) and writes a value that is not valid UTF-8 as empty,
+  as Loki does. Answers cached before the fix for these queries are not served. Under Loki's parser hints an alias
+  whose source key the query does not name, such as
+  `max_over_time({app="payment-service"} | logfmt a="amount", msg | unwrap a [5m]) by (msg)`, now reads only the logs
+  whose line holds the alias's own key or that store the label: the others give no sample.
+- A logfmt list that names one key both plain and under an alias, such as
+  `max_over_time({app="payment-service"} | logfmt d="duration_ms", duration_ms | unwrap duration_ms [5m])`, no longer
+  writes the key's value to both names, which Loki never does. Loki gives the value to one of the two names, chosen
+  anew for each line, so its own answer to such a query changes from one run to the next; the proxy now gives it to
+  the name listed first on every line, one of the answers Loki gives. Answers cached before the change for these
+  queries are not served.
+- `max_over_time({app="payment-service"} | logfmt a="amount", msg | unwrap a [5m])` and the same with
+  `min_over_time` (a root maximum or minimum over an alias a logfmt list writes beside plain keys) now read one
+  VictoriaLogs stats query instead of every matching row. Lines VictoriaLogs could read differently from Loki (quotes,
+  escapes, control bytes, Unicode spaces, an empty key, a `=` inside a listed value, a pair of the alias's own name, a
+  stored field of a listed name) and values the conversion rejects are found in the same query and still answered
+  from the rows, so every answer stays Loki's. The stats query is the request's only VictoriaLogs call.
+- Under `-label-style=underscores`, a stored field answers under the name Loki gives a structured metadata name at
+  ingest: a trailing underscore is kept (`a_` was answered as `a`, and beside `| logfmt a="amount", msg | unwrap a` it
+  was read as the unwrapped label, 400 where Loki answers), and a name wrapped in double underscores keeps its wrapper
+  (`__name__` was `_name`). Runs of underscores and dots are still written as one underscore (`a__b`, `a.b` as `a_b`),
+  as Loki writes them. A range function over an unwrapped label read row by row now fails with Loki's pipeline error
+  on a stored `__error__` (its series keeps the unwrapped label) and leaves a stored `__error_details__` without
+  `__error__` out of the series. Answers cached before the fix are not served.
 - The performance comparison now records Loki's detected labels for 6h
   and 24h before the benchmark flush can empty the reference response.
 
@@ -229,6 +231,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   costly regular expressions on every request.
   `max_over_time({app="payment-service"} | logfmt a="amount", msg | unwrap a [5m])` over 24h with about 32,000
   series answers a moved window in about a third of the time it took. The answers are unchanged.
+
+## [2.483.0] - 2026-12-18
+
+### Fixed
+
+- A JSON metric filtered by a stream label now returns Loki's parser error
+  when a matching invalid line falls inside a window shorter than the step (#2148).
 
 ## [2.482.0] - 2026-12-18
 
