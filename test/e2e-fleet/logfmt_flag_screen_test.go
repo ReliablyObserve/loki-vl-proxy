@@ -29,14 +29,29 @@ import (
 // conformance: quality/logfmt-flag-screen-clean-verdicts, peer-cache-fleet-recovery
 func TestFleet_LogfmtFlagScreenVerdictsReachPeers(t *testing.T) {
 	rf := fleetReplicationFactor(t)
-	t.Run(fmt.Sprintf("rf=%d", rf), func(t *testing.T) { logfmtFlagScreenVerdictsReachPeers(t, rf) })
+	t.Run(fmt.Sprintf("rf=%d", rf), func(t *testing.T) {
+		logfmtFlagScreenVerdictsReachPeers(t, rf, `sum by (method) (count_over_time({app="%s"} | logfmt --strict [1m]))`)
+	})
 }
 
-func logfmtFlagScreenVerdictsReachPeers(t *testing.T, rf int) {
+// TestFleet_LogfmtUnterminatedVerdictsReachPeers: the same, for the screen of a sum by over a bare logfmt range
+// function for the lines whose quoted value never closes (logfmt_unterminated.go): its clean verdicts of settled hours
+// are the flag screen's entries under the filter's own text, kept in the shared tiers and read by the other replicas.
+// The fixture holds no such line, so the answer is the handlers' and Loki's.
+//
+// conformance: semantics/logfmt-unterminated-quote-ends-line, peer-cache-fleet-recovery
+func TestFleet_LogfmtUnterminatedVerdictsReachPeers(t *testing.T) {
+	rf := fleetReplicationFactor(t)
+	t.Run(fmt.Sprintf("rf=%d", rf), func(t *testing.T) {
+		logfmtFlagScreenVerdictsReachPeers(t, rf, `sum by (method) (count_over_time({app="%s"} | logfmt [1m]))`)
+	})
+}
+
+func logfmtFlagScreenVerdictsReachPeers(t *testing.T, rf int, queryFormat string) {
 	app := fmt.Sprintf("flag-screen-%d", time.Now().UnixNano())
 	s0 := time.Now().UTC().Truncate(time.Hour).Add(-9 * time.Hour)
 	ingestFlagScreenFixture(t, app, s0)
-	query := `sum by (method) (count_over_time({app="` + app + `"} | logfmt --strict [1m]))`
+	query := fmt.Sprintf(queryFormat, app)
 	// A window inside the hours a's read covered, moved by k minutes inside them on a grid of its own (step 60-5k s):
 	// no replica answered it, and no step another window kept serves it.
 	ask := func(idx int, from, to time.Time) []byte {

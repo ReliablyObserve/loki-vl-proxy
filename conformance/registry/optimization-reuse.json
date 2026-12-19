@@ -523,6 +523,14 @@
         ],
         "case": "semantics/logfmt-flags-bare-metric-past-line-bound",
         "test": "TestLogfmtIdentityEntriesSettledSteps"
+      },
+      {
+        "family": "logfmt identity without aggregation (a vector aggregation with a without clause over a bare | logfmt range function): the folded answer's steps, tumbling windows included through queryStepsShape; a moved window folds only the steps it does not hold",
+        "callers": [
+          "logfmt_identity_without.go#serveLogfmtIdentityWithout"
+        ],
+        "case": "semantics/logfmt-without-parsed-labels-dropped",
+        "test": "TestLogfmtIdentityWithoutKeepsFoldedSteps"
       }
     ],
     "reviews": [

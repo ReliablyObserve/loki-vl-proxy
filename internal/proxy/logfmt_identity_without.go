@@ -14,6 +14,19 @@ import (
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/lower"
 )
 
+// identityWithoutPhase says where in a request's dispatch serveLogfmtIdentityWithout is called. A range request's sum
+// by (the unterminated-quote screen) is served before the settled steps are read; its without aggregation after
+// them (identityWithoutAfterSteps), inside the steps' evaluation, so the folded answer is kept per settled step and a
+// moved or refreshed window folds only the steps it does not hold. An instant query has no steps and takes both at
+// once.
+type identityWithoutPhase int
+
+const (
+	identityWithoutBeforeSteps identityWithoutPhase = iota
+	identityWithoutAfterSteps
+	identityWithoutInstant
+)
+
 // serveLogfmtIdentityWithout answers vector aggregations whose innermost one has a `without` clause over a bare
 // `| logfmt` range function of the identity's shape (lower.WithoutOverLogfmtIdentity). Loki groups such a clause by every label of the
 // operand's series but the excluded ones, the keys the parser extracts included; the handlers' stats read groups by
@@ -30,7 +43,7 @@ import (
 // query's, at the handlers' time (the open past-bound case keeps the handlers' series). The verdict is kept on this
 // replica (memory only) per range function and window length, so a moved or refreshed window asks the handlers or
 // the identity route alone.
-func (p *Proxy) serveLogfmtIdentityWithout(w http.ResponseWriter, r *http.Request, query string, instant bool) (int, bool) {
+func (p *Proxy) serveLogfmtIdentityWithout(w http.ResponseWriter, r *http.Request, query string, instant bool, phase identityWithoutPhase) (int, bool) {
 	if !p.lokiCompatibleProfile() || requestKeepsPartialSeries(r.Context()) || sentParserFlagsText(r.Context()) != "" {
 		return 0, false
 	}
@@ -41,6 +54,9 @@ func (p *Proxy) serveLogfmtIdentityWithout(w http.ResponseWriter, r *http.Reques
 	without := lower.WithoutOverLogfmtIdentity(root)
 	if !without && (!lower.SumByOverLogfmtIdentity(root) || r.Context().Value(flagScreenAnswerKey{}) != nil) {
 		return 0, false // not a sum by over the identity's shape, or the flag screen read this window
+	}
+	if without != (phase != identityWithoutBeforeSteps) && phase != identityWithoutInstant {
+		return 0, false // the other phase's shape
 	}
 	expr, ok := sharedLogQLExpr(query) // read only
 	if !ok {
@@ -85,7 +101,7 @@ func (p *Proxy) serveLogfmtIdentityWithout(w http.ResponseWriter, r *http.Reques
 		if serr != nil {
 			return 0, false
 		}
-		handlers := r.WithContext(context.WithValue(ctx, identityWithoutHandlersKey{}, true))
+		handlers := r.WithContext(context.WithValue(context.WithValue(ctx, identityWithoutHandlersKey{}, true), queryStepsRunKey{}, (*queryStepsRun)(nil)))
 		wait, stop, release := p.askUnflaggedBeside(handlers, query, instant, !p.flagScreenAskAfter)
 		within, known := p.logfmtIdentityLinesWithin(ctx, logfmtIdentityLineText(selector, lower.LogfmtIdentityLineBound(foldedGroupsSeriesCeiling)...), from, end, foldedGroupsSeriesCeiling)
 		if known && !within {
@@ -105,10 +121,11 @@ func (p *Proxy) serveLogfmtIdentityWithout(w http.ResponseWriter, r *http.Reques
 		}
 	}
 	folded := wrappedReducesSeries(tp)
+	leafText, perSecond := countingLeaf(tp, ra, text)
 	answer := func(endNs int64) *bufferedResponseWriter {
-		child := p.askIdentityLeaf(r, text, instant, endNs, folded)
+		child := p.askIdentityLeaf(r, leafText, instant, endNs, folded)
 		if child.code == http.StatusOK {
-			child.body = aggregateIdentityLeaf(child.body, tp, !instant)
+			child.body = aggregateCountedLeaf(child.body, tp, !instant, perSecond)
 		}
 		return child
 	}
@@ -126,8 +143,17 @@ func (p *Proxy) serveLogfmtIdentityWithout(w http.ResponseWriter, r *http.Reques
 	if folded {
 		res = p.holdWrappedSeriesLimit(r, res, answer, instant)
 	}
+	if !instant && res.code == http.StatusOK {
+		// Each step of the folded answer is a function of its own window's lines, so the steps are kept for a moved
+		// or refreshed window (query_range_steps.go).
+		armCompleteQuerySteps(r, logfmtIdentityWithoutStepsRoute, started.UnixNano())
+	}
 	return writeLabelReplaced(w, res, labelTransforms{}), true
 }
+
+// logfmtIdentityWithoutStepsRoute names the route of the settled steps this route's folded answers are kept under: a
+// step folded here is never merged with one another route evaluated.
+const logfmtIdentityWithoutStepsRoute = "logfmt-identity-without"
 
 // screenUnterminatedQuotes screens the window [from, end] of a sum by over a bare logfmt range function for the lines
 // whose quoted value never closes (lower.LogfmtUnterminatedQuoteCandidates), the lines Loki's reader and
@@ -138,7 +164,7 @@ func (p *Proxy) serveLogfmtIdentityWithout(w http.ResponseWriter, r *http.Reques
 // drops the handlers' answer and is left to the identity route.
 func (p *Proxy) screenUnterminatedQuotes(r *http.Request, query string, instant bool, selector logsql.FilterExpr, from, end time.Time) (res *bufferedResponseWriter, clean bool) {
 	ctx := r.Context()
-	handlers := r.WithContext(context.WithValue(ctx, identityWithoutHandlersKey{}, true))
+	handlers := r.WithContext(context.WithValue(context.WithValue(ctx, identityWithoutHandlersKey{}, true), queryStepsRunKey{}, (*queryStepsRun)(nil)))
 	besides := !p.flagScreenAskAfter && !p.flagScreenSawCandidates(ctx, query)
 	wait, stop, release := p.askUnflaggedBeside(handlers, query, instant, besides)
 	defer release()
@@ -238,4 +264,50 @@ func innermostRangeAggregation(expr logqlpkg.Expr) (leaf logqlpkg.Expr, ra *logq
 	}
 	ra, _ = leaf.(*logqlpkg.RangeAggregation)
 	return leaf, ra
+}
+
+// countingLeaf is the text the leaf is asked as, and the seconds its values are divided by after the first
+// aggregation. A sum over a rate or a bytes_rate adds the counts or the bytes of the series first and divides the
+// sum by the range once, as Loki does: a sum of the series' own quotients can differ in the last digit (ten series of
+// 0.1 add to 0.9999999999999999, where six lines in a minute over ten series are one line a second). Every other
+// leaf is asked as it is, with no division.
+func countingLeaf(tp *templatePipelinePlan, ra *logqlpkg.RangeAggregation, text string) (string, float64) {
+	if len(tp.aggs) == 0 || tp.aggs[0].Op != logqlpkg.VectorSum || ra.RangeDuration <= 0 {
+		return text, 0
+	}
+	counting := *ra
+	switch ra.Op {
+	case logqlpkg.RangeRate:
+		counting.Op = logqlpkg.RangeCountOverTime
+	case logqlpkg.RangeBytesRate:
+		counting.Op = logqlpkg.RangeBytesOverTime
+	default:
+		return text, 0
+	}
+	return counting.String(), ra.RangeDuration.Seconds()
+}
+
+// aggregateCountedLeaf is aggregateIdentityLeaf over a leaf asked as countingLeaf says: after the first
+// aggregation (the sum of the counts) every value is divided by perSecond, when it is not 0.
+func aggregateCountedLeaf(body []byte, tp *templatePipelinePlan, isRange bool, perSecond float64) []byte {
+	if perSecond == 0 {
+		return aggregateIdentityLeaf(body, tp, isRange)
+	}
+	first := *tp
+	first.aggs = tp.aggs[:1]
+	summed := aggregateIdentityLeaf(body, &first, isRange)
+	if typed, ok := decodeTypedBody(summed); ok {
+		for i := range typed.series {
+			for j := range typed.series[i].points {
+				typed.series[i].points[j].v /= perSecond
+			}
+		}
+		summed = typed.encode()
+	}
+	rest := *tp
+	rest.aggs = tp.aggs[1:]
+	if len(rest.aggs) == 0 {
+		return summed
+	}
+	return aggregateIdentityLeaf(summed, &rest, isRange)
 }

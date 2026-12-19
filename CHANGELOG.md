@@ -67,8 +67,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with the other replicas as the flag screen's verdicts); a window without one answers as before, a window with one
   reads the range function through the logfmt identity route and aggregates it in the proxy. A window past the
   identity route's line bound keeps the previous answer, and so do the other lines the two readers read differently
-  (a quote inside a bare value, a repeated key and the like), which stay open. A sum of floating-point rates over
-  series with different rates can differ from Loki in the last digit there.
+  (a quote inside a bare value, a repeated key and the like), which stay open. A sum over a rate or a bytes_rate adds
+  the counts or bytes first and divides once, as Loki does, so its last digit is Loki's.
 - `sum`, `avg`, `min`, `max` and `count` with a `without` clause over a bare `| logfmt` range function (for example
   `sum without (pod) (count_over_time({app="checkout"} | logfmt [5m]))`, and aggregations over such a `without`) now
   keep the keys the parser extracts, as Loki does: the series are every label of the range function's series but the excluded ones, a key named like a

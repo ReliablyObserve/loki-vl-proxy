@@ -3324,7 +3324,7 @@ func (p *Proxy) handleQueryRange(w http.ResponseWriter, r *http.Request) {
 		}
 		// A vector aggregation with a `without` clause over one bare `| logfmt` range function of the identity's class:
 		// the range function through the identity route, aggregated here (logfmt_identity_without.go).
-		if status, served := p.serveLogfmtIdentityWithout(w, r, logqlQuery, false); served {
+		if status, served := p.serveLogfmtIdentityWithout(w, r, logqlQuery, false, identityWithoutBeforeSteps); served {
 			p.recordRangeRequest(r.Context(), "query_range", status, time.Since(start))
 			return
 		}
@@ -3420,6 +3420,16 @@ func (p *Proxy) handleQueryRange(w http.ResponseWriter, r *http.Request) {
 		if after != nil {
 			stepsRun = queryStepsRunFor(r)
 			defer after()
+		}
+	}
+	// A vector aggregation with a `without` clause over one bare `| logfmt` range function of the identity's class,
+	// inside the settled steps' evaluation: its folded steps are kept (logfmt_identity_without.go).
+	if !multiTenantRequest(r) {
+		if status, served := p.serveLogfmtIdentityWithout(w, r, logqlQuery, false, identityWithoutAfterSteps); served {
+			if stepsRun == nil || !stepsRun.inner {
+				p.recordRangeRequest(r.Context(), "query_range", status, time.Since(start))
+			}
+			return
 		}
 	}
 	// The row evaluator of a single logfmt alias or a list that omits the unwrapped label answers after the response
@@ -3935,7 +3945,7 @@ func (p *Proxy) handleQuery(w http.ResponseWriter, r *http.Request) {
 		}
 		// A vector aggregation with a `without` clause over one bare `| logfmt` range function of the identity's class:
 		// the range function through the identity route, aggregated here (logfmt_identity_without.go).
-		if status, served := p.serveLogfmtIdentityWithout(w, r, logqlQuery, true); served {
+		if status, served := p.serveLogfmtIdentityWithout(w, r, logqlQuery, true, identityWithoutInstant); served {
 			p.metrics.RecordRequest("query", status, time.Since(start))
 			return
 		}

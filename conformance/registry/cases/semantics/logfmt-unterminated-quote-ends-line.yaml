@@ -38,12 +38,12 @@ why: |
   replicas, a moved window counting only the hours no verdict covers).
   A window with such a line past the identity route's line bound keeps the
   handlers' answer (open case semantics/logfmt-line-read-past-buffer-bound).
-  The identity route's fold adds the series of a `sum by (path, status)
-  (bytes_rate(...))` in labels' order and Loki in an order of its own, the same
-  on every run: over series whose rates differ the last digit can differ by
-  one unit (9.749999999999998 where Loki answers 9.75). The differential
-  holds that row to that bound and counts it; a summation order that
-  reproduces Loki's is not known.
+  A sum over a rate or a bytes_rate adds the series' counts or bytes and
+  divides the sum by the range once, as Loki does (ten series of six lines a
+  minute are one line a second, where the sum of ten quotients of 0.1 reads
+  0.9999999999999999); the route asks the counting function and divides the
+  folded sum. A max, min, avg or count by over such lines stays with the open
+  case semantics/logfmt-malformed-lines.
 request:
   scope: query-grammar
   entry: "TestLogfmtUnterminatedMatchesLoki (internal/querycorpus): eight sum by aggregations over lines whose quote never closes and a window without such a line, recorded from the Loki engine oracle and the VictoriaLogs serve oracle, instant and three range grids, the plan lowering on and off, moved windows; TestLogfmtUnterminatedQuoteScreenCoversEveryDifference (internal/proxy): the screen's superset proof over a hostile line table; TestLogfmtUnterminatedScreenCosts (internal/proxy): the count's calls"

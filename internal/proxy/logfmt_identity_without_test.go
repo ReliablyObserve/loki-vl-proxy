@@ -89,3 +89,54 @@ func TestLogfmtIdentityWithoutCountsBeforeTheLineRead(t *testing.T) {
 		})
 	}
 }
+
+// The folded answer of a without aggregation over a bare logfmt range function is kept per settled step: a window
+// moved back by a step reads its answer from the steps held and folds the one step it does not hold, and the answer is
+// the answer of a proxy that keeps no steps, to the byte (a sum over a rate is the sum of the counts divided once). The
+// control is the proxy without the steps cache, which keeps none.
+//
+// conformance: semantics/logfmt-without-parsed-labels-dropped
+func TestLogfmtIdentityWithoutKeepsFoldedSteps(t *testing.T) {
+	for _, q := range []string{
+		`sum without (app) (count_over_time({app="a"} | logfmt [1m]))`,
+		`sum without (app) (rate({app="a"} | logfmt [5m]))`,
+	} {
+		t.Run(q, func(t *testing.T) {
+			srv, _ := flaggedWindowBackend(t, func(k int64) string { return fmt.Sprintf("id=%d path=/x", k%12) }, 12, time.Minute, 0)
+			defer srv.Close()
+			newProxy := func(steps bool) *Proxy {
+				p, err := New(Config{BackendURL: srv.URL, Cache: cache.New(60*time.Second, 1000), LogLevel: "error",
+					LabelStyle: LabelStyleUnderscores, MetadataFieldMode: MetadataFieldModeTranslated, MaxStatsQuerySeries: 100,
+					QueryRangeExtentCache: steps, QueryRangeExtentCacheTTL: time.Hour})
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { closeTestProxy(p) })
+				return p
+			}
+			on, off := newProxy(true), newProxy(false)
+			end := time.Now().Add(-3 * time.Hour).Truncate(time.Minute)
+			ask := func(p *Proxy, end time.Time) (int, string) {
+				params := url.Values{"query": {q}, "start": {fmt.Sprint(end.Add(-time.Hour).UnixNano())}, "end": {fmt.Sprint(end.UnixNano())}, "step": {"60"}}
+				rec := httptest.NewRecorder()
+				p.lowercaseQueryKeywords(p.handleQueryRange)(rec, httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range?"+params.Encode(), nil))
+				return rec.Code, rec.Body.String()
+			}
+			for i, e := range []time.Time{end, end.Add(-time.Minute), end.Add(-2 * time.Minute)} {
+				code, got := ask(on, e)
+				wantCode, want := ask(off, e)
+				if code != http.StatusOK || code != wantCode || got != want {
+					t.Fatalf("window %d: %d %.200s, without the steps %d %.200s", i, code, got, wantCode, want)
+				}
+			}
+			// The folded answer's steps are kept besides the range function's own (the leaf asked alone): without them
+			// only the leaf's are (one kept answer, the control measured with the folded steps never kept).
+			if out := queryStepsOutcomes(t, on); out["partial"] < 2 || out["stored"] < 3 {
+				t.Fatalf("steps outcomes %v, want the moved windows answered from steps and the folded steps kept", out)
+			}
+			if out := queryStepsOutcomes(t, off); len(out) != 0 {
+				t.Fatalf("the proxy without the steps cache counted %v", out)
+			}
+		})
+	}
+}

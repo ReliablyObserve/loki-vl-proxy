@@ -321,8 +321,10 @@ func queryStepsShape(query string, step time.Duration) bool {
 	if window > 0 && window == step {
 		// The logfmt series identity route reads its tumbling windows by rows, not as VictoriaLogs' buckets alone (the
 		// rows its screen marks), and answers each step from its own window: its answers are kept per step too
-		// (armCompleteQuerySteps). Explore's $__auto range is the step.
-		return lower.RootLogfmtIdentity(resolvedPlan(query))
+		// (armCompleteQuerySteps), and so are the folded answers of a without aggregation over it. Explore's $__auto range is
+		// the step.
+		plan := resolvedPlan(query)
+		return lower.RootLogfmtIdentity(plan) || lower.WithoutOverLogfmtIdentity(plan)
 	}
 	return window > 0
 }
