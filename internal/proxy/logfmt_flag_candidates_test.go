@@ -93,6 +93,11 @@ func TestLogfmtFlagCandidatesHoldEveryLine(t *testing.T) {
 	}
 	r := rand.New(rand.NewSource(11))
 	plainLines, total := 0, 400000
+	if raceDetectorEnabled {
+		// The check shares nothing between goroutines: under the race detector a tenth of the lines keeps the
+		// race shard's time without losing what the detector could find.
+		total /= 10
+	}
 	for n := 0; n < total; n++ {
 		var b strings.Builder
 		for k, size := 0, 1+r.Intn(16); k < size; k++ {
