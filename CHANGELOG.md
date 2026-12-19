@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The Helm guide includes a tested query analytics example and explains how
+  scrape settings affect metric volume and access to query history.
 - Query analytics now shows which query families use cache, how many requests
   reach each backend and how far back they read. The operator dashboard and
   the filtered recent history help compare query latency and cache use.

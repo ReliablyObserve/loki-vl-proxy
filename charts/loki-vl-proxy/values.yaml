@@ -597,6 +597,8 @@ extraArgs:
   metrics-listen: ":9091"                      # dedicated metrics listener (Service exposes targetPort: metrics)
   admin-listen: "127.0.0.1:3101"               # loopback-only admin/debug listener; never published via Service. Set --server.admin-auth-token to move admin onto the main port.
   # server.enable-pprof: "false"
+  # Enables admin query history (includes query text) and 624 metric series per replica.
+  # See Query analytics in the chart README for scrape and access settings.
   # server.enable-query-analytics: "false"
   # server.admin-auth-token: ""                 # bearer token for admin/debug endpoints; prefer adminAuth.existingSecret (a plain value is visible in the pod spec and `helm get values`)
   # server.admin-auth-token-file: ""            # file holding the admin token (adminAuth.existingSecret renders it)
