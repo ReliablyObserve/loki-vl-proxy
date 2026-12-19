@@ -253,11 +253,37 @@ func askFlagScreen(p *Proxy, q string, start, end time.Time) *httptest.ResponseR
 // reads its recent hours again on every request (never kept), a window with a candidate keeps nothing, and with the history TTL off
 // nothing is kept. Every answer is the query without the flags, as without the verdicts.
 //
+// The clock is pinned (cache.AdvanceClockForTesting moves the clock the proxy decides "settled" on; the test reads
+// the same one) at instants whose minute and second decide which hours the windows near now cover: the hour's
+// first seconds, minute 1, just before and at the freshness limit, half past, the last seconds of an hour and of a
+// day, so no minute of the real clock can make it fail.
+//
 // conformance: quality/logfmt-flag-screen-clean-verdicts
 func TestLogfmtFlagScreenKeepsSettledHoursClean(t *testing.T) {
+	day := time.Date(2026, time.March, 14, 0, 0, 0, 0, time.UTC)
+	var instants []time.Time
+	for _, at := range []time.Duration{
+		14*time.Hour + 0*time.Minute, 14*time.Hour + 30*time.Second, 14*time.Hour + time.Minute, 14*time.Hour + 9*time.Minute + 59*time.Second,
+		14*time.Hour + 10*time.Minute, 14*time.Hour + 10*time.Minute + time.Second, 14*time.Hour + 30*time.Minute, 14*time.Hour + 59*time.Minute + 55*time.Second,
+		23*time.Hour + 59*time.Minute + 55*time.Second, 24*time.Hour + 5*time.Second,
+	} {
+		instants = append(instants, day.Add(at))
+	}
+	for m := 0; m < 60; m++ { // and every minute of an hour
+		instants = append(instants, day.Add(15*time.Hour+time.Duration(m)*time.Minute+20*time.Second))
+	}
+	for _, target := range instants {
+		t.Run(target.Format("15-04-05"), func(t *testing.T) {
+			restore := cache.AdvanceClockForTesting(time.Until(target))
+			defer restore()
+			logfmtFlagScreenKeepsSettledHoursClean(t, cache.Now())
+		})
+	}
+}
+
+func logfmtFlagScreenKeepsSettledHoursClean(t *testing.T, now time.Time) {
 	const q = `sum by (method) (count_over_time({app="a"} | logfmt --strict [1m]))`
 	const unflagged = `sum by (method) (count_over_time({app="a"} | logfmt [1m]))`
-	now := time.Now()
 	h := now.Truncate(time.Hour).Add(-6 * time.Hour)
 	b := &flagScreenBackend{first: h.Add(-time.Hour), last: now.Add(time.Hour)}
 	srv := b.server(t)
@@ -295,7 +321,11 @@ func TestLogfmtFlagScreenKeepsSettledHoursClean(t *testing.T) {
 	check(p, start.Add(-5*time.Minute), end, 0, "the moved-back window again")
 
 	// Near now: the hours that have not settled are read on every request, and never kept.
-	recentStart := now.Add(-90 * time.Minute)
+	// Its start is 20 minutes into an hour whatever the minute of now: the front the moved-back window adds (two
+	// minutes before the covered part) then stays inside that hour. At minutes 30 to 32 of the real clock, 90 minutes
+	// before now left it in the minute or two after an hour's start, the front crossed the boundary into an hour with
+	// no verdict, and the screen read the whole span in one read, as it should.
+	recentStart := now.Add(-90 * time.Minute).Truncate(time.Hour).Add(20 * time.Minute)
 	check(p, recentStart, now, 1, "near now")
 	s := check(p, recentStart.Add(time.Minute), now.Add(time.Minute), 1, "near now, moved")
 	settled := now.Add(-10 * time.Minute).Truncate(time.Hour) // -query-range-freshness 10m
