@@ -1183,9 +1183,9 @@
     }
   },
   "shadow": {
-    "rows": 28188,
+    "rows": 28260,
     "profiles": 12,
-    "native": 25898,
+    "native": 25970,
     "native_proxy_evaluated": 4680,
     "native_loki_held": 1982,
     "mismatches": 0,
