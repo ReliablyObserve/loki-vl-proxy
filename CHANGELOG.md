@@ -12,16 +12,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Basic query analytics counts VictoriaLogs attempts without allocating
   detailed read statistics for each request that reaches a backend.
 
-## [2.489.0] - 2026-12-19
-
-### Added
-
-- Query analytics now offers basic counters without query history. Detailed
-  mode keeps the existing admin view. Off (the default) also stops collecting
-  query fingerprints in memory. The existing boolean flag still works.
-
-### Changed
-
 - A range function over `| logfmt --strict` or `| logfmt --keep-empty` under an aggregation, ranking or
   `label_replace` (for example `avg by (level) (count_over_time({app="api"} | logfmt --strict [5m]))`), whose
   window holds no line the flags read differently is answered as the same query without the flags: no line the strict
@@ -210,6 +200,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   more series over the range than the proxy holds at once (20,000), each step's few,
   is read in spans of steps whose windows hold no more lines than that, up to four
   at a time, and the spans' answers joined in step order.
+
+## [2.489.0] - 2026-12-19
+
+### Added
+
+- Query analytics now offers basic counters without query history. Detailed
+  mode keeps the existing admin view. Off (the default) also stops collecting
+  query fingerprints in memory. The existing boolean flag still works.
 
 ## [2.488.0] - 2026-12-19
 
