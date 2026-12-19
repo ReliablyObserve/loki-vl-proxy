@@ -9,6 +9,8 @@ import (
 	"time"
 
 	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/lower"
 )
 
@@ -35,8 +37,10 @@ func (p *Proxy) serveLogfmtIdentityWithout(w http.ResponseWriter, r *http.Reques
 	if asked, _ := r.Context().Value(identityWithoutHandlersKey{}).(bool); asked {
 		return 0, false // the handlers' answer asked beside the count
 	}
-	if !lower.WithoutOverLogfmtIdentity(resolvedPlan(query)) {
-		return 0, false
+	root := resolvedPlan(query)
+	without := lower.WithoutOverLogfmtIdentity(root)
+	if !without && (!lower.SumByOverLogfmtIdentity(root) || r.Context().Value(flagScreenAnswerKey{}) != nil) {
+		return 0, false // not a sum by over the identity's shape, or the flag screen read this window
 	}
 	expr, ok := sharedLogQLExpr(query) // read only
 	if !ok {
@@ -46,16 +50,8 @@ func (p *Proxy) serveLogfmtIdentityWithout(w http.ResponseWriter, r *http.Reques
 	if tp == nil || len(tp.aggs) == 0 {
 		return 0, false
 	}
-	leaf := expr
-	for {
-		agg, ok := leaf.(*logqlpkg.VectorAggregation)
-		if !ok {
-			break
-		}
-		leaf = agg.Inner
-	}
-	ra, ok := leaf.(*logqlpkg.RangeAggregation)
-	if !ok || ra.Offset != "" {
+	leaf, ra := innermostRangeAggregation(expr)
+	if ra == nil || ra.Offset != "" {
 		return 0, false
 	}
 	text := leaf.String()
@@ -71,6 +67,14 @@ func (p *Proxy) serveLogfmtIdentityWithout(w http.ResponseWriter, r *http.Reques
 	started := time.Now()
 	r = r.WithContext(withLineBoundCounts(r.Context()))
 	ctx := r.Context()
+	if !without {
+		switch status, outcome := p.serveSumByUnterminatedScreen(w, r, query, instant, plan, from, end, started); outcome {
+		case sumByScreenServed:
+			return status, true
+		case sumByScreenDeclined:
+			return 0, false
+		}
+	}
 	memo := p.identityWithoutMemoKey(ctx, text, end.Sub(from))
 	switch verdict := p.identityWithoutVerdict(ctx, memo); verdict {
 	case identityWithoutPast:
@@ -125,6 +129,32 @@ func (p *Proxy) serveLogfmtIdentityWithout(w http.ResponseWriter, r *http.Reques
 	return writeLabelReplaced(w, res, labelTransforms{}), true
 }
 
+// screenUnterminatedQuotes screens the window [from, end] of a sum by over a bare logfmt range function for the lines
+// whose quoted value never closes (lower.LogfmtUnterminatedQuoteCandidates), the lines Loki's reader and
+// VictoriaLogs' unpack_logfmt read otherwise. The handlers' answer is asked beside the screen; a window without such a
+// line is that answer, so clean is true and res is it (nil when the request ended first). The screen is the flag
+// screen's (logfmtFlagCandidates): its clean verdicts are kept per settled hour and shared with the other replicas, a
+// moved window counts only the hours no verdict covers. A window with such a line, or one the screen does not answer,
+// drops the handlers' answer and is left to the identity route.
+func (p *Proxy) screenUnterminatedQuotes(r *http.Request, query string, instant bool, selector logsql.FilterExpr, from, end time.Time) (res *bufferedResponseWriter, clean bool) {
+	ctx := r.Context()
+	handlers := r.WithContext(context.WithValue(ctx, identityWithoutHandlersKey{}, true))
+	besides := !p.flagScreenAskAfter && !p.flagScreenSawCandidates(ctx, query)
+	wait, stop, release := p.askUnflaggedBeside(handlers, query, instant, besides)
+	defer release()
+	screen := flagScreen{
+		candidates: lower.LogfmtUnterminatedQuoteCandidates(),
+		alike:      func(map[string]interface{}) bool { return false }, // a line the filter matches is read otherwise
+	}
+	found, ok := p.logfmtFlagCandidates(ctx, selector, from, end, screen, 0)
+	if !ok || !found.clean {
+		p.rememberFlagScreenCandidates(ctx, query)
+		stop()
+		return nil, false
+	}
+	return wait(), true
+}
+
 // identityWithoutHandlersKey marks the handlers' answer of a without aggregation asked beside its line count
 // (serveLogfmtIdentityWithout): the handlers answer it, not the identity's operand.
 type identityWithoutHandlersKey struct{}
@@ -164,4 +194,48 @@ func (p *Proxy) rememberIdentityWithout(_ context.Context, key string, verdict i
 	if p.cache != nil {
 		p.cache.SetLocalOnlyWithTTL(key, []byte{byte(verdict)}, identityWithoutMemo)
 	}
+}
+
+// sumByScreen is what the unterminated-quote screen of a sum by decided.
+type sumByScreen int
+
+const (
+	sumByScreenDirty    sumByScreen = iota // a line's quote never closes: read each line as Loki does
+	sumByScreenServed                      // no such line: the handlers' answer was written
+	sumByScreenDeclined                    // the handlers' answer is not there: the request goes on as it was
+)
+
+// serveSumByUnterminatedScreen answers a sum by over the range function when no line's quoted value in the window
+// never closes: the handlers' stats read groups by the named keys, which is Loki's series unless such a line is
+// there (the screen counts them beside the handlers' answer).
+func (p *Proxy) serveSumByUnterminatedScreen(w http.ResponseWriter, r *http.Request, query string, instant bool, plan *queryplan.Plan, from, end, started time.Time) (int, sumByScreen) {
+	selector, err := p.logfmtIdentitySelector(r.Context(), plan)
+	if err != nil {
+		return 0, sumByScreenDeclined
+	}
+	res, clean := p.screenUnterminatedQuotes(r, query, instant, selector, from, end)
+	switch {
+	case !clean:
+		p.recordLogfmtIdentityLine("wrapped_by_unterminated", started)
+		return 0, sumByScreenDirty
+	case res == nil:
+		return 0, sumByScreenDeclined
+	}
+	p.recordLogfmtIdentityLine("wrapped_by_clean", started)
+	return writeLabelReplaced(w, res, labelTransforms{}), sumByScreenServed
+}
+
+// innermostRangeAggregation is the range function under the vector aggregations of expr (leaf is its expression, ra
+// nil when the innermost operand is not one).
+func innermostRangeAggregation(expr logqlpkg.Expr) (leaf logqlpkg.Expr, ra *logqlpkg.RangeAggregation) {
+	leaf = expr
+	for {
+		agg, ok := leaf.(*logqlpkg.VectorAggregation)
+		if !ok {
+			break
+		}
+		leaf = agg.Inner
+	}
+	ra, _ = leaf.(*logqlpkg.RangeAggregation)
+	return leaf, ra
 }

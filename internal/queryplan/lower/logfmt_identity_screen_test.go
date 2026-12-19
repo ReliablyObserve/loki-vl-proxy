@@ -184,3 +184,35 @@ func TestWithoutOverLogfmtIdentity(t *testing.T) {
 		}
 	}
 }
+
+// TestSumByOverLogfmtIdentity holds the shapes the unterminated-quote screen guards: a `sum by` with labels directly over
+// a bare logfmt range function of the identity's class, under any of the aggregations the identity route folds.
+//
+// conformance: semantics/logfmt-unterminated-quote-ends-line
+func TestSumByOverLogfmtIdentity(t *testing.T) {
+	for q, want := range map[string]bool{
+		`sum by (level, path) (rate({app="a"} | logfmt [5m]))`:                  true,
+		`sum by (path) (count_over_time({app="a"} | logfmt [5m]))`:              true,
+		`sum by (path) (bytes_rate({app="a"} | logfmt [5m]))`:                   true,
+		`max(sum by (path) (count_over_time({app="a"} | logfmt [5m])))`:         true,
+		`avg by (a) (sum by (a, b) (count_over_time({app="a"} | logfmt [5m])))`: true,
+		`sum(count_over_time({app="a"} | logfmt [5m]))`:                         false,
+		`sum by () (count_over_time({app="a"} | logfmt [5m]))`:                  false,
+		`sum without (pod) (count_over_time({app="a"} | logfmt [5m]))`:          false,
+		`count by (path) (count_over_time({app="a"} | logfmt [5m]))`:            false,
+		`max by (path) (count_over_time({app="a"} | logfmt [5m]))`:              false,
+		`sum by (path) (count_over_time({app="a"} | logfmt --strict [5m]))`:     false,
+		`sum by (path) (count_over_time({app="a"} | logfmt --keep-empty [5m]))`: false,
+		`sum by (path) (count_over_time({app="a"} | logfmt path [5m]))`:         false,
+		`sum by (path) (count_over_time({app="a"} | logfmt | path="/x" [5m]))`:  false,
+		`sum by (path) (count_over_time({app="a"} | json [5m]))`:                false,
+		`topk(2, sum by (path) (count_over_time({app="a"} | logfmt [5m])))`:     false,
+		`sum by (path) (sum_over_time({app="a"} | logfmt | unwrap n [5m]))`:     false,
+		`count_over_time({app="a"} | logfmt [5m])`:                              false,
+		`stddev(sum by (path) (count_over_time({app="a"} | logfmt [5m])))`:      false,
+	} {
+		if got := SumByOverLogfmtIdentity(planOf(t, q)); got != want {
+			t.Errorf("%s: %v, want %v", q, got, want)
+		}
+	}
+}

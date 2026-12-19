@@ -323,6 +323,37 @@ func WithoutOverLogfmtIdentity(p *queryplan.Plan) bool {
 	return ok && !parser.Strict && !parser.KeepEmpty
 }
 
+// SumByOverLogfmtIdentity reports vector aggregations (sum, avg, min, max, count) at the root whose innermost one is a
+// `sum by` with labels over a range function of RootLogfmtIdentity's shape. Its stats read groups by the named labels
+// (VictoriaLogs' unpack_logfmt reads them), which is Loki's series for every line the two readers read alike: the
+// lines whose quoted value never closes are the ones they do not (LogfmtUnterminatedQuoteCandidates).
+func SumByOverLogfmtIdentity(p *queryplan.Plan) bool {
+	if p == nil {
+		return false
+	}
+	var inner *queryplan.VectorAgg
+	n := p.Root
+	for {
+		v, ok := n.(*queryplan.VectorAgg)
+		if !ok {
+			break
+		}
+		switch v.Op {
+		case logql.VectorSum, logql.VectorAvg, logql.VectorMin, logql.VectorMax, logql.VectorCount:
+		default:
+			return false
+		}
+		inner = v // the innermost aggregation is the one over the range function
+		n = v.In
+	}
+	ra, ok := n.(*queryplan.RangeAgg)
+	if !ok || inner == nil || inner.Op != logql.VectorSum || inner.By == nil || inner.By.Without || len(inner.By.Labels) == 0 {
+		return false
+	}
+	parser, ok := logfmtIdentityParser(ra)
+	return ok && !parser.Strict && !parser.KeepEmpty
+}
+
 // logfmtIdentityParser is the one logfmt stage of a range function the identity reads (RootLogfmtIdentity's shape),
 // with or without its flags.
 func logfmtIdentityParser(ra *queryplan.RangeAgg) (*queryplan.Parse, bool) {

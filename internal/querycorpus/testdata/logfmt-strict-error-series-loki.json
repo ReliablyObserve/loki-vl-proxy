@@ -36,12 +36,12 @@
         {
           "status": 400,
           "content_type": "text/plain; charset=utf-8",
-          "body": "pipeline error: 'LogfmtParserErr' for series: '{__error__=\"LogfmtParserErr\", __error_details__=\"logfmt syntax error at pos 2 : unexpected '\\\"'\", cluster=\"c2\", detected_level=\"error\", job=\"kf\", k8s_namespace_name=\"ns-1\", service_name=\"checkout\"}'.\nUse a label filter to intentionally skip this error. (e.g | __error__!=\"LogfmtParserErr\").\nTo skip all potential errors you can match empty errors.(e.g __error__=\"\")\nThe label filter can also be specified after unwrap. (e.g | unwrap latency | __error__=\"\" )\n"
+          "body": "pipeline error: 'LogfmtParserErr' for series: '{__error__=\"LogfmtParserErr\", __error_details__=\"logfmt syntax error at pos 2 : unexpected '\\\"'\", cluster=\"c1\", detected_level=\"info\", job=\"kf\", service_name=\"checkout\"}'.\nUse a label filter to intentionally skip this error. (e.g | __error__!=\"LogfmtParserErr\").\nTo skip all potential errors you can match empty errors.(e.g __error__=\"\")\nThe label filter can also be specified after unwrap. (e.g | unwrap latency | __error__=\"\" )\n"
         },
         {
           "status": 400,
           "content_type": "text/plain; charset=utf-8",
-          "body": "pipeline error: 'LogfmtParserErr' for series: '{__error__=\"LogfmtParserErr\", __error_details__=\"logfmt syntax error at pos 2 : unexpected '\\\"'\", cluster=\"c1\", detected_level=\"info\", job=\"kf\", service_name=\"checkout\"}'.\nUse a label filter to intentionally skip this error. (e.g | __error__!=\"LogfmtParserErr\").\nTo skip all potential errors you can match empty errors.(e.g __error__=\"\")\nThe label filter can also be specified after unwrap. (e.g | unwrap latency | __error__=\"\" )\n"
+          "body": "pipeline error: 'LogfmtParserErr' for series: '{__error__=\"LogfmtParserErr\", __error_details__=\"logfmt syntax error at pos 2 : unexpected '\\\"'\", cluster=\"c2\", detected_level=\"error\", job=\"kf\", k8s_namespace_name=\"ns-1\", service_name=\"checkout\"}'.\nUse a label filter to intentionally skip this error. (e.g | __error__!=\"LogfmtParserErr\").\nTo skip all potential errors you can match empty errors.(e.g __error__=\"\")\nThe label filter can also be specified after unwrap. (e.g | unwrap latency | __error__=\"\" )\n"
         }
       ]
     },
@@ -57,12 +57,12 @@
         {
           "status": 400,
           "content_type": "text/plain; charset=utf-8",
-          "body": "pipeline error: 'LogfmtParserErr' for series: '{__error__=\"LogfmtParserErr\", __error_details__=\"logfmt syntax error at pos 2 : unexpected '\\\"'\", cluster=\"c1\", detected_level=\"info\", job=\"kf\", service_name=\"checkout\"}'.\nUse a label filter to intentionally skip this error. (e.g | __error__!=\"LogfmtParserErr\").\nTo skip all potential errors you can match empty errors.(e.g __error__=\"\")\nThe label filter can also be specified after unwrap. (e.g | unwrap latency | __error__=\"\" )\n"
+          "body": "pipeline error: 'LogfmtParserErr' for series: '{__error__=\"LogfmtParserErr\", __error_details__=\"logfmt syntax error at pos 2 : unexpected '\\\"'\", cluster=\"c2\", detected_level=\"error\", job=\"kf\", k8s_namespace_name=\"ns-1\", service_name=\"checkout\"}'.\nUse a label filter to intentionally skip this error. (e.g | __error__!=\"LogfmtParserErr\").\nTo skip all potential errors you can match empty errors.(e.g __error__=\"\")\nThe label filter can also be specified after unwrap. (e.g | unwrap latency | __error__=\"\" )\n"
         },
         {
           "status": 400,
           "content_type": "text/plain; charset=utf-8",
-          "body": "pipeline error: 'LogfmtParserErr' for series: '{__error__=\"LogfmtParserErr\", __error_details__=\"logfmt syntax error at pos 2 : unexpected '\\\"'\", cluster=\"c2\", detected_level=\"error\", job=\"kf\", k8s_namespace_name=\"ns-1\", service_name=\"checkout\"}'.\nUse a label filter to intentionally skip this error. (e.g | __error__!=\"LogfmtParserErr\").\nTo skip all potential errors you can match empty errors.(e.g __error__=\"\")\nThe label filter can also be specified after unwrap. (e.g | unwrap latency | __error__=\"\" )\n"
+          "body": "pipeline error: 'LogfmtParserErr' for series: '{__error__=\"LogfmtParserErr\", __error_details__=\"logfmt syntax error at pos 2 : unexpected '\\\"'\", cluster=\"c1\", detected_level=\"info\", job=\"kf\", service_name=\"checkout\"}'.\nUse a label filter to intentionally skip this error. (e.g | __error__!=\"LogfmtParserErr\").\nTo skip all potential errors you can match empty errors.(e.g __error__=\"\")\nThe label filter can also be specified after unwrap. (e.g | unwrap latency | __error__=\"\" )\n"
         }
       ],
       "step=range": [
@@ -114,12 +114,12 @@
         {
           "status": 400,
           "content_type": "text/plain; charset=utf-8",
-          "body": "pipeline error: 'LogfmtParserErr' for series: '{__error__=\"LogfmtParserErr\", __error_details__=\"logfmt syntax error at pos 2 : unexpected '\\\"'\", cluster=\"c2\", detected_level=\"error\", job=\"kf\", k8s_namespace_name=\"ns-1\", service_name=\"checkout\"}'.\nUse a label filter to intentionally skip this error. (e.g | __error__!=\"LogfmtParserErr\").\nTo skip all potential errors you can match empty errors.(e.g __error__=\"\")\nThe label filter can also be specified after unwrap. (e.g | unwrap latency | __error__=\"\" )\n"
+          "body": "pipeline error: 'LogfmtParserErr' for series: '{__error__=\"LogfmtParserErr\", __error_details__=\"logfmt syntax error at pos 2 : unexpected '\\\"'\", cluster=\"c1\", detected_level=\"info\", job=\"kf\", service_name=\"checkout\"}'.\nUse a label filter to intentionally skip this error. (e.g | __error__!=\"LogfmtParserErr\").\nTo skip all potential errors you can match empty errors.(e.g __error__=\"\")\nThe label filter can also be specified after unwrap. (e.g | unwrap latency | __error__=\"\" )\n"
         },
         {
           "status": 400,
           "content_type": "text/plain; charset=utf-8",
-          "body": "pipeline error: 'LogfmtParserErr' for series: '{__error__=\"LogfmtParserErr\", __error_details__=\"logfmt syntax error at pos 2 : unexpected '\\\"'\", cluster=\"c1\", detected_level=\"info\", job=\"kf\", service_name=\"checkout\"}'.\nUse a label filter to intentionally skip this error. (e.g | __error__!=\"LogfmtParserErr\").\nTo skip all potential errors you can match empty errors.(e.g __error__=\"\")\nThe label filter can also be specified after unwrap. (e.g | unwrap latency | __error__=\"\" )\n"
+          "body": "pipeline error: 'LogfmtParserErr' for series: '{__error__=\"LogfmtParserErr\", __error_details__=\"logfmt syntax error at pos 2 : unexpected '\\\"'\", cluster=\"c2\", detected_level=\"error\", job=\"kf\", k8s_namespace_name=\"ns-1\", service_name=\"checkout\"}'.\nUse a label filter to intentionally skip this error. (e.g | __error__!=\"LogfmtParserErr\").\nTo skip all potential errors you can match empty errors.(e.g __error__=\"\")\nThe label filter can also be specified after unwrap. (e.g | unwrap latency | __error__=\"\" )\n"
         }
       ],
       "step\u003erange": [

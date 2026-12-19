@@ -308,6 +308,10 @@ func (p *Proxy) serveFlagsByCandidates(r *http.Request, expr logqlpkg.Expr, tp *
 	return failed
 }
 
+// flagScreenAnswerKey marks the range function asked without its flags after the flag screen read the window: the
+// screen holds the window's lines the flags read otherwise, so a sum by over the answer needs no second screen.
+type flagScreenAnswerKey struct{}
+
 // askUnflaggedBeside starts the unflagged answer of a flag screen's window (askUnflagged over every step) beside the
 // screen when besides holds, or leaves it to be asked on the first wait. wait returns the answer (nil when the
 // request ended first); stop cancels a read in flight; release, deferred, cancels and drains it.
@@ -355,7 +359,7 @@ func (p *Proxy) askUnflaggedBeside(r *http.Request, text string, instant, beside
 func (p *Proxy) askUnflagged(r *http.Request, text string, instant bool, endNs int64) *bufferedResponseWriter {
 	child := &bufferedResponseWriter{header: make(http.Header)}
 	nested := foldedRequestEnding(cloneMetricQueryRequest(r, text), endNs, false)
-	nested = nested.WithContext(context.WithValue(nested.Context(), sentParserFlagsKey{}, ""))
+	nested = nested.WithContext(context.WithValue(context.WithValue(nested.Context(), sentParserFlagsKey{}, ""), flagScreenAnswerKey{}, true))
 	if handlerText, err := p.requestTextUnderBudget(nested, text, p.limits()); err == nil && handlerText != text {
 		setRequestQuery(nested, handlerText) // the text a client's query is read as (lowercaseQueryKeywords)
 	}

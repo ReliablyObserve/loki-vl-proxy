@@ -316,7 +316,7 @@ func (p *Proxy) serveFlagsNeutral(r *http.Request, expr logqlpkg.Expr, tp *templ
 		return nil, r.WithContext(context.WithValue(ctx, flagsScreenedKey{}, true))
 	}
 	// The range function without the flags, asked as a client sends it: no flags in the query as sent.
-	unflagged := r.WithContext(context.WithValue(ctx, sentParserFlagsKey{}, ""))
+	unflagged := r.WithContext(context.WithValue(context.WithValue(ctx, sentParserFlagsKey{}, ""), flagScreenAnswerKey{}, true))
 	plain := *tp
 	plainStage := *stage
 	plainStage.Strict, plainStage.KeepEmpty = false, false

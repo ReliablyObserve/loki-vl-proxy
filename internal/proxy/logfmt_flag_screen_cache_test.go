@@ -69,6 +69,9 @@ type flagScreenBackend struct {
 	overlapped  bool
 	statsAlone  bool
 	screenFails bool // the screen's count answers 500: the screen cannot decide
+	// unterminated, when set, answers the unterminated-quote screen's count: the distinct lines it matches.
+	unterminated *regexp.Regexp
+	paths        map[string]int
 }
 
 // once closes c unless it is closed.
@@ -106,6 +109,11 @@ func (b *flagScreenBackend) server(t *testing.T) *httptest.Server {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_ = r.ParseForm()
 		query := r.Form.Get("query")
+		if b.paths != nil {
+			b.mu.Lock()
+			b.paths[r.URL.Path]++
+			b.mu.Unlock()
+		}
 		from, to := stamp(r.Form.Get("start")), stamp(r.Form.Get("end"))
 		lines := func(fn func(at time.Time)) {
 			for at := b.first; !at.After(b.last); at = at.Add(time.Second) {
@@ -162,6 +170,19 @@ func (b *flagScreenBackend) server(t *testing.T) *httptest.Server {
 				groups := map[string]bool{}
 				lines(func(at time.Time) {
 					if l := b.line(at); !plain.MatchString(l) {
+						groups[l] = true
+					}
+				})
+				fmt.Fprintf(w, `{"n":"%d"}`+"\n", len(groups))
+			case b.unterminated != nil && strings.Contains(query, "_msg:~") && strings.Contains(query, "count_uniq("):
+				b.mu.Lock()
+				b.calls["screen"]++
+				b.screened = append(b.screened, [2]time.Time{from, to})
+				b.screenTexts = append(b.screenTexts, query)
+				b.mu.Unlock()
+				groups := map[string]bool{}
+				lines(func(at time.Time) {
+					if l := b.line(at); b.unterminated.MatchString(l) {
 						groups[l] = true
 					}
 				})
