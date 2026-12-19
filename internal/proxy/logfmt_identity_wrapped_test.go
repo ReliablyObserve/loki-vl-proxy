@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"net/http/httputil"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -511,6 +512,20 @@ func flaggedWindowBackend(t *testing.T, line func(k int64) string, distinct int6
 				for k := int64(0); k < distinct; k++ {
 					fmt.Fprintf(w, `{"_msg":%q,"c":"1"}`+"\n", line(k))
 				}
+			case strings.Contains(query, "min(_time)"):
+				// the flag screen's candidate lines, each with its first row's time (every line is a candidate)
+				note("candidates")
+				wait(r)
+				from, _ := parseVLStatsTime(r.Form.Get("start"))
+				to, _ := parseVLStatsTime(r.Form.Get("end"))
+				seen := map[string]bool{}
+				for k := statsExtentFloorDiv(from+int64(bucket)-1, int64(bucket)); k*int64(bucket) < to; k++ {
+					if l := line(k); !seen[l] {
+						seen[l] = true
+						ts := time.Unix(0, k*int64(bucket)).UTC().Format(time.RFC3339Nano)
+						fmt.Fprintf(w, `{"_stream":"{app=\"a\"}","_msg":%q,"n":%q}`+"\n", l, ts)
+					}
+				}
 			case strings.Contains(query, "| stats"), strings.Contains(query, "uniq by"):
 				note("other")
 			default:
@@ -551,14 +566,16 @@ func askFlaggedRange(t *testing.T, srv *httptest.Server, q string) (*httptest.Re
 	return rec, time.Since(began)
 }
 
-// A range query under Loki's parser hints (sum by labels over the flagged range function) whose first evaluation
-// fails is answered by that first window's read, which runs alongside the whole-window flags screen and does not wait
-// for it: the answer is the one the screen-first order writes (the screen answering at once), to the byte, and a
-// window the first step does not decide reads that window once.
+// A range query under Loki's parser hints (a sum by labels over the flagged range function, under a ranking: the flag
+// screen alone does not answer it) whose first evaluation fails is answered by that first window's read, which runs
+// alongside the whole-window flags screen and does not wait for it: the answer is the one the screen-first order
+// writes (the screen answering at once), to the byte, and a window the first step does not decide reads that window
+// once. The sum alone is answered by the flag screen (serveFlagsHintedSum): the same error, from the step that reads
+// the rejected line, and no read of the first evaluation's window beside the screen.
 //
 // conformance: semantics/logfmt-strict-parser-error-not-raised
 func TestLogfmtIdentityWrappedFirstStepBeforeScreen(t *testing.T) {
-	const q = `sum by (level) (count_over_time({app="a"} | logfmt --strict [5m]))`
+	const q = `topk(5, sum by (level) (count_over_time({app="a"} | logfmt --strict [5m])))`
 	bad := func(k int64) string {
 		if k%20 == 0 {
 			return `=x level=info n=1` // rejected by --strict before the hinted level is read
@@ -584,6 +601,20 @@ func TestLogfmtIdentityWrappedFirstStepBeforeScreen(t *testing.T) {
 		}
 		if took > 10*time.Second {
 			t.Fatalf("answered after %v (calls %v): the first step waited for the screen", took, calls())
+		}
+	})
+	t.Run("the sum alone, by the flag screen", func(t *testing.T) {
+		const sum = `sum by (level) (count_over_time({app="a"} | logfmt --strict [5m]))`
+		srv, calls := flaggedWindowBackend(t, bad, 20, 5*time.Second, 0)
+		defer srv.Close()
+		got, _ := askFlaggedRange(t, srv, sum)
+		if got.Code != http.StatusBadRequest || !strings.Contains(got.Body.String(), "LogfmtParserErr") {
+			t.Fatalf("answer %d %.300s", got.Code, got.Body.String())
+		}
+		seen := calls()
+		if len(seen) < 3 || !strings.HasPrefix(seen[0], "bound ") || slices.Index(seen, "candidates") < 0 ||
+			slices.Index(seen, "rows 5m0s") < slices.Index(seen, "candidates") {
+			t.Fatalf("calls %v: want the screen (its count and its candidates) before the failing step's read", seen)
 		}
 	})
 	t.Run("first step decides nothing", func(t *testing.T) {
@@ -662,5 +693,108 @@ func TestLineBoundCounts(t *testing.T) {
 	none.put(k, lineBoundCount{n: 1})
 	if _, ok := none.within(k, 1); ok {
 		t.Fatal("nil answered")
+	}
+}
+
+// A sum by labels directly over a flagged range function (Loki's parser hints) whose window the flag screen finds
+// clean is answered by the screen and the query without the flags alone, whatever the window's distinct line count:
+// no bound, no list of the window's distinct lines, no line read, no row read of the first evaluation's window.
+//
+// conformance: semantics/logfmt-strict-parser-error-not-raised, semantics/logfmt-flags-bare-metric-identity
+func TestLogfmtIdentityHintedSumScreenOnly(t *testing.T) {
+	for _, c := range []struct {
+		q    string
+		want map[string]int
+	}{
+		// --strict: the candidates' count (none) and the query without the flags
+		{`sum by (b) (count_over_time({app="a"} | logfmt --strict [1m]))`, map[string]int{"blind": 1, "candidates": 1}},
+		// --keep-empty: the grouping's candidates counted and their first rows listed (both read as the fake's
+		// "bound" and "rows"), and the query without the flags
+		{`sum by (n) (rate({app="a"} | logfmt --keep-empty [1m]))`, map[string]int{"blind": 1, "bound": 1, "rows": 1}},
+	} {
+		q := c.q
+		t.Run(q, func(t *testing.T) {
+			srv, calls := logfmtIdentityRepeatBackend(t, 20, 5*time.Second)
+			defer srv.Close()
+			p, err := New(Config{BackendURL: srv.URL, Cache: cache.New(60*time.Second, 1000), LogLevel: "error",
+				LabelStyle: LabelStyleUnderscores, MetadataFieldMode: MetadataFieldModeTranslated, MaxStatsQuerySeries: 60})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer closeTestProxy(p)
+			end := time.Now().Add(-3 * time.Hour).Truncate(time.Minute)
+			params := url.Values{"query": {q}, "start": {fmt.Sprint(end.Add(-time.Hour).UnixNano())}, "end": {fmt.Sprint(end.UnixNano())}, "step": {"60"}}
+			rec := httptest.NewRecorder()
+			p.lowercaseQueryKeywords(p.handleQueryRange)(rec, httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range?"+params.Encode(), nil))
+			if got := calls(); rec.Code != http.StatusOK || fmt.Sprint(got) != fmt.Sprint(c.want) {
+				t.Fatalf("answer %d %.300s, calls %v: want the screen and the query without the flags alone", rec.Code, rec.Body.String(), got)
+			}
+			if internalOperationCount(p, logfmtIdentityLineOp, "wrapped_candidates_clean") != 1 {
+				t.Fatal("clean screen not counted")
+			}
+		})
+	}
+}
+
+// A wrapped flagged range function the screen answers as the query without the flags counts its window's distinct
+// lines once, with the extent cache on as off: the screen counts the span the line read under it bounds (the extent
+// grid's, which can start a bucket earlier than the query's window), so the line read answers its bound from that
+// count instead of counting again.
+//
+// conformance: semantics/logfmt-flags-bare-metric-identity
+func TestLogfmtIdentityWrappedBoundOncePerRequest(t *testing.T) {
+	line := func(k int64) string { return fmt.Sprintf("level=info n=%03d", k%20) }
+	for _, extent := range []bool{false, true} {
+		t.Run(fmt.Sprintf("extent=%v", extent), func(t *testing.T) {
+			srv, calls := flaggedWindowBackend(t, line, 20, 5*time.Second, 0)
+			defer srv.Close()
+			p, err := New(Config{BackendURL: srv.URL, Cache: cache.New(10*time.Minute, 1000), LogLevel: "error",
+				LabelStyle: LabelStyleUnderscores, MetadataFieldMode: MetadataFieldModeTranslated, MaxStatsQuerySeries: 60,
+				QueryRangeExtentCache: extent, QueryRangeExtentCacheTTL: 10 * time.Minute})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer closeTestProxy(p)
+			end := time.Now().Add(-3 * time.Hour).Truncate(time.Minute)
+			params := url.Values{"query": {`avg by (n) (count_over_time({app="a"} | logfmt --strict [5m]))`},
+				"start": {fmt.Sprint(end.Add(-time.Hour).UnixNano())}, "end": {fmt.Sprint(end.UnixNano())}, "step": {"60"}}
+			rec := httptest.NewRecorder()
+			p.lowercaseQueryKeywords(p.handleQueryRange)(rec, httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range?"+params.Encode(), nil))
+			if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"metric":{"n":"000"}`) {
+				t.Fatalf("answer %d %.300s", rec.Code, rec.Body.String())
+			}
+			bounds := 0
+			for _, c := range calls() {
+				if strings.HasPrefix(c, "bound ") {
+					bounds++
+				}
+			}
+			if bounds != 1 || !slices.Contains(calls(), "line") {
+				t.Fatalf("%d bound reads, want 1 and the line read: calls %v", bounds, calls())
+			}
+		})
+	}
+}
+
+// A count of another window of the same text answers when it tells: within the budget over a window holding the asked
+// one, past it over a window inside it; any other count, or another text, is asked again.
+func TestLineBoundCountsOtherWindows(t *testing.T) {
+	c := &lineBoundCounts{n: map[lineBoundKey]lineBoundCount{}}
+	c.put(lineBoundKey{text: "q", from: 0, to: 100}, lineBoundCount{n: 30, budget: 60})
+	c.put(lineBoundKey{text: "q", from: 40, to: 50}, lineBoundCount{n: 21, budget: 20, capped: true})
+	for _, x := range []struct {
+		k          lineBoundKey
+		budget     int64
+		within, ok bool
+	}{
+		{lineBoundKey{text: "q", from: 10, to: 100}, 30, true, true},  // inside the exact 30: within
+		{lineBoundKey{text: "q", from: 10, to: 100}, 20, false, true}, // the capped count inside it: past
+		{lineBoundKey{text: "q", from: 10, to: 30}, 20, false, false}, // 30 over a wider window does not tell 20
+		{lineBoundKey{text: "q", from: 0, to: 101}, 70, false, false}, // the wider window may hold more
+		{lineBoundKey{text: "r", from: 10, to: 100}, 30, false, false},
+	} {
+		if within, ok := c.within(x.k, x.budget); within != x.within || ok != x.ok {
+			t.Fatalf("%+v budget %d: %v %v, want %v %v", x.k, x.budget, within, ok, x.within, x.ok)
+		}
 	}
 }

@@ -702,7 +702,7 @@
     "helper": "flagScreenSpan",
     "uses": [
       {
-        "family": "flag screen of a hinted sum by over logfmt --strict or --keep-empty past the series limit",
+        "family": "flag screen of a hinted sum by over logfmt --strict or --keep-empty, at any distinct line count",
         "callers": [
           "logfmt_flag_candidates.go#logfmtFlagCandidates"
         ],

@@ -472,21 +472,36 @@ func withLineBoundCounts(ctx context.Context) context.Context {
 }
 
 // within answers budget from a held count: an exact one always, a capped one (more groups than its budget) when
-// budget is no larger than its budget.
+// budget is no larger than its budget. A count of another window of the same text answers when it tells: one of a
+// window holding k's within the budget (k's window holds no more groups), one of a window inside k's past it (k's holds
+// no fewer).
 func (c *lineBoundCounts) within(k lineBoundKey, budget int64) (within, ok bool) {
 	if c == nil {
 		return false, false
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	held, ok := c.n[k]
-	switch {
-	case !ok:
+	if held, ok := c.n[k]; ok {
+		switch {
+		case !held.capped:
+			return held.n <= budget, true
+		case budget <= held.budget:
+			return false, true
+		}
 		return false, false
-	case !held.capped:
-		return held.n <= budget, true
-	case budget <= held.budget:
-		return false, true
+	}
+	for other, held := range c.n {
+		if other.text != k.text {
+			continue
+		}
+		holds := other.from <= k.from && k.to <= other.to
+		inside := k.from <= other.from && other.to <= k.to
+		switch {
+		case holds && !held.capped && held.n <= budget:
+			return true, true
+		case inside && (held.capped && budget <= held.budget || !held.capped && held.n > budget):
+			return false, true
+		}
 	}
 	return false, false
 }

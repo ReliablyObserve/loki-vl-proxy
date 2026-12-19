@@ -60,6 +60,13 @@ why: |
   difference (tests: bench/ab/tests/test_error_series.py, a later series, a
   series no line has, a line with more labels, another type or template, a
   series without the error, a window with no error).
+
+  The metric differential accepts a recorded proxy error answer only when it
+  is, to the byte, one of the answers Loki's engine wrote for the identical
+  request over 40 runs, and its series fails in the first failing step: the
+  rows are a `| logfmt --strict` range function alone and summed by a label
+  (`level`, and `zone_code`), whose first failing step holds lines of two
+  series (TestLogfmtStrictErrorSeriesIsOneLokiNames).
 request:
   method: GET
   path: /loki/api/v1/query_range
@@ -83,7 +90,7 @@ gap:
   area: 'bench/ab/error_series.py (the perf smoke''s acceptance); the proxy''s choice in internal/proxy (earliest failing line)'
   loki: 'one series of the first erroring step, chosen at random (engine oracle: 6 and 12 series over 40 identical requests)'
   proxy: 'a failing line''s series of the first erroring step (for `| json` over lines that are not objects: the lookup''s row when it lies in the first step''s window, otherwise a row of that window or else the earliest row)'
-  planned_test: 'TestLokiPipelineErrorSeriesIsChosenAtRandom (internal/querycorpus); bench/ab/tests/test_error_series.py; TestOrderedJSONUnparsedLine_ErrorNamesTheFirstFailingStep, FuzzUnparsedLineErrorNamesFirstStepSeries (internal/proxy)'
+  planned_test: 'TestLokiPipelineErrorSeriesIsChosenAtRandom, TestLogfmtStrictErrorSeriesIsOneLokiNames (internal/querycorpus); bench/ab/tests/test_error_series.py; TestOrderedJSONUnparsedLine_ErrorNamesTheFirstFailingStep, FuzzUnparsedLineErrorNamesFirstStepSeries (internal/proxy)'
   clusters:
     - '0c1cfe6d'
     - 'a858bec7'

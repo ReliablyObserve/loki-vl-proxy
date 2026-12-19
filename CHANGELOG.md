@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - A range function over `| logfmt --strict` or `| logfmt --keep-empty` under an aggregation, ranking or
-  `label_replace` (for example `sum by (level) (count_over_time({app="api"} | logfmt --strict [5m]))`), whose
+  `label_replace` (for example `avg by (level) (count_over_time({app="api"} | logfmt --strict [5m]))`), whose
   window holds no line the flags read differently is answered as the same query without the flags: no line the strict
   parser rejects, and with `--keep-empty` no key without a value. The proxy counts the window's distinct lines (up to
   the series limit), lists them once and checks each with Loki's reading, instead of reading every line or grouping
@@ -23,13 +23,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   was half the rows. Both queries now share one read and its cache. Under an aggregation, a ranking or
   `label_replace`, the query without the flags that such a window is answered as is read the way that query alone is
   read, instead of always by the per-row parse. The answers are unchanged.
-- A range query that sums by labels over a flagged range function (for example
-  `sum by (level) (count_over_time({app="api"} | logfmt --strict [5m]))`) reads its first evaluation's window
-  alongside that check, and answers a pipeline error there (as Loki does, from the first failing step) without waiting
-  for the whole window to be counted and listed. One request counts a window's distinct lines once: the check and the
-  line read that follows it share the count. The answers are unchanged.
-- That check of a sum by labels over a flagged range function whose window holds more distinct lines than the series
-  limit (for example `sum by (path) (rate({app="api"} | logfmt --keep-empty [5m]))`) remembers each settled hour that
+- A sum by labels directly over a flagged range function (for example
+  `sum by (level) (count_over_time({app="api"} | logfmt --strict [5m]))`) is answered by a check of the lines the flags
+  may read differently and the same query without the flags, asked while the check runs, whatever the number of
+  distinct lines in its window. Before, a window of at most the series limit of distinct lines was counted, listed
+  line by line, read grouped by line and its first evaluation's window read on its own. A line the flags read
+  differently is answered as before, Loki's pipeline error from the first step that reads it. The answers are
+  unchanged.
+- A ranking over such a sum (for example `topk(5, sum by (level) (count_over_time({app="api"} | logfmt --strict
+  [5m])))`) reads its first evaluation's window alongside the check of its window, and answers a pipeline error there
+  (as Loki does, from the first failing step) without waiting for the whole window to be counted and listed. One
+  request counts a window's distinct lines once: the check and the line read that follows it share the count, also
+  with the query range extent cache on, where the line read's span starts up to a step earlier than the window. The
+  answers are unchanged.
+- That check of a sum by labels over a flagged range function (for example
+  `sum by (path) (rate({app="api"} | logfmt --keep-empty [5m]))`) remembers each settled hour that
   holds no line the flags read differently, in memory, on disk and at the key's peer replica, for
   `-query-range-history-cache-ttl`. A later window of the same selector checks only the hours no earlier check
   covered: a window inside them makes no check read, a refresh checks its newest hours alone. The query without the

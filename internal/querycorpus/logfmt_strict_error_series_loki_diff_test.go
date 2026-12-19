@@ -32,6 +32,10 @@ var logfmtStrictErrorSeriesQueries = map[string]struct {
 	pipeline string
 }{
 	`count_over_time({job="kf"} | logfmt --strict [5m])`: {5 * time.Minute, `{job="kf"} | logfmt --strict`},
+	// Sums by labels over the same range function (bench set logfmt-identity, LI5 and LI6): the flag screen names a
+	// failing series of the first failing step.
+	`sum by (level) (count_over_time({job="kf"} | logfmt --strict [5m]))`:     {5 * time.Minute, `{job="kf"} | logfmt --strict`},
+	`sum by (zone_code) (count_over_time({job="kf"} | logfmt --strict [5m]))`: {5 * time.Minute, `{job="kf"} | logfmt --strict`},
 }
 
 // lokiErrorSeriesRecord is logfmtStrictErrorSeriesPath's content.

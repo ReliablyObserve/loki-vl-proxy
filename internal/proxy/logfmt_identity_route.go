@@ -278,29 +278,16 @@ type flagsScreenedKey struct{}
 // it, with the request returned (marked flagsScreenedKey when the list found a line the flags read otherwise).
 func (p *Proxy) serveFlagsNeutral(r *http.Request, expr logqlpkg.Expr, tp *templatePipelinePlan, instant bool) (*bufferedResponseWriter, *http.Request) {
 	ctx := r.Context()
-	stage, ok := tp.stages[0].(*logqlpkg.ParserStage)
-	limit := p.resolvedMaxStatsQuerySeries(ctx)
-	if !ok || requestKeepsPartialSeries(ctx) || limit <= 0 {
+	leaf, ok := p.flaggedLeafOf(ctx, expr, tp)
+	if !ok {
 		return nil, r
 	}
-	leaf := expr
-	for {
-		agg, ok := leaf.(*logqlpkg.VectorAggregation)
-		if !ok {
-			break
-		}
-		leaf = agg.Inner
-	}
-	bare := logqlpkg.StripParserFlags(leaf.String())
-	plan := p.logfmtIdentityPlan(bare)
-	if plan == nil || strings.Contains(bare, "--") {
+	stage, plan, ra, limit := leaf.stage, leaf.plan, leaf.ra, leaf.limit
+	if ra.HasOffset {
 		return nil, r
 	}
-	ra, ok := plan.Root.(*queryplan.RangeAgg)
-	if !ok || ra.HasOffset {
-		return nil, r
-	}
-	start, end, _, err := orderedJSONMetricTimes(r, !instant)
+	bare := leaf.bare
+	start, end, step, err := orderedJSONMetricTimes(r, !instant)
 	if err != nil {
 		return nil, r
 	}
@@ -310,8 +297,12 @@ func (p *Proxy) serveFlagsNeutral(r *http.Request, expr logqlpkg.Expr, tp *templ
 	}
 	started := time.Now()
 	from := start.Add(-ra.Range)
-	within, known := p.logfmtIdentityLinesWithin(ctx, logfmtIdentityLineText(selector, lower.LogfmtIdentityLineBound(limit)...), from, end, limit)
-	if known && !within {
+	// The count spans a step more before the window: the line read under the screen bounds the span of its extent
+	// grid, which can start a bucket (no longer than the step) earlier, and answers its bound from this count when the
+	// count is within the limit (lineBoundCounts), instead of counting again. A count past the limit over the wider span
+	// sends the window to the flag screen, which reads it as a window past the limit is read.
+	within, known := p.logfmtIdentityLinesWithin(ctx, logfmtIdentityLineText(selector, lower.LogfmtIdentityLineBound(limit)...), from.Add(-max(step, 0)), end, limit)
+	if known && !within && ctx.Value(flagCandidatesReadKey{}) == nil {
 		// More distinct lines than the limit: the flag screen reads the lines the flags may read otherwise alone.
 		if answer := p.serveFlagsByCandidates(r, expr, tp, instant, selector, stage, ra.Range, limit); answer != nil {
 			return answer, r
@@ -352,6 +343,75 @@ func (p *Proxy) serveFlagsNeutral(r *http.Request, expr logqlpkg.Expr, tp *templ
 		return first, r
 	}
 	return p.holdWrappedSeriesLimit(r, first, leafAnswer, instant), r
+}
+
+// flaggedLeaf is the range function under a wrapped flagged query's aggregations: its logfmt stage, its text without
+// the flags (bare) and the identity's plan of it, with the request's series limit.
+type flaggedLeaf struct {
+	stage *logqlpkg.ParserStage
+	bare  string
+	plan  *queryplan.Plan
+	ra    *queryplan.RangeAgg
+	limit int
+}
+
+// flaggedLeafOf reads expr's range function (tp its plan): false when the identity route does not plan it without the
+// flags, the request keeps partial series (Drilldown) or no series limit holds. A range function with an offset is
+// returned (callers that read its window turn it away).
+func (p *Proxy) flaggedLeafOf(ctx context.Context, expr logqlpkg.Expr, tp *templatePipelinePlan) (flaggedLeaf, bool) {
+	stage, ok := tp.stages[0].(*logqlpkg.ParserStage)
+	limit := p.resolvedMaxStatsQuerySeries(ctx)
+	if !ok || requestKeepsPartialSeries(ctx) || limit <= 0 {
+		return flaggedLeaf{}, false
+	}
+	leaf := expr
+	for {
+		agg, ok := leaf.(*logqlpkg.VectorAggregation)
+		if !ok {
+			break
+		}
+		leaf = agg.Inner
+	}
+	bare := logqlpkg.StripParserFlags(leaf.String())
+	plan := p.logfmtIdentityPlan(bare)
+	if plan == nil || strings.Contains(bare, "--") {
+		return flaggedLeaf{}, false
+	}
+	ra, ok := plan.Root.(*queryplan.RangeAgg)
+	if !ok {
+		return flaggedLeaf{}, false
+	}
+	return flaggedLeaf{stage: stage, bare: bare, plan: plan, ra: ra, limit: limit}, true
+}
+
+// flagCandidatesReadKey marks a request whose window the flag screen (serveFlagsByCandidates) read already and
+// did not answer: serveFlagsNeutral does not read it again.
+type flagCandidatesReadKey struct{}
+
+// serveFlagsHintedSum answers a sum by labels directly over a flagged range function (Loki's parser hints ask both
+// readers for the grouped labels alone, so the query without the flags is answered through the handlers with Loki's
+// series: serveFlagsByCandidates) by the flag screen alone, whatever the window's distinct line count: the screen
+// reads only the lines the flags may read otherwise, its clean spans kept per settled hour, and the query without
+// the flags is asked beside it. No bound, no line read, no first evaluation's window read alone: a clean window costs
+// the screen and the query without the flags, a window with a line the flags read otherwise the screen's own reads
+// of the step that reads it. nil (the request marked flagCandidatesReadKey) when the screen does not answer it.
+func (p *Proxy) serveFlagsHintedSum(r *http.Request, expr logqlpkg.Expr, tp *templatePipelinePlan, instant bool) (*bufferedResponseWriter, *http.Request) {
+	if tp.parserHints == nil || len(tp.aggs) != 1 {
+		return nil, r
+	}
+	ctx := r.Context()
+	leaf, ok := p.flaggedLeafOf(ctx, expr, tp)
+	if !ok || leaf.ra.HasOffset {
+		return nil, r
+	}
+	selector, err := p.logfmtIdentitySelector(ctx, leaf.plan)
+	if err != nil {
+		return nil, r
+	}
+	if answer := p.serveFlagsByCandidates(r, expr, tp, instant, selector, leaf.stage, leaf.ra.Range, leaf.limit); answer != nil {
+		return answer, r
+	}
+	return nil, r.WithContext(context.WithValue(ctx, flagCandidatesReadKey{}, true))
 }
 
 // serveWrappedFlagged answers tp, the plan of expr (aggregations over a flagged range function of the identity's
@@ -483,6 +543,10 @@ type firstStepReadKey struct{}
 // the whole-window screen is not waited for then. A first step that decides nothing marks the request returned
 // (firstStepReadKey), so it is not read again.
 func (p *Proxy) screenFlagsOrFirstStep(r *http.Request, expr logqlpkg.Expr, tp *templatePipelinePlan, instant bool) (neutral *bufferedResponseWriter, next *http.Request, decided *bufferedResponseWriter) {
+	answer, r := p.serveFlagsHintedSum(r, expr, tp, instant)
+	if answer != nil {
+		return answer, r, nil
+	}
 	if instant || tp.parserHints == nil || requestKeepsPartialSeries(r.Context()) {
 		neutral, next = p.serveFlagsNeutral(r, expr, tp, instant)
 		return neutral, next, nil

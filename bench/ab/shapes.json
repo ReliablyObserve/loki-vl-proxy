@@ -124,6 +124,22 @@
       "semantics/logfmt-flags-bare-metric-identity",
       "loki_api_v1_query_range"
      ]
+    },
+    {
+     "name": "LI5 sum by a key no line holds, logfmt --strict",
+     "query": "sum by (level) (count_over_time({job=\"kf\"} | logfmt --strict [5m]))",
+     "covers": [
+      "semantics/logfmt-strict-parser-error-not-raised",
+      "loki_api_v1_query_range"
+     ]
+    },
+    {
+     "name": "LI6 sum by a parsed key, logfmt --strict",
+     "query": "sum by (zone_code) (count_over_time({job=\"kf\"} | logfmt --strict [5m]))",
+     "covers": [
+      "semantics/logfmt-strict-parser-error-not-raised",
+      "loki_api_v1_query_range"
+     ]
     }
    ]
   },
