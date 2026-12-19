@@ -249,15 +249,16 @@ def seed_field_sample_fixture(st, end):
 
 def seed_stream_names_fixture(st, end):
     """Push one stream whose label names carry runs and edges of underscores to both backends: Loki keeps a stream label
-    under the name it was pushed with (semantics/stream-label-names-renamed). Outside the Drilldown landing page's 15m
-    window and the production selectors, like the other small fixtures. The blank padding keeps its volume above the
-    tiny fixtures on both sides (Loki counts volume in whole kilobytes, so a tiny service ties at 0 there and
-    VictoriaLogs ranks it higher): the Drilldown landing page then picks the same services through the proxy and Loki
-    (see seed_packed_unpack_fixture)."""
+    under the name it was pushed with (semantics/stream-label-names-renamed). The lines fall inside the Drilldown landing
+    page's 15m window: Loki lists the labels of a window of at least a few hours whatever the page asks for, so a
+    fixture outside the 15m window would show the proxy and Loki two label lists there. The dotted padding keeps its
+    volume above the tiny fixtures on both sides (Loki counts volume in whole kilobytes, so a tiny service ties at 0
+    there and VictoriaLogs ranks it higher): the landing page then picks the same services through the proxy and Loki
+    (see seed_packed_unpack_fixture). It is not blank: Loki keeps the trailing blanks of a mined pattern."""
     service = "slname-visual"
     labels = {"service_name": service, "job": service, "a__b": "v-a__b", "a_": "v-a_", "__x": "v-__x",
               "_x": "v-_x", "a_b": "v-a_b", "Ab__C": "v-Ab__C"}
-    values = [[str((end - 1500 + i * 20) * 1_000_000_000 + 500_000_000), f"stream names line {i}" + " " * 600]
+    values = [[str((end - 600 + i * 20) * 1_000_000_000 + 500_000_000), f"stream names line {i} " + "." * 600]
               for i in range(30)]
     push_plain_fixture(st, labels, values)
 
