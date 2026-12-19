@@ -84,6 +84,7 @@ class StackFixtureTest(unittest.TestCase):
             self.assertEqual(stream["stream"][name], "v-" + name)
         ages = [7200 * 1_000_000_000 - int(ts) for ts, _ in stream["values"]]
         self.assertTrue(all(900 * 1_000_000_000 < age < 3600 * 1_000_000_000 for age in ages))
+        self.assertTrue(all(len(line) > 600 for _, line in stream["values"]))
 
     def test_nested_keys_fixture_keeps_source_order_and_the_winning_minimum(self):
         backend = type("Backend", (), {"loki": "http://loki", "vl": "http://vl"})()
