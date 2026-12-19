@@ -247,6 +247,17 @@ def seed_field_sample_fixture(st, end):
             pass
 
 
+def seed_stream_names_fixture(st, end):
+    """Push one stream whose label names carry runs and edges of underscores to both backends: Loki keeps a stream label
+    under the name it was pushed with (semantics/stream-label-names-renamed). Outside the Drilldown landing page's 15m
+    window and the production selectors, like the other small fixtures."""
+    service = "slname-visual"
+    labels = {"service_name": service, "job": service, "a__b": "v-a__b", "a_": "v-a_", "__x": "v-__x",
+              "_x": "v-_x", "a_b": "v-a_b", "Ab__C": "v-Ab__C"}
+    values = [[str((end - 1500 + i * 20) * 1_000_000_000 + 500_000_000), f"stream names line {i}"] for i in range(30)]
+    push_plain_fixture(st, labels, values)
+
+
 def seed_regexp_exact_fixture(st, end):
     """Mirror the short-window matrix witnesses; the generator supplies separate real-volume range evidence."""
     app = "matrix-regexp-exact"
@@ -474,6 +485,7 @@ def up(a):
         seed_extraction_list_fixture(st, end)
         seed_field_sample_fixture(st, end)
         seed_regexp_exact_fixture(st, end)
+        seed_stream_names_fixture(st, end)
         seed_nested_keys_fixture(st, end)
         seed_packed_unpack_fixture(st, end)
         ab.log(f"seeding Loki + VictoriaLogs: last {a.loki_hours}h")
