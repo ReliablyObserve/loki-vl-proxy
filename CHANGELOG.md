@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.489.2] - 2026-12-19
+
 ### Fixed
 
 - Label names and label values now return Loki’s HTTP 400 and tenant lookback message when the end precedes the start. Equal timestamps remain valid.
