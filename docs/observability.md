@@ -680,7 +680,7 @@ Family is the metadata endpoint or the range function (mixed for distinct
 range functions), falling back to the root expression. The twelve time-window
 endpoints are covered. Live tail is excluded. No user or query text is a label.
 
-The [Helm example](../charts/loki-vl-proxy/README.md#query-analytics)
+The [Helm example](https://github.com/ReliablyObserve/loki-vl-proxy/blob/main/charts/loki-vl-proxy/README.md#query-analytics)
 enables all six counters and request history together. There is no separate
 detail level or request sampling rate for analytics. Trace sampling, log
 sampling and the tenant and client label caps leave these counters unchanged.
