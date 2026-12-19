@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
+from bench.parity import differ  # noqa: E402
 
 
 def source_endpoint(url):
@@ -70,7 +71,7 @@ def metadata_schema(parsed, endpoint):
     strings = lambda value: isinstance(value, list) and all(isinstance(v, str) for v in value)
     if endpoint in ("labels", "label_values"):
         rows = parsed.get("data")
-        return strings(rows) and len(set(rows)) == len(rows)
+        return differ.empty_label_answer(endpoint, parsed) or (strings(rows) and len(set(rows)) == len(rows))
     if endpoint == "index_stats":
         return all(uint(parsed.get(k)) for k in ("streams", "chunks", "bytes", "entries"))
     if endpoint in DETECTED_LISTS:

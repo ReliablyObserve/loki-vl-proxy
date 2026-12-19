@@ -9,10 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Empty `/labels` and `/label/{name}/values` responses now omit `data` as Loki
+  does. Label lists use Loki’s UTF-8 content type, including on cache hits.
+  Upgrades refresh cached responses while retaining the label inventory.
 - A long `/patterns` request after a shorter one now retries history reads
   in smaller windows when VictoriaLogs refuses them for memory. If history
   still cannot be read, the proxy returns an error and does not cache a
   chart showing only recent samples.
+
+## [2.485.0] - 2026-12-19
+
+### Fixed
+
 - An unwrap followed by a filter that keeps only the samples whose value does not convert answered 200 with no
   series where Loki fails with `SampleExtractionErr`: `max_over_time({app="x"} | logfmt | unwrap duration_seconds(x) |
   __error__="SampleExtractionErr" [5m])` and `sum_over_time({service_name="pay"} | logfmt | unwrap v | __error__!=""

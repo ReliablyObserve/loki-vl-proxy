@@ -370,6 +370,8 @@ func querySemanticsCaseQuery(t testing.TB, id string) string {
 	return ""
 }
 
+var matrixLabelEndpoint = regexp.MustCompile(`^(labels|label/[a-zA-Z_][a-zA-Z0-9_]*/values)$`)
+
 func validateQuerySemanticsMatrix(matrix querySemanticsMatrix) error {
 	if len(matrix.Cases) == 0 {
 		return fmt.Errorf("query semantics matrix must not be empty")
@@ -389,10 +391,16 @@ func validateQuerySemanticsMatrix(matrix querySemanticsMatrix) error {
 		if tc.ID == "" || tc.Endpoint == "" || tc.Query == "" || tc.Expectation == "" {
 			return fmt.Errorf("query semantics case must define id, endpoint, query, and expectation: %+v", tc)
 		}
+		labelList := matrixLabelEndpoint.MatchString(tc.Endpoint)
 		switch tc.Endpoint {
 		case "query", "query_range", "detected_fields", "patterns":
 		default:
-			return fmt.Errorf("unsupported query semantics endpoint %q in case %q", tc.Endpoint, tc.ID)
+			if !labelList {
+				return fmt.Errorf("unsupported query semantics endpoint %q in case %q", tc.Endpoint, tc.ID)
+			}
+			if tc.Compare != "empty_label_list" || tc.Expectation != "success" || tc.RequireNonEmpty {
+				return fmt.Errorf("label case %q must compare the empty success envelope", tc.ID)
+			}
 		}
 		switch tc.Proxy {
 		case "", "line_keys", "cold":
@@ -412,8 +420,8 @@ func validateQuerySemanticsMatrix(matrix querySemanticsMatrix) error {
 		}
 		if tc.Window != "" {
 			window, err := time.ParseDuration(tc.Window)
-			if (tc.Endpoint != "query_range" && tc.Endpoint != "patterns") || err != nil || window <= 0 {
-				return fmt.Errorf("case %q needs a positive query_range window", tc.ID)
+			if (tc.Endpoint != "query_range" && tc.Endpoint != "patterns" && !labelList) || err != nil || window <= 0 {
+				return fmt.Errorf("case %q needs a positive range window", tc.ID)
 			}
 		}
 		if len(tc.ExpectedErrorLabels) > 0 && tc.Compare != "pipeline_error" {
@@ -433,6 +441,10 @@ func validateQuerySemanticsMatrix(matrix querySemanticsMatrix) error {
 		}
 		metric := tc.ExpectResultType == "matrix" || tc.ExpectResultType == "vector"
 		switch tc.Compare {
+		case "empty_label_list":
+			if !labelList {
+				return fmt.Errorf("case %q needs a label endpoint", tc.ID)
+			}
 		case "pattern_samples":
 			if tc.Endpoint != "patterns" || tc.Window != "1h" || tc.Step != "" || !tc.RequireNonEmpty {
 				return fmt.Errorf("patterns case %q needs a nonempty one-hour chart at the derived step", tc.ID)
@@ -516,7 +528,7 @@ func querySemanticsParams(tc querySemanticsCase, evaluation time.Time) url.Value
 	evaluation = querySemanticsEvaluation(tc, evaluation)
 	params := url.Values{}
 	params.Set("query", tc.Query)
-	if tc.Endpoint == "query_range" || tc.Endpoint == "detected_fields" || tc.Endpoint == "patterns" {
+	if tc.Endpoint != "query" {
 		window := 10 * time.Minute
 		if tc.Window != "" {
 			// The manifest validator checks the optional request window before any row runs.
@@ -526,7 +538,7 @@ func querySemanticsParams(tc querySemanticsCase, evaluation time.Time) url.Value
 		params.Set("end", fmt.Sprintf("%d", evaluation.UnixNano()))
 		if tc.Endpoint == "detected_fields" {
 			params.Set("line_limit", strconv.Itoa(tc.LineLimit))
-		} else if tc.Endpoint != "patterns" {
+		} else if tc.Endpoint == "query_range" {
 			params.Set("limit", "1000")
 			if tc.Step != "" {
 				params.Set("step", tc.Step)
@@ -1745,6 +1757,7 @@ func TestVLCapability_DetectedFieldsTypes(t *testing.T) {
 }
 
 // conformance: semantics/json-parser-error-conditional-unpack, semantics/unwrap-bare-root-alike-keys-merge, semantics/unwrap-bare-root-json-nested-next-to-dotted, loki_api_v1_query, loki_api_v1_query_range, loki_api_v1_detected_fields, range_function-count-over-time, range_function-rate, parser-json, parser-logfmt, parser-pattern, parser-regexp, semantics/regexp-line-filter-exact-below-vl-1-56, semantics/regexp-dot-matches-newline-on-fast-paths, semantics/regexp-explicit-dotall-flag-dropped-on-slow-path, semantics/regexp-cold-tier-inexact-below-vl-1-56, semantics/metric-sample-precision, semantics/logfmt-level-group-membership-residual
+// conformance: semantics/empty-label-list-omits-data, loki_api_v1_labels, loki_api_v1_label_name_values
 func TestQuerySemanticsMatrix(t *testing.T) {
 	waitForReady(t, proxyURL+"/ready", 30*time.Second)
 	waitForReady(t, lineKeysProxyURL+"/ready", 30*time.Second)
@@ -1981,6 +1994,12 @@ func TestQuerySemanticsMatrix(t *testing.T) {
 						t.Fatal(err)
 					}
 				}
+			}
+			if tc.Compare == "empty_label_list" {
+				if lokiStatus != http.StatusOK || lokiBody != "{\"status\":\"success\"}\n" || proxyStatus != lokiStatus || proxyBody != lokiBody {
+					t.Fatalf("empty label list: Loki %d %q, proxy %d %q", lokiStatus, lokiBody, proxyStatus, proxyBody)
+				}
+				return
 			}
 			if tc.Compare == "detected_field_sample" {
 				querySemanticsStrictAnswers(t, tc, proxyStatus, lokiStatus, proxyBody, lokiBody, proxyResp, lokiResp, proxyHeaders, lokiHeaders)
