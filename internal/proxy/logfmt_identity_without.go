@@ -37,8 +37,7 @@ const (
 // keeps partial series (Logs Drilldown), a range function with an offset, and a leaf the identity route turns away or
 // refuses are left to the handlers.
 //
-// A window of more distinct lines than the folded operands' ceiling is one the identity route refuses after reading
-// it: the window's distinct lines are counted first (lower.LogfmtIdentityLineBound, the count the identity route
+// A window of more distinct lines than identityWithoutLineCeiling is one the identity route does not read: the window's distinct lines are counted first (lower.LogfmtIdentityLineBound, the count the identity route
 // reads again from the request), the handlers' answer asked beside the count, and past the ceiling that answer is the
 // query's, at the handlers' time (the open past-bound case keeps the handlers' series). The verdict is kept on this
 // replica (memory only) per range function and window length, so a moved or refreshed window asks the handlers or
@@ -65,7 +64,7 @@ func (p *Proxy) serveLogfmtIdentityWithout(w http.ResponseWriter, r *http.Reques
 	if plan == nil {
 		return 0, false
 	}
-	start, end, _, err := orderedJSONMetricTimes(r, !instant)
+	start, end, step, err := orderedJSONMetricTimes(r, !instant)
 	if err != nil {
 		return 0, false
 	}
@@ -87,7 +86,7 @@ func (p *Proxy) serveLogfmtIdentityWithout(w http.ResponseWriter, r *http.Reques
 		p.recordLogfmtIdentityLine("wrapped_without_past_memo", started)
 		return 0, false
 	case identityWithoutUnknown:
-		switch status, outcome := p.serveWithoutPastBound(w, r, query, instant, plan, memo, text, from, end, started); outcome {
+		switch status, outcome := p.serveWithoutPastBound(w, r, query, instant, plan, memo, text, from, end, step, started); outcome {
 		case sumByScreenServed:
 			return status, true
 		case sumByScreenDeclined:
@@ -147,10 +146,10 @@ func (p *Proxy) identityWithoutShape(r *http.Request, query string, phase identi
 }
 
 // serveWithoutPastBound counts the distinct lines of the window beside the handlers' answer (the verdict of the range
-// function over this window length is not known): past the folded operands' ceiling the handlers' answer is the
+// function over this window length is not known): past the line ceiling the handlers' answer is the
 // query's and is written (sumByScreenServed), the verdict is kept either way; within it the request goes on to the
 // identity route (sumByScreenDirty), and sumByScreenDeclined leaves it to the handlers.
-func (p *Proxy) serveWithoutPastBound(w http.ResponseWriter, r *http.Request, query string, instant bool, plan *queryplan.Plan, memo, text string, from, end, started time.Time) (int, sumByScreen) {
+func (p *Proxy) serveWithoutPastBound(w http.ResponseWriter, r *http.Request, query string, instant bool, plan *queryplan.Plan, memo, text string, from, end time.Time, step time.Duration, started time.Time) (int, sumByScreen) {
 	ctx := r.Context()
 	selector, err := p.logfmtIdentitySelector(ctx, plan)
 	if err != nil {
@@ -158,7 +157,9 @@ func (p *Proxy) serveWithoutPastBound(w http.ResponseWriter, r *http.Request, qu
 	}
 	handlers := r.WithContext(context.WithValue(context.WithValue(ctx, identityWithoutHandlersKey{}, true), queryStepsRunKey{}, (*queryStepsRun)(nil)))
 	wait, stop, release := p.askUnflaggedBeside(handlers, query, instant, !p.flagScreenAskAfter)
-	within, known := p.logfmtIdentityLinesWithin(ctx, logfmtIdentityLineText(selector, lower.LogfmtIdentityLineBound(foldedGroupsSeriesCeiling)...), from, end, foldedGroupsSeriesCeiling)
+	// The count spans a step more before the window, as the identity route's own count does, so that count is answered
+	// from this one (lineBoundCounts) instead of another read.
+	within, known := p.logfmtIdentityLinesWithin(ctx, logfmtIdentityLineText(selector, lower.LogfmtIdentityLineBound(identityWithoutLineCeiling)...), from.Add(-max(step, 0)), end, identityWithoutLineCeiling)
 	if known && !within {
 		p.rememberIdentityWithout(ctx, memo, identityWithoutPast)
 		res := wait()
@@ -176,6 +177,13 @@ func (p *Proxy) serveWithoutPastBound(w http.ResponseWriter, r *http.Request, qu
 	}
 	return 0, sumByScreenDirty
 }
+
+// identityWithoutLineCeiling is the most distinct lines a window holds for the identity route to read it for a without
+// aggregation: the route groups the window's lines again in every bucket and folds each one's labels in the proxy,
+// so the read of a busy selection costs the handlers' answer many times over (measured: a five-minute front of a
+// busy service, 3.6 MB of per-line series, 660 ms of proxy time against 14 ms for the handlers' answer). Past it the
+// handlers' answer is the query's, as past the operand ceiling (foldedGroupsSeriesCeiling), at the handlers' time.
+const identityWithoutLineCeiling = 2000
 
 // logfmtIdentityWithoutStepsRoute names the route of the settled steps this route's folded answers are kept under: a
 // step folded here is never merged with one another route evaluated.

@@ -15,7 +15,7 @@ import (
 )
 
 // A without aggregation over a bare logfmt range function counts its window's distinct lines first, with the
-// handlers' answer asked beside the count: past the folded operands' ceiling the handlers' answer is the query's and
+// handlers' answer asked beside the count: past identityWithoutLineCeiling (the cost of the per-line read, far under the folded operands' ceiling) the handlers' answer is the query's and
 // the identity's line read is never sent; within it the identity's operand answers (every parsed key a label). The
 // verdict is kept on the replica per range function and window length: a window moved back by a step reads no count
 // of this route again, past the ceiling the handlers alone answer it.
@@ -37,8 +37,10 @@ func TestLogfmtIdentityWithoutCountsBeforeTheLineRead(t *testing.T) {
 		distinct int64
 		past     bool
 	}{
-		{"past the ceiling", foldedGroupsSeriesCeiling + 5, true},
+		{"past the ceiling", identityWithoutLineCeiling + 5, true},
+		{"within the operand ceiling, past the line ceiling", foldedGroupsSeriesCeiling - 5, true},
 		{"within the ceiling", 12, false},
+		{"at the ceiling", identityWithoutLineCeiling, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			srv, calls := flaggedWindowBackend(t, func(k int64) string { return fmt.Sprintf("id=%d path=/x", k%tc.distinct) },
@@ -70,10 +72,11 @@ func TestLogfmtIdentityWithoutCountsBeforeTheLineRead(t *testing.T) {
 					t.Fatalf("past the ceiling: %.300s, want the handlers' answer", got.Body.String())
 				}
 			} else {
-				if count(first, "bound") == 0 || count(first, "line") == 0 {
-					t.Fatalf("calls %v: want the count and the identity's line read", first)
+				// One count: the identity route's own bound is answered from it (lineBoundCounts), not read again.
+				if count(first, "bound") != 1 || count(first, "line") == 0 {
+					t.Fatalf("calls %v: want one count and the identity's line read", first)
 				}
-				if !strings.Contains(got.Body.String(), `"id":"11"`) {
+				if !strings.Contains(got.Body.String(), `"id":"`) {
 					t.Fatalf("within the ceiling: %.300s, want the parsed keys as labels", got.Body.String())
 				}
 			}

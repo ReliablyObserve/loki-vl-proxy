@@ -82,7 +82,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   key (3 series where Loki answers 27). The range function is read through the logfmt identity route and aggregated
   in the proxy; the series limit is counted on the aggregation's series, as Loki counts it. The window's distinct
   lines are counted first (one more read), with the previous answer asked beside the count: a window of more distinct
-  lines than the 20,000-series operand ceiling keeps the previous answer at its previous time, and the replica keeps
+  lines than 2,000 (the read groups every line again in every step, so a busy selection costs the previous answer many
+  times over) keeps the previous answer at its previous time, and the replica keeps
   that verdict for ten minutes per range function and window length, so a moved or refreshed window reads no count. A
   Logs Drilldown request and a range function with an offset keep the previous answer too.
 - A bare `| logfmt` range function whose window's distinct lines read past the buffered response bound (for example
