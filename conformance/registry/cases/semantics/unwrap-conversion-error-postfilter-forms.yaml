@@ -146,12 +146,12 @@ why: |
   200 with no series (a ratchet: it fails when one comes to match Loki or
   answers otherwise than main, and the list goes with the translator).
 
-  Found by the stack restriction, open, outside this row (a separate item,
-  against the claim above that a string filter on another label keeps the
-  detection): a label filter on `detected_level` or `service_name` ahead of
-  the unwrap (`... | logfmt | tx_id="..." | detected_level="warn" | unwrap
-  msg | __error__!="" [5m]`) answers 200 on main and on this PR where Loki
-  answers 400.
+  Found by the stack restriction, outside this row and open in its own case
+  (semantics/unwrap-error-derived-label-filter-ahead, recorded rows held by
+  TestUnwrapErrorDerivedLabelFilterAheadHeld): a label filter on
+  `detected_level` or `service_name` ahead of the unwrap (`... | logfmt |
+  tx_id="..." | detected_level="warn" | unwrap msg | __error__!="" [5m]`)
+  answers 200 on main and on this PR where Loki answers 400.
 request:
   method: GET
   path: /loki/api/v1/query_range
