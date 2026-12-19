@@ -2140,7 +2140,16 @@ func (p *parser) parseStatsFunc() (StatsFunc, error) {
 	case "rate_sum":
 		return RateSum{Field: field}, nil
 	case "count_uniq":
-		return CountUniq{Field: field}, nil
+		c := CountUniq{Field: field}
+		if p.isKeyword("limit") {
+			p.advance()
+			limit, err := p.parseInt()
+			if err != nil || limit <= 0 {
+				return nil, fmt.Errorf("logsql: stats func %q: expected a positive limit", name)
+			}
+			c.Limit = limit
+		}
+		return c, nil
 	case "count_uniq_hash":
 		return CountUniqHash{Field: field}, nil
 	case "field_max":

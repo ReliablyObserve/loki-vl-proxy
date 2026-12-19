@@ -105,10 +105,14 @@ type orderedJSONMetricPlan struct {
 	// fold, when set on a range answer, folds each series into the vector aggregation right around the range function
 	// as the builder evaluates it (matrixFoldSink), so the per-series matrix is never encoded and read back
 	// (templateUnwrapMetric).
-	fold                  *matrixFold
-	stages                []orderedJSONStage
-	grouping              *logqlpkg.Grouping
-	aggregated            bool
+	fold       *matrixFold
+	stages     []orderedJSONStage
+	grouping   *logqlpkg.Grouping
+	aggregated bool
+	// keepsEmpty marks a sum over a `| logfmt --keep-empty` stage (the template evaluator's): a label the stage wrote
+	// with an empty value keeps its entries a group of their own, apart from the entries without it, as Loki groups.
+	// `by` writes the empty label; `without` writes the group without it (templatePipelineMetric).
+	keepsEmpty            bool
 	mixedParsers          bool
 	mixedErrorsCanSurvive bool
 	reducesLabels         bool
@@ -3733,9 +3737,19 @@ func (plan *orderedJSONMetricPlan) mixedProjectionStages(key string) bool {
 type orderedJSONPipelineError struct {
 	message string
 	series  map[string]string
+	// at is the evaluation (Unix ns) whose window first reads a failing entry, when the reader that raised the
+	// error knows it (0 otherwise).
+	at int64
 }
 
 func (e *orderedJSONPipelineError) Error() string { return e.message }
+
+// failingAt is e raised at the evaluation at (Unix ns).
+func (e *orderedJSONPipelineError) failingAt(at int64) *orderedJSONPipelineError {
+	c := *e
+	c.at = at
+	return &c
+}
 
 // lokiSeriesString renders labels as Loki's labels.Labels.String(): sorted
 // by name, `{a="1", b="2"}`, values Go-quoted.
@@ -4333,7 +4347,7 @@ func (plan *orderedJSONMetricPlan) groupLabels(labels map[string]string) map[str
 		for _, wanted := range plan.grouping.Labels {
 			included = included || name == wanted
 		}
-		if included != plan.grouping.Without && name != "__name__" && value != "" {
+		if included != plan.grouping.Without && name != "__name__" && (value != "" || plan.keepsEmpty) {
 			group[name] = value
 		}
 	}
@@ -4419,6 +4433,9 @@ type orderedJSONRowReader struct {
 	// splitBase is the selector whose stream count decides a grid read in parallel parts (ordered_json_rows_split.go);
 	// empty for a read never split so, such as a part's.
 	splitBase string
+	// steps, when set, decides the pipeline error and the series limit by the grid's steps, as Loki's evaluation
+	// does, not by the order the rows come in (ordered_json_step_order.go): no row ends the read with either error.
+	steps *orderedJSONStepOrder
 }
 
 func (p *Proxy) newOrderedJSONRowReader() (*orderedJSONRowReader, error) {
@@ -4572,16 +4589,11 @@ func (p *Proxy) readOrderedJSONMetricSpan(ctx context.Context, plan *orderedJSON
 	query += " | limit " + strconv.Itoa(reader.limit-reader.rows+1)
 	lt := p.labelsFor(ctx)
 	// VL's end is exclusive; Loki evaluation includes a line exactly at end.
-	params := url.Values{"query": {query}, "start": {from.UTC().Format(time.RFC3339Nano)}, "end": {to.Add(time.Nanosecond).UTC().Format(time.RFC3339Nano)}}
-	resp, err := p.vlPost(ctx, "/select/logsql/query", params)
+	resp, err := p.postOrderedJSONSpan(ctx, query, from, to)
 	if err != nil {
 		return err
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode >= 400 {
-		body, _ := readBodyLimited(resp.Body, maxUpstreamErrorBodyBytes)
-		return p.redactedBackendStatusError("backend returned", resp.StatusCode, body)
-	}
 	readLimit := reader.maxBytes - reader.read
 	if readLimit < math.MaxInt64 {
 		readLimit++ // one byte past the cap detects overflow
@@ -4600,6 +4612,7 @@ func (p *Proxy) readOrderedJSONMetricSpan(ctx context.Context, plan *orderedJSON
 	var firstErr *orderedJSONPipelineError
 	var firstTS int64
 	var row map[string]string
+	seriesLimit := p.resolvedMaxStatsQuerySeries(ctx)
 	for scanner.Scan() {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -4629,8 +4642,11 @@ func (p *Proxy) readOrderedJSONMetricSpan(ctx context.Context, plan *orderedJSON
 				continue
 			}
 		}
-		if done, err := p.memoRowSample(ctx, reader, row, ts); done {
-			if err != nil {
+		if reader.steps != nil && reader.steps.skip(ts) {
+			continue
+		}
+		if done, err := p.memoRowSample(ctx, reader, seriesLimit, row, ts); done {
+			if err := reader.holdFirst(err, ts, phasedUnpack, &firstErr, &firstTS); err != nil {
 				return err
 			}
 			continue
@@ -4642,18 +4658,15 @@ func (p *Proxy) readOrderedJSONMetricSpan(ctx context.Context, plan *orderedJSON
 		}
 		labels, value, keep, err := sample(ctx, ts, row, base, desc, &reader.levels)
 		if err != nil {
-			// Raw rows arrive unordered. Keep the earliest visible failure
-			// in this span without sorting or issuing another backend read.
-			if failure, ok := err.(*orderedJSONPipelineError); phasedUnpack && ok {
-				firstErr, firstTS = failure, ts
-				continue
+			if err := reader.holdFirst(err, ts, phasedUnpack, &firstErr, &firstTS); err != nil {
+				return err
 			}
-			return err
+			continue
 		}
 		if firstErr != nil || !keep || labelsHoldReplacementChar(labels) {
 			continue
 		}
-		if err := p.addOrderedJSONRowSample(ctx, reader, canonicalLabelsKey(labels), labels, ts, value); err != nil {
+		if err := reader.keepSample(ctx, seriesLimit, labels, ts, value); err != nil {
 			return err
 		}
 	}
@@ -4670,12 +4683,69 @@ func (p *Proxy) readOrderedJSONMetricSpan(ctx context.Context, plan *orderedJSON
 	return ctx.Err()
 }
 
-// addOrderedJSONRowSample adds a row's sample to its series, key the series' canonicalLabelsKey.
-func (p *Proxy) addOrderedJSONRowSample(ctx context.Context, reader *orderedJSONRowReader, key string, labels map[string]string, ts int64, value float64) error {
+// holdFailure keeps a sample's pipeline error at ts instead of ending the read: raw rows arrive unordered, so the
+// earliest visible failure is chosen without sorting or another backend read. In Loki's step order the order holds it
+// (nil, nil); in a phased unpack read it is returned for the caller to keep. Any other error ends the read.
+func (reader *orderedJSONRowReader) holdFailure(err error, ts int64, phasedUnpack bool) (*orderedJSONPipelineError, error) {
+	failure, ok := err.(*orderedJSONPipelineError)
+	switch {
+	case ok && reader.steps != nil:
+		reader.steps.failure(ts, failure)
+		return nil, nil
+	case ok && phasedUnpack:
+		return failure, nil
+	}
+	return nil, err
+}
+
+// holdFirst is holdFailure in a span read's loop: a failure the read keeps becomes its first (first at firstTS); nil
+// err holds nothing.
+func (reader *orderedJSONRowReader) holdFirst(err error, ts int64, phasedUnpack bool, first **orderedJSONPipelineError, firstTS *int64) error {
+	if err == nil {
+		return nil
+	}
+	held, err := reader.holdFailure(err, ts, phasedUnpack)
+	if held != nil {
+		*first, *firstTS = held, ts
+	}
+	return err
+}
+
+// postOrderedJSONSpan asks VictoriaLogs for the raw rows of query in [from, to]; an error status is the backend's
+// redacted error.
+func (p *Proxy) postOrderedJSONSpan(ctx context.Context, query string, from, to time.Time) (*http.Response, error) {
+	params := url.Values{"query": {query}, "start": {from.UTC().Format(time.RFC3339Nano)}, "end": {to.Add(time.Nanosecond).UTC().Format(time.RFC3339Nano)}}
+	resp, err := p.vlPost(ctx, "/select/logsql/query", params)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode >= 400 {
+		defer resp.Body.Close()
+		body, _ := readBodyLimited(resp.Body, maxUpstreamErrorBodyBytes)
+		return nil, p.redactedBackendStatusError("backend returned", resp.StatusCode, body)
+	}
+	return resp, nil
+}
+
+// keepSample adds a sample of the series labels name to the reader's series. In Loki's step order (reader.steps) a
+// series past the limit makes the answer the limit's error, which the order decides at the end, and no sample is kept
+// any more; without it the limit is checked as the series come.
+func (reader *orderedJSONRowReader) keepSample(ctx context.Context, limit int, labels map[string]string, ts int64, value float64) error {
+	return reader.keepSampleKey(ctx, limit, canonicalLabelsKey(labels), labels, ts, value)
+}
+
+// keepSampleKey is keepSample for a series whose canonicalLabelsKey is key.
+func (reader *orderedJSONRowReader) keepSampleKey(ctx context.Context, limit int, key string, labels map[string]string, ts int64, value float64) error {
+	if reader.steps != nil && !reader.steps.add(key, ts) {
+		clear(reader.series)
+		return nil
+	}
 	entry, exists := reader.series[key]
 	if !exists {
-		if err := seriesLimitCollecting(ctx, len(reader.series), p.resolvedMaxStatsQuerySeries(ctx)); err != nil {
-			return err
+		if reader.steps == nil {
+			if err := seriesLimitCollecting(ctx, len(reader.series), limit); err != nil {
+				return err
+			}
 		}
 		entry.Metric = labels
 	}
@@ -4688,9 +4758,9 @@ func (p *Proxy) addOrderedJSONRowSample(ctx context.Context, reader *orderedJSON
 	return nil
 }
 
-// memoRowSample adds the sample of a row reader.memo answers, before its labels are built: done when the memo
-// answered the row or failed (err).
-func (p *Proxy) memoRowSample(ctx context.Context, reader *orderedJSONRowReader, row map[string]string, ts int64) (done bool, err error) {
+// memoRowSample adds the sample of a row reader.memo answers, before its labels are built (keepSampleKey, under
+// limit and the reader's step order): done when the memo answered the row or failed (err).
+func (p *Proxy) memoRowSample(ctx context.Context, reader *orderedJSONRowReader, limit int, row map[string]string, ts int64) (done bool, err error) {
 	if reader.memo == nil {
 		return false, nil
 	}
@@ -4698,7 +4768,7 @@ func (p *Proxy) memoRowSample(ctx context.Context, reader *orderedJSONRowReader,
 	if err != nil || !hit || !keep {
 		return hit || err != nil, err
 	}
-	return true, p.addOrderedJSONRowSample(ctx, reader, key, labels, ts, value)
+	return true, reader.keepSampleKey(ctx, limit, key, labels, ts, value)
 }
 
 // orderedJSONRowMemo answers the rows of a read whose series it has seen: hit reports a row it answers (keep false: no
@@ -4901,20 +4971,6 @@ func orderedJSONResponseLimitError(maxBytes int64) error {
 	return newBufferLimitError(flagOrderedJSONMetricMaxBytes, maxBytes+1, maxBytes, causeOrderedResponse)
 }
 
-// orderedJSONSeriesKeys is the order the builder writes the series in: the labels' order for mixed parsers, the
-// sorted keys otherwise.
-func orderedJSONSeriesKeys(plan *orderedJSONMetricPlan, series map[string]manualSeriesSamples) []string {
-	if plan.mixedParsers {
-		return seriesKeysInLabelOrder(series, func(s manualSeriesSamples) map[string]string { return s.Metric })
-	}
-	keys := make([]string, 0, len(series))
-	for key := range series {
-		keys = append(keys, key)
-	}
-	sort.Strings(keys)
-	return keys
-}
-
 // orderedJSONWindowValue is the value of one window ending at eval over its samples (total their sum); ok is false
 // when the function answers no point for the window.
 func orderedJSONWindowValue(plan *orderedJSONMetricPlan, samples []rangeMetricSample, total float64, eval time.Time) (float64, bool) {
@@ -4936,7 +4992,9 @@ func buildOrderedJSONMetric(ctx context.Context, plan *orderedJSONMetricPlan, se
 	if step <= 0 || end.Before(start) {
 		return nil, fmt.Errorf("invalid ordered JSON metric evaluation bounds")
 	}
-	keys := orderedJSONSeriesKeys(plan, series)
+	// Loki's order of the series: by label set, label by label (a set that is a prefix of another first, `{}` before
+	// any), which the order of the keys' text is not where a label name is a prefix of another.
+	keys := seriesKeysInLabelOrder(series, func(s manualSeriesSamples) map[string]string { return s.Metric })
 	result := make([]map[string]interface{}, 0, len(keys))
 	var sink *matrixFoldSink
 	var typed []typedPoint

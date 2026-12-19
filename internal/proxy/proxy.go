@@ -268,6 +268,9 @@ type Config struct {
 	BackendVersionReprobeInterval time.Duration
 	// BackendFeatureProbesDisabled turns the gates' feature probes off: the gates are decided from the release alone.
 	BackendFeatureProbesDisabled bool
+	// FlagScreenAskAfter asks the unflagged answer of a flag screen after the screen's count, never beside it: the
+	// VictoriaLogs requests a request sends then do not depend on scheduling (replays of recorded requests).
+	FlagScreenAskAfter bool
 	// BackendVersionStrict, when true, promotes /health unreachability, non-2xx
 	// responses, and missing/sub-min backend semver to a hard startup error
 	// from ValidateBackendVersionCompatibility. Default false preserves the
@@ -1144,6 +1147,7 @@ type Proxy struct {
 	statsSplitMaxParts                    int           // -backend-stats-split-max-parts
 	statsSplitStreams                     *presenceSplitStreamCache
 	statsSplitActive                      atomic.Bool   // a split scan of this replica is in flight
+	logfmtIdentityEarlyActive             atomic.Bool   // a line read started before its verdict is in flight on this replica
 	statsQueryRangeSem                    chan struct{} // limits concurrent VL stats_query_range calls (nil=unlimited)
 	heavyQueryLimiter                     *heavyQueryLimiter
 	metadataScanLimiter                   *metadataScanLimiter
@@ -1262,6 +1266,7 @@ type Proxy struct {
 	caps                               *capability.Layer // every gate: the VictoriaLogs release(s), probes, client profile
 	backendReprobeInterval             time.Duration
 	backendFeatureProbesDisabled       bool
+	flagScreenAskAfter                 bool
 	backendVersionProbedAt             atomic.Int64   // Unix ns of the last probe round a traffic trigger started
 	versionSource                      *versionSource // -backend-version-url; nil reads the backend's /metrics
 	versionLogMu                       sync.Mutex
@@ -2083,6 +2088,7 @@ func New(cfg Config) (*Proxy, error) {
 		caps:                                  capability.New(capability.Options{}),
 		backendReprobeInterval:                max(cfg.BackendVersionReprobeInterval, 0),
 		backendFeatureProbesDisabled:          cfg.BackendFeatureProbesDisabled,
+		flagScreenAskAfter:                    cfg.FlagScreenAskAfter,
 		labelValuesIndex:                      make(map[string]*labelValuesIndexState),
 		readCacheKeyMemo:                      make(map[canonicalReadCacheMemoKey]string, 2048),
 		coldRouter:                            coldRouter,
@@ -3309,6 +3315,12 @@ func (p *Proxy) handleQueryRange(w http.ResponseWriter, r *http.Request) {
 			p.recordRangeRequest(r.Context(), "query_range", status, time.Since(start))
 			return
 		}
+		// A vector aggregation, a ranking or label_replace over one flagged `| logfmt` leaf of the identity's class
+		// (--strict, --keep-empty): the stage runs on each entry, as Loki runs it (logfmt_identity_route.go).
+		if status, served := p.serveWrappedFlaggedLogfmt(w, r, logqlQuery, false); served {
+			p.recordRangeRequest(r.Context(), "query_range", status, time.Since(start))
+			return
+		}
 		// A nested request of an operand (the binary evaluator's) keeps its parent's decision.
 		if err := p.templateRootRefusal(r.Context(), logqlQuery, false); err != nil {
 			status, served := p.serveTemplatePipeline(w, r, logqlQuery, false)
@@ -3905,6 +3917,12 @@ func (p *Proxy) handleQuery(w http.ResponseWriter, r *http.Request) {
 	if !multiTenantRequest(r) {
 		// Vector aggregations over a label_replace call: the call is asked alone, then aggregated.
 		if status, served := p.serveAggregatedLabelReplace(w, r, logqlQuery, true); served {
+			p.metrics.RecordRequest("query", status, time.Since(start))
+			return
+		}
+		// A vector aggregation, a ranking or label_replace over one flagged `| logfmt` leaf of the identity's class
+		// (--strict, --keep-empty): the stage runs on each entry, as Loki runs it (logfmt_identity_route.go).
+		if status, served := p.serveWrappedFlaggedLogfmt(w, r, logqlQuery, true); served {
 			p.metrics.RecordRequest("query", status, time.Since(start))
 			return
 		}

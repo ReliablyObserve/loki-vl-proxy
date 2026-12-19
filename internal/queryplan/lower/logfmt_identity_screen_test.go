@@ -1,0 +1,156 @@
+package lower
+
+import (
+	"math/rand"
+	"regexp"
+	"regexp/syntax"
+	"strings"
+	"testing"
+	"unicode"
+
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
+)
+
+// logfmtBareEqualsScan is logfmtIdentityBareEquals written as a scan: outside the quoted values (a quote opens one only
+// right after `=`, a backslash in it escapes the next byte, a value that never closes ends the scan), an `=` followed
+// by bytes other than a space or a quote and then another `=`.
+func logfmtBareEqualsScan(line string) bool {
+	for i := 0; i < len(line); i++ {
+		switch line[i] {
+		case '=':
+			if i+1 < len(line) && line[i+1] == '"' {
+				j := i + 2
+				for ; j < len(line) && line[j] != '"'; j++ {
+					if line[j] == '\\' {
+						j++
+					}
+				}
+				if j >= len(line) {
+					return false // never closes
+				}
+				i = j
+				continue
+			}
+			for j := i + 1; j < len(line) && line[j] != ' ' && line[j] != '"'; j++ {
+				if line[j] == '=' {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+// The screen's bare-value `=` term reads what the scan reads, over lines of `=`, quotes, backslashes, spaces, letters
+// and the Kelvin sign: the spelling without the sign in its classes after the cheap term, or a line holding the sign and
+// the spelling that reads it in its own branch, which alone reads what the scan reads too. The spacing rewrite makes
+// runs of spaces one and drops leading and trailing ones.
+//
+// conformance: semantics/ungrouped-logfmt-count-drops-parsed-labels
+func TestLogfmtIdentityScreenTerms(t *testing.T) {
+	noFold := regexp.MustCompile(logfmtIdentityBareEqualsNoFold)
+	cheap := regexp.MustCompile(logfmtIdentityBareEqualsAny)
+	fold := regexp.MustCompile(logfmtIdentityBareEqualsFold)
+	term := func(line string) bool {
+		return cheap.MatchString(line) && noFold.MatchString(line) ||
+			strings.Contains(line, logfmtIdentityFoldBreak) && fold.MatchString(line)
+	}
+	r := rand.New(rand.NewSource(3))
+	alphabet := []string{"a", "k", "K", "=", "=", `"`, `"`, `\`, " ", "?", "&", logfmtIdentityFoldBreak, logfmtIdentityFoldBreak}
+	for n := 0; n < 100000; n++ {
+		var b strings.Builder
+		for k, size := 0, 1+r.Intn(14); k < size; k++ {
+			b.WriteString(alphabet[r.Intn(len(alphabet))])
+		}
+		line := b.String()
+		want := logfmtBareEqualsScan(line)
+		if got := term(line); got != want {
+			t.Fatalf("%q: term %v, scan %v", line, got, want)
+		}
+		if got := fold.MatchString(line); got != want {
+			t.Fatalf("%q: the spelling with the sign %v, scan %v", line, got, want)
+		}
+	}
+	const kv = logfmtIdentityFoldBreak
+	for line, want := range map[string]bool{
+		`msg="GET /x?a=1&b=2" s=1`: false, `k=v=w`: true, `a="x" b=c=d`: true, `a=x"y b=c=d`: true, `a="x b=c=d`: false,
+		`a="x\" b=c=d`: false, `a="x\\" b=c=d`: true, `a==`: true, `a="=" b=1`: false,
+		"a=b" + kv + "c=d": true, kv + " a=b=c": true, `a="x` + kv + `y" b=c=d`: true, `a="x` + kv + `=y"`: false,
+		"t=" + kv + " a=1": false, kv + "=" + kv + "=": true, `a="` + kv + `\"=" b=1`: false,
+	} {
+		if got := term(line); got != want {
+			t.Errorf("%q: %v, want %v", line, got, want)
+		}
+	}
+	spaced := regexp.MustCompile(logfmtIdentitySpaceRuns)
+	for in, want := range map[string]string{"  a=1   b=2  ": "a=1 b=2", "a=1 b=2": "a=1 b=2", `a="x  y"`: `a="x y"`, " ": ""} {
+		if got := spaced.ReplaceAllString(in, "$1"); got != want {
+			t.Errorf("%q: %q, want %q", in, got, want)
+		}
+	}
+}
+
+// No regexp of the screen holds a class whose runes Go's printer must walk far for a case fold that leaves it
+// (logfmtIdentityBareEquals): VictoriaLogs prints a regexp's tree several times while it simplifies it, a fixed cost of
+// milliseconds on every read for each such class. The walk is the printer's: from 'A', each rune of the class and its
+// folds, until a fold falls outside the class.
+//
+// conformance: semantics/ungrouped-logfmt-count-drops-parsed-labels
+func TestLogfmtIdentityScreenClassesFoldOut(t *testing.T) {
+	patterns := []string{logfmtIdentityBareEqualsAny, logfmtIdentityBareEqualsNoFold, logfmtIdentityBareEqualsFold}
+	for _, f := range logfmtIdentityHazard {
+		if ff, ok := f.(logsql.FieldFilter); ok && ff.Op == logsql.FieldOpRegexp {
+			patterns = append(patterns, ff.Value)
+		}
+	}
+	patterns = append(patterns, `  |^ | $`, logfmtIdentitySpaceRuns)
+	var walk func(re *syntax.Regexp) int
+	walk = func(re *syntax.Regexp) int {
+		most := 0
+		if re.Op == syntax.OpCharClass {
+			most = foldWalk(re.Rune)
+		}
+		for _, sub := range re.Sub {
+			most = max(most, walk(sub))
+		}
+		return most
+	}
+	for _, p := range patterns {
+		re, err := syntax.Parse(p, syntax.Perl)
+		if err != nil {
+			t.Fatalf("%q: %v", p, err)
+		}
+		if n := walk(re); n > 4096 {
+			t.Errorf("%q: a class walks %d runes for a fold out of it", p, n)
+		}
+	}
+	// The walk itself: the class the sign was taken out of walks all of Unicode.
+	if re, err := syntax.Parse(`[^ "]`, syntax.Perl); err != nil || foldWalk(re.Rune) < 100000 {
+		t.Errorf("[^ \"] walks fewer runes than all of Unicode (%v)", err)
+	}
+}
+
+// foldWalk counts the runes the printer reads in a class (ranges as pairs) before a fold leaves it.
+func foldWalk(ranges []rune) int {
+	in := func(r rune) bool {
+		for i := 0; i < len(ranges); i += 2 {
+			if ranges[i] <= r && r <= ranges[i+1] {
+				return true
+			}
+		}
+		return false
+	}
+	n := 0
+	for i := 0; i < len(ranges); i += 2 {
+		lo, hi := max('A', ranges[i]), min(0x1E943, ranges[i+1])
+		for r := lo; r <= hi; r++ {
+			n++
+			for f := unicode.SimpleFold(r); f != r; f = unicode.SimpleFold(f) {
+				if (f < lo || f > hi) && !in(f) {
+					return n
+				}
+			}
+		}
+	}
+	return n
+}

@@ -555,6 +555,11 @@ func (g *statsExtentStoreGroup) done() {
 	}
 }
 
+// WaitOffRequestPathStores returns once no cache store started off a request's path (the stats extents' and the
+// settled steps') is running: the next request reads what the earlier ones stored, as a later request on a busy
+// proxy would.
+func (p *Proxy) WaitOffRequestPathStores() { p.statsExtentStores.wait() }
+
 // wait returns once no store is running.
 func (g *statsExtentStoreGroup) wait() {
 	if g == nil {
@@ -1224,14 +1229,31 @@ type statsExtentChunk = statsExtentFragment
 func (c *statsExtentChunk) slice(from, to int64) *statsExtentFragment {
 	out := &statsExtentFragment{from: max(c.from, from), to: statsExtentMin(c.to, to), names: c.names, readAt: c.readAt}
 	for _, series := range c.series {
-		var points []statsExtentPoint
-		for _, point := range series.points {
-			if point.k >= out.from && point.k <= out.to {
-				points = append(points, point)
-			}
-		}
+		points := statsExtentPointsWithin(series.points, out.from, out.to)
 		if len(points) > 0 {
 			out.series = append(out.series, &statsExtentSeries{name: series.name, metric: series.metric, labelKey: series.labelKey, points: points})
+		}
+	}
+	return out
+}
+
+// statsExtentPointsWithin are the points of buckets [from, to]: a capped subslice of points when they are in bucket
+// order (as an answer writes them; appending to it copies), else a copy of those inside.
+func statsExtentPointsWithin(points []statsExtentPoint, from, to int64) []statsExtentPoint {
+	if slices.IsSortedFunc(points, func(a, b statsExtentPoint) int { return cmp.Compare(a.k, b.k) }) {
+		lo, _ := slices.BinarySearchFunc(points, from, func(p statsExtentPoint, k int64) int { return cmp.Compare(p.k, k) })
+		hi, found := slices.BinarySearchFunc(points, to, func(p statsExtentPoint, k int64) int { return cmp.Compare(p.k, k) })
+		if found {
+			for hi < len(points) && points[hi].k == to {
+				hi++
+			}
+		}
+		return points[lo:hi:hi]
+	}
+	var out []statsExtentPoint
+	for _, point := range points {
+		if point.k >= from && point.k <= to {
+			out = append(out, point)
 		}
 	}
 	return out
@@ -1390,6 +1412,12 @@ func decodeStatsExtentChunk(raw []byte) (*statsExtentChunk, error) {
 		if points > uint64(len(b)) {
 			return nil, errStatsExtentCorrupt
 		}
+		// A point takes at least two bytes (its bucket step and its length): the count, held to that, sizes the
+		// points once.
+		if points > uint64(len(b)-d.i)/2 {
+			return nil, errStatsExtentCorrupt
+		}
+		series.points = make([]statsExtentPoint, 0, points)
 		k := c.from
 		for range points {
 			k += int64(d.uvarint())

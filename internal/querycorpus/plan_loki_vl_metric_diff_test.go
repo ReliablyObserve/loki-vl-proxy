@@ -122,6 +122,9 @@ type metricRequest struct {
 	alsoDefaultBuffer bool
 	// loweringOff runs the request on a proxy with -query-plan-lowering=false (the string translator serves it).
 	loweringOff bool
+	// prior is a request the same proxy answers first, whose answer is not compared: this request is a window moved
+	// from it (a dashboard's refresh), read with what the first left in the proxy's caches.
+	prior url.Values
 }
 
 // metricQuery is one corpus row of the differential.
@@ -556,6 +559,9 @@ func (mq metricQuery) inputsHash() string {
 	b.WriteString(mq.fix.hash())
 	for _, r := range mq.reqs {
 		b.WriteString("\x00" + r.kind + "\x00" + r.form.Encode())
+		if r.prior != nil {
+			b.WriteString("\x00prior\x00" + r.prior.Encode())
+		}
 	}
 	if len(mq.streamNames) > 0 {
 		b.WriteString("\x00streams\x00" + strings.Join(mq.streamNames, ","))
@@ -987,6 +993,21 @@ func labelsKey(m map[string]string) string {
 }
 
 // decodeMetricBody reads a Loki-shaped query answer.
+// addMetricPoint adds the value v at ts to points. Loki writes a point of one time more than once where groups share
+// a label set (semantics/logfmt-keep-empty-empty-label-output-merge), in an order of its own each request
+// (quality/same-time-points-order-at-random): the values of one time are kept together, in value order, so a
+// repeated point is compared whatever its order and differs from a single one.
+func addMetricPoint(points map[string]string, ts, v string) {
+	have, ok := points[ts]
+	if !ok {
+		points[ts] = v
+		return
+	}
+	values := append(strings.Split(have, " | "), v)
+	slices.Sort(values)
+	points[ts] = strings.Join(values, " | ")
+}
+
 func decodeMetricBody(body []byte) (metricResult, error) {
 	var resp struct {
 		Data struct {
@@ -1040,17 +1061,13 @@ func decodeMetricBody(body []byte) (metricResult, error) {
 				if err != nil {
 					return metricResult{}, err
 				}
-				ms.points[ts] = v
+				addMetricPoint(ms.points, ts, v)
 			}
 			key := labelsKey(ms.labels)
 			if prev, dup := out.series[key]; dup {
-				// A series written twice keeps every point; a repeated point is a difference of its own.
+				// A series written twice (an instant answer's elements of one label set) keeps every point.
 				for ts, v := range ms.points {
-					if _, ok := prev.points[ts]; ok {
-						prev.points[ts+" (twice)"] = v
-					} else {
-						prev.points[ts] = v
-					}
+					addMetricPoint(prev.points, ts, v)
 				}
 				continue
 			}
@@ -1286,7 +1303,7 @@ type metricSection struct {
 // TestPlanMatchesLokiOnMetricQueries runs the metric differential over the recorded answers (LVP_RUN_ORACLES=1
 // records them first) and holds its counts to the loki_metric_differential section of query-plan.json.
 //
-// conformance: architecture-syntax-package-layering
+// conformance: architecture-syntax-package-layering, semantics/raw-metric-detected-level-stored-value
 func TestPlanMatchesLokiOnMetricQueries(t *testing.T) {
 	if testing.Short() && os.Getenv("CI") == "" && os.Getenv("LVP_RUN_ORACLES") != "1" {
 		t.Skip("the metric differential runs every routed metric row on a fresh proxy; run without -short")
@@ -1487,6 +1504,11 @@ func runMetricDiff(t *testing.T, queries []metricQuery, answers map[string]*metr
 				}
 				c.Runs++
 				d := compareMetric(loki, run)
+				// Loki names a series of its first failing step at random: an error answer that is, to the byte, one
+				// Loki wrote for the identical request is Loki's (TestLogfmtStrictErrorSeriesIsOneLokiNames).
+				if _, other := d.classes["writes another error text"]; other && len(d.classes) == 1 && lokiWroteAnswer(t, mq.q, mr.kind, run) {
+					d.classes = map[string]string{}
+				}
 				route := mq.routes[prof.name][mr.kind]
 				notPlan := ""
 				switch {

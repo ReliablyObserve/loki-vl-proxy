@@ -1,0 +1,52 @@
+id: semantics/logfmt-without-parsed-labels-dropped
+title: "A `without` aggregation over a range function with a bare `| logfmt` keeps the parsed labels in Loki; the proxy writes the stream labels alone (open)"
+proves:
+  - loki_api_v1_query_range
+  - loki_api_v1_query
+consumer: explore
+why: |
+  Loki groups a `without` aggregation over a parsed range function by every
+  label of the operand's series but the excluded ones: the stream labels and
+  every key the parser extracted (an extracted key named like a stream label
+  as <key>_extracted; a key without a value dropped without --keep-empty).
+  Loki engine, 2026-12-18 (Loki 3.7.10), lines `level=<l> a= path=/x
+  status=200`, `level=<l> deadbeef path=/x status=200`, `level=<l> msg=""
+  path=/y status=500`, `level=<l> method=GET path=/z status=200` in four
+  streams {app, pod, level}: `sum without (pod) (count_over_time({app="w"} |
+  logfmt [5m]))` answers 6 series {app, level, level_extracted, path,
+  status[, method]}, the bare query's 12 with pod removed and summed; the
+  same under rate, with `| drop __error__`, and under `without (pod, level)`.
+  On the stack (lf-flags, 3 lines a second, 1h and 6h) Loki answered 27
+  series under every frontend setting (lf-flagsbad 39); the proxy, on main
+  as on #2304, 3.
+
+  The plan delegates a `without` over a parser stage (VectorAgg route
+  pipeline). The delegated handler's VictoriaLogs request unpacks the line
+  but groups by the stream and the levels alone (`... | unpack_logfmt | stats
+  by (_stream, level, detected_level) count()`), then folds the excluded
+  labels out of the stream labels: the parsed keys are never part of a
+  series.
+
+  To do (planner): a plan route that reads the operand's full label sets (the
+  parsed keys named) and folds them in the proxy, the series limit counted on
+  the aggregation's output as Loki counts it; then recorded engine rows in a
+  CI differential.
+request:
+  scope: query-grammar
+  entry: "the Loki engine oracle (test/oracle/loki) and the VictoriaLogs serve oracle; no CI differential row yet (a delegated row may not add a difference to the metric differential's ratchet)"
+  setup: "sum without (pod) (count_over_time({app=\"lf-flags\"} | logfmt [5m])): Send it as /loki/api/v1/query_range over lines `level=<l> a= path=/x status=200`, `level=<l> deadbeef path=/x status=200`, `level=<l> msg=\"\" path=/y status=500`, `level=<l> method=GET path=/z status=200` in streams {app, pod, level}."
+compare:
+  mode: exact
+  fields: [data.result]
+  expect: "Loki's series: the stream labels and the parsed keys, without pod."
+gap:
+  status: open
+  impact: explore-visible
+  visual: none
+  visual_reason: 'series labels of a metric query; the panel legend differs'
+  effort: L
+  area: 'internal/queryplan/lower (no route for a without over a parser); the delegated metric handler'
+  loki: 'groups by every operand label but the excluded ones, parsed keys included'
+  proxy: 'groups by the stream and the levels, parsed keys dropped'
+  planned_test: 'a recorded engine differential over the rows above (owed)'
+  clusters: []

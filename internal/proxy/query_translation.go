@@ -1769,15 +1769,7 @@ func (p *Proxy) fetchBareParserMetricSeries(ctx context.Context, originalQuery s
 		}
 		desc := p.logQueryStreamDescriptor(lt, asString(entry["_stream"]), asString(entry["level"]), streamLabelCache, streamDescriptorCache)
 		metric := cloneStringMap(desc.translatedLabels)
-		// Loki names these series with the structured metadata of the entry,
-		// detected_level included; derive it from the row as log responses do.
-		// A stream that already carries the label keeps its own value, which is
-		// what Loki's ingester wrote there.
-		if metric[detectedLevelLabel] == "" {
-			msg, _ := entry["_msg"].(string)
-			levelKey := asString(entry["_stream"]) + "\x00" + asString(entry["level"])
-			metric[detectedLevelLabel] = rowLevels.mapRow(entry, msg, rowLevels.streamLabels(levelKey, desc.rawLabels)).String()
-		}
+		setBareParserMetricDetectedLevel(metric, entry, desc, &rowLevels)
 		hideUnlistedBareParserMetricLevel(metric, entry, desc, exposure)
 		var emptyLabels []string
 		if alikeLineOrder {
@@ -1842,6 +1834,30 @@ func sortedBareParserSeries(ctx context.Context, seriesByKey map[string]*barePar
 		result = append(result, *series)
 	}
 	return result, nil
+}
+
+// setBareParserMetricDetectedLevel names a raw-row metric series with the
+// detected_level Loki gives the entry. A stream that already carries the label
+// keeps its own value, which is what Loki's ingester wrote there. A
+// detected_level stored with the line comes next (rule 1 of detected_level.go):
+// the level the stream descriptor took from the row's level field is the
+// line's own key once a parser stage wrote it into the row, and Loki keeps the
+// stored value. Otherwise the level is derived from the row as log responses do.
+func setBareParserMetricDetectedLevel(metric map[string]string, entry map[string]interface{}, desc cachedLogQueryStreamDescriptor, rowLevels *logRowLevels) {
+	if stored := asString(entry[detectedLevelLabel]); stored != "" && desc.streamLabels[detectedLevelLabel] == "" {
+		// normalizedDetectedLevel(stored).String() without keeping a copy of the bytes.
+		if c := canonicalLevel([]byte(stored)); c != "" {
+			stored = c
+		}
+		metric[detectedLevelLabel] = stored
+		return
+	}
+	if metric[detectedLevelLabel] != "" {
+		return
+	}
+	msg, _ := entry["_msg"].(string)
+	levelKey := asString(entry["_stream"]) + "\x00" + asString(entry["level"])
+	metric[detectedLevelLabel] = rowLevels.mapRow(entry, msg, rowLevels.streamLabels(levelKey, desc.rawLabels)).String()
 }
 
 func hideUnlistedBareParserMetricLevel(metric map[string]string, entry map[string]interface{}, desc cachedLogQueryStreamDescriptor, exposure *lineFieldExposure) {
@@ -2421,6 +2437,11 @@ func (p *Proxy) proxyBareParserMetricQueryRange(w http.ResponseWriter, r *http.R
 	// raw fetch. Queries with post-parser filter stages (e.g. | status >= 400)
 	// bypass this fast path because their filter semantics cannot be replicated by
 	// VL stats alone.
+	// A log range function at the root over one bare `| logfmt`: Loki's series of every key the parser extracts
+	// (logfmt_identity_route.go).
+	if p.tryLogfmtIdentityBuckets(w, r, start, originalQuery, spec, startNanos, endNanos, stepNanos) {
+		return
+	}
 	rangeNanos := spec.rangeWindow.Nanoseconds()
 	if spec.unwrapField == "" && isLogRangeWindowFunc(spec.funcName) && rangeNanos >= stepNanos &&
 		(!p.exactParserSeriesIdentity || !hasDynamicKeyParserStage(spec.baseQuery)) &&
@@ -2601,6 +2622,9 @@ func (p *Proxy) proxyBareParserMetricQuery(w http.ResponseWriter, r *http.Reques
 	endWindow := strconv.FormatInt(evalNanos, 10)
 	rawRead := func(ctx context.Context) ([]bareParserMetricSeries, error) {
 		return p.fetchBareParserMetricSeries(ctx, originalQuery, spec, startWindow, endWindow)
+	}
+	if p.tryLogfmtIdentityInstant(w, r, start, originalQuery, spec, evalNanos) {
+		return
 	}
 	served, raw := p.tryBareRootBucketMergeInstant(w, r, start, originalQuery, spec, evalNanos, rawRead)
 	if served {

@@ -297,6 +297,12 @@ func writeLogfmtVLRecording(t *testing.T, rec logfmtVLRecording) {
 // replayed from the recording when its query text is the one the recording answers.
 func logfmtVLAnswer(t *testing.T, backend *oraclerun.VLServer, rec logfmtVLRecording, version, key, query string, form url.Values) []byte {
 	t.Helper()
+	return logfmtVLAnswerAt(t, backend, rec, version, key, "/select/logsql/query", query, form)
+}
+
+// logfmtVLAnswerAt is logfmtVLAnswer from the endpoint path.
+func logfmtVLAnswerAt(t *testing.T, backend *oraclerun.VLServer, rec logfmtVLRecording, version, key, path, query string, form url.Values) []byte {
+	t.Helper()
 	sum := sha256.Sum256([]byte(query))
 	hash := hex.EncodeToString(sum[:])
 	name := version + "|" + key
@@ -307,7 +313,7 @@ func logfmtVLAnswer(t *testing.T, backend *oraclerun.VLServer, rec logfmtVLRecor
 		}
 		return []byte(got.Body)
 	}
-	resp, err := http.PostForm(backend.URL+"/select/logsql/query", form)
+	resp, err := http.PostForm(backend.URL+path, form)
 	if err != nil {
 		t.Fatal(err)
 	}

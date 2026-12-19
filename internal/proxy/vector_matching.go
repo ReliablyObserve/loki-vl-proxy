@@ -884,7 +884,14 @@ func seriesKeysInLabelOrder[T any](sets map[string]T, metric func(T) map[string]
 	for key, entry := range sets {
 		order = append(order, seriesKey{key, prepareLabelOrder(metric(entry))})
 	}
-	slices.SortFunc(order, func(a, b seriesKey) int { return a.labels.compare(b.labels) })
+	// Keys of one label set (series kept apart until a fold) in their text's order: an order of its own each time
+	// would change a fold's float sums from one evaluation to the next.
+	slices.SortFunc(order, func(a, b seriesKey) int {
+		if c := a.labels.compare(b.labels); c != 0 {
+			return c
+		}
+		return strings.Compare(a.key, b.key)
+	})
 	keys := make([]string, len(order))
 	for i, entry := range order {
 		keys[i] = entry.key
@@ -971,6 +978,11 @@ func replaceLabel(in map[string]string, re *regexp.Regexp, spec translator.Label
 // the order they apply: the innermost first.
 type labelTransforms struct {
 	replaces []physical.LabelReplace
+	// dropsEmpty writes the answer as Loki's label builder does over labels a `| logfmt --keep-empty` stage wrote
+	// without a value: the empty labels are dropped first, the series that then share a label set are one (a range
+	// series holding the points of each, an instant answer an element of each), and the answer is ordered by label
+	// set after the calls.
+	dropsEmpty bool
 }
 
 // splitPostProcessing reads the `without` marker the translator left in a query through the physical-plan codec. It
@@ -1017,10 +1029,26 @@ func labelTransformsOf(query string) (labelTransforms, *lokierr.Error) {
 
 // apply runs the transforms over a matrix or vector answer.
 func (t labelTransforms) apply(body []byte) []byte {
+	if t.dropsEmpty {
+		body = dropEmptySeriesLabels(body)
+	}
 	for _, spec := range t.replaces {
 		body = applyLabelReplace(body, spec)
 	}
+	if t.dropsEmpty {
+		body = sortSeriesByLabels(body, false)
+	}
 	return body
+}
+
+// dropEmptySeriesLabels drops the labels without a value from every series of a matrix or vector answer, as Loki's
+// label builder writes a series: a range answer's series that then share a label set are one series holding the
+// points of each, in time order (transformSeriesLabels), an instant answer keeps an element of each.
+func dropEmptySeriesLabels(body []byte) []byte {
+	return transformSeriesLabels(body, func(in map[string]string) map[string]string {
+		dropEmptyLabelValues(in)
+		return in
+	})
 }
 
 // sampleTimeSeconds reads a sample time of a decoded response: a JSON number, or

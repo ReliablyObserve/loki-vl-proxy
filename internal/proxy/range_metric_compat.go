@@ -3297,11 +3297,7 @@ func hitsRangeMetricSeriesStreamed(manualFunc string, series map[string]manualSe
 	manualFunc, zero := hitsWindowFunction(manualFunc)
 	mergedUnwrap := unwrapBucketAgg(manualFunc) != ""
 
-	keys := make([]string, 0, len(series))
-	for key := range series {
-		keys = append(keys, key)
-	}
-	sort.Strings(keys)
+	keys := hitsSeriesKeysInOrder(series)
 	// The folded rows of a parser's series identity join each group after its series one by one: a mean over the
 	// series is NaN when a finite series follows an infinite one, and the folded series are finite.
 	keys, foldedKeys := splitFoldedKeys(keys, series)
@@ -3468,6 +3464,24 @@ func sortedHitsSamples(samples []rangeMetricSample) []rangeMetricSample {
 	samples = append([]rangeMetricSample(nil), samples...)
 	sort.Slice(samples, less)
 	return samples
+}
+
+// hitsSeriesKeysInOrder are the keys of series in Loki's order of the series: by label set, label by label (a set
+// that is a prefix of another first), which the order of canonicalLabelsKey's text is not where a label name is a
+// prefix of another. Series kept under their written metric (MetricKey: the bucket merge's, without a label map) are
+// in the order of that JSON text, which is the label order but for the set without labels.
+func hitsSeriesKeysInOrder(series map[string]manualSeriesSamples) []string {
+	for _, entry := range series {
+		if entry.MetricKey {
+			keys := make([]string, 0, len(series))
+			for key := range series {
+				keys = append(keys, key)
+			}
+			sort.Strings(keys)
+			return keys
+		}
+	}
+	return seriesKeysInLabelOrder(series, func(s manualSeriesSamples) map[string]string { return s.Metric })
 }
 
 // hitsSeriesLabelBytes is what a series' labels add to the encoded response.

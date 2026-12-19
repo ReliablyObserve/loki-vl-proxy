@@ -68,6 +68,22 @@ var (
 	parserErrorHazards   = []string{`rate({job="hz", enc="json"} | json [1m])`}
 )
 
+// parserErrorFlagLeaves are logfmt leaves written with the flags the logfmt identity reads
+// (semantics/logfmt-flags-bare-metric-identity): --strict fails on the lines it rejects; each alone, as a binary
+// operand and with an offset into the stretch of rejected lines. The logfmt lines hold no key without a value; the
+// json streams' lines read as logfmt are words without a value (`plain text line`, a JSON object as one word), which
+// --keep-empty names as empty labels. A query holding the word json keeps its flags in the handler text (the mixed
+// parser check), so another route answers it; the same streams selected without that word (enc=~"js.n") are the
+// logfmt identity's. This test compares status, error text and totals, not series labels: the empty-valued labels
+// are held line by line by TestLogfmtIdentityScreenMatchesLoki and per series by TestLogfmtIdentityRouteMatchesLoki.
+var parserErrorFlagLeaves = []string{
+	`count_over_time({job="sp", enc="json"} | logfmt --keep-empty [1m])`,
+	`count_over_time({job="sp", enc=~"js.n"} | logfmt --keep-empty [1m])`,
+	`count_over_time({job="sp", enc="logfmt"} | logfmt --keep-empty [1m])`,
+	`bytes_rate({job="sp", enc="logfmt"} | logfmt --keep-empty [1m])`,
+	`rate({job="sp", enc="logfmt"} | logfmt --strict --keep-empty [1m])`,
+}
+
 var parserErrorControls = []string{
 	`rate({job="ok", enc="json"} | json [1m])`,
 	`count_over_time({job="oke", enc="json"} | json [1m])`,
@@ -151,10 +167,6 @@ var parserErrorKnown = func() map[string]map[string]string {
 	return known
 }()
 
-// parserErrorStrictCase holds open the strict logfmt parser's errors: VictoriaLogs' unpack_logfmt accepts every
-// line, and no check marks the lines Loki's strict parser rejects, so the proxy answers where Loki fails.
-const parserErrorStrictCase = "semantics/logfmt-strict-parser-error-not-raised"
-
 // parserErrorHazardCase holds open the lines both parsers read as JSON while Loki's rejects them (a value NaN, .5 or
 // +1, an invalid escape in a key): the mark relies on VictoriaLogs' parser, and the filter that finds such lines
 // costs every request a regular expression per line.
@@ -162,9 +174,6 @@ const parserErrorHazardCase = "semantics/json-parser-error-hazard-lines-not-mark
 
 // parserErrorKnownFor is the registry case holding a run's difference open, "" when the run must match Loki.
 func parserErrorKnownFor(q, kind string, loki metricLokiAnswer) string {
-	if strings.Contains(q, "logfmt --strict") && loki.Status == 400 {
-		return parserErrorStrictCase
-	}
 	if strings.Contains(q, `{job="hz"`) && loki.Status == 400 && (strings.HasPrefix(q, "sort(") || strings.HasPrefix(q, "topk(")) {
 		// The ordered JSON evaluator, which answers the other wrappers' leaves, finds such lines with a probe.
 		return parserErrorHazardCase
@@ -213,6 +222,18 @@ func parserErrorQueries(t *testing.T) (queries []metricQuery, refs map[string]st
 	for _, leaf := range append(append(append([]string(nil), parserErrorControls...), parserErrorSpellings...), parserErrorHazards...) {
 		for _, w := range parserErrorControlWrappers {
 			add(fmt.Sprintf(w, leaf))
+		}
+	}
+	for _, leaf := range parserErrorFlagLeaves {
+		for _, l := range []string{leaf, strings.Replace(leaf, "[1m]", "[1m] offset 40m", 1)} {
+			for _, q := range []string{l, l + " * 2"} {
+				add(q)
+				if strings.Contains(q, "--strict") {
+					ref := strings.Replace(l, " [1m]", ` | __error__!="" [1m]`, 1)
+					add(ref)
+					refs[q] = ref
+				}
+			}
 		}
 	}
 	for _, leaf := range parserErrorSpellings {
@@ -296,7 +317,7 @@ func parserErrorFixture() metricFixture {
 // TestParserErrorsUnderWrappersMatchLoki replays the recorded answers through the handlers and holds every run to
 // Loki's status and error text, or to its listed difference.
 //
-// conformance: semantics/json-parser-error-under-wrappers, semantics/pipeline-error-text-parity, semantics/logfmt-strict-parser-error-not-raised, semantics/unwrap-conversion-error-set-operand, semantics/json-parser-error-hazard-lines-not-marked
+// conformance: semantics/json-parser-error-under-wrappers, semantics/pipeline-error-text-parity, semantics/logfmt-strict-parser-error-not-raised, semantics/logfmt-flags-bare-metric-identity, semantics/unwrap-conversion-error-set-operand, semantics/json-parser-error-hazard-lines-not-marked
 func TestParserErrorsUnderWrappersMatchLoki(t *testing.T) {
 	if testing.Short() && os.Getenv("CI") == "" && os.Getenv("LVP_RUN_ORACLES") != "1" {
 		t.Skip("runs every shape on a fresh proxy per request; run without -short")

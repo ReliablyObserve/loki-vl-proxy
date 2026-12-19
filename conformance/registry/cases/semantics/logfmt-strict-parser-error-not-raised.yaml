@@ -1,5 +1,5 @@
 id: semantics/logfmt-strict-parser-error-not-raised
-title: "A strict logfmt parser error does not fail the metric (open)"
+title: "A strict logfmt parser error fails an aggregation, a ranking or a label_replace over the metric, as in Loki"
 pending: true
 proves:
   - parser-error-and-label-collision
@@ -14,23 +14,51 @@ why: |
   parser rejects (recorded with Loki's engine, Loki 3.7.9, and VictoriaLogs v1.49.0 and v1.53.0:
   TestParserErrorsUnderWrappersMatchLoki lists every such run as this case).
 
-  Fix to make: mark the lines Loki's strict logfmt parser rejects in the metric's own reads, as the JSON
-  check does, and confirm them with a Loki-faithful strict logfmt parser that writes Loki's position and
-  message.
+  The leaf alone (count_over_time, rate, bytes_over_time, bytes_rate over the one strict stage) and the leaf under
+  binary operations and comparisons answer Loki's error (semantics/logfmt-flags-bare-metric-identity). Under an
+  aggregation, a ranking or a label_replace (sum, avg, max, count by, sort, sort_desc, topk, bottomk,
+  label_replace) the stage now runs on each entry (the template pipeline evaluator, logfmt_identity_route.go
+  serveWrappedFlaggedLogfmt), with Loki's step order of the pipeline error and the series limit. Two of Loki's
+  parser hints hold: under a sum without labels the parser does not run, so no line fails (Loki answers 200, as the
+  handlers do); under a `sum by (...)` directly over the range function the stage extracts only the grouped keys
+  and reads a line no further once it has them, so the failing series Loki names carries those keys only, and a
+  malformed pair after them fails nothing. Recorded with Loki's engine (Loki 3.7.10) and VictoriaLogs v1.49.0 and
+  v1.56.0: TestParserErrorsUnderWrappersMatchLoki holds every strict run (status, and the failing series named among
+  those of Loki's first failing step), and TestLogfmtIdentityFlagsMatchLoki holds the wrapped strict rows over a
+  stream with one rejected line a step, every error body to the byte.
+
+  A --strict leaf under an aggregation whose window the identity's line read takes is answered from that read alone
+  (askIdentityLeaf: stats only, no raw row) and aggregated by the proxy; the series limit is held on the
+  aggregation's series, a pipeline error at a step after the first winning unless the series of the steps before it
+  pass the limit (holdWrappedSeriesLimit, with the evaluation of the error from the line read's collector). A window
+  the line read turns away is read once, by the entry read (TestLogfmtIdentityWrappedStrictLeafReadOnce). Under
+  parser hints a failing leaf is read by the entry read, the first step's window alone first. A sum by labels directly
+  over the range function is answered by the flag screen (the lines the flags may read otherwise) and the query
+  without the flags whatever its window's distinct line count, with no count, list or line read of the window and no
+  read of the first step's window alone; a rejected line is answered from the first step that reads it
+  (TestLogfmtIdentityHintedSumScreenOnly, TestLogfmtIdentityWrappedFirstStepBeforeScreen).
 request:
   scope: query-grammar
-  entry: "TestParserErrorsUnderWrappersMatchLoki (internal/querycorpus): the runs of the logfmt --strict leaf Loki fails"
+  entry: "TestParserErrorsUnderWrappersMatchLoki (internal/querycorpus): the runs of the logfmt --strict leaf under an aggregation, a ranking or a label_replace that Loki fails"
   setup: "Send as the query of /loki/api/v1/query_range over a stream holding a line with an unterminated quote: count_over_time({job=\"x\"} | logfmt --strict [1m]) ."
 compare:
   mode: exact
   fields: [status, error_text]
-  expect: "Loki's 400 with the LogfmtParserErr pipeline error."
+  expect: "Loki's 400 with the LogfmtParserErr pipeline error, or its 200 under a sum without labels."
 gap:
-  status: open
+  status: fixed
+  fixed_by: "this change"
   impact: edge
   effort: M
-  area: 'internal/proxy (no check marks strict logfmt syntax errors)'
-  loki: '400 LogfmtParserErr'
-  proxy: '200 with the series'
-  planned_test: 'TestParserErrorsUnderWrappersMatchLoki (internal/querycorpus) lists the runs as known differences'
+  area: 'internal/proxy logfmt_identity_route.go (serveWrappedFlaggedLogfmt, serveWrappedFlagged, askIdentityLeaf, holdWrappedSeriesLimit), template_pipeline.go (parser hints)'
+  loki: '400 LogfmtParserErr; 200 under a sum without labels'
+  proxy: 'the same'
+  planned_test: 'TestParserErrorsUnderWrappersMatchLoki, TestLogfmtIdentityFlagsMatchLoki (internal/querycorpus); TestLogfmtIdentityWrappedStrictLeafReadOnce, TestOrderedJSONPipelineErrorFailingAt, TestLogfmtIdentityWrappedEntriesCountTheirOwnSeries, TestLogfmtIdentityWrappedOperandReadInSpans, TestLogfmtIdentityWrappedFirstStepBeforeScreen, TestLogfmtIdentityWrappedBoundCountedOnce, TestLogfmtIdentityHintedSumScreenOnly (internal/proxy)'
   clusters: []
+perf:
+  max_ratio: 2.0
+  target_ratio: 1.0
+  modes: [cold, warm, refresh]
+  locked: false
+  locked_since: null
+  effort_exception: null

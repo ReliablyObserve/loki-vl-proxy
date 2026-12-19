@@ -7,6 +7,175 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- A range function over `| logfmt --strict` or `| logfmt --keep-empty` under an aggregation, ranking or
+  `label_replace` (for example `avg by (level) (count_over_time({app="api"} | logfmt --strict [5m]))`), whose
+  window holds no line the flags read differently is answered as the same query without the flags: no line the strict
+  parser rejects, and with `--keep-empty` no key without a value. The proxy counts the window's distinct lines (up to
+  the series limit), lists them once and checks each with Loki's reading, instead of reading every line or grouping
+  every line again in every bucket. A window with such a line is read as before. The answers are unchanged.
+- The same range function alone (for example `count_over_time({app="api"} | logfmt --strict [5m])`), over a window
+  of at most the series limit of distinct lines, is read grouped by line whether or not the flags read a line
+  differently, as the query without the flags is. Before, a window whose lines the flags all read alike was listed
+  line by line and then answered as the query without the flags by its per-row parse, which reads again every row
+  VictoriaLogs may parse differently from Loki: on a log whose keys Loki names alike (dotted and underscored) that
+  was half the rows. Both queries now share one read and its cache. Under an aggregation, a ranking or
+  `label_replace`, the query without the flags that such a window is answered as is read the way that query alone is
+  read, instead of always by the per-row parse. The answers are unchanged.
+- A sum by labels directly over a flagged range function (for example
+  `sum by (level) (count_over_time({app="api"} | logfmt --strict [5m]))`) is answered by a check of the lines the flags
+  may read differently and the same query without the flags, asked while the check runs, whatever the number of
+  distinct lines in its window. Before, a window of at most the series limit of distinct lines was counted, listed
+  line by line, read grouped by line and its first evaluation's window read on its own. A line the flags read
+  differently is answered as before, Loki's pipeline error from the first step that reads it. The answers are
+  unchanged.
+- A ranking over such a sum (for example `topk(5, sum by (level) (count_over_time({app="api"} | logfmt --strict
+  [5m])))`) reads its first evaluation's window alongside the check of its window, and answers a pipeline error there
+  (as Loki does, from the first failing step) without waiting for the whole window to be counted and listed. One
+  request counts a window's distinct lines once: the check and the line read that follows it share the count, also
+  with the query range extent cache on, where the line read's span starts up to a step earlier than the window. The
+  answers are unchanged.
+- A metric range query answered from kept steps (a moved or repeated window) assembles its answer with fewer copies:
+  kept buckets are sliced instead of copied, each series' points are gathered into one allocation and sorted only
+  when out of order, and the answer is kept for repeats without a second copy. The answers are unchanged.
+- The grouped-by-line read of such a range function (alone, with or without the flags) over a window the query
+  range extent cache holds nothing of now starts beside the count of its distinct lines and the listing of its
+  fields, instead of after them, and is kept only when they allow it: one round of VictoriaLogs reads instead of two.
+  It starts only when VictoriaLogs is calm (no other early read on the replica, no heavy read of the replica running
+  or waiting, no adaptive backoff, VictoriaLogs' select gauges free of other clients' reads with two free slots, a
+  spare heavy-query slot) and when the replica has not seen the selection's read turned away in the last 10 minutes;
+  a read turned away is canceled at once and nothing of it is stored. The answers are unchanged.
+- That check of a sum by labels over a flagged range function (for example
+  `sum by (path) (rate({app="api"} | logfmt --keep-empty [5m]))`) remembers each settled hour that
+  holds no line the flags read differently, in memory, on disk and at the key's peer replica, for
+  `-query-range-history-cache-ttl`. A later window of the same selector checks only the hours no earlier check
+  covered: a window inside them makes no check read, a refresh checks its newest hours alone. The query without the
+  flags is asked while the check runs, and dropped when the check finds such a line; a replica that saw the check of
+  a query find such a line in the last 10 minutes asks it after the check instead. On a 24h window moved by a minute
+  the request took 38 ms instead of 541 ms (`--strict`) and 34 ms instead of 80 ms (`--keep-empty`). The answers are
+  unchanged.
+
+### Fixed
+
+- A bare `| logfmt` range function whose window's distinct lines read past the buffered response bound (for example
+  `count_over_time({app="auth-service"} | logfmt [5m])` over a busy day) now answers Loki's message-size error (500
+  ResourceExhausted, the log line naming `-backend-max-buffered-response-bytes`) instead of a plain-text `Internal
+  Server Error`, and reads the lines under that flag instead of a fixed 64 MiB. A shared backend read past its read
+  limit answers the same. Loki answers these queries in full: still a known difference
+  (semantics/logfmt-line-read-past-buffer-bound).
+- A sum by labels over a flagged range function whose window holds more distinct lines than the series limit (for
+  example `sum by (level) (count_over_time({app="api"} | logfmt --strict [5m]))` over 24 hours with a key on every
+  line) answered 429 "too many outstanding requests" where Loki answers 200: the proxy read the window in spans of
+  about 20,000 lines each, over a hundred VictoriaLogs reads for one request. The proxy now finds the window's lines
+  that the flags could read differently in one read (under `--keep-empty`, the lines that could leave a grouping
+  label empty). Without such a line the query is answered as the same query without the flags. Under `--strict`
+  alone, a line the parser rejects gives Loki's pipeline error at the first step that reads it; only that step's
+  window is read entry by entry. Such a request makes a bounded number of reads whatever its window holds.
+- A range metric over `| logfmt`, `| json`, `| regexp` or `| pattern` that the proxy
+  reads from raw rows now labels its series with the `detected_level` stored with each
+  line, as Loki does. It no longer takes the `level` key the parser read from the line.
+  For example, a line `level=warn` stored with `detected_level=error` now answers
+  `detected_level="error"` instead of `"warn"`. Cached metric answers are read again
+  once after the upgrade (`@stream-level-series-v5`).
+- `count_over_time`, `rate`, `bytes_over_time` and `bytes_rate` over a single bare
+  `| logfmt` with no grouping now answer Loki's series by default: the stream, the
+  stored `detected_level` and every key the parser extracts from each line, with
+  `_extracted` where a key collides with a stream or metadata label. Before, lines
+  with different keys were folded into one series per stream. VictoriaLogs groups
+  the rows by their parsed keys in one stats read. Rows VictoriaLogs may parse
+  differently from Loki (repeated keys, unusual quoting, `=` inside an unquoted
+  value, control bytes and similar) are read again and parsed the way Loki parses
+  them; an `=` inside a quoted value, such as a URL query, and extra spaces between
+  pairs are not.
+  That second read is bounded by `-manual-range-metric-row-limit`. A line whose key
+  is `__error__` answers Loki's pipeline error. A window with a new key on every
+  line answers Loki's series limit error from a small probe, before the full read.
+  Windows whose rows carry other structured metadata (for example `trace_id`) keep
+  the previous per-stream series for now. The proxy's Loki logfmt reader now also
+  goes on reading right after a quoted value it cannot decode, as Loki does; this
+  changes the parsed labels of such lines on the other routes that use it. Covered
+  by the same cache fence (`@stream-level-series-v5`). Its query_range answers are
+  kept per step like the window evaluator's (settled steps), a range equal to the
+  step (Explore's `$__auto`) included: a window already held is answered with no
+  VictoriaLogs call, and a moved window evaluates only its new steps. The field
+  listings and the probe read only the buckets the stats extent cache does not
+  hold. The screen's line checks now run as separate filters: VictoriaLogs' time
+  for a 24-hour read drops by about a third (1.63 s to 1.03 s in one measurement).
+  The screen's check for `=` inside a bare value is spelled so that VictoriaLogs
+  no longer spends about 22 ms preparing it on every read: a moved window's
+  VictoriaLogs time drops from about 60 ms to about 15 ms in one measurement.
+  A window with at most the series limit of distinct lines (counted per stream,
+  stored level and line, a count that stops past the limit) is now read grouped
+  by line, with no parse or screen in VictoriaLogs; the proxy parses each distinct
+  line once, the way Loki parses it, and counts and byte sums share that one read.
+  VictoriaLogs' time for a 24-hour read drops from about 1.5-2.6 s to about
+  0.25-0.32 s in one measurement. Windows with more distinct lines keep the
+  screened read. On a moved window, the lines its cached buckets hold and the
+  lines of its new buckets are counted apart, so a line in both counted twice;
+  when that sum is past the limit, the window's distinct lines are counted again
+  over the whole window (one more VictoriaLogs count). A moved window whose lines
+  repeat, with fewer distinct lines than the limit, keeps the line read as the
+  same window asked cold does.
+- The same functions over `| logfmt --strict` or `| logfmt --keep-empty`, alone or
+  under a binary operation or comparison, now read the flags as Loki does instead of
+  answering as a bare `| logfmt`: with `--keep-empty` a key without a value is a
+  label (`a=""`), and with `--strict` a line the parser rejects answers Loki's 400
+  `pipeline error: 'LogfmtParserErr' ...` at the first step that reads it. A rejected
+  line between two steps' windows (a step longer than the range) no longer fails the
+  query. Such queries are answered from the line read where it reads the window, a
+  moved window of a cached one included (before the recount above, such a window
+  read the parser without its flags: 6 series where Loki answers 264 in one
+  measurement). A `--keep-empty` window with more distinct lines than the series
+  limit answers Loki's series limit error when the series probe proves its series
+  over the limit, as the same window without the flag does. Every other flagged
+  window the line read does not take (more distinct lines than the series limit, no
+  series limit, a stored field beside the line, a read that failed) runs the
+  stage on each entry as Loki does, through the per-entry evaluator: before, it read
+  the parser without its flags, or with `--strict` answered one series without the
+  parsed keys (a 200 where Loki answers 400 over 1,920 lines that each carry a key
+  of their own). Loki counts its series limit over the series of every step it has
+  evaluated so far, and a step's pipeline error comes before its series are
+  counted: the evaluator now decides both errors that way, whatever order
+  VictoriaLogs returns the rows in (before, the row that arrived first decided
+  which error answered, and which failing series the error named). Over a grid
+  whose step is longer than the range, the series of lines between two steps'
+  windows no longer count against the limit (a 400 where Loki answers 200, with or
+  without a flag). With `-query-plan-lowering=false` these functions, with or
+  without flags, are answered by the same route as with it on: before, the
+  translator answered one series per stream without the parsed keys (where Loki
+  answers a series per key set) and without Loki's series limit. A flagged stage
+  under `sum`, `avg`, `min`, `max`, `count`, `topk`, `bottomk`, `sort`,
+  `sort_desc` or `label_replace` now runs on each entry too: `--strict` answers
+  Loki's pipeline error and `--keep-empty` its empty-valued labels (a group of
+  their own under `sum by`), where they answered as a bare `| logfmt`; under a
+  `sum by (...)` the stage reads only the grouped keys and stops once it has
+  them, as Loki's parser hints do, so the error names the series Loki names, and
+  under a `sum` without labels it is not run, as in Loki. Under `sum without`
+  and `label_replace`, `--keep-empty` lines that hold a key without a value and
+  lines that lack it are written as Loki writes them: one series holding a
+  point of each group at a time (an instant answer, an element of each), where
+  the proxy summed them or kept the empty label. Metric answers now list their
+  series in Loki's order where a label name is a prefix of another or a series
+  has no labels (`{}` first, `_3540` before `_35402`): they were ordered by
+  their text. The strict reader's position
+  for an invalid key is now the byte after the key, as Loki writes it. Answers to
+  flagged queries are cached apart from the bare query's. Under an aggregation, a
+  `--strict` stage whose window the line read takes is now answered from that read
+  (stats only, no raw row), the series limit held on the aggregation's own series
+  step by step as Loki holds it; a window it turns away is read once, by the entry
+  read. A flagged range read entry by entry (past the line read, or under the
+  parser hints) now reads the first step's window alone first: when Loki's
+  pipeline error or series limit is raised there (for example a key on every
+  line), that is the answer and the rest of the range is not read. An aggregation
+  that answers fewer series than its flagged operand (`avg by`, `max by`, `sum without`,
+  `topk` and the like) holds Loki's series limit on its own series when its operand is
+  read entry by entry too: an operand with a key on every line no longer answers the
+  series limit error where Loki answers the aggregation. Such an operand that names
+  more series over the range than the proxy holds at once (20,000), each step's few,
+  is read in spans of steps whose windows hold no more lines than that, up to four
+  at a time, and the spans' answers joined in step order.
+
 ## [2.484.0] - 2026-12-18
 
 ### Fixed

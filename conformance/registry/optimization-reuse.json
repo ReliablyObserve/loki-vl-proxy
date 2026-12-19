@@ -140,9 +140,24 @@
         ],
         "case": "quality/query-range-extent-cache",
         "test": "TestStatsExtentCacheDifferentialParsedMetrics"
+      },
+      {
+        "family": "logfmt identity listings, line read bound and series probe",
+        "callers": [
+          "logfmt_identity_route.go#logfmtIdentityUncoveredGroups"
+        ],
+        "case": "quality/query-range-extent-cache",
+        "test": "TestLogfmtIdentityExtentHitReadsNothing"
       }
     ],
-    "reviews": []
+    "reviews": [
+      {
+        "family": "logfmt identity flagged range function alone over a window the flags read as the bare reader does",
+        "status": "excluded",
+        "reason": "Not a consumer of its own: such a window takes the line read itself, whose text is the query's without the flags, so it shares the use above (its uncovered span, listings, bound and extent buckets) with that query (TestLogfmtIdentityFlaggedSharesLineRead). It no longer lists the window's distinct lines and answers from the screened read of the query without the flags, which read again every row the screen marks: on a key set Loki names alike (bench set logfmt-identity, LI3 and LI4) that was half the rows and most of the request's cost.",
+        "case": "semantics/logfmt-flags-bare-metric-identity"
+      }
+    ]
   },
   {
     "mechanism": "extent-storage",
@@ -304,7 +319,14 @@
         "test": "TestCoveredWindowProbeKeepsScopesApart"
       }
     ],
-    "reviews": []
+    "reviews": [
+      {
+        "family": "logfmt identity series probe verdict",
+        "status": "excluded",
+        "reason": "The verdict is a series count over the whole read window, not a per-window presence bit: a verdict under the limit for one window says nothing of a wider one. The probe runs only over buckets the extent cache does not hold, and held steps skip it.",
+        "case": "semantics/ungrouped-logfmt-count-drops-parsed-labels"
+      }
+    ]
   },
   {
     "mechanism": "metadata-segments",
@@ -434,8 +456,26 @@
       {
         "family": "first read projection by full line",
         "status": "excluded",
-        "reason": "A low-cardinality sample cannot bound distinct lines over the entire range.",
+        "reason": "A low-cardinality sample cannot bound distinct lines over the entire range. The logfmt identity line read bounds them over the whole uncovered window instead (a count of distinct lines that stops past the series limit), not with a sample.",
         "case": "semantics/unwrap-over-time-range-windows"
+      },
+      {
+        "family": "logfmt identity line read bound",
+        "status": "excluded",
+        "reason": "The line read's bound counts the distinct (stream, level, detected_level, line) groups of the span the extent cache does not hold with count_uniq ... limit (series limit - held groups + 1), adding the groups the cache holds in the window, read through the same rateCounterStatsRow as this helper; this helper's count has no limit and adds a row count, so a window with a line per row would pay every distinct line. Measured: 3-8 ms on 1001+ distinct lines, 14-43 ms on 240-384 groups (6h and 24h).",
+        "case": "semantics/ungrouped-logfmt-count-drops-parsed-labels"
+      },
+      {
+        "family": "logfmt identity line read started beside its bound",
+        "status": "candidate",
+        "reason": "Starting the line read with its bound would hide the bound's 14-43 ms on windows within the limit, but a window past it would pay a stats read of every distinct line before the screened read; needs a cancel on the bound's verdict and its own load proof.",
+        "case": "semantics/ungrouped-logfmt-count-drops-parsed-labels"
+      },
+      {
+        "family": "logfmt identity bound shared by the flags check and the line read",
+        "status": "excluded",
+        "reason": "The flags check (under the series limit) and the line read that follows it (under the folded operands' ceiling) count one window with one text in one request; the second reads the first's count from a request-scoped table (lineBoundCounts: an exact count answers any budget, a capped one a budget no larger than its own) instead of this helper, which has no limit. Nothing is kept across requests, so no cache key or fleet path changes.",
+        "case": "semantics/logfmt-strict-parser-error-not-raised"
       }
     ]
   },
@@ -467,6 +507,22 @@
         ],
         "case": "semantics/unwrap-extraction-list-route-open",
         "test": "TestListedLogfmtStepsMatchTheWholeWindow"
+      },
+      {
+        "family": "logfmt series identity (bare | logfmt count, rate, bytes), tumbling windows (range equal to the step, Explore $__auto) included through queryStepsShape",
+        "callers": [
+          "logfmt_identity_route.go#serveLogfmtIdentity"
+        ],
+        "case": "quality/query-range-settled-steps",
+        "test": "TestLogfmtIdentitySettledSteps"
+      },
+      {
+        "family": "logfmt identity windows past the line read (flagged leaves run on each entry), the lowering on or off: a moved window reads its settled steps from the cache",
+        "callers": [
+          "logfmt_identity_route.go#serveLogfmtIdentityEntries"
+        ],
+        "case": "semantics/logfmt-flags-bare-metric-past-line-bound",
+        "test": "TestLogfmtIdentityEntriesSettledSteps"
       }
     ],
     "reviews": [
@@ -475,6 +531,30 @@
         "case": "semantics/unwrap-over-time-range-windows",
         "status": "excluded",
         "reason": "A tentative write can still be vetoed by the conversion check. Keep its two-phase admission separate."
+      },
+      {
+        "family": "logfmt identity instant queries",
+        "status": "excluded",
+        "reason": "An instant query has one evaluation time and no steps; the answer cache keeps an exact repeat.",
+        "case": "semantics/ungrouped-logfmt-count-drops-parsed-labels"
+      },
+      {
+        "family": "logfmt identity Drilldown requests",
+        "status": "excluded",
+        "reason": "Drilldown requests skip settled steps (drilldown_profile) for every route but the ordered JSON evaluator; Drilldown sends no ungrouped bare | logfmt count. A held window reads no stats or listings through the stats extent cache; on the screened read (more distinct lines than the series limit) rows the screen marks are read again on every request, on the line read nothing is.",
+        "case": "quality/query-range-settled-steps"
+      },
+      {
+        "family": "bare parser bucket route (tryBareParserLogRangeBuckets)",
+        "status": "candidate",
+        "reason": "Marks a route but runs on a dispatch that does not arm the steps; needs its own cache-on/off differential and merged series limit.",
+        "case": "quality/query-range-settled-steps"
+      },
+      {
+        "family": "root bucket merge (rootFinishRead) beyond bare JSON min and max",
+        "status": "candidate",
+        "reason": "Marks root-buckets but its dispatch does not arm the steps; needs per-step independence proof with the raw-evaluator fallback. Bare JSON min and max are admitted on their own (rootStepsExtrema).",
+        "case": "quality/query-range-settled-steps"
       }
     ]
   },
@@ -693,6 +773,65 @@
         "status": "excluded",
         "reason": "topk, bottomk, sort and sort_desc keep whole series and stddev and stdvar fold by Welford's update in their own pass (applyMatrixStddevAgg); only the foldByGrouping operators fold in the builder.",
         "case": "semantics/unwrap-extraction-list-grouped-and-wide"
+      }
+    ]
+  },
+  {
+    "mechanism": "outbound-regexp-guard",
+    "package": "internal/logsql",
+    "helper": "guardRegexpMode",
+    "uses": [
+      {
+        "family": "regexps sent to VictoriaLogs (line filters, label filters, lowered screens)",
+        "callers": [
+          "regexp_exact.go#GuardRegexpExact",
+          "regexp_exact.go#GuardRegexpNewlines"
+        ],
+        "case": "semantics/regexp-line-filter-exact-below-vl-1-56",
+        "test": "TestGuardRegexpExact"
+      }
+    ],
+    "reviews": [
+      {
+        "family": "wide negated classes in user regexps",
+        "status": "candidate",
+        "reason": "VictoriaLogs prints each regexp tree several times while it simplifies it; a class holding every rune but a few non-letters walks all of Unicode for a case fold, about 7 ms a class on every read and on the proxy's own guard. The logfmt identity screen spells its classes without U+212A plus a branch that reads it (exact, oracle-held); the guard could apply the same spelling to every regexp it sends. Not done: it changes every user regexp's text and needs its own oracle pass.",
+        "case": "semantics/ungrouped-logfmt-count-drops-parsed-labels"
+      }
+    ]
+  },
+  {
+    "mechanism": "logfmt-flag-screen-verdicts",
+    "package": "internal/proxy",
+    "helper": "flagScreenSpan",
+    "uses": [
+      {
+        "family": "flag screen of a hinted sum by over logfmt --strict or --keep-empty, at any distinct line count",
+        "callers": [
+          "logfmt_flag_candidates.go#logfmtFlagCandidates"
+        ],
+        "case": "quality/logfmt-flag-screen-clean-verdicts",
+        "test": "TestLogfmtFlagScreenKeepsSettledHoursClean"
+      }
+    ],
+    "reviews": [
+      {
+        "family": "bounded distinct line count of the logfmt identity (the screen's first read)",
+        "status": "candidate",
+        "reason": "A settled hour that alone holds more distinct lines than the limit decides every window holding it (past the limit) with no read; a count under the limit does not add across hours (lines repeat), so only the past-the-limit verdict could be kept per hour. Not measured yet: the count's cost per window on the stack first.",
+        "case": "quality/logfmt-flag-screen-clean-verdicts"
+      },
+      {
+        "family": "covered window probe of the parser checks and level presence",
+        "status": "excluded",
+        "reason": "Its entry is one contiguous covered window per key, kept on the replica alone; the screen's verdicts are per hour, shared with the peers, and an hour holds no candidate whatever the window around it.",
+        "case": "semantics/json-metric-detected-level-derivation"
+      },
+      {
+        "family": "flagged windows with candidates (the span read, the paged rows)",
+        "status": "excluded",
+        "reason": "Their answer depends on the rows the flags read otherwise and on the steps around them; only a count of none is a fact about an hour alone. The replica remembers for 10 minutes (memory only, a hint no answer reads) that a query's screen found candidates, only to skip the unflagged read it would start beside the next screen and drop (TestLogfmtFlagScreenKeepsNothingWithCandidates).",
+        "case": "semantics/logfmt-flags-bare-metric-identity"
       }
     ]
   }

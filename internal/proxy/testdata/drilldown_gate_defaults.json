@@ -145,6 +145,7 @@
     "FieldMappingLabelMode": "",
     "FieldMappings": null,
     "FieldValueTranslation": "",
+    "FlagScreenAskAfter": false,
     "FleetFlight": {
       "Disabled": true,
       "OwnerTimeout": 200000000,

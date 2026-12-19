@@ -1499,7 +1499,8 @@ def measure(args, sel, out, base_sha, meta=None, baseline=None, bounds=None):
             builds.append(("base", base_sha, bins["base"]))
         # The first profile runs on the Loki the seed writes to: its requests that need the newest hours in the
         # ingesters are sent before the seed's flush (perf_matrix.read_pre_flush_loki).
-        st.alike_keys = any(name == "unwrap-alike-keys" for _, name, _ in runs)
+        # Jobs ka, kf and kn: the alike-keys set reads all three, the logfmt identity set reads kf.
+        st.alike_keys = any(name in ("unwrap-alike-keys", "logfmt-identity") for _, name, _ in runs)
         early = pre_flush_loki_requests(plans, runs, sel, spec, args, profiles[0], st.loki) if profiles else []
         if early:
             path = os.path.join(out, "pre-flush-loki.json")

@@ -116,6 +116,8 @@ func FuzzParseRoundTrip(f *testing.F) {
 	f.Add(`_time:5m`)
 	f.Add(`* | unpack_json | filter level:="error" | stats by (host) count() as cnt`)
 	f.Add(`latency:range(100,500)`)
+	// A distinct count that stops at a limit (the logfmt identity line read's bound).
+	f.Add(`app:="x" | stats count_uniq(_stream, level, detected_level, _msg) limit 501 as n`)
 	// The pipes and filters the translator writes.
 	f.Add(`app:="x" | format if (level:*) "<level>" as lvl keep_original_fields | unpack_json from _msg fields (a, "b.c") result_prefix "p_" skip_empty_results`)
 	f.Add(`app:="x" | extract if (-a:*) "<a> <_>" from _msg keep_original_fields | extract_regexp "(?P<n>[0-9]+)" skip_empty_results`)

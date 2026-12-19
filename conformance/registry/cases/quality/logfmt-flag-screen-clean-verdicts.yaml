@@ -1,0 +1,113 @@
+id: quality/logfmt-flag-screen-clean-verdicts
+title: the flag screen of a hinted sum by over `| logfmt --strict` or `--keep-empty` past the series limit keeps each settled clean hour, and asks the unflagged answer beside its read (fixed)
+proves:
+  - data-probing-and-freshness
+  - loki_api_v1_query_range
+consumer: explore
+why: |
+  A wrapped flagged logfmt query whose window holds more distinct lines than
+  the series limit, under a sum by labels Loki's parser hints read, is
+  answered by the flag screen: VictoriaLogs counts the window's rows a flag
+  may read otherwise (the candidates); a window without one is the query
+  without the flags, asked through the handlers. On the 2026-12-18 stack
+  (20 lines a second, `sum by (path) (rate({app="lf-perline"} | logfmt
+  --keep-empty [5m]))` and `sum by (level) (count_over_time({app="lf-perline"}
+  | logfmt --strict [5m]))`) the count read the whole window on every request
+  and the unflagged query was asked after it: a window moved by 60 s took
+  37-80 ms (--keep-empty) and 86-541 ms (--strict) at 1h-24h, a window inside
+  the last one 29-488 ms, 3-4 VictoriaLogs calls each.
+
+  Fixed: the count of a window without a candidate is a fact about the stored
+  rows of each hour of it, the same for every query of the same selector and
+  candidates filter. Each settled hour (epoch-aligned, ended before
+  -query-range-freshness) a clean count covered is kept as clean with the part
+  of the hour it covered, in the shared cache tiers (memory, disk, the key's
+  peer owner) for -query-range-history-cache-ttl. A later window of the
+  selector counts only the part no kept hour covers, in one read: a window
+  inside the kept hours reads nothing, a refresh reads the hours that have
+  not settled. The unflagged query's answer is asked beside the count and
+  dropped (its read canceled) when the count finds a candidate, so a clean
+  window costs the longer of the two reads, not their sum, with the same two
+  reads per request. A replica whose screen of a query did not prove the
+  window clean in the last 10 minutes (candidates, or a screen that could not
+  decide) asks that query's unflagged answer after the count, only for a clean
+  window, so such a window starts no read it drops after its first request.
+
+  Measured on the stack (2026-12-18, Loki 3.7.10, VictoriaLogs v1.56, 20 lines
+  a second; X-Loki-VL-Backend-Calls; before = this change's base, after = this
+  change; one sample each, medians of three for moved windows):
+
+  | cell | phase | Loki ms | main ms (calls) | before ms (calls) | after ms (calls) |
+  |---|---|---|---|---|---|
+  | --strict 1h | cold | 80 | 57 (1) | 158 (4) | 97 (4) |
+  | --strict 1h | moved 60 s | 22 | 5 (1) | 86 (4) | 23 (4) |
+  | --strict 1h | inside | 2 | 1 (0) | 80 (3) | 22 (2) |
+  | --strict 6h | cold | 230 | 113 (1) | 375 (4) | 266 (4) |
+  | --strict 6h | moved 60 s | 32 | 7 (1) | 255 (4) | 33 (4) |
+  | --strict 6h | inside | 4 | 1 (0) | 224 (3) | 27 (2) |
+  | --strict 24h | cold | 847 | 277 (1) | 751 (4) | 845 (4) |
+  | --strict 24h | moved 60 s | 31 | 6 (1) | 541 (4) | 38 (4) |
+  | --strict 24h | inside | 33 | 1 (0) | 488 (3) | 32 (2) |
+  | --keep-empty 24h | cold | 1,038 | 267 (2) | 312 (5) | 300 (5) |
+  | --keep-empty 24h | moved 60 s | 33 | 6 (1) | 80 (4) | 34 (4) |
+  | --keep-empty 24h | inside | 4 | 1 (0) | 54 (3) | 29 (2) |
+  | --strict 24h, a window with candidates | cold | 83 (400) | 181 (1, 200) | 22 (3, 400) | 24 (4, 400) |
+
+  The screen's outcome per request (loki_vl_proxy_internal_operation_total,
+  operation logfmt_flag_screen): cold windows read once and keep 2/7/25
+  hours at 1h/6h/24h; a moved window reads its new part alone (narrowed, the
+  kept hours hit); a window inside reads nothing (warm). Direct VictoriaLogs
+  timing of the lowered reads at 24h: the --strict count over the window
+  442-528 ms, the --keep-empty count 52-59 ms, the count of one hour 11-12 ms,
+  the unflagged stats 15-17 ms; the count and the unflagged stats at once
+  take the count's time. Two clients asking the same window at once: 4 calls
+  in all, as one client alone (the second is answered by the first's reads).
+  A window the screen does not prove clean drops the unflagged answer
+  started beside the count: its first request on a replica makes one call
+  more than before, the next ones none. Measured again with the memo (same
+  stack, `lf-perbad`, --strict, 400 as Loki): 24h cold 4 calls (before 3),
+  repeat 3/0/0, moved 60 s 3/3/3 (before 3/2/3), inside 3 (before 3); 6h
+  cold 3, moved 3/3/3, inside 3, as before; times 24-31 ms after, 25-32 ms
+  before. The clean control (--strict 24h) after the memo: cold 653 ms (4),
+  moved 26 ms (4), inside 24 ms (2); before 718 / 504 / 536 ms.
+
+  The key holds, each length-prefixed and hashed: the verdict version, the
+  VictoriaLogs gate set, the request's scope (tenant, routing, forwarded
+  identity; a key computed with forwarded credentials stays on its replica),
+  the count's filter text (the selector and the candidates filter, which
+  carries the flags and the grouping labels) and the hour. Only a clean count
+  is kept; an hour near now never is. A delete only removes rows, so a clean
+  hour stays clean; a row ingested into a settled hour later than the
+  freshness window shows once the verdict expires, as for every settled
+  answer. The count is a /select/logsql/query read without a row limit, so it
+  takes a heavy-query slot from -backend-heavy-query-min-range (6h) on, as
+  before; a request's two reads beside each other may hold two.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'sum by (path) (rate({app="lf-perline"} | logfmt --keep-empty [5m]))'
+    start: 'now-24h'
+    end: 'now'
+    step: '60'
+  headers:
+    X-Scope-OrgID: "0"
+compare:
+  mode: exact
+  fields: [data.result]
+  expect: |
+    The answer of the query without the flags, as before; a window inside
+    kept hours sends the count no read, a moved window counts its new part
+    alone.
+gap:
+  status: fixed
+  fixed_by: "this change"
+  impact: explore-visible
+  visual: none
+  visual_reason: 'a latency change: every answer is the one the screen gave before, proven by the cache-on/off tests and the flags differential'
+  effort: M
+  area: 'internal/proxy/logfmt_flag_screen_cache.go (flagScreenSpan, storeFlagScreenClean); internal/proxy/logfmt_flag_candidates.go (logfmtFlagCandidates, serveFlagsByCandidates)'
+  loki: 'answers from its results cache per split; the flags change no cost there'
+  proxy: 'settled clean hours kept in the shared tiers; the unflagged answer asked beside the count'
+  planned_test: 'TestFlagScreenCleanKeyKeepsEveryFieldApart, TestLogfmtFlagScreenKeepsSettledHoursClean, TestLogfmtFlagScreenKeepsNothingWithCandidates, TestLogfmtFlagScreenUndecidedAsksAfter, TestLogfmtFlagScreenAsksUnflaggedBeside (internal/proxy); TestFleet_LogfmtFlagScreenVerdictsReachPeers (test/e2e-fleet)'
+  clusters: []

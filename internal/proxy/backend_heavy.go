@@ -183,6 +183,18 @@ func (l *heavyQueryLimiter) acquireUntil(ctx context.Context, tenant string, dea
 	}
 }
 
+// acquireSpare takes a slot only when one is free now, no call waits for one and another stays free after it: a call
+// that may be thrown away (logfmt_identity_early.go) never makes another call wait, its own request's included.
+func (l *heavyQueryLimiter) acquireSpare(tenant string) (func(), bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.inUse+1 >= l.capacity || len(l.waiters) > 0 {
+		return nil, false
+	}
+	l.grantLocked(tenant)
+	return l.releaseFunc(tenant), true
+}
+
 // abandon removes w from the queue. It reports true when w was granted a slot
 // concurrently, in which case the caller owns that slot.
 func (l *heavyQueryLimiter) abandon(w *heavyQueryWaiter) bool {
@@ -496,6 +508,9 @@ func (p *Proxy) admitBackendRequest(ctx context.Context, path string, params url
 	switch {
 	case statsSplitPart(ctx):
 		// A part of a split scan: the scan holds one heavy-query slot for all its parts (statsSplitFetch).
+		return noAdmission, nil
+	case ctx.Value(logfmtIdentityEarlySlotKey{}) != nil:
+		// A line read started before its verdict took its slot already, a spare one (startLogfmtIdentityEarlyRead).
 		return noAdmission, nil
 	case isInventoryCount(ctx):
 		// A bucket row count reads less than the listing it stands in for

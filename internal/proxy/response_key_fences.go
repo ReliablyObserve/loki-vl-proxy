@@ -3,6 +3,7 @@ package proxy
 import (
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -76,6 +77,7 @@ func responseKeyFencesForMode(r *http.Request, query string, site responseKeySit
 	var b fenceChain
 	b.add(orderedJSONVectorFence(r, query, other, jsonWord))
 	b.add(bareJSONMetricFence(r, query, jsonWord))
+	b.add(sentParserFlagsFence(r, logfmtWord))
 	if site == responseKeyInnerQueryRange {
 		b.add(logfmtPresenceFence(r, query, logfmtWord))
 	}
@@ -484,8 +486,12 @@ func keepUnwrapIdentityResponseKeyVersion(query string) string {
 // stream's, so a stream labelled severity="error" whose lines carry structured metadata level="debug" said debug on
 // every chain-served query, and a `| detected_level` filter kept those rows by that value). v1 named only the first
 // change, v2 (never released) the first two. v4: a series read per stream from a stream without a level label carried
-// no detected_level, where Loki gives its lines' level (semantics/detected-level-stream-stats-without-level).
-const streamLevelSeriesResponseVersion = "@stream-level-series-v4:"
+// no detected_level, where Loki gives its lines' level (semantics/detected-level-stream-stats-without-level). v5: the
+// bare-parser raw-row read named a series with the level a parser stage wrote into the row from the line, where Loki
+// keeps the detected_level stored with it (semantics/raw-metric-detected-level-stored-value); and a log range function
+// over one bare `| logfmt` (operands included) was answered per stream, where Loki's series hold every key the parser
+// extracts (semantics/ungrouped-logfmt-count-drops-parsed-labels, logfmt_identity_route.go).
+const streamLevelSeriesResponseVersion = "@stream-level-series-v5:"
 
 // streamLevelSeriesResponseKeyVersion is the fence of a query whose VictoriaLogs read may carry the detected_level
 // chain (levelChainReadIn: any metric query, any query naming detected_level), and of a
@@ -762,4 +768,19 @@ func dropReadResponseKeyVersion(query string, other bool) string {
 		return dropReadResponseVersion
 	}
 	return ""
+}
+
+// sentParserFlagsFence keys an answer to a query whose handler text left out its logfmt flags with the query as sent
+// (sentParserFlagsText), length-prefixed: the identity route reads the lines with the flags (logfmtIdentityStageOf),
+// so that answer is never the one of the same query without them. logfmtWord is whether the query holds the word
+// logfmt.
+func sentParserFlagsFence(r *http.Request, logfmtWord bool) string {
+	if r == nil || !logfmtWord {
+		return ""
+	}
+	sent := sentParserFlagsText(r.Context())
+	if sent == "" {
+		return ""
+	}
+	return ":lfpf" + strconv.Itoa(len(sent)) + ":" + sent
 }

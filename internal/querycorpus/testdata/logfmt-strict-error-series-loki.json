@@ -1,0 +1,303 @@
+{
+  "answers": {
+    "count_over_time({job=\"kf\"} | logfmt --strict [5m])": {
+      "instant": [
+        {
+          "status": 200,
+          "content_type": "",
+          "body": ""
+        }
+      ],
+      "step\u003crange": [
+        {
+          "status": 400,
+          "content_type": "text/plain; charset=utf-8",
+          "body": "pipeline error: 'LogfmtParserErr' for series: '{__error__=\"LogfmtParserErr\", __error_details__=\"logfmt syntax error at pos 2 : unexpected '\\\"'\", cluster=\"c2\", detected_level=\"error\", job=\"kf\", k8s_namespace_name=\"ns-1\", service_name=\"checkout\"}'.\nUse a label filter to intentionally skip this error. (e.g | __error__!=\"LogfmtParserErr\").\nTo skip all potential errors you can match empty errors.(e.g __error__=\"\")\nThe label filter can also be specified after unwrap. (e.g | unwrap latency | __error__=\"\" )\n"
+        },
+        {
+          "status": 400,
+          "content_type": "text/plain; charset=utf-8",
+          "body": "pipeline error: 'LogfmtParserErr' for series: '{__error__=\"LogfmtParserErr\", __error_details__=\"logfmt syntax error at pos 2 : unexpected '\\\"'\", cluster=\"c1\", detected_level=\"info\", job=\"kf\", service_name=\"checkout\"}'.\nUse a label filter to intentionally skip this error. (e.g | __error__!=\"LogfmtParserErr\").\nTo skip all potential errors you can match empty errors.(e.g __error__=\"\")\nThe label filter can also be specified after unwrap. (e.g | unwrap latency | __error__=\"\" )\n"
+        }
+      ],
+      "step=range": [
+        {
+          "status": 400,
+          "content_type": "text/plain; charset=utf-8",
+          "body": "pipeline error: 'LogfmtParserErr' for series: '{__error__=\"LogfmtParserErr\", __error_details__=\"logfmt syntax error at pos 2 : unexpected '\\\"'\", cluster=\"c2\", detected_level=\"error\", job=\"kf\", k8s_namespace_name=\"ns-1\", service_name=\"checkout\"}'.\nUse a label filter to intentionally skip this error. (e.g | __error__!=\"LogfmtParserErr\").\nTo skip all potential errors you can match empty errors.(e.g __error__=\"\")\nThe label filter can also be specified after unwrap. (e.g | unwrap latency | __error__=\"\" )\n"
+        },
+        {
+          "status": 400,
+          "content_type": "text/plain; charset=utf-8",
+          "body": "pipeline error: 'LogfmtParserErr' for series: '{__error__=\"LogfmtParserErr\", __error_details__=\"logfmt syntax error at pos 2 : unexpected '\\\"'\", cluster=\"c1\", detected_level=\"info\", job=\"kf\", service_name=\"checkout\"}'.\nUse a label filter to intentionally skip this error. (e.g | __error__!=\"LogfmtParserErr\").\nTo skip all potential errors you can match empty errors.(e.g __error__=\"\")\nThe label filter can also be specified after unwrap. (e.g | unwrap latency | __error__=\"\" )\n"
+        }
+      ],
+      "step\u003erange": [
+        {
+          "status": 400,
+          "content_type": "text/plain; charset=utf-8",
+          "body": "pipeline error: 'LogfmtParserErr' for series: '{__error__=\"LogfmtParserErr\", __error_details__=\"logfmt syntax error at pos 2 : unexpected '\\\"'\", cluster=\"c2\", detected_level=\"error\", job=\"kf\", k8s_namespace_name=\"ns-1\", service_name=\"checkout\"}'.\nUse a label filter to intentionally skip this error. (e.g | __error__!=\"LogfmtParserErr\").\nTo skip all potential errors you can match empty errors.(e.g __error__=\"\")\nThe label filter can also be specified after unwrap. (e.g | unwrap latency | __error__=\"\" )\n"
+        },
+        {
+          "status": 400,
+          "content_type": "text/plain; charset=utf-8",
+          "body": "pipeline error: 'LogfmtParserErr' for series: '{__error__=\"LogfmtParserErr\", __error_details__=\"logfmt syntax error at pos 2 : unexpected '\\\"'\", cluster=\"c1\", detected_level=\"info\", job=\"kf\", service_name=\"checkout\"}'.\nUse a label filter to intentionally skip this error. (e.g | __error__!=\"LogfmtParserErr\").\nTo skip all potential errors you can match empty errors.(e.g __error__=\"\")\nThe label filter can also be specified after unwrap. (e.g | unwrap latency | __error__=\"\" )\n"
+        }
+      ]
+    },
+    "sum by (level) (count_over_time({job=\"kf\"} | logfmt --strict [5m]))": {
+      "instant": [
+        {
+          "status": 200,
+          "content_type": "",
+          "body": ""
+        }
+      ],
+      "step\u003crange": [
+        {
+          "status": 400,
+          "content_type": "text/plain; charset=utf-8",
+          "body": "pipeline error: 'LogfmtParserErr' for series: '{__error__=\"LogfmtParserErr\", __error_details__=\"logfmt syntax error at pos 2 : unexpected '\\\"'\", cluster=\"c1\", detected_level=\"info\", job=\"kf\", service_name=\"checkout\"}'.\nUse a label filter to intentionally skip this error. (e.g | __error__!=\"LogfmtParserErr\").\nTo skip all potential errors you can match empty errors.(e.g __error__=\"\")\nThe label filter can also be specified after unwrap. (e.g | unwrap latency | __error__=\"\" )\n"
+        },
+        {
+          "status": 400,
+          "content_type": "text/plain; charset=utf-8",
+          "body": "pipeline error: 'LogfmtParserErr' for series: '{__error__=\"LogfmtParserErr\", __error_details__=\"logfmt syntax error at pos 2 : unexpected '\\\"'\", cluster=\"c2\", detected_level=\"error\", job=\"kf\", k8s_namespace_name=\"ns-1\", service_name=\"checkout\"}'.\nUse a label filter to intentionally skip this error. (e.g | __error__!=\"LogfmtParserErr\").\nTo skip all potential errors you can match empty errors.(e.g __error__=\"\")\nThe label filter can also be specified after unwrap. (e.g | unwrap latency | __error__=\"\" )\n"
+        }
+      ],
+      "step=range": [
+        {
+          "status": 400,
+          "content_type": "text/plain; charset=utf-8",
+          "body": "pipeline error: 'LogfmtParserErr' for series: '{__error__=\"LogfmtParserErr\", __error_details__=\"logfmt syntax error at pos 2 : unexpected '\\\"'\", cluster=\"c2\", detected_level=\"error\", job=\"kf\", k8s_namespace_name=\"ns-1\", service_name=\"checkout\"}'.\nUse a label filter to intentionally skip this error. (e.g | __error__!=\"LogfmtParserErr\").\nTo skip all potential errors you can match empty errors.(e.g __error__=\"\")\nThe label filter can also be specified after unwrap. (e.g | unwrap latency | __error__=\"\" )\n"
+        },
+        {
+          "status": 400,
+          "content_type": "text/plain; charset=utf-8",
+          "body": "pipeline error: 'LogfmtParserErr' for series: '{__error__=\"LogfmtParserErr\", __error_details__=\"logfmt syntax error at pos 2 : unexpected '\\\"'\", cluster=\"c1\", detected_level=\"info\", job=\"kf\", service_name=\"checkout\"}'.\nUse a label filter to intentionally skip this error. (e.g | __error__!=\"LogfmtParserErr\").\nTo skip all potential errors you can match empty errors.(e.g __error__=\"\")\nThe label filter can also be specified after unwrap. (e.g | unwrap latency | __error__=\"\" )\n"
+        }
+      ],
+      "step\u003erange": [
+        {
+          "status": 400,
+          "content_type": "text/plain; charset=utf-8",
+          "body": "pipeline error: 'LogfmtParserErr' for series: '{__error__=\"LogfmtParserErr\", __error_details__=\"logfmt syntax error at pos 2 : unexpected '\\\"'\", cluster=\"c2\", detected_level=\"error\", job=\"kf\", k8s_namespace_name=\"ns-1\", service_name=\"checkout\"}'.\nUse a label filter to intentionally skip this error. (e.g | __error__!=\"LogfmtParserErr\").\nTo skip all potential errors you can match empty errors.(e.g __error__=\"\")\nThe label filter can also be specified after unwrap. (e.g | unwrap latency | __error__=\"\" )\n"
+        },
+        {
+          "status": 400,
+          "content_type": "text/plain; charset=utf-8",
+          "body": "pipeline error: 'LogfmtParserErr' for series: '{__error__=\"LogfmtParserErr\", __error_details__=\"logfmt syntax error at pos 2 : unexpected '\\\"'\", cluster=\"c1\", detected_level=\"info\", job=\"kf\", service_name=\"checkout\"}'.\nUse a label filter to intentionally skip this error. (e.g | __error__!=\"LogfmtParserErr\").\nTo skip all potential errors you can match empty errors.(e.g __error__=\"\")\nThe label filter can also be specified after unwrap. (e.g | unwrap latency | __error__=\"\" )\n"
+        }
+      ]
+    },
+    "sum by (zone_code) (count_over_time({job=\"kf\"} | logfmt --strict [5m]))": {
+      "instant": [
+        {
+          "status": 200,
+          "content_type": "",
+          "body": ""
+        }
+      ],
+      "step\u003crange": [
+        {
+          "status": 400,
+          "content_type": "text/plain; charset=utf-8",
+          "body": "pipeline error: 'LogfmtParserErr' for series: '{__error__=\"LogfmtParserErr\", __error_details__=\"logfmt syntax error at pos 2 : unexpected '\\\"'\", cluster=\"c2\", detected_level=\"error\", job=\"kf\", k8s_namespace_name=\"ns-1\", service_name=\"checkout\"}'.\nUse a label filter to intentionally skip this error. (e.g | __error__!=\"LogfmtParserErr\").\nTo skip all potential errors you can match empty errors.(e.g __error__=\"\")\nThe label filter can also be specified after unwrap. (e.g | unwrap latency | __error__=\"\" )\n"
+        },
+        {
+          "status": 400,
+          "content_type": "text/plain; charset=utf-8",
+          "body": "pipeline error: 'LogfmtParserErr' for series: '{__error__=\"LogfmtParserErr\", __error_details__=\"logfmt syntax error at pos 2 : unexpected '\\\"'\", cluster=\"c1\", detected_level=\"info\", job=\"kf\", service_name=\"checkout\"}'.\nUse a label filter to intentionally skip this error. (e.g | __error__!=\"LogfmtParserErr\").\nTo skip all potential errors you can match empty errors.(e.g __error__=\"\")\nThe label filter can also be specified after unwrap. (e.g | unwrap latency | __error__=\"\" )\n"
+        }
+      ],
+      "step=range": [
+        {
+          "status": 400,
+          "content_type": "text/plain; charset=utf-8",
+          "body": "pipeline error: 'LogfmtParserErr' for series: '{__error__=\"LogfmtParserErr\", __error_details__=\"logfmt syntax error at pos 2 : unexpected '\\\"'\", cluster=\"c2\", detected_level=\"error\", job=\"kf\", k8s_namespace_name=\"ns-1\", service_name=\"checkout\"}'.\nUse a label filter to intentionally skip this error. (e.g | __error__!=\"LogfmtParserErr\").\nTo skip all potential errors you can match empty errors.(e.g __error__=\"\")\nThe label filter can also be specified after unwrap. (e.g | unwrap latency | __error__=\"\" )\n"
+        },
+        {
+          "status": 400,
+          "content_type": "text/plain; charset=utf-8",
+          "body": "pipeline error: 'LogfmtParserErr' for series: '{__error__=\"LogfmtParserErr\", __error_details__=\"logfmt syntax error at pos 2 : unexpected '\\\"'\", cluster=\"c1\", detected_level=\"info\", job=\"kf\", service_name=\"checkout\"}'.\nUse a label filter to intentionally skip this error. (e.g | __error__!=\"LogfmtParserErr\").\nTo skip all potential errors you can match empty errors.(e.g __error__=\"\")\nThe label filter can also be specified after unwrap. (e.g | unwrap latency | __error__=\"\" )\n"
+        }
+      ],
+      "step\u003erange": [
+        {
+          "status": 400,
+          "content_type": "text/plain; charset=utf-8",
+          "body": "pipeline error: 'LogfmtParserErr' for series: '{__error__=\"LogfmtParserErr\", __error_details__=\"logfmt syntax error at pos 2 : unexpected '\\\"'\", cluster=\"c2\", detected_level=\"error\", job=\"kf\", k8s_namespace_name=\"ns-1\", service_name=\"checkout\"}'.\nUse a label filter to intentionally skip this error. (e.g | __error__!=\"LogfmtParserErr\").\nTo skip all potential errors you can match empty errors.(e.g __error__=\"\")\nThe label filter can also be specified after unwrap. (e.g | unwrap latency | __error__=\"\" )\n"
+        },
+        {
+          "status": 400,
+          "content_type": "text/plain; charset=utf-8",
+          "body": "pipeline error: 'LogfmtParserErr' for series: '{__error__=\"LogfmtParserErr\", __error_details__=\"logfmt syntax error at pos 2 : unexpected '\\\"'\", cluster=\"c1\", detected_level=\"info\", job=\"kf\", service_name=\"checkout\"}'.\nUse a label filter to intentionally skip this error. (e.g | __error__!=\"LogfmtParserErr\").\nTo skip all potential errors you can match empty errors.(e.g __error__=\"\")\nThe label filter can also be specified after unwrap. (e.g | unwrap latency | __error__=\"\" )\n"
+        }
+      ]
+    }
+  },
+  "failing": {
+    "count_over_time({job=\"kf\"} | logfmt --strict [5m])": [
+      {
+        "ts": 1767221156137500000,
+        "series": "{__error__=\"LogfmtParserErr\", __error_details__=\"logfmt syntax error at pos 2 : unexpected '\\\"'\", cluster=\"c1\", detected_level=\"info\", job=\"kf\", service_name=\"checkout\"}"
+      },
+      {
+        "ts": 1767221268356500001,
+        "series": "{__error__=\"LogfmtParserErr\", __error_details__=\"logfmt syntax error at pos 2 : unexpected '\\\"'\", cluster=\"c2\", detected_level=\"error\", job=\"kf\", k8s_namespace_name=\"ns-1\", service_name=\"checkout\"}"
+      },
+      {
+        "ts": 1767221381575500002,
+        "series": "{__error__=\"LogfmtParserErr\", __error_details__=\"logfmt syntax error at pos 2 : unexpected '\\\"'\", cluster=\"c1\", detected_level=\"info\", job=\"kf\", service_name=\"checkout\"}"
+      },
+      {
+        "ts": 1767221493794500003,
+        "series": "{__error__=\"LogfmtParserErr\", __error_details__=\"logfmt syntax error at pos 2 : unexpected '\\\"'\", cluster=\"c2\", detected_level=\"error\", job=\"kf\", k8s_namespace_name=\"ns-1\", service_name=\"checkout\"}"
+      },
+      {
+        "ts": 1767221606313500004,
+        "series": "{__error__=\"LogfmtParserErr\", __error_details__=\"logfmt syntax error at pos 2 : unexpected '\\\"'\", cluster=\"c1\", detected_level=\"info\", job=\"kf\", service_name=\"checkout\"}"
+      },
+      {
+        "ts": 1767221718532500005,
+        "series": "{__error__=\"LogfmtParserErr\", __error_details__=\"logfmt syntax error at pos 2 : unexpected '\\\"'\", cluster=\"c2\", detected_level=\"error\", job=\"kf\", k8s_namespace_name=\"ns-1\", service_name=\"checkout\"}"
+      },
+      {
+        "ts": 1767221831751500006,
+        "series": "{__error__=\"LogfmtParserErr\", __error_details__=\"logfmt syntax error at pos 2 : unexpected '\\\"'\", cluster=\"c1\", detected_level=\"info\", job=\"kf\", service_name=\"checkout\"}"
+      },
+      {
+        "ts": 1767222056489500008,
+        "series": "{__error__=\"LogfmtParserErr\", __error_details__=\"logfmt syntax error at pos 2 : unexpected '\\\"'\", cluster=\"c2\", detected_level=\"error\", job=\"kf\", k8s_namespace_name=\"ns-1\", service_name=\"checkout\"}"
+      },
+      {
+        "ts": 1767222168708500009,
+        "series": "{__error__=\"LogfmtParserErr\", __error_details__=\"logfmt syntax error at pos 2 : unexpected '\\\"'\", cluster=\"c1\", detected_level=\"info\", job=\"kf\", service_name=\"checkout\"}"
+      },
+      {
+        "ts": 1767223068360500017,
+        "series": "{__error__=\"LogfmtParserErr\", __error_details__=\"logfmt syntax error at pos 2 : unexpected '\\\"'\", cluster=\"c2\", detected_level=\"error\", job=\"kf\", k8s_namespace_name=\"ns-1\", service_name=\"checkout\"}"
+      },
+      {
+        "ts": 1767223968798500019,
+        "series": "{__error__=\"LogfmtParserErr\", __error_details__=\"logfmt syntax error at pos 30 : unterminated quoted value\", cluster=\"c2\", detected_level=\"error\", job=\"kf\", k8s_namespace_name=\"ns-1\", level=\"error\", service_name=\"checkout\"}"
+      },
+      {
+        "ts": 1767224081317500020,
+        "series": "{__error__=\"LogfmtParserErr\", __error_details__=\"logfmt syntax error at pos 1 : unexpected '='\", cluster=\"c1\", detected_level=\"info\", job=\"kf\", service_name=\"checkout\"}"
+      },
+      {
+        "ts": 1767225093188500029,
+        "series": "{__error__=\"LogfmtParserErr\", __error_details__=\"logfmt syntax error at pos 15 : unexpected '\\\"'\", cluster=\"c1\", detected_level=\"info\", job=\"kf\", service_name=\"checkout\"}"
+      }
+    ],
+    "sum by (level) (count_over_time({job=\"kf\"} | logfmt --strict [5m]))": [
+      {
+        "ts": 1767221156137500000,
+        "series": "{__error__=\"LogfmtParserErr\", __error_details__=\"logfmt syntax error at pos 2 : unexpected '\\\"'\", cluster=\"c1\", detected_level=\"info\", job=\"kf\", service_name=\"checkout\"}"
+      },
+      {
+        "ts": 1767221268356500001,
+        "series": "{__error__=\"LogfmtParserErr\", __error_details__=\"logfmt syntax error at pos 2 : unexpected '\\\"'\", cluster=\"c2\", detected_level=\"error\", job=\"kf\", k8s_namespace_name=\"ns-1\", service_name=\"checkout\"}"
+      },
+      {
+        "ts": 1767221381575500002,
+        "series": "{__error__=\"LogfmtParserErr\", __error_details__=\"logfmt syntax error at pos 2 : unexpected '\\\"'\", cluster=\"c1\", detected_level=\"info\", job=\"kf\", service_name=\"checkout\"}"
+      },
+      {
+        "ts": 1767221493794500003,
+        "series": "{__error__=\"LogfmtParserErr\", __error_details__=\"logfmt syntax error at pos 2 : unexpected '\\\"'\", cluster=\"c2\", detected_level=\"error\", job=\"kf\", k8s_namespace_name=\"ns-1\", service_name=\"checkout\"}"
+      },
+      {
+        "ts": 1767221606313500004,
+        "series": "{__error__=\"LogfmtParserErr\", __error_details__=\"logfmt syntax error at pos 2 : unexpected '\\\"'\", cluster=\"c1\", detected_level=\"info\", job=\"kf\", service_name=\"checkout\"}"
+      },
+      {
+        "ts": 1767221718532500005,
+        "series": "{__error__=\"LogfmtParserErr\", __error_details__=\"logfmt syntax error at pos 2 : unexpected '\\\"'\", cluster=\"c2\", detected_level=\"error\", job=\"kf\", k8s_namespace_name=\"ns-1\", service_name=\"checkout\"}"
+      },
+      {
+        "ts": 1767221831751500006,
+        "series": "{__error__=\"LogfmtParserErr\", __error_details__=\"logfmt syntax error at pos 2 : unexpected '\\\"'\", cluster=\"c1\", detected_level=\"info\", job=\"kf\", service_name=\"checkout\"}"
+      },
+      {
+        "ts": 1767222056489500008,
+        "series": "{__error__=\"LogfmtParserErr\", __error_details__=\"logfmt syntax error at pos 2 : unexpected '\\\"'\", cluster=\"c2\", detected_level=\"error\", job=\"kf\", k8s_namespace_name=\"ns-1\", service_name=\"checkout\"}"
+      },
+      {
+        "ts": 1767222168708500009,
+        "series": "{__error__=\"LogfmtParserErr\", __error_details__=\"logfmt syntax error at pos 2 : unexpected '\\\"'\", cluster=\"c1\", detected_level=\"info\", job=\"kf\", service_name=\"checkout\"}"
+      },
+      {
+        "ts": 1767223068360500017,
+        "series": "{__error__=\"LogfmtParserErr\", __error_details__=\"logfmt syntax error at pos 2 : unexpected '\\\"'\", cluster=\"c2\", detected_level=\"error\", job=\"kf\", k8s_namespace_name=\"ns-1\", service_name=\"checkout\"}"
+      },
+      {
+        "ts": 1767223968798500019,
+        "series": "{__error__=\"LogfmtParserErr\", __error_details__=\"logfmt syntax error at pos 30 : unterminated quoted value\", cluster=\"c2\", detected_level=\"error\", job=\"kf\", k8s_namespace_name=\"ns-1\", level=\"error\", service_name=\"checkout\"}"
+      },
+      {
+        "ts": 1767224081317500020,
+        "series": "{__error__=\"LogfmtParserErr\", __error_details__=\"logfmt syntax error at pos 1 : unexpected '='\", cluster=\"c1\", detected_level=\"info\", job=\"kf\", service_name=\"checkout\"}"
+      },
+      {
+        "ts": 1767225093188500029,
+        "series": "{__error__=\"LogfmtParserErr\", __error_details__=\"logfmt syntax error at pos 15 : unexpected '\\\"'\", cluster=\"c1\", detected_level=\"info\", job=\"kf\", service_name=\"checkout\"}"
+      }
+    ],
+    "sum by (zone_code) (count_over_time({job=\"kf\"} | logfmt --strict [5m]))": [
+      {
+        "ts": 1767221156137500000,
+        "series": "{__error__=\"LogfmtParserErr\", __error_details__=\"logfmt syntax error at pos 2 : unexpected '\\\"'\", cluster=\"c1\", detected_level=\"info\", job=\"kf\", service_name=\"checkout\"}"
+      },
+      {
+        "ts": 1767221268356500001,
+        "series": "{__error__=\"LogfmtParserErr\", __error_details__=\"logfmt syntax error at pos 2 : unexpected '\\\"'\", cluster=\"c2\", detected_level=\"error\", job=\"kf\", k8s_namespace_name=\"ns-1\", service_name=\"checkout\"}"
+      },
+      {
+        "ts": 1767221381575500002,
+        "series": "{__error__=\"LogfmtParserErr\", __error_details__=\"logfmt syntax error at pos 2 : unexpected '\\\"'\", cluster=\"c1\", detected_level=\"info\", job=\"kf\", service_name=\"checkout\"}"
+      },
+      {
+        "ts": 1767221493794500003,
+        "series": "{__error__=\"LogfmtParserErr\", __error_details__=\"logfmt syntax error at pos 2 : unexpected '\\\"'\", cluster=\"c2\", detected_level=\"error\", job=\"kf\", k8s_namespace_name=\"ns-1\", service_name=\"checkout\"}"
+      },
+      {
+        "ts": 1767221606313500004,
+        "series": "{__error__=\"LogfmtParserErr\", __error_details__=\"logfmt syntax error at pos 2 : unexpected '\\\"'\", cluster=\"c1\", detected_level=\"info\", job=\"kf\", service_name=\"checkout\"}"
+      },
+      {
+        "ts": 1767221718532500005,
+        "series": "{__error__=\"LogfmtParserErr\", __error_details__=\"logfmt syntax error at pos 2 : unexpected '\\\"'\", cluster=\"c2\", detected_level=\"error\", job=\"kf\", k8s_namespace_name=\"ns-1\", service_name=\"checkout\"}"
+      },
+      {
+        "ts": 1767221831751500006,
+        "series": "{__error__=\"LogfmtParserErr\", __error_details__=\"logfmt syntax error at pos 2 : unexpected '\\\"'\", cluster=\"c1\", detected_level=\"info\", job=\"kf\", service_name=\"checkout\"}"
+      },
+      {
+        "ts": 1767222056489500008,
+        "series": "{__error__=\"LogfmtParserErr\", __error_details__=\"logfmt syntax error at pos 2 : unexpected '\\\"'\", cluster=\"c2\", detected_level=\"error\", job=\"kf\", k8s_namespace_name=\"ns-1\", service_name=\"checkout\"}"
+      },
+      {
+        "ts": 1767222168708500009,
+        "series": "{__error__=\"LogfmtParserErr\", __error_details__=\"logfmt syntax error at pos 2 : unexpected '\\\"'\", cluster=\"c1\", detected_level=\"info\", job=\"kf\", service_name=\"checkout\"}"
+      },
+      {
+        "ts": 1767223068360500017,
+        "series": "{__error__=\"LogfmtParserErr\", __error_details__=\"logfmt syntax error at pos 2 : unexpected '\\\"'\", cluster=\"c2\", detected_level=\"error\", job=\"kf\", k8s_namespace_name=\"ns-1\", service_name=\"checkout\"}"
+      },
+      {
+        "ts": 1767223968798500019,
+        "series": "{__error__=\"LogfmtParserErr\", __error_details__=\"logfmt syntax error at pos 30 : unterminated quoted value\", cluster=\"c2\", detected_level=\"error\", job=\"kf\", k8s_namespace_name=\"ns-1\", level=\"error\", service_name=\"checkout\"}"
+      },
+      {
+        "ts": 1767224081317500020,
+        "series": "{__error__=\"LogfmtParserErr\", __error_details__=\"logfmt syntax error at pos 1 : unexpected '='\", cluster=\"c1\", detected_level=\"info\", job=\"kf\", service_name=\"checkout\"}"
+      },
+      {
+        "ts": 1767225093188500029,
+        "series": "{__error__=\"LogfmtParserErr\", __error_details__=\"logfmt syntax error at pos 15 : unexpected '\\\"'\", cluster=\"c1\", detected_level=\"info\", job=\"kf\", service_name=\"checkout\"}"
+      }
+    ]
+  }
+}
