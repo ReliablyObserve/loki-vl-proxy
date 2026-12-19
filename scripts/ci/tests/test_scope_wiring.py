@@ -64,7 +64,7 @@ STACK_GATE = "${{ !cancelled() && (needs.scope.outputs.stack != 'false' || %s) }
 # A stack job: it needs the image, which only runs for a stack path or a selected job.
 STACK_IMAGE_GATE = "${{ !cancelled() && needs.image.result == 'success' && (needs.scope.outputs.stack != 'false' || %s) }}"
 # Jobs that read nothing `test` produces: they start next to the unit test shards.
-INDEPENDENT_OF_TEST = ("tuple-contract", "fuzz-smoke-shard", "race-stress-shard", "docker", "stress-tests",
+INDEPENDENT_OF_TEST = ("tuple-contract", "fuzz-smoke-shard", "metric-replay-shard", "race-stress-shard", "docker", "stress-tests",
                        "memory-leak-tests", "tuple-smoke", "e2e-compat-group", "e2e-fleet", "e2e-ui")
 # A job that downloads what `test` produced: no status function, so it runs only after a green `test`.
 NEEDS_RUN_GATE = "${{ needs.scope.outputs.product != 'false' || %s }}"
@@ -80,13 +80,15 @@ CI_GATES = {
     "e2e-ui": STACK_IMAGE_GATE,
     "tuple-contract": CANONICAL_GATE,
     "fuzz-smoke-shard": CANONICAL_GATE,
+    "metric-replay-shard": CANONICAL_GATE,
     "race-stress-shard": CANONICAL_GATE,
     "docker": CANONICAL_GATE,
     "stress-tests": CANONICAL_GATE,
     "memory-leak-tests": CANONICAL_GATE,
     "conformance": NEEDS_RUN_GATE,
 }
-AGGREGATORS = {"e2e-compat": "e2e-compat-group", "race-stress": "race-stress-shard", "fuzz-smoke": "fuzz-smoke-shard"}
+AGGREGATORS = {"e2e-compat": "e2e-compat-group", "race-stress": "race-stress-shard", "fuzz-smoke": "fuzz-smoke-shard",
+               "metric-replay": "metric-replay-shard"}
 # The gate of every other workflow's selectable job: (file, job) -> (lane output, the ids it tests).
 WORKFLOW_LANES = {
     ("compat-loki.yaml", "loki-pinned"): "stack",
