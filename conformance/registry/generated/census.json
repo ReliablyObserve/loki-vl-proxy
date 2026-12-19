@@ -2008,6 +2008,8 @@
     "cmd/proxy/main_test.go | tail-reads-settled-rows",
     "cmd/proxy/peer_config_test.go | peer-cache-push-replay",
     "cmd/proxy/peer_config_test.go | peer-cache-read-hedge",
+    "cmd/proxy/query_analytics_mode_test.go | observability-query-flow",
+    "cmd/proxy/query_analytics_mode_test.go | observability-slow-query-log",
     "cmd/proxy/query_complexity_flags_test.go | query-complexity-limits",
     "cmd/proxy/secret_flags_test.go | credential-passthrough-as-configured",
     "cmd/proxy/secret_flags_test.go | delete-api-requires-token",
@@ -3388,6 +3390,8 @@
     "internal/proxy/quantile_reference_test.go | semantics/unwrap-quantile-response-limit",
     "internal/proxy/quantile_slider_harden_test.go | quality/query-range-settled-steps",
     "internal/proxy/quantile_slider_harden_test.go | semantics/unwrap-quantile-response-limit",
+    "internal/proxy/query_analytics_mode_test.go | observability-query-flow",
+    "internal/proxy/query_analytics_mode_test.go | observability-slow-query-log",
     "internal/proxy/query_budget_test.go | query-complexity-limits",
     "internal/proxy/query_caller_test.go | observability-slow-query-log",
     "internal/proxy/query_complexity_test.go | query-complexity-limits",
@@ -4927,6 +4931,7 @@
     "test/e2e-compat/query_stats_test.go | drilldown/logs-footer-query-stats",
     "test/e2e-compat/query_stats_test.go | query-stats-envelope",
     "test/e2e-compat/query_stats_test.go | semantics/query-stats-shards-empty-pieces",
+    "test/e2e-compat/query_visibility_test.go | observability-query-flow",
     "test/e2e-compat/query_visibility_test.go | observability-slow-query-log",
     "test/e2e-compat/range_metric_offset_series_limit_test.go | limits/drilldown-partial-with-warning",
     "test/e2e-compat/range_metric_offset_series_limit_test.go | limits/series-limit-error",
@@ -5212,7 +5217,7 @@
       "operator": 22
     },
     "claiming_tests": {
-      "go": 1249,
+      "go": 1251,
       "playwright": 3
     },
     "page_kinds": {
