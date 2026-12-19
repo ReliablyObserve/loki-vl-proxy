@@ -3254,6 +3254,10 @@
     "internal/proxy/patterns_exact_test.go | drilldown/patterns-full-range-counts",
     "internal/proxy/patterns_exact_test.go | drilldown/patterns-mined-differently",
     "internal/proxy/patterns_exact_test.go | loki_api_v1_patterns",
+    "internal/proxy/patterns_history_failure_test.go | drilldown/patterns-full-range-counts",
+    "internal/proxy/patterns_history_failure_test.go | semantics/error-layer-silent-success",
+    "internal/proxy/patterns_history_failure_test.go | semantics/patterns-history-window-row-bound",
+    "internal/proxy/patterns_history_failure_test.go | vl-shared-query-memory-budget",
     "internal/proxy/patterns_history_parallel_test.go | drilldown/patterns-full-range-counts",
     "internal/proxy/patterns_history_parallel_test.go | loki_api_v1_patterns",
     "internal/proxy/patterns_history_parallel_test.go | patterns-loki-mining",
@@ -5148,7 +5152,7 @@
       "operator": 22
     },
     "claiming_tests": {
-      "go": 1227,
+      "go": 1228,
       "playwright": 3
     },
     "page_kinds": {
