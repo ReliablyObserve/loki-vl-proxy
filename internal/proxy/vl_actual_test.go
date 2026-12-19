@@ -8,14 +8,20 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/iotest"
 	"time"
 )
 
-// conformance: observability-slow-query-log
+// conformance: observability-slow-query-log, observability-query-flow
 func TestVLActualReads(t *testing.T) {
+	t.Run("basic", func(t *testing.T) { testVLActualReads(t, true) })
+	t.Run("detailed", func(t *testing.T) { testVLActualReads(t, false) })
+}
+
+func testVLActualReads(t *testing.T, basic bool) {
 	var attempts atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Vl-Request-Duration-Seconds", "0.002")
@@ -38,7 +44,8 @@ func TestVLActualReads(t *testing.T) {
 			t.Fatalf("analytics off wrapped transport: %T", client.Transport)
 		}
 	}
-	cfg.EnableQueryAnalytics = true
+	cfg.EnableQueryAnalytics = !basic
+	cfg.BasicQueryAnalytics = basic
 	cfg.DebugVLCallsHeader = true
 	p, err := New(cfg)
 	if err != nil {
@@ -63,21 +70,27 @@ func TestVLActualReads(t *testing.T) {
 	read(p.vlGetInner(ctx, "/select/logsql/field_names", url.Values{}))
 	read(p.coldRouter.ColdGet(ctx, "/select/logsql/hits", url.Values{"start": {"invalid"}}))
 	read(p.coldRouter.ColdPost(ctx, "/select/logsql/query", url.Values{"start": {"4102444800000000000"}}))
-	hot, cold := rt.actualVL(), rt.actualCold()
-	if v := backendVisibility(hot, time.Now()); v.ReportedDurations != 3 || v.ReportedUS != 6000 {
-		t.Fatal(v)
-	}
-	for _, bad := range []string{"", "NaN", "-1", "1m2", "1.2.3", "9999999999999999"} {
-		if _, ok := vlReportedDuration(bad); ok {
-			t.Fatal(bad)
+	if basic {
+		if got := rt.basicAttempts.Load(); got != 5 || attempts.Load() != 2 || rt.vlReads != nil {
+			t.Fatalf("basic attempts %d, query attempts %d, details %+v", got, attempts.Load(), rt.vlReads)
 		}
-	}
-	// At log level error the retry closes the 503 without consuming its body.
-	if attempts.Load() != 2 || hot.calls != 3 || hot.raw != 2 || hot.metadata != 1 || hot.errors != 1 || hot.bytes != 4 || hot.dur <= 0 || hot.knownStarts != 2 || hot.oldest.Unix() != 1735689600 || hot.newest.Unix() != 1735693200 {
-		t.Fatalf("hot attempts %+v, query attempts %d", hot, attempts.Load())
-	}
-	if cold.calls != 2 || cold.stats != 1 || cold.raw != 1 || cold.errors != 0 || cold.bytes != 4 || cold.dur <= 0 || cold.knownStarts != 1 || cold.oldest.Unix() != 4102444800 || !cold.newest.IsZero() {
-		t.Fatalf("cold attempts %+v", cold)
+	} else {
+		hot, cold := rt.actualVL(), rt.actualCold()
+		if v := backendVisibility(hot, time.Now()); v.ReportedDurations != 3 || v.ReportedUS != 6000 {
+			t.Fatal(v)
+		}
+		for _, bad := range []string{"", "NaN", "-1", "1m2", "1.2.3", "9999999999999999"} {
+			if _, ok := vlReportedDuration(bad); ok {
+				t.Fatal(bad)
+			}
+		}
+		// At log level error the retry closes the 503 without consuming its body.
+		if attempts.Load() != 2 || hot.calls != 3 || hot.raw != 2 || hot.metadata != 1 || hot.errors != 1 || hot.bytes != 4 || hot.dur <= 0 || hot.knownStarts != 2 || hot.oldest.Unix() != 1735689600 || hot.newest.Unix() != 1735693200 {
+			t.Fatalf("hot attempts %+v, query attempts %d", hot, attempts.Load())
+		}
+		if cold.calls != 2 || cold.stats != 1 || cold.raw != 1 || cold.errors != 0 || cold.bytes != 4 || cold.dur <= 0 || cold.knownStarts != 1 || cold.oldest.Unix() != 4102444800 || !cold.newest.IsZero() {
+			t.Fatalf("cold attempts %+v", cold)
+		}
 	}
 	w := httptest.NewRecorder()
 	p.metrics.Handler(w, httptest.NewRequest("GET", "/metrics", nil))
@@ -93,14 +106,19 @@ func TestVLActualReads(t *testing.T) {
 	}
 }
 
-// conformance: observability-slow-query-log
+// conformance: observability-slow-query-log, observability-query-flow
 func TestVLActualTransport(t *testing.T) {
+	t.Run("basic", func(t *testing.T) { testVLActualTransport(t, true) })
+	t.Run("detailed", func(t *testing.T) { testVLActualTransport(t, false) })
+}
+
+func testVLActualTransport(t *testing.T, basic bool) {
 	rt := newRequestTelemetry()
 	ctx := context.WithValue(t.Context(), requestTelemetryKey, rt)
 	base := &url.URL{Scheme: "http", Host: "backend"}
 	var count int
 	var consumed int64
-	tr := vlActualTransport{backend: base, record: func(age time.Duration, known bool, n int64, dur time.Duration) {
+	tr := vlActualTransport{basic: basic, backend: base, record: func(age time.Duration, known bool, n int64, dur time.Duration) {
 		if age != 0 || known || dur < 0 {
 			t.Errorf("unknown age %v known %t duration %v", age, known, dur)
 		}
@@ -147,9 +165,57 @@ func TestVLActualTransport(t *testing.T) {
 	canceled, cancel := context.WithCancel(ctx)
 	cancel()
 	send(canceled, target, nil, 0, context.Canceled)
+	if basic {
+		if got := rt.basicAttempts.Load(); got != 5 || rt.vlReads != nil || count != 5 || consumed != 2 {
+			t.Fatalf("attempts %d, details %+v, completions %d bytes %d", got, rt.vlReads, count, consumed)
+		}
+		return
+	}
 	got := rt.actualVL()
 	if got.calls != 5 || got.other != 5 || got.errors != 3 || got.bytes != 2 || got.knownStarts != 0 || count != 5 || consumed != 2 {
 		t.Fatalf("attempts %+v, completions %d bytes %d", got, count, consumed)
+	}
+}
+
+// conformance: observability-slow-query-log, observability-query-flow
+func TestBasicVLAttemptsConcurrent(t *testing.T) {
+	rt := newRequestTelemetry()
+	ctx := context.WithValue(t.Context(), requestTelemetryKey, rt)
+	var completed atomic.Int64
+	var wg sync.WaitGroup
+	const reads = 32
+	for i := range reads {
+		wg.Go(func() {
+			tr := vlActualTransport{
+				basic: true, cold: i%2 == 0, backend: &url.URL{Scheme: "http", Host: "backend"},
+				inner: benchRoundTrip(func(*http.Request) (*http.Response, error) {
+					return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader("ok"))}, nil
+				}),
+				record: func(_ time.Duration, _ bool, bytes int64, _ time.Duration) {
+					if bytes != 2 {
+						t.Errorf("consumed %d bytes", bytes)
+					}
+					completed.Add(1)
+				},
+			}
+			req := httptest.NewRequestWithContext(ctx, "GET", "http://backend/select/logsql/query", nil)
+			resp, err := tr.RoundTrip(req)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			defer resp.Body.Close()
+			if rt.basicAttempts.Load() == 0 {
+				t.Error("missing attempt before body consumption")
+			}
+			if _, err := io.ReadAll(resp.Body); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	wg.Wait()
+	if rt.basicAttempts.Load() != reads || completed.Load() != reads || rt.vlReads != nil {
+		t.Fatalf("attempts %d, completions %d, details %+v", rt.basicAttempts.Load(), completed.Load(), rt.vlReads)
 	}
 }
 

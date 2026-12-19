@@ -211,7 +211,7 @@ func checkBasicVisibility(t *testing.T, fx slidingLiveFixture, end time.Time, lo
 	t.Helper()
 	c := cache.New(time.Minute, 100)
 	defer c.Close()
-	p, err := proxy.New(proxy.Config{BackendURL: vlURL, Cache: c, LogLevel: "error", BasicQueryAnalytics: true, DisableQueryPlanLowering: !lowering})
+	p, err := proxy.New(proxy.Config{BackendURL: vlURL, Cache: c, LogLevel: "error", BasicQueryAnalytics: true, DebugVLCallsHeader: true, DisableQueryPlanLowering: !lowering})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -222,6 +222,7 @@ func checkBasicVisibility(t *testing.T, fx slidingLiveFixture, end time.Time, lo
 	defer srv.Close()
 	headers := map[string]string{"X-Scope-OrgID": "0"}
 	params := url.Values{"query": {"sum(count_over_time(" + fx.selector() + "[5m]))"}, "start": {fmt.Sprint(end.Add(-time.Hour).UnixNano())}, "end": {fmt.Sprint(end.UnixNano())}, "step": {"60"}}
+	var coldCalls string
 	for _, phase := range []string{"cold", "repeat", "reversed"} {
 		if phase == "reversed" {
 			params.Set("start", fmt.Sprint(end.Add(time.Minute).UnixNano()))
@@ -229,6 +230,12 @@ func checkBasicVisibility(t *testing.T, fx slidingLiveFixture, end time.Time, lo
 		path := "/loki/api/v1/query_range?" + params.Encode()
 		wc, wb, w, wh := doJSONGETWithHeaders(t, lokiURL+path, headers)
 		gc, gb, g, gh := doJSONGETWithHeaders(t, srv.URL+path, headers)
+		if phase == "cold" {
+			coldCalls = gh.Get("X-Loki-VL-Backend-Calls")
+			if coldCalls == "" || coldCalls == "0" {
+				t.Fatal("missing cold backend calls")
+			}
+		}
 		if phase == "reversed" {
 			if wc != 400 || gc != wc || wb == "" || gb != wb || gh.Get("Content-Type") != wh.Get("Content-Type") {
 				t.Fatalf("basic reversed Loki %d %q proxy %d %q", wc, wb, gc, gb)
@@ -248,6 +255,13 @@ func checkBasicVisibility(t *testing.T, fx slidingLiveFixture, end time.Time, lo
 	}
 	rec = httptest.NewRecorder()
 	p.GetMetrics().Handler(rec, httptest.NewRequest("GET", "/metrics", nil))
+	// The healthy fixture needs no retries, so physical attempts match started calls.
+	for path, calls := range map[string]string{"backend_only": coldCalls, "cache_only": "0"} {
+		key := `loki_vl_proxy_query_backend_attempts_total{read_path="` + path + `",family="count_over_time"} ` + calls
+		if !strings.Contains(rec.Body.String(), key+"\n") {
+			t.Errorf("missing %s", key)
+		}
+	}
 	for _, path := range []string{"backend_only", "cache_only"} {
 		key := `loki_vl_proxy_query_read_path_total{read_path="` + path + `",family="count_over_time"} 1`
 		if !strings.Contains(rec.Body.String(), key+"\n") {

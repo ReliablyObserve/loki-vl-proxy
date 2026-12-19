@@ -48,6 +48,9 @@ proxy: |
   loki_vl_proxy_internal_operation (operation metadata_inventory_piece,
   outcome scan, edge or count).
 
+  Basic counts physical primary and cold attempts together, including retries
+  and transport errors, without retaining detailed per-request read totals.
+  Both enabled modes preserve per-backend age, duration and consumed bytes.
   Off and basic skip the analytics query tracker and expose no query history.
   Detailed retains the protected view, including when selected by the legacy
   boolean. Both basic and detailed separate cache reuse
