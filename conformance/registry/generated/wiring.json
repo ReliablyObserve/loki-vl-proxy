@@ -1232,6 +1232,7 @@
       "test/helm/servicemonitor_test.go"
     ],
     "observability-query-flow": [
+      "cmd/proxy/query_analytics_mode_test.go",
       "cmd/proxy/trace_flags_test.go",
       "internal/cache/cache_coverage_test.go",
       "internal/metrics/cache_since_start_metrics_test.go",
@@ -1241,15 +1242,18 @@
       "internal/proxy/cache_reads_per_request_test.go",
       "internal/proxy/label_inventory_plan_log_test.go",
       "internal/proxy/label_inventory_slow_pieces_test.go",
+      "internal/proxy/query_analytics_mode_test.go",
       "internal/proxy/query_flow_test.go",
       "internal/proxy/query_lowering_shared_parse_test.go",
       "internal/proxy/query_lowering_test.go",
       "internal/proxy/query_visibility_bench_test.go",
       "internal/proxy/query_visibility_test.go",
       "internal/proxy/request_flight_telemetry_test.go",
-      "internal/proxy/trace_otlp_test.go"
+      "internal/proxy/trace_otlp_test.go",
+      "test/e2e-compat/query_visibility_test.go"
     ],
     "observability-slow-query-log": [
+      "cmd/proxy/query_analytics_mode_test.go",
       "internal/metrics/callertracker_test.go",
       "internal/metrics/query_read_path_test.go",
       "internal/metrics/query_visibility_test.go",
@@ -1257,6 +1261,7 @@
       "internal/proxy/log_body_test.go",
       "internal/proxy/log_schema_test.go",
       "internal/proxy/log_sites_test.go",
+      "internal/proxy/query_analytics_mode_test.go",
       "internal/proxy/query_caller_test.go",
       "internal/proxy/query_flow_test.go",
       "internal/proxy/query_visibility_bench_test.go",
@@ -4600,6 +4605,10 @@
       "peer-cache-push-replay",
       "peer-cache-read-hedge"
     ],
+    "cmd/proxy/query_analytics_mode_test.go": [
+      "observability-query-flow",
+      "observability-slow-query-log"
+    ],
     "cmd/proxy/query_complexity_flags_test.go": [
       "query-complexity-limits"
     ],
@@ -7095,6 +7104,10 @@
     "internal/proxy/quantile_slider_harden_test.go": [
       "quality/query-range-settled-steps",
       "semantics/unwrap-quantile-response-limit"
+    ],
+    "internal/proxy/query_analytics_mode_test.go": [
+      "observability-query-flow",
+      "observability-slow-query-log"
     ],
     "internal/proxy/query_budget_test.go": [
       "query-complexity-limits"
@@ -9822,6 +9835,7 @@
       "semantics/query-stats-shards-empty-pieces"
     ],
     "test/e2e-compat/query_visibility_test.go": [
+      "observability-query-flow",
       "observability-slow-query-log"
     ],
     "test/e2e-compat/range_metric_offset_series_limit_test.go": [
@@ -10280,7 +10294,7 @@
       "quality/query-range-settled-steps"
     ]
   },
-  "tests_with_markers": 1252,
+  "tests_with_markers": 1254,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
