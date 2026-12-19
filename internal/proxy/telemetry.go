@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/clientprofile"
@@ -93,6 +94,8 @@ type requestTelemetry struct {
 	// request's handler returned; clientGone: its client had gone away by then, so a cancellation of its work seen
 	// later is still the client's (proxyCanceled). All sit in the padding after the flag above.
 	joinedFlight, handlerDone, clientGone bool
+	// Pack reuse beside the flags so the attempt count fits without growing the request.
+	reuse flowReuse
 	// sharedWait is the time the request waited for identical work in flight (a request flight or a coalesced
 	// VictoriaLogs call): neither VictoriaLogs time of its own nor the proxy's (proxy.overhead_ms leaves it out).
 	sharedWait time.Duration
@@ -119,13 +122,14 @@ type requestTelemetry struct {
 	// above leaves room for shared without a larger allocation of the telemetry.
 	traceCache uint8
 	// statsPrefixCapture: the response cache captures the gzip encoding of
-	// this answer up to its stats (query_stats_cache.go). It and reuse sit in
+	// this answer up to its stats (query_stats_cache.go). It sits in
 	// the padding after the trace flags above.
 	statsPrefixCapture bool
-	// reuse counts the answers the request reused (vl_reuse.go).
-	reuse        flowReuse
-	trace        []slowTraceStep
-	traceDropped int
+	// Basic analytics counts all physical reads, including retries, without
+	// retaining the detailed per-backend totals. A request can fan out.
+	basicAttempts atomic.Int64
+	trace         []slowTraceStep
+	traceDropped  int
 }
 
 type requestTelemetrySnapshot struct {
