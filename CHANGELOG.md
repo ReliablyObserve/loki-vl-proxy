@@ -14,8 +14,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Query analytics now shows which query families use cache, how many requests
   reach each backend and how far back they read. The operator dashboard and
   the filtered recent history help compare query latency and cache use.
-- Optional OTLP request traces link proxy and VictoriaLogs timings to
-  `trace.id` and `span.id` in logs. Set `-otlp-traces-endpoint` to enable export.
 
 ### Fixed
 
@@ -29,6 +27,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the label, volume, series, line and detected-field cache keys carry a new version.
   Label values answer `{"status":"success"}` without a `data` key when no value matches, as Loki does, with or
   without a selector.
+
+## [2.487.0] - 2026-12-19
+
+### Added
+
+- Optional OTLP request traces link proxy and VictoriaLogs timings to
+  `trace.id` and `span.id` in logs. Set `-otlp-traces-endpoint` to enable export.
 
 ## [2.486.0] - 2026-12-19
 
