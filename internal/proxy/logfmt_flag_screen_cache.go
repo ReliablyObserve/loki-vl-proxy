@@ -150,20 +150,7 @@ func (p *Proxy) flagScreenSpan(ctx context.Context, filter string, from, to time
 		return front, lo, to, true
 	}
 	if to.Before(last.Add(flagScreenChunk)) {
-		// The window ends in a settled hour: the newest uncovered instant is found from that hour back.
-		for k := last; k.After(h); k = k.Add(-flagScreenChunk) {
-			partFrom, partTo := flagScreenPart(k, from, to)
-			coveredFrom, coveredTo, ok := p.flagScreenCovered(ctx, filter, k)
-			if ok && !coveredFrom.After(partFrom) && !coveredTo.Before(partTo) {
-				hi = partFrom.Add(-time.Nanosecond)
-				continue
-			}
-			hi = partTo
-			if ok && !coveredFrom.After(partTo) && !coveredTo.Before(partTo) {
-				hi = coveredFrom.Add(-time.Nanosecond)
-			}
-			break
-		}
+		hi = p.flagScreenNewestUncovered(ctx, filter, from, to, h, last)
 	}
 	if front[0].IsZero() && lo.Equal(from) && hi.Equal(to) {
 		p.recordFlagScreen("cold")
@@ -171,6 +158,26 @@ func (p *Proxy) flagScreenSpan(ctx context.Context, filter string, from, to time
 		p.recordFlagScreen("narrowed")
 	}
 	return front, lo, hi, true
+}
+
+// flagScreenNewestUncovered is the newest instant of [from, to] no clean verdict covers, for a window ending in the
+// settled hour last, looked up from last back to the hour after oldest (the oldest hour not covered).
+func (p *Proxy) flagScreenNewestUncovered(ctx context.Context, filter string, from, to, oldest, last time.Time) time.Time {
+	hi := to
+	for k := last; k.After(oldest); k = k.Add(-flagScreenChunk) {
+		partFrom, partTo := flagScreenPart(k, from, to)
+		coveredFrom, coveredTo, ok := p.flagScreenCovered(ctx, filter, k)
+		if ok && !coveredFrom.After(partFrom) && !coveredTo.Before(partTo) {
+			hi = partFrom.Add(-time.Nanosecond)
+			continue
+		}
+		hi = partTo
+		if ok && !coveredFrom.After(partTo) && !coveredTo.Before(partTo) {
+			hi = coveredFrom.Add(-time.Nanosecond)
+		}
+		break
+	}
+	return hi
 }
 
 // flagScreenTimeFilter keeps the rows of [from, to] (both included): a part of a screen's read that holds other parts.
