@@ -38,8 +38,18 @@ func (p *Proxy) writeEmptyTenantSelection(w http.ResponseWriter, r *http.Request
 	if endpoint == "patterns" {
 		writePatternSuccess(w, nil)
 	} else {
-		p.writeJSON(w, emptyMultiTenantResponse(endpoint))
+		p.writeEmptyResult(w, endpoint, emptyMultiTenantResponse(endpoint))
 	}
+}
+
+// A tenant filter and a lookback limit can both bypass the label handlers.
+func (p *Proxy) writeEmptyResult(w http.ResponseWriter, endpoint string, result map[string]interface{}) {
+	if endpoint == "labels" || endpoint == "label_values" {
+		w.Header().Set("Content-Type", lokiJSONUTF8)
+		_, _ = w.Write(lokiLabelsResponse(nil))
+		return
+	}
+	p.writeJSON(w, result)
 }
 
 func (p *Proxy) handleMultiTenantFanout(w http.ResponseWriter, r *http.Request, endpoint string) bool {

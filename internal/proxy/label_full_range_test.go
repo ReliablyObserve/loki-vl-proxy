@@ -622,3 +622,30 @@ func TestLabelsFullRange_ColdMissListsTheFullRange(t *testing.T) {
 		t.Fatalf("stream_field_names calls do not tile [%d, %d]: %v", start, end, fake.calls)
 	}
 }
+
+// conformance: semantics/empty-label-list-omits-data
+func TestEmptyTenantSelectionLabelHeaders(t *testing.T) {
+	for _, endpoint := range []string{"labels", "label_values"} {
+		rec := httptest.NewRecorder()
+		new(Proxy).writeEmptyTenantSelection(rec, httptest.NewRequest(http.MethodGet, "/", nil), endpoint)
+		if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "application/json; charset=UTF-8" || rec.Body.String() != "{\"status\":\"success\"}\n" {
+			t.Fatalf("%s: %d %v %q", endpoint, rec.Code, rec.Header(), rec.Body.String())
+		}
+	}
+}
+
+// conformance: semantics/empty-label-list-omits-data
+func TestEmptyLabelListBeforeLookback(t *testing.T) {
+	_, mux := newTenantLimitsProxy(t, "http://127.0.0.1:1", Config{
+		TenantDefaultLimits: map[string]any{"max_query_lookback": "1h"},
+	})
+	for _, path := range []string{"labels", "label/app/values"} {
+		req := httptest.NewRequest(http.MethodGet, "/loki/api/v1/"+path+"?start=1703980800000000000&end=1703984400000000000", nil)
+		req.Header.Set("X-Scope-OrgID", "tenant-a")
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "application/json; charset=UTF-8" || rec.Body.String() != "{\"status\":\"success\"}\n" {
+			t.Fatalf("%s: %d %v %q", path, rec.Code, rec.Header(), rec.Body.String())
+		}
+	}
+}
