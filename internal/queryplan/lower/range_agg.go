@@ -189,6 +189,9 @@ type metricLog struct {
 	aliasField, fieldAlias func(string) string
 	// query is the typed log query that head and pipes print (StatsRead).
 	query logsql.Query
+	// rejectedOnly says a label filter after the unwrap keeps only the samples the conversion rejects
+	// (UnwrapRejectedOnlyFilter): the gate is followed by translate.UnwrapRejectedOnlyPipe.
+	rejectedOnly bool
 }
 
 // metricLogQuery lowers the log query of a range aggregation the way the string translator writes a metric row's

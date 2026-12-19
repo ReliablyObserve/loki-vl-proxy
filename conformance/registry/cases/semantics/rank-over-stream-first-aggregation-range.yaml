@@ -1,5 +1,5 @@
 id: semantics/rank-over-stream-first-aggregation-range
-title: topk and bottomk over a max, min, avg or count by labels on query_range rank the streams' series, not the groups (open)
+title: topk and bottomk over a max by labels on query_range rank the groups, like Loki (fixed)
 pending: true
 proves:
   - loki_api_v1_query_range
@@ -9,8 +9,8 @@ why: |
   `bottomk(5, max by (env) (count_over_time({app="api"}[1h])))` the series
   of `max by (env)`, one per value of env (`{}` when the lines carry no env).
   The proxy's ranked range route reads the operand's per-bucket stats grouped
-  by the stream first (a max, min, avg or count by labels counts each stream
-  before it combines them) and ranks those per-stream series without the
+  by the stream first (a max by labels counts each stream before it combines
+  them) and ranks those per-stream series without the
   combining level, so the answer holds stream labels (app, cluster,
   detected_level, service_name) Loki's has not. Found by the metric
   differential when the plan's route rule began to route rankings at the
@@ -18,7 +18,55 @@ why: |
   v1.49.0 and v1.54.0 answers): step < range and step > range differ; the
   instant request matches Loki, and a range equal to the step is read as raw
   rows (delegated, `Rank route ranked rows`). The handlers' route is unchanged
-  by that change: this is how they answer on main.
+  by that change: this is how they answered on main.
+
+  The ranked range route now leaves an operand whose stats count each stream
+  first and combine the streams in a stats pipe of their own (a max by labels,
+  or an ungrouped max) to the stats route, which answers the combining level;
+  the ranking runs on those series. A sum keeps the ranked route (it reads an
+  ungrouped sum as the sum of every stream, and a sum by labels groups its
+  stats by them); min, avg and count by labels keep it too, with no recorded
+  row to hold a change. The row equals Loki's answer on all four
+  request kinds and both VictoriaLogs versions (the range equal to the step now
+  reads VictoriaLogs' own two stats pipes, recorded for the row).
+
+  That stats read is one VictoriaLogs request, as the ranked route's read
+  was: the route sends it with the full detected_level chain and without the
+  level presence probe (one `stats count() if (...)` request per range read).
+  The probe never changes an answer: it only narrows the chain to the level
+  fields and body keys the window holds, and a narrowed read whose witness
+  flags a row the narrowed chain does not read reads the full chain again
+  (pruneLevelChain, TestDetectedLevelWitnessCatchesALateLine,
+  TestDetectedLevelPresenceProbeFailureKeepsFullChain), so the full chain is
+  the answer the narrowed read gives. The plan's route says the same
+  (lower.MetricRoute LevelProbe off for a topk or bottomk over a max whose
+  stats group by the stream, TestRouteQueryOfARankingOrLabelReplace), and the
+  route parity holds the calls: the Rank class sends 562 cold calls on a
+  range equal to the step (main 574: one raw-row read per run) and 582 on
+  the other range kinds (main 596). The seven rows of that shape in the
+  recorded corpus (this one and six `topk(5, max by (pod) (<fn>_over_time(...
+  | unwrap amount [...])))` rows, whose reads lose their probe the same way)
+  had their VictoriaLogs answers recorded again without the probe requests;
+  their Loki answers are unchanged and every one equals Loki on all four
+  request kinds and both VictoriaLogs versions.
+
+  Over lines with structured metadata (a per-line trace_id or span_id) Loki's
+  series split per metadata set, so the max of each group reads smaller
+  per-line series than the proxy's per-stream ones. That is the series-identity
+  difference metric-identity/structured-metadata-splits-series (owner-kept),
+  not a difference of the ranking: TestStructuredMetadataSeriesMatchLoki holds
+  `bottomk(5, max by (app) (count_over_time({env="production"}[5m])))` and
+  `topk(3, max by (env) (rate({env="production"}[5m])))`, instant and range
+  at a step below, at and above the range, over VictoriaLogs v1.49.0 and
+  v1.56.0. With -structured-metadata-series-identity every answer equals the
+  Loki engine's over the lines with their metadata; without it every answer
+  (series and values) equals the Loki engine's over the same lines without
+  their metadata, and the step 60 and 300 ranges differ from Loki's with it.
+  main answers 6 of those 8 requests per version wrong both ways (a series
+  per stream under the ranking). The bench stack's ranked signature compares
+  points and the value sum only (series labels masked), so its TK1 row is a
+  points/sum check, not a series equality: main's per-stream series pass it
+  where every value is 1, and the PR's flag-off row fails it by the split.
 request:
   method: GET
   path: /loki/api/v1/query_range
@@ -35,11 +83,12 @@ compare:
   expect: |
     The series of max by (env), ranked per step, as Loki answers them.
 gap:
-  status: open
+  status: fixed
+  fixed_by: 'this branch (fix/outer-by-level-label); the PR number once it is opened'
   impact: explore-visible
   effort: M
-  area: 'internal/proxy metric_agg.go proxyRankedTopKRange and sliding_window_stats.go writeRankedRangeFromBuckets: the ranked range route over an operand whose first stats pipe groups by the stream'
-  loki: 'the series of the aggregation under the ranking (internal/querycorpus loki-metric-differential-known.json, recorded Loki answers)'
-  proxy: 'the per-stream series of the operand, with stream labels'
-  planned_test: 'TestPlanMatchesLokiOnMetricQueries (internal/querycorpus): the known class goes once the plan serves the combining level under the ranking'
+  area: 'internal/proxy/metric_agg.go proxyRankedTopKRange (combinesStreamSeries): the ranked range route over an operand whose first stats pipe groups by the stream'
+  loki: 'the series of the aggregation under the ranking (internal/querycorpus plan-loki-vl-metric-diff.jsonl.gz, recorded Loki answers)'
+  proxy: 'the stats route answers the combining level and the ranking runs on its series'
+  planned_test: 'TestPlanMatchesLokiOnMetricQueries (internal/querycorpus: the row left testdata/loki-metric-differential-known.json); TestStructuredMetadataSeriesMatchLoki (internal/proxy: structured-metadata split, flag on and off); TestCombinesStreamSeriesLeavesTheStreamFirstOperand (internal/proxy); TestRouteQueryOfARankingOrLabelReplace (internal/queryplan/lower); TestPlanRouteParity (internal/proxy: the Rank calls)'
   clusters: []

@@ -1,0 +1,53 @@
+id: semantics/keep-grouping-sum-parser-hints
+title: A sum with no label over a rate or a count behind a keep skips the JSON parser like Loki (fixed)
+proves:
+  - parser-error-and-label-collision
+  - loki_api_v1_query
+  - loki_api_v1_query_range
+consumer: explore
+why: |
+  Recorded by TestPlanMatchesLokiOnMetricQueries (internal/querycorpus): Loki's engine through the Loki oracle,
+  VictoriaLogs v1.49.0, v1.54.0 and v1.56.0 through the store oracle, the proxy's handlers.
+
+  | query | Loki | proxy before |
+  |---|---|---|
+  | `sum(rate({app="api"} \| json \| keep foo, pod [1m]))` (instant) | 200, one series `{}` | 400 `pipeline error: 'JSONParserErr' for series: '{__error__="JSONParserErr", ...}'` |
+
+  Loki's parser hints for a sum with no label need no label of the range but those its filters read: the json
+  parser skips every line, so a line that is no JSON object makes no JSONParserErr and is counted. The proxy groups a
+  range behind a keep by the labels the keep leaves (keepSeriesGrouping, semantics/keep-leaves-labels-loki-drops), and
+  the ordered JSON plan read its hints from that synthetic grouping, which names the kept labels: it parsed every
+  line, and its unparsed-line lookup answered Loki's error for a line Loki never parses. The plan now reads the hints
+  of the query the client sent when the synthetic grouping sits under a sum with no label (foldsKeepGrouping,
+  withoutGroupingHints); it still groups by the kept labels, which no line then carries, so the rows fold into the
+  one series the sum answers. A sum by a label, or a filter after the parser, still parses as before.
+
+  Proof: TestKeepGroupingSumKeepsParserHints (internal/proxy; fails without the fix). In the metric differential,
+  q-a9ae35990339 leaves testdata/loki-metric-differential-delegated-known.json: every kind (instant, step=range,
+  step<range, step>range) on both VictoriaLogs profiles answers Loki's 200 with the same values; the range kinds
+  answered so before and send the same requests.
+request:
+  method: GET
+  path: /loki/api/v1/query
+  params:
+    query: 'sum(rate({app="api"} | json | keep foo, pod [1m]))'
+  headers:
+    X-Scope-OrgID: "0"
+compare:
+  mode: exact
+  fields: [status, data]
+  expect: |
+    HTTP 200 on both, with the same single series and value.
+gap:
+  status: fixed
+  fixed_by: 'this branch (test/f2-stored-level); the PR number once it is opened'
+  impact: explore-visible
+  effort: S
+  area: 'internal/proxy/ordered_json_vector.go (foldsKeepGrouping); internal/proxy/ordered_json_metric.go (withoutGroupingHints)'
+  loki: 'the recorded answers above (Loki oracle)'
+  proxy: '200 with Loki''s series and value'
+  planned_test: 'TestKeepGroupingSumKeepsParserHints (internal/proxy); TestPlanMatchesLokiOnMetricQueries (internal/querycorpus)'
+  note: 'Planner/AST: delegated (the ordered JSON evaluator of the handlers); the plan''s own lowering skips these parsers for a count (semantics/ungrouped-sum-skips-parsers) and leaves a rate behind a keep to the handlers.'
+  clusters: []
+  visual: none
+  visual_reason: 'the answer is one number per step that the recorded differential compares; Explore draws it as before where no line fails Loki''s parser'

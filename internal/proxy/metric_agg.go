@@ -9,6 +9,7 @@ import (
 	"math"
 	"net/http"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -996,6 +997,16 @@ func (p *Proxy) proxyRankedTopKRange(sc *statusCapture, innerR *http.Request, st
 	if !ok || !hasOrig || orig.Window <= 0 {
 		return false
 	}
+	if combinesStreamSeries(postAgg.inner, spec.GroupBy) {
+		// The stats route answers the combining level in one stats_query_range read. It reads the full
+		// detected_level chain without the presence probe (pruneLevelChain): the probe only narrows the chain to the
+		// fields and keys the window holds, and a narrowed read whose witness flags a row reads the full chain again,
+		// so the full chain is the answer the narrowed read gives. Skipping it keeps this route at one VictoriaLogs
+		// read, as the ranked rows read was.
+		full := innerR.WithContext(context.WithValue(innerR.Context(), levelFullChainKey{}, true))
+		p.proxyStatsQueryRange(sc, full, stats)
+		return true
+	}
 	fn := normalizeManualMetricFunction(spec, orig)
 	switch fn {
 	case "rate", "bytes_rate", "count_over_time", "bytes_over_time":
@@ -1006,6 +1017,27 @@ func (p *Proxy) proxyRankedTopKRange(sc *statusCapture, innerR *http.Request, st
 		return p.proxyManualRangeMetricRange(sc, rankedR, spec, orig, fn)
 	}
 	return false
+}
+
+// combinesStreamSeries reports a ranked operand that is a max whose stats count each stream first (groupBy holds
+// _stream): it combines the streams' series in a stats pipe of its own, which the window stats of the ranked route do
+// not read. The stats route answers the operand with that level, and the ranking runs on its series.
+func combinesStreamSeries(operand string, groupBy []string) bool {
+	if !slices.Contains(groupBy, "_stream") {
+		return false
+	}
+	expr, ok := sharedLogQLExpr(strings.TrimSpace(operand))
+	if !ok {
+		return false
+	}
+	agg, ok := expr.(*logqlpkg.VectorAggregation)
+	if !ok || agg.Grouping != nil && agg.Grouping.Without {
+		return false
+	}
+	// A max picks one stream's series per group. A sum adds the streams' series up: the ranked route reads an
+	// ungrouped one as the sum of every stream (isSumAllLogRange), and one by labels groups its stats by them. The
+	// other operations are left to the route as they were, with no recorded row to hold a change.
+	return agg.Op == logqlpkg.VectorMax
 }
 
 // applyMatrixPostAggregation applies topk/bottomk/sort/stddev/stdvar to a matrix result.

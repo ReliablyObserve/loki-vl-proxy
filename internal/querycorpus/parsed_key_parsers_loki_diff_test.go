@@ -89,8 +89,11 @@ func parsedKeyStreams() []streamGroupedStream {
 
 func parsedKeyFixture() metricFixture {
 	var f metricFixture
+	f.LokiStreamLabels = map[int]map[string]string{}
 	for s, st := range parsedKeyStreams() {
 		f.Streams = append(f.Streams, st.labels)
+		// Every stream has app, the first discovery label it holds: Loki's push names the stream's service by it.
+		f.LokiStreamLabels[s] = map[string]string{"service_name": st.labels["app"]}
 		lines := parsedKeyLines[st.lines]
 		for i := 0; ; i++ {
 			at := metricEnd.Add(-st.from).Add(time.Duration(i)*47*time.Second + time.Duration(s)*7*time.Second + time.Duration(i*7919%900)*time.Millisecond + 500*time.Microsecond)

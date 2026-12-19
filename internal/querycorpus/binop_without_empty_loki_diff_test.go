@@ -125,25 +125,6 @@ func emptyWithoutFixture() metricFixture {
 	return f
 }
 
-// pipelineErrorBySeriesOnly reports a run whose only difference is the series a pipeline error names: Loki's text and
-// the proxy's are the same once the series after `for series: '` is cut out of both.
-func pipelineErrorBySeriesOnly(d metricDiff, body, lokiError string) bool {
-	if _, ok := d.classes["writes another error text"]; !ok || len(d.classes) != 1 {
-		return false
-	}
-	cut := func(s string) (string, bool) {
-		s = strings.TrimSpace(s)
-		i, j := strings.Index(s, "for series: '"), strings.LastIndex(s, "}'.")
-		if i < 0 || j < i {
-			return s, false
-		}
-		return s[:i] + s[j+3:], true
-	}
-	got, okGot := cut(proxyErrorText(body))
-	want, okWant := cut(lokiError)
-	return okGot && okWant && got == want
-}
-
 // TestEmptyWithoutOperandsMatchLoki replays the recorded answers through the handlers and holds every run to Loki's
 // answer, or to its listed difference.
 //
@@ -161,7 +142,7 @@ func TestEmptyWithoutOperandsMatchLoki(t *testing.T) {
 	type row struct{ match, runs int }
 	table := map[string]*row{}
 	seenKnown := map[string]bool{}
-	nonEmpty, errors, byShape := 0, 0, 0
+	nonEmpty, errors := 0, 0
 	for _, mq := range queries {
 		rec := answers[mq.q]
 		if rec == nil || rec.Inputs != mq.inputsHash() {
@@ -192,11 +173,6 @@ func TestEmptyWithoutOperandsMatchLoki(t *testing.T) {
 				known := emptyWithoutKnown[mq.q][mr.kind]
 				seenKnown[mq.q+"\x00"+mr.kind] = true
 				switch {
-				case pipelineErrorBySeriesOnly(d, run.body, loki.Error):
-					// Loki names the first failing series its shards meet: compared by shape
-					// (semantics/pipeline-error-text-parity).
-					table[key].match++
-					byShape++
 				case len(d.classes) == 0 && known != "":
 					t.Errorf("%s %s %s matches Loki: remove it from emptyWithoutKnown (%s)", prof.name, mr.kind, mq.q, known)
 				case len(d.classes) == 0:
@@ -225,7 +201,7 @@ func TestEmptyWithoutOperandsMatchLoki(t *testing.T) {
 	for _, k := range keys {
 		fmt.Fprintf(&b, "\n  %-36s %3d of %3d match Loki", k, table[k].match, table[k].runs)
 	}
-	t.Logf("binary operations over a without () operand against Loki (%d non-empty Loki answers, %d Loki errors, %d pipeline errors equal but for the series named):%s", nonEmpty, errors, byShape, b.String())
+	t.Logf("binary operations over a without () operand against Loki (%d non-empty Loki answers, %d Loki errors; a pipeline error names a series of Loki's first failing step with Loki's complete answer naming it):%s", nonEmpty, errors, b.String())
 	if nonEmpty < len(queries)*len(metricKinds())*len(diffProfiles())/2 {
 		t.Errorf("only %d of the runs have a non-empty Loki answer", nonEmpty)
 	}

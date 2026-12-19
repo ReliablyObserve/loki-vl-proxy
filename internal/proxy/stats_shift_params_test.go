@@ -144,3 +144,28 @@ func TestQueryUsesParserStagesAroundTheGate(t *testing.T) {
 		t.Fatal("without a gate")
 	}
 }
+
+// A tumbling read of step buckets on a range longer than the step starts at the bucket that holds Loki's first window
+// (start-range, start]: whole steps before the start, at least one. A range at most the step keeps the one-step lead.
+//
+// conformance: semantics/unwrap-conversion-error-postfilter-forms
+func TestTumblingLeadHoldsTheFirstWindow(t *testing.T) {
+	for _, tc := range []struct {
+		rng, step, want time.Duration
+	}{
+		{5 * time.Minute, time.Minute, 5 * time.Minute},
+		{5 * time.Minute, 5 * time.Second, 5 * time.Minute},
+		{5 * time.Minute, 7 * time.Second, 301 * time.Second},
+		{30 * time.Second, 45 * time.Second, 45 * time.Second},
+		{time.Minute, time.Minute, time.Minute},
+		{5 * time.Minute, 0, 0},
+	} {
+		got := tumblingLead(tc.rng, tc.step)
+		if got != tc.want {
+			t.Errorf("tumblingLead(%v, %v) = %v, want %v", tc.rng, tc.step, got, tc.want)
+		}
+		if tc.step > 0 && (got < tc.rng && tc.rng > tc.step || got%tc.step != 0) {
+			t.Errorf("tumblingLead(%v, %v) = %v: not whole steps holding the range", tc.rng, tc.step, got)
+		}
+	}
+}

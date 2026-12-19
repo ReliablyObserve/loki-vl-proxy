@@ -18,9 +18,12 @@ why: |
   __error_details__. For the other forms the query answers as before (200,
   without the rows that do not convert), where Loki fails it:
 
-  - a filter that keeps only the error: `| unwrap v | __error__="SampleExtractionErr"`,
-    `| unwrap v | __error__!=""`, `| unwrap v | __error__=~"Sample.+"`
-    (VictoriaLogs rows have no __error__, so the query reads no row);
+  - a filter that keeps only the error (`| unwrap v | __error__="SampleExtractionErr"`,
+    `| unwrap v | __error__!=""`): the plan writes it after the gate since
+    semantics/unwrap-conversion-error-rejected-only-filters, which closes these
+    forms. Its last row, `sum_over_time({service_name="payment-service"} | logfmt |
+    unwrap msg | __error__!="" [5m])` (q-9de25e32cebd), section "Named series"
+    below.
   - a comparison: `| unwrap v | v > 3` (Loki 3.7.7 answers 400 on a value v
     that does not parse; VictoriaLogs' `v:>3` drops it), `| unwrap v | n > 3`;
   - an and/or expression: `| unwrap v | __error__="" or v="1"`.
@@ -28,6 +31,127 @@ why: |
   Captured on Loki 3.7.7: `sum_over_time({...} | logfmt | unwrap v | v > 3 [5m])`,
   `... | __error__="SampleExtractionErr"` and `... | __error__!=""` answer 400 over a
   fixture whose v holds `x<k>` on odd lines; the proxy answers 200.
+
+  Named series (q-9de25e32cebd). Loki names one series of its first failing
+  step, picked at random among them; the truth is Loki's engine on the
+  request's own grid (its query frontend's split is a deployment setting).
+  Three numbers are reported apart and never merged: paired equality (the
+  proxy's complete answer equals Loki's primary answer), first-step
+  membership (the series the proxy names fails at Loki's first failing step)
+  and same-series byte equality (the proxy's complete 400 equals, to the last
+  byte, Loki's answer naming that same series). Paired equality depends on
+  Loki's random choice and is not required; membership and same-series
+  equality are. A missing proof blocks the class.
+
+  Two causes were fixed. On a range longer than the step the conversion check
+  counted lines from one step before the start, not one range before, and
+  replayed a flagged bucket's rows in VictoriaLogs' order, so it named a
+  series of a later step; it now looks the first window up when its read
+  started after that window and met a rejected value, and keeps the rows of
+  the flagged step, earliest first (TestUnwrapReadFromMissesFirstWindow,
+  TestUnwrapHitStepRows). The per-series proof then found that a request whose
+  only rejected value lay in (start-range, start-step] answered 200 with no
+  series, where Loki fails: the tumbling read of the rejected-only construct
+  started one step before the start. It now starts at the bucket that holds
+  Loki's first window (whole steps, TestTumblingLeadHoldsTheFirstWindow); the
+  buckets before the start are no sample. Same number of VictoriaLogs calls:
+  TestPlanRouteParity (CI=1, 31170 runs) moves the start of one read in 164
+  range runs, one call before and after each, no status change. The recorded
+  differentials kept every Loki answer byte for byte and gained only the
+  moved reads' answers (main metric differential: 45 rows, 134 answers added,
+  258 unsent answers dropped; seven dedicated differentials: answers added).
+
+  Fixture proof, CI (TestUnwrapNamedSeriesEachMatchesLoki, recorded in
+  testdata/unwrap-named-series-each-loki-diff.jsonl.gz, in-process Loki
+  engine and VictoriaLogs v1.49.0 and v1.56.0). The unrestricted row is the
+  metric differential's own (same data and requests). Every series that can
+  fail at a kind's first step is proven alone: the request restricted to the
+  one line that holds it (`|= <the line>`) leaves it the only failing series,
+  Loki names it on every one of 128 draws, and that answer is byte-equal to
+  Loki's unrestricted answer naming it; the proxy's restricted answer is
+  Loki's to the last byte. First failing step: instant
+  2026-01-01T00:00:00Z, 1 series (`abc`); every range kind
+  2025-12-31T23:00:00Z, 2 series (`db timeout`, `ok`), both named among
+  Loki's 128 draws. Unrestricted request, lowering on, per kind
+  (paired / member / same-series):
+
+  | kind | v1.49.0 | v1.56.0 |
+  |---|---|---|
+  | instant | 1/1/1 | 1/1/1 |
+  | step = range | 1/1/1 | 0/1/1 |
+  | step < range | 1/1/1 | 1/1/1 |
+  | step > range | 1/1/1 | 1/1/1 |
+
+  One read of the unrestricted request (request 8c168de4f27c146c, a limit
+  over the rows the counting gate flags) is answered with rows VictoriaLogs
+  picks: live runs returned another answer than the recorded one on both
+  versions (v1.49.0 2f33c5623b830149 recorded, afc125d6f34443df live; v1.56.0
+  c84c2d12cc86dbd5 recorded, 8dde66ee0cc35261 live), and after the other one
+  the proxy sends one more read (138550bc86420293). Both raw answers and that
+  read's answer are recorded (testdata/unwrap-named-series-each-vl-alternatives.json).
+  The replay uses the recorded answer; with the other one, every lowering-on
+  run (4 kinds x 2 versions) still names a first-step series alone and is
+  byte-equal to Loki's answer naming it.
+
+  Restricted requests: the 6 selected lines of the first windows x 4 kinds x
+  lowering on and off x 2 versions (96 runs): every 400 byte-equal (20), 56
+  answers with values equal, and the 20 known lowering-off runs below held
+  apart. Before the read fix, the restrictions to
+  `db timeout` and `ok` answered 200 at step < range on both versions.
+
+  Stack proof (bench stack, Loki 3.7.10 with the frontend split off through a
+  test-only overlay, -querier.split-queries-by-interval=0; generator data;
+  VictoriaLogs v1.56.0; the proxy with -structured-metadata-series-identity;
+  2026-12-18). 20 Loki draws and 5 proxy runs per class; a named series is
+  proven by restricting the request to its labels (every label but
+  `__error__`, `__error_details__`, `detected_level` and `service_name`; the
+  `tx_id` makes it one series): Loki names that series alone, and the proxy's
+  unrestricted 400 is byte-equal to that answer. Paired / member /
+  same-series of 5 runs, lowering on:
+
+  | class | first-step series | Loki draws in first step | this PR | main |
+  |---|---|---|---|---|
+  | 1h, step 5 | 1812 | 20/20 (20 distinct) | 0/5/5 | 200, 0/0/0 |
+  | 6h, step 10 | 1807 | 20/20 (20 distinct) | 0/5/5 | 200, 0/0/0 |
+  | instant | 1837 | 20/20 (20 distinct) | 0/5/5 | 200, 0/0/0 |
+  | 1h, step 5, end -60 s | 1782 | 20/20 (20 distinct) | 0/5/5 | 200, 0/0/0 |
+  | 1h, step 5, end -120 s | 1771 | 20/20 (20 distinct) | 0/5/5 | 200, 0/0/0 |
+  | 1h, step 5, end -180 s | 1733 | 20/20 (20 distinct) | 0/5/5 | 200, 0/0/0 |
+
+  Every series the PR named (1 per class, 3 at 6h) is a first-step series,
+  Loki's restricted answer names it, and the proxy's restricted answer is
+  byte-equal to Loki's. Paired is 0 because Loki's own choice differs on
+  every draw (20 distinct texts in 20). With the frontend split on (the
+  stack's 1h split), Loki names a line of the first step of its last split
+  (none of 20 checked is a first-step series): a frontend artefact.
+
+  Lowering off (the string translator, -query-plan-lowering=false): the
+  retired translator path, with main's behaviour kept; not ready (translator
+  path, retired by the switch). Main answers 200 with no series where Loki
+  fails, and so does this PR, on every kind and both VictoriaLogs versions:
+  - fixture, unrestricted: 200 with no series on every kind (main's instant
+    body digest 4c809268de83e18b, range 1cd96161e53d749b) where Loki answers
+    400 (instant a011ee36579c49b0, range 041fe156412b7123). The conversion
+    check of a filter that keeps only the rejected samples runs only for a
+    query the typed lowering serves (servesRejectedOnly): the translator
+    writes the filter ahead of the gate, and the check of that read named the
+    `harvested` series on the range kinds (digest bea4c7ac2f5afd0a, no
+    first-step series) since semantics/unwrap-conversion-error-rejected-only-filters.
+    That answer is gone: the translator's request is main's again;
+  - fixture, restricted to `db timeout` and `ok` (range kinds) and `abc`
+    (every kind): 200 with no series on main and on this PR where Loki
+    answers 400;
+  - stack: 200 on every class for main and this PR's lowering-off build.
+  TestUnwrapNamedSeriesEachMatchesLoki holds these runs as main answers them,
+  200 with no series (a ratchet: it fails when one comes to match Loki or
+  answers otherwise than main, and the list goes with the translator).
+
+  Found by the stack restriction, outside this row and open in its own case
+  (semantics/unwrap-error-derived-label-filter-ahead, recorded rows held by
+  TestUnwrapErrorDerivedLabelFilterAheadHeld): a label filter on
+  `detected_level` or `service_name` ahead of the unwrap (`... | logfmt |
+  tx_id="..." | detected_level="warn" | unwrap msg | __error__!="" [5m]`)
+  answers 200 on main and on this PR where Loki answers 400.
 request:
   method: GET
   path: /loki/api/v1/query_range
@@ -50,7 +174,7 @@ gap:
   area: 'internal/proxy/unwrap_conversion_error.go unwrapErrorPostFilters; the translator''s post-filter placement'
   loki: 'a filter after an unwrap runs on a sample marked SampleExtractionErr: a string filter on __error__ compares the error text, a comparison drops a sample whose label is missing (captured on Loki 3.7.7, in this case)'
   proxy: 'no detection; 200 without the rows that do not convert'
-  planned_test: 'TestUnwrapErrorProbePlans and TestUnwrapConversionErrorDifferential (internal/proxy) assert the detection stays off for these forms; flip them to compare'
+  planned_test: 'TestUnwrapErrorProbePlans and TestUnwrapConversionErrorDifferential (internal/proxy) assert the detection stays off for these forms; flip them to compare. TestUnwrapReadFromMissesFirstWindow, TestUnwrapHitStepRows, TestTumblingLeadHoldsTheFirstWindow (internal/proxy), TestPlanMatchesLokiOnMetricQueries and TestUnwrapNamedSeriesEachMatchesLoki (internal/querycorpus, q-9de25e32cebd) hold the closed row'
   clusters:
     - 92b24c6c
     - b8486866

@@ -57,7 +57,7 @@ func TestQueryPlanLowering_CorpusTextParity(t *testing.T) {
 			// No translation cache: every row is translated, not read back.
 			on.translationCache, off.translationCache = nil, nil
 			ctx := context.Background()
-			differs, keep, dynamic, countVariance, spelled, reserved, numeric, skipped := 0, 0, 0, 0, 0, 0, 0, 0
+			differs, keep, dynamic, countVariance, spelled, reserved, numeric, skipped, rejected := 0, 0, 0, 0, 0, 0, 0, 0, 0
 			for _, row := range corpus {
 				if strings.HasPrefix(strings.TrimSpace(row), "{") {
 					continue
@@ -81,6 +81,17 @@ func TestQueryPlanLowering_CorpusTextParity(t *testing.T) {
 					if strings.HasPrefix(got, "__binary__") || !strings.HasSuffix(got, "count()") {
 						t.Errorf("%q: served %q, not the count of the series", q, got)
 					}
+					continue
+				}
+				// A filter after the unwrap that keeps only the rejected samples, served under the flip of its construct:
+				// the plan writes it after the gate (translate.UnwrapRejectedOnlyPipe), where the translator writes it
+				// ahead of the gate, held to Loki by
+				// TestPlanMatchesLokiOnMetricQueries (lower.ServesUnwrapRejectedOnly,
+				// semantics/unwrap-conversion-error-rejected-only-filters). A label read the lowering does not write (an
+				// unpack before the unwrap) stays with the translator, held to its text below.
+				if plan := resolvedPlan(dynamicQuery(q)); plan != nil && lower.ServesUnwrapRejectedOnly(plan) && gotErr == nil &&
+					strings.Contains(got, translate.UnwrapRejectedOnlyPipe) {
+					rejected++
 					continue
 				}
 				// A sum with no clause of a count or a rate over an unpack: the plan writes no stage from the unpack on, where
@@ -191,6 +202,10 @@ func TestQueryPlanLowering_CorpusTextParity(t *testing.T) {
 			total["reserved field rows"] += reserved
 			total["numeric equality rows"] += numeric
 			total["skipped unpack rows"] += skipped
+			total["rejected-only filter rows"] += rejected
+			if rejected == 0 {
+				t.Error("no row with a filter after the unwrap that keeps only the rejected samples: the case tests nothing")
+			}
 			for _, c := range metricFlipCandidates {
 				n := counts["flipped "+c]
 				total[c] += n

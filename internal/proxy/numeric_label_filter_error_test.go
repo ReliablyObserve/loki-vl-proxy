@@ -356,7 +356,7 @@ func TestNumericFilterStatsCounterAndRawSharing(t *testing.T) {
 	if !check.sharedNumericRawRead("/select/logsql/query") || check.sharedNumericRawRead("/select/logsql/stats_query") {
 		t.Fatal("only raw reads report their request-local hits outside the transport")
 	}
-	check.json = &jsonErrorCheck{}
+	check.jsonCheck.Store(&jsonErrorCheck{})
 	if check.sharedNumericRawRead("/select/logsql/query") {
 		t.Fatal("a different error check must retain its own coalescing isolation")
 	}
