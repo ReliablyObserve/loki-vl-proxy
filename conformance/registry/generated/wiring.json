@@ -696,6 +696,7 @@
       "internal/proxy/field_mapping_name_matrix_test.go",
       "internal/proxy/index_store_oracle_test.go",
       "internal/proxy/label_browse_cache_key_test.go",
+      "internal/proxy/label_full_range_test.go",
       "internal/proxy/label_inventory_cover_test.go",
       "internal/proxy/label_surface_test.go",
       "internal/proxy/label_values_alloc_test.go",
@@ -707,7 +708,8 @@
       "internal/proxy/metadata_inventory_warm_cardinality_test.go",
       "internal/proxy/metadata_inventory_warm_test.go",
       "test/e2e-compat/label_matcher_regexp_anchoring_test.go",
-      "test/e2e-compat/metadata_scan_admission_test.go"
+      "test/e2e-compat/metadata_scan_admission_test.go",
+      "test/e2e-compat/query_semantics_matrix_test.go"
     ],
     "loki_api_v1_labels": [
       "internal/proxy/backend_heavy_test.go",
@@ -720,6 +722,7 @@
       "internal/proxy/label_browse_cache_key_test.go",
       "internal/proxy/label_browser_gates_test.go",
       "internal/proxy/label_cache_behavior_test.go",
+      "internal/proxy/label_full_range_test.go",
       "internal/proxy/label_inventory_cover_oracle_test.go",
       "internal/proxy/label_inventory_cover_test.go",
       "internal/proxy/label_inventory_memory_test.go",
@@ -739,7 +742,8 @@
       "internal/proxy/metadata_scan_admission_test.go",
       "test/e2e-compat/labels_alias_test.go",
       "test/e2e-compat/line_fields_parity_test.go",
-      "test/e2e-compat/metadata_scan_admission_test.go"
+      "test/e2e-compat/metadata_scan_admission_test.go",
+      "test/e2e-compat/query_semantics_matrix_test.go"
     ],
     "loki_api_v1_patterns": [
       "internal/proxy/drilldown_budget_gates_test.go",
@@ -2076,6 +2080,13 @@
     ],
     "semantics/drop-matcher-later-stage-reads-dropped-value": [
       "internal/queryplan/lower/drop_blank_test.go"
+    ],
+    "semantics/empty-label-list-omits-data": [
+      "internal/proxy/label_cache_upgrade_test.go",
+      "internal/proxy/label_full_range_test.go",
+      "internal/proxy/proxy_test.go",
+      "test/e2e-compat/drilldown_compat_test.go",
+      "test/e2e-compat/query_semantics_matrix_test.go"
     ],
     "semantics/ended-read-not-sent": [
       "internal/proxy/backend_dead_context_test.go"
@@ -4508,7 +4519,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 958,
+  "registry_items": 959,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -5983,6 +5994,9 @@
       "loki_api_v1_labels",
       "quality/label-cache-aged-labels-kept"
     ],
+    "internal/proxy/label_cache_upgrade_test.go": [
+      "semantics/empty-label-list-omits-data"
+    ],
     "internal/proxy/label_empty_run_test.go": [
       "semantics/metadata-answers-include-last-24h-like-loki"
     ],
@@ -5995,6 +6009,11 @@
       "semantics/detected-fields-empty-answer",
       "semantics/line-format-template-error-keeps-entry",
       "semantics/unwrap-conversion-error"
+    ],
+    "internal/proxy/label_full_range_test.go": [
+      "loki_api_v1_label_name_values",
+      "loki_api_v1_labels",
+      "semantics/empty-label-list-omits-data"
     ],
     "internal/proxy/label_inventory_cover_oracle_test.go": [
       "loki_api_v1_labels",
@@ -7008,6 +7027,7 @@
       "semantics/absent-over-time-semantics"
     ],
     "internal/proxy/proxy_test.go": [
+      "semantics/empty-label-list-omits-data",
       "semantics/error-layer-silent-success"
     ],
     "internal/proxy/quantile_histogram_test.go": [
@@ -9163,6 +9183,9 @@
       "drilldown/long-range-pieces-answer-like-loki",
       "loki_api_v1_query_range"
     ],
+    "test/e2e-compat/drilldown_compat_test.go": [
+      "semantics/empty-label-list-omits-data"
+    ],
     "test/e2e-compat/drilldown_detected_labels_window_test.go": [
       "drilldown/detected-labels-sampled-cardinality"
     ],
@@ -9670,6 +9693,8 @@
     "test/e2e-compat/query_semantics_matrix_test.go": [
       "drilldown/detected-fields-type-inference",
       "loki_api_v1_detected_fields",
+      "loki_api_v1_label_name_values",
+      "loki_api_v1_labels",
       "loki_api_v1_query",
       "loki_api_v1_query_range",
       "parser-json",
@@ -9678,6 +9703,7 @@
       "parser-regexp",
       "range_function-count-over-time",
       "range_function-rate",
+      "semantics/empty-label-list-omits-data",
       "semantics/json-parser-error-conditional-unpack",
       "semantics/logfmt-level-group-membership-residual",
       "semantics/metric-sample-precision",
@@ -10136,7 +10162,7 @@
       "quality/query-range-settled-steps"
     ]
   },
-  "tests_with_markers": 1231,
+  "tests_with_markers": 1234,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
@@ -10311,5 +10337,5 @@
     "versions/capabilities-floor-vs-matrix",
     "versions/rejected-stats-query-wording-vl-1.47"
   ],
-  "wired_items": 672
+  "wired_items": 673
 }
