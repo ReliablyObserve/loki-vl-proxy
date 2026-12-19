@@ -32,6 +32,16 @@ why: |
     (patternHistoryChunkKey, in the cache and so shared with the peers), so
     later reads of the selector (the next request, the prewarm, another
     replica) go straight to it. The bound is not raised.
+  - A classified VictoriaLogs query memory refusal also halves the missing
+    span down to one window. Only successful reads teach a chunk size.
+    Other backend errors do not trigger this split. If required history
+    still fails, the request returns the shared error response and stores
+    no chart or snapshot. Complete windows remain reusable. The test
+    TestPatternHistoryMemoryRefusal warms one hour, then asks for 24 hours
+    with 100 retained lines and 300 matching older lines. It checks both
+    memory refusal formats, failure down to one window, an unrelated 500,
+    a subsequent recovery and a cache hit on the complete 400-line answer.
+    The input lines are the full-range oracle. Loki retains only three hours.
   - The history keeps its windows under its own key
     (patternHistoryWindowKey, each step whole in the window it starts in);
     the counts flow's windows, each counted over its own lines, move to the
@@ -90,7 +100,7 @@ gap:
   area: 'internal/proxy/patterns_history.go (readPatternHistoryChunks, readPatternHistoryRun, patternHistoryWindowKey, patternHistoryChunkKey), patterns_counts.go (countPatternWindowInputs, patternWindowInputsKey)'
   loki: 'the retention''s samples (3h) of the patterns its pattern ingester holds'
   proxy: 'with -patterns-full-range, the state''s patterns with the whole range counted, in as few reads as the row bound allows, the windows cached'
-  planned_test: 'TestPatternHistoryCountsEachWindowWithinTheRowBound, TestPatternHistoryCountsMatchTheLinesWhicheverWindowsAreCached, TestPatternHistoryCountsMatchTheLinesOnVictoriaLogs (VictoriaLogs v1.49.0 and v1.54.0, LVP_RUN_ORACLES=1), TestPatternHistoryWindowsReachAnotherReplicaThroughThePeers, TestPatternHistoryFailureCachesNothing, TestPatternHistoryParallelReadsAnswerAsSerial, TestPatternStateFullRangeCountsTheHistoryOntoItsPatterns (internal/proxy)'
+  planned_test: 'TestPatternHistoryMemoryRefusal, TestPatternHistoryCountsEachWindowWithinTheRowBound, TestPatternHistoryCountsMatchTheLinesWhicheverWindowsAreCached, TestPatternHistoryCountsMatchTheLinesOnVictoriaLogs (VictoriaLogs v1.49.0 and v1.54.0, LVP_RUN_ORACLES=1), TestPatternHistoryWindowsReachAnotherReplicaThroughThePeers, TestPatternHistoryFailureCachesNothing, TestPatternHistoryParallelReadsAnswerAsSerial, TestPatternStateFullRangeCountsTheHistoryOntoItsPatterns (internal/proxy)'
   clusters: []
 perf:
   max_ratio: 2.0
