@@ -1784,7 +1784,7 @@
    ]
   },
   "unwrap-conversion-error": {
-   "description": "Unwrap range metrics without an error filter: the metric's own VictoriaLogs stats query counts the values the unwrap conversion rejects (Loki fails the query with SampleExtractionErr) in groups of their own, and only a hit costs a bounded lookup. E1-E5, E8 and E9 hold only numbers, so they measure the counter's cost on the common path (clean queries must stay within noise of main at every range); E6 and E7 hold values Loki rejects (a unit string, hexadecimal ids), so main answers 200 and the branch answers Loki's 400. Run with the control set.",
+   "description": "Unwrap range metrics without an error filter: the metric's own VictoriaLogs stats query counts the values the unwrap conversion rejects (Loki fails the query with SampleExtractionErr) in groups of their own, and only a hit costs a bounded lookup. E1-E5, E8 and E9 hold only numbers, so they measure the counter's cost on the common path (clean queries must stay within noise of main at every range); E6, E7 and E10 hold values Loki rejects (a unit string, hexadecimal ids; E10 behind a keep stage, semantics/unwrap-conversion-error-keep-and-pattern), so main answers 200 and the branch answers Loki's 400. Run with the control set.",
    "ranges": [
     "1h",
     "6h",
@@ -1886,6 +1886,22 @@
      "name": "E9 logfmt latency_ms sum by service, namespace prod",
      "query": "sum by (service_name) (sum_over_time({namespace=\"prod\"} | logfmt | unwrap latency_ms [5m]))",
      "covers": [
+      "semantics/unwrap-conversion-error",
+      "parser-error-and-label-collision",
+      "loki_api_v1_query_range",
+      "quality/query-range-settled-steps"
+     ]
+    },
+    {
+     "name": "E10 json keep hexadecimal trace_id (Loki 400)",
+     "error_series": {
+      "log_query": "{service_name=\"auth-service\"} | json | keep service_name, trace_id",
+      "range_s": 60,
+      "pin_error_labels": false
+     },
+     "query": "max by (service_name) (max_over_time({service_name=\"auth-service\"} | json | keep service_name, trace_id | unwrap trace_id [1m]))",
+     "covers": [
+      "semantics/unwrap-conversion-error-keep-and-pattern",
       "semantics/unwrap-conversion-error",
       "parser-error-and-label-collision",
       "loki_api_v1_query_range",

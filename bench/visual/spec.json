@@ -1644,6 +1644,19 @@
    ]
   },
   {
+   "id": "explore-unwrap-conversion-error-keep",
+   "kind": "explore",
+   "query": "max by (service_name) (max_over_time({service_name=\"auth-service\"} | json | keep service_name, trace_id | unwrap trace_id [1m]))",
+   "covers": [
+    "semantics/unwrap-conversion-error-keep-and-pattern",
+    "parser-error-and-label-collision",
+    "loki_api_v1_query_range"
+   ],
+   "fixes": [
+    "semantics/unwrap-conversion-error-keep-and-pattern"
+   ]
+  },
+  {
    "id": "explore-stored-spelling-filter",
    "kind": "explore",
    "query": "sum by (detected_level) (count_over_time({service_name=\"checkout-svc\"} | trace_id=~\"[0-7].*\" [1m]))",
