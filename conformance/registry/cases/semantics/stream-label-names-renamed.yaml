@@ -47,7 +47,13 @@ why: |
   the base, 6.6 s on the PR, 6.6 to 8.1 s on Loki). The proxy's own part is
   equal (one stats call, 0.5 ms either way). The gate sets such a regression
   aside (bench/visual compare.py fix_consequence_runtime) only for resource
-  answers that equal Loki's, with the PR no slower than Loki.
+  answers that equal Loki's, with the PR no slower than Loki. A page that
+  the rule does not take, with the same label list as its only data
+  difference and the PR equal to Loki, is loaded again cold in pairs that
+  alternate the order (bench/visual ci_run.py resource_answers_differ_only):
+  Grafana asks three requests on every build whatever the number of names,
+  and in 24 alternating cold pairs on six pages the PR and the base settle
+  alike (4.0 s) with the same browser time.
 request:
   method: GET
   path: /loki/api/v1/series

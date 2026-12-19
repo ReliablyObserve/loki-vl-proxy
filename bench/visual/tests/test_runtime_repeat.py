@@ -191,6 +191,50 @@ class RuleTest(unittest.TestCase):
             with self.subTest(name):
                 self.assertFalse(ci_run.runtime_repeat_candidate(r, ["explore-logs-json 15m"] if name == "recaptured" else ()))
 
+    def test_a_row_whose_only_data_difference_is_resource_answers_equal_to_loki_is_a_candidate(self):
+        label_diff = "resource /api/datasources/uid/*/resources/labels?start=1&end=2: body: content differs (rows 23 vs 25)"
+        row = {**first_pass_row(cap(5040), cap(6550)), "main_pr_diffs": [label_diff]}
+        self.assertTrue(ci_run.needs_second_look(row))  # it would be loaded again warm (recapture) when under the cap
+        self.assertTrue(ci_run.runtime_repeat_candidate(row))
+        self.assertTrue(ci_run.runtime_repeat_candidate({**row, "loki_compared": False}), "beyond Loki's window")
+        self.assertTrue(ci_run.runtime_repeat_candidate({**row, "main_pr_diffs": [label_diff, label_diff + "x"]}))
+        not_candidates = {
+            "a query answer differs too": {**row, "main_pr_diffs": [label_diff, "query x: value differs"]},
+            "only a query answer differs": {**row, "main_pr_diffs": ["query x: value differs"]},
+            "the PR differs from Loki": {**row, "loki_diffs": ["resource labels: body: content differs"]},
+            "the PR has a request Loki does not": {**row, "loki_new": ["query y"]},
+            "Loki holds the range but has no capture": {**row, "loki_missing": True},
+            "unsettled": {**row, "settled": False},
+            "a finding that is no regression": {**row, "runtime_problems": [*row["runtime_problems"], "runtime proof: PR did not settle"]},
+            "fix page, judged vs Loki": {**row, "runtime_problems": ["runtime regression vs Loki: Grafana settlement 1 -> 9 ms (over 2x Loki)"]},
+            "No data only on the PR": {**row, "ui_pr": {"noData": 1}},
+            "error answer": {**row, "errors_pr": ["status 500"]},
+            "no regression at all": {**row, "runtime_problems": []},
+            "live": {**row, "range": "live"},
+        }
+        for name, r in not_candidates.items():
+            with self.subTest(name):
+                self.assertFalse(ci_run.runtime_repeat_candidate(r))
+        with self.subTest("a recaptured row stays as it is"):
+            self.assertFalse(ci_run.runtime_repeat_candidate(row, ["explore-logs-json 15m"]))
+
+    def test_a_row_with_a_resource_difference_is_judged_by_the_median_of_cold_pairs(self):
+        label_diff = "resource /api/datasources/uid/*/resources/labels?start=1&end=2: body: content differs (rows 23 vs 25)"
+        row = {**first_pass_row(cap(5040), cap(6550)), "main_pr_diffs": [label_diff]}
+        clean = [pair(("pr", "main"), cap(5000), cap(5010)), pair(("main", "pr"), cap(5010), cap(5000))]
+        got, = ci_run.apply_runtime_repeats([copy.deepcopy(row)], {"explore-logs-json 15m": {"pairs": clean}})
+        self.assertEqual(got["runtime_repeat"]["verdict"], "not reproduced")
+        self.assertEqual(got["runtime_problems"], [])
+        self.assertEqual(got["main_pr_diffs"], [label_diff], "the data difference itself is not touched")
+        slow = [pair(("pr", "main"), cap(5000), cap(6600)), pair(("main", "pr"), cap(5010), cap(6550))]
+        got, = ci_run.apply_runtime_repeats([copy.deepcopy(row)], {"explore-logs-json 15m": {"pairs": slow}})
+        self.assertEqual(got["runtime_repeat"]["verdict"], "reproduced")
+        self.assertTrue(got["runtime_problems"])
+        with_query_diff = {**row, "main_pr_diffs": [label_diff, "query x: value differs"]}
+        got, = ci_run.apply_runtime_repeats([copy.deepcopy(with_query_diff)], {"explore-logs-json 15m": {"pairs": clean}})
+        self.assertNotIn("runtime_repeat", got)
+        self.assertEqual(got["runtime_problems"], row["runtime_problems"])
+
     def test_a_final_row_that_is_no_longer_a_candidate_keeps_its_findings(self):
         row = first_pass_row(cap(5040), cap(6550))
         changed = {**row, "main_pr_diffs": ["query x: value differs"]}

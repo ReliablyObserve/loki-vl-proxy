@@ -170,7 +170,11 @@ the base first, and settlement moves by a second or two from one page load to th
 (it ends a quiet window after the last answer, so one late answer moves it) while the
 requests and their answers stay the same. A capture whose only finding is a base-vs-PR
 `runtime regression:` (no data difference, settled, no "No data" panel, error banner or
-error answer only the PR shows, not recaptured, not a fix page) is therefore loaded
+error answer only the PR shows, not recaptured, not a fix page; the one data difference
+allowed is resource answers, the label lists, with the PR equal to Loki on every row Loki
+holds, `ci_run.resource_answers_differ_only`: on those pages the PR showed about a second
+more in the first pass, which loads the base first, and none in cold pairs that alternate
+the order, with the same three requests either way) is therefore loaded
 again in two more pairs, after the recapture and before the Live tail pass
 (`ci_run.repeat_runtime`). Before each pair both proxies' caches are flushed
 (`POST /admin/cache/flush`, on the main listener with the
