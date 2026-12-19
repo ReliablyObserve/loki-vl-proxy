@@ -126,18 +126,94 @@ func TestResponseCacheReuseCountsTheBuildWork(t *testing.T) {
 	}
 }
 
+// The exact savings replay needs all three costs to stay resident. Each
+// response writes both its local key and a routing-scoped shared key.
+// Choose disjoint slots before the first request, without retrying a replay.
+func prepareSeriesReplay(t *testing.T, p *Proxy) string {
+	var webKey string
+	t.Helper()
+	keys := make(map[string]bool)
+	for _, app := range []string{"api", "web", "db"} {
+		req := httptest.NewRequest(http.MethodGet, seriesTarget(app), nil)
+		req.Header.Set("X-Scope-OrgID", "team-a")
+		key, ok := p.compatCacheKey("series", req)
+		if !ok {
+			t.Fatal("series replay must be cacheable")
+		}
+		_, _, shared, _, _ := p.compatCacheLookup("series", req, key, time.Minute)
+		if shared == "" {
+			t.Fatal("missing shared series key")
+		}
+		keys[key], keys[shared] = true, true
+		if app == "web" {
+			webKey = key
+		}
+	}
+	if len(keys) != 6 {
+		t.Fatalf("got %d distinct local and shared keys, want 6", len(keys))
+	}
+	for range 16 {
+		slots := make(map[uint64]bool)
+		for key := range keys {
+			_, slot := p.buildCosts.slot(key)
+			slots[slot] = true
+		}
+		if len(slots) == len(keys) {
+			return webKey
+		}
+		p.buildCosts = newBuildCostLedger(p.cache.MaxEntries() + p.compatCache.MaxEntries())
+	}
+	t.Fatal("cannot allocate independent slots for the series replay")
+	return ""
+}
+
+func seriesSavingsReplay() []string {
+	return []string{"api", "web", "api", "db", "web", "api", "api", "db"}
+}
+
+// A single cost eviction must not evict the cached answer or credit the wrong work.
+//
+// conformance: observability-vl-savings
+func TestSeriesReuseWithEvictedBuildCost(t *testing.T) {
+	srv, calls, _ := seriesBackend(t)
+	p := newCompatTestProxy(t, srv.URL)
+	webKey := prepareSeriesReplay(t, p)
+	for i, app := range seriesSavingsReplay() {
+		if rec := doCompatProxyRequest(p, seriesTarget(app), map[string]string{"X-Scope-OrgID": "team-a"}); rec.Code != http.StatusOK {
+			t.Fatalf("status %d", rec.Code)
+		}
+		if i == 1 {
+			if w, ok := p.buildCosts.get(webKey); !ok || w.Calls != 1 {
+				t.Fatalf("missing web build cost: %v, %v", w, ok)
+			}
+			p.buildCosts.put(otherBuildCostKey(p.buildCosts, webKey), metrics.VLWork{Calls: 7})
+		}
+	}
+	body := metricsBody(p)
+	if got := calls.Load(); got != 3 {
+		t.Fatalf("backend calls %d, want 3", got)
+	}
+	if got := metricSum(t, body, "loki_vl_proxy_vl_reuse_total", map[string]string{"cost": "unknown"}); got != 1 {
+		t.Fatalf("unknown costs %v, want 1", got)
+	}
+	if got := metricSum(t, body, "loki_vl_proxy_vl_avoided_calls_total", nil); got != 4 {
+		t.Fatalf("credited %v calls after cost eviction, want 4", got)
+	}
+}
+
 // Replaying the same requests with the caches and the coalescer on and with them off: the VictoriaLogs calls of
 // the run with them off equal the calls of the run with them on plus the calls the reuse avoided. Nothing is
 // counted twice and nothing reused goes missing.
 //
 // conformance: observability-vl-savings
 func TestAvoidedCallsMatchTheCallsOfARunWithoutReuse(t *testing.T) {
-	replay := []string{"api", "web", "api", "db", "web", "api", "api", "db"}
+	replay := seriesSavingsReplay()
 	run := func(t *testing.T, reuse bool) (float64, float64, int64) {
 		srv, calls, _ := seriesBackend(t)
 		var p *Proxy
 		if reuse {
 			p = newCompatTestProxy(t, srv.URL)
+			prepareSeriesReplay(t, p)
 		} else {
 			var err error
 			p, err = New(Config{BackendURL: srv.URL, Cache: cache.NewDisabled(), LogLevel: "error", CoalescerDisabled: true,
@@ -269,6 +345,17 @@ func TestPeerReadReuseHasUnknownCostAndTheOwnerCountsNothing(t *testing.T) {
 	}
 }
 
+// otherBuildCostKey returns a distinct hash in the same slot.
+func otherBuildCostKey(l *buildCostLedger, key string) string {
+	ha, ia := l.slot(key)
+	for i := 0; ; i++ {
+		k := fmt.Sprint("k", i)
+		if h, idx := l.slot(k); idx == ia && h != ha {
+			return k
+		}
+	}
+}
+
 // The ledger keeps one entry per slot under the key's full hash: a key that lands in a slot another key took reads
 // as unknown, never as the other key's work, and the table never grows.
 //
@@ -283,15 +370,7 @@ func TestBuildCostLedgerNeverAnswersAnotherKey(t *testing.T) {
 	if _, ok := l.get("b"); ok {
 		t.Fatal("an absent key answered")
 	}
-	// Find a key that shares a's slot.
-	ha, ia := l.slot("a")
-	other := ""
-	for i := 0; other == ""; i++ {
-		k := fmt.Sprint("k", i)
-		if h, idx := l.slot(k); idx == ia && h != ha {
-			other = k
-		}
-	}
+	other := otherBuildCostKey(l, "a")
 	l.put(other, metrics.VLWork{Calls: 7})
 	if _, ok := l.get("a"); ok {
 		t.Fatal("a overwritten slot still answers a")
