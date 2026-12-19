@@ -36,6 +36,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   request counts a window's distinct lines once: the check and the line read that follows it share the count, also
   with the query range extent cache on, where the line read's span starts up to a step earlier than the window. The
   answers are unchanged.
+- A metric range query answered from kept steps (a moved or repeated window) assembles its answer with fewer copies:
+  kept buckets are sliced instead of copied, each series' points are gathered into one allocation and sorted only
+  when out of order, and the answer is kept for repeats without a second copy. The answers are unchanged.
 - That check of a sum by labels over a flagged range function (for example
   `sum by (path) (rate({app="api"} | logfmt --keep-empty [5m]))`) remembers each settled hour that
   holds no line the flags read differently, in memory, on disk and at the key's peer replica, for

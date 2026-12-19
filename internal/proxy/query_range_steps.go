@@ -442,8 +442,9 @@ func (p *Proxy) serveQueryRangeSteps(w http.ResponseWriter, r *http.Request, log
 	_, _ = w.Write(body)
 	if _, ranked := parseInstantMetricPostAggQuery(logqlQuery); responseKey != "" && !ranked {
 		// As the evaluation of the whole window would (handleQueryRange keeps
-		// the answers of its main dispatch, not of the ranked one).
-		p.setLocalReadCacheWithTTL(responseKey, append([]byte(nil), body...), 5*time.Minute)
+		// the answers of its main dispatch, not of the ranked one). The body was written for this request alone and is
+		// not changed after this: the entry keeps it as it is.
+		p.setLocalReadCacheWithTTL(responseKey, body, 5*time.Minute)
 	}
 	p.storeOffRequestPath(func() { p.storeQuerySteps(req, key, lastStored, chunks, fragments) })
 
@@ -802,7 +803,9 @@ func (p *Proxy) renderQuerySteps(ctx context.Context, key string, pieces, fresh 
 				return nil, false
 			}
 		}
-		sort.Slice(s.points, func(i, j int) bool { return s.points[i].k < s.points[j].k })
+		if byBucket := func(a, b statsExtentPoint) int { return cmp.Compare(a.k, b.k) }; !slices.IsSortedFunc(s.points, byBucket) {
+			slices.SortStableFunc(s.points, byBucket)
+		}
 		size, ok = queryStepsAddSize(size, len(s.metric), limit)
 		if !ok {
 			return nil, false
@@ -860,6 +863,14 @@ func mergeQuerySteps(pieces []*statsExtentFragment) ([]string, []*statsExtentSer
 	var order []*statsExtentSeries
 	pieces = slices.Clone(pieces)
 	slices.SortFunc(pieces, func(a, b *statsExtentFragment) int { return cmp.Compare(a.from, b.from) })
+	// Each piece's series is looked up once; the merged series' points are counted first and gathered into one
+	// allocation each.
+	type placed struct {
+		m      *statsExtentSeries
+		points []statsExtentPoint
+	}
+	var all []placed
+	sizes := map[*statsExtentSeries]int{}
 	for _, piece := range pieces {
 		if names == nil {
 			names = piece.names
@@ -879,8 +890,15 @@ func mergeQuerySteps(pieces []*statsExtentFragment) ([]string, []*statsExtentSer
 			} else if !bytes.Equal(m.metric, series.metric) {
 				return nil, nil, false // one series written two ways
 			}
-			m.points = append(m.points, series.points...)
+			sizes[m] += len(series.points)
+			all = append(all, placed{m: m, points: series.points})
 		}
+	}
+	for _, m := range order {
+		m.points = make([]statsExtentPoint, 0, sizes[m])
+	}
+	for _, a := range all {
+		a.m.points = append(a.m.points, a.points...)
 	}
 	return names, order, true
 }
