@@ -188,21 +188,32 @@ func TestCompat_LabelBrowseParamsIgnoredLikeLoki(t *testing.T) {
 // conformance: semantics/error-request-validation-parity
 func TestCompat_ReversedLabelBoundsLikeLoki(t *testing.T) {
 	end := time.Now().Add(-time.Minute).UnixNano()
-	for _, path := range []string{"/loki/api/v1/labels", "/loki/api/v1/label/app/values"} {
+	for _, path := range []string{"/loki/api/v1/labels", "/loki/api/v1/label", "/loki/api/v1/label/app/values"} {
 		for _, selector := range []string{`{app="test"}`, "{"} {
 			params := url.Values{
 				"query": {selector},
 				"start": {strconv.FormatInt(end+1, 10)},
 				"end":   {strconv.FormatInt(end, 10)},
 			}
-			code, body := rejectedQueryGet(t, lokiURL, path, params, "0", nil)
-			if code != http.StatusBadRequest || !bytes.Contains(body, []byte("max_query_lookback")) {
-				t.Fatalf("Loki %s selector %q: expected lookback rejection, got %d %q", path, selector, code, body)
-			}
-			for profile, base := range lokiProfileProxies() {
-				got, reply := rejectedQueryGet(t, base, path, params, "0", nil)
-				if got != code || !bytes.Equal(reply, body) {
-					t.Errorf("%s %s selector %q: got %d %q, Loki %d %q", profile, path, selector, got, reply, code, body)
+			for _, method := range []string{http.MethodGet, http.MethodPost} {
+				fetch := func(base string) (int, []byte) {
+					if method == http.MethodGet {
+						return rejectedQueryGet(t, base, path, params, "0", nil)
+					}
+					return hardeningRequest(t, method, base+path, params.Encode(), map[string]string{
+						"Content-Type":  "application/x-www-form-urlencoded",
+						"X-Scope-OrgID": "0",
+					})
+				}
+				code, body := fetch(lokiURL)
+				if code != http.StatusBadRequest || !bytes.Contains(body, []byte("max_query_lookback")) {
+					t.Fatalf("Loki %s %s selector %q: expected lookback rejection, got %d %q", method, path, selector, code, body)
+				}
+				for profile, base := range lokiProfileProxies() {
+					got, reply := fetch(base)
+					if got != code || !bytes.Equal(reply, body) {
+						t.Errorf("%s %s %s selector %q: got %d %q, Loki %d %q", profile, method, path, selector, got, reply, code, body)
+					}
 				}
 			}
 		}
