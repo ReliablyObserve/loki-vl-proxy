@@ -20,6 +20,14 @@ why: |
   - api-gateway 24h: 200, 47,647 series, 15,459,240 bytes, 2.8 s;
     6h: 200, 12,053 series, 7,044,804 bytes, 0.9 s.
 
+  The loki-defaults profile (a later seed of the same stack) answers the same
+  way: payment-service 24h 200, 519,406 series, 253,806,648 bytes, 7.4 s; 6h
+  200, 130,897 series, 96,772,636 bytes, 2.5 s; auth-service 24h 200, 16,852
+  series, 0.97 s; 6h 200, 4,269 series, 0.24 s; api-gateway 24h 200, 47,740
+  series, 3.0 s; 6h 200, 12,050 series, 0.91 s. With this change the proxy
+  answers, in both profiles, the typed 500 ResourceExhausted on five rows (0.8 s
+  to 7.3 s) and the own-limit 400 on payment-service 6h; no plain-text 500.
+
   The proxy read the line answer whole under a fixed 64 MiB bound (and the shared
   read under its 256 MiB read limit) and answered the untyped failure, a plain
   `Internal Server Error` 500, on five of the six rows; payment-service 6h passes
