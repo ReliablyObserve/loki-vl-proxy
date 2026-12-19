@@ -63,6 +63,11 @@ def expected_trace(trace, parent, cached):
         return None
     if cached != (root["cache.result"] == "hit") or cached != (not children):
         raise RuntimeError("cache state and VictoriaLogs call count disagree")
+    expected_path = "cache_only" if cached else "backend_only"
+    if (root["loki_vl_proxy.read_path"] != expected_path or
+            root["loki_vl_proxy.primary_attempts"] != len(children) or
+            root["loki_vl_proxy.cold_attempts"] != 0):
+        raise RuntimeError("analytics read path or backend attempts disagree with trace logs")
     if server == parent or root["http.response.status_code"] != 200:
         raise RuntimeError("expected a successful sampled request with upstream reads")
     for row in [root, *children]:

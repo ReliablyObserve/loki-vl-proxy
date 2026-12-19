@@ -940,6 +940,7 @@ func TestDrilldown_GrafanaResourceContracts(t *testing.T) {
 		}
 	})
 
+	// Loki leaves the data key out when no value matches (a label no stream of the selector carries).
 	t.Run("unknown_label_keeps_empty_success_shape", func(t *testing.T) {
 		params := url.Values{}
 		params.Set("query", `{service_name="api-gateway"}`)

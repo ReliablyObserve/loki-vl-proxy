@@ -25,7 +25,7 @@ class RuntimeProofTest(unittest.TestCase):
         with open(path) as source:
             fixture = json.load(source)
         bodies = {r["path"]: r["body"].encode() for r in fixture["responses"]}
-        shapes = [s for group in pr_smoke.selection.load_shapes()["sets"].values() for s in group["shapes"] if s.get("path")]
+        shapes = [s for group in pr_smoke.selection.load_shapes()["sets"].values() for s in group["shapes"] if s.get("path") and answers.metadata_endpoint(s)]
         end = fixture["end"]
         meta = {"end": end, "seed_s": 7200}
         for shape in shapes + [{"path": "/loki/api/v1/index/stats"}]:
@@ -709,7 +709,8 @@ class PreFlushLokiPlanTest(unittest.TestCase):
         spec = pr_smoke.selection.load_shapes()
         declared = [(name, s["name"], s["pre_flush_loki_ranges"]) for name, group in spec["sets"].items()
                     for s in group["shapes"] if s.get("pre_flush_loki_ranges")]
-        self.assertEqual(declared, [("metadata-inventory", "drilldown detected labels", ["1h", "6h", "24h"])])
+        self.assertEqual(declared, [("metadata-inventory", "drilldown detected labels", ["1h", "6h", "24h"]),
+                                    ("stream-label-names", "SN7 detected labels", ["1h", "6h", "24h"])])
         sel = selection("control", "metadata-inventory")
         sel["runtime_proof"] = {"required": True, "cells": {"metadata-inventory/drilldown detected labels": ["1h", "6h", "24h"]}}
         a = args(ranges=["1h", "6h", "24h"], refresh_s=60)
@@ -761,6 +762,22 @@ class PreFlushLokiPlanTest(unittest.TestCase):
                 self.assertEqual("--pre-flush-loki" in cmd, want)
                 if want:
                     self.assertEqual(cmd[cmd.index("--pre-flush-loki") + 1], "/out/pre-flush-loki.json")
+
+
+# conformance: semantics/patterns-history-window-reads
+class PatternHistoryPlanTest(unittest.TestCase):
+    def test_only_the_initial_pattern_matrix_waits(self):
+        a = args(runtime_range_plan="/out/selection.json")
+        st = type("St", (), {"vl_container": "vl", "vl": "http://vl"})()
+        for name, tag, expected in (("drilldown-patterns", "", True), ("control", "", False),
+                                    ("drilldown-patterns", "-confirm", False)):
+            with self.subTest(name, tag=tag), mock.patch.object(pr_smoke.subprocess, "run") as run, \
+                    mock.patch.object(pr_smoke, "open", mock.mock_open(read_data="{}"), create=True):
+                targets = [("base", "a"), ("pr", "b"), ("loki", "l")]
+                pr_smoke.run_matrix(name, [], targets, a, END, st, "/out", 4, profile="loki-defaults",
+                                    tag=tag, refresh=(END, 60, 4))
+                self.assertEqual("--settle-pattern-history" in run.call_args_list[0].args[0], expected)
+                self.assertNotIn("--settle-pattern-history", run.call_args_list[1].args[0])
 
 
 class WindowPlanTest(unittest.TestCase):

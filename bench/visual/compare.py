@@ -976,10 +976,41 @@ def _detected_fields(a, b):
                  "Loki lists fields in no fixed order" if order else "")
 
 
-def _detected_labels(a, b):
+SHORT_WINDOW_S = 3600  # a request window shorter than this is one Loki's ingester-held streams outlast
+
+
+def _window_s(url):
+    """The seconds a request's start and end params span (ISO times, or Unix seconds, milliseconds or nanoseconds), or None."""
+    from datetime import datetime
+    from urllib.parse import parse_qs, urlsplit
+    q = parse_qs(urlsplit(str(url)).query)
+
+    def moment(name):
+        raw = (q.get(name) or [""])[0]
+        if raw.isdigit():
+            v = int(raw)
+            return v / (1e9 if v > 1e17 else 1e3 if v > 1e11 else 1)
+        try:
+            return datetime.fromisoformat(raw.replace("Z", "+00:00")).timestamp()
+        except ValueError:
+            return None
+    start, end = moment("start"), moment("end")
+    return None if start is None or end is None or end < start else end - start
+
+
+def _detected_labels(a, b, url=None):
     def labels(body):
         return {x.get("label"): x.get("cardinality") for x in (body.get("detectedLabels") or [])}
     pa, lb = labels(a), labels(b)
+    window = _window_s(url) if url else None
+    if pa and set(pa) < set(lb) and window is not None and window < SHORT_WINDOW_S:
+        # Loki lists the labels of every stream its ingesters hold whatever window a short request names (registry
+        # drilldown/detected-labels-empty-for-visible-stream: "a stream still held by the ingester is listed at every
+        # window"); the proxy lists the window's labels, here a subset of Loki's. A label the proxy lists that Loki
+        # does not, or an empty answer, is not explained by this.
+        return _join("ingester-held streams: Loki lists the labels of every stream its ingesters hold, whatever short "
+                     "window the request names (registry drilldown/detected-labels-empty-for-visible-stream); the "
+                     "proxy lists the window's labels, a subset of Loki's", _envelope(a, b))
     if not lb or sorted(pa) != sorted(lb):
         return None
     cardinality = "" if pa == lb else ("sampled cardinality: Loki counts every stream its ingesters hold, not the requested window "
@@ -1099,7 +1130,7 @@ def explain_vs_loki(key, a, b, earlier=()):
         return _log_frames(a, b)
     for fragment, rule in RESOURCE_RULES:
         if fragment in key[1]:
-            return rule(a, b, earlier) if rule is _index_stats else rule(a, b)
+            return rule(a, b, earlier) if rule is _index_stats else rule(a, b, key[1]) if rule is _detected_labels else rule(a, b)
     return None
 
 
@@ -1221,6 +1252,55 @@ def fix_page_runtime(row, captures):
                 row["runtime_problems"].append(
                     f"runtime regression vs Loki: {label} {before:g} -> {after:g}{unit} (over {FIX_VS_LOKI_FACTOR:g}x Loki)")
     return moved
+
+
+# A page the base answers with a wrong data set that a fixed registry case corrects (the page's labels list, a series
+# list: any resource answer, not a query) is judged on that data against Loki, which is the reference: the browser
+# does work on the corrected data that it did not do on the wrong one (a longer label list, extra series), as it does
+# on Loki's answer, and the base's time is no measure of the PR. A first-pass settlement regression against the base is
+# explained when ALL hold: the row's main-vs-PR differences are resource answers only; the PR equals Loki on the whole
+# row; the plan registers a fix (status fixed; its own page proof is judged apart); Loki was captured and settled; the
+# PR settles within SETTLE_VS_LOKI of Loki's settlement and gets its first API data within FIRST_API_VS_LOKI_MS of
+# Loki's (a first API data time moves by about 0.8 s between runs of one page on Loki alone). A PR slower than Loki, any other difference or a finding of another kind stays.
+SETTLE_VS_LOKI = 1.10
+FIRST_API_VS_LOKI_MS = 1000
+
+
+def fix_consequence_runtime(row, captures, fix_cases):
+    """Set aside a first-pass settlement regression that follows from the fixed data (see above); returns the findings
+    set aside, and records them with the case ids in row["runtime_explained"]."""
+    problems = row["runtime_problems"]
+    cases = sorted(cid for cid, case in (fix_cases or {}).items() if case.get("status") == "fixed")
+    settle = [x for x in problems if x.startswith("runtime regression: Grafana settlement")]
+    diffs = row.get("main_pr_diffs") or []
+    if (not cases or not settle or len(settle) != len(problems) or not diffs
+            or not all(str(d).startswith("resource ") for d in diffs)
+            or not row.get("loki_compared") or row.get("loki_diffs") or row.get("loki_new")
+            or row.get("errors_pr") or row.get("settled_pr") is False):
+        return []
+    loki, pr = captures.get("loki"), captures.get("pr")
+    if not isinstance(loki, dict) or not isinstance(pr, dict) or loki.get("settled") is not True or pr.get("settled") is not True:
+        return []
+
+    def number(capture, *path):
+        value = capture
+        for key in path:
+            value = value.get(key) if isinstance(value, dict) else None
+        return value if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) else None
+    settle_loki, settle_pr = number(loki, "settle_ms"), number(pr, "settle_ms")
+    first_loki, first_pr = number(loki, "runtime", "first_api_data_ms"), number(pr, "runtime", "first_api_data_ms")
+    if None in (settle_loki, settle_pr, first_loki, first_pr):
+        return []
+    if settle_pr > settle_loki * SETTLE_VS_LOKI or first_pr > first_loki + FIRST_API_VS_LOKI_MS:
+        return []
+    row["runtime_problems"] = []
+    row["runtime_explained"] = {"cases": cases, "findings": settle, "settle_ms": {"pr": settle_pr, "loki": settle_loki},
+                                "first_api_data_ms": {"pr": first_pr, "loki": first_loki}}
+    row["base_comparison_note"] = ("The page's data differs from the base's only in resource answers the PR gives as Loki does "
+                                   f"(registry {', '.join(cases)}, fixed): the browser does more work on the corrected data, "
+                                   f"as it does on Loki's (settlement PR {settle_pr:g} ms, Loki {settle_loki:g} ms; first API data "
+                                   f"PR {first_pr:g} ms, Loki {first_loki:g} ms). The base's findings: " + "; ".join(settle))
+    return settle
 
 
 def main():
@@ -1396,6 +1476,8 @@ def main():
             fix_page_runtime(row, captures)
         elif runtime_required and page in declared_pages and row["main_pr_diffs"]:
             fix_page_runtime(row, captures)
+        elif runtime_required:
+            fix_consequence_runtime(row, captures, plan.get("fix_cases"))
     md = render_md(rows)
     write_text(os.path.join(a.out, "compare.md"), "\n".join(md) + "\n")
     dump_json(os.path.join(a.out, "compare.json"), rows)

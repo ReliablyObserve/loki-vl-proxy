@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Query analytics now shows which query families use cache, how many requests
+  reach each backend and how far back they read. The operator dashboard and
+  the filtered recent history help compare query latency and cache use.
+
+### Fixed
+
+- A stream label with a run of underscores or an underscore at either end is answered under the name it was pushed
+  with, as Loki answers it. A stream `{a__b="x", a_="y", __x="z"}` came back as `a_b`, `a` and `_x` in log streams,
+  series, the label list, label values, metric grouping (`sum by (a__b)`), volume, detected labels and the tail; it now
+  keeps `a__b`, `a_` and `__x`, and Drilldown's Labels tab lists the same labels as Loki's. A stored or parsed field named
+  `a__b` is still `a_b`, as Loki renames those at ingest, and a query on `a_b` reads the field `a_b` and no longer the
+  stream field `a__b`. A name Loki cannot hold as a stream label (a dot, a dash) is renamed as Loki renames an OTLP
+  index label, so a trailing underscore now stays (`a.b.` is `a_b_`). Answers cached before this release are not served:
+  the label, volume, series, line and detected-field cache keys carry a new version.
+  Label values answer `{"status":"success"}` without a `data` key when no value matches, as Loki does, with or
+  without a selector.
+
 ## [2.487.0] - 2026-12-19
 
 ### Added

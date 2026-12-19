@@ -76,7 +76,7 @@ gap:
   area: 'internal/proxy/patterns_history.go readPatternHistoryCached'
   loki: 'n/a (Lokis pattern ingester holds 3h; the 24h answer from history windows is the proxys own)'
   proxy: 'a 24h patterns request read and decoded its 11 cached history windows one after another (196 ms warm, 243 ms cold page cache)'
-  planned_test: 'TestPatternHistoryParallelReadsAnswerAsSerial, TestPatternHistoryCachedReadsAreBounded, TestPatternHistoryCancelledReadsNothingMore, BenchmarkPatternHistoryCachedWindows (internal/proxy); bench/ab set drilldown-patterns (DP1, DP2 at 24h)'
+  planned_test: 'TestPatternHistoryParallelReadsAnswerAsSerial, TestPatternHistoryCachedReadsAreBounded, TestPatternHistoryCancelledReadsNothingMore, BenchmarkPatternHistoryCachedWindows (internal/proxy); bench/ab set drilldown-patterns (DP1, DP2 at 24h), PatternHistoryPlanTest and PatternHistoryBarrierTest (paired initial state and history completion, no extra query, raw and summary evidence)'
   note: 'Reported in issue #1851.'
   clusters: []
   visual: 'none'

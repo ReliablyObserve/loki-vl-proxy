@@ -50,7 +50,26 @@ proxy: |
   and the recent requests with their caller and cost;
   loki_vl_proxy_tenant_vl_*_total count each tenant's VictoriaLogs cost.
 
+  With query analytics enabled, request visibility separates cache reuse
+  from observed primary and cold HTTP attempts, including retries. Bounded
+  family and age counters exclude caller and selector text. The six counters
+  use the same 624 fixed series in Prometheus and OTLP. Recent groups
+  use filtered request history. Response bytes measure body consumption.
+  No additional query is sent and the client answer is unchanged.
+  TestCompat_QueryVisibility in the Docker core group compares labels,
+  label values and sum(count_over_time) with Loki on first read, repeat and
+  shift with lowering on and off. A 32-day control on each endpoint must
+  match Loki’s HTTP 400, content type and complete error bytes with no
+  cache hits or backend attempts. Exact repeats require cache-only reads
+  and zero observed backend attempts. The e2e-query-visibility artifact
+  records both backend pools, cache hits, elapsed time and Loki matches.
+  VisibilitySummaryTest checks the job summary for missing or duplicate
+  observations, invalid costs and mismatches across all 24 combinations.
+
 implementation:
+  - internal/proxy/query_visibility_shape.go
+  - internal/proxy/vl_actual.go
+  - internal/metrics/query_visibility.go
   - internal/proxy/slow_query_log.go
   - internal/proxy/telemetry.go
   - internal/proxy/backend_read_observation.go

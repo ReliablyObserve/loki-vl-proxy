@@ -137,6 +137,15 @@ func TestContract_LabelValues_EmptyResult(t *testing.T) {
 	assertEmptyLabelList(t, resp)
 }
 
+// conformance: semantics/stream-label-names-renamed, loki_api_v1_label_name_values
+func TestContract_LabelValues_EmptyResultWithSelector(t *testing.T) {
+	vlBackend := mockVLFieldValues(t, "a", nil)
+	defer vlBackend.Close()
+
+	resp := doGet(t, vlBackend.URL, "/loki/api/v1/label/a/values?query=%7Benv%3D%22production%22%7D")
+	assertEmptyLabelList(t, resp)
+}
+
 func TestContract_Labels_PrefersStreamFieldNames(t *testing.T) {
 	var streamCalls, genericCalls int
 	vlBackend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

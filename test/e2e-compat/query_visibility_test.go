@@ -1,0 +1,199 @@
+//go:build e2e
+
+package e2e_compat
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/url"
+	"os"
+	"reflect"
+	"testing"
+	"time"
+
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/metrics"
+)
+
+type visibilityProof struct {
+	Lowering   string                   `json:"lowering"`
+	Shape      string                   `json:"shape"`
+	Phase      string                   `json:"phase"`
+	Status     int                      `json:"status"`
+	LokiStatus int                      `json:"loki_status"`
+	Match      bool                     `json:"loki_match"`
+	Visibility *metrics.QueryVisibility `json:"visibility"`
+}
+
+// Only the test stack receives the test credential. Never print the admin
+// response or copy caller identities or queries into the proof.
+func visibilityRecord(t *testing.T, base, tag string) metrics.CallerRequest {
+	t.Helper()
+	u, err := url.Parse(base)
+	if err != nil || u.Scheme != "http" || u.User != nil || (u.Hostname() != "localhost" && u.Hostname() != "127.0.0.1") {
+		t.Fatal("visibility requires a local Docker proxy")
+	}
+	client := http.Client{Timeout: 3 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, base+"/debug/queries", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("X-Admin-Token", "e2e-test-token")
+		resp, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var data struct {
+			Callers metrics.CallerView `json:"callers"`
+		}
+		err = json.NewDecoder(resp.Body).Decode(&data)
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK || err != nil {
+			t.Fatalf("admin query diagnostics: status %d, decode success %t", resp.StatusCode, err == nil)
+		}
+		for _, row := range data.Callers.RecentRequests {
+			if row.GrafanaSource == tag {
+				return row
+			}
+		}
+	}
+	t.Fatalf("no matching query diagnostics for %s", tag)
+	return metrics.CallerRequest{}
+}
+
+func checkVisibilityRepeat(v metrics.QueryVisibility) error {
+	if v.Primary.Calls != 0 || v.Cold.Calls != 0 || v.ReadPath != "cache_only" || v.CacheHits == 0 && v.Served != "cache" {
+		return fmt.Errorf("exact repeat must use cache only: path=%s hits=%d primary=%d cold=%d", v.ReadPath, v.CacheHits, v.Primary.Calls, v.Cold.Calls)
+	}
+	return nil
+}
+
+// conformance: observability-slow-query-log
+func TestCompat_QueryVisibility(t *testing.T) {
+	targets := map[string]string{"on": patternsAutodetectProxyURL}
+	if off := os.Getenv("PROXY_QUERY_VISIBILITY_OFF_URL"); off != "" {
+		targets["off"] = off
+	}
+	var proof *json.Encoder
+	if path := os.Getenv("LVP_QUERY_VISIBILITY_PROOF"); path != "" {
+		if len(targets) != 2 {
+			t.Fatal("visibility proof requires both lowering modes")
+		}
+		f, err := os.Create(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		proof = json.NewEncoder(f)
+	}
+	end := time.Now().UTC().Truncate(time.Minute).Add(-15 * time.Minute)
+	shapes := []string{"labels", "label_values", "count_over_time"}
+	fixtures := make([]slidingLiveFixture, len(shapes))
+	for i := range shapes {
+		fixtures[i] = slidingLiveFixture{
+			app:     fmt.Sprintf("qv-%d-%d", time.Now().UnixNano(), i),
+			service: true, derivedLevel: true,
+			lines: []slidingLiveLine{
+				{end.Add(-3 * time.Minute), "level=info early"},
+				{end.Add(-2 * time.Minute), "level=info late"},
+			},
+		}
+	}
+	ingestSlidingFixtures(t, fixtures...)
+	// Loki can answer instant queries before its range queries see a fresh
+	// stream. Probe only Loki, outside the measured proxy sequence.
+	waitForParserErrorCanaryMetrics(t, fixtures[2].selector(), end)
+	for i, shape := range shapes {
+		for mode, base := range targets {
+			t.Run(mode+"/"+shape, func(t *testing.T) {
+				runVisibilitySequence(t, fixtures[i], end, shape, mode, base, proof)
+			})
+		}
+	}
+}
+
+func runVisibilitySequence(t *testing.T, fx slidingLiveFixture, end time.Time, shape, mode, base string, proof *json.Encoder) {
+	t.Helper()
+	for _, phase := range []string{"cold", "repeat", "shift", "limit"} {
+		stop := end
+		if phase == "shift" {
+			stop = stop.Add(time.Minute)
+		}
+		params := url.Values{"query": {fx.selector()}, "start": {fmt.Sprint(stop.Add(-time.Hour).UnixNano())}, "end": {fmt.Sprint(stop.UnixNano())}}
+		endpoint := "labels"
+		switch shape {
+		case "label_values":
+			endpoint = "label/service_name/values"
+		case "count_over_time":
+			endpoint = "query_range"
+			params.Set("query", "sum(count_over_time("+fx.selector()+"[5m]))")
+			params.Set("step", "60")
+		}
+		// A 32-day range exceeds the metadata query length limit and the
+		// 11,000-point query_range ceiling at this step. Both are local.
+		if phase == "limit" {
+			params.Set("start", fmt.Sprint(stop.Add(-32*24*time.Hour).UnixNano()))
+		}
+		path := "/loki/api/v1/" + endpoint + "?" + params.Encode()
+		tag := fx.app + "-" + mode + "-" + phase
+		headers := map[string]string{"X-Scope-OrgID": "0", "X-Query-Tags": "Source=" + tag}
+		wantCode, wantBody, want, wantHeader := doJSONGETWithHeaders(t, lokiURL+path, headers)
+		gotCode, gotBody, got, gotHeader := doJSONGETWithHeaders(t, base+path, headers)
+		rec := visibilityRecord(t, base, tag)
+		v := rec.Visibility
+		if v == nil || rec.Status != gotCode {
+			t.Fatalf("%s missing visibility or incorrect status %d/%d", phase, rec.Status, gotCode)
+		}
+		// Execution stats are backend-specific. Compare all returned series,
+		// labels, sample timestamps and values in order.
+		for _, resp := range []map[string]any{want, got} {
+			delete(extractMap(resp, "data"), "stats")
+		}
+		rows := extractArray(want, "data")
+		if shape == "count_over_time" {
+			rows = extractArray(extractMap(want, "data"), "result")
+		}
+		match := wantCode == 200 && gotCode == wantCode && len(rows) > 0 && want["status"] == "success" && want["warnings"] == nil && reflect.DeepEqual(want, got)
+		if phase == "limit" {
+			match = wantCode == http.StatusBadRequest && gotCode == wantCode && wantBody != "" && gotBody == wantBody && gotHeader.Get("Content-Type") == wantHeader.Get("Content-Type")
+			if !match {
+				t.Errorf("limit: Loki HTTP %d %q %q proxy HTTP %d %q %q", wantCode, wantHeader.Get("Content-Type"), wantBody, gotCode, gotHeader.Get("Content-Type"), gotBody)
+			}
+		}
+		if proof != nil {
+			if err := proof.Encode(visibilityProof{mode, shape, phase, gotCode, wantCode, match, v}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		t.Logf("%s HTTP=%d Loki=%d match=%t path=%s elapsed_us=%d primary=%d cold=%d backend_bytes=%d hits=%d cache_bytes=%d", phase, gotCode, wantCode, match, v.ReadPath, v.DurationUS, v.Primary.Calls, v.Cold.Calls, v.Primary.Bytes+v.Cold.Bytes, v.CacheHits, v.CacheBytes)
+		if !match && phase != "limit" {
+			t.Errorf("%s Loki=%v proxy=%v", phase, want, got)
+		}
+		switch phase {
+		case "limit":
+			if v.ReadPath != "no_observed_read" || v.Primary.Calls != 0 || v.Cold.Calls != 0 || v.Primary.Bytes != 0 || v.Cold.Bytes != 0 || v.CacheHits != 0 {
+				t.Error("limit rejection must not read from cache or either backend")
+			}
+		case "cold":
+			if v.Primary.Calls+v.Cold.Calls == 0 || v.Primary.Bytes+v.Cold.Bytes == 0 || v.ReadPath != "backend_only" && v.ReadPath != "cache_and_backend" {
+				t.Error("new selector missing backend attempts, body bytes or backend read path")
+			}
+		case "repeat":
+			if err := checkVisibilityRepeat(*v); err != nil {
+				t.Error(err)
+			}
+			// Keep the cache-only label and hits to ensure the actual call count wins.
+			injected := *v
+			injected.Primary.Calls++
+			if checkVisibilityRepeat(injected) == nil {
+				t.Error("extra primary call escaped detection")
+			}
+			injected = *v
+			injected.Cold.Calls++
+			if checkVisibilityRepeat(injected) == nil {
+				t.Error("extra cold call escaped detection")
+			}
+		}
+	}
+}
