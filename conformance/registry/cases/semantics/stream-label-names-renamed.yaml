@@ -1,5 +1,5 @@
 id: semantics/stream-label-names-renamed
-title: A stream label is answered under the name it was pushed with, a run of underscores and the trailing and leading ones included, like Loki (open until the live Loki differential runs)
+title: A stream label is answered under the name it was pushed with, a run of underscores and the trailing and leading ones included, like Loki
 proves:
   - loki_api_v1_query_range
   - loki_api_v1_series
@@ -56,14 +56,15 @@ compare:
     a_b as five labels), in the log streams, the series, the label list, the
     values of each label and the metric grouped by them.
 gap:
-  status: open
+  status: fixed
+  fixed_by: "#2344"
   impact: edge
   effort: M
   area: 'internal/proxy/labels.go LabelTranslator.ToLokiStream, StreamLabelName, learnAliases; internal/proxy/label_alias_scopes.go streamKept; internal/proxy/cache_keys.go label-name tokens; internal/proxy/stream_processing.go, internal/proxy/series_union.go, internal/proxy/volume.go, internal/proxy/tail.go and internal/proxy/range_metric_compat.go stream-flavour call sites of TranslateStreamLabelsMap'
   loki: 'a stream label is kept as written; only structured metadata names are renamed at ingest'
   proxy: 'a name read from a stream is answered under StreamLabelName; a stored field keeps the structured metadata rule'
   planned_test: 'TestStreamLabelNamesAreKeptAsWritten, TestStreamLabelNamesGroupedMetricsAreKeptAsWritten, TestStreamLabelNameKeepsWhatLokiKeeps, TestStreamLabelNamesMatchRecordedLokiAnswers, TestStreamKeptFieldsTeachNoAlias, FuzzStreamLabelName, TestStreamLabelNamesAddNoBackendCalls, TestStreamLabelNamesAddNoBackendCallsPlannerSettings, TestStreamLabelNamesAliasBudgetExhaustion, TestStreamLabelNamesConcurrentClientsCoalesce and TestStreamLabelNamesRestartAnswersFromDiskWithNoCalls (internal/proxy); TestCompat_StreamLabelNamesLikeLoki (test/e2e-compat)'
-  note: 'The proxy side is done and held by the unit tests above. The oracle differential that runs in normal CI is TestStreamLabelNamesMatchRecordedLokiAnswers: it replays Loki 3.7.10 answers recorded once from the live stack (internal/proxy/testdata/loki_stream_label_names_answers.json: log streams, a range metric and its groupings, series, the label list, the values of each label, detected labels and volume, 19 requests) against the proxy over a VictoriaLogs stand-in holding the same stream, under the explore, categorize-labels and Drilldown client profiles with the query plan lowering on and off; the stand-in does not vary by VictoriaLogs version, the live compat test below does. Open until TestCompat_StreamLabelNamesLikeLoki (test/e2e-compat) and TestFleet_StreamLabelNamesVerbatimAcrossReplicas (test/e2e-fleet, RF1 and RF2) have run against a live Loki and are wired into the CI lists; then status becomes fixed with the pull request number in fixed_by.'
+  note: 'The proxy side is done and held by the unit tests above. The oracle differential that runs in normal CI is TestStreamLabelNamesMatchRecordedLokiAnswers: it replays Loki 3.7.10 answers recorded once from the live stack (internal/proxy/testdata/loki_stream_label_names_answers.json: log streams, a range metric and its groupings, series, the label list, the values of each label, detected labels and volume, 19 requests) against the proxy over a VictoriaLogs stand-in holding the same stream, under the explore, categorize-labels and Drilldown client profiles with the query plan lowering on and off; the stand-in does not vary by VictoriaLogs version, the live compat test below does. The live tests TestCompat_StreamLabelNamesLikeLoki (test/e2e-compat) and TestFleet_StreamLabelNamesVerbatimAcrossReplicas (test/e2e-fleet, RF1 and RF2) run against a live Loki in the stack jobs.'
   visual: none
   visual_reason: 'stream labels of this shape are not in the stack data'
   clusters: []
