@@ -939,6 +939,7 @@ func TestDrilldown_GrafanaResourceContracts(t *testing.T) {
 		}
 	})
 
+	// Loki leaves the data key out when no value matches (a label no stream of the selector carries).
 	t.Run("unknown_label_keeps_empty_success_shape", func(t *testing.T) {
 		params := url.Values{}
 		params.Set("query", `{service_name="api-gateway"}`)
@@ -946,8 +947,8 @@ func TestDrilldown_GrafanaResourceContracts(t *testing.T) {
 		params.Set("end", end)
 
 		resp := getJSON(t, grafanaURL+"/api/datasources/uid/"+dsUID+"/resources/label/does_not_exist/values?"+params.Encode())
-		if _, ok := resp["data"]; !ok {
-			t.Fatalf("expected data key for unknown label response, got %v", resp)
+		if _, ok := resp["data"]; ok {
+			t.Fatalf("expected no data key for unknown label response (Loki leaves it out), got %v", resp)
 		}
 		if resp["status"] != "success" {
 			t.Fatalf("expected success status for unknown label response, got %v", resp)
