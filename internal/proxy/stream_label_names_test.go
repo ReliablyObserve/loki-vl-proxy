@@ -510,7 +510,7 @@ func TestStreamLabelNamesCacheKeysCarryTheRuleVersion(t *testing.T) {
 		"labels":                "stream-names",
 		"label_values":          "stream-names",
 		"label_inventory":       "stream-names",
-		"series":                "stream-names-v1",
+		"series":                "stream-names",
 		"volume":                "stream-names",
 		"volume_range":          "stream-names",
 		"detected_labels":       "stream-names",

@@ -270,6 +270,15 @@ def seed_logfmt_level_shadow_fixture(st, end):
     ])
 
 
+def seed_stored_json_gap(st, end):
+    """The malformed line falls outside the 1s control but inside the 1750ms error window."""
+    anchor = (end - 1200) * 1_000_000_000
+    push_plain_fixture(st, {"service_name": "stored-json", "pipeline": "logs/loki"}, [
+        [str(anchor - 1_500_000_000), "level=info msg=plain"],
+        [str(anchor - 500_000_000), '{"pipeline":"other","msg":"json"}'],
+    ])
+
+
 def seed_metric_precision_fixture(st, end):
     """Keep distinct one-minute windows inside Explore's 1h range, outside the 15m landing page."""
     # As in seed_nested_keys_fixture, a tiny service can displace a different service on each backend.
@@ -460,6 +469,7 @@ def up(a):
         seed_detected_level_stage_fixture(st, end)
         seed_bare_json_metric_fixture(st, end)
         seed_logfmt_level_shadow_fixture(st, end)
+        seed_stored_json_gap(st, end)
         seed_metric_precision_fixture(st, end)
         seed_extraction_list_fixture(st, end)
         seed_field_sample_fixture(st, end)

@@ -112,7 +112,9 @@ func newMixedJSONRowClassFor(label string, explicit bool) (*mixedJSONRowClass, b
 func newMixedJSONRowClassGuards(label string, guards mixedClassGuards) (*mixedJSONRowClass, bool) {
 	explicit := guards == mixedGuardsExplicit
 	keyText := guards == mixedGuardsBare
+	// A label with a double or trailing underscore stays outside the class: its guards were proved for the other names.
 	if !classKeyLengthOK(label) || !orderedJSONPushdownLabelOK(label) || !isValidLabelName(label) || strings.HasPrefix(label, "_") ||
+		strings.Contains(label, "__") || strings.HasSuffix(label, "_") ||
 		strings.HasSuffix(label, "_extracted") || label == "level" {
 		return nil, false
 	}
@@ -125,10 +127,10 @@ func newMixedJSONRowClassGuards(label string, guards mixedClassGuards) (*mixedJS
 	// physical line so the outbound guard never expands this bounded query.
 	const packedPair = `"[A-Za-z_][A-Za-z0-9_]{0,127}":"(?:[ !#-\[\]-~]|\\(?-s:.))*"`
 	const streamPair = `[A-Za-z_][A-Za-z0-9_]{0,127}="` + valueRun + `"`
-	// The physical-key grammar is bounded above, but valid ASCII alone is
-	// not an identity proof under LabelStyleUnderscores: double underscores
-	// collapse and trailing underscores disappear. Match only actual keys,
-	// preserving canonical internal names such as _time and _stream_id.
+	// The physical-key grammar is bounded above. A key with a double or a
+	// trailing underscore keeps its row out of the native count (the raw rows
+	// answer it), as the class was proved without such keys. Match only actual
+	// keys, preserving canonical internal names such as _time and _stream_id.
 	const aliasedName = `(?:[A-Za-z0-9_]*__[A-Za-z0-9_]*|[A-Za-z0-9_]*_)`
 	const scratchKey = `"__vlmc_[A-Za-z0-9_]*":`
 	marker := `"` + name + `"\s*:`

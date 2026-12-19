@@ -63,7 +63,7 @@ Loki profile shown: `loki-defaults`, Loki with its own defaults (align_queries_w
 
 - First request: **16 of 696** pairs are slower (2%): log queries **0 of 86**, Drilldown and Explore pages **2 of 132**, metric queries **12 of 470**.
 - Between 1× and 2× Loki: **11** rows on the first request, **1** on a repeat; above 2× Loki: **3** on the first request and **1** on a repeat (the 2026-12-14 distribution).
-- **4 shape, range and mode rows are on the above-2× list for the `loki-defaults` profile** (more than 2× Loki and more than 50 ms slower): **4** on the first request, **0** on a repeat, **0** on a refresh. Each is a defect being fixed: a row joins the list after two consecutive weekly runs above 2× and leaves it after two within 2×, so it can hold more or fewer rows than the day's distribution above; a change that adds or worsens a row is flagged. 33 of 167 covered registry items are locked at their bound (32 at 2×, 1 at 1×).
+- **4 shape, range and mode rows are on the above-2× list for the `loki-defaults` profile** (more than 2× Loki and more than 50 ms slower): **4** on the first request, **0** on a repeat, **0** on a refresh. Each is a defect being fixed: a row joins the list after two consecutive weekly runs above 2× and leaves it after two within 2×, so it can hold more or fewer rows than the day's distribution above; a change that adds or worsens a row is flagged. 34 of 169 covered registry items are locked at their bound (33 at 2×, 1 at 1×).
 - In the run shown, **1** of those rows measured above 2× Loki and **3** within 2×.
 - Largest gaps on that list in the run shown, first request: `LS8 json count by level_extracted, collision` over 6h, **0.26 s** against **0.10 s**.
 - Answers: **37 of 982** pairs return a different result from Loki, and **15** could not be compared.
@@ -154,8 +154,8 @@ Label browser and Drilldown metadata calls: every pair both sides answered with 
 | Endpoints whose registry state is `proven` | **12 of 27** (44%) |
 | Routed endpoints answered natively by VictoriaLogs | 14 of 25 |
 | Behaviour and feature items | 12 proven, 31 partial, 3 gaps |
-| Known differences from Loki (ranked) | **259**: 224 open, 20 documented, 9 owner-kept, 6 upstream |
-| Open differences visible in Grafana (registry impact) | **137 of 224**: 118 Explore, 17 Logs Drilldown, 2 Grafana datasource; 26 API only, 61 edge cases |
+| Known differences from Loki (ranked) | **258**: 223 open, 20 documented, 9 owner-kept, 6 upstream |
+| Open differences visible in Grafana (registry impact) | **137 of 223**: 118 Explore, 17 Logs Drilldown, 2 Grafana datasource; 26 API only, 60 edge cases |
 
 **Readiness by client**
 

@@ -118,6 +118,11 @@ BACKFILL_INTERVAL = 10
 SELECTOR = '{env="production"}'
 
 
+def seed_slice_ends(start, end, slice_s):
+    """Loki-aligned sample timestamps, including a possible partial first slice."""
+    return range((start // slice_s + 1) * slice_s, end + 1, slice_s)
+
+
 def count_query(slice_s):
     """The seed's Loki line count, unique per call.
 
@@ -534,7 +539,8 @@ class Stack:
         slice_s; the part of the window outside them is covered by the
         per-shape result parity check of the run itself.
         """
-        first, last = (start // slice_s + 1) * slice_s, end // slice_s * slice_s
+        ends = seed_slice_ends(start, end, slice_s)
+        first, last = ends.start, end // slice_s * slice_s
         q = count_query(slice_s)
         params = urllib.parse.urlencode({"query": q, "start": first, "end": last, "step": slice_s})
         _, body = http_get(f"{self.loki}/loki/api/v1/query_range?{params}", timeout=120,
@@ -544,7 +550,7 @@ class Stack:
             for ts, v in series["values"]:
                 loki[int(float(ts))] = int(float(v))
         vl = {}
-        for t in range(first, last + 1, slice_s):
+        for t in ends:
             # Nanosecond digits: LogsQL rounds a time range end up to the
             # precision it is written in, so "07:00:00Z" would include 07:00:00.5.
             lo, hi = (time.strftime("%Y-%m-%dT%H:%M:%S.000000000Z", time.gmtime(x)) for x in (t - slice_s, t))
@@ -562,12 +568,21 @@ class Stack:
             except (urllib.error.URLError, OSError, ValueError, KeyError) as e:
                 last = f"count query failed: {e}"
             else:
+                # The generator writes production logs throughout each full
+                # slice. Two empty backends can agree on a missing seed tail.
+                missing = [t for t in seed_slice_ends(start, end, slice_s)
+                           if t - slice_s >= start and not vl.get(t)]
                 diff = {t: (loki.get(t, 0), n) for t, n in vl.items() if loki.get(t, 0) != n}
-                if not diff and sum(vl.values()) > 0:
+                if missing:
+                    last = f"{len(missing)} full seed slices empty or missing, first ending at {missing[0]}"
+                elif diff:
+                    last = f"{len(diff)} of {len(vl)} slices differ (loki, vl): " + ", ".join(
+                        f"{t}={a}/{b}" for t, (a, b) in sorted(diff.items())[:4])
+                elif sum(vl.values()) > 0:
                     log(f"Loki and VictoriaLogs agree: {sum(vl.values())} lines in {len(vl)} slices")
                     return
-                last = f"{len(diff)} of {len(vl)} slices differ (loki, vl): " + ", ".join(
-                    f"{t}={a}/{b}" for t, (a, b) in sorted(diff.items())[:4])
+                else:
+                    last = "no production lines in the measured seed window"
             time.sleep(10)
         raise RuntimeError(f"Loki and VictoriaLogs did not converge in {timeout}s: {last}")
 

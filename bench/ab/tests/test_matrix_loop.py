@@ -300,6 +300,7 @@ def recorded():
         return json.load(f)
 
 
+# conformance: drilldown/detected-labels-sampled-cardinality
 class PreFlushLokiTest(unittest.TestCase):
     """perf-smoke runs 47955868084 to 48095588777: after the seed's /flush, Loki answers detected_labels for the
     newest hours with {}, so "drilldown detected labels" 1h had no Loki answer and no Loki sample."""
@@ -312,7 +313,7 @@ class PreFlushLokiTest(unittest.TestCase):
     def run_matrix(self, recorded, ranges="1h"):
         """perf_matrix.main() over a Loki that answers {} (flushed) and builds that answer LABELS; the requests
         each target got, and the raw file."""
-        spec = {"ranges": {"1h": [3600, 0], "6h": [21600, 0]},
+        spec = {"ranges": {"1h": [3600, 0], "6h": [21600, 0], "24h": [86400, 0]},
                 "sets": {"metadata-inventory": {"description": "unit", "shapes": [self.SHAPE]}}}
         sent = []
 
@@ -374,6 +375,18 @@ class PreFlushLokiTest(unittest.TestCase):
         self.assertTrue(proof["complete"], proof)
         self.assertEqual(proof["reference"]["reference_kind"], "metadata-api-response")
         self.assertEqual({t: v["parity_vs_reference"] for t, v in proof["targets"].items()}, {"base": "same", "pr": "same"})
+
+    def test_each_long_range_requires_its_own_nonempty_reference(self):
+        for rng, seconds in (("6h", 21600), ("24h", 86400)):
+            with self.subTest(rng), mock.patch.dict(self.SHAPE, pre_flush_loki_ranges=["1h", "6h", "24h"]):
+                recorded = self.recorded(rng, seconds)
+                sent, raw = self.run_matrix(recorded, ranges=rng)
+                self.assertNotIn("loki", sent)
+                self.assertTrue(self.loki_samples(raw)["complete"])
+                recorded[1]["body_b64"] = base64.b64encode(b"{}").decode()
+                sent, raw = self.run_matrix(recorded + self.recorded(), ranges=rng)
+                self.assertIn("loki", sent)
+                self.assertFalse(self.loki_samples(raw)["complete"])
 
     def test_without_recorded_replies_the_flushed_loki_leaves_the_row_without_samples(self):
         sent, raw = self.run_matrix(None)

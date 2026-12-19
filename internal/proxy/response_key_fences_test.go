@@ -274,6 +274,8 @@ func TestResponseKeyFencesByteIdentical(t *testing.T) {
 			added += templateFunctionResponseKeyVersion(query)
 			// The regexp exact fence (semantics/regexp-line-filter-exact-below-vl-1-56) ends every chain.
 			added += regexpExactResponseKeyVersion(query)
+			// The listed logfmt row fence (semantics/unwrap-extraction-list-grouped-and-wide) ends the metric chains.
+			added += listedLogfmtRowResponseKeyVersion(query, spelledOtherwise(query), containsWord(query, "logfmt", spelledOtherwise(query)))
 			oldCompatQuery += added
 			oldCompatRange += added
 			oldInner += added
@@ -295,6 +297,7 @@ func TestResponseKeyFencesByteIdentical(t *testing.T) {
 				streamLevelSeriesResponseVersion, rankOverBinaryResponseVersion, rankOverBinaryLabelReplaceResponseVersion, unpackMetricResponseVersion,
 				markerBytesLabelValueResponseVersion, numericEqualityResponseVersion, numericSumStatsResponseVersion, skippedParsersResponseVersion,
 				levelAfterStageResponseVersion, otelLabelAfterParserResponseVersion, orderedLogfmtEvaluatorResponseVersion, templateFunctionResponseVersion, storedSpellingResponseVersion, regexpExactResponseVersion,
+				listedLogfmtRowResponseVersion,
 			} {
 				if strings.Contains(oldInner, f) {
 					fired[f] = true

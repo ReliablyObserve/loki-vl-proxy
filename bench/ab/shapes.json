@@ -36,6 +36,10 @@
    300,
    0.2
   ],
+  "24h-120s": [
+   86400,
+   120
+  ],
   "24h-20s": [
    86400,
    20
@@ -858,7 +862,9 @@
      "path": "/loki/api/v1/detected_labels",
      "query": "{service_name=\"api-gateway\"}",
      "pre_flush_loki_ranges": [
-      "1h"
+      "1h",
+      "6h",
+      "24h"
      ],
      "headers": {
       "X-Query-Tags": "Source=grafana-lokiexplore-app",
@@ -866,6 +872,7 @@
      },
      "covers": [
       "loki_api_v1_detected_labels",
+      "drilldown/detected-labels-sampled-cardinality",
       "backend-admission-and-heavy-query-queueing"
      ]
     },
@@ -2407,6 +2414,52 @@
      "covers": [
       "semantics/unwrap-listed-plain-key-long-window",
       "semantics/unwrap-extraction-list-route-open",
+      "loki_api_v1_query_range",
+      "quality/query-range-settled-steps"
+     ]
+    }
+   ]
+  },
+  "listed-logfmt-unwrap-wide": {
+   "description": "A logfmt list before unwrap under a vector aggregation (LW1r alias, LW2r a list that leaves the unwrapped label out) and with two keys (LW3r), and under a range grouping by a listed label (LW4r, Loki's parser hints: semantics/unwrap-extraction-list-range-grouping-hints), on query_range (semantics/unwrap-extraction-list-grouped-and-wide): the bounded row evaluator answers them with Loki's conversion error and series and keeps its settled steps. Run with the control set.",
+   "ranges": [
+    "1h",
+    "6h",
+    "24h"
+   ],
+   "shapes": [
+    {
+     "name": "LW1r sum by app over a logfmt alias, range",
+     "query": "sum by (app) (avg_over_time({app=\"payment-service\"} | logfmt a=\"amount\" | unwrap a [5m]))",
+     "covers": [
+      "semantics/unwrap-extraction-list-grouped-and-wide",
+      "loki_api_v1_query_range",
+      "quality/query-range-settled-steps"
+     ]
+    },
+    {
+     "name": "LW2r sum by app over an omitted logfmt key, range",
+     "query": "sum by (app) (max_over_time({app=\"payment-service\"} | logfmt msg | unwrap amount [5m]))",
+     "covers": [
+      "semantics/unwrap-extraction-list-grouped-and-wide",
+      "loki_api_v1_query_range",
+      "quality/query-range-settled-steps"
+     ]
+    },
+    {
+     "name": "LW3r two-key logfmt list, range",
+     "query": "max_over_time({app=\"payment-service\"} | logfmt a=\"amount\", msg | unwrap a [5m])",
+     "covers": [
+      "semantics/unwrap-extraction-list-grouped-and-wide",
+      "loki_api_v1_query_range",
+      "quality/query-range-settled-steps"
+     ]
+    },
+    {
+     "name": "LW4r range grouping by a listed label (parser hints), range",
+     "query": "max_over_time({app=\"payment-service\"} | logfmt a=\"amount\", msg | unwrap a [5m]) by (msg)",
+     "covers": [
+      "semantics/unwrap-extraction-list-range-grouping-hints",
       "loki_api_v1_query_range",
       "quality/query-range-settled-steps"
      ]
@@ -4773,6 +4826,30 @@
      "query": "sum by (app) (count_over_time({service_name=\"api-gateway\"} | json | line_format \"{{.method}}\" [5m]))",
      "covers": [
       "semantics/json-parser-error-fail-fast",
+      "parser-error-and-label-collision",
+      "loki_api_v1_query_range"
+     ]
+    }
+   ]
+  },
+  "json-stored-filter": {
+   "description": "Count over disjoint windows with the same JSON label filters as B and C, so rows outside each minute cannot contribute counts or parser errors (#2148).",
+   "ranges": ["24h-120s"],
+   "shapes": [
+    {
+     "name": "F5 disjoint JSON windows with grouping",
+     "query": "sum by (level) (count_over_time({env=\"production\"} | json | pipeline=`logs/loki` [1m]))",
+     "covers": [
+      "semantics/json-parser-error-conditional-unpack",
+      "parser-error-and-label-collision",
+      "loki_api_v1_query_range"
+     ]
+    },
+    {
+     "name": "F6 disjoint JSON windows without grouping",
+     "query": "sum(count_over_time({env=\"production\"} | json | pipeline=`logs/loki` [1m]))",
+     "covers": [
+      "semantics/json-parser-error-conditional-unpack",
       "parser-error-and-label-collision",
       "loki_api_v1_query_range"
      ]

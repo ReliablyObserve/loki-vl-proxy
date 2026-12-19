@@ -1206,10 +1206,27 @@
    ]
   },
   {
+   "id": "explore-json-stored-label-gap",
+   "kind": "explore",
+   "query": "sum by (pipeline) (count_over_time({service_name=\"stored-json\"} | json | pipeline=`logs/loki` [1s]))",
+   "ranges": ["1h"],
+   "covers": ["semantics/json-parser-error-conditional-unpack", "parser-error-and-label-collision", "loki_api_v1_query_range"],
+   "fixes": ["semantics/json-parser-error-conditional-unpack"]
+  },
+  {
+   "id": "explore-json-stored-label-error",
+   "kind": "explore",
+   "query": "sum by (pipeline) (count_over_time({service_name=\"stored-json\"} | json | pipeline=`logs/loki` [1750ms]))",
+   "ranges": ["1h"],
+   "covers": ["semantics/json-parser-error-conditional-unpack", "parser-error-and-label-collision", "loki_api_v1_query_range"],
+   "fixes": ["semantics/json-parser-error-conditional-unpack"]
+  },
+  {
    "id": "explore-B",
    "kind": "explore",
    "query": "sum by (level) (count_over_time({env=\"production\"} | json | pipeline=`logs/loki` [$__auto]))",
    "covers": [
+    "semantics/json-parser-error-conditional-unpack",
     "semantics/json-filter-pushdown-without-error-drop",
     "parser-error-and-label-collision",
     "loki_api_v1_query_range"
@@ -1220,6 +1237,7 @@
    "kind": "explore",
    "query": "sum(count_over_time({env=\"production\"} | json | pipeline=`logs/loki` [$__auto]))",
    "covers": [
+    "semantics/json-parser-error-conditional-unpack",
     "semantics/json-filter-pushdown-ungrouped-sum",
     "parser-error-and-label-collision",
     "loki_api_v1_query_range"
@@ -1665,6 +1683,52 @@
    ],
    "fixes": [
     "semantics/unwrap-rate-ungrouped-sum-per-stream"
+   ]
+  },
+  {
+   "id": "explore-listed-logfmt-alias-grouped",
+   "kind": "explore",
+   "query": "sum by (app) (avg_over_time({app=\"payment-service\"} | logfmt a=\"amount\" | unwrap a [5m]))",
+   "covers": [
+    "semantics/unwrap-extraction-list-grouped-and-wide",
+    "loki_api_v1_query_range"
+   ],
+   "fixes": [
+    "semantics/unwrap-extraction-list-grouped-and-wide"
+   ]
+  },
+  {
+   "id": "explore-unwrap-extraction-list-max-msg",
+   "kind": "explore",
+   "query": "max_over_time({app=\"payment-service\"} | logfmt a=\"amount\", msg | unwrap a [5m])",
+   "ranges": [
+    "1h",
+    "6h",
+    "24h"
+   ],
+   "covers": [
+    "semantics/unwrap-extraction-list-grouped-and-wide",
+    "loki_api_v1_query_range"
+   ],
+   "fixes": [
+    "semantics/unwrap-extraction-list-grouped-and-wide"
+   ]
+  },
+  {
+   "id": "explore-unwrap-extraction-list-min-msg",
+   "kind": "explore",
+   "query": "min_over_time({app=\"payment-service\"} | logfmt a=\"amount\", msg | unwrap a [5m])",
+   "ranges": [
+    "1h",
+    "6h",
+    "24h"
+   ],
+   "covers": [
+    "semantics/unwrap-extraction-list-grouped-and-wide",
+    "loki_api_v1_query_range"
+   ],
+   "fixes": [
+    "semantics/unwrap-extraction-list-grouped-and-wide"
    ]
   },
   {

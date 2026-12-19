@@ -31,6 +31,9 @@ func TestVLNotInVictoriaLogsSelectsTheSameLines(t *testing.T) {
 	}
 	// The detected_level probe's form: the escaped-value regexp behind the backslash filter (detectedLevelKeysQuery).
 	queries = append(queries, `{app="notin"} | filter _msg:"\\" _msg:~`+strconv.Quote(detectedLevelEscapedValue)+` | fields row`)
+	// The listed logfmt quote flag's filter: the plain class, or the whole run on a line with the Kelvin sign
+	// (unquotedPairBeforeQuote), against the [^set]* spelling it replaces.
+	queries = append(queries, `{app="notin"} | filter `+unquotedPairBeforeQuote().String()+` | fields row`)
 	for _, v := range []struct{ version, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.56.0", ""}} {
 		got, err := oraclerun.VLStore(filepath.Join("..", "..", "test", "oracle", "vl"), v.modfile, rows, queries)
 		if err != nil {
@@ -45,7 +48,10 @@ func TestVLNotInVictoriaLogsSelectsTheSameLines(t *testing.T) {
 				t.Errorf("%s %s: [^set]* selects rows %v, vlNotInRun %v", v.version, p.name, b, a)
 			}
 		}
-		gated := got[len(got)-1]
+		gated := got[len(got)-2]
+		if quote, want := got[len(got)-1], got[2*(len(vlNotInPatterns)-1)]; quote.Error != "" || !slices.Equal(selectedRows(quote), selectedRows(want)) || len(selectedRows(want)) == 0 {
+			t.Errorf("%s: the quote flag's filter selects rows %v (%q), [^set]* %v", v.version, selectedRows(quote), quote.Error, selectedRows(want))
+		}
 		if b, a := selectedRows(got[2]), selectedRows(gated); gated.Error != "" || !slices.Equal(b, a) || len(b) == 0 {
 			t.Errorf("%s: the gated escaped-value probe selects rows %v (%q), [^set]* %v", v.version, a, gated.Error, b)
 		}

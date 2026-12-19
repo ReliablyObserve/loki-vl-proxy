@@ -1,0 +1,60 @@
+id: semantics/logfmt-parent-sum-hints-without-unwrap
+pending: true
+title: a logfmt parser under a sum's parser hints (without an unwrap, as the bare parser, as a single listed key, or as a list naming the unwrapped label) reads every pair of the line where Loki stops early (open)
+proves:
+  - metric-series-identity
+  - loki_api_v1_query_range
+  - loki_api_v1_query
+consumer: explore
+why: |
+  A sum around count_over_time, rate, bytes_over_time or bytes_rate (and
+  around sum_over_time or rate of an unwrapped label) sets Loki's parser hints
+  to the sum's grouping (semantics/unwrap-extraction-list-range-grouping-hints).
+  Under them Loki's logfmt parser writes every listed label empty first and
+  stops once it holds every hinted label, and the bare parser keeps the first
+  pair of a hinted key. So over `amount=5 currency=USD`,
+  `sum by (currency) (count_over_time({app="till"} | logfmt currency, amount [5m]))`
+  counts the line under `{currency=""}`, over `amount=11 currency=GBP amount=9`
+  `sum by (currency) (sum_over_time({app="till"} | logfmt | unwrap amount [5m]))`
+  sums 11, and `sum(sum_over_time({app="till"} | logfmt amount | unwrap amount [5m]))`
+  (a single listed key) sums 11. The proxy reads every pair, the last one winning,
+  as VictoriaLogs' unpack_logfmt does, with the lowering on and off: the route
+  rule delegates every parser pipeline to the handlers. A list of two or more
+  plain names that holds the unwrapped label under such hints
+  (`sum by (currency) (sum_over_time({app="till"} | logfmt currency, amount |
+  unwrap amount [5m]))`) stops at the first listed key, so on
+  `amount=5 currency=USD` the sample is 5 under `{currency=""}`; the proxy
+  answers one series per currency. The listed row read answers it exactly but
+  reads every row (4.2 s cold over 24h of 560k lines, where the stats read takes
+  0.1 s); the fix is a planner route of the parser that keeps the stats read.
+
+  Recorded from Loki's engine (TestExtractionListParentHintsMatchLoki,
+  internal/querycorpus, VictoriaLogs v1.49.0 and v1.56.0, recorded in
+  testdata/extraction-list-parent-hints-loki-diff.jsonl.gz): 19 queries of
+  these shapes differ from Loki in 304 runs, each listed under this case in
+  extractionListParentHintsKnown, and the test fails the day one matches. The
+  request below is a probe that equals Loki on the payment fixture
+  (TestPlanMatchesLokiOnMetricQueries), so the plan corpus holds no differing
+  row of this case.
+request:
+  method: GET
+  path: /loki/api/v1/query
+  params:
+    query: 'sum by (currency) (count_over_time({service_name="payment-service"} | logfmt [5m]))'
+    time: 'now'
+  headers:
+    X-Scope-OrgID: "0"
+compare:
+  mode: observed
+  fields: [series, values]
+  expect: |
+    One series per currency, as Loki answers; the differing shapes are the recorded runs.
+gap:
+  status: open
+  impact: explore-visible
+  effort: L
+  area: 'the route rule (internal/queryplan/lower/route.go routeFunction) delegates parser pipelines; the planner route of a logfmt parser under hints is the fix'
+  loki: 'the parser stops at the pair that completes the hinted labels'
+  proxy: 'every pair is read, the last one winning'
+  planned_test: 'TestExtractionListParentHintsMatchLoki (internal/querycorpus) lists the runs in extractionListParentHintsKnown'
+  clusters: []

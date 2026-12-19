@@ -452,7 +452,7 @@ class CompareTest(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertFalse(os.path.exists(stale))
 
-    def run_compare(self, main, pr, loki=None, rng="1h", runtime_required=False, fix_cases=None, first_pass_loki=None):
+    def run_compare(self, main, pr, loki=None, rng="1h", runtime_required=False, fix_cases=None, first_pass_loki=None, seed_stats=None):
         with tempfile.TemporaryDirectory() as out:
             d = os.path.join(out, "data", "page-a", rng)
             os.makedirs(d)
@@ -464,6 +464,8 @@ class CompareTest(unittest.TestCase):
                 if cap is not None:
                     with open(os.path.join(d, f"{name}.json"), "w", encoding="utf-8") as f:
                         json.dump(cap, f)
+            if seed_stats is not None:
+                Path(out, "seed-index-stats.json").write_text(json.dumps(seed_stats))
             if first_pass_loki is not None:  # Loki's capture of the first pass of the run, kept next to a recapture
                 first = os.path.join(out, "first-pass", "data", "page-a", rng)
                 os.makedirs(first)
@@ -992,6 +994,25 @@ class ExplainedVsLokiTest(unittest.TestCase):
         self.assertEqual(row["main_pr_bodies"][0]["numbers"].split(" vs ")[0], "streams 2, chunks 2, entries 2, bytes 200")
         _, row = self.run_compare(pr, pr, pr)
         self.assertEqual((row["main_pr_bodies"], row["loki_bodies"]), ([], []))
+
+    def test_seed_stats_require_same_window_both_builds_and_verified_loki_counts(self):
+        params = "query=%7Bservice_name%3D%22cache-redis%22%7D&start=1797583980000000000&end=1797587580000000000"
+        path = "index/stats?" + params
+        stats = dict(streams=360, chunks=360, entries=21612, bytes=737280)
+        pr = resources((path, dict(stats, bytes=2161200)))
+        loki = resources((path, dict(stats, chunks=720, entries=43224, bytes=1474560)), uid="vp-loki")
+        proof = dict(stats=stats, series=360, count=21612)
+        _, row = self.run_compare(pr, pr, loki, seed_stats={params: proof})
+        self.assertEqual(row["loki_diffs"], [])
+        self.assertIn("every chunk 2 times", row["loki_explained"][0])
+        self.assertIn("43224", row["loki_bodies"][0]["right"])
+        for evidence in ({}, {params + "0": proof}, {params: dict(proof, count=43224)},
+                         {params: dict(proof, series=359)}, {params: {}}):
+            _, row = self.run_compare(pr, pr, loki, seed_stats=evidence)
+            self.assertTrue(row["loki_diffs"])
+        _, row = self.run_compare(loki, pr, loki, seed_stats={params: proof})
+        self.assertTrue(row["main_pr_diffs"])
+        self.assertTrue(row["loki_diffs"])
 
     def test_index_stats_explains_whole_chunk_copies_only_when_loki_itself_moved(self):
         # registry quality/index-stats-loki-chunk-accounting: every copy of a chunk Loki reads is added. Equal streams,

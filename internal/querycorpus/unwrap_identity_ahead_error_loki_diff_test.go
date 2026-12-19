@@ -143,15 +143,28 @@ func TestUnwrapErrorUnderIdentityAheadMatchesLoki(t *testing.T) {
 // open: such a run is not compared, and one that matches fails, so the list only shrinks.
 func checkErrorDifferential(t *testing.T, path string, queries []metricQuery, known map[string]map[string]string) (errors, values int) {
 	t.Helper()
+	return checkErrorDifferentialAgainst(t, path, queries, known, nil)
+}
+
+// checkErrorDifferentialAgainst is checkErrorDifferential where reference names, for a query, another recorded query
+// over the same data whose Loki answers each run is held to (the proxy still runs the query itself).
+func checkErrorDifferentialAgainst(t *testing.T, path string, queries []metricQuery, known map[string]map[string]string, reference map[string]string) (errors, values int) {
+	t.Helper()
 	answers := readMetricAnswersFrom(t, path)
 	for _, mq := range queries {
 		rec := answers[mq.q]
 		if rec == nil || rec.Inputs != mq.inputsHash() {
 			t.Fatalf("the recorded answers of %s are stale: record them again with LVP_RUN_ORACLES=1", mq.q)
 		}
+		ref := rec
+		if r := reference[mq.q]; r != "" {
+			if ref = answers[r]; ref == nil {
+				t.Fatalf("no recorded answers of %s, the reference of %s: record them again with LVP_RUN_ORACLES=1", r, mq.q)
+			}
+		}
 		for _, prof := range diffProfiles() {
 			for _, mr := range mq.reqs {
-				loki, ok := rec.Loki[mr.kind]
+				loki, ok := ref.Loki[mr.kind]
 				if !ok {
 					t.Fatalf("no Loki answer for %s %s: record them again", mr.kind, mq.q)
 				}
