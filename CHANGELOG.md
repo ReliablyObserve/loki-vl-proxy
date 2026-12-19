@@ -9,11 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Query analytics now offers basic counters without query history. Detailed
+  mode keeps the existing admin view. Off (the default) also stops collecting
+  query fingerprints in memory. The existing boolean flag still works.
+
+## [2.488.0] - 2026-12-19
+
+### Added
+
+- The Helm guide includes a tested query analytics example and explains how
+  scrape settings affect metric volume and access to query history.
 - Query analytics now shows which query families use cache, how many requests
   reach each backend and how far back they read. The operator dashboard and
   the filtered recent history help compare query latency and cache use.
-- Optional OTLP request traces link proxy and VictoriaLogs timings to
-  `trace.id` and `span.id` in logs. Set `-otlp-traces-endpoint` to enable export.
 
 ### Changed
 
@@ -215,6 +223,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the label, volume, series, line and detected-field cache keys carry a new version.
   Label values answer `{"status":"success"}` without a `data` key when no value matches, as Loki does, with or
   without a selector.
+
+## [2.487.0] - 2026-12-19
+
+### Added
+
+- Optional OTLP request traces link proxy and VictoriaLogs timings to
+  `trace.id` and `span.id` in logs. Set `-otlp-traces-endpoint` to enable export.
 
 ## [2.486.0] - 2026-12-19
 

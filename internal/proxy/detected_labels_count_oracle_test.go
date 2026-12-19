@@ -32,7 +32,7 @@ func TestDetectedLabelsCountReadMatchesTheListingOnVictoriaLogs(t *testing.T) {
 	if os.Getenv("LVP_RUN_ORACLES") != "1" {
 		t.Skip("runs VictoriaLogs' own storage and query code: LVP_RUN_ORACLES=1")
 	}
-	now := time.Now().Truncate(time.Minute)
+	now := detectedLabelsCountOracleNow(time.Now())
 	rng := rand.New(rand.NewSource(20261206))
 	var rows []oraclerun.ServeRow
 	for s := 0; s < 400; s++ {
@@ -115,5 +115,32 @@ func TestDetectedLabelsCountReadMatchesTheListingOnVictoriaLogs(t *testing.T) {
 	}
 	if compared == 0 {
 		t.Fatal("nothing compared")
+	}
+}
+
+// detectedLabelsCountOracleNow is the instant the oracle's rows and windows are placed before: noon UTC of the day
+// before wall, so every window (rows up to 8h before it, windows ending up to 2h before it and up to 6.5h long) lies in
+// one UTC day and is sealed. A window across UTC midnight whose earlier day only a coarser bucket of an earlier window
+// holds makes the memory answer decline (no exact bucket with rows on that day, answerNamesFromMemory), and the count
+// read then leaves the request to the listing on purpose; with a wall-clock anchor the same seed drew such a window
+// between midnight and about 08:30 UTC.
+func detectedLabelsCountOracleNow(wall time.Time) time.Time {
+	return wall.UTC().Truncate(24 * time.Hour).Add(-12 * time.Hour)
+}
+
+func TestDetectedLabelsCountOracleNowKeepsWindowsInOneUTCDay(t *testing.T) {
+	for _, wall := range []string{"2026-12-19T04:50:46Z", "2026-12-19T03:23:19Z", "2026-12-19T05:00:00Z", "2026-12-18T23:51:59Z", "2026-12-19T00:00:00Z", "2026-12-19T12:00:30Z"} {
+		w, err := time.Parse(time.RFC3339, wall)
+		if err != nil {
+			t.Fatal(err)
+		}
+		now := detectedLabelsCountOracleNow(w)
+		earliest, latest := now.Add(-8*time.Hour-30*time.Minute), now
+		if earliest.Truncate(24*time.Hour) != latest.Truncate(24*time.Hour) {
+			t.Fatalf("%s: rows and windows [%s, %s] cross UTC midnight", wall, earliest, latest)
+		}
+		if !now.Before(w.Add(-time.Hour)) {
+			t.Fatalf("%s: anchor %s is not sealed", wall, now)
+		}
 	}
 }

@@ -624,7 +624,8 @@ type Config struct {
 	// Admin/debug endpoints
 	RegisterInstrumentation *bool
 	EnablePprof             bool
-	EnableQueryAnalytics    bool
+	EnableQueryAnalytics    bool // Detailed counters and protected query history.
+	BasicQueryAnalytics     bool // Aggregate counters only.
 	Tracing                 TraceConfig
 	AdminAuthToken          string
 
@@ -1136,6 +1137,7 @@ type Proxy struct {
 	registerInstrumentation               bool
 	enablePprof                           bool
 	enableQueryAnalytics                  bool
+	basicQueryAnalytics                   bool
 	adminAuthToken                        string
 	metricsConcurrencyLimiter             chan struct{}
 	rangeMetricRowLimit                   int           // max rows fetched per collectRangeMetricSamples call (0=1_000_000)
@@ -1487,6 +1489,9 @@ func newCoalescer(disabled bool) *mw.Coalescer {
 
 //nolint:gocyclo // constructor wires many optional config knobs (URLs, levels, multi-tenant, caches, ruler/alerts, telemetry); complexity is inherent to top-level assembly.
 func New(cfg Config) (*Proxy, error) {
+	if cfg.BasicQueryAnalytics && cfg.EnableQueryAnalytics {
+		return nil, errors.New("basic and detailed query analytics are mutually exclusive")
+	}
 	if n := cfg.StatsMemoryMaxParts; n != 0 && (n < 2 || n > 16) {
 		return nil, fmt.Errorf("invalid -stats-memory-max-parts: %d (must be 0 or 2 to 16)", n)
 	}
@@ -1912,7 +1917,7 @@ func New(cfg Config) (*Proxy, error) {
 		indexStoreUnavailable:                 cfg.IndexStoreUnavailable,
 		log:                                   logger,
 		metrics:                               proxyMetrics,
-		queryTracker:                          metrics.NewQueryTracker(10000),
+		queryTracker:                          &metrics.QueryTracker{},
 		coalescer:                             newCoalescer(cfg.CoalescerDisabled),
 		errorFlights:                          newErrorFlights(cfg),
 		errorCacheDisabled:                    cfg.ErrorCache.Disabled,
@@ -2023,6 +2028,7 @@ func New(cfg Config) (*Proxy, error) {
 		registerInstrumentation:               registerInstrumentation,
 		enablePprof:                           cfg.EnablePprof,
 		enableQueryAnalytics:                  cfg.EnableQueryAnalytics,
+		basicQueryAnalytics:                   cfg.BasicQueryAnalytics,
 		adminAuthToken:                        cfg.AdminAuthToken,
 		metricsConcurrencyLimiter:             buildConcurrencyLimiter(cfg.MetricsMaxConcurrency),
 		tailAllowedOrigins:                    tailAllowedOrigins,
@@ -2132,6 +2138,9 @@ func New(cfg Config) (*Proxy, error) {
 	}
 	p.observeLearnedAliases(p.labelTranslator)
 	if p.enableQueryAnalytics {
+		p.queryTracker = metrics.NewQueryTracker(10000)
+	}
+	if p.observeQueryCosts() {
 		p.observeVLReads()
 	}
 	if p.debugVLCallsHeader {

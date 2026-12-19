@@ -318,9 +318,10 @@ func TestHardening_QueryAnalyticsTracksErrors(t *testing.T) {
 
 	c := cache.New(60*time.Second, 1000)
 	p, err := New(Config{
-		BackendURL: vlBackend.URL,
-		Cache:      c,
-		LogLevel:   "error",
+		BackendURL:           vlBackend.URL,
+		EnableQueryAnalytics: true,
+		Cache:                c,
+		LogLevel:             "error",
 	})
 	if err != nil {
 		t.Fatalf("failed to create proxy: %v", err)

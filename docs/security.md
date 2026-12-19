@@ -247,7 +247,7 @@ Release images, Helm charts and binaries are signed with Sigstore, ship with SBO
 
 The following are disabled by default and should stay restricted:
 
-- `/debug/queries` (`-server.enable-query-analytics`)
+- `/debug/queries` (`-server.query-analytics-mode=detailed` or `-server.enable-query-analytics`)
 - `/debug/pprof/*` (`-server.enable-pprof`)
 - `/admin/cache/flush` and `GET /admin/capabilities` (the VictoriaLogs releases seen and every capability gate; registered with `-server.register-instrumentation=true`, admin-token protected like the flush, and showing no secret, backend address or tenant)
 
