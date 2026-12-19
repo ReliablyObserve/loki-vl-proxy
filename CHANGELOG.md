@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.487.0] - 2026-12-19
+
 ### Added
 
 - Optional OTLP request traces link proxy and VictoriaLogs timings to
