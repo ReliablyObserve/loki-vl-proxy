@@ -200,7 +200,8 @@ func storedJSONDemoFixture() metricFixture {
 			if i%2 == 1 {
 				line = `level=info msg="job completed"`
 			}
-			f.Entries = append(f.Entries, metricEntry{Stream: s, TS: first.Add(time.Duration(i)*20*time.Second + time.Duration(1+s)*time.Millisecond).UnixNano(), Line: line})
+			// The level Loki's push stores with the line (failFastIngestLevel): Loki names it in the parser error's series.
+			f.Entries = append(f.Entries, metricEntry{Stream: s, TS: first.Add(time.Duration(i)*20*time.Second + time.Duration(1+s)*time.Millisecond).UnixNano(), Line: line, LokiLevel: failFastIngestLevel(line)})
 		}
 	}
 	f.Selected = len(f.Entries)
