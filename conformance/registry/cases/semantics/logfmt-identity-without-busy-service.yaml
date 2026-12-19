@@ -1,0 +1,61 @@
+id: semantics/logfmt-identity-without-busy-service
+title: "A `without` aggregation over a bare `| logfmt` range function on a window of more than 2,000 distinct lines keeps the stream labels alone where Loki keeps the parsed keys (open)"
+proves:
+  - loki_api_v1_query_range
+  - loki_api_v1_query
+consumer: explore
+why: |
+  Loki groups `sum without (pod) (count_over_time({app="<busy>"} | logfmt [5m]))` by every label of the operand's
+  series but the excluded ones, the keys the parser extracts included. The proxy answers it exactly through the logfmt
+  identity route (semantics/logfmt-without-parsed-labels-dropped) on a window of at most 2,000 distinct lines
+  (identityWithoutLineCeiling). Past that count the handlers' answer is the query's: the stream labels alone, as on main.
+
+  Why the ceiling is 2,000. The identity route reads one row per stream, level and line for every bucket and folds each
+  line's labels in the proxy. Measured on the stack (api-gateway, 24h, step 60 s, `rate(... | logfmt [5m])` under
+  `sum without (pod)`), a moved or refreshed window reads a five-minute front of about 3.6 MB of per-line series: 660 ms
+  of proxy time (series sort, label maps, allocation) against 14 ms for the handlers' answer and 131 ms for Loki; a cold
+  window 1,432 ms against 1,086 ms (the line count, 595 ms, runs beside the read and slows it). The same on
+  auth-service (moved 217 ms against 17) and payment-service (moved 357 ms against 19). A selection of about 400 distinct
+  lines (the kf fixture) stays inside the ceiling and answers as Loki does at every range.
+
+  Rows still different from Loki: payment-service answers 3 series where Loki answers 23,372 (1h), 131,586 (6h) and
+  520,266 (24h).
+
+  Performance review of the exact answer, for the owner to decide as a follow-up:
+  1. What runs now: a bounded distinct-line count (stops at 2,001 lines) beside the handlers' answer; within the
+     ceiling the identity route's per-line read and the proxy-side fold, kept per settled step; past it the handlers'
+     answer at the handlers' time (the verdict is kept on the replica for ten minutes).
+  2. What else could answer it: (a) fold from per-hour summaries of a window's distinct lines kept by the proxy index
+     layer (each settled hour read once, in the background and under the bulk-work priority rule; a moved or refreshed
+     window sums cached hours and reads the newest one); (b) a witness screen on VictoriaLogs: one count of the lines
+     whose `unpack_logfmt` would extract a key (or error) with the stream labels as the only series; where it is zero the
+     handlers' answer is exact at its time, and only a window with witnesses takes the per-line fold; (c) the streamed,
+     byte-budgeted fold of the open past-buffer-bound case.
+  3. How to measure: ABBA on the busy selections (api-gateway, auth-service, payment-service) at 6h and 24h, cold, repeat,
+     moved and refreshed windows, main against the change against Loki, with VictoriaLogs calls and bytes, the proxy
+     CPU profile of the moved window, the direct-VictoriaLogs time of the witness screen and of one hour's summary, and
+     the load of the background reads next to the foreground ones.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'sum without (pod) (count_over_time({app="payment-service"} | logfmt [5m]))'
+    start: 'now-6h'
+    end: 'now'
+    step: '60'
+  headers:
+    X-Scope-OrgID: "0"
+compare:
+  mode: observed
+  fields: [data.result]
+  expect: |
+    Loki's series (the stream labels and every parsed key, without pod); the proxy's stream labels alone past 2,000 distinct lines.
+gap:
+  status: open
+  impact: explore-visible
+  effort: L
+  area: 'internal/proxy logfmt_identity_without.go (identityWithoutLineCeiling)'
+  loki: 'groups by every operand label but the excluded ones, the parsed keys included (payment-service 6h: 131,586 series)'
+  proxy: 'the stream labels alone (3 series) past 2,000 distinct lines in the window'
+  planned_test: 'TestLogfmtIdentityWithoutCountsBeforeTheLineRead (internal/proxy) holds the ceiling and the handlers'' answer past it; flip it to compare with the recorded Loki answers once the exact answer is cheap'
+  clusters: []

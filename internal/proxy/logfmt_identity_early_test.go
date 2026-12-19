@@ -26,7 +26,8 @@ type earlyBackend struct {
 	gauges    string
 	block     bool
 	boundWait time.Duration
-	at        int64 // the line read's first bucket, Unix seconds
+	blockFor  time.Duration // how long a blocked line read waits for its connection to close
+	at        int64         // the line read's first bucket, Unix seconds
 
 	mu        sync.Mutex
 	calls     map[string]int
@@ -37,7 +38,7 @@ type earlyBackend struct {
 }
 
 func newEarlyBackend(n int, extra string) *earlyBackend {
-	return &earlyBackend{n: n, extra: extra, at: 1799996400, calls: map[string]int{}, started: make(chan struct{}), cancelled: make(chan struct{}, 16)}
+	return &earlyBackend{n: n, extra: extra, blockFor: 5 * time.Second, at: 1799996400, calls: map[string]int{}, started: make(chan struct{}), cancelled: make(chan struct{}, 16)}
 }
 
 // set changes how the next reads are answered.
@@ -100,7 +101,7 @@ func (b *earlyBackend) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				b.add("line_cancelled")
 				b.cancelled <- struct{}{}
 				return
-			case <-time.After(5 * time.Second):
+			case <-time.After(b.blockFor):
 			}
 		}
 		fmt.Fprintf(w, `{"status":"success","data":{"resultType":"matrix","result":[`+
@@ -251,20 +252,30 @@ func TestLogfmtIdentityEarlyReadCancelledOnVerdict(t *testing.T) {
 		{"bound fails", -1, "", false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			// The blocked read and the bound's wait for it are held for a minute (a fallback, never reached by a build
+			// that cancels): what the test waits on is the cancellation event, so a loaded machine only makes it slower.
 			b := newEarlyBackend(c.n, c.extra)
-			b.set(true, 2*time.Second)
+			b.blockFor = time.Minute
+			b.set(true, time.Minute)
 			srv := httptest.NewServer(b)
 			defer srv.Close()
 			p := earlyProxy(t, srv.URL, 0, false)
+			// The calm check reads the gauges over HTTP with its own timeout, which a loaded machine can miss and turn
+			// the early read away: the gauges are read from a fixed idle exposition here.
+			p.metadataScanLimiter.sampler = func(context.Context) backendSignals {
+				s := parseBackendSignals(strings.NewReader(idleSelectGauges))
+				s.at = time.Now()
+				return s
+			}
 			end := time.Unix(1_800_000_000, 0)
 			started := time.Now()
 			earlyFetch(t, p, context.Background(), end)
 			select {
 			case <-b.cancelled:
-			case <-time.After(2 * time.Second):
+			case <-time.After(30 * time.Second):
 				t.Fatal("the early read was not cancelled on its verdict")
 			}
-			if took := time.Since(started); took > 3*time.Second {
+			if took := time.Since(started); took > 45*time.Second {
 				t.Fatalf("the verdict waited %s for the early read", took)
 			}
 			waitEarlyFree(t, p)

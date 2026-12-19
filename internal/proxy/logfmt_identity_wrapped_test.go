@@ -611,7 +611,9 @@ func TestLogfmtIdentityWrappedFirstStepBeforeScreen(t *testing.T) {
 		if got.Code != http.StatusBadRequest || !strings.Contains(got.Body.String(), "LogfmtParserErr") {
 			t.Fatalf("answer %d %.300s", got.Code, got.Body.String())
 		}
-		seen := calls()
+		// The reads of the unflagged answer asked beside the count ("other") start in no fixed order beside it; the
+		// order that matters is the screen's (its count, then its candidates) before the failing step's rows.
+		seen := slices.DeleteFunc(calls(), func(c string) bool { return c == "other" })
 		if len(seen) < 3 || !strings.HasPrefix(seen[0], "bound ") || slices.Index(seen, "candidates") < 0 ||
 			slices.Index(seen, "rows 5m0s") < slices.Index(seen, "candidates") {
 			t.Fatalf("calls %v: want the screen (its count and its candidates) before the failing step's read", seen)

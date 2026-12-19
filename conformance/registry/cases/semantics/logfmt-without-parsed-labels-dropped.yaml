@@ -36,10 +36,10 @@ why: |
   Loki counts it (a key per line past the limit under `without (id)` answers
   Loki's series). The same with the plan lowering off. The window's
   distinct lines are counted first, the handlers' answer asked beside the
-  count: past the folded operands' ceiling (20,000 series) the identity
-  route would read the window and refuse it, so the handlers' answer is the
-  query's at their time (still the stream labels alone: open past the
-  bound, as semantics/logfmt-line-read-past-buffer-bound). The verdict is
+  count: past 2,000 distinct lines the identity route's per-line read costs
+  the handlers' answer many times over on every moved or refreshed window, so
+  the handlers' answer is the query's at their time (still the stream labels
+  alone: open, semantics/logfmt-identity-without-busy-service). The verdict is
   kept on the replica (memory only) for ten minutes per range function and
   window length. In the metric
   differential's corpus 17 delegated rows of this shape now answer as Loki

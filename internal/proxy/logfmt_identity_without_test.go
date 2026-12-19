@@ -20,7 +20,7 @@ import (
 // verdict is kept on the replica per range function and window length: a window moved back by a step reads no count
 // of this route again, past the ceiling the handlers alone answer it.
 //
-// conformance: semantics/logfmt-without-parsed-labels-dropped
+// conformance: semantics/logfmt-without-parsed-labels-dropped, semantics/logfmt-identity-without-busy-service
 func TestLogfmtIdentityWithoutCountsBeforeTheLineRead(t *testing.T) {
 	const q = `sum without (app) (count_over_time({app="a"} | logfmt [1m]))`
 	count := func(calls []string, kind string) int {
