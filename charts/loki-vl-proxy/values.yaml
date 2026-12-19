@@ -598,8 +598,9 @@ extraArgs:
   admin-listen: "127.0.0.1:3101"               # loopback-only admin/debug listener; never published via Service. Set --server.admin-auth-token to move admin onto the main port.
   # server.enable-pprof: "false"
   # off (default), basic (624 series per replica), detailed (also retains query text).
-  # Remove legacy server.enable-query-analytics before setting the mode.
   # server.query-analytics-mode: "basic"
+  # Legacy alternative. Remove this key before selecting a mode above.
+  # server.enable-query-analytics: "false"
   # server.admin-auth-token: ""                 # bearer token for admin/debug endpoints; prefer adminAuth.existingSecret (a plain value is visible in the pod spec and `helm get values`)
   # server.admin-auth-token-file: ""            # file holding the admin token (adminAuth.existingSecret renders it)
   # server.auth-users-reload-interval: "30s"    # caller authentication (clientAuth below): how often the users file is re-read
