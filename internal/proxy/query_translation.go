@@ -1330,7 +1330,32 @@ func (p *Proxy) bareParserMetricSpec(lt *LabelTranslator, query string) (barePar
 	if _, kept := p.keepUnwrapIdentity(lt, query); kept {
 		return bareParserMetricCompatSpec{}, false
 	}
+	if p.servesRejectedOnly(lt, query) {
+		return bareParserMetricCompatSpec{}, false
+	}
 	return parseBareParserMetricCompatSpec(query)
+}
+
+// servesRejectedOnly reports a query the typed lowering serves for its filter after the unwrap that keeps only the
+// samples the conversion rejects (rejectedOnlyConstruct): its read is the lowered text, whose gate the conversion
+// check counts, not the base the bare parser routes write, which holds the filter ahead of the gate and so no row. A
+// query without both words is not planned.
+func (p *Proxy) servesRejectedOnly(lt *LabelTranslator, query string) bool {
+	if !p.queryPlanLowering || !rejectedOnlyScreen(query) {
+		return false
+	}
+	query = strings.TrimSpace(query)
+	plan := resolvedPlan(query)
+	if plan == nil || !lower.ServesUnwrapRejectedOnly(plan) {
+		return false
+	}
+	p.configMu.RLock()
+	streamFields := p.streamFieldsMap
+	p.configMu.RUnlock()
+	prof := p.loweringProfile(translate.WithStreamLabels(lt.ToVL, nil), streamFields, p.logsqlCapabilities(), false)
+	prof = lt.withAliases(prof)
+	_, err := lower.PlanQuery(logqlpkg.CanonicalizeLogRanges(query), plan, prof)
+	return err == nil
 }
 
 // keepUnwrapIdentity is the series identity a keep before the unwrap of the query decides

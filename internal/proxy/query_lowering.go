@@ -167,6 +167,20 @@ func screenMetricQuery(canon string, flipped lower.MetricSet) bool {
 		lower.ScreenMetricIn(canon, flipped) != ""
 }
 
+// rejectedOnlyConstruct is the flip of a range function over an unwrapped label whose filter after the unwrap keeps
+// only the samples the conversion rejects (lower.ServesUnwrapRejectedOnly): Loki's answer is its pipeline error on
+// the first such sample, or no series. The string translator writes the filter ahead of the gate, where VictoriaLogs'
+// rows hold no __error__ and the conversion check sees no row; the lowering writes it after the gate, so the check
+// counts the rejected rows and the read answers no sample (semantics/unwrap-conversion-error-rejected-only-filters).
+// TestPlanMatchesLokiOnMetricQueries (internal/querycorpus) holds the answers.
+const rejectedOnlyConstruct = "UnwrapRejectedOnly"
+
+// rejectedOnlyScreen is the text screen of rejectedOnlyConstruct: a query that names an unwrap and __error__. The plan
+// decides; a plan it passes that is no rejectedOnlyConstruct is served only as the other screens let it.
+func rejectedOnlyScreen(canon string) bool {
+	return strings.Contains(canon, "unwrap") && strings.Contains(canon, "__error__")
+}
+
 // skipsUnpackConstruct is the flip of a sum with no by or without clause of a count_over_time or a rate over an
 // unpack followed only by drops (lower.SkipsUnpack): Loki parses no line for it, and the plan writes no
 // stage from the unpack on, where the string translator writes the unpack_json pipe that makes VictoriaLogs parse
@@ -305,8 +319,8 @@ func (p *Proxy) lowerMetric(ctx context.Context, canon string, prof lower.Profil
 	}
 	flipped := lower.MetricSetOf(p.flippedConstructs)
 	metricFlipped := flipped != 0
-	screened := screenMetricQuery(canon, flipped) || prof.AliasField != nil && lower.ScreenMetricAliasIn(canon, flipped) != ""
-	if !screened && !skipsUnpackScreen(canon, flipped) {
+	screened, passed := metricScreened(canon, flipped, prof)
+	if !passed {
 		return "", false
 	}
 	// A parser's series identity is served by lowerDynamicIdentity where the handlers read it; a query it does not
@@ -325,10 +339,11 @@ func (p *Proxy) lowerMetric(ctx context.Context, canon string, prof lower.Profil
 	if err != nil {
 		return "", false
 	}
-	// The keep identity and the count over stdvar_over_time are decided first: they are served whatever is flipped.
+	// The keep identity, the count over stdvar_over_time and a filter that keeps only the rejected samples are decided
+	// first: they are served whatever is flipped.
 	// The screen named the construct; the plan's root has the last word.
-	if lower.CountsVarianceSeries(plan) {
-		construct = countVarianceConstruct
+	if c, always := alwaysServedConstruct(plan); always {
+		construct = c
 	} else if lower.SkipsUnpack(plan) && !absentPresence(ctx) {
 		// Served under the VectorAgg flip, with every other divergence of the plan's text left to the translator. The
 		// presence query of an absent_over_time keeps the unpack (absentPresenceKey).
@@ -343,7 +358,7 @@ func (p *Proxy) lowerMetric(ctx context.Context, canon string, prof lower.Profil
 			return "", false
 		}
 	} else if !screened {
-		// Only the unpack screen passed it: the plan does not skip the unpack, so the translator writes it.
+		// Only the unpack screen or the rejected-only screen passed it: the plan is neither, so the translator writes it.
 		return "", false
 	} else if !lower.KeepDecidesUnwrapIdentity(plan) {
 		if !metricFlipped {
@@ -368,6 +383,27 @@ func (p *Proxy) lowerMetric(ctx context.Context, canon string, prof lower.Profil
 		numericProjectionMemo.storeLowered(text, read)
 	}
 	return text, true
+}
+
+// metricScreened runs lowerMetric's text screens: screened is a query the metric screens pass (screenMetricQuery, or
+// an alias the profile resolves), passed one that any screen passes, the skipped unpack's and the rejected-only
+// filter's included, which are decided by the plan.
+func metricScreened(canon string, flipped lower.MetricSet, prof lower.Profile) (screened, passed bool) {
+	screened = screenMetricQuery(canon, flipped) || prof.AliasField != nil && lower.ScreenMetricAliasIn(canon, flipped) != ""
+	return screened, screened || skipsUnpackScreen(canon, flipped) || rejectedOnlyScreen(canon)
+}
+
+// alwaysServedConstruct is the construct of a plan the lowering serves whatever is flipped, besides the keep identity:
+// a count by labels over stdvar_over_time (countVarianceConstruct), or a filter after the unwrap that keeps only the
+// rejected samples (rejectedOnlyConstruct), whose rows the translator's text hides.
+func alwaysServedConstruct(plan *queryplan.Plan) (string, bool) {
+	switch {
+	case lower.CountsVarianceSeries(plan):
+		return countVarianceConstruct, true
+	case lower.ServesUnwrapRejectedOnly(plan):
+		return rejectedOnlyConstruct, true
+	}
+	return "", false
 }
 
 // addsLevelProbe reports a metric query with a filter on detected_level after a stage that the lowering's text would

@@ -36,7 +36,7 @@ func (p *Proxy) handleLabels(w http.ResponseWriter, r *http.Request) {
 	labelsTTL := metadataWindowTTL(r.FormValue("start"), r.FormValue("end"), p.cacheTTLLabels)
 	cached, remaining, serve, freshFetch := p.metadataCacheLookup("labels", cacheKey, labelsTTL, r)
 	if serve {
-		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Content-Type", lokiJSONUTF8)
 		_, _ = w.Write(cached)
 		p.metrics.RecordRequest("labels", http.StatusOK, time.Since(start))
 		p.metrics.RecordCacheHit()
@@ -113,7 +113,7 @@ func (p *Proxy) handleLabels(w http.ResponseWriter, r *http.Request) {
 	}
 	p.observeMetadataEdgeWait(fetchCtx, freshFetch, start)
 	p.observeDrilldownWait(fetchCtx, lastAnswer, start)
-	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Content-Type", lokiJSONUTF8)
 	w.Write(result)
 	p.metrics.RecordRequest("labels", http.StatusOK, time.Since(start))
 	if p.inventoryWarm != nil {
@@ -139,7 +139,7 @@ func (p *Proxy) handleLabelValues(w http.ResponseWriter, r *http.Request) {
 	if strings.Contains(r.Header.Get("X-Scope-OrgID"), "|") && labelName == "__tenant_id__" {
 		values := splitMultiTenantOrgIDs(r.Header.Get("X-Scope-OrgID"))
 		result := lokiLabelsResponse(values)
-		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Content-Type", lokiJSONUTF8)
 		_, _ = w.Write(result)
 		p.metrics.RecordRequest("label_values", http.StatusOK, time.Since(start))
 		return
@@ -253,7 +253,7 @@ func (p *Proxy) handleLabelValues(w http.ResponseWriter, r *http.Request) {
 	}
 	p.observeMetadataEdgeWait(fetchCtx, freshFetch, start)
 	p.observeDrilldownWait(fetchCtx, lastAnswer, start)
-	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Content-Type", lokiJSONUTF8)
 	w.Write(result)
 	p.metrics.RecordRequest("label_values", http.StatusOK, time.Since(start))
 	if p.inventoryWarm != nil {
@@ -293,7 +293,7 @@ func (p *Proxy) serveIndexedLabelValues(w http.ResponseWriter, start time.Time, 
 	}
 	result := lokiLabelsResponse(indexedValues)
 	p.setMetadataListCache("label_values", cacheKey, result, len(indexedValues), ttl)
-	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Content-Type", lokiJSONUTF8)
 	w.Write(result)
 	p.metrics.RecordRequest("label_values", http.StatusOK, time.Since(start))
 	return true
@@ -302,7 +302,7 @@ func (p *Proxy) serveIndexedLabelValues(w http.ResponseWriter, start time.Time, 
 // serveLabelValuesCacheHit writes a cached /label/{name}/values answer and, once
 // the entry is past the refresh threshold, schedules the background refresh.
 func (p *Proxy) serveLabelValuesCacheHit(w http.ResponseWriter, r *http.Request, start time.Time, cached []byte, remaining, ttl time.Duration, cacheKey, labelName, rawLimit, search string) {
-	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Content-Type", lokiJSONUTF8)
 	_, _ = w.Write(cached)
 	p.metrics.RecordRequest("label_values", http.StatusOK, time.Since(start))
 	p.metrics.RecordCacheHit()
@@ -333,7 +333,7 @@ func (p *Proxy) handleDetectedLevelLabelValues(w http.ResponseWriter, r *http.Re
 	cacheKey := p.canonicalReadCacheKey("label_values", orgID, r, detectedLevelLabel)
 	ttl := metadataWindowTTL(r.FormValue("start"), r.FormValue("end"), p.cacheTTLLabelValues)
 	if cached, _, serve, _ := p.metadataCacheLookup("label_values", cacheKey, ttl, r); serve {
-		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Content-Type", lokiJSONUTF8)
 		_, _ = w.Write(cached)
 		p.metrics.RecordRequest("label_values", http.StatusOK, time.Since(start))
 		p.metrics.RecordCacheHit()
@@ -368,7 +368,7 @@ func (p *Proxy) handleDetectedLevelLabelValues(w http.ResponseWriter, r *http.Re
 	// Loki returns label values sorted, as fetchPreferredLabelValues does for
 	// every other label.
 	sort.Strings(values)
-	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Content-Type", lokiJSONUTF8)
 	if len(values) == 0 {
 		// Loki's answer for a label it does not index. It costs one
 		// stream_field_values call, and caching it would hide a
@@ -430,13 +430,13 @@ func (p *Proxy) setMetadataListCache(endpoint, cacheKey string, body []byte, n i
 }
 
 // metadataListPayloadEmpty reports whether a Loki label-list body carries no
-// items ({"data":[]} or {"data":null}). Such negative entries are short-lived
+// items (status alone, or legacy empty arrays and null). Negative entries are short-lived
 // and are never refreshed in the background.
 func metadataListPayloadEmpty(body []byte) bool {
 	if len(body) > 64 {
 		return false
 	}
-	return bytes.Contains(body, []byte(`"data":[]`)) || bytes.Contains(body, []byte(`"data":null`))
+	return string(bytes.TrimSpace(body)) == emptyLokiLabels || bytes.Contains(body, []byte(`"data":[]`)) || bytes.Contains(body, []byte(`"data":null`))
 }
 
 // handleSeries returns stream/series metadata.

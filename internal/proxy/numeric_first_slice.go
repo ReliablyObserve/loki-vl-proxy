@@ -206,7 +206,7 @@ func (p *Proxy) startNumericFirstSlice(ctx context.Context, check *unwrapCheck, 
 
 // sliceQuery is the text the probe reads.
 func (c *unwrapCheck) sliceQuery(ctx context.Context, probe unwrapErrorProbe, base string) string {
-	query := base + " " + numericErrorLookupPipe
+	query := unwrapLookupRead(base) + " " + numericErrorLookupPipe
 	if !c.instant && c.step > probe.window {
 		query = withWindowPhaseFilter(ctx, query, c.start.Add(-probe.offset), c.step, probe.window)
 	}

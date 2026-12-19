@@ -161,11 +161,9 @@ func (p *Proxy) recordPatternFetchDiagnostics(diag patternFetchDiagnostics) {
 	)
 }
 
-const patternsContentType = "application/json; charset=UTF-8"
-
 // writePatternSuccess keeps Loki's media type on both mined and cached answers.
 func writePatternSuccess(w http.ResponseWriter, body []byte) {
-	w.Header().Set("Content-Type", patternsContentType)
+	w.Header().Set("Content-Type", lokiJSONUTF8)
 	if body == nil {
 		_ = json.NewEncoder(w).Encode(emptyMultiTenantResponse("patterns"))
 		return
@@ -357,6 +355,13 @@ func (p *Proxy) handlePatterns(w http.ResponseWriter, r *http.Request) {
 			if answered {
 				perStreamFilled, exactAnswered, exactRead = true, true, read
 				return entries, true
+			}
+			if noState.historyErr != nil {
+				// No retention-only response, sample or older snapshot may
+				// replace a failed count for an explicitly full-range answer.
+				skipCompatStore(r.Context())
+				diag.fail(noState.historyErr)
+				return nil, false
 			}
 			if noState.timeout != nil {
 				if p.patternsNoStateAsked(r) {
@@ -841,9 +846,10 @@ func parsePatternSourceLineLimit(raw, startParam, endParam, stepParam string) in
 	return estimate
 }
 
-// patternsCacheKeyPrefix starts the keys of cached and persisted /patterns answers. v6 counts whole 10 s samples
-// into steps even on the counts tier. Earlier answers may split a sample between steps.
-const patternsCacheKeyPrefix = "patterns:v6:"
+// Retire answers that could hold only retention after a failed history read.
+// The same versions protect peer replies, snapshots and compatibility keys.
+// Complete counted windows have their own unchanged keys.
+const patternsCacheKeyPrefix = "patterns:v7:"
 
 // patternsKeyPrefix is the prefix of this proxy's /patterns answer keys: under -patterns-scope=selector a prefix
 // of its own, so answers mined per stream (Loki's) and per selector are never served for each other.
@@ -859,7 +865,7 @@ func (p *Proxy) patternGateKey() string {
 
 func (p *Proxy) patternsKeyPrefix() string {
 	if p.patternsSelectorScope {
-		return "patterns:v5-selector:"
+		return "patterns:v6-selector:"
 	}
 	return patternsCacheKeyPrefix
 }

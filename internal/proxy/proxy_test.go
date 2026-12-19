@@ -85,18 +85,13 @@ func TestContract_Labels_PassesTimeRange(t *testing.T) {
 	}
 }
 
+// conformance: semantics/empty-label-list-omits-data
 func TestContract_Labels_EmptyResult(t *testing.T) {
 	vlBackend := mockVLFieldNames(t, nil)
 	defer vlBackend.Close()
 
 	resp := doGet(t, vlBackend.URL, "/loki/api/v1/labels")
-	assertLokiSuccess(t, resp)
-
-	// Loki returns no label names for a window without data (no synthetic service_name).
-	data := assertDataIsStringArray(t, resp)
-	if len(data) != 0 {
-		t.Errorf("expected no labels for an empty window, got %v", data)
-	}
+	assertEmptyLabelList(t, resp)
 }
 
 // --- /loki/api/v1/label/{name}/values ---
@@ -133,17 +128,13 @@ func TestContract_LabelValues_PassesFieldParam(t *testing.T) {
 	}
 }
 
+// conformance: semantics/empty-label-list-omits-data
 func TestContract_LabelValues_EmptyResult(t *testing.T) {
 	vlBackend := mockVLFieldValues(t, "nonexistent", nil)
 	defer vlBackend.Close()
 
 	resp := doGet(t, vlBackend.URL, "/loki/api/v1/label/nonexistent/values")
-	assertLokiSuccess(t, resp)
-
-	data := assertDataIsStringArray(t, resp)
-	if len(data) != 0 {
-		t.Errorf("expected empty array, got %v", data)
-	}
+	assertEmptyLabelList(t, resp)
 }
 
 func TestContract_Labels_PrefersStreamFieldNames(t *testing.T) {
@@ -3789,6 +3780,16 @@ func assertLokiSuccess(t *testing.T, resp map[string]interface{}) {
 	t.Helper()
 	if resp["status"] != "success" {
 		t.Errorf("expected status=success, got %v", resp["status"])
+	}
+}
+
+// Loki omits data entirely for an empty label list, including on a
+// nonexistent label. A null value or an empty array would add a second key.
+func assertEmptyLabelList(t *testing.T, resp map[string]interface{}) {
+	t.Helper()
+	assertLokiSuccess(t, resp)
+	if len(resp) != 1 {
+		t.Errorf("expected only the success status for an empty label list, got %v", resp)
 	}
 }
 

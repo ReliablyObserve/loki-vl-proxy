@@ -38,8 +38,18 @@ func (p *Proxy) writeEmptyTenantSelection(w http.ResponseWriter, r *http.Request
 	if endpoint == "patterns" {
 		writePatternSuccess(w, nil)
 	} else {
-		p.writeJSON(w, emptyMultiTenantResponse(endpoint))
+		p.writeEmptyResult(w, endpoint, emptyMultiTenantResponse(endpoint))
 	}
+}
+
+// A tenant filter and a lookback limit can both bypass the label handlers.
+func (p *Proxy) writeEmptyResult(w http.ResponseWriter, endpoint string, result map[string]interface{}) {
+	if endpoint == "labels" || endpoint == "label_values" {
+		w.Header().Set("Content-Type", lokiJSONUTF8)
+		_, _ = w.Write(lokiLabelsResponse(nil))
+		return
+	}
+	p.writeJSON(w, result)
 }
 
 func (p *Proxy) handleMultiTenantFanout(w http.ResponseWriter, r *http.Request, endpoint string) bool {
@@ -76,7 +86,7 @@ func (p *Proxy) handleMultiTenantFanout(w http.ResponseWriter, r *http.Request, 
 				if endpoint == "patterns" {
 					writePatternSuccess(w, cached)
 				} else {
-					w.Header().Set("Content-Type", "application/json")
+					w.Header().Set("Content-Type", cachedJSONContentType(endpoint))
 					_, _ = w.Write(cached)
 				}
 				return true
@@ -512,7 +522,7 @@ func (p *Proxy) tupleModeCacheKey(r *http.Request) string {
 func emptyMultiTenantResponse(endpoint string) map[string]interface{} {
 	switch endpoint {
 	case "labels", "label_values":
-		return map[string]interface{}{"status": "success", "data": []string{}}
+		return map[string]interface{}{"status": "success"}
 	case "series":
 		return map[string]interface{}{"status": "success", "data": []interface{}{}}
 	case "query":
@@ -755,7 +765,7 @@ func mergeMultiTenantResponses(endpoint string, tenantIDs []string, recorders []
 			values = append(values, resp.Data...)
 		}
 		values = append(values, "__tenant_id__")
-		return lokiLabelsResponse(uniqueSortedStrings(values)), "application/json", nil
+		return lokiLabelsResponse(uniqueSortedStrings(values)), lokiJSONUTF8, nil
 	case "label_values":
 		values := make([]string, 0)
 		for _, rec := range recorders {
@@ -765,7 +775,7 @@ func mergeMultiTenantResponses(endpoint string, tenantIDs []string, recorders []
 			}
 			values = append(values, resp.Data...)
 		}
-		return lokiLabelsResponse(uniqueSortedStrings(values)), "application/json", nil
+		return lokiLabelsResponse(uniqueSortedStrings(values)), lokiJSONUTF8, nil
 	case "series":
 		return mergeSeriesResponses(tenantIDs, recorders)
 	case "query", "query_range", "volume", "volume_range":
@@ -1428,7 +1438,7 @@ func mergePatternsResponses(recorders []*httptest.ResponseRecorder) ([]byte, str
 		out = append(out, respItem)
 	}
 	body, err := json.Marshal(patternsResponse{Status: "success", Data: out})
-	return body, patternsContentType, err
+	return body, lokiJSONUTF8, err
 }
 
 func numberToInt64(v interface{}) (int64, bool) {

@@ -2,6 +2,12 @@
   "source": "Actual Loki 3.7.10 normal-generator API responses; schema evidence only, not proxy parity",
   "source_receipt_sha256": "b8476aa3bd1d5d5f8fc37dfea512caffc47e0407a0eb5f20ad9a82c55c00355c",
   "end": 1795378740,
+  "empty_labels": {
+    "source": "Loki 3.7.10, one hour, app=qv fixture, selector {app=\"nomatch\"} on /labels and /label/app/values",
+    "status": 200,
+    "sha256": "9a14b700bc2581383cfae352c91f00fc65439392344a2f823a9645e8546a3bde",
+    "body": "{\"status\":\"success\"}\n"
+  },
   "responses": [
     {
       "path": "/loki/api/v1/labels",

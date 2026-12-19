@@ -584,7 +584,7 @@ func (p *Proxy) tenantLimitsMiddleware(endpoint string, next http.HandlerFunc) h
 				return
 			}
 			if empty != nil {
-				p.writeJSON(w, empty)
+				p.writeEmptyResult(w, endpoint, empty)
 				p.metrics.RecordRequest(endpoint, http.StatusOK, 0)
 				return
 			}

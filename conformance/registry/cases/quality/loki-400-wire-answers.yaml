@@ -1,0 +1,38 @@
+id: quality/loki-400-wire-answers
+title: 'The metric differential compares Loki''s resolution and parse 400s as complete HTTP answers (documented: a query Loki rejects at parse is never on the plan)'
+pending: true
+proves:
+  - status-400
+  - loki_api_v1_query
+  - loki_api_v1_query_range
+consumer: operator
+why: |
+  Loki's query frontend answers a request its parameter parser rejects (a resolution past the point limit, a query
+  that does not parse) with 400, written by Loki's HTTP error writer as `text/plain; charset=utf-8` with the message
+  as the body. The Loki engine oracle records that answer as it goes on the wire (status, Content-Type, body bytes)
+  and the metric differential compares the handler's answer with it byte for byte: 42 resolution and 4 parse
+  observations in the recording. A parse error recorded without its wire answer was skipped as "Loki rejects the
+  query at parse"; it is compared now. The dotted-name query
+  `sum by (level, detected_level) (count_over_time({env="production"} | json | pipeline=`metrics/prometheus` |
+  k8s.namespace.name=`monitoring` | drop __error__ [1m]))` is one: the proxy's own parser rejects it at the same
+  column with Loki's text. Documented, not open: such a query has no plan (Loki rejects it before any plan), so its
+  runs, compared now, count as not on the plan (one more per profile and kind); the answers are equal.
+request:
+  scope: test
+  entry: 'go test ./internal/querycorpus -run "^TestPlanMatchesLokiOnMetricQueries$"'
+compare:
+  mode: exact
+  fields: [status, content type, body]
+  expect: |
+    Every Loki 400 the recording holds that its frontend writes (resolution, parse, pipeline error) equals the
+    handler's answer byte for byte; a one-byte change of a recorded body fails the differential.
+gap:
+  status: documented
+  impact: edge
+  effort: S
+  area: 'internal/querycorpus/plan_loki_vl_metric_diff_test.go; test/oracle/loki/engine/main.go'
+  loki: 'a parameter or parse 400 is text/plain with the message as the body'
+  proxy: 'the same answer; the parse-rejected row counts as not on the plan'
+  planned_test: 'TestPlanMatchesLokiOnMetricQueries (internal/querycorpus)'
+  note: 'Planner/AST: a parse-rejected query never reaches the plan. Growth of not_plan by one row per profile and kind allowed with LVP_QUERY_PLAN_ALLOW_GROWTH=quality/loki-400-wire-answers.'
+  clusters: []

@@ -104,16 +104,17 @@ class FirstWindowCorrectnessTest(unittest.TestCase):
         with open(os.path.join(os.path.dirname(FIXTURE), "loki-metadata-protocol.json")) as source:
             fixture = json.load(source)
         import hashlib
-        for row in fixture["responses"]:
+        for row in [*fixture["responses"], fixture["empty_labels"]]:
             self.assertEqual(hashlib.sha256(row["body"].encode()).hexdigest(), row["sha256"])
         bodies = {r["path"]: r["body"].encode() for r in fixture["responses"]}
         shapes = [s for group in load_shapes()["sets"].values() for s in group["shapes"] if s.get("path")]
-        self.assertEqual(len(shapes), 21)
+        self.assertEqual(len(shapes), 23)
         self.assertTrue(any(s["path"] == "/loki/api/v1/patterns" and s["query"] == '{level="info"}'
                             and "performance/patterns-owner-wait" in s["covers"] for s in shapes))
         for shape in shapes + [{"path": "/loki/api/v1/index/stats"}]:
             with self.subTest(path=shape["path"], name=shape.get("name")):
-                body = bodies[shape["path"]]
+                empty = "semantics/empty-label-list-omits-data" in shape.get("covers", [])
+                body = fixture["empty_labels"]["body"].encode() if empty else bodies[shape["path"]]
                 self.assertEqual(perf_matrix.answer_proof(200, body, shape), "answer")
                 query = perf_matrix.shape_query(shape, 60)
                 with mock.patch.object(perf_matrix, "request_full", side_effect=AssertionError("extra metadata read")):
@@ -124,6 +125,17 @@ class FirstWindowCorrectnessTest(unittest.TestCase):
                 if shape["path"] != "/loki/api/v1/index/volume":
                     self.assertEqual((proof["reference"]["reference_kind"], proof["reference"]["cache_status"]),
                                      ("metadata-api-response", "unavailable"))
+
+    def test_empty_labels_preserve_omitted_data(self):
+        for path in ("labels", "label/app/values"):
+            shape = {"path": "/loki/api/v1/" + path}
+            empty = b'{"status":"success"}\n'
+            self.assertEqual(perf_matrix.answer_proof(200, empty, shape), "answer")
+            self.assertEqual(perf_matrix.signature(200, empty, False, shape=shape), "names data omitted")
+            for body in (b'{}', b'{"status":"success","data":null}', b'{"status":"success","extra":0}'):
+                self.assertIsNone(perf_matrix.answer_proof(200, body, shape))
+            self.assertNotEqual(perf_matrix.signature(200, b'{"status":"success","data":[]}', False, shape=shape),
+                                "names data omitted")
 
     def test_metadata_cache_presence_and_schema_are_fail_closed(self):
         valid = perf_matrix.answer_proof

@@ -331,11 +331,51 @@ func TestLabelsNegativeCache_EmptyListsExpireAndDataAppears(t *testing.T) {
 	}
 }
 
+// Empty responses recorded from Loki 3.7.10 for an absent label and a
+// selector that matches no streams. A negative hit must replay the same bytes.
+//
+// conformance: semantics/empty-label-list-omits-data, loki_api_v1_labels, loki_api_v1_label_name_values
+func TestEmptyLabelListMatchesLokiColdAndCached(t *testing.T) {
+	for _, path := range []string{
+		"/loki/api/v1/label/nonexistent/values",
+		"/loki/api/v1/labels?query=" + url.QueryEscape(`{app="nomatch"}`),
+		"/loki/api/v1/label/app/values?query=" + url.QueryEscape(`{app="nomatch"}`),
+		"/loki/api/v1/label/nonexistent/values?query=" + url.QueryEscape(`{app="nomatch"}`),
+	} {
+		t.Run(path, func(t *testing.T) {
+			var calls atomic.Int64
+			srv := countingEmptyVL(t, &calls)
+			_, mux := newBehaviorProxy(t, srv.URL, 0)
+			req := httptest.NewRequest(http.MethodGet, path, nil)
+			q := req.URL.Query()
+			q.Set("start", "1703980800000000000")
+			q.Set("end", "1703984400000000000")
+			req.URL.RawQuery = q.Encode()
+			for i := range 2 {
+				before := calls.Load()
+				rec := httptest.NewRecorder()
+				mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, req.URL.String(), nil))
+				if got := rec.Header().Get("Content-Type"); got != "application/json; charset=UTF-8" {
+					t.Fatalf("read %d: unexpected Content-Type %q", i, got)
+				}
+				if rec.Code != http.StatusOK || rec.Body.String() != "{\"status\":\"success\"}\n" {
+					t.Fatalf("read %d: %d %q", i, rec.Code, rec.Body.String())
+				}
+				if delta := calls.Load() - before; (delta > 0) != (i == 0) {
+					t.Fatalf("read %d made %d backend calls, only the first should fetch", i, delta)
+				}
+			}
+		})
+	}
+}
+
 func TestMetadataListPayloadEmpty(t *testing.T) {
 	for body, want := range map[string]bool{
-		string(lokiLabelsResponse([]string{})):      true,
-		string(lokiLabelsResponse(nil)):             true,
-		`{"status":"success"}`:                      false,
+		`{"data":[],"status":"success"}`:            true,
+		`{"data":null,"status":"success"}`:          true,
+		`{"status":"success"}`:                      true,
+		"{\"status\":\"success\"}\n":                true,
+		`{"status":"error"}`:                        false,
 		string(lokiLabelsResponse([]string{"app"})): false,
 	} {
 		if got := metadataListPayloadEmpty([]byte(body)); got != want {
@@ -580,5 +620,32 @@ func TestLabelsFullRange_ColdMissListsTheFullRange(t *testing.T) {
 	}
 	if !spansTile(spans, start, end+int64(time.Millisecond)) {
 		t.Fatalf("stream_field_names calls do not tile [%d, %d]: %v", start, end, fake.calls)
+	}
+}
+
+// conformance: semantics/empty-label-list-omits-data
+func TestEmptyTenantSelectionLabelHeaders(t *testing.T) {
+	for _, endpoint := range []string{"labels", "label_values"} {
+		rec := httptest.NewRecorder()
+		new(Proxy).writeEmptyTenantSelection(rec, httptest.NewRequest(http.MethodGet, "/", nil), endpoint)
+		if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "application/json; charset=UTF-8" || rec.Body.String() != "{\"status\":\"success\"}\n" {
+			t.Fatalf("%s: %d %v %q", endpoint, rec.Code, rec.Header(), rec.Body.String())
+		}
+	}
+}
+
+// conformance: semantics/empty-label-list-omits-data
+func TestEmptyLabelListBeforeLookback(t *testing.T) {
+	_, mux := newTenantLimitsProxy(t, "http://127.0.0.1:1", Config{
+		TenantDefaultLimits: map[string]any{"max_query_lookback": "1h"},
+	})
+	for _, path := range []string{"labels", "label/app/values"} {
+		req := httptest.NewRequest(http.MethodGet, "/loki/api/v1/"+path+"?start=1703980800000000000&end=1703984400000000000", nil)
+		req.Header.Set("X-Scope-OrgID", "tenant-a")
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "application/json; charset=UTF-8" || rec.Body.String() != "{\"status\":\"success\"}\n" {
+			t.Fatalf("%s: %d %v %q", path, rec.Code, rec.Header(), rec.Body.String())
+		}
 	}
 }
