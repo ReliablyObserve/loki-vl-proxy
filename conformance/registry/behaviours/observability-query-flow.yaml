@@ -48,6 +48,12 @@ proxy: |
   loki_vl_proxy_internal_operation (operation metadata_inventory_piece,
   outcome scan, edge or count).
 
+  With query analytics enabled, request visibility separates cache reuse
+  from observed primary and cold HTTP attempts, including retries. Bounded
+  family and age counters exclude caller and selector text. Recent groups
+  use filtered request history. Response bytes measure body consumption.
+  No additional query is sent and the client answer is unchanged.
+
   Optional OTLP tracing links request and upstream log fields trace.id and
   span.id to local server and client spans. An incoming parent supplies the
   trace context. Sampling, queue size and completed child spans are bounded.
@@ -55,8 +61,14 @@ proxy: |
   The otel-edge Docker group runs test/e2e-compat/verify_tracing.py against
   one VictoriaTraces server. Both Grafana adapters must return the logged
   server and upstream spans for a miss and a server-only trace for its hit.
+  The same requests check that analytics reports backend_only then cache_only,
+  with one primary attempt per upstream span and no cold backend attempts.
 
 implementation:
+  - internal/proxy/query_visibility.go
+  - internal/metrics/query_read_path.go
+  - internal/metrics/analytics_counters.go
+  - internal/proxy/request_time_shape.go
   - internal/proxy/trace_otlp.go
   - internal/proxy/trace_request.go
   - internal/proxy/log_schema.go

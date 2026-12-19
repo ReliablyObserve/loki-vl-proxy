@@ -8,26 +8,41 @@ import (
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/metrics"
 )
 
-// requestTimeShape classifies the window of r as the client sent it: how near
-// now it ends and the grid its start lies on (loki_vl_proxy_request_time_shape_total).
-// An instant query's time stands for both. ok is false when a bound does not
-// parse (the request is refused later). It does not allocate for the integer
-// bounds Grafana sends.
-func (p *Proxy) requestTimeShape(endpoint string, r *http.Request, now time.Time) (metrics.TimeShapeEnd, metrics.TimeShapeStart, bool) {
-	var endRaw, startRaw string
+// Parse the original bounds once, before alignment. Keep absent and invalid
+// bounds distinct so a malformed end does not hide a valid start in analytics.
+type clientWindow struct {
+	startNs, endNs          int64
+	hasStart, hasEnd, valid bool
+}
+
+func readClientWindow(endpoint string, r *http.Request) clientWindow {
+	var w clientWindow
+	w.valid = true
 	if endpoint == "query" {
-		endRaw = strings.TrimSpace(r.FormValue("time"))
-		startRaw = endRaw
-	} else {
-		endRaw = strings.TrimSpace(firstNonEmpty(r.FormValue("end"), r.FormValue("to")))
-		startRaw = strings.TrimSpace(firstNonEmpty(r.FormValue("start"), r.FormValue("from")))
+		if raw := strings.TrimSpace(r.FormValue("time")); raw != "" {
+			w.startNs, w.hasStart = lokiBoundUnixNano(raw)
+			w.endNs, w.hasEnd, w.valid = w.startNs, w.hasStart, w.hasStart
+		}
+		return w
+	}
+	if raw := strings.TrimSpace(firstNonEmpty(r.FormValue("end"), r.FormValue("to"))); raw != "" {
+		w.endNs, w.hasEnd = lokiBoundUnixNano(raw)
+		w.valid = w.hasEnd
+	}
+	if raw := strings.TrimSpace(firstNonEmpty(r.FormValue("start"), r.FormValue("from"))); raw != "" {
+		w.startNs, w.hasStart = lokiBoundUnixNano(raw)
+		w.valid = w.valid && w.hasStart
+	}
+	return w
+}
+
+func (p *Proxy) requestTimeShape(endpoint string, r *http.Request, now time.Time, w clientWindow) (metrics.TimeShapeEnd, metrics.TimeShapeStart, bool) {
+	if !w.valid {
+		return 0, 0, false
 	}
 	end := metrics.TimeShapeEndNearNow
-	if endRaw != "" {
-		endNs, ok := lokiBoundUnixNano(endRaw)
-		if !ok {
-			return 0, 0, false
-		}
+	if w.hasEnd {
+		endNs := w.endNs
 		age := time.Duration(max(now.UnixNano()-endNs, 0))
 		window, nearNowOn := p.nearNowWindow(endpoint)
 		switch {
@@ -39,11 +54,8 @@ func (p *Proxy) requestTimeShape(endpoint string, r *http.Request, now time.Time
 		}
 	}
 	start := metrics.TimeShapeStartNone
-	if startRaw != "" {
-		startNs, ok := lokiBoundUnixNano(startRaw)
-		if !ok {
-			return 0, 0, false
-		}
+	if w.hasStart {
+		startNs := w.startNs
 		var step time.Duration
 		stepOK := false
 		if raw := strings.TrimSpace(r.FormValue("step")); raw != "" {

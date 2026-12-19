@@ -181,6 +181,7 @@ def run_matrix(set_name, shapes, targets, args, end, st, out, runs, tag="", rang
     p50 goes into the summary, or None. profile is the Loki profile the pass runs against and unlike the
     targets that are not like-for-like with it (both go into the raw file and the summary).
     """
+    initial_patterns = set_name == "drilldown-patterns" and not tag and getattr(args, "runtime_range_plan", "")
     if profile:
         tag = f"-{profile}{tag}"
         extra = [*extra, "--profile", profile]
@@ -189,7 +190,8 @@ def run_matrix(set_name, shapes, targets, args, end, st, out, runs, tag="", rang
     for name in unlike:
         extra = [*extra, "--not-like-for-like", name]
     raw = os.path.join(out, f"raw-{set_name}{tag}.json")
-    subprocess.run(matrix_cmd(set_name, shapes, targets, args, end, st, runs, ranges, raw, extra),
+    initial_extra = [*extra, "--settle-pattern-history"] if initial_patterns else extra
+    subprocess.run(matrix_cmd(set_name, shapes, targets, args, end, st, runs, ranges, raw, initial_extra),
                    cwd=ROOT, check=True, stdout=sys.stderr)
     summary = os.path.join(out, f"summary-{set_name}{tag}.json")
     report_cmd = [PY, os.path.join(HERE, "report.py"), "summarize", raw, "--baseline", targets[0][0],

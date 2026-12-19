@@ -45,9 +45,13 @@ func (p *Proxy) requestLogger(endpoint, route string, next http.HandlerFunc) htt
 		start := time.Now()
 		tenant := r.Header.Get("X-Scope-OrgID")
 		query := r.FormValue("query")
+		var visibility *metrics.QueryVisibility
 		if timeShaped {
-			// The window as the client sent it, before step alignment rewrites it.
-			if end, aligned, ok := p.requestTimeShape(endpoint, r, start); ok {
+			window := readClientWindow(endpoint, r)
+			if p.enableQueryAnalytics {
+				visibility = clientVisibility(r, endpoint, start, window)
+			}
+			if end, aligned, ok := p.requestTimeShape(endpoint, r, start, window); ok {
 				p.metrics.RecordRequestTimeShape(timeShapeEndpoint, end, aligned)
 			}
 		}
@@ -129,8 +133,14 @@ func (p *Proxy) requestLogger(endpoint, route string, next http.HandlerFunc) htt
 
 		// Per-tenant metrics
 		p.metrics.RecordTenantRequestWithRoute(tenant, endpoint, route, sc.code, elapsed)
+		if visibility != nil {
+			finishVisibility(reqWithTelemetry.Context(), visibility, query, start, elapsed, sc.bytesWritten, served, &telemetry.flow)
+			visibility.CacheResult = telemetry.cacheResult
+			visibility.SharedWaitUS = telemetry.sharedWait.Microseconds()
+			p.metrics.RecordQueryReadPath(visibility)
+		}
 		p.recordCallerCost(reqWithTelemetry.Context(), tenant, query, sc.code, elapsed,
-			vlCost{telemetry.flow.vlCalls, telemetry.flow.vlDur, telemetry.flow.vlBytes, telemetry.flow.vlRows})
+			vlCost{telemetry.flow.vlCalls, telemetry.flow.vlDur, telemetry.flow.vlBytes, telemetry.flow.vlRows}, visibility)
 
 		// Per-client identity metrics (Grafana user > tenant > IP)
 		p.metrics.RecordClientIdentityWithRoute(clientID, endpoint, route, elapsed, int64(sc.bytesWritten))
@@ -207,6 +217,9 @@ func (p *Proxy) requestLogger(endpoint, route string, next http.HandlerFunc) htt
 			logAttrs = append(logAttrs, telemetry.flow.logAttrs(elapsed, telemetry.sharedWait)...)
 			// The rows and reuse counts are written only when the request had them, so other lines keep their size.
 			logAttrs = append(logAttrs, "flow.served", servedClassNames[served])
+			if visibility != nil {
+				logAttrs = appendVisibilityAttrs(logAttrs, visibility)
+			}
 			if telemetry.flow.vlRows > 0 {
 				logAttrs = append(logAttrs, "flow.vl.rows", telemetry.flow.vlRows)
 			}

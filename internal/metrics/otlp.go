@@ -316,6 +316,8 @@ func (p *OTLPPusher) buildPayload() map[string]interface{} {
 	metrics = append(metrics, p.endpointCacheMetrics(now)...)
 	metrics = append(metrics, p.backendDurationMetrics(now)...)
 	metrics = append(metrics, p.backendReadMetrics(now)...)
+	metrics = append(metrics, p.readAgeMetrics(now)...)
+	metrics = append(metrics, p.queryReadMetrics(now)...)
 	metrics = append(metrics, p.internalOperationMetrics(now)...)
 	metrics = append(metrics, p.loweringShadowMetrics(now)...)
 	metrics = append(metrics, p.planDefectMetrics(now)...)
@@ -507,9 +509,13 @@ func (p *OTLPPusher) connectionMetrics(now int64) []map[string]interface{} {
 }
 
 func (p *OTLPPusher) counterDP(name string, value int64, timeUnixNano int64, attrs ...map[string]interface{}) map[string]interface{} {
+	return counterPoint(value, fmt.Sprintf("%d", timeUnixNano), attrs...)
+}
+
+func counterPoint(value int64, stamp string, attrs ...map[string]interface{}) map[string]interface{} {
 	dp := map[string]interface{}{
 		"asInt":        value,
-		"timeUnixNano": fmt.Sprintf("%d", timeUnixNano),
+		"timeUnixNano": stamp,
 	}
 	if len(attrs) > 0 {
 		dp["attributes"] = attrs

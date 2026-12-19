@@ -45,9 +45,10 @@ type ColdRouter struct {
 	manifestRefresh time.Duration
 	logger          *slog.Logger
 
-	started atomic.Bool   // set when Start launches the loop
-	stopCh  chan struct{} // closed by Stop() to terminate refreshLoop
-	doneCh  chan struct{} // closed by the loop goroutine on exit
+	observeReads bool
+	started      atomic.Bool   // set when Start launches the loop
+	stopCh       chan struct{} // closed by Stop() to terminate refreshLoop
+	doneCh       chan struct{} // closed by the loop goroutine on exit
 
 	mu       sync.RWMutex
 	manifest *ManifestRange
@@ -275,7 +276,7 @@ func (cr *ColdRouter) ColdGet(ctx context.Context, path string, params url.Value
 	u.RawQuery = params.Encode()
 	querycorpus.RecordBackend(path, params.Get("query"))
 
-	req, err := http.NewRequestWithContext(ctx, "GET", u.String(), nil)
+	req, err := http.NewRequestWithContext(withVLReadWindow(ctx, cr.observeReads, params), "GET", u.String(), nil)
 	if err != nil {
 		return nil, err
 	}
@@ -291,7 +292,7 @@ func (cr *ColdRouter) coldRequest(ctx context.Context, method, path string, para
 	u := backendRequestURL(cr.coldBackend, path)
 	querycorpus.RecordBackend(path, params.Get("query"))
 
-	req, err := http.NewRequestWithContext(ctx, method, u.String(),
+	req, err := http.NewRequestWithContext(withVLReadWindow(ctx, cr.observeReads, params), method, u.String(),
 		io.NopCloser(stringReader(params.Encode())))
 	if err != nil {
 		return nil, err

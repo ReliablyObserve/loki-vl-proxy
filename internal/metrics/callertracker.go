@@ -71,14 +71,15 @@ type CallerRequest struct {
 	GrafanaSource string `json:"grafana_source,omitempty"`
 	// Surface and the versions are the request's typed client profile (internal/clientprofile): a closed surface
 	// name (api, explore, drilldown, datasource, unknown) and normalised major.minor.patch versions.
-	Surface           string `json:"surface,omitempty"`
-	GrafanaVersion    string `json:"grafana_version,omitempty"`
-	DatasourceVersion string `json:"datasource_version,omitempty"`
-	DrilldownVersion  string `json:"drilldown_version,omitempty"`
-	Endpoint          string `json:"endpoint"`
-	Route             string `json:"route"`
-	Status            int    `json:"status"`
-	Query             string `json:"query,omitempty"`
+	Surface           string           `json:"surface,omitempty"`
+	GrafanaVersion    string           `json:"grafana_version,omitempty"`
+	DatasourceVersion string           `json:"datasource_version,omitempty"`
+	DrilldownVersion  string           `json:"drilldown_version,omitempty"`
+	Endpoint          string           `json:"endpoint"`
+	Route             string           `json:"route"`
+	Status            int              `json:"status"`
+	Query             string           `json:"query,omitempty"`
+	Visibility        *QueryVisibility `json:"visibility,omitempty"`
 	CallerCost
 }
 
@@ -94,13 +95,14 @@ type CallerSummary struct {
 
 // CallerView is the callers part of /debug/queries.
 type CallerView struct {
-	WindowSeconds  int64           `json:"window_seconds"`
-	Since          int64           `json:"since"` // unix millis: the oldest traffic the top lists cover
-	Callers        int             `json:"callers"`
-	Overflowed     bool            `json:"overflowed"`
-	TopByVLMs      []CallerSummary `json:"top_by_vl_ms"`
-	TopByVLBytes   []CallerSummary `json:"top_by_vl_bytes"`
-	RecentRequests []CallerRequest `json:"recent_requests"`
+	WindowSeconds   int64           `json:"window_seconds"`
+	Since           int64           `json:"since"` // unix millis: the oldest traffic the top lists cover
+	Callers         int             `json:"callers"`
+	Overflowed      bool            `json:"overflowed"`
+	TopByVLMs       []CallerSummary `json:"top_by_vl_ms"`
+	TopByVLBytes    []CallerSummary `json:"top_by_vl_bytes"`
+	RecentRequests  []CallerRequest `json:"recent_requests"`
+	RecentWorkloads []WorkloadGroup `json:"recent_workloads,omitempty"`
 }
 
 // NewCallerTracker returns an empty tracker.
@@ -225,6 +227,18 @@ func (ct *CallerTracker) View(tenant, user string, n int) CallerView {
 			all = append(all, *s)
 		}
 	}
+	// Views can outlive the tracker lock and are owned by the reader.
+	for i := range recent {
+		if src := recent[i].Visibility; src != nil {
+			v := *src
+			v.Functions = append([]string(nil), src.Functions...)
+			v.WindowMS, v.StartAgeMS, v.EndAgeMS = copyMillis(src.WindowMS), copyMillis(src.StartAgeMS), copyMillis(src.EndAgeMS)
+			v.Primary.OldestAgeMS, v.Primary.NewestAgeMS = copyMillis(src.Primary.OldestAgeMS), copyMillis(src.Primary.NewestAgeMS)
+			v.Cold.OldestAgeMS, v.Cold.NewestAgeMS = copyMillis(src.Cold.OldestAgeMS), copyMillis(src.Cold.NewestAgeMS)
+			recent[i].Visibility = &v
+		}
+	}
+	view.RecentWorkloads = recentWorkloads(recent)
 	view.Callers = len(all)
 	view.TopByVLMs = topCallers(all, n, func(a, b CallerSummary) bool { return a.VLMs > b.VLMs })
 	view.TopByVLBytes = topCallers(all, n, func(a, b CallerSummary) bool { return a.VLBytes > b.VLBytes })
@@ -250,4 +264,12 @@ func topCallers(all []CallerSummary, n int, more func(a, b CallerSummary) bool) 
 		sorted = sorted[:n]
 	}
 	return sorted
+}
+
+func copyMillis(src *int64) *int64 {
+	if src == nil {
+		return nil
+	}
+	v := *src
+	return &v
 }
