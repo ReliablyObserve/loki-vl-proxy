@@ -268,8 +268,9 @@ type Config struct {
 	BackendVersionReprobeInterval time.Duration
 	// BackendFeatureProbesDisabled turns the gates' feature probes off: the gates are decided from the release alone.
 	BackendFeatureProbesDisabled bool
-	// FlagScreenAskAfter asks the unflagged answer of a flag screen after the screen's count, never beside it: the
-	// VictoriaLogs requests a request sends then do not depend on scheduling (replays of recorded requests).
+	// FlagScreenAskAfter asks the unflagged answer of a flag screen after the screen's count, and the handlers' answer
+	// of a without aggregation over a bare logfmt after its line count, never beside them: the VictoriaLogs requests a
+	// request sends then do not depend on scheduling (replays of recorded requests).
 	FlagScreenAskAfter bool
 	// BackendVersionStrict, when true, promotes /health unreachability, non-2xx
 	// responses, and missing/sub-min backend semver to a hard startup error

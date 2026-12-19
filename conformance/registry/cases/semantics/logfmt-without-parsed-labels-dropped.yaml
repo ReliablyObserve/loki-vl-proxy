@@ -34,12 +34,19 @@ why: |
   and caches), the aggregations run on its series in the proxy step by
   step, and the series limit is held on the aggregation's own series, as
   Loki counts it (a key per line past the limit under `without (id)` answers
-  Loki's series). The same with the plan lowering off. In the metric
+  Loki's series). The same with the plan lowering off. The window's
+  distinct lines are counted first, the handlers' answer asked beside the
+  count: past the folded operands' ceiling (20,000 series) the identity
+  route would read the window and refuse it, so the handlers' answer is the
+  query's at their time (still the stream labels alone: open past the
+  bound, as semantics/logfmt-line-read-past-buffer-bound). The verdict is
+  kept on the replica (memory only) for ten minutes per range function and
+  window length. In the metric
   differential's corpus 17 delegated rows of this shape now answer as Loki
   does (the delegated ratchet falls from 238 to 221 rows). A Logs Drilldown
   request (partial series), a range function with an offset, a flagged or
-  listed stage, and a window the identity route turns away (past its line
-  bound) keep the handlers' answer.
+  listed stage, and a window the identity route turns away keep the
+  handlers' answer.
 request:
   scope: query-grammar
   entry: "TestLogfmtWithoutMatchesLoki (internal/querycorpus): eleven without aggregations over the bare stage, recorded from the Loki engine oracle and the VictoriaLogs serve oracle, instant and three range grids, the plan lowering on and off, moved windows; TestWithoutOverLogfmtIdentity (internal/queryplan/lower): the plan shapes routed to the identity's operand"
@@ -58,5 +65,5 @@ gap:
   area: 'internal/queryplan/lower/logfmt_identity_screen.go (WithoutOverLogfmtIdentity); internal/proxy/logfmt_identity_without.go'
   loki: 'groups by every operand label but the excluded ones, parsed keys included'
   proxy: 'the same on windows within the identity route''s line bound, the plan lowering on or off'
-  planned_test: 'TestLogfmtWithoutMatchesLoki (internal/querycorpus); TestWithoutOverLogfmtIdentity (internal/queryplan/lower)'
+  planned_test: 'TestLogfmtWithoutMatchesLoki (internal/querycorpus); TestWithoutOverLogfmtIdentity (internal/queryplan/lower); TestLogfmtIdentityWithoutCountsBeforeTheLineRead (internal/proxy)'
   clusters: []
