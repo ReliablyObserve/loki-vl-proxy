@@ -172,7 +172,8 @@ requests and their answers stay the same. A capture whose only finding is a base
 `runtime regression:` (no data difference, settled, no "No data" panel, error banner or
 error answer only the PR shows, not recaptured, not a fix page; the one data difference
 allowed is resource answers, the label lists, with the PR equal to Loki on every row Loki
-holds, `ci_run.resource_answers_differ_only`: on those pages the PR showed about a second
+holds except a resource answer the base differs from Loki on in the same words,
+`ci_run.resource_answers_differ_only`: on those pages the PR showed about a second
 more in the first pass, which loads the base first, and none in cold pairs that alternate
 the order, with the same three requests either way) is therefore loaded
 again in two more pairs, after the recapture and before the Live tail pass

@@ -272,13 +272,17 @@ FLUSH_QUIET_S, FLUSH_QUIET_CAP_S = 2.0, 10.0
 
 def resource_answers_differ_only(r):
     """The row's data differs from the base's in resource answers only (the label lists Grafana asks for), and the PR
-    differs from Loki in nothing.
+    differs from Loki in nothing the PR changed.
 
     That is the page of a fixed case whose answers moved to Loki's (a label name the PR now keeps as pushed): the
-    browser gets the same requests and does the same work, only on other names. A page whose query or panel data
-    differs, or whose PR differs from Loki (or whose Loki capture is missing although Loki holds the range), is not this."""
+    browser gets the same requests and does the same work, only on other names. A difference from Loki that the base
+    has too, in the same words (compare.py: not in loki_new), and that is a resource answer (an index/stats body, a
+    volume), is not the PR's: the PR neither introduced nor moved it. A page whose query or panel data differs, whose
+    PR differs from Loki in a request, a series or a resource the base did not (loki_new), or whose Loki capture is
+    missing although Loki holds the range, is not this."""
     diffs = r.get("main_pr_diffs") or []
-    return (bool(diffs) and all(str(d).startswith("resource ") for d in diffs) and not r.get("loki_diffs")
+    return (bool(diffs) and all(str(d).startswith("resource ") for d in diffs)
+            and all(str(d).startswith("resource ") for d in r.get("loki_diffs") or [])
             and not r.get("loki_new") and not r.get("loki_missing"))
 
 

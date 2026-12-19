@@ -49,7 +49,8 @@ why: |
   aside (bench/visual compare.py fix_consequence_runtime) only for resource
   answers that equal Loki's, with the PR no slower than Loki. A page that
   the rule does not take, with the same label list as its only data
-  difference and the PR equal to Loki, is loaded again cold in pairs that
+  difference and the PR equal to Loki (a resource answer the base differs from
+  Loki on in the same words does not count), is loaded again cold in pairs that
   alternate the order (bench/visual ci_run.py resource_answers_differ_only):
   Grafana asks three requests on every build whatever the number of names,
   and in 24 alternating cold pairs on six pages the PR and the base settle

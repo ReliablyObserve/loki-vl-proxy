@@ -198,10 +198,15 @@ class RuleTest(unittest.TestCase):
         self.assertTrue(ci_run.runtime_repeat_candidate(row))
         self.assertTrue(ci_run.runtime_repeat_candidate({**row, "loki_compared": False}), "beyond Loki's window")
         self.assertTrue(ci_run.runtime_repeat_candidate({**row, "main_pr_diffs": [label_diff, label_diff + "x"]}))
+        stats_diff = "resource /api/datasources/uid/*/resources/index/stats?query=x: body: content differs (rows 0 vs 0)"
+        self.assertTrue(ci_run.runtime_repeat_candidate({**row, "loki_diffs": [stats_diff], "loki_new": []}),
+                        "a resource difference from Loki the base has in the same words is not the PR's")
         not_candidates = {
             "a query answer differs too": {**row, "main_pr_diffs": [label_diff, "query x: value differs"]},
             "only a query answer differs": {**row, "main_pr_diffs": ["query x: value differs"]},
-            "the PR differs from Loki": {**row, "loki_diffs": ["resource labels: body: content differs"]},
+            "the PR introduced a difference from Loki": {**row, "loki_diffs": [stats_diff], "loki_new": [stats_diff]},
+            "a difference from Loki in a query answer": {**row, "loki_diffs": ["query x: value differs"]},
+            "a query difference from Loki the base has too": {**row, "loki_diffs": ["query x: value differs", stats_diff]},
             "the PR has a request Loki does not": {**row, "loki_new": ["query y"]},
             "Loki holds the range but has no capture": {**row, "loki_missing": True},
             "unsettled": {**row, "settled": False},
