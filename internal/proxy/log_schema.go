@@ -115,10 +115,12 @@ func logSchemaKeys() []string {
 // written only in both and otel mode; error.message itself is as it was.
 const logExceptionMessageMax = 1024
 
-// logCorrelation is what ties the lines of one client request: its id and the W3C trace context it arrived with.
-// It travels in the request's context, only when the schema is not legacy.
+// logCorrelation is what ties the lines of one client request: its request ID and W3C IDs.
+// Tracing uses the active local span in all schemas. With tracing off, preserve incoming IDs.
 type logCorrelation struct {
 	requestID, traceID, spanID string
+	active                     bool
+	trace                      *requestTrace
 }
 
 type logCorrelationKey struct{}
@@ -308,6 +310,13 @@ func stepsSummary(v any) (count int, slowestMS int64, slowestKind string, ok boo
 }
 
 func (h *schemaHandler) Handle(ctx context.Context, r slog.Record) error {
+	if c, _ := ctx.Value(logCorrelationKey{}).(*logCorrelation); c != nil && c.active {
+		r = r.Clone()
+		r.AddAttrs(slog.String("trace.id", c.traceID), slog.String("span.id", c.spanID), slog.Bool("trace.sampled", c.trace != nil))
+	}
+	if h.mode == logSchemaLegacy {
+		return h.inner.Handle(ctx, r)
+	}
 	var (
 		attrs          = make([]slog.Attr, 0, r.NumAttrs()+16)
 		extra          = make([]slog.Attr, 0, 16)

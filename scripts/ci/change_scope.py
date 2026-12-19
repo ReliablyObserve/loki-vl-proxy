@@ -202,6 +202,7 @@ LANES = [
     # mounts (loki-local-config.yaml also feeds the bench drift guard, which
     # lint runs).
     ("S1", STACK, (
+        "test/e2e-compat/docker-compose.tracing.yml",
         "test/e2e-compat/docker-compose.yml",
         "test/e2e-fleet/docker-compose.yml",
         "test/e2e-pipeline/docker-compose.yml",
@@ -670,6 +671,7 @@ JOB_MAP = [
     ("J10", ("test/e2e-ui/package.json", "test/e2e-ui/package-lock.json"), E2E_UI_JOBS),
     # The compose files and configs the stack jobs start.
     ("J11", (
+        "test/e2e-compat/docker-compose.tracing.yml",
         "test/e2e-compat/docker-compose.yml", "test/e2e-fleet/docker-compose.yml",
         "test/e2e-pipeline/docker-compose.yml", "test/e2e-compat/loki-local-config.yaml",
         "test/e2e-compat/grafana-*.yaml", "test/e2e-compat/vm*.yml", "test/e2e-compat/nginx-tail.conf",

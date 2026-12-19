@@ -590,8 +590,13 @@ and `-probes.json`.
    instead of measuring someone else's process.
 4. `perf_matrix.py` runs the selected shapes over 1h (instant shapes at one
    instant), 4 runs each, base, PR and Loki interleaved per request on the
-   same step-aligned windows, each set in its own block of windows ending at or
-   below the seeded data's end. No target gets a `Cache-Control` header; a query
+   same windows, each set in its own block ending at or below the seeded
+   data's end. Matrix, confirmation and refresh anchors use a whole minute
+   shared by the selected whole-second metric steps. The seed includes any
+   extra gap between passes. A minute alone can cut a two-minute step in half.
+   On such a request Loki defaults extend the end to the next step while
+   aligned builds stop at the preceding one. Per-run shifts and explicit
+   offsets still exercise off-grid requests. No target gets a `Cache-Control` header; a query
    an earlier set already ran takes that set's computed Loki cold.
    Required runtime cells retain complete first-pass bodies up to 32 MiB per
    target and 96 MiB per cell. After timed targets finish, a cached Loki
