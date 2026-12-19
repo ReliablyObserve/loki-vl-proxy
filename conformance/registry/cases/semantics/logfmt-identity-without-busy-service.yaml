@@ -18,8 +18,15 @@ why: |
   auth-service (moved 217 ms against 17) and payment-service (moved 357 ms against 19). A selection of about 400 distinct
   lines (the kf fixture) stays inside the ceiling and answers as Loki does at every range.
 
-  Rows still different from Loki: payment-service answers 3 series where Loki answers 23,372 (1h), 131,586 (6h) and
-  520,266 (24h).
+  Rows still different from Loki, diffed series by series on the stack (24h, step 60 s):
+  - payment-service answers 3 series where Loki answers 23,372 (1h), 131,586 (6h) and 520,266 (24h): the parsed keys
+    are missing;
+  - api-gateway `sum without (pod) (rate({app="api-gateway"} | logfmt [5m]))` answers the same 6 series, the same
+    1,441 timestamps and the same order as Loki, and 773 to 1,023 of each series' 1,441 values differ in the last one
+    or two digits (0.41999999999999993 where Loki writes 0.42, 9.726666666666665 where it writes 9.726666666666667).
+    The handlers divide each stream's count by the range and add the quotients; Loki's values are the single division
+    of the summed counts, and the identity route does the same (the kf rows equal Loki to the last digit). The count_over_time
+    row of auth-service (integers) equals Loki. The 10% larger body is the longer digits.
 
   Performance review of the exact answer, for the owner to decide as a follow-up:
   1. What runs now: a bounded distinct-line count (stops at 2,001 lines) beside the handlers' answer; within the
