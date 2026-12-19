@@ -28,8 +28,8 @@ import (
 // whose structured metadata repeats a stream label's name lists the metadata
 // value under that name and can hide the label's own value.
 //
-// streamLabelValuesByProof therefore uses field_values only to propose
-// candidates and proves the answer with stream filters, which read the
+// streamLabelValuesByProof uses a same-field equality or field_values
+// to propose candidates and proves the answer with stream filters, which read the
 // stream index and never the column:
 //   - each candidate v is kept only when {F="v"} <query> matches a row: a
 //     stream with label F="v" holds a row of the query in the window, which
@@ -83,21 +83,10 @@ func (p *Proxy) streamLabelValuesByProof(ctx context.Context, field string, para
 		return logsql.StreamFilter{Matchers: matchers}.String() + " (" + query + "\n)"
 	}
 
-	candidateParams := streamProofParams(params)
-	candidateParams.Set("field", field)
-	candidateParams.Set("query", scoped(matcher("!=", "")))
-	candidateParams.Set("limit", strconv.Itoa(streamLabelProofMaxValues+2)) // the empty value and one more
-	// Every call of the proof takes a slot of -metadata-inventory-max-concurrent-reads, as a bucket scan does.
-	items, err := p.fetchInventoryRead(ctx, "/select/logsql/field_values", candidateParams)
+	candidates, err := p.streamProofCandidates(ctx, field, params, query, scoped(matcher("!=", "")))
 	if err != nil {
 		p.observeInternalOperation(ctx, "label_values_stream_proof", "error", time.Since(started))
 		return nil, false
-	}
-	candidates := make([]string, 0, len(items))
-	for _, item := range items {
-		if item.Value != "" {
-			candidates = append(candidates, item.Value)
-		}
 	}
 	if len(candidates) > streamLabelProofMaxValues {
 		p.cache.SetWithTTL(wideKey, []byte("1"), streamLabelProofWideTTL)
@@ -145,6 +134,45 @@ func (p *Proxy) streamLabelValuesByProof(ctx context.Context, field string, para
 	sort.Strings(values)
 	p.observeInternalOperation(ctx, "label_values_stream_proof", "proved", time.Since(started))
 	return values, true
+}
+
+// exactStreamCandidate accepts only a single equality on the resolved field.
+// The value is a hint until both stream probes succeed.
+func exactStreamCandidate(field, query string) string {
+	if !strings.Contains(query, ":=") {
+		return ""
+	}
+	expr, err := logsql.ParseFilter(query)
+	f, ok := expr.(logsql.FieldFilter)
+	if err != nil || !ok || f.Negate || f.Op != logsql.FieldOpExact || (f.Field != field && f.Field != strconv.Quote(field)) {
+		return ""
+	}
+	return f.Value
+}
+
+// streamProofCandidates avoids a column listing when the resolved field
+// already has an exact value. Even then a column may hide a different stream
+// label. Both the membership and completeness probes still run.
+func (p *Proxy) streamProofCandidates(ctx context.Context, field string, params url.Values, query, scope string) ([]string, error) {
+	if value := exactStreamCandidate(field, query); value != "" {
+		return []string{value}, nil
+	}
+	candidateParams := streamProofParams(params)
+	candidateParams.Set("field", field)
+	candidateParams.Set("query", scope)
+	candidateParams.Set("limit", strconv.Itoa(streamLabelProofMaxValues+2)) // the empty value and one more
+	// Every call of the proof takes a slot of -metadata-inventory-max-concurrent-reads, as a bucket scan does.
+	items, err := p.fetchInventoryRead(ctx, "/select/logsql/field_values", candidateParams)
+	if err != nil {
+		return nil, err
+	}
+	candidates := make([]string, 0, len(items))
+	for _, item := range items {
+		if item.Value != "" {
+			candidates = append(candidates, item.Value)
+		}
+	}
+	return candidates, nil
 }
 
 // streamLabelProofApplies reports whether a stream label listing may be

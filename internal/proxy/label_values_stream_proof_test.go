@@ -313,3 +313,34 @@ func TestStreamLabelProof_PartialProbeCannotCacheAbsence(t *testing.T) {
 		reads = n
 	}
 }
+
+// conformance: semantics/label-browser-cold-first-listing, loki_api_v1_label_name_values
+func TestStreamLabelProof_ExactCandidate(t *testing.T) {
+	for _, tc := range []struct {
+		name, query   string
+		streams       map[string]bool
+		want          string
+		proved        bool
+		lists, probes int
+	}{
+		{"present", `env:="prod"`, map[string]bool{"prod": true}, "prod", true, 0, 2},
+		{"absent", `env:="prod"`, nil, "", true, 0, 2},
+		{"hidden", `env:="prod"`, map[string]bool{"other": true}, "", false, 0, 2},
+		{"extra", `env:="prod"`, map[string]bool{"prod": true, "other": true}, "", false, 0, 2},
+		{"other field", `app:="prod"`, map[string]bool{"dev": true}, "dev", true, 1, 2},
+		{"regexp", `env:~"prod"`, map[string]bool{"dev": true}, "dev", true, 1, 2},
+		{"empty", `env:=""`, nil, "", true, 1, 2},
+		{"or", `env:="prod" OR env:="dev"`, map[string]bool{"dev": true}, "dev", true, 1, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := &proofFakeVL{candidates: []string{"dev"}, streams: tc.streams}
+			srv := httptest.NewServer(f)
+			defer srv.Close()
+			p := newInventoryTestProxyAt(t, srv.URL, 4)
+			got, ok := p.streamLabelValuesByProof(t.Context(), "env", proofParams(tc.query))
+			if ok != tc.proved || strings.Join(got, ",") != tc.want || f.count("/select/logsql/field_values") != tc.lists || f.count("/select/logsql/query") != tc.probes {
+				t.Fatalf("values %q proved %t calls %v", got, ok, f.calls)
+			}
+		})
+	}
+}

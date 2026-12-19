@@ -2,9 +2,18 @@ id: semantics/label-browser-cold-first-listing
 title: The label browser's first listing of a window is slower than Loki's
 proves:
   - loki_api_v1_labels
+  - loki_api_v1_label_name_values
   - data-probing-and-freshness
 consumer: explore
 why: |
+  For /label/env/values with {env="production"}, a single equality on the
+  resolved field supplies one candidate. TestStreamLabelProof_ExactCandidate
+  checks that the column listing is skipped and both stream probes run.
+  A shadowing metadata field may hide another stream value. That case
+  requires the full stream listing. TestLabelValuesStreamProofOnVictoriaLogs
+  compares against that listing. TestCompat_ExactLabelValuesLikeLoki checks
+  the first, repeated and shifted windows against Loki, including absence.
+
   The first /labels of a window on a proxy that holds nothing for it (a
   replica just started, or a window outside what its inventory holds) is
   read from VictoriaLogs, while Loki lists label names from its index

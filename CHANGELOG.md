@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Label value requests with a single equality on the requested field can skip a VictoriaLogs column listing. The proxy still verifies stream membership and checks for other values.
+
 ### Fixed
 
 - Label lookups now reject partial VictoriaLogs listings and retry with a full stream listing when a value probe returns a partial or malformed response.
