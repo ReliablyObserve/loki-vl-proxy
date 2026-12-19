@@ -633,6 +633,9 @@ Select `-server.query-analytics-mode` at startup.
 Only detailed mode exposes `/debug/queries`. Protect it on the admin listener.
 It can retain full LogQL for up to 10,000 fingerprints and a separate recent
 history. Off and basic skip fingerprinting and retention in the analytics tracker.
+Basic counts primary and cold attempts together, including retries, without
+keeping per-request backend details. Read age, elapsed time and response bytes
+remain available by backend in the aggregate age metrics.
 Request logs, tracing, normal caches and other metrics have independent settings.
 The legacy `-server.enable-query-analytics=true` selects detailed and false
 selects off. Use one flag. Conflicting explicit values fail startup.

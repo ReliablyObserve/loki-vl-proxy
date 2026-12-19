@@ -9,8 +9,13 @@ import (
 	"time"
 )
 
-// conformance: observability-slow-query-log
+// conformance: observability-slow-query-log, observability-query-flow
 func TestQueryReadPaths(t *testing.T) {
+	t.Run("basic", func(t *testing.T) { testQueryReadPaths(t, true) })
+	t.Run("detailed", func(t *testing.T) { testQueryReadPaths(t, false) })
+}
+
+func testQueryReadPaths(t *testing.T, basic bool) {
 	m := NewMetrics()
 	p := NewOTLPPusher(OTLPConfig{Endpoint: "http://unused"}, m)
 	m.RecordQueryReadPath(nil)
@@ -28,7 +33,13 @@ func TestQueryReadPaths(t *testing.T) {
 		{"no_observed_read", QueryVisibility{Endpoint: "query", Function: "vector", Served: ServedLocal.String(), DurationUS: -4}},
 		{"no_observed_read", QueryVisibility{Endpoint: "query_range", Function: "sum", RangeFunction: "never-publish-this", Functions: []string{"sensitive"}, DurationUS: 2000}},
 	} {
-		m.RecordQueryReadPath(&tc.v)
+		if basic {
+			n := tc.v.Primary.Calls + tc.v.Cold.Calls
+			tc.v.Primary, tc.v.Cold = BackendAttempts{}, BackendAttempts{}
+			m.RecordQueryReadTotals(&tc.v, int64(n))
+		} else {
+			m.RecordQueryReadPath(&tc.v)
+		}
 		if tc.v.ReadPath != tc.want {
 			t.Fatalf("path %q, want %q", tc.v.ReadPath, tc.want)
 		}

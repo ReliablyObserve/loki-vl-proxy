@@ -21,8 +21,7 @@ func (p *Proxy) recordBasicQueryCost(endpoint, query string, elapsed time.Durati
 		shape := visibilityShapeOf(strings.TrimSpace(query))
 		v.Function, v.RangeFunction = shape.Function, shape.RangeFunction
 	}
-	v.Primary.Calls, v.Cold.Calls = rt.actualVL().calls, rt.actualCold().calls
-	p.metrics.RecordQueryReadPath(&v)
+	p.metrics.RecordQueryReadTotals(&v, rt.basicAttempts.Load())
 }
 
 func visibilityAge(now, bound time.Time) *int64 {
