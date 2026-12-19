@@ -7,14 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [2.484.0] - 2026-12-18
-
 ### Fixed
 
 - A long `/patterns` request after a shorter one now retries history reads
   in smaller windows when VictoriaLogs refuses them for memory. If history
   still cannot be read, the proxy returns an error and does not cache a
   chart showing only recent samples.
+
+## [2.484.0] - 2026-12-18
+
+### Fixed
+
 - A logfmt extraction list before `unwrap` now answers as Loki does under a vector aggregation, with an offset, and
   with two or more keys. `sum by (app) (avg_over_time({app="payment-service"} | logfmt d="duration_ms" | unwrap d [5m]))`
   and `max_over_time({app="payment-service"} | logfmt d="duration_ms", msg | unwrap d [5m])` answer Loki's 400
