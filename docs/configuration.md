@@ -1037,6 +1037,8 @@ Operational notes:
 
 | Flag | Env | Default | Description |
 |---|---|---|---|
+| `-otlp-traces-endpoint` | — | — | Full OTLP/HTTP JSON URL for [request traces](observability.md#request-traces-and-log-correlation). Empty disables tracing |
+| `-otlp-traces-rate` | — | `10` | Maximum sampled requests per second per replica (0–1000). Zero keeps log IDs only when a trace endpoint is configured |
 | `-otlp-endpoint` | `OTLP_ENDPOINT` | — | OTLP HTTP endpoint for proxy metrics |
 | `-otlp-interval` | — | `30s` | Push interval |
 | `-otlp-compression` | `OTLP_COMPRESSION` | `none` | `none`, `gzip`, `zstd` |

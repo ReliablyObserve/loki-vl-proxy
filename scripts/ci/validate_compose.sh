@@ -39,6 +39,7 @@ STACKS=(
   "test/e2e-pipeline/docker-compose.yml"
   "test/e2e-compat/docker-compose.yml test/e2e-compat/docker-compose.bench.yml"
   "test/e2e-compat/docker-compose.yml test/e2e-compat/docker-compose.review.yml"
+  "test/e2e-compat/docker-compose.yml test/e2e-compat/docker-compose.tracing.yml"
   "test/e2e-compat/docker-compose.yml bench/ab/docker-compose.ab.yml"
   "test/e2e-compat/docker-compose.yml bench/ab/docker-compose.ab.yml bench/ab/docker-compose.ab-loki-uncached.yml"
   "test/e2e-compat/docker-compose.yml bench/ab/docker-compose.ab.yml bench/ab/docker-compose.ab-loki-defaults.yml"

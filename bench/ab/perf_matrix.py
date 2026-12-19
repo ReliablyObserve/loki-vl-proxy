@@ -3,8 +3,8 @@
 
 Runs every shape of a set (bench/ab/shapes.json) over each range against every
 target, interleaved per (shape, range, run) so data growth and cache state do
-not favour one target. All targets share the same pinned, step-aligned window
-per run; each run shifts the window by one minute (or the shape's "shift") so
+not favour one target. All targets share the same pinned window per run. Scheduled passes start
+on a shared step boundary. Runs move by one minute (or the shape's "shift") so
 repeated runs are not response-cache hits. VictoriaLogs CPU is sampled with `docker stats` and the
 container's RestartCount is recorded before and after: a run that spans a
 restart is marked invalid and stops. The sampler runs in its own thread and the
@@ -310,7 +310,8 @@ def plan_windows(spec, sets, ranges, runs, confirm_runs, end, refresh_s=0, refre
     window (max_cache_freshness_per_query), so the refresh pass must be the
     nearest to now of the three (the first pass follows it by a few minutes).
     The next set starts below the block (plus margin), rounded up to a minute.
-    Every end is floored to the minute, as perf_matrix floors --end.
+    Anchor each pass on a whole minute shared by the selected metric steps.
+    Keep the configured shifts and offsets, including off-grid probes.
 
     Separate blocks keep a later set from meeting the proxy's exact-URL caches
     or a window an earlier set sent. They do not keep Loki's results cache from
@@ -324,20 +325,28 @@ def plan_windows(spec, sets, ranges, runs, confirm_runs, end, refresh_s=0, refre
     plans, offset = [], 0
     for name, wanted in sets:
         shapes = [s for s in spec["sets"][name]["shapes"] if not wanted or s["name"] in wanted]
-        shift = max([shape_shift(s, r) for s in shapes for r in
-                     (cells or {}).get(f"{name}/{s['name']}", ["instant"] if s.get("instant") else ranges)]
-                    or [DEFAULT_SHIFT])
-        # perf_matrix floors --end to the minute, so the plan records ends that are really sent.
+        selected = [(s, r) for s in shapes for r in
+                    (cells or {}).get(f"{name}/{s['name']}", ["instant"] if s.get("instant") else ranges)]
+        shift = max((shape_shift(s, r) for s, r in selected), default=DEFAULT_SHIFT)
+        # A minute boundary can split a longer step. Loki's default splitter
+        # rounds the end up and the aligned frontend rounds it down.
+        grid = 60
+        for shape, rng in selected:
+            if not (shape.get("path") or shape.get("logs") or shape.get("instant")):
+                step = spec.get("ranges", {}).get(rng, (0, 0))[1]
+                if step and step == int(step):
+                    grid = math.lcm(grid, int(step))
         top = (end - offset) // 60 * 60
-        used = shift * (runs + confirm_runs)
-        refresh_end, first = None, top
+        first = top // grid * grid
+        refresh_end = None
         if refresh_s:
-            refresh_end = top
-            refresh_used = margin + (refresh_runs - 1) * refresh_s
-            first = (top - refresh_used) // 60 * 60
-            used += refresh_used
+            refresh_end = first
+            first = (refresh_end - margin - (refresh_runs - 1) * refresh_s) // grid * grid
+        confirm = (first - shift * runs) // grid * grid
+        # Include the padding above each anchor in the seed and the next block.
+        used = top - confirm + shift * confirm_runs
         span = -(-(used + margin) // 60) * 60
-        plans.append({"set": name, "end": first, "confirm_end": (first - shift * runs) // 60 * 60,
+        plans.append({"set": name, "end": first, "confirm_end": confirm,
                       "refresh_end": refresh_end, "shift": shift, "span": span, "offset": offset})
         offset += span
     return plans
@@ -1242,7 +1251,7 @@ def main():
             print(f"VictoriaLogs did not become healthy: {last_error}", flush=True)
         return restarts() == ref
 
-    end = (args.end or int(time.time()) - 60) // 60 * 60  # step-aligned for every range's step
+    end = (args.end or int(time.time()) - 60) // 60 * 60  # scheduled passes already align coarser steps
     problem = refresh_problem(args.refresh_s, args.runs, [range_defs[r][1] for r in {*ranges, *(
         r for values in own_ranges.values() for r in values)} if r in range_defs])
     if problem:

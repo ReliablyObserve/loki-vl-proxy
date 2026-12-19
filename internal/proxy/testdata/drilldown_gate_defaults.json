@@ -321,6 +321,11 @@
     "TenantLimitsAllowPublish": null,
     "TenantMap": null,
     "TenantMapFile": "",
+    "Tracing": {
+      "Endpoint": "",
+      "ServiceName": "loki-vl-proxy",
+      "Rate": 10
+    },
     "TranslateOTel": true,
     "TranslateShadowSample": 0,
     "VLRefusalPredictionDisabled": false,

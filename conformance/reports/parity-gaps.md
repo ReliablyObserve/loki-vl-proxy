@@ -543,6 +543,7 @@ Last run: 2026-12-05T14:28:37Z on `80dba6e0`, window [1796474820, 1796478420].
 | `semantics/unwrap-in-log-query` — A log query with an unwrap stage is accepted where Loki answers a syntax error (fixed) | #1450 | 0 | 0 |
 | `semantics/unwrap-unknown-conversion-function-accepted` — `unwrap foo(c)`, a conversion function Loki does not have, is accepted (fixed) | #1661 | 0 | 0 |
 | `limits/helm-chart-args-are-binary-flags` — Every argument the Helm chart renders is a flag the binary declares, so a default install starts | #394 | 0 | 0 |
+| `quality/ab-pass-step-grid` — A/B schedules metric passes on a common step boundary | pending | 0 | 0 |
 | `quality/cache-disk-rebuild-readahead` — The disk cache index rebuild at start-up reads the file ahead, and the remaining cache items of issue 1767 carry recorded decisions | #1853 | 0 | 0 |
 | `quality/cache-eviction-and-sizing-signals` — The cache says why entries leave or never enter each tier, keeps reused entries longer, and says when a larger cache would help | ["#1779", "#1801"] | 0 | 0 |
 | `quality/cache-restart-warm-handover` — A rolling restart keeps the response cache warm: flushed on shutdown, warmed before ready, restored from peers onto a new disk | ["#1777", "#1778", "#1788", "#1794", "#1799"] | 0 | 0 |

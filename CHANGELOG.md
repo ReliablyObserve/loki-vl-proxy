@@ -7,15 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Optional OTLP request traces link proxy and VictoriaLogs timings to
+  `trace.id` and `span.id` in logs. Set `-otlp-traces-endpoint` to enable export.
+
 ### Fixed
 
-- Empty `/labels` and `/label/{name}/values` responses now omit `data` as Loki
-  does. Label lists use Loki’s UTF-8 content type, including on cache hits.
-  Upgrades refresh cached responses while retaining the label inventory.
-- A long `/patterns` request after a shorter one now retries history reads
-  in smaller windows when VictoriaLogs refuses them for memory. If history
-  still cannot be read, the proxy returns an error and does not cache a
-  chart showing only recent samples.
 - A stream label with a run of underscores or an underscore at either end is answered under the name it was pushed
   with, as Loki answers it. A stream `{a__b="x", a_="y", __x="z"}` came back as `a_b`, `a` and `_x` in log streams,
   series, the label list, label values, metric grouping (`sum by (a__b)`), volume, detected labels and the tail; it now
@@ -26,6 +24,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the label, volume, series, line and detected-field cache keys carry a new version.
   Label values answer `{"status":"success"}` without a `data` key when no value matches, as Loki does, with or
   without a selector.
+
+## [2.486.0] - 2026-12-19
+
+### Fixed
+
+- Empty `/labels` and `/label/{name}/values` responses now omit `data` as Loki
+  does. Label lists use Loki’s UTF-8 content type, including on cache hits.
+  Upgrades refresh cached responses while retaining the label inventory.
+
+## [2.485.1] - 2026-12-19
+
+### Fixed
+
+- A long `/patterns` request after a shorter one now retries history reads
+  in smaller windows when VictoriaLogs refuses them for memory. If history
+  still cannot be read, the proxy returns an error and does not cache a
+  chart showing only recent samples.
 
 ## [2.485.0] - 2026-12-19
 
