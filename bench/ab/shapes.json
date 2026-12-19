@@ -3873,6 +3873,11 @@
      "name": "SN7 detected labels",
      "path": "/loki/api/v1/detected_labels",
      "query": "{service_name=\"slname\"}",
+     "pre_flush_loki_ranges": [
+      "1h",
+      "6h",
+      "24h"
+     ],
      "headers": {
       "X-Query-Tags": "Source=grafana-lokiexplore-app"
      },

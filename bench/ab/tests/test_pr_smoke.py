@@ -708,7 +708,8 @@ class PreFlushLokiPlanTest(unittest.TestCase):
         spec = pr_smoke.selection.load_shapes()
         declared = [(name, s["name"], s["pre_flush_loki_ranges"]) for name, group in spec["sets"].items()
                     for s in group["shapes"] if s.get("pre_flush_loki_ranges")]
-        self.assertEqual(declared, [("metadata-inventory", "drilldown detected labels", ["1h", "6h", "24h"])])
+        self.assertEqual(declared, [("metadata-inventory", "drilldown detected labels", ["1h", "6h", "24h"]),
+                                    ("stream-label-names", "SN7 detected labels", ["1h", "6h", "24h"])])
         sel = selection("control", "metadata-inventory")
         sel["runtime_proof"] = {"required": True, "cells": {"metadata-inventory/drilldown detected labels": ["1h", "6h", "24h"]}}
         a = args(ranges=["1h", "6h", "24h"], refresh_s=60)
