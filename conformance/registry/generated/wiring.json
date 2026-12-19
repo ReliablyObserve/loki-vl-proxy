@@ -1250,6 +1250,7 @@
       "internal/proxy/query_visibility_test.go",
       "internal/proxy/request_flight_telemetry_test.go",
       "internal/proxy/trace_otlp_test.go",
+      "internal/proxy/vl_actual_test.go",
       "test/e2e-compat/query_visibility_test.go"
     ],
     "observability-slow-query-log": [
@@ -8068,6 +8069,7 @@
       "semantics/aggregation-over-binary-dropped"
     ],
     "internal/proxy/vl_actual_test.go": [
+      "observability-query-flow",
       "observability-slow-query-log"
     ],
     "internal/proxy/vl_calls_header_test.go": [
