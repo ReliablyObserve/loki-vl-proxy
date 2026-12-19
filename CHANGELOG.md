@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Label lookups now reject partial VictoriaLogs listings and retry with a full stream listing when a value probe returns a partial or malformed response.
+
 - Label names and label values now return Loki’s HTTP 400 and tenant lookback message when the end precedes the start. Equal timestamps remain valid.
 
 ## [2.489.1] - 2026-12-19

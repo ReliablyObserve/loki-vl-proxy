@@ -2075,8 +2075,8 @@ func (p *Proxy) fetchVLListingOnce(ctx context.Context, path string, params url.
 		// that request went away; this one is still alive.
 		status, body, err = p.vlGetMetadataCoalesced(ctx, path, params)
 	}
-	if err == nil && status >= 400 {
-		err = p.redactedBackendStatusError("", status, body)
+	if err == nil {
+		err = p.metadataReadError(status, body)
 	}
 	var items []vlValueHits
 	if err == nil {
