@@ -26,6 +26,7 @@ import (
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/limitspec"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/lokierr"
+	mw "github.com/ReliablyObserve/Loki-VL-proxy/internal/middleware"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translate"
 	"github.com/klauspost/compress/zstd"
@@ -599,6 +600,11 @@ func (p *Proxy) writeFailure(w http.ResponseWriter, ctx context.Context, err err
 		// lines before this one.
 		if defect, isDefect := asType[*planDefectError](err); isDefect {
 			e, ok = planDefectAnswer(defect), true
+		}
+		// A shared backend read past its body limit is the size failure the proxy's own reads answer (Loki's
+		// message-size answer), never an untyped 500.
+		if big, isBig := asType[*mw.BodyTooLargeError](err); isBig {
+			e, ok = lokierr.As(statsBodyOverBound(big.Limit))
 		}
 	}
 	if ok && (ctx == nil || ctx.Err() == nil) {

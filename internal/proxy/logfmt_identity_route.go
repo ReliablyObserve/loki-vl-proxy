@@ -1006,8 +1006,7 @@ func (p *Proxy) fetchLogfmtIdentityBuckets(ctx context.Context, plan *queryplan.
 		body, _ := readBodyLimited(resp.Body, maxUpstreamErrorBodyBytes)
 		return nil, true, p.redactedBackendStatusError("stats_query_range", resp.StatusCode, body)
 	}
-	const maxBytes = 64 << 20
-	body, err := readBodyLimited(resp.Body, maxBytes)
+	body, err := p.readBufferedBackendBody(resp.Body)
 	if err != nil {
 		return nil, true, err
 	}
@@ -1453,7 +1452,7 @@ func (p *Proxy) readLogfmtIdentityBatch(ctx context.Context, plan *queryplan.Pla
 		return err
 	}
 	if limited.N <= 0 {
-		return errBodyTooLarge
+		return statsBodyOverBound(int64(p.limits().BufferedBackendBodyBytes))
 	}
 	return nil
 }

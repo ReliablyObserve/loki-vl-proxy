@@ -5,12 +5,14 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/cache"
+	mw "github.com/ReliablyObserve/Loki-VL-proxy/internal/middleware"
 )
 
 // earlyBackend answers the line read's reads as logfmtIdentityGateBackend does, with VictoriaLogs' select gauges
@@ -357,5 +359,43 @@ func TestLogfmtIdentityEarlyReadOnlyWhenCalm(t *testing.T) {
 				t.Fatalf("%q not counted", c.outcome)
 			}
 		})
+	}
+}
+
+// A line read whose answer passes -backend-max-buffered-response-bytes (200 bytes here: the listing and the bound
+// answer within it, the line read does not) answers the bound's typed failure, Loki's message-size answer (500
+// ResourceExhausted, through the error layer), never the plain internal error nor an answer read past the operator's
+// bound. The shared coalesced read past its own read limit is answered alike.
+//
+// conformance: semantics/logfmt-line-read-past-buffer-bound
+func TestLogfmtIdentityLineReadPastBufferBoundIsTyped(t *testing.T) {
+	b := newEarlyBackend(2, "")
+	srv := httptest.NewServer(b)
+	defer srv.Close()
+	c := cache.NewWithMaxBytes(time.Minute, 100000, 256<<20)
+	defer c.Close()
+	p, err := New(Config{BackendURL: srv.URL, Cache: c, LogLevel: "error", LabelStyle: LabelStyleUnderscores,
+		MetadataFieldMode: MetadataFieldModeTranslated, MaxStatsQuerySeries: 500, ExecutionLimits: ExecutionLimitsConfig{BackendMaxBufferedResponseBytes: 200}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeTestProxy(p)
+	end := time.Unix(b.at, 0).Add(30 * time.Minute)
+	params := url.Values{"query": {`count_over_time({app="a"} | logfmt [1m])`}, "start": {fmt.Sprint(end.Add(-time.Hour).Unix())},
+		"end": {fmt.Sprint(end.Unix())}, "step": {"60"}}
+	rec := httptest.NewRecorder()
+	p.handleQueryRange(rec, httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range?"+params.Encode(), nil))
+	body := rec.Body.String()
+	if rec.Code != http.StatusInternalServerError || !strings.Contains(body, "ResourceExhausted") || strings.Contains(body, "Internal Server Error") {
+		t.Fatalf("answer %d %.300s, calls %v", rec.Code, body, b.calls)
+	}
+	if b.calls["line"] == 0 {
+		t.Fatalf("the line read was not taken: calls %v", b.calls)
+	}
+	// The coalescer's own read limit, typed the same way by the error layer.
+	rec = httptest.NewRecorder()
+	p.fail(rec, httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range", nil), fmt.Errorf("read: %w", &mw.BodyTooLargeError{Limit: 256 << 20}))
+	if body := rec.Body.String(); rec.Code != http.StatusInternalServerError || !strings.Contains(body, "ResourceExhausted") || !strings.Contains(body, fmt.Sprint(256<<20)) {
+		t.Fatalf("coalescer limit answer %d %.300s", rec.Code, body)
 	}
 }

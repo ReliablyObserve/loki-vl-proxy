@@ -58,6 +58,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A bare `| logfmt` range function whose window's distinct lines read past the buffered response bound (for example
+  `count_over_time({app="auth-service"} | logfmt [5m])` over a busy day) now answers Loki's message-size error (500
+  ResourceExhausted, the log line naming `-backend-max-buffered-response-bytes`) instead of a plain-text `Internal
+  Server Error`, and reads the lines under that flag instead of a fixed 64 MiB. A shared backend read past its read
+  limit answers the same. Loki answers these queries in full: still a known difference
+  (semantics/logfmt-line-read-past-buffer-bound).
 - A logfmt extraction list before `unwrap` now answers as Loki does under a vector aggregation, with an offset, and
   with two or more keys. `sum by (app) (avg_over_time({app="payment-service"} | logfmt d="duration_ms" | unwrap d [5m]))`
   and `max_over_time({app="payment-service"} | logfmt d="duration_ms", msg | unwrap d [5m])` answer Loki's 400

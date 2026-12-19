@@ -183,8 +183,7 @@ func (p *Proxy) fetchLogfmtIdentityLines(ctx context.Context, plan *queryplan.Pl
 		body, _ := readBodyLimited(resp.Body, maxUpstreamErrorBodyBytes)
 		return nil, true, true, held, p.redactedBackendStatusError("stats_query_range", resp.StatusCode, body)
 	}
-	const maxBytes = 64 << 20
-	body, err := readBodyLimited(resp.Body, maxBytes)
+	body, err := p.readBufferedBackendBody(resp.Body)
 	if err != nil {
 		return nil, true, true, held, err
 	}

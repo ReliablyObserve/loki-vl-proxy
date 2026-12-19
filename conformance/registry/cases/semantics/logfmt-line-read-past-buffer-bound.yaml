@@ -1,0 +1,55 @@
+id: semantics/logfmt-line-read-past-buffer-bound
+title: A bare `| logfmt` count whose window's distinct lines read past the buffered response bound answers Loki's typed message-size error where Loki answers 200 (open)
+proves:
+  - parser-error-and-label-collision
+  - loki_api_v1_query_range
+consumer: explore
+why: |
+  The logfmt identity route reads a window's distinct lines (one row per stream,
+  level and line, a count per bucket) and parses each with Loki's reader. The
+  read grows with the window's distinct lines, not with Loki's series: a busy
+  service whose lines are all distinct reads hundreds of megabytes for an answer
+  of a few. Loki answers these queries in full (its range split keeps each part
+  under its message size). Recorded on Loki 3.7.10, aligned profile, stack seed,
+  `count_over_time({app="<app>"} | logfmt [5m])`:
+
+  - payment-service 24h: 200, 519,045 series, 253,625,406 bytes, 14.5 s;
+    6h: 200, 131,442 series, 97,199,931 bytes, 3.7 s;
+  - auth-service 24h: 200, 16,850 series, 5,266,525 bytes, 0.95 s;
+    6h: 200, 4,259 series, 2,434,638 bytes, 0.2 s;
+  - api-gateway 24h: 200, 47,647 series, 15,459,240 bytes, 2.8 s;
+    6h: 200, 12,053 series, 7,044,804 bytes, 0.9 s.
+
+  The proxy read the line answer whole under a fixed 64 MiB bound (and the shared
+  read under its 256 MiB read limit) and answered the untyped failure, a plain
+  `Internal Server Error` 500, on five of the six rows; payment-service 6h passes
+  the read and answers the own-limit 400 of -binary-metric-max-operand-samples.
+  It now reads the line answer under -backend-max-buffered-response-bytes and
+  answers Loki's message-size error (500 ResourceExhausted, the log line naming
+  the flag) through the error layer, and the shared read past its limit answers
+  the same. The answer is still not Loki's: an exact answer needs the line read
+  streamed and folded into Loki's series as it arrives, its memory bound by the
+  series and not by the distinct lines.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'count_over_time({app="auth-service"} | logfmt [5m])'
+    start: 'now-24h'
+    end: 'now'
+    step: '60'
+  headers:
+    X-Scope-OrgID: "0"
+compare:
+  mode: observed
+  fields: [status]
+  expect: |
+    Loki's 200 with every series; the proxy's typed 500 ResourceExhausted past the buffered bound.
+gap:
+  status: open
+  impact: explore-visible
+  effort: L
+  area: 'the logfmt identity route''s line read, read whole under the buffered response bound'
+  loki: 'answers 200 with every series (recorded above: 4,259 to 519,045 series, 2.4 MB to 254 MB)'
+  proxy: 'Loki''s message-size 500 (ResourceExhausted) past -backend-max-buffered-response-bytes, the own-limit 400 of -binary-metric-max-operand-samples where the read passes and the answer holds more samples'
+  planned_test: 'TestLogfmtIdentityLineReadPastBufferBoundIsTyped (internal/proxy) holds the typed answer past the bound; flip it to compare with the recorded Loki answers once the line read streams'
