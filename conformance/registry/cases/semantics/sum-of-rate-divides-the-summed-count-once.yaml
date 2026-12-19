@@ -18,6 +18,16 @@ why: |
   or two digits (0.41999999999999993 where Loki writes 0.42). Main answers the same; the logfmt identity route divides
   the summed counts once (countingLeaf) and equals Loki on the kf rows.
 
+  Rows that differ today (stack, 24h, step 60 s, the recorded run): api-gateway `sum without (pod) (rate({app="api-gateway"}
+  | logfmt [5m]))`, 6 series, 5,298 of 8,646 values differ from Loki in the last one or two digits, the head and main
+  alike (the head answers it with the handlers' route, past the 2,000-line ceiling of
+  semantics/logfmt-identity-without-busy-service). The rows of the logfmt identity route (a service under the ceiling)
+  equal Loki to the last digit. Every other `sum` / `sum by` / `sum without` over a `rate` or `bytes_rate` whose per-stream
+  counts differ shows the same last digits.
+
+  Follow-up for the owner: the divide-once lowering is a pull request of its own in the planner lane, after the current
+  queue; this pull request names the class and holds Loki's side.
+
   The same fix applies to the delegated and the stats routes: the aggregation adds counts (or bytes) and the range
   divides the sum once (a `math` step after a `stats ... count()` for a by clause; the fold of the proxy for a
   `without`). It is not a small change: it rewrites the lowering of every `sum` (and the avg, min and max that read
