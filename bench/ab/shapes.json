@@ -3800,7 +3800,7 @@
    ]
   },
   "stream-label-names": {
-   "description": "Stream labels whose names carry runs and edges of underscores (a__b, a_, __x, _x, Ab__C beside a_b), pushed as one stream with the label service_name slname (no env label, so no control set reads it): Loki keeps them as written (semantics/stream-label-names-renamed). SN1 is its log lines, SN2 a count grouped by three of them, SN3 and SN4 the Logs Drilldown labels tab breakdowns, SN5 the label list, SN6 the values of a__b, SN7 the series, SN8 the detected labels, SN9 the volume, SN10 and SN11 the label reads of a moved window. Run with the control set.",
+   "description": "Stream labels whose names carry runs and edges of underscores (a__b, a_, __x, _x, Ab__C beside a_b), pushed as one stream with the label service_name slname (no env label, so no control set reads it): Loki keeps them as written (semantics/stream-label-names-renamed). SN1 is its log lines, SN2 a count grouped by three of them, SN3 and SN4 the Logs Drilldown labels tab breakdowns, SN5 the label list, SN6 the values of a__b, SN7 the detected labels, SN8 the volume, SN9 and SN10 the label reads of a moved window (the series read is held by the Go tests and the recorded replay: the harness has no answer check for /series). Run with the control set.",
    "ranges": [
     "1h",
     "6h",
@@ -3870,18 +3870,7 @@
      ]
     },
     {
-     "name": "SN7 series of the stream",
-     "path": "/loki/api/v1/series",
-     "params": {
-      "match[]": "{service_name=\"slname\"}"
-     },
-     "covers": [
-      "semantics/stream-label-names-renamed",
-      "loki_api_v1_series"
-     ]
-    },
-    {
-     "name": "SN8 detected labels",
+     "name": "SN7 detected labels",
      "path": "/loki/api/v1/detected_labels",
      "query": "{service_name=\"slname\"}",
      "headers": {
@@ -3893,7 +3882,7 @@
      ]
     },
     {
-     "name": "SN9 volume by the stream labels",
+     "name": "SN8 volume by the stream labels",
      "path": "/loki/api/v1/index/volume",
      "query": "{service_name=\"slname\", a__b=~\".+\"}",
      "params": {
@@ -3908,7 +3897,7 @@
      ]
     },
     {
-     "name": "SN10 refresh labels with selector",
+     "name": "SN9 refresh labels with selector",
      "path": "/loki/api/v1/labels",
      "query": "{service_name=\"slname\"}",
      "ranges": [
@@ -3927,7 +3916,7 @@
      ]
     },
     {
-     "name": "SN11 refresh label values a__b",
+     "name": "SN10 refresh label values a__b",
      "path": "/loki/api/v1/label/a__b/values",
      "query": "{service_name=\"slname\"}",
      "ranges": [
