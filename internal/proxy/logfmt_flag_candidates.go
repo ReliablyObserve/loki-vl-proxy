@@ -95,9 +95,20 @@ func (p *Proxy) logfmtFlagCandidates(ctx context.Context, selector logsql.Filter
 	// The settled hours clean verdicts cover hold no candidate row: the window's candidates are those of the part they
 	// do not cover (logfmt_flag_screen_cache.go), read alone.
 	filterText := logfmtIdentityLineText(filter)
-	from, to, read := p.flagScreenSpan(ctx, filterText, from, to)
+	front, from, to, read := p.flagScreenSpan(ctx, filterText, from, to)
 	if !read {
 		return flagCandidates{clean: true}, true
+	}
+	store := func() { p.storeFlagScreenClean(ctx, filterText, from, to) }
+	if !front[0].IsZero() {
+		// A window moved back: its front and the part after the covered hours, one read of both.
+		filter = logsql.AllOf{selector, screen.candidates, logsql.AnyOf{flagScreenTimeFilter(front[0], front[1]), flagScreenTimeFilter(from, to)}}
+		lo, hi := from, to
+		store = func() {
+			p.storeFlagScreenClean(ctx, filterText, front[0], front[1])
+			p.storeFlagScreenClean(ctx, filterText, lo, hi)
+		}
+		from = front[0]
 	}
 	row, ok := p.rateCounterStatsRow(ctx, logfmtIdentityLineText(filter, lower.LogfmtFlagCandidateBound(budget)...), from, to)
 	if !ok {
@@ -108,7 +119,7 @@ func (p *Proxy) logfmtFlagCandidates(ctx context.Context, selector logsql.Filter
 	case err != nil || n > int64(budget) && !strictOnly:
 		return flagCandidates{}, false
 	case n == 0:
-		p.storeFlagScreenClean(ctx, filterText, from, to)
+		store()
 		return flagCandidates{clean: true}, true
 	}
 	paged := n > int64(budget)

@@ -61,6 +61,7 @@ type flagScreenBackend struct {
 	bad         time.Time
 	calls       map[string]int
 	screened    [][2]time.Time
+	screenTexts []string
 	overlap     bool
 	statsSeen   chan struct{}
 	screenSeen  chan struct{}
@@ -88,7 +89,7 @@ func (b *flagScreenBackend) line(at time.Time) string {
 func (b *flagScreenBackend) reset() {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	b.calls, b.screened = map[string]int{}, nil
+	b.calls, b.screened, b.screenTexts = map[string]int{}, nil, nil
 	b.statsSeen, b.screenSeen, b.overlapped, b.statsAlone = make(chan struct{}), make(chan struct{}), false, false
 }
 
@@ -140,6 +141,7 @@ func (b *flagScreenBackend) server(t *testing.T) *httptest.Server {
 				b.mu.Lock()
 				b.calls["screen"]++
 				b.screened = append(b.screened, [2]time.Time{from, to})
+				b.screenTexts = append(b.screenTexts, query)
 				wait, seen, screenSeen := b.overlap, b.statsSeen, b.screenSeen
 				b.mu.Unlock()
 				once(screenSeen)
@@ -224,8 +226,9 @@ func askFlagScreen(p *Proxy, q string, start, end time.Time) *httptest.ResponseR
 
 // TestLogfmtFlagScreenKeepsSettledHoursClean: a clean screen (no candidate row) keeps each settled hour it read as
 // clean, so the next window of the selector reads only the part no verdict covers: a window inside the covered hours
-// reads nothing, a window moved past them reads the new part alone (one read), a window near now reads its recent
-// hours again on every request (never kept), a window with a candidate keeps nothing, and with the history TTL off
+// reads nothing, a window moved past them reads the new part alone (one read), a window moved back inside its first
+// hour reads only the part before the covered one (with the recent hours, one read of both parts), a window near now
+// reads its recent hours again on every request (never kept), a window with a candidate keeps nothing, and with the history TTL off
 // nothing is kept. Every answer is the query without the flags, as without the verdicts.
 //
 // conformance: quality/logfmt-flag-screen-clean-verdicts
@@ -262,6 +265,13 @@ func TestLogfmtFlagScreenKeepsSettledHoursClean(t *testing.T) {
 	}
 	check(p, start.Add(20*time.Minute), end.Add(20*time.Minute), 0, "the moved window again")
 
+	// Moved back inside its first hour: only the front the verdicts do not cover is read.
+	back := check(p, start.Add(-5*time.Minute), end, 1, "moved back")
+	if got := back[0]; !got[0].Equal(start.Add(-6*time.Minute)) || !got[1].Before(start) {
+		t.Fatalf("moved back: read %v, want only [%v, %v)", got, start.Add(-6*time.Minute), start.Add(-time.Minute))
+	}
+	check(p, start.Add(-5*time.Minute), end, 0, "the moved-back window again")
+
 	// Near now: the hours that have not settled are read on every request, and never kept.
 	recentStart := now.Add(-90 * time.Minute)
 	check(p, recentStart, now, 1, "near now")
@@ -269,6 +279,22 @@ func TestLogfmtFlagScreenKeepsSettledHoursClean(t *testing.T) {
 	settled := now.Add(-10 * time.Minute).Truncate(time.Hour) // -query-range-freshness 10m
 	if !s[0][0].Before(settled.Add(time.Nanosecond)) || s[0][0].Before(settled.Add(-time.Hour)) {
 		t.Fatalf("near now, moved: read %v, want from the first hour not settled (%v) on", s, settled)
+	}
+	// Near now and moved back inside its first settled hour: one read of the front and of the hours not settled, the
+	// covered hours between them not read again.
+	fresh := flagScreenProxy(t, srv.URL, time.Hour)
+	b.reset()
+	askFlagScreen(fresh, q, recentStart.Add(-2*time.Hour), now)
+	b.reset()
+	askFlagScreen(fresh, q, recentStart.Add(-2*time.Hour-time.Minute), now)
+	calls, screened, _ := b.snapshot()
+	b.mu.Lock()
+	texts := append([]string(nil), b.screenTexts...)
+	b.mu.Unlock()
+	if calls["screen"] != 1 || len(texts) != 1 || strings.Count(texts[0], "_time:[") != 2 ||
+		!screened[0][0].Equal(recentStart.Add(-2*time.Hour-2*time.Minute)) {
+		t.Fatalf("near now, moved back: %d reads %v %q, want one read of two parts from %v", calls["screen"], screened, texts,
+			recentStart.Add(-2*time.Hour-2*time.Minute))
 	}
 	if _, _, ok := p.flagScreenCovered(context.Background(), "", now.Truncate(time.Hour)); ok {
 		t.Fatal("an hour near now holds a verdict")

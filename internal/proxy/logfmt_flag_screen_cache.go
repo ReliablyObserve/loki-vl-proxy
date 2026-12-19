@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
 )
 
 // The flag screen's clean verdicts. The screen (logfmtFlagCandidates) counts the rows of a window its candidates
@@ -95,19 +97,21 @@ func (p *Proxy) flagScreenCovered(ctx context.Context, filter string, hour time.
 	return time.Time{}, time.Time{}, false
 }
 
-// flagScreenSpan is the part of [from, to] (both included) the screen of filter still reads: from the first instant
-// no clean verdict covers to the last, one read. read is false when verdicts cover the whole window. The hours are
-// looked up from the oldest on to the first one not covered, then from the newest settled one back to the last one
-// not covered: a cold window looks up two hours, a covered one each of its hours once.
-func (p *Proxy) flagScreenSpan(ctx context.Context, filter string, from, to time.Time) (lo, hi time.Time, read bool) {
+// flagScreenSpan is the part of [from, to] (both included) the screen of filter still reads, in one read: from the
+// first instant no clean verdict covers to the last, and, when the window starts before the part its first uncovered
+// hour's verdict covers to that hour's end (a window moved back), that front apart (front; zero when none), so the
+// covered hours between are not read again. read is false when verdicts cover the whole window. The hours are looked
+// up from the oldest on to the first one not covered, then from the newest settled one back to the last one not
+// covered: a cold window looks up two hours, a covered one each of its hours once.
+func (p *Proxy) flagScreenSpan(ctx context.Context, filter string, from, to time.Time) (front [2]time.Time, lo, hi time.Time, read bool) {
 	if p.cache == nil || p.queryRangeHistoryCacheTTL <= 0 {
 		p.recordFlagScreen("bypass_cache_off")
-		return from, to, true
+		return front, from, to, true
 	}
 	first := from.Truncate(flagScreenChunk)
 	if !p.flagScreenCacheable(first) {
 		p.recordFlagScreen("bypass_recent")
-		return from, to, true
+		return front, from, to, true
 	}
 	last := first // the newest settled hour of the window
 	for h := first.Add(flagScreenChunk); !h.After(to) && p.flagScreenCacheable(h); h = h.Add(flagScreenChunk) {
@@ -124,17 +128,26 @@ func (p *Proxy) flagScreenSpan(ctx context.Context, filter string, from, to time
 		if ok && !coveredFrom.After(partFrom) && !coveredTo.Before(partFrom) {
 			partFrom = coveredTo.Add(time.Nanosecond)
 		}
+		if ok && front[0].IsZero() && coveredFrom.After(partFrom) && !coveredTo.Before(partTo) {
+			// Covered from inside the hour to its end: the part before is read apart and the hours after are looked up.
+			front = [2]time.Time{partFrom, coveredFrom.Add(-time.Nanosecond)}
+			continue
+		}
 		lo = partFrom
 		break
 	}
 	if h.After(last) {
 		if lastTo := last.Add(flagScreenChunk - time.Nanosecond); !lastTo.Before(to) {
+			if !front[0].IsZero() {
+				p.recordFlagScreen("narrowed")
+				return [2]time.Time{}, front[0], front[1], true // only the front is not covered
+			}
 			p.recordFlagScreen("warm")
-			return from, to, false // every hour of the window covered
+			return front, from, to, false // every hour of the window covered
 		}
 		lo = last.Add(flagScreenChunk) // the hours after the last settled one
 		p.recordFlagScreen("narrowed")
-		return lo, to, true
+		return front, lo, to, true
 	}
 	if to.Before(last.Add(flagScreenChunk)) {
 		// The window ends in a settled hour: the newest uncovered instant is found from that hour back.
@@ -152,12 +165,17 @@ func (p *Proxy) flagScreenSpan(ctx context.Context, filter string, from, to time
 			break
 		}
 	}
-	if lo.Equal(from) && hi.Equal(to) {
+	if front[0].IsZero() && lo.Equal(from) && hi.Equal(to) {
 		p.recordFlagScreen("cold")
 	} else {
 		p.recordFlagScreen("narrowed")
 	}
-	return lo, hi, true
+	return front, lo, hi, true
+}
+
+// flagScreenTimeFilter keeps the rows of [from, to] (both included): a part of a screen's read that holds other parts.
+func flagScreenTimeFilter(from, to time.Time) logsql.TimeFilter {
+	return logsql.TimeFilter{Range: "[" + from.UTC().Format(time.RFC3339Nano) + ", " + to.UTC().Format(time.RFC3339Nano) + "]"}
 }
 
 // storeFlagScreenClean keeps filter's clean verdict for every settled hour a clean read of [from, to] (both included)

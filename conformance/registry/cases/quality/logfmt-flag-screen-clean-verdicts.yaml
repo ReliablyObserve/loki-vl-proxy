@@ -25,7 +25,10 @@ why: |
   peer owner) for -query-range-history-cache-ttl. A later window of the
   selector counts only the part no kept hour covers, in one read: a window
   inside the kept hours reads nothing, a refresh reads the hours that have
-  not settled. The unflagged query's answer is asked beside the count and
+  not settled, and a window moved back inside its first hour (it starts
+  before the part that hour's verdict covers) reads that front and the part
+  after the kept hours in the same one read, the kept hours between left out
+  by a time filter per part (before, the whole window was counted again). The unflagged query's answer is asked beside the count and
   dropped (its read canceled) when the count finds a candidate, so a clean
   window costs the longer of the two reads, not their sum, with the same two
   reads per request. A replica whose screen of a query did not prove the
