@@ -22,6 +22,8 @@ why: |
   for label app without the query listed qv. TestEmptyLabelListMatchesLokiColdAndCached
   checks the four empty HTTP responses. The metadata matrix exercises
   empty_label_names, empty_label_values and absent_label_values against Loki.
+  The matrix and A/B runs use the recorded selector {app="window-budget-fixture"}
+  for the two no-match cases. Neither stack seeds that app.
 request:
   method: GET
   path: /loki/api/v1/label/nonexistent/values

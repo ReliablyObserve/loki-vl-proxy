@@ -796,13 +796,13 @@
     {
      "name": "empty label names",
      "path": "/loki/api/v1/labels",
-     "query": "{app=\"nomatch\"}",
+     "query": "{app=\"window-budget-fixture\"}",
      "covers": ["loki_api_v1_labels", "semantics/empty-label-list-omits-data"]
     },
     {
      "name": "empty label values",
      "path": "/loki/api/v1/label/app/values",
-     "query": "{app=\"nomatch\"}",
+     "query": "{app=\"window-budget-fixture\"}",
      "covers": ["loki_api_v1_label_name_values", "semantics/empty-label-list-omits-data"]
     },
     {

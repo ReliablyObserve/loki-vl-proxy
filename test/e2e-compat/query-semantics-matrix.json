@@ -6,7 +6,7 @@
       "id": "empty_label_names",
       "family": "metadata",
       "endpoint": "labels",
-      "query": "{app=\"nomatch\"}",
+      "query": "{app=\"window-budget-fixture\"}",
       "window": "1h",
       "expectation": "success",
       "compare": "empty_label_list"
@@ -15,7 +15,7 @@
       "id": "empty_label_values",
       "family": "metadata",
       "endpoint": "label/app/values",
-      "query": "{app=\"nomatch\"}",
+      "query": "{app=\"window-budget-fixture\"}",
       "window": "1h",
       "expectation": "success",
       "compare": "empty_label_list"
