@@ -35,6 +35,20 @@ why: |
   A kept read is the read the verdict would have sent next: the same answer,
   and the same buckets stored in the extent cache.
 
+  Measured on the stack (2026-12-19, VictoriaLogs v1.56 at 4 GiB, a fresh
+  proxy per shape, one cold request each; this change vs its base):
+  `{job="kf"}` bare, --strict and --keep-empty at 24h took 143-162 ms in
+  one round (the verdict 94-103 ms, the line read beside it 137-141 ms)
+  instead of 151-204 ms in two (each read 76-85 ms alone). The reads share
+  VictoriaLogs' cores, so one round saves less than a read. Direct
+  VictoriaLogs timing of the same reads at 24h (medians of three): the
+  verdict 77 ms, the line read 74 ms, two rounds 150 ms, one round 125 ms.
+  Under 8 concurrent clients sending 144 cold requests, no early read
+  started: one was in flight or VictoriaLogs was busy. VictoriaLogs CPU
+  was 2.4 s against 2.1-2.6 s on the base, with no 429. A declining 24h
+  selection (a verdict of 0.56 s) cost VictoriaLogs 4.4 CPU-s with its
+  early read canceled, against 17.2 CPU-s for its line read run whole.
+
   Fleet cost: at most one early read per replica at a time, and at most one
   turned away per selection per replica per 10 minutes, each canceled when
   its verdict fails (the verdict's own reads take as long as the read at
