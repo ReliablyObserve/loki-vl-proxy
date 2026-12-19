@@ -14,8 +14,8 @@ import (
 	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
 )
 
-// A without aggregation over a bare logfmt range function counts its window's distinct lines first, with the
-// handlers' answer asked beside the count: past identityWithoutLineCeiling (the cost of the per-line read, far under the folded operands' ceiling) the handlers' answer is the query's and
+// A without aggregation over a bare logfmt range function counts its window's distinct lines first (the newest slice
+// alone, then the handlers' answer asked beside the whole window's count): past identityWithoutLineCeiling (the cost of the per-line read, far under the folded operands' ceiling) the handlers' answer is the query's and
 // the identity's line read is never sent; within it the identity's operand answers (every parsed key a label). The
 // verdict is kept on the replica per range function and window length: a window moved back by a step reads no count
 // of this route again, past the ceiling the handlers alone answer it.
@@ -65,9 +65,9 @@ func TestLogfmtIdentityWithoutCountsBeforeTheLineRead(t *testing.T) {
 				t.Fatalf("%d %.300s", got.Code, got.Body.String())
 			}
 			if tc.past {
-				// The window's count and its newest slice's, asked together (the whole one cancelled when the slice is past).
-				if n := count(first, "bound"); n < 1 || n > 2 || count(first, "line") != 0 {
-					t.Fatalf("calls %v: want the count (and its slice) and no line read", first)
+				// The window's newest slice is counted alone and settles it: no count of the whole window, no line read.
+				if count(first, "bound") != 1 || count(first, "line") != 0 {
+					t.Fatalf("calls %v: want the slice's count alone and no line read", first)
 				}
 				if strings.Contains(got.Body.String(), `"id"`) {
 					t.Fatalf("past the ceiling: %.300s, want the handlers' answer", got.Body.String())

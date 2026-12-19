@@ -30,9 +30,11 @@ why: |
     count_over_time row of auth-service (integers) equals Loki. The 10% larger body is the longer digits.
 
   Performance review of the exact answer, for the owner to decide as a follow-up:
-  1. What runs now: a bounded distinct-line count (stops at 2,001 lines) beside the handlers' answer; within the
-     ceiling the identity route's per-line read and the proxy-side fold, kept per settled step; past it the handlers'
-     answer at the handlers' time (the verdict is kept on the replica for ten minutes).
+  1. What runs now: a bounded distinct-line count (stops at 2,001 lines) of the window's newest ten minutes, alone: past
+     it the handlers answer as without this route (settled steps read and kept); otherwise the whole window is counted
+     beside the handlers' answer; within the ceiling the identity route's per-line read and the proxy-side fold, kept per
+     settled step; past it the handlers' answer at the handlers' time (the verdict is kept on the replica for ten
+     minutes).
   2. What else could answer it: (a) fold from per-hour summaries of a window's distinct lines kept by the proxy index
      layer (each settled hour read once, in the background and under the bulk-work priority rule; a moved or refreshed
      window sums cached hours and reads the newest one); (b) a witness screen on VictoriaLogs: one count of the lines
