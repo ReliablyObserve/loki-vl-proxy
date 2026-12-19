@@ -452,3 +452,16 @@ func TestLabelsStaleOnError_SkipsExpiredEmptyList(t *testing.T) {
 		})
 	}
 }
+
+// conformance: semantics/empty-label-list-omits-data
+func TestLabelMetadataCacheKeys_EmptyEnvelopeUpgrade(t *testing.T) {
+	const inventory = "@full-range-form-v4"
+	if got := readCacheKeyVersion("label_inventory"); got != inventory {
+		t.Fatalf("inventory version = %q, want %q to keep corrected stored names", got, inventory)
+	}
+	for _, endpoint := range []string{"labels", "label_values"} {
+		if got := readCacheKeyVersion(endpoint); got != "@full-range-form-v5" {
+			t.Fatalf("%s response version = %q, want v5 to exclude cached empty arrays", endpoint, got)
+		}
+	}
+}

@@ -30,7 +30,8 @@ class RuntimeProofTest(unittest.TestCase):
         meta = {"end": end, "seed_s": 7200}
         for shape in shapes + [{"path": "/loki/api/v1/index/stats"}]:
             query = perf_matrix.shape_query(shape, 60)
-            body = bodies[shape["path"]]
+            empty = "semantics/empty-label-list-omits-data" in shape.get("covers", [])
+            body = fixture["empty_labels"]["body"].encode() if empty else bodies[shape["path"]]
             urls = {t: "http://"+t for t in ("base", "pr", "loki")}
             measured = {t: dict(status=200, end=end, history_start=end-3600-perf_matrix.query_lookback(query),
                 response_bytes=len(body), body_sha256=hashlib.sha256(body).hexdigest(), answer_proof="answer",

@@ -69,6 +69,14 @@ class CorpusTest(unittest.TestCase):
 
 
 class DifferTest(unittest.TestCase):
+    def test_empty_label_envelope(self):
+        empty = {"status": "success"}
+        for endpoint in ("labels", "label_values"):
+            self.assertEqual(differ.diff(endpoint, 200, empty, 200, empty), [])
+            for body in ({}, {"data": []}, {"status": "success", "data": None}, {"status": "success", "data": []}):
+                self.assertTrue(differ.diff(endpoint, 200, empty, 200, body))
+                self.assertTrue(differ.diff(endpoint, 200, body, 200, empty))
+
     def test_equal_streams_in_any_order_are_the_same(self):
         a = streams(({"app": "x"}, "1", "l1"), ({"app": "y"}, "2", "l2"))
         b = streams(({"app": "y"}, "2", "l2"), ({"app": "x"}, "1", "l1"))
