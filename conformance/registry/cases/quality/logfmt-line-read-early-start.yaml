@@ -37,8 +37,9 @@ why: |
 
   Measured on the stack (2026-12-19, VictoriaLogs v1.56 at 4 GiB, a fresh
   proxy per shape, one cold request each; this change vs its base):
-  `{job="kf"}` bare, --strict and --keep-empty at 24h took 143-162 ms in
-  one round (the verdict 94-103 ms, the line read beside it 137-141 ms)
+  `{job="kf"}` bare, --strict and --keep-empty at 24h took 143-189 ms in
+  one round, 143-162 ms for --strict and --keep-empty (the verdict 94-103 ms,
+  the line read beside it 137-141 ms)
   instead of 151-204 ms in two (each read 76-85 ms alone). The reads share
   VictoriaLogs' cores, so one round saves less than a read. Direct
   VictoriaLogs timing of the same reads at 24h (medians of three): the
