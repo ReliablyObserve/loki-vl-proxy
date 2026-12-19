@@ -129,6 +129,9 @@ func orderedJSONVectorExprFor(expr logqlpkg.Expr, execute bool) (*orderedJSONMet
 				}
 			}
 			if plan, ok := compileOrderedJSONMetricExpr(expr); ok && plan.parser == "json" && (!sorted || plan.mixedParsers) {
+				if foldsKeepGrouping(outer[len(outer)-1], agg) {
+					plan.withoutGroupingHints()
+				}
 				return plan, outer, true
 			}
 		}
@@ -151,6 +154,14 @@ func orderedJSONVectorExprFor(expr logqlpkg.Expr, execute bool) (*orderedJSONMet
 		outer = append(outer, agg)
 		expr = agg.Inner
 	}
+}
+
+// foldsKeepGrouping reports a sum with no label (no clause, or an empty by) over the grouping keepSeriesGrouping wrote
+// for a range behind a keep (keepGrouped): the query the client sent sums every series of the range, so Loki's
+// parser hints need no label of it, where the synthetic grouping names the kept labels.
+func foldsKeepGrouping(sum, inner *logqlpkg.VectorAggregation) bool {
+	return sum.Op == logqlpkg.VectorSum && (sum.Grouping == nil || !sum.Grouping.Without && len(sum.Grouping.Labels) == 0) &&
+		keepGrouped(inner)
 }
 
 func orderedJSONRankSupported(agg *logqlpkg.VectorAggregation) bool {

@@ -105,12 +105,12 @@ func TestPatternHistoryParallelReadsAnswerAsSerial(t *testing.T) {
 			parallel, parallelRec, _ := patternHistoryProxy(t, vl)
 			r := patternHistoryRequest(context.Background())
 			// The first read counts every window and caches the settled ones, on both proxies alike.
-			first, ok := serial.patternHistoryInputsWith(r, scope, 1)
-			if !ok {
+			first, err := serial.patternHistoryInputsWith(r, scope, 1)
+			if err != nil {
 				t.Fatal("serial first read failed")
 			}
-			if again, ok := parallel.patternHistoryInputs(r, scope); !ok || !reflect.DeepEqual(again, first) {
-				t.Fatalf("parallel first read differs: ok=%v", ok)
+			if again, err := parallel.patternHistoryInputs(r, scope); err != nil || !reflect.DeepEqual(again, first) {
+				t.Fatalf("parallel first read differs: err=%v", err)
 			}
 			if a, b := serialRec.take(), parallelRec.take(); !reflect.DeepEqual(a, b) || len(a) == 0 {
 				t.Fatalf("first reads sent different VictoriaLogs requests:\n%v\n%v", a, b)
@@ -125,10 +125,10 @@ func TestPatternHistoryParallelReadsAnswerAsSerial(t *testing.T) {
 					parallel.cache.Invalidate(parallel.patternHistoryWindowKey(r, scope.filter, scope.step, w))
 				}
 			}
-			want, wantOK := serial.patternHistoryInputsWith(r, scope, 1)
-			got, gotOK := parallel.patternHistoryInputs(r, scope)
-			if wantOK != gotOK || !reflect.DeepEqual(got, want) {
-				t.Fatalf("parallel read answers ok=%v %d windows, serial ok=%v %d windows: different inputs", gotOK, len(got), wantOK, len(want))
+			want, wantErr := serial.patternHistoryInputsWith(r, scope, 1)
+			got, gotErr := parallel.patternHistoryInputs(r, scope)
+			if wantErr != nil || gotErr != nil || !reflect.DeepEqual(got, want) {
+				t.Fatalf("parallel read err=%v %d windows, serial err=%v %d windows: different inputs", gotErr, len(got), wantErr, len(want))
 			}
 			if name == "all cached" && !reflect.DeepEqual(got, first) {
 				t.Fatal("the cached read differs from the first read")
@@ -156,7 +156,7 @@ func TestPatternHistoryCancelledReadsNothingMore(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	start := time.Now()
-	if _, ok := p.patternHistoryInputs(patternHistoryRequest(ctx), scope); ok {
+	if _, err := p.patternHistoryInputs(patternHistoryRequest(ctx), scope); err == nil {
 		t.Fatal("a cancelled read answered")
 	}
 	if forms := rec.take(); len(forms) != 0 {
@@ -178,7 +178,7 @@ func TestPatternHistoryCachedReadsAreBounded(t *testing.T) {
 	vl := patternHistoryLines()
 	p, _, scope := patternHistoryProxy(t, vl)
 	r := patternHistoryRequest(context.Background())
-	if _, ok := p.patternHistoryInputs(r, scope); !ok {
+	if _, err := p.patternHistoryInputs(r, scope); err != nil {
 		t.Fatal("first read failed")
 	}
 	windows := patternHistoryWindows(scope)

@@ -1,0 +1,62 @@
+id: semantics/unwrap-error-derived-label-filter-ahead
+title: 'An unwrap whose value does not convert, behind a label filter on detected_level or service_name, answers 200 where Loki fails (open)'
+pending: true
+proves:
+  - loki_api_v1_query_range
+  - loki_api_v1_query
+consumer: explore
+why: |
+  Loki keeps the lines a label filter on a label its push derives (detected_level, from the line's level, and
+  service_name, from the stream) lets through and fails on the first value the unwrap cannot convert:
+  `sum_over_time({service_name="payment-service"} | logfmt | detected_level="error" | unwrap msg | __error__!="" [5m])`
+  answers 400 SampleExtractionErr. The proxy answers 200, on main as on this branch:
+  - with a filter after the unwrap that keeps only the rejected samples (`__error__!=""`), the typed lowering does not
+    write the plan when a filter on detected_level or service_name stands ahead of the unwrap (servesRejectedOnly is
+    false), so the string translator answers, and its read holds the after-unwrap filter ahead of the gate, with no
+    conversion check (semantics/unwrap-conversion-error-rejected-only-filters); every kind answers 200 with no series;
+  - without that filter, the range kinds answer Loki's 400 byte for byte, but the instant query answers 200 with no
+    series: the conversion check does not reach the line that fails.
+
+  Recorded rows (TestUnwrapErrorDerivedLabelFilterAheadHeld, internal/querycorpus, in-process Loki engine and
+  VictoriaLogs v1.49.0 and v1.56.0, over the data of the metric differential's row q-9de25e32cebd): five queries x four
+  kinds, the lowering on. Held as they differ (the test fails when one comes to match Loki): the four queries with
+  `__error__!=""` (a filter `detected_level="error"` after or before the parser, `detected_level=~".+"`, and
+  `service_name="payment-service"`) on every kind, and `... | logfmt | detected_level="error" | unwrap msg [5m]` at
+  instant; 17 runs per version, each held to main's answer (200, with no series for the four). The other 3 runs per
+  version (that query's range kinds) are Loki's 400 to the byte. Replayed on origin/main (6f5ff4db6), the same runs
+  differ and the same 3 match. The first query is also a row of the metric differential (q-a189ceeeaf20), listed in
+  testdata/loki-metric-differential-delegated-known.json under this case.
+
+  Found by the stack restriction of semantics/unwrap-conversion-error-postfilter-forms (`... | tx_id="..." |
+  detected_level="warn" | unwrap msg | __error__!="" [5m]` answered 200 on main and on the pull request where Loki
+  answered 400). A filter on service_name alone, without `__error__!=""`, sends a varying set of VictoriaLogs
+  requests from run to run and is not recorded.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'sum_over_time({service_name="payment-service"} | logfmt | detected_level="error" | unwrap msg | __error__!="" [5m])'
+    start: '2025-12-31T23:00:00Z'
+    end: '2026-01-01T00:00:00Z'
+    step: '300'
+  headers:
+    X-Scope-OrgID: "0"
+  verify:
+    blocked_by: fixture
+    reason: "held by the recorded engine answers of the derived-label differential (the fixture's absolute hour is outside both stores' retention)"
+compare:
+  mode: observed
+  fields: [status, content type, error text]
+  expect: |
+    Loki's 400 SampleExtractionErr for a series of its first failing step, byte for byte.
+gap:
+  status: open
+  impact: api-only
+  effort: M
+  visual: none
+  visual_reason: 'an error answer where the proxy answers an empty or partial result; Grafana shows the text Loki writes'
+  area: 'internal/queryplan/lower (the rejected-only plan with a filter on a derived label ahead of the unwrap) and internal/proxy unwrap conversion check (a derived-label filter ahead of the unwrap at instant)'
+  loki: 'the first value that does not convert among the lines the filter keeps fails the query'
+  proxy: '200 with no series (every kind with an after-unwrap filter that keeps only the rejected samples; the instant query without it)'
+  planned_test: 'TestUnwrapErrorDerivedLabelFilterAheadHeld (internal/querycorpus; derivedAheadKnown lists the held runs and shrinks as the proxy follows Loki)'
+  clusters: []

@@ -65,6 +65,7 @@ sites	internal/querycorpus/golden_test.go	1
 sites	internal/querycorpus/grammar_sweep_test.go	4
 sites	internal/querycorpus/json_line_errors_test.go	1
 sites	internal/querycorpus/logql_surface_loki_test.go	1
+sites	internal/querycorpus/loki_random_choice_test.go	2
 sites	internal/querycorpus/loki_report_test.go	2
 sites	internal/querycorpus/oracle_test.go	6
 sites	internal/querycorpus/oracle_tests_ci_test.go	4

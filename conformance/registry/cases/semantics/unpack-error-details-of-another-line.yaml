@@ -1,0 +1,47 @@
+id: semantics/unpack-error-details-of-another-line
+title: 'A metric over a line filter and an unpack fails with the error details of a line Loki names at its first failing step (fixed)'
+proves:
+  - loki_api_v1_query_range
+  - loki_api_v1_query
+  - parser-unpack
+consumer: explore
+why: |
+  `bytes_over_time({job="bad"} != "json" | unpack [1m])` fails in Loki and in the proxy with JSONParserErr for the
+  same series, but the proxy's __error_details__ is the unpack's text for a line that is no JSON object ("expecting
+  json object(6), but it is not") where every answer Loki gives at its first failing step names a line that opens an
+  object it cannot close ("Value looks like object, but can't find closing '}' symbol"). The complete 400 bodies
+  differ, so these runs are held by name at step=range and step<range on VictoriaLogs v1.49 and v1.56
+  (unpackSumKnown in internal/querycorpus/unpack_sum_loki_diff_test.go).
+  The span read now keeps the earliest failing line whatever order VictoriaLogs returns the rows in (it kept the
+  first one returned), so the details are Loki's; TestUnpackSumMatchesLoki holds every run byte for byte.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'bytes_over_time({job="bad"} != "json" | unpack [1m])'
+    start: '2025-12-31T23:00:00Z'
+    end: '2026-01-01T00:00:00Z'
+    step: '60'
+  headers:
+    X-Scope-OrgID: "0"
+  verify:
+    blocked_by: fixture
+    reason: "held by the recorded engine answers of the unpack differential (the fixture's absolute hour is outside both stores' retention)"
+compare:
+  mode: observed
+  fields: [status, content type, error text]
+  expect: |
+    The 400 body equals one Loki writes at its first failing step, byte for byte.
+gap:
+  status: fixed
+  fixed_by: "1018bc800"
+  visual: none
+  visual_reason: 'an error text of a query that fails; Grafana shows the text as written'
+  impact: api-only
+  effort: M
+  area: 'internal/proxy unpack error check (which failing line of the series names the details)'
+  loki: 'the details of a line at the first failing step'
+  proxy: 'the details of another failing line of the same series'
+  planned_test: 'TestUnpackSumMatchesLoki (internal/querycorpus); TestOrderedJSONSpanErrorNamesEarliestFailingSeries (internal/proxy)'
+  note: 'Seen once the differential compared the complete 400 body of the same series instead of the text with its series cut out.'
+  clusters: []

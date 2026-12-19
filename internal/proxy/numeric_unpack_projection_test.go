@@ -100,7 +100,9 @@ func TestNumericCountingReadProjectsTheUnpack(t *testing.T) {
 					continue
 				}
 				counting++
-				projected := strings.Contains(q, "| unpack_json fields (__error__, __lvp_nc1, __preserve_error__, method, status) keep_original_fields |")
+				// The JSON parser error check of the comparison splices its validity sentinel (jsonValidField) into
+				// the read: the projection holds the fields the read uses and the sentinel, nothing else.
+				projected := strings.Contains(q, "| unpack_json fields (__error__, __lvp_nc1, __preserve_error__, method, status, "+jsonValidField+") keep_original_fields |")
 				if projected != tc.project {
 					t.Errorf("projected=%v, want %v: %s", projected, tc.project, q)
 				}

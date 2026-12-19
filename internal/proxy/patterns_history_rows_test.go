@@ -101,7 +101,7 @@ func TestPatternHistoryCountsEachWindowWithinTheRowBound(t *testing.T) {
 		p.cache.Invalidate(p.patternHistoryWindowKey(r, filter, scope.step, w))
 	}
 	calls = vl.countsCalls
-	if _, ok := p.patternHistoryInputsWith(r, scope, 1); !ok {
+	if _, err := p.patternHistoryInputsWith(r, scope, 1); err != nil {
 		t.Fatal("history not counted again")
 	}
 	if n, want := vl.countsCalls-calls, 2*((len(windows)+size-1)/size); n != want {
@@ -162,7 +162,7 @@ func TestPatternHistoryCountsMatchTheLinesWhicheverWindowsAreCached(t *testing.T
 		p := historyRowsProxy(t, vl, &now, maxRows)
 		// An earlier read cached the windows; some are lost since (evicted, a restart), so the read mixes cached
 		// windows with runs of missing ones read again.
-		if _, ok := p.patternHistoryInputsWith(r, scope, 1); !ok {
+		if _, err := p.patternHistoryInputsWith(r, scope, 1); err != nil {
 			t.Fatalf("round %d: first history read failed", round)
 		}
 		for _, w := range windows {
@@ -170,8 +170,8 @@ func TestPatternHistoryCountsMatchTheLinesWhicheverWindowsAreCached(t *testing.T
 				p.cache.Invalidate(p.patternHistoryWindowKey(r, filter, step, w))
 			}
 		}
-		inputs, ok := p.patternHistoryInputsWith(r, scope, 1+rng.Intn(4))
-		if !ok {
+		inputs, err := p.patternHistoryInputsWith(r, scope, 1+rng.Intn(4))
+		if err != nil {
 			t.Fatalf("round %d: history not counted", round)
 		}
 		got := map[string]int{}
@@ -209,7 +209,7 @@ func TestPatternHistoryFailureCachesNothing(t *testing.T) {
 	u, _ := url.Parse(srv.URL)
 	p.backend = u
 	r := patternHistoryRequest(context.Background())
-	if _, ok := p.patternHistoryInputsWith(r, scope, 1); ok {
+	if _, err := p.patternHistoryInputsWith(r, scope, 1); err == nil {
 		t.Fatal("a failed history answered")
 	}
 	for _, w := range patternHistoryWindows(scope) {
@@ -221,8 +221,8 @@ func TestPatternHistoryFailureCachesNothing(t *testing.T) {
 		t.Fatal("a failure was remembered as a chunk size")
 	}
 	entries := []patternResultEntry{{Pattern: "order <_> shipped to berlin", Level: "info", Samples: [][]interface{}{{int64(1), 3}}}}
-	if got := p.addPatternHistory(r, scope, entries); !reflect.DeepEqual(got, entries) {
-		t.Fatalf("a failed history changed the state's patterns: %+v", got)
+	if got, err := p.addPatternHistory(r, scope, entries); err == nil || got != nil {
+		t.Fatalf("a failed history returned entries=%+v err=%v", got, err)
 	}
 }
 
@@ -273,15 +273,15 @@ func TestPatternHistoryWindowsReachAnotherReplicaThroughThePeers(t *testing.T) {
 		return vl.countsCalls
 	}
 
-	for name, fill := range map[string]func() ([]patternWindowInputs, bool){
-		"history": func() ([]patternWindowInputs, bool) { return writer.patternHistoryInputsWith(r, scope, 1) },
+	for name, fill := range map[string]func() ([]patternWindowInputs, error){
+		"history": func() ([]patternWindowInputs, error) { return writer.patternHistoryInputsWith(r, scope, 1) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			for _, p := range sp.proxies {
 				p.cache.PurgeAll()
 			}
-			first, ok := fill()
-			if !ok {
+			first, err := fill()
+			if err != nil {
 				t.Fatal("the writer did not count the windows")
 			}
 			// Wait for both ring replicas before purging the reader. When the writer is
@@ -321,8 +321,8 @@ func TestPatternHistoryWindowsReachAnotherReplicaThroughThePeers(t *testing.T) {
 			reader.cache.PurgeAll() // the reader holds no window: every one comes from a peer
 			hits := reader.peerCache.PeerHits.Load()
 			before := counts()
-			got, ok := reader.patternHistoryInputsWith(r, scope, 2)
-			if !ok {
+			got, err := reader.patternHistoryInputsWith(r, scope, 2)
+			if err != nil {
 				t.Fatal("the reader's history was not answered")
 			}
 			if n := counts() - before; n != 0 {

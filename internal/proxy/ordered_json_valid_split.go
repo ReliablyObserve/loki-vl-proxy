@@ -331,7 +331,7 @@ func (p *Proxy) orderedJSONRowProjection(lt *LabelTranslator, plan *orderedJSONM
 	if plan.required == nil || plan.derivesLevel || plan.mixedErrorsCanSurvive || plan.storedJSONErrorPossible() {
 		return ""
 	}
-	fields := []string{"_time", "_stream", "_msg", "level"}
+	fields := []string{"_time", "_stream", "_msg", "level", "detected_level"}
 	add := func(name string) {
 		if name != "" && !containsString(fields, name) {
 			fields = append(fields, name)
