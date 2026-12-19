@@ -82,6 +82,17 @@ why: |
   | step < range | 1/1/1 | 1/1/1 |
   | step > range | 1/1/1 | 1/1/1 |
 
+  One read of the unrestricted request (request 8c168de4f27c146c, a limit
+  over the rows the counting gate flags) is answered with rows VictoriaLogs
+  picks: live runs returned another answer than the recorded one on both
+  versions (v1.49.0 2f33c5623b830149 recorded, afc125d6f34443df live; v1.56.0
+  c84c2d12cc86dbd5 recorded, 8dde66ee0cc35261 live), and after the other one
+  the proxy sends one more read (138550bc86420293). Both raw answers and that
+  read's answer are recorded (testdata/unwrap-named-series-each-vl-alternatives.json).
+  The replay uses the recorded answer; with the other one, every lowering-on
+  run (4 kinds x 2 versions) still names a first-step series alone and is
+  byte-equal to Loki's answer naming it.
+
   Restricted requests: the 6 selected lines of the first windows x 4 kinds x
   lowering on and off x 2 versions (96 runs): every 400 byte-equal (20), 56
   answers with values equal, and the 20 known lowering-off runs below held
@@ -114,24 +125,26 @@ why: |
   stack's 1h split), Loki names a line of the first step of its last split
   (none of 20 checked is a first-step series): a frontend artefact.
 
-  Lowering off (the string translator, -query-plan-lowering=false), not
-  ready: translator path, retired by the switch. It fails on origin/main
-  (b2e69eeea) and on this PR, for every kind and both VictoriaLogs versions:
-  - fixture, unrestricted: main answers 200 with no series on every kind
-    (instant body digest 4c809268de83e18b, range 1cd96161e53d749b) where Loki
-    answers 400 (instant a011ee36579c49b0, range 041fe156412b7123); this PR
-    answers 200 on instant and a 400 naming the `harvested` series (digest
-    bea4c7ac2f5afd0a), no first-step series, on every range kind. That 400
-    came with semantics/unwrap-conversion-error-rejected-only-filters on this
-    branch (the translator's read now goes through the counting gate); before
-    it the branch answered 200 as main does. Neither equals Loki;
+  Lowering off (the string translator, -query-plan-lowering=false): the
+  retired translator path, with main's behaviour kept; not ready (translator
+  path, retired by the switch). Main answers 200 with no series where Loki
+  fails, and so does this PR, on every kind and both VictoriaLogs versions:
+  - fixture, unrestricted: 200 with no series on every kind (main's instant
+    body digest 4c809268de83e18b, range 1cd96161e53d749b) where Loki answers
+    400 (instant a011ee36579c49b0, range 041fe156412b7123). The conversion
+    check of a filter that keeps only the rejected samples runs only for a
+    query the typed lowering serves (servesRejectedOnly): the translator
+    writes the filter ahead of the gate, and the check of that read named the
+    `harvested` series on the range kinds (digest bea4c7ac2f5afd0a, no
+    first-step series) since semantics/unwrap-conversion-error-rejected-only-filters.
+    That answer is gone: the translator's request is main's again;
   - fixture, restricted to `db timeout` and `ok` (range kinds) and `abc`
     (every kind): 200 with no series on main and on this PR where Loki
     answers 400;
-  - stack: 200 on every class for this PR's lowering-off build (0/0/0).
-  TestUnwrapNamedSeriesEachMatchesLoki holds these runs as known (a ratchet:
-  it fails when one comes to match Loki, and the list goes with the
-  translator).
+  - stack: 200 on every class for main and this PR's lowering-off build.
+  TestUnwrapNamedSeriesEachMatchesLoki holds these runs as main answers them,
+  200 with no series (a ratchet: it fails when one comes to match Loki or
+  answers otherwise than main, and the list goes with the translator).
 
   Found by the stack restriction, open, outside this row (a separate item,
   against the claim above that a string filter on another label keeps the

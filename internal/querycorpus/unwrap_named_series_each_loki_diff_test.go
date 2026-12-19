@@ -1,7 +1,9 @@
 package querycorpus_test
 
 import (
+	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"os"
 	"slices"
@@ -32,9 +34,11 @@ import (
 // For each request kind, the series named by a restricted request that fails at the unrestricted request's first
 // failing step are exactly the series Loki's identical unrestricted requests named there (the recorded first step), and
 // each such restricted answer is byte-equal to Loki's recorded unrestricted answer naming that series. The answers are
-// recorded (namedSeriesEachAnswersPath; LVP_RUN_ORACLES=1 records them again). With the lowering off, the string
-// translator's runs that fail are held as known (namedSeriesEachLoweringOffKnown): the test fails when one of them comes
-// to match Loki, so the list only shrinks, and is gone when the translator is.
+// recorded (namedSeriesEachAnswersPath; LVP_RUN_ORACLES=1 records them again). With the lowering off, the request is
+// the retired string translator's, which keeps main's answer: 200 with no series wherever Loki fails, the unrestricted
+// request on every kind and the restricted runs of namedSeriesEachLoweringOffKnown. Those runs are held as main
+// answers them; the test fails when one of them comes to match Loki, so the list only shrinks, and is gone when the
+// translator is.
 
 const namedSeriesEachAnswersPath = "testdata/unwrap-named-series-each-loki-diff.jsonl.gz"
 
@@ -45,7 +49,7 @@ const namedSeriesEachLoweringOffReason = "lowering off: translator path, retired
 
 // namedSeriesEachLoweringOffKnown are the restricted requests (by line, then request kind) the string translator
 // (-query-plan-lowering=false) answers 200 with no series where Loki fails: every one Loki fails. The unrestricted
-// request's lowering-off runs fail as well (every kind). Each run that comes to match Loki must leave the list.
+// request's lowering-off runs answer the same on every kind. Each run that comes to match Loki must leave the list.
 var namedSeriesEachLoweringOffKnown = map[string][]string{
 	`level=error msg="db timeout" status=500 duration=2s bytes=1KB user=bob`: {"step=range", "step<range", "step>range"},
 	`level=info msg=ok status=200 duration=15ms path=/healthz method=GET`:    {"step=range", "step<range", "step>range"},
@@ -170,6 +174,20 @@ func TestUnwrapNamedSeriesEachMatchesLoki(t *testing.T) {
 	}
 	errs, values := checkErrorDifferential(t, namedSeriesEachAnswersPath, rows[1:], known)
 	t.Logf("restricted requests: %d error answers (to the byte) and %d answers with values compared", errs, values)
+	// The known runs answer as main does: 200 with no series.
+	for _, mq := range rows[1:] {
+		for _, mr := range mq.reqs {
+			if known[mq.q][mr.kind] == "" {
+				continue
+			}
+			for _, prof := range diffProfiles() {
+				run := runMetricHandler(t, prof, mr, &metricFront{version: prof.version, answers: answers[mq.q].VL[prof.version]})
+				if !answersNoSeries(run) {
+					t.Errorf("%s %s %s answers %d %.300q: the lowering-off path keeps main's answer, 200 with no series (%s)", prof.name, mr.kind, mq.q, run.status, run.body, namedSeriesEachLoweringOffReason)
+				}
+			}
+		}
+	}
 
 	rec := answers[unr.q]
 	if rec == nil || rec.Inputs != unr.inputsHash() {
@@ -221,6 +239,8 @@ func TestUnwrapNamedSeriesEachMatchesLoki(t *testing.T) {
 
 	// The unrestricted request, per profile and kind: membership and same-series byte equality are required; paired
 	// equality with Loki's primary answer is counted apart (Loki's own choice is random).
+	alts := readNamedSeriesEachAlternatives(t)
+	alternatives := 0
 	for _, prof := range diffProfiles() {
 		for _, mr := range unr.reqs {
 			loki := rec.Loki[mr.kind]
@@ -239,15 +259,82 @@ func TestUnwrapNamedSeriesEachMatchesLoki(t *testing.T) {
 				prof.name, mr.kind, paired, out.firstStep, out.sameSeriesSame, len(loki.FirstStep.Series), restricted)
 			held := run.status == http.StatusBadRequest && out.pipeline && out.firstStep && out.sameSeriesSame && restricted != ""
 			if mr.loweringOff {
-				// The string translator's answer, held as it fails until the translator is retired.
+				// The retired string translator's answer, main's: 200 with no series, held until the translator is gone.
 				if held {
 					t.Errorf("%s %s answers Loki's error: remove the unrestricted lowering-off runs from the known runs (%s)", prof.name, mr.kind, namedSeriesEachLoweringOffReason)
+				}
+				if !answersNoSeries(run) {
+					t.Errorf("%s %s answers %d %.300q: the lowering-off path keeps main's answer, 200 with no series (%s)", prof.name, mr.kind, run.status, run.body, namedSeriesEachLoweringOffReason)
 				}
 				continue
 			}
 			if !held {
 				t.Errorf("%s %s: answers %d %q: not a series of Loki's first failing step byte-equal to Loki's answer naming it", prof.name, mr.kind, run.status, run.body)
 			}
+			// VictoriaLogs answers one raw-row read with rows of its choosing (namedSeriesEachAlternativesPath): the
+			// replay uses the recorded answer; with the other one seen live, the run must hold all the same.
+			if alt, ok := alts.Versions[prof.version]; ok {
+				vl := maps.Clone(rec.VL[prof.version])
+				if a, sent := vl[alts.Request]; sent {
+					if a.Body != alt.Recorded {
+						t.Errorf("%s: the recorded answer of request %s is not the one %s holds", prof.version, alts.Request, namedSeriesEachAlternativesPath)
+					}
+					vl[alts.Request] = metricVLAnswer{Status: a.Status, Body: alt.Other}
+					maps.Copy(vl, alt.AfterOther)
+					other := runMetricHandler(t, prof, mr, &metricFront{version: prof.version, answers: vl})
+					_, oo := compareMetricLoki("", loki, other)
+					_, alone := restrictedNames[mr.kind][namedSeries(other.body)]
+					if len(answerRequests(other.missing)) > 0 || other.status != http.StatusBadRequest || !oo.firstStep || !oo.sameSeriesSame || !alone {
+						t.Errorf("%s %s: with VictoriaLogs' other answer to request %s, answers %d %.300q", prof.name, mr.kind, alts.Request, other.status, other.body)
+					}
+					alternatives++
+				}
+			}
 		}
 	}
+	if alternatives == 0 {
+		t.Errorf("no run sends request %s: %s is stale", alts.Request, namedSeriesEachAlternativesPath)
+	}
+	t.Logf("%d runs hold with VictoriaLogs' other answer to request %s", alternatives, alts.Request)
+}
+
+// namedSeriesEachAlternativesPath holds, per VictoriaLogs version, both raw answers seen to one raw-row read of the
+// unrestricted request (a limit over the rows the counting gate flags, whose rows VictoriaLogs picks): the recorded
+// one, which the replay uses, and another one a live run returned, with the answer to the request the proxy sends after
+// that other answer.
+const namedSeriesEachAlternativesPath = "testdata/unwrap-named-series-each-vl-alternatives.json"
+
+type namedSeriesEachAlternatives struct {
+	Request  string `json:"request"`
+	Versions map[string]struct {
+		Recorded   string                    `json:"recorded"`
+		Other      string                    `json:"other"`
+		AfterOther map[string]metricVLAnswer `json:"after_other"`
+	} `json:"versions"`
+}
+
+func readNamedSeriesEachAlternatives(t *testing.T) namedSeriesEachAlternatives {
+	t.Helper()
+	b, err := os.ReadFile(namedSeriesEachAlternativesPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var a namedSeriesEachAlternatives
+	if err := json.Unmarshal(b, &a); err != nil {
+		t.Fatal(err)
+	}
+	return a
+}
+
+// answersNoSeries reports a 200 whose result holds no series: main's answer on the lowering-off path.
+func answersNoSeries(run metricHandlerRun) bool {
+	if run.status != http.StatusOK {
+		return false
+	}
+	var body struct {
+		Data struct {
+			Result []json.RawMessage `json:"result"`
+		} `json:"data"`
+	}
+	return json.Unmarshal([]byte(run.body), &body) == nil && len(body.Data.Result) == 0
 }

@@ -31,7 +31,10 @@ why: |
   lower.ServesUnwrapRejectedOnly), and the bare parser routes, whose base holds the filter ahead of the gate, leave
   them to it; the corpus shadows hold them to Loki, not to the translator. A raw-row read of such a plan (an instant
   query over `| json`) reads the rows the counting gate flags, so the evaluator reports them to the check
-  (unwrapRejectedOnlyRows).
+  (unwrapRejectedOnlyRows). The check of such a filter runs only for a query the lowering serves
+  (servesRejectedOnly): a query left to the string translator (the lowering off, or a plan the lowering cannot write)
+  keeps the translator's answer as before this case, with no check (semantics/unwrap-conversion-error-postfilter-forms,
+  lowering off).
 
   Proof: TestPlanWritesRejectedOnlyFiltersAfterTheGate and TestUnwrapRejectedOnlyFilter (internal/queryplan/lower);
   TestUnwrapConversionErrorAnswersLokiText (internal/proxy; cases "a filter after the unwrap that keeps only the

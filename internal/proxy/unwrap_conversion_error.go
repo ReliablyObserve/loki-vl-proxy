@@ -84,6 +84,21 @@ func unwrapErrorProbes(expr logqlpkg.Expr) []unwrapErrorProbe {
 	return out
 }
 
+// unwrapProbeKeepsOnlyRejected reports a probe with a filter after the unwrap that keeps only the samples the
+// conversion rejects (lower.UnwrapRejectedOnlyFilter). The typed lowering writes that filter after the gate
+// (rejectedOnlyConstruct, servesRejectedOnly), where the check counts and reads the rejected rows. A query the
+// lowering does not serve (the lowering off, or a plan it cannot write) is the string translator's, which writes the
+// filter ahead of the gate: its answer stays the one it gave before the lowering served the construct, with no
+// conversion check (semantics/unwrap-conversion-error-postfilter-forms, lowering off).
+func unwrapProbeKeepsOnlyRejected(probe unwrapErrorProbe) bool {
+	for _, st := range probe.post {
+		if lf, ok := st.(*logqlpkg.LabelFilterStage); ok && lower.UnwrapRejectedOnlyFilter(lf) {
+			return true
+		}
+	}
+	return false
+}
+
 // dropsErrorLabel reports a bare drop of __error__ in stages.
 func dropsErrorLabel(stages []logqlpkg.Stage) bool {
 	for _, st := range stages {
@@ -2413,7 +2428,11 @@ func (p *Proxy) startUnwrapConversionCheck(w http.ResponseWriter, r *http.Reques
 	if err != nil {
 		return r, nil
 	}
-	check := &unwrapCheck{probes: unwrapErrorProbes(expr), instant: !isRange, query: logql}
+	probes := unwrapErrorProbes(expr)
+	if slices.ContainsFunc(probes, unwrapProbeKeepsOnlyRejected) && !p.servesRejectedOnly(p.labelsFor(r.Context()), logql) {
+		probes = slices.DeleteFunc(probes, unwrapProbeKeepsOnlyRejected)
+	}
+	check := &unwrapCheck{probes: probes, instant: !isRange, query: logql}
 	if len(check.probes) == 0 && !unwrapExprHasUnwrap(expr) {
 		return r, nil
 	}
