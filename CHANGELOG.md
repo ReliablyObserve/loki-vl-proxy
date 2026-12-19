@@ -7,12 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [2.489.1] - 2026-12-19
-
 ### Changed
-
-- Basic query analytics counts VictoriaLogs attempts without allocating
-  detailed read statistics for each request that reaches a backend.
 
 - A range function over `| logfmt --strict` or `| logfmt --keep-empty` under an aggregation, ranking or
   `label_replace` (for example `avg by (level) (count_over_time({app="api"} | logfmt --strict [5m]))`), whose
@@ -20,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   parser rejects, and with `--keep-empty` no key without a value. The proxy counts the window's distinct lines (up to
   the series limit), lists them once and checks each with Loki's reading, instead of reading every line or grouping
   every line again in every bucket. A window with such a line is read as before. The answers are unchanged.
+
 - The same range function alone (for example `count_over_time({app="api"} | logfmt --strict [5m])`), over a window
   of at most the series limit of distinct lines, is read grouped by line whether or not the flags read a line
   differently, as the query without the flags is. Before, a window whose lines the flags all read alike was listed
@@ -28,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   was half the rows. Both queries now share one read and its cache. Under an aggregation, a ranking or
   `label_replace`, the query without the flags that such a window is answered as is read the way that query alone is
   read, instead of always by the per-row parse. The answers are unchanged.
+
 - A sum by labels directly over a flagged range function (for example
   `sum by (level) (count_over_time({app="api"} | logfmt --strict [5m]))`) is answered by a check of the lines the flags
   may read differently and the same query without the flags, asked while the check runs, whatever the number of
@@ -35,15 +32,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   line by line, read grouped by line and its first evaluation's window read on its own. A line the flags read
   differently is answered as before, Loki's pipeline error from the first step that reads it. The answers are
   unchanged.
+
 - A ranking over such a sum (for example `topk(5, sum by (level) (count_over_time({app="api"} | logfmt --strict
   [5m])))`) reads its first evaluation's window alongside the check of its window, and answers a pipeline error there
   (as Loki does, from the first failing step) without waiting for the whole window to be counted and listed. One
   request counts a window's distinct lines once: the check and the line read that follows it share the count, also
   with the query range extent cache on, where the line read's span starts up to a step earlier than the window. The
   answers are unchanged.
+
 - A metric range query answered from kept steps (a moved or repeated window) assembles its answer with fewer copies:
   kept buckets are sliced instead of copied, each series' points are gathered into one allocation and sorted only
   when out of order, and the answer is kept for repeats without a second copy. The answers are unchanged.
+
 - The grouped-by-line read of such a range function (alone, with or without the flags) over a window the query
   range extent cache holds nothing of now starts beside the count of its distinct lines and the listing of its
   fields, instead of after them, and is kept only when they allow it: one round of VictoriaLogs reads instead of two.
@@ -51,6 +51,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   or waiting, no adaptive backoff, VictoriaLogs' select gauges free of other clients' reads with two free slots, a
   spare heavy-query slot) and when the replica has not seen the selection's read turned away in the last 10 minutes;
   a read turned away is canceled at once and nothing of it is stored. The answers are unchanged.
+
 - That check of a sum by labels over a flagged range function (for example
   `sum by (path) (rate({app="api"} | logfmt --keep-empty [5m]))`) remembers each settled hour that
   holds no line the flags read differently, in memory, on disk and at the key's peer replica, for
@@ -74,6 +75,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   identity route's line bound keeps the previous answer, and so do the other lines the two readers read differently
   (a quote inside a bare value, a repeated key and the like), which stay open. A sum over a rate or a bytes_rate adds
   the counts or bytes first and divides once, as Loki does, so its last digit is Loki's.
+
 - `sum`, `avg`, `min`, `max` and `count` with a `without` clause over a bare `| logfmt` range function (for example
   `sum without (pod) (count_over_time({app="checkout"} | logfmt [5m]))`, and aggregations over such a `without`) now
   keep the keys the parser extracts, as Loki does: the series are every label of the range function's series but the excluded ones, a key named like a
@@ -86,12 +88,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   times over) keeps the previous answer at its previous time, and the replica keeps
   that verdict for ten minutes per range function and window length, so a moved or refreshed window reads no count. A
   Logs Drilldown request and a range function with an offset keep the previous answer too.
+
 - A bare `| logfmt` range function whose window's distinct lines read past the buffered response bound (for example
   `count_over_time({app="auth-service"} | logfmt [5m])` over a busy day) now answers Loki's message-size error (500
   ResourceExhausted, the log line naming `-backend-max-buffered-response-bytes`) instead of a plain-text `Internal
   Server Error`, and reads the lines under that flag instead of a fixed 64 MiB. A shared backend read past its read
   limit answers the same. Loki answers these queries in full: still a known difference
   (semantics/logfmt-line-read-past-buffer-bound).
+
 - A sum by labels over a flagged range function whose window holds more distinct lines than the series limit (for
   example `sum by (level) (count_over_time({app="api"} | logfmt --strict [5m]))` over 24 hours with a key on every
   line) answered 429 "too many outstanding requests" where Loki answers 200: the proxy read the window in spans of
@@ -100,12 +104,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   label empty). Without such a line the query is answered as the same query without the flags. Under `--strict`
   alone, a line the parser rejects gives Loki's pipeline error at the first step that reads it; only that step's
   window is read entry by entry. Such a request makes a bounded number of reads whatever its window holds.
+
 - A range metric over `| logfmt`, `| json`, `| regexp` or `| pattern` that the proxy
   reads from raw rows now labels its series with the `detected_level` stored with each
   line, as Loki does. It no longer takes the `level` key the parser read from the line.
   For example, a line `level=warn` stored with `detected_level=error` now answers
   `detected_level="error"` instead of `"warn"`. Cached metric answers are read again
   once after the upgrade (`@stream-level-series-v5`).
+
 - `count_over_time`, `rate`, `bytes_over_time` and `bytes_rate` over a single bare
   `| logfmt` with no grouping now answer Loki's series by default: the stream, the
   stored `detected_level` and every key the parser extracts from each line, with
@@ -145,6 +151,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   over the whole window (one more VictoriaLogs count). A moved window whose lines
   repeat, with fewer distinct lines than the limit, keeps the line read as the
   same window asked cold does.
+
 - The same functions over `| logfmt --strict` or `| logfmt --keep-empty`, alone or
   under a binary operation or comparison, now read the flags as Loki does instead of
   answering as a bare `| logfmt`: with `--keep-empty` a key without a value is a
@@ -203,6 +210,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   more series over the range than the proxy holds at once (20,000), each step's few,
   is read in spans of steps whose windows hold no more lines than that, up to four
   at a time, and the spans' answers joined in step order.
+
+## [2.489.1] - 2026-12-19
+
+### Changed
+
+- Basic query analytics counts VictoriaLogs attempts without allocating
+  detailed read statistics for each request that reaches a backend.
 
 ## [2.489.0] - 2026-12-19
 
