@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from unittest.mock import patch
 from types import SimpleNamespace
 import threading
 import unittest
@@ -332,6 +333,28 @@ const start = Function(strip(source) + ";return startRuntimeProof")();
         self.assertIn("first pass retained", got["runtime_problems"][0])
         self.assertEqual(got["runtime_first_pass"]["runtime_pr"]["browser_thread_seconds"], 2)
         self.assertEqual(got["runtime_pr"]["browser_thread_seconds"], 0.1)
+
+    def test_seed_index_stats_checks_one_window_against_loki_itself(self):
+        from io import BytesIO
+
+        plan = {"entries": {"explore-logfmt-level-count": {"ranges": ["1h", "6h"]}}}
+        stats = dict(streams=360, chunks=360, entries=21612, bytes=737280)
+        series = {"data": [{}] * 360}
+        query = {"data": {"result": [{"value": [1797587580, "21612"]}]}}
+
+        def read(*responses):
+            with patch.object(ci_run.urllib.request, "urlopen",
+                              side_effect=[BytesIO(json.dumps(r).encode()) for r in responses]) as get:
+                proof = ci_run.seed_index_stats(plan, 1797587580, 3100, 5400)
+                self.assertLessEqual(get.call_count, 3)
+                return proof
+
+        key = "query=%7Bservice_name%3D%22cache-redis%22%7D&start=1797583980000000000&end=1797587580000000000"
+        self.assertEqual(read(stats, series, query), {key: dict(stats=stats, series=360, count=21612)})
+        self.assertEqual(read(dict(stats, entries=43224, chunks=720), series, query), {})
+        self.assertEqual(read(stats, {"data": []}, query), {})
+        self.assertEqual(read(stats, series, dict(query, warnings=["partial"])), {})
+        self.assertEqual(ci_run.seed_index_stats(plan, 1797587580, 3100, 5400, budget=0), {})
 
     def test_wait_loki_metric_waits_through_empty_answers(self):
         FakeLoki.answers = [[], [{"values": [[1, "0"]]}], [{"values": [[1, "7"]]}]]

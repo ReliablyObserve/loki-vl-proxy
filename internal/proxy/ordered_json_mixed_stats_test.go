@@ -716,7 +716,12 @@ func testOrderedMixedReal48RecordedSource(t *testing.T, streams []oraclerun.Engi
 	}
 }
 
-// conformance: semantics/two-parsers-keep-one
+// TestOrderedMixedStatsActualSourceAliasesMatchCanonicalLoki stores a structured metadata field under a name Loki
+// renames at ingest (`user__id`, `k.x`, `a__b__c`) in VictoriaLogs as written and in Loki under the renamed name
+// (semantics/stored-label-names-as-loki), beside a JSON line holding the renamed key: the stored value keeps the
+// label, as Loki answers.
+//
+// conformance: semantics/two-parsers-keep-one, semantics/stored-label-names-as-loki
 func TestOrderedMixedStatsActualSourceAliasesMatchCanonicalLoki(t *testing.T) {
 	if os.Getenv("LVP_RUN_ORACLES") != "1" {
 		t.Skip("requires existing VictoriaLogs storage/HTTP and recorded Loki oracles")
@@ -725,7 +730,7 @@ func TestOrderedMixedStatsActualSourceAliasesMatchCanonicalLoki(t *testing.T) {
 	var engine oraclerun.EngineDataSet
 	var store oraclerun.ServeDataSet
 	keys := make(map[string]string)
-	for _, alias := range []struct{ physical, canonical string }{{"k_", "k"}, {"user__id", "user_id"}, {"___", "key_empty"}} {
+	for _, alias := range []struct{ physical, canonical string }{{"user__id", "user_id"}, {"k.x", "k_x"}, {"a__b__c", "a_b_c"}} {
 		for _, stream := range []bool{false, true} {
 			app := fmt.Sprintf("mixed-alias-%s-%t", alias.canonical, stream)
 			line := fmt.Sprintf(`{"%s":"blue"}`, alias.canonical)
@@ -783,9 +788,7 @@ func TestOrderedMixedStatsActualSourceAliasesMatchCanonicalLoki(t *testing.T) {
 						if served {
 							body, err = buildMixedJSONStatsMatrix(plan, series, at, at.Add(30*time.Second), 30*time.Second, 1<<20)
 						} else {
-							if keys[request.ID] != "key_empty" {
-								t.Fatalf("%s: ordinary alias case bypassed classified collector", request.ID)
-							}
+							t.Fatalf("%s: alias case bypassed classified collector", request.ID)
 							series, err = p.collectOrderedJSONMetric(context.Background(), plan, at, at.Add(30*time.Second), 30*time.Second)
 							if err == nil {
 								body, err = buildOrderedJSONMetric(context.Background(), plan, series, at, at.Add(30*time.Second), 30*time.Second, true, 1<<20)
