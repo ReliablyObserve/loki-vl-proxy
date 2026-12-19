@@ -3942,6 +3942,7 @@
     "internal/proxy/vector_agg_series_differential_test.go | semantics/non-sum-vector-aggregation-unreduced",
     "internal/proxy/vector_agg_series_differential_test.go | window-bounds-and-step-alignment",
     "internal/proxy/vector_fold_reference_test.go | semantics/aggregation-over-binary-dropped",
+    "internal/proxy/vl_actual_test.go | observability-query-flow",
     "internal/proxy/vl_actual_test.go | observability-slow-query-log",
     "internal/proxy/vl_calls_header_test.go | quality/edge-cache-oversized-reply",
     "internal/proxy/vl_calls_header_test.go | quality/query-range-settled-steps",
