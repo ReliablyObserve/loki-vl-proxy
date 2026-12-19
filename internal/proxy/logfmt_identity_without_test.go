@@ -65,16 +65,18 @@ func TestLogfmtIdentityWithoutCountsBeforeTheLineRead(t *testing.T) {
 				t.Fatalf("%d %.300s", got.Code, got.Body.String())
 			}
 			if tc.past {
-				if count(first, "bound") != 1 || count(first, "line") != 0 {
-					t.Fatalf("calls %v: want one count and no line read", first)
+				// The window's count and its newest slice's, asked together (the whole one cancelled when the slice is past).
+				if n := count(first, "bound"); n < 1 || n > 2 || count(first, "line") != 0 {
+					t.Fatalf("calls %v: want the count (and its slice) and no line read", first)
 				}
 				if strings.Contains(got.Body.String(), `"id"`) {
 					t.Fatalf("past the ceiling: %.300s, want the handlers' answer", got.Body.String())
 				}
 			} else {
-				// One count: the identity route's own bound is answered from it (lineBoundCounts), not read again.
-				if count(first, "bound") != 1 || count(first, "line") == 0 {
-					t.Fatalf("calls %v: want one count and the identity's line read", first)
+				// The window's count and its newest slice's, no more: the identity route's own bound is answered from them
+				// (lineBoundCounts), not read again.
+				if count(first, "bound") != 2 || count(first, "line") == 0 {
+					t.Fatalf("calls %v: want the count, its slice's, and the identity's line read", first)
 				}
 				if !strings.Contains(got.Body.String(), `"id":"`) {
 					t.Fatalf("within the ceiling: %.300s, want the parsed keys as labels", got.Body.String())
