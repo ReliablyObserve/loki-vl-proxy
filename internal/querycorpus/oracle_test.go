@@ -334,12 +334,13 @@ func typedQueryPair(q, v string) (typed, built string, ok bool) {
 		// Loki by TestUnpackSumMatchesLoki and TestParserSumMatchesLoki).
 		return "", "", false
 	}
-	if lower.WritesKeepUnwrapIdentity(plan) || lower.WritesDynamicUnwrapIdentity(plan) || lower.WritesCountVarianceSeries(plan) {
+	if lower.WritesKeepUnwrapIdentity(plan) || lower.WritesDynamicUnwrapIdentity(plan) || lower.WritesCountVarianceSeries(plan) || lower.WritesUnwrapRejectedOnly(plan) {
 		// A keep before the unwrap, or a parser's labels, decide the series: the plan groups by the labels the keep
 		// leaves, or by the stream and a hash of the parsed labels, the translator by the stream
 		// (semantics/keep-before-unwrap-series-identity, semantics/unwrap-per-series-identity-raw-rows; held to Loki
 		// by TestKeepUnwrapIdentityMatchLoki); a count by labels over stdvar_over_time counts the series where the
-		// translator answers a variance (semantics/count-over-stdvar-answers-variance).
+		// translator answers a variance (semantics/count-over-stdvar-answers-variance); a filter after the unwrap that
+		// keeps only the rejected samples follows the gate (semantics/unwrap-conversion-error-rejected-only-filters).
 		return "", "", false
 	}
 	if translatorspelling.Case(q, plan) != "" {

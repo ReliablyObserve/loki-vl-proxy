@@ -1,0 +1,51 @@
+id: semantics/pipeline-error-series-outside-evaluated-windows
+title: 'A pipeline error at a step wider than the range, or at an offset instant, names a series of a line outside the windows Loki evaluates (fixed)'
+proves:
+  - loki_api_v1_query_range
+  - loki_api_v1_query
+  - parser-error-and-label-collision
+consumer: explore
+why: |
+  Loki fails a metric over `| json` at the first evaluation whose window holds a line the parser
+  rejects, and names a series of that window. With a step wider than the range (`[1m]` at a
+  larger step), most lines fall between the windows; with an offset, the instant window moves back.
+  The proxy's failing-line lookup reads lines outside the evaluated windows, so its 400 names
+  another series (another stream, or another __error_details__) than every series Loki names at
+  its first failing step. The differential compares the complete 400 body of the same series, so
+  these runs are held by name: `rate({job="sp", enc="json"} | json [1m])` and its wrappers at
+  step>range, and 11 of the offset 40m wrappers at instant, on VictoriaLogs v1.49 and v1.56
+  (parserErrorWindowKnown in internal/querycorpus/parser_error_wrappers_loki_diff_test.go).
+  The span read now keeps the earliest failing line whatever order VictoriaLogs returns the rows in (it kept the
+  first one returned, which could lie in a later window than Loki's first failing one); TestParserErrorsUnderWrappersMatchLoki
+  holds every run byte for byte, the 138 runs listed before included.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'rate({job="sp", enc="json"} | json [1m])'
+    start: '2025-12-31T23:00:00Z'
+    end: '2026-01-01T00:00:00Z'
+    step: '300'
+  headers:
+    X-Scope-OrgID: "0"
+  verify:
+    blocked_by: fixture
+    reason: "held by the recorded engine answers of the wrapper differential (the fixture's absolute hour is outside both stores' retention)"
+compare:
+  mode: observed
+  fields: [status, content type, error text]
+  expect: |
+    The 400 body names a series Loki names at its first failing step, byte for byte.
+gap:
+  status: fixed
+  fixed_by: "1018bc800"
+  visual: none
+  visual_reason: 'an error text of a query that fails; Grafana shows the text as written'
+  impact: api-only
+  effort: M
+  area: 'internal/proxy ordered JSON failing-line lookup (the window of the earliest failing evaluation)'
+  loki: 'the series of a failing line inside the first evaluated window that holds one'
+  proxy: 'the series of a failing line outside the evaluated windows'
+  planned_test: 'TestParserErrorsUnderWrappersMatchLoki (internal/querycorpus); TestOrderedJSONSpanErrorNamesEarliestFailingSeries (internal/proxy)'
+  note: 'The span rule (keep the failure of the earliest evaluation whose window holds a failing row) closes it once the __error__ key read lands first.'
+  clusters: []

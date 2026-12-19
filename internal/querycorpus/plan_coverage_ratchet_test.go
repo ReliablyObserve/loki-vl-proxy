@@ -184,6 +184,80 @@ func TestMetricCoverageDirections(t *testing.T) {
 	}
 }
 
+// readMetricSection reads the loki_metric_differential section of a query-plan.json file (an empty section when the
+// file has none).
+func readMetricSection(t *testing.T, p string) metricSection {
+	t.Helper()
+	b, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var file map[string]json.RawMessage
+	if err := json.Unmarshal(b, &file); err != nil {
+		t.Fatal(err)
+	}
+	var s metricSection
+	if raw, ok := file["loki_metric_differential"]; ok {
+		if err := json.Unmarshal(raw, &s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return s
+}
+
+// metricUpdateBaseline is the section a re-record (LVP_QUERY_PLAN_UPDATE=1) is held to, and where it comes from: the
+// base commit's section when LVP_PLAN_COVERAGE_BASE names its query-plan.json and it has coverage counts (the rule
+// TestMetricCoverageAgainstBase holds a pull request to), else the saved section.
+func metricUpdateBaseline(t *testing.T, saved metricSection) (metricSection, string) {
+	t.Helper()
+	if path := os.Getenv(metricCoverageBaseEnv); path != "" {
+		if base := readMetricSection(t, path); base.Compared > 0 {
+			return base, "the base commit's section (" + metricCoverageBaseEnv + ")"
+		}
+	}
+	return saved, "the saved section"
+}
+
+// TestMetricUpdateHeldToTheBase holds the re-record's baseline to examples: with LVP_PLAN_COVERAGE_BASE set, a count
+// that grows against the base is refused, and one that falls against the base while it grows against the saved
+// section is written; unset, the saved section is the baseline.
+//
+// conformance: architecture-syntax-package-layering
+func TestMetricUpdateHeldToTheBase(t *testing.T) {
+	section := func(differ int) metricSection {
+		return metricSection{Compared: 100, PlanRouted: 60, PlanDelegated: 40, DelegatedDifferRows: differ}
+	}
+	write := func(s metricSection) string {
+		b, err := json.Marshal(map[string]metricSection{"loki_metric_differential": s})
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := filepath.Join(t.TempDir(), "query-plan.json")
+		if err := os.WriteFile(p, b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	saved := section(170)
+	t.Setenv(metricCoverageBaseEnv, write(section(258)))
+	baseline, _ := metricUpdateBaseline(t, saved)
+	if v := metricCoverageViolations(baseline, section(171), false); len(v) != 0 {
+		t.Errorf("a count that falls against the base is refused: %v", v)
+	}
+	if v := metricCoverageViolations(baseline, section(259), false); len(v) != 1 {
+		t.Errorf("a count that grows against the base: %v, want one violation", v)
+	}
+	t.Setenv(metricCoverageBaseEnv, write(metricSection{}))
+	if baseline, _ := metricUpdateBaseline(t, saved); baseline.DelegatedDifferRows != 170 {
+		t.Errorf("a base with no coverage counts: the baseline has %d differing rows, want the saved 170", baseline.DelegatedDifferRows)
+	}
+	t.Setenv(metricCoverageBaseEnv, "")
+	baseline, _ = metricUpdateBaseline(t, saved)
+	if v := metricCoverageViolations(baseline, section(171), false); len(v) != 1 {
+		t.Errorf("without a base, a count that grows against the saved section: %v, want one violation", v)
+	}
+}
+
 // TestMetricCoverageAgainstBase holds the loki_metric_differential section to the one of the base commit, when
 // LVP_PLAN_COVERAGE_BASE names a file holding the base's conformance/registry/query-plan.json (a pull request's check;
 // unset, the test has no base and skips).
@@ -194,24 +268,7 @@ func TestMetricCoverageAgainstBase(t *testing.T) {
 	if path == "" {
 		t.Skip(metricCoverageBaseEnv + " names the base commit's query-plan.json")
 	}
-	read := func(p string) metricSection {
-		b, err := os.ReadFile(p)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var file map[string]json.RawMessage
-		if err := json.Unmarshal(b, &file); err != nil {
-			t.Fatal(err)
-		}
-		var s metricSection
-		if raw, ok := file["loki_metric_differential"]; ok {
-			if err := json.Unmarshal(raw, &s); err != nil {
-				t.Fatal(err)
-			}
-		}
-		return s
-	}
-	base, head := read(path), read(planPath)
+	base, head := readMetricSection(t, path), readMetricSection(t, planPath)
 	if base.Compared == 0 {
 		t.Skip("the base commit's section has no coverage counts yet")
 	}

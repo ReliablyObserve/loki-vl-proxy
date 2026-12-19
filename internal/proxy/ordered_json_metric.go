@@ -3699,6 +3699,20 @@ func (plan *orderedJSONMetricPlan) setParserHints() {
 	}
 }
 
+// withoutGroupingHints sets the parser hints of the plan's range as the query the client sent reads them, when the
+// grouping is keepSeriesGrouping's synthetic one under a sum with no label (foldsKeepGrouping): Loki needs no label of
+// the range then but those its filters read, so its parser skips every line (no JSONParserErr) when none is needed.
+// The plan still groups the rows by the kept labels; with no label extracted they fall into one series, whose sum is
+// the client's answer.
+func (plan *orderedJSONMetricPlan) withoutGroupingHints() {
+	grouping := plan.grouping
+	plan.grouping = nil
+	plan.earlyFilters = nil
+	plan.setParserHints()
+	plan.grouping = grouping
+	plan.setMixedProjectionLabel()
+}
+
 // setMixedProjectionLabel narrows only the mutable parser labels. Collision
 // provenance and raw metadata validation still use the complete original base.
 func (plan *orderedJSONMetricPlan) setMixedProjectionLabel() {
@@ -3983,7 +3997,7 @@ func (plan *orderedJSONMetricPlan) processWithContext(ctx context.Context, line 
 				}
 			}
 		case stage.filter != nil:
-			if !stage.filter.Matches(labels[stage.filter.Field]) {
+			if !stage.filter.Matches(rowFilterValue(stage.filter.Field, labels)) {
 				return nil, false, nil
 			}
 		case stage.line != nil:
@@ -3997,7 +4011,47 @@ func (plan *orderedJSONMetricPlan) processWithContext(ctx context.Context, line 
 			}
 		}
 	}
+	plan.finishRowLabels(labels)
 	return labels, true, nil
+}
+
+// rowFilterValue is the value a label filter reads from a row's labels: for __error__ and __error_details__ the error
+// a parser of the plan set (generatedErrorKey), never a key of the line named alike.
+func rowFilterValue(field string, labels map[string]string) string {
+	switch field {
+	case errorLabel:
+		return labels[generatedErrorKey]
+	case errorDetailsLabel:
+		return labels[generatedErrorDetailsKey]
+	}
+	return labels[field]
+}
+
+// finishRowLabels removes the parser's error keys from a row's labels once its stages ran. Without a parser error the
+// sample keeps only the labels its grouping names, so a key of the line named __error__ outside it leaves no error on
+// the series (semantics/json-key-named-error-label).
+func (plan *orderedJSONMetricPlan) finishRowLabels(labels map[string]string) {
+	if labels[generatedErrorKey] == "" {
+		for _, name := range []string{errorLabel, errorDetailsLabel} {
+			if plan.groupingDrops(name) {
+				delete(labels, name)
+			}
+		}
+	}
+	delete(labels, generatedErrorKey)
+	delete(labels, generatedErrorDetailsKey)
+}
+
+// groupingDrops reports whether an aggregation's grouping, which Loki applies to each sample when no parser error is
+// set, leaves out the label name.
+func (plan *orderedJSONMetricPlan) groupingDrops(name string) bool {
+	if !plan.aggregated {
+		return false
+	}
+	if plan.grouping == nil {
+		return true
+	}
+	return slices.Contains(plan.grouping.Labels, name) == plan.grouping.Without
 }
 
 // applyRowStage is a stage of a row that neither parses keys nor filters: an unpack, of which only the parser error
@@ -4026,7 +4080,14 @@ func applyOrderedJSONFields(stage orderedJSONStage, labels map[string]string) {
 	if stage.keep && len(stage.fields) == 0 && len(stage.match) == 0 {
 		return
 	}
-	for name, value := range labels {
+	for key, value := range labels {
+		name := key
+		switch key {
+		case generatedErrorKey:
+			name = errorLabel // a drop of __error__ drops the parser's error too
+		case generatedErrorDetailsKey:
+			name = errorDetailsLabel
+		}
 		if stage.keep && (name == "__error__" || name == "__error_details__" || name == "__preserve_error__") {
 			continue
 		}
@@ -4035,7 +4096,7 @@ func applyOrderedJSONFields(stage orderedJSONStage, labels map[string]string) {
 			matched = matched || (condition.Field == name && condition.Matches(value))
 		}
 		if matched != stage.keep {
-			delete(labels, name)
+			delete(labels, key)
 		}
 	}
 }
@@ -4227,6 +4288,15 @@ func orderedJSONScalarType(kind jsonparser.ValueType) bool {
 	}
 }
 
+// generatedErrorKey and generatedErrorDetailsKey hold, beside a row's labels while its stages run, the error a parser
+// of the plan set: a filter on __error__ or __error_details__ reads it, never a key of the line that sanitizes to the
+// same name (semantics/json-key-named-error-label: a JSON line holding "__error__":"z" fails __error__!="" in Loki).
+// No label name holds a NUL byte, so neither collides with a parsed key; processWithContext removes both.
+const (
+	generatedErrorKey        = "\x00error"
+	generatedErrorDetailsKey = "\x00error_details"
+)
+
 func (plan *orderedJSONMetricPlan) recordJSONError(labels map[string]string, err error) error {
 	if err == nil || errors.Is(err, errOrderedJSONHintsComplete) {
 		return nil
@@ -4236,6 +4306,7 @@ func (plan *orderedJSONMetricPlan) recordJSONError(labels map[string]string, err
 	}
 	labels["__error__"] = "JSONParserErr"
 	labels["__error_details__"] = err.Error()
+	labels[generatedErrorKey], labels[generatedErrorDetailsKey] = "JSONParserErr", err.Error()
 	if plan.preserveError {
 		labels["__preserve_error__"] = "true"
 	}
@@ -4260,6 +4331,9 @@ func orderedJSONScalar(value []byte, kind jsonparser.ValueType) string {
 }
 
 func (plan *orderedJSONMetricPlan) acceptExtractedLabel(name, value string) bool {
+	if name == errorLabel || name == errorDetailsLabel {
+		return true // a filter on these reads the parser's error, not a key named alike (generatedErrorKey)
+	}
 	for _, filter := range plan.earlyFilters {
 		if filter.Field == name {
 			return filter.Matches(value)
@@ -4597,20 +4671,18 @@ func (p *Proxy) readOrderedJSONMetricSpan(ctx context.Context, plan *orderedJSON
 	// The phase filter is injected only for disjoint unpack windows. Its
 	// scratch field must not become structured metadata in a pipeline error.
 	phasedUnpack := plan.split == jsonSplitUnpack && step > plan.window
-	var firstErr *orderedJSONPipelineError
-	var firstTS int64
+	fail := spanFailure{phased: phasedUnpack}
 	var row map[string]string
 	for scanner.Scan() {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		if limited.N <= 0 {
-			reader.noteRowOverBytes(scanner.Bytes())
-			return orderedJSONResponseLimitError(reader.maxBytes)
+			return fail.overBytes(ctx, reader, scanner.Bytes())
 		}
 		reader.rows++
 		if reader.rows > reader.limit {
-			return manualRowLimitError(reader.limit)
+			return fail.atBound(ctx, manualRowLimitError(reader.limit))
 		}
 		row, err = reader.decodeSpanRow(scanner, row)
 		if err != nil {
@@ -4625,11 +4697,15 @@ func (p *Proxy) readOrderedJSONMetricSpan(ctx context.Context, plan *orderedJSON
 		}
 		if phasedUnpack {
 			delete(row, "__lvp_window_phase")
-			if firstErr != nil && ts >= firstTS {
-				continue
-			}
+		}
+		if fail.err != nil && ts >= fail.ts {
+			continue
 		}
 		if done, err := p.memoRowSample(ctx, reader, row, ts); done {
+			if failure, ok := err.(*orderedJSONPipelineError); ok {
+				fail.err, fail.ts = failure, ts
+				continue
+			}
 			if err != nil {
 				return err
 			}
@@ -4642,15 +4718,16 @@ func (p *Proxy) readOrderedJSONMetricSpan(ctx context.Context, plan *orderedJSON
 		}
 		labels, value, keep, err := sample(ctx, ts, row, base, desc, &reader.levels)
 		if err != nil {
-			// Raw rows arrive unordered. Keep the earliest visible failure
-			// in this span without sorting or issuing another backend read.
-			if failure, ok := err.(*orderedJSONPipelineError); phasedUnpack && ok {
-				firstErr, firstTS = failure, ts
+			// Raw rows arrive unordered. Keep the earliest visible failure in this span without sorting or issuing
+			// another backend read: Loki fails at the first evaluation whose window holds a failing line, and an
+			// earlier line's first evaluation is never later.
+			if failure, ok := err.(*orderedJSONPipelineError); ok {
+				fail.err, fail.ts = failure, ts
 				continue
 			}
 			return err
 		}
-		if firstErr != nil || !keep || labelsHoldReplacementChar(labels) {
+		if fail.err != nil || !keep || labelsHoldReplacementChar(labels) {
 			continue
 		}
 		if err := p.addOrderedJSONRowSample(ctx, reader, canonicalLabelsKey(labels), labels, ts, value); err != nil {
@@ -4661,13 +4738,40 @@ func (p *Proxy) readOrderedJSONMetricSpan(ctx context.Context, plan *orderedJSON
 		return err
 	}
 	if limited.N <= 0 {
-		return orderedJSONResponseLimitError(reader.maxBytes)
+		return fail.atBound(ctx, orderedJSONResponseLimitError(reader.maxBytes))
 	}
 	// An incomplete span cannot establish which failure came first.
-	if firstErr != nil && ctx.Err() == nil {
-		return firstErr
+	if fail.err != nil && ctx.Err() == nil {
+		return fail.err
 	}
 	return ctx.Err()
+}
+
+// spanFailure is the earliest failing row a span read holds (err, at ts). When the read passes its row or byte bound
+// it answers that row's pipeline error, which is never later than the first failing row VictoriaLogs returned, so a
+// busy window after a failing line still fails fast with the pipeline error. The disjoint unpack windows (phased)
+// keep their bound and are read again in parts instead.
+type spanFailure struct {
+	err    *orderedJSONPipelineError
+	ts     int64
+	phased bool
+}
+
+// atBound is the answer of a read that passed a bound: the earliest failing row's error, else limitErr.
+func (f *spanFailure) atBound(ctx context.Context, limitErr error) error {
+	if f.err != nil && !f.phased && ctx.Err() == nil {
+		return f.err
+	}
+	return limitErr
+}
+
+// overBytes is atBound for the byte bound, which notes the row past it when no failing row answers.
+func (f *spanFailure) overBytes(ctx context.Context, reader *orderedJSONRowReader, row []byte) error {
+	if err := f.atBound(ctx, nil); err != nil {
+		return err
+	}
+	reader.noteRowOverBytes(row)
+	return orderedJSONResponseLimitError(reader.maxBytes)
 }
 
 // addOrderedJSONRowSample adds a row's sample to its series, key the series' canonicalLabelsKey.
@@ -4770,16 +4874,17 @@ func (p *Proxy) orderedJSONPlanSample(lt *LabelTranslator, plan *orderedJSONMetr
 }
 
 // orderedJSONSpanRowError is the error a row whose pipeline set __error__ answers (none when the row keeps the label
-// with __preserve_error__): Loki's pipeline error, which for an unpack split names the failing sample's labels with
-// the level its ingest set.
+// with __preserve_error__): Loki's pipeline error, which names the failing sample's labels with the level its ingest
+// set.
 func (p *Proxy) orderedJSONSpanRowError(ctx context.Context, plan *orderedJSONMetricPlan, row, labels map[string]string) error {
 	if labels["__error__"] == "" || labels["__preserve_error__"] == "true" {
 		return nil
 	}
-	if plan.split == jsonSplitUnpack {
-		if pipelineErr := p.orderedJSONRowPipelineError(ctx, plan, row); pipelineErr != nil {
-			return pipelineErr
-		}
+	// The failing sample's labels with the level Loki's ingest stored with the line, which the row's own labels lack
+	// when an aggregated plan reads no level (acceptDerivedLevel); the stages run again on them, so a drop or keep of
+	// the level applies as in Loki.
+	if pipelineErr := p.orderedJSONRowPipelineError(ctx, plan, row); pipelineErr != nil {
+		return pipelineErr
 	}
 	return lokiPipelineError(labels)
 }

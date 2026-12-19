@@ -1,0 +1,42 @@
+id: semantics/delegated-unwrap-series-labels-differ
+title: 'Delegated unwrap rows name series with another label set than Loki (open)'
+pending: true
+proves:
+  - loki_api_v1_query_range
+  - loki_api_v1_query
+consumer: explore
+why: |
+  An unwrap range function the plan does not route (its pipeline is evaluated by the unwrap route)
+  answers series that miss or add a label Loki's series carry: a parsed label, the unwrapped label, or
+  a stored label. The rows are listed with this case id in internal/querycorpus/testdata/loki-metric-
+  differential-delegated-known.json (field case); a row leaves the list when its answer equals Loki's.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'sum_over_time({app="uw"} | logfmt | unwrap amount [30s])'
+    start: '2025-12-31T23:00:00Z'
+    end: '2026-01-01T00:00:00Z'
+    step: '60'
+  headers:
+    X-Scope-OrgID: "0"
+  verify:
+    blocked_by: fixture
+    reason: "held by the recorded engine answers of the metric differential (the fixture's absolute hour is outside both stores' retention)"
+compare:
+  mode: observed
+  fields: [series labels]
+  expect: |
+    Every listed row's answer equal to Loki's.
+gap:
+  status: open
+  visual: none
+  visual_reason: 'a class of delegated rows held by the recorded differential; each row names its query'
+  impact: api-only
+  effort: L
+  area: 'internal/proxy metric routes the plan does not route (the delegation of each listed row)'
+  loki: 'the series labels of the unwrap range function'
+  proxy: 'series with a label missing or added'
+  planned_test: 'TestPlanMatchesLokiOnMetricQueries (internal/querycorpus); TestDelegatedKnownRowsNameARegistryCase (internal/querycorpus)'
+  note: 'A class of semantics/delegated-metric-rows-differ-from-loki, so that no listed row is anonymous.'
+  clusters: []

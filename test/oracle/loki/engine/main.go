@@ -37,6 +37,7 @@ import (
 	"time"
 
 	"github.com/go-kit/log"
+	"github.com/grafana/dskit/httpgrpc"
 	"github.com/grafana/dskit/user"
 	"github.com/grafana/loki/v3/pkg/iter"
 	"github.com/grafana/loki/v3/pkg/loghttp"
@@ -262,10 +263,15 @@ func answer(q *querier, lim limits, r Request) (a Answer) {
 }
 
 // badRequest is the answer to a request Loki's HTTP parameter parser rejects: the query frontend answers it 400
-// with the parser's text before any query runs.
+// with the parser's text before any query runs. The frontend's request decoder hands the parser's error up as a
+// 400 HTTP-over-gRPC error, which its handler writes with Loki's HTTP error writer: HTTP keeps that answer as it goes
+// on the wire.
 func badRequest(a Answer, err error) Answer {
 	a.Status = http.StatusBadRequest
 	a.Error = err.Error()
+	w := httptest.NewRecorder()
+	server.WriteError(httpgrpc.Errorf(http.StatusBadRequest, "%s", err.Error()), w)
+	a.HTTP = &HTTPAnswer{Status: w.Code, ContentType: w.Header().Get("Content-Type"), Body: w.Body.String()}
 	return a
 }
 

@@ -105,6 +105,12 @@ func routeEvaluated(p *queryplan.Plan, prof Profile, req RouteRequest) (QueryRou
 		if r.Fold == FoldPushed {
 			r.Fold = FoldRows
 		}
+		if combinesStreamMax(rank, operand, *r) {
+			// The handlers answer a max whose stats count each stream first from the stats route, with the full
+			// detected_level chain: the presence probe only narrows the chain, so the read is the one it would be
+			// without it, and the route stays at one read.
+			r.LevelProbe = false
+		}
 		if ranksEveryStep(rank, *r) {
 			// The ranking needs every series of each step: the series of the stream are read as raw rows, which the
 			// rule does not decide yet, and a grouping by labels as one grid of rows. Ungrouped stats are one series.
@@ -135,6 +141,14 @@ func chainHoldsSeriesAgg(n queryplan.Node) bool {
 		}
 		return false
 	}
+}
+
+// combinesStreamMax reports a topk or bottomk over a max (not a without) whose stats group by the stream: it
+// combines the streams' series in a stats pipe of its own, which the handlers read from the stats route.
+func combinesStreamMax(rank *queryplan.Rank, operand queryplan.Node, r MetricRoute) bool {
+	agg, ok := operand.(*queryplan.VectorAgg)
+	return ok && (rank.Op == logql.VectorTopK || rank.Op == logql.VectorBottomK) && agg.Op == logql.VectorMax &&
+		(agg.By == nil || !agg.By.Without) && r.StreamGrouped
 }
 
 // ranksEveryStep reports whether the handlers rank every series of each step of the operand route r of a topk or

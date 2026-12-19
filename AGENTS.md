@@ -79,6 +79,13 @@ by default.
   evaluator is written from LogQL's documented meaning, never from Loki's code, and a test holds it to recorded
   answers over the domain it is used on (`TestTopKReferenceMatchesRecordedLoki`,
   `TestVectorFoldReferenceMatchesRecordedLoki`, `TestUnwrapWindowReferenceMatchesRecordedLoki`, ...).
+- Loki's engine makes random choices (the series a pipeline error names, the series kept at a topk or bottomk tie,
+  the order of a float sum). A recorded differential never accepts one by matching text: the metric differential
+  records, per request, Loki's first failing step and one complete wire answer per series it names there, Loki's
+  answer to a ranking's operand (the ranking read from the plan), and per point the values another float order gives,
+  and accepts a run only when it equals one of those answers or values to the byte or digit, or a tie the operand proves
+  (`internal/querycorpus/loki_random_choice_test.go`). Its classes must not depend on which answer the recording
+  holds; a new differential reuses those helpers.
 - Ingest-time values Loki adds (`service_name` from `app`, `detected_level` as structured metadata) are written
   into the recorded data explicitly, as Loki's documented ingest gives them.
 - Loki's ingest-time `detected_level` has no oracle (the engine has no ingest): its answers are recorded from a real

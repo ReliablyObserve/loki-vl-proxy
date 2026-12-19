@@ -1,0 +1,51 @@
+id: quality/metric-recording-scheduler-independent
+title: 'A recorded metric row replays with the same VictoriaLogs requests on one thread as on many'
+pending: true
+proves:
+  - architecture-syntax-package-layering
+consumer: operator
+why: |
+  Where the handler races its probes (the parse-risk checks beside a stats attempt), the first risky verdict cancels
+  the others, so which requests reach VictoriaLogs depended on which probe answered first. The answer did not change:
+  a risky verdict discards the stats either way. The recorded differentials held the requests one schedule sent, so
+  a replay on one thread asked for 84 requests the record lacked (the presence probe and the narrowed level chain of
+  14 logfmt and detected_level rows), the live check against the oracles failed now and then, and three replays ran
+  a run again until it matched. Every differential run is now marked deterministic: every probe and the stats a
+  verdict discards run to their end before the verdict is read, so a run sends the same requests on every schedule,
+  and each run is run once.
+
+  A marked run also reads and writes no remembered window verdict (coveredWindowProbe): the parts of one read would
+  otherwise probe what the others had not yet covered. That alone made the route parity harness, which marks its
+  requests too, count one more cold VictoriaLogs call for each identical operand (`rate(x) / rate(x)`: BinOp 39 calls
+  on each grid, VectorAgg 2). A run marked by WithDeterministicProbes now checks an identical window once and shares
+  the answer with every part that asks for it (deterministicMark.window, TestDeterministicMarkChecksAWindowOnce); only
+  the exact window is shared, so the calls do not depend on which part asks first, and a failed check is not shared.
+  An unmarked request takes the code path it took before (the remembered verdict), so production calls do not change.
+  A whole-run comparison of unmarked requests cannot prove that by equality: two unmarked route parity runs of the
+  same code differ on 116 rows (their probes race; 47313 and 47302 cold calls in all), and unmarked runs before and
+  after this change differ on 117 rows (47313 and 47299), inside that band. The proof is the code path (a context
+  without the mark reaches the remembered verdict as before) and the coveredWindowProbe tests.
+  What the mark still checks apart is a window inside another of the same request: the operands of
+  `sum(rate({app="api"}[5m])) - sum(rate({app="api"}[1m]))` and of
+  `sum_over_time({namespace="prod"} | unwrap c [5m]) or avg by (a, b) (count_over_time({namespace="prod"}[1m]))`
+  (one call each on the step<range and 24h-chunk grids, BinOp 1249 to 1251). Sharing a covering window would make
+  the calls depend on which operand asks first.
+request:
+  scope: test
+  entry: 'go test ./internal/querycorpus -run "^(TestMetricReplayOnOneThreadSendsTheRecordedRequests|TestPlanMatchesLokiOnMetricQueries)$"'
+compare:
+  mode: exact
+  expect: |
+    Every recorded run sends only recorded requests at GOMAXPROCS=1 and at the CI default, with no second run; the
+    live recording (LVP_RUN_ORACLES=1 LVP_LOKI_DIFF_CHECK=1) equals the committed one.
+gap:
+  status: fixed
+  fixed_by: 'this branch (fix/outer-by-level-label); the PR number once it is opened'
+  impact: edge
+  effort: S
+  area: 'internal/querycorpus/plan_loki_vl_metric_diff_proxy_test.go'
+  loki: 'n/a (test harness)'
+  proxy: 'the recorded request set depended on goroutine scheduling; replays ran again until they matched'
+  planned_test: 'TestMetricReplayOnOneThreadSendsTheRecordedRequests, TestPlanMatchesLokiOnMetricQueries (internal/querycorpus); TestDeterministicMarkChecksAWindowOnce, TestPlanRouteParity (internal/proxy)'
+  note: 'Planner/AST: test-only. The proxy marks no request itself (internal/proxy/deterministic_probes.go); production keeps racing its probes.'
+  clusters: []

@@ -19,10 +19,11 @@ why: |
     parser hints (`sum by (__error__) (...)`): Loki preserves the error and does
     not fail; the proxy does not model logfmt parser errors and may fail it
     (`| json` lines are modelled);
-  - a pipeline the confirmation does not re-derive (`| pattern`, `| json a="b"`,
+  - a pipeline the confirmation does not re-derive (`| json a="b"`,
     `| logfmt` with arguments, `| label_format` writing the unwrapped label, a
     second `| line_format`): a counted row is not confirmed and the query
-    answers 200.
+    answers 200. `| pattern` and a keep stage before the unwrap are confirmed
+    since semantics/unwrap-conversion-error-keep-and-pattern.
 
   `sum(quantile_over_time(0.5, {app="payment-service"} | logfmt | unwrap tx_id [5m]))`,
   `max(quantile_over_time(...))` and

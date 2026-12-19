@@ -3,6 +3,7 @@ package proxy
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -16,10 +17,12 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translate"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translator"
 	"github.com/grafana/jsonparser"
 )
@@ -79,6 +82,21 @@ func unwrapErrorProbes(expr logqlpkg.Expr) []unwrapErrorProbe {
 		walk(expr, nil)
 	}
 	return out
+}
+
+// unwrapProbeKeepsOnlyRejected reports a probe with a filter after the unwrap that keeps only the samples the
+// conversion rejects (lower.UnwrapRejectedOnlyFilter). The typed lowering writes that filter after the gate
+// (rejectedOnlyConstruct, servesRejectedOnly), where the check counts and reads the rejected rows. A query the
+// lowering does not serve (the lowering off, or a plan it cannot write) is the string translator's, which writes the
+// filter ahead of the gate: its answer stays the one it gave before the lowering served the construct, with no
+// conversion check (semantics/unwrap-conversion-error-postfilter-forms, lowering off).
+func unwrapProbeKeepsOnlyRejected(probe unwrapErrorProbe) bool {
+	for _, st := range probe.post {
+		if lf, ok := st.(*logqlpkg.LabelFilterStage); ok && lower.UnwrapRejectedOnlyFilter(lf) {
+			return true
+		}
+	}
+	return false
 }
 
 // dropsErrorLabel reports a bare drop of __error__ in stages.
@@ -143,7 +161,9 @@ func unwrapErrorProbeFor(ra *logqlpkg.RangeAggregation, parent *logqlpkg.VectorA
 // failed can pass them (Loki then fails the query), known whether the detection evaluates them the way Loki does.
 // A filter on __error__ or __error_details__ is decided here: at that point Loki holds __error__ as
 // SampleExtractionErr and __error_details__ empty (recorded). VictoriaLogs' rows hold neither, so a filter that
-// keeps Loki's failing line but drops a VictoriaLogs row hides the line from the counter: not evaluated. A string
+// keeps Loki's failing line but drops a VictoriaLogs row hides the line from the counter: not evaluated, unless it
+// keeps only the rejected samples (lower.UnwrapRejectedOnlyFilter), which the plan writes after the gate as a read of
+// the flagged rows (semantics/unwrap-conversion-error-rejected-only-filters). A string
 // filter on another label is evaluated per line (unwrapLabelFilterKeeps). Anything else (a numeric comparison, a
 // group, and, or) is not evaluated.
 func unwrapErrorPostFilters(post []logqlpkg.Stage) (fails, known bool) {
@@ -174,7 +194,7 @@ func unwrapErrorPostFilters(post []logqlpkg.Stage) (fails, known bool) {
 		switch {
 		case !lokiKeeps:
 			fails = false
-		case !vlKeeps:
+		case !vlKeeps && !lower.UnwrapRejectedOnlyFilter(lf):
 			return false, false
 		}
 	}
@@ -297,7 +317,10 @@ func unwrapLookupQuery(base, field, conv string) string {
 
 // unwrapBadField is the counting gate's flag: 0 a value that makes a sample, 1 a value the conversion rejects,
 // 2 nan, 3 infinity (read as inf, then 0).
-const unwrapBadField = "__lvp_bad"
+const unwrapBadField = translate.UnwrapRejectedField
+
+// unwrapRejectedOnlyPipe is translate.UnwrapRejectedOnlyPipe as one pipe of unwrapSplitPipes.
+var unwrapRejectedOnlyPipe = strings.TrimPrefix(translate.UnwrapRejectedOnlyPipe, " | ")
 
 // unwrapGateFieldRE finds the pipe that may start an unwrap gate: the format pipe of a stringified gate (group 1)
 // or the filter of a text gate (group 2).
@@ -344,6 +367,31 @@ func unwrapCountingRewrite(query string, accept func(field, conv string) (errors
 	}
 	base = query[:at]
 	return base + unwrapCountedGateMode(field, conv, errors, stringify) + rest, base, field, conv, errors, true
+}
+
+// unwrapRejectedOnlyRows rewrites a raw-row read whose plain unwrap gate is followed by the filter that keeps only
+// the rejected samples (translate.UnwrapRejectedOnlyPipe) into the counting gate with that filter: the plain gate
+// drops the rows the filter keeps, so the read held no row, where the counting gate flags them and the filter keeps
+// them. The evaluator then reads the rows whose value does not convert, makes no sample of them and reports them to
+// the conversion check (reportUnwrapRejectedRow), as Loki keeps only those samples and fails on the first one
+// (semantics/unwrap-conversion-error-rejected-only-filters). Any other query is returned unchanged.
+func unwrapRejectedOnlyRows(query string) string {
+	if !strings.Contains(query, translate.UnwrapRejectedOnlyPipe) {
+		return query
+	}
+	for _, m := range unwrapGateFieldRE.FindAllStringSubmatchIndex(query, -1) {
+		name, form, ok := translator.UnwrapGateMarker(query[m[0]:m[1]])
+		if !ok {
+			continue
+		}
+		for _, c := range []string{"", "duration", "bytes"} {
+			gate := translator.UnwrapGateForForm(name, c, form)
+			if strings.HasPrefix(query[m[0]:], gate+translate.UnwrapRejectedOnlyPipe) {
+				return query[:m[0]] + unwrapCountedGateMode(name, c, true, form) + query[m[0]+len(gate):]
+			}
+		}
+	}
+	return query
 }
 
 // unwrapGroupStatsByFlag adds the flag to the grouping of every stats pipe of rest (the pipes after the gate) but a
@@ -429,6 +477,11 @@ var unwrapRowPipes = []string{"math ", "unpack_json ", "unpack_logfmt ", "delete
 // unwrapRowPipe reports a pipe the flag passes: a row-wise pipe, or a filter on the proxy's own fields (the window
 // phase, the rate's presence), which flagged rows pass like any other.
 func unwrapRowPipe(pipe string) bool {
+	if pipe == unwrapRejectedOnlyPipe {
+		// The lowering's filter after the gate of a query that keeps only the rejected samples: it keeps the
+		// flagged rows the counter reads.
+		return true
+	}
 	if strings.HasPrefix(pipe, "filter __lvp_") {
 		return !strings.Contains(pipe, " or ") && !strings.Contains(pipe, unwrapBadField)
 	}
@@ -1094,10 +1147,15 @@ type unwrapCheck struct {
 	looked             map[unwrapHit]bool
 	// query is the request's query as it arrived, the key of the recent errors.
 	query string
+	// readFrom is the earliest start of the request's counting stats_query_range reads, zero when none ran: a read
+	// that starts after the first evaluation window's start (a shifted read of a range longer than the step) counts
+	// no line of that window's early part.
+	readFrom time.Time
 
-	// json is the request's JSON parser error detection, nil when the query
-	// has nothing to check (json_parser_error_check.go).
-	json *jsonErrorCheck
+	// jsonCheck is the request's JSON parser error detection, nil when the query has nothing to check
+	// (json_parser_error_check.go). It is attached after the conversion check started its first-slice probe
+	// (startNumericFirstSlice), whose calls read it concurrently, so it is read through jsonErr.
+	jsonCheck atomic.Pointer[jsonErrorCheck]
 	// numericFailure holds an unconfirmed numeric error flag. Such an answer
 	// must fail closed rather than cache a success with a flagged group missing.
 	numericFailure error
@@ -1118,6 +1176,11 @@ type unwrapCheck struct {
 type unwrapFirstWindow struct {
 	done chan struct{}
 	err  *orderedJSONPipelineError
+}
+
+// jsonErr is the request's JSON parser error detection, nil when the query has nothing to check.
+func (c *unwrapCheck) jsonErr() *jsonErrorCheck {
+	return c.jsonCheck.Load()
 }
 
 // unwrapCheckFrom returns the request's check, nil when the request has none.
@@ -1192,6 +1255,9 @@ func (c *unwrapCheck) countingStatsQuery(path string, params url.Values) (_ url.
 	}
 	span := unwrapVLSpan(params)
 	heavy := errors && c.firstMinSpan > 0 && isHeavyBackendRequest(path, params, c.firstMinSpan)
+	if errors && path == "/select/logsql/stats_query_range" {
+		c.noteReadFrom(unwrapParamTime(params.Get("start")))
+	}
 	strip := func(body []byte) ([]byte, error) {
 		stripped, times, err := stripUnwrapFlags(body, nan)
 		if err != nil {
@@ -1218,6 +1284,38 @@ func (c *unwrapCheck) countingStatsQuery(path string, params url.Values) (_ url.
 		return stripped, nil
 	}
 	return out, strip, projection, true
+}
+
+// noteReadFrom remembers the start of a counting read, keeping the earliest.
+func (c *unwrapCheck) noteReadFrom(from time.Time) {
+	if from.IsZero() {
+		return
+	}
+	c.mu.Lock()
+	if c.readFrom.IsZero() || from.Before(c.readFrom) {
+		c.readFrom = from
+	}
+	c.mu.Unlock()
+}
+
+// missesFirstWindow reports a range request whose counting reads started after the start of the first evaluation
+// window of a probe of h: lines of that window before the read's start were never counted, and every one of them
+// belongs to the first evaluation time (they are older than the read, which starts at or before it), so Loki's first
+// failing step may be there with no hit to show it.
+func (c *unwrapCheck) missesFirstWindow(h unwrapHit, readFrom time.Time) bool {
+	if c.instant || c.step <= 0 || readFrom.IsZero() {
+		return false
+	}
+	probes := c.probesFor(h.field, h.conv)
+	if h.conv == numericFilterConversion {
+		probes = c.numericProbesFor(h.base)
+	}
+	for _, probe := range probes {
+		if from, _, _ := c.windows(probe); readFrom.After(from) {
+			return true
+		}
+	}
+	return false
 }
 
 // unwrapParamTime reads a VictoriaLogs time parameter (RFC 3339 or Unix time); zero when it is neither.
@@ -1397,9 +1495,18 @@ func (c *unwrapCheck) confirmUnwrap(ctx context.Context, p *Proxy) *orderedJSONP
 	heavy := c.heavy
 	hits := append([]unwrapHit(nil), c.hits[c.confirmed:]...)
 	c.confirmed = len(c.hits)
+	readFrom := c.readFrom
 	c.mu.Unlock()
 	if fw == nil && heavy != nil {
 		fw = c.startFirstWindow(*heavy, false)
+	}
+	if fw == nil && len(hits) > 0 {
+		earliest := slices.MinFunc(hits, func(a, b unwrapHit) int { return a.from.Compare(b.from) })
+		if c.missesFirstWindow(earliest, readFrom) {
+			// The read met a rejected value, so the answer fails: the first window, which the read did not count
+			// from its start, is looked up first, as for a heavy read.
+			fw = c.startFirstWindow(earliest, false)
+		}
 	}
 	if fw != nil {
 		// The lookup reads with the request's context and ends with it.
@@ -1472,7 +1579,7 @@ func (c *unwrapCheck) lookupHit(ctx context.Context, p *Proxy, probe unwrapError
 	if c.query != "" {
 		base = lower.UnwrapLookupBase(resolvedPlan(dynamicQuery(c.query)), base)
 	}
-	query := unwrapLookupQuery(base, h.field, h.conv)
+	query := unwrapLookupQuery(unwrapLookupRead(base), h.field, h.conv)
 	started := time.Now()
 	observe := func(outcome string) {
 		if probe.numeric {
@@ -1480,7 +1587,7 @@ func (c *unwrapCheck) lookupHit(ctx context.Context, p *Proxy, probe unwrapError
 		}
 	}
 	if probe.numeric {
-		query = h.base + " " + numericErrorLookupPipe
+		query = unwrapLookupRead(h.base) + " " + numericErrorLookupPipe
 		if !c.instant && c.step > probe.window {
 			query = withWindowPhaseFilter(ctx, query, c.start.Add(-probe.offset), c.step, probe.window)
 		}
@@ -1501,6 +1608,13 @@ func (c *unwrapCheck) lookupHit(ctx context.Context, p *Proxy, probe unwrapError
 			continue
 		}
 		visible = append(visible, row)
+	}
+	if own, narrowed := c.hitStepRows(probe, h, from, to, visible); narrowed {
+		if len(own) == 0 && len(visible) > 0 {
+			// The widened read returned rows of later steps only: the hit's own bucket is read alone.
+			return c.lookupHit(ctx, p, probe, h, h.from, h.to.Add(-1))
+		}
+		visible = own
 	}
 	if len(visible) == 0 {
 		if probe.numeric {
@@ -1558,6 +1672,46 @@ func (c *unwrapCheck) lookupHit(ctx context.Context, p *Proxy, probe unwrapError
 		observe(numericCheckUnconfirmed)
 	}
 	return nil
+}
+
+// hitStepRows keeps the rows of a hit's lookup whose first evaluation time is at most the hit's own (the evaluation
+// time its bucket's middle belongs to), earliest first: Loki fails at the first evaluation time holding a rejected
+// value, and a lookup widened around the hit can return rows of a later one first. narrowed is false where the rule
+// does not apply (an instant request, a numeric check, the hit's own bucket read alone).
+func (c *unwrapCheck) hitStepRows(probe unwrapErrorProbe, h unwrapHit, from, to time.Time, rows []map[string]string) (own []map[string]string, narrowed bool) {
+	if c.instant || c.step <= 0 || probe.numeric || !from.Before(h.from) && !to.After(h.to.Add(-1)) {
+		return rows, false
+	}
+	limit := c.firstStepAt(h.from.Add(h.to.Sub(h.from)/2), probe)
+	type timed struct {
+		at  int64
+		row map[string]string
+	}
+	var kept []timed
+	for _, row := range rows {
+		ts, err := time.Parse(time.RFC3339Nano, row["_time"])
+		if err != nil {
+			continue
+		}
+		if at := c.firstStepAt(ts, probe); at <= limit {
+			kept = append(kept, timed{at, row})
+		}
+	}
+	slices.SortStableFunc(kept, func(a, b timed) int { return cmp.Compare(a.at, b.at) })
+	for _, k := range kept {
+		own = append(own, k.row)
+	}
+	return own, true
+}
+
+// firstStepAt is the first evaluation time (Unix nanoseconds) whose window holds a line at ts (stored time).
+func (c *unwrapCheck) firstStepAt(ts time.Time, probe unwrapErrorProbe) int64 {
+	at := ts.UnixNano() + int64(probe.offset)
+	start, step := c.start.UnixNano(), int64(c.step)
+	if at <= start {
+		return start
+	}
+	return start + (at-start+step-1)/step*step
 }
 
 // windows are the bounds of the lines Loki reads for probe, in the stored time (the offset applied): from is
@@ -1640,6 +1794,17 @@ func orderedJSONScalarText(value []byte, kind jsonparser.ValueType) string {
 		}
 	}
 	return string(value)
+}
+
+// unwrapLookupRead is base as the conversion check reads its flagged rows: a keep stage's fields pipe keeps
+// _stream_id too, so each row can be read again as stored (unwrapStoredRow, unwrapStoredRows). Without it a keep
+// before the unwrap left the rows without their id, no row was replayed and Loki's error was lost. Every other
+// read is base as it is.
+func unwrapLookupRead(base string) string {
+	if out, ok := logsql.FieldsKeepStreamID(base); ok {
+		return out
+	}
+	return base
 }
 
 // unwrapFormattedField carries the lookup's line (after the query's line_format stages) with the stored row.
@@ -2074,21 +2239,34 @@ func unwrapParseLine(stage *logqlpkg.ParserStage, line string, labels map[string
 		}
 		unwrapPackedLabels(line, add)
 		return true
-	case logqlpkg.ParserRegexp:
-		re, err := regexp.Compile(unwrapRegexpParam(stage.Param))
-		if err != nil {
-			return false
-		}
-		m := re.FindStringSubmatch(line)
-		for i, name := range re.SubexpNames() {
-			if name == "" || i >= len(m) || m == nil {
-				continue
-			}
-			add(name, m[i], false)
-		}
-		return true
+	case logqlpkg.ParserRegexp, logqlpkg.ParserPattern:
+		return unwrapParseCaptures(stage, line, labels, parsed, add)
 	}
 	return false
+}
+
+// unwrapParseCaptures is a regexp or pattern parser over line: its named captures are parsed labels. The pattern
+// parser is the one the template evaluator runs (recorded from Loki's engine: TestTemplateParsersMatchLoki).
+func unwrapParseCaptures(stage *logqlpkg.ParserStage, line string, labels map[string]string, parsed map[string]bool, add func(name, value string, last bool)) bool {
+	if stage.Type == logqlpkg.ParserPattern {
+		if stage.Param == "" {
+			return false
+		}
+		templatePatternParse(stage.Param, line, labels, parsed)
+		return true
+	}
+	re, err := regexp.Compile(unwrapRegexpParam(stage.Param))
+	if err != nil {
+		return false
+	}
+	m := re.FindStringSubmatch(line)
+	for i, name := range re.SubexpNames() {
+		if name == "" || i >= len(m) || m == nil {
+			continue
+		}
+		add(name, m[i], false)
+	}
+	return true
 }
 
 // unwrapParseList is a json or logfmt stage with an extraction list over line (false: not reproduced).
@@ -2250,7 +2428,11 @@ func (p *Proxy) startUnwrapConversionCheck(w http.ResponseWriter, r *http.Reques
 	if err != nil {
 		return r, nil
 	}
-	check := &unwrapCheck{probes: unwrapErrorProbes(expr), instant: !isRange, query: logql}
+	probes := unwrapErrorProbes(expr)
+	if slices.ContainsFunc(probes, unwrapProbeKeepsOnlyRejected) && !p.servesRejectedOnly(p.labelsFor(r.Context()), logql) {
+		probes = slices.DeleteFunc(probes, unwrapProbeKeepsOnlyRejected)
+	}
+	check := &unwrapCheck{probes: probes, instant: !isRange, query: logql}
 	if len(check.probes) == 0 && !unwrapExprHasUnwrap(expr) {
 		return r, nil
 	}
@@ -2361,15 +2543,15 @@ func (l *unwrapLookupWriter) decide() {
 	}
 	l.err = l.check.confirmUnwrap(l.ctx, l.p)
 	unwrapFailed := l.err != nil
-	if l.err == nil && l.check.json != nil {
-		l.err = l.check.json.confirm(l.ctx, l.p, l.check)
+	if l.err == nil && l.check.jsonErr() != nil {
+		l.err = l.check.jsonErr().confirm(l.ctx, l.p, l.check)
 	}
 	if l.err == nil {
 		l.check.mu.Lock()
 		l.backendErr = l.check.numericFailure
 		l.check.mu.Unlock()
 		if l.backendErr == nil {
-			l.backendErr = l.check.json.backendFailure()
+			l.backendErr = l.check.jsonErr().backendFailure()
 		}
 		if l.backendErr != nil {
 			// A JSON parser error lookup VictoriaLogs did not answer: Loki's failed-backend answer, through the
@@ -2386,7 +2568,7 @@ func (l *unwrapLookupWriter) decide() {
 		// lookup finds); a JSON parser error starts a later request's early oldest-row read at once.
 		if key := l.recentHitKey(); unwrapFailed && key != "" {
 			l.p.unwrapRecentErrors.mark(key)
-		} else if !unwrapFailed && l.check.json != nil && l.check.json.stopEarly != nil {
+		} else if !unwrapFailed && l.check.jsonErr() != nil && l.check.jsonErr().stopEarly != nil {
 			// A JSON parser error of a request with an early read: the next one sends that read at once.
 			l.p.unwrapRecentErrors.mark(l.check.jsonRecentKey(l.ctx, l.p))
 		}
@@ -2523,7 +2705,7 @@ func (l *unwrapLookupWriter) uncertain() bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.decide()
-	return l.check.json.uncertain()
+	return l.check.jsonErr().uncertain()
 }
 
 // unwrapRecordedStatus is the status a route records for its request: Loki's 400 when the check answers the
