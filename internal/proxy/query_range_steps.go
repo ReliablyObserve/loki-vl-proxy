@@ -680,7 +680,7 @@ const (
 
 type queryStepsSeriesKeys struct {
 	labels, fold string
-	prom         orderedLabelSet
+	prom         [][2]string // the label pairs, sorted by name (compareQueryStepsLabels)
 }
 
 func queryStepsKeysOf(metric []byte) (queryStepsSeriesKeys, bool) {
@@ -712,14 +712,9 @@ func queryStepsKeysOfSorted(pairs [][2]string) queryStepsSeriesKeys {
 		fold.WriteString(pair[1])
 		fold.WriteByte(';')
 	}
-	// Prometheus' order compares the labels name by name (orderedLabelSet): its own copy of the sorted names and values.
-	values := make(map[string]string, len(pairs))
-	names := make([]string, len(pairs))
-	for i, pair := range pairs {
-		names[i] = pair[0]
-		values[pair[0]] = pair[1]
-	}
-	return queryStepsSeriesKeys{labels: canonicalLabelsKeyOfSorted(pairs), fold: fold.String(), prom: orderedLabelSet{values: values, names: names}}
+	// Prometheus' order compares the labels name by name (compareQueryStepsLabels): its own copy of the sorted pairs,
+	// which may stand in the caller's buffer.
+	return queryStepsSeriesKeys{labels: canonicalLabelsKeyOfSorted(pairs), fold: fold.String(), prom: slices.Clone(pairs)}
 }
 
 // queryStepsKeysOfFlat reads the keys of a metric written as the proxy writes one: valid UTF-8, an object of
@@ -800,7 +795,7 @@ func queryStepsOrders(f *statsExtentFragment) int {
 			if prev.fold >= keys.fold {
 				rules &^= queryStepsOrderFold
 			}
-			if prev.prom.compare(keys.prom) >= 0 {
+			if compareQueryStepsLabels(prev.prom, keys.prom) >= 0 {
 				rules &^= queryStepsOrderPrometheus
 			}
 		}
@@ -939,18 +934,22 @@ func queryStepsAddSize(size, part, limit int) (int, bool) {
 // piece.
 func mergeQuerySteps(pieces []*statsExtentFragment) ([]string, []*statsExtentSeries, []queryStepsSeriesKeys, bool) {
 	var names []string
-	merged := map[string]*statsExtentSeries{}
-	var order []*statsExtentSeries
 	pieces = slices.Clone(pieces)
 	slices.SortFunc(pieces, func(a, b *statsExtentFragment) int { return cmp.Compare(a.from, b.from) })
-	// Each piece's series is looked up once; the merged series' points are counted first and gathered into one
-	// allocation each.
+	// Each piece's series is looked up once (its place in order); the merged series' points are counted first and
+	// gathered into one allocation each.
 	type placed struct {
-		m      *statsExtentSeries
+		at     int
 		points []statsExtentPoint
 	}
-	var all []placed
-	sizes := map[*statsExtentSeries]int{}
+	total, widest := 0, 0
+	for _, piece := range pieces {
+		total, widest = total+len(piece.series), max(widest, len(piece.series))
+	}
+	merged := make(map[string]int, widest)
+	order := make([]*statsExtentSeries, 0, widest)
+	sizes := make([]int, 0, widest)
+	all := make([]placed, 0, total)
 	for _, piece := range pieces {
 		if names == nil {
 			names = piece.names
@@ -958,21 +957,22 @@ func mergeQuerySteps(pieces []*statsExtentFragment) ([]string, []*statsExtentSer
 			return nil, nil, nil, false // answers of different routes
 		}
 		for _, series := range piece.series {
-			m := merged[string(series.metric)]
-			if m == nil {
-				m = &statsExtentSeries{name: series.name, metric: series.metric}
-				merged[string(series.metric)] = m
-				order = append(order, m)
+			at, ok := merged[string(series.metric)]
+			if !ok {
+				at = len(order)
+				merged[string(series.metric)] = at
+				order = append(order, &statsExtentSeries{name: series.name, metric: series.metric})
+				sizes = append(sizes, 0)
 			}
-			sizes[m] += len(series.points)
-			all = append(all, placed{m: m, points: series.points})
+			sizes[at] += len(series.points)
+			all = append(all, placed{at: at, points: series.points})
 		}
 	}
-	for _, m := range order {
-		m.points = make([]statsExtentPoint, 0, sizes[m])
+	for i, m := range order {
+		m.points = make([]statsExtentPoint, 0, sizes[i])
 	}
 	for _, a := range all {
-		a.m.points = append(a.m.points, a.points...)
+		order[a.at].points = append(order[a.at].points, a.points...)
 	}
 	keys := make([]queryStepsSeriesKeys, len(order))
 	seen := make(map[string]struct{}, len(order))
@@ -1023,27 +1023,56 @@ func (p *Proxy) orderQuerySteps(ctx context.Context, key string, order []*statsE
 	for i, s := range order {
 		keys[s] = orderKeys[i]
 	}
+	compare := func(rule int, a, b *statsExtentSeries) int {
+		switch rule {
+		case queryStepsOrderLabels:
+			return strings.Compare(keys[a].labels, keys[b].labels)
+		case queryStepsOrderFold:
+			return strings.Compare(keys[a].fold, keys[b].fold)
+		}
+		return compareQueryStepsLabels(keys[a].prom, keys[b].prom)
+	}
 	var sorted []*statsExtentSeries
 	for _, rule := range []int{queryStepsOrderLabels, queryStepsOrderFold, queryStepsOrderPrometheus} {
 		if rules&rule == 0 {
 			continue
 		}
+		if sorted != nil && queryStepsStrictlyOrdered(sorted, func(a, b *statsExtentSeries) int { return compare(rule, a, b) }) {
+			// The series already stand in this order too, each key once: sorting by it gives the same series again.
+			continue
+		}
 		candidate := slices.Clone(order)
-		sort.Slice(candidate, func(i, j int) bool {
-			switch rule {
-			case queryStepsOrderLabels:
-				return keys[candidate[i]].labels < keys[candidate[j]].labels
-			case queryStepsOrderFold:
-				return keys[candidate[i]].fold < keys[candidate[j]].fold
-			}
-			return keys[candidate[i]].prom.compare(keys[candidate[j]].prom) < 0
-		})
+		sort.Slice(candidate, func(i, j int) bool { return compare(rule, candidate[i], candidate[j]) < 0 })
 		if sorted != nil && !slices.Equal(sorted, candidate) {
 			return nil, false // the orders the answers allow disagree here
 		}
 		sorted = candidate
 	}
 	return sorted, true
+}
+
+// queryStepsStrictlyOrdered reports whether each series of s comes before the next one by compare, no two alike.
+func queryStepsStrictlyOrdered(s []*statsExtentSeries, compare func(a, b *statsExtentSeries) int) bool {
+	for i := 1; i < len(s); i++ {
+		if compare(s[i-1], s[i]) >= 0 {
+			return false
+		}
+	}
+	return true
+}
+
+// compareQueryStepsLabels is Prometheus' labels.Compare over label pairs sorted by name, each name once: label by
+// label, the name first and then the value, a shorter prefix first (orderedLabelSet's compare).
+func compareQueryStepsLabels(a, b [][2]string) int {
+	for i := 0; i < len(a) && i < len(b); i++ {
+		if c := strings.Compare(a[i][0], b[i][0]); c != 0 {
+			return c
+		}
+		if c := strings.Compare(a[i][1], b[i][1]); c != 0 {
+			return c
+		}
+	}
+	return len(a) - len(b)
 }
 
 func appendQueryStepsSeries(out []byte, i int, s *statsExtentSeries) []byte {

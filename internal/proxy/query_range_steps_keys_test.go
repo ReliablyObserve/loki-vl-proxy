@@ -3,6 +3,7 @@ package proxy
 import (
 	"encoding/json"
 	"maps"
+	"math/rand"
 	"slices"
 	"sort"
 	"strconv"
@@ -34,12 +35,16 @@ func queryStepsKeysReference(metric []byte) (queryStepsSeriesKeys, bool) {
 		labels.WriteString(name + `="` + strings.ReplaceAll(m[name], `"`, `\"`) + `"`)
 	}
 	labels.WriteByte('}')
-	return queryStepsSeriesKeys{labels: labels.String(), fold: fold.String(), prom: prepareLabelOrder(m)}, true
+	prom := make([][2]string, len(names))
+	for i, name := range names {
+		prom[i] = [2]string{name, m[name]}
+	}
+	return queryStepsSeriesKeys{labels: labels.String(), fold: fold.String(), prom: prom}, true
 }
 
 // sameQueryStepsKeys compares two keys: their texts and Prometheus' label order.
 func sameQueryStepsKeys(a, b queryStepsSeriesKeys) bool {
-	return a.labels == b.labels && a.fold == b.fold && slices.Equal(a.prom.names, b.prom.names) && maps.Equal(a.prom.values, b.prom.values)
+	return a.labels == b.labels && a.fold == b.fold && slices.Equal(a.prom, b.prom)
 }
 
 func checkQueryStepsKeys(t *testing.T, metric []byte) {
@@ -125,5 +130,33 @@ func TestMergeQueryStepsReadsLabelsOncePerSeries(t *testing.T) {
 	}
 	if _, _, _, ok := mergeQuerySteps([]*statsExtentFragment{piece(1, `{"a":1}`)}); ok {
 		t.Fatal("a metric json.Unmarshal refuses was merged")
+	}
+}
+
+// TestCompareQueryStepsLabelsIsPrometheusOrder holds the settled series' label order (compareQueryStepsLabels) to
+// Prometheus' labels.Compare as the proxy writes it for whole answers (compareLabelSets), over random label sets of
+// names that are prefixes of each other and values that tie.
+func TestCompareQueryStepsLabelsIsPrometheusOrder(t *testing.T) {
+	r := rand.New(rand.NewSource(7))
+	words := []string{"", "a", "a_b", "ab", "b", "level", "msg", "z", "\u00e9", "a\"b"}
+	set := func() (map[string]string, [][2]string) {
+		m := map[string]string{}
+		for n := r.Intn(4); n > 0; n-- {
+			m[words[1+r.Intn(len(words)-1)]] = words[r.Intn(len(words))]
+		}
+		names := slices.Sorted(maps.Keys(m))
+		pairs := make([][2]string, len(names))
+		for i, name := range names {
+			pairs[i] = [2]string{name, m[name]}
+		}
+		return m, pairs
+	}
+	sign := func(c int) int { return min(max(c, -1), 1) }
+	for range 200000 {
+		am, ap := set()
+		bm, bp := set()
+		if got, want := sign(compareQueryStepsLabels(ap, bp)), sign(compareLabelSets(am, bm)); got != want {
+			t.Fatalf("%v vs %v: %d, Prometheus' order %d", ap, bp, got, want)
+		}
 	}
 }
