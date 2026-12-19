@@ -967,7 +967,7 @@ func TestRootChunkBoundAndIdentityAnswer(t *testing.T) {
 		`avg_over_time({app="a"} | json | unwrap n [5m])`:   true,
 		`min_over_time({app="a"} | logfmt | unwrap n [5m])`: true,
 		`sum_over_time({app="a"} | json | unwrap n [5m])`:   true,
-		`avg_over_time({app="a"} | json n | unwrap n [5m])`: false,
+		`avg_over_time({app="a"} | json m | unwrap n [5m])`: false,
 	} {
 		if off.rawChunksAnswer(q) != want || p.rawChunksAnswer(q) {
 			t.Errorf("%s: expected legacy raw chunk eligibility %t only when lowering disabled", q, want)

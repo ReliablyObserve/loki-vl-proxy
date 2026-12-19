@@ -44,6 +44,10 @@ func TestRouteDecidesTheRootMerge(t *testing.T) {
 		{q: `max_over_time({app="a"} | logfmt | __error__="" | unwrap n | __error__="" | __error__="" [5m])`, req: RouteRequest{Step: 5 * time.Minute, Span: hour}, window: WindowTumbling, bucket: 5 * time.Minute, extremeText: true, seriesCount: true},
 		{q: `avg_over_time({app="a"} | json | unwrap n | __error__="" [5m])`, req: RouteRequest{Step: 15 * time.Minute, Span: hour}, construct: "RangeAgg route root window"},
 		{q: `sum_over_time({app="a"} | json | unwrap n [5m])`, req: RouteRequest{Instant: true}, window: WindowInstant, seriesCount: true},
+		// an extraction list of plain keys that names the unwrapped label: the merge reads the same requests, the series
+		// are the stream and the listed labels
+		{q: `sum_over_time({app="a"} | json n, m | unwrap n [5m])`, req: RouteRequest{Instant: true}, window: WindowInstant, seriesCount: true},
+		{q: `max_over_time({app="a"} | logfmt n, m | unwrap n [5m])`, req: RouteRequest{Step: 5 * time.Minute, Span: hour}, window: WindowTumbling, bucket: 5 * time.Minute, extremeText: true, seriesCount: true},
 		// a conversion reads the value as a number: no text to keep
 		{q: `stddev_over_time({app="a"} | json | unwrap duration_seconds(n) [5m])`, req: RouteRequest{Instant: true}, window: WindowInstant, seriesCount: true},
 		{q: `max_over_time({app="a"} | json | unwrap bytes(n) [5m])`, req: RouteRequest{Instant: true}, window: WindowInstant, seriesCount: true},
@@ -69,7 +73,7 @@ func TestRouteDecidesTheRootMerge(t *testing.T) {
 		{q: `avg_over_time({app="a"} | json | unwrap n | __error_details__="" [5m])`, req: RouteRequest{Instant: true}, construct: "RangeAgg route unwrap pipeline"},
 		{q: `avg_over_time({app="a"} | json | k!="z" | unwrap n [5m])`, req: RouteRequest{Instant: true}, construct: "RangeAgg route unwrap pipeline"},
 		{q: `avg_over_time({app="a"} | json | __error__="" or k="z" | unwrap n [5m])`, req: RouteRequest{Instant: true}, construct: "RangeAgg route unwrap pipeline"},
-		{q: `avg_over_time({app="a"} | json n | unwrap n [5m])`, req: RouteRequest{Instant: true}, construct: "RangeAgg route unwrap pipeline"},
+		{q: `avg_over_time({app="a"} | json m | unwrap n [5m])`, req: RouteRequest{Instant: true}, construct: "RangeAgg route unwrap pipeline"},
 		{q: `avg_over_time({app="a"} | json | drop k | unwrap n [5m])`, req: RouteRequest{Instant: true}, construct: "RangeAgg route unwrap pipeline"},
 		{q: `avg_over_time({app="a"} | json | unwrap n [5m]) by (k)`, req: RouteRequest{Instant: true}, construct: "RangeAgg route unwrap pipeline"},
 		{q: `stdvar_over_time({app="a"} | json | unwrap n [5m])`, req: RouteRequest{Instant: true}, construct: "RangeAgg route unwrap stdvar"},

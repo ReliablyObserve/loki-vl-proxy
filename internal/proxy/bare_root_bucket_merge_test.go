@@ -227,6 +227,13 @@ func TestPlainParserExposure(t *testing.T) {
 		{"an unpack", &lineFieldExposure{jsonAll: true, unpack: true}, false},
 		{"a placeholder line", &lineFieldExposure{jsonAll: true, placeholderLine: true}, false},
 		{"no full parser", &lineFieldExposure{}, false},
+		{"a list of plain keys", &lineFieldExposure{extractions: []lineExtraction{{name: "a", path: []string{"a"}}, {name: "b", path: []string{"b"}, logfmt: true}}}, true},
+		{"a list and the error filter", &lineFieldExposure{extractions: []lineExtraction{{name: "a", path: []string{"a"}}}, filters: []lineFieldFilter{{name: "__error__"}}}, true},
+		{"a list with an alias", &lineFieldExposure{extractions: []lineExtraction{{name: "a", path: []string{"x"}}}}, false},
+		{"a list with a path", &lineFieldExposure{extractions: []lineExtraction{{name: "a", path: []string{"a", "b"}}}}, false},
+		{"a list and a label filter", &lineFieldExposure{extractions: []lineExtraction{{name: "a", path: []string{"a"}}}, filters: []lineFieldFilter{{name: "a"}}}, false},
+		{"a list and a keep", &lineFieldExposure{extractions: []lineExtraction{{name: "a", path: []string{"a"}}}, kept: map[string]bool{"a": true}}, false},
+		{"a list and a regexp", &lineFieldExposure{extractions: []lineExtraction{{name: "a", path: []string{"a"}}}, regexps: []*regexp.Regexp{regexp.MustCompile("a")}}, false},
 	} {
 		if got := plainParserExposure(tc.e); got != tc.want {
 			t.Errorf("%s: plainParserExposure = %v, want %v", tc.name, got, tc.want)

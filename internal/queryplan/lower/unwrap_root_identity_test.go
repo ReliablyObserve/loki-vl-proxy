@@ -55,9 +55,20 @@ func TestRootDynamicUnwrapIdentity(t *testing.T) {
 		{`avg_over_time({app="a"} | logfmt --strict | unwrap n [5m])`, false},
 		{`avg_over_time({app="a"} | regexp "(?P<n>[0-9]+)" | unwrap n [5m])`, false},
 		{`avg_over_time({app="a"} | unwrap n [5m])`, false},
-		// An extraction list names its labels in the query: it keeps the identity of its own.
-		{`avg_over_time({app="a"} | json n, m | unwrap n [5m])`, false},
+		// An extraction list of plain keys names its labels in the query: the series are the stream and those labels,
+		// less the unwrapped one (the list reads the keys it names and no others).
+		{`avg_over_time({app="a"} | json n, m | unwrap n [5m])`, true},
+		// a list of the unwrapped label alone has the stream's series: the handlers' own routes read it
 		{`avg_over_time({app="a"} | logfmt n | unwrap n [5m])`, false},
+		{`max_over_time({app="a"} | logfmt n | unwrap n [5m])`, false},
+		{`sum_over_time({app="a"} | logfmt n, m | unwrap n [5m])`, true},
+		// A list that leaves the unwrapped label out, an alias, a json path and a list name that is a stream label or
+		// a level are read otherwise.
+		{`avg_over_time({app="a"} | json m | unwrap n [5m])`, false},
+		{`avg_over_time({app="a"} | json x="n" | unwrap x [5m])`, false},
+		{`avg_over_time({app="a"} | json n, m="a.b" | unwrap n [5m])`, false},
+		{`avg_over_time({app="a"} | json n, app | unwrap n [5m])`, false},
+		{`avg_over_time({app="a"} | json n, level | unwrap n [5m])`, false},
 	} {
 		p := rangeAggPlan(tc.q)
 		if p == nil {
@@ -98,6 +109,10 @@ func TestWritesRootSumIdentity(t *testing.T) {
 		`avg_over_time({app="a"} | json | unwrap n [5m]) * 2`:         false,
 		`sum_over_time({app="a"} | json n | unwrap n [5m])`:           true,
 		`sum_over_time({app="a"} | unwrap n [5m])`:                    false,
+		// A function over an extraction list of plain keys names the listed labels too; a list that leaves the unwrapped
+		// label out is not the merge's.
+		`max_over_time({app="a"} | logfmt n, m | unwrap n [5m])`: true,
+		`max_over_time({app="a"} | logfmt m | unwrap n [5m])`:    false,
 	} {
 		p := rangeAggPlan(q)
 		if p == nil {
@@ -124,6 +139,8 @@ func TestRootSumOperand(t *testing.T) {
 		`avg_over_time({app="a"} | json | unwrap n [5m])`:                                             false,
 		`sum(` + s + `)`: false,
 		`sum_over_time({app="a"} | json n | unwrap n [5m])`:        false,
+		`sum_over_time({app="a"} | json n, m | unwrap n [5m])`:     true,
+		`sum_over_time({app="a"} | json m | unwrap n [5m])`:        false,
 		`sum_over_time({app="a"} | json | unwrap n [5m]) by (app)`: false,
 		`label_replace(sum(` + s + `), "x", "$1", "app", "(.*)")`:  false,
 	} {
@@ -213,6 +230,22 @@ func TestRootDynamicUnwrapIdentityLowering(t *testing.T) {
 			t.Errorf("logfmt stdvar: %s holds no %s", got, part)
 		}
 	}
+	// An extraction list of plain keys reads the keys it names and no others into the identity: the series are the stream,
+	// its level fields and the listed labels, less the unwrapped one.
+	for q, part := range map[string]string{
+		`sum_over_time({app="a"} | json n, m | unwrap n [5m])`:       `| unpack_json from _msg fields (n, m) result_prefix "__lvp_p_" | delete __lvp_p_n |`,
+		`max_over_time({app="a"} | logfmt route, n | unwrap n [5m])`: `| unpack_logfmt from _msg fields (route, n) result_prefix "__lvp_p_" | delete __lvp_p_n |`,
+	} {
+		got := unwrapText(t, q, Profile{RootIdentity: true})
+		// The query's own unpack of a json list reads the listed keys alone: a level key the line carries is not written
+		// over the stored level the series group by.
+		if strings.Contains(q, "json") && !strings.Contains(got, "| unpack_json fields (n, m) |") {
+			t.Errorf("%s: %s: the query's own unpack is not narrowed to the list", q, got)
+		}
+		if !strings.Contains(got, part) || !strings.Contains(got, "| set_stream_fields __lvp_p_*, level, detected_level, _stream") {
+			t.Errorf("%s: %s holds no %s", q, got, part)
+		}
+	}
 	// The sum keeps a sum per series and bucket.
 	if got := unwrapText(t, `sum_over_time({app="a"} | json | unwrap n [5m])`, Profile{RootIdentity: true}); !strings.Contains(got, `| stats by (__lvp_sid) sum(__lvp_v)`) {
 		t.Errorf("json sum: %s holds no sum per series", got)
@@ -221,7 +254,7 @@ func TestRootDynamicUnwrapIdentityLowering(t *testing.T) {
 	for _, q := range []string{
 		`first_over_time({app="a"} | json | keep app, n | unwrap n [5m])`,
 		`avg_over_time({app="a"} | json | unwrap n [5m]) by (app)`,
-		`avg_over_time({app="a"} | json n | unwrap n [5m])`,
+		`avg_over_time({app="a"} | json m | unwrap n [5m])`,
 	} {
 		if got := unwrapText(t, q, Profile{RootIdentity: true}); strings.Contains(got, "__lvp_sid") || strings.Contains(got, "__lvp_p_") {
 			t.Errorf("%s: the root identity is written: %s", q, got)

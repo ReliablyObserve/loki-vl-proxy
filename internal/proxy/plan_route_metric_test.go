@@ -1355,7 +1355,7 @@ func TestMetricRouteRangeFunctionEdges(t *testing.T) {
 		{q: `sum_over_time({app="ra"} | unwrap n | __error__="" [1m])`, delegated: "RangeAgg route unwrap filter"},
 		{q: `sum_over_time({app="ra"} | unwrap n | env="prod" [1m])`, delegated: "RangeAgg route unwrap filter"},
 		{q: `sum_over_time({app="ra"} | unwrap duration(n) | __error__!="" [1m])`, delegated: "RangeAgg route unwrap filter"},
-		{q: `sum_over_time({app="ra"} | logfmt n | unwrap n [1m])`, delegated: "RangeAgg route unwrap pipeline"},
+		{q: `sum_over_time({app="ra"} | logfmt k | unwrap n [1m])`, delegated: "RangeAgg route unwrap pipeline"},
 		{q: `sum_over_time({app="ra"} | unwrap n [1m] offset 5m)`},
 		// the groupings: plain labels, none, several, dotted, translated; derived labels stay delegated
 		{q: `max_over_time({app="ra"} | unwrap n [1m]) by (pod)`},
@@ -1601,7 +1601,7 @@ func TestMetricRouteOffsetEdges(t *testing.T) {
 		{q: `sum by (pod) (absent_over_time({app="of"}[1m] offset 5m))`, delegated: "VectorAgg route absent operand"},
 		// an offset on a shape the rule does not route keeps that shape's delegation, not an offset one
 		{q: `rate({app="of"} | json [1m] offset 5m)`, delegated: "RangeAgg route pipeline"},
-		{q: `sum_over_time({app="of"} | json n | unwrap n [1m] offset 5m)`, delegated: "RangeAgg route unwrap pipeline"},
+		{q: `sum_over_time({app="of"} | json k | unwrap n [1m] offset 5m)`, delegated: "RangeAgg route unwrap pipeline"},
 		{q: `quantile_over_time(0.5, {app="of"} | unwrap n [1m] offset 5m)`, delegated: "RangeAgg route unwrap quantile"},
 		{q: `sum_over_time({app="of"} | unwrap n | n > 5 [1m] offset 5m)`, delegated: "RangeAgg route unwrap filter"},
 		{q: `count_over_time({app="of"} | detected_level="error" [1m] offset 5m)`, delegated: "RangeAgg route level filter"},

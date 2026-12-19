@@ -386,7 +386,7 @@ func TestRootAlikeReplyKeysByLoweringMode(t *testing.T) {
 		`topk(2, max_over_time({job="ka"} | json | unwrap n [5m]))`:                                 true,
 		`label_replace(min_over_time({job="ka"} | json | unwrap n [5m]), "x", "$1", "job", "(.*)")`: true,
 		`sum_over_time({job="ka"} | json | unwrap n [5m])`:                                          true,
-		`avg_over_time({job="ka"} | json n | unwrap n [5m])`:                                        false,
+		`avg_over_time({job="ka"} | json m | unwrap n [5m])`:                                        false,
 		`first_over_time({job="ka"} | json | unwrap duration_ms [5m])`:                              true,
 		`last_over_time({job="kf"} | logfmt | unwrap duration_ms [5m])`:                             true,
 		`2 * avg_over_time({job="ka"} | json | unwrap duration_ms [5m])`:                            true,

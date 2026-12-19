@@ -216,15 +216,18 @@ func listedSumConversion(ra *queryplan.RangeAgg) bool {
 }
 
 // WritesRootSumIdentity reports a sum whose cached answers predate the series identity fix for a full parser
-// (issue 2072) or conversion error confirmation for a plain extraction list. A binary operation, a ranking or
+// (issue 2072), a function over an extraction list of plain keys (whose series carry the listed labels, empty for a
+// line without the key) or conversion error confirmation for a plain extraction list. A binary operation, a ranking or
 // label_replace can expose the same result. Vector aggregations keep their grouped stats.
 func WritesRootSumIdentity(p *queryplan.Plan) bool {
 	var walk func(n queryplan.Node) bool
 	walk = func(n queryplan.Node) bool {
 		switch n := n.(type) {
 		case *queryplan.RangeAgg:
-			_, ok := rootIdentityParser(n)
-			return n.Op == logql.RangeSumOverTime && (ok || listedSumConversion(n))
+			parser, ok := rootIdentityParser(n)
+			// A list names its labels for every function the merge serves: the series of a line without a listed key
+			// carry it empty, which the answers cached before did not.
+			return ok && (n.Op == logql.RangeSumOverTime || parser.Fields != nil) || n.Op == logql.RangeSumOverTime && listedSumConversion(n)
 		case *queryplan.BinOp:
 			return walk(n.L) || walk(n.R)
 		case *queryplan.Rank:
@@ -263,10 +266,33 @@ func rootIdentityParser(ra *queryplan.RangeAgg) (*queryplan.Parse, bool) {
 		return nil, false
 	}
 	parser, ok := parsedRangeIdentity(ra)
-	if !ok || parser.Fields != nil {
+	if !ok {
 		return nil, false
 	}
+	if parser.Fields != nil {
+		label := unwrapStage(ra.In).Label
+		if !listsLabel(parser, label) {
+			// The unwrapped label is not one the list extracts: every line fails the conversion, which the handlers answer.
+			return nil, false
+		}
+		if len(parser.Fields) == 1 {
+			// A list of the unwrapped label alone leaves the stream and its level fields as the series: the stats
+			// read or the listed read the handlers take for it, which names no stored field of the rows
+			// (semantics/unwrap-listed-plain-key-long-window).
+			return nil, false
+		}
+	}
 	return parser, true
+}
+
+// listsLabel reports an extraction list that names label.
+func listsLabel(parser *queryplan.Parse, label string) bool {
+	for _, f := range parser.Fields {
+		if f.Name == label {
+			return true
+		}
+	}
+	return false
 }
 
 // dynamicIdentityPipes are the pipes that write the series hash of each row (the top of this file): the line
@@ -294,6 +320,18 @@ func dynamicUnpackPipes(parser *queryplan.Parse, label string) string {
 	unpack := dynamicUnpackJSON
 	if parser.Type == logql.ParserLogfmt {
 		unpack = dynamicUnpackLogfmt
+	}
+	if parser.Fields != nil {
+		// An extraction list reads the keys it names and no others: a series is the stream and those labels.
+		names := make([]string, len(parser.Fields))
+		for i, f := range parser.Fields {
+			names[i] = f.Name
+		}
+		if parser.Type == logql.ParserLogfmt {
+			unpack = logsql.PipeUnpackLogfmt{From: "_msg", Fields: names, ResultPrefix: dynamicPrefix}.String()
+		} else {
+			unpack = logsql.PipeUnpackJSON{From: "_msg", Fields: names, ResultPrefix: dynamicPrefix}.String()
+		}
 	}
 	return unpack + " " + dynamicDeleteLabel(label)
 }
@@ -440,6 +478,12 @@ func (q *unwrapQuery) withRootIdentity(ra *queryplan.RangeAgg, label string) {
 	}
 	// set_stream_fields drops the row's _stream_id, which the unwrap error check reads a flagged row back by: it is
 	// kept in a field of its own across the pipe and written back after it.
+	if parser.Fields != nil && parser.Type == logql.ParserJSON {
+		q.rootJSONList = make([]string, len(parser.Fields))
+		for i, f := range parser.Fields {
+			q.rootJSONList[i] = f.Name
+		}
+	}
 	q.ahead = " " + rootSaveStreamID + " " + dynamicKeyPipes(parser, label) + " " + rootRestoreStreamID
 	q.kept, q.keptSet, q.dynamic, q.chain = dynamicSeries, true, true, true
 }

@@ -2,6 +2,7 @@ package logql
 
 import (
 	"regexp/syntax"
+	"slices"
 	"strings"
 )
 
@@ -47,6 +48,38 @@ func ParserCaptureLabels(query string) []string {
 				case ParserPattern:
 					for _, name := range patternCaptureNames(parser.Param) {
 						add(name)
+					}
+				}
+			}
+		case *RangeAggregation:
+			visit(n.Inner)
+		case *VectorAggregation:
+			visit(n.Inner)
+		}
+	}
+	visit(expr)
+	return labels
+}
+
+// ListedLabels returns the labels the json or logfmt extraction lists of a log query name, in query order and once
+// each: Loki gives every line the labels a list names, empty when the line lacks the key, and keeps them in the
+// series of a metric over the query. A stage that extracts every key names none.
+func ListedLabels(query string) []string {
+	expr, err := Parse(strings.TrimSpace(query))
+	if err != nil {
+		return nil
+	}
+	var labels []string
+	var visit func(Expr)
+	visit = func(node Expr) {
+		switch n := node.(type) {
+		case *LogQuery:
+			for _, stage := range n.Pipeline {
+				if parser, ok := stage.(*ParserStage); ok && (parser.Type == ParserJSON || parser.Type == ParserLogfmt) {
+					for _, f := range parser.Fields {
+						if f.Name != "" && !slices.Contains(labels, f.Name) {
+							labels = append(labels, f.Name)
+						}
 					}
 				}
 			}

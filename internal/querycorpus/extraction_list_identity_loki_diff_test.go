@@ -90,6 +90,10 @@ func extractionListQueryTexts() []string {
 			out = append(out, fn+"("+inner+")", fn+" by (ns) ("+inner+")")
 		}
 	}
+	// The functions the root bucket merge serves, over a json list of plain keys (the logfmt lists have them above).
+	for _, fn := range []string{"sum_over_time", "avg_over_time", "min_over_time", "first_over_time", "last_over_time", "stddev_over_time"} {
+		out = append(out, fn+`({app="uj"} | json amount, route | unwrap amount [5m])`)
+	}
 	inner := `max_over_time({app="uw"} | logfmt amount, route | unwrap amount [5m])`
 	out = append(out,
 		`avg by (ns) (avg_over_time({app="uw"} | logfmt amount, route | unwrap amount [5m]))`,
@@ -373,7 +377,6 @@ var extractionListKnownRuns = []struct {
 	{"semantics/unwrap-extraction-list-series-identity", `count by (ns) (max_over_time({app="uw"} | logfmt amount, route | unwrap amount [5m]))`, []string{"instant", "step=range", "step<range", "step>range"}},
 	{"semantics/unwrap-extraction-list-series-identity", `count by (ns) (min_over_time({app="uw"} | logfmt amount, route | unwrap amount [5m]))`, []string{"instant", "step=range", "step<range", "step>range"}},
 	{"semantics/unwrap-extraction-list-series-identity", `count by (ns) (avg_over_time({app="uw"} | logfmt amount, route | unwrap amount [5m]))`, []string{"instant", "step=range", "step<range", "step>range"}},
-	{"semantics/unwrap-extraction-list-series-identity", `sum_over_time({app="uw"} | logfmt amount, route | unwrap amount [5m])`, []string{"step=range", "step<range", "step>range"}},
 	{"semantics/unwrap-extraction-list-series-identity", `count by (ns) (sum_over_time({app="uw"} | logfmt amount, route | unwrap amount [5m]))`, []string{"instant", "step=range", "step<range", "step>range"}},
 	{"semantics/unwrap-extraction-list-series-identity", `count by (ns) (first_over_time({app="uw"} | logfmt amount | unwrap amount [5m]))`, []string{"instant", "step=range", "step<range", "step>range"}},
 	{"semantics/unwrap-extraction-list-series-identity", `count by (ns) (first_over_time({app="uw"} | logfmt amount, route | unwrap amount [5m]))`, []string{"instant", "step=range", "step<range", "step>range"}},
@@ -409,17 +412,12 @@ var extractionListKnownRuns = []struct {
 	{"semantics/unwrap-extraction-list-series-identity", `sort_desc(max_over_time({app="uw"} | logfmt amount, route | unwrap amount [5m]))`, []string{"instant", "step=range", "step<range", "step>range"}},
 	{"semantics/unwrap-extraction-list-series-identity", `max_over_time({app="uw"} | logfmt amount, route | unwrap amount [5m]) by (route)`, []string{"instant", "step=range", "step<range", "step>range"}},
 	{"semantics/unwrap-extraction-list-series-identity", `max_over_time({app="uw"} | logfmt amount, route | unwrap amount [5m]) without (pod)`, []string{"instant", "step=range", "step<range", "step>range"}},
-	{"semantics/unwrap-extraction-list-series-identity", `max_over_time({app="uw"} | logfmt amount, route | route="/x" | unwrap amount [5m])`, []string{"step=range", "step<range", "step>range"}},
 	{"semantics/unwrap-extraction-list-series-identity", `count_over_time({app="uw"} | logfmt route [5m])`, []string{"instant", "step=range", "step<range", "step>range"}},
 	{"semantics/unwrap-extraction-list-series-identity", `count by (ns) (count_over_time({app="uw"} | logfmt route [5m]))`, []string{"instant", "step=range", "step<range", "step>range"}},
 	{"semantics/unwrap-extraction-list-series-identity", `count by (ns) (rate({app="uw"} | logfmt route [5m]))`, []string{"instant", "step=range", "step<range", "step>range"}},
 	{"semantics/unwrap-extraction-list-series-identity", `count_over_time({app="uj"} | json route [5m])`, []string{"instant", "step=range", "step<range", "step>range"}},
 	{"semantics/unwrap-extraction-list-series-identity", `count by (ns) (count_over_time({app="uj"} | json route [5m]))`, []string{"instant", "step=range", "step<range", "step>range"}},
-	{"semantics/extraction-list-empty-label", `max_over_time({app="uw"} | logfmt amount, route | unwrap amount [5m])`, []string{"step=range", "step<range", "step>range"}},
-	{"semantics/extraction-list-empty-label", `min_over_time({app="uw"} | logfmt amount, route | unwrap amount [5m])`, []string{"step=range", "step<range", "step>range"}},
-	{"semantics/extraction-list-empty-label", `max_over_time({app="uj"} | json amount, route | unwrap amount [5m])`, []string{"step=range", "step<range", "step>range"}},
 	{"semantics/extraction-list-empty-label", `max_over_time({app="uj"} | json a="amount", route | unwrap a [5m])`, []string{"step=range", "step<range", "step>range"}},
-	{"semantics/extraction-list-empty-label", `max_over_time({app="uw"} | logfmt amount, route | __error__="" | unwrap amount [5m])`, []string{"step=range", "step<range", "step>range"}},
 	{"semantics/extraction-list-empty-label", `min by (ns, route) (min_over_time({app="uw"} | logfmt amount, route | unwrap amount [5m]))`, []string{"instant", "step=range", "step<range", "step>range"}},
 	{"semantics/extraction-list-empty-label", `rate({app="uw"} | logfmt route [5m])`, []string{"instant", "step=range", "step<range", "step>range"}},
 	{"semantics/extraction-list-empty-label", `bytes_over_time({app="uw"} | logfmt route [5m])`, []string{"instant", "step=range", "step<range", "step>range"}},

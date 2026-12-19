@@ -337,6 +337,10 @@ type unwrapQuery struct {
 	// leaves as VictoriaLogs names them, none for one series.
 	kept    []string
 	keptSet bool
+	// rootJSONList are the keys of a json extraction list under the root identity (withRootIdentity): the query's own
+	// unpack reads those keys alone, so a key of the line the list does not name (a level the line carries) is not
+	// written over the stored one the series group by.
+	rootJSONList []string
 	// dynamic says kept is the dynamic identity (withDynamicIdentity): the stream and the hash of the parsed labels.
 	dynamic bool
 	// ahead are the pipes of the dynamic identity written before the unwrap gate (Profile IdentityAhead).
@@ -567,6 +571,9 @@ func (q *unwrapQuery) op(op unwrapOp, log metricLog, field, conv string, prof Pr
 			empty = true
 		}
 		names, narrowed = narrowedFields(field, by, empty, log.resolvable)
+	}
+	if q.rootJSONList != nil && log.unpacks == 1 && log.bareMask&1 != 0 && strings.Count(log.pipes, bareUnpackJSON) == 1 {
+		log.pipes = strings.Replace(log.pipes, bareUnpackJSON, logsql.PipeUnpackJSON{Fields: q.rootJSONList}.String(), 1)
 	}
 	pre := log
 	if narrowed {

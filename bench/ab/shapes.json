@@ -85,6 +85,10 @@
    "shapes": [
     {
      "name": "RS2 json extraction-list",
+     "bounded_compare": {
+      "top_n": 100,
+      "order": "value-desc-labels-asc"
+     },
      "query": "sum_over_time({app=\"api-gateway\",env=\"production\"} | json method=\"method\",status=\"status\",duration_ms=\"duration_ms\" | unwrap duration_ms [5m])",
      "covers": [
       "semantics/unwrap-bare-root-sum-series",
@@ -93,6 +97,10 @@
     },
     {
      "name": "RS3 logfmt extraction-list",
+     "bounded_compare": {
+      "top_n": 100,
+      "order": "value-desc-labels-asc"
+     },
      "query": "sum_over_time({app=\"payment-service\"} | logfmt currency,provider,amount | unwrap amount [5m])",
      "covers": [
       "semantics/unwrap-bare-root-sum-series",
@@ -109,6 +117,10 @@
     },
     {
      "name": "RS5 json scalar operand",
+     "bounded_compare": {
+      "top_n": 100,
+      "order": "value-desc-labels-asc"
+     },
      "query": "sum_over_time({app=\"api-gateway\",env=\"production\"} | json method=\"method\",status=\"status\",duration_ms=\"duration_ms\" | unwrap duration_ms [5m]) * 2",
      "covers": [
       "semantics/unwrap-bare-root-sum-series",

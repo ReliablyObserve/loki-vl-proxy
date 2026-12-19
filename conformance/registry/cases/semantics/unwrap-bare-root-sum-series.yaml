@@ -1,5 +1,5 @@
 id: semantics/unwrap-bare-root-sum-series
-title: sum_over_time of an unwrapped label after json or logfmt, at the root, names Loki's series (every parsed label), not one series per stream and level (issue #2072 item 2)
+title: sum_over_time of an unwrapped label after json or logfmt, at the root, names Loki's series (every parsed label, or the labels an extraction list names), not one series per stream and level (issue #2072 item 2)
 proves:
   - metric-series-identity
   - loki_api_v1_query_range
@@ -76,15 +76,22 @@ why: |
   100 series are retained for diagnosis. BoundedCompareTest checks that
   changing a timestamp outside those 100 still fails the comparison.
 
-  Not named here: a sum over time (and max, min, avg and the other root functions) after an
-  extraction list of keys (`| json method="method",status="status",duration_ms="duration_ms"`,
-  `| logfmt route,amount`) at a range step keeps one series per stream and level, as `main`
-  does, where Loki has one per stream and listed label set (measured 2026-12-19 on generated
-  data whose listed keys vary per line: 2 series against 8 for a json list, 5 against 20 for
-  a logfmt list, on `main` and on this change alike; instant queries equal Loki). Those list
-  shapes stay in the corpus for the conversion error they share with the shapes above, and
-  their series are an open difference, not covered by this fix, tracked by the open case
-  semantics/unwrap-parsed-series-identity.
+  An extraction list of plain keys that names the unwrapped label and at least one more (`| json method="method",
+  status="status",duration_ms="duration_ms"`, `| logfmt route,amount`) takes the same root identity for every function the merge
+  serves (sum, avg, max, min, first, last, stddev over time): the identity unpacks the keys the list names and no others
+  (`unpack_json fields (...)`, `unpack_logfmt fields (...)` under the identity's prefix), so a series is the stream, its
+  level fields and the listed labels, less the unwrapped one. Loki keeps a listed label on a line without the key,
+  empty, in the series of that line: the series are named with the label empty (rootNamer.listed, logql.ListedLabels).
+  Before, a window the proxy read from the stats fast path had one series per stream and level (measured 2026-12-19 on
+  generated data whose listed keys vary per line: 2 series against 8 for a json list, 5 against 20 for a logfmt list);
+  the cached answers of these functions are fenced with the sum's (lower.WritesRootSumIdentity). A list of the unwrapped label alone (the stream's and level's series; the stats fast path and the listed read answer it) and a list that leaves
+  the unwrapped label out, an alias (`a="amount"`), a json path, a list name that is a stream label or a level, and a
+  list with a label filter after it other than the unwrap's error filter keep the raw evaluator or the stats fast path:
+  those series are an open difference tracked by semantics/unwrap-parsed-series-identity.
+  Proof: TestExtractionListIdentityMatchLoki (every root function over logfmt and json lists, instant and the three
+  range kinds, VictoriaLogs v1.49.0 and v1.56.0) and TestExtractionListParentHintsMatchLoki (root rows over lines with
+  the keys in every order, a key missing, a key twice and a quoted value that holds a pair, lowering on and off)
+  compare the recorded Loki engine answers with the handlers.
 corpus:
   dimensions:
     shapes:

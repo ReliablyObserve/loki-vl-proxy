@@ -842,11 +842,14 @@ func rootCanonicalValue(key string, entry manualSeriesSamples) string {
 // rootNamer names the series of the bucket merge by their Loki labels (rootSeriesLabels), with the caches of one
 // request's naming.
 type rootNamer struct {
-	p                     *Proxy
-	lt                    *LabelTranslator
-	spec                  bareParserMetricCompatSpec
-	exposure              *lineFieldExposure
-	captureLabels         []string
+	p             *Proxy
+	lt            *LabelTranslator
+	spec          bareParserMetricCompatSpec
+	exposure      *lineFieldExposure
+	captureLabels []string
+	// listed are the labels an extraction list names, less the unwrapped one: Loki keeps each in the series of a line
+	// without the key, empty (logql.ListedLabels).
+	listed                []string
 	streamLabelCache      map[string]map[string]string
 	streamDescriptorCache map[string]cachedLogQueryStreamDescriptor
 	exposureCache         map[string][]metadataFieldExposure
@@ -856,7 +859,11 @@ type rootNamer struct {
 }
 
 func (p *Proxy) newRootNamer(ctx context.Context, exposure *lineFieldExposure, spec bareParserMetricCompatSpec) *rootNamer {
-	return &rootNamer{p: p, lt: p.labelsFor(ctx), spec: spec, exposure: exposure, captureLabels: logqlpkg.ParserCaptureLabels(spec.baseQuery),
+	listed := logqlpkg.ListedLabels(spec.baseQuery)
+	if i := slices.Index(listed, spec.unwrapField); i >= 0 {
+		listed = slices.Delete(slices.Clone(listed), i, i+1)
+	}
+	return &rootNamer{p: p, lt: p.labelsFor(ctx), spec: spec, exposure: exposure, captureLabels: logqlpkg.ParserCaptureLabels(spec.baseQuery), listed: listed,
 		streamLabelCache: make(map[string]map[string]string, 16), streamDescriptorCache: make(map[string]cachedLogQueryStreamDescriptor, 16),
 		exposureCache: make(map[string][]metadataFieldExposure, 16), lokiNames: make(map[string]string, 16),
 		smBuf: metadataMapPool.Get().(map[string]string), pfBuf: metadataMapPool.Get().(map[string]string)}
@@ -904,6 +911,11 @@ func (n *rootNamer) metricFields(fields map[string]string) map[string]string {
 		row["_msg"] = line
 	}
 	n.p.addBareParserMetricFields(metric, row, desc, n.spec.unwrapField, n.exposure, n.captureLabels, true, n.exposureCache, n.smBuf, n.pfBuf)
+	for _, name := range n.listed {
+		if _, ok := metric[name]; !ok {
+			metric[name] = ""
+		}
+	}
 	return metric
 }
 
@@ -1395,15 +1407,42 @@ func (p *Proxy) lowerRootIdentity(canon string, prof lower.Profile) (text string
 }
 
 // plainParserExposure is whether the profile's reading of the pipeline (nil when the profile reads none) adds nothing
-// to the canonical value of a full json or logfmt parser: no extraction list, regexp, label_format, label filter
+// to the canonical value of a full json or logfmt parser (or of one list of plain keys, plainListExposure): no extraction list, regexp, label_format, label filter
 // before the parser (the error filter and a filter after it are the query's own), keep or placeholder line, which each
 // hide, rename or add a label by the line.
 func plainParserExposure(e *lineFieldExposure) bool {
 	if e == nil {
 		return true
 	}
-	return (e.jsonAll || e.logfmtAll) && !e.unpack && !e.placeholderLine && len(e.extractions) == 0 &&
-		len(e.regexps) == 0 && len(e.labelFormats) == 0 && e.kept == nil && filtersAfterParser(e.filters)
+	if e.unpack || e.placeholderLine || len(e.regexps) > 0 || len(e.labelFormats) > 0 || e.kept != nil {
+		return false
+	}
+	if e.jsonAll || e.logfmtAll {
+		return len(e.extractions) == 0 && filtersAfterParser(e.filters)
+	}
+	return plainListExposure(e)
+}
+
+// plainListExposure is whether the profile's reading of the pipeline is one extraction list of plain keys (`| logfmt
+// route, amount`: each key read under its own name, at the top level of the line) and no label filter but the
+// unwrap's error filter: the labels of a series are the keys the list names, which the canonical value of the
+// root identity holds (the identity unpacks those keys alone), and the labels a line lacks are empty
+// (rootNamer.listed).
+func plainListExposure(e *lineFieldExposure) bool {
+	if len(e.extractions) == 0 {
+		return false
+	}
+	for _, x := range e.extractions {
+		if len(x.path) != 1 || x.path[0] != x.name {
+			return false
+		}
+	}
+	for _, f := range e.filters {
+		if f.name != "__error__" {
+			return false
+		}
+	}
+	return true
 }
 
 // filtersAfterParser is whether every label filter of the pipeline is the error filter of an unwrap or stands after a
