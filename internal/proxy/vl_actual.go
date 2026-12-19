@@ -72,6 +72,7 @@ func withVLReadWindow(ctx context.Context, enabled bool, params url.Values) cont
 }
 
 type vlActualTransport struct {
+	basic   bool
 	inner   http.RoundTripper
 	backend *url.URL
 	record  func(time.Duration, bool, int64, time.Duration)
@@ -80,10 +81,10 @@ type vlActualTransport struct {
 
 func (p *Proxy) observeVLReads() {
 	p.metrics.EnableQueryBaseline()
-	p.client.Transport = &vlActualTransport{inner: p.client.Transport, backend: p.backend, record: p.metrics.RecordVLReadAge}
+	p.client.Transport = &vlActualTransport{basic: p.basicQueryAnalytics, inner: p.client.Transport, backend: p.backend, record: p.metrics.RecordVLReadAge}
 	if cr := p.coldRouter; cr != nil {
 		cr.observeReads = true
-		cr.client.Transport = &vlActualTransport{inner: cr.client.Transport, backend: cr.coldBackend, record: p.metrics.RecordColdReadAge, cold: true}
+		cr.client.Transport = &vlActualTransport{basic: p.basicQueryAnalytics, inner: cr.client.Transport, backend: cr.coldBackend, record: p.metrics.RecordColdReadAge, cold: true}
 	}
 }
 
@@ -104,13 +105,19 @@ func (t *vlActualTransport) RoundTrip(req *http.Request) (*http.Response, error)
 		return t.inner.RoundTrip(req)
 	}
 	window, _ := ctx.Value(vlReadWindowKey{}).(vlReadWindow)
-	totals := rt.beginVLRead(t.cold, backendReadKind(path), window)
-	b := &vlAttemptBody{ctx: ctx, rt: rt, totals: totals, transport: t, began: time.Now(), start: window.start}
-	resp, err := t.inner.RoundTrip(req)
-	if resp != nil {
-		b.reported, b.hasReport = vlReportedDuration(resp.Header.Get("Vl-Request-Duration-Seconds"))
+	b := &vlAttemptBody{transport: t, start: window.start}
+	if t.basic {
+		rt.basicAttempts.Add(1)
+	} else {
+		b.ctx, b.rt = ctx, rt
+		b.totals = rt.beginVLRead(t.cold, backendReadKind(path), window)
 	}
-	b.failed = resp != nil && resp.StatusCode >= http.StatusBadRequest
+	b.began = time.Now()
+	resp, err := t.inner.RoundTrip(req)
+	if !t.basic && resp != nil {
+		b.reported, b.hasReport = vlReportedDuration(resp.Header.Get("Vl-Request-Duration-Seconds"))
+		b.failed = resp.StatusCode >= http.StatusBadRequest
+	}
 	if err != nil || resp == nil || resp.Body == nil || resp.Body == http.NoBody {
 		b.finish(err)
 	} else {
@@ -199,18 +206,20 @@ func (b *vlAttemptBody) finish(err error) {
 		return
 	}
 	dur, n := time.Since(b.began), b.bytes.Load()
-	failed := b.failed || (err != nil && !errors.Is(err, io.EOF) && !errors.Is(b.ctx.Err(), context.Canceled))
-	b.rt.mu.Lock()
-	b.totals.bytes += n
-	b.totals.dur += dur
-	if b.hasReport {
-		b.totals.reports++
-		b.totals.reported += b.reported
+	if b.totals != nil {
+		failed := b.failed || (err != nil && !errors.Is(err, io.EOF) && !errors.Is(b.ctx.Err(), context.Canceled))
+		b.rt.mu.Lock()
+		b.totals.bytes += n
+		b.totals.dur += dur
+		if b.hasReport {
+			b.totals.reports++
+			b.totals.reported += b.reported
+		}
+		if failed {
+			b.totals.errors++
+		}
+		b.rt.mu.Unlock()
 	}
-	if failed {
-		b.totals.errors++
-	}
-	b.rt.mu.Unlock()
 	known := !b.start.IsZero()
 	var age time.Duration
 	if known {

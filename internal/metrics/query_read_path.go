@@ -79,11 +79,21 @@ func (m *Metrics) RecordQueryReadPath(v *QueryVisibility) {
 	if v == nil {
 		return
 	}
+	attempts := int64(max(0, v.Primary.Calls)) + int64(max(0, v.Cold.Calls))
+	m.RecordQueryReadTotals(v, attempts)
+}
+
+// RecordQueryReadTotals classifies and records a request with an aggregate
+// count of physical attempts across primary and cold backends.
+func (m *Metrics) RecordQueryReadTotals(v *QueryVisibility, attempts int64) {
+	if v == nil {
+		return
+	}
+	attempts = max(0, attempts)
 	path := noObservedRead
 	if v.CacheHits > 0 || v.Served == ServedCache.String() {
 		path = cacheOnlyRead
 	}
-	attempts := int64(max(0, v.Primary.Calls)) + int64(max(0, v.Cold.Calls))
 	if attempts > 0 {
 		path |= backendOnlyRead
 	}
