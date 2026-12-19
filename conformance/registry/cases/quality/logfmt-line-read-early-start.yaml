@@ -1,0 +1,75 @@
+id: quality/logfmt-line-read-early-start
+title: the line read of a cold `| logfmt` window starts beside its verdict on a calm VictoriaLogs, one at a time per replica, and is canceled at once on a failed verdict (fixed)
+proves:
+  - data-probing-and-freshness
+  - loki_api_v1_query_range
+consumer: explore
+why: |
+  A bare or flagged `| logfmt` range metric whose window holds no more
+  distinct lines than the series limit is answered by the line read: one
+  stats read of the window's distinct lines, named by the proxy. Before it,
+  a verdict decides whether the line read may answer: the bounded count of
+  the window's distinct lines and the listing of the fields the selection
+  stores beside the line. The read waited for the verdict, so a cold window
+  cost two rounds of VictoriaLogs calls. Direct VictoriaLogs timing of the
+  lowered reads on the 2026-12-18 stack (VictoriaLogs v1.56, 4 GiB, medians
+  of five): the two rounds took 154-158 ms at 24h (the verdict 80-83 ms, the
+  read 73-78 ms), 49-50 ms at 6h and 11-14 ms at 1h; the same calls in one
+  round took 128-132 ms, 38-39 ms and 9 ms.
+
+  Fixed: a cold window (the stats extent cache holds none of its buckets)
+  starts its line read beside the verdict, and keeps it only on the verdict.
+  The read is speculative work for VictoriaLogs, so it starts only when the
+  request has not counted the window's lines already, this replica has not
+  seen the selection's read turned away within 10 minutes (a memo in the
+  replica's memory only), no other early read is in flight on the replica,
+  and VictoriaLogs is calm: no split scan of the replica, no adaptive
+  backoff, no heavy call of the replica running or waiting, no select of
+  other clients and two free select slots in VictoriaLogs' gauges, and for a
+  heavy read a spare heavy-query slot (one free with another after it), so
+  the read never makes a call wait or be refused. Otherwise the read waits
+  for its verdict as before. A failed verdict (more distinct lines than the
+  limit, a count that fails, a field stored beside the line) cancels the
+  read at once; its answer is closed unread, so nothing of it is stored or
+  answered, and only a declined verdict (not a failed count) is remembered.
+  A kept read is the read the verdict would have sent next: the same answer,
+  and the same buckets stored in the extent cache.
+
+  Fleet cost: at most one early read per replica at a time, and at most one
+  turned away per selection per replica per 10 minutes, each canceled when
+  its verdict fails (the verdict's own reads take as long as the read at
+  24h, so the canceled part is at most one line read).
+
+  Outcomes are counted per request (loki_vl_proxy_internal_operation_total,
+  operation logfmt_identity_line_read): early_started, early_kept,
+  early_dropped, and early_skipped_counted, early_skipped_memo,
+  early_skipped_cap, early_skipped_busy, early_skipped_adaptive,
+  early_skipped_signal for a read that waited for its verdict.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'count_over_time({app="lf-perline"} | logfmt --strict [5m])'
+    start: 'now-24h'
+    end: 'now'
+    step: '60'
+  headers:
+    X-Scope-OrgID: "0"
+compare:
+  mode: exact
+  fields: [data.result]
+  expect: |
+    The answer of the line read, as before; a cold window sends the line read
+    beside its verdict, a window whose verdict fails sends it canceled.
+gap:
+  status: fixed
+  fixed_by: "this change"
+  impact: explore-visible
+  visual: none
+  visual_reason: 'a latency change: every answer is the line read the verdict would have sent next, proven by the kept-read and differential tests'
+  effort: M
+  area: 'internal/proxy/logfmt_identity_early.go (startLogfmtIdentityEarlyRead, logfmtIdentityEarlyBusy, dropLogfmtIdentityEarlyRead); internal/proxy/logfmt_identity_lines.go (fetchLogfmtIdentityLines); internal/proxy/backend_heavy.go (acquireSpare)'
+  loki: 'reads its chunks once per split; there is no verdict before the read'
+  proxy: 'the line read of a cold window beside its verdict on a calm VictoriaLogs, one per replica, canceled at once on a failed verdict'
+  planned_test: 'TestLogfmtIdentityEarlyReadKept, TestLogfmtIdentityEarlyReadCancelledOnVerdict, TestLogfmtIdentityEarlyReadOnlyWhenCalm (internal/proxy)'
+  clusters: []

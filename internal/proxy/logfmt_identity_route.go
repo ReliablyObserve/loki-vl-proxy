@@ -1120,20 +1120,22 @@ func logfmtIdentityEdgeSpan(req *statsExtentRequest, first, last int64) (from, t
 }
 
 func (p *Proxy) logfmtIdentityUncovered(ctx context.Context, params url.Values, fetchStart, fetchEnd time.Time) (from, to time.Time, read bool) {
-	from, to, read, _ = p.logfmtIdentityUncoveredGroups(ctx, params, fetchStart, fetchEnd)
+	from, to, read, _, _ = p.logfmtIdentityUncoveredGroups(ctx, params, fetchStart, fetchEnd)
 	return from, to, read
 }
 
 // logfmtIdentityUncoveredGroups is logfmtIdentityUncovered that also counts the distinct groups (stats series) the
 // extent cache holds in the window's buckets: the line read bounds them together with the uncovered span's.
-func (p *Proxy) logfmtIdentityUncoveredGroups(ctx context.Context, params url.Values, fetchStart, fetchEnd time.Time) (from, to time.Time, read bool, held int) {
+// none reports a window of which the extent cache holds no bucket (or that it does not answer): its read is one call
+// whose buckets are stored only once its caller has read the answer whole (statsExtentMiss), or one plain call.
+func (p *Proxy) logfmtIdentityUncoveredGroups(ctx context.Context, params url.Values, fetchStart, fetchEnd time.Time) (from, to time.Time, read bool, held int, none bool) {
 	req, lastStored, ok := p.logfmtIdentityExtentRequest(ctx, params)
 	if !ok {
-		return fetchStart, fetchEnd, true, 0
+		return fetchStart, fetchEnd, true, 0, true
 	}
 	if lastStored < req.first {
 		from, to = logfmtIdentityEdgeSpan(req, req.first, req.last)
-		return from, to, true, 0
+		return from, to, true, 0, true
 	}
 	// As statsExtentAnswer: a read of these buckets that just finished may still be being stored.
 	p.statsExtentPending.wait(ctx, req.key)
@@ -1157,10 +1159,10 @@ func (p *Proxy) logfmtIdentityUncoveredGroups(ctx context.Context, params url.Va
 	}
 	gaps := statsExtentGaps(req.first, req.last, covered)
 	if len(gaps) == 0 {
-		return fetchStart, fetchEnd, false, len(groups)
+		return fetchStart, fetchEnd, false, len(groups), false
 	}
 	from, to = logfmtIdentityEdgeSpan(req, gaps[0][0], gaps[len(gaps)-1][1])
-	return from, to, true, len(groups)
+	return from, to, true, len(groups), len(covered) == 0
 }
 
 // logfmtIdentitySeriesRows is how many rows of the window the series probe reads: twice the rows the window may have

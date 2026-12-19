@@ -39,6 +39,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A metric range query answered from kept steps (a moved or repeated window) assembles its answer with fewer copies:
   kept buckets are sliced instead of copied, each series' points are gathered into one allocation and sorted only
   when out of order, and the answer is kept for repeats without a second copy. The answers are unchanged.
+- The grouped-by-line read of such a range function (alone, with or without the flags) over a window the query
+  range extent cache holds nothing of now starts beside the count of its distinct lines and the listing of its
+  fields, instead of after them, and is kept only when they allow it: one round of VictoriaLogs reads instead of two.
+  It starts only when VictoriaLogs is calm (no other early read on the replica, no heavy read of the replica running
+  or waiting, no adaptive backoff, VictoriaLogs' select gauges free of other clients' reads with two free slots, a
+  spare heavy-query slot) and when the replica has not seen the selection's read turned away in the last 10 minutes;
+  a read turned away is canceled at once and nothing of it is stored. The answers are unchanged.
 - That check of a sum by labels over a flagged range function (for example
   `sum by (path) (rate({app="api"} | logfmt --keep-empty [5m]))`) remembers each settled hour that
   holds no line the flags read differently, in memory, on disk and at the key's peer replica, for

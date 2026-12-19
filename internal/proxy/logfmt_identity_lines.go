@@ -95,7 +95,7 @@ func (p *Proxy) fetchLogfmtIdentityLines(ctx context.Context, plan *queryplan.Pl
 	params.Set("query", logfmtIdentityLineText(selector, lower.LogfmtIdentityLineStats()...))
 	setSlidingStatsRangeParams(params, fetchStart, fetchEnd, bucket)
 	// As the screened read: the listings and the bound read only what the stats extent cache does not hold.
-	from, to, read, heldGroups := p.logfmtIdentityUncoveredGroups(ctx, params, fetchStart, fetchEnd)
+	from, to, read, heldGroups, none := p.logfmtIdentityUncoveredGroups(ctx, params, fetchStart, fetchEnd)
 	if !flagged && read && screened.smaller(logfmtIdentitySpan{from, to, read}) {
 		p.recordLogfmtIdentityLine("screened_held", time.Time{})
 		return nil, false, false, held, nil
@@ -110,20 +110,34 @@ func (p *Proxy) fetchLogfmtIdentityLines(ctx context.Context, plan *queryplan.Pl
 		}
 		return nil, false, flagged, held, nil
 	}
+	var early *logfmtIdentityEarlyRead
 	if read {
 		// The listings and the bound read at once: neither needs the other's answer, and a bound read for a window the
 		// listings turn away is a count that stops at the limit.
 		started := time.Now()
 		budget := limit - heldGroups
+		boundText := logfmtIdentityLineText(selector, lower.LogfmtIdentityLineBound(budget)...)
+		// A cold window starts its read beside them (logfmt_identity_early.go), kept only on their verdict: nothing of
+		// it is held, so the count is the window's own and its verdict is final (no recount below).
+		if none {
+			early = p.startLogfmtIdentityEarlyRead(ctx, params, boundText, from, to, budget)
+		}
 		type bound struct{ within, known bool }
 		bounded := make(chan bound, 1)
 		go func() {
-			within, known := p.logfmtIdentityLinesWithin(ctx, logfmtIdentityLineText(selector, lower.LogfmtIdentityLineBound(budget)...), from, to, budget)
+			within, known := p.logfmtIdentityLinesWithin(ctx, boundText, from, to, budget)
+			if !within || !known {
+				early.stop()
+			}
 			bounded <- bound{within, known}
 		}()
 		stored := p.rootStoredFieldsHeld(ctx, params.Get("query"), from, to, "")
+		if !stored {
+			early.stop()
+		}
 		b := <-bounded
 		if !stored {
+			p.dropLogfmtIdentityEarlyRead(ctx, early, params.Get("query"), true)
 			return nil, false, true, held, nil
 		}
 		held = logfmtIdentityHeld{from, to}
@@ -139,9 +153,11 @@ func (p *Proxy) fetchLogfmtIdentityLines(ctx context.Context, plan *queryplan.Pl
 		}
 		switch {
 		case !known:
+			p.dropLogfmtIdentityEarlyRead(ctx, early, params.Get("query"), false)
 			p.recordLogfmtIdentityLine("bound_failed", started)
 			return nil, false, flagged, held, nil
 		case !within:
+			p.dropLogfmtIdentityEarlyRead(ctx, early, params.Get("query"), true)
 			p.recordLogfmtIdentityLine("screened", started)
 			if err := p.logfmtIdentityFlaggedSeriesProbe(ctx, plan, stage, spec, grid, fetchStart, fetchEnd, limit); err != nil {
 				return nil, true, true, held, err
@@ -149,8 +165,16 @@ func (p *Proxy) fetchLogfmtIdentityLines(ctx context.Context, plan *queryplan.Pl
 			return nil, false, flagged, held, nil
 		}
 		p.recordLogfmtIdentityLine("line", started)
+		if early != nil {
+			p.recordLogfmtIdentityLine("early_kept", time.Time{})
+		}
 	}
-	resp, err := p.vlPost(ctx, "/select/logsql/stats_query_range", params)
+	var resp *http.Response
+	if early != nil {
+		resp, err = early.take()
+	} else {
+		resp, err = p.vlPost(ctx, "/select/logsql/stats_query_range", params)
+	}
 	if err != nil {
 		return nil, true, true, held, err
 	}
@@ -421,10 +445,7 @@ func uniqueSortedBuckets(buckets []int64) []int64 {
 // (rateCounterStatsRow: the window's start is read too, which can only count more); known is false when the count
 // could not be read.
 func (p *Proxy) logfmtIdentityLinesWithin(ctx context.Context, text string, from, to time.Time, budget int) (within, known bool) {
-	counts, _ := ctx.Value(lineBoundCountsKey{}).(*lineBoundCounts)
-	// The count is kept without its cap (budget+1, lower.LogfmtIdentityLineBound): one counted under another budget
-	// answers this one when it is exact (under its cap) or its cap is past this budget.
-	key := lineBoundKey{text: strings.Replace(text, fmt.Sprintf(" limit %d as ", budget+1), " as ", 1), from: from.UnixNano(), to: to.UnixNano()}
+	counts, key := lineBoundCountOf(ctx, text, from, to, budget)
 	if within, ok := counts.within(key, int64(budget)); ok {
 		return within, true
 	}
@@ -438,6 +459,22 @@ func (p *Proxy) logfmtIdentityLinesWithin(ctx context.Context, text string, from
 	}
 	counts.put(key, lineBoundCount{n: n, capped: n > int64(budget), budget: int64(budget)})
 	return n <= int64(budget), true
+}
+
+// lineBoundCountOf is the request's bounded counts and the key text's count over (from, to] is kept under: the count
+// is kept without its cap (budget+1, lower.LogfmtIdentityLineBound), so one counted under another budget answers this
+// one when it is exact (under its cap) or its cap is past this budget.
+func lineBoundCountOf(ctx context.Context, text string, from, to time.Time, budget int) (*lineBoundCounts, lineBoundKey) {
+	counts, _ := ctx.Value(lineBoundCountsKey{}).(*lineBoundCounts)
+	return counts, lineBoundKey{text: strings.Replace(text, fmt.Sprintf(" limit %d as ", budget+1), " as ", 1), from: from.UnixNano(), to: to.UnixNano()}
+}
+
+// logfmtIdentityLinesCounted reports whether the request already counted text's lines over (from, to] under budget
+// (logfmtIdentityLinesWithin answers it with no read).
+func logfmtIdentityLinesCounted(ctx context.Context, text string, from, to time.Time, budget int) bool {
+	counts, key := lineBoundCountOf(ctx, text, from, to, budget)
+	_, ok := counts.within(key, int64(budget))
+	return ok
 }
 
 // lineBoundCountsKey carries a request's bounded line counts (lineBoundCounts): a wrapped flagged query's screen

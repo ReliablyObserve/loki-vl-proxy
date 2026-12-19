@@ -1147,6 +1147,7 @@ type Proxy struct {
 	statsSplitMaxParts                    int           // -backend-stats-split-max-parts
 	statsSplitStreams                     *presenceSplitStreamCache
 	statsSplitActive                      atomic.Bool   // a split scan of this replica is in flight
+	logfmtIdentityEarlyActive             atomic.Bool   // a line read started before its verdict is in flight on this replica
 	statsQueryRangeSem                    chan struct{} // limits concurrent VL stats_query_range calls (nil=unlimited)
 	heavyQueryLimiter                     *heavyQueryLimiter
 	metadataScanLimiter                   *metadataScanLimiter
