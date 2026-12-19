@@ -97,6 +97,31 @@ class CacheStatsTest(unittest.TestCase):
 
 
 class PlanTest(unittest.TestCase):
+    # conformance: quality/ab-pass-step-grid
+    def test_pass_anchors_share_the_selected_step_grid_even_between_blocks(self):
+        # The F5/F6 run ended 60s into a 120s step. Loki defaults extended
+        # the end by a minute, while both proxy builds rounded it down.
+        end = 1797680340
+        spec = {"ranges": {"short": [3600, 5], "long": [86400, 120]},
+                "sets": {"s": {"shapes": [shape("count")]}}}
+        for refresh in (0, 120):
+            plans = pm.plan_windows(spec, [("s", [])] * 2, ["short"], 3, 5, end,
+                                    refresh, 4, cells={"s/count": ["long"]})
+            seen = set()
+            for plan in plans:
+                for key, count, cadence in (("end", 3, 0), ("confirm_end", 5, 0), ("refresh_end", 4, refresh)):
+                    if plan[key] is None:
+                        continue
+                    self.assertEqual(plan[key] % 120, 0)
+                    for i in range(count):
+                        actual = pm.run_end_for(plan[key], shape("count"), "long", i, count, cadence)
+                        self.assertNotIn(actual, seen)
+                        seen.add(actual)
+                        self.assertLessEqual(actual, end - plan["offset"])
+                        self.assertGreater(actual, end - plan["offset"] - plan["span"])
+            # Preserve the minute-shifted probes, including their off-grid timestamps.
+            self.assertTrue(any(t % 120 for t in seen))
+
     def test_blocks_do_not_overlap_and_no_request_repeats_across_sets(self):
         plans = pm.plan_windows(SPEC, SETS, ["1h", "6h"], 4, 7, END, refresh_s=60, refresh_runs=5)
         ends = all_ends(plans, 4, 7, ["1h", "6h"], 60, 5)
