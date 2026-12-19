@@ -680,6 +680,25 @@ Family is the metadata endpoint or the range function (mixed for distinct
 range functions), falling back to the root expression. The twelve time-window
 endpoints are covered. Live tail is excluded. No user or query text is a label.
 
+The [Helm example](../charts/loki-vl-proxy/README.md#query-analytics)
+enables all six counters and request history together. There is no separate
+detail level or request sampling rate for analytics. Trace sampling, log
+sampling and the tenant and client label caps leave these counters unchanged.
+
+To reduce scrape work, increase the scrape interval and keep
+`-server.metrics-max-concurrency=1`. To omit the 84 backend age series
+from Prometheus storage, add this rule under the existing ServiceMonitor
+settings. This removes data from the age panels. The proxy still collects
+and serves the counters and OTLP export is unaffected.
+
+```yaml
+serviceMonitor:
+  metricRelabelings:
+    - sourceLabels: [__name__]
+      regex: loki_vl_proxy_backend_age_.*
+      action: drop
+```
+
 For a closer look, inspect `callers.recent_workloads` on `/debug/queries`.
 Groups split the filtered 256-request replica history by endpoint, surface,
 root and range function, distinct functions in traversal order, explicit step,
