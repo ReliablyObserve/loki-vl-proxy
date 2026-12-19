@@ -620,7 +620,9 @@ type Config struct {
 	// Admin/debug endpoints
 	RegisterInstrumentation *bool
 	EnablePprof             bool
-	EnableQueryAnalytics    bool
+	EnableQueryAnalytics    bool // Detailed counters and protected query history.
+	BasicQueryAnalytics     bool // Aggregate counters only.
+	Tracing                 TraceConfig
 	AdminAuthToken          string
 
 	// Tail/WebSocket hardening
@@ -1131,6 +1133,7 @@ type Proxy struct {
 	registerInstrumentation               bool
 	enablePprof                           bool
 	enableQueryAnalytics                  bool
+	basicQueryAnalytics                   bool
 	adminAuthToken                        string
 	metricsConcurrencyLimiter             chan struct{}
 	rangeMetricRowLimit                   int           // max rows fetched per collectRangeMetricSamples call (0=1_000_000)
@@ -1300,6 +1303,7 @@ type Proxy struct {
 	slowUpstreamThreshold              time.Duration
 	slowQueryLogRawQueries             bool
 	logCompact                         bool
+	traces                             *traceExporter
 	logSchema                          logSchema // -log-field-schema
 	logBody                            logBody   // -log-body-format
 	slowLogLevel                       slog.Level
@@ -1479,6 +1483,9 @@ func newCoalescer(disabled bool) *mw.Coalescer {
 
 //nolint:gocyclo // constructor wires many optional config knobs (URLs, levels, multi-tenant, caches, ruler/alerts, telemetry); complexity is inherent to top-level assembly.
 func New(cfg Config) (*Proxy, error) {
+	if cfg.BasicQueryAnalytics && cfg.EnableQueryAnalytics {
+		return nil, errors.New("basic and detailed query analytics are mutually exclusive")
+	}
 	if n := cfg.StatsMemoryMaxParts; n != 0 && (n < 2 || n > 16) {
 		return nil, fmt.Errorf("invalid -stats-memory-max-parts: %d (must be 0 or 2 to 16)", n)
 	}
@@ -1555,10 +1562,17 @@ func New(cfg Config) (*Proxy, error) {
 	if err != nil {
 		return nil, err
 	}
-	logger := slog.New(NewRedactingHandler(newBodyHandler(newSchemaHandler(&levelFilterHandler{
+	if err := cfg.Tracing.Validate(); err != nil {
+		return nil, err
+	}
+	logHandler := newSchemaHandler(&levelFilterHandler{
 		inner: baseLogger.Handler(),
 		min:   level,
-	}, schema), body))).With("component", "proxy")
+	}, schema)
+	if schema == logSchemaLegacy && cfg.Tracing.Endpoint != "" {
+		logHandler = &schemaHandler{inner: logHandler, mode: schema}
+	}
+	logger := slog.New(NewRedactingHandler(newBodyHandler(logHandler, body))).With("component", "proxy")
 
 	maxConcurrent := cfg.MaxConcurrent
 	if maxConcurrent < 0 {
@@ -1897,7 +1911,7 @@ func New(cfg Config) (*Proxy, error) {
 		indexStoreUnavailable:                 cfg.IndexStoreUnavailable,
 		log:                                   logger,
 		metrics:                               proxyMetrics,
-		queryTracker:                          metrics.NewQueryTracker(10000),
+		queryTracker:                          &metrics.QueryTracker{},
 		coalescer:                             newCoalescer(cfg.CoalescerDisabled),
 		errorFlights:                          newErrorFlights(cfg),
 		errorCacheDisabled:                    cfg.ErrorCache.Disabled,
@@ -2008,6 +2022,7 @@ func New(cfg Config) (*Proxy, error) {
 		registerInstrumentation:               registerInstrumentation,
 		enablePprof:                           cfg.EnablePprof,
 		enableQueryAnalytics:                  cfg.EnableQueryAnalytics,
+		basicQueryAnalytics:                   cfg.BasicQueryAnalytics,
 		adminAuthToken:                        cfg.AdminAuthToken,
 		metricsConcurrencyLimiter:             buildConcurrencyLimiter(cfg.MetricsMaxConcurrency),
 		tailAllowedOrigins:                    tailAllowedOrigins,
@@ -2115,6 +2130,12 @@ func New(cfg Config) (*Proxy, error) {
 		drilldownScanTimeout:                  cfg.DrilldownScanTimeout,
 	}
 	p.observeLearnedAliases(p.labelTranslator)
+	if p.enableQueryAnalytics {
+		p.queryTracker = metrics.NewQueryTracker(10000)
+	}
+	if p.observeQueryCosts() {
+		p.observeVLReads()
+	}
 	if p.debugVLCallsHeader {
 		p.countVLCalls()
 	}
@@ -2373,6 +2394,7 @@ func New(cfg Config) (*Proxy, error) {
 	// Each settled class's boundary reads the freshness settings set above.
 	p.answerSettledTTLs = p.settleAnswerClasses(answerSettledTTLs)
 	p.bindJSONMarkMemo()
+	p.traces = newTraceExporter(cfg.Tracing, logger)
 	return p, nil
 }
 
@@ -2572,6 +2594,9 @@ func (p *Proxy) rejectAdmission(w http.ResponseWriter, r *http.Request, err *lok
 
 // Shutdown flushes in-memory caches that should survive rolling restarts.
 func (p *Proxy) Shutdown(ctx context.Context) error {
+	if p.traces != nil {
+		defer p.traces.shutdown(ctx)
+	}
 	// The start-up warm-up stops first: nothing loads while the flush runs.
 	p.stopResponseCacheWarm()
 	if c := p.fleetFlight.client; c != nil {

@@ -2,7 +2,7 @@
 
 # Configuration reference
 
-Every command-line flag of the proxy (408), grouped by category, with the Helm value that sets it. Narrative guidance lives in [configuration.md](../configuration.md); the bounds on work are collected in [limits-registry.md](limits-registry.md).
+Every command-line flag of the proxy (411), grouped by category, with the Helm value that sets it. Narrative guidance lives in [configuration.md](../configuration.md); the bounds on work are collected in [limits-registry.md](limits-registry.md).
 
 Helm passes any flag through `extraArgs.<flag>`; the chart sets a few of them from dedicated values, marked chart-managed.
 
@@ -329,6 +329,8 @@ Helm passes any flag through `extraArgs.<flag>`; the chart sets a few of them fr
 | `-otlp-interval` | duration | `30s` | `extraArgs.otlp-interval` | OTLP push interval |
 | `-otlp-timeout` | duration | `10s` | `extraArgs.otlp-timeout` | OTLP HTTP request timeout |
 | `-otlp-tls-skip-verify` | bool | `false` | `extraArgs.otlp-tls-skip-verify` | Skip TLS verification for OTLP endpoint |
+| `-otlp-traces-endpoint` | string | (empty) | `extraArgs.otlp-traces-endpoint` | Full OTLP/HTTP JSON URL for request traces, including /v1/traces (empty disables tracing) |
+| `-otlp-traces-rate` | int | `10` | `extraArgs.otlp-traces-rate` | Maximum sampled requests per second, including remote parents (0-1000, zero logs IDs only when tracing is enabled) |
 | `-proc-root` | string | `"/proc"` | `extraArgs.proc-root` | Filesystem root for self/container-scope /proc reads (self/status, self/io, self/stat, self/fd, net/dev). Back-compat: if --host-proc-root is left at its default, this value also seeds the host-scope root. |
 | `-slow-query-log-level` | string | `"warn"` | `extraArgs.slow-query-log-level` | Level the slow_request and slow_upstream_request lines are logged at: warn, info or debug (logged only when the logger level lets them through), or off: no slow lines and no per-request trace; loki_vl_proxy_slow_requests_total still counts slow requests |
 | `-slow-query-log-raw-queries` | bool | `true` | `extraArgs.slow-query-log-raw-queries` | Slow lines carry the LogQL and LogsQL text (capped at 8 KB each); false carries their sha256 and length instead, as debug logs do without -debug-log-raw-queries |
@@ -399,8 +401,9 @@ Helm passes any flag through `extraArgs.<flag>`; the chart sets a few of them fr
 | `-server.auth-users-file` | string | (empty) | `clientAuth.existingSecret (chart-managed)` | Caller authentication: path of a YAML users file (users: [&#123;name, password_hash (bcrypt) or token_sha256 (hex SHA-256 of a bearer token), tenant (optional pin)&#125;]). Set, every route on every listener except /ready, /health, /healthz, /alive, /livez, /metrics and the /_cache/* peer routes (-peer-auth-token) needs Authorization: Basic or Bearer, and a missing or wrong credential gets 401 with WWW-Authenticate (a difference from Loki, which has no caller authentication). A missing, empty or invalid file stops the start; the file is re-read every -server.auth-users-reload-interval and a bad version keeps the last good users. A user with a tenant may only send that X-Scope-OrgID (none sends it for them). The credential is removed before VictoriaLogs unless -forward-authorization is set; admin and delete tokens then go in X-Admin-Token and X-Delete-Token. Empty: no caller authentication |
 | `-server.auth-users-reload-interval` | duration | `30s` | `extraArgs.server.auth-users-reload-interval` | How often -server.auth-users-file is re-read; a changed file that parses replaces the users (verified credentials are verified again), one that does not keeps the last good users and is reported (log, loki_vl_proxy_auth_users_reload_failures_total). 0 reads it at start only |
 | `-server.enable-pprof` | bool | `false` | `extraArgs.server.enable-pprof` | Expose /debug/pprof/* handlers |
-| `-server.enable-query-analytics` | bool | `false` | `extraArgs.server.enable-query-analytics` | Expose /debug/queries query analytics |
+| `-server.enable-query-analytics` | bool | `false` | `extraArgs.server.enable-query-analytics` | Enable detailed query analytics and /debug/queries (legacy alias) |
 | `-server.metrics-max-concurrency` | int | `1` | `extraArgs.server.metrics-max-concurrency` | Maximum concurrent /metrics scrapes served at once (0 disables the cap) |
+| `-server.query-analytics-mode` | string | `"off"` | `extraArgs.server.query-analytics-mode` | Query analytics: off, basic (aggregate counters only), detailed (also keep query history and expose /debug/queries) |
 | `-server.register-instrumentation` | bool | `false` | `extraArgs.server.register-instrumentation` | Register instrumentation handlers such as /metrics. Default false (BREAKING in v1.56.0; was true). Set true and optionally pair with --metrics-listen for a dedicated scrape port. The Helm chart sets this to true automatically so ServiceMonitor scrapes keep working without operator action. |
 | `-tls-cert-file` | string | (empty) | `extraArgs.tls-cert-file` | TLS certificate file for HTTPS server |
 | `-tls-client-ca-file` | string | (empty) | `extraArgs.tls-client-ca-file` | CA certificate file used to verify HTTPS client certificates |
@@ -443,7 +446,7 @@ Helm passes any flag through `extraArgs.<flag>`; the chart sets a few of them fr
 | `-require-tenant-header` | bool | `false` | `extraArgs.require-tenant-header` | Reject requests missing X-Scope-OrgID with HTTP 401. Independent of -auth.enabled; use when you want tenant enforcement without full auth. |
 | `-tenant-default-limits` | string | (empty) | `extraArgs.tenant-default-limits` | query_timeout |
 | `-tenant-label` | string | (empty) | `extraArgs.tenant-label` | VL field name for label-based tenant routing. When set, X-Scope-OrgID values are injected as &#123;&lt;tenant-label&gt;="&lt;orgID&gt;"&#125; into VL queries instead of AccountID/ProjectID headers. Use when all data is under VL default tenant (0:0). Explicit -tenant-map entries take priority. The default aliases 0, fake and default and an empty org carry no tenant to filter on, so in this mode they are refused with 403 like "*" unless -tenant.allow-global is set; a tenant-map entry for an alias admits it, but no entry admits an empty org. Env: TENANT_LABEL |
-| `-tenant-limits` | string | (empty) | `extraArgs.tenant-limits` | otlp-endpoint |
+| `-tenant-limits` | string | (empty) | `extraArgs.tenant-limits` | JSON map of per-tenant Loki limits keyed by X-Scope-OrgID, above -tenant-default-limits; enforced and published like it. Requires tenancy (-tenant.numeric-passthrough=true, -tenant-map, -tenant-map-file, -tenant-label, -auth.enabled or -require-tenant-header): with tenancy off the proxy refuses to start, since the header is ignored |
 | `-tenant-limits-allow-publish` | string | (empty) | `extraArgs.tenant-limits-allow-publish` | Comma-separated limit fields published on /config/tenant/v1/limits and /loki/api/v1/drilldown-limits |
 | `-tenant-map` | string | (empty) | `extraArgs.tenant-map` | org-name |
 | `-tenant-map-file` | string | (empty) | `extraArgs.tenant-map-file` | Path to YAML or JSON file containing the tenant map. Hot-reloaded on SIGHUP and automatically when the file changes (see -tenant-map-reload-interval). Supports Kubernetes ConfigMap volumes. |

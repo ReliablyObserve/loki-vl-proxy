@@ -731,30 +731,23 @@ func TestOrderedMixedStatsActualSourceAliasesMatchCanonicalLoki(t *testing.T) {
 	var store oraclerun.ServeDataSet
 	keys := make(map[string]string)
 	for _, alias := range []struct{ physical, canonical string }{{"user__id", "user_id"}, {"k.x", "k_x"}, {"a__b__c", "a_b_c"}} {
-		for _, stream := range []bool{false, true} {
-			app := fmt.Sprintf("mixed-alias-%s-%t", alias.canonical, stream)
-			line := fmt.Sprintf(`{"%s":"blue"}`, alias.canonical)
-			labels := map[string]string{"app": app}
-			entry := oraclerun.EngineEntry{TS: at.UnixNano(), Line: line}
-			row := oraclerun.ServeRow{TS: at.UnixNano(), Stream: [][2]string{{"app", app}}, Fields: [][2]string{{"_msg", line}}}
-			if stream {
-				labels[alias.canonical] = "stored"
-				row.Stream = append(row.Stream, [2]string{alias.physical, "stored"})
-			} else {
-				entry.Metadata = map[string]string{alias.canonical: "stored"}
-				row.Fields = append(row.Fields, [2]string{alias.physical, "stored"})
-			}
-			engine.Streams = append(engine.Streams, oraclerun.EngineStream{Labels: labels, Entries: []oraclerun.EngineEntry{entry}})
-			store.Rows = append(store.Rows, row)
-			for _, function := range []string{"count_over_time", "rate"} {
-				for _, parser := range []struct{ name, stages string }{
-					{"forward", fmt.Sprintf(`| json %s="[\"%s\"]" | logfmt`, alias.canonical, alias.canonical)}, {"reverse", `| logfmt | json`},
-				} {
-					query := fmt.Sprintf(`sum by(%s)(%s({app=%q} %s | drop __error__, __error_details__ | %s!="" [1m]))`, alias.canonical, function, app, parser.stages, alias.canonical)
-					id := fmt.Sprintf("%s/%s/%s", app, function, parser.name)
-					engine.Requests = append(engine.Requests, lokiMetricRequest(id, query, at.UnixNano(), at.Add(30*time.Second).UnixNano(), 30*time.Second))
-					keys[id] = alias.canonical
-				}
+		// Only a stored (structured metadata) field is renamed at ingest. A stream label of the same name keeps the name
+		// it was pushed with (semantics/stream-label-names-renamed), so it never meets the JSON key of the renamed
+		// spelling: that rule is held by TestStreamLabelNamesMatchRecordedLokiAnswers, not here.
+		app := "mixed-alias-" + alias.canonical + "-false"
+		line := fmt.Sprintf(`{"%s":"blue"}`, alias.canonical)
+		entry := oraclerun.EngineEntry{TS: at.UnixNano(), Line: line, Metadata: map[string]string{alias.canonical: "stored"}}
+		row := oraclerun.ServeRow{TS: at.UnixNano(), Stream: [][2]string{{"app", app}}, Fields: [][2]string{{"_msg", line}, {alias.physical, "stored"}}}
+		engine.Streams = append(engine.Streams, oraclerun.EngineStream{Labels: map[string]string{"app": app}, Entries: []oraclerun.EngineEntry{entry}})
+		store.Rows = append(store.Rows, row)
+		for _, function := range []string{"count_over_time", "rate"} {
+			for _, parser := range []struct{ name, stages string }{
+				{"forward", fmt.Sprintf(`| json %s="[\"%s\"]" | logfmt`, alias.canonical, alias.canonical)}, {"reverse", `| logfmt | json`},
+			} {
+				query := fmt.Sprintf(`sum by(%s)(%s({app=%q} %s | drop __error__, __error_details__ | %s!="" [1m]))`, alias.canonical, function, app, parser.stages, alias.canonical)
+				id := fmt.Sprintf("%s/%s/%s", app, function, parser.name)
+				engine.Requests = append(engine.Requests, lokiMetricRequest(id, query, at.UnixNano(), at.Add(30*time.Second).UnixNano(), 30*time.Second))
+				keys[id] = alias.canonical
 			}
 		}
 	}

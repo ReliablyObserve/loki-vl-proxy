@@ -203,6 +203,8 @@ type proxyRuntimeConfig struct {
 	registerInstrumentation             *bool
 	enablePprof                         bool
 	enableQueryAnalytics                bool
+	basicQueryAnalytics                 bool
+	tracing                             proxy.TraceConfig
 	adminAuthToken                      string
 	tailAllowedOrigins                  string
 	tailMode                            string
@@ -706,9 +708,11 @@ func run(
 	forwardTenantHeader := fs.Bool("forward-tenant-header", true, "Forward the per-tenant X-Scope-OrgID header to the upstream backend. Safe for VictoriaLogs (ignores it). Required for Victoria Lakehouse native tenant routing.")
 	tenantLimitsAllowPublish := fs.String("tenant-limits-allow-publish", "", "Comma-separated limit fields published on /config/tenant/v1/limits and /loki/api/v1/drilldown-limits")
 	tenantDefaultLimitsJSON := fs.String("tenant-default-limits", "", `JSON map of Loki limits for every tenant, enforced and published (for example {"query_timeout":"2m","max_query_series":1000}); max_query_series, max_entries_limit_per_query, max_query_length, max_query_lookback, max_query_range and query_timeout are enforced`)
-	tenantLimitsJSON := fs.String("tenant-limits", "", `JSON map of per-tenant Loki limits keyed by X-Scope-OrgID, above -tenant-default-limits; enforced and published like it. Requires tenancy (-tenant.numeric-passthrough=true, -tenant-map, -tenant-map-file, -tenant-label, -auth.enabled or -require-tenant-header): with tenancy off the proxy refuses to start, since the header is ignored`)
+	tenantLimitsJSON := fs.String("tenant-limits", "", "JSON map of per-tenant Loki limits keyed by X-Scope-OrgID, above -tenant-default-limits; enforced and published like it. Requires tenancy (-tenant.numeric-passthrough=true, -tenant-map, -tenant-map-file, -tenant-label, -auth.enabled or -require-tenant-header): with tenancy off the proxy refuses to start, since the header is ignored")
 
 	// OTLP telemetry flags
+	traceEndpoint := fs.String("otlp-traces-endpoint", "", "Full OTLP/HTTP JSON URL for request traces, including /v1/traces (empty disables tracing)")
+	traceRate := fs.Int("otlp-traces-rate", 10, "Maximum sampled requests per second, including remote parents (0-1000, zero logs IDs only when tracing is enabled)")
 	otlpEndpoint := fs.String("otlp-endpoint", "", "OTLP HTTP endpoint (e.g., http://otel-collector:4318/v1/metrics)")
 	otlpInterval := fs.Duration("otlp-interval", 30*time.Second, "OTLP push interval")
 	otlpCompression := fs.String("otlp-compression", "none", "OTLP compression: none, gzip, zstd")
@@ -949,7 +953,8 @@ func run(
 	requireTenantHeader := fs.Bool("require-tenant-header", false, "Reject requests missing X-Scope-OrgID with HTTP 401. Independent of -auth.enabled; use when you want tenant enforcement without full auth.")
 	registerInstrumentation := fs.Bool("server.register-instrumentation", false, "Register instrumentation handlers such as /metrics. Default false (BREAKING in v1.56.0; was true). Set true and optionally pair with --metrics-listen for a dedicated scrape port. The Helm chart sets this to true automatically so ServiceMonitor scrapes keep working without operator action.")
 	enablePprof := fs.Bool("server.enable-pprof", false, "Expose /debug/pprof/* handlers")
-	enableQueryAnalytics := fs.Bool("server.enable-query-analytics", false, "Expose /debug/queries query analytics")
+	enableQueryAnalytics := fs.Bool("server.enable-query-analytics", false, "Enable detailed query analytics and /debug/queries (legacy alias)")
+	queryAnalyticsMode := fs.String("server.query-analytics-mode", "off", "Query analytics: off, basic (aggregate counters only), detailed (also keep query history and expose /debug/queries)")
 	adminAuthToken := fs.String("server.admin-auth-token", "", "Bearer token required for admin/debug endpoints when set. When neither this flag nor -server.admin-auth-token-file is given, read from the ADMIN_AUTH_TOKEN environment variable. A flag value is readable in the process command line")
 	adminAuthTokenFile := fs.String("server.admin-auth-token-file", "", "File holding the -server.admin-auth-token value, read once at startup")
 	authUsersFile := fs.String("server.auth-users-file", "", "Caller authentication: path of a YAML users file (users: [{name, password_hash (bcrypt) or token_sha256 (hex SHA-256 of a bearer token), tenant (optional pin)}]). Set, every route on every listener except /ready, /health, /healthz, /alive, /livez, /metrics and the /_cache/* peer routes (-peer-auth-token) needs Authorization: Basic or Bearer, and a missing or wrong credential gets 401 with WWW-Authenticate (a difference from Loki, which has no caller authentication). A missing, empty or invalid file stops the start; the file is re-read every -server.auth-users-reload-interval and a bad version keeps the last good users. A user with a tenant may only send that X-Scope-OrgID (none sends it for them). The credential is removed before VictoriaLogs unless -forward-authorization is set; admin and delete tokens then go in X-Admin-Token and X-Delete-Token. Empty: no caller authentication")
@@ -1121,8 +1126,14 @@ func run(
 		return err
 	}
 
+	detailedAnalytics, analyticsErr := resolveQueryAnalytics(*queryAnalyticsMode, *enableQueryAnalytics, explicitFlags)
 	adminTarget := resolveAdminTarget(envCfg.listenAddr, *adminListen, *adminAuthToken)
-	if err := validateAdminExposure(adminTarget, *registerInstrumentation, *enablePprof, *enableQueryAnalytics, *adminAuthToken); err != nil {
+	tracing := proxy.TraceConfig{Endpoint: *traceEndpoint, Rate: *traceRate, ServiceName: envCfg.serviceName}
+	if err := errors.Join(
+		analyticsErr,
+		validateAdminExposure(adminTarget, *registerInstrumentation, *enablePprof, detailedAnalytics, *adminAuthToken),
+		tracing.Validate(),
+	); err != nil {
 		return err
 	}
 	if err := validatePeerAuth(*peerDiscovery, *peerStatic, *peerAuthToken, *peerInsecureIPAllowlist); err != nil {
@@ -1323,7 +1334,9 @@ func run(
 			strictTenantRouting:                 !numericPassthrough,
 			registerInstrumentation:             registerInstrumentation,
 			enablePprof:                         *enablePprof,
-			enableQueryAnalytics:                *enableQueryAnalytics,
+			enableQueryAnalytics:                detailedAnalytics,
+			basicQueryAnalytics:                 *queryAnalyticsMode == "basic",
+			tracing:                             tracing,
 			adminAuthToken:                      *adminAuthToken,
 			tailAllowedOrigins:                  *tailAllowedOrigins,
 			tailMode:                            *tailMode,
@@ -2166,6 +2179,24 @@ func resolveAdminTarget(mainListen, adminListen, adminAuthToken string) string {
 	return adminListen
 }
 
+// resolveQueryAnalytics resolves the history switch before admin exposure checks.
+// The legacy boolean cannot express counters without history.
+func resolveQueryAnalytics(mode string, legacy bool, explicit map[string]bool) (bool, error) {
+	if !explicit["server.query-analytics-mode"] {
+		return legacy, nil
+	}
+	switch mode {
+	case "off", "basic", "detailed":
+	default:
+		return false, errors.New("invalid -server.query-analytics-mode: expected off, basic or detailed")
+	}
+	detailed := mode == "detailed"
+	if explicit["server.enable-query-analytics"] && (legacy != detailed || mode == "basic") {
+		return false, errors.New("conflicting -server.enable-query-analytics and -server.query-analytics-mode settings")
+	}
+	return detailed, nil
+}
+
 // validateAdminExposure refuses startup when admin/debug endpoints are about
 // to be wired onto a non-loopback address with no -server.admin-auth-token.
 // adminTarget is the address that will actually host the admin/debug surfaces
@@ -2956,6 +2987,8 @@ func buildProxyConfig(cfg proxyRuntimeConfig) (proxy.Config, error) {
 		RegisterInstrumentation:            cfg.registerInstrumentation,
 		EnablePprof:                        cfg.enablePprof,
 		EnableQueryAnalytics:               cfg.enableQueryAnalytics,
+		BasicQueryAnalytics:                cfg.basicQueryAnalytics,
+		Tracing:                            cfg.tracing,
 		AdminAuthToken:                     cfg.adminAuthToken,
 		ClientAuth:                         clientAuth,
 		TailAllowedOrigins:                 parseCSV(cfg.tailAllowedOrigins),

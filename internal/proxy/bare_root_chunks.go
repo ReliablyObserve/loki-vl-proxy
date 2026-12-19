@@ -78,7 +78,9 @@ func (p *Proxy) serveBareRootChunks(w http.ResponseWriter, r *http.Request, ctx 
 		return p.rootVerdict(rootTooLarge)
 	}
 	noteReadGrid(ctx, "root-chunks", c.step, c.window, c.bucket, readGridBuckets(c.startT, c.endT, c.window, c.bucket))
-	markQueryStepsRoute(ctx, "root-chunks")
+	// The chunks hold every bucket from one read, so the merged values are the single read's: the settled steps keep
+	// them under the bucket merge's route and a moved window's gap, read in one piece, merges with them.
+	markQueryStepsRoute(ctx, "root-buckets")
 	noteReadRoute(ctx, "root-chunks")
 	ch := p.newRootChunks(ctx, c, n, bucketSteps, began, rootChunkReaders)
 	first := min64(n, rootFirstChunk(n, bucketSteps, c.rows*rootStatsResults(c.statsAggFunc), ch.bound))
@@ -94,7 +96,7 @@ func (p *Proxy) serveBareRootChunks(w http.ResponseWriter, r *http.Request, ctx 
 		} else {
 			p.rootStage("chunks", "read_"+strconv.Itoa(min(ch.reads, 9)), began)
 			stage := time.Now()
-			status := p.writeRootMatrix(ctx, w, c, series)
+			status := p.writeRootMatrixSteps(ctx, w, c, series)
 			p.rootStage("merge", "chunks", stage)
 			p.recordRootChunksAnswer(ctx, c, status)
 			return true

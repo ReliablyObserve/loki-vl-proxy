@@ -1,0 +1,23 @@
+# Opt-in overlay for docker-compose.yml. Both Grafana adapters read one VT instance.
+services:
+  victoriatraces:
+    image: victoriametrics/victoria-traces:v0.13.0@sha256:3018df8f99429d7d3029167ab9f70848bf0a778c31c49dff16c86c7e34759fbd
+    command: ["-memory.allowedBytes=128MiB", "-retentionPeriod=1d"]
+    mem_limit: 512m
+  proxy-traced:
+    image: ${PROXY_IMAGE:-loki-vl-proxy:e2e-local}
+    depends_on: [victorialogs, victoriatraces]
+    ports: ["127.0.0.1:${TRACE_PROXY_PORT:-13189}:3100"]
+    command:
+      - "-listen=:3100"
+      - "-backend=http://victorialogs:9428"
+      - "-otlp-traces-endpoint=http://victoriatraces:10428/insert/opentelemetry/v1/traces"
+      - "-otlp-traces-rate=100"
+      - "-server.enable-query-analytics=true"
+      - "-log-field-schema=both"
+      - "-log-level=info"
+      - "-labels-cache-warm=false"
+      - "-metadata-inventory-prefetch=false"
+  grafana:
+    volumes:
+      - ./grafana-traces.yaml:/etc/grafana/provisioning/datasources/traces.yaml:ro

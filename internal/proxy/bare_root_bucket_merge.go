@@ -542,6 +542,24 @@ func (p *Proxy) rootVerdictSet(key string, v []byte, end time.Time, fresh time.D
 	p.cache.SetLocalOnlyWithTTL(key, v, fresh)
 }
 
+// writeRootMatrixSteps writes the range answer of the bucket merge (writeRootMatrix) and tells the settled steps run of
+// the request, when it has one, that the answer is a function of each step's own window: past the buffered bound the
+// answer streams (answer_stream.go), as Loki answers it, and the steps writer decides whether to capture on its first
+// Write. A status other than 200, an answer that failed or one that is uncertain keeps the steps out.
+func (p *Proxy) writeRootMatrixSteps(ctx context.Context, w http.ResponseWriter, c rootChunkRead, series map[string]manualSeriesSamples) int {
+	run, _ := ctx.Value(queryStepsRunKey{}).(*queryStepsRun)
+	if run != nil && run.root {
+		markQueryStepsEvaluated(ctx)
+	}
+	status := p.writeRootMatrix(ctx, w, c, series)
+	if run != nil && run.root && (status != http.StatusOK || unwrapAnswerFailed(ctx, nil) || unwrapAnswerUncertain(ctx, nil)) {
+		run.mu.Lock()
+		run.perStep = false
+		run.mu.Unlock()
+	}
+	return status
+}
+
 // rootWriteAnswer names the series read by their Loki labels and writes the answer; false (the verdict counted) when
 // the labels cannot be proved, which leaves the request to the raw evaluator.
 func (p *Proxy) rootWriteAnswer(w http.ResponseWriter, ctx context.Context, c rootChunkRead, series map[string]manualSeriesSamples, instant, named bool) bool {
@@ -559,18 +577,7 @@ func (p *Proxy) rootWriteAnswer(w http.ResponseWriter, ctx context.Context, c ro
 		endpoint = "query"
 		status = p.writeHitsInstantVector(w, c.manualFunc, series, c.endT, c.window)
 	} else {
-		// Past the buffered bound the answer streams (answer_stream.go), as Loki answers it.
-		// The steps writer decides whether to capture on its first Write.
-		run, _ := ctx.Value(queryStepsRunKey{}).(*queryStepsRun)
-		if run != nil && run.root {
-			markQueryStepsEvaluated(ctx)
-		}
-		status = p.writeRootMatrix(ctx, w, c, series)
-		if run != nil && run.root && (status != http.StatusOK || unwrapAnswerFailed(ctx, nil) || unwrapAnswerUncertain(ctx, nil)) {
-			run.mu.Lock()
-			run.perStep = false
-			run.mu.Unlock()
-		}
+		status = p.writeRootMatrixSteps(ctx, w, c, series)
 	}
 	p.rootStage("merge", "served", stage)
 	elapsed := time.Since(c.start)
@@ -950,7 +957,7 @@ func (p *Proxy) rootStoredFields(ctx context.Context, base string, from, to time
 		// edge piece: 16 to 50 calls on the probe's path for a selector seen first.
 		names, err := p.seriesMetadataListing(ctx, "/select/logsql/stream_field_names", "smsfn:", params)
 		if err == nil {
-			p.labelsFor(ctx).LearnFieldAliases(names)
+			p.labelsFor(ctx).LearnStreamFieldAliases(names)
 		}
 		streamsCh <- streamsRead{names, err}
 	}()

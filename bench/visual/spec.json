@@ -1745,6 +1745,21 @@
    ]
   },
   {
+   "id": "explore-unwrap-json-list-sum",
+   "kind": "explore",
+   "query": "sum_over_time({service_name=\"api-gateway\"} | json level, duration_ms | unwrap duration_ms [5m])",
+   "ranges": [
+    "1h",
+    "6h",
+    "24h"
+   ],
+   "covers": [
+    "semantics/unwrap-extraction-list-grouped-and-wide",
+    "quality/query-range-settled-steps",
+    "loki_api_v1_query_range"
+   ]
+  },
+  {
    "id": "explore-stddev-by-app",
    "kind": "explore",
    "query": "stddev by (service_name) (count_over_time({service_name=~\"api-gateway|payment-service\"}[$__auto]))",
@@ -3128,6 +3143,35 @@
    "fixes": [
     "semantics/unwrap-bare-root-sum-series"
    ]
+  },
+  {
+   "id": "explore-stream-label-names-logs",
+   "kind": "explore",
+   "query": "{service_name=\"slname-visual\"}",
+   "ranges": ["1h"],
+   "ci_ranges": ["1h"],
+   "covers": ["semantics/stream-label-names-renamed", "loki_api_v1_query_range", "loki_api_v1_labels"],
+   "fixes": ["semantics/stream-label-names-renamed"]
+  },
+  {
+   "id": "explore-stream-label-names-by",
+   "kind": "explore",
+   "query": "sum by (a__b, a_, __x) (count_over_time({service_name=\"slname-visual\"}[$__auto]))",
+   "ranges": ["1h"],
+   "ci_ranges": ["1h"],
+   "covers": ["semantics/stream-label-names-renamed", "loki_api_v1_query_range", "loki_api_v1_labels"],
+   "fixes": ["semantics/stream-label-names-renamed"]
+  },
+  {
+   "id": "dd-stream-label-names-labels",
+   "kind": "drilldown",
+   "path": "service/{service}/labels",
+   "service": true,
+   "serviceName": "slname-visual",
+   "ranges": ["1h"],
+   "ci_ranges": ["1h"],
+   "covers": ["semantics/stream-label-names-renamed", "loki_api_v1_detected_labels", "loki_api_v1_labels"],
+   "fixes": ["semantics/stream-label-names-renamed"]
   }
  ],
  "loki_capture_max_s": 86400,

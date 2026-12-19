@@ -95,7 +95,7 @@ func (p *Proxy) highCardinalityNames(streams []vlValueHits, k int) []string {
 	}
 	var list []ranked
 	for field, set := range values {
-		name := p.labelTranslator.ToLoki(field)
+		name := p.labelTranslator.ToLokiStream(field)
 		if len(set) <= inventoryWarmHighCardMinValues || name == detectedLevelLabel || name == "service_name" {
 			continue
 		}

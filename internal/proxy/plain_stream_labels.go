@@ -343,7 +343,7 @@ func (p *Proxy) refreshStreamLabelNames(ctx context.Context, key streamLabelName
 	names := listingValues(items)
 	lt := p.labelsFor(ctx)
 	if err == nil {
-		lt.LearnFieldAliases(names)
+		lt.LearnStreamFieldAliases(names)
 	}
 	var usable []string
 	for _, n := range names {

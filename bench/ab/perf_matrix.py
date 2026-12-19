@@ -3,8 +3,8 @@
 
 Runs every shape of a set (bench/ab/shapes.json) over each range against every
 target, interleaved per (shape, range, run) so data growth and cache state do
-not favour one target. All targets share the same pinned, step-aligned window
-per run; each run shifts the window by one minute (or the shape's "shift") so
+not favour one target. All targets share the same pinned window per run. Scheduled passes start
+on a shared step boundary. Runs move by one minute (or the shape's "shift") so
 repeated runs are not response-cache hits. VictoriaLogs CPU is sampled with `docker stats` and the
 container's RestartCount is recorded before and after: a run that spans a
 restart is marked invalid and stops. The sampler runs in its own thread and the
@@ -238,6 +238,51 @@ def target_order(targets, k):
     return list(targets)
 
 
+def settle_pattern_history(targets, initial, stage, timeout=120):
+    """Wait outside timed requests for the work started by this selector's short window.
+
+    Never send a query to force a hit. An older selector's completed work
+    is already present in initial and cannot satisfy this check.
+    """
+    started = time.monotonic()
+    evidence, work = {}, {}
+    for name, url in targets:
+        if name == REFERENCE_TARGET:
+            continue
+        before = initial.get(name)
+        if before is None:
+            raise RuntimeError(f"{name} missing initial patterns counters")
+        while True:
+            current = reuse.scrape(url)
+            if current is None:
+                raise RuntimeError(f"{name} missing patterns counters during {stage}")
+            changes = reuse.delta(before, current)
+            if any(current.get(key, 0) < value for key, value in before.items() if key.startswith("patterns_")):
+                raise RuntimeError(f"{name} patterns counters reset during {stage}")
+            if any(changes.get(key) for key in ("patterns_state:build_failed", "patterns_history:prewarm_failed",
+                                                "patterns_state:error", "patterns_history:error")):
+                raise RuntimeError(f"{name} failed to prepare pattern history")
+            if changes.get("patterns_state:over_cap"):
+                state = "over_cap"
+            elif stage == "build" and (changes.get("patterns_state:read") or changes.get("patterns_state:built")):
+                state = "built"
+            elif stage == "history" and changes.get("patterns_history:prewarmed"):
+                state = "prewarmed"
+            else:
+                if time.monotonic() - started >= timeout:
+                    raise RuntimeError(f"{name} timed out waiting for patterns {stage}")
+                time.sleep(0.25)
+                continue
+            evidence[name] = state
+            work[name] = changes
+            break
+    if len(set(evidence.values())) != 1:
+        raise RuntimeError(f"unmatched patterns {stage}: {evidence}")
+    elapsed = round(time.monotonic() - started, 3)
+    print(f"patterns {stage} after 1h: {evidence}, waited {elapsed}s", flush=True)
+    return {"stage": stage, "states": evidence, "wait_s": elapsed, "since_start": work}
+
+
 def quiet_before(targets, tname, logs, quiet, cap):
     """Seconds spent waiting for the other builds' logs to go quiet before a cold request to `tname`.
 
@@ -327,7 +372,8 @@ def plan_windows(spec, sets, ranges, runs, confirm_runs, end, refresh_s=0, refre
     window (max_cache_freshness_per_query), so the refresh pass must be the
     nearest to now of the three (the first pass follows it by a few minutes).
     The next set starts below the block (plus margin), rounded up to a minute.
-    Every end is floored to the minute, as perf_matrix floors --end.
+    Anchor each pass on a whole minute shared by the selected metric steps.
+    Keep the configured shifts and offsets, including off-grid probes.
 
     Separate blocks keep a later set from meeting the proxy's exact-URL caches
     or a window an earlier set sent. They do not keep Loki's results cache from
@@ -341,20 +387,28 @@ def plan_windows(spec, sets, ranges, runs, confirm_runs, end, refresh_s=0, refre
     plans, offset = [], 0
     for name, wanted in sets:
         shapes = [s for s in spec["sets"][name]["shapes"] if not wanted or s["name"] in wanted]
-        shift = max([shape_shift(s, r) for s in shapes for r in
-                     (cells or {}).get(f"{name}/{s['name']}", ["instant"] if s.get("instant") else ranges)]
-                    or [DEFAULT_SHIFT])
-        # perf_matrix floors --end to the minute, so the plan records ends that are really sent.
+        selected = [(s, r) for s in shapes for r in
+                    (cells or {}).get(f"{name}/{s['name']}", ["instant"] if s.get("instant") else ranges)]
+        shift = max((shape_shift(s, r) for s, r in selected), default=DEFAULT_SHIFT)
+        # A minute boundary can split a longer step. Loki's default splitter
+        # rounds the end up and the aligned frontend rounds it down.
+        grid = 60
+        for shape, rng in selected:
+            if not (shape.get("path") or shape.get("logs") or shape.get("instant")):
+                step = spec.get("ranges", {}).get(rng, (0, 0))[1]
+                if step and step == int(step):
+                    grid = math.lcm(grid, int(step))
         top = (end - offset) // 60 * 60
-        used = shift * (runs + confirm_runs)
-        refresh_end, first = None, top
+        first = top // grid * grid
+        refresh_end = None
         if refresh_s:
-            refresh_end = top
-            refresh_used = margin + (refresh_runs - 1) * refresh_s
-            first = (top - refresh_used) // 60 * 60
-            used += refresh_used
+            refresh_end = first
+            first = (refresh_end - margin - (refresh_runs - 1) * refresh_s) // grid * grid
+        confirm = (first - shift * runs) // grid * grid
+        # Include the padding above each anchor in the seed and the next block.
+        used = top - confirm + shift * confirm_runs
         span = -(-(used + margin) // 60) * 60
-        plans.append({"set": name, "end": first, "confirm_end": (first - shift * runs) // 60 * 60,
+        plans.append({"set": name, "end": first, "confirm_end": confirm,
                       "refresh_end": refresh_end, "shift": shift, "span": span, "offset": offset})
         offset += span
     return plans
@@ -1159,8 +1213,9 @@ def signature(status, body, logs, ranked=False, shape=None):
         steps = len({s[0] for p in data for s in p.get("samples") or [] if s})
         return f"patterns lines={lines} steps={steps}"
     if isinstance(data, list):
-        # /labels, /label/<name>/values: the sorted set of names is the answer.
-        return name_set_signature("names", [str(v) for v in data])
+        # /labels, /label/<name>/values: the sorted set of names is the answer. /series rows are label maps whose key
+        # order Loki leaves to a Go map: a row is its keys sorted.
+        return name_set_signature("names", [json.dumps(v, sort_keys=True) if isinstance(v, dict) else str(v) for v in data])
     if data.get("resultType") in ("scalar", "string"):
         return data["resultType"] + "=" + hashlib.sha256(json.dumps(data.get("result"), separators=(",", ":")).encode()).hexdigest()
     result = data.get("result", [])
@@ -1236,6 +1291,8 @@ def main():
     ap.add_argument("--target", action="append", required=True, metavar="NAME=URL",
                     help="repeatable; name the Loki reference 'loki'")
     ap.add_argument("--runs", type=int, default=5)
+    ap.add_argument("--settle-pattern-history", action="store_true",
+                    help="check the initial pattern build and prewarm before measuring longer windows")
     ap.add_argument("--ranges", default="", help="comma-separated override of the set's ranges")
     ap.add_argument("--shapes", default="", help="comma-separated shape name prefixes (default all)")
     ap.add_argument("--shape", action="append", default=[], metavar="NAME",
@@ -1330,7 +1387,7 @@ def main():
             print(f"VictoriaLogs did not become healthy: {last_error}", flush=True)
         return restarts() == ref
 
-    end = (args.end or int(time.time()) - 60) // 60 * 60  # step-aligned for every range's step
+    end = (args.end or int(time.time()) - 60) // 60 * 60  # scheduled passes already align coarser steps
     problem = refresh_problem(args.refresh_s, args.runs, [range_defs[r][1] for r in {*ranges, *(
         r for values in own_ranges.values() for r in values)} if r in range_defs])
     if problem:
@@ -1342,6 +1399,7 @@ def main():
     restart0, rows, timings, timeouts, aborted = restarts(), [], [], [], False
     exact_repeats, stitch_failed = [], set()
     pair, quiet_waited = 0, 0.0
+    pattern_waits = []
     for shape in shape_set["shapes"]:
         if wanted and not any(shape["name"].startswith(w) for w in wanted):
             continue
@@ -1352,6 +1410,10 @@ def main():
             shape_ranges = [r for r in shape_ranges if r in range_plan.get(f"{args.set}/{shape['name']}", [])]
         elif f"{args.set}/{shape['name']}" in own_ranges:
             shape_ranges = own_ranges[f"{args.set}/{shape['name']}"]
+        settle = (args.settle_pattern_history and args.proxy_metrics and not args.refresh_s and
+                  shape.get("path") == "/loki/api/v1/patterns" and shape_ranges[:1] == ["1h"] and
+                  len(shape_ranges) > 1 and args.runs > 1)
+        initial = {}
         for rname in shape_ranges:
             pair += 1
             secs, step = range_defs.get(rname, (0, 0))
@@ -1395,6 +1457,8 @@ def main():
                     headers = request_headers(shape)
                     metered = args.proxy_metrics and tname != REFERENCE_TARGET
                     before = reuse.scrape(base) if metered else None
+                    if settle and rname == "1h" and run == 0 and metered:
+                        initial[tname] = before
                     recorded = (pre_flush_reply(pre_flush, shape, rname, url, headers)
                                 if tname == REFERENCE_TARGET else None)
                     diagnostics = {}
@@ -1467,6 +1531,10 @@ def main():
                     del body
                 if aborted:
                     break
+                if settle and rname == "1h" and run in (0, args.runs - 1):
+                    stage = "build" if run == 0 else "history"
+                    receipt = settle_pattern_history(targets, initial, stage)
+                    pattern_waits.append({"shape": shape["name"], **receipt})
                 if verify_series:
                     verify_series_window(source_bodies, shape, query, run_end, secs, step, dict(targets),
                                          args.tenant, args.timeout)
@@ -1497,6 +1565,8 @@ def main():
               "quiet_wait_s": round(quiet_waited, 1),
               "exact_repeat_age_s": EXACT_REPEAT_AGE if args.exact_repeat else None, "exact_repeats": exact_repeats,
               "timeouts": timeouts, "rows": rows}
+    if pattern_waits:
+        result["pattern_waits"] = pattern_waits
     if args.step_matrix:
         result["step_matrix"] = True
     with open(args.out, "w") as f:

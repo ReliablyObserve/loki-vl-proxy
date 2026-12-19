@@ -1,0 +1,175 @@
+{
+ "loki": "3.7.10",
+ "note": "Recorded from a live Loki 3.7.10 (the stack of this repository) after pushing one stream through /loki/api/v1/push whose labels are service_name and the six names below, each with the value v-<name>, and asking each request once under the three client profiles (explore, explore with categorize-labels, Drilldown). The three profiles answered identically, so one row per request is kept. names is the sorted set of the six stream label names (and the label values for the values rows) the answer carries; the proxy answer is compared with it.",
+ "names": [
+  "a__b",
+  "a_",
+  "__x",
+  "_x",
+  "a_b",
+  "Ab__C"
+ ],
+ "rows": [
+  {
+   "endpoint": "query_range logs",
+   "status": 200,
+   "names": [
+    "Ab__C",
+    "__x",
+    "_x",
+    "a_",
+    "a__b",
+    "a_b"
+   ]
+  },
+  {
+   "endpoint": "query_range count_over_time",
+   "status": 200,
+   "names": [
+    "Ab__C",
+    "__x",
+    "_x",
+    "a_",
+    "a__b",
+    "a_b"
+   ]
+  },
+  {
+   "endpoint": "query_range sum by (a__b)",
+   "status": 200,
+   "names": [
+    "a__b"
+   ]
+  },
+  {
+   "endpoint": "query_range sum by (a_)",
+   "status": 200,
+   "names": [
+    "a_"
+   ]
+  },
+  {
+   "endpoint": "query_range sum by (__x)",
+   "status": 200,
+   "names": [
+    "__x"
+   ]
+  },
+  {
+   "endpoint": "query_range sum by (_x)",
+   "status": 200,
+   "names": [
+    "_x"
+   ]
+  },
+  {
+   "endpoint": "query_range sum by (a_b)",
+   "status": 200,
+   "names": [
+    "a_b"
+   ]
+  },
+  {
+   "endpoint": "query_range sum by (Ab__C)",
+   "status": 200,
+   "names": [
+    "Ab__C"
+   ]
+  },
+  {
+   "endpoint": "query_range sum by (a__b, a_b)",
+   "status": 200,
+   "names": [
+    "a__b",
+    "a_b"
+   ]
+  },
+  {
+   "endpoint": "series",
+   "status": 200,
+   "names": [
+    "Ab__C",
+    "__x",
+    "_x",
+    "a_",
+    "a__b",
+    "a_b"
+   ]
+  },
+  {
+   "endpoint": "labels",
+   "status": 200,
+   "names": [
+    "Ab__C",
+    "__x",
+    "_x",
+    "a_",
+    "a__b",
+    "a_b"
+   ]
+  },
+  {
+   "endpoint": "label values a__b",
+   "status": 200,
+   "names": [
+    "v-a__b"
+   ]
+  },
+  {
+   "endpoint": "label values a_",
+   "status": 200,
+   "names": [
+    "v-a_"
+   ]
+  },
+  {
+   "endpoint": "label values __x",
+   "status": 200,
+   "names": [
+    "v-__x"
+   ]
+  },
+  {
+   "endpoint": "label values _x",
+   "status": 200,
+   "names": [
+    "v-_x"
+   ]
+  },
+  {
+   "endpoint": "label values a_b",
+   "status": 200,
+   "names": [
+    "v-a_b"
+   ]
+  },
+  {
+   "endpoint": "label values Ab__C",
+   "status": 200,
+   "names": [
+    "v-Ab__C"
+   ]
+  },
+  {
+   "endpoint": "detected_labels",
+   "status": 200,
+   "names": [
+    "Ab__C",
+    "__x",
+    "_x",
+    "a_",
+    "a__b",
+    "a_b"
+   ]
+  },
+  {
+   "endpoint": "index/volume {a__b, a_, __x}",
+   "status": 200,
+   "names": [
+    "__x",
+    "a_",
+    "a__b"
+   ]
+  }
+ ]
+}

@@ -55,15 +55,15 @@
   {
     "mechanism": "settled-root-extrema",
     "package": "internal/proxy",
-    "helper": "rootStepsExtrema",
+    "helper": "rootStepsAdmitted",
     "uses": [
       {
-        "family": "bare JSON min and max",
+        "family": "bare and listed JSON min, max and sum over time (bucket merge, time chunks, scalar operand)",
         "callers": [
           "query_range_steps.go#queryStepsFor"
         ],
         "case": "quality/query-range-settled-steps",
-        "test": "TestQueryRangeStepsRootExtrema"
+        "test": "TestQueryRangeStepsRootSum"
       }
     ],
     "reviews": [
@@ -76,7 +76,31 @@
       {
         "family": "listed logfmt min and max",
         "status": "excluded",
-        "reason": "The settled-steps admission of rootStepsExtrema stays with the evaluator's settled steps: a sample the list reads can be vetoed by the conversion check of another line of the window. A root listed min or max is read from VictoriaLogs' extremum by the listed-stats-read mechanism instead, whose gate and witnesses classify every row in the same read and send any flagged one to the raw rows.",
+        "reason": "The settled-steps admission of rootStepsAdmitted stays with the evaluator's settled steps: a sample the list reads can be vetoed by the conversion check of another line of the window. A root listed min or max is read from VictoriaLogs' extremum by the listed-stats-read mechanism instead, whose gate and witnesses classify every row in the same read and send any flagged one to the raw rows.",
+        "case": "semantics/unwrap-extraction-list-grouped-and-wide"
+      },
+      {
+        "family": "avg, first, last, stddev and stdvar over time at the root",
+        "status": "candidate",
+        "reason": "The bucket merge folds them per step as it does the sum, but their per-step equality with a whole-window evaluation (a running mean, the first and last sample's time, a deviation from sums and counts) is not proven across independently read gaps; admit each with its own test.",
+        "case": "semantics/unwrap-bare-root-series-bucket-merge"
+      },
+      {
+        "family": "sum over time under a vector aggregation, ranking or label_replace",
+        "status": "candidate",
+        "reason": "The operand is evaluated as a request of its own for ranking and label_replace; whether its settled steps are shared with the aggregation above it was not measured here.",
+        "case": "semantics/unwrap-bare-root-sum-series"
+      },
+      {
+        "family": "sum with a unit conversion or a guarded filter",
+        "status": "excluded",
+        "reason": "Conversion and filter errors require evaluation over the complete window (same exclusion as the extrema).",
+        "case": "semantics/unwrap-over-time-range-windows"
+      },
+      {
+        "family": "bare and listed logfmt sum over time",
+        "status": "candidate",
+        "reason": "A logfmt root sum is answered by the evaluator without kept steps (TestQueryRangeStepsRootSum asserts no hit or partial). Admitting it needs the conversion veto of a gap line proven, as for the listed logfmt min and max.",
         "case": "semantics/unwrap-extraction-list-grouped-and-wide"
       }
     ]

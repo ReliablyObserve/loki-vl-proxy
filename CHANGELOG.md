@@ -7,15 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Basic query analytics counts VictoriaLogs attempts without allocating
+  detailed read statistics for each request that reaches a backend.
+
 ### Fixed
 
-- Empty `/labels` and `/label/{name}/values` responses now omit `data` as Loki
-  does. Label lists use Loki’s UTF-8 content type, including on cache hits.
-  Upgrades refresh cached responses while retaining the label inventory.
-- A long `/patterns` request after a shorter one now retries history reads
-  in smaller windows when VictoriaLogs refuses them for memory. If history
-  still cannot be read, the proxy returns an error and does not cache a
-  chart showing only recent samples.
 - A top-level parser range query such as `sum_over_time({app="api"} | json | unwrap duration_ms [5m])` can stream more than 5,500,000 samples when the configured series limit permits it. Previously the proxy could return HTTP 400 where Loki returned 200. This applies to bucket results with a bounded write deadline. Explicit positive sample limits, tenant limits and the limits on buffered answers still apply. Refs #2072.
 - `sum_over_time` of an unwrapped label after `| json` or `| logfmt`, with no aggregation around it, now names Loki's series: one per stream and set of parsed labels, less the unwrapped one. Before, the proxy answered one series per stream and level, each the sum of every parsed label set under it. It now takes the per-series stats buckets of `avg_over_time` and the other functions. The same holds where such a sum is an operand of a binary operation (`sum_over_time(...) * 2`). `sum by (...) (sum_over_time(...))` is unchanged. A label filter after the parser (`| json | status="500" | unwrap ...`) is read from the same buckets, no longer row by row, and `topk`, `bottomk`, `sort`, `sort_desc` and `label_replace` around such a sum rank and relabel Loki's series, where they ranked one series per line (68 to 1,500 series where Loki answers its 15). Cached answers of these queries are not served again (cache fence `@unwrap-root-sum-series-v1:`) (registry case `semantics/unwrap-bare-root-sum-series`, issue #2072).
 - A range function over an unwrapped label at the root of a JSON or logfmt extraction list of plain keys that names the unwrapped label and at least one more (`sum_over_time({app="api"} | json method="method",status="status",duration_ms="duration_ms" | unwrap duration_ms [5m])`, `| logfmt route,amount`; `sum`, `avg`, `max`, `min`, `first`, `last` and `stddev` over time) now names Loki's series on a range query: one per stream and set of listed labels, less the unwrapped one. Before, a window the proxy read from VictoriaLogs' stats instead of row by row had one series per stream and level (2 series where Loki answers 8, 5 where it answers 20 on the same data). A line without a listed key now stays in a series that carries the label empty (`route=""`), as Loki's does, where the proxy left the label out. The lists share the per-series stats buckets, the series limit and the unwrap conversion check of the bare parser. An alias (`a="amount"`) or a path in the list, and a list of the unwrapped label alone, are unchanged. Cached answers of these queries are not served again.
@@ -28,8 +26,64 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Performance
 
+- A repeat or a moved window of `sum_over_time` of an unwrapped label after `| json`, bare or with an extraction list of plain keys, keeps its settled steps like `min_over_time` and `max_over_time` do. The per-bucket sums fold in time order from the first bucket of each step's window, so a step is the same number whichever request evaluated it. An exact repeat reads VictoriaLogs 0 times; a window moved by a few steps reads only the gap and merges it with the kept steps, the answer byte-equal to the one without the steps. A window too large for one stats read (read in time chunks) keeps its steps too. A unit conversion or a guarded filter is still evaluated over the whole window.
 - A bare range function over an unwrapped label after `| json` or `| logfmt` (`sum`, `avg`, `first`, `last`, `max`, `min`, `stddev` or `stdvar` over time) that takes the per-series stats buckets reads them sooner. The detected_level presence probe that narrows the level chain of the stats read runs once for the whole window, where each time part probed its own. A window shorter than the long-window bounds (under 360 buckets, or under 10,000 rows) with 2,400 rows or more is read in a time part per 1,200 rows, up to four, side by side: VictoriaLogs reads a block on one core. The answer is unchanged (registry case `semantics/unwrap-bare-root-series-bucket-merge`, refs #2072).
 - Such a bare range function whose unwrapped values the conversion rejects (`avg_over_time({app="x"} | json | unwrap level [5m])` over lines whose `level` is a word) answers Loki's `pipeline error: 'SampleExtractionErr'` from its first VictoriaLogs read. The conversion check's lookup of the first evaluation window now runs beside the series-limit count the per-series buckets start with, and a row there that the conversion rejects answers the error at once, before the probes and stats parts (Loki checks its first step's error before the series limit); the count also reads the rows through the conversion check's counting gate and waits for the lookup when it meets a rejected value. Measured against an in-process VictoriaLogs v1.54.0 over two JSON lines a second whose every value is rejected, request time only: `avg_over_time` sends 6 VictoriaLogs requests where it sent 22, and answers in a median 14 ms at 6 h and at 24 h where it took 266 ms and 762 ms; `max_over_time` the same (7 ms and 31 ms where it took 201 ms and 578 ms). `sum_over_time`, which takes the buckets with this release, keeps the 6 requests of its earlier route for this error and answers in 10 ms and 27 ms (12 ms and 44 ms before). A query whose first window holds no rejected value sends the lookup as one VictoriaLogs request more, beside the count, with no measured change of its time. The answer is unchanged (registry case `semantics/unwrap-conversion-error`).
+
+## [2.489.0] - 2026-12-19
+
+### Added
+
+- Query analytics now offers basic counters without query history. Detailed
+  mode keeps the existing admin view. Off (the default) also stops collecting
+  query fingerprints in memory. The existing boolean flag still works.
+
+## [2.488.0] - 2026-12-19
+
+### Added
+
+- The Helm guide includes a tested query analytics example and explains how
+  scrape settings affect metric volume and access to query history.
+- Query analytics now shows which query families use cache, how many requests
+  reach each backend and how far back they read. The operator dashboard and
+  the filtered recent history help compare query latency and cache use.
+
+### Fixed
+
+- A stream label with a run of underscores or an underscore at either end is answered under the name it was pushed
+  with, as Loki answers it. A stream `{a__b="x", a_="y", __x="z"}` came back as `a_b`, `a` and `_x` in log streams,
+  series, the label list, label values, metric grouping (`sum by (a__b)`), volume, detected labels and the tail; it now
+  keeps `a__b`, `a_` and `__x`, and Drilldown's Labels tab lists the same labels as Loki's. A stored or parsed field named
+  `a__b` is still `a_b`, as Loki renames those at ingest, and a query on `a_b` reads the field `a_b` and no longer the
+  stream field `a__b`. A name Loki cannot hold as a stream label (a dot, a dash) is renamed as Loki renames an OTLP
+  index label, so a trailing underscore now stays (`a.b.` is `a_b_`). Answers cached before this release are not served:
+  the label, volume, series, line and detected-field cache keys carry a new version.
+  Label values answer `{"status":"success"}` without a `data` key when no value matches, as Loki does, with or
+  without a selector.
+
+## [2.487.0] - 2026-12-19
+
+### Added
+
+- Optional OTLP request traces link proxy and VictoriaLogs timings to
+  `trace.id` and `span.id` in logs. Set `-otlp-traces-endpoint` to enable export.
+
+## [2.486.0] - 2026-12-19
+
+### Fixed
+
+- Empty `/labels` and `/label/{name}/values` responses now omit `data` as Loki
+  does. Label lists use Loki’s UTF-8 content type, including on cache hits.
+  Upgrades refresh cached responses while retaining the label inventory.
+
+## [2.485.1] - 2026-12-19
+
+### Fixed
+
+- A long `/patterns` request after a shorter one now retries history reads
+  in smaller windows when VictoriaLogs refuses them for memory. If history
+  still cannot be read, the proxy returns an error and does not cache a
+  chart showing only recent samples.
 
 ## [2.485.0] - 2026-12-19
 

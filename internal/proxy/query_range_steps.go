@@ -245,12 +245,17 @@ func (p *Proxy) queryStepsFor(r *http.Request, logqlQuery string) (queryStepsGri
 	// Root extrema are independent of bucket partitioning. Keep them separate
 	// from generic steps and from peers without the merged sample check.
 	if !orderedOK && p.queryPlanLowering && hasParserStage(logqlQuery, "json") {
-		if spec, ok := p.bareParserMetricSpec(p.labelsFor(r.Context()), logqlQuery); ok && rootStepsExtrema(spec) {
+		if spec, ok := p.bareParserMetricSpec(p.labelsFor(r.Context()), logqlQuery); ok && rootStepsAdmitted(spec) {
 			_, _, _, g.root = p.rootWindowOf(r, time.Time{}, logqlQuery, spec, startNs, endNs, g.step)
 			if !g.root {
 				return skip("root_window")
 			}
 			prefix += "root-extrema:v1:"
+			if spec.funcName == "sum_over_time" {
+				// A sum folds its buckets' partial sums in time order: the same number whichever request folded it, but
+				// not independent of the bucket grid as an extremum is, so it is kept apart from the extrema.
+				prefix = queryStepsKeyPrefix + "root-sum:v1:"
+			}
 		}
 	}
 	if orderedOK {
@@ -265,10 +270,13 @@ func (p *Proxy) queryStepsFor(r *http.Request, logqlQuery string) (queryStepsGri
 	return g, prefix + hex.EncodeToString(sum[:]) + ":" + strconv.FormatInt(g.phase, 10), true
 }
 
-// rootStepsExtrema excludes unit conversions and guarded filters whose
-// error selection has not been verified across independently read gaps.
-func rootStepsExtrema(spec bareParserMetricCompatSpec) bool {
-	return (spec.funcName == "min_over_time" || spec.funcName == "max_over_time") &&
+// rootStepsAdmitted names the root functions whose settled steps are kept: min and max over time, which are
+// independent of the bucket partition, and sum over time, whose per-bucket sums the merge folds in time order from the
+// first bucket of each step's window (mergeUnwrapBuckets), the same number whichever request evaluated the step. It
+// excludes unit conversions and guarded filters whose error selection has not been verified across independently read
+// gaps. Avg, first, last, stddev and stdvar over time are not admitted: their folds are not proven per step here.
+func rootStepsAdmitted(spec bareParserMetricCompatSpec) bool {
+	return (spec.funcName == "min_over_time" || spec.funcName == "max_over_time" || spec.funcName == "sum_over_time") &&
 		spec.unwrapConv == "" && spec.guardedSelect == ""
 }
 

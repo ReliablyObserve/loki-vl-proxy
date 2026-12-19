@@ -228,12 +228,8 @@ func (p *Proxy) requestTextUnderBudget(r *http.Request, query string, lim execut
 	if lim.QueryPlanTime <= 0 {
 		return requestQueryText(query, lim.QueryLengthBytes), nil
 	}
-	if len(query) <= validationCacheMaxQueryBytes {
-		if v, ok := requestTextCache.Load(query); ok {
-			if text, ok := v.(string); ok {
-				return text, nil
-			}
-		}
+	if text, ok := cachedShortRequestText(query); ok {
+		return text, nil
 	}
 	if len(query) <= validationCacheMaxQueryBytes && validationCacheSize.Load() >= validationCacheMaxSize {
 		// The validation cache takes no more entries: the readers after this one would validate the query again, so a
@@ -303,4 +299,17 @@ func uncountPlanWait(ctx context.Context, d time.Duration) {
 		rt.flow.translateDur = max(rt.flow.translateDur-d, 0)
 		rt.mu.Unlock()
 	}
+}
+
+// cachedShortRequestText is a read-only lookup shared by the planning
+// budget and request analytics. A miss never runs the canonicalizer.
+func cachedShortRequestText(query string) (string, bool) {
+	if len(query) <= validationCacheMaxQueryBytes {
+		if v, ok := requestTextCache.Load(query); ok {
+			if text, ok := v.(string); ok {
+				return text, true
+			}
+		}
+	}
+	return "", false
 }

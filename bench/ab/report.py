@@ -575,6 +575,8 @@ def summarize(args):
                "result_differs_preexisting": preexisting,
                "stale_answers": {t: sum(1 for e in out if t in e.get("stale", [])) for t in (args.baseline, args.candidate, args.reference)},
                "rows": out}
+    if raw.get("pattern_waits"):
+        summary["pattern_waits"] = raw["pattern_waits"]
     print(markdown(summary))
     if args.save:
         path = args.save

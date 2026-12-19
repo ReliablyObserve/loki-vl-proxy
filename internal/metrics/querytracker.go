@@ -12,7 +12,8 @@ import (
 )
 
 // QueryTracker records query fingerprints for analytics:
-// top-N by frequency, top-N by latency, recent errors.
+// top-N by frequency, top-N by latency, recent errors. Its zero value
+// disables history before fingerprinting, locking or retaining query text.
 type QueryTracker struct {
 	mu      sync.RWMutex
 	queries map[string]*QueryStats // fingerprint → stats
@@ -49,11 +50,16 @@ func NewQueryTracker(maxSize int) *QueryTracker {
 
 // RecordRequest adds a finished client request to the callers view.
 func (qt *QueryTracker) RecordRequest(req CallerRequest) {
-	qt.callers.Record(req)
+	if qt.callers != nil {
+		qt.callers.Record(req)
+	}
 }
 
 // Record tracks a query execution.
 func (qt *QueryTracker) Record(endpoint, logqlQuery string, duration time.Duration, isError bool) {
+	if qt.queries == nil {
+		return
+	}
 	fp := fingerprint(logqlQuery)
 	qt.TotalQueries.Add(1)
 
@@ -149,13 +155,17 @@ func (qt *QueryTracker) evictOldest() {
 func (qt *QueryTracker) Handler(w http.ResponseWriter, r *http.Request) {
 	n := 20
 	q := r.URL.Query()
+	var callers CallerView
+	if qt.callers != nil {
+		callers = qt.callers.View(q.Get("tenant"), q.Get("user"), n)
+	}
 	result := map[string]interface{}{
 		"total_queries":    qt.TotalQueries.Load(),
 		"unique_queries":   qt.size(),
 		"top_by_frequency": qt.TopByFrequency(n),
 		"top_by_latency":   qt.TopByLatency(n),
 		"top_by_errors":    qt.TopByErrors(n),
-		"callers":          qt.callers.View(q.Get("tenant"), q.Get("user"), n),
+		"callers":          callers,
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(result)
