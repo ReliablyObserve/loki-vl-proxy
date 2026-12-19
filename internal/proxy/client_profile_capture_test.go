@@ -71,7 +71,7 @@ func TestCapturedGrafanaRequestsCarryTheirClientProfile(t *testing.T) {
 		p, _ := slowLogProxy(t, 0)
 		p.log = slog.New(slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
 		p.requestSampler = nil
-		p.enableQueryAnalytics = true
+		enableDetailedHistoryForTest(p)
 		serveCallerLog(p, req.header)
 
 		lines := slowLogLines(t, &buf, "request")
@@ -133,7 +133,7 @@ func TestHostileClientHeadersStayBounded(t *testing.T) {
 	p, _ := slowLogProxy(t, 0)
 	p.log = slog.New(slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	p.requestSampler = nil
-	p.enableQueryAnalytics = true
+	enableDetailedHistoryForTest(p)
 	serveCallerLog(p, hostile)
 	line := slowLogLines(t, &buf, "request")[0]
 	if v, _ := line["grafana.version"].(string); v != "13.3.1" {

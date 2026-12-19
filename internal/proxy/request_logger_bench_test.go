@@ -40,7 +40,8 @@ func BenchmarkRequestLogger(b *testing.B) {
 			req := httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range?query=%7Bapp%3D%22api%22%7D", nil)
 			req.Header.Set("X-Scope-OrgID", "team-a")
 			if tc.user {
-				p.metricsTrustProxyHeaders, p.enableQueryAnalytics = true, true
+				p.metricsTrustProxyHeaders = true
+				enableDetailedHistoryForTest(p)
 				req.Header.Set("X-Grafana-User", "alice@example.com")
 				req.Header.Set("X-Query-Tags", "Source=grafana-lokiexplore-app")
 			}

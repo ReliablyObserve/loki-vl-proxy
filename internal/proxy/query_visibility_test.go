@@ -10,13 +10,18 @@ import (
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/metrics"
 )
 
+func enableDetailedHistoryForTest(p *Proxy) {
+	p.enableQueryAnalytics = true
+	p.queryTracker = metrics.NewQueryTracker(10000)
+}
+
 // conformance: observability-slow-query-log
 func TestQueryVisibilityRequest(t *testing.T) {
 	var original string
 	for _, enabled := range []bool{false, true} {
 		p, _ := slowLogProxy(t, 0)
-		p.enableQueryAnalytics = enabled
 		if enabled {
+			enableDetailedHistoryForTest(p)
 			p.observeVLReads()
 		}
 		req := httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range?query=original&start=1700000000000000000&end=1700003600000000000&step=60", nil)
@@ -53,7 +58,7 @@ func TestQueryVisibilityRequest(t *testing.T) {
 func TestQueryVisibilityReadPaths(t *testing.T) {
 	srv, _ := fieldNamesServer(t, []string{"app", "env"})
 	p, mux, buf := flowLogProxy(t, srv.URL)
-	p.enableQueryAnalytics = true
+	enableDetailedHistoryForTest(p)
 	p.observeVLReads()
 	getLabels(t, mux, time.Hour)
 	getLabels(t, mux, time.Hour)
@@ -68,7 +73,7 @@ func TestQueryVisibilityReadPaths(t *testing.T) {
 		}
 	}
 	q, logbuf := slowLogProxy(t, 0)
-	q.enableQueryAnalytics = true
+	enableDetailedHistoryForTest(q)
 	q.observeVLReads()
 	q.cache.SetWithTTL("k", []byte("hello"), time.Minute)
 	serveSlowLog(q, "query_range", "/loki/api/v1/query_range", func(w http.ResponseWriter, r *http.Request) {

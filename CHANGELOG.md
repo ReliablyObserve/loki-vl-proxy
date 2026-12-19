@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Query analytics now offers basic counters without query history. Detailed
+  mode keeps the existing admin view. Off (the default) also stops collecting
+  query fingerprints in memory. The existing boolean flag still works.
 - The Helm guide includes a tested query analytics example and explains how
   scrape settings affect metric volume and access to query history.
 - Query analytics now shows which query families use cache, how many requests

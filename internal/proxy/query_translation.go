@@ -138,6 +138,8 @@ func (p *Proxy) requestLogger(endpoint, route string, next http.HandlerFunc) htt
 			visibility.CacheResult = telemetry.cacheResult
 			visibility.SharedWaitUS = telemetry.sharedWait.Microseconds()
 			p.metrics.RecordQueryReadPath(visibility)
+		} else if timeShaped && p.basicQueryAnalytics {
+			p.recordBasicQueryCost(endpoint, query, elapsed, served, telemetry.flow.cacheHits(), rt)
 		}
 		p.recordCallerCost(reqWithTelemetry.Context(), tenant, query, sc.code, elapsed,
 			vlCost{telemetry.flow.vlCalls, telemetry.flow.vlDur, telemetry.flow.vlBytes, telemetry.flow.vlRows}, visibility)

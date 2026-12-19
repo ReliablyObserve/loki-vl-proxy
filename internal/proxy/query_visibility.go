@@ -9,6 +9,22 @@ import (
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/metrics"
 )
 
+func (p *Proxy) observeQueryCosts() bool {
+	return p.enableQueryAnalytics || p.basicQueryAnalytics
+}
+
+// Basic mode feeds the same bounded counters without building a history row.
+// Metadata routes use their endpoint as the family and need no expression.
+func (p *Proxy) recordBasicQueryCost(endpoint, query string, elapsed time.Duration, served metrics.ServedClass, hits int, rt *requestTelemetry) {
+	v := metrics.QueryVisibility{Endpoint: endpoint, CacheHits: hits, Served: served.String(), DurationUS: elapsed.Microseconds()}
+	if endpoint == "query" || endpoint == "query_range" {
+		shape := visibilityShapeOf(strings.TrimSpace(query))
+		v.Function, v.RangeFunction = shape.Function, shape.RangeFunction
+	}
+	v.Primary.Calls, v.Cold.Calls = rt.actualVL().calls, rt.actualCold().calls
+	p.metrics.RecordQueryReadPath(&v)
+}
+
 func visibilityAge(now, bound time.Time) *int64 {
 	if bound.IsZero() {
 		return nil
