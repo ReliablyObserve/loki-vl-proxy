@@ -71,7 +71,7 @@ The owner's rule (2026-10-28): at most 2× Loki in the worst case; close to Loki
 for most queries. Each registry item an A/B shape covers carries a `perf:` block (`max_ratio` 2.0, the
 hard bound; `target_ratio` 1.0); a locked item's rows above their bound are a regression on the daily
 run and in perf-smoke, and a row between 1× and 2× needs an `effort_exception` on an item that covers it.
-33 of 167 items are locked; 8 carry an effort exception.
+34 of 169 items are locked; 8 carry an effort exception.
 
 Rows compared: both sides answered 200 and, on cold, Loki's results cache did not answer (the
 definitions of `bench/ab/over2x.py`). Unlike the summary above, warm is counted for every run as
@@ -197,6 +197,7 @@ as slower above or in the registry table. Re-measure them before acting on them.
 | `backend-admission-and-heavy-query-queueing` | 7 × 4 ranges | 28 same | worst 0.25s / 0.02s (6h) | 0.61s † / 0.32s | differs | not locked |
 | `data-probing-and-freshness` | 4 × 4 ranges | 16 same | worst 0.02s / 0.01s (24h) | 0.05s † / 0.05s | differs | locked 2026-10-27 |
 | `drilldown-service-landing` | 7 × 5 ranges | 21 same | worst 0.39s / 0.01s (24h) | 3.00s / 0.03s | same | not locked |
+| `drilldown/detected-labels-sampled-cardinality` | 1 × 4 ranges | 4 same | worst 0.25s / 0.02s (6h) | 0.61s † / 0.32s | differs | locked 2026-12-14 |
 | `drilldown/fields-pill-json-path-extracted-empty` | 2 × 3 ranges | 6 same | worst 0.26s / 0.01s (24h) | 0.48s / 0.01s | same | not locked |
 | `drilldown/patterns-counts-tier-step-buckets` | — | not measured | | | | not locked |
 | `drilldown/patterns-full-range-counts` | 2 × 3 ranges | 6 same | worst 0.89s / 0.05s (1h) | 0.19s / 0.18s | differs; 2 slower than Loki cold | not locked |
@@ -275,6 +276,7 @@ as slower above or in the registry table. Re-measure them before acting on them.
 | `semantics/json-label-spelling-probe` | 2 × 4 ranges | 8 same | worst 3.18s / 0.01s (24h) | 3.20s / 0.08s | same | not locked |
 | `semantics/json-metric-detected-level-derivation` | 12 × 3 ranges | 36 same | worst 1.48s / 0.01s (24h) | 4.01s / 0.06s | same | not locked |
 | `semantics/json-metric-step-wider-than-range` | 2 × 3 ranges | 6 same | worst 0.49s / 0.01s (24h) | 0.66s / 0.02s | same | not locked |
+| `semantics/json-parser-error-conditional-unpack` | — | not measured | | | | not locked |
 | `semantics/json-parser-error-fail-fast` | 4 × 4 ranges | 16 same | worst 0.32s / 0.01s (24h) | 0.49s / 0.01s | same | not locked |
 | `semantics/keep-derived-label-matcher-metric-series` | 1 × 3 ranges | 3 same | worst 0.14s / 0.01s (24h) | 0.42s / 0.01s | same | not locked |
 | `semantics/keep-leaves-labels-loki-drops` | 6 × 4 ranges | 16 same | worst 0.66s / 0.01s (24h) | 0.67s / 0.01s | same; 1 slower than Loki cold | not locked |

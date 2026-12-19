@@ -356,19 +356,24 @@ func (p *Proxy) orderedJSONRowProjection(lt *LabelTranslator, plan *orderedJSONM
 		if lt.style != LabelStyleUnderscores {
 			continue
 		}
-		if strings.Contains(label, "__") || strings.HasSuffix(label, "_") {
-			// SanitizeLabelName never yields consecutive or trailing underscores,
-			// so only the field of the label's own name exposes it.
-			continue
+		// Every field SanitizeLabelName names label starts with its leading letters and digits (`a.`, `a__`
+		// and `a-` are all a_), inside the double-underscore wrapper of a wrapped name (__error_details__ is
+		// read from __error*).
+		inner, wrap := label, ""
+		if len(label) >= 4 && strings.HasPrefix(label, "__") && strings.HasSuffix(label, "__") {
+			inner, wrap = label[2:len(label)-2], "__"
 		}
-		lead := label
-		if i := strings.IndexByte(label, '_'); i >= 0 {
-			lead = label[:i]
+		if wrap != "" && orderedJSONASCIIAlnum(inner) {
+			continue // only the field of the label's own name is renamed to it (__error__)
+		}
+		lead := inner
+		if i := strings.IndexByte(inner, '_'); i >= 0 {
+			lead = inner[:i]
 		}
 		if lead == "" || lead == "key" || label == "key_empty" || !orderedJSONASCIIAlnum(lead) {
 			return "" // sanitized from a field without a common prefix
 		}
-		add(lead + "*")
+		add(wrap + lead + "*")
 	}
 	quoted := make([]string, len(fields))
 	for i, field := range fields {

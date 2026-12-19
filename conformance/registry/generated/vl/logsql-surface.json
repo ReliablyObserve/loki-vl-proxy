@@ -230,6 +230,7 @@
         "internal/proxy/detected_level_presence.go",
         "internal/proxy/json_line_keys.go",
         "internal/proxy/listed_logfmt_projection.go",
+        "internal/proxy/listed_logfmt_unwrap_stats.go",
         "internal/proxy/logfmt_filter_class.go",
         "internal/proxy/numeric_label_filter_error.go",
         "internal/proxy/ordered_json_metric.go",
@@ -379,6 +380,7 @@
       "since": "v1.40.0",
       "used_by_proxy": true,
       "used_in": [
+        "internal/proxy/listed_logfmt_unwrap_stats.go",
         "internal/proxy/ordered_json_mixed_class.go"
       ]
     },
@@ -437,6 +439,7 @@
       "since": "v1.40.0",
       "used_by_proxy": true,
       "used_in": [
+        "internal/proxy/listed_logfmt_unwrap_stats.go",
         "internal/proxy/ordered_json_metric.go",
         "internal/proxy/ordered_json_mixed_class.go",
         "internal/proxy/ordered_json_nested_value_guard.go",
@@ -636,6 +639,7 @@
       "used_in": [
         "internal/proxy/drilldown.go",
         "internal/proxy/listed_logfmt_projection.go",
+        "internal/proxy/listed_logfmt_unwrap_stats.go",
         "internal/proxy/logfmt_filter_class.go",
         "internal/proxy/ordered_json_presence_class.go",
         "internal/proxy/range_metric_compat.go",

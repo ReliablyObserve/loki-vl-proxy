@@ -1,9 +1,11 @@
 package proxy
 
 import (
+	"strings"
 	"testing"
 )
 
+// conformance: semantics/stored-label-names-as-loki
 func TestIsValidLabelName(t *testing.T) {
 	tests := []struct {
 		input   string
@@ -22,22 +24,27 @@ func TestIsValidLabelName(t *testing.T) {
 		{"a_b_c", true},
 		{"_a", true},
 		{"_ab_cd", true},
+		// A single underscore anywhere, a trailing one included: Loki stores the name as it is.
+		{"foo_", true},
+		{"_foo_", true},
+		{"_trailing_", true},
+
+		// A run of underscores, or a lone one: Loki renames them at ingest (the slow path).
+		{"foo__bar", false},
+		{"___", false},
+		{"_", false},
+		{"__lvp_bad", false},
+		{"__name__", false},
 
 		// Names needing sanitization (would be modified)
 		{"service.name", false}, // dot would be replaced with underscore
 		{"0", false},            // digit start would get "key_" prefix
 		{"123abc", false},       // digit start would get "key_" prefix
-		{"foo__bar", false},     // consecutive underscores would be collapsed
-		{"foo_", false},         // trailing underscore would be trimmed
-		{"_foo_", false},        // trailing underscore
 		{"café", false},         // multi-byte UTF-8 character
 		{"über", false},         // multi-byte UTF-8
 		{"with-dash", false},    // dash would be replaced with underscore
 		{"with space", false},   // space would be replaced with underscore
 		{"a.b.c", false},        // multiple dots would be replaced
-		{"___", false},          // all underscores (trailing would be trimmed)
-		{"_", false},            // single underscore (trailing would be trimmed)
-		{"_trailing_", false},   // trailing underscore
 	}
 
 	for _, tt := range tests {
@@ -50,6 +57,7 @@ func TestIsValidLabelName(t *testing.T) {
 	}
 }
 
+// conformance: semantics/stored-label-names-as-loki
 func TestSanitizeLabelName(t *testing.T) {
 	tests := []struct {
 		input    string
@@ -69,6 +77,19 @@ func TestSanitizeLabelName(t *testing.T) {
 		{"", "key_empty"},
 		{"normal_label", "normal_label"},
 		{"MixedCase.Field", "MixedCase_Field"},
+		// Loki's ingest renaming of a structured metadata name (recorded: TestSanitizeLabelNameMatchesRecordedLokiIngest).
+		{"__other", "_other"},
+		{"a__b", "a_b"},
+		{"a_", "a_"},
+		{"a__", "a_"},
+		{"__", "key_empty"},
+		{"_", "key_empty"},
+		{"__name__", "__name__"},
+		{"__error_details__", "__error_details__"},
+		{"__a__b__", "__a_b__"},
+		{"a..b", "a_b"},
+		{"a._b", "a_b"},
+		{"café", "caf_"},
 	}
 
 	for _, tt := range tests {
@@ -628,4 +649,25 @@ func learnedFieldAliases(lt *LabelTranslator, fields []string) *LabelTranslator 
 		return lt
 	}
 	return lt.forAliasScope(*lt.scopeKey)
+}
+
+// A very long name is renamed in one buffer no longer than the name, byte for byte as a short one: every run of
+// other characters is one underscore, the wrapper stays, a leading digit takes key_.
+func TestSanitizeLabelNameLongName(t *testing.T) {
+	const n = 1 << 20
+	cases := []struct{ name, want string }{
+		{strings.Repeat("a.", n), strings.Repeat("a_", n)},
+		{"__" + strings.Repeat("é-", n) + "x__", "___x__"},
+		{"9" + strings.Repeat("-b", n), "key_9" + strings.Repeat("_b", n)},
+		{strings.Repeat(".", n), "key_empty"},
+	}
+	for _, tc := range cases {
+		got := SanitizeLabelName(tc.name)
+		if got != tc.want {
+			t.Fatalf("SanitizeLabelName(len %d) = len %d %.40q, want len %d %.40q", len(tc.name), len(got), got, len(tc.want), tc.want)
+		}
+		if len(got) > len(tc.name)+len("key_") {
+			t.Fatalf("renamed name of len %d is len %d", len(tc.name), len(got))
+		}
+	}
 }

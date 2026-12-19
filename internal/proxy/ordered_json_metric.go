@@ -102,6 +102,10 @@ type orderedJSONMetricPlan struct {
 	// its φ) in place of function's sum: a range function over an unwrapped label (templateUnwrapMetric).
 	unwrapFunc string
 	quantile   float64
+	// fold, when set on a range answer, folds each series into the vector aggregation right around the range function
+	// as the builder evaluates it (matrixFoldSink), so the per-series matrix is never encoded and read back
+	// (templateUnwrapMetric).
+	fold       *matrixFold
 	stages     []orderedJSONStage
 	grouping   *logqlpkg.Grouping
 	aggregated bool
@@ -4967,6 +4971,20 @@ func orderedJSONResponseLimitError(maxBytes int64) error {
 	return newBufferLimitError(flagOrderedJSONMetricMaxBytes, maxBytes+1, maxBytes, causeOrderedResponse)
 }
 
+// orderedJSONWindowValue is the value of one window ending at eval over its samples (total their sum); ok is false
+// when the function answers no point for the window.
+func orderedJSONWindowValue(plan *orderedJSONMetricPlan, samples []rangeMetricSample, total float64, eval time.Time) (float64, bool) {
+	switch plan.unwrapFunc {
+	case "":
+		return metricWindowValue(plan.function, total, plan.window), true
+	case "stddev":
+		return math.Sqrt(runningVariance(samples)), true
+	case "stdvar":
+		return runningVariance(samples), true
+	}
+	return aggregateManualWindow(plan.unwrapFunc, plan.quantile, samples, eval.Add(-plan.window).UnixNano(), eval.UnixNano(), plan.window.Seconds())
+}
+
 func buildOrderedJSONMetric(ctx context.Context, plan *orderedJSONMetricPlan, series map[string]manualSeriesSamples, start, end time.Time, step time.Duration, isRange bool, maxBytes int64) ([]byte, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -4978,6 +4996,11 @@ func buildOrderedJSONMetric(ctx context.Context, plan *orderedJSONMetricPlan, se
 	// any), which the order of the keys' text is not where a label name is a prefix of another.
 	keys := seriesKeysInLabelOrder(series, func(s manualSeriesSamples) map[string]string { return s.Metric })
 	result := make([]map[string]interface{}, 0, len(keys))
+	var sink *matrixFoldSink
+	var typed []typedPoint
+	if isRange {
+		sink = newMatrixFoldSink(plan.fold)
+	}
 	totalPoints := 0
 	sampleLimit := int64(metricSampleLimit(ctx)) // read once: the loop below runs for every point of every series
 	// The context is asked once per series: a deep request context answers Err by walking its chain, and the
@@ -5017,24 +5040,17 @@ func buildOrderedJSONMetric(ctx context.Context, plan *orderedJSONMetricPlan, se
 				left++
 			}
 			if right > left {
-				value := metricWindowValue(plan.function, total, plan.window)
-				if plan.unwrapFunc == "stddev" || plan.unwrapFunc == "stdvar" {
-					value = runningVariance(entry.Samples[left:right])
-					if plan.unwrapFunc == "stddev" {
-						value = math.Sqrt(value)
-					}
-				} else if plan.unwrapFunc != "" {
-					v, ok := aggregateManualWindow(plan.unwrapFunc, plan.quantile, entry.Samples[left:right], eval.Add(-plan.window).UnixNano(), eval.UnixNano(), plan.window.Seconds())
-					if !ok {
-						continue
-					}
-					value = v
+				value, ok := orderedJSONWindowValue(plan, entry.Samples[left:right], total, eval)
+				if !ok {
+					continue
 				}
 				totalPoints++
 				if int64(totalPoints) > sampleLimit {
 					return nil, newBufferLimitError(flagOrderedJSONMetricMaxSamples, int64(totalPoints), sampleLimit, causeOrderedSamples)
 				}
-				if isRange {
+				if sink != nil {
+					typed = append(typed, typedPoint{ts: lokiSampleSeconds(eval.UnixNano()), v: value})
+				} else if isRange {
 					values = orderedJSONAppendPoint(values, points, eval.UnixNano(), value)
 				} else if points == 0 {
 					point = []interface{}{lokiSampleSeconds(eval.UnixNano()), formatMetricSampleValue(value)}
@@ -5043,6 +5059,11 @@ func buildOrderedJSONMetric(ctx context.Context, plan *orderedJSONMetricPlan, se
 			}
 		}
 		if points == 0 {
+			continue
+		}
+		if sink != nil {
+			sink.add(entry.Metric, typed)
+			typed = typed[:0]
 			continue
 		}
 		item := map[string]interface{}{"metric": entry.Metric}
@@ -5057,7 +5078,16 @@ func buildOrderedJSONMetric(ctx context.Context, plan *orderedJSONMetricPlan, se
 	if isRange {
 		resultType = "matrix"
 	}
-	body := marshalManualMetricResponse(resultType, result)
+	var body []byte
+	if sink != nil {
+		folded, err := sink.finish(plan.fold, math.MaxInt, nil)
+		if err != nil {
+			return nil, err
+		}
+		body = folded
+	} else {
+		body = marshalManualMetricResponse(resultType, result)
+	}
 	if int64(len(body)) > maxBytes {
 		return nil, newBufferLimitError(flagOrderedJSONMetricMaxBytes, int64(len(body)), maxBytes, causeOrderedOutput)
 	}

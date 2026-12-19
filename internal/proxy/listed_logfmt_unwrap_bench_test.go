@@ -33,11 +33,39 @@ func listedUnwrapFakeVL(s0 time.Time, rows int) benchRoundTrip {
 		fmt.Fprintf(&projected, `{"__lvp_u_amount":"%d.%02d","_stream":%q,"_time":%q,"level":"info"}`+"\n", i%9999, i%100, stream, ts.UTC().Format(time.RFC3339Nano))
 	}
 	payload := body.Bytes()
+	// The stats read of a root listed extremum (listedStatsReadOf): a group per stream and msg, a bucket per line (its
+	// lines are 108s apart), the line's amount its extreme.
+	var stats bytes.Buffer
+	stats.WriteString(`{"status":"success","data":{"resultType":"matrix","result":[`)
+	for s := 0; s < 720 && s < rows; s++ {
+		if s > 0 {
+			stats.WriteByte(',')
+		}
+		pod := fmt.Sprintf("payment-%04d", s)
+		stream := `{app="payment-service",env="production",level="info",namespace="prod",pod="` + pod + `"}`
+		md := `{"app":"payment-service","env":"production","level":"info","namespace":"prod","pod":"` + pod + `"}`
+		fmt.Fprintf(&stats, `{"metric":{"__name__":"c","_stream":%q,"__lvp_md":%q,"__lvp_bad":"0","__lvp_hz":"","__lvp_p_msg":"payment processed"},"values":[`, stream, md)
+		for i := s; i < rows; i += 720 {
+			if i > s {
+				stats.WriteByte(',')
+			}
+			ts := s0.Add(time.Duration(i) * 150 * time.Millisecond)
+			// The bucket (edge, edge+5s] that holds the line, labelled by its edge.
+			edge := (ts.UnixNano()+5e9-1)/5e9*5e9 - 5e9
+			fmt.Fprintf(&stats, `[%d,"%d.%02d"]`, edge/1e9, i%9999, i%100)
+		}
+		stats.WriteString(`]}`)
+	}
+	stats.WriteString(`]}}`)
+	statsPayload := stats.Bytes()
 	listing := []byte(`{"values":[{"value":"app","hits":` + strconv.Itoa(rows) + `},{"value":"env","hits":` + strconv.Itoa(rows) +
 		`},{"value":"level","hits":` + strconv.Itoa(rows) + `},{"value":"namespace","hits":` + strconv.Itoa(rows) + `},{"value":"pod","hits":` + strconv.Itoa(rows) + `}]}`)
 	return benchRoundTrip(func(r *http.Request) (*http.Response, error) {
 		_ = r.ParseForm()
 		answer, ctype := []byte(`{}`), "application/json"
+		if r.URL.Path == "/select/logsql/stats_query_range" && strings.Contains(r.Form.Get("query"), "__lvp_md") {
+			answer = statsPayload
+		}
 		if r.URL.Path == "/select/logsql/query" {
 			answer, ctype = nil, "application/stream+json"
 			switch q := r.Form.Get("query"); {
@@ -57,7 +85,8 @@ func listedUnwrapFakeVL(s0 time.Time, rows int) benchRoundTrip {
 
 // BenchmarkListedLogfmtUnwrapRange measures the range answers of the listed logfmt route over an hour of lines read
 // from the fake backend: an alias (every row read and evaluated) and a list that omits the unwrapped label (the read
-// filtered on the stored label, no row), cold (no cache) at a 5s step.
+// filtered on the stored label, no row), at the root, under a vector aggregation and with two keys, cold (no cache) at
+// a 5s step.
 func BenchmarkListedLogfmtUnwrapRange(b *testing.B) {
 	s0 := time.Unix(1700000400, 0).UTC()
 	p, err := New(Config{BackendURL: "http://127.0.0.1:1", Cache: cache.NewDisabled(), LogLevel: "error"})
@@ -70,6 +99,10 @@ func BenchmarkListedLogfmtUnwrapRange(b *testing.B) {
 	for _, tc := range []struct{ name, query string }{
 		{"alias", `avg_over_time({app="payment-service"} | logfmt a="amount" | unwrap a [5m])`},
 		{"omitted", `max_over_time({app="payment-service"} | logfmt msg | unwrap amount [5m])`},
+		// The reads under a vector aggregation and with two keys (semantics/unwrap-extraction-list-grouped-and-wide).
+		{"alias_grouped", `sum by (app) (avg_over_time({app="payment-service"} | logfmt a="amount" | unwrap a [5m]))`},
+		{"omitted_grouped", `sum by (app) (max_over_time({app="payment-service"} | logfmt msg | unwrap amount [5m]))`},
+		{"two_keys", `max_over_time({app="payment-service"} | logfmt a="amount", msg | unwrap a [5m])`},
 	} {
 		params := url.Values{
 			"query": {tc.query},

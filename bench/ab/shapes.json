@@ -2478,6 +2478,52 @@
     }
    ]
   },
+  "listed-logfmt-unwrap-wide": {
+   "description": "A logfmt list before unwrap under a vector aggregation (LW1r alias, LW2r a list that leaves the unwrapped label out) and with two keys (LW3r), and under a range grouping by a listed label (LW4r, Loki's parser hints: semantics/unwrap-extraction-list-range-grouping-hints), on query_range (semantics/unwrap-extraction-list-grouped-and-wide): the bounded row evaluator answers them with Loki's conversion error and series and keeps its settled steps. Run with the control set.",
+   "ranges": [
+    "1h",
+    "6h",
+    "24h"
+   ],
+   "shapes": [
+    {
+     "name": "LW1r sum by app over a logfmt alias, range",
+     "query": "sum by (app) (avg_over_time({app=\"payment-service\"} | logfmt a=\"amount\" | unwrap a [5m]))",
+     "covers": [
+      "semantics/unwrap-extraction-list-grouped-and-wide",
+      "loki_api_v1_query_range",
+      "quality/query-range-settled-steps"
+     ]
+    },
+    {
+     "name": "LW2r sum by app over an omitted logfmt key, range",
+     "query": "sum by (app) (max_over_time({app=\"payment-service\"} | logfmt msg | unwrap amount [5m]))",
+     "covers": [
+      "semantics/unwrap-extraction-list-grouped-and-wide",
+      "loki_api_v1_query_range",
+      "quality/query-range-settled-steps"
+     ]
+    },
+    {
+     "name": "LW3r two-key logfmt list, range",
+     "query": "max_over_time({app=\"payment-service\"} | logfmt a=\"amount\", msg | unwrap a [5m])",
+     "covers": [
+      "semantics/unwrap-extraction-list-grouped-and-wide",
+      "loki_api_v1_query_range",
+      "quality/query-range-settled-steps"
+     ]
+    },
+    {
+     "name": "LW4r range grouping by a listed label (parser hints), range",
+     "query": "max_over_time({app=\"payment-service\"} | logfmt a=\"amount\", msg | unwrap a [5m]) by (msg)",
+     "covers": [
+      "semantics/unwrap-extraction-list-range-grouping-hints",
+      "loki_api_v1_query_range",
+      "quality/query-range-settled-steps"
+     ]
+    }
+   ]
+  },
   "json-error-split": {
    "description": "`| json | __error__=\"\"` metrics: counted by one VictoriaLogs stats scan over the lines VictoriaLogs parses, with only the other brace-opened lines read as raw rows, instead of reading every selected line raw (502 at 24 h on the row and byte limits). Run with the control set.",
    "ranges": [

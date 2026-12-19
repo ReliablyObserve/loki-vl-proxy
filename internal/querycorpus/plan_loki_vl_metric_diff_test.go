@@ -110,6 +110,8 @@ type metricRequest struct {
 	route lower.RouteRequest
 	// rowLimit is the proxy's -manual-range-metric-row-limit for the request (0: the default).
 	rowLimit int
+	// seriesLimit is the proxy's series limit (-max-stats-query-series) for the request (0: the differential's 500).
+	seriesLimit int
 	// drilldown sends the request as Grafana Logs Drilldown does (its X-Query-Tags source).
 	drilldown bool
 	// bufLimit is the proxy's -backend-max-buffered-response-bytes for the request (0: the default); stepMode its
@@ -141,8 +143,8 @@ type metricQuery struct {
 	// httpReceipts keeps, in the row's record, Loki's error answers as its HTTP error writer puts them on the wire
 	// (metricLokiAnswer.HTTP).
 	httpReceipts bool
-	// maxSeries, when set, is Loki's max_query_series for the row's requests: the proxy's series limit of the replay
-	// (500), for a row whose data passes it. Zero leaves Loki without a limit the data reaches.
+	// maxSeries is Loki's max_query_series for the row's requests (0: none the data sets reach), for a row recorded at
+	// the proxy's own series limit (500, runMetricHandlerAtClock).
 	maxSeries int
 }
 
@@ -710,6 +712,7 @@ func recordMetricAnswers(t *testing.T, path string, queries []metricQuery) {
 		recs[i] = &metricRecord{Q: mq.q, Inputs: mq.inputsHash(), Loki: map[string]metricLokiAnswer{}, VL: map[string]map[string]metricVLAnswer{}}
 		sets[i].Streams = mq.fix.lokiStreams()
 		sets[i].MaxSeries = mq.maxSeries
+		sets[i].IngestNames = mq.fix.IngestNames
 		for _, r := range mq.reqs {
 			sets[i].Requests = append(sets[i].Requests, oraclerun.EngineRequest{ID: strconv.Itoa(i) + "/" + r.kind, Instant: r.instant, Form: r.form.Encode()})
 		}

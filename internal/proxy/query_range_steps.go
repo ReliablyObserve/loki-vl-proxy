@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/cache"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/limitspec"
@@ -683,27 +684,104 @@ type queryStepsSeriesKeys struct {
 }
 
 func queryStepsKeysOf(metric []byte) (queryStepsSeriesKeys, bool) {
+	if keys, ok := queryStepsKeysOfFlat(metric); ok {
+		return keys, true
+	}
 	var m map[string]string
 	if err := json.Unmarshal(metric, &m); err != nil {
 		return queryStepsSeriesKeys{}, false
 	}
-	names := make([]string, 0, len(m))
-	for name := range m {
-		names = append(names, name)
+	pairs := make([][2]string, 0, len(m))
+	for name, value := range m {
+		pairs = append(pairs, [2]string{name, value})
 	}
-	sort.Strings(names)
+	slices.SortFunc(pairs, func(a, b [2]string) int { return strings.Compare(a[0], b[0]) })
+	return queryStepsKeysOfSorted(pairs), true
+}
+
+// queryStepsKeysOfSorted is the keys of the labels pairs holds, sorted by name, each name once.
+func queryStepsKeysOfSorted(pairs [][2]string) queryStepsSeriesKeys {
 	var fold strings.Builder
-	for _, name := range names {
-		fold.WriteString(strconv.Itoa(len(name)))
+	for _, pair := range pairs {
+		fold.WriteString(strconv.Itoa(len(pair[0])))
 		fold.WriteByte(':')
-		fold.WriteString(name)
+		fold.WriteString(pair[0])
 		fold.WriteByte('=')
-		fold.WriteString(strconv.Itoa(len(m[name])))
+		fold.WriteString(strconv.Itoa(len(pair[1])))
 		fold.WriteByte(':')
-		fold.WriteString(m[name])
+		fold.WriteString(pair[1])
 		fold.WriteByte(';')
 	}
-	return queryStepsSeriesKeys{labels: canonicalLabelsKey(m), fold: fold.String(), prom: prepareLabelOrder(m)}, true
+	// Prometheus' order compares the labels name by name (orderedLabelSet): its own copy of the sorted names and values.
+	values := make(map[string]string, len(pairs))
+	names := make([]string, len(pairs))
+	for i, pair := range pairs {
+		names[i] = pair[0]
+		values[pair[0]] = pair[1]
+	}
+	return queryStepsSeriesKeys{labels: canonicalLabelsKeyOfSorted(pairs), fold: fold.String(), prom: orderedLabelSet{values: values, names: names}}
+}
+
+// queryStepsKeysOfFlat reads the keys of a metric written as the proxy writes one: valid UTF-8, an object of
+// string values with no escape, no control byte, no blank and no name twice. It reports false for any other text,
+// which json.Unmarshal reads instead (queryStepsKeysOf), so the keys are the same either way
+// (FuzzQueryStepsKeysOfFlat).
+func queryStepsKeysOfFlat(metric []byte) (queryStepsSeriesKeys, bool) {
+	if len(metric) < 2 || metric[0] != '{' || metric[len(metric)-1] != '}' || !utf8.Valid(metric) {
+		return queryStepsSeriesKeys{}, false
+	}
+	// The names and values are pieces of one copy of the text.
+	rest := string(metric[1 : len(metric)-1])
+	var buf [16][2]string
+	pairs := buf[:0]
+	sorted := true
+	for rest != "" {
+		name, after, ok := queryStepsPlainString(rest)
+		if !ok || after == "" || after[0] != ':' {
+			return queryStepsSeriesKeys{}, false
+		}
+		value, after, ok := queryStepsPlainString(after[1:])
+		if !ok {
+			return queryStepsSeriesKeys{}, false
+		}
+		if n := len(pairs); n > 0 && pairs[n-1][0] >= name {
+			sorted = false
+		}
+		pairs = append(pairs, [2]string{name, value})
+		if after == "" {
+			break
+		}
+		if after[0] != ',' || len(after) == 1 {
+			return queryStepsSeriesKeys{}, false
+		}
+		rest = after[1:]
+	}
+	if !sorted {
+		slices.SortFunc(pairs, func(a, b [2]string) int { return strings.Compare(a[0], b[0]) })
+		for i := 1; i < len(pairs); i++ {
+			if pairs[i-1][0] == pairs[i][0] {
+				return queryStepsSeriesKeys{}, false // a name twice: json.Unmarshal's rule decides
+			}
+		}
+	}
+	return queryStepsKeysOfSorted(pairs), true
+}
+
+// queryStepsPlainString reads the JSON string s starts with when it holds no escape and no control byte: its text
+// and what follows it.
+func queryStepsPlainString(s string) (text, rest string, ok bool) {
+	if s == "" || s[0] != '"' {
+		return "", "", false
+	}
+	for i := 1; i < len(s); i++ {
+		switch c := s[i]; {
+		case c == '"':
+			return s[1:i], s[i+1:], true
+		case c == '\\' || c < 0x20:
+			return "", "", false
+		}
+	}
+	return "", "", false
 }
 
 // queryStepsOrders returns the orders the series of f are written in.
@@ -755,7 +833,7 @@ func orderMixedQuerySteps(series []*statsExtentSeries) bool {
 // renderQuerySteps writes the merged answer of pieces in the envelope and the
 // series order of the evaluator's own answers, or reports false.
 func (p *Proxy) renderQuerySteps(ctx context.Context, key string, pieces, fresh []*statsExtentFragment) ([]byte, bool) {
-	names, order, ok := mergeQuerySteps(pieces)
+	names, order, keys, ok := mergeQuerySteps(pieces)
 	if !ok || !queryStepsMergeable(names, len(order)) {
 		return nil, false
 	}
@@ -765,7 +843,7 @@ func (p *Proxy) renderQuerySteps(ctx context.Context, key string, pieces, fresh 
 	if names[2] == mixedRawStepsRoute {
 		ok = orderMixedQuerySteps(order)
 	} else {
-		order, ok = p.orderQuerySteps(ctx, key, order, fresh)
+		order, ok = p.orderQuerySteps(ctx, key, order, keys, fresh)
 	}
 	if !ok {
 		return nil, false
@@ -855,9 +933,11 @@ func queryStepsAddSize(size, part, limit int) (int, bool) {
 }
 
 // mergeQuerySteps joins the series of pieces by their labels, in the order
-// they come, or reports false when the pieces are answers of different
-// routes or write a series two ways.
-func mergeQuerySteps(pieces []*statsExtentFragment) ([]string, []*statsExtentSeries, bool) {
+// they come, with the keys of each merged series, or reports false when the
+// pieces are answers of different routes or write a series two ways. A series
+// is found again by its metric text, so its labels are read once, not once per
+// piece.
+func mergeQuerySteps(pieces []*statsExtentFragment) ([]string, []*statsExtentSeries, []queryStepsSeriesKeys, bool) {
 	var names []string
 	merged := map[string]*statsExtentSeries{}
 	var order []*statsExtentSeries
@@ -875,20 +955,14 @@ func mergeQuerySteps(pieces []*statsExtentFragment) ([]string, []*statsExtentSer
 		if names == nil {
 			names = piece.names
 		} else if !slices.Equal(names, piece.names) {
-			return nil, nil, false // answers of different routes
+			return nil, nil, nil, false // answers of different routes
 		}
 		for _, series := range piece.series {
-			keys, ok := queryStepsKeysOf(series.metric)
-			if !ok {
-				return nil, nil, false
-			}
-			m := merged[keys.labels]
+			m := merged[string(series.metric)]
 			if m == nil {
 				m = &statsExtentSeries{name: series.name, metric: series.metric}
-				merged[keys.labels] = m
+				merged[string(series.metric)] = m
 				order = append(order, m)
-			} else if !bytes.Equal(m.metric, series.metric) {
-				return nil, nil, false // one series written two ways
 			}
 			sizes[m] += len(series.points)
 			all = append(all, placed{m: m, points: series.points})
@@ -900,13 +974,26 @@ func mergeQuerySteps(pieces []*statsExtentFragment) ([]string, []*statsExtentSer
 	for _, a := range all {
 		a.m.points = append(a.m.points, a.points...)
 	}
-	return names, order, true
+	keys := make([]queryStepsSeriesKeys, len(order))
+	seen := make(map[string]struct{}, len(order))
+	for i, s := range order {
+		k, ok := queryStepsKeysOf(s.metric)
+		if !ok {
+			return nil, nil, nil, false
+		}
+		if _, dup := seen[k.labels]; dup {
+			return nil, nil, nil, false // one series written two ways
+		}
+		seen[k.labels] = struct{}{}
+		keys[i] = k
+	}
+	return names, order, keys, true
 }
 
 // orderQuerySteps puts the merged series in the order the evaluator writes
 // them: the orders its own answers with several series were written in (one
 // kept per key, those of the fresh answers), all giving the same order here.
-func (p *Proxy) orderQuerySteps(ctx context.Context, key string, order []*statsExtentSeries, fresh []*statsExtentFragment) ([]*statsExtentSeries, bool) {
+func (p *Proxy) orderQuerySteps(ctx context.Context, key string, order []*statsExtentSeries, orderKeys []queryStepsSeriesKeys, fresh []*statsExtentFragment) ([]*statsExtentSeries, bool) {
 	if len(order) < 2 {
 		return order, true
 	}
@@ -933,12 +1020,8 @@ func (p *Proxy) orderQuerySteps(ctx context.Context, key string, order []*statsE
 		return nil, false
 	}
 	keys := make(map[*statsExtentSeries]queryStepsSeriesKeys, len(order))
-	for _, s := range order {
-		k, ok := queryStepsKeysOf(s.metric)
-		if !ok {
-			return nil, false
-		}
-		keys[s] = k
+	for i, s := range order {
+		keys[s] = orderKeys[i]
 	}
 	var sorted []*statsExtentSeries
 	for _, rule := range []int{queryStepsOrderLabels, queryStepsOrderFold, queryStepsOrderPrometheus} {

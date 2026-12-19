@@ -6,17 +6,17 @@ import (
 	"testing"
 )
 
-// sanitizeLabelNameRef is the original regex-based implementation kept here as
-// a reference for parity testing. It must never be called in production.
-var sanitizeLabelNameRefRE = regexp.MustCompile(`[^a-zA-Z0-9_]`)
+// sanitizeLabelNameRef is a regex-based statement of Loki's ingest renaming of a structured metadata name, kept here
+// as a reference for parity testing. It must never be called in production.
+var sanitizeLabelNameRefRE = regexp.MustCompile(`[^a-zA-Z0-9]+`)
 
 func sanitizeLabelNameRef(name string) string {
-	sanitized := sanitizeLabelNameRefRE.ReplaceAllString(name, "_")
-	for strings.Contains(sanitized, "__") {
-		sanitized = strings.ReplaceAll(sanitized, "__", "_")
+	inner, wrap := name, ""
+	if len(name) >= 4 && strings.HasPrefix(name, "__") && strings.HasSuffix(name, "__") {
+		inner, wrap = name[2:len(name)-2], "__"
 	}
-	sanitized = strings.TrimRight(sanitized, "_")
-	if len(sanitized) == 0 {
+	sanitized := wrap + sanitizeLabelNameRefRE.ReplaceAllString(inner, "_") + wrap
+	if strings.Trim(sanitized, "_") == "" {
 		return "key_empty"
 	}
 	if sanitized[0] >= '0' && sanitized[0] <= '9' {
@@ -51,6 +51,13 @@ var sanitizeParityInputs = []string{
 	"http.request.method",
 	"deployment.environment.name",
 	"telemetry.sdk.version",
+	"__name__",
+	"__a__b__",
+	"a_",
+	"_",
+	"____",
+	"__.__",
+	"_odd",
 }
 
 func TestOPT4_SanitizeLabelName_ParityWithReference(t *testing.T) {
@@ -95,4 +102,26 @@ func BenchmarkOPT4_SanitizeLabelName_Pathological(b *testing.B) {
 	for i := 0; i < b.N; i++ {
 		_ = SanitizeLabelName(name)
 	}
+}
+
+// FuzzSanitizeLabelNameMatchesReference holds SanitizeLabelName, fast path and slow path, to the regex statement of
+// Loki's ingest renaming for any name: the fast path only returns a name the renaming leaves unchanged.
+//
+// conformance: semantics/stored-label-names-as-loki
+func FuzzSanitizeLabelNameMatchesReference(f *testing.F) {
+	for _, s := range sanitizeParityInputs {
+		f.Add(s)
+	}
+	f.Fuzz(func(t *testing.T, name string) {
+		got, want := SanitizeLabelName(name), sanitizeLabelNameRef(name)
+		if name == "" {
+			want = "key_empty"
+		}
+		if got != want {
+			t.Fatalf("SanitizeLabelName(%q) = %q, reference %q", name, got, want)
+		}
+		if name != "" && isValidLabelName(name) && got != name {
+			t.Fatalf("fast path of %q answers %q", name, got)
+		}
+	})
 }

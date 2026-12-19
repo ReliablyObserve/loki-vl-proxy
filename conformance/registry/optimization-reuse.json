@@ -72,6 +72,35 @@
         "status": "excluded",
         "reason": "Conversion and filter errors require evaluation over the complete window.",
         "case": "semantics/unwrap-over-time-range-windows"
+      },
+      {
+        "family": "listed logfmt min and max",
+        "status": "excluded",
+        "reason": "The settled-steps admission of rootStepsExtrema stays with the evaluator's settled steps: a sample the list reads can be vetoed by the conversion check of another line of the window. A root listed min or max is read from VictoriaLogs' extremum by the listed-stats-read mechanism instead, whose gate and witnesses classify every row in the same read and send any flagged one to the raw rows.",
+        "case": "semantics/unwrap-extraction-list-grouped-and-wide"
+      }
+    ]
+  },
+  {
+    "mechanism": "listed-stats-read",
+    "package": "internal/proxy",
+    "helper": "listedStatsWitnesses",
+    "uses": [
+      {
+        "family": "root listed logfmt min and max",
+        "callers": [
+          "listed_logfmt_unwrap_stats.go#listedStatsQuery"
+        ],
+        "case": "semantics/unwrap-extraction-list-grouped-and-wide",
+        "test": "TestListedStatsWitnessesAreLoadBearing"
+      }
+    ],
+    "reviews": [
+      {
+        "family": "listed logfmt sum, avg and the other range functions, groupings, offsets and parser hints",
+        "status": "candidate",
+        "reason": "The same witnesses hold for any list read; a sum or avg merges from bucket partials and a grouping or hint changes which pairs Loki reads, each to be proven against Loki's engine before it is served from stats.",
+        "case": "semantics/unwrap-extraction-list-grouped-and-wide"
       }
     ]
   },
@@ -167,6 +196,30 @@
         ],
         "case": "quality/query-range-settled-steps",
         "test": "TestQueryRangeStepsSeriesLimit"
+      }
+    ],
+    "reviews": []
+  },
+  {
+    "mechanism": "series-label-keys",
+    "package": "internal/proxy",
+    "helper": "queryStepsKeysOf",
+    "uses": [
+      {
+        "family": "settled series merged by their metric text: one label read per series, not one per series per piece, and the keys passed on to the order (no second read)",
+        "callers": [
+          "query_range_steps.go#mergeQuerySteps"
+        ],
+        "case": "quality/query-range-settled-steps",
+        "test": "TestMergeQueryStepsReadsLabelsOncePerSeries"
+      },
+      {
+        "family": "order of the fresh answers with several series",
+        "callers": [
+          "query_range_steps.go#queryStepsOrders"
+        ],
+        "case": "quality/query-range-settled-steps",
+        "test": "TestQueryStepsKeysOfMatchesUnmarshal"
       }
     ],
     "reviews": []
@@ -448,7 +501,7 @@
         "test": "TestUnpackSplitKeepsSettledSteps"
       },
       {
-        "family": "listed logfmt unwrap",
+        "family": "listed logfmt unwrap (at the root, under vector aggregations, with an offset, several keys)",
         "callers": [
           "template_pipeline.go#serveTemplatePlan"
         ],
@@ -521,7 +574,7 @@
       {
         "family": "line_format template parse of a json or logfmt stage without a list",
         "callers": [
-          "template_pipeline.go#templateParseHinted"
+          "template_pipeline.go#templateParseLabels"
         ],
         "case": "semantics/line-format-template-functions",
         "test": "TestTemplateParsersMatchLoki"
@@ -533,6 +586,12 @@
         "status": "excluded",
         "reason": "The bounded row evaluator runs the parser and conversion together (the alias a list writes and unwraps is read from the line's pairs, an omitted label only from the entries that store it), so no second error replay is needed.",
         "case": "semantics/unwrap-extraction-list-alias-and-unnamed-label"
+      },
+      {
+        "family": "logfmt list under vector aggregations, label_replace, an offset or several keys",
+        "status": "excluded",
+        "reason": "The same bounded row evaluator reads these lists (every alias also reads the key of its own name, the last pair winning), so the conversion error is answered in the same pass and no second replay is needed.",
+        "case": "semantics/unwrap-extraction-list-grouped-and-wide"
       },
       {
         "family": "json path and key holding an object or array",
@@ -636,30 +695,6 @@
     ]
   },
   {
-    "mechanism": "outbound-regexp-guard",
-    "package": "internal/logsql",
-    "helper": "guardRegexpMode",
-    "uses": [
-      {
-        "family": "regexps sent to VictoriaLogs (line filters, label filters, lowered screens)",
-        "callers": [
-          "regexp_exact.go#GuardRegexpExact",
-          "regexp_exact.go#GuardRegexpNewlines"
-        ],
-        "case": "semantics/regexp-line-filter-exact-below-vl-1-56",
-        "test": "TestGuardRegexpExact"
-      }
-    ],
-    "reviews": [
-      {
-        "family": "wide negated classes in user regexps",
-        "status": "candidate",
-        "reason": "VictoriaLogs prints each regexp tree several times while it simplifies it; a class holding every rune but a few non-letters walks all of Unicode for a case fold, about 7 ms a class on every read and on the proxy's own guard. The logfmt identity screen spells its classes without U+212A plus a branch that reads it (exact, oracle-held); the guard could apply the same spelling to every regexp it sends. Not done: it changes every user regexp's text and needs its own oracle pass.",
-        "case": "semantics/ungrouped-logfmt-count-drops-parsed-labels"
-      }
-    ]
-  },
-  {
     "mechanism": "pattern-probe-backoff",
     "package": "internal/proxy",
     "helper": "patternProbeDeadline",
@@ -693,6 +728,75 @@
         "status": "excluded",
         "reason": "A missed forwarding budget does not establish that the backend count timed out.",
         "case": "performance/patterns-owner-wait"
+      }
+    ]
+  },
+  {
+    "mechanism": "matrix-fold",
+    "package": "internal/proxy",
+    "helper": "newMatrixFoldSink",
+    "uses": [
+      {
+        "family": "bucket matrix under count, min, max, avg or sum",
+        "callers": [
+          "range_metric_compat.go#buildHitsRangeMetricMatrixStreamed"
+        ],
+        "case": "semantics/series-level-aggregation-bounded-memory",
+        "test": "TestMatrixFoldSinkMatchesFoldedMatrix"
+      },
+      {
+        "family": "listed window chunks",
+        "callers": [
+          "listed_window_chunks.go#listedChunkSinks"
+        ],
+        "case": "semantics/unwrap-per-series-identity-raw-rows",
+        "test": "TestListedWindowChunksMatchUnchunked"
+      },
+      {
+        "family": "template range answer over an unwrapped label under sum, avg, min, max or count",
+        "callers": [
+          "ordered_json_metric.go#buildOrderedJSONMetric"
+        ],
+        "case": "semantics/unwrap-extraction-list-grouped-and-wide",
+        "test": "TestTemplateUnwrapFoldMatchesTheEncodedFold"
+      }
+    ],
+    "reviews": [
+      {
+        "family": "template instant answer",
+        "status": "excluded",
+        "reason": "An instant answer holds one point per series, so the encoded vector is as small as the folded groups; applyTemplateAggregation keeps folding it.",
+        "case": "semantics/unwrap-extraction-list-grouped-and-wide"
+      },
+      {
+        "family": "template ranking, sort and stddev around the range function",
+        "status": "excluded",
+        "reason": "topk, bottomk, sort and sort_desc keep whole series and stddev and stdvar fold by Welford's update in their own pass (applyMatrixStddevAgg); only the foldByGrouping operators fold in the builder.",
+        "case": "semantics/unwrap-extraction-list-grouped-and-wide"
+      }
+    ]
+  },
+  {
+    "mechanism": "outbound-regexp-guard",
+    "package": "internal/logsql",
+    "helper": "guardRegexpMode",
+    "uses": [
+      {
+        "family": "regexps sent to VictoriaLogs (line filters, label filters, lowered screens)",
+        "callers": [
+          "regexp_exact.go#GuardRegexpExact",
+          "regexp_exact.go#GuardRegexpNewlines"
+        ],
+        "case": "semantics/regexp-line-filter-exact-below-vl-1-56",
+        "test": "TestGuardRegexpExact"
+      }
+    ],
+    "reviews": [
+      {
+        "family": "wide negated classes in user regexps",
+        "status": "candidate",
+        "reason": "VictoriaLogs prints each regexp tree several times while it simplifies it; a class holding every rune but a few non-letters walks all of Unicode for a case fold, about 7 ms a class on every read and on the proxy's own guard. The logfmt identity screen spells its classes without U+212A plus a branch that reads it (exact, oracle-held); the guard could apply the same spelling to every regexp it sends. Not done: it changes every user regexp's text and needs its own oracle pass.",
+        "case": "semantics/ungrouped-logfmt-count-drops-parsed-labels"
       }
     ]
   },

@@ -1698,6 +1698,52 @@
    ]
   },
   {
+   "id": "explore-listed-logfmt-alias-grouped",
+   "kind": "explore",
+   "query": "sum by (app) (avg_over_time({app=\"payment-service\"} | logfmt a=\"amount\" | unwrap a [5m]))",
+   "covers": [
+    "semantics/unwrap-extraction-list-grouped-and-wide",
+    "loki_api_v1_query_range"
+   ],
+   "fixes": [
+    "semantics/unwrap-extraction-list-grouped-and-wide"
+   ]
+  },
+  {
+   "id": "explore-unwrap-extraction-list-max-msg",
+   "kind": "explore",
+   "query": "max_over_time({app=\"payment-service\"} | logfmt a=\"amount\", msg | unwrap a [5m])",
+   "ranges": [
+    "1h",
+    "6h",
+    "24h"
+   ],
+   "covers": [
+    "semantics/unwrap-extraction-list-grouped-and-wide",
+    "loki_api_v1_query_range"
+   ],
+   "fixes": [
+    "semantics/unwrap-extraction-list-grouped-and-wide"
+   ]
+  },
+  {
+   "id": "explore-unwrap-extraction-list-min-msg",
+   "kind": "explore",
+   "query": "min_over_time({app=\"payment-service\"} | logfmt a=\"amount\", msg | unwrap a [5m])",
+   "ranges": [
+    "1h",
+    "6h",
+    "24h"
+   ],
+   "covers": [
+    "semantics/unwrap-extraction-list-grouped-and-wide",
+    "loki_api_v1_query_range"
+   ],
+   "fixes": [
+    "semantics/unwrap-extraction-list-grouped-and-wide"
+   ]
+  },
+  {
    "id": "explore-stddev-by-app",
    "kind": "explore",
    "query": "stddev by (service_name) (count_over_time({service_name=~\"api-gateway|payment-service\"}[$__auto]))",

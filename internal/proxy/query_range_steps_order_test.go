@@ -34,7 +34,7 @@ func TestQueryStepsLearnLokiLabelOrder(t *testing.T) {
 	p := &Proxy{cache: cc, queryRangeExtentCacheTTL: time.Minute}
 	p.storeQueryStepsOrder("k", f)
 	shuffled := series(loki[3], loki[1], loki[0], loki[2])
-	order, ok := p.orderQuerySteps(context.Background(), "k", shuffled, nil)
+	order, ok := p.orderQuerySteps(context.Background(), "k", shuffled, queryStepsKeysOfAll(t, shuffled), nil)
 	if !ok {
 		t.Fatal("the learned label order does not merge")
 	}
@@ -48,7 +48,8 @@ func TestQueryStepsLearnLokiLabelOrder(t *testing.T) {
 	}
 	// An :order of an older binary, without :order-labels.
 	cc.Invalidate("k:order-labels")
-	if _, ok := p.orderQuerySteps(context.Background(), "k", series(loki[3], loki[1], loki[0], loki[2]), nil); ok {
+	again := series(loki[3], loki[1], loki[0], loki[2])
+	if _, ok := p.orderQuerySteps(context.Background(), "k", again, queryStepsKeysOfAll(t, again), nil); ok {
 		t.Fatal("an :order without :order-labels merged in the label order")
 	}
 }
@@ -103,4 +104,18 @@ func TestMetricWritersOrderSeriesAsLoki(t *testing.T) {
 		got = append(got, r.Metric)
 	}
 	check("ordered JSON evaluator", got)
+}
+
+// queryStepsKeysOfAll are the keys of each series, as mergeQuerySteps reads them.
+func queryStepsKeysOfAll(t *testing.T, order []*statsExtentSeries) []queryStepsSeriesKeys {
+	t.Helper()
+	keys := make([]queryStepsSeriesKeys, len(order))
+	for i, s := range order {
+		k, ok := queryStepsKeysOf(s.metric)
+		if !ok {
+			t.Fatalf("keys of %s", s.metric)
+		}
+		keys[i] = k
+	}
+	return keys
 }
