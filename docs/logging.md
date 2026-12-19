@@ -65,6 +65,7 @@ is a prompt to check, not a finding.
 | Body | Level | When | Limited by | Main keys | OTel convention |
 |---|---|---|---|---|---|
 | `request` | `INFO`; `WARN` for 4xx; `ERROR` for 5xx | One per client request | Adaptive sampler (`-log-rate-threshold`, `-log-request-sample-rate`). Errors are always logged when quiet. | `http.route`, `url.path`, `http.request.method`, `http.response.status_code`, `loki.request.type`, `loki.tenant.id`, `loki.query` (first 200 bytes), `cache.result`, `proxy.duration_ms`, `upstream.calls`, `flow.*`, `enduser.*`, `client.address` | partial: the HTTP keys follow, the `loki.*`, `proxy.*`, `upstream.*` and `flow.*` keys have no standard |
+| `trace_export_incomplete` | `WARN` | The exporter dropped a request group, failed to send a batch or received a partial rejection | Once per reporting interval with losses and on final flush | `requests` | none |
 | `request_digest` | `INFO` | A summary every `-log-stats-interval` | One per interval | `requests.total`, `requests.ok`, `requests.errors`, `latency.avg_ms`, `cache.hit_pct` | none |
 | `slow_request` | `WARN` (`-slow-query-log-level`) | A request at or over `-slow-query-threshold` | Never sampled | The `request` keys that a slow line holds, `slow.threshold_ms`, `proxy.steps`, `flow.*`, `vl.account_id`, `vl.project_id` | partial: as `request`; `proxy.steps` is a list of maps (not flat) |
 | `slow_upstream_request` | `WARN` (`-slow-query-log-level`) | One VictoriaLogs call at or over `-slow-upstream-threshold` | Never sampled | `http.route`, `slow.threshold_ms`, `vl.query`, `vl.window`, `vl.body_bytes`, `vl.body_outcome`, `http.parent_route`, `proxy.background` | partial |
@@ -407,6 +408,7 @@ otherwise. A unit is in the key's name where one applies (`_ms`, `_bytes`, `_sec
 | `release` | `backend_capabilities.go` | scalar | none |
 | `remaining_windows` | `query_range_windowing.go` | scalar | none |
 | `replayed` | `peer_push_buffer.go` | scalar | none |
+| `requests` | `trace_otlp.go` | Request groups affected by a dropped or incomplete export, including all groups in a partially rejected batch | none |
 | `retired` | `delete_tombstones.go` | scalar | none |
 | `retry_in` | `label_metadata.go` | scalar | none |
 | `route_levels` | `lowering_shadow_evaluated.go` | scalar | none |

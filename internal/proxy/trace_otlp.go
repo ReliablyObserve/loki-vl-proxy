@@ -23,7 +23,7 @@ type TraceConfig struct {
 }
 
 func (cfg TraceConfig) Validate() error {
-	if cfg.Rate < 0 || cfg.Rate > 1000 {
+	if cfg.Rate < 0 || cfg.Rate > traceRateMax {
 		return errors.New("-otlp-traces-rate must be between 0 and 1000")
 	}
 	if cfg.Endpoint == "" {
@@ -37,6 +37,7 @@ func (cfg TraceConfig) Validate() error {
 }
 
 const (
+	traceRateMax     = 1000
 	traceBatchSize   = 16
 	traceQueueSize   = 128
 	traceClientLimit = 32
