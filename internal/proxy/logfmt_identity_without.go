@@ -170,15 +170,22 @@ func (p *Proxy) serveWithoutPastBound(w http.ResponseWriter, r *http.Request, qu
 	// The window's newest identityWithoutSlice is counted alone first: a slice past the ceiling settles the window, and
 	// the handlers then answer it as they would without this route (settled steps read and kept; nothing asked
 	// beside, nothing left running on the backend).
+	hedge := true
 	if sliceFrom := end.Add(-identityWithoutSlice); sliceFrom.After(from) {
-		if w, k := p.logfmtIdentityLinesWithin(ctx, lineText, sliceFrom, end, identityWithoutLineCeiling); k && !w {
+		w, k := p.logfmtIdentityLinesWithin(ctx, lineText, sliceFrom, end, identityWithoutLineCeiling)
+		if k && !w {
 			p.rememberIdentityWithout(ctx, memo, identityWithoutPast)
 			p.recordLogfmtIdentityLine("wrapped_without_past", started)
 			return 0, sumByScreenDeclined, nil
 		}
+		if counts, key := lineBoundCountOf(ctx, lineText, sliceFrom, end, identityWithoutLineCeiling); k {
+			if n, ok := counts.exact(key); ok && n < identityWithoutHedgeLines {
+				hedge = false
+			}
+		}
 	}
 	handlers := r.WithContext(context.WithValue(context.WithValue(ctx, identityWithoutHandlersKey{}, true), queryStepsRunKey{}, (*queryStepsRun)(nil)))
-	wait, stop, release := p.askUnflaggedBeside(handlers, query, instant, !p.flagScreenAskAfter)
+	wait, stop, release := p.askUnflaggedBeside(handlers, query, instant, hedge && !p.flagScreenAskAfter)
 	// The identity route's answer is asked beside the count too (its own bound waits for this count, lineBoundCounts), so a
 	// window within the ceiling does not wait for the count before its listings run. Past the ceiling it is dropped.
 	var lead *identityWithoutLead
@@ -257,6 +264,14 @@ func (l *identityWithoutLead) drop() {
 // fraction of the whole window's scan (measured on a busy service over 24h: the capped count of the window 640 ms, of
 // its last ten minutes a few tens).
 const identityWithoutSlice = 10 * time.Minute
+
+// identityWithoutHedgeLines is the distinct lines the newest slice holds from which the handlers' answer is asked
+// beside the whole window's count: a slice well under it (a quarter of the ceiling) is a window that almost always
+// holds the ceiling's lines or fewer, and asking the handlers beside would only share the backend's time with the
+// count and the identity route's two listings (measured on a small selection: those three take 40 ms each alone and
+// 75 ms each together with the handlers' read). A window that proves past the ceiling after all asks the
+// handlers once the count is back, once per replica and window length (the verdict is kept).
+const identityWithoutHedgeLines = identityWithoutLineCeiling / 4
 
 // identityWithoutLineCeiling is the most distinct lines a window holds for the identity route to read it for a without
 // aggregation: the route groups the window's lines again in every bucket and folds each one's labels in the proxy,

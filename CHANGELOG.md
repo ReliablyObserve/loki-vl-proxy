@@ -84,7 +84,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   in the proxy; the series limit is counted on the aggregation's series, as Loki counts it. The window's distinct
   lines are counted first (the newest ten minutes alone: a busy selection fills the ceiling there, and the previous
   answer then reads and keeps its settled steps as before; otherwise the whole window is counted with the previous
-  answer asked beside the count): a window of more distinct
+  answer asked beside the count when that slice holds at least 500 lines, and the identity route's own read asked beside
+  the count too, dropped when the count is past the ceiling): a window of more distinct
   lines than 2,000 (the read groups every line again in every step, so a busy selection costs the previous answer many
   times over) keeps the previous answer at its previous time, and the replica keeps
   that verdict for ten minutes per range function and window length, so a moved or refreshed window reads no count. A

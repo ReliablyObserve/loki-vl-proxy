@@ -554,6 +554,20 @@ func (c *lineBoundCounts) within(k lineBoundKey, budget int64) (within, ok bool)
 	return false, false
 }
 
+// exact is the number of groups of a count held under k exactly (not capped).
+func (c *lineBoundCounts) exact(k lineBoundKey) (n int64, ok bool) {
+	if c == nil {
+		return 0, false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	held, ok := c.n[k]
+	if !ok || held.capped {
+		return 0, false
+	}
+	return held.n, true
+}
+
 // startRead registers the read of k's count; the returned function ends it (after the count is put) and wakes the counts
 // waiting for it. A read of the same key already registered is left to its reader.
 func (c *lineBoundCounts) startRead(k lineBoundKey) (done func()) {

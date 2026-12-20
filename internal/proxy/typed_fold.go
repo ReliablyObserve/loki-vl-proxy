@@ -656,8 +656,18 @@ func appendTypedPoint(out []byte, p typedPoint) []byte {
 	out = append(out, '[')
 	out = appendJSONNumber(out, p.ts)
 	out = append(out, `,"`...)
-	out = strconv.AppendFloat(out, p.v, 'f', -1, 64)
+	out = appendFloatPlain(out, p.v)
 	return append(out, `"]`...)
+}
+
+// appendFloatPlain writes f as strconv.AppendFloat(out, f, 'f', -1, 64) does. A whole number below 2^53 (a count, a
+// timestamp in seconds: nearly every value of a count or a rate over whole lines) has no shorter digits than its own,
+// so its integer text is the same bytes without the shortest-digits search.
+func appendFloatPlain(out []byte, f float64) []byte {
+	if f != 0 && f == math.Trunc(f) && math.Abs(f) < 1<<53 {
+		return strconv.AppendInt(out, int64(f), 10)
+	}
+	return strconv.AppendFloat(out, f, 'f', -1, 64)
 }
 
 // appendJSONNumber writes f as encoding/json does.
@@ -666,7 +676,11 @@ func appendJSONNumber(out []byte, f float64) []byte {
 	if abs := math.Abs(f); abs != 0 && (abs < 1e-6 || abs >= 1e21) {
 		format = 'e'
 	}
-	out = strconv.AppendFloat(out, f, format, -1, 64)
+	if format == 'f' {
+		out = appendFloatPlain(out, f)
+	} else {
+		out = strconv.AppendFloat(out, f, format, -1, 64)
+	}
 	if format == 'e' {
 		if n := len(out); n >= 4 && out[n-4] == 'e' && out[n-3] == '-' && out[n-2] == '0' {
 			out[n-2] = out[n-1]

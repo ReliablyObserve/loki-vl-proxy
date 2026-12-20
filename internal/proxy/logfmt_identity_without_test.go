@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -304,4 +305,97 @@ func TestLogfmtIdentityWithoutAsksTheLeafBesideTheCount(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The handlers' answer is asked beside the window's count only when the window's newest slice holds a quarter of the
+// ceiling's lines or more: a slice well under it is a window that holds the ceiling's lines or fewer, and the handlers'
+// read beside would only share the backend's time with the count and the listings. A window past the ceiling after all
+// is answered by the handlers once the count is back, with the same answer as when they are asked beside.
+//
+// conformance: semantics/logfmt-without-parsed-labels-dropped, semantics/logfmt-identity-without-busy-service
+func TestLogfmtIdentityWithoutAsksTheHandlersBesideOnlyForABusySlice(t *testing.T) {
+	const q = `sum without (app) (count_over_time({app="a"} | logfmt [1m]))`
+	handlersAsked := func(calls []string) bool {
+		for _, c := range calls {
+			if strings.HasPrefix(c, "other") {
+				return true
+			}
+		}
+		return false
+	}
+	// The slice count and the whole window's count answer the same number, so the slice settles a window past the
+	// ceiling by itself: only the counts of a slice under the ceiling reach the whole window's count here.
+	for _, tc := range []struct {
+		name     string
+		distinct int64
+		beside   bool
+	}{
+		{"a quiet slice", identityWithoutHedgeLines - 1, false},
+		{"a busy slice within the ceiling", identityWithoutHedgeLines, true},
+		{"a slice at the ceiling", identityWithoutLineCeiling, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv, calls := flaggedWindowBackend(t, func(k int64) string { return fmt.Sprintf("id=%d path=/x", k%tc.distinct) }, tc.distinct, time.Minute, 150*time.Millisecond)
+			defer srv.Close()
+			p, err := New(Config{BackendURL: srv.URL, Cache: cache.New(60*time.Second, 1000), LogLevel: "error",
+				LabelStyle: LabelStyleUnderscores, MetadataFieldMode: MetadataFieldModeTranslated, MaxStatsQuerySeries: 100})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer closeTestProxy(p)
+			end := time.Now().Add(-3 * time.Hour).Truncate(time.Minute)
+			params := url.Values{"query": {q}, "start": {fmt.Sprint(end.Add(-time.Hour).UnixNano())}, "end": {fmt.Sprint(end.UnixNano())}, "step": {"60"}}
+			rec := httptest.NewRecorder()
+			p.lowercaseQueryKeywords(p.handleQueryRange)(rec, httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range?"+params.Encode(), nil))
+			if rec.Code != http.StatusOK {
+				t.Fatalf("%d %.300s", rec.Code, rec.Body.String())
+			}
+			if got := handlersAsked(calls()); got != tc.beside {
+				t.Fatalf("handlers asked = %v, want %v (calls %v)", got, tc.beside, calls())
+			}
+		})
+	}
+	t.Run("a quiet slice of a window past the ceiling is answered by the handlers after the count", func(t *testing.T) {
+		// The newest slice counts few lines, the window many: the handlers are asked once the whole count is back.
+		var window atomic.Bool
+		srv, calls := flaggedWindowBackend(t, func(k int64) string { return fmt.Sprintf("id=%d path=/x", k) }, identityWithoutLineCeiling+5, time.Minute, 0)
+		defer srv.Close()
+		target, _ := url.Parse(srv.URL)
+		fwd := httputil.NewSingleHostReverseProxy(target)
+		front := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			raw, _ := io.ReadAll(r.Body)
+			r.Body = io.NopCloser(bytes.NewReader(raw))
+			form, _ := url.ParseQuery(string(raw))
+			if strings.Contains(form.Get("query"), "count_uniq(") {
+				from, _ := parseVLStatsTime(form.Get("start"))
+				to, _ := parseVLStatsTime(form.Get("end"))
+				if time.Duration(to-from) <= identityWithoutSlice+time.Second {
+					_, _ = w.Write([]byte(`{"n":"7"}` + "\n")) // the newest slice: seven lines
+					return
+				}
+				window.Store(true)
+			}
+			fwd.ServeHTTP(w, r)
+		}))
+		defer front.Close()
+		p, err := New(Config{BackendURL: front.URL, Cache: cache.New(60*time.Second, 1000), LogLevel: "error",
+			LabelStyle: LabelStyleUnderscores, MetadataFieldMode: MetadataFieldModeTranslated, MaxStatsQuerySeries: 100})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer closeTestProxy(p)
+		end := time.Now().Add(-3 * time.Hour).Truncate(time.Minute)
+		params := url.Values{"query": {q}, "start": {fmt.Sprint(end.Add(-time.Hour).UnixNano())}, "end": {fmt.Sprint(end.UnixNano())}, "step": {"60"}}
+		rec := httptest.NewRecorder()
+		p.lowercaseQueryKeywords(p.handleQueryRange)(rec, httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range?"+params.Encode(), nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%d %.300s", rec.Code, rec.Body.String())
+		}
+		if !window.Load() || !handlersAsked(calls()) {
+			t.Fatalf("the whole window's count was read = %v, the handlers asked = %v: want both (calls %v)", window.Load(), handlersAsked(calls()), calls())
+		}
+		if strings.Contains(rec.Body.String(), `"id"`) {
+			t.Fatalf("past the ceiling: %.300s, want the handlers' answer", rec.Body.String())
+		}
+	})
 }
