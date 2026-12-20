@@ -127,12 +127,14 @@ func (p *Proxy) streamLabelValuesByProof(ctx context.Context, field string, para
 		p.observeInternalOperation(ctx, "label_values_stream_proof", outcome, time.Since(started))
 		return nil, false
 	}
-	values := make([]string, 0, len(candidates))
+	// All probes have finished. Compact the private candidate slice in place.
+	values := candidates[:0]
 	for i, v := range candidates {
 		if kept[i] {
 			values = append(values, v)
 		}
 	}
+	clear(candidates[len(values):])
 	sort.Strings(values)
 	p.observeInternalOperation(ctx, "label_values_stream_proof", "proved", time.Since(started))
 	return values, true
