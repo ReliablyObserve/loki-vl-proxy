@@ -208,20 +208,19 @@ func (s *indexStore) put(kind, org, k string, raw []byte, ttl time.Duration) boo
 		t = &indexTenantLedger{keys: map[string]indexLedgerEntry{}}
 		s.tenants[org] = t
 	}
-	if old, ok := t.keys[key]; ok {
-		t.bytes -= old.size
-		delete(t.keys, key)
-	}
-	if t.bytes+size > s.tenantMax {
+	// A refusal leaves the old segment readable and charged. Pruning may
+	// remove its charge, so check the replacement cost again afterwards.
+	if t.bytes-t.keys[key].size+size > s.tenantMax {
 		t.prune(now)
 	}
-	if t.bytes+size > s.tenantMax {
+	if t.bytes-t.keys[key].size+size > s.tenantMax {
 		s.mu.Unlock()
 		s.refused.Add(1)
 		return false
 	}
 	// A segment another replica owns stays here only as a shadow copy, so the
 	// ledger counts it for that long, not for the segment's TTL.
+	t.bytes -= t.keys[key].size
 	t.keys[key] = indexLedgerEntry{size: size, expires: now + int64(s.c.StoredTTL(key, raw, ttl))}
 	t.bytes += size
 	s.mu.Unlock()

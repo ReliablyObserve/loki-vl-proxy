@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A smaller label listing now replaces the previous indexed segment. Refused updates keep the previous segment charged to its tenant.
+
 ## [2.489.3] - 2026-12-20
 
 ### Fixed

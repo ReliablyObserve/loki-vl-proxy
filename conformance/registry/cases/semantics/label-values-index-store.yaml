@@ -18,6 +18,9 @@ why: |
   skipping them.
 
   What it must hold:
+  - A smaller replacement on an indexed listing supersedes the older
+    segment in memory, on disk and when fetched by a cold peer.
+    A refused replacement keeps the old segment charged to its tenant.
   - Answers: exactly one stream_field_values call's, as the read cache's
     inventory answers (checked on VictoriaLogs v1.49.0 and v1.54.0 with
     structured metadata repeating the label's name, selectors, both label
