@@ -37,8 +37,8 @@ func referenceSeriesOrder(sets map[string]map[string]string) []string {
 // A label name that is the prefix of another, a value that is the prefix of another and series of one label set
 // kept apart give the same order as sorting by label set with the key text as the tie.
 func TestSeriesKeysInLabelOrderMatchesTheReferenceOrder(t *testing.T) {
-	names := []string{"a", "ab", "b", "level", "level_", "msg", "z"}
-	values := []string{"", "x", "xy", "x y", "x!", "y", "10", "9", "x\x02", "x\x01y"}
+	names := []string{"a", "ab", "b", "level", "level_", "msg", "z", "é", "日"}
+	values := []string{"", "x", "xy", "x y", "x!", "y", "10", "9", "x\x02", "x\x01y", "é", "éa", "日本", "日", "\xff", "\xffa"}
 	rng := rand.New(rand.NewSource(7))
 	for round := 0; round < 200; round++ {
 		sets := map[string]map[string]string{}
@@ -56,6 +56,10 @@ func TestSeriesKeysInLabelOrderMatchesTheReferenceOrder(t *testing.T) {
 		want := referenceSeriesOrder(sets)
 		if !slices.Equal(got, want) {
 			t.Fatalf("round %d: order differs\n got  %q\n want %q", round, got, want)
+		}
+		// The order by comparing label sets (the order written before the text of a label set) is the same order.
+		if compared := seriesKeysInLabelOrderCompared(sets, func(m map[string]string) map[string]string { return m }); !slices.Equal(got, compared) {
+			t.Fatalf("round %d: the text order differs from the compared order\n got  %q\n want %q", round, got, compared)
 		}
 	}
 }
