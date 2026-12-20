@@ -212,6 +212,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   is read in spans of steps whose windows hold no more lines than that, up to four
   at a time, and the spans' answers joined in step order.
 
+## [2.489.2] - 2026-12-19
+
+### Fixed
+
+- Label names and label values now return Loki’s HTTP 400 and tenant lookback message when the end precedes the start. Equal timestamps remain valid.
+
 ## [2.489.1] - 2026-12-19
 
 ### Changed
