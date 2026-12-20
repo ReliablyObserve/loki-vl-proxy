@@ -312,6 +312,14 @@
     "helper": "streamLabelValuesByProof",
     "uses": [
       {
+        "family": "positive literal field before unscoped name resolution",
+        "callers": [
+          "label_metadata.go#fetchPreferredLabelValues"
+        ],
+        "case": "semantics/label-browser-cold-first-listing",
+        "test": "TestUnscopedStreamLabelSingleRead"
+      },
+      {
         "family": "resolved stream field values from a selector or a column listing",
         "callers": [
           "label_metadata.go#readLabelValueFields"

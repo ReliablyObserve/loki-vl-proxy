@@ -634,6 +634,17 @@ func (p *Proxy) fetchPreferredLabelValues(ctx context.Context, labelName string,
 		p.learnFromCachedFieldNames(ctx, params)
 		return p.readLabelValueFields(ctx, []string{field}, params)
 	}
+	// A positive stream witness proves the literal field exists. The first
+	// candidate then wins regardless of the other field names. Keep aliases,
+	// scoped lookups and empty results on the normal resolver.
+	if p.metadataScanLimiter != nil && params.Get("query") == "*" && p.supportsStreamMetadataEndpoints() &&
+		labelName != "" && isValidLabelName(labelName) && !strings.Contains(labelName, "_") &&
+		p.labelTranslator.firstLabelCandidate(labelName) == labelName {
+		if vals, proved := p.streamLabelValuesByProof(withNamesOnlyListing(ctx), labelName, params); proved && len(vals) > 0 {
+			p.learnFromCachedFieldNames(ctx, params)
+			return slices.Compact(vals), nil
+		}
+	}
 	// Under a selector, the field names that resolve the label are first read
 	// unscoped: the unscoped listing of the window is shared by every selector
 	// and kept warm, while the selector's own is a new listing for each

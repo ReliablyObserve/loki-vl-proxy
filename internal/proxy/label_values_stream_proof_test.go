@@ -398,13 +398,13 @@ func TestStreamLabelProof_BoundedWitnesses(t *testing.T) {
 		rare     bool
 		fallback bool
 	}{
-		{"complete", 200, `{"witness":"prod","n":"1"}`, false, false},
-		{"missed rare value", 200, `{"witness":"prod","n":"513"}`, true, false},
-		{"missing count", 200, `{"witness":"prod"}`, false, true},
-		{"excess count", 200, `{"witness":"prod","n":"514"}`, false, true},
-		{"zero count", 200, `{"witness":"prod","n":"0"}`, false, true},
-		{"partial", 206, `{"witness":"prod","n":"1"}`, false, true},
-		{"malformed", 200, `{"witness":`, false, true},
+		{"complete", 200, `{"w":"prod","n":"1"}`, false, false},
+		{"missed rare value", 200, `{"w":"prod","n":"4097"}`, true, false},
+		{"missing count", 200, `{"w":"prod"}`, false, true},
+		{"excess count", 200, `{"w":"prod","n":"4098"}`, false, true},
+		{"zero count", 200, `{"w":"prod","n":"0"}`, false, true},
+		{"partial", 206, `{"w":"prod","n":"1"}`, false, true},
+		{"malformed", 200, `{"w":`, false, true},
 		{"empty sample", 200, "", false, true},
 		{"wrong column", 200, `{"env":"prod"}`, false, true},
 		{"oversize", 200, strings.Repeat("x", 32769), false, true},
@@ -426,10 +426,10 @@ func TestStreamLabelProof_BoundedWitnesses(t *testing.T) {
 						if !strings.Contains(q, `"env"!="prod"`) {
 							t.Errorf("does not exclude first group %q", q)
 						}
-						_, _ = w.Write([]byte(`{"witness":"rare","n":"1"}`))
+						_, _ = w.Write([]byte(`{"w":"rare","n":"1"}`))
 						return
 					}
-					if !strings.Contains(q, "| fields _stream | extract_regexp") || !strings.Contains(q, "| limit 513") || !strings.Contains(q, "| limit 65") {
+					if !strings.Contains(q, "| fields _stream | extract_regexp") || !strings.Contains(q, "| limit 4097") || !strings.Contains(q, "| limit 1025") {
 						t.Errorf("unbounded sample %q", q)
 					}
 					w.WriteHeader(tc.status)
@@ -450,5 +450,41 @@ func TestStreamLabelProof_BoundedWitnesses(t *testing.T) {
 				t.Fatalf("samples %d values %v ok %v calls %v", samples.Load(), got, ok, f.calls)
 			}
 		})
+	}
+}
+
+// conformance: semantics/label-browser-cold-first-listing
+func TestUnscopedStreamLabelSingleRead(t *testing.T) {
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		_ = r.ParseForm()
+		if r.URL.Path != "/select/logsql/query" || !strings.Contains(r.Form.Get("query"), "| fields _stream | extract_regexp") {
+			t.Errorf("unexpected read %s", r.URL.Path)
+			http.Error(w, "unexpected", 500)
+			return
+		}
+		for i := witnessGroups - 1; i >= 0; i-- {
+			_, _ = w.Write([]byte(`{"w":"p` + strconv.Itoa(i) + `","n":"3"}` + "\n"))
+		}
+	}))
+	defer srv.Close()
+	p := newInventoryTestProxyAt(t, srv.URL, 4)
+	p.metadataScanLimiter = newMetadataScanLimiter(8, 1, 0, 0.3, 1.5, nil)
+	got, err := p.fetchPreferredLabelValues(context.Background(), "pod", proofParams("*"))
+	if err != nil || len(got) != witnessGroups || calls.Load() != 1 {
+		t.Fatalf("values %d calls %d error %v", len(got), calls.Load(), err)
+	}
+	seen := make(map[string]bool, len(got))
+	for i, value := range got {
+		if i > 0 && value <= got[i-1] {
+			t.Fatalf("unordered or duplicate value at %d: %q", i, value)
+		}
+		seen[value] = true
+	}
+	for i := range witnessGroups {
+		if !seen["p"+strconv.Itoa(i)] {
+			t.Fatalf("lost pod %d", i)
+		}
 	}
 }

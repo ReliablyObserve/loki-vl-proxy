@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/valyala/fastjson"
 	"golang.org/x/sync/errgroup"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
@@ -95,7 +96,11 @@ func (p *Proxy) streamLabelValuesByProof(ctx context.Context, field string, para
 		exclude := []logsql.LabelMatcher{matcher("!=", "")}
 		var values []string
 		for range 2 {
-			vals, complete, ok := p.boundedStreamWitnesses(ctx, params, scoped(exclude...), field)
+			scope := query
+			if len(exclude) > 1 {
+				scope = scoped(exclude...)
+			}
+			vals, complete, ok := p.boundedStreamWitnesses(ctx, params, scope, field)
 			if !ok {
 				break
 			}
@@ -105,13 +110,16 @@ func (p *Proxy) streamLabelValuesByProof(ctx context.Context, field string, para
 					break
 				}
 			}
-			if len(values)+len(vals) > streamLabelProofMaxValues {
+			if len(values)+len(vals) > witnessGroups {
 				return nil, false
 			}
 			values = append(values, vals...)
 			if complete {
 				sort.Strings(values)
 				return values, true
+			}
+			if len(values) > streamLabelProofMaxValues {
+				return nil, false
 			}
 			for _, v := range vals {
 				exclude = append(exclude, matcher("!=", v))
@@ -374,14 +382,18 @@ func (p *Proxy) streamProbeBody(ctx context.Context, params url.Values, capBytes
 	return body, nil
 }
 
-const witnessRows = 512
+// Group only a bounded prefix. One extra input row or output group
+// detects truncation. The independent 32 KiB response bound and tenant
+// cap still apply. The exclusion expression retains its smaller limit.
+const witnessRows = 4096
+const witnessGroups = 1024
 
 func (p *Proxy) boundedStreamWitnesses(ctx context.Context, listing url.Values, query, field string) ([]string, bool, bool) {
 	if field == "" || !isValidLabelName(field) {
 		return nil, false, false
 	}
-	pattern := `^\{(?:[A-Za-z_][A-Za-z_0-9]*="(?:[^"\\]|\\.)*",)*` + field + `="(?P<witness>(?:[^"\\]|\\.)+)"`
-	return p.boundedLabelGroups(ctx, listing, query, "witness",
+	pattern := `(?:^\{|,)` + field + `="(?P<w>(?:[^"\\]|\\.)+)"`
+	return p.boundedLabelGroups(ctx, listing, query, "w",
 		logsql.PipeFields{Labels: []string{"_stream"}},
 		logsql.PipeExtractRegexp{From: "_stream", Pattern: pattern})
 }
@@ -390,30 +402,31 @@ func (p *Proxy) boundedLabelGroups(ctx context.Context, listing url.Values, quer
 	params := streamProofParams(listing)
 	text := appendPipes(query+"\n", logsql.PipeLimit{N: witnessRows + 1})
 	text = appendPipes(text, projection...)
-	params.Set("query", appendPipes(text, logsql.PipeStats{By: []logsql.GroupKey{{Field: field}}, Funcs: []logsql.StatsFuncAlias{{Func: logsql.Count{}, Alias: "n"}}}, logsql.PipeLimit{N: streamLabelProofMaxValues + 1}))
+	params.Set("query", appendPipes(text, logsql.PipeStats{By: []logsql.GroupKey{{Field: field}}, Funcs: []logsql.StatsFuncAlias{{Func: logsql.Count{}, Alias: "n"}}}, logsql.PipeLimit{N: witnessGroups + 1}))
 	body, err := p.streamProbeBody(ctx, params, 32<<10)
 	if err != nil {
 		return nil, false, false
 	}
 	var values []string
 	var total int
+	var parser fastjson.Parser
 	for line := range bytes.Lines(body) {
-		var row struct {
-			Value   string `json:"witness"`
-			Service string `json:"service_name"`
-			Count   string `json:"n"`
-		}
-		if json.Unmarshal(line, &row) != nil {
+		if !json.Valid(line) {
 			return nil, false, false
 		}
-		n, err := strconv.Atoi(row.Count)
+		row, err := parser.ParseBytes(line)
+		if err != nil {
+			return nil, false, false
+		}
+		n, err := strconv.Atoi(string(row.GetStringBytes("n")))
 		if err != nil || n < 1 || n > witnessRows+1-total {
 			return nil, false, false
 		}
 		total += n
-		value := row.Service
-		if field == "witness" {
-			value, err = strconv.Unquote(`"` + row.Value + `"`)
+		// Copy before the parser reuses its buffer on the next line.
+		value := string(row.GetStringBytes(field))
+		if field == "w" && strings.ContainsAny(value, `"\`) {
+			value, err = strconv.Unquote(`"` + value + `"`)
 			if err != nil {
 				return nil, false, false
 			}

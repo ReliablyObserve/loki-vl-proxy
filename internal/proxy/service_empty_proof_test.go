@@ -59,8 +59,8 @@ func TestServiceValueGroups(t *testing.T) {
 		name, body string
 		fallback   bool
 	}{
-		{"complete", `{"service_name":"svc","n":"512"}`, false},
-		{"row limit", `{"service_name":"partial","n":"513"}`, true},
+		{"complete", `{"service_name":"svc","n":"4096"}`, false},
+		{"row limit", `{"service_name":"partial","n":"4097"}`, true},
 		{"invalid count", `{"service_name":"partial","n":"-1"}`, true},
 		{"missing service", `{"n":"3"}`, true},
 	} {
