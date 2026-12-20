@@ -30,27 +30,29 @@ func TestCompat_ExactLabelValuesLikeLoki(t *testing.T) {
 		{"env", fmt.Sprintf(`{app=%q}`, app), []string{env, env + "-other"}},
 	} {
 		path := "/loki/api/v1/label/" + tc.name + "/values"
-		for _, shift := range []time.Duration{0, 0, time.Minute} {
-			at := end.Add(-shift)
-			params := url.Values{"query": {tc.selector}, "start": {strconv.FormatInt(at.Add(-6*time.Hour).UnixNano(), 10)}, "end": {strconv.FormatInt(at.UnixNano(), 10)}}
-			fetch := func(base string) map[string]any {
-				t.Helper()
-				code, body := rejectedQueryGet(t, base, path, params, "0", nil)
-				var result map[string]any
-				if code != http.StatusOK || json.Unmarshal(body, &result) != nil || result["status"] != "success" {
-					t.Fatalf("%s%s %s: %d %s", base, path, tc.selector, code, body)
+		for _, window := range []time.Duration{time.Hour, 6 * time.Hour} {
+			for _, shift := range []time.Duration{0, 0, time.Minute} {
+				at := end.Add(-shift)
+				params := url.Values{"query": {tc.selector}, "start": {strconv.FormatInt(at.Add(-window).UnixNano(), 10)}, "end": {strconv.FormatInt(at.UnixNano(), 10)}}
+				fetch := func(base string) map[string]any {
+					t.Helper()
+					code, body := rejectedQueryGet(t, base, path, params, "0", nil)
+					var result map[string]any
+					if code != http.StatusOK || json.Unmarshal(body, &result) != nil || result["status"] != "success" {
+						t.Fatalf("%s%s %s: %d %s", base, path, tc.selector, code, body)
+					}
+					return result
 				}
-				return result
-			}
-			want := fetch(lokiURL)
-			data, _ := json.Marshal(want["data"])
-			expected, _ := json.Marshal(tc.values)
-			if string(data) != string(expected) {
-				t.Fatalf("Loki %s %s: got %s, expected %s", path, tc.selector, data, expected)
-			}
-			for profile, base := range lokiProfileProxies() {
-				if got := fetch(base); !reflect.DeepEqual(got, want) {
-					t.Errorf("%s %s %s shift %s: got %v, Loki %v", profile, path, tc.selector, shift, got, want)
+				want := fetch(lokiURL)
+				data, _ := json.Marshal(want["data"])
+				expected, _ := json.Marshal(tc.values)
+				if string(data) != string(expected) {
+					t.Fatalf("Loki %s %s: got %s, expected %s", path, tc.selector, data, expected)
+				}
+				for profile, base := range lokiProfileProxies() {
+					if got := fetch(base); !reflect.DeepEqual(got, want) {
+						t.Errorf("%s %s %s window %s shift %s: got %v, Loki %v", profile, path, tc.selector, window, shift, got, want)
+					}
 				}
 			}
 		}

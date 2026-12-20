@@ -49,11 +49,12 @@ import (
 // streamLabelProofMaxValues bounds the candidates one listing probes.
 const streamLabelProofMaxValues = 64
 
-// streamLabelProofMinWindow is the shortest window the proof answers. Over an
+// streamLabelProofMinWindow is the shortest window for a candidate listing. Over an
 // hour the window's streams are few and its bucket listings as fast as the
 // proof's calls (isolated stack, 2026-11-29: a first 1h env listing 0.016-0.024 s
 // from buckets, 0.06-0.07 s proved, the stream filter's first lookup of a
-// window costing VictoriaLogs 20-40 ms), so short windows keep the buckets.
+// window costing VictoriaLogs 20-40 ms), so short windows keep the buckets
+// unless an exact selector supplies the candidate without a listing.
 const streamLabelProofMinWindow = 3 * time.Hour
 
 // streamLabelProofWideTTL is how long a name with too many values skips the proof.
@@ -63,7 +64,8 @@ const streamLabelProofWideTTL = time.Hour
 // listing's params (query and range) and true, or false when the caller must
 // list them with stream_field_values.
 func (p *Proxy) streamLabelValuesByProof(ctx context.Context, field string, params url.Values) ([]string, bool) {
-	if !p.streamLabelProofApplies(ctx, field, params) {
+	candidate, applies := p.streamLabelProofApplies(ctx, field, params)
+	if !applies {
 		return nil, false
 	}
 	query := strings.TrimSpace(params.Get("query"))
@@ -83,7 +85,7 @@ func (p *Proxy) streamLabelValuesByProof(ctx context.Context, field string, para
 		return logsql.StreamFilter{Matchers: matchers}.String() + " (" + query + "\n)"
 	}
 
-	candidates, err := p.streamProofCandidates(ctx, field, params, query, scoped(matcher("!=", "")))
+	candidates, err := p.streamProofCandidates(ctx, field, params, candidate, scoped(matcher("!=", "")))
 	if err != nil {
 		p.observeInternalOperation(ctx, "label_values_stream_proof", "error", time.Since(started))
 		return nil, false
@@ -155,9 +157,9 @@ func exactStreamCandidate(field, query string) string {
 // streamProofCandidates avoids a column listing when the resolved field
 // already has an exact value. Even then a column may hide a different stream
 // label. Both the membership and completeness probes still run.
-func (p *Proxy) streamProofCandidates(ctx context.Context, field string, params url.Values, query, scope string) ([]string, error) {
-	if value := exactStreamCandidate(field, query); value != "" {
-		return []string{value}, nil
+func (p *Proxy) streamProofCandidates(ctx context.Context, field string, params url.Values, candidate, scope string) ([]string, error) {
+	if candidate != "" {
+		return []string{candidate}, nil
 	}
 	candidateParams := streamProofParams(params)
 	candidateParams.Set("field", field)
@@ -183,29 +185,33 @@ func (p *Proxy) streamProofCandidates(ctx context.Context, field string, params 
 // shape: no pipes, no _time filter, no word or phrase filter), not a warm
 // fill (which keeps the listing's hour buckets), and not one whose buckets
 // are already in memory (a refresh of a warmed or recent window, answered
-// from them).
-func (p *Proxy) streamLabelProofApplies(ctx context.Context, field string, params url.Values) bool {
+// from them). It returns the exact candidate, if any, for the two probes.
+func (p *Proxy) streamLabelProofApplies(ctx context.Context, field string, params url.Values) (string, bool) {
 	if p == nil || p.cache == nil || field == "" || isInventoryWarm(ctx) || p.streamLabelProofOff {
-		return false
+		return "", false
 	}
 	if limit := strings.TrimSpace(params.Get("limit")); limit != "" && limit != "0" {
-		return false
+		return "", false
 	}
 	if params.Get("q") != "" || params.Get("filter") != "" {
-		return false
+		return "", false
 	}
 	if _, countable := inventoryQueryShape(params.Get("query")); !countable {
-		return false
+		return "", false
 	}
 	if p.metadataInventoryParallelism <= 0 {
-		return false
+		return "", false
 	}
 	startNs, okStart := parseLokiTimeToUnixNano(params.Get("start"))
 	endNs, okEnd := parseLokiTimeToUnixNano(params.Get("end"))
-	if !okStart || !okEnd || endNs-startNs < int64(streamLabelProofMinWindow) {
-		return false
+	if !okStart || !okEnd || endNs-startNs < int64(time.Hour) {
+		return "", false
 	}
-	return !p.inventoryMiddleCached(ctx, "/select/logsql/stream_field_values", withField(params, field))
+	candidate := exactStreamCandidate(field, strings.TrimSpace(params.Get("query")))
+	if candidate == "" && endNs-startNs < int64(streamLabelProofMinWindow) {
+		return "", false
+	}
+	return candidate, !p.inventoryMiddleCached(ctx, "/select/logsql/stream_field_values", withField(params, field))
 }
 
 // inventoryMiddleCached reports whether the middle hour or day bucket of a
