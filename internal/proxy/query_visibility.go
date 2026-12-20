@@ -73,7 +73,7 @@ func clientVisibility(r *http.Request, endpoint string, start time.Time, w clien
 }
 
 func backendVisibility(a vlActual, start time.Time) metrics.BackendAttempts {
-	return metrics.BackendAttempts{Calls: a.calls, Errors: a.errors, Bytes: a.bytes, DurationUS: a.dur.Microseconds(),
+	return metrics.BackendAttempts{Operations: a.operationCosts(), Calls: a.calls, Errors: a.errors, Bytes: a.bytes, DurationUS: a.dur.Microseconds(),
 		ReportedDurations: a.reports, ReportedUS: a.reported.Microseconds(),
 		Raw: a.raw, Stats: a.stats, Metadata: a.metadata, Other: a.other, KnownStarts: a.knownStarts,
 		OldestAgeMS: visibilityAge(start, a.oldest), NewestAgeMS: visibilityAge(start, a.newest)}

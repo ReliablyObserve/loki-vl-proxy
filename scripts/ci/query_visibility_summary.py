@@ -10,6 +10,28 @@ PHASES = ("cold", "repeat", "shift", "limit")
 PATHS = ("cache_only", "cache_and_backend", "backend_only", "no_observed_read")
 
 
+OPERATIONS = ("raw", "stats", "metadata", "other", "listing_direct", "listing_inventory", "listing_warm")
+
+
+def operation_mix(backend):
+    seen = set()
+    parts = []
+    calls = size = 0
+    for op in backend.get("operations", []):
+        name = op["operation"]
+        n, b = op["calls"], op["response_bytes"]
+        if (name not in OPERATIONS or name in seen or type(n) is not int or n <= 0
+                or type(b) is not int or b < 0):
+            raise ValueError("invalid backend operation")
+        seen.add(name)
+        calls += n
+        size += b
+        parts.append(f"{name} {n}× {b} B")
+    if calls != backend["calls"] or size != backend["response_bytes"]:
+        raise ValueError("operation costs do not match backend totals")
+    return ", ".join(parts) or "—"
+
+
 def summary(records):
     expected = list(itertools.product(SHAPES, MODES, PHASES))
     rows = {}
@@ -22,14 +44,14 @@ def summary(records):
     output = ["### Docker query costs",
               "One request per row. The 1h window shifts by one minute. The 32d limit control expects HTTP 400.",
               "Calls and returned body bytes are shown for the primary and cold backends respectively.",
-              "", "| Shape | Lowering | Phase | HTTP | Loki match | Path | Hits | VL calls | VL bytes | Proxy ms |",
-              "|---|---|---|---:|---|---|---:|---:|---:|---:|"]
+              "", "| Shape | Lowering | Phase | HTTP | Loki match | Path | Hits | VL calls | VL bytes | Proxy ms | Operations (primary / cold) |",
+              "|---|---|---|---:|---|---|---:|---:|---:|---:|---|"]
     passed = True
     for shape, mode, phase in expected:
         first = f"| {shape} | {mode} | {phase} |"
         row = rows.get((shape, mode, phase))
         if row is None:
-            output.append(first + " — | missing | — | — | — | — | — |")
+            output.append(first + " — | missing | — | — | — | — | — | — |")
             passed = False
             continue
         v = row["visibility"]
@@ -43,7 +65,7 @@ def summary(records):
         passed &= match
         output.append(first + f" {row['status']} | {'yes' if match else 'NO'} | {path} | {v['cache_hits']} | "
                       f"{primary['calls']} / {cold['calls']} | {primary['response_bytes']} / {cold['response_bytes']} | "
-                      f"{v['duration_us'] / 1000:.3f} |")
+                      f"{v['duration_us'] / 1000:.3f} | {operation_mix(primary)} / {operation_mix(cold)} |")
     return "\n".join(output), passed
 
 

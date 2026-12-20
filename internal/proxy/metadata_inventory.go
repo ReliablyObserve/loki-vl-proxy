@@ -539,18 +539,19 @@ func (p *Proxy) listingCountable(ctx context.Context, query string) (context.Con
 func (p *Proxy) fetchVLListing(ctx context.Context, path string, params url.Values) ([]vlValueHits, error) {
 	now := time.Now()
 	if isInventoryWarm(ctx) {
-		return p.warmInventoryListing(ctx, path, params, now)
+		return p.warmInventoryListing(p.withReadOperation(ctx, opWarm), path, params, now)
 	}
 	plan, ok := p.inventoryPlan(path, params, now)
 	if !ok {
-		return p.fetchVLListingOnce(ctx, path, params)
+		return p.fetchVLListingOnce(p.withReadOperation(ctx, opDirect), path, params)
 	}
 	ctx, countable := p.listingCountable(ctx, params.Get("query"))
 	base := p.inventoryKeyBase(ctx, path, params)
 	ctx, oversize := p.inventoryListingMarker(ctx, base)
 	if oversize {
-		return p.fetchVLListingOnce(ctx, path, params)
+		return p.fetchVLListingOnce(p.withReadOperation(ctx, opDirect), path, params)
 	}
+	ctx = p.withReadOperation(ctx, opInventory)
 	// The day bucket scans of a long-range listing go through the
 	// metadata-scan limiter one scan at a time (inventoryScanKey). Hour and
 	// shorter buckets are short scans, like any short listing, and edges and

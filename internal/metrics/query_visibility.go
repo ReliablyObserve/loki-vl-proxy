@@ -81,22 +81,33 @@ func (p *OTLPPusher) readAgeMetrics(now int64) []map[string]interface{} {
 	return p.analyticsCounters(now, ageMeasures[:], "backend", "start_age", p.metrics.visitReadAge)
 }
 
+// OperationCost groups attempts by a fixed runtime operation. A call
+// starts at dispatch. Its bytes, duration and error land at completion.
+type OperationCost struct {
+	Operation  string `json:"operation"`
+	Calls      int    `json:"calls"`
+	Errors     int    `json:"errors"`
+	Bytes      int64  `json:"response_bytes"`
+	DurationUS int64  `json:"duration_us"`
+}
+
 // BackendAttempts counts transport work observed by the time the client
 // handler returns. A late read can still contribute to the age counters.
 type BackendAttempts struct {
-	ReportedDurations int    `json:"reported_durations"`
-	ReportedUS        int64  `json:"reported_us"`
-	Calls             int    `json:"calls"`
-	Errors            int    `json:"errors"`
-	Bytes             int64  `json:"response_bytes"`
-	DurationUS        int64  `json:"duration_us"`
-	Raw               int    `json:"raw"`
-	Stats             int    `json:"stats"`
-	Metadata          int    `json:"metadata"`
-	Other             int    `json:"other"`
-	KnownStarts       int    `json:"known_starts"`
-	OldestAgeMS       *int64 `json:"oldest_start_age_ms,omitempty"`
-	NewestAgeMS       *int64 `json:"newest_end_age_ms,omitempty"`
+	Operations        []OperationCost `json:"operations,omitempty"`
+	ReportedDurations int             `json:"reported_durations"`
+	ReportedUS        int64           `json:"reported_us"`
+	Calls             int             `json:"calls"`
+	Errors            int             `json:"errors"`
+	Bytes             int64           `json:"response_bytes"`
+	DurationUS        int64           `json:"duration_us"`
+	Raw               int             `json:"raw"`
+	Stats             int             `json:"stats"`
+	Metadata          int             `json:"metadata"`
+	Other             int             `json:"other"`
+	KnownStarts       int             `json:"known_starts"`
+	OldestAgeMS       *int64          `json:"oldest_start_age_ms,omitempty"`
+	NewestAgeMS       *int64          `json:"newest_end_age_ms,omitempty"`
 }
 
 // QueryVisibility joins client intent and backend work. Nil ages mean
