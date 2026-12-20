@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A smaller label listing now replaces the previous indexed segment. Refused updates keep the previous segment charged to its tenant.
+
 ## [2.489.4] - 2026-12-20
 
 ### Changed
@@ -16,7 +20,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - A single exact stream label selector in label value queries no longer matches another stream just because a log entry has the same structured metadata field.
-- A smaller label listing now replaces the previous indexed segment. Refused updates keep the previous segment charged to its tenant.
 
 ## [2.489.3] - 2026-12-20
 
