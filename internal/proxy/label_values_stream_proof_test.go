@@ -455,11 +455,21 @@ func TestStreamLabelProof_BoundedWitnesses(t *testing.T) {
 
 // conformance: semantics/label-browser-cold-first-listing
 func TestUnscopedStreamLabelSingleRead(t *testing.T) {
+	checkStreamLabelSingleRead(t, "*")
+}
+
+// conformance: semantics/label-browser-cold-first-listing
+func TestSelectedStreamLabelSingleRead(t *testing.T) {
+	checkStreamLabelSingleRead(t, `{env="prod"}`)
+}
+
+func checkStreamLabelSingleRead(t *testing.T, query string) {
+	t.Helper()
 	var calls atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
 		_ = r.ParseForm()
-		if r.URL.Path != "/select/logsql/query" || !strings.Contains(r.Form.Get("query"), "| fields _stream | extract_regexp") {
+		if r.URL.Path != "/select/logsql/query" || !strings.Contains(r.Form.Get("query"), query) || !strings.Contains(r.Form.Get("query"), "| fields _stream | extract_regexp") {
 			t.Errorf("unexpected read %s", r.URL.Path)
 			http.Error(w, "unexpected", 500)
 			return
@@ -471,7 +481,7 @@ func TestUnscopedStreamLabelSingleRead(t *testing.T) {
 	defer srv.Close()
 	p := newInventoryTestProxyAt(t, srv.URL, 4)
 	p.metadataScanLimiter = newMetadataScanLimiter(8, 1, 0, 0.3, 1.5, nil)
-	got, err := p.fetchPreferredLabelValues(context.Background(), "pod", proofParams("*"))
+	got, err := p.fetchPreferredLabelValues(context.Background(), "pod", proofParams(query))
 	if err != nil || len(got) != witnessGroups || calls.Load() != 1 {
 		t.Fatalf("values %d calls %d error %v", len(got), calls.Load(), err)
 	}
@@ -486,5 +496,40 @@ func TestUnscopedStreamLabelSingleRead(t *testing.T) {
 		if !seen["p"+strconv.Itoa(i)] {
 			t.Fatalf("lost pod %d", i)
 		}
+	}
+}
+
+// conformance: semantics/label-browser-cold-first-listing
+func TestStreamLabelProof_EmptySelector(t *testing.T) {
+	const query = `app:="none"`
+	for _, tc := range []struct {
+		name, body string
+		resolve    bool
+	}{
+		{"empty", "", false},
+		{"column without stream label", `{"_time":"2026-11-29T00:00:00Z"}`, true},
+		{"invalid witness", `{}`, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var checked, resolved atomic.Bool
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/select/logsql/query" {
+					resolved.Store(true)
+					writeProofValues(w, []string{"app"})
+					return
+				}
+				if strings.HasPrefix(r.FormValue("query"), query+"\n") {
+					checked.Store(true)
+					_, _ = w.Write([]byte(tc.body))
+				}
+			}))
+			defer srv.Close()
+			p := newInventoryTestProxyAt(t, srv.URL, 4)
+			p.metadataScanLimiter = newMetadataScanLimiter(8, 1, 0, 0.3, 1.5, nil)
+			got, err := p.fetchPreferredLabelValues(context.Background(), "app", proofParams(query))
+			if !checked.Load() || resolved.Load() != tc.resolve || err != nil || len(got) != 0 {
+				t.Fatalf("checked %v resolved %v values %v error %v", checked.Load(), resolved.Load(), got, err)
+			}
+		})
 	}
 }

@@ -8,7 +8,10 @@ consumer: explore
 why: |
   TestUnscopedStreamLabelSingleRead verifies that a nonempty result for
   the first literal candidate needs no separate listing of field names.
-  It checks 1024 distinct values after the decoder reuses its buffer.
+  TestSelectedStreamLabelSingleRead checks the same property for an
+  exact selector. Both verify 1024 values after decoder buffer reuse.
+  TestStreamLabelProof_EmptySelector requires independent evidence that
+  no rows match before skipping alias resolution for an empty result.
   The grouped read accepts at most 4096 rows and 1024 groups within
   32 KiB. At most 64 values enter an exclusion filter. Alias-sensitive
   names keep the resolver and sparse service names keep derivation.

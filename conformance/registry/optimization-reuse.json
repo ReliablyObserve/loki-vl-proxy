@@ -312,7 +312,7 @@
     "helper": "streamLabelValuesByProof",
     "uses": [
       {
-        "family": "positive literal field before unscoped name resolution",
+        "family": "positive literal field before name resolution",
         "callers": [
           "label_metadata.go#fetchPreferredLabelValues"
         ],
