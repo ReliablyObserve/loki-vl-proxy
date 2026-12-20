@@ -987,6 +987,8 @@ var CacheTTLs = map[string]time.Duration{
 }
 
 type Proxy struct {
+	// rateCounterKeyCache is the logfmt keys of a rate_counter's lines read lately (rate_counter_singletons.go).
+	rateCounterKeyCache rateCounterKeys
 	// numericSlices remembers the number filter first-slice probes that found nothing, numericProbe holds the probe's
 	// bounds (numeric_first_slice.go), and numericGuardMaxQueryBytes the guarded form's text bound.
 	numericSlices             numericSliceMemo
