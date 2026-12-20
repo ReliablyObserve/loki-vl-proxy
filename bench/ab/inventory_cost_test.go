@@ -1,4 +1,4 @@
-package main
+package ab
 
 import (
 	"fmt"
@@ -40,7 +40,6 @@ def shard(a,b):
 good = shard(start,end)
 print(smoke.inventory_summary(smoke.merge_meta([good,good,shard(end,start),shard(start,dict(end,pr=None))])["inventory_cost"]))
 `, srv.URL)
-	cmd.Dir = "../../bench/ab"
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("%v: %s", err, out)

@@ -968,10 +968,14 @@ def inventory_summary(costs):
                     missing += 1
                 elif any(prior["base"][k] != prior["pr"][k] for k in reuse.WARM_OUTCOMES):
                     different.append(comment.cell(name, limit=48))
-    lines.extend(["", f"Sets with different prior warm outcomes: **{len(different)}**. Unknown: {missing}. "
-                  f"Windows without observed log quiet: {busy}.",
-                  "Includes warm-up, repeats and flushes. See `meta.json` → `inventory_cost` for set boundaries "
-                  "and `step-matrix.json` for request calls.", ""])
+    lines.extend([
+        "",
+        f"Sets with different prior warm outcomes: **{len(different)}**. Unknown: {missing}.",
+        f"Windows without observed log quiet: {busy}.",
+        "Includes warm-up, repeats and flushes.",
+        "See `meta.json` → `inventory_cost` for set boundaries and `step-matrix.json` for request calls.",
+        "",
+    ])
     if different:
         lines.append("Check initial cache coverage for " + ", ".join(sorted(set(different))[:5]) + ".\n")
     return "\n".join(lines)
