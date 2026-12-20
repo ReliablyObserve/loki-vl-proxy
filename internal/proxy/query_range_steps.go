@@ -242,20 +242,10 @@ func (p *Proxy) queryStepsFor(r *http.Request, logqlQuery string) (queryStepsGri
 	g.last = g.first + (endNs-startNs)/g.step
 	sum := sha256.Sum256([]byte(p.queryStepsBaseKey(r, logqlQuery)))
 	prefix := queryStepsKeyPrefix
-	// Root extrema are independent of bucket partitioning. Keep them separate
-	// from generic steps and from peers without the merged sample check.
-	if !orderedOK && p.queryPlanLowering && (hasParserStage(logqlQuery, "json") || hasParserStage(logqlQuery, "logfmt")) {
-		if spec, ok := p.bareParserMetricSpec(p.labelsFor(r.Context()), logqlQuery); ok && rootStepsAdmitted(spec, hasParserStage(logqlQuery, "json")) {
-			_, _, _, g.root = p.rootWindowOf(r, time.Time{}, logqlQuery, spec, startNs, endNs, g.step)
-			if !g.root {
-				return skip("root_window")
-			}
-			prefix += "root-extrema:v1:"
-			if spec.funcName == "sum_over_time" {
-				// A sum folds its buckets' partial sums in time order: the same number whichever request folded it, but
-				// not independent of the bucket grid as an extremum is, so it is kept apart from the extrema.
-				prefix = queryStepsKeyPrefix + "root-sum:v1:"
-			}
+	if !orderedOK {
+		var rootSkip string
+		if g.root, prefix, rootSkip = p.queryStepsRootPrefix(r, logqlQuery, startNs, endNs, g.step); rootSkip != "" {
+			return skip(rootSkip)
 		}
 	}
 	if orderedOK {
@@ -268,6 +258,33 @@ func (p *Proxy) queryStepsFor(r *http.Request, logqlQuery string) (queryStepsGri
 		}
 	}
 	return g, prefix + hex.EncodeToString(sum[:]) + ":" + strconv.FormatInt(g.phase, 10), true
+}
+
+// queryStepsRootPrefix says whether the request is a root extremum or sum over time whose settled steps are kept as such
+// (root) and the key prefix they live under; skip names the eligibility exclusion when the root shape asks for a window
+// that cannot be answered per step.
+func (p *Proxy) queryStepsRootPrefix(r *http.Request, logqlQuery string, startNs, endNs, step int64) (root bool, prefix, skip string) {
+	prefix = queryStepsKeyPrefix
+	if !p.queryPlanLowering || (!hasParserStage(logqlQuery, "json") && !hasParserStage(logqlQuery, "logfmt")) {
+		return false, prefix, ""
+	}
+	spec, ok := p.bareParserMetricSpec(p.labelsFor(r.Context()), logqlQuery)
+	if !ok || !rootStepsAdmitted(spec, hasParserStage(logqlQuery, "json")) {
+		return false, prefix, ""
+	}
+	_, _, _, root = p.rootWindowOf(r, time.Time{}, logqlQuery, spec, startNs, endNs, step)
+	if !root {
+		return false, prefix, "root_window"
+	}
+	// Root extrema are independent of bucket partitioning. Keep them separate from generic steps and from peers
+	// without the merged sample check.
+	prefix += "root-extrema:v1:"
+	if spec.funcName == "sum_over_time" {
+		// A sum folds its buckets' partial sums in time order: the same number whichever request folded it, but not
+		// independent of the bucket grid as an extremum is, so it is kept apart from the extrema.
+		prefix = queryStepsKeyPrefix + "root-sum:v1:"
+	}
+	return true, prefix, ""
 }
 
 // rootStepsAdmitted names the root functions whose settled steps are kept: min and max over time, which are
@@ -434,7 +451,8 @@ func (p *Proxy) serveQueryRangeSteps(w http.ResponseWriter, r *http.Request, log
 		}
 	}
 	pieces = append(pieces, fragments...)
-	body, ok := p.renderQuerySteps(r.Context(), key, pieces, fragments)
+	body, held, ok := p.renderQueryStepsHeld(r.Context(), key, pieces, fragments)
+	defer p.queryStepsRelease(held)
 	if !ok {
 		p.logQueryStepsDecision(r.Context(), "merge_rejected", grid, gaps, 0)
 		return whole("fallback", "merge_rejected")
@@ -449,7 +467,8 @@ func (p *Proxy) serveQueryRangeSteps(w http.ResponseWriter, r *http.Request, log
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	_, _ = w.Write(body)
-	if _, ranked := parseInstantMetricPostAggQuery(logqlQuery); responseKey != "" && !ranked {
+	// An answer above the buffered limit is not copied into the answer cache (the copy would evict its neighbours).
+	if _, ranked := parseInstantMetricPostAggQuery(logqlQuery); responseKey != "" && !ranked && held == 0 {
 		// As the evaluation of the whole window would (handleQueryRange keeps
 		// the answers of its main dispatch, not of the ranked one).
 		p.setLocalReadCacheWithTTL(responseKey, append([]byte(nil), body...), 5*time.Minute)
@@ -466,9 +485,15 @@ func (p *Proxy) serveQueryRangeSteps(w http.ResponseWriter, r *http.Request, log
 // is written.
 func (p *Proxy) queryStepsWhole(w http.ResponseWriter, r *http.Request, outcome string, began time.Time, grid queryStepsGrid, req *statsExtentRequest, lastStored int64, chunks map[int64]*statsExtentChunk) (http.ResponseWriter, *http.Request, func()) {
 	run := &queryStepsRun{root: grid.root, query: r.FormValue("query"), start: r.FormValue("start"), end: r.FormValue("end")}
-	tee := &queryStepsTee{ResponseWriter: w, limit: p.limits().BufferedBackendBodyBytes, before: headerNames(w.Header()), run: run}
+	tee := &queryStepsTee{ResponseWriter: w, limit: p.limits().BufferedBackendBodyBytes, p: p, before: headerNames(w.Header()), run: run}
 	r = r.WithContext(context.WithValue(r.Context(), queryStepsRunKey{}, run))
 	return tee, r, func() {
+		stored := false
+		defer func() {
+			if !stored {
+				p.queryStepsRelease(tee.held) // nothing keeps the copy: its share of the oversize budget is free again
+			}
+		}()
 		code := tee.code
 		if code == 0 {
 			code = http.StatusOK
@@ -482,6 +507,8 @@ func (p *Proxy) queryStepsWhole(w http.ResponseWriter, r *http.Request, outcome 
 				reason = "error"
 			case !run.evaluatedPerStep():
 				reason = "evaluator"
+			case tee.over && tee.budget:
+				reason = "budget"
 			case tee.over:
 				reason = "oversize"
 			case !tee.onlyJSONHeader():
@@ -492,7 +519,9 @@ func (p *Proxy) queryStepsWhole(w http.ResponseWriter, r *http.Request, outcome 
 			return
 		}
 		body, header := tee.buf.Bytes(), tee.sent.Clone()
+		stored = true
 		p.storeOffRequestPath(func() {
+			defer p.queryStepsRelease(tee.held) // the copy goes with the store
 			stored := "unreadable"
 			if f, ok := parseQueryStepsAnswer(body, grid, grid.first, grid.last); ok {
 				run.stamp(f, header)
@@ -814,15 +843,18 @@ func orderMixedQuerySteps(series []*statsExtentSeries) bool {
 	return true
 }
 
-// renderQuerySteps writes the merged answer of pieces in the envelope and the
-// series order of the evaluator's own answers, or reports false.
-func (p *Proxy) renderQuerySteps(ctx context.Context, key string, pieces, fresh []*statsExtentFragment) ([]byte, bool) {
+// renderQueryStepsHeld writes the merged answer of pieces in the envelope and the series order of the evaluator's own
+// answers, or reports false. The caller keeps the body until it is written: of an answer above
+// -backend-max-buffered-response-bytes it holds the bytes beyond it from the oversize budget (queryStepsReserve),
+// held of them, and the caller releases them with queryStepsRelease once the body is gone. An answer that does not
+// get them is not merged (the whole window is evaluated, as when the steps never held it).
+func (p *Proxy) renderQueryStepsHeld(ctx context.Context, key string, pieces, fresh []*statsExtentFragment) (body []byte, held int64, ok bool) {
 	names, order, keys, ok := mergeQuerySteps(pieces)
 	if !ok || !queryStepsMergeable(names, len(order)) {
-		return nil, false
+		return nil, 0, false
 	}
 	if limit := p.requestQueryLimits(ctx).MaxQuerySeries; limit > 0 && len(order) > limit {
-		return nil, false // Loki's series limit applies to the whole window
+		return nil, 0, false // Loki's series limit applies to the whole window
 	}
 	if names[2] == mixedRawStepsRoute {
 		ok = orderMixedQuerySteps(order)
@@ -830,23 +862,47 @@ func (p *Proxy) renderQuerySteps(ctx context.Context, key string, pieces, fresh 
 		order, ok = p.orderQuerySteps(ctx, key, order, keys, fresh)
 	}
 	if !ok {
-		return nil, false
+		return nil, 0, false
 	}
 	raw := names[2] == "ordered-json-raw" || names[2] == mixedRawStepsRoute
-	limit := p.limits().BufferedBackendBodyBytes
+	buffered := p.limits().BufferedBackendBodyBytes
+	limit := buffered
 	if limit <= 0 {
 		limit = int(^uint(0) >> 1)
+	} else if oversize := p.limits().QueryStepsOversizeBytes; oversize > 0 && limit <= int(^uint(0)>>1)-oversize {
+		limit += oversize // the size check below; the part above buffered is paid from the oversize budget
 	}
 	if raw && p.orderedJSONMetricMaxBytes() < int64(limit) {
 		limit = int(p.orderedJSONMetricMaxBytes())
 	}
+	size, ok := p.queryStepsMergedSize(ctx, names, order, raw, limit)
+	if !ok {
+		return nil, 0, false
+	}
+	if buffered > 0 && size > buffered {
+		held = int64(size - buffered)
+		if !p.queryStepsReserve(held) {
+			return nil, 0, false
+		}
+	}
+	out := make([]byte, 0, size)
+	out = append(out, names[0]...)
+	for i, s := range order {
+		out = appendQueryStepsSeries(out, i, s)
+	}
+	return append(out, names[1]...), held, true
+}
+
+// queryStepsMergedSize is the encoded size of the merged answer of order in the envelope names, or false when it is
+// above limit, a piece overlaps, or a bound of the request (raw samples, root series and samples) says no.
+func (p *Proxy) queryStepsMergedSize(ctx context.Context, names []string, order []*statsExtentSeries, raw bool, limit int) (int, bool) {
 	size, ok := queryStepsAddSize(0, len(names[0]), limit)
 	if !ok {
-		return nil, false
+		return 0, false
 	}
 	size, ok = queryStepsAddSize(size, len(names[1]), limit)
 	if !ok {
-		return nil, false
+		return 0, false
 	}
 	points := 0
 	if names[2] == "root-buckets" {
@@ -855,45 +911,67 @@ func (p *Proxy) renderQuerySteps(ctx context.Context, key string, pieces, fresh 
 			samples += int64(len(s.points))
 		}
 		if !p.rootAlikeSeriesBound(ctx, len(order)) || requestBoundsFrom(ctx).Check(limitspec.BinaryOutputSamples, samples) != nil {
-			return nil, false
+			return 0, false
 		}
 	}
 	for _, s := range order {
 		if raw {
 			points += len(s.points)
 			if int64(points) > p.maxMetricSamples() {
-				return nil, false
+				return 0, false
 			}
 		}
 		sort.Slice(s.points, func(i, j int) bool { return s.points[i].k < s.points[j].k })
 		size, ok = queryStepsAddSize(size, len(s.metric), limit)
 		if !ok {
-			return nil, false
+			return 0, false
 		}
 		size, ok = queryStepsAddSize(size, len(`{"metric":,"values":[]},`), limit)
 		if !ok {
-			return nil, false
+			return 0, false
 		}
 		for i, point := range s.points {
 			if i > 0 && s.points[i-1].k == point.k {
-				return nil, false // pieces that overlap
+				return 0, false // pieces that overlap
 			}
 			size, ok = queryStepsAddSize(size, len(point.raw), limit)
 			if !ok {
-				return nil, false
+				return 0, false
 			}
 			size, ok = queryStepsAddSize(size, 1, limit)
 			if !ok {
-				return nil, false
+				return 0, false
 			}
 		}
 	}
-	out := make([]byte, 0, size)
-	out = append(out, names[0]...)
-	for i, s := range order {
-		out = appendQueryStepsSeries(out, i, s)
+	return size, true
+}
+
+// queryStepsReserve takes n bytes of the oversize budget: the answer bytes above -backend-max-buffered-response-bytes
+// that the settled steps hold at once on this replica, as a copy being stored or a merged answer being written, at
+// most -query-range-steps-oversize-bytes in all. It never waits: false means the budget is spent, and the caller does
+// what it did before the budget existed (the steps of that answer are not kept; the answer itself is written as always).
+func (p *Proxy) queryStepsReserve(n int64) bool {
+	if p == nil || n < 0 {
+		return false
 	}
-	return append(out, names[1]...), true
+	limit := int64(p.limits().QueryStepsOversizeBytes)
+	for {
+		held := p.queryStepsHeld.Load()
+		if n > limit-held {
+			return false
+		}
+		if p.queryStepsHeld.CompareAndSwap(held, held+n) {
+			return true
+		}
+	}
+}
+
+// queryStepsRelease gives n bytes back to the oversize budget.
+func (p *Proxy) queryStepsRelease(n int64) {
+	if p != nil && n > 0 {
+		p.queryStepsHeld.Add(-n)
+	}
 }
 
 // queryStepsMergeable reports whether merged pieces of a route (names) holding series series can be written back:
@@ -1144,7 +1222,13 @@ func queryStepsSecondsToNanos(text []byte) (int64, bool) {
 // bytes, with its status.
 type queryStepsTee struct {
 	http.ResponseWriter
-	limit  int
+	limit int
+	// p holds the oversize budget (queryStepsReserve): the copy of an answer above limit takes its bytes beyond limit
+	// from it, held bytes of them so far; an answer that does not get them is not copied (over, with budget set when
+	// it was the budget that said no). A tee without p keeps up to limit bytes only.
+	p      *Proxy
+	held   int64
+	budget bool
 	buf    bytes.Buffer
 	over   bool
 	code   int
@@ -1190,8 +1274,18 @@ func (t *queryStepsTee) Write(b []byte) (int, error) {
 		t.over = true
 	}
 	if !t.over {
-		if t.limit > 0 && t.buf.Len()+len(b) > t.limit {
-			t.over, t.buf = true, bytes.Buffer{}
+		if t.limit > 0 && t.buf.Len()+len(b) > t.limit+int(t.held) {
+			total := int64(t.buf.Len() + len(b) - t.limit)
+			if t.p != nil && t.p.queryStepsReserve(total-t.held) {
+				t.held = total
+				t.buf.Write(b)
+			} else {
+				// Over the buffered limit and not within the oversize budget: no copy, the answer goes out as it is.
+				t.over, t.buf = true, bytes.Buffer{}
+				t.budget = t.p != nil && total <= int64(t.p.limits().QueryStepsOversizeBytes)
+				t.p.queryStepsRelease(t.held)
+				t.held = 0
+			}
 		} else {
 			t.buf.Write(b)
 		}

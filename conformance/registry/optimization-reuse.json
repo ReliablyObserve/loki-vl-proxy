@@ -60,7 +60,7 @@
       {
         "family": "bare and listed JSON min, max and sum over time, and bare and listed logfmt sum over time (bucket merge, time chunks, scalar operand)",
         "callers": [
-          "query_range_steps.go#queryStepsFor"
+          "query_range_steps.go#queryStepsRootPrefix"
         ],
         "case": "quality/query-range-settled-steps",
         "test": "TestQueryRangeStepsRootSum"
@@ -195,10 +195,27 @@
       {
         "family": "matrix union and bounds",
         "callers": [
-          "query_range_steps.go#renderQuerySteps"
+          "query_range_steps.go#renderQueryStepsHeld"
         ],
         "case": "quality/query-range-settled-steps",
         "test": "TestQueryRangeStepsSeriesLimit"
+      }
+    ],
+    "reviews": []
+  },
+  {
+    "mechanism": "settled-steps-oversize-budget",
+    "package": "internal/proxy",
+    "helper": "queryStepsReserve",
+    "uses": [
+      {
+        "family": "answers above the buffered limit: the copy of a streamed or buffered answer the steps keep, and the merged answer a hit writes",
+        "callers": [
+          "query_range_steps.go#Write",
+          "query_range_steps.go#renderQueryStepsHeld"
+        ],
+        "case": "quality/query-range-settled-steps",
+        "test": "TestQueryRangeStepsOversizeKept"
       }
     ],
     "reviews": []

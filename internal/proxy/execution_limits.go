@@ -13,6 +13,7 @@ import (
 const (
 	DefaultBackendMaxBufferedResponseBytes   = 64 << 20  // -backend-max-buffered-response-bytes
 	DefaultBackendMaxDecodedResponseBytes    = 256 << 20 // -backend-max-decoded-response-bytes
+	DefaultQueryRangeStepsOversizeBytes      = 128 << 20 // -query-range-steps-oversize-bytes
 	DefaultBinaryMetricMaxOperandBytes       = 256 << 20 // -binary-metric-max-operand-bytes
 	DefaultBinaryMetricMaxArrays             = 2_000_000 // -binary-metric-max-arrays
 	DefaultMultiTenantMaxFanout              = 64        // -multi-tenant-max-fanout
@@ -80,7 +81,9 @@ type executionLimits struct {
 	BufferedBackendBodyBytes int
 	// DecodedBackendBodyBytes is the least a decoded (gunzipped or unzstd-ed) VictoriaLogs response may hold; the
 	// decoded limit is the larger of it and BufferedBackendBodyBytes (decodedBodyLimit).
-	DecodedBackendBodyBytes   int
+	DecodedBackendBodyBytes int
+	// QueryStepsOversizeBytes is the answer bytes above BufferedBackendBodyBytes the settled steps hold at once (queryStepsReserve).
+	QueryStepsOversizeBytes   int
 	BinaryOperandBytes        int
 	BinaryArrays              int
 	MultiTenantFanout         int
@@ -140,6 +143,7 @@ type executionLimits struct {
 type ExecutionLimitsConfig struct {
 	BackendMaxBufferedResponseBytes   int
 	BackendMaxDecodedResponseBytes    int
+	QueryRangeStepsOversizeBytes      int
 	BinaryMetricMaxOperandBytes       int
 	BinaryMetricMaxArrays             int
 	MultiTenantMaxFanout              int
@@ -188,6 +192,7 @@ type ExecutionLimitsConfig struct {
 func defaultExecutionLimits() executionLimits {
 	return executionLimits{
 		BufferedBackendBodyBytes:       DefaultBackendMaxBufferedResponseBytes,
+		QueryStepsOversizeBytes:        DefaultQueryRangeStepsOversizeBytes,
 		DecodedBackendBodyBytes:        DefaultBackendMaxDecodedResponseBytes,
 		BinaryOperandBytes:             DefaultBinaryMetricMaxOperandBytes,
 		BinaryArrays:                   DefaultBinaryMetricMaxArrays,
@@ -240,6 +245,7 @@ func resolveExecutionLimits(cfg ExecutionLimitsConfig) executionLimits {
 	}
 	set(&limits.BufferedBackendBodyBytes, cfg.BackendMaxBufferedResponseBytes)
 	set(&limits.DecodedBackendBodyBytes, cfg.BackendMaxDecodedResponseBytes)
+	set(&limits.QueryStepsOversizeBytes, cfg.QueryRangeStepsOversizeBytes)
 	set(&limits.BinaryOperandBytes, cfg.BinaryMetricMaxOperandBytes)
 	set(&limits.BinaryArrays, cfg.BinaryMetricMaxArrays)
 	set(&limits.MultiTenantFanout, cfg.MultiTenantMaxFanout)

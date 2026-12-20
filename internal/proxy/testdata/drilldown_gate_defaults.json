@@ -102,6 +102,7 @@
     "ExecutionLimits": {
       "BackendMaxBufferedResponseBytes": 67108864,
       "BackendMaxDecodedResponseBytes": 268435456,
+      "QueryRangeStepsOversizeBytes": 134217728,
       "BinaryMetricMaxOperandBytes": 268435456,
       "BinaryMetricMaxArrays": 2000000,
       "MultiTenantMaxFanout": 64,

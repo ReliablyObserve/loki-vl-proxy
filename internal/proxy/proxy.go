@@ -1217,6 +1217,8 @@ type Proxy struct {
 	// statsExtentStores bounds and tracks the extent
 	// cache stores running off the request path (stats_extent_cache.go).
 	statsExtentStores *statsExtentStoreGroup
+	// queryStepsHeld is the oversize budget in use (queryStepsReserve).
+	queryStepsHeld atomic.Int64
 	// statsExtentPending holds the extent stores in progress per extent key,
 	// which a lookup of the same key waits for (stats_extent_cache.go).
 	statsExtentPending                 statsExtentPendingStores
