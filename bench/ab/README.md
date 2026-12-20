@@ -79,6 +79,30 @@ answered from its results cache is excluded from all of them. Fields an older
 result never recorded (Loki's cache counters, refresh timings) are absent in the evidence: unknown, never false. After saving a result, run
 `python3 conformance/scripts/perf_evidence.py` and `python3 conformance/scripts/gaps.py`.
 
+## Process costs in PR smoke
+
+The PR comment compares VL work for each pair of proxy processes, including
+background reads. In `meta.json`, each `inventory_cost` entry covers one shard
+and Loki profile. Its `total` runs from just before warm-up through the final
+bounded log quiet check. It includes confirmations and cache flushes. A false
+`quiet` means work could still be running. Startup before the first scrape and
+later scheduled work are outside the window.
+
+For each set, `prior` covers the time from the initial scrape to that set.
+`first_pass` covers its matrix and refresh before confirmation. Compare the
+two builds' prior warm outcomes before attributing extra calls to a code change.
+A completed warm pass does not prove a specific cache hit. Check the proxy logs
+for scanned and cached buckets. Compare flushed samples separately.
+
+- `selects` counts completed upstream VL requests under `/select/`, including
+  failures. `vl_bytes` counts decoded backend body bytes across all routes.
+- `warmed`, `deferred`, `error` and `canceled` count completed inventory warm
+  attempts by outcome. A deferral alone does not identify which limit applied.
+- A failed scrape, missing upstream or byte counters, or a detected reset
+  leaves the interval unknown. Totals include only pairs with both readings.
+  Request headers have different boundaries. Subtracting them from process
+  counters would give an unreliable estimate of background work.
+
 ## Step reuse in PR smoke
 
 The PR smoke probes support for `-debug-vl-calls-header` on each build and runs
