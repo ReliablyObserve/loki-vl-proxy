@@ -1747,7 +1747,7 @@
   {
    "id": "explore-unwrap-json-list-sum",
    "kind": "explore",
-   "query": "sum_over_time({service_name=\"api-gateway\"} | json level, duration_ms | unwrap duration_ms [5m])",
+   "query": "sum_over_time({service_name=\"api-gateway\"} | json method, duration_ms | unwrap duration_ms [5m])",
    "ranges": [
     "1h",
     "6h",
