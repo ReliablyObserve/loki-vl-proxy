@@ -335,9 +335,36 @@ func TestLogfmtIdentityWithoutAsksTheHandlersBesideOnlyForABusySlice(t *testing.
 		{"a slice at the ceiling", identityWithoutLineCeiling, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			srv, calls := flaggedWindowBackend(t, func(k int64) string { return fmt.Sprintf("id=%d path=/x", k%tc.distinct) }, tc.distinct, time.Minute, 150*time.Millisecond)
+			srv, calls := flaggedWindowBackend(t, func(k int64) string { return fmt.Sprintf("id=%d path=/x", k%tc.distinct) }, tc.distinct, time.Minute, 0)
 			defer srv.Close()
-			p, err := New(Config{BackendURL: srv.URL, Cache: cache.New(60*time.Second, 1000), LogLevel: "error",
+			// A busy slice's window count is held until the handlers' read has reached the backend (they are asked
+			// beside it), so the answer does not depend on how fast the two run.
+			target, _ := url.Parse(srv.URL)
+			fwd := httputil.NewSingleHostReverseProxy(target)
+			seen := make(chan struct{})
+			var once sync.Once
+			front := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				raw, _ := io.ReadAll(r.Body)
+				r.Body = io.NopCloser(bytes.NewReader(raw))
+				form, _ := url.ParseQuery(string(raw))
+				query := form.Get("query")
+				switch {
+				case r.URL.Path == "/select/logsql/stats_query_range" && !strings.Contains(query, "_msg) count() as c"):
+					once.Do(func() { close(seen) })
+				case tc.beside && strings.Contains(query, "count_uniq("):
+					from, _ := parseVLStatsTime(form.Get("start"))
+					to, _ := parseVLStatsTime(form.Get("end"))
+					if time.Duration(to-from) > identityWithoutSlice+time.Second {
+						select {
+						case <-seen:
+						case <-time.After(10 * time.Second):
+						}
+					}
+				}
+				fwd.ServeHTTP(w, r)
+			}))
+			defer front.Close()
+			p, err := New(Config{BackendURL: front.URL, Cache: cache.New(60*time.Second, 1000), LogLevel: "error",
 				LabelStyle: LabelStyleUnderscores, MetadataFieldMode: MetadataFieldModeTranslated, MaxStatsQuerySeries: 100})
 			if err != nil {
 				t.Fatal(err)

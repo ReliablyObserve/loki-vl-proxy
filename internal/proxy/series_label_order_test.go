@@ -5,6 +5,7 @@ import (
 	"math"
 	"math/rand"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"testing"
@@ -37,7 +38,7 @@ func referenceSeriesOrder(sets map[string]map[string]string) []string {
 // kept apart give the same order as sorting by label set with the key text as the tie.
 func TestSeriesKeysInLabelOrderMatchesTheReferenceOrder(t *testing.T) {
 	names := []string{"a", "ab", "b", "level", "level_", "msg", "z"}
-	values := []string{"", "x", "xy", "y", "10", "9"}
+	values := []string{"", "x", "xy", "x y", "x!", "y", "10", "9", "x\x02", "x\x01y"}
 	rng := rand.New(rand.NewSource(7))
 	for round := 0; round < 200; round++ {
 		sets := map[string]map[string]string{}
@@ -59,6 +60,19 @@ func TestSeriesKeysInLabelOrderMatchesTheReferenceOrder(t *testing.T) {
 	}
 }
 
+// A label value that holds the byte the text of a label set is separated by is ordered by comparing label sets.
+func TestSeriesKeysInLabelOrderWithControlBytes(t *testing.T) {
+	sets := map[string]map[string]string{
+		`{a="x\u0001"}`: {"a": "x\x01"},
+		`{a="x"}`:       {"a": "x"},
+		`{a="x\u0002"}`: {"a": "x\x02"},
+		`{a="x y"}`:     {"a": "x y"},
+	}
+	if got, want := keysInLabelOrder(sets), referenceSeriesOrder(sets); !slices.Equal(got, want) {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+}
+
 func benchmarkSeriesSets(n int) map[string]map[string]string {
 	sets := make(map[string]map[string]string, n)
 	for i := 0; i < n; i++ {
@@ -68,11 +82,38 @@ func benchmarkSeriesSets(n int) map[string]map[string]string {
 	return sets
 }
 
+// benchmarkPrefixSets are series of which a few have a label set that is the prefix of the others' and a value that
+// continues another with a byte below the closing quote: the text of the keys is not the label order.
+func benchmarkPrefixSets(n int) map[string]map[string]string {
+	sets := benchmarkSeriesSets(n)
+	for i := 0; i < n; i += 50 {
+		sets[fmt.Sprintf("{detected_level=\"info\",level=\"info\",msg=\"message %06d x\"}", i)] = map[string]string{"level": "info", "detected_level": "info", "msg": fmt.Sprintf("message %06d x", i)}
+	}
+	return sets
+}
+
 func BenchmarkSeriesKeysInLabelOrder(b *testing.B) {
-	sets := benchmarkSeriesSets(30000)
-	b.ResetTimer()
+	for _, tc := range []struct {
+		name string
+		sets map[string]map[string]string
+	}{{"text-ordered", benchmarkSeriesSets(100000)}, {"prefix-sets", benchmarkPrefixSets(100000)}} {
+		b.Run(tc.name, func(b *testing.B) {
+			for i := 0; i < b.N; i++ {
+				keysInLabelOrder(tc.sets)
+			}
+		})
+	}
+}
+
+// BenchmarkSeriesKeysTextOrder is the plain sort of the keys' text (the order before the label order was asked).
+func BenchmarkSeriesKeysTextOrder(b *testing.B) {
+	sets := benchmarkSeriesSets(100000)
 	for i := 0; i < b.N; i++ {
-		keysInLabelOrder(sets)
+		keys := make([]string, 0, len(sets))
+		for key := range sets {
+			keys = append(keys, key)
+		}
+		sort.Strings(keys)
 	}
 }
 
@@ -98,4 +139,23 @@ func TestAppendFloatPlainMatchesStrconv(t *testing.T) {
 			t.Fatalf("appendFloatPlain(%v) = %q, want %q", f, got, want)
 		}
 	}
+}
+
+func BenchmarkAppendFloatWholeNumbers(b *testing.B) {
+	values := make([]float64, 1024)
+	for i := range values {
+		values[i] = float64(1 + i*37%5000)
+	}
+	b.Run("plain", func(b *testing.B) {
+		buf := make([]byte, 0, 32)
+		for i := 0; i < b.N; i++ {
+			buf = appendFloatPlain(buf[:0], values[i&1023])
+		}
+	})
+	b.Run("strconv", func(b *testing.B) {
+		buf := make([]byte, 0, 32)
+		for i := 0; i < b.N; i++ {
+			buf = strconv.AppendFloat(buf[:0], values[i&1023], 'f', -1, 64)
+		}
+	})
 }

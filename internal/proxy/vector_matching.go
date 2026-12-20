@@ -874,29 +874,104 @@ func keysInLabelOrder(sets map[string]map[string]string) []string {
 	return seriesKeysInLabelOrder(sets, func(labels map[string]string) map[string]string { return labels })
 }
 
-// Read each label set's sorted names once, before comparing the series.
+// seriesKeysInLabelOrder are the keys of the series in Loki's label order, series of one label set (kept apart until a
+// fold) in the order of their keys' text: an order of its own each time would change a fold's float sums from one
+// evaluation to the next. Each label set is written once as a text that sorts as the label order does (see
+// labelOrderText), so the series are put in order by one sort of plain strings.
 func seriesKeysInLabelOrder[T any](sets map[string]T, metric func(T) map[string]string) []string {
+	type seriesKey struct {
+		key, labels string
+	}
+	order := make([]seriesKey, 0, len(sets))
+	var buf []byte
+	var names []string
+	ends := make([]int, 0, len(sets))
+	keys := make([]string, 0, len(sets))
+	plain := true
+	for key, entry := range sets {
+		var ok bool
+		buf, names, ok = appendLabelOrderText(buf, names, metric(entry))
+		if !ok {
+			plain = false
+			break
+		}
+		if len(keys) == 0 {
+			buf = slices.Grow(buf, len(buf)*len(sets)) // the series' label sets are about as long as the first's
+		}
+		ends = append(ends, len(buf))
+		keys = append(keys, key)
+	}
+	if !plain {
+		return seriesKeysInLabelOrderCompared(sets, metric)
+	}
+	text := string(buf)
+	start := 0
+	for i, key := range keys {
+		order = append(order, seriesKey{key, text[start:ends[i]]})
+		start = ends[i]
+	}
+	slices.SortFunc(order, func(a, b seriesKey) int {
+		if c := strings.Compare(a.labels, b.labels); c != 0 {
+			return c
+		}
+		return strings.Compare(a.key, b.key)
+	})
+	for i, entry := range order {
+		keys[i] = entry.key
+	}
+	return keys
+}
+
+// appendLabelOrderText appends labels as one text: the names in order, each followed by \x00 and its value and \x01.
+// Two label sets' texts compare as orderedLabelSet.compare orders the sets (name by name, a name before the names it is
+// the prefix of, then its value, a value before the values it is the prefix of, a set before the sets it is the prefix
+// of) as long as no name or value holds a byte below \x02; ok is false when one does. names is scratch.
+func appendLabelOrderText(buf []byte, names []string, labels map[string]string) ([]byte, []string, bool) {
+	names = names[:0]
+	for name := range labels {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	for _, name := range names {
+		value := labels[name]
+		if hasLowControlByte(name) || hasLowControlByte(value) {
+			return buf, names, false
+		}
+		buf = append(buf, name...)
+		buf = append(buf, 0)
+		buf = append(buf, value...)
+		buf = append(buf, 1)
+	}
+	return buf, names, true
+}
+
+func hasLowControlByte(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] < 2 {
+			return true
+		}
+	}
+	return false
+}
+
+// seriesKeysInLabelOrderCompared is seriesKeysInLabelOrder by comparing label sets, for label sets whose names or values
+// hold a control byte the text of appendLabelOrderText leaves out.
+func seriesKeysInLabelOrderCompared[T any](sets map[string]T, metric func(T) map[string]string) []string {
 	type seriesKey struct {
 		key    string
 		labels orderedLabelSet
 	}
-	// The keys of series kept apart (one label set, many series) are written in their text's order: an order of its
-	// own each time would change a fold's float sums from one evaluation to the next. That text order is mostly the
-	// label order as well, so the keys are put in it first and the label order is checked in one pass; only a set of
-	// keys that is not in label order (a label name that is the prefix of another) is sorted by label set.
-	keys := make([]string, 0, len(sets))
-	for key := range sets {
-		keys = append(keys, key)
+	order := make([]seriesKey, 0, len(sets))
+	for key, entry := range sets {
+		order = append(order, seriesKey{key, prepareLabelOrder(metric(entry))})
 	}
-	slices.Sort(keys)
-	order := make([]seriesKey, len(keys))
-	for i, key := range keys {
-		order[i] = seriesKey{key, prepareLabelOrder(metric(sets[key]))}
-	}
-	if slices.IsSortedFunc(order, func(a, b seriesKey) int { return a.labels.compare(b.labels) }) {
-		return keys
-	}
-	slices.SortStableFunc(order, func(a, b seriesKey) int { return a.labels.compare(b.labels) })
+	slices.SortFunc(order, func(a, b seriesKey) int {
+		if c := a.labels.compare(b.labels); c != 0 {
+			return c
+		}
+		return strings.Compare(a.key, b.key)
+	})
+	keys := make([]string, len(order))
 	for i, entry := range order {
 		keys[i] = entry.key
 	}
