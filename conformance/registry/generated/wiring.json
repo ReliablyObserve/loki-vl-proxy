@@ -704,6 +704,7 @@
       "internal/proxy/label_surface_test.go",
       "internal/proxy/label_values_alloc_test.go",
       "internal/proxy/label_values_stream_proof_oracle_test.go",
+      "internal/proxy/label_values_stream_proof_test.go",
       "internal/proxy/metadata_edge_refresh_test.go",
       "internal/proxy/metadata_inventory_count_batch_test.go",
       "internal/proxy/metadata_inventory_run_hours_test.go",
@@ -712,6 +713,7 @@
       "internal/proxy/metadata_inventory_warm_test.go",
       "internal/proxy/proxy_test.go",
       "test/e2e-compat/label_matcher_regexp_anchoring_test.go",
+      "test/e2e-compat/label_values_exact_selector_test.go",
       "test/e2e-compat/metadata_scan_admission_test.go",
       "test/e2e-compat/query_semantics_matrix_test.go",
       "test/e2e-compat/stream_label_names_test.go"
@@ -2597,6 +2599,7 @@
       "internal/proxy/metadata_inventory_count_batch_test.go",
       "internal/proxy/metadata_inventory_fine_fanout_test.go",
       "internal/proxy/metadata_inventory_warm_test.go",
+      "test/e2e-compat/label_values_exact_selector_test.go",
       "test/e2e-fleet/inventory_warm_horizon_test.go"
     ],
     "semantics/label-browser-latency-cold-and-refresh": [
@@ -6169,6 +6172,7 @@
       "semantics/label-browser-cold-first-listing"
     ],
     "internal/proxy/label_values_stream_proof_test.go": [
+      "loki_api_v1_label_name_values",
       "semantics/label-browser-cold-first-listing"
     ],
     "internal/proxy/labels_alias_test.go": [
@@ -9553,6 +9557,10 @@
       "semantics/label-replace-new-label",
       "semantics/label-replace-range-binary-marker"
     ],
+    "test/e2e-compat/label_values_exact_selector_test.go": [
+      "loki_api_v1_label_name_values",
+      "semantics/label-browser-cold-first-listing"
+    ],
     "test/e2e-compat/labels_alias_test.go": [
       "loki_api_v1_label",
       "loki_api_v1_labels"
@@ -10298,7 +10306,7 @@
       "quality/query-range-settled-steps"
     ]
   },
-  "tests_with_markers": 1254,
+  "tests_with_markers": 1255,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
