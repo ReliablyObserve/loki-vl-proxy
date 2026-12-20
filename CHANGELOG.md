@@ -65,7 +65,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Label lookups now reject partial VictoriaLogs listings and retry with a full stream listing when a value probe returns a partial or malformed response.
 - A `sum by` over a bare `| logfmt` range function (for example
   `sum by (level, path) (rate({app="api"} | logfmt [5m]))`, and aggregations over it) now reads a line whose quoted
   value never closes as Loki does: the value runs to the end of the line, so no key after it is a label (the line was
@@ -212,6 +211,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   more series over the range than the proxy holds at once (20,000), each step's few,
   is read in spans of steps whose windows hold no more lines than that, up to four
   at a time, and the spans' answers joined in step order.
+
+## [2.489.3] - 2026-12-20
+
+### Fixed
+
+- Label lookups now reject partial VictoriaLogs listings and retry with a full stream listing when a value probe returns a partial or malformed response.
 
 ## [2.489.2] - 2026-12-19
 
