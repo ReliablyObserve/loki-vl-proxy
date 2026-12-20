@@ -351,6 +351,19 @@ func (c *Cache) Close() {
 	}
 }
 
+// Resident reports unexpired local memory presence for cost estimates only.
+// It never loads disk or peers, promotes an entry or records a cache lookup.
+// The caller must still check freshness and scope on the actual read.
+func (c *Cache) Resident(key []byte) bool {
+	if c == nil || c.disabled {
+		return false
+	}
+	c.mu.RLock()
+	e, ok := c.entries[string(key)]
+	c.mu.RUnlock()
+	return ok && e.expiresAt.After(clockNow())
+}
+
 // Peek returns a fresh value from the memory tier without promoting it in
 // the LRU order (no promoter wake-up): for small companion entries read next
 // to an entry that was just promoted, which may be evicted first and are

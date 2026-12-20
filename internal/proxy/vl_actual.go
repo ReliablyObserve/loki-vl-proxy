@@ -9,6 +9,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/metrics"
 )
 
 // vlActual counts transport attempts, including retries, on the request
@@ -27,21 +29,31 @@ type vlActual struct {
 	oldest, newest              time.Time
 }
 
-type vlReadTotals struct{ primary, cold vlActual }
+type vlReadTotals struct {
+	primary, cold vlActual
+	estimate      *metrics.InventoryEstimate
+}
 
-func (rt *requestTelemetry) actualVL() vlActual   { return rt.actualReads(false) }
-func (rt *requestTelemetry) actualCold() vlActual { return rt.actualReads(true) }
-
-func (rt *requestTelemetry) actualReads(cold bool) vlActual {
+// Snapshot both pools and their plan under one lock so late work cannot
+// appear on only one side of the comparison.
+func (rt *requestTelemetry) actualReads() (vlActual, vlActual, *metrics.InventoryEstimate) {
 	if rt == nil {
-		return vlActual{}
+		return vlActual{}, vlActual{}, nil
 	}
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
 	if rt.vlReads == nil {
-		return vlActual{}
+		return vlActual{}, vlActual{}, nil
 	}
-	snapshot := *rt.vlReads.store(cold)
+	var estimate *metrics.InventoryEstimate
+	if rt.vlReads.estimate != nil {
+		e := *rt.vlReads.estimate
+		estimate = &e
+	}
+	return rt.vlReads.primary.snapshot(), rt.vlReads.cold.snapshot(), estimate
+}
+
+func (snapshot vlActual) snapshot() vlActual {
 	if snapshot.operations != nil {
 		ops := *snapshot.operations
 		snapshot.operations = &ops

@@ -518,8 +518,21 @@ func (p *Proxy) inventoryKeyBase(ctx context.Context, path string, params url.Va
 	return p.metadataFieldNamesCacheKey(ctx, metadataInventoryKeyVersion+":"+path+":", rest)
 }
 
+var inventoryBucketPrefixes = func() []string {
+	prefixes := make([]string, len(metadataInventoryLevels))
+	for i, level := range metadataInventoryLevels {
+		prefixes[i] = ":" + level.String() + ":"
+	}
+	return prefixes
+}()
+
+func appendBucketSuffix(dst []byte, seg inventorySegment) []byte {
+	return strconv.AppendInt(append(dst, inventoryBucketPrefixes[seg.level]...), seg.start, 10)
+}
+
 func inventoryBucketKey(base string, seg inventorySegment) string {
-	return base + ":" + metadataInventoryLevels[seg.level].String() + ":" + strconv.FormatInt(seg.start, 10)
+	var buf [48]byte
+	return base + string(appendBucketSuffix(buf[:0], seg))
 }
 
 // listingCountable reports whether the buckets of a listing of query are
@@ -552,6 +565,7 @@ func (p *Proxy) fetchVLListing(ctx context.Context, path string, params url.Valu
 		return p.fetchVLListingOnce(p.withReadOperation(ctx, opDirect), path, params)
 	}
 	ctx = p.withReadOperation(ctx, opInventory)
+	p.observeInventoryEstimate(ctx, base, plan, countable)
 	// The day bucket scans of a long-range listing go through the
 	// metadata-scan limiter one scan at a time (inventoryScanKey). Hour and
 	// shorter buckets are short scans, like any short listing, and edges and
