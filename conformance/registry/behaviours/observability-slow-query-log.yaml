@@ -55,6 +55,11 @@ proxy: |
   family and age counters exclude caller and selector text. The six counters
   use the same 624 fixed series in Prometheus and OTLP. Recent groups
   use filtered request history. Response bytes measure body consumption.
+  Detailed history groups attempts by initiating listing operation or
+  backend read kind, separately for primary and cold. Each attempt belongs
+  to one group. TestVLActualOperationAttribution exercises concurrent
+  siblings. TestCompat_QueryVisibility reconciles calls, errors, consumed
+  bytes and elapsed time with transport totals in every row.
   No additional query is sent and the client answer is unchanged.
   TestCompat_QueryVisibility in the Docker core group compares labels,
   label values and sum(count_over_time) with Loki on first read, repeat and
@@ -69,6 +74,7 @@ proxy: |
 implementation:
   - internal/proxy/query_visibility_shape.go
   - internal/proxy/vl_actual.go
+  - internal/proxy/read_operation.go
   - internal/metrics/query_visibility.go
   - internal/proxy/slow_query_log.go
   - internal/proxy/telemetry.go

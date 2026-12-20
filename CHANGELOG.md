@@ -7,13 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Changed
+### Added
 
-- Label value requests with a single equality on the requested field can skip a VictoriaLogs column listing. The proxy still verifies stream membership and checks for other values.
+- Detailed query history groups VictoriaLogs attempts, errors, consumed bytes and elapsed time by operation for primary and cold reads. Basic and disabled analytics keep their existing behavior.
 
 ### Fixed
 
-- A single exact stream label selector in label value queries no longer matches another stream just because a log entry has the same structured metadata field.
 - A top-level parser range query such as `sum_over_time({app="api"} | json | unwrap duration_ms [5m])` can stream more than 5,500,000 samples when the configured series limit permits it. Previously the proxy could return HTTP 400 where Loki returned 200. This applies to bucket results with a bounded write deadline. Explicit positive sample limits, tenant limits and the limits on buffered answers still apply. Refs #2072.
 - `sum_over_time` of an unwrapped label after `| json` or `| logfmt`, with no aggregation around it, now names Loki's series: one per stream and set of parsed labels, less the unwrapped one. Before, the proxy answered one series per stream and level, each the sum of every parsed label set under it. It now takes the per-series stats buckets of `avg_over_time` and the other functions. The same holds where such a sum is an operand of a binary operation (`sum_over_time(...) * 2`). `sum by (...) (sum_over_time(...))` is unchanged. A label filter after the parser (`| json | status="500" | unwrap ...`) is read from the same buckets, no longer row by row, and `topk`, `bottomk`, `sort`, `sort_desc` and `label_replace` around such a sum rank and relabel Loki's series, where they ranked one series per line (68 to 1,500 series where Loki answers its 15). Cached answers of these queries are not served again (cache fence `@unwrap-root-sum-series-v1:`) (registry case `semantics/unwrap-bare-root-sum-series`, issue #2072).
 - A range function over an unwrapped label at the root of a JSON or logfmt extraction list of plain keys that names the unwrapped label and at least one more (`sum_over_time({app="api"} | json method="method",status="status",duration_ms="duration_ms" | unwrap duration_ms [5m])`, `| logfmt route,amount`; `sum`, `avg`, `max`, `min`, `first`, `last` and `stddev` over time) now names Loki's series on a range query: one per stream and set of listed labels, less the unwrapped one. Before, a window the proxy read from VictoriaLogs' stats instead of row by row had one series per stream and level (2 series where Loki answers 8, 5 where it answers 20 on the same data). A line without a listed key now stays in a series that carries the label empty (`route=""`), as Loki's does, where the proxy left the label out. The lists share the per-series stats buckets, the series limit and the unwrap conversion check of the bare parser. An alias (`a="amount"`) or a path in the list, and a list of the unwrapped label alone, are unchanged. Cached answers of these queries are not served again.
@@ -30,6 +29,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A range metric answer above `-backend-max-buffered-response-bytes` streams to the client as before, and its settled steps are now kept too, so an exact repeat reads VictoriaLogs 0 times and a moved window reuses them as any other answer does. Before, an answer that streamed was never kept. The bytes the steps hold above that limit are bounded on each replica by the new `-query-range-steps-oversize-bytes` (default 128 MiB; `1` restores the earlier behaviour); out of that budget an answer is written and its steps are not kept, with the reason `budget` on `query_steps_admission`, and an answer above the limit is not copied into the response cache.
 - A bare range function over an unwrapped label after `| json` or `| logfmt` (`sum`, `avg`, `first`, `last`, `max`, `min`, `stddev` or `stdvar` over time) that takes the per-series stats buckets reads them sooner. The detected_level presence probe that narrows the level chain of the stats read runs once for the whole window, where each time part probed its own. A window shorter than the long-window bounds (under 360 buckets, or under 10,000 rows) with 2,400 rows or more is read in a time part per 1,200 rows, up to four, side by side: VictoriaLogs reads a block on one core. The answer is unchanged (registry case `semantics/unwrap-bare-root-series-bucket-merge`, refs #2072).
 - Such a bare range function whose unwrapped values the conversion rejects (`avg_over_time({app="x"} | json | unwrap level [5m])` over lines whose `level` is a word) answers Loki's `pipeline error: 'SampleExtractionErr'` from its first VictoriaLogs read. The conversion check's lookup of the first evaluation window now runs beside the series-limit count the per-series buckets start with, and a row there that the conversion rejects answers the error at once, before the probes and stats parts (Loki checks its first step's error before the series limit); the count also reads the rows through the conversion check's counting gate and waits for the lookup when it meets a rejected value. Measured against an in-process VictoriaLogs v1.54.0 over two JSON lines a second whose every value is rejected, request time only: `avg_over_time` sends 6 VictoriaLogs requests where it sent 22, and answers in a median 14 ms at 6 h and at 24 h where it took 266 ms and 762 ms; `max_over_time` the same (7 ms and 31 ms where it took 201 ms and 578 ms). `sum_over_time`, which takes the buckets with this release, keeps the 6 requests of its earlier route for this error and answers in 10 ms and 27 ms (12 ms and 44 ms before). A query whose first window holds no rejected value sends the lookup as one VictoriaLogs request more, beside the count, with no measured change of its time. The answer is unchanged (registry case `semantics/unwrap-conversion-error`).
+
+## [2.489.4] - 2026-12-20
+
+### Changed
+
+- Label value requests with a single equality on the requested field can skip a VictoriaLogs column listing. The proxy still verifies stream membership and checks for other values.
+
+### Fixed
+
+- A single exact stream label selector in label value queries no longer matches another stream just because a log entry has the same structured metadata field.
 
 ## [2.489.3] - 2026-12-20
 

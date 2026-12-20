@@ -12,7 +12,10 @@ class VisibilitySummaryTest(unittest.TestCase):
             code = 400 if phase == "limit" else 200
             self.rows.append(dict(shape=shape, lowering=mode, phase=phase, status=code, loki_status=code,
                                   loki_match=True, query="private selector", visibility=dict(
-                                      primary=dict(calls=3, response_bytes=100), cold=dict(calls=1, response_bytes=25),
+                                      primary=dict(calls=3, response_bytes=100, operations=[
+                                          dict(operation="listing_inventory", calls=3, response_bytes=100)]),
+                                      cold=dict(calls=1, response_bytes=25, operations=[
+                                          dict(operation="stats", calls=1, response_bytes=25)]),
                                       cache_hits=1, read_path="cache_and_backend", duration_us=1276)))
 
     def test_summary_exposes_costs_without_caller_data(self):
@@ -20,6 +23,16 @@ class VisibilitySummaryTest(unittest.TestCase):
         self.assertTrue(passed)
         self.assertEqual(text.count("| 3 / 1 | 100 / 25 | 1.276 |"), 24)
         self.assertNotIn("private selector", text)
+        self.assertEqual(text.count("listing_inventory 3× 100 B / stats 1× 25 B"), 24)
+
+    def test_operation_bounds_and_reconciliation(self):
+        backend = self.rows[0]["visibility"]["primary"]
+        op = backend["operations"][0]
+        for rows in ([], [dict(op, operation="private")], [dict(op, calls=True)],
+                     [dict(op, response_bytes=99)], [op, op]):
+            with self.subTest(rows=rows), self.assertRaises(ValueError):
+                costs.summary([dict(self.rows[0], visibility=dict(
+                    self.rows[0]["visibility"], primary=dict(backend, operations=rows)))])
 
     def test_missing_and_duplicate(self):
         text, passed = costs.summary(self.rows[1:])
