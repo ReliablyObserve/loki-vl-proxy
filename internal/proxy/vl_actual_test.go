@@ -247,3 +247,50 @@ func BenchmarkVLActualReads(b *testing.B) {
 		})
 	}
 }
+
+// conformance: observability-slow-query-log, observability-query-flow
+func TestVLActualOperationAttribution(t *testing.T) {
+	rt := newRequestTelemetry()
+	ctx := context.WithValue(t.Context(), requestTelemetryKey, rt)
+	for _, p := range []*Proxy{{}, {basicQueryAnalytics: true}} {
+		if p.withReadOperation(ctx, opInventory) != ctx {
+			t.Fatal("unexpected context in off/basic mode")
+		}
+	}
+	p := &Proxy{enableQueryAnalytics: true}
+	var wg sync.WaitGroup
+	for i := range 64 {
+		wg.Go(func() {
+			op := opDirect
+			if i%2 == 1 {
+				op = opInventory
+			}
+			child := p.withReadOperation(ctx, op)
+			tr := vlActualTransport{backend: &url.URL{Scheme: "http", Host: "backend"}, cold: i%4 >= 2,
+				inner: benchRoundTrip(func(*http.Request) (*http.Response, error) {
+					if op == opInventory {
+						return &http.Response{StatusCode: 503, Body: io.NopCloser(strings.NewReader("busy"))}, nil
+					}
+					return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader("ok"))}, nil
+				}), record: func(time.Duration, bool, int64, time.Duration) {}}
+			req := httptest.NewRequestWithContext(child, http.MethodGet, "http://backend/select/logsql/query", nil)
+			resp, err := tr.RoundTrip(req)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			defer resp.Body.Close()
+			if _, err := io.ReadAll(resp.Body); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	wg.Wait()
+	for _, total := range []vlActual{rt.actualVL(), rt.actualCold()} {
+		rows := total.operationCosts()
+		if len(rows) != 2 || total.raw != 32 || rows[0].Operation != "listing_direct" || rows[0].Calls != 16 || rows[0].Errors != 0 || rows[0].Bytes != 32 ||
+			rows[1].Operation != "listing_inventory" || rows[1].Calls != 16 || rows[1].Errors != 16 || rows[1].Bytes != 64 {
+			t.Fatalf("misattributed concurrent requests: %+v", rows)
+		}
+	}
+}
