@@ -18,6 +18,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/cache"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/lokierr"
 	mw "github.com/ReliablyObserve/Loki-VL-proxy/internal/middleware"
 )
 
@@ -312,6 +313,18 @@ func (p *Proxy) nativeCoalescerKey(prefix string, ctx context.Context, params ur
 	return key
 }
 
+// A partial listing can omit a value, and a partial existence probe can
+// look like an empty result. Neither can establish a cacheable answer.
+func (p *Proxy) metadataReadError(status int, body []byte) error {
+	if status == http.StatusOK {
+		return nil
+	}
+	if status >= http.StatusBadRequest {
+		return p.redactedBackendStatusError("", status, body)
+	}
+	return lokierr.BackendFailed(errors.New("incomplete metadata response"))
+}
+
 func (p *Proxy) vlGetMetadataCoalesced(ctx context.Context, path string, params url.Values) (int, []byte, error) {
 	key := p.vlMetadataCoalesceKey(ctx, path, params)
 	status, _, body, err := p.coalescer.DoWithGuardCtx(ctx, key, p.breaker.Allow, func(callCtx context.Context) (*http.Response, error) {
@@ -319,7 +332,7 @@ func (p *Proxy) vlGetMetadataCoalesced(ctx context.Context, path string, params 
 		done, ok := p.startInventoryListing(ctx, params.Get("query")), false
 		defer func() { done(ok) }()
 		resp, err := p.vlGetInner(callCtx, path, params)
-		ok = err == nil && resp != nil && resp.StatusCode < 400
+		ok = err == nil && resp != nil && resp.StatusCode == http.StatusOK
 		return resp, err
 	})
 	if errors.Is(err, mw.ErrGuardRejected) {

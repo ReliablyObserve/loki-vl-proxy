@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -212,5 +213,103 @@ func TestLabelValuesUnscopedResolutionParams(t *testing.T) {
 	}
 	if _, ok := p.unscopedResolutionParams(withInventoryWarm(ctx), proofParams(`{app="api"}`)); ok {
 		t.Fatal("a warm fill keeps its own names")
+	}
+}
+
+// conformance: semantics/label-browser-cold-first-listing
+func TestStreamLabelProof_RejectsIncompleteEvidence(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		code      int
+		body      string
+		exclusion bool
+	}{
+		{"partial exclusion", http.StatusPartialContent, "", true},
+		{"partial empty", http.StatusPartialContent, "", false},
+		{"partial row", http.StatusPartialContent, `{"_time":"2026-11-29T00:00:00Z"}`, false},
+		{"truncated", http.StatusOK, `{"_time":`, false},
+		{"missing timestamp", http.StatusOK, `{}`, false},
+		{"non-timestamp", http.StatusOK, `{"_time":"oops"}`, false},
+		{"multiple rows", http.StatusOK, "{\"_time\":\"2026-11-29T00:00:00Z\"}\n{}", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := &proofFakeVL{candidates: []string{"prod"}, streams: map[string]bool{"prod": true}}
+			want := "prod"
+			if tc.exclusion {
+				f.streams["stage"] = true
+				want = "prod,stage"
+			}
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/select/logsql/query" {
+					_ = r.ParseForm()
+					if strings.Contains(r.Form.Get("query"), `"env"!=""`) == tc.exclusion {
+						w.WriteHeader(tc.code)
+						_, _ = w.Write([]byte(tc.body))
+						return
+					}
+				}
+				f.ServeHTTP(w, r)
+			}))
+			defer srv.Close()
+			p := newInventoryTestProxyAt(t, srv.URL, 4)
+			params := proofParams("*")
+			values, err := p.readLabelValueFields(context.Background(), []string{"env"}, params)
+			if err != nil || strings.Join(values, ",") != want || f.count("/select/logsql/stream_field_values") == 0 {
+				t.Fatalf("unverified probe must fall back to the full stream listing, got %v, %v, calls %v", values, err, f.calls)
+			}
+		})
+	}
+}
+
+// conformance: semantics/label-browser-cold-first-listing
+func TestMetadataListingRejectsPartialResponse(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusPartialContent)
+		writeProofValues(w, []string{"partial"})
+	}))
+	defer srv.Close()
+	p := newInventoryTestProxyAt(t, srv.URL, 4)
+	for _, path := range []string{"field_names", "field_values", "stream_field_names", "stream_field_values"} {
+		got, err := p.fetchVLListingOnce(context.Background(), "/select/logsql/"+path, proofParams("*"))
+		if err == nil || len(got) != 0 {
+			t.Errorf("%s accepted partial listing %v, err %v", path, got, err)
+		}
+	}
+}
+
+// conformance: semantics/label-browser-cold-first-listing
+func TestStreamLabelProof_PartialProbeCannotCacheAbsence(t *testing.T) {
+	f := &proofFakeVL{candidates: []string{"prod"}, streams: map[string]bool{"prod": true}}
+	var injected atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		if r.URL.Path == "/select/logsql/query" && strings.Contains(r.Form.Get("query"), `"env"=`) {
+			injected.Add(1)
+			w.WriteHeader(http.StatusPartialContent)
+			return
+		}
+		f.ServeHTTP(w, r)
+	}))
+	defer srv.Close()
+	_, mux := newBehaviorProxy(t, srv.URL, time.Hour)
+	q := proofParams("*")
+	q.Set("query", `{app="test"}`)
+	path := "/loki/api/v1/label/env/values?" + q.Encode()
+	var reads int
+	for i := 0; i < 2; i++ {
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		var response struct {
+			Status string
+			Data   []string
+		}
+		if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &response) != nil || response.Status != "success" || strings.Join(response.Data, ",") != "prod" {
+			t.Fatalf("request %d returned %d %s", i, rec.Code, rec.Body.String())
+		}
+		n := f.count("/select/logsql/stream_field_values")
+		if injected.Load() != 1 || n == 0 || i == 1 && n != reads {
+			t.Fatalf("request %d: partial probes %d, full reads %d (previous %d)", i, injected.Load(), n, reads)
+		}
+		reads = n
 	}
 }

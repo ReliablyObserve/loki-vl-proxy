@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   an earlier JSON parsing error can also take precedence over a conversion error. With plan lowering disabled,
   numeric comparisons now retain rejected values for the same error check (semantics/unwrap-bare-root-sum-series).
 - A range metric over an unwrapped label whose range is shorter than the step, such as `sum_over_time({app="x"} | logfmt | unwrap n [1m])` at a 3m step, now answers Loki's `pipeline error: 'SampleExtractionErr'` where its first rejected values fall between two windows and a later one inside a window. The proxy counted the rows between windows as errors to look up and stopped after four lookups, so it answered `200` where Loki answers `400` (registry case `semantics/unwrap-bare-root-sum-series`, issue #2072).
+- Label lookups now reject partial VictoriaLogs listings and retry with a full stream listing when a value probe returns a partial or malformed response.
 
 ### Performance
 
