@@ -6,6 +6,13 @@ proves:
   - data-probing-and-freshness
 consumer: explore
 why: |
+  For cold short windows on a standalone proxy with an index store,
+  TestShortStreamProjectionFreshness checks one stream field listing per
+  read after a late stream, an equal-count substitution and a wider set.
+  TestCompat_ExactLabelValuesAfterAnotherField compares a late pod after
+  an environment lookup against Loki on all three proxy profiles.
+  TestShortStreamProjectionBoundaries keeps indexed or locally covered
+  segments and hit-count queries on the existing inventory path.
   For /label/env/values with {env="production"}, a single equality on the
   resolved field supplies one candidate. TestStreamLabelProof_ExactCandidate
   checks that the column listing is skipped and both stream probes run.

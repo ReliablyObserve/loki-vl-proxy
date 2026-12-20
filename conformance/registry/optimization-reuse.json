@@ -747,5 +747,40 @@
         "case": "quality/query-range-settled-steps"
       }
     ]
+  },
+  {
+    "mechanism": "short-stream-value-read",
+    "package": "internal/proxy",
+    "helper": "singleStreamValueRead",
+    "uses": [
+      {
+        "family": "cold stream label values",
+        "callers": [
+          "metadata_inventory.go#fetchVLListing"
+        ],
+        "case": "semantics/label-browser-cold-first-listing",
+        "test": "TestShortStreamProjectionFreshness"
+      }
+    ],
+    "reviews": [
+      {
+        "family": "field names",
+        "status": "excluded",
+        "reason": "Names already use inventory coverage and background confirmation.",
+        "case": "semantics/label-inventory-exact-and-incremental"
+      },
+      {
+        "family": "peer-owned listings",
+        "status": "excluded",
+        "reason": "Local absence does not prove a cold peer owner.",
+        "case": "semantics/label-values-index-store"
+      },
+      {
+        "family": "index volume",
+        "status": "excluded",
+        "reason": "A values-only projection cannot reconstruct additive hit counts.",
+        "case": "quality/index-volume-settled-segments"
+      }
+    ]
   }
 ]

@@ -535,6 +535,28 @@ func (p *Proxy) listingCountable(ctx context.Context, query string) (context.Con
 	return ctx, countable
 }
 
+// singleStreamValueRead chooses the requested field directly for a cold,
+// short window. A listing of another field cannot prove stream membership,
+// even if the row count is unchanged. Keep existing segment reuse when
+// local pieces or a peer may cover the request.
+func (p *Proxy) singleStreamValueRead(ctx context.Context, path, base string, params url.Values, plan []inventorySegment) bool {
+	if path != "/select/logsql/stream_field_values" || p.indexStore == nil || p.peerCache != nil ||
+		!isNamesOnlyListing(ctx) || isInventoryIndexed(ctx) || len(plan) < 2 {
+		return false
+	}
+	// Loki's inclusive end may add one millisecond to the VL interval.
+	if plan[len(plan)-1].end-plan[0].start > int64(time.Hour+time.Millisecond) ||
+		isMetadataScanRequest(path, params, p.backendHeavyQueryMinRange) {
+		return false
+	}
+	for _, seg := range plan {
+		if seg.level >= 0 && p.cache.MayContainLocal(inventoryBucketKey(base, seg)) {
+			return false
+		}
+	}
+	return true
+}
+
 // fetchVLListing returns a VictoriaLogs metadata listing with hits, in
 // VictoriaLogs' order, from the bucket inventory when the listing allows it.
 func (p *Proxy) fetchVLListing(ctx context.Context, path string, params url.Values) ([]vlValueHits, error) {
@@ -551,6 +573,9 @@ func (p *Proxy) fetchVLListing(ctx context.Context, path string, params url.Valu
 	ctx, oversize := p.inventoryListingMarker(ctx, base)
 	if oversize {
 		return p.fetchVLListingOnce(ctx, path, params)
+	}
+	if p.singleStreamValueRead(ctx, path, base, params, plan) {
+		return p.fetchInventoryRead(ctx, path, params)
 	}
 	// The day bucket scans of a long-range listing go through the
 	// metadata-scan limiter one scan at a time (inventoryScanKey). Hour and

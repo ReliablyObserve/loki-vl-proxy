@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Standalone proxies with a disk index can read a cold stream label directly from VictoriaLogs for windows up to one hour, avoiding requests for separate parts of the window.
+
 ### Fixed
 
 - A smaller label listing now replaces the previous indexed segment. Refused updates keep the previous segment charged to its tenant.

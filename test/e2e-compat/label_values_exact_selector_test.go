@@ -83,6 +83,40 @@ func TestCompat_ExactLabelValuesIgnoreShadowingMetadata(t *testing.T) {
 		}
 		streams = append(streams, map[string]any{"stream": labels, "values": rows})
 	}
+	pushExactLabelStreams(t, streams)
+	for _, tc := range []struct {
+		field string
+		want  []string
+	}{{"app", []string{app}}, {"pod", pods}, {"service_name", []string{app}}} {
+		params := url.Values{"query": {fmt.Sprintf(`{app=%q}`, app)}, "start": {strconv.FormatInt(end.Add(-time.Hour).UnixNano(), 10)}, "end": {strconv.FormatInt(end.UnixNano(), 10)}}
+		checkExactLabelValues(t, params, tc.field, tc.want)
+	}
+}
+
+// conformance: semantics/label-browser-cold-first-listing, semantics/label-values-index-store, loki_api_v1_label_name_values
+func TestCompat_ExactLabelValuesAfterAnotherField(t *testing.T) {
+	app := "late-projection-" + strconv.FormatInt(time.Now().UnixNano(), 36)
+	end := time.Now().Truncate(time.Hour).Add(-10 * time.Minute)
+	push := func(pod string, age time.Duration) {
+		t.Helper()
+		pushExactLabelStreams(t, []any{map[string]any{
+			"stream": map[string]string{"app": app, "pod": pod, "env": "prod"},
+			"values": [][]string{{strconv.FormatInt(end.Add(-age).UnixNano(), 10), pod}},
+		}})
+	}
+	push("first", time.Minute)
+	params := url.Values{
+		"query": {fmt.Sprintf(`{app=%q}`, app)},
+		"start": {strconv.FormatInt(end.Add(-time.Hour).UnixNano(), 10)},
+		"end":   {strconv.FormatInt(end.UnixNano(), 10)},
+	}
+	checkExactLabelValues(t, params, "env", []string{"prod"})
+	push("second", 2*time.Minute)
+	checkExactLabelValues(t, params, "pod", []string{"first", "second"})
+}
+
+func pushExactLabelStreams(t *testing.T, streams []any) {
+	t.Helper()
 	body := dlJSON(map[string]any{"streams": streams})
 	for _, target := range []string{lokiURL + "/loki/api/v1/push", vlURL + "/insert/loki/api/v1/push?disable_message_parsing=1"} {
 		code, reply := hardeningRequest(t, http.MethodPost, target, string(body), map[string]string{"Content-Type": "application/json"})
@@ -91,31 +125,29 @@ func TestCompat_ExactLabelValuesIgnoreShadowingMetadata(t *testing.T) {
 		}
 	}
 	forceVLFlush(t)
-	for _, tc := range []struct {
-		field string
-		want  []string
-	}{{"app", []string{app}}, {"pod", pods}, {"service_name", []string{app}}} {
-		path := "/loki/api/v1/label/" + tc.field + "/values"
-		params := url.Values{"query": {fmt.Sprintf(`{app=%q}`, app)}, "start": {strconv.FormatInt(end.Add(-time.Hour).UnixNano(), 10)}, "end": {strconv.FormatInt(end.UnixNano(), 10)}}
-		fetch := func(base string) map[string]any {
-			t.Helper()
-			code, raw := rejectedQueryGet(t, base, path, params, "0", nil)
-			var result map[string]any
-			if code != http.StatusOK || json.Unmarshal(raw, &result) != nil {
-				t.Fatalf("%s%s: %d %s", base, path, code, raw)
-			}
-			return result
+}
+
+func checkExactLabelValues(t *testing.T, params url.Values, field string, expected []string) {
+	t.Helper()
+	path := "/loki/api/v1/label/" + field + "/values"
+	fetch := func(base string) map[string]any {
+		t.Helper()
+		code, raw := rejectedQueryGet(t, base, path, params, "0", nil)
+		var result map[string]any
+		if code != http.StatusOK || json.Unmarshal(raw, &result) != nil {
+			t.Fatalf("%s%s: %d %s", base, path, code, raw)
 		}
-		want := fetch(lokiURL)
-		gotData, _ := json.Marshal(want["data"])
-		wantData, _ := json.Marshal(tc.want)
-		if want["status"] != "success" || string(gotData) != string(wantData) {
-			t.Fatalf("Loki %s: %v", path, want)
-		}
-		for profile, base := range lokiProfileProxies() {
-			if got := fetch(base); !reflect.DeepEqual(got, want) {
-				t.Errorf("%s %s: got %v, Loki %v", profile, path, got, want)
-			}
+		return result
+	}
+	want := fetch(lokiURL)
+	data, _ := json.Marshal(want["data"])
+	values, _ := json.Marshal(expected)
+	if want["status"] != "success" || string(data) != string(values) {
+		t.Fatalf("Loki %s: %v", path, want)
+	}
+	for profile, base := range lokiProfileProxies() {
+		if got := fetch(base); !reflect.DeepEqual(got, want) {
+			t.Errorf("%s %s: got %v, Loki %v", profile, path, got, want)
 		}
 	}
 }
