@@ -78,6 +78,27 @@ type oversizeFixture struct {
 	backend *httptest.Server
 	calls   *atomic.Int64
 	start   time.Time
+	mu      sync.Mutex
+	paths   []string
+}
+
+// note records the path of a backend call; since returns the paths called after mark.
+func (f *oversizeFixture) note(path string) {
+	f.mu.Lock()
+	f.paths = append(f.paths, path)
+	f.mu.Unlock()
+}
+
+func (f *oversizeFixture) since(mark int) []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.paths[mark:]...)
+}
+
+func (f *oversizeFixture) mark() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.paths)
 }
 
 func newOversizeFixture(t *testing.T) *oversizeFixture {
@@ -89,14 +110,16 @@ func newOversizeFixture(t *testing.T) *oversizeFixture {
 	for i := 0; i < n; i++ {
 		rows = append(rows, dynWindowRow(start.UnixNano()-int64(time.Minute)+int64(i)*span/n+1, "a", "json", map[string]string{"req": "r" + strconv.Itoa(i)}, float64(i%7)+0.1))
 	}
-	calls := &atomic.Int64{}
+	f := &oversizeFixture{calls: &atomic.Int64{}}
+	calls := f.calls
 	emu := listing(len(rows))((&vlemu.Emulator{T: t, Rows: rows, Field: "amount", Version: "v1.54.0"}).Handler())
-	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { calls.Add(1); emu.ServeHTTP(w, r) }))
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { calls.Add(1); f.note(r.URL.Path); emu.ServeHTTP(w, r) }))
 	t.Cleanup(backend.Close)
 	old := maxStatsBucketResponseBytes
 	maxStatsBucketResponseBytes = 24 << 10
 	t.Cleanup(func() { maxStatsBucketResponseBytes = old })
-	return &oversizeFixture{backend: backend, calls: calls, start: start}
+	f.backend, f.start = backend, start
+	return f
 }
 
 const oversizeBuffered = 60 << 10
@@ -243,56 +266,73 @@ func TestQueryRangeStepsOversizeTenantAndSharedCache(t *testing.T) {
 	}
 }
 
-// The steps of an answer above the buffered limit reach the disk tier and come back after a restart: a proxy started
-// over the reopened disk cache (nothing in memory) answers the exact repeat from them with the bytes of the uncached
-// answer and at most the one request the probe of the window costs (a cold read is 27).
+// The steps of an answer reach the disk tier and come back after a restart: a proxy started over the reopened disk cache
+// (nothing in memory) answers the exact repeat from them with the bytes of the uncached answer. The one backend call it
+// makes is the stream field names of the tenant (the label inventory every fresh process reads once for its first
+// request, whatever the answer size): the same call, and no other, for an answer above the buffered limit and for one
+// under it, so the steps add no read of their own.
 //
 // conformance: quality/query-range-settled-steps
 func TestQueryRangeStepsOversizeSurviveRestart(t *testing.T) {
-	f := newOversizeFixture(t)
-	path := filepath.Join(t.TempDir(), "l2.db")
-	open := func() (*Proxy, *cache.DiskCache) {
-		disk, err := cache.NewDiskCache(cache.DiskCacheConfig{Path: path, MinTTL: time.Second, FlushInterval: time.Hour})
-		if err != nil {
-			t.Fatal(err)
-		}
-		l1 := cache.NewWithMaxBytes(time.Minute, 100000, 256<<20)
-		l1.SetL2(disk)
-		cfg := Config{LabelStyle: LabelStyleUnderscores, MetadataFieldMode: MetadataFieldModeTranslated, MaxStatsQuerySeries: 1_000_000,
-			QueryRangeExtentCache: true, QueryRangeExtentCacheTTL: time.Hour, Cache: l1, StreamedAnswerWriteTimeout: 2 * time.Minute,
-			ExecutionLimits: ExecutionLimitsConfig{BackendMaxBufferedResponseBytes: oversizeBuffered, QueryRangeStepsOversizeBytes: 256 << 10}}
-		cfg.BackendURL, cfg.LogLevel, cfg.BackendMinVersion, cfg.BackendVersionCheckTimeout = f.backend.URL, "error", "v1.49.0", time.Second
-		p, err := New(cfg)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := p.ValidateBackendVersionCompatibility(t.Context()); err != nil {
-			t.Fatal(err)
-		}
-		p.debugVLCallsHeader = true
-		return p, disk
-	}
-	off := f.proxy(t, false, 0)
-	w := extentWindow{f.start, f.start.Add(time.Hour), 20 * time.Second}
-	_, want, _ := oversizeGet(t, off, oversizeServer(t, off), "1", oversizeQuery, w)
+	for _, tc := range []struct {
+		name     string
+		buffered int
+		over     bool
+	}{{"above the buffered limit", oversizeBuffered, true}, {"under the buffered limit", 8 << 20, false}} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newOversizeFixture(t)
+			path := filepath.Join(t.TempDir(), "l2.db")
+			open := func() (*Proxy, *cache.DiskCache) {
+				disk, err := cache.NewDiskCache(cache.DiskCacheConfig{Path: path, MinTTL: time.Second, FlushInterval: time.Hour})
+				if err != nil {
+					t.Fatal(err)
+				}
+				l1 := cache.NewWithMaxBytes(time.Minute, 100000, 256<<20)
+				l1.SetL2(disk)
+				cfg := Config{LabelStyle: LabelStyleUnderscores, MetadataFieldMode: MetadataFieldModeTranslated, MaxStatsQuerySeries: 1_000_000,
+					QueryRangeExtentCache: true, QueryRangeExtentCacheTTL: time.Hour, Cache: l1, StreamedAnswerWriteTimeout: 2 * time.Minute,
+					ExecutionLimits: ExecutionLimitsConfig{BackendMaxBufferedResponseBytes: tc.buffered, QueryRangeStepsOversizeBytes: 256 << 10}}
+				cfg.BackendURL, cfg.LogLevel, cfg.BackendMinVersion, cfg.BackendVersionCheckTimeout = f.backend.URL, "error", "v1.49.0", time.Second
+				p, err := New(cfg)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := p.ValidateBackendVersionCompatibility(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+				p.debugVLCallsHeader = true
+				return p, disk
+			}
+			off := oversizeProxy(t, f.backend.URL, false, ExecutionLimitsConfig{BackendMaxBufferedResponseBytes: tc.buffered})
+			w := extentWindow{f.start, f.start.Add(time.Hour), 20 * time.Second}
+			_, want, _ := oversizeGet(t, off, oversizeServer(t, off), "1", oversizeQuery, w)
+			if (len(want) > tc.buffered) != tc.over {
+				t.Fatalf("the answer is %d bytes against a buffered limit of %d", len(want), tc.buffered)
+			}
 
-	first, disk := open()
-	firstSrv := oversizeServer(t, first)
-	if code, got, h := oversizeGet(t, first, firstSrv, "1", oversizeQuery, w); code != http.StatusOK || !bytes.Equal(got, want) || !strings.Contains(h.Get(vlStepsHeader), "cache=miss") {
-		t.Fatalf("first request: %d %q", code, h.Get(vlStepsHeader))
-	}
-	firstSrv.Close()
-	closeTestProxy(first)
-	if err := disk.Close(); err != nil {
-		t.Fatal(err)
-	}
+			first, disk := open()
+			firstSrv := oversizeServer(t, first)
+			if code, got, h := oversizeGet(t, first, firstSrv, "1", oversizeQuery, w); code != http.StatusOK || !bytes.Equal(got, want) || !strings.Contains(h.Get(vlStepsHeader), "cache=miss") {
+				t.Fatalf("first request: %d %q", code, h.Get(vlStepsHeader))
+			}
+			firstSrv.Close()
+			closeTestProxy(first)
+			if err := disk.Close(); err != nil {
+				t.Fatal(err)
+			}
 
-	second, disk2 := open()
-	t.Cleanup(func() { closeTestProxy(second); _ = disk2.Close() })
-	before := f.calls.Load()
-	code, got, h := oversizeGet(t, second, oversizeServer(t, second), "1", oversizeQuery, w)
-	if code != http.StatusOK || !bytes.Equal(got, want) || !strings.Contains(h.Get(vlStepsHeader), "cache=hit") || f.calls.Load()-before > 2 {
-		t.Fatalf("repeat after the restart: %d %q, %d backend calls", code, h.Get(vlStepsHeader), f.calls.Load()-before)
+			second, disk2 := open()
+			t.Cleanup(func() { closeTestProxy(second); _ = disk2.Close() })
+			mark := f.mark()
+			code, got, h := oversizeGet(t, second, oversizeServer(t, second), "1", oversizeQuery, w)
+			paths := f.since(mark)
+			if code != http.StatusOK || !bytes.Equal(got, want) || !strings.Contains(h.Get(vlStepsHeader), "cache=hit") {
+				t.Fatalf("repeat after the restart: %d %q", code, h.Get(vlStepsHeader))
+			}
+			if len(paths) != 1 || paths[0] != "/select/logsql/stream_field_names" {
+				t.Fatalf("backend calls of the repeat after a restart: %v, want only the stream field names", paths)
+			}
+		})
 	}
 }
 
