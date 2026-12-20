@@ -7,8 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [2.492.0] - 2026-12-20
-
 ### Changed
 
 - A range function over `| logfmt --strict` or `| logfmt --keep-empty` under an aggregation, ranking or
@@ -64,8 +62,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a query find such a line in the last 10 minutes asks it after the check instead. On a 24h window moved by a minute
   the request took 38 ms instead of 541 ms (`--strict`) and 34 ms instead of 80 ms (`--keep-empty`). The answers are
   unchanged.
-
-- Cold label value lookups can verify stream labels and derived service names with bounded reads. Incomplete evidence falls back to the existing listing paths.
 
 ### Fixed
 
@@ -218,6 +214,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   more series over the range than the proxy holds at once (20,000), each step's few,
   is read in spans of steps whose windows hold no more lines than that, up to four
   at a time, and the spans' answers joined in step order.
+
+## [2.492.0] - 2026-12-20
+
+### Changed
+
+- Cold label value lookups can verify stream labels and derived service names with bounded reads. Incomplete evidence falls back to the existing listing paths.
 
 ## [2.491.0] - 2026-12-20
 
