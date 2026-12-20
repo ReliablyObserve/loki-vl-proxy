@@ -501,7 +501,7 @@ func (p *Proxy) serviceNameValuesFromNativeFields(ctx context.Context, query, st
 			probe = withDeleteUnfilteredRoute(ctx)
 		}
 		vals, complete, ok := p.boundedLabelGroups(probe, params, base, "service_name")
-		if ok && complete && len(vals) > 0 && len(vals) <= streamLabelProofMaxValues {
+		if ok && complete && len(vals) > 0 && fitsLabelProofBudget(vals) {
 			return uniqueSortedNonEmptyStrings(vals), nil
 		}
 	}

@@ -50,6 +50,13 @@ import (
 // streamLabelProofMaxValues bounds the candidates one listing probes.
 const streamLabelProofMaxValues = 64
 
+// fitsLabelProofBudget applies the same fan-out cutoff to column candidates,
+// exclusion filters and stored service names. Overflow selects the full
+// listing. It never truncates an answer or rejects a client request.
+func fitsLabelProofBudget(values []string) bool {
+	return len(values) <= streamLabelProofMaxValues
+}
+
 // streamLabelProofMinWindow is the shortest window for a candidate listing. Over an
 // hour the window's streams are few and its bucket listings as fast as the
 // proof's calls (isolated stack, 2026-11-29: a first 1h env listing 0.016-0.024 s
@@ -118,7 +125,7 @@ func (p *Proxy) streamLabelValuesByProof(ctx context.Context, field string, para
 				sort.Strings(values)
 				return values, true
 			}
-			if len(values) > streamLabelProofMaxValues {
+			if !fitsLabelProofBudget(values) {
 				return nil, false
 			}
 			for _, v := range vals {
@@ -132,7 +139,7 @@ func (p *Proxy) streamLabelValuesByProof(ctx context.Context, field string, para
 		p.observeInternalOperation(ctx, "label_values_stream_proof", "error", time.Since(started))
 		return nil, false
 	}
-	if len(candidates) > streamLabelProofMaxValues {
+	if !fitsLabelProofBudget(candidates) {
 		p.cache.SetWithTTL(wideKey, []byte("1"), streamLabelProofWideTTL)
 		p.observeInternalOperation(ctx, "label_values_stream_proof", "wide", time.Since(started))
 		return nil, false

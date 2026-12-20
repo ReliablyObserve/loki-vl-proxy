@@ -533,3 +533,11 @@ func TestStreamLabelProof_EmptySelector(t *testing.T) {
 		})
 	}
 }
+
+// conformance: semantics/label-browser-cold-first-listing
+func TestStreamLabelProof_CandidateBudget(t *testing.T) {
+	values := make([]string, 65)
+	if !fitsLabelProofBudget(values[:64]) || fitsLabelProofBudget(values) {
+		t.Fatal("proofs must accept 64 candidates and fall back at 65")
+	}
+}
