@@ -880,28 +880,33 @@ func seriesKeysInLabelOrder[T any](sets map[string]T, metric func(T) map[string]
 		key    string
 		labels orderedLabelSet
 	}
-	order := make([]seriesKey, 0, len(sets))
-	for key, entry := range sets {
-		order = append(order, seriesKey{key, prepareLabelOrder(metric(entry))})
+	// The keys of series kept apart (one label set, many series) are written in their text's order: an order of its
+	// own each time would change a fold's float sums from one evaluation to the next. That text order is mostly the
+	// label order as well, so the keys are put in it first and the label order is checked in one pass; only a set of
+	// keys that is not in label order (a label name that is the prefix of another) is sorted by label set.
+	keys := make([]string, 0, len(sets))
+	for key := range sets {
+		keys = append(keys, key)
 	}
-	// Keys of one label set (series kept apart until a fold) in their text's order: an order of its own each time
-	// would change a fold's float sums from one evaluation to the next.
-	slices.SortFunc(order, func(a, b seriesKey) int {
-		if c := a.labels.compare(b.labels); c != 0 {
-			return c
-		}
-		return strings.Compare(a.key, b.key)
-	})
-	keys := make([]string, len(order))
+	slices.Sort(keys)
+	order := make([]seriesKey, len(keys))
+	for i, key := range keys {
+		order[i] = seriesKey{key, prepareLabelOrder(metric(sets[key]))}
+	}
+	if slices.IsSortedFunc(order, func(a, b seriesKey) int { return a.labels.compare(b.labels) }) {
+		return keys
+	}
+	slices.SortStableFunc(order, func(a, b seriesKey) int { return a.labels.compare(b.labels) })
 	for i, entry := range order {
 		keys[i] = entry.key
 	}
 	return keys
 }
 
+// orderedLabelSet is a label set read once for comparing: the names in order and the value of each.
 type orderedLabelSet struct {
-	values map[string]string
 	names  []string
+	values []string
 }
 
 func prepareLabelOrder(values map[string]string) orderedLabelSet {
@@ -910,7 +915,11 @@ func prepareLabelOrder(values map[string]string) orderedLabelSet {
 		names = append(names, k)
 	}
 	sort.Strings(names)
-	return orderedLabelSet{values, names}
+	vals := make([]string, len(names))
+	for i, name := range names {
+		vals[i] = values[name]
+	}
+	return orderedLabelSet{names, vals}
 }
 
 // compareLabelSets is Prometheus' labels.Compare: label by label in name
@@ -924,7 +933,7 @@ func (a orderedLabelSet) compare(b orderedLabelSet) int {
 		if a.names[i] != b.names[i] {
 			return strings.Compare(a.names[i], b.names[i])
 		}
-		if c := strings.Compare(a.values[a.names[i]], b.values[b.names[i]]); c != 0 {
+		if c := strings.Compare(a.values[i], b.values[i]); c != 0 {
 			return c
 		}
 	}
