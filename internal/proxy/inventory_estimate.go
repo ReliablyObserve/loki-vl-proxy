@@ -6,28 +6,48 @@ import (
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/metrics"
 )
 
-// Model the original split before cache coverage, batched-count failures,
-// retries and shared fills. One listing call per piece plus one count per
-// contiguous coarse run. This must not inspect or warm the cache.
-func inventoryReadEstimate(plan []inventorySegment, countable bool) metrics.InventoryEstimate {
+// Count the same contiguous coarse runs as the executor. A resident
+// bucket interrupts the predicted missing run but not the cold run.
+type inventoryRuns struct {
+	end    int64
+	active bool
+	count  int
+}
+
+func (r *inventoryRuns) add(seg inventorySegment, counted bool) {
+	if counted && (!r.active || r.end != seg.start) {
+		r.count++
+	}
+	r.end, r.active = seg.end, counted
+}
+
+// Both models use the original split. Memory presence is a hint only:
+// an existing entry may need confirmation and an absent one may be on
+// disk or on a peer. Never inspect the payload or credit an unaligned edge.
+func (p *Proxy) inventoryReadEstimate(base string, plan []inventorySegment, countable bool) metrics.InventoryEstimate {
 	e := metrics.InventoryEstimate{Listings: 1, Pieces: len(plan)}
-	var previousEnd int64
-	inRun := false
+	var cold, missing inventoryRuns
+	var scratch [512]byte
+	key := append(scratch[:0], base...)
 	for _, seg := range plan {
+		resident := false
 		if seg.level < 0 {
 			e.Edges++
+		} else {
+			key = appendBucketSuffix(key[:len(base)], seg)
+			resident = p.cache.Resident(key)
+			if resident {
+				e.Resident++
+			}
 		}
-		if !countable || !seg.countBatchEligible() {
-			inRun = false
-			continue
-		}
-		if !inRun || previousEnd != seg.start {
-			e.CountRuns++
-		}
-		previousEnd = seg.end
-		inRun = true
+		coarse := countable && seg.countBatchEligible()
+		cold.add(seg, coarse)
+		missing.add(seg, coarse && !resident)
 	}
-	e.EmptyCacheCalls = e.Pieces + e.CountRuns
+	e.CountRuns = cold.count
+	e.MissingCountRuns = missing.count
+	e.EmptyCacheCalls = e.Pieces + cold.count
+	e.MemoryModelCalls = e.Pieces - e.Resident + missing.count
 	return e
 }
 
@@ -35,7 +55,7 @@ func (s inventorySegment) countBatchEligible() bool {
 	return s.level == 0 || s.level == 1
 }
 
-func (p *Proxy) observeInventoryEstimate(ctx context.Context, plan []inventorySegment, countable bool) {
+func (p *Proxy) observeInventoryEstimate(ctx context.Context, base string, plan []inventorySegment, countable bool) {
 	if !p.enableQueryAnalytics {
 		return
 	}
@@ -43,7 +63,7 @@ func (p *Proxy) observeInventoryEstimate(ctx context.Context, plan []inventorySe
 	if rt == nil {
 		return
 	}
-	estimate := inventoryReadEstimate(plan, countable)
+	estimate := p.inventoryReadEstimate(base, plan, countable)
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
 	if rt.vlReads == nil {
@@ -53,6 +73,9 @@ func (p *Proxy) observeInventoryEstimate(ctx context.Context, plan []inventorySe
 		rt.vlReads.estimate = new(metrics.InventoryEstimate)
 	}
 	e := rt.vlReads.estimate
+	e.Resident += estimate.Resident
+	e.MissingCountRuns += estimate.MissingCountRuns
+	e.MemoryModelCalls += estimate.MemoryModelCalls
 	e.Listings += estimate.Listings
 	e.Pieces += estimate.Pieces
 	e.Edges += estimate.Edges
@@ -73,5 +96,6 @@ func finishInventoryEstimate(v *metrics.QueryVisibility, e *metrics.InventoryEst
 		}
 	}
 	e.CallDelta = e.ObservedCalls - e.EmptyCacheCalls
+	e.MemoryModelDelta = e.ObservedCalls - e.MemoryModelCalls
 	v.Inventory = e
 }

@@ -38,19 +38,27 @@ def inventory_comparison(v):
     e = v.get("inventory")
     if e is None and not calls:
         return "—"
-    fields = ("listings", "pieces", "edges", "count_runs", "empty_cache_calls", "observed_calls", "call_delta")
+    fields = ("listings", "pieces", "edges", "count_runs", "empty_cache_calls", "observed_calls", "call_delta",
+              "resident_buckets", "missing_count_runs", "memory_model_calls", "memory_model_delta")
     if not isinstance(e, dict) or any(type(e.get(k)) is not int for k in fields):
         raise ValueError("missing or invalid inventory estimate")
     coverage = ("memory_listings", "cached_buckets", "revalidated_buckets", "scanned_buckets", "read_edges")
     if any(type(e.get(k)) is not int or e[k] < 0 for k in coverage) or e["memory_listings"] > e["listings"]:
         raise ValueError("invalid inventory coverage")
+    resident = e["resident_buckets"]
+    memory = e["memory_model_calls"]
     predicted = e["empty_cache_calls"]
     if (not 0 < e["listings"] <= e["pieces"] or not 0 <= e["edges"] <= e["pieces"]
             or not 0 <= e["count_runs"] <= e["pieces"] - e["edges"]
             or predicted != e["pieces"] + e["count_runs"]
+            or not 0 <= resident <= e["pieces"] - e["edges"]
+            or not 0 <= e["missing_count_runs"] <= e["pieces"] - e["edges"] - resident
+            or memory != e["pieces"] - resident + e["missing_count_runs"]
+            or calls - memory != e["memory_model_delta"]
             or calls != e["observed_calls"] or calls - predicted != e["call_delta"]):
         raise ValueError("inventory estimate does not reconcile with observed attempts")
-    return (f"{predicted} → {calls} ({calls - predicted:+d})"
+    return (f"empty {predicted} → {calls} ({calls - predicted:+d})"
+            f"<br>RAM {memory} → {calls} ({calls - memory:+d}), resident {resident}"
             f"<br>memory {e['memory_listings']}, cached {e['cached_buckets']}, "
             f"confirmed {e['revalidated_buckets']}, scanned {e['scanned_buckets']}, edges {e['read_edges']}")
 
@@ -67,7 +75,7 @@ def summary(records):
     output = ["### Docker query costs",
               "One request per row. The 1h window shifts by one minute. The 32d limit control expects HTTP 400.",
               "Calls and returned body bytes are shown for the primary and cold backends respectively.",
-              "", "| Shape | Lowering | Phase | HTTP | Loki match | Path | Hits | VL calls | VL bytes | Proxy ms | Operations (primary / cold) | Inventory calls, empty cache → observed (Δ) |",
+              "", "| Shape | Lowering | Phase | HTTP | Loki match | Path | Hits | VL calls | VL bytes | Proxy ms | Operations (primary / cold) | Inventory calls, model → observed (Δ) |",
               "|---|---|---|---:|---|---|---:|---:|---:|---:|---|---|"]
     passed = True
     for shape, mode, phase in expected:

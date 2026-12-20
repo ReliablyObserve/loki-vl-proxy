@@ -64,7 +64,9 @@ proxy: |
   piece plus eligible count runs) with observed inventory attempts across
   both pools. TestInventoryReadEstimateAgainstTransport covers recent
   and settled repeats and failed batches. BenchmarkInventoryReadEstimate
-  measures estimation alone. The comparison never selects a route.
+  measures estimation alone. A second estimate discounts unexpired local
+  memory keys before dispatch and recounts the remaining runs. Residency
+  never promotes a key or counts a cache hit. Neither model selects a route.
   No additional query is sent and the client answer is unchanged.
   TestCompat_QueryVisibility in the Docker core group compares labels,
   label values and sum(count_over_time) with Loki on first read, repeat and

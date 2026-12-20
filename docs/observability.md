@@ -663,13 +663,22 @@ for six complete hours can therefore have six pieces and one count run.
 | `listings`, `pieces`, `edges` | Original plans and their pieces. Edges are included in pieces. |
 | `count_runs` | Expected count calls if batching succeeds. |
 | `empty_cache_calls` | Pieces plus count runs, assuming an empty inventory. |
+| `resident_buckets` | Original buckets with an unexpired local memory key before the listing runs. |
+| `missing_count_runs` | Contiguous eligible count runs after skipping those keys. |
+| `memory_model_calls` | Pieces minus resident buckets plus missing count runs. |
+| `memory_model_delta` | Observed attempts minus the memory model. |
 | `observed_calls` | Attempts attributed to `listing_inventory` across primary and cold pools. |
 | `memory_listings` | Entire listings answered by the inventory memory shortcut. |
 | `cached_buckets`, `revalidated_buckets` | Pieces served from cache or confirmed by a count. |
 | `scanned_buckets`, `read_edges` | Bucket scans including rereads, and unaligned edge reads. |
 | `call_delta` | Observed minus estimated. Negative means fewer attempts than the empty-inventory model. |
 
-The last four piece counters describe execution. A covering bucket may
+The memory model checks local keys without promoting them or updating hit
+counters. It assumes resident entries are usable. The executor can still
+require confirmation or a rescan. Disk and peer hits can reduce attempts
+below this prediction. An edge always counts as a read in both models.
+
+The bucket and edge counters from execution describe completed work. A covering bucket may
 replace several planned pieces, and a shared fill may serve several callers.
 Do not infer a hit ratio by dividing these counters by the original plan size.
 

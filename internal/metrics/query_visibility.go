@@ -113,6 +113,11 @@ type BackendAttempts struct {
 // InventoryEstimate compares an empty-cache plan with the transport work
 // attributed to inventory listings. Delta is observed minus modeled calls.
 type InventoryEstimate struct {
+	Resident         int `json:"resident_buckets"`
+	MissingCountRuns int `json:"missing_count_runs"`
+	MemoryModelCalls int `json:"memory_model_calls"`
+	MemoryModelDelta int `json:"memory_model_delta"`
+
 	MemoryListings  int `json:"memory_listings"`
 	Cached          int `json:"cached_buckets"`
 	Revalidated     int `json:"revalidated_buckets"`

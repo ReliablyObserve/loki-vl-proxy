@@ -14,6 +14,8 @@ class VisibilitySummaryTest(unittest.TestCase):
                                   loki_match=True, query="private selector", visibility=dict(
                                       inventory=dict(listings=1, pieces=4, edges=1, count_runs=1,
                                                      empty_cache_calls=5, observed_calls=3, call_delta=-2,
+                                                     resident_buckets=2, missing_count_runs=1,
+                                                     memory_model_calls=3, memory_model_delta=0,
                                                      memory_listings=0, cached_buckets=2, revalidated_buckets=0,
                                                      scanned_buckets=1, read_edges=1),
                                       primary=dict(calls=3, response_bytes=100, operations=[
@@ -30,10 +32,12 @@ class VisibilitySummaryTest(unittest.TestCase):
         self.assertEqual(text.count("listing_inventory 3× 100 B / stats 1× 25 B"), 24)
 
         self.assertEqual(text.count("5 → 3 (-2)"), 24)
+        self.assertEqual(text.count("RAM 3 → 3 (+0), resident 2"), 24)
 
     def test_inventory_comparison(self):
         v = self.rows[0]["visibility"]
-        for change in (dict(cached_buckets=-1), dict(memory_listings=2), dict(call_delta=2), dict(pieces=True), dict(count_runs=-1), dict(observed_calls=0)):
+        for change in (dict(resident_buckets=4), dict(memory_model_calls=4), dict(memory_model_delta=1),
+                       dict(missing_count_runs=2), dict(cached_buckets=-1), dict(memory_listings=2), dict(call_delta=2), dict(pieces=True), dict(count_runs=-1), dict(observed_calls=0)):
             with self.subTest(change), self.assertRaises(ValueError):
                 costs.inventory_comparison(dict(v, inventory=dict(v["inventory"], **change)))
         with self.assertRaises(ValueError):
