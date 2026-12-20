@@ -394,6 +394,24 @@ func (p *Proxy) serviceNameValues(ctx context.Context, query, start, end string)
 	// Full requested range: /label/service_name/values must list every value with
 	// data in [start, end], like Loki.
 
+	// An empty derived field alone cannot rule out synthetic service names.
+	// Only skip discovery if the selector itself matches no rows.
+	if nativeErr == nil && query != "" && strings.TrimSpace(query) == selectorQuery &&
+		!p.streamLabelProofOff && p.metadataInventoryParallelism > 0 {
+		from, okFrom := parseLokiTimeToUnixNano(start)
+		to, okTo := parseLokiTimeToUnixNano(end)
+		_, countable := inventoryQueryShape(params.Get("query"))
+		if countable && okFrom && okTo && to-from >= int64(streamLabelProofMinWindow) {
+			probe := ctx
+			if deleteFilterModeFrom(ctx) == deleteFilterRows {
+				probe = withDeleteUnfilteredRoute(ctx)
+			}
+			if found, probeErr := p.streamProofMatches(probe, params, params.Get("query")); probeErr == nil && !found {
+				return []string{}, nil
+			}
+		}
+	}
+
 	resp, err := p.vlGet(ctx, "/select/logsql/streams", params)
 	if err != nil {
 		// A failed full-range call is returned as an error (callers serve a stale
@@ -471,8 +489,22 @@ func (p *Proxy) serviceNameValuesFromNativeFields(ctx context.Context, query, st
 	if err != nil {
 		return nil, err
 	}
-	params.Set("query", translator.WithDerivedServiceName(p.labelValuesSelector(params.Get("query")), p.logsqlCapabilities()))
+	base := p.labelValuesSelector(params.Get("query"))
+	params.Set("query", translator.WithDerivedServiceName(base, p.logsqlCapabilities()))
 	params.Set("field", "service_name")
+	from, okFrom := parseLokiTimeToUnixNano(start)
+	to, okTo := parseLokiTimeToUnixNano(end)
+	_, simple := inventoryQueryShape(base)
+	if p.metadataScanLimiter != nil && !p.streamLabelProofOff && !isInventoryWarm(ctx) && p.metadataInventoryParallelism > 0 && simple && okFrom && okTo && to-from >= int64(streamLabelProofMinWindow) && !p.inventoryMiddleCached(ctx, "/select/logsql/field_values", params) {
+		probe := ctx
+		if deleteFilterModeFrom(ctx) == deleteFilterRows {
+			probe = withDeleteUnfilteredRoute(ctx)
+		}
+		vals, complete, ok := p.boundedLabelGroups(probe, params, base, "service_name")
+		if ok && complete && len(vals) > 0 && fitsLabelProofBudget(vals) {
+			return uniqueSortedNonEmptyStrings(vals), nil
+		}
+	}
 	values, err := p.fetchVLFieldValues(ctx, "/select/logsql/field_values", params)
 	if err != nil {
 		return nil, err

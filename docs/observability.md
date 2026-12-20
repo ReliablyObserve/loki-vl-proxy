@@ -235,6 +235,13 @@ How to read it:
 - A cold request shows `flow.cache.misses` and then `flow.vl.calls`; if
   `flow.vl.ms` is most of `proxy.duration_ms` the time is VictoriaLogs', if
   `flow.proxy.ms` is, the proxy's (merging, post-processing).
+- A cold label value request can finish with one VictoriaLogs query and
+  no inventory listing. The proxy groups a limited number of rows to
+  verify stream labels or stored service names. Detailed history counts
+  that query under `raw`. If it cannot prove the full set, the request
+  can also show further probes or a `listing_inventory` operation.
+  Compare total calls and bytes across both pools. An absent inventory
+  estimate alone does not mean a cache hit.
 - A request that joined an identical request in flight shows
   `cache.result` `shared`, `flow.vl.calls` 0 and `flow.shared.wait_ms` about
   its duration: it waited for the other request's VictoriaLogs calls. It is

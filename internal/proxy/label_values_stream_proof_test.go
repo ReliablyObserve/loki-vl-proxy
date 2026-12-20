@@ -388,3 +388,156 @@ func TestStreamLabelProof_ExactWindow(t *testing.T) {
 		})
 	}
 }
+
+// conformance: semantics/label-browser-cold-first-listing
+func TestStreamLabelProof_BoundedWitnesses(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		status   int
+		body     string
+		rare     bool
+		fallback bool
+	}{
+		{"complete", 200, `{"w":"prod","n":"1"}`, false, false},
+		{"missed rare value", 200, `{"w":"prod","n":"4097"}`, true, false},
+		{"missing count", 200, `{"w":"prod"}`, false, true},
+		{"excess count", 200, `{"w":"prod","n":"4098"}`, false, true},
+		{"zero count", 200, `{"w":"prod","n":"0"}`, false, true},
+		{"partial", 206, `{"w":"prod","n":"1"}`, false, true},
+		{"malformed", 200, `{"w":`, false, true},
+		{"empty sample", 200, "", false, true},
+		{"wrong column", 200, `{"env":"prod"}`, false, true},
+		{"oversize", 200, strings.Repeat("x", 32769), false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := &proofFakeVL{candidates: []string{"prod"}, streams: map[string]bool{"prod": true}}
+			want := "prod"
+			if tc.rare {
+				f.candidates = append(f.candidates, "rare")
+				f.streams["rare"] = true
+				want = "prod,rare"
+			}
+			var samples atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_ = r.ParseForm()
+				q := r.Form.Get("query")
+				if strings.Contains(q, "extract_regexp") {
+					if samples.Add(1) == 2 && tc.rare {
+						if !strings.Contains(q, `"env"!="prod"`) {
+							t.Errorf("does not exclude first group %q", q)
+						}
+						_, _ = w.Write([]byte(`{"w":"rare","n":"1"}`))
+						return
+					}
+					if !strings.Contains(q, "| fields _stream | extract_regexp") || !strings.Contains(q, "| limit 4097") || !strings.Contains(q, "| limit 1025") {
+						t.Errorf("unbounded sample %q", q)
+					}
+					w.WriteHeader(tc.status)
+					_, _ = w.Write([]byte(tc.body))
+					return
+				}
+				f.ServeHTTP(w, r)
+			}))
+			defer srv.Close()
+			p := newInventoryTestProxyAt(t, srv.URL, 4)
+			p.metadataScanLimiter = newMetadataScanLimiter(8, 1, 0, 0.3, 1.5, nil)
+			got, ok := p.streamLabelValuesByProof(withNamesOnlyListing(context.Background()), "env", proofParams("*"))
+			wantSamples := int32(1)
+			if tc.rare {
+				wantSamples++
+			}
+			if samples.Load() != wantSamples || !ok || strings.Join(got, ",") != want || (f.count("/select/logsql/field_values") > 0) != tc.fallback {
+				t.Fatalf("samples %d values %v ok %v calls %v", samples.Load(), got, ok, f.calls)
+			}
+		})
+	}
+}
+
+// conformance: semantics/label-browser-cold-first-listing
+func TestUnscopedStreamLabelSingleRead(t *testing.T) {
+	checkStreamLabelSingleRead(t, "*")
+}
+
+// conformance: semantics/label-browser-cold-first-listing
+func TestSelectedStreamLabelSingleRead(t *testing.T) {
+	checkStreamLabelSingleRead(t, `{env="prod"}`)
+}
+
+func checkStreamLabelSingleRead(t *testing.T, query string) {
+	t.Helper()
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		_ = r.ParseForm()
+		if r.URL.Path != "/select/logsql/query" || !strings.Contains(r.Form.Get("query"), query) || !strings.Contains(r.Form.Get("query"), "| fields _stream | extract_regexp") {
+			t.Errorf("unexpected read %s", r.URL.Path)
+			http.Error(w, "unexpected", 500)
+			return
+		}
+		for i := witnessGroups - 1; i >= 0; i-- {
+			_, _ = w.Write([]byte(`{"w":"p` + strconv.Itoa(i) + `","n":"3"}` + "\n"))
+		}
+	}))
+	defer srv.Close()
+	p := newInventoryTestProxyAt(t, srv.URL, 4)
+	p.metadataScanLimiter = newMetadataScanLimiter(8, 1, 0, 0.3, 1.5, nil)
+	got, err := p.fetchPreferredLabelValues(context.Background(), "pod", proofParams(query))
+	if err != nil || len(got) != witnessGroups || calls.Load() != 1 {
+		t.Fatalf("values %d calls %d error %v", len(got), calls.Load(), err)
+	}
+	seen := make(map[string]bool, len(got))
+	for i, value := range got {
+		if i > 0 && value <= got[i-1] {
+			t.Fatalf("unordered or duplicate value at %d: %q", i, value)
+		}
+		seen[value] = true
+	}
+	for i := range witnessGroups {
+		if !seen["p"+strconv.Itoa(i)] {
+			t.Fatalf("lost pod %d", i)
+		}
+	}
+}
+
+// conformance: semantics/label-browser-cold-first-listing
+func TestStreamLabelProof_EmptySelector(t *testing.T) {
+	const query = `app:="none"`
+	for _, tc := range []struct {
+		name, body string
+		resolve    bool
+	}{
+		{"empty", "", false},
+		{"column without stream label", `{"_time":"2026-11-29T00:00:00Z"}`, true},
+		{"invalid witness", `{}`, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var checked, resolved atomic.Bool
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/select/logsql/query" {
+					resolved.Store(true)
+					writeProofValues(w, []string{"app"})
+					return
+				}
+				if strings.HasPrefix(r.FormValue("query"), query+"\n") {
+					checked.Store(true)
+					_, _ = w.Write([]byte(tc.body))
+				}
+			}))
+			defer srv.Close()
+			p := newInventoryTestProxyAt(t, srv.URL, 4)
+			p.metadataScanLimiter = newMetadataScanLimiter(8, 1, 0, 0.3, 1.5, nil)
+			got, err := p.fetchPreferredLabelValues(context.Background(), "app", proofParams(query))
+			if !checked.Load() || resolved.Load() != tc.resolve || err != nil || len(got) != 0 {
+				t.Fatalf("checked %v resolved %v values %v error %v", checked.Load(), resolved.Load(), got, err)
+			}
+		})
+	}
+}
+
+// conformance: semantics/label-browser-cold-first-listing
+func TestStreamLabelProof_CandidateBudget(t *testing.T) {
+	values := make([]string, 65)
+	if !fitsLabelProofBudget(values[:64]) || fitsLabelProofBudget(values) {
+		t.Fatal("proofs must accept 64 candidates and fall back at 65")
+	}
+}
