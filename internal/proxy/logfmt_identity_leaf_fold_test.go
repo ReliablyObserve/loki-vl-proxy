@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -129,7 +131,7 @@ func TestIdentityLeafFoldKeepsTheBound(t *testing.T) {
 func TestIdentityLeafFoldKeepsTheLeafSteps(t *testing.T) {
 	const first = `sum without (app) (count_over_time({app="a"} | logfmt [5m]))`
 	queries := []string{first, `count_over_time({app="a"} | logfmt [5m])`, `max without (path) (count_over_time({app="a"} | logfmt [5m]))`, `sum without (app) (rate({app="a"} | logfmt [5m]))`}
-	run := func(typed bool) (answers []string, reads []int, outcomes map[string]int) {
+	run := func(t *testing.T, typed bool, ago time.Duration) (answers []string, reads []int, outcomes map[string]int, folds int) {
 		identityLeafFoldOff.Store(!typed)
 		defer identityLeafFoldOff.Store(false)
 		srv, calls := flaggedWindowBackend(t, func(k int64) string { return fmt.Sprintf("id=%d path=/x", k%12) }, 12, time.Minute, 0)
@@ -142,7 +144,7 @@ func TestIdentityLeafFoldKeepsTheLeafSteps(t *testing.T) {
 		}
 		defer closeTestProxy(p)
 		p.identityWithoutLeadOff = true // one order of reads
-		end := time.Now().Add(-3 * time.Hour).Truncate(time.Minute)
+		end := time.Now().Add(-ago).Truncate(time.Minute)
 		for _, q := range queries {
 			params := url.Values{"query": {q}, "start": {fmt.Sprint(end.Add(-time.Hour).UnixNano())}, "end": {fmt.Sprint(end.UnixNano())}, "step": {"60"}}
 			rec := httptest.NewRecorder()
@@ -154,16 +156,31 @@ func TestIdentityLeafFoldKeepsTheLeafSteps(t *testing.T) {
 			p.statsExtentStores.wait()
 			reads = append(reads, len(calls()))
 		}
-		return answers, reads, queryStepsOutcomes(t, p)
-	}
-	want, wantReads, wantOutcomes := run(false)
-	got, gotReads, gotOutcomes := run(true)
-	for i, q := range queries {
-		if got[i] != want[i] {
-			t.Errorf("%s:\n got %.400s\nwant %.400s", q, got[i], want[i])
+		rec := httptest.NewRecorder()
+		p.metrics.Handler(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+		for _, line := range strings.Split(rec.Body.String(), "\n") {
+			if strings.HasPrefix(line, "loki_vl_proxy_internal_operation_total{") && strings.Contains(line, `outcome="leaf_folded"`) {
+				folds, _ = strconv.Atoi(line[strings.LastIndexByte(line, ' ')+1:])
+			}
 		}
+		return answers, reads, queryStepsOutcomes(t, p), folds
 	}
-	if fmt.Sprint(gotReads) != fmt.Sprint(wantReads) || fmt.Sprint(gotOutcomes) != fmt.Sprint(wantOutcomes) {
-		t.Errorf("reads %v, steps %v; the leaf written as JSON: reads %v, steps %v", gotReads, gotOutcomes, wantReads, wantOutcomes)
+	// A settled window, and one ending now, whose newest steps are read again on every ask.
+	for name, ago := range map[string]time.Duration{"settled": 3 * time.Hour, "ending now": 0} {
+		t.Run(name, func(t *testing.T) {
+			want, wantReads, wantOutcomes, wantFolds := run(t, false, ago)
+			got, gotReads, gotOutcomes, folds := run(t, true, ago)
+			for i, q := range queries {
+				if got[i] != want[i] {
+					t.Errorf("%s:\n got %.400s\nwant %.400s", q, got[i], want[i])
+				}
+			}
+			if folds == 0 || wantFolds != 0 {
+				t.Errorf("%d leaves folded, %d with the fold off", folds, wantFolds)
+			}
+			if fmt.Sprint(gotReads) != fmt.Sprint(wantReads) || gotOutcomes["stored"] != wantOutcomes["stored"] || gotOutcomes["miss"] != wantOutcomes["miss"] {
+				t.Errorf("reads %v, steps %v; the leaf written as JSON: reads %v, steps %v", gotReads, gotOutcomes, wantReads, wantOutcomes)
+			}
+		})
 	}
 }

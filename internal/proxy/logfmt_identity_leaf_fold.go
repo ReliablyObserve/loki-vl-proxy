@@ -95,14 +95,17 @@ func (p *Proxy) serveFoldedIdentityLeaf(w http.ResponseWriter, r *http.Request, 
 	}
 	maxBytes := p.limits().BufferedBackendBodyBytes
 	if !identityLeafFits(series, start, end, step, window, maxBytes) {
+		p.recordLogfmtIdentityLine("leaf_fold_past_bound", time.Time{})
 		return false
 	}
+	began := time.Now()
 	body, err := buildHitsRangeMetricMatrixStreamed(manualFunc, series, start, end, step, window, maxBytes,
 		&matrixFold{levels: []foldLevel{foldLevelOf(fold.agg)}, divide: fold.divide}, nil, context.Background())
 	if err != nil {
 		return false
 	}
 	fold.body, fold.folded = body, true
+	p.recordLogfmtIdentityLine("leaf_folded", began)
 	if run != nil {
 		run.lazyBody = func() []byte {
 			leaf, err := buildHitsRangeMetricMatrixStreamed(manualFunc, series, start, end, step, window, maxBytes, nil, nil, context.Background())
