@@ -1757,6 +1757,9 @@
     "semantics/unwrap-extraction-list-grouped-and-wide",
     "quality/query-range-settled-steps",
     "loki_api_v1_query_range"
+   ],
+   "fixes": [
+    "semantics/unwrap-bare-root-sum-series"
    ]
   },
   {
