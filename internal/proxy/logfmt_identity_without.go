@@ -167,19 +167,34 @@ func (p *Proxy) serveWithoutPastBound(w http.ResponseWriter, r *http.Request, qu
 		return 0, sumByScreenDeclined, nil
 	}
 	lineText := logfmtIdentityLineText(selector, lower.LogfmtIdentityLineBound(identityWithoutLineCeiling)...)
-	// The window's newest identityWithoutSlice is counted alone first: a slice past the ceiling settles the window, and
-	// the handlers then answer it as they would without this route (settled steps read and kept; nothing asked
-	// beside, nothing left running on the backend).
+	// The window's newest identityWithoutSlice is counted first (the window's own count starts beside it): a slice past
+	// the ceiling settles the window, and the handlers then answer it as they would without this route (settled steps
+	// read and kept; nothing asked beside, nothing left running on the backend).
+	// The count spans a step more before the window, as the identity route's own count does, so that count is answered
+	// from this one (lineBoundCounts) instead of another read.
+	countFrom := from.Add(-max(step, 0))
+	count := func() (within, known bool) {
+		return p.logfmtIdentityLinesWithin(ctx, lineText, countFrom, end, identityWithoutLineCeiling)
+	}
+	dropCount := func() {}
 	hedge := true
 	if sliceFrom := end.Add(-identityWithoutSlice); sliceFrom.After(from) {
+		if !p.flagScreenAskAfter && !p.identityWithoutLeadOff {
+			// The window's count runs beside the slice's, so a window within the ceiling does not wait for the slice
+			// before its count starts; a slice past the ceiling cancels it.
+			count, dropCount = p.countBesideSlice(ctx, lineText, countFrom, end)
+		}
 		w, k := p.logfmtIdentityLinesWithin(ctx, lineText, sliceFrom, end, identityWithoutLineCeiling)
 		if k && !w {
+			dropCount()
 			p.rememberIdentityWithout(ctx, memo, identityWithoutPast)
 			p.recordLogfmtIdentityLine("wrapped_without_past", started)
 			return 0, sumByScreenDeclined, nil
 		}
 		if counts, key := lineBoundCountOf(ctx, lineText, sliceFrom, end, identityWithoutLineCeiling); k {
-			if n, ok := counts.exact(key); ok && n < identityWithoutHedgeLines {
+			// A slice holding some lines but few is a live selection of few distinct lines, which the window holds few
+			// more of; an empty slice says nothing of the window.
+			if n, ok := counts.exact(key); ok && n > 0 && n < identityWithoutHedgeLines {
 				hedge = false
 			}
 		}
@@ -192,9 +207,7 @@ func (p *Proxy) serveWithoutPastBound(w http.ResponseWriter, r *http.Request, qu
 	if !p.flagScreenAskAfter && !p.identityWithoutLeadOff {
 		lead = startIdentityWithoutLead(r, ask)
 	}
-	// The count spans a step more before the window, as the identity route's own count does, so that count is answered
-	// from this one (lineBoundCounts) instead of another read.
-	within, known := p.logfmtIdentityLinesWithin(ctx, lineText, from.Add(-max(step, 0)), end, identityWithoutLineCeiling)
+	within, known := count()
 	if known && !within {
 		p.rememberIdentityWithout(ctx, memo, identityWithoutPast)
 		lead.drop()
@@ -212,6 +225,35 @@ func (p *Proxy) serveWithoutPastBound(w http.ResponseWriter, r *http.Request, qu
 		p.rememberIdentityWithout(ctx, memo, identityWithoutWithin)
 	}
 	return 0, sumByScreenDirty, lead
+}
+
+// countBesideSlice starts the window's bounded line count in the background: count waits for it, drop cancels it and
+// waits for it to end (nothing of it runs on after the request's answer).
+func (p *Proxy) countBesideSlice(ctx context.Context, lineText string, from, end time.Time) (count func() (within, known bool), drop func()) {
+	cctx, cancel := context.WithCancel(context.WithValue(ctx, lineBoundOwnWindowKey{}, true))
+	type result struct{ within, known bool }
+	done := make(chan result, 1)
+	go func() {
+		defer func() {
+			if v := recover(); v != nil {
+				done <- result{} // the panic value can hold query text, so it is not logged: the count is not known
+			}
+		}()
+		within, known := p.logfmtIdentityLinesWithin(cctx, lineText, from, end, identityWithoutLineCeiling)
+		done <- result{within, known}
+	}()
+	var res result
+	got := false
+	count = func() (bool, bool) {
+		if !got {
+			got, res = true, <-done
+		}
+		return res.within, res.known
+	}
+	return count, func() {
+		cancel()
+		count()
+	}
 }
 
 // identityWithoutLead is the identity route's answer of the range function asked while the window's distinct lines are

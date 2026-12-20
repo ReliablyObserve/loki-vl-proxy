@@ -70,9 +70,9 @@ func TestLogfmtIdentityWithoutCountsBeforeTheLineRead(t *testing.T) {
 				t.Fatalf("%d %.300s", got.Code, got.Body.String())
 			}
 			if tc.past {
-				// The window's newest slice is counted alone and settles it: no count of the whole window, no line read.
-				if count(first, "bound") != 1 || count(first, "line") != 0 {
-					t.Fatalf("calls %v: want the slice's count alone and no line read", first)
+				// The window's newest slice settles it (the window's own count, asked beside, is cancelled): no line read.
+				if n := count(first, "bound"); n < 1 || n > 2 || count(first, "line") != 0 {
+					t.Fatalf("calls %v: want the slice's count, the window's cancelled count at most, and no line read", first)
 				}
 				if strings.Contains(got.Body.String(), `"id"`) {
 					t.Fatalf("past the ceiling: %.300s, want the handlers' answer", got.Body.String())
@@ -252,6 +252,11 @@ func TestLogfmtIdentityWithoutAsksTheLeafBesideTheCount(t *testing.T) {
 					mu.Lock()
 					calls = append(calls, c)
 					mu.Unlock()
+					if c.span > 0 && c.span <= identityWithoutSlice+time.Second {
+						// The newest slice's count answers at once; the window's count (delayed) is still in flight.
+						_, _ = fmt.Fprintf(w, `{"n":"%d"}`+"\n", tc.distinct)
+						return
+					}
 					fwd.ServeHTTP(w, r)
 				}))
 				defer front.Close()
@@ -423,6 +428,97 @@ func TestLogfmtIdentityWithoutAsksTheHandlersBesideOnlyForABusySlice(t *testing.
 		}
 		if strings.Contains(rec.Body.String(), `"id"`) {
 			t.Fatalf("past the ceiling: %.300s, want the handlers' answer", rec.Body.String())
+		}
+	})
+}
+
+// The window's count starts beside the newest slice's, not after it (a window within the ceiling does not wait for the
+// slice), and an empty slice, which says nothing of the window, asks the handlers beside the count as a busy one does.
+//
+// conformance: semantics/logfmt-without-parsed-labels-dropped, semantics/logfmt-identity-without-busy-service
+func TestLogfmtIdentityWithoutCountsTheWindowBesideTheSlice(t *testing.T) {
+	const q = `sum without (app) (count_over_time({app="a"} | logfmt [1m]))`
+	run := func(t *testing.T, sliceLines int, distinct int64, holdSliceForWindow, holdWindowForHandlers bool) (calls []string, body string) {
+		srv, backendCalls := flaggedWindowBackend(t, func(k int64) string { return fmt.Sprintf("id=%d path=/x", k%distinct) }, distinct, time.Minute, 0)
+		defer srv.Close()
+		target, _ := url.Parse(srv.URL)
+		fwd := httputil.NewSingleHostReverseProxy(target)
+		windowSeen := make(chan struct{})
+		handlersSeen := make(chan struct{})
+		var onceW, onceH sync.Once
+		front := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			raw, _ := io.ReadAll(r.Body)
+			r.Body = io.NopCloser(bytes.NewReader(raw))
+			form, _ := url.ParseQuery(string(raw))
+			query := form.Get("query")
+			switch {
+			case r.URL.Path == "/select/logsql/stats_query_range" && !strings.Contains(query, "_msg) count() as c"):
+				onceH.Do(func() { close(handlersSeen) })
+			case strings.Contains(query, "count_uniq("):
+				from, _ := parseVLStatsTime(form.Get("start"))
+				to, _ := parseVLStatsTime(form.Get("end"))
+				if time.Duration(to-from) <= identityWithoutSlice+time.Second {
+					if holdSliceForWindow {
+						select {
+						case <-windowSeen:
+						case <-time.After(10 * time.Second):
+						}
+					}
+					_, _ = fmt.Fprintf(w, `{"n":"%d"}`+"\n", sliceLines)
+					return
+				}
+				onceW.Do(func() { close(windowSeen) })
+				if holdWindowForHandlers {
+					select {
+					case <-handlersSeen:
+					case <-time.After(10 * time.Second):
+					}
+				}
+			}
+			fwd.ServeHTTP(w, r)
+		}))
+		defer front.Close()
+		p, err := New(Config{BackendURL: front.URL, Cache: cache.New(60*time.Second, 1000), LogLevel: "error",
+			LabelStyle: LabelStyleUnderscores, MetadataFieldMode: MetadataFieldModeTranslated, MaxStatsQuerySeries: 100})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer closeTestProxy(p)
+		end := time.Now().Add(-3 * time.Hour).Truncate(time.Minute)
+		params := url.Values{"query": {q}, "start": {fmt.Sprint(end.Add(-time.Hour).UnixNano())}, "end": {fmt.Sprint(end.UnixNano())}, "step": {"60"}}
+		rec := httptest.NewRecorder()
+		p.lowercaseQueryKeywords(p.handleQueryRange)(rec, httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range?"+params.Encode(), nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%d %.300s", rec.Code, rec.Body.String())
+		}
+		return backendCalls(), rec.Body.String()
+	}
+	t.Run("the window's count is asked while the slice's is still in flight", func(t *testing.T) {
+		start := time.Now()
+		run(t, 7, 12, true, false)
+		if time.Since(start) > 8*time.Second {
+			t.Fatal("the slice's count waited for the window's count to be asked: the counts are not asked together")
+		}
+	})
+	t.Run("a slice past the ceiling settles the window and cancels its count", func(t *testing.T) {
+		calls, body := run(t, identityWithoutLineCeiling+5, identityWithoutLineCeiling+5, false, false)
+		if strings.Contains(body, `"id"`) {
+			t.Fatalf("past the ceiling: %.300s, want the handlers' answer", body)
+		}
+		for _, c := range calls {
+			if strings.HasPrefix(c, "line") {
+				t.Fatalf("calls %v: a line read of a window the slice settled", calls)
+			}
+		}
+	})
+	t.Run("an empty slice asks the handlers beside the count", func(t *testing.T) {
+		calls, body := run(t, 0, identityWithoutLineCeiling+5, false, true)
+		asked := false
+		for _, c := range calls {
+			asked = asked || strings.HasPrefix(c, "other")
+		}
+		if !asked || strings.Contains(body, `"id"`) {
+			t.Fatalf("handlers asked = %v, want true and the handlers' answer (calls %v, body %.200s)", asked, calls, body)
 		}
 	})
 }

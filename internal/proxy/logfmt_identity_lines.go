@@ -448,7 +448,7 @@ func (p *Proxy) logfmtIdentityLinesWithin(ctx context.Context, text string, from
 	if within, ok := counts.within(key, int64(budget)); ok {
 		return within, true
 	}
-	if counts.awaitRead(ctx, key) {
+	if counts.awaitRead(ctx, key, ctx.Value(lineBoundOwnWindowKey{}) != nil) {
 		if within, ok := counts.within(key, int64(budget)); ok {
 			return within, true
 		}
@@ -489,6 +489,9 @@ func logfmtIdentityLinesCounted(ctx context.Context, text string, from, to time.
 // (serveFlagsNeutral) and its leaf's line read count one window, each under its own budget, and the later count reads
 // the earlier one when it tells.
 type lineBoundCountsKey struct{}
+
+// lineBoundOwnWindowKey marks a count that waits only for the reads of its own window (see awaitRead).
+type lineBoundOwnWindowKey struct{}
 
 type lineBoundKey struct {
 	text     string
@@ -592,14 +595,17 @@ func (c *lineBoundCounts) startRead(k lineBoundKey) (done func()) {
 
 // awaitRead waits, until ctx ends, for the reads in flight of the same lines over a window holding k's or inside it (the
 // windows a held count answers from: within), and reports whether it waited.
-func (c *lineBoundCounts) awaitRead(ctx context.Context, k lineBoundKey) bool {
+//
+// ownWindow waits for the reads of k's own window only: a count asked beside a slice's count of the same window does not
+// wait for it (that is what the beside asks for).
+func (c *lineBoundCounts) awaitRead(ctx context.Context, k lineBoundKey, ownWindow bool) bool {
 	if c == nil {
 		return false
 	}
 	c.mu.Lock()
 	var waits []chan struct{}
 	for other, ch := range c.reading {
-		if other.text != k.text || other == k {
+		if other.text != k.text || other == k || ownWindow {
 			continue
 		}
 		if other.from <= k.from && k.to <= other.to || k.from <= other.from && other.to <= k.to {
