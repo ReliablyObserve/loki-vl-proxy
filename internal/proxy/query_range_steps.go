@@ -244,8 +244,8 @@ func (p *Proxy) queryStepsFor(r *http.Request, logqlQuery string) (queryStepsGri
 	prefix := queryStepsKeyPrefix
 	// Root extrema are independent of bucket partitioning. Keep them separate
 	// from generic steps and from peers without the merged sample check.
-	if !orderedOK && p.queryPlanLowering && hasParserStage(logqlQuery, "json") {
-		if spec, ok := p.bareParserMetricSpec(p.labelsFor(r.Context()), logqlQuery); ok && rootStepsAdmitted(spec) {
+	if !orderedOK && p.queryPlanLowering && (hasParserStage(logqlQuery, "json") || hasParserStage(logqlQuery, "logfmt")) {
+		if spec, ok := p.bareParserMetricSpec(p.labelsFor(r.Context()), logqlQuery); ok && rootStepsAdmitted(spec, hasParserStage(logqlQuery, "json")) {
 			_, _, _, g.root = p.rootWindowOf(r, time.Time{}, logqlQuery, spec, startNs, endNs, g.step)
 			if !g.root {
 				return skip("root_window")
@@ -274,10 +274,17 @@ func (p *Proxy) queryStepsFor(r *http.Request, logqlQuery string) (queryStepsGri
 // independent of the bucket partition, and sum over time, whose per-bucket sums the merge folds in time order from the
 // first bucket of each step's window (mergeUnwrapBuckets), the same number whichever request evaluated the step. It
 // excludes unit conversions and guarded filters whose error selection has not been verified across independently read
-// gaps. Avg, first, last, stddev and stdvar over time are not admitted: their folds are not proven per step here.
-func rootStepsAdmitted(spec bareParserMetricCompatSpec) bool {
-	return (spec.funcName == "min_over_time" || spec.funcName == "max_over_time" || spec.funcName == "sum_over_time") &&
-		spec.unwrapConv == "" && spec.guardedSelect == ""
+// gaps. After a logfmt parser only the sum is admitted: a logfmt min or max stays with the extremum read of the listed
+// stats mechanism. Avg, first, last, stddev and stdvar over time are not admitted: their folds are not proven per step
+// here.
+func rootStepsAdmitted(spec bareParserMetricCompatSpec, json bool) bool {
+	if spec.unwrapConv != "" || spec.guardedSelect != "" {
+		return false
+	}
+	if spec.funcName == "sum_over_time" {
+		return true
+	}
+	return json && (spec.funcName == "min_over_time" || spec.funcName == "max_over_time")
 }
 
 // queryStepsShape reports whether the window evaluator can answer query at

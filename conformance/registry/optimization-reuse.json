@@ -58,7 +58,7 @@
     "helper": "rootStepsAdmitted",
     "uses": [
       {
-        "family": "bare and listed JSON min, max and sum over time (bucket merge, time chunks, scalar operand)",
+        "family": "bare and listed JSON min, max and sum over time, and bare and listed logfmt sum over time (bucket merge, time chunks, scalar operand)",
         "callers": [
           "query_range_steps.go#queryStepsFor"
         ],
@@ -74,7 +74,7 @@
         "case": "semantics/unwrap-over-time-range-windows"
       },
       {
-        "family": "listed logfmt min and max",
+        "family": "logfmt min and max over time",
         "status": "excluded",
         "reason": "The settled-steps admission of rootStepsAdmitted stays with the evaluator's settled steps: a sample the list reads can be vetoed by the conversion check of another line of the window. A root listed min or max is read from VictoriaLogs' extremum by the listed-stats-read mechanism instead, whose gate and witnesses classify every row in the same read and send any flagged one to the raw rows.",
         "case": "semantics/unwrap-extraction-list-grouped-and-wide"
@@ -96,12 +96,6 @@
         "status": "excluded",
         "reason": "Conversion and filter errors require evaluation over the complete window (same exclusion as the extrema).",
         "case": "semantics/unwrap-over-time-range-windows"
-      },
-      {
-        "family": "bare and listed logfmt sum over time",
-        "status": "candidate",
-        "reason": "A logfmt root sum is answered by the evaluator without kept steps (TestQueryRangeStepsRootSum asserts no hit or partial). Admitting it needs the conversion veto of a gap line proven, as for the listed logfmt min and max.",
-        "case": "semantics/unwrap-extraction-list-grouped-and-wide"
       }
     ]
   },

@@ -54,13 +54,12 @@ func TestQueryRangeStepsRootSum(t *testing.T) {
 	}
 	for _, tc := range []struct {
 		name, parser, query string
-		kept                bool
 	}{
-		{"bare json", "json", `sum_over_time({app="dw"} | json | unwrap amount [5m])`, true},
-		{"json list of plain keys", "json", `sum_over_time({app="dw"} | json route,status,amount | unwrap amount [5m])`, true},
-		{"json list with an alias", "json", `sum_over_time({app="dw"} | json route="route",status="status",amount="amount" | unwrap amount [5m])`, true},
-		{"bare logfmt", "logfmt", `sum_over_time({app="dw"} | logfmt | unwrap amount [5m])`, false},
-		{"logfmt list of plain keys", "logfmt", `sum_over_time({app="dw"} | logfmt route,status,amount | unwrap amount [5m])`, false},
+		{"bare json", "json", `sum_over_time({app="dw"} | json | unwrap amount [5m])`},
+		{"json list of plain keys", "json", `sum_over_time({app="dw"} | json route,status,amount | unwrap amount [5m])`},
+		{"json list with an alias", "json", `sum_over_time({app="dw"} | json route="route",status="status",amount="amount" | unwrap amount [5m])`},
+		{"bare logfmt", "logfmt", `sum_over_time({app="dw"} | logfmt | unwrap amount [5m])`},
+		{"logfmt list of plain keys", "logfmt", `sum_over_time({app="dw"} | logfmt route,status,amount | unwrap amount [5m])`},
 	} {
 		rows := rowsOf(tc.parser)
 		t.Run(tc.name, func(t *testing.T) {
@@ -96,13 +95,6 @@ func TestQueryRangeStepsRootSum(t *testing.T) {
 				if code != http.StatusOK || !bytes.Equal(got, want(w)) {
 					t.Fatalf("shift %v: %d answer differs from the uncached one\n got %.300s", st.shift, code, got)
 				}
-				if !tc.kept {
-					// A logfmt root sum is not kept: its steps stay with the evaluator, the answer is the uncached one.
-					if trace := h.Get(vlStepsHeader); strings.Contains(trace, "cache=hit") || strings.Contains(trace, "cache=partial") {
-						t.Fatalf("shift %v: steps %q kept for a logfmt sum", st.shift, trace)
-					}
-					continue
-				}
 				if trace := h.Get(vlStepsHeader); st.steps != "" && !strings.Contains(trace, st.steps) || strings.Contains(trace, "admission=evaluator") {
 					t.Fatalf("shift %v: steps %q, want %q", st.shift, trace, st.steps)
 				}
@@ -119,28 +111,46 @@ func TestQueryRangeStepsRootSum(t *testing.T) {
 //
 // conformance: quality/query-range-settled-steps
 func TestQueryRangeStepsRootSumConversionError(t *testing.T) {
-	start := time.Unix(1_700_000_000, 0).UTC().Truncate(time.Hour)
-	var rows []vlemu.Row
-	for i := -60; i < 450; i++ {
-		rows = append(rows, dynWindowRow(start.Add(time.Duration(i)*10*time.Second).UnixNano(), "a", "json", map[string]string{"route": []string{"a", "b"}[(i+60)%2]}, float64((i+60)%17)))
-	}
-	rows = append(rows, vlemu.Row{TS: start.Add(62 * time.Minute).UnixNano(), Stream: `{app="dw",pod="a"}`, Msg: `{"amount":"x7","route":"a"}`, Raw: "x7"})
-	backend := httptest.NewServer((&vlemu.Emulator{T: t, Rows: rows, Field: "amount", Version: "v1.54.0"}).Handler())
-	defer backend.Close()
-	q := `sum_over_time({app="dw"} | json route,amount | unwrap amount [5m])`
-	on, off := rootSumProxy(t, backend.URL, true), rootSumProxy(t, backend.URL, false)
-	clean := extentWindow{start, start.Add(time.Hour), 10 * time.Second}
-	if code, _, _ := queryStepsGet(t, on, q, clean); code != http.StatusOK {
-		t.Fatalf("clean window: %d", code)
-	}
-	moved := extentWindow{start.Add(3 * time.Minute), start.Add(63 * time.Minute), 10 * time.Second}
-	wantCode, want, _ := queryStepsGet(t, off, q, moved)
-	gotCode, got, h := queryStepsGet(t, on, q, moved)
-	if wantCode != http.StatusBadRequest || gotCode != wantCode || !bytes.Equal(got, want) {
-		t.Fatalf("moved over the bad value: %d %.200s, want %d %.200s", gotCode, got, wantCode, want)
-	}
-	if trace := h.Get(vlStepsHeader); !strings.Contains(trace, "fallback=root_gap_error") {
-		t.Fatalf("trace %q", trace)
+	for _, tc := range []struct {
+		name, parser, query string
+		rejects             bool // the uncached answer is Loki's 400 over the bad value
+	}{
+		{"json list", "json", `sum_over_time({app="dw"} | json route,amount | unwrap amount [5m])`, true},
+		{"bare logfmt", "logfmt", `sum_over_time({app="dw"} | logfmt | unwrap amount [5m])`, true},
+		// The emulator's lookup does not give the 400 of a listed logfmt value the conversion rejects: the uncached
+		// answer here is a 200, and the steps must give the same one. The 400 of a listed logfmt value is held by the
+		// recorded differential of semantics/unwrap-extraction-list-grouped-and-wide.
+		{"logfmt list", "logfmt", `sum_over_time({app="dw"} | logfmt route,amount | unwrap amount [5m])`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			start := time.Unix(1_700_000_000, 0).UTC().Truncate(time.Hour)
+			var rows []vlemu.Row
+			for i := -60; i < 450; i++ {
+				rows = append(rows, dynWindowRow(start.Add(time.Duration(i)*10*time.Second).UnixNano(), "a", tc.parser, map[string]string{"route": []string{"a", "b"}[(i+60)%2]}, float64((i+60)%17)))
+			}
+			bad := vlemu.Row{TS: start.Add(62 * time.Minute).UnixNano(), Stream: `{app="dw",pod="a"}`, Msg: `{"amount":"x7","route":"a"}`, Raw: "x7"}
+			if tc.parser == "logfmt" {
+				bad.Msg = `amount=x7 route=a`
+			}
+			rows = append(rows, bad)
+			backend := httptest.NewServer((&vlemu.Emulator{T: t, Rows: rows, Field: "amount", Version: "v1.54.0"}).Handler())
+			defer backend.Close()
+			q := tc.query
+			on, off := rootSumProxy(t, backend.URL, true), rootSumProxy(t, backend.URL, false)
+			clean := extentWindow{start, start.Add(time.Hour), 10 * time.Second}
+			if code, _, _ := queryStepsGet(t, on, q, clean); code != http.StatusOK {
+				t.Fatalf("clean window: %d", code)
+			}
+			moved := extentWindow{start.Add(3 * time.Minute), start.Add(63 * time.Minute), 10 * time.Second}
+			wantCode, want, _ := queryStepsGet(t, off, q, moved)
+			gotCode, got, h := queryStepsGet(t, on, q, moved)
+			if tc.rejects && wantCode != http.StatusBadRequest || gotCode != wantCode || !bytes.Equal(got, want) {
+				t.Fatalf("moved over the bad value: %d %.200s, want %d %.200s", gotCode, got, wantCode, want)
+			}
+			if trace := h.Get(vlStepsHeader); tc.rejects && !strings.Contains(trace, "fallback=root_gap_error") {
+				t.Fatalf("trace %q", trace)
+			}
+		})
 	}
 }
 
@@ -225,5 +235,26 @@ func TestQueryRangeStepsRootSumScalarOperand(t *testing.T) {
 	}
 	if got := queryStepsOutcomes(t, on); got["partial"] == 0 {
 		t.Fatalf("the moved window did not reuse the sum's steps: %v", got)
+	}
+}
+
+// A logfmt min or max over time at the root keeps its steps with the evaluator: only the sum is admitted for logfmt
+// (the extrema of a listed logfmt read are the listed-stats-read mechanism's).
+//
+// conformance: quality/query-range-settled-steps
+func TestQueryRangeStepsRootLogfmtExtremaNotAdmitted(t *testing.T) {
+	start := time.Unix(1_700_000_000, 0).UTC().Truncate(time.Hour)
+	var rows []vlemu.Row
+	for i := -60; i < 450; i++ {
+		rows = append(rows, dynWindowRow(start.Add(time.Duration(i)*10*time.Second).UnixNano(), "a", "logfmt", map[string]string{"route": []string{"a", "b"}[(i+60)%2]}, float64((i+60)%17)))
+	}
+	backend := httptest.NewServer((&vlemu.Emulator{T: t, Rows: rows, Field: "amount", Version: "v1.54.0"}).Handler())
+	defer backend.Close()
+	on := rootSumProxy(t, backend.URL, true)
+	for _, fn := range []string{"max_over_time", "min_over_time"} {
+		_, _, h := queryStepsGet(t, on, fn+`({app="dw"} | logfmt route,amount | unwrap amount [5m])`, extentWindow{start, start.Add(time.Hour), 60 * time.Second})
+		if trace := h.Get(vlStepsHeader); !strings.Contains(trace, "admission=evaluator") {
+			t.Fatalf("%s: steps %q, want the evaluator's", fn, trace)
+		}
 	}
 }
