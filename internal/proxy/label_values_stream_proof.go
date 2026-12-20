@@ -149,18 +149,34 @@ func (p *Proxy) streamLabelValuesByProof(ctx context.Context, field string, para
 // exactStreamCandidate accepts only a single equality on the resolved field.
 // The value is a hint until both stream probes succeed.
 func exactStreamCandidate(field, query string) string {
-	// The translator emits a field, := and a quoted literal. Consume only
-	// that token sequence, without reparsing the query or accepting a prefix.
+	name, value := exactLabelPredicate(query)
+	if name != field {
+		return ""
+	}
+	return value
+}
+
+func streamEqualityText(field, value string) string {
+	return logsql.StreamFilter{Matchers: []logsql.LabelMatcher{{Name: strconv.Quote(field), Op: "=", Value: value}}}.String()
+}
+
+func exactLabelPredicate(query string) (string, string) {
 	sc := logsql.NewScanner(query)
 	name := sc.Next()
-	if (name.Typ != logsql.TokIdent && name.Typ != logsql.TokString) || name.Val != field || sc.Next().Typ != logsql.TokColonEq {
-		return ""
+	stream := name.Typ == logsql.TokLBrace
+	op := logsql.TokColonEq
+	if stream {
+		name = sc.Next()
+		op = logsql.TokEq
+	}
+	if (name.Typ != logsql.TokIdent && name.Typ != logsql.TokString) || sc.Next().Typ != op {
+		return "", ""
 	}
 	value := sc.Next()
-	if value.Typ != logsql.TokString || sc.Next().Typ != logsql.TokEOF {
-		return ""
+	if value.Typ != logsql.TokString || (stream && sc.Next().Typ != logsql.TokRBrace) || sc.Next().Typ != logsql.TokEOF {
+		return "", ""
 	}
-	return value.Val
+	return name.Val, value.Val
 }
 
 // streamProofCandidates avoids a column listing when the resolved field
