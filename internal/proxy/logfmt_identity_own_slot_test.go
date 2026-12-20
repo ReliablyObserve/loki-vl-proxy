@@ -86,8 +86,8 @@ func TestLogfmtIdentityWithoutReadsBesideItsOwnCount(t *testing.T) {
 	const q = `sum without (app) (count_over_time({app="a"} | logfmt [5m]))`
 	type seen struct {
 		readBeforeCount, readCancelled, listed, handlersBesideCount, listingWaited bool
-		maxInUse                                                    int
-		body                                                        string
+		maxInUse                                                                   int
+		body                                                                       string
 	}
 	run := func(t *testing.T, sliceLines, distinct int64, otherHoldsSlot bool) seen {
 		srv, _ := flaggedWindowBackend(t, func(k int64) string { return fmt.Sprintf("id=%d path=/x", k%12) }, distinct, time.Minute, 0)
