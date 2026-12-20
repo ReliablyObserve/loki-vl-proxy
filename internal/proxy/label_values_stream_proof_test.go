@@ -388,3 +388,67 @@ func TestStreamLabelProof_ExactWindow(t *testing.T) {
 		})
 	}
 }
+
+// conformance: semantics/label-browser-cold-first-listing
+func TestStreamLabelProof_BoundedWitnesses(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		status   int
+		body     string
+		rare     bool
+		fallback bool
+	}{
+		{"complete", 200, `{"witness":"prod","n":"1"}`, false, false},
+		{"missed rare value", 200, `{"witness":"prod","n":"513"}`, true, false},
+		{"missing count", 200, `{"witness":"prod"}`, false, true},
+		{"excess count", 200, `{"witness":"prod","n":"514"}`, false, true},
+		{"zero count", 200, `{"witness":"prod","n":"0"}`, false, true},
+		{"partial", 206, `{"witness":"prod","n":"1"}`, false, true},
+		{"malformed", 200, `{"witness":`, false, true},
+		{"empty sample", 200, "", false, true},
+		{"wrong column", 200, `{"env":"prod"}`, false, true},
+		{"oversize", 200, strings.Repeat("x", 32769), false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := &proofFakeVL{candidates: []string{"prod"}, streams: map[string]bool{"prod": true}}
+			want := "prod"
+			if tc.rare {
+				f.candidates = append(f.candidates, "rare")
+				f.streams["rare"] = true
+				want = "prod,rare"
+			}
+			var samples atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_ = r.ParseForm()
+				q := r.Form.Get("query")
+				if strings.Contains(q, "extract_regexp") {
+					if samples.Add(1) == 2 && tc.rare {
+						if !strings.Contains(q, `"env"!="prod"`) {
+							t.Errorf("does not exclude first group %q", q)
+						}
+						_, _ = w.Write([]byte(`{"witness":"rare","n":"1"}`))
+						return
+					}
+					if !strings.Contains(q, "| fields _stream | extract_regexp") || !strings.Contains(q, "| limit 513") || !strings.Contains(q, "| limit 65") {
+						t.Errorf("unbounded sample %q", q)
+					}
+					w.WriteHeader(tc.status)
+					_, _ = w.Write([]byte(tc.body))
+					return
+				}
+				f.ServeHTTP(w, r)
+			}))
+			defer srv.Close()
+			p := newInventoryTestProxyAt(t, srv.URL, 4)
+			p.metadataScanLimiter = newMetadataScanLimiter(8, 1, 0, 0.3, 1.5, nil)
+			got, ok := p.streamLabelValuesByProof(withNamesOnlyListing(context.Background()), "env", proofParams("*"))
+			wantSamples := int32(1)
+			if tc.rare {
+				wantSamples++
+			}
+			if samples.Load() != wantSamples || !ok || strings.Join(got, ",") != want || (f.count("/select/logsql/field_values") > 0) != tc.fallback {
+				t.Fatalf("samples %d values %v ok %v calls %v", samples.Load(), got, ok, f.calls)
+			}
+		})
+	}
+}

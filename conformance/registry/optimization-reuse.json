@@ -749,5 +749,36 @@
         "case": "quality/index-volume-settled-segments"
       }
     ]
+  },
+  {
+    "mechanism": "bounded-label-groups",
+    "package": "internal/proxy",
+    "helper": "boundedLabelGroups",
+    "uses": [
+      {
+        "family": "stream label values",
+        "callers": [
+          "label_values_stream_proof.go#boundedStreamWitnesses"
+        ],
+        "case": "semantics/label-browser-cold-first-listing",
+        "test": "TestStreamLabelProof_BoundedWitnesses"
+      },
+      {
+        "family": "derived service names",
+        "callers": [
+          "drilldown.go#serviceNameValuesFromNativeFields"
+        ],
+        "case": "semantics/label-browser-cold-first-listing",
+        "test": "TestServiceValueGroups"
+      }
+    ],
+    "reviews": [
+      {
+        "family": "label names",
+        "status": "excluded",
+        "reason": "A group of values cannot prove the set of fields.",
+        "case": "semantics/label-browser-cold-first-listing"
+      }
+    ]
   }
 ]

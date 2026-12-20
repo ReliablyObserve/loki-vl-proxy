@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Detailed query history groups VictoriaLogs attempts, errors, consumed bytes and elapsed time by operation for primary and cold reads. Basic and disabled analytics keep their existing behavior.
 
+### Changed
+
+- Cold label value lookups can verify stream labels and derived service names with bounded reads. Incomplete evidence falls back to the existing listing paths.
+
 ## [2.489.4] - 2026-12-20
 
 ### Changed

@@ -6,6 +6,13 @@ proves:
   - data-probing-and-freshness
 consumer: explore
 why: |
+  TestStreamLabelProof_BoundedWitnesses verifies the row bound and the
+  second read for values outside the first group. TestServiceValueGroups
+  and TestServiceEmptyProof exercise derived names, overflow, empty
+  selectors and incomplete backend responses. TestLabelValuesStreamProofOnVictoriaLogs
+  runs both strategies against complete listings on both pinned versions.
+  TestCompat_ExactLabelValuesIgnoreShadowingMetadata compares app, env,
+  pod and service_name with Loki over one and six hours.
   For /label/env/values with {env="production"}, a single equality on the
   resolved field supplies one candidate. TestStreamLabelProof_ExactCandidate
   checks that the column listing is skipped and both stream probes run.
