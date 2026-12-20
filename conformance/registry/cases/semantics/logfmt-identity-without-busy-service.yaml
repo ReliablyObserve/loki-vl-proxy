@@ -31,12 +31,15 @@ why: |
 
   Performance review of the exact answer, for the owner to decide as a follow-up:
   1. What runs now: a bounded distinct-line count (stops at 2,001 lines) of the window's newest ten minutes, alone: past
-     it the handlers answer as without this route (settled steps read and kept); otherwise the whole window is counted,
-     the identity route's own read (its listings) asked beside that count and dropped when the count is past the ceiling,
-     and the handlers' answer asked beside it too when that slice holds a quarter of the ceiling's lines or more (a
-     quiet slice leaves the handlers to be asked after the count, if the window is past the ceiling after all); within
-     the ceiling the identity route's per-line read and the proxy-side fold, kept per settled step; past it the
-     handlers' answer at the handlers' time (the verdict is kept on the replica for ten minutes).
+     it the handlers answer as without this route (settled steps read and kept); otherwise the whole window is counted.
+     After a slice with lines the identity route's own read is asked beside that count (its line read in the
+     heavy-query slot the count leaves free, never past the capacity and never while another request holds or waits
+     for a slot; with the default two slots the count and the read hold both meanwhile) and dropped when the count is
+     past the ceiling; the handlers' answer is asked beside the count when the slice holds no line or at least a
+     quarter of the ceiling's lines. After an empty slice no identity read starts before the verdict. Within the
+     ceiling the identity route's per-line read and the proxy-side fold, kept per settled step; past it the handlers'
+     answer at the handlers' time (the verdict is kept on the replica for ten minutes, memory only: one one-byte entry
+     per range function and window length in the replica's size-bounded cache).
   2. What else could answer it: (a) fold from per-hour summaries of a window's distinct lines kept by the proxy index
      layer (each settled hour read once, in the background and under the bulk-work priority rule; a moved or refreshed
      window sums cached hours and reads the newest one); (b) a witness screen on VictoriaLogs: one count of the lines

@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"net/http"
 	"strconv"
+	"sync/atomic"
 	"time"
 
 	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
@@ -170,7 +171,7 @@ func (p *Proxy) serveWithoutPastBound(w http.ResponseWriter, r *http.Request, qu
 	// The window's newest identityWithoutSlice is counted alone first: a slice past the ceiling settles the window, and
 	// the handlers then answer it as they would without this route (settled steps read and kept; nothing asked
 	// beside, nothing left running on the backend).
-	hedge := true
+	hedge, emptySlice := true, false
 	if sliceFrom := end.Add(-identityWithoutSlice); sliceFrom.After(from) {
 		w, k := p.logfmtIdentityLinesWithin(ctx, lineText, sliceFrom, end, identityWithoutLineCeiling)
 		if k && !w {
@@ -179,8 +180,11 @@ func (p *Proxy) serveWithoutPastBound(w http.ResponseWriter, r *http.Request, qu
 			return 0, sumByScreenDeclined, nil
 		}
 		if counts, key := lineBoundCountOf(ctx, lineText, sliceFrom, end, identityWithoutLineCeiling); k {
-			if n, ok := counts.exact(key); ok && n < identityWithoutHedgeLines {
-				hedge = false
+			// A slice holding some lines but few is a live selection of few distinct lines, which the window holds few
+			// more of; an empty slice says nothing of the window.
+			if n, ok := counts.exact(key); ok {
+				emptySlice = n == 0
+				hedge = emptySlice || n >= identityWithoutHedgeLines
 			}
 		}
 	}
@@ -189,12 +193,15 @@ func (p *Proxy) serveWithoutPastBound(w http.ResponseWriter, r *http.Request, qu
 	// The identity route's answer is asked beside the count too (its own bound waits for this count, lineBoundCounts), so a
 	// window within the ceiling does not wait for the count before its listings run. Past the ceiling it is dropped.
 	var lead *identityWithoutLead
-	if !p.flagScreenAskAfter && !p.identityWithoutLeadOff {
-		lead = startIdentityWithoutLead(r, ask)
+	// The lead's line read starts beside the count, in the heavy-query slot the count leaves free (acquireBeside). After
+	// an empty slice the handlers are asked beside the count instead, and the identity route waits for the verdict.
+	own := new(atomic.Int32)
+	if !emptySlice && !p.flagScreenAskAfter && !p.identityWithoutLeadOff {
+		lead = startIdentityWithoutLead(r.WithContext(context.WithValue(ctx, ownSlotsKey{}, own)), ask)
 	}
 	// The count spans a step more before the window, as the identity route's own count does, so that count is answered
 	// from this one (lineBoundCounts) instead of another read.
-	within, known := p.logfmtIdentityLinesWithin(ctx, lineText, from.Add(-max(step, 0)), end, identityWithoutLineCeiling)
+	within, known := p.logfmtIdentityLinesWithin(context.WithValue(ctx, ownCountKey{}, own), lineText, from.Add(-max(step, 0)), end, identityWithoutLineCeiling)
 	if known && !within {
 		p.rememberIdentityWithout(ctx, memo, identityWithoutPast)
 		lead.drop()
@@ -266,7 +273,7 @@ func (l *identityWithoutLead) drop() {
 const identityWithoutSlice = 10 * time.Minute
 
 // identityWithoutHedgeLines is the distinct lines the newest slice holds from which the handlers' answer is asked
-// beside the whole window's count: a slice well under it (a quarter of the ceiling) is a window that almost always
+// beside the whole window's count (an empty slice says nothing of the window and asks them too): a slice holding some lines but well under it (a quarter of the ceiling) is a window that almost always
 // holds the ceiling's lines or fewer, and asking the handlers beside would only share the backend's time with the
 // count and the identity route's two listings (measured on a small selection: those three take 40 ms each alone and
 // 75 ms each together with the handlers' read). A window that proves past the ceiling after all asks the
