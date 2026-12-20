@@ -29,6 +29,27 @@ type visibilityProof struct {
 	Visibility *metrics.QueryVisibility `json:"visibility"`
 }
 
+func checkOperationCosts(t *testing.T, pool string, backend metrics.BackendAttempts) {
+	t.Helper()
+	var calls, errors int
+	var bytes, duration int64
+	seen := map[string]bool{}
+	for _, op := range backend.Operations {
+		if seen[op.Operation] || op.Operation == "" || op.Calls <= 0 || op.Errors < 0 || op.Errors > op.Calls || op.Bytes < 0 || op.DurationUS < 0 {
+			t.Fatalf("%s invalid operation %+v", pool, op)
+		}
+		seen[op.Operation] = true
+		calls += op.Calls
+		errors += op.Errors
+		bytes += op.Bytes
+		duration += op.DurationUS
+	}
+	// Each operation rounds down to microseconds separately.
+	if calls != backend.Calls || errors != backend.Errors || bytes != backend.Bytes || duration > backend.DurationUS || backend.DurationUS-duration > int64(max(0, len(seen)-1)) {
+		t.Fatalf("%s operations do not reconcile with transport totals: %+v", pool, backend)
+	}
+}
+
 // Only the test stack receives the test credential. Never print the admin
 // response or copy caller identities or queries into the proof.
 func visibilityRecord(t *testing.T, base, tag string) metrics.CallerRequest {
@@ -152,6 +173,8 @@ func runVisibilitySequence(t *testing.T, fx slidingLiveFixture, end time.Time, s
 		if v == nil || rec.Status != gotCode {
 			t.Fatalf("%s missing visibility or incorrect status %d/%d", phase, rec.Status, gotCode)
 		}
+		checkOperationCosts(t, "primary", v.Primary)
+		checkOperationCosts(t, "cold", v.Cold)
 		// Execution stats are backend-specific. Compare all returned series,
 		// labels, sample timestamps and values in order.
 		for _, resp := range []map[string]any{want, got} {

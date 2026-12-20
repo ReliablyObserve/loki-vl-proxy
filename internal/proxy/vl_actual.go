@@ -15,6 +15,8 @@ import (
 // that started them. Duration sums overlapping reads. Bytes are consumed
 // response body bytes at RoundTrip, not wire bytes or backend scan volume.
 type vlActual struct {
+	first                       vlOperation
+	operations                  *[vlOperationCount]operationWork
 	calls, errors               int
 	bytes                       int64
 	dur                         time.Duration
@@ -39,7 +41,12 @@ func (rt *requestTelemetry) actualReads(cold bool) vlActual {
 	if rt.vlReads == nil {
 		return vlActual{}
 	}
-	return *rt.vlReads.store(cold)
+	snapshot := *rt.vlReads.store(cold)
+	if snapshot.operations != nil {
+		ops := *snapshot.operations
+		snapshot.operations = &ops
+	}
+	return snapshot
 }
 
 func (v *vlReadTotals) store(cold bool) *vlActual {
@@ -110,7 +117,9 @@ func (t *vlActualTransport) RoundTrip(req *http.Request) (*http.Response, error)
 		rt.basicAttempts.Add(1)
 	} else {
 		b.ctx, b.rt = ctx, rt
-		b.totals = rt.beginVLRead(t.cold, backendReadKind(path), window)
+		kind := backendReadKind(path)
+		b.operation = readOperation(ctx, kind)
+		b.totals = rt.beginVLRead(t.cold, kind, window, b.operation)
 	}
 	b.began = time.Now()
 	resp, err := t.inner.RoundTrip(req)
@@ -127,13 +136,14 @@ func (t *vlActualTransport) RoundTrip(req *http.Request) (*http.Response, error)
 	return resp, err
 }
 
-func (rt *requestTelemetry) beginVLRead(cold bool, kind string, w vlReadWindow) *vlActual {
+func (rt *requestTelemetry) beginVLRead(cold bool, kind string, w vlReadWindow, op vlOperation) *vlActual {
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
 	if rt.vlReads == nil {
 		rt.vlReads = &vlReadTotals{}
 	}
 	v := rt.vlReads.store(cold)
+	v.beginOperation(op)
 	v.calls++
 	switch kind {
 	case "raw":
@@ -184,6 +194,7 @@ type vlAttemptBody struct {
 	bytes        atomic.Int64
 	done         atomic.Bool
 	failed       bool
+	operation    vlOperation
 }
 
 func (b *vlAttemptBody) Read(buf []byte) (int, error) {
@@ -209,6 +220,14 @@ func (b *vlAttemptBody) finish(err error) {
 	if b.totals != nil {
 		failed := b.failed || (err != nil && !errors.Is(err, io.EOF) && !errors.Is(b.ctx.Err(), context.Canceled))
 		b.rt.mu.Lock()
+		if ops := b.totals.operations; ops != nil {
+			op := &ops[b.operation]
+			op.bytes += n
+			op.duration += dur
+			if failed {
+				op.errors++
+			}
+		}
 		b.totals.bytes += n
 		b.totals.dur += dur
 		if b.hasReport {

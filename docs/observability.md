@@ -637,6 +637,21 @@ Basic counts primary and cold attempts together, including retries, without
 keeping per-request backend details. Read age, elapsed time and response bytes
 remain available by backend in the aggregate age metrics.
 Request logs, tracing, normal caches and other metrics have independent settings.
+In detailed mode, recent requests can include `visibility.primary.operations`
+and `visibility.cold.operations`. Each list groups attempts by the work that
+started them. `listing_direct` reads a listing directly, `listing_inventory`
+uses the segmented inventory and `listing_warm` identifies observed warm-up
+reads. A count probe inside a listing belongs to that listing. Other attempts
+use the backend kind (`raw`, `stats`, `metadata` or `other`). These groups
+do not identify the planner route or the individual query.
+
+Each group reports `calls` including retries, `errors`, consumed
+`response_bytes` and summed `duration_us`. Overlapping attempts can exceed
+wall time. Calls count at dispatch. The other fields reflect attempts
+completed by the request snapshot. Groups with zero calls are omitted.
+A cache-only request can therefore have no operations. No operation names
+are added to exported metric labels.
+
 The legacy `-server.enable-query-analytics=true` selects detailed and false
 selects off. Use one flag. Conflicting explicit values fail startup.
 
