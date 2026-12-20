@@ -789,6 +789,22 @@ func (c *Cache) Invalidate(key string) {
 	c.removeEntryLocked(key)
 }
 
+// HasLocalEntries reports whether any local tier has a key, including
+// pending disk writes. Like MayContainLocal it is only a placement hint.
+func (c *Cache) HasLocalEntries() bool {
+	if c == nil || c.disabled {
+		return false
+	}
+	n, _ := c.Size()
+	d := c.l2
+	if n != 0 || d == nil {
+		return n != 0
+	}
+	d.writeMu.Lock()
+	defer d.writeMu.Unlock()
+	return len(d.writeBuf) != 0 || len(d.flushing) != 0 || len(d.index) != 0
+}
+
 // MayContainLocal is a placement hint for replacements. It examines the
 // in-memory key directories, including queued disk writes, without reading
 // the payload, touching recency or asking a peer. An expired record may

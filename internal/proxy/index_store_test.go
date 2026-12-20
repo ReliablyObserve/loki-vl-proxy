@@ -267,6 +267,10 @@ func TestIndexStore_SmallListingsUntouchedAndGrownBucketReadFromIndex(t *testing
 		t.Fatalf("a small listing made %d index reads and %d writes", reads, p.indexStore.stores.Load())
 	}
 
+	if misses := p.indexStore.c.Misses.Load(); misses != 0 {
+		t.Fatalf("small listing made %d lookups against an empty index", misses)
+	}
+
 	base := "vlinv-test:/select/logsql/field_values:team-a:x"
 	key := inventoryBucketKey(base, inventorySegment{start: 0, end: int64(time.Hour), level: 1})
 	small := newInventoryEntry([]vlValueHits{{Value: "old", Hits: 1}}, -1, time.Now())

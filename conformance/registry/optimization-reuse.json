@@ -718,5 +718,34 @@
         "case": "semantics/unwrap-extraction-list-grouped-and-wide"
       }
     ]
+  },
+  {
+    "mechanism": "index-segment-placement",
+    "package": "internal/proxy",
+    "helper": "mayHoldLocalSegment",
+    "uses": [
+      {
+        "family": "label inventory replacements",
+        "callers": [
+          "metadata_inventory.go#storeInventoryEntry"
+        ],
+        "case": "semantics/label-values-index-store",
+        "test": "TestIndexStore_ShrinkingInventorySurvivesRestart"
+      }
+    ],
+    "reviews": [
+      {
+        "family": "index volume",
+        "status": "candidate",
+        "reason": "Prove additive segment identity and replacement under late writes before sharing tier placement.",
+        "case": "quality/index-volume-settled-segments"
+      },
+      {
+        "family": "query range steps",
+        "status": "excluded",
+        "reason": "Step validity and merged limits require evaluator proof. Local key presence cannot authorize a result.",
+        "case": "quality/query-range-settled-steps"
+      }
+    ]
   }
 ]

@@ -1808,10 +1808,11 @@ func (p *Proxy) storeInventoryEntry(ctx context.Context, key string, e inventory
 	// Once a bucket has moved to the index, publish smaller replacements
 	// there as well. A read-cache write alone leaves the old segment on
 	// disk and on its peer owner, where indexed reads look first.
+	// An empty index needs no key lookup (which can fetch a peer epoch).
 	// The separate read cache may have lost the listing marker. An
 	// indexed sibling can restore it later and expose an older segment.
 	if p.indexStore != nil && len(raw) <= indexSegmentMinBytes && !e.fromIndex && !isInventoryIndexed(ctx) {
-		e.fromIndex = p.indexStore.c.MayContainLocal(p.indexStore.key(IndexKindLabelValues, getOrgID(ctx), key))
+		e.fromIndex = p.indexStore.mayHoldLocalSegment(IndexKindLabelValues, getOrgID(ctx), key)
 	}
 	if p.indexStore != nil && (len(raw) > indexSegmentMinBytes || e.fromIndex) {
 		// A large bucket (a high-cardinality name such as a pod) is kept in

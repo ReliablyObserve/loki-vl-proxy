@@ -164,6 +164,13 @@ func (s *indexStore) key(kind, org, k string) string {
 	return indexKeyPrefix + kind + ":" + url.QueryEscape(org) + ":" + s.epoch(org) + ":" + k
 }
 
+// mayHoldLocalSegment keeps replacements in their original tier even
+// when the read cache lost the listing marker. It grants no read authority.
+// Avoid resolving a tenant epoch (possibly on a peer) for an empty store.
+func (s *indexStore) mayHoldLocalSegment(kind, org, key string) bool {
+	return s != nil && s.c.HasLocalEntries() && s.c.MayContainLocal(s.key(kind, org, key))
+}
+
 // get reads a segment. peers asks the peer tier too; a background check of
 // what this replica already holds passes false.
 func (s *indexStore) get(kind, org, k string, peers bool) ([]byte, bool) {
