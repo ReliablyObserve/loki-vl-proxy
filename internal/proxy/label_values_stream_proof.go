@@ -1,7 +1,9 @@
 package proxy
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"net/url"
 	"sort"
@@ -256,8 +258,21 @@ func (p *Proxy) streamProofMatches(ctx context.Context, listing url.Values, quer
 	if err != nil {
 		return false, err
 	}
-	if resp.StatusCode >= 400 {
-		return false, p.redactedBackendStatusError("", resp.StatusCode, body)
+	if err := p.metadataReadError(resp.StatusCode, body); err != nil {
+		return false, err
 	}
-	return len(strings.TrimSpace(string(body))) > 0, nil
+	if len(bytes.TrimSpace(body)) == 0 {
+		return false, nil
+	}
+	// The request selects one timestamp. A malformed body is not a witness.
+	var row struct {
+		Time string `json:"_time"`
+	}
+	if err := json.Unmarshal(body, &row); err != nil {
+		return false, err
+	}
+	if _, ok := parseVLTimeNanos(row.Time); !ok {
+		return false, errors.New("invalid metadata probe timestamp")
+	}
+	return true, nil
 }

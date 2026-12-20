@@ -62,15 +62,26 @@ func (s *hedgeStub) resume() { s.once.Do(func() { close(s.release) }) }
 // hedgeKey returns a key whose replicas on pc are want, in that order.
 func hedgeKey(t *testing.T, pc *PeerCache, want ...string) string {
 	t.Helper()
+	return hedgeKeys(t, pc, 1, want...)[0]
+}
+
+// hedgeKeys selects distinct keys after the test server has its address.
+// The port changes the ring, so fixed keys can all belong to the local node.
+func hedgeKeys(t *testing.T, pc *PeerCache, count int, want ...string) []string {
+	t.Helper()
+	keys := make([]string, 0, count)
 	for i := 0; i < 20000; i++ {
 		key := fmt.Sprintf("hedge-key-%d", i)
 		got := pc.replicasOf(key)
 		if len(got) >= len(want) && strings.Join(got[:len(want)], ",") == strings.Join(want, ",") {
-			return key
+			keys = append(keys, key)
+			if len(keys) == count {
+				return keys
+			}
 		}
 	}
-	t.Fatalf("no key with replicas %v", want)
-	return ""
+	t.Fatalf("found %d of %d keys with replicas %v", len(keys), count, want)
+	return nil
 }
 
 func hedgePeerCache(t *testing.T, rf int, timeout, hedgeMax time.Duration, peers ...string) *PeerCache {
@@ -331,21 +342,13 @@ func TestPeerReadHedge_CloseStopsBackgroundCalls(t *testing.T) {
 	owner := newHedgeStub(t, "v")
 	owner.paused.Store(true)
 	before := runtime.NumGoroutine()
-	pc := NewPeerCache(PeerConfig{
-		SelfAddr:          "127.0.0.1:1",
-		DiscoveryType:     "static",
-		StaticPeers:       "127.0.0.1:1," + owner.addr(),
-		Timeout:           30 * time.Second,
-		ReadHedgeMaxDelay: 20 * time.Millisecond,
-	})
-	// Concurrent reads of distinct keys owned by the paused peer: each
-	// leaves a call running when it gives up.
+	pc := hedgePeerCache(t, 1, 30*time.Second, 20*time.Millisecond, owner.addr())
 	var wg sync.WaitGroup
-	for i := 0; i < 8; i++ {
+	for _, key := range hedgeKeys(t, pc, 8, owner.addr()) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			_, _, _ = pc.Get(fmt.Sprintf("close-key-%d", i))
+			_, _, _ = pc.Get(key)
 		}()
 	}
 	wg.Wait()
@@ -354,7 +357,9 @@ func TestPeerReadHedge_CloseStopsBackgroundCalls(t *testing.T) {
 	}
 	pc.Close()
 	pc.client.CloseIdleConnections()
-	waitFor(t, "the background calls to stop", func() bool { return runtime.NumGoroutine() <= before+2 })
+	waitFor(t, "the background calls to stop", func() bool {
+		return !pc.peerSlow(owner.addr()) && runtime.NumGoroutine() <= before+2
+	})
 }
 
 // The delay is twice the measured header p99, between the floor and the

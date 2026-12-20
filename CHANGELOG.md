@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Label lookups now reject partial VictoriaLogs listings and retry with a full stream listing when a value probe returns a partial or malformed response.
+
 ## [2.489.2] - 2026-12-19
 
 ### Fixed
