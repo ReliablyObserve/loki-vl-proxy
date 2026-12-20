@@ -85,13 +85,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   keep the keys the parser extracts, as Loki does: the series are every label of the range function's series but the excluded ones, a key named like a
   stream label as `<key>_extracted`. Before, the proxy grouped by the stream labels alone and dropped every parsed
   key (3 series where Loki answers 27). The range function is read through the logfmt identity route and aggregated
-  in the proxy; the series limit is counted on the aggregation's series, as Loki counts it. The window's distinct
+  in the proxy, the first one folded from the read's series as the matrix is built (the range function's own answer
+  is encoded only for the settled steps that keep it); the series limit is counted on the aggregation's series, as Loki counts it. The window's distinct
   lines are counted first (the newest ten minutes alone: a busy selection fills the ceiling there, and the previous
   answer then reads and keeps its settled steps as before; otherwise the whole window is counted with the previous
   answer asked beside the count when that slice holds no line or at least 500; after a slice with lines the identity
-  route's own read is asked beside the count too, its line read taking the heavy-query slot the count leaves free when
-  no other request holds or waits for one (with the default two slots the count and that read hold both meanwhile),
-  dropped when the count is past the ceiling): a window of more distinct
+  route's own read is asked beside the count too, dropped when the count is past the ceiling): a window of more distinct
   lines than 2,000 (the read groups every line again in every step, so a busy selection costs the previous answer many
   times over) keeps the previous answer at its previous time, and the replica keeps
   that verdict for ten minutes per range function and window length, so a moved or refreshed window reads no count. A

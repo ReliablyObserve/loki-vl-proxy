@@ -9,7 +9,6 @@ import (
 	"net/url"
 	"slices"
 	"sync"
-	"sync/atomic"
 	"time"
 )
 
@@ -26,9 +25,7 @@ import (
 //     backoff, no heavy call of this replica runs or waits, VictoriaLogs' select gauges show no select of other
 //     clients and two free select slots (the read and the verdict's count);
 //   - for a heavy read, a heavy-query slot is free now with another free after it (heavyQueryLimiter.acquireSpare),
-//     so the read never makes a call wait or be refused. A read asked beside its own request's window count (a without
-//     aggregation) takes the slot the count leaves free (acquireBeside): with the default two slots the count and the
-//     read hold both until one returns, and a heavy call of another request arriving then waits in the queue.
+//     so the read never makes a call wait or be refused.
 //
 // A failed verdict cancels the read at once (the verdict's count that fails or passes the limit, a stored field
 // beside the line): VictoriaLogs stops it when it sees the closed connection, and its answer is closed unread, so
@@ -82,8 +79,7 @@ func (p *Proxy) startLogfmtIdentityEarlyRead(ctx context.Context, params url.Val
 	readCtx, cancel := context.WithCancel(ctx)
 	slot := func() {}
 	if p.heavyQueryLimiter != nil && isHeavyBackendRequest(statsQueryRangePath, sent, p.backendHeavyQueryMinRange) {
-		own, _ := ctx.Value(ownSlotsKey{}).(*atomic.Int32)
-		spare, ok := p.heavyQueryLimiter.acquireBeside(getOrgID(ctx), own)
+		spare, ok := p.heavyQueryLimiter.acquireSpare(getOrgID(ctx))
 		if !ok {
 			cancel()
 			release()
@@ -112,11 +108,7 @@ func (p *Proxy) logfmtIdentityEarlyBusy(ctx context.Context) string {
 	if p.queryRangeBackendStressed() {
 		return "adaptive"
 	}
-	own := 0
-	if held, ok := ctx.Value(ownSlotsKey{}).(*atomic.Int32); ok {
-		own = int(held.Load()) // the request's own window count is not other work
-	}
-	if inUse, queued := p.heavyQueryLimiter.stats(); inUse > own || queued > 0 {
+	if inUse, queued := p.heavyQueryLimiter.stats(); inUse > 0 || queued > 0 {
 		return "busy"
 	}
 	l := p.metadataScanLimiter

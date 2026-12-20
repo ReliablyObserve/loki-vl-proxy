@@ -71,6 +71,8 @@ type queryStepsRun struct {
 	// VictoriaLogs buckets the answer was evaluated from, unix ns.
 	route      string
 	oldestRead int64
+	// lazyBody, when set, encodes the answer that was not written (identityLeafFold), for the steps to keep.
+	lazyBody func() []byte
 }
 
 func (run *queryStepsRun) owns(r *http.Request) bool {
@@ -487,8 +489,14 @@ func (p *Proxy) queryStepsWhole(w http.ResponseWriter, r *http.Request, outcome 
 			return
 		}
 		body, header := tee.buf.Bytes(), tee.sent.Clone()
+		lazy := run.lazyBody
 		p.storeOffRequestPath(func() {
 			stored := "unreadable"
+			if lazy != nil {
+				if body = lazy(); tee.limit > 0 && len(body) > tee.limit {
+					body = nil
+				}
+			}
 			if f, ok := parseQueryStepsAnswer(body, grid, grid.first, grid.last); ok {
 				run.stamp(f, header)
 				p.storeQuerySteps(req, req.key, lastStored, chunks, []*statsExtentFragment{f})

@@ -18,71 +18,11 @@ import (
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/cache"
 )
 
-// A read started beside the request's own count takes the slot the count leaves free, and only that: a slot another
-// request holds or waits for turns it away, and the slots are never exceeded.
+// A without aggregation over a bare logfmt range function whose newest slice holds no line says nothing of the window:
+// the handlers are asked beside its count, and no identity listing or line read starts before the verdict.
 //
-// conformance: quality/logfmt-line-read-early-start
-func TestHeavyQueryLimiterAcquireBesideOwnCount(t *testing.T) {
-	slots := func(n int32) *atomic.Int32 {
-		v := new(atomic.Int32)
-		v.Store(n)
-		return v
-	}
-	l := newHeavyQueryLimiter(2, time.Second)
-	count, err := l.acquire(context.Background(), "a")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, ok := l.acquireBeside("a", slots(0)); ok {
-		t.Fatal("a slot another request holds was not yielded to")
-	}
-	read, ok := l.acquireBeside("a", slots(1))
-	if !ok {
-		t.Fatal("the read beside the request's own count was turned away")
-	}
-	if inUse, _ := l.stats(); inUse != 2 {
-		t.Fatalf("%d slots in use, want 2", inUse)
-	}
-	if _, ok := l.acquireBeside("a", slots(1)); ok {
-		t.Fatal("a third slot of two")
-	}
-	read()
-	other, err := l.acquire(context.Background(), "b")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, ok := l.acquireBeside("a", slots(1)); ok {
-		t.Fatal("the read took a slot while another request holds one")
-	}
-	granted := make(chan func())
-	go func() {
-		waiting, _ := l.acquire(context.Background(), "c")
-		granted <- waiting
-	}()
-	for _, queued := l.stats(); queued == 0; _, queued = l.stats() {
-		time.Sleep(time.Millisecond)
-	}
-	if _, ok := l.acquireBeside("a", slots(2)); ok {
-		t.Fatal("the read went ahead of a waiting call")
-	}
-	count()
-	(<-granted)()
-	other()
-	one := newHeavyQueryLimiter(1, time.Second)
-	held, _ := one.acquire(context.Background(), "a")
-	defer held()
-	if _, ok := one.acquireBeside("a", slots(1)); ok {
-		t.Fatal("one slot, taken by the count: a second was granted")
-	}
-}
-
-// The two orderings of a without aggregation over a bare logfmt range function, with two heavy-query slots:
-// a quiet (not empty) newest slice starts the line read while the request's own window count is in flight (nothing
-// else running), not while another request holds a slot; a count past the ceiling cancels that read; an empty newest
-// slice asks the handlers beside the count and starts neither the listings nor the line read.
-//
-// conformance: semantics/logfmt-identity-without-busy-service, quality/logfmt-line-read-early-start
-func TestLogfmtIdentityWithoutReadsBesideItsOwnCount(t *testing.T) {
+// conformance: semantics/logfmt-identity-without-busy-service
+func TestLogfmtIdentityWithoutAfterAnEmptySlice(t *testing.T) {
 	const q = `sum without (app) (count_over_time({app="a"} | logfmt [5m]))`
 	type seen struct {
 		readBeforeCount, readCancelled, listed, handlersBesideCount, listingWaited bool
@@ -207,28 +147,8 @@ func TestLogfmtIdentityWithoutReadsBesideItsOwnCount(t *testing.T) {
 		out.body = rec.Body.String()
 		return out
 	}
-	t.Run("within the ceiling the read runs beside the count", func(t *testing.T) {
-		got := run(t, 7, 12, false)
-		if !got.readBeforeCount || got.listingWaited || got.maxInUse != 2 || !strings.Contains(got.body, `"id":"`) {
-			t.Fatalf("read before the count = %v, slots at most %d, body %.200s", got.readBeforeCount, got.maxInUse, got.body)
-		}
-	})
-	t.Run("another request's slot is yielded to", func(t *testing.T) {
-		got := run(t, 7, 12, true)
-		if got.readBeforeCount || got.maxInUse > 2 || !strings.Contains(got.body, `"id":"`) {
-			t.Fatalf("read before the count = %v, slots at most %d, body %.200s", got.readBeforeCount, got.maxInUse, got.body)
-		}
-	})
-	t.Run("past the ceiling the read is cancelled", func(t *testing.T) {
-		got := run(t, 7, identityWithoutLineCeiling+5, false)
-		if !got.readBeforeCount || !got.readCancelled || got.maxInUse > 2 || strings.Contains(got.body, `"id"`) {
-			t.Fatalf("read before the count = %v, cancelled = %v, slots at most %d, body %.200s", got.readBeforeCount, got.readCancelled, got.maxInUse, got.body)
-		}
-	})
-	t.Run("an empty slice asks the handlers and reads no lines", func(t *testing.T) {
-		got := run(t, 0, identityWithoutLineCeiling+5, false)
-		if !got.handlersBesideCount || got.listed || got.readCancelled || strings.Contains(got.body, `"id"`) {
-			t.Fatalf("handlers beside the count = %v, listings = %v, line read = %v, body %.200s", got.handlersBesideCount, got.listed, got.readCancelled, got.body)
-		}
-	})
+	got := run(t, 0, identityWithoutLineCeiling+5, false)
+	if !got.handlersBesideCount || got.listed || got.readCancelled || strings.Contains(got.body, `"id"`) {
+		t.Fatalf("handlers beside the count = %v, listings = %v, line read = %v, body %.200s", got.handlersBesideCount, got.listed, got.readCancelled, got.body)
+	}
 }

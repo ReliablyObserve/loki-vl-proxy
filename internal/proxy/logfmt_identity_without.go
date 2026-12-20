@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"net/http"
 	"strconv"
-	"sync/atomic"
 	"time"
 
 	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
@@ -85,8 +84,13 @@ func (p *Proxy) serveLogfmtIdentityWithout(w http.ResponseWriter, r *http.Reques
 	folded := wrappedReducesSeries(tp)
 	leafText, perSecond := countingLeaf(tp, ra, text)
 	answerOn := func(rr *http.Request, endNs int64) *bufferedResponseWriter {
-		child := p.askIdentityLeaf(rr, leafText, instant, endNs, folded)
-		if child.code == http.StatusOK {
+		typed := identityLeafFoldFor(rr, tp, instant, perSecond)
+		child := p.askIdentityLeaf(withIdentityLeafFold(rr, typed), leafText, instant, endNs, folded)
+		switch {
+		case child.code != http.StatusOK:
+		case typed != nil && typed.folded:
+			child.body = aggregateFoldedLeaf(typed.body, tp, !instant, perSecond)
+		default:
 			child.body = aggregateCountedLeaf(child.body, tp, !instant, perSecond)
 		}
 		return child
@@ -193,15 +197,13 @@ func (p *Proxy) serveWithoutPastBound(w http.ResponseWriter, r *http.Request, qu
 	// The identity route's answer is asked beside the count too (its own bound waits for this count, lineBoundCounts), so a
 	// window within the ceiling does not wait for the count before its listings run. Past the ceiling it is dropped.
 	var lead *identityWithoutLead
-	// The lead's line read starts beside the count, in the heavy-query slot the count leaves free (acquireBeside). After
-	// an empty slice the handlers are asked beside the count instead, and the identity route waits for the verdict.
-	own := new(atomic.Int32)
+	// After an empty slice the handlers are asked beside the count instead, and the identity route waits for the verdict.
 	if !emptySlice && !p.flagScreenAskAfter && !p.identityWithoutLeadOff {
-		lead = startIdentityWithoutLead(r.WithContext(context.WithValue(ctx, ownSlotsKey{}, own)), ask)
+		lead = startIdentityWithoutLead(r, ask)
 	}
 	// The count spans a step more before the window, as the identity route's own count does, so that count is answered
 	// from this one (lineBoundCounts) instead of another read.
-	within, known := p.logfmtIdentityLinesWithin(context.WithValue(ctx, ownCountKey{}, own), lineText, from.Add(-max(step, 0)), end, identityWithoutLineCeiling)
+	within, known := p.logfmtIdentityLinesWithin(ctx, lineText, from.Add(-max(step, 0)), end, identityWithoutLineCeiling)
 	if known && !within {
 		p.rememberIdentityWithout(ctx, memo, identityWithoutPast)
 		lead.drop()

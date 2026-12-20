@@ -195,30 +195,6 @@ func (l *heavyQueryLimiter) acquireSpare(tenant string) (func(), bool) {
 	return l.releaseFunc(tenant), true
 }
 
-// ownCountSlots are the heavy-query slots a request's own window count holds: ownCountKey marks the count's context
-// (admitBackendRequest counts its slot), ownSlotsKey the context of the reads asked beside it.
-type (
-	ownCountKey struct{}
-	ownSlotsKey struct{}
-)
-
-// acquireBeside is acquireSpare for a read asked beside its own request's count, which holds *own slots: with no call
-// waiting and no slot held by anything else, the read takes a free slot, the last one included. Another request's slot
-// in use or waited for turns it away, and the capacity is never passed. Without a slot of its own counted it is
-// acquireSpare.
-func (l *heavyQueryLimiter) acquireBeside(tenant string, own *atomic.Int32) (func(), bool) {
-	if own == nil || own.Load() == 0 {
-		return l.acquireSpare(tenant)
-	}
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if len(l.waiters) > 0 || l.inUse != int(own.Load()) || l.inUse >= l.capacity {
-		return nil, false
-	}
-	l.grantLocked(tenant)
-	return l.releaseFunc(tenant), true
-}
-
 // abandon removes w from the queue. It reports true when w was granted a slot
 // concurrently, in which case the caller owns that slot.
 func (l *heavyQueryLimiter) abandon(w *heavyQueryWaiter) bool {
@@ -586,12 +562,6 @@ func (p *Proxy) admitBackendRequest(ctx context.Context, path string, params url
 		release, err = hold.admit(ctx, limiter, getOrgID(ctx), deadline)
 	} else if limiter != nil {
 		release, err = limiter.acquireUntil(ctx, getOrgID(ctx), deadline)
-		if own, ok := ctx.Value(ownCountKey{}).(*atomic.Int32); ok && err == nil {
-			own.Add(1)
-			slot := release
-			// Uncounted before the slot is freed, so the count never names a slot that is not held.
-			release = func() { own.Add(-1); slot() }
-		}
 	} else {
 		token, err = p.metadataScanLimiter.acquire(ctx, path, params, deadline, isBackgroundInventory(ctx))
 		if err == nil {

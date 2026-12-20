@@ -113,6 +113,8 @@ func (p *Proxy) serveLogfmtIdentity(w http.ResponseWriter, r *http.Request, star
 		status = p.fail(w, r, err)
 	case instant:
 		status = p.writeHitsInstantVector(w, spec.funcName, series, time.Unix(0, endNanos), spec.rangeWindow)
+	case p.serveFoldedIdentityLeaf(w, r, identityLeafFoldOf(ctx), spec.funcName, series, time.Unix(0, startNanos), time.Unix(0, endNanos), time.Duration(stepNanos), spec.rangeWindow):
+		status = http.StatusOK
 	default:
 		status = p.writeHitsRangeMetricMatrix(w, spec.funcName, series, time.Unix(0, startNanos), time.Unix(0, endNanos), time.Duration(stepNanos), spec.rangeWindow)
 	}
