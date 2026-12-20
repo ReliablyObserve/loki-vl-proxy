@@ -110,6 +110,11 @@ func logfmtUnterminatedRows(t *testing.T) []metricQuery {
 			t.Fatalf("%s: %v", q, err)
 		}
 		reqs := metricRequests(q, time.Minute)
+		// The second operand of a binary row reads the steps the first stored beside the request, when that store has
+		// finished: the reads it sends would depend on scheduling.
+		for i := range reqs {
+			reqs[i].storesOnRequestPath = true
+		}
 		base := reqs[:len(reqs):len(reqs)]
 		for _, r := range base {
 			r.kind += " lowering off"

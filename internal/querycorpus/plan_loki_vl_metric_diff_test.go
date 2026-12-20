@@ -125,6 +125,9 @@ type metricRequest struct {
 	// prior is a request the same proxy answers first, whose answer is not compared: this request is a window moved
 	// from it (a dashboard's refresh), read with what the first left in the proxy's caches.
 	prior url.Values
+	// storesOnRequestPath runs the proxy's cache stores on the request's own path, for a request whose VictoriaLogs
+	// calls depend on whether an earlier part of it has stored its steps yet.
+	storesOnRequestPath bool
 }
 
 // metricQuery is one corpus row of the differential.

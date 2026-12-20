@@ -456,6 +456,7 @@ func runMetricHandlerAtClock(t *testing.T, prof diffProfile, mr metricRequest, f
 		// The flag screen's unflagged answer is asked after its count: a read started beside it and canceled would
 		// reach the front or not by scheduling alone.
 		FlagScreenAskAfter:       true,
+		StoresOnRequestPath:      mr.storesOnRequestPath,
 		ExecutionLimits:          proxy.ExecutionLimitsConfig{BackendMaxBufferedResponseBytes: mr.bufLimit},
 		RangeMetricStepMode:      mr.stepMode,
 		DisableQueryPlanLowering: mr.loweringOff,

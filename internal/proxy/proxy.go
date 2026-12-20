@@ -272,6 +272,10 @@ type Config struct {
 	// of a without aggregation over a bare logfmt after its line count, never beside them: the VictoriaLogs requests a
 	// request sends then do not depend on scheduling (replays of recorded requests).
 	FlagScreenAskAfter bool
+	// StoresOnRequestPath runs every cache store that would run beside a request on the request's own path, as when
+	// every store slot is busy: whether a later part of the request (the second operand of a binary operation) reads
+	// the steps an earlier one stored then does not depend on scheduling (replays of recorded requests).
+	StoresOnRequestPath bool
 	// BackendVersionStrict, when true, promotes /health unreachability, non-2xx
 	// responses, and missing/sub-min backend semver to a hard startup error
 	// from ValidateBackendVersionCompatibility. Default false preserves the
@@ -1276,6 +1280,7 @@ type Proxy struct {
 	backendReprobeInterval             time.Duration
 	backendFeatureProbesDisabled       bool
 	flagScreenAskAfter                 bool
+	storesOnRequestPath                bool
 	backendVersionProbedAt             atomic.Int64   // Unix ns of the last probe round a traffic trigger started
 	versionSource                      *versionSource // -backend-version-url; nil reads the backend's /metrics
 	versionLogMu                       sync.Mutex
@@ -2110,6 +2115,7 @@ func New(cfg Config) (*Proxy, error) {
 		backendReprobeInterval:                max(cfg.BackendVersionReprobeInterval, 0),
 		backendFeatureProbesDisabled:          cfg.BackendFeatureProbesDisabled,
 		flagScreenAskAfter:                    cfg.FlagScreenAskAfter,
+		storesOnRequestPath:                   cfg.StoresOnRequestPath,
 		labelValuesIndex:                      make(map[string]*labelValuesIndexState),
 		readCacheKeyMemo:                      make(map[canonicalReadCacheMemoKey]string, 2048),
 		coldRouter:                            coldRouter,
