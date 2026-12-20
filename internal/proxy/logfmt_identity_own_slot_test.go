@@ -54,7 +54,19 @@ func TestHeavyQueryLimiterAcquireBesideOwnCount(t *testing.T) {
 	if _, ok := l.acquireBeside("a", slots(1)); ok {
 		t.Fatal("the read took a slot while another request holds one")
 	}
+	granted := make(chan func())
+	go func() {
+		waiting, _ := l.acquire(context.Background(), "c")
+		granted <- waiting
+	}()
+	for _, queued := l.stats(); queued == 0; _, queued = l.stats() {
+		time.Sleep(time.Millisecond)
+	}
+	if _, ok := l.acquireBeside("a", slots(2)); ok {
+		t.Fatal("the read went ahead of a waiting call")
+	}
 	count()
+	(<-granted)()
 	other()
 	one := newHeavyQueryLimiter(1, time.Second)
 	held, _ := one.acquire(context.Background(), "a")
@@ -73,7 +85,7 @@ func TestHeavyQueryLimiterAcquireBesideOwnCount(t *testing.T) {
 func TestLogfmtIdentityWithoutReadsBesideItsOwnCount(t *testing.T) {
 	const q = `sum without (app) (count_over_time({app="a"} | logfmt [5m]))`
 	type seen struct {
-		readBeforeCount, readCancelled, listed, handlersBesideCount bool
+		readBeforeCount, readCancelled, listed, handlersBesideCount, listingWaited bool
 		maxInUse                                                    int
 		body                                                        string
 	}
@@ -106,6 +118,15 @@ func TestLogfmtIdentityWithoutReadsBesideItsOwnCount(t *testing.T) {
 				mu.Lock()
 				out.listed = out.listed || !strings.Contains(r.URL.RawQuery, "query=%2A")
 				mu.Unlock()
+				if sliceLines > 0 && !otherHoldsSlot && !strings.Contains(r.URL.RawQuery, "query=%2A") && query != "*" {
+					select {
+					case <-readSeen:
+					case <-time.After(2 * time.Second):
+						mu.Lock()
+						out.listingWaited = true
+						mu.Unlock()
+					}
+				}
 			case r.URL.Path == "/select/logsql/stats_query_range" && strings.Contains(query, "_msg) count() as c"):
 				mu.Lock()
 				out.readBeforeCount = !counted.Load()
@@ -159,7 +180,7 @@ func TestLogfmtIdentityWithoutReadsBesideItsOwnCount(t *testing.T) {
 		}
 		defer closeTestProxy(p)
 		p.metadataScanLimiter.sampler = func(context.Context) backendSignals {
-			s := parseBackendSignals(strings.NewReader(idleSelectGauges))
+			s := parseBackendSignals(strings.NewReader(fmt.Sprintf("vl_concurrent_select_current %d\nvl_concurrent_select_capacity 16\n", p.selectCallsInFlight.Load())))
 			s.at = time.Now()
 			return s
 		}
@@ -188,7 +209,7 @@ func TestLogfmtIdentityWithoutReadsBesideItsOwnCount(t *testing.T) {
 	}
 	t.Run("within the ceiling the read runs beside the count", func(t *testing.T) {
 		got := run(t, 7, 12, false)
-		if !got.readBeforeCount || got.maxInUse != 2 || !strings.Contains(got.body, `"id":"`) {
+		if !got.readBeforeCount || got.listingWaited || got.maxInUse != 2 || !strings.Contains(got.body, `"id":"`) {
 			t.Fatalf("read before the count = %v, slots at most %d, body %.200s", got.readBeforeCount, got.maxInUse, got.body)
 		}
 	})
