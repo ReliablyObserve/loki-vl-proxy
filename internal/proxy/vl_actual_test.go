@@ -75,7 +75,7 @@ func testVLActualReads(t *testing.T, basic bool) {
 			t.Fatalf("basic attempts %d, query attempts %d, details %+v", got, attempts.Load(), rt.vlReads)
 		}
 	} else {
-		hot, cold := rt.actualVL(), rt.actualCold()
+		hot, cold, _ := rt.actualReads()
 		if v := backendVisibility(hot, time.Now()); v.ReportedDurations != 3 || v.ReportedUS != 6000 {
 			t.Fatal(v)
 		}
@@ -171,7 +171,7 @@ func testVLActualTransport(t *testing.T, basic bool) {
 		}
 		return
 	}
-	got := rt.actualVL()
+	got, _, _ := rt.actualReads()
 	if got.calls != 5 || got.other != 5 || got.errors != 3 || got.bytes != 2 || got.knownStarts != 0 || count != 5 || consumed != 2 {
 		t.Fatalf("attempts %+v, completions %d bytes %d", got, count, consumed)
 	}
@@ -240,8 +240,10 @@ func BenchmarkVLActualReads(b *testing.B) {
 				}
 				_, _ = io.Copy(io.Discard, resp.Body)
 				_ = resp.Body.Close()
-				if p.enableQueryAnalytics && rt.actualVL().calls != 1 {
-					b.Fatal("attempt not counted")
+				if p.enableQueryAnalytics {
+					if hot, _, _ := rt.actualReads(); hot.calls != 1 {
+						b.Fatal("attempt not counted")
+					}
 				}
 			}
 		})
@@ -286,7 +288,8 @@ func TestVLActualOperationAttribution(t *testing.T) {
 		})
 	}
 	wg.Wait()
-	for _, total := range []vlActual{rt.actualVL(), rt.actualCold()} {
+	hot, cold, _ := rt.actualReads()
+	for _, total := range []vlActual{hot, cold} {
 		rows := total.operationCosts()
 		if len(rows) != 2 || total.raw != 32 || rows[0].Operation != "listing_direct" || rows[0].Calls != 16 || rows[0].Errors != 0 || rows[0].Bytes != 32 ||
 			rows[1].Operation != "listing_inventory" || rows[1].Calls != 16 || rows[1].Errors != 16 || rows[1].Bytes != 64 {

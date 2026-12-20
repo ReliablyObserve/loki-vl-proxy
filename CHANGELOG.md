@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Detailed history compares the estimated number of VictoriaLogs calls for an empty metadata inventory and for local memory coverage with the observed attempts.
+
 - Detailed query history groups VictoriaLogs attempts, errors, consumed bytes and elapsed time by operation for primary and cold reads. Basic and disabled analytics keep their existing behavior.
 
 ## [2.489.4] - 2026-12-20
