@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Cold label value lookups can verify stream labels and derived service names with bounded reads. Incomplete evidence falls back to the existing listing paths.
+
 ## [2.491.0] - 2026-12-20
 
 ### Added

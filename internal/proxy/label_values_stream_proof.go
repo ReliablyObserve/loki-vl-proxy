@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/valyala/fastjson"
 	"golang.org/x/sync/errgroup"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
@@ -48,6 +49,13 @@ import (
 
 // streamLabelProofMaxValues bounds the candidates one listing probes.
 const streamLabelProofMaxValues = 64
+
+// fitsLabelProofBudget applies the same fan-out cutoff to column candidates,
+// exclusion filters and stored service names. Overflow selects the full
+// listing. It never truncates an answer or rejects a client request.
+func fitsLabelProofBudget(values []string) bool {
+	return len(values) <= streamLabelProofMaxValues
+}
 
 // streamLabelProofMinWindow is the shortest window for a candidate listing. Over an
 // hour the window's streams are few and its bucket listings as fast as the
@@ -91,12 +99,47 @@ func (p *Proxy) streamLabelValuesByProof(ctx context.Context, field string, para
 		return logsql.StreamFilter{Matchers: matchers}.String() + " (" + query + "\n)"
 	}
 
+	if candidate == "" && isNamesOnlyListing(ctx) && p.metadataScanLimiter != nil {
+		exclude := []logsql.LabelMatcher{matcher("!=", "")}
+		var values []string
+		for range 2 {
+			scope := query
+			if len(exclude) > 1 {
+				scope = scoped(exclude...)
+			}
+			vals, complete, ok := p.boundedStreamWitnesses(ctx, params, scope, field)
+			if !ok {
+				break
+			}
+			if len(vals) == 0 {
+				// An empty body has no count. Confirm it independently.
+				if found, err := p.streamProofMatches(ctx, params, scoped(exclude...)); err != nil || found {
+					break
+				}
+			}
+			if len(values)+len(vals) > witnessGroups {
+				return nil, false
+			}
+			values = append(values, vals...)
+			if complete {
+				sort.Strings(values)
+				return values, true
+			}
+			if !fitsLabelProofBudget(values) {
+				return nil, false
+			}
+			for _, v := range vals {
+				exclude = append(exclude, matcher("!=", v))
+			}
+		}
+	}
+
 	candidates, err := p.streamProofCandidates(ctx, field, params, candidate, scoped(matcher("!=", "")))
 	if err != nil {
 		p.observeInternalOperation(ctx, "label_values_stream_proof", "error", time.Since(started))
 		return nil, false
 	}
-	if len(candidates) > streamLabelProofMaxValues {
+	if !fitsLabelProofBudget(candidates) {
 		p.cache.SetWithTTL(wideKey, []byte("1"), streamLabelProofWideTTL)
 		p.observeInternalOperation(ctx, "label_values_stream_proof", "wide", time.Since(started))
 		return nil, false
@@ -300,26 +343,8 @@ func streamProofParams(params url.Values) url.Values {
 func (p *Proxy) streamProofMatches(ctx context.Context, listing url.Values, query string) (bool, error) {
 	params := streamProofParams(listing)
 	params.Set("query", query+"\n"+logsql.PipeLimit{N: 1}.String()+" "+logsql.PipeFields{Labels: []string{"_time"}}.String())
-	if !p.breaker.Allow() {
-		return false, errors.New("circuit breaker open")
-	}
-	if l := p.inventoryReads; l != nil {
-		release, err := l.acquireUntil(ctx, getOrgID(ctx), time.Now().Add(24*time.Hour))
-		if err != nil {
-			return false, err
-		}
-		defer release()
-	}
-	resp, err := p.vlGetInner(ctx, "/select/logsql/query", params)
+	body, err := p.streamProbeBody(ctx, params, 4<<10)
 	if err != nil {
-		return false, err
-	}
-	defer resp.Body.Close()
-	body, err := readBodyLimited(resp.Body, 4<<10)
-	if err != nil {
-		return false, err
-	}
-	if err := p.metadataReadError(resp.StatusCode, body); err != nil {
 		return false, err
 	}
 	if len(bytes.TrimSpace(body)) == 0 {
@@ -336,4 +361,87 @@ func (p *Proxy) streamProofMatches(ctx context.Context, listing url.Values, quer
 		return false, errors.New("invalid metadata probe timestamp")
 	}
 	return true, nil
+}
+
+func (p *Proxy) streamProbeBody(ctx context.Context, params url.Values, capBytes int64) ([]byte, error) {
+	if !p.breaker.Allow() {
+		return nil, errors.New("circuit breaker open")
+	}
+	if l := p.inventoryReads; l != nil {
+		release, err := l.acquireUntil(ctx, getOrgID(ctx), time.Now().Add(24*time.Hour))
+		if err != nil {
+			return nil, err
+		}
+		defer release()
+	}
+	resp, err := p.vlGetInner(ctx, "/select/logsql/query", params)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	body, err := readBodyLimited(resp.Body, capBytes)
+	if err != nil {
+		return nil, err
+	}
+	if err := p.metadataReadError(resp.StatusCode, body); err != nil {
+		return nil, err
+	}
+	return body, nil
+}
+
+// Group only a bounded prefix. One extra input row or output group
+// detects truncation. The independent 32 KiB response bound and tenant
+// cap still apply. The exclusion expression retains its smaller limit.
+const witnessRows = 4096
+const witnessGroups = 1024
+
+func (p *Proxy) boundedStreamWitnesses(ctx context.Context, listing url.Values, query, field string) ([]string, bool, bool) {
+	if field == "" || !isValidLabelName(field) {
+		return nil, false, false
+	}
+	pattern := `(?:^\{|,)` + field + `="(?P<w>(?:[^"\\]|\\.)+)"`
+	return p.boundedLabelGroups(ctx, listing, query, "w",
+		logsql.PipeFields{Labels: []string{"_stream"}},
+		logsql.PipeExtractRegexp{From: "_stream", Pattern: pattern})
+}
+
+func (p *Proxy) boundedLabelGroups(ctx context.Context, listing url.Values, query, field string, projection ...logsql.Pipe) ([]string, bool, bool) {
+	params := streamProofParams(listing)
+	text := appendPipes(query+"\n", logsql.PipeLimit{N: witnessRows + 1})
+	text = appendPipes(text, projection...)
+	params.Set("query", appendPipes(text, logsql.PipeStats{By: []logsql.GroupKey{{Field: field}}, Funcs: []logsql.StatsFuncAlias{{Func: logsql.Count{}, Alias: "n"}}}, logsql.PipeLimit{N: witnessGroups + 1}))
+	body, err := p.streamProbeBody(ctx, params, 32<<10)
+	if err != nil {
+		return nil, false, false
+	}
+	var values []string
+	var total int
+	var parser fastjson.Parser
+	for line := range bytes.Lines(body) {
+		if !json.Valid(line) {
+			return nil, false, false
+		}
+		row, err := parser.ParseBytes(line)
+		if err != nil {
+			return nil, false, false
+		}
+		n, err := strconv.Atoi(string(row.GetStringBytes("n")))
+		if err != nil || n < 1 || n > witnessRows+1-total {
+			return nil, false, false
+		}
+		total += n
+		// Copy before the parser reuses its buffer on the next line.
+		value := string(row.GetStringBytes(field))
+		if field == "w" && strings.ContainsAny(value, `"\`) {
+			value, err = strconv.Unquote(`"` + value + `"`)
+			if err != nil {
+				return nil, false, false
+			}
+		}
+		if value == "" {
+			return nil, false, false
+		}
+		values = append(values, value)
+	}
+	return values, total <= witnessRows, true
 }

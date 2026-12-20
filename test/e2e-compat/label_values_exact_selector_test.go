@@ -91,30 +91,32 @@ func TestCompat_ExactLabelValuesIgnoreShadowingMetadata(t *testing.T) {
 		}
 	}
 	forceVLFlush(t)
-	for _, tc := range []struct {
-		field string
-		want  []string
-	}{{"app", []string{app}}, {"pod", pods}, {"service_name", []string{app}}} {
-		path := "/loki/api/v1/label/" + tc.field + "/values"
-		params := url.Values{"query": {fmt.Sprintf(`{app=%q}`, app)}, "start": {strconv.FormatInt(end.Add(-time.Hour).UnixNano(), 10)}, "end": {strconv.FormatInt(end.UnixNano(), 10)}}
-		fetch := func(base string) map[string]any {
-			t.Helper()
-			code, raw := rejectedQueryGet(t, base, path, params, "0", nil)
-			var result map[string]any
-			if code != http.StatusOK || json.Unmarshal(raw, &result) != nil {
-				t.Fatalf("%s%s: %d %s", base, path, code, raw)
+	for _, window := range []time.Duration{time.Hour, 6 * time.Hour} {
+		for _, tc := range []struct {
+			field string
+			want  []string
+		}{{"app", []string{app}}, {"pod", pods}, {"env", []string{"dev", "prod", "test"}}, {"service_name", []string{app}}} {
+			path := "/loki/api/v1/label/" + tc.field + "/values"
+			params := url.Values{"query": {fmt.Sprintf(`{app=%q}`, app)}, "start": {strconv.FormatInt(end.Add(-window).UnixNano(), 10)}, "end": {strconv.FormatInt(end.UnixNano(), 10)}}
+			fetch := func(base string) map[string]any {
+				t.Helper()
+				code, raw := rejectedQueryGet(t, base, path, params, "0", nil)
+				var result map[string]any
+				if code != http.StatusOK || json.Unmarshal(raw, &result) != nil {
+					t.Fatalf("%s%s: %d %s", base, path, code, raw)
+				}
+				return result
 			}
-			return result
-		}
-		want := fetch(lokiURL)
-		gotData, _ := json.Marshal(want["data"])
-		wantData, _ := json.Marshal(tc.want)
-		if want["status"] != "success" || string(gotData) != string(wantData) {
-			t.Fatalf("Loki %s: %v", path, want)
-		}
-		for profile, base := range lokiProfileProxies() {
-			if got := fetch(base); !reflect.DeepEqual(got, want) {
-				t.Errorf("%s %s: got %v, Loki %v", profile, path, got, want)
+			want := fetch(lokiURL)
+			gotData, _ := json.Marshal(want["data"])
+			wantData, _ := json.Marshal(tc.want)
+			if want["status"] != "success" || string(gotData) != string(wantData) {
+				t.Fatalf("Loki %s: %v", path, want)
+			}
+			for profile, base := range lokiProfileProxies() {
+				if got := fetch(base); !reflect.DeepEqual(got, want) {
+					t.Errorf("%s %s: got %v, Loki %v", profile, path, got, want)
+				}
 			}
 		}
 	}
