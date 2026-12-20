@@ -3570,6 +3570,7 @@
     "internal/proxy/series_union_test.go | loki_api_v1_series",
     "internal/proxy/series_union_test.go | operator-configurable-limits",
     "internal/proxy/series_uniq_oracle_test.go | loki_api_v1_series",
+    "internal/proxy/service_empty_proof_test.go | semantics/label-browser-cold-first-listing",
     "internal/proxy/service_name_route_oracle_test.go | semantics/service-name-stream-route",
     "internal/proxy/service_name_route_oracle_test.go | vl-stream-filter-or-groups-and-missing-label",
     "internal/proxy/service_name_route_test.go | semantics/service-name-stream-route",
@@ -5226,7 +5227,7 @@
       "operator": 22
     },
     "claiming_tests": {
-      "go": 1253,
+      "go": 1254,
       "playwright": 3
     },
     "page_kinds": {
