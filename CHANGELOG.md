@@ -7,12 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [2.491.0] - 2026-12-20
-
-### Added
-
-- Detailed history compares the estimated number of VictoriaLogs calls for an empty metadata inventory and for local memory coverage with the observed attempts.
-
 ### Changed
 
 - A range function over `| logfmt --strict` or `| logfmt --keep-empty` under an aggregation, ranking or
@@ -219,6 +213,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   more series over the range than the proxy holds at once (20,000), each step's few,
   is read in spans of steps whose windows hold no more lines than that, up to four
   at a time, and the spans' answers joined in step order.
+
+## [2.491.0] - 2026-12-20
+
+### Added
+
+- Detailed history compares the estimated number of VictoriaLogs calls for an empty metadata inventory and for local memory coverage with the observed attempts.
 
 ## [2.490.0] - 2026-12-20
 
