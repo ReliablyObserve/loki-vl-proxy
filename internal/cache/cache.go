@@ -789,6 +789,28 @@ func (c *Cache) Invalidate(key string) {
 	c.removeEntryLocked(key)
 }
 
+// MayContainLocal is a placement hint for replacements. It examines the
+// in-memory key directories, including queued disk writes, without reading
+// the payload, touching recency or asking a peer. An expired record may
+// still be present. Always use Get or GetLocal to serve an answer.
+func (c *Cache) MayContainLocal(key string) bool {
+	if c == nil || c.disabled {
+		return false
+	}
+	c.mu.RLock()
+	_, found := c.entries[key]
+	c.mu.RUnlock()
+	d := c.l2
+	if found || d == nil {
+		return found
+	}
+	d.writeMu.Lock()
+	defer d.writeMu.Unlock()
+	_, queued := d.writeBuf[key]
+	_, flushing := d.flushing[key]
+	return queued || flushing || d.index[key] != nil
+}
+
 // PurgeAll removes all entries from all cache tiers (L1 memory and L2 disk).
 // L3 peer entries on remote nodes are not purged — only the local shard is cleared.
 // Intended for admin/bench use only; do not call in normal request handling.

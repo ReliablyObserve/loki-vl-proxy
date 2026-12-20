@@ -484,4 +484,25 @@ func TestIndexStore_ShrinkingInventorySurvivesRestart(t *testing.T) {
 	closeFirst()
 	p, _ = open()
 	check("disk")
+
+	// The listing marker lives in the read cache and can be evicted
+	// independently of the indexed segment.
+	if err := p.storeInventoryEntry(ctx, key, large); err != nil {
+		t.Fatal(err)
+	}
+	p.cache.PurgeAll()
+	unmarked, _ := p.inventoryListingMarker(ctx, base)
+	if isInventoryIndexed(unmarked) {
+		t.Fatal("expected the listing marker to be evicted")
+	}
+	items, outcome, err = p.fetchInventorySegment(unmarked, path, params, base, seg, false, false, true)
+	if err != nil || outcome != "scanned" || !reflect.DeepEqual(items, want) {
+		t.Fatalf("refresh after marker eviction returned %s, %v, %v", outcome, items, err)
+	}
+	// A large sibling restores the marker for every bucket in the listing.
+	next := inventorySegment{start: seg.end, end: seg.end + int64(time.Hour), level: seg.level}
+	if err := p.storeInventoryEntry(ctx, inventoryBucketKey(base, next), large); err != nil {
+		t.Fatal(err)
+	}
+	check("restored marker")
 }

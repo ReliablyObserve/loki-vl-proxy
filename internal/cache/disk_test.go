@@ -326,3 +326,37 @@ func TestDiskCache_MinTTLSkipsShortLivedWrites(t *testing.T) {
 		t.Fatalf("expected long-lived entry to be stored, got %q ok=%v", string(v), ok)
 	}
 }
+
+// conformance: semantics/label-values-index-store
+func TestMayContainLocalTracksPlacementWithoutReading(t *testing.T) {
+	c := NewWithMaxBytes(time.Hour, 128, 1<<20)
+	if c.MayContainLocal("key") {
+		t.Fatal("empty cache reported a key")
+	}
+	c.SetWithTTL("key", []byte("memory"), time.Hour)
+	if !c.MayContainLocal("key") {
+		t.Fatal("lost memory placement")
+	}
+	c.Invalidate("key")
+	d, err := NewDiskCache(DiskCacheConfig{Path: tempDBPath(t)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = d.Close() }()
+	c.SetL2(d)
+	d.Set("key", []byte("disk"), time.Hour)
+	if !c.MayContainLocal("key") {
+		t.Fatal("lost queued placement")
+	}
+	d.Flush()
+	if !c.MayContainLocal("key") || c.MayContainLocal("other") {
+		t.Fatal("wrong placement after flush")
+	}
+	if d.Hits.Load() != 0 || d.Misses.Load() != 0 || c.Hits.Load() != 0 {
+		t.Fatal("placement check recorded a payload read")
+	}
+	c.PurgeAll()
+	if c.MayContainLocal("key") {
+		t.Fatal("purged placement still present")
+	}
+}
