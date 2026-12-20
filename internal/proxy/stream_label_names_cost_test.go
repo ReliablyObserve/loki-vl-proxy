@@ -104,16 +104,25 @@ func flippedCount(t *testing.T, p *Proxy) int {
 	return n
 }
 
+// Keep both windows behind the seal boundary. Even with the same end,
+// a minute can become cacheable between the named and control reads.
+// Leave a partial five-minute bucket on each side of the window.
+func streamCostWindowEnd() time.Time {
+	return time.Now().Add(-metadataInventorySealLag - streamCostShift).Truncate(5 * time.Minute).Add(-time.Minute)
+}
+
+const streamCostShift = 5 * time.Minute
+
 // runStreamNamesCost issues the shapes of the stream label names set against a proxy that reports each request's own
 // VictoriaLogs calls (X-Loki-VL-Backend-Calls). A missing header fails the test: a missing count is not a zero.
-func runStreamNamesCost(t *testing.T, w costWorkload) costRun {
-	return runStreamNamesCostWith(t, w, true, true)
+func runStreamNamesCost(t *testing.T, end time.Time, w costWorkload) costRun {
+	return runStreamNamesCostWith(t, end, w, true, true)
 }
 
 // runStreamNamesCostWith is runStreamNamesCost with the calls header on or off (off: the counts are zero) and the
 // typed query-plan lowering on or off (off: every query goes to the string translator, the planner setting
 // -query-plan-lowering=false).
-func runStreamNamesCostWith(t *testing.T, w costWorkload, header, lowering bool) costRun {
+func runStreamNamesCostWith(t *testing.T, end time.Time, w costWorkload, header, lowering bool) costRun {
 	t.Helper()
 	var backendCalls atomic.Int64
 	backend := streamNamesBackendFor(t, w.stream, w.names, &backendCalls)
@@ -129,7 +138,6 @@ func runStreamNamesCostWith(t *testing.T, w costWorkload, header, lowering bool)
 	mux := http.NewServeMux()
 	p.RegisterRoutes(mux)
 
-	end := time.Now().Truncate(time.Minute)
 	window := func(shift time.Duration) url.Values {
 		return url.Values{"start": {strconv.FormatInt(end.Add(shift-time.Hour).UnixNano(), 10)},
 			"end": {strconv.FormatInt(end.Add(shift).UnixNano(), 10)}}
@@ -160,7 +168,7 @@ func runStreamNamesCostWith(t *testing.T, w costWorkload, header, lowering bool)
 	for _, s := range shapes {
 		var st, cl [3]int
 		var bd [3]string
-		for i, shift := range []time.Duration{0, 0, 5 * time.Minute} {
+		for i, shift := range []time.Duration{0, 0, streamCostShift} {
 			flippedBefore := flippedCount(t, p)
 			q := window(shift)
 			for k, v := range s.params {
@@ -217,10 +225,11 @@ func TestStreamLabelNamesAddNoBackendCalls(t *testing.T) {
 		answersAsPushed bool
 	}{{"small", small, smallControl, true}, {"high-cardinality", big, bigControl, true}} {
 		t.Run(c.name, func(t *testing.T) {
-			got := runStreamNamesCost(t, costWorkloadOf("named "+c.name, c.named))
-			want := runStreamNamesCost(t, costWorkloadOf("control "+c.name, c.control))
+			end := streamCostWindowEnd()
+			got := runStreamNamesCost(t, end, costWorkloadOf("named "+c.name, c.named))
+			want := runStreamNamesCost(t, end, costWorkloadOf("control "+c.name, c.control))
 			inventoryCallsFloor(t, &got, &want, func() (costRun, costRun) {
-				return runStreamNamesCost(t, costWorkloadOf("named "+c.name, c.named)), runStreamNamesCost(t, costWorkloadOf("control "+c.name, c.control))
+				return runStreamNamesCost(t, end, costWorkloadOf("named "+c.name, c.named)), runStreamNamesCost(t, end, costWorkloadOf("control "+c.name, c.control))
 			})
 			shapes := make([]string, 0, len(got.calls))
 			for s := range got.calls {
@@ -243,7 +252,7 @@ func TestStreamLabelNamesAddNoBackendCalls(t *testing.T) {
 				t.Errorf("error: status %d with %d calls, want 400 with none", got.status["error"][0], got.calls["error"][0])
 			}
 			// The telemetry setting keeps the answer: with the calls header off the metadata answers are the same bytes.
-			plain := runStreamNamesCostWith(t, costWorkloadOf("named "+c.name, c.named), false, true)
+			plain := runStreamNamesCostWith(t, end, costWorkloadOf("named "+c.name, c.named), false, true)
 			for _, s := range []string{"series", "labels", "label values", "detected labels"} {
 				if plain.body[s] != got.body[s] || plain.status[s] != got.status[s] {
 					t.Errorf("%s: the answer differs with the calls header off", s)
@@ -283,10 +292,11 @@ func TestStreamLabelNamesAddNoBackendCallsPlannerSettings(t *testing.T) {
 	for _, lowering := range []bool{true, false} {
 		mode := map[bool]string{true: "lowering on", false: "lowering off"}[lowering]
 		t.Run(mode, func(t *testing.T) {
-			got := runStreamNamesCostWith(t, costWorkloadOf("named", named), true, lowering)
-			want := runStreamNamesCostWith(t, costWorkloadOf("control", control), true, lowering)
+			end := streamCostWindowEnd()
+			got := runStreamNamesCostWith(t, end, costWorkloadOf("named", named), true, lowering)
+			want := runStreamNamesCostWith(t, end, costWorkloadOf("control", control), true, lowering)
 			inventoryCallsFloor(t, &got, &want, func() (costRun, costRun) {
-				return runStreamNamesCostWith(t, costWorkloadOf("named", named), true, lowering), runStreamNamesCostWith(t, costWorkloadOf("control", control), true, lowering)
+				return runStreamNamesCostWith(t, end, costWorkloadOf("named", named), true, lowering), runStreamNamesCostWith(t, end, costWorkloadOf("control", control), true, lowering)
 			})
 			for s := range got.calls {
 				if !sameStreamNameCalls(s, got.calls[s], want.calls[s]) || got.status[s] != want.status[s] {
