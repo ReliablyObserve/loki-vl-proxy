@@ -162,10 +162,11 @@ func planInventorySegments(start, end, sealBefore int64) []inventorySegment {
 
 // inventoryEntry is a cached bucket listing.
 type inventoryEntry struct {
-	Values  []string `json:"v"`
-	Hits    []int64  `json:"h"`
-	Rows    int64    `json:"r"` // rows in the bucket read before the scan; -1 when unknown
-	Checked int64    `json:"c"` // Unix ns of the scan or of the last count that confirmed it
+	fromIndex bool     // local provenance, never serialized
+	Values    []string `json:"v"`
+	Hits      []int64  `json:"h"`
+	Rows      int64    `json:"r"` // rows in the bucket read before the scan; -1 when unknown
+	Checked   int64    `json:"c"` // Unix ns of the scan or of the last count that confirmed it
 }
 
 // vlValueHits is one entry of a VictoriaLogs listing.
@@ -1457,6 +1458,7 @@ func (p *Proxy) fillInventorySegment(ctx context.Context, path string, params ur
 		// Its count was skipped: listed again on the slow schedule.
 		fresh.Rows = inventoryRowsUncounted
 	}
+	fresh.fromIndex = entry.fromIndex
 	if err := p.storeInventoryEntry(ctx, key, fresh); err != nil {
 		return inventoryFill{}, err
 	}
@@ -1691,7 +1693,7 @@ func (p *Proxy) loadInventoryEntry(ctx context.Context, key string) (inventoryEn
 		// first, so a copy the read cache still holds from before the bucket
 		// grew past indexSegmentMinBytes is never preferred.
 		if raw, ok := p.indexStore.get(IndexKindLabelValues, getOrgID(ctx), key, true); ok {
-			return decodeInventoryEntry(raw)
+			return decodeIndexedInventoryEntry(raw)
 		}
 	}
 	raw, ok := p.cacheGet(ctx, p.cache, key)
@@ -1746,17 +1748,18 @@ func inventoryBucketBase(key string) string {
 // replica's index store (memory, then disk; never the peers): for the
 // background fills deciding what to read.
 func (p *Proxy) peekLocalInventoryEntry(ctx context.Context, key string) (inventoryEntry, bool) {
-	if e, ok := p.peekInventoryEntry(key); ok {
-		return e, true
+	if isInventoryIndexed(ctx) {
+		if raw, ok := p.indexStore.get(IndexKindLabelValues, getOrgID(ctx), key, false); ok {
+			return decodeIndexedInventoryEntry(raw)
+		}
 	}
-	if !isInventoryIndexed(ctx) {
-		return inventoryEntry{}, false
-	}
-	raw, ok := p.indexStore.get(IndexKindLabelValues, getOrgID(ctx), key, false)
-	if !ok {
-		return inventoryEntry{}, false
-	}
-	return decodeInventoryEntry(raw)
+	return p.peekInventoryEntry(key)
+}
+
+func decodeIndexedInventoryEntry(raw []byte) (inventoryEntry, bool) {
+	e, ok := decodeInventoryEntry(raw)
+	e.fromIndex = ok
+	return e, ok
 }
 
 func decodeInventoryEntry(raw []byte) (inventoryEntry, bool) {
@@ -1802,7 +1805,10 @@ func (p *Proxy) storeInventoryEntry(ctx context.Context, key string, e inventory
 	if err != nil {
 		return err
 	}
-	if p.indexStore != nil && len(raw) > indexSegmentMinBytes {
+	// Once a bucket has moved to the index, publish smaller replacements
+	// there as well. A read-cache write alone leaves the old segment on
+	// disk and on its peer owner, where indexed reads look first.
+	if p.indexStore != nil && (len(raw) > indexSegmentMinBytes || e.fromIndex) {
 		// A large bucket (a high-cardinality name such as a pod) is kept in
 		// the index store, out of the read cache's memory.
 		if p.indexStore.put(IndexKindLabelValues, getOrgID(ctx), key, raw, metadataInventoryEntryTTL) {
@@ -1813,9 +1819,9 @@ func (p *Proxy) storeInventoryEntry(ctx context.Context, key string, e inventory
 			}
 			return nil
 		}
-		if isInventoryWarm(ctx) {
-			// Refused (the tenant's cap): a warm fill never moves it into
-			// the read cache instead.
+		if isInventoryWarm(ctx) || e.fromIndex {
+			// A refused replacement cannot supersede the indexed copy.
+			// Use the full listing fallback rather than publish a second copy.
 			return errInventoryBucketTooLarge
 		}
 	}
@@ -1843,9 +1849,13 @@ func (p *Proxy) composeInventoryEntry(ctx context.Context, path, base string, se
 		start := seg.start + i*size
 		c := inventorySegment{start: start, end: start + size, level: child}
 		ckey := inventoryBucketKey(base, c)
-		raw, _, ok := p.cacheGetWithTTL(ctx, p.cache, ckey)
-		if !ok && isInventoryIndexed(ctx) {
+		var raw []byte
+		var ok bool
+		if isInventoryIndexed(ctx) {
 			raw, ok = p.indexStore.get(IndexKindLabelValues, getOrgID(ctx), ckey, false)
+		}
+		if !ok {
+			raw, _, ok = p.cacheGetWithTTL(ctx, p.cache, ckey)
 		}
 		if !ok {
 			return inventoryEntry{}, false

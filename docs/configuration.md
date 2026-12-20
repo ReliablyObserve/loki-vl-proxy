@@ -731,6 +731,8 @@ See [Disk cache](disk-cache.md) for memory accounting, format upgrades, purge be
 
 ### Index store
 
+When a sealed segment is refreshed from the index, its replacement stays there even if it shrinks below 64 KiB. A refused replacement leaves the old segment charged to its tenant. The foreground inventory falls back to a full listing when it cannot store the replacement.
+
 The proxy keeps its own index store next to the disk cache: the label inventory's sealed buckets larger than 64 KiB, which are the values of a high-cardinality stream label such as a pod (about 0.4-0.6 MB an hour at the e2e stack's density). With the store on, the values warm keeps such names too, so a first 24h listing of a learned pod label merges stored hours instead of building every stream of the window.
 
 | Flag | Env | Default | Description |

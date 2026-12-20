@@ -176,6 +176,13 @@ func TestIndexStore_TenantScopeAndCap(t *testing.T) {
 	if !s.put(IndexKindLabelValues, "a", "k0", seg, time.Hour) {
 		t.Fatal("rewriting a segment counted it twice")
 	}
+	before, _ := s.ledgerTotals()
+	if s.put(IndexKindLabelValues, "a", "k0", append(seg, seg...), time.Hour) {
+		t.Fatal("an oversized replacement was accepted")
+	}
+	if after, _ := s.ledgerTotals(); after != before {
+		t.Fatalf("refused replacement changed the charge for the retained entry: %d → %d", before, after)
+	}
 	if s.put(IndexKindLabelValues, "a", "k2", append(seg, seg...), time.Hour) {
 		t.Fatal("a segment past the tenant's cap was stored")
 	}
@@ -198,7 +205,7 @@ func TestIndexStore_TenantScopeAndCap(t *testing.T) {
 	if _, ok := s.get(IndexKindLabelValues, "b", "k2", false); !ok {
 		t.Fatal("dropping tenant a dropped tenant b")
 	}
-	if m := s.metricsText(); !strings.Contains(m, `loki_vl_proxy_index_store_writes_total{result="refused"} 1`) ||
+	if m := s.metricsText(); !strings.Contains(m, `loki_vl_proxy_index_store_writes_total{result="refused"} 2`) ||
 		!strings.Contains(m, `loki_vl_proxy_index_store_bytes{tier="memory"} `) || strings.Contains(m, `loki_vl_proxy_index_store_bytes{tier="memory"} 0`+"\n") {
 		t.Fatalf("metrics:\n%s", m)
 	}
@@ -338,6 +345,35 @@ func TestIndexStore_PeerReplicaReadsSegments(t *testing.T) {
 		t.Fatalf("A: %d calls, %d segments stored; B: %d calls, %d index hits", aCalls, reps[0].p.indexStore.stores.Load(), bCalls, reps[1].p.indexStore.hits.Load())
 	}
 
+	// Read a replacement from the owner on a replica that never cached
+	// the original. This isolates publication from the shadow TTL.
+	base := "vlinv-test:/select/logsql/stream_field_values:team-a:peer"
+	key := inventoryBucketKey(base, inventorySegment{start: 0, end: int64(time.Hour), level: 1})
+	writer, reader := reps[0].p, reps[1].p
+	if !writer.peerCache.IsOwner(writer.indexStore.key(IndexKindLabelValues, "team-a", key)) {
+		writer, reader = reader, writer
+	}
+	large := newInventoryEntry([]vlValueHits{{Value: strings.Repeat("x", indexSegmentMinBytes), Hits: 1}}, 1, time.Now())
+	if err := writer.storeInventoryEntry(ctx, key, large); err != nil {
+		t.Fatal(err)
+	}
+	indexed, _ := writer.inventoryListingMarker(ctx, base)
+	small, found := writer.loadInventoryEntry(indexed, key)
+	if !found {
+		t.Fatal("original segment missing")
+	}
+	small.Values = []string{"new"}
+	small.Checked++
+	if err := writer.storeInventoryEntry(indexed, key, small); err != nil {
+		t.Fatal(err)
+	}
+	if _, found := reader.peekLocalInventoryEntry(indexed, key); found {
+		t.Fatal("expected a cold peer reader")
+	}
+	if got, ok := reader.loadInventoryEntry(indexed, key); !ok || !reflect.DeepEqual(got, small) {
+		t.Fatalf("peer did not read the smaller replacement (found %v, checked %d)", ok, got.Checked)
+	}
+
 	before := reps[1].p.indexStore.epoch("team-a")
 	reps[0].p.indexStore.dropTenantScopes("team-a")
 	// B's earlier copy of the epoch entry is a peer shadow of at most 30s.
@@ -391,4 +427,61 @@ func TestIndexStore_LedgerCountsShadowCopiesForTheirTTL(t *testing.T) {
 	if !s.put(IndexKindLabelValues, "a", shadowed[2], seg, time.Hour) {
 		t.Fatal("expired shadow copies still count against the tenant")
 	}
+}
+
+// conformance: semantics/label-values-index-store
+func TestIndexStore_ShrinkingInventorySurvivesRestart(t *testing.T) {
+	dir := t.TempDir()
+	vl := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/select/logsql/stream_field_values" {
+			t.Errorf("unexpected backend path %s", r.URL.Path)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		_, _ = w.Write([]byte(`{"values":[{"value":"new","hits":1}]}`))
+	}))
+	defer vl.Close()
+	open := func() (*Proxy, func()) {
+		c, closeIndex := openTestIndexCacheClosable(t, filepath.Join(dir, "i"))
+		rc, closeRead := openTestIndexCacheClosable(t, filepath.Join(dir, "r"))
+		p, err := New(Config{BackendURL: vl.URL, Cache: rc, IndexStore: c, LogLevel: "error"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
+		return p, func() { closeRead(); closeIndex() }
+	}
+	ctx := context.WithValue(t.Context(), orgIDKey, "team-a")
+	path := "/select/logsql/stream_field_values"
+	params := sixHourListing()
+	p, closeFirst := open()
+	base := p.inventoryKeyBase(ctx, path, params)
+	end := time.Now().Truncate(time.Hour).Add(-12 * time.Hour)
+	seg := inventorySegment{start: end.Add(-time.Hour).UnixNano(), end: end.UnixNano(), level: 1}
+	key := inventoryBucketKey(base, seg)
+	large := newInventoryEntry([]vlValueHits{{Value: strings.Repeat("x", indexSegmentMinBytes), Hits: 1}}, 1, time.Now())
+	if err := p.storeInventoryEntry(ctx, key, large); err != nil {
+		t.Fatal(err)
+	}
+	indexed, _ := p.inventoryListingMarker(ctx, base)
+	if !isInventoryIndexed(indexed) {
+		t.Fatal("expected an indexed listing")
+	}
+	want := []vlValueHits{{Value: "new", Hits: 1}}
+	items, outcome, err := p.fetchInventorySegment(indexed, path, params, base, seg, false, false, true)
+	if err != nil || outcome != "scanned" || !reflect.DeepEqual(items, want) {
+		t.Fatalf("forced refresh returned %s, %v, %v", outcome, items, err)
+	}
+	check := func(stage string) {
+		t.Helper()
+		listing, _ := p.inventoryListingMarker(ctx, base)
+		got, ok := p.loadInventoryEntry(listing, key)
+		if !isInventoryIndexed(listing) || !ok || !reflect.DeepEqual(got.items(), want) {
+			t.Errorf("%s: expected the smaller indexed segment, found %v with %d values", stage, ok, len(got.Values))
+		}
+	}
+	check("memory")
+	closeFirst()
+	p, _ = open()
+	check("disk")
 }

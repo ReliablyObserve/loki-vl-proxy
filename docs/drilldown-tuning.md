@@ -142,7 +142,7 @@ chart). `-index-store-memory-bytes` and `-index-store-max-disk-bytes` size it;
 **VictoriaLogs cost.** Fewer reads: a stored sealed hour is served from memory, disk or a peer instead of being listed
 again; the inventory's row-count revalidation still applies.
 
-**Trade-off.** Disk space and the memory budget. A refused segment takes the read cache's path, as without the store.
+**Trade-off.** Disk space and the memory budget. A refused update to an indexed segment can require a full VictoriaLogs read. Check the index store refusal counter before raising the per-tenant limit.
 
 **Measured.** [Index store for large value lists](real-life-scenarios.md#index-store-for-large-value-lists).
 
