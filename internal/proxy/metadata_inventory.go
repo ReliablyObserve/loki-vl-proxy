@@ -1436,8 +1436,14 @@ func (p *Proxy) fillInventorySegment(ctx context.Context, path string, params ur
 	}
 	if ok {
 		if !forced {
-			if confirmed := p.revalidateInventoryEntry(ctx, key, entry, seg, params, countable); confirmed {
+			confirmed, err := p.revalidateInventoryEntry(ctx, key, entry, seg, params, countable)
+			if confirmed {
 				return inventoryFill{entry.items(), "revalidated"}, nil
+			}
+			// A failed count cannot confirm the listing. Scan directly
+			// without repeating the same count in this fill.
+			if err != nil {
+				countable = false
 			}
 		}
 	} else if merged, composed := p.composeInventoryEntry(ctx, path, base, seg); composed {
@@ -1908,18 +1914,19 @@ func (p *Proxy) scanInventoryBucket(ctx context.Context, path string, params url
 }
 
 // revalidateInventoryEntry confirms a cached bucket by its row count and
-// refreshes its schedule. It reports false when the bucket must be scanned.
-func (p *Proxy) revalidateInventoryEntry(ctx context.Context, key string, entry inventoryEntry, seg inventorySegment, params url.Values, countable bool) bool {
+// refreshes its schedule. It reports false when the bucket must be scanned. Only a
+// failed count returns an error.
+func (p *Proxy) revalidateInventoryEntry(ctx context.Context, key string, entry inventoryEntry, seg inventorySegment, params url.Values, countable bool) (bool, error) {
 	if !countable || entry.Rows < 0 {
-		return false
+		return false, nil
 	}
 	// The count must be newer than the entry's last confirmation.
 	rows, at, err := p.countInventoryRows(ctx, params.Get("query"), seg, entry.Checked+1)
 	if err != nil || rows != entry.Rows {
-		return false
+		return false, err
 	}
 	entry.Checked = at
-	return p.storeInventoryEntry(ctx, key, entry) == nil
+	return p.storeInventoryEntry(ctx, key, entry) == nil, nil
 }
 
 // inventoryCountKey marks the row counts that revalidate inventory buckets:
@@ -2040,8 +2047,8 @@ func (p *Proxy) countInventoryRowsOnce(ctx context.Context, query string, seg in
 	if err != nil {
 		return 0, err
 	}
-	if status >= 400 {
-		return 0, fmt.Errorf("inventory row count: status %d", status)
+	if err := p.metadataReadError(status, body); err != nil {
+		return 0, fmt.Errorf("inventory row count: %w", err)
 	}
 	// VictoriaLogs answers a count over any range, empty or not, with one
 	// row; anything else leaves the bucket unconfirmed.

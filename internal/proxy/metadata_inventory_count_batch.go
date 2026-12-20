@@ -192,8 +192,12 @@ func (p *Proxy) countInventoryHoursOnce(ctx context.Context, query string, start
 	if err != nil {
 		return nil, err
 	}
-	if status >= 400 {
-		return nil, fmt.Errorf("%w: status %d", errHourCountRefused, status)
+	// Missing hours mean zero only when VictoriaLogs returned a complete listing.
+	if err := p.metadataReadError(status, body); err != nil {
+		if status >= 400 {
+			return nil, fmt.Errorf("%w: status %d", errHourCountRefused, status)
+		}
+		return nil, fmt.Errorf("%w: %w", errHourCountUnexpected, err)
 	}
 	hours := map[int64]int64{}
 	sc := bufio.NewScanner(bytes.NewReader(body))

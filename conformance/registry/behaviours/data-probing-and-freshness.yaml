@@ -194,7 +194,11 @@ decisions:
       count and the scan still makes the next count differ.
     evidence: 'In process (fake VictoriaLogs, three days of rows): cold /labels 24h 66 -> 44 VictoriaLogs calls (row counts 25 -> 3), 6h 30 -> 26, /label/env/values 24h 101 -> 79 (23 -> 1), 1h unchanged; answers and every bucket''s row count equal the per-bucket counts. In-process VictoriaLogs v1.49.0 and v1.54.0: the batched counts equal one count() per hour for every hour of four runs, with rows on hour boundaries, the first and last nanosecond of an hour, empty hours and a stream filter.'
     code: [internal/proxy/metadata_inventory_count_batch.go, internal/proxy/metadata_inventory.go]
-    tests: [TestInventoryHourCounts_OneCallPerRun, TestInventoryHourCountsOnVictoriaLogs]
+    tests: [TestInventoryHourCounts_OneCallPerRun, TestInventoryHourCountsOnVictoriaLogs, TestInventoryIncompleteCountsCannotConfirmAbsence]
+    performance:
+      benchmarks: [BenchmarkInventoryCountEvidence]
+      tracked: ['metadata-inventory explore labels (label browser)', 'metadata-inventory explore label values env']
+      bound: 'One complete count per run. Incomplete counts cannot confirm cached absence.'
     quality: 'answers unchanged; every bucket keeps the row count a single-bucket count gives (fake and VictoriaLogs v1.49.0 / v1.54.0); freshness rules unchanged.'
   - id: metadata-inventory-count-budget
     chosen: |

@@ -11,7 +11,9 @@ why: |
   sealed UTC bucket and revalidates a bucket that holds data only after a
   delay that grows with its age, so labels of rows backfilled into such a
   bucket are missing until then. An empty bucket is revalidated after the
-  negative TTL, so backfill into an empty past window is not affected.
+  negative TTL. TestInventoryIncompleteCountsCannotConfirmAbsence checks
+  that an HTTP 206 from a single or hourly count cannot renew an expired
+  empty bucket. It leaves the backfill delay for positive buckets open.
 
   Seen in CI (e2e-compat core): TestCompat_LabelsIncludeStreamWrittenAfterCaching
   lists labels over 6h/24h/7d, caching hours that held another test's stream
