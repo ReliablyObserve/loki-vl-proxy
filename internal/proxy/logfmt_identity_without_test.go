@@ -1,12 +1,16 @@
 package proxy
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httputil"
 	"net/url"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -202,5 +206,102 @@ func TestLogfmtIdentityWithoutCountsBeforeItDivides(t *testing.T) {
 	}
 	if sum == 1 {
 		t.Fatal("the control no longer differs from 1: the fixture shows nothing")
+	}
+}
+
+// The identity route's answer of a without aggregation is asked beside the count of the window's distinct lines (its own
+// bound waits for that count, it does not read the lines again): its listings run while the count is in flight, where
+// the proxy that asks it after the verdict (identityWithoutLeadOff) lists only once the count is back. Within the ceiling the
+// answer is the same to the byte and the cache holds the same entries; past it the leaf is cancelled and drained, the
+// handlers' answer is the query's, and nothing of the leaf is kept (the entries and bytes equal the control's).
+//
+// conformance: semantics/logfmt-without-parsed-labels-dropped, semantics/logfmt-identity-without-busy-service
+func TestLogfmtIdentityWithoutAsksTheLeafBesideTheCount(t *testing.T) {
+	const q = `sum without (app) (count_over_time({app="a"} | logfmt [1m]))`
+	type call struct {
+		path string
+		at   time.Time
+		span time.Duration
+	}
+	for _, tc := range []struct {
+		name     string
+		distinct int64
+		past     bool
+	}{
+		{"within the ceiling", 12, false},
+		{"past the ceiling, within the window's newest slice", identityWithoutLineCeiling + 5, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			run := func(control bool) (body string, entries, size int, calls []call) {
+				back, _ := flaggedWindowBackend(t, func(k int64) string { return fmt.Sprintf("id=%d path=/x", k%tc.distinct) }, tc.distinct, time.Minute, 300*time.Millisecond)
+				defer back.Close()
+				target, _ := url.Parse(back.URL)
+				var mu sync.Mutex
+				fwd := httputil.NewSingleHostReverseProxy(target)
+				front := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					raw, _ := io.ReadAll(r.Body)
+					r.Body = io.NopCloser(bytes.NewReader(raw))
+					form, _ := url.ParseQuery(string(raw))
+					c := call{path: r.URL.Path, at: time.Now()}
+					if strings.Contains(form.Get("query"), "count_uniq(") {
+						from, _ := parseVLStatsTime(form.Get("start"))
+						to, _ := parseVLStatsTime(form.Get("end"))
+						c.span = time.Duration(to - from)
+					}
+					mu.Lock()
+					calls = append(calls, c)
+					mu.Unlock()
+					fwd.ServeHTTP(w, r)
+				}))
+				defer front.Close()
+				p, err := New(Config{BackendURL: front.URL, Cache: cache.New(60*time.Second, 1000), LogLevel: "error",
+					LabelStyle: LabelStyleUnderscores, MetadataFieldMode: MetadataFieldModeTranslated, MaxStatsQuerySeries: 100,
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				p.identityWithoutLeadOff = control
+				defer closeTestProxy(p)
+				end := time.Now().Add(-3 * time.Hour).Truncate(time.Minute)
+				params := url.Values{"query": {q}, "start": {fmt.Sprint(end.Add(-time.Hour).UnixNano())}, "end": {fmt.Sprint(end.UnixNano())}, "step": {"60"}}
+				rec := httptest.NewRecorder()
+				p.lowercaseQueryKeywords(p.handleQueryRange)(rec, httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range?"+params.Encode(), nil))
+				if rec.Code != http.StatusOK {
+					t.Fatalf("%d %.300s", rec.Code, rec.Body.String())
+				}
+				entries, size = p.cache.Size()
+				return rec.Body.String(), entries, size, calls
+			}
+			body, entries, size, calls := run(false)
+			wantBody, wantEntries, wantSize, _ := run(true)
+			if body != wantBody {
+				t.Fatalf("the answer differs from the control's (the leaf asked after the verdict):\n got  %.300s\n want %.300s", body, wantBody)
+			}
+			if entries != wantEntries || size != wantSize {
+				t.Fatalf("cache holds %d entries, %d bytes; the control holds %d, %d", entries, size, wantEntries, wantSize)
+			}
+			if tc.past {
+				if strings.Contains(body, `"id"`) {
+					t.Fatalf("past the ceiling: %.300s, want the handlers' answer", body)
+				}
+				return
+			}
+			// The whole window's count (the longest) is in flight when the leaf's listing is asked.
+			var whole call
+			for _, c := range calls {
+				if c.span > whole.span {
+					whole = c
+				}
+			}
+			listed := false
+			for _, c := range calls {
+				if c.path == "/select/logsql/field_names" && c.at.After(whole.at) && c.at.Before(whole.at.Add(250*time.Millisecond)) {
+					listed = true
+				}
+			}
+			if !listed {
+				t.Fatalf("calls %v: want the leaf's field listing asked while the window's count is in flight", calls)
+			}
+		})
 	}
 }

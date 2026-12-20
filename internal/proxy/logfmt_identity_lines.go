@@ -448,6 +448,15 @@ func (p *Proxy) logfmtIdentityLinesWithin(ctx context.Context, text string, from
 	if within, ok := counts.within(key, int64(budget)); ok {
 		return within, true
 	}
+	if counts.awaitRead(ctx, key) {
+		if within, ok := counts.within(key, int64(budget)); ok {
+			return within, true
+		}
+		if ctx.Err() != nil {
+			return false, false
+		}
+	}
+	defer counts.startRead(key)()
 	row, ok := p.rateCounterStatsRow(ctx, text, from, to)
 	if !ok {
 		return false, false
@@ -498,13 +507,16 @@ type lineBoundCount struct {
 type lineBoundCounts struct {
 	mu sync.Mutex
 	n  map[lineBoundKey]lineBoundCount
+	// reading holds the counts being read now, closed when the read ends: a count of the same lines over a window the
+	// held read could answer waits for it instead of reading the same lines again (awaitRead).
+	reading map[lineBoundKey]chan struct{}
 }
 
 func withLineBoundCounts(ctx context.Context) context.Context {
 	if _, ok := ctx.Value(lineBoundCountsKey{}).(*lineBoundCounts); ok {
 		return ctx
 	}
-	return context.WithValue(ctx, lineBoundCountsKey{}, &lineBoundCounts{n: map[lineBoundKey]lineBoundCount{}})
+	return context.WithValue(ctx, lineBoundCountsKey{}, &lineBoundCounts{n: map[lineBoundKey]lineBoundCount{}, reading: map[lineBoundKey]chan struct{}{}})
 }
 
 // within answers budget from a held count: an exact one always, a capped one (more groups than its budget) when
@@ -540,6 +552,58 @@ func (c *lineBoundCounts) within(k lineBoundKey, budget int64) (within, ok bool)
 		}
 	}
 	return false, false
+}
+
+// startRead registers the read of k's count; the returned function ends it (after the count is put) and wakes the counts
+// waiting for it. A read of the same key already registered is left to its reader.
+func (c *lineBoundCounts) startRead(k lineBoundKey) (done func()) {
+	if c == nil {
+		return func() {}
+	}
+	ch := make(chan struct{})
+	c.mu.Lock()
+	if _, busy := c.reading[k]; busy || c.reading == nil {
+		c.mu.Unlock()
+		return func() {}
+	}
+	c.reading[k] = ch
+	c.mu.Unlock()
+	return func() {
+		c.mu.Lock()
+		delete(c.reading, k)
+		c.mu.Unlock()
+		close(ch)
+	}
+}
+
+// awaitRead waits, until ctx ends, for the reads in flight of the same lines over a window holding k's or inside it (the
+// windows a held count answers from: within), and reports whether it waited.
+func (c *lineBoundCounts) awaitRead(ctx context.Context, k lineBoundKey) bool {
+	if c == nil {
+		return false
+	}
+	c.mu.Lock()
+	var waits []chan struct{}
+	for other, ch := range c.reading {
+		if other.text != k.text || other == k {
+			continue
+		}
+		if other.from <= k.from && k.to <= other.to || k.from <= other.from && other.to <= k.to {
+			waits = append(waits, ch)
+		}
+	}
+	if ch, ok := c.reading[k]; ok {
+		waits = append(waits, ch)
+	}
+	c.mu.Unlock()
+	for _, ch := range waits {
+		select {
+		case <-ch:
+		case <-ctx.Done():
+			return true
+		}
+	}
+	return len(waits) > 0
 }
 
 // put keeps a count, an exact one or one capped past the held one's budget replacing the held one.

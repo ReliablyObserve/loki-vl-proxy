@@ -81,28 +81,39 @@ func (p *Proxy) serveLogfmtIdentityWithout(w http.ResponseWriter, r *http.Reques
 		}
 	}
 	memo := p.identityWithoutMemoKey(ctx, text, end.Sub(from))
+	folded := wrappedReducesSeries(tp)
+	leafText, perSecond := countingLeaf(tp, ra, text)
+	answerOn := func(rr *http.Request, endNs int64) *bufferedResponseWriter {
+		child := p.askIdentityLeaf(rr, leafText, instant, endNs, folded)
+		if child.code == http.StatusOK {
+			child.body = aggregateCountedLeaf(child.body, tp, !instant, perSecond)
+		}
+		return child
+	}
+	answer := func(endNs int64) *bufferedResponseWriter { return answerOn(r, endNs) }
+	var lead *identityWithoutLead
 	switch verdict := p.identityWithoutVerdict(ctx, memo); verdict {
 	case identityWithoutPast:
 		p.recordLogfmtIdentityLine("wrapped_without_past_memo", started)
 		return 0, false
 	case identityWithoutUnknown:
-		switch status, outcome := p.serveWithoutPastBound(w, r, query, instant, plan, memo, text, from, end, step, started); outcome {
+		var outcome sumByScreen
+		var status int
+		status, outcome, lead = p.serveWithoutPastBound(w, r, query, instant, plan, memo, text, from, end, step, started, func(rr *http.Request) *bufferedResponseWriter { return answerOn(rr, 0) })
+		switch outcome {
 		case sumByScreenServed:
 			return status, true
 		case sumByScreenDeclined:
 			return 0, false
 		}
 	}
-	folded := wrappedReducesSeries(tp)
-	leafText, perSecond := countingLeaf(tp, ra, text)
-	answer := func(endNs int64) *bufferedResponseWriter {
-		child := p.askIdentityLeaf(r, leafText, instant, endNs, folded)
-		if child.code == http.StatusOK {
-			child.body = aggregateCountedLeaf(child.body, tp, !instant, perSecond)
-		}
-		return child
+	var res *bufferedResponseWriter
+	if lead != nil {
+		res = lead.wait()
 	}
-	res := answer(0)
+	if res == nil {
+		res = answer(0)
+	}
 	switch {
 	case res.code == http.StatusOK:
 	case !folded && res.code == http.StatusBadRequest:
@@ -149,11 +160,11 @@ func (p *Proxy) identityWithoutShape(r *http.Request, query string, phase identi
 // function over this window length is not known): past the line ceiling the handlers' answer is the
 // query's and is written (sumByScreenServed), the verdict is kept either way; within it the request goes on to the
 // identity route (sumByScreenDirty), and sumByScreenDeclined leaves it to the handlers.
-func (p *Proxy) serveWithoutPastBound(w http.ResponseWriter, r *http.Request, query string, instant bool, plan *queryplan.Plan, memo, text string, from, end time.Time, step time.Duration, started time.Time) (int, sumByScreen) {
+func (p *Proxy) serveWithoutPastBound(w http.ResponseWriter, r *http.Request, query string, instant bool, plan *queryplan.Plan, memo, text string, from, end time.Time, step time.Duration, started time.Time, ask func(*http.Request) *bufferedResponseWriter) (int, sumByScreen, *identityWithoutLead) {
 	ctx := r.Context()
 	selector, err := p.logfmtIdentitySelector(ctx, plan)
 	if err != nil {
-		return 0, sumByScreenDeclined
+		return 0, sumByScreenDeclined, nil
 	}
 	lineText := logfmtIdentityLineText(selector, lower.LogfmtIdentityLineBound(identityWithoutLineCeiling)...)
 	// The window's newest identityWithoutSlice is counted alone first: a slice past the ceiling settles the window, and
@@ -163,30 +174,82 @@ func (p *Proxy) serveWithoutPastBound(w http.ResponseWriter, r *http.Request, qu
 		if w, k := p.logfmtIdentityLinesWithin(ctx, lineText, sliceFrom, end, identityWithoutLineCeiling); k && !w {
 			p.rememberIdentityWithout(ctx, memo, identityWithoutPast)
 			p.recordLogfmtIdentityLine("wrapped_without_past", started)
-			return 0, sumByScreenDeclined
+			return 0, sumByScreenDeclined, nil
 		}
 	}
 	handlers := r.WithContext(context.WithValue(context.WithValue(ctx, identityWithoutHandlersKey{}, true), queryStepsRunKey{}, (*queryStepsRun)(nil)))
 	wait, stop, release := p.askUnflaggedBeside(handlers, query, instant, !p.flagScreenAskAfter)
+	// The identity route's answer is asked beside the count too (its own bound waits for this count, lineBoundCounts), so a
+	// window within the ceiling does not wait for the count before its listings run. Past the ceiling it is dropped.
+	var lead *identityWithoutLead
+	if !p.flagScreenAskAfter && !p.identityWithoutLeadOff {
+		lead = startIdentityWithoutLead(r, ask)
+	}
 	// The count spans a step more before the window, as the identity route's own count does, so that count is answered
 	// from this one (lineBoundCounts) instead of another read.
 	within, known := p.logfmtIdentityLinesWithin(ctx, lineText, from.Add(-max(step, 0)), end, identityWithoutLineCeiling)
 	if known && !within {
 		p.rememberIdentityWithout(ctx, memo, identityWithoutPast)
+		lead.drop()
 		res := wait()
 		release()
 		if res == nil {
-			return 0, sumByScreenDeclined
+			return 0, sumByScreenDeclined, nil
 		}
 		p.recordLogfmtIdentityLine("wrapped_without_past", started)
-		return writeLabelReplaced(w, res, labelTransforms{}), sumByScreenServed
+		return writeLabelReplaced(w, res, labelTransforms{}), sumByScreenServed, nil
 	}
 	stop()
 	release()
 	if known {
 		p.rememberIdentityWithout(ctx, memo, identityWithoutWithin)
 	}
-	return 0, sumByScreenDirty
+	return 0, sumByScreenDirty, lead
+}
+
+// identityWithoutLead is the identity route's answer of the range function asked while the window's distinct lines are
+// still being counted: kept when the count is within the ceiling, dropped (cancelled and drained, nothing of it stored
+// or answered) when it is past it.
+type identityWithoutLead struct {
+	stop context.CancelFunc
+	done chan *bufferedResponseWriter
+	res  *bufferedResponseWriter
+	got  bool
+}
+
+// startIdentityWithoutLead asks the leaf of r in the background, under a context its drop ends.
+func startIdentityWithoutLead(r *http.Request, ask func(*http.Request) *bufferedResponseWriter) *identityWithoutLead {
+	ctx, stop := context.WithCancel(r.Context())
+	l := &identityWithoutLead{stop: stop, done: make(chan *bufferedResponseWriter, 1)}
+	go func() {
+		defer func() {
+			if v := recover(); v != nil {
+				l.done <- nil // the panic value can hold query text, so it is not logged: the caller asks again
+			}
+		}()
+		l.done <- ask(r.WithContext(ctx))
+	}()
+	return l
+}
+
+// wait returns the leaf's answer (nil when it ended with the request or panicked: the caller asks it again).
+func (l *identityWithoutLead) wait() *bufferedResponseWriter {
+	if l == nil {
+		return nil
+	}
+	if !l.got {
+		l.got, l.res = true, <-l.done
+	}
+	return l.res
+}
+
+// drop cancels the leaf's read and waits for it to end, so nothing of it runs on after the request's answer.
+func (l *identityWithoutLead) drop() {
+	if l == nil {
+		return
+	}
+	l.stop()
+	l.wait()
 }
 
 // identityWithoutSlice is the newest part of a window whose distinct lines are counted first: a part holding more

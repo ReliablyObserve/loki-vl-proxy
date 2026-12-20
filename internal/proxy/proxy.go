@@ -987,6 +987,9 @@ var CacheTTLs = map[string]time.Duration{
 }
 
 type Proxy struct {
+	// identityWithoutLeadOff keeps the identity route's answer of a without aggregation from being asked beside the window's count
+	// (logfmt_identity_without.go): the control of the test that holds the lead to the answer and the cache entries without it.
+	identityWithoutLeadOff bool
 	// rateCounterKeyCache is the logfmt keys of a rate_counter's lines read lately (rate_counter_singletons.go).
 	rateCounterKeyCache rateCounterKeys
 	// numericSlices remembers the number filter first-slice probes that found nothing, numericProbe holds the probe's
