@@ -60,6 +60,11 @@ proxy: |
   to one group. TestVLActualOperationAttribution exercises concurrent
   siblings. TestCompat_QueryVisibility reconciles calls, errors, consumed
   bytes and elapsed time with transport totals in every row.
+  Detailed history compares the original listing plan (one call per
+  piece plus eligible count runs) with observed inventory attempts across
+  both pools. TestInventoryReadEstimateAgainstTransport covers recent
+  and settled repeats and failed batches. BenchmarkInventoryReadEstimate
+  measures estimation alone. The comparison never selects a route.
   No additional query is sent and the client answer is unchanged.
   TestCompat_QueryVisibility in the Docker core group compares labels,
   label values and sum(count_over_time) with Loki on first read, repeat and
@@ -75,6 +80,7 @@ implementation:
   - internal/proxy/query_visibility_shape.go
   - internal/proxy/vl_actual.go
   - internal/proxy/read_operation.go
+  - internal/proxy/inventory_estimate.go
   - internal/metrics/query_visibility.go
   - internal/proxy/slow_query_log.go
   - internal/proxy/telemetry.go

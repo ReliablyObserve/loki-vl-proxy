@@ -552,6 +552,7 @@ func (p *Proxy) fetchVLListing(ctx context.Context, path string, params url.Valu
 		return p.fetchVLListingOnce(p.withReadOperation(ctx, opDirect), path, params)
 	}
 	ctx = p.withReadOperation(ctx, opInventory)
+	p.observeInventoryEstimate(ctx, plan, countable)
 	// The day bucket scans of a long-range listing go through the
 	// metadata-scan limiter one scan at a time (inventoryScanKey). Hour and
 	// shorter buckets are short scans, like any short listing, and edges and

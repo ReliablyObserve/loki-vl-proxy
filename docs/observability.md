@@ -652,6 +652,34 @@ completed by the request snapshot. Groups with zero calls are omitted.
 A cache-only request can therefore have no operations. No operation names
 are added to exported metric labels.
 
+When a request plans a segmented metadata listing, detailed history also
+includes `visibility.inventory`. The proxy estimates the work before checking
+coverage. It assumes one listing call per original piece (including edges)
+and one count per contiguous run of eligible hour or day buckets. A plan
+for six complete hours can therefore have six pieces and one count run.
+
+| Field | Meaning |
+|---|---|
+| `listings`, `pieces`, `edges` | Original plans and their pieces. Edges are included in pieces. |
+| `count_runs` | Expected count calls if batching succeeds. |
+| `empty_cache_calls` | Pieces plus count runs, assuming an empty inventory. |
+| `observed_calls` | Attempts attributed to `listing_inventory` across primary and cold pools. |
+| `memory_listings` | Entire listings answered by the inventory memory shortcut. |
+| `cached_buckets`, `revalidated_buckets` | Pieces served from cache or confirmed by a count. |
+| `scanned_buckets`, `read_edges` | Bucket scans including rereads, and unaligned edge reads. |
+| `call_delta` | Observed minus estimated. Negative means fewer attempts than the empty-inventory model. |
+
+The last four piece counters describe execution. A covering bucket may
+replace several planned pieces, and a shared fill may serve several callers.
+Do not infer a hit ratio by dividing these counters by the original plan size.
+
+For example, a recent six-hour window may need just one confirmation on a
+repeat, giving a delta of −6. Cache reuse, coalescing, concurrent fills,
+errors and retries can all change the delta. A negative value alone does
+not prove a cache hit. Check the response status and read path first.
+A final answer cache hit can skip inventory planning entirely. In that case
+there is no estimate. The model issues no reads and does not select a route.
+
 The legacy `-server.enable-query-analytics=true` selects detailed and false
 selects off. Use one flag. Conflicting explicit values fail startup.
 

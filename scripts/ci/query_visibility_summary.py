@@ -32,6 +32,29 @@ def operation_mix(backend):
     return ", ".join(parts) or "—"
 
 
+def inventory_comparison(v):
+    calls = sum(op["calls"] for pool in ("primary", "cold")
+                for op in v[pool].get("operations", []) if op["operation"] == "listing_inventory")
+    e = v.get("inventory")
+    if e is None and not calls:
+        return "—"
+    fields = ("listings", "pieces", "edges", "count_runs", "empty_cache_calls", "observed_calls", "call_delta")
+    if not isinstance(e, dict) or any(type(e.get(k)) is not int for k in fields):
+        raise ValueError("missing or invalid inventory estimate")
+    coverage = ("memory_listings", "cached_buckets", "revalidated_buckets", "scanned_buckets", "read_edges")
+    if any(type(e.get(k)) is not int or e[k] < 0 for k in coverage) or e["memory_listings"] > e["listings"]:
+        raise ValueError("invalid inventory coverage")
+    predicted = e["empty_cache_calls"]
+    if (not 0 < e["listings"] <= e["pieces"] or not 0 <= e["edges"] <= e["pieces"]
+            or not 0 <= e["count_runs"] <= e["pieces"] - e["edges"]
+            or predicted != e["pieces"] + e["count_runs"]
+            or calls != e["observed_calls"] or calls - predicted != e["call_delta"]):
+        raise ValueError("inventory estimate does not reconcile with observed attempts")
+    return (f"{predicted} → {calls} ({calls - predicted:+d})"
+            f"<br>memory {e['memory_listings']}, cached {e['cached_buckets']}, "
+            f"confirmed {e['revalidated_buckets']}, scanned {e['scanned_buckets']}, edges {e['read_edges']}")
+
+
 def summary(records):
     expected = list(itertools.product(SHAPES, MODES, PHASES))
     rows = {}
@@ -44,14 +67,14 @@ def summary(records):
     output = ["### Docker query costs",
               "One request per row. The 1h window shifts by one minute. The 32d limit control expects HTTP 400.",
               "Calls and returned body bytes are shown for the primary and cold backends respectively.",
-              "", "| Shape | Lowering | Phase | HTTP | Loki match | Path | Hits | VL calls | VL bytes | Proxy ms | Operations (primary / cold) |",
-              "|---|---|---|---:|---|---|---:|---:|---:|---:|---|"]
+              "", "| Shape | Lowering | Phase | HTTP | Loki match | Path | Hits | VL calls | VL bytes | Proxy ms | Operations (primary / cold) | Inventory calls, empty cache → observed (Δ) |",
+              "|---|---|---|---:|---|---|---:|---:|---:|---:|---|---|"]
     passed = True
     for shape, mode, phase in expected:
         first = f"| {shape} | {mode} | {phase} |"
         row = rows.get((shape, mode, phase))
         if row is None:
-            output.append(first + " — | missing | — | — | — | — | — | — |")
+            output.append(first + " — | missing | — | — | — | — | — | — | — |")
             passed = False
             continue
         v = row["visibility"]
@@ -65,7 +88,7 @@ def summary(records):
         passed &= match
         output.append(first + f" {row['status']} | {'yes' if match else 'NO'} | {path} | {v['cache_hits']} | "
                       f"{primary['calls']} / {cold['calls']} | {primary['response_bytes']} / {cold['response_bytes']} | "
-                      f"{v['duration_us'] / 1000:.3f} | {operation_mix(primary)} / {operation_mix(cold)} |")
+                      f"{v['duration_us'] / 1000:.3f} | {operation_mix(primary)} / {operation_mix(cold)} | {inventory_comparison(v)} |")
     return "\n".join(output), passed
 
 

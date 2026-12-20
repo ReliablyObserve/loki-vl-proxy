@@ -12,6 +12,10 @@ class VisibilitySummaryTest(unittest.TestCase):
             code = 400 if phase == "limit" else 200
             self.rows.append(dict(shape=shape, lowering=mode, phase=phase, status=code, loki_status=code,
                                   loki_match=True, query="private selector", visibility=dict(
+                                      inventory=dict(listings=1, pieces=4, edges=1, count_runs=1,
+                                                     empty_cache_calls=5, observed_calls=3, call_delta=-2,
+                                                     memory_listings=0, cached_buckets=2, revalidated_buckets=0,
+                                                     scanned_buckets=1, read_edges=1),
                                       primary=dict(calls=3, response_bytes=100, operations=[
                                           dict(operation="listing_inventory", calls=3, response_bytes=100)]),
                                       cold=dict(calls=1, response_bytes=25, operations=[
@@ -24,6 +28,17 @@ class VisibilitySummaryTest(unittest.TestCase):
         self.assertEqual(text.count("| 3 / 1 | 100 / 25 | 1.276 |"), 24)
         self.assertNotIn("private selector", text)
         self.assertEqual(text.count("listing_inventory 3× 100 B / stats 1× 25 B"), 24)
+
+        self.assertEqual(text.count("5 → 3 (-2)"), 24)
+
+    def test_inventory_comparison(self):
+        v = self.rows[0]["visibility"]
+        for change in (dict(cached_buckets=-1), dict(memory_listings=2), dict(call_delta=2), dict(pieces=True), dict(count_runs=-1), dict(observed_calls=0)):
+            with self.subTest(change), self.assertRaises(ValueError):
+                costs.inventory_comparison(dict(v, inventory=dict(v["inventory"], **change)))
+        with self.assertRaises(ValueError):
+            costs.inventory_comparison(dict(v, inventory=None))
+        self.assertEqual(costs.inventory_comparison(dict(primary={}, cold={})), "—")
 
     def test_operation_bounds_and_reconciliation(self):
         backend = self.rows[0]["visibility"]["primary"]
