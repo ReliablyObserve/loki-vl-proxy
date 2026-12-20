@@ -1194,7 +1194,8 @@ class ColdVsBaseTest(unittest.TestCase):
 
     def test_the_repository_holds_the_label_browser_shapes(self):
         self.assertEqual({s for s, _ in over2x.cold_vs_base_shapes()}, {"metadata-inventory"})
-        self.assertEqual(len(over2x.cold_vs_base_shapes()), 4)
+        self.assertEqual(len(over2x.cold_vs_base_shapes()), 5)
+        self.assertIn(("metadata-inventory", "explore label values env with exact selector"), over2x.cold_vs_base_shapes())
 
 
 if __name__ == "__main__":

@@ -68,6 +68,12 @@ func (p *Proxy) streamLabelValuesByProof(ctx context.Context, field string, para
 	if !applies {
 		return nil, false
 	}
+	// Both query probes stand in for a stream listing. Match its delete
+	// policy even though the wire endpoint reads rows. Detected fields
+	// explicitly filter listings too and must keep their filter.
+	if deleteFilterModeFrom(ctx) == deleteFilterRows {
+		ctx = withDeleteUnfilteredRoute(ctx)
+	}
 	query := strings.TrimSpace(params.Get("query"))
 	wideKey := p.metadataFieldNamesCacheKey(ctx, "lvproof-wide:", url.Values{"field": {field}, "query": {query}})
 	if _, wide := p.cacheGet(ctx, p.cache, wideKey); wide {
@@ -143,17 +149,18 @@ func (p *Proxy) streamLabelValuesByProof(ctx context.Context, field string, para
 // exactStreamCandidate accepts only a single equality on the resolved field.
 // The value is a hint until both stream probes succeed.
 func exactStreamCandidate(field, query string) string {
-	// Skip parsing unrelated filters. Only the parsed expression can
-	// supply a candidate, and both stream checks still have to succeed.
-	if !strings.Contains(query, ":=") || !strings.Contains(query, field) {
+	// The translator emits a field, := and a quoted literal. Consume only
+	// that token sequence, without reparsing the query or accepting a prefix.
+	sc := logsql.NewScanner(query)
+	name := sc.Next()
+	if (name.Typ != logsql.TokIdent && name.Typ != logsql.TokString) || name.Val != field || sc.Next().Typ != logsql.TokColonEq {
 		return ""
 	}
-	expr, err := logsql.ParseFilter(query)
-	f, ok := expr.(logsql.FieldFilter)
-	if err != nil || !ok || f.Negate || f.Op != logsql.FieldOpExact || (f.Field != field && f.Field != strconv.Quote(field)) {
+	value := sc.Next()
+	if value.Typ != logsql.TokString || sc.Next().Typ != logsql.TokEOF {
 		return ""
 	}
-	return f.Value
+	return value.Val
 }
 
 // streamProofCandidates avoids a column listing when the resolved field
