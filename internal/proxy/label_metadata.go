@@ -1521,7 +1521,9 @@ func (p *Proxy) startLabelCacheKeepWarmLoop() {
 	ttl, interval, skipIfRemaining := p.labelKeepWarmSchedule()
 	stop := p.keepWarmStop // closed by Shutdown
 	var kick chan struct{}
+	var resume chan *inventoryWarmTarget
 	if p.inventoryWarm != nil {
+		resume = p.inventoryWarm.resume
 		kick = p.inventoryWarm.kick
 	}
 	p.keepWarmWG.Add(1)
@@ -1559,6 +1561,8 @@ func (p *Proxy) startLabelCacheKeepWarmLoop() {
 			select {
 			case <-stop:
 				return
+			case target := <-resume:
+				run(func(ctx context.Context) { p.resumeInventoryWarm(ctx, target) })
 			case <-kick:
 				delay := time.NewTimer(inventoryWarmKickDelay())
 				select {
