@@ -220,6 +220,18 @@ func recordInventoryPlan(ctx context.Context, memory bool, cached, revalidated, 
 		return
 	}
 	rt.mu.Lock()
+	// Retain the full counts for detailed history before the compact log
+	// counters saturate. Use the same tally and lock as the request log.
+	if rt.vlReads != nil && rt.vlReads.estimate != nil {
+		e := rt.vlReads.estimate
+		if memory {
+			e.MemoryListings++
+		}
+		e.Cached += cached
+		e.Revalidated += revalidated
+		e.Scanned += scanned
+		e.ReadEdges += edges
+	}
 	rt.inventory.add(flowInventoryListings, 1)
 	if memory {
 		rt.inventory.add(flowInventoryMemory, 1)

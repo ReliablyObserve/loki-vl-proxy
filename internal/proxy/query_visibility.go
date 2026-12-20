@@ -89,8 +89,10 @@ func finishVisibility(ctx context.Context, v *metrics.QueryVisibility, query str
 	v.CacheHits, v.QueueUS, v.Served = f.cacheHits(), f.queueDur.Microseconds(), served.String()
 	v.DurationUS, v.ResponseBytes = elapsed.Microseconds(), int64(bytes)
 	rt := getRequestTelemetry(ctx)
-	v.Primary = backendVisibility(rt.actualVL(), start)
-	v.Cold = backendVisibility(rt.actualCold(), start)
+	primary, cold, estimate := rt.actualReads()
+	v.Primary = backendVisibility(primary, start)
+	v.Cold = backendVisibility(cold, start)
+	finishInventoryEstimate(v, estimate)
 }
 
 // Keep request logs scalar. The protected history retains the full shape.

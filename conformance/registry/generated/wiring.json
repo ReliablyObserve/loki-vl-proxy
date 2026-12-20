@@ -1257,10 +1257,12 @@
     ],
     "observability-slow-query-log": [
       "cmd/proxy/query_analytics_mode_test.go",
+      "internal/cache/cache_test.go",
       "internal/metrics/callertracker_test.go",
       "internal/metrics/query_read_path_test.go",
       "internal/metrics/query_visibility_test.go",
       "internal/proxy/client_profile_capture_test.go",
+      "internal/proxy/inventory_estimate_test.go",
       "internal/proxy/log_body_test.go",
       "internal/proxy/log_schema_test.go",
       "internal/proxy/log_sites_test.go",
@@ -2591,6 +2593,7 @@
       "internal/proxy/keyword_fold_runes_test.go"
     ],
     "semantics/label-browser-cold-first-listing": [
+      "internal/proxy/inventory_estimate_test.go",
       "internal/proxy/label_inventory_plan_log_test.go",
       "internal/proxy/label_inventory_slow_pieces_test.go",
       "internal/proxy/label_values_stream_proof_oracle_test.go",
@@ -2680,6 +2683,7 @@
     ],
     "semantics/label-inventory-exact-and-incremental": [
       "internal/proxy/index_store_test.go",
+      "internal/proxy/inventory_estimate_test.go",
       "internal/proxy/label_browser_gates_test.go",
       "internal/proxy/label_inventory_cover_oracle_test.go",
       "internal/proxy/label_inventory_cover_test.go",
@@ -4639,6 +4643,7 @@
       "observability-query-flow"
     ],
     "internal/cache/cache_test.go": [
+      "observability-slow-query-log",
       "shutdown-releases-background-work"
     ],
     "internal/cache/disk_rebuild_readahead_test.go": [
@@ -5965,6 +5970,11 @@
     ],
     "internal/proxy/instrumentation_secrets_test.go": [
       "instrumentation-reveals-no-secrets"
+    ],
+    "internal/proxy/inventory_estimate_test.go": [
+      "observability-slow-query-log",
+      "semantics/label-browser-cold-first-listing",
+      "semantics/label-inventory-exact-and-incremental"
     ],
     "internal/proxy/ip_label_filter_test.go": [
       "loki_api_v1_query_range",
@@ -10306,7 +10316,7 @@
       "quality/query-range-settled-steps"
     ]
   },
-  "tests_with_markers": 1255,
+  "tests_with_markers": 1256,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",

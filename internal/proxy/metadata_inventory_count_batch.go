@@ -73,7 +73,7 @@ func (p *Proxy) withCountBatch(ctx context.Context, path, query, base string, pl
 		cur, n = nil, 0
 	}
 	for _, seg := range plan {
-		if seg.level != 0 && seg.level != 1 {
+		if !seg.countBatchEligible() {
 			flush()
 			continue
 		}
@@ -101,7 +101,7 @@ func (p *Proxy) withCountBatch(ctx context.Context, path, query, base string, pl
 // false when seg is in no batched run or the batch failed.
 func (p *Proxy) batchedInventoryCount(ctx context.Context, query string, seg inventorySegment) (rows, at int64, ok bool) {
 	batch, _ := ctx.Value(inventoryCountBatchKey{}).(*inventoryCountBatch)
-	if batch == nil || batch.query != query || (seg.level != 0 && seg.level != 1) {
+	if batch == nil || batch.query != query || !seg.countBatchEligible() {
 		return 0, 0, false
 	}
 	for _, run := range batch.runs {

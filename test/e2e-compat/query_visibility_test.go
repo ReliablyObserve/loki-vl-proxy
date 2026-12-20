@@ -175,6 +175,12 @@ func runVisibilitySequence(t *testing.T, fx slidingLiveFixture, end time.Time, s
 		}
 		checkOperationCosts(t, "primary", v.Primary)
 		checkOperationCosts(t, "cold", v.Cold)
+		if phase == "cold" && (shape == "labels" || shape == "label_values") && v.Inventory == nil {
+			t.Fatal("missing cold metadata inventory estimate")
+		}
+		if (phase == "repeat" || phase == "limit") && v.Inventory != nil {
+			t.Fatal("unexpected listing plan without a read")
+		}
 		// Execution stats are backend-specific. Compare all returned series,
 		// labels, sample timestamps and values in order.
 		for _, resp := range []map[string]any{want, got} {
