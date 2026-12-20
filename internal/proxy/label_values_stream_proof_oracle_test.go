@@ -116,6 +116,22 @@ func TestLabelValuesStreamProofOnVictoriaLogs(t *testing.T) {
 						}
 					}
 				}
+				// Equality on a column may match only structured metadata.
+				// An unrelated stream name must not disappear behind that hint.
+				for _, selector := range []string{`{env="prod"}`, `{env="dup-row-1"}`, `{env="meta-only"}`, `{env="absent"}`} {
+					proof := newStreamProofOracleProxy(t, front.URL, 4, style)
+					ref := newStreamProofOracleProxy(t, srv.URL, -1, style)
+					w := windows[0]
+					before := counted.get("/select/logsql/field_values")
+					got := labelValuesAnswer(t, proof, "0", "env", selector, w.start, w.end)
+					want := labelValuesAnswer(t, ref, "0", "env", selector, w.start, w.end)
+					if got != want {
+						t.Fatalf("style %q %s: proof %s, full listing %s", style, selector, got, want)
+					}
+					if selector == `{env="prod"}` && counted.get("/select/logsql/field_values") != before {
+						t.Fatalf("style %q: unexpected column listing for exact value", style)
+					}
+				}
 				t.Logf("style %q: %d listings without stream_field_values, %d with", style, proved, sfvCalls)
 				if proved == 0 || sfvCalls == 0 {
 					t.Fatalf("style %q: the proof answered %d listings and fell back on %d; both must occur", style, proved, sfvCalls)

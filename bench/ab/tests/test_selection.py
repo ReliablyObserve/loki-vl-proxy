@@ -226,6 +226,7 @@ class HistoricalCaseTest(unittest.TestCase):
 
 LABEL_BROWSER = ("explore labels (label browser)", "explore labels with selector", "refresh labels (label browser)",
                  "refresh labels with selector")
+LABEL_VALUES_EXACT = "explore label values env with exact selector"
 
 
 class RangeCellsTest(unittest.TestCase):
@@ -270,10 +271,12 @@ class RangeCellsTest(unittest.TestCase):
 
     def test_repository_label_and_cache_changes_measure_the_label_browser_at_24h(self):
         for path in ("internal/proxy/metadata_inventory.go", "internal/proxy/label_handlers.go",
-                     "internal/proxy/label_metadata.go", "internal/cache/cache.go"):
+                     "internal/proxy/label_metadata.go", "internal/proxy/label_values_stream_proof.go", "internal/cache/cache.go"):
             result = selection.select([path])
             self.assertNotIn("runtime_proof", result, path)
-            self.assertEqual(result["cells"], {f"metadata-inventory/{n}": ["1h", "6h", "24h"] for n in LABEL_BROWSER}, path)
+            # Cache-only changes select the four /labels windows. The value proof also exercises /label/env/values.
+            names = LABEL_BROWSER if path == "internal/cache/cache.go" else (*LABEL_BROWSER, LABEL_VALUES_EXACT)
+            self.assertEqual(result["cells"], {f"metadata-inventory/{n}": ["1h", "6h", "24h"] for n in names}, path)
 
     def test_repository_other_shapes_keep_1h(self):
         # A broad change selects many sets; only the label browser shapes and the nested spelling
@@ -281,7 +284,7 @@ class RangeCellsTest(unittest.TestCase):
         nested = "json-filter-pushdown/M explore volume, json filter on a label with a nested spelling"
         result = selection.select(["internal/proxy/ordered_json_metric.go"])
         self.assertGreater(len(result["sets"]), 10)
-        self.assertEqual(set(result["cells"]), {f"metadata-inventory/{n}" for n in LABEL_BROWSER} | {nested})
+        self.assertEqual(set(result["cells"]), {f"metadata-inventory/{n}" for n in (*LABEL_BROWSER, LABEL_VALUES_EXACT)} | {nested})
         self.assertEqual(result["cells"][nested], ["1h", "6h"])
 
 

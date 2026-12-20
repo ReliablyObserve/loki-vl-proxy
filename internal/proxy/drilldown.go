@@ -384,7 +384,7 @@ func (p *Proxy) serviceNameValues(ctx context.Context, query, start, end string)
 	// sort ALL matching log entries before grouping into streams — an O(N_logs) heap
 	// sort that OOMs on wide time windows. Stream order is irrelevant for service
 	// name detection; we only need to know which streams exist in the window.
-	params.Set("query", logsqlQuery)
+	params.Set("query", p.labelValuesSelector(logsqlQuery))
 	if start != "" {
 		params.Set("start", start)
 	}
@@ -471,7 +471,7 @@ func (p *Proxy) serviceNameValuesFromNativeFields(ctx context.Context, query, st
 	if err != nil {
 		return nil, err
 	}
-	params.Set("query", translator.WithDerivedServiceName(params.Get("query"), p.logsqlCapabilities()))
+	params.Set("query", translator.WithDerivedServiceName(p.labelValuesSelector(params.Get("query")), p.logsqlCapabilities()))
 	params.Set("field", "service_name")
 	values, err := p.fetchVLFieldValues(ctx, "/select/logsql/field_values", params)
 	if err != nil {

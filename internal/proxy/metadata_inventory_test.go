@@ -279,7 +279,12 @@ func (f *fakeVictoriaLogs) matching(q url.Values) []fakeVLRow {
 		sel = map[string]string{}
 		for _, kv := range strings.Split(strings.Trim(query, "{}"), ",") {
 			k, v, _ := strings.Cut(kv, "=")
-			sel[strings.TrimSpace(k)] = strings.Trim(strings.TrimSpace(v), `"`)
+			// LogsQL accepts both bare and quoted stream field names.
+			k = strings.TrimSpace(k)
+			if name, err := strconv.Unquote(k); err == nil {
+				k = name
+			}
+			sel[k] = strings.Trim(strings.TrimSpace(v), `"`)
 		}
 	}
 	var out []fakeVLRow

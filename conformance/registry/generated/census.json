@@ -2851,6 +2851,7 @@
     "internal/proxy/label_values_resolution_test.go | semantics/label-values-one-resolution",
     "internal/proxy/label_values_stream_proof_oracle_test.go | loki_api_v1_label_name_values",
     "internal/proxy/label_values_stream_proof_oracle_test.go | semantics/label-browser-cold-first-listing",
+    "internal/proxy/label_values_stream_proof_test.go | loki_api_v1_label_name_values",
     "internal/proxy/label_values_stream_proof_test.go | semantics/label-browser-cold-first-listing",
     "internal/proxy/labels_alias_test.go | loki_api_v1_label",
     "internal/proxy/labels_alias_test.go | loki_api_v1_labels",
@@ -4748,6 +4749,8 @@
     "test/e2e-compat/label_replace_new_label_test.go | semantics/label-replace-instant-vector",
     "test/e2e-compat/label_replace_new_label_test.go | semantics/label-replace-new-label",
     "test/e2e-compat/label_replace_new_label_test.go | semantics/label-replace-range-binary-marker",
+    "test/e2e-compat/label_values_exact_selector_test.go | loki_api_v1_label_name_values",
+    "test/e2e-compat/label_values_exact_selector_test.go | semantics/label-browser-cold-first-listing",
     "test/e2e-compat/labels_alias_test.go | loki_api_v1_label",
     "test/e2e-compat/labels_alias_test.go | loki_api_v1_labels",
     "test/e2e-compat/labels_backfill_cached_bucket_test.go | quality/labels-backfill-into-cached-bucket",
@@ -5219,7 +5222,7 @@
       "operator": 22
     },
     "claiming_tests": {
-      "go": 1251,
+      "go": 1252,
       "playwright": 3
     },
     "page_kinds": {
@@ -6153,6 +6156,7 @@
     "metadata-inventory/empty label names",
     "metadata-inventory/empty label values",
     "metadata-inventory/explore label values env",
+    "metadata-inventory/explore label values env with exact selector",
     "metadata-inventory/explore label values service_name",
     "metadata-inventory/explore labels (label browser)",
     "metadata-inventory/explore labels with selector",
