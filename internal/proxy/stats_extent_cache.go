@@ -524,6 +524,7 @@ type statsExtentStoreGroup struct {
 	running int
 	limit   int
 	closed  bool
+	held    []func() // Config.StoresHeldUntilWait
 }
 
 func newStatsExtentStoreGroup(limit int) *statsExtentStoreGroup {
@@ -558,7 +559,29 @@ func (g *statsExtentStoreGroup) done() {
 // WaitOffRequestPathStores returns once no cache store started off a request's path (the stats extents' and the
 // settled steps') is running: the next request reads what the earlier ones stored, as a later request on a busy
 // proxy would.
-func (p *Proxy) WaitOffRequestPathStores() { p.statsExtentStores.wait() }
+func (p *Proxy) WaitOffRequestPathStores() {
+	for _, store := range p.statsExtentStores.takeHeld() {
+		store()
+	}
+	p.statsExtentStores.wait()
+}
+
+func (g *statsExtentStoreGroup) hold(store func()) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.held = append(g.held, store)
+}
+
+func (g *statsExtentStoreGroup) takeHeld() []func() {
+	if g == nil {
+		return nil
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	held := g.held
+	g.held = nil
+	return held
+}
 
 // wait returns once no store is running.
 func (g *statsExtentStoreGroup) wait() {

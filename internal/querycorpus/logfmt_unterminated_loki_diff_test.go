@@ -2,6 +2,7 @@ package querycorpus_test
 
 import (
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -110,10 +111,12 @@ func logfmtUnterminatedRows(t *testing.T) []metricQuery {
 			t.Fatalf("%s: %v", q, err)
 		}
 		reqs := metricRequests(q, time.Minute)
-		// The second operand of a binary row reads the steps the first stored beside the request, when that store has
-		// finished: the reads it sends would depend on scheduling.
+		// The second operand of a binary row reads the steps the first stored beside the request only when that store
+		// has finished: each request runs both ways, finished (stores on the request path) and not (stores held), and
+		// a range request also cold with the extent cache on, where the first operand has steps to store.
 		for i := range reqs {
 			reqs[i].storesOnRequestPath = true
+			reqs[i].alsoStoreOrders = true
 		}
 		base := reqs[:len(reqs):len(reqs)]
 		for _, r := range base {
@@ -134,6 +137,18 @@ func logfmtUnterminatedRows(t *testing.T) []metricQuery {
 	return out
 }
 
+// inStoreOrder is queries with every request run the n-th way of storeOrder.
+func inStoreOrder(queries []metricQuery, n int) []metricQuery {
+	out := slices.Clone(queries)
+	for i := range out {
+		out[i].reqs = slices.Clone(out[i].reqs)
+		for j := range out[i].reqs {
+			out[i].reqs[j] = storeOrder(out[i].reqs[j], n)
+		}
+	}
+	return out
+}
+
 // TestLogfmtUnterminatedMatchesLoki replays the recorded answers through the handlers: every request, with the
 // lowering on and off and moved, answers as Loki does (its series by label set and their points, then in Loki's
 // order), an error to the last byte of its body.
@@ -148,34 +163,37 @@ func TestLogfmtUnterminatedMatchesLoki(t *testing.T) {
 	if os.Getenv("LVP_RUN_ORACLES") == "1" {
 		recordMetricAnswers(t, logfmtUnterminatedAnswersPath, queries)
 	}
-	errors, values := checkErrorDifferential(t, logfmtUnterminatedAnswersPath, queries, nil)
-	t.Logf("%d error answers (to the byte) and %d answers with values compared", errors, values)
-	if values == 0 {
-		t.Fatal("no answer with values compared")
-	}
-	answers := readMetricAnswersFrom(t, logfmtUnterminatedAnswersPath)
 	inOrder, sameTimeOrder, unterminated := 0, 0, 0
-	for _, mq := range queries {
-		for _, prof := range diffProfiles() {
-			for _, mr := range mq.reqs {
-				run := runMetricHandler(t, prof, mr, &metricFront{version: prof.version, answers: answers[mq.q].VL[prof.version]})
-				if missing := answerRequests(run.missing); len(missing) > 0 {
-					t.Fatalf("%s %s %s: VictoriaLogs request %s was not recorded: record them again", prof.name, mr.kind, mq.q, missing[0])
-				}
-				loki := answers[mq.q].Loki[mr.kind]
-				if loki.Status != 200 || run.status != 200 {
-					continue
-				}
-				switch exact, same, diff := compareResultOrder(loki.Body, []byte(run.body), false); {
-				case exact:
-					inOrder++
-				case same:
-					sameTimeOrder++
-				default:
-					t.Errorf("%s %s %s: %s", prof.name, mr.kind, mq.q, diff)
-				}
-				if strings.Contains(mq.q, `app="lu"`) && strings.Contains(run.body, `"path"`) {
-					unterminated++
+	for n := range storeOrders {
+		queries := inStoreOrder(queries, n)
+		errors, values := checkErrorDifferential(t, logfmtUnterminatedAnswersPath, queries, nil)
+		t.Logf("%d error answers (to the byte) and %d answers with values compared", errors, values)
+		if values == 0 {
+			t.Fatal("no answer with values compared")
+		}
+		answers := readMetricAnswersFrom(t, logfmtUnterminatedAnswersPath)
+		for _, mq := range queries {
+			for _, prof := range diffProfiles() {
+				for _, mr := range mq.reqs {
+					run := runMetricHandler(t, prof, mr, &metricFront{version: prof.version, answers: answers[mq.q].VL[prof.version]})
+					if missing := answerRequests(run.missing); len(missing) > 0 {
+						t.Fatalf("%s %s %s: VictoriaLogs request %s was not recorded: record them again", prof.name, mr.kind, mq.q, missing[0])
+					}
+					loki := answers[mq.q].Loki[mr.kind]
+					if loki.Status != 200 || run.status != 200 {
+						continue
+					}
+					switch exact, same, diff := compareResultOrder(loki.Body, []byte(run.body), false); {
+					case exact:
+						inOrder++
+					case same:
+						sameTimeOrder++
+					default:
+						t.Errorf("%s %s %s: %s", prof.name, mr.kind, mq.q, diff)
+					}
+					if strings.Contains(mq.q, `app="lu"`) && strings.Contains(run.body, `"path"`) {
+						unterminated++
+					}
 				}
 			}
 		}

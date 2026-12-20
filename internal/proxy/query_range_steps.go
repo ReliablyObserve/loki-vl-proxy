@@ -641,6 +641,10 @@ func (p *Proxy) evaluateQuerySteps(r *http.Request, grid queryStepsGrid, gap [2]
 // storeOffRequestPath runs store in the background when a store slot is free
 // and at once otherwise: a kept answer is never dropped under load.
 func (p *Proxy) storeOffRequestPath(store func()) {
+	if p.storesHeldUntilWait {
+		p.statsExtentStores.hold(store)
+		return
+	}
 	if p.storesOnRequestPath || !p.statsExtentStores.start() {
 		store()
 		return

@@ -276,6 +276,9 @@ type Config struct {
 	// every store slot is busy: whether a later part of the request (the second operand of a binary operation) reads
 	// the steps an earlier one stored then does not depend on scheduling (replays of recorded requests).
 	StoresOnRequestPath bool
+	// StoresHeldUntilWait keeps every such store from running until WaitOffRequestPathStores: a later part of a
+	// request never reads what an earlier one has yet to store (the other order of StoresOnRequestPath, for replays).
+	StoresHeldUntilWait bool
 	// BackendVersionStrict, when true, promotes /health unreachability, non-2xx
 	// responses, and missing/sub-min backend semver to a hard startup error
 	// from ValidateBackendVersionCompatibility. Default false preserves the
@@ -1281,6 +1284,7 @@ type Proxy struct {
 	backendFeatureProbesDisabled       bool
 	flagScreenAskAfter                 bool
 	storesOnRequestPath                bool
+	storesHeldUntilWait                bool
 	backendVersionProbedAt             atomic.Int64   // Unix ns of the last probe round a traffic trigger started
 	versionSource                      *versionSource // -backend-version-url; nil reads the backend's /metrics
 	versionLogMu                       sync.Mutex
@@ -2116,6 +2120,7 @@ func New(cfg Config) (*Proxy, error) {
 		backendFeatureProbesDisabled:          cfg.BackendFeatureProbesDisabled,
 		flagScreenAskAfter:                    cfg.FlagScreenAskAfter,
 		storesOnRequestPath:                   cfg.StoresOnRequestPath,
+		storesHeldUntilWait:                   cfg.StoresHeldUntilWait,
 		labelValuesIndex:                      make(map[string]*labelValuesIndexState),
 		readCacheKeyMemo:                      make(map[canonicalReadCacheMemoKey]string, 2048),
 		coldRouter:                            coldRouter,

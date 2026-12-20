@@ -308,6 +308,7 @@
     "StatsMemoryMaxParts": 0,
     "StatsQueryRangeConcurrency": 0,
     "StatsQueryRangeInterQueryDelayMs": 200,
+    "StoresHeldUntilWait": false,
     "StoresOnRequestPath": false,
     "StreamFields": null,
     "StreamResponse": false,

@@ -457,12 +457,13 @@ func runMetricHandlerAtClock(t *testing.T, prof diffProfile, mr metricRequest, f
 		// reach the front or not by scheduling alone.
 		FlagScreenAskAfter:       true,
 		StoresOnRequestPath:      mr.storesOnRequestPath,
+		StoresHeldUntilWait:      mr.storesHeld,
 		ExecutionLimits:          proxy.ExecutionLimitsConfig{BackendMaxBufferedResponseBytes: mr.bufLimit},
 		RangeMetricStepMode:      mr.stepMode,
 		DisableQueryPlanLowering: mr.loweringOff,
 		// A moved window reads what its prior left in the extent cache and the settled steps, on as deployed
 		// (-query-range-extent-cache, 1h).
-		QueryRangeExtentCache:    mr.prior != nil,
+		QueryRangeExtentCache:    mr.prior != nil || mr.extentCache,
 		QueryRangeExtentCacheTTL: time.Hour,
 	})
 	if err != nil {

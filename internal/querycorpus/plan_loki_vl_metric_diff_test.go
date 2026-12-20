@@ -128,6 +128,21 @@ type metricRequest struct {
 	// storesOnRequestPath runs the proxy's cache stores on the request's own path, for a request whose VictoriaLogs
 	// calls depend on whether an earlier part of it has stored its steps yet.
 	storesOnRequestPath bool
+	// storesHeld runs the proxy with no store finished before the request ends (the other order), and extentCache
+	// with the extent cache on, as deployed, for a request no prior turns it on for. alsoStoreOrders records the calls
+	// of those runs (storeOrder) beside the request's own, against the same Loki answer.
+	storesHeld, extentCache, alsoStoreOrders bool
+}
+
+// storeOrders is how many ways storeOrder runs a request.
+const storeOrders = 4
+
+// storeOrder is r run the n-th way: stores finished or held, and, for a range request with no prior, the extent cache
+// off or on (off, nothing of the request reads what an earlier part of it stored).
+func storeOrder(r metricRequest, n int) metricRequest {
+	r.storesHeld = n&1 != 0
+	r.extentCache = n&2 != 0 && r.prior == nil && !r.instant
+	return r
 }
 
 // metricQuery is one corpus row of the differential.
@@ -929,6 +944,12 @@ func recordVLAnswers(t *testing.T, path string, queries []metricQuery, recs []*m
 						defaults.bufLimit = 0
 						runMetricHandler(t, prof, defaults, front)
 						runMetricHandler(t, prof, defaults, front)
+					}
+					if r.alsoStoreOrders {
+						for n := 1; n < storeOrders; n++ {
+							runMetricHandler(t, prof, storeOrder(r, n), front)
+							runMetricHandler(t, prof, storeOrder(r, n), front)
+						}
 					}
 					if settle {
 						settleMetricRuns(t, prof, r, front)
