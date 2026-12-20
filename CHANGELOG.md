@@ -11,12 +11,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Detailed history compares the estimated number of VictoriaLogs calls for an empty metadata inventory and for local memory coverage with the observed attempts.
 
-## [2.490.0] - 2026-12-20
-
-### Added
-
-- Detailed query history groups VictoriaLogs attempts, errors, consumed bytes and elapsed time by operation for primary and cold reads. Basic and disabled analytics keep their existing behavior.
-
 ### Changed
 
 - A range function over `| logfmt --strict` or `| logfmt --keep-empty` under an aggregation, ranking or
@@ -224,6 +218,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   more series over the range than the proxy holds at once (20,000), each step's few,
   is read in spans of steps whose windows hold no more lines than that, up to four
   at a time, and the spans' answers joined in step order.
+
+## [2.490.0] - 2026-12-20
+
+### Added
+
+- Detailed query history groups VictoriaLogs attempts, errors, consumed bytes and elapsed time by operation for primary and cold reads. Basic and disabled analytics keep their existing behavior.
 
 ## [2.489.4] - 2026-12-20
 
