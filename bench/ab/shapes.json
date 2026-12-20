@@ -884,6 +884,19 @@
      ]
     },
     {
+     "name": "explore label values env with exact selector",
+     "path": "/loki/api/v1/label/env/values",
+     "query": "{env=\"production\"}",
+     "ranges": ["1h", "6h", "24h"],
+     "cold_vs_base": true,
+     "covers": [
+      "loki_api_v1_label_name_values",
+      "semantics/label-browser-cold-first-listing",
+      "semantics/label-browser-latency-cold-and-refresh",
+      "semantics/label-inventory-exact-and-incremental"
+     ]
+    },
+    {
      "name": "explore label values env",
      "path": "/loki/api/v1/label/env/values",
      "covers": [

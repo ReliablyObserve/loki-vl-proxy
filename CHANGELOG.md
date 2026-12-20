@@ -62,6 +62,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a query find such a line in the last 10 minutes asks it after the check instead. On a 24h window moved by a minute
   the request took 38 ms instead of 541 ms (`--strict`) and 34 ms instead of 80 ms (`--keep-empty`). The answers are
   unchanged.
+- Label value requests with a single equality on the requested field can skip a VictoriaLogs column listing. The proxy still verifies stream membership and checks for other values.
 
 ### Fixed
 
@@ -212,6 +213,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   more series over the range than the proxy holds at once (20,000), each step's few,
   is read in spans of steps whose windows hold no more lines than that, up to four
   at a time, and the spans' answers joined in step order.
+- A single exact stream label selector in label value queries no longer matches another stream just because a log entry has the same structured metadata field.
 
 ## [2.489.3] - 2026-12-20
 
