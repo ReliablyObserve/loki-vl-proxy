@@ -117,7 +117,11 @@ why: |
   `{name="v"} <query> | limit 1` finds a row, then requires that
   `{name!="", name!="v1", ...} <query> | limit 1` finds none; otherwise
   (a value only the stream knows, more than 64 candidates, a failed call)
-  it lists stream_field_values as before. Both probes read the stream
+  it lists stream_field_values as before. A probe requires HTTP 200 and
+  either an empty body or a single row with a valid timestamp. A partial
+  response cannot establish absence, including when checking for omitted
+  values. A partial full listing cannot populate the inventory.
+  Both probes read the stream
   index, never the column, so the kept values are the stream label's
   whatever structured metadata holds (TestLabelValuesStreamProofOnVictoriaLogs:
   560 listings per version on v1.49.0 and v1.54.0 equal one

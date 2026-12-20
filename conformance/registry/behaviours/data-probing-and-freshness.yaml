@@ -69,6 +69,23 @@ decisions:
     performance:
       tracked: ['keep-series-grouping K6', 'extracted-pushdown X1', 'extracted-suffix E7', 'level-filter-stored LS8', 'json-filter-pushdown A', 'metric-latency-gap DL2']
       bound: 'perf block max_ratio 2.0, target 1.0; green at Loki speed or below'
+  - id: complete-label-listing-evidence
+    chosen: |
+      Require HTTP 200 on inventory reads. A membership or exclusion probe
+      must return an empty body or a single timestamp row. An inconclusive
+      probe falls back to the full stream listing under the same read limits.
+    over: ['treating an empty partial response as proof of absence']
+    why: |
+      A partial listing can omit a value. Caching that answer repeats the
+      omission even after VictoriaLogs recovers.
+    evidence: 'An empty HTTP 206 on the membership probe lost the existing app label on both the first request and its repeat. The fallback restored it at 6h and 24h with lowering on and off.'
+    code: [internal/proxy/label_values_stream_proof.go, internal/proxy/label_metadata.go, internal/proxy/metadata_inventory.go]
+    tests: [TestStreamLabelProof_RejectsIncompleteEvidence, TestStreamLabelProof_PartialProbeCannotCacheAbsence, TestMetadataListingRejectsPartialResponse]
+    quality: 'The complete listing supplies the values after an inconclusive probe. Partial listings return an error.'
+    performance:
+      benchmarks: [BenchmarkStreamLabelProof]
+      tracked: ['metadata-inventory explore label values env']
+      bound: 'Healthy probes keep their call count. A failed proof pays for the full listing.'
   - id: labels-names-only-ends-from-their-hours
     chosen: |
       /labels lists names only (sorted, without hits), so its stream_field_names
