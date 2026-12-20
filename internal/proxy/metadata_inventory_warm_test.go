@@ -468,13 +468,15 @@ func TestInventoryWarmHorizon_ScopedListingRecordsTenantOnly(t *testing.T) {
 	now := labelBrowserEnd(12, 31)
 	vl := &fakeVictoriaLogs{}
 	seedStableLabels(vl, now.Add(time.Hour))
+	// A dropped selector would also return the worker environment.
+	vl.add(fakeVLRow{ts: now.Add(-3 * time.Hour).UnixNano(), stream: map[string]string{"app": "worker", "env": "staging"}})
 	p := newWarmHorizonProxy(t, vl, now, 24*time.Hour, 4)
 	q := url.Values{"start": {strconv.FormatInt(now.Add(-6*time.Hour).UnixNano(), 10)}, "end": {strconv.FormatInt(now.Add(-2*time.Hour).UnixNano(), 10)}, "query": {`{app="api"}`}}
 	req := httptest.NewRequest(http.MethodGet, "/loki/api/v1/label/env/values?"+q.Encode(), nil)
 	req.Header.Set("X-Scope-OrgID", "scoped")
 	rec := httptest.NewRecorder()
 	p.handleLabelValues(rec, req)
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "prod") {
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "prod") || strings.Contains(rec.Body.String(), "staging") {
 		t.Fatalf("scoped listing: %d %s", rec.Code, rec.Body.String())
 	}
 	got := p.inventoryWarm.targets(now, false)

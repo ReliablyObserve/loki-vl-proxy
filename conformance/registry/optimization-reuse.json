@@ -307,6 +307,29 @@
     "reviews": []
   },
   {
+    "mechanism": "stream-label-membership",
+    "package": "internal/proxy",
+    "helper": "streamLabelValuesByProof",
+    "uses": [
+      {
+        "family": "resolved stream field values from a selector or a column listing",
+        "callers": [
+          "label_metadata.go#readLabelValueFields"
+        ],
+        "case": "semantics/label-browser-cold-first-listing",
+        "test": "TestLabelValuesStreamProofOnVictoriaLogs"
+      }
+    ],
+    "reviews": [
+      {
+        "family": "label name inventory",
+        "status": "excluded",
+        "reason": "A complete set of values for one name cannot establish which other names exist.",
+        "case": "semantics/label-inventory-exact-and-incremental"
+      }
+    ]
+  },
+  {
     "mechanism": "metadata-segments",
     "package": "internal/proxy",
     "helper": "planInventorySegments",

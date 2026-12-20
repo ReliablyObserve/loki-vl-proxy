@@ -168,7 +168,7 @@ func TestStreamLabelProof_Applies(t *testing.T) {
 		ps.Set(k, v)
 		return ps
 	}
-	if !p.streamLabelProofApplies(ctx, "env", proofParams(`{app="api"} level:error`)) {
+	if _, ok := p.streamLabelProofApplies(ctx, "env", proofParams(`{app="api"} level:error`)); !ok {
 		t.Fatal("a filter-only query is proved")
 	}
 	for name, ps := range map[string]url.Values{
@@ -181,21 +181,22 @@ func TestStreamLabelProof_Applies(t *testing.T) {
 			return ps
 		}(),
 	} {
-		if p.streamLabelProofApplies(ctx, "env", ps) {
+		if _, ok := p.streamLabelProofApplies(ctx, "env", ps); ok {
 			t.Fatalf("%s: proof applied", name)
 		}
 	}
-	if p.streamLabelProofApplies(withInventoryWarm(ctx), "env", proofParams("*")) {
+	if _, ok := p.streamLabelProofApplies(withInventoryWarm(ctx), "env", proofParams("*")); ok {
 		t.Fatal("a warm fill keeps its buckets")
 	}
 	// Once the listing's buckets are in memory, they answer.
 	if _, err := p.fetchVLFieldValues(ctx, "/select/logsql/stream_field_values", withField(proofParams("*"), "env")); err != nil {
 		t.Fatal(err)
 	}
-	if p.streamLabelProofApplies(ctx, "env", proofParams("*")) {
+	if _, ok := p.streamLabelProofApplies(ctx, "env", proofParams("*")); ok {
 		t.Fatal("a cached window is answered from its buckets")
 	}
-	if off := newInventoryTestProxyAt(t, srv.URL, -1); off.streamLabelProofApplies(ctx, "env", proofParams("*")) {
+	off := newInventoryTestProxyAt(t, srv.URL, -1)
+	if _, ok := off.streamLabelProofApplies(ctx, "env", proofParams("*")); ok {
 		t.Fatal("inventory off: one stream listing")
 	}
 }
@@ -311,5 +312,79 @@ func TestStreamLabelProof_PartialProbeCannotCacheAbsence(t *testing.T) {
 			t.Fatalf("request %d: partial probes %d, full reads %d (previous %d)", i, injected.Load(), n, reads)
 		}
 		reads = n
+	}
+}
+
+// conformance: semantics/label-browser-cold-first-listing, loki_api_v1_label_name_values
+func TestStreamLabelProof_ExactCandidate(t *testing.T) {
+	for _, tc := range []struct {
+		name, query   string
+		streams       map[string]bool
+		want          string
+		proved        bool
+		lists, probes int
+	}{
+		{"present", `env:="prod"`, map[string]bool{"prod": true}, "prod", true, 0, 2},
+		{"absent", `env:="prod"`, nil, "", true, 0, 2},
+		{"hidden", `env:="prod"`, map[string]bool{"other": true}, "", false, 0, 2},
+		{"extra", `env:="prod"`, map[string]bool{"prod": true, "other": true}, "", false, 0, 2},
+		{"other field", `app:="prod"`, map[string]bool{"dev": true}, "dev", true, 1, 2},
+		{"regexp", `env:~"prod"`, map[string]bool{"dev": true}, "dev", true, 1, 2},
+		{"empty", `env:=""`, nil, "", true, 1, 2},
+		{"or", `env:="prod" OR env:="dev"`, map[string]bool{"dev": true}, "dev", true, 1, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := &proofFakeVL{candidates: []string{"dev"}, streams: tc.streams}
+			srv := httptest.NewServer(f)
+			defer srv.Close()
+			p := newInventoryTestProxyAt(t, srv.URL, 4)
+			got, ok := p.streamLabelValuesByProof(t.Context(), "env", proofParams(tc.query))
+			if ok != tc.proved || strings.Join(got, ",") != tc.want || f.count("/select/logsql/field_values") != tc.lists || f.count("/select/logsql/query") != tc.probes {
+				t.Fatalf("values %q proved %t calls %v", got, ok, f.calls)
+			}
+		})
+	}
+}
+
+// conformance: semantics/label-browser-cold-first-listing
+func TestStreamLabelProof_ExactWindow(t *testing.T) {
+	const exact = `env:="prod"`
+	for _, tc := range []struct {
+		query  string
+		window time.Duration
+		prove  bool
+	}{
+		{exact, time.Hour - time.Nanosecond, false},
+		{exact, time.Hour, true},
+		{exact, time.Hour + time.Millisecond, true},
+		{exact, 3*time.Hour - time.Nanosecond, true},
+		{exact, 3 * time.Hour, true},
+		{`app:="prod"`, time.Hour, false},
+		{`env:~"prod"`, time.Hour, false},
+		{`!env:="prod"`, time.Hour, false},
+		{`env:="`, time.Hour, false},
+		{`env:=""`, time.Hour, false},
+		{`env:="prod" OR env:="dev"`, 3*time.Hour - time.Nanosecond, false},
+	} {
+		t.Run(tc.query+"/"+tc.window.String(), func(t *testing.T) {
+			f := &proofFakeVL{streams: map[string]bool{"prod": true}}
+			srv := httptest.NewServer(f)
+			defer srv.Close()
+			p := newInventoryTestProxyAt(t, srv.URL, 4)
+			ps := proofParams(tc.query)
+			end, err := strconv.ParseInt(ps.Get("end"), 10, 64)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ps.Set("start", strconv.FormatInt(end-int64(tc.window), 10))
+			got, ok := p.streamLabelValuesByProof(t.Context(), "env", ps)
+			want, probes := "", 0
+			if tc.prove {
+				want, probes = "prod", 2
+			}
+			if ok != tc.prove || strings.Join(got, ",") != want || f.count("/select/logsql/field_values") != 0 || f.count("/select/logsql/query") != probes {
+				t.Fatalf("values %q proved %t calls %v", got, ok, f.calls)
+			}
+		})
 	}
 }

@@ -275,6 +275,7 @@ func (p *Proxy) fetchScopedLabelValues(ctx context.Context, labelName, rawQuery,
 			}
 			continue
 		}
+		params.Set("query", p.labelValuesSelector(params.Get("query")))
 		values, err := p.fetchPreferredLabelValues(ctx, labelName, params)
 		if err != nil {
 			lastErr = err
@@ -1657,4 +1658,16 @@ func (p *Proxy) storeLabelsCache(endpoint, cacheKey string, labels []string, ttl
 	}
 	sort.Strings(all)
 	p.setMetadataListCache(endpoint, cacheKey, lokiLabelsResponse(all), len(all), ttl)
+}
+
+// A positive stream selector must not select a different stream whose row
+// has structured metadata with the same field name. Declared columns keep
+// their configured column semantics.
+func (p *Proxy) labelValuesSelector(query string) string {
+	if p.supportsStreamMetadataEndpoints() {
+		if field, value := exactLabelPredicate(query); value != "" && !slices.Contains(p.declaredLabelFields, field) {
+			return streamEqualityText(field, value)
+		}
+	}
+	return query
 }
