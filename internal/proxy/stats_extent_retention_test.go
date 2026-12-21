@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"bytes"
+	"encoding/hex"
 	"fmt"
 	"math/rand"
 	"os"
@@ -178,5 +179,18 @@ func BenchmarkStatsExtentEncodeOwned(b *testing.B) {
 				}
 			}
 		})
+	}
+}
+
+// A peer running klauspost/compress v1.20.5 encoded statsRetentionFixture(5, false).
+// conformance: quality/query-range-extent-cache
+func TestStatsExtentPreviousS2(t *testing.T) {
+	raw, err := hex.DecodeString("980114c8fb8fa201d20105a480c0f8ace1f9ce972f01016301001a7b225f5f6e616d655f5f223a2263222c22617070223a2261227d09150b4c0500105b313730303030313030302c2231225d0119120031150009003215000900331500091834302c2231225d")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := decodeStatsExtentChunk(raw)
+	if err != nil || !reflect.DeepEqual(got, statsRetentionFixture(5, false)) {
+		t.Fatalf("previous peer extent: %+v, %v", got, err)
 	}
 }
