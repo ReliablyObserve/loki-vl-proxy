@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- With `-label-values-indexed-cache` enabled, browsing `Pod` after `pod` could return values from the wrong label.
+  The index now keeps label names case-sensitive and rebuilds older disk and peer snapshots on upgrade.
+
+## [2.493.0] - 2026-12-21
+
 ### Changed
 
 - A range function over `| logfmt --strict` or `| logfmt --keep-empty` under an aggregation, ranking or
@@ -64,9 +71,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   unchanged.
 
 ### Fixed
-
-- With `-label-values-indexed-cache` enabled, browsing `Pod` after `pod` could return values from the wrong label.
-  The index now keeps label names case-sensitive and rebuilds older disk and peer snapshots on upgrade.
 
 - A `sum by` over a bare `| logfmt` range function (for example
   `sum by (level, path) (rate({app="api"} | logfmt [5m]))`, and aggregations over it) now reads a line whose quoted
