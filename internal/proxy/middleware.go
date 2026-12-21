@@ -541,7 +541,7 @@ func (p *Proxy) buildResponseKey(head, endpoint string, r *http.Request, rawQuer
 		}
 		fences = responseKeyFencesForMode(r, query, site, p.queryPlanLowering)
 	}
-	version := readCacheKeyVersion(endpoint)
+	version := p.requestReadCacheVersion(endpoint)
 	if endpoint == "patterns" {
 		version = strings.TrimSuffix(p.patternsKeyPrefix(), ":")
 	}
