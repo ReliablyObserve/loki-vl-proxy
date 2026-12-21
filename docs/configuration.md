@@ -314,7 +314,9 @@ Behavior when enabled:
 - Supports optional in-proxy value filtering with `search` (alias `q`), without forcing a full backend refetch when index is warm.
 - Query-scoped requests (`query={...}`) keep standard behavior and still update index state.
 - The index is not time-scoped. Once a label has indexed values, empty-query browse returns them for any `start`/`end`, including values only seen in other windows. The first browse of a label that is not indexed yet, and every query-scoped request, reads the full requested range from VictoriaLogs.
+- Label names are case-sensitive. For example, `pod` and `Pod` keep separate sets of values, even when a value search ignores case.
 - Startup warm order: restore disk snapshot first, then warm from peer cache when disk snapshot is stale/missing.
+- The first upgrade to snapshot format v2 discards v1 snapshots because they combined labels that differed only in case. Expect a cold read per label until a compatible peer or a new listing fills the index. Older replicas can still serve combined values until upgraded.
 - Rolling update safety: graceful shutdown writes a final snapshot before exit.
 - Readiness behavior: `/ready` stays `503` until label-values startup warm is finished.
 

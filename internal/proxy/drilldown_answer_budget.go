@@ -210,7 +210,7 @@ func (p *Proxy) drilldownLastAnswerFor(r *http.Request, endpoint, orgID string, 
 	}
 	spanText := strconv.FormatInt(span, 10)
 	params.Set("dd_span", spanText)
-	key := drilldownLastAnswerPrefix + readCacheKeyFromParams(endpoint, orgID, r, params, ignoreBrowse, parts...) + p.readCacheKeyTTLFence(endpoint)
+	key := drilldownLastAnswerPrefix + p.readCacheKeyFromParams(endpoint, orgID, r, params, ignoreBrowse, parts...) + p.readCacheKeyTTLFence(endpoint)
 	return drilldownLastAnswerRef{ok: true, endpoint: endpoint, key: key, orgID: orgID, startNs: startNs, endNs: endNs, bound: bound, span: span}
 }
 

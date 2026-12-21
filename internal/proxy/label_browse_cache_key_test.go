@@ -229,3 +229,20 @@ func BenchmarkLabelReadCacheKey(b *testing.B) {
 		}
 	}
 }
+
+// conformance: profiles/label-browse-params-ignored, loki_api_v1_label_name_values
+func TestLabelBrowseIndexedCacheVersion(t *testing.T) {
+	stub := browseKeyStub(t)
+	indexed, _ := newFlightProxy(t, stub.srv.URL, func(c *Config) { c.LabelValuesIndexedCache = true })
+	plain, _ := newFlightProxy(t, stub.srv.URL, func(c *Config) { c.LabelBrowseExtensions = CompatOn })
+	for _, target := range browseKeyTargets["label_values"] {
+		r := httptest.NewRequest(http.MethodGet, target, nil)
+		for _, p := range []*Proxy{plain, indexed} {
+			for _, key := range []string{p.canonicalReadCacheKey("label_values", "team-a", r, "app"), p.responseKey("label_values", r, r.URL.RawQuery)} {
+				if strings.Contains(key, "+indexed-case-v2") != (p == indexed) {
+					t.Errorf("indexed=%v key=%s", p == indexed, key)
+				}
+			}
+		}
+	}
+}

@@ -943,7 +943,7 @@ const (
 	maxPatternsPeerSnapshotBytes     = 8 << 20
 	maxLabelValuesPeerSnapshotBytes  = 8 << 20
 	maxUpstreamErrorBodyBytes        = 4 << 10
-	labelValuesIndexSnapshotCacheKey = "__label_values_index_snapshot:v1"
+	labelValuesIndexSnapshotCacheKey = "__label_values_index_snapshot:v2"
 	patternsSnapshotCacheKey         = "__patterns_snapshot:v3" // patternsSnapshotVersion
 	// Keep pattern cache entries effectively permanent; updates replace by cache key.
 	patternsCacheRetention = 100 * 365 * 24 * time.Hour

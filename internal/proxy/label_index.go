@@ -17,6 +17,10 @@ import (
 	"time"
 )
 
+// Version 1 folded label names to lowercase. Its values cannot be separated
+// into the original labels, so rebuild the optional browse index on upgrade.
+const labelValuesIndexVersion = 2
+
 func (p *Proxy) buildLabelValuesIndexSnapshot(now time.Time) labelValuesIndexSnapshot {
 	p.labelValuesIndexMu.RLock()
 	defer p.labelValuesIndexMu.RUnlock()
@@ -34,7 +38,7 @@ func (p *Proxy) buildLabelValuesIndexSnapshot(now time.Time) labelValuesIndexSna
 	}
 
 	return labelValuesIndexSnapshot{
-		Version:         1,
+		Version:         labelValuesIndexVersion,
 		SavedAtUnixNano: now.UnixNano(),
 		StatesByKey:     states,
 	}
@@ -139,7 +143,7 @@ func (p *Proxy) restoreLabelValuesIndexFromDisk() (bool, int64, error) {
 	if err := json.Unmarshal(data, &snapshot); err != nil {
 		return false, 0, fmt.Errorf("decode label index snapshot: %w", err)
 	}
-	if snapshot.Version != 1 {
+	if snapshot.Version != labelValuesIndexVersion {
 		return false, 0, fmt.Errorf("unsupported label index snapshot version: %d", snapshot.Version)
 	}
 	if snapshot.SavedAtUnixNano <= 0 {
@@ -212,7 +216,7 @@ func (p *Proxy) fetchLabelValuesIndexSnapshotFromPeer(peerAddr string, timeout t
 	if err := json.Unmarshal(body, &snapshot); err != nil {
 		return nil, 0, err
 	}
-	if snapshot.Version != 1 || snapshot.SavedAtUnixNano <= 0 {
+	if snapshot.Version != labelValuesIndexVersion || snapshot.SavedAtUnixNano <= 0 {
 		return nil, 0, fmt.Errorf("invalid label-values snapshot metadata from peer %s", peerAddr)
 	}
 	return &snapshot, len(body), nil
@@ -295,7 +299,7 @@ func (p *Proxy) restoreLabelValuesIndexFromPeers(minSavedAt int64) (bool, int64,
 
 	merged := p.buildLabelValuesIndexSnapshot(time.Now().UTC())
 	if merged.Version == 0 {
-		merged.Version = 1
+		merged.Version = labelValuesIndexVersion
 	}
 	if merged.StatesByKey == nil {
 		merged.StatesByKey = make(map[string]map[string]labelValueIndexEntry)
@@ -505,7 +509,7 @@ func normalizeLabelValueSearch(raw string) string {
 }
 
 func labelValuesIndexKey(orgID, labelName string) string {
-	return orgID + "|" + strings.ToLower(strings.TrimSpace(labelName))
+	return orgID + "|" + labelName
 }
 
 func labelValueIndexLess(aName string, a labelValueIndexEntry, bName string, b labelValueIndexEntry) bool {

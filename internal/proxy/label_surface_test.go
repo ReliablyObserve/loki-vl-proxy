@@ -489,11 +489,14 @@ func TestLabelSurface_LabelValuesIndexStartupWarmsFromPeersWhenDiskStale(t *test
 
 	now := time.Now().UTC()
 	peerSnapshot := labelValuesIndexSnapshot{
-		Version:         1,
+		Version:         labelValuesIndexVersion,
 		SavedAtUnixNano: now.UnixNano(),
 		StatesByKey: map[string]map[string]labelValueIndexEntry{
 			labelValuesIndexKey("team-a", "host_id"): {
 				"from-peer": {SeenCount: 9, LastSeen: now.UnixNano()},
+			},
+			labelValuesIndexKey("team-a", "Host_id"): {
+				"other-case": {SeenCount: 10, LastSeen: now.UnixNano()},
 			},
 		},
 	}
@@ -556,7 +559,7 @@ func TestLabelSurface_LabelValuesIndexStartupWarmsFromPeersWhenDiskStale(t *test
 
 	stalePath := filepath.Join(t.TempDir(), "label-values-index.json")
 	staleSnapshot := labelValuesIndexSnapshot{
-		Version:         1,
+		Version:         labelValuesIndexVersion,
 		SavedAtUnixNano: now.Add(-10 * time.Minute).UnixNano(),
 		StatesByKey: map[string]map[string]labelValueIndexEntry{
 			labelValuesIndexKey("team-a", "host_id"): {
@@ -601,6 +604,9 @@ func TestLabelSurface_LabelValuesIndexStartupWarmsFromPeersWhenDiskStale(t *test
 	want := []string{"from-peer", "from-disk"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("unexpected peer-warmed values: want=%v got=%v", want, got)
+	}
+	if upper, ok := p.selectLabelValuesFromIndex("team-a", "Host_id", "", 0, 10); !ok || !reflect.DeepEqual(upper, []string{"other-case"}) {
+		t.Fatalf("peer merge changed Host_id: %v", upper)
 	}
 }
 
@@ -1249,5 +1255,87 @@ func TestLabelSurface_LabelValuesWithoutLimitReturnsEveryValue(t *testing.T) {
 		if len(resp.Data) != 10 {
 			t.Fatalf("indexed=%v: client limit=10 returned %d values", indexed, len(resp.Data))
 		}
+	}
+}
+
+// With one value per label the extension cannot truncate either Loki answer.
+// conformance: profiles/label-browse-params-ignored, loki_api_v1_label_name_values
+func TestLabelSurface_IndexedBrowsePreservesLabelCase(t *testing.T) {
+	var calls atomic.Int64
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/select/logsql/stream_field_names", "/select/logsql/field_names":
+			_, _ = w.Write([]byte(`{"values":[{"value":"pod","hits":1},{"value":"Pod","hits":1}]}`))
+		case "/select/logsql/stream_field_values", "/select/logsql/field_values":
+			calls.Add(1)
+			value := map[string]string{"Pod": "upper", "pod": "lower"}[r.FormValue("field")]
+			_, _ = fmt.Fprintf(w, `{"values":[{"value":%q,"hits":1}]}`, value)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer backend.Close()
+	for _, first := range []string{"pod", "Pod"} {
+		t.Run(first, func(t *testing.T) {
+			other := "Pod"
+			if first == "Pod" {
+				other = "pod"
+			}
+			path := filepath.Join(t.TempDir(), "index.json")
+			before := calls.Load()
+			for pass := range 2 {
+				c := cache.New(time.Hour, 1000)
+				p, err := New(Config{BackendURL: backend.URL, Cache: c, LogLevel: "error", LabelValuesIndexedCache: true, LabelValuesIndexPersistPath: path, LabelValuesIndexPersistInterval: time.Hour})
+				if err != nil {
+					t.Fatal(err)
+				}
+				p.streamLabelProofOff = true
+				p.Init()
+				for i, label := range []string{first, other, first, other} {
+					rec := doCompatProxyRequest(p, fmt.Sprintf("/loki/api/v1/label/%s/values?limit=%d", label, 10+i), map[string]string{"X-Scope-OrgID": "0"})
+					var got struct {
+						Data   []string
+						Status string
+					}
+					want := map[string]string{"pod": "lower", "Pod": "upper"}[label]
+					if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &got) != nil || got.Status != "success" || !reflect.DeepEqual(got.Data, []string{want}) {
+						t.Errorf("pass %d label %s: %d %s, want %s", pass, label, rec.Code, rec.Body.String(), want)
+					}
+				}
+				if err := p.Shutdown(context.Background()); err != nil {
+					t.Fatal(err)
+				}
+				c.Close()
+				if n := calls.Load() - before; n != 2 {
+					t.Fatalf("pass %d made %d value reads, want two in total", pass, n)
+				}
+			}
+		})
+	}
+}
+
+func TestLabelSurface_IndexedBrowseRejectsFoldedSnapshot(t *testing.T) {
+	raw := []byte(`{"version":1,"saved_at_unix_nano":1700000000000000000,"states_by_key":{"team-a|pod":{"mixed":{}}}}`)
+	path := filepath.Join(t.TempDir(), "index.json")
+	if err := os.WriteFile(path, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("key") != "__label_values_index_snapshot:v2" {
+			t.Errorf("unexpected key %s", r.URL.RawQuery)
+		}
+		_, _ = w.Write(raw)
+	}))
+	defer srv.Close()
+	p, err := New(Config{BackendURL: srv.URL, LabelValuesIndexedCache: true, LabelValuesIndexPersistPath: path, Cache: cache.NewDisabled()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = p.Shutdown(context.Background()) }()
+	if loaded, _, err := p.restoreLabelValuesIndexFromDisk(); loaded || err == nil {
+		t.Fatalf("old disk snapshot: loaded=%v err=%v", loaded, err)
+	}
+	if got, _, err := p.fetchLabelValuesIndexSnapshotFromPeer(strings.TrimPrefix(srv.URL, "http://"), time.Second); got != nil || err == nil {
+		t.Fatalf("old peer snapshot: got=%v err=%v", got, err)
 	}
 }
