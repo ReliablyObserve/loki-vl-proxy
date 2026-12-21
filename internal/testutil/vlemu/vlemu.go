@@ -181,6 +181,9 @@ func (e *Emulator) Handler() http.Handler {
 				e.serveSeriesCount(w, r)
 				return
 			}
+			if e.serveBucketStats(w, r) {
+				return
+			}
 			e.serveRaw(w, r)
 		default:
 			_, _ = w.Write([]byte(`{"values":[]}`))
@@ -385,6 +388,62 @@ func (e *Emulator) serveRaw(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// emuBucketStatsRE is a stats pipe grouped by a time bucket with an offset (`stats by (_time:300000000000ns offset
+// 299999999999ns, id) count() as c`), the proxy's read of a window grid over the raw route (sliding_window_stats.go).
+var emuBucketStatsRE = regexp.MustCompile(`^stats by \(_time:(\d+)ns offset (\d+)ns((?:, [^)]+)?)\) (.+)$`)
+
+// serveBucketStats answers a raw read whose last pipe groups the rows by a time bucket (emuBucketStatsRE) as
+// VictoriaLogs does: one JSON line per bucket and group, `_time` the start of the bucket (the bucket of a row at t
+// starts at floor((t - offset) / size) * size + offset), the grouping fields and the stats results as strings. It
+// reports false for any other raw read.
+func (e *Emulator) serveBucketStats(w http.ResponseWriter, r *http.Request) bool {
+	pipes := strings.Split(r.FormValue("query"), " | ")
+	m := emuBucketStatsRE.FindStringSubmatch(pipes[len(pipes)-1])
+	if m == nil {
+		return false
+	}
+	size, _ := strconv.ParseInt(m[1], 10, 64)
+	offset, _ := strconv.ParseInt(m[2], 10, 64)
+	var by []string
+	for _, field := range strings.Split(strings.TrimPrefix(m[3], ", "), ",") {
+		if field = strings.TrimSpace(field); field != "" {
+			by = append(by, field)
+		}
+	}
+	first := firstStatsPipe(pipes)
+	if first != len(pipes)-1 {
+		e.T.Fatalf("emulator: a bucket stats pipe after another stats pipe in %s", r.FormValue("query"))
+	}
+	recs := e.statsGroups(r.FormValue("query"), by, m[4], e.statsRecs(r, pipes[:first]), func(t int64) int64 {
+		return FloorDiv(t-offset, size)*size + offset
+	})
+	var names []string
+	for _, expr := range splitStatsFuncs(m[4]) {
+		fm := emuFuncRE.FindStringSubmatch(strings.TrimSpace(expr))
+		if fm == nil {
+			e.T.Fatalf("emulator: unknown stats function %q in %s", expr, r.FormValue("query"))
+		}
+		if fm[3] != "" {
+			names = append(names, fm[3])
+		} else {
+			names = append(names, fm[1]+"("+fm[2]+")")
+		}
+	}
+	w.Header().Set("Content-Type", "application/x-ndjson")
+	for _, rec := range recs {
+		fields := map[string]string{"_time": time.Unix(0, rec.t).UTC().Format(time.RFC3339Nano)}
+		for _, field := range by {
+			fields[field] = rec.f[field]
+		}
+		for _, name := range names {
+			fields[name] = rec.f[name]
+		}
+		line, _ := json.Marshal(fields)
+		_, _ = w.Write(append(line, '\n'))
+	}
+	return true
+}
+
 // seriesKeysIn is the canonical values a raw read keeps (`| filter __lvp_sid:in("v1","v2")`); ok is false for a read
 // without the filter.
 func seriesKeysIn(query string) (map[string]bool, bool) {
@@ -425,11 +484,13 @@ type emuRec struct {
 // behind a copy of the value.
 var emuPresentRE = regexp.MustCompile(`^filter (\w+):\*$`)
 
-// emuExtractRegexpPipeRE is the plain extract_regexp pipe: one double-quoted or backtick literal and nothing else.
-var emuExtractRegexpPipeRE = regexp.MustCompile("^extract_regexp (\"(?:[^\"\\\\]|\\\\.)*\"|`[^`]*`)$")
+// emuExtractRegexpPipeRE is the plain extract_regexp pipe: one double-quoted or backtick literal, with or without
+// keep_original_fields (which changes nothing for the emulator's rows: no row holds a field a group names), and
+// nothing else.
+var emuExtractRegexpPipeRE = regexp.MustCompile("^extract_regexp (\"(?:[^\"\\\\]|\\\\.)*\"|`[^`]*`)(?: keep_original_fields)?$")
 
 // emuExtractRegexpRE reads the plain extract_regexp pipes of a raw query (the pipe above, after its bar).
-var emuExtractRegexpRE = regexp.MustCompile("\\| extract_regexp (\"(?:[^\"\\\\]|\\\\.)*\"|`[^`]*`)(?: \\||$)")
+var emuExtractRegexpRE = regexp.MustCompile("\\| extract_regexp (\"(?:[^\"\\\\]|\\\\.)*\"|`[^`]*`)(?: keep_original_fields)?(?: \\||$)")
 
 var (
 	emuStatsRE = regexp.MustCompile(`^stats (?:by \(([^)]*)\) )?(.+)$`)
