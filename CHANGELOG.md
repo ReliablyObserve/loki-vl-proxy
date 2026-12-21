@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The replay harness option `FlagScreenAskAfter` (set by the recorded-answer tests only, never by the proxy's own
+  configuration) now also reads the first window of a wrapped `| logfmt --strict` or `--keep-empty` range query
+  before its flag screen instead of beside it, so the VictoriaLogs requests a replay sends no longer depend on
+  scheduling. Served answers and the default behaviour are unchanged.
+
 ## [2.493.1] - 2026-12-21
 
 ### Fixed

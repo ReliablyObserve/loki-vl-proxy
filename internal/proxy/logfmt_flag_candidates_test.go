@@ -195,6 +195,7 @@ func TestLogfmtFlagScreenPastTheLimit(t *testing.T) {
 			}
 			var mu sync.Mutex
 			screen := true
+			askAfter := false // FlagScreenAskAfter: the requests a request sends do not depend on scheduling
 			calls := map[string]int{}
 			var widest time.Duration
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -297,7 +298,8 @@ func TestLogfmtFlagScreenPastTheLimit(t *testing.T) {
 				screen, calls, widest = screened, map[string]int{}, 0
 				mu.Unlock()
 				p, err := New(Config{BackendURL: srv.URL, Cache: cache.New(60*time.Second, 1000), LogLevel: "error",
-					LabelStyle: LabelStyleUnderscores, MetadataFieldMode: MetadataFieldModeTranslated, MaxStatsQuerySeries: 30})
+					LabelStyle: LabelStyleUnderscores, MetadataFieldMode: MetadataFieldModeTranslated, MaxStatsQuerySeries: 30,
+					FlagScreenAskAfter: askAfter})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -338,6 +340,18 @@ func TestLogfmtFlagScreenPastTheLimit(t *testing.T) {
 			// (screenFlagsOrFirstStep).
 			if reads["list"]+reads["page"] != 1 || c.paged != (reads["page"] == 1) || reads["rows"] < 1 || reads["rows"] > 2 || wide > 2*time.Minute {
 				t.Fatalf("reads %v, widest entry read %v: want the failing step's window alone", reads, wide)
+			}
+			// With FlagScreenAskAfter the first window is read before the screen, and the screen starts only when
+			// that window decides nothing: the same reads every time, where the screen started beside the window and
+			// canceled by its verdict reaches VictoriaLogs or not by scheduling alone (the replays of recorded
+			// requests of TestPlanMatchesLokiOnMetricQueries flaked on it).
+			askAfter = true
+			steady, _, _ := ask(c.q, true)
+			_, want, _ := ask(c.q, true)
+			for i := 0; i < 25; i++ {
+				if again, got, _ := ask(c.q, true); fmt.Sprint(got) != fmt.Sprint(want) || again.Body.String() != steady.Body.String() {
+					t.Fatalf("run %d: reads %v, want %v (the same as the first)", i, got, want)
+				}
 			}
 		})
 	}

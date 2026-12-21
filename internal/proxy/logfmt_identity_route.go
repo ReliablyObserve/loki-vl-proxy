@@ -553,6 +553,17 @@ func (p *Proxy) screenFlagsOrFirstStep(r *http.Request, expr logqlpkg.Expr, tp *
 		neutral, next = p.serveFlagsNeutral(r, expr, tp, instant)
 		return neutral, next, nil
 	}
+	if p.flagScreenAskAfter {
+		// The screen and the first window start together and the screen is canceled when the window decides: its reads
+		// reach VictoriaLogs or not by scheduling alone. One after the other, the screen reads only when the window
+		// decides nothing, which is the set of requests the concurrent start can only add to.
+		_, held := p.wrappedEntryAnswers(r, tp, instant)
+		if first := p.wrappedFirstStep(r, held); first != nil {
+			return nil, r, first
+		}
+		neutral, next = p.serveFlagsNeutral(r, expr, tp, instant)
+		return neutral, next.WithContext(context.WithValue(next.Context(), firstStepReadKey{}, true)), nil
+	}
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
 	type screened struct {
