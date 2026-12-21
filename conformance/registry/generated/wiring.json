@@ -314,7 +314,8 @@
     ],
     "drilldown/page-request-budgets": [
       "cmd/proxy/drilldown_gate_defaults_test.go",
-      "internal/proxy/drilldown_budget_gates_test.go"
+      "internal/proxy/drilldown_budget_gates_test.go",
+      "internal/proxy/drilldown_budget_harness_test.go"
     ],
     "drilldown/patterns-counts-tier-step-buckets": [
       "internal/proxy/patterns_multitenant_version_test.go",
@@ -5663,6 +5664,9 @@
       "loki_api_v1_patterns",
       "loki_api_v1_query_range"
     ],
+    "internal/proxy/drilldown_budget_harness_test.go": [
+      "drilldown/page-request-budgets"
+    ],
     "internal/proxy/drilldown_burst_cancel_test.go": [
       "backend-deadlines-and-cancellation"
     ],
@@ -10320,7 +10324,7 @@
       "quality/query-range-settled-steps"
     ]
   },
-  "tests_with_markers": 1257,
+  "tests_with_markers": 1258,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
