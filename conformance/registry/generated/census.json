@@ -2536,6 +2536,7 @@
     "internal/proxy/drilldown_budget_gates_test.go | loki_api_v1_labels",
     "internal/proxy/drilldown_budget_gates_test.go | loki_api_v1_patterns",
     "internal/proxy/drilldown_budget_gates_test.go | loki_api_v1_query_range",
+    "internal/proxy/drilldown_budget_harness_test.go | drilldown/page-request-budgets",
     "internal/proxy/drilldown_burst_cancel_test.go | backend-deadlines-and-cancellation",
     "internal/proxy/drilldown_byte_overflow_test.go | limits/drilldown-partial-with-warning",
     "internal/proxy/drilldown_byte_overflow_test.go | limits/per-tenant-override",
@@ -5227,7 +5228,7 @@
       "operator": 22
     },
     "claiming_tests": {
-      "go": 1254,
+      "go": 1255,
       "playwright": 3
     },
     "page_kinds": {
