@@ -140,14 +140,6 @@
       "semantics/logfmt-strict-parser-error-not-raised",
       "loki_api_v1_query_range"
      ]
-    },
-    {
-     "name": "LI7 sum by a parsed key, bare logfmt",
-     "query": "sum by (zone_code) (count_over_time({job=\"kf\"} | logfmt [5m]))",
-     "covers": [
-      "semantics/logfmt-unterminated-quote-ends-line",
-      "loki_api_v1_query_range"
-     ]
     }
    ]
   },
@@ -1608,6 +1600,7 @@
      "covers": [
       "semantics/logfmt-level-group-membership-residual",
       "semantics/plain-name-after-parser-reads-stream-label",
+      "semantics/logfmt-unterminated-quote-ends-line",
       "loki-compatible-profile",
       "loki_api_v1_query_range"
      ]
