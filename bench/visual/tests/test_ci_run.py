@@ -192,6 +192,54 @@ function add(cdp,id="one",over={}) {
         self.assertEqual(proc.returncode, 0, proc.stderr)
 
     @unittest.skipUnless(shutil.which("node"), "Node.js is required for Chromium collector unit tests")
+    def test_body_read_deadline_scales_with_the_bytes_and_a_stuck_read_fails_loudly(self):
+        source = Path(ci_run.HERE, "capture.spec.ts").read_text().split("const BACKEND = ", 1)[1].split("// Raw pageerror", 1)[0]
+        node = r"""const assert = require("node:assert/strict");
+const {EventEmitter} = require("node:events");
+const strip = require("node:module").stripTypeScriptTypes;
+if (!strip) process.exit(77);
+const start = Function("createHash", strip(require("node:fs").readFileSync(0,"utf8"))+";return startBodyFallback")(require("node:crypto").createHash);
+const urlOf = id => "http://localhost/api/ds/query?requestId=" + id;
+const identityOf = id => ({method:"POST",url:urlOf(id),postData:"{}",status:200});
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+function add(cdp, id, received) {
+  cdp.emit("Network.requestWillBeSent",{requestId:id,request:{method:"POST",url:urlOf(id),postData:"{}"}});
+  cdp.emit("Network.responseReceived",{requestId:id,response:{url:urlOf(id),status:200}});
+  if (received) for (let left = received; left > 0; left -= 65536) cdp.emit("Network.dataReceived",{requestId:id,dataLength:Math.min(65536,left),encodedDataLength:1});
+  cdp.emit("Network.loadingFinished",{requestId:id});
+}
+(async()=>{
+  // A 7.6 MB answer whose read takes longer than the former fixed 2 s is read: the deadline grows with the bytes received.
+  let cdp=new EventEmitter();const big='{"results":{"A":{"frames":[{"x":"'+"y".repeat(7_600_000)+'"}]}}}';
+  cdp.send=async()=>{await sleep(2500);return{body:big,base64Encoded:false};};
+  let collector=start(cdp);add(cdp,"big",Buffer.byteLength(big));
+  let got=await collector.read(identityOf("big"));
+  assert.equal(got.error,undefined);assert.equal(got.body.length,Buffer.byteLength(big));collector.dispose();
+  // A read that never answers fails with "body read timed out", at the floor deadline when the page received little.
+  cdp=new EventEmitter();let calls=0;
+  cdp.send=(method,args)=>{calls++;if(args.requestId==="ok")return Promise.resolve({body:'{"data":[1]}',base64Encoded:false});return new Promise(()=>{});};
+  collector=start(cdp);add(cdp,"stuck1",10);add(cdp,"stuck2",10);add(cdp,"stuck3",10);add(cdp,"ok",10);
+  const began=Date.now();
+  got=await collector.read(identityOf("stuck1"));
+  assert.equal(got.body,undefined);assert.equal(got.error,"body read timed out");assert.ok(Date.now()-began>=1900&&Date.now()-began<5000);
+  // The timeout is that read's alone: the next read of another request is made and answered.
+  got=await collector.read(identityOf("ok"));assert.equal(got.error,undefined);assert.equal(got.body.toString(),'{"data":[1]}');
+  // A second stuck read takes the second slot; the call each left in flight keeps its slot, so a third read is refused loudly.
+  const secondStuck=collector.read(identityOf("stuck2"));
+  got=await collector.read(identityOf("stuck3"));assert.equal(got.body,undefined);assert.match(got.error,/concurrent/);
+  assert.equal((await secondStuck).error,"body read timed out");
+  collector.dispose();
+  // The deadline is bounded: a request that received a great deal still times out (60 s cap), checked on the arithmetic of the source.
+  assert.match(String(start),/60_000|60000/);
+})().catch(error=>{console.error(error);process.exit(1);});
+"""
+        proc = subprocess.run(["node", "--max-old-space-size=256", "-e", node], input="const BACKEND = " + source,
+                              text=True, capture_output=True, timeout=60)
+        if proc.returncode == 77:
+            self.skipTest("Node 22.13+ supplies the TypeScript loader")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
+    @unittest.skipUnless(shutil.which("node"), "Node.js is required for Chromium collector unit tests")
     def test_answer_fallback_preserves_cancelled_and_unavailable_records(self):
         source = Path(ci_run.HERE, "capture.spec.ts").read_text()
         answer = source.split("const cancelled = ", 1)[1].split("for (const p of spec.pages", 1)[0]
