@@ -209,7 +209,7 @@ function startBodyFallback(cdp: any) {
   const maxBody = 32 * 1024 * 1024, maxDigestBody = 256 * 1024 * 1024;
   const maxIdentity = 256 * 1024, maxMetadata = 4 * 1024 * 1024, maxRequests = 1024;
   type Seen = { method: string; url: string; postData: string | null; status?: number; responseURLMatches?: boolean;
-    finished?: boolean; failed?: boolean; redirected?: boolean };
+    finished?: boolean; failed?: boolean; redirected?: boolean; received?: number };
   const seen = new Map<string, Seen>();
   let metadata = 0, unavailable = "", disposed = false, active = 0;
   const cancellations = new Set<() => void>();
@@ -235,10 +235,15 @@ function startBodyFallback(cdp: any) {
     if (item && !item.redirected) { item.status = response.status; item.responseURLMatches = response.url === item.url; }
   };
   const finished = ({ requestId }: any) => { const item = seen.get(requestId); if (item) item.finished = true; };
+  // The bytes the page received for a request (decoded), which scale the deadline of its body read.
+  const dataReceived = ({ requestId, dataLength }: any) => {
+    const item = seen.get(requestId);
+    if (item && typeof dataLength === "number") item.received = (item.received || 0) + dataLength;
+  };
   const failed = ({ requestId }: any) => { const item = seen.get(requestId); if (item) item.failed = true; };
   const events: [string, (...args: any[]) => void][] = [
     ["Network.requestWillBeSent", request], ["Network.responseReceived", response],
-    ["Network.loadingFinished", finished], ["Network.loadingFailed", failed],
+    ["Network.loadingFinished", finished], ["Network.loadingFailed", failed], ["Network.dataReceived", dataReceived],
   ];
   for (const [name, handler] of events) cdp.on(name, handler);
   return {
@@ -256,15 +261,26 @@ function startBodyFallback(cdp: any) {
       if (!item.finished || item.failed) return no("response incomplete or failed");
       if (active >= 2) return no("concurrent body read limit");
       active++;
+      // A read is allowed 2 s and 1 s more for each MiB the page received, up to 60 s: a 7.6 MB answer is read, a read
+      // that never answers still fails with "body read timed out". That failure belongs to this read alone (its record
+      // says the body is unavailable, so the page stays unproved); the call it left in flight keeps its slot of the two
+      // concurrent reads until Chrome answers, so a stuck Chrome ends in "concurrent body read limit", never in a
+      // silent pass.
+      const deadlineMs = Math.min(60_000, 2000 + Math.ceil((item.received || 0) / (1024 * 1024)) * 1000);
       let timer: ReturnType<typeof setTimeout> | undefined;
       let cancelRead: () => void = () => {};
+      let call: Promise<any>;
+      try {
+        call = Promise.resolve(cdp.send("Network.getResponseBody", {requestId}));
+      } catch (error) { active--; throw error; }
+      call.then(() => { active--; }, () => { active--; });
       try {
         const deadline = new Promise<never>((_, reject) => {
           cancelRead = () => reject(new Error("collector disposed"));
           cancellations.add(cancelRead);
-          timer = setTimeout(() => { unavailable = "body read timed out"; reject(new Error(unavailable)); }, 2000);
+          timer = setTimeout(() => reject(new Error("body read timed out")), deadlineMs);
         });
-        const value = await Promise.race([cdp.send("Network.getResponseBody", {requestId}), deadline]);
+        const value = await Promise.race([call, deadline]);
         if (disposed) return no("collector disposed");
         if (typeof value?.body !== "string" || typeof value.base64Encoded !== "boolean") return no("body unavailable");
         const encoding = value.base64Encoded ? "base64" : "utf8";
@@ -277,10 +293,11 @@ function startBodyFallback(cdp: any) {
         const body = Buffer.from(value.body, encoding);
         if (value.base64Encoded && body.toString("base64") !== value.body) return no("invalid body encoding");
         return {body};
-      } catch {
-        return no(unavailable || (disposed ? "collector disposed" : "body unavailable"));
+      } catch (error) {
+        if (disposed) return no("collector disposed");
+        return no((error as Error)?.message === "body read timed out" ? "body read timed out" : "body unavailable");
       } finally {
-        clearTimeout(timer); cancellations.delete(cancelRead); active--;
+        clearTimeout(timer); cancellations.delete(cancelRead);
       }
     },
     dispose() {
