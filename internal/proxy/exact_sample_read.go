@@ -1,10 +1,10 @@
 package proxy
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -14,7 +14,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode/utf16"
 	"unicode/utf8"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
@@ -126,11 +125,6 @@ func (p *Proxy) collectExactSamples(ctx context.Context, e exactRead, start, end
 	return series, err
 }
 
-type exactResult struct {
-	Metric json.RawMessage      `json:"metric"`
-	Values [][2]json.RawMessage `json:"values"`
-}
-
 // readExactBuckets runs one bucket read, decoding the answer one series at a time, so it holds the samples and not the
 // body. whole is false when a whole-number read cannot answer: a value that is not one, or a series whose total could
 // round.
@@ -157,6 +151,7 @@ func (p *Proxy) readExactBuckets(ctx context.Context, e exactRead, stats string,
 	}
 	counted := &exactByteCounter{r: io.LimitReader(resp.Body, maxStatsBucketResponseBytes+1)}
 	dec := json.NewDecoder(counted)
+	dec.UseNumber()
 	// unreadable is a decode failure: past the body bound it is the bound, which chunked reads answer.
 	unreadable := func(err error) error {
 		if counted.err != nil {
@@ -184,55 +179,55 @@ func (p *Proxy) readExactBuckets(ctx context.Context, e exactRead, stats string,
 	defer func() { releaseFJParser(&statsQRFJPool, parser, 0) }()
 	series := make(map[string]manualSeriesSamples)
 	totals := make(map[string]float64)
-	var scratch []byte
 	whole := true
 	for dec.More() {
-		var res exactResult
-		if err := dec.Decode(&res); err != nil {
-			return nil, false, unreadable(err)
-		}
-		mv, err := parser.ParseBytes(res.Metric)
-		if err != nil {
-			return nil, false, &statsBucketsUnreadableError{"parse stats_query_range response: " + err.Error()}
-		}
-		name := string(mv.GetStringBytes("__name__"))
-		metric, key := p.statsGroupSeries(rootRows, mv.GetObject(), vlToLoki)
-		entry, ok := series[key]
-		if !ok {
-			entry.Metric = metric
-		}
-		for _, pair := range res.Values {
-			sec, err := strconv.ParseFloat(string(pair[0]), 64)
-			var text string
+		var key string
+		var entry manualSeriesSamples
+		var name string
+		syntax, callback := readExactSeries(dec, func(raw json.RawMessage) error {
+			mv, err := parser.ParseBytes(raw)
 			if err != nil {
-				return nil, false, &statsBucketsUnreadableError{"parse stats_query_range response: invalid point"}
+				return &statsBucketsUnreadableError{"parse stats_query_range response: " + err.Error()}
 			}
-			// The value is a JSON string holding the bucket's rows, itself JSON: unescaped into one reused buffer, and
-			// one string of the bucket's size, not the two copies json.Unmarshal and a []byte conversion made.
+			name = string(mv.GetStringBytes("__name__"))
+			var metric map[string]string
+			metric, key = p.statsGroupSeries(rootRows, mv.GetObject(), vlToLoki)
 			var ok bool
-			if scratch, ok = unquoteJSONString(scratch[:0], pair[1]); ok {
-				text = string(scratch)
-			} else if json.Unmarshal(pair[1], &text) != nil {
-				return nil, false, &statsBucketsUnreadableError{"parse stats_query_range response: invalid point"}
+			if entry, ok = series[key]; !ok {
+				entry.Metric = metric
+			}
+			return nil
+		}, func(seconds, text string) error {
+			sec, err := strconv.ParseFloat(seconds, 64)
+			if err != nil {
+				return &statsBucketsUnreadableError{"parse stats_query_range response: invalid point"}
 			}
 			ts := snapSlidingBucketNanos(int64(math.Round(sec*1e9)), start, bucket)
 			switch {
 			case samples:
-				if err := appendSampleTexts(&entry, ts, text, e); err != nil {
-					return nil, false, err
-				}
+				return appendSampleTexts(&entry, ts, text, e)
 			case name == exactInexactName:
 				whole = whole && text == "0"
 			default:
 				v, err := strconv.ParseFloat(text, 64)
 				if err != nil {
 					whole = false
-					continue
+					return nil
 				}
 				totals[key] += v
 				whole = whole && totals[key] < firstRoundedInteger
 				entry.Samples = append(entry.Samples, rangeMetricSample{ts: ts, value: v})
 			}
+			return nil
+		})
+		if syntax != nil {
+			return nil, false, unreadable(syntax)
+		}
+		if callback != nil {
+			if errors.Is(callback, errExactInvalidPoint) || errors.Is(callback, errExactValuesBeforeMetric) {
+				callback = &statsBucketsUnreadableError{"parse stats_query_range response: " + callback.Error()}
+			}
+			return nil, false, callback
 		}
 		if !whole {
 			return nil, false, nil
@@ -471,88 +466,6 @@ func scanSampleRows(list, field string, rows []sampleRow) (_ []sampleRow, ok boo
 		r.skip()
 		return rows, r.i == len(list)
 	}
-}
-
-// unquoteJSONString appends the value of the JSON string literal raw (its quotes included) to dst. ok is false for
-// what it does not read the way encoding/json does (invalid UTF-8, a surrogate escape that is not a pair, an unknown
-// escape): the caller then asks encoding/json.
-func unquoteJSONString(dst, raw []byte) (_ []byte, ok bool) {
-	if len(raw) < 2 || raw[0] != '"' || raw[len(raw)-1] != '"' || !utf8.Valid(raw) {
-		return dst, false
-	}
-	in := raw[1 : len(raw)-1]
-	for len(in) > 0 {
-		at := bytes.IndexByte(in, '\\')
-		if at < 0 {
-			return append(dst, in...), true
-		}
-		dst = append(dst, in[:at]...)
-		in = in[at+1:]
-		if len(in) == 0 {
-			return dst, false
-		}
-		c := in[0]
-		in = in[1:]
-		switch c {
-		case '"', '\\', '/':
-			dst = append(dst, c)
-		case 'b':
-			dst = append(dst, '\b')
-		case 'f':
-			dst = append(dst, '\f')
-		case 'n':
-			dst = append(dst, '\n')
-		case 'r':
-			dst = append(dst, '\r')
-		case 't':
-			dst = append(dst, '\t')
-		case 'u':
-			r, rest, hok := hex4(in)
-			if !hok {
-				return dst, false
-			}
-			in = rest
-			if utf16.IsSurrogate(r) {
-				if len(in) < 2 || in[0] != '\\' || in[1] != 'u' {
-					return dst, false
-				}
-				r2, rest2, hok2 := hex4(in[2:])
-				if !hok2 {
-					return dst, false
-				}
-				if r = utf16.DecodeRune(r, r2); r == utf8.RuneError {
-					return dst, false
-				}
-				in = rest2
-			}
-			dst = utf8.AppendRune(dst, r)
-		default:
-			return dst, false
-		}
-	}
-	return dst, true
-}
-
-// hex4 reads four hex digits.
-func hex4(b []byte) (rune, []byte, bool) {
-	if len(b) < 4 {
-		return 0, b, false
-	}
-	var r rune
-	for _, c := range b[:4] {
-		switch {
-		case c >= '0' && c <= '9':
-			c -= '0'
-		case c >= 'a' && c <= 'f':
-			c = c - 'a' + 10
-		case c >= 'A' && c <= 'F':
-			c = c - 'A' + 10
-		default:
-			return 0, b, false
-		}
-		r = r<<4 | rune(c)
-	}
-	return r, b[4:], true
 }
 
 // appendSampleTextsSlow is appendSampleTexts for any JSON the rows may come in: one map per row. The reader below

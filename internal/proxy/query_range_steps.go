@@ -1233,7 +1233,7 @@ type queryStepsTee struct {
 	p      *Proxy
 	held   int64
 	budget bool
-	buf    bytes.Buffer
+	buf    chunkedBody
 	over   bool
 	code   int
 	before map[string]bool
@@ -1282,16 +1282,16 @@ func (t *queryStepsTee) Write(b []byte) (int, error) {
 			total := int64(t.buf.Len() + len(b) - t.limit)
 			if t.p != nil && t.p.queryStepsReserve(total-t.held) {
 				t.held = total
-				t.buf.Write(b)
+				t.buf.add(b)
 			} else {
 				// Over the buffered limit and not within the oversize budget: no copy, the answer goes out as it is.
-				t.over, t.buf = true, bytes.Buffer{}
+				t.over, t.buf = true, chunkedBody{}
 				t.budget = t.p != nil && total <= int64(t.p.limits().QueryStepsOversizeBytes)
 				t.p.queryStepsRelease(t.held)
 				t.held = 0
 			}
 		} else {
-			t.buf.Write(b)
+			t.buf.add(b)
 		}
 	}
 	return t.ResponseWriter.Write(b)

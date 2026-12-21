@@ -157,42 +157,6 @@ func TestAppendSampleTextsRandomListsMatchReference(t *testing.T) {
 	}
 }
 
-func TestUnquoteJSONStringMatchesJSON(t *testing.T) {
-	for _, raw := range []string{
-		`""`, `"a"`, `"[{\"_time\":\"x\"}]"`, `"\\ \/ \b \f \n \r \t"`, `"\u0041\u00e9\u20ac"`, `"\ud83d\ude00"`,
-		`"\ud83d"`, `"\ud83dx"`, `"\ude00"`, `"\ud83d\u0041"`, "\"caf\xc3\xa9\"", "\"bad\xff\xfe\"", "\"\xed\xa0\x80\"",
-	} {
-		var want string
-		if err := json.Unmarshal([]byte(raw), &want); err != nil {
-			t.Fatalf("%q does not parse: %v", raw, err)
-		}
-		got, ok := unquoteJSONString(nil, []byte(raw))
-		if !ok {
-			// the reference path: the caller falls back to json.Unmarshal, which must be the answer
-			continue
-		}
-		if string(got) != want {
-			t.Errorf("%q: got %q, want %q", raw, got, want)
-		}
-	}
-	rng := rand.New(rand.NewSource(11))
-	alphabet := []string{`\"`, `\\`, `\/`, `\n`, `\u00e9`, `\ud83d\ude00`, `\ud83d`, `\ude00`, `a`, `Z`, `é`, `€`, "\xff", " ", `\u0000`}
-	for n := 0; n < 2000; n++ {
-		var b strings.Builder
-		for i, parts := 0, rng.Intn(12); i < parts; i++ {
-			b.WriteString(alphabet[rng.Intn(len(alphabet))])
-		}
-		raw := `"` + b.String() + `"`
-		var want string
-		if json.Unmarshal([]byte(raw), &want) != nil {
-			continue
-		}
-		if got, ok := unquoteJSONString(nil, []byte(raw)); ok && string(got) != want {
-			t.Fatalf("%q: got %q, want %q", raw, got, want)
-		}
-	}
-}
-
 // The reader holds one decoded bucket at a time: its allocations do not grow with the rows (the rows' own samples
 // aside), so the memory of a read is bounded by the response bound and not by a copy per row.
 func TestAppendSampleTextsAllocationsStayBounded(t *testing.T) {
