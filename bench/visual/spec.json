@@ -1383,6 +1383,18 @@
    ]
    },
    {
+   "id": "explore-logfmt-sum-by-bare",
+   "kind": "explore",
+   "query": "sum by (zone_code) (count_over_time({job=\"kf\"} | logfmt [5m]))",
+   "ranges": [
+    "1h"
+   ],
+   "covers": [
+    "semantics/logfmt-unterminated-quote-ends-line",
+    "loki_api_v1_query_range"
+   ]
+   },
+   {
    "id": "explore-precision-sum",
    "kind": "explore",
    "case_id": "metric_sample_precision_sum_over_time",

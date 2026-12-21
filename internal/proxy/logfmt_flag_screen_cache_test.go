@@ -239,7 +239,14 @@ func flagScreenProxy(t *testing.T, backend string, historyTTL time.Duration) *Pr
 	return p
 }
 
+// flagScreenPin, when set, moves the cache clock back to the instant a test pinned it at, before each request: the
+// clock keeps running, and a subtest pinned seconds before a freshness limit crossed it when the host was slow.
+var flagScreenPin func()
+
 func askFlagScreen(p *Proxy, q string, start, end time.Time) *httptest.ResponseRecorder {
+	if flagScreenPin != nil {
+		flagScreenPin()
+	}
 	params := url.Values{"query": {q}, "start": {fmt.Sprint(start.UnixNano())}, "end": {fmt.Sprint(end.UnixNano())}, "step": {"60"}}
 	rec := httptest.NewRecorder()
 	p.lowercaseQueryKeywords(p.handleQueryRange)(rec, httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range?"+params.Encode(), nil))
@@ -274,8 +281,16 @@ func TestLogfmtFlagScreenKeepsSettledHoursClean(t *testing.T) {
 	}
 	for _, target := range instants {
 		t.Run(target.Format("15-04-05"), func(t *testing.T) {
-			restore := cache.AdvanceClockForTesting(time.Until(target))
-			defer restore()
+			var restores []func()
+			pin := func() { restores = append(restores, cache.AdvanceClockForTesting(target.Sub(cache.Now()))) }
+			pin()
+			flagScreenPin = pin
+			defer func() {
+				flagScreenPin = nil
+				for _, restore := range restores {
+					restore()
+				}
+			}()
 			logfmtFlagScreenKeepsSettledHoursClean(t, cache.Now())
 		})
 	}

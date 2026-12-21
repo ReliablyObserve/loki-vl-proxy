@@ -64,3 +64,10 @@ gap:
   proxy: 'the same on windows the screen finds clean or within the identity route''s line bound, the plan lowering on or off'
   planned_test: 'TestLogfmtUnterminatedMatchesLoki (internal/querycorpus); TestLogfmtUnterminatedQuoteScreenCoversEveryDifference (internal/proxy)'
   clusters: []
+perf:
+  max_ratio: 2.0
+  target_ratio: 1.0
+  modes: [cold, warm, refresh]
+  locked: false
+  locked_since: null
+  effort_exception: null
