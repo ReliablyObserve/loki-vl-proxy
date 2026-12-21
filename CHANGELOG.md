@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Avoid a redundant background read when a live label listing already refreshes the same expired minute or five-minute interval.
+
 - Update compress, bbolt and x/crypto while retaining the S2 format for disk records and shared stats extents.
 - After VictoriaLogs defers a tenant's first label names fill, another successful unfiltered label listing can resume it once when capacity returns.
 
