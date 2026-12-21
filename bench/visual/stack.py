@@ -321,6 +321,18 @@ def seed_nested_keys_fixture(st, end):
     push_plain_fixture(st, {"job": "kn", "service_name": "api"}, values)
 
 
+def seed_logfmt_identity_fixture(st, end):
+    """logfmt lines for a range function over one bare `| logfmt`: keys Loki names alike (a dotted and an underscored
+    spelling, both orders), a trailing space and an `=` inside a quoted value. Job kf, as the A/B stack seeds it."""
+    lines = ("zone.code=east duration_ms=11", "zone_code=east duration_ms=11",
+             "zone.code=east zone_code=west duration_ms=3", "zone_code=west zone.code=east duration_ms=3",
+             "op=read status=200", "op=read status=200 ",
+             'msg="GET /x?a=1" status=200', 'msg="GET /x?a=1" status=200')
+    # Outside the Drilldown landing page's 15m window, next to the nested keys fixture of the same service.
+    values = [[str((end - 1260 + i * 3) * 1_000_000_000 + 500_000_000), line] for i, line in enumerate(lines)]
+    push_plain_fixture(st, {"job": "kf", "service_name": "api"}, values)
+
+
 def push_plain_fixture(st, labels, values):
     payload = json.dumps({"streams": [{"stream": labels, "values": values}]}).encode()
     for url in (f"{st.loki}/loki/api/v1/push",
@@ -495,6 +507,7 @@ def up(a):
         seed_regexp_exact_fixture(st, end)
         seed_stream_names_fixture(st, end)
         seed_nested_keys_fixture(st, end)
+        seed_logfmt_identity_fixture(st, end)
         seed_packed_unpack_fixture(st, end)
         ab.log(f"seeding Loki + VictoriaLogs: last {a.loki_hours}h")
         timed("seed_loki", st.seed, end - loki_start, end)

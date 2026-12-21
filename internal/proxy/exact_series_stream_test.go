@@ -81,6 +81,9 @@ func TestReadExactSeriesMatchesWholeDecode(t *testing.T) {
 // The points of a series are handed over as the decoder reaches them: the reader holds no copy of the values, so what
 // it allocates does not grow with the body beyond the text of the point it is on.
 func TestReadExactSeriesHoldsOnePointAtATime(t *testing.T) {
+	if raceDetectorEnabled { // the detector drops pooled buffers at random and adds its own allocations
+		t.Skip("allocation bounds are measured without the race detector")
+	}
 	var b strings.Builder
 	b.WriteString(`{"metric":{"app":"a"},"values":[`)
 	for i := 0; i < 400; i++ {

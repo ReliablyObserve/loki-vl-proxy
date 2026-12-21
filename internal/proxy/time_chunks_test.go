@@ -537,8 +537,8 @@ func TestOrderedJSONGridRowsStopOnRowOverBound(t *testing.T) {
 				if at > 0 {
 					most = 4*int(int64(len(rows))*220/limit) + 8
 				}
-				if b.rawReads < 1 || b.rawReads > most {
-					t.Fatalf("%s, row %d, %s bound: %d raw reads, want 1 to %d", query, at, bound, b.rawReads, most)
+				if b.rawReadCount() > most {
+					t.Fatalf("%s, row %d, %s bound: %d raw reads, want at most %d", query, at, bound, b.rawReadCount(), most)
 				}
 			}
 		}
@@ -570,8 +570,8 @@ func TestOrderedJSONGridRowsStopOnRowOverBound(t *testing.T) {
 			p.orderedJSONMaxBytes = limit
 		}
 		got, err := answer(p)
-		if err != nil || !bytes.Equal(got, want) || b.rawReads < 3 {
-			t.Fatalf("row under the %s bound: %v, %d raw reads\ngot  %s\nwant %s", bound, err, b.rawReads, got, want)
+		if err != nil || !bytes.Equal(got, want) || b.rawReadCount() < 3 {
+			t.Fatalf("row under the %s bound: %v, %d raw reads\ngot  %s\nwant %s", bound, err, b.rawReadCount(), got, want)
 		}
 	}
 }

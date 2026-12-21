@@ -268,6 +268,17 @@ type Config struct {
 	BackendVersionReprobeInterval time.Duration
 	// BackendFeatureProbesDisabled turns the gates' feature probes off: the gates are decided from the release alone.
 	BackendFeatureProbesDisabled bool
+	// FlagScreenAskAfter asks the unflagged answer of a flag screen after the screen's count, and the handlers' answer
+	// of a without aggregation over a bare logfmt after its line count, never beside them: the VictoriaLogs requests a
+	// request sends then do not depend on scheduling (replays of recorded requests).
+	FlagScreenAskAfter bool
+	// StoresOnRequestPath runs every cache store that would run beside a request on the request's own path, as when
+	// every store slot is busy: whether a later part of the request (the second operand of a binary operation) reads
+	// the steps an earlier one stored then does not depend on scheduling (replays of recorded requests).
+	StoresOnRequestPath bool
+	// StoresHeldUntilWait keeps every such store from running until WaitOffRequestPathStores: a later part of a
+	// request never reads what an earlier one has yet to store (the other order of StoresOnRequestPath, for replays).
+	StoresHeldUntilWait bool
 	// BackendVersionStrict, when true, promotes /health unreachability, non-2xx
 	// responses, and missing/sub-min backend semver to a hard startup error
 	// from ValidateBackendVersionCompatibility. Default false preserves the
@@ -983,6 +994,11 @@ var CacheTTLs = map[string]time.Duration{
 }
 
 type Proxy struct {
+	// identityWithoutLeadOff keeps the identity route's answer of a without aggregation from being asked beside the window's count
+	// (logfmt_identity_without.go): the control of the test that holds the lead to the answer and the cache entries without it.
+	identityWithoutLeadOff bool
+	// rateCounterKeyCache is the logfmt keys of a rate_counter's lines read lately (rate_counter_singletons.go).
+	rateCounterKeyCache rateCounterKeys
 	// numericSlices remembers the number filter first-slice probes that found nothing, numericProbe holds the probe's
 	// bounds (numeric_first_slice.go), and numericGuardMaxQueryBytes the guarded form's text bound.
 	numericSlices             numericSliceMemo
@@ -1147,6 +1163,7 @@ type Proxy struct {
 	statsSplitMaxParts                    int           // -backend-stats-split-max-parts
 	statsSplitStreams                     *presenceSplitStreamCache
 	statsSplitActive                      atomic.Bool   // a split scan of this replica is in flight
+	logfmtIdentityEarlyActive             atomic.Bool   // a line read started before its verdict is in flight on this replica
 	statsQueryRangeSem                    chan struct{} // limits concurrent VL stats_query_range calls (nil=unlimited)
 	heavyQueryLimiter                     *heavyQueryLimiter
 	metadataScanLimiter                   *metadataScanLimiter
@@ -1267,6 +1284,9 @@ type Proxy struct {
 	caps                               *capability.Layer // every gate: the VictoriaLogs release(s), probes, client profile
 	backendReprobeInterval             time.Duration
 	backendFeatureProbesDisabled       bool
+	flagScreenAskAfter                 bool
+	storesOnRequestPath                bool
+	storesHeldUntilWait                bool
 	backendVersionProbedAt             atomic.Int64   // Unix ns of the last probe round a traffic trigger started
 	versionSource                      *versionSource // -backend-version-url; nil reads the backend's /metrics
 	versionLogMu                       sync.Mutex
@@ -2100,6 +2120,9 @@ func New(cfg Config) (*Proxy, error) {
 		caps:                                  capability.New(capability.Options{}),
 		backendReprobeInterval:                max(cfg.BackendVersionReprobeInterval, 0),
 		backendFeatureProbesDisabled:          cfg.BackendFeatureProbesDisabled,
+		flagScreenAskAfter:                    cfg.FlagScreenAskAfter,
+		storesOnRequestPath:                   cfg.StoresOnRequestPath,
+		storesHeldUntilWait:                   cfg.StoresHeldUntilWait,
 		labelValuesIndex:                      make(map[string]*labelValuesIndexState),
 		readCacheKeyMemo:                      make(map[canonicalReadCacheMemoKey]string, 2048),
 		coldRouter:                            coldRouter,
@@ -3336,6 +3359,18 @@ func (p *Proxy) handleQueryRange(w http.ResponseWriter, r *http.Request) {
 			p.recordRangeRequest(r.Context(), "query_range", status, time.Since(start))
 			return
 		}
+		// A vector aggregation, a ranking or label_replace over one flagged `| logfmt` leaf of the identity's class
+		// (--strict, --keep-empty): the stage runs on each entry, as Loki runs it (logfmt_identity_route.go).
+		if status, served := p.serveWrappedFlaggedLogfmt(w, r, logqlQuery, false); served {
+			p.recordRangeRequest(r.Context(), "query_range", status, time.Since(start))
+			return
+		}
+		// A vector aggregation with a `without` clause over one bare `| logfmt` range function of the identity's class:
+		// the range function through the identity route, aggregated here (logfmt_identity_without.go).
+		if status, served := p.serveLogfmtIdentityWithout(w, r, logqlQuery, false, identityWithoutBeforeSteps); served {
+			p.recordRangeRequest(r.Context(), "query_range", status, time.Since(start))
+			return
+		}
 		// A nested request of an operand (the binary evaluator's) keeps its parent's decision.
 		if err := p.templateRootRefusal(r.Context(), logqlQuery, false); err != nil {
 			status, served := p.serveTemplatePipeline(w, r, logqlQuery, false)
@@ -3428,6 +3463,16 @@ func (p *Proxy) handleQueryRange(w http.ResponseWriter, r *http.Request) {
 		if after != nil {
 			stepsRun = queryStepsRunFor(r)
 			defer after()
+		}
+	}
+	// A vector aggregation with a `without` clause over one bare `| logfmt` range function of the identity's class,
+	// inside the settled steps' evaluation: its folded steps are kept (logfmt_identity_without.go).
+	if !multiTenantRequest(r) {
+		if status, served := p.serveLogfmtIdentityWithout(w, r, logqlQuery, false, identityWithoutAfterSteps); served {
+			if stepsRun == nil || !stepsRun.inner {
+				p.recordRangeRequest(r.Context(), "query_range", status, time.Since(start))
+			}
+			return
 		}
 	}
 	// The row evaluator of a single logfmt alias or a list that omits the unwrapped label answers after the response
@@ -3936,6 +3981,18 @@ func (p *Proxy) handleQuery(w http.ResponseWriter, r *http.Request) {
 	if !multiTenantRequest(r) {
 		// Vector aggregations over a label_replace call: the call is asked alone, then aggregated.
 		if status, served := p.serveAggregatedLabelReplace(w, r, logqlQuery, true); served {
+			p.metrics.RecordRequest("query", status, time.Since(start))
+			return
+		}
+		// A vector aggregation, a ranking or label_replace over one flagged `| logfmt` leaf of the identity's class
+		// (--strict, --keep-empty): the stage runs on each entry, as Loki runs it (logfmt_identity_route.go).
+		if status, served := p.serveWrappedFlaggedLogfmt(w, r, logqlQuery, true); served {
+			p.metrics.RecordRequest("query", status, time.Since(start))
+			return
+		}
+		// A vector aggregation with a `without` clause over one bare `| logfmt` range function of the identity's class:
+		// the range function through the identity route, aggregated here (logfmt_identity_without.go).
+		if status, served := p.serveLogfmtIdentityWithout(w, r, logqlQuery, true, identityWithoutInstant); served {
 			p.metrics.RecordRequest("query", status, time.Since(start))
 			return
 		}

@@ -190,6 +190,16 @@ func aggregatedUnderCalls(p *queryplan.Plan) bool {
 	return ok
 }
 
+// labelReplacedRange reports a plan whose label_replace calls wrap a range function (a log range function or an
+// unwrapped one), where the calls can write one label set for several series.
+func labelReplacedRange(p *queryplan.Plan) bool {
+	if p == nil {
+		return false
+	}
+	_, ok := lower.LabelReplaceOperand(p.Root).(*queryplan.RangeAgg)
+	return ok && lower.LabelReplaceOperand(p.Root) != p.Root
+}
+
 // sameSamplesAtEachStep reports two 200 answers with the same series and, in each, the same samples at each step as a
 // multiset (a range answer may hold several samples of one label set at a step).
 func sameSamplesAtEachStep(loki metricLokiAnswer, run metricHandlerRun) bool {

@@ -399,7 +399,7 @@ func (p *Proxy) rootListUnproven(ctx context.Context, query string, spec barePar
 		return false
 	}
 	list := lower.RootListIdentity(plan)
-	if !list && (merge != "sum" || !lower.RootLogfmtIdentity(plan)) {
+	if !list && (merge != "sum" || !lower.RootUnwrapLogfmtIdentity(plan)) {
 		return false
 	}
 	base, err := p.translateQueryWithContext(ctx, spec.baseQuery)

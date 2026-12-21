@@ -88,6 +88,10 @@ type templatePipelinePlan struct {
 	// (listedLogfmtUnwrapPlan): an entry that does not store it reads its sample straight from the line
 	// (listedOutputSample).
 	listedOutput string
+	// parserHints are Loki's parser hints of a flagged logfmt stage directly under a sum by labels (the grouping's
+	// labels, logfmtFlaggedPlan): the stage extracts those labels only and reads each line until it has them all
+	// (templateExpressionParse). nil for none.
+	parserHints []string
 	// listedStats is the stats read of a root listed logfmt extremum (listedStatsReadOf), nil for the raw read only.
 	listedStats *listedStatsRead
 	// listedParse is the logfmt list of a listed logfmt read, run as Loki's parser runs it under the query's parser
@@ -125,6 +129,12 @@ func templatePipelinePlanOf(query string, instant bool) *templatePipelinePlan {
 
 // templatePipelinePlanOfExpr is templatePipelinePlanOf of a parsed expression.
 func templatePipelinePlanOfExpr(expr logqlpkg.Expr, instant bool) *templatePipelinePlan {
+	return templatePipelinePlanSplit(expr, instant, templatePipelineSplit)
+}
+
+// templatePipelinePlanSplit is templatePipelinePlanOfExpr with the stage the evaluator runs the pipeline from chosen
+// by splitOf (templatePipelineSplit's signature: the pipeline, whether it is a metric's; -1 for none).
+func templatePipelinePlanSplit(expr logqlpkg.Expr, instant bool, splitOf func([]logqlpkg.Stage, bool) int) *templatePipelinePlan {
 	plan := &templatePipelinePlan{expr: expr}
 	for {
 		agg, ok := expr.(*logqlpkg.VectorAggregation)
@@ -179,7 +189,7 @@ func templatePipelinePlanOfExpr(expr logqlpkg.Expr, instant bool) *templatePipel
 	if plan.rangeOp != "" && plan.rangeOp != logqlpkg.RangeBytesOverTime && plan.rangeOp != logqlpkg.RangeBytesRate {
 		pipeline = lokiRemoveLineFormat(pipeline)
 	}
-	split := templatePipelineSplit(pipeline, plan.rangeOp != "")
+	split := splitOf(pipeline, plan.rangeOp != "")
 	if split < 0 {
 		return nil
 	}
@@ -507,6 +517,8 @@ type templateLabelFormat struct {
 type templatePipelineRun struct {
 	ctx    context.Context
 	stages []templateStageRun
+	// hints are the plan's parser hints (templatePipelinePlan.parserHints), nil for none.
+	hints []string
 	// entry is what __line__ and __timestamp__ of every template of the run read.
 	entry templateEntry
 	// budgets give each template its execution budget again before an entry (instrumentTemplateBudgetPerExecution).
@@ -677,7 +689,7 @@ func (run *templatePipelineRun) apply(e *templatePipelineEntry) (keep bool, err 
 				})
 				continue
 			}
-			templateParse(st, s.regexp, e)
+			templateParseHinted(st, s.regexp, e, run.hints)
 		default:
 			return false, fmt.Errorf("template pipeline: stage %T not run", st)
 		}
@@ -690,8 +702,13 @@ func (run *templatePipelineRun) apply(e *templatePipelineEntry) (keep bool, err 
 // suffix, a key a parsed label already holds (an earlier parser's, a label_format's) is left as it is, and every label
 // the parser writes, its error included, is a parsed label.
 func templateParse(stage *logqlpkg.ParserStage, re *regexp.Regexp, e *templatePipelineEntry) {
+	templateParseHinted(stage, re, e, nil)
+}
+
+// templateParseHinted is templateParse with Loki's parser hints of the stage (templateExpressionParse), nil for none.
+func templateParseHinted(stage *logqlpkg.ParserStage, re *regexp.Regexp, e *templatePipelineEntry, hints []string) {
 	templateParseEntry(e, func(labels map[string]string, parsed map[string]bool) {
-		templateParseLabels(stage, re, e, labels, parsed)
+		templateParseLabels(stage, re, e, labels, parsed, hints)
 	})
 }
 
@@ -713,8 +730,8 @@ func templateParseEntry(e *templatePipelineEntry, parse func(labels map[string]s
 	}
 }
 
-// templateParseLabels is templateParse over the entry's labels.
-func templateParseLabels(stage *logqlpkg.ParserStage, re *regexp.Regexp, e *templatePipelineEntry, labels map[string]string, parsed map[string]bool) {
+// templateParseLabels is templateParse over the entry's labels, under Loki's parser hints of the stage (nil for none).
+func templateParseLabels(stage *logqlpkg.ParserStage, re *regexp.Regexp, e *templatePipelineEntry, labels map[string]string, parsed map[string]bool, hints []string) {
 	switch stage.Type {
 	case logqlpkg.ParserRegexp:
 		// Loki's regexp parser: each named group of the first match is a parsed label, nothing when the line does not
@@ -737,7 +754,7 @@ func templateParseLabels(stage *logqlpkg.ParserStage, re *regexp.Regexp, e *temp
 		}
 	default:
 		if len(stage.Fields) > 0 || stage.Strict || stage.KeepEmpty {
-			templateExpressionParse(stage, e.line, labels, parsed)
+			templateExpressionParse(stage, e.line, labels, parsed, hints)
 			break
 		}
 		unwrapParseLine(stage, e.line, labels, parsed, false, false, nil)
@@ -793,7 +810,10 @@ func templatePatternParse(param, line string, labels map[string]string, parsed m
 // whose JSON an expression's path cannot be read through, is Loki's JSONParserErr (jsonExpressionLineError). logfmt:
 // the pairs of the line (lokiLogfmtPairs), only the keys it lists under their names when it lists keys, an empty value
 // kept under --keep-empty; under --strict a malformed pair is Loki's LogfmtParserErr (templateLogfmtStrictError).
-func templateExpressionParse(stage *logqlpkg.ParserStage, line string, labels map[string]string, parsed map[string]bool) {
+// hints, when set, are Loki's parser hints of an unlisted logfmt stage (the labels a sum's grouping directly over the
+// range function asks for, templatePipelinePlan.parserHints): only a key whose label is one of them is extracted, and
+// the line is read no further once each has been, so a malformed pair after them fails nothing.
+func templateExpressionParse(stage *logqlpkg.ParserStage, line string, labels map[string]string, parsed map[string]bool, hints []string) {
 	if stage.Type == logqlpkg.ParserJSON {
 		paths := make([][]string, len(stage.Fields))
 		for i, f := range stage.Fields {
@@ -825,22 +845,38 @@ func templateExpressionParse(stage *logqlpkg.ParserStage, line string, labels ma
 		templateParsedSet(labels, parsed, set, f.Name, "")
 	}
 	own := map[string]bool{}
-	pair := func(key, value string) {
+	var extracted map[string]bool
+	pair := func(key, value string) bool {
 		if len(stage.Fields) > 0 {
 			if listed, ok := names[key]; ok {
 				templateParsedSet(labels, parsed, set, listed, lokiLabelValue(value))
 			}
-			return
+			return true
 		}
 		name := orderedJSONLabelName(key, true)
+		at := name // the label the key is written to (templateParsedAdd), which the hints name
+		if _, stored := labels[name]; stored && !parsed[name] {
+			at += extractedSuffix
+		}
+		if hints != nil && (!slices.Contains(hints, at) || extracted[at]) {
+			return true
+		}
 		if value == "" && !stage.KeepEmpty || own[name] {
-			return
+			return true
 		}
 		own[name] = true
 		templateParsedAdd(labels, parsed, name, lokiLabelValue(value))
+		if hints == nil {
+			return true
+		}
+		if extracted == nil {
+			extracted = map[string]bool{}
+		}
+		extracted[at] = true
+		return len(extracted) < len(hints) || slices.ContainsFunc(hints, func(h string) bool { return !extracted[h] })
 	}
 	if !stage.Strict {
-		lokiLogfmtPairs(line, pair)
+		lokiLogfmtPairs(line, func(key, value string) { pair(key, value) })
 	} else if details := templateLogfmtStrictPairs(line, pair); details != "" {
 		labels[errorLabel], labels[errorDetailsLabel] = "LogfmtParserErr", details
 	}
@@ -867,8 +903,9 @@ func templateParsedSet(labels map[string]string, parsed map[string]bool, set map
 // TestTemplateExpressionParsersMatchLoki): the pairs of lokiLogfmtPairs, in line order, up to the first malformed one,
 // whose error it returns as Loki's __error_details__ ("logfmt syntax error at pos N : reason", N counted from 1), or
 // empty when every pair of the line is well formed. A key holding a double quote, an empty key before '=', a bare
-// value holding '=' or '"', a quoted value that never closes or does not decode are malformed.
-func templateLogfmtStrictPairs(line string, yield func(key, value string)) string {
+// value holding '=' or '"', a quoted value that never closes or does not decode are malformed. The reading ends,
+// without an error, where yield returns false (Loki's parser hints: every required label extracted).
+func templateLogfmtStrictPairs(line string, yield func(key, value string) bool) string {
 	fail := func(pos int, reason string) string {
 		return "logfmt syntax error at pos " + strconv.Itoa(pos+1) + " : " + reason
 	}
@@ -889,10 +926,13 @@ func templateLogfmtStrictPairs(line string, yield func(key, value string)) strin
 		case key == "":
 			return fail(pos, "unexpected '='")
 		case !logfmtKeyValid(key):
-			return fail(start, "invalid key")
+			// At the byte after the key, as every other error of the reading.
+			return fail(pos, "invalid key")
 		}
 		if pos == len(line) || line[pos] != '=' {
-			yield(key, "")
+			if !yield(key, "") {
+				return ""
+			}
 			continue
 		}
 		pos++
@@ -911,7 +951,9 @@ func templateLogfmtStrictPairs(line string, yield func(key, value string)) strin
 			if !ok {
 				return fail(end+1, "invalid quoted value")
 			}
-			yield(key, value)
+			if !yield(key, value) {
+				return ""
+			}
 			pos = end + 1
 			continue
 		}
@@ -926,7 +968,9 @@ func templateLogfmtStrictPairs(line string, yield func(key, value string)) strin
 			}
 			pos++
 		}
-		yield(key, line[vstart:pos])
+		if !yield(key, line[vstart:pos]) {
+			return ""
+		}
 	}
 	return ""
 }
@@ -1579,6 +1623,12 @@ func (p *Proxy) serveTemplateLabelReplace(w http.ResponseWriter, r *http.Request
 	} else {
 		p.handleQueryRange(buffered, child)
 	}
+	return writeLabelReplaced(w, buffered, transforms), true
+}
+
+// writeLabelReplaced writes the answer of the expression under label_replace calls (buffered) with the calls applied
+// (transforms), or its error as it is.
+func writeLabelReplaced(w http.ResponseWriter, buffered *bufferedResponseWriter, transforms labelTransforms) int {
 	status, body := buffered.code, buffered.body
 	if status == 0 {
 		status = http.StatusOK
@@ -1594,7 +1644,7 @@ func (p *Proxy) serveTemplateLabelReplace(w http.ResponseWriter, r *http.Request
 	}
 	w.WriteHeader(status)
 	_, _ = w.Write(body) // nosemgrep: go.lang.security.audit.xss.no-direct-write-to-responsewriter -- the handlers' own JSON or error, Content-Type copied above
-	return status, true
+	return status
 }
 
 // serveTemplateBinary answers a binary operation (under vector aggregations the evaluator applies) whose operand
@@ -1853,6 +1903,14 @@ func templateStreamOrderKey(labels map[string]string) string {
 // templatePipelineMetric is the answer to a range aggregation: each entry of its prefix in the windows of the
 // evaluations that the stages keep is a sample of its labels (or of the labels an inner sum keeps), on the evaluation
 // grid of the raw-row evaluator, then the vector aggregations around are applied.
+// templateKeepsEmpty reports whether stages hold a `| logfmt --keep-empty`, whose labels can be empty.
+func templateKeepsEmpty(stages []logqlpkg.Stage) bool {
+	return slices.ContainsFunc(stages, func(s logqlpkg.Stage) bool {
+		ps, ok := s.(*logqlpkg.ParserStage)
+		return ok && ps.Type == logqlpkg.ParserLogfmt && ps.KeepEmpty
+	})
+}
+
 func (p *Proxy) templatePipelineMetric(r *http.Request, plan *templatePipelinePlan, isRange bool) ([]byte, error) {
 	ctx := r.Context()
 	start, end, step, err := orderedJSONMetricTimes(r, isRange)
@@ -1863,6 +1921,7 @@ func (p *Proxy) templatePipelineMetric(r *http.Request, plan *templatePipelinePl
 	if err != nil {
 		return nil, err
 	}
+	run.hints = plan.parserHints
 	if plan.unwrap != nil {
 		aggs := plan.aggs
 		var fold *matrixFold
@@ -1880,7 +1939,7 @@ func (p *Proxy) templatePipelineMetric(r *http.Request, plan *templatePipelinePl
 		}
 		return body, nil
 	}
-	builder := &orderedJSONMetricPlan{function: string(plan.rangeOp), window: plan.window}
+	builder := &orderedJSONMetricPlan{function: string(plan.rangeOp), window: plan.window, keepsEmpty: templateKeepsEmpty(plan.stages)}
 	aggs := plan.aggs
 	if len(aggs) > 0 && aggs[0].Op == logqlpkg.VectorSum {
 		builder.aggregated, builder.grouping, aggs = true, aggs[0].Grouping, aggs[1:]
@@ -1922,6 +1981,11 @@ func (p *Proxy) templatePipelineMetric(r *http.Request, plan *templatePipelinePl
 	body, err := buildOrderedJSONMetric(withMetricSampleLimit(ctx, p.maxMetricSamples()), builder, series, start, end, step, isRange, p.orderedJSONMetricMaxBytes())
 	if err != nil {
 		return nil, err
+	}
+	if builder.keepsEmpty && builder.aggregated && builder.grouping != nil && builder.grouping.Without {
+		// Loki's sum without writes each group without its empty labels: the group of the entries with an empty
+		// value and the group of those without the label are then one series holding the points of both.
+		body = sortSeriesByLabels(dropEmptySeriesLabels(body), false)
 	}
 	for _, agg := range aggs {
 		body = applyTemplateAggregation(body, agg, isRange)
@@ -2414,6 +2478,10 @@ func (p *Proxy) templateRawSeriesRead(ctx context.Context, plan *templatePipelin
 	}
 	if gridded {
 		reader.grid = newOrderedJSONSampleGrid(start, end, step, plan.window)
+		if !requestKeepsPartialSeries(ctx) {
+			// Loki's order of the pipeline error and the series limit, step by step (ordered_json_step_order.go).
+			reader.steps = newOrderedJSONStepOrder(reader.grid, p.resolvedMaxStatsQuerySeries(ctx))
+		}
 	}
 	var projection *listedProjectionRows
 	if keys != nil {
@@ -2452,6 +2520,9 @@ func (p *Proxy) templateRawSeriesRead(ctx context.Context, plan *templatePipelin
 		return sample(e)
 	}
 	if err := p.readOrderedJSONMetricRows(ctx, builder, reader, query, start.Add(-plan.window), end, start, end, step); err != nil {
+		return nil, err
+	}
+	if err := reader.steps.decide(ctx); err != nil {
 		return nil, err
 	}
 	return capSeriesForRequest(ctx, reader.series, p.resolvedMaxStatsQuerySeries(ctx))

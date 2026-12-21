@@ -40,6 +40,9 @@ func TestChunkedBodyHoldsWhatWasWritten(t *testing.T) {
 // A body of n bytes is allocated about twice (the chunks, then the joined array), where a bytes.Buffer grown by
 // doubling allocated about three times.
 func TestChunkedBodyAllocationsStayBounded(t *testing.T) {
+	if raceDetectorEnabled { // the detector drops pooled buffers at random and adds its own allocations
+		t.Skip("allocation bounds are measured without the race detector")
+	}
 	piece := make([]byte, 32<<10)
 	const total = 64 << 20
 	got := allocatedBytes(func() {

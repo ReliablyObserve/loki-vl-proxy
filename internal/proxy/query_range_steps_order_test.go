@@ -1,0 +1,121 @@
+package proxy
+
+import (
+	"context"
+	"encoding/json"
+	"testing"
+	"time"
+
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/cache"
+)
+
+// The settled steps of an answer written in Loki's series order (Prometheus' label order: label by label, a set that
+// is a prefix of another first) are merged in that order: the order is learned from an answer of several series and
+// kept under :order-labels, apart from :order, which a binary that knows only the key text and fold orders reads. An
+// :order written without :order-labels (by such a binary) allows the label order not.
+//
+// conformance: semantics/metric-series-order-label-prefix
+func TestQueryStepsLearnLokiLabelOrder(t *testing.T) {
+	series := func(metrics ...string) []*statsExtentSeries {
+		out := make([]*statsExtentSeries, 0, len(metrics))
+		for _, m := range metrics {
+			out = append(out, &statsExtentSeries{metric: []byte(m)})
+		}
+		return out
+	}
+	// Loki's order; neither the key text's (`{}` last) nor the fold's (`b` before `aa`).
+	loki := []string{`{}`, `{"aa":"1"}`, `{"b":"1"}`, `{"e":""}`}
+	f := &statsExtentFragment{names: []string{"", "", "ordered-json-raw"}, series: series(loki...)}
+	if got := queryStepsOrders(f); got != queryStepsOrderPrometheus {
+		t.Fatalf("orders of Loki's answer: %b, want only the label order", got)
+	}
+	cc := cache.New(time.Minute, 100)
+	defer cc.Close()
+	p := &Proxy{cache: cc, queryRangeExtentCacheTTL: time.Minute}
+	p.storeQueryStepsOrder("k", f)
+	shuffled := series(loki[3], loki[1], loki[0], loki[2])
+	order, ok := p.orderQuerySteps(context.Background(), "k", shuffled, queryStepsKeysOfAll(t, shuffled), nil)
+	if !ok {
+		t.Fatal("the learned label order does not merge")
+	}
+	for i, s := range order {
+		if string(s.metric) != loki[i] {
+			t.Fatalf("merged order %d: %s, want %s", i, s.metric, loki[i])
+		}
+	}
+	if raw, _ := cc.Get("k:order"); string(raw) != "0" {
+		t.Fatalf(":order %q: the orders an older binary knows hold no bit it does not", raw)
+	}
+	// An :order of an older binary, without :order-labels.
+	cc.Invalidate("k:order-labels")
+	again := series(loki[3], loki[1], loki[0], loki[2])
+	if _, ok := p.orderQuerySteps(context.Background(), "k", again, queryStepsKeysOfAll(t, again), nil); ok {
+		t.Fatal("an :order without :order-labels merged in the label order")
+	}
+}
+
+// The evaluators write their series in Loki's order: the ordered JSON evaluator (buildOrderedJSONMetric) and the
+// bucket matrix (hitsRangeMetricSeries), whose keys' text orders `{}` last and `_35402` before `_3540`.
+//
+// conformance: semantics/metric-series-order-label-prefix
+func TestMetricWritersOrderSeriesAsLoki(t *testing.T) {
+	labels := []map[string]string{{}, {"_3540": "", "x": "1"}, {"_35402": "", "x": "1"}, {"aa": "1"}, {"b": "1"}, {"e": ""}}
+	at := time.Unix(1_800_000_000, 0)
+	series := map[string]manualSeriesSamples{}
+	for _, l := range labels {
+		series[canonicalLabelsKey(l)] = manualSeriesSamples{Metric: l, Samples: []rangeMetricSample{{ts: at.Add(-30 * time.Second).UnixNano(), value: 1}}}
+	}
+	check := func(name string, metrics []map[string]string) {
+		t.Helper()
+		if len(metrics) != len(labels) {
+			t.Fatalf("%s: %d series", name, len(metrics))
+		}
+		for i, m := range metrics {
+			if canonicalLabelsKey(m) != canonicalLabelsKey(labels[i]) {
+				t.Fatalf("%s: series %d is %v, want %v", name, i, m, labels[i])
+			}
+		}
+	}
+	rows, err := hitsRangeMetricSeries("count_over_time", series, at, at, time.Minute, time.Minute, 1<<20, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []map[string]string
+	for _, r := range rows {
+		got = append(got, r["metric"].(map[string]string))
+	}
+	check("bucket matrix", got)
+	body, err := buildOrderedJSONMetric(context.Background(), &orderedJSONMetricPlan{function: "count_over_time", window: time.Minute}, series, at, at, time.Minute, true, 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var resp struct {
+		Data struct {
+			Result []struct {
+				Metric map[string]string `json:"metric"`
+			} `json:"result"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(body, &resp); err != nil {
+		t.Fatal(err)
+	}
+	got = got[:0]
+	for _, r := range resp.Data.Result {
+		got = append(got, r.Metric)
+	}
+	check("ordered JSON evaluator", got)
+}
+
+// queryStepsKeysOfAll are the keys of each series, as mergeQuerySteps reads them.
+func queryStepsKeysOfAll(t *testing.T, order []*statsExtentSeries) []queryStepsSeriesKeys {
+	t.Helper()
+	keys := make([]queryStepsSeriesKeys, len(order))
+	for i, s := range order {
+		k, ok := queryStepsKeysOf(s.metric)
+		if !ok {
+			t.Fatalf("keys of %s", s.metric)
+		}
+		keys[i] = k
+	}
+	return keys
+}

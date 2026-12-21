@@ -239,7 +239,7 @@ func FuzzListedLogfmtUnwrapPlan(f *testing.F) {
 		}))
 		if !shared {
 			labels, parsed = map[string]string{"app": "a"}, map[string]bool{}
-			templateExpressionParse(plan.stages[0].(*logqlpkg.ParserStage), line, labels, parsed)
+			templateExpressionParse(plan.stages[0].(*logqlpkg.ParserStage), line, labels, parsed, nil)
 			check("stage", labels, expect(lokiLabelValue))
 		}
 	})

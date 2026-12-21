@@ -1,0 +1,78 @@
+package proxy
+
+import (
+	"net/http"
+	"regexp"
+	"testing"
+	"time"
+
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/lower"
+)
+
+// TestLogfmtUnterminatedScreenCosts holds the cost of the unterminated-quote screen of a sum by over a bare logfmt
+// range function: a window without such a line is the handlers' answer plus one count asked beside it; the settled
+// hours the count found clean are kept (the flag screen's verdicts), so a window inside them reads no count, a window
+// moved past them counts only the new part; a window with such a line keeps no verdict; with the history TTL off
+// nothing is kept, so the cost the verdicts remove comes back (the control).
+//
+// conformance: semantics/logfmt-unterminated-quote-ends-line
+func TestLogfmtUnterminatedScreenCosts(t *testing.T) {
+	const q = `sum by (method) (count_over_time({app="a"} | logfmt [1m]))`
+	re := regexp.MustCompile(lower.LogfmtUnterminatedQuoteCandidates().(logsql.FieldFilter).Value)
+	now := time.Now()
+	h := now.Truncate(time.Hour).Add(-6 * time.Hour)
+	b := &flagScreenBackend{first: h.Add(-time.Hour), last: now.Add(time.Hour), unterminated: re}
+	srv := b.server(t)
+	ask := func(p *Proxy, start, end time.Time) (screens, stats int, got int) {
+		t.Helper()
+		b.reset()
+		rec := askFlagScreen(p, q, start, end)
+		calls, _, _ := b.snapshot()
+		return calls["screen"], calls["stats"], rec.Code
+	}
+	p := flagScreenProxy(t, srv.URL, time.Hour)
+	start, end := h.Add(10*time.Minute), h.Add(3*time.Hour+20*time.Minute) // settled: ends hours before now
+	if screens, stats, code := ask(p, start, end); code != http.StatusOK || screens != 1 || stats == 0 {
+		t.Fatalf("cold: %d screen reads, %d stats reads, status %d, want one count beside the handlers' reads", screens, stats, code)
+	}
+	if screens, _, code := ask(p, start.Add(5*time.Minute), end.Add(-5*time.Minute)); code != http.StatusOK || screens != 0 {
+		t.Fatalf("inside the covered hours: %d screen reads, status %d, want none", screens, code)
+	}
+	if screens, _, code := ask(p, start.Add(20*time.Minute), end.Add(20*time.Minute)); code != http.StatusOK || screens != 1 {
+		t.Fatalf("moved past them: %d screen reads, status %d, want one over the new part", screens, code)
+	}
+	if screens, _, _ := ask(p, start.Add(20*time.Minute), end.Add(20*time.Minute)); screens != 0 {
+		t.Fatalf("the moved window again: %d screen reads, want none", screens)
+	}
+
+	// A window that ends near now: the hours that have not settled keep no verdict (rows still arrive), so the
+	// count is asked again on an exact repeat, over those hours alone; the handlers' answer comes from the response
+	// cache (no stats read). The same bound the flag screen holds for its near-now reads.
+	near := flagScreenProxy(t, srv.URL, time.Hour)
+	nowStart, nowEnd := now.Add(-40*time.Minute), now
+	if first, _, _ := ask(near, nowStart, nowEnd); first != 1 {
+		t.Fatalf("near now, cold: %d screen reads, want 1", first)
+	}
+	if repeat, repeatStats, _ := ask(near, nowStart, nowEnd); repeat != 1 || repeatStats != 0 {
+		t.Fatalf("the exact repeat near now: %d screen reads and %d stats reads, want one count and the response cache's answer", repeat, repeatStats)
+	}
+
+	// A window with a line whose quote never closes keeps no verdict: each request counts again.
+	b.bad = h.Add(2*time.Hour + 30*time.Minute)
+	bad := flagScreenProxy(t, srv.URL, time.Hour)
+	for i := 0; i < 2; i++ {
+		if screens, _, _ := ask(bad, start, end); screens != 1 {
+			t.Fatalf("request %d with an unterminated line: %d screen reads, want 1", i, screens)
+		}
+	}
+	b.bad = time.Time{}
+
+	// The control: without the history TTL no verdict is kept, so every request counts its whole window.
+	off := flagScreenProxy(t, srv.URL, 0)
+	for i := 0; i < 2; i++ {
+		if screens, _, _ := ask(off, start, end); screens != 1 {
+			t.Fatalf("history TTL off, request %d: %d screen reads, want 1", i, screens)
+		}
+	}
+}

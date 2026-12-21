@@ -24,6 +24,9 @@ func wasteChunk(series, points int) *statsExtentChunk {
 
 // The entry's bytes are what mixed-version peers read: the encoding must not change.
 func TestStatsExtentChunkEncodingIsUnchanged(t *testing.T) {
+	if raceDetectorEnabled { // the detector drops pooled buffers at random and adds its own allocations
+		t.Skip("allocation bounds are measured without the race detector")
+	}
 	raw, err := encodeStatsExtentChunk(wasteChunk(40, 120))
 	if err != nil {
 		t.Fatal(err)
@@ -54,6 +57,9 @@ func allocatedBytes(f func()) uint64 {
 // Encoding writes into one buffer of the size it needs: the allocations are the entry, its compressed form and a
 // copy of that, not a doubling buffer on top.
 func TestStatsExtentEncodeAllocationsStayBounded(t *testing.T) {
+	if raceDetectorEnabled { // the detector drops pooled buffers at random and adds its own allocations
+		t.Skip("allocation bounds are measured without the race detector")
+	}
 	c := wasteChunk(200, 300)
 	payload := 0
 	for _, s := range c.series {
@@ -70,6 +76,9 @@ func TestStatsExtentEncodeAllocationsStayBounded(t *testing.T) {
 
 // Decoding sizes each series' points once.
 func TestStatsExtentDecodeAllocationsStayBounded(t *testing.T) {
+	if raceDetectorEnabled { // the detector drops pooled buffers at random and adds its own allocations
+		t.Skip("allocation bounds are measured without the race detector")
+	}
 	raw, _ := encodeStatsExtentChunk(wasteChunk(200, 300))
 	decoded, _ := decodeStatsExtentChunk(raw)
 	payload := 0
@@ -115,6 +124,9 @@ func TestStatsExtentSliceMatchesFilter(t *testing.T) {
 }
 
 func TestStatsExtentSliceAllocationsStayBounded(t *testing.T) {
+	if raceDetectorEnabled { // the detector drops pooled buffers at random and adds its own allocations
+		t.Skip("allocation bounds are measured without the race detector")
+	}
 	c := wasteChunk(200, 300)
 	got := allocatedBytes(func() { _ = c.slice(c.from, c.to) })
 	if limit := uint64(200) * 400; got > limit { // the series headers, not the points
@@ -145,6 +157,9 @@ func queryStepsBodyOf(series, points int) []byte {
 // The points of a parsed answer sit in one array sized from the text, and a series' window of it cannot grow into the
 // next one's; the parse allocates the points once (32 bytes each), the check copy of the body, and little else.
 func TestParseQueryStepsAnswerAllocationsStayBounded(t *testing.T) {
+	if raceDetectorEnabled { // the detector drops pooled buffers at random and adds its own allocations
+		t.Skip("allocation bounds are measured without the race detector")
+	}
 	body := queryStepsBodyOf(100, 600)
 	grid := queryStepsGrid{step: int64(60 * 1e9), phase: 0, root: false}
 	first, last := int64(1_800_000_000/60), int64(1_800_000_000/60+599)

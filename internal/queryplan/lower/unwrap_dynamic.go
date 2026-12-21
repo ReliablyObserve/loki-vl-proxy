@@ -300,8 +300,8 @@ func RootListIdentity(p *queryplan.Plan) bool {
 	return ok && parser.Fields != nil
 }
 
-// RootLogfmtIdentity reports a root identity (RootDynamicUnwrapIdentity) whose parser is logfmt of every key.
-func RootLogfmtIdentity(p *queryplan.Plan) bool {
+// RootUnwrapLogfmtIdentity reports a root identity (RootDynamicUnwrapIdentity) whose parser is logfmt of every key.
+func RootUnwrapLogfmtIdentity(p *queryplan.Plan) bool {
 	ra, ok := p.Root.(*queryplan.RangeAgg)
 	if !ok {
 		return false

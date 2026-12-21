@@ -27,6 +27,14 @@ var coalescerBodyPool = sync.Pool{
 	},
 }
 
+// BodyTooLargeError is a shared response body longer than the read limit: the read stops past it, and the callers'
+// error layer answers it as the size failure it is, with the limit read.
+type BodyTooLargeError struct{ Limit int64 }
+
+func (e *BodyTooLargeError) Error() string {
+	return fmt.Sprintf("upstream response exceeds %d bytes", e.Limit)
+}
+
 // readBodyPooled reads r (up to limit bytes) using a pooled scratch buffer,
 // then returns a right-sized stable copy. The scratch buffer is returned to
 // the pool, so only the final copy allocation escapes to the heap.
@@ -43,7 +51,7 @@ func readBodyPooled(r io.Reader, limit int64) ([]byte, error) {
 		return nil, err
 	}
 	if int64(buf.Len()) > limit {
-		return nil, fmt.Errorf("upstream response exceeds %d bytes", limit)
+		return nil, &BodyTooLargeError{Limit: limit}
 	}
 	result := make([]byte, buf.Len())
 	copy(result, buf.Bytes())

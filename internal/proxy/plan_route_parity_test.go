@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"sort"
 	"strconv"
@@ -240,7 +241,10 @@ func newRouteProxy(t *testing.T, stub *routeStub, compat bool) (*Proxy, *http.Se
 // newRouteProxyOf is newRouteProxy, of the Loki-compatible profile when loki is set.
 func newRouteProxyOf(t *testing.T, stub *routeStub, compat, loki bool) (*Proxy, *http.ServeMux) {
 	t.Helper()
-	cfg := Config{BackendURL: "http://vl.invalid", Cache: cache.New(time.Minute, 1000), LogLevel: "error", DebugVLCallsHeader: true}
+	// FlagScreenAskAfter: the handlers' answer a flag screen or a line count asks beside it is cancelled when the verdict
+	// ends it, and whether the cancelled read reaches the stub first depends on the runner's speed (a request the digests
+	// were once recorded with, once not, under load): asked after the verdict, the calls do not depend on it.
+	cfg := Config{BackendURL: "http://vl.invalid", Cache: cache.New(time.Minute, 1000), LogLevel: "error", DebugVLCallsHeader: true, FlagScreenAskAfter: true}
 	if loki {
 		cfg.LabelStyle, cfg.MetadataFieldMode = LabelStyleUnderscores, MetadataFieldModeTranslated
 	}
@@ -876,6 +880,30 @@ func TestPlanRouteParityCallsAreDeterministic(t *testing.T) {
 				if got.gated() != first.gated() || got.gatedCalls() != first.gatedCalls() {
 					t.Fatalf("%s loki=%v data=%v %q: run %d differs:\n first %s\n then  %s", r.rp.name, r.rp.loki, data, r.row.q, i, first, got)
 				}
+			}
+		}
+	}
+}
+
+// A rate_counter's key listing is read by every fresh proxy: the keys a proxy kept for the lines belong to it, so a proxy
+// created at the address of a collected one (the garbage collector run between the runs) sends the same VictoriaLogs
+// requests as the first, whatever order the stub's answers come back in.
+//
+// conformance: semantics/unwrap-rate-counter-one-sample-series
+func TestPlanRouteParityRateCounterCallsAreDeterministic(t *testing.T) {
+	t.Cleanup(querycorpus.PauseRecording())
+	row := routeRowOf(t, `sum(rate_counter({service_name="payment-service"} | logfmt | unwrap amount [5m]))`)
+	for _, rp := range routeProfiles() {
+		var first routeRecord
+		for i := range 12 {
+			got := runRouteOn(t, row.q, row.rangeDur, rp, &routeStub{data: true, jitter: true})
+			runtime.GC()
+			if i == 0 {
+				first = got
+				continue
+			}
+			if got.gated() != first.gated() || got.gatedCalls() != first.gatedCalls() {
+				t.Fatalf("%s run %d differs:\n first %s\n then  %s", rp.name, i, first, got)
 			}
 		}
 	}

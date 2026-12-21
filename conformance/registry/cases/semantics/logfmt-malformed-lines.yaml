@@ -24,6 +24,21 @@ why: |
   the others. A Loki-exact logfmt reader in the proxy fixes log queries within
   their line limit; metrics also need VictoriaLogs to pick out the malformed
   lines, so they keep native stats for the rest.
+
+  Measured again on 2026-12-19 (Loki 3.7.10, VictoriaLogs v1.49 and v1.56,
+  7,000 hostile lines, TestLogfmtUnterminatedQuoteScreenCoversEveryDifference):
+  a `sum by` over the stats read still groups differently from Loki on a
+  quote inside a bare value (`a=x"y` ends Loki's pairs there) and a byte
+  after a closed quoted value (`a="x"y`), `=` inside a bare value, a key that
+  is empty or opens with a quote, a key that is not a name (`a.b` is `a_b`
+  in Loki, `1k` is `_1k`), a key named like a stream label (Loki writes
+  `<key>_extracted`), a control byte or a tab between pairs, an apostrophe
+  quoted value and a line that is not text. A quoted value that never closes
+  is fixed (semantics/logfmt-unterminated-quote-ends-line), a repeated key
+  has its own case (semantics/logfmt-duplicate-key-first-wins). The identity
+  route reads each of these as Loki does (its dirty-row screen marks them), so
+  a bare `| logfmt` range function alone and a `without` aggregation over it
+  are Loki's series; a `sum by` over the stats read is not.
 corpus:
   size: 2
   dimensions:

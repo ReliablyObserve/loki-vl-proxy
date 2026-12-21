@@ -1943,11 +1943,21 @@ type RateSum struct{ Field string }
 func (r RateSum) String() string { return "rate_sum(" + r.Field + ")" }
 func (r RateSum) statsFunc()     {}
 
-// CountUniq counts the number of unique values of a field.
-type CountUniq struct{ Field string }
+// CountUniq counts the number of unique values of a field (or of the combinations of several, the list kept as the
+// field). A Limit above 0 stops counting past it (`count_uniq(f) limit 10`): the answer is then at most Limit, and the
+// unique values VictoriaLogs keeps are bounded by it.
+type CountUniq struct {
+	Field string
+	Limit int
+}
 
-func (c CountUniq) String() string { return "count_uniq(" + c.Field + ")" }
-func (c CountUniq) statsFunc()     {}
+func (c CountUniq) String() string {
+	if c.Limit > 0 {
+		return "count_uniq(" + c.Field + ") limit " + strconv.Itoa(c.Limit)
+	}
+	return "count_uniq(" + c.Field + ")"
+}
+func (c CountUniq) statsFunc() {}
 
 // CountUniqHash counts unique values using a hash (approximate, memory-efficient).
 type CountUniqHash struct{ Field string }
