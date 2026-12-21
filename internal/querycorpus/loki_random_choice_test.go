@@ -493,7 +493,7 @@ func engineRound(t *testing.T, queries []metricQuery, cells []lokiCell, build fu
 	}
 	sets := make([]oraclerun.EngineDataSet, 0, len(order))
 	for _, q := range order {
-		sets = append(sets, oraclerun.EngineDataSet{Streams: queries[q].fix.lokiStreams(), Requests: byQuery[q]})
+		sets = append(sets, oraclerun.EngineDataSet{Streams: queries[q].fix.lokiStreams(), Requests: byQuery[q], MaxSeries: queries[q].maxSeries, IngestNames: queries[q].fix.IngestNames})
 	}
 	answers, err := oraclerun.LokiEngine(filepath.Join("..", "..", "test", "oracle", "loki"), sets)
 	if err != nil {
@@ -893,7 +893,7 @@ func recordLokiChoices(t *testing.T, queries []metricQuery, recs []*metricRecord
 			case ranked && operandOf[i] == nil && rankedTieOnly(p, metricHandlerRun{status: a.Status, body: string(a.Body)}):
 				// A ranking under a wrapper (label_replace) the operand proof does not reach: the same values kept at
 				// every step, another of the samples tied at the cut (the comparisons that read it: rankedTieOnly).
-			case mq.plan != nil && aggregatedUnderCalls(mq.plan) && sameSamplesAtEachStep(p, metricHandlerRun{status: a.Status, body: string(a.Body)}):
+			case mq.plan != nil && (aggregatedUnderCalls(mq.plan) || labelReplacedRange(mq.plan)) && sameSamplesAtEachStep(p, metricHandlerRun{status: a.Status, body: string(a.Body)}):
 				// Several series of an aggregation one label set under calls: Loki writes their samples in the order of a
 				// Go map (the comparisons that read it: sameSamplesAtEachStep).
 			case sorted && p.Status == http.StatusOK && reorderedTie(p.Body, a.Body):

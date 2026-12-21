@@ -874,8 +874,89 @@ func keysInLabelOrder(sets map[string]map[string]string) []string {
 	return seriesKeysInLabelOrder(sets, func(labels map[string]string) map[string]string { return labels })
 }
 
-// Read each label set's sorted names once, before comparing the series.
+// seriesKeysInLabelOrder are the keys of the series in Loki's label order, series of one label set (kept apart until a
+// fold) in the order of their keys' text: an order of its own each time would change a fold's float sums from one
+// evaluation to the next. Each label set is written once as a text that sorts as the label order does (see
+// labelOrderText), so the series are put in order by one sort of plain strings.
 func seriesKeysInLabelOrder[T any](sets map[string]T, metric func(T) map[string]string) []string {
+	type seriesKey struct {
+		key, labels string
+	}
+	order := make([]seriesKey, 0, len(sets))
+	var buf []byte
+	var names []string
+	ends := make([]int, 0, len(sets))
+	keys := make([]string, 0, len(sets))
+	plain := true
+	for key, entry := range sets {
+		var ok bool
+		buf, names, ok = appendLabelOrderText(buf, names, metric(entry))
+		if !ok {
+			plain = false
+			break
+		}
+		if len(keys) == 0 {
+			buf = slices.Grow(buf, len(buf)*len(sets)) // the series' label sets are about as long as the first's
+		}
+		ends = append(ends, len(buf))
+		keys = append(keys, key)
+	}
+	if !plain {
+		return seriesKeysInLabelOrderCompared(sets, metric)
+	}
+	text := string(buf)
+	start := 0
+	for i, key := range keys {
+		order = append(order, seriesKey{key, text[start:ends[i]]})
+		start = ends[i]
+	}
+	slices.SortFunc(order, func(a, b seriesKey) int {
+		if c := strings.Compare(a.labels, b.labels); c != 0 {
+			return c
+		}
+		return strings.Compare(a.key, b.key)
+	})
+	for i, entry := range order {
+		keys[i] = entry.key
+	}
+	return keys
+}
+
+// appendLabelOrderText appends labels as one text: the names in order, each followed by \x00 and its value and \x01.
+// Two label sets' texts compare as orderedLabelSet.compare orders the sets (name by name, a name before the names it is
+// the prefix of, then its value, a value before the values it is the prefix of, a set before the sets it is the prefix
+// of) as long as no name or value holds a byte below \x02; ok is false when one does. names is scratch.
+func appendLabelOrderText(buf []byte, names []string, labels map[string]string) ([]byte, []string, bool) {
+	names = names[:0]
+	for name := range labels {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	for _, name := range names {
+		value := labels[name]
+		if hasLowControlByte(name) || hasLowControlByte(value) {
+			return buf, names, false
+		}
+		buf = append(buf, name...)
+		buf = append(buf, 0)
+		buf = append(buf, value...)
+		buf = append(buf, 1)
+	}
+	return buf, names, true
+}
+
+func hasLowControlByte(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] < 2 {
+			return true
+		}
+	}
+	return false
+}
+
+// seriesKeysInLabelOrderCompared is seriesKeysInLabelOrder by comparing label sets, for label sets whose names or values
+// hold a control byte the text of appendLabelOrderText leaves out.
+func seriesKeysInLabelOrderCompared[T any](sets map[string]T, metric func(T) map[string]string) []string {
 	type seriesKey struct {
 		key    string
 		labels orderedLabelSet
@@ -884,7 +965,12 @@ func seriesKeysInLabelOrder[T any](sets map[string]T, metric func(T) map[string]
 	for key, entry := range sets {
 		order = append(order, seriesKey{key, prepareLabelOrder(metric(entry))})
 	}
-	slices.SortFunc(order, func(a, b seriesKey) int { return a.labels.compare(b.labels) })
+	slices.SortFunc(order, func(a, b seriesKey) int {
+		if c := a.labels.compare(b.labels); c != 0 {
+			return c
+		}
+		return strings.Compare(a.key, b.key)
+	})
 	keys := make([]string, len(order))
 	for i, entry := range order {
 		keys[i] = entry.key
@@ -892,9 +978,10 @@ func seriesKeysInLabelOrder[T any](sets map[string]T, metric func(T) map[string]
 	return keys
 }
 
+// orderedLabelSet is a label set read once for comparing: the names in order and the value of each.
 type orderedLabelSet struct {
-	values map[string]string
 	names  []string
+	values []string
 }
 
 func prepareLabelOrder(values map[string]string) orderedLabelSet {
@@ -903,7 +990,11 @@ func prepareLabelOrder(values map[string]string) orderedLabelSet {
 		names = append(names, k)
 	}
 	sort.Strings(names)
-	return orderedLabelSet{values, names}
+	vals := make([]string, len(names))
+	for i, name := range names {
+		vals[i] = values[name]
+	}
+	return orderedLabelSet{names, vals}
 }
 
 // compareLabelSets is Prometheus' labels.Compare: label by label in name
@@ -917,7 +1008,7 @@ func (a orderedLabelSet) compare(b orderedLabelSet) int {
 		if a.names[i] != b.names[i] {
 			return strings.Compare(a.names[i], b.names[i])
 		}
-		if c := strings.Compare(a.values[a.names[i]], b.values[b.names[i]]); c != 0 {
+		if c := strings.Compare(a.values[i], b.values[i]); c != 0 {
 			return c
 		}
 	}
@@ -971,6 +1062,11 @@ func replaceLabel(in map[string]string, re *regexp.Regexp, spec translator.Label
 // the order they apply: the innermost first.
 type labelTransforms struct {
 	replaces []physical.LabelReplace
+	// dropsEmpty writes the answer as Loki's label builder does over labels a `| logfmt --keep-empty` stage wrote
+	// without a value: the empty labels are dropped first, the series that then share a label set are one (a range
+	// series holding the points of each, an instant answer an element of each), and the answer is ordered by label
+	// set after the calls.
+	dropsEmpty bool
 }
 
 // splitPostProcessing reads the `without` marker the translator left in a query through the physical-plan codec. It
@@ -1017,10 +1113,26 @@ func labelTransformsOf(query string) (labelTransforms, *lokierr.Error) {
 
 // apply runs the transforms over a matrix or vector answer.
 func (t labelTransforms) apply(body []byte) []byte {
+	if t.dropsEmpty {
+		body = dropEmptySeriesLabels(body)
+	}
 	for _, spec := range t.replaces {
 		body = applyLabelReplace(body, spec)
 	}
+	if t.dropsEmpty {
+		body = sortSeriesByLabels(body, false)
+	}
 	return body
+}
+
+// dropEmptySeriesLabels drops the labels without a value from every series of a matrix or vector answer, as Loki's
+// label builder writes a series: a range answer's series that then share a label set are one series holding the
+// points of each, in time order (transformSeriesLabels), an instant answer keeps an element of each.
+func dropEmptySeriesLabels(body []byte) []byte {
+	return transformSeriesLabels(body, func(in map[string]string) map[string]string {
+		dropEmptyLabelValues(in)
+		return in
+	})
 }
 
 // sampleTimeSeconds reads a sample time of a decoded response: a JSON number, or

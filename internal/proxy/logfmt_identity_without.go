@@ -1,0 +1,451 @@
+package proxy
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"net/http"
+	"strconv"
+	"time"
+
+	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/lower"
+)
+
+// identityWithoutPhase says where in a request's dispatch serveLogfmtIdentityWithout is called. A range request's sum
+// by (the unterminated-quote screen) is served before the settled steps are read; its without aggregation after
+// them (identityWithoutAfterSteps), inside the steps' evaluation, so the folded answer is kept per settled step and a
+// moved or refreshed window folds only the steps it does not hold. An instant query has no steps and takes both at
+// once.
+type identityWithoutPhase int
+
+const (
+	identityWithoutBeforeSteps identityWithoutPhase = iota
+	identityWithoutAfterSteps
+	identityWithoutInstant
+)
+
+// serveLogfmtIdentityWithout answers vector aggregations whose innermost one has a `without` clause over a bare
+// `| logfmt` range function of the identity's shape (lower.WithoutOverLogfmtIdentity). Loki groups such a clause by every label of the
+// operand's series but the excluded ones, the keys the parser extracts included; the handlers' stats read groups by
+// the stream alone, so the extracted keys never reached a series. The range function is asked alone through the
+// identity route (askIdentityLeaf: its stats reads, settled steps and caches, as the function asked by a client) under
+// the folded operands' ceiling, the aggregations run on its answer here (aggregateIdentityLeaf), and the request's
+// series limit is held on the aggregation's own series (holdWrappedSeriesLimit), as Loki counts it. A request that
+// keeps partial series (Logs Drilldown), a range function with an offset, and a leaf the identity route turns away or
+// refuses are left to the handlers.
+//
+// A window of more distinct lines than identityWithoutLineCeiling is one the identity route does not read: the window's distinct lines are counted first (lower.LogfmtIdentityLineBound, the count the identity route
+// reads again from the request), the handlers' answer asked beside the count, and past the ceiling that answer is the
+// query's, at the handlers' time (the open past-bound case keeps the handlers' series). The verdict is kept on this
+// replica (memory only) per range function and window length, so a moved or refreshed window asks the handlers or
+// the identity route alone.
+func (p *Proxy) serveLogfmtIdentityWithout(w http.ResponseWriter, r *http.Request, query string, instant bool, phase identityWithoutPhase) (int, bool) {
+	without, eligible := p.identityWithoutShape(r, query, phase)
+	if !eligible {
+		return 0, false
+	}
+	expr, ok := sharedLogQLExpr(query) // read only
+	if !ok {
+		return 0, false
+	}
+	tp := logfmtFlaggedPlan(r.Context(), expr, instant, false)
+	if tp == nil || len(tp.aggs) == 0 {
+		return 0, false
+	}
+	leaf, ra := innermostRangeAggregation(expr)
+	if ra == nil || ra.Offset != "" {
+		return 0, false
+	}
+	text := leaf.String()
+	plan := p.logfmtIdentityPlan(text)
+	if plan == nil {
+		return 0, false
+	}
+	start, end, step, err := orderedJSONMetricTimes(r, !instant)
+	if err != nil {
+		return 0, false
+	}
+	from := start.Add(-ra.RangeDuration)
+	started := time.Now()
+	r = r.WithContext(withLineBoundCounts(r.Context()))
+	ctx := r.Context()
+	if !without {
+		switch status, outcome := p.serveSumByUnterminatedScreen(w, r, query, instant, plan, from, end, started); outcome {
+		case sumByScreenServed:
+			return status, true
+		case sumByScreenDeclined:
+			return 0, false
+		}
+	}
+	memo := p.identityWithoutMemoKey(ctx, text, end.Sub(from))
+	folded := wrappedReducesSeries(tp)
+	leafText, perSecond := countingLeaf(tp, ra, text)
+	answerOn := func(rr *http.Request, endNs int64) *bufferedResponseWriter {
+		typed := identityLeafFoldFor(rr, tp, instant, perSecond)
+		child := p.askIdentityLeaf(withIdentityLeafFold(rr, typed), leafText, instant, endNs, folded)
+		switch {
+		case child.code != http.StatusOK:
+		case typed != nil && typed.folded:
+			child.body = aggregateFoldedLeaf(typed.body, tp, !instant, perSecond)
+		default:
+			child.body = aggregateCountedLeaf(child.body, tp, !instant, perSecond)
+		}
+		return child
+	}
+	answer := func(endNs int64) *bufferedResponseWriter { return answerOn(r, endNs) }
+	var lead *identityWithoutLead
+	switch verdict := p.identityWithoutVerdict(ctx, memo); verdict {
+	case identityWithoutPast:
+		p.recordLogfmtIdentityLine("wrapped_without_past_memo", started)
+		return 0, false
+	case identityWithoutUnknown:
+		var outcome sumByScreen
+		var status int
+		status, outcome, lead = p.serveWithoutPastBound(w, r, query, instant, plan, memo, text, from, end, step, started, func(rr *http.Request) *bufferedResponseWriter { return answerOn(rr, 0) })
+		switch outcome {
+		case sumByScreenServed:
+			return status, true
+		case sumByScreenDeclined:
+			return 0, false
+		}
+	}
+	var res *bufferedResponseWriter
+	if lead != nil {
+		res = lead.wait()
+	}
+	if res == nil {
+		res = answer(0)
+	}
+	switch {
+	case res.code == http.StatusOK:
+	case !folded && res.code == http.StatusBadRequest:
+		// The range function's own error (its series limit) is the query's: nothing above it reduces its series.
+	default:
+		p.rememberIdentityWithout(ctx, memo, identityWithoutPast)
+		p.recordLogfmtIdentityLine("wrapped_without_refused", started)
+		return 0, false
+	}
+	p.recordLogfmtIdentityLine("wrapped_without", started)
+	if folded {
+		res = p.holdWrappedSeriesLimit(r, res, answer, instant)
+	}
+	if !instant && res.code == http.StatusOK {
+		// Each step of the folded answer is a function of its own window's lines, so the steps are kept for a moved
+		// or refreshed window (query_range_steps.go).
+		armCompleteQuerySteps(r, logfmtIdentityWithoutStepsRoute, started.UnixNano())
+	}
+	return writeLabelReplaced(w, res, labelTransforms{}), true
+}
+
+// identityWithoutShape reports whether the request is one this route answers in phase (eligible), and whether it is a
+// without aggregation (otherwise a sum by, screened for lines whose quote never closes).
+func (p *Proxy) identityWithoutShape(r *http.Request, query string, phase identityWithoutPhase) (without, eligible bool) {
+	ctx := r.Context()
+	if !p.lokiCompatibleProfile() || requestKeepsPartialSeries(ctx) || sentParserFlagsText(ctx) != "" {
+		return false, false
+	}
+	if asked, _ := ctx.Value(identityWithoutHandlersKey{}).(bool); asked {
+		return false, false // the handlers' answer asked beside the count
+	}
+	root := resolvedPlan(query)
+	without = lower.WithoutOverLogfmtIdentity(root)
+	if !without && (!lower.SumByOverLogfmtIdentity(root) || ctx.Value(flagScreenAnswerKey{}) != nil) {
+		return false, false // not a sum by over the identity's shape, or the flag screen read this window
+	}
+	if without != (phase != identityWithoutBeforeSteps) && phase != identityWithoutInstant {
+		return false, false // the other phase's shape
+	}
+	return without, true
+}
+
+// serveWithoutPastBound counts the distinct lines of the window beside the handlers' answer (the verdict of the range
+// function over this window length is not known): past the line ceiling the handlers' answer is the
+// query's and is written (sumByScreenServed), the verdict is kept either way; within it the request goes on to the
+// identity route (sumByScreenDirty), and sumByScreenDeclined leaves it to the handlers.
+func (p *Proxy) serveWithoutPastBound(w http.ResponseWriter, r *http.Request, query string, instant bool, plan *queryplan.Plan, memo, text string, from, end time.Time, step time.Duration, started time.Time, ask func(*http.Request) *bufferedResponseWriter) (int, sumByScreen, *identityWithoutLead) {
+	ctx := r.Context()
+	selector, err := p.logfmtIdentitySelector(ctx, plan)
+	if err != nil {
+		return 0, sumByScreenDeclined, nil
+	}
+	lineText := logfmtIdentityLineText(selector, lower.LogfmtIdentityLineBound(identityWithoutLineCeiling)...)
+	// The window's newest identityWithoutSlice is counted alone first: a slice past the ceiling settles the window, and
+	// the handlers then answer it as they would without this route (settled steps read and kept; nothing asked
+	// beside, nothing left running on the backend).
+	hedge, emptySlice := true, false
+	if sliceFrom := end.Add(-identityWithoutSlice); sliceFrom.After(from) {
+		w, k := p.logfmtIdentityLinesWithin(ctx, lineText, sliceFrom, end, identityWithoutLineCeiling)
+		if k && !w {
+			p.rememberIdentityWithout(ctx, memo, identityWithoutPast)
+			p.recordLogfmtIdentityLine("wrapped_without_past", started)
+			return 0, sumByScreenDeclined, nil
+		}
+		if counts, key := lineBoundCountOf(ctx, lineText, sliceFrom, end, identityWithoutLineCeiling); k {
+			// A slice holding some lines but few is a live selection of few distinct lines, which the window holds few
+			// more of; an empty slice says nothing of the window.
+			if n, ok := counts.exact(key); ok {
+				emptySlice = n == 0
+				hedge = emptySlice || n >= identityWithoutHedgeLines
+			}
+		}
+	}
+	handlers := r.WithContext(context.WithValue(context.WithValue(ctx, identityWithoutHandlersKey{}, true), queryStepsRunKey{}, (*queryStepsRun)(nil)))
+	wait, stop, release := p.askUnflaggedBeside(handlers, query, instant, hedge && !p.flagScreenAskAfter)
+	// The identity route's answer is asked beside the count too (its own bound waits for this count, lineBoundCounts), so a
+	// window within the ceiling does not wait for the count before its listings run. Past the ceiling it is dropped.
+	var lead *identityWithoutLead
+	// After an empty slice the handlers are asked beside the count instead, and the identity route waits for the verdict.
+	if !emptySlice && !p.flagScreenAskAfter && !p.identityWithoutLeadOff {
+		lead = startIdentityWithoutLead(r, ask)
+	}
+	// The count spans a step more before the window, as the identity route's own count does, so that count is answered
+	// from this one (lineBoundCounts) instead of another read.
+	within, known := p.logfmtIdentityLinesWithin(ctx, lineText, from.Add(-max(step, 0)), end, identityWithoutLineCeiling)
+	if known && !within {
+		p.rememberIdentityWithout(ctx, memo, identityWithoutPast)
+		lead.drop()
+		res := wait()
+		release()
+		if res == nil {
+			return 0, sumByScreenDeclined, nil
+		}
+		p.recordLogfmtIdentityLine("wrapped_without_past", started)
+		return writeLabelReplaced(w, res, labelTransforms{}), sumByScreenServed, nil
+	}
+	stop()
+	release()
+	if known {
+		p.rememberIdentityWithout(ctx, memo, identityWithoutWithin)
+	}
+	return 0, sumByScreenDirty, lead
+}
+
+// identityWithoutLead is the identity route's answer of the range function asked while the window's distinct lines are
+// still being counted: kept when the count is within the ceiling, dropped (cancelled and drained, nothing of it stored
+// or answered) when it is past it.
+type identityWithoutLead struct {
+	stop context.CancelFunc
+	done chan *bufferedResponseWriter
+	res  *bufferedResponseWriter
+	got  bool
+}
+
+// startIdentityWithoutLead asks the leaf of r in the background, under a context its drop ends.
+func startIdentityWithoutLead(r *http.Request, ask func(*http.Request) *bufferedResponseWriter) *identityWithoutLead {
+	ctx, stop := context.WithCancel(r.Context())
+	l := &identityWithoutLead{stop: stop, done: make(chan *bufferedResponseWriter, 1)}
+	go func() {
+		defer func() {
+			if v := recover(); v != nil {
+				l.done <- nil // the panic value can hold query text, so it is not logged: the caller asks again
+			}
+		}()
+		l.done <- ask(r.WithContext(ctx))
+	}()
+	return l
+}
+
+// wait returns the leaf's answer (nil when it ended with the request or panicked: the caller asks it again).
+func (l *identityWithoutLead) wait() *bufferedResponseWriter {
+	if l == nil {
+		return nil
+	}
+	if !l.got {
+		l.got, l.res = true, <-l.done
+	}
+	return l.res
+}
+
+// drop cancels the leaf's read and waits for it to end, so nothing of it runs on after the request's answer.
+func (l *identityWithoutLead) drop() {
+	if l == nil {
+		return
+	}
+	l.stop()
+	l.wait()
+}
+
+// identityWithoutSlice is the newest part of a window whose distinct lines are counted first: a part holding more
+// lines than the ceiling settles the window (it holds no fewer), and a busy selection fills the ceiling within it in a
+// fraction of the whole window's scan (measured on a busy service over 24h: the capped count of the window 640 ms, of
+// its last ten minutes a few tens).
+const identityWithoutSlice = 10 * time.Minute
+
+// identityWithoutHedgeLines is the distinct lines the newest slice holds from which the handlers' answer is asked
+// beside the whole window's count (an empty slice says nothing of the window and asks them too): a slice holding some lines but well under it (a quarter of the ceiling) is a window that almost always
+// holds the ceiling's lines or fewer, and asking the handlers beside would only share the backend's time with the
+// count and the identity route's two listings (measured on a small selection: those three take 40 ms each alone and
+// 75 ms each together with the handlers' read). A window that proves past the ceiling after all asks the
+// handlers once the count is back, once per replica and window length (the verdict is kept).
+const identityWithoutHedgeLines = identityWithoutLineCeiling / 4
+
+// identityWithoutLineCeiling is the most distinct lines a window holds for the identity route to read it for a without
+// aggregation: the route groups the window's lines again in every bucket and folds each one's labels in the proxy,
+// so the read of a busy selection costs the handlers' answer many times over (measured: a five-minute front of a
+// busy service, 3.6 MB of per-line series, 660 ms of proxy time against 14 ms for the handlers' answer). Past it the
+// handlers' answer is the query's, as past the operand ceiling (foldedGroupsSeriesCeiling), at the handlers' time.
+const identityWithoutLineCeiling = 2000
+
+// logfmtIdentityWithoutStepsRoute names the route of the settled steps this route's folded answers are kept under: a
+// step folded here is never merged with one another route evaluated.
+const logfmtIdentityWithoutStepsRoute = "logfmt-identity-without"
+
+// screenUnterminatedQuotes screens the window [from, end] of a sum by over a bare logfmt range function for the lines
+// whose quoted value never closes (lower.LogfmtUnterminatedQuoteCandidates), the lines Loki's reader and
+// VictoriaLogs' unpack_logfmt read otherwise. The handlers' answer is asked beside the screen; a window without such a
+// line is that answer, so clean is true and res is it (nil when the request ended first). The screen is the flag
+// screen's (logfmtFlagCandidates): its clean verdicts are kept per settled hour and shared with the other replicas, a
+// moved window counts only the hours no verdict covers. A window with such a line, or one the screen does not answer,
+// drops the handlers' answer and is left to the identity route.
+func (p *Proxy) screenUnterminatedQuotes(r *http.Request, query string, instant bool, selector logsql.FilterExpr, from, end time.Time) (res *bufferedResponseWriter, clean bool) {
+	ctx := r.Context()
+	handlers := r.WithContext(context.WithValue(context.WithValue(ctx, identityWithoutHandlersKey{}, true), queryStepsRunKey{}, (*queryStepsRun)(nil)))
+	besides := !p.flagScreenAskAfter && !p.flagScreenSawCandidates(ctx, query)
+	wait, stop, release := p.askUnflaggedBeside(handlers, query, instant, besides)
+	defer release()
+	screen := flagScreen{
+		candidates: lower.LogfmtUnterminatedQuoteCandidates(),
+		alike:      func(map[string]interface{}) bool { return false }, // a line the filter matches is read otherwise
+	}
+	found, ok := p.logfmtFlagCandidates(ctx, selector, from, end, screen, 0)
+	if !ok || !found.clean {
+		p.rememberFlagScreenCandidates(ctx, query)
+		stop()
+		return nil, false
+	}
+	return wait(), true
+}
+
+// identityWithoutHandlersKey marks the handlers' answer of a without aggregation asked beside its line count
+// (serveLogfmtIdentityWithout): the handlers answer it, not the identity's operand.
+type identityWithoutHandlersKey struct{}
+
+// identityWithoutMemo is how long a replica keeps a range function's verdict over a window length: past the folded
+// operands' ceiling or within it.
+const identityWithoutMemo = 10 * time.Minute
+
+const (
+	identityWithoutUnknown = iota
+	identityWithoutWithin
+	identityWithoutPast
+)
+
+// identityWithoutMemoKey names text's verdict over a window of span on this replica, in the request's scope.
+func (p *Proxy) identityWithoutMemoKey(ctx context.Context, text string, span time.Duration) string {
+	in := appendField(nil, p.caps.Backend().Digest())
+	in = appendField(in, p.contextScopeFingerprint(ctx))
+	in = appendField(in, text)
+	in = appendField(in, strconv.FormatInt(int64(span/time.Minute), 10))
+	sum := sha256.Sum256(in)
+	return "logfmt_identity_without:v1:" + hex.EncodeToString(sum[:])
+}
+
+func (p *Proxy) identityWithoutVerdict(ctx context.Context, key string) int {
+	if p.cache == nil {
+		return identityWithoutUnknown
+	}
+	if v, hit := p.cachePeek(ctx, p.cache, key); hit && len(v) == 1 {
+		return int(v[0])
+	}
+	return identityWithoutUnknown
+}
+
+// rememberIdentityWithout keeps a verdict on this replica alone (memory only, never the shared tiers).
+func (p *Proxy) rememberIdentityWithout(_ context.Context, key string, verdict int) {
+	if p.cache != nil {
+		p.cache.SetLocalOnlyWithTTL(key, []byte{byte(verdict)}, identityWithoutMemo)
+	}
+}
+
+// sumByScreen is what the unterminated-quote screen of a sum by decided.
+type sumByScreen int
+
+const (
+	sumByScreenDirty    sumByScreen = iota // a line's quote never closes: read each line as Loki does
+	sumByScreenServed                      // no such line: the handlers' answer was written
+	sumByScreenDeclined                    // the handlers' answer is not there: the request goes on as it was
+)
+
+// serveSumByUnterminatedScreen answers a sum by over the range function when no line's quoted value in the window
+// never closes: the handlers' stats read groups by the named keys, which is Loki's series unless such a line is
+// there (the screen counts them beside the handlers' answer).
+func (p *Proxy) serveSumByUnterminatedScreen(w http.ResponseWriter, r *http.Request, query string, instant bool, plan *queryplan.Plan, from, end, started time.Time) (int, sumByScreen) {
+	selector, err := p.logfmtIdentitySelector(r.Context(), plan)
+	if err != nil {
+		return 0, sumByScreenDeclined
+	}
+	res, clean := p.screenUnterminatedQuotes(r, query, instant, selector, from, end)
+	switch {
+	case !clean:
+		p.recordLogfmtIdentityLine("wrapped_by_unterminated", started)
+		return 0, sumByScreenDirty
+	case res == nil:
+		return 0, sumByScreenDeclined
+	}
+	p.recordLogfmtIdentityLine("wrapped_by_clean", started)
+	return writeLabelReplaced(w, res, labelTransforms{}), sumByScreenServed
+}
+
+// innermostRangeAggregation is the range function under the vector aggregations of expr (leaf is its expression, ra
+// nil when the innermost operand is not one).
+func innermostRangeAggregation(expr logqlpkg.Expr) (leaf logqlpkg.Expr, ra *logqlpkg.RangeAggregation) {
+	leaf = expr
+	for {
+		agg, ok := leaf.(*logqlpkg.VectorAggregation)
+		if !ok {
+			break
+		}
+		leaf = agg.Inner
+	}
+	ra, _ = leaf.(*logqlpkg.RangeAggregation)
+	return leaf, ra
+}
+
+// countingLeaf is the text the leaf is asked as, and the seconds its values are divided by after the first
+// aggregation. A sum over a rate or a bytes_rate adds the counts or the bytes of the series first and divides the
+// sum by the range once, as Loki does: a sum of the series' own quotients can differ in the last digit (ten series of
+// 0.1 add to 0.9999999999999999, where six lines in a minute over ten series are one line a second). Every other
+// leaf is asked as it is, with no division.
+func countingLeaf(tp *templatePipelinePlan, ra *logqlpkg.RangeAggregation, text string) (string, float64) {
+	if len(tp.aggs) == 0 || tp.aggs[0].Op != logqlpkg.VectorSum || ra.RangeDuration <= 0 {
+		return text, 0
+	}
+	counting := *ra
+	switch ra.Op {
+	case logqlpkg.RangeRate:
+		counting.Op = logqlpkg.RangeCountOverTime
+	case logqlpkg.RangeBytesRate:
+		counting.Op = logqlpkg.RangeBytesOverTime
+	default:
+		return text, 0
+	}
+	return counting.String(), ra.RangeDuration.Seconds()
+}
+
+// aggregateCountedLeaf is aggregateIdentityLeaf over a leaf asked as countingLeaf says: after the first
+// aggregation (the sum of the counts) every value is divided by perSecond, when it is not 0.
+func aggregateCountedLeaf(body []byte, tp *templatePipelinePlan, isRange bool, perSecond float64) []byte {
+	if perSecond == 0 {
+		return aggregateIdentityLeaf(body, tp, isRange)
+	}
+	first := *tp
+	first.aggs = tp.aggs[:1]
+	summed := aggregateIdentityLeaf(body, &first, isRange)
+	if typed, ok := decodeTypedBody(summed); ok {
+		for i := range typed.series {
+			for j := range typed.series[i].points {
+				typed.series[i].points[j].v /= perSecond
+			}
+		}
+		summed = typed.encode()
+	}
+	rest := *tp
+	rest.aggs = tp.aggs[1:]
+	if len(rest.aggs) == 0 {
+		return summed
+	}
+	return aggregateIdentityLeaf(summed, &rest, isRange)
+}

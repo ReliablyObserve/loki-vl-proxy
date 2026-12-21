@@ -33,6 +33,10 @@
       "reason": "runs the Loki oracle (test/oracle/loki); no workflow step runs it yet"
     },
     {
+      "test": "TestLokiSameTimePointsOrderIsRandom",
+      "reason": "runs the Loki oracle (test/oracle/loki); no workflow step runs it yet"
+    },
+    {
       "test": "TestMixedParserForwardOrderSumsMatchLoki",
       "reason": "runs the Loki oracle and VictoriaLogs own query code (test/oracle); no workflow step runs it yet"
     },

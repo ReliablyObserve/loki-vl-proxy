@@ -146,6 +146,7 @@
     "FieldMappingLabelMode": "",
     "FieldMappings": null,
     "FieldValueTranslation": "",
+    "FlagScreenAskAfter": false,
     "FleetFlight": {
       "Disabled": true,
       "OwnerTimeout": 200000000,
@@ -307,6 +308,8 @@
     "StatsMemoryMaxParts": 0,
     "StatsQueryRangeConcurrency": 0,
     "StatsQueryRangeInterQueryDelayMs": 200,
+    "StoresHeldUntilWait": false,
+    "StoresOnRequestPath": false,
     "StreamFields": null,
     "StreamResponse": false,
     "StreamedAnswerWriteTimeout": 120000000000,

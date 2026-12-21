@@ -1,0 +1,75 @@
+id: semantics/logfmt-flags-bare-metric-identity
+title: "A log range function over `| logfmt --strict` or `| logfmt --keep-empty` answers Loki's series and pipeline error"
+pending: true
+proves:
+  - parser-error-and-label-collision
+  - loki_api_v1_query_range
+consumer: explore
+why: |
+  The handlers read the query with its logfmt flags left out (`| logfmt --strict` and `| logfmt --keep-empty` read as
+  `| logfmt`), so `count_over_time({app="a"} | logfmt --keep-empty [5m])` answered the bare parser's series: a key
+  without a value (`a=`, a word without `=`) is a label in Loki (`a=""`, `hello=""`) and was missing, and
+  `count_over_time({app="a"} | logfmt --strict [5m])` answered 200 where Loki fails with
+  `pipeline error: 'LogfmtParserErr' for series: '{__error__="LogfmtParserErr", __error_details__="logfmt syntax error at pos N : reason", ...}'`
+  at the first step that reads a pair the strict parser rejects. Over the 5,800 hostile lines, the strict parser
+  names 2,981 lines otherwise than the bare one and keep-empty 2,112 (Loki's pipeline oracle).
+
+  Fixed for the logfmt identity's queries (count_over_time, rate, bytes_over_time, bytes_rate over one logfmt stage,
+  semantics/ungrouped-logfmt-count-drops-parsed-labels) and for such a leaf under binary operations and comparisons:
+  the request keeps the query as sent beside the handler text, the identity reads the flags from its plan
+  (lower.LogfmtIdentityFlags: the leaf of the same function, range, matchers and offset) and its line read names each
+  distinct line with them (the strict reader's error position is the byte after the key for an invalid key, as Loki
+  writes it). Only the buckets some step reads count, so a rejected line between two steps' windows (a step above the
+  range) fails nothing, as in Loki. The screened read reads the line with VictoriaLogs' parser, which has neither
+  flag: a flagged query is answered by the line read alone, with one exception. A window whose distinct lines the
+  flags all read as the bare stage does (--strict rejects none of them, FuzzTemplateLogfmtStrict: a well-formed
+  line's pairs are the bare reader's; under --keep-empty none holds a key without a value) is the query without the
+  flags, so it is answered as that query (logfmtLinesNeutral): after the line read's bound for a range function
+  alone, and for the leaf under an aggregation, ranking or label_replace after a bound of its own
+  (serveFlagsNeutral, the same count of distinct lines, no further than the series limit). The window's distinct
+  lines are listed once (lower.LogfmtIdentityDistinctLines, one row per line): on the stack's 6 h realistic stream
+  VictoriaLogs answers the list in 22 ms where the line read takes 309 ms. Held to Loki by the flags differential's
+  lfc and lfe rows. Answers read with flags are keyed apart from the bare query's (the response key carries the
+  query as sent).
+
+  A moved window of a cached one is answered as the window asked cold is: the line read's bound added the distinct
+  lines of the cached buckets to those of the new buckets, so a line in both counted twice and a window of lines that
+  repeat (Explore's 1 h window at a 5 s step over 264 series) crossed the series limit and was declined to the reads
+  without the flags (6 series). Past the limit summed, the bound now counts the window's distinct lines again over the
+  whole window. A --keep-empty window past the bound answers Loki's series limit error when the series probe proves
+  its series over the limit (the flag only adds labels), as the window without the flag does.
+
+  A flagged window the line read does not take (more distinct lines than the series limit, no series limit, a stored
+  field beside the line, a read that failed) runs the stage on each entry, as Loki does
+  (semantics/logfmt-flags-bare-metric-past-line-bound). With the plan lowering off the identity answers as with it on.
+
+  The fix has the Loki-compatible profile's scope (the default). A flagged leaf under an aggregation, a ranking or a
+  label_replace: semantics/logfmt-strict-parser-error-not-raised (fixed) and
+  semantics/logfmt-keep-empty-empty-label-output-merge (open).
+request:
+  scope: query-grammar
+  entry: "TestLogfmtIdentityScreenMatchesLoki (internal/proxy): every hostile line named with each flag set as Loki's engine names it; TestParserErrorsUnderWrappersMatchLoki (internal/querycorpus): status, error text and totals of the --strict leaf alone, with an offset and under binary operations and comparisons, and of --keep-empty leaves over lines with valueless words; TestLogfmtIdentityRouteMatchesLoki (internal/proxy, live oracles): the flagged queries over the route's data sets"
+  setup: "Send count_over_time({app=\"a\"} | logfmt --keep-empty [5m]) over lines with a word without `=` (`connection 7 closed`) and count_over_time({job=\"sp\", enc=\"logfmt\"} | logfmt --strict [1m]) over logfmt lines with an unterminated quote, as /loki/api/v1/query_range."
+compare:
+  mode: exact
+  fields: [status, error_text, series labels, values]
+  expect: "Loki's series with the empty-valued keys, and Loki's 400 LogfmtParserErr for --strict over a rejected line."
+gap:
+  status: fixed
+  fixed_by: "this change"
+  impact: explore-visible
+  effort: M
+  area: 'internal/proxy http_utils.go (withSentParserFlags), internal/proxy/logfmt_identity_route.go (logfmtIdentityStageOf), internal/proxy/logfmt_identity_lines.go, response_key_fences.go (sentParserFlagsFence), template_pipeline.go (invalid key position); internal/queryplan/lower/logfmt_identity_screen.go (LogfmtIdentityFlags)'
+  loki: 'the series with every key the flagged parser names; the pipeline error of the first step that reads a rejected line'
+  proxy: 'the same on windows within the line read''s bound, the plan lowering on or off'
+  planned_test: 'TestLogfmtIdentityScreenMatchesLoki, TestLogfmtIdentityRouteMatchesLoki, TestLogfmtIdentityStageOfSentFlags, TestLogfmtIdentityLineSeriesReadsOnlyStepWindows, TestLogfmtIdentityFlaggedLineReadOnly, TestLogfmtIdentityFlaggedMovedWindow, TestLogfmtIdentityKeepEmptyPastBoundSeriesLimit, TestLogfmtIdentityWrappedStrictLeafReadOnce, TestLogfmtIdentityWrappedKeepEmptyNeutral, FuzzTemplateLogfmtStrict (internal/proxy); TestParserErrorsUnderWrappersMatchLoki, TestLogfmtIdentityFlagsMatchLoki (internal/querycorpus)'
+  clusters: []
+  visual: none
+  visual_reason: 'found on the API; Explore shows the same series labels and the same error text'
+perf:
+  max_ratio: 2.0
+  target_ratio: 1.0
+  modes: [cold, warm, refresh]
+  locked: false
+  locked_since: null
+  effort_exception: null

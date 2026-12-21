@@ -20,6 +20,7 @@ import (
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/cache"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/limitspec"
 	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/lower"
 )
 
 // Settled steps: the answers of the window evaluator (proxyManualRangeMetricRange)
@@ -70,6 +71,8 @@ type queryStepsRun struct {
 	// VictoriaLogs buckets the answer was evaluated from, unix ns.
 	route      string
 	oldestRead int64
+	// lazyBody, when set, encodes the answer that was not written (identityLeafFold), for the steps to keep.
+	lazyBody func() []byte
 }
 
 func (run *queryStepsRun) owns(r *http.Request) bool {
@@ -317,7 +320,15 @@ func queryStepsShape(query string, step time.Duration) bool {
 			}
 		}
 	}
-	return window > 0 && window != step
+	if window > 0 && window == step {
+		// The logfmt series identity route reads its tumbling windows by rows, not as VictoriaLogs' buckets alone (the
+		// rows its screen marks), and answers each step from its own window: its answers are kept per step too
+		// (armCompleteQuerySteps), and so are the folded answers of a without aggregation over it. Explore's $__auto range is
+		// the step.
+		plan := resolvedPlan(query)
+		return lower.RootLogfmtIdentity(plan) || lower.WithoutOverLogfmtIdentity(plan)
+	}
+	return window > 0
 }
 
 // Keep the first extension to direct count/rate plans. Transforms, native
@@ -436,8 +447,9 @@ func (p *Proxy) serveQueryRangeSteps(w http.ResponseWriter, r *http.Request, log
 	_, _ = w.Write(body)
 	if _, ranked := parseInstantMetricPostAggQuery(logqlQuery); responseKey != "" && !ranked {
 		// As the evaluation of the whole window would (handleQueryRange keeps
-		// the answers of its main dispatch, not of the ranked one).
-		p.setLocalReadCacheWithTTL(responseKey, append([]byte(nil), body...), 5*time.Minute)
+		// the answers of its main dispatch, not of the ranked one). The body was written for this request alone and is
+		// not changed after this: the entry keeps it as it is.
+		p.setLocalReadCacheWithTTL(responseKey, body, 5*time.Minute)
 	}
 	p.storeOffRequestPath(func() { p.storeQuerySteps(req, key, lastStored, chunks, fragments) })
 
@@ -477,8 +489,14 @@ func (p *Proxy) queryStepsWhole(w http.ResponseWriter, r *http.Request, outcome 
 			return
 		}
 		body, header := tee.buf.Bytes(), tee.sent.Clone()
+		lazy := run.lazyBody
 		p.storeOffRequestPath(func() {
 			stored := "unreadable"
+			if lazy != nil {
+				if body = lazy(); tee.limit > 0 && len(body) > tee.limit {
+					body = nil
+				}
+			}
 			if f, ok := parseQueryStepsAnswer(body, grid, grid.first, grid.last); ok {
 				run.stamp(f, header)
 				p.storeQuerySteps(req, req.key, lastStored, chunks, []*statsExtentFragment{f})
@@ -623,7 +641,11 @@ func (p *Proxy) evaluateQuerySteps(r *http.Request, grid queryStepsGrid, gap [2]
 // storeOffRequestPath runs store in the background when a store slot is free
 // and at once otherwise: a kept answer is never dropped under load.
 func (p *Proxy) storeOffRequestPath(store func()) {
-	if !p.statsExtentStores.start() {
+	if p.storesHeldUntilWait {
+		p.statsExtentStores.hold(store)
+		return
+	}
+	if p.storesOnRequestPath || !p.statsExtentStores.start() {
 		store()
 		return
 	}
@@ -643,23 +665,36 @@ func (p *Proxy) storeQuerySteps(req *statsExtentRequest, key string, lastStored 
 		chunks = map[int64]*statsExtentChunk{}
 	}
 	p.storeStatsExtentChunks(req, lastStored, chunks, fragments)
-	// The order of the series, learned from an answer that has several.
 	for _, f := range fragments {
-		if len(f.series) > 1 && f.names[2] != mixedRawStepsRoute {
-			p.cache.SetWithTTL(key+":order", []byte(strconv.Itoa(queryStepsOrders(f))), p.queryRangeExtentCacheTTL)
-		}
+		p.storeQueryStepsOrder(key, f)
 	}
 }
 
+// storeQueryStepsOrder keeps the order of the series, learned from an answer that has several. Prometheus' label order
+// is kept under a key of its own: a binary that knows only the first two orders reads :order, and finds no order it
+// does not know.
+func (p *Proxy) storeQueryStepsOrder(key string, f *statsExtentFragment) {
+	if len(f.series) < 2 || f.names[2] == mixedRawStepsRoute {
+		return
+	}
+	orders := queryStepsOrders(f)
+	p.cache.SetWithTTL(key+":order", []byte(strconv.Itoa(orders&^queryStepsOrderPrometheus)), p.queryRangeExtentCacheTTL)
+	p.cache.SetWithTTL(key+":order-labels", []byte(strconv.Itoa(orders&queryStepsOrderPrometheus)), p.queryRangeExtentCacheTTL)
+}
+
 // Series orders the evaluator writes: by canonicalLabelsKey (the series map
-// key of the window builders) and by the key of a typed fold (typedBody.fold).
+// key of the window builders), by the key of a typed fold (typedBody.fold),
+// and by Prometheus' label order, Loki's (the ordered JSON evaluator's,
+// buildOrderedJSONMetric).
 const (
 	queryStepsOrderLabels = 1 << iota
 	queryStepsOrderFold
+	queryStepsOrderPrometheus
 )
 
 type queryStepsSeriesKeys struct {
 	labels, fold string
+	prom         [][2]string // the label pairs, sorted by name (compareQueryStepsLabels)
 }
 
 func queryStepsKeysOf(metric []byte) (queryStepsSeriesKeys, bool) {
@@ -691,7 +726,9 @@ func queryStepsKeysOfSorted(pairs [][2]string) queryStepsSeriesKeys {
 		fold.WriteString(pair[1])
 		fold.WriteByte(';')
 	}
-	return queryStepsSeriesKeys{labels: canonicalLabelsKeyOfSorted(pairs), fold: fold.String()}
+	// Prometheus' order compares the labels name by name (compareQueryStepsLabels): its own copy of the sorted pairs,
+	// which may stand in the caller's buffer.
+	return queryStepsSeriesKeys{labels: canonicalLabelsKeyOfSorted(pairs), fold: fold.String(), prom: slices.Clone(pairs)}
 }
 
 // queryStepsKeysOfFlat reads the keys of a metric written as the proxy writes one: valid UTF-8, an object of
@@ -758,7 +795,7 @@ func queryStepsPlainString(s string) (text, rest string, ok bool) {
 
 // queryStepsOrders returns the orders the series of f are written in.
 func queryStepsOrders(f *statsExtentFragment) int {
-	rules := queryStepsOrderLabels | queryStepsOrderFold
+	rules := queryStepsOrderLabels | queryStepsOrderFold | queryStepsOrderPrometheus
 	var prev queryStepsSeriesKeys
 	for i, series := range f.series {
 		keys, ok := queryStepsKeysOf(series.metric)
@@ -771,6 +808,9 @@ func queryStepsOrders(f *statsExtentFragment) int {
 			}
 			if prev.fold >= keys.fold {
 				rules &^= queryStepsOrderFold
+			}
+			if compareQueryStepsLabels(prev.prom, keys.prom) >= 0 {
+				rules &^= queryStepsOrderPrometheus
 			}
 		}
 		prev = keys
@@ -850,7 +890,9 @@ func (p *Proxy) renderQuerySteps(ctx context.Context, key string, pieces, fresh 
 				return nil, false
 			}
 		}
-		sort.Slice(s.points, func(i, j int) bool { return s.points[i].k < s.points[j].k })
+		if byBucket := func(a, b statsExtentPoint) int { return cmp.Compare(a.k, b.k) }; !slices.IsSortedFunc(s.points, byBucket) {
+			slices.SortStableFunc(s.points, byBucket)
+		}
 		size, ok = queryStepsAddSize(size, len(s.metric), limit)
 		if !ok {
 			return nil, false
@@ -906,10 +948,22 @@ func queryStepsAddSize(size, part, limit int) (int, bool) {
 // piece.
 func mergeQuerySteps(pieces []*statsExtentFragment) ([]string, []*statsExtentSeries, []queryStepsSeriesKeys, bool) {
 	var names []string
-	merged := map[string]*statsExtentSeries{}
-	var order []*statsExtentSeries
 	pieces = slices.Clone(pieces)
 	slices.SortFunc(pieces, func(a, b *statsExtentFragment) int { return cmp.Compare(a.from, b.from) })
+	// Each piece's series is looked up once (its place in order); the merged series' points are counted first and
+	// gathered into one allocation each.
+	type placed struct {
+		at     int
+		points []statsExtentPoint
+	}
+	total, widest := 0, 0
+	for _, piece := range pieces {
+		total, widest = total+len(piece.series), max(widest, len(piece.series))
+	}
+	merged := make(map[string]int, widest)
+	order := make([]*statsExtentSeries, 0, widest)
+	sizes := make([]int, 0, widest)
+	all := make([]placed, 0, total)
 	for _, piece := range pieces {
 		if names == nil {
 			names = piece.names
@@ -917,14 +971,22 @@ func mergeQuerySteps(pieces []*statsExtentFragment) ([]string, []*statsExtentSer
 			return nil, nil, nil, false // answers of different routes
 		}
 		for _, series := range piece.series {
-			m := merged[string(series.metric)]
-			if m == nil {
-				m = &statsExtentSeries{name: series.name, metric: series.metric}
-				merged[string(series.metric)] = m
-				order = append(order, m)
+			at, ok := merged[string(series.metric)]
+			if !ok {
+				at = len(order)
+				merged[string(series.metric)] = at
+				order = append(order, &statsExtentSeries{name: series.name, metric: series.metric})
+				sizes = append(sizes, 0)
 			}
-			m.points = append(m.points, series.points...)
+			sizes[at] += len(series.points)
+			all = append(all, placed{at: at, points: series.points})
 		}
+	}
+	for i, m := range order {
+		m.points = make([]statsExtentPoint, 0, sizes[i])
+	}
+	for _, a := range all {
+		order[a.at].points = append(order[a.at].points, a.points...)
 	}
 	keys := make([]queryStepsSeriesKeys, len(order))
 	seen := make(map[string]struct{}, len(order))
@@ -949,11 +1011,17 @@ func (p *Proxy) orderQuerySteps(ctx context.Context, key string, order []*statsE
 	if len(order) < 2 {
 		return order, true
 	}
-	rules := queryStepsOrderLabels | queryStepsOrderFold
+	rules := queryStepsOrderLabels | queryStepsOrderFold | queryStepsOrderPrometheus
 	known := false
 	if raw, ok := p.cacheGet(ctx, p.cache, key+":order"); ok {
 		if n, err := strconv.Atoi(string(raw)); err == nil {
-			rules, known = n, true
+			// An order learned without :order-labels (a binary that did not know Prometheus' order) allows it not.
+			rules, known = n&^queryStepsOrderPrometheus, true
+			if raw, ok := p.cacheGet(ctx, p.cache, key+":order-labels"); ok {
+				if m, err := strconv.Atoi(string(raw)); err == nil {
+					rules |= m & queryStepsOrderPrometheus
+				}
+			}
 		}
 	}
 	for _, f := range fresh {
@@ -969,24 +1037,56 @@ func (p *Proxy) orderQuerySteps(ctx context.Context, key string, order []*statsE
 	for i, s := range order {
 		keys[s] = orderKeys[i]
 	}
+	compare := func(rule int, a, b *statsExtentSeries) int {
+		switch rule {
+		case queryStepsOrderLabels:
+			return strings.Compare(keys[a].labels, keys[b].labels)
+		case queryStepsOrderFold:
+			return strings.Compare(keys[a].fold, keys[b].fold)
+		}
+		return compareQueryStepsLabels(keys[a].prom, keys[b].prom)
+	}
 	var sorted []*statsExtentSeries
-	for _, rule := range []int{queryStepsOrderLabels, queryStepsOrderFold} {
+	for _, rule := range []int{queryStepsOrderLabels, queryStepsOrderFold, queryStepsOrderPrometheus} {
 		if rules&rule == 0 {
 			continue
 		}
+		if sorted != nil && queryStepsStrictlyOrdered(sorted, func(a, b *statsExtentSeries) int { return compare(rule, a, b) }) {
+			// The series already stand in this order too, each key once: sorting by it gives the same series again.
+			continue
+		}
 		candidate := slices.Clone(order)
-		sort.Slice(candidate, func(i, j int) bool {
-			if rule == queryStepsOrderLabels {
-				return keys[candidate[i]].labels < keys[candidate[j]].labels
-			}
-			return keys[candidate[i]].fold < keys[candidate[j]].fold
-		})
+		sort.Slice(candidate, func(i, j int) bool { return compare(rule, candidate[i], candidate[j]) < 0 })
 		if sorted != nil && !slices.Equal(sorted, candidate) {
 			return nil, false // the orders the answers allow disagree here
 		}
 		sorted = candidate
 	}
 	return sorted, true
+}
+
+// queryStepsStrictlyOrdered reports whether each series of s comes before the next one by compare, no two alike.
+func queryStepsStrictlyOrdered(s []*statsExtentSeries, compare func(a, b *statsExtentSeries) int) bool {
+	for i := 1; i < len(s); i++ {
+		if compare(s[i-1], s[i]) >= 0 {
+			return false
+		}
+	}
+	return true
+}
+
+// compareQueryStepsLabels is Prometheus' labels.Compare over label pairs sorted by name, each name once: label by
+// label, the name first and then the value, a shorter prefix first (orderedLabelSet's compare).
+func compareQueryStepsLabels(a, b [][2]string) int {
+	for i := 0; i < len(a) && i < len(b); i++ {
+		if c := strings.Compare(a[i][0], b[i][0]); c != 0 {
+			return c
+		}
+		if c := strings.Compare(a[i][1], b[i][1]); c != 0 {
+			return c
+		}
+	}
+	return len(a) - len(b)
 }
 
 func appendQueryStepsSeries(out []byte, i int, s *statsExtentSeries) []byte {
@@ -1140,6 +1240,14 @@ type queryStepsTee struct {
 	// Vary and Content-Length of a gzip client's response), and those are not
 	// the evaluator's.
 	sent http.Header
+}
+
+// recordFailure passes the error behind a failed answer to the writer below the tee, for a nested request's caller
+// that decides on its type (failureRecorder).
+func (t *queryStepsTee) recordFailure(err error) {
+	if rec, ok := t.ResponseWriter.(failureRecorder); ok {
+		rec.recordFailure(err)
+	}
 }
 
 func (t *queryStepsTee) WriteHeader(code int) {

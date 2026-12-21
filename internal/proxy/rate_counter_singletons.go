@@ -191,23 +191,23 @@ func (p *Proxy) rateCounterOneSample(ctx context.Context, base, field, label str
 // name (a key is sanitised into a label name) another key or the
 // unwrapped label shares.
 func (p *Proxy) rateCounterIdentityKeys(ctx context.Context, lines, label string, from, to time.Time) []string {
-	cacheKey := fmt.Sprintf("%p\x00%s\x00%s\x00%s\x00%s", p, p.backend, p.contextScopeFingerprint(ctx), lines, label)
-	if keys, ok := rateCounterKeyCache.get(cacheKey); ok {
+	cacheKey := fmt.Sprintf("%s\x00%s\x00%s\x00%s", p.backend, p.contextScopeFingerprint(ctx), lines, label)
+	if keys, ok := p.rateCounterKeyCache.get(cacheKey); ok {
 		return keys
 	}
 	keys, complete := p.discoverRateCounterKeys(ctx, lines, label, from, to)
 	// A sample that could not be read whole is used for this proof and not remembered: a short key list can only
 	// fail the proof, and caching it would send the next ten minutes of requests to the per-row evaluator.
 	if keys != nil && complete {
-		rateCounterKeyCache.put(cacheKey, keys)
+		p.rateCounterKeyCache.put(cacheKey, keys)
 	}
 	return keys
 }
 
-// rateCounterKeyCache remembers the keys of a query's lines for a while, so
-// a refresh proves its missing steps with one VictoriaLogs read. Keys an
-// entry misses only merge series.
-var rateCounterKeyCache = &rateCounterKeys{entries: map[string]rateCounterKeysEntry{}}
+// Proxy.rateCounterKeyCache remembers the keys of a query's lines for a while, so a refresh proves its missing steps
+// with one VictoriaLogs read. Keys an entry misses only merge series. It belongs to the proxy: a cache of the process
+// keyed by the proxy's address was read by a proxy created at the address of a freed one (a test harness makes
+// thousands), which sent a run's key listing or not by the garbage collector's timing.
 
 // rateCounterKeysTTL and rateCounterKeysMax bound the key cache.
 const (
@@ -238,6 +238,9 @@ func (c *rateCounterKeys) get(key string) ([]string, bool) {
 func (c *rateCounterKeys) put(key string, keys []string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.entries == nil {
+		c.entries = map[string]rateCounterKeysEntry{}
+	}
 	if len(c.entries) >= rateCounterKeysMax {
 		clear(c.entries)
 	}

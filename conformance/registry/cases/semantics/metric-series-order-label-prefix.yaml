@@ -1,0 +1,40 @@
+id: semantics/metric-series-order-label-prefix
+title: "Metric answers list their series in Loki's order where a label name is a prefix of another or a series has no labels"
+proves:
+  - loki_api_v1_query_range
+  - loki_api_v1_query
+consumer: explore
+why: |
+  Loki orders the series of a matrix (and of an instant vector that is not sorted by value) by label set, label by
+  label: the name first, then the value, and a set that is a prefix of another first, so `{}` comes before any other
+  series and `{_3540=""}` before `{_35402=""}`. The ordered JSON evaluator (buildOrderedJSONMetric) and the bucket
+  matrix (hitsRangeMetricSeriesStreamed) ordered their series by the text of their key (`name="value",...`), which
+  puts `{}` last and `{_35402=""}` before `{_3540=""}`: recorded against Loki's engine (Loki 3.7.10), `sum by (e)`
+  over `| logfmt --keep-empty` lines answered `{e=""}` before `{}`, and `count_over_time` over `| logfmt
+  --keep-empty` lines of text without pairs, a series per word, put `_35402` before `_3540`. Comparisons by label set
+  and time did not see it; the order-aware comparison of TestLogfmtIdentityFlagsMatchLoki does.
+
+  Fixed: both write the series in Loki's order (seriesKeysInLabelOrder). The bucket merge's series kept under their
+  written metric (MetricKey) keep the order of that JSON text, which is Loki's but for the set without labels. The
+  query steps cache learns Loki's order from an answer of several series and keeps it under `:order-labels`, apart
+  from `:order`, which a binary that knows only the key text and fold orders reads: such a binary finds no order it
+  does not know, and an `:order` it wrote allows the label order not, so a fleet in a rolling upgrade refuses the
+  merge rather than writing another order.
+request:
+  scope: query-grammar
+  entry: "TestLogfmtIdentityFlagsMatchLoki (internal/querycorpus): every answer with values compared in order; TestMetricWritersOrderSeriesAsLoki, TestQueryStepsLearnLokiLabelOrder (internal/proxy)"
+  setup: "Send sum by (e) (count_over_time({app=\"lfm\"} | logfmt --keep-empty [1m])) as /loki/api/v1/query_range over lines that hold e without a value and lines without e."
+compare:
+  mode: exact
+  fields: [series order]
+  expect: "Loki's series order: `{}` first, a label name before a longer one it is a prefix of."
+gap:
+  status: fixed
+  fixed_by: "this change"
+  impact: edge
+  effort: S
+  area: 'internal/proxy ordered_json_metric.go (buildOrderedJSONMetric), range_metric_compat.go (hitsSeriesKeysInOrder), query_range_steps.go (queryStepsOrderPrometheus, :order-labels)'
+  loki: 'series by label set, label by label'
+  proxy: 'the same'
+  planned_test: 'TestLogfmtIdentityFlagsMatchLoki (internal/querycorpus); TestMetricWritersOrderSeriesAsLoki, TestQueryStepsLearnLokiLabelOrder (internal/proxy)'
+  clusters: []

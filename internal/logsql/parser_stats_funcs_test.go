@@ -13,7 +13,7 @@ func TestParseStatsFunctionsRoundTrip(t *testing.T) {
 	for _, fn := range []string{
 		"count()", "count_empty(x)", "sum(x)", "sum_len(x)", "min(x)", "max(x)", "avg(x)", "median(x)", "stddev(x)", "histogram(x)",
 		"first(x)", "last(x)", "any(x)", "rate()", "rate_sum(x)",
-		"count_uniq(x)", "count_uniq(a, b)", "count_uniq_hash(x)", "field_max(x, a, b)", "field_min(x, a)",
+		"count_uniq(x)", "count_uniq(a, b)", "count_uniq(a, b) limit 11", "count_uniq_hash(x)", "field_max(x, a, b)", "field_min(x, a)",
 		"quantile(0.99, x)", "quantile(0, x)", "quantile(1, x)",
 		"json_values(x)", "json_values(_time, a, b)", "json_values_sorted(x)", "json_values_topk(x, 3)",
 		"uniq_values(x, 4)", "values(x, 2)",
@@ -58,6 +58,8 @@ func TestParseStatsFunctionErrors(t *testing.T) {
 		{"json_values_topk(", `stats func "json_values_topk"`},
 		{"uniq_values x", `stats func "uniq_values"`},
 		{"uniq_values(x, y)", `stats func "uniq_values": expected a limit, got "y"`},
+		{"count_uniq(x) limit y", `stats func "count_uniq": expected a positive limit`},
+		{"count_uniq(x) limit 0", `stats func "count_uniq": expected a positive limit`},
 		{"values(x, y)", `stats func "values": expected a limit, got "y"`},
 		{"values x", `stats func "values"`},
 		{"values(x, 2", `stats func "values"`},
