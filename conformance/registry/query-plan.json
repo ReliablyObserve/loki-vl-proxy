@@ -375,11 +375,11 @@
           "translator_matches_loki": 2595,
           "float_tolerance": 1,
           "loki_choices": {
-            "error series": 20
+            "error series": 22
           },
           "rank_cut_ties": 2,
           "pipeline_error_runs": 385,
-          "pipeline_error_paired_equal": 365,
+          "pipeline_error_paired_equal": 363,
           "pipeline_error_first_step_member": 385,
           "pipeline_error_same_series_equal": 385,
           "translator_differs_by_class": {
@@ -479,7 +479,7 @@
           "float_tolerance": 0,
           "loki_choices": {
             "error series": 11,
-            "float order": 5
+            "float order": 4
           },
           "rank_cut_ties": 9,
           "pipeline_error_runs": 417,
@@ -619,7 +619,7 @@
           "float_tolerance": 0,
           "loki_choices": {
             "error series": 11,
-            "float order": 5
+            "float order": 4
           },
           "rank_cut_ties": 9,
           "pipeline_error_runs": 417,
