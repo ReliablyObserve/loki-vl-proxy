@@ -2022,6 +2022,7 @@
     "cmd/proxy/tenant_routing_test.go | tenant-query-limits",
     "cmd/proxy/trace_flags_test.go | observability-query-flow",
     "internal/cache/cache_coverage_test.go | observability-query-flow",
+    "internal/cache/cache_test.go | observability-slow-query-log",
     "internal/cache/cache_test.go | shutdown-releases-background-work",
     "internal/cache/disk_rebuild_readahead_test.go | cache-restart-handover",
     "internal/cache/disk_rebuild_readahead_test.go | quality/cache-disk-rebuild-readahead",
@@ -2535,6 +2536,7 @@
     "internal/proxy/drilldown_budget_gates_test.go | loki_api_v1_labels",
     "internal/proxy/drilldown_budget_gates_test.go | loki_api_v1_patterns",
     "internal/proxy/drilldown_budget_gates_test.go | loki_api_v1_query_range",
+    "internal/proxy/drilldown_budget_harness_test.go | drilldown/page-request-budgets",
     "internal/proxy/drilldown_burst_cancel_test.go | backend-deadlines-and-cancellation",
     "internal/proxy/drilldown_byte_overflow_test.go | limits/drilldown-partial-with-warning",
     "internal/proxy/drilldown_byte_overflow_test.go | limits/per-tenant-override",
@@ -2732,6 +2734,9 @@
     "internal/proxy/instant_unwrap_sum_test.go | profiles/sanitized-json-key-grouping",
     "internal/proxy/instant_unwrap_sum_test.go | semantics/non-sum-vector-aggregation-unreduced",
     "internal/proxy/instrumentation_secrets_test.go | instrumentation-reveals-no-secrets",
+    "internal/proxy/inventory_estimate_test.go | observability-slow-query-log",
+    "internal/proxy/inventory_estimate_test.go | semantics/label-browser-cold-first-listing",
+    "internal/proxy/inventory_estimate_test.go | semantics/label-inventory-exact-and-incremental",
     "internal/proxy/ip_label_filter_test.go | loki_api_v1_query_range",
     "internal/proxy/ip_label_filter_test.go | semantics/ip-label-filter-missing-label",
     "internal/proxy/json_label_probe_gates_test.go | parser-error-and-label-collision",
@@ -3566,6 +3571,7 @@
     "internal/proxy/series_union_test.go | loki_api_v1_series",
     "internal/proxy/series_union_test.go | operator-configurable-limits",
     "internal/proxy/series_uniq_oracle_test.go | loki_api_v1_series",
+    "internal/proxy/service_empty_proof_test.go | semantics/label-browser-cold-first-listing",
     "internal/proxy/service_name_route_oracle_test.go | semantics/service-name-stream-route",
     "internal/proxy/service_name_route_oracle_test.go | vl-stream-filter-or-groups-and-missing-label",
     "internal/proxy/service_name_route_test.go | semantics/service-name-stream-route",
@@ -5222,7 +5228,7 @@
       "operator": 22
     },
     "claiming_tests": {
-      "go": 1252,
+      "go": 1255,
       "playwright": 3
     },
     "page_kinds": {

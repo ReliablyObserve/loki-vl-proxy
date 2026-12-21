@@ -110,38 +110,61 @@ type BackendAttempts struct {
 	NewestAgeMS       *int64          `json:"newest_end_age_ms,omitempty"`
 }
 
+// InventoryEstimate compares an empty-cache plan with the transport work
+// attributed to inventory listings. Delta is observed minus modeled calls.
+type InventoryEstimate struct {
+	Resident         int `json:"resident_buckets"`
+	MissingCountRuns int `json:"missing_count_runs"`
+	MemoryModelCalls int `json:"memory_model_calls"`
+	MemoryModelDelta int `json:"memory_model_delta"`
+
+	MemoryListings  int `json:"memory_listings"`
+	Cached          int `json:"cached_buckets"`
+	Revalidated     int `json:"revalidated_buckets"`
+	Scanned         int `json:"scanned_buckets"`
+	ReadEdges       int `json:"read_edges"`
+	Listings        int `json:"listings"`
+	Pieces          int `json:"pieces"`
+	Edges           int `json:"edges"`
+	CountRuns       int `json:"count_runs"`
+	EmptyCacheCalls int `json:"empty_cache_calls"`
+	ObservedCalls   int `json:"observed_calls"`
+	CallDelta       int `json:"call_delta"`
+}
+
 // QueryVisibility joins client intent and backend work. Nil ages mean
 // unknown. No selector, caller identity or backend URL is stored here.
 type QueryVisibility struct {
-	Endpoint      string          `json:"endpoint"`
-	ReadPath      string          `json:"read_path"`
-	CacheResult   string          `json:"cache_result"`
-	CacheMisses   int             `json:"cache_misses"`
-	CacheStale    int             `json:"cache_stale"`
-	CacheBytes    int64           `json:"cache_bytes"`
-	CacheUS       int64           `json:"cache_us"`
-	SharedWaitUS  int64           `json:"shared_wait_us"`
-	Function      string          `json:"function"`
-	RangeFunction string          `json:"range_function,omitempty"`
-	Functions     []string        `json:"functions,omitempty"`
-	Nodes         int             `json:"ast_nodes,omitempty"`
-	Depth         int             `json:"ast_depth,omitempty"`
-	WindowMS      *int64          `json:"window_ms,omitempty"`
-	StepMS        int64           `json:"step_ms,omitempty"`
-	Steps         int64           `json:"evaluation_steps,omitempty"`
-	RangeMS       int64           `json:"range_ms,omitempty"`
-	OffsetMS      int64           `json:"max_offset_ms,omitempty"`
-	MinOffsetMS   int64           `json:"min_offset_ms,omitempty"`
-	LookbackMS    int64           `json:"lookback_ms,omitempty"`
-	StartAgeMS    *int64          `json:"start_age_ms,omitempty"`
-	EndAgeMS      *int64          `json:"end_age_ms,omitempty"`
-	Served        string          `json:"served"`
-	CacheHits     int             `json:"cache_hits"`
-	QueueUS       int64           `json:"queue_us"`
-	DurationUS    int64           `json:"duration_us"`
-	ResponseBytes int64           `json:"response_bytes"`
-	Primary       BackendAttempts `json:"primary"`
-	Cold          BackendAttempts `json:"cold"`
+	Inventory     *InventoryEstimate `json:"inventory,omitempty"`
+	Endpoint      string             `json:"endpoint"`
+	ReadPath      string             `json:"read_path"`
+	CacheResult   string             `json:"cache_result"`
+	CacheMisses   int                `json:"cache_misses"`
+	CacheStale    int                `json:"cache_stale"`
+	CacheBytes    int64              `json:"cache_bytes"`
+	CacheUS       int64              `json:"cache_us"`
+	SharedWaitUS  int64              `json:"shared_wait_us"`
+	Function      string             `json:"function"`
+	RangeFunction string             `json:"range_function,omitempty"`
+	Functions     []string           `json:"functions,omitempty"`
+	Nodes         int                `json:"ast_nodes,omitempty"`
+	Depth         int                `json:"ast_depth,omitempty"`
+	WindowMS      *int64             `json:"window_ms,omitempty"`
+	StepMS        int64              `json:"step_ms,omitempty"`
+	Steps         int64              `json:"evaluation_steps,omitempty"`
+	RangeMS       int64              `json:"range_ms,omitempty"`
+	OffsetMS      int64              `json:"max_offset_ms,omitempty"`
+	MinOffsetMS   int64              `json:"min_offset_ms,omitempty"`
+	LookbackMS    int64              `json:"lookback_ms,omitempty"`
+	StartAgeMS    *int64             `json:"start_age_ms,omitempty"`
+	EndAgeMS      *int64             `json:"end_age_ms,omitempty"`
+	Served        string             `json:"served"`
+	CacheHits     int                `json:"cache_hits"`
+	QueueUS       int64              `json:"queue_us"`
+	DurationUS    int64              `json:"duration_us"`
+	ResponseBytes int64              `json:"response_bytes"`
+	Primary       BackendAttempts    `json:"primary"`
+	Cold          BackendAttempts    `json:"cold"`
 }
 
 type workloadKey struct {

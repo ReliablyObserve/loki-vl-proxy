@@ -404,3 +404,34 @@ func TestCache_SizeCountsTheKey(t *testing.T) {
 		t.Fatalf("an entry whose key alone is over the per-entry limit was stored: %d entries", entries)
 	}
 }
+
+// conformance: observability-slow-query-log
+func TestCache_ResidentDoesNotPromoteOrCount(t *testing.T) {
+	disk, err := NewDiskCache(DiskCacheConfig{Path: t.TempDir() + "/cache.db"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = disk.Close() }()
+	c := New(time.Minute, 10)
+	defer c.Close()
+	c.SetL2(disk)
+	disk.Set("disk", []byte("value"), time.Minute)
+	c.Set("memory", []byte("live"))
+	c.Set("expired", []byte("old"))
+	c.mu.Lock()
+	e := c.entries["expired"]
+	e.expiresAt = time.Now().Add(-time.Minute)
+	c.entries["expired"] = e
+	c.mu.Unlock()
+	for _, key := range []string{"disk", "expired", "missing", "memory", "disk"} {
+		if c.Resident([]byte(key)) != (key == "memory") {
+			t.Fatalf("unexpected residency of %q", key)
+		}
+	}
+	if c.Hits.Load() != 0 || c.Misses.Load() != 0 {
+		t.Fatal("residency affected hits or misses")
+	}
+	if _, ok := c.GetLocal("disk"); !ok || !c.Resident([]byte("disk")) {
+		t.Fatal("normal read did not promote the disk control")
+	}
+}

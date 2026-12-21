@@ -42,6 +42,21 @@ func TestLabelValuesStreamProofOnVictoriaLogs(t *testing.T) {
 		t.Skip("LVP_RUN_ORACLES=1 runs VictoriaLogs")
 	}
 	t.Cleanup(querycorpus.PauseRecording())
+	for _, bounded := range []bool{false, true} {
+		t.Run("bounded="+strconv.FormatBool(bounded), func(t *testing.T) {
+			runStreamProofOracle(t, bounded)
+		})
+	}
+}
+
+func runStreamProofOracle(t *testing.T, bounded bool) {
+	newProof := func(t *testing.T, backend string, style LabelStyle) *Proxy {
+		p := newStreamProofOracleProxy(t, backend, 4, style)
+		if bounded {
+			p.metadataScanLimiter = newMetadataScanLimiter(8, 1, 0, 0.3, 1.5, nil)
+		}
+		return p
+	}
 	end0 := time.Now().Truncate(time.Hour).Add(-2*time.Hour + 26*time.Minute + 50*time.Second)
 	var t0, t1 oraclerun.ServeDataSet
 	t1.Tenant = 1
@@ -99,7 +114,7 @@ func TestLabelValuesStreamProofOnVictoriaLogs(t *testing.T) {
 						for wi, w := range windows {
 							for _, org := range []string{"0", "1"} {
 								// Fresh proxies: no answer, bucket or wide mark is reused between cases.
-								proof := newStreamProofOracleProxy(t, front.URL, 4, style)
+								proof := newProof(t, front.URL, style)
 								ref := newStreamProofOracleProxy(t, srv.URL, -1, style)
 								before := counted.get("/select/logsql/stream_field_values")
 								got := labelValuesAnswer(t, proof, org, name, sel, w.start, w.end)
@@ -119,7 +134,7 @@ func TestLabelValuesStreamProofOnVictoriaLogs(t *testing.T) {
 				// Equality on a column may match only structured metadata.
 				// An unrelated stream name must not disappear behind that hint.
 				for _, selector := range []string{`{env="prod"}`, `{env="dup-row-1"}`, `{env="meta-only"}`, `{env="absent"}`} {
-					proof := newStreamProofOracleProxy(t, front.URL, 4, style)
+					proof := newProof(t, front.URL, style)
 					ref := newStreamProofOracleProxy(t, srv.URL, -1, style)
 					w := windows[0]
 					before := counted.get("/select/logsql/field_values")
@@ -167,7 +182,7 @@ func TestLabelValuesStreamProofOnVictoriaLogs(t *testing.T) {
 				counted.retarget(changed.URL)
 				shift := time.Duration(step) * 61 * time.Minute
 				for _, style := range []LabelStyle{"", LabelStyleUnderscores} {
-					proof := newStreamProofOracleProxy(t, front.URL, 4, style)
+					proof := newProof(t, front.URL, style)
 					for _, name := range []string{"env", "namespace", "pod"} {
 						for _, sel := range []string{"", `{app=~"late|edge|api"}`} {
 							w := windows[0]

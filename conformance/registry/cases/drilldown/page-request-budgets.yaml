@@ -38,8 +38,7 @@ why: |
   work it set off: asynchronous cache refreshes, prefetches; a load settles
   for at least 30 s and then until VictoriaLogs has been idle for 5 s, so a
   chain of background reads is counted whole by the load that set it off),
-  the
-  serial rounds of those it waited for and its answer time; per page
+  the serial rounds of those it waited for and its answer time; per page
   opened at once, the calls, the time to the first answer and the time to
   the last. The page phase opens on its own replica at a fixed instant of
   the scenario (20 minutes after it starts, after the per-request phase in
@@ -51,6 +50,12 @@ why: |
   its flag on and off). Budgets live in conformance/registry/drilldown-request-budgets.json
   as the band seen over 60 runs (most rows give one value; a few vary by
   one call with the order of background work at the same instant).
+
+  Periodic capability checks run on an independent timer. Report one
+  round separately per load only for untagged GETs matching the registered
+  probe path and all parameters. Duplicates, requests tagged by a page,
+  prefetches and refreshes still count. All probes retain their latency
+  and participate in settling. TestDrilldownProbeAccounting checks this.
 
   Owner decisions, 2026-12-01/02:
   - **63b:** no budget is raised to absorb a change. #1915 (listing pieces

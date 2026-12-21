@@ -37,11 +37,15 @@ why: |
     recently seen evicted, idle for H dropped), at most N names each, at
     most four first warms per tick; one bucket at a time.
   - Lower priority than queries: before each bucket it waits up to 1.6 s
-    for this replica's VictoriaLogs select calls to drain, stops (deferred,
-    retried next tick) while the metadata-scan limiter reports VictoriaLogs
+    for this replica's VictoriaLogs select calls to drain, stops while the metadata-scan limiter reports VictoriaLogs
     short of memory or select slots, and its listings go through that
     limiter as background work (skipped, never queued); a failing tenant
     backs off from one keep-warm interval doubling to an hour.
+  - A deferred initial fill with no value names can retry once after a
+    second non-empty unscoped label names answer for the same tenant.
+    The same tenant and name grants apply.
+    Missing capacity or required memory evidence, concurrent work, pending
+    foreground scans or cancellation leave the retry to a later tick.
   - Fleet: the buckets are ordinary inventory entries in the shared read
     cache, so a replica reads a peer's warm instead of VictoriaLogs.
   - The loop goroutine and its background reads stop at Shutdown.

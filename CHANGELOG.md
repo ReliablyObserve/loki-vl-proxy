@@ -7,6 +7,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Avoid a redundant background read when a live label listing already refreshes the same expired minute or five-minute interval.
+
+## [2.492.2] - 2026-12-21
+
+### Changed
+
+- Update compress, bbolt and x/crypto while retaining the S2 format for disk records and shared stats extents.
+
+## [2.492.1] - 2026-12-21
+
+### Changed
+
+- After VictoriaLogs defers a tenant's first label names fill, another successful unfiltered label listing can resume it once when capacity returns.
+
+## [2.492.0] - 2026-12-20
+
+### Changed
+
+- Cold label value lookups can verify stream labels and derived service names with bounded reads. Incomplete evidence falls back to the existing listing paths.
+
+## [2.491.0] - 2026-12-20
+
+### Added
+
+- Detailed history compares the estimated number of VictoriaLogs calls for an empty metadata inventory and for local memory coverage with the observed attempts.
+
+## [2.490.0] - 2026-12-20
+
 ### Added
 
 - Detailed query history groups VictoriaLogs attempts, errors, consumed bytes and elapsed time by operation for primary and cold reads. Basic and disabled analytics keep their existing behavior.

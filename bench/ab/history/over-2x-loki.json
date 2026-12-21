@@ -6,6 +6,18 @@
  },
  "rows": [
   {
+   "commit": "e4938c6ddcadebcd092c108dc50c30ae2bde85e4",
+   "loki_s": 0.007,
+   "mode": "warm",
+   "profile": "aligned",
+   "proxy_s": 0.181,
+   "range": "24h",
+   "ratio": 25.86,
+   "set": "json-filter-pushdown",
+   "shape": "K level count, logfmt exact filter, no drop",
+   "since": "2026-12-14"
+  },
+  {
    "commit": "507915a5d2cf350efe907aa11ada7ae5c22ca0a5",
    "loki_s": 0.193,
    "mode": "cold",
@@ -19,51 +31,39 @@
   },
   {
    "commit": "b357fcf3557049f651c6220fda32bbdf0c99bb0a",
-   "loki_s": 0.911,
+   "loki_s": 0.19,
    "mode": "cold",
    "profile": "aligned",
-   "proxy_s": 2.635,
-   "range": "24h",
-   "ratio": 2.89,
-   "set": "mixed-parser-metrics",
-   "shape": "explicit JSON then logfmt grouped count",
-   "since": "2026-11-30"
-  },
-  {
-   "commit": "b357fcf3557049f651c6220fda32bbdf0c99bb0a",
-   "loki_s": 0.122,
-   "mode": "cold",
-   "profile": "aligned",
-   "proxy_s": 0.351,
+   "proxy_s": 0.44,
    "range": "6h",
-   "ratio": 2.88,
+   "ratio": 2.32,
    "set": "mixed-parser-metrics",
    "shape": "explicit JSON then logfmt grouped count",
    "since": "2026-11-30"
   },
   {
    "commit": "b357fcf3557049f651c6220fda32bbdf0c99bb0a",
-   "loki_s": 0.215,
+   "loki_s": 0.158,
    "mode": "cold",
    "profile": "loki-defaults",
-   "proxy_s": 0.521,
+   "proxy_s": 0.352,
    "range": "6h",
-   "ratio": 2.42,
+   "ratio": 2.23,
    "set": "field-mapping-alias-collision",
    "shape": "FA2 breakdown of a renamed key, json rate",
    "since": "2026-11-30"
   },
   {
-   "commit": "5b5c7965fcffc797fcbb46b673b4a7c83073a008",
-   "loki_s": 0.04,
-   "mode": "cold",
+   "commit": "e4938c6ddcadebcd092c108dc50c30ae2bde85e4",
+   "loki_s": 0.01,
+   "mode": "warm",
    "profile": "loki-defaults",
-   "proxy_s": 0.1,
-   "range": "1h",
-   "ratio": 2.5,
-   "set": "level-filter-stored",
-   "shape": "LS8 json count by level_extracted, collision",
-   "since": "2026-11-16"
+   "proxy_s": 0.181,
+   "range": "24h",
+   "ratio": 18.1,
+   "set": "json-filter-pushdown",
+   "shape": "K level count, logfmt exact filter, no drop",
+   "since": "2026-12-14"
   },
   {
    "commit": "dfa8d0417d8e9483f298441ca6c75612e3ca961d",
@@ -76,18 +76,6 @@
    "set": "level-filter-stored",
    "shape": "LS8 json count by level_extracted, collision",
    "since": "2026-10-27"
-  },
-  {
-   "commit": "b357fcf3557049f651c6220fda32bbdf0c99bb0a",
-   "loki_s": 0.217,
-   "mode": "cold",
-   "profile": "loki-defaults",
-   "proxy_s": 0.692,
-   "range": "6h",
-   "ratio": 3.19,
-   "set": "mixed-parser-metrics",
-   "shape": "explicit JSON then logfmt grouped count",
-   "since": "2026-11-30"
   }
  ],
  "rule": "proxy time > 2 x Loki time and more than 50 ms slower; both answer 200; on cold, Loki's results cache did not answer"

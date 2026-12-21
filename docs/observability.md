@@ -235,6 +235,13 @@ How to read it:
 - A cold request shows `flow.cache.misses` and then `flow.vl.calls`; if
   `flow.vl.ms` is most of `proxy.duration_ms` the time is VictoriaLogs', if
   `flow.proxy.ms` is, the proxy's (merging, post-processing).
+- A cold label value request can finish with one VictoriaLogs query and
+  no inventory listing. The proxy groups a limited number of rows to
+  verify stream labels or stored service names. Detailed history counts
+  that query under `raw`. If it cannot prove the full set, the request
+  can also show further probes or a `listing_inventory` operation.
+  Compare total calls and bytes across both pools. An absent inventory
+  estimate alone does not mean a cache hit.
 - A request that joined an identical request in flight shows
   `cache.result` `shared`, `flow.vl.calls` 0 and `flow.shared.wait_ms` about
   its duration: it waited for the other request's VictoriaLogs calls. It is
@@ -651,6 +658,43 @@ wall time. Calls count at dispatch. The other fields reflect attempts
 completed by the request snapshot. Groups with zero calls are omitted.
 A cache-only request can therefore have no operations. No operation names
 are added to exported metric labels.
+
+When a request plans a segmented metadata listing, detailed history also
+includes `visibility.inventory`. The proxy estimates the work before checking
+coverage. It assumes one listing call per original piece (including edges)
+and one count per contiguous run of eligible hour or day buckets. A plan
+for six complete hours can therefore have six pieces and one count run.
+
+| Field | Meaning |
+|---|---|
+| `listings`, `pieces`, `edges` | Original plans and their pieces. Edges are included in pieces. |
+| `count_runs` | Expected count calls if batching succeeds. |
+| `empty_cache_calls` | Pieces plus count runs, assuming an empty inventory. |
+| `resident_buckets` | Original buckets with an unexpired local memory key before the listing runs. |
+| `missing_count_runs` | Contiguous eligible count runs after skipping those keys. |
+| `memory_model_calls` | Pieces minus resident buckets plus missing count runs. |
+| `memory_model_delta` | Observed attempts minus the memory model. |
+| `observed_calls` | Attempts attributed to `listing_inventory` across primary and cold pools. |
+| `memory_listings` | Entire listings answered by the inventory memory shortcut. |
+| `cached_buckets`, `revalidated_buckets` | Pieces served from cache or confirmed by a count. |
+| `scanned_buckets`, `read_edges` | Bucket scans including rereads, and unaligned edge reads. |
+| `call_delta` | Observed minus estimated. Negative means fewer attempts than the empty-inventory model. |
+
+The memory model checks local keys without promoting them or updating hit
+counters. It assumes resident entries are usable. The executor can still
+require confirmation or a rescan. Disk and peer hits can reduce attempts
+below this prediction. An edge always counts as a read in both models.
+
+The bucket and edge counters from execution describe completed work. A covering bucket may
+replace several planned pieces, and a shared fill may serve several callers.
+Do not infer a hit ratio by dividing these counters by the original plan size.
+
+For example, a recent six-hour window may need just one confirmation on a
+repeat, giving a delta of −6. Cache reuse, coalescing, concurrent fills,
+errors and retries can all change the delta. A negative value alone does
+not prove a cache hit. Check the response status and read path first.
+A final answer cache hit can skip inventory planning entirely. In that case
+there is no estimate. The model issues no reads and does not select a route.
 
 The legacy `-server.enable-query-analytics=true` selects detailed and false
 selects off. Use one flag. Conflicting explicit values fail startup.

@@ -634,6 +634,41 @@ func (p *Proxy) fetchPreferredLabelValues(ctx context.Context, labelName string,
 		p.learnFromCachedFieldNames(ctx, params)
 		return p.readLabelValueFields(ctx, []string{field}, params)
 	}
+	// Positive evidence under a selector also establishes membership in
+	// the unscoped names. Only the first literal candidate can win without
+	// seeing the other fields. An empty answer still needs alias resolution.
+	provedEmpty := false
+	if p.metadataScanLimiter != nil && p.supportsStreamMetadataEndpoints() &&
+		labelName != "" && isValidLabelName(labelName) && !strings.Contains(labelName, "_") &&
+		p.labelTranslator.firstLabelCandidate(labelName) == labelName {
+		query := params.Get("query")
+		if name, _ := exactLabelPredicate(query); query == "*" || name != "" {
+			if vals, proved := p.streamLabelValuesByProof(withNamesOnlyListing(ctx), labelName, params); proved {
+				if len(vals) > 0 {
+					p.learnFromCachedFieldNames(ctx, params)
+					return slices.Compact(vals), nil
+				}
+				// An alias can still supply values unless the entire selector
+				// is empty. A column equality alone cannot establish that.
+				if name != "" {
+					probe := ctx
+					if deleteFilterModeFrom(ctx) == deleteFilterRows {
+						probe = withDeleteUnfilteredRoute(ctx)
+					}
+					if found, err := p.streamProofMatches(probe, params, query); err == nil && !found {
+						return []string{}, nil
+					}
+				}
+				provedEmpty = true
+			}
+		}
+	}
+	read := func(fields []string) ([]string, error) {
+		if provedEmpty && len(fields) == 1 && fields[0] == labelName {
+			return []string{}, nil
+		}
+		return p.readLabelValueFields(ctx, fields, params)
+	}
 	// Under a selector, the field names that resolve the label are first read
 	// unscoped: the unscoped listing of the window is shared by every selector
 	// and kept warm, while the selector's own is a new listing for each
@@ -649,7 +684,7 @@ func (p *Proxy) fetchPreferredLabelValues(ctx context.Context, labelName string,
 		if err != nil {
 			return nil, err
 		}
-		values, err := p.readLabelValueFields(ctx, resolution.candidates, params)
+		values, err := read(resolution.candidates)
 		if err != nil || len(values) > 0 || !p.scopeCanChange(p.labelsFor(ctx), labelName, resolution) {
 			return values, err
 		}
@@ -658,7 +693,7 @@ func (p *Proxy) fetchPreferredLabelValues(ctx context.Context, labelName string,
 	if err != nil {
 		return nil, err
 	}
-	return p.readLabelValueFields(ctx, resolution.candidates, params)
+	return read(resolution.candidates)
 }
 
 // learnFromCachedFieldNames learns the field aliases (LearnFieldAliases) of the
@@ -1486,7 +1521,9 @@ func (p *Proxy) startLabelCacheKeepWarmLoop() {
 	ttl, interval, skipIfRemaining := p.labelKeepWarmSchedule()
 	stop := p.keepWarmStop // closed by Shutdown
 	var kick chan struct{}
+	var resume chan *inventoryWarmTarget
 	if p.inventoryWarm != nil {
+		resume = p.inventoryWarm.resume
 		kick = p.inventoryWarm.kick
 	}
 	p.keepWarmWG.Add(1)
@@ -1524,6 +1561,8 @@ func (p *Proxy) startLabelCacheKeepWarmLoop() {
 			select {
 			case <-stop:
 				return
+			case target := <-resume:
+				run(func(ctx context.Context) { p.resumeInventoryWarm(ctx, target) })
 			case <-kick:
 				delay := time.NewTimer(inventoryWarmKickDelay())
 				select {

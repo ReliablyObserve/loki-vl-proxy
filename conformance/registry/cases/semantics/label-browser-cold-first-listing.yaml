@@ -6,6 +6,22 @@ proves:
   - data-probing-and-freshness
 consumer: explore
 why: |
+  TestUnscopedStreamLabelSingleRead verifies that a nonempty result for
+  the first literal candidate needs no separate listing of field names.
+  TestSelectedStreamLabelSingleRead checks the same property for an
+  exact selector. Both verify 1024 values after decoder buffer reuse.
+  TestStreamLabelProof_EmptySelector requires independent evidence that
+  no rows match before skipping alias resolution for an empty result.
+  The grouped read accepts at most 4096 rows and 1024 groups within
+  32 KiB. At most 64 values enter an exclusion filter. Alias-sensitive
+  names keep the resolver and sparse service names keep derivation.
+  TestStreamLabelProof_BoundedWitnesses verifies the row bound and the
+  second read for values outside the first group. TestServiceValueGroups
+  and TestServiceEmptyProof exercise derived names, overflow, empty
+  selectors and incomplete backend responses. TestLabelValuesStreamProofOnVictoriaLogs
+  runs both strategies against complete listings on both pinned versions.
+  TestCompat_ExactLabelValuesIgnoreShadowingMetadata compares app, env,
+  pod and service_name with Loki over one and six hours.
   For /label/env/values with {env="production"}, a single equality on the
   resolved field supplies one candidate. TestStreamLabelProof_ExactCandidate
   checks that the column listing is skipped and both stream probes run.

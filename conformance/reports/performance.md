@@ -13,7 +13,7 @@ without counters are older and their Loki cold time is unverified. A query two s
 the first set's computed Loki cold (`loki_cold_reused_from`). Warm and refresh timings are
 compared with the same noise rules; a row Loki's cache answered is excluded from all three.
 
-Runs: pr624-final-drilldown-breakdown-exact (2026-09-30), backfilled-empty-buckets-metadata-freshness (2026-10-01), backfilled-empty-buckets-metadata-inventory (2026-10-01), plain-name-control (2026-10-06), plain-name-drilldown-breakdown-exact (2026-10-06), unwrap-validity-24h (2026-10-06), unwraperr-conversion (2026-10-08), unwrapsum-long (2026-10-11), unwrapgate-long (2026-10-12), unwrapwithout-control-long (2026-10-17), unwrapwithout-long (2026-10-17), daily-aggregation-over-binary-loki-defaults (2026-12-14), daily-control-loki-defaults (2026-12-14), daily-drilldown-breakdown-exact-loki-defaults (2026-12-14), daily-drilldown-json-path-breakdown-loki-defaults (2026-12-14), daily-drilldown-patterns-loki-defaults (2026-12-14), daily-extracted-pushdown-loki-defaults (2026-12-14), daily-extracted-suffix-loki-defaults (2026-12-14), daily-field-mapping-alias-collision-loki-defaults (2026-12-14), daily-ip-label-filter-loki-defaults (2026-12-14), daily-json-detected-level-loki-defaults (2026-12-14), daily-json-error-split-loki-defaults (2026-12-14), daily-json-filter-pushdown-loki-defaults (2026-12-14), daily-json-parser-error-fail-fast-loki-defaults (2026-12-14), daily-keep-matchers-loki-defaults (2026-12-14), daily-keep-series-grouping-loki-defaults (2026-12-14), daily-label-filter-expression-loki-defaults (2026-12-14), daily-label-matcher-anchoring-loki-defaults (2026-12-14), daily-label-replace-loki-defaults (2026-12-14), daily-level-filter-loki-defaults (2026-12-14), daily-level-filter-stored-loki-defaults (2026-12-14), daily-line-format-templates-loki-defaults (2026-12-14), daily-logfmt-filter-native-guards-loki-defaults (2026-12-14), daily-loki-profile-otel-metadata-loki-defaults (2026-12-14), daily-metadata-freshness-loki-defaults (2026-12-14), daily-metadata-inventory-loki-defaults (2026-12-14), daily-metric-latency-gap-loki-defaults (2026-12-14), daily-mixed-parser-metrics-loki-defaults (2026-12-14), daily-mixed-parser-ungrouped-filter-loki-defaults (2026-12-14), daily-nested-aggregation-loki-defaults (2026-12-14), daily-numeric-filter-guard-loki-defaults (2026-12-14), daily-offset-ranked-binary-loki-defaults (2026-12-14), daily-parenthesized-range-or-filters-loki-defaults (2026-12-14), daily-parser-probe-drop-loki-defaults (2026-12-14), daily-parser-stream-grouped-loki-defaults (2026-12-14), daily-parser-sum-loki-defaults (2026-12-14), daily-pattern-line-filter-anchoring-loki-defaults (2026-12-14), daily-pattern-line-filter-loki-defaults (2026-12-14), daily-plain-name-after-parser-loki-defaults (2026-12-14), daily-ranked-parser-fine-step-loki-defaults (2026-12-14), daily-series-level-fine-step-loki-defaults (2026-12-14), daily-sliding-sum-without-loki-defaults (2026-12-14), daily-stage-field-exposure-loki-defaults (2026-12-14), daily-stream-label-shadowed-loki-defaults (2026-12-14), daily-sub-second-step-loki-defaults (2026-12-14), daily-unpack-sum-loki-defaults (2026-12-14), daily-unwrap-conversion-error-loki-defaults (2026-12-14), daily-unwrap-duration-seconds-loki-defaults (2026-12-14), daily-unwrap-first-last-loki-defaults (2026-12-14), daily-unwrap-gate-loki-defaults (2026-12-14), daily-unwrap-sum-without-loki-defaults (2026-12-14), daily-unwrap-ungrouped-sum-loki-defaults (2026-12-14), daily-unwrap-validity-loki-defaults (2026-12-14), daily-vector-aggregation-log-selector-loki-defaults (2026-12-14).
+Runs: pr624-final-drilldown-breakdown-exact (2026-09-30), backfilled-empty-buckets-metadata-freshness (2026-10-01), backfilled-empty-buckets-metadata-inventory (2026-10-01), plain-name-control (2026-10-06), plain-name-drilldown-breakdown-exact (2026-10-06), unwrap-validity-24h (2026-10-06), unwraperr-conversion (2026-10-08), unwrapsum-long (2026-10-11), unwrapgate-long (2026-10-12), unwrapwithout-control-long (2026-10-17), unwrapwithout-long (2026-10-17), daily-aggregation-over-binary-loki-defaults (2026-12-21), daily-control-loki-defaults (2026-12-21), daily-drilldown-breakdown-exact-loki-defaults (2026-12-21), daily-drilldown-json-path-breakdown-loki-defaults (2026-12-21), daily-drilldown-patterns-loki-defaults (2026-12-21), daily-extracted-pushdown-loki-defaults (2026-12-21), daily-extracted-suffix-loki-defaults (2026-12-21), daily-field-mapping-alias-collision-loki-defaults (2026-12-21), daily-ip-label-filter-loki-defaults (2026-12-21), daily-json-detected-level-loki-defaults (2026-12-21), daily-json-error-split-loki-defaults (2026-12-21), daily-json-filter-pushdown-loki-defaults (2026-12-21), daily-json-parser-error-fail-fast-loki-defaults (2026-12-21), daily-json-stored-filter-loki-defaults (2026-12-21), daily-keep-matchers-loki-defaults (2026-12-21), daily-keep-series-grouping-loki-defaults (2026-12-21), daily-label-filter-expression-loki-defaults (2026-12-21), daily-label-matcher-anchoring-loki-defaults (2026-12-21), daily-label-replace-loki-defaults (2026-12-21), daily-level-filter-loki-defaults (2026-12-21), daily-level-filter-stored-loki-defaults (2026-12-21), daily-line-format-templates-loki-defaults (2026-12-21), daily-listed-logfmt-unwrap-range-loki-defaults (2026-12-21), daily-listed-logfmt-unwrap-wide-loki-defaults (2026-12-21), daily-logfmt-filter-native-guards-loki-defaults (2026-12-21), daily-loki-profile-otel-metadata-loki-defaults (2026-12-21), daily-metadata-freshness-loki-defaults (2026-12-21), daily-metadata-inventory-loki-defaults (2026-12-21), daily-metric-latency-gap-loki-defaults (2026-12-21), daily-mixed-parser-metrics-loki-defaults (2026-12-21), daily-mixed-parser-ungrouped-filter-loki-defaults (2026-12-21), daily-nested-aggregation-loki-defaults (2026-12-21), daily-numeric-filter-guard-loki-defaults (2026-12-21), daily-offset-ranked-binary-loki-defaults (2026-12-21), daily-parenthesized-range-or-filters-loki-defaults (2026-12-21), daily-parser-probe-drop-loki-defaults (2026-12-21), daily-parser-stream-grouped-loki-defaults (2026-12-21), daily-parser-sum-loki-defaults (2026-12-21), daily-pattern-line-filter-anchoring-loki-defaults (2026-12-21), daily-pattern-line-filter-loki-defaults (2026-12-21), daily-plain-name-after-parser-loki-defaults (2026-12-21), daily-ranked-parser-fine-step-loki-defaults (2026-12-21), daily-regexp-exact-loki-defaults (2026-12-21), daily-series-level-fine-step-loki-defaults (2026-12-21), daily-sliding-sum-without-loki-defaults (2026-12-21), daily-stage-field-exposure-loki-defaults (2026-12-21), daily-stream-label-names-loki-defaults (2026-12-21), daily-stream-label-shadowed-loki-defaults (2026-12-21), daily-sub-second-step-loki-defaults (2026-12-21), daily-unpack-sum-loki-defaults (2026-12-21), daily-unwrap-alike-keys-loki-defaults (2026-12-21), daily-unwrap-bare-root-loki-defaults (2026-12-21), daily-unwrap-conversion-error-loki-defaults (2026-12-21), daily-unwrap-duration-seconds-loki-defaults (2026-12-21), daily-unwrap-first-last-loki-defaults (2026-12-21), daily-unwrap-gate-loki-defaults (2026-12-21), daily-unwrap-sum-without-loki-defaults (2026-12-21), daily-unwrap-ungrouped-sum-loki-defaults (2026-12-21), daily-unwrap-validity-loki-defaults (2026-12-21), daily-vector-aggregation-log-selector-loki-defaults (2026-12-21).
 
 ## Summary versus Loki
 
@@ -22,21 +22,21 @@ is comparable when the proxy and Loki both answered 200 and Loki's results cache
 cold run. Faster, on par and slower use the noise rule of the tables below: slower or faster means
 beyond 25% and 50 ms, and everything else is on par.
 
-1081 shape×range pairs are measured and 722 are comparable.
+1207 shape×range pairs are measured and 791 are comparable.
 
 | Timing | Faster | On par | Slower | Pairs compared |
 |---|---|---|---|---|
-| Cold first request | 435 | 265 | 22 | 722 |
+| Cold first request | 431 | 323 | 37 | 791 |
 | Warm repeat | 0 | 0 | 0 | 0 |
 | Refresh (window moved forward) | 0 | 0 | 0 | 0 |
 
-Warm and refresh are compared only for runs that give each set its own windows: 0 of 722 comparable pairs have that data. The warm columns under By workload are the recorded p50s, whose Loki side may come from a cache an earlier set primed.
+Warm and refresh are compared only for runs that give each set its own windows: 0 of 791 comparable pairs have that data. The warm columns under By workload are the recorded p50s, whose Loki side may come from a cache an earlier set primed.
 
 | Results versus Loki | Pairs |
 |---|---|
-| same | 962 |
-| differs | 53 |
-| not compared | 66 |
+| same | 1102 |
+| differs | 38 |
+| not compared | 67 |
 
 ### By workload
 
@@ -45,10 +45,10 @@ recorded warm p50.
 
 | Workload | Pairs | Comparable | Cold faster / on par / slower | Proxy cold | Loki cold | Proxy warm | Loki warm |
 |---|---|---|---|---|---|---|---|
-| Metadata and label browser | 75 | 9 | 3 / 3 / 3 | 0.08s | 0.10s | 0.01s | 0.08s |
-| Drilldown and Explore pages | 188 | 139 | 97 / 40 / 2 | 0.05s | 0.21s | 0.01s | 0.04s |
-| Log queries | 172 | 89 | 41 / 48 / 0 | 0.01s | 0.06s | 0.01s | 0.06s |
-| Metric queries | 646 | 485 | 294 / 174 / 17 | 0.04s | 0.17s | 0.01s | 0.01s |
+| Metadata and label browser | 105 | 11 | 2 / 4 / 5 | 0.16s | 0.13s | 0.09s | 0.12s |
+| Drilldown and Explore pages | 188 | 139 | 92 / 43 / 4 | 0.07s | 0.23s | 0.01s | 0.03s |
+| Log queries | 197 | 122 | 41 / 81 / 0 | 0.01s | 0.04s | 0.01s | 0.04s |
+| Metric queries | 717 | 519 | 296 / 195 / 28 | 0.05s | 0.17s | 0.01s | 0.01s |
 
 ### Metadata calls
 
@@ -60,10 +60,10 @@ Medians of the recorded cold time and warm p50.
 
 | Call | Pairs | Loki cache-answered | Proxy cold | Loki cold | Proxy warm | Loki warm |
 |---|---|---|---|---|---|---|
-| Drilldown detected labels and fields | 17 | 17 | 0.01s | 0.03s | 0.00s | 0.02s |
-| Label values | 24 | 24 | 0.01s | 0.04s | 0.00s | 0.04s |
-| Labels (label browser) | 24 | 24 | 0.01s | 0.01s | 0.00s | 0.00s |
-| Volume (Drilldown landing) | 10 | 1 | 0.10s | 0.12s | 0.01s | 0.08s |
+| Drilldown detected labels and fields | 20 | 20 | 0.02s | 0.03s | 0.00s | 0.02s |
+| Label values | 36 | 36 | 0.01s | 0.04s | 0.00s | 0.04s |
+| Labels (label browser) | 33 | 33 | 0.01s | 0.01s | 0.00s | 0.01s |
+| Volume (Drilldown landing) | 16 | 5 | 0.13s | 0.11s | 0.02s | 0.09s |
 
 ## Acceptance versus Loki
 
@@ -86,30 +86,43 @@ A row is green below Loki or within the noise of it (below + close); the target 
 
 | Profile | Mode | Rows compared | Below Loki | Close to Loki | 1–2× | Above 2× | Locked rows | Green (below + close) | 95% green | Worst case ≤ 2× |
 |---|---|---|---|---|---|---|---|---|---|---|
-| aligned | cold | 26 | 17 (65.4%) | 3 | 0 | 6 | 152 | 20 (76.9%) | **no** | **no** |
-| aligned | warm | 40 | 1 (2.5%) | 30 | 0 | 9 | 283 | 31 (77.5%) | **no** | **no** |
-| loki-defaults | cold | 694 | 418 (60.2%) | 262 | 11 | 3 | 152 | 680 (98.0%) | yes | **no** |
-| loki-defaults | warm | 947 | 236 (24.9%) | 709 | 1 | 1 | 283 | 945 (99.8%) | yes | **no** |
+| aligned | cold | 26 | 17 (65.4%) | 3 | 0 | 6 | 181 | 20 (76.9%) | **no** | **no** |
+| aligned | warm | 40 | 1 (2.5%) | 30 | 0 | 9 | 339 | 31 (77.5%) | **no** | **no** |
+| loki-defaults | cold | 763 | 414 (54.3%) | 320 | 23 | 6 | 181 | 734 (96.2%) | yes | **no** |
+| loki-defaults | warm | 1070 | 159 (14.9%) | 906 | 2 | 3 | 339 | 1065 (99.5%) | yes | **no** |
 
 ### Between 1× and 2× Loki
 
-12 rows: 12 without an effort exception (flagged for review: below Loki is the
-target) and 0 with one (accepted up to the bound).
+25 rows: 22 without an effort exception (flagged for review: below Loki is the
+target) and 3 with one (accepted up to the bound).
 
 | shape | range | mode | proxy | Loki | proxy ÷ Loki | locked by | effort exception |
 |---|---|---|---|---|---|---|---|
-| FA2 breakdown of a renamed key, json rate | 6h | cold | 0.27s | 0.14s | 1.95× | — | **flagged: none** |
-| IP4 count, json ip=ip(CIDR) | 24h | cold | 0.50s | 0.37s | 1.35× | — | **flagged: none** |
-| IP5 count, json ip=ip(range) | 24h | cold | 0.26s | 0.17s | 1.55× | — | **flagged: none** |
-| K level count, logfmt exact filter, no drop | 24h | cold | 0.26s | 0.14s | 1.81× | — | **flagged: none** |
-| K6 count by kept key, json | 6h | cold | 0.18s | 0.13s | 1.46× | `operator-keep` | **flagged: none** |
-| explicit JSON then logfmt grouped count | 24h | cold | 0.77s | 0.57s | 1.35× | — | **flagged: none** |
-| explicit JSON then logfmt grouped count | 6h | cold | 0.19s | 0.12s | 1.58× | — | **flagged: none** |
-| logfmt then JSON grouped count | 24h | cold | 1.90s | 1.11s | 1.71× | — | **flagged: none** |
-| SG6 count by a parsed key, json, logfmt, drop (control) | 6h | cold | 0.15s | 0.10s | 1.53× | — | **flagged: none** |
-| SL4 field breakdown by span_id (structured metadata, no stream label) | 24h | warm | 0.26s | 0.17s | 1.55× | — | **flagged: none** |
-| F3 logfmt amount last_over_time, 5m range over a shorter step | 24h | cold | 1.23s | 0.89s | 1.38× | — | **flagged: none** |
-| F3 logfmt amount last_over_time, 5m range over a shorter step | 6h | cold | 0.28s | 0.20s | 1.37× | — | **flagged: none** |
+| X1 json filter level_extracted, by level | 1h | cold | 0.29s | 0.23s | 1.26× | — | **flagged: none** |
+| X1 json filter level_extracted, by level | 6h | cold | 1.15s | 0.80s | 1.44× | — | **flagged: none** |
+| IP4 count, json ip=ip(CIDR) | 24h | cold | 0.73s | 0.51s | 1.43× | — | **flagged: none** |
+| IP4 count, json ip=ip(CIDR) | 6h | cold | 0.23s | 0.17s | 1.32× | — | **flagged: none** |
+| IP5 count, json ip=ip(range) | 24h | cold | 0.36s | 0.19s | 1.88× | — | **flagged: none** |
+| J3 json no-error count by parsed method | 6h | cold | 0.25s | 0.18s | 1.44× | `semantics/json-error-filter-metric-split-pushdown` | **flagged: none** |
+| A explore volume, 2 filters, drop | 1h | cold | 0.29s | 0.21s | 1.40× | — | **flagged: none** |
+| J explore volume, logfmt exact filter | 24h | cold | 0.42s | 0.29s | 1.46× | — | **flagged: none** |
+| K6 count by kept key, json | 6h | cold | 0.25s | 0.17s | 1.51× | `operator-keep` | **flagged: none** |
+| LF16 drilldown label breakdown, level filter | 24h | cold | 0.23s | 0.17s | 1.33× | — | **flagged: none** |
+| LF20 logfmt count by detected_level | 24h | cold | 0.26s | 0.19s | 1.34× | — | **flagged: none** |
+| W12r plain logfmt key, range | 6h | cold | 0.17s | 0.11s | 1.57× | — | `semantics/unwrap-listed-plain-key-long-window` |
+| LW1r sum by app over a logfmt alias, range | 24h | cold | 0.64s | 0.50s | 1.28× | — | **flagged: none** |
+| LW1r sum by app over a logfmt alias, range | 6h | cold | 0.16s | 0.11s | 1.50× | — | **flagged: none** |
+| LW3r two-key logfmt list, range | 24h | cold | 0.90s | 0.56s | 1.60× | — | **flagged: none** |
+| LW3r two-key logfmt list, range | 6h | cold | 0.21s | 0.14s | 1.47× | — | **flagged: none** |
+| explicit JSON then logfmt grouped count | 6h | cold | 0.27s | 0.17s | 1.64× | — | **flagged: none** |
+| logfmt then JSON grouped count | 24h | cold | 2.67s | 1.42s | 1.89× | — | **flagged: none** |
+| logfmt then JSON grouped count | 6h | cold | 0.66s | 0.37s | 1.78× | — | **flagged: none** |
+| O1 sort over a per-service ratio, offset on one side | 6h | warm | 0.12s | 0.06s | 1.95× | — | **flagged: none** |
+| SG6 count by a parsed key, json, logfmt, drop (control) | 6h | cold | 0.19s | 0.13s | 1.40× | — | **flagged: none** |
+| SL4 field breakdown by span_id (structured metadata, no stream label) | 24h | warm | 0.39s | 0.21s | 1.88× | — | **flagged: none** |
+| E2 json duration_ms p95 by service | 24h | cold | 0.96s | 0.70s | 1.36× | — | `semantics/unwrap-conversion-error` |
+| E2 json duration_ms p95 by service | 6h | cold | 0.29s | 0.18s | 1.59× | — | `semantics/unwrap-conversion-error` |
+| F3 logfmt amount last_over_time, 5m range over a shorter step | 24h | cold | 1.46s | 1.16s | 1.26× | — | **flagged: none** |
 
 ## Above 2× Loki (must fix)
 
@@ -119,17 +132,16 @@ runs above 2× and removes one after two consecutive runs within 2×; a pull req
 above 2× when it is in either Loki profile: `aligned` is the stack's Loki (align_queries_with_step on, freshness 0s;
 rows measured before the profiles existed had an unaligned proxy side), `loki-defaults` is Loki with its own defaults.
 
-7 rows: cold 7, warm 0, refresh 0; aligned 3, loki-defaults 4.
+6 rows: cold 4, warm 2, refresh 0; aligned 3, loki-defaults 3.
 
 | profile | set | shape | range | mode | proxy | Loki | proxy ÷ Loki | since |
 |---|---|---|---|---|---|---|---|---|
+| aligned | json-filter-pushdown | K level count, logfmt exact filter, no drop | 24h | warm | 0.18s | 0.01s | 25.86× | 2026-12-14 |
 | aligned | level-filter-stored | LS8 json count by level_extracted, collision | 6h | cold | 0.40s | 0.19s | 2.06× | 2026-10-28 |
-| aligned | mixed-parser-metrics | explicit JSON then logfmt grouped count | 24h | cold | 2.63s | 0.91s | 2.89× | 2026-11-30 |
-| aligned | mixed-parser-metrics | explicit JSON then logfmt grouped count | 6h | cold | 0.35s | 0.12s | 2.88× | 2026-11-30 |
-| loki-defaults | field-mapping-alias-collision | FA2 breakdown of a renamed key, json rate | 6h | cold | 0.52s | 0.21s | 2.42× | 2026-11-30 |
-| loki-defaults | level-filter-stored | LS8 json count by level_extracted, collision | 1h | cold | 0.10s | 0.04s | 2.50× | 2026-11-16 |
+| aligned | mixed-parser-metrics | explicit JSON then logfmt grouped count | 6h | cold | 0.44s | 0.19s | 2.32× | 2026-11-30 |
+| loki-defaults | field-mapping-alias-collision | FA2 breakdown of a renamed key, json rate | 6h | cold | 0.35s | 0.16s | 2.23× | 2026-11-30 |
+| loki-defaults | json-filter-pushdown | K level count, logfmt exact filter, no drop | 24h | warm | 0.18s | 0.01s | 18.10× | 2026-12-14 |
 | loki-defaults | level-filter-stored | LS8 json count by level_extracted, collision | 6h | cold | 0.43s | 0.20s | 2.16× | 2026-10-27 |
-| loki-defaults | mixed-parser-metrics | explicit JSON then logfmt grouped count | 6h | cold | 0.69s | 0.22s | 3.19× | 2026-11-30 |
 
 ## Slower than Loki on first load
 
@@ -137,24 +149,39 @@ Rows the newest weekly run measured; rows it does not re-measure are listed unde
 
 | shape | range | proxy cold | Loki cold | proxy warm | Loki warm | registry items |
 |---|---|---|---|---|---|---|
-| DP1 patterns of a plain-text service | 1h | 0.21s | 0.02s | 0.01s | 0.01s | `drilldown/patterns-full-range-counts`, `drilldown/patterns-one-series-per-level` |
-| DP2 patterns of an environment | 1h | 0.89s | 0.19s | 0.05s | 0.18s | `drilldown/patterns-full-range-counts`, `drilldown/patterns-one-series-per-level`, `semantics/patterns-history-window-reads`, `semantics/patterns-history-window-row-bound` |
-| FA2 breakdown of a renamed key, json rate | 6h | 0.27s | 0.14s | 0.01s | 0.01s | `field-mapping-label-names`, `semantics/extracted-suffix-collision` |
-| IP4 count, json ip=ip(CIDR) | 24h | 0.50s | 0.37s | 0.01s | 0.01s | `semantics/ip-filter-json-stats-pushdown`, `semantics/ip-label-filter-missing-label` |
-| IP5 count, json ip=ip(range) | 24h | 0.26s | 0.17s | 0.01s | 0.01s | `semantics/ip-filter-json-stats-pushdown`, `semantics/ip-label-filter-missing-label` |
-| J explore volume, logfmt exact filter | 24h | 0.31s | 0.15s | 0.01s | 0.01s | `parser-error-and-label-collision`, `semantics/ordered-logfmt-escaped-quote`, `semantics/parsed-value-restriction`, `semantics/parsed-value-restriction-listing-admitted-at-once` |
-| K level count, logfmt exact filter, no drop | 24h | 0.26s | 0.14s | 0.18s | 0.01s | `semantics/ordered-logfmt-escaped-quote`, `semantics/parsed-value-restriction`, `semantics/parsed-value-restriction-listing-admitted-at-once` |
-| K6 count by kept key, json | 6h | 0.18s | 0.13s | 0.00s | 0.01s | `operator-keep`, `quality/probe-regexp-parse-cost`, `semantics/keep-leaves-labels-loki-drops` |
-| LS8 json count by level_extracted, collision | 6h | 0.26s | 0.10s | 0.00s | 0.01s | `parser-error-and-label-collision`, `quality/json-label-probe-gates`, `quality/probe-regexp-parse-cost`, `semantics/extracted-suffix-collision`, `semantics/json-extracted-metric-pushdown` |
-| explicit JSON then logfmt grouped count | 24h | 0.77s | 0.57s | 0.01s | 0.02s | `quality/mixed-explicit-order-guard-cost`, `semantics/two-parsers-keep-one` |
-| explicit JSON then logfmt grouped count | 6h | 0.19s | 0.12s | 0.01s | 0.01s | `quality/mixed-explicit-order-guard-cost`, `semantics/two-parsers-keep-one` |
-| logfmt then JSON grouped count | 24h | 1.90s | 1.11s | 0.01s | 0.02s | `semantics/two-parsers-keep-one` |
-| logfmt then JSON grouped count | 6h | 0.48s | 0.23s | 0.01s | 0.02s | `semantics/two-parsers-keep-one` |
-| SG6 count by a parsed key, json, logfmt, drop (control) | 6h | 0.15s | 0.10s | 0.01s | 0.01s | `parser-json`, `parser-logfmt`, `semantics/parsed-key-sum-skips-logfmt`, `semantics/stream-grouped-sum-skips-parsers`, `semantics/two-parsers-keep-one` |
-| F3 logfmt amount last_over_time, 5m range over a shorter step | 24h | 1.23s | 0.89s | 0.01s | 0.01s | `quality/query-range-settled-steps`, `semantics/unwrap-first-last-per-line-range-longer-than-step`, `semantics/unwrap-first-last-under-aggregation` |
-| F3 logfmt amount last_over_time, 5m range over a shorter step | 6h | 0.28s | 0.20s | 0.01s | 0.01s | `quality/query-range-settled-steps`, `semantics/unwrap-first-last-per-line-range-longer-than-step`, `semantics/unwrap-first-last-under-aggregation` |
+| DP1 patterns of a plain-text service | 1h | 0.26s | 0.03s | 0.01s | 0.01s | `drilldown/patterns-full-range-counts`, `drilldown/patterns-one-series-per-level` |
+| DP2 patterns of an environment | 1h | 1.02s | 0.18s | 0.09s | 0.20s | `drilldown/patterns-full-range-counts`, `drilldown/patterns-one-series-per-level`, `semantics/patterns-history-window-reads`, `semantics/patterns-history-window-row-bound` |
+| DP3 patterns on a broad level selector | 1h | 2.22s | 0.43s | 0.03s | 0.16s | `drilldown/patterns-counts-tier-step-buckets`, `performance/patterns-owner-wait`, `performance/patterns-probe-timeout` |
+| DP3 patterns on a broad level selector | 6h | 1.02s | 0.13s | 0.10s | 0.13s | `drilldown/patterns-counts-tier-step-buckets`, `performance/patterns-owner-wait`, `performance/patterns-probe-timeout` |
+| X1 json filter level_extracted, by level | 1h | 0.29s | 0.23s | 0.02s | 0.03s | `parser-error-and-label-collision`, `quality/json-label-probe-gates`, `quality/probe-regexp-parse-cost`, `semantics/extracted-suffix-collision`, `semantics/json-extracted-metric-pushdown` |
+| X1 json filter level_extracted, by level | 6h | 1.15s | 0.80s | 0.01s | 0.03s | `parser-error-and-label-collision`, `quality/json-label-probe-gates`, `quality/probe-regexp-parse-cost`, `semantics/extracted-suffix-collision`, `semantics/json-extracted-metric-pushdown` |
+| FA2 breakdown of a renamed key, json rate | 6h | 0.35s | 0.16s | 0.01s | 0.01s | `field-mapping-label-names`, `semantics/extracted-suffix-collision` |
+| IP4 count, json ip=ip(CIDR) | 24h | 0.73s | 0.51s | 0.01s | 0.01s | `semantics/ip-filter-json-stats-pushdown`, `semantics/ip-label-filter-missing-label` |
+| IP4 count, json ip=ip(CIDR) | 6h | 0.23s | 0.17s | 0.01s | 0.01s | `semantics/ip-filter-json-stats-pushdown`, `semantics/ip-label-filter-missing-label` |
+| IP5 count, json ip=ip(range) | 24h | 0.36s | 0.19s | 0.01s | 0.01s | `semantics/ip-filter-json-stats-pushdown`, `semantics/ip-label-filter-missing-label` |
+| J3 json no-error count by parsed method | 6h | 0.25s | 0.18s | 0.01s | 0.01s | `parser-error-and-label-collision`, `semantics/json-error-filter-metric-split-pushdown` |
+| A explore volume, 2 filters, drop | 1h | 0.29s | 0.21s | 0.01s | 0.08s | `explore-logs-volume-json`, `parser-error-and-label-collision`, `quality/probe-regexp-parse-cost`, `semantics/json-filter-pushdown-translated-label`, `semantics/json-filter-pushdown-underscore-label`, `semantics/otel-name-label-filter-after-parser` |
+| J explore volume, logfmt exact filter | 24h | 0.42s | 0.29s | 0.01s | 0.01s | `parser-error-and-label-collision`, `semantics/ordered-logfmt-escaped-quote`, `semantics/parsed-value-restriction`, `semantics/parsed-value-restriction-listing-admitted-at-once` |
+| K6 count by kept key, json | 6h | 0.25s | 0.17s | 0.01s | 0.01s | `operator-keep`, `quality/probe-regexp-parse-cost`, `semantics/keep-leaves-labels-loki-drops` |
+| LF10 drilldown logs, level pill multi-select, json service | 1h | 0.08s | 0.02s | 0.01s | 0.02s | `drilldown-service-landing`, `severity-detected-level-derivation`, `severity/detected-level-filter-json-level` |
+| LF16 drilldown label breakdown, level filter | 24h | 0.23s | 0.17s | 0.02s | 0.01s | `parser-json`, `semantics/detected-level-filter-before-parser-pushdown`, `semantics/json-metric-detected-level-derivation`, `severity-detected-level-derivation` |
+| LF20 logfmt count by detected_level | 24h | 0.26s | 0.19s | 0.01s | 0.01s | `parser-error-and-label-collision`, `parser-logfmt`, `severity-detected-level-derivation` |
+| LS8 json count by level_extracted, collision | 6h | 0.35s | 0.13s | 0.01s | 0.01s | `parser-error-and-label-collision`, `quality/json-label-probe-gates`, `quality/probe-regexp-parse-cost`, `semantics/extracted-suffix-collision`, `semantics/json-extracted-metric-pushdown` |
+| W10r logfmt alias, range | 6h | 0.24s | 0.11s | 0.01s | 0.03s | `quality/query-range-settled-steps`, `semantics/unwrap-extraction-list-alias-and-unnamed-label`, `semantics/unwrap-extraction-list-route-open` |
+| W12r plain logfmt key, range | 6h | 0.17s | 0.11s | 0.02s | 0.03s | `quality/query-range-settled-steps`, `semantics/unwrap-extraction-list-route-open`, `semantics/unwrap-listed-plain-key-long-window` |
+| LW1r sum by app over a logfmt alias, range | 24h | 0.64s | 0.50s | 0.01s | 0.01s | `quality/query-range-settled-steps`, `semantics/unwrap-extraction-list-grouped-and-wide` |
+| LW1r sum by app over a logfmt alias, range | 6h | 0.16s | 0.11s | 0.01s | 0.01s | `quality/query-range-settled-steps`, `semantics/unwrap-extraction-list-grouped-and-wide` |
+| LW3r two-key logfmt list, range | 24h | 0.90s | 0.56s | 0.03s | 0.09s | `quality/query-range-settled-steps`, `semantics/unwrap-extraction-list-grouped-and-wide` |
+| LW3r two-key logfmt list, range | 6h | 0.21s | 0.14s | 0.02s | 0.04s | `quality/query-range-settled-steps`, `semantics/unwrap-extraction-list-grouped-and-wide` |
+| explicit JSON then logfmt grouped count | 6h | 0.27s | 0.17s | 0.01s | 0.02s | `quality/mixed-explicit-order-guard-cost`, `semantics/two-parsers-keep-one` |
+| logfmt then JSON grouped count | 24h | 2.67s | 1.42s | 0.02s | 0.02s | `semantics/two-parsers-keep-one` |
+| logfmt then JSON grouped count | 6h | 0.66s | 0.37s | 0.02s | 0.02s | `semantics/two-parsers-keep-one` |
+| SG6 count by a parsed key, json, logfmt, drop (control) | 6h | 0.19s | 0.13s | 0.01s | 0.01s | `parser-json`, `parser-logfmt`, `semantics/parsed-key-sum-skips-logfmt`, `semantics/stream-grouped-sum-skips-parsers`, `semantics/two-parsers-keep-one` |
+| E2 json duration_ms p95 by service | 24h | 0.96s | 0.70s | 0.01s | 0.01s | `parser-error-and-label-collision`, `quality/query-range-settled-steps`, `semantics/unwrap-conversion-error` |
+| E2 json duration_ms p95 by service | 6h | 0.29s | 0.18s | 0.01s | 0.01s | `parser-error-and-label-collision`, `quality/query-range-settled-steps`, `semantics/unwrap-conversion-error` |
+| F3 logfmt amount last_over_time, 5m range over a shorter step | 24h | 1.46s | 1.16s | 0.01s | 0.01s | `quality/query-range-settled-steps`, `semantics/unwrap-first-last-per-line-range-longer-than-step`, `semantics/unwrap-first-last-under-aggregation` |
 
-16 shape×range slower than Loki beyond noise (25% and 50 ms).
+31 shape×range slower than Loki beyond noise (25% and 50 ms).
 
 ## Slower than Loki on repeat views
 
@@ -194,180 +221,180 @@ as slower above or in the registry table. Re-measure them before acting on them.
 
 | registry item | shapes | vs previous build | proxy cold / warm | Loki cold / warm | results vs Loki | acceptance |
 |---|---|---|---|---|---|---|
-| `backend-admission-and-heavy-query-queueing` | 7 × 4 ranges | 28 same | worst 0.25s / 0.02s (6h) | 0.61s † / 0.32s | differs | not locked |
-| `data-probing-and-freshness` | 4 × 4 ranges | 16 same | worst 0.02s / 0.01s (24h) | 0.05s † / 0.05s | differs | locked 2026-10-27 |
-| `drilldown-service-landing` | 7 × 5 ranges | 21 same | worst 0.39s / 0.01s (24h) | 3.00s / 0.03s | same | not locked |
-| `drilldown/detected-labels-sampled-cardinality` | 1 × 4 ranges | 4 same | worst 0.25s / 0.02s (6h) | 0.61s † / 0.32s | differs | locked 2026-12-14 |
-| `drilldown/fields-pill-json-path-extracted-empty` | 2 × 3 ranges | 6 same | worst 0.26s / 0.01s (24h) | 0.48s / 0.01s | same | not locked |
-| `drilldown/patterns-counts-tier-step-buckets` | — | not measured | | | | not locked |
-| `drilldown/patterns-full-range-counts` | 2 × 3 ranges | 6 same | worst 0.89s / 0.05s (1h) | 0.19s / 0.18s | differs; 2 slower than Loki cold | not locked |
-| `drilldown/patterns-one-series-per-level` | 2 × 3 ranges | 6 same | worst 0.89s / 0.05s (1h) | 0.19s / 0.18s | differs; 2 slower than Loki cold | not locked |
-| `explore-logs-volume-json` | 9 × 5 ranges | 32 same | worst 3.57s / 0.01s (24h) | 2.94s / 0.09s | same | not locked |
-| `field-mapping-label-names` | 6 × 2 ranges | 12 same | worst 0.27s / 0.01s (6h) | 0.14s / 0.01s | same; 1 slower than Loki cold | not locked |
-| `limits/concurrent-full-retention-scans-exhaust-backend` | 8 × 4 ranges | 32 same | worst 0.23s / 0.01s (6h) | 0.04s † / 0.04s | same | locked 2026-10-27 |
-| `limits/drilldown-breakdown-exact` | 5 × 5 ranges | 23 same | worst 0.71s / 0.27s (24h) | 7.40s / 0.52s | differs | not locked |
-| `limits/metadata-scan-adaptive-limit` | 4 × 4 ranges | 16 same | worst 0.03s / 0.01s (24h) | 0.05s † / 0.05s | same | locked 2026-10-27 |
-| `limits/metadata-scan-queue-429` | 4 × 4 ranges | 16 same | worst 0.23s / 0.01s (6h) | 0.04s † / 0.04s | same | locked 2026-10-27 |
-| `line-format-template-functions` | 2 × 1 ranges | 2 same | worst 0.03s / 0.03s (1h) | 0.03s / 0.03s | same | not locked |
-| `loki-compatible-profile` | 31 × 5 ranges | 88 same | worst 1.96s / 0.01s (24h) | 5.54s / 0.06s | same | not locked |
-| `loki_api_v1_detected_fields` | 4 × 4 ranges | 13 same | worst 0.05s / 0.00s (24h) | 0.05s † / 0.01s | differs | locked 2026-10-27 |
-| `loki_api_v1_detected_labels` | 1 × 4 ranges | 4 same | worst 0.25s / 0.02s (6h) | 0.61s † / 0.32s | differs | locked 2026-10-27 |
-| `loki_api_v1_index_volume` | 1 × 4 ranges | 4 same | worst 0.18s / 0.01s (24h) | 0.15s † / 0.08s | differs | not locked |
-| `loki_api_v1_label_name_values` | 6 × 4 ranges | 24 same | worst 0.23s / 0.01s (6h) | 0.04s † / 0.04s | differs | locked 2026-10-27 |
-| `loki_api_v1_labels` | 6 × 4 ranges | 24 same | worst 0.22s / 0.00s (24h) | 0.05s † / 0.05s | differs | locked 2026-10-27 |
-| `loki_api_v1_patterns` | 2 × 3 ranges | 6 same | worst 0.89s / 0.05s (1h) | 0.19s / 0.18s | differs; 2 slower than Loki cold | not locked |
-| `loki_api_v1_query` | 38 × 1 ranges | 38 same | worst 0.22s / 0.20s (instant) | 0.79s † / 0.82s | same | locked 2026-10-27 |
-| `loki_api_v1_query_range` | 322 × 9 ranges | 8 faster, 4 fixed, 950 same | worst 3.57s / 0.01s (24h) | 2.94s / 0.09s | differs; 10 slower than Loki cold | not locked |
-| `metric-series-identity` | 53 × 6 ranges | 6 faster, 2 fixed, 137 same | worst 1.30s / 0.01s (24h) | 4.95s / 0.07s | same | not locked |
-| `operator-drop` | 4 × 3 ranges | 12 same | worst 0.11s / 0.01s (24h) | 0.58s / 0.01s | same | not locked |
-| `operator-keep` | 13 × 4 ranges | 37 same | worst 0.66s / 0.01s (24h) | 0.67s / 0.01s | same; 1 slower than Loki cold | locked 2026-10-27 |
-| `operator-sum` | 3 × 4 ranges | 12 same | worst 0.50s / 0.01s (24h) | 3.51s / 0.09s | same | locked 2026-10-27 |
-| `operator-topk` | 2 × 4 ranges | 7 same | worst 0.31s / 0.02s (24h) | 3.37s / 0.10s | differs | not locked |
-| `parsed-label-series-identity` | 6 × 4 ranges | 24 same | worst 3.18s / 0.01s (24h) | 3.20s / 0.08s | same | not locked |
-| `parser-error-and-label-collision` | 49 × 6 ranges | 2 faster, 2 fixed, 151 same | worst 3.57s / 0.01s (24h) | 2.94s / 0.09s | differs; 2 slower than Loki cold | not locked |
-| `parser-json` | 25 × 6 ranges | 74 same | worst 0.80s / 0.01s (24h) | 2.80s / 0.06s | differs; 1 slower than Loki cold | not locked |
-| `parser-logfmt` | 22 × 5 ranges | 60 same | worst 2.29s / 0.43s (24h) | 4.96s / 0.43s | same; 1 slower than Loki cold | not locked |
-| `parser-unpack` | 9 × 4 ranges | 23 same | worst 0.03s / 0.00s (24h) | 0.50s / 0.01s | same | not locked |
-| `performance/patterns-owner-wait` | — | not measured | | | | not locked |
-| `performance/patterns-probe-timeout` | — | not measured | | | | not locked |
+| `backend-admission-and-heavy-query-queueing` | 7 × 4 ranges | 28 same | worst 0.30s / 0.00s (24h) | 0.07s † / 0.08s | differs | not locked |
+| `data-probing-and-freshness` | 4 × 4 ranges | 16 same | worst 0.02s / 0.02s (24h) | 0.04s † / 0.03s | differs | locked 2026-10-27 |
+| `drilldown-service-landing` | 7 × 5 ranges | 21 same | worst 0.56s / 0.01s (24h) | 3.04s / 0.03s | same; 1 slower than Loki cold | not locked |
+| `drilldown/detected-labels-sampled-cardinality` | 1 × 4 ranges | 4 same | worst 0.22s / 0.00s (6h) | 0.60s † / 0.63s | differs | locked 2026-12-14 |
+| `drilldown/fields-pill-json-path-extracted-empty` | 2 × 3 ranges | 6 same | worst 0.41s / 0.01s (24h) | 0.43s / 0.01s | same | not locked |
+| `drilldown/patterns-counts-tier-step-buckets` | 1 × 3 ranges | 3 same | worst 2.22s / 0.03s (1h) | 0.43s / 0.16s | differs; 2 slower than Loki cold | not locked |
+| `drilldown/patterns-full-range-counts` | 2 × 3 ranges | 6 same | worst 1.02s / 0.09s (1h) | 0.18s / 0.20s | differs; 2 slower than Loki cold | not locked |
+| `drilldown/patterns-one-series-per-level` | 2 × 3 ranges | 6 same | worst 1.02s / 0.09s (1h) | 0.18s / 0.20s | differs; 2 slower than Loki cold | not locked |
+| `explore-logs-volume-json` | 9 × 5 ranges | 32 same | worst 4.63s / 0.01s (24h) | 4.51s / 0.10s | same; 1 slower than Loki cold | not locked |
+| `field-mapping-label-names` | 6 × 2 ranges | 12 same | worst 0.35s / 0.01s (6h) | 0.16s / 0.01s | same; 1 slower than Loki cold | not locked |
+| `limits/concurrent-full-retention-scans-exhaust-backend` | 8 × 4 ranges | 32 same | worst 0.30s / 0.00s (24h) | 0.07s † / 0.08s | same | locked 2026-10-27 |
+| `limits/drilldown-breakdown-exact` | 5 × 5 ranges | 23 same | worst 1.04s / 0.37s (24h) | 12.00s / 0.64s | differs | not locked |
+| `limits/metadata-scan-adaptive-limit` | 4 × 4 ranges | 16 same | worst 0.03s / 0.02s (24h) | 0.08s † / 0.07s | same | locked 2026-10-27 |
+| `limits/metadata-scan-queue-429` | 4 × 4 ranges | 16 same | worst 0.30s / 0.00s (24h) | 0.07s † / 0.08s | same | locked 2026-10-27 |
+| `line-format-template-functions` | 2 × 1 ranges | 2 same | worst 0.04s / 0.03s (1h) | 0.05s / 0.04s | same | not locked |
+| `loki-compatible-profile` | 31 × 5 ranges | 88 same | worst 2.62s / 0.01s (24h) | 5.82s / 0.04s | same | not locked |
+| `loki_api_v1_detected_fields` | 4 × 4 ranges | 13 same | worst 0.06s / 0.00s (24h) | 0.32s † / 0.02s | differs | locked 2026-10-27 |
+| `loki_api_v1_detected_labels` | 2 × 4 ranges | 7 same | worst 0.22s / 0.00s (6h) | 0.60s † / 0.63s | differs | locked 2026-10-27 |
+| `loki_api_v1_index_volume` | 2 × 4 ranges | 7 same | worst 0.25s / 0.01s (24h) | 0.13s † / 0.10s | differs | not locked |
+| `loki_api_v1_label_name_values` | 10 × 4 ranges | 36 same | worst 0.13s / 0.00s (24h) | 0.09s † / 0.10s | differs | locked 2026-10-27 |
+| `loki_api_v1_labels` | 9 × 4 ranges | 33 same | worst 0.30s / 0.00s (24h) | 0.07s † / 0.08s | differs | locked 2026-10-27 |
+| `loki_api_v1_patterns` | 3 × 3 ranges | 9 same | worst 2.22s / 0.03s (1h) | 0.43s / 0.16s | differs; 4 slower than Loki cold | not locked |
+| `loki_api_v1_query` | 40 × 1 ranges | 40 same | worst 0.23s / 0.25s (instant) | 0.92s † / 0.98s | same | locked 2026-10-27 |
+| `loki_api_v1_query_range` | 350 × 12 ranges | 9 faster, 4 fixed, 1043 same | worst 4.63s / 0.01s (24h) | 4.51s / 0.10s | differs; 24 slower than Loki cold | not locked |
+| `metric-series-identity` | 55 × 6 ranges | 7 faster, 2 fixed, 140 same | worst 1.80s / 0.01s (24h) | 4.87s / 0.05s | same | not locked |
+| `operator-drop` | 4 × 3 ranges | 12 same | worst 0.12s / 0.01s (24h) | 0.39s / 0.01s | same | not locked |
+| `operator-keep` | 13 × 4 ranges | 37 same | worst 0.97s / 0.01s (24h) | 0.81s / 0.01s | same; 1 slower than Loki cold | locked 2026-10-27 |
+| `operator-sum` | 3 × 4 ranges | 12 same | worst 0.69s / 0.01s (24h) | 4.53s / 0.10s | same | locked 2026-10-27 |
+| `operator-topk` | 2 × 4 ranges | 7 same | worst 0.39s / 0.02s (24h) | 4.40s / 0.06s | differs | not locked |
+| `parsed-label-series-identity` | 6 × 4 ranges | 24 same | worst 4.35s / 0.01s (24h) | 4.94s / 0.07s | same | not locked |
+| `parser-error-and-label-collision` | 52 × 7 ranges | 2 faster, 2 fixed, 156 same | worst 4.63s / 0.01s (24h) | 4.51s / 0.10s | differs; 9 slower than Loki cold | not locked |
+| `parser-json` | 25 × 6 ranges | 74 same | worst 1.10s / 0.01s (24h) | 3.55s / 0.05s | differs; 2 slower than Loki cold | not locked |
+| `parser-logfmt` | 22 × 5 ranges | 60 same | worst 3.13s / 0.57s (24h) | 6.04s / 0.47s | same; 2 slower than Loki cold | not locked |
+| `parser-unpack` | 10 × 4 ranges | 26 same | worst 0.37s / 0.01s (24h) | 0.78s / 0.02s | same | not locked |
+| `performance/patterns-owner-wait` | 1 × 3 ranges | 3 same | worst 2.22s / 0.03s (1h) | 0.43s / 0.16s | differs; 2 slower than Loki cold | not locked |
+| `performance/patterns-probe-timeout` | 1 × 3 ranges | 3 same | worst 2.22s / 0.03s (1h) | 0.43s / 0.16s | differs; 2 slower than Loki cold | not locked |
 | `profiles/dotted-name-parse-error` | 2 × 4 ranges | 8 same | worst 0.00s (**400**) / 0.00s (**400**) (1h) | 0.00s / 0.00s | same | not locked |
-| `profiles/label-filter-on-line-field` | 3 × 4 ranges | 12 same | worst 0.07s / 0.01s (24h) | 1.94s † / 0.05s | same | locked 2026-10-27 |
-| `profiles/label-filter-regexp-anchoring` | 2 × 2 ranges | 4 same | worst 0.13s / 0.00s (6h) | 0.15s / 0.01s | same | not locked |
-| `profiles/stage-field-exposure` | 8 × 4 ranges | 32 same | worst 1.96s / 0.01s (24h) | 5.54s / 0.06s | same | not locked |
-| `profiles/stream-selector-regexp-anchoring` | 4 × 2 ranges | 8 same | worst 0.02s / 0.00s (6h) | 0.15s / 0.02s | same | not locked |
-| `profiles/structured-metadata-keys-per-profile` | 2 × 4 ranges | 8 same | worst 0.65s / 0.01s (24h) | 2.71s / 0.04s | same | locked 2026-10-27 |
-| `profiles/structured-metadata-label-collision` | 8 × 3 ranges | 15 same | worst 0.09s / 0.01s (3h) | 0.06s † / 0.01s | same | not locked |
-| `quality/index-volume-settled-segments` | 1 × 4 ranges | 4 same | worst 0.18s / 0.01s (24h) | 0.15s † / 0.08s | differs | not locked |
-| `quality/json-label-probe-gates` | 6 × 4 ranges | 16 same | worst 3.22s / 0.01s (24h) | 4.03s / 0.06s | same; 1 slower than Loki cold | not locked |
-| `quality/logfmt-parse-risk-candidates` | 1 × 4 ranges | 4 same | worst 0.77s / 0.01s (24h) | 5.19s / 0.08s | same | not locked |
-| `quality/mixed-explicit-order-guard-cost` | 1 × 3 ranges | 3 same | worst 0.77s / 0.01s (24h) | 0.57s / 0.02s | same; 2 slower than Loki cold | not locked |
-| `quality/numeric-filter-unpack-projection` | 3 × 3 ranges | 9 same | worst 0.38s / 0.01s (24h) | 0.76s / 0.03s | same | not locked |
-| `quality/offset-pair-side-cache` | 3 × 2 ranges | 6 same | worst 0.12s / 0.08s (6h) | 1.26s / 0.04s | same | not locked |
-| `quality/presence-guard-regexp-parse-cost` | 1 × 3 ranges | 3 same | worst 0.07s / 0.02s (24h) | 0.15s † / 0.01s | same | not locked |
-| `quality/probe-regexp-parse-cost` | 6 × 4 ranges | 18 same | worst 3.57s / 0.01s (24h) | 2.94s / 0.09s | same; 2 slower than Loki cold | not locked |
-| `quality/query-range-extent-cache-large-answer` | 3 × 5 ranges | 14 same | worst 2.29s / 0.43s (24h) | 4.96s / 0.43s | differs | not locked |
-| `quality/query-range-settled-steps` | 53 × 5 ranges | 8 faster, 4 fixed, 175 same | worst 1.30s / 0.01s (24h) | 4.95s / 0.07s | differs; 2 slower than Loki cold | not locked |
-| `quality/stats-answer-transform-cost` | 3 × 5 ranges | 14 same | worst 2.29s / 0.43s (24h) | 4.96s / 0.43s | differs | not locked |
-| `quality/stats-tumbling-relabel-one-parse` | 2 × 3 ranges | 6 same | worst 0.67s / 0.02s (24h) | 2.66s / 0.03s | same | not locked |
-| `quality/stats-tumbling-relabel-one-pass` | 3 × 5 ranges | 14 same | worst 2.29s / 0.43s (24h) | 4.96s / 0.43s | differs | not locked |
-| `quality/unwrap-logfmt-narrowed-unpack` | 4 × 4 ranges | 16 same | worst 0.94s / 0.01s (24h) | 5.07s / 0.07s | same | not locked |
-| `range_function-bytes-over-time` | 1 × 4 ranges | 4 same | worst 0.50s / 0.01s (24h) | 3.40s / 0.09s | same | locked 2026-10-27 |
-| `range_function-count-over-time` | 2 × 4 ranges | 7 same | worst 0.31s / 0.01s (24h) | 3.29s / 0.08s | same | locked 2026-10-27 |
-| `range_function-rate` | 5 × 5 ranges | 14 same | worst 0.50s / 0.01s (24h) | 3.51s / 0.09s | differs | not locked |
-| `semantics/aggregation-over-binary-dropped` | 5 × 5 ranges | 11 same | worst 2.30s / 0.07s (24h-20s) | 29.53s / 0.10s | differs | not locked |
-| `semantics/binary-operand-literals-reprint` | 1 × 3 ranges | 3 same | worst 0.30s / 0.01s (24h) | 0.76s / 0.01s | same | not locked |
-| `semantics/bounded-raw-row-evaluator` | 1 × 4 ranges | 4 same | worst 0.22s / 0.01s (24h) | 0.42s † / 0.02s | same | not locked |
-| `semantics/delete-hides-rows-at-once` | 2 × 4 ranges | 8 same | worst 0.31s / 0.01s (24h) | 3.29s / 0.08s | same | locked 2026-12-12 |
-| `semantics/detected-fields-empty-answer` | 2 × 3 ranges | 6 same | worst 0.05s / 0.00s (24h) | 0.05s † / 0.01s | differs | not locked |
-| `semantics/detected-fields-no-logfmt-token-fields` | 1 × 3 ranges | 3 same | worst 0.01s / 0.00s (24h) | 0.06s † / 0.10s | differs | not locked |
-| `semantics/detected-level-filter-before-parser-pushdown` | 3 × 3 ranges | 9 same | worst 0.27s / 0.01s (24h) | 2.33s / 0.02s | same | not locked |
-| `semantics/drop-matcher-later-stage-reads-dropped-value` | 1 × 3 ranges | 3 same | worst 0.03s / 0.02s (1h) | 0.01s / 0.01s | same | not locked |
-| `semantics/empty-label-list-omits-data` | — | not measured | | | | not locked |
-| `semantics/extracted-suffix-collision` | 22 × 5 ranges | 48 same | worst 3.22s / 0.01s (24h) | 4.03s / 0.06s | same; 2 slower than Loki cold | not locked |
-| `semantics/instant-parser-probe-window` | 2 × 1 ranges | 2 same | worst 0.00s / 0.00s (instant) | 0.03s / 0.03s | same | not locked |
-| `semantics/ip-filter-json-stats-pushdown` | 2 × 3 ranges | 6 same | worst 0.50s / 0.01s (24h) | 0.37s / 0.01s | same; 2 slower than Loki cold | not locked |
-| `semantics/ip-label-filter-missing-label` | 5 × 3 ranges | 15 same | worst 0.50s / 0.01s (24h) | 0.37s / 0.01s | same; 2 slower than Loki cold | not locked |
-| `semantics/json-detected-level-error-split` | 4 × 3 ranges | 12 same | worst 1.48s / 0.01s (24h) | 4.01s / 0.06s | same | not locked |
-| `semantics/json-error-filter-metric-split-pushdown` | 5 × 3 ranges | 15 same | worst 1.40s / 0.01s (24h) | 3.55s / 0.06s | same | locked 2026-10-27 |
-| `semantics/json-extracted-metric-pushdown` | 7 × 3 ranges | 19 same | worst 3.22s / 0.01s (24h) | 4.03s / 0.06s | same; 1 slower than Loki cold | not locked |
-| `semantics/json-filter-pushdown-translated-label` | 1 × 4 ranges | 4 same | worst 3.57s / 0.01s (24h) | 2.94s / 0.09s | same | not locked |
-| `semantics/json-filter-pushdown-underscore-label` | 3 × 4 ranges | 12 same | worst 3.57s / 0.01s (24h) | 2.94s / 0.09s | same | not locked |
-| `semantics/json-filter-pushdown-ungrouped-sum` | 1 × 4 ranges | 4 same | worst 0.47s / 0.01s (24h) | 2.86s / 0.09s | same | locked 2026-10-27 |
-| `semantics/json-filter-pushdown-without-error-drop` | 3 × 5 ranges | 9 same | worst 0.49s / 0.01s (24h) | 2.86s / 0.08s | same | locked 2026-10-27 |
-| `semantics/json-label-spelling-probe` | 2 × 4 ranges | 8 same | worst 3.18s / 0.01s (24h) | 3.20s / 0.08s | same | not locked |
-| `semantics/json-metric-detected-level-derivation` | 12 × 3 ranges | 36 same | worst 1.48s / 0.01s (24h) | 4.01s / 0.06s | same | not locked |
-| `semantics/json-metric-step-wider-than-range` | 2 × 3 ranges | 6 same | worst 0.49s / 0.01s (24h) | 0.66s / 0.02s | same | not locked |
-| `semantics/json-parser-error-conditional-unpack` | — | not measured | | | | not locked |
-| `semantics/json-parser-error-fail-fast` | 4 × 4 ranges | 16 same | worst 0.32s / 0.01s (24h) | 0.49s / 0.01s | same | not locked |
-| `semantics/keep-derived-label-matcher-metric-series` | 1 × 3 ranges | 3 same | worst 0.14s / 0.01s (24h) | 0.42s / 0.01s | same | not locked |
-| `semantics/keep-leaves-labels-loki-drops` | 6 × 4 ranges | 16 same | worst 0.66s / 0.01s (24h) | 0.67s / 0.01s | same; 1 slower than Loki cold | not locked |
-| `semantics/keep-names-and-matchers` | 4 × 3 ranges | 12 same | worst 0.08s / 0.01s (24h) | 0.41s / 0.01s | same | not locked |
-| `semantics/label-browser-cold-first-listing` | 4 × 4 ranges | 16 same | worst 0.22s / 0.00s (24h) | 0.05s † / 0.05s | same | not locked |
-| `semantics/label-browser-latency-cold-and-refresh` | 8 × 4 ranges | 32 same | worst 0.23s / 0.01s (6h) | 0.04s † / 0.04s | same | locked 2026-10-27 |
-| `semantics/label-browser-moved-window-from-memory` | 4 × 4 ranges | 16 same | worst 0.22s / 0.00s (24h) | 0.05s † / 0.05s | same | locked 2026-11-25 |
-| `semantics/label-filter-before-parser-pushdown` | 2 × 4 ranges | 8 same | worst 0.68s / 0.01s (24h) | 3.11s / 0.06s | same | locked 2026-10-27 |
-| `semantics/label-filter-expression-syntax` | 3 × 4 ranges | 12 same | worst 1.31s / 0.01s (24h) | 2.62s / 0.02s | same | not locked |
-| `semantics/label-filter-numeric-equality` | 1 × 4 ranges | 4 same | worst 0.34s / 0.02s (24h) | 0.57s † / 0.53s | same | not locked |
-| `semantics/label-filter-numeric-error-label` | 6 × 3 ranges | 18 same | worst 0.38s / 0.01s (24h) | 0.76s / 0.03s | differs | not locked |
-| `semantics/label-inventory-exact-and-incremental` | 12 × 4 ranges | 48 same | worst 0.23s / 0.01s (6h) | 0.04s † / 0.04s | differs | locked 2026-10-27 |
-| `semantics/label-replace-around-ranking-and-vector` | 1 × 1 ranges | 1 same | worst 0.00s / 0.00s (instant) | 0.02s / 0.02s | same | not locked |
+| `profiles/label-filter-on-line-field` | 3 × 4 ranges | 12 same | worst 0.09s / 0.01s (24h) | 2.49s / 0.03s | same | locked 2026-10-27 |
+| `profiles/label-filter-regexp-anchoring` | 2 × 2 ranges | 4 same | worst 0.18s / 0.01s (6h) | 0.16s / 0.01s | same | not locked |
+| `profiles/stage-field-exposure` | 8 × 4 ranges | 32 same | worst 2.62s / 0.01s (24h) | 5.82s / 0.04s | same | not locked |
+| `profiles/stream-selector-regexp-anchoring` | 5 × 5 ranges | 13 same | worst 0.04s / 0.01s (6h) | 0.15s / 0.02s | same | not locked |
+| `profiles/structured-metadata-keys-per-profile` | 2 × 4 ranges | 8 same | worst 0.80s / 0.01s (24h) | 3.81s / 0.05s | same | locked 2026-10-27 |
+| `profiles/structured-metadata-label-collision` | 8 × 3 ranges | 15 same | worst 0.18s / 0.01s (3h) | 0.09s † / 0.01s | same | not locked |
+| `quality/index-volume-settled-segments` | 1 × 4 ranges | 4 same | worst 0.25s / 0.01s (24h) | 0.13s † / 0.10s | differs | not locked |
+| `quality/json-label-probe-gates` | 6 × 4 ranges | 16 same | worst 4.39s / 0.01s (24h) | 4.00s / 0.03s | same; 3 slower than Loki cold | not locked |
+| `quality/logfmt-parse-risk-candidates` | 1 × 4 ranges | 4 same | worst 1.04s / 0.01s (24h) | 6.63s / 0.06s | same | not locked |
+| `quality/mixed-explicit-order-guard-cost` | 1 × 3 ranges | 3 same | worst 1.02s / 0.01s (24h) | 0.82s / 0.02s | same; 1 slower than Loki cold | not locked |
+| `quality/numeric-filter-unpack-projection` | 3 × 3 ranges | 9 same | worst 0.45s / 0.01s (24h) | 0.54s / 0.02s | same | not locked |
+| `quality/offset-pair-side-cache` | 3 × 2 ranges | 6 same | worst 0.17s / 0.12s (6h) | 1.10s / 0.06s | same | not locked |
+| `quality/presence-guard-regexp-parse-cost` | 1 × 3 ranges | 3 same | worst 0.13s / 0.03s (24h) | 0.18s † / 0.01s | same | not locked |
+| `quality/probe-regexp-parse-cost` | 6 × 4 ranges | 18 same | worst 4.63s / 0.01s (24h) | 4.51s / 0.10s | same; 5 slower than Loki cold | not locked |
+| `quality/query-range-extent-cache-large-answer` | 3 × 5 ranges | 14 same | worst 3.13s / 0.57s (24h) | 6.04s / 0.47s | differs | not locked |
+| `quality/query-range-settled-steps` | 68 × 5 ranges | 8 faster, 4 fixed, 218 same | worst 1.80s / 0.01s (24h) | 4.87s / 0.05s | differs; 9 slower than Loki cold | not locked |
+| `quality/stats-answer-transform-cost` | 3 × 5 ranges | 14 same | worst 3.13s / 0.57s (24h) | 6.04s / 0.47s | differs | not locked |
+| `quality/stats-tumbling-relabel-one-parse` | 2 × 3 ranges | 6 same | worst 0.88s / 0.03s (24h) | 2.63s / 0.03s | same | not locked |
+| `quality/stats-tumbling-relabel-one-pass` | 3 × 5 ranges | 14 same | worst 3.13s / 0.57s (24h) | 6.04s / 0.47s | differs | not locked |
+| `quality/unwrap-logfmt-narrowed-unpack` | 4 × 4 ranges | 16 same | worst 1.39s / 0.01s (24h) | 4.72s / 0.05s | same | not locked |
+| `range_function-bytes-over-time` | 1 × 4 ranges | 4 same | worst 0.60s / 0.01s (24h) | 4.59s / 0.06s | same | locked 2026-10-27 |
+| `range_function-count-over-time` | 2 × 4 ranges | 7 same | worst 0.40s / 0.02s (24h) | 4.44s / 0.05s | same | locked 2026-10-27 |
+| `range_function-rate` | 5 × 5 ranges | 14 same | worst 0.69s / 0.01s (24h) | 4.53s / 0.10s | differs | not locked |
+| `semantics/aggregation-over-binary-dropped` | 5 × 5 ranges | 11 same | worst 3.04s / 0.12s (24h-20s) | 35.01s / 0.12s | differs | not locked |
+| `semantics/binary-operand-literals-reprint` | 1 × 3 ranges | 3 same | worst 0.49s / 0.02s (24h) | 1.02s / 0.01s | same | not locked |
+| `semantics/bounded-raw-row-evaluator` | 1 × 4 ranges | 4 same | worst 0.30s / 0.01s (24h) | 0.71s † / 0.02s | same | not locked |
+| `semantics/delete-hides-rows-at-once` | 2 × 4 ranges | 8 same | worst 0.40s / 0.02s (24h) | 4.44s / 0.05s | same | locked 2026-12-12 |
+| `semantics/detected-fields-empty-answer` | 2 × 3 ranges | 6 same | worst 0.06s / 0.00s (24h) | 0.32s † / 0.02s | same | not locked |
+| `semantics/detected-fields-no-logfmt-token-fields` | 1 × 3 ranges | 3 same | worst 0.02s / 0.00s (24h) | 0.20s † / 0.16s | same | not locked |
+| `semantics/detected-level-filter-before-parser-pushdown` | 3 × 3 ranges | 9 same | worst 0.39s / 0.01s (24h) | 2.34s / 0.03s | same; 1 slower than Loki cold | not locked |
+| `semantics/drop-matcher-later-stage-reads-dropped-value` | 1 × 3 ranges | 3 same | worst 0.02s / 0.02s (1h) | 0.02s / 0.01s | same | not locked |
+| `semantics/empty-label-list-omits-data` | 2 × 3 ranges | 6 same | worst 0.07s / 0.00s (24h) | 0.00s † / 0.00s | same | not locked |
+| `semantics/extracted-suffix-collision` | 22 × 5 ranges | 48 same | worst 4.39s / 0.01s (24h) | 4.00s / 0.03s | same; 4 slower than Loki cold | not locked |
+| `semantics/instant-parser-probe-window` | 2 × 1 ranges | 2 same | worst 0.00s / 0.00s (instant) | 0.04s / 0.04s | same | not locked |
+| `semantics/ip-filter-json-stats-pushdown` | 2 × 3 ranges | 6 same | worst 0.73s / 0.01s (24h) | 0.51s / 0.01s | same; 3 slower than Loki cold | not locked |
+| `semantics/ip-label-filter-missing-label` | 5 × 3 ranges | 15 same | worst 0.73s / 0.01s (24h) | 0.51s / 0.01s | same; 3 slower than Loki cold | not locked |
+| `semantics/json-detected-level-error-split` | 4 × 3 ranges | 12 same | worst 1.90s / 0.01s (24h) | 3.94s / 0.03s | same | not locked |
+| `semantics/json-error-filter-metric-split-pushdown` | 5 × 3 ranges | 15 same | worst 2.49s / 0.02s (24h) | 3.74s / 0.04s | same; 1 slower than Loki cold | locked 2026-10-27 |
+| `semantics/json-extracted-metric-pushdown` | 7 × 3 ranges | 19 same | worst 4.39s / 0.01s (24h) | 4.00s / 0.03s | same; 3 slower than Loki cold | not locked |
+| `semantics/json-filter-pushdown-translated-label` | 1 × 4 ranges | 4 same | worst 4.63s / 0.01s (24h) | 4.51s / 0.10s | same; 1 slower than Loki cold | not locked |
+| `semantics/json-filter-pushdown-underscore-label` | 3 × 4 ranges | 12 same | worst 4.63s / 0.01s (24h) | 4.51s / 0.10s | same; 1 slower than Loki cold | not locked |
+| `semantics/json-filter-pushdown-ungrouped-sum` | 1 × 4 ranges | 4 same | worst 0.63s / 0.01s (24h) | 4.58s / 0.08s | same | locked 2026-10-27 |
+| `semantics/json-filter-pushdown-without-error-drop` | 3 × 5 ranges | 9 same | worst 0.65s / 0.01s (24h) | 4.64s / 0.09s | same | locked 2026-10-27 |
+| `semantics/json-label-spelling-probe` | 2 × 4 ranges | 8 same | worst 4.35s / 0.01s (24h) | 4.94s / 0.07s | same | not locked |
+| `semantics/json-metric-detected-level-derivation` | 12 × 3 ranges | 36 same | worst 1.90s / 0.01s (24h) | 3.94s / 0.03s | same; 1 slower than Loki cold | not locked |
+| `semantics/json-metric-step-wider-than-range` | 2 × 3 ranges | 6 same | worst 0.66s / 0.01s (24h) | 0.61s / 0.01s | same | not locked |
+| `semantics/json-parser-error-conditional-unpack` | 2 × 1 ranges | 2 same | worst 1.10s / 0.00s (24h-120s) | 3.07s / 0.02s | same | not locked |
+| `semantics/json-parser-error-fail-fast` | 4 × 4 ranges | 16 same | worst 0.47s / 0.01s (24h) | 0.59s / 0.01s | same | not locked |
+| `semantics/keep-derived-label-matcher-metric-series` | 1 × 3 ranges | 3 same | worst 0.20s / 0.01s (24h) | 0.59s / 0.01s | same | not locked |
+| `semantics/keep-leaves-labels-loki-drops` | 6 × 4 ranges | 16 same | worst 0.97s / 0.01s (24h) | 0.81s / 0.01s | same; 1 slower than Loki cold | not locked |
+| `semantics/keep-names-and-matchers` | 4 × 3 ranges | 12 same | worst 0.11s / 0.01s (24h) | 0.51s / 0.01s | same | not locked |
+| `semantics/label-browser-cold-first-listing` | 5 × 4 ranges | 19 same | worst 0.30s / 0.00s (24h) | 0.07s † / 0.08s | same | not locked |
+| `semantics/label-browser-latency-cold-and-refresh` | 9 × 4 ranges | 35 same | worst 0.30s / 0.00s (24h) | 0.07s † / 0.08s | same | locked 2026-10-27 |
+| `semantics/label-browser-moved-window-from-memory` | 4 × 4 ranges | 16 same | worst 0.30s / 0.00s (24h) | 0.07s † / 0.08s | same | locked 2026-11-25 |
+| `semantics/label-filter-before-parser-pushdown` | 2 × 4 ranges | 8 same | worst 0.93s / 0.01s (24h) | 3.98s / 0.05s | same | locked 2026-10-27 |
+| `semantics/label-filter-expression-syntax` | 3 × 4 ranges | 12 same | worst 1.83s / 0.01s (24h) | 3.37s / 0.03s | same | not locked |
+| `semantics/label-filter-numeric-equality` | 1 × 4 ranges | 4 same | worst 0.41s / 0.01s (24h) | 0.58s † / 0.63s | same | not locked |
+| `semantics/label-filter-numeric-error-label` | 6 × 3 ranges | 18 same | worst 0.45s / 0.01s (24h) | 0.54s / 0.02s | differs | not locked |
+| `semantics/label-inventory-exact-and-incremental` | 13 × 4 ranges | 51 same | worst 0.30s / 0.00s (24h) | 0.07s † / 0.08s | differs | locked 2026-10-27 |
+| `semantics/label-replace-around-ranking-and-vector` | 1 × 1 ranges | 1 same | worst 0.00s / 0.00s (instant) | 0.03s / 0.02s | same | not locked |
 | `semantics/label-replace-instant-vector` | 1 × 1 ranges | 1 same | worst 0.00s / 0.00s (instant) | 0.01s / 0.01s | same | not locked |
-| `semantics/label-replace-new-label` | 7 × 4 ranges | 14 same | worst 0.55s / 0.01s (24h) | 0.75s / 0.01s | same | not locked |
-| `semantics/label-replace-range-binary-marker` | 1 × 3 ranges | 3 same | worst 0.07s / 0.02s (24h) | 0.35s † / 0.01s | same | not locked |
-| `semantics/labels-end-inclusive-like-loki` | 12 × 4 ranges | 48 same | worst 0.23s / 0.01s (6h) | 0.04s † / 0.04s | differs | locked 2026-10-27 |
-| `semantics/level-filter-after-stage` | 4 × 3 ranges | 12 same | worst 0.09s / 0.01s (24h) | 0.09s † / 0.01s | same | not locked |
-| `semantics/line-filter-or-alternatives` | 6 × 5 ranges | 21 same | worst 0.78s / 0.01s (24h) | 4.12s / 0.09s | same | not locked |
-| `semantics/line-format-template-functions` | 2 × 1 ranges | 2 same | worst 0.03s / 0.03s (1h) | 0.03s / 0.03s | same | not locked |
-| `semantics/line-format-template-functions-on-victorialogs` | 3 × 2 ranges | 3 same | worst 0.22s / 0.20s (instant) | 0.79s † / 0.82s | same | not locked |
-| `semantics/logfmt-filter-native-guards` | 3 × 3 ranges | 9 same | worst 0.07s / 0.02s (24h) | 0.14s † / 0.01s | same | not locked; exception |
-| `semantics/logfmt-level-group-membership-residual` | 1 × 2 ranges | 2 same | worst 0.01s / 0.00s (3h) | 0.02s † / 0.01s | same | locked 2026-12-18 |
-| `semantics/metadata-answers-include-last-24h-like-loki` | 4 × 4 ranges | 16 same | worst 0.02s / 0.01s (24h) | 0.05s † / 0.05s | differs | locked 2026-10-27 |
-| `semantics/nested-aggregation-outer-by-native-routes` | 16 × 3 ranges | 27 same | worst 0.47s / 0.01s (6h) | 1.06s / 0.05s | same | not locked |
-| `semantics/nested-value-guard` | 1 × 4 ranges | 4 same | worst 0.22s / 0.01s (24h) | 0.42s † / 0.02s | same | not locked |
-| `semantics/offset-different-per-range-vector` | 3 × 2 ranges | 6 same | worst 0.12s / 0.08s (6h) | 1.26s / 0.04s | same | not locked |
-| `semantics/ordered-logfmt-escaped-quote` | 2 × 4 ranges | 8 same | worst 0.31s / 0.01s (24h) | 0.15s / 0.01s | same; 2 slower than Loki cold | not locked |
-| `semantics/otel-name-label-filter-after-parser` | 3 × 4 ranges | 12 same | worst 3.57s / 0.01s (24h) | 2.94s / 0.09s | same | not locked |
-| `semantics/parenthesized-log-range` | 7 × 5 ranges | 25 same | worst 0.76s / 0.01s (24h) | 3.97s / 0.05s | same | locked 2026-10-27 |
-| `semantics/parsed-key-sum-skips-logfmt` | 2 × 3 ranges | 6 same | worst 0.51s / 0.01s (24h) | 0.48s / 0.01s | same; 1 slower than Loki cold | not locked |
-| `semantics/parsed-value-restriction` | 3 × 4 ranges | 12 same | worst 0.44s / 0.01s (24h) | 0.66s / 0.02s | same; 2 slower than Loki cold | not locked |
-| `semantics/parsed-value-restriction-listing-admitted-at-once` | 2 × 4 ranges | 8 same | worst 0.31s / 0.01s (24h) | 0.15s / 0.01s | same; 2 slower than Loki cold | not locked |
-| `semantics/parser-probe-drop-keeps-range` | 3 × 4 ranges | 5 same | worst 0.00s / 0.00s (instant) | 0.03s / 0.03s | same | not locked |
+| `semantics/label-replace-new-label` | 7 × 4 ranges | 14 same | worst 0.73s / 0.01s (24h) | 0.73s / 0.01s | same | not locked |
+| `semantics/label-replace-range-binary-marker` | 1 × 3 ranges | 3 same | worst 0.09s / 0.03s (24h) | 0.34s † / 0.01s | same | not locked |
+| `semantics/labels-end-inclusive-like-loki` | 12 × 4 ranges | 48 same | worst 0.30s / 0.00s (24h) | 0.07s † / 0.08s | differs | locked 2026-10-27 |
+| `semantics/level-filter-after-stage` | 4 × 3 ranges | 12 same | worst 0.12s / 0.01s (24h) | 0.10s † / 0.01s | same | not locked |
+| `semantics/line-filter-or-alternatives` | 7 × 7 ranges | 26 same | worst 1.05s / 0.01s (24h) | 3.22s / 0.04s | same | not locked |
+| `semantics/line-format-template-functions` | 2 × 1 ranges | 2 same | worst 0.04s / 0.03s (1h) | 0.05s / 0.04s | same | not locked |
+| `semantics/line-format-template-functions-on-victorialogs` | 3 × 2 ranges | 3 same | worst 0.23s / 0.25s (instant) | 0.92s † / 0.98s | same | not locked |
+| `semantics/logfmt-filter-native-guards` | 3 × 3 ranges | 9 same | worst 0.10s / 0.03s (24h) | 0.19s † / 0.01s | same | not locked; exception |
+| `semantics/logfmt-level-group-membership-residual` | 1 × 2 ranges | 2 same | worst 0.02s / 0.00s (3h) | 0.02s † / 0.00s | same | locked 2026-12-18 |
+| `semantics/metadata-answers-include-last-24h-like-loki` | 4 × 4 ranges | 16 same | worst 0.02s / 0.02s (24h) | 0.04s † / 0.03s | differs | locked 2026-10-27 |
+| `semantics/nested-aggregation-outer-by-native-routes` | 16 × 3 ranges | 27 same | worst 0.57s / 0.01s (6h) | 1.20s / 0.06s | same | not locked |
+| `semantics/nested-value-guard` | 1 × 4 ranges | 4 same | worst 0.30s / 0.01s (24h) | 0.71s † / 0.02s | same | not locked |
+| `semantics/offset-different-per-range-vector` | 3 × 2 ranges | 6 same | worst 0.17s / 0.12s (6h) | 1.10s / 0.06s | same | not locked |
+| `semantics/ordered-logfmt-escaped-quote` | 2 × 4 ranges | 8 same | worst 0.42s / 0.01s (24h) | 0.29s / 0.01s | same; 1 slower than Loki cold | not locked |
+| `semantics/otel-name-label-filter-after-parser` | 3 × 4 ranges | 12 same | worst 4.63s / 0.01s (24h) | 4.51s / 0.10s | same; 1 slower than Loki cold | not locked |
+| `semantics/parenthesized-log-range` | 7 × 5 ranges | 25 same | worst 1.02s / 0.01s (24h) | 4.26s / 0.04s | same | locked 2026-10-27 |
+| `semantics/parsed-key-sum-skips-logfmt` | 2 × 3 ranges | 6 same | worst 0.73s / 0.01s (24h) | 0.65s / 0.01s | same; 1 slower than Loki cold | not locked |
+| `semantics/parsed-value-restriction` | 3 × 4 ranges | 12 same | worst 0.66s / 0.01s (24h) | 0.77s / 0.03s | same; 1 slower than Loki cold | not locked |
+| `semantics/parsed-value-restriction-listing-admitted-at-once` | 2 × 4 ranges | 8 same | worst 0.42s / 0.01s (24h) | 0.29s / 0.01s | same; 1 slower than Loki cold | not locked |
+| `semantics/parser-probe-drop-keeps-range` | 3 × 4 ranges | 5 same | worst 0.00s / 0.00s (instant) | 0.04s / 0.04s | same | not locked |
 | `semantics/pattern-line-filter` | 4 × 1 ranges | 4 same | worst 0.02s / 0.02s (1h) | 0.02s / 0.02s | same | locked 2026-10-27 |
-| `semantics/pattern-line-filter-anchoring` | 9 × 2 ranges | 18 same | worst 0.13s / 0.01s (24h) | 0.15s / 0.01s | same | not locked |
-| `semantics/patterns-history-window-reads` | 1 × 3 ranges | 3 same | worst 0.89s / 0.05s (1h) | 0.19s / 0.18s | differs; 1 slower than Loki cold | not locked |
-| `semantics/patterns-history-window-row-bound` | 1 × 3 ranges | 3 same | worst 0.89s / 0.05s (1h) | 0.19s / 0.18s | differs; 1 slower than Loki cold | not locked |
-| `semantics/pipeline-error-text-parity` | 2 × 4 ranges | 4 same | worst 0.55s / 0.01s (24h) | 0.75s / 0.01s | same | not locked |
-| `semantics/plain-name-after-parser-reads-stream-label` | 12 × 5 ranges | 26 same | worst 0.08s / 0.02s (24h) | 0.60s † / 0.71s | same | locked 2026-10-27 |
-| `semantics/query-range-window-full-limit-reads` | 2 × 4 ranges | 8 same | worst 0.10s / 0.01s (3h) | 0.33s † / 0.34s | same | locked 2026-11-04 |
-| `semantics/query-range-window-lead-window` | 11 × 3 ranges | 29 same | worst 0.04s / 0.03s (1h) | 0.04s / 0.03s | same | not locked |
-| `semantics/ranked-parser-window-fine-step` | 3 × 2 ranges | 6 same | worst 0.01s / 0.01s (5m-200ms) | 0.02s / 0.02s | same | not locked |
-| `semantics/regexp-dot-matches-newline-on-fast-paths` | — | not measured | | | | not locked |
-| `semantics/regexp-explicit-dotall-flag-dropped-on-slow-path` | — | not measured | | | | not locked |
-| `semantics/regexp-line-filter-exact-below-vl-1-56` | — | not measured | | | | locked 2026-12-12 |
-| `semantics/series-level-aggregation-bounded-memory` | 5 × 4 ranges | 7 same | worst 2.53s / 0.01s (24h-20s) | 8.03s / 0.06s | differs | not locked |
-| `semantics/sort-offset-ratio-evaluation-failure` | 3 × 2 ranges | 6 same | worst 0.12s / 0.08s (6h) | 1.26s / 0.04s | same | not locked |
-| `semantics/stream-grouped-sum-skips-parsers` | 6 × 4 ranges | 16 same | worst 0.51s / 0.01s (24h) | 0.48s / 0.01s | same; 1 slower than Loki cold | not locked |
-| `semantics/stream-label-names-renamed` | — | not measured | | | | not locked |
-| `semantics/stream-label-shadowed-by-ingest-json-key` | 4 × 3 ranges | 12 same | worst 0.54s / 0.26s (24h) | 0.60s / 0.17s | same | not locked |
+| `semantics/pattern-line-filter-anchoring` | 9 × 2 ranges | 18 same | worst 0.17s / 0.01s (24h) | 0.14s / 0.01s | same | not locked |
+| `semantics/patterns-history-window-reads` | 1 × 3 ranges | 3 same | worst 1.02s / 0.09s (1h) | 0.18s / 0.20s | differs; 1 slower than Loki cold | not locked |
+| `semantics/patterns-history-window-row-bound` | 1 × 3 ranges | 3 same | worst 1.02s / 0.09s (1h) | 0.18s / 0.20s | differs; 1 slower than Loki cold | not locked |
+| `semantics/pipeline-error-text-parity` | 2 × 4 ranges | 4 same | worst 0.73s / 0.01s (24h) | 0.73s / 0.01s | same | not locked |
+| `semantics/plain-name-after-parser-reads-stream-label` | 12 × 5 ranges | 26 same | worst 0.11s / 0.03s (24h) | 0.73s † / 0.94s | same | locked 2026-10-27 |
+| `semantics/query-range-window-full-limit-reads` | 2 × 4 ranges | 8 same | worst 0.09s / 0.02s (3h) | 0.42s † / 0.45s | same | locked 2026-11-04 |
+| `semantics/query-range-window-lead-window` | 11 × 3 ranges | 29 same | worst 0.06s / 0.00s (24h) | 0.07s † / 0.00s | same | not locked |
+| `semantics/ranked-parser-window-fine-step` | 3 × 2 ranges | 6 same | worst 0.01s / 0.01s (80s-50ms) | 0.03s / 0.03s | same | not locked |
+| `semantics/regexp-dot-matches-newline-on-fast-paths` | 1 × 5 ranges | 5 same | worst 0.07s / 0.01s (18h) | 1.35s / 0.04s | same | not locked |
+| `semantics/regexp-explicit-dotall-flag-dropped-on-slow-path` | 2 × 5 ranges | 10 same | worst 0.09s / 0.01s (18h) | 0.30s / 0.02s | same | not locked |
+| `semantics/regexp-line-filter-exact-below-vl-1-56` | 6 × 5 ranges | 30 same | worst 0.07s / 0.01s (18h) | 1.35s / 0.04s | same | locked 2026-12-12 |
+| `semantics/series-level-aggregation-bounded-memory` | 5 × 4 ranges | 7 same | worst 3.04s / 0.12s (24h-20s) | 35.01s / 0.12s | differs | not locked |
+| `semantics/sort-offset-ratio-evaluation-failure` | 3 × 2 ranges | 6 same | worst 0.17s / 0.12s (6h) | 1.10s / 0.06s | same | not locked |
+| `semantics/stream-grouped-sum-skips-parsers` | 6 × 4 ranges | 16 same | worst 0.73s / 0.01s (24h) | 0.65s / 0.01s | same; 1 slower than Loki cold | not locked |
+| `semantics/stream-label-names-renamed` | 10 × 3 ranges | 30 same | worst 0.17s / 0.00s (24h) | 0.01s † / 0.01s | differs | not locked |
+| `semantics/stream-label-shadowed-by-ingest-json-key` | 4 × 3 ranges | 12 same | worst 0.59s / 0.39s (24h) | 0.69s / 0.21s | same | not locked |
 | `semantics/sub-second-step-grid` | 3 × 1 ranges | 3 same | worst 0.01s / 0.00s (5m-200ms) | 0.02s / 0.01s | same | not locked |
 | `semantics/template-function-parsers-and-unwrap` | 1 × 1 ranges | 1 same | worst 0.03s / 0.03s (1h) | 0.02s / 0.02s | same | not locked |
-| `semantics/translator-writes-unpack-as-unpack-json` | 9 × 4 ranges | 23 same | worst 0.03s / 0.00s (24h) | 0.50s / 0.01s | same | not locked |
-| `semantics/two-parsers-keep-one` | 4 × 3 ranges | 12 same | worst 1.90s / 0.01s (24h) | 1.11s / 0.02s | same; 5 slower than Loki cold | not locked |
-| `semantics/underscore-label-filter-on-stored-dotted-field` | 1 × 4 ranges | 4 same | worst 0.51s / 0.01s (24h) | 2.75s † / 0.07s | same | not locked |
-| `semantics/ungrouped-mixed-parser-sum-filter` | 2 × 3 ranges | 6 same | worst 0.07s / 0.02s (24h) | 0.14s † / 0.01s | same | not locked; exception |
-| `semantics/ungrouped-sum-skips-parsers` | 4 × 4 ranges | 10 same | worst 0.00s / 0.00s (24h) | 0.40s / 0.01s | same | not locked |
-| `semantics/ungrouped-sum-skips-unpack` | 8 × 4 ranges | 20 same | worst 0.03s / 0.00s (24h) | 0.50s / 0.01s | same | not locked |
-| `semantics/unpack-parser-error-not-raised` | — | not measured | | | | not locked |
-| `semantics/unwrap-bare-root-alike-keys-merge` | — | not measured | | | | not locked |
-| `semantics/unwrap-bare-root-json-nested-next-to-dotted` | — | not measured | | | | not locked |
-| `semantics/unwrap-bare-root-series-bucket-merge` | — | not measured | | | | not locked |
-| `semantics/unwrap-conversion-error` | 21 × 5 ranges | 1 faster, 2 fixed, 72 same | worst 0.95s / 0.01s (24h) | 5.06s / 0.07s | differs | not locked; exception |
-| `semantics/unwrap-conversion-error-keep-and-pattern` | — | not measured | | | | not locked |
-| `semantics/unwrap-duration-seconds` | 4 × 3 ranges | 6 same | worst 0.13s / 0.01s (24h) | 0.14s / 0.01s | same | not locked; exception |
-| `semantics/unwrap-extraction-list-alias-and-unnamed-label` | — | not measured | | | | not locked |
-| `semantics/unwrap-extraction-list-grouped-and-wide` | — | not measured | | | | not locked |
-| `semantics/unwrap-extraction-list-range-grouping-hints` | — | not measured | | | | not locked |
-| `semantics/unwrap-extraction-list-route-open` | — | not measured | | | | not locked |
-| `semantics/unwrap-first-last-per-line-range-longer-than-step` | 1 × 3 ranges | 3 same | worst 1.23s / 0.01s (24h) | 0.89s / 0.01s | same; 2 slower than Loki cold | not locked |
-| `semantics/unwrap-first-last-range-longer-than-step` | 1 × 3 ranges | 3 same | worst 0.17s / 0.01s (24h) | 0.30s / 0.01s | same | not locked |
-| `semantics/unwrap-first-last-range-timestamps` | 2 × 3 ranges | 6 same | worst 0.39s / 0.01s (24h) | 0.91s / 0.01s | same | not locked |
-| `semantics/unwrap-first-last-under-aggregation` | 4 × 3 ranges | 12 same | worst 1.23s / 0.01s (24h) | 0.89s / 0.01s | same; 2 slower than Loki cold | not locked |
-| `semantics/unwrap-gate-parsefloat-divergences` | 12 × 5 ranges | 42 same | worst 0.94s / 0.01s (24h) | 5.07s / 0.07s | same | not locked; exception |
-| `semantics/unwrap-listed-plain-key-long-window` | — | not measured | | | | not locked; exception |
-| `semantics/unwrap-rate-counter-one-sample-series` | 1 × 4 ranges | 4 same | worst 0.16s / 0.01s (24h) | 1.13s † / 0.02s | same | not locked |
-| `semantics/unwrap-rate-ungrouped-sum-per-stream` | 9 × 5 ranges | 2 faster, 2 fixed, 23 same | worst 1.30s / 0.01s (24h) | 4.95s / 0.07s | same | not locked |
-| `semantics/unwrap-sample-validity` | 14 × 4 ranges | 1 faster, 37 same | worst 0.14s / 0.01s (3h) | 0.56s † / 0.06s | same | not locked; exception |
-| `semantics/unwrap-sum-without-collapses` | 8 × 5 ranges | 4 faster, 22 same | worst 0.63s / 0.03s (24h) | 3.58s / 0.09s | same | not locked; exception |
+| `semantics/translator-writes-unpack-as-unpack-json` | 10 × 4 ranges | 26 same | worst 0.37s / 0.01s (24h) | 0.78s / 0.02s | same | not locked |
+| `semantics/two-parsers-keep-one` | 4 × 3 ranges | 12 same | worst 2.67s / 0.02s (24h) | 1.42s / 0.02s | same; 4 slower than Loki cold | not locked |
+| `semantics/underscore-label-filter-on-stored-dotted-field` | 1 × 4 ranges | 4 same | worst 0.68s / 0.01s (24h) | 4.50s † / 0.07s | same | not locked |
+| `semantics/ungrouped-mixed-parser-sum-filter` | 2 × 3 ranges | 6 same | worst 0.13s / 0.03s (24h) | 0.18s † / 0.01s | same | not locked; exception |
+| `semantics/ungrouped-sum-skips-parsers` | 4 × 4 ranges | 10 same | worst 0.00s / 0.00s (24h) | 0.41s / 0.01s | same | not locked |
+| `semantics/ungrouped-sum-skips-unpack` | 8 × 4 ranges | 20 same | worst 0.03s / 0.00s (24h) | 0.40s / 0.02s | same | not locked |
+| `semantics/unpack-parser-error-not-raised` | 1 × 3 ranges | 3 same | worst 0.37s / 0.01s (24h) | 0.78s / 0.02s | same | not locked |
+| `semantics/unwrap-bare-root-alike-keys-merge` | 2 × 3 ranges | 6 same | worst 0.06s / 0.05s (24h) | 0.01s † / 0.00s | same | not locked |
+| `semantics/unwrap-bare-root-json-nested-next-to-dotted` | 1 × 3 ranges | 3 same | worst 0.07s / 0.07s (24h) | 0.02s † / 0.01s | same | not locked |
+| `semantics/unwrap-bare-root-series-bucket-merge` | 2 × 2 ranges | 4 same | worst 0.06s / 0.02s (6h) | 0.03s / 0.01s | same | not locked |
+| `semantics/unwrap-conversion-error` | 22 × 5 ranges | 1 faster, 2 fixed, 75 same | worst 1.39s / 0.01s (24h) | 4.72s / 0.05s | differs; 2 slower than Loki cold | not locked; exception |
+| `semantics/unwrap-conversion-error-keep-and-pattern` | 1 × 3 ranges | 3 same | worst 0.02s (**400**) / 0.01s (**400**) (1h) | 0.01s / 0.01s | same | not locked |
+| `semantics/unwrap-duration-seconds` | 4 × 3 ranges | 6 same | worst 0.18s / 0.01s (24h) | 0.16s / 0.01s | same | not locked; exception |
+| `semantics/unwrap-extraction-list-alias-and-unnamed-label` | 4 × 4 ranges | 8 same | worst 0.61s / 0.02s (24h) | 0.60s / 0.05s | same; 1 slower than Loki cold | not locked |
+| `semantics/unwrap-extraction-list-grouped-and-wide` | 3 × 3 ranges | 9 same | worst 0.90s / 0.03s (24h) | 0.56s / 0.09s | same; 4 slower than Loki cold | not locked |
+| `semantics/unwrap-extraction-list-range-grouping-hints` | 1 × 3 ranges | 3 same | worst 0.06s / 0.00s (24h) | 0.16s † / 0.01s | same | not locked |
+| `semantics/unwrap-extraction-list-route-open` | 3 × 3 ranges | 9 same | worst 0.63s / 0.02s (24h) | 0.51s / 0.05s | same; 2 slower than Loki cold | not locked |
+| `semantics/unwrap-first-last-per-line-range-longer-than-step` | 1 × 3 ranges | 3 same | worst 1.46s / 0.01s (24h) | 1.16s / 0.01s | same; 1 slower than Loki cold | not locked |
+| `semantics/unwrap-first-last-range-longer-than-step` | 1 × 3 ranges | 3 same | worst 0.20s / 0.01s (24h) | 0.33s / 0.01s | same | not locked |
+| `semantics/unwrap-first-last-range-timestamps` | 2 × 3 ranges | 6 same | worst 0.52s / 0.01s (24h) | 1.04s / 0.01s | same | not locked |
+| `semantics/unwrap-first-last-under-aggregation` | 4 × 3 ranges | 12 same | worst 1.46s / 0.01s (24h) | 1.16s / 0.01s | same; 1 slower than Loki cold | not locked |
+| `semantics/unwrap-gate-parsefloat-divergences` | 12 × 5 ranges | 42 same | worst 1.39s / 0.01s (24h) | 4.72s / 0.05s | same | not locked; exception |
+| `semantics/unwrap-listed-plain-key-long-window` | 1 × 3 ranges | 3 same | worst 0.63s / 0.02s (24h) | 0.51s / 0.05s | same; 1 slower than Loki cold | not locked; exception |
+| `semantics/unwrap-rate-counter-one-sample-series` | 1 × 4 ranges | 4 same | worst 0.21s / 0.01s (24h) | 1.08s † / 0.01s | same | not locked |
+| `semantics/unwrap-rate-ungrouped-sum-per-stream` | 9 × 5 ranges | 2 faster, 2 fixed, 23 same | worst 1.80s / 0.01s (24h) | 4.87s / 0.05s | same | not locked |
+| `semantics/unwrap-sample-validity` | 14 × 4 ranges | 1 faster, 37 same | worst 0.21s / 0.01s (3h) | 0.37s † / 0.02s | same | not locked; exception |
+| `semantics/unwrap-sum-without-collapses` | 8 × 5 ranges | 4 faster, 22 same | worst 0.82s / 0.03s (24h) | 2.95s / 0.05s | same | not locked; exception |
 | `semantics/vector-aggregation-over-log-selector-status` | 4 × 2 ranges | 4 same | worst 0.00s (**400**) / 0.00s (**400**) (1h) | 0.00s / 0.00s | same | not locked |
-| `semantics/without-nested-under-aggregation` | 3 × 3 ranges | 5 same | worst 0.18s / 0.01s (6h) | 1.24s / 0.03s | same | not locked |
-| `semantics/without-over-inner-aggregation-collapses` | 3 × 3 ranges | 5 same | worst 0.18s / 0.01s (6h) | 1.24s / 0.03s | same | not locked |
-| `semantics/without-sliding-sum-folded-buckets` | 5 × 4 ranges | 16 same | worst 0.79s / 0.03s (24h) | 2.39s / 0.03s | same | locked 2026-10-28 |
-| `series-limits-and-partial-results` | 4 × 5 ranges | 20 same | worst 0.71s / 0.27s (24h) | 7.40s / 0.52s | differs | not locked |
-| `service-name-derivation` | 2 × 4 ranges | 8 same | worst 0.11s / 0.01s (24h) | 3.32s / 0.08s | same | locked 2026-10-27 |
-| `severity-detected-level-derivation` | 58 × 5 ranges | 172 same | worst 2.29s / 0.43s (24h) | 4.96s / 0.43s | same | not locked |
-| `severity-exposure-surfaces` | 9 × 3 ranges | 23 same | worst 0.13s / 0.01s (24h) | 0.53s / 0.01s | same | not locked |
-| `severity/detected-level-filter-json-level` | 26 × 4 ranges | 70 same | worst 0.41s / 0.01s (24h) | 2.30s / 0.04s | same | not locked |
-| `severity/detected-level-stage-side-effects` | 5 × 3 ranges | 15 same | worst 0.13s / 0.01s (24h) | 0.53s / 0.01s | same | not locked |
+| `semantics/without-nested-under-aggregation` | 3 × 3 ranges | 5 same | worst 0.23s / 0.01s (6h) | 1.43s / 0.03s | same | not locked |
+| `semantics/without-over-inner-aggregation-collapses` | 3 × 3 ranges | 5 same | worst 0.23s / 0.01s (6h) | 1.43s / 0.03s | same | not locked |
+| `semantics/without-sliding-sum-folded-buckets` | 5 × 4 ranges | 1 faster, 15 same | worst 1.10s / 0.03s (24h) | 2.60s / 0.03s | same | locked 2026-10-28 |
+| `series-limits-and-partial-results` | 4 × 5 ranges | 20 same | worst 1.04s / 0.37s (24h) | 12.00s / 0.64s | differs | not locked |
+| `service-name-derivation` | 2 × 4 ranges | 8 same | worst 0.16s / 0.01s (24h) | 3.89s / 0.05s | same | locked 2026-10-27 |
+| `severity-detected-level-derivation` | 58 × 5 ranges | 172 same | worst 3.13s / 0.57s (24h) | 6.04s / 0.47s | same; 3 slower than Loki cold | not locked |
+| `severity-exposure-surfaces` | 9 × 3 ranges | 23 same | worst 0.17s / 0.01s (24h) | 0.42s / 0.01s | same | not locked |
+| `severity/detected-level-filter-json-level` | 26 × 4 ranges | 70 same | worst 0.56s / 0.01s (24h) | 3.04s / 0.03s | same; 1 slower than Loki cold | not locked |
+| `severity/detected-level-stage-side-effects` | 5 × 3 ranges | 15 same | worst 0.17s / 0.01s (24h) | 0.42s / 0.01s | same | not locked |
 
 † Loki's results cache answered that cold run: not a computed time, and in no comparison.
 ‡ No row of the item was re-measured by the newest weekly run: the worst row is from the dated older run.

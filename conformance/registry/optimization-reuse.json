@@ -347,6 +347,14 @@
     "helper": "streamLabelValuesByProof",
     "uses": [
       {
+        "family": "positive literal field before name resolution",
+        "callers": [
+          "label_metadata.go#fetchPreferredLabelValues"
+        ],
+        "case": "semantics/label-browser-cold-first-listing",
+        "test": "TestUnscopedStreamLabelSingleRead"
+      },
+      {
         "family": "resolved stream field values from a selector or a column listing",
         "callers": [
           "label_metadata.go#readLabelValueFields"
@@ -360,6 +368,51 @@
         "family": "label name inventory",
         "status": "excluded",
         "reason": "A complete set of values for one name cannot establish which other names exist.",
+        "case": "semantics/label-inventory-exact-and-incremental"
+      }
+    ]
+  },
+  {
+    "mechanism": "inventory-entry-freshness",
+    "package": "internal/proxy",
+    "helper": "inventoryEntryFresh",
+    "uses": [
+      {
+        "family": "live label name confirmation",
+        "callers": ["metadata_inventory.go#answerNamesFromMemory", "metadata_inventory.go#listingRescansFineBucket"],
+        "case": "semantics/label-inventory-exact-and-incremental",
+        "test": "TestLabelsInventory_LiveEdgeConfirmsExactPieceOnce"
+      },
+      {
+        "family": "foreground inventory bucket reuse",
+        "callers": [
+          "metadata_inventory.go#fetchInventorySegment",
+          "metadata_inventory.go#fillInventorySegment",
+          "metadata_inventory.go#composeInventoryEntry",
+          "metadata_inventory.go#confirmRunBucket",
+          "metadata_inventory_count_batch.go#withCountBatch"
+        ],
+        "case": "semantics/label-inventory-exact-and-incremental",
+        "test": "TestMetadataInventory_RevalidatesByRowCount"
+      },
+      {
+        "family": "covering hour selection",
+        "callers": ["metadata_inventory.go#coverPays"],
+        "case": "semantics/label-inventory-exact-and-incremental",
+        "test": "TestLabelsInventory_CoveredEndsMatchOneFullRangeCall"
+      },
+      {
+        "family": "background inventory fills",
+        "callers": ["metadata_inventory_warm.go#warmInventoryBucket"],
+        "case": "semantics/label-inventory-warm-horizon",
+        "test": "TestInventoryWarmHorizon_FirstListingReadsOnlyLivePieces"
+      }
+    ],
+    "reviews": [
+      {
+        "family": "label values",
+        "status": "excluded",
+        "reason": "Value listings do not start a parallel label name confirmation.",
         "case": "semantics/label-inventory-exact-and-incremental"
       }
     ]
@@ -751,6 +804,95 @@
         "status": "excluded",
         "reason": "topk, bottomk, sort and sort_desc keep whole series and stddev and stdvar fold by Welford's update in their own pass (applyMatrixStddevAgg); only the foldByGrouping operators fold in the builder.",
         "case": "semantics/unwrap-extraction-list-grouped-and-wide"
+      }
+    ]
+  },
+  {
+    "mechanism": "inventory-background-room",
+    "package": "internal/proxy",
+    "helper": "backgroundRoom",
+    "uses": [
+      {
+        "family": "scheduled label inventory and preset fills",
+        "callers": ["metadata_scan_limiter.go#backendHealthy"],
+        "case": "semantics/label-inventory-warm-horizon",
+        "test": "TestInventoryWarmHorizon_YieldsToQueriesAndBusyBackend"
+      },
+      {
+        "family": "deferred initial tenant fill",
+        "callers": ["metadata_inventory_warm.go#resumeInventoryWarm"],
+        "case": "semantics/label-inventory-warm-horizon",
+        "test": "TestInventoryWarmHorizon_FirstFillRecovers"
+      }
+    ],
+    "reviews": [
+      {
+        "family": "foreground label scans and planner reads",
+        "status": "excluded",
+        "reason": "User work must retain its own admission queue, deadlines and error responses. A background recheck cannot decide whether to serve a request.",
+        "case": "limits/metadata-scan-queue-429"
+      }
+    ]
+  },
+  {
+    "mechanism": "inventory-bucket-identity",
+    "package": "internal/proxy",
+    "helper": "appendBucketSuffix",
+    "uses": [
+      {
+        "family": "inventory execution",
+        "callers": [
+          "metadata_inventory.go#inventoryBucketKey"
+        ],
+        "case": "semantics/label-inventory-exact-and-incremental",
+        "test": "TestInventoryMemoryModel"
+      },
+      {
+        "family": "memory coverage estimate",
+        "callers": [
+          "inventory_estimate.go#inventoryReadEstimate"
+        ],
+        "case": "semantics/label-inventory-exact-and-incremental",
+        "test": "TestInventoryReadEstimateAgainstTransport"
+      }
+    ],
+    "reviews": [
+      {
+        "family": "index volume",
+        "status": "excluded",
+        "reason": "Volume uses a different key format. A memory hint cannot establish volume coverage.",
+        "case": "quality/index-volume-settled-segments"
+      }
+    ]
+  },
+  {
+    "mechanism": "bounded-label-groups",
+    "package": "internal/proxy",
+    "helper": "boundedLabelGroups",
+    "uses": [
+      {
+        "family": "stream label values",
+        "callers": [
+          "label_values_stream_proof.go#boundedStreamWitnesses"
+        ],
+        "case": "semantics/label-browser-cold-first-listing",
+        "test": "TestStreamLabelProof_BoundedWitnesses"
+      },
+      {
+        "family": "derived service names",
+        "callers": [
+          "drilldown.go#serviceNameValuesFromNativeFields"
+        ],
+        "case": "semantics/label-browser-cold-first-listing",
+        "test": "TestServiceValueGroups"
+      }
+    ],
+    "reviews": [
+      {
+        "family": "label names",
+        "status": "excluded",
+        "reason": "A group of values cannot prove the set of fields.",
+        "case": "semantics/label-browser-cold-first-listing"
       }
     ]
   }

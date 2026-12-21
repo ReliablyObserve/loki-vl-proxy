@@ -1249,12 +1249,24 @@ func (l *metadataScanLimiter) backendHealthy(ctx context.Context) bool {
 	if l == nil || l.sampler == nil {
 		return true
 	}
-	s := l.signals(ctx, l.decisionAge)
+	return l.backgroundRoom(l.signals(ctx, l.decisionAge), false)
+}
+
+// After a deferral, missing evidence cannot establish recovery. Give
+// foreground waiters priority even if the latest sample shows capacity.
+func (l *metadataScanLimiter) backgroundRoom(s backendSignals, recovery bool) bool {
 	l.mu.Lock()
-	silent := l.silentLocked(s)
-	l.mu.Unlock()
-	if silent {
+	defer l.mu.Unlock()
+	if l.silentLocked(s) {
 		return false
+	}
+	if recovery {
+		if l.waiters > 0 || l.inFlight > 0 || s.failed || !s.concOK || s.selectCapacity <= 0 {
+			return false
+		}
+		if l.headroom > 0 && (!s.memOK || s.available <= 0) {
+			return false
+		}
 	}
 	if s.concOK && s.selectCapacity > 0 && s.selectCurrent >= s.selectCapacity {
 		return false
