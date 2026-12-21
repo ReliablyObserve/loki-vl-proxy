@@ -1400,20 +1400,10 @@ func encodeStatsExtentChunk(c *statsExtentChunk) ([]byte, error) {
 // statsExtentScratchBuffers are the two buffers an entry is written through.
 type statsExtentScratchBuffers struct{ entry, out []byte }
 
-// maxStatsExtentScratch bounds what is kept between entries; a larger buffer is left to the collector.
-const maxStatsExtentScratch = 16 << 20
-
 var statsExtentScratch = sync.Pool{New: func() any { return new(statsExtentScratchBuffers) }}
 
-func (s *statsExtentScratchBuffers) release() {
-	if cap(s.entry) > maxStatsExtentScratch {
-		s.entry = nil
-	}
-	if cap(s.out) > maxStatsExtentScratch {
-		s.out = nil
-	}
-	statsExtentScratch.Put(s)
-}
+// release returns the buffers to the pool, which drops them at a collection.
+func (s *statsExtentScratchBuffers) release() { statsExtentScratch.Put(s) }
 
 func appendStatsExtentBytes(b, v []byte) []byte {
 	b = binary.AppendUvarint(b, uint64(len(v)))

@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"testing"
 	"time"
@@ -23,15 +24,24 @@ func TestListDeviationAnswersAsMain(t *testing.T) {
 	_, store := exactData()
 	golden := filepath.Join("testdata", "list_deviation_main.json")
 	record := os.Getenv("LVP_RECORD_AS_MAIN") == "1"
-	want := map[string]map[string]map[string]map[int64]string{}
-	if !record {
-		raw, err := os.ReadFile(golden)
-		if err != nil {
+	// The answers are float math, and arm64 fuses a multiply and an add where amd64 does not: the last digits differ
+	// between the two, so main's answers are recorded for each architecture it runs on and held bit for bit.
+	byArch := map[string]map[string]map[string]map[string]map[int64]string{}
+	raw, err := os.ReadFile(golden)
+	if err != nil && !record {
+		t.Fatal(err)
+	}
+	if err == nil {
+		if err := json.Unmarshal(raw, &byArch); err != nil {
 			t.Fatal(err)
 		}
-		if err := json.Unmarshal(raw, &want); err != nil {
-			t.Fatal(err)
-		}
+	}
+	want := byArch[runtime.GOARCH]
+	if record {
+		want = map[string]map[string]map[string]map[int64]string{}
+		byArch[runtime.GOARCH] = want
+	} else if want == nil {
+		t.Fatalf("no answers of main recorded for %s: LVP_RECORD_AS_MAIN=1 on the main branch records them", runtime.GOARCH)
 	}
 	for _, version := range []struct{ name, modfile string }{{"v1.49.0", "go.v1.49.0.mod"}, {"v1.54.0", ""}} {
 		t.Run(version.name, func(t *testing.T) {
@@ -84,7 +94,7 @@ func TestListDeviationAnswersAsMain(t *testing.T) {
 		})
 	}
 	if record {
-		raw, err := json.MarshalIndent(want, "", " ")
+		raw, err := json.MarshalIndent(byArch, "", " ")
 		if err != nil {
 			t.Fatal(err)
 		}

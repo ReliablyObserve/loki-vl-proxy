@@ -110,10 +110,17 @@ func bareRootVerdictsReachPeers(t *testing.T, rf int, function string) {
 	for _, idx := range []int{1, 2} {
 		movedFrom, movedTo := window(time.Duration(6+idx) * time.Minute)
 		aheadBefore, servedBefore := ahead(idx), served(idx)
+		stepsBefore := readCounters(t, proxyAddrs[idx])
 		got := ask(idx, movedFrom, movedTo)
-		if ahead(idx) <= aheadBefore || served(idx) <= servedBefore {
-			t.Fatalf("replica %d: the moved window did not read ahead from the pass replica a noted (ahead +%v, served +%v)",
-				idx, ahead(idx)-aheadBefore, served(idx)-servedBefore)
+		steps := readCounters(t, proxyAddrs[idx]).minus(stepsBefore)
+		// The avg reads its stats ahead from a's pass. The sum keeps its settled steps (query_range_steps.go): the moved
+		// window is on a's step grid, so replica a's answer holds most of its steps and only the steps it lacks are read.
+		// That tail is narrower than the pass's span, which no pass key names, so no read ahead starts; the property is
+		// then that the step cache answered part of the window ("hit" or "partial") instead.
+		fromSteps := function == "sum_over_time" && ahead(idx) == aheadBefore && steps.stepsHit+steps.stepsPartial > 0
+		if served(idx) <= servedBefore || (ahead(idx) <= aheadBefore && !fromSteps) {
+			t.Fatalf("replica %d: the moved window did not read ahead from the pass replica a noted (ahead +%v, served +%v, steps hit +%v, partial +%v)",
+				idx, ahead(idx)-aheadBefore, served(idx)-servedBefore, steps.stepsHit, steps.stepsPartial)
 		}
 		requireSameMatrix(t, fmt.Sprintf("replica %d moved window", idx), got, ask(0, movedFrom, movedTo))
 	}

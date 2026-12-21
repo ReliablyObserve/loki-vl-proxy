@@ -338,16 +338,11 @@ func appendSampleTexts(entry *manualSeriesSamples, bucket int64, list string, e 
 			entry.Counts = append(entry.Counts, rangeMetricSample{ts: bucket, value: 1})
 		}
 	}
-	if cap(rows) <= maxPooledSampleRows { // a huge bucket's rows are not kept for the next one
-		clear(rows)
-		*held = rows[:0]
-		sampleRowsPool.Put(held)
-	}
+	clear(rows) // the strings point into list; the pool drops its arrays at a collection
+	*held = rows[:0]
+	sampleRowsPool.Put(held)
 	return nil
 }
-
-// maxPooledSampleRows bounds what the row pool keeps between buckets.
-const maxPooledSampleRows = 1 << 14
 
 type sampleRow struct {
 	at   int64
