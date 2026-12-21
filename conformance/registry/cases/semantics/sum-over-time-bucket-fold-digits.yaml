@@ -1,25 +1,18 @@
 id: semantics/sum-over-time-bucket-fold-digits
-title: sum_over_time over an unwrapped label adds sample by sample in Loki; the bucket merge adds bucket sums (open for buckets of several samples)
+title: sum_over_time over an unwrapped label at the root answers Loki's digits, adding the samples one by one
 proves:
   - loki_api_v1_query_range
 consumer: explore
 pending: true
 why: |
-  Loki's sum_over_time adds the samples of a window one by one in time order (a running float sum). The proxy's
-  bucket merge reads the sum of each bucket from VictoriaLogs and adds the bucket sums in time order
-  (mergeUnwrapBuckets). A bucket of one sample holds the sample itself, so the merge answers exactly; a bucket of
-  several samples holds only their float sum, so a window of decimal values can differ from Loki's in the last
-  digit (a model over 30 two-decimal values: no window differs with one sample a bucket, about 60 percent differ
-  with two to eight, for example 73560.84999999999 against 73560.85). Whole-number values add exactly in any order, so the duration rows are not affected. On the local stack the
-  logfmt list row `sum_over_time({app="payment-service"} | logfmt currency,provider,amount | unwrap amount [5m])`
-  at 6h and above answers the same series (50,755), points (1,502,509), total and top 100 series as Loki, and the
-  bounded digest of the whole matrix differs, where the 1h window equals Loki to the digit. The answer holds about
-  one sample per series window (1.5 million points over 50,755 series at a 10 s step, each sample spanning 30
-  steps), so only the few windows that hold several samples can differ by this rounding: the cause is the likely
-  one, not proven. Same class as semantics/avg-over-time-loki-mean. Open: the differing value pairs of that row are
-  not read yet (a steps-off run of the proxy against Loki on the stack, both bodies compared value by value, is
-  the one measurement that names them and shows whether another cause exists). The settled steps do not change a
-  value (the steps tests compare every answer byte for byte with the uncached one).
+  Loki's sum_over_time adds the samples of a window one by one in time order and parses each value's text with a
+  correctly rounded parser. The root merge added each bucket's VictoriaLogs sum: another order of additions, and
+  VictoriaLogs' decimal parse is not correctly rounded (1.89 reads as 1.8900000000000001), so even a bucket of one
+  sample differed. The root merge now reads each sample's time and value text (json_values) and the proxy parses
+  (unit conversions too) and adds them (exact_sample_read.go). A window of whole numbers only, with totals below
+  2^53, keeps VictoriaLogs' one sum where it is large enough for the second call to pay. Samples of one series with
+  the same timestamp are a separate case (semantics/sum-over-time-same-timestamp-order); sums under an outer
+  aggregation and the other shapes that still add in VictoriaLogs are in semantics/unwrap-exact-digits-other-shapes.
 request:
   method: GET
   path: /loki/api/v1/query_range
@@ -32,7 +25,7 @@ request:
     X-Scope-OrgID: "0"
   verify:
     blocked_by: fixture
-    reason: "needs decimal values several to a bucket; observed on the local A/B stack, not yet a recording"
+    reason: "needs decimal values several to a bucket; held by the engine recording of TestSumAndListAverageMatchLokiDigits"
 corpus:
   dimensions:
     shapes:
@@ -43,14 +36,15 @@ compare:
   expect: |
     Every point equal to Loki's text.
 gap:
-  status: open
+  status: fixed
+  fixed_by: '#2085'
   visual: none
-  visual_reason: 'the values differ in the last digits only; a panel draws them alike'
+  visual_reason: 'the values differed in the last digits only; a panel draws them alike'
   impact: api-only
   effort: M
-  area: 'internal/proxy/unwrap_samples.go (mergeUnwrapBuckets), internal/proxy/bare_root_bucket_merge.go'
+  area: 'internal/proxy/exact_sample_read.go'
   loki: 'the running float sum of the window samples in time order'
-  proxy: 'the sum of the bucket sums in time order; exact where a bucket holds one sample'
-  planned_test: 'a steps-off stack comparison of the row above, then a recorded Loki engine answer over decimal values several to a bucket'
-  note: 'Found by the bounded comparison of the A/B runtime proof (matrix_sha256 only; series, points, total and the top 100 equal). Open until the pair is read and the fix (raw rows in time chunks for float sums, as for the avg) is decided.'
+  proxy: 'the sum of the bucket sums in time order, over VictoriaLogs'' parse of the values'
+  planned_test: 'TestSumAndListAverageMatchLokiDigits (internal/proxy: Loki engine answers as text over recorded VictoriaLogs v1.49.0 and v1.54.0 answers)'
+  note: 'Found by the bounded comparison of the A/B runtime proof; the cause was read on a local Loki and VictoriaLogs.'
   clusters: []

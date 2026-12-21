@@ -25,7 +25,7 @@ why: |
 
   An operand of a binary operation (`sum_over_time(...) * 2`, `sum_over_time(a) / sum_over_time(b)`)
   is evaluated as a root of its own and names Loki's series too. The answers cached while the
-  series were the stream's and level's are fenced (`@unwrap-root-sum-series-v1:`,
+  series were the stream's and level's are fenced (`@unwrap-root-sum-series-v2:`,
   lower.WritesRootSumIdentity) on the exact, compatibility and steps caches and on cache peers.
 
   A label filter after the parser (`| json | status="500" | unwrap ...`, also `!=`, `=~` and a number comparison) is
@@ -88,6 +88,11 @@ why: |
   the unwrapped label out, an alias (`a="amount"`), a json path, a list name that is a stream label or a level, and a
   list with a label filter after it other than the unwrap's error filter keep the raw evaluator or the stats fast path:
   those series are an open difference tracked by semantics/unwrap-parsed-series-identity.
+  A sum, max or min over a list over rows that store more than their stream and level labels (a JSON line pushed with
+  VictoriaLogs' default message parsing, or structured metadata) cannot prove its series: it keeps the stats fast path,
+  one series per stream and level, without the listed labels (open, same case). The raw evaluator would name every
+  stored field on the series. Proof: TestListOverStoredJSONFieldsAnswersAsMain (sum, max and min of a json list give
+  Loki's points; every answer is the main branch's).
   Proof: TestExtractionListIdentityMatchLoki (every root function over logfmt and json lists, instant and the three
   range kinds, VictoriaLogs v1.49.0 and v1.56.0) and TestExtractionListParentHintsMatchLoki (root rows over lines with
   the keys in every order, a key missing, a key twice and a quoted value that holds a pair, lowering on and off)

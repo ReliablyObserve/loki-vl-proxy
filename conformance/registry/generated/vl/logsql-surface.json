@@ -715,6 +715,7 @@
         "internal/proxy/detected_labels_count.go",
         "internal/proxy/detected_level_presence.go",
         "internal/proxy/drilldown_burst_coalescer.go",
+        "internal/proxy/exact_sample_read.go",
         "internal/proxy/label_handlers.go",
         "internal/proxy/manual_metric_budget.go",
         "internal/proxy/metadata_inventory.go",
@@ -803,8 +804,10 @@
       "name": "json_values",
       "present_in_latest": true,
       "since": "v1.40.0",
-      "used_by_proxy": false,
-      "used_in": []
+      "used_by_proxy": true,
+      "used_in": [
+        "internal/proxy/exact_sample_read.go"
+      ]
     },
     {
       "kind": "stats",
@@ -939,6 +942,7 @@
       "used_by_proxy": true,
       "used_in": [
         "internal/proxy/absent_over_time.go",
+        "internal/proxy/exact_sample_read.go",
         "internal/proxy/metric_agg.go",
         "internal/proxy/nested_vector_fold.go",
         "internal/proxy/patterns_counts.go",
