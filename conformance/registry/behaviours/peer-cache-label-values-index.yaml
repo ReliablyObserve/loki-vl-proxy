@@ -11,7 +11,9 @@ victorialogs: |
 proxy: |
   With -label-values-indexed-cache and -label-values-index-persist-path each
   replica persists its label-values index and publishes the latest snapshot
-  in its memory under __label_values_index_snapshot:v1 (label_index.go:73).
+  in its memory under __label_values_index_snapshot:v2 (label_index.go).
+  Version 2 preserves label name case. Version 1 snapshots cannot be split
+  back into case-sensitive keys and are not used to warm a new replica.
   On start a replica restores it from its disk and, when that is missing or
   older than -label-values-index-startup-stale-threshold, from every peer
   (label_index.go:257, 340), then persists and publishes it again.

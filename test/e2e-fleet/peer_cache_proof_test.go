@@ -755,7 +755,7 @@ func patternsCount(t *testing.T, label, answer string) int {
 
 const (
 	patternsSnapshotKey    = "__patterns_snapshot:v3"
-	labelValuesSnapshotKey = "__label_values_index_snapshot:v1"
+	labelValuesSnapshotKey = "__label_values_index_snapshot:v2"
 )
 
 // conformance: quality/index-volume-settled-segments, quality/query-range-settled-steps, peer-cache-stats-extent, peer-cache-query-replies, peer-cache-metadata, peer-cache-query-range-windows, peer-cache-patterns, peer-cache-label-values-index, peer-cache-fleet-recovery, peer-cache-replication
