@@ -37,7 +37,11 @@ why: |
      quarter of the ceiling's lines. After an empty slice no identity read starts before the verdict. Within the
      ceiling the identity route's per-line read and the proxy-side fold, kept per settled step; past it the handlers'
      answer at the handlers' time (the verdict is kept on the replica for ten minutes, memory only: one one-byte entry
-     per range function and window length in the replica's size-bounded cache).
+     per range function and window length in the replica's size-bounded cache). The stored-fields proof the identity
+     read needs (the two field listings of the selection) is kept in the replica's memory for two minutes per selection and
+     tenant, over the window with its end widened to a five-minute cell, and covers a window moved on within it that
+     ended more than the freshness before the proof: a refresh reads the bound count and the line read of the steps it
+     does not hold (two reads where the base's handlers made three), not the listings again.
   2. What else could answer it: (a) fold from per-hour summaries of a window's distinct lines kept by the proxy index
      layer (each settled hour read once, in the background and under the bulk-work priority rule; a moved or refreshed
      window sums cached hours and reads the newest one); (b) a witness screen on VictoriaLogs: one count of the lines

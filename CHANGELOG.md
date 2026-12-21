@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- A refreshed or moved window of a `| logfmt` range function read through the series-identity route (for example
+  `sum without (pod) (count_over_time({app="api"} | logfmt [1m]))`) no longer lists the selection's stored fields again
+  when the proof it holds covers it: the two field listings are read over the window with its end widened to a
+  five-minute cell and kept in the replica's memory for two minutes per selection and tenant. A moved window reads the
+  line count and the line read of the steps it does not hold, two reads where the handlers' answer made three. A window
+  that ends within the freshness interval of the proof, another tenant or selection, and an expired proof read the
+  listings. The answers are unchanged.
+
 - A range function over `| logfmt --strict` or `| logfmt --keep-empty` under an aggregation, ranking or
   `label_replace` (for example `avg by (level) (count_over_time({app="api"} | logfmt --strict [5m]))`), whose
   window holds no line the flags read differently is answered as the same query without the flags: no line the strict

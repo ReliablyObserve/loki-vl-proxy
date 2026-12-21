@@ -992,7 +992,7 @@ func (p *Proxy) fetchLogfmtIdentityBuckets(ctx context.Context, plan *queryplan.
 	defer namer.close()
 	limit := p.resolvedMaxStatsQuerySeries(ctx)
 	if read {
-		if !held.covers(from, to) && !p.rootStoredFieldsHeld(ctx, statsText, from, to, "") {
+		if !held.covers(from, to) && !p.identityStoredFieldsHeld(ctx, statsText, from, to) {
 			return nil, false, nil
 		}
 		if err := p.logfmtIdentitySeriesProbe(ctx, namer, plan, grid, from, to, limit); err != nil {
