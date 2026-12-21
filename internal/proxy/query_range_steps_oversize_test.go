@@ -136,6 +136,16 @@ const oversizeQuery = `sum_over_time({app="dw"} | json | unwrap amount [40s])`
 //
 // conformance: quality/query-range-settled-steps
 func TestQueryRangeStepsOversizeKept(t *testing.T) {
+	// The bare sum and the extraction list, which the exact sample read serves and the steps keep alike.
+	for name, query := range map[string]string{
+		"bare": oversizeQuery,
+		"list": `sum_over_time({app="dw"} | json req,amount | unwrap amount [40s])`,
+	} {
+		t.Run(name, func(t *testing.T) { oversizeKept(t, query) })
+	}
+}
+
+func oversizeKept(t *testing.T, oversizeQuery string) {
 	f := newOversizeFixture(t)
 	off, on := f.proxy(t, false, 0), f.proxy(t, true, 256<<10)
 	offSrv, onSrv := oversizeServer(t, off), oversizeServer(t, on)
