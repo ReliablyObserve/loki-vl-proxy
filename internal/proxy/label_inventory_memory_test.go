@@ -9,7 +9,9 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/cache"
@@ -440,4 +442,51 @@ func TestLabelsInventory_ResponseCacheHitPrefetches(t *testing.T) {
 	if n := hourReads(); n != 1 {
 		t.Fatalf("an answer from the response cache read %d hours in the background, want the hour its window starts in", n)
 	}
+}
+
+// conformance: semantics/label-inventory-exact-and-incremental, loki_api_v1_labels
+func TestLabelsInventory_LiveEdgeConfirmsExactPieceOnce(t *testing.T) {
+	ddWarmGlobals()
+	synctest.Test(t, func(t *testing.T) {
+		time.Sleep(time.Until(ddEpoch.Add(12*time.Hour + 20*time.Minute)))
+		start := time.Now().Add(-20 * time.Minute)
+		vl := &fakeVictoriaLogs{}
+		for ts := start; ts.Before(time.Now()); ts = ts.Add(30 * time.Second) {
+			vl.add(fakeVLRow{ts: ts.UnixNano(), stream: map[string]string{"app": "api"}})
+		}
+		var reads atomic.Int32
+		target := strconv.FormatInt(start.UnixNano(), 10)
+		c := cache.New(time.Hour, 1000)
+		defer c.Close()
+		p, err := New(Config{BackendURL: "http://victorialogs.invalid", Cache: c, LogLevel: "error", MetadataInventoryParallelism: 16})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = p.Shutdown(context.Background()) }()
+		tr := &ddLatencyTransport{vl: vl, latency: ddCallLatency}
+		p.client.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			if r.URL.Path == "/select/logsql/stream_field_names" && r.URL.Query().Get("start") == target {
+				reads.Add(1)
+			}
+			return tr.RoundTrip(r)
+		})
+		p.metadataMaxStaleness = 10 * time.Second
+		p.metadataEdgeRefreshBudget = 100 * time.Millisecond
+		p.metadataInventoryPrefetch = false
+		_ = namesOnlyListing(t, p, start, time.Now())
+		settleBackground(t, p)
+		if got := reads.Swap(0); got != 1 {
+			t.Fatalf("cold first piece: %d reads", got)
+		}
+		time.Sleep(6 * time.Minute)
+		vl.add(fakeVLRow{ts: start.Add(2 * time.Minute).UnixNano(), stream: map[string]string{"app": "api", "late": "1"}})
+		got := namesOnlyListing(t, p, start, time.Now())
+		settleBackground(t, p)
+		if !contains(got, "late") {
+			t.Fatalf("missed backfill: %v", got)
+		}
+		if n := reads.Load(); n != 1 {
+			t.Fatalf("refresh first piece: %d reads, want 1", n)
+		}
+	})
 }

@@ -338,6 +338,51 @@
     ]
   },
   {
+    "mechanism": "inventory-entry-freshness",
+    "package": "internal/proxy",
+    "helper": "inventoryEntryFresh",
+    "uses": [
+      {
+        "family": "live label name confirmation",
+        "callers": ["metadata_inventory.go#answerNamesFromMemory", "metadata_inventory.go#listingRescansFineBucket"],
+        "case": "semantics/label-inventory-exact-and-incremental",
+        "test": "TestLabelsInventory_LiveEdgeConfirmsExactPieceOnce"
+      },
+      {
+        "family": "foreground inventory bucket reuse",
+        "callers": [
+          "metadata_inventory.go#fetchInventorySegment",
+          "metadata_inventory.go#fillInventorySegment",
+          "metadata_inventory.go#composeInventoryEntry",
+          "metadata_inventory.go#confirmRunBucket",
+          "metadata_inventory_count_batch.go#withCountBatch"
+        ],
+        "case": "semantics/label-inventory-exact-and-incremental",
+        "test": "TestMetadataInventory_RevalidatesByRowCount"
+      },
+      {
+        "family": "covering hour selection",
+        "callers": ["metadata_inventory.go#coverPays"],
+        "case": "semantics/label-inventory-exact-and-incremental",
+        "test": "TestLabelsInventory_CoveredEndsMatchOneFullRangeCall"
+      },
+      {
+        "family": "background inventory fills",
+        "callers": ["metadata_inventory_warm.go#warmInventoryBucket"],
+        "case": "semantics/label-inventory-warm-horizon",
+        "test": "TestInventoryWarmHorizon_FirstListingReadsOnlyLivePieces"
+      }
+    ],
+    "reviews": [
+      {
+        "family": "label values",
+        "status": "excluded",
+        "reason": "Value listings do not start a parallel label name confirmation.",
+        "case": "semantics/label-inventory-exact-and-incremental"
+      }
+    ]
+  },
+  {
     "mechanism": "metadata-segments",
     "package": "internal/proxy",
     "helper": "planInventorySegments",

@@ -63,6 +63,12 @@ why: |
   resolution read in VictoriaLogs' order. Label values and every other
   listing keep every piece.
 
+  A names listing ending in the live edge still has to read that edge.
+  For an expired exact minute or five-minute piece in the last hour
+  without a row count, the foreground plan already reads the piece.
+  TestLabelsInventory_LiveEdgeConfirmsExactPieceOnce checks that a late
+  label appears on refresh without a second scan in the background.
+
   With -metadata-max-staleness above 0 (2026-11-25), a names-only listing is
   first tried from memory (answerNamesFromMemory): every plan piece from its
   own entry or from the smallest bucket of the same UTC day that holds it,

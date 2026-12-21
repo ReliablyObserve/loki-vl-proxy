@@ -823,7 +823,9 @@ func (p *Proxy) answerNamesFromMemory(path, base string, plan []inventorySegment
 	live := nowNs - int64(p.inventoryLiveWindow())
 	recent := nowNs - int64(p.metadataMaxStaleness)
 	var unconfirmed []inventorySegment
-	usable := func(seg inventorySegment) (inventoryEntry, bool) {
+	liveEdge := plan[len(plan)-1].end > now.Add(-metadataInventorySealLag).UnixNano()
+	var deferredToListing bool
+	usable := func(seg inventorySegment, exact bool) (inventoryEntry, bool) {
 		key := inventoryBucketKey(base, seg)
 		e, ok := p.peekInventoryEntry(key)
 		if !ok {
@@ -833,7 +835,11 @@ func (p *Proxy) answerNamesFromMemory(path, base string, plan []inventorySegment
 			if e.Checked >= recent || p.inventoryConfirmedSince(key, recent) {
 				return e, true
 			}
-			unconfirmed = append(unconfirmed, seg)
+			if liveEdge && exact && p.listingRescansFineBucket(path, seg, e, nowNs) {
+				deferredToListing = true
+			} else {
+				unconfirmed = append(unconfirmed, seg)
+			}
 			return e, false
 		}
 		return e, p.inventoryEntryFresh(path, seg, e)
@@ -845,7 +851,7 @@ func (p *Proxy) answerNamesFromMemory(path, base string, plan []inventorySegment
 	var parts [][]vlValueHits
 	for _, seg := range plan {
 		if seg.level >= 0 {
-			if e, ok := usable(seg); ok {
+			if e, ok := usable(seg, true); ok {
 				if len(e.Values) > 0 {
 					evidence[seg.start-seg.start%day] = true
 				}
@@ -868,14 +874,14 @@ func (p *Proxy) answerNamesFromMemory(path, base string, plan []inventorySegment
 				found = true
 				break
 			}
-			if e, ok := usable(a); ok {
+			if e, ok := usable(a, false); ok {
 				used[a] = true
 				parts = append(parts, e.items())
 				found = true
 			}
 		}
 		if !found {
-			if len(unconfirmed) > 0 {
+			if len(unconfirmed) > 0 || deferredToListing {
 				return nil, "unconfirmed", unconfirmed
 			}
 			// The buckets that would hold the piece, which a background read
@@ -898,6 +904,14 @@ func (p *Proxy) answerNamesFromMemory(path, base string, plan []inventorySegment
 		}
 	}
 	return mergeVLValueHits(parts...), "", nil
+}
+
+// A live edge still requires the foreground listing. For an exact fine
+// bucket in the last hour, coverPays rejects an enclosing hour. When the
+// listing has expired without a row count, the foreground plan rescans it.
+// A background confirmation would race that scan in a separate flight.
+func (p *Proxy) listingRescansFineBucket(path string, seg inventorySegment, e inventoryEntry, nowNs int64) bool {
+	return seg.level >= 2 && seg.end > nowNs-int64(time.Hour) && e.Rows < 0 && !p.inventoryEntryFresh(path, seg, e)
 }
 
 // confirmInBackground confirms, in the background, the cached entries a
