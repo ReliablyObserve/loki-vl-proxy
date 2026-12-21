@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Update compress, bbolt and x/crypto while retaining the S2 format for disk records and shared stats extents.
+
 ## [2.492.0] - 2026-12-20
 
 ### Changed

@@ -108,7 +108,7 @@ func encodeDiskRecord(entry diskEntry, codec diskCodec) ([]byte, error) {
 		}()
 		switch codec {
 		case diskCodecS2:
-			encoded = s2.Encode((*scratch)[:0], value)
+			encoded = s2.Encode((*scratch)[:0], value) //nolint:staticcheck // SA1019: diskCodecS2 must remain readable after rollback.
 		case diskCodecZstd:
 			if err = initDiskRecordZstd(); err == nil {
 				encoded = diskRecordZstd.encoder.EncodeAll(value, (*scratch)[:0])
