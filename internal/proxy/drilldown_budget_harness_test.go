@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/cache"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/capability"
 )
 
 // The Drilldown request budget harness (registry drilldown/page-request-budgets).
@@ -560,6 +561,7 @@ type ddRequestKey struct{}
 
 // ddSpan is one VictoriaLogs call.
 type ddSpan struct {
+	probe       bool
 	path, query string
 	start, end  time.Time
 	request     int // the page request that started it; -1 for background work
@@ -625,6 +627,20 @@ func (t *ddLatencyTransport) RoundTrip(req *http.Request) (*http.Response, error
 	return res, nil
 }
 
+// Only the periodic worker's exact feature requests have their own budget.
+// A page request, even with identical parameters, always pays for its reads.
+func ddFeatureProbe(req *http.Request, id int) bool {
+	if id != -1 || req.Method != http.MethodGet {
+		return false
+	}
+	for _, g := range capability.Gates() {
+		if p := g.Probe; p != nil && g.Kind != capability.Safety && req.URL.Path == p.Path && req.URL.RawQuery == p.Values().Encode() {
+			return true
+		}
+	}
+	return false
+}
+
 func (t *ddLatencyTransport) record(req *http.Request, began time.Time, id int) {
 	q := req.URL.Query().Get("query")
 	if q == "" && req.Body != nil && req.GetBody != nil {
@@ -636,8 +652,9 @@ func (t *ddLatencyTransport) record(req *http.Request, began time.Time, id int) 
 			}
 		}
 	}
+	probe := ddFeatureProbe(req, id)
 	t.mu.Lock()
-	t.spans = append(t.spans, ddSpan{path: req.URL.Path, query: q, start: began, end: time.Now(), request: id})
+	t.spans = append(t.spans, ddSpan{probe: probe, path: req.URL.Path, query: q, start: began, end: time.Now(), request: id})
 	t.mu.Unlock()
 }
 
@@ -832,6 +849,7 @@ type ddResult struct {
 	// selects no request of the load started (an asynchronous cache refresh, a
 	// prefetch) that the replica sent while the load ran and settled.
 	background int
+	probes     int    // independent feature checks during this load, reported separately
 	body       string // the answer
 }
 
@@ -913,13 +931,33 @@ func (r *ddReplica) loadPage(t testing.TB, reqs []ddRequest, settle time.Duratio
 		out[i].Rounds = ddDepth(waited)
 	}
 	if len(out) > 0 {
-		for _, s := range spans {
-			if (s.request < base || s.request >= base+len(reqs)) && strings.HasPrefix(s.path, "/select/") && s.end.After(s.start) {
-				out[0].background++
-			}
+		out[0].background, out[0].probes = ddBackgroundCounts(spans, base, len(reqs))
+		if out[0].probes > 0 {
+			t.Logf("Drilldown %s: %d independent capability selects during load and settle", out[0].Name, out[0].probes)
 		}
 	}
 	return out
+}
+
+// Separate at most one round of scheduled probes per load. Any repeat,
+// late read from an earlier request, prefetch or refresh costs the page.
+func ddBackgroundCounts(spans []ddSpan, base, size int) (background, probes int) {
+	seen := make(map[[2]string]bool)
+	for _, s := range spans {
+		if (s.request >= base && s.request < base+size) || !strings.HasPrefix(s.path, "/select/") || !s.end.After(s.start) {
+			continue
+		}
+		if s.probe {
+			key := [2]string{s.path, s.query}
+			if !seen[key] {
+				seen[key] = true
+				probes++
+				continue
+			}
+		}
+		background++
+	}
+	return background, probes
 }
 
 // loadEach sends the page's requests one at a time, in page order, and returns
@@ -944,4 +982,45 @@ func ddWarmGlobals() {
 		b := windowCacheEnc.EncodeAll([]byte("warm"), nil)
 		_, _ = windowCacheDec.DecodeAll(b, nil)
 	})
+}
+
+// conformance: drilldown/page-request-budgets
+func TestDrilldownProbeAccounting(t *testing.T) {
+	n := 0
+	var spans []ddSpan
+	for _, g := range capability.Gates() {
+		p := g.Probe
+		if p == nil || g.Kind == capability.Safety {
+			continue
+		}
+		n++
+		req := httptest.NewRequest(http.MethodGet, p.Path+"?"+p.Values().Encode(), nil)
+		if !ddFeatureProbe(req, -1) || ddFeatureProbe(req, 0) {
+			t.Fatalf("%s: wrong probe attribution", g.Name)
+		}
+		span := ddSpan{path: p.Path, query: p.Query, request: -1, probe: ddFeatureProbe(req, -1), end: time.Unix(1, 0)}
+		spans = append(spans, span, span)
+		req.Method = http.MethodPost
+		if ddFeatureProbe(req, -1) {
+			t.Fatalf("%s: POST counted as a probe", g.Name)
+		}
+		req.Method = http.MethodGet
+		q := p.Values()
+		q.Set("end", "1700000000")
+		req.URL.RawQuery = q.Encode()
+		if ddFeatureProbe(req, -1) {
+			t.Fatalf("%s: background read on a different window counted as a probe", g.Name)
+		}
+	}
+	// Include a refresh, a prior request, a foreground read and a health check.
+	for _, id := range []int{-1, 0, 1} {
+		spans = append(spans, ddSpan{path: "/select/logsql/query", request: id, end: time.Unix(1, 0)})
+	}
+	spans = append(spans, ddSpan{path: "/metrics", request: -1, end: time.Unix(1, 0)})
+	if bg, probes := ddBackgroundCounts(spans, 1, 1); bg != n+2 || probes != n {
+		t.Fatalf("background=%d probes=%d, want %d and %d", bg, probes, n+2, n)
+	}
+	if n == 0 {
+		t.Fatal("no capability probes tested")
+	}
 }
