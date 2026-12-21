@@ -282,7 +282,7 @@ func (p *Proxy) queryStepsRootPrefix(r *http.Request, logqlQuery string, startNs
 	if spec.funcName == "sum_over_time" {
 		// A sum folds its buckets' partial sums in time order: the same number whichever request folded it, but not
 		// independent of the bucket grid as an extremum is, so it is kept apart from the extrema.
-		prefix = queryStepsKeyPrefix + "root-sum:v1:"
+		prefix = queryStepsKeyPrefix + "root-sum:v2:"
 	}
 	return true, prefix, ""
 }

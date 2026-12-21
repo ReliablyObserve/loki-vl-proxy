@@ -363,7 +363,7 @@ func (p *Proxy) rootWindowOf(r *http.Request, start time.Time, originalQuery str
 	}
 	c = rootChunkRead{start: start, originalQuery: originalQuery, spec: spec, manualFunc: manualFunc,
 		statsAggFunc: unwrapBucketAggOf(manualFunc, unwrapConvKeepsText(spec.unwrapConv)), exposure: exposure, startT: startT, endT: endT, step: step,
-		window: window, bucket: bucket}
+		window: window, bucket: bucket, exact: manualFunc == "sum" || manualFunc == "avg" && lower.RootListIdentity(plan)}
 	return c, query, "", true
 }
 
@@ -387,14 +387,20 @@ type rootStatsAnswer struct {
 // one read otherwise. It writes and counts nothing (rootFinishRead does), so it may run ahead of the probes.
 func (p *Proxy) rootStatsRead(ctx context.Context, c rootChunkRead, buckets int64, instant bool) rootStatsAnswer {
 	stage := time.Now()
-	if parts := rootPartsFor(buckets, c.rows, p.rootReadPartsFor()); !instant && parts >= 2 {
+	if parts := max(rootPartsFor(buckets, c.rows, p.rootReadPartsFor()), p.exactReadParts(c)); !instant && parts >= 2 {
 		// A long window is read in time parts side by side (rootPartsRead).
 		read, verdict, limitErr := p.rootPartsRead(ctx, c, parts)
 		p.rootStage("stats_read", map[bool]string{true: "parts", false: "failed"}[verdict == ""], stage)
 		return rootStatsAnswer{read: read, verdict: verdict, limitErr: limitErr}
 	}
-	read, err := p.collectRangeMetricHits(ctx, c.base, []string{dynamicSeriesHashLabel}, []string{dynamicSeriesHashLabel}, false, c.statsAggFunc, c.startT.Add(-c.window), c.endT, c.bucket)
+	metered, meter := withStatsReadMeter(ctx)
+	read, err := p.rootBuckets(metered, c, c.base, []string{dynamicSeriesHashLabel}, c.startT.Add(-c.window), c.endT)
 	p.rootStage("stats_read", map[bool]string{true: "ok", false: "failed"}[err == nil], stage)
+	if c.exact && !instant && err != nil && meter.overBytes {
+		// The listed samples passed the body bound: read the window in parts, each split again where it must.
+		parted, verdict, limitErr := p.rootPartsRead(ctx, c, 2)
+		return rootStatsAnswer{read: parted, verdict: verdict, limitErr: limitErr}
+	}
 	if err != nil {
 		// A read over the series limit, a body over the ceiling or a failed call all end in the raw evaluator: it
 		// answers the request in the ways of its mode (the partial answer of a Drilldown request, Loki's first-met
@@ -961,7 +967,7 @@ func (p *Proxy) rootStoredFields(ctx context.Context, base string, from, to time
 		}
 		streamsCh <- streamsRead{names, err}
 	}()
-	body, err := p.vlGetCoalesced(ctx, p.nativeCoalescerKey("root_stored_fields", ctx, params), "/select/logsql/field_names", params)
+	body, err := p.rootFieldNames(ctx, params)
 	streams := <-streamsCh
 	if err != nil || streams.err != nil {
 		return false, 0, false // a failed listing proves nothing

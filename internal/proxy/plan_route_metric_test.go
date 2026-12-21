@@ -619,6 +619,13 @@ func routeRootMergeRun(q string, route lower.MetricRoute, rp routeProfile, data 
 	calls = append(calls, "/select/logsql/field_names?"+listing.Encode(), "/select/logsql/stream_field_names?"+listing.Encode())
 	by := " | stats by (" + dynamicSeriesHashLabel + ") "
 	agg := unwrapBucketAggOf(strings.TrimSuffix(string(route.Op), "_over_time"), route.ExtremeText)
+	if route.Op == logql.RangeSumOverTime {
+		// The root sum lists each sample's text (exact_sample_read.go); the rows here are under the whole-number probe's.
+		agg = sampleTextStats(unwrapNumberText)
+		if _, _, field, conv, _, ok := unwrapCountingRewrite(base+by+"sum(__lvp_v) as c", func(string, string) (bool, bool) { return true, true }); ok && !unwrapConvKeepsText(conv) {
+			agg = sampleTextStats(logsql.QuoteFieldName(field))
+		}
+	}
 	counted, _, _, _, _, ok := unwrapCountingRewrite(base+by+agg+rowBucketPick(agg, by), func(string, string) (bool, bool) { return true, true })
 	if !ok {
 		return nil, fmt.Errorf("route counts the conversion errors of %q; the handlers' rewrite does not", base)

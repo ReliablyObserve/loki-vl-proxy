@@ -270,6 +270,11 @@ func rootIdentityParser(ra *queryplan.RangeAgg) (*queryplan.Parse, bool) {
 		return nil, false
 	}
 	if parser.Fields != nil {
+		// stddev and stdvar over a list keep the evaluator they had: the bucket deviations are not Loki's digits
+		// (semantics/unwrap-exact-digits-other-shapes).
+		if ra.Op == logql.RangeStddevOverTime || ra.Op == logql.RangeStdvarOverTime {
+			return nil, false
+		}
 		label := unwrapStage(ra.In).Label
 		if !listsLabel(parser, label) {
 			// The unwrapped label is not one the list extracts: every line fails the conversion, which the handlers answer.
@@ -283,6 +288,26 @@ func rootIdentityParser(ra *queryplan.RangeAgg) (*queryplan.Parse, bool) {
 		}
 	}
 	return parser, true
+}
+
+// RootListIdentity reports a root identity (RootDynamicUnwrapIdentity) whose parser is an extraction list.
+func RootListIdentity(p *queryplan.Plan) bool {
+	ra, ok := p.Root.(*queryplan.RangeAgg)
+	if !ok {
+		return false
+	}
+	parser, ok := rootIdentityParser(ra)
+	return ok && parser.Fields != nil
+}
+
+// RootLogfmtIdentity reports a root identity (RootDynamicUnwrapIdentity) whose parser is logfmt of every key.
+func RootLogfmtIdentity(p *queryplan.Plan) bool {
+	ra, ok := p.Root.(*queryplan.RangeAgg)
+	if !ok {
+		return false
+	}
+	parser, ok := rootIdentityParser(ra)
+	return ok && parser.Fields == nil && parser.Type == logql.ParserLogfmt
 }
 
 // listsLabel reports an extraction list that names label.

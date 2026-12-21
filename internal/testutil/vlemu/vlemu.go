@@ -418,6 +418,7 @@ var (
 	emuUnpackJSONRE = regexp.MustCompile(`^unpack_json from (\w+) fields \((\w+(?:, \w+)*)\)$`)
 	// filter <field>:*: the rows whose field is not empty.
 	emuFilterAnyRE = regexp.MustCompile(`^filter (\w+):\*$`)
+	emuCountNotRE  = regexp.MustCompile(`^count\(\) if \(([\w.]+):!~("(?:[^"\\]|\\.)*")\) as (\w+)$`)
 	emuFuncRE      = regexp.MustCompile(`^(\w+)\(([^)]*)\)(?: as (\w+))?$`)
 	// replace_regexp(`<expression>`, "<replacement>") at <field>: Go regexp, as VictoriaLogs runs it.
 	emuReplaceRegexpRE = regexp.MustCompile("^replace_regexp\\(`(.*)`, \"(.*)\"\\) at (\\w+)$")
@@ -578,6 +579,10 @@ func (e *Emulator) ServeStats(w http.ResponseWriter, r *http.Request) {
 		}
 		var fns []struct{ kind, alias string }
 		for _, expr := range splitStatsFuncs(m[2]) {
+			if c := emuCountNotRE.FindStringSubmatch(strings.TrimSpace(expr)); c != nil {
+				fns = append(fns, struct{ kind, alias string }{"count_not", c[3]})
+				continue
+			}
 			fm := emuFuncRE.FindStringSubmatch(strings.TrimSpace(expr))
 			if fm == nil {
 				e.T.Fatalf("emulator: unknown stats function %q in %s", expr, r.FormValue("query"))
@@ -843,9 +848,20 @@ func (e *Emulator) statsGroups(query string, by []string, funcs string, recs []e
 		}
 		g.recs = append(g.recs, rec)
 	}
-	type fn struct{ kind, arg, alias string }
+	type fn struct {
+		kind, arg, alias string
+		not              *regexp.Regexp
+	}
 	var fns []fn
 	for _, expr := range splitStatsFuncs(m[2]) {
+		if c := emuCountNotRE.FindStringSubmatch(strings.TrimSpace(expr)); c != nil {
+			pattern, err := strconv.Unquote(c[2])
+			if err != nil {
+				e.T.Fatalf("emulator: pattern %s in %s", c[2], query)
+			}
+			fns = append(fns, fn{kind: "count_not", arg: c[1], alias: c[3], not: regexp.MustCompile(pattern)})
+			continue
+		}
 		fm := emuFuncRE.FindStringSubmatch(strings.TrimSpace(expr))
 		if fm == nil {
 			e.T.Fatalf("emulator: unknown stats function %q in %s", expr, query)
@@ -854,7 +870,7 @@ func (e *Emulator) statsGroups(query string, by []string, funcs string, recs []e
 		if alias == "" {
 			alias = fm[1] + "(" + fm[2] + ")"
 		}
-		fns = append(fns, fn{fm[1], fm[2], alias})
+		fns = append(fns, fn{kind: fm[1], arg: fm[2], alias: alias})
 	}
 	var next []emuRec
 	for _, id := range order {
@@ -864,6 +880,27 @@ func (e *Emulator) statsGroups(query string, by []string, funcs string, recs []e
 			f[k] = v
 		}
 		for _, fx := range fns {
+			if fx.kind == "count_not" {
+				n := 0
+				for _, rec := range g.recs {
+					if !fx.not.MatchString(rec.f[fx.arg]) {
+						n++
+					}
+				}
+				f[fx.alias] = strconv.Itoa(n)
+				continue
+			}
+			if fx.kind == "json_values" {
+				// json_values(_time, f) lists each row's time and f, in no promised order.
+				_, field, _ := strings.Cut(fx.arg, ", ")
+				rows := make([]map[string]string, 0, len(g.recs))
+				for _, rec := range g.recs {
+					rows = append(rows, map[string]string{"_time": time.Unix(0, rec.t).UTC().Format(time.RFC3339Nano), field: rec.f[field]})
+				}
+				enc, _ := json.Marshal(rows)
+				f[fx.alias] = string(enc)
+				continue
+			}
 			if fx.kind == "row_min" || fx.kind == "row_max" {
 				// row_min(_time, f) is the row of the earliest sample (row_max the
 				// latest; the first row met wins a tie) as a JSON object of f;

@@ -11,8 +11,9 @@ import (
 // and level's (the stats fast path), where Loki's are the stream's and every parsed label's
 // (semantics/unwrap-bare-root-sum-series). For a plain extraction list this also fences cached successes where
 // Loki reports a conversion error. It is on the exact, compatibility and steps caches and their copies on
-// cache peers, through the response key.
-const rootSumIdentityResponseVersion = "@unwrap-root-sum-series-v1:"
+// cache peers, through the response key. v2 (also an average over an extraction list): answers cached while a
+// window's values were added per bucket, or read by VictoriaLogs' decimal parse, are not Loki's digits.
+const rootSumIdentityResponseVersion = "@unwrap-root-sum-series-v2:"
 
 // rootSumIdentityAfterParserVersion is the fence of a query that names a parser; no other query is screened for it.
 func rootSumIdentityAfterParserVersion(query string, jsonWord, logfmtWord bool) string {
@@ -29,7 +30,7 @@ func rootSumIdentityAfterParserVersion(query string, jsonWord, logfmtWord bool) 
 func rootSumIdentityResponseKeyVersion(query string) string {
 	query = dynamicQuery(query)
 	other := strings.Contains(query, "İ")
-	if !containsWord(query, "sum_over_time", other) || !containsWord(query, "unwrap", other) ||
+	if !containsWord(query, "sum_over_time", other) && !containsWord(query, "avg_over_time", other) || !containsWord(query, "unwrap", other) ||
 		!containsWord(query, "json", other) && !containsWord(query, "logfmt", other) {
 		return ""
 	}
