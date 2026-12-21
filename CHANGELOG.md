@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.493.0] - 2026-12-21
+
 ### Changed
 
 - A refreshed or moved window of a `| logfmt` range function read through the series-identity route (for example
