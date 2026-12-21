@@ -10,6 +10,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Update compress, bbolt and x/crypto while retaining the S2 format for disk records and shared stats extents.
+
+## [2.492.1] - 2026-12-21
+
+### Changed
+
 - After VictoriaLogs defers a tenant's first label names fill, another successful unfiltered label listing can resume it once when capacity returns.
 
 ## [2.492.0] - 2026-12-20
