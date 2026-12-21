@@ -68,6 +68,6 @@ perf:
   max_ratio: 2.0
   target_ratio: 1.0
   modes: [cold, warm, refresh]
-  locked: false
-  locked_since: null
+  locked: true
+  locked_since: '2026-12-21'
   effort_exception: null
