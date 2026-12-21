@@ -728,6 +728,33 @@
     ]
   },
   {
+    "mechanism": "inventory-background-room",
+    "package": "internal/proxy",
+    "helper": "backgroundRoom",
+    "uses": [
+      {
+        "family": "scheduled label inventory and preset fills",
+        "callers": ["metadata_scan_limiter.go#backendHealthy"],
+        "case": "semantics/label-inventory-warm-horizon",
+        "test": "TestInventoryWarmHorizon_YieldsToQueriesAndBusyBackend"
+      },
+      {
+        "family": "deferred initial tenant fill",
+        "callers": ["metadata_inventory_warm.go#resumeInventoryWarm"],
+        "case": "semantics/label-inventory-warm-horizon",
+        "test": "TestInventoryWarmHorizon_FirstFillRecovers"
+      }
+    ],
+    "reviews": [
+      {
+        "family": "foreground label scans and planner reads",
+        "status": "excluded",
+        "reason": "User work must retain its own admission queue, deadlines and error responses. A background recheck cannot decide whether to serve a request.",
+        "case": "limits/metadata-scan-queue-429"
+      }
+    ]
+  },
+  {
     "mechanism": "inventory-bucket-identity",
     "package": "internal/proxy",
     "helper": "appendBucketSuffix",
