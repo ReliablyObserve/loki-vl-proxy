@@ -7,11 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [2.492.3] - 2026-12-21
-
 ### Changed
-
-- Avoid a redundant background read when a live label listing already refreshes the same expired minute or five-minute interval.
 
 - A range function over `| logfmt --strict` or `| logfmt --keep-empty` under an aggregation, ranking or
   `label_replace` (for example `avg by (level) (count_over_time({app="api"} | logfmt --strict [5m]))`), whose
@@ -218,6 +214,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   more series over the range than the proxy holds at once (20,000), each step's few,
   is read in spans of steps whose windows hold no more lines than that, up to four
   at a time, and the spans' answers joined in step order.
+
+## [2.492.3] - 2026-12-21
+
+### Changed
+
+- Avoid a redundant background read when a live label listing already refreshes the same expired minute or five-minute interval.
 
 ## [2.492.2] - 2026-12-21
 
