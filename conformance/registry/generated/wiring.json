@@ -713,6 +713,7 @@
       "internal/proxy/metadata_inventory_warm_cardinality_test.go",
       "internal/proxy/metadata_inventory_warm_test.go",
       "internal/proxy/proxy_test.go",
+      "test/e2e-compat/compat_option_matrix_test.go",
       "test/e2e-compat/label_matcher_regexp_anchoring_test.go",
       "test/e2e-compat/label_values_exact_selector_test.go",
       "test/e2e-compat/metadata_scan_admission_test.go",
@@ -1565,6 +1566,7 @@
     ],
     "profiles/label-browse-params-ignored": [
       "internal/proxy/label_browse_cache_key_test.go",
+      "internal/proxy/label_surface_test.go",
       "internal/proxy/loki_profile_test.go",
       "test/e2e-compat/compat_option_matrix_test.go",
       "test/e2e-compat/loki_profile_parity_test.go"
@@ -6247,6 +6249,7 @@
       "loki_api_v1_label_name_values",
       "loki_api_v1_labels",
       "operator-configurable-limits",
+      "profiles/label-browse-params-ignored",
       "semantics/label-inventory-exact-and-incremental"
     ],
     "internal/proxy/label_values_alloc_test.go": [
@@ -9424,6 +9427,7 @@
     ],
     "test/e2e-compat/compat_option_matrix_test.go": [
       "loki-compatible-profile",
+      "loki_api_v1_label_name_values",
       "profiles/detected-fields-dotted-json-keys",
       "profiles/dotted-name-parse-error",
       "profiles/dotted-names-accepted-outside-loki-profile",
