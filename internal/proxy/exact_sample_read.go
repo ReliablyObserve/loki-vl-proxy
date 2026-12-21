@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -11,7 +12,10 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
+	"unicode/utf16"
+	"unicode/utf8"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translator"
@@ -180,6 +184,7 @@ func (p *Proxy) readExactBuckets(ctx context.Context, e exactRead, stats string,
 	defer func() { releaseFJParser(&statsQRFJPool, parser, 0) }()
 	series := make(map[string]manualSeriesSamples)
 	totals := make(map[string]float64)
+	var scratch []byte
 	whole := true
 	for dec.More() {
 		var res exactResult
@@ -199,7 +204,15 @@ func (p *Proxy) readExactBuckets(ctx context.Context, e exactRead, stats string,
 		for _, pair := range res.Values {
 			sec, err := strconv.ParseFloat(string(pair[0]), 64)
 			var text string
-			if err != nil || json.Unmarshal(pair[1], &text) != nil {
+			if err != nil {
+				return nil, false, &statsBucketsUnreadableError{"parse stats_query_range response: invalid point"}
+			}
+			// The value is a JSON string holding the bucket's rows, itself JSON: unescaped into one reused buffer, and
+			// one string of the bucket's size, not the two copies json.Unmarshal and a []byte conversion made.
+			var ok bool
+			if scratch, ok = unquoteJSONString(scratch[:0], pair[1]); ok {
+				text = string(scratch)
+			} else if json.Unmarshal(pair[1], &text) != nil {
 				return nil, false, &statsBucketsUnreadableError{"parse stats_query_range response: invalid point"}
 			}
 			ts := snapSlidingBucketNanos(int64(math.Round(sec*1e9)), start, bucket)
@@ -305,8 +318,246 @@ func openJSON(dec *json.Decoder, delim json.Delim) error {
 }
 
 // appendSampleTexts appends the samples of one bucket, listed as a JSON array of rows, to entry at the bucket's time,
-// in the order of their timestamps (equal ones by text, so that every read adds them alike).
+// in the order of their timestamps (equal ones by text, so that every read adds them alike). The rows are read in
+// place, with no map and no string per row; a list that is not the plain shape (an escape, a value that is not a
+// string, a repeated key, a bad time) is read by appendSampleTextsSlow, which answers it, errors included.
 func appendSampleTexts(entry *manualSeriesSamples, bucket int64, list string, e exactRead) error {
+	if !strings.HasPrefix(list, "[") {
+		return appendSampleTextsSlow(entry, bucket, list, e)
+	}
+	held := sampleRowsPool.Get().(*[]sampleRow)
+	rows, ok := scanSampleRows(list, e.textField, (*held)[:0])
+	if !ok {
+		*held = rows[:0]
+		sampleRowsPool.Put(held)
+		return appendSampleTextsSlow(entry, bucket, list, e)
+	}
+	slices.SortFunc(rows, func(a, b sampleRow) int { return cmp.Or(cmp.Compare(a.at, b.at), strings.Compare(a.text, b.text)) })
+	for _, s := range rows {
+		v, ok := convertUnwrapValue(s.text, e.conv)
+		if !ok {
+			continue // the gate keeps the values Loki reads; anything else is no sample
+		}
+		entry.Samples = append(entry.Samples, rangeMetricSample{ts: bucket, value: v})
+		if e.counts {
+			entry.Counts = append(entry.Counts, rangeMetricSample{ts: bucket, value: 1})
+		}
+	}
+	if cap(rows) <= maxPooledSampleRows { // a huge bucket's rows are not kept for the next one
+		clear(rows)
+		*held = rows[:0]
+		sampleRowsPool.Put(held)
+	}
+	return nil
+}
+
+// maxPooledSampleRows bounds what the row pool keeps between buckets.
+const maxPooledSampleRows = 1 << 14
+
+type sampleRow struct {
+	at   int64
+	text string
+}
+
+var sampleRowsPool = sync.Pool{New: func() any { rows := make([]sampleRow, 0, 256); return &rows }}
+
+// sampleRowScanner reads the plain JSON the rows come in, by position.
+type sampleRowScanner struct {
+	list string
+	i    int
+}
+
+func (r *sampleRowScanner) skip() {
+	for r.i < len(r.list) && (r.list[r.i] == ' ' || r.list[r.i] == '\n' || r.list[r.i] == '\t' || r.list[r.i] == '\r') {
+		r.i++
+	}
+}
+
+// byte consumes c after any space.
+func (r *sampleRowScanner) byte(c byte) bool {
+	r.skip()
+	if r.i < len(r.list) && r.list[r.i] == c {
+		r.i++
+		return true
+	}
+	return false
+}
+
+// str reads a string literal with no escape, no control character (JSON refuses it) and valid UTF-8.
+func (r *sampleRowScanner) str() (string, bool) {
+	r.skip()
+	if r.i >= len(r.list) || r.list[r.i] != '"' {
+		return "", false
+	}
+	end := strings.IndexByte(r.list[r.i+1:], '"')
+	if end < 0 {
+		return "", false
+	}
+	v := r.list[r.i+1 : r.i+1+end]
+	for k := 0; k < len(v); k++ {
+		if c := v[k]; c == '\\' || c < 0x20 || c >= utf8.RuneSelf && !utf8.ValidString(v) {
+			return "", false
+		}
+	}
+	r.i += end + 2
+	return v, true
+}
+
+// row reads one object: its time and the text of field. A key repeated, or a value that is not a string, is not read.
+func (r *sampleRowScanner) row(field string) (tm, text string, ok bool) {
+	if !r.byte('{') {
+		return "", "", false
+	}
+	var hasTime, hasText bool
+	if r.byte('}') {
+		return "", "", true // an empty object: both values read as empty, as a map lookup does
+	}
+	for {
+		key, kok := r.str()
+		if !kok || !r.byte(':') {
+			return "", "", false
+		}
+		val, vok := r.str()
+		if !vok {
+			return "", "", false
+		}
+		switch key {
+		case "_time":
+			if hasTime {
+				return "", "", false
+			}
+			tm, hasTime = val, true
+		case field:
+			if hasText {
+				return "", "", false
+			}
+			text, hasText = val, true
+		}
+		if r.byte(',') {
+			continue
+		}
+		return tm, text, r.byte('}')
+	}
+}
+
+// scanSampleRows reads list, a JSON array of flat objects whose values are strings written without escapes, into rows:
+// each row's time and the text of field, as substrings of list. ok is false for anything else (the caller reads it
+// the general way), and for a time that does not parse.
+func scanSampleRows(list, field string, rows []sampleRow) (_ []sampleRow, ok bool) {
+	r := &sampleRowScanner{list: list}
+	if !r.byte('[') {
+		return rows, false
+	}
+	if r.byte(']') {
+		r.skip()
+		return rows, r.i == len(list)
+	}
+	for {
+		tm, text, rok := r.row(field)
+		if !rok {
+			return rows, false
+		}
+		at, tok := parseVLTimeNanos(tm)
+		if !tok {
+			return rows, false
+		}
+		rows = append(rows, sampleRow{at: at, text: text})
+		if r.byte(',') {
+			continue
+		}
+		if !r.byte(']') {
+			return rows, false
+		}
+		r.skip()
+		return rows, r.i == len(list)
+	}
+}
+
+// unquoteJSONString appends the value of the JSON string literal raw (its quotes included) to dst. ok is false for
+// what it does not read the way encoding/json does (invalid UTF-8, a surrogate escape that is not a pair, an unknown
+// escape): the caller then asks encoding/json.
+func unquoteJSONString(dst, raw []byte) (_ []byte, ok bool) {
+	if len(raw) < 2 || raw[0] != '"' || raw[len(raw)-1] != '"' || !utf8.Valid(raw) {
+		return dst, false
+	}
+	in := raw[1 : len(raw)-1]
+	for len(in) > 0 {
+		at := bytes.IndexByte(in, '\\')
+		if at < 0 {
+			return append(dst, in...), true
+		}
+		dst = append(dst, in[:at]...)
+		in = in[at+1:]
+		if len(in) == 0 {
+			return dst, false
+		}
+		c := in[0]
+		in = in[1:]
+		switch c {
+		case '"', '\\', '/':
+			dst = append(dst, c)
+		case 'b':
+			dst = append(dst, '\b')
+		case 'f':
+			dst = append(dst, '\f')
+		case 'n':
+			dst = append(dst, '\n')
+		case 'r':
+			dst = append(dst, '\r')
+		case 't':
+			dst = append(dst, '\t')
+		case 'u':
+			r, rest, hok := hex4(in)
+			if !hok {
+				return dst, false
+			}
+			in = rest
+			if utf16.IsSurrogate(r) {
+				if len(in) < 2 || in[0] != '\\' || in[1] != 'u' {
+					return dst, false
+				}
+				r2, rest2, hok2 := hex4(in[2:])
+				if !hok2 {
+					return dst, false
+				}
+				if r = utf16.DecodeRune(r, r2); r == utf8.RuneError {
+					return dst, false
+				}
+				in = rest2
+			}
+			dst = utf8.AppendRune(dst, r)
+		default:
+			return dst, false
+		}
+	}
+	return dst, true
+}
+
+// hex4 reads four hex digits.
+func hex4(b []byte) (rune, []byte, bool) {
+	if len(b) < 4 {
+		return 0, b, false
+	}
+	var r rune
+	for _, c := range b[:4] {
+		switch {
+		case c >= '0' && c <= '9':
+			c -= '0'
+		case c >= 'a' && c <= 'f':
+			c = c - 'a' + 10
+		case c >= 'A' && c <= 'F':
+			c = c - 'A' + 10
+		default:
+			return 0, b, false
+		}
+		r = r<<4 | rune(c)
+	}
+	return r, b[4:], true
+}
+
+// appendSampleTextsSlow is appendSampleTexts for any JSON the rows may come in: one map per row. The reader below
+// answers the plain shape VictoriaLogs writes and hands every other to this one.
+func appendSampleTextsSlow(entry *manualSeriesSamples, bucket int64, list string, e exactRead) error {
 	if !strings.HasPrefix(list, "[") {
 		// A bucket holding a NaN value is that value (unwrapNaN.apply).
 		v, err := strconv.ParseFloat(list, 64)

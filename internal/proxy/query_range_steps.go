@@ -1109,6 +1109,8 @@ func parseQueryStepsAnswer(body []byte, grid queryStepsGrid, from, to int64) (*s
 		return nil, false
 	}
 	s := &statsExtentScanner{b: body, i: at + len(head)}
+	// Every point but a series' first follows a "],[", and every series starts with one point: the bound on the points.
+	s.arena = make([]statsExtentPoint, 0, bytes.Count(body[s.i:], []byte("],["))+bytes.Count(body[s.i:], []byte(`"values":[`)))
 	f := &statsExtentFragment{from: from, to: to, readAt: cache.Now().UnixNano()}
 	prefix := string(body[:s.i])
 	seen := map[string]bool{}
@@ -1160,6 +1162,7 @@ func scanQueryStepsSeries(s *statsExtentScanner, grid queryStepsGrid, from, to i
 	if !s.eat(`,"values":[`) {
 		return nil, false
 	}
+	series.points = s.arenaRest()
 	for !s.at(']') {
 		if len(series.points) > 0 && !s.eat(",") {
 			return nil, false
@@ -1191,6 +1194,7 @@ func scanQueryStepsSeries(s *statsExtentScanner, grid queryStepsGrid, from, to i
 	if !s.eat("]}") || len(series.points) == 0 {
 		return nil, false
 	}
+	series.points = s.arenaTake(series.points)
 	return series, true
 }
 

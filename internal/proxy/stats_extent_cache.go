@@ -1040,6 +1040,28 @@ func parseStatsExtentFragment(body []byte, req *statsExtentRequest, from, to int
 type statsExtentScanner struct {
 	b []byte
 	i int
+	// arena, when set, is where the points of the series read go: one array for the whole answer, sized once from its
+	// text, so a series' points do not grow by doubling (which allocated about three times their size).
+	arena []statsExtentPoint
+}
+
+// arenaRest is the unused part of the arena, empty, for the next series' points: appends stay inside it.
+func (s *statsExtentScanner) arenaRest() []statsExtentPoint {
+	if cap(s.arena) > len(s.arena) {
+		return s.arena[len(s.arena):len(s.arena)]
+	}
+	return nil
+}
+
+// arenaTake fixes points, read through arenaRest, as the series' own window of the arena (its capacity ends with it,
+// so an append cannot reach the next series); points that outgrew the arena are left as they are.
+func (s *statsExtentScanner) arenaTake(points []statsExtentPoint) []statsExtentPoint {
+	n := len(points)
+	if n == 0 || n > cap(s.arena)-len(s.arena) || &points[0] != &s.arena[:len(s.arena)+1][len(s.arena)] {
+		return points
+	}
+	s.arena = s.arena[:len(s.arena)+n]
+	return points[:n:n]
 }
 
 func (s *statsExtentScanner) at(c byte) bool { return s.i < len(s.b) && s.b[s.i] == c }
@@ -1224,14 +1246,24 @@ type statsExtentChunk = statsExtentFragment
 func (c *statsExtentChunk) slice(from, to int64) *statsExtentFragment {
 	out := &statsExtentFragment{from: max(c.from, from), to: statsExtentMin(c.to, to), names: c.names, readAt: c.readAt}
 	for _, series := range c.series {
-		var points []statsExtentPoint
-		for _, point := range series.points {
-			if point.k >= out.from && point.k <= out.to {
-				points = append(points, point)
+		// A series' points are in bucket order: the range is a window of them, shared and not copied (its capacity ends
+		// with it, so an append never writes into the entry it came from).
+		if !slices.IsSortedFunc(series.points, func(a, b statsExtentPoint) int { return cmp.Compare(a.k, b.k) }) {
+			var points []statsExtentPoint // not in bucket order: every point is asked, as before
+			for _, point := range series.points {
+				if point.k >= out.from && point.k <= out.to {
+					points = append(points, point)
+				}
 			}
+			if len(points) > 0 {
+				out.series = append(out.series, &statsExtentSeries{name: series.name, metric: series.metric, labelKey: series.labelKey, points: points})
+			}
+			continue
 		}
-		if len(points) > 0 {
-			out.series = append(out.series, &statsExtentSeries{name: series.name, metric: series.metric, labelKey: series.labelKey, points: points})
+		lo, _ := slices.BinarySearchFunc(series.points, out.from, func(p statsExtentPoint, k int64) int { return cmp.Compare(p.k, k) })
+		hi, _ := slices.BinarySearchFunc(series.points, out.to+1, func(p statsExtentPoint, k int64) int { return cmp.Compare(p.k, k) })
+		if lo < hi {
+			out.series = append(out.series, &statsExtentSeries{name: series.name, metric: series.metric, labelKey: series.labelKey, points: series.points[lo:hi:hi]})
 		}
 	}
 	return out
@@ -1316,7 +1348,20 @@ func mergeStatsExtentChunks(old, read *statsExtentChunk) *statsExtentChunk {
 // encodeStatsExtentChunk writes an entry: its range, read time, names and
 // series with their points as VictoriaLogs wrote them, s2-compressed.
 func encodeStatsExtentChunk(c *statsExtentChunk) ([]byte, error) {
-	var b []byte
+	// Two scratch buffers, kept between calls: the entry's bytes and S2's output. What the cache keeps is the compact copy.
+	scratch := statsExtentScratch.Get().(*statsExtentScratchBuffers)
+	defer scratch.release()
+	need := 3*binary.MaxVarintLen64 + binary.MaxVarintLen64
+	for _, name := range c.names {
+		need += len(name) + binary.MaxVarintLen64
+	}
+	for _, series := range c.series {
+		need += len(series.metric) + len(series.labelKey) + 16 // an estimate: a longer entry makes append grow
+		for _, point := range series.points {
+			need += len(point.raw) + 4
+		}
+	}
+	b := slices.Grow(scratch.entry[:0], need)
 	b = binary.AppendVarint(b, c.from)
 	b = binary.AppendVarint(b, c.to)
 	b = binary.AppendVarint(b, c.readAt)
@@ -1343,15 +1388,31 @@ func encodeStatsExtentChunk(c *statsExtentChunk) ([]byte, error) {
 			b = appendStatsExtentBytes(b, point.raw)
 		}
 	}
-	encoded := s2.Encode(nil, b) //nolint:staticcheck // SA1019: mixed-version peers read the existing S2 extent format.
-	if cap(encoded) != len(encoded) {
-		// Cache owners charge len, but retain the entire backing allocation.
-		// Release S2's worst-case output capacity before handing it to them.
-		compact := make([]byte, len(encoded))
-		copy(compact, encoded)
-		encoded = compact
+	scratch.entry = b
+	scratch.out = slices.Grow(scratch.out[:0], s2.MaxEncodedLen(len(b)))
+	encoded := s2.Encode(scratch.out[:cap(scratch.out)], b) //nolint:staticcheck // SA1019: mixed-version peers read the existing S2 extent format.
+	// Cache owners charge len, but retain the entire backing allocation: hand them a copy of exactly the size.
+	compact := make([]byte, len(encoded))
+	copy(compact, encoded)
+	return compact, nil
+}
+
+// statsExtentScratchBuffers are the two buffers an entry is written through.
+type statsExtentScratchBuffers struct{ entry, out []byte }
+
+// maxStatsExtentScratch bounds what is kept between entries; a larger buffer is left to the collector.
+const maxStatsExtentScratch = 16 << 20
+
+var statsExtentScratch = sync.Pool{New: func() any { return new(statsExtentScratchBuffers) }}
+
+func (s *statsExtentScratchBuffers) release() {
+	if cap(s.entry) > maxStatsExtentScratch {
+		s.entry = nil
 	}
-	return encoded, nil
+	if cap(s.out) > maxStatsExtentScratch {
+		s.out = nil
+	}
+	statsExtentScratch.Put(s)
 }
 
 func appendStatsExtentBytes(b, v []byte) []byte {
@@ -1379,6 +1440,9 @@ func decodeStatsExtentChunk(raw []byte) (*statsExtentChunk, error) {
 	if count > uint64(len(b)) {
 		return nil, errStatsExtentCorrupt
 	}
+	if count > 0 && count <= uint64(len(b)-d.i)/4 { // a series takes four bytes at least: the size is the entry's, not a claimed count's
+		c.series = make([]*statsExtentSeries, 0, count)
+	}
 	for range count {
 		i := d.uvarint()
 		series := &statsExtentSeries{metric: d.bytes(), labelKey: d.bytes()}
@@ -1391,6 +1455,9 @@ func decodeStatsExtentChunk(raw []byte) (*statsExtentChunk, error) {
 			return nil, errStatsExtentCorrupt
 		}
 		k := c.from
+		if points > 0 && points <= uint64(len(b)-d.i)/2 { // a point takes two bytes at least
+			series.points = make([]statsExtentPoint, 0, points)
+		}
 		for range points {
 			k += int64(d.uvarint())
 			series.points = append(series.points, statsExtentPoint{k: k, raw: d.bytes()})
