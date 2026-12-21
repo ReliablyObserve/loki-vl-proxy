@@ -2497,6 +2497,17 @@ func (p *Proxy) proxyBareParserMetricQueryRange(w http.ResponseWriter, r *http.R
 	if served {
 		return
 	}
+	// The merge declined: a query whose series the rows' stored fields leave unproven keeps the stats fast path it
+	// had before the merge served it (rootListUnproven).
+	if p.rootListUnproven(r.Context(), originalQuery, spec, startNanos, endNanos) {
+		if raw != nil {
+			raw.stop()
+		}
+		if p.tryUnwrapViaStatsFastPath(w, r, start, originalQuery, spec, startNanos, endNanos, stepNanos) {
+			return
+		}
+		raw = nil
+	}
 	series, err := p.rawBareResult(r.Context(), raw, rawRead)
 	if err != nil && rawMeter.over && p.serveRawChunks(w, r, start, originalQuery, spec, startNanos, endNanos, stepNanos) {
 		// Oversized raw reads split at step boundaries (bare_raw_chunks.go).
