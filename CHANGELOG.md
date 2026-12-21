@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.492.3] - 2026-12-21
+
 ### Changed
 
 - Avoid a redundant background read when a live label listing already refreshes the same expired minute or five-minute interval.
