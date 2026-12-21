@@ -1,6 +1,6 @@
 {
- "commit": "a2a0072b06cc",
- "date": "2026-12-20",
+ "commit": "4217686e049b",
+ "date": "2026-12-21",
  "errors": {
   "recorded": {
    "comparable_rows": 248,
@@ -18,51 +18,51 @@
  },
  "loki": "3.7.10",
  "perf_weekly": {
-  "date": "2026-12-14",
+  "date": "2026-12-21",
   "loki_version": "3.7.10",
-  "pairs": 637,
-  "faster": 404,
-  "par": 219,
-  "slower": 14,
+  "pairs": 701,
+  "faster": 402,
+  "par": 272,
+  "slower": 27,
   "distribution": [
    {
+    "above": 6,
+    "below": 414,
+    "between": 23,
+    "close": 320,
+    "profile": "loki-defaults",
+    "request": "first",
+    "rows": 763
+   },
+   {
     "above": 3,
-    "below": 418,
-    "between": 11,
-    "close": 262,
-    "profile": "loki-defaults",
-    "request": "first",
-    "rows": 694
-   },
-   {
-    "above": 1,
-    "below": 236,
-    "between": 1,
-    "close": 709,
+    "below": 159,
+    "between": 2,
+    "close": 906,
     "profile": "loki-defaults",
     "request": "repeat",
-    "rows": 947
+    "rows": 1070
    },
    {
-    "above": 2,
-    "below": 350,
-    "between": 15,
-    "close": 191,
+    "above": 7,
+    "below": 365,
+    "between": 27,
+    "close": 192,
     "profile": "aligned",
     "request": "first",
-    "rows": 558
+    "rows": 591
    },
    {
-    "above": 1,
-    "below": 11,
-    "between": 1,
-    "close": 660,
+    "above": 6,
+    "below": 15,
+    "between": 3,
+    "close": 715,
     "profile": "aligned",
     "request": "repeat",
-    "rows": 673
+    "rows": 739
    }
   ],
-  "over_2x_rows": 7
+  "over_2x_rows": 6
  },
  "red": true,
  "registry": {
@@ -102,9 +102,9 @@
    "tree fact differs: outermost operation": 4
   },
   "live_check": {
-   "conclusion": "success",
-   "date": "2026-12-20",
-   "url": "https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/50570288858",
+   "conclusion": "cancelled",
+   "date": "2026-12-21",
+   "url": "https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/50754309205",
    "workflow": "query-corpus.yaml"
   },
   "recorded_file": "conformance/registry/grammar-sweep.json"
