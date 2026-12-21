@@ -291,3 +291,42 @@ func TestCompat_OptionMatrixAgainstStack(t *testing.T) {
 		})
 	}
 }
+
+// One value per label keeps the extension and Loki comparable. Warming the
+// first spelling must not satisfy the second spelling, in either order.
+//
+// conformance: profiles/label-browse-params-ignored, loki_api_v1_label_name_values
+func TestCompat_IndexedLabelCase(t *testing.T) {
+	now := time.Now()
+	pushStream(t, now.Add(-30*time.Second), streamDef{
+		Labels: map[string]string{"app": "browse-case", "browse_case": "lower", "Browse_case": "upper"},
+		Lines:  []string{"indexed browse"},
+	})
+	forceVLFlush(t)
+	params := url.Values{"limit": {"10"}, "start": {strconv.FormatInt(now.Add(-time.Hour).UnixNano(), 10)}, "end": {strconv.FormatInt(now.UnixNano(), 10)}}
+	value := func(base, name string) string {
+		t.Helper()
+		code, raw := rejectedQueryGet(t, base, "/loki/api/v1/label/"+name+"/values", params, "0", nil)
+		var answer struct {
+			Status string
+			Data   []string
+		}
+		if code != http.StatusOK || json.Unmarshal(raw, &answer) != nil || answer.Status != "success" || len(answer.Data) != 1 {
+			t.Fatalf("%s %s: %d %s", base, name, code, raw)
+		}
+		return answer.Data[0]
+	}
+	const a, b = "browse_case", "Browse_case"
+	want := map[string]string{a: value(lokiURL, a), b: value(lokiURL, b)}
+	if want[a] == want[b] {
+		t.Fatal("fixture needs distinct values")
+	}
+	for _, order := range [][2]string{{a, b}, {b, a}} {
+		base := inProcessMatrixProxy(t, matrixCombo{style: proxy.LabelStyleUnderscores, mode: proxy.MetadataFieldModeTranslated, indexed: true, browse: "auto", dotted: "auto"})
+		for _, name := range order {
+			if got := value(base, name); got != want[name] {
+				t.Errorf("order %v: %s returned %q, Loki returned %q", order, name, got, want[name])
+			}
+		}
+	}
+}

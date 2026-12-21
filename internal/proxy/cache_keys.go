@@ -96,6 +96,15 @@ func (p *Proxy) exactFieldSampleWindow(endpoint string, r *http.Request) bool {
 	return endpoint == "detected_fields" && r.FormValue("line_limit") != "" && p.fieldsSampleOnly(r.Context())
 }
 
+// A previous indexed replica could also populate a plain answer during a
+// background refresh. Isolate all its value responses, including peer hits.
+func (p *Proxy) requestReadCacheVersion(endpoint string) string {
+	if endpoint == "label_values" && p != nil && p.labelValuesIndexedCache {
+		return labelMetadataCacheKeyVersion + "+indexed-case-v2"
+	}
+	return readCacheKeyVersion(endpoint)
+}
+
 // readCacheKeyVersion returns the key version segment for endpoint, if any.
 func readCacheKeyVersion(endpoint string) string {
 	switch endpoint {
@@ -164,7 +173,7 @@ func (p *Proxy) canonicalReadCacheKey(endpoint, orgID string, r *http.Request, e
 		if authScope != "" {
 			extraParts = append(extraParts, "auth:"+authScope)
 		}
-		computed := computeCanonicalReadCacheKey(endpoint, orgID, r, exactWindow, p.ignoresLabelBrowseParams(endpoint), extraParts...)
+		computed := p.computeCanonicalReadCacheKey(endpoint, orgID, r, exactWindow, p.ignoresLabelBrowseParams(endpoint), extraParts...)
 		if fence := p.readCacheKeyTTLFence(endpoint); fence != "" {
 			computed += fence
 		}
@@ -185,7 +194,7 @@ func (p *Proxy) canonicalReadCacheKey(endpoint, orgID string, r *http.Request, e
 	if authScope != "" {
 		extraParts = append(extraParts, "auth:"+authScope)
 	}
-	key := computeCanonicalReadCacheKey(endpoint, orgID, r, exactWindow, p.ignoresLabelBrowseParams(endpoint), extraParts...)
+	key := p.computeCanonicalReadCacheKey(endpoint, orgID, r, exactWindow, p.ignoresLabelBrowseParams(endpoint), extraParts...)
 	if fence := p.readCacheKeyTTLFence(endpoint); fence != "" {
 		key += fence
 	}
@@ -214,10 +223,10 @@ func buildCanonicalReadCacheMemoKey(endpoint, orgID string, r *http.Request, ext
 	return key, true
 }
 
-func computeCanonicalReadCacheKey(endpoint, orgID string, r *http.Request, exactWindow, ignoreBrowse bool, extraParts ...string) string {
+func (p *Proxy) computeCanonicalReadCacheKey(endpoint, orgID string, r *http.Request, exactWindow, ignoreBrowse bool, extraParts ...string) string {
 	params := readCacheRequestParams(r)
 	normalizeReadCacheParams(endpoint, params, exactWindow, ignoreBrowse)
-	return readCacheKeyFromParams(endpoint, orgID, r, params, ignoreBrowse, extraParts...)
+	return p.readCacheKeyFromParams(endpoint, orgID, r, params, ignoreBrowse, extraParts...)
 }
 
 // readCacheRequestParams is a copy of the request's parameters as the read
@@ -239,7 +248,7 @@ func readCacheRequestParams(r *http.Request) url.Values {
 // readCacheKeyFromParams is computeCanonicalReadCacheKey after the window
 // normalisation: the endpoint's own parameter forms, the key version, the
 // extra parts and the encoded parameters.
-func readCacheKeyFromParams(endpoint, orgID string, r *http.Request, params url.Values, ignoreBrowse bool, extraParts ...string) string {
+func (p *Proxy) readCacheKeyFromParams(endpoint, orgID string, r *http.Request, params url.Values, ignoreBrowse bool, extraParts ...string) string {
 	switch endpoint {
 	case "detected_fields", "detected_field_values", "detected_labels":
 		params.Set("limit", strconv.Itoa(parseDetectedLineLimit(r)))
@@ -252,7 +261,7 @@ func readCacheKeyFromParams(endpoint, orgID string, r *http.Request, params url.
 
 	parts := make([]string, 0, 5+len(extraParts))
 	parts = append(parts, endpoint, orgID)
-	if version := readCacheKeyVersion(endpoint); version != "" {
+	if version := p.requestReadCacheVersion(endpoint); version != "" {
 		parts = append(parts, version)
 	}
 	if ignoreBrowse {

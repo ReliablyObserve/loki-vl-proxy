@@ -20,7 +20,10 @@ why: |
   response cache key either (/labels and /label/{name}/values), so a request
   with them and the plain request share one entry, on one replica and through
   the peer tier; the keys carry "@params-ignored-v1" there. With the browse
-  extensions on the keys are unchanged.
+  extensions on, indexed value pages keep label names case-sensitive. The
+  TestCompat_IndexedLabelCase fixture requests /label/browse_case/values
+  and /label/Browse_case/values with limit=10 in both orders. Each has one
+  distinct value, so both pages must match Loki even in indexed mode.
 request:
   method: GET
   path: /loki/api/v1/label/service_name/values
