@@ -124,6 +124,8 @@ func isInventoryWarm(ctx context.Context) bool { return ctx.Value(inventoryWarmK
 // inventoryWarmTenant is what the registry keeps of one tenant: no request,
 // header or credential.
 type inventoryWarmTenant struct {
+	retry    *inventoryWarmTarget
+	queued   bool
 	seen     time.Time
 	names    map[string]*inventoryWarmName // candidates for values warming, at most inventoryWarmNameCandidates(maxNames)
 	decayed  time.Time                     // last halving of the names' asks
@@ -205,6 +207,7 @@ type inventoryWarmRegistry struct {
 	maxTenants int
 	maxNames   int
 	kick       chan struct{}
+	resume     chan *inventoryWarmTarget
 
 	clock func() time.Time // time.Now; tests pin it
 
@@ -242,17 +245,21 @@ func newInventoryWarmRegistry(horizon time.Duration, maxTenants, maxNames int) *
 	}
 	return &inventoryWarmRegistry{
 		horizon: horizon, idle: horizon, maxTenants: maxTenants, maxNames: maxNames,
-		kick: make(chan struct{}, 1), tenants: map[string]*inventoryWarmTenant{}, clock: time.Now,
+		kick: make(chan struct{}, 1), resume: make(chan *inventoryWarmTarget, 1), tenants: map[string]*inventoryWarmTenant{}, clock: time.Now,
 	}
 }
 
 // recent reports whether org (and name, when given) was seen within
 // inventoryWarmSeenEvery, so the caller can skip the fingerprint check.
 func (r *inventoryWarmRegistry) recent(org, name string, now time.Time) bool {
+	return r.recentListing(org, name, now, false)
+}
+
+func (r *inventoryWarmRegistry) recentListing(org, name string, now time.Time, canResume bool) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	t, ok := r.tenants[org]
-	if !ok || now.Sub(t.seen) >= inventoryWarmSeenEvery {
+	if !ok || (canResume && t.retry != nil && !t.queued) || now.Sub(t.seen) >= inventoryWarmSeenEvery {
 		return false
 	}
 	if name == "" || r.maxNames == 0 {
@@ -456,6 +463,7 @@ func (r *inventoryWarmRegistry) finished(org string, names []string, err error, 
 	if !ok {
 		return
 	}
+	t.retry = nil
 	switch {
 	case err == nil:
 		t.warmed, t.failures, t.nextTry = started, 0, time.Time{}
@@ -520,7 +528,9 @@ func (p *Proxy) noteInventoryWarmTenant(r *http.Request, labelName string, answe
 		return
 	}
 	now := reg.clock()
-	if strings.TrimSpace(r.FormValue("query")) != "" || (labelName != "" && p.labelValuesBrowseRequested(r)) {
+	scoped := strings.TrimSpace(r.FormValue("query")) != ""
+	canResume := labelName == "" && !scoped
+	if scoped || (labelName != "" && p.labelValuesBrowseRequested(r)) {
 		// The warm fills unscoped, whole value listings only: a listing under
 		// a selector, or a browse window (limit, offset, search) whose answer
 		// is a part of the listing, records its tenant, not its name.
@@ -532,10 +542,13 @@ func (p *Proxy) noteInventoryWarmTenant(r *http.Request, labelName string, answe
 		// unless the index store keeps its buckets out of the read cache.
 		tooLarge, labelName = labelName, ""
 	}
-	if reg.recent(org, labelName, now) {
+	if reg.recentListing(org, labelName, now, canResume) {
 		return
 	}
 	if p.fingerprintFromCtx(r.Context(), r) != p.inventoryWarmFingerprint(org) {
+		return
+	}
+	if canResume && reg.requestResume(org, now) && reg.recent(org, labelName, now) {
 		return
 	}
 	if tooLarge != "" {
@@ -606,29 +619,100 @@ func (p *Proxy) warmInventoryHorizon(ctx context.Context, onlyNew bool) {
 				continue
 			}
 		}
-		started, began := reg.clock(), time.Now()
-		err := p.warmInventoryTenant(ctx, target)
-		outcome := "warmed"
-		switch {
-		case err == nil:
-		case errors.Is(err, errInventoryWarmDeferred) || isHeavyQueryQueueFull(err):
-			outcome = "deferred"
-		case ctx.Err() != nil:
-			outcome = "canceled"
-		default:
-			outcome = "error"
-			p.log.Debug("metadata inventory warm failed", "error", err)
+		if !p.inventoryWarmAttempt(ctx, target) {
+			continue
 		}
-		reg.finished(target.org, target.names, err, started, reg.clock(), interval)
-		p.observeInternalOperation(ctx, "metadata_inventory_warm", outcome, time.Since(began))
-		if outcome == "deferred" {
-			return // VictoriaLogs or this replica is busy: the next tick continues
+		// A new tenant might otherwise wait a full refresh interval after
+		// a short pressure spike. Recheck once for this pass, retaining
+		// the original tenant and name budgets. Never queue a scan.
+		if onlyNew && target.first && len(target.names) == 0 && ctx.Err() == nil {
+			reg.mu.Lock()
+			if t := reg.tenants[target.org]; t != nil {
+				t.queued = false
+				t.retry = &inventoryWarmTarget{org: target.org, first: true}
+			}
+			reg.mu.Unlock()
 		}
+		return
 	}
 	if ctx.Err() == nil {
 		// Writes only a changed tenant set, or an unchanged one hourly.
 		p.persistInventoryWarmTenants(ctx)
 	}
+}
+
+// requestResume consumes the deferred fill only after a second authorized
+// listing. A full channel leaves the tenant to its normal refresh schedule.
+func (r *inventoryWarmRegistry) requestResume(org string, now time.Time) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	t := r.tenants[org]
+	if t == nil || t.retry == nil || t.queued {
+		return false
+	}
+	if now.Sub(t.seen) <= r.idle {
+		select {
+		case r.resume <- t.retry:
+			t.queued = true
+			return true
+		default:
+		}
+	}
+	t.retry = nil
+	return true
+}
+
+// resumeInventoryWarm runs on the existing worker. A tick, eviction or
+// completed fill invalidates the ticket before any backend observation.
+func (p *Proxy) resumeInventoryWarm(ctx context.Context, target *inventoryWarmTarget) {
+	// The listing can still be releasing scan slots and its health
+	// sample. Spread replicas over a fresh admission sampling interval.
+	timer := time.NewTimer(metadataScanDecisionAge + time.Duration(rand.Int64N(int64(metadataScanDecisionAge))))
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return
+	case <-timer.C:
+	}
+	r := p.inventoryWarm
+	r.mu.Lock()
+	t := r.tenants[target.org]
+	if t == nil || t.retry != target || r.clock().Sub(t.seen) > r.idle {
+		r.mu.Unlock()
+		return
+	}
+	t.retry = nil
+	r.mu.Unlock()
+	l := p.metadataScanLimiter
+	if l == nil || l.sampler == nil || ctx.Err() != nil || p.selectCallsInFlight.Load() != 0 {
+		return
+	}
+	s := l.signals(ctx, l.decisionAge)
+	if ctx.Err() == nil && p.selectCallsInFlight.Load() == 0 && l.backgroundRoom(s, true) {
+		p.inventoryWarmAttempt(ctx, *target)
+	}
+}
+
+// inventoryWarmAttempt reports whether admission deferred this tenant.
+func (p *Proxy) inventoryWarmAttempt(ctx context.Context, target inventoryWarmTarget) bool {
+	reg := p.inventoryWarm
+	_, interval, _ := p.labelKeepWarmSchedule()
+	started, began := reg.clock(), time.Now()
+	err := p.warmInventoryTenant(ctx, target)
+	outcome := "warmed"
+	switch {
+	case err == nil:
+	case errors.Is(err, errInventoryWarmDeferred) || isHeavyQueryQueueFull(err):
+		outcome = "deferred"
+	case ctx.Err() != nil:
+		outcome = "canceled"
+	default:
+		outcome = "error"
+		p.log.Debug("metadata inventory warm failed", "error", err)
+	}
+	reg.finished(target.org, target.names, err, started, reg.clock(), interval)
+	p.observeInternalOperation(ctx, "metadata_inventory_warm", outcome, time.Since(began))
+	return outcome == "deferred"
 }
 
 // warmInventoryTenant fills the horizon's sealed hour and day buckets of the

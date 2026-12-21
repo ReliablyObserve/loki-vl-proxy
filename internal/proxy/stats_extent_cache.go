@@ -1388,7 +1388,7 @@ func encodeStatsExtentChunk(c *statsExtentChunk) ([]byte, error) {
 			b = appendStatsExtentBytes(b, point.raw)
 		}
 	}
-	encoded := s2.Encode(nil, b)
+	encoded := s2.Encode(nil, b) //nolint:staticcheck // SA1019: mixed-version peers read the existing S2 extent format.
 	if cap(encoded) != len(encoded) {
 		// Cache owners charge len, but retain the entire backing allocation.
 		// Release S2's worst-case output capacity before handing it to them.

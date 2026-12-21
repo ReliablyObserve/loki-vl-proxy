@@ -1043,6 +1043,20 @@
   "shape": "J explore volume, logfmt exact filter"
  },
  {
+  "added": "2026-12-21",
+  "commit": "438f3b4e9899906299533281e784ff12b608243a",
+  "range": "6h",
+  "set": "json-filter-pushdown",
+  "shape": "J explore volume, logfmt exact filter"
+ },
+ {
+  "added": "2026-12-21",
+  "commit": "438f3b4e9899906299533281e784ff12b608243a",
+  "range": "24h",
+  "set": "json-filter-pushdown",
+  "shape": "K level count, logfmt exact filter, no drop"
+ },
+ {
   "added": "2026-12-07",
   "commit": "61ccbd621bcc076bb2e6f9f47674081bbe365b07",
   "range": "1h",
@@ -1083,6 +1097,20 @@
   "range": "6h",
   "set": "json-parser-error-fail-fast",
   "shape": "F4 json line_format count by app, clean stream"
+ },
+ {
+  "added": "2026-12-21",
+  "commit": "438f3b4e9899906299533281e784ff12b608243a",
+  "range": "24h-120s",
+  "set": "json-stored-filter",
+  "shape": "F5 disjoint JSON windows with grouping"
+ },
+ {
+  "added": "2026-12-21",
+  "commit": "438f3b4e9899906299533281e784ff12b608243a",
+  "range": "24h-120s",
+  "set": "json-stored-filter",
+  "shape": "F6 disjoint JSON windows without grouping"
  },
  {
   "added": "2026-11-30",
@@ -2128,11 +2156,32 @@
   "shape": "LT2 count by a label a function label_format writes"
  },
  {
+  "added": "2026-12-21",
+  "commit": "438f3b4e9899906299533281e784ff12b608243a",
+  "range": "1h",
+  "set": "line-format-templates",
+  "shape": "LT4 logs, a selective filter after an upper line_format"
+ },
+ {
   "added": "2026-12-14",
   "commit": "e4938c6ddcadebcd092c108dc50c30ae2bde85e4",
   "range": "1h",
   "set": "line-format-templates",
   "shape": "LT5 bytes rate of a line_format of labels"
+ },
+ {
+  "added": "2026-12-21",
+  "commit": "438f3b4e9899906299533281e784ff12b608243a",
+  "range": "1h",
+  "set": "listed-logfmt-unwrap-range",
+  "shape": "W12r plain logfmt key, range"
+ },
+ {
+  "added": "2026-12-21",
+  "commit": "438f3b4e9899906299533281e784ff12b608243a",
+  "range": "1h",
+  "set": "listed-logfmt-unwrap-wide",
+  "shape": "LW3r two-key logfmt list, range"
  },
  {
   "added": "2026-10-22",
@@ -2968,6 +3017,13 @@
   "shape": "SG5 grouped count, json, logfmt, no drop"
  },
  {
+  "added": "2026-12-21",
+  "commit": "438f3b4e9899906299533281e784ff12b608243a",
+  "range": "1h",
+  "set": "parser-stream-grouped",
+  "shape": "SG6 count by a parsed key, json, logfmt, drop (control)"
+ },
+ {
   "added": "2026-12-07",
   "commit": "61ccbd621bcc076bb2e6f9f47674081bbe365b07",
   "range": "1h",
@@ -3246,6 +3302,265 @@
   "range": "80s-50ms",
   "set": "ranked-parser-fine-step",
   "shape": "RP3 sum by method of a pattern, 1h window, fine step"
+ },
+ {
+  "added": "2026-12-21",
+  "commit": "438f3b4e9899906299533281e784ff12b608243a",
+  "range": "12h",
+  "set": "regexp-exact",
+  "shape": "RX1 logs, literal boundary"
+ },
+ {
+  "added": "2026-12-21",
+  "commit": "438f3b4e9899906299533281e784ff12b608243a",
+  "range": "18h",
+  "set": "regexp-exact",
+  "shape": "RX1 logs, literal boundary"
+ },
+ {
+  "added": "2026-12-21",
+  "commit": "438f3b4e9899906299533281e784ff12b608243a",
+  "range": "1h",
+  "set": "regexp-exact",
+  "shape": "RX1 logs, literal boundary"
+ },
+ {
+  "added": "2026-12-21",
+  "commit": "438f3b4e9899906299533281e784ff12b608243a",
+  "range": "24h",
+  "set": "regexp-exact",
+  "shape": "RX1 logs, literal boundary"
+ },
+ {
+  "added": "2026-12-21",
+  "commit": "438f3b4e9899906299533281e784ff12b608243a",
+  "range": "6h",
+  "set": "regexp-exact",
+  "shape": "RX1 logs, literal boundary"
+ },
+ {
+  "added": "2026-12-21",
+  "commit": "438f3b4e9899906299533281e784ff12b608243a",
+  "range": "12h",
+  "set": "regexp-exact",
+  "shape": "RX2 logs, negative literal boundary"
+ },
+ {
+  "added": "2026-12-21",
+  "commit": "438f3b4e9899906299533281e784ff12b608243a",
+  "range": "18h",
+  "set": "regexp-exact",
+  "shape": "RX2 logs, negative literal boundary"
+ },
+ {
+  "added": "2026-12-21",
+  "commit": "438f3b4e9899906299533281e784ff12b608243a",
+  "range": "1h",
+  "set": "regexp-exact",
+  "shape": "RX2 logs, negative literal boundary"
+ },
+ {
+  "added": "2026-12-21",
+  "commit": "438f3b4e9899906299533281e784ff12b608243a",
+  "range": "24h",
+  "set": "regexp-exact",
+  "shape": "RX2 logs, negative literal boundary"
+ },
+ {
+  "added": "2026-12-21",
+  "commit": "438f3b4e9899906299533281e784ff12b608243a",
+  "range": "6h",
+  "set": "regexp-exact",
+  "shape": "RX2 logs, negative literal boundary"
+ },
+ {
+  "added": "2026-12-21",
+  "commit": "438f3b4e9899906299533281e784ff12b608243a",
+  "range": "12h",
+  "set": "regexp-exact",
+  "shape": "RX3 logs, common-prefix regexp or"
+ },
+ {
+  "added": "2026-12-21",
+  "commit": "438f3b4e9899906299533281e784ff12b608243a",
+  "range": "18h",
+  "set": "regexp-exact",
+  "shape": "RX3 logs, common-prefix regexp or"
+ },
+ {
+  "added": "2026-12-21",
+  "commit": "438f3b4e9899906299533281e784ff12b608243a",
+  "range": "1h",
+  "set": "regexp-exact",
+  "shape": "RX3 logs, common-prefix regexp or"
+ },
+ {
+  "added": "2026-12-21",
+  "commit": "438f3b4e9899906299533281e784ff12b608243a",
+  "range": "24h",
+  "set": "regexp-exact",
+  "shape": "RX3 logs, common-prefix regexp or"
+ },
+ {
+  "added": "2026-12-21",
+  "commit": "438f3b4e9899906299533281e784ff12b608243a",
+  "range": "6h",
+  "set": "regexp-exact",
+  "shape": "RX3 logs, common-prefix regexp or"
+ },
+ {
+  "added": "2026-12-21",
+  "commit": "438f3b4e9899906299533281e784ff12b608243a",
+  "range": "12h",
+  "set": "regexp-exact",
+  "shape": "RX4 count, dot repetition"
+ },
+ {
+  "added": "2026-12-21",
+  "commit": "438f3b4e9899906299533281e784ff12b608243a",
+  "range": "18h",
+  "set": "regexp-exact",
+  "shape": "RX4 count, dot repetition"
+ },
+ {
+  "added": "2026-12-21",
+  "commit": "438f3b4e9899906299533281e784ff12b608243a",
+  "range": "1h",
+  "set": "regexp-exact",
+  "shape": "RX4 count, dot repetition"
+ },
+ {
+  "added": "2026-12-21",
+  "commit": "438f3b4e9899906299533281e784ff12b608243a",
+  "range": "6h",
+  "set": "regexp-exact",
+  "shape": "RX4 count, dot repetition"
+ },
+ {
+  "added": "2026-12-21",
+  "commit": "438f3b4e9899906299533281e784ff12b608243a",
+  "range": "12h",
+  "set": "regexp-exact",
+  "shape": "RX5 logs, explicit dot-all after literal"
+ },
+ {
+  "added": "2026-12-21",
+  "commit": "438f3b4e9899906299533281e784ff12b608243a",
+  "range": "18h",
+  "set": "regexp-exact",
+  "shape": "RX5 logs, explicit dot-all after literal"
+ },
+ {
+  "added": "2026-12-21",
+  "commit": "438f3b4e9899906299533281e784ff12b608243a",
+  "range": "1h",
+  "set": "regexp-exact",
+  "shape": "RX5 logs, explicit dot-all after literal"
+ },
+ {
+  "added": "2026-12-21",
+  "commit": "438f3b4e9899906299533281e784ff12b608243a",
+  "range": "24h",
+  "set": "regexp-exact",
+  "shape": "RX5 logs, explicit dot-all after literal"
+ },
+ {
+  "added": "2026-12-21",
+  "commit": "438f3b4e9899906299533281e784ff12b608243a",
+  "range": "6h",
+  "set": "regexp-exact",
+  "shape": "RX5 logs, explicit dot-all after literal"
+ },
+ {
+  "added": "2026-12-21",
+  "commit": "438f3b4e9899906299533281e784ff12b608243a",
+  "range": "12h",
+  "set": "regexp-exact",
+  "shape": "RX6 count, explicit dot-all after literal"
+ },
+ {
+  "added": "2026-12-21",
+  "commit": "438f3b4e9899906299533281e784ff12b608243a",
+  "range": "18h",
+  "set": "regexp-exact",
+  "shape": "RX6 count, explicit dot-all after literal"
+ },
+ {
+  "added": "2026-12-21",
+  "commit": "438f3b4e9899906299533281e784ff12b608243a",
+  "range": "1h",
+  "set": "regexp-exact",
+  "shape": "RX6 count, explicit dot-all after literal"
+ },
+ {
+  "added": "2026-12-21",
+  "commit": "438f3b4e9899906299533281e784ff12b608243a",
+  "range": "6h",
+  "set": "regexp-exact",
+  "shape": "RX6 count, explicit dot-all after literal"
+ },
+ {
+  "added": "2026-12-21",
+  "commit": "438f3b4e9899906299533281e784ff12b608243a",
+  "range": "12h",
+  "set": "regexp-exact",
+  "shape": "RXC1 control logs, plain substring"
+ },
+ {
+  "added": "2026-12-21",
+  "commit": "438f3b4e9899906299533281e784ff12b608243a",
+  "range": "18h",
+  "set": "regexp-exact",
+  "shape": "RXC1 control logs, plain substring"
+ },
+ {
+  "added": "2026-12-21",
+  "commit": "438f3b4e9899906299533281e784ff12b608243a",
+  "range": "1h",
+  "set": "regexp-exact",
+  "shape": "RXC1 control logs, plain substring"
+ },
+ {
+  "added": "2026-12-21",
+  "commit": "438f3b4e9899906299533281e784ff12b608243a",
+  "range": "24h",
+  "set": "regexp-exact",
+  "shape": "RXC1 control logs, plain substring"
+ },
+ {
+  "added": "2026-12-21",
+  "commit": "438f3b4e9899906299533281e784ff12b608243a",
+  "range": "6h",
+  "set": "regexp-exact",
+  "shape": "RXC1 control logs, plain substring"
+ },
+ {
+  "added": "2026-12-21",
+  "commit": "438f3b4e9899906299533281e784ff12b608243a",
+  "range": "12h",
+  "set": "regexp-exact",
+  "shape": "RXC2 control count, anchored selector"
+ },
+ {
+  "added": "2026-12-21",
+  "commit": "438f3b4e9899906299533281e784ff12b608243a",
+  "range": "18h",
+  "set": "regexp-exact",
+  "shape": "RXC2 control count, anchored selector"
+ },
+ {
+  "added": "2026-12-21",
+  "commit": "438f3b4e9899906299533281e784ff12b608243a",
+  "range": "1h",
+  "set": "regexp-exact",
+  "shape": "RXC2 control count, anchored selector"
+ },
+ {
+  "added": "2026-12-21",
+  "commit": "438f3b4e9899906299533281e784ff12b608243a",
+  "range": "6h",
+  "set": "regexp-exact",
+  "shape": "RXC2 control count, anchored selector"
  },
  {
   "added": "2026-10-30",
@@ -3696,6 +4011,27 @@
   "shape": "UP1 sum count_over_time over unpack"
  },
  {
+  "added": "2026-12-21",
+  "commit": "438f3b4e9899906299533281e784ff12b608243a",
+  "range": "1h",
+  "set": "unpack-sum",
+  "shape": "UP10 bytes over unpack by app"
+ },
+ {
+  "added": "2026-12-21",
+  "commit": "438f3b4e9899906299533281e784ff12b608243a",
+  "range": "24h",
+  "set": "unpack-sum",
+  "shape": "UP10 bytes over unpack by app"
+ },
+ {
+  "added": "2026-12-21",
+  "commit": "438f3b4e9899906299533281e784ff12b608243a",
+  "range": "6h",
+  "set": "unpack-sum",
+  "shape": "UP10 bytes over unpack by app"
+ },
+ {
   "added": "2026-11-30",
   "commit": "b357fcf3557049f651c6220fda32bbdf0c99bb0a",
   "range": "instant",
@@ -4032,6 +4368,13 @@
   "shape": "F2 logfmt amount first_over_time by service, range = step"
  },
  {
+  "added": "2026-12-21",
+  "commit": "438f3b4e9899906299533281e784ff12b608243a",
+  "range": "1h",
+  "set": "unwrap-first-last",
+  "shape": "F3 logfmt amount last_over_time, 5m range over a shorter step"
+ },
+ {
   "added": "2026-11-30",
   "commit": "b357fcf3557049f651c6220fda32bbdf0c99bb0a",
   "range": "6h",
@@ -4289,6 +4632,13 @@
   "range": "6h",
   "set": "unwrap-sum-without",
   "shape": "W1 sum without pod, max_over_time"
+ },
+ {
+  "added": "2026-12-21",
+  "commit": "438f3b4e9899906299533281e784ff12b608243a",
+  "range": "instant",
+  "set": "unwrap-sum-without",
+  "shape": "W10 logfmt alias, instant"
  },
  {
   "added": "2026-10-29",

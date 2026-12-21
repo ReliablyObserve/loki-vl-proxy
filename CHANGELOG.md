@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Avoid a redundant background read when a live label listing already refreshes the same expired minute or five-minute interval.
+
 - A range function over `| logfmt --strict` or `| logfmt --keep-empty` under an aggregation, ranking or
   `label_replace` (for example `avg by (level) (count_over_time({app="api"} | logfmt --strict [5m]))`), whose
   window holds no line the flags read differently is answered as the same query without the flags: no line the strict
@@ -214,6 +216,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   more series over the range than the proxy holds at once (20,000), each step's few,
   is read in spans of steps whose windows hold no more lines than that, up to four
   at a time, and the spans' answers joined in step order.
+
+## [2.492.2] - 2026-12-21
+
+### Changed
+
+- Update compress, bbolt and x/crypto while retaining the S2 format for disk records and shared stats extents.
+
+## [2.492.1] - 2026-12-21
+
+### Changed
+
+- After VictoriaLogs defers a tenant's first label names fill, another successful unfiltered label listing can resume it once when capacity returns.
 
 ## [2.492.0] - 2026-12-20
 

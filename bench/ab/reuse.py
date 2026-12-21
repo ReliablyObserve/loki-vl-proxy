@@ -83,7 +83,41 @@ def keys_of(name, labels):
     return []
 
 
-def parse(text):
+WARM_OUTCOMES = ("warmed", "deferred", "error", "canceled")
+
+
+def inventory_keys(name, labels):
+    """Fixed process counters only. Keep the per-request reuse schema unchanged."""
+    if name == "loki_vl_proxy_requests_total" and labels.get("system") == "vl" and labels.get("direction") == "upstream":
+        return ["upstream", "selects"] if labels.get("route", "").startswith("/select/") else ["upstream"]
+    if name == "loki_vl_proxy_backend_read_bytes_total":
+        return ["vl_bytes"]
+    if name == "loki_vl_proxy_internal_operation_total" and labels.get("operation") == "metadata_inventory_warm":
+        outcome = labels.get("outcome")
+        if outcome in WARM_OUTCOMES:
+            return [outcome]
+    return []
+
+
+def inventory_snapshot(proxies):
+    return {name: scrape(proxy.url, timeout=2, keys=inventory_keys) for name, proxy in proxies.items()}
+
+
+def inventory_change(start, end):
+    """Sparse counters start at zero. Missing families or a reset invalidate the interval."""
+    result = {}
+    for name in ("base", "pr"):
+        a, b = start.get(name), end.get(name)
+        result[name] = None
+        if not a or not b or any("upstream" not in sample or "vl_bytes" not in sample for sample in (a, b)):
+            continue
+        if any(b.get(k, 0) < v for k, v in a.items()):
+            continue
+        result[name] = {k: int(b.get(k, 0) - a.get(k, 0)) for k in ("selects", "vl_bytes", *WARM_OUTCOMES)}
+    return result
+
+
+def parse(text, keys=keys_of):
     """The Prometheus text exposition as a snapshot: counters and the process RSS gauge."""
     out = {}
     for line in text.splitlines():
@@ -99,7 +133,7 @@ def parse(text):
         if not math.isfinite(value):
             continue
         labels = dict(LABEL.findall(m.group(3) or ""))
-        for key in keys_of(m.group(1), labels):
+        for key in keys(m.group(1), labels):
             out[key] = out.get(key, 0.0) + value
     return out
 
@@ -135,11 +169,12 @@ def hit_ratio(d):
     return out
 
 
-def scrape(base, timeout=10):
+def scrape(base, timeout=10, keys=keys_of):
     """A proxy's snapshot, or None when its /metrics cannot be read."""
     try:
         with urllib.request.urlopen(base.rstrip("/") + "/metrics", timeout=timeout) as r:
-            return parse(r.read().decode("utf-8", "replace"))
+            text = r.read().decode("utf-8", "replace")
+            return parse(text, keys)
     except (OSError, ValueError):
         return None
 

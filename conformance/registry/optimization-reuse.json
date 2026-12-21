@@ -360,6 +360,51 @@
     ]
   },
   {
+    "mechanism": "inventory-entry-freshness",
+    "package": "internal/proxy",
+    "helper": "inventoryEntryFresh",
+    "uses": [
+      {
+        "family": "live label name confirmation",
+        "callers": ["metadata_inventory.go#answerNamesFromMemory", "metadata_inventory.go#listingRescansFineBucket"],
+        "case": "semantics/label-inventory-exact-and-incremental",
+        "test": "TestLabelsInventory_LiveEdgeConfirmsExactPieceOnce"
+      },
+      {
+        "family": "foreground inventory bucket reuse",
+        "callers": [
+          "metadata_inventory.go#fetchInventorySegment",
+          "metadata_inventory.go#fillInventorySegment",
+          "metadata_inventory.go#composeInventoryEntry",
+          "metadata_inventory.go#confirmRunBucket",
+          "metadata_inventory_count_batch.go#withCountBatch"
+        ],
+        "case": "semantics/label-inventory-exact-and-incremental",
+        "test": "TestMetadataInventory_RevalidatesByRowCount"
+      },
+      {
+        "family": "covering hour selection",
+        "callers": ["metadata_inventory.go#coverPays"],
+        "case": "semantics/label-inventory-exact-and-incremental",
+        "test": "TestLabelsInventory_CoveredEndsMatchOneFullRangeCall"
+      },
+      {
+        "family": "background inventory fills",
+        "callers": ["metadata_inventory_warm.go#warmInventoryBucket"],
+        "case": "semantics/label-inventory-warm-horizon",
+        "test": "TestInventoryWarmHorizon_FirstListingReadsOnlyLivePieces"
+      }
+    ],
+    "reviews": [
+      {
+        "family": "label values",
+        "status": "excluded",
+        "reason": "Value listings do not start a parallel label name confirmation.",
+        "case": "semantics/label-inventory-exact-and-incremental"
+      }
+    ]
+  },
+  {
     "mechanism": "metadata-segments",
     "package": "internal/proxy",
     "helper": "planInventorySegments",
@@ -871,6 +916,33 @@
         "status": "excluded",
         "reason": "Their answer depends on the rows the flags read otherwise and on the steps around them; only a count of none is a fact about an hour alone. The replica remembers for 10 minutes (memory only, a hint no answer reads) that a query's screen found candidates, only to skip the unflagged read it would start beside the next screen and drop (TestLogfmtFlagScreenKeepsNothingWithCandidates).",
         "case": "semantics/logfmt-flags-bare-metric-identity"
+      }
+    ]
+  },
+  {
+    "mechanism": "inventory-background-room",
+    "package": "internal/proxy",
+    "helper": "backgroundRoom",
+    "uses": [
+      {
+        "family": "scheduled label inventory and preset fills",
+        "callers": ["metadata_scan_limiter.go#backendHealthy"],
+        "case": "semantics/label-inventory-warm-horizon",
+        "test": "TestInventoryWarmHorizon_YieldsToQueriesAndBusyBackend"
+      },
+      {
+        "family": "deferred initial tenant fill",
+        "callers": ["metadata_inventory_warm.go#resumeInventoryWarm"],
+        "case": "semantics/label-inventory-warm-horizon",
+        "test": "TestInventoryWarmHorizon_FirstFillRecovers"
+      }
+    ],
+    "reviews": [
+      {
+        "family": "foreground label scans and planner reads",
+        "status": "excluded",
+        "reason": "User work must retain its own admission queue, deadlines and error responses. A background recheck cannot decide whether to serve a request.",
+        "case": "limits/metadata-scan-queue-429"
       }
     ]
   },

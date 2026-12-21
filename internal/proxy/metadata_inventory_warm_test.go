@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -781,5 +782,86 @@ func BenchmarkInventoryWarmObserveName(b *testing.B) {
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		r.observe("0", "name"+strconv.Itoa(i%32), now.Add(time.Minute+time.Duration(i)*time.Second))
+	}
+}
+
+// conformance: semantics/label-inventory-warm-horizon
+func TestInventoryWarmHorizon_FirstFillRecovers(t *testing.T) {
+	now := labelBrowserEnd(12, 31)
+	vl := &fakeVictoriaLogs{}
+	seedStableLabels(vl, now.Add(time.Hour))
+	p := newWarmHorizonProxy(t, vl, now, 6*time.Hour, 0)
+	var samples atomic.Int32
+	p.metadataScanLimiter = newMetadataScanLimiter(2, 1, time.Second, 0.4, 1.5, func(context.Context) backendSignals {
+		s := backendSignals{concOK: true, selectCapacity: 8, memOK: true, available: 1 << 30, at: time.Now()}
+		if samples.Add(1) == 1 {
+			s.selectCurrent = 8
+		}
+		return s
+	})
+	p.inventoryWarm.observe("0", "", now)
+	p.warmInventoryHorizon(t.Context(), true)
+	settleBackground(t, p)
+	if calls, _ := vl.reset(); callTotal(calls) != 0 || len(p.inventoryWarm.resume) != 0 {
+		t.Fatal("retried without demand")
+	}
+	if p.inventoryWarm.requestResume("other", now) {
+		t.Fatal("crossed tenants")
+	}
+	req := httptest.NewRequest(http.MethodGet, "/loki/api/v1/labels", nil)
+	req.Header.Set("X-Scope-OrgID", "0")
+	answer := []byte(`{"status":"success","data":["env"]}`)
+	p.noteInventoryWarmTenant(req, "env", answer)
+	p.noteInventoryWarmTenant(req, "", []byte(`{"status":"success"}`))
+	if len(p.inventoryWarm.resume) != 0 {
+		t.Fatal("unrelated or empty listing resumed the fill")
+	}
+	p.noteInventoryWarmTenant(req, "", answer)
+	p.noteInventoryWarmTenant(req, "", answer)
+	if len(p.inventoryWarm.resume) != 1 {
+		t.Fatal("expected one recovery")
+	}
+	select {
+	case target := <-p.inventoryWarm.resume:
+		p.resumeInventoryWarm(t.Context(), target)
+		p.resumeInventoryWarm(t.Context(), target)
+	default:
+		t.Fatal("missing recovery")
+	}
+	settleBackground(t, p)
+	if got := p.inventoryWarm.targets(now, true); len(got) != 0 {
+		t.Fatal("the first fill did not recover after the backend freed its slots")
+	}
+	if calls, _ := vl.reset(); callTotal(calls) == 0 {
+		t.Fatal("no inventory work after recovery")
+	}
+}
+
+// conformance: semantics/label-inventory-warm-horizon
+func TestInventoryWarmHorizon_RecoveryRequiresRoom(t *testing.T) {
+	l := newMetadataScanLimiter(2, 1, time.Second, 0.4, 1.5, nil)
+	free := backendSignals{concOK: true, selectCapacity: 8, memOK: true, available: 100, inUse: 20}
+	if !l.backgroundRoom(free, true) {
+		t.Fatal("healthy sample refused")
+	}
+	for name, change := range map[string]func(*backendSignals){
+		"missing slots":  func(s *backendSignals) { s.concOK = false },
+		"missing memory": func(s *backendSignals) { s.memOK = false },
+		"busy":           func(s *backendSignals) { s.selectCurrent = s.selectCapacity },
+		"memory":         func(s *backendSignals) { s.inUse = 80 },
+		"failed":         func(s *backendSignals) { s.failed = true },
+	} {
+		s := free
+		change(&s)
+		if l.backgroundRoom(s, true) {
+			t.Errorf("%s allowed a recheck", name)
+		}
+	}
+	l.waiters = 1
+	if l.backgroundRoom(free, true) {
+		t.Fatal("recovery bypassed foreground waiter")
+	}
+	if !l.backgroundRoom(backendSignals{}, false) {
+		t.Fatal("changed normal admission without signals")
 	}
 }

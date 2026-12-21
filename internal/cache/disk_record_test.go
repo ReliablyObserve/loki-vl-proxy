@@ -3,6 +3,7 @@ package cache
 import (
 	"bytes"
 	"encoding/binary"
+	"encoding/hex"
 	"math/rand"
 	"sync"
 	"testing"
@@ -276,4 +277,16 @@ func FuzzDiskRecordDecode(f *testing.F) {
 		}
 		_, _ = nativeDiskRecordExpiry(raw)
 	})
+}
+
+// A disk record written with klauspost/compress v1.20.5 before the upgrade.
+func TestDiskRecordPreviousS2(t *testing.T) {
+	raw, err := hex.DecodeString("4c564443010200001a46e8333d30cd15000001c0002baf2bc003186c6162656c732d11071900ad00")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := decodeDiskRecord(raw, false)
+	if err != nil || got.ExpiresAt != 1893456000123456789 || !bytes.Equal(got.Value, bytes.Repeat([]byte("labels-"), 64)) {
+		t.Fatalf("previous disk record: %+v, %v", got, err)
+	}
 }

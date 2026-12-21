@@ -94,6 +94,7 @@ import cold  # noqa: E402
 import comment  # noqa: E402
 import over2x  # noqa: E402
 import perf_matrix  # noqa: E402
+import reuse  # noqa: E402
 import report  # noqa: E402
 import selection  # noqa: E402
 import stack  # noqa: E402
@@ -942,9 +943,48 @@ def step_summary(summaries):
     return "\n".join(lines)
 
 
+def inventory_summary(costs):
+    """Report only matched process windows. Never subtract request headers from process totals."""
+    if not costs:
+        return ""
+    lines = ["", "#### VL work including background reads", "",
+             "| Profile | Build | Paired windows | Selects | Decoded bytes | Warmed | Deferred | Error | Canceled |",
+             "|---|---|---:|---:|---:|---:|---:|---:|---:|"]
+    different = []
+    missing = busy = 0
+    for profile in sorted({c["profile"] for c in costs}):
+        windows = [c for c in costs if c["profile"] == profile]
+        paired = [c["total"] for c in windows if c.get("total") and all(c["total"].values())]
+        for target in ("base", "pr"):
+            totals = [str(sum(pair[target][k] for pair in paired)) if paired else "—"
+                      for k in ("selects", "vl_bytes", *reuse.WARM_OUTCOMES)]
+            lines.append(f"| {comment.cell(profile)} | {target} | {len(paired)}/{len(windows)} | " +
+                         " | ".join(totals) + " |")
+        for window in windows:
+            busy += not window.get("quiet")
+            for name, sample in window["sets"].items():
+                prior = sample["prior"]
+                if not all(prior.values()):
+                    missing += 1
+                elif any(prior["base"][k] != prior["pr"][k] for k in reuse.WARM_OUTCOMES):
+                    different.append(comment.cell(name, limit=48))
+    lines.extend([
+        "",
+        f"Sets with different prior warm outcomes: **{len(different)}**. Unknown: {missing}.",
+        f"Windows without observed log quiet: {busy}.",
+        "Includes warm-up, repeats and flushes.",
+        "See `meta.json` → `inventory_cost` for set boundaries and `step-matrix.json` for request calls.",
+        "",
+    ])
+    if different:
+        lines.append("Check initial cache coverage for " + ", ".join(sorted(set(different))[:5]) + ".\n")
+    return "\n".join(lines)
+
+
 def render_run(args, summaries, sel, meta, baseline, bounds, base_sha, problems=None):
     """The comment and verdict of a measured run, with the baseline-candidate section on a baseline run."""
     text, verdict = comment.render(summaries, sel, meta, baseline, bounds)
+    text += inventory_summary(meta.get("inventory_cost"))
     text += step_summary(summaries)
     if problems is None:
         problems = runtime_api_problems(summaries, sel, meta, getattr(args, "profiles", "auto"),
@@ -1158,6 +1198,9 @@ def merge_meta(metas):
     """One run's meta from the shards' metas: the settings of the first, the longest elapsed time and the
     phases of that shard, the sums of SUMMED_META, every cold re-measure, and per profile whether any shard ran it."""
     merged = dict(metas[0])
+    costs = [cost for m in metas for cost in m.get("inventory_cost", [])]
+    if costs:
+        merged["inventory_cost"] = costs
     for key in ("end", "seed_s", "windows", "phases_s", "elapsed_s", "cold_resampled", *SUMMED_META):
         merged.pop(key, None)
     slowest = max(metas, key=lambda m: m.get("elapsed_s", 0))
@@ -1556,6 +1599,11 @@ def measure(args, sel, out, base_sha, meta=None, baseline=None, bounds=None):
             lap(f"{profile}:proxies")
             by_name = {p.name: p for p in here}
             args.quiet_logs = {p.name: p.log_path for p in here}
+            track = getattr(args, "step_matrix", False) and meta is not None
+            if track:
+                initial = reuse.inventory_snapshot(by_name)
+                cost = {"profile": profile, "sets": {}}
+                meta.setdefault("inventory_cost", []).append(cost)
             if warm_rounds:
                 warmed = cold.warm_up(by_name, spare["warm_end"], warm_rounds, args.noise, args.min_delta)
                 stack.log(f"warm-up ({profile}): {warmed}")
@@ -1565,8 +1613,15 @@ def measure(args, sel, out, base_sha, meta=None, baseline=None, bounds=None):
             targets = [("base", here[0].url), ("pr", here[1].url), ("loki", st.loki)]
             for plan, (_, set_name, shapes) in mine:
                 refresh = (plan["refresh_end"], args.refresh_s, args.refresh_runs) if args.refresh_s else None
+                if track:
+                    before = reuse.inventory_snapshot(by_name)
                 summary = run_matrix(set_name, shapes, targets, args, plan["end"], st, out, args.runs,
                                      refresh=refresh, profile=profile, unlike=unlike)
+                if track:
+                    cost["sets"][set_name] = {
+                        "prior": reuse.inventory_change(initial, before),
+                        "first_pass": reuse.inventory_change(before, reuse.inventory_snapshot(by_name)),
+                    }
                 summary["proxy_align"] = align  # the gate compares profiles that ran the PR with the same setting
                 # The cold cells the gate calls a finding on the first pass, and the first pass's colds: confirm()
                 # replaces the rows, and its run 0 is a warm time for the proxies (cold.py).
@@ -1611,6 +1666,9 @@ def measure(args, sel, out, base_sha, meta=None, baseline=None, bounds=None):
                 for p in here:
                     if not p.alive():
                         raise RuntimeError(f"proxy '{p.name}' died during the run; see {p.log_path}")
+            if track:
+                cost["quiet"] = cold.quiet_all(by_name)
+                cost["total"] = reuse.inventory_change(initial, reuse.inventory_snapshot(by_name))
             lap(f"{profile}:matrix")
             # Both backends' state and log tails of every pass, also when it went well: a slow or empty Loki
             # answer can then be read against Loki's own log (profile-<profile>-*).
