@@ -26,6 +26,7 @@ import (
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/limitspec"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/lokierr"
+	mw "github.com/ReliablyObserve/Loki-VL-proxy/internal/middleware"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translate"
 	"github.com/klauspost/compress/zstd"
@@ -83,6 +84,7 @@ func (p *Proxy) lowercaseQueryKeywords(next http.HandlerFunc) http.HandlerFunc {
 			}
 			if text != query {
 				setRequestQuery(r, text)
+				r = withSentParserFlags(r, query)
 			}
 		}
 		if p.fieldValues != nil {
@@ -90,6 +92,35 @@ func (p *Proxy) lowercaseQueryKeywords(next http.HandlerFunc) http.HandlerFunc {
 		}
 		next(w, r)
 	}
+}
+
+// sentParserFlagsKey keys the query as sent, in the request's context, when the handler text left out its logfmt
+// flags (`--strict`, `--keep-empty`): the keywords lower-cased and the comments removed, the flags kept. A route that
+// reads a logfmt stage as Loki does takes them from the plan of this text (sentParserFlagsPlan); the response keys
+// carry it (sentParserFlagsFence), so an answer read with the flags is never one read without them.
+type sentParserFlagsKey struct{}
+
+// withSentParserFlags is r with the query as sent (query) in its context when its handler text left out logfmt flags,
+// r itself otherwise.
+func withSentParserFlags(r *http.Request, query string) *http.Request {
+	if !strings.Contains(query, "--") {
+		return r
+	}
+	uncommented := logql.StripComments(query)
+	if logql.StripParserFlags(uncommented) == uncommented {
+		return r
+	}
+	flagged := logql.LowercaseKeywords(uncommented)
+	if flagged == r.FormValue("query") {
+		return r // the handler text kept the flags (templateRunsParserFlags)
+	}
+	return r.WithContext(context.WithValue(r.Context(), sentParserFlagsKey{}, flagged))
+}
+
+// sentParserFlagsText is the query as sent that withSentParserFlags keeps, "" when there is none.
+func sentParserFlagsText(ctx context.Context) string {
+	text, _ := ctx.Value(sentParserFlagsKey{}).(string)
+	return text
 }
 
 // failQueryLimit answers a query over one of the complexity limits: the typed 400 through the error layer, counted
@@ -569,6 +600,11 @@ func (p *Proxy) writeFailure(w http.ResponseWriter, ctx context.Context, err err
 		// lines before this one.
 		if defect, isDefect := asType[*planDefectError](err); isDefect {
 			e, ok = planDefectAnswer(defect), true
+		}
+		// A shared backend read past its body limit is the size failure the proxy's own reads answer (Loki's
+		// message-size answer), never an untyped 500.
+		if big, isBig := asType[*mw.BodyTooLargeError](err); isBig {
+			e, ok = lokierr.As(statsBodyOverBound(big.Limit))
 		}
 	}
 	if ok && (ctx == nil || ctx.Err() == nil) {

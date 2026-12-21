@@ -1,0 +1,61 @@
+id: semantics/sum-of-rate-divides-the-summed-count-once
+title: "A `sum` over a `rate` or `bytes_rate` writes the quotient of the summed counts; the delegated route adds the per-stream quotients (open)"
+proves:
+  - loki_api_v1_query_range
+  - loki_api_v1_query
+consumer: explore
+why: |
+  Loki's engine, recorded over sixty streams whose five-minute counts differ stream by stream (31 points of each
+  query), answers `sum without (pod) (rate({app="rw"} | logfmt [5m]))`, the same without the parser stage, and
+  `sum by (app) (rate({app="rw"} | logfmt [5m]))` with the summed counts divided once by the range at every point.
+  Adding the per-stream quotients in stream order matches 12 of the 31 points, in reverse order 13, and a compensated
+  sum 28. The handlers' sum over a rate (the delegated and the stats route: each series' count is divided, then the
+  quotients are added) and a rate folded under a `without` in the proxy therefore write other last digits on windows
+  whose counts differ per stream.
+
+  Measured on the stack, api-gateway, 24h, step 60 s, `sum without (pod) (rate({app="api-gateway"} | logfmt [5m]))`:
+  the same 6 series, timestamps and order as Loki, and 773 to 1,023 of each series' 1,441 values differ in the last one
+  or two digits (0.41999999999999993 where Loki writes 0.42). Main answers the same; the logfmt identity route divides
+  the summed counts once (countingLeaf) and equals Loki on the kf rows.
+
+  Rows that differ today (stack, 24h, step 60 s, the recorded run): api-gateway `sum without (pod) (rate({app="api-gateway"}
+  | logfmt [5m]))`, 6 series, 5,298 of 8,646 values differ from Loki in the last one or two digits, the head and main
+  alike (the head answers it with the handlers' route, past the 2,000-line ceiling of
+  semantics/logfmt-identity-without-busy-service). The rows of the logfmt identity route (a service under the ceiling)
+  equal Loki to the last digit. Every other `sum` / `sum by` / `sum without` over a `rate` or `bytes_rate` whose per-stream
+  counts differ shows the same last digits.
+
+  Follow-up for the owner: the divide-once lowering is a pull request of its own in the planner lane, after the current
+  queue; this pull request names the class and holds Loki's side.
+
+  The same fix applies to the delegated and the stats routes: the aggregation adds counts (or bytes) and the range
+  divides the sum once (a `math` step after a `stats ... count()` for a by clause; the fold of the proxy for a
+  `without`). It is not a small change: it rewrites the lowering of every `sum` (and the avg, min and max that read
+  a rate per series are different: they keep one quotient per series) over a rate or bytes_rate and moves the
+  recorded VictoriaLogs requests and goldens of those routes, so it is a change of its own with the full proof ladder
+  (route parity, the metric differential, perf of the stats routes). The comment on withSlidingWithoutCut that Loki
+  adds each stream's quotient is the opposite of the recording above for the engine's answers.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'sum without (pod) (rate({app="api-gateway"} | logfmt [5m]))'
+    start: 'now-24h'
+    end: 'now'
+    step: '60'
+  headers:
+    X-Scope-OrgID: "0"
+compare:
+  mode: observed
+  fields: [data.result]
+  expect: |
+    Loki's values to the last digit; the proxy's last digits differ on a window whose counts differ per stream.
+gap:
+  status: open
+  impact: explore-visible
+  effort: L
+  area: 'internal/queryplan/lower vector_agg.go (a sum over a rate: divide after the sum); internal/proxy foldLevels / withoutFoldLevel'
+  loki: 'the summed counts divided once by the range'
+  proxy: 'the per-stream quotients added: other last digits (773-1,023 of 1,441 points per series on api-gateway)'
+  planned_test: 'TestLokiSumOfRateDividesTheSummedCountOnce (internal/querycorpus) holds Loki''s side from the recorded engine answers; compare the proxy against them once the routes divide after the sum'
+  clusters: []

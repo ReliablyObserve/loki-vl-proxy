@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -1003,4 +1004,40 @@ func TestStatsExtentStoreGroupStartsWhileWaiting(t *testing.T) {
 	}
 	nilGroup.wait()
 	nilGroup.close()
+}
+
+// The points of a bucket range are a capped view of sorted points (an append to it copies, the chunk's points stay
+// as they are) and a filtered copy of unsorted ones; a bucket written twice is kept twice.
+func TestStatsExtentPointsWithin(t *testing.T) {
+	pt := func(ks ...int64) []statsExtentPoint {
+		out := make([]statsExtentPoint, len(ks))
+		for i, k := range ks {
+			out[i] = statsExtentPoint{k: k, raw: []byte{byte('a' + i)}}
+		}
+		return out
+	}
+	keys := func(ps []statsExtentPoint) []int64 {
+		out := make([]int64, len(ps))
+		for i, p := range ps {
+			out[i] = p.k
+		}
+		return out
+	}
+	sorted := pt(1, 3, 3, 5, 8)
+	for _, c := range []struct {
+		from, to int64
+		want     []int64
+	}{{0, 10, []int64{1, 3, 3, 5, 8}}, {3, 5, []int64{3, 3, 5}}, {2, 2, []int64{}}, {4, 8, []int64{5, 8}}, {9, 12, []int64{}}, {3, 3, []int64{3, 3}}} {
+		got := statsExtentPointsWithin(sorted, c.from, c.to)
+		if !slices.Equal(keys(got), c.want) {
+			t.Fatalf("[%d, %d]: %v, want %v", c.from, c.to, keys(got), c.want)
+		}
+		_ = append(got, statsExtentPoint{k: 99})
+		if !slices.Equal(keys(sorted), []int64{1, 3, 3, 5, 8}) {
+			t.Fatalf("an append to [%d, %d] wrote into the chunk: %v", c.from, c.to, keys(sorted))
+		}
+	}
+	if got := statsExtentPointsWithin(pt(5, 1, 3), 1, 3); !slices.Equal(keys(got), []int64{1, 3}) {
+		t.Fatalf("unsorted: %v", keys(got))
+	}
 }

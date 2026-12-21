@@ -367,8 +367,13 @@ type metricHandlerRun struct {
 	status int
 	body   string
 	header http.Header
-	// sent are the request keys the handler sent; missing those the recorded answers lack.
+	// sent are the request keys the handler sent; missing those the recorded answers lack (the prior request's
+	// included).
 	sent, missing []string
+	// priorStatus is the status of the request's prior (metricRequest.prior), 0 without one; reuse is the proxy's
+	// count of cache reads the request answered from what the prior left (query_steps_cache and the stats extent
+	// cache's hits), read from its metrics.
+	priorStatus, reuse int
 }
 
 // runMetricHandler serves a request from a fresh proxy of the profile (every cache cold) in front of front.
@@ -448,9 +453,18 @@ func runMetricHandlerAtClock(t *testing.T, prof diffProfile, mr metricRequest, f
 		// The recordings hold the queries' requests only: the gates come from the recorded release, not from
 		// feature probes, which would add requests the oracles were never asked.
 		BackendFeatureProbesDisabled: true,
-		ExecutionLimits:              proxy.ExecutionLimitsConfig{BackendMaxBufferedResponseBytes: mr.bufLimit},
-		RangeMetricStepMode:          mr.stepMode,
-		DisableQueryPlanLowering:     mr.loweringOff,
+		// The flag screen's unflagged answer is asked after its count: a read started beside it and canceled would
+		// reach the front or not by scheduling alone.
+		FlagScreenAskAfter:       true,
+		StoresOnRequestPath:      mr.storesOnRequestPath,
+		StoresHeldUntilWait:      mr.storesHeld,
+		ExecutionLimits:          proxy.ExecutionLimitsConfig{BackendMaxBufferedResponseBytes: mr.bufLimit},
+		RangeMetricStepMode:      mr.stepMode,
+		DisableQueryPlanLowering: mr.loweringOff,
+		// A moved window reads what its prior left in the extent cache and the settled steps, on as deployed
+		// (-query-range-extent-cache, 1h).
+		QueryRangeExtentCache:    mr.prior != nil || mr.extentCache,
+		QueryRangeExtentCacheTTL: time.Hour,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -462,8 +476,8 @@ func runMetricHandlerAtClock(t *testing.T, prof diffProfile, mr metricRequest, f
 	if mr.instant {
 		path = "/loki/api/v1/query"
 	}
-	newRequest := func() *http.Request {
-		req := httptest.NewRequest(http.MethodGet, path+"?"+mr.form.Encode(), nil)
+	newRequestOf := func(form url.Values) *http.Request {
+		req := httptest.NewRequest(http.MethodGet, path+"?"+form.Encode(), nil)
 		req.Header.Set("X-Scope-OrgID", "0")
 		if mr.drilldown {
 			req.Header.Set("X-Query-Tags", "Source=grafana-lokiexplore-app")
@@ -473,19 +487,59 @@ func runMetricHandlerAtClock(t *testing.T, prof diffProfile, mr metricRequest, f
 		}
 		return req
 	}
+	newRequest := func() *http.Request { return newRequestOf(mr.form) }
 	req := newRequest()
 	if len(front.streamNames) > 0 {
 		warmStreamLabelNames(t, mux, newRequest())
 	}
-	rec := httptest.NewRecorder()
 	front.mu.Lock()
 	front.sent, front.missing = nil, nil
 	front.mu.Unlock()
+	priorStatus, reusedBefore := 0, 0
+	if mr.prior != nil {
+		prior := httptest.NewRecorder()
+		mux.ServeHTTP(prior, newRequestOf(mr.prior))
+		priorStatus = prior.Code
+		p.WaitOffRequestPathStores()
+		reusedBefore = cacheReuseCount(mux)
+		front.mu.Lock()
+		front.sent = nil // the prior's missing answers stay: a replay without them is not the recorded run
+		front.mu.Unlock()
+	}
+	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, req)
+	reuse := 0
+	if mr.prior != nil {
+		reuse = cacheReuseCount(mux) - reusedBefore
+	}
 	closeRun()
 	front.mu.Lock()
 	defer front.mu.Unlock()
-	return metricHandlerRun{status: rec.Code, body: rec.Body.String(), header: rec.Header(), sent: uniqueSorted(front.sent), missing: uniqueSorted(front.missing)}
+	return metricHandlerRun{status: rec.Code, body: rec.Body.String(), header: rec.Header(), sent: uniqueSorted(front.sent), missing: uniqueSorted(front.missing),
+		priorStatus: priorStatus, reuse: reuse}
+}
+
+// cacheReuseCount is the proxy's count, so far, of reads answered from its caches across requests: the settled steps'
+// hits (query_steps_cache) and the stats extent cache's.
+func cacheReuseCount(mux http.Handler) int {
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	n := 0
+	for _, line := range strings.Split(rec.Body.String(), "\n") {
+		if !strings.HasPrefix(line, "loki_vl_proxy_internal_operation_total{") {
+			continue
+		}
+		if !strings.Contains(line, `operation="query_steps_cache"`) && !strings.Contains(line, `operation="stats_extent`) {
+			continue
+		}
+		if !strings.Contains(line, `outcome="hit`) && !strings.Contains(line, `outcome="partial`) {
+			continue
+		}
+		if v, err := strconv.ParseFloat(line[strings.LastIndexByte(line, ' ')+1:], 64); err == nil {
+			n += int(v)
+		}
+	}
+	return n
 }
 
 // warmStreamLabelNames sends req once, which starts the proxy's background listing of the tenant's stream label names,

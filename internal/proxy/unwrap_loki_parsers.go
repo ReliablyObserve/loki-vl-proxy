@@ -89,7 +89,9 @@ func lokiLogfmtValue(line string, pos int) (string, int, bool) {
 		}
 		value, ok := lokiLogfmtUnquote(line[pos : end+1])
 		if !ok {
-			return "", lokiLogfmtSkip(line, end+1), false
+			// Loki reads on right after the closing quote: a pair written against it is read (recorded,
+			// TestLogfmtIdentityScreenMatchesLoki).
+			return "", end + 1, false
 		}
 		return value, end + 1, true
 	}

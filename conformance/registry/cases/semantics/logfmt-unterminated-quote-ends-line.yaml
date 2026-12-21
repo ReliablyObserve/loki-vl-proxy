@@ -1,0 +1,73 @@
+id: semantics/logfmt-unterminated-quote-ends-line
+title: "A `sum by` over a bare `| logfmt` reads an unterminated quoted value to the end of the line, as Loki does: no key after it is extracted"
+proves:
+  - loki_api_v1_query_range
+  - loki_api_v1_query
+consumer: explore
+why: |
+  Loki engine, 2026-12-18 (Loki 3.7.10), one stream per line form, `count_over_time({app=~"b."} | logfmt [5m])`:
+  `level=info msg="unterminated path=/b` and `level=info x="a\"b path=/h`
+  extract level alone (no path, no msg or x label) and carry no __error__ (a
+  `| __error__=""` filter keeps them); `=oops path=/c`, `"k k"=1 path=/d`, a
+  bare word (`k path=/f`) and `k== path=/g` keep path. VictoriaLogs' serve
+  oracle (the repo's pin) unpacks `msg="unterminated` as the value of msg and
+  reads path=/b after it. Under `sum by (level, path) (rate(... | logfmt
+  [5m]))` such lines are a `{level}` series without path in Loki and are
+  counted under their path in the proxy: on the stack (lf-flagsbad, 1h and
+  6h) Loki answered 12 series, the proxy 9 (main the same), and the 9 shared
+  series differ in value.
+
+  Now a `sum by` over a bare `| logfmt` range function of the identity's shape
+  (with any of the aggregations the identity route folds over it) screens
+  its window for the lines whose quoted value never closes: one count of the
+  rows the filter `="` followed by bytes with no unescaped quote to the end
+  of the line matches, asked beside the handlers' stats read. Over
+  hostile lines (empty values, repeated keys, control bytes, escapes, quotes
+  in every place, 9,000 lines on VictoriaLogs v1.49 and v1.56) every line on
+  which the two readers give a different label over a name a sum by can
+  group by, and that holds no other open class (a repeated key, a quote in a
+  bare value or after a closed one, a control byte, `=` inside a bare value,
+  a key that is not a name), is a line the filter matches
+  (TestLogfmtUnterminatedQuoteScreenCoversEveryDifference). A window the
+  count finds no such line in is the handlers' answer, which is Loki's over
+  this class (the other lines the two readers read differently stay open:
+  semantics/logfmt-malformed-lines, semantics/logfmt-duplicate-key-first-wins);
+  a window with one is answered by the identity route (the range function read
+  with Loki's reader, aggregated in the proxy). The count is the flag screen's
+  (its clean verdicts kept per settled hour and shared with the other
+  replicas, a moved window counting only the hours no verdict covers).
+  A window with such a line past the identity route's line bound keeps the
+  handlers' answer (open case semantics/logfmt-line-read-past-buffer-bound).
+  A sum over a rate or a bytes_rate adds the series' counts or bytes and
+  divides the sum by the range once, as Loki does (ten series of six lines a
+  minute are one line a second, where the sum of ten quotients of 0.1 reads
+  0.9999999999999999); the route asks the counting function and divides the
+  folded sum. A max, min, avg or count by over such lines stays with the open
+  case semantics/logfmt-malformed-lines.
+request:
+  scope: query-grammar
+  entry: "TestLogfmtUnterminatedMatchesLoki (internal/querycorpus): eight sum by aggregations over lines whose quote never closes and a window without such a line, recorded from the Loki engine oracle and the VictoriaLogs serve oracle, instant and three range grids, the plan lowering on and off, moved windows; TestLogfmtUnterminatedQuoteScreenCoversEveryDifference (internal/proxy): the screen's superset proof over a hostile line table; TestLogfmtUnterminatedScreenCosts (internal/proxy): the count's calls"
+  setup: "sum by (level, path) (rate({app=\"lf-flagsbad\"} | logfmt [5m])): Send it as /loki/api/v1/query_range over lines that hold `msg=\"unterminated path=/b` beside clean `level=<l> method=GET path=<p> status=200` lines."
+compare:
+  mode: exact
+  fields: [data.result]
+  expect: "Loki's series: a line holding an unterminated quoted value before path is counted under {level} alone."
+gap:
+  status: fixed
+  fixed_by: "this change"
+  impact: explore-visible
+  visual: none
+  visual_reason: 'series and values of a metric query'
+  effort: L
+  area: 'internal/queryplan/lower/logfmt_unterminated.go (the candidates), internal/proxy/logfmt_identity_without.go (the screen beside the handlers)'
+  loki: 'an unterminated quoted value runs to the end of the line'
+  proxy: 'the same on windows the screen finds clean or within the identity route''s line bound, the plan lowering on or off'
+  planned_test: 'TestLogfmtUnterminatedMatchesLoki (internal/querycorpus); TestLogfmtUnterminatedQuoteScreenCoversEveryDifference (internal/proxy)'
+  clusters: []
+perf:
+  max_ratio: 2.0
+  target_ratio: 1.0
+  modes: [cold, warm, refresh]
+  locked: true
+  locked_since: '2026-12-21'
+  effort_exception: null

@@ -222,6 +222,7 @@ func TestStatsFuncString(t *testing.T) {
 		{"rate", logsql.Rate{}, "rate()"},
 		{"rate_sum", logsql.RateSum{Field: "bytes"}, "rate_sum(bytes)"},
 		{"count_uniq", logsql.CountUniq{Field: "user_id"}, "count_uniq(user_id)"},
+		{"count_uniq limit", logsql.CountUniq{Field: "a, b", Limit: 11}, "count_uniq(a, b) limit 11"},
 		{"count_uniq_hash", logsql.CountUniqHash{Field: "user_id"}, "count_uniq_hash(user_id)"},
 		{"uniq_values", logsql.UniqValues{Field: "user_id", Limit: 100}, "uniq_values(user_id, 100)"},
 		{"field_max", logsql.FieldMax{Field: "latency"}, "field_max(latency)"},

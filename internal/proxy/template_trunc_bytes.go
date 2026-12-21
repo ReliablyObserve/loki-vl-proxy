@@ -147,6 +147,7 @@ func (p *Proxy) templateTruncShortLines(r *http.Request, plan *templatePipelineP
 	if err != nil {
 		return nil, err
 	}
+	run.hints = plan.parserHints
 	expr, ok := sharedLogQLExpr(plan.prefix)
 	prefix, isLog := expr.(*logqlpkg.LogQuery)
 	if !ok || !isLog {

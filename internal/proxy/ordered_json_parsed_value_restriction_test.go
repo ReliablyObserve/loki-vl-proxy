@@ -84,6 +84,13 @@ func newRestrictionBackend(t testing.TB, rows []pushdownRow) *restrictionBackend
 			http.Error(w, "the `query` arg length cannot exceed -search.maxQueryLen=64 bytes; the current query length is "+strconv.Itoa(len(query))+" bytes", http.StatusBadRequest)
 			return
 		}
+		if raw {
+			// Counted before the answer is written: a read whose client stops early (a size bound) may finish writing
+			// after the proxy has answered and the next case has reset the counts.
+			b.mu.Lock()
+			b.rawReads++
+			b.mu.Unlock()
+		}
 		w.Header().Set("Content-Encoding", "gzip")
 		cw := &countingGzipWriter{ResponseWriter: w, gz: gzip.NewWriter(w)}
 		inner.Config.Handler.ServeHTTP(cw, r)
@@ -91,7 +98,6 @@ func newRestrictionBackend(t testing.TB, rows []pushdownRow) *restrictionBackend
 		if raw {
 			b.mu.Lock()
 			b.rawBytes += cw.bytes
-			b.rawReads++
 			b.mu.Unlock()
 		}
 	}))
@@ -135,6 +141,14 @@ func (b *restrictionBackend) serveFieldNames(t testing.TB, w http.ResponseWriter
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_, _ = w.Write([]byte(`{"values":[` + strings.Join(items, ",") + `]}`))
+}
+
+// rawReadCount is the raw reads counted so far, read under the backend's lock: a read the proxy cancelled may still
+// reach the backend while a test reads the count.
+func (b *restrictionBackend) rawReadCount() int {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.rawReads
 }
 
 func (b *restrictionBackend) reset() {

@@ -1,0 +1,48 @@
+id: semantics/logfmt-duplicate-key-first-wins
+title: "A sum by labels over a bare `| logfmt` reads a key a line writes twice as Loki does: its first non-empty value"
+proves:
+  - parser-error-and-label-collision
+  - loki_api_v1_query_range
+consumer: explore
+why: |
+  Loki's logfmt reader keeps the first non-empty value of a label whose key a line writes twice, in any spelling it
+  turns into the label's name (a character that is not an ASCII letter, digit or underscore read as an underscore, a
+  leading digit read with an underscore before it). Recorded on Loki 3.7.10 (the stack's kf stream and Loki's engine):
+  `zone_code=west zone.code=east` is zone_code="west" and `zone.code=east zone_code=west` is "east", with and
+  without --strict and --keep-empty; `k=a k=b` is k="a"; `k= k=b` is "b" (under --keep-empty ""); `zoneécode=u
+  zone_code=v` is "u"; `1x=a _1x=b` is _1x="a". VictoriaLogs' unpack keeps the last value of a key (`k=a k=b` is
+  "b", `k=b k=` has no k) and reads each spelling apart, so the proxy's answer of
+  `sum by (zone_code) (count_over_time({job="kf"} | logfmt [5m]))` (and of the --strict query, which a clean window
+  answers as the query without the flag) puts every line that wrote both spellings under the literal spelling's
+  value: on the stack, one window west 60 where Loki has west 30 and east 90. Main answers the same.
+
+  Open. The recorded differential holds the difference as it is: the four queries over lines that write a grouping
+  label's key twice answer otherwise than Loki on every request, with the plan lowering on and off, and the query
+  over lines that write each key once answers as Loki does. A run that comes to match Loki fails the test until it
+  leaves the known list.
+
+  Design note (not built). Within a bound on the window's distinct lines the identity route's line read, parsed with
+  Loki's reader, is exact; the cost is the bound. Measured directly on VictoriaLogs (24h, median of 7): a bounded
+  distinct-line count asked beside the handlers' read takes 1.8 to 2.8 times that read on busy services, and a
+  count of the lines that write a key twice 6 to 15 times; within the bound the line read alone is 4 to 6 times
+  Loki's cold answer. The fix needs a bound with no VictoriaLogs read: distinct-line counts per settled hour kept from
+  data the proxy already caches (a proxy index), the line read asked only for windows such counts keep within it.
+request:
+  scope: query-grammar
+  entry: "TestLogfmtDuplicateKeysMatchLoki (internal/querycorpus): recorded Loki engine and VictoriaLogs answers, lowering on and off, the differing runs listed as known"
+  setup: "Send sum by (zone_code) (count_over_time({app=\"a\"} | logfmt [5m])) over lines `zone_code=west zone.code=east` and `zone.code=east zone_code=west`, as /loki/api/v1/query_range."
+compare:
+  mode: exact
+  fields: [status, series labels, values]
+  expect: "Loki's series: the first non-empty value of each key a line writes twice."
+gap:
+  status: open
+  impact: explore-visible
+  effort: M
+  area: 'a sum by labels over a bare or flagged logfmt range function, over lines that write a grouping label''s key twice'
+  loki: 'the first non-empty value of a key a line writes twice, in any spelling of the label name'
+  proxy: 'VictoriaLogs'' reading: the last value of the key, each spelling apart, the plan lowering on or off'
+  planned_test: 'TestLogfmtDuplicateKeysMatchLoki (internal/querycorpus) lists the differing runs as known; they leave the list with the fix'
+  clusters: []
+  visual: none
+  visual_reason: 'found on the API; Explore shows the same series labels'

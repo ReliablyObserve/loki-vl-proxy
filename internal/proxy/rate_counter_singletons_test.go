@@ -527,3 +527,19 @@ func TestRateCounterKeysAreReusedPerQuery(t *testing.T) {
 		t.Fatalf("%d key discoveries for two requests of one query, want 1", discoveries)
 	}
 }
+
+// The keys a proxy read for a rate_counter's lines are that proxy's: a proxy created after another was freed (a test
+// harness makes thousands, and a freed proxy's address is reused) reads its own key listing, not the listing the
+// freed one kept, so the calls of a run do not depend on when the garbage collector ran.
+//
+// conformance: semantics/unwrap-rate-counter-one-sample-series
+func TestRateCounterKeyCacheBelongsToTheProxy(t *testing.T) {
+	first, second := &Proxy{}, &Proxy{}
+	first.rateCounterKeyCache.put("lines", []string{"amount"})
+	if keys, ok := first.rateCounterKeyCache.get("lines"); !ok || len(keys) != 1 {
+		t.Fatalf("the proxy that read the keys must hold them: %v %v", keys, ok)
+	}
+	if keys, ok := second.rateCounterKeyCache.get("lines"); ok {
+		t.Fatalf("another proxy read the first one's keys: %v", keys)
+	}
+}
