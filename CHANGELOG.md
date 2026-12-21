@@ -7,8 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [2.492.3] - 2026-12-21
-
 ### Changed
 
 - Avoid a redundant background read when a live label listing already refreshes the same expired minute or five-minute interval.
@@ -30,6 +28,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A range metric answer above `-backend-max-buffered-response-bytes` streams to the client as before, and its settled steps are now kept too, so an exact repeat reads VictoriaLogs 0 times and a moved window reuses them as any other answer does. Before, an answer that streamed was never kept. The bytes the steps hold above that limit are bounded on each replica by the new `-query-range-steps-oversize-bytes` (default 128 MiB; `1` restores the earlier behaviour); out of that budget an answer is written and its steps are not kept, with the reason `budget` on `query_steps_admission`, and an answer above the limit is not copied into the response cache.
 - A bare range function over an unwrapped label after `| json` or `| logfmt` (`sum`, `avg`, `first`, `last`, `max`, `min`, `stddev` or `stdvar` over time) that takes the per-series stats buckets reads them sooner. The detected_level presence probe that narrows the level chain of the stats read runs once for the whole window, where each time part probed its own. A window shorter than the long-window bounds (under 360 buckets, or under 10,000 rows) with 2,400 rows or more is read in a time part per 1,200 rows, up to four, side by side: VictoriaLogs reads a block on one core. The answer is unchanged (registry case `semantics/unwrap-bare-root-series-bucket-merge`, refs #2072).
 - Such a bare range function whose unwrapped values the conversion rejects (`avg_over_time({app="x"} | json | unwrap level [5m])` over lines whose `level` is a word) answers Loki's `pipeline error: 'SampleExtractionErr'` from its first VictoriaLogs read. The conversion check's lookup of the first evaluation window now runs beside the series-limit count the per-series buckets start with, and a row there that the conversion rejects answers the error at once, before the probes and stats parts (Loki checks its first step's error before the series limit); the count also reads the rows through the conversion check's counting gate and waits for the lookup when it meets a rejected value. Measured against an in-process VictoriaLogs v1.54.0 over two JSON lines a second whose every value is rejected, request time only: `avg_over_time` sends 6 VictoriaLogs requests where it sent 22, and answers in a median 14 ms at 6 h and at 24 h where it took 266 ms and 762 ms; `max_over_time` the same (7 ms and 31 ms where it took 201 ms and 578 ms). `sum_over_time`, which takes the buckets with this release, keeps the 6 requests of its earlier route for this error and answers in 10 ms and 27 ms (12 ms and 44 ms before). A query whose first window holds no rejected value sends the lookup as one VictoriaLogs request more, beside the count, with no measured change of its time. The answer is unchanged (registry case `semantics/unwrap-conversion-error`).
+
+## [2.492.3] - 2026-12-21
+
+### Changed
+
+- Avoid a redundant background read when a live label listing already refreshes the same expired minute or five-minute interval.
 
 ## [2.492.2] - 2026-12-21
 
