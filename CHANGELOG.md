@@ -7,8 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [2.493.0] - 2026-12-21
-
 ### Changed
 
 - A refreshed or moved window of a `| logfmt` range function read through the series-identity route (for example
@@ -18,6 +16,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   line count and the line read of the steps it does not hold, two reads where the handlers' answer made three. A window
   that ends within the freshness interval of the proof, another tenant or selection, and an expired proof read the
   listings. The answers are unchanged.
+
+## [2.493.0] - 2026-12-21
+
+### Changed
 
 - A range function over `| logfmt --strict` or `| logfmt --keep-empty` under an aggregation, ranking or
   `label_replace` (for example `avg by (level) (count_over_time({app="api"} | logfmt --strict [5m]))`), whose
