@@ -1886,6 +1886,9 @@
       "internal/proxy/unwrap_extent_cache_test.go",
       "test/e2e-compat/unwrap_extent_cache_test.go"
     ],
+    "quality/vl-surface-scan-go": [
+      "test/registry/vlsurface/vlsurface_test.go"
+    ],
     "query-complexity-limits": [
       "cmd/proxy/query_complexity_flags_test.go",
       "internal/logql/budget_test.go",
@@ -4630,6 +4633,9 @@
     "vl-stream-grouped-label-checks": [
       "test/e2e-compat/vl_stream_grouped_checks_test.go"
     ],
+    "vl-surface-scan": [
+      "test/registry/vlsurface/vlsurface_test.go"
+    ],
     "vl-zstd-response-window": [
       "test/e2e-compat/vl_zstd_response_window_test.go"
     ],
@@ -4671,7 +4677,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 977,
+  "registry_items": 979,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -10536,9 +10542,13 @@
     ],
     "test/registry/reuse_test.go": [
       "quality/query-range-settled-steps"
+    ],
+    "test/registry/vlsurface/vlsurface_test.go": [
+      "quality/vl-surface-scan-go",
+      "vl-surface-scan"
     ]
   },
-  "tests_with_markers": 1286,
+  "tests_with_markers": 1287,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
@@ -10715,5 +10725,5 @@
     "versions/capabilities-floor-vs-matrix",
     "versions/rejected-stats-query-wording-vl-1.47"
   ],
-  "wired_items": 689
+  "wired_items": 691
 }

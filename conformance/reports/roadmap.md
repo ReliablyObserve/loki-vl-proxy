@@ -7,7 +7,7 @@ The proxy serves Loki's read API; write endpoints such as push are not supported
 ## Where we are
 
 - Read endpoints with a test comparing the proxy against Loki: **70%**
-- Behaviour and feature items: **12 proven**, 31 partial, 3 gaps, 0 waived, 23 with no state recorded
+- Behaviour and feature items: **12 proven**, 31 partial, 3 gaps, 0 waived, 24 with no state recorded
 
 
 ## Next: unproven behaviour
@@ -106,5 +106,6 @@ No file under `conformance/registry/state/` gives these a state yet.
 | `secrets-outside-process-arguments` — The proxy's secrets need no process argument, and never reach logs or admin answers | — | 0 / 0 | 3 | — |
 | `shutdown-releases-background-work` — Shutting a proxy down stops every goroutine it started | — | 0 / 0 | 8 | — |
 | `tail-reads-settled-rows` — A live tail reads only rows VictoriaLogs has made searchable, so no line of a stream is skipped | — | 0 / 0 | 3 | — |
+| `vl-surface-scan` — The conformance gate reads what the proxy emits of the VictoriaLogs surface in one pass | — | 0 / 0 | 1 | — |
 
 Tests counts the test files that declare the item or one of its cases (`// conformance:` in Go, `@cov:` in Playwright); a case is written when its file exists under `conformance/registry/cases/`.

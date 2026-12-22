@@ -1,0 +1,29 @@
+id: quality/vl-surface-scan-go
+title: 'The Go scan of the proxy sources writes the same VictoriaLogs surface inventory as the script it replaced'
+pending: true
+proves:
+  - vl-surface-scan
+consumer: operator
+why: |
+  The conformance gate and the generators refreshed the inventory of VictoriaLogs pipes and stats functions the
+  proxy emits with a Python scan that read about 6 MB of Go source once per construct (18 s, three times in every
+  pull request's conformance job). The scan is now a Go command; it must write exactly the bytes the script wrote.
+request:
+  scope: build
+  entry: 'go test ./test/registry/vlsurface'
+compare:
+  mode: exact
+  expect: |
+    The repository tree and the committed inventory give the committed bytes; every recorded random, hostile and
+    edge source tree gives the bytes and summary line the script wrote.
+gap:
+  status: fixed
+  fixed_by: "pending"
+  impact: edge
+  effort: S
+  area: 'conformance gate and generators, surface inventory step'
+  loki: 'n/a (the project conformance tooling)'
+  proxy: 'the step cost about 18 s locally and about 35 s on the hosted runner, three times per pull request'
+  planned_test: 'TestRepoTreeMatchesTheCommittedInventory, TestRandomTreesMatchTheRecordedScript, TestEdgeSourcesMatchTheRecordedScript (test/registry/vlsurface, unit shard rest)'
+  note: 'Speed only; the inventory bytes do not change.'
+  clusters: []
