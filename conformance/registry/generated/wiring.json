@@ -456,6 +456,7 @@
       "internal/proxy/ordered_json_result_cache_test.go",
       "internal/proxy/response_cache_contract_test.go",
       "internal/proxy/series_limit_loki_cut_test.go",
+      "internal/proxy/series_limit_reduced_operand_test.go",
       "internal/proxy/series_limit_routes_test.go",
       "internal/proxy/sum_without_differential_test.go",
       "internal/proxy/tumbling_axis_parity_test.go",
@@ -606,6 +607,8 @@
       "internal/proxy/error_flights_test.go",
       "internal/proxy/extraction_list_outside_without_test.go",
       "internal/proxy/ordered_json_step_wider_test.go",
+      "internal/proxy/series_limit_matched_profiles_loki_test.go",
+      "internal/proxy/series_limit_reduced_operand_test.go",
       "internal/proxy/series_limit_routes_test.go",
       "internal/proxy/sum_without_differential_test.go",
       "internal/proxy/tenant_query_limits_test.go",
@@ -815,6 +818,8 @@
       "internal/proxy/request_ends_within_test.go",
       "internal/proxy/selector_value_test.go",
       "internal/proxy/series_limit_loki_cut_test.go",
+      "internal/proxy/series_limit_matched_profiles_loki_test.go",
+      "internal/proxy/series_limit_reduced_operand_test.go",
       "internal/proxy/series_limit_routes_test.go",
       "internal/proxy/stored_level_beside_line_loki_test.go",
       "internal/proxy/sum_without_differential_test.go",
@@ -965,6 +970,8 @@
       "internal/proxy/request_ends_within_test.go",
       "internal/proxy/selector_value_test.go",
       "internal/proxy/series_limit_loki_cut_test.go",
+      "internal/proxy/series_limit_matched_profiles_loki_test.go",
+      "internal/proxy/series_limit_reduced_operand_test.go",
       "internal/proxy/series_limit_routes_test.go",
       "internal/proxy/stage_field_exposure_test.go",
       "internal/proxy/stats_extent_cache_test.go",
@@ -2282,6 +2289,7 @@
       "internal/proxy/limit_errors_test.go",
       "internal/proxy/limit_hits_gate_test.go",
       "internal/proxy/limit_resolver_test.go",
+      "internal/proxy/series_limit_reduced_operand_test.go",
       "internal/proxy/stats_body_failure_test.go",
       "test/e2e-compat/error_layer_like_loki_test.go"
     ],
@@ -7584,6 +7592,18 @@
       "quality/query-range-extent-cache",
       "series-limits-and-partial-results"
     ],
+    "internal/proxy/series_limit_matched_profiles_loki_test.go": [
+      "limits/series-limit-error",
+      "loki_api_v1_query",
+      "loki_api_v1_query_range"
+    ],
+    "internal/proxy/series_limit_reduced_operand_test.go": [
+      "limits/drilldown-partial-with-warning",
+      "limits/series-limit-error",
+      "loki_api_v1_query",
+      "loki_api_v1_query_range",
+      "semantics/error-layer-proxy-limit-status"
+    ],
     "internal/proxy/series_limit_routes_test.go": [
       "limits/drilldown-partial-with-warning",
       "limits/series-limit-error",
@@ -10514,7 +10534,7 @@
       "quality/query-range-settled-steps"
     ]
   },
-  "tests_with_markers": 1283,
+  "tests_with_markers": 1285,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
