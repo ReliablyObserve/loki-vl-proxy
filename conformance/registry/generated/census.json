@@ -3001,6 +3001,7 @@
     "internal/proxy/logfmt_identity_route_test.go | semantics/ungrouped-logfmt-count-drops-parsed-labels",
     "internal/proxy/logfmt_identity_screen_test.go | semantics/logfmt-flags-bare-metric-identity",
     "internal/proxy/logfmt_identity_screen_test.go | semantics/ungrouped-logfmt-count-drops-parsed-labels",
+    "internal/proxy/logfmt_identity_stored_held_test.go | semantics/logfmt-identity-without-busy-service",
     "internal/proxy/logfmt_identity_without_test.go | semantics/logfmt-identity-without-busy-service",
     "internal/proxy/logfmt_identity_without_test.go | semantics/logfmt-unterminated-quote-ends-line",
     "internal/proxy/logfmt_identity_without_test.go | semantics/logfmt-without-parsed-labels-dropped",
@@ -5333,7 +5334,7 @@
       "operator": 22
     },
     "claiming_tests": {
-      "go": 1282,
+      "go": 1283,
       "playwright": 3
     },
     "page_kinds": {

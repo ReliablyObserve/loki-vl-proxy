@@ -2922,6 +2922,7 @@
     ],
     "semantics/logfmt-identity-without-busy-service": [
       "internal/proxy/logfmt_identity_empty_slice_test.go",
+      "internal/proxy/logfmt_identity_stored_held_test.go",
       "internal/proxy/logfmt_identity_without_test.go"
     ],
     "semantics/logfmt-keep-empty-empty-label-output-merge": [
@@ -6481,6 +6482,9 @@
     "internal/proxy/logfmt_identity_screen_test.go": [
       "semantics/logfmt-flags-bare-metric-identity",
       "semantics/ungrouped-logfmt-count-drops-parsed-labels"
+    ],
+    "internal/proxy/logfmt_identity_stored_held_test.go": [
+      "semantics/logfmt-identity-without-busy-service"
     ],
     "internal/proxy/logfmt_identity_without_test.go": [
       "semantics/logfmt-identity-without-busy-service",
@@ -10534,7 +10538,7 @@
       "quality/query-range-settled-steps"
     ]
   },
-  "tests_with_markers": 1285,
+  "tests_with_markers": 1286,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
