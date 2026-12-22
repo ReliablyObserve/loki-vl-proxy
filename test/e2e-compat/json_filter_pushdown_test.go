@@ -240,7 +240,9 @@ func TestRangeMetricCompatibilityJSONFilterPushdown(t *testing.T) {
 					raw++
 				}
 			}
-			if guards != 2 || raw != 1 || after["raw_rows/probe"]-before["raw_rows/probe"] != 1 {
+			// One of the two guards can be cancelled before it reaches the recorder (1 in 25 runs on main as well, on
+			// v1.49.0 and on v1.56.0): one or two are counted.
+			if guards < 1 || guards > 2 || raw != 1 || after["raw_rows/probe"]-before["raw_rows/probe"] != 1 {
 				t.Fatalf("expected the stored-field probe to keep the raw evaluator: guards=%d raw=%d counter raw_rows/probe+%d", guards, raw, after["raw_rows/probe"]-before["raw_rows/probe"])
 			}
 		}
