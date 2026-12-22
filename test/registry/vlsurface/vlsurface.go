@@ -14,8 +14,6 @@
 package vlsurface
 
 import (
-	"bytes"
-	"encoding/json"
 	"fmt"
 	"io/fs"
 	"os"
@@ -24,6 +22,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/ReliablyObserve/Loki-VL-proxy/test/registry/pyjson"
 )
 
 // Where the proxy builds LogsQL, the AST file whose String methods write it, and the directory whose name
@@ -439,9 +439,13 @@ func Refresh(root, path string) (total, used int, err error) {
 	if err != nil {
 		return 0, 0, err
 	}
-	var doc map[string]any
-	if err := json.Unmarshal(raw, &doc); err != nil {
+	parsed, err := pyjson.Decode(raw)
+	if err != nil {
 		return 0, 0, err
+	}
+	doc, ok := parsed.(map[string]any)
+	if !ok {
+		return 0, 0, fmt.Errorf("%s: not an object", path)
 	}
 	list, ok := doc["constructs"].([]any)
 	if !ok {
@@ -472,96 +476,7 @@ func Refresh(root, path string) (total, used int, err error) {
 			used++
 		}
 	}
-	var out bytes.Buffer
-	encode(&out, doc, 0)
-	out.WriteByte('\n')
-	return len(list), used, os.WriteFile(path, out.Bytes(), 0o644)
-}
-
-// encode writes v the way Python's json.dumps(indent=2, sort_keys=True) does (ensure_ascii on).
-func encode(b *bytes.Buffer, v any, depth int) {
-	pad := func(d int) { b.WriteString(strings.Repeat("  ", d)) }
-	switch x := v.(type) {
-	case map[string]any:
-		if len(x) == 0 {
-			b.WriteString("{}")
-			return
-		}
-		keys := make([]string, 0, len(x))
-		for k := range x {
-			keys = append(keys, k)
-		}
-		sort.Strings(keys)
-		b.WriteString("{\n")
-		for i, k := range keys {
-			pad(depth + 1)
-			quote(b, k)
-			b.WriteString(": ")
-			encode(b, x[k], depth+1)
-			if i < len(keys)-1 {
-				b.WriteByte(',')
-			}
-			b.WriteByte('\n')
-		}
-		pad(depth)
-		b.WriteByte('}')
-	case []any:
-		if len(x) == 0 {
-			b.WriteString("[]")
-			return
-		}
-		b.WriteString("[\n")
-		for i, e := range x {
-			pad(depth + 1)
-			encode(b, e, depth+1)
-			if i < len(x)-1 {
-				b.WriteByte(',')
-			}
-			b.WriteByte('\n')
-		}
-		pad(depth)
-		b.WriteByte(']')
-	case string:
-		quote(b, x)
-	case bool:
-		fmt.Fprintf(b, "%t", x)
-	case nil:
-		b.WriteString("null")
-	default: // numbers: whole values only, as the inventory holds none
-		fmt.Fprintf(b, "%v", x)
-	}
-}
-
-func quote(b *bytes.Buffer, s string) {
-	b.WriteByte('"')
-	for _, r := range s {
-		switch {
-		case r == '"':
-			b.WriteString(`\"`)
-		case r == '\\':
-			b.WriteString(`\\`)
-		case r == '\n':
-			b.WriteString(`\n`)
-		case r == '\r':
-			b.WriteString(`\r`)
-		case r == '\t':
-			b.WriteString(`\t`)
-		case r == '\b':
-			b.WriteString(`\b`)
-		case r == '\f':
-			b.WriteString(`\f`)
-		case r < 0x20:
-			fmt.Fprintf(b, `\u%04x`, r)
-		case r < 0x7f:
-			b.WriteRune(r)
-		case r > 0xffff:
-			r -= 0x10000
-			fmt.Fprintf(b, `\u%04x\u%04x`, 0xd800+(r>>10), 0xdc00+(r&0x3ff))
-		default:
-			fmt.Fprintf(b, `\u%04x`, r)
-		}
-	}
-	b.WriteByte('"')
+	return len(list), used, os.WriteFile(path, pyjson.Marshal(doc), 0o644)
 }
 
 // Summary is the line the script prints after a refresh.
