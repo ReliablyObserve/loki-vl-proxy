@@ -564,6 +564,7 @@ Last run: 2026-12-05T14:28:37Z on `80dba6e0`, window [1796474820, 1796478420].
 | `quality/detected-metadata-signatures` — A/B compares detected field and label names using their endpoint lists | pending | 0 | 0 |
 | `quality/docs-site-base-url` — The documentation site is built for the path GitHub Pages serves it at | 09d3730b8 | 0 | 0 |
 | `quality/field-value-translation-aliases` — A query with an alias of a field value reads the canonical value the operator named (-field-value-translation) | #1954 | 0 | 0 |
+| `quality/matrix-link-go` — The Go matrix report writes the same compatibility report and JSON as the script it replaced | pending | 0 | 0 |
 | `quality/metric-recording-scheduler-independent` — A recorded metric row replays with the same VictoriaLogs requests on one thread as on many | this branch (fix/outer-by-level-label); the PR number once it is opened | 0 | 0 |
 | `quality/metrics-duration-buckets-and-endpoint-label` — Duration histograms tell a slow request from a timeout, and the endpoint label survives a ServiceMonitor scrape | #1773 | 0 | 0 |
 | `quality/plan-coverage-ratchet` — The Loki differential compares every metric row, and its coverage counts only move toward full plan coverage | pending | 0 | 0 |
