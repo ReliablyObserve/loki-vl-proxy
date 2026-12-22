@@ -1,0 +1,28 @@
+id: quality/matrix-link-go
+title: 'The Go matrix report writes the same compatibility report and JSON as the script it replaced'
+pending: true
+proves:
+  - matrix-link-report
+consumer: operator
+why: |
+  The matrix report ran grep over the source trees for each track's score test and cost about 1.8 s per run, four
+  times per pull request run of the conformance job. It is now a Go command that must write the bytes the script wrote.
+request:
+  scope: build
+  entry: 'go test ./test/registry/matrixlink ./test/registry/pyjson'
+compare:
+  mode: exact
+  expect: |
+    The repository's inputs and every recorded hostile variant give the report, the JSON, the printed line and the
+    exit code the script gave, including the check mode failures.
+gap:
+  status: fixed
+  fixed_by: "pending"
+  impact: edge
+  effort: S
+  area: 'conformance gate and generators, matrix report step'
+  loki: 'n/a (the project conformance tooling)'
+  proxy: 'the step cost about 1.8 s locally, four runs per pull request run'
+  planned_test: 'TestReplayMatchesTheRecordedScript (test/registry/matrixlink, unit shard rest)'
+  note: 'Speed only; the report bytes do not change.'
+  clusters: []
