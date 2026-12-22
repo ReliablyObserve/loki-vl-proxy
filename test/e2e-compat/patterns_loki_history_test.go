@@ -106,7 +106,8 @@ func TestDrilldown_Patterns_HistoryMatchesLoki(t *testing.T) {
 	if os.Getenv("LVP_RECORD_LOKI_PATTERN_HISTORY") != "1" {
 		t.Skip("records Loki's answer over 6h of fixture lines; set LVP_RECORD_LOKI_PATTERN_HISTORY=1 with a proxy running -patterns-full-range=false")
 	}
-	waitForPatternABReady(t)
+	waitForReady(t, lokiURL+"/ready", time.Minute)
+	waitForReady(t, proxyURL+"/ready", time.Minute)
 	streams := patternHistoryStreams()
 	service := fmt.Sprintf("pattern-history-%d", time.Now().UnixNano())
 	end := time.Now().UTC().Truncate(time.Second)
