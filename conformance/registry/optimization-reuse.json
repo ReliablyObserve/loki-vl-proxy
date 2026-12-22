@@ -92,9 +92,38 @@
         "case": "semantics/unwrap-bare-root-sum-series"
       },
       {
-        "family": "sum with a unit conversion or a guarded filter",
+        "family": "sum with a unit conversion or a numeric filter written in the guarded form",
         "status": "excluded",
-        "reason": "Conversion and filter errors require evaluation over the complete window (same exclusion as the extrema).",
+        "reason": "Conversion errors require evaluation over the complete window (same exclusion as the extrema). A filter on a string label after the parser keeps the row evaluator's settled steps (the use above): the gap that reads a failed conversion answers the whole window again.",
+        "case": "semantics/unwrap-over-time-range-windows"
+      }
+    ]
+  },
+  {
+    "mechanism": "settled-root-rows",
+    "package": "internal/proxy",
+    "helper": "rootRowsSteps",
+    "uses": [
+      {
+        "family": "sum over time of a bare or listed JSON or logfmt parser that the bucket merge does not answer (a filter on a string label after the parser, a window that is no multiple of the grid): the row evaluator's own settled steps, its series in Prometheus' label order",
+        "callers": [
+          "query_range_steps.go#queryStepsRootPrefix"
+        ],
+        "case": "quality/query-range-settled-steps",
+        "test": "TestQueryRangeStepsRootSumGuardedFilter"
+      }
+    ],
+    "reviews": [
+      {
+        "family": "avg, first, last, stddev and stdvar over time of the row evaluator",
+        "status": "candidate",
+        "reason": "Their per-step equality with a whole-window evaluation across independently read gaps is not proven here; admit each with its own test.",
+        "case": "semantics/unwrap-bare-root-sum-series"
+      },
+      {
+        "family": "numeric filter written in the guarded form, or a unit conversion",
+        "status": "excluded",
+        "reason": "Conversion errors require evaluation over the complete window (the same exclusion as settled-root-extrema).",
         "case": "semantics/unwrap-over-time-range-windows"
       }
     ]

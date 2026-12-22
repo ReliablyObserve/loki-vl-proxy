@@ -62,6 +62,7 @@ type queryStepsRun struct {
 	parentSpan        time.Duration // original grid span for advisory projection hints only
 	query, start, end string
 	root              bool
+	rows              bool // root, answered by the row evaluator (queryStepsGrid.rows)
 	inner             bool // a missing range evaluated for the steps cache
 	mu                sync.Mutex
 	armed, perStep    bool
@@ -128,7 +129,7 @@ func noteQueryStepsRead(ctx context.Context, readAt int64) {
 func (run *queryStepsRun) evaluatedPerStep() bool {
 	run.mu.Lock()
 	defer run.mu.Unlock()
-	return (!run.root || run.route == "root-buckets") && run.perStep && run.route != "" && run.route != "mixed"
+	return (!run.root || run.route == "root-buckets" || run.rows && run.route == "bare-rows") && run.perStep && run.route != "" && run.route != "mixed"
 }
 
 // stamp names f's route and headers next to its envelope, and dates it by the
@@ -196,6 +197,10 @@ type queryStepsGrid struct {
 	step, phase int64
 	first, last int64
 	root        bool
+	// rows marks a root sum the bucket merge does not answer (a filter after the parser, a window that is no multiple
+	// of the grid): the evaluator reads the window's rows, and a step is the sum of the samples of its own window in
+	// time order, the same number whichever request evaluated it.
+	rows bool
 }
 
 func (g queryStepsGrid) at(k int64) int64 { return g.phase + k*g.step }
@@ -247,7 +252,7 @@ func (p *Proxy) queryStepsFor(r *http.Request, logqlQuery string) (queryStepsGri
 	prefix := queryStepsKeyPrefix
 	if !orderedOK {
 		var rootSkip string
-		if g.root, prefix, rootSkip = p.queryStepsRootPrefix(r, logqlQuery, startNs, endNs, g.step); rootSkip != "" {
+		if g.root, g.rows, prefix, rootSkip = p.queryStepsRootPrefix(r, logqlQuery, startNs, endNs, g.step); rootSkip != "" {
 			return skip(rootSkip)
 		}
 	}
@@ -266,18 +271,21 @@ func (p *Proxy) queryStepsFor(r *http.Request, logqlQuery string) (queryStepsGri
 // queryStepsRootPrefix says whether the request is a root extremum or sum over time whose settled steps are kept as such
 // (root) and the key prefix they live under; skip names the eligibility exclusion when the root shape asks for a window
 // that cannot be answered per step.
-func (p *Proxy) queryStepsRootPrefix(r *http.Request, logqlQuery string, startNs, endNs, step int64) (root bool, prefix, skip string) {
+func (p *Proxy) queryStepsRootPrefix(r *http.Request, logqlQuery string, startNs, endNs, step int64) (root, rows bool, prefix, skip string) {
 	prefix = queryStepsKeyPrefix
 	if !p.queryPlanLowering || (!hasParserStage(logqlQuery, "json") && !hasParserStage(logqlQuery, "logfmt")) {
-		return false, prefix, ""
+		return false, false, prefix, ""
 	}
 	spec, ok := p.bareParserMetricSpec(p.labelsFor(r.Context()), logqlQuery)
 	if !ok || !rootStepsAdmitted(spec, hasParserStage(logqlQuery, "json")) {
-		return false, prefix, ""
+		return false, false, prefix, ""
 	}
 	_, _, _, root = p.rootWindowOf(r, time.Time{}, logqlQuery, spec, startNs, endNs, step)
 	if !root {
-		return false, prefix, "root_window"
+		if rowsPrefix, ok := rootRowsSteps(spec); ok {
+			return true, true, rowsPrefix, ""
+		}
+		return false, false, prefix, "root_window"
 	}
 	// Root extrema are independent of bucket partitioning. Keep them separate from generic steps and from peers
 	// without the merged sample check.
@@ -287,7 +295,17 @@ func (p *Proxy) queryStepsRootPrefix(r *http.Request, logqlQuery string, startNs
 		// independent of the bucket grid as an extremum is, so it is kept apart from the extrema.
 		prefix = queryStepsKeyPrefix + "root-sum:v2:"
 	}
-	return true, prefix, ""
+	return true, false, prefix, ""
+}
+
+// rootRowsSteps is the key prefix of the settled steps of a root sum over time the row evaluator answers (the bucket
+// merge does not): they are kept under a key of their own, and only when that evaluator answered them
+// (evaluatedPerStep); a conversion error in a gap answers the whole window again (root_gap_error).
+func rootRowsSteps(spec bareParserMetricCompatSpec) (string, bool) {
+	if spec.funcName != "sum_over_time" {
+		return "", false
+	}
+	return queryStepsKeyPrefix + "root-sum-rows:v1:", true
 }
 
 // rootStepsAdmitted names the root functions whose settled steps are kept: min and max over time, which are
@@ -496,7 +514,7 @@ func (p *Proxy) serveQueryRangeSteps(w http.ResponseWriter, r *http.Request, log
 // window goes through, and the function that keeps its settled steps once it
 // is written.
 func (p *Proxy) queryStepsWhole(w http.ResponseWriter, r *http.Request, outcome string, began time.Time, grid queryStepsGrid, req *statsExtentRequest, lastStored int64, chunks map[int64]*statsExtentChunk) (http.ResponseWriter, *http.Request, func()) {
-	run := &queryStepsRun{root: grid.root, query: r.FormValue("query"), start: r.FormValue("start"), end: r.FormValue("end")}
+	run := &queryStepsRun{root: grid.root, rows: grid.rows, query: r.FormValue("query"), start: r.FormValue("start"), end: r.FormValue("end")}
 	tee := &queryStepsTee{ResponseWriter: w, limit: p.limits().BufferedBackendBodyBytes, p: p, before: headerNames(w.Header()), run: run}
 	r = r.WithContext(context.WithValue(r.Context(), queryStepsRunKey{}, run))
 	return tee, r, func() {
@@ -669,7 +687,7 @@ func (p *Proxy) evaluateQuerySteps(r *http.Request, grid queryStepsGrid, gap [2]
 	form.Set("end", end)
 	child.Form = form
 	child.URL.RawQuery = form.Encode()
-	run := &queryStepsRun{root: grid.root, parentSpan: time.Duration(grid.at(grid.last) - grid.at(grid.first)), query: form.Get("query"), start: start, end: end, inner: true}
+	run := &queryStepsRun{root: grid.root, rows: grid.rows, parentSpan: time.Duration(grid.at(grid.last) - grid.at(grid.first)), query: form.Get("query"), start: start, end: end, inner: true}
 	child = child.WithContext(context.WithValue(child.Context(), queryStepsRunKey{}, run))
 	out := &bufferedResponseWriter{header: base.Clone()}
 	if out.header == nil {

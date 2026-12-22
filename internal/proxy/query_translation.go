@@ -2540,6 +2540,9 @@ func (p *Proxy) proxyBareParserMetricQueryRange(w http.ResponseWriter, r *http.R
 		p.queryTracker.Record("query_range", originalQuery, time.Since(start), true)
 		return
 	}
+	// The row evaluator answered: a root sum's settled steps are kept only for this route (queryStepsRootPrefix).
+	markQueryStepsEvaluated(r.Context())
+	markQueryStepsRoute(r.Context(), "bare-rows")
 	p.writeBoundedBareParserMetric(w, r, start, originalQuery, series, startNanos, endNanos, stepNanos, spec, true)
 }
 
