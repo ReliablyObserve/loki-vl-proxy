@@ -234,9 +234,9 @@ func (p *Proxy) serveWrappedFlaggedLogfmt(w http.ResponseWriter, r *http.Request
 		}
 		// The flags changing nothing in the window, the operand without them is label_replace's, as for a query
 		// written without them.
-		neutral, r, decided := p.screenFlagsOrFirstStep(r, inner, tp, instant)
+		neutral, read, decided := p.screenFlagsOrFirstStep(r, inner, tp, instant)
 		if decided != nil {
-			markQueryStepsRoute(r.Context(), "template-pipeline-label-replace")
+			markQueryStepsRoute(read.Context(), "template-pipeline-label-replace")
 			transforms.dropsEmpty = templateKeepsEmpty(tp.stages)
 			return writeLabelReplaced(w, decided, transforms), true
 		}
@@ -245,20 +245,20 @@ func (p *Proxy) serveWrappedFlaggedLogfmt(w http.ResponseWriter, r *http.Request
 		}
 		transforms.dropsEmpty = templateKeepsEmpty(tp.stages)
 		markQueryStepsRoute(r.Context(), "template-pipeline-label-replace")
-		return writeLabelReplaced(w, p.serveWrappedFlagged(r, inner, tp, instant, "wrapped_label_replace"), transforms), true
+		return writeLabelReplaced(w, p.serveWrappedFlagged(read, inner, tp, instant, "wrapped_label_replace"), transforms), true
 	}
 	tp := logfmtFlaggedPlan(r.Context(), expr, instant, true)
 	if tp == nil || len(tp.aggs) == 0 || sumSkipsParser(tp.aggs[0]) {
 		return 0, false
 	}
-	neutral, r, decided := p.screenFlagsOrFirstStep(r, expr, tp, instant)
+	neutral, read, decided := p.screenFlagsOrFirstStep(r, expr, tp, instant)
 	if decided != nil {
 		return writeLabelReplaced(w, decided, labelTransforms{}), true
 	}
 	if neutral != nil {
 		return writeLabelReplaced(w, neutral, labelTransforms{}), true
 	}
-	return writeLabelReplaced(w, p.serveWrappedFlagged(r, expr, tp, instant, "wrapped_entries"), labelTransforms{}), true
+	return writeLabelReplaced(w, p.serveWrappedFlagged(read, expr, tp, instant, "wrapped_entries"), labelTransforms{}), true
 }
 
 // flagsScreenedKey marks a request whose window serveFlagsNeutral listed and found a line the flags read otherwise:
