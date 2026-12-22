@@ -60,26 +60,26 @@ func obj(v any) map[string]any {
 	return m
 }
 
-// scoreTestExists is the first file under test/ and internal/ (sorted) that defines the function, or "".
+// scoreTestExists is the first file under test/ and internal/ (sorted) that defines the function, or "". Each tree is
+// opened as a root, so a read can never leave it.
 func (c Config) scoreTestExists(name string) string {
-	needle := "func " + name + "("
+	needle := []byte("func " + name + "(")
 	for _, dir := range []string{"test", "internal"} {
-		var found string
-		root := c.path(dir)
-		_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
-			if err != nil || found != "" || d.IsDir() {
+		root, err := os.OpenRoot(c.path(dir))
+		if err != nil {
+			continue
+		}
+		found := ""
+		_ = fs.WalkDir(root.FS(), ".", func(p string, d fs.DirEntry, err error) error {
+			if err != nil || found != "" || d.IsDir() || d.Type()&fs.ModeSymlink != 0 {
 				return nil
 			}
-			if d.Type()&fs.ModeSymlink != 0 {
-				return nil
-			}
-			data, err := os.ReadFile(p)
-			if err == nil && bytes.Contains(data, []byte(needle)) {
-				rel, _ := filepath.Rel(c.Base, p)
-				found = filepath.ToSlash(rel)
+			if data, err := root.ReadFile(p); err == nil && bytes.Contains(data, needle) {
+				found = dir + "/" + p
 			}
 			return nil
 		})
+		_ = root.Close()
 		if found != "" {
 			return found
 		}

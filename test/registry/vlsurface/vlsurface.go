@@ -476,7 +476,16 @@ func Refresh(root, path string) (total, used int, err error) {
 			used++
 		}
 	}
-	return len(list), used, os.WriteFile(path, pyjson.Marshal(doc), 0o644)
+	// The inventory is rewritten through a root opened on its directory, so the write stays inside it.
+	dir, err := os.OpenRoot(filepath.Dir(path))
+	if err != nil {
+		return 0, 0, err
+	}
+	werr := dir.WriteFile(filepath.Base(path), pyjson.Marshal(doc), 0o644)
+	if cerr := dir.Close(); werr == nil {
+		werr = cerr
+	}
+	return len(list), used, werr
 }
 
 // Summary is the line the script prints after a refresh.
