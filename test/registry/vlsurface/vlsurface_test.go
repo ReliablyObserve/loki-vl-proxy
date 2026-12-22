@@ -2,13 +2,14 @@ package vlsurface
 
 import (
 	"bytes"
+	"compress/gzip"
+	"encoding/json"
 	"fmt"
 	"math/rand"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
-	"strconv"
 	"strings"
 	"testing"
 )
@@ -45,7 +46,8 @@ func (Count) String() string { return "count()" }
 func (x Other) Helper() string { return "| sort" }
 `
 
-func TestUsesMatchesTheScriptsRules(t *testing.T) {
+// conformance: quality/vl-surface-scan-go, vl-surface-scan
+func TestUsesFollowsTheScriptsRules(t *testing.T) {
 	root := t.TempDir()
 	write(t, root, ASTFile, astSample)
 	write(t, root, "internal/proxy/a.go", "package proxy\nvar s = \"| stats count()\"\nvar r = \"\\\\bsort\\\\b\"\nvar q = \"| sort by (x)\"\n")
@@ -117,55 +119,103 @@ func TestSummaryAndEncoding(t *testing.T) {
 	}
 }
 
-// python runs the script on a copy of the inventory in the tree and returns the rewritten bytes and
-// what it printed (the path in the line is neutral).
-func python(t *testing.T, root, inv string) ([]byte, string) {
+// The expected inventories of the random and edge trees below are the answers of the Python script this
+// scan replaced, recorded once (testdata/reference.json.gz: label to the bytes it wrote and the line it
+// printed). To record again: LVP_SURFACE_REFERENCE=<directory holding the old sync_vl_surface.py and
+// registry_io.py> go test ./test/registry/vlsurface.
+type reference struct {
+	Inventory string `json:"inventory"`
+	Line      string `json:"line"`
+}
+
+var (
+	recorded  = map[string]reference{}
+	recording = os.Getenv("LVP_SURFACE_REFERENCE")
+)
+
+const referenceFile = "testdata/reference.json.gz"
+
+func TestMain(m *testing.M) {
+	if recording == "" {
+		f, err := os.Open(referenceFile)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		zr, err := gzip.NewReader(f)
+		if err == nil {
+			err = json.NewDecoder(zr).Decode(&recorded)
+		}
+		if err != nil {
+			fmt.Fprintln(os.Stderr, referenceFile, err)
+			os.Exit(1)
+		}
+		f.Close()
+	}
+	code := m.Run()
+	if recording != "" && code == 0 {
+		if err := os.MkdirAll("testdata", 0o755); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		var buf bytes.Buffer
+		zw, _ := gzip.NewWriterLevel(&buf, gzip.BestCompression)
+		enc := json.NewEncoder(zw)
+		enc.SetIndent("", " ")
+		_ = enc.Encode(recorded)
+		_ = zw.Close()
+		if err := os.WriteFile(referenceFile, buf.Bytes(), 0o644); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+	}
+	os.Exit(code)
+}
+
+// script runs the recorded-from script on a copy of the inventory in the tree.
+func script(t *testing.T, root, inventory string) reference {
 	t.Helper()
-	script, _ := filepath.Abs(filepath.Join(repoRoot, "conformance", "scripts", "sync_vl_surface.py"))
-	cmd := exec.Command("python3", "-B", script, "--offline", inv)
+	inv := filepath.Join(root, "py.json")
+	if err := os.WriteFile(inv, []byte(inventory), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("python3", "-B", mustAbs(t, filepath.Join(recording, "sync_vl_surface.py")), "--offline", "py.json")
 	cmd.Dir = root
-	cmd.Env = append(os.Environ(), "PYTHONDONTWRITEBYTECODE=1")
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("python: %v\n%s", err, out)
-	}
-	if !filepath.IsAbs(inv) {
-		inv = filepath.Join(root, inv)
 	}
 	data, err := os.ReadFile(inv)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return data, strings.TrimSpace(string(out))
+	return reference{Inventory: string(data), Line: strings.TrimSpace(string(out))}
 }
 
-func havePython(t *testing.T) {
-	t.Helper()
-	if _, err := exec.LookPath("python3"); err != nil {
-		t.Skip("python3 not available")
-	}
-}
-
-// compare runs both implementations on the same tree and inventory text.
+// compare runs the Go scan on the tree and holds it to the recorded answer of the script.
 func compare(t *testing.T, root, inventory, label string) {
 	t.Helper()
-	pyInv, goInv := filepath.Join(root, "py.json"), filepath.Join(root, "go.json")
-	for _, p := range []string{pyInv, goInv} {
-		if err := os.WriteFile(p, []byte(inventory), 0o644); err != nil {
-			t.Fatal(err)
-		}
+	if recording != "" {
+		recorded[label] = script(t, root, inventory)
 	}
-	pyBytes, pyLine := python(t, root, "py.json")
+	want, ok := recorded[label]
+	if !ok {
+		t.Fatalf("%s: no recorded answer", label)
+	}
+	goInv := filepath.Join(root, "go.json")
+	if err := os.WriteFile(goInv, []byte(inventory), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	total, used, err := Refresh(root, goInv)
 	if err != nil {
 		t.Fatalf("%s: %v", label, err)
 	}
-	goBytes, _ := os.ReadFile(goInv)
-	if !bytes.Equal(pyBytes, goBytes) {
-		t.Fatalf("%s: inventories differ\npython:\n%s\ngo:\n%s", label, pyBytes, goBytes)
+	got, _ := os.ReadFile(goInv)
+	if string(got) != want.Inventory {
+		t.Fatalf("%s: inventories differ\nscript:\n%s\ngo:\n%s", label, want.Inventory, got)
 	}
-	if want := Summary("py.json", used, total); pyLine != want {
-		t.Fatalf("%s: python printed %q, go would print %q", label, pyLine, want)
+	if line := Summary("py.json", used, total); line != strings.Replace(want.Line, "py.json", "py.json", 1) {
+		t.Fatalf("%s: script printed %q, go prints %q", label, want.Line, line)
 	}
 }
 
@@ -178,34 +228,23 @@ func inventory(names ...string) string {
 	return `{"tags":["v1.40.0"],"constructs":[` + strings.Join(parts, ",") + `]}`
 }
 
-// The proxy's own tree and committed inventory, as CI runs the step: both implementations must write the
-// committed bytes. The script needs about twenty seconds here, so -short skips it.
-func TestRepoTreeMatchesTheScriptAndTheCommittedInventory(t *testing.T) {
-	havePython(t)
-	if testing.Short() {
-		t.Skip("the whole-tree script run costs about twenty seconds")
-	}
+// The proxy's own tree against the committed inventory, as the conformance gate runs the step.
+// conformance: quality/vl-surface-scan-go, vl-surface-scan
+func TestRepoTreeMatchesTheCommittedInventory(t *testing.T) {
 	root := mustAbs(t, repoRoot)
 	committed, err := os.ReadFile(filepath.Join(root, "conformance/registry/generated/vl/logsql-surface.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	dir := t.TempDir()
-	pyInv, goInv := filepath.Join(dir, "py.json"), filepath.Join(dir, "go.json")
-	for _, p := range []string{pyInv, goInv} {
-		if err := os.WriteFile(p, committed, 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	pyBytes, _ := python(t, root, pyInv)
-	if _, _, err := Refresh(root, goInv); err != nil {
+	inv := filepath.Join(t.TempDir(), "surface.json")
+	if err := os.WriteFile(inv, committed, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	goBytes, _ := os.ReadFile(goInv)
-	if !bytes.Equal(pyBytes, goBytes) {
-		t.Fatal("the script and the Go form write different inventories for the repository tree")
+	if _, _, err := Refresh(root, inv); err != nil {
+		t.Fatal(err)
 	}
-	if !bytes.Equal(goBytes, committed) {
+	got, _ := os.ReadFile(inv)
+	if !bytes.Equal(got, committed) {
 		t.Fatal("the committed inventory is stale; run the surface step of the conformance gate")
 	}
 }
@@ -249,16 +288,10 @@ var randomAST = []string{
 	"var late = \"count(\"\n",
 }
 
-func TestRandomTreesMatchTheScript(t *testing.T) {
-	havePython(t)
+// conformance: quality/vl-surface-scan-go, vl-surface-scan
+func TestRandomTreesMatchTheRecordedScript(t *testing.T) {
 	names := []string{"pipe:sort", "pipe:union", "pipe:sort_x", "pipe:facets", "stats:count", "stats:count_uniq", "stats:avg", "stats:sum", "stats:min", "stats:rate", "stats:row_min"}
-	trees := 24
-	if testing.Short() {
-		trees = 4
-	}
-	if v, err := strconv.Atoi(os.Getenv("LVP_SURFACE_TREES")); err == nil {
-		trees = v
-	}
+	const trees = 40 // fixed: every tree has a recorded answer
 	hits := 0
 	r := rand.New(rand.NewSource(7))
 	for n := 0; n < trees; n++ {
@@ -282,13 +315,13 @@ func TestRandomTreesMatchTheScript(t *testing.T) {
 			hits++
 		}
 	}
-	if trees >= 24 && hits < trees/2 {
+	if hits < trees/2 {
 		t.Fatalf("only %d of %d random trees made a construct count: the generator lost its power", hits, trees)
 	}
 }
 
-func TestMissingDirectoriesAndEmptyInventoryMatchTheScript(t *testing.T) {
-	havePython(t)
+// conformance: quality/vl-surface-scan-go, vl-surface-scan
+func TestMissingDirectoriesAndEmptyInventoryMatchTheRecordedScript(t *testing.T) {
 	root := t.TempDir()
 	compare(t, root, inventory("pipe:sort"), "empty tree")
 	compare(t, root, `{"constructs":[]}`, "no constructs")
@@ -296,8 +329,8 @@ func TestMissingDirectoriesAndEmptyInventoryMatchTheScript(t *testing.T) {
 }
 
 // Single-source edge cases: each is one file in the translator directory, so the table-value rule runs too.
-func TestEdgeSourcesMatchTheScript(t *testing.T) {
-	havePython(t)
+// conformance: quality/vl-surface-scan-go, vl-surface-scan
+func TestEdgeSourcesMatchTheRecordedScript(t *testing.T) {
 	sources := []string{
 		"var x = \"a\r| sort\"\n",                         // a bare CR ends the literal once read as text
 		"var x = \"a\r\n| sort\"\n",                       // so does CRLF
