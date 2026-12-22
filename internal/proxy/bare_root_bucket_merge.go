@@ -7,9 +7,11 @@ import (
 	fj "github.com/valyala/fastjson"
 	"net/http"
 	"net/url"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/cache"
@@ -644,6 +646,13 @@ func (p *Proxy) rootVerdict(construct string) bool {
 // rootIdentityPrefix is the prefix the identity's second unpack writes the parsed labels under (lower dynamicPrefix).
 const rootIdentityPrefix = "__lvp_p_"
 
+// rootNamingWorkers bounds the goroutines that name the series of a root window side by side, and rootNamingParallelMin
+// is the fewest series that is worth them.
+const (
+	rootNamingWorkers     = 4
+	rootNamingParallelMin = 2048
+)
+
 // rootStoredFields are the fields of a row the canonical value of a root identity carries by name or that no label is
 // made of: the proxy's own and VictoriaLogs' (_time, _msg, _stream, _stream_id), and the level fields the identity
 // packs. Any other stored field of the selected rows is a label of the raw evaluator's series that the canonical value
@@ -674,35 +683,99 @@ func (p *Proxy) rootSeriesLabels(ctx context.Context, read map[string]manualSeri
 	if alike.lineRows, alike.excludedBase, ok = p.rootSpellingRows(ctx, c, n, read); !ok {
 		return nil, false
 	}
-	for canonical, entry := range read {
-		delete(read, canonical)
-		value := rootCanonicalValue(canonical, entry)
-		fields := parseStreamLabelsUncached(value)
-		if n.rootAlikeGroups(fields) != nil {
+	// accept places one named series: a value that holds keys Loki names alike on one line waits for its lines, the rest
+	// are kept under the metric as the answer writes it, merged when two values name one series. false for two values
+	// whose buckets cannot be merged.
+	accept := func(value, key string, entry manualSeriesSamples, sameLine bool, remaining int) bool {
+		if sameLine {
 			alike.sameLine = append(alike.sameLine, value)
-			continue
+			return true
 		}
-		metric := n.metricFields(fields)
-		// The series is kept under its metric as the answer writes it, with no label map (MetricKey).
-		key := rawMetricJSON(metric)
-		entry.Metric, entry.MetricKey = nil, true
 		if timed {
-			alike.note(key, value, entry, len(read))
+			alike.note(key, value, entry, remaining)
 		}
 		if alike.isTimed(key) {
-			continue
+			return true
 		}
 		if prev, dup := out[key]; dup {
 			if timed && sharesBucket(prev.Samples, entry.Samples) {
 				alike.pickTimed(key)
-				continue
+				return true
 			}
 			var ok bool
 			if entry, ok = mergeAlikeRootSeries(manualFunc, prev, entry); !ok {
-				return nil, false
+				return false
 			}
 		}
 		out[key] = entry
+		return true
+	}
+	// name is the identity of one canonical series: its Loki labels written as the answer writes them (a series keeps no
+	// label map: MetricKey).
+	name := func(nm *rootNamer, canonical string, entry manualSeriesSamples) (value, key string, named manualSeriesSamples, sameLine bool) {
+		value = rootCanonicalValue(canonical, entry)
+		fields := parseStreamLabelsUncached(value)
+		if nm.rootAlikeGroups(fields) != nil {
+			return value, "", entry, true
+		}
+		key = rawMetricJSON(nm.metricFields(fields))
+		entry.Metric, entry.MetricKey = nil, true
+		return value, key, entry, false
+	}
+	if workers := min(runtime.GOMAXPROCS(0), rootNamingWorkers); !timed && workers > 1 && len(read) >= rootNamingParallelMin {
+		// Naming a series is independent of every other (each worker has a namer of its own, whose caches are not shared),
+		// and the answer is a map: the order the series are named in changes nothing. The profile of a 12-hour window
+		// of 54,000 series spent 2.8 s of a request here.
+		type job struct {
+			canonical string
+			entry     manualSeriesSamples
+		}
+		type done struct {
+			value, key string
+			entry      manualSeriesSamples
+			sameLine   bool
+		}
+		in := make(chan job, 256)
+		results := make(chan done, 256)
+		var wg sync.WaitGroup
+		for range workers {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				nm := p.newRootNamer(ctx, c.exposure, c.spec)
+				defer nm.close()
+				for j := range in {
+					v, k, e, same := name(nm, j.canonical, j.entry)
+					results <- done{v, k, e, same}
+				}
+			}()
+		}
+		go func() {
+			for canonical, entry := range read {
+				delete(read, canonical)
+				in <- job{canonical, entry}
+			}
+			close(in)
+			wg.Wait()
+			close(results)
+		}()
+		failed := false
+		for r := range results {
+			if !failed && !accept(r.value, r.key, r.entry, r.sameLine, 0) {
+				failed = true // the rest is drained, so no worker is left blocked
+			}
+		}
+		if failed {
+			return nil, false
+		}
+	} else {
+		for canonical, entry := range read {
+			delete(read, canonical)
+			value, key, named, sameLine := name(n, canonical, entry)
+			if !accept(value, key, named, sameLine, len(read)) {
+				return nil, false
+			}
+		}
 	}
 	if !alike.empty() && !p.resolveRootAlike(ctx, c, n, out, &alike) {
 		return nil, false
