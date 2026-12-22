@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The perf A/B harness reads Loki's reference a second time for the unwrap-gate shapes whenever a build differs from it in
+  values or points only, and holds a build to the reads it equals: equal to the second read the row is `same` with both
+  reads recorded as an unstable reference, equal to neither it stays flagged. The proxy answers are unchanged.
+
 ### Fixed
 
 - A root `sum_over_time` of an unwrapped label after `| json` or `| logfmt`, and `avg_over_time` of one after an extraction list of plain keys, answer Loki's digits. The proxy now reads each sample's value text and adds the samples one by one in time order, as Loki does, instead of adding VictoriaLogs' per-bucket sums, which were computed in another order from values VictoriaLogs' decimal parse can read one unit off (`1.89` as `1.8900000000000001`). A large window of whole numbers still takes VictoriaLogs' sum. A window whose samples need listing moves more bytes from VictoriaLogs, and a large window that holds decimals costs one more request on its first read. `stddev_over_time` and `stdvar_over_time` over an extraction list are answered as before. Known limits: samples of one series with the same nanosecond timestamp are added in the order of their texts, not Loki's push order, and other shapes keep their last-digit differences (registry cases `semantics/sum-over-time-same-timestamp-order`, `semantics/unwrap-exact-digits-other-shapes`). Cached answers of these queries are not served again (`@unwrap-root-sum-series-v2:`).

@@ -52,6 +52,15 @@ why: |-
   on the first read and 3 and 60 on a diagnostic read that saw 75 additional
   store chunk references. This evidence does not replace the first verdict.
 
+  Run 50836259663 (2026-12-22), G10 at 24h in the Loki-defaults profile of
+  the unwrap-gate set: Loki's first read answered 1137 points and its reread
+  1441, equal to both builds at all 419 differing points with none lower. The
+  unwrap-gate shapes now carry reference_reread: the reference is read a
+  second time when a build differs in values or points only, both reads are
+  kept (reference_unstable), and a build equal to the second read is judged
+  same; a build equal to neither read stays flagged. LI6 in the same run is
+  not of this kind: its reread is still lower than both builds.
+
   The cause is not established. Lines seeded near the start of the window
   may not yet be answered by Loki's reference read; this has not been proven.
   Until it is fixed, bench/ab/base-differences.json names these rows with

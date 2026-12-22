@@ -532,6 +532,14 @@ and `-probes.json`.
   at them, whether it now equals the builds, and Loki's own statistics of both
   reads (`data.stats` without the cache block). Evidence only: the verdict is
   the first reference's, and the read is not one of the row's `extra_reads`.
+  A shape with `"reference_reread": true` (the unwrap-gate set) is read again
+  whenever the builds differ from Loki in values or points only, and judged on
+  both reads: a build equal to the second read gets `same` (its first-read
+  facets stay in `facets_vs_first_read`, `reference_read` is `reread`) and the
+  proof carries `reference_unstable` with both digests; a build equal to
+  neither read, a second read equal to the first, or a failed second read
+  keeps the first-read verdict, so a Loki that never settles on the builds'
+  answer leaves the row flagged. (`perf_matrix.reread_verdict`)
 - Loki answers `detected_labels` for a window in its newest hours from its
   ingesters only, and the seed's final `/flush` (`chunk_retain_period: 0s`)
   empties them: after it, `drilldown detected labels` 1h got `{}` from Loki

@@ -2765,6 +2765,7 @@
     {
      "name": "G1 logfmt amount sum_over_time, no filter",
      "query": "sum by (service_name) (sum_over_time({service_name=\"payment-service\"} | logfmt | unwrap amount [5m]))",
+     "reference_reread": true,
      "covers": [
       "semantics/unwrap-gate-parsefloat-divergences",
       "semantics/unwrap-conversion-error",
@@ -2777,6 +2778,7 @@
     {
      "name": "G2 json duration_ms sum_over_time, no filter",
      "query": "sum by (service_name) (sum_over_time({service_name=\"api-gateway\"} | json | unwrap duration_ms [5m]))",
+     "reference_reread": true,
      "covers": [
       "semantics/unwrap-gate-parsefloat-divergences",
       "semantics/unwrap-conversion-error",
@@ -2788,6 +2790,7 @@
     {
      "name": "G3 logfmt amount sum_over_time, error filter",
      "query": "sum by (service_name) (sum_over_time({service_name=\"payment-service\"} | logfmt | unwrap amount | __error__=\"\" [5m]))",
+     "reference_reread": true,
      "covers": [
       "semantics/unwrap-gate-parsefloat-divergences",
       "semantics/unwrap-conversion-error",
@@ -2799,6 +2802,7 @@
     {
      "name": "G4 json duration_ms sum_over_time, error filter",
      "query": "sum by (service_name) (sum_over_time({service_name=\"api-gateway\"} | json | unwrap duration_ms | __error__=\"\" [5m]))",
+     "reference_reread": true,
      "covers": [
       "semantics/unwrap-gate-parsefloat-divergences",
       "semantics/unwrap-conversion-error",
@@ -2810,6 +2814,7 @@
     {
      "name": "G5 logfmt amount sum by rate",
      "query": "sum by (service_name) (rate({service_name=\"payment-service\"} | logfmt | unwrap amount [5m]))",
+     "reference_reread": true,
      "covers": [
       "semantics/unwrap-gate-parsefloat-divergences",
       "semantics/unwrap-conversion-error",
@@ -2821,6 +2826,7 @@
     {
      "name": "G6 json duration_ms sum by rate",
      "query": "sum by (service_name) (rate({service_name=\"api-gateway\"} | json | unwrap duration_ms [5m]))",
+     "reference_reread": true,
      "covers": [
       "semantics/unwrap-gate-parsefloat-divergences",
       "semantics/unwrap-conversion-error",
@@ -2832,6 +2838,7 @@
     {
      "name": "G7 duration() of a unit string",
      "query": "sum by (service_name) (sum_over_time({service_name=\"cache-redis\"} | logfmt | unwrap duration(ttl) [5m]))",
+     "reference_reread": true,
      "covers": [
       "semantics/unwrap-gate-parsefloat-divergences",
       "semantics/unwrap-conversion-error",
@@ -2844,6 +2851,7 @@
     {
      "name": "G8 bytes() of a number",
      "query": "sum by (service_name) (sum_over_time({service_name=\"cache-redis\"} | logfmt | unwrap bytes(size_bytes) [5m]))",
+     "reference_reread": true,
      "covers": [
       "semantics/unwrap-gate-parsefloat-divergences",
       "semantics/unwrap-conversion-error",
@@ -2856,6 +2864,7 @@
     {
      "name": "G9 json duration_ms max_over_time",
      "query": "max by (service_name) (max_over_time({service_name=\"api-gateway\"} | json | unwrap duration_ms [5m]))",
+     "reference_reread": true,
      "covers": [
       "semantics/unwrap-gate-parsefloat-divergences",
       "semantics/unwrap-conversion-error",
@@ -2867,6 +2876,7 @@
     {
      "name": "G10 logfmt latency_ms sum_over_time, production",
      "query": "sum by (service_name) (sum_over_time({env=\"production\"} | logfmt | unwrap latency_ms [5m]))",
+     "reference_reread": true,
      "covers": [
       "semantics/unwrap-gate-parsefloat-divergences",
       "semantics/unwrap-conversion-error",
@@ -2879,6 +2889,7 @@
     {
      "name": "G11 logfmt amount sum_over_time, instant",
      "query": "sum by (service_name) (sum_over_time({service_name=\"payment-service\"} | logfmt | unwrap amount [5m]))",
+     "reference_reread": true,
      "covers": [
       "semantics/unwrap-gate-parsefloat-divergences",
       "semantics/unwrap-conversion-error",
@@ -2890,6 +2901,7 @@
     {
      "name": "G12 json duration_ms sum_over_time, instant",
      "query": "sum by (service_name) (sum_over_time({service_name=\"api-gateway\"} | json | unwrap duration_ms [5m]))",
+     "reference_reread": true,
      "covers": [
       "semantics/unwrap-gate-parsefloat-divergences",
       "semantics/unwrap-conversion-error",

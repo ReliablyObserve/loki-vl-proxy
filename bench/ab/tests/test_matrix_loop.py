@@ -7,6 +7,7 @@ request is answered from the recorded rows of its target, in order, with the rec
 import argparse
 import base64
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -318,6 +319,58 @@ class FirstWindowCorrectnessTest(unittest.TestCase):
             proof = perf_matrix.first_window_correctness(responses, shape, "1h", shape["query"], 300, 60, 1000, targets, "0", 30)
         read.assert_not_called()
         self.assertNotIn("lower_reference_reread", proof)
+
+    def test_reference_reread_shape_holds_a_build_to_the_reads_it_equals(self):
+        """Run 50836259663, G10 24h: Loki 1137 points on its first read, 1441 on the next, the builds 1441. A shape with
+        reference_reread is judged on both Loki reads: equal to the second read is "same" with both digests kept; equal
+        to neither, or a second read equal to the first, or none at all, leaves the first-read verdict."""
+        shape = {"query": 'sum by (pipeline) (sum_over_time({env="production"} | logfmt | unwrap latency_ms [1m]))',
+                 "reference_reread": True}
+        stats = ',"stats":{"summary":{"totalLinesProcessed":7},"cache":{"result":{"entriesFound":0,"entriesRequested":1}}}'
+
+        def answer(values):
+            return ('{"status":"success","data":{"resultType":"matrix","result":[{"metric":{"pipeline":"a"},"values":['
+                    + ",".join(f'[{t},"{v}"]' for t, v in values) + ']}]' + stats + '}}').encode()
+        builds, first, other = answer([(940, 40), (1000, 45)]), answer([(940, 40)]), answer([(940, 40), (1000, 50)])
+        targets = {name: "http://" + name for name in ("base", "pr", "loki")}
+        cases = (("second read equals the builds", (200, builds), "same", "reread", True),
+                 ("second read equals the first", (200, first), "differs", None, False),
+                 ("Loki never settles on what the builds answer", (200, other), "differs", None, True),
+                 ("second read failed", (500, b"{}"), "differs", None, True))
+        for label, reply, parity, read, unstable in cases:
+            with self.subTest(label):
+                responses = {name: {"reply": (200, builds, 0.01, 1001, None), "row": {"status": 200}} for name in ("base", "pr")}
+                responses["loki"] = {"reply": (200, first, 0.01, 1001, None), "row": {"status": 200}}
+                with mock.patch.object(perf_matrix, "request_full", return_value=reply + (0.03, 1002, None)) as again:
+                    proof = perf_matrix.first_window_correctness(responses, shape, "1h", shape["query"], 300, 60, 1000,
+                                                                 targets, "0", 30)
+                self.assertEqual(again.call_count, 1)
+                for name in ("base", "pr"):
+                    self.assertEqual(proof["targets"][name]["parity_vs_reference"], parity)
+                    self.assertEqual(proof["targets"][name].get("reference_read"), read)
+                    self.assertEqual(bool(proof["targets"][name]["facets"]), parity == "differs")
+                self.assertEqual("reference_unstable" in proof, unstable)
+                self.assertEqual(proof["reference"]["body_sha256"], hashlib.sha256(first).hexdigest())  # first read kept
+                if unstable:
+                    self.assertEqual(proof["reference_unstable"]["first"]["body_sha256"], hashlib.sha256(first).hexdigest())
+        # A shape without the flag keeps its first-read verdict even when the second read equals the builds.
+        responses = {name: {"reply": (200, builds, 0.01, 1001, None), "row": {"status": 200}} for name in ("base", "pr")}
+        responses["loki"] = {"reply": (200, first, 0.01, 1001, None), "row": {"status": 200}}
+        with mock.patch.object(perf_matrix, "request_full", return_value=(200, builds, 0.03, 1002, None)):
+            proof = perf_matrix.first_window_correctness(responses, {"query": shape["query"]}, "1h", shape["query"], 300,
+                                                         60, 1000, targets, "0", 30)
+        self.assertEqual(proof["targets"]["pr"]["parity_vs_reference"], "differs")
+        self.assertNotIn("reference_unstable", proof)
+
+    def test_reread_verdict_table(self):
+        diff = [{"kind": "values"}]
+        for args, want in (
+                (("a", "a", diff, diff), ("stable", diff)),
+                (("a", "b", diff, []), ("matches-reread", [])),
+                (("a", "b", diff, diff), ("differs", diff)),
+                (("a", "b", diff, None), ("unavailable", diff)),
+                (("a", None, diff, []), ("unavailable", diff))):
+            self.assertEqual(perf_matrix.reread_verdict(*args), want)
 
     def test_missing_or_capped_proxy_body_cannot_produce_a_reference_proof(self):
         with mock.patch.object(perf_matrix, "request_full") as read:
