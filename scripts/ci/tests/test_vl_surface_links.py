@@ -1,75 +1,36 @@
-"""Unit tests for conformance/scripts/sync_vl_surface.py (what the proxy emits) and link_ast.py (the map)."""
+"""Unit tests for conformance/scripts/sync_vl_surface.py (its hand-off to the Go scan) and link_ast.py (the map)."""
+import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO / "conformance" / "scripts"))
 import link_ast  # noqa: E402
 import sync_vl_surface as surface  # noqa: E402
 
-AST = '''package logsql
+class OfflineRefreshTest(unittest.TestCase):
+    """The scan of the proxy's sources is the Go command's (its rules are held by the test of test/registry/vlsurface);
+    this script only starts it from the repository root and keeps its summary line."""
 
-func (p PipeUnion) String() string { return "| union (" + p.Inner + ")" }
+    def test_offline_runs_the_go_command_and_returns_the_inventory(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory, "surface.json")
+            path.write_text('{"constructs": [{"kind": "pipe", "name": "sort", "used_by_proxy": true}]}')
+            done = subprocess.CompletedProcess([], 0, stdout=f"{path}: 1 of 1 constructs emitted by the proxy\n", stderr="")
+            with mock.patch.object(surface.subprocess, "run", return_value=done) as run:
+                doc = surface.refresh_usage(str(path))
+            self.assertEqual(run.call_args.args[0], ["go", "run", "./test/registry/cmd/vlsurface", "--offline", str(path)])
+            self.assertEqual(doc["constructs"][0]["name"], "sort")
 
-func (c CountUniq) String() string { return "count_uniq(" + c.Field + ")" }
-
-func (Count) String() string { return "count()" }
-'''
-
-
-def tree(files):
-    root = tempfile.mkdtemp()
-    for path, text in {"internal/logsql/ast.go": AST, **files}.items():
-        target = Path(root, path)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(text)
-    return root
-
-
-class GoLiteralsTest(unittest.TestCase):
-    def test_comments_runes_and_raw_strings_do_not_shift_the_pairing(self):
-        text = 'x := \'"\' // a "quoted" comment\ny := "| sort by (v)" + `raw "q"` /* "c" */ + "z"\n'
-        self.assertEqual(surface.go_literals(text), ["| sort by (v)", 'raw "q"', "z"])
-
-    def test_escaped_quotes_stay_inside_the_literal(self):
-        self.assertEqual(surface.go_literals(r'a := "say \"hi\" | union"'), [r'say \"hi\" | union'])
-
-
-class ProxyUsesTest(unittest.TestCase):
-    def test_ast_definitions_alone_are_not_emission(self):
-        root = tree({"internal/proxy/a.go": 'package proxy\nvar s = "| stats count()"\n'})
-        self.assertEqual(surface.proxy_uses("pipe", "union", root), [])
-        self.assertEqual(surface.proxy_uses("stats", "count_uniq", root), [])
-
-    def test_building_an_ast_type_is_emission(self):
-        root = tree({"internal/translator/t.go": "package translator\nvar p = logsql.PipeUnion{Inner: q}\n"})
-        self.assertEqual(surface.proxy_uses("pipe", "union", root), ["internal/translator/t.go"])
-
-    def test_a_translator_name_table_value_is_emission(self):
-        root = tree({"internal/translator/t.go": 'package translator\nvar m = map[string]string{"avg_over_time": "avg"}\n'
-                                                 'func f() string { row := "x"; row = "row_min"; return "stddev" }\n'})
-        for name in ("avg", "row_min", "stddev"):
-            self.assertEqual(surface.proxy_uses("stats", name, root), ["internal/translator/t.go"], name)
-
-    def test_a_map_key_a_comparison_or_a_proxy_name_is_not(self):
-        root = tree({"internal/translator/t.go": 'package translator\nvar m = map[string]string{"rate": "count()"}\n'
-                                                 'func f(x string) bool { return x == "median" }\n',
-                     "internal/proxy/p.go": 'package proxy\nfunc g() { fn := "rate"; _ = fn }\n'})
-        self.assertEqual(surface.proxy_uses("stats", "rate", root), [])
-        self.assertEqual(surface.proxy_uses("stats", "median", root), [])
-
-    def test_logql_text_and_regular_expressions_are_not_emission(self):
-        root = tree({"internal/proxy/p.go": 'package proxy\nvar e = "use rate({app=\\"x\\"}[5m])"\n'
-                                            'var r = regexp.MustCompile(`\\|\\s*(json|unpack)\\b`)\n'
-                                            'var prefixes = []string{"rate("}\n'})
-        self.assertEqual(surface.proxy_uses("stats", "rate", root), [])
-        self.assertEqual(surface.proxy_uses("pipe", "unpack", root), [])
-
-    def test_a_call_built_from_its_name_is_emission(self):
-        root = tree({"internal/translator/t.go": 'package translator\nfunc q(phi, f string) string { return "quantile(" + phi + ", " + f + ")" }\n'})
-        self.assertEqual(surface.proxy_uses("stats", "quantile", root), ["internal/translator/t.go"])
+    def test_a_failing_scan_stops_with_its_message(self):
+        done = subprocess.CompletedProcess([], 1, stdout="", stderr="vlsurface: no constructs list\n")
+        with mock.patch.object(surface.subprocess, "run", return_value=done):
+            with self.assertRaises(SystemExit) as raised:
+                surface.refresh_usage("missing.json")
+        self.assertEqual(str(raised.exception), "vlsurface: no constructs list")
 
 
 class MapTest(unittest.TestCase):
