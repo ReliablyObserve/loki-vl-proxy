@@ -7,8 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [2.494.3] - 2026-12-22
-
 ### Changed
 
 - `/loki/api/v1/patterns` over a range longer than the pattern retention is answered as Loki's pattern ingester
@@ -20,6 +18,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   retention, which follows when its bulk pushes were pruned, is the one named difference. `-patterns-full-range` keeps
   its default (the whole range is charted). A longer horizon reads more lines on the first request of a selector and
   holds more state; the new limit is in the limits registry. Snapshots written by the earlier version are not read.
+
+## [2.494.3] - 2026-12-22
+
+### Changed
 
 - The perf A/B harness reads Loki's reference a second time for the unwrap-gate shapes whenever a build differs from it in
   values or points only, and holds a build to the reads it equals: equal to the second read the row is `same` with both
