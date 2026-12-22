@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.494.3] - 2026-12-22
+
 ### Changed
 
 - The perf A/B harness reads Loki's reference a second time for the unwrap-gate shapes whenever a build differs from it in
