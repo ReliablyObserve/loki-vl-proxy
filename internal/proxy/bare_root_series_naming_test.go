@@ -42,9 +42,10 @@ func TestRootSeriesLabelsNamedSideBySideMatchOneByOne(t *testing.T) {
 	read := map[string]manualSeriesSamples{}
 	for i := 0; i < 3*rootNamingParallelMin; i++ {
 		value := fmt.Sprintf(`{__lvp_p_route="r%d",__lvp_p_status="%d",_stream="{app=\"dw\"}"}`, i%2500, 200+i%2)
-		if i%7 == 0 { // two spellings of one label on different values: one Loki series, its buckets merged
+		switch i % 7 {
+		case 0: // two spellings of one label on different values: one Loki series, its buckets merged
 			value = fmt.Sprintf(`{__lvp_p_zone.code="z%d",_stream="{app=\"dw\"}"}`, i%40)
-		} else if i%7 == 1 {
+		case 1:
 			value = fmt.Sprintf(`{__lvp_p_zone_code="z%d",_stream="{app=\"dw\"}"}`, i%40)
 		}
 		e := read[value]
