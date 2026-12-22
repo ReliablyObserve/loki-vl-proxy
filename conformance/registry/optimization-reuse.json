@@ -1092,5 +1092,6 @@
         "case": "semantics/logfmt-identity-without-busy-service"
       }
     ]
-  }
+  },
+  {"mechanism": "settled-root-gap-oversize", "package": "internal/proxy", "helper": "queryStepsGapsOversize", "uses": [{"family": "a moved or refreshed window of a root answer with so many live series that its gaps' answers, held whole, would pass the operand bound: the gaps are not asked and the window is read once", "callers": ["query_range_steps.go#serveQueryRangeSteps"], "case": "quality/query-range-settled-steps", "test": "TestQueryStepsGapsOversize"}], "reviews": [{"family": "gap answers that stream into the settled steps instead of being held whole", "status": "candidate", "reason": "A gap's answer is evaluated through a buffered writer; streaming it into the extent parser would keep the reuse for answers above the bound. Not measured here.", "case": "semantics/unwrap-bare-root-sum-series"}]}
 ]

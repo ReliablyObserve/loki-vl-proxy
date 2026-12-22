@@ -453,6 +453,12 @@ func (p *Proxy) serveQueryRangeSteps(w http.ResponseWriter, r *http.Request, log
 		p.logQueryStepsDecision(r.Context(), "miss", grid, gaps, 0)
 		return whole("miss", "")
 	}
+	if grid.root && p.queryStepsGapsOversize(r, chunks, gaps) {
+		// The gaps' answers are held whole and would pass the operand bound (-binary-metric-max-operand-samples): each
+		// would answer that bound's 400 after its read, and the whole window would be read again below.
+		p.logQueryStepsDecision(r.Context(), "gap_oversize", grid, gaps, 0)
+		return whole("fallback", "root_gap_oversize")
+	}
 	fragments, failed, complete := p.evaluateQueryStepsGaps(r, grid, gaps, w.Header())
 	if failed != nil && grid.root {
 		// A conversion error names a line from the original window.
@@ -621,6 +627,32 @@ func (p *Proxy) evaluateQueryStepsGaps(r *http.Request, grid queryStepsGrid, gap
 		fragments = append(fragments, f)
 	}
 	return fragments, nil, true
+}
+
+// queryStepsGapsOversize reports whether the missing steps would answer more samples than an answer held whole may hold
+// (-binary-metric-max-operand-samples, limit_resolver.go): the series live at the last stored step of the newest chunk,
+// each with a sample per missing step. A gap whose answer cannot be held ends in that bound's 400 and the whole window
+// is evaluated again, so the gaps are not asked.
+func (p *Proxy) queryStepsGapsOversize(r *http.Request, chunks map[int64]*statsExtentChunk, gaps [][2]int64) bool {
+	limit := requestBoundsFrom(r.Context()).Value(limitspec.BinaryOperandSamples)
+	if limit <= 0 || len(chunks) == 0 {
+		return false
+	}
+	live := int64(0)
+	for _, c := range chunks {
+		n := int64(0)
+		for _, series := range c.series {
+			if len(statsExtentPointsWithin(series.points, c.to, c.to)) > 0 {
+				n++
+			}
+		}
+		live = max(live, n)
+	}
+	steps := int64(0)
+	for _, gap := range gaps {
+		steps += gap[1] - gap[0] + 1
+	}
+	return live*steps > limit
 }
 
 // queryStepsGapsLight reports whether every missing range reads less than
