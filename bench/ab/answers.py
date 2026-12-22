@@ -5,6 +5,7 @@ import json
 import math
 import re
 import secrets
+import subprocess
 import sys
 from urllib.parse import urlsplit
 
@@ -91,17 +92,12 @@ def metadata_schema(parsed, endpoint):
 
 @lru_cache(maxsize=1)
 def rejection_patterns():
-    # The registry CLI prepends its script directory for sibling imports. Keep the caller's module resolution.
-    original_path = sys.path[:]
-    try:
-        from conformance.scripts import error_registry
-    finally:
-        sys.path[:] = original_path
-    messages = error_registry.parse_messages((ROOT / error_registry.MESSAGES_GO).read_text(),
-                                             (ROOT / error_registry.KINDS_GO).read_text())
+    done = subprocess.run(["go", "run", "./test/registry/cmd/errorregistry", "--dump"], cwd=ROOT, capture_output=True, text=True, check=True)
+    dumped = json.loads(done.stdout)
+    messages = dumped["messages"]
     patterns = []
     rendered = set()
-    for msg in messages.values():
+    for msg in messages:
         if msg["kind"] not in ("parse", "param", "limit"):
             continue
         for template in msg["templates"]:
@@ -111,7 +107,7 @@ def rejection_patterns():
                 continue
             patterns.append(re.compile(".+?".join(map(re.escape, pieces)), re.S))
     # Constructors that forward arbitrary text are identified only by the diagnostics Loki actually recorded.
-    _, rows = error_registry.load_rows(ROOT / error_registry.ANSWERS)
+    rows = dumped["rows"]
     observed = set()
     for row in rows:
         if row.get("msg") not in rendered:

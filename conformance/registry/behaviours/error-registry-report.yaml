@@ -1,0 +1,39 @@
+id: error-registry-report
+kind: architecture
+title: The error compatibility registry, its matrix and its published page are written by a Go command
+
+loki: |
+  Not a Loki surface: the proxy's own conformance tooling. It reads Loki's recorded error answers.
+
+victorialogs: |
+  Not a VictoriaLogs surface.
+
+proxy: |
+  One registry item per Loki error message, the route x error kind matrix, the scores and the published page
+  (conformance/registry/loki/errors, conformance/registry/generated/error-coverage.json,
+  docs/error-compatibility-coverage.md) are built from internal/lokierr, the recorded Loki answers and the
+  error-layer gates. The Go command test/registry/cmd/errorregistry writes them; conformance/scripts/error_registry.py
+  starts it so the conformance gate and the generators keep their entry point. bench/ab/answers.py reads the typed
+  messages and the recorded rows through the command's dump mode.
+
+implementation:
+  - test/registry/errorregistry/errorregistry.go
+  - test/registry/errorregistry/build.go
+  - test/registry/errorregistry/render.go
+  - test/registry/errorregistry/parse.go
+  - test/registry/cmd/errorregistry/main.go
+  - test/registry/pyjson/pyjson.go
+  - conformance/scripts/error_registry.py
+
+decisions:
+  - id: error-registry-in-go
+    chosen: 'the error registry is a Go command; the script is a wrapper'
+    over: [the Python script, about 700 lines of text parsing and generation, one run in the gate and two in the generators]
+    why: |
+      The script cost about 1 s per run and its unit tests 12.8 s. Tests and tooling in Go, not Python: the Go form is
+      held to the answers the script wrote on the repository inputs and on hostile variants of each input (recorded as
+      test data), and the script's own repository checks became Go tests.
+    evidence: 'script 1.05 s p50 of 9, wrapper starting the Go command 0.26 s p50 of 9; unit tests 12.8 s p50 of 7 against 4.0 s for the Go package (2026-12-22)'
+    code: [test/registry/errorregistry/errorregistry.go]
+    tests: [TestEquivalence]
+    quality: 'Every generated file, the printed line and the exit status are byte-identical to what the script wrote on each recorded input.'
