@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"math"
+	"strings"
 	"testing"
 )
 
@@ -113,5 +114,43 @@ func TestMarshalLayout(t *testing.T) {
 	encode(&b, []any{3, 2.5, struct{}{}}, 0)
 	if !bytes.Contains(b.Bytes(), []byte("3,")) {
 		t.Errorf("%q", b.String())
+	}
+}
+
+// conformance: quality/census-sync-errors-go, census-sync-errors-report
+func TestDecodeOrderedKeepsTheDocumentOrder(t *testing.T) {
+	v, err := DecodeOrdered([]byte(`{"b": 1, "a": [ {"y": 1, "x": 2, "y": 3} ], "c": null}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	o := v.(*Object)
+	if got := strings.Join(o.Keys, ","); got != "b,a,c" {
+		t.Errorf("keys %s", got)
+	}
+	inner := o.Map["a"].([]any)[0].(*Object)
+	if got := strings.Join(inner.Keys, ","); got != "y,x" || inner.Map["y"].(json.Number) != "3" {
+		t.Errorf("duplicate key: %v %v", inner.Keys, inner.Map)
+	}
+	for _, bad := range []string{`{"a": 1`, `[1,`, `{"a": 1} x`, ``} {
+		if _, err := DecodeOrdered([]byte(bad)); err == nil {
+			t.Errorf("%q should not decode", bad)
+		}
+	}
+}
+
+// conformance: quality/census-sync-errors-go, census-sync-errors-report
+func TestQuoteIsJSONDumpsOfAString(t *testing.T) {
+	cases := []struct{ in, ascii, raw string }{
+		{"plain", `"plain"`, `"plain"`},
+		{"a\"b\\c\n\r\t\b\f\x01\x7f", `"a\"b\\c\n\r\t\b\f\u0001\u007f"`, "\"a\\\"b\\\\c\\n\\r\\t\\b\\f\\u0001\x7f\""},
+		{"é✓𝄞", `"\u00e9\u2713\ud834\udd1e"`, `"é✓𝄞"`},
+	}
+	for _, c := range cases {
+		if got := Quote(c.in); got != c.ascii {
+			t.Errorf("Quote(%q) = %s, want %s", c.in, got, c.ascii)
+		}
+		if got := QuoteRaw(c.in); got != c.raw {
+			t.Errorf("QuoteRaw(%q) = %s, want %s", c.in, got, c.raw)
+		}
 	}
 }

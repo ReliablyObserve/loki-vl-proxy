@@ -215,3 +215,64 @@ func quote(b *bytes.Buffer, s string) {
 	}
 	b.WriteByte('"')
 }
+
+// Object is a JSON object that keeps the order its document gave, as a Python dict does.
+type Object struct {
+	Keys []string
+	Map  map[string]any
+}
+
+// DecodeOrdered is Decode with every object an *Object. A key given twice keeps its first place and its last value.
+func DecodeOrdered(data []byte) (any, error) {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.UseNumber()
+	v, err := readOrdered(dec)
+	if err != nil {
+		return nil, err
+	}
+	if dec.More() {
+		return nil, fmt.Errorf("extra data after the JSON document")
+	}
+	return v, nil
+}
+
+func readOrdered(dec *json.Decoder) (any, error) {
+	tok, err := dec.Token()
+	if err != nil {
+		return nil, err
+	}
+	d, ok := tok.(json.Delim)
+	if !ok {
+		return tok, nil
+	}
+	if d == '[' {
+		list := []any{}
+		for dec.More() {
+			e, err := readOrdered(dec)
+			if err != nil {
+				return nil, err
+			}
+			list = append(list, e)
+		}
+		_, err := dec.Token()
+		return list, err
+	}
+	o := &Object{Map: map[string]any{}}
+	for dec.More() {
+		k, err := dec.Token()
+		if err != nil {
+			return nil, err
+		}
+		val, err := readOrdered(dec)
+		if err != nil {
+			return nil, err
+		}
+		key := k.(string)
+		if _, seen := o.Map[key]; !seen {
+			o.Keys = append(o.Keys, key)
+		}
+		o.Map[key] = val
+	}
+	_, err = dec.Token()
+	return o, err
+}

@@ -13,10 +13,10 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"unicode"
 	"unicode/utf8"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/test/registry/pyjson"
+	"github.com/ReliablyObserve/Loki-VL-proxy/test/registry/pyre"
 )
 
 // Paths of the sources and the generated files, relative to the repository root.
@@ -365,37 +365,7 @@ func kindOf(r *row, spec map[string]any, limitMsgs map[string]bool) string {
 }
 
 // pyRepr is Python's repr of a string, as the script's messages print it.
-func pyRepr(s string) string {
-	q := byte('\'')
-	if strings.Contains(s, "'") && !strings.Contains(s, `"`) {
-		q = '"'
-	}
-	var b strings.Builder
-	b.WriteByte(q)
-	for _, r := range s {
-		switch {
-		case r == rune(q) || r == '\\':
-			b.WriteByte('\\')
-			b.WriteRune(r)
-		case r == '\n':
-			b.WriteString(`\n`)
-		case r == '\r':
-			b.WriteString(`\r`)
-		case r == '\t':
-			b.WriteString(`\t`)
-		case r == ' ' || (r > 0x20 && r < 0x7f) || (r > 0xa0 && unicode.IsPrint(r)):
-			b.WriteRune(r)
-		case r <= 0xff:
-			fmt.Fprintf(&b, `\x%02x`, r)
-		case r <= 0xffff:
-			fmt.Fprintf(&b, `\u%04x`, r)
-		default:
-			fmt.Fprintf(&b, `\U%08x`, r)
-		}
-	}
-	b.WriteByte(q)
-	return b.String()
-}
+func pyRepr(s string) string { return pyre.ReprString(s) }
 
 func (rp repo) proxyTestText(cache *string) string {
 	if *cache != "" {

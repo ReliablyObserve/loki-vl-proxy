@@ -343,32 +343,13 @@ class MatrixLinkWrapperTest(unittest.TestCase):
         self.assertEqual(run.call_args.args[0], ["go", "run", "./test/registry/cmd/matrixlink", "--check"])
 
 
-class CensusDiffTest(unittest.TestCase):
-    def diff(self, old, new):
+class CensusWrapperTest(unittest.TestCase):
+    def test_the_script_starts_the_go_command_with_its_arguments(self):
         module = load_script("census.py")
-        with tempfile.TemporaryDirectory() as directory:
-            paths = []
-            for name, doc in (("old.json", old), ("new.json", new)):
-                paths.append(str(Path(directory) / name))
-                Path(paths[-1]).write_text(json.dumps(doc))
-            return module.diff(*paths)
-
-    def test_a_cell_that_disappears_fails(self):
-        self.assertEqual(1, self.diff({"cases": ["a | compare:exact", "b | compare:exact"]}, {"cases": ["a | compare:exact"]}))
-
-    def test_a_cell_that_moves_under_another_id_is_listed_and_still_fails_until_mapped(self):
-        self.assertEqual(1, self.diff({"shapes": ["s/A"]}, {"shapes": ["s/B"]}))
-
-    def test_added_cells_pass(self):
-        self.assertEqual(0, self.diff({"cases": ["a | compare:exact"]},
-                                      {"cases": ["a | compare:exact", "b | compare:exact"]}))
-
-    def test_a_growing_count_is_information_not_a_failure(self):
-        self.assertEqual(0, self.diff({"counts": {"claiming_tests": {"go": 264}}, "claim_cells": ["t_test.go | x"]},
-                                      {"counts": {"claiming_tests": {"go": 265}}, "claim_cells": ["t_test.go | x", "u_test.go | y"]}))
-
-    def test_a_claim_dropped_from_a_file_that_keeps_others_fails(self):
-        self.assertEqual(1, self.diff({"claim_cells": ["t_test.go | x", "t_test.go | y"]}, {"claim_cells": ["t_test.go | x"]}))
+        done = subprocess.CompletedProcess([], 1)
+        with mock.patch.object(module.subprocess, "run", return_value=done) as run:
+            self.assertEqual(1, module.main(["--diff", "old.json", "new.json"]))
+        self.assertEqual(run.call_args.args[0], ["go", "run", "./test/registry/cmd/census", "--diff", "old.json", "new.json"])
 
 
 if __name__ == "__main__":

@@ -1,0 +1,40 @@
+id: census-sync-errors-report
+kind: architecture
+title: The census and the proxy error call-site scan are written by Go commands
+
+loki: |
+  Not a Loki surface: the proxy's own conformance tooling.
+
+victorialogs: |
+  Not a VictoriaLogs surface.
+
+proxy: |
+  The census of what the proof pipeline claims (conformance/reports/census.md and
+  conformance/registry/generated/census.json) and the list of every place the proxy writes a client-facing error
+  (conformance/registry/generated/proxy/errors.json, and a registry item for each status that has none) are built by
+  the Go commands test/registry/cmd/census and test/registry/cmd/syncerrors. conformance/scripts/census.py and
+  conformance/scripts/sync_errors.py start them so the conformance gate and the generators keep their entry points.
+
+implementation:
+  - test/registry/census/census.go
+  - test/registry/syncerrors/syncerrors.go
+  - test/registry/pyre/pyre.go
+  - test/registry/replay/replay.go
+  - test/registry/cmd/census/main.go
+  - test/registry/cmd/syncerrors/main.go
+  - conformance/scripts/census.py
+  - conformance/scripts/sync_errors.py
+
+decisions:
+  - id: census-sync-errors-in-go
+    chosen: 'the census and the error call-site scan are Go commands; the scripts are wrappers'
+    over: [the two Python scripts, about 500 lines of text parsing, run three times and once per pull request run]
+    why: |
+      Tests and tooling in Go, not Python: each Go form is held to the answers its script wrote on a frozen sample of the
+      repository inputs and on hostile variants of each input (recorded as test data), and the shared pieces (the
+      pattern helpers that read text the way Python does, the call-argument splitter, the replay harness) are packages
+      the other Go forms reuse.
+    evidence: 'census script 0.20 s p50 of 9, Go binary 0.095 s p50 of 15; error call-site scan script 0.242 s p50 of 9, Go binary 0.132 s p50 of 15 (2026-12-22)'
+    code: [test/registry/census/census.go, test/registry/syncerrors/syncerrors.go]
+    tests: [TestEquivalence]
+    quality: 'Every generated file, the printed lines, the messages on stderr and the exit status are byte-identical to what the script wrote on each recorded input.'
