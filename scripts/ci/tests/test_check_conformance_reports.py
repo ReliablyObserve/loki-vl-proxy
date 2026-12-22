@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[3]
@@ -324,30 +325,6 @@ class VictoriaLogsSurfaceReportsTest(unittest.TestCase):
                         order.index("conformance/reports/gaps.md"))
 
 
-class MatrixLiveProofTest(unittest.TestCase):
-    """The live-proof line states what was recorded against what the registry defines, and who runs it."""
-
-    def test_counts_blocked_cases_against_the_cases_defined(self):
-        module = load_script("matrix_link.py")
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            (root / "generated").mkdir()
-            (root / "cases/semantics").mkdir(parents=True)
-            for name in ("a", "b", "c"):
-                (root / f"cases/semantics/{name}.yaml").write_text(f"id: semantics/{name}\n")
-            (root / "generated/live-evidence.json").write_text(json.dumps({"recorded": "2026-09-22", "cases": {
-                "semantics/a": {"verdict": "blocked"}, "semantics/b": {"verdict": "holds"}}}))
-            self.assertEqual(module.live_counts(str(root)), (2, 1, 3))
-
-    def test_names_the_workflows_that_run_it(self):
-        module = load_script("matrix_link.py")
-        with tempfile.TemporaryDirectory() as directory:
-            Path(directory, "a.yaml").write_text("run: python3 conformance/scripts/live_proof.py --loki x\n")
-            Path(directory, "b.yml").write_text("run: echo\n")
-            self.assertEqual(module.live_proof_workflows(directory), ["a.yaml"])
-            self.assertEqual(module.live_proof_workflows(str(Path(directory, "missing"))), [])
-
-
 class ErrorSurfaceReportTest(unittest.TestCase):
     def test_error_sites_are_checked_before_gaps(self):
         order = [target for _, target, _ in load_gate().REPORTS]
@@ -355,35 +332,15 @@ class ErrorSurfaceReportTest(unittest.TestCase):
                         order.index("conformance/reports/gaps.md"))
 
 
-class MatrixLinkCheckTest(unittest.TestCase):
-    """matrix_link.py --check is a gate: a pinned version the matrix does not run, or a missing score test, fails."""
+class MatrixLinkWrapperTest(unittest.TestCase):
+    """matrix_link.py starts the Go command; its rules are held by the replay test of test/registry/matrixlink."""
 
-    def check(self, matrix):
+    def test_the_wrapper_passes_its_arguments_and_returns_the_exit_code(self):
         module = load_script("matrix_link.py")
-        cwd = os.getcwd()
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "matrix.json"
-            path.write_text(json.dumps(matrix))
-            module.MATRIX = str(path)
-            module.ROOT = str(Path(directory) / "registry")
-            (Path(module.ROOT) / "generated").mkdir(parents=True)
-            os.chdir(directory)
-            old_argv, sys.argv = sys.argv, ["matrix_link.py", "--check"]
-            try:
-                return module.main()
-            finally:
-                sys.argv = old_argv
-                os.chdir(cwd)
-
-    def test_pinned_version_must_be_in_matrix_versions(self):
-        ok = {"tracks": {}, "stack": {"loki": {"pinned_version": "3.7.9", "matrix_versions": ["3.7.8", "3.7.9"]}}}
-        self.assertEqual(0, self.check(ok))
-        bad = {"tracks": {}, "stack": {"loki": {"pinned_version": "3.7.9", "matrix_versions": ["3.7.8"]}}}
-        self.assertEqual(1, self.check(bad))
-
-    def test_a_track_score_test_must_exist(self):
-        bad = {"tracks": {"loki": {"workflow": "w", "score_test": "TestNoSuchScoreTestAnywhere"}}, "stack": {}}
-        self.assertEqual(1, self.check(bad))
+        done = subprocess.CompletedProcess([], 1)
+        with mock.patch.object(module.subprocess, "run", return_value=done) as run:
+            self.assertEqual(1, module.main(["--check"]))
+        self.assertEqual(run.call_args.args[0], ["go", "run", "./test/registry/cmd/matrixlink", "--check"])
 
 
 class CensusDiffTest(unittest.TestCase):

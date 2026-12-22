@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.494.3] - 2026-12-22
+
 ### Changed
 
 - `/loki/api/v1/patterns` over a range longer than the pattern retention is answered as Loki's pattern ingester

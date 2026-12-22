@@ -1,0 +1,36 @@
+id: vl-surface-scan
+kind: architecture
+title: The conformance gate reads what the proxy emits of the VictoriaLogs surface in one pass
+
+loki: |
+  Not a Loki surface: the proxy's own conformance tooling.
+
+victorialogs: |
+  Not a VictoriaLogs surface. The inventory it refreshes lists the pipes and stats functions of each
+  VictoriaLogs release; this step only recomputes which of them the proxy's LogsQL builders write.
+
+proxy: |
+  The conformance gate and the generators refresh conformance/registry/generated/vl/logsql-surface.json
+  from the proxy's Go sources with a Go command (test/registry/cmd/vlsurface). A file counts for a
+  construct when a string literal of the builders holds it, when it builds a logsql AST type whose String
+  method writes it, or, for a stats function, when the translator picks its name from a table. The Python
+  script this replaced read every source file once per construct (about 18 s); the Go scan reads each once
+  (about 0.2 s) and writes the same bytes.
+
+implementation:
+  - test/registry/vlsurface/vlsurface.go
+  - test/registry/cmd/vlsurface/main.go
+  - conformance/scripts/sync_vl_surface.py
+
+decisions:
+  - id: vl-surface-scan-in-go
+    chosen: 'the scan of the proxy sources for the VictoriaLogs surface is Go; the Python script keeps the release tag walk'
+    over: [the Python scan, one pass over about 6 MB of source per construct]
+    why: |
+      The step ran three times in every pull request's conformance job and again on every push to main, and
+      was most of the generators' time. Tests in Go, not Python: the Go form is held to the answers the
+      script wrote on the repository tree, on random and hostile source trees and on edge sources.
+    evidence: 'script 18.05 s p50 of 7, Go binary 0.221 s p50 of 15, identical bytes on every recorded tree (2026-12-22)'
+    code: [test/registry/vlsurface/vlsurface.go]
+    tests: [TestRepoTreeMatchesTheCommittedInventory, TestRandomTreesMatchTheRecordedScript, TestEdgeSourcesMatchTheRecordedScript]
+    quality: 'The inventory is byte-identical to what the script wrote; the step costs a fraction of a second.'

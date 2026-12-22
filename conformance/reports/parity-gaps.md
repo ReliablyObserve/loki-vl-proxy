@@ -564,11 +564,13 @@ Last run: 2026-12-05T14:28:37Z on `80dba6e0`, window [1796474820, 1796478420].
 | `quality/detected-metadata-signatures` — A/B compares detected field and label names using their endpoint lists | pending | 0 | 0 |
 | `quality/docs-site-base-url` — The documentation site is built for the path GitHub Pages serves it at | 09d3730b8 | 0 | 0 |
 | `quality/field-value-translation-aliases` — A query with an alias of a field value reads the canonical value the operator named (-field-value-translation) | #1954 | 0 | 0 |
+| `quality/matrix-link-go` — The Go matrix report writes the same compatibility report and JSON as the script it replaced | pending | 0 | 0 |
 | `quality/metric-recording-scheduler-independent` — A recorded metric row replays with the same VictoriaLogs requests on one thread as on many | this branch (fix/outer-by-level-label); the PR number once it is opened | 0 | 0 |
 | `quality/metrics-duration-buckets-and-endpoint-label` — Duration histograms tell a slow request from a timeout, and the endpoint label survives a ServiceMonitor scrape | #1773 | 0 | 0 |
 | `quality/plan-coverage-ratchet` — The Loki differential compares every metric row, and its coverage counts only move toward full plan coverage | pending | 0 | 0 |
 | `quality/secrets-outside-process-arguments` — The proxy reads its secrets from files or the environment, so none is in the process command line | #1790 | 0 | 0 |
 | `quality/unwrap-named-line-replay` — Pin each recorded unwrap error to its version, request grid and failing line | #2214 | 0 | 0 |
+| `quality/vl-surface-scan-go` — The Go scan of the proxy sources writes the same VictoriaLogs surface inventory as the script it replaced | pending | 0 | 0 |
 | `semantics/ip-filter-ipv4-after-dot-run` — An IPv4 ip() filter does not match an address after a run of dots that a digit or a dot precedes (fixed) | #1273 | 0 | 0 |
 | `semantics/ip-filter-ipv4-after-hex-colon` — An IPv4 ip() filter finds an address after hex digits and colons where Loki's scan finds it (fixed) | #1491 | 0 | 0 |
 | `semantics/json-parser-error-conditional-unpack` — A filter on a stored label after JSON keeps parser errors inside disjoint windows | #2333 | 0 | 0 |

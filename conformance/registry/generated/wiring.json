@@ -1158,6 +1158,10 @@
       "test/e2e-compat/tail_history_test.go",
       "test/e2e-compat/tail_pipeline_test.go"
     ],
+    "matrix-link-report": [
+      "test/registry/matrixlink/matrixlink_test.go",
+      "test/registry/pyjson/pyjson_test.go"
+    ],
     "metric-identity/structured-metadata-splits-series": [
       "cmd/proxy/stream_deadline_test.go",
       "internal/logsql/series_metadata_test.go",
@@ -1756,6 +1760,10 @@
       "test/e2e-compat/logfmt_risk_candidates_test.go",
       "test/e2e-compat/logfmt_risk_probe_spelling_test.go"
     ],
+    "quality/matrix-link-go": [
+      "test/registry/matrixlink/matrixlink_test.go",
+      "test/registry/pyjson/pyjson_test.go"
+    ],
     "quality/metadata-bounded-staleness": [
       "internal/proxy/metadata_edge_refresh_test.go",
       "test/e2e-compat/label_freshness_e2e_test.go"
@@ -1885,6 +1893,9 @@
       "internal/proxy/query_range_steps_test.go",
       "internal/proxy/unwrap_extent_cache_test.go",
       "test/e2e-compat/unwrap_extent_cache_test.go"
+    ],
+    "quality/vl-surface-scan-go": [
+      "test/registry/vlsurface/vlsurface_test.go"
     ],
     "query-complexity-limits": [
       "cmd/proxy/query_complexity_flags_test.go",
@@ -4630,6 +4641,9 @@
     "vl-stream-grouped-label-checks": [
       "test/e2e-compat/vl_stream_grouped_checks_test.go"
     ],
+    "vl-surface-scan": [
+      "test/registry/vlsurface/vlsurface_test.go"
+    ],
     "vl-zstd-response-window": [
       "test/e2e-compat/vl_zstd_response_window_test.go"
     ],
@@ -4671,7 +4685,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 977,
+  "registry_items": 981,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -10534,11 +10548,23 @@
     "test/recordshapes/recordshapes_test.go": [
       "semantics/record-shapes-match-loki"
     ],
+    "test/registry/matrixlink/matrixlink_test.go": [
+      "matrix-link-report",
+      "quality/matrix-link-go"
+    ],
+    "test/registry/pyjson/pyjson_test.go": [
+      "matrix-link-report",
+      "quality/matrix-link-go"
+    ],
     "test/registry/reuse_test.go": [
       "quality/query-range-settled-steps"
+    ],
+    "test/registry/vlsurface/vlsurface_test.go": [
+      "quality/vl-surface-scan-go",
+      "vl-surface-scan"
     ]
   },
-  "tests_with_markers": 1286,
+  "tests_with_markers": 1289,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
@@ -10715,5 +10741,5 @@
     "versions/capabilities-floor-vs-matrix",
     "versions/rejected-stats-query-wording-vl-1.47"
   ],
-  "wired_items": 689
+  "wired_items": 693
 }
