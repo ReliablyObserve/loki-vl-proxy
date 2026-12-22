@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"io"
@@ -9,6 +10,7 @@ import (
 	"net/http/httptest"
 	"reflect"
 	"runtime"
+	"slices"
 	"testing"
 	"time"
 )
@@ -64,6 +66,17 @@ func TestRootSeriesLabelsNamedSideBySideMatchOneByOne(t *testing.T) {
 		return out
 	}
 	one, many := run(1), run(4)
+	// Two canonical values of one series may hold a sample of one bucket each: their order is the map's, in both runs.
+	for _, m := range []map[string]manualSeriesSamples{one, many} {
+		for _, e := range m {
+			slices.SortFunc(e.Samples, func(x, y rangeMetricSample) int {
+				if x.ts != y.ts {
+					return cmp.Compare(x.ts, y.ts)
+				}
+				return cmp.Compare(x.value, y.value)
+			})
+		}
+	}
 	if len(one) < 100 || !reflect.DeepEqual(one, many) {
 		t.Fatalf("one by one %d series, side by side %d series, equal %v", len(one), len(many), reflect.DeepEqual(one, many))
 	}
