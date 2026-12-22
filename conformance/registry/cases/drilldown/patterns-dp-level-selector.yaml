@@ -28,8 +28,8 @@ request:
   path: /loki/api/v1/patterns
   params:
     query: '{level="info"}'
-    start: 'now-6h'
-    end: 'now'
+    start: '1797321408000000000'
+    end: '1797343008000000000'
   headers:
     X-Scope-OrgID: "0"
 compare:
