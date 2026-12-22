@@ -359,6 +359,10 @@
       "internal/proxy/patterns_row_fields_test.go",
       "internal/proxy/patterns_rows_memory_test.go"
     ],
+    "error-registry-report": [
+      "test/registry/errorregistry/errorregistry_test.go",
+      "test/registry/errorregistry/repository_test.go"
+    ],
     "field-mapping-label-names": [
       "cmd/proxy/field_mapping_label_mode_test.go",
       "internal/proxy/field_mapping_both_answers_test.go",
@@ -1702,6 +1706,10 @@
       "internal/proxy/compat_oversized_reply_test.go",
       "internal/proxy/vl_calls_header_test.go",
       "test/e2e-fleet/oversized_reply_local_test.go"
+    ],
+    "quality/error-registry-go": [
+      "test/registry/errorregistry/errorregistry_test.go",
+      "test/registry/errorregistry/repository_test.go"
     ],
     "quality/extracted-label-probe-cost": [
       "internal/proxy/extracted_probe_head_test.go"
@@ -4685,7 +4693,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 981,
+  "registry_items": 983,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -10548,6 +10556,14 @@
     "test/recordshapes/recordshapes_test.go": [
       "semantics/record-shapes-match-loki"
     ],
+    "test/registry/errorregistry/errorregistry_test.go": [
+      "error-registry-report",
+      "quality/error-registry-go"
+    ],
+    "test/registry/errorregistry/repository_test.go": [
+      "error-registry-report",
+      "quality/error-registry-go"
+    ],
     "test/registry/matrixlink/matrixlink_test.go": [
       "matrix-link-report",
       "quality/matrix-link-go"
@@ -10564,7 +10580,7 @@
       "vl-surface-scan"
     ]
   },
-  "tests_with_markers": 1289,
+  "tests_with_markers": 1291,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
@@ -10741,5 +10757,5 @@
     "versions/capabilities-floor-vs-matrix",
     "versions/rejected-stats-query-wording-vl-1.47"
   ],
-  "wired_items": 693
+  "wired_items": 695
 }
