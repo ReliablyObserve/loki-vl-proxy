@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- A refreshed or moved window of a `| logfmt` range function read through the series-identity route (for example
+  `sum without (pod) (count_over_time({app="api"} | logfmt [1m]))`) no longer lists the selection's stored fields again
+  when the proof it holds covers it: the two field listings are read over the window with its end widened to a
+  five-minute cell and kept in the replica's memory for two minutes per selection and tenant. A moved window reads the
+  line count and the line read of the steps it does not hold, two reads where the handlers' answer made three. A window
+  that ends within the freshness interval of the proof, another tenant or selection, and an expired proof read the
+  listings. The answers are unchanged.
+
+- The replay harness option `FlagScreenAskAfter` (set by the recorded-answer tests only, never by the proxy's own
+  configuration) now also reads the first window of a wrapped `| logfmt --strict` or `--keep-empty` range query
+  before its flag screen instead of beside it, so the VictoriaLogs requests a replay sends no longer depend on
+  scheduling. Served answers and the default behaviour are unchanged.
+
 ### Fixed
 
 - A root `sum_over_time` of an unwrapped label after `| json` or `| logfmt`, and `avg_over_time` of one after an extraction list of plain keys, answer Loki's digits. The proxy now reads each sample's value text and adds the samples one by one in time order, as Loki does, instead of adding VictoriaLogs' per-bucket sums, which were computed in another order from values VictoriaLogs' decimal parse can read one unit off (`1.89` as `1.8900000000000001`). A large window of whole numbers still takes VictoriaLogs' sum. A window whose samples need listing moves more bytes from VictoriaLogs, and a large window that holds decimals costs one more request on its first read. `stddev_over_time` and `stdvar_over_time` over an extraction list are answered as before. Known limits: samples of one series with the same nanosecond timestamp are added in the order of their texts, not Loki's push order, and other shapes keep their last-digit differences (registry cases `semantics/sum-over-time-same-timestamp-order`, `semantics/unwrap-exact-digits-other-shapes`). Cached answers of these queries are not served again (`@unwrap-root-sum-series-v2:`).

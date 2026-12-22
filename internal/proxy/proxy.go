@@ -269,8 +269,9 @@ type Config struct {
 	// BackendFeatureProbesDisabled turns the gates' feature probes off: the gates are decided from the release alone.
 	BackendFeatureProbesDisabled bool
 	// FlagScreenAskAfter asks the unflagged answer of a flag screen after the screen's count, and the handlers' answer
-	// of a without aggregation over a bare logfmt after its line count, never beside them: the VictoriaLogs requests a
-	// request sends then do not depend on scheduling (replays of recorded requests).
+	// of a without aggregation over a bare logfmt after its line count, never beside them, and reads a wrapped flagged
+	// range query's first window before its screen, not beside it: the VictoriaLogs requests a request sends then do
+	// not depend on scheduling (replays of recorded requests).
 	FlagScreenAskAfter bool
 	// StoresOnRequestPath runs every cache store that would run beside a request on the request's own path, as when
 	// every store slot is busy: whether a later part of the request (the second operand of a binary operation) reads

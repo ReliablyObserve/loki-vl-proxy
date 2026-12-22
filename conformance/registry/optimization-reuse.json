@@ -1071,5 +1071,26 @@
         "case": "semantics/label-browser-cold-first-listing"
       }
     ]
+  },
+  {
+    "mechanism": "identity-stored-fields-proof",
+    "package": "internal/proxy",
+    "helper": "identityStoredFieldsHeld",
+    "uses": [
+      {
+        "family": "logfmt identity line read: stored fields of the selection",
+        "callers": ["logfmt_identity_lines.go#fetchLogfmtIdentityLines", "logfmt_identity_route.go#fetchLogfmtIdentityBuckets"],
+        "case": "semantics/logfmt-identity-without-busy-service",
+        "test": "TestLogfmtIdentityStoredFieldsProofKeptAcrossMovedWindows"
+      }
+    ],
+    "reviews": [
+      {
+        "family": "bare root bucket merge and alike keys",
+        "status": "excluded",
+        "reason": "They read the listings over their own windows for the rows they hold; a proof kept across windows would answer them for rows it never listed.",
+        "case": "semantics/logfmt-identity-without-busy-service"
+      }
+    ]
   }
 ]
