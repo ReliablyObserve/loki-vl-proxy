@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.494.2] - 2026-12-22
+
 ### Changed
 
 - A refreshed or moved window of a `| logfmt` range function read through the series-identity route (for example
@@ -21,6 +23,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   configuration) now also reads the first window of a wrapped `| logfmt --strict` or `--keep-empty` range query
   before its flag screen instead of beside it, so the VictoriaLogs requests a replay sends no longer depend on
   scheduling. Served answers and the default behaviour are unchanged.
+
+## [2.494.1] - 2026-12-22
 
 ### Security
 
