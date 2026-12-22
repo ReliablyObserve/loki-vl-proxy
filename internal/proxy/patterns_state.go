@@ -255,9 +255,9 @@ type patternFoldedCluster struct {
 	samples        map[int64]int
 }
 
-// countPatternBuild counts the retention and, when contained, the requested
-// range. A failed retention read can still leave a usable range count.
-func (p *Proxy) countPatternBuild(ctx context.Context, scope patternQueryScope, retainFrom int64, buildLimit int) (lines, retained int, ok bool, timeout error) {
+// countPatternBuild counts the lines from trainFrom (the state's training start) and, when the requested range
+// is inside the retention (from retainFrom), the range too. A failed retention read can still leave a usable range count.
+func (p *Proxy) countPatternBuild(ctx context.Context, scope patternQueryScope, trainFrom, retainFrom int64, buildLimit int) (lines, retained int, ok bool, timeout error) {
 	// A range inside the retention is counted with it, for the caller to answer the request without the
 	// state when the retention holds too many; a longer range costs more to count than the retention and is
 	// counted only then, by the caller.
@@ -282,7 +282,7 @@ func (p *Proxy) countPatternBuild(ctx context.Context, scope patternQueryScope, 
 			}
 		}()
 	}
-	retained, retainedErr := p.countPatternLines(retentionCtx, scope, retainFrom, patternSamplesEndNs(scope.endNs))
+	retained, retainedErr := p.countPatternLines(retentionCtx, scope, trainFrom, patternSamplesEndNs(scope.endNs))
 	wg.Wait()
 	if patternProbeDeadline(rangeErr) {
 		return -1, 0, false, rangeErr
@@ -358,7 +358,7 @@ func (p *Proxy) patternsFromState(r *http.Request, scope patternQueryScope, maxL
 	expected := -1
 	if s == nil {
 		var retained int
-		lines, retained, ok, timeout = p.countPatternBuild(ctx, scope, trainFrom, max(maxLines, store.maxBuildLines))
+		lines, retained, ok, timeout = p.countPatternBuild(ctx, scope, trainFrom, retainFrom, max(maxLines, store.maxBuildLines))
 		if !ok {
 			return nil, 0, lines, false, timeout
 		}
