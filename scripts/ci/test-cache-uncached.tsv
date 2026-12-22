@@ -11,3 +11,4 @@ internal/metrics	reads /proc and /sys/fs/cgroup of the host on Linux, files outs
 test/ciworkflows	its -health run asks git (a child process) for the date each workflow file was added, which the repository history holds and the test cache cannot see
 test/e2e-fleet	its e2e-tagged tests start docker compose and the fleet's containers (child processes); its untagged gate test is cheap, so the package always runs
 test/oraclerun	builds the oracle modules with the go tool and runs the oracle binaries (child processes) with the host environment
+test/registry/matrixlink	its recording mode runs the retired Python script as a child process to rewrite the committed answers; the default run is cheap, so the package always runs

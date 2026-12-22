@@ -1,0 +1,35 @@
+id: matrix-link-report
+kind: architecture
+title: The compatibility matrix report and its JSON are written by a Go command
+
+loki: |
+  Not a Loki surface: the proxy's own conformance tooling.
+
+victorialogs: |
+  Not a VictoriaLogs surface.
+
+proxy: |
+  conformance/reports/compatibility-matrix.md and conformance/registry/generated/matrix-link.json join the
+  versions each track runs against (test/e2e-compat/compatibility-matrix.json) with what the registry proves.
+  The Go command test/registry/cmd/matrixlink writes them; conformance/scripts/matrix_link.py starts it so the
+  conformance gate and the generators keep their entry point. The Python script's own code searched the source
+  trees with grep for each score test (about 0.7 s each); the Go form walks them in process.
+
+implementation:
+  - test/registry/matrixlink/matrixlink.go
+  - test/registry/cmd/matrixlink/main.go
+  - test/registry/pyjson/pyjson.go
+  - conformance/scripts/matrix_link.py
+
+decisions:
+  - id: matrix-link-in-go
+    chosen: 'the matrix report is a Go command; the script is a wrapper'
+    over: [the Python script, which ran grep three times per run]
+    why: |
+      The step ran twice in the conformance gate and twice in each of the two generator runs. Tests and tooling in
+      Go, not Python: the Go form is held to the answers the script wrote on the repository inputs and on hostile
+      variants of each input (recorded as test data).
+    evidence: 'script 1.80 s p50 of 9, wrapper starting the Go command 0.123 s p50 of 9, same bytes on every recorded input (2026-12-22)'
+    code: [test/registry/matrixlink/matrixlink.go]
+    tests: [TestReplayMatchesTheRecordedScript]
+    quality: 'The report and the JSON are byte-identical to what the script wrote.'
