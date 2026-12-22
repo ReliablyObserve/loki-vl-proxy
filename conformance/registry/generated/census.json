@@ -3637,6 +3637,14 @@
     "internal/proxy/series_limit_loki_cut_test.go | loki_api_v1_query_range",
     "internal/proxy/series_limit_loki_cut_test.go | quality/query-range-extent-cache",
     "internal/proxy/series_limit_loki_cut_test.go | series-limits-and-partial-results",
+    "internal/proxy/series_limit_matched_profiles_loki_test.go | limits/series-limit-error",
+    "internal/proxy/series_limit_matched_profiles_loki_test.go | loki_api_v1_query",
+    "internal/proxy/series_limit_matched_profiles_loki_test.go | loki_api_v1_query_range",
+    "internal/proxy/series_limit_reduced_operand_test.go | limits/drilldown-partial-with-warning",
+    "internal/proxy/series_limit_reduced_operand_test.go | limits/series-limit-error",
+    "internal/proxy/series_limit_reduced_operand_test.go | loki_api_v1_query",
+    "internal/proxy/series_limit_reduced_operand_test.go | loki_api_v1_query_range",
+    "internal/proxy/series_limit_reduced_operand_test.go | semantics/error-layer-proxy-limit-status",
     "internal/proxy/series_limit_routes_test.go | limits/drilldown-partial-with-warning",
     "internal/proxy/series_limit_routes_test.go | limits/series-limit-error",
     "internal/proxy/series_limit_routes_test.go | loki_api_v1_query",
@@ -5325,7 +5333,7 @@
       "operator": 22
     },
     "claiming_tests": {
-      "go": 1280,
+      "go": 1282,
       "playwright": 3
     },
     "page_kinds": {
