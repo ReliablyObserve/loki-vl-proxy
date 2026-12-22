@@ -149,4 +149,6 @@ perf:
   modes: [cold, warm, refresh]
   locked: false
   locked_since: null
-  effort_exception: null
+  effort_exception:
+    reason: 'Owner-accepted 2026-12-22, row by row, on the local A/B stack (loki-defaults, p50): RS3 1h 273 ms against Loki 190 ms (1.44x; cold 0.80x, refresh 1.60x), RS6 instant 49 ms against 28 ms (1.75x) and RS7 instant 56 ms against 34 ms (1.65x), base 30, 15 and 17 ms. The gaps are tens of milliseconds, and the exact read is what makes the answer equal to Loki: RS3 reads the unpacked rows (18 MB, 166-171 ms of VictoriaLogs time) because the selected rows store fields that name series (semantics/root-list-structured-metadata-series stays open), RS6 and RS7 list the samples (1.6 MB per 5-minute window) so that every value is read as Loki reads it'
+    follow_up: 'RS3: project the listed unpack to the listed keys through the planner route, with recorded Loki rows for empty values, absent keys, _extracted collisions, replacement characters and the multi-key identity; RS6 and RS7: a cheaper exact sample listing, or a whole-number sum asked first that keeps the conversion-error 400 on the listing (measured: an unguarded repeat memo answered 200 over a bad value)'
