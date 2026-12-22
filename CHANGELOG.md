@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The perf A/B harness reads Loki's reference a second time for the unwrap-gate shapes whenever a build differs from it in
+  values or points only, and holds a build to the reads it equals: equal to the second read the row is `same` with both
+  reads recorded as an unstable reference, equal to neither it stays flagged. The proxy answers are unchanged.
+
 ## [2.494.2] - 2026-12-22
 
 ### Changed
