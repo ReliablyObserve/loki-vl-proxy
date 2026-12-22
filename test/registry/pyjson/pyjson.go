@@ -146,6 +146,44 @@ func FloatRepr(f float64) string {
 	return s
 }
 
+// Quote is json.dumps of a string with ensure_ascii on (what the writer above uses for every string).
+func Quote(s string) string {
+	var b bytes.Buffer
+	quote(&b, s)
+	return b.String()
+}
+
+// QuoteRaw is json.dumps(s, ensure_ascii=False): quotes, backslashes and control characters below U+0020 are
+// escaped, everything else (including U+007F and non-ASCII text) is written as it is.
+func QuoteRaw(s string) string {
+	var b strings.Builder
+	b.WriteByte('"')
+	for _, r := range s {
+		switch {
+		case r == '"':
+			b.WriteString(`\"`)
+		case r == '\\':
+			b.WriteString(`\\`)
+		case r == '\n':
+			b.WriteString(`\n`)
+		case r == '\r':
+			b.WriteString(`\r`)
+		case r == '\t':
+			b.WriteString(`\t`)
+		case r == '\b':
+			b.WriteString(`\b`)
+		case r == '\f':
+			b.WriteString(`\f`)
+		case r < 0x20:
+			fmt.Fprintf(&b, `\u%04x`, r)
+		default:
+			b.WriteRune(r)
+		}
+	}
+	b.WriteByte('"')
+	return b.String()
+}
+
 func quote(b *bytes.Buffer, s string) {
 	b.WriteByte('"')
 	for _, r := range s {
