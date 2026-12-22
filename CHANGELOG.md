@@ -77,8 +77,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `TestSeriesLimit_MatchedLimitProfilesMatchLoki` (Loki's engine answers at `max_query_series` 3 and
   `-max-stats-query-series` 3, on query and query_range, plus a live mode against a sharded and an unsharded Loki).
 
-### Changed
-
 ## [2.493.1] - 2026-12-21
 
 ### Fixed
