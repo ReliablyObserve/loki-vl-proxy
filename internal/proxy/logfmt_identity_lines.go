@@ -3,6 +3,7 @@ package proxy
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"fmt"
 	"math"
 	"net/http"
@@ -131,7 +132,7 @@ func (p *Proxy) fetchLogfmtIdentityLines(ctx context.Context, plan *queryplan.Pl
 			}
 			bounded <- bound{within, known}
 		}()
-		stored := p.rootStoredFieldsHeld(ctx, params.Get("query"), from, to, "")
+		stored := p.identityStoredFieldsHeld(ctx, params.Get("query"), from, to)
 		if !stored {
 			early.stop()
 		}
@@ -722,4 +723,84 @@ func (p *Proxy) recordLogfmtIdentityLine(outcome string, started time.Time) {
 		took = time.Since(started)
 	}
 	p.metrics.RecordInternalOperation(logfmtIdentityLineOp, outcome, took)
+}
+
+// identityStoredHeldGrid is the grid the end of the stored-fields proof's window is widened to (outward, so the proof
+// covers the window it is asked for and a little more; the start is the asked one, as the listings read no bucket the
+// extent cache holds).
+const identityStoredHeldGrid = 5 * time.Minute
+
+// identityStoredHeldTTL is how long a replica keeps the proof of a selection, counted from the first listing the proof
+// holds a piece of (a proof extended by a later window keeps the age of its oldest piece): a field a row starts to
+// store is met by the first proof read after it expires. The proof is kept in the memory of this replica alone (never
+// the shared tiers), so no peer holds or serves it and a restart loses it.
+const identityStoredHeldTTL = 2 * time.Minute
+
+// identityStoredHeld is a kept proof: every field stored by the rows of a selection in [lo, hi] is one the canonical
+// value holds (held), proved from born.
+type identityStoredHeld struct {
+	held       bool
+	lo, hi, at int64
+}
+
+func (h identityStoredHeld) encode() []byte {
+	b := make([]byte, 25)
+	if h.held {
+		b[0] = 1
+	}
+	binary.BigEndian.PutUint64(b[1:], uint64(h.lo))
+	binary.BigEndian.PutUint64(b[9:], uint64(h.hi))
+	binary.BigEndian.PutUint64(b[17:], uint64(h.at))
+	return b
+}
+
+func decodeIdentityStoredHeld(b []byte) (identityStoredHeld, bool) {
+	if len(b) != 25 {
+		return identityStoredHeld{}, false
+	}
+	return identityStoredHeld{b[0] == 1, int64(binary.BigEndian.Uint64(b[1:])), int64(binary.BigEndian.Uint64(b[9:])), int64(binary.BigEndian.Uint64(b[17:]))}, true
+}
+
+// identityStoredFieldsHeld is rootStoredFieldsHeld for the identity route: the two listings are read over the window
+// with its end widened to identityStoredHeldGrid and the proof is kept per selection, tenant and auth scope, so a window the kept
+// proof covers (a refresh moved the window on, or a span of it is read apart) and ends before the proof was read by more than
+// -query-range-freshness reads neither listing. A widened window can
+// only list more fields: a field stored just outside the asked window can decline the identity route (the handlers
+// answer), never accept a window with a stored field in it. Two proofs of windows that meet are one proof of their
+// union, aging from the older. An unknown proof (a failed listing) is not kept.
+func (p *Proxy) identityStoredFieldsHeld(ctx context.Context, text string, from, to time.Time) bool {
+	lo := from.UnixNano() // the start is not widened: the listing reads no bucket the extent cache holds
+	hi := to.Truncate(identityStoredHeldGrid).Add(identityStoredHeldGrid).UnixNano()
+	key := p.metadataFieldNamesCacheKey(ctx, "identity_stored_held:v2:", url.Values{"query": {text}})
+	now := time.Now()
+	var old identityStoredHeld
+	var oldOK bool
+	if p.cache != nil {
+		if v, hit := p.cachePeek(ctx, p.cache, key); hit {
+			if old, oldOK = decodeIdentityStoredHeld(v); oldOK && now.UnixNano()-old.at >= int64(identityStoredHeldTTL) {
+				oldOK = false
+			}
+		}
+	}
+	// A window that ends within -query-range-freshness of the proof is read again: rows of a fresh tail may still arrive.
+	if oldOK && old.lo <= from.UnixNano() && to.UnixNano() <= old.hi && to.UnixNano() <= old.at-int64(p.queryRangeFreshness) {
+		return old.held
+	}
+	held, _, known := p.rootStoredFields(ctx, text, time.Unix(0, lo), time.Unix(0, hi), "")
+	if known && p.cache != nil {
+		next := identityStoredHeld{held: held, lo: lo, hi: hi, at: now.UnixNano()}
+		if oldOK && old.held && held && old.lo <= hi && lo <= old.hi {
+			next.at = old.at
+			if old.lo < next.lo {
+				next.lo = old.lo
+			}
+			if old.hi > next.hi {
+				next.hi = old.hi
+			}
+		}
+		if left := identityStoredHeldTTL - time.Duration(now.UnixNano()-next.at); left > 0 {
+			p.cache.SetLocalOnlyWithTTL(key, next.encode(), left)
+		}
+	}
+	return held
 }

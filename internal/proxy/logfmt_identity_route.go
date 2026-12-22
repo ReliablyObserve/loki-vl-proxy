@@ -234,9 +234,9 @@ func (p *Proxy) serveWrappedFlaggedLogfmt(w http.ResponseWriter, r *http.Request
 		}
 		// The flags changing nothing in the window, the operand without them is label_replace's, as for a query
 		// written without them.
-		neutral, r, decided := p.screenFlagsOrFirstStep(r, inner, tp, instant)
+		neutral, read, decided := p.screenFlagsOrFirstStep(r, inner, tp, instant)
 		if decided != nil {
-			markQueryStepsRoute(r.Context(), "template-pipeline-label-replace")
+			markQueryStepsRoute(read.Context(), "template-pipeline-label-replace")
 			transforms.dropsEmpty = templateKeepsEmpty(tp.stages)
 			return writeLabelReplaced(w, decided, transforms), true
 		}
@@ -245,20 +245,20 @@ func (p *Proxy) serveWrappedFlaggedLogfmt(w http.ResponseWriter, r *http.Request
 		}
 		transforms.dropsEmpty = templateKeepsEmpty(tp.stages)
 		markQueryStepsRoute(r.Context(), "template-pipeline-label-replace")
-		return writeLabelReplaced(w, p.serveWrappedFlagged(r, inner, tp, instant, "wrapped_label_replace"), transforms), true
+		return writeLabelReplaced(w, p.serveWrappedFlagged(read, inner, tp, instant, "wrapped_label_replace"), transforms), true
 	}
 	tp := logfmtFlaggedPlan(r.Context(), expr, instant, true)
 	if tp == nil || len(tp.aggs) == 0 || sumSkipsParser(tp.aggs[0]) {
 		return 0, false
 	}
-	neutral, r, decided := p.screenFlagsOrFirstStep(r, expr, tp, instant)
+	neutral, read, decided := p.screenFlagsOrFirstStep(r, expr, tp, instant)
 	if decided != nil {
 		return writeLabelReplaced(w, decided, labelTransforms{}), true
 	}
 	if neutral != nil {
 		return writeLabelReplaced(w, neutral, labelTransforms{}), true
 	}
-	return writeLabelReplaced(w, p.serveWrappedFlagged(r, expr, tp, instant, "wrapped_entries"), labelTransforms{}), true
+	return writeLabelReplaced(w, p.serveWrappedFlagged(read, expr, tp, instant, "wrapped_entries"), labelTransforms{}), true
 }
 
 // flagsScreenedKey marks a request whose window serveFlagsNeutral listed and found a line the flags read otherwise:
@@ -552,6 +552,17 @@ func (p *Proxy) screenFlagsOrFirstStep(r *http.Request, expr logqlpkg.Expr, tp *
 	if instant || tp.parserHints == nil || requestKeepsPartialSeries(r.Context()) {
 		neutral, next = p.serveFlagsNeutral(r, expr, tp, instant)
 		return neutral, next, nil
+	}
+	if p.flagScreenAskAfter {
+		// The screen and the first window start together and the screen is canceled when the window decides: its reads
+		// reach VictoriaLogs or not by scheduling alone. One after the other, the screen reads only when the window
+		// decides nothing, which is the set of requests the concurrent start can only add to.
+		_, held := p.wrappedEntryAnswers(r, tp, instant)
+		if first := p.wrappedFirstStep(r, held); first != nil {
+			return nil, r, first
+		}
+		neutral, next = p.serveFlagsNeutral(r, expr, tp, instant)
+		return neutral, next.WithContext(context.WithValue(next.Context(), firstStepReadKey{}, true)), nil
 	}
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
@@ -992,7 +1003,7 @@ func (p *Proxy) fetchLogfmtIdentityBuckets(ctx context.Context, plan *queryplan.
 	defer namer.close()
 	limit := p.resolvedMaxStatsQuerySeries(ctx)
 	if read {
-		if !held.covers(from, to) && !p.rootStoredFieldsHeld(ctx, statsText, from, to, "") {
+		if !held.covers(from, to) && !p.identityStoredFieldsHeld(ctx, statsText, from, to) {
 			return nil, false, nil
 		}
 		if err := p.logfmtIdentitySeriesProbe(ctx, namer, plan, grid, from, to, limit); err != nil {

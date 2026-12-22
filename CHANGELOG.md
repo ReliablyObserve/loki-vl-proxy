@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- A refreshed or moved window of a `| logfmt` range function read through the series-identity route (for example
+  `sum without (pod) (count_over_time({app="api"} | logfmt [1m]))`) no longer lists the selection's stored fields again
+  when the proof it holds covers it: the two field listings are read over the window with its end widened to a
+  five-minute cell and kept in the replica's memory for two minutes per selection and tenant. A moved window reads the
+  line count and the line read of the steps it does not hold, two reads where the handlers' answer made three. A window
+  that ends within the freshness interval of the proof, another tenant or selection, and an expired proof read the
+  listings. The answers are unchanged.
+
+- The replay harness option `FlagScreenAskAfter` (set by the recorded-answer tests only, never by the proxy's own
+  configuration) now also reads the first window of a wrapped `| logfmt --strict` or `--keep-empty` range query
+  before its flag screen instead of beside it, so the VictoriaLogs requests a replay sends no longer depend on
+  scheduling. Served answers and the default behaviour are unchanged.
+
 ### Security
 
 - Website build dependency `parse5` raised from 7.3.0 to 8.1.1 through an npm override (`website/package.json`, `website/package-lock.json`), fixing CVE-2026-133245 (HIGH, Trivy filesystem scan, code-scanning alert 838). The 7.x line has no fix; the override moves `cheerio` and `hast-util-raw` to the fixed release, and the Docusaurus site build still succeeds. The alert closes by the fix, not by dismissal. The website is documentation tooling and is not shipped in the proxy binary or image.
