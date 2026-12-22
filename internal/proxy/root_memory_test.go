@@ -3,7 +3,6 @@ package proxy
 import (
 	"context"
 	stdjson "encoding/json"
-	"fmt"
 	"sort"
 	"strconv"
 	"testing"
@@ -204,47 +203,6 @@ func TestRootChunksNameAtTheLimit(t *testing.T) {
 			}
 			if got != tc.want || (got == rootChunkedLimit) != (ch.limitErr != nil) {
 				t.Fatalf("verdict %q (limit error %v), want %q", got, ch.limitErr, tc.want)
-			}
-		})
-	}
-}
-
-// A merged window of many series past the limit is named on several goroutines and stops once the named series pass
-// the limit: Loki's series-limit error as when every series is named; a window under it keeps every name.
-//
-// conformance: semantics/unwrap-bare-root-series-bucket-merge
-func TestRootChunksNameManySeriesAtTheLimit(t *testing.T) {
-	spec, ok := parseBareParserMetricCompatSpec(`avg_over_time({app="dw"} | json | unwrap n [5m])`)
-	if !ok {
-		t.Fatal("spec")
-	}
-	for _, tc := range []struct {
-		name  string
-		limit int
-		want  string
-	}{
-		{"past the limit", 100, rootChunkedLimit},
-		{"under the limit", 10000, ""},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			cfg := Config{LabelStyle: LabelStyleUnderscores, MetadataFieldMode: MetadataFieldModeTranslated, MaxStatsQuerySeries: tc.limit}
-			cfg.BackendURL, cfg.LogLevel = "http://127.0.0.1:1", "error"
-			p, err := New(cfg)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer closeTestProxy(p)
-			r := map[string]manualSeriesSamples{}
-			for i := 0; i < 3*rootNamingParallelMin; i++ {
-				r[fmt.Sprintf(`{__lvp_p_req="%d",_stream="{app=\"dw\"}"}`, i)] = manualSeriesSamples{Samples: []rangeMetricSample{{ts: 1, value: 1}}}
-			}
-			ch := p.newRootChunks(context.Background(), rootChunkRead{spec: spec}, 1, 1, time.Now(), 1)
-			got := ch.add(rootChunkResult{read: r})
-			if got != tc.want || (got == rootChunkedLimit) != (ch.limitErr != nil) {
-				t.Fatalf("verdict %q (limit error %v), want %q", got, ch.limitErr, tc.want)
-			}
-			if got == "" && len(ch.named) != 0 && len(ch.named) != 3*rootNamingParallelMin {
-				t.Fatalf("named %d series", len(ch.named))
 			}
 		})
 	}

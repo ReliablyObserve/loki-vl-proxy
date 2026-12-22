@@ -6,11 +6,9 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
-	"runtime"
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/limitspec"
@@ -217,87 +215,19 @@ func (ch *rootChunks) add(res rootChunkResult) string {
 	// one Loki series (keys Loki names alike on different lines) count once; a value holding two such keys is not
 	// proved, and the raw evaluator answers then. Only the Loki keys are kept, each named once: the names of a million
 	// series, kept whole, held gigabytes.
+	n := ch.p.newRootNamer(ch.ctx, c.exposure, c.spec)
+	defer n.close()
 	ch.named = make(map[string]struct{}, len(ch.merge.series))
-	if !ch.nameAll(c) {
-		return rootLabelsUnproven
+	for key, entry := range ch.merge.series {
+		if !ch.name(n, rootCanonicalValue(key, entry)) {
+			return rootLabelsUnproven
+		}
 	}
 	if err := ch.bounds.Check(limitspec.QuerySeries, int64(len(ch.named))); err != nil {
 		ch.limitErr = err
 		return rootChunkedLimit
 	}
 	return ""
-}
-
-// nameAll names the merged canonical values by their Loki labels into ch.named, on up to rootNamingWorkers goroutines (a
-// namer of their own each: naming a million series took seconds on one), and stops as soon as the named series pass the
-// limit: the error does not depend on how many more there are (the count is the limit's, not the series'). false when a
-// value holds two keys Loki names alike.
-func (ch *rootChunks) nameAll(c rootChunkRead) bool {
-	workers := min(runtime.GOMAXPROCS(0), rootNamingWorkers)
-	if workers < 2 || len(ch.merge.series) < rootNamingParallelMin {
-		n := ch.p.newRootNamer(ch.ctx, c.exposure, c.spec)
-		defer n.close()
-		for key, entry := range ch.merge.series {
-			if !ch.name(n, rootCanonicalValue(key, entry)) {
-				return false
-			}
-			if int64(len(ch.named)) > ch.limit {
-				return true
-			}
-		}
-		return true
-	}
-	type item struct {
-		key string
-		ok  bool
-	}
-	var stop atomic.Bool
-	in := make(chan string, 256)
-	out := make(chan item, 256)
-	var wg sync.WaitGroup
-	for range workers {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			n := ch.p.newRootNamer(ch.ctx, c.exposure, c.spec)
-			defer n.close()
-			for value := range in {
-				metric, ok := n.metric(value)
-				if !ok {
-					out <- item{ok: false}
-					continue
-				}
-				out <- item{canonicalLabelsKey(metric), true}
-			}
-		}()
-	}
-	go func() {
-		for key, entry := range ch.merge.series {
-			if stop.Load() {
-				break
-			}
-			in <- rootCanonicalValue(key, entry)
-		}
-		close(in)
-		wg.Wait()
-		close(out)
-	}()
-	proved := true
-	for it := range out {
-		if stop.Load() {
-			continue // drained, so no worker is left blocked
-		}
-		if !it.ok {
-			proved = false
-			stop.Store(true)
-			continue
-		}
-		ch.named[it.key] = struct{}{}
-		if int64(len(ch.named)) > ch.limit {
-			stop.Store(true)
-		}
-	}
-	return proved
 }
 
 // name counts the Loki series of a merged canonical value; false when the value holds two keys Loki names alike.
