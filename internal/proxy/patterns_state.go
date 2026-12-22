@@ -657,7 +657,7 @@ func (t *patternTenantState) answer(s *patternSelectorState, scope patternQueryS
 		// chunks run across the pause, so the two are added together.
 		var parts []patternSamplePart
 		for _, cluster := range t.folded[stream] {
-			parts = append(parts, patternSamplePart{cluster.level, cluster.pattern, cluster.samples})
+			parts = append(parts, patternSamplePart(cluster))
 		}
 		for _, c := range byStream[stream] {
 			for _, cluster := range c.live {
