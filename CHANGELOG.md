@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- `/loki/api/v1/patterns` over a range longer than the pattern retention is answered as Loki's pattern ingester
+  answers it. The pattern state now trains from `-patterns-train-horizon` back (default 6h, never under the
+  retention) instead of the retention's hour boundary, keeps a cluster's 10 s samples in chunks of one hour from its
+  first sample, drops a chunk whole once its last sample is older than the retention, and zero-fills the steps inside a
+  chunk only. With `-patterns-full-range=false`, a 6h range over a service, an environment or a level returns the
+  patterns, samples and counts Loki returns from its first step on, in the recorded comparison; the start of Loki's
+  retention, which follows when its bulk pushes were pruned, is the one named difference. `-patterns-full-range` keeps
+  its default (the whole range is charted). A longer horizon reads more lines on the first request of a selector and
+  holds more state; the new limit is in the limits registry. Snapshots written by the earlier version are not read.
+
 ## [2.494.2] - 2026-12-22
 
 ### Changed

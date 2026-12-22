@@ -1,0 +1,58 @@
+id: drilldown/patterns-dp-service-plain
+title: Logs Drilldown patterns of one service over 6h and 24h differed from Loki (fixed)
+pending: true
+proves:
+  - loki_api_v1_patterns
+consumer: drilldown
+why: |
+  Loki's pattern ingester keeps a cluster's 10 s samples in chunks that start
+  at the cluster's first sample and take the samples of the next hour, and drops
+  a chunk whole when its last sample is three hours old. A 6h or 24h request is
+  therefore answered with the chunks it kept, each cluster starting where its own
+  chunk phase puts it, and steps between two chunks are not zero-filled. The proxy
+  charted a longer range as one continuous series per pattern (the default
+  -patterns-full-range) and trained its state from the retention's hour boundary,
+  so the samples before Loki's first step and the clusters' chunk edges differed
+  on every request over more than the retention.
+
+  Fixed: the pattern state trains from -patterns-train-horizon (default 6h) back
+  and answers with Loki's chunk model (one hour chunks from a cluster's first
+  sample, a chunk gone once its last sample is older than the retention, zero
+  fill inside a chunk only). With the horizon covering the history, every sample
+  after Loki's first step is the same as Loki's, with the same patterns and
+  counts. -patterns-full-range stays on by default and charts the whole range;
+  with it off the answer is Loki's. The one remaining difference, where Loki's
+  retention starts, is drilldown/patterns-retention-edge.
+request:
+  method: GET
+  path: /loki/api/v1/patterns
+  params:
+    query: '{service_name="cache-redis"}'
+    start: 'now-6h'
+    end: 'now'
+  headers:
+    X-Scope-OrgID: "0"
+compare:
+  mode: observed
+  fields: [data]
+  expect: |
+    The same patterns, samples and counts as Loki's from Loki's first step on
+    (-patterns-full-range=false); the start of Loki's retention is
+    drilldown/patterns-retention-edge.
+gap:
+  status: fixed
+  fixed_by: '#PENDING'
+  impact: drilldown-visible
+  effort: M
+  area: 'internal/proxy/patterns_state.go (pattern state: training horizon, chunk model)'
+  loki: 'one-hour chunks per cluster, pruned by age'
+  proxy: 'the same chunk model over a state trained from the horizon'
+  planned_test: 'TestPatternStateMatchesLokisRecordedHistory, TestPatternChunksStartAtTheFirstSampleAndSpanLessThanAnHour, TestPatternStepGridFillsInsideAChunkOnly (internal/proxy, recorded Loki answer); TestDrilldown_Patterns_HistoryMatchesLoki (test/e2e-compat, records it)'
+  clusters: []
+perf:
+  max_ratio: 2.0
+  target_ratio: 1.0
+  modes: [cold, warm, refresh]
+  locked: false
+  locked_since: null
+  effort_exception: null

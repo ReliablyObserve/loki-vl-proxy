@@ -62,6 +62,18 @@ range's time. The answer and the VictoriaLogs reads are the same as reading
 them one after another; the background prewarm of those windows reads one at a
 time.
 
+### Chunks and the training horizon
+
+Loki's pattern ingester keeps a cluster's 10 s samples in chunks: a chunk starts at the cluster's first sample and
+takes the samples of the next hour, and it is dropped whole once its last sample is older than the retention (3h).
+The proxy's state answers the same way: it trains from `-patterns-train-horizon` back (default 6h, never under the
+retention), so a cluster's first sample, which sets where its chunks start, is the one Loki saw, and it zero-fills the
+steps inside a chunk only. With `-patterns-full-range=false`, a 6h range then has the patterns, samples and counts
+Loki has from its first step on. The default `-patterns-full-range=true` still charts the whole range, so a range over
+the retention shows samples Loki no longer holds. One difference stays: where Loki's retention starts follows when its
+ingester pruned during a bulk push, which the lines in VictoriaLogs do not hold. A selector whose lines over the
+horizon exceed the state's build bounds is answered from VictoriaLogs' counts, as it is over the retention alone.
+
 Inspect `loki_vl_proxy_internal_operation_total{operation="patterns_window_cache"}`
 with fixed outcomes `hit`, `miss`, `edge`, `recent_disabled` and `unreadable`.
 The existing `loki_vl_proxy_cache_layer_*{layer="loki"}` series report tier

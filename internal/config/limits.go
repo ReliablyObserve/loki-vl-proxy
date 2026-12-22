@@ -1112,6 +1112,16 @@ var Limits = []Limit{
 		Sizing:     "One build at a time, an hour of lines per VictoriaLogs read (a quarter hour when its sort runs out of memory), about 2 µs of proxy CPU per line; idle streams are folded as the build goes, so memory follows the active streams. The default 2000000 covers a busy selector's 3 hours; 0 leaves such selectors on the counts.",
 	},
 	{
+		Flag:       "patterns-train-horizon",
+		Unit:       "duration",
+		Bounds:     "how far back the /patterns state of a selector starts training its clusters (from the hour boundary, never under Loki's 3h retention), so the lines read over it count against -patterns-exact-max-lines and -patterns-state-max-build-lines",
+		Error:      "none: a selector with more lines over the horizon is answered from VictoriaLogs' counts, without the state, as with the retention alone",
+		Metric:     "loki_vl_proxy_internal_operation_total{operation=\"patterns_state\"} (outcomes build_started and over_cap)",
+		Alert:      "none",
+		LokiParity: "pkg/pattern keeps each cluster's samples in chunks that start at its first sample and prunes a chunk once its last sample is older than 3h, so which samples the 3h edge keeps follows when each cluster was first seen; the horizon is how far back the proxy looks for that first sample",
+		Sizing:     "The default 6h trains an hour to three hours before the retention, so clusters born inside it have Loki's chunk starts. One read of the selector's lines over the horizon per state build (one build at a time, an hour of lines per VictoriaLogs read), about 2 µs of proxy CPU and a few hundred bytes per line retained as samples; the state is shared across the fleet through its snapshot. 3h reads the retention alone; raise it only for selectors whose clusters outlive the horizon and a retention edge that must follow Loki's chunk phase.",
+	},
+	{
 		Flag:       "patterns-owner-forward-timeout",
 		Unit:       "duration",
 		Bounds:     "how long a replica waits for the /patterns answer of the peer that holds the selector's pattern state (the key's owner in the peer ring, or its replica when the owner fails a presence check) before answering the request itself. One peer is forwarded to per request; the forward carries its budget, so the owner stops its work for the request, its VictoriaLogs reads with it, when the forwarding replica stops waiting. An owner whose state cannot answer the request (more lines than it builds from, a build running or no build slot free, a range ending after now) replies so at once with its count of the range's lines, and the forwarding replica answers from the range's own lines without a state of its own",

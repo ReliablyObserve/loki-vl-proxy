@@ -129,7 +129,8 @@ func (p *Proxy) patternsForwardedKeyMark(endpoint string, r *http.Request) strin
 // patternStateKey names the pattern state of a request's tenant and selector across the fleet: its owner and
 // replica in the peers' ring hold the state, so every peer answers the selector with the same patterns.
 func (p *Proxy) patternStateKey(r *http.Request, scope patternQueryScope) string {
-	sum := sha256.Sum256([]byte(p.patternStateTenantKey(r) + "\x00" + scope.filter.String()))
+	// The horizon is in the key: a state trained from further back holds other clusters and samples.
+	sum := sha256.Sum256([]byte(p.patternStateTenantKey(r) + "\x00" + scope.filter.String() + "\x00" + strconv.FormatInt(int64(p.patternsTrainHorizon/time.Second), 10)))
 	return "patterns_state:" + hex.EncodeToString(sum[:]) + credentialScopeMark(p.fingerprintFromCtx(r.Context(), r))
 }
 

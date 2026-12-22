@@ -21,12 +21,11 @@ why: |
   on Loki at the same sample (TestPatternsLokiAnswerDependsOnTheOrderOfTiedLines:
   Loki's recorded lines mined as received give Loki's answer, with each push's
   lines tied some requests differ; a difference of its own, apart from the
-  last sample's count of drilldown/patterns-range-end-inside-sample); a state is per proxy and starts over on restart (from the
-  retention's start, an hour boundary, where Loki's clusters were trained on
-  every line since the ingester started); selectors above the state's bounds
-  are mined across a level's streams from VictoriaLogs' counts; with
-  -patterns-full-range a range longer than the retention has samples Loki no
-  longer holds.
+  last sample's count of drilldown/patterns-range-end-inside-sample); a state is per proxy and starts over on restart
+  (trained from -patterns-train-horizon back, and answering with Loki's chunk
+  model as drilldown/patterns-dp-service-plain describes); selectors above the
+  state's bounds are mined across a level's streams from VictoriaLogs' counts.
+  The start of Loki's retention is drilldown/patterns-retention-edge.
 request:
   method: GET
   path: /loki/api/v1/patterns

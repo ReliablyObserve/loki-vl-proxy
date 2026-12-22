@@ -208,6 +208,7 @@ func newStateProxy(t testing.TB, vl *fakeStateVL, now *time.Time, maxBytes int64
 	t.Helper()
 	p := newPatternCountsProxy(t, vl.server(t).URL, 0)
 	p.patternsExactMaxLines = 100_000
+	p.patternsTrainHorizon = lokiPatternRetention // the tests of the state's mechanics read the retention alone
 	p.patternState = newPatternStateStore(maxBytes, DefaultPatternsStateStreamIdle)
 	p.patternState.now = func() time.Time { return *now }
 	return p
@@ -705,6 +706,7 @@ func TestPatternStateContinuesFromItsSnapshot(t *testing.T) {
 	taker := newPatternCountsProxy(t, holder.backend.String(), 0)
 	taker.cache = holder.cache
 	taker.patternsExactMaxLines = holder.patternsExactMaxLines
+	taker.patternsTrainHorizon = holder.patternsTrainHorizon
 	taker.patternState = newPatternStateStore(1<<30, DefaultPatternsStateStreamIdle)
 	taker.patternState.now = func() time.Time { return now }
 	reads := len(vl.lineRanges)

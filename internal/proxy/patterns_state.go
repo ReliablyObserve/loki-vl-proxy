@@ -26,6 +26,9 @@ const (
 	// DefaultPatternsStateMaxBuildLines is -patterns-state-max-build-lines: the most lines over Loki's retention a
 	// selector's state is built from in the background, when they are more than -patterns-exact-max-lines.
 	DefaultPatternsStateMaxBuildLines = 2_000_000
+	// DefaultPatternsTrainHorizon is -patterns-train-horizon: how far back a selector's state starts training its
+	// clusters, so that the clusters' first samples, which Loki's chunk boundaries follow, are as Loki's.
+	DefaultPatternsTrainHorizon = 6 * time.Hour
 )
 
 // patternStateBuildWindow is the span of lines a background build reads at a time, holding the tenant's state
@@ -48,6 +51,54 @@ var patternStateBuildWait = 30 * time.Second
 // default 3h): the pattern state is built from then, and a range that starts earlier is answered, as Loki answers
 // it, with the samples of the retention alone.
 const lokiPatternRetention = 3 * time.Hour
+
+// lokiPatternChunkAge is the span of one chunk of a cluster's samples in Loki's pattern ingester
+// (pattern_ingester max_chunk_age, default 1h): a chunk starts at the cluster's first sample, takes samples while
+// they are less than this after its first, and the next sample starts the next chunk.
+const lokiPatternChunkAge = time.Hour
+
+
+// patternsTrainHorizon is the configured training horizon, the default when unset and never under the retention.
+func patternsTrainHorizon(d time.Duration) time.Duration {
+	if d <= 0 {
+		d = DefaultPatternsTrainHorizon
+	}
+	return max(d, lokiPatternRetention)
+}
+
+// patternChunks splits a cluster's 10 s sample times (unix seconds, ascending) into the chunks Loki's pattern
+// ingester keeps them in: a chunk starts at the first sample and holds the samples less than lokiPatternChunkAge
+// after it. Each chunk is a sub-slice of at.
+func patternChunks(at []int64) [][]int64 {
+	var chunks [][]int64
+	for i := 0; i < len(at); {
+		j, start := i, at[i]
+		for j < len(at) && at[j]-start < int64(lokiPatternChunkAge/time.Second) {
+			j++
+		}
+		chunks = append(chunks, at[i:j])
+		i = j
+	}
+	return chunks
+}
+
+// patternChunkPruned reports whether Loki prunes a chunk whose last sample starts at lastSec when the time is now:
+// its last sample is older than the retention.
+func patternChunkPruned(lastSec int64, now time.Time) bool {
+	return now.Sub(time.Unix(lastSec, 0)) > lokiPatternRetention
+}
+
+// sortedSampleTimes is the times of a sample map's non-empty samples, ascending.
+func sortedSampleTimes(samples map[int64]int) []int64 {
+	at := make([]int64, 0, len(samples))
+	for ts, n := range samples {
+		if n > 0 {
+			at = append(at, ts)
+		}
+	}
+	sort.Slice(at, func(i, j int) bool { return at[i] < at[j] })
+	return at
+}
 
 // patternStateOverlap is how far before the end of what a selector's state read a refresh reads again, so a line
 // VictoriaLogs made visible just after the last read is not missed. A line older than its stream's newest line read
@@ -268,6 +319,9 @@ func (p *Proxy) patternsFromState(r *http.Request, scope patternQueryScope, maxL
 	}
 	now := store.now()
 	retainFrom := now.Add(-lokiPatternRetention).Truncate(time.Hour).UnixNano()
+	// trainFrom is where the state starts training: further back than the retention, so that the clusters' first
+	// samples, which Loki's chunks start at, are as Loki's (patternChunks).
+	trainFrom := now.Add(-max(p.patternsTrainHorizon, lokiPatternRetention)).Truncate(time.Hour).UnixNano()
 	// A range may end a few steps after now (Drilldown's moving window); one that ends later is answered from its
 	// own lines (the caller), not from a state read up to now.
 	if scope.endNs > now.Add(max(time.Minute, patternStateFutureSteps*scope.step)).UnixNano() {
@@ -305,19 +359,19 @@ func (p *Proxy) patternsFromState(r *http.Request, scope patternQueryScope, maxL
 	expected := -1
 	if s == nil {
 		var retained int
-		lines, retained, ok, timeout = p.countPatternBuild(ctx, scope, retainFrom, max(maxLines, store.maxBuildLines))
+		lines, retained, ok, timeout = p.countPatternBuild(ctx, scope, trainFrom, max(maxLines, store.maxBuildLines))
 		if !ok {
 			return nil, 0, lines, false, timeout
 		}
 		if retained > maxLines {
-			if retained <= store.maxBuildLines && p.buildPatternStateInBackground(r, t, key, selector, scope, retainFrom, now) {
+			if retained <= store.maxBuildLines && p.buildPatternStateInBackground(r, t, key, selector, scope, trainFrom, now) {
 				p.observeInternalOperation(ctx, "patterns_state", "build_started", 0)
 			} else {
 				p.observeInternalOperation(ctx, "patterns_state", "over_cap", 0)
 			}
 			return nil, 0, lines, false, nil
 		}
-		s = &patternSelectorState{fromNs: retainFrom, toNs: retainFrom, streams: make(map[string]struct{}), selector: selector}
+		s = &patternSelectorState{fromNs: trainFrom, toNs: trainFrom, streams: make(map[string]struct{}), selector: selector}
 		t.selectors[selector] = s
 		expected = retained
 	}
@@ -347,15 +401,17 @@ func (p *Proxy) patternsFromState(r *http.Request, scope patternQueryScope, maxL
 		p.observeInternalOperation(ctx, "patterns_state", "hit", 0)
 	}
 	fromNs = now.Add(-lokiPatternRetention).UnixNano()
-	if p.patternsFullRange {
-		fromNs = retainFrom
-	}
 	answered := scope
-	if answered.startNs < fromNs {
-		answered.startNs = fromNs
+	if p.patternsFullRange {
+		// The samples before the retention's hour are counted by the caller (addPatternHistory); the state's are
+		// Loki's from there on.
+		fromNs = retainFrom
+		if answered.startNs < fromNs {
+			answered.startNs = fromNs
+		}
 	}
 	if answered.startNs < answered.endNs {
-		entries = t.answer(s, answered, patternLimit)
+		entries = t.answer(s, answered, patternLimit, now)
 	}
 	if built || retainFrom != t.agedFrom || now.Sub(t.agedAt) >= patternStateAgeEvery {
 		store.age(t, now, now, retainFrom)
@@ -581,7 +637,7 @@ func (st *patternStateStore) tenant(key string) *patternTenantState {
 //
 // Counts are kept in slices indexed by step (a range has a few hundred steps), a stream's patterns gathered in a
 // buffer reused across streams, and a live cluster's pattern written again only when its template changed.
-func (t *patternTenantState) answer(s *patternSelectorState, scope patternQueryScope, patternLimit int) []patternResultEntry {
+func (t *patternTenantState) answer(s *patternSelectorState, scope patternQueryScope, patternLimit int, now time.Time) []patternResultEntry {
 	g := newPatternStepGrid(scope)
 	byStream := make(map[string][]*patternClusterer, len(t.miner.miners))
 	selector := patternSelectorStream(scope.filter.String())
@@ -598,20 +654,60 @@ func (t *patternTenantState) answer(s *patternSelectorState, scope patternQueryS
 		streams = append(streams, selector) // -patterns-scope=selector: one miner per level for all the streams
 	}
 	for _, stream := range streams {
+		// A stream that went idle and resumed holds the cluster twice, folded and live: Loki's is one, its
+		// chunks run across the pause, so the two are added together.
+		var parts []patternSamplePart
 		for _, cluster := range t.folded[stream] {
-			g.add(cluster.level, cluster.pattern, cluster.samples)
+			parts = append(parts, patternSamplePart{cluster.level, cluster.pattern, cluster.samples})
 		}
 		for _, c := range byStream[stream] {
 			for _, cluster := range c.live {
 				if cluster.text == "" {
 					cluster.text = t.miner.joinPatternTokens(cluster.tokens, cluster.spacesAfter, cluster.format)
 				}
-				g.add(c.level, cluster.text, cluster.buckets)
+				parts = append(parts, patternSamplePart{c.level, cluster.text, cluster.buckets})
 			}
+		}
+		for _, part := range mergePatternSampleParts(parts) {
+			g.addChunks(part.level, part.pattern, part.samples, now)
 		}
 		g.endStream()
 	}
 	return g.entries(patternLimit)
+}
+
+// patternSamplePart is the samples of one cluster of a stream at a level.
+type patternSamplePart struct {
+	level, pattern string
+	samples        map[int64]int
+}
+
+// mergePatternSampleParts adds together the parts of one pattern at one level (the maps of a part that stands
+// alone are returned as they are).
+func mergePatternSampleParts(parts []patternSamplePart) []patternSamplePart {
+	if len(parts) < 2 {
+		return parts
+	}
+	index := make(map[patternStepKey]int, len(parts))
+	out := parts[:0:0]
+	merged := map[int]bool{}
+	for _, part := range parts {
+		key := patternStepKey{part.level, part.pattern}
+		at, seen := index[key]
+		if !seen {
+			index[key] = len(out)
+			out = append(out, part)
+			continue
+		}
+		if !merged[at] {
+			out[at].samples = maps.Clone(out[at].samples)
+			merged[at] = true
+		}
+		for ts, n := range part.samples {
+			out[at].samples[ts] += n
+		}
+	}
+	return out
 }
 
 // patternStepKey is a pattern of a level, an entry of an answer.
@@ -628,7 +724,7 @@ type patternStepCounts struct {
 // patternStreamGroup is one pattern of the stream being added: its lines per step and the steps it spans.
 type patternStreamGroup struct {
 	key         patternStepKey
-	counts      []int
+	counts      []int // per step: 0 without a sample, else the lines counted plus 1
 	first, last int
 }
 
@@ -653,19 +749,44 @@ func newPatternStepGrid(scope patternQueryScope) *patternStepGrid {
 	return &patternStepGrid{scope: scope, step: step, base: base, steps: int((endSec/step*step-base)/step) + 1, sums: map[patternStepKey]*patternStepCounts{}}
 }
 
-// add counts a cluster's 10 s samples inside the range into the stream's pattern.
-func (g *patternStepGrid) add(level, pattern string, samples map[int64]int) {
-	for at, n := range samples {
-		if ns := at * int64(time.Second); ns < g.scope.startNs || ns >= g.scope.endNs || n == 0 {
+// addChunks counts a cluster's 10 s samples inside the range into the stream's pattern as Loki's pattern
+// ingester answers them: the cluster's samples sit in chunks (patternChunks), a chunk whose last sample is
+// older than the retention at now is gone, and the steps between a chunk's first and last sample in the range
+// are zero-filled, those between two chunks are not.
+func (g *patternStepGrid) addChunks(level, pattern string, samples map[int64]int, now time.Time) {
+	key := patternStepKey{level, pattern}
+	for _, chunk := range patternChunks(sortedSampleTimes(samples)) {
+		if patternChunkPruned(chunk[len(chunk)-1], now) {
 			continue
 		}
-		idx := int((at/g.step*g.step - g.base) / g.step)
-		if idx < 0 || idx >= g.steps {
-			continue
+		lo, hi := -1, -1
+		for _, at := range chunk {
+			if ns := at * int64(time.Second); ns < g.scope.startNs || ns >= g.scope.endNs {
+				continue
+			}
+			idx := int((at/g.step*g.step - g.base) / g.step)
+			if idx < 0 || idx >= g.steps {
+				continue
+			}
+			grp := g.group(key, idx)
+			if grp.counts[idx] == 0 {
+				grp.counts[idx] = 1
+			}
+			grp.counts[idx] += samples[at]
+			if lo < 0 {
+				lo = idx
+			}
+			hi = idx
+			grp.first, grp.last = min(grp.first, idx), max(grp.last, idx)
 		}
-		grp := g.group(patternStepKey{level, pattern}, idx)
-		grp.counts[idx] += n
-		grp.first, grp.last = min(grp.first, idx), max(grp.last, idx)
+		if lo >= 0 {
+			grp := g.group(key, lo)
+			for idx := lo; idx <= hi; idx++ {
+				if grp.counts[idx] == 0 {
+					grp.counts[idx] = 1
+				}
+			}
+		}
 	}
 }
 
@@ -695,8 +816,12 @@ func (g *patternStepGrid) endStream() {
 			g.sums[grp.key] = a
 		}
 		for idx := grp.first; idx <= grp.last; idx++ {
-			a.counts[idx] += grp.counts[idx]
-			a.total += grp.counts[idx]
+			if grp.counts[idx] == 0 {
+				continue
+			}
+			n := grp.counts[idx] - 1
+			a.counts[idx] += n
+			a.total += n
 			a.present[idx] = true
 			grp.counts[idx] = 0
 		}
@@ -751,7 +876,6 @@ func (g *patternStepGrid) entries(patternLimit int) []patternResultEntry {
 // least recently used tenants' states while all of them hold more than the store's bytes.
 func (st *patternStateStore) age(t *patternTenantState, now, idleAt time.Time, retainFromNs int64) {
 	idleBefore := idleAt.Add(-st.idle).UnixNano()
-	retainFrom := retainFromNs / int64(time.Second)
 	byStream := map[string][]patternMinerKey{}
 	for mk := range t.miner.miners {
 		byStream[mk.stream] = append(byStream[mk.stream], mk)
@@ -779,11 +903,7 @@ func (st *patternStateStore) age(t *patternTenantState, now, idleAt time.Time, r
 	for _, c := range t.miner.miners {
 		kept[c] = true
 		for _, cluster := range c.live {
-			for at := range cluster.buckets {
-				if at < retainFrom {
-					delete(cluster.buckets, at)
-				}
-			}
+			dropPrunedPatternChunks(cluster.buckets, now)
 		}
 	}
 	order := t.miner.order[:0]
@@ -796,11 +916,7 @@ func (st *patternStateStore) age(t *patternTenantState, now, idleAt time.Time, r
 	for stream, clusters := range t.folded {
 		kept := clusters[:0]
 		for _, cluster := range clusters {
-			for at := range cluster.samples {
-				if at < retainFrom {
-					delete(cluster.samples, at)
-				}
-			}
+			dropPrunedPatternChunks(cluster.samples, now)
 			if len(cluster.samples) > 0 {
 				kept = append(kept, cluster)
 			}
@@ -906,4 +1022,18 @@ func patternLineHash[T string | []byte](msg T) uint64 {
 		h *= 1099511628211
 	}
 	return h
+}
+
+// dropPrunedPatternChunks removes the samples of the chunks Loki's pattern ingester has pruned at now (a chunk
+// whose last sample is older than the retention). Only whole chunks go: a chunk starts at the cluster's first
+// sample, so the chunks after a pruned one keep their boundaries.
+func dropPrunedPatternChunks(samples map[int64]int, now time.Time) {
+	for _, chunk := range patternChunks(sortedSampleTimes(samples)) {
+		if !patternChunkPruned(chunk[len(chunk)-1], now) {
+			return
+		}
+		for _, at := range chunk {
+			delete(samples, at)
+		}
+	}
 }

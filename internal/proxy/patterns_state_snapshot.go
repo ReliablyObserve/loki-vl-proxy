@@ -18,7 +18,7 @@ import (
 const patternStateSnapshotEvery = 10 * time.Minute
 
 // patternStateSnapshotVersion is the format of a snapshot; one of another version is not read.
-const patternStateSnapshotVersion = 1
+const patternStateSnapshotVersion = 2
 
 // patternStateSnapshot is a selector's pattern state as its holder writes it to the cache: everything a peer needs
 // to continue it exactly, the clusterers' prefix trees included, so the lines it reads next join the same
