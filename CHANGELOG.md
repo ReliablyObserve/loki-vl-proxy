@@ -19,6 +19,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   its default (the whole range is charted). A longer horizon reads more lines on the first request of a selector and
   holds more state; the new limit is in the limits registry. Snapshots written by the earlier version are not read.
 
+- The perf A/B harness reads Loki's reference a second time for the unwrap-gate shapes whenever a build differs from it in
+  values or points only, and holds a build to the reads it equals: equal to the second read the row is `same` with both
+  reads recorded as an unstable reference, equal to neither it stays flagged. The proxy answers are unchanged.
+
 ## [2.494.2] - 2026-12-22
 
 ### Changed
