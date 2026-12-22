@@ -57,7 +57,6 @@ const lokiPatternRetention = 3 * time.Hour
 // they are less than this after its first, and the next sample starts the next chunk.
 const lokiPatternChunkAge = time.Hour
 
-
 // patternsTrainHorizon is the configured training horizon, the default when unset and never under the retention.
 func patternsTrainHorizon(d time.Duration) time.Duration {
 	if d <= 0 {
