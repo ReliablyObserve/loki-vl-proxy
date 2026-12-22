@@ -22,6 +22,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   before its flag screen instead of beside it, so the VictoriaLogs requests a replay sends no longer depend on
   scheduling. Served answers and the default behaviour are unchanged.
 
+## [2.494.1] - 2026-12-22
+
 ### Security
 
 - Website build dependency `parse5` raised from 7.3.0 to 8.1.1 through an npm override (`website/package.json`, `website/package-lock.json`), fixing CVE-2026-133245 (HIGH, Trivy filesystem scan, code-scanning alert 838). The 7.x line has no fix; the override moves `cheerio` and `hast-util-raw` to the fixed release, and the Docusaurus site build still succeeds. The alert closes by the fix, not by dismissal. The website is documentation tooling and is not shipped in the proxy binary or image.
