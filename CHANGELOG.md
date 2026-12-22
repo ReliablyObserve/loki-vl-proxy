@@ -7,8 +7,58 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- A series limit the proxy meets on a vector the query still reduces is answered as a limit only the proxy has, not
+  as Loki's `max_query_series` error. Loki counts the series of the answer of the whole query, never those of the
+  operand of a topk or bottomk, of a binary operation under an aggregation or of the layers around a ranking
+  (`sum(topk(5, sum by (id) (...)))`); the proxy reads the first two under `-manual-range-metric-row-limit` now (the
+  entries under Fixed), and where a route still reads such a vector under the tenant's limit the answer is `limit
+  reached while evaluating the query` with the header `X-Loki-VL-Own-Limit: true` and the status of
+  `-own-limit-status` (400 unset), under `-max-stats-query-series` in the request error log line, so a gateway that
+  keeps Loki behind the proxy can have Loki answer the query. The answer of the whole query keeps Loki's limit,
+  status and text. The profile the proxy answers as is Loki's engine without a sharding query frontend: the limit on
+  the answer of the whole query and on the vectors the proxy itself holds, where a Loki whose frontend shards the
+  query (`parallelise_shardable_queries`, its default) counts the union of the shards' series of the inner vector
+  first (docs/KNOWN_ISSUES.md, "Metric series caps").
+
 ### Fixed
 
+- A binary operation under an aggregation is answered with the series limit applied to the folded answer, as Loki
+  applies `max_query_series` to the answer of the whole query. A comparison with a number inside the aggregation
+  (`count(sum by (id) (count_over_time({app="a"} |= "x" | regexp "id: (?P<id>[0-9a-f-]+)" [6h])) >= 3)`,
+  `count(... > 0)`, `sum(... >= bool 3)`; without `bool` the series that fail are dropped, with it every series stays
+  valued 0 or 1) and a join or set operation under one (`count by (reason) (sum by (id, reason) (...) * on (id)
+  group_left () sum by (id) (...))`, `count(a unless b >= 3)`) answered 400 `maximum number of series (500) reached
+  for a single query` when the inner grouped vector held more groups than the tenant's limit, where Loki answers 200
+  (`count(sum by (id) (...))` and `count(...) >= 3`, which the proxy folds, answered 200 already). The operands
+  are now read under `-manual-range-metric-row-limit`, as a `without` fold reads its series, and the tenant's limit
+  is applied to the folded answer: Loki's error for a plain client (`sum by (id) (... >= 1)` over the limit still
+  answers it), the busiest series with Loki's warning for Logs Drilldown; past the row budget the answer is that
+  limit's (`limit reached while evaluating the query`, `X-Loki-VL-Own-Limit: true`).
+- A `topk` or `bottomk` at the root of the query over a grouped vector aggregation (`sum by (id) (...)`, a
+  comparison or a join over one), with or without `by`, is answered with the series limit applied to its ranked
+  answer, as Loki applies `max_query_series` to the answer of the whole query. `topk(5, sum by (id)
+  (count_over_time({app="a"} |= "x" | regexp "id: (?P<id>[0-9a-f-]+)" [6h])))` at an instant answered 400 `maximum
+  number of series (500) reached for a single query` when the inner vector held more than 500 `id` groups, where
+  Loki answers its 5 series (`sum(topk(5, ...))`, whose operand the proxy already read for the layers around the
+  ranking, answered 200). The operand is now read under `-manual-range-metric-row-limit`, as the operand of a
+  binary operation under an aggregation is, on query and query_range alike (a range ranking's answer holds every
+  series ranked at some step, and the limit applies to those), and the tenant's limit is applied to the ranked
+  answer: a ranking that keeps more series than the limit (`topk(600, ...)` over 600 groups, `sort(...)`) still
+  answers Loki's error for a plain client and the busiest series with Loki's warning for Logs Drilldown; past the
+  row budget the answer is that limit's. A ranking over a range aggregation (`topk(2, max_over_time({app="a"} |
+  logfmt amount | unwrap amount [5m]))`) or over a log query keeps the route that serves it, with its VictoriaLogs
+  requests and its limit. A ranking over a binary operation under an aggregation (`topk(2, sum by (id) (sum by (id)
+  (...) >= 1))`) ranks that fold, which is a vector Loki never counts either: it answered 400 while the ranking's
+  operand was folded, and now keeps the raw-row budget it was read under, the limit applying to the ranked answer.
+  These answers are those of a Loki whose query frontend does not shard the query (`parallelise_shardable_queries`
+  off, or a query it cannot shard), which counts `max_query_series` on the answer of the whole query; with sharding
+  on, the frontend's limiter counts the union of the shards' series of the inner vector before the outer layer runs
+  and answers the error for every one of these shapes. The proxy answers as the unsharded profile, as it did before
+  this change for `count(sum by (id) (...))`; the rows the two profiles answer differently are recorded in
+  `TestSeriesLimit_MatchedLimitProfilesMatchLoki` (Loki's engine answers at `max_query_series` 3 and
+  `-max-stats-query-series` 3, on query and query_range, plus a live mode against a sharded and an unsharded Loki).
 - A root `sum_over_time` of an unwrapped label after `| json` or `| logfmt`, and `avg_over_time` of one after an extraction list of plain keys, answer Loki's digits. The proxy now reads each sample's value text and adds the samples one by one in time order, as Loki does, instead of adding VictoriaLogs' per-bucket sums, which were computed in another order from values VictoriaLogs' decimal parse can read one unit off (`1.89` as `1.8900000000000001`). A large window of whole numbers still takes VictoriaLogs' sum. A window whose samples need listing moves more bytes from VictoriaLogs, and a large window that holds decimals costs one more request on its first read. `stddev_over_time` and `stdvar_over_time` over an extraction list are answered as before. Known limits: samples of one series with the same nanosecond timestamp are added in the order of their texts, not Loki's push order, and other shapes keep their last-digit differences (registry cases `semantics/sum-over-time-same-timestamp-order`, `semantics/unwrap-exact-digits-other-shapes`). Cached answers of these queries are not served again (`@unwrap-root-sum-series-v2:`).
 - A top-level parser range query such as `sum_over_time({app="api"} | json | unwrap duration_ms [5m])` can stream more than 5,500,000 samples when the configured series limit permits it. Previously the proxy could return HTTP 400 where Loki returned 200. This applies to bucket results with a bounded write deadline. Explicit positive sample limits, tenant limits and the limits on buffered answers still apply. Refs #2072.
 - `sum_over_time` of an unwrapped label after `| json` or `| logfmt`, with no aggregation around it, now names Loki's series: one per stream and set of parsed labels, less the unwrapped one. Before, the proxy answered one series per stream and level, each the sum of every parsed label set under it. It now takes the per-series stats buckets of `avg_over_time` and the other functions. The same holds where such a sum is an operand of a binary operation (`sum_over_time(...) * 2`). `sum by (...) (sum_over_time(...))` is unchanged. A label filter after the parser (`| json | status="500" | unwrap ...`) is read from the same buckets, no longer row by row, and `topk`, `bottomk`, `sort`, `sort_desc` and `label_replace` around such a sum rank and relabel Loki's series, where they ranked one series per line (68 to 1,500 series where Loki answers its 15). Cached answers of these queries are not served again (cache fence `@unwrap-root-sum-series-v1:`) (registry case `semantics/unwrap-bare-root-sum-series`, issue #2072).

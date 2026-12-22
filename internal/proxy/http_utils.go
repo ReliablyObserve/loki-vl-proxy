@@ -648,6 +648,15 @@ func markOwnLimit(h http.Header, e *lokierr.Error) {
 	}
 }
 
+// copyOwnLimitHeader carries OwnLimitHeader from the answer of an operand
+// evaluated through the handlers (src) to the answer of the expression that
+// replays its failure (dst): the status and the text are the operand's already.
+func copyOwnLimitHeader(dst, src http.Header) {
+	if v := src.Get(OwnLimitHeader); v != "" {
+		dst.Set(OwnLimitHeader, v)
+	}
+}
+
 // failureStatus is the status e is answered with: Loki's, or the operator's
 // -own-limit-status for a limit of the proxy's own evaluation, which Loki has
 // no counterpart for (lokierr.Error.OwnLimit). The text is the class's text

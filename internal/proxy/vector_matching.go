@@ -190,10 +190,11 @@ func (p *Proxy) recordFoldBudget(ctx context.Context) {
 type withoutFoldKey struct{}
 
 // capWithoutFold applies max_query_series to the folded answer of a
-// withWithoutFold request: Loki's error for a plain client, the busiest series
-// with Loki's warning for Logs Drilldown.
+// withWithoutFold request, or to the answer of a query whose operand was read as
+// a vector an outer construct reduces (reducedOperandKey): Loki's error for a
+// plain client, the busiest series with Loki's warning for Logs Drilldown.
 func (p *Proxy) capWithoutFold(ctx context.Context, body []byte) ([]byte, error) {
-	ctx = context.WithValue(ctx, foldedSumKey{}, false)
+	ctx = finalSeriesLimitContext(ctx)
 	return capSeriesToLimit(ctx, body, p.resolvedMaxStatsQuerySeries(ctx))
 }
 

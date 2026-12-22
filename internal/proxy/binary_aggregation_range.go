@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,13 +16,37 @@ import (
 // outer aggregation reduces the series. Retry only that bounded failure on
 // disjoint evaluation steps. Each step is independent, so folding each part
 // before merging gives the same series and values as folding the whole range.
+//
+// The operation's answer is a vector the chain reduces, and Loki counts
+// max_query_series on the folded answer only (registry limits/series-limit-error):
+// the operands are read under the raw-row budget (withReducedOperandBudget), a
+// comparison with a number inside the chain (`count(sum by (id) (...) >= 3)`:
+// without `bool` the series that fail are dropped, with it every series stays
+// valued 0 or 1, as the binary route evaluates it) and a join
+// (`count by (l) (a * on (id) group_left (r) b)`) see every group of their
+// operands, and the tenant's limit is applied to the fold (capWithoutFold).
+// A chain that is itself the operand of a layer the proxy reduces (the
+// request arrives marked reducedOperand: `topk(2, sum by (id) (... >= 1))`
+// evaluates the chain as a query of its own, serveOperandAsQuery) folds a
+// vector Loki never counts either: its fold is held to the raw-row budget it
+// was read under (capReducedFold), and the layer above applies the tenant's
+// limit to its own answer.
 func (p *Proxy) binaryAggregationResponse(r *http.Request, binary *logqlpkg.BinOpExpr, chain []*logqlpkg.VectorAggregation, resultType string, depth int) *bufferedResponseWriter {
 	buf := &bufferedResponseWriter{}
-	p.proxyBinaryLogQL(buf, r, binary, resultType)
+	nested := reducedOperand(r.Context())
+	reduced := p.withReducedOperandBudget(r)
+	p.proxyBinaryLogQL(buf, reduced, binary, resultType)
 	if buf.code == 0 || buf.code == http.StatusOK {
 		for _, agg := range chain {
 			buf.body = foldBinaryAggregation(buf.body, agg)
 		}
+		capped, err := p.capReducedFold(r.Context(), reduced.Context(), nested, buf.body)
+		if err != nil {
+			failed := &bufferedResponseWriter{}
+			p.writeErr(failed, r.Context(), err)
+			return failed
+		}
+		buf.body = capped
 		return buf
 	}
 	if resultType != "matrix" || depth >= 6 || buf.code != http.StatusInternalServerError || !errors.Is(buf.failure, errManualMetricResponseTooLarge) {
@@ -45,7 +70,7 @@ func (p *Proxy) binaryAggregationResponse(r *http.Request, binary *logqlpkg.BinO
 		p.writeErr(failed, r.Context(), err)
 		return failed
 	}
-	merged, err = capSeriesToLimit(r.Context(), merged, p.resolvedMaxStatsQuerySeries(r.Context()))
+	merged, err = p.capReducedFold(r.Context(), reduced.Context(), nested, merged)
 	if err != nil {
 		failed := &bufferedResponseWriter{}
 		p.writeErr(failed, r.Context(), err)
@@ -55,6 +80,18 @@ func (p *Proxy) binaryAggregationResponse(r *http.Request, binary *logqlpkg.BinO
 	copyHeaders(result.Header(), left.Header())
 	copyHeaders(result.Header(), right.Header())
 	return result
+}
+
+// capReducedFold applies the series limit to the fold of a binary aggregation
+// chain: the tenant's limit, as the answer of the whole query (capWithoutFold),
+// unless the chain is nested under a layer the proxy reduces (nested), whose
+// fold keeps the raw-row budget of the operand context it was read under
+// (the limit a reducedOperand answers as the proxy's own, newSeriesLimitError).
+func (p *Proxy) capReducedFold(final, operand context.Context, nested bool, body []byte) ([]byte, error) {
+	if !nested {
+		return p.capWithoutFold(final, body)
+	}
+	return capSeriesToLimit(operand, body, p.resolvedMaxStatsQuerySeries(operand))
 }
 
 func splitBinaryAggregationRange(r *http.Request) (*http.Request, *http.Request, bool) {

@@ -345,6 +345,18 @@
       "message": null,
       "status": null,
       "status_token": null,
+      "where": "internal/proxy/binary_aggregation_range.go binaryAggregationResponse",
+      "writer": "writeErr"
+    },
+    {
+      "dynamic": false,
+      "error_text": false,
+      "error_type": null,
+      "expression": "r.Context(), err",
+      "kind": "layer",
+      "message": null,
+      "status": null,
+      "status_token": null,
       "where": "internal/proxy/binary_logql.go evaluateBinaryLogQLOperandFiltered",
       "writer": "writeErr"
     },
@@ -3069,11 +3081,11 @@
         "no_body_sites": 0
       },
       "derived": {
-        "count": 216,
+        "count": 217,
         "dynamic_sites": 2,
         "error_text_sites": 1,
         "error_type": null,
-        "layer_sites": 212,
+        "layer_sites": 213,
         "literal_sites": 1,
         "messages": [
           "multi-tenant sub-request failed"
@@ -3081,6 +3093,6 @@
         "no_body_sites": 1
       }
     },
-    "call_sites": 248
+    "call_sites": 249
   }
 }

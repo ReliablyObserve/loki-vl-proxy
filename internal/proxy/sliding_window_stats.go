@@ -153,13 +153,17 @@ func (p *Proxy) writeRankedRangeFromBuckets(w http.ResponseWriter, ctx context.C
 	if p.slidingWindowStatsApplies(unranked, spec, field, start, end, step, window, bucket, bucketsOK) {
 		return false
 	}
-	overLimitKey := "ranked-over-limit:" + getOrgID(ctx) + ":" + strconv.Itoa(p.resolvedMaxStatsQuerySeries(ctx)) + ":" + spec.BaseQuery + "|" + strings.Join(spec.GroupBy, ",") + "|" + statsAggFunc
+	// The buckets are read under the tenant's limit whatever the request reads its operand under (the raw-row budget
+	// of a ranking at the root, withReducedOperandBudget): more series than the limit is the recurrence's case, which
+	// ranks every series per step and holds k of them, where a bucket read would hold them all.
+	probe := finalSeriesLimitContext(ctx)
+	overLimitKey := "ranked-over-limit:" + getOrgID(ctx) + ":" + strconv.Itoa(p.resolvedMaxStatsQuerySeries(probe)) + ":" + spec.BaseQuery + "|" + strings.Join(spec.GroupBy, ",") + "|" + statsAggFunc
 	if p.cache != nil {
 		if _, seen := p.cacheGet(ctx, p.cache, overLimitKey); seen {
 			return false
 		}
 	}
-	series, err := p.collectRangeMetricHits(ctx, spec.BaseQuery, spec.GroupBy, spec.OrigGroupBy, spec.ByExplicit, statsAggFunc, fetchStart, end, bucket)
+	series, err := p.collectRangeMetricHits(probe, spec.BaseQuery, spec.GroupBy, spec.OrigGroupBy, spec.ByExplicit, statsAggFunc, fetchStart, end, bucket)
 	if err != nil {
 		if isSeriesLimitError(err) || errors.Is(err, errBodyTooLarge) {
 			p.setLocalReadCacheWithTTL(overLimitKey, []byte("1"), drilldownOverLimitTTL)
