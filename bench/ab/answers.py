@@ -4,9 +4,12 @@ from pathlib import Path
 import json
 import math
 import re
+import hashlib
+import os
 import secrets
 import subprocess
 import sys
+import tempfile
 from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -90,11 +93,33 @@ def metadata_schema(parsed, endpoint):
     return None
 
 
+ANSWERS = "internal/lokierr/testdata/loki_error_answers.jsonl"
+MESSAGE_SOURCES = ("internal/lokierr/messages.go", "internal/lokierr/lokierr.go",
+                   "test/registry/errorregistry/parse.go")
+
+
+def error_messages():
+    """The typed Loki error messages (id, kind, templates) as the Go registry command reads them from the source.
+    The command runs once per change of its inputs: the answer is kept in a file named by their hash, so a process
+    that starts later reads it instead of starting go."""
+    key = hashlib.sha256(b"".join((ROOT / p).read_bytes() for p in MESSAGE_SOURCES)).hexdigest()[:20]
+    cached = Path(tempfile.gettempdir()) / f"lvp-error-messages-{key}.json"
+    try:
+        return json.loads(cached.read_text())
+    except (OSError, ValueError):
+        pass
+    done = subprocess.run(["go", "run", "./test/registry/cmd/errorregistry", "--dump"], cwd=ROOT, capture_output=True, text=True, check=True)
+    messages = json.loads(done.stdout)["messages"]
+    handle, name = tempfile.mkstemp(dir=cached.parent, prefix=cached.name)
+    with os.fdopen(handle, "w") as out:
+        json.dump(messages, out)
+    os.replace(name, cached)
+    return messages
+
+
 @lru_cache(maxsize=1)
 def rejection_patterns():
-    done = subprocess.run(["go", "run", "./test/registry/cmd/errorregistry", "--dump"], cwd=ROOT, capture_output=True, text=True, check=True)
-    dumped = json.loads(done.stdout)
-    messages = dumped["messages"]
+    messages = error_messages()
     patterns = []
     rendered = set()
     for msg in messages:
@@ -107,7 +132,7 @@ def rejection_patterns():
                 continue
             patterns.append(re.compile(".+?".join(map(re.escape, pieces)), re.S))
     # Constructors that forward arbitrary text are identified only by the diagnostics Loki actually recorded.
-    rows = dumped["rows"]
+    rows = [json.loads(line) for line in (ROOT / ANSWERS).read_text().split("\n") if line.strip()][1:]
     observed = set()
     for row in rows:
         if row.get("msg") not in rendered:
