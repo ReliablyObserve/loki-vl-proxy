@@ -348,6 +348,8 @@
     "quality/drilldown-answer-budget | query",
     "quality/edge-cache-oversized-reply | compare:observed",
     "quality/edge-cache-oversized-reply | query",
+    "quality/error-registry-go | compare:exact",
+    "quality/error-registry-go | gap:fixed",
     "quality/extracted-label-probe-cost | compare:numeric",
     "quality/extracted-label-probe-cost | query",
     "quality/field-value-translation-aliases | compare:exact",
@@ -5326,6 +5328,10 @@
     "test/helm/servicemonitor_test.go | quality/metrics-duration-buckets-and-endpoint-label",
     "test/recordshapes/cmd/recordfixtures/main_test.go | semantics/record-shapes-match-loki",
     "test/recordshapes/recordshapes_test.go | semantics/record-shapes-match-loki",
+    "test/registry/errorregistry/errorregistry_test.go | error-registry-report",
+    "test/registry/errorregistry/errorregistry_test.go | quality/error-registry-go",
+    "test/registry/errorregistry/repository_test.go | error-registry-report",
+    "test/registry/errorregistry/repository_test.go | quality/error-registry-go",
     "test/registry/matrixlink/matrixlink_test.go | matrix-link-report",
     "test/registry/matrixlink/matrixlink_test.go | quality/matrix-link-go",
     "test/registry/pyjson/pyjson_test.go | matrix-link-report",
@@ -5341,10 +5347,10 @@
       "drilldown": 85,
       "explore": 397,
       "grafana-datasource": 5,
-      "operator": 24
+      "operator": 25
     },
     "claiming_tests": {
-      "go": 1286,
+      "go": 1288,
       "playwright": 3
     },
     "page_kinds": {
@@ -5368,7 +5374,7 @@
     "shape_covers_distinct": 178,
     "shapes_path_only": 10,
     "unwired_items": 173,
-    "wired_items": 693
+    "wired_items": 695
   },
   "gates": [
     "A/B shape selection",

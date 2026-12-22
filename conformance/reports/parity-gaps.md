@@ -563,6 +563,7 @@ Last run: 2026-12-05T14:28:37Z on `80dba6e0`, window [1796474820, 1796478420].
 | `quality/chart-image-digest` — The chart can pin the released image by digest, and each release publishes that digest | #1792 | 0 | 0 |
 | `quality/detected-metadata-signatures` — A/B compares detected field and label names using their endpoint lists | pending | 0 | 0 |
 | `quality/docs-site-base-url` — The documentation site is built for the path GitHub Pages serves it at | 09d3730b8 | 0 | 0 |
+| `quality/error-registry-go` — The Go error registry writes the same items, matrix, scores and page as the script it replaced | pending | 0 | 0 |
 | `quality/field-value-translation-aliases` — A query with an alias of a field value reads the canonical value the operator named (-field-value-translation) | #1954 | 0 | 0 |
 | `quality/matrix-link-go` — The Go matrix report writes the same compatibility report and JSON as the script it replaced | pending | 0 | 0 |
 | `quality/metric-recording-scheduler-independent` — A recorded metric row replays with the same VictoriaLogs requests on one thread as on many | this branch (fix/outer-by-level-label); the PR number once it is opened | 0 | 0 |
