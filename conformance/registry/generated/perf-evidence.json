@@ -139611,7 +139611,115 @@
       "warm_p50": 0.012
     }
   ],
+  "semantics/logfmt-flags-bare-metric-identity": [],
   "semantics/logfmt-level-group-membership-residual": [
+    {
+      "baseline": "release",
+      "baseline_status": "200",
+      "cold": 0.011,
+      "date": "2026-12-21",
+      "label": "daily-plain-name-after-parser-loki-defaults",
+      "loki_cache_served": false,
+      "loki_cold": 0.018,
+      "loki_cold_cache": {
+        "instantMetricResult": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 0
+        },
+        "labelResult": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 0
+        },
+        "result": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 2
+        },
+        "seriesResult": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 0
+        },
+        "statsResult": {
+          "bytesReceived": 374,
+          "entriesFound": 2,
+          "entriesRequested": 2
+        },
+        "volumeResult": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 0
+        }
+      },
+      "loki_warm_p50": 0.005,
+      "parity_vs_loki": "same",
+      "profile": "loki-defaults",
+      "range": "1h",
+      "set": "plain-name-after-parser",
+      "shape": "P4 logfmt count by level",
+      "slower_than_loki_cold": false,
+      "status": "200",
+      "valid": true,
+      "verdict_vs_baseline": "same",
+      "warm_p50": 0.004
+    },
+    {
+      "baseline": "release",
+      "baseline_status": "200",
+      "cold": 0.016,
+      "date": "2026-12-21",
+      "label": "daily-plain-name-after-parser-loki-defaults",
+      "loki_cache_served": true,
+      "loki_cold": 0.018,
+      "loki_cold_cache": {
+        "instantMetricResult": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 0
+        },
+        "labelResult": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 0
+        },
+        "result": {
+          "bytesReceived": 15118,
+          "entriesFound": 2,
+          "entriesRequested": 4
+        },
+        "seriesResult": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 0
+        },
+        "statsResult": {
+          "bytesReceived": 561,
+          "entriesFound": 3,
+          "entriesRequested": 3
+        },
+        "volumeResult": {
+          "bytesReceived": 0,
+          "entriesFound": 0,
+          "entriesRequested": 0
+        }
+      },
+      "loki_warm_p50": 0.004,
+      "parity_vs_loki": "same",
+      "profile": "loki-defaults",
+      "range": "3h",
+      "set": "plain-name-after-parser",
+      "shape": "P4 logfmt count by level",
+      "slower_than_loki_cold": false,
+      "status": "200",
+      "valid": true,
+      "verdict_vs_baseline": "same",
+      "warm_p50": 0.003
+    }
+  ],
+  "semantics/logfmt-strict-parser-error-not-raised": [],
+  "semantics/logfmt-unterminated-quote-ends-line": [
     {
       "baseline": "release",
       "baseline_status": "200",
@@ -158991,6 +159099,7 @@
       "warm_p50": 0.007
     }
   ],
+  "semantics/ungrouped-logfmt-count-drops-parsed-labels": [],
   "semantics/ungrouped-mixed-parser-sum-filter": [
     {
       "baseline": "release",
