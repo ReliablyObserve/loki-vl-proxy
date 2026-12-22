@@ -78,7 +78,7 @@ func TestUsesFollowsTheScriptsRules(t *testing.T) {
 		{"stats", "min", nil},
 	}
 	for _, c := range cases {
-		if got := s.Uses(c.kind, c.name); !reflect.DeepEqual(got, c.want) && !(len(got) == 0 && len(c.want) == 0) {
+		if got := s.Uses(c.kind, c.name); !reflect.DeepEqual(got, c.want) && (len(got) != 0 || len(c.want) != 0) {
 			t.Errorf("%s:%s = %v, want %v", c.kind, c.name, got, c.want)
 		}
 	}

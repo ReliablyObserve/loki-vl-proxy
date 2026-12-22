@@ -177,7 +177,7 @@ func matches(kind, name, v string) bool {
 		at := from + k
 		if r, ok := prevRune(v, at); !ok || (!isWord(r) && r != '.') {
 			p := skipSpace(v, at+len(name))
-			if p < len(v) && v[p] == '(' && !(p+1 < len(v) && v[p+1] == '{') {
+			if p < len(v) && v[p] == '(' && (p+1 >= len(v) || v[p+1] != '{') {
 				return true
 			}
 		}
