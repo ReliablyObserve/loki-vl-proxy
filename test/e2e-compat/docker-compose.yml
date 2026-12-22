@@ -709,6 +709,10 @@ services:
       - "-emit-structured-metadata=true"
       # Cap the query_range window cache to 64 MB. The default 256 MB is sized for
       # large deployments; the e2e underscore proxy handles only test load.
+      # A /patterns range over Loki's 3h pattern retention is answered as Loki answers it (the retention's
+      # samples), so the A/B rows and the Drilldown pages on this proxy compare with Loki; the default (true)
+      # charts the whole range (registry drilldown/patterns-retention-edge).
+      - "-patterns-full-range=false"
       - "-cache-max-bytes=67108864"
       # Disable rate limiting and concurrency cap so benchmark clients (single IP)
       # are not throttled — matches the main proxy benchmark configuration.

@@ -203,6 +203,19 @@ func TestPatternStateMatchesLokisRecordedHistory(t *testing.T) {
 					total += n
 				}
 			}
+			// A step of zero lines before a pattern's first line (the cluster born a step before the line Loki
+			// charts it from) shows no line of the pattern, and is not compared.
+			var times []int64
+			for at := range kept {
+				times = append(times, at)
+			}
+			sort.Slice(times, func(i, j int) bool { return times[i] < times[j] })
+			for _, at := range times {
+				if kept[at] != 0 {
+					break
+				}
+				delete(kept, at)
+			}
 			if total >= lokiPatternMinLines {
 				out[k] = kept
 			}
