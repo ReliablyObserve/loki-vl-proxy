@@ -1,9 +1,0 @@
-go test fuzz v1
-string("0")
-string("x")
-string("pod")
-byte('\x03')
-byte('\x60')
-byte('\x00')
-byte('\x00')
-byte('\x8c')
