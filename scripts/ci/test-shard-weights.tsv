@@ -4,7 +4,7 @@
 # still runs in exactly one shard. Regenerate from a unit-results.json artifact:
 #   scripts/ci/test_shards.py weights --package internal/proxy --package internal/querycorpus \
 #       --results unit-results.json > scripts/ci/test-shard-weights.tsv
-TestOrderedJSONMetricBodyBudgetRejectsPartialResponse	869.6
+TestOrderedJSONMetricBodyBudgetRejectsPartialResponse	25.0
 TestMetricRouteCatchesAWrongDecision	616.8
 TestQueryRangeStepsMatchUncached	411.7
 TestQueryPlanLowering_RouteParity	387.4
