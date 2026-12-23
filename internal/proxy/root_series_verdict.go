@@ -45,9 +45,23 @@ const rootVerdictListingBytes = 256 << 10
 // rootVerdictProbeRuns reports whether the verdict probe runs for c: the request holds the Loki series limit (not a
 // Logs Drilldown request, which keeps its first series), the window's rows can hold more series than the limit, and
 // the request's conversion check counts the label's rejected values (the count then separates the rows the conversion
-// rejects, whose error comes first).
+// rejects, whose error comes first). Each run and each bypass is counted by outcome (eligible, bypass_partial,
+// bypass_gate; then over when the probe decides, failed, rejected, within or unproved when the chunks answer): the
+// probe only ever shortens a request after a proof, and an unknown or failed proof leaves the chunks as they were.
 func (p *Proxy) rootVerdictProbeRuns(ctx context.Context, c rootChunkRead, gate rootCountingGate) bool {
-	return gate.ok && p.requestBounds(ctx).Check(limitspec.QuerySeries, c.rows) != nil && !requestKeepsPartialSeries(ctx)
+	if p.requestBounds(ctx).Check(limitspec.QuerySeries, c.rows) == nil {
+		return false // the rows cannot pass the limit: not eligible, nothing counted
+	}
+	switch {
+	case requestKeepsPartialSeries(ctx):
+		p.rootStage("series_verdict", "bypass_partial", time.Now())
+	case !gate.ok:
+		p.rootStage("series_verdict", "bypass_gate", time.Now())
+	default:
+		p.rootStage("series_verdict", "eligible", time.Now())
+		return true
+	}
+	return false
 }
 
 // rootPlainKey reports a parsed key that Loki names as it is: ASCII letters, digits and underscores, starting with a

@@ -87,7 +87,7 @@ func TestRootSeriesVerdict(t *testing.T) {
 	rows := spread(10_200)
 	const limit = 10_000
 	// keysAs answers the key listing of the verdict probe: the parsed keys it names, or a failure.
-	keysAs := func(names []string, fail bool, calls, statsReads, served *atomic.Int64) func(http.Handler) http.Handler {
+	keysAs := func(names []string, fail, cut bool, calls, statsReads, served *atomic.Int64) func(http.Handler) http.Handler {
 		return func(h http.Handler) http.Handler {
 			inner := listing(len(rows))(h)
 			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -102,6 +102,10 @@ func TestRootSeriesVerdict(t *testing.T) {
 					}
 					for _, n := range names {
 						_, _ = w.Write([]byte(`{"name":"` + n + `","hits":"10200"}` + "\n"))
+					}
+					if cut {
+						// A listing cut inside a row: the rows before it prove nothing about the keys after it.
+						_, _ = w.Write([]byte(`{"name":"__lvp_p_re`))
 					}
 				case r.URL.Path == "/select/logsql/stats_query_range" && strings.Contains(q, dynamicSeriesHashLabel):
 					// The first reads are slow: a request that waits for them is slower than one the probe decides.
@@ -124,30 +128,37 @@ func TestRootSeriesVerdict(t *testing.T) {
 	if wantCode != http.StatusBadRequest {
 		t.Fatalf("the raw evaluator answered %d, want its series-limit error", wantCode)
 	}
+	manyKeys := make([]string, 0, 20_000)
+	for i := 0; i < 20_000; i++ {
+		manyKeys = append(manyKeys, "__lvp_p_key_"+strconv.Itoa(100000+i)+"_padding")
+	}
 	for _, tc := range []struct {
 		name    string
 		keys    []string
 		fail    bool
+		cut     bool
 		outcome string
 	}{
-		{"plain keys: the probe decides", []string{"__lvp_p_req", "_stream", "level"}, false, "over"},
-		{"a key Loki names alike", []string{"__lvp_p_req", "__lvp_p_zone.code"}, false, "unproved"},
-		{"a key named like a stream label", []string{"__lvp_p_req", "__lvp_p_app"}, false, "unproved"},
-		{"the level key", []string{"__lvp_p_level"}, false, "unproved"},
-		{"no key", nil, false, "unproved"},
-		{"a listing that fails", nil, true, "failed"},
+		{"plain keys: the probe decides", []string{"__lvp_p_req", "_stream", "level"}, false, false, "over"},
+		{"a key Loki names alike", []string{"__lvp_p_req", "__lvp_p_zone.code"}, false, false, "unproved"},
+		{"a key named like a stream label", []string{"__lvp_p_req", "__lvp_p_app"}, false, false, "unproved"},
+		{"the level key", []string{"__lvp_p_level"}, false, false, "unproved"},
+		{"no key", nil, false, false, "unproved"},
+		{"a listing that fails", nil, true, false, "failed"},
+		{"a listing cut inside a row proves nothing", []string{"__lvp_p_req"}, false, true, "failed"},
+		{"a listing past the bytes read proves nothing", manyKeys, false, false, "failed"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var calls, reads, served atomic.Int64
-			code, got, _, outcomes := rootRunOutcomes(t, rows, limit, keysAs(tc.keys, tc.fail, &calls, &reads, &served), target)
+			code, got, _, outcomes := rootRunOutcomes(t, rows, limit, keysAs(tc.keys, tc.fail, tc.cut, &calls, &reads, &served), target)
 			if diff := raceAnswerDiff(got, want, "$"); code != wantCode || diff != "" {
 				t.Fatalf("answer %d, want %d: %s", code, wantCode, diff)
 			}
 			if calls.Load() == 0 {
 				t.Fatalf("the probe did not list the keys")
 			}
-			if outcomes[tc.outcome] != 1 || len(outcomes) != 1 {
-				t.Fatalf("verdict stage outcomes %v, want one %q", outcomes, tc.outcome)
+			if outcomes["eligible"] != 1 || outcomes[tc.outcome] != 1 || len(outcomes) != 2 {
+				t.Fatalf("verdict stage outcomes %v, want eligible and one %q", outcomes, tc.outcome)
 			}
 			// A verdict from the probe cancels the slow first reads: none of them is served.
 			if tc.outcome == "over" && served.Load() != 0 {
@@ -158,7 +169,7 @@ func TestRootSeriesVerdict(t *testing.T) {
 	t.Run("rows within the limit: no probe", func(t *testing.T) {
 		var calls, reads, served atomic.Int64
 		few := spread(1_200)
-		_, _, _, outcomes := rootRunOutcomes(t, few, 1_000_000, keysAs([]string{"__lvp_p_req"}, false, &calls, &reads, &served), target)
+		_, _, _, outcomes := rootRunOutcomes(t, few, 1_000_000, keysAs([]string{"__lvp_p_req"}, false, false, &calls, &reads, &served), target)
 		if calls.Load() != 0 || len(outcomes) != 0 {
 			t.Fatalf("the probe listed keys for %d rows within a limit of 1,000,000", len(few))
 		}
