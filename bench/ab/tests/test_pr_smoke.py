@@ -767,7 +767,7 @@ class PreFlushLokiPlanTest(unittest.TestCase):
 # conformance: semantics/patterns-history-window-reads
 class PatternHistoryPlanTest(unittest.TestCase):
     def test_only_the_initial_pattern_matrix_waits(self):
-        a = args(runtime_range_plan="/out/selection.json")
+        a = args(runtime_range_plan="/out/selection.json", patterns_history_off=["pr"])
         st = type("St", (), {"vl_container": "vl", "vl": "http://vl"})()
         for name, tag, expected in (("drilldown-patterns", "", True), ("control", "", False),
                                     ("drilldown-patterns", "-confirm", False)):
@@ -778,6 +778,9 @@ class PatternHistoryPlanTest(unittest.TestCase):
                                     tag=tag, refresh=(END, 60, 4))
                 self.assertEqual("--settle-pattern-history" in run.call_args_list[0].args[0], expected)
                 self.assertNotIn("--settle-pattern-history", run.call_args_list[1].args[0])
+                cmd = run.call_args_list[0].args[0]
+                self.assertEqual(cmd[cmd.index("--patterns-full-range-off") + 1] if expected else None, "pr" if expected else None)
+                self.assertEqual("--patterns-full-range-off" in cmd, expected)
 
 
 class WindowPlanTest(unittest.TestCase):

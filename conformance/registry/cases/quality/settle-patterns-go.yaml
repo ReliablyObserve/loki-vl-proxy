@@ -1,0 +1,30 @@
+id: quality/settle-patterns-go
+title: 'The Go pattern-history wait gives the script''s receipts and errors, and does not wait for history a proxy without -patterns-full-range never counts'
+pending: true
+proves:
+  - settle-patterns-history
+consumer: operator
+why: |
+  The drilldown-patterns set of the A/B harness failed on every pull request that selected it: the harness starts its
+  proxies with -patterns-full-range=false, so the history prewarm counter the wait looks for is never emitted and the
+  wait timed out after 120 s. The wait is now a Go command that gives the script's answers except for that skip.
+request:
+  scope: build
+  entry: 'go test ./test/registry/settlepatterns'
+compare:
+  mode: exact
+  expect: |
+    Every recorded case (counter sequences, timeouts, failed counters, resets, unmatched states, hostile metrics text)
+    gives the receipt, the printed line, the error text, the number of reads of each proxy and of sleeps the script
+    gave. With -patterns-full-range=false the history stage reads nothing and answers skipped.
+gap:
+  status: fixed
+  fixed_by: "pending"
+  impact: edge
+  effort: S
+  area: 'A/B harness, drilldown-patterns set'
+  loki: 'n/a (the project A/B tooling)'
+  proxy: 'the wait timed out after 120 s on every proxy run with -patterns-full-range=false'
+  planned_test: 'TestSkipsTheHistoryWaitWithoutFullRange (test/registry/settlepatterns, unit shard rest)'
+  note: 'Harness only; no proxy answer changes.'
+  clusters: []
