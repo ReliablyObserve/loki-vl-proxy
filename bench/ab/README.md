@@ -1137,6 +1137,11 @@ If both builds report the selector above the build cap, the test keeps that
 path. Failed work, a timeout, missing evidence or inconsistent states stop
 the comparison. The check polls proxy metrics only. It adds no query to
 Loki or VictoriaLogs and leaves confirmation and refresh requests unchanged.
+A build run with `-patterns-full-range=false` (the stack's setting) counts no
+history ahead and never emits the prewarm counter, so the history wait skips
+it (`--patterns-full-range-off`, set by `pr_smoke.py` from the build's flags);
+its build wait stays. The wait is the Go command `test/registry/cmd/settlepatterns`;
+`settle_pattern_history` in `perf_matrix.py` only starts it.
 
 The raw and summary JSON field `pattern_waits` records the states, time
 waiting outside requests and cumulative process counter changes from the

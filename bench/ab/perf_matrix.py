@@ -238,49 +238,25 @@ def target_order(targets, k):
     return list(targets)
 
 
-def settle_pattern_history(targets, initial, stage, timeout=120):
+def settle_pattern_history(targets, initial, stage, timeout=120, history_off=()):
     """Wait outside timed requests for the work started by this selector's short window.
 
-    Never send a query to force a hit. An older selector's completed work
-    is already present in initial and cannot satisfy this check.
+    Never send a query to force a hit. An older selector's completed work is already present in initial and cannot
+    satisfy this check. The wait is the Go command test/registry/cmd/settlepatterns (this is its thin adapter): it
+    reads each proxy's /metrics, and skips the history stage for a proxy in history_off (run with
+    -patterns-full-range=false, which counts no history ahead). Raises RuntimeError with the command's error text.
     """
-    started = time.monotonic()
-    evidence, work = {}, {}
-    for name, url in targets:
-        if name == REFERENCE_TARGET:
-            continue
-        before = initial.get(name)
-        if before is None:
-            raise RuntimeError(f"{name} missing initial patterns counters")
-        while True:
-            current = reuse.scrape(url)
-            if current is None:
-                raise RuntimeError(f"{name} missing patterns counters during {stage}")
-            changes = reuse.delta(before, current)
-            if any(current.get(key, 0) < value for key, value in before.items() if key.startswith("patterns_")):
-                raise RuntimeError(f"{name} patterns counters reset during {stage}")
-            if any(changes.get(key) for key in ("patterns_state:build_failed", "patterns_history:prewarm_failed",
-                                                "patterns_state:error", "patterns_history:error")):
-                raise RuntimeError(f"{name} failed to prepare pattern history")
-            if changes.get("patterns_state:over_cap"):
-                state = "over_cap"
-            elif stage == "build" and (changes.get("patterns_state:read") or changes.get("patterns_state:built")):
-                state = "built"
-            elif stage == "history" and changes.get("patterns_history:prewarmed"):
-                state = "prewarmed"
-            else:
-                if time.monotonic() - started >= timeout:
-                    raise RuntimeError(f"{name} timed out waiting for patterns {stage}")
-                time.sleep(0.25)
-                continue
-            evidence[name] = state
-            work[name] = changes
-            break
-    if len(set(evidence.values())) != 1:
-        raise RuntimeError(f"unmatched patterns {stage}: {evidence}")
-    elapsed = round(time.monotonic() - started, 3)
-    print(f"patterns {stage} after 1h: {evidence}, waited {elapsed}s", flush=True)
-    return {"stage": stage, "states": evidence, "wait_s": elapsed, "since_start": work}
+    request = {"stage": stage, "timeout": timeout, "initial": initial,
+               "targets": [{"name": n, "url": u, "full_range": n not in history_off} for n, u in targets]}
+    done = subprocess.run(["go", "run", "./test/registry/cmd/settlepatterns"], input=json.dumps(request),
+                          capture_output=True, text=True, cwd=os.path.join(HERE, "..", ".."))
+    if done.returncode:
+        raise RuntimeError(f"settlepatterns failed: {done.stderr.strip() or done.stdout.strip()}")
+    answer = json.loads(done.stdout)
+    if not answer["ok"]:
+        raise RuntimeError(answer["error"])
+    print(answer["line"], flush=True)
+    return answer["receipt"]
 
 
 def quiet_before(targets, tname, logs, quiet, cap):
@@ -1343,6 +1319,8 @@ def main():
     ap.add_argument("--runs", type=int, default=5)
     ap.add_argument("--settle-pattern-history", action="store_true",
                     help="check the initial pattern build and prewarm before measuring longer windows")
+    ap.add_argument("--patterns-full-range-off", action="append", default=[], metavar="NAME",
+                    help="repeatable: a target run with -patterns-full-range=false, whose history is not waited for")
     ap.add_argument("--ranges", default="", help="comma-separated override of the set's ranges")
     ap.add_argument("--shapes", default="", help="comma-separated shape name prefixes (default all)")
     ap.add_argument("--shape", action="append", default=[], metavar="NAME",
@@ -1583,7 +1561,7 @@ def main():
                     break
                 if settle and rname == "1h" and run in (0, args.runs - 1):
                     stage = "build" if run == 0 else "history"
-                    receipt = settle_pattern_history(targets, initial, stage)
+                    receipt = settle_pattern_history(targets, initial, stage, history_off=args.patterns_full_range_off)
                     pattern_waits.append({"shape": shape["name"], **receipt})
                 if verify_series:
                     verify_series_window(source_bodies, shape, query, run_end, secs, step, dict(targets),
