@@ -1,0 +1,41 @@
+id: quality/drilldown-tail-after-append
+title: Drilldown rechecks a recent window after a write to an existing stream
+pending: true
+proves:
+  - data-probing-and-freshness
+  - loki_api_v1_index_stats
+  - loki_api_v1_detected_labels
+  - loki_api_v1_detected_fields
+  - loki_api_v1_detected_field_name_values
+consumer: api
+why: |
+  An unchanged stream set can contain another line, a new field or a new value.
+  The response cache, endpoint cache and shared detection payload must all
+  respect the configured recent-tail age. Compare with a fresh proxy against
+  the same backend. This isolates cache drift from index estimation differences.
+request:
+  method: GET
+  path: /loki/api/v1/detected_fields
+  params:
+    query: '{app=~".+"}'
+    start: now-1h
+    end: now
+  headers:
+    X-Scope-OrgID: "team-a"
+compare:
+  mode: observed
+  fields: [status, body]
+  expect: |
+    With a two-second age bound, the initial repeat uses zero backend calls.
+    After three seconds the answer equals a cold read of the updated data.
+    The next repeat uses zero backend calls. Disabling recent-tail refresh
+    retains the cached answer until expiry.
+gap:
+  status: open
+  impact: explore-visible
+  effort: M
+  area: 'internal/proxy/label_handlers.go, internal/proxy/drilldown.go, internal/proxy/patterns.go'
+  loki: 'New entries may change the result without changing stream labels.'
+  proxy: 'Inner caches could outlive the configured recent-tail age.'
+  planned_test: 'TestDrilldownTailAfterAppend in internal/proxy'
+  clusters: []

@@ -880,7 +880,10 @@ func requestEndsWithin(r *http.Request, endpoint string, window time.Duration) b
 	if r == nil || window <= 0 {
 		return false
 	}
-	endRaw := requestEndRaw(r, endpoint)
+	return endWithin(requestEndRaw(r, endpoint), window)
+}
+
+func endWithin(endRaw string, window time.Duration) bool {
 	if endRaw == "" {
 		return true
 	}
@@ -932,6 +935,13 @@ func (p *Proxy) shouldBypassRecentTailCache(endpoint string, ttl, remaining time
 // stored with a shorter TTL than ttl (an empty answer, a non-owner shadow copy)
 // from looking old: it is refetched once per max-staleness, not on every hit.
 func (p *Proxy) shouldBypassStaleEntry(endpoint string, ttl, remaining, age time.Duration, r *http.Request) bool {
+	if r == nil {
+		return false
+	}
+	return p.staleEntryAt(endpoint, ttl, remaining, age, r, "")
+}
+
+func (p *Proxy) staleEntryAt(endpoint string, ttl, remaining, age time.Duration, r *http.Request, end string) bool {
 	window, ok := p.nearNowWindow(endpoint)
 	if !ok || ttl <= 0 || remaining <= 0 {
 		return false
@@ -952,7 +962,10 @@ func (p *Proxy) shouldBypassStaleEntry(endpoint string, ttl, remaining, age time
 	if age < maxStaleness {
 		return false
 	}
-	return requestEndsWithin(r, endpoint, window)
+	if r != nil {
+		end = requestEndRaw(r, endpoint)
+	}
+	return endWithin(end, window)
 }
 
 // metadataCacheLookup reads a /labels or /label/{name}/values entry and decides

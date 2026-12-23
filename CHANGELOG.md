@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A recent Drilldown request could return old fields, field values, labels or index statistics after new logs
+  arrived in an existing stream. The inner caches now respect the configured recent-tail refresh window and
+  maximum staleness. Requests outside the window retain their existing cache lifetime.
+
 ## [2.495.1] - 2026-12-23
 
 ### Security

@@ -1655,7 +1655,7 @@ func (p *Proxy) handleDetectedLabels(w http.ResponseWriter, r *http.Request) {
 	orgID := r.Header.Get("X-Scope-OrgID")
 	nearNowTTL := metadataWindowTTL(r.FormValue("start"), r.FormValue("end"), p.endpointTTL("detected_labels"))
 	cacheKey, detectedLabelsTTL, settled := p.settledReadCache("detected_labels", r, p.canonicalReadCacheKey("detected_labels", orgID, r), nearNowTTL)
-	if cached, remaining, _, ok := p.endpointReadCacheEntry(r.Context(), "detected_labels", cacheKey); ok {
+	if cached, remaining, ok := p.freshDrilldownEntry(r, "detected_labels", cacheKey, detectedLabelsTTL); ok {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write(cached)
 		p.metrics.RecordRequest("detected_labels", http.StatusOK, time.Since(start))

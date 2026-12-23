@@ -746,3 +746,14 @@ func isContextDeadlineErr(err error) bool {
 	}
 	return errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled)
 }
+
+// A Drilldown result can change after a write to an existing stream.
+// Check the entry age even when the response cache above this one missed.
+func (p *Proxy) freshDrilldownEntry(r *http.Request, endpoint, key string, ttl time.Duration) ([]byte, time.Duration, bool) {
+	body, remaining, age, _, hit := p.endpointReadCacheEntryAge(r.Context(), endpoint, key)
+	if hit && p.shouldBypassStaleEntry(endpoint, ttl, remaining, age, r) {
+		p.noteFreshnessBypass(endpoint, key)
+		return nil, 0, false
+	}
+	return body, remaining, hit
+}

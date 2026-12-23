@@ -17,6 +17,7 @@ proxy: |
   request.
 
 cases:
+  - quality/drilldown-tail-after-append
   - quality/version-probe-unknown
   - quality/parse-risk-probe-scope
   - quality/parse-risk-cache-window

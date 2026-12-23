@@ -2921,7 +2921,7 @@ func (p *Proxy) getCachedDetectedFields(ctx context.Context, query, start, end s
 	if ctx.Value(detectedFieldsRefreshKey{}) != nil {
 		return nil, nil, false
 	}
-	raw, ok := p.cacheGet(ctx, p.cache, p.detectedFieldsCacheKey(ctx, query, start, end, lineLimit))
+	raw, ok := p.freshDetection(ctx, "detected_fields", p.detectedFieldsCacheKey(ctx, query, start, end, lineLimit), end, p.endpointTTL("detected_fields"))
 	if !ok {
 		return nil, nil, false
 	}
@@ -2954,7 +2954,7 @@ func (p *Proxy) getCachedDetectedLabels(ctx context.Context, query, start, end s
 	if p.cache == nil {
 		return nil, nil, false
 	}
-	raw, ok := p.cacheGet(ctx, p.cache, p.detectedLabelsCacheKey(ctx, query, start, end, lineLimit))
+	raw, ok := p.freshDetection(ctx, "detected_labels", p.detectedLabelsCacheKey(ctx, query, start, end, lineLimit), end, p.shortenedTTL("detected_labels", detectedLabelsDetectionTTL))
 	if !ok {
 		return nil, nil, false
 	}
@@ -3021,4 +3021,14 @@ func formatDetectedValue(value interface{}) string {
 func mustJSON(value interface{}) []byte {
 	data, _ := stdjson.Marshal(value)
 	return data
+}
+
+// Detection payloads are shared by multiple handlers and may outlive a response.
+func (p *Proxy) freshDetection(ctx context.Context, endpoint, key, end string, ttl time.Duration) ([]byte, bool) {
+	raw, remaining, age, ok := p.cacheGetWithAge(ctx, p.cache, key)
+	if ok && p.staleEntryAt(endpoint, ttl, remaining, age, nil, end) {
+		p.noteFreshnessBypass(endpoint, key)
+		return nil, false
+	}
+	return raw, ok
 }

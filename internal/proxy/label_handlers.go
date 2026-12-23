@@ -523,7 +523,7 @@ func (p *Proxy) handleIndexStats(w http.ResponseWriter, r *http.Request) {
 	}
 	orgID := r.Header.Get("X-Scope-OrgID")
 	cacheKey, indexStatsTTL, _ := p.settledReadCache("index_stats", r, p.canonicalReadCacheKey("index_stats", orgID, r), p.endpointTTL("index_stats"))
-	if cached, _, _, ok := p.endpointReadCacheEntry(r.Context(), "index_stats", cacheKey); ok {
+	if cached, _, ok := p.freshDrilldownEntry(r, "index_stats", cacheKey, indexStatsTTL); ok {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write(cached)
 		p.metrics.RecordRequest("index_stats", http.StatusOK, time.Since(start))
@@ -761,7 +761,7 @@ func (p *Proxy) handleDetectedFields(w http.ResponseWriter, r *http.Request) {
 	// the scan budget ran out keeps the near-now TTL.
 	nearNowTTL := metadataWindowTTL(r.FormValue("start"), r.FormValue("end"), p.endpointTTL("detected_fields"))
 	cacheKey, detectedFieldsTTL, settled := p.settledReadCache("detected_fields", r, p.canonicalReadCacheKey("detected_fields", orgID, r), nearNowTTL)
-	if cached, remaining, _, ok := p.endpointReadCacheEntry(r.Context(), "detected_fields", cacheKey); ok {
+	if cached, remaining, ok := p.freshDrilldownEntry(r, "detected_fields", cacheKey, detectedFieldsTTL); ok {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write(cached)
 		p.metrics.RecordRequest("detected_fields", http.StatusOK, time.Since(start))
@@ -931,7 +931,7 @@ func (p *Proxy) handleDetectedFieldValues(w http.ResponseWriter, r *http.Request
 	lineLimit := parseDetectedLineLimit(r)
 	nearNowTTL := metadataWindowTTL(r.FormValue("start"), r.FormValue("end"), p.endpointTTL("detected_field_values"))
 	cacheKey, detectedFieldValuesTTL, settled := p.settledReadCache("detected_field_values", r, p.canonicalReadCacheKey("detected_field_values", orgID, r, fieldName), nearNowTTL)
-	if cached, remaining, _, ok := p.endpointReadCacheEntry(r.Context(), "detected_field_values", cacheKey); ok {
+	if cached, remaining, ok := p.freshDrilldownEntry(r, "detected_field_values", cacheKey, detectedFieldValuesTTL); ok {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write(cached)
 		p.metrics.RecordRequest("detected_field_values", http.StatusOK, time.Since(start))
