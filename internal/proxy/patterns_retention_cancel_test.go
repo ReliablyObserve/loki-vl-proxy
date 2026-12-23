@@ -19,6 +19,7 @@ func TestPatternsRangeOverBothCapsCancelsRetention(t *testing.T) {
 	p.patternState = newPatternStateStoreFor(1<<30, DefaultPatternsStateStreamIdle, 200)
 	p.patternState.now = func() time.Time { return stateNow }
 	p.patternsExactMaxLines = 50
+	p.patternsTrainHorizon = lokiPatternRetention
 	p.peerAuthToken = "peer-secret"
 	start := strconv.FormatInt(stateNow.Add(-time.Hour).UnixNano(), 10)
 	end := strconv.FormatInt(stateNow.UnixNano(), 10)

@@ -1029,4 +1029,41 @@
       }
     ]
   }
+  ,{
+    "mechanism": "pattern-chunk-model",
+    "package": "internal/proxy",
+    "helper": "patternChunks",
+    "uses": [
+      {
+        "family": "pattern answer from the state",
+        "callers": [
+          "patterns_state.go#addChunks"
+        ],
+        "case": "drilldown/patterns-dp-service-plain",
+        "test": "TestPatternStateMatchesLokisRecordedHistory"
+      },
+      {
+        "family": "pattern state age-out",
+        "callers": [
+          "patterns_state.go#dropPrunedPatternChunks"
+        ],
+        "case": "drilldown/patterns-dp-environment",
+        "test": "TestPatternChunkPrunedWhenItsLastSampleIsOlderThanTheRetention"
+      }
+    ],
+    "reviews": [
+      {
+        "family": "pattern history windows",
+        "status": "candidate",
+        "reason": "With the state trained from the horizon, the windows of a full-range answer inside it could be counted from the state instead of VictoriaLogs; check the double count at the state's first step before reusing.",
+        "case": "drilldown/patterns-full-range-counts"
+      },
+      {
+        "family": "pattern counts tier",
+        "status": "excluded",
+        "reason": "It mines a level's streams together, so its patterns cannot be the state's per-stream clusters and have no chunks of their own.",
+        "case": "drilldown/patterns-mined-differently"
+      }
+    ]
+  }
 ]

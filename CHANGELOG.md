@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- `/loki/api/v1/patterns` over a range longer than the pattern retention is answered as Loki's pattern ingester
+  answers it. The pattern state now trains from `-patterns-train-horizon` back (default 6h, never under the
+  retention) instead of the retention's hour boundary, keeps a cluster's 10 s samples in chunks of one hour from its
+  first sample, drops a chunk whole once its last sample is older than the retention, and zero-fills the steps inside a
+  chunk only. With `-patterns-full-range=false`, a 6h range over a service, an environment or a level returns the
+  patterns, samples and counts Loki returns from its first step on, in the recorded comparison; the start of Loki's
+  retention, which follows when its bulk pushes were pruned, is the one named difference. `-patterns-full-range` keeps
+  its default (the whole range is charted). A longer horizon reads more lines on the first request of a selector and
+  holds more state; the new limit is in the limits registry. Snapshots written by the earlier version are not read.
+
 ### Fixed
 
 - A `| regexp` named group that matched nothing, or took no part in the match (an optional group, a branch of an
@@ -51,6 +63,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   routes and the log routes (`{app="a"} | logfmt | label_format x="{{.key}}"` carries `x=""` where the key is
   missing). A rename (`label_format x=src`) writes its label only where the source is, as before, and a template
   that calls a function was already answered so.
+
+## [2.494.3] - 2026-12-22
+
+### Changed
+
+- The perf A/B harness reads Loki's reference a second time for the unwrap-gate shapes whenever a build differs from it in
+  values or points only, and holds a build to the reads it equals: equal to the second read the row is `same` with both
+  reads recorded as an unstable reference, equal to neither it stays flagged. The proxy answers are unchanged.
 
 ## [2.494.2] - 2026-12-22
 

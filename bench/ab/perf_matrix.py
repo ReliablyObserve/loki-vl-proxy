@@ -876,6 +876,7 @@ def first_window_correctness(responses, shape, rng, query, secs, step, end, targ
     if not ref["complete"]:
         return {**proof, "problem": "computed reference unavailable"}
     endpoint = correctness_endpoint(shape)
+    reread_inputs = {}
     for name, value in responses.items():
         if name == "loki":
             continue
@@ -890,6 +891,7 @@ def first_window_correctness(responses, shape, rng, query, secs, step, end, targ
         facets = differ.diff(endpoint, ref["status"], decoded, status, parsed,
                              limit=shape.get("limit", 0), direction=shape.get("direction", "backward"), query=query,
                              documented_values=shape.get("documented_values"))
+        reread_inputs[name] = parsed
         candidate = value.get("row", {}).get("error_series")
         if (shape.get("error_series") and status == ref["status"] == 400 and not shape.get("instant")
                 and not unavailable and body != responses["loki"]["reply"][1]):
@@ -907,10 +909,58 @@ def first_window_correctness(responses, shape, rng, query, secs, step, end, targ
     proof["complete"] = True
     if not unavailable and builds_differ_in_values(proof["targets"]):
         builds = {name: strict_json(value["reply"][1]) for name, value in responses.items() if name != "loki"}
-        if lower_points(decoded, builds):
-            proof["lower_reference_reread"] = lower_reference_reread(targets, shape, query, secs, step, end, tenant,
-                                                                     timeout, decoded, builds)
+        reread_gate = bool(shape.get("reference_reread"))
+        if reread_gate or lower_points(decoded, builds):
+            proof["lower_reference_reread"], again = lower_reference_reread(
+                targets, shape, query, secs, step, end, tenant, timeout, decoded, builds)
+            if reread_gate:
+                reread_facets = {
+                    name: differ.diff(endpoint, again["status"], again["decoded"], responses[name]["reply"][0], parsed,
+                                      limit=shape.get("limit", 0), direction=shape.get("direction", "backward"),
+                                      query=query, documented_values=shape.get("documented_values"))
+                    for name, parsed in reread_inputs.items()} if again["complete"] else None
+                apply_reference_reread(proof, ref, again, reread_facets, shape)
     return proof
+
+
+# A shape with "reference_reread" has Loki's reference read a second time when the builds differ from it in values or
+# points only (Loki answers a window it has just been written to from ingesters and chunks that are still settling:
+# perf-ab run 50836259663, G10 24h, 1137 points on the first read and 1441 on the next, the proxies' 1441). Both reads
+# are kept. A build is held to the reference only when it equals one of the two reads: equal to the first it keeps its
+# verdict, equal to the second the row says "same" and the proof carries "reference_unstable" with both digests; equal to
+# neither (including a Loki that never settles on what the builds answer) the first-read verdict and facets stay.
+def reread_verdict(first_digest, again_digest, first_facets, again_facets):
+    """(state, facets) for one build. state: "stable" (the two reads are the same bytes), "matches-reread",
+    "differs" (equals neither read) or "unavailable" (no second read). facets: the facets the build is held to."""
+    if again_facets is None or again_digest is None:
+        return "unavailable", first_facets
+    if first_digest == again_digest:
+        return "stable", first_facets
+    if not first_facets:
+        return "matches-first", first_facets
+    if not again_facets:
+        return "matches-reread", again_facets
+    return "differs", first_facets
+
+
+def apply_reference_reread(proof, first_ref, again, reread_facets, shape):
+    """Fold the second Loki read into proof["targets"] (see reread_verdict); records proof["reference_unstable"]."""
+    states = {}
+    for name, target in proof["targets"].items():
+        state, facets = reread_verdict(first_ref.get("body_sha256"), again.get("body_sha256"), target["facets"],
+                                       None if reread_facets is None else reread_facets.get(name))
+        states[name] = state
+        if state == "matches-reread":
+            target["facets_vs_first_read"] = target["facets"]
+            target["facets"] = facets
+            target["parity_vs_reference"] = report.correctness_parity(shape, facets)
+            target["reference_read"] = "reread"
+    if set(states.values()) <= {"stable"}:
+        return
+    proof["reference_unstable"] = dict(
+        states=states, first=dict(body_sha256=first_ref.get("body_sha256"), response_bytes=first_ref.get("response_bytes")),
+        reread=dict(body_sha256=again.get("body_sha256"), response_bytes=again.get("response_bytes"), status=again.get("status"),
+                    complete=again.get("complete")))
 
 
 # Evidence for a Loki reference lower than every build at the same points, where the builds differ from it in values
@@ -975,7 +1025,7 @@ def lower_reference_reread(targets, shape, query, secs, step, end, tenant, timeo
             all(v is not None and float(v) == float(again.get(k) or 0) for v in p[3].values())
             for k, p in zip(keys, points))
         record["reread_lower_points"] = len(lower_points(decoded, builds))
-    return record
+    return record, dict(reread, decoded=decoded)
 
 
 # Loki answers detected_labels for a window in its newest hours from the ingesters only, and the seed's /flush

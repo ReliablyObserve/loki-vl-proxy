@@ -71,7 +71,7 @@ The owner's rule (2026-10-28): at most 2× Loki in the worst case; close to Loki
 for most queries. Each registry item an A/B shape covers carries a `perf:` block (`max_ratio` 2.0, the
 hard bound; `target_ratio` 1.0); a locked item's rows above their bound are a regression on the daily
 run and in perf-smoke, and a row between 1× and 2× needs an `effort_exception` on an item that covers it.
-35 of 178 items are locked; 8 carry an effort exception.
+35 of 182 items are locked; 8 carry an effort exception.
 
 Rows compared: both sides answered 200 and, on cold, Loki's results cache did not answer (the
 definitions of `bench/ab/over2x.py`). Unlike the summary above, warm is counted for every run as
@@ -149,10 +149,10 @@ Rows the newest weekly run measured; rows it does not re-measure are listed unde
 
 | shape | range | proxy cold | Loki cold | proxy warm | Loki warm | registry items |
 |---|---|---|---|---|---|---|
-| DP1 patterns of a plain-text service | 1h | 0.26s | 0.03s | 0.01s | 0.01s | `drilldown/patterns-full-range-counts`, `drilldown/patterns-one-series-per-level` |
-| DP2 patterns of an environment | 1h | 1.02s | 0.18s | 0.09s | 0.20s | `drilldown/patterns-full-range-counts`, `drilldown/patterns-one-series-per-level`, `semantics/patterns-history-window-reads`, `semantics/patterns-history-window-row-bound` |
-| DP3 patterns on a broad level selector | 1h | 2.22s | 0.43s | 0.03s | 0.16s | `drilldown/patterns-counts-tier-step-buckets`, `performance/patterns-owner-wait`, `performance/patterns-probe-timeout` |
-| DP3 patterns on a broad level selector | 6h | 1.02s | 0.13s | 0.10s | 0.13s | `drilldown/patterns-counts-tier-step-buckets`, `performance/patterns-owner-wait`, `performance/patterns-probe-timeout` |
+| DP1 patterns of a plain-text service | 1h | 0.26s | 0.03s | 0.01s | 0.01s | `drilldown/patterns-dp-service-plain`, `drilldown/patterns-full-range-counts`, `drilldown/patterns-one-series-per-level`, `drilldown/patterns-retention-edge` |
+| DP2 patterns of an environment | 1h | 1.02s | 0.18s | 0.09s | 0.20s | `drilldown/patterns-dp-environment`, `drilldown/patterns-full-range-counts`, `drilldown/patterns-one-series-per-level`, `semantics/patterns-history-window-reads`, `semantics/patterns-history-window-row-bound` |
+| DP3 patterns on a broad level selector | 1h | 2.22s | 0.43s | 0.03s | 0.16s | `drilldown/patterns-counts-tier-step-buckets`, `drilldown/patterns-dp-level-selector`, `performance/patterns-owner-wait`, `performance/patterns-probe-timeout` |
+| DP3 patterns on a broad level selector | 6h | 1.02s | 0.13s | 0.10s | 0.13s | `drilldown/patterns-counts-tier-step-buckets`, `drilldown/patterns-dp-level-selector`, `performance/patterns-owner-wait`, `performance/patterns-probe-timeout` |
 | X1 json filter level_extracted, by level | 1h | 0.29s | 0.23s | 0.02s | 0.03s | `parser-error-and-label-collision`, `quality/json-label-probe-gates`, `quality/probe-regexp-parse-cost`, `semantics/extracted-suffix-collision`, `semantics/json-extracted-metric-pushdown` |
 | X1 json filter level_extracted, by level | 6h | 1.15s | 0.80s | 0.01s | 0.03s | `parser-error-and-label-collision`, `quality/json-label-probe-gates`, `quality/probe-regexp-parse-cost`, `semantics/extracted-suffix-collision`, `semantics/json-extracted-metric-pushdown` |
 | FA2 breakdown of a renamed key, json rate | 6h | 0.35s | 0.16s | 0.01s | 0.01s | `field-mapping-label-names`, `semantics/extracted-suffix-collision` |
@@ -227,8 +227,12 @@ as slower above or in the registry table. Re-measure them before acting on them.
 | `drilldown/detected-labels-sampled-cardinality` | 1 × 4 ranges | 4 same | worst 0.22s / 0.00s (6h) | 0.60s † / 0.63s | differs | locked 2026-12-14 |
 | `drilldown/fields-pill-json-path-extracted-empty` | 2 × 3 ranges | 6 same | worst 0.41s / 0.01s (24h) | 0.43s / 0.01s | same | not locked |
 | `drilldown/patterns-counts-tier-step-buckets` | 1 × 3 ranges | 3 same | worst 2.22s / 0.03s (1h) | 0.43s / 0.16s | differs; 2 slower than Loki cold | not locked |
+| `drilldown/patterns-dp-environment` | 1 × 3 ranges | 3 same | worst 1.02s / 0.09s (1h) | 0.18s / 0.20s | differs; 1 slower than Loki cold | not locked |
+| `drilldown/patterns-dp-level-selector` | 1 × 3 ranges | 3 same | worst 2.22s / 0.03s (1h) | 0.43s / 0.16s | differs; 2 slower than Loki cold | not locked |
+| `drilldown/patterns-dp-service-plain` | 1 × 3 ranges | 3 same | worst 0.26s / 0.01s (1h) | 0.03s / 0.01s | differs; 1 slower than Loki cold | not locked |
 | `drilldown/patterns-full-range-counts` | 2 × 3 ranges | 6 same | worst 1.02s / 0.09s (1h) | 0.18s / 0.20s | differs; 2 slower than Loki cold | not locked |
 | `drilldown/patterns-one-series-per-level` | 2 × 3 ranges | 6 same | worst 1.02s / 0.09s (1h) | 0.18s / 0.20s | differs; 2 slower than Loki cold | not locked |
+| `drilldown/patterns-retention-edge` | 1 × 3 ranges | 3 same | worst 0.26s / 0.01s (1h) | 0.03s / 0.01s | differs; 1 slower than Loki cold | not locked |
 | `explore-logs-volume-json` | 9 × 5 ranges | 32 same | worst 4.63s / 0.01s (24h) | 4.51s / 0.10s | same; 1 slower than Loki cold | not locked |
 | `field-mapping-label-names` | 6 × 2 ranges | 12 same | worst 0.35s / 0.01s (6h) | 0.16s / 0.01s | same; 1 slower than Loki cold | not locked |
 | `limits/concurrent-full-retention-scans-exhaust-backend` | 8 × 4 ranges | 32 same | worst 0.30s / 0.00s (24h) | 0.07s † / 0.08s | same | locked 2026-10-27 |

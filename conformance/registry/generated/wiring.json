@@ -239,6 +239,13 @@
       "internal/metrics/cache_sizing_metrics_test.go",
       "internal/proxy/cache_layer_metrics_test.go"
     ],
+    "census-sync-errors-report": [
+      "test/registry/census/repository_test.go",
+      "test/registry/pyjson/pyjson_test.go",
+      "test/registry/pyre/pyre_test.go",
+      "test/registry/replay/replay_test.go",
+      "test/registry/syncerrors/repository_test.go"
+    ],
     "client-authentication": [
       "cmd/proxy/client_auth_test.go",
       "internal/clientauth/clientauth_test.go",
@@ -322,6 +329,16 @@
       "internal/proxy/patterns_sample_end_test.go",
       "test/e2e-compat/patterns_counts_test.go"
     ],
+    "drilldown/patterns-dp-environment": [
+      "internal/proxy/patterns_chunks_test.go"
+    ],
+    "drilldown/patterns-dp-level-selector": [
+      "internal/proxy/patterns_chunks_test.go"
+    ],
+    "drilldown/patterns-dp-service-plain": [
+      "internal/proxy/patterns_chunks_test.go",
+      "test/e2e-compat/patterns_loki_history_test.go"
+    ],
     "drilldown/patterns-full-range-counts": [
       "internal/proxy/patterns_counts_test.go",
       "internal/proxy/patterns_exact_test.go",
@@ -355,9 +372,17 @@
     "drilldown/patterns-range-end-inside-sample": [
       "internal/proxy/patterns_sample_end_test.go"
     ],
+    "drilldown/patterns-retention-edge": [
+      "internal/proxy/patterns_chunks_test.go",
+      "test/e2e-compat/patterns_loki_history_test.go"
+    ],
     "drilldown/patterns-rows-fields": [
       "internal/proxy/patterns_row_fields_test.go",
       "internal/proxy/patterns_rows_memory_test.go"
+    ],
+    "error-registry-report": [
+      "test/registry/errorregistry/errorregistry_test.go",
+      "test/registry/errorregistry/repository_test.go"
     ],
     "field-mapping-label-names": [
       "cmd/proxy/field_mapping_label_mode_test.go",
@@ -770,6 +795,7 @@
       "internal/proxy/pattern_tie_order_test.go",
       "internal/proxy/pattern_tokenizer_test.go",
       "internal/proxy/patterns_cancel_test.go",
+      "internal/proxy/patterns_chunks_test.go",
       "internal/proxy/patterns_counts_test.go",
       "internal/proxy/patterns_exact_test.go",
       "internal/proxy/patterns_history_parallel_test.go",
@@ -788,6 +814,7 @@
       "internal/proxy/patterns_scope_test.go",
       "internal/proxy/patterns_state_test.go",
       "test/e2e-compat/patterns_counts_test.go",
+      "test/e2e-compat/patterns_loki_history_test.go",
       "test/e2e-compat/patterns_loki_oracle_test.go"
     ],
     "loki_api_v1_query": [
@@ -1158,6 +1185,10 @@
       "test/e2e-compat/tail_history_test.go",
       "test/e2e-compat/tail_pipeline_test.go"
     ],
+    "matrix-link-report": [
+      "test/registry/matrixlink/matrixlink_test.go",
+      "test/registry/pyjson/pyjson_test.go"
+    ],
     "metric-identity/structured-metadata-splits-series": [
       "cmd/proxy/stream_deadline_test.go",
       "internal/logsql/series_metadata_test.go",
@@ -1426,12 +1457,14 @@
       "internal/proxy/pattern_loki_answers_test.go",
       "internal/proxy/pattern_tie_order_test.go",
       "internal/proxy/patterns_cancel_test.go",
+      "internal/proxy/patterns_chunks_test.go",
       "internal/proxy/patterns_history_parallel_test.go",
       "internal/proxy/patterns_mine_parallel_test.go",
       "internal/proxy/patterns_owner_test.go",
       "internal/proxy/patterns_sample_end_test.go",
       "internal/proxy/patterns_scope_test.go",
       "internal/proxy/patterns_state_test.go",
+      "test/e2e-compat/patterns_loki_history_test.go",
       "test/e2e-compat/patterns_loki_oracle_test.go"
     ],
     "peer-cache-fleet-recovery": [
@@ -1465,6 +1498,7 @@
     "peer-cache-patterns": [
       "internal/cache/peer_hedge_test.go",
       "internal/cache/peer_test.go",
+      "internal/proxy/patterns_chunks_test.go",
       "internal/proxy/patterns_history_rows_test.go",
       "internal/proxy/patterns_mine_parallel_test.go",
       "internal/proxy/patterns_owner_test.go",
@@ -1677,6 +1711,13 @@
       "internal/proxy/client_auth_test.go",
       "test/helm/client_auth_test.go"
     ],
+    "quality/census-sync-errors-go": [
+      "test/registry/census/repository_test.go",
+      "test/registry/pyjson/pyjson_test.go",
+      "test/registry/pyre/pyre_test.go",
+      "test/registry/replay/replay_test.go",
+      "test/registry/syncerrors/repository_test.go"
+    ],
     "quality/chart-image-digest": [
       "test/helm/image_test.go"
     ],
@@ -1698,6 +1739,10 @@
       "internal/proxy/compat_oversized_reply_test.go",
       "internal/proxy/vl_calls_header_test.go",
       "test/e2e-fleet/oversized_reply_local_test.go"
+    ],
+    "quality/error-registry-go": [
+      "test/registry/errorregistry/errorregistry_test.go",
+      "test/registry/errorregistry/repository_test.go"
     ],
     "quality/extracted-label-probe-cost": [
       "internal/proxy/extracted_probe_head_test.go"
@@ -1755,6 +1800,10 @@
       "internal/proxy/ordered_json_stats_pushdown_test.go",
       "test/e2e-compat/logfmt_risk_candidates_test.go",
       "test/e2e-compat/logfmt_risk_probe_spelling_test.go"
+    ],
+    "quality/matrix-link-go": [
+      "test/registry/matrixlink/matrixlink_test.go",
+      "test/registry/pyjson/pyjson_test.go"
     ],
     "quality/metadata-bounded-staleness": [
       "internal/proxy/metadata_edge_refresh_test.go",
@@ -1885,6 +1934,9 @@
       "internal/proxy/query_range_steps_test.go",
       "internal/proxy/unwrap_extent_cache_test.go",
       "test/e2e-compat/unwrap_extent_cache_test.go"
+    ],
+    "quality/vl-surface-scan-go": [
+      "test/registry/vlsurface/vlsurface_test.go"
     ],
     "query-complexity-limits": [
       "cmd/proxy/query_complexity_flags_test.go",
@@ -4630,6 +4682,9 @@
     "vl-stream-grouped-label-checks": [
       "test/e2e-compat/vl_stream_grouped_checks_test.go"
     ],
+    "vl-surface-scan": [
+      "test/registry/vlsurface/vlsurface_test.go"
+    ],
     "vl-zstd-response-window": [
       "test/e2e-compat/vl_zstd_response_window_test.go"
     ],
@@ -4671,7 +4726,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 977,
+  "registry_items": 989,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -7072,6 +7127,15 @@
       "loki_api_v1_patterns",
       "patterns-loki-mining",
       "semantics/patterns-stop-when-the-client-leaves"
+    ],
+    "internal/proxy/patterns_chunks_test.go": [
+      "drilldown/patterns-dp-environment",
+      "drilldown/patterns-dp-level-selector",
+      "drilldown/patterns-dp-service-plain",
+      "drilldown/patterns-retention-edge",
+      "loki_api_v1_patterns",
+      "patterns-loki-mining",
+      "peer-cache-patterns"
     ],
     "internal/proxy/patterns_counts_test.go": [
       "drilldown/patterns-full-range-counts",
@@ -10008,6 +10072,12 @@
       "loki_api_v1_patterns",
       "performance/patterns-owner-wait"
     ],
+    "test/e2e-compat/patterns_loki_history_test.go": [
+      "drilldown/patterns-dp-service-plain",
+      "drilldown/patterns-retention-edge",
+      "loki_api_v1_patterns",
+      "patterns-loki-mining"
+    ],
     "test/e2e-compat/patterns_loki_oracle_test.go": [
       "drilldown/patterns-mined-differently",
       "loki_api_v1_patterns",
@@ -10534,11 +10604,49 @@
     "test/recordshapes/recordshapes_test.go": [
       "semantics/record-shapes-match-loki"
     ],
+    "test/registry/census/repository_test.go": [
+      "census-sync-errors-report",
+      "quality/census-sync-errors-go"
+    ],
+    "test/registry/errorregistry/errorregistry_test.go": [
+      "error-registry-report",
+      "quality/error-registry-go"
+    ],
+    "test/registry/errorregistry/repository_test.go": [
+      "error-registry-report",
+      "quality/error-registry-go"
+    ],
+    "test/registry/matrixlink/matrixlink_test.go": [
+      "matrix-link-report",
+      "quality/matrix-link-go"
+    ],
+    "test/registry/pyjson/pyjson_test.go": [
+      "census-sync-errors-report",
+      "matrix-link-report",
+      "quality/census-sync-errors-go",
+      "quality/matrix-link-go"
+    ],
+    "test/registry/pyre/pyre_test.go": [
+      "census-sync-errors-report",
+      "quality/census-sync-errors-go"
+    ],
+    "test/registry/replay/replay_test.go": [
+      "census-sync-errors-report",
+      "quality/census-sync-errors-go"
+    ],
     "test/registry/reuse_test.go": [
       "quality/query-range-settled-steps"
+    ],
+    "test/registry/syncerrors/repository_test.go": [
+      "census-sync-errors-report",
+      "quality/census-sync-errors-go"
+    ],
+    "test/registry/vlsurface/vlsurface_test.go": [
+      "quality/vl-surface-scan-go",
+      "vl-surface-scan"
     ]
   },
-  "tests_with_markers": 1286,
+  "tests_with_markers": 1297,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
@@ -10715,5 +10823,5 @@
     "versions/capabilities-floor-vs-matrix",
     "versions/rejected-stats-query-wording-vl-1.47"
   ],
-  "wired_items": 689
+  "wired_items": 701
 }

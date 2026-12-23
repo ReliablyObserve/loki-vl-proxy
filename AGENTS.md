@@ -1045,3 +1045,16 @@ Use the operational checklist below for local browser and end-to-end checks.
   before creating a new stack.
 - Report which services and tests were reused, what was executed, and any
   state or compatibility limits. Unit tests alone are not end-to-end proof.
+
+## CI tooling is Go, not Python (hard rule)
+
+New CI, conformance and harness code is Go, and an existing Python tool moves to Go one at a time, ordered by the CI
+time it saves. A tool moves only with an equivalence proof: the Go form and the script give the same bytes or verdicts
+on the repository tree, on recorded inputs and on hostile edge inputs (recorded answers of the script are committed
+as test data, so the proof stays after the script's scan is removed). A Python entry point may stay as a thin wrapper
+that starts the Go command. The first move is the surface inventory scan (`test/registry/vlsurface`, started by
+`conformance/scripts/sync_vl_surface.py --offline`): about 18 s in Python, about 0.2 s in Go, three runs per pull request. The matrix report (`test/registry/matrixlink`)
+and the error registry (`test/registry/errorregistry`, with its 12.8 s of unit tests) followed; the Python-layout JSON writer they share
+is `test/registry/pyjson`. The census (`test/registry/census`) and the error call-site scan
+(`test/registry/syncerrors`) came next; the helpers they share are `test/registry/pyre` (patterns that read text the way Python does)
+and `test/registry/replay` (the harness that replays a script's recorded answers).
