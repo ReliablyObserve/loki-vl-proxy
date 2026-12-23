@@ -334,6 +334,8 @@
     "quality/cache-restart-warm-handover | gap:fixed",
     "quality/caller-authentication | compare:exact",
     "quality/caller-authentication | gap:fixed",
+    "quality/census-sync-errors-go | compare:exact",
+    "quality/census-sync-errors-go | gap:fixed",
     "quality/chart-image-digest | compare:exact",
     "quality/chart-image-digest | gap:fixed",
     "quality/detected-metadata-proxy-cache | compare:observed",
@@ -5328,15 +5330,25 @@
     "test/helm/servicemonitor_test.go | quality/metrics-duration-buckets-and-endpoint-label",
     "test/recordshapes/cmd/recordfixtures/main_test.go | semantics/record-shapes-match-loki",
     "test/recordshapes/recordshapes_test.go | semantics/record-shapes-match-loki",
+    "test/registry/census/repository_test.go | census-sync-errors-report",
+    "test/registry/census/repository_test.go | quality/census-sync-errors-go",
     "test/registry/errorregistry/errorregistry_test.go | error-registry-report",
     "test/registry/errorregistry/errorregistry_test.go | quality/error-registry-go",
     "test/registry/errorregistry/repository_test.go | error-registry-report",
     "test/registry/errorregistry/repository_test.go | quality/error-registry-go",
     "test/registry/matrixlink/matrixlink_test.go | matrix-link-report",
     "test/registry/matrixlink/matrixlink_test.go | quality/matrix-link-go",
+    "test/registry/pyjson/pyjson_test.go | census-sync-errors-report",
     "test/registry/pyjson/pyjson_test.go | matrix-link-report",
+    "test/registry/pyjson/pyjson_test.go | quality/census-sync-errors-go",
     "test/registry/pyjson/pyjson_test.go | quality/matrix-link-go",
+    "test/registry/pyre/pyre_test.go | census-sync-errors-report",
+    "test/registry/pyre/pyre_test.go | quality/census-sync-errors-go",
+    "test/registry/replay/replay_test.go | census-sync-errors-report",
+    "test/registry/replay/replay_test.go | quality/census-sync-errors-go",
     "test/registry/reuse_test.go | quality/query-range-settled-steps",
+    "test/registry/syncerrors/repository_test.go | census-sync-errors-report",
+    "test/registry/syncerrors/repository_test.go | quality/census-sync-errors-go",
     "test/registry/vlsurface/vlsurface_test.go | quality/vl-surface-scan-go",
     "test/registry/vlsurface/vlsurface_test.go | vl-surface-scan"
   ],
@@ -5347,10 +5359,10 @@
       "drilldown": 85,
       "explore": 397,
       "grafana-datasource": 5,
-      "operator": 25
+      "operator": 26
     },
     "claiming_tests": {
-      "go": 1288,
+      "go": 1292,
       "playwright": 3
     },
     "page_kinds": {
@@ -5374,7 +5386,7 @@
     "shape_covers_distinct": 178,
     "shapes_path_only": 10,
     "unwired_items": 173,
-    "wired_items": 695
+    "wired_items": 697
   },
   "gates": [
     "A/B shape selection",

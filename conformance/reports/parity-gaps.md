@@ -560,6 +560,7 @@ Last run: 2026-12-05T14:28:37Z on `80dba6e0`, window [1796474820, 1796478420].
 | `quality/cache-eviction-and-sizing-signals` — The cache says why entries leave or never enter each tier, keeps reused entries longer, and says when a larger cache would help | ["#1779", "#1801"] | 0 | 0 |
 | `quality/cache-restart-warm-handover` — A rolling restart keeps the response cache warm: flushed on shutdown, warmed before ready, restored from peers onto a new disk | ["#1777", "#1778", "#1788", "#1794", "#1799"] | 0 | 0 |
 | `quality/caller-authentication` — Optional caller authentication with Basic and bearer credentials, without TLS | #1797 | 0 | 0 |
+| `quality/census-sync-errors-go` — The Go census and error call-site scan write the same files as the scripts they replaced | pending | 0 | 0 |
 | `quality/chart-image-digest` — The chart can pin the released image by digest, and each release publishes that digest | #1792 | 0 | 0 |
 | `quality/detected-metadata-signatures` — A/B compares detected field and label names using their endpoint lists | pending | 0 | 0 |
 | `quality/docs-site-base-url` — The documentation site is built for the path GitHub Pages serves it at | 09d3730b8 | 0 | 0 |
