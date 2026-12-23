@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.495.1] - 2026-12-23
+
 ### Security
 
 - The documentation site's build tooling resolves `domutils` 4.1.2, which fixes six denial-of-service advisories
