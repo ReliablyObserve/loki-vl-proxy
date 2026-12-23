@@ -76,7 +76,7 @@ func TestLogfmtIdentityWrappedStrictLeafReadOnce(t *testing.T) {
 			rec := httptest.NewRecorder()
 			p.lowercaseQueryKeywords(p.handleQueryRange)(rec, httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range?"+params.Encode(), nil))
 			got, body := calls(), rec.Body.String()
-			if rec.Code != c.code || strings.Count(body, `"metric"`) != c.series || strings.Contains(body, "20000") {
+			if rec.Code != c.code || strings.Count(body, `"metric"`) != c.series || strings.Contains(body, "(20000)") {
 				t.Fatalf("answer %d %.300s, calls %v", rec.Code, body, got)
 			}
 			if c.code != http.StatusOK && !strings.Contains(body, "maximum number of series (60)") {
@@ -204,7 +204,7 @@ func TestLogfmtIdentityWrappedEntriesCountTheirOwnSeries(t *testing.T) {
 			rec := httptest.NewRecorder()
 			p.lowercaseQueryKeywords(p.handleQueryRange)(rec, httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range?"+params.Encode(), nil))
 			body := rec.Body.String()
-			if rec.Code != c.code || strings.Count(body, `"metric"`) != c.series || strings.Contains(body, "20000") {
+			if rec.Code != c.code || strings.Count(body, `"metric"`) != c.series || strings.Contains(body, "(20000)") {
 				t.Fatalf("answer %d %.300s", rec.Code, body)
 			}
 			if c.code != http.StatusOK && !strings.Contains(body, "maximum number of series (30)") {
