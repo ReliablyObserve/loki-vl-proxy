@@ -1,6 +1,11 @@
 package lower
 
-import "github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
+import (
+	"regexp"
+	"strings"
+
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
+)
 
 // logfmtUnterminatedQuote is a quoted value that never closes: a quote right after `=`, then bytes up to the end of the
 // line that hold no quote but an escaped one (a backslash and the byte after it, or a backslash that ends the line).
@@ -15,4 +20,33 @@ const logfmtUnterminatedQuote = `(?s)="(?:[^"\\]|\\.)*\\?$`
 // a position neither reader opens a value at is matched too, and read by the exact reader).
 func LogfmtUnterminatedQuoteCandidates() logsql.FilterExpr {
 	return logsql.FieldFilter{Field: "_msg", Op: logsql.FieldOpRegexp, Value: logfmtUnterminatedQuote}
+}
+
+// LogfmtRepeatedGroups screens for two keys that can become the same label.
+// Quoted content can produce false positives, which use the exact reader.
+func LogfmtRepeatedGroups(original logsql.FilterExpr, labels []string) logsql.FilterExpr {
+	// Keep the generated backend filter bounded even for wide groupings.
+	// Two assignments are necessary for two non-empty values. A broader
+	// filter only makes more rows take the existing bounded reader.
+	const maxPatternBytes = 4096
+	size := 0
+	var alternatives logsql.AnyOf
+	for _, label := range labels {
+		if label == "" {
+			continue
+		}
+		size += 2*(len(label)+strings.Count(label, "_")*len("[^a-zA-Z0-9]")) + 64
+		if size > maxPatternBytes {
+			return logsql.AnyOf{logsql.FieldFilter{Field: "_msg", Op: logsql.FieldOpRegexp, Value: `(?s)=.*=`}, original}
+		}
+		key := strings.ReplaceAll(regexp.QuoteMeta(label), "_", "[^a-zA-Z0-9]")
+		if len(label) > 1 && label[0] == '_' && label[1] >= '0' && label[1] <= '9' {
+			key = "(?:[^a-zA-Z0-9])?" + strings.TrimPrefix(key, "[^a-zA-Z0-9]")
+		}
+		alternatives = append(alternatives, logsql.FieldFilter{Field: "_msg", Op: logsql.FieldOpRegexp, Value: `(?s)(?:^|[\x00- "])` + key + `=.*[\x00- "]` + key + "="})
+	}
+	if len(alternatives) == 0 {
+		return original
+	}
+	return append(alternatives, original)
 }

@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A grouped logfmt count could put a line under the wrong label value when two keys had the same label name.
+  For example, `zone.code=east zone_code=west` now counts under `east` in the bounded logfmt reader, including
+  with `--strict`.
+
 ## [2.495.1] - 2026-12-23
 
 ### Security

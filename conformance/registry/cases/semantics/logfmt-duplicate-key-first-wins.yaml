@@ -11,25 +11,13 @@ why: |
   `zone_code=west zone.code=east` is zone_code="west" and `zone.code=east zone_code=west` is "east", with and
   without --strict and --keep-empty; `k=a k=b` is k="a"; `k= k=b` is "b" (under --keep-empty ""); `zoneécode=u
   zone_code=v` is "u"; `1x=a _1x=b` is _1x="a". VictoriaLogs' unpack keeps the last value of a key (`k=a k=b` is
-  "b", `k=b k=` has no k) and reads each spelling apart, so the proxy's answer of
-  `sum by (zone_code) (count_over_time({job="kf"} | logfmt [5m]))` (and of the --strict query, which a clean window
-  answers as the query without the flag) puts every line that wrote both spellings under the literal spelling's
-  value: on the stack, one window west 60 where Loki has west 30 and east 90. Main answers the same.
-
-  Open. The recorded differential holds the difference as it is: the four queries over lines that write a grouping
-  label's key twice answer otherwise than Loki on every request, with the plan lowering on and off, and the query
-  over lines that write each key once answers as Loki does. A run that comes to match Loki fails the test until it
-  leaves the known list.
-
-  Design note (not built). Within a bound on the window's distinct lines the identity route's line read, parsed with
-  Loki's reader, is exact; the cost is the bound. Measured directly on VictoriaLogs (24h, median of 7): a bounded
-  distinct-line count asked beside the handlers' read takes 1.8 to 2.8 times that read on busy services, and a
-  count of the lines that write a key twice 6 to 15 times; within the bound the line read alone is 4 to 6 times
-  Loki's cold answer. The fix needs a bound with no VictoriaLogs read: distinct-line counts per settled hour kept from
-  data the proxy already caches (a proxy index), the line read asked only for windows such counts keep within it.
+  "b", and the two spellings are separate). The grouped logfmt screen looks for both spellings in one
+  line before trusting the grouped result. A repeated key sends the window through the bounded identity
+  reader. Strict mode checks actual pairs to distinguish a quoted value from a second key. Windows
+  beyond the identity reader's bounds remain outside this proof.
 request:
   scope: query-grammar
-  entry: "TestLogfmtDuplicateKeysMatchLoki (internal/querycorpus): recorded Loki engine and VictoriaLogs answers, lowering on and off, the differing runs listed as known"
+  entry: "TestLogfmtDuplicateKeysMatchLoki (internal/querycorpus): recorded Loki engine and VictoriaLogs answers, lowering on and off, no allowed differences"
   setup: "Send sum by (zone_code) (count_over_time({app=\"a\"} | logfmt [5m])) over lines `zone_code=west zone.code=east` and `zone.code=east zone_code=west`, as /loki/api/v1/query_range."
 compare:
   mode: exact
@@ -41,8 +29,8 @@ gap:
   effort: M
   area: 'a sum by labels over a bare or flagged logfmt range function, over lines that write a grouping label''s key twice'
   loki: 'the first non-empty value of a key a line writes twice, in any spelling of the label name'
-  proxy: 'VictoriaLogs'' reading: the last value of the key, each spelling apart, the plan lowering on or off'
-  planned_test: 'TestLogfmtDuplicateKeysMatchLoki (internal/querycorpus) lists the differing runs as known; they leave the list with the fix'
+  proxy: 'first value in the covered bare and strict grouped queries, subject to the identity reader bounds'
+  planned_test: 'TestLogfmtDuplicateKeysMatchLoki (internal/querycorpus) guards both lowering modes. Extend to windows beyond the reader bounds'
   clusters: []
   visual: none
   visual_reason: 'found on the API; Explore shows the same series labels'

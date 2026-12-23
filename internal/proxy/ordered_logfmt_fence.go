@@ -32,27 +32,37 @@ func orderedLogfmtEvaluatorResponseKeyVersion(query string, logfmtWord bool) str
 	if !logfmtWord || !strings.Contains(query, detectedLevelLabel) {
 		return ""
 	}
-	if expr, ok := sharedLogQLExpr(fenceVariablesResolved(query)); ok && holdsLevelLogfmtSum(expr) {
+	if expr, ok := sharedLogQLExpr(fenceVariablesResolved(query)); ok && holdsGroupedLogfmtSum(expr, detectedLevelLabel) {
 		return orderedLogfmtEvaluatorResponseVersion
 	}
 	return ""
 }
 
-// holdsLevelLogfmtSum reports a sum grouped by detected_level (not without) of a range aggregation over a log query
+// holdsGroupedLogfmtSum reports a sum grouped by label (empty matches any grouping) (not without) of a range aggregation over a log query
 // with a logfmt parser and no json parser, under vector aggregations, binary operations and typed label_replace calls.
-func holdsLevelLogfmtSum(expr logqlpkg.Expr) bool {
+func holdsGroupedLogfmtSum(expr logqlpkg.Expr, label string) bool {
 	switch n := expr.(type) {
 	case *logqlpkg.VectorAggregation:
 		if ra, ok := n.Inner.(*logqlpkg.RangeAggregation); ok && n.Op == logqlpkg.VectorSum && n.Grouping != nil &&
-			!n.Grouping.Without && containsString(n.Grouping.Labels, detectedLevelLabel) {
+			!n.Grouping.Without && len(n.Grouping.Labels) > 0 && (label == "" || containsString(n.Grouping.Labels, label)) {
 			lq, ok := ra.Inner.(*logqlpkg.LogQuery)
 			return ok && pipelineHasParserStageOf(lq.Pipeline, false, true) && !pipelineHasParserStageOf(lq.Pipeline, true, false)
 		}
-		return holdsLevelLogfmtSum(n.Inner)
+		return holdsGroupedLogfmtSum(n.Inner, label)
 	case *logqlpkg.BinOpExpr:
-		return holdsLevelLogfmtSum(n.Left) || holdsLevelLogfmtSum(n.Right)
+		return holdsGroupedLogfmtSum(n.Left, label) || holdsGroupedLogfmtSum(n.Right, label)
 	case *logqlpkg.OpaqueMetricExpr:
-		return n.Typed && n.Inner != nil && holdsLevelLogfmtSum(n.Inner)
+		return n.Typed && n.Inner != nil && holdsGroupedLogfmtSum(n.Inner, label)
 	}
 	return false
+}
+
+// Earlier replicas could group by the last spelling of a repeated key.
+func repeatedGroupFence(query string, logfmtWord bool) string {
+	if logfmtWord {
+		if expr, ok := sharedLogQLExpr(fenceVariablesResolved(query)); ok && holdsGroupedLogfmtSum(expr, "") {
+			return "@logfmt-first-group-v1:"
+		}
+	}
+	return ""
 }
