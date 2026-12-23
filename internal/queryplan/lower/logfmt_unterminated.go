@@ -57,7 +57,7 @@ const LogfmtFirstStream = "lvpFirstStream"
 // LogfmtFirstGroupPipes removes stored fields before capturing into a private
 // column. An unmatched row must survive as a group without a value.
 func LogfmtFirstGroupPipes(label string) []logsql.Pipe {
-	if label == "" || label[0] == '_' || label == "level" || label == "detected_level" || label == "service_name" || label == LogfmtFirstCapture || label == LogfmtFirstStream || len(label) > 128 {
+	if label == "" || label[0] == '_' || label == "level" || label == "detected_level" || label == "service_name" || label == LogfmtFirstCapture || label == LogfmtFirstStream || !shortPlanText(label) {
 		return nil
 	}
 	if !plainLabelName(label) || strings.ContainsAny(label, ".-") || label[0] >= '0' && label[0] <= '9' {

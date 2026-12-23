@@ -289,7 +289,7 @@ func isHeavyBackendRequest(path string, params url.Values, minRange time.Duratio
 			return true
 		}
 		if step, stepOK := parseBackendStep(params.Get("step")); stepOK && step > 0 {
-			return rng/step > heavyQueryBucketThreshold
+			return heavyBucketCount(rng / step)
 		}
 		return false
 	default:
@@ -800,4 +800,9 @@ func resolveHeavyQueryMinRange(configured time.Duration) time.Duration {
 // queueFull is the answer to a request that found every heavy-query slot busy until its wait ran out.
 func (l *heavyQueryLimiter) queueFull() error {
 	return newHeavyQueueFull(&heavyQueryQueueFullError{limitFlag: l.limitFlag, work: l.work, maxConcurrent: l.capacity, queueWait: l.queueWait})
+}
+
+// heavyBucketCount applies the same grid classification to admission and speculative range reads.
+func heavyBucketCount(buckets time.Duration) bool {
+	return buckets > heavyQueryBucketThreshold
 }

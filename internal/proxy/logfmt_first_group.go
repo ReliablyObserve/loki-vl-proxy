@@ -138,7 +138,7 @@ func firstGroupGrid(start, end time.Time, step, window time.Duration) bool {
 		return false
 	}
 	points := end.Sub(start) / step
-	if window/step > 1+points || points+window/step > heavyQueryBucketThreshold {
+	if window/step > 1+points || heavyBucketCount(points+window/step) {
 		return false
 	}
 	_, ok := slidingStatsBucket(step, window)
