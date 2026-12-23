@@ -1057,4 +1057,8 @@ that starts the Go command. The first move is the surface inventory scan (`test/
 and the error registry (`test/registry/errorregistry`, with its 12.8 s of unit tests) followed; the Python-layout JSON writer they share
 is `test/registry/pyjson`. The census (`test/registry/census`) and the error call-site scan
 (`test/registry/syncerrors`) came next; the helpers they share are `test/registry/pyre` (patterns that read text the way Python does)
-and `test/registry/replay` (the harness that replays a script's recorded answers).
+and `test/registry/replay` (the harness that replays a script's recorded answers). The A/B harness's pattern-history wait
+(`bench/ab/perf_matrix.py` `settle_pattern_history`) is the Go command `test/registry/cmd/settlepatterns` behind a thin
+Python adapter: the wait's own work is 0.9 ms against the script's 11.8 ms per poll of two 3000-line bodies (the call
+through `go run` costs about 115 ms, a built binary about 26 ms, twice per patterns shape); the answers equal the
+script's on 334 recorded cases, and the history wait is skipped for a proxy run with `-patterns-full-range=false`.

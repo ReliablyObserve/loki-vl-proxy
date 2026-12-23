@@ -1,0 +1,38 @@
+id: settle-patterns-history
+kind: architecture
+title: The A/B harness waits for a selector's pattern state and history work in a Go command, and skips the history wait where none is counted ahead
+
+loki: |
+  Not a Loki surface: the proxy's own A/B harness.
+
+victorialogs: |
+  Not a VictoriaLogs surface. The wait reads each proxy's own counters only and sends no query.
+
+proxy: |
+  bench/ab/perf_matrix.py --settle-pattern-history waits, outside the timed requests, for the work the first short
+  patterns request of a selector started in each proxy: the state's build, then the history prewarm. The wait is a Go
+  command (test/registry/cmd/settlepatterns) that reads each proxy's /metrics and answers in JSON; the Python
+  function is a thin adapter that starts it. A proxy run with -patterns-full-range=false gates the history prewarm
+  off and never emits its counter, so its history stage is skipped (its build stage still waits). The A/B stack
+  starts its proxies with that flag, where the wait used to time out after 120 s.
+
+implementation:
+  - test/registry/settlepatterns/settle.go
+  - test/registry/cmd/settlepatterns/main.go
+  - bench/ab/perf_matrix.py
+  - bench/ab/pr_smoke.py
+
+decisions:
+  - id: settle-patterns-history-in-go
+    chosen: 'the wait for the pattern state and history work is Go; a proxy without -patterns-full-range does not wait for history'
+    over: [the Python wait with a flag check added, a longer timeout]
+    why: |
+      The A/B harness runs its proxies with -patterns-full-range=false (the stack's own setting, so rows compare with
+      Loki), where the history prewarm counter is never emitted: the drilldown-patterns set failed every pull
+      request that selected it with "timed out waiting for patterns history". Touching the script meant porting it
+      (tests in Go, not Python): the Go form gives the script's bytes on every recorded case (counter sequences,
+      timeouts, failures, hostile metrics text) and differs only by the skip, which has its own test.
+    evidence: 'one poll of two 3000-line /metrics bodies: script 11.8 ms, Go 0.9 ms (p50 of 15 / count 7); called from the harness: script 10.0 ms, go run 116 ms, built binary 26 ms (p50 of 15); 334 recorded cases equal (2026-12-23)'
+    code: [test/registry/settlepatterns/settle.go]
+    tests: [TestMatchesTheScriptsRecordedAnswers, TestSkipsTheHistoryWaitWithoutFullRange, TestCommandAnswersOverHTTP]
+    quality: 'Receipt (as sorted JSON), printed line, error text, reads of each proxy and sleeps equal the script''s on every recorded case; the skip is the one intended difference.'
