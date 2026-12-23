@@ -64,7 +64,7 @@ STACK_GATE = "${{ !cancelled() && (needs.scope.outputs.stack != 'false' || %s) }
 # A stack job: it needs the image, which only runs for a stack path or a selected job.
 STACK_IMAGE_GATE = "${{ !cancelled() && needs.image.result == 'success' && (needs.scope.outputs.stack != 'false' || %s) }}"
 # Jobs that read nothing `test` produces: they start next to the unit test shards.
-INDEPENDENT_OF_TEST = ("tuple-contract", "fuzz-smoke-shard", "metric-replay-shard", "race-stress-shard", "docker", "stress-tests",
+INDEPENDENT_OF_TEST = ("race-sensitive", "generators-stable", "tuple-contract", "fuzz-smoke-shard", "metric-replay-shard", "race-stress-shard", "docker", "stress-tests",
                        "memory-leak-tests", "tuple-smoke", "e2e-compat-group", "e2e-fleet", "e2e-ui")
 # A job that downloads what `test` produced: no status function, so it runs only after a green `test`.
 NEEDS_RUN_GATE = "${{ needs.scope.outputs.product != 'false' || %s }}"
@@ -85,6 +85,8 @@ CI_GATES = {
     "docker": CANONICAL_GATE,
     "stress-tests": CANONICAL_GATE,
     "memory-leak-tests": CANONICAL_GATE,
+    "race-sensitive": CANONICAL_GATE,
+    "generators-stable": CANONICAL_GATE,
     "conformance": NEEDS_RUN_GATE,
 }
 AGGREGATORS = {"e2e-compat": "e2e-compat-group", "race-stress": "race-stress-shard", "fuzz-smoke": "fuzz-smoke-shard",
@@ -632,7 +634,7 @@ class ScopeWiringTest(unittest.TestCase):
                 "  lint:\n    runs-on: ubuntu-latest\n",
                 "  lint:\n    if: ${{ needs.scope.outputs.product != 'false' }}\n    runs-on: ubuntu-latest\n", 1),
             "conformance no longer reads the test results": text.replace(
-                "skipped when `test` fails or is skipped.\n    needs: [scope, test]\n",
+                "skipped when `test` fails or is skipped.\n    needs: [scope, test, race-sensitive]\n",
                 "skipped when `test` fails or is skipped.\n    needs: [scope]\n", 1),
             "conformance gets a status function": text.replace(
                 gate_of("conformance"), "    if: ${{ !cancelled() && needs.scope.outputs.product != 'false' }}\n", 1),

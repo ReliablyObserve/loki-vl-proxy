@@ -541,7 +541,7 @@ ALWAYS_ON_CI = ("scope", "lint", "helm")
 CI_JOBS = (
     "test-shard", "test", "tuple-contract", "fuzz-smoke-shard", "fuzz-smoke",
     "metric-replay-shard", "metric-replay", "race-stress-shard", "race-stress", "image", "tuple-smoke", "bench",
-    "conformance", "docker", "e2e-compat-group", "e2e-compat", "e2e-fleet",
+    "race-sensitive", "generators-stable", "conformance", "docker", "e2e-compat-group", "e2e-compat", "e2e-fleet",
     "e2e-ui", "stress-tests", "memory-leak-tests",
 )
 # A job and the aggregate that carries its required check name: one never runs without the other.
@@ -554,7 +554,7 @@ CI_PARTNERS = (
 )
 # Jobs that cannot run without another job of the same run (an artifact they download).
 CI_NEEDS_RUN = {
-    "conformance": ("test",),
+    "conformance": ("test", "race-sensitive"),
     "tuple-smoke": ("image",),
     "e2e-compat-group": ("image",),
     "e2e-fleet": ("image",),
@@ -565,10 +565,13 @@ CI_CONSUMERS = {
     "image": ("tuple-smoke", "e2e-compat-group", "e2e-compat", "e2e-fleet", "e2e-ui"),
     "test-shard": ("conformance",),
     "test": ("conformance",),
+    "race-sensitive": ("conformance",),
 }
 # The Go test that pins the shard wiring (test/testcache) runs in a unit test shard and reads both
-# shard jobs, so an edit to the race shards runs it.
+# shard jobs, so an edit to the race shards runs it. An edit to the conformance job also runs the
+# generators check that used to be one of its steps (it reads nothing conformance produces).
 CI_ALSO_RUN = {
+    "conformance": ("generators-stable",),
     "race-stress-shard": ("test-shard",),
     "race-stress": ("test-shard",),
 }
@@ -609,7 +612,7 @@ STACK_JOBS = _qualified("ci", ("image", "tuple-smoke", "e2e-compat-group", "e2e-
 }
 UNIT_JOBS = _qualified("ci", ("test-shard", "test"))
 FUZZ_JOBS = _qualified("ci", ("fuzz-smoke-shard", "fuzz-smoke"))
-CONFORMANCE_JOBS = _qualified("ci", ("conformance",))
+CONFORMANCE_JOBS = _qualified("ci", ("conformance", "race-sensitive", "generators-stable"))
 E2E_UI_JOBS = _qualified("ci", ("image", "e2e-ui"))
 VISUAL_JOBS = _qualified("visual-smoke", ("visual-plan", "visual-smoke", "full"))
 PERF_AB_JOBS = _qualified("perf-ab", ("perf-smoke", "full"))

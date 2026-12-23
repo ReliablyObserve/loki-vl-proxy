@@ -849,7 +849,9 @@
       "User-Agent": "Grafana/13.3.0"
      },
      "first_ask_max_s": {
-      "1h": 0.6
+      "1h": 0.35,
+      "6h": 0.3,
+      "24h": 0.3
      },
      "covers": [
       "loki_api_v1_patterns",
@@ -868,7 +870,8 @@
       "User-Agent": "Grafana/13.3.0"
      },
      "first_ask_max_s": {
-      "1h": 1.6
+      "1h": 0.35,
+      "6h": 1.05
      },
      "covers": [
       "loki_api_v1_patterns",
@@ -886,6 +889,11 @@
      "headers": {
       "X-Query-Tags": "Source=grafana-lokiexplore-app",
       "User-Agent": "Grafana/13.3.0"
+     },
+     "first_ask_max_s": {
+      "1h": 0.35,
+      "6h": 0.85,
+      "24h": 0.95
      },
      "covers": [
       "loki_api_v1_patterns",

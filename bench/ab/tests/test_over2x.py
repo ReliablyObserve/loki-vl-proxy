@@ -880,12 +880,12 @@ class ProfileGateTest(unittest.TestCase):
         dp1 = "DP1 patterns of a plain-text service"
         bound = over2x.first_ask_bound(dp1, "1h")
         self.assertIsNotNone(bound)
-        self.assertIsNone(over2x.first_ask_bound(dp1, "6h"))  # a later range reads the state the first one built
+        self.assertIsNone(over2x.first_ask_bound(dp1, "7d"))  # a range outside the train horizon keeps the 2x bound
         self.assertIsNone(over2x.first_ask_bound("logs plain", "1h"))
         line = {"shape": dp1, "range": "1h", "cold": 0.3, "loki_cold": 0.02, "status": "200", "loki_status": "200",
                 "p50": 0.05, "loki_p50": 0.02, "loki_cold_computed": True}
         self.assertEqual(set(over2x.history_pairs(line)), {"warm"})
-        self.assertEqual(set(over2x.history_pairs({**line, "range": "6h"})), {"cold", "warm"})
+        self.assertEqual(set(over2x.history_pairs({**line, "range": "7d"})), {"cold", "warm"})
         summary = {"reference": "loki", "candidate": "main", "set": "drilldown-patterns", "rows": []}
         row = {"shape": dp1, "range": "1h", "cold": {"main": 0.3, "loki": 0.02}, "p50": {"main": 0.05, "loki": 0.02},
                "status": {"main": "200", "loki": "200"}}
