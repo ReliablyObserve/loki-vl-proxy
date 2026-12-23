@@ -28,6 +28,12 @@ why: |
   state's patterns (patterns_history.go, settled windows cached). Selectors
   above -patterns-state-max-build-lines, or with the state off, are counted by
   VictoriaLogs (patterns_counts.go, typed stats queries) as before.
+
+  The A/B stack's proxy (the service the performance and visual runs use) runs
+  with -patterns-full-range=false, so its patterns rows at 6h and 24h compare
+  with Loki's retention-only answer. On the default (true) a range over the
+  retention shows the whole range's samples, which Loki no longer holds: the
+  documented difference of this case, kept on purpose.
 request:
   method: GET
   path: /loki/api/v1/patterns

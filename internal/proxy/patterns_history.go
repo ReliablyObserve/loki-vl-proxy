@@ -109,6 +109,11 @@ func (p *Proxy) addPatternHistory(r *http.Request, scope patternQueryScope, entr
 		}
 		entries[i].Samples = out
 	}
+	if step := int64(scope.step / time.Second); step > 0 {
+		for i := range entries {
+			entries[i].Samples = fillPatternSteps(entries[i].Samples, step)
+		}
+	}
 	p.observeInternalOperation(r.Context(), "patterns_history", "counted", 0)
 	return entries, nil
 }
@@ -118,6 +123,11 @@ func (p *Proxy) addPatternHistory(r *http.Request, scope patternQueryScope, entr
 // length (patternCountsStep) and the windows counted ahead are the ones its request reads. The 24h range is
 // counted first: it is the longest history, so the range whose first request would read the most is warm first.
 var patternHistoryRanges = []time.Duration{24 * time.Hour, 12 * time.Hour, 6 * time.Hour}
+
+// patternHistoryEndNs is where a full-range answer's counted history ends: an hour after the state's part
+// begins, because Loki's pruning takes a chunk whole and the state holds none of a pruned chunk's samples that lie
+// in that first hour.
+func patternHistoryEndNs(stateFromNs int64) int64 { return stateFromNs + int64(time.Hour) }
 
 // patternHistoryPrewarmEvery is how often at most the holder counts a selector's history ahead: a settled window
 // is added every hour, the others are cached.
@@ -144,11 +154,12 @@ func (p *Proxy) prewarmPatternHistory(r *http.Request, filter logsql.FilterExpr,
 		defer cancel()
 		for _, span := range patternHistoryRanges {
 			startNs := now.Add(-span).UnixNano()
-			if startNs >= retainFromNs || ctx.Err() != nil {
+			endNs := patternHistoryEndNs(retainFromNs)
+			if startNs >= endNs || ctx.Err() != nil {
 				continue
 			}
 			step, _ := patternCountsStep(startNs, now.UnixNano(), "")
-			if _, err := p.patternHistoryInputsWith(req, patternQueryScope{filter: filter, startNs: startNs, endNs: retainFromNs, step: step}, 1); err != nil {
+			if _, err := p.patternHistoryInputsWith(req, patternQueryScope{filter: filter, startNs: startNs, endNs: endNs, step: step}, 1); err != nil {
 				p.observeInternalOperation(ctx, "patterns_history", "prewarm_failed", 0)
 				return
 			}
@@ -455,4 +466,38 @@ func patternMatchesLine(pattern, line string) bool {
 		return pos < len(line)
 	}
 	return pos == len(line)
+}
+
+// fillPatternSteps makes a full-range answer's samples one continuous series, as the whole range was always
+// charted: the steps between two samples, where the state's chunks end and the counted history begins or where
+// Loki's chunk model leaves a gap, are zero, not missing (Grafana would join the two ends with a straight line
+// across them). Samples are ascending and on the step grid; the input is returned when nothing is missing.
+func fillPatternSteps(samples [][]interface{}, step int64) [][]interface{} {
+	var out [][]interface{}
+	var prev int64
+	for i, s := range samples {
+		if len(s) < 2 {
+			return samples
+		}
+		at, ok := numberToInt64(s[0])
+		if !ok {
+			return samples
+		}
+		if i > 0 && at-prev > step {
+			if out == nil {
+				out = append(make([][]interface{}, 0, len(samples)+int((at-prev)/step)), samples[:i]...)
+			}
+			for fill := prev + step; fill < at; fill += step {
+				out = append(out, []interface{}{fill, 0})
+			}
+		}
+		if out != nil {
+			out = append(out, s)
+		}
+		prev = at
+	}
+	if out == nil {
+		return samples
+	}
+	return out
 }

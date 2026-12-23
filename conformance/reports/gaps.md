@@ -78,6 +78,7 @@ Semantics, severity, identity and data-quality behaviour the proxy must reproduc
 | resource_control | `cache-restart-handover` — A replica restarted gracefully starts with its previous memory hot set, never serving an entry past its expiry or for another build | 12 | 20 | partial |
 | performance | `cache-reuse-retention` — Under capacity pressure the memory cache keeps entries that are read again, and can hand evicted reused entries to the disk cache, without changing a TTL or an answer | 7 | 3 | partial |
 | observability | `cache-sizing-signals` — The cache says whether a larger budget or a longer TTL would answer more, how large the working set is, how long until a key is asked again, and its byte hit ratio per answer class | 7 | 3 | partial |
+| architecture | `census-sync-errors-report` — The census and the proxy error call-site scan are written by Go commands | 8 | 5 | unknown |
 | semantics | `client-authentication` — Caller authentication is off by default; on, every route but the probes, /metrics and the peer routes needs a Basic or bearer credential | 11 | 6 | unknown |
 | semantics | `credential-passthrough-as-configured` — Credentials Grafana sends reach VictoriaLogs only as configured, and never the log or a shared cache key | 2 | 3 | proven |
 | data_quality | `data-density-and-chart-quality` — Chart density, zero-fill and high-cardinality behaviour | 6 | 0 | gap |
@@ -85,6 +86,7 @@ Semantics, severity, identity and data-quality behaviour the proxy must reproduc
 | semantics | `delete-api-requires-token` — The delete API is closed unless the caller presents its own delete token | 5 | 4 | proven |
 | architecture | `docs-site-published-path` — The documentation site is built for the path GitHub Pages serves it at | 1 | 1 | unknown |
 | resource_control | `error-coalescing-and-error-cache` — Identical requests share one run, and failed answers are held for their class's TTL | 14 | 0 | proven |
+| architecture | `error-registry-report` — The error compatibility registry, its matrix and its published page are written by a Go command | 7 | 2 | unknown |
 | semantics | `field-mapping-label-names` — 'The operator chooses the names a mapped field shows in answers: one per field, its own, its aliases or both' | 26 | 13 | unknown |
 | semantics | `field-value-translation` — The operator names one canonical value for each class of spellings of a field value, and a query with an alias is translated to it | 5 | 3 | unknown |
 | limits | `heavy-metric-fetch-bounds` — Metric evaluation reads bounded work from VictoriaLogs, or refuses early | 13 | 7 | partial |
@@ -95,6 +97,7 @@ Semantics, severity, identity and data-quality behaviour the proxy must reproduc
 | semantics | `line-format-template-functions` — A line_format template runs every function the request validation accepts, from one list of names, with Loki's answers | 12 | 0 | partial |
 | semantics | `loki-compatible-profile` — The Loki-compatible profile holds requests and responses to Loki's contract | 14 | 7 | partial |
 | semantics | `loki-error-phases` — Loki's error phases and which metric queries fail on a pipeline error | 8 | 0 | unknown |
+| architecture | `matrix-link-report` — The compatibility matrix report and its JSON are written by a Go command | 4 | 2 | unknown |
 | identity | `metric-series-identity` — A metric series is named by the stream, its metadata and its parsed labels | 6 | 53 | partial |
 | semantics | `numeric-and-response-formatting` — Timestamps, number formatting and empty shapes | 5 | 1 | gap |
 | observability | `observability-cache-reuse-signals` — The proxy says why cache lookups miss, how requests' windows are shaped, and where backend pressure builds | 15 | 4 | unknown |
@@ -105,12 +108,12 @@ Semantics, severity, identity and data-quality behaviour the proxy must reproduc
 | limits | `operator-configurable-limits` — Every bound on work is an operator flag, documented from one source | 13 | 18 | proven |
 | identity | `parsed-label-series-identity` — Labels a parser extracts are part of a metric series | 6 | 5 | partial |
 | semantics | `parser-error-and-label-collision` — Parser errors, __error__ and _extracted collisions | 23 | 17 | partial |
-| semantics | `patterns-loki-mining` — /loki/api/v1/patterns answers the patterns Loki's pattern ingester mines, from the lines VictoriaLogs holds | 9 | 11 | partial |
+| semantics | `patterns-loki-mining` — /loki/api/v1/patterns answers the patterns Loki's pattern ingester mines, from the lines VictoriaLogs holds | 9 | 13 | partial |
 | resource_control | `peer-cache-fleet-recovery` — With a ring owner down or every cache lost, the fleet answers like Loki from VictoriaLogs | 2 | 11 | partial |
 | resource_control | `peer-cache-fleet-single-flight` — A cold query or query_range key is read from VictoriaLogs once for the fleet, by the key's owner | 5 | 7 | partial |
 | resource_control | `peer-cache-label-values-index` — A replica that lost its disk restores the label-values index from its peers | 1 | 1 | partial |
 | resource_control | `peer-cache-metadata` — Label and detected-field answers are read from the ring owner and the disk tier | 4 | 1 | partial |
-| resource_control | `peer-cache-patterns` — Patterns mined on one replica are served by every replica and restored on a replica that lost its disk | 5 | 11 | partial |
+| resource_control | `peer-cache-patterns` — Patterns mined on one replica are served by every replica and restored on a replica that lost its disk | 5 | 12 | partial |
 | resource_control | `peer-cache-push-replay` — Pushes a replica cannot take while its breaker is open are buffered and replayed, so the fleet heals to full replication | 4 | 7 | unknown |
 | resource_control | `peer-cache-query-range-windows` — Log query windows computed by their ring owner are read by the other replicas | 2 | 3 | partial |
 | resource_control | `peer-cache-query-replies` — Completed query replies computed on one replica answer the same request on every replica | 2 | 1 | partial |
@@ -170,9 +173,11 @@ newest weekly run did not re-measure (listed apart in performance.md).
 | registry item | slower shape×range | worst proxy cold | Loki cold there | proxy warm there | Loki warm there | also slower warm |
 |---|---|---|---|---|---|---|
 | `drilldown/patterns-counts-tier-step-buckets` | 2 | 2.22s (DP3 patterns on a broad level selector, 1h) | 0.43s | 0.03s | 0.16s | — |
+| `drilldown/patterns-dp-level-selector` | 2 | 2.22s (DP3 patterns on a broad level selector, 1h) | 0.43s | 0.03s | 0.16s | — |
 | `performance/patterns-owner-wait` | 2 | 2.22s (DP3 patterns on a broad level selector, 1h) | 0.43s | 0.03s | 0.16s | — |
 | `performance/patterns-probe-timeout` | 2 | 2.22s (DP3 patterns on a broad level selector, 1h) | 0.43s | 0.03s | 0.16s | — |
 | `semantics/two-parsers-keep-one` | 4 | 2.67s (logfmt then JSON grouped count, 24h) | 1.42s | 0.02s | 0.02s | — |
+| `drilldown/patterns-dp-environment` | 1 | 1.02s (DP2 patterns of an environment, 1h) | 0.18s | 0.09s | 0.20s | — |
 | `drilldown/patterns-full-range-counts` | 2 | 1.02s (DP2 patterns of an environment, 1h) | 0.18s | 0.09s | 0.20s | — |
 | `drilldown/patterns-one-series-per-level` | 2 | 1.02s (DP2 patterns of an environment, 1h) | 0.18s | 0.09s | 0.20s | — |
 | `semantics/patterns-history-window-reads` | 1 | 1.02s (DP2 patterns of an environment, 1h) | 0.18s | 0.09s | 0.20s | — |
@@ -187,6 +192,8 @@ newest weekly run did not re-measure (listed apart in performance.md).
 | `semantics/unwrap-first-last-per-line-range-longer-than-step` | 1 | 1.46s (F3 logfmt amount last_over_time, 5m range over a shorter step, 24h) | 1.16s | 0.01s | 0.01s | — |
 | `semantics/unwrap-first-last-under-aggregation` | 1 | 1.46s (F3 logfmt amount last_over_time, 5m range over a shorter step, 24h) | 1.16s | 0.01s | 0.01s | — |
 | `semantics/unwrap-conversion-error` | 2 | 0.96s (E2 json duration_ms p95 by service, 24h) | 0.70s | 0.01s | 0.01s | — |
+| `drilldown/patterns-dp-service-plain` | 1 | 0.26s (DP1 patterns of a plain-text service, 1h) | 0.03s | 0.01s | 0.01s | — |
+| `drilldown/patterns-retention-edge` | 1 | 0.26s (DP1 patterns of a plain-text service, 1h) | 0.03s | 0.01s | 0.01s | — |
 | `semantics/ip-filter-json-stats-pushdown` | 3 | 0.73s (IP4 count, json ip=ip(CIDR), 24h) | 0.51s | 0.01s | 0.01s | — |
 | `semantics/ip-label-filter-missing-label` | 3 | 0.73s (IP4 count, json ip=ip(CIDR), 24h) | 0.51s | 0.01s | 0.01s | — |
 | `field-mapping-label-names` | 1 | 0.35s (FA2 breakdown of a renamed key, json rate, 6h) | 0.16s | 0.01s | 0.01s | — |

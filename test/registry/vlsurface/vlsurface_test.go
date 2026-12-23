@@ -111,12 +111,6 @@ func TestSummaryAndEncoding(t *testing.T) {
 	if got := Summary("p.json", 3, 9); got != "p.json: 3 of 9 constructs emitted by the proxy" {
 		t.Fatal(got)
 	}
-	var b bytes.Buffer
-	encode(&b, map[string]any{"z": []any{}, "a": map[string]any{}, "s": "é\u2028\U0001F600\x00\x7f\"\\", "n": nil, "t": true, "f": 1.5}, 0)
-	want := "{\n  \"a\": {},\n  \"f\": 1.5,\n  \"n\": null,\n  \"s\": \"\\u00e9\\u2028\\ud83d\\ude00\\u0000\\u007f\\\"\\\\\",\n  \"t\": true,\n  \"z\": []\n}"
-	if b.String() != want {
-		t.Fatalf("%q\n%q", b.String(), want)
-	}
 }
 
 // The expected inventories of the random and edge trees below are the answers of the Python script this

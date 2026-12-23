@@ -55,15 +55,15 @@
   {
     "mechanism": "settled-root-extrema",
     "package": "internal/proxy",
-    "helper": "rootStepsAdmitted",
+    "helper": "rootStepsExtrema",
     "uses": [
       {
-        "family": "bare and listed JSON min, max and sum over time, and bare and listed logfmt sum over time (bucket merge, time chunks, scalar operand)",
+        "family": "bare JSON min and max",
         "callers": [
-          "query_range_steps.go#queryStepsRootPrefix"
+          "query_range_steps.go#queryStepsFor"
         ],
         "case": "quality/query-range-settled-steps",
-        "test": "TestQueryRangeStepsRootSum"
+        "test": "TestQueryRangeStepsRootExtrema"
       }
     ],
     "reviews": [
@@ -74,57 +74,10 @@
         "case": "semantics/unwrap-over-time-range-windows"
       },
       {
-        "family": "logfmt min and max over time",
+        "family": "listed logfmt min and max",
         "status": "excluded",
-        "reason": "The settled-steps admission of rootStepsAdmitted stays with the evaluator's settled steps: a sample the list reads can be vetoed by the conversion check of another line of the window. A root listed min or max is read from VictoriaLogs' extremum by the listed-stats-read mechanism instead, whose gate and witnesses classify every row in the same read and send any flagged one to the raw rows.",
+        "reason": "The settled-steps admission of rootStepsExtrema stays with the evaluator's settled steps: a sample the list reads can be vetoed by the conversion check of another line of the window. A root listed min or max is read from VictoriaLogs' extremum by the listed-stats-read mechanism instead, whose gate and witnesses classify every row in the same read and send any flagged one to the raw rows.",
         "case": "semantics/unwrap-extraction-list-grouped-and-wide"
-      },
-      {
-        "family": "avg, first, last, stddev and stdvar over time at the root",
-        "status": "candidate",
-        "reason": "The bucket merge folds them per step as it does the sum, but their per-step equality with a whole-window evaluation (a running mean, the first and last sample's time, a deviation from sums and counts) is not proven across independently read gaps; admit each with its own test.",
-        "case": "semantics/unwrap-bare-root-series-bucket-merge"
-      },
-      {
-        "family": "sum over time under a vector aggregation, ranking or label_replace",
-        "status": "candidate",
-        "reason": "The operand is evaluated as a request of its own for ranking and label_replace; whether its settled steps are shared with the aggregation above it was not measured here.",
-        "case": "semantics/unwrap-bare-root-sum-series"
-      },
-      {
-        "family": "sum with a unit conversion or a numeric filter written in the guarded form",
-        "status": "excluded",
-        "reason": "Conversion errors require evaluation over the complete window (same exclusion as the extrema). A filter on a string label after the parser keeps the row evaluator's settled steps (the use above): the gap that reads a failed conversion answers the whole window again.",
-        "case": "semantics/unwrap-over-time-range-windows"
-      }
-    ]
-  },
-  {
-    "mechanism": "settled-root-rows",
-    "package": "internal/proxy",
-    "helper": "rootRowsSteps",
-    "uses": [
-      {
-        "family": "sum over time of a bare or listed JSON or logfmt parser that the bucket merge does not answer (a filter on a string label after the parser, a window that is no multiple of the grid): the row evaluator's own settled steps, its series in Prometheus' label order",
-        "callers": [
-          "query_range_steps.go#queryStepsRootPrefix"
-        ],
-        "case": "quality/query-range-settled-steps",
-        "test": "TestQueryRangeStepsRootSumGuardedFilter"
-      }
-    ],
-    "reviews": [
-      {
-        "family": "avg, first, last, stddev and stdvar over time of the row evaluator",
-        "status": "candidate",
-        "reason": "Their per-step equality with a whole-window evaluation across independently read gaps is not proven here; admit each with its own test.",
-        "case": "semantics/unwrap-bare-root-sum-series"
-      },
-      {
-        "family": "numeric filter written in the guarded form, or a unit conversion",
-        "status": "excluded",
-        "reason": "Conversion errors require evaluation over the complete window (the same exclusion as settled-root-extrema).",
-        "case": "semantics/unwrap-over-time-range-windows"
       }
     ]
   },
@@ -239,27 +192,10 @@
       {
         "family": "matrix union and bounds",
         "callers": [
-          "query_range_steps.go#renderQueryStepsHeld"
+          "query_range_steps.go#renderQuerySteps"
         ],
         "case": "quality/query-range-settled-steps",
         "test": "TestQueryRangeStepsSeriesLimit"
-      }
-    ],
-    "reviews": []
-  },
-  {
-    "mechanism": "settled-steps-oversize-budget",
-    "package": "internal/proxy",
-    "helper": "queryStepsReserve",
-    "uses": [
-      {
-        "family": "answers above the buffered limit: the copy of a streamed or buffered answer the steps keep, and the merged answer a hit writes",
-        "callers": [
-          "query_range_steps.go#Write",
-          "query_range_steps.go#renderQueryStepsHeld"
-        ],
-        "case": "quality/query-range-settled-steps",
-        "test": "TestQueryRangeStepsOversizeKept"
       }
     ],
     "reviews": []
@@ -1090,6 +1026,43 @@
         "status": "excluded",
         "reason": "They read the listings over their own windows for the rows they hold; a proof kept across windows would answer them for rows it never listed.",
         "case": "semantics/logfmt-identity-without-busy-service"
+      }
+    ]
+  }
+  ,{
+    "mechanism": "pattern-chunk-model",
+    "package": "internal/proxy",
+    "helper": "patternChunks",
+    "uses": [
+      {
+        "family": "pattern answer from the state",
+        "callers": [
+          "patterns_state.go#addChunks"
+        ],
+        "case": "drilldown/patterns-dp-service-plain",
+        "test": "TestPatternStateMatchesLokisRecordedHistory"
+      },
+      {
+        "family": "pattern state age-out",
+        "callers": [
+          "patterns_state.go#dropPrunedPatternChunks"
+        ],
+        "case": "drilldown/patterns-dp-environment",
+        "test": "TestPatternChunkPrunedWhenItsLastSampleIsOlderThanTheRetention"
+      }
+    ],
+    "reviews": [
+      {
+        "family": "pattern history windows",
+        "status": "candidate",
+        "reason": "With the state trained from the horizon, the windows of a full-range answer inside it could be counted from the state instead of VictoriaLogs; check the double count at the state's first step before reusing.",
+        "case": "drilldown/patterns-full-range-counts"
+      },
+      {
+        "family": "pattern counts tier",
+        "status": "excluded",
+        "reason": "It mines a level's streams together, so its patterns cannot be the state's per-stream clusters and have no chunks of their own.",
+        "case": "drilldown/patterns-mined-differently"
       }
     ]
   },

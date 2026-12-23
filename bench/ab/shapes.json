@@ -854,7 +854,9 @@
      "covers": [
       "loki_api_v1_patterns",
       "drilldown/patterns-full-range-counts",
-      "drilldown/patterns-one-series-per-level"
+      "drilldown/patterns-one-series-per-level",
+      "drilldown/patterns-dp-service-plain",
+      "drilldown/patterns-retention-edge"
      ]
     },
     {
@@ -873,7 +875,8 @@
       "drilldown/patterns-full-range-counts",
       "drilldown/patterns-one-series-per-level",
       "semantics/patterns-history-window-row-bound",
-      "semantics/patterns-history-window-reads"
+      "semantics/patterns-history-window-reads",
+      "drilldown/patterns-dp-environment"
      ]
     },
     {
@@ -888,7 +891,8 @@
       "loki_api_v1_patterns",
       "performance/patterns-owner-wait",
       "performance/patterns-probe-timeout",
-      "drilldown/patterns-counts-tier-step-buckets"
+      "drilldown/patterns-counts-tier-step-buckets",
+      "drilldown/patterns-dp-level-selector"
      ]
     }
    ]

@@ -1529,6 +1529,20 @@
       "sizing": "One build at a time, an hour of lines per VictoriaLogs read (a quarter hour when its sort runs out of memory), about 2 µs of proxy CPU per line; idle streams are folded as the build goes, so memory follows the active streams. The default 2000000 covers a busy selector's 3 hours; 0 leaves such selectors on the counts."
     },
     {
+      "flag": "patterns-train-horizon",
+      "helm_value": "extraArgs.patterns-train-horizon",
+      "type": "Duration",
+      "default": "6h0m0s",
+      "unit": "duration",
+      "bounds": "how far back the /patterns state of a selector starts training its clusters (from the hour boundary, never under Loki's 3h retention), so the lines read over it count against -patterns-exact-max-lines and -patterns-state-max-build-lines",
+      "error": "none: a selector with more lines over the horizon is answered from VictoriaLogs' counts, without the state, as with the retention alone",
+      "metric": "loki_vl_proxy_internal_operation_total{operation=\"patterns_state\"} (outcomes build_started and over_cap)",
+      "alert": "none",
+      "loki_parity": "pkg/pattern keeps each cluster's samples in chunks that start at its first sample and prunes a chunk once its last sample is older than 3h, so which samples the 3h edge keeps follows when each cluster was first seen; the horizon is how far back the proxy looks for that first sample",
+      "per_tenant": false,
+      "sizing": "The default 6h trains an hour to three hours before the retention, so clusters born inside it have Loki's chunk starts. One read of the selector's lines over the horizon per state build (one build at a time, an hour of lines per VictoriaLogs read), about 2 µs of proxy CPU and a few hundred bytes per line retained as samples; the state is shared across the fleet through its snapshot. 3h reads the retention alone; raise it only for selectors whose clusters outlive the horizon and a retention edge that must follow Loki's chunk phase."
+    },
+    {
       "flag": "patterns-owner-forward-timeout",
       "helm_value": "extraArgs.patterns-owner-forward-timeout",
       "type": "Duration",

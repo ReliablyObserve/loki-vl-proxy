@@ -400,6 +400,9 @@ type Config struct {
 	// patterns the state answers, their samples before the state's counted from VictoriaLogs (addPatternHistory).
 	// Off, such a range has the retention's samples alone, as Loki's.
 	PatternsFullRange bool
+	// PatternsTrainHorizon is how far back a selector's pattern state starts training (-patterns-train-horizon);
+	// at least Loki's retention (3h), 0 uses DefaultPatternsTrainHorizon.
+	PatternsTrainHorizon time.Duration
 	// PatternsSelectorScope mines a selector's /patterns lines with one miner per level across all its streams,
 	// rather than Loki's one per stream and level: streams that each hold a few lines (a stream label that changes
 	// per line, a short-lived pod) then share patterns. Off is Loki's answer.
@@ -1114,6 +1117,7 @@ type Proxy struct {
 	// fleetFlight is the fleet single flight for cold keys (fleet_flight.go).
 	fleetFlight               fleetFlight
 	patternsFullRange         bool
+	patternsTrainHorizon      time.Duration
 	patternsSelectorScope     bool
 	exactParserSeriesIdentity bool
 	alignQueriesWithStep      bool
@@ -2021,6 +2025,7 @@ func New(cfg Config) (*Proxy, error) {
 		patternsOwnerForwardMargin:            cfg.PatternsOwnerForwardMargin,
 		fleetFlight:                           newFleetFlight(cfg.FleetFlight),
 		patternsFullRange:                     cfg.PatternsFullRange,
+		patternsTrainHorizon:                  patternsTrainHorizon(cfg.PatternsTrainHorizon),
 		patternsSelectorScope:                 cfg.PatternsSelectorScope,
 		exactParserSeriesIdentity:             cfg.ExactParserSeriesIdentity,
 		alignQueriesWithStep:                  cfg.AlignQueriesWithStep,

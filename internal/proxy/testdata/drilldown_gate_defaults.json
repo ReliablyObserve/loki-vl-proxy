@@ -254,6 +254,7 @@
     "PatternsStateMaxBuildLines": 2000000,
     "PatternsStateMaxBytes": 268435456,
     "PatternsStateStreamIdle": 300000000000,
+    "PatternsTrainHorizon": 21600000000000,
     "PeerInsecureIPAllowlist": false,
     "QueryRangeAdaptiveCooldown": 30000000000,
     "QueryRangeAdaptiveParallel": true,
