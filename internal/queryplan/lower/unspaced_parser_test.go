@@ -102,7 +102,9 @@ func TestUnspacedParserMatchesLoki(t *testing.T) {
 			if spaced := unspacedLowered(t, pair[1], v); spaced != text {
 				t.Errorf("%s: the plan writes %s, and %s for %s", pair[0], text, spaced, pair[1])
 			}
-			if legacy, err := translator.TranslateLogQLWithCapabilities(pair[1], nil, nil, logsql.CapabilitiesFor(v)); err != nil || legacy != text {
+			// A `| pattern` stage's pipes are the lowering's own (WritesParsedEmptyLabels), where the translator writes
+			// the pattern as written: compared on the other stages (TestPlanLowersExtractStages), not here.
+			if legacy, err := translator.TranslateLogQLWithCapabilities(pair[1], nil, nil, logsql.CapabilitiesFor(v)); !queryLowersPattern(pair[1]) && (err != nil || legacy != text) {
 				t.Errorf("%s: the string translator writes %q (%v), the plan %s", pair[1], legacy, err, text)
 			}
 			if got.Error != "" {

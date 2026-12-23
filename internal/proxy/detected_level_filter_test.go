@@ -740,7 +740,7 @@ func TestDetectedLevelChainedFiltersKeepTheirShape(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := addStatsByStreamClause(metric, nil); !strings.Contains(got, "| stats by (_stream, level, detected_level)") {
+	if got := addStatsByStreamClause(metric, nil, nil); !strings.Contains(got, "| stats by (_stream, level, detected_level)") {
 		t.Fatalf("the series lose detected_level: %s", got[strings.LastIndex(got, "| stats"):])
 	}
 	logs, err := translator.TranslateLogQL(`{app="x"} | detected_level!="debug" | detected_level!="info"`)

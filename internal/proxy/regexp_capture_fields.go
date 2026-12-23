@@ -87,3 +87,39 @@ func mergeRegexpCaptureLabels(labels, parsed map[string]string, names map[string
 	}
 	return labels
 }
+
+// renamedCaptureFields is pipelineRegexpCaptureFields with a later `label_format h=g` followed: the row holds the
+// capture's value under h, as Loki's labels do, so the log route merges the renamed label (an empty one included)
+// and not the source. pipelineRegexpCaptureFields itself stays the per-stage set pipelineLineFields and the exposure
+// agree on.
+func renamedCaptureFields(pipeline []logqlpkg.Stage) map[string]bool {
+	names := pipelineRegexpCaptureFields(pipeline)
+	if len(names) == 0 {
+		return names
+	}
+	for _, stage := range pipeline {
+		lf, ok := stage.(*logqlpkg.LabelFormatStage)
+		if !ok {
+			continue
+		}
+		for _, f := range lf.Formats {
+			if f.Rename && names[f.Value] {
+				delete(names, f.Value)
+				names[f.Name] = true
+			}
+		}
+	}
+	return names
+}
+
+// queryRenamedCaptureFields is renamedCaptureFields over a query's pipeline (none when it does not parse).
+func queryRenamedCaptureFields(query string) map[string]bool {
+	if !regexpParserStageRE.MatchString(query) && !patternParserStageRE.MatchString(query) {
+		return nil
+	}
+	lq, err := parseLogQLQuery(noFlowCtx, query)
+	if err != nil {
+		return nil
+	}
+	return renamedCaptureFields(lq.Pipeline)
+}

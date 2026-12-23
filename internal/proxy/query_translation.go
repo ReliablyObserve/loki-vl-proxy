@@ -2092,6 +2092,20 @@ func (p *Proxy) fetchBareParserMetricSeriesViaHits(
 	return series, true, err
 }
 
+// bareParserStatsGroup is the by() list of a bare parser's stats read: the stream, the captures the query names and,
+// for a capture a regexp or pattern stage sets, its marker (translate.LabelsWithCaptureMarkers, from the query's typed
+// capture sets); the groups that hold a marker carry the captures they have no value for as "" (setEmptyGroupCaptures).
+func bareParserStatsGroup(captureLabels []string, captureSets []translate.CaptureSet) string {
+	group := "_stream"
+	for _, label := range captureLabels {
+		group += ", " + quoteLogsQLIdent(label)
+	}
+	for _, marker := range translate.LabelsWithCaptureMarkers(captureSets, captureLabels)[len(captureLabels):] {
+		group += ", " + quoteLogsQLIdent(marker)
+	}
+	return group
+}
+
 // fetchBareParserStatsBuckets fetches per-stream stats_query_range buckets for a
 // bare parser range metric, avoiding the raw log fetch and its row limit on long
 // ranges. statsAggFunc is the stats clause appended after "| stats by (_stream)",
@@ -2123,15 +2137,9 @@ func (p *Proxy) fetchBareParserStatsBuckets(
 	// identity, so VictoriaLogs groups by them next to the stream.
 	fetchStart := time.Unix(0, evalStart).Add(-spec.rangeWindow)
 	captureLabels := logqlpkg.ParserCaptureLabels(spec.baseQuery)
-	group := "_stream"
-	for _, label := range captureLabels {
-		group += ", " + quoteLogsQLIdent(label)
-	}
+	captureSets := queryCaptureSets(spec.baseQuery)
 	params := url.Values{}
-	// A capture a regexp stage sets: its marker joins the grouping (translate.ByLabelsWithCaptureMarkers), and the
-	// groups that hold it carry the captures they have no value for as "" (setEmptyGroupCaptures).
-	by := " | stats by (" + translate.ByLabelsWithCaptureMarkers(logsqlQuery, group) + ") "
-	captureSets := translate.LogsQLCaptureSets(logsqlQuery)
+	by := " | stats by (" + bareParserStatsGroup(captureLabels, captureSets) + ") "
 	params.Set("query", logsqlQuery+pre+by+statsAggFunc+rowBucketPick(statsAggFunc, by))
 	setSlidingStatsRangeParams(params, fetchStart, time.Unix(0, evalEnd), bucket)
 	ctx = withExtremePickRead(ctx, statsAggFunc)

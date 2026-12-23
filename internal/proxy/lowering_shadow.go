@@ -60,6 +60,9 @@ const (
 	// shadowKnownDivergence counts such a query whose plan holds a level the route does not evaluate (a stddev,
 	// stdvar or ranking inside the operand the proxy translates as text, which drops it): the plan is right, the
 	// route is the known difference (registry case semantics/stddev-stdvar-nested-or-binary), nothing is compared.
+	// It also counts a translation or route whose text lacks the capture markers the plan writes for a regexp group
+	// that can match nothing or a pattern placeholder (semantics/regexp-empty-group-label,
+	// semantics/pattern-empty-capture-label): the plan's text is the one held to Loki.
 	shadowKnownDivergence = "known_divergence"
 
 	// shadowNoConstruct is the construct of an outcome with no plan: a query that does not parse, or a
@@ -316,6 +319,14 @@ func (p *Proxy) runLoweringShadow(s *loweringShadow, in shadowInput) {
 	}
 	if physical.Equal(want, lowered) {
 		run.result(shadowMatch)
+		return
+	}
+	if plansParsedEmptyLabelOperand(plan) {
+		// The plan carries the capture markers of a regexp group that can match nothing or of a pattern placeholder,
+		// which the translator's text does not (semantics/regexp-empty-group-label,
+		// semantics/pattern-empty-capture-label, held to Loki by their differentials): the translator is the one
+		// that differs.
+		run.result(shadowKnownDivergence)
 		return
 	}
 	run.result(shadowMismatch)

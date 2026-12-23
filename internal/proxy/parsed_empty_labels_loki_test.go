@@ -74,6 +74,17 @@ func TestRegexpEmptyGroupLabelsMatchLoki(t *testing.T) {
 		{"filter-nonempty", `sum by (g) (count_over_time({app="a"} | regexp "\"owner\":\"(?P<g>[^\"]*)\"" | g!="" [5m]))`},
 		{"by-env", `sum by (env, g) (count_over_time({app="a"} | regexp "\"owner\":\"(?P<g>[^\"]*)\"" [5m]))`},
 		{"topk", `topk(2, sum by (g) (count_over_time({app="a"} | regexp "(?P<g>x)?" [5m])))`},
+		// The empty label follows the rest of the pipeline: a later drop takes it out, a keep of other labels too, a
+		// keep that names it keeps it, a rename moves it, and a `without` aggregation drops it (Loki's without builds
+		// its series without the labels whose value is empty).
+		{"drop", `sum by (g) (count_over_time({app="a"} | regexp "(?P<g>zzz_never)?" | drop g [5m]))`},
+		{"drop-ungrouped", `count_over_time({app="a"} | regexp "\"owner\":\"(?P<g>[^\"]*)\"" | drop g [5m])`},
+		{"drop-matcher", `sum by (g) (count_over_time({app="a"} | regexp "\"owner\":\"(?P<g>[^\"]*)\"" | drop g="" [5m]))`},
+		{"keep-other", `sum by (g) (count_over_time({app="a"} | regexp "(?P<g>zzz_never)?" | keep app [5m]))`},
+		{"keep-it", `sum by (g) (count_over_time({app="a"} | regexp "(?P<g>zzz_never)?" | keep g [5m]))`},
+		{"rename", `sum by (g, h) (count_over_time({app="a"} | regexp "(?P<g>zzz_never)?" | label_format h=g [5m]))`},
+		{"without-env", `sum without (env) (count_over_time({app="a"} | regexp "(?P<g>zzz_never)?" [5m]))`},
+		{"without-it", `sum without (g) (count_over_time({app="a"} | regexp "(?P<g>zzz_never)?" [5m]))`},
 	})
 	logs := emptyLabelLogRequests(categorizedCaptures, []struct{ id, q string }{
 		{"log-empty-match", `{app="a"} | regexp "\"owner\":\"(?P<g>[^\"]*)\""`},
@@ -82,6 +93,15 @@ func TestRegexpEmptyGroupLabelsMatchLoki(t *testing.T) {
 		{"log-optional-tail", `{app="a"} | regexp "orderId: (?P<oid>[0-9a-f-]{36})(, reason: (?P<kind>[A-Z_]+))?"`},
 		{"log-anchored-nullable", `{app="a"} | regexp "(?P<g>x*)$"`},
 	})
+	// A later drop: no capture is left, so the categorized answer carries none in the stream labels and answers as
+	// Loki in both encodings. A later rename: the renamed capture is the empty label (regexpCaptureFields follows
+	// the rename), in the stream labels of the categorized answer like the captures above.
+	logs = append(logs, emptyLabelLogRequests("", []struct{ id, q string }{
+		{"log-drop", `{app="a"} | regexp "(?P<g>zzz_never)?" | drop g`},
+	})...)
+	logs = append(logs, emptyLabelLogRequests(categorizedCaptures, []struct{ id, q string }{
+		{"log-rename", `{app="a"} | regexp "(?P<g>zzz_never)?" | label_format h=g`},
+	})...)
 	compareRowsWithLoki(t, "regexp_empty_group", regexpEmptyGroupVLAnswers, emptyLabelRows, append(metrics, logs...))
 }
 
@@ -113,6 +133,8 @@ func TestPatternEmptyCaptureLabelsMatchLoki(t *testing.T) {
 		{"filter-empty", "sum by (g) (count_over_time({app=\"a\"} | pattern `<_>\"owner\":\"<g>\"<_>` | g=\"\" [5m]))"},
 		{"topk-leading-literal", "topk(3, sum by (g) (count_over_time({app=\"a\"} | pattern `\"owner\":\"<g>\"<_>` [5m])))"},
 		{"rate-by-env", "sum by (env, g) (rate({app=\"a\"} | pattern `<_>\"owner\":\"<g>\"<_>` [5m]))"},
+		{"drop", "sum by (g) (count_over_time({app=\"a\"} | pattern `<_>\"owner\":\"<g>\"<_>` | drop g [5m]))"},
+		{"rename-tail", "sum by (oid, h) (count_over_time({app=\"a\"} | pattern `orderId: <oid>, reason: <g>` | label_format h=g [5m]))"},
 	})
 	logs := emptyLabelLogRequests(categorizedCaptures, []struct{ id, q string }{
 		{"log-empty-between-quotes", "{app=\"a\"} | pattern `<_>\"owner\":\"<g>\"<_>`"},
@@ -157,6 +179,9 @@ func TestLabelFormatEmptyValueLabelsMatchLoki(t *testing.T) {
 		{"logfmt-empty-value", `sum by (x) (count_over_time({app="l"} | logfmt | label_format x="{{.key}}" [5m]))`},
 		{"no-parser-missing", `sum by (x) (count_over_time({app="l"} | label_format x="{{.missing}}" [5m]))`},
 		{"rename-missing", `sum by (x) (count_over_time({app="l"} | logfmt | label_format x=key [5m]))`},
+		{"drop-after", `sum by (x) (count_over_time({app="l"} | label_format x="{{.missing}}" | drop x [5m]))`},
+		// The text of a line filter is no stage: nothing reads it as a label_format.
+		{"filter-text", "sum by (z) (count_over_time({app=\"l\"} != \"x | format `y` as z q\" [5m]))"},
 	})
 	for _, m := range []struct{ id, q, known string }{
 		{"logfmt-ungrouped", `count_over_time({app="l"} | logfmt | label_format x="{{.key}}" [5m])`, "semantics/ungrouped-metric-after-logfmt-label-format-drops-parsed-labels"},

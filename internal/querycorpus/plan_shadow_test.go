@@ -125,7 +125,18 @@ var servedDivergences = map[string]string{
 	"semantics/label-filter-numeric-equality": "TestNumericEqualityAfterParserMatchesLoki (internal/queryplan/lower), TestPlanMatchesLokiOnLogQueries, TestPlanMatchesLokiOnMetricQueries (internal/querycorpus)",
 	knownLevelAfterStage:                      "TestLevelFilterAfterStageMatchesLoki (internal/queryplan/lower)",
 	knownStoredDottedLabel:                    "TestOTelParsedLabelFilterMatchesLoki (internal/proxy)",
+	knownRegexpEmptyGroup:                     "TestRegexpEmptyGroupLabelsMatchLoki (internal/proxy), TestPlanMatchesLokiOnLogQueries, TestPlanMatchesLokiOnMetricQueries (internal/querycorpus)",
+	knownPatternEmptyCapture:                  "TestPatternEmptyCaptureLabelsMatchLoki (internal/proxy), TestPlanMatchesLokiOnLogQueries, TestPlanMatchesLokiOnMetricQueries (internal/querycorpus)",
 }
+
+// knownRegexpEmptyGroup and knownPatternEmptyCapture are the recorded known divergences of a regexp stage whose named
+// group can match nothing, which the plan sends with its capture marker, and of a pattern stage with a named
+// placeholder, which the plan sends as the extract pipe with plain placeholders and its markers or as its regexp
+// (lower.WritesParsedEmptyLabels); the translator sends both as written.
+const (
+	knownRegexpEmptyGroup    = "semantics/regexp-empty-group-label"
+	knownPatternEmptyCapture = "semantics/pattern-empty-capture-label"
+)
 
 // knownStoredDottedLabel is the recorded known divergence of a label filter after a json or logfmt parser on a label
 // the translation reads from a stored field spelled with dots (host_id is host.id): the plan reads the stored field or
@@ -270,6 +281,16 @@ func runShadowSlices(t *testing.T, lowerFn lowering, served servedText, limit in
 			if !ok && translatorCopiesUnspacedParser(q) {
 				caseID, ok = knownUnspacedParser, true
 			}
+			emptyRegexp, emptyPattern := lower.WritesParsedEmptyLabels(plan)
+			if !ok && !routed && (emptyRegexp || emptyPattern) && !sameAsTranslator(got, legacy) {
+				// A regexp whose named group can be empty, or a pattern with a named placeholder: the plan sends the
+				// stage with its capture markers (a pattern as the extract pipe with plain placeholders), the translator
+				// as written, and the proxy serves the plan's text (lowerMetric, lowerLogSelect).
+				caseID, ok = knownRegexpEmptyGroup, true
+				if emptyPattern {
+					caseID = knownPatternEmptyCapture
+				}
+			}
 			if !ok && emptyWithoutDiffers(q, plan, prof) {
 				// A `without ()` operand: Loki keeps every series of it, the translator writes it ungrouped, and the
 				// route's reference is that text (TestEmptyWithoutOperandsKeepEverySeries holds the lowering).
@@ -364,7 +385,9 @@ func runShadowSlices(t *testing.T, lowerFn lowering, served servedText, limit in
 					// The string translator's text, or the plan's where it writes the translator's reading (a
 					// parser's series identity under a binary operation, which lowerMetric writes with the stream's
 					// series): the row stays the divergence.
-				case caseID == knownUnspacedParser && !spacedParserText(prof, expr, text):
+				case caseID == knownUnspacedParser && !emptyRegexp && !emptyPattern && !spacedParserText(prof, expr, text):
+					// (A parser the plan sends with its capture markers is the plan's own text for both spellings: held
+					// to the lowering below.)
 					fail(fmt.Sprintf("%s: %q: the proxy serves %q, the translator writes another text for the parser with the blank", prof.name, q, text))
 					continue
 				case text == translator.EncodePhysical(got):

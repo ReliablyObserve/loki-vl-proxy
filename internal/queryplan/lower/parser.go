@@ -38,7 +38,11 @@ func stagePipes(sel *queryplan.LogSelect, prof Profile, defs stageDefs) (built [
 			var set translate.CaptureSet
 			ps, set, err = parserPipes(st)
 			if set.Marker != "" || len(set.Tails) > 0 {
-				sets = append(sets, set)
+				// The set as the stages after the parser leave it: a name a later drop, keep or label_format takes out or
+				// renames is read as Loki's pipeline leaves it (translate.CaptureSet.After).
+				if after, ok := set.AfterStages(sel.Stages, i+1); ok {
+					sets = append(sets, after)
+				}
 			}
 			if err != nil && st.Type == logql.ParserUnpack && !prof.metric {
 				err = &NotLoweredError{Construct: unpackLineConstruct}

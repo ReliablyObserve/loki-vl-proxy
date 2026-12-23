@@ -126,10 +126,9 @@ func capture(name, body string) string {
 
 // regexpQuote quotes a literal for a regexp (regexp.QuoteMeta, without the import).
 func regexpQuote(s string) string {
-	const meta = `\.+*?()|[]{}^$`
 	var b strings.Builder
 	for i := 0; i < len(s); i++ {
-		if strings.IndexByte(meta, s[i]) >= 0 {
+		if isRegexpMeta(s[i]) {
 			b.WriteByte('\\')
 		}
 		b.WriteByte(s[i])
@@ -137,11 +136,22 @@ func regexpQuote(s string) string {
 	return b.String()
 }
 
-// ExtractPatternStage is the pipes of a `| pattern` stage and its capture set: `| extract_regexp` over the pattern's
-// regexp, each literal after a placeholder in a tail marker group. A pattern that starts with a placeholder matches
-// every line (Always: the placeholder takes the line up to the first literal, or all of it); one that starts with a
-// literal matches the lines that start with it, and is wrapped in its marker group. ok is false for a wildcard-only
-// pattern (NoopPattern), a pattern with no named placeholder and a text PatternRegexp rejects, which write no pipe.
+// isRegexpMeta reports whether c is a character regexp.QuoteMeta escapes.
+func isRegexpMeta(c byte) bool {
+	switch c {
+	case '\\', '.', '+', '*', '?', '(', ')', '|', '[', ']', '{', '}', '^', '$':
+		return true
+	}
+	return false
+}
+
+// ExtractPatternStage is the pipes of a `| pattern` stage and its capture set. A pattern that starts with a
+// placeholder and whose literals are bounded by characters outside a word is sent as the extract pipe with the
+// marker and repair pipes of pattern_extract.go (every line matches: Always). Any other is sent as
+// `| extract_regexp` over the pattern's regexp, each literal after a placeholder in a tail marker group: one that
+// starts with a literal matches the lines that start with it, and is wrapped in its marker group. ok is false for a
+// wildcard-only pattern (NoopPattern), a pattern with no named placeholder and a text PatternRegexp rejects, which
+// write no pipe.
 func ExtractPatternStage(text string) ([]logsql.Pipe, CaptureSet, bool) {
 	if NoopPattern(text) {
 		return nil, CaptureSet{}, false
@@ -150,6 +160,17 @@ func ExtractPatternStage(text string) ([]logsql.Pipe, CaptureSet, bool) {
 	if len(names) == 0 {
 		return nil, CaptureSet{}, false
 	}
+	if parts, ok := parsePatternParts(text); ok && parts.extractable() {
+		pipes, set := parts.extractPipes(captureMarker(text))
+		return pipes, set, true
+	}
+	return patternRegexpStage(text, names)
+}
+
+// patternRegexpStage is the regexp form of a `| pattern` stage (ExtractPatternStage): `| extract_regexp` over the
+// pattern's regexp with a tail marker group per literal after a placeholder, wrapped in the lead marker group for a
+// pattern that starts with a literal. names are the pattern's placeholder names.
+func patternRegexpStage(text string, names []string) ([]logsql.Pipe, CaptureSet, bool) {
 	plain, ok := PatternRegexp(text)
 	if !ok {
 		return nil, CaptureSet{}, false

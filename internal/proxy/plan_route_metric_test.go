@@ -669,7 +669,7 @@ func routeStatsText(q string, route lower.MetricRoute, phase string, start time.
 	text := route.Text
 	if route.Identity && !strings.Contains(text, "| stats by (") {
 		// The grouping text is the handlers' builder; that the series keep their identity is the route's.
-		text = addStatsByStreamClause(text, nil)
+		text = addStatsByStreamClause(text, nil, nil)
 	}
 	if route.ExtremeText && route.Window != lower.WindowBuckets {
 		// The stats a range up to the step or an instant query sends pick the row's text where their shape takes the

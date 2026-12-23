@@ -5,8 +5,8 @@ import (
 	"hash/fnv"
 	"regexp/syntax"
 	"strconv"
-	"strings"
 
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
 )
 
@@ -17,8 +17,12 @@ import (
 // groups) leave an empty field out: read back, "no value" cannot tell the two apart. A capture set says how the
 // proxy tells them apart for one stage: by a marker field the stage writes on the lines it matched, by the regexp
 // matching every line, or not at all where no group can be empty (then no value is no match, as before). A
-// `| pattern` stage (pattern_regexp.go) sets its placeholders up to the first literal the line lacks: a tail marker
-// per literal tells how far the line matched.
+// `| pattern` stage (pattern_extract.go, pattern_regexp.go) sets its placeholders up to the first literal the line
+// lacks: a tail marker per literal tells how far the line matched.
+//
+// A set is read from the typed stage (the parsed query the request's validation kept, or the plan's node), and the
+// stages after it change it as Loki runs them (After): a drop takes its names out, a keep leaves only the kept ones,
+// a label_format moves a renamed name. Nothing reads a set back from the LogsQL text the proxy sends.
 
 // CaptureSet is the labels a `| regexp` or `| pattern` stage sets on a line it matches, and how a row of
 // VictoriaLogs' answer tells that it matched the line, and how far.
@@ -33,7 +37,7 @@ type CaptureSet struct {
 	Always bool
 	// Tails are the names set only where the row holds the tail's marker (a pattern's literal that was found), in
 	// pattern order: a tail after one whose marker the row lacks is not set either. The names before the first
-	// tail are set on every matched row.
+	// tail are set on every matched row. A tail may name nothing: its marker then only tells how far a row matched.
 	Tails []CaptureTail
 	// Format is the set of a label_format's templates: the labels it writes on every line (Always), whatever the
 	// template renders, empty included. A label_format writes a label of any name, a stream label's too.
@@ -59,10 +63,7 @@ func (c CaptureSet) SetsOn(markerValue string) bool {
 // held tells how far the row matched, whether or not the row carries the markers before it (a stats group carries
 // the markers its by() names, MarkersFor).
 func (c CaptureSet) SetNames(markerValue func(string) string) []string {
-	head := len(c.Names)
-	for _, tail := range c.Tails {
-		head -= len(tail.Names)
-	}
+	head := c.head()
 	depth := 0
 	for k, tail := range c.Tails {
 		if markerValue(tail.Marker) != "" {
@@ -83,19 +84,24 @@ func (c CaptureSet) SetNames(markerValue func(string) string) []string {
 	return c.Names[:n]
 }
 
+// head is how many of Names are set on every matched row (the names before the first tail).
+func (c CaptureSet) head() int {
+	head := len(c.Names)
+	for _, tail := range c.Tails {
+		head -= len(tail.Names)
+	}
+	return head
+}
+
 // MarkersFor are the markers that tell whether the stage set the labels among names on a row: the lead marker when
 // names holds a head name (one set on every matched row), and the marker of each tail that holds one of names. A
 // stats grouping by these alone puts the rows that set the same of its labels in one group: with the markers of
 // the other tails, the rows that matched to different depths before a label's literal would be groups of their own,
 // each the same Loki series.
 func (c CaptureSet) MarkersFor(names []string) []string {
-	head := len(c.Names)
-	for _, tail := range c.Tails {
-		head -= len(tail.Names)
-	}
 	var out []string
 	if c.Marker != "" {
-		for _, name := range c.Names[:head] {
+		for _, name := range c.Names[:c.head()] {
 			if contains(names, name) {
 				out = append(out, c.Marker)
 				break
@@ -129,11 +135,107 @@ func (c CaptureSet) Markers() []string {
 // line.
 func (c CaptureSet) Decided() bool { return c.Always || c.Marker != "" }
 
+// After is the set as a later stage of the pipeline leaves it, as Loki runs the stage: a drop takes out the names it
+// drops, a keep the names it does not keep, and a label_format moves a renamed name to its target and takes out a
+// name it writes (the label then holds what the stage wrote). A drop or keep matcher on a name of the set is read
+// against the empty value the stage set: `name=""` or a regexp that matches the empty string drops the name under
+// drop and keeps it under keep, any other matcher leaves it the other way. Every other stage leaves the set as it is.
+func (c CaptureSet) After(st logql.Stage) CaptureSet {
+	switch s := st.(type) {
+	case *logql.DropStage:
+		return c.mapNames(func(name string) (string, bool) {
+			return name, !contains(s.Labels, name) && !matchesEmpty(s.Matchers, name)
+		})
+	case *logql.KeepStage:
+		return c.mapNames(func(name string) (string, bool) {
+			return name, contains(s.Labels, name) || matchesEmpty(s.Matchers, name)
+		})
+	case *logql.LabelFormatStage:
+		out := c
+		for _, f := range s.Formats {
+			out = out.mapNames(func(name string) (string, bool) {
+				switch {
+				case f.Rename && name == f.Value:
+					return f.Name, true
+				case name == f.Name:
+					// A rename's target takes the source's value, a template's label what it renders.
+					return "", false
+				}
+				return name, true
+			})
+		}
+		return out
+	}
+	return c
+}
+
+// AfterStages is set as the stages from `from` on leave it (After); ok is false when no name is left.
+func (c CaptureSet) AfterStages(stages []logql.Stage, from int) (CaptureSet, bool) {
+	for _, st := range stages[from:] {
+		c = c.After(st)
+	}
+	return c, len(c.Names) > 0
+}
+
+// mapNames is the set with each name mapped by f (a name f drops left out, the markers kept): the head names, then
+// each tail's, each once.
+func (c CaptureSet) mapNames(f func(string) (string, bool)) CaptureSet {
+	out := CaptureSet{Marker: c.Marker, Always: c.Always, Format: c.Format}
+	add := func(name string) (string, bool) {
+		mapped, ok := f(name)
+		if !ok || contains(out.Names, mapped) {
+			return "", false
+		}
+		out.Names = append(out.Names, mapped)
+		return mapped, true
+	}
+	for _, name := range c.Names[:c.head()] {
+		add(name)
+	}
+	for _, tail := range c.Tails {
+		t := CaptureTail{Marker: tail.Marker}
+		for _, name := range tail.Names {
+			if mapped, ok := add(name); ok {
+				t.Names = append(t.Names, mapped)
+			}
+		}
+		out.Tails = append(out.Tails, t)
+	}
+	return out
+}
+
+// matchesEmpty reports whether a drop or keep matcher on name matches the empty value: `=` with an empty value, `!=`
+// with another, `=~` with a regexp that matches the empty string, `!~` with one that does not. A regexp Go does not
+// read matches nothing.
+func matchesEmpty(matchers []logql.DropMatcher, name string) bool {
+	for _, m := range matchers {
+		if m.Name != name {
+			continue
+		}
+		switch m.Op {
+		case "=":
+			if m.Value == "" {
+				return true
+			}
+		case "!=":
+			if m.Value != "" {
+				return true
+			}
+		case "=~", "!~":
+			re, err := syntax.Parse(m.Value, syntax.Perl)
+			if err == nil && nullable(re) == (m.Op == "=~") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // captureMarkerPrefix starts the marker field of a stage; the proxy leaves every __lvp_ field out of its answers.
 const captureMarkerPrefix = "__lvp_rm_"
 
-// captureMarker is the marker field of a stage, from the text of its regexp: two stages with one regexp share it,
-// and set the same labels.
+// captureMarker is the marker field of a stage, from the text of its regexp or pattern: two stages with one text
+// share it, and set the same labels.
 func captureMarker(pattern string) string {
 	h := fnv.New64a()
 	h.Write([]byte(pattern))
@@ -281,160 +383,13 @@ func namedGroupMayBeEmpty(re *syntax.Regexp, optional bool) bool {
 }
 
 // IsCaptureMarker reports whether a field is a capture marker: the proxy's own, never a label of an answer.
-func IsCaptureMarker(field string) bool { return strings.HasPrefix(field, captureMarkerPrefix) }
-
-// setOfGroups is the capture set of a regexp the proxy wrote, read from its group names in order: a first name
-// that is a marker is the lead marker (the regexp is wrapped in it); a later marker name opens a tail; the other
-// names are the labels, those before the first tail the head's.
-func setOfGroups(names []string, always bool) CaptureSet {
-	set := CaptureSet{Always: always}
-	for i, n := range names {
-		switch {
-		case !IsCaptureMarker(n):
-			set.Names = append(set.Names, n)
-			if len(set.Tails) > 0 {
-				tail := &set.Tails[len(set.Tails)-1]
-				tail.Names = append(tail.Names, n)
-			}
-		case i == 0 && !always:
-			set.Marker = n
-		default:
-			set.Tails = append(set.Tails, CaptureTail{Marker: n})
-		}
-	}
-	return set
+func IsCaptureMarker(field string) bool {
+	return len(field) >= len(captureMarkerPrefix) && field[:len(captureMarkerPrefix)] == captureMarkerPrefix
 }
 
-// LogsQLCaptureSets are the decided capture sets (Decided) the pipes of a LogsQL text carry: an extract_regexp
-// of a regexp wrapped in its marker group, one followed by its format marker pipe, one that matches every line
-// (Always), and the label a label_format's template writes (`| format "<template>" as <label>`, Format). A reader
-// of a stats answer that has the LogsQL alone reads the sets from it.
-func LogsQLCaptureSets(logsql string) []CaptureSet {
-	const pipe = "| extract_regexp "
-	var sets []CaptureSet
-	sets = append(sets, formatCaptureSets(logsql)...)
-	for rest := logsql; ; {
-		i := strings.Index(rest, pipe)
-		if i < 0 {
-			return sets
-		}
-		rest = rest[i+len(pipe):]
-		quoted, err := strconv.QuotedPrefix(rest)
-		if err != nil {
-			continue
-		}
-		pattern, err := strconv.Unquote(quoted)
-		if err != nil {
-			continue
-		}
-		rest = rest[len(quoted):]
-		if strings.HasPrefix(pattern, "(?P<"+captureMarkerPrefix) {
-			if set := setOfGroups(RegexpCaptureNames(pattern), false); set.Marker != "" {
-				sets = append(sets, set)
-			}
-			continue
-		}
-		if strings.Contains(pattern, "(?P<"+captureMarkerPrefix) {
-			// A pattern that matches every line, with the tail markers of its literals.
-			sets = append(sets, setOfGroups(RegexpCaptureNames(pattern), true))
-			continue
-		}
-		set := RegexpCaptureSet(pattern)
-		switch {
-		case set.Always:
-			sets = append(sets, set)
-		case set.Marker != "" && strings.HasPrefix(rest, " | format if (_msg:~") && strings.Contains(rest, " as "+set.Marker):
-			sets = append(sets, set)
-		}
-	}
-}
-
-// formatCaptureSets are the sets of the label_format templates of a LogsQL text: each `| format "<template>" as
-// <label>` pipe without a condition (a rename is written with one, and only where the source exists) and with a
-// label that is not the proxy's own writes its label on every line. The proxy's own format pipes are left out: a
-// label with a _ prefix, a pipe with a flag (label_format writes none) and a template that reads only the proxy's
-// scratch fields (`__` prefix), such as the detected_level chain's `format "<__dl>" as detected_level`.
-func formatCaptureSets(logsql string) []CaptureSet {
-	const pipe = "| format "
-	var sets []CaptureSet
-	for rest := logsql; ; {
-		i := strings.Index(rest, pipe)
-		if i < 0 {
-			return sets
-		}
-		rest = rest[i+len(pipe):]
-		quoted, err := strconv.QuotedPrefix(rest)
-		if err != nil {
-			continue
-		}
-		template, err := strconv.Unquote(quoted)
-		if err != nil {
-			continue
-		}
-		rest = rest[len(quoted):]
-		if !strings.HasPrefix(rest, " as ") {
-			continue
-		}
-		name := rest[len(" as "):]
-		if end := strings.IndexAny(name, " |"); end >= 0 {
-			name = name[:end]
-		}
-		if name == "" || strings.HasPrefix(name, "_") || formatPipeHasFlag(rest[len(" as ")+len(name):]) ||
-			templateReadsOnlyScratch(template) {
-			continue
-		}
-		sets = append(sets, CaptureSet{Names: []string{name}, Always: true, Format: true})
-	}
-}
-
-// formatPipeHasFlag reports whether the text after a format pipe's result field starts with one of the pipe's
-// flags, which the proxy writes on its own pipes and never on a label_format template.
-func formatPipeHasFlag(after string) bool {
-	return strings.HasPrefix(after, " keep_original_fields") || strings.HasPrefix(after, " skip_empty_results")
-}
-
-// templateReadsOnlyScratch reports whether a format template reads at least one field and every field it reads is
-// one of the proxy's scratch fields (a __ prefix).
-func templateReadsOnlyScratch(template string) bool {
-	fields := 0
-	for rest := template; ; {
-		open := strings.IndexByte(rest, '<')
-		if open < 0 {
-			return fields > 0
-		}
-		rest = rest[open+1:]
-		end := strings.IndexByte(rest, '>')
-		if end < 0 {
-			return fields > 0
-		}
-		if !strings.HasPrefix(rest[:end], "__") {
-			return false
-		}
-		fields++
-		rest = rest[end+1:]
-	}
-}
-
-// ByLabelsWithCaptureMarkers is a comma-separated by() list of a stats pipe over logsql with the markers that decide
-// its labels (CaptureSet.MarkersFor) appended, so the stats groups tell a label a stage set empty from one it did not
-// set: the proxy reads the markers back and leaves them out of the answer.
-func ByLabelsWithCaptureMarkers(logsql, byLabels string) string {
-	if byLabels == "" || !strings.Contains(logsql, captureMarkerPrefix) {
-		return byLabels
-	}
-	labels := strings.Split(byLabels, ",")
-	for i := range labels {
-		labels[i] = strings.TrimSpace(labels[i])
-	}
-	for _, marker := range LabelsWithCaptureMarkers(LogsQLCaptureSets(logsql), labels)[len(labels):] {
-		byLabels += ", " + marker
-	}
-	return byLabels
-}
-
-// LabelsWithCaptureMarkers is ByLabelsWithCaptureMarkers over a list of by() labels and the sets of the pipes they
-// group: the list with the markers that decide its labels (CaptureSet.MarkersFor) appended, or the list itself when
-// no set names one of them.
+// LabelsWithCaptureMarkers is a list of by() labels of a stats pipe with the markers that decide its labels
+// (CaptureSet.MarkersFor) appended, so the stats groups tell a label a stage set empty from one it did not set; or
+// the list itself when no set names one of them. The proxy reads the markers back and leaves them out of the answer.
 func LabelsWithCaptureMarkers(sets []CaptureSet, labels []string) []string {
 	out := labels
 	for _, set := range sets {

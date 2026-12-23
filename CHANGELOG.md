@@ -28,12 +28,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `<_>"owner":"<g>"<_>` [5m]))` answered the lines with `"owner":""` in `{g=","}` on a JSON line (VictoriaLogs'
   extract pipe read the closing quote as the start of a quoted string) or in `{}` on a line such as `"owner":"", x`,
   and gave `"owner":"bob", x` no label at all; it answers `{g=""}` and `{g="bob"}` now. A leading literal must start
-  the line, as in Loki, where VictoriaLogs' extract found it anywhere. The stage is sent as the regexp of the pattern
-  (`extract_regexp`, each placeholder a lazy group up to its literal, each literal after a placeholder in a marker
-  group of the proxy's own), so a placeholder after a literal the line lacks stays unset and the one before it takes
-  the rest of the line, as before; a stats read groups by the marker of the literal before each placeholder it
-  groups by, and by no other. The log answer's stream labels and the ungrouped range function's series carry the
-  empty label the same way.
+  the line, as in Loki, where VictoriaLogs' extract found it anywhere. A pattern that starts with a placeholder and
+  whose literals begin and end outside a word is still sent as VictoriaLogs' extract pipe, its placeholders written
+  with the `plain` option, followed by a marker per named placeholder (`format if (g:"" and seq(...)) "1" as
+  <marker>`, written where the placeholder is empty and the line holds the literals before it in order) and, for a
+  placeholder another literal follows, a second extract that gives it the rest of the line where that literal is
+  missing, as Loki does; the searches run on the rows whose placeholder is empty alone, and a stats read groups by
+  the marker of each placeholder it groups by, which it never answers. On a 300,000-line nginx corpus
+  (VictoriaLogs v1.56.0) the pipes cost 8-10% over the bare extract pipe. Any other pattern (a leading literal, a
+  literal that ends in a letter, digit or underscore) is sent as its regexp (`extract_regexp`, each placeholder a
+  lazy group up to its literal, each literal after a placeholder in a marker group). The log answer's stream labels
+  and the ungrouped range function's series carry the empty label the same way.
+- The empty label of a `| regexp` group, a `| pattern` placeholder or a `label_format` template follows the rest of
+  the pipeline as it does in Loki: `| drop g` and `| drop g=""` take it out, `| keep app` leaves it out and
+  `| keep g` keeps it, `| label_format h=g` moves it to `h`, and a `sum without (env)` leaves it out of its series
+  (Loki's `without` builds a series without the labels whose value is empty). A line filter whose text spells a
+  stage (`!= "x | format ... as z q"`) sets no label.
 - A `label_format` template that renders nothing writes its label with an empty value, as in Loki. `sum by (x)
   (count_over_time({app="a"} | json | label_format x="{{.platform}}" [5m]))` answered the lines without a
   platform key in `{}`; it answers them in `{x=""}` now, and `label_format x="{{.owner}}"` answers the lines whose

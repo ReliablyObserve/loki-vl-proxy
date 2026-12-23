@@ -122,7 +122,7 @@ func newLogQueryShape(query string) logQueryShape {
 		sets := queryCaptureSets(query)
 		shape := logQueryShape{
 			classifyAsParsed: hasLabelParserStage(query) || formatSetsIn(sets),
-			captureFields:    regexpCaptureFields(query),
+			captureFields:    queryRenamedCaptureFields(query),
 			captureSets:      sets,
 			lineFields:       logQueryLineFields(query),
 			fingerprint:      logQueryShapeFingerprint(responseKeyFences(nil, query, responseKeyLogWindowShape) + query),
@@ -140,7 +140,7 @@ func newLogQueryShape(query string) logQueryShape {
 		parsed:           true,
 		pipeline:         lq.Pipeline,
 		jsonLineErrors:   logParseErrorLabels(lq.Pipeline),
-		captureFields:    pipelineRegexpCaptureFields(lq.Pipeline),
+		captureFields:    renamedCaptureFields(lq.Pipeline),
 		captureSets:      pipelineCaptureSets(lq.Pipeline),
 		lineFields:       pipelineLineFields(lq.Pipeline),
 		fingerprint:      logQueryShapeFingerprint(responseKeyFences(nil, query, responseKeyLogWindowShape) + strings.Join(stages, "\n")),

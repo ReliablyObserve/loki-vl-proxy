@@ -225,8 +225,8 @@ func TestRouteOperandCutDeclines(t *testing.T) {
 	}
 }
 
-// patternPipeWithMarker is the extract_regexp pipe of a `| pattern` stage followed by `| stats by (<by>, <tail
-// markers>)`: the markers of the pattern's literals that decide the by() placeholders join the grouping
+// patternPipeWithMarker is the pipes of a `| pattern` stage (translate.ExtractPatternStage) followed by `| stats by
+// (<by>, <tail markers>)`: the markers of the pattern's literals that decide the by() placeholders join the grouping
 // (semantics/pattern-empty-capture-label, translate.CaptureSet.MarkersFor).
 func patternPipeWithMarker(text, by string) string {
 	pipes, set, _ := translate.ExtractPatternStage(text)
@@ -237,5 +237,5 @@ func patternPipeWithMarker(text, by string) string {
 	for _, marker := range set.MarkersFor(labels) {
 		by += ", " + marker
 	}
-	return pipes[0].String() + " | stats by (" + by + ")"
+	return pipesText(pipes) + " | stats by (" + by + ")"
 }

@@ -110,7 +110,7 @@ func TestTranslateLogQL(t *testing.T) {
 		{
 			name:  "pattern parser",
 			logql: `{app="nginx"} | pattern "<ip> - - <_>"`,
-			want:  `app:="nginx" ` + patternPipe(`<ip> - - <_>`),
+			want:  `app:="nginx" | extract "<ip> - - <_>"`,
 		},
 		{
 			name:  "pattern wildcard no-op is dropped",
@@ -228,7 +228,7 @@ func TestTranslateLogQL(t *testing.T) {
 		{
 			name:  "drilldown pattern stats query shape",
 			logql: `{foo="bar"} |> ` + "`" + `test <_> pattern` + "`" + ` | pattern ` + "`" + `test <field_1> pattern` + "`" + ` | keep field_1 | line_format ""`,
-			want:  `foo:="bar" _msg:~"test " _msg:~" pattern" ~"(?s)test .+ pattern$" | extract "test <plain:__lvp_pf0_1> pattern<plain:__lvp_pf0_r>" from _msg | filter __lvp_pf0_1:* __lvp_pf0_r:"" | delete __lvp_pf* ` + patternPipe(`test <field_1> pattern`) + ` | fields _time, _msg, _stream, field_1 | format ""`,
+			want:  `foo:="bar" _msg:~"test " _msg:~" pattern" ~"(?s)test .+ pattern$" | extract "test <plain:__lvp_pf0_1> pattern<plain:__lvp_pf0_r>" from _msg | filter __lvp_pf0_1:* __lvp_pf0_r:"" | delete __lvp_pf* | extract "test <field_1> pattern" | fields _time, _msg, _stream, field_1 | format ""`,
 		},
 		{
 			name:  "json then drop",

@@ -293,7 +293,7 @@ func (p *Proxy) streamLogQuery(ctx context.Context, w http.ResponseWriter, resp 
 		metadataMapPool.Put(pfBuf2)
 	}()
 
-	captureFields := regexpCaptureFields(originalQuery)
+	captureFields := queryRenamedCaptureFields(originalQuery)
 	captureSets := queryCaptureSets(originalQuery)
 	jsonLineErrors := logQueryJSONLineErrors(originalQuery)
 	lineFields := logQueryLineFields(originalQuery)
@@ -753,7 +753,7 @@ func (p *Proxy) vlReaderToLokiStreams(ctx context.Context, r io.Reader, original
 	classifyAsParsed := hasLabelParserStage(originalQuery) || formatSetsIn(captureSets)
 	exposure := p.lineFieldExposure(originalQuery)
 	mergeParsed := mergesParsedStreamLabels(classifyAsParsed, categorizedLabels, emitStructuredMetadata)
-	captureFields := regexpCaptureFields(originalQuery)
+	captureFields := queryRenamedCaptureFields(originalQuery)
 	jsonLineErrors := logQueryJSONLineErrors(originalQuery)
 	mergeParsed, captureFields, mergeMetadata := exposure.streamLabelMerge(mergeParsed, captureFields, categorizedLabels, emitStructuredMetadata)
 	lineFields := logQueryLineFields(originalQuery)

@@ -190,7 +190,7 @@ func TestOuterFoldMatrixEdges(t *testing.T) {
 		{"sum by a missing label folds all", "sum", &logqlpkg.Grouping{Labels: []string{"nope"}}, map[string]map[int]string{"": {0: "6", 1: "9", 2: "6"}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			folded := applyWithoutGrouping(body, foldExcludeLabels(body, tc.group), tc.op)
+			folded := applyWithoutGrouping(body, foldExcludeLabels(body, tc.group), tc.op, tc.group != nil && tc.group.Without)
 			if !sameFoldedSeries(t, folded, tc.want) {
 				t.Fatalf("got %s, want %v", folded, tc.want)
 			}

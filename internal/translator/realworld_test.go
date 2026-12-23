@@ -132,7 +132,7 @@ func TestRealWorld_MultiStage(t *testing.T) {
 		{
 			name:  "pattern then filter then drop",
 			logql: `{job="nginx"} | pattern "<ip> - - <_> <method> <uri> <status>" | status >= 400 | drop ip`,
-			want:  `job:="nginx" ` + patternPipe(`<ip> - - <_> <method> <uri> <status>`) + ` | filter status:>=400 | delete ip`,
+			want:  `job:="nginx" | extract "<ip> - - <_> <method> <uri> <status>" | filter status:>=400 | delete ip`,
 		},
 		{
 			// detected_level before any parser: inject | unpack_logfmt so the filter

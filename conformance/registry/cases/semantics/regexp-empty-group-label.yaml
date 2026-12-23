@@ -31,7 +31,10 @@ why: |
   (translate.CaptureSet, setEmptyCaptures): on the log routes, the raw-row metric
   routes and the stats route for the always-matching case. A regexp none of whose
   groups can be empty is sent and read as before (an empty value is a line not
-  matched). Measured on a stack (Loki 3.7.10, VictoriaLogs v1.56.0) on the lines
+  matched). The empty label follows a later drop, keep, label_format rename
+  and a `without` aggregation as in Loki (translate.CaptureSet.After); the
+  typed lowering writes the marker form and the proxy serves its text for the
+  stage, the string translator sends the regexp as written. Measured on a stack (Loki 3.7.10, VictoriaLogs v1.56.0) on the lines
   of TestRegexpEmptyGroupLabelsMatchLoki before the fix: `{}=6` for the sum above
   where Loki answers `{g=""}=1, {}=5`.
 request:

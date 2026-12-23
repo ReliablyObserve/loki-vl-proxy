@@ -1,6 +1,7 @@
 package translate
 
 import (
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
 	"reflect"
 	"regexp"
 	"strings"
@@ -113,40 +114,63 @@ func TestCaptureSetSetsOn(t *testing.T) {
 // ByLabelsWithCaptureMarkers appends to a by() list the markers that decide its labels (CaptureSet.MarkersFor).
 //
 // conformance: semantics/regexp-empty-group-label, semantics/pattern-empty-capture-label, semantics/label-format-empty-value-label
-func TestLogsQLCaptureSets(t *testing.T) {
-	wrapped, set := ExtractRegexpStage(`"owner":"(?P<g>[^"]*)"`)
-	pat, pset, _ := ExtractPatternStage(`orderId: <oid>, reason: <g>`)
-	always, aset := ExtractRegexpStage(`(?P<g>x)?`)
-	anchored, anset := ExtractRegexpStage(`(?P<g>x*)$`)
-	text := `app:="a" ` + wrapped[0].String() + ` ` + pat[0].String() + ` ` + always[0].String() + ` ` +
-		anchored[0].String() + ` ` + anchored[1].String() +
-		` | format "<platform>" as x | format if (src:*) "<src>" as dst skip_empty_results | delete src` +
-		` | format "<n>" as __lvp_s | format "line <a>" | unpack_json` +
-		` | format "<__dl>" as detected_level | format "<svc>" as service_name keep_original_fields`
-	got := LogsQLCaptureSets(text)
-	want := []CaptureSet{{Names: []string{"x"}, Always: true, Format: true}, set, pset, aset, anset}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("LogsQLCaptureSets:\n got %+v\nwant %+v", got, want)
+// A later stage changes a set as Loki runs it: a drop takes its names out (a matcher on the empty value too), a keep
+// leaves the kept names (bare or matched by `=""`, `=~` over a regexp that matches the empty string), a label_format
+// moves a renamed name to its target and takes out a name a template writes; the markers stay, and the tails keep
+// their order. A set with no name left is left out (AfterStages).
+func TestCaptureSetAfter(t *testing.T) {
+	stages := func(q string) []logql.Stage {
+		lq, err := logql.ParseLogQuery(q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return lq.Pipeline
 	}
-	// g is a head name of the regexps' sets (their lead markers) and a tail name of the pattern's (the tail's marker,
-	// not the lead); oid is the pattern's head name (the lead marker alone).
-	by := ByLabelsWithCaptureMarkers(text, "g, _stream")
-	if want := "g, _stream, " + set.Marker + ", " + pset.Tails[0].Marker + ", " + anset.Marker; by != want {
-		t.Errorf("ByLabelsWithCaptureMarkers = %q, want %q", by, want)
-	}
-	if by := ByLabelsWithCaptureMarkers(text, "oid"); by != "oid, "+pset.Marker {
-		t.Errorf("ByLabelsWithCaptureMarkers(oid) = %q", by)
-	}
-	if by := ByLabelsWithCaptureMarkers(text, "x, env"); by != "x, env" {
-		t.Errorf("ByLabelsWithCaptureMarkers(x, env) = %q: a format set has no marker", by)
-	}
-	if got := LogsQLCaptureSets(`app:="a" | format "<__dl>" as detected_level | stats by (detected_level) count() as c`); len(got) != 0 {
-		t.Errorf("LogsQLCaptureSets(detected_level chain) = %+v, want none: the proxy's own format pipe is no label_format", got)
-	}
-	if got := LogsQLCaptureSets(`app:="a" | format "<__j_level>" as level | format "lit" as x`); !reflect.DeepEqual(got, []CaptureSet{{Names: []string{"x"}, Always: true, Format: true}}) {
-		t.Errorf("LogsQLCaptureSets(scratch template and literal template) = %+v, want only x", got)
-	}
-	if by := ByLabelsWithCaptureMarkers(`app:="a" | unpack_json`, "g"); by != "g" {
-		t.Errorf("ByLabelsWithCaptureMarkers without a set = %q", by)
+	_, pset, _ := ExtractPatternStage(`<_>"owner":"<g>"<_>`)
+	_, two, _ := ExtractPatternStage(`<_>: <oid>, reason: <g>`)
+	_, set := ExtractRegexpStage(`"owner":"(?P<g>[^"]*)"`)
+	for _, tc := range []struct {
+		name  string
+		set   CaptureSet
+		q     string
+		names []string
+		tails [][]string
+	}{
+		{"drop", set, `{a="b"} | regexp "x" | drop g`, nil, nil},
+		{"drop other", set, `{a="b"} | regexp "x" | drop h`, []string{"g"}, nil},
+		{"drop matcher empty", set, `{a="b"} | regexp "x" | drop g=""`, nil, nil},
+		{"drop matcher other", set, `{a="b"} | regexp "x" | drop g="x"`, []string{"g"}, nil},
+		{"drop matcher nullable regexp", set, `{a="b"} | regexp "x" | drop g=~"x*"`, nil, nil},
+		{"keep", set, `{a="b"} | regexp "x" | keep app`, nil, nil},
+		{"keep it", set, `{a="b"} | regexp "x" | keep g, app`, []string{"g"}, nil},
+		{"keep matcher empty", set, `{a="b"} | regexp "x" | keep g=""`, []string{"g"}, nil},
+		{"keep matcher other", set, `{a="b"} | regexp "x" | keep g!=""`, nil, nil},
+		{"rename", set, `{a="b"} | regexp "x" | label_format h=g`, []string{"h"}, nil},
+		{"template over it", set, `{a="b"} | regexp "x" | label_format g="{{.h}}"`, nil, nil},
+		{"template other", set, `{a="b"} | regexp "x" | label_format x="{{.g}}"`, []string{"g"}, nil},
+		{"line filter", set, `{a="b"} | regexp "x" |= "y" | g=""`, []string{"g"}, nil},
+		{"pattern tail dropped", pset, `{a="b"} | pattern "x" | drop g`, nil, [][]string{nil, nil}},
+		{"pattern tail renamed", pset, `{a="b"} | pattern "x" | label_format h=g`, []string{"h"}, [][]string{{"h"}, nil}},
+		{"two tails keep second", two, `{a="b"} | pattern "x" | keep g`, []string{"g"}, [][]string{nil, {"g"}}},
+	} {
+		got, ok := tc.set.AfterStages(stages(tc.q), 1)
+		if ok != (len(tc.names) > 0) || !reflect.DeepEqual(got.Names, tc.names) || got.Marker != tc.set.Marker || got.Always != tc.set.Always {
+			t.Errorf("%s: %+v (ok %v), want names %v", tc.name, got, ok, tc.names)
+		}
+		if len(got.Tails) != len(tc.set.Tails) {
+			t.Errorf("%s: %d tails, want %d", tc.name, len(got.Tails), len(tc.set.Tails))
+			continue
+		}
+		for k, tail := range got.Tails {
+			var want []string
+			if tc.tails != nil {
+				want = tc.tails[k]
+			} else if k < len(tc.set.Tails) && len(tc.names) > 0 {
+				want = tc.set.Tails[k].Names
+			}
+			if tail.Marker != tc.set.Tails[k].Marker || !reflect.DeepEqual(tail.Names, want) {
+				t.Errorf("%s: tail %d %+v, want names %v", tc.name, k, tail, want)
+			}
+		}
 	}
 }

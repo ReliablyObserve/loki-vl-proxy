@@ -353,7 +353,7 @@ func TestApplyWithoutGroupingNaNMinMax(t *testing.T) {
 			for i := range series {
 				series[i].metric = map[string]string{"app": "a", "pod": series[i].metric["pod"]}
 			}
-			body := applyWithoutGrouping(foldBody(series, instant), []string{"pod"}, tc.op)
+			body := applyWithoutGrouping(foldBody(series, instant), []string{"pod"}, tc.op, true)
 			got := foldResult(t, body)
 			if len(got) != 1 || fmt.Sprint(got[0].points[0][1]) != tc.want {
 				t.Errorf("%s %v instant=%v: got %v, want %s", tc.op, tc.values, instant, got, tc.want)

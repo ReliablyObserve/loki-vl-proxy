@@ -430,6 +430,8 @@ func innermostWithout(logql string) bool {
 }
 
 func (p *Proxy) handleStatsCompatRange(w http.ResponseWriter, r *http.Request, originalLogql string, stats physical.VLStats) bool {
+	// The capture sets of the query's regexp and pattern stages, for the stats readers (captureSetsFrom).
+	r = r.WithContext(withCaptureSets(r.Context(), metricCaptureSets(originalLogql)))
 	// A stats query answered as translated (statsNative: a stdvar_over_time's
 	// standard deviation, squared by the caller) takes only the window
 	// evaluator, for the function the stats compute: its windows merge from
@@ -628,6 +630,7 @@ func instantDropAnsweredByStats(baseQuery, originalLogql string) bool {
 }
 
 func (p *Proxy) handleStatsCompatInstant(w http.ResponseWriter, r *http.Request, originalLogql string, stats physical.VLStats) bool {
+	r = r.WithContext(withCaptureSets(r.Context(), metricCaptureSets(originalLogql)))
 	if statsNative(r.Context()) {
 		return false
 	}
@@ -1889,11 +1892,12 @@ func (p *Proxy) collectRangeMetricHitsAux(
 	// Build LogsQL stats query so VL returns pre-aggregated bucket values.
 	// stats_query_range understands stream labels (stored in _stream), unlike /hits.
 	by := " | stats "
+	// The request's capture sets (withCaptureSets, from its query): a by() label a regexp or pattern stage sets has
+	// its marker join the grouping (translate.LabelsWithCaptureMarkers).
+	markedSets := captureSetsFrom(ctx)
 	if len(groupBy) > 0 && !byExplicit {
-		// A by() label a regexp stage sets: its marker joins the grouping (translate.LabelsWithCaptureMarkers).
-		by = statsByText(translate.LabelsWithCaptureMarkers(translate.LogsQLCaptureSets(baseQuery), groupBy))
+		by = statsByText(translate.LabelsWithCaptureMarkers(markedSets, groupBy))
 	}
-	markedSets := translate.LogsQLCaptureSets(baseQuery)
 	// first and last over time read the row's value with a second stats of the
 	// same groups (rowBucketPick).
 	pick := rowBucketPick(statsAggFunc, by)
@@ -2310,8 +2314,8 @@ func (p *Proxy) collectRangeMetricSamples(ctx context.Context, baseQuery string,
 	streamIdentity := slices.Contains(groupBy, "_stream") && slices.Contains(groupBy, "level") && slices.Contains(groupBy, "detected_level")
 	// A filter after the unwrap that keeps only the rejected samples reads the rows the counting gate flags.
 	baseQuery = unwrapRejectedOnlyRows(baseQuery)
-	// The capture sets of the query's regexp stages (translate.LogsQLCaptureSets): the by() labels they set empty.
-	captures := translate.LogsQLCaptureSets(baseQuery)
+	// The request's capture sets (withCaptureSets, from its query): the by() labels a regexp or pattern stage set empty.
+	captures := captureSetsFrom(ctx)
 	precheckQuery := baseQuery
 	lt := p.labelsFor(ctx)
 	if streamIdentity {
@@ -4089,7 +4093,7 @@ func foldUngroupedSum(w http.ResponseWriter, r *http.Request, query string, serv
 	}
 	body := buf.body
 	if buf.code == 0 || buf.code == http.StatusOK {
-		body = applyWithoutGrouping(body, []string{withoutAllLabels}, "sum")
+		body = applyWithoutGrouping(body, []string{withoutAllLabels}, "sum", false)
 	}
 	copyHeaders(w.Header(), buf.Header())
 	if buf.code != 0 {

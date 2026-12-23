@@ -19,12 +19,15 @@ type foldLevel struct {
 	keep bool
 	// dropAll: the series keep no label (an aggregation with no grouping, `by ()`).
 	dropAll bool
+	// dropEmpty: a `without` level leaves out a label whose value is empty (a capture that matched nothing), as Loki
+	// builds its series; a `by`, run as a without of the other labels, keeps it.
+	dropEmpty bool
 }
 
 // withoutFoldLevel is applyWithoutGrouping's level: drop excludeLabels
 // (withoutAllLabels drops every label) and combine with op.
-func withoutFoldLevel(excludeLabels []string, op string) foldLevel {
-	level := foldLevel{merge: withoutMergeForOp(op), labels: make(map[string]bool, len(excludeLabels))}
+func withoutFoldLevel(excludeLabels []string, op string, without bool) foldLevel {
+	level := foldLevel{merge: withoutMergeForOp(op), dropEmpty: without, labels: make(map[string]bool, len(excludeLabels))}
 	for _, name := range excludeLabels {
 		name = strings.TrimSpace(name)
 		level.labels[name] = true
@@ -49,6 +52,12 @@ func (l foldLevel) keeps(name string) bool {
 		return false
 	}
 	return l.labels[name] == l.keep
+}
+
+// keepsValue is keeps for a label with its value: a `without` level (dropEmpty) leaves out a label whose value is
+// empty (a capture that matched nothing), as Loki builds its series; a `by` keeps it.
+func (l foldLevel) keepsValue(name, value string) bool {
+	return l.keeps(name) && (!l.dropEmpty || value != "")
 }
 
 // typedPoint is a sample of a series.
@@ -516,7 +525,7 @@ func (a *foldAccumulator) addPartial(metric map[string]string, points []typedPoi
 func (a *foldAccumulator) group(metric map[string]string, points int) *typedGroup {
 	a.pairs = a.pairs[:0]
 	for name, value := range metric {
-		if a.level.keeps(name) {
+		if a.level.keepsValue(name, value) {
 			a.pairs = append(a.pairs, [2]string{name, value})
 		}
 	}

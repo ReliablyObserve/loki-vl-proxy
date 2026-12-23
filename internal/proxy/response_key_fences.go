@@ -182,7 +182,7 @@ func templateFunctionResponseKeyVersion(query string) string {
 // semantics/regexp-empty-group-label, semantics/pattern-empty-capture-label,
 // semantics/label-format-empty-value-label): a `| regexp` stage with a named group that can be empty, a `| pattern`
 // stage with a named placeholder, or a `label_format` with a template. Answers cached before leave the label out.
-const parsedEmptyLabelResponseVersion = "@parsed-empty-label-v1:"
+const parsedEmptyLabelResponseVersion = "@parsed-empty-label-v2:"
 
 // parsedEmptyLabelResponseKeyVersion is the fence of parsedEmptyLabelResponseVersion: a text screen on the three stage
 // words, then the parsed tree (exprSetsEmptyParsedLabels).

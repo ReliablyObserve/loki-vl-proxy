@@ -138,6 +138,7 @@ func rangeAggLowering(t testing.TB, q string, prof rangeProfile) (lowered, legac
 	if err != nil {
 		t.Fatalf("%s: the lowered %s does not parse: %v", q, lowered, err)
 	}
+	want, got = patternTextsCompared(p, want, got) // a pattern stage's pipes and markers are the lowering's own
 	same = reflect.DeepEqual(want, got) && reflect.DeepEqual(post, wantPost)
 	if !same && (WritesKeepUnwrapIdentity(p) || WritesDynamicUnwrapIdentity(p)) {
 		// A keep before the unwrap, or a parser's labels, decide the series: the lowering groups by the labels the

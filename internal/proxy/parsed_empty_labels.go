@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"context"
 	"strings"
 
 	fj "github.com/valyala/fastjson"
@@ -29,40 +30,93 @@ func queryCaptureSets(query string) []translate.CaptureSet {
 	return pipelineCaptureSets(lq.Pipeline)
 }
 
-// pipelineCaptureSets is queryCaptureSets of a parsed pipeline.
+// pipelineCaptureSets is queryCaptureSets of a parsed pipeline: each stage's set as the stages after it leave it
+// (translate.CaptureSet.After: a later drop, keep or label_format takes a name out or renames it, as Loki's pipeline
+// does).
 func pipelineCaptureSets(pipeline []logqlpkg.Stage) []translate.CaptureSet {
 	var sets []translate.CaptureSet
-	for _, stage := range pipeline {
-		if format, ok := stage.(*logqlpkg.LabelFormatStage); ok {
+	for i, stage := range pipeline {
+		var set translate.CaptureSet
+		switch st := stage.(type) {
+		case *logqlpkg.LabelFormatStage:
 			// A template writes its label on every line, whatever it renders; a rename only where the source is.
 			var names []string
-			for _, f := range format.Formats {
+			for _, f := range st.Formats {
 				if !f.Rename && !containsString(names, f.Name) {
 					names = append(names, f.Name)
 				}
 			}
-			if len(names) > 0 {
-				sets = append(sets, translate.CaptureSet{Names: names, Always: true, Format: true})
+			if len(names) == 0 {
+				continue
 			}
-			continue
-		}
-		parser, ok := stage.(*logqlpkg.ParserStage)
-		if !ok {
-			continue
-		}
-		var set translate.CaptureSet
-		switch parser.Type {
-		case logqlpkg.ParserRegexp:
-			set = translate.RegexpCaptureSet(parser.Param)
-		case logqlpkg.ParserPattern:
-			set = translate.PatternCaptureSet(parser.Param)
+			set = translate.CaptureSet{Names: names, Always: true, Format: true}
+		case *logqlpkg.ParserStage:
+			switch st.Type {
+			case logqlpkg.ParserRegexp:
+				set = translate.RegexpCaptureSet(st.Param)
+			case logqlpkg.ParserPattern:
+				set = translate.PatternCaptureSet(st.Param)
+			default:
+				continue
+			}
+			if !set.Decided() {
+				continue
+			}
 		default:
 			continue
 		}
-		if set.Decided() {
-			sets = append(sets, set)
+		if after, ok := set.AfterStages(pipeline, i+1); ok {
+			sets = append(sets, after)
 		}
 	}
+	return sets
+}
+
+// metricCaptureSets are the capture sets (queryCaptureSets) of the log queries of a metric query, in order, read from
+// the request's shared parse; nil for a query it does not hold or one with none.
+func metricCaptureSets(query string) []translate.CaptureSet {
+	expr, ok := sharedLogQLExpr(query)
+	if !ok {
+		return nil
+	}
+	var sets []translate.CaptureSet
+	var visit func(logqlpkg.Expr)
+	visit = func(node logqlpkg.Expr) {
+		switch n := node.(type) {
+		case *logqlpkg.LogQuery:
+			sets = append(sets, pipelineCaptureSets(n.Pipeline)...)
+		case *logqlpkg.RangeAggregation:
+			visit(n.Inner)
+		case *logqlpkg.VectorAggregation:
+			visit(n.Inner)
+		case *logqlpkg.BinOpExpr:
+			visit(n.Left)
+			visit(n.Right)
+		case *logqlpkg.OpaqueMetricExpr:
+			if n.Inner != nil {
+				visit(n.Inner)
+			}
+		}
+	}
+	visit(expr)
+	return sets
+}
+
+// captureSetsKey carries a metric request's capture sets (metricCaptureSets) to the stats readers that have the
+// translated text alone: the handlers put them on the context where the request's query is known (withCaptureSets).
+type captureSetsKey struct{}
+
+// withCaptureSets is ctx with the request's capture sets, for captureSetsFrom; ctx itself when there are none.
+func withCaptureSets(ctx context.Context, sets []translate.CaptureSet) context.Context {
+	if len(sets) == 0 {
+		return ctx
+	}
+	return context.WithValue(ctx, captureSetsKey{}, sets)
+}
+
+// captureSetsFrom is the request's capture sets (withCaptureSets), nil when none were put on the context.
+func captureSetsFrom(ctx context.Context) []translate.CaptureSet {
+	sets, _ := ctx.Value(captureSetsKey{}).([]translate.CaptureSet)
 	return sets
 }
 
@@ -103,7 +157,9 @@ func setEmptyCaptures(sets []translate.CaptureSet, markerValue func(string) stri
 // emptyLabelPlan is the labels a stats answer of query keeps with an empty value, where it leaves the others out
 // (dropEmptyLabelValues): the names of the capture sets of its log queries that set their labels on every line
 // (translate.CaptureSet.Always), nil when there are none; and the capture sets with a marker of the query's log
-// queries, whose names a stats group keeps empty where the group holds the marker (markedEmptyLabels).
+// queries, whose names a stats group keeps empty where the group holds the marker (markedEmptyLabels). A log query
+// under a `without` aggregation keeps none: Loki's without builds its series without the labels whose value is
+// empty.
 func emptyLabelPlan(query string) (map[string]bool, []translate.CaptureSet) {
 	expr, ok := sharedLogQLExpr(query)
 	if !ok {
@@ -117,10 +173,13 @@ func emptyLabelPlan(query string) (map[string]bool, []translate.CaptureSet) {
 		}
 		kept[name] = true
 	}
-	var visit func(logqlpkg.Expr)
-	visit = func(node logqlpkg.Expr) {
+	var visit func(logqlpkg.Expr, bool)
+	visit = func(node logqlpkg.Expr, without bool) {
 		switch n := node.(type) {
 		case *logqlpkg.LogQuery:
+			if without {
+				return
+			}
 			for _, set := range pipelineCaptureSets(n.Pipeline) {
 				if set.Marker != "" || len(set.Tails) > 0 {
 					marked = append(marked, set)
@@ -131,19 +190,19 @@ func emptyLabelPlan(query string) (map[string]bool, []translate.CaptureSet) {
 				}
 			}
 		case *logqlpkg.RangeAggregation:
-			visit(n.Inner)
+			visit(n.Inner, without)
 		case *logqlpkg.VectorAggregation:
-			visit(n.Inner)
+			visit(n.Inner, without || n.Grouping != nil && n.Grouping.Without)
 		case *logqlpkg.BinOpExpr:
-			visit(n.Left)
-			visit(n.Right)
+			visit(n.Left, without)
+			visit(n.Right, without)
 		case *logqlpkg.OpaqueMetricExpr:
 			if n.Inner != nil {
-				visit(n.Inner)
+				visit(n.Inner, without)
 			}
 		}
 	}
-	visit(expr)
+	visit(expr, false)
 	return kept, marked
 }
 

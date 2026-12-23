@@ -6,7 +6,7 @@
     "parse_calls": 51,
     "string_reads": 46,
     "text_built": 205,
-    "translator_string_ops": 709
+    "translator_string_ops": 690
   },
   "files": {
     "deferred_raw": {
@@ -96,7 +96,6 @@
       "internal/queryplan/lower/unwrap.go": 1
     },
     "translator_string_ops": {
-      "internal/translate/capture_set.go": 18,
       "internal/translate/detected_level.go": 38,
       "internal/translate/drop_condition.go": 2,
       "internal/translate/extract_stages.go": 2,
@@ -109,7 +108,6 @@
       "internal/translate/line_format.go": 10,
       "internal/translate/linefilter.go": 23,
       "internal/translate/linefilter_pattern.go": 9,
-      "internal/translate/pattern_regexp.go": 1,
       "internal/translate/selector.go": 17,
       "internal/translate/stream_labels.go": 1,
       "internal/translate/unwrap_gate.go": 15,

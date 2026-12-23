@@ -256,8 +256,8 @@ func FuzzVectorAggLowering(f *testing.F) {
 	})
 }
 
-// patternPipe is the extract_regexp pipe of a `| pattern` stage.
+// patternPipe is the pipes of a `| pattern` stage as the lowering writes them (translate.ExtractPatternStage).
 func patternPipe(text string) string {
 	pipes, _, _ := translate.ExtractPatternStage(text)
-	return pipes[0].String()
+	return pipesText(pipes)
 }

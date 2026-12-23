@@ -219,7 +219,7 @@ type slidingStats struct {
 	records []slidingRecord
 }
 
-func newSlidingStats(spec statsCompatSpec) *slidingStats {
+func newSlidingStats(spec statsCompatSpec, sets []translate.CaptureSet) *slidingStats {
 	s := &slidingStats{ids: make(map[string]int32)}
 	if len(spec.GroupBy) == 0 || spec.ByExplicit {
 		return s
@@ -244,7 +244,7 @@ func newSlidingStats(spec statsCompatSpec) *slidingStats {
 		}
 	}
 	if len(s.groupBy) < len(s.groupFields) {
-		s.sets = translate.LogsQLCaptureSets(spec.BaseQuery)
+		s.sets = sets
 	}
 	return s
 }
@@ -304,7 +304,7 @@ func (p *Proxy) writeSlidingWindowStatsRange(w http.ResponseWriter, ctx context.
 		gridBuckets = int64(steps + 1)
 	}
 	noteReadGrid(ctx, "window-grids", step, window, step, gridBuckets)
-	stats := newSlidingStats(spec)
+	stats := newSlidingStats(spec, captureSetsFrom(ctx))
 	scale := 1.0
 	if manualFunc == "rate" || manualFunc == "bytes_rate" {
 		scale = window.Seconds()

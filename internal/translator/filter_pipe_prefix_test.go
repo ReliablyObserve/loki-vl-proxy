@@ -24,7 +24,7 @@ func TestTranslateLogQL_BareFilterAfterPipeGetsFilterPrefix(t *testing.T) {
 		{`{app="api"} | line_format "{{.status}}" |= "y"`, `app:="api" | format "<status>" | filter ~"y"`},
 		{`{app="api"} | decolorize |= "y"`, `app:="api" | decolorize | filter ~"y"`},
 		{`{app="api"} | regexp "(?P<status>\\d+)" |= "y"`, `app:="api" | extract_regexp "(?P<status>\\d+)" | filter ~"y"`},
-		{`{app="api"} | pattern "<_> <status> <_>" |= "y"`, `app:="api" ` + patternPipe(`<_> <status> <_>`) + ` | filter ~"y"`},
+		{`{app="api"} | pattern "<_> <status> <_>" |= "y"`, `app:="api" | extract "<_> <status> <_>" | filter ~"y"`},
 		// Empty-value label filters translate to -field:*, not a field:op filter.
 		{`{app="api"} | json | level=""`, `app:="api" | unpack_json | filter -level:*`},
 		{`{app="api"} | decolorize | level=""`, `app:="api" | decolorize | filter -level:*`},

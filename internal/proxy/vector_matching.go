@@ -154,7 +154,7 @@ func (p *Proxy) withWithoutBuilderFold(r *http.Request, query string, labels []s
 	if _, chained := withoutAggregationChain(query); chained {
 		return r, nil
 	}
-	ctx, fold := withMatrixFold(r.Context(), []foldLevel{withoutFoldLevel(labels, op)})
+	ctx, fold := withMatrixFold(r.Context(), []foldLevel{withoutFoldLevel(labels, op, true)})
 	// Its groups keep a series per line, so the request holds them and a read: the read is one time chunk's.
 	fold.chunkRows = true
 	limitCtx := context.WithValue(ctx, foldedSumKey{}, false) // as capWithoutFold reads it
@@ -207,15 +207,20 @@ const withoutAllLabels = "*"
 //   - VL returns a row per stream, with all its labels
 //   - the excluded labels are removed and the values of the series that share the
 //     key are combined as op says (sum when it is unknown)
-func applyWithoutGrouping(body []byte, excludeLabels []string, op string) []byte {
-	if folded, ok := foldLevels(body, withoutFoldLevel(excludeLabels, op)); ok {
+//
+// without says the grouping is a `without` as written: Loki builds its series without the labels whose value is empty
+// (a capture that matched nothing). A `by`, run here as a without of the other labels, keeps them.
+func applyWithoutGrouping(body []byte, excludeLabels []string, op string, without bool) []byte {
+	if folded, ok := foldLevels(body, withoutFoldLevel(excludeLabels, op, without)); ok {
 		return folded
 	}
-	return applyWithoutGroupingGeneric(body, excludeLabels, op)
+	return applyWithoutGroupingGeneric(body, excludeLabels, op, without)
 }
 
-// applyWithoutGroupingGeneric folds the answers foldLevels does not read.
-func applyWithoutGroupingGeneric(body []byte, excludeLabels []string, op string) []byte {
+// applyWithoutGroupingGeneric folds the answers foldLevels does not read. without says the level is a `without`:
+// Loki builds its series without the labels whose value is empty (a capture that matched nothing), where a `by`
+// keeps them.
+func applyWithoutGroupingGeneric(body []byte, excludeLabels []string, op string, without bool) []byte {
 	var resp struct {
 		Status string `json:"status"`
 		Data   struct {
@@ -234,15 +239,15 @@ func applyWithoutGroupingGeneric(body []byte, excludeLabels []string, op string)
 
 	merge := withoutMergeForOp(op)
 	if resp.Data.ResultType == "vector" {
-		return applyWithoutVector(body, exclude, merge)
+		return applyWithoutVector(body, exclude, merge, without)
 	}
 	if resp.Data.ResultType == "matrix" {
-		return applyWithoutMatrix(body, exclude, merge)
+		return applyWithoutMatrix(body, exclude, merge, without)
 	}
 	return body
 }
 
-func applyWithoutVector(body []byte, exclude map[string]bool, merge withoutMerge) []byte {
+func applyWithoutVector(body []byte, exclude map[string]bool, merge withoutMerge, dropEmpty bool) []byte {
 	var resp struct {
 		Status string `json:"status"`
 		Data   struct {
@@ -271,7 +276,7 @@ func applyWithoutVector(body []byte, exclude map[string]bool, merge withoutMerge
 		// Strip excluded labels
 		filtered := make(map[string]string)
 		for k, v := range series.Metric {
-			if !exclude[k] && !exclude[withoutAllLabels] {
+			if !exclude[k] && !exclude[withoutAllLabels] && (!dropEmpty || v != "") {
 				filtered[k] = v
 			}
 		}
@@ -320,7 +325,7 @@ func applyWithoutVector(body []byte, exclude map[string]bool, merge withoutMerge
 	return out
 }
 
-func applyWithoutMatrix(body []byte, exclude map[string]bool, merge withoutMerge) []byte {
+func applyWithoutMatrix(body []byte, exclude map[string]bool, merge withoutMerge, dropEmpty bool) []byte {
 	var resp struct {
 		Status string `json:"status"`
 		Data   struct {
@@ -346,7 +351,7 @@ func applyWithoutMatrix(body []byte, exclude map[string]bool, merge withoutMerge
 	for _, series := range resp.Data.Result {
 		filtered := make(map[string]string)
 		for k, v := range series.Metric {
-			if !exclude[k] && !exclude[withoutAllLabels] {
+			if !exclude[k] && !exclude[withoutAllLabels] && (!dropEmpty || v != "") {
 				filtered[k] = v
 			}
 		}

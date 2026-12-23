@@ -2,7 +2,6 @@ package lower
 
 import (
 	"errors"
-	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -56,7 +55,7 @@ func TestPlanLowersExtractStages(t *testing.T) {
 				t.Errorf("%s: %s: not lowered (%s)", prof.name, q, construct)
 				continue
 			}
-			if !same || lowered != legacy {
+			if !same || (lowered != legacy && !queryLowersPattern(q)) {
 				t.Errorf("%s: %s:\n lowered %s\n  string %s", prof.name, q, lowered, legacy)
 			}
 		}
@@ -196,53 +195,46 @@ func TestPlanLowersRejectedPatternAsExtract(t *testing.T) {
 }
 
 // The capture sets a metric row's log query carries (metricLog.captureSets, read once from the typed regexp and
-// pattern stages with their pipes) decide the same markers for a stats grouping as the string translator reads back
-// from its text (translate.LogsQLCaptureSets, which ByLabelsWithCaptureMarkers reads): every kind of set (a regexp
-// wrapped in its marker, one that matches every line, one with a format marker, a pattern with a leading literal or
-// placeholder, two stages), a stage that defines no set (a regexp none of whose groups can be empty, a label_format,
-// a parser), and a format marker behind an extract_regexp the level guard flagged, which the text reading skips.
+// pattern stages with their pipes) decide the markers a stats grouping by their labels carries
+// (translate.LabelsWithCaptureMarkers): every kind of set (a regexp wrapped in its marker, one that matches every
+// line, one with a format marker, a pattern in the extract form or the regexp form, two stages), a stage that defines
+// no set (a regexp none of whose groups can be empty, a label_format, a parser), and a format marker behind an
+// extract_regexp the level guard flagged, which carries no marker. A later drop, keep or label_format changes the set
+// as Loki's pipeline does (translate.CaptureSet.After): a dropped name carries no marker, a renamed one its target's.
 //
 // conformance: semantics/regexp-empty-group-label
 // conformance: semantics/pattern-empty-capture-label
-func TestMetricLogCaptureSetsMatchTheTextReading(t *testing.T) {
-	queries := []string{
-		`{app="a"} | regexp "(?P<a>\\w*)x"`,
-		`{app="a"} | regexp "(?P<a>\\w*)"`,
-		`{app="a"} | regexp "^(?P<a>\\w*)"`,
-		`{app="a"} | regexp "^(?P<a>\\w*)" | detected_level="error"`,
-		`{app="a"} | regexp "^(?P<a>\\w*)" | a="x" | detected_level="error"`,
-		`{app="a"} | regexp "(?P<a>\\w*)x" | detected_level="error"`,
-		`{app="a"} | regexp "(?P<a>\\w+)"`,
-		`{app="a"} | regexp "(?P<a>\\w*)x" | pattern "<b> <c>"`,
-		`{app="a"} | pattern "<a> <b>"`,
-		`{app="a"} | pattern "<a> <b>" | detected_level="error"`,
-		`{app="a"} | pattern "x <a> <b>"`,
-		`{app="a"} | pattern "<a>"`,
-		`{app="a"} | pattern "<a> <_> <b>" | json`,
-		`{app="a"} | json | regexp "(?P<a>\\w*)x" | a="x"`,
-		`{app="a"} | label_format a="{{.b}}"`,
-		`{app="a"} | json | detected_level="error"`,
+func TestMetricLogCaptureSetsDecideTheMarkers(t *testing.T) {
+	queries := []struct {
+		q      string
+		names  []string
+		marked bool
+	}{
+		{`{app="a"} | regexp "(?P<a>\\w*)x"`, []string{"a"}, true},
+		{`{app="a"} | regexp "(?P<a>\\w*)"`, []string{"a"}, false},
+		{`{app="a"} | regexp "^(?P<a>\\w*)"`, []string{"a"}, true},
+		{`{app="a"} | regexp "^(?P<a>\\w*)" | detected_level="error"`, []string{"a"}, false},
+		{`{app="a"} | regexp "(?P<a>\\w+)"`, []string{"a"}, false},
+		{`{app="a"} | pattern "<_>\"owner\":\"<g>\"<_>"`, []string{"g"}, true},
+		{`{app="a"} | pattern "orderId: <oid>, reason: <g>"`, []string{"oid", "g"}, true},
+		{`{app="a"} | regexp "(?P<a>\\w*)x" | regexp "(?P<b>\\d*)y"`, []string{"a", "b"}, true},
+		{`{app="a"} | json`, []string{"a"}, false},
+		{`{app="a"} | label_format a="x"`, []string{"a"}, false},
+		{`{app="a"} | regexp "(?P<a>\\w*)x" | drop a`, []string{"a"}, false},
+		{`{app="a"} | regexp "(?P<a>\\w*)x" | keep app`, []string{"a"}, false},
+		{`{app="a"} | regexp "(?P<a>\\w*)x" | label_format b=a`, []string{"a"}, false},
+		{`{app="a"} | regexp "(?P<a>\\w*)x" | label_format b=a`, []string{"b"}, true},
+		{`{app="a"} | pattern "<_>\"owner\":\"<g>\"<_>" | drop g`, []string{"g"}, false},
 	}
-	names := []string{"a", "b", "c", "app", "level"}
-	lowered, marked := 0, 0
-	for _, prof := range []Profile{{}, {Label: parserProfiles()[5].label}} {
-		for _, q := range queries {
-			m, err := metricLogQuery(selectOf(t, q), prof, "VectorAgg")
+	for _, tc := range queries {
+		for _, prof := range []Profile{{}, {Label: parserProfiles()[5].label}} {
+			m, err := metricLogQuery(selectOf(t, tc.q), prof, "VectorAgg")
 			if err != nil {
 				continue
 			}
-			lowered++
-			structural := translate.LabelsWithCaptureMarkers(m.captureSets, names)
-			textual := translate.LabelsWithCaptureMarkers(translate.LogsQLCaptureSets(m.pipes), names)
-			if !reflect.DeepEqual(structural, textual) {
-				t.Errorf("%s (stream labels %v): the structural sets decide %v, the text reading %v\n pipes %s", q, prof.Label != nil, structural, textual, m.pipes)
-			}
-			if len(structural) > len(names) {
-				marked++
+			if got := translate.LabelsWithCaptureMarkers(m.captureSets, tc.names); (len(got) > len(tc.names)) != tc.marked {
+				t.Errorf("%s (stream labels %v) grouped by %v: %v, marked %v\n pipes %s", tc.q, prof.Label != nil, tc.names, got, tc.marked, m.pipes)
 			}
 		}
-	}
-	if lowered < 20 || marked < 10 {
-		t.Fatalf("only %d queries lowered, %d of them with a marker", lowered, marked)
 	}
 }
