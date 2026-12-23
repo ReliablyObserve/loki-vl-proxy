@@ -32,15 +32,19 @@ func (p *Proxy) firstGroupCount(r *http.Request, expr logqlpkg.Expr, instant boo
 		return nil
 	}
 	start, end, step, err := orderedJSONMetricTimes(r, true)
-	if err != nil || step <= 0 || ra.RangeDuration < step || ra.RangeDuration%step != 0 || start.After(end) {
+	if err != nil || !firstGroupGrid(start, end, step, ra.RangeDuration) {
 		return nil
 	}
-	// Do not introduce a heavy grid for a short request with a long lookback.
-	if windowSteps := ra.RangeDuration / step; windowSteps > 1+end.Sub(start)/step {
-		return nil
-	}
-	if _, ok := slidingStatsBucket(step, ra.RangeDuration); !ok || end.Sub(start)/step+ra.RangeDuration/step > heavyQueryBucketThreshold {
-		return nil
+	key := p.firstGroupCacheKey(r, agg)
+	if key != "" {
+		if data, remaining, age, ok := p.cacheGetWithAge(ctx, p.cache, key); ok {
+			if !p.shouldBypassStaleEntry("query_range", queryRangeResponseCacheTTL, remaining, age, r) {
+				p.metrics.RecordCacheHit()
+				return firstGroupResponse(data)
+			}
+			p.noteFreshnessBypass("query_range", key)
+		}
+		p.metrics.RecordCacheMiss()
 	}
 	query := logfmtIdentityLineText(selector, pipes...)
 	// A previous rejection only skips a speculative read. A new success
@@ -51,6 +55,9 @@ func (p *Proxy) firstGroupCount(r *http.Request, expr logqlpkg.Expr, instant boo
 	answer := p.readFirstGroupCount(r, agg.Grouping, query, start, end, step, ra.RangeDuration)
 	if answer == nil && ctx.Err() == nil {
 		p.rememberFlagScreenCandidates(ctx, query)
+	}
+	if key != "" && answer != nil && answer.code == http.StatusOK && ctx.Err() == nil {
+		p.setLocalReadCacheWithTTL(key, answer.body, queryRangeResponseCacheTTL)
 	}
 	return answer
 }
@@ -86,6 +93,10 @@ func (p *Proxy) readFirstGroupCount(r *http.Request, grouping *logqlpkg.Grouping
 	if err != nil {
 		return nil
 	}
+	return firstGroupResponse(body)
+}
+
+func firstGroupResponse(body []byte) *bufferedResponseWriter {
 	return &bufferedResponseWriter{code: http.StatusOK, header: http.Header{"Content-Type": {"application/json"}}, body: body}
 }
 
@@ -97,4 +108,39 @@ func firstGroupLabel(label string) bool {
 // Folding the unhinted operand first can lose the grouped dotted key.
 func hintedGroupCount(tp *templatePipelinePlan, ra *logqlpkg.RangeAggregation) bool {
 	return len(tp.parserHints) == 1 && len(tp.aggs) == 1 && ra.Op == logqlpkg.RangeCountOverTime && firstGroupLabel(tp.parserHints[0])
+}
+
+// Only cache the complete top-level matrix. Never confuse the untransformed
+// operand of a wrapper with the caller's answer, or a speculative miss with
+// a verified capture. Retain the normal range key, scope and freshness policy.
+func (p *Proxy) firstGroupCacheKey(r *http.Request, agg *logqlpkg.VectorAggregation) string {
+	ctx := r.Context()
+	if p.cache == nil || p.streamResponse || compatCacheIsActive(ctx) || queryStepsRunFor(r) != nil || outerSeriesFolded(ctx) || requestKeepsPartialSeries(ctx) {
+		return ""
+	}
+	for _, name := range []string{"start", "end"} {
+		if _, ok := parseLokiTimeToUnixNano(r.FormValue(name)); !ok {
+			return ""
+		}
+	}
+	q := r.FormValue("query")
+	root, ok := sharedLogQLExpr(q)
+	if !ok || root != agg || queryCallsNow(q) {
+		return ""
+	}
+	return p.queryRangeCacheKey(r, q) + ":first-logfmt-group-v1"
+}
+
+// Avoid introducing a heavy stats grid or fetching more lookback buckets
+// than evaluation points for a short request.
+func firstGroupGrid(start, end time.Time, step, window time.Duration) bool {
+	if step <= 0 || window < step || window%step != 0 || start.After(end) {
+		return false
+	}
+	points := end.Sub(start) / step
+	if window/step > 1+points || points+window/step > heavyQueryBucketThreshold {
+		return false
+	}
+	_, ok := slidingStatsBucket(step, window)
+	return ok
 }

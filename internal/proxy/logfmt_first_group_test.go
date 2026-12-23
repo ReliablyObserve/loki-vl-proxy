@@ -4,11 +4,14 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/cache"
 	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/lower"
@@ -68,5 +71,80 @@ func TestFirstGroupCountDropsWholeAnswerOnCollision(t *testing.T) {
 				t.Fatal(string(x.body))
 			}
 		})
+	}
+}
+
+// conformance: semantics/logfmt-duplicate-key-first-wins
+func TestFirstGroupCacheScope(t *testing.T) {
+	var calls atomic.Int32
+	end := time.Now().Truncate(time.Minute)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/select/logsql/stats_query_range" {
+			http.Error(w, "unrecorded", 400)
+			return
+		}
+		n := calls.Add(1)
+		_, _ = fmt.Fprintf(w, `{"status":"success","data":{"resultType":"matrix","result":[{"metric":{"__name__":"c","lvpFirstStream":"{app=\"a\"}","lvpFirstGroup":"east"},"values":[[%d,"%d"]]}]}}`, end.Unix()-60, n)
+	}))
+	defer srv.Close()
+	p := flagScreenProxy(t, srv.URL, time.Hour)
+	p.recentTailRefreshEnabled = true
+	p.recentTailRefreshWindow = 5 * time.Minute
+	p.recentTailRefreshMaxStaleness = 2 * time.Second
+	mux := http.NewServeMux()
+	p.RegisterRoutes(mux)
+	const q = `sum by (zone_code) (count_over_time({app="a"} | logfmt --strict [5m]))`
+	get := func(org, query string, want int32) {
+		t.Helper()
+		v := url.Values{"query": {query}, "step": {"60"}, "start": {fmt.Sprint(end.Unix() - 300)}, "end": {fmt.Sprint(end.Unix())}}
+		req := httptest.NewRequest("GET", "/loki/api/v1/query_range?"+v.Encode(), nil)
+		req.Header.Set("X-Scope-OrgID", org)
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, req)
+		if w.Code != 200 || calls.Load() != want || !strings.Contains(w.Body.String(), fmt.Sprintf(`,"%d"]`, want)) {
+			t.Fatalf("tenant=%s calls=%d want=%d status=%d body=%s", org, calls.Load(), want, w.Code, w.Body)
+		}
+	}
+	get("1", q, 1)
+	get("1", q, 1)
+	get("2", q, 2)
+	get("1", strings.Replace(q, " --strict", "", 1), 3)
+	restore := cache.AdvanceClockForTesting(3 * time.Second)
+	defer restore()
+	get("1", q, 4)
+	get("1", q, 4)
+}
+
+func BenchmarkFirstGroupRepeat(b *testing.B) {
+	const q = `sum by (zone_code) (count_over_time({app="a"} | logfmt --strict [5m]))`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/select/logsql/stats_query_range" {
+			http.Error(w, "unrecorded", 400)
+			return
+		}
+		_, _ = fmt.Fprint(w, `{"status":"success","data":{"resultType":"matrix","result":[{"metric":{"__name__":"c","lvpFirstStream":"{app=\"a\"}","lvpFirstGroup":"east"},"values":[[1700000000,"3"]]}]}}`)
+	}))
+	defer srv.Close()
+	c := cache.New(time.Minute, 1000)
+	defer c.Close()
+	p, err := New(Config{BackendURL: srv.URL, Cache: c, LabelStyle: LabelStyleUnderscores, MetadataFieldMode: MetadataFieldModeTranslated, LogLevel: "error"})
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer closeTestProxy(p)
+	mux := http.NewServeMux()
+	p.RegisterRoutes(mux)
+	path := "/loki/api/v1/query_range?start=1700000000&end=1700003600&step=60&query=" + url.QueryEscape(q)
+	run := func() {
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+		if w.Code != 200 || !strings.Contains(w.Body.String(), "east") {
+			b.Fatal(w.Body.String())
+		}
+	}
+	run()
+	b.ReportAllocs()
+	for b.Loop() {
+		run()
 	}
 }
