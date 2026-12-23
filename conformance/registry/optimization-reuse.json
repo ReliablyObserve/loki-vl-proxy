@@ -55,15 +55,15 @@
   {
     "mechanism": "settled-root-extrema",
     "package": "internal/proxy",
-    "helper": "rootStepsExtrema",
+    "helper": "rootStepsAdmitted",
     "uses": [
       {
-        "family": "bare JSON min and max",
+        "family": "bare and listed JSON min, max and sum over time, and bare and listed logfmt sum over time (bucket merge, time chunks, scalar operand)",
         "callers": [
-          "query_range_steps.go#queryStepsFor"
+          "query_range_steps.go#queryStepsRootPrefix"
         ],
         "case": "quality/query-range-settled-steps",
-        "test": "TestQueryRangeStepsRootExtrema"
+        "test": "TestQueryRangeStepsRootSum"
       }
     ],
     "reviews": [
@@ -74,10 +74,28 @@
         "case": "semantics/unwrap-over-time-range-windows"
       },
       {
-        "family": "listed logfmt min and max",
+        "family": "logfmt min and max over time",
         "status": "excluded",
-        "reason": "The settled-steps admission of rootStepsExtrema stays with the evaluator's settled steps: a sample the list reads can be vetoed by the conversion check of another line of the window. A root listed min or max is read from VictoriaLogs' extremum by the listed-stats-read mechanism instead, whose gate and witnesses classify every row in the same read and send any flagged one to the raw rows.",
+        "reason": "The settled-steps admission of rootStepsAdmitted stays with the evaluator's settled steps: a sample the list reads can be vetoed by the conversion check of another line of the window. A root listed min or max is read from VictoriaLogs' extremum by the listed-stats-read mechanism instead, whose gate and witnesses classify every row in the same read and send any flagged one to the raw rows.",
         "case": "semantics/unwrap-extraction-list-grouped-and-wide"
+      },
+      {
+        "family": "avg, first, last, stddev and stdvar over time at the root",
+        "status": "candidate",
+        "reason": "The bucket merge folds them per step as it does the sum, but their per-step equality with a whole-window evaluation (a running mean, the first and last sample's time, a deviation from sums and counts) is not proven across independently read gaps; admit each with its own test.",
+        "case": "semantics/unwrap-bare-root-series-bucket-merge"
+      },
+      {
+        "family": "sum over time under a vector aggregation, ranking or label_replace",
+        "status": "candidate",
+        "reason": "The operand is evaluated as a request of its own for ranking and label_replace; whether its settled steps are shared with the aggregation above it was not measured here.",
+        "case": "semantics/unwrap-bare-root-sum-series"
+      },
+      {
+        "family": "sum with a unit conversion or a numeric filter written in the guarded form",
+        "status": "excluded",
+        "reason": "Conversion errors require evaluation over the complete window (same exclusion as the extrema). A filter on a string label after the parser keeps the row evaluator's settled steps (the use above): the gap that reads a failed conversion answers the whole window again.",
+        "case": "semantics/unwrap-over-time-range-windows"
       }
     ]
   },
@@ -192,7 +210,7 @@
       {
         "family": "matrix union and bounds",
         "callers": [
-          "query_range_steps.go#renderQuerySteps"
+          "query_range_steps.go#renderQueryStepsHeld"
         ],
         "case": "quality/query-range-settled-steps",
         "test": "TestQueryRangeStepsSeriesLimit"
