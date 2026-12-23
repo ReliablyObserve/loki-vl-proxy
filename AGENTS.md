@@ -1055,4 +1055,6 @@ as test data, so the proof stays after the script's scan is removed). A Python e
 that starts the Go command. The first move is the surface inventory scan (`test/registry/vlsurface`, started by
 `conformance/scripts/sync_vl_surface.py --offline`): about 18 s in Python, about 0.2 s in Go, three runs per pull request. The matrix report (`test/registry/matrixlink`)
 and the error registry (`test/registry/errorregistry`, with its 12.8 s of unit tests) followed; the Python-layout JSON writer they share
-is `test/registry/pyjson`.
+is `test/registry/pyjson`. The census (`test/registry/census`) and the error call-site scan
+(`test/registry/syncerrors`) came next; the helpers they share are `test/registry/pyre` (patterns that read text the way Python does)
+and `test/registry/replay` (the harness that replays a script's recorded answers).
