@@ -144,9 +144,9 @@ class ExampleChanges(unittest.TestCase):
                          ci("image", "tuple-smoke", "e2e-compat-group", "e2e-compat", "e2e-fleet", "e2e-ui"))
 
     def test_the_unit_test_jobs_run_their_fan_in_and_the_gate_that_reads_their_results(self):
-        self.assertEqual(select_ci_edit("test-shard"), ci("test-shard", "test", "conformance"))
-        self.assertEqual(select_ci_edit("test"), ci("test-shard", "test", "conformance"))
-        self.assertEqual(select_ci_edit("conformance"), ci("conformance", "test", "test-shard"))
+        self.assertEqual(select_ci_edit("test-shard"), ci("test-shard", "test", "conformance", "race-sensitive"))
+        self.assertEqual(select_ci_edit("test"), ci("test-shard", "test", "conformance", "race-sensitive"))
+        self.assertEqual(select_ci_edit("conformance"), ci("conformance", "test", "test-shard", "race-sensitive", "generators-stable"))
 
     def test_lint_and_helm_always_run_so_an_edit_to_them_selects_nothing_more(self):
         self.assertEqual(select_ci_edit("lint"), frozenset())
@@ -155,7 +155,7 @@ class ExampleChanges(unittest.TestCase):
     def test_two_edited_jobs_run_both(self):
         base, head = job_edit("bench")
         _, head = (base, head.replace("  conformance:\n", "  conformance:\n    # edited\n    timeout-minutes: 30\n", 1))
-        self.assertEqual(select_jobs([CI_WORKFLOW], pair_of(base, head)), ci("bench", "conformance", "test", "test-shard"))
+        self.assertEqual(select_jobs([CI_WORKFLOW], pair_of(base, head)), ci("bench", "conformance", "test", "test-shard", "race-sensitive", "generators-stable"))
 
     def test_other_workflows_run_whole_and_in_full(self):
         expected = {
@@ -177,9 +177,9 @@ class ExampleChanges(unittest.TestCase):
         self.assertEqual(select_jobs(["scripts/ci/fuzz_smoke_inputs.tsv"]), ci("fuzz-smoke-shard", "fuzz-smoke"))
         # the PR quality report runs its tests through the same runner and shard merge
         self.assertEqual(select_jobs(["scripts/ci/go_test_unit.sh"]),
-                         ci("test-shard", "test", "conformance") | frozenset({"pr-quality-report/report"}))
-        self.assertEqual(select_jobs(["scripts/ci/unit_test_mode.sh"]), ci("test-shard", "test", "conformance"))
-        self.assertEqual(select_jobs(["scripts/ci/race_sensitive_tests.sh"]), ci("conformance", "test", "test-shard"))
+                         ci("test-shard", "test", "conformance", "race-sensitive", "generators-stable") | frozenset({"pr-quality-report/report"}))
+        self.assertEqual(select_jobs(["scripts/ci/unit_test_mode.sh"]), ci("test-shard", "test", "conformance", "race-sensitive", "generators-stable"))
+        self.assertEqual(select_jobs(["scripts/ci/race_sensitive_tests.sh"]), ci("conformance", "test", "test-shard", "race-sensitive", "generators-stable"))
         self.assertEqual(select_jobs(["scripts/ci/pr_quality_report.py"]), frozenset({"pr-quality-report/report"}))
         self.assertEqual(select_jobs(["test/e2e-ui/package-lock.json"]), ci("e2e-ui", "image"))
         for path in ("scripts/ci/tests/test_change_scope.py", "scripts/ci/sync_release_metadata.sh",
@@ -362,7 +362,7 @@ class ClosureTables(unittest.TestCase):
     def test_closure_adds_partners_and_what_a_job_needs_never_its_siblings(self):
         self.assertEqual(ci_closure({"e2e-ui"}), {"e2e-ui", "image"})
         self.assertEqual(ci_closure({"e2e-compat-group"}), {"e2e-compat-group", "e2e-compat", "image"})
-        self.assertEqual(ci_closure({"conformance"}), {"conformance", "test", "test-shard"})
+        self.assertEqual(ci_closure({"conformance"}), {"conformance", "test", "test-shard", "race-sensitive", "generators-stable"})
         self.assertEqual(ci_closure({"fuzz-smoke"}), {"fuzz-smoke", "fuzz-smoke-shard"})
 
     def test_an_edit_adds_the_consumers(self):
@@ -511,7 +511,7 @@ class RealChanges(unittest.TestCase):
                  "bench/visual/shards.py", "bench/visual/tests/test_shards.py"]
         self.assertEqual(select_jobs(files), VISUAL_JOBS)
         self.assertEqual(select_jobs(files + [CI_WORKFLOW], pair_of(*job_edit("conformance"))),
-                         VISUAL_JOBS | ci("conformance", "test", "test-shard"))
+                         VISUAL_JOBS | ci("conformance", "test", "test-shard", "race-sensitive", "generators-stable"))
 
     def test_a_product_pull_request_is_not_narrowed(self):
         self.assertIsNone(select_jobs(["internal/proxy/proxy.go", "internal/proxy/proxy_test.go", "CHANGELOG.md",
