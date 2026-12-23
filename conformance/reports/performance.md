@@ -71,7 +71,7 @@ The owner's rule (2026-10-28): at most 2× Loki in the worst case; close to Loki
 for most queries. Each registry item an A/B shape covers carries a `perf:` block (`max_ratio` 2.0, the
 hard bound; `target_ratio` 1.0); a locked item's rows above their bound are a regression on the daily
 run and in perf-smoke, and a row between 1× and 2× needs an `effort_exception` on an item that covers it.
-35 of 182 items are locked; 8 carry an effort exception.
+35 of 182 items are locked; 11 carry an effort exception.
 
 Rows compared: both sides answered 200 and, on cold, Loki's results cache did not answer (the
 definitions of `bench/ab/over2x.py`). Unlike the summary above, warm is counted for every run as
@@ -88,7 +88,7 @@ A row is green below Loki or within the noise of it (below + close); the target 
 |---|---|---|---|---|---|---|---|---|---|---|
 | aligned | cold | 26 | 17 (65.4%) | 3 | 0 | 6 | 181 | 20 (76.9%) | **no** | **no** |
 | aligned | warm | 40 | 1 (2.5%) | 30 | 0 | 9 | 339 | 31 (77.5%) | **no** | **no** |
-| loki-defaults | cold | 763 | 414 (54.3%) | 320 | 23 | 6 | 181 | 734 (96.2%) | yes | **no** |
+| loki-defaults | cold | 757 | 413 (54.6%) | 317 | 23 | 4 | 181 | 730 (96.4%) | yes | **no** |
 | loki-defaults | warm | 1070 | 159 (14.9%) | 906 | 2 | 3 | 339 | 1065 (99.5%) | yes | **no** |
 
 ### Between 1× and 2× Loki
@@ -227,9 +227,9 @@ as slower above or in the registry table. Re-measure them before acting on them.
 | `drilldown/detected-labels-sampled-cardinality` | 1 × 4 ranges | 4 same | worst 0.22s / 0.00s (6h) | 0.60s † / 0.63s | differs | locked 2026-12-14 |
 | `drilldown/fields-pill-json-path-extracted-empty` | 2 × 3 ranges | 6 same | worst 0.41s / 0.01s (24h) | 0.43s / 0.01s | same | not locked |
 | `drilldown/patterns-counts-tier-step-buckets` | 1 × 3 ranges | 3 same | worst 2.22s / 0.03s (1h) | 0.43s / 0.16s | differs; 2 slower than Loki cold | not locked |
-| `drilldown/patterns-dp-environment` | 1 × 3 ranges | 3 same | worst 1.02s / 0.09s (1h) | 0.18s / 0.20s | differs; 1 slower than Loki cold | not locked |
-| `drilldown/patterns-dp-level-selector` | 1 × 3 ranges | 3 same | worst 2.22s / 0.03s (1h) | 0.43s / 0.16s | differs; 2 slower than Loki cold | not locked |
-| `drilldown/patterns-dp-service-plain` | 1 × 3 ranges | 3 same | worst 0.26s / 0.01s (1h) | 0.03s / 0.01s | differs; 1 slower than Loki cold | not locked |
+| `drilldown/patterns-dp-environment` | 1 × 3 ranges | 3 same | worst 1.02s / 0.09s (1h) | 0.18s / 0.20s | differs; 1 slower than Loki cold | not locked; exception |
+| `drilldown/patterns-dp-level-selector` | 1 × 3 ranges | 3 same | worst 2.22s / 0.03s (1h) | 0.43s / 0.16s | differs; 2 slower than Loki cold | not locked; exception |
+| `drilldown/patterns-dp-service-plain` | 1 × 3 ranges | 3 same | worst 0.26s / 0.01s (1h) | 0.03s / 0.01s | differs; 1 slower than Loki cold | not locked; exception |
 | `drilldown/patterns-full-range-counts` | 2 × 3 ranges | 6 same | worst 1.02s / 0.09s (1h) | 0.18s / 0.20s | differs; 2 slower than Loki cold | not locked |
 | `drilldown/patterns-one-series-per-level` | 2 × 3 ranges | 6 same | worst 1.02s / 0.09s (1h) | 0.18s / 0.20s | differs; 2 slower than Loki cold | not locked |
 | `drilldown/patterns-retention-edge` | 1 × 3 ranges | 3 same | worst 0.26s / 0.01s (1h) | 0.03s / 0.01s | differs; 1 slower than Loki cold | not locked |

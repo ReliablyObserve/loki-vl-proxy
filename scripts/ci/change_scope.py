@@ -541,7 +541,7 @@ ALWAYS_ON_CI = ("scope", "lint", "helm")
 CI_JOBS = (
     "test-shard", "test", "tuple-contract", "fuzz-smoke-shard", "fuzz-smoke",
     "metric-replay-shard", "metric-replay", "race-stress-shard", "race-stress", "image", "tuple-smoke", "bench",
-    "race-sensitive", "generators-stable", "conformance", "docker", "e2e-compat-group", "e2e-compat", "e2e-fleet",
+    "race-sensitive", "generators-stable", "conformance", "docker", "e2e-compat-group", "e2e-compat", "e2e-fleet-group", "e2e-fleet",
     "e2e-ui", "stress-tests", "memory-leak-tests",
 )
 # A job and the aggregate that carries its required check name: one never runs without the other.
@@ -551,18 +551,19 @@ CI_PARTNERS = (
     ("metric-replay-shard", "metric-replay"),
     ("race-stress-shard", "race-stress"),
     ("e2e-compat-group", "e2e-compat"),
+    ("e2e-fleet-group", "e2e-fleet"),
 )
 # Jobs that cannot run without another job of the same run (an artifact they download).
 CI_NEEDS_RUN = {
     "conformance": ("test", "race-sensitive"),
     "tuple-smoke": ("image",),
     "e2e-compat-group": ("image",),
-    "e2e-fleet": ("image",),
+    "e2e-fleet-group": ("image",),
     "e2e-ui": ("image",),
 }
 # Jobs that consume what a job produces: an edit to the producer runs them too.
 CI_CONSUMERS = {
-    "image": ("tuple-smoke", "e2e-compat-group", "e2e-compat", "e2e-fleet", "e2e-ui"),
+    "image": ("tuple-smoke", "e2e-compat-group", "e2e-compat", "e2e-fleet-group", "e2e-fleet", "e2e-ui"),
     "test-shard": ("conformance",),
     "test": ("conformance",),
     "race-sensitive": ("conformance",),
@@ -605,7 +606,7 @@ def _qualified(stem, names):
 
 ALL_CI = _qualified("ci", CI_JOBS)
 ALL_JOBS = ALL_CI.union(*(_qualified(stem, jobs + extra) for stem, jobs, extra in WORKFLOW_JOBS.values()))
-STACK_JOBS = _qualified("ci", ("image", "tuple-smoke", "e2e-compat-group", "e2e-compat", "e2e-fleet", "e2e-ui")) | {
+STACK_JOBS = _qualified("ci", ("image", "tuple-smoke", "e2e-compat-group", "e2e-compat", "e2e-fleet-group", "e2e-fleet", "e2e-ui")) | {
     "compat-loki/loki-pinned", "compat-drilldown/drilldown-pinned-runtime",
     "compat-drilldown/drilldown-grafana-pr-matrix", "compat-vl/vl-pinned",
     "e2e-pipeline/e2e-pipeline", "security-pr/security-runtime",

@@ -7,9 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Changed
+### Fixed
 
-- Limited log queries in the Loki-compatible profile now check for other streams at the cutoff timestamp on buffered, unsplit reads. A tie extending past the first read can require an extra VictoriaLogs query for that timestamp.
+- Buffered, unsplit log queries in the Loki-compatible profile check tied streams at the result limit.
+  This can require another VictoriaLogs read for the cutoff timestamp. A final label rename removes
+  its source, and streams merged by a drop retain their order at equal timestamps.
+- A log query ending with a bare, unknown stage name reports the missing operator at the end of the query.
+
+### Security
+
+- The documentation site's build tooling resolves `domutils` 4.1.2, which fixes six denial-of-service advisories
+  (deeply nested or wide documents) in the HTML parsing libraries the site build pulls in. The proxy binary, image and
+  chart do not contain this dependency; the site builds as before.
+
+## [2.495.0] - 2026-12-23
+
+### Changed
 
 - `/loki/api/v1/patterns` over a range longer than the pattern retention is answered as Loki's pattern ingester
   answers it. The pattern state now trains from `-patterns-train-horizon` back (default 6h, never under the
@@ -20,12 +33,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   retention, which follows when its bulk pushes were pruned, is the one named difference. `-patterns-full-range` keeps
   its default (the whole range is charted). A longer horizon reads more lines on the first request of a selector and
   holds more state; the new limit is in the limits registry. Snapshots written by the earlier version are not read.
-
-### Security
-
-- The documentation site's build tooling resolves `domutils` 4.1.2, which fixes six denial-of-service advisories
-  (deeply nested or wide documents) in the HTML parsing libraries the site build pulls in. The proxy binary, image and
-  chart do not contain this dependency; the site builds as before.
 
 ## [2.494.3] - 2026-12-22
 

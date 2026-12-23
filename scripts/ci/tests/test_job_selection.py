@@ -134,14 +134,15 @@ class ExampleChanges(unittest.TestCase):
 
     def test_a_stack_job_runs_the_image_it_loads_and_not_its_siblings(self):
         self.assertEqual(select_ci_edit("e2e-ui"), ci("e2e-ui", "image"))
-        self.assertEqual(select_ci_edit("e2e-fleet"), ci("e2e-fleet", "image"))
+        self.assertEqual(select_ci_edit("e2e-fleet-group"), ci("e2e-fleet-group", "e2e-fleet", "image"))
+        self.assertEqual(select_ci_edit("e2e-fleet"), ci("e2e-fleet-group", "e2e-fleet", "image"))
         self.assertEqual(select_ci_edit("tuple-smoke"), ci("tuple-smoke", "image"))
         self.assertEqual(select_ci_edit("e2e-compat-group"), ci("e2e-compat-group", "e2e-compat", "image"))
         self.assertEqual(select_ci_edit("e2e-compat"), ci("e2e-compat-group", "e2e-compat", "image"))
 
     def test_the_image_runs_every_job_that_loads_it(self):
         self.assertEqual(select_ci_edit("image"),
-                         ci("image", "tuple-smoke", "e2e-compat-group", "e2e-compat", "e2e-fleet", "e2e-ui"))
+                         ci("image", "tuple-smoke", "e2e-compat-group", "e2e-compat", "e2e-fleet-group", "e2e-fleet", "e2e-ui"))
 
     def test_the_unit_test_jobs_run_their_fan_in_and_the_gate_that_reads_their_results(self):
         self.assertEqual(select_ci_edit("test-shard"), ci("test-shard", "test", "conformance", "race-sensitive"))
@@ -367,7 +368,7 @@ class ClosureTables(unittest.TestCase):
 
     def test_an_edit_adds_the_consumers(self):
         self.assertEqual(ci_closure({"image"}, edit=True), {"image", "tuple-smoke", "e2e-compat-group", "e2e-compat",
-                                                           "e2e-fleet", "e2e-ui"})
+                                                           "e2e-fleet-group", "e2e-fleet", "e2e-ui"})
         self.assertEqual(ci_closure({"image"}, edit=False), {"image"})
 
     def test_closure_is_a_fixpoint_and_stays_inside_ci(self):
