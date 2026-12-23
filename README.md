@@ -108,13 +108,13 @@ Loki profile shown: `loki-defaults`, Loki with its own defaults (align_queries_w
 - Drilldown and Explore pages: **85 of 132** faster (64%); median first request **0.07 s** against Loki's **0.22 s**.
 - Metric queries: **286 of 504** faster (57%); median first request **0.05 s** against **0.17 s**.
 - Label and label-value calls: median repeat **0.00 s** against Loki's **0.03 s**, over 57 pairs (57 of them answered by Loki's results cache).
-- Share of rows below Loki, first request: **54.3%** (414 of 763 rows); repeat: **14.9%** (159 of 1070). The target is most queries below Loki (above 50%).
+- Share of rows below Loki, first request: **54.6%** (413 of 757 rows); repeat: **14.9%** (159 of 1070). The target is most queries below Loki (above 50%).
 
 **🟡 Where it is on par**
 
 - First request: **320 of 765** pairs are within noise (42%).
 - Log queries: **78 of 119** on par; metric queries: **195 of 504**; Drilldown and Explore pages: **43 of 132**.
-- Rows close to Loki (within the same noise): **320** on the first request, **906** on a repeat.
+- Rows close to Loki (within the same noise): **317** on the first request, **906** on a repeat.
 - Repeat of the same query, median p50: Drilldown and Explore pages **0.01 s** against **0.03 s**; metric queries **0.01 s** against **0.01 s**; log queries **0.01 s** against **0.04 s**.
 - Answers: **1070 of 1108** pairs return the same result as Loki (97%).
 - `sum_over_time`, `avg_over_time`, `max_over_time` and `min_over_time` over an unwrapped field answer Loki's window on `query_range` for a range longer or shorter than the step (some outer aggregations of them are still listed as open differences).
@@ -126,7 +126,7 @@ Loki profile shown: `loki-defaults`, Loki with its own defaults (align_queries_w
 **🔴 Where it is worse**
 
 - First request: **31 of 765** pairs are slower (4%): log queries **0 of 119**, Drilldown and Explore pages **4 of 132**, metric queries **23 of 504**.
-- Between 1× and 2× Loki: **23** rows on the first request, **2** on a repeat; above 2× Loki: **6** on the first request and **3** on a repeat (the 2026-12-21 distribution).
+- Between 1× and 2× Loki: **23** rows on the first request, **2** on a repeat; above 2× Loki: **4** on the first request and **3** on a repeat (the 2026-12-21 distribution).
 - **3 shape, range and mode rows are on the above-2× list for the `loki-defaults` profile** (more than 2× Loki and more than 50 ms slower): **2** on the first request, **1** on a repeat, **0** on a refresh. Each is a defect being fixed: a row joins the list after two consecutive weekly runs above 2× and leaves it after two within 2×, so it can hold more or fewer rows than the day's distribution above; a change that adds or worsens a row is flagged. 35 of 182 covered registry items are locked at their bound (34 at 2×, 1 at 1×).
 - Largest gaps on that list in the run shown, first request: `LS8 json count by level_extracted, collision` over 6h, **0.35 s** against **0.13 s**; `FA2 breakdown of a renamed key, json rate` over 6h, **0.35 s** against **0.16 s**.
 - Largest gaps on that list in the run shown, repeat: `K level count, logfmt exact filter, no drop` over 24h, **0.18 s** against **0.01 s**.
@@ -138,7 +138,7 @@ Rows compared: both sides answered 200 and, on a first request, Loki's results c
 
 | Loki profile | Request | Rows compared | 🟢 Below Loki | 🟡 Close to Loki | 🟠 1–2× Loki | 🔴 Above 2× Loki | Not judged: Loki not 200 / proxy not 200 / first request from Loki's cache |
 |---|---|---:|---:|---:|---:|---:|---|
-| `loki-defaults` | first | 763 | 414 (54.3%) | 320 (41.9%) | 23 (3.0%) | **6 (0.8%)** | 38 / 0 / 305 |
+| `loki-defaults` | first | 757 | 413 (54.6%) | 317 (41.9%) | 23 (3.0%) | **4 (0.5%)** | 38 / 0 / 305 |
 | `loki-defaults` | repeat | 1070 | 159 (14.9%) | 906 (84.7%) | 2 (0.2%) | **3 (0.3%)** | 38 / 0 / — |
 | `aligned` | first | 591 | 365 (61.8%) | 192 (32.5%) | 27 (4.6%) | **7 (1.2%)** | 37 / 0 / 148 |
 | `aligned` | repeat | 739 | 15 (2.0%) | 715 (96.8%) | 3 (0.4%) | **6 (0.8%)** | 37 / 0 / — |
