@@ -1692,6 +1692,13 @@
       "expectation": "client_error"
     },
     {
+      "id": "invalid_terminal_stage",
+      "family": "invalid",
+      "endpoint": "query_range",
+      "query": "{app=\"api-gateway\"} | badstage",
+      "expectation": "client_error"
+    },
+    {
       "id": "invalid_parser_tail",
       "family": "invalid",
       "endpoint": "query_range",

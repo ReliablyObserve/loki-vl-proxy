@@ -2,7 +2,9 @@ package proxy
 
 import (
 	"net/http"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/lokierr"
@@ -42,6 +44,15 @@ func validateQueryPhasesWithin(query string, budget queryplan.Budget) (expr logq
 	}
 	if msg != "" || expr == nil {
 		return expr, msg, phaseParse, false
+	}
+	if q, ok := expr.(*logqlpkg.LogQuery); ok && len(q.Pipeline) > 0 {
+		if stage, ok := q.Pipeline[len(q.Pipeline)-1].(*logqlpkg.LabelFilterStage); ok && stage.Expr == nil && stage.Raw != "" && isValidLabelName(stage.Raw) && strings.HasSuffix(strings.TrimSpace(query), stage.Raw) {
+			// The permissive parser retains an unknown name for extensions. At
+			// the end of a log query Loki still expects a label filter operator.
+			line := 1 + strings.Count(query, "\n")
+			col := 1 + utf8.RuneCountInString(query[strings.LastIndexByte(query, '\n')+1:])
+			return nil, lokierr.Parse(line, col, unplacedSyntaxDetail).Text(), phaseParse, false
+		}
 	}
 	if rejection := queryplan.ValidateWithin(expr, budget); rejection != nil {
 		if rejection.Exhausted {

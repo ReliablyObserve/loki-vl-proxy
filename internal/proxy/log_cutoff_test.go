@@ -232,3 +232,44 @@ func TestLogCutoffFallback(t *testing.T) {
 		})
 	}
 }
+
+func TestLogCutoffServiceIdentity(t *testing.T) {
+	const raw = `{app="api-gateway",pod="p00"}`
+	got, ok := storedLogRank(raw)
+	want, explicit := storedLogRank(`{app="api-gateway",pod="p00",service_name="api-gateway"}`)
+	if !ok || !explicit || got != want {
+		t.Fatal("inferred service name changed the stream rank")
+	}
+	if _, changed := parseStreamLabels(raw)["service_name"]; changed {
+		t.Fatal("mutated shared stream labels")
+	}
+}
+
+func TestLogCutoffMergedStreams(t *testing.T) {
+	vals := []any{[]any{"3", "before"}, []any{"2", "msg=z id=0"}, []any{"2", "msg=z id=1"}, []any{"2", "msg=z id=2"}, []any{"2", "msg=z id=3"}, []any{"1", "after"}}
+	sources := []string{""}
+	for _, pod := range []string{"a", "b", "k", "z"} {
+		sources = append(sources, fmt.Sprintf(`{cohort="cutoff",pod="%s",service_name="app"}`, pod))
+	}
+	sources = append(sources, "")
+	orderLogTies(vals, sources)
+	// Ordered response from two Loki 3.7.10 ingesters for {cohort="cutoff",pod!="same"} | drop pod.
+	for i, want := range []string{"before", "msg=z id=2", "msg=z id=0", "msg=z id=3", "msg=z id=1", "after"} {
+		if got := vals[i].([]any)[1]; got != want {
+			t.Fatalf("position %d got %v want %s", i, got, want)
+		}
+	}
+}
+
+func TestTerminalLabelRenameSource(t *testing.T) {
+	for _, tc := range []struct{ query, drop string }{
+		{`{app="api"} | label_format node=pod`, "pod"},
+		{`{app="api"} | label_format node="{{.pod}}"`, ""},
+		{`{app="api"} | label_format node=pod | label_format pod="new"`, ""},
+	} {
+		_, drop, _ := extractDropKeepFromAST(tc.query)
+		if tc.drop == "" && len(drop) != 0 || tc.drop != "" && (len(drop) != 1 || drop[0] != tc.drop) {
+			t.Fatalf("%s drops %v", tc.query, drop)
+		}
+	}
+}

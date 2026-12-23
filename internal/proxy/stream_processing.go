@@ -44,7 +44,18 @@ func extractDropKeepFromAST(query string) (
 	if err != nil {
 		return
 	}
-	return dropKeepFromPipeline(lq.Pipeline)
+	dropConds, bareDropFields, keeps = dropKeepFromPipeline(lq.Pipeline)
+	// A final rename deletes its source in VL, but _stream still contains
+	// the original labels. Do not reintroduce a moved label from _stream.
+	if len(lq.Pipeline) > 0 {
+		if last, ok := lq.Pipeline[len(lq.Pipeline)-1].(*logqlpkg.LabelFormatStage); ok && len(last.Formats) == 1 {
+			f := last.Formats[0]
+			if f.Rename && f.Name != f.Value {
+				bareDropFields = append(bareDropFields, f.Value)
+			}
+		}
+	}
+	return dropConds, bareDropFields, keeps
 }
 
 // dropKeepFromPipeline extracts the drop and keep stages of a parsed pipeline.
@@ -743,6 +754,7 @@ func (p *Proxy) vlReaderToLokiStreams(ctx context.Context, r io.Reader, original
 		Values   []interface{}
 		lastTs   string
 		hasDupTs bool
+		sources  []string
 	}
 
 	scanBufPtr := scannerBufPool.Get().(*[]byte)
@@ -902,6 +914,9 @@ func (p *Proxy) vlReaderToLokiStreams(ctx context.Context, r io.Reader, original
 			se.hasDupTs = true
 		}
 		se.lastTs = tsNanos
+		if len(bareDropFields) > 0 || len(dropConditions) > 0 {
+			se.sources = append(se.sources, rowStream.raw)
+		}
 		se.Values = append(se.Values, buildStreamValue(tsNanos, msg, structuredMetadata, parsedFields, emitStructuredMetadata, categorizedLabels))
 
 		if miner != nil {
@@ -929,25 +944,9 @@ func (p *Proxy) vlReaderToLokiStreams(ctx context.Context, r io.Reader, original
 	result := make([]map[string]interface{}, 0, len(streamMap))
 	for _, key := range streamOrder {
 		se := streamMap[key]
-		// Only tie-break entries with identical nanosecond timestamps by message
-		// content. Different-timestamp entries are left in VL's returned order
-		// (which already reflects the requested direction: ascending/descending).
+		// Resolve only equal timestamps, preserving the request direction.
 		if se.hasDupTs {
-			sort.SliceStable(se.Values, func(i, j int) bool {
-				vi, _ := se.Values[i].([]interface{})
-				vj, _ := se.Values[j].([]interface{})
-				if len(vi) < 2 || len(vj) < 2 {
-					return false
-				}
-				ti, _ := vi[0].(string)
-				tj, _ := vj[0].(string)
-				if ti != tj {
-					return false
-				}
-				msgi, _ := vi[1].(string)
-				msgj, _ := vj[1].(string)
-				return msgi < msgj
-			})
+			orderLogTies(se.Values, se.sources)
 		}
 		result = append(result, map[string]interface{}{
 			"stream": se.Labels,
@@ -1096,6 +1095,7 @@ type logRowLevels struct {
 }
 
 type logRowStream struct {
+	raw    string
 	labels map[string]string
 	levels *levelFields
 }
@@ -1131,7 +1131,7 @@ func (l *logRowLevels) stream(rawStream []byte) logRowStream {
 		return s
 	}
 	key := string(rawStream)
-	s := logRowStream{labels: parseStreamLabels(key)}
+	s := logRowStream{raw: key, labels: parseStreamLabels(key)}
 	s.levels = levelFieldsFromLabels(s.labels)
 	l.streams[key] = s
 	return s

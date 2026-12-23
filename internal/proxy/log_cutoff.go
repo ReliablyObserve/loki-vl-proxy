@@ -29,8 +29,14 @@ func logReadLimit(limit, ceiling int) int {
 
 func storedLogRank(raw string) (uint64, bool) {
 	labels := parseStreamLabels(raw)
-	if len(labels) == 0 || labels["service_name"] == "" {
+	if len(labels) == 0 {
 		return 0, false
+	}
+	// Loki adds the service label before indexing. VL can still have
+	// only its source labels. Never mutate the shared parse cache.
+	if labels["service_name"] == "" {
+		labels = maps.Clone(labels)
+		ensureSyntheticServiceName(labels)
 	}
 	names := slices.Sorted(maps.Keys(labels))
 	var h xxhash.Digest
@@ -173,4 +179,45 @@ func (p *Proxy) readLogCutoff(ctx context.Context, first *http.Response, params 
 		rows[i] = ranked[i-start].row
 	}
 	return finish(bytes.Join(rows[:limit], []byte{'\n'}))
+}
+
+// A drop may merge distinct stored streams into one result. Preserve their
+// selection order inside each timestamp. Never compare across timestamps.
+func orderLogTies(values []any, sources []string) {
+	stamp := func(i int) string { return values[i].([]any)[0].(string) }
+	for start := 0; start < len(values); {
+		end := start + 1
+		for end < len(values) && stamp(end) == stamp(start) {
+			end++
+		}
+		if end-start > 1 {
+			group := values[start:end]
+			if len(sources) != len(values) || !orderStoredGroup(group, sources[start:end]) {
+				slices.SortStableFunc(group, func(a, b any) int { return cmp.Compare(a.([]any)[1].(string), b.([]any)[1].(string)) })
+			}
+		}
+		start = end
+	}
+}
+
+func orderStoredGroup(group []any, sources []string) bool {
+	type item struct {
+		value any
+		rank  uint64
+	}
+	items := make([]item, len(group))
+	seen := make(map[uint64]bool, len(group))
+	for i, raw := range sources {
+		rank, ok := storedLogRank(raw)
+		if !ok || seen[rank] {
+			return false
+		}
+		seen[rank] = true
+		items[i] = item{group[i], rank}
+	}
+	slices.SortFunc(items, func(a, b item) int { return cmp.Compare(a.rank, b.rank) })
+	for i, v := range items {
+		group[i] = v.value
+	}
+	return true
 }

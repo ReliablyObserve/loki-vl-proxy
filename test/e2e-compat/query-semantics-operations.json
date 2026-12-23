@@ -198,7 +198,7 @@
     {
       "name": "invalid_syntax",
       "category": "invalid",
-      "cases": ["invalid_malformed_selector", "invalid_parser_tail"]
+      "cases": ["invalid_malformed_selector", "invalid_parser_tail", "invalid_terminal_stage"]
     },
     {
       "name": "parser_runtime_error",
