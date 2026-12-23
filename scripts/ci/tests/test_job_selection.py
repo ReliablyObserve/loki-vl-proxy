@@ -144,8 +144,8 @@ class ExampleChanges(unittest.TestCase):
                          ci("image", "tuple-smoke", "e2e-compat-group", "e2e-compat", "e2e-fleet", "e2e-ui"))
 
     def test_the_unit_test_jobs_run_their_fan_in_and_the_gate_that_reads_their_results(self):
-        self.assertEqual(select_ci_edit("test-shard"), ci("test-shard", "test", "conformance", "race-sensitive", "generators-stable"))
-        self.assertEqual(select_ci_edit("test"), ci("test-shard", "test", "conformance", "race-sensitive", "generators-stable"))
+        self.assertEqual(select_ci_edit("test-shard"), ci("test-shard", "test", "conformance", "race-sensitive"))
+        self.assertEqual(select_ci_edit("test"), ci("test-shard", "test", "conformance", "race-sensitive"))
         self.assertEqual(select_ci_edit("conformance"), ci("conformance", "test", "test-shard", "race-sensitive", "generators-stable"))
 
     def test_lint_and_helm_always_run_so_an_edit_to_them_selects_nothing_more(self):

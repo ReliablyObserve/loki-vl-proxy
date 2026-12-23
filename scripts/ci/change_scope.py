@@ -554,7 +554,7 @@ CI_PARTNERS = (
 )
 # Jobs that cannot run without another job of the same run (an artifact they download).
 CI_NEEDS_RUN = {
-    "conformance": ("test", "race-sensitive", "generators-stable"),
+    "conformance": ("test", "race-sensitive"),
     "tuple-smoke": ("image",),
     "e2e-compat-group": ("image",),
     "e2e-fleet": ("image",),
@@ -566,11 +566,12 @@ CI_CONSUMERS = {
     "test-shard": ("conformance",),
     "test": ("conformance",),
     "race-sensitive": ("conformance",),
-    "generators-stable": ("conformance",),
 }
 # The Go test that pins the shard wiring (test/testcache) runs in a unit test shard and reads both
-# shard jobs, so an edit to the race shards runs it.
+# shard jobs, so an edit to the race shards runs it. An edit to the conformance job also runs the
+# generators check that used to be one of its steps (it reads nothing conformance produces).
 CI_ALSO_RUN = {
+    "conformance": ("generators-stable",),
     "race-stress-shard": ("test-shard",),
     "race-stress": ("test-shard",),
 }

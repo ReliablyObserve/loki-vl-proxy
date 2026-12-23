@@ -634,7 +634,7 @@ class ScopeWiringTest(unittest.TestCase):
                 "  lint:\n    runs-on: ubuntu-latest\n",
                 "  lint:\n    if: ${{ needs.scope.outputs.product != 'false' }}\n    runs-on: ubuntu-latest\n", 1),
             "conformance no longer reads the test results": text.replace(
-                "skipped when `test` fails or is skipped.\n    needs: [scope, test, race-sensitive, generators-stable]\n",
+                "skipped when `test` fails or is skipped.\n    needs: [scope, test, race-sensitive]\n",
                 "skipped when `test` fails or is skipped.\n    needs: [scope]\n", 1),
             "conformance gets a status function": text.replace(
                 gate_of("conformance"), "    if: ${{ !cancelled() && needs.scope.outputs.product != 'false' }}\n", 1),

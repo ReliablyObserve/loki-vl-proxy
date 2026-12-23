@@ -1188,7 +1188,7 @@ jobs:
     # does not run the unit tests again. The few tests that differ under -race run in the race-sensitive job and
     # the generators check in generators-stable, both next to the unit test shards, so neither is on the path after
     # `test`. Like every job that needs `test` it is skipped when `test` fails or is skipped.
-    needs: [scope, test, race-sensitive, generators-stable]
+    needs: [scope, test, race-sensitive]
     if: ${{ needs.scope.outputs.product != 'false' || contains(format(',{0},', needs.scope.outputs.jobs), ',ci/conformance,') }}
     runs-on: ubuntu-latest
     steps:
