@@ -329,6 +329,16 @@
       "internal/proxy/patterns_sample_end_test.go",
       "test/e2e-compat/patterns_counts_test.go"
     ],
+    "drilldown/patterns-dp-environment": [
+      "internal/proxy/patterns_chunks_test.go"
+    ],
+    "drilldown/patterns-dp-level-selector": [
+      "internal/proxy/patterns_chunks_test.go"
+    ],
+    "drilldown/patterns-dp-service-plain": [
+      "internal/proxy/patterns_chunks_test.go",
+      "test/e2e-compat/patterns_loki_history_test.go"
+    ],
     "drilldown/patterns-full-range-counts": [
       "internal/proxy/patterns_counts_test.go",
       "internal/proxy/patterns_exact_test.go",
@@ -361,6 +371,10 @@
     ],
     "drilldown/patterns-range-end-inside-sample": [
       "internal/proxy/patterns_sample_end_test.go"
+    ],
+    "drilldown/patterns-retention-edge": [
+      "internal/proxy/patterns_chunks_test.go",
+      "test/e2e-compat/patterns_loki_history_test.go"
     ],
     "drilldown/patterns-rows-fields": [
       "internal/proxy/patterns_row_fields_test.go",
@@ -781,6 +795,7 @@
       "internal/proxy/pattern_tie_order_test.go",
       "internal/proxy/pattern_tokenizer_test.go",
       "internal/proxy/patterns_cancel_test.go",
+      "internal/proxy/patterns_chunks_test.go",
       "internal/proxy/patterns_counts_test.go",
       "internal/proxy/patterns_exact_test.go",
       "internal/proxy/patterns_history_parallel_test.go",
@@ -799,6 +814,7 @@
       "internal/proxy/patterns_scope_test.go",
       "internal/proxy/patterns_state_test.go",
       "test/e2e-compat/patterns_counts_test.go",
+      "test/e2e-compat/patterns_loki_history_test.go",
       "test/e2e-compat/patterns_loki_oracle_test.go"
     ],
     "loki_api_v1_query": [
@@ -1441,12 +1457,14 @@
       "internal/proxy/pattern_loki_answers_test.go",
       "internal/proxy/pattern_tie_order_test.go",
       "internal/proxy/patterns_cancel_test.go",
+      "internal/proxy/patterns_chunks_test.go",
       "internal/proxy/patterns_history_parallel_test.go",
       "internal/proxy/patterns_mine_parallel_test.go",
       "internal/proxy/patterns_owner_test.go",
       "internal/proxy/patterns_sample_end_test.go",
       "internal/proxy/patterns_scope_test.go",
       "internal/proxy/patterns_state_test.go",
+      "test/e2e-compat/patterns_loki_history_test.go",
       "test/e2e-compat/patterns_loki_oracle_test.go"
     ],
     "peer-cache-fleet-recovery": [
@@ -1480,6 +1498,7 @@
     "peer-cache-patterns": [
       "internal/cache/peer_hedge_test.go",
       "internal/cache/peer_test.go",
+      "internal/proxy/patterns_chunks_test.go",
       "internal/proxy/patterns_history_rows_test.go",
       "internal/proxy/patterns_mine_parallel_test.go",
       "internal/proxy/patterns_owner_test.go",
@@ -4707,7 +4726,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 985,
+  "registry_items": 989,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -7108,6 +7127,15 @@
       "loki_api_v1_patterns",
       "patterns-loki-mining",
       "semantics/patterns-stop-when-the-client-leaves"
+    ],
+    "internal/proxy/patterns_chunks_test.go": [
+      "drilldown/patterns-dp-environment",
+      "drilldown/patterns-dp-level-selector",
+      "drilldown/patterns-dp-service-plain",
+      "drilldown/patterns-retention-edge",
+      "loki_api_v1_patterns",
+      "patterns-loki-mining",
+      "peer-cache-patterns"
     ],
     "internal/proxy/patterns_counts_test.go": [
       "drilldown/patterns-full-range-counts",
@@ -10044,6 +10072,12 @@
       "loki_api_v1_patterns",
       "performance/patterns-owner-wait"
     ],
+    "test/e2e-compat/patterns_loki_history_test.go": [
+      "drilldown/patterns-dp-service-plain",
+      "drilldown/patterns-retention-edge",
+      "loki_api_v1_patterns",
+      "patterns-loki-mining"
+    ],
     "test/e2e-compat/patterns_loki_oracle_test.go": [
       "drilldown/patterns-mined-differently",
       "loki_api_v1_patterns",
@@ -10612,7 +10646,7 @@
       "vl-surface-scan"
     ]
   },
-  "tests_with_markers": 1295,
+  "tests_with_markers": 1297,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
@@ -10789,5 +10823,5 @@
     "versions/capabilities-floor-vs-matrix",
     "versions/rejected-stats-query-wording-vl-1.47"
   ],
-  "wired_items": 697
+  "wired_items": 701
 }
