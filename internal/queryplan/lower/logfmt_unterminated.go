@@ -50,3 +50,23 @@ func LogfmtRepeatedGroups(original logsql.FilterExpr, labels []string) logsql.Fi
 	}
 	return append(alternatives, original)
 }
+
+const LogfmtFirstCapture = "lvpFirstGroup"
+const LogfmtFirstStream = "lvpFirstStream"
+
+// LogfmtFirstGroupPipes removes stored fields before capturing into a private
+// column. An unmatched row must survive as a group without a value.
+func LogfmtFirstGroupPipes(label string) []logsql.Pipe {
+	if label == "" || label[0] == '_' || label == "level" || label == "detected_level" || label == "service_name" || label == LogfmtFirstCapture || label == LogfmtFirstStream || len(label) > 128 {
+		return nil
+	}
+	if !plainLabelName(label) || strings.ContainsAny(label, ".-") || label[0] >= '0' && label[0] <= '9' {
+		return nil
+	}
+	key := strings.ReplaceAll(label, "_", "[._]")
+	return []logsql.Pipe{
+		logsql.PipeFields{Labels: []string{"_time", "_stream", "_msg"}},
+		logsql.PipeCopy{Pairs: [][2]string{{"_stream", LogfmtFirstStream}}},
+		logsql.PipeExtractRegexp{Pattern: "^" + key + "=(?P<" + LogfmtFirstCapture + ">[A-Za-z0-9_]+)(?: [A-Za-z0-9][A-Za-z0-9_.]*=[A-Za-z0-9_]+)*$"},
+	}
+}

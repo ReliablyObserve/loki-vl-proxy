@@ -136,8 +136,19 @@
     {
      "name": "LI6 sum by a parsed key, logfmt --strict",
      "query": "sum by (zone_code) (count_over_time({job=\"kf\"} | logfmt --strict [5m]))",
+     "ranges": ["1h", "6h", "24h"],
      "covers": [
+      "semantics/logfmt-duplicate-key-first-wins",
       "semantics/logfmt-strict-parser-error-not-raised",
+      "loki_api_v1_query_range"
+     ]
+    },
+    {
+     "name": "LI7 sum by a parsed key, bare logfmt",
+     "query": "sum by (zone_code) (count_over_time({job=\"kf\"} | logfmt [5m]))",
+     "ranges": ["1h", "6h", "24h"],
+     "covers": [
+      "semantics/logfmt-duplicate-key-first-wins",
       "loki_api_v1_query_range"
      ]
     }

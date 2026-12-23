@@ -73,11 +73,17 @@ func (p *Proxy) serveLogfmtIdentityWithout(w http.ResponseWriter, r *http.Reques
 	r = r.WithContext(withLineBoundCounts(r.Context()))
 	ctx := r.Context()
 	if !without {
-		switch status, outcome := p.serveSumByUnterminatedScreen(w, r, query, instant, plan, from, end, started, tp.parserHints); outcome {
+		switch status, outcome := p.serveSumByUnterminatedScreen(w, r, query, instant, plan, from, end, started, tp.parserHints, expr); outcome {
 		case sumByScreenServed:
 			return status, true
 		case sumByScreenDeclined:
 			return 0, false
+		}
+		if !instant && hintedGroupCount(tp, ra) {
+			_, read := p.wrappedEntryAnswers(r, tp, instant)
+			if res := read(0); res.code == http.StatusOK {
+				return writeLabelReplaced(w, res, labelTransforms{}), true
+			}
 		}
 	}
 	memo := p.identityWithoutMemoKey(ctx, text, end.Sub(from))
@@ -372,10 +378,15 @@ const (
 // serveSumByUnterminatedScreen answers a sum by over the range function when no line's quoted value in the window
 // never closes or a repeated grouping key: the handlers' stats read groups by the named keys, which is Loki's series unless such a line is
 // there (the screen counts them beside the handlers' answer).
-func (p *Proxy) serveSumByUnterminatedScreen(w http.ResponseWriter, r *http.Request, query string, instant bool, plan *queryplan.Plan, from, end, started time.Time, groups []string) (int, sumByScreen) {
+func (p *Proxy) serveSumByUnterminatedScreen(w http.ResponseWriter, r *http.Request, query string, instant bool, plan *queryplan.Plan, from, end, started time.Time, groups []string, expr logqlpkg.Expr) (int, sumByScreen) {
 	selector, err := p.logfmtIdentitySelector(r.Context(), plan)
 	if err != nil {
 		return 0, sumByScreenDeclined
+	}
+	if len(groups) == 1 && !instant {
+		if answer := p.firstGroupCount(r, expr, instant, selector); answer != nil {
+			return writeLabelReplaced(w, answer, labelTransforms{}), sumByScreenServed
+		}
 	}
 	res, clean := p.screenUnterminatedQuotes(r, query, instant, selector, from, end, groups)
 	switch {

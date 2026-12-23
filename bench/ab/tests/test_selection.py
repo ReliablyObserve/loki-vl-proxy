@@ -157,6 +157,15 @@ class CheckTest(unittest.TestCase):
     def test_repository_shapes_are_reachable(self):
         self.assertEqual(selection.check(), [])
 
+    def test_grouped_logfmt_checks_both_parsers_at_all_ranges(self):
+        for path in ("proxy/logfmt_first_group", "proxy/logfmt_identity_without", "proxy/logfmt_identity_route",
+                     "proxy/logfmt_flag_candidates", "proxy/ordered_logfmt_fence", "queryplan/lower/logfmt_unterminated"):
+            with self.subTest(path=path):
+                selected = selection.select([f"internal/{path}.go"])
+                for name in ("LI6 sum by a parsed key, logfmt --strict", "LI7 sum by a parsed key, bare logfmt"):
+                    self.assertIn(name, selected["sets"]["logfmt-identity"])
+                    self.assertEqual(selection.cells_of(selected)["logfmt-identity/" + name], ["1h", "6h", "24h"])
+
     def test_repository_json_metric_change_selects_json_sets(self):
         result = selection.select(["internal/proxy/ordered_json_metric.go"])
         self.assertIn("json-filter-pushdown", result["sets"])
@@ -279,12 +288,15 @@ class RangeCellsTest(unittest.TestCase):
             self.assertEqual(result["cells"], {f"metadata-inventory/{n}": ["1h", "6h", "24h"] for n in names}, path)
 
     def test_repository_other_shapes_keep_1h(self):
-        # A broad change selects many sets; only the label browser shapes and the nested spelling
+        # A broad change selects many sets; only the grouped logfmt, label browser and nested spelling
         # guard shape (1 h and 6 h, where its race against the raw rows shows) carry their own ranges.
         nested = "json-filter-pushdown/M explore volume, json filter on a label with a nested spelling"
         result = selection.select(["internal/proxy/ordered_json_metric.go"])
         self.assertGreater(len(result["sets"]), 10)
-        self.assertEqual(set(result["cells"]), {f"metadata-inventory/{n}" for n in (*LABEL_BROWSER, LABEL_VALUES_EXACT)} | {nested})
+        grouped = {"logfmt-identity/LI6 sum by a parsed key, logfmt --strict",
+                   "logfmt-identity/LI7 sum by a parsed key, bare logfmt"}
+        self.assertEqual(set(result["cells"]), {f"metadata-inventory/{n}" for n in (*LABEL_BROWSER, LABEL_VALUES_EXACT)}
+                         | {nested} | grouped)
         self.assertEqual(result["cells"][nested], ["1h", "6h"])
 
 

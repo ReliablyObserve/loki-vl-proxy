@@ -410,6 +410,11 @@ func (p *Proxy) serveFlagsHintedSum(r *http.Request, expr logqlpkg.Expr, tp *tem
 	if err != nil {
 		return nil, r
 	}
+	if leaf.stage.Strict && !leaf.stage.KeepEmpty {
+		if res := p.firstGroupCount(r, expr, instant, selector); res != nil {
+			return res, r
+		}
+	}
 	if answer := p.serveFlagsByCandidates(r, expr, tp, instant, selector, leaf.stage, leaf.ra.Range, leaf.limit); answer != nil {
 		return answer, r
 	}

@@ -15,6 +15,11 @@ why: |
   line before trusting the grouped result. A repeated key sends the window through the bounded identity
   reader. Strict mode checks actual pairs to distinguish a quoted value from a second key. Windows
   beyond the identity reader's bounds remain outside this proof.
+  The grouped count in internal/proxy/logfmt_first_group.go is shared by the bare route in
+  internal/proxy/logfmt_identity_without.go and the strict route in internal/proxy/logfmt_identity_route.go.
+  The candidate filter and capture are built in internal/queryplan/lower/logfmt_unterminated.go.
+  The fallback in internal/proxy/logfmt_flag_candidates.go checks the hinted parser.
+  internal/proxy/ordered_logfmt_fence.go separates older cached answers.
 request:
   scope: query-grammar
   entry: "TestLogfmtDuplicateKeysMatchLoki (internal/querycorpus): recorded Loki engine and VictoriaLogs answers, lowering on and off, no allowed differences"
@@ -34,3 +39,10 @@ gap:
   clusters: []
   visual: none
   visual_reason: 'found on the API; Explore shows the same series labels'
+perf:
+  max_ratio: 2.0
+  target_ratio: 1.0
+  modes: [cold, warm, refresh]
+  locked: false
+  locked_since: null
+  effort_exception: null
