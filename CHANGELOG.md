@@ -19,6 +19,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   its default (the whole range is charted). A longer horizon reads more lines on the first request of a selector and
   holds more state; the new limit is in the limits registry. Snapshots written by the earlier version are not read.
 
+### Security
+
+- The documentation site's build tooling resolves `domutils` 4.1.2, which fixes six denial-of-service advisories
+  (deeply nested or wide documents) in the HTML parsing libraries the site build pulls in. The proxy binary, image and
+  chart do not contain this dependency; the site builds as before.
+
 ## [2.494.3] - 2026-12-22
 
 ### Changed
