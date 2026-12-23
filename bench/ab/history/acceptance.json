@@ -705,11 +705,11 @@
     "loki-defaults": {
      "cold": {
       "above": 1,
-      "below": 352,
+      "below": 351,
       "between": 3,
-      "close": 202,
-      "rows": 558,
-      "share_below": 63.1,
+      "close": 200,
+      "rows": 555,
+      "share_below": 63.2,
       "share_green": 99.3
      },
      "sets": 39,
@@ -758,10 +758,10 @@
       "above": 3,
       "below": 329,
       "between": 8,
-      "close": 226,
-      "rows": 566,
-      "share_below": 58.1,
-      "share_green": 98.1
+      "close": 223,
+      "rows": 563,
+      "share_below": 58.4,
+      "share_green": 98.0
      },
      "sets": 39,
      "warm": {
@@ -807,11 +807,11 @@
     "loki-defaults": {
      "cold": {
       "above": 6,
-      "below": 365,
+      "below": 364,
       "between": 14,
-      "close": 183,
-      "rows": 568,
-      "share_below": 64.3,
+      "close": 181,
+      "rows": 565,
+      "share_below": 64.4,
       "share_green": 96.5
      },
      "sets": 39,
@@ -858,11 +858,11 @@
     "loki-defaults": {
      "cold": {
       "above": 4,
-      "below": 336,
+      "below": 335,
       "between": 22,
-      "close": 206,
-      "rows": 568,
-      "share_below": 59.2,
+      "close": 204,
+      "rows": 565,
+      "share_below": 59.3,
       "share_green": 95.4
      },
      "sets": 39,
@@ -911,9 +911,9 @@
       "above": 6,
       "below": 394,
       "between": 6,
-      "close": 249,
-      "rows": 655,
-      "share_below": 60.2,
+      "close": 246,
+      "rows": 652,
+      "share_below": 60.4,
       "share_green": 98.2
      },
      "sets": 47,
@@ -960,11 +960,11 @@
     "loki-defaults": {
      "cold": {
       "above": 8,
-      "below": 402,
+      "below": 401,
       "between": 16,
-      "close": 262,
-      "rows": 688,
-      "share_below": 58.4,
+      "close": 260,
+      "rows": 685,
+      "share_below": 58.5,
       "share_green": 96.5
      },
      "sets": 50,
@@ -1011,11 +1011,11 @@
     "loki-defaults": {
      "cold": {
       "above": 3,
-      "below": 418,
+      "below": 417,
       "between": 11,
-      "close": 262,
-      "rows": 694,
-      "share_below": 60.2,
+      "close": 260,
+      "rows": 691,
+      "share_below": 60.3,
       "share_green": 98.0
      },
      "sets": 53,
@@ -1061,13 +1061,13 @@
     },
     "loki-defaults": {
      "cold": {
-      "above": 6,
-      "below": 414,
+      "above": 4,
+      "below": 413,
       "between": 23,
-      "close": 320,
-      "rows": 763,
-      "share_below": 54.3,
-      "share_green": 96.2
+      "close": 317,
+      "rows": 757,
+      "share_below": 54.6,
+      "share_green": 96.4
      },
      "sets": 60,
      "warm": {
