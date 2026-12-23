@@ -62,6 +62,7 @@ func TestDropParserStagesKeepsTheTree(t *testing.T) {
 //
 // conformance: semantics/parser-probe-drop-keeps-range
 func FuzzDropParserStages(f *testing.F) {
+	f.Add(`(rAte({}|A[0y]))`, true)
 	for _, q := range dropParserStagesSeeds {
 		f.Add(q, true)
 	}

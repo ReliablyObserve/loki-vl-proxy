@@ -9,8 +9,7 @@
   "differences_by_kind": {
     "VictoriaLogs rejects the translator text": 383,
     "accepted, translation fails": 32,
-    "error text differs": 24,
-    "error text differs, rejected at translation": 12,
+    "error text differs": 23,
     "proxy accepts, Loki rejects": 23,
     "proxy rejects, Loki accepts": 10,
     "tree fact differs: binary operation": 17,
@@ -990,20 +989,6 @@
         }
       ]
     },
-    "error text differs | syntax error at RANGE || invalid aggregation quantile_over_time without unwrap | spacing removed": {
-      "count": 1,
-      "case": "semantics/parse-error-text-parity",
-      "kind": "error text differs",
-      "key": "syntax error at RANGE || invalid aggregation quantile_over_time without unwrap",
-      "element": "spacing removed",
-      "examples": [
-        {
-          "query": "quantile_over_time(0.5, {a=\"b\"} | unwrapc [5m]) by (d)",
-          "loki": "parse error at line 0, col 43: syntax error: unexpected RANGE",
-          "proxy": "parse error : invalid aggregation quantile_over_time without unwrap"
-        }
-      ]
-    },
     "error text differs | syntax error at RATE || syntax error at + | binary op +": {
       "count": 1,
       "case": "semantics/parse-error-text-parity",
@@ -1085,72 +1070,6 @@
           "query": "1 + 2 and -1",
           "loki": "parse error : unexpected literal for left leg of logical/set binary operation (and): 3.000000",
           "proxy": "parse error : unexpected literal for right leg of logical/set binary operation (and): -1.000000"
-        }
-      ]
-    },
-    "error text differs, rejected at translation | syntax error at $end || unknown pipeline stage \"S\" — not a valid LogQL parser or label filter | log stage | foo": {
-      "count": 7,
-      "case": "semantics/unknown-pipeline-stage-error-text",
-      "kind": "error text differs, rejected at translation",
-      "key": "syntax error at $end || unknown pipeline stage \"S\" — not a valid LogQL parser or label filter",
-      "element": "log stage | foo",
-      "examples": [
-        {
-          "query": "{a=\"b\"} | foo",
-          "loki": "parse error at line 1, col 14: syntax error: unexpected $end",
-          "proxy": "translation: unknown pipeline stage \"foo\" — not a valid LogQL parser or label filter"
-        },
-        {
-          "query": "{a_b=\"c\"} | foo",
-          "loki": "parse error at line 1, col 16: syntax error: unexpected $end",
-          "proxy": "translation: unknown pipeline stage \"foo\" — not a valid LogQL parser or label filter"
-        }
-      ]
-    },
-    "error text differs, rejected at translation | syntax error at $end || unknown pipeline stage \"S\" — not a valid LogQL parser or label filter | spacing removed": {
-      "count": 1,
-      "case": "semantics/parse-error-text-parity",
-      "kind": "error text differs, rejected at translation",
-      "key": "syntax error at $end || unknown pipeline stage \"S\" — not a valid LogQL parser or label filter",
-      "element": "spacing removed",
-      "examples": [
-        {
-          "query": "{a=\"b\"} | line_format \"{{.a}}\" | label_format x=y | dropz",
-          "loki": "parse error at line 1, col 58: syntax error: unexpected $end",
-          "proxy": "translation: unknown pipeline stage \"dropz\" — not a valid LogQL parser or label filter"
-        }
-      ]
-    },
-    "error text differs, rejected at translation | syntax error at | || unknown pipeline stage \"S\" — not a valid LogQL parser or label filter | log stage | foo": {
-      "count": 3,
-      "case": "semantics/unknown-pipeline-stage-error-text",
-      "kind": "error text differs, rejected at translation",
-      "key": "syntax error at | || unknown pipeline stage \"S\" — not a valid LogQL parser or label filter",
-      "element": "log stage | foo",
-      "examples": [
-        {
-          "query": "{a=\"b\"} | foo | a=\"b\"",
-          "loki": "parse error at line 1, col 15: syntax error: unexpected |",
-          "proxy": "translation: unknown pipeline stage \"foo\" — not a valid LogQL parser or label filter"
-        },
-        {
-          "query": "{a=\"b\"} | foo | unpack",
-          "loki": "parse error at line 1, col 15: syntax error: unexpected |",
-          "proxy": "translation: unknown pipeline stage \"foo\" — not a valid LogQL parser or label filter"
-        }
-      ]
-    },
-    "error text differs, rejected at translation | syntax error at |\u003e || unknown pipeline stage \"S\" — not a valid LogQL parser or label filter | log stage | foo": {
-      "count": 1,
-      "case": "semantics/unknown-pipeline-stage-error-text",
-      "kind": "error text differs, rejected at translation",
-      "key": "syntax error at |\u003e || unknown pipeline stage \"S\" — not a valid LogQL parser or label filter",
-      "element": "log stage | foo",
-      "examples": [
-        {
-          "query": "{a=\"b\"} | foo |\u003e \"\"",
-          "loki": "parse error at line 0, col 15: syntax error: unexpected |\u003e",
-          "proxy": "translation: unknown pipeline stage \"foo\" — not a valid LogQL parser or label filter"
         }
       ]
     },

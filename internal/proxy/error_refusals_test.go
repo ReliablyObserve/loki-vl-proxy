@@ -99,7 +99,7 @@ func TestQueryRefusalAnswersAreLokisNotTheTranslators(t *testing.T) {
 		// Loki rejects these with a position only the parser has.
 		{"unknown pipeline stage", "query_range", `{a="b"} | foo`, 400, "parse error at line 1, col 14: syntax error: unexpected $end"},
 		{"unknown pipeline stage, instant", "query", `{a="b"} | foo`, 400, "parse error at line 1, col 14: syntax error: unexpected $end"},
-		{"unknown pipeline stage then another", "query_range", `{a="b"} | foo | a="b"`, 400, lokiUnplacedSyntax},
+		{"unknown pipeline stage then another", "query_range", `{a="b"} | foo | a="b"`, 400, "parse error at line 1, col 15: syntax error: unexpected |"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

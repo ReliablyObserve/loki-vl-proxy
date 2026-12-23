@@ -584,8 +584,7 @@ func TestEdge_Wildcard(t *testing.T) {
 	}
 }
 
-// A terminal name lacks its operator. Keep checking the permissive
-// representation when a further stage follows the unknown name.
+// A terminal name lacks its operator. A following stage cannot supply it.
 func TestEdge_UnknownPipelineStages(t *testing.T) {
 	for _, tc := range []struct{ query, want string }{
 		{`{app="nginx"} | unpack_json`, "parse error at line 1, col 28: syntax error: unexpected $end"},
@@ -604,7 +603,7 @@ func TestEdge_UnknownPipelineStages(t *testing.T) {
 			if got := logql.ValidateLogQL(tc.query); got != tc.want {
 				t.Errorf("ValidateLogQL got %q, want %q", got, tc.want)
 			}
-			mustParse(t, tc.query+" | json")
+			mustFail(t, tc.query+" | json")
 		})
 	}
 }

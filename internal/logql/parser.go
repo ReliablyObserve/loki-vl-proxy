@@ -1238,8 +1238,8 @@ func (p *parser) parseNameStage(stageStart int, kw string) (Stage, error) {
 	// A label filter must have an operator (=, !=, =~, !~, >=, <=, >, <) next.
 	// Two consecutive identifiers (e.g. `| distinct method`) is invalid syntax —
 	// Loki rejects this with "syntax error: unexpected IDENTIFIER".
-	// A bare name at EOF still needs its comparison operator.
-	if p.atOtherName() || (p.cur.Typ == TokEOF && !strings.Contains(kw, ".")) {
+	// A bare name at the end of a log selector still needs its comparison operator.
+	if p.atOtherName() || (p.atStageEnd() && !strings.Contains(kw, ".")) {
 		return nil, p.syntaxErrorAt("")
 	}
 	if strings.EqualFold(kw, "ip") && p.cur.Typ == TokLParen {

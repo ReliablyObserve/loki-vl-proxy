@@ -220,12 +220,12 @@ func TestParseLogQuery_LabelFilterStageKeepsExpr(t *testing.T) {
 		}
 	}
 	// A stage that is not a filter Loki accepts keeps no parsed filter.
-	lq, err := ParseLogQuery(`{a="b"} | foo | json`)
+	lq, err := ParseLogQuery(`{a="b"} | foo.bar | json`)
 	if err != nil {
 		t.Fatal(err)
 	}
 	stage, ok := lq.Pipeline[0].(*LabelFilterStage)
-	if !ok || stage.Expr != nil || stage.String() != "| foo" {
+	if !ok || stage.Expr != nil || stage.String() != "| foo.bar" {
 		t.Errorf("an opaque stage is %#v", lq.Pipeline[0])
 	}
 }
