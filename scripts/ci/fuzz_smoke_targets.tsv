@@ -20,7 +20,7 @@ smoke	internal/proxy	FuzzMergeLokiQueryResponsesStructuredMetadataContract	12s	-
 smoke	internal/proxy	FuzzFieldMappingLabelMode	12s	-	field-mapping label modes keep query names and list only names of their field
 smoke	internal/proxy	FuzzSanitizeLabelNameMatchesReference	12s	-	any field name gets the label name Loki renames a structured metadata name to at ingest, the fast path only for a name it leaves unchanged
 smoke	internal/proxy	FuzzQueryStepsKeysOfFlat	12s	-	the labels of a settled series read without json.Unmarshal give its keys and its refusal
-smoke	internal/proxy	FuzzRootPlainKey	12s	-	a parsed key the root series verdict accepts is a label Loki's sanitizing leaves as it is
+smoke	internal/proxy	FuzzRootKeysAlikeFree	12s	-	two canonical values of an accepted key set are two Loki label sets
 smoke	internal/proxy	FuzzLearnedAliasScopes	12s	-	learned field aliases are kept per tenant: each reads as a reference only its own listings reached
 smoke	internal/proxy	FuzzFieldValueTranslation	12s	-	field value translation never panics, reports a change only when the text differs and is stable
 smoke	internal/proxy	FuzzLokiFirstKeyValue	12s	-	the value Loki keeps of keys it names alike on one line: no panic, no empty logfmt value found

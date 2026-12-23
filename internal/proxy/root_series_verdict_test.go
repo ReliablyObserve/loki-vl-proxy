@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -17,43 +18,85 @@ import (
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/testutil/vlemu"
 )
 
-// rootPlainKey is the proof's first test of a key: a key Loki names as it is. Every other spelling (a dot, a dash, a
-// space, a byte past ASCII, an empty key, a leading digit or underscore) is left to the chunks' own naming.
+// rootSafeKey is the proof's first test of a key: printable ASCII with none of the characters the canonical value's own
+// syntax uses. Any other key is left to the chunks' own naming.
 //
 // conformance: semantics/unwrap-bare-root-series-bucket-merge
-func TestRootPlainKey(t *testing.T) {
+func TestRootSafeKey(t *testing.T) {
 	for key, want := range map[string]bool{
-		"req": true, "Req2": true, "a_b": true, "route": true,
-		"": false, "a.b": false, "a-b": false, "a b": false, "_a": false, "1a": false, "é": false, "aé": false,
-		"a\x00": false, "a/b": false,
+		"req": true, "Req2": true, "a_b": true, "a.b": true, "a-b": true, "_a": true, "1a": true, "service.name": true,
+		"": false, "a b": false, "é": false, "aé": false, "a\x00": false, "a,b": false, "a=b": false, "a\"b": false,
+		"a}": false, "a{": false, "a\\b": false, "a\tb": false,
 	} {
-		if got := rootPlainKey(key); got != want {
-			t.Errorf("rootPlainKey(%q) = %v, want %v", key, got, want)
+		if got := rootSafeKey(key); got != want {
+			t.Errorf("rootSafeKey(%q) = %v, want %v", key, got, want)
 		}
 	}
 }
 
-// FuzzRootPlainKey holds the key test to the sanitizing it stands for: a key it accepts is a label Loki's sanitizing
-// leaves as it is, so two accepted keys are two labels.
-func FuzzRootPlainKey(f *testing.F) {
-	for _, seed := range []string{"req", "a.b", "a_b", "", "é", "_x", "1x", "a-b", "k\xff"} {
+// FuzzRootKeysAlikeFree holds the proof to what it stands for: for any key set it accepts, two canonical values that
+// differ in the keys they hold (each key absent, or one of two values) are named as two different Loki label sets.
+func FuzzRootKeysAlikeFree(f *testing.F) {
+	for _, seed := range []string{"req,route", "a.b,a_b", "level,level_extracted", "app,app_extracted", "service.name", "a-b,a_b,a.b", "x,,y", "é"} {
 		f.Add(seed)
 	}
-	f.Fuzz(func(t *testing.T, key string) {
-		if !rootPlainKey(key) {
+	p, err := New(Config{BackendURL: "http://unused", LogLevel: "error", LabelStyle: LabelStyleUnderscores, MetadataFieldMode: MetadataFieldModeTranslated})
+	if err != nil {
+		f.Fatal(err)
+	}
+	defer closeTestProxy(p)
+	spec := bareParserMetricCompatSpec{baseQuery: `{app="dw"} | json`, unwrapField: "amount"}
+	c := rootChunkRead{spec: spec, exposure: &lineFieldExposure{jsonAll: true}}
+	streams := []string{"app", "level", "pod", "service_name"}
+	f.Fuzz(func(t *testing.T, raw string) {
+		keys := strings.Split(raw, ",")
+		if len(keys) > 4 {
+			keys = keys[:4]
+		}
+		ctx := context.Background()
+		if !p.rootKeysAlikeFree(ctx, c, keys, streams) {
 			return
 		}
-		sanitized := []byte(key)
-		for i, b := range sanitized {
-			if (b < 'a' || b > 'z') && (b < 'A' || b > 'Z') && (b < '0' || b > '9') && b != '_' {
-				sanitized[i] = '_'
+		n := p.newRootNamer(ctx, c.exposure, c.spec)
+		defer n.close()
+		stream := rootVerdictStream(streams)
+		seen := map[string]string{}
+		total := 1
+		for range keys {
+			total *= 3
+		}
+		for code := 0; code < total; code++ {
+			fields := []string{`level="info"`, `detected_level="info"`, `_stream=` + strconv.Quote(stream)}
+			rest := code
+			for _, key := range keys {
+				if key == spec.unwrapField {
+					rest /= 3
+					continue
+				}
+				switch rest % 3 {
+				case 1:
+					fields = append(fields, rootVerdictKeyPrefix+key+`="a"`)
+				case 2:
+					fields = append(fields, rootVerdictKeyPrefix+key+`="b"`)
+				}
+				rest /= 3
 			}
-		}
-		if string(sanitized) != key {
-			t.Fatalf("%q is accepted but sanitizes to %q", key, sanitized)
-		}
-		if key[0] == '_' || key[0] >= '0' && key[0] <= '9' {
-			t.Fatalf("%q is accepted with a leading %q", key, key[0])
+			sort.Strings(fields)
+			value := "{" + strings.Join(fields, ",") + "}"
+			metric, ok := n.metric(value)
+			if !ok {
+				t.Fatalf("keys %q accepted, but %s cannot be named", keys, value)
+			}
+			names := make([]string, 0, len(metric))
+			for name, v := range metric {
+				names = append(names, strconv.Quote(name)+"="+strconv.Quote(v))
+			}
+			sort.Strings(names)
+			text := strings.Join(names, ",")
+			if other, dup := seen[text]; dup && other != value {
+				t.Fatalf("keys %q accepted, but %s and %s are both %s", keys, other, value, text)
+			}
+			seen[text] = value
 		}
 	})
 }
@@ -65,6 +108,7 @@ func FuzzRootPlainKey(f *testing.F) {
 //
 // conformance: semantics/unwrap-bare-root-series-bucket-merge
 func TestRootSeriesVerdict(t *testing.T) {
+	enableRootSeriesVerdict(t)
 	rnd := rand.New(rand.NewSource(31))
 	s := generateDynWindowScenario(rnd, "", "", "avg_over_time", "json")
 	s.bare = true
@@ -140,9 +184,12 @@ func TestRootSeriesVerdict(t *testing.T) {
 		outcome string
 	}{
 		{"plain keys: the probe decides", []string{"__lvp_p_req", "_stream", "level"}, false, false, "over"},
-		{"a key Loki names alike", []string{"__lvp_p_req", "__lvp_p_zone.code"}, false, false, "unproved"},
-		{"a key named like a stream label", []string{"__lvp_p_req", "__lvp_p_app"}, false, false, "unproved"},
-		{"the level key", []string{"__lvp_p_level"}, false, false, "unproved"},
+		{"a dotted key beside a plain one", []string{"__lvp_p_req", "__lvp_p_zone.code"}, false, false, "over"},
+		{"two keys Loki names alike", []string{"__lvp_p_req", "__lvp_p_zone.code", "__lvp_p_zone_code"}, false, false, "unproved"},
+		{"a key a stream label takes (renamed)", []string{"__lvp_p_req", "__lvp_p_app"}, false, false, "over"},
+		{"a key and its renamed spelling", []string{"__lvp_p_app", "__lvp_p_app_extracted"}, false, false, "unproved"},
+		{"the level key (the stored level takes level_extracted)", []string{"__lvp_p_level"}, false, false, "unproved"},
+		{"the level key and its renamed spelling", []string{"__lvp_p_level", "__lvp_p_level_extracted"}, false, false, "unproved"},
 		{"no key", nil, false, false, "unproved"},
 		{"a listing that fails", nil, true, false, "failed"},
 		{"a listing cut inside a row proves nothing", []string{"__lvp_p_req"}, false, true, "failed"},
@@ -176,8 +223,9 @@ func TestRootSeriesVerdict(t *testing.T) {
 	})
 }
 
-// A canonical value whose key the namer writes as the key (a plain key beside the window's stream labels) is proved;
-// a key a stream label takes, a key Loki names like another label and a value the namer cannot name are not.
+// A key set whose keys the namer writes as one new label each, all different, is proved (a renamed key included: a
+// stream label's name takes the _extracted suffix); two keys Loki names alike, a key beside its own renamed spelling and
+// a value the namer cannot name are not.
 //
 // conformance: semantics/unwrap-bare-root-series-bucket-merge, semantics/unwrap-bare-root-alike-keys-merge
 func TestRootKeysAlikeFree(t *testing.T) {
@@ -188,21 +236,28 @@ func TestRootKeysAlikeFree(t *testing.T) {
 	defer closeTestProxy(p)
 	spec := bareParserMetricCompatSpec{baseQuery: `{app="dw"} | json`, unwrapField: "amount"}
 	c := rootChunkRead{spec: spec, exposure: &lineFieldExposure{jsonAll: true}}
-	streams := []string{"app", "pod"}
+	streams := []string{"app", "pod", "service_name"}
 	for _, tc := range []struct {
 		name string
 		keys []string
 		want bool
 	}{
 		{"plain keys", []string{"req", "route", "status"}, true},
-		{"a key a stream label takes", []string{"req", "app"}, false},
+		{"a key a stream label takes", []string{"req", "app"}, true},
+		{"a key and its renamed spelling", []string{"app", "app_extracted"}, false},
 		{"the level key", []string{"level"}, false},
+		{"the level key and its renamed spelling", []string{"level", "level_extracted"}, false},
 		{"the detected level key", []string{"detected_level"}, false},
-		{"the unwrapped key", []string{"amount"}, false},
-		{"a dotted key", []string{"zone.code"}, false},
-		{"a dashed key", []string{"zone-code"}, false},
+		{"the unwrapped key alone", []string{"amount"}, false},
+		{"the unwrapped key beside another", []string{"amount", "req"}, true},
+		{"a dotted key", []string{"zone.code"}, true},
+		{"a dotted key naming a stream label", []string{"service.name"}, true},
+		{"a dashed key", []string{"zone-code"}, true},
 		{"two spellings of one label", []string{"zone_code", "zone.code"}, false},
+		{"three spellings of one label", []string{"zone-code", "zone_code", "zone.code"}, false},
+		{"the same key twice", []string{"req", "req"}, false},
 		{"a key past ASCII", []string{"é"}, false},
+		{"a key with a comma", []string{"a,b"}, false},
 		{"an empty key", []string{""}, false},
 		{"no keys", nil, false},
 	} {
@@ -246,3 +301,21 @@ func rootRunOutcomes(t *testing.T, rows []vlemu.Row, seriesLimit int, wrap func(
 }
 
 var verdictStageRE = regexp.MustCompile(`loki_vl_proxy_internal_operation_total\{operation="bare_root_series_verdict",outcome="([a-z_]+)"\} (\d+)`)
+
+// enableRootSeriesVerdict turns the verdict probe on for a test: it ships off (rootSeriesVerdictOn).
+func enableRootSeriesVerdict(t *testing.T) {
+	t.Helper()
+	old := rootSeriesVerdictOn
+	rootSeriesVerdictOn = true
+	t.Cleanup(func() { rootSeriesVerdictOn = old })
+}
+
+// The probe ships off: a window over the series limit is read by the chunks alone, with no count and no key listing,
+// and the verdict stage records nothing.
+//
+// conformance: semantics/unwrap-bare-root-series-bucket-merge
+func TestRootSeriesVerdictShipsOff(t *testing.T) {
+	if rootSeriesVerdictOn {
+		t.Fatal("the verdict probe is on by default")
+	}
+}

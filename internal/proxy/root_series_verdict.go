@@ -42,6 +42,13 @@ const rootVerdictKeyPrefix = rootIdentityPrefix
 // fit is not a window of a few fields, and gives no verdict.
 const rootVerdictListingBytes = 256 << 10
 
+// rootSeriesVerdictOn switches the verdict probe. It ships off: on the measured full-parser window (RS1, 24h) the
+// parsed keys include one the stored level field shadows (level, with level_extracted taking the stored value), which
+// the proof cannot tell apart from a second series, so the probe never decided there and its count and key listing
+// only added work beside the chunk reads (about 1 s slower than the build without it). A window whose keys it can
+// prove (the rows of its tests) answers as the chunks do, so turning it on changes time only.
+var rootSeriesVerdictOn = false
+
 // rootVerdictProbeRuns reports whether the verdict probe runs for c: the request holds the Loki series limit (not a
 // Logs Drilldown request, which keeps its first series), the window's rows can hold more series than the limit, and
 // the request's conversion check counts the label's rejected values (the count then separates the rows the conversion
@@ -49,6 +56,9 @@ const rootVerdictListingBytes = 256 << 10
 // bypass_gate; then over when the probe decides, failed, rejected, within or unproved when the chunks answer): the
 // probe only ever shortens a request after a proof, and an unknown or failed proof leaves the chunks as they were.
 func (p *Proxy) rootVerdictProbeRuns(ctx context.Context, c rootChunkRead, gate rootCountingGate) bool {
+	if !rootSeriesVerdictOn {
+		return false
+	}
 	if p.requestBounds(ctx).Check(limitspec.QuerySeries, c.rows) == nil {
 		return false // the rows cannot pass the limit: not eligible, nothing counted
 	}
@@ -64,69 +74,88 @@ func (p *Proxy) rootVerdictProbeRuns(ctx context.Context, c rootChunkRead, gate 
 	return false
 }
 
-// rootPlainKey reports a parsed key that Loki names as it is: ASCII letters, digits and underscores, starting with a
-// letter. Two such keys are two labels (Loki's sanitizing, which turns any other character into an underscore, changes
-// neither), and none starts with the underscores of the labels Loki adds itself.
-func rootPlainKey(key string) bool {
+// rootSafeKey reports a parsed key the proof can write into a canonical value as text: printable ASCII with none of
+// the characters the canonical value's own syntax uses. Any other key gives no verdict.
+func rootSafeKey(key string) bool {
 	if key == "" {
 		return false
 	}
 	for i := 0; i < len(key); i++ {
-		b := key[i]
-		switch {
-		case b >= 'a' && b <= 'z', b >= 'A' && b <= 'Z':
-		case i > 0 && (b >= '0' && b <= '9' || b == '_'):
-		default:
+		if b := key[i]; b <= ' ' || b > '~' || strings.IndexByte(`"{},=\\`, b) >= 0 {
 			return false
 		}
 	}
 	return true
 }
 
-// rootKeysAlikeFree reports whether the parsed keys name distinct Loki labels that no other label of the series takes:
-// every key is plain (rootPlainKey) and the namer of the request, given a canonical value that holds only that key
-// beside the window's stream labels and the level fields, writes exactly the key as a label, with its value. A key the
-// namer renames (a stream label of the same name: the _extracted suffix), merges into another label or hides leaves the
-// window unproved. The naming is the request's own (rootNamer), so the proof holds where the answer is written.
+// rootKeysAlikeFree reports whether the window's parsed keys name distinct Loki labels that nothing else in a series
+// takes, so that distinct canonical values are distinct Loki series. The request's own namer (rootNamer) writes a
+// canonical value that holds one key beside the window's stream labels and the level fields; the key must add exactly
+// one label, with its value, whose name is no label of the base (no stream label, no level field) and no other key's
+// label. A key the namer merges into another label, hides, or names like another key (zone.code beside zone_code, level
+// beside a key level_extracted) leaves the window unproved, and so does a value the namer cannot name. The same key
+// set written into one canonical value must add exactly those labels, so no key changes how another is named. The
+// unwrapped key is not part of the identity (the series hash leaves it out) and is skipped. The caller proves that
+// every stream of the window has the same label names: with other names a key could take, on one stream, the name a
+// stream label has on another, and two canonical values would name one Loki series.
 func (p *Proxy) rootKeysAlikeFree(ctx context.Context, c rootChunkRead, keys, streamNames []string) bool {
-	if len(keys) == 0 {
-		return false
-	}
 	n := p.newRootNamer(ctx, c.exposure, c.spec)
 	defer n.close()
 	stream := rootVerdictStream(streamNames)
-	canonical := func(key string) string {
+	canonical := func(keys ...string) string {
 		fields := []string{`level=` + strconv.Quote("info"), `detected_level=` + strconv.Quote("info")}
-		if key != "" {
+		for _, key := range keys {
 			fields = append(fields, rootVerdictKeyPrefix+key+`=`+strconv.Quote("x"))
 		}
 		fields = append(fields, `_stream=`+strconv.Quote(stream))
 		sort.Strings(fields)
 		return "{" + strings.Join(fields, ",") + "}"
 	}
-	base, ok := n.metric(canonical(""))
+	base, ok := n.metric(canonical())
 	if !ok {
 		return false
 	}
+	var used []string
+	names := map[string]bool{}
 	for _, key := range keys {
-		if !rootPlainKey(key) || key == c.spec.unwrapField || key == "level" || key == "detected_level" || key == "service_name" {
+		if key == c.spec.unwrapField {
+			continue
+		}
+		if !rootSafeKey(key) {
 			return false
 		}
 		metric, ok := n.metric(canonical(key))
-		if !ok {
+		if !ok || len(metric) != len(base)+1 {
 			return false
 		}
-		added := 0
+		added := ""
 		for name, value := range metric {
-			if base[name] == value {
+			if _, inBase := base[name]; inBase {
+				if base[name] != value {
+					return false
+				}
 				continue
 			}
-			if name != key || value != "x" {
+			if value != "x" || added != "" {
 				return false
 			}
-			added++
+			added = name
 		}
-		if added != 1 || len(metric) != len(base)+1 {
+		if added == "" || names[added] {
+			return false
+		}
+		names[added] = true
+		used = append(used, key)
+	}
+	if len(used) == 0 {
+		return false
+	}
+	all, ok := n.metric(canonical(used...))
+	if !ok || len(all) != len(base)+len(used) {
+		return false
+	}
+	for name := range names {
+		if all[name] != "x" {
 			return false
 		}
 	}
@@ -180,8 +209,10 @@ func (p *Proxy) rootVerdictKeys(ctx context.Context, c rootChunkRead, from, to t
 	return keys, sc.Err() == nil && body.N != 0
 }
 
-// rootVerdictStreams lists the stream label names of the window's selector (the listing the field probe reads).
-func (p *Proxy) rootVerdictStreams(ctx context.Context, c rootChunkRead, from, to time.Time) ([]string, bool) {
+// rootVerdictStreams lists the stream label names of the window's selector, and whether every stream of the window has
+// all of them (every name has the hits of the most frequent one: the listing counts the entries of the streams that
+// hold the name). A listing that fails proves nothing.
+func (p *Proxy) rootVerdictStreams(ctx context.Context, c rootChunkRead, from, to time.Time) (names []string, uniform, ok bool) {
 	head := c.base
 	if at := translator.FirstTopLevelPipe(c.base); at >= 0 {
 		head = c.base[:at]
@@ -191,8 +222,19 @@ func (p *Proxy) rootVerdictStreams(ctx context.Context, c rootChunkRead, from, t
 	params.Set("start", from.UTC().Format(time.RFC3339Nano))
 	params.Set("end", to.Add(time.Nanosecond).UTC().Format(time.RFC3339Nano))
 	ctx = context.WithValue(ctx, rootFieldListingKey{}, true)
-	names, err := p.seriesMetadataListing(ctx, "/select/logsql/stream_field_names", "smsfn:", params)
-	return names, err == nil
+	items, err := p.fetchVLListingOnce(ctx, "/select/logsql/stream_field_names", params)
+	if err != nil {
+		return nil, false, false
+	}
+	var most int64
+	for _, item := range items {
+		most = max(most, item.Hits)
+	}
+	uniform = most > 0 || len(items) == 0
+	for _, item := range items {
+		uniform = uniform && item.Hits == most
+	}
+	return listingValues(items), uniform, true
 }
 
 // rootSeriesVerdictOf is the verdict probe: the Loki series-limit error when the window's canonical series pass the
@@ -208,6 +250,7 @@ func (p *Proxy) rootSeriesVerdictOf(ctx context.Context, c rootChunkRead, gate r
 		keys     []string
 		keysOK   bool
 		streams  []string
+		uniform  bool
 		streamOK bool
 		wg       sync.WaitGroup
 	)
@@ -221,7 +264,7 @@ func (p *Proxy) rootSeriesVerdictOf(ctx context.Context, c rootChunkRead, gate r
 		defer wg.Done()
 		keys, keysOK = p.rootVerdictKeys(ctx, c, from, to)
 	}()
-	streams, streamOK = p.rootVerdictStreams(ctx, c, from, to)
+	streams, uniform, streamOK = p.rootVerdictStreams(ctx, c, from, to)
 	wg.Wait()
 	if ctx.Err() != nil {
 		return nil
@@ -234,7 +277,7 @@ func (p *Proxy) rootSeriesVerdictOf(ctx context.Context, c rootChunkRead, gate r
 		p.rootStage("series_verdict", "rejected", started)
 	case err == nil:
 		p.rootStage("series_verdict", "within", started)
-	case !p.rootKeysAlikeFree(ctx, c, keys, streams):
+	case !uniform || !p.rootKeysAlikeFree(ctx, c, keys, streams):
 		p.rootStage("series_verdict", "unproved", started)
 	default:
 		p.rootStage("series_verdict", "over", started)

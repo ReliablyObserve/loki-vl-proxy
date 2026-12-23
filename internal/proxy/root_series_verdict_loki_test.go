@@ -23,10 +23,14 @@ import (
 //     200, the probe must not abort;
 //   - the same two spellings with Loki's count over the limit too (400);
 //   - a key named like a stream label (Loki names it app_extracted), over and within the limit;
+//   - a key beside its own renamed spelling (app and app_extracted name one Loki label) whose canonical count passes the
+//     limit while Loki's does not: Loki answers 200, the probe must not abort;
+//   - a dotted key Loki sanitizes to a stream label's name (service.name, named service_name_extracted), over the limit;
 //   - a nested key over the limit.
 //
 // conformance: semantics/unwrap-bare-root-series-bucket-merge, semantics/unwrap-bare-root-alike-keys-merge
 func TestRootSeriesVerdictMatchesLoki(t *testing.T) {
+	enableRootSeriesVerdict(t)
 	const limit = 10_000
 	start := int64(1_700_000_000_000_000_000)
 	start -= start % int64(time.Minute)
@@ -53,6 +57,13 @@ func TestRootSeriesVerdictMatchesLoki(t *testing.T) {
 		}, false, 400, true},
 		{"a key named like a stream label, over the limit", 10_200, func(i int) map[string]string { return map[string]string{"app": "x" + strconv.Itoa(i)} }, false, 400, true},
 		{"a key named like a stream label, within the limit", 10_200, func(i int) map[string]string { return map[string]string{"app": "x" + strconv.Itoa(i%5)} }, false, 200, false},
+		{"a key beside its renamed spelling, Loki within the limit", 12_000, func(i int) map[string]string {
+			if i%2 == 1 {
+				return map[string]string{"app_extracted": "e" + strconv.Itoa(i/2)}
+			}
+			return map[string]string{"app": "e" + strconv.Itoa(i/2)}
+		}, false, 200, true},
+		{"a dotted key named like a stream label, over the limit", 10_200, func(i int) map[string]string { return map[string]string{"service.name": "x" + strconv.Itoa(i)} }, false, 400, true},
 		{"a nested key over the limit", 10_200, func(i int) map[string]string { return map[string]string{"o.p": "v" + strconv.Itoa(i)} }, true, 400, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
