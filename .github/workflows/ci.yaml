@@ -360,7 +360,7 @@ jobs:
         run: go test ./internal/proxy -run '^TestTupleContract_' -count=1
 
   # The fuzz targets are listed in scripts/ci/fuzz_smoke_targets.tsv and split into
-  # four parallel shards by row order. `fuzz-smoke` below keeps the original check
+  # eight parallel shards by row order. `fuzz-smoke` below keeps the original check
   # name stable and fails unless every shard passed.
   fuzz-smoke-shard:
     name: fuzz-smoke-shard (${{ matrix.shard }})
@@ -370,7 +370,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
         with:
@@ -399,9 +399,9 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6
         with:
           path: .fuzz-ledger
-          key: fuzz-green-v1-${{ matrix.shard }}of4-go${{ steps.setup-go.outputs.go-version }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: fuzz-green-v1-${{ matrix.shard }}of8-go${{ steps.setup-go.outputs.go-version }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
-            fuzz-green-v1-${{ matrix.shard }}of4-go${{ steps.setup-go.outputs.go-version }}-
+            fuzz-green-v1-${{ matrix.shard }}of8-go${{ steps.setup-go.outputs.go-version }}-
 
       - name: Fuzz smoke (shard ${{ matrix.shard }})
         env:
@@ -410,7 +410,7 @@ jobs:
         run: |
           skip=()
           if [ "$ALLOW_SKIP" = "true" ]; then skip=(--allow-skip); fi
-          python3 scripts/ci/fuzz_smoke.py run --shard "$SHARD" --of 4 "${skip[@]}" \
+          python3 scripts/ci/fuzz_smoke.py run --shard "$SHARD" --of 8 "${skip[@]}" \
             --ledger-in .fuzz-ledger/ledger.txt --ledger-out .fuzz-ledger/ledger.txt
 
       # Only after every target of the shard passed (the step above fails
@@ -1623,12 +1623,20 @@ jobs:
           echo "One or more grouped e2e-compat checks did not pass: $GROUP_RESULT (scope product=$PRODUCT stack=$STACK selected=$SELECTED)"
           exit 1
 
-  e2e-fleet:
+  # One job per replication factor (they were one job that ran RF1 and then RF2, about 20 minutes). The check
+  # name `e2e-fleet` stays the aggregate below, like `e2e-compat` over `e2e-compat-group`.
+  e2e-fleet-group:
+    name: e2e-fleet (rf${{ matrix.rf }})
     runs-on: ubuntu-latest
     needs: [scope, image]
-    if: ${{ !cancelled() && needs.image.result == 'success' && (needs.scope.outputs.stack != 'false' || contains(format(',{0},', needs.scope.outputs.jobs), ',ci/e2e-fleet,')) }}
+    if: ${{ !cancelled() && needs.image.result == 'success' && (needs.scope.outputs.stack != 'false' || contains(format(',{0},', needs.scope.outputs.jobs), ',ci/e2e-fleet-group,')) }}
+    strategy:
+      fail-fast: false
+      matrix:
+        rf: [1, 2]
     env:
       PROXY_IMAGE: loki-vl-proxy:fleet-ci
+      RF: ${{ matrix.rf }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
         with:
@@ -1651,34 +1659,37 @@ jobs:
           docker load --input "$RUNNER_TEMP/proxy-image/proxy-image.tar"
           docker tag loki-vl-proxy:ci "$PROXY_IMAGE"
 
+      # The two proofs that do not depend on the replication factor run once, in the RF1 job (its tests take about
+      # a minute less than RF2's).
       - name: Prove pooled capacity and targeted cold-reader reuse
+        if: ${{ matrix.rf == 1 }}
         shell: bash
         run: |
           go test -v -count=1 -run '^(TestPeerCapacityDatasetExceedsSingleNode|TestPeerReader.*)$' ./internal/cache/ | tee "$RUNNER_TEMP/fleet-capacity-proof.txt"
 
       - name: Fuzz bounded peer capacity and failure sequences
+        if: ${{ matrix.rf == 1 }}
         shell: bash
         run: |
           go test -run '^$' -fuzz '^FuzzPeerCapacitySequences$' -fuzztime=15s -parallel=2 -timeout=2m ./internal/cache/ | tee "$RUNNER_TEMP/fleet-capacity-fuzz.txt"
 
-      # Each RF gets fresh data and fresh disks. Keep the required e2e-fleet
-      # context unchanged and reuse the one image built above.
-      - name: Run three-proxy cache proof for RF1 and RF2
+      # Fresh data and fresh disks for the replication factor of this job. Keep the required e2e-fleet
+      # context unchanged (the aggregate below) and reuse the one image built above.
+      - name: Run three-proxy cache proof for the replication factor
         run: |
-          for rf in 1 2; do
-            export FLEET_PROXY_EXTRA_ARG="-peer-replication-factor=$rf"
-            export FLEET_PROOF_REPORT="$RUNNER_TEMP/fleet-peer-cache-proof-rf$rf.json"
-            docker compose -f test/e2e-fleet/docker-compose.yml --profile edge --profile handover --profile labelmode --profile warmhorizon --profile ddlast --profile settled down -v
-            docker compose -f test/e2e-fleet/docker-compose.yml up -d --no-build --wait --wait-timeout 180
-            go test -v -count=1 -tags=e2e -timeout=20m -run '^(TestFleetSmoke_QueryRangeWarmHitIncrementsCacheMetrics|TestFleetPeerCacheProof|TestFleet_QueryRangeSettledStepsReachPeers|TestFleet_StatsExtentKeepsAnswersLargerThanOneEntry|TestFleet_QueryRangeWindowsServeMovedRangesOnPeers|TestFleet_PushesBufferedForAPausedReplicaReachItWhenItAnswers|TestFleet_VLRefusalHeldAcrossReplicas|TestFleet_RestartHandoverKeepsTheResponseCacheWarm|TestFleet_FieldMappingLabelModesShareOnlyTheirOwnAnswers|TestFleet_PeerRestoreRefillsAWipedDisk|TestFleet_ServiceNameRouteViolationReachesPeers|TestFleet_InventoryWarmHorizonSharedThroughPeers|TestFleet_LabelValuesIndexServedFromPeerSegments|TestFleet_InventoryWarmTenantAndProbeRestoredFromPeer|TestFleet_DrilldownLastAnswerServesMovedWindowsOnPeers|TestFleet_DrilldownShorterRangeServesANewRangeOnPeers|TestFleet_DrilldownChartPartialFromPeers|TestFleet_SettledAnswersReachPeersWithTheirTTL|TestFleet_BareRootVerdictsReachPeers|TestFleet_DeleteTombstonesReachEveryReplica|TestFleet_LogfmtFlagScreenVerdictsReachPeers|TestFleet_LogfmtUnterminatedVerdictsReachPeers|TestFleet_LogfmtWithoutFoldedStepsReachPeers|TestFleet_AlikeKeysRootAnswerReachesPeers|TestFleet_StreamLabelNamesVerbatimAcrossReplicas)$' ./test/e2e-fleet/
-            docker compose -f test/e2e-fleet/docker-compose.yml --profile edge --profile handover --profile labelmode --profile warmhorizon --profile ddlast --profile settled down -v
-            # The fleet flight is off by default: its own test runs on a fleet that has it on, fresh for each RF.
-            export FLEET_FLIGHT_ARG="-fleet-flight=true"
-            docker compose -f test/e2e-fleet/docker-compose.yml up -d --no-build --wait --wait-timeout 180
-            go test -v -count=1 -tags=e2e -timeout=10m -run '^TestFleet_SingleFlightAcrossReplicas$' ./test/e2e-fleet/
-            docker compose -f test/e2e-fleet/docker-compose.yml --profile edge --profile handover --profile labelmode --profile warmhorizon --profile ddlast --profile settled down -v
-            unset FLEET_FLIGHT_ARG
-          done
+          rf="$RF"
+          export FLEET_PROXY_EXTRA_ARG="-peer-replication-factor=$rf"
+          export FLEET_PROOF_REPORT="$RUNNER_TEMP/fleet-peer-cache-proof-rf$rf.json"
+          docker compose -f test/e2e-fleet/docker-compose.yml --profile edge --profile handover --profile labelmode --profile warmhorizon --profile ddlast --profile settled down -v
+          docker compose -f test/e2e-fleet/docker-compose.yml up -d --no-build --wait --wait-timeout 180
+          go test -v -count=1 -tags=e2e -timeout=20m -run '^(TestFleetSmoke_QueryRangeWarmHitIncrementsCacheMetrics|TestFleetPeerCacheProof|TestFleet_QueryRangeSettledStepsReachPeers|TestFleet_StatsExtentKeepsAnswersLargerThanOneEntry|TestFleet_QueryRangeWindowsServeMovedRangesOnPeers|TestFleet_PushesBufferedForAPausedReplicaReachItWhenItAnswers|TestFleet_VLRefusalHeldAcrossReplicas|TestFleet_RestartHandoverKeepsTheResponseCacheWarm|TestFleet_FieldMappingLabelModesShareOnlyTheirOwnAnswers|TestFleet_PeerRestoreRefillsAWipedDisk|TestFleet_ServiceNameRouteViolationReachesPeers|TestFleet_InventoryWarmHorizonSharedThroughPeers|TestFleet_LabelValuesIndexServedFromPeerSegments|TestFleet_InventoryWarmTenantAndProbeRestoredFromPeer|TestFleet_DrilldownLastAnswerServesMovedWindowsOnPeers|TestFleet_DrilldownShorterRangeServesANewRangeOnPeers|TestFleet_DrilldownChartPartialFromPeers|TestFleet_SettledAnswersReachPeersWithTheirTTL|TestFleet_BareRootVerdictsReachPeers|TestFleet_DeleteTombstonesReachEveryReplica|TestFleet_LogfmtFlagScreenVerdictsReachPeers|TestFleet_LogfmtUnterminatedVerdictsReachPeers|TestFleet_LogfmtWithoutFoldedStepsReachPeers|TestFleet_AlikeKeysRootAnswerReachesPeers|TestFleet_StreamLabelNamesVerbatimAcrossReplicas)$' ./test/e2e-fleet/
+          docker compose -f test/e2e-fleet/docker-compose.yml --profile edge --profile handover --profile labelmode --profile warmhorizon --profile ddlast --profile settled down -v
+          # The fleet flight is off by default: its own test runs on a fleet that has it on, fresh for each RF.
+          export FLEET_FLIGHT_ARG="-fleet-flight=true"
+          docker compose -f test/e2e-fleet/docker-compose.yml up -d --no-build --wait --wait-timeout 180
+          go test -v -count=1 -tags=e2e -timeout=10m -run '^TestFleet_SingleFlightAcrossReplicas$' ./test/e2e-fleet/
+          docker compose -f test/e2e-fleet/docker-compose.yml --profile edge --profile handover --profile labelmode --profile warmhorizon --profile ddlast --profile settled down -v
+          unset FLEET_FLIGHT_ARG
 
       - name: Record fleet evidence source
         if: always()
@@ -1688,16 +1699,16 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
         with:
-          name: fleet-peer-cache-proof
+          name: fleet-peer-cache-proof-rf${{ matrix.rf }}
           path: |
-            ${{ runner.temp }}/fleet-peer-cache-proof-rf*.json
+            ${{ runner.temp }}/fleet-peer-cache-proof-rf${{ matrix.rf }}.json
             ${{ runner.temp }}/fleet-meta.json
             ${{ runner.temp }}/fleet-capacity-proof.txt
             ${{ runner.temp }}/fleet-capacity-fuzz.txt
           if-no-files-found: ignore
 
       - name: Retain failing peer capacity fuzz inputs
-        if: failure()
+        if: ${{ failure() && matrix.rf == 1 }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7
         with:
           name: fleet-capacity-fuzz-corpus
@@ -1713,6 +1724,31 @@ jobs:
         if: always()
         working-directory: test/e2e-fleet
         run: docker compose --profile edge --profile handover --profile labelmode --profile warmhorizon --profile ddlast --profile settled down -v
+
+  e2e-fleet:
+    runs-on: ubuntu-latest
+    needs: [scope, e2e-fleet-group]
+    # The two replication-factor jobs are skipped, and that is a pass, only when the scope job says no stack path
+    # changed (and so no product path either) and they were not selected. A skipped job on a product or stack pull
+    # request (for example because the image failed), a selected one or an empty scope output fails the gate.
+    if: always()
+    steps:
+      - name: Aggregate the replication-factor fleet results
+        env:
+          GROUP_RESULT: ${{ needs.e2e-fleet-group.result }}
+          PRODUCT: ${{ needs.scope.outputs.product }}
+          STACK: ${{ needs.scope.outputs.stack }}
+          SELECTED: ${{ contains(format(',{0},', needs.scope.outputs.jobs), ',ci/e2e-fleet-group,') }}
+        run: |
+          if [ "$GROUP_RESULT" = "success" ]; then
+            exit 0
+          fi
+          if [ "$GROUP_RESULT" = "skipped" ] && [ "$PRODUCT" = "false" ] && [ "$STACK" = "false" ] && [ "$SELECTED" != "true" ]; then
+            echo "Skipped: no stack or product path changed"
+            exit 0
+          fi
+          echo "One or more e2e-fleet replication-factor jobs did not pass: $GROUP_RESULT (scope product=$PRODUCT stack=$STACK selected=$SELECTED)"
+          exit 1
 
   e2e-ui:
     runs-on: ubuntu-latest

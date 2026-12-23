@@ -36,7 +36,8 @@ ARTIFACTS = {
     "ci": {"unit-results": {"unit-results.json", "quality-meta.json"}, "coverage": {"coverage.out", "coverage-cache.out"},
            "conformance-evidence": {"conformance-evidence.json", "conformance-meta.json"},
            "benchmarks": {"bench-results.txt"},
-           "fleet-peer-cache-proof": {"fleet-peer-cache-proof-rf1.json", "fleet-peer-cache-proof-rf2.json", "fleet-meta.json"}},
+           "fleet-peer-cache-proof-rf1": {"fleet-peer-cache-proof-rf1.json", "fleet-meta.json"},
+           "fleet-peer-cache-proof-rf2": {"fleet-peer-cache-proof-rf2.json", "fleet-meta.json"}},
 }
 
 
@@ -304,7 +305,7 @@ def log_scope(text, context):
 
 
 def api_test_job(kind, name):
-    return (kind == "ci" and (name.startswith("e2e-compat (") or name.startswith("e2e-ui (") or name == "e2e-fleet")
+    return (kind == "ci" and (name.startswith("e2e-compat (") or name.startswith("e2e-ui (") or name.startswith("e2e-fleet ("))
             or kind == "loki" and name == "loki-pinned"
             or kind == "vl" and name == "vl-pinned"
             or kind == "drilldown" and (name == "drilldown-pinned-runtime" or name.startswith("drilldown-grafana-pr-matrix (")))
@@ -457,7 +458,7 @@ def collect(api, pr):
                 if name == "benchmarks":
                     source["artifacts"]["ci-handler-benchmarks.json"] = collect_handler_benchmarks(api, jobs, files, context)
                     continue
-                meta_name = "conformance-meta.json" if name == "conformance-evidence" else "fleet-meta.json" if name == "fleet-peer-cache-proof" else "quality-meta.json" if kind in {"ci", "quality"} else "meta.json"
+                meta_name = "conformance-meta.json" if name == "conformance-evidence" else "fleet-meta.json" if name.startswith("fleet-peer-cache-proof") else "quality-meta.json" if kind in {"ci", "quality"} else "meta.json"
                 if name != "coverage" and not current_meta(files.get(meta_name, {}), context, kind):
                     source["note"] = "Some artifacts have missing or stale source identity; measurements omitted."
                     continue

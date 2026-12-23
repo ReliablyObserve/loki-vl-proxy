@@ -313,13 +313,13 @@
   },
   "distribution": [
     {
-      "above": 6,
-      "below": 414,
+      "above": 4,
+      "below": 413,
       "between": 23,
-      "close": 320,
+      "close": 317,
       "profile": "loki-defaults",
       "request": "first",
-      "rows": 763
+      "rows": 757
     },
     {
       "above": 3,

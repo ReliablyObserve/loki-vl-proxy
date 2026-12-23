@@ -65,7 +65,7 @@ STACK_GATE = "${{ !cancelled() && (needs.scope.outputs.stack != 'false' || %s) }
 STACK_IMAGE_GATE = "${{ !cancelled() && needs.image.result == 'success' && (needs.scope.outputs.stack != 'false' || %s) }}"
 # Jobs that read nothing `test` produces: they start next to the unit test shards.
 INDEPENDENT_OF_TEST = ("race-sensitive", "generators-stable", "tuple-contract", "fuzz-smoke-shard", "metric-replay-shard", "race-stress-shard", "docker", "stress-tests",
-                       "memory-leak-tests", "tuple-smoke", "e2e-compat-group", "e2e-fleet", "e2e-ui")
+                       "memory-leak-tests", "tuple-smoke", "e2e-compat-group", "e2e-fleet-group", "e2e-ui")
 # A job that downloads what `test` produced: no status function, so it runs only after a green `test`.
 NEEDS_RUN_GATE = "${{ needs.scope.outputs.product != 'false' || %s }}"
 
@@ -76,7 +76,7 @@ CI_GATES = {
     "image": STACK_GATE,
     "tuple-smoke": STACK_IMAGE_GATE,
     "e2e-compat-group": STACK_IMAGE_GATE,
-    "e2e-fleet": STACK_IMAGE_GATE,
+    "e2e-fleet-group": STACK_IMAGE_GATE,
     "e2e-ui": STACK_IMAGE_GATE,
     "tuple-contract": CANONICAL_GATE,
     "fuzz-smoke-shard": CANONICAL_GATE,
@@ -90,7 +90,7 @@ CI_GATES = {
     "conformance": NEEDS_RUN_GATE,
 }
 AGGREGATORS = {"e2e-compat": "e2e-compat-group", "race-stress": "race-stress-shard", "fuzz-smoke": "fuzz-smoke-shard",
-               "metric-replay": "metric-replay-shard"}
+               "metric-replay": "metric-replay-shard", "e2e-fleet": "e2e-fleet-group"}
 # The gate of every other workflow's selectable job: (file, job) -> (lane output, the ids it tests).
 WORKFLOW_LANES = {
     ("compat-loki.yaml", "loki-pinned"): "stack",
@@ -220,7 +220,7 @@ def ci_problems(text):
     for name in INDEPENDENT_OF_TEST:
         if name in jobs and reaches(jobs, name, {"test", "test-shard"}):
             found.append(f"{name} waits for the unit tests but reads nothing they produce")
-    for name in ("tuple-smoke", "e2e-compat-group", "e2e-fleet", "e2e-ui"):
+    for name in ("tuple-smoke", "e2e-compat-group", "e2e-fleet-group", "e2e-ui"):
         if name in jobs and "image" not in jobs[name]["needs"]:
             found.append(f"{name} must need the image")
     return found
