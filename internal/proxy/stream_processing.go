@@ -96,6 +96,14 @@ func (p *Proxy) proxyLogQuery(w http.ResponseWriter, r *http.Request, logsqlQuer
 	// refill budget up front (refillFirstPageLimit).
 	exposure := p.lineFieldExposure(r.FormValue("query"))
 	limitValue, _ := strconv.Atoi(params.Get("limit"))
+	ceiling := p.requestQueryLimits(r.Context()).MaxEntriesLimitPerQuery
+	probe := limitValue
+	if !p.streamResponse && !exposure.filtersLineFields() && p.lokiCompatibleProfile() {
+		probe = logReadLimit(limitValue, ceiling)
+		if probe > limitValue {
+			params.Set("limit", strconv.Itoa(probe))
+		}
+	}
 	if exposure.filtersHiddenStoredLevel() {
 		params.Set("limit", strconv.Itoa(p.refillFirstPageLimit(limitValue)))
 	}
@@ -104,6 +112,13 @@ func (p *Proxy) proxyLogQuery(w http.ResponseWriter, r *http.Request, logsqlQuer
 	if err != nil {
 		p.writeErr(w, r.Context(), err)
 		return
+	}
+	if probe > limitValue && resp.StatusCode == http.StatusOK {
+		resp, err = p.readLogCutoff(r.Context(), resp, params, limitValue, probe, ceiling)
+		if err != nil {
+			p.writeErr(w, r.Context(), err)
+			return
+		}
 	}
 	defer resp.Body.Close()
 

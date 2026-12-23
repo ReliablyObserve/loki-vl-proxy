@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Limited log queries in the Loki-compatible profile now check for other streams at the cutoff timestamp on buffered, unsplit reads. A tie extending past the first read can require an extra VictoriaLogs query for that timestamp.
+
 - `/loki/api/v1/patterns` over a range longer than the pattern retention is answered as Loki's pattern ingester
   answers it. The pattern state now trains from `-patterns-train-horizon` back (default 6h, never under the
   retention) instead of the retention's hour boundary, keeps a cluster's 10 s samples in chunks of one hour from its

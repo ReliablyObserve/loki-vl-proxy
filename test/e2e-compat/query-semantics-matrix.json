@@ -97,6 +97,30 @@
       "expectation": "client_error"
     },
     {
+      "id": "log_cutoff_forward",
+      "family": "selector",
+      "endpoint": "query_range",
+      "query": "{app=\"api-gateway\"}",
+      "entry_limit": 2,
+      "direction": "forward",
+      "expectation": "success",
+      "expect_result_type": "streams",
+      "compare": "log_entries",
+      "require_non_empty": true
+    },
+    {
+      "id": "log_cutoff_backward",
+      "family": "selector",
+      "endpoint": "query_range",
+      "query": "{app=\"api-gateway\"}",
+      "entry_limit": 2,
+      "direction": "backward",
+      "expectation": "success",
+      "expect_result_type": "streams",
+      "compare": "log_entries",
+      "require_non_empty": true
+    },
+    {
       "id": "selector_exact_range",
       "family": "selector",
       "endpoint": "query_range",
