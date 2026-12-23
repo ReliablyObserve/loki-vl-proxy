@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/limitspec"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translator"
 )
 
@@ -81,7 +82,10 @@ func rootSafeKey(key string) bool {
 		return false
 	}
 	for i := 0; i < len(key); i++ {
-		if b := key[i]; b <= ' ' || b > '~' || strings.IndexByte(`"{},=\\`, b) >= 0 {
+		switch b := key[i]; {
+		case b <= ' ' || b > '~':
+			return false
+		case b == '"' || b == '{' || b == '}' || b == ',' || b == '=' || b == '\\':
 			return false
 		}
 	}
@@ -183,7 +187,7 @@ func rootVerdictStream(names []string) string {
 // rootVerdictKeys lists the parsed keys of the window's rows, from the field names of the merge's own pipeline. ok is
 // false for a listing that fails, outgrows rootVerdictListingBytes or holds a name it cannot read.
 func (p *Proxy) rootVerdictKeys(ctx context.Context, c rootChunkRead, from, to time.Time) (keys []string, ok bool) {
-	resp, err := p.rateCounterQuery(ctx, c.base+" | field_names", from, to)
+	resp, err := p.rateCounterQuery(ctx, c.base+" "+logsql.PipeFieldNames{}.String(), from, to)
 	if err != nil {
 		return nil, false
 	}
