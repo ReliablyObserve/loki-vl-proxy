@@ -584,17 +584,27 @@ func TestEdge_Wildcard(t *testing.T) {
 	}
 }
 
-// ─── unknown pipeline stages (pass-through) ───────────────────────────────────
-
+// A terminal name lacks its operator. A following stage cannot supply it.
 func TestEdge_UnknownPipelineStages(t *testing.T) {
-	valid := []string{
-		`{app="nginx"} | unpack_json`,
-		`{app="nginx"} | custom_stage`,
-		`{app="nginx"} | json | custom_filter`,
-		`{app="nginx"} | noop`,
-	}
-	for _, q := range valid {
-		t.Run(q, func(t *testing.T) { mustParse(t, q) })
+	for _, tc := range []struct{ query, want string }{
+		{`{app="nginx"} | unpack_json`, "parse error at line 1, col 28: syntax error: unexpected $end"},
+		{`{app="nginx"} | custom_stage`, "parse error at line 1, col 29: syntax error: unexpected $end"},
+		{`{app="nginx"} | json | custom_filter`, "parse error at line 1, col 37: syntax error: unexpected $end"},
+		{`{app="nginx"} | noop`, "parse error at line 1, col 21: syntax error: unexpected $end"},
+		{`{a="b"} | foo`, "parse error at line 1, col 14: syntax error: unexpected $end"},
+		{`{A="0"}|A`, "parse error at line 1, col 10: syntax error: unexpected $end"},
+		{`{a="b"} | µ`, "parse error at line 1, col 12: syntax error: unexpected $end"},
+	} {
+		t.Run(tc.query, func(t *testing.T) {
+			_, err := logql.Parse(tc.query)
+			if err == nil || err.Error() != tc.want {
+				t.Errorf("Parse got %v, want %s", err, tc.want)
+			}
+			if got := logql.ValidateLogQL(tc.query); got != tc.want {
+				t.Errorf("ValidateLogQL got %q, want %q", got, tc.want)
+			}
+			mustFail(t, tc.query+" | json")
+		})
 	}
 }
 

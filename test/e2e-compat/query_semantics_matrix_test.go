@@ -131,6 +131,8 @@ type querySemanticsDepthPath struct {
 }
 
 type querySemanticsCase struct {
+	EntryLimit          int    `json:"entry_limit,omitempty"`
+	Direction           string `json:"direction,omitempty"`
 	ID                  string `json:"id"`
 	Family              string `json:"family"`
 	Endpoint            string `json:"endpoint"`
@@ -389,6 +391,11 @@ func validateQuerySemanticsMatrix(matrix querySemanticsMatrix) error {
 		if tc.ID == "" || tc.Endpoint == "" || tc.Query == "" || tc.Expectation == "" {
 			return fmt.Errorf("query semantics case must define id, endpoint, query, and expectation: %+v", tc)
 		}
+		if tc.EntryLimit != 0 || tc.Direction != "" {
+			if tc.Endpoint != "query_range" || tc.Compare != "log_entries" || tc.EntryLimit <= 0 || (tc.Direction != "forward" && tc.Direction != "backward") {
+				return fmt.Errorf("invalid log limit or direction for %q", tc.ID)
+			}
+		}
 		labelList := matrixLabelEndpoint.MatchString(tc.Endpoint)
 		switch tc.Endpoint {
 		case "query", "query_range", "detected_fields", "patterns":
@@ -538,6 +545,10 @@ func querySemanticsParams(tc querySemanticsCase, evaluation time.Time) url.Value
 			params.Set("line_limit", strconv.Itoa(tc.LineLimit))
 		} else if tc.Endpoint == "query_range" {
 			params.Set("limit", "1000")
+			if tc.EntryLimit > 0 {
+				params.Set("limit", strconv.Itoa(tc.EntryLimit))
+				params.Set("direction", tc.Direction)
+			}
 			if tc.Step != "" {
 				params.Set("step", tc.Step)
 			}

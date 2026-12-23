@@ -1,0 +1,39 @@
+id: semantics/log-cutoff-stream-order
+title: 'A log limit cuts through entries from several streams at the same timestamp'
+pending: true
+proves:
+  - loki_api_v1_query_range
+consumer: api
+why: |
+  For 36 streams with app and service_name api-gateway, pods p00 through
+  p35 and a single simultaneous line each, both Loki 3.7.10 HTTP servers
+  selected p01 at limit 1, in either direction. A smaller VictoriaLogs
+  read can omit the winning stream. Sorting just its returned rows cannot
+  recover that entry. TestLogCutoffStreamOrder checks the HTTP selections
+  against complete recorded tuples. Matrix cases log_cutoff_forward and
+  log_cutoff_backward exercise both parameters on the seeded data.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: '{app="api-gateway"}'
+    start: 'now-10m'
+    end: 'now'
+    direction: 'forward'
+    limit: '2'
+  headers:
+    X-Scope-OrgID: "0"
+compare:
+  mode: observed
+  fields: [status, entries]
+  expect: |
+    Same entries as Loki including labels and timestamps at the requested limit.
+gap:
+  status: open
+  impact: explore-visible
+  effort: M
+  area: 'internal/proxy log query cutoff and window merging'
+  loki: 'Selects across the complete timestamp group before presenting the retained streams.'
+  proxy: 'A backend limit can cut off a winning stream. Window reads and repeated timestamps within a stream still need separate evidence.'
+  planned_test: 'TestLogCutoffStreamOrder in internal/proxy and log_cutoff_forward and log_cutoff_backward in the e2e semantics group'
+  clusters: []

@@ -164,6 +164,9 @@ func TestScreenLogStages(t *testing.T) {
 //
 // conformance: architecture-syntax-package-layering
 func TestPlanLogStages(t *testing.T) {
+	if logScreenPlan(t, `{app="api"} | detected_level`) != nil {
+		t.Fatal("bare terminal filter must fail before lowering")
+	}
 	for _, tc := range []struct {
 		query string
 		want  LogStages
@@ -181,7 +184,7 @@ func TestPlanLogStages(t *testing.T) {
 		{"{app=\"api\"} | regexp `(?P<a>x)`", LogRegexpPattern, true},
 		{`{app="api"} | unpack`, 0, false},
 		{`{app="api"} | decolorize`, LogDecolorize, true},
-		{`{app="api"} | detected_level`, 0, false},
+		{`{app="api"} | detected.level | json`, 0, false},
 		{`{app="api"} | drop a | keep b`, LogDropKeep, true},
 		{`{app="api"} | line_format "x"`, LogLineFormat, true},
 		{`{app="api"} | label_format a=b`, LogLabelFormat, true},
