@@ -150,7 +150,7 @@ func TestRootSeriesVerdict(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var calls, reads, served atomic.Int64
-			code, got, _, outcomes := rootRunOutcomes(t, rows, limit, keysAs(tc.keys, tc.fail, tc.cut, &calls, &reads, &served), target)
+			code, got, _, outcomes, _ := rootRunOutcomes(t, rows, limit, keysAs(tc.keys, tc.fail, tc.cut, &calls, &reads, &served), target)
 			if diff := raceAnswerDiff(got, want, "$"); code != wantCode || diff != "" {
 				t.Fatalf("answer %d, want %d: %s", code, wantCode, diff)
 			}
@@ -169,7 +169,7 @@ func TestRootSeriesVerdict(t *testing.T) {
 	t.Run("rows within the limit: no probe", func(t *testing.T) {
 		var calls, reads, served atomic.Int64
 		few := spread(1_200)
-		_, _, _, outcomes := rootRunOutcomes(t, few, 1_000_000, keysAs([]string{"__lvp_p_req"}, false, false, &calls, &reads, &served), target)
+		_, _, _, outcomes, _ := rootRunOutcomes(t, few, 1_000_000, keysAs([]string{"__lvp_p_req"}, false, false, &calls, &reads, &served), target)
 		if calls.Load() != 0 || len(outcomes) != 0 {
 			t.Fatalf("the probe listed keys for %d rows within a limit of 1,000,000", len(few))
 		}
@@ -216,7 +216,7 @@ func TestRootKeysAlikeFree(t *testing.T) {
 
 // rootRunOutcomes runs one request through the bucket merge and returns its answer with the outcomes the verdict
 // probe recorded (the internal operation bare_root_series_verdict, by outcome).
-func rootRunOutcomes(t *testing.T, rows []vlemu.Row, seriesLimit int, wrap func(http.Handler) http.Handler, target string) (int, any, map[string]int, map[string]int) {
+func rootRunOutcomes(t *testing.T, rows []vlemu.Row, seriesLimit int, wrap func(http.Handler) http.Handler, target string) (int, any, map[string]int, map[string]int, []byte) {
 	t.Helper()
 	emu := &vlemu.Emulator{T: t, Rows: rows, Field: "amount", Version: "v1.54.0"}
 	backend := httptest.NewServer(wrap(emu.Handler()))
@@ -242,7 +242,7 @@ func rootRunOutcomes(t *testing.T, rows []vlemu.Row, seriesLimit int, wrap func(
 		n, _ := strconv.Atoi(m[2])
 		outcomes[m[1]] = n
 	}
-	return res.Code, decoded, shadowCounts(t, p), outcomes
+	return res.Code, decoded, shadowCounts(t, p), outcomes, res.Body.Bytes()
 }
 
 var verdictStageRE = regexp.MustCompile(`loki_vl_proxy_internal_operation_total\{operation="bare_root_series_verdict",outcome="([a-z_]+)"\} (\d+)`)
