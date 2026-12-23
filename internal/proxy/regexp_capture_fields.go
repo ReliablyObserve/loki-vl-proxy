@@ -8,12 +8,21 @@ import (
 )
 
 func regexpCaptureFields(query string) map[string]bool {
+	return captureFieldsOf(query, false)
+}
+
+// captureFieldsOf is pipelineRegexpCaptureFields over a query's pipeline (none when it has no regexp or pattern
+// stage, or does not parse); renamed follows a later rename (renamedCaptureFields).
+func captureFieldsOf(query string, renamed bool) map[string]bool {
 	if !regexpParserStageRE.MatchString(query) && !patternParserStageRE.MatchString(query) {
 		return nil
 	}
 	lq, err := parseLogQLQuery(noFlowCtx, query)
 	if err != nil {
 		return nil
+	}
+	if renamed {
+		return renamedCaptureFields(lq.Pipeline)
 	}
 	return pipelineRegexpCaptureFields(lq.Pipeline)
 }
@@ -114,12 +123,5 @@ func renamedCaptureFields(pipeline []logqlpkg.Stage) map[string]bool {
 
 // queryRenamedCaptureFields is renamedCaptureFields over a query's pipeline (none when it does not parse).
 func queryRenamedCaptureFields(query string) map[string]bool {
-	if !regexpParserStageRE.MatchString(query) && !patternParserStageRE.MatchString(query) {
-		return nil
-	}
-	lq, err := parseLogQLQuery(noFlowCtx, query)
-	if err != nil {
-		return nil
-	}
-	return renamedCaptureFields(lq.Pipeline)
+	return captureFieldsOf(query, true)
 }
