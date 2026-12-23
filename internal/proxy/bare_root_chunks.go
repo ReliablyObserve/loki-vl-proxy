@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/limitspec"
@@ -93,12 +94,28 @@ func (p *Proxy) serveBareRootChunks(w http.ResponseWriter, r *http.Request, ctx 
 	markQueryStepsRoute(ctx, "root-buckets")
 	noteReadRoute(ctx, "root-chunks")
 	c.pieces = true
-	ch := p.newRootChunks(ctx, c, n, bucketSteps, began, rootChunkReaders)
+	// The series verdict (root_series_verdict.go) runs beside the reads and stops them when the window's Loki series
+	// pass the limit; the reads run on a context of their own under the request's.
+	readCtx, stopReads := context.WithCancel(ctx)
+	defer stopReads()
+	ch := p.newRootChunks(readCtx, c, n, bucketSteps, began, rootChunkReaders)
+	stopVerdict := p.startRootSeriesVerdict(ctx, c, func(err error) {
+		ch.verdictErr.Store(&err)
+		stopReads()
+	})
+	defer stopVerdict()
 	first := min64(n, rootFirstChunk(n, bucketSteps, c.rows*rootStatsResults(c.statsAggFunc), ch.bound))
-	verdict := ch.readSpans(ctx, []timeSpan{{first: 0, last: first - 1}})
+	verdict := ch.readSpans(readCtx, []timeSpan{{first: 0, last: first - 1}})
 	if verdict == "" && first < n {
 		size := nextListedChunkSize(ch.lastSteps, ch.bucketSteps, ch.lastMeter, int(ch.limit), int(ch.bound))
-		verdict = ch.readSpans(ctx, chunkSpans(first, n-1, size))
+		verdict = ch.readSpans(readCtx, chunkSpans(first, n-1, size))
+	}
+	if verdict != "" && verdict != rootChunkedLimit {
+		// A window the verdict probe found over the limit answers Loki's error whatever its stopped reads ended with. A
+		// request whose reads merged the whole window keeps the chunks' own answer.
+		if err := ch.verdictErr.Load(); err != nil {
+			ch.limitErr, verdict = *err, rootChunkedLimit
+		}
 	}
 	if verdict == "" {
 		series, ok := p.rootSeriesLabels(ctx, ch.merge.series, c)
@@ -174,6 +191,8 @@ type rootChunks struct {
 	lastMeter statsReadMeter
 	// named holds the Loki keys of the merged series once they passed the series limit.
 	named map[string]struct{}
+	// verdictErr is the series-limit error the verdict probe decided (root_series_verdict.go); nil until it does.
+	verdictErr atomic.Pointer[error]
 }
 
 // rootChunkResult is one chunk's read.
