@@ -1,0 +1,314 @@
+{
+  "{cohort=\"cutoff\"} -pod:=\"same\" | delete pod | sort by (_time desc)": [
+    {
+      "_msg": "msg=z id=0",
+      "_stream": "{cohort=\"cutoff\",pod=\"a\",service_name=\"app\"}",
+      "_stream_id": "0000000000000000d628620847f0dff7436a203903128dca",
+      "_time": "2026-12-23T19:46:17Z",
+      "cohort": "cutoff",
+      "service_name": "app"
+    },
+    {
+      "_msg": "msg=z id=2",
+      "_stream": "{cohort=\"cutoff\",pod=\"k\",service_name=\"app\"}",
+      "_stream_id": "0000000000000000e855276b35b159cb5352d80e85e6505d",
+      "_time": "2026-12-23T19:46:17Z",
+      "cohort": "cutoff",
+      "service_name": "app"
+    },
+    {
+      "_msg": "msg=z id=3",
+      "_stream": "{cohort=\"cutoff\",pod=\"z\",service_name=\"app\"}",
+      "_stream_id": "0000000000000000f6a96c0c39b0c03426cba4cf90878509",
+      "_time": "2026-12-23T19:46:17Z",
+      "cohort": "cutoff",
+      "service_name": "app"
+    },
+    {
+      "_msg": "msg=z id=1",
+      "_stream": "{cohort=\"cutoff\",pod=\"b\",service_name=\"app\"}",
+      "_stream_id": "000000000000000069f68b366e9e896f063ebb71e9d928ce",
+      "_time": "2026-12-23T19:46:17Z",
+      "cohort": "cutoff",
+      "service_name": "app"
+    }
+  ],
+  "{cohort=\"cutoff\"} -pod:=\"same\" | delete pod | sort by (_time)": [
+    {
+      "_msg": "msg=z id=0",
+      "_stream": "{cohort=\"cutoff\",pod=\"a\",service_name=\"app\"}",
+      "_stream_id": "0000000000000000d628620847f0dff7436a203903128dca",
+      "_time": "2026-12-23T19:46:17Z",
+      "cohort": "cutoff",
+      "service_name": "app"
+    },
+    {
+      "_msg": "msg=z id=2",
+      "_stream": "{cohort=\"cutoff\",pod=\"k\",service_name=\"app\"}",
+      "_stream_id": "0000000000000000e855276b35b159cb5352d80e85e6505d",
+      "_time": "2026-12-23T19:46:17Z",
+      "cohort": "cutoff",
+      "service_name": "app"
+    },
+    {
+      "_msg": "msg=z id=3",
+      "_stream": "{cohort=\"cutoff\",pod=\"z\",service_name=\"app\"}",
+      "_stream_id": "0000000000000000f6a96c0c39b0c03426cba4cf90878509",
+      "_time": "2026-12-23T19:46:17Z",
+      "cohort": "cutoff",
+      "service_name": "app"
+    },
+    {
+      "_msg": "msg=z id=1",
+      "_stream": "{cohort=\"cutoff\",pod=\"b\",service_name=\"app\"}",
+      "_stream_id": "000000000000000069f68b366e9e896f063ebb71e9d928ce",
+      "_time": "2026-12-23T19:46:17Z",
+      "cohort": "cutoff",
+      "service_name": "app"
+    }
+  ],
+  "{cohort=\"cutoff\"} -pod:=\"same\" | format if (pod:*) \"<pod>\" as node skip_empty_results | delete pod | sort by (_time desc)": [
+    {
+      "_msg": "msg=z id=0",
+      "_stream": "{cohort=\"cutoff\",pod=\"a\",service_name=\"app\"}",
+      "_stream_id": "0000000000000000d628620847f0dff7436a203903128dca",
+      "_time": "2026-12-23T19:46:17Z",
+      "cohort": "cutoff",
+      "node": "a",
+      "service_name": "app"
+    },
+    {
+      "_msg": "msg=z id=2",
+      "_stream": "{cohort=\"cutoff\",pod=\"k\",service_name=\"app\"}",
+      "_stream_id": "0000000000000000e855276b35b159cb5352d80e85e6505d",
+      "_time": "2026-12-23T19:46:17Z",
+      "cohort": "cutoff",
+      "node": "k",
+      "service_name": "app"
+    },
+    {
+      "_msg": "msg=z id=3",
+      "_stream": "{cohort=\"cutoff\",pod=\"z\",service_name=\"app\"}",
+      "_stream_id": "0000000000000000f6a96c0c39b0c03426cba4cf90878509",
+      "_time": "2026-12-23T19:46:17Z",
+      "cohort": "cutoff",
+      "node": "z",
+      "service_name": "app"
+    },
+    {
+      "_msg": "msg=z id=1",
+      "_stream": "{cohort=\"cutoff\",pod=\"b\",service_name=\"app\"}",
+      "_stream_id": "000000000000000069f68b366e9e896f063ebb71e9d928ce",
+      "_time": "2026-12-23T19:46:17Z",
+      "cohort": "cutoff",
+      "node": "b",
+      "service_name": "app"
+    }
+  ],
+  "{cohort=\"cutoff\"} -pod:=\"same\" | format if (pod:*) \"<pod>\" as node skip_empty_results | delete pod | sort by (_time)": [
+    {
+      "_msg": "msg=z id=0",
+      "_stream": "{cohort=\"cutoff\",pod=\"a\",service_name=\"app\"}",
+      "_stream_id": "0000000000000000d628620847f0dff7436a203903128dca",
+      "_time": "2026-12-23T19:46:17Z",
+      "cohort": "cutoff",
+      "node": "a",
+      "service_name": "app"
+    },
+    {
+      "_msg": "msg=z id=2",
+      "_stream": "{cohort=\"cutoff\",pod=\"k\",service_name=\"app\"}",
+      "_stream_id": "0000000000000000e855276b35b159cb5352d80e85e6505d",
+      "_time": "2026-12-23T19:46:17Z",
+      "cohort": "cutoff",
+      "node": "k",
+      "service_name": "app"
+    },
+    {
+      "_msg": "msg=z id=3",
+      "_stream": "{cohort=\"cutoff\",pod=\"z\",service_name=\"app\"}",
+      "_stream_id": "0000000000000000f6a96c0c39b0c03426cba4cf90878509",
+      "_time": "2026-12-23T19:46:17Z",
+      "cohort": "cutoff",
+      "node": "z",
+      "service_name": "app"
+    },
+    {
+      "_msg": "msg=z id=1",
+      "_stream": "{cohort=\"cutoff\",pod=\"b\",service_name=\"app\"}",
+      "_stream_id": "000000000000000069f68b366e9e896f063ebb71e9d928ce",
+      "_time": "2026-12-23T19:46:17Z",
+      "cohort": "cutoff",
+      "node": "b",
+      "service_name": "app"
+    }
+  ],
+  "{cohort=\"cutoff\"} -pod:=\"same\" | sort by (_time desc)": [
+    {
+      "_msg": "msg=z id=0",
+      "_stream": "{cohort=\"cutoff\",pod=\"a\",service_name=\"app\"}",
+      "_stream_id": "0000000000000000d628620847f0dff7436a203903128dca",
+      "_time": "2026-12-23T19:46:17Z",
+      "cohort": "cutoff",
+      "pod": "a",
+      "service_name": "app"
+    },
+    {
+      "_msg": "msg=z id=2",
+      "_stream": "{cohort=\"cutoff\",pod=\"k\",service_name=\"app\"}",
+      "_stream_id": "0000000000000000e855276b35b159cb5352d80e85e6505d",
+      "_time": "2026-12-23T19:46:17Z",
+      "cohort": "cutoff",
+      "pod": "k",
+      "service_name": "app"
+    },
+    {
+      "_msg": "msg=z id=3",
+      "_stream": "{cohort=\"cutoff\",pod=\"z\",service_name=\"app\"}",
+      "_stream_id": "0000000000000000f6a96c0c39b0c03426cba4cf90878509",
+      "_time": "2026-12-23T19:46:17Z",
+      "cohort": "cutoff",
+      "pod": "z",
+      "service_name": "app"
+    },
+    {
+      "_msg": "msg=z id=1",
+      "_stream": "{cohort=\"cutoff\",pod=\"b\",service_name=\"app\"}",
+      "_stream_id": "000000000000000069f68b366e9e896f063ebb71e9d928ce",
+      "_time": "2026-12-23T19:46:17Z",
+      "cohort": "cutoff",
+      "pod": "b",
+      "service_name": "app"
+    }
+  ],
+  "{cohort=\"cutoff\"} -pod:=\"same\" | sort by (_time)": [
+    {
+      "_msg": "msg=z id=0",
+      "_stream": "{cohort=\"cutoff\",pod=\"a\",service_name=\"app\"}",
+      "_stream_id": "0000000000000000d628620847f0dff7436a203903128dca",
+      "_time": "2026-12-23T19:46:17Z",
+      "cohort": "cutoff",
+      "pod": "a",
+      "service_name": "app"
+    },
+    {
+      "_msg": "msg=z id=2",
+      "_stream": "{cohort=\"cutoff\",pod=\"k\",service_name=\"app\"}",
+      "_stream_id": "0000000000000000e855276b35b159cb5352d80e85e6505d",
+      "_time": "2026-12-23T19:46:17Z",
+      "cohort": "cutoff",
+      "pod": "k",
+      "service_name": "app"
+    },
+    {
+      "_msg": "msg=z id=3",
+      "_stream": "{cohort=\"cutoff\",pod=\"z\",service_name=\"app\"}",
+      "_stream_id": "0000000000000000f6a96c0c39b0c03426cba4cf90878509",
+      "_time": "2026-12-23T19:46:17Z",
+      "cohort": "cutoff",
+      "pod": "z",
+      "service_name": "app"
+    },
+    {
+      "_msg": "msg=z id=1",
+      "_stream": "{cohort=\"cutoff\",pod=\"b\",service_name=\"app\"}",
+      "_stream_id": "000000000000000069f68b366e9e896f063ebb71e9d928ce",
+      "_time": "2026-12-23T19:46:17Z",
+      "cohort": "cutoff",
+      "pod": "b",
+      "service_name": "app"
+    }
+  ],
+  "{cohort=\"cutoff\"} -pod:=\"same\" | unpack_logfmt | sort by (_time desc)": [
+    {
+      "_msg": "msg=z id=0",
+      "_stream": "{cohort=\"cutoff\",pod=\"a\",service_name=\"app\"}",
+      "_stream_id": "0000000000000000d628620847f0dff7436a203903128dca",
+      "_time": "2026-12-23T19:46:17Z",
+      "cohort": "cutoff",
+      "id": "0",
+      "msg": "z",
+      "pod": "a",
+      "service_name": "app"
+    },
+    {
+      "_msg": "msg=z id=2",
+      "_stream": "{cohort=\"cutoff\",pod=\"k\",service_name=\"app\"}",
+      "_stream_id": "0000000000000000e855276b35b159cb5352d80e85e6505d",
+      "_time": "2026-12-23T19:46:17Z",
+      "cohort": "cutoff",
+      "id": "2",
+      "msg": "z",
+      "pod": "k",
+      "service_name": "app"
+    },
+    {
+      "_msg": "msg=z id=3",
+      "_stream": "{cohort=\"cutoff\",pod=\"z\",service_name=\"app\"}",
+      "_stream_id": "0000000000000000f6a96c0c39b0c03426cba4cf90878509",
+      "_time": "2026-12-23T19:46:17Z",
+      "cohort": "cutoff",
+      "id": "3",
+      "msg": "z",
+      "pod": "z",
+      "service_name": "app"
+    },
+    {
+      "_msg": "msg=z id=1",
+      "_stream": "{cohort=\"cutoff\",pod=\"b\",service_name=\"app\"}",
+      "_stream_id": "000000000000000069f68b366e9e896f063ebb71e9d928ce",
+      "_time": "2026-12-23T19:46:17Z",
+      "cohort": "cutoff",
+      "id": "1",
+      "msg": "z",
+      "pod": "b",
+      "service_name": "app"
+    }
+  ],
+  "{cohort=\"cutoff\"} -pod:=\"same\" | unpack_logfmt | sort by (_time)": [
+    {
+      "_msg": "msg=z id=0",
+      "_stream": "{cohort=\"cutoff\",pod=\"a\",service_name=\"app\"}",
+      "_stream_id": "0000000000000000d628620847f0dff7436a203903128dca",
+      "_time": "2026-12-23T19:46:17Z",
+      "cohort": "cutoff",
+      "id": "0",
+      "msg": "z",
+      "pod": "a",
+      "service_name": "app"
+    },
+    {
+      "_msg": "msg=z id=2",
+      "_stream": "{cohort=\"cutoff\",pod=\"k\",service_name=\"app\"}",
+      "_stream_id": "0000000000000000e855276b35b159cb5352d80e85e6505d",
+      "_time": "2026-12-23T19:46:17Z",
+      "cohort": "cutoff",
+      "id": "2",
+      "msg": "z",
+      "pod": "k",
+      "service_name": "app"
+    },
+    {
+      "_msg": "msg=z id=3",
+      "_stream": "{cohort=\"cutoff\",pod=\"z\",service_name=\"app\"}",
+      "_stream_id": "0000000000000000f6a96c0c39b0c03426cba4cf90878509",
+      "_time": "2026-12-23T19:46:17Z",
+      "cohort": "cutoff",
+      "id": "3",
+      "msg": "z",
+      "pod": "z",
+      "service_name": "app"
+    },
+    {
+      "_msg": "msg=z id=1",
+      "_stream": "{cohort=\"cutoff\",pod=\"b\",service_name=\"app\"}",
+      "_stream_id": "000000000000000069f68b366e9e896f063ebb71e9d928ce",
+      "_time": "2026-12-23T19:46:17Z",
+      "cohort": "cutoff",
+      "id": "1",
+      "msg": "z",
+      "pod": "b",
+      "service_name": "app"
+    }
+  ]
+}

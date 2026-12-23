@@ -12,6 +12,12 @@ why: |
   recover that entry. TestLogCutoffStreamOrder checks the HTTP selections
   against complete recorded tuples. Matrix cases log_cutoff_forward and
   log_cutoff_backward exercise both parameters on the seeded data.
+  TestLogCutoffPipelineHTTP replays VictoriaLogs 1.56 replies for four
+  simultaneous streams against ordered results from two Loki 3.7.10 servers.
+  Both lowering modes repeat limits 1, 2, 3 and 10 in either direction.
+  The selector, logfmt, label_format, drop and line_format compare every
+  entry. An invalid stage compares the HTTP status and full error body.
+  This does not establish order within one stream at a single timestamp.
 request:
   method: GET
   path: /loki/api/v1/query_range
@@ -35,5 +41,5 @@ gap:
   area: 'internal/proxy log query cutoff and window merging'
   loki: 'Selects across the complete timestamp group before presenting the retained streams.'
   proxy: 'A backend limit can cut off a winning stream. Window reads and repeated timestamps within a stream still need separate evidence.'
-  planned_test: 'TestLogCutoffStreamOrder in internal/proxy and log_cutoff_forward and log_cutoff_backward in the e2e semantics group'
+  planned_test: 'TestLogCutoffStreamOrder and TestLogCutoffPipelineHTTP in internal/proxy and log_cutoff_forward and log_cutoff_backward in the e2e semantics group'
   clusters: []
