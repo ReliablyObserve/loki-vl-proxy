@@ -1054,6 +1054,23 @@ func dropPatternsBelowMinLines(entries []patternResultEntry, startNs, endNs int6
 	return kept
 }
 
+// dropPatternSamplesBefore removes the samples of entries older than startNs (the entries keep their patterns).
+func dropPatternSamplesBefore(entries []patternResultEntry, startNs int64) []patternResultEntry {
+	for i := range entries {
+		kept := entries[i].Samples[:0:0]
+		for _, sample := range entries[i].Samples {
+			if len(sample) < 2 {
+				continue
+			}
+			if at, ok := numberToInt64(sample[0]); ok && at*int64(time.Second) >= startNs {
+				kept = append(kept, sample)
+			}
+		}
+		entries[i].Samples = kept
+	}
+	return entries
+}
+
 func patternResultEntriesFromMaps(patterns []map[string]interface{}) []patternResultEntry {
 	if len(patterns) == 0 {
 		return nil

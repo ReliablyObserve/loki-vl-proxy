@@ -329,6 +329,52 @@ Proxy samples in this table that answered 200 with the same answer as a referenc
 
 [//]: # (scenario:values-warm:end)
 
+## Logs Drilldown: patterns over 6 and 24 hours next to Loki
+
+A user opens the patterns of a service, an environment or a level in Logs Drilldown over 6 or 24 hours. Loki's pattern
+ingester keeps three hours, in chunks of one hour from each cluster's first sample; the proxy answers a range over the
+retention the same way when `-patterns-full-range=false`, and charts the whole range with the default
+(`true`). The state trains from `-patterns-train-horizon` back (default 6h) so each cluster's first sample, which
+sets its chunk edges, is the one Loki saw ([patterns](patterns.md)). The 24h rows read the same 6.3 hours of data as
+the 6h rows, because that is how much the stack holds.
+
+[//]: # (scenario:patterns-chunks:start)
+
+Measured 2026-12-22, one local stack (host proxies, GOMAXPROCS=4, GOMEMLIMIT=2GiB, Loki 3.7.10 and VictoriaLogs on the
+stack, 1.8 million lines over 6.3 hours). Main `8ffaa3689`; change: the local head of the patterns chunk-model branch.
+Samples are the settled answer (the state built) of a window moved by 60 seconds; the patterns Loki shows are the ones
+with 30 lines or more in its window, the proxy shows one more in the environment row.
+
+| selector | range | Loki: patterns / samples | main, full range off: patterns / samples | change, full range off: patterns / samples | change, default (full range on): patterns / samples |
+| --- | --- | --- | --- | --- | --- |
+| `{service_name="cache-redis"}` | 6h | 11 / 1,092 | 11 / 1,221 | 11 / 1,218 | 11 / 2,487 |
+| `{env="production"}` | 6h | 97 / 6,872 | 98 / 7,672 | 98 / 7,662 | 98 / 18,231 |
+| `{level="info"}` | 6h | 80 / 5,316 | 80 / 5,919 | 80 / 5,898 | 80 / 14,755 |
+| `{service_name="cache-redis"}` | 24h | 11 / 299 | 11 / 330 | 11 / 330 | 11 / 692 |
+| `{env="production"}` | 24h | 97 / 2,340 | 98 / 2,602 | 98 / 2,596 | 98 / 5,718 |
+| `{level="info"}` | 24h | 80 / 1,902 | 80 / 2,108 | 80 / 2,100 | 80 / 4,726 |
+
+The first request of a selector with more than 200,000 lines is answered from VictoriaLogs' counts while the state
+builds, so its answer is not Loki's (the registered first-ask behaviour); every later request is the state's.
+
+| selector | range | Loki cold | main cold / calls | change cold / calls | change repeat / calls | change moved window / calls | change RSS |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `{service_name="cache-redis"}` | 6h | 0.03 s | 0.12 s / 2 | 0.20 s / 3 | 1 ms / 0 | 0.02 s / 1 | 160 MB |
+| `{env="production"}` | 6h | 0.28 s | 0.70 s / 16 | 0.71 s / 16 | 22 ms / 0 | 0.12 s / 0 | 711 MB |
+| `{level="info"}` | 6h | 0.23 s | 0.48 s / 16 | 0.49 s / 16 | 16 ms / 0 | 0.12 s / 0 | 1137 MB |
+| `{service_name="cache-redis"}` | 24h | 0.02 s | 0.00 s / 0 | 0.00 s / 0 | 1 ms / 0 | 0.01 s / 0 | 1137 MB |
+| `{env="production"}` | 24h | 0.24 s | 0.05 s / 0 | 0.09 s / 0 | 1 ms / 0 | 0.12 s / 0 | 1304 MB |
+| `{level="info"}` | 24h | 0.20 s | 0.04 s / 0 | 0.06 s / 0 | 1 ms / 0 | 0.10 s / 0 | 1596 MB |
+
+[//]: # (scenario:patterns-chunks:end)
+
+After Loki's first step, every pattern in these answers has the same samples and counts as Loki's with `-patterns-full-range=false`,
+on main and on the change; the samples before it are where Loki's retention began, which follows when its ingester
+pruned during the bulk push (registry case `drilldown/patterns-retention-edge`). The change shows its effect where
+clusters are born at different times: a recorded Loki answer over eight pods born between 5h50m and 50m before the end
+is matched sample for sample by the state trained 6h back and cut into one-hour chunks, and not by a state trained from
+the retention alone or without the chunks.
+
 ## Logs Drilldown: patterns over 24 hours after a restart
 
 A user opens the patterns of a service in Logs Drilldown over 24 hours just after the proxy restarted. The history

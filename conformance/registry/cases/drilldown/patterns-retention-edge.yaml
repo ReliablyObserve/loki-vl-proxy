@@ -1,0 +1,50 @@
+id: drilldown/patterns-retention-edge
+title: Where Loki's pattern retention starts follows its push timeline, not the lines (documented)
+proves:
+  - loki_api_v1_patterns
+consumer: drilldown
+why: |
+  Loki's pattern ingester prunes a cluster's chunks by the wall clock of its
+  flush ticks. When history is pushed in bulk, each tick drops the chunks whose
+  last sample is more than three hours older than the tick, so where Loki's
+  answer starts depends on when each push reached its ingester, which the lines
+  in VictoriaLogs do not hold. A proxy that reads the lines cuts the retention
+  window from the chunks as Loki would cut them, but the first steps of a 6h
+  or 24h answer can differ from Loki's by the part of the retention that the
+  push timeline pruned (in the measured case Loki's first sample was 2h36m
+  before the request and the proxy's about 3h before it). Every sample after
+  Loki's first step is the same, with the same patterns and counts.
+
+  Accepted by the owner as the one remaining difference of
+  drilldown/patterns-dp-service-plain, drilldown/patterns-dp-environment and
+  drilldown/patterns-dp-level-selector.
+request:
+  method: GET
+  path: /loki/api/v1/patterns
+  params:
+    query: '{service_name="cache-redis"}'
+    start: 'now-6h'
+    end: 'now'
+  headers:
+    X-Scope-OrgID: "0"
+compare:
+  mode: observed
+  fields: [data]
+  expect: |
+    Comparable from Loki's first step on.
+gap:
+  status: documented
+  impact: drilldown-visible
+  effort: M
+  area: 'internal/proxy/patterns_state.go (chunk model, retention prune)'
+  loki: 'chunks are pruned by the ingester clock at each flush tick, so the retention edge follows the timeline of the pushes'
+  proxy: 'chunks cut from the lines in VictoriaLogs; the retention edge follows the request clock'
+  planned_test: 'TestPatternStateMatchesLokisRecordedHistory (internal/proxy, recorded Loki answer: compared from Loki''s first step); TestDrilldown_Patterns_HistoryMatchesLoki (test/e2e-compat, records it)'
+  clusters: []
+perf:
+  max_ratio: 2.0
+  target_ratio: 1.0
+  modes: [cold, warm, refresh]
+  locked: false
+  locked_since: null
+  effort_exception: null
