@@ -56,8 +56,26 @@ func (m *patternMiner) patternLineTokens(line string) (tokens []string, spacesAf
 // patternLineTokensScratch is patternLineTokens into the miner's scratch slices, which its next line overwrites:
 // most lines join a cluster and leave no tokens behind, and the clusterer copies those of a line that starts one.
 func (m *patternMiner) patternLineTokensScratch(line string) (tokens []string, spacesAfter []int, format patternFormat, ok bool) {
-	switch {
-	case isPatternJSONLine(line):
+	return m.patternTokensFor(line, classifyPatternLine(line))
+}
+
+func classifyPatternLine(line string) patternFormat {
+	if isPatternJSONLine(line) {
+		return patternFormatJSON
+	}
+	if isPatternLogfmtLine(line) {
+		return patternFormatLogfmt
+	}
+	return patternFormatPlain
+}
+
+func tooManyPatternTokens(tokens []string) bool {
+	return len(tokens) > patternMaxTokens
+}
+
+func (m *patternMiner) patternTokensFor(line string, selected patternFormat) (tokens []string, spacesAfter []int, format patternFormat, ok bool) {
+	switch selected {
+	case patternFormatJSON:
 		text, found := patternJSONMessage(line)
 		if !found {
 			return nil, nil, patternFormatJSON, false
@@ -70,16 +88,26 @@ func (m *patternMiner) patternLineTokensScratch(line string) (tokens []string, s
 			return tokens, spacesAfter, patternFormatPlain, ok
 		}
 		return tokens, spacesAfter, patternFormatJSON, ok
-	case isPatternLogfmtLine(line):
+	case patternFormatLogfmt:
 		tokens = m.scratch.tokens[:0]
-		lokiLogfmtPairs(line, func(key, value string) {
+		appendPair := func(key, value string) {
 			if patternLogfmtVariableKey(key) {
 				value = patternVarPlaceholder
 			}
 			tokens = append(tokens, key, value)
-		})
+		}
+		if m.orderedFormats {
+			// In a logfmt stream plain words are empty-valued keys. Stop on a
+			// malformed key rather than mining fragments of a JSON string.
+			scanStrictLogfmtPairs(line, func(key, value string) bool {
+				appendPair(key, value)
+				return !tooManyPatternTokens(tokens)
+			})
+		} else {
+			lokiLogfmtPairs(line, appendPair)
+		}
 		m.scratch.tokens = tokens
-		if len(tokens) < patternMinTokens || len(tokens) > patternMaxTokens {
+		if len(tokens) < patternMinTokens || tooManyPatternTokens(tokens) {
 			return nil, nil, patternFormatLogfmt, false
 		}
 		return tokens, nil, patternFormatLogfmt, true

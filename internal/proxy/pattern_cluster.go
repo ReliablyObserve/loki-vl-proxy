@@ -65,8 +65,9 @@ type patternTreeKey struct {
 // cluster of its own. It keeps at most patternMaxClusters, and stops admitting lines once it has had to evict too
 // many.
 type patternClusterer struct {
-	level string
-	trees map[patternTreeKey]*patternTreeNode
+	initialFormat patternFormat
+	level         string
+	trees         map[patternTreeKey]*patternTreeNode
 	// live is the clusters kept, in the order they were made, which keeps answers the same from one run to the next.
 	live []*patternBucket
 	// clock stamps each use of a cluster; the least recently used has the lowest stamp.

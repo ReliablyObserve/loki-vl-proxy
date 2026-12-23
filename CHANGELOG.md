@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Patterns**. When a stream changes format, chronological reads keep the first format seen for each level. A JSON line following plain text now contributes its full text to the pattern. Existing per-stream pattern answers and training snapshots rebuild on demand.
+
 ## [2.495.1] - 2026-12-23
 
 ### Security

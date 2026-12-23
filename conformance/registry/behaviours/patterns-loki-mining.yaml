@@ -132,6 +132,16 @@ decisions:
     evidence: 'VictoriaLogs v1.53.0 on the compose stack, 2026-11-07; vl/capabilities/vl-phrase-filter-quoted-names'
     code: [internal/proxy/patterns_counts.go]
     tests: [TestPatternQueriesLeaveOutJSONLinesWithoutAMessage, TestVLCapability_PatternLinesFilterAndTieOrder]
+  - id: patterns-stream-format
+    chosen: Keep the first observed format per stream and level on chronological reads
+    over: [choosing a new tokenizer for each line]
+    why: |
+      A plain prefix changes the pattern of later JSON lines even when the
+      prefix alone cannot form a cluster. Retain the choice across refreshes
+      and peer restores. Grouped counts and selector scope lack this ordering.
+    evidence: 'Two independent Loki 3.7.10 instances with identical JSON suffixes, 2026-12-23'
+    code: [internal/proxy/pattern_formats.go, internal/proxy/patterns_state_snapshot.go, internal/proxy/postprocess.go]
+    tests: [TestPatternsMixedStreamFormat, TestPatternFormatSurvivesSnapshot, TestOrderedPatternFormatParallel, TestPatternLogfmtThenBareWords]
   - id: patterns-ties-in-text-order
     chosen: Read a stream's lines that share a time in their text's order (sort by _stream_id, _time, _msg)
     over: [sorting by stream and time only, VictoriaLogs returning ties in any order]

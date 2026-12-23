@@ -906,9 +906,17 @@ func templateParsedSet(labels map[string]string, parsed map[string]bool, set map
 // value holding '=' or '"', a quoted value that never closes or does not decode are malformed. The reading ends,
 // without an error, where yield returns false (Loki's parser hints: every required label extracted).
 func templateLogfmtStrictPairs(line string, yield func(key, value string) bool) string {
-	fail := func(pos int, reason string) string {
-		return "logfmt syntax error at pos " + strconv.Itoa(pos+1) + " : " + reason
+	pos, reason := scanStrictLogfmtPairs(line, yield)
+	if reason == "" {
+		return ""
 	}
+	return "logfmt syntax error at pos " + strconv.Itoa(pos+1) + " : " + reason
+}
+
+// scanStrictLogfmtPairs returns the zero-based error position and reason.
+// Pattern mining needs the valid prefix only, while log queries render the
+// complete parser error including its one-based position.
+func scanStrictLogfmtPairs(line string, yield func(key, value string) bool) (int, string) {
 	pos := 0
 	for pos < len(line) {
 		if line[pos] <= ' ' {
@@ -922,16 +930,16 @@ func templateLogfmtStrictPairs(line string, yield func(key, value string) bool) 
 		key := line[start:pos]
 		switch {
 		case pos < len(line) && line[pos] == '"':
-			return fail(pos, `unexpected '"'`)
+			return pos, `unexpected '"'`
 		case key == "":
-			return fail(pos, "unexpected '='")
+			return pos, "unexpected '='"
 		case !logfmtKeyValid(key):
 			// At the byte after the key, as every other error of the reading.
-			return fail(pos, "invalid key")
+			return pos, "invalid key"
 		}
 		if pos == len(line) || line[pos] != '=' {
 			if !yield(key, "") {
-				return ""
+				return 0, ""
 			}
 			continue
 		}
@@ -945,14 +953,14 @@ func templateLogfmtStrictPairs(line string, yield func(key, value string) bool) 
 				end++
 			}
 			if end >= len(line) {
-				return fail(len(line), "unterminated quoted value")
+				return len(line), "unterminated quoted value"
 			}
 			value, ok := lokiLogfmtUnquote(line[pos : end+1])
 			if !ok {
-				return fail(end+1, "invalid quoted value")
+				return end + 1, "invalid quoted value"
 			}
 			if !yield(key, value) {
-				return ""
+				return 0, ""
 			}
 			pos = end + 1
 			continue
@@ -961,18 +969,18 @@ func templateLogfmtStrictPairs(line string, yield func(key, value string) bool) 
 		for pos < len(line) && line[pos] > ' ' {
 			// The same texts as above, named rather than sliced from the line.
 			if line[pos] == '"' {
-				return fail(pos, `unexpected '"'`)
+				return pos, `unexpected '"'`
 			}
 			if line[pos] == '=' {
-				return fail(pos, "unexpected '='")
+				return pos, "unexpected '='"
 			}
 			pos++
 		}
 		if !yield(key, line[vstart:pos]) {
-			return ""
+			return 0, ""
 		}
 	}
-	return ""
+	return 0, ""
 }
 
 // templateParsedAdd adds a label a parser extracts: a stream label or structured metadata of that name gets the

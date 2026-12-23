@@ -519,3 +519,21 @@ func TestPatternLineHashIsFNV1a(t *testing.T) {
 		}
 	}
 }
+
+// conformance: patterns-loki-mining, loki_api_v1_patterns
+func TestOrderedPatternFormatParallel(t *testing.T) {
+	setup := func(m *patternMiner) { m.orderedFormats = true }
+	for seed := int64(1); seed <= 12; seed++ {
+		body, n := randomPatternMineBody(rand.New(rand.NewSource(seed)))
+		// The generator also emits malformed rows. Both readers must stop
+		// at the same row with the same error and identical partial state.
+		serial, serialErr := minePatternBody(body, 1, n, setup)
+		parallel, err := minePatternBody(body, 3, n, setup)
+		if fmt.Sprint(err) != fmt.Sprint(serialErr) {
+			t.Fatalf("seed %d: serial %v parallel %v", seed, serialErr, err)
+		}
+		if patternMinerDigest(t, serial) != patternMinerDigest(t, parallel) {
+			t.Fatalf("parallel format drift for seed %d", seed)
+		}
+	}
+}

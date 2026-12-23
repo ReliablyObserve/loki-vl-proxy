@@ -177,6 +177,7 @@ type patternsNoState struct {
 func (p *Proxy) minePatternLines(ctx context.Context, scope patternQueryScope, maxLines, lines int) (*patternMiner, error) {
 	miner := newPatternMiner()
 	miner.oneStream = p.patternsSelectorScope
+	miner.orderedFormats = !p.patternsSelectorScope
 	miner.shortWholeLine = p.patternsSelectorScope
 	miner.fillStep = int64(scope.step / time.Second)
 	miner.sampleFromNs, miner.sampleToNs = scope.startNs, scope.endNs

@@ -1155,7 +1155,9 @@ type patternMinerKey struct {
 }
 
 type patternMiner struct {
-	tokenizer *patternLineTokenizer
+	// Only the exact and state readers supply chronological rows per stream.
+	orderedFormats bool
+	tokenizer      *patternLineTokenizer
 	// scratch holds the tokens of the line being mined (patternLineTokensScratch).
 	scratch tokenizerBuf
 	miners  map[patternMinerKey]*patternClusterer
@@ -1199,6 +1201,14 @@ func (m *patternMiner) observeStreamLine(stream, level, line string, bucket int6
 	if m.oneStream {
 		stream = ""
 	}
+	if m.orderedFormats {
+		c := m.clusterer(stream, level, line)
+		tokens, spaces, format, ok := m.patternTokensFor(line, c.initialFormat)
+		if !ok {
+			return nil
+		}
+		return trainPattern(c, tokens, spaces, format, bucket, count)
+	}
 	tokens, spacesAfter, format, ok := m.patternLineTokensScratch(line)
 	if !ok {
 		return nil
@@ -1224,13 +1234,25 @@ func (m *patternMiner) observeStreamGroup(stream, level, lo, hi string) *pattern
 }
 
 func (m *patternMiner) observe(stream, level string, tokens []string, spacesAfter []int, format patternFormat, bucket int64, count int) *patternBucket {
+	return trainPattern(m.clusterer(stream, level, ""), tokens, spacesAfter, format, bucket, count)
+}
+
+func (m *patternMiner) clusterer(stream, level, line string) *patternClusterer {
 	key := patternMinerKey{stream: stream, level: level}
 	c := m.miners[key]
 	if c == nil {
 		c = newPatternClusterer(level)
+		if m.orderedFormats {
+			// A short first line can select a tokenizer without making a cluster.
+			c.initialFormat = classifyPatternLine(line)
+		}
 		m.miners[key] = c
 		m.order = append(m.order, c)
 	}
+	return c
+}
+
+func trainPattern(c *patternClusterer, tokens []string, spacesAfter []int, format patternFormat, bucket int64, count int) *patternBucket {
 	cluster := c.train(tokens, spacesAfter, format)
 	if cluster != nil && count != 0 {
 		cluster.buckets[bucket] += count

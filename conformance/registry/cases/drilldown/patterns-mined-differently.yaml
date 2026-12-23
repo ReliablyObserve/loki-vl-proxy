@@ -11,7 +11,9 @@ why: |
   10 s samples. On 27 recorded Loki answers
   (internal/proxy/testdata/loki_pattern_answers.json.gz, live in
   TestDrilldown_Patterns_TextsMatchLokisOnTheSameLines) the proxy answers the
-  same patterns and totals for all 27. The differences that remain, documented:
+  same patterns and totals for all 27. TestPatternsMixedStreamFormat checks
+  the effect of plain, short and logfmt prefixes on 64 subsequent JSON lines.
+  The differences that remain, documented:
   Loki skips a line older than its stream's newest when it arrives, which
   VictoriaLogs (sorted by time) cannot tell, so a step's count can differ by
   such lines; Loki mines a stream's lines that share a timestamp (a push's

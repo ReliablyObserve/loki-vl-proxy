@@ -846,10 +846,10 @@ func parsePatternSourceLineLimit(raw, startParam, endParam, stepParam string) in
 	return estimate
 }
 
-// Retire answers that could hold only retention after a failed history read.
+// Retire answers that could switch tokenizers inside a stream.
 // The same versions protect peer replies, snapshots and compatibility keys.
 // Complete counted windows have their own unchanged keys.
-const patternsCacheKeyPrefix = "patterns:v7:"
+const patternsCacheKeyPrefix = "patterns:v8:"
 
 // patternsKeyPrefix is the prefix of this proxy's /patterns answer keys: under -patterns-scope=selector a prefix
 // of its own, so answers mined per stream (Loki's) and per selector are never served for each other.

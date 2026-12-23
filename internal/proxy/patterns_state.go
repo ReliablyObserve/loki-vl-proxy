@@ -540,6 +540,7 @@ func (p *Proxy) readPatternStateLines(ctx context.Context, t *patternTenantState
 	}
 	var pm *patternParallelMiner
 	if selector == "" {
+		t.miner.orderedFormats = true
 		pm = startPatternMining(t.miner, lines)
 	}
 	if pm != nil {

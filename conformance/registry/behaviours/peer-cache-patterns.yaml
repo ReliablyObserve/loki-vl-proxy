@@ -102,7 +102,7 @@ decisions:
       (112k streams), so it is cached in parts.
     evidence: 'live measurement on the compose stack, 2026-11-07 (cache-redis 2.2 MB, payment-service 4.4 MB, env=production 23 MB gzipped)'
     code: [internal/proxy/patterns_state_snapshot.go]
-    tests: [TestPatternStateSnapshotRoundTrips, TestPatternStateContinuesFromItsSnapshot, TestPatternStateSnapshotIsCachedInParts]
+    tests: [TestPatternFormatSurvivesSnapshot, TestPatternStateSnapshotRoundTrips, TestPatternStateContinuesFromItsSnapshot, TestPatternStateSnapshotIsCachedInParts]
   - id: patterns-history-one-read
     chosen: Read each run of missing history windows in one groups and one timeline query, aligned to the step, split into the cached windows
     over: [two queries per window]

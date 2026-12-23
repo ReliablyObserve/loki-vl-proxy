@@ -824,3 +824,94 @@ func TestPatternHistoryIsCountedAhead(t *testing.T) {
 		t.Fatalf("24h answer %q", got)
 	}
 }
+
+// Loki 3.7.10, four distinct streams with the same 64-line suffix.
+// Even a short prefix with no cluster selects the subsequent tokenizer.
+// conformance: drilldown/patterns-mined-differently, loki_api_v1_patterns, patterns-loki-mining
+func TestPatternsMixedStreamFormat(t *testing.T) {
+	const raw = `info {"msg":"payment processed successfully for user <_>","elapsed"<_>,"ok":true}=64`
+	const parsed = "info <_>payment processed successfully for user <_>=64"
+	for _, tc := range []struct{ name, prefix, want string }{
+		{"json", "", parsed},
+		{"plain", "starting test session number 1", raw},
+		{"short", "row", raw},
+		{"logfmt", "event=start worker=one kind=test attempt=1 state=ok", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			vl := &fakeStateVL{}
+			now := stateNow
+			add := func(i int, line string) {
+				vl.add(stateRow{stream: "api/a", level: "info", msg: line, at: now.Add(-time.Duration(100-i) * time.Second)})
+			}
+			if tc.prefix != "" {
+				add(-1, tc.prefix)
+			}
+			for i := range 64 {
+				add(i, fmt.Sprintf(`{"msg":"payment processed successfully for user %d","elapsed":%d,"ok":true}`, i, i))
+			}
+			p := newStateProxy(t, vl, &now, 1<<30)
+			for range 2 {
+				got, _ := statePatterns(t, p, "", `{app="api"}`, now.Add(-time.Hour), now)
+				if got != tc.want {
+					t.Fatalf("got %q, want %q", got, tc.want)
+				}
+			}
+		})
+	}
+}
+
+// conformance: peer-cache-patterns, patterns-loki-mining, loki_api_v1_patterns
+func TestPatternFormatSurvivesSnapshot(t *testing.T) {
+	m := newPatternMiner()
+	m.orderedFormats = true
+	m.observeStreamLine("json", "info", `{"msg":"one"}`, 1, 1)
+	m.observeStreamLine("plain", "info", "row", 1, 1)
+	holder := patternTenantState{miner: m}
+	snap := holder.snapshot(&patternSelectorState{})
+	encoded, err := encodePatternStateSnapshot(snap)
+	if err != nil {
+		t.Fatal(err)
+	}
+	restored, ok := decodePatternStateSnapshot(encoded, 1<<20)
+	if !ok {
+		t.Fatal("snapshot unreadable")
+	}
+	var peer patternTenantState
+	peer.restore("api", restored)
+	peer.miner.orderedFormats = true
+	for _, miner := range []*patternMiner{m, peer.miner} {
+		for stream, want := range map[string]patternFormat{"json": patternFormatJSON, "plain": patternFormatPlain} {
+			c := miner.observeStreamLine(stream, "info", `{"msg":"payment processed successfully for user 5","ok":true}`, 2, 1)
+			if c == nil || c.format != want {
+				t.Fatalf("%s lost format %v", stream, want)
+			}
+		}
+	}
+	snap.V--
+	old, err := encodePatternStateSnapshot(snap)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := decodePatternStateSnapshot(old, 1<<20); ok {
+		t.Fatal("restored a snapshot without trustworthy format state")
+	}
+}
+
+// conformance: patterns-loki-mining, loki_api_v1_patterns
+func TestPatternLogfmtThenBareWords(t *testing.T) {
+	m := newPatternMiner()
+	m.orderedFormats = true
+	m.observeStreamLine("logfmt", "info", "event=start worker=one kind=test attempt=1 state=ok", 1, 1)
+	for i := range 64 {
+		c := m.observeStreamLine("logfmt", "info", fmt.Sprintf("payment processed successfully for user %d", i), 2, 1)
+		if c == nil {
+			t.Fatal("missing bare words")
+		}
+		if i == 63 {
+			got := m.joinPatternTokens(c.tokens, c.spacesAfter, c.format)
+			if got != "payment= processed= successfully= for= user= <_>=" || c.total != 64 {
+				t.Fatalf("got %q count %d", got, c.total)
+			}
+		}
+	}
+}

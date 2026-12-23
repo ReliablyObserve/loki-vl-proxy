@@ -59,6 +59,15 @@ func patternColdBenchRows(shape string) []byte {
 // from a body already read: the proxy's share of a cold Drilldown patterns request, serially (workers=1) and on
 // workers. cpu-ns/op is the process's CPU time per read (all goroutines), next to the wall time of ns/op.
 func BenchmarkPatternColdMine148k(b *testing.B) {
+	benchmarkPatternColdMine(b, false)
+}
+
+// Use the same input and worker counts as the per-line control.
+func BenchmarkPatternOrderedMine148k(b *testing.B) {
+	benchmarkPatternColdMine(b, true)
+}
+
+func benchmarkPatternColdMine(b *testing.B, ordered bool) {
 	for _, shape := range []string{"many", "skewed"} {
 		body := patternColdBenchRows(shape)
 		for _, workers := range []int{1, 2, 4} {
@@ -71,6 +80,7 @@ func BenchmarkPatternColdMine148k(b *testing.B) {
 				for i := 0; i < b.N; i++ {
 					miner := newPatternMiner()
 					miner.fillStep = 14
+					miner.orderedFormats = ordered
 					var pm *patternParallelMiner
 					if workers > 1 {
 						pm = newPatternParallelMiner(miner, workers)

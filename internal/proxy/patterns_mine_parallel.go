@@ -149,6 +149,7 @@ func newPatternParallelMiner(into *patternMiner, workers int) *patternParallelMi
 		m := newPatternMiner()
 		m.fillStep, m.sampleFromNs, m.sampleToNs = into.fillStep, into.sampleFromNs, into.sampleToNs
 		m.shortWholeLine = into.shortWholeLine
+		m.orderedFormats = into.orderedFormats
 		w := &patternMineWorker{miner: m, queue: make(chan []patternMineRow, patternMineQueueBatches)}
 		pm.workers[i] = w
 		pm.wg.Add(1)

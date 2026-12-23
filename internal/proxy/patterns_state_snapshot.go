@@ -18,7 +18,7 @@ import (
 const patternStateSnapshotEvery = 10 * time.Minute
 
 // patternStateSnapshotVersion is the format of a snapshot; one of another version is not read.
-const patternStateSnapshotVersion = 2
+const patternStateSnapshotVersion = 3
 
 // patternStateSnapshot is a selector's pattern state as its holder writes it to the cache: everything a peer needs
 // to continue it exactly, the clusterers' prefix trees included, so the lines it reads next join the same
@@ -35,13 +35,14 @@ type patternStateSnapshot struct {
 }
 
 type patternClustererSnapshot struct {
-	Stream   string                   `json:"s"`
-	Level    string                   `json:"l"`
-	Clock    uint64                   `json:"clock"`
-	Admitted int                      `json:"admitted"`
-	Evicted  int                      `json:"evicted"`
-	Clusters []patternClusterSnapshot `json:"clusters"`
-	Trees    []patternTreeSnapshot    `json:"trees"`
+	InitialFormat patternFormat            `json:"initialFormat"`
+	Stream        string                   `json:"s"`
+	Level         string                   `json:"l"`
+	Clock         uint64                   `json:"clock"`
+	Admitted      int                      `json:"admitted"`
+	Evicted       int                      `json:"evicted"`
+	Clusters      []patternClusterSnapshot `json:"clusters"`
+	Trees         []patternTreeSnapshot    `json:"trees"`
 }
 
 type patternClusterSnapshot struct {
@@ -86,7 +87,7 @@ func (t *patternTenantState) snapshot(s *patternSelectorState) patternStateSnaps
 	}
 	for _, c := range t.miner.order {
 		mk := keyOf[c]
-		cs := patternClustererSnapshot{Stream: mk.stream, Level: c.level, Clock: c.clock, Admitted: c.admitted, Evicted: c.evicted}
+		cs := patternClustererSnapshot{InitialFormat: c.initialFormat, Stream: mk.stream, Level: c.level, Clock: c.clock, Admitted: c.admitted, Evicted: c.evicted}
 		index := make(map[*patternBucket]int, len(c.live))
 		for i, cluster := range c.live {
 			index[cluster] = i
@@ -152,6 +153,7 @@ func (t *patternTenantState) restore(selector string, snap patternStateSnapshot)
 	}
 	for _, cs := range snap.Miners {
 		c := newPatternClusterer(cs.Level)
+		c.initialFormat = cs.InitialFormat
 		c.clock, c.admitted, c.evicted = cs.Clock, cs.Admitted, cs.Evicted
 		clusters := make([]*patternBucket, len(cs.Clusters))
 		for i, cl := range cs.Clusters {
@@ -229,6 +231,11 @@ func decodePatternStateSnapshot(data []byte, maxBytes int64) (patternStateSnapsh
 	defer func() { _ = zr.Close() }()
 	if err := json.NewDecoder(io.LimitReader(zr, maxBytes)).Decode(&snap); err != nil || snap.V != patternStateSnapshotVersion {
 		return patternStateSnapshot{}, false
+	}
+	for _, cs := range snap.Miners {
+		if cs.InitialFormat > patternFormatLogfmt {
+			return patternStateSnapshot{}, false
+		}
 	}
 	return snap, true
 }
