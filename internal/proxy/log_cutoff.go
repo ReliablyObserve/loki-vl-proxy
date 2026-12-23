@@ -92,10 +92,41 @@ func rankCutoff(rows, observed [][]byte, stamp string) ([]cutoffEntry, bool) {
 	return entries, true
 }
 
+// singleRepeatedLog only handles a complete result containing copies of
+// the same stored event. It never removes duplicates from a truncated page
+// or infers identity from the line after pipeline processing.
+func singleRepeatedLog(data []byte, query string) ([]byte, bool) {
+	first, rest, found := bytes.Cut(data, []byte{'\n'})
+	if !found || len(first) == 0 {
+		return nil, false
+	}
+	for {
+		row, tail, more := bytes.Cut(rest, []byte{'\n'})
+		if !bytes.Equal(row, first) {
+			return nil, false
+		}
+		if !more {
+			break
+		}
+		rest = tail
+	}
+	lq, err := parsedLogQuery(query)
+	if err != nil || len(lq.Pipeline) != 0 {
+		return nil, false
+	}
+	for _, key := range []string{"_stream_id", "_stream", "_time", "_msg"} {
+		value, typ, _, err := jsonparser.Get(first, key)
+		if err != nil || typ != jsonparser.String || len(value) == 0 {
+			return nil, false
+		}
+	}
+	return first, true
+}
+
 // readLogCutoff relinquishes the first backend permit before another read.
 // An unproven group is retried at the original limit because changing the
 // size of a VL top-N read may change which equal-time rows it returns.
-func (p *Proxy) readLogCutoff(ctx context.Context, first *http.Response, params url.Values, limit, probe, ceiling int) (*http.Response, error) {
+func (p *Proxy) readLogCutoff(ctx context.Context, first *http.Response, params url.Values, limit, probe, ceiling int, query string) (*http.Response, error) {
 	body, err := p.readBufferedBackendBody(first.Body)
 	first.Body.Close()
 	if err != nil {
@@ -109,6 +140,11 @@ func (p *Proxy) readLogCutoff(ctx context.Context, first *http.Response, params 
 	}
 	trimmed := bytes.TrimSpace(body)
 	count := bytes.Count(trimmed, []byte{'\n'}) + 1
+	if count > 1 && count < probe {
+		if original, ok := singleRepeatedLog(trimmed, query); ok {
+			return finish(original)
+		}
+	}
 	if count <= limit {
 		return finish(body)
 	}

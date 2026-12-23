@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -161,7 +162,7 @@ func BenchmarkLogCutoff(b *testing.B) {
 		b.Run(fmt.Sprintf("tie=%v", tie), func(b *testing.B) {
 			b.ReportAllocs()
 			for b.Loop() {
-				resp, e := p.readLogCutoff(b.Context(), &http.Response{Body: newMemoryBody(data)}, nil, 100, 108, 5000)
+				resp, e := p.readLogCutoff(b.Context(), &http.Response{Body: newMemoryBody(data)}, nil, 100, 108, 5000, `{app="a"}`)
 				if e != nil {
 					b.Fatal(e)
 				}
@@ -221,7 +222,7 @@ func TestLogCutoffFallback(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			params := url.Values{"query": {tc.name}, "start": {"1"}, "end": {"2"}, "limit": {"2"}}
-			resp, err := p.readLogCutoff(t.Context(), &http.Response{StatusCode: 200, Body: newMemoryBody([]byte(tc.body))}, params, 1, 2, 3)
+			resp, err := p.readLogCutoff(t.Context(), &http.Response{StatusCode: 200, Body: newMemoryBody([]byte(tc.body))}, params, 1, 2, 3, `{app="a"}`)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -380,4 +381,39 @@ func cutoffPipelineBackend(t *testing.T, ns int64) *httptest.Server {
 			}
 		}
 	}))
+}
+
+// conformance: semantics/log-cutoff-stream-order
+func TestLogCutoffOneRepeatedEvent(t *testing.T) {
+	const row = `{"_time":"2026-12-23T21:19:17Z","_stream":"{pod=\"same\"}","_stream_id":"a","_msg":"msg=z id=4"}`
+	const q = `{pod="same"}`
+	p, err := New(Config{BackendURL: "http://127.0.0.1:1", LogLevel: "error"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = p.Shutdown(t.Context()) })
+	for _, tc := range []struct {
+		name, query, last string
+		probe, want       int
+	}{
+		{"complete", q, row, 18, 1},
+		{"saturated", q, row, 4, 4},
+		{"stage", q + ` | line_format "x"`, row, 18, 4},
+		{"invalid", "{", row, 18, 4},
+		{"changed", q, `{"_time":"2026-12-23T21:19:17Z","_stream":"{pod=\"same\"}","_stream_id":"a","_msg":"other"}`, 18, 4},
+		{"metadata", q, row[:len(row)-1] + `,"trace":"a"}`, 18, 4},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			data := []byte(row + "\n" + row + "\n" + row + "\n" + tc.last + "\n")
+			resp, err := p.readLogCutoff(t.Context(), &http.Response{StatusCode: 200, Body: newMemoryBody(data)}, nil, 4, tc.probe, 5000, tc.query)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			got, err := io.ReadAll(resp.Body)
+			if err != nil || len(bytes.Split(bytes.TrimSpace(got), []byte{'\n'})) != tc.want {
+				t.Fatalf("rows %s err %v", got, err)
+			}
+		})
+	}
 }

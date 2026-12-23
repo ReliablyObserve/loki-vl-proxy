@@ -130,7 +130,7 @@ func (p *Proxy) proxyLogQuery(w http.ResponseWriter, r *http.Request, logsqlQuer
 		return
 	}
 	if probe > limitValue && resp.StatusCode == http.StatusOK {
-		resp, err = p.readLogCutoff(r.Context(), resp, params, limitValue, probe, ceiling)
+		resp, err = p.readLogCutoff(r.Context(), resp, params, limitValue, probe, ceiling, r.FormValue("query"))
 		if err != nil {
 			p.writeErr(w, r.Context(), err)
 			return

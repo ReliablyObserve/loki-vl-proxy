@@ -5,6 +5,11 @@ proves:
   - loki_api_v1_query_range
 consumer: api
 why: |
+  TestLogCutoffOneRepeatedEvent covers a complete bare-selector read of
+  identical stored rows at one timestamp. Loki 3.7.10 returned one line
+  for four copies and after a second batch, including a flush between
+  batches. A full probe, a pipeline or any different row is ineligible.
+  Different messages from one stream still need independent order evidence.
   For 36 streams with app and service_name api-gateway, pods p00 through
   p35 and a single simultaneous line each, both Loki 3.7.10 HTTP servers
   selected p01 at limit 1, in either direction. A smaller VictoriaLogs

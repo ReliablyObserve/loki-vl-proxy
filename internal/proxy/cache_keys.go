@@ -55,7 +55,8 @@ const indexStatsCacheKeyVersion = "@form-v1"
 // projected level field from JSON/logfmt extraction-list lines and their range
 // metrics. v3 had already fenced wrapped _msg and missing-message placeholder
 // responses.
-const logLineCacheKeyVersion = "line-v7+stream-names"
+// line-v8 retires responses with repeated copies of one stored event.
+const logLineCacheKeyVersion = "line-v8+stream-names"
 
 // detectedMetadataCacheKeyVersion versions the cache keys of /detected_fields,
 // /detected_field/{name}/values and /detected_labels. "@detected-level-form-v3" fences the trimmed label names of
