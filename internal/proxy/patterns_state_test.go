@@ -915,3 +915,23 @@ func TestPatternLogfmtThenBareWords(t *testing.T) {
 		}
 	}
 }
+
+// conformance: patterns-loki-mining, loki_api_v1_patterns
+func TestPatternsEqualTotalsPreferEarlierSample(t *testing.T) {
+	entry := func(text, level string, at, n int) patternResultEntry {
+		return patternResultEntry{Pattern: text, Level: level, Samples: [][]any{{int64(at), n / 2}, {int64(at + 10), n - n/2}}}
+	}
+	in := []patternResultEntry{entry("higher", "info", 80, 65), entry("alpha", "info", 50, 64), entry("beta", "info", 20, 64), entry("gamma", "info", 20, 64), entry("other", "warn", 10, 64), entry("lower", "warn", 0, 63), entry("small", "warn", 0, 29)}
+	for _, test := range []struct {
+		ordered bool
+		want    string
+	}{{true, "higher beta gamma alpha other lower"}, {false, "higher alpha beta gamma other lower"}} {
+		var names []string
+		for _, e := range filterPatternLines(in, 0, 0, test.ordered) {
+			names = append(names, e.Pattern)
+		}
+		if strings.Join(names, " ") != test.want {
+			t.Fatalf("ordered=%v: %v", test.ordered, names)
+		}
+	}
+}

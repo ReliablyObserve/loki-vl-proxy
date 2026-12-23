@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -9,6 +10,7 @@ import (
 	"math"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -460,7 +462,7 @@ func (p *Proxy) handlePatterns(w http.ResponseWriter, r *http.Request) {
 	minedBeforeFilter := len(entries)
 	if perStreamFilled || countsAnswered {
 		// The samples inside the range are the ones counted: the steps they fall in may start before it.
-		entries = dropPatternsBelowMinLines(entries, 0, 0)
+		entries = filterPatternLines(entries, 0, 0, exactAnswered && !p.patternsSelectorScope)
 	} else {
 		entries = dropPatternsBelowMinLines(entries, rangeStartNs, rangeEndNs)
 	}
@@ -1033,7 +1035,15 @@ const lokiPatternMinLines = 30
 // [startNs, endNs), a line counting in the sample of the step it falls in when the step starts inside the range.
 // A bound that is not a time (startNs or endNs 0) does not limit the range. entries are not changed.
 func dropPatternsBelowMinLines(entries []patternResultEntry, startNs, endNs int64) []patternResultEntry {
+	return filterPatternLines(entries, startNs, endNs, false)
+}
+
+// Exact readers present samples in time order. Reuse the existing line
+// totals to find ties after selection. Do not rank across levels or change
+// the set of patterns returned at a cutoff.
+func filterPatternLines(entries []patternResultEntry, startNs, endNs int64, orderTies bool) []patternResultEntry {
 	kept := make([]patternResultEntry, 0, len(entries))
+	start, previous := 0, 0
 	for _, e := range entries {
 		lines := 0
 		for _, sample := range e.Samples {
@@ -1047,11 +1057,37 @@ func dropPatternsBelowMinLines(entries []patternResultEntry, startNs, endNs int6
 			}
 			lines += n
 		}
-		if lines >= lokiPatternMinLines {
-			kept = append(kept, e)
+		if lines < lokiPatternMinLines {
+			continue
 		}
+		if orderTies && len(kept) > 0 && (lines != previous || kept[start].Level != e.Level) {
+			orderPatternSamples(kept[start:])
+			start = len(kept)
+		}
+		previous = lines
+		kept = append(kept, e)
+	}
+	if orderTies {
+		orderPatternSamples(kept[start:])
 	}
 	return kept
+}
+
+// For equal counts both orders occur on repeated Loki reads. Prefer the
+// earlier first sample and preserve the original order within a step.
+func orderPatternSamples(group []patternResultEntry) {
+	if len(group) < 2 {
+		return
+	}
+	first := func(e patternResultEntry) int64 {
+		if len(e.Samples) > 0 && len(e.Samples[0]) >= 2 {
+			if at, ok := numberToInt64(e.Samples[0][0]); ok {
+				return at
+			}
+		}
+		return math.MaxInt64
+	}
+	slices.SortStableFunc(group, func(a, b patternResultEntry) int { return cmp.Compare(first(a), first(b)) })
 }
 
 // dropPatternSamplesBefore removes the samples of entries older than startNs (the entries keep their patterns).

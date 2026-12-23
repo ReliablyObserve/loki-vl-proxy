@@ -142,6 +142,17 @@ decisions:
     evidence: 'Two independent Loki 3.7.10 instances with identical JSON suffixes, 2026-12-23'
     code: [internal/proxy/pattern_formats.go, internal/proxy/patterns_state_snapshot.go, internal/proxy/postprocess.go]
     tests: [TestPatternsMixedStreamFormat, TestPatternFormatSurvivesSnapshot, TestOrderedPatternFormatParallel, TestPatternLogfmtThenBareWords]
+  - id: patterns-equal-totals
+    chosen: Order equal totals at the same level by first sample after the chronological reader selects the result
+    over: [sorting all ties by pattern text]
+    why: |
+      Repeated queries can return different orders on the same Loki server.
+      On twelve held-out streams with two equally frequent patterns, the earlier
+      sample came first in 682 of 768 reads. Preserve the existing text order
+      within a step. Keep the selected set, levels, counts and samples intact.
+    evidence: 'Two Loki 3.7.10 servers, 32 reads per stream and server, 2026-12-23'
+    code: [internal/proxy/patterns.go]
+    tests: [TestPatternsEqualTotalsPreferEarlierSample]
   - id: patterns-ties-in-text-order
     chosen: Read a stream's lines that share a time in their text's order (sort by _stream_id, _time, _msg)
     over: [sorting by stream and time only, VictoriaLogs returning ties in any order]
