@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -161,6 +162,72 @@ func BenchmarkLogCutoff(b *testing.B) {
 					b.Fatal(e)
 				}
 				resp.Body.Close()
+			}
+		})
+	}
+}
+
+func TestLogCutoffFallback(t *testing.T) {
+	const row = `{"_time":"2026-01-02T03:04:05Z","_stream":"{service_name=\"a\"}"}`
+	const later = `{"_time":"2026-01-02T03:04:06Z","_stream":"{service_name=\"a\"}"}`
+	const original = "original"
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.FormValue("limit") {
+		case "1":
+			if r.FormValue("start") != "1" || r.FormValue("end") != "2" {
+				t.Error("original bounds lost")
+			}
+			_, _ = w.Write([]byte(original))
+		case "3":
+			if r.FormValue("start") == "1" {
+				t.Error("missing boundary")
+			}
+			switch r.FormValue("query") {
+			case "fail":
+				w.WriteHeader(http.StatusBadRequest)
+			case "cap":
+				_, _ = w.Write([]byte(row + "\n" + row + "\n" + row))
+			default:
+				_, _ = w.Write([]byte(row))
+			}
+		default:
+			t.Error("unexpected limit")
+		}
+	}))
+	defer backend.Close()
+	c := cache.New(time.Minute, 1000)
+	t.Cleanup(c.Close)
+	p, err := New(Config{BackendURL: backend.URL, Cache: c, LogLevel: "error"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = p.Shutdown(t.Context()) })
+	for _, tc := range []struct {
+		name, body, want string
+		status           int
+	}{
+		{"distinct", row + "\n" + later, row, 200},
+		{"no time", "{}\n" + row, original, 200},
+		{"missing next", row + "\n{}", original, 200},
+		{"invalid time", "{\"_time\":\"x\"}\n{\"_time\":\"x\"}", original, 200},
+		{"too many", row + "\n" + row + "\n" + row, original, 200},
+		{"changed group", row + "\n" + row, original, 200},
+		{"cap", row + "\n" + row, original, 200},
+		{"fail", row + "\n" + row, "", 400},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			params := url.Values{"query": {tc.name}, "start": {"1"}, "end": {"2"}, "limit": {"2"}}
+			resp, err := p.readLogCutoff(t.Context(), &http.Response{StatusCode: 200, Body: newMemoryBody([]byte(tc.body))}, params, 1, 2, 3)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			got, err := p.readBufferedBackendBody(resp.Body)
+			if err != nil || resp.StatusCode != tc.status || string(bytes.TrimSpace(got)) != tc.want {
+				t.Fatalf("status %d body %q err %v", resp.StatusCode, got, err)
+			}
+			if params.Get("start") != "1" || params.Get("limit") != "2" {
+				t.Fatal("mutated caller parameters")
 			}
 		})
 	}
