@@ -220,7 +220,7 @@ func TestParseLogQuery_LabelFilterStageKeepsExpr(t *testing.T) {
 		}
 	}
 	// A stage that is not a filter Loki accepts keeps no parsed filter.
-	lq, err := ParseLogQuery(`{a="b"} | foo`)
+	lq, err := ParseLogQuery(`{a="b"} | foo | json`)
 	if err != nil {
 		t.Fatal(err)
 	}

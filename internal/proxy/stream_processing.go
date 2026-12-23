@@ -110,6 +110,11 @@ func (p *Proxy) proxyLogQuery(w http.ResponseWriter, r *http.Request, logsqlQuer
 	ceiling := p.requestQueryLimits(r.Context()).MaxEntriesLimitPerQuery
 	probe := limitValue
 	if !p.streamResponse && !exposure.filtersLineFields() && p.lokiCompatibleProfile() {
+		// Zero disables the tenant cap. Keep speculative reads bounded
+		// by the proxy entry budget without changing the requested limit.
+		if ceiling == 0 {
+			ceiling = p.limits().EntriesPerQuery
+		}
 		probe = logReadLimit(limitValue, ceiling)
 		if probe > limitValue {
 			params.Set("limit", strconv.Itoa(probe))

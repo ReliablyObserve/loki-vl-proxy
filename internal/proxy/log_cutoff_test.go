@@ -70,10 +70,14 @@ func TestLogCutoffStreamOrder(t *testing.T) {
 		}
 	}))
 	defer backend.Close()
-	for _, off := range []bool{false, true} {
+	for _, tc := range []struct {
+		off      bool
+		defaults map[string]any
+	}{{false, nil}, {true, nil}, {false, map[string]any{limitMaxEntriesLimitPerQuery: float64(0)}}, {true, map[string]any{limitMaxEntriesLimitPerQuery: float64(0)}}} {
+		off, defaults := tc.off, tc.defaults
 		c := cache.New(time.Minute, 1000)
 		t.Cleanup(c.Close)
-		p, err := New(Config{BackendURL: backend.URL, Cache: c, DisableQueryPlanLowering: off, EmitStructuredMetadata: true, MetadataFieldMode: MetadataFieldModeTranslated, LabelStyle: LabelStyleUnderscores, LogLevel: "error", BackendMaxConcurrentHeavyQueries: 1, BackendHeavyQueryQueueWait: time.Second})
+		p, err := New(Config{BackendURL: backend.URL, Cache: c, TenantDefaultLimits: defaults, DisableQueryPlanLowering: off, EmitStructuredMetadata: true, MetadataFieldMode: MetadataFieldModeTranslated, LabelStyle: LabelStyleUnderscores, LogLevel: "error", BackendMaxConcurrentHeavyQueries: 1, BackendHeavyQueryQueueWait: time.Second})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -108,7 +112,7 @@ func TestLogCutoffStreamOrder(t *testing.T) {
 				t.Fatal("full engine and HTTP controls disagree")
 			}
 			if got, want := get(w.Body.Bytes()), string(expected); got != want {
-				t.Fatalf("%s off=%v got %.350s want %.350s", req.ID, off, got, want)
+				t.Fatalf("%s off=%v defaults=%v got %.350s want %.350s", req.ID, off, defaults, got, want)
 			}
 		}
 	}
