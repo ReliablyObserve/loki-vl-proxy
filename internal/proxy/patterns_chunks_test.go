@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"reflect"
 	"sort"
 	"strconv"
 	"testing"
@@ -273,4 +274,31 @@ func statePatternAnswer(t *testing.T, p *Proxy, query string, start, end time.Ti
 		t.Fatal(err)
 	}
 	return resp
+}
+
+func TestFillPatternStepsJoinsGapsWithZeros(t *testing.T) {
+	in := [][]interface{}{{int64(100), 3}, {int64(110), 4}, {int64(140), 5}}
+	got := fillPatternSteps(in, 10)
+	want := [][]interface{}{{int64(100), 3}, {int64(110), 4}, {int64(120), 0}, {int64(130), 0}, {int64(140), 5}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+	whole := [][]interface{}{{int64(100), 1}, {int64(110), 2}}
+	if out := fillPatternSteps(whole, 10); !reflect.DeepEqual(out, whole) {
+		t.Fatalf("a continuous series changed: %v", out)
+	}
+	if out := fillPatternSteps(nil, 10); out != nil {
+		t.Fatalf("empty series: %v", out)
+	}
+}
+
+func TestDropPatternSamplesBeforeKeepsThePattern(t *testing.T) {
+	in := []patternResultEntry{{Pattern: "a <_>", Samples: [][]interface{}{{int64(100), 1}, {int64(200), 2}, {int64(300), 3}}}}
+	got := dropPatternSamplesBefore(in, 200*int64(time.Second))
+	if len(got) != 1 || got[0].Pattern != "a <_>" || len(got[0].Samples) != 2 {
+		t.Fatalf("got %v", got)
+	}
+	if end := patternHistoryEndNs(5 * int64(time.Hour)); end != 6*int64(time.Hour) {
+		t.Fatalf("history end %d", end)
+	}
 }

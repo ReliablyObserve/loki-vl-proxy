@@ -109,8 +109,16 @@ func (p *Proxy) patternsFromLines(r *http.Request, query, startParam, endParam, 
 				// The patterns are Loki's, those with 30 lines in the state's part of the range; the part before it
 				// is counted onto them.
 				entries = dropPatternsBelowMinLines(entries, fromNs, scope.endNs)
+				// Loki's pruning takes a chunk whole, so the state's part holds none of a pruned chunk's samples
+				// that lie in its first hour; that hour is counted from VictoriaLogs with the part before it
+				// (the series stays what the whole range always showed, not zero there).
+				countedTo := patternHistoryEndNs(fromNs)
+				if countedTo > scope.endNs {
+					countedTo = scope.endNs
+				}
+				entries = dropPatternSamplesBefore(entries, countedTo)
 				history := scope
-				history.endNs = fromNs
+				history.endNs = countedTo
 				var err error
 				entries, err = p.addPatternHistory(r, history, entries)
 				if err != nil {
