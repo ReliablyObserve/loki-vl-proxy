@@ -89,8 +89,8 @@ class JudgeTest(unittest.TestCase):
         self.assertEqual([r["state"] for r in v["first_ask_over"]], ["above_bound"])
         self.assertIn("above the bound", smoke.render(v, "2026-11-14", "abcdef0123"))
         # The same shape at a range that is no first ask keeps the Loki ratio on cold.
-        v = smoke.judge([summary("2026-11-14", row(dp2, "6h", 3.0, 1.0), set_name="drilldown-patterns")], [], self.dir)
-        self.assertEqual([(r["mode"], r["range"]) for r in v["over_2x"]], [("cold", "6h")])
+        v = smoke.judge([summary("2026-11-14", row(dp2, "7d", 3.0, 1.0), set_name="drilldown-patterns")], [], self.dir)
+        self.assertEqual([(r["mode"], r["range"]) for r in v["over_2x"]], [("cold", "7d")])
         self.assertEqual(v["first_ask"], [])
 
     def test_loki_failures_and_proxy_errors_are_counted_not_judged(self):

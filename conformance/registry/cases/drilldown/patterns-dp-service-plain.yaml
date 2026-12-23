@@ -55,4 +55,6 @@ perf:
   modes: [cold, warm, refresh]
   locked: false
   locked_since: null
-  effort_exception: null
+  effort_exception:
+    reason: 'the first ask trains the patterns state over the 6 h train horizon, which Loki builds at ingest; answers equal Loki (0 differing rows). First ask, main -> this build: DP1 1h 0.124->0.205 s, 6h 0.093->0.170 s, 24h 0.111->0.200 s'
+    follow_up: 'look for a cheaper first ask (a smaller train read or a state built ahead from a proven lead time); the owner decides per row'
