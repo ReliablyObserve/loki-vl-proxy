@@ -2,9 +2,12 @@ package proxy
 
 import (
 	"context"
+	stdjson "encoding/json"
 	"math/rand"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -22,7 +25,7 @@ func TestRootPlainKey(t *testing.T) {
 	for key, want := range map[string]bool{
 		"req": true, "Req2": true, "a_b": true, "route": true,
 		"": false, "a.b": false, "a-b": false, "a b": false, "_a": false, "1a": false, "é": false, "aé": false,
-		"a\x00": false, "a/b": false, strings.Repeat("a", 256): false, strings.Repeat("a", 255): true,
+		"a\x00": false, "a/b": false,
 	} {
 		if got := rootPlainKey(key); got != want {
 			t.Errorf("rootPlainKey(%q) = %v, want %v", key, got, want)
@@ -84,7 +87,7 @@ func TestRootSeriesVerdict(t *testing.T) {
 	rows := spread(10_200)
 	const limit = 10_000
 	// keysAs answers the key listing of the verdict probe: the parsed keys it names, or a failure.
-	keysAs := func(names []string, fail bool, calls *atomic.Int64, statsReads *atomic.Int64) func(http.Handler) http.Handler {
+	keysAs := func(names []string, fail bool, calls, statsReads, served *atomic.Int64) func(http.Handler) http.Handler {
 		return func(h http.Handler) http.Handler {
 			inner := listing(len(rows))(h)
 			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -109,6 +112,7 @@ func TestRootSeriesVerdict(t *testing.T) {
 							return
 						}
 					}
+					served.Add(1)
 					inner.ServeHTTP(w, r)
 				default:
 					inner.ServeHTTP(w, r)
@@ -124,36 +128,38 @@ func TestRootSeriesVerdict(t *testing.T) {
 		name    string
 		keys    []string
 		fail    bool
-		decides bool
+		outcome string
 	}{
-		{"plain keys: the probe decides", []string{"__lvp_p_req", "_stream", "level"}, false, true},
-		{"a key Loki names alike", []string{"__lvp_p_req", "__lvp_p_zone.code"}, false, false},
-		{"a key named like a stream label", []string{"__lvp_p_req", "__lvp_p_app"}, false, false},
-		{"the level key", []string{"__lvp_p_level"}, false, false},
-		{"no key", nil, false, false},
-		{"a listing that fails", nil, true, false},
+		{"plain keys: the probe decides", []string{"__lvp_p_req", "_stream", "level"}, false, "over"},
+		{"a key Loki names alike", []string{"__lvp_p_req", "__lvp_p_zone.code"}, false, "unproved"},
+		{"a key named like a stream label", []string{"__lvp_p_req", "__lvp_p_app"}, false, "unproved"},
+		{"the level key", []string{"__lvp_p_level"}, false, "unproved"},
+		{"no key", nil, false, "unproved"},
+		{"a listing that fails", nil, true, "failed"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			var calls, reads atomic.Int64
-			began := time.Now()
-			code, got, _ := rootRunWith(t, rows, true, limit, keysAs(tc.keys, tc.fail, &calls, &reads), target, nil)
-			elapsed := time.Since(began)
+			var calls, reads, served atomic.Int64
+			code, got, _, outcomes := rootRunOutcomes(t, rows, limit, keysAs(tc.keys, tc.fail, &calls, &reads, &served), target)
 			if diff := raceAnswerDiff(got, want, "$"); code != wantCode || diff != "" {
 				t.Fatalf("answer %d, want %d: %s", code, wantCode, diff)
 			}
 			if calls.Load() == 0 {
 				t.Fatalf("the probe did not list the keys")
 			}
-			if fast := elapsed < 1200*time.Millisecond; fast != tc.decides {
-				t.Fatalf("answered in %v (reads started: %d), probe decides = %v", elapsed, reads.Load(), tc.decides)
+			if outcomes[tc.outcome] != 1 || len(outcomes) != 1 {
+				t.Fatalf("verdict stage outcomes %v, want one %q", outcomes, tc.outcome)
+			}
+			// A verdict from the probe cancels the slow first reads: none of them is served.
+			if tc.outcome == "over" && served.Load() != 0 {
+				t.Fatalf("%d chunk reads were served after the probe decided", served.Load())
 			}
 		})
 	}
 	t.Run("rows within the limit: no probe", func(t *testing.T) {
-		var calls, reads atomic.Int64
+		var calls, reads, served atomic.Int64
 		few := spread(1_200)
-		_, _, _ = rootRunWith(t, few, true, 1_000_000, keysAs([]string{"__lvp_p_req"}, false, &calls, &reads), target, nil)
-		if calls.Load() != 0 {
+		_, _, _, outcomes := rootRunOutcomes(t, few, 1_000_000, keysAs([]string{"__lvp_p_req"}, false, &calls, &reads, &served), target)
+		if calls.Load() != 0 || len(outcomes) != 0 {
 			t.Fatalf("the probe listed keys for %d rows within a limit of 1,000,000", len(few))
 		}
 	})
@@ -196,3 +202,36 @@ func TestRootKeysAlikeFree(t *testing.T) {
 		})
 	}
 }
+
+// rootRunOutcomes runs one request through the bucket merge and returns its answer with the outcomes the verdict
+// probe recorded (the internal operation bare_root_series_verdict, by outcome).
+func rootRunOutcomes(t *testing.T, rows []vlemu.Row, seriesLimit int, wrap func(http.Handler) http.Handler, target string) (int, any, map[string]int, map[string]int) {
+	t.Helper()
+	emu := &vlemu.Emulator{T: t, Rows: rows, Field: "amount", Version: "v1.54.0"}
+	backend := httptest.NewServer(wrap(emu.Handler()))
+	defer backend.Close()
+	cfg := Config{LabelStyle: LabelStyleUnderscores, MetadataFieldMode: MetadataFieldModeTranslated, MaxStatsQuerySeries: seriesLimit}
+	cfg.BackendURL, cfg.LogLevel, cfg.BackendMinVersion, cfg.BackendVersionCheckTimeout = backend.URL, "error", "v1.49.0", time.Second
+	p, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeTestProxy(p)
+	if err := p.ValidateBackendVersionCompatibility(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	res := doCompatProxyRequest(p, target, map[string]string{"X-Scope-OrgID": "0"})
+	var decoded any
+	_ = stdjson.Unmarshal(res.Body.Bytes(), &decoded)
+	sortMatrix(decoded)
+	w := httptest.NewRecorder()
+	p.metrics.Handler(w, httptest.NewRequest("GET", "/metrics", nil))
+	outcomes := map[string]int{}
+	for _, m := range verdictStageRE.FindAllStringSubmatch(w.Body.String(), -1) {
+		n, _ := strconv.Atoi(m[2])
+		outcomes[m[1]] = n
+	}
+	return res.Code, decoded, shadowCounts(t, p), outcomes
+}
+
+var verdictStageRE = regexp.MustCompile(`loki_vl_proxy_internal_operation_total\{operation="bare_root_series_verdict",outcome="([a-z_]+)"\} (\d+)`)

@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	stdjson "encoding/json"
+	"io"
 	"net/url"
 	"sort"
 	"strconv"
@@ -37,24 +38,23 @@ import (
 // rootVerdictKeyPrefix is the prefix of the parsed keys in the canonical value (rootIdentityPrefix).
 const rootVerdictKeyPrefix = rootIdentityPrefix
 
-// rootVerdictMaxKeys bounds the keys of the listing the probe reads: a window with more distinct parsed keys is not a
-// window of a few fields, and proves nothing.
-const rootVerdictMaxKeys = 512
+// rootVerdictListingBytes is the size of the key listing the probe reads: a window with more distinct parsed keys than
+// fit is not a window of a few fields, and gives no verdict.
+const rootVerdictListingBytes = 256 << 10
 
 // rootVerdictProbeRuns reports whether the verdict probe runs for c: the request holds the Loki series limit (not a
 // Logs Drilldown request, which keeps its first series), the window's rows can hold more series than the limit, and
 // the request's conversion check counts the label's rejected values (the count then separates the rows the conversion
 // rejects, whose error comes first).
 func (p *Proxy) rootVerdictProbeRuns(ctx context.Context, c rootChunkRead, gate rootCountingGate) bool {
-	limit := p.requestBounds(ctx).Value(limitspec.QuerySeries)
-	return limit > 0 && c.rows > limit && gate.ok && !requestKeepsPartialSeries(ctx)
+	return gate.ok && p.requestBounds(ctx).Check(limitspec.QuerySeries, c.rows) != nil && !requestKeepsPartialSeries(ctx)
 }
 
 // rootPlainKey reports a parsed key that Loki names as it is: ASCII letters, digits and underscores, starting with a
 // letter. Two such keys are two labels (Loki's sanitizing, which turns any other character into an underscore, changes
 // neither), and none starts with the underscores of the labels Loki adds itself.
 func rootPlainKey(key string) bool {
-	if key == "" || len(key) > 255 {
+	if key == "" {
 		return false
 	}
 	for i := 0; i < len(key); i++ {
@@ -138,14 +138,15 @@ func rootVerdictStream(names []string) string {
 }
 
 // rootVerdictKeys lists the parsed keys of the window's rows, from the field names of the merge's own pipeline. ok is
-// false for a listing that fails, passes rootVerdictMaxKeys or holds a name it cannot read.
+// false for a listing that fails, outgrows rootVerdictListingBytes or holds a name it cannot read.
 func (p *Proxy) rootVerdictKeys(ctx context.Context, c rootChunkRead, from, to time.Time) (keys []string, ok bool) {
 	resp, err := p.rateCounterQuery(ctx, c.base+" | field_names", from, to)
 	if err != nil {
 		return nil, false
 	}
 	defer resp.Body.Close()
-	sc := bufio.NewScanner(resp.Body)
+	body := &io.LimitedReader{R: resp.Body, N: rootVerdictListingBytes}
+	sc := bufio.NewScanner(body)
 	sc.Buffer(make([]byte, 0, 64<<10), 1<<20)
 	for sc.Scan() {
 		line := strings.TrimSpace(sc.Text())
@@ -159,12 +160,10 @@ func (p *Proxy) rootVerdictKeys(ctx context.Context, c rootChunkRead, from, to t
 			return nil, false
 		}
 		if key, found := strings.CutPrefix(row.Name, rootVerdictKeyPrefix); found {
-			if keys = append(keys, key); len(keys) > rootVerdictMaxKeys {
-				return nil, false
-			}
+			keys = append(keys, key)
 		}
 	}
-	return keys, sc.Err() == nil
+	return keys, sc.Err() == nil && body.N != 0
 }
 
 // rootVerdictStreams lists the stream label names of the window's selector (the listing the field probe reads).
@@ -239,13 +238,13 @@ func (p *Proxy) startRootSeriesVerdict(ctx context.Context, c rootChunkRead, dec
 		return func() {}
 	}
 	probeCtx, cancel := context.WithCancel(ctx)
-	done := make(chan struct{})
+	type outcome struct{ panicked any }
+	done := make(chan outcome, 1)
 	go func() {
-		defer close(done)
+		var o outcome
 		defer func() {
-			if r := recover(); r != nil {
-				p.rootStage("series_verdict", "panic", time.Now())
-			}
+			o.panicked = recover()
+			done <- o
 		}()
 		if err := p.rootSeriesVerdictOf(probeCtx, c, gate); err != nil {
 			decided(err)
@@ -253,6 +252,8 @@ func (p *Proxy) startRootSeriesVerdict(ctx context.Context, c rootChunkRead, dec
 	}()
 	return func() {
 		cancel()
-		<-done
+		if o := <-done; o.panicked != nil {
+			panic(o.panicked) // the request's, as without the probe (rootCountBesideLookup)
+		}
 	}
 }
