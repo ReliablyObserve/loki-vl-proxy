@@ -12,7 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Buffered, unsplit log queries in the Loki-compatible profile check tied streams at the result limit.
   This can require another VictoriaLogs read for the cutoff timestamp. A final label rename removes
   its source, and streams merged by a drop retain their order at equal timestamps.
-- A log query ending with a bare, unknown stage name reports the missing operator at the end of the query.
+- A bare, unknown pipeline name reports the missing operator at the next token or the end of the query.
+
+## [2.495.1] - 2026-12-23
 
 ### Security
 

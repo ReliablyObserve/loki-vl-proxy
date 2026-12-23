@@ -448,7 +448,12 @@ func TestOrderedJSONMetricRowsCancellationAndTenant(t *testing.T) {
 	}
 }
 
+// The response is one row over the byte budget: the budget is crossed on the row after the last that fits, whatever
+// the budget is, and every part of the split read meets it the same way (the same ninety-eight requests and the same
+// error text at 2, 4, 8 and 64 MiB). The budget is 2 MiB of 1 MiB rows, not 64 MiB: the CI unit shards run under the
+// race detector with coverage, where reading 5 GiB of rows took 14 to 30 minutes, the longest test of the suite.
 func TestOrderedJSONMetricBodyBudgetRejectsPartialResponse(t *testing.T) {
+	const budgetRows = 2
 	stamp := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	row, _ := json.Marshal(map[string]string{"_time": stamp.Format(time.RFC3339Nano), "_msg": strings.Repeat("x", 1<<20), "_stream": `{app="test"}`})
 	// One immutable line for every handler: concurrent part reads must not append into a shared backing array.
@@ -458,7 +463,7 @@ func TestOrderedJSONMetricBodyBudgetRejectsPartialResponse(t *testing.T) {
 			fmt.Fprintln(w, `{}`)
 			return
 		}
-		for i := 0; i < 65; i++ {
+		for i := 0; i <= budgetRows; i++ {
 			if _, err := w.Write(line); err != nil {
 				return
 			}
@@ -466,7 +471,7 @@ func TestOrderedJSONMetricBodyBudgetRejectsPartialResponse(t *testing.T) {
 	}))
 	defer backend.Close()
 	p := newTestProxy(t, backend.URL)
-	p.orderedJSONMaxBytes = 64 << 20
+	p.orderedJSONMaxBytes = budgetRows << 20
 	plan, _ := compileOrderedJSONMetric(`sum(rate({app="test"}|json[5m]))`)
 	series, err := p.collectOrderedJSONMetric(t.Context(), plan, stamp.Add(time.Second), stamp.Add(time.Second), time.Second)
 	if err == nil || series != nil {
