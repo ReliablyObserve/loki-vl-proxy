@@ -7,7 +7,7 @@ The proxy serves Loki's read API; write endpoints such as push are not supported
 ## Where we are
 
 - Read endpoints with a test comparing the proxy against Loki: **70%**
-- Behaviour and feature items: **12 proven**, 31 partial, 3 gaps, 0 waived, 26 with no state recorded
+- Behaviour and feature items: **12 proven**, 31 partial, 3 gaps, 0 waived, 27 with no state recorded
 
 
 ## Next: unproven behaviour
@@ -88,6 +88,7 @@ No file under `conformance/registry/state/` gives these a state yet.
 | `backend-version-source` — The operator can name where the VictoriaLogs release comes from, and the probes check it | — | 0 / 0 | 2 | — |
 | `cache-key-credential-digest` — Credentials enter cache keys only as keyed digests | — | 0 / 0 | 5 | — |
 | `cache-response-key-versions` — An answer cached before a semantics fix is never served after it | — | 0 / 0 | 19 | — |
+| `census-sync-errors-report` — The census and the proxy error call-site scan are written by Go commands | — | 0 / 0 | 5 | — |
 | `client-authentication` — Caller authentication is off by default; on, every route but the probes, /metrics and the peer routes needs a Basic or bearer credential | — | 0 / 0 | 6 | — |
 | `docs-site-published-path` — The documentation site is built for the path GitHub Pages serves it at | — | 0 / 0 | 1 | — |
 | `error-registry-report` — The error compatibility registry, its matrix and its published page are written by a Go command | — | 0 / 0 | 2 | — |

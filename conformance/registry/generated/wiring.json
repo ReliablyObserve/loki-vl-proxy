@@ -239,6 +239,13 @@
       "internal/metrics/cache_sizing_metrics_test.go",
       "internal/proxy/cache_layer_metrics_test.go"
     ],
+    "census-sync-errors-report": [
+      "test/registry/census/repository_test.go",
+      "test/registry/pyjson/pyjson_test.go",
+      "test/registry/pyre/pyre_test.go",
+      "test/registry/replay/replay_test.go",
+      "test/registry/syncerrors/repository_test.go"
+    ],
     "client-authentication": [
       "cmd/proxy/client_auth_test.go",
       "internal/clientauth/clientauth_test.go",
@@ -1684,6 +1691,13 @@
       "internal/clientauth/fuzz_test.go",
       "internal/proxy/client_auth_test.go",
       "test/helm/client_auth_test.go"
+    ],
+    "quality/census-sync-errors-go": [
+      "test/registry/census/repository_test.go",
+      "test/registry/pyjson/pyjson_test.go",
+      "test/registry/pyre/pyre_test.go",
+      "test/registry/replay/replay_test.go",
+      "test/registry/syncerrors/repository_test.go"
     ],
     "quality/chart-image-digest": [
       "test/helm/image_test.go"
@@ -4693,7 +4707,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 983,
+  "registry_items": 985,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -10556,6 +10570,10 @@
     "test/recordshapes/recordshapes_test.go": [
       "semantics/record-shapes-match-loki"
     ],
+    "test/registry/census/repository_test.go": [
+      "census-sync-errors-report",
+      "quality/census-sync-errors-go"
+    ],
     "test/registry/errorregistry/errorregistry_test.go": [
       "error-registry-report",
       "quality/error-registry-go"
@@ -10569,18 +10587,32 @@
       "quality/matrix-link-go"
     ],
     "test/registry/pyjson/pyjson_test.go": [
+      "census-sync-errors-report",
       "matrix-link-report",
+      "quality/census-sync-errors-go",
       "quality/matrix-link-go"
+    ],
+    "test/registry/pyre/pyre_test.go": [
+      "census-sync-errors-report",
+      "quality/census-sync-errors-go"
+    ],
+    "test/registry/replay/replay_test.go": [
+      "census-sync-errors-report",
+      "quality/census-sync-errors-go"
     ],
     "test/registry/reuse_test.go": [
       "quality/query-range-settled-steps"
+    ],
+    "test/registry/syncerrors/repository_test.go": [
+      "census-sync-errors-report",
+      "quality/census-sync-errors-go"
     ],
     "test/registry/vlsurface/vlsurface_test.go": [
       "quality/vl-surface-scan-go",
       "vl-surface-scan"
     ]
   },
-  "tests_with_markers": 1291,
+  "tests_with_markers": 1295,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
@@ -10757,5 +10789,5 @@
     "versions/capabilities-floor-vs-matrix",
     "versions/rejected-stats-query-wording-vl-1.47"
   ],
-  "wired_items": 695
+  "wired_items": 697
 }
