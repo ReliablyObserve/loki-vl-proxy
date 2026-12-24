@@ -1,6 +1,6 @@
 {
- "commit": "91209b9c9bed",
- "date": "2026-12-23",
+ "commit": "53a4406d0ddc",
+ "date": "2026-12-24",
  "errors": {
   "recorded": {
    "comparable_rows": 248,
@@ -26,13 +26,13 @@
   "slower": 27,
   "distribution": [
    {
-    "above": 6,
-    "below": 414,
+    "above": 4,
+    "below": 413,
     "between": 23,
-    "close": 320,
+    "close": 317,
     "profile": "loki-defaults",
     "request": "first",
-    "rows": 763
+    "rows": 757
    },
    {
     "above": 3,
@@ -66,10 +66,10 @@
  },
  "red": true,
  "registry": {
-  "cases": 712,
+  "cases": 719,
   "by_status": {
-   "documented": 20,
-   "fixed": 303,
+   "documented": 21,
+   "fixed": 309,
    "no gap": 130,
    "open": 242,
    "owner-kept": 9,
@@ -102,9 +102,9 @@
    "tree fact differs: outermost operation": 4
   },
   "live_check": {
-   "conclusion": "failure",
-   "date": "2026-12-23",
-   "url": "https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/51228235166",
+   "conclusion": "cancelled",
+   "date": "2026-12-24",
+   "url": "https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/51543684644",
    "workflow": "query-corpus.yaml"
   },
   "recorded_file": "conformance/registry/grammar-sweep.json"

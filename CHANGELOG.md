@@ -22,6 +22,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   hours, and the check that every line reads alike with and without `--strict` keeps a verdict per settled hour, so a
   moved or repeated window reads only the part no kept answer covers instead of the whole window again.
 
+### Security
+
+- The visual-proof montage step no longer uses Pillow. Its Python script (`bench/visual/montage.py`) is replaced by a Go
+  command in the benchmark module (`bench/visual/montage`), so `bench/visual/requirements.txt` and the hash-locked
+  `pip install` of the visual-smoke job are gone, which closes the open Pillow advisory (GHSA-rr9w-vmjp-9cg9, no
+  patched Pillow release exists). `pixeldiff.json` and the printed scores are byte-identical to the Python tool's on
+  recorded screenshots and hostile inputs (different sizes, alpha, grey and palette PNGs, 1x1, no Loki capture). The
+  montage images keep their layout, size and 300 KB cap; their PNG bytes differ (another encoder, quantizer and font),
+  held to a measured colour error. The one new dependency is `golang.org/x/image` (BSD-3-Clause, checksum-pinned in
+  `bench/go.sum`, used only by this tool, not part of the proxy module, binary or image); Dependabot now covers
+  `bench/go.mod`.
+
+## [2.495.3] - 2026-12-24
+
+### Security
+
+- The static-analysis tool lock (`security/requirements-semgrep.txt`) resolves `wcmatch` 13.0, which fixes the
+  polynomial-time ReDoS on patterns holding several `**` (GHSA-5fhc-4v76-7q52); `bracex` moves to 3.2.4 with it. The
+  proxy binary, image and chart do not contain this dependency.
+- The logfmt identity route reads the request context once, before it tests whether the first step decided the answer,
+  instead of inside that branch. Answers are unchanged; the static analysis (Semgrep) finding on the earlier form is
+  closed by the code, not by a suppression.
+
+## [2.495.2] - 2026-12-24
+
+### Fixed
+
+
 - A range query that unwraps a stream label (`| unwrap pod`) under a proxy-evaluated root such as `stddev` or `stdvar`
   is written with the same conversion check as the other routes: a stream label is extracted as text, so its value is
   checked in place and no text copy of it is made first. The query asks VictoriaLogs for the same rows and gives the same
