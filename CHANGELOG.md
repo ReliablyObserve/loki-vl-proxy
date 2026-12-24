@@ -23,6 +23,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   lines from the hour the retention starts at, as Loki's pattern ingester holds them; an answer read that way while a
   state exists is not kept for a repeat. The default `-patterns-full-range=true`, which charts the whole range, is
   unchanged.
+- A range query that unwraps a stream label (`| unwrap pod`) under a proxy-evaluated root such as `stddev` or `stdvar`
+  is written with the same conversion check as the other routes: a stream label is extracted as text, so its value is
+  checked in place and no text copy of it is made first. The query asks VictoriaLogs for the same rows and gives the same
+  answer; the lowered text no longer differs from the one the proxy sends.
 
 ## [2.495.1] - 2026-12-23
 
