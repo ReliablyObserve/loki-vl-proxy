@@ -1,5 +1,5 @@
 id: drilldown/patterns-cold-wide-ask
-title: A cold /patterns ask wider than Loki's pattern retention mined the whole range (fixed)
+title: A cold /patterns ask wider than Loki's pattern retention answers more patterns than Loki (documented)
 proves:
   - loki_api_v1_patterns
 consumer: drilldown
@@ -14,7 +14,8 @@ why: |
   stayed wrong until the cache expired. Asked a short range first, the state
   was built and the same ask was right.
 
-  Fixed: with -patterns-full-range=false a read without the state mines only
+  Partly fixed, not yet equal on the stack (a cold 6h or 24h ask still answers about
+  four times Loki's pattern set on the seeded stack; under investigation): with -patterns-full-range=false a read without the state mines only
   the lines from the hour the retention starts at (the request's steps stay on
   its own grid), as the state does; an answer read that way while a state
   exists is answered and not kept for a repeat, which the state then answers.
@@ -43,8 +44,7 @@ compare:
   expect: |
     The patterns and the non-zero samples Loki answers, from Loki's first step on.
 gap:
-  status: fixed
-  fixed_by: 'this change'
+  status: documented
   impact: drilldown-visible
   effort: M
   area: 'internal/proxy/patterns_counts.go (patternQueryScope.readFromNs), patterns_exact.go, patterns.go (reduced answer)'

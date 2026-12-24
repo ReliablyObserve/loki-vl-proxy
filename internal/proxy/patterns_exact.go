@@ -97,6 +97,7 @@ func (p *Proxy) patternsFromLines(r *http.Request, query, startParam, endParam, 
 	}
 	if useState {
 		entries, fromNs, stateLines, ok, timeout := p.patternsFromState(r, scope, maxLines, patternLimit)
+		p.log.Debug("patterns state", "answered", ok, "patterns", len(entries), "lines", stateLines, "read_from", scope.readStart(), "timeout", timeout != nil)
 		if timeout != nil && r.Context().Err() == nil {
 			p.patternProbeHolds.remember(r.Context(), key)
 			noState.timeout = timeout
