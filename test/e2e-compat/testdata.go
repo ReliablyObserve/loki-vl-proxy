@@ -36,37 +36,9 @@ func ingestRichTestDataForTenant(t *testing.T, tenant string, now time.Time) {
 		pushExtractionListProjectionFixture(t, now, tenant, "matrix-extraction-list")
 	}
 
-	// ── Service: api-gateway ──
-	push(streamDef{
-		Labels: map[string]string{
-			"app": "api-gateway", "namespace": "prod", "env": "production",
-			"cluster": "us-east-1", "pod": "api-gateway-7f8d9c6b4-x2k9m",
-			"container": "api-gateway", "level": "info",
-		},
-		Lines: []string{
-			`{"method":"GET","path":"/api/v1/users","status":200,"duration_ms":15,"trace_id":"abc123def456","user_id":"usr_42"}`,
-			`{"method":"POST","path":"/api/v1/orders","status":201,"duration_ms":142,"trace_id":"def789abc012","user_id":"usr_99"}`,
-			`{"method":"GET","path":"/api/v1/products","status":200,"duration_ms":8,"trace_id":"ghi345jkl678","user_id":"usr_42"}`,
-			`{"method":"DELETE","path":"/api/v1/orders/123","status":403,"duration_ms":3,"trace_id":"mno901pqr234","user_id":"usr_01"}`,
-			`{"method":"GET","path":"/health","status":200,"duration_ms":1}`,
-			`{"method":"GET","path":"/ready","status":200,"duration_ms":1}`,
-			`{"method":"GET","path":"/metrics","status":200,"duration_ms":2}`,
-		},
-	})
-
-	// ── Service: api-gateway errors ──
-	push(streamDef{
-		Labels: map[string]string{
-			"app": "api-gateway", "namespace": "prod", "env": "production",
-			"cluster": "us-east-1", "pod": "api-gateway-7f8d9c6b4-x2k9m",
-			"container": "api-gateway", "level": "error",
-		},
-		Lines: []string{
-			`{"method":"POST","path":"/api/v1/payments","status":500,"duration_ms":5023,"error":"connection refused","trace_id":"err001","upstream":"payment-service"}`,
-			`{"method":"POST","path":"/api/v1/payments","status":502,"duration_ms":30000,"error":"gateway timeout","trace_id":"err002","upstream":"payment-service"}`,
-			`{"method":"GET","path":"/api/v1/users/999","status":404,"duration_ms":12,"error":"user not found","trace_id":"err003"}`,
-		},
-	})
+	for _, stream := range rootSumReproducerStreams() {
+		push(stream)
+	}
 
 	// ── Service: payment-service ──
 	push(streamDef{
@@ -491,6 +463,44 @@ func ingestRichTestDataForTenant(t *testing.T, tenant string, now time.Time) {
 
 	time.Sleep(5 * time.Second) // VL needs time to index, especially in CI
 	t.Log("Rich test data ingested successfully")
+}
+
+// rootSumReproducerStreams is the original api-gateway input of the root-sum matrix case.
+// The full rich fixture and its focused strict comparison ingest the same rows.
+func rootSumReproducerStreams() []streamDef {
+	return []streamDef{
+		// ── Service: api-gateway ──
+		{
+			Labels: map[string]string{
+				"app": "api-gateway", "namespace": "prod", "env": "production",
+				"cluster": "us-east-1", "pod": "api-gateway-7f8d9c6b4-x2k9m",
+				"container": "api-gateway", "level": "info",
+			},
+			Lines: []string{
+				`{"method":"GET","path":"/api/v1/users","status":200,"duration_ms":15,"trace_id":"abc123def456","user_id":"usr_42"}`,
+				`{"method":"POST","path":"/api/v1/orders","status":201,"duration_ms":142,"trace_id":"def789abc012","user_id":"usr_99"}`,
+				`{"method":"GET","path":"/api/v1/products","status":200,"duration_ms":8,"trace_id":"ghi345jkl678","user_id":"usr_42"}`,
+				`{"method":"DELETE","path":"/api/v1/orders/123","status":403,"duration_ms":3,"trace_id":"mno901pqr234","user_id":"usr_01"}`,
+				`{"method":"GET","path":"/health","status":200,"duration_ms":1}`,
+				`{"method":"GET","path":"/ready","status":200,"duration_ms":1}`,
+				`{"method":"GET","path":"/metrics","status":200,"duration_ms":2}`,
+			},
+		},
+
+		// ── Service: api-gateway errors ──
+		{
+			Labels: map[string]string{
+				"app": "api-gateway", "namespace": "prod", "env": "production",
+				"cluster": "us-east-1", "pod": "api-gateway-7f8d9c6b4-x2k9m",
+				"container": "api-gateway", "level": "error",
+			},
+			Lines: []string{
+				`{"method":"POST","path":"/api/v1/payments","status":500,"duration_ms":5023,"error":"connection refused","trace_id":"err001","upstream":"payment-service"}`,
+				`{"method":"POST","path":"/api/v1/payments","status":502,"duration_ms":30000,"error":"gateway timeout","trace_id":"err002","upstream":"payment-service"}`,
+				`{"method":"GET","path":"/api/v1/users/999","status":404,"duration_ms":12,"error":"user not found","trace_id":"err003"}`,
+			},
+		},
+	}
 }
 
 type streamDef struct {

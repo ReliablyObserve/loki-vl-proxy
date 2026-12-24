@@ -1769,6 +1769,24 @@
    ]
   },
   {
+   "id": "explore-unwrap-json-list-sum",
+   "kind": "explore",
+   "query": "sum_over_time({service_name=\"api-gateway\"} | json method, duration_ms | unwrap duration_ms [5m])",
+   "ranges": [
+    "1h",
+    "6h",
+    "24h"
+   ],
+   "covers": [
+    "semantics/unwrap-extraction-list-grouped-and-wide",
+    "quality/query-range-settled-steps",
+    "loki_api_v1_query_range"
+   ],
+   "fixes": [
+    "semantics/unwrap-bare-root-sum-series"
+   ]
+  },
+  {
    "id": "explore-stddev-by-app",
    "kind": "explore",
    "query": "stddev by (service_name) (count_over_time({service_name=~\"api-gateway|payment-service\"}[$__auto]))",
@@ -3133,6 +3151,25 @@
     "parser-json",
     "parser-logfmt",
     "loki_api_v1_query_range"
+   ]
+  },
+  {
+   "id": "explore-unwrap-root-sum-series",
+   "kind": "explore",
+   "query": "sum_over_time({app=\"visual-bare-json-metric\"} | json | unwrap duration_ms [5m])",
+   "ranges": [
+    "1h"
+   ],
+   "ci_ranges": [
+    "1h"
+   ],
+   "covers": [
+    "semantics/unwrap-bare-root-sum-series",
+    "parsed-label-series-identity",
+    "loki_api_v1_query_range"
+   ],
+   "fixes": [
+    "semantics/unwrap-bare-root-sum-series"
    ]
   },
   {

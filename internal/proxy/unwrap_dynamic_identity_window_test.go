@@ -196,6 +196,8 @@ func rangeFuncOf(fn string, vs []float64) float64 {
 	}
 	mean := sum / float64(len(vs))
 	switch fn {
+	case "sum_over_time":
+		return sum
 	case "avg_over_time":
 		return mean
 	case "max_over_time":

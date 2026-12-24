@@ -150,6 +150,7 @@ func responseKeyFencesForMode(r *http.Request, query string, site responseKeySit
 	b.add(otelLabelAfterParserResponseKeyVersion(query, jsonWord, logfmtWord))
 	b.add(storedSpellingResponseKeyVersion(query))
 	b.add(orderedLogfmtEvaluatorResponseKeyVersion(query, logfmtWord))
+	b.add(rootSumIdentityAfterParserVersion(query, jsonWord, logfmtWord))
 	b.add(bareLevelCountFence(query, logfmtWord))
 	b.add(templateFunctionResponseKeyVersion(query))
 	b.add(regexpExactResponseKeyVersion(query))
@@ -745,6 +746,9 @@ func hasSuffixFold(s, suffix string) bool {
 func dynamicIdentityFenceScreen(query string, other bool) bool {
 	if !containsWord(query, "unwrap", other) || !containsWord(query, "json", other) && !containsWord(query, "logfmt", other) {
 		return false
+	}
+	if containsWord(query, "sum_over_time", other) {
+		return true
 	}
 	for _, fn := range dynamicIdentityFuncs {
 		if containsWord(query, fn, other) {

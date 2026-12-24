@@ -1,5 +1,5 @@
 id: semantics/metric-answer-samples-loki-maximum
-title: A metric answer the proxy evaluates holds Loki's largest answer (500 series at 11,000 points) and is held to its samples bound alike on every route (issue #2072, item 1)
+title: Explicit sample caps apply to every metric answer and a bounded bucket stream can exceed the implicit default (issue #2072, item 1)
 proves:
   - operator-configurable-limits
   - loki_api_v1_query_range
@@ -41,8 +41,11 @@ compare:
   fields: [status, series labels, values]
   expect: |
     Loki's 200 with every series and value. Over 5,500,000 samples (more than 500 series at full resolution, which
-    Loki refuses with its own series-limit 400 at its defaults), 400 `limit reached while evaluating the query` on
-    every route, before the answer's first byte. An answer held whole to be read again (a binary operand, a union's
+    Loki refuses with its own series-limit 400 at its defaults), an explicit sample cap still returns
+    400 `limit reached while evaluating the query` before the first byte on every route.
+    With a larger series allowance and no explicit sample cap a completed parser bucket matrix
+    may stream one series at a time under a write deadline. TestRootSumStreamMatchesLoki checks
+    1,101 series at 5,000 points against the engine. Buffered answers retain the sample limit. An answer held whole to be read again (a binary operand, a union's
     answer) past -backend-max-buffered-response-bytes: the 400 of -binary-metric-max-operand-samples once its samples
     pass it, never the buffered bound's 500.
 gap:
@@ -55,6 +58,6 @@ gap:
   area: 'internal/proxy/binary_encoding.go (encodeBinarySeries), internal/proxy/metric_answer_samples.go, internal/proxy/bare_raw_chunks.go'
   loki: '200 with every series up to max_query_series at 11,000 points'
   proxy: '400 limit reached while evaluating the query past 1,000,000 samples on the raw evaluator; 200 on its time chunks and the bucket merge'
-  planned_test: 'TestMetricAnswerSamplesMatchRecordedLoki, TestBufferedBoundNeverAnswersTheSamples500, TestOutputSamplesLimitEvenOnEveryRoute, TestBinaryEncoderStreamsLegacyBytes, TestBinaryEncoderMatchesLegacy (internal/proxy)'
+  planned_test: 'TestRootSumStreamMatchesLoki, TestRootSumStreamBeyondDefault, TestMetricAnswerSamplesMatchRecordedLoki, TestBufferedBoundNeverAnswersTheSamples500, TestOutputSamplesLimitEvenOnEveryRoute, TestBinaryEncoderStreamsLegacyBytes, TestBinaryEncoderMatchesLegacy (internal/proxy)'
   note: 'Item 1 of issue #2072; items 2 and 3 stay open there. Held in CI by TestMetricAnswerSamplesMatchRecordedLoki (this request at a 1 s step over 3 h of 100 streams, 1,080,100 samples, answered 200 with every point equal to the digest of Loki 3.7.10''s answer recorded with its engine), TestBufferedBoundNeverAnswersTheSamples500 (every route, in and out of the Loki-compatible profile: a top-level answer past the buffered bound streams the buffered answer, binary expressions included; one held whole to be read again answers the typed 400 of -binary-metric-max-operand-samples, never the buffered bound''s 500), TestOutputSamplesLimitEvenOnEveryRoute (every route answers the raw evaluator''s 200 at an answer''s own samples and the same 400 one sample under), TestBinaryEncoderMatchesLegacy and FuzzBinaryEncoderMatchesLegacy / FuzzMetricPointMatchesLegacy (the bytes and errors of the encoder before for any series, timestamp and value), TestBinaryEncoderStreamsLegacyBytes (a streamed answer is the buffered bytes; a limit is answered before the first byte). Memory: BenchmarkMetricAnswerEncode and TestMetricAnswerPeakMemory (internal/proxy). Binary expressions stay held by -binary-metric-max-operand-samples (1,000,000 per operand) and -binary-metric-max-arrays, which keep their answers under the old bound: semantics/limits-group-d-known-difference. An answer held whole to be read again (a binary operand, a union''s answer, the input of label_replace or of an aggregation) past -backend-max-buffered-response-bytes answers that operand bound''s 400 once its samples pass it, as it answered the samples 400 before the output bound rose. Planner: delegated (`RangeAgg route unwrap pipeline`, counted in loki_metric_differential.excluded); the samples bound and the streaming are handler work checked through the limit resolver. Held by TestMetricAnswerSamplesMatchRecordedLoki (Loki 3.7.10 engine digests, replayed in CI); it moves into the differential when lower.RouteQuery routes a range function of an unwrapped label after a parser (lower.MetricRoute giving the bucket, sliding and keep routes their function).'
   clusters: []

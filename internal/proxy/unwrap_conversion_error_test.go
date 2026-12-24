@@ -251,6 +251,10 @@ func TestUnwrapLokiLabels(t *testing.T) {
 		{"drop removes the label", `sum_over_time({a="b"} | logfmt | drop y | unwrap y [5m])`, "y=abc", nil, "y", "", true},
 		{"label_format writing the label is not reproduced", `sum_over_time({a="b"} | logfmt | label_format y="{{.x}}" | unwrap y [5m])`, "x=abc", nil, "y", "", false},
 		{"pattern captures", `sum_over_time({a="b"} | pattern "<_> <y>" | unwrap y [5m])`, "a abc", nil, "y", "abc", true},
+		{"JSON plain list retains the unwrapped value", `sum_over_time({a="b"} | json x="x",y | unwrap y [5m])`, `{"y":"abc"}`, nil, "y", "abc", true},
+		{"logfmt plain list retains the unwrapped value", `sum_over_time({a="b"} | logfmt x,y | unwrap y [5m])`, "y=abc", nil, "y", "abc", true},
+		{"JSON list skips unlisted labels", `sum_over_time({a="b"} | json y | unwrap y [5m])`, `{"x":"xyz","y":"abc"}`, nil, "x", "", true},
+		{"JSON list skips a stored label collision", `sum_over_time({a="b"} | json y | unwrap y [5m])`, `{"y":"abc"}`, map[string]string{"y": "3"}, "y", "", false},
 		{"json list alias reads its key", `sum_over_time({a="b"} | json y="v" | unwrap y [5m])`, `{"v":"abc"}`, nil, "y", "abc", true},
 		{"json list path is not reproduced", `sum_over_time({a="b"} | json y="v.w" | unwrap y [5m])`, `{"v":{"w":"abc"}}`, nil, "y", "", false},
 		{"json list key holding an object is not reproduced", `sum_over_time({a="b"} | json v | unwrap v [5m])`, `{"v":{"w":"abc"}}`, nil, "v", "", false},
@@ -283,6 +287,28 @@ func TestUnwrapLokiLabels(t *testing.T) {
 	labels, _, ok := unwrapLokiLabels(unwrapErrorProbes(expr)[0], cloneStringMap(stream), `{"v":"abc", broken`, "")
 	if !ok || labels["__preserve_error__"] != "true" {
 		t.Fatalf("expected a preserved parser error: %v %v", labels, ok)
+	}
+}
+
+// conformance: semantics/unwrap-bare-root-sum-series, semantics/unwrap-conversion-error
+func TestListedRootSumConversionErrorSeries(t *testing.T) {
+	for _, tc := range []struct{ query, line string }{
+		{`sum_over_time({app="x"} | json n="n",method="method" | unwrap n [5m])`, `{"n":"abc","extra":"hidden"}`},
+		{`topk(2, sum_over_time({app="x"} | logfmt method,n | unwrap n [5m]))`, "extra=hidden n=abc"},
+	} {
+		expr, err := logqlpkg.Parse(tc.query)
+		if err != nil {
+			t.Fatal(err)
+		}
+		probes := unwrapErrorProbes(expr)
+		if len(probes) != 1 {
+			t.Fatalf("%s: %d conversion probes, want one", tc.query, len(probes))
+		}
+		got := unwrapLokiError(probes[0], map[string]string{"app": "x"}, tc.line, tc.line)
+		want := map[string]string{"app": "x", "method": "", "n": "abc", errorLabel: "SampleExtractionErr", errorDetailsLabel: `strconv.ParseFloat: parsing "abc": invalid syntax`}
+		if got == nil || !maps.Equal(got.series, want) {
+			t.Fatalf("%s: error %v, want series %v", tc.query, got, want)
+		}
 	}
 }
 
@@ -1042,6 +1068,45 @@ func TestUnwrapConversionCheckAlignsBinaryOperands(t *testing.T) {
 		if l != nil && l.check.cancel != nil {
 			l.check.cancel()
 		}
+	}
+}
+
+func TestLegacyNumericSumFilterScope(t *testing.T) {
+	const q = `sum_over_time({app="api"} | json | duration>=3 | unwrap duration [5m])`
+	const raw = `app:="api" | unpack_json`
+	const base = raw + " | filter duration:>=3"
+	for _, tc := range []struct {
+		name, query, base string
+		lowering, want    bool
+	}{
+		{"numeric", q, base, false, true},
+		{"lowered", q, base, true, false},
+		{"threshold", q, base + "0", false, false},
+		{"tail", q, base + " | limit 2", false, false},
+		{"field", strings.Replace(q, "duration>", "other>", 1), base, false, false},
+		{"parser", strings.Replace(q, "json", "logfmt", 1), base, false, false},
+		{"aggregate", strings.Replace(q, "sum_", "avg_", 1), base, false, false},
+		{"filtered", strings.Replace(q, "duration [", `duration | __error__="" [`, 1), base, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			expr, ok := sharedLogQLExpr(tc.query)
+			if !ok {
+				t.Fatal(tc.query)
+			}
+			c := &unwrapCheck{legacyTranslation: !tc.lowering, probes: unwrapErrorProbes(expr)}
+			rows := c.legacyNumericSumRows(tc.base)
+			rewritten := tc.base + unwrapCountedGate(tc.base, "duration", "") + " | stats count()"
+			got, lookup := c.legacyNumericSumGate(rewritten, tc.base, "duration")
+			if !tc.want {
+				if rows != tc.base || got != rewritten || lookup != tc.base {
+					t.Fatalf("unexpected rewrite: %q, %q, %q", rows, got, lookup)
+				}
+				return
+			}
+			if lookup != raw || got == rewritten || rows == tc.base || !strings.Contains(rows, "duration:>=3") || !strings.Contains(got, "duration:>=3") || !strings.Contains(got, unwrapBadField) || !strings.HasSuffix(got, " | stats count()") {
+				t.Fatalf("incomplete rewrite: %q, %q, %q", rows, got, lookup)
+			}
+		})
 	}
 }
 

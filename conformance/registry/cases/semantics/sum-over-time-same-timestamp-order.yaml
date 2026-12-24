@@ -1,0 +1,41 @@
+id: semantics/sum-over-time-same-timestamp-order
+title: sum_over_time and avg_over_time of samples sharing a nanosecond timestamp add them in another order than Loki
+proves:
+  - loki_api_v1_query_range
+consumer: explore
+pending: true
+why: |
+  Condition: two or more samples of one Loki series with the same nanosecond timestamp in one window, whose sum
+  (or running mean) depends on the order (decimal values). Loki adds them in the order they were pushed.
+  VictoriaLogs keeps no ingestion order, so the proxy adds them in the order of their value texts: the last digits
+  can differ.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'sum_over_time({app="api-gateway",env="production"} | json | unwrap duration_ms [5m])'
+    start: 'now-1h'
+    end: 'now'
+    step: '10'
+  headers:
+    X-Scope-OrgID: "0"
+  verify:
+    blocked_by: fixture
+    reason: "needs the data described above; measured on a local Loki and VictoriaLogs"
+compare:
+  mode: observed
+  fields: [status, series labels, values]
+  expect: |
+    Every point equal to Loki's text.
+gap:
+  status: open
+  visual: none
+  visual_reason: 'the values differ in the last digits only; a panel draws them alike'
+  impact: api-only
+  effort: L
+  area: 'internal/proxy/exact_sample_read.go (appendSampleTexts)'
+  loki: 'push order within one timestamp'
+  proxy: 'value text order within one timestamp'
+  planned_test: 'a recorded Loki engine answer over tied samples, once VictoriaLogs keeps an order to read'
+  note: 'Follow-up of #2085.'
+  clusters: []

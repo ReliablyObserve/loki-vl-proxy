@@ -23,6 +23,12 @@ why: |
   defect under a sum's parser hints, on lines whose listed key is missing or
   quoted: 14 queries differ from Loki in 224 runs, each listed under this case
   in extractionListParentHintsKnown.
+
+  A range function over an unwrapped label at the root of a list of plain keys (`sum`, `avg`, `max`, `min`, `first`,
+  `last`, `stddev` over time) now names the listed labels, empty for a line without the key
+  (semantics/unwrap-bare-root-sum-series): its rows left extractionListKnownRuns. The label is still left out under an
+  aggregation or a grouping, for an alias or a path in the list, and for the count, rate and bytes functions without
+  an unwrap.
 request:
   method: GET
   path: /loki/api/v1/query

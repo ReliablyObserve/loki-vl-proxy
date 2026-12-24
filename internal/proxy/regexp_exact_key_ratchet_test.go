@@ -17,6 +17,7 @@ import (
 // a selector with no line filter, a part of a fenced key, or a key that lives in this process only.
 var regexpExactKeyExempt = map[string]string{
 	"flightNamesKey":                  "the stream label names of a query, a part of the fenced response keys",
+	"rootRowsHintKey":                 "a local-only routing hint keyed by the hash of queryStepsBaseKey, which reads the fence chain; no answer",
 	"listedChunkSizeKey":              "a chunk size learned for the query, no answer",
 	"slidingChunkSizeKey":             "a chunk size learned for the query, no answer",
 	"inventoryCountCacheKey":          "a metadata inventory count of a stream selector, no line filter",

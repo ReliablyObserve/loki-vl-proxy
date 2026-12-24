@@ -1239,6 +1239,8 @@ type Proxy struct {
 	// statsExtentStores bounds and tracks the extent
 	// cache stores running off the request path (stats_extent_cache.go).
 	statsExtentStores *statsExtentStoreGroup
+	// queryStepsHeld is the oversize budget in use (queryStepsReserve).
+	queryStepsHeld atomic.Int64
 	// statsExtentPending holds the extent stores in progress per extent key,
 	// which a lookup of the same key waits for (stats_extent_cache.go).
 	statsExtentPending                 statsExtentPendingStores
@@ -3761,6 +3763,10 @@ func (p *Proxy) handleQueryRange(w http.ResponseWriter, r *http.Request) {
 		} else {
 			p.proxyBinaryMetricQueryRangeVM(sc, r, binOp.Op, leftLogsql, rightLogsql, binOpExprToVMInfo(binOp))
 		}
+	} else if lr := p.rootLabelReplaceOperand(r, len(labelReplaceSpecs), parsedForRouting); lr != nil {
+		// A sum over time with the root dynamic identity under label_replace: the sum is a query of its own, which names
+		// Loki's series; the transforms are applied to its answer below.
+		p.serveOperandAsQuery(sc, lr, parsedForRouting, "matrix")
 	} else if p.proxyBinaryAggregation(sc, r, parsedForRouting, "matrix") {
 		withoutLabels = nil // folded by the aggregation itself
 	} else if translatedBin, isBin := binaryOfStats(stats, isStats); isBin {
@@ -4223,6 +4229,8 @@ func (p *Proxy) handleQuery(w http.ResponseWriter, r *http.Request) {
 		} else {
 			p.proxyBinaryMetricQueryVM(sc, r, binOp.Op, leftLogsql, rightLogsql, binOpExprToVMInfo(binOp))
 		}
+	} else if lr := p.rootLabelReplaceOperand(r, len(labelReplaceSpecs), parsedForRoutingQ); lr != nil {
+		p.serveOperandAsQuery(sc, lr, parsedForRoutingQ, "vector")
 	} else if p.proxyBinaryAggregation(sc, r, parsedForRoutingQ, "vector") {
 		withoutLabels = nil // folded by the aggregation itself
 	} else if translatedBin, isBin := binaryOfStats(stats, isStats); isBin {
