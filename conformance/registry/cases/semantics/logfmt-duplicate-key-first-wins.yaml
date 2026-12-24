@@ -30,10 +30,15 @@ why: |
   v1.56, over small fixtures (lfd, lfn) and over fixtures with more distinct lines than the identity route's bound
   (lfb dup on every line in alternating order, lfr rare dup in both orders).
 
-  Residuals, named: a key written once in a spelling the proxy does not fold (`zone:code=x`) and mixed hyphen
-  spellings are not covered by the pattern; a flagged window past the series limit that holds such lines is read
-  through the entry evaluator, exact but bounded by the rows bound with Loki's limit answer; an unterminated-quote
-  line past the identity route's bound keeps the handlers' answer, as before.
+  Cost hazard, measured before this fix on VictoriaLogs (24h, median of 7): a count of the lines that write a key
+  twice took 6 to 15 times the handlers' read on busy services, a bounded distinct-line count 1.8 to 2.8 times, and
+  the identity route's line read alone 4 to 6 times Loki's cold answer. The fix asks that count once per request
+  beside the unterminated-quote screen and keeps its clean verdict per settled hour; whether that stays within 2x Loki
+  on a busy dup-free selector is the open measurement of this change (see the PR's A/B), not a result.
+
+  Residuals, each its own open case: `semantics/logfmt-duplicate-key-residuals` (a key written once in a spelling the
+  proxy does not fold, mixed hyphen spellings, the merged split answer's series limit, a flagged window past the
+  series limit read through the entry evaluator, an unterminated-quote line past the identity route's bound).
 request:
   scope: query-grammar
   entry: "TestLogfmtDuplicateKeysMatchLoki (internal/querycorpus): recorded Loki engine and VictoriaLogs answers, lowering on and off, every run equal to Loki's"
@@ -44,7 +49,7 @@ compare:
   expect: "Loki's series: the first non-empty value of each key a line writes twice."
 gap:
   status: fixed
-  fixed_by: "#2446"
+  fixed_by: "PR number pending (commit on branch fix/logfmt-duplicate-key-first-wins)"
   impact: explore-visible
   effort: M
   area: 'a sum by labels over a bare or flagged logfmt range function, over lines that write a grouping label''s key twice'

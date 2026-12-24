@@ -57,8 +57,11 @@ func TestAlikeSplitFilterRoundTrip(t *testing.T) {
 			if _, err := regexp.Compile(lf.Value); err != nil {
 				t.Fatalf("%s: filter value does not compile after the round trip: %v", c.query, err)
 			}
-			if lf.Value != pattern && !re.MatchString("zone_code=a zone.code=b") {
+			if lf.Value != pattern {
 				t.Fatalf("%s: pattern changed through the text: %q", c.query, lf.Value)
+			}
+			if !re.MatchString("zone_code=a zone.code=b") {
+				t.Fatalf("pattern does not match its own dup line")
 			}
 		}
 	}
