@@ -72,34 +72,26 @@ func (p *Proxy) lineBoundByHours(ctx context.Context, text string, from, to time
 	if base == text || byHour == text {
 		return false, false
 	}
-	counts, key := lineBoundCountOf(ctx, base, from, to, budget)
-	if within, ok := counts.hoursBound(key, int64(budget)); ok {
+	counts, _ := ctx.Value(lineBoundCountsKey{}).(*lineBoundCounts)
+	if within, ok := counts.hoursMemoDecides(base, from, to, budget); ok {
 		return within, true
 	}
 	// Each hour the window touches: a settled hour is counted whole and kept, so the part of it in the window is bounded by
 	// its count (a part holds at most the hour's distinct lines); an hour near now is counted over its part of the window.
 	first := from.Truncate(flagScreenChunk)
-	type part struct {
-		hour    time.Time
-		n       int64
-		known   bool
-		settled bool
-		whole   bool // the hour lies in the window whole: its count is the window part's own
-		over    bool // the hour alone holds more than the budget
-	}
-	var parts []part
-	var sum int64
+	var parts []lineBoundHourPart
 	var lo, hi time.Time
 	for h := first; !h.After(to); h = h.Add(flagScreenChunk) {
-		pt := part{hour: h, settled: p.flagScreenCacheable(h)}
-		pt.whole = !h.Before(from) && !h.Add(flagScreenChunk-time.Nanosecond).After(to)
+		pt := lineBoundHourPart{hour: h, settled: p.flagScreenCacheable(h), cap: int64(budget + 1)}
 		if pt.settled {
 			if c, ok := p.lineBoundHourGet(ctx, base, h); ok {
 				switch {
 				case c.n < c.cap:
 					pt.n, pt.known, pt.over = c.n, true, c.n > int64(budget)
+					pt.cap, pt.from, pt.to = c.cap, h, h.Add(flagScreenChunk-time.Nanosecond)
 				case c.cap > int64(budget):
 					pt.n, pt.known, pt.over = c.cap, true, true
+					pt.cap, pt.from, pt.to = c.cap, h, h.Add(flagScreenChunk-time.Nanosecond)
 				}
 			}
 		}
@@ -111,6 +103,7 @@ func (p *Proxy) lineBoundByHours(ctx context.Context, text string, from, to time
 			if pt.settled {
 				ps, pe = h, h.Add(flagScreenChunk-time.Nanosecond) // counted whole, kept
 			}
+			pt.from, pt.to = ps, pe
 			if lo.IsZero() {
 				lo = ps
 			}
@@ -119,7 +112,7 @@ func (p *Proxy) lineBoundByHours(ctx context.Context, text string, from, to time
 		parts = append(parts, pt)
 	}
 	if !lo.IsZero() {
-		counts, ok := p.readLineBoundHours(ctx, byHour, lo, hi)
+		read, ok := p.readLineBoundHours(ctx, byHour, lo, hi)
 		if !ok {
 			return false, false
 		}
@@ -127,26 +120,83 @@ func (p *Proxy) lineBoundByHours(ctx context.Context, text string, from, to time
 			if parts[i].known {
 				continue
 			}
-			parts[i].n, parts[i].known = counts[parts[i].hour.UnixNano()], true
+			parts[i].n, parts[i].known = read[parts[i].hour.UnixNano()], true
 			parts[i].over = parts[i].n > int64(budget)
 			p.storeLineBoundHour(ctx, base, parts[i].hour, parts[i].n, int64(budget+1), parts[i].settled)
 		}
 	}
+	counts.putHoursMemo(base, from, to, parts)
+	within, decided = lineBoundHoursDecide(parts, from, to, budget)
+	switch {
+	case !decided:
+		p.recordLineBoundHours("open")
+	case within:
+		p.recordLineBoundHours("sum_within")
+	default:
+		p.recordLineBoundHours("hour_over") // a whole hour of the window past the budget: so is the window
+	}
+	return within, decided
+}
+
+// lineBoundHourPart is the count of one hour of a window: n distinct lines over [from, to] of it (counted under cap:
+// n == cap means at least cap), kept or read.
+type lineBoundHourPart struct {
+	hour, from, to time.Time
+	n, cap         int64
+	known, settled bool
+	over           bool // the count is past the budget it was read under
+}
+
+// lineBoundHoursMemo is what the by-hour rule read for a text: the parts of the window [from, to].
+type lineBoundHoursMemo struct {
+	from, to time.Time
+	parts    []lineBoundHourPart
+}
+
+// lineBoundHoursDecide decides whether the window [from, to] holds at most budget distinct lines from its parts: a part
+// whose counted span lies in the window and holds more than the budget settles it past the budget; the parts' sum
+// within the budget settles it within; a part counted only to a cap that is within the budget leaves it open.
+func lineBoundHoursDecide(parts []lineBoundHourPart, from, to time.Time, budget int) (within, decided bool) {
+	var sum int64
 	for _, pt := range parts {
-		if pt.over && pt.whole {
-			p.recordLineBoundHours("hour_over") // a whole hour of the window past the budget: so is the window
-			counts.putHoursBound(key, pt.n, false)
+		if pt.n > int64(budget) && !pt.from.Before(from) && !pt.to.After(to) {
 			return false, true
+		}
+		if pt.n >= pt.cap && pt.cap <= int64(budget) {
+			return false, false // counted to a cap within the budget: the count is a lower bound only
 		}
 		sum += pt.n
 	}
-	if sum <= int64(budget) {
-		p.recordLineBoundHours("sum_within")
-		counts.putHoursBound(key, sum, true)
-		return true, true
+	return sum <= int64(budget), sum <= int64(budget)
+}
+
+// hoursMemoDecides answers the bound of [from, to] from the parts of an earlier window that holds it.
+func (c *lineBoundCounts) hoursMemoDecides(text string, from, to time.Time, budget int) (within, decided bool) {
+	if c == nil {
+		return false, false
 	}
-	p.recordLineBoundHours("open")
-	return false, false
+	c.mu.Lock()
+	m := c.hours[text]
+	c.mu.Unlock()
+	if m == nil || from.Before(m.from) || to.After(m.to) {
+		return false, false
+	}
+	var parts []lineBoundHourPart
+	for _, pt := range m.parts {
+		if !pt.hour.After(to) && !pt.hour.Add(flagScreenChunk).Before(from) {
+			parts = append(parts, pt)
+		}
+	}
+	return lineBoundHoursDecide(parts, from, to, budget)
+}
+
+func (c *lineBoundCounts) putHoursMemo(text string, from, to time.Time, parts []lineBoundHourPart) {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.hours[text] = &lineBoundHoursMemo{from: from, to: to, parts: parts}
 }
 
 // readLineBoundHours reads the by-hour counts of byHour over [from, to]: the count of each hour starting at the key.

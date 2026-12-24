@@ -142,27 +142,43 @@ func (p *Proxy) logfmtFlagCandidates(ctx context.Context, selector logsql.Filter
 	if !read {
 		return flagCandidates{clean: true}, true
 	}
+	listFilter, listFrom := filter, from
+	store := func() { p.storeFlagScreenClean(ctx, filterText, from, to) }
+	if !front[0].IsZero() {
+		// A window with candidates is listed in one read of both parts; they come before the candidates filter, so the
+		// rows between them are left before the line checks run.
+		lo, hi := from, to
+		listFilter = logsql.AllOf{selector, logsql.AnyOf{flagScreenTimeFilter(front[0], front[1]), flagScreenTimeFilter(lo, hi)}, screen.candidates}
+		store = func() {
+			p.storeFlagScreenClean(ctx, filterText, front[0], front[1])
+			p.storeFlagScreenClean(ctx, filterText, lo, hi)
+		}
+		listFrom = front[0]
+	}
+	if budget > 0 {
+		// One read of the window's candidate rows, at most budget+1 of them in time order: a window with no more than
+		// budget needs neither the count nor the list of groups (the rows are the whole answer); one with more goes on
+		// to the count. A decision a row alone settles (a dirty or an alike-checked row) ends the screen here as well.
+		rows := 0
+		found, ok := p.listFlagCandidates(ctx, screen, flagListing{filter: listFilter, filterText: filterText, pipes: lower.LogfmtFlagCandidateRows(budget + 1),
+			timeField: "_time", from: listFrom, to: to, strictOnly: strictOnly, dirtyKept: dirtyKept, rowsRead: &rows})
+		if !ok || rows <= budget {
+			if ok && rows == 0 {
+				store()
+			}
+			return found, ok
+		}
+	}
 	bound := lower.LogfmtFlagCandidateBound(budget)
 	if dirtyKept && countDirty {
 		bound = lower.LogfmtFlagCandidateBoundFirst(budget)
 	}
 	countText := logfmtIdentityLineText(filter, bound...)
-	store := func() { p.storeFlagScreenClean(ctx, filterText, from, to) }
 	n, first, oldest, ok := p.flagScreenCountParts(ctx, countText, front, from, to)
 	if !ok {
 		return flagCandidates{}, false
 	}
-	if !front[0].IsZero() {
-		// A window with candidates is listed in one read of both parts; they come before the candidates filter, so the
-		// rows between them are left before the line checks run.
-		lo, hi := from, to
-		filter = logsql.AllOf{selector, logsql.AnyOf{flagScreenTimeFilter(front[0], front[1]), flagScreenTimeFilter(lo, hi)}, screen.candidates}
-		store = func() {
-			p.storeFlagScreenClean(ctx, filterText, front[0], front[1])
-			p.storeFlagScreenClean(ctx, filterText, lo, hi)
-		}
-		from = front[0]
-	}
+	filter, from = listFilter, listFrom
 	switch {
 	case n > int64(budget) && !strictOnly:
 		if dirtyKept && countDirty {
@@ -190,6 +206,7 @@ type flagListing struct {
 	pipes                        []logsql.Pipe
 	from, to                     time.Time
 	strictOnly, dirtyKept, paged bool
+	rowsRead                     *int // when set, the number of rows the read returned
 }
 
 // listFlagCandidates reads the candidate lines of a listing and applies the screen's verdicts to each.
@@ -217,6 +234,9 @@ func (p *Proxy) listFlagCandidates(ctx context.Context, screen flagScreen, l fla
 		if len(bytes.TrimSpace(line)) == 0 {
 			continue
 		}
+		if l.rowsRead != nil {
+			*l.rowsRead++
+		}
 		v, err := parser.ParseBytes(line)
 		if err != nil {
 			return flagCandidates{}, false
@@ -227,7 +247,11 @@ func (p *Proxy) listFlagCandidates(ctx context.Context, screen flagScreen, l fla
 		}
 		if screen.dirty != nil && screen.dirty(entry) {
 			if dirtyKept {
-				p.storeFlagScreenDirtyRow(ctx, filterText, string(v.GetStringBytes(lower.LogfmtFlagCandidateFirstAlias)))
+				at := v.GetStringBytes(lower.LogfmtFlagCandidateFirstAlias)
+				if len(at) == 0 {
+					at = v.GetStringBytes(timeField)
+				}
+				p.storeFlagScreenDirtyRow(ctx, filterText, string(at))
 			}
 			return flagCandidates{}, false
 		}

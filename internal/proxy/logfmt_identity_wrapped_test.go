@@ -10,6 +10,7 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -512,6 +513,23 @@ func flaggedWindowBackend(t *testing.T, line func(k int64) string, distinct int6
 				for k := int64(0); k < distinct; k++ {
 					fmt.Fprintf(w, `{"_msg":%q,"c":"1"}`+"\n", line(k))
 				}
+			case strings.Contains(query, "| sort by (_time) limit "):
+				// the flag screen's candidate rows in time order, at most the limit (every line is a candidate): one row
+				// for each distinct line here, at its first time
+				note("candidates")
+				wait(r)
+				limit, _ := strconv.Atoi(strings.Fields(query[strings.LastIndex(query, " limit ")+7:])[0])
+				from, _ := parseVLStatsTime(r.Form.Get("start"))
+				to, _ := parseVLStatsTime(r.Form.Get("end"))
+				seen := map[string]bool{}
+				for k := statsExtentFloorDiv(from+int64(bucket)-1, int64(bucket)); k*int64(bucket) < to && limit > 0; k++ {
+					if l := line(k); !seen[l] {
+						seen[l] = true
+						limit--
+						ts := time.Unix(0, k*int64(bucket)).UTC().Format(time.RFC3339Nano)
+						fmt.Fprintf(w, `{"_time":%q,"_stream":"{app=\"a\"}","_msg":%q}`+"\n", ts, l)
+					}
+				}
 			case strings.Contains(query, "min(_time)"):
 				// the flag screen's candidate lines, each with its first row's time (every line is a candidate)
 				note("candidates")
@@ -612,11 +630,12 @@ func TestLogfmtIdentityWrappedFirstStepBeforeScreen(t *testing.T) {
 			t.Fatalf("answer %d %.300s", got.Code, got.Body.String())
 		}
 		// The reads of the unflagged answer asked beside the count ("other") start in no fixed order beside it; the
-		// order that matters is the screen's (its count, then its candidates) before the failing step's rows.
+		// order that matters is the screen's candidate rows (one read, the window holds fewer than the limit) before the
+		// failing step's rows.
 		seen := slices.DeleteFunc(calls(), func(c string) bool { return c == "other" })
-		if len(seen) < 3 || !strings.HasPrefix(seen[0], "bound ") || slices.Index(seen, "candidates") < 0 ||
+		if len(seen) < 2 || slices.Index(seen, "candidates") < 0 ||
 			slices.Index(seen, "rows 5m0s") < slices.Index(seen, "candidates") {
-			t.Fatalf("calls %v: want the screen (its count and its candidates) before the failing step's read", seen)
+			t.Fatalf("calls %v: want the screen (its candidate rows) before the failing step's read", seen)
 		}
 	})
 	t.Run("first step decides nothing", func(t *testing.T) {

@@ -215,3 +215,40 @@ func TestLineBoundByHoursKeepsSettledHourCounts(t *testing.T) {
 		t.Fatalf("an hour past the budget: within %v decided %v, want past it, decided", within, decided)
 	}
 }
+
+// TestLineBoundByHoursMemoAnswersAWindowInside holds the request's memo of the by-hour rule: a second bound read of a
+// window inside the first (the line read's span after the wrapped screen's wider one) is a lookup, whatever its budget
+// within what the first counted.
+//
+// conformance: semantics/logfmt-duplicate-key-first-wins
+func TestLineBoundByHoursMemoAnswersAWindowInside(t *testing.T) {
+	reads := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		reads++
+		a, _ := strconv.ParseInt(r.Form.Get("start"), 10, 64)
+		b, _ := strconv.ParseInt(r.Form.Get("end"), 10, 64)
+		for h := time.Unix(0, a).Truncate(time.Hour); h.Before(time.Unix(0, b)); h = h.Add(time.Hour) {
+			fmt.Fprintf(w, `{"_time":%q,"n":"10"}`+"\n", h.UTC().Format(time.RFC3339Nano))
+		}
+	}))
+	defer srv.Close()
+	p := flagScreenProxy(t, srv.URL, time.Hour)
+	ctx := withLineBoundCounts(context.Background())
+	h0 := time.Now().Truncate(time.Hour).Add(-8 * time.Hour)
+	text := func(budget int) string {
+		return fmt.Sprintf(`{app="a"} stats count_uniq(_stream, level, detected_level, _msg) limit %d as n`, budget+1)
+	}
+	if within, decided := p.lineBoundByHours(ctx, text(100), h0.Add(-time.Minute), h0.Add(3*time.Hour), 100); !within || !decided || reads != 1 {
+		t.Fatalf("first: within %v decided %v reads %d", within, decided, reads)
+	}
+	if within, decided := p.lineBoundByHours(ctx, text(100), h0, h0.Add(3*time.Hour-time.Nanosecond), 100); !within || !decided || reads != 1 {
+		t.Fatalf("inside: within %v decided %v reads %d, want a lookup", within, decided, reads)
+	}
+	if _, decided := p.lineBoundByHours(ctx, text(15), h0, h0.Add(3*time.Hour-time.Nanosecond), 15); decided {
+		t.Fatal("a sum past the budget with no hour past it must stay open")
+	}
+	if within, decided := p.lineBoundByHours(ctx, text(5), h0, h0.Add(3*time.Hour-time.Nanosecond), 5); !decided || within {
+		t.Fatalf("an hour past the budget: within %v decided %v, want past it", within, decided)
+	}
+}

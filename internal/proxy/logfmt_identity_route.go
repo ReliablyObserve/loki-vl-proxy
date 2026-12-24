@@ -315,11 +315,21 @@ func (p *Proxy) serveFlagsNeutral(r *http.Request, expr logqlpkg.Expr, tp *templ
 		p.recordLogfmtIdentityLine("wrapped_unscreened", started)
 		return nil, r
 	}
-	if !p.logfmtLinesNeutral(ctx, selector, from, end, stage) {
-		return nil, r.WithContext(context.WithValue(ctx, flagsScreenedKey{}, true))
-	}
+	// Whether the flags read every line as the bare reader does is asked beside the range function without the flags (the
+	// answer a neutral window gets): the two are independent reads, so a neutral window costs the longer of them, not their
+	// sum. A window that is not neutral drops the answer (its reads canceled, nothing of a canceled read is kept).
+	leafCtx, cancelLeaf := context.WithCancel(ctx)
+	defer cancelLeaf()
+	neutral := make(chan bool, 1)
+	go func() {
+		ok := p.logfmtLinesNeutral(ctx, selector, from, end, stage)
+		if !ok {
+			cancelLeaf()
+		}
+		neutral <- ok
+	}()
 	// The range function without the flags, asked as a client sends it: no flags in the query as sent.
-	unflagged := r.WithContext(context.WithValue(context.WithValue(ctx, sentParserFlagsKey{}, ""), flagScreenAnswerKey{}, true))
+	unflagged := r.WithContext(context.WithValue(context.WithValue(leafCtx, sentParserFlagsKey{}, ""), flagScreenAnswerKey{}, true))
 	plain := *tp
 	plainStage := *stage
 	plainStage.Strict, plainStage.KeepEmpty = false, false
@@ -333,6 +343,9 @@ func (p *Proxy) serveFlagsNeutral(r *http.Request, expr logqlpkg.Expr, tp *templ
 		return child
 	}
 	first := leafAnswer(0)
+	if !<-neutral {
+		return nil, r.WithContext(context.WithValue(ctx, flagsScreenedKey{}, true))
+	}
 	switch {
 	case first.code == http.StatusOK:
 	case !folded && first.code == http.StatusBadRequest:
