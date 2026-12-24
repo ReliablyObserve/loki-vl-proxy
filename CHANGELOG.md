@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `-patterns-loki-retain-for` and `-patterns-loki-max-chunk-age` set the pattern retention and chunk age the proxy's
+  pattern state follows, for a Loki whose pattern ingester is configured with other values than its defaults (3h and
+  1h). Both default to Loki's own values, so a proxy without them answers as before. The state, its snapshot and the
+  peers' state key carry the model, so a fleet never mixes the bytes of two models.
+
+### Fixed
+
+- A `/loki/api/v1/patterns` ask over a range wider than Loki's pattern retention, made to a proxy with no state for the
+  selector yet (a restart, a new selector), answered with the patterns of the whole range, several times Loki's set,
+  and kept that answer for a repeat. With `-patterns-full-range=false` the proxy now builds the state in the request
+  when the retention's lines are within twice the exact tier's bound, and a read without the state mines only the
+  lines from the hour the retention starts at, as Loki's pattern ingester holds them; an answer read that way while a
+  state exists is not kept for a repeat. The default `-patterns-full-range=true`, which charts the whole range, is
+  unchanged.
+
 ## [2.495.1] - 2026-12-23
 
 ### Security
