@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.495.5] - 2026-12-24
+
 ### Changed
 
 - The pull request perf gate (`perf-smoke`, `--over-2x-loki fail`) also fails a cold or warm row that is above 2x Loki
@@ -20,8 +22,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   two-profile summaries). The `perf-smoke` fan-in job gets a `setup-go` step for it. Variant A
   (PR above twice the base) stays behind `OverBaseVariant`, tested.
 
-### Security
+## [2.495.4] - 2026-12-24
 
+### Security
 - The visual-proof montage step no longer uses Pillow. Its Python script (`bench/visual/montage.py`) is replaced by a Go
   command in the benchmark module (`bench/visual/montage`), so `bench/visual/requirements.txt` and the hash-locked
   `pip install` of the visual-smoke job are gone, which closes the open Pillow advisory (GHSA-rr9w-vmjp-9cg9, no
