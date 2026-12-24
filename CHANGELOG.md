@@ -14,6 +14,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   1h). Both default to Loki's own values, so a proxy without them answers as before. The state, its snapshot and the
   peers' state key carry the model, so a fleet never mixes the bytes of two models.
 
+### Changed
+
+- `-patterns-full-range` now defaults to `false`: a `/loki/api/v1/patterns` range longer than Loki's pattern retention
+  (3h) is answered with the retention's samples alone, as Loki answers it, instead of being charted over the whole
+  range with samples Loki no longer holds. Set `-patterns-full-range=true` to keep the previous whole-range chart; it
+  stays an opt-in difference from Loki. With the default, a cold ask for a selector within
+  `-patterns-state-max-build-lines` builds its state in the request (the cold floor is the VictoriaLogs read plus the
+  mining time) instead of answering from a tier that mines differently.
+
 ### Fixed
 
 - A `/loki/api/v1/patterns` ask over a range wider than Loki's pattern retention, made to a proxy with no state for the
@@ -21,8 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and kept that answer for a repeat. With `-patterns-full-range=false` the proxy now builds the state in the request
   when the retention's lines are within twice the exact tier's bound, and a read without the state mines only the
   lines from the hour the retention starts at, as Loki's pattern ingester holds them; an answer read that way while a
-  state exists is not kept for a repeat. The default `-patterns-full-range=true`, which charts the whole range, is
-  unchanged.
+  state exists is not kept for a repeat.
 - A range query that unwraps a stream label (`| unwrap pod`) under a proxy-evaluated root such as `stddev` or `stdvar`
   is written with the same conversion check as the other routes: a stream label is extracted as text, so its value is
   checked in place and no text copy of it is made first. The query asks VictoriaLogs for the same rows and gives the same

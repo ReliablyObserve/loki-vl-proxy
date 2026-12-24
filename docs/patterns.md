@@ -72,7 +72,7 @@ The retention (3h) and the chunk span (1h) are Loki's defaults: `-patterns-loki-
 The proxy's state answers the same way: it trains from `-patterns-train-horizon` back (default 6h, never under the
 retention), so a cluster's first sample, which sets where its chunks start, is the one Loki saw, and it zero-fills the
 steps inside a chunk only. With `-patterns-full-range=false`, a 6h range then has the patterns, samples and counts
-Loki has from its first step on. The default `-patterns-full-range=true` still charts the whole range, so a range over
+Loki has from its first step on. `-patterns-full-range=true`, an opt-in, charts the whole range instead, so a range over
 the retention shows samples Loki no longer holds; the part Loki's pruning would take (the first hour of the state's
 part, a chunk goes whole) is counted from VictoriaLogs with the part before it, and the steps between samples are zero,
 so the series stays continuous. One difference stays: where Loki's retention starts follows when its
