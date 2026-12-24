@@ -157,8 +157,8 @@ func TestLogOrderMetadataPeer(t *testing.T) {
 	if !pair[0].peerCache.IsOwner(key) || pair[1].peerCache.IsOwner(key) {
 		t.Fatal("inconsistent peer ownership")
 	}
-	run := func(p *Proxy, second string) string {
-		o := p.orderObservation(orderSelector, 10)
+	run := func(p *Proxy, second string, limit int) string {
+		o := p.orderObservation(orderSelector, limit)
 		o.count, o.stream, o.stamp = 3, "stored", "1"
 		value := func(msg, key string) any {
 			return buildStreamValue("1", msg, map[string]string{"other": key}, nil, true, true)
@@ -171,10 +171,15 @@ func TestLogOrderMetadataPeer(t *testing.T) {
 		}
 		return s
 	}
-	if run(pair[0], "10") != "cba" || run(pair[1], "10") != "cba" || pair[1].logOrder.reused.Load() != 1 {
+	for i := range 2 {
+		if run(pair[0], "10", 3) != "cba" || pair[0].logOrder.reused.Load() != 0 {
+			t.Fatalf("partial permutation reused on attempt %d", i+1)
+		}
+	}
+	if run(pair[0], "10", 10) != "cba" || run(pair[1], "10", 10) != "cba" || pair[1].logOrder.reused.Load() != 1 {
 		t.Fatal("second replica did not validate the first replica's permutation")
 	}
-	if run(pair[1], "3") != "cab" || run(pair[1], "2") != "abc" {
+	if run(pair[1], "3", 10) != "cab" || run(pair[1], "2", 10) != "abc" {
 		t.Fatal("stale permutation changed a replacement or tie")
 	}
 	keys := []string{"2", "10", "1"}
@@ -227,19 +232,21 @@ func TestLogOrderExactDuplicateRows(t *testing.T) {
 func TestLogOrderPageBoundary(t *testing.T) {
 	a, b, c := orderFixture("2", "a"), orderFixture("10", "z"), orderFixture("1", "y")
 	for _, tc := range []struct {
-		name, extra  string
-		pages, calls int
-		want         string
+		name, first, extra string
+		pages, calls       int
+		want               string
 	}{
-		{"partial", a + b + c, 2, 2, "az"},
-		{"complete", a + b, 2, 2, "za"},
-		{"replacement", a + c, 2, 2, "az"},
-		{"cut again", a + b + c + c, 2, 2, "az"},
-		{"first group only", a + b + strings.Replace(c, "000000001", "000000002", 1), 2, 2, "az"},
-		{"duplicate", a + a + a, 2, 2, "a"},
-		{"indistinguishable", "", 2, 1, "az"},
-		{"disabled", "", 0, 1, "az"},
-		{"unavailable", "", 2, 2, "az"},
+		{"partial", a + a, a + b + c, 2, 2, "aa"},
+		{"complete", a + a, a + a + b, 2, 2, "za"},
+		{"replacement", a + a, b + c, 2, 2, "aa"},
+		{"cut again", a + a, a + b + c + c, 2, 2, "aa"},
+		{"first group only", a + a, a + b + strings.Replace(c, "000000001", "000000002", 1), 2, 2, "aa"},
+		{"duplicate", a + a, a + a + a, 2, 2, "a"},
+		{"indistinguishable", a + orderFixture("2", "z"), "", 2, 1, "az"},
+		{"disabled", a + b, "", 0, 1, "az"},
+		{"unavailable", a + a, "", 2, 2, "aa"},
+		{"distinct page", a + b, "", 2, 1, "za"},
+		{"already sorted", c + b, "", 2, 1, "yz"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var calls atomic.Int32
@@ -249,14 +256,7 @@ func TestLogOrderPageBoundary(t *testing.T) {
 					if r.FormValue("limit") != "2" {
 						t.Error("wrong initial limit")
 					}
-					switch tc.name {
-					case "indistinguishable":
-						_, _ = io.WriteString(w, a+orderFixture("2", "z"))
-					case "duplicate":
-						_, _ = io.WriteString(w, a+a)
-					default:
-						_, _ = io.WriteString(w, a+b)
-					}
+					_, _ = io.WriteString(w, tc.first)
 					return
 				}
 				if r.FormValue("limit") != "4" {

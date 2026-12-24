@@ -22,7 +22,9 @@ proxy: |
   by full label text in both directions. Each replica checks cached positions
   against current rows. Remove exact repeats of a full stored row only in a
   complete group. Different rows with the same identity retain the original
-  ordering fallback. Flat responses retain every row. A full categorized page may
+  ordering fallback. Flat responses retain every row. With refill headroom, order distinct
+  identities on a full page locally. Keep its membership and bypass stored
+  positions. Only a page containing exact duplicate rows may
   use one bounded reread through admission. Accept a complete group only when
   it covers every original identity and fits the limit after deduplication.
   When an exact repeat shortens a complete page, preserve the existing

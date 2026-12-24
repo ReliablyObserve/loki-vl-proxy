@@ -72,7 +72,7 @@ func validMetadataOrder(keys []string, positions []byte) bool {
 }
 
 func (o *logOrderObservation) applyMetadata(p *Proxy, r *http.Request, streams []map[string]any) bool {
-	if o == nil || !o.index.metadata || o.invalid || o.count >= o.limit || o.count < 2 || len(streams) != 1 || r.Context().Err() != nil {
+	if o == nil || !o.index.metadata || o.invalid || o.count > o.limit || o.count < 2 || len(streams) != 1 || r.Context().Err() != nil {
 		return false
 	}
 	values, _ := streams[0]["values"].([]any)
@@ -84,6 +84,9 @@ func (o *logOrderObservation) applyMetadata(p *Proxy, r *http.Request, streams [
 	if keys == nil {
 		o.index.unresolved.Add(1)
 		return false
+	}
+	if o.count == o.limit && slices.IsSorted(keys) {
+		return true
 	}
 	pos := o.positions(p, r, keys)
 	if pos == nil {
@@ -101,7 +104,7 @@ func (o *logOrderObservation) applyMetadata(p *Proxy, r *http.Request, streams [
 func (o *logOrderObservation) positions(p *Proxy, r *http.Request, keys []string) []byte {
 	org := getOrgID(r.Context())
 	var key string
-	if p.indexStore != nil {
+	if o.count < o.limit && p.indexStore != nil {
 		key = o.metadataKey(p, r)
 		if saved, ok := p.indexStore.get(metadataOrderKind, org, key, true); ok && validMetadataOrder(keys, saved) {
 			o.index.reused.Add(1)
@@ -117,7 +120,7 @@ func (o *logOrderObservation) positions(p *Proxy, r *http.Request, keys []string
 	if !validMetadataOrder(keys, pos) {
 		return nil
 	}
-	if p.indexStore != nil && r.Context().Err() == nil {
+	if o.count < o.limit && p.indexStore != nil && r.Context().Err() == nil {
 		p.indexStore.put(metadataOrderKind, org, key, pos, MetadataInventoryEntryTTL)
 	}
 	o.index.sorted.Add(1)
@@ -181,7 +184,13 @@ func (o *logOrderObservation) orderedPage(p *Proxy, r *http.Request, params url.
 	if capRows := p.requestQueryLimits(r.Context()).MaxEntriesLimitPerQuery; capRows > 0 {
 		n = min(n, capRows)
 	}
-	if n <= o.limit || !o.canComplete(streams[0]) {
+	if n <= o.limit || len(o.raw) != o.limit {
+		return streams
+	}
+	if !o.hasRepeatedRow() {
+		// Sorting the selected entries never adds a row from beyond the page.
+		// A reread can only shorten the page if a stored row is repeated.
+		o.applyMetadata(p, r, streams)
 		return streams
 	}
 	o.index.refills.Add(1)
@@ -227,18 +236,11 @@ func (o *logOrderObservation) coversPage(page *logOrderObservation) bool {
 	return true
 }
 
-// Different messages without distinct label identities cannot be ordered
-// even by a complete read. Avoid asking VL for a larger page in that case.
-func (o *logOrderObservation) canComplete(stream map[string]any) bool {
-	values, _ := stream["values"].([]any)
-	if len(values) != o.limit || len(o.raw) != o.limit {
-		return false
-	}
+func (o *logOrderObservation) hasRepeatedRow() bool {
 	for i, digest := range o.raw {
 		if slices.Contains(o.raw[:i], digest) {
 			return true
 		}
 	}
-	base, _ := stream["stream"].(map[string]string)
-	return fullOrderKeys(base, values, o.stamp, o.keyBytes) != nil
+	return false
 }
