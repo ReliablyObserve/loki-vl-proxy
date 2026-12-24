@@ -1,40 +1,55 @@
 // Command patternsig prints the fingerprint of a /loki/api/v1/patterns answer read from stdin as JSON
-// {"data": [...], "end": <unix seconds>, "step": <seconds>}; with "end" set it leaves out the retention edge
+// one JSON line each {"data": [...], "end": <unix seconds>, "step": <seconds>}; with "end" set it leaves out the retention edge
 // (patternsig.EdgeCut). It is the thin adapter of bench/ab/perf_matrix.py.
 package main
 
 import (
+	"bufio"
+	"bytes"
 	"encoding/json"
 	"fmt"
-	"io"
 	"os"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/test/registry/patternsig"
 )
 
+type request struct {
+	Data json.RawMessage `json:"data"`
+	End  int64           `json:"end"`
+	Step int64           `json:"step"`
+}
+
+// main answers one request per input line, one fingerprint per output line: the harness keeps one process for a
+// whole run instead of starting one per answer.
 func main() {
-	in, err := io.ReadAll(os.Stdin)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
+	in := bufio.NewReaderSize(os.Stdin, 1<<20)
+	out := bufio.NewWriter(os.Stdout)
+	defer out.Flush()
+	for {
+		line, err := in.ReadBytes('\n')
+		if len(bytes.TrimSpace(line)) > 0 {
+			fmt.Fprintln(out, answer(line))
+			out.Flush()
+		}
+		if err != nil {
+			return
+		}
 	}
-	var req struct {
-		Data json.RawMessage `json:"data"`
-		End  int64           `json:"end"`
-		Step int64           `json:"step"`
-	}
-	if err := json.Unmarshal(in, &req); err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
+}
+
+// answer is the fingerprint of one request, or "error: ..." (never a line a fingerprint can be).
+func answer(line []byte) string {
+	var req request
+	if err := json.Unmarshal(line, &req); err != nil {
+		return "error: " + err.Error()
 	}
 	var cut int64
 	if req.End > 0 {
 		cut = patternsig.EdgeCut(req.End, patternsig.LokiRetainFor, patternsig.LokiMaxChunkAge, req.Step)
 	}
-	out, err := patternsig.Fingerprint(req.Data, cut)
+	sig, err := patternsig.Fingerprint(req.Data, cut)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
+		return "error: " + err.Error()
 	}
-	fmt.Println(out)
+	return sig
 }

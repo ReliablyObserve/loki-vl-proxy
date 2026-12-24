@@ -1153,22 +1153,26 @@ _PATTERNSIG = []
 
 
 def pattern_fingerprint(data, edge=None):
-    """The patterns fingerprint of an answer's data list: the Go command test/registry/cmd/patternsig, built once.
-    edge is (end seconds, step seconds) of the request to leave out the retention edge, None to keep every sample."""
+    """The patterns fingerprint of an answer's data list: the Go command test/registry/cmd/patternsig, built once and
+    kept as one process for the run (a line of JSON in, a line out). edge is (end seconds, step seconds) of the
+    request to leave out the retention edge, None to keep every sample."""
     if not _PATTERNSIG:
         root = os.path.join(HERE, "..", "..")
         tool = os.path.join(tempfile.mkdtemp(prefix="patternsig-"), "patternsig")
         built = subprocess.run(["go", "build", "-o", tool, "./test/registry/cmd/patternsig"], capture_output=True, text=True, cwd=root)
         if built.returncode:
             raise RuntimeError(f"patternsig build failed: {built.stderr.strip()}")
-        _PATTERNSIG.append(tool)
+        _PATTERNSIG.append(subprocess.Popen([tool], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1))
     request = {"data": data}
     if edge:
         request["end"], request["step"] = int(edge[0]), max(1, int(edge[1] or 1))
-    done = subprocess.run([_PATTERNSIG[0]], input=json.dumps(request), capture_output=True, text=True)
-    if done.returncode:
-        raise RuntimeError(f"patternsig failed: {done.stderr.strip()}")
-    return done.stdout.strip()
+    proc = _PATTERNSIG[0]
+    proc.stdin.write(json.dumps(request) + "\n")
+    proc.stdin.flush()
+    answer = proc.stdout.readline().strip()
+    if not answer or answer.startswith("error:"):
+        raise RuntimeError(f"patternsig failed: {answer or 'no answer'}")
+    return answer
 
 
 def signature(status, body, logs, ranked=False, shape=None, pattern_edge=None):
