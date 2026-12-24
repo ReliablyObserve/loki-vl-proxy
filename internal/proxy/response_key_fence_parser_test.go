@@ -395,6 +395,8 @@ func fenceWants(query string) map[string]bool {
 	// A regexp line filter the outbound regexp guard rewrites, a pattern line filter with two captures, a selector
 	// regexp on a reserved name of such a shape, read from the tree.
 	want["regexp-exact"] = exprHoldsInexactRegexp(expr)
+	// A regexp stage with a group that can be empty, a pattern stage with a named placeholder or a label_format template.
+	want["parsed-empty-label"] = exprSetsEmptyParsedLabels(expr)
 	// The dynamic unwrap identity is a plan attribute: the screen in front of the plan must let every query through
 	// whose plan holds it. The plan is built here from the tree of the query as written, not read from the memo the
 	// fence reads (which holds the plan of the keyword lower cased text).
@@ -624,6 +626,8 @@ var fenceScreens = []struct {
 	{"unwrap-blank-spelling", func(string) bool { return false }, unwrapBlankSpellingResponseKeyVersion},
 	// New with the plan serving an unwrap conversion written with a blank around its parenthesis.
 	{"unwrap-conversion-blank", func(string) bool { return false }, unwrapConversionBlankResponseKeyVersion},
+	// New with the empty parsed labels of regexp, pattern and label_format stages: no older screen fired it.
+	{"parsed-empty-label", func(string) bool { return false }, parsedEmptyLabelResponseKeyVersion},
 }
 
 // fenceLosses lists the fences an older binary's screen fired for that the screen now lacks: a response key it wrote
@@ -892,6 +896,7 @@ func fenceFires(name, query string) bool {
 		"extraction-list-windows":  func() string { return listedWindowsResponseKeyVersion(r, query) },
 		"count-stdvar-series":      func() string { return countVarianceResponseKeyVersion(query) },
 		"regexp-exact":             func() string { return regexpExactResponseKeyVersion(query) },
+		"parsed-empty-label":       func() string { return parsedEmptyLabelResponseKeyVersion(query) },
 		"marker-bytes-label-value": func() string { return markerBytesLabelValueResponseKeyVersion(query) },
 		"numeric-equality":         func() string { return numericEqualityResponseKeyVersion(query) },
 		"level-after-stage":        func() string { return levelAfterStageResponseKeyVersion(query) },
@@ -934,6 +939,19 @@ func TestResponseKeyFencesFireOnTheSpellingsTheParserReads(t *testing.T) {
 		{"template-functions", `{a="b"} | line_format "{{ .a }}"`, false},
 		{"template-functions", `{a="b"} | label_format x="{{ .y }}", z=y`, false},
 		{"template-functions", `{a="b"} |= "{{ default 0 .a }} _format"`, false},
+		{"parsed-empty-label", `{a="b"} | regexp "(?P<g>x*)y"`, true},
+		{"parsed-empty-label", `{a="b"} | REGEXP "(?P<g>x*)y"`, true},
+		{"parsed-empty-label", "{a=\"b\"} | # c\n Regexp \"(?P<g>x)?\"", true},
+		{"parsed-empty-label", `sum by (g) (count_over_time({a="b"} | regexp "(?P<g>x)|y" [1m]))`, true},
+		{"parsed-empty-label", `{a="b"} | pattern "<_> owner=<g> <_>"`, true},
+		{"parsed-empty-label", `{a="b"} | PATTERN "<g>"`, true},
+		{"parsed-empty-label", `{a="b"} | label_format x="{{ .y }}"`, true},
+		{"parsed-empty-label", `{a="b"} | Label_Format x="lit"`, true},
+		{"parsed-empty-label", `{a="b"} | regexp "(?P<g>x+)y"`, false},
+		{"parsed-empty-label", `{a="b"} | regexp "(x*)y"`, false},
+		{"parsed-empty-label", `{a="b"} | pattern "<_> <_>"`, false},
+		{"parsed-empty-label", `{a="b"} | label_format x=y`, false},
+		{"parsed-empty-label", `{a="b"} |= "regexp pattern label_format"`, false},
 		{"ordered-json-evaluator", `sum by(k)(count_over_time({a="b"}|json|drop __error__,__error_details__|k!=""[1m]))`, true},
 		{"ordered-json-evaluator", "SUM BY(k)(COUNT_OVER_TIME({a=\"b\"}| # parser\n JSON|DROP __error__,__error_details__|k!=\"\"[1m]))", true},
 		{"ordered-json-evaluator", `sum by(k)(rate({a="b"}|JSON[1m] offset 1h))`, true},

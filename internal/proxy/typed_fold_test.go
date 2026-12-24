@@ -127,8 +127,8 @@ func TestTypedFoldMatchesGenericFold(t *testing.T) {
 				}
 			}
 			if rnd.Intn(2) == 0 {
-				levels = append(levels, withoutFoldLevel(labels, op))
-				want = applyWithoutGroupingGeneric(want, labels, op)
+				levels = append(levels, withoutFoldLevel(labels, op, true))
+				want = applyWithoutGroupingGeneric(want, labels, op, true)
 				continue
 			}
 			levels = append(levels, byFoldLevel(labels, op))
@@ -145,7 +145,7 @@ func TestTypedFoldMatchesGenericFold(t *testing.T) {
 					}
 				}
 			}
-			want = applyWithoutGroupingGeneric(want, exclude, op)
+			want = applyWithoutGroupingGeneric(want, exclude, op, false)
 		}
 		got, ok := foldLevels(body, levels...)
 		if !ok {
@@ -166,11 +166,11 @@ func TestTypedFoldLeavesOtherAnswersToTheGenericFold(t *testing.T) {
 		`{"status":"success","data":{"resultType":"vector","result":[{"metric":{}}]}}`,
 		`not json`,
 	} {
-		if _, ok := foldLevels([]byte(body), withoutFoldLevel(nil, "sum")); ok {
+		if _, ok := foldLevels([]byte(body), withoutFoldLevel(nil, "sum", false)); ok {
 			t.Errorf("read: %s", body)
 		}
 	}
-	if got := applyWithoutGrouping([]byte(`not json`), nil, "sum"); string(got) != "not json" {
+	if got := applyWithoutGrouping([]byte(`not json`), nil, "sum", false); string(got) != "not json" {
 		t.Fatalf("%s", got)
 	}
 }
@@ -219,13 +219,13 @@ func BenchmarkFoldWithoutMatrix(b *testing.B) {
 	b.Run("typed", func(b *testing.B) {
 		b.ReportAllocs()
 		for i := 0; i < b.N; i++ {
-			applyWithoutGrouping(body, []string{"pod", "_stream"}, "avg")
+			applyWithoutGrouping(body, []string{"pod", "_stream"}, "avg", true)
 		}
 	})
 	b.Run("generic", func(b *testing.B) {
 		b.ReportAllocs()
 		for i := 0; i < b.N; i++ {
-			applyWithoutGroupingGeneric(body, []string{"pod", "_stream"}, "avg")
+			applyWithoutGroupingGeneric(body, []string{"pod", "_stream"}, "avg", true)
 		}
 	})
 }

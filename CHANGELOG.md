@@ -29,6 +29,51 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   its default (the whole range is charted). A longer horizon reads more lines on the first request of a selector and
   holds more state; the new limit is in the limits registry. Snapshots written by the earlier version are not read.
 
+### Fixed
+
+- A `| regexp` named group that matched nothing, or took no part in the match (an optional group, a branch of an
+  alternation not taken), is again a label with an empty value on every line the regexp matched, as in Loki.
+  `sum by (g) (count_over_time({app="a"} | regexp "\"owner\":\"(?P<g>[^\"]*)\"" [5m]))` answered the lines
+  whose owner is empty in the series `{}` with the lines that have no owner; it answers them in `{g=""}` now, apart
+  from `{}`. `sum by (g) (count_over_time({app="a"} | regexp "(?P<g>zzz_never)?" [5m]))` answered `{}` and answers
+  `{g=""}`; `sum by (oid, kind) (count_over_time({app="a"} | regexp "orderId: (?P<oid>[0-9a-f-]{36})(, error:
+  (?P<kind>[A-Z_]+))?" [5m]))` names `kind=""` on the lines without the optional part where it left the label out.
+  The stream labels of a log answer (`{app="a"} | regexp "..."`, with or without `| g=""`) and the series of an
+  ungrouped range function carry the empty label the same way. A line the regexp does not match keeps its labels,
+  as before. The proxy sends such a regexp wrapped in a marker group (`extract_regexp "(?P<__lvp_rm_…>…)"`, or a
+  `format if (_msg:~"…")` marker for a regexp that matches the empty string under an anchor) and groups a stats
+  read by the marker too, which it never answers; a regexp none of whose named groups can be empty is sent and
+  read as before, and one that matches every line needs no marker. A `| json` key with an empty value and an empty
+  `| logfmt` value are unchanged (see the known differences).
+- A `| pattern` placeholder between two literals that captures nothing is a label with an empty value, as in Loki,
+  and a line that starts with a quote is read as Loki reads it. `sum by (g) (count_over_time({app="a"} | pattern
+  `<_>"owner":"<g>"<_>` [5m]))` answered the lines with `"owner":""` in `{g=","}` on a JSON line (VictoriaLogs'
+  extract pipe read the closing quote as the start of a quoted string) or in `{}` on a line such as `"owner":"", x`,
+  and gave `"owner":"bob", x` no label at all; it answers `{g=""}` and `{g="bob"}` now. A leading literal must start
+  the line, as in Loki, where VictoriaLogs' extract found it anywhere. A pattern that starts with a placeholder and
+  whose literals begin and end outside a word is still sent as VictoriaLogs' extract pipe, its placeholders written
+  with the `plain` option, followed by a marker per named placeholder (`format if (g:"" and seq(...)) "1" as
+  <marker>`, written where the placeholder is empty and the line holds the literals before it in order) and, for a
+  placeholder another literal follows, a second extract that gives it the rest of the line where that literal is
+  missing, as Loki does; the searches run on the rows whose placeholder is empty alone, and a stats read groups by
+  the marker of each placeholder it groups by, which it never answers. On a 300,000-line nginx corpus
+  (VictoriaLogs v1.56.0) the pipes cost 8-10% over the bare extract pipe. Any other pattern (a leading literal, a
+  literal that ends in a letter, digit or underscore) is sent as its regexp (`extract_regexp`, each placeholder a
+  lazy group up to its literal, each literal after a placeholder in a marker group). The log answer's stream labels
+  and the ungrouped range function's series carry the empty label the same way.
+- The empty label of a `| regexp` group, a `| pattern` placeholder or a `label_format` template follows the rest of
+  the pipeline as it does in Loki: `| drop g` and `| drop g=""` take it out, `| keep app` leaves it out and
+  `| keep g` keeps it, `| label_format h=g` moves it to `h`, and a `sum without (env)` leaves it out of its series
+  (Loki's `without` builds a series without the labels whose value is empty). A line filter whose text spells a
+  stage (`!= "x | format ... as z q"`) sets no label.
+- A `label_format` template that renders nothing writes its label with an empty value, as in Loki. `sum by (x)
+  (count_over_time({app="a"} | json | label_format x="{{.platform}}" [5m]))` answered the lines without a
+  platform key in `{}`; it answers them in `{x=""}` now, and `label_format x="{{.owner}}"` answers the lines whose
+  owner is empty or absent in `{x=""}`, after `| json` and `| logfmt`, on the ordered JSON evaluator, the stats
+  routes and the log routes (`{app="a"} | logfmt | label_format x="{{.key}}"` carries `x=""` where the key is
+  missing). A rename (`label_format x=src`) writes its label only where the source is, as before, and a template
+  that calls a function was already answered so.
+
 ## [2.494.3] - 2026-12-22
 
 ### Changed

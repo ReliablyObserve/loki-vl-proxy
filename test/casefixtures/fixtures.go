@@ -481,10 +481,26 @@ func semanticsStreamsRest() []Stream {
 			// A JSON object with an empty value, one with a value and one without the key (semantics/json-empty-value-label-series):
 			// Loki answers the empty `a` as a series of its own, the proxy merges it into the series without the label.
 			Name:    "json-empty",
-			Cases:   []string{"semantics/json-empty-value-label-series"},
+			Cases:   []string{"semantics/json-empty-value-label-series", "semantics/label-format-empty-value-label"},
 			Labels:  m{"app": "json-empty"},
 			Entries: lines(`{"a":""}`, `{"a":"x"}`, `{"b":1}`),
 			Route:   RouteLokiPushRaw,
+		},
+		{
+			// Lines whose owner key is empty, has a value or is absent, and an order id with and without a reason
+			// (semantics/regexp-empty-group-label, semantics/pattern-empty-capture-label): a regexp group or a pattern
+			// placeholder that matched nothing is the series {g=""}.
+			Name:   "regexp-empty",
+			Cases:  []string{"semantics/regexp-empty-group-label", "semantics/pattern-empty-capture-label"},
+			Labels: m{"app": "regexp-empty"},
+			Entries: lines(
+				`"owner":"", x`,
+				`"owner":"bob", x`,
+				`owner none`,
+				`orderId: 123e4567-e89b-12d3-a456-426614174000, reason: TIMEOUT`,
+				`orderId: 123e4567-e89b-12d3-a456-426614174001`,
+			),
+			Route: RouteLokiPushRaw,
 		},
 		{
 			// Keys named like OpenTelemetry attributes on the line only (host_id is host.id under -label-style=underscores):

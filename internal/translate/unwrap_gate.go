@@ -234,7 +234,13 @@ func unwrapPipeWritesText(pipe, field string) bool {
 			if strings.HasPrefix(pipe, "| extract_regexp ") {
 				return slices.Contains(SharedRegexpCaptureNames(pat), field)
 			}
-			return strings.Contains(pat, "<"+field+">")
+			// The lowering writes a pattern's placeholders with the plain option (ExtractPatternStage).
+			for _, placeholder := range [2]string{"<" + field + ">", "<plain:" + field + ">"} {
+				if strings.Contains(pat, placeholder) {
+					return true
+				}
+			}
+			return false
 		}
 	}
 	return false

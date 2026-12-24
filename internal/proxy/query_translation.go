@@ -826,9 +826,10 @@ func (p *Proxy) cacheTranslation(configured *LabelTranslator, cacheKey, translat
 }
 
 var (
-	jsonParserStageRE   = regexp.MustCompile(`\|\s*json(?:\s+[^|]+)?`)
-	logfmtParserStageRE = regexp.MustCompile(`\|\s*logfmt(?:\s+[^|]+)?`)
-	regexpParserStageRE = regexp.MustCompile(`\|\s*regexp\b`)
+	jsonParserStageRE    = regexp.MustCompile(`\|\s*json(?:\s+[^|]+)?`)
+	logfmtParserStageRE  = regexp.MustCompile(`\|\s*logfmt(?:\s+[^|]+)?`)
+	regexpParserStageRE  = regexp.MustCompile(`\|\s*regexp\b`)
+	patternParserStageRE = regexp.MustCompile(`\|\s*pattern\b`)
 
 	// logqlOffsetRE matches the "offset <duration>" clause that appears after a
 	// range window bracket, e.g. "[5m] offset 1h". Capture group 1 is the
@@ -1706,28 +1707,14 @@ func (p *Proxy) fetchBareParserMetricSeries(ctx context.Context, originalQuery s
 		return nil, err
 	}
 
-	params := url.Values{}
 	rowLimit, err := p.manualMetricRowBudget()
 	if err != nil {
 		return nil, err
 	}
-	// Stream complete bounded input; sorting at VL retains every candidate row.
 	// A metric checked for JSON parser errors marks the lines VictoriaLogs
 	// cannot vouch for in the same read; the mark is taken off each row below.
 	jsonCheck := jsonErrorCheckFrom(ctx)
-	params.Set("query", jsonCheck.rawRowsQuery(logsqlQuery)+" | limit "+strconv.Itoa(rowLimit+1))
-	if start != "" {
-		params.Set("start", formatVLTimestamp(start))
-	}
-	if end != "" {
-		if endNanos, ok := parseFlexibleUnixNanos(end); ok {
-			params.Set("end", time.Unix(0, endNanos).Add(time.Nanosecond).UTC().Format(time.RFC3339Nano))
-		} else {
-			params.Set("end", formatVLTimestamp(end))
-		}
-	}
-
-	resp, err := p.vlPost(ctx, "/select/logsql/query", params)
+	resp, err := p.vlPost(ctx, "/select/logsql/query", bareParserRawRowsParams(jsonCheck, logsqlQuery, rowLimit, start, end))
 	if err != nil {
 		return nil, err
 	}
@@ -1768,6 +1755,8 @@ func (p *Proxy) fetchBareParserMetricSeries(ctx context.Context, originalQuery s
 	// query and are part of Loki's series identity even without a filter after
 	// the parser, so they are kept whatever the pipeline looks like.
 	captureLabels := logqlpkg.ParserCaptureLabels(spec.baseQuery)
+	// The labels a label_format writes are part of the identity only with the other parsed labels.
+	captureSets := withoutFormatSets(queryCaptureSets(spec.baseQuery), !includeParsedInMetric)
 	alikeLogfmt, alikeLineOrder := p.rawLineOrderAlikeKeys(originalQuery, spec, includeParsedInMetric)
 
 	rows, badRows := 0, 0
@@ -1822,6 +1811,11 @@ func (p *Proxy) fetchBareParserMetricSeries(ctx context.Context, originalQuery s
 			emptyLabels = lineOrderAlikeKeys(lt, entry, desc.rawLabels, alikeLogfmt)
 		}
 		p.addBareParserMetricFields(metric, entry, desc, spec.unwrapField, exposure, captureLabels, includeParsedInMetric, exposureCache, smBuf, pfBuf)
+		if len(captureSets) > 0 {
+			// A capture the regexp set to "" on this line: Loki's series carries it.
+			setEmptyCaptures(captureSets, func(field string) string { return asString(entry[field]) },
+				func(field string) bool { return asString(entry[field]) != "" }, nil, metric, desc.rawLabels, metric)
+		}
 		for _, label := range emptyLabels {
 			metric[label] = "" // Loki's json parser keeps a first key's empty value
 		}
@@ -1859,6 +1853,25 @@ func (p *Proxy) fetchBareParserMetricSeries(ctx context.Context, originalQuery s
 	}
 
 	return sortedBareParserSeries(ctx, seriesByKey)
+}
+
+// bareParserRawRowsParams are the form values of the raw-row read of fetchBareParserMetricSeries: the query with
+// the JSON parser error mark and the row budget as its limit (the complete bounded input is streamed; sorting at
+// VictoriaLogs retains every candidate row), and the window; the end is the instant after Loki's inclusive one.
+func bareParserRawRowsParams(jsonCheck *jsonErrorCheck, logsqlQuery string, rowLimit int, start, end string) url.Values {
+	params := url.Values{}
+	params.Set("query", jsonCheck.rawRowsQuery(logsqlQuery)+" | limit "+strconv.Itoa(rowLimit+1))
+	if start != "" {
+		params.Set("start", formatVLTimestamp(start))
+	}
+	if end != "" {
+		if endNanos, ok := parseFlexibleUnixNanos(end); ok {
+			params.Set("end", time.Unix(0, endNanos).Add(time.Nanosecond).UTC().Format(time.RFC3339Nano))
+		} else {
+			params.Set("end", formatVLTimestamp(end))
+		}
+	}
+	return params
 }
 
 // sortedBareParserSeries is the series of the raw evaluator's read in the order of their keys (canonicalLabelsKey of
@@ -2079,6 +2092,20 @@ func (p *Proxy) fetchBareParserMetricSeriesViaHits(
 	return series, true, err
 }
 
+// bareParserStatsGroup is the by() list of a bare parser's stats read: the stream, the captures the query names and,
+// for a capture a regexp or pattern stage sets, its marker (translate.LabelsWithCaptureMarkers, from the query's typed
+// capture sets); the groups that hold a marker carry the captures they have no value for as "" (setEmptyGroupCaptures).
+func bareParserStatsGroup(captureLabels []string, captureSets []translate.CaptureSet) string {
+	group := "_stream"
+	for _, label := range captureLabels {
+		group += ", " + quoteLogsQLIdent(label)
+	}
+	for _, marker := range translate.LabelsWithCaptureMarkers(captureSets, captureLabels)[len(captureLabels):] {
+		group += ", " + quoteLogsQLIdent(marker)
+	}
+	return group
+}
+
 // fetchBareParserStatsBuckets fetches per-stream stats_query_range buckets for a
 // bare parser range metric, avoiding the raw log fetch and its row limit on long
 // ranges. statsAggFunc is the stats clause appended after "| stats by (_stream)",
@@ -2110,12 +2137,9 @@ func (p *Proxy) fetchBareParserStatsBuckets(
 	// identity, so VictoriaLogs groups by them next to the stream.
 	fetchStart := time.Unix(0, evalStart).Add(-spec.rangeWindow)
 	captureLabels := logqlpkg.ParserCaptureLabels(spec.baseQuery)
-	group := "_stream"
-	for _, label := range captureLabels {
-		group += ", " + quoteLogsQLIdent(label)
-	}
+	captureSets := queryCaptureSets(spec.baseQuery)
 	params := url.Values{}
-	by := " | stats by (" + group + ") "
+	by := " | stats by (" + bareParserStatsGroup(captureLabels, captureSets) + ") "
 	params.Set("query", logsqlQuery+pre+by+statsAggFunc+rowBucketPick(statsAggFunc, by))
 	setSlidingStatsRangeParams(params, fetchStart, time.Unix(0, evalEnd), bucket)
 	ctx = withExtremePickRead(ctx, statsAggFunc)
@@ -2187,6 +2211,9 @@ func (p *Proxy) fetchBareParserStatsBuckets(
 			if value := string(metricObj.Get(label).GetStringBytes()); value != "" {
 				metric[label] = value
 			}
+		}
+		if len(captureSets) > 0 {
+			setEmptyGroupCaptures(captureSets, fjObjMarkerValue(metricObj), captureLabels, metric)
 		}
 		// VictoriaLogs' derivation, for a stream without a level label (withLevelLessStreams).
 		if value := string(metricObj.Get(detectedLevelLabel).GetStringBytes()); value != "" {
@@ -2686,13 +2713,14 @@ func (p *Proxy) proxyBareParserMetricQuery(w http.ResponseWriter, r *http.Reques
 	p.writeBoundedBareParserMetric(w, r, start, originalQuery, series, evalNanos, evalNanos, int64(time.Second), spec, false)
 }
 
-// dropEmptyLabelValues removes labels whose value is empty and reports whether
-// any was removed. Loki's labels.Builder never keeps an empty value, while
-// VictoriaLogs groups an absent by() field as "".
-func dropEmptyLabelValues(labels map[string]string) bool {
+// dropEmptyLabelValues removes labels whose value is empty, the ones in keep aside, and reports whether any was
+// removed. VictoriaLogs groups an absent by() field as "", which is no label in Loki (a parsed key the line does not
+// hold); keep names the labels a stage of the query sets on every line, empty included (emptyLabelPlan), which Loki
+// keeps as `name=""`.
+func dropEmptyLabelValues(labels map[string]string, keep map[string]bool) bool {
 	dropped := false
 	for key, value := range labels {
-		if value == "" {
+		if value == "" && !keep[key] {
 			delete(labels, key)
 			dropped = true
 		}
@@ -2710,6 +2738,10 @@ type levelGroupingRequest struct {
 	// spelled are the labels a by() grouping of the typed query names, for a query that may name a stream label Loki
 	// keeps as written (fieldName); nil for any other.
 	spelled map[string]struct{}
+	// keepEmpty are the labels an answer keeps with an empty value (emptyLabelPlan), and marked the capture sets
+	// whose names a group keeps empty where it holds their marker (emptyLabelPlan).
+	keepEmpty map[string]bool
+	marked    []translate.CaptureSet
 }
 
 // fieldName is the Loki label a field of a stats answer is answered as (name is the translator's): the name a by()
@@ -2778,6 +2810,12 @@ func spelledGroupLabels(logql string) map[string]struct{} {
 	return out
 }
 
+// emptyLabelsKept is the labels a stats group keeps with an empty value: keepEmpty, and the names of the marked sets
+// whose marker the group holds (matched).
+func (req levelGroupingRequest) emptyLabelsKept(matched map[string]bool) map[string]bool {
+	return markedEmptyLabels(req.keepEmpty, req.marked, matched)
+}
+
 var byClauseRE = regexp.MustCompile(`\bby\s*\(([^)]*)\)`)
 
 // apply sets detected_level and level on one stats result's labels. A raw
@@ -2811,6 +2849,7 @@ func requestedLevelGrouping(logql string) levelGroupingRequest {
 	if mayNameKeptLabel(logql) {
 		req.spelled = spelledGroupLabels(logql)
 	}
+	req.keepEmpty, req.marked = emptyLabelPlan(logql)
 	if !strings.Contains(logql, "level") {
 		return req
 	}
@@ -2909,10 +2948,22 @@ func (p *Proxy) translateStatsResponseLabelsWithContext(ctx context.Context, bod
 			changed := false
 			hadStream := false
 			var stream map[string]string
+			var matched map[string]bool // the capture markers the group holds
 
 			metricVal.GetObject().Visit(func(k []byte, vv *fj.Value) {
 				key := string(k)
 				val := string(vv.GetStringBytes())
+				if translate.IsCaptureMarker(key) {
+					// The proxy's own: tells the labels its stage set from the ones it did not, never answered.
+					if val != "" {
+						if matched == nil {
+							matched = make(map[string]bool, 1)
+						}
+						matched[key] = true
+					}
+					changed = true
+					return
+				}
 				switch key {
 				case "__name__":
 					changed = true
@@ -2968,7 +3019,7 @@ func (p *Proxy) translateStatsResponseLabelsWithContext(ctx context.Context, bod
 					delete(syntheticLabels, "service_name")
 				}
 			}
-			if dropEmptyLabelValues(syntheticLabels) {
+			if dropEmptyLabelValues(syntheticLabels, levelGrouping.emptyLabelsKept(matched)) {
 				changed = true
 			}
 			if len(syntheticLabels) != beforeSyntheticCount {

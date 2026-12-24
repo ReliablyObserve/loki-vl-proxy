@@ -1,0 +1,95 @@
+id: semantics/pattern-empty-capture-label
+title: A pattern placeholder between two literals that captures nothing is an empty-valued label in Loki, a wrong value or no label on the proxy (fixed)
+proves:
+  - loki_api_v1_query_range
+  - loki_api_v1_query
+consumer: explore
+why: |
+  Loki's `| pattern` stage gives each placeholder the text up to the first
+  occurrence of the literal after it, the empty string when nothing stands
+  between them: `<_>"owner":"<g>"<_>` on `"owner":"", x` sets g="", and `sum by
+  (g) (count_over_time({app="regexp-empty"} | pattern `<_>"owner":"<g>"<_>` [5m]))`
+  answers `{g=""}` for those lines next to `{g="bob"}` and `{}`. A leading
+  literal must start the line; a placeholder whose literal is missing takes the
+  rest of the line and the placeholders after it stay unset (`orderId: <oid>,
+  reason: <g>` on `orderId: 1` sets oid alone); a placeholder at the end takes
+  the rest.
+
+  The proxy sent the stage as VictoriaLogs' extract pipe, which reads a
+  placeholder's text that starts with a quote as a quoted string: on a JSON line
+  `{"owner":"","platform":"ios"}` the placeholder captured `,` (the series
+  `{g=","}`), on `"owner":"", x` nothing, and a line starting with a quote
+  matched nothing at all (`"owner":"bob", x` gave no g). The pipe also finds a
+  leading literal anywhere in the line, where Loki needs it at the start.
+
+  Fixed: a pattern that starts with a placeholder and whose literals begin
+  and end outside a word (the common shape) is still sent as the extract pipe,
+  its placeholders written with the `plain` option (a value that starts with a
+  quote is text), followed by a marker per named placeholder, `format if
+  (name:"" and seq(<the literals before it>)) "1" as <marker>`, and, for a
+  placeholder another literal follows, a second extract that gives it the rest
+  of the line where that literal is missing, as Loki does; the searches run on
+  the rows whose placeholder is empty alone (8-10% over the bare extract pipe
+  on a 300,000-line nginx corpus, VictoriaLogs v1.56.0). Any other pattern (a
+  leading literal, a literal that ends in a word character) is sent as the
+  equivalent regexp (translate.PatternRegexp: `^`, each placeholder a lazy
+  group up to its literal or to the end, each literal after a placeholder in a
+  tail marker group). Both are read through the stage's capture set
+  (translate.CaptureSet): a named placeholder is set where the row holds a
+  value or its marker, a placeholder after a literal the line lacks stays
+  unset, and the markers join a stats grouping and are never answered. The
+  empty label follows a later drop, keep, label_format rename and a `without`
+  aggregation as in Loki (translate.CaptureSet.After). The typed lowering
+  writes these pipes and the proxy serves its text for the stage; the string
+  translator still sends the pattern as written. Measured on a stack (Loki
+  3.7.10, VictoriaLogs v1.56.0): `{}=7` for the sum above before the fix,
+  Loki's `{g=""}=1, {g="bob"}=1, {}=5` after it.
+request:
+  method: GET
+  path: /loki/api/v1/query
+  params:
+    query: 'sum by (g) (count_over_time({app="regexp-empty"} | pattern `<_>"owner":"<g>"<_>` [5m]))'
+    time: now
+  headers:
+    X-Scope-OrgID: "0"
+  precondition: |
+    The stream holds lines `"owner":"", x`, `"owner":"bob", x` and lines without
+    an owner key.
+  verify:
+    met_by: stack
+    evidence: "test/casefixtures writes the stream {app=\"regexp-empty\"} (stream regexp-empty) to Loki and VictoriaLogs before the verifier asks, in the daily report's seed step."
+corpus:
+  dimensions:
+    shapes:
+      - query: 'count_over_time({app="regexp-empty"} | pattern `<_>"owner":"<g>"<_>` [5m])'
+      - query: 'sum by (oid, g) (count_over_time({app="regexp-empty"} | pattern `orderId: <oid>, reason: <g>` [5m]))'
+      - query: 'sum by (a) (count_over_time({app="regexp-empty"} | pattern `no <a> here` [5m]))'
+      - query: '{app="regexp-empty"} | pattern `<_>"owner":"<g>"<_>`'
+      - query: '{app="regexp-empty"} | pattern `orderId: <oid>, reason: <g>`'
+compare:
+  mode: exact
+  fields: [status, series labels, values]
+  expect: |
+    The series {g=""} with the count of the lines whose owner is empty, {g="bob"},
+    and {} with the count of the lines the pattern does not match, as Loki
+    answers.
+gap:
+  status: fixed
+  fixed_by: "#2403"
+  impact: explore-visible
+  effort: M
+  area: 'the pipes of a | pattern stage (internal/translate/pattern_extract.go, internal/translate/pattern_regexp.go, internal/translate/capture_set.go), the lowering that writes them and the markers its groupings carry (internal/queryplan/lower/parser.go, internal/queryplan/lower/parsed_empty_labels.go, internal/queryplan/lower/vector_agg.go, internal/queryplan/lower/vector_agg_nested.go, internal/queryplan/lower/range_agg.go, internal/queryplan/lower/unwrap.go) and the capture sets the routes read (internal/proxy/parsed_empty_labels.go)'
+  loki: 'a placeholder between two literals captures the empty string; a leading literal starts the line; a placeholder after a missing literal stays unset'
+  proxy: 'VictoriaLogs'' extract read the closing quote as a quoted string ({g=","} or no label) and found a leading literal anywhere (fixed)'
+  planned_test: 'TestPatternEmptyCaptureLabelsMatchLoki (Loki''s recorded engine answers, VictoriaLogs v1.49.0 and v1.56.0 through the serve oracle; internal/proxy), TestPatternRegexp, TestExtractPatternStage and TestCaptureSetAfter (internal/translate), TestPlanShadow (internal/querycorpus, the rows served from the plan)'
+  visual: graph
+  visual_reason: 'explore-pattern-empty-capture-by groups the seeded api-gateway lines by a placeholder between two literals that captures nothing on the lines without an error key: Loki and the PR draw {rest=""} next to {} for the lines without the first literal; main counts those lines in {} and draws one series fewer'
+  clusters: []
+
+perf:
+  max_ratio: 2.0
+  target_ratio: 1.0
+  modes: [cold, warm, refresh]
+  locked: false
+  locked_since: null
+  effort_exception: null

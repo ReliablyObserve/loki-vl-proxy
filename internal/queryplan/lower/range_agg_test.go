@@ -138,6 +138,7 @@ func rangeAggLowering(t testing.TB, q string, prof rangeProfile) (lowered, legac
 	if err != nil {
 		t.Fatalf("%s: the lowered %s does not parse: %v", q, lowered, err)
 	}
+	want, got = patternTextsCompared(p, want, got) // a pattern stage's pipes and markers are the lowering's own
 	same = reflect.DeepEqual(want, got) && reflect.DeepEqual(post, wantPost)
 	if !same && (WritesKeepUnwrapIdentity(p) || WritesDynamicUnwrapIdentity(p)) {
 		// A keep before the unwrap, or a parser's labels, decide the series: the lowering groups by the labels the
@@ -256,6 +257,13 @@ func TestPlanRateText(t *testing.T) {
 		if got := op.(physical.VLQuery).Text; got != want {
 			t.Errorf("%s:\n got %.300s\nwant %.300s", c.q, got, want)
 		}
+	}
+	// A kept label a pattern stage sets: the stage's marker joins the groupings, as the translator writes them
+	// (semantics/pattern-empty-capture-label).
+	if op, err := Plan(rangeAggPlan(`rate({app="a"} | pattern "<a> <b>" | keep a [5m])`), Profile{}); err != nil {
+		t.Error(err)
+	} else if got, want := op.(physical.VLQuery).Text, `app:="a" `+patternPipe(`<a> <b>`)+` | fields _time, _msg, _stream, a | stats by (a`+patternMarkerSuffix(`<a> <b>`, "a")+`) count() as __lvp_inner | math __lvp_inner/300 as __lvp_rate | stats by (a`+patternMarkerSuffix(`<a> <b>`, "a")+`) sum(__lvp_rate)`; got != want {
+		t.Errorf("rate over a kept pattern label:\n got %s\nwant %s", got, want)
 	}
 	// A pattern filter that extracts goes after the chain, with the pipes of the query.
 	op, err := Plan(rangeAggPlan(`rate({app="a"} |> "<_> x <_> y" |= "k"[5m])`), Profile{})

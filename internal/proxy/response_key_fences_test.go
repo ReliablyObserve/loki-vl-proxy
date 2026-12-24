@@ -274,8 +274,10 @@ func TestResponseKeyFencesByteIdentical(t *testing.T) {
 			added += templateFunctionResponseKeyVersion(query)
 			// The regexp exact fence (semantics/regexp-line-filter-exact-below-vl-1-56) ends every chain.
 			added += regexpExactResponseKeyVersion(query)
-			// The listed logfmt row fence (semantics/unwrap-extraction-list-grouped-and-wide) ends the metric chains.
+			// The listed logfmt row fence (semantics/unwrap-extraction-list-grouped-and-wide) follows it on the metric chains.
 			added += listedLogfmtRowResponseKeyVersion(query, spelledOtherwise(query), containsWord(query, "logfmt", spelledOtherwise(query)))
+			// The parsed empty label fence (semantics/regexp-empty-group-label) ends every chain.
+			added += parsedEmptyLabelResponseKeyVersion(query)
 			oldCompatQuery += added
 			oldCompatRange += added
 			oldInner += added
@@ -288,7 +290,7 @@ func TestResponseKeyFencesByteIdentical(t *testing.T) {
 			if got := responseKeyFences(r, query, responseKeyInnerQueryRange); got != oldInner {
 				t.Errorf("inner query_range fences differ for %q (%s): got %q want %q", query, shape.name, got, oldInner)
 			}
-			if got, want := responseKeyFences(nil, query, responseKeyLogWindowShape), keepMetadataProjectionResponseKeyVersion(query)+dropReadResponseKeyVersion(query, spelledOtherwise(query))+keywordLabelResponseKeyVersion(query)+reservedFieldCaseResponseKeyVersion(query)+reservedFieldLabelResponseKeyVersion(query)+markerBytesLabelValueResponseKeyVersion(query)+numericEqualityResponseKeyVersion(query)+levelAfterStageResponseKeyVersion(query)+jsonLines+regexpExactResponseKeyVersion(query); got != want {
+			if got, want := responseKeyFences(nil, query, responseKeyLogWindowShape), keepMetadataProjectionResponseKeyVersion(query)+dropReadResponseKeyVersion(query, spelledOtherwise(query))+keywordLabelResponseKeyVersion(query)+reservedFieldCaseResponseKeyVersion(query)+reservedFieldLabelResponseKeyVersion(query)+markerBytesLabelValueResponseKeyVersion(query)+numericEqualityResponseKeyVersion(query)+levelAfterStageResponseKeyVersion(query)+jsonLines+regexpExactResponseKeyVersion(query)+parsedEmptyLabelResponseKeyVersion(query); got != want {
 				t.Errorf("window shape fences differ for %q: got %q want %q", query, got, want)
 			}
 			for _, f := range []string{
@@ -297,7 +299,7 @@ func TestResponseKeyFencesByteIdentical(t *testing.T) {
 				streamLevelSeriesResponseVersion, rankOverBinaryResponseVersion, rankOverBinaryLabelReplaceResponseVersion, unpackMetricResponseVersion,
 				markerBytesLabelValueResponseVersion, numericEqualityResponseVersion, numericSumStatsResponseVersion, skippedParsersResponseVersion,
 				levelAfterStageResponseVersion, otelLabelAfterParserResponseVersion, orderedLogfmtEvaluatorResponseVersion, templateFunctionResponseVersion, storedSpellingResponseVersion, regexpExactResponseVersion,
-				listedLogfmtRowResponseVersion,
+				listedLogfmtRowResponseVersion, parsedEmptyLabelResponseVersion,
 			} {
 				if strings.Contains(oldInner, f) {
 					fired[f] = true

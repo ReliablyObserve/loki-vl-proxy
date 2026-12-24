@@ -1,0 +1,52 @@
+id: semantics/ungrouped-metric-after-logfmt-label-format-drops-parsed-labels
+title: An ungrouped range function over `| logfmt | label_format` answers the stream's series without the parsed labels Loki names (open)
+pending: true
+proves:
+  - loki_api_v1_query_range
+  - loki_api_v1_query
+consumer: explore
+why: |
+  `count_over_time({app="l"} | logfmt | label_format x="{{.key}}" [5m])`
+  answers, on Loki, one series per set of parsed labels: `{app="l", key="v",
+  other="3", service_name="l", x="v"}`, `{app="l", other="1",
+  service_name="l", x=""}` and `{app="l", other="2", service_name="l", x=""}`
+  over lines `key=v other=3`, `key= other=1` and `other=2`. The proxy's
+  raw-row route answers the stream's series, the parsed labels left out:
+  `{app="l", service_name="l"}` for the lines with a key, and, since the
+  empty label_format label is kept (semantics/label-format-empty-value-label),
+  `{app="l", service_name="l", x=""}` for the lines without one. The same
+  query under `sum by (x)` answers as Loki does.
+
+  Recorded by TestLabelFormatEmptyValueLabelsMatchLoki (Loki's engine,
+  VictoriaLogs v1.49.0 and v1.56.0 through the serve oracle), whose
+  `logfmt-ungrouped` requests are held at this case.
+request:
+  method: GET
+  path: /loki/api/v1/query
+  params:
+    query: 'count_over_time({app="l"} | logfmt | label_format x="{{.key}}" [5m])'
+    time: now
+  headers:
+    X-Scope-OrgID: "0"
+  precondition: |
+    The stream holds lines `key=v other=3`, `key= other=1` and `other=2`.
+  verify:
+    blocked_by: fixture
+    reason: "the stream {app=\"l\"} with the logfmt lines is seeded by no fixture (test/casefixtures writes streams for the fixed cases only); the request is sent once a fixture holds the stream"
+compare:
+  mode: exact
+  fields: [series labels, values]
+  expect: |
+    One series per set of parsed labels, x included, as Loki answers (not met:
+    the stream's series, with x only where it is empty).
+gap:
+  status: open
+  impact: explore-visible
+  effort: M
+  area: 'internal/proxy query_translation.go fetchBareParserMetricSeries (the parsed labels of a logfmt line after a label_format are not part of the series)'
+  loki: 'the series of an ungrouped range function carry every parsed label of the line'
+  proxy: 'the stream''s series, with the label_format label only where it is empty'
+  planned_test: 'TestLabelFormatEmptyValueLabelsMatchLoki (internal/proxy) holds the logfmt-ungrouped requests at this case'
+  visual: none
+  visual_reason: 'the series are fewer than Loki''s; the counts add up to the same total'
+  clusters: []

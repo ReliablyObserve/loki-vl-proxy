@@ -5069,6 +5069,59 @@
      ]
     }
    ]
-  }
+  },
+  "parsed-empty-label": {
+  "description": "Parsed labels with an empty value (PR for semantics/regexp-empty-group-label, semantics/pattern-empty-capture-label and semantics/label-format-empty-value-label): a `| regexp` whose named group can match nothing is sent wrapped in a marker group and the stats group by the marker, a `| pattern` runs as an anchored regexp with a tail marker per literal instead of VictoriaLogs' extract pipe, and a `label_format` template that renders nothing keeps its label. E1 and E3 count the nginx access lines by a regexp group that is empty on the v1 API paths and by a pattern placeholder, E2 and E4 are the log queries, E5 groups by a label_format label that is empty on every line. Run with the control set.",
+  "ranges": [
+   "1h"
+  ],
+  "shapes": [
+   {
+    "name": "E1 count by an optional regexp group",
+    "query": "sum by (v2) (count_over_time({app=\"nginx-ingress\"} | regexp \"\\\"[A-Z]+ /api(?P<v2>/v2)?/\" [5m]))",
+    "covers": [
+     "semantics/regexp-empty-group-label",
+     "loki_api_v1_query_range"
+    ]
+   },
+   {
+    "name": "E3 count by a pattern placeholder",
+    "query": "sum by (method) (count_over_time({app=\"nginx-ingress\"} | pattern \"<_> - <_> [<_>] \\\"<method> <_>\\\" <_>\" [5m]))",
+    "covers": [
+     "semantics/pattern-empty-capture-label",
+     "loki_api_v1_query_range"
+    ]
+   },
+   {
+    "name": "E2 logs, optional regexp group",
+    "query": "{app=\"nginx-ingress\"} | regexp \"\\\"[A-Z]+ /api(?P<v2>/v2)?/\"",
+    "logs": true,
+    "limit": 100,
+    "covers": [
+     "semantics/regexp-empty-group-label",
+     "loki_api_v1_query_range"
+    ]
+   },
+   {
+    "name": "E4 logs, pattern with literals",
+    "query": "{app=\"nginx-ingress\"} | pattern \"<_> \\\"<method> <path> HTTP/1.1\\\" <status> <_>\"",
+    "logs": true,
+    "limit": 100,
+    "covers": [
+     "semantics/pattern-empty-capture-label",
+     "loki_api_v1_query_range"
+    ]
+   },
+   {
+    "name": "E5 count by a label_format label that renders empty",
+    "query": "sum by (x, method) (count_over_time({app=\"nginx-ingress\"} | pattern \"<_> \\\"<method> <_>\\\" <_>\" | label_format x=\"{{.referer}}\" [5m]))",
+    "covers": [
+     "semantics/label-format-empty-value-label",
+     "semantics/pattern-empty-capture-label",
+     "loki_api_v1_query_range"
+    ]
+   }
+  ]
+ }
  }
 }

@@ -19,6 +19,7 @@ import (
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/lower"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/physical"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translate"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translator"
 )
 
@@ -584,7 +585,7 @@ func preserveMetricStreamIdentity(originalLogQL, translatedLogsQL string, withou
 	// series it yields: the identity is that of the expression under it.
 	metric := stripLabelTransforms(originalLogQL)
 	if len(withoutLabels) > 0 || isBareMetricFunctionQuery(strings.TrimSpace(metric)) {
-		return addStatsByStreamClause(translatedLogsQL, logqlpkg.ParserCaptureLabels(metric))
+		return addStatsByStreamClause(translatedLogsQL, logqlpkg.ParserCaptureLabels(metric), metricCaptureSets(metric))
 	}
 	return translatedLogsQL
 }
@@ -618,7 +619,7 @@ func isBareMetricFunctionQuery(logql string) bool {
 // Loki gives it: the stream, its level and the detected_level Loki derives for
 // every entry, and every label a `| regexp` or `| pattern` stage extracted
 // (captureLabels), which Loki counts as part of the series.
-func addStatsByStreamClause(logsqlQuery string, captureLabels []string) string {
+func addStatsByStreamClause(logsqlQuery string, captureLabels []string, sets []translate.CaptureSet) string {
 	idx := strings.Index(logsqlQuery, "| stats ")
 	if idx < 0 {
 		return logsqlQuery
@@ -627,6 +628,11 @@ func addStatsByStreamClause(logsqlQuery string, captureLabels []string) string {
 	group := "_stream, level"
 	for _, label := range captureLabels {
 		group += ", " + quoteLogsQLIdent(label)
+	}
+	// A capture a regexp or pattern stage sets: its marker joins the grouping (translate.LabelsWithCaptureMarkers,
+	// from the query's typed capture sets).
+	for _, marker := range translate.LabelsWithCaptureMarkers(sets, captureLabels)[len(captureLabels):] {
+		group += ", " + quoteLogsQLIdent(marker)
 	}
 	grouped := logsqlQuery[:statsStart] + "by (" + group + ") " + logsqlQuery[statsStart:]
 	if strings.Contains(withoutDerivedLevelChain(logsqlQuery), "| unpack_json") {
@@ -698,6 +704,8 @@ func (p *Proxy) rankingRelabel(w http.ResponseWriter, r *http.Request, endpoint 
 // answerInstantMetricPostAggregation is handleInstantMetricPostAggregation with the label_replace calls around the
 // ranking read (rankingRelabel), applied to the answer last.
 func (p *Proxy) answerInstantMetricPostAggregation(w http.ResponseWriter, r *http.Request, start time.Time, originalQuery string, postAgg instantMetricPostAgg, relabel labelTransforms) {
+	// The capture sets of the query's regexp and pattern stages, for the stats readers (captureSetsFrom).
+	r = r.WithContext(withCaptureSets(r.Context(), metricCaptureSets(originalQuery)))
 	// Parse the inner LogQL expression to drive routing via typed AST.
 	parsedInner, _ := parseLogQLExpr(r.Context(), postAgg.inner)
 
@@ -856,6 +864,7 @@ func (p *Proxy) answerInstantMetricPostAggregation(w http.ResponseWriter, r *htt
 // handleRangeMetricPostAggregation handles topk/bottomk/sort at /query_range by
 // fetching the full matrix from VL and ranking at each evaluation timestamp.
 func (p *Proxy) handleRangeMetricPostAggregation(w http.ResponseWriter, r *http.Request, start time.Time, originalQuery string, postAgg instantMetricPostAgg) {
+	r = r.WithContext(withCaptureSets(r.Context(), metricCaptureSets(originalQuery)))
 	// A range the settled steps cache evaluates is recorded with its request.
 	relabel, r, ok := p.rankingRelabel(w, r, "query_range", start, queryStepsSilent(r.Context()), originalQuery)
 	if !ok {
@@ -1105,7 +1114,7 @@ func (p *Proxy) applyOuterPostAggregation(w http.ResponseWriter, r *http.Request
 	for layer := outer; layer != nil; layer = layer.outer {
 		switch {
 		case layer.name == "sum" || layer.name == "avg" || layer.name == "min" || layer.name == "max" || layer.name == "count":
-			body = applyWithoutGrouping(body, foldExcludeLabels(body, layer.group), layer.name)
+			body = applyWithoutGrouping(body, foldExcludeLabels(body, layer.group), layer.name, layer.group != nil && layer.group.Without)
 		case matrix:
 			body = applyMatrixSortTopkAgg(body, *layer)
 		default:

@@ -156,13 +156,33 @@ func (p planProfile) operandTranslate(q string) (string, error) {
 	return lower.QuoteKeywordFieldText(s), nil
 }
 
+// operandReference is the proxy's translation of an operand (operandTranslate), or the lowering's text where the
+// handlers serve the operand from the plan: a regexp or pattern stage sent with its capture markers
+// (lower.WritesParsedEmptyLabels; lowerMetric serves the operand's own construct, the translator writes the stage as
+// written).
+func (p planProfile) operandReference(q string) (string, error) {
+	if expr, err := logql.Parse(q); err == nil {
+		if plan, err := queryplan.Build(expr, queryplan.Inputs{}); err == nil {
+			queryplan.Resolve(plan)
+			if re, pat := lower.WritesParsedEmptyLabels(plan); re || pat {
+				if op, err := lower.PlanQuery(q, plan, p.lowerProfile()); err == nil {
+					if vq, ok := op.(physical.VLQuery); ok {
+						return vq.Text, nil
+					}
+				}
+			}
+		}
+	}
+	return p.operandTranslate(q)
+}
+
 // routedQuery is the query as the handlers route it: the request's rewrite and validation (handlerText).
 func routedQuery(q string) string { return handlerText(q) }
 
 // proxyReference is the proxy's route for q under the profile: the operators, the operand's request, and whether
 // the proxy routes the query at all.
 func proxyReference(q string, prof planProfile) (want physical.Op, operand string, routed bool, err error) {
-	return proxy.PostAggregationPhysical(routedQuery(q), prof.operandTranslate)
+	return proxy.PostAggregationPhysical(routedQuery(q), prof.operandReference)
 }
 
 // checkProxyEvaluated holds the lowering of a ranking to the proxy's route: the same operators (physical.Equal) and
@@ -197,7 +217,7 @@ func checkProxyEvaluated(q string, prof planProfile, got physical.Op) string {
 // depth of a chain, and the lowering must not write the translator's text for the whole query, which is not the
 // route's reading. It returns "" or what differs.
 func checkBinaryRoute(q string, prof planProfile, got physical.Binary) string {
-	want, leaves, routed, err := proxy.BinaryOperandLeaves(routedQuery(q), prof.operandTranslate)
+	want, leaves, routed, err := proxy.BinaryOperandLeaves(routedQuery(q), prof.operandReference)
 	switch {
 	case err != nil:
 		return fmt.Sprintf("%s: %q: lowered, the proxy's binary route fails: %v", prof.name, q, err)

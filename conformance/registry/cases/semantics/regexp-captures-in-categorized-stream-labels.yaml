@@ -1,0 +1,61 @@
+id: semantics/regexp-captures-in-categorized-stream-labels
+title: A categorized log answer carries a regexp capture in the stream labels where Loki keeps it in the entry's parsed category (open)
+pending: true
+proves:
+  - loki_api_v1_query_range
+consumer: explore
+why: |
+  With `X-Loki-Response-Encoding-Flags: categorize-labels`, Loki answers
+  `{app="a"} | regexp "\"owner\":\"(?P<g>[^\"]*)\""` with the stream's own
+  labels (`{app="a", service_name="a"}`) and each entry's capture under its
+  `parsed` category (`{g="bob"}`, `{g=""}`). Without the line field exposure
+  of the Loki-compatible profile (the configuration of the proxy's recorded
+  differential tests: structured metadata emitted, no `-metadata-field-mode`),
+  the proxy merges the captures of a `| regexp` stage into the stream labels
+  of a categorized answer as well (mergeExtractedStreamLabels, the capture
+  fields it is given), so the entries of one stream are answered as three
+  streams: `{app="a", service_name="a"}`, `{app="a", g="bob",
+  service_name="a"}` and `{app="a", g="", service_name="a"}`, each entry
+  still carrying its `parsed` category. The same request on a stack running
+  `-label-style=underscores -metadata-field-mode=translated
+  -emit-structured-metadata=true` (Loki 3.7.10, VictoriaLogs v1.56.0)
+  answers as Loki does.
+
+  Recorded by TestRegexpEmptyGroupLabelsMatchLoki (Loki's engine, VictoriaLogs
+  v1.49.0 and v1.56.0 through the serve oracle), whose categorized log requests
+  are held at this case; the answers without the flag match Loki's.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: '{app="a"} | regexp "\"owner\":\"(?P<g>[^\"]*)\""'
+    start: now-10m
+    end: now
+    limit: "100"
+    direction: backward
+  headers:
+    X-Scope-OrgID: "0"
+    X-Loki-Response-Encoding-Flags: categorize-labels
+  precondition: |
+    The stream holds lines `"owner":"", x`, `"owner":"bob", x` and lines without
+    an owner key; the proxy runs without -metadata-field-mode=translated.
+  verify:
+    blocked_by: fixture
+    reason: "the stream {app=\"a\"} with the owner lines is seeded by no fixture (test/casefixtures writes streams for the fixed cases only), and the request needs a proxy without -metadata-field-mode=translated, which the compose proxy the verifier asks runs with"
+compare:
+  mode: exact
+  fields: [streams.stream labels, entries.parsed]
+  expect: |
+    One stream per set of stream labels, each capture under the entry's parsed
+    category (not met: the captures split the stream).
+gap:
+  status: open
+  impact: api-only
+  effort: S
+  area: 'internal/proxy stream_processing.go mergeExtractedStreamLabels and loki_profile.go streamLabelMerge (the capture fields kept for a categorized answer without the exposure)'
+  loki: 'the stream labels of a categorized answer are the stream''s; a capture is in the entry''s parsed category'
+  proxy: 'a regexp capture joins the stream labels too, in the configuration without the line field exposure'
+  planned_test: 'TestRegexpEmptyGroupLabelsMatchLoki (internal/proxy) holds the categorized log requests at this case'
+  visual: none
+  visual_reason: 'the answer is the same set of entries and parsed labels; only the grouping into streams differs'
+  clusters: []

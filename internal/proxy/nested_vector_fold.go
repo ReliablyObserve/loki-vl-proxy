@@ -21,7 +21,7 @@ import (
 func applyWithoutChain(body []byte, withoutLabels []string, logql, withoutOp string) []byte {
 	chain, ok := withoutAggregationChain(logql)
 	if !ok {
-		return applyWithoutGrouping(body, withoutLabels, withoutOp)
+		return applyWithoutGrouping(body, withoutLabels, withoutOp, true)
 	}
 	levels := make([]foldLevel, len(chain))
 	for i, level := range chain {
@@ -45,7 +45,7 @@ func applyWithoutChain(body []byte, withoutLabels []string, logql, withoutOp str
 				}
 			}
 		}
-		body = applyWithoutGroupingGeneric(body, exclude, string(level.Op))
+		body = applyWithoutGroupingGeneric(body, exclude, string(level.Op), level.Grouping.Without)
 	}
 	return body
 }
@@ -55,7 +55,7 @@ func applyWithoutChain(body []byte, withoutLabels []string, logql, withoutOp str
 func foldLevelOf(agg *logqlpkg.VectorAggregation) foldLevel {
 	switch {
 	case agg.Grouping != nil && agg.Grouping.Without:
-		return withoutFoldLevel(agg.Grouping.Labels, string(agg.Op))
+		return withoutFoldLevel(agg.Grouping.Labels, string(agg.Op), true)
 	case agg.Grouping != nil:
 		return byFoldLevel(agg.Grouping.Labels, string(agg.Op))
 	}

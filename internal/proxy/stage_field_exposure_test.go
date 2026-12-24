@@ -73,7 +73,8 @@ func (stageFieldsBackend) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		row["msg"], row["user"], row["status"] = "login ok", "u1", "200"
 	}
 	for marker, fields := range map[string][2]string{
-		"extract_regexp":                        {"who", "u1"},
+		"(?P<who>":                              {"who", "u1"},
+		"(?P<m>":                                {"m", "login ok"},
 		"| extract ":                            {"m", "login ok"},
 		`as x`:                                  {"x", "gen"},
 		`" as l`:                                {"l", "{{ __line__ }}"},

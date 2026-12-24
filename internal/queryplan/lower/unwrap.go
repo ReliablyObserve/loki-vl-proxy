@@ -318,6 +318,9 @@ func unwrapConv(u *queryplan.Unwrap) (conv string, ok bool) {
 // unwrapQuery collects the pipes of an unwrap aggregation and what its groupings need.
 type unwrapQuery struct {
 	pipes []string
+	// captureSets are the capture sets of the log query's regexp and pattern stages that carry a marker
+	// (metricLog.captureSets): a stats grouped by a label one sets groups by its marker too.
+	captureSets []translate.CaptureSet
 	// chain and service say a stats pipe groups by detected_level or service_name, which the query derives.
 	chain, service bool
 	// squares says the pipes square the deviation themselves (a stdvar under a vector aggregation without a clause).
@@ -410,6 +413,13 @@ func (q *unwrapQuery) stats(by []string, empty bool, fn logsql.StatsFunc, alias 
 		// An extraction list's identity reads detected_level as stored; a clause that names it derives it.
 		q.chain = q.chain || f == translate.DetectedLevelLabel && (!q.listed || slices.Contains(q.clause, f))
 		q.service = q.service || f == "service_name"
+	}
+	// A key a regexp or pattern stage sets: the stage's markers join the grouping, as the string translator writes it
+	// (translate.ByLabelsWithCaptureMarkers), ahead of the detected_level the identity appends.
+	if len(by) > 0 && len(q.captureSets) > 0 {
+		for _, marker := range translate.LabelsWithCaptureMarkers(q.captureSets, by)[len(by):] {
+			keys = append(keys, logsql.GroupKey{Field: marker})
+		}
 	}
 	if hasField(by, "_stream") && hasField(by, "level") && !hasField(by, translate.DetectedLevelLabel) {
 		keys = append(keys, logsql.GroupKey{Field: translate.DetectedLevelLabel})
@@ -508,7 +518,7 @@ func unwrapRange(ra *queryplan.RangeAgg, prof Profile) (physical.Op, error) {
 	}
 	// The pipes start in room a query rarely outgrows.
 	var pipeBuf [4]string
-	q := unwrapQuery{parser: log.parser, unpacked: log.unpacked(), pipes: pipeBuf[:0]}
+	q := unwrapQuery{parser: log.parser, unpacked: log.unpacked(), pipes: pipeBuf[:0], captureSets: log.captureSets}
 	q.kept, q.keptSet = keptIdentity(ra.In, prof)
 	if prof.RootIdentity && !rate && !prof.StreamIdentity {
 		q.withRootIdentity(ra, u.Label)
@@ -839,7 +849,7 @@ func unwrapVectorStats(va *queryplan.VectorAgg, ra *queryplan.RangeAgg, prof Pro
 	}
 	// The pipes start in room a query rarely outgrows.
 	var pipeBuf [4]string
-	q := unwrapQuery{parser: log.parser, unpacked: log.unpacked(), pipes: pipeBuf[:0]}
+	q := unwrapQuery{parser: log.parser, unpacked: log.unpacked(), pipes: pipeBuf[:0], captureSets: log.captureSets}
 	q.kept, q.keptSet = keptIdentity(ra.In, prof)
 	if !prof.StreamIdentity {
 		q.withDynamicIdentity(va, ra, u.Label, labels, prof.IdentityAhead)
@@ -911,7 +921,7 @@ func (q *unwrapQuery) vectorRate(op logql.VectorOp, fn logsql.StatsFunc, seconds
 	if ident == nil {
 		ident = seriesIdentity(q.parser)
 	}
-	pipes := rateVectorPipes(vectorStats(op, fn, true, seconds, labels, without, ident), op, labels, log, true)
+	pipes := rateVectorPipes(withCaptureMarkerKeys(vectorStats(op, fn, true, seconds, labels, without, ident), log.captureSets), op, labels, log, true)
 	for i, p := range pipes {
 		if st, ok := p.(logsql.PipeStats); ok {
 			q.chain = q.chain || groupsBy(st, translate.DetectedLevelLabel)

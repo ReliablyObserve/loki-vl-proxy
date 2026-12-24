@@ -191,7 +191,9 @@ func withoutKeptOriginals(text string) string {
 	return keptOriginalParser.ReplaceAllString(text, "$1")
 }
 
-var keptOriginalParser = regexp.MustCompile(`(\| (?:unpack_json|unpack_logfmt|extract|extract_regexp)(?: [^|]*?)?) keep_original_fields`)
+// The pipe's arguments may hold a quoted string with a pipe character in it (a pattern read as a regexp with an
+// alternation): a quoted string is skipped whole.
+var keptOriginalParser = regexp.MustCompile(`(\| (?:unpack_json|unpack_logfmt|extract|extract_regexp)(?: (?:"(?:[^"\\]|\\.)*"|[^|"])*?)?) keep_original_fields`)
 
 // TestLevelAfterStageTypedPair holds the VictoriaLogs oracle's pair of a filter on detected_level after a stage to
 // the translator's text of the hoisted spelling, which VictoriaLogs must read as the plan's: for a log query the two

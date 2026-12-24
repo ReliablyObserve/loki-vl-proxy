@@ -17,13 +17,21 @@ import (
 // exact text of the literal (semantics/label-filter-numeric-equality; TestPlanLowersNumericEquality).
 func parsedLowering(t testing.TB, q string, prof parserProfile) (lowered, legacy, construct string, delegated, ok bool) {
 	t.Helper()
-	lowered, legacy, construct, _, delegated, ok = parserLowering(t, q, prof)
+	lowered, legacy, construct, _, delegated, ok = parsedLoweringSame(t, q, prof)
+	return lowered, legacy, construct, delegated, ok
+}
+
+// parsedLoweringSame is parsedLowering with same, the lowering's and the translator's queries read alike
+// (parserLowering): the text of a `| pattern` stage is the lowering's own (patternTextsCompared).
+func parsedLoweringSame(t testing.TB, q string, prof parserProfile) (lowered, legacy, construct string, same, delegated, ok bool) {
+	t.Helper()
+	lowered, legacy, construct, same, delegated, ok = parserLowering(t, q, prof)
 	// So is one with a keep matcher a later stage reads, whose rejected values the lowering blanks
 	// (semantics/keep-names-and-matchers).
 	if ok && !delegated && (queryWritesNumericEquality(q) || queryWritesKeepBlank(q) || queryWritesKeepStreamValue(q, prof.label)) {
-		return "", "", "", false, false
+		return "", "", "", false, false, false
 	}
-	return lowered, legacy, construct, delegated, ok
+	return lowered, legacy, construct, same, delegated, ok
 }
 
 // queryWritesNumericEquality is WritesNumericEquality for a query text.
@@ -145,7 +153,7 @@ func TestPlanLowersLabelFiltersAfterParser(t *testing.T) {
 	}
 	for _, prof := range parserProfiles() {
 		for _, q := range queries {
-			lowered, legacy, construct, delegated, ok := parsedLowering(t, q, prof)
+			lowered, legacy, construct, same, delegated, ok := parsedLoweringSame(t, q, prof)
 			if !ok {
 				continue
 			}
@@ -157,7 +165,7 @@ func TestPlanLowersLabelFiltersAfterParser(t *testing.T) {
 				t.Errorf("%s: %s: not lowered (%s)", prof.name, q, construct)
 				continue
 			}
-			if lowered != legacy {
+			if !same || (lowered != legacy && !queryLowersPattern(q)) {
 				t.Errorf("%s: %s:\n lowered %s\n  string %s", prof.name, q, lowered, legacy)
 			}
 		}
@@ -354,7 +362,7 @@ func FuzzLabelFilterAfterParserLowering(f *testing.F) {
 			return // the translator cuts the value (semantics/translator-reads-marker-bytes-in-quoted-value)
 		}
 		for _, prof := range profiles {
-			if lowered, legacy, _, delegated, ok := parsedLowering(t, q, prof); ok && !delegated && lowered != legacy {
+			if lowered, legacy, _, same, delegated, ok := parsedLoweringSame(t, q, prof); ok && !delegated && (!same || (lowered != legacy && !queryLowersPattern(q))) {
 				t.Fatalf("%s: %s:\n lowered %s\n  string %s", prof.name, q, lowered, legacy)
 			}
 		}

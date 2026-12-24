@@ -7,6 +7,10 @@ import (
 	"testing"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/physical"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translate"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translator"
 )
 
 // The regexp and pattern parsers and decolorize lower to the query the string translator writes, under every
@@ -51,7 +55,7 @@ func TestPlanLowersExtractStages(t *testing.T) {
 				t.Errorf("%s: %s: not lowered (%s)", prof.name, q, construct)
 				continue
 			}
-			if !same || lowered != legacy {
+			if !same || (lowered != legacy && !queryLowersPattern(q)) {
 				t.Errorf("%s: %s:\n lowered %s\n  string %s", prof.name, q, lowered, legacy)
 			}
 		}
@@ -154,4 +158,83 @@ func FuzzExtractLowering(f *testing.F) {
 			}
 		}
 	})
+}
+
+// A pattern the regexp reading does not take (no named placeholder, two placeholders in a row) lowers to the
+// extract pipe the string translator writes, its text as written. LogQL validation rejects such a pattern, so it
+// reaches the lowering only from a plan built without it (the corpus tests), where both paths must still agree;
+// the texts are compared as written, as VictoriaLogs' parser rejects the pipe too.
+func TestPlanLowersRejectedPatternAsExtract(t *testing.T) {
+	queries := []string{
+		`{app="a"} | pattern "a\\b"`,
+		`{app="a"} | pattern "<_> a\\b"`,
+		"{app=\"a\"} | pattern `<a><b> x`",
+	}
+	for _, prof := range parserProfiles() {
+		for _, q := range queries {
+			expr, err := logql.Parse(q)
+			if err != nil {
+				t.Fatalf("%s: %v", q, err)
+			}
+			p, err := queryplan.Build(expr, queryplan.Inputs{})
+			if err != nil {
+				t.Fatalf("%s: %v", q, err)
+			}
+			queryplan.Resolve(p)
+			legacy, terr := translator.TranslateLogQLWithCapabilities(q, prof.label, prof.stream, prof.caps)
+			op, lerr := Plan(p, Profile{Caps: prof.caps, Label: prof.label, StreamFields: prof.stream})
+			if terr != nil || lerr != nil {
+				t.Errorf("%s: %s: translator error %v, lowering error %v", prof.name, q, terr, lerr)
+				continue
+			}
+			if lowered := op.(physical.VLQuery).Text; lowered != legacy || !strings.Contains(lowered, `| extract "`) {
+				t.Errorf("%s: %s:\n lowered %s\n  string %s", prof.name, q, lowered, legacy)
+			}
+		}
+	}
+}
+
+// The capture sets a metric row's log query carries (metricLog.captureSets, read once from the typed regexp and
+// pattern stages with their pipes) decide the markers a stats grouping by their labels carries
+// (translate.LabelsWithCaptureMarkers): every kind of set (a regexp wrapped in its marker, one that matches every
+// line, one with a format marker, a pattern in the extract form or the regexp form, two stages), a stage that defines
+// no set (a regexp none of whose groups can be empty, a label_format, a parser), and a format marker behind an
+// extract_regexp the level guard flagged, which carries no marker. A later drop, keep or label_format changes the set
+// as Loki's pipeline does (translate.CaptureSet.After): a dropped name carries no marker, a renamed one its target's.
+//
+// conformance: semantics/regexp-empty-group-label
+// conformance: semantics/pattern-empty-capture-label
+func TestMetricLogCaptureSetsDecideTheMarkers(t *testing.T) {
+	queries := []struct {
+		q      string
+		names  []string
+		marked bool
+	}{
+		{`{app="a"} | regexp "(?P<a>\\w*)x"`, []string{"a"}, true},
+		{`{app="a"} | regexp "(?P<a>\\w*)"`, []string{"a"}, false},
+		{`{app="a"} | regexp "^(?P<a>\\w*)"`, []string{"a"}, true},
+		{`{app="a"} | regexp "^(?P<a>\\w*)" | detected_level="error"`, []string{"a"}, false},
+		{`{app="a"} | regexp "(?P<a>\\w+)"`, []string{"a"}, false},
+		{`{app="a"} | pattern "<_>\"owner\":\"<g>\"<_>"`, []string{"g"}, true},
+		{`{app="a"} | pattern "orderId: <oid>, reason: <g>"`, []string{"oid", "g"}, true},
+		{`{app="a"} | regexp "(?P<a>\\w*)x" | regexp "(?P<b>\\d*)y"`, []string{"a", "b"}, true},
+		{`{app="a"} | json`, []string{"a"}, false},
+		{`{app="a"} | label_format a="x"`, []string{"a"}, false},
+		{`{app="a"} | regexp "(?P<a>\\w*)x" | drop a`, []string{"a"}, false},
+		{`{app="a"} | regexp "(?P<a>\\w*)x" | keep app`, []string{"a"}, false},
+		{`{app="a"} | regexp "(?P<a>\\w*)x" | label_format b=a`, []string{"a"}, false},
+		{`{app="a"} | regexp "(?P<a>\\w*)x" | label_format b=a`, []string{"b"}, true},
+		{`{app="a"} | pattern "<_>\"owner\":\"<g>\"<_>" | drop g`, []string{"g"}, false},
+	}
+	for _, tc := range queries {
+		for _, prof := range []Profile{{}, {Label: parserProfiles()[5].label}} {
+			m, err := metricLogQuery(selectOf(t, tc.q), prof, "VectorAgg")
+			if err != nil {
+				continue
+			}
+			if got := translate.LabelsWithCaptureMarkers(m.captureSets, tc.names); (len(got) > len(tc.names)) != tc.marked {
+				t.Errorf("%s (stream labels %v) grouped by %v: %v, marked %v\n pipes %s", tc.q, prof.Label != nil, tc.names, got, tc.marked, m.pipes)
+			}
+		}
+	}
 }

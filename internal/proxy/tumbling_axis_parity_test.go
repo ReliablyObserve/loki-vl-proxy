@@ -3,6 +3,7 @@ package proxy
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translate"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -253,7 +254,7 @@ func tumblingStatsBody(t *testing.T, q string, lines []tumblingLine, start, end,
 			userQuery = q[:i] + q[i+j+len(written):]
 		}
 	}
-	parsed := strings.Contains(userQuery, "| unpack_logfmt") || strings.Contains(q, `| extract "level=<level> <_>"`)
+	parsed := strings.Contains(userQuery, "| unpack_logfmt") || strings.Contains(q, `| extract "level=<level> <_>"`) || strings.Contains(q, "(?P<level>")
 	q, rankedKeep := fakeRankedKeep(t, q, lines, start, end, parsed)
 	m := tumblingStatsByRE.FindStringSubmatch(q)
 	if m == nil {
@@ -291,6 +292,12 @@ func tumblingStatsBody(t *testing.T, q string, lines []tumblingLine, start, end,
 				metric[f] = tumblingStream(line.labels)
 			case f == "detected_level":
 				metric[f] = dlDerive(line.labels["level"], line.msg)
+			case translate.IsCaptureMarker(f):
+				// The pattern `level=<level> <_>` matched the line: its markers (the leading literal and the blank
+				// after the level) are set.
+				if parsed && strings.HasPrefix(line.msg, "level=") && strings.Contains(line.msg, " ") {
+					metric[f] = "1"
+				}
 			case line.labels[f] == "" && parsed:
 				metric[f] = slidingLogfmtFields(line.msg)[f]
 			default:

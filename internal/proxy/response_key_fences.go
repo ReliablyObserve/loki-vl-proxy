@@ -11,6 +11,7 @@ import (
 	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/lower"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translate"
 )
 
 // responseKeySite names the response key a fence chain is appended to. The
@@ -69,6 +70,7 @@ func responseKeyFencesForMode(r *http.Request, query string, site responseKeySit
 		b.add(otelLabelAfterParserResponseKeyVersion(query, jsonWord, containsWord(query, "logfmt", spelledOtherwise(query))))
 		b.add(storedSpellingResponseKeyVersion(query))
 		b.add(regexpExactResponseKeyVersion(query))
+		b.add(parsedEmptyLabelResponseKeyVersion(query))
 		return b.String()
 	}
 	other := spelledOtherwise(query)
@@ -153,8 +155,10 @@ func responseKeyFencesForMode(r *http.Request, query string, site responseKeySit
 	b.add(bareLevelCountFence(query, logfmtWord))
 	b.add(templateFunctionResponseKeyVersion(query))
 	b.add(regexpExactResponseKeyVersion(query))
-	// The listed logfmt row fence (semantics/unwrap-extraction-list-grouped-and-wide) ends the metric chains.
+	// The listed logfmt row fence (semantics/unwrap-extraction-list-grouped-and-wide) follows it on the metric chains.
 	b.add(listedLogfmtRowResponseKeyVersion(query, other, logfmtWord))
+	// The parsed empty label fence (semantics/regexp-empty-group-label) ends every chain.
+	b.add(parsedEmptyLabelResponseKeyVersion(query))
 	return b.String()
 }
 
@@ -172,6 +176,64 @@ func templateFunctionResponseKeyVersion(query string) string {
 		return ""
 	}
 	return templateFunctionResponseVersion
+}
+
+// parsedEmptyLabelResponseVersion fences a query whose answer keeps a parsed label with an empty value now (registry
+// semantics/regexp-empty-group-label, semantics/pattern-empty-capture-label,
+// semantics/label-format-empty-value-label): a `| regexp` stage with a named group that can be empty, a `| pattern`
+// stage with a named placeholder, or a `label_format` with a template. Answers cached before leave the label out.
+const parsedEmptyLabelResponseVersion = "@parsed-empty-label-v2:"
+
+// parsedEmptyLabelResponseKeyVersion is the fence of parsedEmptyLabelResponseVersion: a text screen on the three stage
+// words, then the parsed tree (exprSetsEmptyParsedLabels).
+func parsedEmptyLabelResponseKeyVersion(query string) string {
+	other := spelledOtherwise(query)
+	if !containsWord(query, "regexp", other) && !containsWord(query, "pattern", other) && !containsWord(query, "label_format", other) {
+		return ""
+	}
+	expr, ok := sharedLogQLExpr(fenceVariablesResolved(query))
+	if !ok || !exprSetsEmptyParsedLabels(expr) {
+		return ""
+	}
+	return parsedEmptyLabelResponseVersion
+}
+
+// exprSetsEmptyParsedLabels is whether the tree holds a stage parsedEmptyLabelResponseVersion fences.
+func exprSetsEmptyParsedLabels(expr logqlpkg.Expr) bool {
+	switch n := expr.(type) {
+	case *logqlpkg.LogQuery:
+		for _, stage := range n.Pipeline {
+			switch s := stage.(type) {
+			case *logqlpkg.ParserStage:
+				switch s.Type {
+				case logqlpkg.ParserRegexp:
+					if translate.RegexpCaptureSet(s.Param).Decided() {
+						return true
+					}
+				case logqlpkg.ParserPattern:
+					if len(translate.PatternCaptureNames(s.Param)) > 0 {
+						return true
+					}
+				}
+			case *logqlpkg.LabelFormatStage:
+				for _, f := range s.Formats {
+					if !f.Rename {
+						return true
+					}
+				}
+			}
+		}
+		return false
+	case *logqlpkg.RangeAggregation:
+		return exprSetsEmptyParsedLabels(n.Inner)
+	case *logqlpkg.VectorAggregation:
+		return exprSetsEmptyParsedLabels(n.Inner)
+	case *logqlpkg.BinOpExpr:
+		return exprSetsEmptyParsedLabels(n.Left) || exprSetsEmptyParsedLabels(n.Right)
+	case *logqlpkg.OpaqueMetricExpr:
+		return n.Inner != nil && exprSetsEmptyParsedLabels(n.Inner)
+	}
+	return false
 }
 
 // jsonLineErrorLabelsResponseKeyVersion fences a log query whose | json stage now marks the lines it cannot parse

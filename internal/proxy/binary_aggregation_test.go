@@ -706,7 +706,7 @@ func TestWithoutFoldLabelOrderAndKeys(t *testing.T) {
 					} `json:"result"`
 				} `json:"data"`
 			}
-			if err := json.Unmarshal(applyWithoutGrouping(body, []string{"absent"}, "count"), &resp); err != nil {
+			if err := json.Unmarshal(applyWithoutGrouping(body, []string{"absent"}, "count", true), &resp); err != nil {
 				t.Fatal(err)
 			}
 			var got []map[string]string

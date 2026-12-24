@@ -131,7 +131,7 @@ func generateMatrixFoldCase(rnd *rand.Rand) matrixFoldCase {
 		op := matrixFoldOps[rnd.Intn(len(matrixFoldOps))]
 		by := matrixFoldBy[rnd.Intn(len(matrixFoldBy))]
 		if rnd.Intn(6) == 0 {
-			c.levels = append(c.levels, withoutFoldLevel([]string{"pod"}, op))
+			c.levels = append(c.levels, withoutFoldLevel([]string{"pod"}, op, true))
 			text = append(text, op+" without (pod)")
 			continue
 		}
