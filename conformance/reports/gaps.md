@@ -65,6 +65,7 @@ Semantics, severity, identity and data-quality behaviour the proxy must reproduc
 
 | Track | Item | Cases named | Wired | State |
 |---|---|---:|---:|---|
+| architecture | `ab-over-base-gate` — The pull request perf gate fails a cold or warm row above 2x Loki that is also slower than the base build beyond noise, with no 50 ms floor | 4 | 0 | unknown |
 | architecture | `ab-reference-slow-read` — The A/B harness treats a Loki query_range read answered after Loki's query timeout as an unavailable reference and stitches it | 4 | 1 | unknown |
 | architecture | `architecture-syntax-package-layering` — The LogQL and LogsQL syntax packages depend on nothing but the standard library | 4 | 118 | unknown |
 | limits | `backend-admission-and-heavy-query-queueing` — Heavy backend work is admitted, queued, then refused like Loki's scheduler | 15 | 10 | proven |

@@ -24,6 +24,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+## [2.495.5] - 2026-12-24
+
+### Changed
+
+- The pull request perf gate (`perf-smoke`, `--over-2x-loki fail`) also fails a cold or warm row that is above 2x Loki
+  with no 50 ms floor and slower than the base build beyond noise (30%) and by at least 10 ms, with the PR time at least
+  10 ms (the one guard against 1-3 ms jitter), only after the shape's re-measure repeated it (a warm row the confirm pass replaced, a cold row whose flushed samples were taken); the refresh pass is not judged. Before, a row
+  such as a 24 ms base, a 72 ms PR and a 5 ms Loki (14x Loki, 3x the base) passed as "known, within noise of base",
+  because the gate's slowdown test needed 100 ms and the above-2x test 50 ms. The decision core of `bench/ab/over2x.py`'s
+  `gate` is now a Go package (`bench/ab/gate`, run through `bench/cmd/gate2x` behind a thin Python adapter); with the
+  new rule off it returns byte-for-byte what the Python function returned on 1711 recorded and hostile inputs (six
+  perf-smoke runs, the daily run of 2026-12-21, the committed result and profile fixtures, mutated and random
+  two-profile summaries). The `perf-smoke` fan-in job gets a `setup-go` step for it. Variant A
+  (PR above twice the base) stays behind `OverBaseVariant`, tested.
+
+## [2.495.4] - 2026-12-24
+
+### Security
 - The visual-proof montage step no longer uses Pillow. Its Python script (`bench/visual/montage.py`) is replaced by a Go
   command in the benchmark module (`bench/visual/montage`), so `bench/visual/requirements.txt` and the hash-locked
   `pip install` of the visual-smoke job are gone, which closes the open Pillow advisory (GHSA-rr9w-vmjp-9cg9, no

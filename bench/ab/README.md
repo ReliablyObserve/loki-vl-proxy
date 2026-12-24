@@ -1000,6 +1000,27 @@ definition the pull request smoke, the weekly run and `perf_evidence.py` share:
   compared as measured. A Loki error or timeout is not a proxy defect: it is
   recorded apart ("Loki failed") and never counted.
 
+**Above 2× Loki and slower than the base build (owner 2026-12-24, decision 49 B).** The 50 ms floor above also let a
+row of a few milliseconds through the pull request gate: a 24 ms base, a 72 ms PR and a 5 ms Loki (14× Loki, 3× the
+base) was "known, within noise of base", because the gate's slowdown test needs 100 ms. The pull request gate
+(`bench/ab/gate`, Go; `over2x.gate` is its adapter) now also fails a **cold or warm** row, as `worsened` with the note
+"above 2× Loki and slower than the base build beyond noise (no 50 ms floor)", when:
+
+- both builds and Loki answered 200 in the same run, Loki's cache did not answer a cold run, and the base build ran the
+  profile's setting (the comparability rules above);
+- the PR time is above 2× Loki's, with no 50 ms floor (a locked row: above its own bound);
+- the PR time is at least 10 ms (`OverBaseMinAbs`, the one guard against 1-3 ms jitter: 1 → 3 ms is "3× slower" and
+  means nothing), and the PR is slower than the base beyond the relative noise (`--noise`, 30%) and by at least 10 ms
+  (`OverBaseMinDelta`). `OverBaseVariant` is `B`; `A` asks for more than twice the base instead (tested, not default).
+
+A row that did not get slower than the base build keeps its known/listed meaning. The refresh pass is not judged
+(it has no re-measure). The rule never fails a row on its first measurement: the finding is `over_base_pending`
+(it names the shape for the re-measure and fails nothing), the shape is re-measured (`pr_smoke.confirm` for a warm row,
+the flushed samples of `cold.recold` for a cold one) and the gate runs again on the re-measured rows, in each Loki
+profile on its own; only then it is `worsened`. A cold whose samples could not be taken stays pending. The
+`perf-smoke` fan-in job runs `setup-go` because the merge calls the gate. Replayed on six recorded perf-smoke runs and the daily run of 2026-12-21 it flags 23 rows (variant A: 8); the pull
+request that introduced it lists them with the other profile's ratio. `over2x.gate(..., over_base="")` is the old gate.
+
 `history/over-2x-loki.json` is the list of rows above 2× Loki, one per profile × set × shape × range × mode.
 It was seeded from the daily results of 2026-10-27 (`over2x.py seed`): 165 rows, 55 cold and 110 warm,
 measured against the stack's Loki with an unaligned proxy side. The `aligned` profile needs a proxy build with
