@@ -1,0 +1,33 @@
+id: quality/perf-gate-over-base-go
+title: 'A cold or warm row above 2x Loki that is also slower than the base build beyond noise fails perf-smoke even under the 50 ms floor (LI6 24h: base 24 ms, PR 72 ms, Loki 5 ms)'
+pending: true
+proves:
+  - ab-over-base-gate
+consumer: operator
+why: |
+  The pull request gate called a row "known, within noise of base" when the PR was slower than the base by less than 100 ms,
+  and above 2x Loki only beyond 50 ms, so a 24 ms base, a 72 ms PR and a 5 ms Loki (14x Loki, 3x the base) passed.
+  The gate now fails a cold or warm row above 2x Loki with no absolute floor that is slower than the base beyond
+  noise (30%) and by 10 ms, with the PR at least 10 ms, after the re-measure of the shape. Its decision is a Go package
+  behind a thin adapter, equal to the old Python function byte for byte with the rule off.
+request:
+  scope: build
+  entry: 'go test ./ab/gate ./cmd/gate2x (bench module)'
+compare:
+  mode: exact
+  expect: |
+    1711 recorded and hostile inputs (two perf-smoke runs, the daily runs of 2026-12-21 and 2026-12-24, mutated and random
+    two-profile summaries) give the Python gate's findings byte for byte with the rule off. With it on the findings differ
+    only by worsened findings on cold or warm rows. The rows of the report (LI6 24h and 6h, LI7 24h) and the jitter rows
+    (1 to 3 ms, under 10 ms) are pinned.
+gap:
+  status: fixed
+  fixed_by: "pending"
+  impact: edge
+  effort: M
+  area: 'A/B harness, perf-smoke gate'
+  loki: 'n/a (the project A/B tooling)'
+  proxy: 'rows several times slower than the base and above 2x Loki passed under the absolute floors'
+  planned_test: 'TestLegacyRulesReplayByteForByte, TestOverBaseRows (bench/ab/gate, the bench module step of the lint job)'
+  note: 'Harness only; no proxy answer changes. LI7 24h (1.8x base) is stopped by variant B, not A.'
+  clusters: []
