@@ -973,9 +973,14 @@ func (st *patternStateStore) age(t *patternTenantState, now, idleAt time.Time, r
 			c := t.miner.miners[mk]
 			for _, cluster := range c.live {
 				if cluster.total > 0 {
+					// The answer that ran just before wrote the text of the clusters it read.
+					text := cluster.text
+					if text == "" {
+						text = t.miner.joinPatternTokens(cluster.tokens, cluster.spacesAfter, cluster.format)
+					}
 					t.folded[stream] = append(t.folded[stream], patternFoldedCluster{
 						level:   c.level,
-						pattern: t.miner.joinPatternTokens(cluster.tokens, cluster.spacesAfter, cluster.format),
+						pattern: text,
 						samples: cluster.buckets,
 					})
 				}
