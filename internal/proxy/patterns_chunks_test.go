@@ -74,7 +74,8 @@ func TestPatternStepGridFillsInsideAChunkOnly(t *testing.T) {
 	g.endStream()
 	e := g.sums[patternStepKey{"info", "a b c d"}]
 	var present []int
-	for i, ok := range e.present {
+	_, presentSteps := e.dense(g.steps)
+	for i, ok := range presentSteps {
 		if ok {
 			present = append(present, i*100)
 		}

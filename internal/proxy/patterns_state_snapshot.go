@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"io"
-	"os"
 	"sort"
 	"strconv"
 	"time"
@@ -210,14 +209,24 @@ func restorePatternNode(ns patternNodeSnapshot, clusters []*patternBucket) *patt
 
 // encodePatternStateSnapshot is the snapshot gzipped JSON, as it is cached.
 func encodePatternStateSnapshot(snap patternStateSnapshot) ([]byte, error) {
-	var buf bytes.Buffer
-	zw := gzip.NewWriter(&buf)
-	if err := json.NewEncoder(zw).Encode(snap); err != nil {
+	raw, err := json.Marshal(snap)
+	if err != nil {
 		return nil, err
 	}
-	if os.Getenv("LVP_DBG_SNAP") != "" {
-		raw, _ := json.Marshal(snap)
-		_ = os.WriteFile(os.Getenv("LVP_DBG_SNAP")+"."+strconv.Itoa(len(raw)), raw, 0o600)
+	return compressPatternStateSnapshot(raw)
+}
+
+// compressPatternStateSnapshot gzips the snapshot's JSON at the fastest level: the state's JSON is mostly numbers
+// and repeated keys, so the fastest level costs ~10% more bytes for half the time (measured on a real state of a
+// million lines: 62 ms against 124 ms for 5.9 MB against 5.4 MB), and any gzip reader reads it.
+func compressPatternStateSnapshot(raw []byte) ([]byte, error) {
+	var buf bytes.Buffer
+	zw, err := gzip.NewWriterLevel(&buf, gzip.BestSpeed)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := zw.Write(raw); err != nil {
+		return nil, err
 	}
 	if err := zw.Close(); err != nil {
 		return nil, err
@@ -260,11 +269,11 @@ func (p *Proxy) writePatternStateSnapshot(ctx context.Context, key string, t *pa
 	go func() {
 		defer store.wg.Done()
 		t.mu.Lock()
-		defer t.mu.Unlock()
 		if store.ctx.Err() != nil || t.selectors[s.key()] != s {
+			t.mu.Unlock()
 			return
 		}
-		p.encodeAndWritePatternStateSnapshot(ctx, key, t, s)
+		p.encodeAndWritePatternStateSnapshotReleasing(ctx, key, t, s)
 	}()
 }
 
@@ -286,25 +295,42 @@ func (p *Proxy) writePatternStateSnapshotAfterAnswer(ctx context.Context, key st
 	go func() {
 		defer store.wg.Done()
 		t.mu.Lock()
-		defer t.mu.Unlock()
 		if store.ctx.Err() != nil || t.selectors[s.key()] != s {
+			t.mu.Unlock()
 			return
 		}
-		p.encodeAndWritePatternStateSnapshot(ctx, key, t, s)
+		p.encodeAndWritePatternStateSnapshotReleasing(ctx, key, t, s)
 	}()
 }
 
 // encodeAndWritePatternStateSnapshot encodes the state and caches it, in parts when large; the caller holds the
-// state's lock.
+// state's lock for all of it.
 func (p *Proxy) encodeAndWritePatternStateSnapshot(ctx context.Context, key string, t *patternTenantState, s *patternSelectorState) {
-	dbg0 := time.Now()
-	snap := t.snapshot(s)
-	dbg1 := time.Now()
-	data, err := encodePatternStateSnapshot(snap)
+	raw, err := json.Marshal(t.snapshot(s))
 	if err != nil {
 		return
 	}
-	p.log.Debug("patterns snapshot encode split", "build_ms", dbg1.Sub(dbg0).Milliseconds(), "encode_ms", time.Since(dbg1).Milliseconds(), "bytes", len(data), "miners", len(snap.Miners), "streams", len(snap.Streams))
+	p.compressAndStorePatternStateSnapshot(ctx, key, raw)
+}
+
+// encodeAndWritePatternStateSnapshotReleasing is encodeAndWritePatternStateSnapshot for a caller that holds the
+// state's lock and wants it back as soon as the state is read: the JSON reads the state's maps, so it is made
+// under the lock (about a third of the time), and the compression and the cache writes, the rest, run after the
+// lock is released, so the asks of the tenant wait for the first part only.
+func (p *Proxy) encodeAndWritePatternStateSnapshotReleasing(ctx context.Context, key string, t *patternTenantState, s *patternSelectorState) {
+	raw, err := json.Marshal(t.snapshot(s))
+	t.mu.Unlock()
+	if err != nil {
+		return
+	}
+	p.compressAndStorePatternStateSnapshot(ctx, key, raw)
+}
+
+func (p *Proxy) compressAndStorePatternStateSnapshot(ctx context.Context, key string, raw []byte) {
+	data, err := compressPatternStateSnapshot(raw)
+	if err != nil {
+		return
+	}
 	// A peer takes a value of at most a few MB: a larger snapshot is cached in parts, each under its own key
 	// (spread across the ring), with the key holding how many there are.
 	parts := (len(data) + patternStateSnapshotPart - 1) / patternStateSnapshotPart
