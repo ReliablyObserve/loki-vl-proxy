@@ -54,11 +54,20 @@ func TestEdgeCutLeavesOutTheStartOfTheRetention(t *testing.T) {
 	if want := end - 3*3600 + 3600 + 86; cut != want {
 		t.Fatalf("cut %d, want %d", cut, want)
 	}
-	data := []byte(`[{"pattern":"a","samples":[[` + itoa(cut-1) + `,5],[` + itoa(cut) + `,2],[` + itoa(cut+86) + `,"3"]]}]`)
-	if got, _ := Fingerprint(data, cut); got != "patterns lines=5 steps=2" {
+	data := []byte(`[{"pattern":"a","samples":[[` + itoa(cut-1) + `,5],[` + itoa(cut) + `,20],[` + itoa(cut+86) + `,"30"]]}]`)
+	if got, _ := Fingerprint(data, cut); got != "patterns lines=50 steps=2" {
 		t.Fatalf("fingerprint %q: samples before the edge must not count", got)
 	}
-	if got, _ := Fingerprint(data, 0); got != "patterns lines=10 steps=3" {
+	if got, _ := Fingerprint(data, 0); got != "patterns lines=55 steps=3" {
+		t.Fatalf("uncut fingerprint %q", got)
+	}
+	// A pattern with fewer than MinLines lines after the edge may be in Loki's answer or not (the lines before the
+	// edge decide it): it is left out when the edge is cut, and kept without a cut.
+	few := []byte(`[{"pattern":"b","samples":[[` + itoa(cut-1) + `,25],[` + itoa(cut) + `,4]]}]`)
+	if got, _ := Fingerprint(few, cut); got != "patterns lines=0 steps=0" {
+		t.Fatalf("a pattern under %d lines after the edge counted: %q", MinLines, got)
+	}
+	if got, _ := Fingerprint(few, 0); got != "patterns lines=29 steps=2" {
 		t.Fatalf("uncut fingerprint %q", got)
 	}
 }

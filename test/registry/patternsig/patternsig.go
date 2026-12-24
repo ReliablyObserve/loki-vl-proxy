@@ -7,6 +7,10 @@
 // dropped depending on when each tick ran against the pushes that fed it, which the lines held by the other backend
 // do not record: what Loki answers there follows its own push timeline. A chunk that starts later is never dropped.
 // The samples before the edge are left out of the fingerprint of both sides; from it on the answers are compared.
+// Loki answers only a pattern with at least MinLines lines over what it holds, so a pattern whose lines after the
+// edge are fewer than that may be in one answer and not in the other (the lines before the edge decide it, and they
+// follow the push timeline): such a pattern is left out of both when the edge is cut. One with MinLines lines after
+// the edge is in both answers.
 package patternsig
 
 import (
@@ -19,6 +23,8 @@ import (
 const (
 	LokiRetainFor   = 3 * time.Hour
 	LokiMaxChunkAge = time.Hour
+	// MinLines is the fewest lines a pattern holds over the range for Loki to answer it.
+	MinLines = 30
 )
 
 // EdgeCut is the first second (unix seconds) that is compared in an answer ending at endSec: the end of the range
@@ -43,6 +49,8 @@ func Fingerprint(data []byte, cutSec int64) (string, error) {
 	var lines int64
 	steps := map[string]struct{}{}
 	for _, row := range rows {
+		var rowLines int64
+		rowSteps := map[string]struct{}{}
 		for _, s := range row.Samples {
 			if len(s) == 0 {
 				continue
@@ -54,7 +62,7 @@ func Fingerprint(data []byte, cutSec int64) (string, error) {
 			if int64(at) < cutSec {
 				continue
 			}
-			steps[string(s[0])] = struct{}{}
+			rowSteps[string(s[0])] = struct{}{}
 			if len(s) > 1 {
 				var n json.Number
 				if err := json.Unmarshal(s[1], &n); err != nil {
@@ -73,8 +81,15 @@ func Fingerprint(data []byte, cutSec int64) (string, error) {
 					}
 					v = int64(f)
 				}
-				lines += v
+				rowLines += v
 			}
+		}
+		if cutSec > 0 && rowLines < MinLines {
+			continue
+		}
+		lines += rowLines
+		for k := range rowSteps {
+			steps[k] = struct{}{}
 		}
 	}
 	return fmt.Sprintf("patterns lines=%d steps=%d", lines, len(steps)), nil
