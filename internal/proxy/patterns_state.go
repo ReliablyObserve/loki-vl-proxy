@@ -66,17 +66,6 @@ func patternsTrainHorizon(d time.Duration, model patternModel) time.Duration {
 	return max(d, model.retention())
 }
 
-// patternChunks splits a cluster's 10 s sample times (unix seconds, ascending) into the chunks Loki's pattern
-// ingester keeps them in: a chunk starts at the first sample and holds the samples less than lokiPatternChunkAge
-// after it. Each chunk is a sub-slice of at.
-func patternChunks(at []int64) [][]int64 { return patternModel{}.chunks(at) }
-
-// patternChunkPruned reports whether Loki prunes a chunk whose last sample starts at lastSec when the time is now:
-// its last sample is older than the retention.
-func patternChunkPruned(lastSec int64, now time.Time) bool {
-	return patternModel{}.pruned(lastSec, now)
-}
-
 // patternModel is Loki's pattern ingester configuration the state follows: pattern_ingester retain_for and
 // max_chunk_age (-patterns-loki-retain-for, -patterns-loki-max-chunk-age). The zero value is Loki's defaults, 3h and 1h.
 // The state, its snapshots and the answers built from it are only as exact as these match the Loki they follow, so
@@ -344,6 +333,10 @@ func (p *Proxy) countPatternBuild(ctx context.Context, scope patternQueryScope, 
 	return lines, retained, true, nil
 }
 
+// patternStateInlineFactor times the exact tier's line bound is how many lines a state is built from inside the
+// request that needs it, when it has none.
+const patternStateInlineFactor = 2
+
 // patternsFromState answers a request from the tenant's pattern state, building the state for the selector from
 // Loki's retention when it has none (if that holds at most maxLines lines) and reading the lines after what it
 // read when the range ends later. A range that starts before the retention is answered with the retention's
@@ -406,7 +399,10 @@ func (p *Proxy) patternsFromState(r *http.Request, scope patternQueryScope, maxL
 		if !ok {
 			return nil, 0, lines, false, timeout
 		}
-		if retained > maxLines {
+		// A selector whose lines hold up to patternStateInlineFactor times the exact tier's bound is built now: the
+		// state's answer is Loki's, the cold ask's other tiers mine the lines in another way, and the build of
+		// that many lines is under the exact tier's own read-and-mine time twice over.
+		if retained > maxLines*patternStateInlineFactor {
 			if retained <= store.maxBuildLines && p.buildPatternStateInBackground(r, t, key, selector, scope, trainFrom, now) {
 				p.observeInternalOperation(ctx, "patterns_state", "build_started", 0)
 			} else {

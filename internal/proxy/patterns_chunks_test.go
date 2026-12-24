@@ -157,6 +157,24 @@ type lokiPatternHistoryFile struct {
 //
 // conformance: drilldown/patterns-dp-service-plain, drilldown/patterns-dp-environment, drilldown/patterns-dp-level-selector, drilldown/patterns-retention-edge, loki_api_v1_patterns, patterns-loki-mining
 func TestPatternStateMatchesLokisRecordedHistory(t *testing.T) {
+	matchLokisRecordedHistory(t, func(p *Proxy) {})
+}
+
+// TestPatternReadsWithoutStateMatchLokisRecordedHistory is the cold wide ask: a fresh proxy with no state
+// (its build declined or not started) answers the recorded 6h range from the exact tier, and from the counts
+// tier when the exact one is off, with the patterns and samples Loki recorded for it from its first step on.
+func TestPatternReadsWithoutStateMatchLokisRecordedHistory(t *testing.T) {
+	t.Run("exact", func(t *testing.T) {
+		matchLokisRecordedHistory(t, func(p *Proxy) { p.patternState = nil }, true)
+	})
+	t.Run("counts", func(t *testing.T) {
+		matchLokisRecordedHistory(t, func(p *Proxy) { p.patternState = nil; p.patternsExactMaxLines = 0 }, true)
+	})
+}
+
+func matchLokisRecordedHistory(t *testing.T, configure func(*Proxy), dropZeros ...bool) {
+	t.Helper()
+	skipZeros := len(dropZeros) > 0 && dropZeros[0]
 	f, err := os.Open(lokiPatternHistory)
 	if err != nil {
 		t.Fatal(err)
@@ -181,6 +199,7 @@ func TestPatternStateMatchesLokisRecordedHistory(t *testing.T) {
 	p := newStateProxy(t, vl, &now, 1<<30)
 	p.patternsTrainHorizon = DefaultPatternsTrainHorizon
 	p.patternsFullRange = false
+	configure(p)
 	body := statePatternAnswer(t, p, `{app="history"}`, end.Add(-time.Duration(rec.RangeMs)*time.Millisecond), end)
 	step := int64(86) // Loki's step for 6h without one: the range over 250 points, in whole seconds
 	first := int64(1) << 62
@@ -199,6 +218,9 @@ func TestPatternStateMatchesLokisRecordedHistory(t *testing.T) {
 			var total int64
 			kept := map[int64]int64{}
 			for at, n := range samples {
+				if skipZeros && n == 0 {
+					continue
+				}
 				if at >= cut {
 					kept[at] = n
 					total += n
@@ -301,4 +323,15 @@ func TestDropPatternSamplesBeforeKeepsThePattern(t *testing.T) {
 	if end := patternHistoryEndNs(5*int64(time.Hour), time.Hour); end != 6*int64(time.Hour) {
 		t.Fatalf("history end %d", end)
 	}
+}
+
+// patternChunks (the tests' view of the default model) splits a cluster's 10 s sample times (unix seconds, ascending) into the chunks Loki's pattern
+// ingester keeps them in: a chunk starts at the first sample and holds the samples less than lokiPatternChunkAge
+// after it. Each chunk is a sub-slice of at.
+func patternChunks(at []int64) [][]int64 { return patternModel{}.chunks(at) }
+
+// patternChunkPruned reports whether Loki prunes a chunk whose last sample starts at lastSec when the time is now:
+// its last sample is older than the retention.
+func patternChunkPruned(lastSec int64, now time.Time) bool {
+	return patternModel{}.pruned(lastSec, now)
 }

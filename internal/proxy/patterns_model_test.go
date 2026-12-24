@@ -1,7 +1,9 @@
 package proxy
 
 import (
+	"fmt"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
@@ -87,5 +89,67 @@ func TestPatternScopeReadsOnlyLokisRetentionWithoutTheState(t *testing.T) {
 				t.Fatal("the request's step grid must keep its own start")
 			}
 		})
+	}
+}
+
+// TestWideColdAskMinesOnlyLokisRetention: a fresh proxy asked 6h and 24h with no pattern state answers with the
+// patterns of the last retain_for (Loki's pattern ingester holds no older line), never the whole range's, and
+// keeps no such answer for a repeat while the state exists to answer it.
+func TestWideColdAskMinesOnlyLokisRetention(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Minute) // the stateless tiers read the wall clock
+	vl := &fakeStateVL{}
+	for i := 0; i < 40; i++ {
+		// A pattern that stopped 5 hours ago, one running through the retention.
+		vl.add(stateRow{stream: "svc/a", level: "info", msg: fmt.Sprintf("old job %d finished", i), at: now.Add(-5*time.Hour - time.Duration(i)*time.Minute)})
+		vl.add(stateRow{stream: "svc/a", level: "info", msg: fmt.Sprintf("new job %d finished", i), at: now.Add(-time.Duration(i+1) * time.Minute)})
+	}
+	for _, tc := range []struct {
+		name  string
+		setup func(*Proxy)
+	}{
+		{"exact", func(p *Proxy) { p.patternState = nil }},
+		{"counts", func(p *Proxy) { p.patternState = nil; p.patternsExactMaxLines = 0 }},
+	} {
+		for _, rng := range []time.Duration{6 * time.Hour, 24 * time.Hour} {
+			t.Run(fmt.Sprintf("%s/%s", tc.name, rng), func(t *testing.T) {
+				clock := now
+				p := newStateProxy(t, vl, &clock, 1<<30)
+				p.patternsFullRange = false
+				tc.setup(p)
+				// The state is off for the answer, but present for the "kept for a repeat" rule.
+				body := statePatternAnswer(t, p, `{app="svc"}`, now.Add(-rng), now)
+				for _, e := range body.Data {
+					if strings.Contains(e.Pattern, "old job") {
+						t.Fatalf("a line older than the retention was mined: %q", e.Pattern)
+					}
+				}
+				if len(body.Data) == 0 {
+					t.Fatal("no pattern of the retention's lines")
+				}
+			})
+		}
+	}
+}
+
+// TestColdWideAskIsAnsweredByTheStateItBuilds: a selector whose retention's lines are over the exact tier's bound
+// but within twice it gets its state built in the request, so the cold ask is the state's answer (Loki's), not
+// the exact tier's, and its repeat reads no line.
+func TestColdWideAskIsAnsweredByTheStateItBuilds(t *testing.T) {
+	now := stateNow
+	vl := &fakeStateVL{}
+	vl.add(stateLines("api/a", "info", "order %d shipped to berlin", now.Add(-100*time.Minute), 150)...)
+	vl.add(stateLines("api/b", "info", "request id=%d took 12ms", now.Add(-80*time.Minute), 150)...)
+	p := newStateProxy(t, vl, &now, 1<<30)
+	p.patternsExactMaxLines = 200 // 300 lines: over it, within twice it
+	p.patternsFullRange = false
+	body := statePatternAnswer(t, p, `{app="api"}`, now.Add(-6*time.Hour), now)
+	if len(body.Data) != 2 {
+		t.Fatalf("%d patterns, want the 2 of the retention's lines", len(body.Data))
+	}
+	p.patternState.mu.Lock()
+	built := len(p.patternState.tenants)
+	p.patternState.mu.Unlock()
+	if built != 1 {
+		t.Fatalf("the state was not built in the request: %d tenants", built)
 	}
 }

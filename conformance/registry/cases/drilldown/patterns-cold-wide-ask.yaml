@@ -1,0 +1,61 @@
+id: drilldown/patterns-cold-wide-ask
+title: A cold /patterns ask wider than Loki's pattern retention mined the whole range (fixed)
+proves:
+  - loki_api_v1_patterns
+consumer: drilldown
+why: |
+  Loki's pattern ingester holds the last three hours of lines, so a 6h or 24h
+  /patterns ask answers with the patterns of those hours. A proxy asked such a
+  range first, with no pattern state yet (a fresh proxy, or a build its limits
+  declined), answered from the exact or the counts tier over all of the range:
+  a pattern that stopped five hours ago was charted, the answer held several
+  times Loki's pattern set (measured on a seeded stack: 399 patterns against
+  Loki's 97 for one selector), and the answer was kept for a repeat, so it
+  stayed wrong until the cache expired. Asked a short range first, the state
+  was built and the same ask was right.
+
+  Fixed: with -patterns-full-range=false a read without the state mines only
+  the lines from the hour the retention starts at (the request's steps stay on
+  its own grid), as the state does; an answer read that way while a state
+  exists is answered and not kept for a repeat, which the state then answers.
+  The pattern model (-patterns-loki-retain-for, -patterns-loki-max-chunk-age)
+  follows a Loki configured with another retention or chunk age, and its keys
+  carry the model so a fleet never mixes two models' bytes.
+
+  Open, named and not an exception: (1) the first steps of a 6h or 24h answer,
+  where Loki's retention edge follows the timeline of its pushes
+  (drilldown/patterns-retention-edge); (2) the product default
+  -patterns-full-range=true, which charts the whole range while Loki answers
+  the retention's samples alone (drilldown/patterns-full-range-counts); (3) the
+  stateless tiers answer a step with no line as zero where Loki omits it.
+request:
+  method: GET
+  path: /loki/api/v1/patterns
+  params:
+    query: '{env="production"}'
+    start: 'now-24h'
+    end: 'now'
+  headers:
+    X-Scope-OrgID: "0"
+compare:
+  mode: observed
+  fields: [data]
+  expect: |
+    The patterns and the non-zero samples Loki answers, from Loki's first step on.
+gap:
+  status: fixed
+  fixed_by: 'this change'
+  impact: drilldown-visible
+  effort: M
+  area: 'internal/proxy/patterns_counts.go (patternQueryScope.readFromNs), patterns_exact.go, patterns.go (reduced answer)'
+  loki: 'the pattern ingester holds the last retain_for of lines'
+  proxy: 'a read without the state mines the retention only; the answer is not kept while the state can answer'
+  planned_test: 'TestPatternReadsWithoutStateMatchLokisRecordedHistory, TestWideColdAskMinesOnlyLokisRetention, TestPatternScopeReadsOnlyLokisRetentionWithoutTheState, TestPatternFleetFollowsTheLokiModelAtEveryReplicationFactor (internal/proxy)'
+  clusters: []
+perf:
+  max_ratio: 2.0
+  target_ratio: 1.0
+  modes: [cold, warm, refresh]
+  locked: false
+  locked_since: null
+  effort_exception: null

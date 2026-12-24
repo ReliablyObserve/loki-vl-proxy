@@ -3,6 +3,7 @@ package proxy
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -553,5 +554,45 @@ func TestPatternsExpiredForwardLeavesNoFailureForClients(t *testing.T) {
 	slow.Store(false)
 	if got := sp.patternsVia(t, owner, "0", `{app="api"}`, now.Add(-time.Hour), now); !strings.Contains(got, "shipped to berlin") {
 		t.Fatalf("the client got %s after an expired forward", got)
+	}
+}
+
+// A fleet with Loki's pattern model set (-patterns-loki-retain-for) answers a range wider than the retention the
+// same on every peer, at replication factor 1 and 2: the owner holds the state of the retention the model names
+// (a 48h model keeps a line 5 hours old, the default 3h one does not), and the lines are read once.
+//
+// conformance: peer-cache-patterns, patterns-loki-mining, loki_api_v1_patterns
+func TestPatternFleetFollowsTheLokiModelAtEveryReplicationFactor(t *testing.T) {
+	for _, rf := range []int{1, 2} {
+		for _, retain := range []time.Duration{0, 48 * time.Hour} {
+			t.Run(fmt.Sprintf("rf%d/retain%s", rf, retain), func(t *testing.T) {
+				vl := &fakeStateVL{}
+				now := stateNow
+				vl.add(stateLines("api/a", "info", "old job %d finished", now.Add(-5*time.Hour), 200)...)
+				vl.add(stateLines("api/a", "info", "order %d shipped to berlin", now.Add(-40*time.Minute), 200)...)
+				sp := newStatePeersWith(t, vl, &now, 3, func(cfg *cache.PeerConfig) { cfg.ReplicationFactor = rf })
+				m := patternModel{retain: retain}
+				for _, p := range sp.proxies {
+					p.patternsModel, p.patternState.model = m, m
+					p.patternsFullRange = false
+					p.patternsTrainHorizon = patternsTrainHorizon(DefaultPatternsTrainHorizon, m)
+				}
+				var answers []string
+				for i := range sp.proxies {
+					answers = append(answers, sp.patternsVia(t, i, "0", `{app="api"}`, now.Add(-6*time.Hour), now))
+				}
+				for i, a := range answers[1:] {
+					if a != answers[0] {
+						t.Fatalf("peer %d answers\n %s\npeer 0\n %s", i+1, a, answers[0])
+					}
+				}
+				if !strings.Contains(answers[0], "shipped to berlin") {
+					t.Fatalf("the retention's pattern is missing: %s", answers[0])
+				}
+				if old := strings.Contains(answers[0], "old job"); old != (retain > 5*time.Hour) {
+					t.Fatalf("retain %s: line 5h old present=%v: %s", retain, old, answers[0])
+				}
+			})
+		}
 	}
 }
