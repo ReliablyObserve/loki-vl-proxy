@@ -301,9 +301,9 @@ func TestBareParserRangeMetric_JSONUsesExactEvaluator(t *testing.T) {
 // TestBareParserRangeMetricMovedWindowMatchesFresh: a window moved back on the proxy that answered the first one
 // equals a fresh proxy's answer for the same window. After a first read names a stream without a level label, the
 // proxy remembers the query and a moved window's first read keeps to the labelled streams, then reads the others
-// grouped by detected_level (withLevelLessStreams); the fake answers that read as VictoriaLogs does (v1.49.0 and
-// v1.56.0 answer the moved and the fresh window alike, and alike to Loki's engine under the Loki profile).
-// BenchmarkBareParserRangeMetric moves its window the same way on every iteration.
+// grouped by detected_level (withLevelLessStreams). The fake answers that read with every stream's series and
+// detected_level="unknown", the level VictoriaLogs reads for these lines. BenchmarkBareParserRangeMetric moves its
+// window the same way on every iteration.
 func TestBareParserRangeMetricMovedWindowMatchesFresh(t *testing.T) {
 	s0 := time.Unix(1700006400, 0).UTC()
 	var lines []slidingFixtureLine
