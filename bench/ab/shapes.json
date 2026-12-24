@@ -748,6 +748,7 @@
       "drilldown/patterns-one-series-per-level",
       "semantics/patterns-history-window-row-bound",
       "semantics/patterns-history-window-reads",
+      "drilldown/patterns-cold-wide-ask",
       "drilldown/patterns-dp-environment"
      ]
     },
