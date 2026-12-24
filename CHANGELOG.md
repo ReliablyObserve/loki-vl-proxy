@@ -32,6 +32,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `bench/go.sum`, used only by this tool, not part of the proxy module, binary or image); Dependabot now covers
   `bench/go.mod`.
 
+### Fixed
+
+- A range function over an unwrapped stream label (`sum_over_time({app="a"} | unwrap pod [5m])` and `rate`, `avg`,
+  `max`, `min`, `quantile` and `first_over_time`) answers series without that label, as Loki does, and two streams that
+  differ only in it are one series whose samples are merged. Before, every series kept the label and the pair was two
+  series. The streams are merged in VictoriaLogs by one pipe ahead of the stats, so the answer is smaller: on 500k rows
+  over 40 streams the read took 17 ms against 16 ms and the response 11.5 KB against 55 KB. A function alone, a `by`
+  over the stream, an outer `count` or `avg` and `quantile_over_time` over a stream without a level label (whose
+  detected level was `unknown`) answer as Loki on every window, step and moved range.
+- An exact repeat of a `sort`, `sort_desc`, `stddev` or `stdvar` over a range function no longer asks VictoriaLogs
+  again (it sent two requests, now none), and a moved window under a step shorter than the range reads only the steps it
+  does not hold. `sort` and `sort_desc` no longer reorder a range answer's series by their last value: they rank the
+  elements of one step's vector, so the series keep the label order, as Loki answers.
+
 ## [2.495.3] - 2026-12-24
 
 ### Security

@@ -3643,10 +3643,25 @@ func (p *Proxy) handleQueryRange(w http.ResponseWriter, r *http.Request) {
 	r = p.dynamicIdentityWindows(r, logqlQuery)
 
 	if postAgg, ok := parseInstantMetricPostAggQuery(logqlQuery); ok {
-		if postAgg.name == "topk" || postAgg.name == "bottomk" {
+		if postAgg.name == "topk" || postAgg.name == "bottomk" || postAgg.name == "stddev" || postAgg.name == "stdvar" || postAgg.name == "sort" || postAgg.name == "sort_desc" {
 			stepsRun.arm() // ranked per step (applyTopKToMatrix)
 		}
-		p.handleRangeMetricPostAggregation(w, withQueryStepsSilent(r, stepsRun), start, logqlQuery, postAgg)
+		// A ranked answer is kept in the response cache as every other range answer is: an exact repeat reads nothing.
+		rankedWriter := w
+		var rankedCapture *compatCacheCaptureWriter
+		if cacheable && (stepsRun == nil || !stepsRun.inner) {
+			rankedCapture = newCompatCacheCaptureWriter(w, p.cache.MaxEntrySizeBytes())
+			rankedWriter = rankedCapture
+		}
+		p.handleRangeMetricPostAggregation(rankedWriter, withQueryStepsSilent(r, stepsRun), start, logqlQuery, postAgg)
+		if rankedCapture != nil {
+			if r.Context().Err() == nil && !unwrapAnswerFailed(r.Context(), unwrapLookup) && !unwrapAnswerUncertain(r.Context(), unwrapLookup) && compatCacheCaptureAllowed(rankedCapture.code, rankedCapture.flushed, rankedCapture.Header()) {
+				if body := rankedCapture.CapturedBody(); len(body) > 0 {
+					storeRangeAnswer(body)
+				}
+			}
+			rankedCapture.Release()
+		}
 		return
 	}
 	logsqlQuery, err := p.translateLogResponseQuery(r.Context(), logqlQuery)

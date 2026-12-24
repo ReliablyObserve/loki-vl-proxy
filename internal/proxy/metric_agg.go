@@ -1023,7 +1023,8 @@ func (postAgg instantMetricPostAgg) rankRangeOperand(body []byte, parsedInner lo
 	// Its instant value ordering does not rank or remove matrix series.
 	mixedSort := binaryOperand && (postAgg.name == "sort" || postAgg.name == "sort_desc") && containsMixedParserMetric(parsedInner)
 	result := body
-	if !mixedSort {
+	if !mixedSort && postAgg.name != "sort" && postAgg.name != "sort_desc" {
+		// sort and sort_desc rank the elements of a step's vector, so they never reorder a range answer's series.
 		result = applyMatrixPostAggregation(result, postAgg)
 	}
 	if rankFirst {

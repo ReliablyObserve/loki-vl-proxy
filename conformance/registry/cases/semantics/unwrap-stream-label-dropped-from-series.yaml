@@ -1,0 +1,69 @@
+id: semantics/unwrap-stream-label-dropped-from-series
+title: A range function over an unwrapped stream label answers series without that label, as Loki does (fixed)
+proves:
+  - metric-series-identity
+  - loki_api_v1_query_range
+  - loki_api_v1_query
+consumer: explore
+why: |
+  Recorded by TestUnwrapDroppedMatchesLoki (internal/querycorpus): Loki's engine through the Loki oracle,
+  VictoriaLogs v1.49.0 and v1.56.0 through the store oracle, the proxy's handlers, on instant queries and on range
+  queries with the step equal to, under and over the range, each cold, repeated and moved.
+
+  Loki removes the unwrapped label from the series of an unwrap: `sum_over_time({app="a"} | unwrap pod [5m])` answers
+  one series per stream without `pod`, and two streams that differ only in `pod` are one series whose samples are
+  merged (sum, rate, avg, max, quantile and first read the samples of both). The proxy kept `pod` in the series labels
+  and answered a series per stream, so the series count, the labels and, for a pair of streams, the values differed.
+
+  The string translator and the plan now write the same text: a pipe that removes the label from the stream text of
+  the rows (one alternation, translate.UnwrapStreamLabelDrop), ahead of the unwrap gate of a log query with no parser,
+  wherever the stats group by the stream. VictoriaLogs then merges the streams, so the answer arrives merged and
+  smaller (measured on 500k rows over 40 streams, 1h at a 60s step: 16 ms to 17 ms and 55 KB to 11.5 KB against a
+  grouping by the whole stream text; two pipes cost 19 ms). A stream without the label is left as it is. The
+  quantile_over_time read of the raw rows read the detected level of a stream without a level label as `unknown`
+  where Loki has the stored level; it now groups the function alone as every other stream-identity read does.
+
+  Not covered here and left open (named, not hidden): an unwrap after a parser (semantics/unwrap-per-series-identity-raw-rows),
+  an unwrap after a keep (semantics/keep-before-unwrap-series-identity), a drop of a stream label before an unwrap
+  (semantics/drop-before-unwrap-stream-label).
+
+  Reuse of the ranked roots (`sort`, `sort_desc`, `stddev`, `stdvar` over a range function): an exact repeat sends
+  VictoriaLogs no request (the ranked answer is kept in the response cache like every other range answer), and a
+  moved window under a sliding step (step under the range) reads only the steps it does not hold (the settled steps
+  of the window evaluator, armed for these roots). `sort` and `sort_desc` rank the elements of one step's vector and
+  never reorder a range answer's series, so a range answer keeps the label order the plain function has, as Loki
+  answers; the proxy ordered the series by their last value before. A moved window under a step equal to or over
+  the range (tumbling buckets) reads only the buckets the stats extent cache does not hold, the ranked roots included
+  (TestTumblingRankedRootsReadOnlyTheDelta over the VictoriaLogs wire form: a window moved by a step reads one bucket
+  of 31, an exact repeat none). Hazard: the bucket edges are the request's start plus whole steps, so a window moved
+  by a part of a step lies on another grid and reuses nothing (it reads whole, as before); the recorded answers of
+  the differential are in the file's canonical form, which the cache cannot take apart, so its replays read a tumbling
+  window whole.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'sum_over_time({app="a"} | unwrap pod [5m])'
+    start: 'now-1h'
+    end: 'now'
+    step: '60'
+  headers:
+    X-Scope-OrgID: "0"
+compare:
+  mode: exact
+  fields: [series labels, values]
+  expect: |
+    Series without the unwrapped label, samples of streams that differ only in it merged, values equal to Loki's.
+gap:
+  status: fixed
+  fixed_by: 'this branch (fix/unwrap-label-dropped-from-series); the PR number once it is opened'
+  impact: explore-visible
+  effort: M
+  area: 'internal/translate/unwrap_gate.go (UnwrapStreamLabelDrop, DropsUnwrapStreamLabel); internal/translator/translator.go (buildStatsQueryGated); internal/queryplan/lower/unwrap.go; internal/proxy/quantile_histogram.go, range_metric_compat.go'
+  loki: 'series without the unwrapped label; streams that differ only in it are one series'
+  proxy: 'the same'
+  planned_test: 'TestUnwrapDroppedMatchesLoki (internal/querycorpus); TestUnwrapStreamLabelDropWritten (internal/translate)'
+  note: 'Planner/AST: in plan for the text (the plan and the translator write one text through one shared helper); the routes that read the text are the handlers. Oracle differential: yes, internal/querycorpus.'
+  clusters: []
+  visual: none
+  visual_reason: 'series labels and values of a metric query, compared byte for byte by the recorded differential'

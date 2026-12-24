@@ -167,7 +167,7 @@
         {
           "query": "quantile_over_time(.5, {a=\"b\"} | unwrap duration_seconds(x) | __error__=\"\"[5m])",
           "loki": "accepted",
-          "proxy": "LogsQL a:=\"b\" __error__:=\"\" | format \"\u003cx\u003e\" as __lvp_s | filter \"__lvp_s\":~\"^[+-]?(?:0|(?:(?:[0-9]+(?:[.][0-9]*)?|[.][0-9]+)(?:ns|us|µs|μs|ms|s|m|h))+)$\" | copy \"x\" as __lvp_d | replace_regexp if (__lv..."
+          "proxy": "LogsQL a:=\"b\" __error__:=\"\" | replace_regexp (`(?:(\\{)x=\"(?:[^\"\\\\]|\\\\.)*\",?|,x=\"(?:[^\"\\\\]|\\\\.)*\")`, \"$1\") at _stream | format \"\u003cx\u003e\" as __lvp_s | filter \"__lvp_s\":~\"^[+-]?(?:0|(?:(?:[0-9]+(?:[.][0-9]*)..."
         }
       ]
     },
@@ -205,7 +205,7 @@
         {
           "query": "quantile_over_time(.5, {a=\"b\"} | unwrap duration_seconds(x) | __error__=\"\"[5m])",
           "loki": "accepted",
-          "proxy": "LogsQL a:=\"b\" __error__:=\"\" | format \"\u003cx\u003e\" as __lvp_s | filter \"__lvp_s\":~\"^[+-]?(?:0|(?:(?:[0-9]+(?:[.][0-9]*)?|[.][0-9]+)(?:ns|us|µs|μs|ms|s|m|h))+)$\" | copy \"x\" as __lvp_d | replace_regexp if (__lv..."
+          "proxy": "LogsQL a:=\"b\" __error__:=\"\" | replace_regexp (`(?:(\\{)x=\"(?:[^\"\\\\]|\\\\.)*\",?|,x=\"(?:[^\"\\\\]|\\\\.)*\")`, \"$1\") at _stream | format \"\u003cx\u003e\" as __lvp_s | filter \"__lvp_s\":~\"^[+-]?(?:0|(?:(?:[0-9]+(?:[.][0-9]*)..."
         }
       ]
     },
