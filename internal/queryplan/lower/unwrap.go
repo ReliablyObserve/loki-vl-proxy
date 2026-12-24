@@ -731,10 +731,11 @@ func (q *unwrapQuery) text(log metricLog, field, conv, keys string, prof Profile
 		service = translate.ServiceNameGroupingPipes(prof.Caps)
 	}
 	// The gate is translate.UnwrapGateForBase written in pieces: its form follows the log query's pipes and the
-	// key pipes, the text the string translator chooses over (the derivation chain and the identity pipes ahead
-	// of the gate define no unwrapped field).
+	// key pipes and the restore of the stream labels, the text the string translator chooses over (the derivation
+	// chain and the identity pipes ahead of the gate define no unwrapped field; the restore extracts a stream
+	// label as text, so an unwrap of one is read as text).
 	var match, convert string
-	if translate.UnwrapFieldIsText(log.pipes, field) || translate.UnwrapFieldIsText(keys, field) {
+	if translate.UnwrapFieldIsText(log.pipes, field) || translate.UnwrapFieldIsText(keys, field) || translate.UnwrapFieldIsText(log.restore, field) {
 		match, convert = translate.UnwrapGateParts(field, conv)
 	} else {
 		match, convert = translate.UnwrapGatePartsStored(field, conv)

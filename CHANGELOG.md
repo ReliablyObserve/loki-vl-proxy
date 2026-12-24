@@ -19,6 +19,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   an earlier JSON parsing error can also take precedence over a conversion error. With plan lowering disabled,
   numeric comparisons now retain rejected values for the same error check (semantics/unwrap-bare-root-sum-series).
 - A range metric over an unwrapped label whose range is shorter than the step, such as `sum_over_time({app="x"} | logfmt | unwrap n [1m])` at a 3m step, now answers Loki's `pipeline error: 'SampleExtractionErr'` where its first rejected values fall between two windows and a later one inside a window. The proxy counted the rows between windows as errors to look up and stopped after four lookups, so it answered `200` where Loki answers `400` (registry case `semantics/unwrap-bare-root-sum-series`, issue #2072).
+- A range query that unwraps a stream label (`| unwrap pod`) under a proxy-evaluated root such as `stddev` or `stdvar`
+  is written with the same conversion check as the other routes: a stream label is extracted as text, so its value is
+  checked in place and no text copy of it is made first. The query asks VictoriaLogs for the same rows and gives the same
+  answer; the lowered text no longer differs from the one the proxy sends.
 
 ### Performance
 - A moved window of `sum_over_time` of an unwrapped label after `| json` or `| logfmt` with an extraction list, whose series pass the stats read so that the raw read answers the window, reads only the steps it does not hold; before, the whole window was read again on every request. Once a window of the query was answered by the raw read, the replica keeps the settled steps (older than `-query-range-freshness`) under the row evaluator's key, and an exact repeat reads VictoriaLogs 0 times. The youngest steps are always read again; a line that arrives late inside a step older than that bound is not seen while the kept step lives, as for every settled-steps route. The answer is byte-equal to the one without the steps (registry case `quality/query-range-settled-steps`).
