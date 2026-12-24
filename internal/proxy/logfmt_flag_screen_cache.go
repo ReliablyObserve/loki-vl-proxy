@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -259,4 +260,89 @@ func (p *Proxy) recordFlagScreen(outcome string) {
 	if p.metrics != nil {
 		p.metrics.RecordInternalOperation(flagScreenOperation, outcome, 0)
 	}
+}
+
+// The screen's dirty index. A window that holds a candidate row is read by the exact routes whatever else it holds, so
+// what the screen learns from it is the time of one candidate row: a later window that holds that instant holds the
+// row, and is known to hold a candidate with no read (a moved or repeated window over data with such rows costs no
+// count). Unlike a clean verdict it covers no part of the hour: it is a fact about one row. A deleted row can only make
+// it stale towards the exact routes, which answer every window as Loki does, so it is kept whether or not the hour has
+// settled. The key is the clean verdict's inputs without the hour (flagScreenDirtyKey); the value is the times (Unix
+// ns, ascending, at most flagScreenDirtyMax) of rows the screen found, kept for -query-range-history-cache-ttl in
+// memory, on disk and at the peers.
+
+// flagScreenDirtyVersion names what the dirty index means and how its key is built.
+const flagScreenDirtyVersion = "1"
+
+// flagScreenDirtyMax is the most candidate times one index keeps: the newest ones.
+const flagScreenDirtyMax = 128
+
+// flagScreenDirtyKey is the key of filter's dirty index.
+func (p *Proxy) flagScreenDirtyKey(ctx context.Context, filter string) string {
+	scope := p.contextScopeFingerprint(ctx)
+	in := make([]byte, 0, 64+len(scope)+len(filter))
+	in = appendField(in, flagScreenDirtyVersion)
+	in = appendField(in, p.caps.Backend().Digest())
+	in = appendField(in, scope)
+	in = appendField(in, filter)
+	sum := sha256.Sum256(in)
+	return "logfmt-flag-screen-dirty:v" + flagScreenDirtyVersion + ":" + hex.EncodeToString(sum[:]) + credentialScopeMark(scope)
+}
+
+// flagScreenDirtyKept reports whether the replica keeps dirty indexes (a cache and a history TTL).
+func (p *Proxy) flagScreenDirtyKept() bool {
+	return p.cache != nil && p.queryRangeHistoryCacheTTL > 0
+}
+
+// flagScreenDirtyTimes reads filter's dirty index.
+func flagScreenDirtyTimes(raw []byte) []int64 {
+	var out []int64
+	for _, f := range strings.Fields(string(raw)) {
+		if ns, err := strconv.ParseInt(f, 10, 64); err == nil {
+			out = append(out, ns)
+		}
+	}
+	return out
+}
+
+// flagScreenDirtyKnown reports whether the dirty index of filter holds a row of [from, to] (both included).
+func (p *Proxy) flagScreenDirtyKnown(ctx context.Context, filter string, from, to time.Time) bool {
+	raw, hit := p.cacheGet(ctx, p.cache, p.flagScreenDirtyKey(ctx, filter))
+	if !hit {
+		p.recordFlagScreen("dirty_miss")
+		return false
+	}
+	for _, ns := range flagScreenDirtyTimes(raw) {
+		if ns >= from.UnixNano() && ns <= to.UnixNano() {
+			p.recordFlagScreen("dirty_hit")
+			return true
+		}
+	}
+	p.recordFlagScreen("dirty_miss")
+	return false
+}
+
+// storeFlagScreenDirty adds the time (Unix ns; 0 is none) of a candidate row the screen found to filter's dirty index.
+func (p *Proxy) storeFlagScreenDirty(ctx context.Context, filter string, at int64) {
+	if at <= 0 {
+		return
+	}
+	key := p.flagScreenDirtyKey(ctx, filter)
+	var times []int64
+	if raw, hit := p.cachePeek(ctx, p.cache, key); hit {
+		times = flagScreenDirtyTimes(raw)
+	}
+	times = append(times, at)
+	slices.Sort(times)
+	times = slices.Compact(times)
+	times = times[max(0, len(times)-flagScreenDirtyMax):]
+	var b strings.Builder
+	for i, ns := range times {
+		if i > 0 {
+			b.WriteByte(' ')
+		}
+		b.WriteString(strconv.FormatInt(ns, 10))
+	}
+	p.cache.SetWithTTL(key, []byte(b.String()), p.queryRangeHistoryCacheTTL)
+	p.recordFlagScreen("dirty_stored")
 }

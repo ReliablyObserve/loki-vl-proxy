@@ -640,8 +640,22 @@ func (c *lineBoundCounts) put(k lineBoundKey, count lineBoundCount) {
 // not be read.
 func (p *Proxy) logfmtLinesNeutral(ctx context.Context, selector logsql.FilterExpr, from, to time.Time, stage *logqlpkg.ParserStage) bool {
 	started := time.Now()
+	// Whether every line of an hour is read alike with and without the flags is a fact about the hour's rows and the
+	// flags: each settled hour that was is kept as a clean verdict (the flag screen's store, a text of its own), so a
+	// moved window lists only the part no verdict covers and a window every verdict covers lists nothing.
+	listText := logfmtIdentityLineText(selector, lower.LogfmtIdentityDistinctLines()...)
+	verdict := listText + " /*neutral strict=" + strconv.FormatBool(stage.Strict) + " keep_empty=" + strconv.FormatBool(stage.KeepEmpty) + "*/"
+	front, lo, hi, read := p.flagScreenSpan(ctx, verdict, from, to)
+	if !read {
+		p.recordLogfmtIdentityLine("flags_neutral", started)
+		return true
+	}
+	if !front[0].IsZero() {
+		lo = front[0]
+	}
+	from, to = lo, hi
 	list := url.Values{
-		"query": {logfmtIdentityLineText(selector, lower.LogfmtIdentityDistinctLines()...)},
+		"query": {listText},
 		"start": {from.UTC().Format(time.RFC3339Nano)},
 		"end":   {to.UTC().Format(time.RFC3339Nano)},
 	}
@@ -678,6 +692,7 @@ func (p *Proxy) logfmtLinesNeutral(ctx context.Context, selector logsql.FilterEx
 			return false
 		}
 	}
+	p.storeFlagScreenClean(ctx, verdict, from, to)
 	p.recordLogfmtIdentityLine("flags_neutral", started)
 	return true
 }

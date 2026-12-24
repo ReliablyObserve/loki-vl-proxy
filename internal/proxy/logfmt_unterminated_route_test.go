@@ -1,12 +1,16 @@
 package proxy
 
 import (
+	"context"
+	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"regexp"
 	"strings"
 	"testing"
 	"time"
 
+	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/lower"
 )
@@ -61,10 +65,11 @@ func TestLogfmtUnterminatedScreenCosts(t *testing.T) {
 
 	// A window with a line whose quote never closes keeps no verdict: each request counts again. The first request
 	// past the line ceiling also asks whether a line writes the grouping key twice (the alike-key split), a count
-	// whose clean verdict is kept per settled hour: the second request does not ask it again.
+	// whose clean verdict is kept per settled hour. The first request keeps the time of the newest such line (the dirty
+	// index): a window that holds it is known to hold a line the exact routes read, so the second request counts nothing.
 	b.bad = h.Add(2*time.Hour + 30*time.Minute)
 	bad := flagScreenProxy(t, srv.URL, time.Hour)
-	for i, want := range []int{2, 1} {
+	for i, want := range []int{2, 0} {
 		if screens, _, _ := ask(bad, start, end); screens != want {
 			t.Fatalf("request %d with an unterminated line: %d screen reads, want %d", i, screens, want)
 		}
@@ -106,5 +111,50 @@ func TestLogfmtFirstWinsReadsInOneStatsRead(t *testing.T) {
 	}
 	if !strings.Contains(texts[0], "extract_regexp") || !strings.Contains(texts[0], "(?P<http_method>") {
 		t.Fatalf("the stats read has no first-wins pipe: %s", texts[0])
+	}
+}
+
+// TestLogfmtLinesNeutralKeepsSettledHours holds the cost of the flagged-neutrality read (the distinct lines of a window,
+// each read with and without --strict): a settled hour whose lines were all neutral is kept as a verdict (the screen's
+// store), so a repeated window lists nothing and a window moved forward lists only the part no verdict covers; a line
+// that is not neutral keeps no verdict.
+//
+// conformance: semantics/logfmt-duplicate-key-first-wins
+func TestLogfmtLinesNeutralKeepsSettledHours(t *testing.T) {
+	reads, bad := 0, false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		if strings.Contains(r.Form.Get("query"), "stats by (_msg)") {
+			reads++
+			fmt.Fprintln(w, `{"_msg":"a=1 b=2"}`)
+			if bad {
+				fmt.Fprintln(w, `{"_msg":"a=\"1 b=2"}`)
+			}
+		}
+	}))
+	defer srv.Close()
+	p := flagScreenProxy(t, srv.URL, time.Hour)
+	stage := &logqlpkg.ParserStage{Type: logqlpkg.ParserLogfmt, Strict: true}
+	selector := logsql.FieldFilter{Field: "app", Op: logsql.FieldOpExact, Value: "a"}
+	h := time.Now().Truncate(time.Hour).Add(-6 * time.Hour)
+	from, to := h.Add(10*time.Minute), h.Add(3*time.Hour+20*time.Minute)
+	if !p.logfmtLinesNeutral(context.Background(), selector, from, to, stage) || reads != 1 {
+		t.Fatalf("cold: %d reads, want one", reads)
+	}
+	if !p.logfmtLinesNeutral(context.Background(), selector, from.Add(5*time.Minute), to.Add(-5*time.Minute), stage) || reads != 1 {
+		t.Fatalf("inside the covered hours: %d reads, want none more", reads)
+	}
+	if !p.logfmtLinesNeutral(context.Background(), selector, from.Add(30*time.Minute), to.Add(30*time.Minute), stage) || reads != 2 {
+		t.Fatalf("moved past them: %d reads, want one over the new part", reads)
+	}
+	bad = true
+	other := logsql.FieldFilter{Field: "app", Op: logsql.FieldOpExact, Value: "b"}
+	for i := 0; i < 2; i++ {
+		if p.logfmtLinesNeutral(context.Background(), other, from, to, stage) {
+			t.Fatal("a line the strict reader rejects was read as neutral")
+		}
+	}
+	if reads != 4 {
+		t.Fatalf("a window with a line that is not neutral: %d reads in all, want it listed each time", reads)
 	}
 }

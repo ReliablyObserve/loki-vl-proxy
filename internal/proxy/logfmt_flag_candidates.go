@@ -131,38 +131,31 @@ func (p *Proxy) logfmtFlagCandidates(ctx context.Context, selector logsql.Filter
 	// The settled hours clean verdicts cover hold no candidate row: the window's candidates are those of the part they
 	// do not cover (logfmt_flag_screen_cache.go), read alone.
 	filterText := logfmtIdentityLineText(filter)
+	// A screen whose candidates send the window to the exact routes whatever they are (no budget, no --strict page) keeps
+	// the time of a candidate it found: a later window that holds that row is known to hold a candidate without a read.
+	countDirty := budget == 0 && !strictOnly // any candidate sends the window to the exact routes
+	dirtyKept := (screen.dirty != nil || countDirty) && p.flagScreenDirtyKept()
+	if dirtyKept && p.flagScreenDirtyKnown(ctx, filterText, from, to) {
+		return flagCandidates{}, false
+	}
 	front, from, to, read := p.flagScreenSpan(ctx, filterText, from, to)
 	if !read {
 		return flagCandidates{clean: true}, true
 	}
-	countText := logfmtIdentityLineText(filter, lower.LogfmtFlagCandidateBound(budget)...)
+	bound := lower.LogfmtFlagCandidateBound(budget)
+	if dirtyKept && countDirty {
+		bound = lower.LogfmtFlagCandidateBoundFirst(budget)
+	}
+	countText := logfmtIdentityLineText(filter, bound...)
 	store := func() { p.storeFlagScreenClean(ctx, filterText, from, to) }
-	var n int64
-	var ok bool
-	if front[0].IsZero() {
-		if n, ok = p.flagScreenCount(ctx, countText, from, to); !ok {
-			return flagCandidates{}, false
-		}
-	} else {
-		// A window moved back: its front and the part after the covered hours, each counted over its own span (a read
-		// spans the time range it is asked for, whatever its filters), both in flight at once. The sum counts a line
-		// both parts hold twice: it only ever sends a window to the routes after this one. A window with candidates is
-		// listed in one read of both parts; they come before the candidates filter, so the rows between them are left
-		// before the line checks run.
+	n, first, ok := p.flagScreenCountParts(ctx, countText, front, from, to)
+	if !ok {
+		return flagCandidates{}, false
+	}
+	if !front[0].IsZero() {
+		// A window with candidates is listed in one read of both parts; they come before the candidates filter, so the
+		// rows between them are left before the line checks run.
 		lo, hi := from, to
-		var nFront int64
-		var okFront bool
-		done := make(chan struct{})
-		go func() {
-			defer close(done)
-			nFront, okFront = p.flagScreenCount(ctx, countText, front[0], front[1])
-		}()
-		n, ok = p.flagScreenCount(ctx, countText, lo, hi)
-		<-done
-		if !ok || !okFront {
-			return flagCandidates{}, false
-		}
-		n += nFront
 		filter = logsql.AllOf{selector, logsql.AnyOf{flagScreenTimeFilter(front[0], front[1]), flagScreenTimeFilter(lo, hi)}, screen.candidates}
 		store = func() {
 			p.storeFlagScreenClean(ctx, filterText, front[0], front[1])
@@ -172,6 +165,9 @@ func (p *Proxy) logfmtFlagCandidates(ctx context.Context, selector logsql.Filter
 	}
 	switch {
 	case n > int64(budget) && !strictOnly:
+		if dirtyKept && countDirty {
+			p.storeFlagScreenDirty(ctx, filterText, first)
+		}
 		return flagCandidates{}, false
 	case n == 0:
 		store()
@@ -182,6 +178,23 @@ func (p *Proxy) logfmtFlagCandidates(ctx context.Context, selector logsql.Filter
 	if paged {
 		pipes, timeField = lower.LogfmtFlagCandidateRows(budget), "_time"
 	}
+	return p.listFlagCandidates(ctx, screen, flagListing{filter: filter, filterText: filterText, pipes: pipes, timeField: timeField, from: from, to: to, strictOnly: strictOnly, dirtyKept: dirtyKept, paged: paged})
+}
+
+// flagListing is one listing read of a screen's candidates (logfmtFlagCandidates): its filter and pipes, window and
+// the modes of the screen.
+type flagListing struct {
+	filter                       logsql.FilterExpr
+	filterText, timeField        string
+	pipes                        []logsql.Pipe
+	from, to                     time.Time
+	strictOnly, dirtyKept, paged bool
+}
+
+// listFlagCandidates reads the candidate lines of a listing and applies the screen's verdicts to each.
+func (p *Proxy) listFlagCandidates(ctx context.Context, screen flagScreen, l flagListing) (flagCandidates, bool) {
+	filter, filterText, pipes, timeField, from, to := l.filter, l.filterText, l.pipes, l.timeField, l.from, l.to
+	strictOnly, dirtyKept, paged := l.strictOnly, l.dirtyKept, l.paged
 	resp, err := p.rateCounterQuery(ctx, logfmtIdentityLineText(filter, pipes...), from, to)
 	if err != nil {
 		return flagCandidates{}, false
@@ -212,6 +225,9 @@ func (p *Proxy) logfmtFlagCandidates(ctx context.Context, selector logsql.Filter
 			entry[f] = string(v.GetStringBytes(f))
 		}
 		if screen.dirty != nil && screen.dirty(entry) {
+			if dirtyKept {
+				p.storeFlagScreenDirtyRow(ctx, filterText, string(v.GetStringBytes(lower.LogfmtFlagCandidateFirstAlias)))
+			}
 			return flagCandidates{}, false
 		}
 		if !strictOnly {
@@ -254,14 +270,44 @@ func (p *Proxy) logfmtAlikeKeysClean(ctx context.Context, selector logsql.Filter
 	return ok && found.clean
 }
 
+// flagScreenCountParts counts a screen's candidates over [from, to] and, for a window moved back (front, the part before
+// the covered hours), over the front too, both in flight at once (a read spans the time range it is asked for, whatever
+// its filters). The sum counts a line both parts hold twice: it only ever sends a window to the routes after this one.
+// first is the newest candidate row's time of either part.
+func (p *Proxy) flagScreenCountParts(ctx context.Context, text string, front [2]time.Time, from, to time.Time) (n, first int64, ok bool) {
+	if front[0].IsZero() {
+		return p.flagScreenCount(ctx, text, from, to)
+	}
+	var nFront, firstFront int64
+	var okFront bool
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		nFront, firstFront, okFront = p.flagScreenCount(ctx, text, front[0], front[1])
+	}()
+	n, first, ok = p.flagScreenCount(ctx, text, from, to)
+	<-done
+	return n + nFront, max(first, firstFront), ok && okFront // the newest row of either part (lower.LogfmtFlagCandidateBoundFirst)
+}
+
+// storeFlagScreenDirtyRow keeps the time (RFC 3339) of a candidate row the listing read, when it parses.
+func (p *Proxy) storeFlagScreenDirtyRow(ctx context.Context, filterText, at string) {
+	if t, err := time.Parse(time.RFC3339Nano, at); err == nil {
+		p.storeFlagScreenDirty(ctx, filterText, t.UnixNano())
+	}
+}
+
 // flagScreenCount is the count read of a screen (text, lower.LogfmtFlagCandidateBound) over [from, to].
-func (p *Proxy) flagScreenCount(ctx context.Context, text string, from, to time.Time) (int64, bool) {
+func (p *Proxy) flagScreenCount(ctx context.Context, text string, from, to time.Time) (n, first int64, ok bool) {
 	row, ok := p.rateCounterStatsRow(ctx, text, from, to)
 	if !ok {
-		return 0, false
+		return 0, 0, false
 	}
 	n, err := strconv.ParseInt(row[lower.LogfmtFlagCandidateAlias], 10, 64)
-	return n, err == nil
+	if at, err := time.Parse(time.RFC3339Nano, row[lower.LogfmtFlagCandidateFirstAlias]); err == nil {
+		first = at.UnixNano()
+	}
+	return n, first, err == nil
 }
 
 // serveFlagsByCandidates answers a wrapped flagged query (expr, tp its plan, stage its logfmt stage, rng its range

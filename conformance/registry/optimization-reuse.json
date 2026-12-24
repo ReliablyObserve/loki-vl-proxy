@@ -896,9 +896,23 @@
         ],
         "case": "quality/logfmt-flag-screen-clean-verdicts",
         "test": "TestLogfmtFlagScreenKeepsSettledHoursClean"
+      },
+      {
+        "family": "flagged neutrality of a window's distinct lines (every line read alike with and without --strict or --keep-empty), kept per settled hour as the screen's clean verdicts under a text of its own",
+        "callers": [
+          "logfmt_identity_lines.go#logfmtLinesNeutral"
+        ],
+        "case": "semantics/logfmt-flags-bare-metric-identity",
+        "test": "TestLogfmtLinesNeutralKeepsSettledHours"
       }
     ],
     "reviews": [
+      {
+        "family": "distinct line bound of the identity route's without aggregation and of a flagged window past the held steps",
+        "status": "candidate",
+        "reason": "A window's bound is a full-window count read on each moved request (measured on dirty strict data: 9 ms of 17 ms against Loki's 3 ms). Hour parts do not add (lines repeat), but their sum is an upper bound: a window whose settled hours' kept counts and read edge counts sum within the ceiling is within it with no window read, and a part past it settles the window past. Not built: the by-hour read costs a second read on selections whose hours sum past the ceiling while repeating lines hold the window within it.",
+        "case": "semantics/logfmt-duplicate-key-first-wins"
+      },
       {
         "family": "bounded distinct line count of the logfmt identity (the screen's first read)",
         "status": "candidate",

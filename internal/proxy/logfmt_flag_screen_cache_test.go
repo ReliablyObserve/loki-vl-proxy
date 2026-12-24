@@ -178,12 +178,14 @@ func (b *flagScreenBackend) server(t *testing.T) *httptest.Server {
 					return
 				}
 				groups := map[string]bool{}
+				var newest time.Time
 				lines(func(at time.Time) {
 					if l := b.line(at); !plain.MatchString(l) {
 						groups[l] = true
+						newest = at
 					}
 				})
-				fmt.Fprintf(w, `{"n":"%d"}`+"\n", len(groups))
+				writeScreenCount(w, query, len(groups), newest)
 			case b.unterminated != nil && strings.Contains(query, "_msg:~") && strings.Contains(query, "count_uniq("):
 				b.mu.Lock()
 				b.calls["screen"]++
@@ -191,12 +193,14 @@ func (b *flagScreenBackend) server(t *testing.T) *httptest.Server {
 				b.screenTexts = append(b.screenTexts, query)
 				b.mu.Unlock()
 				groups := map[string]bool{}
+				var newest time.Time
 				lines(func(at time.Time) {
 					if l := b.line(at); b.unterminated.MatchString(l) {
 						groups[l] = true
+						newest = at
 					}
 				})
-				fmt.Fprintf(w, `{"n":"%d"}`+"\n", len(groups))
+				writeScreenCount(w, query, len(groups), newest)
 			case strings.Contains(query, "NOT _msg:~") && strings.Contains(query, "min(_time)"):
 				b.mu.Lock()
 				b.calls["list"]++
@@ -451,4 +455,14 @@ func TestLogfmtFlagScreenAsksUnflaggedBeside(t *testing.T) {
 	if got.Code != http.StatusOK || calls["screen"] != 1 || !overlapped {
 		t.Fatalf("%d %.200s, calls %v, the unflagged read beside the screen: %v", got.Code, got.Body.String(), calls, overlapped)
 	}
+}
+
+// writeScreenCount answers a screen's count read: the distinct groups and, when the read asks for it (max(_time)), the
+// time of the newest row it counted.
+func writeScreenCount(w http.ResponseWriter, query string, n int, newest time.Time) {
+	if strings.Contains(query, "max(_time)") && !newest.IsZero() {
+		fmt.Fprintf(w, `{"n":"%d","t":%q}`+"\n", n, newest.UTC().Format(time.RFC3339Nano))
+		return
+	}
+	fmt.Fprintf(w, `{"n":"%d"}`+"\n", n)
 }
