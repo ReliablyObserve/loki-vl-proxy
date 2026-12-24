@@ -1067,3 +1067,10 @@ The harness's reference validity decision (`perf_matrix.py` `mark_incomplete_ref
 about 55 ms): a `query_range` read answered after Loki's query timeout holds holes, so it is an unavailable reference
 and is stitched like a timed-out read; 437 recorded rows equal the old function's, but the 36 slow reads named as the
 intended difference.
+The perf gate's decision (`bench/ab/over2x.py` `gate`, with its base-elsewhere and kind rules) is the Go package
+`bench/ab/gate` behind a thin adapter (`bench/cmd/gate2x`, built once per source state, a process per call about
+7.9 ms against the Python function's 0.10 ms; the Go function itself is about 5x faster than Python over the replay). With
+the over-base rule off it equals the Python function byte for byte on 1711 recorded and hostile inputs
+(`bench/ab/gate/testdata/gate-replay.json.gz`, 1711 inputs); the rule (owner 2026-12-24, variant B, constant `OverBaseVariant`)
+fails a cold or warm row above 2x Loki with no 50 ms floor that is slower than the base beyond noise and by 10 ms,
+after the shape's re-measure.

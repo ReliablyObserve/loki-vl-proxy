@@ -31,10 +31,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   when the retention's lines are within `-patterns-state-max-build-lines`, and a read without the state mines only the
   lines from the hour the retention starts at, as Loki's pattern ingester holds them; an answer read that way while a
   state exists is not kept for a repeat.
-- A range query that unwraps a stream label (`| unwrap pod`) under a proxy-evaluated root such as `stddev` or `stdvar`
-  is written with the same conversion check as the other routes: a stream label is extracted as text, so its value is
-  checked in place and no text copy of it is made first. The query asks VictoriaLogs for the same rows and gives the same
-  answer; the lowered text no longer differs from the one the proxy sends.
 
 ### Performance
 
@@ -44,6 +40,54 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   keeps a pattern's steps as pairs until the answer keeps the pattern, so the many patterns under Loki's 30-line
   minimum no longer each take a row of steps (a state of a million lines and 48,000 streams answers in 42 ms, not
   131 ms).
+
+## [2.495.5] - 2026-12-24
+
+### Changed
+
+- The pull request perf gate (`perf-smoke`, `--over-2x-loki fail`) also fails a cold or warm row that is above 2x Loki
+  with no 50 ms floor and slower than the base build beyond noise (30%) and by at least 10 ms, with the PR time at least
+  10 ms (the one guard against 1-3 ms jitter), only after the shape's re-measure repeated it (a warm row the confirm pass replaced, a cold row whose flushed samples were taken); the refresh pass is not judged. Before, a row
+  such as a 24 ms base, a 72 ms PR and a 5 ms Loki (14x Loki, 3x the base) passed as "known, within noise of base",
+  because the gate's slowdown test needed 100 ms and the above-2x test 50 ms. The decision core of `bench/ab/over2x.py`'s
+  `gate` is now a Go package (`bench/ab/gate`, run through `bench/cmd/gate2x` behind a thin Python adapter); with the
+  new rule off it returns byte-for-byte what the Python function returned on 1711 recorded and hostile inputs (six
+  perf-smoke runs, the daily run of 2026-12-21, the committed result and profile fixtures, mutated and random
+  two-profile summaries). The `perf-smoke` fan-in job gets a `setup-go` step for it. Variant A
+  (PR above twice the base) stays behind `OverBaseVariant`, tested.
+
+## [2.495.4] - 2026-12-24
+
+### Security
+- The visual-proof montage step no longer uses Pillow. Its Python script (`bench/visual/montage.py`) is replaced by a Go
+  command in the benchmark module (`bench/visual/montage`), so `bench/visual/requirements.txt` and the hash-locked
+  `pip install` of the visual-smoke job are gone, which closes the open Pillow advisory (GHSA-rr9w-vmjp-9cg9, no
+  patched Pillow release exists). `pixeldiff.json` and the printed scores are byte-identical to the Python tool's on
+  recorded screenshots and hostile inputs (different sizes, alpha, grey and palette PNGs, 1x1, no Loki capture). The
+  montage images keep their layout, size and 300 KB cap; their PNG bytes differ (another encoder, quantizer and font),
+  held to a measured colour error. The one new dependency is `golang.org/x/image` (BSD-3-Clause, checksum-pinned in
+  `bench/go.sum`, used only by this tool, not part of the proxy module, binary or image); Dependabot now covers
+  `bench/go.mod`.
+
+## [2.495.3] - 2026-12-24
+
+### Security
+
+- The static-analysis tool lock (`security/requirements-semgrep.txt`) resolves `wcmatch` 13.0, which fixes the
+  polynomial-time ReDoS on patterns holding several `**` (GHSA-5fhc-4v76-7q52); `bracex` moves to 3.2.4 with it. The
+  proxy binary, image and chart do not contain this dependency.
+- The logfmt identity route reads the request context once, before it tests whether the first step decided the answer,
+  instead of inside that branch. Answers are unchanged; the static analysis (Semgrep) finding on the earlier form is
+  closed by the code, not by a suppression.
+
+## [2.495.2] - 2026-12-24
+
+### Fixed
+
+- A range query that unwraps a stream label (`| unwrap pod`) under a proxy-evaluated root such as `stddev` or `stdvar`
+  is written with the same conversion check as the other routes: a stream label is extracted as text, so its value is
+  checked in place and no text copy of it is made first. The query asks VictoriaLogs for the same rows and gives the same
+  answer; the lowered text no longer differs from the one the proxy sends.
 
 ## [2.495.1] - 2026-12-23
 
