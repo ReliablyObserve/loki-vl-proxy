@@ -1062,3 +1062,8 @@ and `test/registry/replay` (the harness that replays a script's recorded answers
 Python adapter: the wait's own work is 0.9 ms against the script's 11.8 ms per poll of two 3000-line bodies (the call
 through `go run` costs about 115 ms, a built binary about 26 ms, twice per patterns shape); the answers equal the
 script's on 334 recorded cases, and the history wait is skipped for a proxy run with `-patterns-full-range=false`.
+The harness's reference validity decision (`perf_matrix.py` `mark_incomplete_reference`) is the Go command
+`test/registry/cmd/refvalid` behind a thin adapter, asked only for a Loki 200 of at least the query timeout (`go run`
+about 55 ms): a `query_range` read answered after Loki's query timeout holds holes, so it is an unavailable reference
+and is stitched like a timed-out read; 437 recorded rows equal the old function's, but the 36 slow reads named as the
+intended difference.

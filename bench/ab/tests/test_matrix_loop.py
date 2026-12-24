@@ -1175,12 +1175,15 @@ class StitchedReferenceTest(unittest.TestCase):
     def value(app, t):
         return str((t // 20) % 7 + (1 if app == "a" else 3))
 
-    def loki(self, calls, cached=(), whole_limit=7200, boundary_shift=0, split_cache=False, failure=b"timed out"):
+    def loki(self, calls, cached=(), whole_limit=7200, boundary_shift=0, split_cache=False, failure=b"timed out",
+             slow=None, holes=False):
         """request_full for base, pr and a Loki that times out above whole_limit seconds; `cached` lists the plain
         spelling's pieces (by end) that Loki's results cache answers whole; boundary_shift moves the whole-request
         check's points (a Loki that would disagree at a cut). split_cache models Loki's results cache as it keys an
         entry: query text, step and the split interval (1h) a request starts in; a request whose key an earlier
-        answered request stored counts an entry found, whatever spelling or Cache-Control it is sent with."""
+        answered request stored counts an entry found, whatever spelling or Cache-Control it is sent with.
+        slow, in seconds, makes the whole request above whole_limit answer 200 after that long instead of timing out; with
+        holes the slow answer misses every fifth point, as Loki's answer does after it cancelled work at its deadline."""
         stored = set()
 
         def request(url, headers, tenant, timeout, **kwargs):
@@ -1189,7 +1192,8 @@ class StitchedReferenceTest(unittest.TestCase):
             start, end, step = int(params["start"][0]), int(params["end"][0]), int(params["step"][0])
             spelled = params["query"][0] != self.SHAPE["query"]
             calls.append((target, start, end, spelled, headers.get("Cache-Control")))
-            if target == "loki" and end - start > whole_limit:
+            whole_slow = target == "loki" and end - start > whole_limit
+            if whole_slow and slow is None:
                 return 0, failure, 180.0, 1000, None
             result = []
             for app in ("a", "b"):
@@ -1198,6 +1202,8 @@ class StitchedReferenceTest(unittest.TestCase):
                           if app == "a" or t >= self.END - 43200]
                 if target == "loki" and end - start <= whole_limit and end - start > 3600 and boundary_shift:
                     points = [[t, str(int(v) + boundary_shift)] for t, v in points]
+                if whole_slow and holes:
+                    points = [p for i, p in enumerate(points) if i % 5]
                 if points:
                     result.append({"metric": {"app": app}, "values": points})
             found = int(target == "loki" and not spelled and end in cached)
@@ -1207,10 +1213,10 @@ class StitchedReferenceTest(unittest.TestCase):
                 stored.add(key)
             body = json.dumps({"status": "success", "data": {"resultType": "matrix", "result": result, "stats": {
                 "cache": {"result": {"entriesRequested": 1, "entriesFound": found}}}}}).encode()
-            return 200, body, 0.1, 1000 + len(calls), None
+            return 200, body, slow if whole_slow else 0.1, 1000 + len(calls), None
         return request
 
-    def run_matrix(self, request, runs=2, known=None):
+    def run_matrix(self, request, runs=2, known=None, extra=()):
         spec = {"ranges": {self.RANGE: self.RANGE_SPEC}, "sets": {"series-level-fine-step": {"description": "unit", "ranges": [self.RANGE], "shapes": [self.SHAPE]}}}
         with tempfile.TemporaryDirectory() as directory:
             output, selection = os.path.join(directory, "raw.json"), os.path.join(directory, "selection.json")
@@ -1222,6 +1228,7 @@ class StitchedReferenceTest(unittest.TestCase):
                 with open(os.path.join(directory, "first.json"), "w") as handle:
                     json.dump(known, handle)
                 argv += ["--known-timeouts", os.path.join(directory, "first.json")]
+            argv += list(extra)
             for target in ("base", "pr", "loki"):
                 argv += ["--target", target + "=http://" + target]
             with mock.patch.object(sys, "argv", argv), mock.patch.object(perf_matrix, "load_shapes", return_value=spec), \
@@ -1300,6 +1307,67 @@ class StitchedReferenceTest(unittest.TestCase):
         proof = next(r for r in confirm["rows"] if r["run"] == 0)["original_window_correctness"]
         self.assertTrue(proof["complete"], proof)
         self.assertEqual(proof["measured_reference"]["skipped"], "loki_disconnected")
+
+    def test_loki_read_answered_after_its_query_timeout_is_incomplete_and_stitched(self):
+        """A 200 that took Loki's query timeout holds holes: it is handled as a timed-out request and stitched. The
+        replay is the F1 row of a pull request's run (Loki 79.0 s, an answer of 19,678 points where the pieces hold 64,815)."""
+        for holes in (True, False):  # the answer with holes, and one that is slow but complete: the same stitched reference
+            calls = []
+            raw = self.run_matrix(self.loki(calls, slow=79.0, holes=holes))
+            loki = sorted((r for r in raw["rows"] if r["target"] == "loki"), key=lambda r: r["run"])
+            self.assertEqual([(r["status"], r.get("skipped"), r["reference_incomplete"]) for r in loki],
+                             [(200, None, "loki_timeout"), (200, "loki_timeout", "loki_timeout")])
+            self.assertEqual([r["seconds"] for r in loki], [79.0, 79.0])
+            self.assertIsNone(loki[0]["answer_proof"])
+            self.assertEqual(loki[0]["incomplete_answer_proof"], "answer")
+            self.assertTrue(all(r["stitched"]["complete"] and len(r["stitched"]["partitions"]) == 25 for r in loki))
+            proof = next(r for r in raw["rows"] if r["run"] == 0)["original_window_correctness"]
+            self.assertTrue(proof["complete"], proof.get("problem") or proof["reference"].get("problem"))
+            self.assertEqual(proof["targets"]["pr"]["parity_vs_reference"], "same")
+            self.assertEqual(proof["measured_reference"]["reference_incomplete"], "loki_timeout")
+            self.assertEqual(proof["reference"]["reference_kind"], perf_matrix.STITCHED_KIND)
+            # One whole read, 25 pieces per run and the whole-request check: the same reads as a timeout.
+            self.assertEqual(sum(1 for c in calls if c[0] == "loki"), 1 + 25 * 2 + 1)
+            by_target = {}
+            for r in raw["rows"]:
+                by_target.setdefault(r["target"], []).append(r)
+            samples = report.request_samples(by_target, 2, "loki", "pr")
+            self.assertEqual((samples["loki"]["complete"], samples["loki"]["stitched"]), (True, 2))
+            # A confirm pass sends no whole read again and proves its original window the same way.
+            confirm = self.run_matrix(self.loki([], slow=79.0, holes=holes), runs=3, known=raw)
+            first = next(r for r in confirm["rows"] if r["run"] == 0)["original_window_correctness"]
+            self.assertTrue(first["complete"], first)
+            self.assertEqual(first["measured_reference"]["skipped"], "loki_timeout")
+            self.assertEqual(first["measured_reference"]["reference_incomplete"], "loki_timeout")
+
+    def test_loki_read_faster_than_its_query_timeout_is_its_answer(self):
+        for extra, slow in (([], 59.9), (["--loki-query-timeout", "0"], 79.0), (["--loki-query-timeout", "100"], 79.0)):
+            calls = []
+            raw = self.run_matrix(self.loki(calls, slow=slow), extra=extra)
+            loki = [r for r in raw["rows"] if r["target"] == "loki"]
+            self.assertTrue(all(r["status"] == 200 and "reference_incomplete" not in r and "stitched" not in r for r in loki), (extra, slow))
+            self.assertTrue(all(r["answer_proof"] == "answer" and not r.get("skipped") for r in loki), (extra, slow))
+
+    def test_stitched_reference_of_a_slow_read_still_fails_a_proxy_that_differs(self):
+        """The slow read's own answer is no reference, the stitched one is: a proxy that differs from the pieces fails."""
+        raw = self.run_matrix(self.loki([], slow=79.0, holes=True), extra=["--loki-query-timeout", "60"])
+        proof = next(r for r in raw["rows"] if r["run"] == 0)["original_window_correctness"]
+        self.assertTrue(proof["complete"])
+        # The proxies answered the whole window: they equal the stitched answer, which holds the points the slow read lost.
+        self.assertEqual(proof["targets"]["pr"]["parity_vs_reference"], "same")
+        self.assertEqual(proof["targets"]["base"]["parity_vs_reference"], "same")
+
+        def proxy_with_hole(url, headers, tenant, timeout, **kwargs):
+            status, body, seconds, started, calls = self.loki([], slow=79.0, holes=True)(url, headers, tenant, timeout, **kwargs)
+            if urllib.parse.urlsplit(url).netloc == "pr" and status == 200:
+                doc = json.loads(body)
+                doc["data"]["result"][0]["values"].pop(3)
+                body = json.dumps(doc).encode()
+            return status, body, seconds, started, calls
+        raw = self.run_matrix(proxy_with_hole)
+        proof = next(r for r in raw["rows"] if r["run"] == 0)["original_window_correctness"]
+        self.assertEqual(proof["targets"]["pr"]["parity_vs_reference"], "differs")
+        self.assertEqual(proof["targets"]["base"]["parity_vs_reference"], "same")
 
     def test_cached_pieces_are_read_again_and_a_cut_mismatch_is_no_reference(self):
         calls = []

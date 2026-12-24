@@ -14,6 +14,7 @@ test/oraclerun	builds the oracle modules with the go tool and runs the oracle bi
 test/registry/census	its recording mode runs the retired Python script as a child process to rewrite the committed answers; the default run is cheap, so the package always runs
 test/registry/errorregistry	its recording mode runs the retired Python script as a child process to rewrite the committed answers; the default run is cheap, so the package always runs
 test/registry/matrixlink	its recording mode runs the retired Python script as a child process to rewrite the committed answers; the default run is cheap, so the package always runs
+test/registry/refvalid	its recording mode runs the retired Python function as a child process to rewrite the committed answers; the default run is cheap, so the package always runs
 test/registry/replay	its recording helper runs a retired Python script as a child process; it holds no test of its own, the packages that replay recorded answers carry them
 test/registry/settlepatterns	its recording mode runs the retired Python script as a child process to rewrite the committed answers; the default run is cheap, so the package always runs
 test/registry/syncerrors	its recording mode runs the retired Python script as a child process to rewrite the committed answers; the default run is cheap, so the package always runs
