@@ -3,6 +3,7 @@ package proxy
 import (
 	"net/http"
 	"regexp"
+	"strings"
 	"testing"
 	"time"
 
@@ -76,5 +77,34 @@ func TestLogfmtUnterminatedScreenCosts(t *testing.T) {
 		if screens, _, _ := ask(off, start, end); screens != 1 {
 			t.Fatalf("history TTL off, request %d: %d screen reads, want 1", i, screens)
 		}
+	}
+}
+
+// TestLogfmtFirstWinsReadsInOneStatsRead holds the shape of the one-read answer of a sum by over a bare logfmt range
+// function: a window the screen finds clean (no line that writes the grouping key twice and is not plain logfmt, no
+// unterminated quote) is the handlers' one stats read with the first-wins pipes (the label read again from the line's
+// text on a line that writes its key twice) beside the one count; a window with such a line is not read with them.
+//
+// conformance: semantics/logfmt-duplicate-key-first-wins
+func TestLogfmtFirstWinsReadsInOneStatsRead(t *testing.T) {
+	const q = `sum by (http_method) (count_over_time({app="a"} | logfmt [1m]))`
+	re := regexp.MustCompile(lower.LogfmtUnterminatedQuoteCandidates().(logsql.FieldFilter).Value)
+	now := time.Now()
+	h := now.Truncate(time.Hour).Add(-6 * time.Hour)
+	b := &flagScreenBackend{first: h.Add(-time.Hour), last: now.Add(time.Hour), unterminated: re}
+	srv := b.server(t)
+	p := flagScreenProxy(t, srv.URL, time.Hour)
+	b.reset()
+	if rec := askFlagScreen(p, q, h.Add(10*time.Minute), h.Add(3*time.Hour)); rec.Code != http.StatusOK {
+		t.Fatalf("status %d", rec.Code)
+	}
+	b.mu.Lock()
+	texts := append([]string(nil), b.statsTexts...)
+	b.mu.Unlock()
+	if len(texts) != 1 {
+		t.Fatalf("%d stats reads, want one", len(texts))
+	}
+	if !strings.Contains(texts[0], "extract_regexp") || !strings.Contains(texts[0], "(?P<http_method>") {
+		t.Fatalf("the stats read has no first-wins pipe: %s", texts[0])
 	}
 }

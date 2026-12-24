@@ -68,7 +68,10 @@ func LogfmtAlikeKeyCandidates(groups []string) (logsql.FilterExpr, bool) {
 // logfmtAlikeSpelling is the regexp of the keys Loki's reader turns into the label g: each underscore of g is any
 // rune the sanitizing turns into one, each letter and digit itself. A label that starts with an underscore and a
 // digit is also the key without that underscore (a leading digit is read with one before it).
-func logfmtAlikeSpelling(g string) (string, bool) {
+func logfmtAlikeSpelling(g string) (string, bool) { return logfmtSpellingWith(g, logfmtAlikeRune) }
+
+// logfmtSpellingWith is logfmtAlikeSpelling with rune for the class of the runes read as an underscore.
+func logfmtSpellingWith(g, rune string) (string, bool) {
 	if g == "" {
 		return "", false
 	}
@@ -78,9 +81,9 @@ func logfmtAlikeSpelling(g string) (string, bool) {
 		switch {
 		case c == '_':
 			if i == 0 && len(g) > 1 && g[1] >= '0' && g[1] <= '9' {
-				b.WriteString(logfmtAlikeRune + "?")
+				b.WriteString(rune + "?")
 			} else {
-				b.WriteString(logfmtAlikeRune)
+				b.WriteString(rune)
 			}
 		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z':
 			b.WriteByte(c)
@@ -91,4 +94,43 @@ func logfmtAlikeSpelling(g string) (string, bool) {
 		}
 	}
 	return b.String(), true
+}
+
+// LogfmtSimpleLine is the lines of plain logfmt whose every token is a bare key, or a bare key and a bare value (no
+// quote, no `=` in a value): the lines on which a value's first occurrence in the line is read from its text by
+// FirstWinsPipes. A line that holds the key twice and is not simple (a quoted value, an escape, a key that is
+// quoted or not ASCII) is read by Loki's reader.
+const LogfmtSimpleLine = `^[\x00- ]*(?:[!#-<>-\[\]-~]+(?:=[!#-<>-\[\]-~]*)?(?:[\x00- ]+|$))*$`
+
+// LogfmtAlikeHardCandidates is the filter of the lines that write the key of a grouping label twice and are not
+// simple lines (LogfmtSimpleLine): the lines LogfmtFirstWinsPipes does not read. ok is false for a label the alike-key
+// screen does not name.
+func LogfmtAlikeHardCandidates(groups []string) (logsql.FilterExpr, bool) {
+	alike, ok := LogfmtAlikeKeyCandidates(groups)
+	if !ok {
+		return nil, false
+	}
+	return logsql.AllOf{alike, logsql.NotExpr{Expr: logsql.FieldFilter{Field: "_msg", Op: logsql.FieldOpRegexp, Value: LogfmtSimpleLine}}}, true
+}
+
+// logfmtKeyRune is logfmtAlikeRune for the keys of a simple line: the printable ASCII that is no letter, digit, quote
+// or equals sign.
+const logfmtKeyRune = "[!#-/:-<>-@\\[\\]-\\x60{-~]"
+
+// FirstWinsPipes are the pipes, each after a blank, that give label the value Loki's reader gives it on a line that
+// writes its key twice in a simple line: the first non-empty value, in line order, of the keys it turns into the
+// label. They follow the pipes that fold the spellings in a fixed order (translate.ParsedKeyPipesText), which every
+// other line keeps: on a line the alike-key pattern names, the label is read again from the line's
+// text, the leftmost of its keys whose value is not empty. ok is false for a label the alike-key screen does not name.
+func FirstWinsPipes(label string) (pipes string, ok bool) {
+	pattern, named := LogfmtAlikeKeyPattern([]string{label})
+	spelling, spelled := logfmtSpellingWith(label, logfmtKeyRune)
+	if !named || !spelled {
+		return "", false
+	}
+	when := logsql.FieldFilter{Field: "_msg", Op: logsql.FieldOpRegexp, Value: pattern}
+	read := "(?:^|[\\x00- ])" + spelling + "=(?P<" + label + ">[!#-<>-\\[\\]-~]+)"
+	// No pipe blanks the label first: a line the pattern names with no non-empty value has none to read, and the fold
+	// before this pipe left it empty then.
+	return " " + logsql.PipeExtractRegexp{If: when, Pattern: read, From: "_msg"}.String(), true
 }

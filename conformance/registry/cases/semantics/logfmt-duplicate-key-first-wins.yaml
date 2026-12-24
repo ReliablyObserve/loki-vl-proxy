@@ -18,17 +18,24 @@ why: |
 
   Fixed. A sum by labels whose window holds a line that writes a grouping label's key twice (a pattern of the label's
   spellings, each non-alphanumeric character read as one rune, two occurrences in a line) is no longer answered by the
-  stats read's order of spellings. Within the identity route's distinct-line bound the line read, parsed with Loki's
-  reader, answers it; the flagged forms (--strict, --keep-empty) read the window by the same route instead of the
-  flag screen's clean answer. Past the bound the window is split by the lines: the lines without the pattern are the
-  query asked through the handlers, the lines with it are read by the evaluator under Loki's reader, and the two sums
-  are added (a rate is asked as its count and divided once after). The count of the lines that write a key twice is
-  one read beside the unterminated-quote screen's, and a clean verdict is kept per settled hour.
+  stats read's order of spellings. A line of plain logfmt (bare keys and values, no quote, no escape, ASCII keys) is
+  read by the stats read itself: the lowering, asked for it by the route, appends one extraction after the fold of the
+  spellings that reads the label again from the line's text on the lines the pattern names, the leftmost key of the
+  label whose value is not empty. The window costs the handlers' one stats read beside one count that finds the lines
+  the extraction does not read (a line that writes the key twice and is not plain, an unterminated quote). A window
+  with such a line is answered otherwise: within the identity route's distinct-line bound the line read, parsed with
+  Loki's reader, answers it; the flagged forms read the window by the same route instead of the flag screen's clean
+  answer; past the bound the window is split by the lines (the lines without the pattern are the query asked through
+  the handlers, the lines with it are read by the evaluator under Loki's reader) and the two sums are added (a rate is
+  asked as its count and divided once after). The --keep-empty form keeps the routes of a window with a line the
+  pattern names. A clean verdict is kept per settled hour.
 
   Held by the recorded differential: bare, --strict and --keep-empty queries, rate and count_over_time, instant and
   range, steps below, equal to and above the range, lowering on and off, on Loki's engine and VictoriaLogs v1.49 and
   v1.56, over small fixtures (lfd, lfn) and over fixtures with more distinct lines than the identity route's bound
-  (lfb dup on every line in alternating order, lfr rare dup in both orders).
+  (lfb dup on every line in alternating order, lfr rare dup in both orders), and over lines that are plain (lfs, read by
+  the one stats read) and lines that are not (lfa quotes, escapes, a key with a multibyte rune, an unterminated quote;
+  lfq a quoted key), with an empty first value and a bare second write among them.
 
   Cost hazard, measured before this fix on VictoriaLogs (24h, median of 7): a count of the lines that write a key
   twice took 6 to 15 times the handlers' read on busy services, a bounded distinct-line count 1.8 to 2.8 times, and
@@ -52,10 +59,10 @@ gap:
   fixed_by: "PR number pending (commit on branch fix/logfmt-duplicate-key-first-wins)"
   impact: explore-visible
   effort: M
-  area: 'a sum by labels over a bare or flagged logfmt range function, over lines that write a grouping label''s key twice (internal/queryplan/lower/logfmt_alike_keys.go, internal/proxy/logfmt_alike_split.go, internal/proxy/logfmt_flag_candidates.go, internal/proxy/logfmt_identity_without.go)'
+  area: 'a sum by labels over a bare or flagged logfmt range function, over lines that write a grouping label''s key twice (internal/queryplan/lower/logfmt_alike_keys.go, internal/proxy/logfmt_alike_split.go, internal/proxy/logfmt_flag_candidates.go, internal/proxy/logfmt_identity_without.go, internal/proxy/logfmt_first_wins.go)'
   loki: 'the first non-empty value of a key a line writes twice, in any spelling of the label name'
-  proxy: 'the identity route reads such a window with Loki''s reader; past its bound the window is split by the lines and the two sums added'
-  planned_test: 'TestLogfmtDuplicateKeysMatchLoki (internal/querycorpus), TestLogfmtAlikeKeyCandidates (internal/queryplan/lower), TestAlikeSplitFilterRoundTrip (internal/proxy)'
+  proxy: 'a window whose such lines are plain logfmt is one stats read with the label read again from the line; any other such line is read with Loki''s reader (the identity route, or past its bound a split of the window)'
+  planned_test: 'TestLogfmtDuplicateKeysMatchLoki (internal/querycorpus), TestLogfmtAlikeKeyCandidates (internal/queryplan/lower), TestAlikeSplitFilterRoundTrip, TestLogfmtFirstWinsReadsInOneStatsRead (internal/proxy), FuzzLogfmtFirstWinsRead (internal/queryplan/lower)'
   clusters: []
   visual: none
   visual_reason: 'found on the API; Explore shows the same series labels'

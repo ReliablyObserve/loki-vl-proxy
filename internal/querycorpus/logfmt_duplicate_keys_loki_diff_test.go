@@ -44,6 +44,18 @@ var logfmtDuplicateKeysQueries = []string{
 	`sum by (k) (rate({app="lfd"} | logfmt --strict [1m]))`,
 	`sum by (zone_code) (count_over_time({app="lfn"} | logfmt [1m]))`,
 	`sum by (zone_code) (count_over_time({app="lfn"} | logfmt --strict [1m]))`,
+	// lfs: every line that writes a key twice is plain (no quote, no escape, ASCII keys): the stats read alone reads them
+	// as Loki does. lfa: lines that are not plain (quotes, escapes, a key with a multibyte rune, an unterminated quote).
+	`sum by (zone_code) (count_over_time({app="lfs"} | logfmt [1m]))`,
+	`sum by (zone_code) (rate({app="lfs"} | logfmt [1m]))`,
+	`sum by (zone_code, k) (count_over_time({app="lfs"} | logfmt [1m]))`,
+	`sum by (k) (count_over_time({app="lfs"} | logfmt [1m]))`,
+	`sum by (zone_code) (count_over_time({app="lfs"} | logfmt --strict [1m]))`,
+	`sum by (zone_code) (count_over_time({app="lfs"} | logfmt --keep-empty [1m]))`,
+	`sum by (zone_code) (count_over_time({app="lfa"} | logfmt [1m]))`,
+	`sum by (zone_code) (count_over_time({app="lfa"} | logfmt --strict [1m]))`,
+	`sum by (zone_code, k) (rate({app="lfa"} | logfmt [1m]))`,
+	`sum by (zone_code) (count_over_time({app="lfq"} | logfmt [1m]))`,
 }
 
 // logfmtDuplicateKeysBigQueries are the queries over lines past every bound the line read keeps (a line each second,
@@ -117,6 +129,32 @@ func logfmtDuplicateKeysFixture() metricFixture {
 		"zone-code=x zone_code=z k=c",
 		"zone_code=solo k=d",
 		`zone.code="east" zone_code`, // a later bare key: Loki keeps the first value, the stats read the empty one
+	})
+	add("lfs", []string{
+		"zone_code=west zone.code=east n=1",
+		"zone.code=east zone_code=west n=2",
+		"k=a k=b",
+		"k= k=b",
+		"zone-code=x zone_code=z k=c",
+		"zone_code= zone.code=east",
+		"zone.code=east zone_code=",
+		"zone_code=solo k=d",
+		"zone.code=a zone-code=b zone_code=c",
+		"zone_code=  zone.code=east zone-code=north k=e",
+	})
+	add("lfa", []string{
+		`zone_code="west" zone.code=east`,
+		`zone.code="east" zone_code=west`,
+		`zone_code="a\"b" zone.code=east`,
+		"zone\u00e9code=mb zone_code=z",
+		`zone_code="open zone.code=east`,
+		"zone_code=west zone.code=east",
+		"zone_code=solo k=d",
+	})
+	add("lfq", []string{
+		`"zone.code"=q zone_code=w k=a k=b`,
+		"zone_code=west zone.code=east",
+		"zone_code=solo k=d",
 	})
 	add("lfn", []string{"zone_code=west n=1", "zone.code=east n=2", "zone-code=north"})
 	return fix

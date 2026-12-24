@@ -325,10 +325,16 @@ const logfmtIdentityWithoutStepsRoute = "logfmt-identity-without"
 func (p *Proxy) screenUnterminatedQuotes(r *http.Request, query string, instant bool, selector logsql.FilterExpr, groups []string, from, end time.Time) (res *bufferedResponseWriter, clean bool) {
 	ctx := r.Context()
 	handlers := r.WithContext(context.WithValue(context.WithValue(ctx, identityWithoutHandlersKey{}, true), queryStepsRunKey{}, (*queryStepsRun)(nil)))
+	// A window the screen finds clean is read with the lowering's first-wins pipes: a line of simple logfmt that writes a
+	// grouping key twice is read as Loki reads it by the one stats read (logfmt_first_wins.go).
+	firstWins := p.firstWinsReads(r, query, groups)
+	if firstWins {
+		handlers = withLogfmtFirstWins(handlers)
+	}
 	besides := !p.flagScreenAskAfter && !p.flagScreenSawCandidates(ctx, query)
 	wait, stop, release := p.askUnflaggedBeside(handlers, query, instant, besides)
 	defer release()
-	candidates, named := alikeKeyCandidates(lower.LogfmtUnterminatedQuoteCandidates(), groups)
+	candidates, named := alikeKeyCandidates(lower.LogfmtUnterminatedQuoteCandidates(), groups, firstWins)
 	if !named {
 		// A grouping label the alike-key screen does not name: the window is not proven clean.
 		p.rememberFlagScreenCandidates(ctx, query)
@@ -492,10 +498,14 @@ func sumByGroupLabels(tp *templatePipelinePlan) []string {
 	return inner.Grouping.Labels
 }
 
-// alikeKeyCandidates is base or the lines that write a grouping label's key twice (lower.LogfmtAlikeKeyCandidates);
-// ok is false for a label the screen does not name. base may be nil.
-func alikeKeyCandidates(base logsql.FilterExpr, groups []string) (logsql.FilterExpr, bool) {
+// alikeKeyCandidates is base or the lines that write a grouping label's key twice (lower.LogfmtAlikeKeyCandidates), or
+// with firstWins those of them the first-wins pipes do not read (lower.LogfmtAlikeHardCandidates); ok is false for a
+// label the screen does not name. base may be nil.
+func alikeKeyCandidates(base logsql.FilterExpr, groups []string, firstWins bool) (logsql.FilterExpr, bool) {
 	alike, ok := lower.LogfmtAlikeKeyCandidates(groups)
+	if firstWins {
+		alike, ok = lower.LogfmtAlikeHardCandidates(groups)
+	}
 	if !ok {
 		return nil, false
 	}

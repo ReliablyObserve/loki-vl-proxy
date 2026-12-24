@@ -108,3 +108,76 @@ func FuzzLogfmtAlikeKeyPattern(f *testing.F) {
 		}
 	})
 }
+
+// FuzzLogfmtFirstWinsRead holds the read of FirstWinsPipes to a reference of the behaviour (the first non-empty value, in
+// line order, among the keys a line writes that the sanitizing turns into the label): on every plain line the
+// alike-key pattern names, the label's regexp finds that value.
+//
+// conformance: semantics/logfmt-duplicate-key-first-wins
+func FuzzLogfmtFirstWinsRead(f *testing.F) {
+	for _, s := range []string{"zone_code|zone.code=east zone_code=west", "zone_code|zone_code= zone.code=east", "k|k=a k=b", "_1x|1x=a _1x=b", "k|k=a k", "k|x=1  k=a\tk=b"} {
+		label, line, _ := strings.Cut(s, "|")
+		f.Add(label, line)
+	}
+	simple := regexp.MustCompile(LogfmtSimpleLine)
+	f.Fuzz(func(t *testing.T, label, line string) {
+		pipes, ok := FirstWinsPipes(label)
+		if !ok {
+			return
+		}
+		start, end := strings.Index(pipes, "`"), strings.LastIndex(pipes, "`")
+		read, err := regexp.Compile(pipes[start+1 : end])
+		if err != nil {
+			t.Fatalf("label %q: %v", label, err)
+		}
+		alike, _ := LogfmtAlikeKeyPattern([]string{label})
+		if !simple.MatchString(line) || !regexp.MustCompile(alike).MatchString(line) {
+			return
+		}
+		want := ""
+		for _, token := range strings.FieldsFunc(line, func(r rune) bool { return r <= ' ' }) {
+			key, value, _ := strings.Cut(token, "=")
+			var b strings.Builder
+			for i, r := range key {
+				switch {
+				case r >= '0' && r <= '9' && i == 0:
+					b.WriteByte('_')
+					b.WriteRune(r)
+				case r >= '0' && r <= '9', r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z':
+					b.WriteRune(r)
+				default:
+					b.WriteByte('_')
+				}
+			}
+			if b.String() == label && value != "" {
+				want = value
+				break
+			}
+		}
+		got := ""
+		if m := read.FindStringSubmatch(line); m != nil {
+			got = m[1]
+		}
+		if got != want {
+			t.Fatalf("label %q line %q: read %q, Loki keeps %q", label, line, got, want)
+		}
+	})
+}
+
+// TestFirstWinsPipesOffWritesNothing holds the lowering's text of a sum by over a bare logfmt unpack: with the option off
+// it is the text written before it existed (no extraction), with it on the extraction follows the fold of the spellings.
+//
+// conformance: semantics/logfmt-duplicate-key-first-wins
+func TestFirstWinsPipesOffWritesNothing(t *testing.T) {
+	const q = `sum by (zone_code) (count_over_time({job="kf"} | logfmt [5m]))`
+	textOff, textOn := vectorAggText(t, q, Profile{}), vectorAggText(t, q, Profile{LogfmtFirstWins: true})
+	if strings.Contains(textOff, "extract_regexp") {
+		t.Fatalf("option off writes an extraction: %s", textOff)
+	}
+	if !strings.Contains(textOn, "extract_regexp") || !strings.Contains(textOn, "(?P<zone_code>") {
+		t.Fatalf("option on writes none: %s", textOn)
+	}
+	if !strings.HasPrefix(textOn, strings.TrimSuffix(textOff, " | stats by (zone_code) count()")) {
+		t.Fatalf("option on changes the text before the extraction:\noff %s\non  %s", textOff, textOn)
+	}
+}

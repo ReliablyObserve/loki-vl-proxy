@@ -63,6 +63,7 @@ type flagScreenBackend struct {
 	calls       map[string]int
 	screened    [][2]time.Time
 	screenTexts []string
+	statsTexts  []string // the stats reads' query text
 	overlap     bool
 	statsSeen   chan struct{}
 	screenSeen  chan struct{}
@@ -130,6 +131,7 @@ func (b *flagScreenBackend) server(t *testing.T) *httptest.Server {
 		case "/select/logsql/stats_query_range":
 			b.mu.Lock()
 			b.calls["stats"]++
+			b.statsTexts = append(b.statsTexts, query)
 			seen, screenSeen, wait := b.statsSeen, b.screenSeen, b.overlap
 			b.mu.Unlock()
 			once(seen)

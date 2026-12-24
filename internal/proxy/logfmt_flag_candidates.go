@@ -83,8 +83,10 @@ func (p *Proxy) flagScreenOf(ctx context.Context, expr logqlpkg.Expr, tp *templa
 }
 
 // withAlikeKeys adds the lines that write a grouping label's key twice (lower.LogfmtAlikeKeyPattern) to the screen's
-// candidates, and marks a listed candidate row that does (dirty). False when a label is not one the pattern names.
-func (s *flagScreen) withAlikeKeys(groups []string) bool {
+// candidates, and marks a listed candidate row that does (dirty). With firstWins only the lines the lowering's first-wins
+// pipes do not read are added (lower.LogfmtAlikeHardCandidates): a line of simple logfmt is read as Loki reads it by the
+// stats read itself. False when a label is not one the pattern names.
+func (s *flagScreen) withAlikeKeys(groups []string, firstWins bool) bool {
 	pattern, ok := lower.LogfmtAlikeKeyPattern(groups)
 	if !ok {
 		return false
@@ -93,10 +95,20 @@ func (s *flagScreen) withAlikeKeys(groups []string) bool {
 	if err != nil {
 		return false
 	}
-	s.candidates = logsql.AnyOf{s.candidates, logsql.FieldFilter{Field: "_msg", Op: logsql.FieldOpRegexp, Value: pattern}}
+	var simple *regexp.Regexp
+	added, _ := lower.LogfmtAlikeKeyCandidates(groups)
+	if firstWins {
+		if simple, err = regexp.Compile(lower.LogfmtSimpleLine); err != nil {
+			return false
+		}
+		if added, ok = lower.LogfmtAlikeHardCandidates(groups); !ok {
+			return false
+		}
+	}
+	s.candidates = logsql.AnyOf{s.candidates, added}
 	s.dirty = func(entry map[string]interface{}) bool {
 		line, _ := entry["_msg"].(string)
-		return re.MatchString(line)
+		return re.MatchString(line) && (simple == nil || !simple.MatchString(line))
 	}
 	return true
 }
@@ -233,7 +245,7 @@ func (p *Proxy) logfmtFlagCandidates(ctx context.Context, selector logsql.Filter
 // as the flag screen's are (logfmtFlagCandidates). False when a window holds such a line, or the screen cannot say
 // (no grouping label it names, a failed read).
 func (p *Proxy) logfmtAlikeKeysClean(ctx context.Context, selector logsql.FilterExpr, from, to time.Time, groups []string) bool {
-	candidates, named := alikeKeyCandidates(nil, groups)
+	candidates, named := alikeKeyCandidates(nil, groups, false)
 	if !named {
 		return false
 	}
@@ -273,17 +285,25 @@ func (p *Proxy) serveFlagsByCandidates(r *http.Request, expr logqlpkg.Expr, tp *
 	}
 	from := start.Add(-rng)
 	text := logqlpkg.StripParserFlags(expr.String())
+	// The unflagged answer of a window the screen finds clean is read with the lowering's first-wins pipes, so a line of
+	// simple logfmt that writes a grouping key twice is read as Loki reads it by the one stats read (logfmt_first_wins.go).
+	groups := sumByGroupLabels(tp)
+	firstWins := !stage.KeepEmpty && p.firstWinsReads(r, text, groups)
+	asked := r
+	if firstWins {
+		asked = withLogfmtFirstWins(r)
+	}
 	// The answer of a clean window, the query without the flags over every step, is asked beside the screen and
 	// dropped (its read canceled) when the screen finds candidates: a clean window costs the longer of the two reads,
 	// not their sum, and the request's calls are the same two. A query whose screen found candidates lately on this
 	// replica asks it after the screen, only when the window is clean: no read is started to be dropped.
 	flagged := expr.String()
 	besides := !p.flagScreenAskAfter && !p.flagScreenSawCandidates(ctx, flagged)
-	wait, stopAsk, release := p.askUnflaggedBeside(r, text, instant, besides)
+	wait, stopAsk, release := p.askUnflaggedBeside(asked, text, instant, besides)
 	defer release()
 	screen, done := p.flagScreenOf(ctx, expr, tp, stage)
 	defer done()
-	if !screen.withAlikeKeys(sumByGroupLabels(tp)) {
+	if !screen.withAlikeKeys(groups, firstWins) {
 		// A grouping label the alike-key screen does not name: the flagged routes read the window.
 		p.rememberFlagScreenCandidates(ctx, flagged)
 		p.recordLogfmtIdentityLine("wrapped_candidates_refused", started)
@@ -302,7 +322,7 @@ func (p *Proxy) serveFlagsByCandidates(r *http.Request, expr logqlpkg.Expr, tp *
 	// an aggregation that may answer fewer series than its operand is not taken: the handlers may hold it on the
 	// operand's series, where Loki holds it on the aggregation's (the flagged routes do).
 	unflagged := func(endNs int64) (*bufferedResponseWriter, bool) {
-		answer := p.askUnflagged(r, text, instant, endNs)
+		answer := p.askUnflagged(asked, text, instant, endNs)
 		if answer.code != http.StatusOK && (reduces || !seriesLimitFailure(answer.failure)) {
 			return nil, false
 		}
