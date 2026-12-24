@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A range query that unwraps a stream label (`| unwrap pod`) under a proxy-evaluated root such as `stddev` or `stdvar`
+  is written with the same conversion check as the other routes: a stream label is extracted as text, so its value is
+  checked in place and no text copy of it is made first. The query asks VictoriaLogs for the same rows and gives the same
+  answer; the lowered text no longer differs from the one the proxy sends.
+
 ### Security
 
 - The static-analysis tool lock (`security/requirements-semgrep.txt`) resolves `wcmatch` 13.0, which fixes the
