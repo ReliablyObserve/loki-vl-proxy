@@ -392,7 +392,9 @@ func (p *Proxy) patternsFromState(r *http.Request, scope patternQueryScope, maxL
 	readLimit := maxLines
 	if s == nil {
 		var retained int
+		countStart := time.Now()
 		lines, retained, ok, timeout = p.countPatternBuild(ctx, scope, trainFrom, retainFrom, max(maxLines, store.maxBuildLines))
+		p.log.Debug("patterns state count", "ms", time.Since(countStart).Milliseconds(), "retained", retained)
 		if !ok {
 			return nil, 0, lines, false, timeout
 		}
@@ -439,7 +441,9 @@ func (p *Proxy) patternsFromState(r *http.Request, scope patternQueryScope, maxL
 		cold := s.toNs == s.fromNs
 		s.toNs = readTo
 		p.observeInternalOperation(ctx, "patterns_state", "read", time.Since(started))
+		snapStart := time.Now()
 		p.writePatternStateSnapshot(ctx, key, t, s, cold)
+		p.log.Debug("patterns state snapshot", "ms", time.Since(snapStart).Milliseconds(), "read_ms", snapStart.Sub(started).Milliseconds())
 	} else {
 		p.observeInternalOperation(ctx, "patterns_state", "hit", 0)
 	}
@@ -453,12 +457,17 @@ func (p *Proxy) patternsFromState(r *http.Request, scope patternQueryScope, maxL
 			answered.startNs = fromNs
 		}
 	}
+	answerStart := time.Now()
 	if answered.startNs < answered.endNs {
 		entries = t.answer(s, answered, patternLimit, now)
 	}
+	answerDone := time.Now()
 	if built || retainFrom != t.agedFrom || now.Sub(t.agedAt) >= patternStateAgeEvery {
 		store.age(t, now, now, retainFrom)
 		t.agedAt, t.agedFrom = now, retainFrom
+	}
+	if built {
+		p.log.Debug("patterns state answer split", "answer_ms", answerDone.Sub(answerStart).Milliseconds(), "age_ms", time.Since(answerDone).Milliseconds())
 	}
 	if p.patternsFullRange && !s.building && now.Sub(t.prewarmedAt) >= patternHistoryPrewarmEvery {
 		t.prewarmedAt = now
