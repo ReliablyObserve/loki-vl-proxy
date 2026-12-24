@@ -1227,7 +1227,7 @@ func TestQueryRangeWindow_PartialResponseOnRetryableFailure(t *testing.T) {
 	start := time.Now().Add(-3 * time.Hour).UTC().Truncate(time.Hour).UnixNano()
 	end := start + int64(3*time.Hour) - 1
 	oldestWindowStart := start
-	oldestWindowEnd := start + int64(time.Hour) - 1
+	oldestWindowEnd := start + int64(time.Hour) // windows are read [start, end): an interior one ends where the next starts
 
 	vlBackend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/select/logsql/query" {
