@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- `-log-order-metadata` removes exact duplicate rows and orders distinct labels within categorized log ties on buffered reads. Only full pages with exact duplicate rows can trigger a bounded verification read. It is off by default.
+- `-log-order-metadata` removes exact duplicate rows and groups categorized log ties by their full labels on buffered reads. A bounded verification read can replace exact copies with missing entries even if the result exactly fills the page. It is off by default.
 - With the disk index enabled, `-log-order-index-field` can compare the order of tied log messages across
   direct buffered reads using an existing numeric source field. It is off by default and leaves responses unchanged.
 

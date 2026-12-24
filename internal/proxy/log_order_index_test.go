@@ -179,7 +179,7 @@ func TestLogOrderMetadataPeer(t *testing.T) {
 	if run(pair[0], "10", 10) != "cba" || run(pair[1], "10", 10) != "cba" || pair[1].logOrder.reused.Load() != 1 {
 		t.Fatal("second replica did not validate the first replica's permutation")
 	}
-	if run(pair[1], "3", 10) != "cab" || run(pair[1], "2", 10) != "abc" {
+	if run(pair[1], "3", 10) != "cab" || run(pair[1], "2", 10) != "cab" || pair[1].logOrder.reused.Load() != 1 || pair[1].logOrder.unresolved.Load() != 1 {
 		t.Fatal("stale permutation changed a replacement or tie")
 	}
 	keys := []string{"2", "10", "1"}
@@ -291,6 +291,7 @@ func TestLogOrderMixedCopiesAtPageBoundary(t *testing.T) {
 	for _, direction := range []string{"forward", "backward"} {
 		for _, tc := range []struct{ name, extra, want string }{
 			{"complete", b + a + b + a, "ab"},
+			{"exact fit", b + a + b + orderFixture("1", "c"), "abc"},
 			{"replacement", a + a + a + a, "abb"},
 			{"incomplete", b + a + b + a + b + a, "abb"},
 		} {
@@ -346,4 +347,77 @@ func pageMessages(t *testing.T, w *httptest.ResponseRecorder) string {
 		result.WriteString(v[1].(string))
 	}
 	return result.String()
+}
+
+// conformance: log-order-observation
+func TestLogOrderEqualKeysStayStableWithinGroups(t *testing.T) {
+	p := newGuardTestProxy(t, Config{BackendURL: "http://unused", LogOrderMetadata: true})
+	for _, direction := range []string{"forward", "backward"} {
+		for _, limit := range []int{4, 5} {
+			r := httptest.NewRequest("GET", "/loki/api/v1/query_range?direction="+direction, nil)
+			o := p.orderObservation(orderSelector, limit)
+			o.count, o.stamp = 4, "1"
+			row := func(key, msg string) any {
+				return buildStreamValue("1", msg, map[string]string{"key": key}, nil, true, true)
+			}
+			a, b, c, d := row("2", "z"), row("10", "🙂"), row("2", "a"), row("10", "a")
+			streams := []map[string]any{{"stream": map[string]string{"app": "api"}, "values": []any{a, b, c, d}}}
+			o.applyMetadata(p, r, streams)
+			if !reflect.DeepEqual(streams[0]["values"], []any{b, d, a, c}) {
+				t.Fatalf("%s limit %d: %v", direction, limit, streams)
+			}
+		}
+	}
+	if p.logOrder.unresolved.Load() != 4 || p.logOrder.sorted.Load() != 0 || p.logOrder.reused.Load() != 0 {
+		t.Fatal("reported inferred order within equal keys")
+	}
+}
+
+func BenchmarkLogOrderMetadataGroups(b *testing.B) {
+	p := newGuardTestProxy(b, Config{BackendURL: "http://unused", LogOrderMetadata: true})
+	r := httptest.NewRequest("GET", "/loki/api/v1/query_range", nil)
+	for _, groups := range []int{1, 2, 64} {
+		b.Run(fmt.Sprintf("groups=%d", groups), func(b *testing.B) {
+			o := p.orderObservation(orderSelector, 65)
+			o.stamp, o.count = "1", 64
+			values := make([]any, o.count)
+			for i := range values {
+				values[i] = buildStreamValue(o.stamp, fmt.Sprint(i), map[string]string{"key": fmt.Sprint(i % groups)}, nil, true, true)
+			}
+			streams := []map[string]any{{"stream": map[string]string{"app": "api"}}}
+			b.ReportAllocs()
+			for b.Loop() {
+				streams[0]["values"] = values
+				o.applyMetadata(p, r, streams)
+			}
+		})
+	}
+}
+
+// conformance: log-order-observation
+func TestLogOrderMetadataKeyReuse(t *testing.T) {
+	base := map[string]string{"app": "api"}
+	row := func(name, value string) any {
+		return buildStreamValue("1", "m", map[string]string{name: value}, nil, true, true)
+	}
+	a, b, c := row("a", "1"), row("b", "2"), row("c", "3")
+	input := []any{a, b, a, a, c, b}
+	keys, repeated := fullOrderKeys(base, input, "1", 8)
+	if !repeated || len(keys) != len(input) {
+		t.Fatalf("keys=%v repeated=%t", keys, repeated)
+	}
+	for i, k := range []string{"a", "b", "a", "a", "c", "b"} {
+		want := templateStreamOrderKey(map[string]string{"app": "api", k: map[string]string{"a": "1", "b": "2", "c": "3"}[k]})
+		if keys[i] != want {
+			t.Fatalf("row %d: %s vs %s", i, keys[i], want)
+		}
+	}
+	if len(base) != 1 || base["app"] != "api" {
+		t.Fatal("mutated stream")
+	}
+	for _, bad := range []any{row("app", "x"), row("", "1"), row("aa", "1"), row("2", "1")} {
+		if keys, _ := fullOrderKeys(base, []any{a, b, a, bad}, "1", 8); keys != nil {
+			t.Fatalf("accepted unsafe key %v", bad)
+		}
+	}
 }

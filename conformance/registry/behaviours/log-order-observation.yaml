@@ -18,8 +18,9 @@ proxy: |
   observation. Compare the ordered arrays and the full decoded envelope with the
   disabled path. Retain the tenant, authorization and deletion boundaries.
 
-  Separately, log-order-metadata orders complete distinct categorized identities
-  by full label text in both directions. Each replica checks cached positions
+  Separately, log-order-metadata groups categorized entries by full label
+  text in both directions. Repeated identities retain their relative fallback
+  order within each group. Never publish or reuse an ambiguous permutation. Each replica checks cached positions
   against current rows. Remove exact repeats of a full stored row only in a
   complete group. Different rows with the same identity retain the original
   ordering fallback. Flat responses retain every row. With refill headroom, order distinct
@@ -27,8 +28,8 @@ proxy: |
   positions. Only a page containing exact duplicate rows may
   use one bounded reread through admission. Accept a complete group only when
   it covers every original identity and fits the limit after deduplication.
-  When an exact repeat shortens a complete page, preserve the existing
-  fallback ordering of distinct messages with equal labels. Keep the first
+  An exact fit replaces the duplicate page even if the remaining entries
+  share labels. This proves membership, not the order of tied messages. Keep the first
   page intact when completeness or coverage cannot be established.
 
 implementation:

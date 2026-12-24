@@ -16,45 +16,61 @@ const metadataOrderKind = "log-metadata-order-v1"
 
 // Reconstruct the identity before the response separated the metadata.
 // Repeated identities need a source order that an index cannot infer.
-func fullOrderKeys(base map[string]string, values []any, stamp string, budget int) []string {
+func fullOrderKeys(base map[string]string, values []any, stamp string, budget int) ([]string, bool) {
+	if base == nil {
+		return nil, false
+	}
+	for name, v := range base {
+		budget -= len(name) + len(v)
+		if budget < 0 || name == "" || !isValidLabelName(name) {
+			return nil, false
+		}
+	}
+	all := maps.Clone(base)
 	keys := make([]string, len(values))
-	seen := make(map[string]struct{}, len(values))
+	repeated := false
+	seen := make(map[string]struct{})
+	// Keep two validated metadata sets from this page. Adjacent messages
+	// often alternate between the same sets, even when the lines differ.
+	var recent [2]map[string]string
 	for i, value := range values {
 		tuple, _ := value.([]any)
 		if len(tuple) != 3 || tuple[0] != stamp {
-			return nil
+			return nil, false
 		}
 		extra, _ := tuple[2].(map[string]any)
 		fields, _ := extra["structuredMetadata"].(map[string]string)
 		if len(extra) != 1 || len(fields) == 0 {
-			return nil
+			return nil, false
 		}
-		remaining := budget
-		for _, set := range []map[string]string{base, fields} {
-			for name, v := range set {
+		switch {
+		case i > 0 && maps.Equal(fields, recent[0]):
+			keys[i] = keys[i-1]
+			repeated = true
+		case i > 1 && maps.Equal(fields, recent[1]):
+			keys[i] = keys[i-2]
+			repeated = true
+		default:
+			remaining := budget
+			for name, v := range fields {
 				remaining -= len(name) + len(v)
-				if remaining < 0 || name == "" || !isValidLabelName(name) {
-					return nil
+				if _, exists := base[name]; exists || remaining < 0 || name == "" || !isValidLabelName(name) {
+					return nil, false
 				}
+				all[name] = v
+			}
+			keys[i] = templateStreamOrderKey(all)
+			for name := range fields {
+				delete(all, name)
+			}
+			if !repeated {
+				_, repeated = seen[keys[i]]
+				seen[keys[i]] = struct{}{}
 			}
 		}
-		all := maps.Clone(base)
-		if all == nil {
-			return nil
-		}
-		for k, v := range fields {
-			if _, exists := all[k]; exists {
-				return nil
-			}
-			all[k] = v
-		}
-		keys[i] = templateStreamOrderKey(all)
-		if _, ok := seen[keys[i]]; ok {
-			return nil
-		}
-		seen[keys[i]] = struct{}{}
+		recent[1], recent[0] = recent[0], fields
 	}
-	return keys
+	return keys, repeated
 }
 
 // A strict increase over n in-range positions proves both uniqueness and
@@ -71,34 +87,46 @@ func validMetadataOrder(keys []string, positions []byte) bool {
 	return true
 }
 
-func (o *logOrderObservation) applyMetadata(p *Proxy, r *http.Request, streams []map[string]any) bool {
+func (o *logOrderObservation) applyMetadata(p *Proxy, r *http.Request, streams []map[string]any) {
 	if o == nil || !o.index.metadata || o.invalid || o.count > o.limit || o.count < 2 || len(streams) != 1 || r.Context().Err() != nil {
-		return false
+		return
 	}
 	values, _ := streams[0]["values"].([]any)
 	base, _ := streams[0]["stream"].(map[string]string)
 	if len(values) != o.count {
-		return false
+		return
 	}
-	keys := fullOrderKeys(base, values, o.stamp, o.keyBytes)
+	keys, repeated := fullOrderKeys(base, values, o.stamp, o.keyBytes)
 	if keys == nil {
 		o.index.unresolved.Add(1)
-		return false
+		return
+	}
+	if repeated {
+		// Equal keys lack an ingestion ordinal. Preserve their relative order
+		// locally and never publish an ambiguous permutation to another reader.
+		o.index.unresolved.Add(1)
+		if !slices.IsSorted(keys) {
+			streams[0]["values"] = permutedValues(values, localOrder(keys))
+		}
+		return
 	}
 	if o.count == o.limit && slices.IsSorted(keys) {
-		return true
+		return
 	}
 	pos := o.positions(p, r, keys)
 	if pos == nil {
 		o.index.unresolved.Add(1)
-		return false
+		return
 	}
+	streams[0]["values"] = permutedValues(values, pos)
+}
+
+func permutedValues(values []any, pos []byte) []any {
 	ordered := make([]any, len(values))
 	for i, j := range pos {
 		ordered[i] = values[j]
 	}
-	streams[0]["values"] = ordered
-	return true
+	return ordered
 }
 
 func (o *logOrderObservation) positions(p *Proxy, r *http.Request, keys []string) []byte {
@@ -111,12 +139,7 @@ func (o *logOrderObservation) positions(p *Proxy, r *http.Request, keys []string
 			return saved
 		}
 	}
-	// The resolver caps a group at 64 positions.
-	pos := make([]byte, len(keys))
-	for i := range pos {
-		pos[i] = byte(i)
-	}
-	slices.SortFunc(pos, func(a, b byte) int { return cmp.Compare(keys[a], keys[b]) })
+	pos := localOrder(keys)
 	if !validMetadataOrder(keys, pos) {
 		return nil
 	}
@@ -209,11 +232,8 @@ func (o *logOrderObservation) orderedPage(p *Proxy, r *http.Request, params url.
 	if err != nil || !candidate.coversPage(o) || len(full) != 1 || r.Context().Err() != nil {
 		return streams
 	}
-	// A complete group can prove that the page contains excess copies even
-	// when its remaining messages must retain the existing fallback order.
-	if candidate.count > 1 && !candidate.applyMetadata(p, r, full) && candidate.count >= o.limit {
-		return streams
-	}
+	// Coverage proves membership independently of any remaining order ties.
+	candidate.applyMetadata(p, r, full)
 	values, _ := full[0]["values"].([]any)
 	if len(values) != candidate.count {
 		return streams
@@ -243,4 +263,14 @@ func (o *logOrderObservation) hasRepeatedRow() bool {
 		}
 	}
 	return false
+}
+
+// The resolver caps each group at 64 positions.
+func localOrder(keys []string) []byte {
+	pos := make([]byte, len(keys))
+	for i := range pos {
+		pos[i] = byte(i)
+	}
+	slices.SortFunc(pos, func(a, b byte) int { return cmp.Or(cmp.Compare(keys[a], keys[b]), cmp.Compare(a, b)) })
+	return pos
 }
