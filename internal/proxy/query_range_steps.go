@@ -1505,8 +1505,8 @@ func rootRowsHintKey(queryKey [sha256.Size]byte) string {
 // because its series pass the stats read (verdict rootTooLarge, or the raw read answered first): the next windows of
 // the query keep their settled steps under the rows key, as a root sum the merge never answers does (rootRowsSteps).
 // The hint stays on this replica (local only, in the cache budget): it routes keys, it carries no data.
-func (p *Proxy) rootRowsLearn(r *http.Request, originalQuery, verdict string) {
-	if p.cache == nil || !p.queryRangeExtentCache || p.queryRangeExtentCacheTTL <= 0 || (verdict != rootTooLarge && verdict != rootRawFirst) {
+func (p *Proxy) rootRowsLearn(r *http.Request, originalQuery, verdict string, instant bool) {
+	if instant || p.cache == nil || !p.queryRangeExtentCache || p.queryRangeExtentCacheTTL <= 0 || (verdict != rootTooLarge && verdict != rootRawFirst) {
 		return
 	}
 	if _, ok := rootRowsSteps(bareParserMetricCompatSpec{funcName: "sum_over_time"}); !ok {

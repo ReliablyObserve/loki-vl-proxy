@@ -240,9 +240,7 @@ func (p *Proxy) serveProbedRootWindow(w http.ResponseWriter, r *http.Request, ct
 		}
 	}
 	if verdict != "" {
-		if !instant {
-			p.rootRowsLearn(r, c.originalQuery, verdict)
-		}
+		p.rootRowsLearn(r, c.originalQuery, verdict, instant)
 		return p.rootVerdict(verdict), raw
 	}
 	// With the window's rows known, the small first series count settles most windows alone, before any other read
@@ -254,9 +252,7 @@ func (p *Proxy) serveProbedRootWindow(w http.ResponseWriter, r *http.Request, ct
 	if rawDecides {
 		p.rootStage("series_probe", "raw_first", stage)
 		// The raw read answered first: main's answer, at main's time.
-		if !instant {
-			p.rootRowsLearn(r, c.originalQuery, rootRawFirst)
-		}
+		p.rootRowsLearn(r, c.originalQuery, rootRawFirst, instant)
 		return p.rootVerdict(rootRawFirst), raw
 	}
 	p.rootStage("series_probe", rootStageOutcome(verdict), stage)
@@ -271,9 +267,7 @@ func (p *Proxy) serveProbedRootWindow(w http.ResponseWriter, r *http.Request, ct
 		}
 	}
 	if verdict != "" {
-		if !instant {
-			p.rootRowsLearn(r, c.originalQuery, verdict)
-		}
+		p.rootRowsLearn(r, c.originalQuery, verdict, instant)
 		return p.rootVerdict(verdict), raw
 	}
 	if raw != nil && raw.finished() && raw.rawReadDecides() {
