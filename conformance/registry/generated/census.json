@@ -446,6 +446,8 @@
     "quality/parserless-unwrap-source-provenance-unverified | compare:observed",
     "quality/parserless-unwrap-source-provenance-unverified | gap:open",
     "quality/parserless-unwrap-source-provenance-unverified | query",
+    "quality/perf-gate-over-base-go | compare:exact",
+    "quality/perf-gate-over-base-go | gap:fixed",
     "quality/perf-smoke-loki-reference-oldest-buckets | compare:observed",
     "quality/perf-smoke-loki-reference-oldest-buckets | gap:open",
     "quality/perf-smoke-loki-reference-oldest-buckets | query",
@@ -5396,7 +5398,7 @@
       "drilldown": 89,
       "explore": 397,
       "grafana-datasource": 5,
-      "operator": 28
+      "operator": 29
     },
     "claiming_tests": {
       "go": 1297,
@@ -5422,7 +5424,7 @@
     },
     "shape_covers_distinct": 182,
     "shapes_path_only": 10,
-    "unwired_items": 173,
+    "unwired_items": 175,
     "wired_items": 705
   },
   "gates": [
