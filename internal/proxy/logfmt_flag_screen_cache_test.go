@@ -349,7 +349,8 @@ func logfmtFlagScreenKeepsSettledHoursClean(t *testing.T, now time.Time) {
 	}
 	check(p, start.Add(-5*time.Minute), end, 0, "the moved-back window again")
 
-	// Near now: the hours that have not settled are read on every request, and never kept.
+	// Near now: the rows after the settled edge are read on every request and never kept; the part of the hour that holds
+	// the edge before it is kept (flagScreenEdge), so a moved window reads from the edge on, not from the hour's start.
 	// Its start is 20 minutes into an hour whatever the minute of now: the front the moved-back window adds (two
 	// minutes before the covered part) then stays inside that hour. At minutes 30 to 32 of the real clock, 90 minutes
 	// before now left it in the minute or two after an hour's start, the front crossed the boundary into an hour with
@@ -357,9 +358,9 @@ func logfmtFlagScreenKeepsSettledHoursClean(t *testing.T, now time.Time) {
 	recentStart := now.Add(-90 * time.Minute).Truncate(time.Hour).Add(20 * time.Minute)
 	check(p, recentStart, now, 1, "near now")
 	s := check(p, recentStart.Add(time.Minute), now.Add(time.Minute), 1, "near now, moved")
-	settled := now.Add(-10 * time.Minute).Truncate(time.Hour) // -query-range-freshness 10m
-	if !s[0][0].Before(settled.Add(time.Nanosecond)) || s[0][0].Before(settled.Add(-time.Hour)) {
-		t.Fatalf("near now, moved: read %v, want from the first hour not settled (%v) on", s, settled)
+	edge := now.Add(-10 * time.Minute) // -query-range-freshness 10m
+	if s[0][0].Before(edge.Add(-time.Second)) || s[0][0].After(edge.Add(time.Second)) {
+		t.Fatalf("near now, moved: read %v, want from the settled edge (%v) on", s, edge)
 	}
 	// Near now and moved back inside its first settled hour: the front and the hours not settled, each read over its
 	// own span (two reads in flight at once), the covered hours between them not read again.
@@ -380,8 +381,8 @@ func logfmtFlagScreenKeepsSettledHoursClean(t *testing.T, now time.Time) {
 		t.Fatalf("near now, moved back: %d reads %v %q, want the front from %v and the hours not settled, each alone", calls["screen"],
 			screened, texts, frontFrom)
 	}
-	if _, _, ok := p.flagScreenCovered(context.Background(), "", now.Truncate(time.Hour)); ok {
-		t.Fatal("an hour near now holds a verdict")
+	if _, to, ok := p.flagScreenCovered(context.Background(), "", now.Truncate(time.Hour)); ok && !to.Before(edge) {
+		t.Fatalf("an hour near now holds a verdict up to %v, past the settled edge %v", to, edge)
 	}
 
 	// Without the history TTL nothing is kept.

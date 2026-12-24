@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/cache"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
 )
 
@@ -20,8 +21,9 @@ import (
 // later window of the selector reads only the part no verdict covers (a refresh: the hours after the last settled one),
 // and a window every verdict covers reads nothing.
 //
-//   - Settled hours only (rootVerdictSettled: the hour ended before -query-range-freshness), kept in memory, on disk and
-//     at the key's peer owner for -query-range-history-cache-ttl; an hour near now is never kept: rows still arrive.
+//   - Settled rows only: an hour that ended before -query-range-freshness keeps its verdict whole, the hour that holds
+//     that boundary (flagScreenEdge) the part before it, and a row after it is never covered: rows still arrive. A
+//     verdict is kept in memory, on disk and at the key's peer owner for -query-range-history-cache-ttl.
 //   - The key is every input the count reads, each length-prefixed (appendField) and hashed: the verdict version
 //     (flagScreenCleanVersion), the VictoriaLogs gate set, the request's scope (tenant, routing, forwarded identity),
 //     the read's filter text (the selector and the candidates filter, which carries the flags and the grouping labels)
@@ -64,9 +66,11 @@ func (p *Proxy) flagScreenCleanKey(ctx context.Context, filter string, hour time
 	return "logfmt-flag-screen-clean:v" + flagScreenCleanVersion + ":" + hex.EncodeToString(sum[:]) + credentialScopeMark(scope)
 }
 
-// flagScreenCacheable reports whether the hour starting at hour may hold a clean verdict: it has settled.
-func (p *Proxy) flagScreenCacheable(hour time.Time) bool {
-	return p.cache != nil && p.rootVerdictSettled(hour.Add(flagScreenChunk))
+// flagScreenEdge is the instant before which rows count as settled: -query-range-freshness before now. The hour that
+// holds it keeps a verdict for its settled part (the part before the edge), as the hours before it keep one for the whole
+// hour: a window near now reads only the rows after the last verdict's end, not the hour from its start.
+func (p *Proxy) flagScreenEdge() time.Time {
+	return cache.Now().Add(-p.queryRangeFreshness)
 }
 
 // flagScreenPart is the part of [from, to] (both included) in the hour starting at hour.
@@ -110,12 +114,15 @@ func (p *Proxy) flagScreenSpan(ctx context.Context, filter string, from, to time
 		return front, from, to, true
 	}
 	first := from.Truncate(flagScreenChunk)
-	if !p.flagScreenCacheable(first) {
+	edge := p.flagScreenEdge()
+	if !from.Before(edge) {
 		p.recordFlagScreen("bypass_recent")
 		return front, from, to, true
 	}
-	last := first // the newest settled hour of the window
-	for h := first.Add(flagScreenChunk); !h.After(to) && p.flagScreenCacheable(h); h = h.Add(flagScreenChunk) {
+	// last is the newest hour of the window that holds a settled part: the hour of the edge keeps a verdict for the part
+	// before it (storeFlagScreenClean), so its lookup finds where the rows still to read begin.
+	last := first
+	for h := first.Add(flagScreenChunk); !h.After(to) && h.Before(edge); h = h.Add(flagScreenChunk) {
 		last = h
 	}
 	lo, hi = from, to
@@ -192,8 +199,15 @@ func (p *Proxy) storeFlagScreenClean(ctx context.Context, filter string, from, t
 	if p.cache == nil || p.queryRangeHistoryCacheTTL <= 0 {
 		return
 	}
-	for h := from.Truncate(flagScreenChunk); !h.After(to) && p.flagScreenCacheable(h); h = h.Add(flagScreenChunk) {
+	edge := p.flagScreenEdge()
+	for h := from.Truncate(flagScreenChunk); !h.After(to) && h.Before(edge); h = h.Add(flagScreenChunk) {
 		partFrom, partTo := flagScreenPart(h, from, to)
+		if !partTo.Before(edge) {
+			partTo = edge.Add(-time.Nanosecond) // the part before the edge is settled; the rows after it may still arrive
+		}
+		if partTo.Before(partFrom) {
+			continue
+		}
 		if coveredFrom, coveredTo, ok := p.flagScreenPeek(ctx, filter, h); ok &&
 			!coveredFrom.After(partTo.Add(time.Nanosecond)) && !coveredTo.Before(partFrom.Add(-time.Nanosecond)) {
 			// Adjacent or overlapping parts of one hour join.

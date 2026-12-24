@@ -6,11 +6,14 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/cache"
 	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/lower"
@@ -255,4 +258,139 @@ func TestLineBoundByHoursMemoAnswersAWindowInside(t *testing.T) {
 
 func byHourOf(text string) string {
 	return strings.Replace(text, " stats count_uniq(", " stats by (_time:1h) count_uniq(", 1)
+}
+
+// edgeClock moves the cache clock so that the settled edge (-query-range-freshness before now) sits thirty minutes into
+// an hour, and returns that hour's start and the edge; the clock is restored when the test ends.
+func edgeClock(t *testing.T, p *Proxy) (hour, edge time.Time) {
+	t.Helper()
+	now := cache.Now()
+	hour = now.Truncate(time.Hour)
+	target := hour.Add(time.Hour + 30*time.Minute + p.queryRangeFreshness)
+	t.Cleanup(cache.AdvanceClockForTesting(target.Sub(now)))
+	return hour.Add(time.Hour), p.flagScreenEdge()
+}
+
+// TestLogfmtLinesNeutralKeepsTheEdgeHourPartially: the hour that holds the settled edge keeps its neutral verdict for the
+// part before the edge, so a window near now lists the rows since the verdict's end and the rows after the edge, not the
+// hour from its start; the rows after the edge are never kept.
+//
+// conformance: semantics/logfmt-duplicate-key-first-wins
+func TestLogfmtLinesNeutralKeepsTheEdgeHourPartially(t *testing.T) {
+	var mu sync.Mutex
+	var starts []time.Time
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		if strings.Contains(r.Form.Get("query"), "stats by (_msg)") {
+			at, _ := time.Parse(time.RFC3339Nano, r.Form.Get("start"))
+			mu.Lock()
+			starts = append(starts, at)
+			mu.Unlock()
+			fmt.Fprintln(w, `{"_msg":"a=1 b=2"}`)
+		}
+	}))
+	defer srv.Close()
+	p := flagScreenProxy(t, srv.URL, time.Hour)
+	hour, edge := edgeClock(t, p)
+	stage := &logqlpkg.ParserStage{Type: logqlpkg.ParserLogfmt, Strict: true}
+	selector := logsql.FieldFilter{Field: "app", Op: logsql.FieldOpExact, Value: "a"}
+	from, to := hour.Add(10*time.Minute), edge.Add(5*time.Minute)
+	ask := func(to time.Time) {
+		t.Helper()
+		if !p.logfmtLinesNeutral(context.Background(), selector, from, to, stage, 100) {
+			t.Fatal("neutral lines were not read as neutral")
+		}
+	}
+	ask(to)
+	if len(starts) != 1 || !starts[0].Equal(from) {
+		t.Fatalf("cold: reads from %v, want one from the window's start", starts)
+	}
+	ask(to)
+	if len(starts) != 2 || starts[1].Before(edge) || starts[1].After(edge.Add(time.Second)) {
+		t.Fatalf("repeat: reads from %v, want one more from the edge %v (the rows after it are never kept)", starts, edge)
+	}
+	restore := cache.AdvanceClockForTesting(5 * time.Minute)
+	defer restore()
+	next := p.flagScreenEdge()
+	ask(to.Add(5 * time.Minute))
+	if len(starts) != 3 || starts[2].Before(edge) || starts[2].After(edge.Add(time.Second)) {
+		t.Fatalf("moved by five minutes: reads from %v, want one more from the old edge %v (the rows since it and after the new edge %v)", starts, edge, next)
+	}
+	ask(to.Add(5 * time.Minute))
+	if len(starts) != 4 || starts[3].Before(next) || starts[3].After(next.Add(time.Second)) {
+		t.Fatalf("repeat: reads from %v, want one more from the new edge %v", starts, next)
+	}
+}
+
+// TestLineBoundByHoursReadsOnlyTheRowsSinceTheEdgeHourCount: the settled part of the hour that holds the edge is counted
+// once and kept (an upper bound); a window near now then reads the rows since that count and the rows after the edge, and
+// the kept bound grows with the rows read.
+//
+// conformance: semantics/logfmt-duplicate-key-first-wins
+func TestLineBoundByHoursReadsOnlyTheRowsSinceTheEdgeHourCount(t *testing.T) {
+	type read struct{ from, to time.Time }
+	var mu sync.Mutex
+	var reads []read
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		if !strings.Contains(r.Form.Get("query"), "by (_time:1h)") {
+			return
+		}
+		a, _ := strconv.ParseInt(r.Form.Get("start"), 10, 64)
+		b, _ := strconv.ParseInt(r.Form.Get("end"), 10, 64)
+		from, to := time.Unix(0, a), time.Unix(0, b)
+		mu.Lock()
+		reads = append(reads, read{from, to.Add(-time.Nanosecond)})
+		mu.Unlock()
+		for h := from.Truncate(time.Hour); h.Before(to); h = h.Add(time.Hour) {
+			lo, hi := h, h.Add(time.Hour)
+			if from.After(lo) {
+				lo = from
+			}
+			if to.Before(hi) {
+				hi = to
+			}
+			fmt.Fprintf(w, `{"_time":%q,"n":"%d"}`+"\n", h.UTC().Format(time.RFC3339Nano), int(hi.Sub(lo)/time.Minute))
+		}
+	}))
+	defer srv.Close()
+	p := flagScreenProxy(t, srv.URL, time.Hour)
+	hour, edge := edgeClock(t, p)
+	text := fmt.Sprintf(`{app="a"} stats count_uniq(_stream, level, detected_level, _msg) limit %d as n`, 1001)
+	from, to := hour.Add(10*time.Minute), edge.Add(5*time.Minute)
+	ask := func(to time.Time) bool {
+		t.Helper()
+		before := len(reads)
+		within, decided := p.lineBoundByHours(context.Background(), text, byHourOf(text), from, to, 1000)
+		// The reads of one request run at once: they are compared in the order of their spans.
+		mu.Lock()
+		sort.Slice(reads[before:], func(i, j int) bool { return reads[before+i].from.Before(reads[before+j].from) })
+		mu.Unlock()
+		if !decided {
+			t.Fatal("the bound was left open")
+		}
+		return within
+	}
+	near := func(a, b time.Time) bool { return a.Sub(b) < time.Second && b.Sub(a) < time.Second }
+	if !ask(to) || len(reads) != 2 {
+		t.Fatalf("cold: %d reads, want the settled part and the tail", len(reads))
+	}
+	if !near(reads[0].from, hour) || !near(reads[0].to, edge) || !near(reads[1].from, edge) {
+		t.Fatalf("cold reads %v: want [hour, edge) and [edge, to]", reads)
+	}
+	ask(to)
+	if len(reads) != 3 || !near(reads[2].from, edge) {
+		t.Fatalf("repeat: reads %v, want the tail only", reads)
+	}
+	restore := cache.AdvanceClockForTesting(5 * time.Minute)
+	defer restore()
+	next := p.flagScreenEdge()
+	ask(to.Add(5 * time.Minute))
+	if len(reads) != 5 || !near(reads[3].from, edge) || !near(reads[3].to, next) || !near(reads[4].from, next) {
+		t.Fatalf("moved by five minutes: reads %v, want [old edge, new edge) and the tail from the new edge", reads)
+	}
+	ask(to.Add(5 * time.Minute))
+	if len(reads) != 6 || !near(reads[5].from, next) {
+		t.Fatalf("repeat: reads %v, want the tail only", reads)
+	}
 }
