@@ -20,12 +20,25 @@ import (
 //
 // conformance: quality/query-range-settled-steps
 func TestQueryRangeStepsRootSumRowEvaluator(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		bad  time.Duration // a row whose value Loki cannot convert, 0 for none
+	}{{"clean data", 0}, {"a value Loki fails to convert in the gap of a moved window", 62*time.Minute + 30*time.Second}, {"a value Loki fails to convert inside the first window", 20*time.Minute + 5*time.Second}} {
+		t.Run(tc.name, func(t *testing.T) { rootRowsRun(t, tc.bad) })
+	}
+}
+
+func rootRowsRun(t *testing.T, bad time.Duration) {
 	start := time.Unix(1_700_000_000, 0).UTC().Truncate(time.Hour)
 	var rows []vlemu.Row
 	const n = 1200
 	span := int64(2 * time.Hour)
 	for i := 0; i < n; i++ {
 		rows = append(rows, dynWindowRow(start.UnixNano()-int64(time.Minute)+int64(i)*span/n+1, "a", "logfmt", map[string]string{"req": "r" + strconv.Itoa(i)}, float64(i%7)+0.1))
+	}
+	if bad != 0 {
+		rows = append(rows, dynWindowRow(start.Add(bad).UnixNano(), "a", "logfmt", map[string]string{"req": "bad"}, 1))
+		rows[len(rows)-1].Raw = "x7"
 	}
 	var calls atomic.Int64
 	emu := listing(len(rows))((&vlemu.Emulator{T: t, Rows: rows, Field: "amount", Version: "v1.54.0"}).Handler())
@@ -59,6 +72,9 @@ func TestQueryRangeStepsRootSumRowEvaluator(t *testing.T) {
 		if strings.Contains(trace, "cache=partial") {
 			sawPartial = true
 		}
+	}
+	if bad != 0 {
+		return // an answer with a conversion error is Loki's 400 whole: it is never kept, equal to the uncached one above
 	}
 	if !sawHit || !sawPartial {
 		t.Fatalf("hit %v partial %v: the row evaluator's settled steps were not kept and reused", sawHit, sawPartial)
