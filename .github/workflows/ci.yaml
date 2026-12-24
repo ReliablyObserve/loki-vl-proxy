@@ -797,6 +797,8 @@ jobs:
           # sub-benchmark, 36 of them, three times): with it, the full run exceeded
           # the job's six hours. The full run leaves it out and runs it at a fixed
           # count of iterations instead (go test -timeout does not bound benchmarks).
+          # pipefail: a failing benchmark fails the step instead of hiding behind tee.
+          set -o pipefail
           if [ "$FULL_BENCH" = "true" ]; then
             bench_args=(-bench . -skip '^BenchmarkLabelsShiftedWindow$')
           else
