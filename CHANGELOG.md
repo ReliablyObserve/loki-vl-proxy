@@ -15,6 +15,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The logfmt identity route reads the request context once, before it tests whether the first step decided the answer,
   instead of inside that branch. Answers are unchanged; the static analysis (Semgrep) finding on the earlier form is
   closed by the code, not by a suppression.
+- The visual-proof montage step no longer uses Pillow. Its Python script (`bench/visual/montage.py`) is replaced by a Go
+  command in the benchmark module (`bench/visual/montage`), so `bench/visual/requirements.txt` and the hash-locked
+  `pip install` of the visual-smoke job are gone, which closes the open Pillow advisory (GHSA-rr9w-vmjp-9cg9, no
+  patched Pillow release exists). `pixeldiff.json` and the printed scores are byte-identical to the Python tool's on
+  recorded screenshots and hostile inputs (different sizes, alpha, grey and palette PNGs, 1x1, no Loki capture). The
+  montage images keep their layout, size and 300 KB cap; their PNG bytes differ (another encoder, quantizer and font),
+  held to a measured colour error. The one new dependency is `golang.org/x/image` (BSD-3-Clause, checksum-pinned in
+  `bench/go.sum`, used only by this tool, not part of the proxy module, binary or image); Dependabot now covers
+  `bench/go.mod`.
 
 ## [2.495.2] - 2026-12-24
 
