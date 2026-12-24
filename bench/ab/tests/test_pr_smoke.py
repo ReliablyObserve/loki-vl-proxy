@@ -108,7 +108,11 @@ class RuntimeProofTest(unittest.TestCase):
     def test_disconnected_loki_reference_has_the_same_strict_piece_and_status_checks(self):
         self.check_stitched_loki_reference(b"Remote end closed connection without response")
 
-    def check_stitched_loki_reference(self, failure):
+    def test_slow_loki_read_has_the_same_strict_stitched_reference(self):
+        """F1 as a pull request's run recorded it: Loki answered 200 after 79.0 s, past its query timeout, with holes."""
+        self.check_stitched_loki_reference(b"", slow=79.0)
+
+    def check_stitched_loki_reference(self, failure, slow=None):
         """F1: unavailable whole 24h request; only its complete exact stitched answer is the reference."""
         from copy import deepcopy
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -118,7 +122,7 @@ class RuntimeProofTest(unittest.TestCase):
         shape = next(s for s in spec["sets"]["series-level-fine-step"]["shapes"] if s["name"] == name)
         fake = loop.StitchedReferenceTest()
         fake.SHAPE = shape
-        raw = fake.run_matrix(fake.loki([], failure=failure))
+        raw = fake.run_matrix(fake.loki([], failure=failure, slow=slow, holes=slow is not None))
         by_target = {}
         for r in raw["rows"]:
             by_target.setdefault(r["target"], []).append(r)
@@ -136,12 +140,14 @@ class RuntimeProofTest(unittest.TestCase):
             "piece-from-proxy": lambda w: ref(w)["partitions"][5].update(url=ref(w)["partitions"][5]["url"].replace("http://loki/", "http://pr/")),
             "piece-other-window": lambda w: ref(w)["partitions"][5].update(url=ref(w)["partitions"][6]["url"]),
             "no-whole-check": lambda w: ref(w).pop("whole_check"),
-            "unknown-failure": lambda w: w["proof"]["measured_reference"].update(signature="ERR Connection refused"),
+            "unknown-failure": lambda w: w["proof"]["measured_reference"].update(
+                **({"signature": "ERR Connection refused"} if slow is None else {"reference_incomplete": None})),
             "whole-check-differs": lambda w: ref(w)["whole_check"].update(matches=False, facets=[{"kind": "values"}]),
             "whole-check-elsewhere": lambda w: ref(w)["whole_check"].update(start=ref(w)["partitions"][0]["start"]),
             "whole-check-cached": lambda w: ref(w)["whole_check"]["cache_raw"]["result"].update(entriesFound=1),
             "whole-check-plain": lambda w: ref(w)["whole_check"].update(actual_query=shape["query"]),
-            "loki-answered": lambda w: (w["proof"]["measured_reference"].update(status=200, signature="series=1"),
+            "loki-answered": lambda w: (w["proof"]["measured_reference"].update(status=200, signature="series=1", **(
+                                            {} if slow is None else {"seconds": 12.0, "reference_incomplete": None})),
                                         w["measured"]["loki"].update(status=200)),
             "joined-drops-points": lambda w: ref(w).update(signature=ref(w)["signature"].replace(" points=", " points=1")),
             "joined-extra-series": lambda w: ref(w).update(signature="series=99" + ref(w)["signature"][ref(w)["signature"].index(" points="):]),
@@ -160,8 +166,9 @@ class RuntimeProofTest(unittest.TestCase):
         repeat = dict(cost, metric_runs_expected=1, rss_runs_measured=1, cpu_runs_measured=1)
         for target in ("base", "pr"):
             samples[target]["resource_runs"] = 2
-        times = dict(base=27.0, pr=27.0, loki=180.0)
-        row = dict(shape=name, range="24h-20s", status={"base": "200", "pr": "200", "loki": "0"}, cold=times, p50=times,
+        times = dict(base=27.0, pr=27.0, loki=180.0 if slow is None else slow)
+        row = dict(shape=name, range="24h-20s", status={"base": "200", "pr": "200", "loki": "0" if slow is None else "200"},
+                   cold=times, p50=times,
                    response_bytes=times, parity_vs_reference="same", runtime_samples={"matrix": samples},
                    original_window_correctness={"matrix": wrapper},
                    reuse={t: {"cold": cost, "repeat": repeat} for t in ("base", "pr")})
@@ -182,7 +189,12 @@ class RuntimeProofTest(unittest.TestCase):
             if mutation == "one-run-not-stitched": first["runtime_samples"]["matrix"]["loki"]["stitched"] = 1
             else: first["original_window_correctness"]["matrix"]["proof"]["reference"]["partitions"].pop()
             problems = pr_smoke.runtime_api_problems(changed, sel, meta)
-            self.assertTrue(any("loki missing or unusable status" in p for p in problems), (mutation, problems))
+            if slow is None:
+                self.assertTrue(any("loki missing or unusable status" in p for p in problems), (mutation, problems))
+            elif mutation == "proof-broken":
+                # Loki's status is 200 here, so the status check cannot say it: the stitched proof does. A run that was
+                # not stitched is a Loki answer of its own (a read under the timeout), so that one is no problem.
+                self.assertTrue(any("stitched Loki reference" in p for p in problems), (mutation, problems))
 
     REPLAY = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "runtime-proof-loki-rejection-and-short-timeout.json")
 
