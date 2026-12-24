@@ -73,7 +73,7 @@ func (p *Proxy) serveLogfmtIdentityWithout(w http.ResponseWriter, r *http.Reques
 	r = r.WithContext(withLineBoundCounts(r.Context()))
 	ctx := r.Context()
 	if !without {
-		switch status, outcome := p.serveSumByUnterminatedScreen(w, r, query, instant, plan, from, end, started); outcome {
+		switch status, outcome := p.serveSumByUnterminatedScreen(w, r, query, instant, plan, tp, from, end, started); outcome {
 		case sumByScreenServed:
 			return status, true
 		case sumByScreenDeclined:
@@ -99,12 +99,21 @@ func (p *Proxy) serveLogfmtIdentityWithout(w http.ResponseWriter, r *http.Reques
 	var lead *identityWithoutLead
 	switch verdict := p.identityWithoutVerdict(ctx, memo); verdict {
 	case identityWithoutPast:
+		if !without {
+			if status, ok := p.serveSumByAlikeSplit(w, r, query, instant, tp, from, end); ok {
+				return status, true
+			}
+		}
 		p.recordLogfmtIdentityLine("wrapped_without_past_memo", started)
 		return 0, false
 	case identityWithoutUnknown:
 		var outcome sumByScreen
 		var status int
-		status, outcome, lead = p.serveWithoutPastBound(w, r, query, instant, plan, memo, text, from, end, step, started, func(rr *http.Request) *bufferedResponseWriter { return answerOn(rr, 0) })
+		var split func() (int, bool)
+		if !without {
+			split = func() (int, bool) { return p.serveSumByAlikeSplit(w, r, query, instant, tp, from, end) }
+		}
+		status, outcome, lead = p.serveWithoutPastBound(w, r, query, instant, plan, memo, text, from, end, step, started, split, func(rr *http.Request) *bufferedResponseWriter { return answerOn(rr, 0) })
 		switch outcome {
 		case sumByScreenServed:
 			return status, true
@@ -165,7 +174,7 @@ func (p *Proxy) identityWithoutShape(r *http.Request, query string, phase identi
 // function over this window length is not known): past the line ceiling the handlers' answer is the
 // query's and is written (sumByScreenServed), the verdict is kept either way; within it the request goes on to the
 // identity route (sumByScreenDirty), and sumByScreenDeclined leaves it to the handlers.
-func (p *Proxy) serveWithoutPastBound(w http.ResponseWriter, r *http.Request, query string, instant bool, plan *queryplan.Plan, memo, text string, from, end time.Time, step time.Duration, started time.Time, ask func(*http.Request) *bufferedResponseWriter) (int, sumByScreen, *identityWithoutLead) {
+func (p *Proxy) serveWithoutPastBound(w http.ResponseWriter, r *http.Request, query string, instant bool, plan *queryplan.Plan, memo, text string, from, end time.Time, step time.Duration, started time.Time, split func() (int, bool), ask func(*http.Request) *bufferedResponseWriter) (int, sumByScreen, *identityWithoutLead) {
 	ctx := r.Context()
 	selector, err := p.logfmtIdentitySelector(ctx, plan)
 	if err != nil {
@@ -180,6 +189,11 @@ func (p *Proxy) serveWithoutPastBound(w http.ResponseWriter, r *http.Request, qu
 		w, k := p.logfmtIdentityLinesWithin(ctx, lineText, sliceFrom, end, identityWithoutLineCeiling)
 		if k && !w {
 			p.rememberIdentityWithout(ctx, memo, identityWithoutPast)
+			if split != nil {
+				if status, ok := split(); ok {
+					return status, sumByScreenServed, nil
+				}
+			}
 			p.recordLogfmtIdentityLine("wrapped_without_past", started)
 			return 0, sumByScreenDeclined, nil
 		}
@@ -211,6 +225,13 @@ func (p *Proxy) serveWithoutPastBound(w http.ResponseWriter, r *http.Request, qu
 		release()
 		if res == nil {
 			return 0, sumByScreenDeclined, nil
+		}
+		if split != nil {
+			// Lines that write a grouping label's key twice are read by the handlers' answer in VictoriaLogs' order of
+			// spellings: such a window is answered by the split of its lines instead.
+			if status, ok := split(); ok {
+				return status, sumByScreenServed, nil
+			}
 		}
 		p.recordLogfmtIdentityLine("wrapped_without_past", started)
 		return writeLabelReplaced(w, res, labelTransforms{}), sumByScreenServed, nil
@@ -294,20 +315,28 @@ const identityWithoutLineCeiling = 2000
 const logfmtIdentityWithoutStepsRoute = "logfmt-identity-without"
 
 // screenUnterminatedQuotes screens the window [from, end] of a sum by over a bare logfmt range function for the lines
-// whose quoted value never closes (lower.LogfmtUnterminatedQuoteCandidates), the lines Loki's reader and
+// whose quoted value never closes (lower.LogfmtUnterminatedQuoteCandidates) and the lines that write a grouping
+// label's key twice in any spelling (lower.LogfmtAlikeKeyCandidates, groups), the lines Loki's reader and
 // VictoriaLogs' unpack_logfmt read otherwise. The handlers' answer is asked beside the screen; a window without such a
 // line is that answer, so clean is true and res is it (nil when the request ended first). The screen is the flag
 // screen's (logfmtFlagCandidates): its clean verdicts are kept per settled hour and shared with the other replicas, a
 // moved window counts only the hours no verdict covers. A window with such a line, or one the screen does not answer,
 // drops the handlers' answer and is left to the identity route.
-func (p *Proxy) screenUnterminatedQuotes(r *http.Request, query string, instant bool, selector logsql.FilterExpr, from, end time.Time) (res *bufferedResponseWriter, clean bool) {
+func (p *Proxy) screenUnterminatedQuotes(r *http.Request, query string, instant bool, selector logsql.FilterExpr, groups []string, from, end time.Time) (res *bufferedResponseWriter, clean bool) {
 	ctx := r.Context()
 	handlers := r.WithContext(context.WithValue(context.WithValue(ctx, identityWithoutHandlersKey{}, true), queryStepsRunKey{}, (*queryStepsRun)(nil)))
 	besides := !p.flagScreenAskAfter && !p.flagScreenSawCandidates(ctx, query)
 	wait, stop, release := p.askUnflaggedBeside(handlers, query, instant, besides)
 	defer release()
+	candidates, named := alikeKeyCandidates(lower.LogfmtUnterminatedQuoteCandidates(), groups)
+	if !named {
+		// A grouping label the alike-key screen does not name: the window is not proven clean.
+		p.rememberFlagScreenCandidates(ctx, query)
+		stop()
+		return nil, false
+	}
 	screen := flagScreen{
-		candidates: lower.LogfmtUnterminatedQuoteCandidates(),
+		candidates: candidates,
 		alike:      func(map[string]interface{}) bool { return false }, // a line the filter matches is read otherwise
 	}
 	found, ok := p.logfmtFlagCandidates(ctx, selector, from, end, screen, 0)
@@ -372,12 +401,12 @@ const (
 // serveSumByUnterminatedScreen answers a sum by over the range function when no line's quoted value in the window
 // never closes: the handlers' stats read groups by the named keys, which is Loki's series unless such a line is
 // there (the screen counts them beside the handlers' answer).
-func (p *Proxy) serveSumByUnterminatedScreen(w http.ResponseWriter, r *http.Request, query string, instant bool, plan *queryplan.Plan, from, end, started time.Time) (int, sumByScreen) {
+func (p *Proxy) serveSumByUnterminatedScreen(w http.ResponseWriter, r *http.Request, query string, instant bool, plan *queryplan.Plan, tp *templatePipelinePlan, from, end, started time.Time) (int, sumByScreen) {
 	selector, err := p.logfmtIdentitySelector(r.Context(), plan)
 	if err != nil {
 		return 0, sumByScreenDeclined
 	}
-	res, clean := p.screenUnterminatedQuotes(r, query, instant, selector, from, end)
+	res, clean := p.screenUnterminatedQuotes(r, query, instant, selector, sumByGroupLabels(tp), from, end)
 	switch {
 	case !clean:
 		p.recordLogfmtIdentityLine("wrapped_by_unterminated", started)
@@ -448,4 +477,30 @@ func aggregateCountedLeaf(body []byte, tp *templatePipelinePlan, isRange bool, p
 		return summed
 	}
 	return aggregateIdentityLeaf(summed, &rest, isRange)
+}
+
+// sumByGroupLabels are the grouping labels of the innermost aggregation of tp when it is a sum by labels directly over
+// the range function (the shape whose stats read groups by the named keys), nil otherwise.
+func sumByGroupLabels(tp *templatePipelinePlan) []string {
+	if tp == nil || len(tp.aggs) == 0 {
+		return nil
+	}
+	inner := tp.aggs[0]
+	if inner.Op != logqlpkg.VectorSum || inner.Grouping == nil || inner.Grouping.Without {
+		return nil
+	}
+	return inner.Grouping.Labels
+}
+
+// alikeKeyCandidates is base or the lines that write a grouping label's key twice (lower.LogfmtAlikeKeyCandidates);
+// ok is false for a label the screen does not name. base may be nil.
+func alikeKeyCandidates(base logsql.FilterExpr, groups []string) (logsql.FilterExpr, bool) {
+	alike, ok := lower.LogfmtAlikeKeyCandidates(groups)
+	if !ok {
+		return nil, false
+	}
+	if base == nil {
+		return alike, true
+	}
+	return logsql.AnyOf{base, alike}, true
 }

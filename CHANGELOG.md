@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A sum by labels over `| logfmt` (also with `--strict` or `--keep-empty`) reads a label whose key a line writes twice,
+  in any spelling Loki turns into the same label (`zone.code=east zone_code=west`), as Loki does: its first non-empty
+  value in line order. The answer had put every such line under one spelling, so a series carried another series'
+  count with the same total (`east 90 / west 30` was `east 60 / west 60`). Windows with such lines are read line by
+  line with Loki's reader, or, past the distinct-line bound, split into the lines without them (the unchanged fast
+  answer) and the lines with them. The check is one extra count read per settled hour of the window; its clean verdict
+  is kept.
+
 ## [2.495.1] - 2026-12-23
 
 ### Security

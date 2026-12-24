@@ -710,9 +710,9 @@ func TestLogfmtIdentityHintedSumScreenOnly(t *testing.T) {
 	}{
 		// --strict: the candidates' count (none) and the query without the flags
 		{`sum by (b) (count_over_time({app="a"} | logfmt --strict [1m]))`, map[string]int{"blind": 1, "candidates": 1}},
-		// --keep-empty: the grouping's candidates counted and their first rows listed (both read as the fake's
-		// "bound" and "rows"), and the query without the flags
-		{`sum by (n) (rate({app="a"} | logfmt --keep-empty [1m]))`, map[string]int{"blind": 1, "bound": 1, "rows": 1}},
+		// --keep-empty: the grouping's candidates and the lines that write the key twice counted in one read (the
+		// fake reads it as the candidates' count: none), and the query without the flags
+		{`sum by (n) (rate({app="a"} | logfmt --keep-empty [1m]))`, map[string]int{"blind": 1, "candidates": 1}},
 	} {
 		q := c.q
 		t.Run(q, func(t *testing.T) {

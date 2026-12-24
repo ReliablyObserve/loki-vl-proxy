@@ -58,12 +58,14 @@ func TestLogfmtUnterminatedScreenCosts(t *testing.T) {
 		t.Fatalf("the exact repeat near now: %d screen reads and %d stats reads, want one count and the response cache's answer", repeat, repeatStats)
 	}
 
-	// A window with a line whose quote never closes keeps no verdict: each request counts again.
+	// A window with a line whose quote never closes keeps no verdict: each request counts again. The first request
+	// past the line ceiling also asks whether a line writes the grouping key twice (the alike-key split), a count
+	// whose clean verdict is kept per settled hour: the second request does not ask it again.
 	b.bad = h.Add(2*time.Hour + 30*time.Minute)
 	bad := flagScreenProxy(t, srv.URL, time.Hour)
-	for i := 0; i < 2; i++ {
-		if screens, _, _ := ask(bad, start, end); screens != 1 {
-			t.Fatalf("request %d with an unterminated line: %d screen reads, want 1", i, screens)
+	for i, want := range []int{2, 1} {
+		if screens, _, _ := ask(bad, start, end); screens != want {
+			t.Fatalf("request %d with an unterminated line: %d screen reads, want %d", i, screens, want)
 		}
 	}
 	b.bad = time.Time{}

@@ -16,33 +16,48 @@ why: |
   answers as the query without the flag) puts every line that wrote both spellings under the literal spelling's
   value: on the stack, one window west 60 where Loki has west 30 and east 90. Main answers the same.
 
-  Open. The recorded differential holds the difference as it is: the four queries over lines that write a grouping
-  label's key twice answer otherwise than Loki on every request, with the plan lowering on and off, and the query
-  over lines that write each key once answers as Loki does. A run that comes to match Loki fails the test until it
-  leaves the known list.
+  Fixed. A sum by labels whose window holds a line that writes a grouping label's key twice (a pattern of the label's
+  spellings, each non-alphanumeric character read as one rune, two occurrences in a line) is no longer answered by the
+  stats read's order of spellings. Within the identity route's distinct-line bound the line read, parsed with Loki's
+  reader, answers it; the flagged forms (--strict, --keep-empty) read the window by the same route instead of the
+  flag screen's clean answer. Past the bound the window is split by the lines: the lines without the pattern are the
+  query asked through the handlers, the lines with it are read by the evaluator under Loki's reader, and the two sums
+  are added (a rate is asked as its count and divided once after). The count of the lines that write a key twice is
+  one read beside the unterminated-quote screen's, and a clean verdict is kept per settled hour.
 
-  Design note (not built). Within a bound on the window's distinct lines the identity route's line read, parsed with
-  Loki's reader, is exact; the cost is the bound. Measured directly on VictoriaLogs (24h, median of 7): a bounded
-  distinct-line count asked beside the handlers' read takes 1.8 to 2.8 times that read on busy services, and a
-  count of the lines that write a key twice 6 to 15 times; within the bound the line read alone is 4 to 6 times
-  Loki's cold answer. The fix needs a bound with no VictoriaLogs read: distinct-line counts per settled hour kept from
-  data the proxy already caches (a proxy index), the line read asked only for windows such counts keep within it.
+  Held by the recorded differential: bare, --strict and --keep-empty queries, rate and count_over_time, instant and
+  range, steps below, equal to and above the range, lowering on and off, on Loki's engine and VictoriaLogs v1.49 and
+  v1.56, over small fixtures (lfd, lfn) and over fixtures with more distinct lines than the identity route's bound
+  (lfb dup on every line in alternating order, lfr rare dup in both orders).
+
+  Residuals, named: a key written once in a spelling the proxy does not fold (`zone:code=x`) and mixed hyphen
+  spellings are not covered by the pattern; a flagged window past the series limit that holds such lines is read
+  through the entry evaluator, exact but bounded by the rows bound with Loki's limit answer; an unterminated-quote
+  line past the identity route's bound keeps the handlers' answer, as before.
 request:
   scope: query-grammar
-  entry: "TestLogfmtDuplicateKeysMatchLoki (internal/querycorpus): recorded Loki engine and VictoriaLogs answers, lowering on and off, the differing runs listed as known"
+  entry: "TestLogfmtDuplicateKeysMatchLoki (internal/querycorpus): recorded Loki engine and VictoriaLogs answers, lowering on and off, every run equal to Loki's"
   setup: "Send sum by (zone_code) (count_over_time({app=\"a\"} | logfmt [5m])) over lines `zone_code=west zone.code=east` and `zone.code=east zone_code=west`, as /loki/api/v1/query_range."
 compare:
   mode: exact
   fields: [status, series labels, values]
   expect: "Loki's series: the first non-empty value of each key a line writes twice."
 gap:
-  status: open
+  status: fixed
+  fixed_by: "#2446"
   impact: explore-visible
   effort: M
   area: 'a sum by labels over a bare or flagged logfmt range function, over lines that write a grouping label''s key twice'
   loki: 'the first non-empty value of a key a line writes twice, in any spelling of the label name'
-  proxy: 'VictoriaLogs'' reading: the last value of the key, each spelling apart, the plan lowering on or off'
-  planned_test: 'TestLogfmtDuplicateKeysMatchLoki (internal/querycorpus) lists the differing runs as known; they leave the list with the fix'
+  proxy: 'the identity route reads such a window with Loki''s reader; past its bound the window is split by the lines and the two sums added'
+  planned_test: 'TestLogfmtDuplicateKeysMatchLoki (internal/querycorpus), TestLogfmtAlikeKeyCandidates (internal/queryplan/lower), TestAlikeSplitFilterRoundTrip (internal/proxy)'
   clusters: []
   visual: none
   visual_reason: 'found on the API; Explore shows the same series labels'
+perf:
+  max_ratio: 2.0
+  target_ratio: 1.0
+  modes: [cold, warm, refresh]
+  locked: false
+  locked_since: null
+  effort_exception: null

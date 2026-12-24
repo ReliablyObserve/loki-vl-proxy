@@ -1,6 +1,7 @@
 package querycorpus_test
 
 import (
+	"fmt"
 	"os"
 	"slices"
 	"testing"
@@ -15,7 +16,7 @@ import (
 // (`zone_code=west zone.code=east` is zone_code="west", the other order "east"; `k=a k=b` is "a", `k= k=b` "b");
 // VictoriaLogs' unpack keeps the last value of a key and reads each spelling apart.
 //
-//   - lfd: six lines in turn, four of them writing zone_code or k twice in some spelling, two that write each once.
+//   - lfd: seven lines in turn, five of them writing zone_code or k twice in some spelling (one the second time bare), two that write each once.
 //   - lfn: lines that write each key once: the duplicate-key count finds the window clean, the handlers answer.
 //
 // The requests are the metric differential's four, with the lowering on and off. The proxy answers these lines with
@@ -31,19 +32,64 @@ const (
 // logfmtDuplicateKeysKnown are the queries whose runs answer otherwise than Loki (every request kind, with the lowering
 // on and off), held open by logfmtDuplicateKeysCase. A run that comes to match Loki fails the test until its query
 // leaves the list, so the list only shrinks.
-var logfmtDuplicateKeysKnown = []string{
-	`sum by (zone_code) (count_over_time({app="lfd"} | logfmt [1m]))`,
-	`sum by (k) (count_over_time({app="lfd"} | logfmt [1m]))`,
-	`sum by (zone_code, k) (rate({app="lfd"} | logfmt [1m]))`,
-	`sum by (zone_code) (count_over_time({app="lfd"} | logfmt --strict [1m]))`,
-}
+var logfmtDuplicateKeysKnown = []string{}
 
 var logfmtDuplicateKeysQueries = []string{
 	`sum by (zone_code) (count_over_time({app="lfd"} | logfmt [1m]))`,
 	`sum by (k) (count_over_time({app="lfd"} | logfmt [1m]))`,
 	`sum by (zone_code, k) (rate({app="lfd"} | logfmt [1m]))`,
 	`sum by (zone_code) (count_over_time({app="lfd"} | logfmt --strict [1m]))`,
+	`sum by (zone_code) (count_over_time({app="lfd"} | logfmt --keep-empty [1m]))`,
+	`sum by (zone_code, k) (count_over_time({app="lfd"} | logfmt --strict --keep-empty [1m]))`,
+	`sum by (k) (rate({app="lfd"} | logfmt --strict [1m]))`,
 	`sum by (zone_code) (count_over_time({app="lfn"} | logfmt [1m]))`,
+	`sum by (zone_code) (count_over_time({app="lfn"} | logfmt --strict [1m]))`,
+}
+
+// logfmtDuplicateKeysBigQueries are the queries over lines past every bound the line read keeps (a line each second,
+// every one of its own text: more distinct lines than the identity route's ceiling and the series limit): lfb writes
+// a label's key twice on every line, lfr on one line in two hundred (in either order).
+var logfmtDuplicateKeysBigQueries = []string{
+	`sum by (zone_code) (count_over_time({app="lfb"} | logfmt [1m]))`,
+	`sum by (zone_code) (count_over_time({app="lfr"} | logfmt [1m]))`,
+	`sum by (zone_code) (rate({app="lfb"} | logfmt [1m]))`,
+	`sum by (zone_code) (count_over_time({app="lfb"} | logfmt --strict [1m]))`,
+	`sum by (zone_code) (count_over_time({app="lfr"} | logfmt --strict [1m]))`,
+	`sum by (zone_code) (rate({app="lfr"} | logfmt --keep-empty [1m]))`,
+}
+
+// logfmtDuplicateKeysBigFixture is the data of logfmtDuplicateKeysBigQueries.
+func logfmtDuplicateKeysBigFixture() metricFixture {
+	from := metricEnd.Add(-metricWindow).Add(-20 * time.Minute)
+	var fix metricFixture
+	add := func(app string, line func(i int) string) {
+		stream := len(fix.Streams)
+		fix.Streams = append(fix.Streams, map[string]string{"app": app, "service_name": app})
+		for i := 0; ; i++ {
+			at := from.Add(time.Duration(i)*time.Second + 500*time.Millisecond)
+			if at.After(metricEnd) {
+				break
+			}
+			fix.Entries = append(fix.Entries, metricEntry{Stream: stream, TS: at.UnixNano(), Line: line(i),
+				Metadata: map[string]string{"detected_level": "info"}})
+		}
+	}
+	add("lfb", func(i int) string {
+		if i%2 == 0 {
+			return fmt.Sprintf("id=%d zone_code=west zone.code=east", i)
+		}
+		return fmt.Sprintf("id=%d zone.code=east zone_code=west", i)
+	})
+	add("lfr", func(i int) string {
+		switch i % 400 {
+		case 0:
+			return fmt.Sprintf("id=%d zone_code=west zone.code=east", i)
+		case 200:
+			return fmt.Sprintf("id=%d zone.code=east zone_code=west", i)
+		}
+		return fmt.Sprintf("id=%d zone.code=east", i)
+	})
+	return fix
 }
 
 // logfmtDuplicateKeysFixture is the differential's data (see above), a line every three seconds from 20 minutes
@@ -70,6 +116,7 @@ func logfmtDuplicateKeysFixture() metricFixture {
 		"k= k=b",
 		"zone-code=x zone_code=z k=c",
 		"zone_code=solo k=d",
+		`zone.code="east" zone_code`, // a later bare key: Loki keeps the first value, the stats read the empty one
 	})
 	add("lfn", []string{"zone_code=west n=1", "zone.code=east n=2", "zone-code=north"})
 	return fix
@@ -77,9 +124,13 @@ func logfmtDuplicateKeysFixture() metricFixture {
 
 func logfmtDuplicateKeysRows(t *testing.T) []metricQuery {
 	t.Helper()
-	fix := logfmtDuplicateKeysFixture()
+	fix, big := logfmtDuplicateKeysFixture(), logfmtDuplicateKeysBigFixture()
 	var out []metricQuery
-	for _, q := range logfmtDuplicateKeysQueries {
+	for _, q := range append(slices.Clone(logfmtDuplicateKeysQueries), logfmtDuplicateKeysBigQueries...) {
+		fix := fix
+		if slices.Contains(logfmtDuplicateKeysBigQueries, q) {
+			fix = big
+		}
 		p, err := planOfText(q)
 		if err != nil {
 			t.Fatalf("%s: %v", q, err)

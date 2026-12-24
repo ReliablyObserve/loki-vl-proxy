@@ -146,6 +146,14 @@ func (b *flagScreenBackend) server(t *testing.T) *httptest.Server {
 			_, _ = w.Write([]byte(`{"status":"success","data":{"resultType":"matrix","result":[]}}`))
 		case "/select/logsql/query":
 			switch {
+			case b.unterminated != nil && strings.Contains(query, `method\"?=.*`) && !strings.Contains(query, `=\"(?:[^`) && strings.Contains(query, "count_uniq("):
+				// the alike-key screen alone (no line writes method twice here)
+				b.mu.Lock()
+				b.calls["screen"]++
+				b.screened = append(b.screened, [2]time.Time{from, to})
+				b.screenTexts = append(b.screenTexts, query)
+				b.mu.Unlock()
+				_, _ = w.Write([]byte(`{"n":"0"}` + "\n"))
 			case strings.Contains(query, "NOT _msg:~") && strings.Contains(query, "count_uniq("):
 				b.mu.Lock()
 				b.calls["screen"]++

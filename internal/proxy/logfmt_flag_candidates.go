@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"regexp"
 	"strconv"
 	"time"
 
@@ -36,6 +37,10 @@ type flagScreen struct {
 	candidates logsql.FilterExpr
 	rejects    func(entry map[string]interface{}) bool
 	alike      func(entry map[string]interface{}) bool
+	// dirty, when set, is true for a candidate row that writes a grouping label's key twice
+	// (lower.LogfmtAlikeKeyPattern): the query without the flags reads it by VictoriaLogs' order of spellings, not
+	// Loki's first, so a window with such a row is not screened whatever the flags read.
+	dirty func(entry map[string]interface{}) bool
 }
 
 // flagScreenOf is the screen of a wrapped query (tp its plan) of stage's flags. Under --keep-empty alone, a sum by
@@ -75,6 +80,25 @@ func (p *Proxy) flagScreenOf(ctx context.Context, expr logqlpkg.Expr, tp *templa
 		line, _ := entry["_msg"].(string)
 		return logfmtLineNeutral(line, stage)
 	}}, func() {}
+}
+
+// withAlikeKeys adds the lines that write a grouping label's key twice (lower.LogfmtAlikeKeyPattern) to the screen's
+// candidates, and marks a listed candidate row that does (dirty). False when a label is not one the pattern names.
+func (s *flagScreen) withAlikeKeys(groups []string) bool {
+	pattern, ok := lower.LogfmtAlikeKeyPattern(groups)
+	if !ok {
+		return false
+	}
+	re, err := regexp.Compile(pattern)
+	if err != nil {
+		return false
+	}
+	s.candidates = logsql.AnyOf{s.candidates, logsql.FieldFilter{Field: "_msg", Op: logsql.FieldOpRegexp, Value: pattern}}
+	s.dirty = func(entry map[string]interface{}) bool {
+		line, _ := entry["_msg"].(string)
+		return re.MatchString(line)
+	}
+	return true
 }
 
 // flagCandidates is what the screen found in a window: clean when no row is read otherwise by the flags, else
@@ -175,6 +199,9 @@ func (p *Proxy) logfmtFlagCandidates(ctx context.Context, selector logsql.Filter
 		for _, f := range lower.LogfmtIdentityLineFields {
 			entry[f] = string(v.GetStringBytes(f))
 		}
+		if screen.dirty != nil && screen.dirty(entry) {
+			return flagCandidates{}, false
+		}
 		if !strictOnly {
 			if screen.alike(entry) {
 				continue
@@ -198,6 +225,21 @@ func (p *Proxy) logfmtFlagCandidates(ctx context.Context, selector logsql.Filter
 		return flagCandidates{}, false
 	}
 	return found, true
+}
+
+// logfmtAlikeKeysClean reports whether no line of [from, to] writes a key of one of the grouping labels groups twice
+// in a spelling Loki's reader turns into the label (lower.LogfmtAlikeKeyCandidates): the lines the stats read grouped
+// by the label's spellings reads otherwise than Loki's first non-empty value. Clean verdicts are kept per settled hour
+// as the flag screen's are (logfmtFlagCandidates). False when a window holds such a line, or the screen cannot say
+// (no grouping label it names, a failed read).
+func (p *Proxy) logfmtAlikeKeysClean(ctx context.Context, selector logsql.FilterExpr, from, to time.Time, groups []string) bool {
+	candidates, named := alikeKeyCandidates(nil, groups)
+	if !named {
+		return false
+	}
+	screen := flagScreen{candidates: candidates, alike: func(map[string]interface{}) bool { return false }}
+	found, ok := p.logfmtFlagCandidates(ctx, selector, from, to, screen, 0)
+	return ok && found.clean
 }
 
 // flagScreenCount is the count read of a screen (text, lower.LogfmtFlagCandidateBound) over [from, to].
@@ -241,6 +283,12 @@ func (p *Proxy) serveFlagsByCandidates(r *http.Request, expr logqlpkg.Expr, tp *
 	defer release()
 	screen, done := p.flagScreenOf(ctx, expr, tp, stage)
 	defer done()
+	if !screen.withAlikeKeys(sumByGroupLabels(tp)) {
+		// A grouping label the alike-key screen does not name: the flagged routes read the window.
+		p.rememberFlagScreenCandidates(ctx, flagged)
+		p.recordLogfmtIdentityLine("wrapped_candidates_refused", started)
+		return nil
+	}
 	found, ok := p.logfmtFlagCandidates(ctx, selector, from, end, screen, limit)
 	if !ok || !found.clean {
 		p.rememberFlagScreenCandidates(ctx, flagged) // the window is not proven clean: the unflagged answer is dropped

@@ -255,6 +255,9 @@ func TestLogfmtFlagScreenPastTheLimit(t *testing.T) {
 					case strings.Contains(query, `_msg:~"method`) && strings.Contains(query, "count_uniq("):
 						calls["candidates"]++ // --keep-empty under a sum by method: no line writes method without a value
 						_, _ = w.Write([]byte(`{"n":"0"}` + "\n"))
+					case strings.Contains(query, `method\"?=.*`) && !strings.Contains(query, `[!#-<>-~]+`) && !strings.Contains(query, `=\"(?:[^`) && strings.Contains(query, "count_uniq("):
+						calls["alike"]++ // no line writes method twice
+						_, _ = w.Write([]byte(`{"n":"0"}` + "\n"))
 					case strings.Contains(query, "NOT _msg:~") && strings.Contains(query, "count_uniq("):
 						calls["candidates"]++
 						if !screen {
