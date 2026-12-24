@@ -14,11 +14,20 @@ why: |
   stayed wrong until the cache expired. Asked a short range first, the state
   was built and the same ask was right.
 
-  Partly fixed, not yet equal on the stack (a cold 6h or 24h ask still answers about
-  four times Loki's pattern set on the seeded stack; under investigation): with -patterns-full-range=false a read without the state mines only
-  the lines from the hour the retention starts at (the request's steps stay on
-  its own grid), as the state does; an answer read that way while a state
-  exists is answered and not kept for a repeat, which the state then answers.
+  With -patterns-full-range=false a cold ask within -patterns-state-max-build-lines
+  builds the state inside the request (a read without the state mines only the
+  lines from the hour the retention starts at, as the state does; an answer read
+  that way while a state exists is not kept for a repeat). On the seeded stack
+  the cold 6h and 24h asks answer the same pattern set as Loki (97 and 97, 79
+  and 79, 11 and 11), and with the retention-edge zone cut and patterns under
+  Loki's 30-line minimum dropped on both sides, every pattern's non-zero steps
+  and counts are equal on all 30 recorded asks. The cold floor is measured, not
+  assumed: the VictoriaLogs read of the retention's lines (about 2 s for a
+  million lines), the mining (10 ms across 18 decoders), the state's snapshot
+  written after the answer (about 0.12 s, JSON under the tenant lock 60 ms, the
+  compression after it), and the answer from the state (42 ms on a real
+  48,000-stream state; its rows are kept sparse, spread over the steps only for
+  the patterns the answer keeps).
   The pattern model (-patterns-loki-retain-for, -patterns-loki-max-chunk-age)
   follows a Loki configured with another retention or chunk age, and its keys
   carry the model so a fleet never mixes two models' bytes.

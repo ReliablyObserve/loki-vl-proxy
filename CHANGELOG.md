@@ -36,6 +36,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   checked in place and no text copy of it is made first. The query asks VictoriaLogs for the same rows and gives the same
   answer; the lowered text no longer differs from the one the proxy sends.
 
+### Performance
+
+- A cold `/loki/api/v1/patterns` ask that builds the pattern state no longer waits for the state's snapshot: it is
+  written after the answer, and only its JSON is made under the tenant's lock; the compression and the cache writes
+  follow it, at gzip's fastest level (any reader reads it, the snapshot format is unchanged). The answer from a state
+  keeps a pattern's steps as pairs until the answer keeps the pattern, so the many patterns under Loki's 30-line
+  minimum no longer each take a row of steps (a state of a million lines and 48,000 streams answers in 42 ms, not
+  131 ms).
+
 ## [2.495.1] - 2026-12-23
 
 ### Security

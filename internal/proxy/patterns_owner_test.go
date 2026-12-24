@@ -565,34 +565,40 @@ func TestPatternsExpiredForwardLeavesNoFailureForClients(t *testing.T) {
 func TestPatternFleetFollowsTheLokiModelAtEveryReplicationFactor(t *testing.T) {
 	for _, rf := range []int{1, 2} {
 		for _, retain := range []time.Duration{0, 48 * time.Hour} {
-			t.Run(fmt.Sprintf("rf%d/retain%s", rf, retain), func(t *testing.T) {
-				vl := &fakeStateVL{}
-				now := stateNow
-				vl.add(stateLines("api/a", "info", "old job %d finished", now.Add(-5*time.Hour), 200)...)
-				vl.add(stateLines("api/a", "info", "order %d shipped to berlin", now.Add(-40*time.Minute), 200)...)
-				sp := newStatePeersWith(t, vl, &now, 3, func(cfg *cache.PeerConfig) { cfg.ReplicationFactor = rf })
-				m := patternModel{retain: retain}
-				for _, p := range sp.proxies {
-					p.patternsModel, p.patternState.model = m, m
-					p.patternsFullRange = false
-					p.patternsTrainHorizon = patternsTrainHorizon(DefaultPatternsTrainHorizon, m)
-				}
-				var answers []string
-				for i := range sp.proxies {
-					answers = append(answers, sp.patternsVia(t, i, "0", `{app="api"}`, now.Add(-6*time.Hour), now))
-				}
-				for i, a := range answers[1:] {
-					if a != answers[0] {
-						t.Fatalf("peer %d answers\n %s\npeer 0\n %s", i+1, a, answers[0])
+			// exactMax 50 sends the cold ask past the exact tier: the state is built inside the request.
+			for _, exactMax := range []int{0, 50} {
+				t.Run(fmt.Sprintf("rf%d/retain%s/exact%d", rf, retain, exactMax), func(t *testing.T) {
+					vl := &fakeStateVL{}
+					now := stateNow
+					vl.add(stateLines("api/a", "info", "old job %d finished", now.Add(-5*time.Hour), 200)...)
+					vl.add(stateLines("api/a", "info", "order %d shipped to berlin", now.Add(-40*time.Minute), 200)...)
+					sp := newStatePeersWith(t, vl, &now, 3, func(cfg *cache.PeerConfig) { cfg.ReplicationFactor = rf })
+					m := patternModel{retain: retain}
+					for _, p := range sp.proxies {
+						p.patternsModel, p.patternState.model = m, m
+						p.patternsFullRange = false
+						if exactMax > 0 {
+							p.patternsExactMaxLines = exactMax
+						}
+						p.patternsTrainHorizon = patternsTrainHorizon(DefaultPatternsTrainHorizon, m)
 					}
-				}
-				if !strings.Contains(answers[0], "shipped to berlin") {
-					t.Fatalf("the retention's pattern is missing: %s", answers[0])
-				}
-				if old := strings.Contains(answers[0], "old job"); old != (retain > 5*time.Hour) {
-					t.Fatalf("retain %s: line 5h old present=%v: %s", retain, old, answers[0])
-				}
-			})
+					var answers []string
+					for i := range sp.proxies {
+						answers = append(answers, sp.patternsVia(t, i, "0", `{app="api"}`, now.Add(-6*time.Hour), now))
+					}
+					for i, a := range answers[1:] {
+						if a != answers[0] {
+							t.Fatalf("peer %d answers\n %s\npeer 0\n %s", i+1, a, answers[0])
+						}
+					}
+					if !strings.Contains(answers[0], "shipped to berlin") {
+						t.Fatalf("the retention's pattern is missing: %s", answers[0])
+					}
+					if old := strings.Contains(answers[0], "old job"); old != (retain > 5*time.Hour) {
+						t.Fatalf("retain %s: line 5h old present=%v: %s", retain, old, answers[0])
+					}
+				})
+			}
 		}
 	}
 }
