@@ -552,6 +552,7 @@ func TestPatternStateBuiltInTheBackgroundForBusySelectors(t *testing.T) {
 	now := stateNow
 	p := newStateProxy(t, vl, &now, 1<<30)
 	p.patternState.maxBuildLines = 10_000
+	p.patternsFullRange = true // the background build is that of a range charted whole; with false the cold ask builds in the request
 	scope, _ := p.patternScope(p.labelTranslator, `{app="api"}`, strconv.FormatInt(now.Add(-time.Hour).UnixNano(), 10), strconv.FormatInt(now.UnixNano(), 10), "")
 	ctx, answer := context.WithCancel(context.Background())
 	req := httptest.NewRequest(http.MethodGet, "/", nil).WithContext(ctx)

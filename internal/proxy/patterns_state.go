@@ -333,10 +333,6 @@ func (p *Proxy) countPatternBuild(ctx context.Context, scope patternQueryScope, 
 	return lines, retained, true, nil
 }
 
-// patternStateInlineFactor times the exact tier's line bound is how many lines a state is built from inside the
-// request that needs it, when it has none.
-const patternStateInlineFactor = 2
-
 // patternsFromState answers a request from the tenant's pattern state, building the state for the selector from
 // Loki's retention when it has none (if that holds at most maxLines lines) and reading the lines after what it
 // read when the range ends later. A range that starts before the retention is answered with the retention's
@@ -399,10 +395,14 @@ func (p *Proxy) patternsFromState(r *http.Request, scope patternQueryScope, maxL
 		if !ok {
 			return nil, 0, lines, false, timeout
 		}
-		// A selector whose lines hold up to patternStateInlineFactor times the exact tier's bound is built now: the
-		// state's answer is Loki's, the cold ask's other tiers mine the lines in another way, and the build of
-		// that many lines is under the exact tier's own read-and-mine time twice over.
-		if retained > maxLines*patternStateInlineFactor {
+		// With -patterns-full-range=false the answer is Loki's, which only the state gives (the exact and counts
+		// tiers mine another way over what they may read), so a selector within the build bound is built in this
+		// request, the cold ask waiting for its state instead of answering the other tiers' patterns. Requests
+		// for the selector meanwhile wait on its lock (one build for all of them) and peers ask the owner, so one
+		// replica reads the lines, bounded by the build cap. A range charted whole (-patterns-full-range)
+		// builds a state beyond the exact bound in the background, answered from the counts until then.
+		inline := !p.patternsFullRange && retained <= store.maxBuildLines
+		if retained > maxLines && !inline {
 			if retained <= store.maxBuildLines && p.buildPatternStateInBackground(r, t, key, selector, scope, trainFrom, now) {
 				p.observeInternalOperation(ctx, "patterns_state", "build_started", 0)
 			} else {

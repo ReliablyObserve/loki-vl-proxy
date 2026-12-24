@@ -140,7 +140,7 @@ func TestColdWideAskIsAnsweredByTheStateItBuilds(t *testing.T) {
 	vl.add(stateLines("api/a", "info", "order %d shipped to berlin", now.Add(-100*time.Minute), 150)...)
 	vl.add(stateLines("api/b", "info", "request id=%d took 12ms", now.Add(-80*time.Minute), 150)...)
 	p := newStateProxy(t, vl, &now, 1<<30)
-	p.patternsExactMaxLines = 200 // 300 lines: over it, within twice it
+	p.patternsExactMaxLines = 100 // 300 lines: three times it, within the build bound
 	p.patternsFullRange = false
 	body := statePatternAnswer(t, p, `{app="api"}`, now.Add(-6*time.Hour), now)
 	if len(body.Data) != 2 {
