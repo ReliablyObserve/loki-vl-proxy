@@ -226,6 +226,8 @@ type patternTenantState struct {
 	// snapshotAt is when the state was last written to the cache or read from it, prewarmedAt when its holder
 	// last counted its selector's history ahead (prewarmPatternHistory).
 	snapshotAt  time.Time
+	dbgAnswer   [3]time.Duration
+	dbgAge      [3]time.Duration
 	prewarmedAt time.Time
 }
 
@@ -465,6 +467,7 @@ func (p *Proxy) patternsFromState(r *http.Request, scope patternQueryScope, maxL
 		t.agedAt, t.agedFrom = now, retainFrom
 	}
 	if built {
+		p.log.Debug("patterns state answer parts", "age_prune_ms", t.dbgAge[0].Milliseconds(), "age_sel_ms", t.dbgAge[1].Milliseconds(), "age_size_ms", t.dbgAge[2].Milliseconds(), "merge_ms", t.dbgAnswer[0].Milliseconds(), "add_ms", t.dbgAnswer[1].Milliseconds(), "entries_ms", t.dbgAnswer[2].Milliseconds(), "streams", len(s.streams), "miners", len(t.miner.miners))
 		p.log.Debug("patterns state answer split", "answer_ms", answerDone.Sub(answerStart).Milliseconds(), "age_ms", time.Since(answerDone).Milliseconds())
 	}
 	if p.patternsFullRange && !s.building && now.Sub(t.prewarmedAt) >= patternHistoryPrewarmEvery {
@@ -720,7 +723,9 @@ func (t *patternTenantState) answer(s *patternSelectorState, scope patternQueryS
 	if byStream[selector] != nil {
 		streams = append(streams, selector) // -patterns-scope=selector: one miner per level for all the streams
 	}
+	var dbgMerge, dbgAdd time.Duration
 	for _, stream := range streams {
+		dbgT := time.Now()
 		// A stream that went idle and resumed holds the cluster twice, folded and live: Loki's is one, its
 		// chunks run across the pause, so the two are added together.
 		var parts []patternSamplePart
@@ -735,12 +740,19 @@ func (t *patternTenantState) answer(s *patternSelectorState, scope patternQueryS
 				parts = append(parts, patternSamplePart{c.level, cluster.text, cluster.buckets})
 			}
 		}
-		for _, part := range mergePatternSampleParts(parts) {
+		merged := mergePatternSampleParts(parts)
+		dbgMerge += time.Since(dbgT)
+		dbgT = time.Now()
+		for _, part := range merged {
 			g.addChunks(part.level, part.pattern, part.samples, now)
 		}
 		g.endStream()
+		dbgAdd += time.Since(dbgT)
 	}
-	return g.entries(patternLimit)
+	dbgT := time.Now()
+	out := g.entries(patternLimit)
+	t.dbgAnswer = [3]time.Duration{dbgMerge, dbgAdd, time.Since(dbgT)}
+	return out
 }
 
 // patternSamplePart is the samples of one cluster of a stream at a level.
@@ -967,6 +979,7 @@ func (st *patternStateStore) age(t *patternTenantState, now, idleAt time.Time, r
 			delete(t.miner.miners, mk)
 		}
 	}
+	dbgAge := time.Now()
 	kept := make(map[*patternClusterer]bool, len(t.miner.miners))
 	for _, c := range t.miner.miners {
 		kept[c] = true
@@ -997,8 +1010,13 @@ func (st *patternStateStore) age(t *patternTenantState, now, idleAt time.Time, r
 			t.folded[stream] = kept
 		}
 	}
+	t.dbgAge[0] = time.Since(dbgAge)
+	dbgAge = time.Now()
 	t.ageSelectors(retainFromNs, idleBefore)
+	t.dbgAge[1] = time.Since(dbgAge)
+	dbgAge = time.Now()
 	t.bytes = t.size()
+	t.dbgAge[2] = time.Since(dbgAge)
 
 	st.mu.Lock()
 	defer st.mu.Unlock()

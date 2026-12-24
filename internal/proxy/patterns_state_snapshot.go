@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"os"
 	"sort"
 	"strconv"
 	"time"
@@ -214,6 +215,10 @@ func encodePatternStateSnapshot(snap patternStateSnapshot) ([]byte, error) {
 	if err := json.NewEncoder(zw).Encode(snap); err != nil {
 		return nil, err
 	}
+	if os.Getenv("LVP_DBG_SNAP") != "" {
+		raw, _ := json.Marshal(snap)
+		_ = os.WriteFile(os.Getenv("LVP_DBG_SNAP")+"."+strconv.Itoa(len(raw)), raw, 0o600)
+	}
 	if err := zw.Close(); err != nil {
 		return nil, err
 	}
@@ -292,10 +297,14 @@ func (p *Proxy) writePatternStateSnapshotAfterAnswer(ctx context.Context, key st
 // encodeAndWritePatternStateSnapshot encodes the state and caches it, in parts when large; the caller holds the
 // state's lock.
 func (p *Proxy) encodeAndWritePatternStateSnapshot(ctx context.Context, key string, t *patternTenantState, s *patternSelectorState) {
-	data, err := encodePatternStateSnapshot(t.snapshot(s))
+	dbg0 := time.Now()
+	snap := t.snapshot(s)
+	dbg1 := time.Now()
+	data, err := encodePatternStateSnapshot(snap)
 	if err != nil {
 		return
 	}
+	p.log.Debug("patterns snapshot encode split", "build_ms", dbg1.Sub(dbg0).Milliseconds(), "encode_ms", time.Since(dbg1).Milliseconds(), "bytes", len(data), "miners", len(snap.Miners), "streams", len(snap.Streams))
 	// A peer takes a value of at most a few MB: a larger snapshot is cached in parts, each under its own key
 	// (spread across the ring), with the key holding how many there are.
 	parts := (len(data) + patternStateSnapshotPart - 1) / patternStateSnapshotPart
