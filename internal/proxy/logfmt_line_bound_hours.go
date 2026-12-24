@@ -72,6 +72,10 @@ func (p *Proxy) lineBoundByHours(ctx context.Context, text string, from, to time
 	if base == text || byHour == text {
 		return false, false
 	}
+	counts, key := lineBoundCountOf(ctx, base, from, to, budget)
+	if within, ok := counts.hoursBound(key, int64(budget)); ok {
+		return within, true
+	}
 	// Each hour the window touches: a settled hour is counted whole and kept, so the part of it in the window is bounded by
 	// its count (a part holds at most the hour's distinct lines); an hour near now is counted over its part of the window.
 	first := from.Truncate(flagScreenChunk)
@@ -131,12 +135,14 @@ func (p *Proxy) lineBoundByHours(ctx context.Context, text string, from, to time
 	for _, pt := range parts {
 		if pt.over && pt.whole {
 			p.recordLineBoundHours("hour_over") // a whole hour of the window past the budget: so is the window
+			counts.putHoursBound(key, pt.n, false)
 			return false, true
 		}
 		sum += pt.n
 	}
 	if sum <= int64(budget) {
 		p.recordLineBoundHours("sum_within")
+		counts.putHoursBound(key, sum, true)
 		return true, true
 	}
 	p.recordLineBoundHours("open")

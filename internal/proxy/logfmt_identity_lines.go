@@ -514,13 +514,48 @@ type lineBoundCounts struct {
 	// reading holds the counts being read now, closed when the read ends: a count of the same lines over a window the
 	// held read could answer waits for it instead of reading the same lines again (awaitRead).
 	reading map[lineBoundKey]chan struct{}
+	// above and below are what the by-hour rule learned of a window (lineBoundByHours): its groups are at most below[k]
+	// (the sum of its hours' counts) and at least above[k] (one whole hour's count).
+	above, below map[lineBoundKey]int64
+}
+
+// hoursBound answers budget from what the by-hour rule learned of the window.
+func (c *lineBoundCounts) hoursBound(k lineBoundKey, budget int64) (within, ok bool) {
+	if c == nil {
+		return false, false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if n, held := c.below[k]; held && n <= budget {
+		return true, true
+	}
+	if n, held := c.above[k]; held && n > budget {
+		return false, true
+	}
+	return false, false
+}
+
+// putHoursBound keeps what the by-hour rule learned: an upper bound (upper) or a lower bound of the window's groups.
+func (c *lineBoundCounts) putHoursBound(k lineBoundKey, n int64, upper bool) {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	m := c.above
+	if upper {
+		m = c.below
+	}
+	if old, held := m[k]; !held || upper == (n < old) {
+		m[k] = n
+	}
 }
 
 func withLineBoundCounts(ctx context.Context) context.Context {
 	if _, ok := ctx.Value(lineBoundCountsKey{}).(*lineBoundCounts); ok {
 		return ctx
 	}
-	return context.WithValue(ctx, lineBoundCountsKey{}, &lineBoundCounts{n: map[lineBoundKey]lineBoundCount{}, reading: map[lineBoundKey]chan struct{}{}})
+	return context.WithValue(ctx, lineBoundCountsKey{}, &lineBoundCounts{n: map[lineBoundKey]lineBoundCount{}, reading: map[lineBoundKey]chan struct{}{}, above: map[lineBoundKey]int64{}, below: map[lineBoundKey]int64{}})
 }
 
 // within answers budget from a held count: an exact one always, a capped one (more groups than its budget) when
