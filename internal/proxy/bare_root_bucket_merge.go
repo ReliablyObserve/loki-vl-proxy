@@ -121,6 +121,10 @@ func bareRootQuery(originalQuery string, spec bareParserMetricCompatSpec) string
 // that evaluator's read, and the returned read, when not nil, is the one already started beside the probes, whose
 // answer the caller takes instead of reading again (rawBareRead.result).
 func (p *Proxy) tryBareRootBucketMerge(w http.ResponseWriter, r *http.Request, start time.Time, originalQuery string, spec bareParserMetricCompatSpec, startNanos, endNanos, stepNanos int64, rawRead rawBareReadFunc) (bool, *rawBareRead) {
+	if rootRowsGapRun(r) {
+		p.observeInternalOperation(r.Context(), "query_steps_root_rows", "gap_rows", 0)
+		return false, nil
+	}
 	return p.serveBareRootBucketMerge(w, r, start, originalQuery, spec, startNanos, endNanos, stepNanos, false, rawRead)
 }
 
@@ -236,6 +240,9 @@ func (p *Proxy) serveProbedRootWindow(w http.ResponseWriter, r *http.Request, ct
 		}
 	}
 	if verdict != "" {
+		if !instant {
+			p.rootRowsLearn(r, c.originalQuery, verdict)
+		}
 		return p.rootVerdict(verdict), raw
 	}
 	// With the window's rows known, the small first series count settles most windows alone, before any other read
@@ -247,6 +254,9 @@ func (p *Proxy) serveProbedRootWindow(w http.ResponseWriter, r *http.Request, ct
 	if rawDecides {
 		p.rootStage("series_probe", "raw_first", stage)
 		// The raw read answered first: main's answer, at main's time.
+		if !instant {
+			p.rootRowsLearn(r, c.originalQuery, rootRawFirst)
+		}
 		return p.rootVerdict(rootRawFirst), raw
 	}
 	p.rootStage("series_probe", rootStageOutcome(verdict), stage)
@@ -261,6 +271,9 @@ func (p *Proxy) serveProbedRootWindow(w http.ResponseWriter, r *http.Request, ct
 		}
 	}
 	if verdict != "" {
+		if !instant {
+			p.rootRowsLearn(r, c.originalQuery, verdict)
+		}
 		return p.rootVerdict(verdict), raw
 	}
 	if raw != nil && raw.finished() && raw.rawReadDecides() {

@@ -252,7 +252,7 @@ func (p *Proxy) queryStepsFor(r *http.Request, logqlQuery string) (queryStepsGri
 	prefix := queryStepsKeyPrefix
 	if !orderedOK {
 		var rootSkip string
-		if g.root, g.rows, prefix, rootSkip = p.queryStepsRootPrefix(r, logqlQuery, startNs, endNs, g.step); rootSkip != "" {
+		if g.root, g.rows, prefix, rootSkip = p.queryStepsRootPrefix(r, logqlQuery, startNs, endNs, g.step, sum); rootSkip != "" {
 			return skip(rootSkip)
 		}
 	}
@@ -271,7 +271,7 @@ func (p *Proxy) queryStepsFor(r *http.Request, logqlQuery string) (queryStepsGri
 // queryStepsRootPrefix says whether the request is a root extremum or sum over time whose settled steps are kept as such
 // (root) and the key prefix they live under; skip names the eligibility exclusion when the root shape asks for a window
 // that cannot be answered per step.
-func (p *Proxy) queryStepsRootPrefix(r *http.Request, logqlQuery string, startNs, endNs, step int64) (root, rows bool, prefix, skip string) {
+func (p *Proxy) queryStepsRootPrefix(r *http.Request, logqlQuery string, startNs, endNs, step int64, queryKey [sha256.Size]byte) (root, rows bool, prefix, skip string) {
 	prefix = queryStepsKeyPrefix
 	if !p.queryPlanLowering || (!hasParserStage(logqlQuery, "json") && !hasParserStage(logqlQuery, "logfmt")) {
 		return false, false, prefix, ""
@@ -286,6 +286,12 @@ func (p *Proxy) queryStepsRootPrefix(r *http.Request, logqlQuery string, startNs
 			return true, true, rowsPrefix, ""
 		}
 		return false, false, prefix, "root_window"
+	}
+	if rowsPrefix, ok := rootRowsSteps(spec); ok && p.rootRowsLearned(queryKey) {
+		// The row evaluator answered a window of this query and step (rootRowsLearn): its settled steps are kept under
+		// the rows key, whole windows and gaps alike, so a moved window reads only its gap.
+		p.observeInternalOperation(r.Context(), "query_steps_root_rows", "used", 0)
+		return true, true, rowsPrefix, ""
 	}
 	// Root extrema are independent of bucket partitioning. Keep them separate from generic steps and from peers
 	// without the merged sample check.
@@ -1483,4 +1489,49 @@ func onlyJSONHeader(h http.Header, before map[string]bool) bool {
 		}
 	}
 	return true
+}
+
+// rootRowsHintTTL is how long a replica remembers that the row evaluator answers the windows of a root sum over time
+// (rootRowsLearn). The memory only chooses which key the settled steps of the query live under, never an answer: a
+// forgotten or wrong hint costs steps not kept or kept under the other key, and the answer is the evaluator's as
+// without the steps.
+const rootRowsHintTTL = 10 * time.Minute
+
+func rootRowsHintKey(queryKey [sha256.Size]byte) string {
+	return "root-rows-hint:v1:" + hex.EncodeToString(queryKey[:])
+}
+
+// rootRowsLearn records that the bucket merge gave a window of the request's query and step to the row evaluator
+// because its series pass the stats read (verdict rootTooLarge, or the raw read answered first): the next windows of
+// the query keep their settled steps under the rows key, as a root sum the merge never answers does (rootRowsSteps).
+// The hint stays on this replica (local only, in the cache budget): it routes keys, it carries no data.
+func (p *Proxy) rootRowsLearn(r *http.Request, originalQuery, verdict string) {
+	if p.cache == nil || !p.queryRangeExtentCache || p.queryRangeExtentCacheTTL <= 0 || (verdict != rootTooLarge && verdict != rootRawFirst) {
+		return
+	}
+	if _, ok := rootRowsSteps(bareParserMetricCompatSpec{funcName: "sum_over_time"}); !ok {
+		return
+	}
+	key := rootRowsHintKey(sha256.Sum256([]byte(p.queryStepsBaseKey(r, originalQuery))))
+	if _, known := p.cache.GetLocal(key); known {
+		return
+	}
+	p.cache.SetLocalOnlyWithTTL(key, []byte("1"), rootRowsHintTTL)
+	p.observeInternalOperation(r.Context(), "query_steps_root_rows", "learned", 0)
+}
+
+func (p *Proxy) rootRowsLearned(queryKey [sha256.Size]byte) bool {
+	if p.cache == nil {
+		return false
+	}
+	_, ok := p.cache.GetLocal(rootRowsHintKey(queryKey))
+	return ok
+}
+
+// rootRowsGapRun reports an evaluation of the settled steps of a root sum kept under the rows key: the merge leaves
+// it to the row evaluator, so a gap is answered by the route its kept steps came from (steps of two routes are never
+// merged, and a gap the merge answered would keep nothing).
+func rootRowsGapRun(r *http.Request) bool {
+	run, _ := r.Context().Value(queryStepsRunKey{}).(*queryStepsRun)
+	return run != nil && run.rows && run.owns(r)
 }
