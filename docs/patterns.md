@@ -66,6 +66,9 @@ time.
 
 Loki's pattern ingester keeps a cluster's 10 s samples in chunks: a chunk starts at the cluster's first sample and
 takes the samples of the next hour, and it is dropped whole once its last sample is older than the retention (3h).
+The retention (3h) and the chunk span (1h) are Loki's defaults: `-patterns-loki-retain-for` and
+`-patterns-loki-max-chunk-age` tell the proxy the values of the Loki it answers like (`pattern_ingester.retain_for` and
+`max_chunk_age`); the state, its snapshots and the peers' state keys follow them.
 The proxy's state answers the same way: it trains from `-patterns-train-horizon` back (default 6h, never under the
 retention), so a cluster's first sample, which sets where its chunks start, is the one Loki saw, and it zero-fills the
 steps inside a chunk only. With `-patterns-full-range=false`, a 6h range then has the patterns, samples and counts

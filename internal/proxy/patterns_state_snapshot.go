@@ -233,9 +233,9 @@ func decodePatternStateSnapshot(data []byte, maxBytes int64) (patternStateSnapsh
 	return snap, true
 }
 
-// patternStateSnapshotTTL keeps a snapshot as long as the samples it holds matter: Loki's retention and the hour
+// p.patternsModel.snapshotTTL() keeps a snapshot as long as the samples it holds matter: Loki's retention and the hour
 // the state starts at.
-const patternStateSnapshotTTL = lokiPatternRetention + time.Hour
+func (m patternModel) snapshotTTL() time.Duration { return m.retention() + time.Hour }
 
 // writePatternStateSnapshot writes the selector's state to the cache under its key (memory, disk and its replicas
 // on the peers), at most every patternStateSnapshotEvery unless now. The caller holds the state's lock. A
@@ -275,10 +275,10 @@ func (p *Proxy) encodeAndWritePatternStateSnapshot(ctx context.Context, key stri
 	parts := (len(data) + patternStateSnapshotPart - 1) / patternStateSnapshotPart
 	for i := 0; i < parts; i++ {
 		end := min((i+1)*patternStateSnapshotPart, len(data))
-		p.cache.SetWithTTL(key+"#"+strconv.Itoa(i), data[i*patternStateSnapshotPart:end], patternStateSnapshotTTL)
+		p.cache.SetWithTTL(key+"#"+strconv.Itoa(i), data[i*patternStateSnapshotPart:end], p.patternsModel.snapshotTTL())
 	}
 	manifest, _ := json.Marshal(patternStateSnapshotManifest{Parts: parts, Bytes: len(data)})
-	p.cache.SetWithTTL(key, manifest, patternStateSnapshotTTL)
+	p.cache.SetWithTTL(key, manifest, p.patternsModel.snapshotTTL())
 	p.observeInternalOperation(ctx, "patterns_state_snapshot", "written", 0)
 }
 

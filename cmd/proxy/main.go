@@ -156,6 +156,8 @@ type proxyRuntimeConfig struct {
 	fleetFlightPeerRate                 int
 	patternsFullRange                   bool
 	patternsTrainHorizon                time.Duration
+	patternsLokiRetainFor               time.Duration
+	patternsLokiMaxChunkAge             time.Duration
 	patternsSelectorScope               bool
 	exactParserSeriesIdentity           bool
 	alignQueriesWithStep                bool
@@ -889,6 +891,8 @@ func run(
 	fleetFlightMaxJoiners := fs.Int("fleet-flight-max-joiners", proxy.DefaultFleetFlightMaxJoiners, "Most peers' fleet flight requests one replica serves at once as the owner of their keys (at most half of -max-concurrent when that is set); a peer's request beyond it is turned away at once and answered by that peer with its own call. 0 uses the built-in default of 256")
 	patternsFullRange := fs.Bool("patterns-full-range", true, "Answer a /loki/api/v1/patterns range longer than Loki's pattern retention (3h) over all of it: the patterns the state answers (Loki's), their samples before the state's counted from VictoriaLogs a window at a time, each line counted in the pattern it matches as Drilldown's pattern filter (|>) matches it; settled windows are cached and shared with peers. false answers such a range with the retention's samples alone, as Loki does")
 	patternsTrainHorizon := fs.Duration("patterns-train-horizon", proxy.DefaultPatternsTrainHorizon, "How far back a selector's /loki/api/v1/patterns state starts training its clusters (at least Loki's 3h retention, from the hour boundary): Loki's pattern chunks start at each cluster's first sample, so the hours before the retention decide which samples its retention edge keeps. A selector whose lines over the horizon exceed the state's build bounds (-patterns-exact-max-lines, -patterns-state-max-build-lines) is answered without the state. A longer horizon reads and holds more lines per selector")
+	patternsLokiRetainFor := fs.Duration("patterns-loki-retain-for", 0, "Loki's pattern_ingester retain_for the /loki/api/v1/patterns answers follow: a chunk of a cluster's samples is gone once its last sample is older than this (0, the default, is Loki's 3h). Set it to what the Loki the proxy answers like runs with; an answer is only as exact as the two match. A longer value makes the pattern state train further back (-patterns-train-horizon is at least this)")
+	patternsLokiMaxChunkAge := fs.Duration("patterns-loki-max-chunk-age", 0, "Loki's pattern_ingester max_chunk_age the /loki/api/v1/patterns answers follow: the span of one chunk of a cluster's samples (0, the default, is Loki's 1h; at most -patterns-loki-retain-for)")
 	patternsScope := fs.String("patterns-scope", "stream", "How /loki/api/v1/patterns mines a selector's lines: stream (Loki's pattern ingester: one miner per stream and level, so a pattern needs 30 lines in one stream's clusters) or selector (one miner per level for all the selector's streams, so streams that each hold a few lines, such as a stream label that changes per line or short-lived pods, share patterns, and a JSON line whose message is under Loki's 4 tokens is mined as the whole line; not Loki's answer)")
 	patternsCounts := fs.Bool("patterns-counts", true, "Answer /loki/api/v1/patterns for a stream selector from VictoriaLogs' counts of every line in the range (one stats query over the whole range), as Loki counts every line it ingested. A request it cannot answer that way (more groups than -patterns-max-counts-rows, rows without a message) falls back to sampling lines. Set false to always sample lines")
 	patternsCustomRaw := fs.String("patterns-custom", "", `JSON array (or newline-separated text) of custom Drilldown patterns always prepended to /loki/api/v1/patterns responses`)
@@ -1290,6 +1294,8 @@ func run(
 			fleetFlightPeerRate:                 *fleetFlightPeerRate,
 			patternsFullRange:                   *patternsFullRange,
 			patternsTrainHorizon:                *patternsTrainHorizon,
+			patternsLokiRetainFor:               *patternsLokiRetainFor,
+			patternsLokiMaxChunkAge:             *patternsLokiMaxChunkAge,
 			patternsSelectorScope:               *patternsScope == "selector",
 			exactParserSeriesIdentity:           *exactParserSeriesIdentity,
 			alignQueriesWithStep:                *alignQueriesWithStep,
@@ -2934,6 +2940,8 @@ func buildProxyConfig(cfg proxyRuntimeConfig) (proxy.Config, error) {
 		},
 		PatternsFullRange:                  cfg.patternsFullRange,
 		PatternsTrainHorizon:               cfg.patternsTrainHorizon,
+		PatternsLokiRetainFor:              cfg.patternsLokiRetainFor,
+		PatternsLokiMaxChunkAge:            cfg.patternsLokiMaxChunkAge,
 		PatternsSelectorScope:              cfg.patternsSelectorScope,
 		ExactParserSeriesIdentity:          cfg.exactParserSeriesIdentity,
 		AlignQueriesWithStep:               cfg.alignQueriesWithStep,
@@ -3287,6 +3295,14 @@ func validateExecutionLimits(cfg proxyRuntimeConfig) error {
 	}
 	if cfg.fleetFlightMaxJoiners < 0 {
 		return fmt.Errorf("invalid -fleet-flight-max-joiners: %d (must be >= 0; 0 uses the default)", cfg.fleetFlightMaxJoiners)
+	}
+	if cfg.patternsLokiRetainFor < 0 || cfg.patternsLokiRetainFor > 7*24*time.Hour {
+		return fmt.Errorf("invalid -patterns-loki-retain-for: %s (must be between 0, Loki's 3h, and 168h)", cfg.patternsLokiRetainFor)
+	}
+	if cfg.patternsLokiMaxChunkAge < 0 || cfg.patternsLokiMaxChunkAge > 24*time.Hour ||
+		cfg.patternsLokiMaxChunkAge != 0 && cfg.patternsLokiRetainFor != 0 && cfg.patternsLokiMaxChunkAge > cfg.patternsLokiRetainFor ||
+		cfg.patternsLokiMaxChunkAge != 0 && cfg.patternsLokiRetainFor == 0 && cfg.patternsLokiMaxChunkAge > 3*time.Hour {
+		return fmt.Errorf("invalid -patterns-loki-max-chunk-age: %s (must be between 0, Loki's 1h, and 24h, and at most -patterns-loki-retain-for)", cfg.patternsLokiMaxChunkAge)
 	}
 	if cfg.patternsTrainHorizon < 0 || cfg.patternsTrainHorizon > 7*24*time.Hour {
 		return fmt.Errorf("invalid -patterns-train-horizon: %s (must be between 0, the default, and 168h; a value under 3h trains from Loki's retention)", cfg.patternsTrainHorizon)

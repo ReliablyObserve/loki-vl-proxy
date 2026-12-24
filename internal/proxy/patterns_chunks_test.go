@@ -49,7 +49,7 @@ func TestPatternChunkPrunedWhenItsLastSampleIsOlderThanTheRetention(t *testing.T
 	for _, at := range []int64{0, 10, 3590, 3600, 7190, 7200, 7210} {
 		samples[at] = 2
 	}
-	dropPrunedPatternChunks(samples, time.Unix(3590+3*3600+1, 0)) // only chunk one is older than 3h
+	dropPrunedPatternChunks(samples, time.Unix(3590+3*3600+1, 0), patternModel{}) // only chunk one is older than 3h
 	if _, ok := samples[3590]; ok || len(samples) != 4 {
 		t.Fatalf("samples after pruning chunk one: %v", samples)
 	}
@@ -59,7 +59,7 @@ func TestPatternChunkPrunedWhenItsLastSampleIsOlderThanTheRetention(t *testing.T
 }
 
 func stepGrid(start, end time.Time, step time.Duration) *patternStepGrid {
-	return newPatternStepGrid(patternQueryScope{startNs: start.UnixNano(), endNs: end.UnixNano(), step: step})
+	return newPatternStepGrid(patternQueryScope{startNs: start.UnixNano(), endNs: end.UnixNano(), step: step}, patternModel{})
 }
 
 // The steps between a chunk's first and last sample are zero-filled; those between two chunks are not.
@@ -106,7 +106,7 @@ func TestMergePatternSamplePartsAddsTheSamePatternOfAStream(t *testing.T) {
 
 func TestPatternsTrainHorizonIsNeverUnderTheRetention(t *testing.T) {
 	for in, want := range map[time.Duration]time.Duration{0: DefaultPatternsTrainHorizon, time.Hour: lokiPatternRetention, 12 * time.Hour: 12 * time.Hour} {
-		if got := patternsTrainHorizon(in); got != want {
+		if got := patternsTrainHorizon(in, patternModel{}); got != want {
 			t.Errorf("horizon %v: %v, want %v", in, got, want)
 		}
 	}
@@ -298,7 +298,7 @@ func TestDropPatternSamplesBeforeKeepsThePattern(t *testing.T) {
 	if len(got) != 1 || got[0].Pattern != "a <_>" || len(got[0].Samples) != 2 {
 		t.Fatalf("got %v", got)
 	}
-	if end := patternHistoryEndNs(5 * int64(time.Hour)); end != 6*int64(time.Hour) {
+	if end := patternHistoryEndNs(5*int64(time.Hour), time.Hour); end != 6*int64(time.Hour) {
 		t.Fatalf("history end %d", end)
 	}
 }

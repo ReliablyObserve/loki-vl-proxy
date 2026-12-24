@@ -19,6 +19,11 @@ services:
     environment:
       - GOMEMLIMIT=${AB_LOKI_GOMEMLIMIT:-10GiB}
       - GOGC=80
+    # The base stack's Loki config with pattern_ingester.retain_for 48h (bench/ab/loki-ab-config.yaml); every other
+    # setting is the base's, held by TestABLokiConfigIsTheBaseWithPatternRetention.
+    volumes: !override
+      - ../../bench/ab/loki-ab-config.yaml:/etc/loki/local-config.yaml:ro
+      - e2e-loki-data:/tmp/loki
   victorialogs:
     container_name: ${AB_PROJECT:-ab-smoke}-victorialogs
     ports: !override
