@@ -156,13 +156,13 @@ func (p *Proxy) logfmtFlagCandidates(ctx context.Context, selector logsql.Filter
 		listFrom = front[0]
 	}
 	if budget > 0 {
-		// One read of the window's candidate rows, at most budget+1 of them in time order: a window with no more than
-		// budget needs neither the count nor the list of groups (the rows are the whole answer); one with more goes on
+		// One read of the window's candidate rows, at most flagScreenFirstRows+1 of them in time order: a window with no more than
+		// that many needs neither the count nor the list of groups (the rows are the whole answer); one with more goes on
 		// to the count. A decision a row alone settles (a dirty or an alike-checked row) ends the screen here as well.
-		rows := 0
-		found, ok := p.listFlagCandidates(ctx, screen, flagListing{filter: listFilter, filterText: filterText, pipes: lower.LogfmtFlagCandidateRows(budget + 1),
+		rows, firstRows := 0, min(budget, flagScreenFirstRows)
+		found, ok := p.listFlagCandidates(ctx, screen, flagListing{filter: listFilter, filterText: filterText, pipes: lower.LogfmtFlagCandidateRows(firstRows + 1),
 			timeField: "_time", from: listFrom, to: to, strictOnly: strictOnly, dirtyKept: dirtyKept, rowsRead: &rows})
-		if !ok || rows <= budget {
+		if !ok || rows <= firstRows {
 			if ok && rows == 0 {
 				store()
 			}
@@ -197,6 +197,10 @@ func (p *Proxy) logfmtFlagCandidates(ctx context.Context, selector logsql.Filter
 	}
 	return p.listFlagCandidates(ctx, screen, flagListing{filter: filter, filterText: filterText, pipes: pipes, timeField: timeField, from: from, to: to, strictOnly: strictOnly, dirtyKept: dirtyKept, paged: paged})
 }
+
+// flagScreenFirstRows is the most candidate rows the screen's first read settles: a window with more is counted, as a
+// window of many candidates is cheaper to count than to read (the read's rows cost bytes the count does not).
+const flagScreenFirstRows = 32
 
 // flagListing is one listing read of a screen's candidates (logfmtFlagCandidates): its filter and pipes, window and
 // the modes of the screen.
