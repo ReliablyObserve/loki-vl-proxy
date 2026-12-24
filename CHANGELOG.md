@@ -7,13 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Fixed
-
-- A range query that unwraps a stream label (`| unwrap pod`) under a proxy-evaluated root such as `stddev` or `stdvar`
-  is written with the same conversion check as the other routes: a stream label is extracted as text, so its value is
-  checked in place and no text copy of it is made first. The query asks VictoriaLogs for the same rows and gives the same
-  answer; the lowered text no longer differs from the one the proxy sends.
-
 ### Security
 
 - The static-analysis tool lock (`security/requirements-semgrep.txt`) resolves `wcmatch` 13.0, which fixes the
@@ -22,6 +15,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The logfmt identity route reads the request context once, before it tests whether the first step decided the answer,
   instead of inside that branch. Answers are unchanged; the static analysis (Semgrep) finding on the earlier form is
   closed by the code, not by a suppression.
+
+## [2.495.2] - 2026-12-24
+
+### Fixed
+
+- A range query that unwraps a stream label (`| unwrap pod`) under a proxy-evaluated root such as `stddev` or `stdvar`
+  is written with the same conversion check as the other routes: a stream label is extracted as text, so its value is
+  checked in place and no text copy of it is made first. The query asks VictoriaLogs for the same rows and gives the same
+  answer; the lowered text no longer differs from the one the proxy sends.
 
 ## [2.495.1] - 2026-12-23
 
