@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"strconv"
 	"testing"
 	"time"
 )
@@ -42,5 +43,49 @@ func TestPatternModelFollowsLokisConfiguration(t *testing.T) {
 	dropPrunedPatternChunks(samples, time.Unix(3590+3*3600+1, 0), patternModel{retain: 48 * time.Hour})
 	if len(samples) != 3 {
 		t.Fatalf("nothing is pruned at 48h: %v", samples)
+	}
+}
+
+// TestPatternScopeReadsOnlyLokisRetentionWithoutTheState holds the lines a read without the state mines to what
+// Loki's pattern ingester holds: a range wider than retain_for is read from the retention's hour, with the steps
+// still on the request's grid; the charted whole range (-patterns-full-range) and a range before the retention are
+// read as asked.
+func TestPatternScopeReadsOnlyLokisRetentionWithoutTheState(t *testing.T) {
+	now := time.Date(2026, 12, 24, 10, 20, 0, 0, time.UTC)
+	for _, c := range []struct {
+		name       string
+		fullRange  bool
+		retain     time.Duration
+		start, end time.Time
+		want       time.Time // zero: read from the start
+	}{
+		{"6h wide, retention only", false, 0, now.Add(-6 * time.Hour), now, time.Date(2026, 12, 24, 7, 0, 0, 0, time.UTC)},
+		{"24h wide, retention only", false, 0, now.Add(-24 * time.Hour), now, time.Date(2026, 12, 24, 7, 0, 0, 0, time.UTC)},
+		{"48h retention keeps a 24h range whole", false, 48 * time.Hour, now.Add(-24 * time.Hour), now, time.Time{}},
+		{"range inside the retention", false, 0, now.Add(-time.Hour), now, time.Time{}},
+		{"charted whole range", true, 0, now.Add(-6 * time.Hour), now, time.Time{}},
+		{"range ended before the retention", false, 0, now.Add(-30 * time.Hour), now.Add(-24 * time.Hour), time.Time{}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			p := newTestProxy(t, "http://127.0.0.1:1")
+			p.patternsFullRange = c.fullRange
+			p.patternsModel = patternModel{retain: c.retain}
+			p.patternState = newPatternStateStore(1<<20, time.Minute)
+			p.patternState.now = func() time.Time { return now }
+			scope, ok := p.patternScope(p.labelTranslator, `{app="api"}`, strconv.FormatInt(c.start.Unix(), 10), strconv.FormatInt(c.end.Unix(), 10), "")
+			if !ok {
+				t.Fatal("scope not read")
+			}
+			want := scope.startNs
+			if !c.want.IsZero() {
+				want = c.want.UnixNano()
+			}
+			if got := scope.readStart(); got != want {
+				t.Fatalf("read from %v, want %v", time.Unix(0, got).UTC(), time.Unix(0, want).UTC())
+			}
+			if scope.startNs != c.start.UnixNano() {
+				t.Fatal("the request's step grid must keep its own start")
+			}
+		})
 	}
 }

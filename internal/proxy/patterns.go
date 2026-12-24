@@ -354,6 +354,7 @@ func (p *Proxy) handlePatterns(w http.ResponseWriter, r *http.Request) {
 			entries, answered, read, noState := p.patternsFromLines(r, query, startParam, endParam, stepParam, patternLimit)
 			if answered {
 				perStreamFilled, exactAnswered, exactRead = true, true, read
+				diag.reduced = diag.reduced || p.patternReadClamped(r, query, startParam, endParam, stepParam)
 				return entries, true
 			}
 			if noState.historyErr != nil {
@@ -376,6 +377,7 @@ func (p *Proxy) handlePatterns(w http.ResponseWriter, r *http.Request) {
 			}
 			if entries, ok := p.patternsFromCounts(r, query, startParam, endParam, stepParam, patternLimit); ok {
 				countsAnswered = true
+				diag.reduced = diag.reduced || p.patternReadClamped(r, query, startParam, endParam, stepParam)
 				return entries, true
 			}
 			denseWindowing := p.supportsDensePatternWindowingForRequest(r)
