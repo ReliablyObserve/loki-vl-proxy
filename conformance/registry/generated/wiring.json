@@ -4278,6 +4278,7 @@
     ],
     "semantics/unwrap-stored-integer-field-gate": [
       "internal/querycorpus/first_last_loki_diff_test.go",
+      "internal/querycorpus/unwrap_stream_label_loki_diff_test.go",
       "internal/translate/unwrap_field_text_test.go",
       "internal/translator/unwrap_gate_form_test.go",
       "test/e2e-compat/unwrap_conversion_error_test.go"
@@ -8969,6 +8970,9 @@
     "internal/querycorpus/unwrap_named_series_each_loki_diff_test.go": [
       "semantics/unwrap-conversion-error-postfilter-forms"
     ],
+    "internal/querycorpus/unwrap_stream_label_loki_diff_test.go": [
+      "semantics/unwrap-stored-integer-field-gate"
+    ],
     "internal/querycorpus/vector_agg_blank_grid_test.go": [
       "architecture-syntax-package-layering",
       "semantics/translator-reads-blank-before-range-call-as-text"
@@ -10668,7 +10672,7 @@
       "vl-surface-scan"
     ]
   },
-  "tests_with_markers": 1299,
+  "tests_with_markers": 1300,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",

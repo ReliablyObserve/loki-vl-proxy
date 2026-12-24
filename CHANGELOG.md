@@ -9,13 +9,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A grouped logfmt count could put a line under the wrong label value when two keys had the same label name.
+  For example, `zone.code=east zone_code=west` now counts under `east` in the bounded logfmt reader, including
+  with `--strict`.
+
+### Security
+
+- The static-analysis tool lock (`security/requirements-semgrep.txt`) resolves `wcmatch` 13.0, which fixes the
+  polynomial-time ReDoS on patterns holding several `**` (GHSA-5fhc-4v76-7q52); `bracex` moves to 3.2.4 with it. The
+  proxy binary, image and chart do not contain this dependency.
+- The logfmt identity route reads the request context once, before it tests whether the first step decided the answer,
+  instead of inside that branch. Answers are unchanged; the static analysis (Semgrep) finding on the earlier form is
+  closed by the code, not by a suppression.
+
+## [2.495.2] - 2026-12-24
+
+### Fixed
+
 - A range query that unwraps a stream label (`| unwrap pod`) under a proxy-evaluated root such as `stddev` or `stdvar`
   is written with the same conversion check as the other routes: a stream label is extracted as text, so its value is
   checked in place and no text copy of it is made first. The query asks VictoriaLogs for the same rows and gives the same
   answer; the lowered text no longer differs from the one the proxy sends.
-- A grouped logfmt count could put a line under the wrong label value when two keys had the same label name.
-  For example, `zone.code=east zone_code=west` now counts under `east` in the bounded logfmt reader, including
-  with `--strict`.
 
 ## [2.495.1] - 2026-12-23
 

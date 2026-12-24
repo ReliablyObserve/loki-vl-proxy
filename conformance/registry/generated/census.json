@@ -4427,6 +4427,7 @@
     "internal/querycorpus/unwrap_identity_nan_partials_loki_diff_test.go | semantics/unwrap-identity-nan-partials",
     "internal/querycorpus/unwrap_identity_nan_partials_loki_diff_test.go | semantics/unwrap-per-series-identity-raw-rows",
     "internal/querycorpus/unwrap_named_series_each_loki_diff_test.go | semantics/unwrap-conversion-error-postfilter-forms",
+    "internal/querycorpus/unwrap_stream_label_loki_diff_test.go | semantics/unwrap-stored-integer-field-gate",
     "internal/querycorpus/vector_agg_blank_grid_test.go | architecture-syntax-package-layering",
     "internal/querycorpus/vector_agg_blank_grid_test.go | semantics/translator-reads-blank-before-range-call-as-text",
     "internal/querycorpus/vector_agg_grid_test.go | architecture-syntax-package-layering",
@@ -5398,7 +5399,7 @@
       "operator": 28
     },
     "claiming_tests": {
-      "go": 1296,
+      "go": 1297,
       "playwright": 3
     },
     "page_kinds": {

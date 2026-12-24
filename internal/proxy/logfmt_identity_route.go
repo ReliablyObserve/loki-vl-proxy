@@ -235,8 +235,9 @@ func (p *Proxy) serveWrappedFlaggedLogfmt(w http.ResponseWriter, r *http.Request
 		// The flags changing nothing in the window, the operand without them is label_replace's, as for a query
 		// written without them.
 		neutral, read, decided := p.screenFlagsOrFirstStep(r, inner, tp, instant)
+		readCtx := read.Context()
 		if decided != nil {
-			markQueryStepsRoute(read.Context(), "template-pipeline-label-replace")
+			markQueryStepsRoute(readCtx, "template-pipeline-label-replace")
 			transforms.dropsEmpty = templateKeepsEmpty(tp.stages)
 			return writeLabelReplaced(w, decided, transforms), true
 		}
