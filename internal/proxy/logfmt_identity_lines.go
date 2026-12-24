@@ -118,6 +118,7 @@ func (p *Proxy) fetchLogfmtIdentityLines(ctx context.Context, plan *queryplan.Pl
 		started := time.Now()
 		budget := limit - heldGroups
 		boundText := logfmtIdentityLineText(selector, lower.LogfmtIdentityLineBound(budget)...)
+		boundByHour := logfmtIdentityLineText(selector, lower.LogfmtIdentityLineBoundByHour(budget)...)
 		// A cold window starts its read beside them (logfmt_identity_early.go), kept only on their verdict: nothing of
 		// it is held, so the count is the window's own and its verdict is final (no recount below).
 		if none {
@@ -126,7 +127,7 @@ func (p *Proxy) fetchLogfmtIdentityLines(ctx context.Context, plan *queryplan.Pl
 		type bound struct{ within, known bool }
 		bounded := make(chan bound, 1)
 		go func() {
-			within, known := p.logfmtIdentityLinesWithin(ctx, boundText, from, to, budget)
+			within, known := p.logfmtIdentityLinesWithin(ctx, boundText, boundByHour, from, to, budget)
 			if !within || !known {
 				early.stop()
 			}
@@ -150,7 +151,7 @@ func (p *Proxy) fetchLogfmtIdentityLines(ctx context.Context, plan *queryplan.Pl
 			// the limit, more than it summed) keeps the line read.
 			p.recordLogfmtIdentityLine("recount", time.Time{})
 			wholeFrom, wholeTo := p.logfmtIdentityWholeSpan(ctx, params, fetchStart, fetchEnd)
-			within, known = p.logfmtIdentityLinesWithin(ctx, logfmtIdentityLineText(selector, lower.LogfmtIdentityLineBound(limit)...), wholeFrom, wholeTo, limit)
+			within, known = p.logfmtIdentityLinesWithin(ctx, logfmtIdentityLineText(selector, lower.LogfmtIdentityLineBound(limit)...), logfmtIdentityLineText(selector, lower.LogfmtIdentityLineBoundByHour(limit)...), wholeFrom, wholeTo, limit)
 		}
 		switch {
 		case !known:
@@ -444,7 +445,7 @@ func uniqueSortedBuckets(buckets []int64) []int64 {
 // read, counted with the bounded count text (lower.LogfmtIdentityLineBound) as the bare root's series count is read
 // (rateCounterStatsRow: the window's start is read too, which can only count more); known is false when the count
 // could not be read.
-func (p *Proxy) logfmtIdentityLinesWithin(ctx context.Context, text string, from, to time.Time, budget int) (within, known bool) {
+func (p *Proxy) logfmtIdentityLinesWithin(ctx context.Context, text, byHour string, from, to time.Time, budget int) (within, known bool) {
 	counts, key := lineBoundCountOf(ctx, text, from, to, budget)
 	if within, ok := counts.within(key, int64(budget)); ok {
 		return within, true
@@ -458,7 +459,7 @@ func (p *Proxy) logfmtIdentityLinesWithin(ctx context.Context, text string, from
 		}
 	}
 	defer counts.startRead(key)()
-	if within, decided := p.lineBoundByHours(ctx, text, from, to, budget); decided {
+	if within, decided := p.lineBoundByHours(ctx, text, byHour, from, to, budget); decided {
 		return within, true
 	}
 	row, ok := p.rateCounterStatsRow(ctx, text, from, to)

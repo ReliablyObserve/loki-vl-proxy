@@ -69,6 +69,18 @@ func LogfmtIdentityLineBound(budget int) []logsql.Pipe {
 	}}}}
 }
 
+// LogfmtIdentityLineBoundByHour are the pipes of LogfmtIdentityLineBound read per hour of _time: one count a hour, each
+// counted no further than budget+1.
+func LogfmtIdentityLineBoundByHour(budget int) []logsql.Pipe {
+	return []logsql.Pipe{logsql.PipeStats{
+		By: []logsql.GroupKey{{Field: "_time", Bucket: "1h"}},
+		Funcs: []logsql.StatsFuncAlias{{
+			Func:  logsql.CountUniq{Field: strings.Join(LogfmtIdentityLineFields, ", "), Limit: budget + 1},
+			Alias: LogfmtIdentityLineBoundAlias,
+		}},
+	}}
+}
+
 // LogfmtIdentityDistinctLines are the pipes that list the distinct lines of a window, one row each: a --strict
 // query whose lines Loki's strict reader rejects none of is read as the query without the flag. Read after the line
 // bound, so it lists no more lines than the line read has groups.

@@ -62,14 +62,13 @@ func (p *Proxy) lineBoundHourGet(ctx context.Context, text string, hour time.Tim
 
 // lineBoundByHours decides whether the window [from, to] holds at most budget distinct lines from its hours' counts.
 // decided is false when the rule leaves it open or a read failed (the caller counts the window whole).
-func (p *Proxy) lineBoundByHours(ctx context.Context, text string, from, to time.Time, budget int) (within, decided bool) {
+func (p *Proxy) lineBoundByHours(ctx context.Context, text, byHour string, from, to time.Time, budget int) (within, decided bool) {
 	if p.cache == nil || p.queryRangeHistoryCacheTTL <= 0 || budget <= 0 {
 		return false, false
 	}
 	capped := " limit " + strconv.Itoa(budget+1) + " as "
 	base := strings.Replace(text, capped, " as ", 1)
-	byHour := strings.Replace(text, " stats count_uniq(", " stats by (_time:1h) count_uniq(", 1)
-	if base == text || byHour == text {
+	if base == text || byHour == "" {
 		return false, false
 	}
 	counts, _ := ctx.Value(lineBoundCountsKey{}).(*lineBoundCounts)

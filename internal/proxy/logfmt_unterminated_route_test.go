@@ -192,7 +192,7 @@ func TestLineBoundByHoursKeepsSettledHourCounts(t *testing.T) {
 		return fmt.Sprintf(`{app="a"} stats count_uniq(_stream, level, detected_level, _msg) limit %d as n`, budget+1)
 	}
 	ask := func(from, to time.Time, budget int) (bool, bool) {
-		return p.lineBoundByHours(context.Background(), text(budget), from, to, budget)
+		return p.lineBoundByHours(context.Background(), text(budget), strings.Replace(text(budget), " stats count_uniq(", " stats by (_time:1h) count_uniq(", 1), from, to, budget)
 	}
 	from, to := h0, h0.Add(3*time.Hour-time.Nanosecond)
 	if within, decided := ask(from, to, 40); !within || !decided || byHourReads != 1 {
@@ -239,16 +239,20 @@ func TestLineBoundByHoursMemoAnswersAWindowInside(t *testing.T) {
 	text := func(budget int) string {
 		return fmt.Sprintf(`{app="a"} stats count_uniq(_stream, level, detected_level, _msg) limit %d as n`, budget+1)
 	}
-	if within, decided := p.lineBoundByHours(ctx, text(100), h0.Add(-time.Minute), h0.Add(3*time.Hour), 100); !within || !decided || reads != 1 {
+	if within, decided := p.lineBoundByHours(ctx, text(100), byHourOf(text(100)), h0.Add(-time.Minute), h0.Add(3*time.Hour), 100); !within || !decided || reads != 1 {
 		t.Fatalf("first: within %v decided %v reads %d", within, decided, reads)
 	}
-	if within, decided := p.lineBoundByHours(ctx, text(100), h0, h0.Add(3*time.Hour-time.Nanosecond), 100); !within || !decided || reads != 1 {
+	if within, decided := p.lineBoundByHours(ctx, text(100), byHourOf(text(100)), h0, h0.Add(3*time.Hour-time.Nanosecond), 100); !within || !decided || reads != 1 {
 		t.Fatalf("inside: within %v decided %v reads %d, want a lookup", within, decided, reads)
 	}
-	if _, decided := p.lineBoundByHours(ctx, text(15), h0, h0.Add(3*time.Hour-time.Nanosecond), 15); decided {
+	if _, decided := p.lineBoundByHours(ctx, text(15), byHourOf(text(15)), h0, h0.Add(3*time.Hour-time.Nanosecond), 15); decided {
 		t.Fatal("a sum past the budget with no hour past it must stay open")
 	}
-	if within, decided := p.lineBoundByHours(ctx, text(5), h0, h0.Add(3*time.Hour-time.Nanosecond), 5); !decided || within {
+	if within, decided := p.lineBoundByHours(ctx, text(5), byHourOf(text(5)), h0, h0.Add(3*time.Hour-time.Nanosecond), 5); !decided || within {
 		t.Fatalf("an hour past the budget: within %v decided %v, want past it", within, decided)
 	}
+}
+
+func byHourOf(text string) string {
+	return strings.Replace(text, " stats count_uniq(", " stats by (_time:1h) count_uniq(", 1)
 }

@@ -181,12 +181,13 @@ func (p *Proxy) serveWithoutPastBound(w http.ResponseWriter, r *http.Request, qu
 		return 0, sumByScreenDeclined, nil
 	}
 	lineText := logfmtIdentityLineText(selector, lower.LogfmtIdentityLineBound(identityWithoutLineCeiling)...)
+	lineByHour := logfmtIdentityLineText(selector, lower.LogfmtIdentityLineBoundByHour(identityWithoutLineCeiling)...)
 	// The window's newest identityWithoutSlice is counted alone first: a slice past the ceiling settles the window, and
 	// the handlers then answer it as they would without this route (settled steps read and kept; nothing asked
 	// beside, nothing left running on the backend).
 	hedge, emptySlice := true, false
 	if sliceFrom := end.Add(-identityWithoutSlice); sliceFrom.After(from) {
-		w, k := p.logfmtIdentityLinesWithin(ctx, lineText, sliceFrom, end, identityWithoutLineCeiling)
+		w, k := p.logfmtIdentityLinesWithin(ctx, lineText, lineByHour, sliceFrom, end, identityWithoutLineCeiling)
 		if k && !w {
 			p.rememberIdentityWithout(ctx, memo, identityWithoutPast)
 			if split != nil {
@@ -217,7 +218,7 @@ func (p *Proxy) serveWithoutPastBound(w http.ResponseWriter, r *http.Request, qu
 	}
 	// The count spans a step more before the window, as the identity route's own count does, so that count is answered
 	// from this one (lineBoundCounts) instead of another read.
-	within, known := p.logfmtIdentityLinesWithin(ctx, lineText, from.Add(-max(step, 0)), end, identityWithoutLineCeiling)
+	within, known := p.logfmtIdentityLinesWithin(ctx, lineText, lineByHour, from.Add(-max(step, 0)), end, identityWithoutLineCeiling)
 	if known && !within {
 		p.rememberIdentityWithout(ctx, memo, identityWithoutPast)
 		lead.drop()
