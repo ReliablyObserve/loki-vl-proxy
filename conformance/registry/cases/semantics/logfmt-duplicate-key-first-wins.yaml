@@ -52,7 +52,7 @@ gap:
   fixed_by: "PR number pending (commit on branch fix/logfmt-duplicate-key-first-wins)"
   impact: explore-visible
   effort: M
-  area: 'a sum by labels over a bare or flagged logfmt range function, over lines that write a grouping label''s key twice'
+  area: 'a sum by labels over a bare or flagged logfmt range function, over lines that write a grouping label''s key twice (internal/queryplan/lower/logfmt_alike_keys.go, internal/proxy/logfmt_alike_split.go, internal/proxy/logfmt_flag_candidates.go, internal/proxy/logfmt_identity_without.go)'
   loki: 'the first non-empty value of a key a line writes twice, in any spelling of the label name'
   proxy: 'the identity route reads such a window with Loki''s reader; past its bound the window is split by the lines and the two sums added'
   planned_test: 'TestLogfmtDuplicateKeysMatchLoki (internal/querycorpus), TestLogfmtAlikeKeyCandidates (internal/queryplan/lower), TestAlikeSplitFilterRoundTrip (internal/proxy)'
