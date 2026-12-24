@@ -92,7 +92,7 @@ func newWindowReuseVL(t testing.TB, rows []windowReuseRow, hitsPerRow int64, fil
 
 func (vl *windowReuseVL) inRange(start, end int64) []windowReuseRow {
 	lo := sort.Search(len(vl.rows), func(i int) bool { return vl.rows[i].ts >= start })
-	hi := sort.Search(len(vl.rows), func(i int) bool { return vl.rows[i].ts > end })
+	hi := sort.Search(len(vl.rows), func(i int) bool { return vl.rows[i].ts >= end }) // VictoriaLogs reads [start, end)
 	return vl.rows[lo:hi]
 }
 
