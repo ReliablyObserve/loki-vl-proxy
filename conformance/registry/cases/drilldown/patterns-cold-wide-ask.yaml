@@ -62,7 +62,7 @@ gap:
   area: 'internal/proxy/patterns_counts.go (patternQueryScope.readFromNs), patterns_exact.go, patterns.go (reduced answer)'
   loki: 'the pattern ingester holds the last retain_for of lines'
   proxy: 'a read without the state mines the retention only; the answer is not kept while the state can answer'
-  planned_test: 'TestPatternReadsWithoutStateMatchLokisRecordedHistory, TestWideColdAskMinesOnlyLokisRetention, TestPatternScopeReadsOnlyLokisRetentionWithoutTheState, TestPatternFleetFollowsTheLokiModelAtEveryReplicationFactor (internal/proxy)'
+  planned_test: 'TestColdWideAskBuildsTheStateInTheRequestAndMatchesLokisRecordedHistory, TestPatternReadsWithoutStateMatchLokisRecordedHistory, TestWideColdAskMinesOnlyLokisRetention, TestPatternScopeReadsOnlyLokisRetentionWithoutTheState, TestPatternFleetFollowsTheLokiModelAtEveryReplicationFactor (internal/proxy)'
   clusters: []
 perf:
   max_ratio: 2.0

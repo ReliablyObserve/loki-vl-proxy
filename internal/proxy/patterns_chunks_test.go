@@ -173,6 +173,19 @@ func TestPatternReadsWithoutStateMatchLokisRecordedHistory(t *testing.T) {
 	})
 }
 
+// TestColdWideAskBuildsTheStateInTheRequestAndMatchesLokisRecordedHistory is the cold wide ask of the default
+// (-patterns-full-range=false) with the lines of the retention past the exact tier's bound: the state is built
+// inside the request, up to the build cap, and the answer is Loki's recorded one from its first step on, as
+// the answer of a state built before.
+//
+// conformance: drilldown/patterns-cold-wide-ask, drilldown/patterns-retention-edge, loki_api_v1_patterns, patterns-loki-mining
+func TestColdWideAskBuildsTheStateInTheRequestAndMatchesLokisRecordedHistory(t *testing.T) {
+	matchLokisRecordedHistory(t, func(p *Proxy) {
+		p.patternsExactMaxLines = 50
+		p.patternState.maxBuildLines = 1_000_000
+	})
+}
+
 func matchLokisRecordedHistory(t *testing.T, configure func(*Proxy), dropZeros ...bool) {
 	t.Helper()
 	skipZeros := len(dropZeros) > 0 && dropZeros[0]
