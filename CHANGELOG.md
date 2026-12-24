@@ -594,6 +594,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Performance
 
+- A moved window of `sum_over_time` of an unwrapped label after `| json` or `| logfmt` with an extraction list, whose series pass the stats read so that the raw read answers the window, reads only the steps it does not hold; before, the whole window was read again on every request. Once a window of the query was answered by the raw read, the replica keeps the settled steps (older than `-query-range-freshness`) under the row evaluator's key, and an exact repeat reads VictoriaLogs 0 times. The youngest steps are always read again, and the answer is byte-equal to the one without the steps (registry case `quality/query-range-settled-steps`).
 - A `query_range` answered from its settled steps reads each series' labels once instead of once per cached piece and
   again to order the series, and the logfmt list read before `unwrap` no longer asks VictoriaLogs to parse two
   costly regular expressions on every request.
