@@ -173,6 +173,8 @@ type Config struct {
 	CompatCache      *cache.Cache
 	// IndexStore is the index layer's store (index_store.go), nil when off.
 	IndexStore *cache.Cache
+	// LogOrderIndexField selects an existing numeric VL field for shadow observations only.
+	LogOrderIndexField string
 	// IndexStoreTenantMaxBytes caps the index store bytes one tenant may
 	// take on a replica (DefaultIndexStoreTenantMaxBytes when 0).
 	IndexStoreTenantMaxBytes int64
@@ -1018,6 +1020,7 @@ type Proxy struct {
 	cache         *cache.Cache
 	compatCache   *cache.Cache
 	indexStore    *indexStore
+	logOrder      *logOrderIndex
 	// indexStoreUnavailable: the store's disk file could not be opened.
 	indexStoreUnavailable bool
 	log                   *slog.Logger
@@ -1508,6 +1511,13 @@ func newCoalescer(disabled bool) *mw.Coalescer {
 
 //nolint:gocyclo // constructor wires many optional config knobs (URLs, levels, multi-tenant, caches, ruler/alerts, telemetry); complexity is inherent to top-level assembly.
 func New(cfg Config) (*Proxy, error) {
+	var order *logOrderIndex
+	if name := cfg.LogOrderIndexField; name != "" {
+		if !logOrderKeyFits(name) || strings.HasPrefix(name, "_") || !isValidLabelName(name) {
+			return nil, errors.New("log-order-index-field must be a non-reserved field name")
+		}
+		order = &logOrderIndex{field: name}
+	}
 	if cfg.BasicQueryAnalytics && cfg.EnableQueryAnalytics {
 		return nil, errors.New("basic and detailed query analytics are mutually exclusive")
 	}
@@ -1932,6 +1942,7 @@ func New(cfg Config) (*Proxy, error) {
 		},
 		cache:                                 cfg.Cache,
 		compatCache:                           cfg.CompatCache,
+		logOrder:                              order,
 		indexStore:                            newIndexStore(cfg.IndexStore, cfg.IndexStoreTenantMaxBytes),
 		indexStoreUnavailable:                 cfg.IndexStoreUnavailable,
 		log:                                   logger,
@@ -3090,6 +3101,7 @@ func (p *Proxy) handleMetrics(w http.ResponseWriter, r *http.Request) {
 	}
 	p.metrics.Handler(w, r)
 	_, _ = io.WriteString(w, p.indexStore.metricsText())
+	p.logOrder.writeMetrics(w)
 	if p.indexStoreUnavailable {
 		_, _ = io.WriteString(w, "# HELP loki_vl_proxy_index_store_unavailable 1 when the index store's disk file could not be opened and the store is off.\n"+
 			"# TYPE loki_vl_proxy_index_store_unavailable gauge\nloki_vl_proxy_index_store_unavailable 1\n")

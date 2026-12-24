@@ -376,6 +376,7 @@ extraArgs:
   # same volume, for label value buckets too large for the read cache (pods, IDs).
   # Size the cache volume for disk-cache-max-bytes plus index-store-max-disk-bytes.
   # index-store-max-disk-bytes: "1073741824"   # 1Gi per replica; 0 = off
+  # log-order-index-field: "event_seq"  # Optional observation only. Requires the index store.
   # index-store-memory-bytes: "67108864"       # in-memory tier; one segment holds at most a tenth
   # index-store-tenant-max-bytes: "67108864"   # 64Mi per tenant and replica
   # Restart hand-over of the response cache (needs disk-cache-path; off by default).

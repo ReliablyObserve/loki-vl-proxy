@@ -137,7 +137,11 @@ func (p *Proxy) proxyLogQuery(w http.ResponseWriter, r *http.Request, logsqlQuer
 	}
 
 	collectPatterns := p.patternsEnabled && p.patternsAutodetectFromQueries
-	streams, patterns, err := p.vlReaderToLokiStreams(
+	var order *logOrderObservation
+	if p.logOrder != nil && resp.StatusCode == http.StatusOK && !exposure.filtersLineFields() {
+		order = p.orderObservation(r.FormValue("query"), limitValue)
+	}
+	streams, patterns, err := p.readStreamsWithOrder(order,
 		r.Context(),
 		resp.Body,
 		r.FormValue("query"),
@@ -150,6 +154,7 @@ func (p *Proxy) proxyLogQuery(w http.ResponseWriter, r *http.Request, logsqlQuer
 		p.writeErr(w, r.Context(), err)
 		return
 	}
+	order.record(p, r)
 	p.storeAutodetectedPatterns(
 		r.Header.Get("X-Scope-OrgID"),
 		p.fingerprintFromCtx(r.Context(), r),
@@ -721,8 +726,12 @@ func (d cachedLogQueryStreamDescriptor) finalLabels() map[string]string {
 	return d.translatedLabels
 }
 
-//nolint:gocyclo // line-by-line VL→Loki stream conversion with categorized labels, structured metadata, dup-timestamp handling and optional pattern collection; branching is inherent to the conversion contract.
 func (p *Proxy) vlReaderToLokiStreams(ctx context.Context, r io.Reader, originalQuery, step string, categorizedLabels bool, emitStructuredMetadata bool, collectPatterns bool) ([]map[string]interface{}, []map[string]interface{}, error) {
+	return p.readStreamsWithOrder(nil, ctx, r, originalQuery, step, categorizedLabels, emitStructuredMetadata, collectPatterns)
+}
+
+//nolint:gocyclo // line-by-line VL→Loki stream conversion with categorized labels, structured metadata, dup-timestamp handling and optional pattern collection; branching is inherent to the conversion contract.
+func (p *Proxy) readStreamsWithOrder(order *logOrderObservation, ctx context.Context, r io.Reader, originalQuery, step string, categorizedLabels bool, emitStructuredMetadata bool, collectPatterns bool) ([]map[string]interface{}, []map[string]interface{}, error) {
 	type streamEntry struct {
 		Labels   map[string]string
 		Values   []interface{}
@@ -808,6 +817,9 @@ func (p *Proxy) vlReaderToLokiStreams(ctx context.Context, r io.Reader, original
 
 		timeBytes := fjVal.GetStringBytes("_time")
 		if len(timeBytes) == 0 {
+			if order != nil {
+				order.invalid = true
+			}
 			if fjVal.Type() != fj.TypeObject {
 				badRows++ // a JSON value that is not a row
 			}
@@ -817,6 +829,9 @@ func (p *Proxy) vlReaderToLokiStreams(ctx context.Context, r io.Reader, original
 		timeStr := string(timeBytes)
 		tsNanos, ok := formatEntryTimestamp(timeStr)
 		if !ok {
+			if order != nil {
+				order.invalid = true
+			}
 			vlFJParserPool.Put(fjParser)
 			continue
 		}
@@ -824,6 +839,9 @@ func (p *Proxy) vlReaderToLokiStreams(ctx context.Context, r io.Reader, original
 		if fjErr != nil {
 			vlFJParserPool.Put(fjParser)
 			continue
+		}
+		if order != nil {
+			order.add(fjVal, tsNanos)
 		}
 		rawStream := fjVal.GetStringBytes("_stream")
 		rowStream := rowLevels.stream(rawStream)

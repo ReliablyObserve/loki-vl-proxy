@@ -1,0 +1,150 @@
+package proxy
+
+import (
+	"bytes"
+	"cmp"
+	"crypto/sha256"
+	"encoding/hex"
+	stdjson "encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"slices"
+	"strconv"
+	"sync"
+	"sync/atomic"
+
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/limitspec"
+	fj "github.com/valyala/fastjson"
+)
+
+// A shadow observation is never a source of truth for ordering. In
+// particular, raw VL block order and timestamps do not prove write order.
+type logOrderIndex struct {
+	slots                                      [64]sync.Mutex
+	field                                      string
+	stored, matched, conflict, bypass, refused atomic.Uint64
+}
+
+func (idx *logOrderIndex) writeMetrics(w io.Writer) {
+	if idx == nil {
+		return
+	}
+	const name = "loki_vl_proxy_log_order_observations_total"
+	fmt.Fprintf(w, "# HELP %s Buffered log order index observations by outcome.\n# TYPE %s counter\n", name, name)
+	for _, v := range []struct {
+		name  string
+		count uint64
+	}{
+		{"stored", idx.stored.Load()}, {"matched", idx.matched.Load()}, {"conflict", idx.conflict.Load()}, {"bypass", idx.bypass.Load()}, {"refused", idx.refused.Load()},
+	} {
+		fmt.Fprintf(w, "%s{result=%q} %d\n", name, v.name, v.count)
+	}
+}
+
+func logOrderKeyFits(field string) bool {
+	return int64(len(field)) <= boundsOf(executionLimits{}).Value(limitspec.LogOrderKeyBytes)
+}
+
+type orderRecord struct {
+	ordinal uint64
+	msg     [sha256.Size]byte
+}
+
+type logOrderObservation struct {
+	index                        *logOrderIndex
+	limit, rowsAllowed, keyBytes int
+	stamp, stream                string
+	rows                         []orderRecord
+	invalid                      bool
+}
+
+func (p *Proxy) orderObservation(query string, limit int) *logOrderObservation {
+	if p.logOrder == nil || p.indexStore == nil {
+		return nil
+	}
+	q, err := parsedLogQuery(query)
+	if err != nil || q == nil || len(q.Pipeline) != 0 {
+		return nil
+	}
+	b := boundsOf(p.limits())
+	return &logOrderObservation{index: p.logOrder, limit: limit, rowsAllowed: int(b.Value(limitspec.LogOrderRows)), keyBytes: int(b.Value(limitspec.LogOrderKeyBytes))}
+}
+
+// Only one complete stream and timestamp per bounded response. Read the
+// unmodified VL fields before label translation, metadata or line formatting.
+func (o *logOrderObservation) add(row *fj.Value, stamp string) {
+	if o.invalid {
+		return
+	}
+	if len(o.rows)+1 >= o.limit || len(o.rows) >= o.rowsAllowed || (o.stamp != "" && stamp != o.stamp) {
+		o.invalid = true
+		return
+	}
+	stream := row.GetStringBytes("_stream_id")
+	order := row.GetStringBytes(o.index.field)
+	msg := row.GetStringBytes("_msg")
+	if len(stream) == 0 || len(stream) > o.keyBytes || len(msg) == 0 || len(order) == 0 || len(order) > len("18446744073709551615") || len(order) > 1 && order[0] == '0' {
+		o.invalid = true
+		return
+	}
+	n, err := strconv.ParseUint(string(order), 10, 64)
+	if err != nil || strconv.FormatUint(n, 10) != string(order) {
+		o.invalid = true
+		return
+	}
+	if len(o.rows) == 0 {
+		o.stamp, o.stream = stamp, string(stream)
+	}
+	if o.stream != string(stream) {
+		o.invalid = true
+		return
+	}
+	o.rows = append(o.rows, orderRecord{n, sha256.Sum256(msg)})
+}
+
+func (o *logOrderObservation) record(p *Proxy, r *http.Request) {
+	if o == nil || r.Context().Err() != nil {
+		return
+	}
+	idx := o.index
+	if o.invalid || len(o.rows) < 2 {
+		idx.bypass.Add(1)
+		return
+	}
+	slices.SortFunc(o.rows, func(a, b orderRecord) int { return cmp.Compare(a.ordinal, b.ordinal) })
+	data := make([]byte, 0, len(o.rows)*sha256.Size)
+	for i, row := range o.rows {
+		if i > 0 && row.ordinal == o.rows[i-1].ordinal {
+			idx.bypass.Add(1)
+			return
+		}
+		data = append(data, row.msg[:]...)
+	}
+	ctx := r.Context()
+	org := getOrgID(ctx)
+	identity, _ := stdjson.Marshal([]string{p.fingerprintFromCtx(ctx, r), idx.field, o.stream, o.stamp})
+	digest := sha256.Sum256(identity)
+	// Do not queue a log read behind concurrent index work.
+	slot := &idx.slots[int(digest[0])%len(idx.slots)]
+	if !slot.TryLock() {
+		idx.bypass.Add(1)
+		return
+	}
+	defer slot.Unlock()
+	key := hex.EncodeToString(digest[:])
+	const kind = "log-order-v1"
+	if prev, ok := p.indexStore.get(kind, org, key, false); ok {
+		if bytes.Equal(prev, data) {
+			idx.matched.Add(1)
+		} else {
+			idx.conflict.Add(1)
+		}
+		return
+	}
+	if p.indexStore.put(kind, org, key, data, MetadataInventoryEntryTTL) {
+		idx.stored.Add(1)
+	} else {
+		idx.refused.Add(1)
+	}
+}

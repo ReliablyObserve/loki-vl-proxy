@@ -252,6 +252,7 @@ type proxyRuntimeConfig struct {
 	fieldMappingLabelMode               string
 	streamFieldsCSV                     string
 	extraLabelFieldsCSV                 string
+	logOrderIndexField                  string
 	labelValuesIndexedCache             bool
 	labelValuesHotLimit                 int
 	labelValuesIndexMaxEntries          int
@@ -992,6 +993,7 @@ func run(
 	fieldMappingLabelMode := fs.String("field-mapping-label-mode", "", "Names of -field-mapping fields in label listings, stream and series labels, structured metadata and detected fields. Empty (default): one name per field, the loki_label of its last mapping. original: the field's own name, formatted by -label-style and -metadata-field-mode, no alias. alias: the aliases only (the loki_labels that differ from the -label-style name; a field without one under its own name). both: the own names and the aliases. Queries and /label/{name}/values accept every name in every mode")
 	streamFieldsCSV := fs.String("stream-fields", "", `Comma-separated VL _stream_fields labels for stream selector optimization (e.g., "app,env,namespace")`)
 	extraLabelFieldsCSV := fs.String("extra-label-fields", "", `Comma-separated additional VL field names exposed on /labels and eligible for alias resolution (for example "host.id,custom.stage.name")`)
+	logOrderIndexField := fs.String("log-order-index-field", "", "Observe numeric log order for complete ties in the index store without changing responses")
 	labelValuesIndexedCache := fs.Bool("label-values-indexed-cache", false, "Enable indexed browse cache for /loki/api/v1/label/{name}/values (hot subset first for empty-query requests)")
 	labelValuesHotLimit := fs.Int("label-values-hot-limit", 200, "Default number of label values returned for empty-query browse requests when indexed cache is enabled")
 	labelValuesIndexMaxEntries := fs.Int("label-values-index-max-entries", 200000, "Maximum indexed values retained per tenant+label when indexed label-values cache is enabled")
@@ -1386,6 +1388,7 @@ func run(
 			fieldMappingLabelMode:               envCfg.labelMappingMode,
 			streamFieldsCSV:                     *streamFieldsCSV,
 			extraLabelFieldsCSV:                 envCfg.extraLabelFields,
+			logOrderIndexField:                  *logOrderIndexField,
 			labelValuesIndexedCache:             *labelValuesIndexedCache,
 			labelValuesHotLimit:                 *labelValuesHotLimit,
 			labelValuesIndexMaxEntries:          *labelValuesIndexMaxEntries,
@@ -3027,6 +3030,7 @@ func buildProxyConfig(cfg proxyRuntimeConfig) (proxy.Config, error) {
 		FieldMappingLabelMode:              labelMappingMode,
 		StreamFields:                       parseCSV(cfg.streamFieldsCSV),
 		ExtraLabelFields:                   parseCSV(cfg.extraLabelFieldsCSV),
+		LogOrderIndexField:                 cfg.logOrderIndexField,
 		LabelValuesIndexedCache:            cfg.labelValuesIndexedCache,
 		LabelValuesHotLimit:                cfg.labelValuesHotLimit,
 		LabelValuesIndexMaxEntries:         cfg.labelValuesIndexMaxEntries,

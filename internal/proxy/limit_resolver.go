@@ -126,6 +126,8 @@ func boundsOf(l executionLimits) requestBounds {
 	b.values[limitspec.TemplateRegexpWork] = int64(l.TemplateRegexpWork)
 	b.values[limitspec.InventoryCountBudget] = int64(l.InventoryCountBudget)
 	b.values[limitspec.InventoryCountSlowFor] = int64(l.InventoryCountSlowFor)
+	b.values[limitspec.LogOrderRows] = 64
+	b.values[limitspec.LogOrderKeyBytes] = 128
 	b.values[limitspec.DeleteTasksPerTenant] = int64(l.DeleteTasksPerTenant)
 	return b
 }

@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- With the disk index enabled, `-log-order-index-field` can compare the order of tied log messages across
+  direct buffered reads using an existing numeric source field. It is off by default and leaves responses unchanged.
+
 ### Security
 
 - The static-analysis tool lock (`security/requirements-semgrep.txt`) resolves `wcmatch` 13.0, which fixes the

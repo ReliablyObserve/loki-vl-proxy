@@ -329,6 +329,8 @@ func limitspecIDName(id limitspec.ID) string {
 		limitspec.TemplateRegexpWork:     "TemplateRegexpWork",
 		limitspec.InventoryCountBudget:   "InventoryCountBudget",
 		limitspec.InventoryCountSlowFor:  "InventoryCountSlowFor",
+		limitspec.LogOrderRows:           "LogOrderRows",
+		limitspec.LogOrderKeyBytes:       "LogOrderKeyBytes",
 		limitspec.DeleteTasksPerTenant:   "DeleteTasksPerTenant",
 	}
 	name, ok := names[id]

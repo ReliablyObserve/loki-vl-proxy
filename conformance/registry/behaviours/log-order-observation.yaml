@@ -1,0 +1,23 @@
+id: log-order-observation
+kind: resource_control
+title: Observe source sequence numbers on buffered log ties without changing Loki answers
+
+loki: |
+  Ordered log values are observable even when several entries have the same timestamp.
+  The observation does not assert that a source field equals Loki ingestion order.
+
+victorialogs: |
+  An existing application field can carry a sequence. Physical order after compaction
+  cannot establish the sequence of pushes.
+
+proxy: |
+  With the index store and an explicit log-order-index-field, observe direct buffered
+  bare selectors returning one stored stream and one timestamp below the request limit.
+  Store message digests in numeric field order. Check subsequent observations without
+  serving from them. Invalid, duplicate or absent ordinals and saturated reads bypass
+  observation. Compare the ordered arrays and the full decoded envelope with the
+  disabled path. Retain the tenant, authorization and deletion boundaries.
+
+implementation:
+  - internal/proxy/log_order_index.go
+  - internal/proxy/stream_processing.go

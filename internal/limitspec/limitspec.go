@@ -64,6 +64,10 @@ const (
 	// per task while it runs (delete tombstones). Tasks VictoriaLogs lists are held whatever their number.
 	DeleteTasksPerTenant
 
+	// LogOrderRows and LogOrderKeyBytes bound optional observations per response and identity component.
+	LogOrderRows
+	LogOrderKeyBytes
+
 	// Count is the number of IDs, None included.
 	Count
 )
@@ -126,6 +130,8 @@ var specs = [Count]struct {
 	TemplateRegexpWork:     {"template_regexp_max_work", UnitSteps},
 	InventoryCountBudget:   {"inventory_count_budget", UnitDuration},
 	InventoryCountSlowFor:  {"inventory_count_slow_for", UnitDuration},
+	LogOrderRows:           {"log_order_rows", UnitRows},
+	LogOrderKeyBytes:       {"log_order_key_bytes", UnitBytes},
 	DeleteTasksPerTenant:   {"max_delete_tasks_per_tenant", UnitTasks},
 }
 
