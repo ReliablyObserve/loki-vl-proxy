@@ -233,6 +233,10 @@ func TestLogfmtIdentityWithoutAsksTheLeafBesideTheCount(t *testing.T) {
 		{"past the ceiling, within the window's newest slice", identityWithoutLineCeiling + 5, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			// A minute boundary between the two runs must not shift the control's window.
+			end := time.Now().Add(-3 * time.Hour).Truncate(time.Minute)
+			params := url.Values{"query": {q}, "start": {fmt.Sprint(end.Add(-time.Hour).UnixNano())}, "end": {fmt.Sprint(end.UnixNano())}, "step": {"60"}}
+			requestURL := "/loki/api/v1/query_range?" + params.Encode()
 			run := func(control bool) (body string, entries, size int, calls []call) {
 				back, _ := flaggedWindowBackend(t, func(k int64) string { return fmt.Sprintf("id=%d path=/x", k%tc.distinct) }, tc.distinct, time.Minute, 300*time.Millisecond)
 				defer back.Close()
@@ -263,10 +267,8 @@ func TestLogfmtIdentityWithoutAsksTheLeafBesideTheCount(t *testing.T) {
 				}
 				p.identityWithoutLeadOff = control
 				defer closeTestProxy(p)
-				end := time.Now().Add(-3 * time.Hour).Truncate(time.Minute)
-				params := url.Values{"query": {q}, "start": {fmt.Sprint(end.Add(-time.Hour).UnixNano())}, "end": {fmt.Sprint(end.UnixNano())}, "step": {"60"}}
 				rec := httptest.NewRecorder()
-				p.lowercaseQueryKeywords(p.handleQueryRange)(rec, httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range?"+params.Encode(), nil))
+				p.lowercaseQueryKeywords(p.handleQueryRange)(rec, httptest.NewRequest(http.MethodGet, requestURL, nil))
 				if rec.Code != http.StatusOK {
 					t.Fatalf("%d %.300s", rec.Code, rec.Body.String())
 				}
