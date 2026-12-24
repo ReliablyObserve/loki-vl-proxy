@@ -247,7 +247,7 @@ func heldLevelPlan(op, value string, t levelTrack, prof Profile) (*levelFilterNo
 		return memo.plan, memo.construct
 	}
 	plan, c := buildHeldLevelPlan(op, value, t)
-	if len(value) <= maxLevelPlanValue && len(key.removalValue) <= maxLevelPlanValue {
+	if shortPlanText(value) && shortPlanText(key.removalValue) {
 		heldLevelPlans.Lock()
 		if len(heldLevelPlans.m) < maxLevelPlans {
 			heldLevelPlans.m[key] = heldLevelMemo{plan: plan, construct: c}

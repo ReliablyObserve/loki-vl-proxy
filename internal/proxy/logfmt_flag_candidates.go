@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 	"time"
 
@@ -33,6 +34,7 @@ import (
 // (lower.LogfmtFlagCandidates), and either rejects (under --strict alone: a row the strict reader rejects under the
 // query's parser hints) or alike (any other flag: a row the query reads alike with the flags and without them).
 type flagScreen struct {
+	groups     []string
 	candidates logsql.FilterExpr
 	rejects    func(entry map[string]interface{}) bool
 	alike      func(entry map[string]interface{}) bool
@@ -46,7 +48,7 @@ func (p *Proxy) flagScreenOf(ctx context.Context, expr logqlpkg.Expr, tp *templa
 	if stage.Strict && !stage.KeepEmpty {
 		namer := p.newRootNamer(ctx, nil, bareParserMetricCompatSpec{baseQuery: logqlpkg.StripParserFlags(wrappedLeafLogQuery(expr))})
 		rowLevels := p.newLogRowLevels()
-		return flagScreen{candidates: lower.LogfmtFlagCandidates(false), rejects: func(entry map[string]interface{}) bool {
+		return flagScreen{groups: tp.parserHints, candidates: lower.LogfmtRepeatedGroups(lower.LogfmtFlagCandidates(false), tp.parserHints), rejects: func(entry map[string]interface{}) bool {
 			return namer.logfmtIdentityRowLabelsHinted(stage, tp.parserHints, entry, &rowLevels)[errorLabel] != ""
 		}}, namer.close
 	}
@@ -80,8 +82,9 @@ func (p *Proxy) flagScreenOf(ctx context.Context, expr logqlpkg.Expr, tp *templa
 // flagCandidates is what the screen found in a window: clean when no row is read otherwise by the flags, else
 // failAt, the first row (Unix ns) --strict rejects.
 type flagCandidates struct {
-	clean  bool
-	failAt int64
+	repeated bool
+	clean    bool
+	failAt   int64
 }
 
 // logfmtFlagCandidates screens the window [from, to] of selector for stage's flags: the distinct candidate groups
@@ -175,6 +178,12 @@ func (p *Proxy) logfmtFlagCandidates(ctx context.Context, selector logsql.Filter
 		for _, f := range lower.LogfmtIdentityLineFields {
 			entry[f] = string(v.GetStringBytes(f))
 		}
+		if len(screen.groups) > 0 {
+			line, _ := entry["_msg"].(string)
+			if repeatedLogfmtGroup(line, screen.groups) {
+				return flagCandidates{repeated: true}, true
+			}
+		}
 		if !strictOnly {
 			if screen.alike(entry) {
 				continue
@@ -198,6 +207,21 @@ func (p *Proxy) logfmtFlagCandidates(ctx context.Context, selector logsql.Filter
 		return flagCandidates{}, false
 	}
 	return found, true
+}
+
+// repeatedLogfmtGroup checks raw pairs before the parser hints stop at
+// the first value. The backend may instead group by a later spelling.
+func repeatedLogfmtGroup(line string, groups []string) bool {
+	seen := make(map[string]bool)
+	duplicate := false
+	lokiLogfmtPairs(line, func(key, value string) {
+		name := orderedJSONLabelName(key, true)
+		if slices.Contains(groups, name) {
+			duplicate = duplicate || seen[name]
+			seen[name] = true
+		}
+	})
+	return duplicate
 }
 
 // flagScreenCount is the count read of a screen (text, lower.LogfmtFlagCandidateBound) over [from, to].
@@ -248,6 +272,10 @@ func (p *Proxy) serveFlagsByCandidates(r *http.Request, expr logqlpkg.Expr, tp *
 	if !ok {
 		p.recordLogfmtIdentityLine("wrapped_candidates_refused", started)
 		return nil
+	}
+	if found.repeated {
+		stopAsk()
+		return p.serveWrappedFlagged(r, expr, tp, instant, "wrapped_entries")
 	}
 	reduces := wrappedReducesSeries(tp)
 	// unflagged is the query without the flags over the steps up to endNs (0: all). The series limit it answers for

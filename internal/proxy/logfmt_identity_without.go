@@ -73,11 +73,17 @@ func (p *Proxy) serveLogfmtIdentityWithout(w http.ResponseWriter, r *http.Reques
 	r = r.WithContext(withLineBoundCounts(r.Context()))
 	ctx := r.Context()
 	if !without {
-		switch status, outcome := p.serveSumByUnterminatedScreen(w, r, query, instant, plan, from, end, started); outcome {
+		switch status, outcome := p.serveSumByUnterminatedScreen(w, r, query, instant, plan, from, end, started, tp.parserHints, expr); outcome {
 		case sumByScreenServed:
 			return status, true
 		case sumByScreenDeclined:
 			return 0, false
+		}
+		if !instant && hintedGroupCount(tp, ra) {
+			_, read := p.wrappedEntryAnswers(r, tp, instant)
+			if res := read(0); res.code == http.StatusOK {
+				return writeLabelReplaced(w, res, labelTransforms{}), true
+			}
 		}
 	}
 	memo := p.identityWithoutMemoKey(ctx, text, end.Sub(from))
@@ -294,20 +300,20 @@ const identityWithoutLineCeiling = 2000
 const logfmtIdentityWithoutStepsRoute = "logfmt-identity-without"
 
 // screenUnterminatedQuotes screens the window [from, end] of a sum by over a bare logfmt range function for the lines
-// whose quoted value never closes (lower.LogfmtUnterminatedQuoteCandidates), the lines Loki's reader and
+// with unclosed quotes or repeated grouping keys, which Loki and
 // VictoriaLogs' unpack_logfmt read otherwise. The handlers' answer is asked beside the screen; a window without such a
 // line is that answer, so clean is true and res is it (nil when the request ended first). The screen is the flag
 // screen's (logfmtFlagCandidates): its clean verdicts are kept per settled hour and shared with the other replicas, a
 // moved window counts only the hours no verdict covers. A window with such a line, or one the screen does not answer,
 // drops the handlers' answer and is left to the identity route.
-func (p *Proxy) screenUnterminatedQuotes(r *http.Request, query string, instant bool, selector logsql.FilterExpr, from, end time.Time) (res *bufferedResponseWriter, clean bool) {
+func (p *Proxy) screenUnterminatedQuotes(r *http.Request, query string, instant bool, selector logsql.FilterExpr, from, end time.Time, groups []string) (res *bufferedResponseWriter, clean bool) {
 	ctx := r.Context()
 	handlers := r.WithContext(context.WithValue(context.WithValue(ctx, identityWithoutHandlersKey{}, true), queryStepsRunKey{}, (*queryStepsRun)(nil)))
 	besides := !p.flagScreenAskAfter && !p.flagScreenSawCandidates(ctx, query)
 	wait, stop, release := p.askUnflaggedBeside(handlers, query, instant, besides)
 	defer release()
 	screen := flagScreen{
-		candidates: lower.LogfmtUnterminatedQuoteCandidates(),
+		candidates: lower.LogfmtRepeatedGroups(lower.LogfmtUnterminatedQuoteCandidates(), groups),
 		alike:      func(map[string]interface{}) bool { return false }, // a line the filter matches is read otherwise
 	}
 	found, ok := p.logfmtFlagCandidates(ctx, selector, from, end, screen, 0)
@@ -370,14 +376,19 @@ const (
 )
 
 // serveSumByUnterminatedScreen answers a sum by over the range function when no line's quoted value in the window
-// never closes: the handlers' stats read groups by the named keys, which is Loki's series unless such a line is
+// never closes or a repeated grouping key: the handlers' stats read groups by the named keys, which is Loki's series unless such a line is
 // there (the screen counts them beside the handlers' answer).
-func (p *Proxy) serveSumByUnterminatedScreen(w http.ResponseWriter, r *http.Request, query string, instant bool, plan *queryplan.Plan, from, end, started time.Time) (int, sumByScreen) {
+func (p *Proxy) serveSumByUnterminatedScreen(w http.ResponseWriter, r *http.Request, query string, instant bool, plan *queryplan.Plan, from, end, started time.Time, groups []string, expr logqlpkg.Expr) (int, sumByScreen) {
 	selector, err := p.logfmtIdentitySelector(r.Context(), plan)
 	if err != nil {
 		return 0, sumByScreenDeclined
 	}
-	res, clean := p.screenUnterminatedQuotes(r, query, instant, selector, from, end)
+	if len(groups) == 1 && !instant {
+		if answer := p.firstGroupCount(r, expr, instant, selector); answer != nil {
+			return writeLabelReplaced(w, answer, labelTransforms{}), sumByScreenServed
+		}
+	}
+	res, clean := p.screenUnterminatedQuotes(r, query, instant, selector, from, end, groups)
 	switch {
 	case !clean:
 		p.recordLogfmtIdentityLine("wrapped_by_unterminated", started)

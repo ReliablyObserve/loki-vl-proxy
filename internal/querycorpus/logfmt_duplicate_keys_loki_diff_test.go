@@ -2,7 +2,6 @@ package querycorpus_test
 
 import (
 	"os"
-	"slices"
 	"testing"
 	"time"
 
@@ -18,25 +17,9 @@ import (
 //   - lfd: six lines in turn, four of them writing zone_code or k twice in some spelling, two that write each once.
 //   - lfn: lines that write each key once: the duplicate-key count finds the window clean, the handlers answer.
 //
-// The requests are the metric differential's four, with the lowering on and off. The proxy answers these lines with
-// VictoriaLogs' reading (an open case): the runs listed in logfmtDuplicateKeysKnown differ from Loki and must keep
-// differing until a fix, every other run must be Loki's answer. The answers are recorded
-// (logfmtDuplicateKeysAnswersPath; LVP_RUN_ORACLES=1 records them again).
-
-const (
-	logfmtDuplicateKeysAnswersPath = "testdata/logfmt-duplicate-keys-loki-diff.jsonl.gz"
-	logfmtDuplicateKeysCase        = "semantics/logfmt-duplicate-key-first-wins"
-)
-
-// logfmtDuplicateKeysKnown are the queries whose runs answer otherwise than Loki (every request kind, with the lowering
-// on and off), held open by logfmtDuplicateKeysCase. A run that comes to match Loki fails the test until its query
-// leaves the list, so the list only shrinks.
-var logfmtDuplicateKeysKnown = []string{
-	`sum by (zone_code) (count_over_time({app="lfd"} | logfmt [1m]))`,
-	`sum by (k) (count_over_time({app="lfd"} | logfmt [1m]))`,
-	`sum by (zone_code, k) (rate({app="lfd"} | logfmt [1m]))`,
-	`sum by (zone_code) (count_over_time({app="lfd"} | logfmt --strict [1m]))`,
-}
+// Replay every request with lowering on and off. No duplicate-key
+// difference is allowed in either mode.
+const logfmtDuplicateKeysAnswersPath = "testdata/logfmt-duplicate-keys-loki-diff.jsonl.gz"
 
 var logfmtDuplicateKeysQueries = []string{
 	`sum by (zone_code) (count_over_time({app="lfd"} | logfmt [1m]))`,
@@ -97,8 +80,7 @@ func logfmtDuplicateKeysRows(t *testing.T) []metricQuery {
 }
 
 // TestLogfmtDuplicateKeysMatchLoki replays the recorded answers through the handlers: every request, with the
-// lowering on and off, answers as Loki does, except the open runs of logfmtDuplicateKeysKnown, which must still
-// differ.
+// lowering on and off, answers as Loki does, including each previously differing run.
 //
 // conformance: semantics/logfmt-duplicate-key-first-wins
 func TestLogfmtDuplicateKeysMatchLoki(t *testing.T) {
@@ -110,17 +92,7 @@ func TestLogfmtDuplicateKeysMatchLoki(t *testing.T) {
 	if os.Getenv("LVP_RUN_ORACLES") == "1" {
 		recordMetricAnswers(t, logfmtDuplicateKeysAnswersPath, queries)
 	}
-	known := map[string]map[string]string{}
-	for _, mq := range queries {
-		if !slices.Contains(logfmtDuplicateKeysKnown, mq.q) {
-			continue
-		}
-		known[mq.q] = map[string]string{}
-		for _, mr := range mq.reqs {
-			known[mq.q][mr.kind] = logfmtDuplicateKeysCase
-		}
-	}
-	errors, values := checkErrorDifferential(t, logfmtDuplicateKeysAnswersPath, queries, known)
+	errors, values := checkErrorDifferential(t, logfmtDuplicateKeysAnswersPath, queries, nil)
 	t.Logf("%d error answers and %d answers with values compared", errors, values)
 	if values == 0 {
 		t.Fatal("no answer with values compared")

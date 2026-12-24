@@ -206,7 +206,7 @@ type levelPlanKey struct {
 
 // levelPlans holds the plans built so far (nil for a filter the translator does not read as one), by levelPlanKey.
 // Grafana sends the same few level filters over and over, and a plan is most of the cost of lowering one: it is
-// built once per key. The memo is bounded: past maxLevelPlans keys, or for a value longer than maxLevelPlanValue
+// built once per key. The memo is bounded: past maxLevelPlans keys, or for a value longer than maxShortPlanBytes
 // bytes, a plan is built each time and not kept. A map under a lock, so a lookup copies nothing.
 var levelPlans = struct {
 	sync.RWMutex
@@ -215,8 +215,12 @@ var levelPlans = struct {
 
 const (
 	maxLevelPlans     = 256
-	maxLevelPlanValue = 128
+	maxShortPlanBytes = 128
 )
+
+// shortPlanText bounds the input retained in a memo or expanded into a speculative
+// capture. Longer inputs still use the full evaluator.
+func shortPlanText(value string) bool { return len(value) <= maxShortPlanBytes }
 
 // levelFilterPlan is the typed translate.BuildDetectedLevelFilter over every level field for op, value and mode
 // (buildLevelFilterNodes), through the memo; false when it fails (an invalid regexp).
@@ -232,7 +236,7 @@ func levelFilterPlan(op, value string, mode translate.DetectedLevelFilterMode) (
 	if built, err := buildLevelFilterNodes(op, value, mode); err == nil {
 		plan = &built
 	}
-	if len(value) <= maxLevelPlanValue {
+	if shortPlanText(value) {
 		levelPlans.Lock()
 		if len(levelPlans.m) < maxLevelPlans {
 			levelPlans.m[key] = plan

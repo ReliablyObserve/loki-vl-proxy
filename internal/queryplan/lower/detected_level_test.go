@@ -248,7 +248,7 @@ func TestDetectedLevelLoweringAllocatesNoMoreThanTheTranslator(t *testing.T) {
 		})
 		return lowered, translated
 	}
-	long := strings.Repeat("e", maxLevelPlanValue)
+	long := strings.Repeat("e", maxShortPlanBytes)
 	shapes := append(append([]string{}, detectedLevelBenchQueries...),
 		`{app="a"} | detected_level="`+long+`"`, `{app="a"} | detected_level=~"error|`+long+`"`,
 		`{app="a"} | detected_level!="`+long+`"`, `count_over_time({app="a"} | detected_level="`+long+`" [5m])`)
@@ -286,7 +286,7 @@ func TestDetectedLevelLoweringAllocatesNoMoreThanTheTranslator(t *testing.T) {
 func TestLevelPlanMemoConcurrentUse(t *testing.T) {
 	resetLevelPlans()
 	t.Cleanup(resetLevelPlans)
-	values := []string{"error", "warn", "info|debug", "(", "", strings.Repeat("x", maxLevelPlanValue+1)}
+	values := []string{"error", "warn", "info|debug", "(", "", strings.Repeat("x", maxShortPlanBytes+1)}
 	for i := 0; i < maxLevelPlans+20; i++ {
 		values = append(values, "v"+strconv.Itoa(i))
 	}
