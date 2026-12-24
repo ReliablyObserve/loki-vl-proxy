@@ -61,22 +61,26 @@ func TestFleet_LogfmtDirtyIndexReachesPeers(t *testing.T) {
 			t.Fatalf("replica a: dirty index stored +%v, want at least one", screen(0, "dirty_stored")-storedBefore)
 		}
 		settleFleet(t, fleetReplicas())
+		for i := range proxyAddrs {
+			t.Logf("after a: replica %d dirty stored %v hit %v miss %v cold %v", i, screen(i, "dirty_stored"), screen(i, "dirty_hit"), screen(i, "dirty_miss"), screen(i, "cold"))
+		}
 
 		// 2. b and c answer a moved window that holds the row with no screen read, as Loki does.
 		for _, idx := range []int{1, 2} {
-			f, e := s0.Add(time.Duration(31+idx)*time.Minute), s0.Add(time.Duration(89-idx)*time.Minute)
+			f, e := s0.Add(time.Duration(31+idx)*time.Minute), s0.Add(91*time.Minute) // holds the newest dirty row the index keeps (a step grid cuts a window short of its end)
 			hitsBefore, coldBefore, narrowedBefore, boundHitsBefore := screen(idx, "dirty_hit"), screen(idx, "cold"), screen(idx, "narrowed"), bound(idx, "hours_hit")
-			got := ask(idx, f, e, "55")
+			got := ask(idx, f, e, strconv.Itoa(60-5*idx))
 			if bound(idx, "hours_hit") <= boundHitsBefore {
 				t.Fatalf("replica %d: line bound hour hits +%v, want the settled hours' counts read from a's (peers)", idx, bound(idx, "hours_hit")-boundHitsBefore)
 			}
+			t.Logf("replica %d: dirty stored %v hit %v miss %v cold %v narrowed %v", idx, screen(idx, "dirty_stored"), screen(idx, "dirty_hit"), screen(idx, "dirty_miss"), screen(idx, "cold"), screen(idx, "narrowed"))
 			if screen(idx, "dirty_hit") < hitsBefore+1 || screen(idx, "cold") != coldBefore || screen(idx, "narrowed") != narrowedBefore {
 				t.Fatalf("replica %d: dirty hits +%v, cold +%v, narrowed +%v: want a hit and no screen read", idx,
 					screen(idx, "dirty_hit")-hitsBefore, screen(idx, "cold")-coldBefore, screen(idx, "narrowed")-narrowedBefore)
 			}
-			requireSameMatrix(t, fmt.Sprintf("replica %d against a", idx), got, ask(0, f, e, "55"))
+			requireSameMatrix(t, fmt.Sprintf("replica %d against a", idx), got, ask(0, f, e, strconv.Itoa(60-5*idx)))
 			params := url.Values{"query": {query}, "start": {strconv.FormatInt(f.UnixNano(), 10)},
-				"end": {strconv.FormatInt(e.UnixNano(), 10)}, "step": {"55"}}
+				"end": {strconv.FormatInt(e.UnixNano(), 10)}, "step": {strconv.Itoa(60 - 5*idx)}}
 			deadline := time.Now().Add(4 * time.Minute)
 			for {
 				loki := fleetGet(t, fleetLokiURL, "/loki/api/v1/query_range?"+params.Encode())
@@ -93,13 +97,13 @@ func TestFleet_LogfmtDirtyIndexReachesPeers(t *testing.T) {
 		if rf >= 2 {
 			recreateWithoutDisk(t, 1)
 			settleFleet(t, fleetReplicas())
-			f, e := s0.Add(33*time.Minute), s0.Add(87*time.Minute)
+			f, e := s0.Add(33*time.Minute), s0.Add(91*time.Minute)
 			before, hitsBefore := readCounters(t, proxyAddrs[1]), screen(1, "dirty_hit")
-			got := ask(1, f, e, "50")
+			got := ask(1, f, e, "45")
 			if d := readCounters(t, proxyAddrs[1]).minus(before); screen(1, "dirty_hit") < hitsBefore+1 || d.tierL3Hits == 0 {
 				t.Fatalf("replica b without a disk: dirty hits +%v, peer hits %v, want a hit read from a peer", screen(1, "dirty_hit")-hitsBefore, d.tierL3Hits)
 			}
-			requireSameMatrix(t, "replica b without a disk", got, ask(0, f, e, "50"))
+			requireSameMatrix(t, "replica b without a disk", got, ask(0, f, e, "45"))
 		} else {
 			t.Log("one copy a key: a wiped replica that owned the index has no peer to read it from")
 		}
