@@ -7,8 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Security
+## [2.495.4] - 2026-12-24
 
+### Security
 - The visual-proof montage step no longer uses Pillow. Its Python script (`bench/visual/montage.py`) is replaced by a Go
   command in the benchmark module (`bench/visual/montage`), so `bench/visual/requirements.txt` and the hash-locked
   `pip install` of the visual-smoke job are gone, which closes the open Pillow advisory (GHSA-rr9w-vmjp-9cg9, no
