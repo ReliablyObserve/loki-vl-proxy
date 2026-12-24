@@ -141,6 +141,10 @@ func LogfmtFlagCandidateBound(budget int) []logsql.Pipe {
 // LogfmtFlagCandidateFirstAlias names the time of the newest candidate row, read beside the bound's count.
 const LogfmtFlagCandidateFirstAlias = "t"
 
+// LogfmtFlagCandidateOldestAlias names the time of the oldest candidate row, read beside it: a window that ends before the
+// newest row and starts after the oldest still holds one of the two ends only when it holds that end, so both are kept.
+const LogfmtFlagCandidateOldestAlias = "t0"
+
 // LogfmtFlagCandidateBoundFirst is LogfmtFlagCandidateBound that also reads the time of the window's newest candidate
 // row in the same read: a window that holds one is read by the exact routes, and that time lets a later window that
 // holds the same row know it without counting again.
@@ -148,6 +152,7 @@ func LogfmtFlagCandidateBoundFirst(budget int) []logsql.Pipe {
 	return []logsql.Pipe{logsql.PipeStats{Funcs: []logsql.StatsFuncAlias{
 		{Func: logsql.CountUniq{Field: strings.Join(LogfmtIdentityLineFields, ", "), Limit: budget + 1}, Alias: LogfmtFlagCandidateAlias},
 		{Func: logsql.Max{Field: "_time"}, Alias: LogfmtFlagCandidateFirstAlias},
+		{Func: logsql.Min{Field: "_time"}, Alias: LogfmtFlagCandidateOldestAlias},
 	}}}
 }
 

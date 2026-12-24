@@ -461,8 +461,31 @@ func TestLogfmtFlagScreenAsksUnflaggedBeside(t *testing.T) {
 // time of the newest row it counted.
 func writeScreenCount(w http.ResponseWriter, query string, n int, newest time.Time) {
 	if strings.Contains(query, "max(_time)") && !newest.IsZero() {
-		fmt.Fprintf(w, `{"n":"%d","t":%q}`+"\n", n, newest.UTC().Format(time.RFC3339Nano))
+		fmt.Fprintf(w, `{"n":"%d","t":%q,"t0":%q}`+"\n", n, newest.UTC().Format(time.RFC3339Nano), newest.UTC().Format(time.RFC3339Nano))
 		return
 	}
 	fmt.Fprintf(w, `{"n":"%d"}`+"\n", n)
+}
+
+// TestFlagScreenDirtyIndexKeepsBothEnds holds the dirty index's lookup: a window holds a kept time at either end of the
+// candidate rows (the oldest and the newest), and misses between them.
+//
+// conformance: semantics/logfmt-duplicate-key-first-wins
+func TestFlagScreenDirtyIndexKeepsBothEnds(t *testing.T) {
+	p := flagScreenProxy(t, "http://127.0.0.1:1", time.Hour)
+	ctx := context.Background()
+	base := time.Unix(1_700_000_000, 0)
+	p.storeFlagScreenDirty(ctx, "f", base.Add(10*time.Minute).UnixNano())
+	p.storeFlagScreenDirty(ctx, "f", base.Add(50*time.Minute).UnixNano())
+	for _, c := range []struct {
+		from, to int
+		want     bool
+	}{{5, 12, true}, {20, 40, false}, {45, 60, true}, {0, 100, true}} {
+		if got := p.flagScreenDirtyKnown(ctx, "f", base.Add(time.Duration(c.from)*time.Minute), base.Add(time.Duration(c.to)*time.Minute)); got != c.want {
+			t.Fatalf("window %d..%d min: known %v, want %v", c.from, c.to, got, c.want)
+		}
+	}
+	if p.flagScreenDirtyKnown(ctx, "other", base, base.Add(100*time.Minute)) {
+		t.Fatal("another filter's index answered")
+	}
 }

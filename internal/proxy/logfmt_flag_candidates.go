@@ -148,7 +148,7 @@ func (p *Proxy) logfmtFlagCandidates(ctx context.Context, selector logsql.Filter
 	}
 	countText := logfmtIdentityLineText(filter, bound...)
 	store := func() { p.storeFlagScreenClean(ctx, filterText, from, to) }
-	n, first, ok := p.flagScreenCountParts(ctx, countText, front, from, to)
+	n, first, oldest, ok := p.flagScreenCountParts(ctx, countText, front, from, to)
 	if !ok {
 		return flagCandidates{}, false
 	}
@@ -167,6 +167,7 @@ func (p *Proxy) logfmtFlagCandidates(ctx context.Context, selector logsql.Filter
 	case n > int64(budget) && !strictOnly:
 		if dirtyKept && countDirty {
 			p.storeFlagScreenDirty(ctx, filterText, first)
+			p.storeFlagScreenDirty(ctx, filterText, oldest)
 		}
 		return flagCandidates{}, false
 	case n == 0:
@@ -274,20 +275,23 @@ func (p *Proxy) logfmtAlikeKeysClean(ctx context.Context, selector logsql.Filter
 // the covered hours), over the front too, both in flight at once (a read spans the time range it is asked for, whatever
 // its filters). The sum counts a line both parts hold twice: it only ever sends a window to the routes after this one.
 // first is the newest candidate row's time of either part.
-func (p *Proxy) flagScreenCountParts(ctx context.Context, text string, front [2]time.Time, from, to time.Time) (n, first int64, ok bool) {
+func (p *Proxy) flagScreenCountParts(ctx context.Context, text string, front [2]time.Time, from, to time.Time) (n, first, oldest int64, ok bool) {
 	if front[0].IsZero() {
 		return p.flagScreenCount(ctx, text, from, to)
 	}
-	var nFront, firstFront int64
+	var nFront, firstFront, oldestFront int64
 	var okFront bool
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		nFront, firstFront, okFront = p.flagScreenCount(ctx, text, front[0], front[1])
+		nFront, firstFront, oldestFront, okFront = p.flagScreenCount(ctx, text, front[0], front[1])
 	}()
-	n, first, ok = p.flagScreenCount(ctx, text, from, to)
+	n, first, oldest, ok = p.flagScreenCount(ctx, text, from, to)
 	<-done
-	return n + nFront, max(first, firstFront), ok && okFront // the newest row of either part (lower.LogfmtFlagCandidateBoundFirst)
+	if oldest == 0 || oldestFront != 0 && oldestFront < oldest {
+		oldest = oldestFront
+	}
+	return n + nFront, max(first, firstFront), oldest, ok && okFront // the newest and the oldest row of either part
 }
 
 // storeFlagScreenDirtyRow keeps the time (RFC 3339) of a candidate row the listing read, when it parses.
@@ -298,16 +302,19 @@ func (p *Proxy) storeFlagScreenDirtyRow(ctx context.Context, filterText, at stri
 }
 
 // flagScreenCount is the count read of a screen (text, lower.LogfmtFlagCandidateBound) over [from, to].
-func (p *Proxy) flagScreenCount(ctx context.Context, text string, from, to time.Time) (n, first int64, ok bool) {
+func (p *Proxy) flagScreenCount(ctx context.Context, text string, from, to time.Time) (n, first, oldest int64, ok bool) {
 	row, ok := p.rateCounterStatsRow(ctx, text, from, to)
 	if !ok {
-		return 0, 0, false
+		return 0, 0, 0, false
 	}
 	n, err := strconv.ParseInt(row[lower.LogfmtFlagCandidateAlias], 10, 64)
 	if at, err := time.Parse(time.RFC3339Nano, row[lower.LogfmtFlagCandidateFirstAlias]); err == nil {
 		first = at.UnixNano()
 	}
-	return n, first, err == nil
+	if at, err := time.Parse(time.RFC3339Nano, row[lower.LogfmtFlagCandidateOldestAlias]); err == nil {
+		oldest = at.UnixNano()
+	}
+	return n, first, oldest, err == nil
 }
 
 // serveFlagsByCandidates answers a wrapped flagged query (expr, tp its plan, stage its logfmt stage, rng its range
