@@ -1068,7 +1068,7 @@ about 55 ms): a `query_range` read answered after Loki's query timeout holds hol
 and is stitched like a timed-out read; 437 recorded rows equal the old function's, but the 36 slow reads named as the
 intended difference.
 The perf gate's decision (`bench/ab/over2x.py` `gate`, with its base-elsewhere and kind rules) is the Go package
-`bench/ab/gate` behind a thin adapter (`bench/cmd/gate2x`, built once per source state and kept open as one `-serve` process per run: a gate call 0.53 ms
+`bench/ab/gate` behind a thin adapter (`bench/cmd/gate2x`, built once per source state and kept open as one `-serve` process per run: a gate call 0.53 ms A gate-only pull request needs the `ci-full` label to select perf-smoke (owner 2026-12-24); without it the classifier selects nothing to measure. A cold finding of a shape with `end_offset` cannot be re-sampled (no spare window), so the over-base rule does not judge its cold mode (`no_resample` in the gate input); every other cold finding is re-sampled by `cold.recold` before the closing judgement.
 through the pipe on the 1711 replay inputs (p50 of 7; 7.9 ms when a process started per call), against 0.10 ms for the
 Python function in process, because the summaries and the listed baseline are serialised; the Go function itself is
 about 5x faster than Python over the replay; `merge_failing` and `cold_vs_base` are Go too, 0.095 ms per call through

@@ -128,6 +128,10 @@ type Input struct {
 	// Final marks the run's closing judgement (the merged comment and verdict, after pr_smoke's re-measure): an
 	// over-base finding that is still a first measurement then fails as unconfirmed instead of passing.
 	Final bool `json:"final,omitempty"`
+	// NoResample lists the (set, shape) pairs whose cold the harness cannot re-sample (a historical window: the
+	// spare region of fresh windows is not under it). No re-measure can ever repeat their cold finding, so the
+	// over-base rule does not judge their cold mode (their warm mode is re-measured by the confirm pass).
+	NoResample [][2]string `json:"no_resample,omitempty"`
 }
 
 // Pair is (target seconds, Loki seconds, target status, Loki status, Loki's cache answered the cold run).
@@ -539,6 +543,13 @@ func (in *Input) unlikeBaseKind(sm *Summary, r *Row, mode string, found Finding,
 func (in *Input) overBase(sm *Summary, r *Row, mode string, found Finding, pr, base Pair) (Finding, bool) {
 	if in.OverBase == "" || mode == "refresh" || !likeForLike(sm, sm.Baseline) {
 		return found, false
+	}
+	if mode == "cold" {
+		for _, ns := range in.NoResample {
+			if ns[0] == sm.Set && ns[1] == r.Shape {
+				return found, false
+			}
+		}
 	}
 	if pr.LokiStatus != "200" || pr.Status != "200" || pr.Served || pr.Proxy == nil || pr.Loki == nil ||
 		base.Proxy == nil || base.Status != "200" {

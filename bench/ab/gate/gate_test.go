@@ -431,3 +431,20 @@ func BenchmarkMergeReplay(b *testing.B) {
 		}
 	}
 }
+
+// TestNoResampleColdIsNotJudged: a cold row of a shape the harness cannot re-sample is never judged by the
+// over-base rule (nothing could repeat it), while its warm row is.
+// conformance: quality/perf-gate-over-base-go, ab-over-base-gate
+func TestNoResampleColdIsNotJudged(t *testing.T) {
+	in := oneRow(0.024, 0.072, 0.005, "")
+	in.Final = true
+	in.Summary.Rows[0].ColdSamples = nil
+	in.Summary.Rows[0].Confirmed = true
+	if got := kindsOf(in); got["cold"] != "worsened" || got["warm"] != "worsened" {
+		t.Fatalf("without the list: %v", got)
+	}
+	in.NoResample = [][2]string{{"logfmt-identity", "LI6"}}
+	if got := kindsOf(in); got["cold"] == "worsened" || got["warm"] != "worsened" {
+		t.Fatalf("with the list: %v", got)
+	}
+}

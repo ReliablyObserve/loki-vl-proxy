@@ -547,6 +547,14 @@ def _gate_summary(s):
     return d
 
 
+def no_resample_shapes(spec=None):
+    """{(set, shape)} whose cold the harness cannot re-sample (shapes.json end_offset: a historical window)."""
+    if spec is None:
+        with open(SHAPES) as f:
+            spec = json.load(f)
+    return {(name, sh["name"]) for name, v in spec["sets"].items() for sh in v.get("shapes", []) if sh.get("end_offset")}
+
+
 def gate_request(summary, baseline, noise, min_delta, bounds=None, others=(), over_base=None, final=False):
     """The JSON object bench/cmd/gate2x reads (bench/ab/gate.Input)."""
     return {"summary": _gate_summary(summary),
@@ -558,6 +566,7 @@ def gate_request(summary, baseline, noise, min_delta, bounds=None, others=(), ov
                         "covers": [{"set": s, "shape": sh, "ids": list(ids)} for (s, sh), ids in bounds["covers"].items()]}
                        if bounds else None),
             "first_ask": {sh: list(r) for sh, r in first_ask_bounds().items()},
+            "no_resample": sorted([k[0], k[1]] for k in no_resample_shapes()),
             "noise": noise, "min_delta": min_delta,
             "over_base": (OVER_BASE_VARIANT if over_base is None else over_base) or "",
             **({"final": True} if final else {})}
