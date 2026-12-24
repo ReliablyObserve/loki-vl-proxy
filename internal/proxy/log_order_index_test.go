@@ -274,18 +274,7 @@ func TestLogOrderPageBoundary(t *testing.T) {
 			r := httptest.NewRequest("GET", "/loki/api/v1/query_range?limit=2&query="+url.QueryEscape(orderSelector), nil)
 			r.Header.Set("X-Loki-Response-Encoding-Flags", "categorize-labels")
 			p.proxyLogQuery(w, r, orderSelector)
-			var answer struct {
-				Data struct{ Result []struct{ Values [][]any } }
-			}
-			if err := stdjson.Unmarshal(w.Body.Bytes(), &answer); err != nil {
-				t.Fatal(err)
-			}
-			var result string
-			for _, s := range answer.Data.Result {
-				for _, v := range s.Values {
-					result += v[1].(string)
-				}
-			}
+			result := pageMessages(t, w)
 			if p.logOrder.refills.Load() != uint64(tc.calls-1) || (p.logOrder.completed.Load() == 1) != (tc.name == "complete" || tc.name == "duplicate") {
 				t.Error("unexpected refill metrics")
 			}
@@ -294,4 +283,67 @@ func TestLogOrderPageBoundary(t *testing.T) {
 			}
 		})
 	}
+}
+
+// conformance: log-order-observation
+func TestLogOrderMixedCopiesAtPageBoundary(t *testing.T) {
+	a, b := orderFixture("1", "a"), orderFixture("1", "b")
+	for _, direction := range []string{"forward", "backward"} {
+		for _, tc := range []struct{ name, extra, want string }{
+			{"complete", b + a + b + a, "ab"},
+			{"replacement", a + a + a + a, "abb"},
+			{"incomplete", b + a + b + a + b + a, "abb"},
+		} {
+			t.Run(direction+"/"+tc.name, func(t *testing.T) {
+				var calls atomic.Int32
+				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					switch calls.Add(1) {
+					case 1:
+						if r.FormValue("limit") != "3" {
+							t.Error("wrong first limit")
+						}
+						_, _ = io.WriteString(w, b+a+b)
+					case 2:
+						if r.FormValue("limit") != "6" {
+							t.Error("wrong verification limit")
+						}
+						_, _ = io.WriteString(w, tc.extra)
+					default:
+						t.Error("unexpected request")
+					}
+				}))
+				defer srv.Close()
+				p := newGuardTestProxy(t, Config{BackendURL: srv.URL, EmitStructuredMetadata: true, LogOrderMetadata: true, LabelFilterRefillMaxPages: 2})
+				w := httptest.NewRecorder()
+				r := httptest.NewRequest("GET", "/loki/api/v1/query_range?limit=3&direction="+direction+"&query="+url.QueryEscape(orderSelector), nil)
+				r.Header.Set("X-Loki-Response-Encoding-Flags", "categorize-labels")
+				p.proxyLogQuery(w, r, orderSelector)
+				result := pageMessages(t, w)
+				if result != tc.want || calls.Load() != 2 || w.Code != 200 {
+					t.Fatalf("calls=%d result=%q status=%d", calls.Load(), result, w.Code)
+				}
+			})
+		}
+	}
+}
+
+func pageMessages(t *testing.T, w *httptest.ResponseRecorder) string {
+	t.Helper()
+	var answer struct {
+		Data struct{ Result []struct{ Values [][]any } }
+	}
+	if err := stdjson.Unmarshal(w.Body.Bytes(), &answer); err != nil {
+		t.Fatal(err)
+	}
+	if len(answer.Data.Result) != 1 {
+		t.Fatalf("expected one stream: %.280s", w.Body.String())
+	}
+	var result strings.Builder
+	for _, v := range answer.Data.Result[0].Values {
+		if len(v) != 3 {
+			t.Fatalf("expected a categorized tuple: %v", v)
+		}
+		result.WriteString(v[1].(string))
+	}
+	return result.String()
 }

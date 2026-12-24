@@ -200,7 +200,9 @@ func (o *logOrderObservation) orderedPage(p *Proxy, r *http.Request, params url.
 	if err != nil || !candidate.coversPage(o) || len(full) != 1 || r.Context().Err() != nil {
 		return streams
 	}
-	if candidate.count != 1 && !candidate.applyMetadata(p, r, full) {
+	// A complete group can prove that the page contains excess copies even
+	// when its remaining messages must retain the existing fallback order.
+	if candidate.count > 1 && !candidate.applyMetadata(p, r, full) && candidate.count >= o.limit {
 		return streams
 	}
 	values, _ := full[0]["values"].([]any)
