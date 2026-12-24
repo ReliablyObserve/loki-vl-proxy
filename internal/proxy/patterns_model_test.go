@@ -141,6 +141,7 @@ func TestColdWideAskIsAnsweredByTheStateItBuilds(t *testing.T) {
 	vl.add(stateLines("api/b", "info", "request id=%d took 12ms", now.Add(-80*time.Minute), 150)...)
 	p := newStateProxy(t, vl, &now, 1<<30)
 	p.patternsExactMaxLines = 100 // 300 lines: three times it, within the build bound
+	p.patternState.maxBuildLines = 10_000
 	p.patternsFullRange = false
 	body := statePatternAnswer(t, p, `{app="api"}`, now.Add(-6*time.Hour), now)
 	if len(body.Data) != 2 {
@@ -151,6 +152,9 @@ func TestColdWideAskIsAnsweredByTheStateItBuilds(t *testing.T) {
 	p.patternState.mu.Unlock()
 	if built != 1 {
 		t.Fatalf("the state was not built in the request: %d tenants", built)
+	}
+	if internalOperationCount(p, "patterns_state", "error") != 0 || internalOperationCount(p, "patterns_state", "read") != 1 {
+		t.Fatalf("the build outcomes: build_started %v over_cap %v hit %v error %v, read %v", internalOperationCount(p, "patterns_state", "build_started"), internalOperationCount(p, "patterns_state", "over_cap"), internalOperationCount(p, "patterns_state", "hit"), internalOperationCount(p, "patterns_state", "error"), internalOperationCount(p, "patterns_state", "read"))
 	}
 }
 

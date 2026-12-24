@@ -389,6 +389,7 @@ func (p *Proxy) patternsFromState(r *http.Request, scope patternQueryScope, maxL
 	// expected is how many lines the read below holds, when this request counted them: a state built now is
 	// mined on workers when they are many.
 	expected := -1
+	readLimit := maxLines
 	if s == nil {
 		var retained int
 		lines, retained, ok, timeout = p.countPatternBuild(ctx, scope, trainFrom, retainFrom, max(maxLines, store.maxBuildLines))
@@ -402,6 +403,9 @@ func (p *Proxy) patternsFromState(r *http.Request, scope patternQueryScope, maxL
 		// replica reads the lines, bounded by the build cap. A range charted whole (-patterns-full-range)
 		// builds a state beyond the exact bound in the background, answered from the counts until then.
 		inline := !p.patternsFullRange && retained <= store.maxBuildLines
+		if inline {
+			readLimit = max(maxLines, min(store.maxBuildLines, retained+retained/4+1000)) // the lines grow while they are read
+		}
 		if retained > maxLines && !inline {
 			if retained <= store.maxBuildLines && p.buildPatternStateInBackground(r, t, key, selector, scope, trainFrom, now) {
 				p.observeInternalOperation(ctx, "patterns_state", "build_started", 0)
@@ -427,7 +431,7 @@ func (p *Proxy) patternsFromState(r *http.Request, scope patternQueryScope, maxL
 		if readFrom < s.fromNs {
 			readFrom = s.fromNs
 		}
-		if err := p.readPatternStateLines(ctx, t, s, scope, readFrom, readTo, maxLines, expected); err != nil {
+		if err := p.readPatternStateLines(ctx, t, s, scope, readFrom, readTo, readLimit, expected); err != nil {
 			delete(t.selectors, selector)
 			p.observeInternalOperation(ctx, "patterns_state", "error", time.Since(started))
 			return nil, 0, lines, false, nil
