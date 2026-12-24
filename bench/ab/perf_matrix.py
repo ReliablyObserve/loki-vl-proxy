@@ -908,7 +908,7 @@ def first_window_correctness(responses, shape, rng, query, secs, step, end, targ
     if unavailable:
         row = loki["row"]
         proof["measured_reference"] = {k: row.get(k) for k in ("status", "seconds", "signature", "response_bytes",
-                                                               "body_sha256", "answer_proof", "skipped")}
+                                                               "body_sha256", "answer_proof", "skipped", "reference_incomplete")}
         proof["measured_reference"].update(phase="original-window", end=end, history_start=proof["history_start"],
                                            url=request_url(targets["loki"], shape, query, secs, step, end))
         ref, decoded = stitched_reference(targets, shape, query, secs, step, end, tenant, timeout, stitched)
@@ -1129,7 +1129,35 @@ def skipped_row(first, shape, rname, run, run_end, tname):
     """
     return {"shape": shape, "range": rname, "run": run, "end": run_end, "target": tname, "status": first["status"],
             "seconds": first["seconds"], "signature": first["signature"], "vl_cpu_max": None, "vl_cpu_avg": None,
-            "skipped": report.reference_failure(first)}
+            "skipped": report.reference_failure(first),
+            **({"reference_incomplete": first["reference_incomplete"]} if first.get("reference_incomplete") else {})}
+
+
+def mark_incomplete_reference(row, shape, timeout):
+    """Mark a Loki query_range read that was answered after Loki's query timeout as an unavailable reference.
+
+    Loki cancels the querier work of a read that runs past its query timeout and still answers 200, with holes and
+    wrong sums, so the answer is no reference: the row is then handled as a timed-out request (report.reference_failure
+    reads the mark) and its answer is stitched from pieces. The decision is the Go command test/registry/cmd/refvalid
+    (this is its thin adapter); it is asked only for a 200 that ran at least `timeout` seconds, so a normal read costs
+    no process. The measured answer stays on the row under "incomplete_answer_proof". timeout <= 0 turns the rule off.
+    """
+    seconds = row.get("seconds")
+    if timeout <= 0 or row.get("status") != 200 or type(seconds) not in (int, float) or seconds < timeout:
+        return
+    request = {"timeout": timeout, "rows": [{"row": {k: row.get(k) for k in ("status", "seconds", "signature")},
+                                             "endpoint": "query" if shape.get("instant") else "query_range"}]}
+    done = subprocess.run(["go", "run", "./test/registry/cmd/refvalid"], input=json.dumps(request),
+                          capture_output=True, text=True, cwd=os.path.join(HERE, "..", ".."))
+    if done.returncode:
+        raise RuntimeError(f"refvalid failed: {done.stderr.strip() or done.stdout.strip()}")
+    failure = json.loads(done.stdout)["failures"][0]
+    if failure:
+        row["reference_incomplete"] = failure
+        row["incomplete_answer_proof"] = row.get("answer_proof")
+        row["answer_proof"] = None
+        print(f"{row['shape'][:44]:44} {row['range']:>7} run{row['run']} loki     answered 200 after {seconds:.1f}s, "
+              f"past its query timeout ({timeout:g}s): the answer is incomplete, its reference is stitched", flush=True)
 
 
 def stitch_row(row, base, shape, query, secs, step, run_end, args, failed):
@@ -1330,6 +1358,10 @@ def main():
     ap.add_argument("--shapes-file", default=os.path.join(HERE, "shapes.json"))
     ap.add_argument("--tenant", default="0")
     ap.add_argument("--timeout", type=int, default=180)
+    ap.add_argument("--loki-query-timeout", type=float, default=60.0, metavar="SECONDS",
+                    help="Loki's query timeout (its default is 60 s): with --range-plan, a query_range read it answered with "
+                         "200 after at least this long is incomplete (Loki cancels the work at its deadline and still answers) "
+                         "and is handled as a timed-out request, its reference stitched from pieces; 0 turns this off")
     ap.add_argument("--container", default="e2e-victorialogs")
     ap.add_argument("--vl-health", default="http://127.0.0.1:19428/health")
     ap.add_argument("--refresh-s", type=int, default=0, metavar="N",
@@ -1545,9 +1577,12 @@ def main():
                     rows.append(row)
                     receipt = matrix_progress(row) if spec else ""
                     print(f"{shape['name'][:44]:44} {rname:>7} run{run} {tname:8} {status} {dt:7.2f}s {row['signature'][:70]}{receipt}", flush=True)
+                    if tname == REFERENCE_TARGET and args.range_plan:
+                        mark_incomplete_reference(row, shape, args.loki_query_timeout)
                     if tname == REFERENCE_TARGET and (is_timeout(status, body) or args.range_plan and unavailable_reference_row(row)):
                         timed_out[key] = row
-                        timeouts.append({k: row[k] for k in ("target", "shape", "range", "run", "status", "seconds", "signature")})
+                        timeouts.append({k: row[k] for k in ("target", "shape", "range", "run", "status", "seconds", "signature",
+                                                             "reference_incomplete") if k in row})
                         if args.range_plan:
                             stitched = stitch_row(row, base, shape, query, secs, step, run_end, args, stitch_failed)
                             if tname in source_bodies:

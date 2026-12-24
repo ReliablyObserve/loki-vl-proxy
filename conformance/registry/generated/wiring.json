@@ -1,6 +1,9 @@
 {
   "implementation_sites_missing": [],
   "item_to_tests": {
+    "ab-reference-slow-read": [
+      "test/registry/refvalid/refvalid_test.go"
+    ],
     "api_prom_rules": [
       "internal/proxy/alerting_tenant_label_test.go"
     ],
@@ -1685,6 +1688,9 @@
     "prometheus_api_v1_rules": [
       "internal/proxy/alerting_tenant_label_test.go",
       "test/e2e-compat/tenant_label_isolation_test.go"
+    ],
+    "quality/ab-reference-slow-read-go": [
+      "test/registry/refvalid/refvalid_test.go"
     ],
     "quality/answer-cache-settled-ttl": [
       "internal/proxy/answer_cache_settled_test.go"
@@ -4733,7 +4739,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 991,
+  "registry_items": 993,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -10637,6 +10643,10 @@
       "census-sync-errors-report",
       "quality/census-sync-errors-go"
     ],
+    "test/registry/refvalid/refvalid_test.go": [
+      "ab-reference-slow-read",
+      "quality/ab-reference-slow-read-go"
+    ],
     "test/registry/replay/replay_test.go": [
       "census-sync-errors-report",
       "quality/census-sync-errors-go"
@@ -10658,7 +10668,7 @@
       "vl-surface-scan"
     ]
   },
-  "tests_with_markers": 1298,
+  "tests_with_markers": 1299,
   "unknown_ids": {},
   "unwired_items": [
     "api_prom_label",
@@ -10835,5 +10845,5 @@
     "versions/capabilities-floor-vs-matrix",
     "versions/rejected-stats-query-wording-vl-1.47"
   ],
-  "wired_items": 703
+  "wired_items": 705
 }

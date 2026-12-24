@@ -524,6 +524,15 @@ and `-probes.json`.
   each piece in its own correctness spelling: pieces of one split interval
   under a shared spelling would be answered from the results-cache entry the
   first of them stored, and the stitch would rightly fail as not computed.
+- A Loki `query_range` read answered 200 after at least Loki's query timeout
+  (`--loki-query-timeout`, default 60 s, 0 turns it off) is an unavailable
+  reference, handled as a read that timed out: Loki cancels the querier work
+  that missed its deadline and still answers 200, with holes and wrong sums
+  (a 79.0 s read of the F1 row answered 19,678 of 64,815 points), so its
+  reference is stitched from pieces. The decision is the Go command
+  `test/registry/cmd/refvalid` (`perf_matrix.mark_incomplete_reference` is its
+  adapter, asked only for a 200 of at least the timeout); the row keeps the
+  read's status, seconds and size and says `reference_incomplete`.
 - A Loki reference lower than every build at the same points (a point Loki
   leaves out counts as 0), where the builds differ from it in values or points
   only, is read once more with a fresh spelling
