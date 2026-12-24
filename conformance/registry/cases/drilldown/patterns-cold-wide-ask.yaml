@@ -18,11 +18,14 @@ why: |
   builds the state inside the request (a read without the state mines only the
   lines from the hour the retention starts at, as the state does; an answer read
   that way while a state exists is not kept for a repeat). On the seeded stack
-  the cold 6h and 24h asks answer the same pattern set as Loki (97 and 97, 79
-  and 79, 11 and 11), and with the retention-edge zone cut and patterns under
+  the cold 6h and 24h asks answer Loki's pattern set (raw counts differ by up to
+  three patterns that sit at Loki's 30-line cut, 99 against 96 on DP2), and with the retention-edge zone cut and patterns under
   Loki's 30-line minimum dropped on both sides, every pattern's non-zero steps
   and counts are equal on all 30 recorded asks. The cold floor is measured, not
-  assumed: the VictoriaLogs read of the retention's lines (about 2 s for a
+  assumed (quiet host, DP2 6h cold 1.65 s, DP3 1.19 s, DP1 0.17 s; the first-ask
+  bounds in bench/ab/shapes.json are 3.5 s and 2.5 s, over twice that for a loaded
+  runner; before the state was built in the request the same ask took 5.3 s
+  and answered four times Loki's set): the VictoriaLogs read of the retention's lines (about 2 s for a
   million lines), the mining (10 ms across 18 decoders), the state's snapshot
   written after the answer (about 0.12 s, JSON under the tenant lock 60 ms, the
   compression after it), and the answer from the state (42 ms on a real
