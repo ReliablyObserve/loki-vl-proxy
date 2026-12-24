@@ -441,9 +441,7 @@ func (p *Proxy) patternsFromState(r *http.Request, scope patternQueryScope, maxL
 		cold := s.toNs == s.fromNs
 		s.toNs = readTo
 		p.observeInternalOperation(ctx, "patterns_state", "read", time.Since(started))
-		snapStart := time.Now()
-		p.writePatternStateSnapshot(ctx, key, t, s, cold)
-		p.log.Debug("patterns state snapshot", "ms", time.Since(snapStart).Milliseconds(), "read_ms", snapStart.Sub(started).Milliseconds())
+		p.writePatternStateSnapshotAfterAnswer(ctx, key, t, s, cold)
 	} else {
 		p.observeInternalOperation(ctx, "patterns_state", "hit", 0)
 	}

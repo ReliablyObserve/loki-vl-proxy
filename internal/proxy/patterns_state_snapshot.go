@@ -263,6 +263,32 @@ func (p *Proxy) writePatternStateSnapshot(ctx context.Context, key string, t *pa
 	}()
 }
 
+// writePatternStateSnapshotAfterAnswer writes the snapshot as writePatternStateSnapshot does, but after the request
+// that built the state is answered, also a first one (cold): encoding a state of a million lines took 2.7 s of a
+// 5.3 s cold ask, and a peer needs the snapshot a moment later, not before the client has its answer. A state
+// dropped for the store's byte cap before the write is rebuilt by the next request, not continued.
+func (p *Proxy) writePatternStateSnapshotAfterAnswer(ctx context.Context, key string, t *patternTenantState, s *patternSelectorState, cold bool) {
+	if p.patternState == nil || !cold {
+		p.writePatternStateSnapshot(ctx, key, t, s, cold)
+		return
+	}
+	if p.cache == nil || key == "" {
+		return
+	}
+	t.snapshotAt = time.Now()
+	store := p.patternState
+	store.wg.Add(1)
+	go func() {
+		defer store.wg.Done()
+		t.mu.Lock()
+		defer t.mu.Unlock()
+		if store.ctx.Err() != nil || t.selectors[s.key()] != s {
+			return
+		}
+		p.encodeAndWritePatternStateSnapshot(ctx, key, t, s)
+	}()
+}
+
 // encodeAndWritePatternStateSnapshot encodes the state and caches it, in parts when large; the caller holds the
 // state's lock.
 func (p *Proxy) encodeAndWritePatternStateSnapshot(ctx context.Context, key string, t *patternTenantState, s *patternSelectorState) {
