@@ -59,7 +59,7 @@ def median(values):
 
 def flagged(findings):
     """The (shape, range) pairs with a new or worsened cold finding: the rows whose cold needs more samples."""
-    return sorted({(f["shape"], f["range"]) for f in over2x.failing(findings) if f["mode"] == "cold"})
+    return sorted({(f["shape"], f["range"]) for f in over2x.needs_remeasure(findings) if f["mode"] == "cold"})
 
 
 def spare_region(end, blocks, range_secs):
