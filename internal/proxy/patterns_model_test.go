@@ -153,3 +153,26 @@ func TestColdWideAskIsAnsweredByTheStateItBuilds(t *testing.T) {
 		t.Fatalf("the state was not built in the request: %d tenants", built)
 	}
 }
+
+// TestWideAskWhileTheStateBuildsMinesTheRetentionWithTheExactTier: a 6h ask whose whole range is over the exact
+// tier's bound, while the retention's lines are within it and the state is being built in the background, is
+// answered by the exact tier over the retention (not by the counts tier, which mines levels together).
+func TestWideAskWhileTheStateBuildsMinesTheRetentionWithTheExactTier(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Minute)
+	vl := &fakeStateVL{}
+	for i := 0; i < 300; i++ {
+		vl.add(stateRow{stream: "svc/a", level: "info", msg: fmt.Sprintf("old job %d finished", i), at: now.Add(-5*time.Hour - time.Duration(i)*time.Second)})
+	}
+	for i := 0; i < 100; i++ {
+		vl.add(stateRow{stream: "svc/a", level: "info", msg: fmt.Sprintf("new job %d finished", i), at: now.Add(-time.Duration(i+1) * time.Minute)})
+	}
+	clock := now
+	p := newStateProxy(t, vl, &clock, 1<<30)
+	p.patternsFullRange = false
+	p.patternsExactMaxLines = 150 // the 6h range holds 400 lines, the retention 100
+	p.patternState.maxBuildLines = 0
+	body := statePatternAnswer(t, p, `{app="svc"}`, now.Add(-6*time.Hour), now)
+	if len(body.Data) != 1 || !strings.Contains(body.Data[0].Pattern, "new job") {
+		t.Fatalf("want the retention's one pattern, got %+v", body.Data)
+	}
+}

@@ -140,6 +140,10 @@ func (p *Proxy) patternsFromLines(r *http.Request, query, startParam, endParam, 
 		}
 	}
 	ctx := r.Context()
+	if scope.readFromNs > scope.startNs {
+		// The state counted the range's lines, but this read mines only the retention's: counted again below.
+		lines = -1
+	}
 	if lines < 0 { // not counted by the state
 		var err error
 		if lines, err = p.countPatternLines(ctx, scope, scope.readStart(), patternSamplesEndNs(scope.endNs)); err != nil {
