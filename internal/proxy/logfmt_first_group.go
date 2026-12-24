@@ -63,9 +63,16 @@ func (p *Proxy) firstGroupCount(r *http.Request, expr logqlpkg.Expr, instant boo
 }
 
 func (p *Proxy) readFirstGroupCount(r *http.Request, grouping *logqlpkg.Grouping, query string, start, end time.Time, step, window time.Duration) *bufferedResponseWriter {
+	// This route precedes the normal extent-cache hook. Reuse only settled
+	// stats buckets and validate captures and limits over the assembled grid.
 	ctx := r.Context()
+	// Never publish a partial final bucket under a whole-bucket key.
+	useBuckets := p.queryRangeExtentCache && p.cache != nil && p.queryRangeExtentCacheTTL > 0 && end.Sub(start)%step == 0
+	if useBuckets {
+		ctx = p.withStatsExtentCache(r).Context()
+	}
 	fields := []string{lower.LogfmtFirstStream, lower.LogfmtFirstCapture}
-	series, err := p.collectRangeMetricHits(ctx, query, fields, fields, false, "count() as c", start.Add(-window), end, step)
+	series, _, err := p.collectRangeMetricBuckets(ctx, query, fields, fields, false, "count() as c", start.Add(-window), end, step, "", useBuckets)
 	if err != nil || len(series) == 0 {
 		return nil
 	}

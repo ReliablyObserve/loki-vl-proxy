@@ -1879,6 +1879,31 @@ func (p *Proxy) collectRangeMetricHitsAux(
 	hitStep time.Duration,
 	aux string,
 ) (map[string]manualSeriesSamples, []int64, error) {
+	return p.collectRangeMetricBuckets(ctx, baseQuery, groupBy, origGroupBy, byExplicit, statsAggFunc, start, end, hitStep, aux, false)
+}
+
+func metricBucketParams(query string, start, end time.Time, step time.Duration, openStart bool) url.Values {
+	if openStart {
+		return tumblingStatsRangeParams(query, start.UnixNano(), end.UnixNano(), step)
+	}
+	params := url.Values{"query": {query}}
+	setSlidingStatsRangeParams(params, start, end, step)
+	return params
+}
+
+// openStart excludes the single instant at the lower boundary. Use it only
+// when each evaluated window is left-open and aligned with whole buckets.
+func (p *Proxy) collectRangeMetricBuckets(
+	ctx context.Context,
+	baseQuery string,
+	groupBy, origGroupBy []string,
+	byExplicit bool,
+	statsAggFunc string,
+	start, end time.Time,
+	hitStep time.Duration,
+	aux string,
+	openStart bool,
+) (map[string]manualSeriesSamples, []int64, error) {
 	if hitStep <= 0 {
 		hitStep = time.Minute
 	}
@@ -1899,9 +1924,7 @@ func (p *Proxy) collectRangeMetricHitsAux(
 	// A parser's series identity folds the series that lie in one bucket (series_fold_read.go).
 	ctx, statsQuery, fold := seriesFoldFrom(ctx).foldedQuery(ctx, statsQuery, baseQuery, groupBy, statsAggFunc, start, hitStep)
 
-	params := url.Values{}
-	params.Set("query", statsQuery)
-	setSlidingStatsRangeParams(params, start, end, hitStep)
+	params := metricBucketParams(statsQuery, start, end, hitStep, openStart)
 	params = p.levelLessFirstRead(ctx, "/select/logsql/stats_query_range", params)
 
 	// The detected_level chain is narrowed (a probe request) before a slot is
@@ -1922,7 +1945,7 @@ func (p *Proxy) collectRangeMetricHitsAux(
 	if errors.Is(err, errSeriesFoldTooLong) {
 		// A folded read too long for VictoriaLogs reads every series instead.
 		release()
-		return p.collectRangeMetricHitsAux(context.WithValue(ctx, seriesFoldKey{}, (*seriesFoldRead)(nil)), baseQuery, groupBy, origGroupBy, byExplicit, statsAggFunc, start, end, hitStep, aux)
+		return p.collectRangeMetricBuckets(context.WithValue(ctx, seriesFoldKey{}, (*seriesFoldRead)(nil)), baseQuery, groupBy, origGroupBy, byExplicit, statsAggFunc, start, end, hitStep, aux, openStart)
 	}
 	if err != nil {
 		noteStatsReadOverflow(ctx, err)

@@ -148,3 +148,47 @@ func BenchmarkFirstGroupRepeat(b *testing.B) {
 		run()
 	}
 }
+
+// conformance: semantics/logfmt-duplicate-key-first-wins
+func TestFirstGroupMovedWindow(t *testing.T) {
+	for _, parser := range []string{"logfmt --strict", "logfmt"} {
+		t.Run(parser, func(t *testing.T) {
+			end := time.Now().UTC().Truncate(time.Hour).Add(-3 * time.Hour)
+			var calls atomic.Int32
+			var span atomic.Int64
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/select/logsql/stats_query_range" {
+					http.Error(w, "unrecorded", 400)
+					return
+				}
+				lo, _ := parseVLStatsTime(r.FormValue("start"))
+				hi, _ := parseVLStatsTime(r.FormValue("end"))
+				calls.Add(1)
+				span.Store(hi - lo)
+				start := time.Unix(0, lo).Truncate(time.Minute).Add(time.Nanosecond)
+				_, _ = fmt.Fprintf(w, `{"status":"success","data":{"resultType":"matrix","result":[{"metric":{"__name__":"c","lvpFirstStream":"{app=\"a\"}","lvpFirstGroup":"east"},"values":[[%d.%09d,"3"]]}]}}`, start.Unix(), start.Nanosecond())
+			}))
+			defer srv.Close()
+			p := flagScreenProxy(t, srv.URL, time.Hour)
+			p.queryRangeExtentCache = true
+			p.queryRangeExtentCacheTTL = time.Hour
+			mux := http.NewServeMux()
+			p.RegisterRoutes(mux)
+			for i := range 3 {
+				stop := end.Add(-time.Duration(i) * time.Minute)
+				q := `sum by (zone_code) (count_over_time({app="a"} | ` + parser + ` [5m]))`
+				v := url.Values{"query": {q}, "step": {"60"}, "start": {fmt.Sprint(stop.Add(-24 * time.Hour).Unix())}, "end": {fmt.Sprint(stop.Unix())}}
+				w := httptest.NewRecorder()
+				mux.ServeHTTP(w, httptest.NewRequest("GET", "/loki/api/v1/query_range?"+v.Encode(), nil))
+				wantSpan := time.Minute
+				if i == 0 {
+					wantSpan = 24*time.Hour + 5*time.Minute
+				}
+				wantFirst := fmt.Sprintf(`[%d,"%d"]`, stop.Add(-24*time.Hour).Unix(), 3*(i+1))
+				if w.Code != 200 || !strings.Contains(w.Body.String(), `"zone_code":"east"`) || !strings.Contains(w.Body.String(), wantFirst) || calls.Load() != int32(i+1) || time.Duration(span.Load()) != wantSpan {
+					t.Fatalf("shift %d: calls %d, span %s, expected %s, response %.220s", i, calls.Load(), time.Duration(span.Load()), wantFirst, w.Body.String())
+				}
+			}
+		})
+	}
+}
