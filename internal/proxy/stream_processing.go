@@ -154,6 +154,9 @@ func (p *Proxy) proxyLogQuery(w http.ResponseWriter, r *http.Request, logsqlQuer
 		p.writeErr(w, r.Context(), err)
 		return
 	}
+	if categorizedLabels && emitStructuredMetadata {
+		order.applyMetadata(p, r, streams)
+	}
 	order.record(p, r)
 	p.storeAutodetectedPatterns(
 		r.Header.Get("X-Scope-OrgID"),

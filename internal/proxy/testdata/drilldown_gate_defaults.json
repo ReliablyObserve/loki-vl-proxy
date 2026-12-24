@@ -177,6 +177,7 @@
     "LogFieldSchema": "legacy",
     "LogLevel": "info",
     "LogOrderIndexField": "",
+    "LogOrderMetadata": false,
     "LogQLDottedNames": "auto",
     "LogRateThreshold": 10,
     "LogRequestSampleRate": 0,

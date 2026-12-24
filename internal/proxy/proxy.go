@@ -175,6 +175,7 @@ type Config struct {
 	IndexStore *cache.Cache
 	// LogOrderIndexField selects an existing numeric VL field for shadow observations only.
 	LogOrderIndexField string
+	LogOrderMetadata   bool
 	// IndexStoreTenantMaxBytes caps the index store bytes one tenant may
 	// take on a replica (DefaultIndexStoreTenantMaxBytes when 0).
 	IndexStoreTenantMaxBytes int64
@@ -1517,6 +1518,12 @@ func New(cfg Config) (*Proxy, error) {
 			return nil, errors.New("log-order-index-field must be a non-reserved field name")
 		}
 		order = &logOrderIndex{field: name}
+	}
+	if cfg.LogOrderMetadata {
+		if order == nil {
+			order = &logOrderIndex{}
+		}
+		order.metadata = true
 	}
 	if cfg.BasicQueryAnalytics && cfg.EnableQueryAnalytics {
 		return nil, errors.New("basic and detailed query analytics are mutually exclusive")
@@ -3905,6 +3912,9 @@ func (p *Proxy) appendResponseProfileCacheKey(dst []byte, r *http.Request, endpo
 		dst = append(dst, part...)
 	}
 	query := endpoint == "query" || endpoint == "query_range"
+	if query && p.logOrder != nil && p.logOrder.metadata {
+		dst = append(dst, "/meta-order-v1"...)
+	}
 	// The profile already classified the Source tag; do not parse it twice.
 	drilldown := profile.surface == "grafana_drilldown"
 	var mode string

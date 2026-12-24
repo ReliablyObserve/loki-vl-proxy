@@ -290,34 +290,7 @@ func TestIndexStore_SmallListingsUntouchedAndGrownBucketReadFromIndex(t *testing
 func TestIndexStore_PeerReplicaReadsSegments(t *testing.T) {
 	vl := &minuteListingVL{k: 120}
 	backend := vl.server(t).URL
-	type replica struct {
-		p   *Proxy
-		srv *httptest.Server
-	}
-	var reps [2]*replica
-	for i := range reps {
-		r := &replica{}
-		r.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-			r.p.peerCache.ServeHTTP(w, req, r.p.peerServedCache(req))
-		}))
-		t.Cleanup(r.srv.Close)
-		reps[i] = r
-	}
-	addrs := strings.TrimPrefix(reps[0].srv.URL, "http://") + "," + strings.TrimPrefix(reps[1].srv.URL, "http://")
-	for _, r := range reps {
-		pc := cache.NewPeerCache(cache.PeerConfig{SelfAddr: strings.TrimPrefix(r.srv.URL, "http://"), DiscoveryType: "static", StaticPeers: addrs, Timeout: 5 * time.Second, WriteThrough: true})
-		t.Cleanup(pc.Close)
-		rc := cache.NewWithMaxBytes(time.Hour, 10000, 64<<20)
-		idx := openTestIndexCache(t, filepath.Join(t.TempDir(), "i"))
-		rc.SetL3(pc)
-		idx.SetL3(pc)
-		p, err := New(Config{BackendURL: backend, Cache: rc, IndexStore: idx, PeerCache: pc, LogLevel: "error"})
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
-		r.p = p
-	}
+	reps := indexPeerPair(t, backend, false)
 	ctx := context.WithValue(context.Background(), orgIDKey, "team-a")
 	params := sixHourListing()
 	list := func(p *Proxy) ([]string, int64) {
@@ -329,22 +302,22 @@ func TestIndexStore_PeerReplicaReadsSegments(t *testing.T) {
 		}
 		return listingValues(got), vl.calls.Load() - before
 	}
-	a, aCalls := list(reps[0].p)
-	b, bCalls := list(reps[1].p)
+	a, aCalls := list(reps[0])
+	b, bCalls := list(reps[1])
 	if !reflect.DeepEqual(a, b) {
 		t.Fatalf("replica B answered %d values, A %d", len(b), len(a))
 	}
-	if reps[0].p.indexStore.stores.Load() == 0 || bCalls*3 > aCalls || reps[1].p.indexStore.hits.Load() == 0 {
-		t.Fatalf("A: %d calls, %d segments stored; B: %d calls, %d index hits", aCalls, reps[0].p.indexStore.stores.Load(), bCalls, reps[1].p.indexStore.hits.Load())
+	if reps[0].indexStore.stores.Load() == 0 || bCalls*3 > aCalls || reps[1].indexStore.hits.Load() == 0 {
+		t.Fatalf("A: %d calls, %d segments stored; B: %d calls, %d index hits", aCalls, reps[0].indexStore.stores.Load(), bCalls, reps[1].indexStore.hits.Load())
 	}
 
-	before := reps[1].p.indexStore.epoch("team-a")
-	reps[0].p.indexStore.dropTenantScopes("team-a")
+	before := reps[1].indexStore.epoch("team-a")
+	reps[0].indexStore.dropTenantScopes("team-a")
 	// B's earlier copy of the epoch entry is a peer shadow of at most 30s.
 	defer cache.AdvanceClockForTesting(31 * time.Second)()
 	// The push to the key's owner is asynchronous: B rereads the epoch once
 	// its recheck interval has passed (forced here) until the push landed.
-	bStore := reps[1].p.indexStore
+	bStore := reps[1].indexStore
 	deadline := time.Now().Add(10 * time.Second)
 	for after := before; after == before; {
 		if time.Now().After(deadline) {
@@ -391,4 +364,37 @@ func TestIndexStore_LedgerCountsShadowCopiesForTheirTTL(t *testing.T) {
 	if !s.put(IndexKindLabelValues, "a", shadowed[2], seg, time.Hour) {
 		t.Fatal("expired shadow copies still count against the tenant")
 	}
+}
+
+func indexPeerPair(t *testing.T, backend string, metadata bool) [2]*Proxy {
+	t.Helper()
+	type replica struct {
+		p   *Proxy
+		srv *httptest.Server
+	}
+	var reps [2]*replica
+	for i := range reps {
+		r := &replica{}
+		r.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			r.p.peerCache.ServeHTTP(w, req, r.p.peerServedCache(req))
+		}))
+		t.Cleanup(r.srv.Close)
+		reps[i] = r
+	}
+	addrs := strings.TrimPrefix(reps[0].srv.URL, "http://") + "," + strings.TrimPrefix(reps[1].srv.URL, "http://")
+	for _, r := range reps {
+		pc := cache.NewPeerCache(cache.PeerConfig{SelfAddr: strings.TrimPrefix(r.srv.URL, "http://"), DiscoveryType: "static", StaticPeers: addrs, Timeout: 5 * time.Second, WriteThrough: true})
+		t.Cleanup(pc.Close)
+		rc := cache.NewWithMaxBytes(time.Hour, 10000, 64<<20)
+		idx := openTestIndexCache(t, filepath.Join(t.TempDir(), "i"))
+		rc.SetL3(pc)
+		idx.SetL3(pc)
+		p, err := New(Config{BackendURL: backend, Cache: rc, IndexStore: idx, PeerCache: pc, LogLevel: "error", LogOrderMetadata: metadata})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = p.Shutdown(context.Background()) })
+		r.p = p
+	}
+	return [2]*Proxy{reps[0].p, reps[1].p}
 }

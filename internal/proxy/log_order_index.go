@@ -21,6 +21,8 @@ import (
 // A shadow observation is never a source of truth for ordering. In
 // particular, raw VL block order and timestamps do not prove write order.
 type logOrderIndex struct {
+	metadata                                   bool
+	reused, sorted, unresolved                 atomic.Uint64
 	slots                                      [64]sync.Mutex
 	field                                      string
 	stored, matched, conflict, bypass, refused atomic.Uint64
@@ -28,6 +30,16 @@ type logOrderIndex struct {
 
 func (idx *logOrderIndex) writeMetrics(w io.Writer) {
 	if idx == nil {
+		return
+	}
+	if idx.metadata {
+		const key = "loki_vl_proxy_log_order_groups_total"
+		fmt.Fprintf(w, "# TYPE %s counter\n", key)
+		for result, n := range map[string]uint64{"reused": idx.reused.Load(), "sorted": idx.sorted.Load(), "unresolved": idx.unresolved.Load()} {
+			fmt.Fprintf(w, "%s{result=%q} %d\n", key, result, n)
+		}
+	}
+	if idx.field == "" {
 		return
 	}
 	const name = "loki_vl_proxy_log_order_observations_total"
@@ -52,6 +64,8 @@ type orderRecord struct {
 }
 
 type logOrderObservation struct {
+	count                        int
+	missing                      bool
 	index                        *logOrderIndex
 	limit, rowsAllowed, keyBytes int
 	stamp, stream                string
@@ -60,7 +74,7 @@ type logOrderObservation struct {
 }
 
 func (p *Proxy) orderObservation(query string, limit int) *logOrderObservation {
-	if p.logOrder == nil || p.indexStore == nil {
+	if p.logOrder == nil || (p.indexStore == nil && !p.logOrder.metadata) {
 		return nil
 	}
 	q, err := parsedLogQuery(query)
@@ -77,38 +91,43 @@ func (o *logOrderObservation) add(row *fj.Value, stamp string) {
 	if o.invalid {
 		return
 	}
-	if len(o.rows)+1 >= o.limit || len(o.rows) >= o.rowsAllowed || (o.stamp != "" && stamp != o.stamp) {
+	if o.count+1 >= o.limit || o.count >= o.rowsAllowed || (o.stamp != "" && stamp != o.stamp) {
 		o.invalid = true
 		return
 	}
 	stream := row.GetStringBytes("_stream_id")
+	if len(stream) == 0 || len(stream) > o.keyBytes || (o.count != 0 && o.stream != string(stream)) {
+		o.invalid = true
+		return
+	}
+	if o.count == 0 {
+		o.stamp, o.stream = stamp, string(stream)
+	}
+	o.count++
+	if o.index.field == "" || o.missing {
+		return
+	}
 	order := row.GetStringBytes(o.index.field)
 	msg := row.GetStringBytes("_msg")
-	if len(stream) == 0 || len(stream) > o.keyBytes || len(msg) == 0 || len(order) == 0 || len(order) > len("18446744073709551615") || len(order) > 1 && order[0] == '0' {
-		o.invalid = true
+	if len(msg) == 0 || len(order) == 0 || len(order) > len("18446744073709551615") || len(order) > 1 && order[0] == '0' {
+		o.missing = true
 		return
 	}
 	n, err := strconv.ParseUint(string(order), 10, 64)
 	if err != nil || strconv.FormatUint(n, 10) != string(order) {
-		o.invalid = true
+		o.missing = true
 		return
 	}
-	if len(o.rows) == 0 {
-		o.stamp, o.stream = stamp, string(stream)
-	}
-	if o.stream != string(stream) {
-		o.invalid = true
-		return
-	}
+
 	o.rows = append(o.rows, orderRecord{n, sha256.Sum256(msg)})
 }
 
 func (o *logOrderObservation) record(p *Proxy, r *http.Request) {
-	if o == nil || r.Context().Err() != nil {
+	if o == nil || o.index.field == "" || p.indexStore == nil || r.Context().Err() != nil {
 		return
 	}
 	idx := o.index
-	if o.invalid || len(o.rows) < 2 {
+	if o.invalid || o.missing || len(o.rows) < 2 {
 		idx.bypass.Add(1)
 		return
 	}

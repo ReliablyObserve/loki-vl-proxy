@@ -1,6 +1,6 @@
 id: log-order-observation
 kind: resource_control
-title: Observe source sequence numbers on buffered log ties without changing Loki answers
+title: Observe source sequence numbers on buffered log ties and validate metadata order
 
 loki: |
   Ordered log values are observable even when several entries have the same timestamp.
@@ -18,6 +18,11 @@ proxy: |
   observation. Compare the ordered arrays and the full decoded envelope with the
   disabled path. Retain the tenant, authorization and deletion boundaries.
 
+  Separately, log-order-metadata orders complete distinct categorized identities
+  by full label text in both directions. Each replica checks cached positions
+  against current rows. Equal identities retain the original fallback.
+
 implementation:
+  - internal/proxy/log_order_metadata.go
   - internal/proxy/log_order_index.go
   - internal/proxy/stream_processing.go

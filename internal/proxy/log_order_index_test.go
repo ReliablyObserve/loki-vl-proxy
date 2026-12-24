@@ -141,3 +141,36 @@ func BenchmarkLogOrderDecode(b *testing.B) {
 		})
 	}
 }
+
+// conformance: log-order-observation
+func TestLogOrderMetadataPeer(t *testing.T) {
+	pair := indexPeerPair(t, "http://localhost:9428", true)
+	r := httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range", nil)
+	r = r.WithContext(context.WithValue(r.Context(), orgIDKey, "team"))
+	run := func(p *Proxy, second string) string {
+		o := p.orderObservation(orderSelector, 10)
+		o.count, o.stream, o.stamp = 3, "stored", "1"
+		value := func(msg, key string) any {
+			return buildStreamValue("1", msg, map[string]string{"other": key}, nil, true, true)
+		}
+		streams := []map[string]any{{"stream": map[string]string{"app": "api"}, "values": []any{value("a", "2"), value("b", second), value("c", "1")}}}
+		o.applyMetadata(p, r, streams)
+		var s string
+		for _, v := range streams[0]["values"].([]any) {
+			s += v.([]any)[1].(string)
+		}
+		return s
+	}
+	if run(pair[0], "10") != "cba" || run(pair[1], "10") != "cba" || pair[1].logOrder.reused.Load() != 1 {
+		t.Fatal("second replica did not validate the first replica's permutation")
+	}
+	if run(pair[1], "3") != "cab" || run(pair[1], "2") != "abc" {
+		t.Fatal("stale permutation changed a replacement or tie")
+	}
+	keys := []string{"2", "10", "1"}
+	for _, bad := range [][]byte{{1}, {2, 2, 0}, {2, 0, 1}, {255, 0, 2}} {
+		if validMetadataOrder(keys, bad) {
+			t.Fatalf("invalid order %v", bad)
+		}
+	}
+}
