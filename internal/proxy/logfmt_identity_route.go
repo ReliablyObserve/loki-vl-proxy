@@ -304,7 +304,19 @@ func (p *Proxy) serveFlagsNeutral(r *http.Request, expr logqlpkg.Expr, tp *templ
 	// grid, which can start a bucket (no longer than the step) earlier, and answers its bound from this count when the
 	// count is within the limit (lineBoundCounts), instead of counting again. A count past the limit over the wider span
 	// sends the window to the flag screen, which reads it as a window past the limit is read.
-	within, known := p.logfmtIdentityLinesWithin(ctx, logfmtIdentityLineText(selector, lower.LogfmtIdentityLineBound(limit)...), logfmtIdentityLineText(selector, lower.LogfmtIdentityLineBoundByHour(limit)...), from.Add(-max(step, 0)), end, limit)
+	// The bound and the list of the window's distinct lines (the flags' neutrality) are independent reads, asked at once
+	// and both joined: the list is cut at the limit, so a window past the bound costs a short list, and no read cancels
+	// the other (joinReads), so the calls of a request are the same on every run.
+	var within, known, neutral bool
+	_ = joinReads(ctx,
+		func(ctx context.Context) error {
+			within, known = p.logfmtIdentityLinesWithin(ctx, logfmtIdentityLineText(selector, lower.LogfmtIdentityLineBound(limit)...), logfmtIdentityLineText(selector, lower.LogfmtIdentityLineBoundByHour(limit)...), from.Add(-max(step, 0)), end, limit)
+			return nil
+		},
+		func(ctx context.Context) error {
+			neutral = p.logfmtLinesNeutral(ctx, selector, from, end, stage, limit)
+			return nil
+		})
 	if known && !within && ctx.Value(flagCandidatesReadKey{}) == nil {
 		// More distinct lines than the limit: the flag screen reads the lines the flags may read otherwise alone.
 		if answer := p.serveFlagsByCandidates(r, expr, tp, instant, selector, stage, ra.Range, limit); answer != nil {
@@ -315,7 +327,7 @@ func (p *Proxy) serveFlagsNeutral(r *http.Request, expr logqlpkg.Expr, tp *templ
 		p.recordLogfmtIdentityLine("wrapped_unscreened", started)
 		return nil, r
 	}
-	if !p.logfmtLinesNeutral(ctx, selector, from, end, stage) {
+	if !neutral {
 		return nil, r.WithContext(context.WithValue(ctx, flagsScreenedKey{}, true))
 	}
 	// The range function without the flags, asked as a client sends it: no flags in the query as sent.

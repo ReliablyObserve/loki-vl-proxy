@@ -139,19 +139,19 @@ func TestLogfmtLinesNeutralKeepsSettledHours(t *testing.T) {
 	selector := logsql.FieldFilter{Field: "app", Op: logsql.FieldOpExact, Value: "a"}
 	h := time.Now().Truncate(time.Hour).Add(-6 * time.Hour)
 	from, to := h.Add(10*time.Minute), h.Add(3*time.Hour+20*time.Minute)
-	if !p.logfmtLinesNeutral(context.Background(), selector, from, to, stage) || reads != 1 {
+	if !p.logfmtLinesNeutral(context.Background(), selector, from, to, stage, 100) || reads != 1 {
 		t.Fatalf("cold: %d reads, want one", reads)
 	}
-	if !p.logfmtLinesNeutral(context.Background(), selector, from.Add(5*time.Minute), to.Add(-5*time.Minute), stage) || reads != 1 {
+	if !p.logfmtLinesNeutral(context.Background(), selector, from.Add(5*time.Minute), to.Add(-5*time.Minute), stage, 100) || reads != 1 {
 		t.Fatalf("inside the covered hours: %d reads, want none more", reads)
 	}
-	if !p.logfmtLinesNeutral(context.Background(), selector, from.Add(30*time.Minute), to.Add(30*time.Minute), stage) || reads != 2 {
+	if !p.logfmtLinesNeutral(context.Background(), selector, from.Add(30*time.Minute), to.Add(30*time.Minute), stage, 100) || reads != 2 {
 		t.Fatalf("moved past them: %d reads, want one over the new part", reads)
 	}
 	bad = true
 	other := logsql.FieldFilter{Field: "app", Op: logsql.FieldOpExact, Value: "b"}
 	for i := 0; i < 2; i++ {
-		if p.logfmtLinesNeutral(context.Background(), other, from, to, stage) {
+		if p.logfmtLinesNeutral(context.Background(), other, from, to, stage, 100) {
 			t.Fatal("a line the strict reader rejects was read as neutral")
 		}
 	}

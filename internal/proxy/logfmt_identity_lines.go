@@ -644,7 +644,7 @@ func (c *lineBoundCounts) put(k lineBoundKey, count lineBoundCount) {
 // caller bounded the window's distinct lines before (no more than the series limit), so the list is small: a part of
 // the line read, which groups each line again in every bucket. false when a line is not neutral or the list could
 // not be read.
-func (p *Proxy) logfmtLinesNeutral(ctx context.Context, selector logsql.FilterExpr, from, to time.Time, stage *logqlpkg.ParserStage) bool {
+func (p *Proxy) logfmtLinesNeutral(ctx context.Context, selector logsql.FilterExpr, from, to time.Time, stage *logqlpkg.ParserStage, limit int) bool {
 	started := time.Now()
 	// Whether every line of an hour is read alike with and without the flags is a fact about the hour's rows and the
 	// flags: each settled hour that was is kept as a clean verdict (the flag screen's store, a text of its own), so a
@@ -661,7 +661,7 @@ func (p *Proxy) logfmtLinesNeutral(ctx context.Context, selector logsql.FilterEx
 	}
 	from, to = lo, hi
 	list := url.Values{
-		"query": {listText},
+		"query": {logfmtIdentityLineText(selector, lower.LogfmtIdentityDistinctLinesBounded(limit)...)},
 		"start": {from.UTC().Format(time.RFC3339Nano)},
 		"end":   {to.UTC().Format(time.RFC3339Nano)},
 	}
@@ -679,6 +679,7 @@ func (p *Proxy) logfmtLinesNeutral(ctx context.Context, selector logsql.FilterEx
 		return false
 	}
 	var parser fj.Parser
+	rows := 0
 	for len(body) > 0 {
 		row := body
 		if i := bytes.IndexByte(body, '\n'); i >= 0 {
@@ -691,6 +692,12 @@ func (p *Proxy) logfmtLinesNeutral(ctx context.Context, selector logsql.FilterEx
 		}
 		v, err := parser.ParseBytes(row)
 		if err != nil {
+			return false
+		}
+		if rows++; rows > limit {
+			// More lines than the limit: the window is past the bound that decides it, and a list cut at the limit proves
+			// nothing of the lines beyond it, so no verdict is kept.
+			p.recordLogfmtIdentityLine("flags_over", started)
 			return false
 		}
 		if !logfmtLineNeutral(string(v.GetStringBytes("_msg")), stage) {

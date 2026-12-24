@@ -819,3 +819,56 @@ func TestLineBoundCountsOtherWindows(t *testing.T) {
 		}
 	}
 }
+
+// A wrapped flagged query asks its independent reads at once (the bound and the list of distinct lines), and none cancels
+// another: fifty runs of the same request make the same calls and answer the same bytes, whether the window is neutral
+// (answered as the query without the flags) or not (read entry by entry). Run under -race.
+//
+// conformance: semantics/logfmt-flags-bare-metric-identity
+func TestLogfmtIdentityWrappedReadsAreDeterministic(t *testing.T) {
+	for _, clean := range []bool{true, false} {
+		t.Run(fmt.Sprintf("neutral=%v", clean), func(t *testing.T) {
+			var firstCalls string
+			var firstBody string
+			for run := 0; run < 50; run++ {
+				srv, calls := logfmtIdentityRepeatBackend(t, 20, 5*time.Second)
+				target, _ := url.Parse(srv.URL)
+				forward := httputil.NewSingleHostReverseProxy(target)
+				front := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					body, _ := io.ReadAll(r.Body)
+					r.Body = io.NopCloser(bytes.NewReader(body))
+					form, _ := url.ParseQuery(string(body))
+					if clean && strings.Contains(form.Get("query")+r.URL.Query().Get("query"), "| stats by (_msg) count() as c") {
+						_, _ = w.Write([]byte(`{"_msg":"b=1 n=000","c":"1"}` + "\n" + `{"_msg":"n=001","c":"1"}` + "\n"))
+						return
+					}
+					forward.ServeHTTP(w, r)
+				}))
+				p, err := New(Config{BackendURL: front.URL, Cache: cache.New(60*time.Second, 1000), LogLevel: "error",
+					LabelStyle: LabelStyleUnderscores, MetadataFieldMode: MetadataFieldModeTranslated, MaxStatsQuerySeries: 60})
+				if err != nil {
+					t.Fatal(err)
+				}
+				const q = `sum without (app) (count_over_time({app="a"} | logfmt --keep-empty [1m]))`
+				end := time.Now().Add(-3 * time.Hour).Truncate(time.Minute)
+				params := url.Values{"query": {q}, "start": {fmt.Sprint(end.Add(-time.Hour).UnixNano())}, "end": {fmt.Sprint(end.UnixNano())}, "step": {"60"}}
+				rec := httptest.NewRecorder()
+				p.lowercaseQueryKeywords(p.handleQueryRange)(rec, httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range?"+params.Encode(), nil))
+				got, body := fmt.Sprint(calls()), rec.Body.String()
+				closeTestProxy(p)
+				front.Close()
+				srv.Close()
+				if rec.Code != http.StatusOK {
+					t.Fatalf("run %d: answer %d %.300s", run, rec.Code, body)
+				}
+				if run == 0 {
+					firstCalls, firstBody = got, body
+					continue
+				}
+				if got != firstCalls || body != firstBody {
+					t.Fatalf("run %d: calls %s, want %s (or the answer changed)", run, got, firstCalls)
+				}
+			}
+		})
+	}
+}

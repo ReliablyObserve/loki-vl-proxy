@@ -88,6 +88,13 @@ func LogfmtIdentityDistinctLines() []logsql.Pipe {
 	return []logsql.Pipe{logsql.PipeStats{By: []logsql.GroupKey{{Field: "_msg"}}, Funcs: []logsql.StatsFuncAlias{{Func: logsql.Count{}, Alias: "c"}}}}
 }
 
+// LogfmtIdentityDistinctLinesBounded is LogfmtIdentityDistinctLines read beside the line bound, not after it: it lists
+// no more than limit+1 lines, so a window past the limit costs a list of limit+1 rows (which the bound decides over), not
+// the window's distinct lines.
+func LogfmtIdentityDistinctLinesBounded(limit int) []logsql.Pipe {
+	return append(LogfmtIdentityDistinctLines(), logsql.PipeLimit{N: limit + 1})
+}
+
 // The flag screen of a window past the line bound. A line Loki's `| logfmt` reads alike with its flags and without
 // them is one of a plain shape: spaces (any byte up to the space), then tokens apart by spaces, each a key of printable
 // ASCII other than `=` and `"`, alone or followed by `=` and a bare value of the same bytes or a quoted value of ASCII
