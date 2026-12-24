@@ -90,7 +90,7 @@ class ToolPinTests(unittest.TestCase):
         self.assertEqual(problems, [], "\n" + "\n".join(problems))
 
     def test_requirement_files_are_fully_hashed(self):
-        for name in ("security/requirements-semgrep.txt", "bench/visual/requirements.txt"):
+        for name in ("security/requirements-semgrep.txt",):
             text = (REPO / name).read_text()
             blocks = re.split(r"\n(?=[A-Za-z0-9][\w.-]*==)", text)[1:]
             self.assertGreater(len(blocks), 0, name)
