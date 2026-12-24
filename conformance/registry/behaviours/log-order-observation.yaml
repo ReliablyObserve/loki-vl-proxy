@@ -22,7 +22,10 @@ proxy: |
   by full label text in both directions. Each replica checks cached positions
   against current rows. Remove exact repeats of a full stored row only in a
   complete group. Different rows with the same identity retain the original
-  ordering fallback. Flat responses and saturated reads retain every row.
+  ordering fallback. Flat responses retain every row. A full categorized page may
+  use one bounded reread through admission. Accept a complete group only when
+  it covers every original identity and fits the limit after deduplication.
+  Otherwise keep the first page, including its original order.
 
 implementation:
   - internal/proxy/log_order_metadata.go

@@ -21,6 +21,7 @@ import (
 // A shadow observation is never a source of truth for ordering. In
 // particular, raw VL block order and timestamps do not prove write order.
 type logOrderIndex struct {
+	refills, completed                         atomic.Uint64
 	metadata                                   bool
 	reused, sorted, unresolved, duplicates     atomic.Uint64
 	slots                                      [64]sync.Mutex
@@ -35,7 +36,7 @@ func (idx *logOrderIndex) writeMetrics(w io.Writer) {
 	if idx.metadata {
 		const key = "loki_vl_proxy_log_order_groups_total"
 		fmt.Fprintf(w, "# TYPE %s counter\n", key)
-		for result, n := range map[string]uint64{"reused": idx.reused.Load(), "sorted": idx.sorted.Load(), "unresolved": idx.unresolved.Load(), "deduplicated": idx.duplicates.Load()} {
+		for result, n := range map[string]uint64{"reused": idx.reused.Load(), "sorted": idx.sorted.Load(), "unresolved": idx.unresolved.Load(), "deduplicated": idx.duplicates.Load(), "refill": idx.refills.Load(), "completed": idx.completed.Load()} {
 			fmt.Fprintf(w, "%s{result=%q} %d\n", key, result, n)
 		}
 	}
@@ -92,7 +93,7 @@ func (o *logOrderObservation) add(row *fj.Value, stamp string) {
 	if o.invalid {
 		return
 	}
-	if o.count+1 >= o.limit || o.count >= o.rowsAllowed || (o.stamp != "" && stamp != o.stamp) {
+	if o.count >= o.limit || o.count >= o.rowsAllowed || (o.stamp != "" && stamp != o.stamp) {
 		o.invalid = true
 		return
 	}
@@ -128,7 +129,7 @@ func (o *logOrderObservation) record(p *Proxy, r *http.Request) {
 		return
 	}
 	idx := o.index
-	if o.invalid || o.missing || len(o.rows) < 2 {
+	if o.invalid || o.count >= o.limit || o.missing || len(o.rows) < 2 {
 		idx.bypass.Add(1)
 		return
 	}

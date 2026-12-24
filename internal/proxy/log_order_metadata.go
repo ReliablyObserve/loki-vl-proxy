@@ -7,7 +7,9 @@ import (
 	stdjson "encoding/json"
 	"maps"
 	"net/http"
+	"net/url"
 	"slices"
+	"strconv"
 )
 
 const metadataOrderKind = "log-metadata-order-v1"
@@ -69,30 +71,31 @@ func validMetadataOrder(keys []string, positions []byte) bool {
 	return true
 }
 
-func (o *logOrderObservation) applyMetadata(p *Proxy, r *http.Request, streams []map[string]any) {
-	if o == nil || !o.index.metadata || o.invalid || o.count < 2 || len(streams) != 1 || r.Context().Err() != nil {
-		return
+func (o *logOrderObservation) applyMetadata(p *Proxy, r *http.Request, streams []map[string]any) bool {
+	if o == nil || !o.index.metadata || o.invalid || o.count >= o.limit || o.count < 2 || len(streams) != 1 || r.Context().Err() != nil {
+		return false
 	}
 	values, _ := streams[0]["values"].([]any)
 	base, _ := streams[0]["stream"].(map[string]string)
 	if len(values) != o.count {
-		return
+		return false
 	}
 	keys := fullOrderKeys(base, values, o.stamp, o.keyBytes)
 	if keys == nil {
 		o.index.unresolved.Add(1)
-		return
+		return false
 	}
 	pos := o.positions(p, r, keys)
 	if pos == nil {
 		o.index.unresolved.Add(1)
-		return
+		return false
 	}
 	ordered := make([]any, len(values))
 	for i, j := range pos {
 		ordered[i] = values[j]
 	}
 	streams[0]["values"] = ordered
+	return true
 }
 
 func (o *logOrderObservation) positions(p *Proxy, r *http.Request, keys []string) []byte {
@@ -133,7 +136,7 @@ func (o *logOrderObservation) observeRaw(line []byte) {
 // The call precedes sorting, while positions still correspond to VL rows.
 // An incomplete group cannot be compacted without refilling the client limit.
 func (o *logOrderObservation) uniqueRows(values []any) []any {
-	if o.invalid || o.count < 2 || len(o.raw) != o.count || len(values) != o.count {
+	if o.invalid || o.count >= o.limit || o.count < 2 || len(o.raw) != o.count || len(values) != o.count {
 		return values
 	}
 	n := 0
@@ -157,4 +160,83 @@ func (o *logOrderObservation) metadataKey(p *Proxy, r *http.Request) string {
 	identity, _ := stdjson.Marshal([]string{p.fingerprintFromCtx(r.Context(), r), o.stream, o.stamp})
 	digest := sha256.Sum256(identity)
 	return hex.EncodeToString(digest[:])
+}
+
+// A limit inside a single timestamp can cut the group before its metadata
+// determines the page. A second read may replace the first only if it
+// independently proves a complete group with a unique result.
+func (o *logOrderObservation) orderedPage(p *Proxy, r *http.Request, params url.Values, streams []map[string]any) []map[string]any {
+	if o == nil || !o.index.metadata || o.invalid || len(streams) != 1 || o.count < 2 {
+		return streams
+	}
+	if o.count < o.limit {
+		o.applyMetadata(p, r, streams)
+		return streams
+	}
+	if p.labelFilterRefillMaxPages <= 0 || o.limit > o.rowsAllowed {
+		return streams
+	}
+	// Bound the extra read by both the remaining page budget and tenant cap.
+	n := min(o.rowsAllowed+1, o.limit*min(p.labelFilterRefillMaxPages, o.rowsAllowed))
+	if capRows := p.requestQueryLimits(r.Context()).MaxEntriesLimitPerQuery; capRows > 0 {
+		n = min(n, capRows)
+	}
+	if n <= o.limit || !o.canComplete(streams[0]) {
+		return streams
+	}
+	o.index.refills.Add(1)
+	next := cloneURLValues(params)
+	next.Set("limit", strconv.Itoa(n))
+	resp, err := p.vlPost(r.Context(), "/select/logsql/query", next)
+	if err != nil {
+		return streams
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return streams
+	}
+	candidate := &logOrderObservation{index: o.index, limit: n, keyBytes: o.keyBytes, rowsAllowed: o.rowsAllowed}
+	full, _, err := p.readStreamsWithOrder(candidate, r.Context(), resp.Body, r.FormValue("query"), r.FormValue("step"), true, true, false)
+	if err != nil || !candidate.coversPage(o) || len(full) != 1 || r.Context().Err() != nil {
+		return streams
+	}
+	if candidate.count != 1 && !candidate.applyMetadata(p, r, full) {
+		return streams
+	}
+	values, _ := full[0]["values"].([]any)
+	if len(values) != candidate.count {
+		return streams
+	}
+	o.index.completed.Add(1)
+	return full
+}
+
+// A complete group can replace the page only if it preserves every observed
+// identity and fits without truncation. Publication can change between reads.
+func (o *logOrderObservation) coversPage(page *logOrderObservation) bool {
+	if o.invalid || o.stamp != page.stamp || o.stream != page.stream || o.count < 1 || o.count >= o.limit || o.count > page.limit || o.count > len(o.raw) || len(o.raw) < page.limit || len(page.raw) != page.limit {
+		return false
+	}
+	for _, digest := range page.raw {
+		if !slices.Contains(o.raw[:o.count], digest) {
+			return false
+		}
+	}
+	return true
+}
+
+// Different messages without distinct label identities cannot be ordered
+// even by a complete read. Avoid asking VL for a larger page in that case.
+func (o *logOrderObservation) canComplete(stream map[string]any) bool {
+	values, _ := stream["values"].([]any)
+	if len(values) != o.limit || len(o.raw) != o.limit {
+		return false
+	}
+	for i, digest := range o.raw {
+		if slices.Contains(o.raw[:i], digest) {
+			return true
+		}
+	}
+	base, _ := stream["stream"].(map[string]string)
+	return fullOrderKeys(base, values, o.stamp, o.keyBytes) != nil
 }

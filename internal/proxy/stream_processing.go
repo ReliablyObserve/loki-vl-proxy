@@ -155,7 +155,7 @@ func (p *Proxy) proxyLogQuery(w http.ResponseWriter, r *http.Request, logsqlQuer
 		return
 	}
 	if categorizedLabels && emitStructuredMetadata {
-		order.applyMetadata(p, r, streams)
+		streams = order.orderedPage(p, r, params, streams)
 	}
 	order.record(p, r)
 	p.storeAutodetectedPatterns(

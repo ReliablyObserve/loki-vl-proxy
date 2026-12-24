@@ -222,3 +222,76 @@ func TestLogOrderExactDuplicateRows(t *testing.T) {
 		})
 	}
 }
+
+// conformance: log-order-observation
+func TestLogOrderPageBoundary(t *testing.T) {
+	a, b, c := orderFixture("2", "a"), orderFixture("10", "z"), orderFixture("1", "y")
+	for _, tc := range []struct {
+		name, extra  string
+		pages, calls int
+		want         string
+	}{
+		{"partial", a + b + c, 2, 2, "az"},
+		{"complete", a + b, 2, 2, "za"},
+		{"replacement", a + c, 2, 2, "az"},
+		{"cut again", a + b + c + c, 2, 2, "az"},
+		{"first group only", a + b + strings.Replace(c, "000000001", "000000002", 1), 2, 2, "az"},
+		{"duplicate", a + a + a, 2, 2, "a"},
+		{"indistinguishable", "", 2, 1, "az"},
+		{"disabled", "", 0, 1, "az"},
+		{"unavailable", "", 2, 2, "az"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var calls atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				n := calls.Add(1)
+				if n == 1 {
+					if r.FormValue("limit") != "2" {
+						t.Error("wrong initial limit")
+					}
+					switch tc.name {
+					case "indistinguishable":
+						_, _ = io.WriteString(w, a+orderFixture("2", "z"))
+					case "duplicate":
+						_, _ = io.WriteString(w, a+a)
+					default:
+						_, _ = io.WriteString(w, a+b)
+					}
+					return
+				}
+				if r.FormValue("limit") != "4" {
+					t.Error("refill exceeded budget")
+				}
+				if tc.extra == "" {
+					http.Error(w, "unavailable", http.StatusBadRequest)
+					return
+				}
+				_, _ = io.WriteString(w, tc.extra)
+			}))
+			defer srv.Close()
+			p := newGuardTestProxy(t, Config{BackendURL: srv.URL, EmitStructuredMetadata: true, LogOrderMetadata: true, LabelFilterRefillMaxPages: tc.pages})
+			w := httptest.NewRecorder()
+			r := httptest.NewRequest("GET", "/loki/api/v1/query_range?limit=2&query="+url.QueryEscape(orderSelector), nil)
+			r.Header.Set("X-Loki-Response-Encoding-Flags", "categorize-labels")
+			p.proxyLogQuery(w, r, orderSelector)
+			var answer struct {
+				Data struct{ Result []struct{ Values [][]any } }
+			}
+			if err := stdjson.Unmarshal(w.Body.Bytes(), &answer); err != nil {
+				t.Fatal(err)
+			}
+			var result string
+			for _, s := range answer.Data.Result {
+				for _, v := range s.Values {
+					result += v[1].(string)
+				}
+			}
+			if p.logOrder.refills.Load() != uint64(tc.calls-1) || (p.logOrder.completed.Load() == 1) != (tc.name == "complete" || tc.name == "duplicate") {
+				t.Error("unexpected refill metrics")
+			}
+			if result != tc.want || int(calls.Load()) != tc.calls || w.Code != 200 {
+				t.Fatalf("calls=%d result=%q status=%d body=%.280s", calls.Load(), result, w.Code, w.Body.String())
+			}
+		})
+	}
+}
