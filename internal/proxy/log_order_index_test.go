@@ -288,12 +288,16 @@ func TestLogOrderPageBoundary(t *testing.T) {
 // conformance: log-order-observation
 func TestLogOrderMixedCopiesAtPageBoundary(t *testing.T) {
 	a, b := orderFixture("1", "a"), orderFixture("1", "b")
+	distinct := orderFixture("2", "d")
 	for _, direction := range []string{"forward", "backward"} {
-		for _, tc := range []struct{ name, extra, want string }{
-			{"complete", b + a + b + a, "ab"},
-			{"exact fit", b + a + b + orderFixture("1", "c"), "abc"},
-			{"replacement", a + a + a + a, "abb"},
-			{"incomplete", b + a + b + a + b + a, "abb"},
+		for _, tc := range []struct{ name, first, extra, want string }{
+			{"complete", b + a + b, b + a + b + a, "ab"},
+			{"exact fit", b + a + b, b + a + b + orderFixture("1", "c"), "abc"},
+			{"replacement", b + a + b, a + a + a + a, "abb"},
+			{"incomplete", b + a + b, b + a + b + a + b + a, "abb"},
+			// Even a complete reread with every copy and unique metadata after
+			// deduplication cannot prove which three entries passed the source limit.
+			{"more distinct than fit", a + distinct + distinct, distinct + a + orderFixture("0", "c") + orderFixture("3", "e") + distinct, "add"},
 		} {
 			t.Run(direction+"/"+tc.name, func(t *testing.T) {
 				var calls atomic.Int32
@@ -303,7 +307,7 @@ func TestLogOrderMixedCopiesAtPageBoundary(t *testing.T) {
 						if r.FormValue("limit") != "3" {
 							t.Error("wrong first limit")
 						}
-						_, _ = io.WriteString(w, b+a+b)
+						_, _ = io.WriteString(w, tc.first)
 					case 2:
 						if r.FormValue("limit") != "6" {
 							t.Error("wrong verification limit")
