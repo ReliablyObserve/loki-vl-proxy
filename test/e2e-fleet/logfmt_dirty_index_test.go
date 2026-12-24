@@ -107,7 +107,42 @@ func TestFleet_LogfmtDirtyIndexReachesPeers(t *testing.T) {
 		} else {
 			t.Log("one copy a key: a wiped replica that owned the index has no peer to read it from")
 		}
-		_ = first
+
+		// 4. a and c down: b answers a window it has the index of, from its own copy (two copies a key) or by counting.
+		fleetCompose(t, "stop", fleetServices[0], fleetServices[2])
+		f, e := s0.Add(36*time.Minute), s0.Add(91*time.Minute)
+		coldBefore := screen(1, "cold") + screen(1, "narrowed")
+		alone := ask(1, f, e, "40")
+		aloneReads := screen(1, "cold") + screen(1, "narrowed") - coldBefore
+		fleetCompose(t, "start", fleetServices[0], fleetServices[2])
+		waitProxyReady(t, proxyAddrs[0])
+		waitProxyReady(t, proxyAddrs[2])
+		t.Logf("replica b alone answered with %v screen reads", aloneReads)
+		if rf >= 2 && aloneReads != 0 {
+			t.Fatalf("replica b alone: %v screen reads, want none (it holds the index)", aloneReads)
+		}
+		requireSameMatrix(t, "replica b alone", alone, ask(2, f, e, "40"))
+
+		// 5. Every replica loses its caches: a counts the window from VictoriaLogs again, with its first answer, Loki's.
+		recreateWithoutDisk(t, 0, 1, 2)
+		settleFleet(t, fleetReplicas())
+		rebuilt := ask(0, from, to, "60")
+		requireSameMatrix(t, "rebuilt against the first answer", rebuilt, first)
+		if screen(0, "dirty_stored") == 0 {
+			t.Fatal("replica a after every cache was lost: the index was not rebuilt from a read")
+		}
+		params := url.Values{"query": {query}, "start": {strconv.FormatInt(from.UnixNano(), 10)},
+			"end": {strconv.FormatInt(to.UnixNano(), 10)}, "step": {"60"}}
+		deadline := time.Now().Add(4 * time.Minute)
+		for {
+			loki := fleetGet(t, fleetLokiURL, "/loki/api/v1/query_range?"+params.Encode())
+			if err := sameMatrix(rebuilt, loki); err == nil {
+				break
+			} else if time.Now().After(deadline) {
+				t.Fatalf("rebuilt answer against Loki's: %v", err)
+			}
+			time.Sleep(2 * time.Second)
+		}
 	})
 }
 
