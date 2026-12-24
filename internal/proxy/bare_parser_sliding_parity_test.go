@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -295,6 +296,50 @@ func TestBareParserRangeMetric_JSONUsesExactEvaluator(t *testing.T) {
 		)
 	}
 	runBareParserCases(t, lines, "v1.50.0", nil, cases)
+}
+
+// TestBareParserRangeMetricMovedWindowMatchesFresh: a window moved back on the proxy that answered the first one
+// equals a fresh proxy's answer for the same window. After a first read names a stream without a level label, the
+// proxy remembers the query and a moved window's first read keeps to the labelled streams, then reads the others
+// grouped by detected_level (withLevelLessStreams); the fake answers that read as VictoriaLogs does (v1.49.0 and
+// v1.56.0 answer the moved and the fresh window alike, and alike to Loki's engine under the Loki profile).
+// BenchmarkBareParserRangeMetric moves its window the same way on every iteration.
+func TestBareParserRangeMetricMovedWindowMatchesFresh(t *testing.T) {
+	s0 := time.Unix(1700006400, 0).UTC()
+	var lines []slidingFixtureLine
+	for i := 0; i < 1080; i++ {
+		lines = append(lines, slidingFixtureLine{ts: s0.Add(time.Duration(i)*10*time.Second + 3*time.Second).UnixNano(), app: "bench-bare", msg: fmt.Sprintf("n=%d", i%7)})
+	}
+	start, end := s0.Add(time.Hour), s0.Add(3*time.Hour)
+	for _, query := range []string{
+		`count_over_time({app="bench-bare"} | logfmt [5m])`,
+		`bytes_over_time({app="bench-bare"} | logfmt [90s])`,
+		`sum_over_time({app="bench-bare"} | logfmt | unwrap n [5m])`,
+		`max_over_time({app="bench-bare"} | logfmt | unwrap n [90s])`,
+	} {
+		t.Run(query, func(t *testing.T) {
+			srv, fake := newSlidingFakeVL(t, lines)
+			defer srv.Close()
+			same := newBareParserTestProxy(t, srv.URL, "v1.50.0", nil)
+			for back := range 4 {
+				moved := end.Add(-time.Duration(back) * time.Minute)
+				got := runSlidingQueryRange(t, same, query, start, moved, time.Minute, nil)
+				want := runSlidingQueryRange(t, newBareParserTestProxy(t, srv.URL, "v1.50.0", nil), query, start, moved, time.Minute, nil)
+				if len(want) != 1 {
+					t.Fatalf("back %dm: a fresh proxy answers %d series, want 1", back, len(want))
+				}
+				if !reflect.DeepEqual(got, want) {
+					t.Fatalf("back %dm: the moved window answers\n%v\na fresh proxy\n%v", back, got, want)
+				}
+			}
+			fake.mu.Lock()
+			levelLess := fake.levelLessCalls
+			fake.mu.Unlock()
+			if levelLess == 0 {
+				t.Fatal("no read of the streams without a level label: the moved window's route is not exercised")
+			}
+		})
+	}
 }
 
 // BenchmarkBareParserRangeMetric measures a day of 60s steps for sliding and

@@ -29,13 +29,15 @@ type slidingStatsCall struct {
 }
 
 type slidingFakeVL struct {
-	mu           sync.Mutex
-	lines        []slidingFixtureLine
-	statsCalls   []slidingStatsCall
-	hitsCalls    []slidingStatsCall
-	rawCalls     int
-	metrics      string // /metrics body; empty answers 503
-	metricsCalls int
+	mu         sync.Mutex
+	lines      []slidingFixtureLine
+	statsCalls []slidingStatsCall
+	hitsCalls  []slidingStatsCall
+	// levelLessCalls counts the reads of the streams without a level label (withLevelLessStreams).
+	levelLessCalls int
+	rawCalls       int
+	metrics        string // /metrics body; empty answers 503
+	metricsCalls   int
 }
 
 func (f *slidingFakeVL) snapshot() ([]slidingStatsCall, int) {
@@ -124,10 +126,19 @@ func newSlidingFakeVL(t testing.TB, lines []slidingFixtureLine) (*httptest.Serve
 			t.Errorf("parse form: %v", err)
 			return
 		}
-		if r.Form.Get("extra_filters") != "" || strings.Contains(r.Form.Get("query"), " as __p_h") {
-			// The read of the streams without a level label and the presence probe of its chain
-			// (withLevelLessStreams): the fake answers no row, so every stream keeps the first read's series,
-			// whose windows these tests check.
+		// The fixture's streams carry no level label and its lines decide no level, so VictoriaLogs reads every
+		// row's detected_level as "unknown". The read of the streams without a level label (withLevelLessStreams,
+		// grouped by stream and detected_level, its level chain ahead) answers every stream's series with
+		// detected_level="unknown": after a first read named such a stream, the proxy remembers the query, and a
+		// moved window's first read keeps to the labelled streams (none here) and takes every series from this read.
+		levelLessRead := false
+		switch xf := r.Form.Get("extra_filters"); {
+		case xf == levelLessStreamFilter() && r.URL.Path == "/select/logsql/stats_query_range" &&
+			strings.Contains(r.Form.Get("query"), "stats by (_stream, "+detectedLevelLabel):
+			levelLessRead = true
+			r.Form.Set("query", strings.Replace(r.Form.Get("query"), "stats by (_stream, "+detectedLevelLabel, "stats by (_stream", 1))
+		case xf != "" || strings.Contains(r.Form.Get("query"), " as __p_h"):
+			// The first read of the labelled streams (none here), and the presence probe of the level chain: no row.
 			_, _ = w.Write([]byte(`{"status":"success","data":{"resultType":"matrix","result":[]}}`))
 			return
 		}
@@ -149,7 +160,12 @@ func newSlidingFakeVL(t testing.TB, lines []slidingFixtureLine) (*httptest.Serve
 				q = strings.ReplaceAll(strings.ReplaceAll(q, ", "+unwrapBadField+")", ")"), "by ("+unwrapBadField+") ", "")
 			}
 			fake.mu.Lock()
-			fake.statsCalls = append(fake.statsCalls, slidingStatsCall{query: q, start: r.Form.Get("start"), end: r.Form.Get("end"), step: r.Form.Get("step"), offset: r.Form.Get("offset")})
+			if levelLessRead {
+				// Counted apart: the tests count the bucket reads of the query's own shape.
+				fake.levelLessCalls++
+			} else {
+				fake.statsCalls = append(fake.statsCalls, slidingStatsCall{query: q, start: r.Form.Get("start"), end: r.Form.Get("end"), step: r.Form.Get("step"), offset: r.Form.Get("offset")})
+			}
 			fake.mu.Unlock()
 			start, end, step, offset, ok := slidingBucketParams(t, r)
 			if !ok {
@@ -237,6 +253,9 @@ func newSlidingFakeVL(t testing.TB, lines []slidingFixtureLine) (*httptest.Serve
 				}
 				if byStream {
 					fmt.Fprintf(&sb, `,"_stream":%q`, `{app="`+k.app+`"}`)
+				}
+				if levelLessRead {
+					fmt.Fprintf(&sb, `,%q:"unknown"`, detectedLevelLabel)
 				}
 				sb.WriteString(`},"values":[`)
 				tss := make([]int64, 0, len(points[k]))
