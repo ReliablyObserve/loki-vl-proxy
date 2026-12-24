@@ -791,13 +791,23 @@ jobs:
         env:
           FULL_BENCH: ${{ github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ci-full') }}
         run: |
+          # BenchmarkLabelsShiftedWindow builds and fills a proxy outside the timer on
+          # every iteration, and the timed part is under a millisecond, so at the
+          # default benchtime it runs thousands of untimed setups (about 130 s per
+          # sub-benchmark, 36 of them, three times): with it, the full run exceeded
+          # the job's six hours. The full run leaves it out and runs it at a fixed
+          # count of iterations instead (go test -timeout does not bound benchmarks).
           if [ "$FULL_BENCH" = "true" ]; then
-            bench_args=(-bench .)
+            bench_args=(-bench . -skip '^BenchmarkLabelsShiftedWindow$')
           else
             bench_args=(-bench "$(python3 scripts/ci/pr_evidence.py --handler-bench-regex)" -benchtime=200ms)
           fi
           go test ./internal/proxy/ "${bench_args[@]}" -benchmem -run "^$" -count=3 -timeout=120s \
             | tee bench-results.txt
+          if [ "$FULL_BENCH" = "true" ]; then
+            go test ./internal/proxy/ -bench '^BenchmarkLabelsShiftedWindow$' -benchtime=20x -benchmem -run "^$" -count=3 \
+              | tee -a bench-results.txt
+          fi
 
       - name: Run label/field scale benchmarks (regression guard)
         shell: bash
