@@ -560,6 +560,7 @@ Last run: 2026-12-05T14:28:37Z on `80dba6e0`, window [1796474820, 1796478420].
 | `semantics/unwrap-unknown-conversion-function-accepted` — `unwrap foo(c)`, a conversion function Loki does not have, is accepted (fixed) | #1661 | 0 | 0 |
 | `limits/helm-chart-args-are-binary-flags` — Every argument the Helm chart renders is a flag the binary declares, so a default install starts | #394 | 0 | 0 |
 | `quality/ab-pass-step-grid` — A/B schedules metric passes on a common step boundary | pending | 0 | 0 |
+| `quality/ab-reference-slow-read-go` — A Loki query_range read answered 200 after its query timeout is no reference: the harness stitches it as it does a timed-out read, and ev... | pending | 0 | 0 |
 | `quality/cache-disk-rebuild-readahead` — The disk cache index rebuild at start-up reads the file ahead, and the remaining cache items of issue 1767 carry recorded decisions | #1853 | 0 | 0 |
 | `quality/cache-eviction-and-sizing-signals` — The cache says why entries leave or never enter each tier, keeps reused entries longer, and says when a larger cache would help | ["#1779", "#1801"] | 0 | 0 |
 | `quality/cache-restart-warm-handover` — A rolling restart keeps the response cache warm: flushed on shutdown, warmed before ready, restored from peers onto a new disk | ["#1777", "#1778", "#1788", "#1794", "#1799"] | 0 | 0 |
@@ -575,6 +576,7 @@ Last run: 2026-12-05T14:28:37Z on `80dba6e0`, window [1796474820, 1796478420].
 | `quality/metrics-duration-buckets-and-endpoint-label` — Duration histograms tell a slow request from a timeout, and the endpoint label survives a ServiceMonitor scrape | #1773 | 0 | 0 |
 | `quality/plan-coverage-ratchet` — The Loki differential compares every metric row, and its coverage counts only move toward full plan coverage | pending | 0 | 0 |
 | `quality/secrets-outside-process-arguments` — The proxy reads its secrets from files or the environment, so none is in the process command line | #1790 | 0 | 0 |
+| `quality/settle-patterns-go` — The Go pattern-history wait gives the script's receipts and errors, and does not wait for history a proxy without -patterns-full-range ne... | pending | 0 | 0 |
 | `quality/unwrap-named-line-replay` — Pin each recorded unwrap error to its version, request grid and failing line | #2214 | 0 | 0 |
 | `quality/vl-surface-scan-go` — The Go scan of the proxy sources writes the same VictoriaLogs surface inventory as the script it replaced | pending | 0 | 0 |
 | `semantics/ip-filter-ipv4-after-dot-run` — An IPv4 ip() filter does not match an address after a run of dots that a digit or a dot precedes (fixed) | #1273 | 0 | 0 |

@@ -337,6 +337,8 @@
     "profiles/volume-detected-level-extension | query",
     "quality/ab-pass-step-grid | compare:exact",
     "quality/ab-pass-step-grid | gap:fixed",
+    "quality/ab-reference-slow-read-go | compare:exact",
+    "quality/ab-reference-slow-read-go | gap:fixed",
     "quality/answer-cache-settled-ttl | compare:observed",
     "quality/answer-cache-settled-ttl | query",
     "quality/bare-parser-fold-projection-unverified | compare:observed",
@@ -483,6 +485,8 @@
     "quality/series-identity-projection-unverified | compare:observed",
     "quality/series-identity-projection-unverified | gap:open",
     "quality/series-identity-projection-unverified | query",
+    "quality/settle-patterns-go | compare:exact",
+    "quality/settle-patterns-go | gap:fixed",
     "quality/sorted-count-composition-cardinality-unverified | compare:observed",
     "quality/sorted-count-composition-cardinality-unverified | gap:open",
     "quality/sorted-count-composition-cardinality-unverified | query",
@@ -5371,9 +5375,14 @@
     "test/registry/pyjson/pyjson_test.go | quality/matrix-link-go",
     "test/registry/pyre/pyre_test.go | census-sync-errors-report",
     "test/registry/pyre/pyre_test.go | quality/census-sync-errors-go",
+    "test/registry/refvalid/refvalid_test.go | ab-reference-slow-read",
+    "test/registry/refvalid/refvalid_test.go | quality/ab-reference-slow-read-go",
     "test/registry/replay/replay_test.go | census-sync-errors-report",
     "test/registry/replay/replay_test.go | quality/census-sync-errors-go",
     "test/registry/reuse_test.go | quality/query-range-settled-steps",
+    "test/registry/settlepatterns/settle_test.go | quality/settle-patterns-go",
+    "test/registry/settlepatterns/settle_test.go | semantics/patterns-history-window-reads",
+    "test/registry/settlepatterns/settle_test.go | settle-patterns-history",
     "test/registry/syncerrors/repository_test.go | census-sync-errors-report",
     "test/registry/syncerrors/repository_test.go | quality/census-sync-errors-go",
     "test/registry/vlsurface/vlsurface_test.go | quality/vl-surface-scan-go",
@@ -5386,10 +5395,10 @@
       "drilldown": 89,
       "explore": 397,
       "grafana-datasource": 5,
-      "operator": 26
+      "operator": 28
     },
     "claiming_tests": {
-      "go": 1294,
+      "go": 1296,
       "playwright": 3
     },
     "page_kinds": {
@@ -5413,7 +5422,7 @@
     "shape_covers_distinct": 182,
     "shapes_path_only": 10,
     "unwired_items": 173,
-    "wired_items": 701
+    "wired_items": 705
   },
   "gates": [
     "A/B shape selection",
