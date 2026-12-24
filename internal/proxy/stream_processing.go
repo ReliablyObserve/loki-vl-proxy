@@ -845,6 +845,9 @@ func (p *Proxy) readStreamsWithOrder(order *logOrderObservation, ctx context.Con
 		}
 		if order != nil {
 			order.add(fjVal, tsNanos)
+			if categorizedLabels && emitStructuredMetadata {
+				order.observeRaw(line)
+			}
 		}
 		rawStream := fjVal.GetStringBytes("_stream")
 		rowStream := rowLevels.stream(rawStream)
@@ -935,6 +938,9 @@ func (p *Proxy) readStreamsWithOrder(order *logOrderObservation, ctx context.Con
 	result := make([]map[string]interface{}, 0, len(streamMap))
 	for _, key := range streamOrder {
 		se := streamMap[key]
+		if order != nil && len(streamOrder) == 1 {
+			se.Values = order.uniqueRows(se.Values)
+		}
 		// Only tie-break entries with identical nanosecond timestamps by message
 		// content. Different-timestamp entries are left in VL's returned order
 		// (which already reflects the requested direction: ascending/descending).

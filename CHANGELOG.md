@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- `-log-order-metadata` orders complete, distinct categorized log ties by full label text on buffered reads. It is off by default.
+- `-log-order-metadata` removes exact duplicate rows and orders distinct labels within complete categorized log ties on buffered reads. It is off by default.
 - With the disk index enabled, `-log-order-index-field` can compare the order of tied log messages across
   direct buffered reads using an existing numeric source field. It is off by default and leaves responses unchanged.
 

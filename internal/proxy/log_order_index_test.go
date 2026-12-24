@@ -147,6 +147,16 @@ func TestLogOrderMetadataPeer(t *testing.T) {
 	pair := indexPeerPair(t, "http://localhost:9428", true)
 	r := httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range", nil)
 	r = r.WithContext(context.WithValue(r.Context(), orgIDKey, "team"))
+	// Start on the owner so the other replica has to fetch the key. A
+	// non-owner first fill would race its asynchronous write-through.
+	probe := &logOrderObservation{stream: "stored", stamp: "1"}
+	key := pair[0].indexStore.key(metadataOrderKind, "team", probe.metadataKey(pair[0], r))
+	if !pair[0].peerCache.IsOwner(key) {
+		pair[0], pair[1] = pair[1], pair[0]
+	}
+	if !pair[0].peerCache.IsOwner(key) || pair[1].peerCache.IsOwner(key) {
+		t.Fatal("inconsistent peer ownership")
+	}
 	run := func(p *Proxy, second string) string {
 		o := p.orderObservation(orderSelector, 10)
 		o.count, o.stream, o.stamp = 3, "stored", "1"
@@ -172,5 +182,43 @@ func TestLogOrderMetadataPeer(t *testing.T) {
 		if validMetadataOrder(keys, bad) {
 			t.Fatalf("invalid order %v", bad)
 		}
+	}
+}
+
+// conformance: log-order-observation
+func TestLogOrderExactDuplicateRows(t *testing.T) {
+	a := orderFixture("1", "same")
+	b := orderFixture("2", "same")
+	c := orderFixture("1", "different")
+	p := newGuardTestProxy(t, Config{BackendURL: "http://localhost:9428", LogOrderMetadata: true})
+	for _, tc := range []struct {
+		name, rows  string
+		limit, want int
+		categorized bool
+	}{
+		{"three batches", strings.Repeat(a, 12), 50, 1, true},
+		{"mixed", a + b + a + c + b, 50, 3, true},
+		{"different metadata", a + b, 50, 2, true},
+		{"different messages", a + c, 50, 2, true},
+		{"different stored streams", a + strings.Replace(a, "stream-1", "stream-2", 1), 50, 2, true},
+		{"different timestamps", a + strings.Replace(a, "000000001", "000000002", 1), 50, 2, true},
+		{"at limit", a + a, 2, 2, true},
+		{"flat", a + a, 50, 2, false},
+		{"over budget", strings.Repeat(a, 65), 66, 65, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			o := p.orderObservation(orderSelector, tc.limit)
+			got, _, err := p.readStreamsWithOrder(o, context.Background(), strings.NewReader(tc.rows), orderSelector, "", tc.categorized, true, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var n int
+			for _, s := range got {
+				n += len(s["values"].([]any))
+			}
+			if n != tc.want {
+				t.Fatalf("got %d entries, want %d", n, tc.want)
+			}
+		})
 	}
 }

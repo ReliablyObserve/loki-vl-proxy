@@ -20,7 +20,9 @@ proxy: |
 
   Separately, log-order-metadata orders complete distinct categorized identities
   by full label text in both directions. Each replica checks cached positions
-  against current rows. Equal identities retain the original fallback.
+  against current rows. Remove exact repeats of a full stored row only in a
+  complete group. Different rows with the same identity retain the original
+  ordering fallback. Flat responses and saturated reads retain every row.
 
 implementation:
   - internal/proxy/log_order_metadata.go

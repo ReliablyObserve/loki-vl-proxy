@@ -99,9 +99,7 @@ func (o *logOrderObservation) positions(p *Proxy, r *http.Request, keys []string
 	org := getOrgID(r.Context())
 	var key string
 	if p.indexStore != nil {
-		identity, _ := stdjson.Marshal([]string{p.fingerprintFromCtx(r.Context(), r), o.stream, o.stamp})
-		digest := sha256.Sum256(identity)
-		key = hex.EncodeToString(digest[:])
+		key = o.metadataKey(p, r)
 		if saved, ok := p.indexStore.get(metadataOrderKind, org, key, true); ok && validMetadataOrder(keys, saved) {
 			o.index.reused.Add(1)
 			return saved
@@ -121,4 +119,42 @@ func (o *logOrderObservation) positions(p *Proxy, r *http.Request, keys []string
 	}
 	o.index.sorted.Add(1)
 	return pos
+}
+
+// Fingerprint the complete VL row before translation. Two rows can look
+// identical to a client after metadata filtering and still be distinct.
+// These fingerprints never leave the request.
+func (o *logOrderObservation) observeRaw(line []byte) {
+	if !o.invalid && o.index.metadata {
+		o.raw = append(o.raw, sha256.Sum256(line))
+	}
+}
+
+// The call precedes sorting, while positions still correspond to VL rows.
+// An incomplete group cannot be compacted without refilling the client limit.
+func (o *logOrderObservation) uniqueRows(values []any) []any {
+	if o.invalid || o.count < 2 || len(o.raw) != o.count || len(values) != o.count {
+		return values
+	}
+	n := 0
+	for i, digest := range o.raw {
+		if slices.Contains(o.raw[:n], digest) {
+			continue
+		}
+		o.raw[n] = digest
+		values[n] = values[i]
+		n++
+	}
+	if n != o.count {
+		o.index.duplicates.Add(1)
+		clear(values[n:])
+		o.count = n
+	}
+	return values[:n]
+}
+
+func (o *logOrderObservation) metadataKey(p *Proxy, r *http.Request) string {
+	identity, _ := stdjson.Marshal([]string{p.fingerprintFromCtx(r.Context(), r), o.stream, o.stamp})
+	digest := sha256.Sum256(identity)
+	return hex.EncodeToString(digest[:])
 }
