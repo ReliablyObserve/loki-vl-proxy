@@ -204,6 +204,10 @@ func TestLineBoundByHoursKeepsSettledHourCounts(t *testing.T) {
 	if within, decided := ask(from, h0.Add(5*time.Hour-time.Nanosecond), 60); !within || !decided || byHourReads != 2 {
 		t.Fatalf("moved: within %v decided %v reads %d, want one read of the new hours", within, decided, byHourReads)
 	}
+	reads := byHourReads
+	if within, decided := ask(from.Add(20*time.Minute), h0.Add(5*time.Hour-time.Nanosecond), 60); !within || !decided || byHourReads != reads {
+		t.Fatalf("a window starting inside a kept hour: within %v decided %v, %d more reads, want none", within, decided, byHourReads-reads)
+	}
 	if _, decided := ask(from, h0.Add(5*time.Hour-time.Nanosecond), 25); decided {
 		t.Fatal("a sum past the budget with no hour past it must stay open")
 	}

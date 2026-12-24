@@ -43,12 +43,20 @@ func TestFleet_LogfmtDirtyIndexReachesPeers(t *testing.T) {
 				map[string]string{"operation": "logfmt_flag_screen", "outcome": outcome})
 		}
 
+		bound := func(idx int, outcome string) float64 {
+			return scrapeMetrics(t, proxyAddrs[idx]).sum("loki_vl_proxy_internal_operation_total",
+				map[string]string{"operation": "logfmt_line_bound_hours", "outcome": outcome})
+		}
+
 		requireFleetUp(t)
 		settleFleet(t, fleetReplicas())
 		// 1. Replica a screens the window and keeps the newest dirty row's time.
 		from, to := s0.Add(30*time.Minute), s0.Add(90*time.Minute)
-		storedBefore := screen(0, "dirty_stored")
+		storedBefore, boundStoredBefore := screen(0, "dirty_stored"), bound(0, "stored")
 		first := ask(0, from, to, "60")
+		if bound(0, "stored") <= boundStoredBefore {
+			t.Fatalf("replica a: line bound hours stored +%v, want at least one settled hour's count kept", bound(0, "stored")-boundStoredBefore)
+		}
 		if screen(0, "dirty_stored") <= storedBefore {
 			t.Fatalf("replica a: dirty index stored +%v, want at least one", screen(0, "dirty_stored")-storedBefore)
 		}
@@ -57,8 +65,11 @@ func TestFleet_LogfmtDirtyIndexReachesPeers(t *testing.T) {
 		// 2. b and c answer a moved window that holds the row with no screen read, as Loki does.
 		for _, idx := range []int{1, 2} {
 			f, e := s0.Add(time.Duration(31+idx)*time.Minute), s0.Add(time.Duration(89-idx)*time.Minute)
-			hitsBefore, coldBefore, narrowedBefore := screen(idx, "dirty_hit"), screen(idx, "cold"), screen(idx, "narrowed")
+			hitsBefore, coldBefore, narrowedBefore, boundHitsBefore := screen(idx, "dirty_hit"), screen(idx, "cold"), screen(idx, "narrowed"), bound(idx, "hours_hit")
 			got := ask(idx, f, e, "55")
+			if bound(idx, "hours_hit") <= boundHitsBefore {
+				t.Fatalf("replica %d: line bound hour hits +%v, want the settled hours' counts read from a's (peers)", idx, bound(idx, "hours_hit")-boundHitsBefore)
+			}
 			if screen(idx, "dirty_hit") < hitsBefore+1 || screen(idx, "cold") != coldBefore || screen(idx, "narrowed") != narrowedBefore {
 				t.Fatalf("replica %d: dirty hits +%v, cold +%v, narrowed +%v: want a hit and no screen read", idx,
 					screen(idx, "dirty_hit")-hitsBefore, screen(idx, "cold")-coldBefore, screen(idx, "narrowed")-narrowedBefore)

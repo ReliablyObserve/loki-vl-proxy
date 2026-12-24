@@ -72,40 +72,41 @@ func (p *Proxy) lineBoundByHours(ctx context.Context, text string, from, to time
 	if base == text || byHour == text {
 		return false, false
 	}
-	// Each hour of the window: its count when kept (settled whole hours), else read below.
+	// Each hour the window touches: a settled hour is counted whole and kept, so the part of it in the window is bounded by
+	// its count (a part holds at most the hour's distinct lines); an hour near now is counted over its part of the window.
 	first := from.Truncate(flagScreenChunk)
 	type part struct {
 		hour    time.Time
 		n       int64
 		known   bool
 		settled bool
+		whole   bool // the hour lies in the window whole: its count is the window part's own
+		over    bool // the hour alone holds more than the budget
 	}
 	var parts []part
 	var sum int64
-	lo, hi := time.Time{}, time.Time{}
+	var lo, hi time.Time
 	for h := first; !h.After(to); h = h.Add(flagScreenChunk) {
-		pt := part{hour: h, settled: !h.Before(from) && !h.Add(flagScreenChunk).After(to.Add(time.Nanosecond)) && p.flagScreenCacheable(h)}
+		pt := part{hour: h, settled: p.flagScreenCacheable(h)}
+		pt.whole = !h.Before(from) && !h.Add(flagScreenChunk-time.Nanosecond).After(to)
 		if pt.settled {
 			if c, ok := p.lineBoundHourGet(ctx, base, h); ok {
 				switch {
 				case c.n < c.cap:
-					if c.n > int64(budget) {
-						p.recordLineBoundHours("hour_over")
-						return false, true
-					}
-					pt.n, pt.known = c.n, true
+					pt.n, pt.known, pt.over = c.n, true, c.n > int64(budget)
 				case c.cap > int64(budget):
-					p.recordLineBoundHours("hour_over")
-					return false, true
+					pt.n, pt.known, pt.over = c.cap, true, true
 				}
 			}
 		}
 		if pt.known {
 			p.recordLineBoundHours("hours_hit")
-			sum += pt.n
 		} else {
 			p.recordLineBoundHours("hours_miss")
 			ps, pe := flagScreenPart(h, from, to)
+			if pt.settled {
+				ps, pe = h, h.Add(flagScreenChunk-time.Nanosecond) // counted whole, kept
+			}
 			if lo.IsZero() {
 				lo = ps
 			}
@@ -122,17 +123,17 @@ func (p *Proxy) lineBoundByHours(ctx context.Context, text string, from, to time
 			if parts[i].known {
 				continue
 			}
-			n := counts[parts[i].hour.UnixNano()]
-			if n > int64(budget) {
-				// a part of the window holds more than the budget: so does the window.
-				p.storeLineBoundHour(ctx, base, parts[i].hour, n, int64(budget+1), parts[i].settled)
-				p.recordLineBoundHours("hour_over")
-				return false, true
-			}
-			parts[i].n, parts[i].known = n, true
-			sum += n
-			p.storeLineBoundHour(ctx, base, parts[i].hour, n, int64(budget+1), parts[i].settled)
+			parts[i].n, parts[i].known = counts[parts[i].hour.UnixNano()], true
+			parts[i].over = parts[i].n > int64(budget)
+			p.storeLineBoundHour(ctx, base, parts[i].hour, parts[i].n, int64(budget+1), parts[i].settled)
 		}
+	}
+	for _, pt := range parts {
+		if pt.over && pt.whole {
+			p.recordLineBoundHours("hour_over") // a whole hour of the window past the budget: so is the window
+			return false, true
+		}
+		sum += pt.n
 	}
 	if sum <= int64(budget) {
 		p.recordLineBoundHours("sum_within")
