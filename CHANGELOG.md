@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A log query over a range the proxy reads in windows (`-query-range-split-interval`, 1h by default) no longer drops
+  the lines at each window's last nanosecond (`hh:59:59.999999999` with hourly windows). Each window ended 1 ns before
+  the next one started and was read from VictoriaLogs with that nanosecond as the end, which VictoriaLogs leaves out, so
+  no window read it: a 3h query answered 306 lines where Loki answers 307. Windows now end where the next one starts,
+  the last one at the request's end, left out as Loki leaves it out. Proven against the Loki engine and real
+  VictoriaLogs v1.49.0 and v1.56.0 (recorded, replayed in CI) for both directions, limits that cut at a window's edge
+  and ranges from 1h to 25h.
+- `/patterns` over a range counted in windows (the counts flow and the sampled flow) counts the lines at each window's
+  last nanosecond too: 181 of 181 lines over 3h on real VictoriaLogs, 178 before. The sampled flow also reads the
+  request's last step whole from the newest window; it extended the oldest window by that step before, so the newest
+  window's last step was cut at the request's end.
+- Answers cached before the fix are not served: `query_range` answers of a log query carry a new key fence
+  (`@window-bounds-v1:`, one cold answer per cached request) and `/patterns` answers move to `patterns:v8:` and
+  `patterns:v7-selector:`. Window cache entries keep their keys: each holds the rows of the bounds in its key, which
+  differ for the windows whose reads changed.
+
 ## [2.495.5] - 2026-12-24
 
 ### Changed
