@@ -24,10 +24,9 @@ import (
 // underscore itself included), written as ranges so that the class holds no letter.
 const logfmtAlikeRune = "[\\x00-/:-@\\[-\\x60{-\\x{10FFFF}]"
 
-// logfmtAlikeEdge is the start of a key: the line's start or a rune that is not part of a word (a key is read from the
-// byte after the one that ends the previous pair, and a longer key of which the label's spelling is a suffix is
-// another label).
-const logfmtAlikeEdge = "(?:^|[\\x00-/:-@\\[-\\^\\x60{-\\x{10FFFF}])"
+// logfmtAlikeEdge is the rune before a later key: one that is not part of a word (a key is read from the byte after the
+// one that ends the previous pair, and a longer key of which the label's spelling is a suffix is another label).
+const logfmtAlikeEdge = "[^0-9A-Z_a-z]"
 
 // LogfmtAlikeKeyPattern is the regexp (RE2, one expression) of the lines that write the key of one of the grouping
 // labels groups twice, in any spelling Loki's reader turns into the label (a key, the equals sign after it, and later
@@ -44,9 +43,11 @@ func LogfmtAlikeKeyPattern(groups []string) (string, bool) {
 		if !ok {
 			return "", false
 		}
-		// The first occurrence carries a value; the later one too, or none at all (`c="2" c`: VictoriaLogs' unpack
-		// keeps the bare key's empty value, Loki's reader the first non-empty one).
-		alts = append(alts, logfmtAlikeEdge+spelling+`"?=.*`+logfmtAlikeEdge+spelling+`(?:"?=|[\x00- ]|$)`)
+		// The first occurrence carries a value (no word edge before it: the pattern opens with the key's literal text,
+		// which VictoriaLogs' regexp search finds by a substring scan, and a line a longer name ends in is a candidate
+		// the exact read then clears). The later one has a word edge before it, and a value or none at all (`c="2" c`:
+		// VictoriaLogs' unpack keeps the bare key's empty value, Loki's reader the first non-empty one).
+		alts = append(alts, spelling+`"?=.*`+logfmtAlikeEdge+spelling+`(?:"?=|[\x00- ]|$)`)
 	}
 	if len(alts) == 1 {
 		return "(?s)" + alts[0], true
