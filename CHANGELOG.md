@@ -28,7 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A `/loki/api/v1/patterns` ask over a range wider than Loki's pattern retention, made to a proxy with no state for the
   selector yet (a restart, a new selector), answered with the patterns of the whole range, several times Loki's set,
   and kept that answer for a repeat. With `-patterns-full-range=false` the proxy now builds the state in the request
-  when the retention's lines are within twice the exact tier's bound, and a read without the state mines only the
+  when the retention's lines are within `-patterns-state-max-build-lines`, and a read without the state mines only the
   lines from the hour the retention starts at, as Loki's pattern ingester holds them; an answer read that way while a
   state exists is not kept for a repeat.
 - A range query that unwraps a stream label (`| unwrap pod`) under a proxy-evaluated root such as `stddev` or `stdvar`
