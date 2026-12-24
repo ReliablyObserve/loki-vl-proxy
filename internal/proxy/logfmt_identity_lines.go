@@ -458,6 +458,9 @@ func (p *Proxy) logfmtIdentityLinesWithin(ctx context.Context, text string, from
 		}
 	}
 	defer counts.startRead(key)()
+	if within, decided := p.lineBoundByHours(ctx, text, from, to, budget); decided {
+		return within, true
+	}
 	row, ok := p.rateCounterStatsRow(ctx, text, from, to)
 	if !ok {
 		return false, false

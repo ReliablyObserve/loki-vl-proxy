@@ -17,7 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with another such line (a quoted value or key, an escape, a multibyte key, an unterminated quote) is read line by
   line with Loki's reader, or, past the distinct-line bound, split into the lines without them (the unchanged fast
   answer) and the lines with them. The check is one count read per settled hour of the window; its clean verdict is
-  kept.
+  kept. A window the check finds with such lines is remembered by the time of its newest line (a dirty index shared
+  with the other replicas), the distinct-line bound of a moved window is decided from the kept counts of its settled
+  hours, and the check that every line reads alike with and without `--strict` keeps a verdict per settled hour, so a
+  moved or repeated window reads only the part no kept answer covers instead of the whole window again.
 
 - A range query that unwraps a stream label (`| unwrap pod`) under a proxy-evaluated root such as `stddev` or `stdvar`
   is written with the same conversion check as the other routes: a stream label is extracted as text, so its value is

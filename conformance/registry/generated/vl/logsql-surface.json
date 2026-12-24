@@ -761,7 +761,8 @@
       "since": "v1.40.0",
       "used_by_proxy": true,
       "used_in": [
-        "internal/proxy/detected_labels_count.go"
+        "internal/proxy/detected_labels_count.go",
+        "internal/proxy/logfmt_line_bound_hours.go"
       ]
     },
     {

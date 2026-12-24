@@ -885,6 +885,45 @@
     ]
   },
   {
+    "mechanism": "logfmt-line-bound-hours",
+    "package": "internal/proxy",
+    "helper": "lineBoundHourGet",
+    "uses": [
+      {
+        "family": "distinct line bound of the identity route, its without aggregation and the flagged windows past the held steps: a settled hour's bounded count kept in the shared tiers; a window whose hours' counts sum within the ceiling is within it (a line two hours hold counts twice, so the sum bounds the union), one hour past it settles the window past it, and a window the sums leave open is counted whole",
+        "callers": [
+          "logfmt_line_bound_hours.go#lineBoundByHours"
+        ],
+        "case": "semantics/logfmt-duplicate-key-first-wins",
+        "test": "TestLineBoundByHoursKeepsSettledHourCounts"
+      }
+    ],
+    "reviews": [
+      {
+        "family": "series probe and delta row read of the identity route",
+        "status": "excluded",
+        "reason": "The delta row read already covers only the steps the extent cache does not hold (its bytes grow with the shift, measured 1.1 / 2.2 / 5.5 KB at 60 / 120 / 600 s); the series probe reads the window's first rows only when the held steps are over the series limit.",
+        "case": "semantics/logfmt-duplicate-key-first-wins"
+      }
+    ]
+  },
+  {
+    "mechanism": "logfmt-flag-screen-dirty-index",
+    "package": "internal/proxy",
+    "helper": "flagScreenDirtyKnown",
+    "uses": [
+      {
+        "family": "dirty index of the logfmt screen: the time of the newest candidate row per filter (memory, disk, peers); a moved or repeated window that holds the row goes to the exact routes with no count",
+        "callers": [
+          "logfmt_flag_candidates.go#logfmtFlagCandidates"
+        ],
+        "case": "semantics/logfmt-duplicate-key-first-wins",
+        "test": "TestLogfmtUnterminatedScreenCosts"
+      }
+    ],
+    "reviews": []
+  },
+  {
     "mechanism": "logfmt-flag-screen-verdicts",
     "package": "internal/proxy",
     "helper": "flagScreenSpan",
@@ -907,12 +946,6 @@
       }
     ],
     "reviews": [
-      {
-        "family": "distinct line bound of the identity route's without aggregation and of a flagged window past the held steps",
-        "status": "candidate",
-        "reason": "A window's bound is a full-window count read on each moved request (measured on dirty strict data: 9 ms of 17 ms against Loki's 3 ms). Hour parts do not add (lines repeat), but their sum is an upper bound: a window whose settled hours' kept counts and read edge counts sum within the ceiling is within it with no window read, and a part past it settles the window past. Not built: the by-hour read costs a second read on selections whose hours sum past the ceiling while repeating lines hold the window within it.",
-        "case": "semantics/logfmt-duplicate-key-first-wins"
-      },
       {
         "family": "bounded distinct line count of the logfmt identity (the screen's first read)",
         "status": "candidate",

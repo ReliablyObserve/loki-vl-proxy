@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -156,5 +157,57 @@ func TestLogfmtLinesNeutralKeepsSettledHours(t *testing.T) {
 	}
 	if reads != 4 {
 		t.Fatalf("a window with a line that is not neutral: %d reads in all, want it listed each time", reads)
+	}
+}
+
+// TestLineBoundByHoursKeepsSettledHourCounts holds the line bound's per-hour rule: a window whose settled hours' kept
+// counts sum within the budget is within it with no count of the window; one hour past the budget alone is past it;
+// a sum past the budget with no hour past it leaves the window open (counted whole by the caller). A repeated or moved
+// window reads only the hours no kept count covers.
+//
+// conformance: semantics/logfmt-duplicate-key-first-wins
+func TestLineBoundByHoursKeepsSettledHourCounts(t *testing.T) {
+	per := map[int64]int{}
+	byHourReads := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		if !strings.Contains(r.Form.Get("query"), "by (_time:1h)") {
+			return
+		}
+		byHourReads++
+		a, _ := strconv.ParseInt(r.Form.Get("start"), 10, 64)
+		b, _ := strconv.ParseInt(r.Form.Get("end"), 10, 64)
+		from, to := time.Unix(0, a), time.Unix(0, b)
+		for h := from.Truncate(time.Hour); h.Before(to); h = h.Add(time.Hour) {
+			fmt.Fprintf(w, `{"_time":%q,"n":"%d"}`+"\n", h.UTC().Format(time.RFC3339Nano), per[h.Unix()])
+		}
+	}))
+	defer srv.Close()
+	p := flagScreenProxy(t, srv.URL, time.Hour)
+	h0 := time.Now().Truncate(time.Hour).Add(-8 * time.Hour)
+	for i := 0; i < 6; i++ {
+		per[h0.Add(time.Duration(i)*time.Hour).Unix()] = 10
+	}
+	text := func(budget int) string {
+		return fmt.Sprintf(`{app="a"} stats count_uniq(_stream, level, detected_level, _msg) limit %d as n`, budget+1)
+	}
+	ask := func(from, to time.Time, budget int) (bool, bool) {
+		return p.lineBoundByHours(context.Background(), text(budget), from, to, budget)
+	}
+	from, to := h0, h0.Add(3*time.Hour-time.Nanosecond)
+	if within, decided := ask(from, to, 40); !within || !decided || byHourReads != 1 {
+		t.Fatalf("cold: within %v decided %v reads %d, want within, decided, one read", within, decided, byHourReads)
+	}
+	if within, decided := ask(from, to, 40); !within || !decided || byHourReads != 1 {
+		t.Fatalf("repeat: within %v decided %v reads %d, want none more", within, decided, byHourReads)
+	}
+	if within, decided := ask(from, h0.Add(5*time.Hour-time.Nanosecond), 60); !within || !decided || byHourReads != 2 {
+		t.Fatalf("moved: within %v decided %v reads %d, want one read of the new hours", within, decided, byHourReads)
+	}
+	if _, decided := ask(from, h0.Add(5*time.Hour-time.Nanosecond), 25); decided {
+		t.Fatal("a sum past the budget with no hour past it must stay open")
+	}
+	if within, decided := ask(from, to, 5); within || !decided {
+		t.Fatalf("an hour past the budget: within %v decided %v, want past it, decided", within, decided)
 	}
 }
