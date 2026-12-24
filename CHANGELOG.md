@@ -9,12 +9,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
-- The static-analysis tool lock (`security/requirements-semgrep.txt`) resolves `wcmatch` 13.0, which fixes the
-  polynomial-time ReDoS on patterns holding several `**` (GHSA-5fhc-4v76-7q52); `bracex` moves to 3.2.4 with it. The
-  proxy binary, image and chart do not contain this dependency.
-- The logfmt identity route reads the request context once, before it tests whether the first step decided the answer,
-  instead of inside that branch. Answers are unchanged; the static analysis (Semgrep) finding on the earlier form is
-  closed by the code, not by a suppression.
 - The visual-proof montage step no longer uses Pillow. Its Python script (`bench/visual/montage.py`) is replaced by a Go
   command in the benchmark module (`bench/visual/montage`), so `bench/visual/requirements.txt` and the hash-locked
   `pip install` of the visual-smoke job are gone, which closes the open Pillow advisory (GHSA-rr9w-vmjp-9cg9, no
@@ -24,6 +18,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   held to a measured colour error. The one new dependency is `golang.org/x/image` (BSD-3-Clause, checksum-pinned in
   `bench/go.sum`, used only by this tool, not part of the proxy module, binary or image); Dependabot now covers
   `bench/go.mod`.
+
+## [2.495.3] - 2026-12-24
+
+### Security
+
+- The static-analysis tool lock (`security/requirements-semgrep.txt`) resolves `wcmatch` 13.0, which fixes the
+  polynomial-time ReDoS on patterns holding several `**` (GHSA-5fhc-4v76-7q52); `bracex` moves to 3.2.4 with it. The
+  proxy binary, image and chart do not contain this dependency.
+- The logfmt identity route reads the request context once, before it tests whether the first step decided the answer,
+  instead of inside that branch. Answers are unchanged; the static analysis (Semgrep) finding on the earlier form is
+  closed by the code, not by a suppression.
 
 ## [2.495.2] - 2026-12-24
 
