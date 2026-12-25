@@ -254,6 +254,8 @@ type proxyRuntimeConfig struct {
 	extraLabelFieldsCSV                 string
 	logOrderIndexField                  string
 	logOrderSourceField                 string
+	logOrderArchive                     string
+	logOrderJSONField                   string
 	logOrderMetadata                    bool
 	logOrderHistory                     bool
 	logOrderHistoryMaxPages             int
@@ -1000,6 +1002,8 @@ func run(
 	logOrderMetadata := fs.Bool("log-order-metadata", false, "Order complete categorized ties by their distinct full labels and cache validated permutations")
 	logOrderHistoryMaxPages := fs.Int("log-order-history-max-pages", 16, "Maximum page equivalents in one historical log verification read, subject to row and tenant caps (0 or 1 disables the read)")
 	logOrderHistory := fs.Bool("log-order-history", false, "Select a deterministic page from verified complete historical log ties (implies log-order-metadata)")
+	logOrderArchive := fs.String("log-order-archive", "", "Read-only ordered JSONL export for verified historical groups")
+	logOrderJSONField := fs.String("log-order-json-field", "", "Trusted position key in historical JSON log messages")
 	logOrderSourceField := fs.String("log-order-source-field", "", "Trusted source position in structured metadata for historical page membership (requires log-order-history)")
 	logOrderIndexField := fs.String("log-order-index-field", "", "Observe numeric log order for complete ties in the index store without changing responses")
 	labelValuesIndexedCache := fs.Bool("label-values-indexed-cache", false, "Enable indexed browse cache for /loki/api/v1/label/{name}/values (hot subset first for empty-query requests)")
@@ -1398,6 +1402,8 @@ func run(
 			extraLabelFieldsCSV:                 envCfg.extraLabelFields,
 			logOrderIndexField:                  *logOrderIndexField,
 			logOrderSourceField:                 *logOrderSourceField,
+			logOrderArchive:                     *logOrderArchive,
+			logOrderJSONField:                   *logOrderJSONField,
 			logOrderMetadata:                    *logOrderMetadata,
 			logOrderHistory:                     *logOrderHistory,
 			logOrderHistoryMaxPages:             *logOrderHistoryMaxPages,
@@ -3044,6 +3050,8 @@ func buildProxyConfig(cfg proxyRuntimeConfig) (proxy.Config, error) {
 		ExtraLabelFields:                   parseCSV(cfg.extraLabelFieldsCSV),
 		LogOrderIndexField:                 cfg.logOrderIndexField,
 		LogOrderSourceField:                cfg.logOrderSourceField,
+		LogOrderArchive:                    cfg.logOrderArchive,
+		LogOrderJSONField:                  cfg.logOrderJSONField,
 		LogOrderMetadata:                   cfg.logOrderMetadata,
 		LogOrderHistory:                    cfg.logOrderHistory,
 		LogOrderHistoryMaxPages:            cfg.logOrderHistoryMaxPages,

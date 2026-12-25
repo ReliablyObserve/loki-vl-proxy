@@ -42,6 +42,8 @@ helm upgrade --install loki-vl-proxy oci://ghcr.io/reliablyobserve/charts/loki-v
 | `extraArgs.log-order-history` | `false` | Enable metadata ordering and deterministic selection from a verified complete group. May add a bounded read. Does not recover ingestion order. |
 | `extraArgs.log-order-history-max-pages` | `16` | Page equivalents for one verification read in history mode. Set to 0 or 1 to disable that read. Tenant and group limits still apply. |
 | `extraArgs.log-order-source-field` | empty | Optional trusted position in structured metadata. Requires history mode and a single writer order for each published group. See [configuration](../../docs/configuration.md). |
+| `extraArgs.log-order-archive` | empty | Path to an ordered JSONL export mounted read-only. Requires history mode. |
+| `extraArgs.log-order-json-field` | empty | Existing top-level JSON message position. Requires history mode. See [the archive format](../../docs/configuration.md#historical-order-evidence). |
 | `extraArgs.rate-limit-per-second` / `extraArgs.rate-limit-burst` | `50` / `100` | Per-client (source IP) token bucket; `rate-limit-per-second=0` disables it |
 | `extraArgs.server.register-instrumentation` | `true` | Serve `/metrics` (the binary default is `false`) |
 | `extraArgs.metrics-listen` | `:9091` | Dedicated `/metrics` listener, exposed as the `metrics` Service port |

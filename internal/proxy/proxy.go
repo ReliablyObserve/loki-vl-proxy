@@ -176,6 +176,8 @@ type Config struct {
 	// LogOrderIndexField selects an existing numeric VL field for shadow observations only.
 	LogOrderIndexField      string
 	LogOrderSourceField     string
+	LogOrderArchive         string
+	LogOrderJSONField       string
 	LogOrderMetadata        bool
 	LogOrderHistory         bool
 	LogOrderHistoryMaxPages int
@@ -1533,6 +1535,13 @@ func New(cfg Config) (*Proxy, error) {
 		order.history = cfg.LogOrderHistory
 		order.source = cfg.LogOrderSourceField
 		order.historyPages = cfg.LogOrderHistoryMaxPages
+	}
+	if cfg.LogOrderArchive != "" || cfg.LogOrderJSONField != "" {
+		evidence, err := loadOrderEvidence(cfg)
+		if err != nil {
+			return nil, err
+		}
+		order.evidence = evidence
 	}
 	if cfg.BasicQueryAnalytics && cfg.EnableQueryAnalytics {
 		return nil, errors.New("basic and detailed query analytics are mutually exclusive")
@@ -3926,6 +3935,9 @@ func (p *Proxy) appendResponseProfileCacheKey(dst []byte, r *http.Request, endpo
 		if p.logOrder.history {
 			dst = append(dst, "/history-v3-"...)
 			dst = strconv.AppendInt(dst, int64(p.logOrder.historyPages), 10)
+			if e := p.logOrder.evidence; e != nil {
+				dst = append(dst, e.profile...)
+			}
 			if p.logOrder.source != "" {
 				dst = append(dst, "/source-v1-"...)
 				dst = append(dst, p.logOrder.source...)

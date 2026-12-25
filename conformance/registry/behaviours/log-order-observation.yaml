@@ -56,7 +56,15 @@ proxy: |
   Keep history selection if positions are absent or invalid. Isolate
   response profiles by source field. Never infer publication from VL.
 
+  In history mode use a trusted read-only archive for the effective tenant,
+  timestamp and stream or a unique unsigned JSON position. Require the exact
+  complete row set including structured metadata. Select in writer order
+  (reverse for backward), then group by full labels. Reject disagreement
+  and fall back to history mode. Version response keys by archive digest
+  and JSON key. Never expose source data from the archive.
+
 implementation:
+  - internal/proxy/log_order_evidence.go
   - internal/proxy/query_range_windowing.go
   - internal/proxy/log_order_metadata.go
   - internal/proxy/log_order_index.go

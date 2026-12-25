@@ -760,6 +760,45 @@ The proxy keeps its own index store next to the disk cache: the label inventory'
 - **Sizing:** size the cache volume for `-disk-cache-max-bytes` plus `-index-store-max-disk-bytes`. The 64 MiB tenant cap holds a 24h warm of about six pod-sized labels (9.6 MB each on the e2e stack) and lets at least 16 tenants at their cap share the 1 GiB budget.
 - **Measured** (local bench stack, 2026-11-29, `72d8146ce`, one replica on the host; 7.4 million rows over 26 hours, 323,000 pod values a day; a measurement, not a regenerated figure): a 24h pod listing after the warm 0.28-0.31 s with the store and 0.83-0.88 s without it, a window moved by minutes 0.23-0.28 s against 0.29-0.41 s, a second replica's first listing 0.30-0.31 s against 1.06-1.18 s; Loki 1.10-1.15 s (Loki's answer lists about 9% more pods over the same window, as without the store: its label values listing returns every value of each index file overlapping the window, registry case `profiles/label-endpoints-window-and-data`; see [Real-life scenarios](real-life-scenarios.md#why-loki-lists-more-pods)).
 
+### Historical order evidence
+
+Enable `-log-order-history=true` only for settled data with one known writer
+order per stream and timestamp. Use either or both options below. Leave
+`-log-order-source-field` empty when using these options. The shadow index
+field alone never changes results.
+
+* `-log-order-archive=/etc/proxy/order.jsonl` reads a trusted local export at
+  startup. Use the same read-only file and backend scope on all replicas.
+  Restart them to rotate the export. Its digest separates response cache keys.
+* `-log-order-json-field=seq` reads an existing top-level JSON key in the
+  original message. Each position must be a distinct unsigned 64-bit integer
+  or its canonical decimal string. Gaps are allowed. The message stays intact.
+
+An archive contains one JSON object per line. Each object lists a complete
+group in original forward order after removal of identical repeats. Use
+the exact stream labels and structured metadata returned in categorized
+results, including derived labels. For example, a sender with two messages
+at the same nanosecond could export the following group.
+
+```json
+{"tenant":"1","timestamp":"1798190700000000001","stream":{"app":"api","service_name":"api"},"entries":[{"line":"start","metadata":{"detected_level":"unknown"}},{"line":"end","metadata":{"detected_level":"unknown"}}]}
+```
+
+Set `tenant` to the effective organization ID. Use the explicit empty string
+for the default tenant when tenancy is disabled. It matches only that scope.
+Keep each line below 64 KiB and each group within the observation cap of
+64 rows. The export size limit is 64 MiB or a smaller configured index
+tenant budget. The proxy retains fingerprints in memory. An invalid or
+duplicate group prevents startup. Protect the file like the original logs.
+This is a local export reader. It does not connect to Kafka.
+
+For a matching group, verify every current row against the archive. If both
+sources apply, they must agree. With no archived group the JSON option can
+still supply positions. Conflicts, missing evidence and incomplete groups
+retain the historical fallback. The proxy only returns entries from VL.
+It cannot verify an external publication schedule or recover missing order
+from a timestamp. These options add no backend call beyond history mode.
+
 ## Cold Storage Backend
 
 Route queries for old data to a separate cold backend (e.g. Victoria Lakehouse or a second VictoriaLogs instance). Queries spanning both hot and cold data are split and merged transparently.

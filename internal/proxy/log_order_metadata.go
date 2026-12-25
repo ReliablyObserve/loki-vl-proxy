@@ -123,7 +123,7 @@ func (o *logOrderObservation) applyMetadata(p *Proxy, r *http.Request, streams [
 }
 
 func permutedValues(values []any, pos []byte) []any {
-	ordered := make([]any, len(values))
+	ordered := make([]any, len(pos))
 	for i, j := range pos {
 		ordered[i] = values[j]
 	}
@@ -197,6 +197,9 @@ func (o *logOrderObservation) orderedPage(p *Proxy, r *http.Request, params url.
 		return streams
 	}
 	if o.count < o.limit {
+		if o.evidencePage(r, streams, o.limit) {
+			return streams
+		}
 		o.applyMetadata(p, r, streams)
 		return streams
 	}
@@ -242,19 +245,33 @@ func (o *logOrderObservation) orderedPage(p *Proxy, r *http.Request, params url.
 	if candidate.count > o.limit && !o.index.history {
 		return streams
 	}
+	if answer := o.verifiedPage(p, r, candidate, full); answer != nil {
+		o.index.completed.Add(1)
+		return answer
+	}
+	return streams
+}
+
+func (o *logOrderObservation) verifiedPage(p *Proxy, r *http.Request, candidate *logOrderObservation, full []map[string]any) []map[string]any {
+	if candidate.evidencePage(r, full, o.limit) {
+		if candidate.count > o.limit {
+			o.index.historical.Add(1)
+		}
+		return full
+	}
 	ordered := candidate.applyMetadata(p, r, full)
 	values, _ := full[0]["values"].([]any)
 	if len(values) != candidate.count || r.Context().Err() != nil {
-		return streams
+		return nil
 	}
 	if len(values) > o.limit {
 		if !ordered {
-			return streams
+			return nil
 		}
 		full[0]["values"] = candidate.historicalPage(values, o.limit, r.FormValue("direction") != "forward")
 		o.index.historical.Add(1)
 	}
-	o.index.completed.Add(1)
+
 	return full
 }
 

@@ -21,6 +21,7 @@ import (
 // A shadow observation is never a source of truth for ordering. In
 // particular, raw VL block order and timestamps do not prove write order.
 type logOrderIndex struct {
+	evidence                                   *orderEvidence
 	source                                     string
 	selected, unproven                         atomic.Uint64
 	refills, completed                         atomic.Uint64
@@ -40,7 +41,7 @@ func (idx *logOrderIndex) writeMetrics(w io.Writer) {
 	if idx.metadata {
 		const key = "loki_vl_proxy_log_order_groups_total"
 		fmt.Fprintf(w, "# TYPE %s counter\n", key)
-		if idx.source != "" {
+		if idx.source != "" || idx.evidence != nil {
 			fmt.Fprintf(w, "%s{result=\"source_selected\"} %d\n%s{result=\"source_unproven\"} %d\n", key, idx.selected.Load(), key, idx.unproven.Load())
 		}
 		if idx.history {
