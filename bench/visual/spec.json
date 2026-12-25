@@ -1391,6 +1391,7 @@
    ],
    "covers": [
     "semantics/logfmt-unterminated-quote-ends-line",
+    "semantics/logfmt-duplicate-key-first-wins",
     "loki_api_v1_query_range"
    ]
    },
