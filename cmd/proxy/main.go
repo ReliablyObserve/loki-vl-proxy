@@ -257,6 +257,7 @@ type proxyRuntimeConfig struct {
 	logOrderIndexField                  string
 	logOrderSourceField                 string
 	logOrderArchive                     string
+	logOrderArchiveSHA256               string
 	logOrderJSONField                   string
 	logOrderMetadata                    bool
 	logOrderHistory                     bool
@@ -1007,6 +1008,7 @@ func run(
 	logOrderHistoryMaxPages := fs.Int("log-order-history-max-pages", 16, "Maximum page equivalents in one historical verification read (defaults to 65 for archive or JSON positions, subject to row and tenant caps, 0 or 1 disables the read)")
 	logOrderHistory := fs.Bool("log-order-history", false, "Select a deterministic page from verified complete historical log ties (implies log-order-metadata)")
 	logOrderArchive := fs.String("log-order-archive", "", "Read-only ordered JSONL export for verified historical groups")
+	logOrderArchiveSHA256 := fs.String("log-order-archive-sha256", "", "Required SHA-256 from the sender manifest when using -log-order-archive")
 	logOrderJSONField := fs.String("log-order-json-field", "", "Trusted position key in historical JSON log messages")
 	logOrderSourceField := fs.String("log-order-source-field", "", "Trusted source position in structured metadata for historical page membership (requires log-order-history)")
 	logOrderIndexField := fs.String("log-order-index-field", "", "Observe numeric log order for complete ties in the index store without changing responses")
@@ -1411,6 +1413,7 @@ func run(
 			logOrderIndexField:                  *logOrderIndexField,
 			logOrderSourceField:                 *logOrderSourceField,
 			logOrderArchive:                     *logOrderArchive,
+			logOrderArchiveSHA256:               *logOrderArchiveSHA256,
 			logOrderJSONField:                   *logOrderJSONField,
 			logOrderMetadata:                    *logOrderMetadata,
 			logOrderHistory:                     *logOrderHistory,
@@ -3061,6 +3064,7 @@ func buildProxyConfig(cfg proxyRuntimeConfig) (proxy.Config, error) {
 		LogOrderIndexField:                 cfg.logOrderIndexField,
 		LogOrderSourceField:                cfg.logOrderSourceField,
 		LogOrderArchive:                    cfg.logOrderArchive,
+		LogOrderArchiveSHA256:              cfg.logOrderArchiveSHA256,
 		LogOrderJSONField:                  cfg.logOrderJSONField,
 		LogOrderMetadata:                   cfg.logOrderMetadata,
 		LogOrderHistory:                    cfg.logOrderHistory,

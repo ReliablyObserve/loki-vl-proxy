@@ -771,7 +771,20 @@ field alone never changes results.
 
 * `-log-order-archive=/etc/proxy/order.jsonl` reads a trusted local export at
   startup. Use the same read-only file and backend scope on all replicas.
-  Restart them to rotate the export. Its digest separates response cache keys.
+  Pair it with `-log-order-archive-sha256` (Helm `extraArgs`) containing 64
+  hexadecimal digits from a trusted sender manifest for that backend and
+  publication. Supply the manifest independently of the archive mount.
+  The proxy hashes the same bytes it indexes, including line endings.
+  A missing counterpart, malformed digest or mismatch stops startup even
+  when a JSON field is configured. Rotate file and digest together and
+  restart all replicas. The digest separates response cache keys.
+
+  At the sender, record the digest of the final export before distribution.
+  Keep its backend, tenant scope and publication identifier with the digest
+  in the deployment record. Never derive the expected digest from the mounted
+  file at proxy startup. A matching digest verifies file identity only.
+  It cannot detect a wrong manifest paired with its own file, authenticate
+  the sender or reconstruct writes lost before capture.
 * `-log-order-json-field=seq` reads an existing top-level JSON key in the
   original message. Each position must be a distinct unsigned 64-bit integer
   or its canonical decimal string. Gaps are allowed. The message stays intact.

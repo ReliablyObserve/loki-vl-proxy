@@ -60,7 +60,10 @@ proxy: |
 
   In history mode use a trusted read-only archive for the effective tenant,
   timestamp and stream or a unique unsigned JSON position. Require the exact
-  complete row set including structured metadata. Select in writer order
+  complete row set including structured metadata. Require the exact SHA-256
+  supplied independently for an archive before serving any queries. Reject
+  swapped files, missing or malformed digests and digests without a file.
+  A pin cannot prove the original sender order. Select in writer order
   (reverse for backward), then group by full labels. Reject disagreement
   and fall back to history mode. Version response keys by archive digest
   and JSON key. For verified archive and JSON pages, apply the Loki 3.7.10

@@ -177,6 +177,7 @@
     "LogFieldSchema": "legacy",
     "LogLevel": "info",
     "LogOrderArchive": "",
+    "LogOrderArchiveSHA256": "",
     "LogOrderHistory": false,
     "LogOrderHistoryMaxPages": 16,
     "LogOrderIndexField": "",

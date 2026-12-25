@@ -76,7 +76,17 @@ func loadOrderEvidence(cfg Config) (*orderEvidence, error) {
 	}
 	e := &orderEvidence{field: field, profile: "/evidence-v2-" + field}
 	if cfg.LogOrderArchive == "" {
+		if cfg.LogOrderArchiveSHA256 != "" {
+			return nil, errors.New("log-order-archive-sha256 requires log-order-archive")
+		}
 		return e, nil
+	}
+	var expected [sha256.Size]byte
+	if len(cfg.LogOrderArchiveSHA256) != hex.EncodedLen(len(expected)) {
+		return nil, errors.New("log-order-archive requires a 64-digit log-order-archive-sha256")
+	}
+	if _, err := hex.Decode(expected[:], []byte(cfg.LogOrderArchiveSHA256)); err != nil {
+		return nil, errors.New("invalid hexadecimal log-order-archive-sha256")
 	}
 	f, err := os.Open(cfg.LogOrderArchive)
 	if err != nil {
@@ -99,7 +109,12 @@ func loadOrderEvidence(cfg Config) (*orderEvidence, error) {
 	if scanner.Err() != nil || reader.N == 0 || len(e.groups) == 0 {
 		return nil, errors.New("empty, unreadable or oversized log-order-archive")
 	}
-	e.profile += "/" + hex.EncodeToString(digest.Sum(nil))
+	// Compare the very bytes parsed above. Never reopen the path for verification.
+	actual := digest.Sum(nil)
+	if !bytes.Equal(actual, expected[:]) {
+		return nil, errors.New("log-order-archive does not match log-order-archive-sha256")
+	}
+	e.profile += "/" + hex.EncodeToString(actual)
 	return e, nil
 }
 

@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"crypto/sha256"
 	"fmt"
 	"net/http/httptest"
 	"os"
@@ -72,6 +73,7 @@ func TestLogOrderEvidenceArchive(t *testing.T) {
 		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
 			t.Fatal(err)
 		}
+		cfg.LogOrderArchiveSHA256 = fmt.Sprintf("%x", sha256.Sum256([]byte(data)))
 		e, err := loadOrderEvidence(cfg)
 		if (err == nil) != tc.ok {
 			t.Fatalf("unexpected error %v for %+v", err, tc)
@@ -182,5 +184,37 @@ func TestLogOrderArchiveFingerprint(t *testing.T) {
 	c := archivedLog{"a", map[string]string{"bc": "d", "e": "f"}}
 	if a.fingerprint() != b.fingerprint() || a.fingerprint() == c.fingerprint() {
 		t.Fatal("unordered or ambiguous metadata")
+	}
+}
+
+// conformance: log-order-observation
+func TestLogOrderArchivePin(t *testing.T) {
+	const group = `{"tenant":"","timestamp":"1","stream":{"a":"b"},"entries":[{"line":"%s","metadata":{"k":"v"}},{"line":"%s","metadata":{"k":"v"}}]}`
+	original := []byte(fmt.Sprintf(group, "first", "last"))
+	swapped := []byte(fmt.Sprintf(group, "last", "first"))
+	path := filepath.Join(t.TempDir(), "history.jsonl")
+	pin := fmt.Sprintf("%X", sha256.Sum256(original))
+	for _, tc := range []struct {
+		name, file, pin string
+		data            []byte
+		ok              bool
+	}{
+		{"match", path, pin, original, true},
+		{"reordered", path, pin, swapped, false},
+		{"extra newline", path, pin, append(original, '\n'), false},
+		{"no pin", path, "", original, false},
+		{"no file", "", pin, original, false},
+		{"short", path, pin[:63], original, false},
+		{"invalid", path, "X" + pin[1:], original, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := os.WriteFile(path, tc.data, 0600); err != nil {
+				t.Fatal(err)
+			}
+			e, err := loadOrderEvidence(Config{LogOrderHistory: true, LogOrderArchive: tc.file, LogOrderArchiveSHA256: tc.pin, LogOrderJSONField: "seq"})
+			if (err == nil) != tc.ok || (e != nil) != tc.ok {
+				t.Fatalf("evidence returned=%t err=%v", e != nil, err)
+			}
+		})
 	}
 }
