@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.497.0] - 2026-12-25
+
 ### Added
 
 - `-patterns-loki-retain-for` and `-patterns-loki-max-chunk-age` set the pattern retention and chunk age the proxy's
