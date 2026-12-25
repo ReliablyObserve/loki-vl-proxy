@@ -211,7 +211,11 @@ func (o *logOrderObservation) orderedPage(p *Proxy, r *http.Request, params url.
 		return streams
 	}
 	// Bound the extra read by both the remaining page budget and tenant cap.
-	n := min(o.rowsAllowed+1, o.limit*min(pages, o.rowsAllowed))
+	pageCap := o.rowsAllowed
+	if o.index.evidence != nil {
+		pageCap++
+	} // Allow the completeness sentinel for a one-row page.
+	n := min(o.rowsAllowed+1, o.limit*min(pages, pageCap))
 	if capRows := p.requestQueryLimits(r.Context()).MaxEntriesLimitPerQuery; capRows > 0 {
 		n = min(n, capRows)
 	}

@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"cmp"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	stdjson "encoding/json"
 	"errors"
@@ -14,8 +15,9 @@ import (
 	"os"
 	"slices"
 	"strconv"
-	"strings"
 	"unicode/utf8"
+
+	"github.com/grafana/jsonparser"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/limitspec"
 )
@@ -32,6 +34,26 @@ type archivedLog struct {
 	Metadata map[string]string `json:"metadata"`
 }
 
+// Length framing keeps arbitrary metadata unambiguous. Reuse stack space for
+// small rows and sort only names, independent of JSON escaping and map order.
+func (row archivedLog) fingerprint() [32]byte {
+	var scratch [512]byte
+	var names [8]string
+	keys := names[:0]
+	for key := range row.Metadata {
+		keys = append(keys, key)
+	}
+	slices.Sort(keys)
+	buf := scratch[:0]
+	add := func(v string) { buf = binary.AppendUvarint(buf, uint64(len(v))); buf = append(buf, v...) }
+	add(row.Line)
+	for _, key := range keys {
+		add(key)
+		add(row.Metadata[key])
+	}
+	return sha256.Sum256(buf)
+}
+
 func orderDigest(value any) [32]byte {
 	data, _ := stdjson.Marshal(value)
 	return sha256.Sum256(data)
@@ -46,7 +68,7 @@ func loadOrderEvidence(cfg Config) (*orderEvidence, error) {
 	if !cfg.LogOrderHistory || cfg.LogOrderSourceField != "" || (field != "" && (!logOrderKeyFits(field) || !isValidLabelName(field))) {
 		return nil, errors.New("log-order evidence requires history mode, a valid optional JSON key and no log-order-source-field")
 	}
-	e := &orderEvidence{field: field, profile: "/evidence-v1-" + field}
+	e := &orderEvidence{field: field, profile: "/evidence-v2-" + field}
 	if cfg.LogOrderArchive == "" {
 		return e, nil
 	}
@@ -93,7 +115,7 @@ func (e *orderEvidence) addGroup(raw []byte) bool {
 	}
 	rows := make([][32]byte, 0, len(group.Entries))
 	for _, entry := range group.Entries {
-		digest := orderDigest(entry)
+		digest := entry.fingerprint()
 		if entry.Line == "" || len(entry.Metadata) == 0 || slices.Contains(rows, digest) {
 			return false
 		}
@@ -105,37 +127,27 @@ func (e *orderEvidence) addGroup(raw []byte) bool {
 
 // Only a unique top-level unsigned decimal or its canonical string qualifies.
 func messagePosition(msg, field string) (uint64, bool) {
-	dec := stdjson.NewDecoder(strings.NewReader(msg))
-	token, err := dec.Token()
-	if err != nil || token != stdjson.Delim('{') {
+	data := []byte(msg)
+	if !stdjson.Valid(data) || !utf8.Valid(data) {
 		return 0, false
 	}
 	var pos uint64
-	found := false
-	for dec.More() {
-		key, err := dec.Token()
-		var value stdjson.RawMessage
-		if err != nil || dec.Decode(&value) != nil {
-			return 0, false
+	found, valid := false, true
+	err := jsonparser.ObjectEach(data, func(key, value []byte, kind jsonparser.ValueType, _ int) error {
+		if string(key) != field {
+			return nil
 		}
-		if key != field {
-			continue
-		}
-		if found {
-			return 0, false
-		}
-		raw := string(value)
-		if len(raw) >= 2 && raw[0] == '"' {
-			raw = raw[1 : len(raw)-1]
-		}
-		pos, err = strconv.ParseUint(raw, 10, 64)
-		if err != nil || strconv.FormatUint(pos, 10) != raw {
-			return 0, false
+		if found || (kind != jsonparser.Number && kind != jsonparser.String) || len(value) == 0 || len(value) > 20 || (len(value) > 1 && value[0] == '0') {
+			valid = false
+			return nil
 		}
 		found = true
-	}
-	_, err = dec.Token()
-	return pos, found && err == nil && dec.Decode(new(any)) == io.EOF
+		var parseErr error
+		pos, parseErr = strconv.ParseUint(string(value), 10, 64)
+		valid = valid && parseErr == nil
+		return nil
+	})
+	return pos, err == nil && found && valid
 }
 
 func (o *logOrderObservation) evidencePage(r *http.Request, streams []map[string]any, limit int) bool {
@@ -166,7 +178,16 @@ func (o *logOrderObservation) evidencePage(r *http.Request, streams []map[string
 	}
 	pos = pos[:min(len(pos), limit)]
 	slices.SortStableFunc(pos, func(a, b byte) int { return cmp.Compare(keys[a], keys[b]) })
-	streams[0]["values"] = permutedValues(values, pos)
+	// The reference finalizes tied entries after cutting the page.
+	// Only apply a measured profile to a complete, verified group.
+	if len(pos) >= len(tiedPageRanks) {
+		return false
+	}
+	var page [len(tiedPageRanks) - 1]byte
+	for i, rank := range tiedPageRanks[len(pos)] {
+		page[i] = pos[rank]
+	}
+	streams[0]["values"] = permutedValues(values, page[:len(pos)])
 	o.index.selected.Add(1)
 	return true
 }
@@ -176,7 +197,8 @@ func (e *orderEvidence) positions(values []any, archive [][32]byte) []byte {
 		return nil
 	}
 	pos := make([]byte, len(values))
-	ranks := make([]uint64, 0, len(values))
+	var storage [len(tiedPageRanks) - 1]uint64
+	ranks := storage[:0]
 	var archiveOrder []byte
 	if archive != nil && e.field != "" {
 		archiveOrder = make([]byte, len(values))
@@ -191,7 +213,7 @@ func (e *orderEvidence) positions(values []any, archive [][32]byte) []byte {
 		if archive != nil {
 			extra := tuple[2].(map[string]any)
 			fields := extra["structuredMetadata"].(map[string]string)
-			idx = slices.Index(archive, orderDigest(archivedLog{msg, fields}))
+			idx = slices.Index(archive, archivedLog{msg, fields}.fingerprint())
 			if idx < 0 {
 				return nil
 			}

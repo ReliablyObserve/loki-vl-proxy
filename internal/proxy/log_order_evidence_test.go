@@ -16,7 +16,7 @@ func TestLogOrderEvidencePages(t *testing.T) {
 	row := func(msg string) any {
 		return []any{"123", msg, map[string]any{"structuredMetadata": map[string]string{"key": "v"}}}
 	}
-	dig := func(msg string) [32]byte { return orderDigest(archivedLog{msg, map[string]string{"key": "v"}}) }
+	dig := func(msg string) [32]byte { return archivedLog{msg, map[string]string{"key": "v"}}.fingerprint() }
 	for _, tc := range []struct {
 		name, tenant, field, direction string
 		archive                        [][32]byte
@@ -87,12 +87,12 @@ func TestLogOrderEvidenceArchive(t *testing.T) {
 
 // conformance: log-order-observation
 func TestLogOrderMessagePosition(t *testing.T) {
-	for _, msg := range []string{`{"seq":0}`, `{"seq":"0"}`, `{"obj":{"seq":1},"seq":0}`} {
+	for _, msg := range []string{`{"s\u0065q":"0"}`, `{"seq":0}`, `{"seq":"0"}`, `{"obj":{"seq":1},"seq":0}`} {
 		if pos, ok := messagePosition(msg, "seq"); !ok || pos != 0 {
 			t.Fatal(msg)
 		}
 	}
-	for _, msg := range []string{`{}`, `{"seq":null}`, `{"seq":0,"seq":1}`, `{"seq":0}{}`, `{"seq":0.1}`, `{"seq":-1}`, `{"seq":18446744073709551616}`, `{"seq":"01"}`, `{"seq":0`} {
+	for _, msg := range []string{`{"seq":0,"s\u0065q":2}`, `{"seq":"\u0031"}`, `{"seq":1e0}`, `{}`, `{"seq":null}`, `{"seq":0,"seq":1}`, `{"seq":0}{}`, `{"seq":0.1}`, `{"seq":-1}`, `{"seq":18446744073709551616}`, `{"seq":"01"}`, `{"seq":0`} {
 		if _, ok := messagePosition(msg, "seq"); ok {
 			t.Fatal(msg)
 		}
@@ -107,7 +107,7 @@ func BenchmarkLogOrderEvidence(b *testing.B) {
 		for i := range rows {
 			line := fmt.Sprintf(`{"seq":%d,"msg":"line"}`, size-i)
 			rows[i] = []any{"1", line, map[string]any{"structuredMetadata": fields}}
-			hashes[size-1-i] = orderDigest(archivedLog{line, fields})
+			hashes[size-1-i] = archivedLog{line, fields}.fingerprint()
 		}
 		for _, mode := range []string{"archive", "json", "both"} {
 			b.Run(fmt.Sprintf("%s/%d", mode, size), func(b *testing.B) {
@@ -127,5 +127,60 @@ func BenchmarkLogOrderEvidence(b *testing.B) {
 				}
 			})
 		}
+	}
+}
+
+// conformance: log-order-observation
+func TestLogOrderVerifiedPageRanks(t *testing.T) {
+	if len(tiedPageRanks) != 65 {
+		t.Fatal("missing verified page sizes")
+	}
+	for n, ranks := range tiedPageRanks {
+		var seen [64]bool
+		if len(ranks) != n {
+			t.Fatalf("size %d has %d ranks", n, len(ranks))
+		}
+		for i, r := range ranks {
+			if int(r) >= n || seen[r] || (n <= 12 && i != int(r)) {
+				t.Fatalf("invalid rank %d at %d/%d", r, i, n)
+			}
+			seen[r] = true
+		}
+	}
+	// The 13th row changes the ordering of the whole page. Verify the
+	// selection boundary in both directions, including one excluded row.
+	for _, direction := range []string{"forward", "backward"} {
+		r := httptest.NewRequest("GET", "/?direction="+direction, nil)
+		rows := make([]any, 14)
+		for i := range rows {
+			rows[i] = []any{"123", fmt.Sprintf(`{"seq":%d}`, (i*5)%14), map[string]any{"structuredMetadata": map[string]string{"key": "v"}}}
+		}
+		streams := []map[string]any{{"stream": map[string]string{"app": "api"}, "values": rows}}
+		o := logOrderObservation{index: &logOrderIndex{evidence: &orderEvidence{field: "seq"}}, count: 14, limit: 15, stamp: "123", keyBytes: 512}
+		if !o.evidencePage(r, streams, 13) {
+			t.Fatal("verified page rejected")
+		}
+		got := streams[0]["values"].([]any)
+		if len(got) != 13 {
+			t.Fatalf("page size %d", len(got))
+		}
+		for i, want := range []int{12, 1, 2, 3, 4, 11, 0, 7, 8, 9, 10, 6, 5} {
+			if direction == "backward" {
+				want = 13 - want
+			}
+			if got[i].([]any)[1] != fmt.Sprintf(`{"seq":%d}`, want) {
+				t.Fatalf("%s at %d: %v", direction, i, got[i])
+			}
+		}
+	}
+}
+
+// conformance: log-order-observation
+func TestLogOrderArchiveFingerprint(t *testing.T) {
+	a := archivedLog{"a", map[string]string{"b": "cd", "e": "f"}}
+	b := archivedLog{"a", map[string]string{"e": "f", "b": "cd"}}
+	c := archivedLog{"a", map[string]string{"bc": "d", "e": "f"}}
+	if a.fingerprint() != b.fingerprint() || a.fingerprint() == c.fingerprint() {
+		t.Fatal("unordered or ambiguous metadata")
 	}
 }

@@ -792,6 +792,18 @@ tenant budget. The proxy retains fingerprints in memory. An invalid or
 duplicate group prevents startup. Protect the file like the original logs.
 This is a local export reader. It does not connect to Kafka.
 
+For verified archive and JSON pages, the proxy selects entries in the
+requested direction, groups them by full labels and applies the measured
+Loki 3.7.10 ordering for that page size. This last step can change the
+order from 13 entries onward. It assumes a single publication order.
+Recheck the ordering when changing the reference version or query topology.
+
+The verification read must have room for one more row than the complete
+group. At client limit 1 the default 16 page equivalents can verify up to
+15 rows. Set `-log-order-history-max-pages=65` to cover 64 rows even at
+limit 1 if your tenant allows 65. This can increase backend transfer.
+A saturated read still falls back. No limit is raised automatically.
+
 For a matching group, verify every current row against the archive. If both
 sources apply, they must agree. With no archived group the JSON option can
 still supply positions. Conflicts, missing evidence and incomplete groups

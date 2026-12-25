@@ -61,9 +61,12 @@ proxy: |
   complete row set including structured metadata. Select in writer order
   (reverse for backward), then group by full labels. Reject disagreement
   and fall back to history mode. Version response keys by archive digest
-  and JSON key. Never expose source data from the archive.
+  and JSON key. For verified archive and JSON pages, apply the Loki 3.7.10
+  equal-timestamp ranks to the selected rows only. Count the sentinel
+  against the page budget and tenant cap. Never expose source data from the archive.
 
 implementation:
+  - internal/proxy/log_order_ranks.go
   - internal/proxy/log_order_evidence.go
   - internal/proxy/query_range_windowing.go
   - internal/proxy/log_order_metadata.go
