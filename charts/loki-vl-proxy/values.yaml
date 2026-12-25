@@ -381,7 +381,7 @@ extraArgs:
   # log-order-index-field: "event_seq"  # Optional observation only. Requires the index store.
   # log-order-metadata: "true"  # Use distinct categorized metadata to order complete ties.
   # log-order-history: "true"   # Allow a bounded reread to select a stable historical page.
-  # log-order-history-max-pages: "16"   # Page equivalents in one verification read. 0 or 1 disables that read.
+  # log-order-history-max-pages: "16"   # Explicit override. Default 65 with archive or JSON positions, otherwise 16. 0 or 1 disables the read.
   # log-order-source-field: "event_seq"   # Trusted writer position for settled historical reads only. Requires log-order-history.
   # log-order-archive: "/etc/proxy/order.jsonl"   # Mount a trusted read-only export. Requires history mode.
   # log-order-json-field: "seq"   # Existing top-level position in JSON messages. Requires history mode.

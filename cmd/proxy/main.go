@@ -1004,7 +1004,7 @@ func run(
 	streamFieldsCSV := fs.String("stream-fields", "", `Comma-separated VL _stream_fields labels for stream selector optimization (e.g., "app,env,namespace")`)
 	extraLabelFieldsCSV := fs.String("extra-label-fields", "", `Comma-separated additional VL field names exposed on /labels and eligible for alias resolution (for example "host.id,custom.stage.name")`)
 	logOrderMetadata := fs.Bool("log-order-metadata", false, "Order complete categorized ties by their distinct full labels and cache validated permutations")
-	logOrderHistoryMaxPages := fs.Int("log-order-history-max-pages", 16, "Maximum page equivalents in one historical log verification read, subject to row and tenant caps (0 or 1 disables the read)")
+	logOrderHistoryMaxPages := fs.Int("log-order-history-max-pages", 16, "Maximum page equivalents in one historical verification read (defaults to 65 for archive or JSON positions, subject to row and tenant caps, 0 or 1 disables the read)")
 	logOrderHistory := fs.Bool("log-order-history", false, "Select a deterministic page from verified complete historical log ties (implies log-order-metadata)")
 	logOrderArchive := fs.String("log-order-archive", "", "Read-only ordered JSONL export for verified historical groups")
 	logOrderJSONField := fs.String("log-order-json-field", "", "Trusted position key in historical JSON log messages")
@@ -1080,6 +1080,8 @@ func run(
 	if err != nil {
 		return err
 	}
+
+	*logOrderHistoryMaxPages = resolveLogOrderPages(*logOrderHistoryMaxPages, explicitFlags["log-order-history-max-pages"], *logOrderArchive, *logOrderJSONField)
 
 	resolvedResponseCompression, err := resolveResponseCompression(*responseCompression, *enableGzip)
 	if err != nil {
@@ -3358,6 +3360,13 @@ func inventoryParallelismConfig(flagValue int) int {
 		return -1
 	}
 	return flagValue
+}
+
+func resolveLogOrderPages(pages int, explicit bool, archive, field string) int {
+	if !explicit && (archive != "" || field != "") {
+		return proxy.LogOrderVerificationPages()
+	}
+	return pages
 }
 
 func validateHeavyQueryLimits(cfg proxyRuntimeConfig) error {

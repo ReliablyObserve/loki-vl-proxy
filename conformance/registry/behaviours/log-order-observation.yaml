@@ -39,8 +39,10 @@ proxy: |
   page on insufficient budget, saturation, inconsistency or error. This
   policy defines a stable local order and cannot recover lost writes.
   Separate response cache keys across all three modes and history budgets.
-  In history mode only, log-order-history-max-pages (default 16) bounds
-  one verification request in page equivalents. Zero or one prevents it.
+  In history mode only, log-order-history-max-pages bounds
+  one verification request in page equivalents. Default to 16 or, with archive
+  or JSON evidence, 65. Honor every explicit value, including 16. Zero or one
+  prevents the request.
   Keep tenant and observation limits and normal admission. Label filtering
   and metadata-only ordering retain their existing refill budget.
 

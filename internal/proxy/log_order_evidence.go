@@ -22,6 +22,12 @@ import (
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/limitspec"
 )
 
+// LogOrderVerificationPages reserves one completeness check even for a
+// single-entry client page. The runtime resolver still applies tenant limits.
+func LogOrderVerificationPages() int {
+	return int(boundsOf(executionLimits{}).Value(limitspec.LogOrderRows)) + 1
+}
+
 // The archive is an immutable export for one backend. Keep only group and
 // row fingerprints, never lines. File order across groups has no meaning.
 type orderEvidence struct {

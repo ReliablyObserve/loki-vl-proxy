@@ -40,7 +40,7 @@ helm upgrade --install loki-vl-proxy oci://ghcr.io/reliablyobserve/charts/loki-v
 | `extraArgs.log-order-index-field` | empty | Observe source sequence values in the index store without changing log order. Requires a non-stream unsigned decimal field and disk cache. |
 | `extraArgs.log-order-metadata` | `false` | Order complete log ties by distinct full labels on buffered categorized reads. No sequence field required. |
 | `extraArgs.log-order-history` | `false` | Enable metadata ordering and deterministic selection from a verified complete group. May add a bounded read. Does not recover ingestion order. |
-| `extraArgs.log-order-history-max-pages` | `16` | Page equivalents for one verification read in history mode. Set to 0 or 1 to disable that read. Tenant and group limits still apply. |
+| `extraArgs.log-order-history-max-pages` | `16`, or `65` with archive or JSON positions | Page equivalents for one verification read in history mode. Set to 0 or 1 to disable that read. Tenant and group limits still apply. |
 | `extraArgs.log-order-source-field` | empty | Optional trusted position in structured metadata. Requires history mode and a single writer order for each published group. See [configuration](../../docs/configuration.md). |
 | `extraArgs.log-order-archive` | empty | Path to an ordered JSONL export mounted read-only. Requires history mode. |
 | `extraArgs.log-order-json-field` | empty | Existing top-level JSON message position. Requires history mode. See [the archive format](../../docs/configuration.md#historical-order-evidence). |

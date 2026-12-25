@@ -2753,3 +2753,22 @@ func TestBuildRuntime_IndexStoreUnavailableStillStarts(t *testing.T) {
 		t.Fatalf("metrics lack the unavailable gauge (status %d)", rec.Code)
 	}
 }
+
+// conformance: log-order-observation
+func TestLogOrderVerificationBudget(t *testing.T) {
+	for _, tc := range []struct {
+		archive, field string
+		want           int
+	}{
+		{"", "", 16}, {"export", "", 65}, {"", "seq", 65}, {"export", "seq", 65},
+	} {
+		if got := resolveLogOrderPages(16, false, tc.archive, tc.field); got != tc.want {
+			t.Errorf("default %+v: %d", tc, got)
+		}
+		for _, pages := range []int{-1, 0, 1, 2, 16, 65, 1000} {
+			if got := resolveLogOrderPages(pages, true, tc.archive, tc.field); got != pages {
+				t.Errorf("explicit %d became %d", pages, got)
+			}
+		}
+	}
+}
