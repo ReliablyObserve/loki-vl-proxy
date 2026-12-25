@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.496.0] - 2026-12-25
+
 ### Fixed
 
 - A log query over a range the proxy reads in windows (`-query-range-split-interval`, 1h by default) no longer drops
