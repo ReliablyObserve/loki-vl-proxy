@@ -77,23 +77,24 @@ func TestFleet_LogfmtLineBoundEdgeHourReachesPeers(t *testing.T) {
 		for _, idx := range []int{1, 2} {
 			f, e := from.Add(time.Duration(5*idx)*time.Second), to.Add(time.Duration(5*idx)*time.Second)
 			hitsBefore := bound(idx, "partial_hit")
-			got := ask(idx, f, e, "60")
+			step := strconv.Itoa(60 - 5*idx) // another grid: the answer is counted, not read from a's
+			got := ask(idx, f, e, step)
 			if bound(idx, "partial_hit") <= hitsBefore {
 				t.Fatalf("replica %d: edge hour part hits +%v, want the part read from a's (peers)", idx, bound(idx, "partial_hit")-hitsBefore)
 			}
-			requireSameMatrix(t, fmt.Sprintf("replica %d against a", idx), got, ask(0, f, e, "60"))
-			sameAsLoki(fmt.Sprintf("replica %d", idx), got, f, e, "60")
+			requireSameMatrix(t, fmt.Sprintf("replica %d against a", idx), got, ask(0, f, e, step))
+			sameAsLoki(fmt.Sprintf("replica %d", idx), got, f, e, step)
 		}
 
 		// 3. a and c down: b answers from its own copy (two copies a key) or by counting, with the same answer.
 		fleetCompose(t, "stop", fleetServices[0], fleetServices[2])
 		f, e := from.Add(20*time.Second), to.Add(20*time.Second)
-		alone := ask(1, f, e, "60")
+		alone := ask(1, f, e, "40")
 		fleetCompose(t, "start", fleetServices[0], fleetServices[2])
 		waitProxyReady(t, proxyAddrs[0])
 		waitProxyReady(t, proxyAddrs[2])
-		requireSameMatrix(t, "replica b alone", alone, ask(2, f, e, "60"))
-		sameAsLoki("replica b alone", alone, f, e, "60")
+		requireSameMatrix(t, "replica b alone", alone, ask(2, f, e, "40"))
+		sameAsLoki("replica b alone", alone, f, e, "40")
 
 		// 4. Every replica loses its caches: the window is counted again with its first answer.
 		recreateWithoutDisk(t, 0, 1, 2)
