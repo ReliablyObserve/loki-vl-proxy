@@ -92,7 +92,7 @@ func newWindowReuseVL(t testing.TB, rows []windowReuseRow, hitsPerRow int64, fil
 
 func (vl *windowReuseVL) inRange(start, end int64) []windowReuseRow {
 	lo := sort.Search(len(vl.rows), func(i int) bool { return vl.rows[i].ts >= start })
-	hi := sort.Search(len(vl.rows), func(i int) bool { return vl.rows[i].ts > end })
+	hi := sort.Search(len(vl.rows), func(i int) bool { return vl.rows[i].ts >= end }) // VictoriaLogs reads [start, end)
 	return vl.rows[lo:hi]
 }
 
@@ -500,7 +500,7 @@ func TestQueryRangeWindow_FullLimitReadEdgeCases(t *testing.T) {
 				reads, rowsRead := vl.snapshot()
 				t.Logf("request %d: %d VictoriaLogs reads, %d rows", i+1, len(reads)-len(before), rowsRead-beforeRows)
 				for _, read := range reads[len(before):] {
-					if tc.lokiRefill && parseWindowReuseTime(read.end) != parseWindowReuseTime(read.start)+int64(time.Hour)-1 && read.limit != tc.limit {
+					if tc.lokiRefill && parseWindowReuseTime(read.end) != parseWindowReuseTime(read.start)+int64(time.Hour) && read.limit != tc.limit {
 						// A further refill page asks for the limit plus the
 						// lines already read at its boundary.
 						continue
