@@ -123,6 +123,7 @@ services:
       # Snapshots a replica that lost its disk warms from its peers.
       - "-patterns-persist-path=/cache/patterns.json"
       - "-patterns-persist-interval=2s"
+      - "-patterns-full-range=true"
       - "-patterns-startup-stale-threshold=10m"
       - "-patterns-startup-peer-warm-timeout=5s"
       - "-label-values-indexed-cache=true"
@@ -200,6 +201,7 @@ services:
       # Snapshots a replica that lost its disk warms from its peers.
       - "-patterns-persist-path=/cache/patterns.json"
       - "-patterns-persist-interval=2s"
+      - "-patterns-full-range=true"
       - "-patterns-startup-stale-threshold=10m"
       - "-patterns-startup-peer-warm-timeout=5s"
       - "-label-values-indexed-cache=true"
@@ -277,6 +279,7 @@ services:
       # Snapshots a replica that lost its disk warms from its peers.
       - "-patterns-persist-path=/cache/patterns.json"
       - "-patterns-persist-interval=2s"
+      - "-patterns-full-range=true"
       - "-patterns-startup-stale-threshold=10m"
       - "-patterns-startup-peer-warm-timeout=5s"
       - "-label-values-indexed-cache=true"

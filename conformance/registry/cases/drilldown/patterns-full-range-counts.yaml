@@ -29,11 +29,12 @@ why: |
   above -patterns-state-max-build-lines, or with the state off, are counted by
   VictoriaLogs (patterns_counts.go, typed stats queries) as before.
 
-  The A/B stack's proxy (the service the performance and visual runs use) runs
-  with -patterns-full-range=false, so its patterns rows at 6h and 24h compare
-  with Loki's retention-only answer. On the default (true) a range over the
-  retention shows the whole range's samples, which Loki no longer holds: the
-  documented difference of this case, kept on purpose.
+  Default and opt-in (owner decision 2026-12-24): -patterns-full-range is
+  false by default, so a range over the retention is answered with the
+  retention's samples alone, as Loki answers it; the A/B stack's proxy and
+  every default deployment compare with Loki's answer. -patterns-full-range=true
+  is an explicit opt-in that charts the whole range, samples Loki no longer
+  holds; it differs from Loki by design and is not the default.
 request:
   method: GET
   path: /loki/api/v1/patterns
@@ -57,7 +58,7 @@ gap:
   effort: L
   area: 'internal/proxy/patterns_state.go (pattern state), patterns_history.go (counts before the state), patterns_exact.go, patterns_counts.go'
   loki: 'every line counted per step over the whole range, at a 10 s resolution (TestDrilldown_Patterns_CountEveryLineAtLokisStep)'
-  proxy: 'Loki''s samples inside the retention; with -patterns-full-range the whole range'
+  proxy: 'Loki''s samples inside the retention; with the opt-in -patterns-full-range=true the whole range'
   planned_test: 'TestDrilldown_Patterns_CountEveryLineAtLokisStep, TestDrilldown_Patterns_TextsMatchLokisOnTheSameLines (test/e2e-compat, group drilldown); TestPatternStateRefreshReadsOnlyNewLines, TestPatternStateFullRangeCountsTheHistoryOntoItsPatterns, TestPatternSamplesAreCountedInTenSecondSamplesThenSteps, TestPatternsFromCountsCountEveryLine, TestPatternCountsStepIsLokis, TestPatternProbeTimeout, TestPatternProbeTimeoutRetention, TestPatternProbeTimeoutHold, TestPatternProbeTimeoutOwner (internal/proxy)'
   clusters: []
 perf:

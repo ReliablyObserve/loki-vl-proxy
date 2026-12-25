@@ -411,6 +411,10 @@ type Config struct {
 	// PatternsTrainHorizon is how far back a selector's pattern state starts training (-patterns-train-horizon);
 	// at least Loki's retention (3h), 0 uses DefaultPatternsTrainHorizon.
 	PatternsTrainHorizon time.Duration
+	// PatternsLokiRetainFor and PatternsLokiMaxChunkAge mirror Loki's pattern_ingester retain_for and max_chunk_age
+	// (-patterns-loki-retain-for, -patterns-loki-max-chunk-age); 0 is Loki's default (3h, 1h).
+	PatternsLokiRetainFor   time.Duration
+	PatternsLokiMaxChunkAge time.Duration
 	// PatternsSelectorScope mines a selector's /patterns lines with one miner per level across all its streams,
 	// rather than Loki's one per stream and level: streams that each hold a few lines (a stream label that changes
 	// per line, a short-lived pod) then share patterns. Off is Loki's answer.
@@ -1127,6 +1131,7 @@ type Proxy struct {
 	fleetFlight               fleetFlight
 	patternsFullRange         bool
 	patternsTrainHorizon      time.Duration
+	patternsModel             patternModel
 	patternsSelectorScope     bool
 	exactParserSeriesIdentity bool
 	alignQueriesWithStep      bool
@@ -2059,7 +2064,8 @@ func New(cfg Config) (*Proxy, error) {
 		patternsOwnerForwardMargin:            cfg.PatternsOwnerForwardMargin,
 		fleetFlight:                           newFleetFlight(cfg.FleetFlight),
 		patternsFullRange:                     cfg.PatternsFullRange,
-		patternsTrainHorizon:                  patternsTrainHorizon(cfg.PatternsTrainHorizon),
+		patternsTrainHorizon:                  patternsTrainHorizon(cfg.PatternsTrainHorizon, patternModel{retain: cfg.PatternsLokiRetainFor, chunkAge: cfg.PatternsLokiMaxChunkAge}),
+		patternsModel:                         patternModel{retain: cfg.PatternsLokiRetainFor, chunkAge: cfg.PatternsLokiMaxChunkAge},
 		patternsSelectorScope:                 cfg.PatternsSelectorScope,
 		exactParserSeriesIdentity:             cfg.ExactParserSeriesIdentity,
 		alignQueriesWithStep:                  cfg.AlignQueriesWithStep,
@@ -2193,6 +2199,9 @@ func New(cfg Config) (*Proxy, error) {
 		drilldownMaxBackgroundRefreshes:       max(cfg.DrilldownMaxBackgroundRefreshes, 0),
 		drilldownChartMaxBytes:                max(cfg.DrilldownChartMaxBytes, 0),
 		drilldownScanTimeout:                  cfg.DrilldownScanTimeout,
+	}
+	if p.patternState != nil {
+		p.patternState.model = p.patternsModel
 	}
 	p.observeLearnedAliases(p.labelTranslator)
 	if p.enableQueryAnalytics {

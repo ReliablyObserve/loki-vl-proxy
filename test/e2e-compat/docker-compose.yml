@@ -566,6 +566,9 @@ services:
       - "-emit-structured-metadata=true"
       - "-patterns-enabled=true"
       - "-patterns-autodetect-from-queries=true"
+      # This proxy proves the whole-range window reuse of the counts tier (registry drilldown/patterns-full-range-counts), so it
+      # runs the opt-in whole-range answer; the default answers a range over Loki's retention as Loki does.
+      - "-patterns-full-range=true"
       # stream (default) is Loki's per-stream pattern mining, which CI's
       # Drilldown comparisons need. For an interactive playground that should
       # also show patterns of streams holding a few lines each (a trace id as

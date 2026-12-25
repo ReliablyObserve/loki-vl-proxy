@@ -1,0 +1,12 @@
+{
+ "cold-cold-DP1-24h.json.gz": "patterns lines=60290 steps=31",
+ "cold-cold-DP1-24h.loki.json.gz": "patterns lines=53393 steps=28",
+ "cold-cold-DP1-6h.json.gz": "patterns lines=60290 steps=120",
+ "cold-cold-DP1-6h.loki.json.gz": "patterns lines=53393 steps=107",
+ "cold-moved120-DP1-24h.json.gz": "patterns lines=59771 steps=31",
+ "cold-moved120-DP1-24h.loki.json.gz": "patterns lines=52826 steps=27",
+ "cold-moved120-DP1-6h.json.gz": "patterns lines=59771 steps=119",
+ "cold-moved120-DP1-6h.loki.json.gz": "patterns lines=52826 steps=106",
+ "cold-settled-DP3-6h.json.gz": "patterns lines=80752 steps=119",
+ "cold-settled-DP3-6h.loki.json.gz": "patterns lines=71272 steps=106"
+}
