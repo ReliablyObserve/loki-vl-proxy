@@ -83,13 +83,15 @@ func rowMaxV149(version, q string) bool {
 }
 
 // The newly readable integer column exposes the v1.49 row_max defect on
-// one instant. Keep the recorded difference visible and hold every range
+// one instant, with the value of whichever row the block laid out first (it changes with the text of the
+// request, so any value is accepted for this series and instant). Hold every range
 // and every other value to Loki (semantics/last-over-time-vl149-row-max-wrong-row).
 func storedIntegerRowMaxDifference(version, q, kind string, d metricDiff) bool {
 	return version == "v1.49.0" && kind == "instant" &&
 		q == `last_over_time({job="smi"} | unwrap latency [5m])` &&
-		len(d.classes) == 1 && d.classes["writes another value"] ==
-		`{app="api",detected_level="info",job="smi",pod="i",service_name="api",} at 1767225600.000: 25, Loki 2944`
+		len(d.classes) == 1 && strings.HasPrefix(d.classes["writes another value"],
+		`{app="api",detected_level="info",job="smi",pod="i",service_name="api",} at 1767225600.000: `) &&
+		strings.HasSuffix(d.classes["writes another value"], `, Loki 2944`)
 }
 
 // tieValueOnly reports whether every difference of d is a value: the only one firstLastTies and rowMaxV149 accept.

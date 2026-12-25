@@ -717,7 +717,7 @@ func recordMissingMetricAnswers(t *testing.T, path string, queries []metricQuery
 		if c != nil {
 			_, lacks = metricRecordVersions(c)
 		}
-		if c == nil || c.Inputs != mq.inputsHash() || again[mq.q] || len(lacks) > 0 {
+		if c == nil || c.Inputs != mq.inputsHash() || again[strings.TrimSpace(mq.q)] || len(lacks) > 0 {
 			missing = append(missing, mq)
 		}
 	}
