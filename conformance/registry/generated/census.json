@@ -47,6 +47,10 @@
     "drilldown/pattern-response-set-residual | compare:observed",
     "drilldown/pattern-response-set-residual | gap:open",
     "drilldown/pattern-response-set-residual | query",
+    "drilldown/patterns-cold-wide-ask | compare:observed",
+    "drilldown/patterns-cold-wide-ask | gap:documented",
+    "drilldown/patterns-cold-wide-ask | perf",
+    "drilldown/patterns-cold-wide-ask | query",
     "drilldown/patterns-counts-tier-step-buckets | compare:observed",
     "drilldown/patterns-counts-tier-step-buckets | gap:fixed",
     "drilldown/patterns-counts-tier-step-buckets | perf",
@@ -3380,6 +3384,7 @@
     "internal/proxy/patterns_cancel_test.go | loki_api_v1_patterns",
     "internal/proxy/patterns_cancel_test.go | patterns-loki-mining",
     "internal/proxy/patterns_cancel_test.go | semantics/patterns-stop-when-the-client-leaves",
+    "internal/proxy/patterns_chunks_test.go | drilldown/patterns-cold-wide-ask",
     "internal/proxy/patterns_chunks_test.go | drilldown/patterns-dp-environment",
     "internal/proxy/patterns_chunks_test.go | drilldown/patterns-dp-level-selector",
     "internal/proxy/patterns_chunks_test.go | drilldown/patterns-dp-service-plain",
@@ -5401,7 +5406,7 @@
     "case_consumers": {
       "any": 66,
       "api": 134,
-      "drilldown": 89,
+      "drilldown": 90,
       "explore": 398,
       "grafana-datasource": 5,
       "operator": 29
@@ -5428,10 +5433,10 @@
       "pipeline_error": 16,
       "ranked_values": 2
     },
-    "shape_covers_distinct": 182,
+    "shape_covers_distinct": 183,
     "shapes_path_only": 10,
     "unwired_items": 175,
-    "wired_items": 706
+    "wired_items": 707
   },
   "gates": [
     "A/B shape selection",

@@ -327,6 +327,9 @@
       "internal/proxy/drilldown_budget_gates_test.go",
       "internal/proxy/drilldown_budget_harness_test.go"
     ],
+    "drilldown/patterns-cold-wide-ask": [
+      "internal/proxy/patterns_chunks_test.go"
+    ],
     "drilldown/patterns-counts-tier-step-buckets": [
       "internal/proxy/patterns_multitenant_version_test.go",
       "internal/proxy/patterns_sample_end_test.go",
@@ -4745,7 +4748,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 996,
+  "registry_items": 997,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -7148,6 +7151,7 @@
       "semantics/patterns-stop-when-the-client-leaves"
     ],
     "internal/proxy/patterns_chunks_test.go": [
+      "drilldown/patterns-cold-wide-ask",
       "drilldown/patterns-dp-environment",
       "drilldown/patterns-dp-level-selector",
       "drilldown/patterns-dp-service-plain",
@@ -10865,5 +10869,5 @@
     "versions/capabilities-floor-vs-matrix",
     "versions/rejected-stats-query-wording-vl-1.47"
   ],
-  "wired_items": 706
+  "wired_items": 707
 }
