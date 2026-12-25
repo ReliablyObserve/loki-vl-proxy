@@ -7,8 +7,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Security
+### Fixed
 
+- A log query over a range the proxy reads in windows (`-query-range-split-interval`, 1h by default) no longer drops
+  the lines at each window's last nanosecond (`hh:59:59.999999999` with hourly windows). Each window ended 1 ns before
+  the next one started and was read from VictoriaLogs with that nanosecond as the end, which VictoriaLogs leaves out, so
+  no window read it: a 3h query answered 306 lines where Loki answers 307. Windows now end where the next one starts,
+  the last one at the request's end, left out as Loki leaves it out. Proven against the Loki engine and real
+  VictoriaLogs v1.49.0 and v1.56.0 (recorded, replayed in CI) for both directions, limits that cut at a window's edge
+  and ranges from 1h to 25h.
+- `/patterns` over a range counted in windows (the counts flow and the sampled flow) counts the lines at each window's
+  last nanosecond too: 181 of 181 lines over 3h on real VictoriaLogs, 178 before. The sampled flow also reads the
+  request's last step whole from the newest window; it extended the oldest window by that step before, so the newest
+  window's last step was cut at the request's end.
+- Answers cached before the fix are not served: `query_range` answers of a log query carry a new key fence
+  (`@window-bounds-v1:`, one cold answer per cached request) and `/patterns` answers move to `patterns:v8:` and
+  `patterns:v7-selector:`. Window cache entries keep their keys: each holds the rows of the bounds in its key, which
+  differ for the windows whose reads changed.
+
+## [2.495.5] - 2026-12-24
+
+### Changed
+
+- The pull request perf gate (`perf-smoke`, `--over-2x-loki fail`) also fails a cold or warm row that is above 2x Loki
+  with no 50 ms floor and slower than the base build beyond noise (30%) and by at least 10 ms, with the PR time at least
+  10 ms (the one guard against 1-3 ms jitter), only after the shape's re-measure repeated it (a warm row the confirm pass replaced, a cold row whose flushed samples were taken); the refresh pass is not judged. Before, a row
+  such as a 24 ms base, a 72 ms PR and a 5 ms Loki (14x Loki, 3x the base) passed as "known, within noise of base",
+  because the gate's slowdown test needed 100 ms and the above-2x test 50 ms. The decision core of `bench/ab/over2x.py`'s
+  `gate` is now a Go package (`bench/ab/gate`, run through `bench/cmd/gate2x` behind a thin Python adapter); with the
+  new rule off it returns byte-for-byte what the Python function returned on 1711 recorded and hostile inputs (six
+  perf-smoke runs, the daily run of 2026-12-21, the committed result and profile fixtures, mutated and random
+  two-profile summaries). The `perf-smoke` fan-in job gets a `setup-go` step for it. Variant A
+  (PR above twice the base) stays behind `OverBaseVariant`, tested.
+
+## [2.495.4] - 2026-12-24
+
+### Security
 - The visual-proof montage step no longer uses Pillow. Its Python script (`bench/visual/montage.py`) is replaced by a Go
   command in the benchmark module (`bench/visual/montage`), so `bench/visual/requirements.txt` and the hash-locked
   `pip install` of the visual-smoke job are gone, which closes the open Pillow advisory (GHSA-rr9w-vmjp-9cg9, no
