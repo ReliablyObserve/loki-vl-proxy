@@ -40,8 +40,32 @@ why: |
   Cost hazard, measured before this fix on VictoriaLogs (24h, median of 7): a count of the lines that write a key
   twice took 6 to 15 times the handlers' read on busy services, a bounded distinct-line count 1.8 to 2.8 times, and
   the identity route's line read alone 4 to 6 times Loki's cold answer. The fix asks that count once per request
-  beside the unterminated-quote screen and keeps its clean verdict per settled hour; whether that stays within 2x Loki
-  on a busy dup-free selector is the open measurement of this change (see the PR's A/B), not a result.
+  beside the unterminated-quote screen and keeps its clean verdict per settled hour.
+
+  Performance exception (owner decision 2026-12-25, performance only: the answer equals Loki's on every cell).
+  Measured on the stack (Loki 3.7.10 flushed to its store, 48 h seeded in Loki and VictoriaLogs, windows ending 25 s
+  before now and moved forward on every request, 20 requests, p50 in ms, VictoriaLogs calls in brackets):
+    - dirty, a window shifted forward: 1h 5.2 (3), 6h 5.6 (3), 24h 6.4 (3); Loki 2.3, 2.3, 2.7; Loki on a new step 4.9,
+      6.8, 9.0; main 28.6, 29.0, 28.9 with a wrong answer.
+    - strict, shifted: 1h 7.2 (5), 6h 7.7 (5), 24h 7.9 (5); Loki 3.2, 3.5, 4.2; Loki on a new step 6.8, 8.2, 9.9; main
+      5.7, 5.9, 5.3 with a wrong answer.
+    - cold, the first request after a restart (p50 of 20 restarts): dirty 35.3 / 36.1 / 44.2 with 11 calls, strict 9.8 /
+      11.2 / 17.9 with 10 calls; main 3 calls, with a wrong answer.
+  That is about 1.9 to 2.5 times a warm Loki on the same window and about 1 times a Loki asked on a new step; the cold
+  path costs the calls that make the answer exact. Critical path of a cold 24h strict request: the stats read of the
+  grouped labels (15 ms, the floor, in parallel with a 20 ms distinct-line read on a dirty window), then the per-hour
+  counts, the stored-field listings (0.6 to 1.2 ms each when asked directly) and the final stats read; a warm shifted
+  request runs the same reads in two rounds, and the time over a warm Loki is the round trips through the proxy, not
+  the time VictoriaLogs takes.
+  Cheaper options tried and why they stay out: folding the distinct-line list into the per-hour count (a per-hour cut of
+  a combined read is not exact, so no per-hour count could be kept); listing the stored fields beside the bound (the
+  window the later read asks is not known then, and a window-wide listing reads what the extent cache already holds);
+  keeping a "held" proof of the stored fields over a moved window (a field stored by a late row would pass as held).
+  Kept: the settled part of the hour that holds the freshness edge keeps its verdicts and counts, a kept count past the
+  budget settles a window with no read, and a query found neutral on its last request is read beside its checks (a hint
+  in the replica's memory, its answer used only when the checks prove the window neutral).
+  Re-open when: a stats read that starts in the first round beside the counts (kept only if the checks prove it
+  exact), or fewer rounds for the strict route, bring a warm shifted request to twice a warm Loki.
 
   Residuals, each its own open case: `semantics/logfmt-duplicate-key-residuals` (a key written once in a spelling the
   proxy does not fold, mixed hyphen spellings, the merged split answer's series limit, a flagged window past the
@@ -70,6 +94,8 @@ perf:
   max_ratio: 2.0
   target_ratio: 1.0
   modes: [cold, warm, refresh]
-  locked: false
-  locked_since: null
-  effort_exception: null
+  locked: true
+  locked_since: '2026-12-25'
+  effort_exception:
+    reason: 'owner decision 2026-12-25, performance only (answers equal Loki). A warm shifted dirty or strict window runs 1.9 to 2.5 times a warm Loki (dirty 5.2 / 5.6 / 6.4 ms at 1h / 6h / 24h against 2.3 / 2.3 / 2.7; strict 7.2 / 7.7 / 7.9 against 3.2 / 3.5 / 4.2) and about 1 times a Loki asked on a new step; the cold first request costs 10 to 11 calls (dirty 35 to 44 ms, strict 10 to 18 ms) against main''s 3 calls, whose answer is wrong. The remaining time is round trips through the proxy, not VictoriaLogs'
+    follow_up: 'a stats read that starts in the first round beside the counts, kept only if the checks prove it exact, or fewer rounds for the strict route; re-open when a warm shifted request can reach twice a warm Loki'
