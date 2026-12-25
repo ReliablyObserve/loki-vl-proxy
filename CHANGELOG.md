@@ -31,6 +31,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   when the retention's lines are within `-patterns-state-max-build-lines`, and a read without the state mines only the
   lines from the hour the retention starts at, as Loki's pattern ingester holds them; an answer read that way while a
   state exists is not kept for a repeat.
+
+### Performance
+
+- A cold `/loki/api/v1/patterns` ask that builds the pattern state no longer waits for the state's snapshot: it is
+  written after the answer, and only its JSON is made under the tenant's lock; the compression and the cache writes
+  follow it, at gzip's fastest level (any reader reads it, the snapshot format is unchanged). The answer from a state
+  keeps a pattern's steps as pairs until the answer keeps the pattern, so the many patterns under Loki's 30-line
+  minimum no longer each take a row of steps (a state of a million lines and 48,000 streams answers in 42 ms, not
+  131 ms).
+
+## [2.496.0] - 2026-12-25
+
+### Fixed
+
 - A log query over a range the proxy reads in windows (`-query-range-split-interval`, 1h by default) no longer drops
   the lines at each window's last nanosecond (`hh:59:59.999999999` with hourly windows). Each window ended 1 ns before
   the next one started and was read from VictoriaLogs with that nanosecond as the end, which VictoriaLogs leaves out, so
@@ -46,15 +60,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`@window-bounds-v1:`, one cold answer per cached request) and `/patterns` answers move to `patterns:v8:` and
   `patterns:v7-selector:`. Window cache entries keep their keys: each holds the rows of the bounds in its key, which
   differ for the windows whose reads changed.
-
-### Performance
-
-- A cold `/loki/api/v1/patterns` ask that builds the pattern state no longer waits for the state's snapshot: it is
-  written after the answer, and only its JSON is made under the tenant's lock; the compression and the cache writes
-  follow it, at gzip's fastest level (any reader reads it, the snapshot format is unchanged). The answer from a state
-  keeps a pattern's steps as pairs until the answer keeps the pattern, so the many patterns under Loki's 30-line
-  minimum no longer each take a row of steps (a state of a million lines and 48,000 streams answers in 42 ms, not
-  131 ms).
 
 ## [2.495.5] - 2026-12-24
 
