@@ -385,7 +385,7 @@ func (p *Proxy) handlePatterns(w http.ResponseWriter, r *http.Request) {
 			denseWindowing := p.supportsDensePatternWindowingForRequest(r)
 			startNs, endNs, splitInterval, perWindowLimit, secondPassCap, ok := patternWindowedSamplingConfig(startParam, endParam, stepParam, sourceLimit, denseWindowing)
 			if ok {
-				windows := splitQueryRangeWindowsWithOptions(startNs, endNs, splitInterval, "backward", true)
+				windows := halfOpenQueryRangeWindows(splitQueryRangeWindowsWithOptions(startNs, endNs, splitInterval, "backward", true), endNs)
 				if len(windows) > 1 {
 					windowEntries, windowSuccesses, windowDiag := p.fetchPatternsFromWindows(r, logsqlQuery, readQuery, sourceLimit, perWindowLimit, secondPassCap, windows, stepParam, patternLimit)
 					diag.sourceLinesRequested += windowDiag.sourceLinesRequested
@@ -573,11 +573,19 @@ func (p *Proxy) fetchPatternsFromWindows(
 	results := make([]windowResult, 0, len(windows))
 	var mu sync.Mutex
 
+	// The newest window (whichever end of windows it is: they come newest first) also reads the request's last step
+	// whole, so the step the range ends in is counted with all its lines.
+	var newestEnd int64
+	for i, w := range windows {
+		if i == 0 || w.endNs > newestEnd {
+			newestEnd = w.endNs
+		}
+	}
 	fetchWindow := func(window queryRangeWindow, limit int, cacheable bool) ([]patternResultEntry, patternExtractionStats, bool, bool) {
 		params := cloneURLValues(baseParams)
 		params.Set("start", strconv.FormatInt(window.startNs, 10))
 		endNs := window.endNs
-		if len(windows) > 0 && window.endNs == windows[len(windows)-1].endNs {
+		if len(windows) > 0 && window.endNs == newestEnd {
 			stepNs := int64(parsePatternStepSeconds(stepParam)) * int64(time.Second)
 			if stepNs <= 0 {
 				stepNs = 1
@@ -850,10 +858,13 @@ func parsePatternSourceLineLimit(raw, startParam, endParam, stepParam string) in
 	return estimate
 }
 
-// Retire answers that could hold only retention after a failed history read.
+// Retire answers that could hold only retention after a failed history read
+// (v7), and answers counted from windows that left out each interior window's
+// last nanosecond (v8, 2026-12-24, semantics/query-range-window-last-nanosecond:
+// answers are kept for patternsCacheRetention, so no TTL retires them).
 // The same versions protect peer replies, snapshots and compatibility keys.
 // Complete counted windows have their own unchanged keys.
-const patternsCacheKeyPrefix = "patterns:v7:"
+const patternsCacheKeyPrefix = "patterns:v8:"
 
 // patternsKeyPrefix is the prefix of this proxy's /patterns answer keys: under -patterns-scope=selector a prefix
 // of its own, so answers mined per stream (Loki's) and per selector are never served for each other.
@@ -880,7 +891,7 @@ func (p *Proxy) patternAnswerGateKey() string {
 
 func (p *Proxy) patternsKeyPrefix() string {
 	if p.patternsSelectorScope {
-		return "patterns:v6-selector:"
+		return "patterns:v7-selector:" // v7: the window bounds of 2026-12-24, as patternsCacheKeyPrefix
 	}
 	return patternsCacheKeyPrefix
 }

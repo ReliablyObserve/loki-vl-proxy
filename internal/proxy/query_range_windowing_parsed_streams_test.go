@@ -76,7 +76,7 @@ func newParsedStreamsVLBackend(t *testing.T, rows []parsedStreamsFixtureRow, log
 
 		selected := make([]parsedStreamsFixtureRow, 0, len(rows))
 		for _, row := range rows {
-			if row.ts < startNs || row.ts > endNs {
+			if row.ts < startNs || row.ts >= endNs { // VictoriaLogs reads [start, end)
 				continue
 			}
 			if strings.Contains(query, "status:>=400") {

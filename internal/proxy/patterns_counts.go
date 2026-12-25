@@ -303,7 +303,8 @@ func (p *Proxy) patternsFromCounts(r *http.Request, query, startParam, endParam,
 	if readStart >= readEnd {
 		return nil, true
 	}
-	windows := patternCountsWindows(readStart, readEnd)
+	// VictoriaLogs reads a window up to its end left out: each window ends where the next one starts.
+	windows := halfOpenQueryRangeWindows(patternCountsWindows(readStart, readEnd), readEnd)
 	inputs := make([]patternWindowInputs, len(windows))
 	oks := make([]bool, len(windows))
 	if len(windows) == 1 {
@@ -503,7 +504,8 @@ func (p *Proxy) readPatternCountRows(ctx context.Context, q *logsql.Query, start
 	return p.readPatternAnswer(ctx, q, startNs, endNs, func(body io.Reader) error { return scanPatternRows(body, maxRows, read) })
 }
 
-// readPatternAnswer runs a query of the patterns flow over [startNs, endNs] and hands its answer to scan.
+// readPatternAnswer runs a query of the patterns flow over [startNs, endNs), VictoriaLogs leaving the end out, and hands
+// its answer to scan.
 func (p *Proxy) readPatternAnswer(ctx context.Context, q *logsql.Query, startNs, endNs int64, scan func(io.Reader) error) error {
 	if err := ctx.Err(); err != nil {
 		// The request ended: nothing is sent (see readPatternRows).
