@@ -27,12 +27,14 @@ type request struct {
 func main() {
 	in := bufio.NewReaderSize(os.Stdin, 1<<20)
 	out := bufio.NewWriter(os.Stdout)
-	defer out.Flush()
+	defer func() { _ = out.Flush() }()
 	for {
 		line, err := in.ReadBytes('\n')
 		if len(bytes.TrimSpace(line)) > 0 {
 			fmt.Fprintln(out, answer(line))
-			out.Flush()
+			if out.Flush() != nil {
+				return
+			}
 		}
 		if err != nil {
 			return

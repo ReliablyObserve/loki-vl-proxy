@@ -3189,6 +3189,19 @@ func validateOwnLimitStatus(cfg proxyRuntimeConfig) error {
 	return nil
 }
 
+// validatePatternsLokiModel checks the two flags that set the retention and chunk age of Loki's pattern ingester.
+func validatePatternsLokiModel(cfg proxyRuntimeConfig) error {
+	if cfg.patternsLokiRetainFor < 0 || cfg.patternsLokiRetainFor > 7*24*time.Hour {
+		return fmt.Errorf("invalid -patterns-loki-retain-for: %s (must be between 0, Loki's 3h, and 168h)", cfg.patternsLokiRetainFor)
+	}
+	if cfg.patternsLokiMaxChunkAge < 0 || cfg.patternsLokiMaxChunkAge > 24*time.Hour ||
+		cfg.patternsLokiMaxChunkAge != 0 && cfg.patternsLokiRetainFor != 0 && cfg.patternsLokiMaxChunkAge > cfg.patternsLokiRetainFor ||
+		cfg.patternsLokiMaxChunkAge != 0 && cfg.patternsLokiRetainFor == 0 && cfg.patternsLokiMaxChunkAge > 3*time.Hour {
+		return fmt.Errorf("invalid -patterns-loki-max-chunk-age: %s (must be between 0, Loki's 1h, and 24h, and at most -patterns-loki-retain-for)", cfg.patternsLokiMaxChunkAge)
+	}
+	return nil
+}
+
 func validateExecutionLimits(cfg proxyRuntimeConfig) error {
 	for _, limit := range []struct {
 		flag  string
@@ -3296,13 +3309,8 @@ func validateExecutionLimits(cfg proxyRuntimeConfig) error {
 	if cfg.fleetFlightMaxJoiners < 0 {
 		return fmt.Errorf("invalid -fleet-flight-max-joiners: %d (must be >= 0; 0 uses the default)", cfg.fleetFlightMaxJoiners)
 	}
-	if cfg.patternsLokiRetainFor < 0 || cfg.patternsLokiRetainFor > 7*24*time.Hour {
-		return fmt.Errorf("invalid -patterns-loki-retain-for: %s (must be between 0, Loki's 3h, and 168h)", cfg.patternsLokiRetainFor)
-	}
-	if cfg.patternsLokiMaxChunkAge < 0 || cfg.patternsLokiMaxChunkAge > 24*time.Hour ||
-		cfg.patternsLokiMaxChunkAge != 0 && cfg.patternsLokiRetainFor != 0 && cfg.patternsLokiMaxChunkAge > cfg.patternsLokiRetainFor ||
-		cfg.patternsLokiMaxChunkAge != 0 && cfg.patternsLokiRetainFor == 0 && cfg.patternsLokiMaxChunkAge > 3*time.Hour {
-		return fmt.Errorf("invalid -patterns-loki-max-chunk-age: %s (must be between 0, Loki's 1h, and 24h, and at most -patterns-loki-retain-for)", cfg.patternsLokiMaxChunkAge)
+	if err := validatePatternsLokiModel(cfg); err != nil {
+		return err
 	}
 	if cfg.patternsTrainHorizon < 0 || cfg.patternsTrainHorizon > 7*24*time.Hour {
 		return fmt.Errorf("invalid -patterns-train-horizon: %s (must be between 0, the default, and 168h; a value under 3h trains from Loki's retention)", cfg.patternsTrainHorizon)
