@@ -378,6 +378,7 @@ extraArgs:
   # index-store-max-disk-bytes: "1073741824"   # 1Gi per replica; 0 = off
   # log-order-index-field: "event_seq"  # Optional observation only. Requires the index store.
   # log-order-metadata: "true"  # Use distinct categorized metadata to order complete ties.
+  # log-order-history: "true"   # Allow a bounded reread to select a stable historical page.
   # index-store-memory-bytes: "67108864"       # in-memory tier; one segment holds at most a tenth
   # index-store-tenant-max-bytes: "67108864"   # 64Mi per tenant and replica
   # Restart hand-over of the response cache (needs disk-cache-path; off by default).

@@ -32,6 +32,14 @@ proxy: |
   share labels. This proves membership, not the order of tied messages. Keep the first
   page intact when completeness or coverage cannot be established.
 
+  The separate log-order-history mode allows a bounded verification read
+  for any eligible full page, including a single row. A complete group
+  covering the original identities can exceed the requested page size.
+  Select its prefix in label and then message order. Keep the original
+  page on insufficient budget, saturation, inconsistency or error. This
+  policy defines a stable local order and cannot recover lost writes.
+  Separate response cache keys across all three modes.
+
 implementation:
   - internal/proxy/log_order_metadata.go
   - internal/proxy/log_order_index.go

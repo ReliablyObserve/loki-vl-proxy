@@ -22,7 +22,8 @@ import (
 // particular, raw VL block order and timestamps do not prove write order.
 type logOrderIndex struct {
 	refills, completed                         atomic.Uint64
-	metadata                                   bool
+	historical                                 atomic.Uint64
+	metadata, history                          bool
 	reused, sorted, unresolved, duplicates     atomic.Uint64
 	slots                                      [64]sync.Mutex
 	field                                      string
@@ -36,6 +37,9 @@ func (idx *logOrderIndex) writeMetrics(w io.Writer) {
 	if idx.metadata {
 		const key = "loki_vl_proxy_log_order_groups_total"
 		fmt.Fprintf(w, "# TYPE %s counter\n", key)
+		if idx.history {
+			fmt.Fprintf(w, "%s{result=\"historical\"} %d\n", key, idx.historical.Load())
+		}
 		for result, n := range map[string]uint64{"reused": idx.reused.Load(), "sorted": idx.sorted.Load(), "unresolved": idx.unresolved.Load(), "deduplicated": idx.duplicates.Load(), "refill": idx.refills.Load(), "completed": idx.completed.Load()} {
 			fmt.Fprintf(w, "%s{result=%q} %d\n", key, result, n)
 		}

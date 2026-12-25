@@ -87,19 +87,19 @@ func validMetadataOrder(keys []string, positions []byte) bool {
 	return true
 }
 
-func (o *logOrderObservation) applyMetadata(p *Proxy, r *http.Request, streams []map[string]any) {
+func (o *logOrderObservation) applyMetadata(p *Proxy, r *http.Request, streams []map[string]any) bool {
 	if o == nil || !o.index.metadata || o.invalid || o.count > o.limit || o.count < 2 || len(streams) != 1 || r.Context().Err() != nil {
-		return
+		return false
 	}
 	values, _ := streams[0]["values"].([]any)
 	base, _ := streams[0]["stream"].(map[string]string)
 	if len(values) != o.count {
-		return
+		return false
 	}
 	keys, repeated := fullOrderKeys(base, values, o.stamp, o.keyBytes)
 	if keys == nil {
 		o.index.unresolved.Add(1)
-		return
+		return false
 	}
 	if repeated {
 		// Equal keys lack an ingestion ordinal. Preserve their relative order
@@ -108,17 +108,18 @@ func (o *logOrderObservation) applyMetadata(p *Proxy, r *http.Request, streams [
 		if !slices.IsSorted(keys) {
 			streams[0]["values"] = permutedValues(values, localOrder(keys))
 		}
-		return
+		return true
 	}
 	if o.count == o.limit && slices.IsSorted(keys) {
-		return
+		return true
 	}
 	pos := o.positions(p, r, keys)
 	if pos == nil {
 		o.index.unresolved.Add(1)
-		return
+		return false
 	}
 	streams[0]["values"] = permutedValues(values, pos)
+	return true
 }
 
 func permutedValues(values []any, pos []byte) []any {
@@ -192,7 +193,7 @@ func (o *logOrderObservation) metadataKey(p *Proxy, r *http.Request) string {
 // determines the page. A second read may replace the first only if it
 // independently proves a complete group with a unique result.
 func (o *logOrderObservation) orderedPage(p *Proxy, r *http.Request, params url.Values, streams []map[string]any) []map[string]any {
-	if o == nil || !o.index.metadata || o.invalid || len(streams) != 1 || o.count < 2 {
+	if o == nil || !o.index.metadata || o.invalid || len(streams) != 1 || o.count < 1 || (o.count == 1 && !o.index.history) {
 		return streams
 	}
 	if o.count < o.limit {
@@ -210,7 +211,7 @@ func (o *logOrderObservation) orderedPage(p *Proxy, r *http.Request, params url.
 	if n <= o.limit || len(o.raw) != o.limit {
 		return streams
 	}
-	if !o.hasRepeatedRow() {
+	if !o.index.history && !o.hasRepeatedRow() {
 		// Sorting the selected entries never adds a row from beyond the page.
 		// A reread can only shorten the page if a stored row is repeated.
 		o.applyMetadata(p, r, streams)
@@ -232,20 +233,31 @@ func (o *logOrderObservation) orderedPage(p *Proxy, r *http.Request, params url.
 	if err != nil || !candidate.coversPage(o) || len(full) != 1 || r.Context().Err() != nil {
 		return streams
 	}
-	// Coverage proves membership independently of any remaining order ties.
-	candidate.applyMetadata(p, r, full)
-	values, _ := full[0]["values"].([]any)
-	if len(values) != candidate.count {
+	// Repeated identities retain the buffered decoder's message order. This
+	// defines a reproducible prefix, not a reconstruction of insertion order.
+	if candidate.count > o.limit && !o.index.history {
 		return streams
+	}
+	ordered := candidate.applyMetadata(p, r, full)
+	values, _ := full[0]["values"].([]any)
+	if len(values) != candidate.count || r.Context().Err() != nil {
+		return streams
+	}
+	if len(values) > o.limit {
+		if !ordered {
+			return streams
+		}
+		full[0]["values"] = values[:o.limit]
+		o.index.historical.Add(1)
 	}
 	o.index.completed.Add(1)
 	return full
 }
 
 // A complete group can replace the page only if it preserves every observed
-// identity and fits without truncation. Publication can change between reads.
+// identity. Only historical mode can select a prefix of a larger group.
 func (o *logOrderObservation) coversPage(page *logOrderObservation) bool {
-	if o.invalid || o.stamp != page.stamp || o.stream != page.stream || o.count < 1 || o.count >= o.limit || o.count > page.limit || o.count > len(o.raw) || len(o.raw) < page.limit || len(page.raw) != page.limit {
+	if o.invalid || o.stamp != page.stamp || o.stream != page.stream || o.count < 1 || o.count >= o.limit || o.count > len(o.raw) || len(o.raw) < page.limit || len(page.raw) != page.limit {
 		return false
 	}
 	for _, digest := range page.raw {

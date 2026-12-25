@@ -39,6 +39,7 @@ helm upgrade --install loki-vl-proxy oci://ghcr.io/reliablyobserve/charts/loki-v
 | `extraArgs.index-store-max-disk-bytes` | `1073741824` | Disk budget of the index store `<disk-cache-path>.index` for high-cardinality label value buckets (needs the disk cache); size the volume for both; `0` turns it off |
 | `extraArgs.log-order-index-field` | empty | Observe source sequence values in the index store without changing log order. Requires a non-stream unsigned decimal field and disk cache. |
 | `extraArgs.log-order-metadata` | `false` | Order complete log ties by distinct full labels on buffered categorized reads. No sequence field required. |
+| `extraArgs.log-order-history` | `false` | Enable metadata ordering and deterministic selection from a verified complete group. May add a bounded read. Does not recover ingestion order. |
 | `extraArgs.rate-limit-per-second` / `extraArgs.rate-limit-burst` | `50` / `100` | Per-client (source IP) token bucket; `rate-limit-per-second=0` disables it |
 | `extraArgs.server.register-instrumentation` | `true` | Serve `/metrics` (the binary default is `false`) |
 | `extraArgs.metrics-listen` | `:9091` | Dedicated `/metrics` listener, exposed as the `metrics` Service port |

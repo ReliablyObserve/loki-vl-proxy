@@ -425,3 +425,91 @@ func TestLogOrderMetadataKeyReuse(t *testing.T) {
 		}
 	}
 }
+
+// conformance: log-order-observation
+func TestLogOrderHistoricalPage(t *testing.T) {
+	a, b, c, d := orderFixture("1", "a"), orderFixture("1", "b"), orderFixture("2", "c"), orderFixture("0", "d")
+	for _, direction := range []string{"forward", "backward"} {
+		for _, tc := range []struct {
+			name, first, full, want string
+			pages, calls            int
+		}{
+			{"missing prefix", c + b, d + c + b + a, "da", 3, 2},
+			{"different layout", b + a, a + b + c + d, "da", 3, 2},
+			{"copies", c + c, c + b + c + d + a, "da", 3, 2},
+			{"changed stream contents", c + b, d + c + a, "bc", 3, 2},
+			{"at bound", c + b, d + c + b + a, "bc", 2, 2},
+			{"budget", c + b, d + c + b + a, "bc", 1, 1},
+			{"different timestamp", c + b, c + b + strings.Replace(d, "000000001", "000000002", 1), "bc", 3, 2},
+		} {
+			t.Run(direction+"/"+tc.name, func(t *testing.T) {
+				var calls atomic.Int32
+				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					if calls.Add(1) == 1 {
+						_, _ = io.WriteString(w, tc.first)
+						return
+					}
+					if r.FormValue("limit") != fmt.Sprint(tc.pages*2) {
+						t.Error("wrong refill limit")
+					}
+					_, _ = io.WriteString(w, tc.full)
+				}))
+				defer server.Close()
+				p := newGuardTestProxy(t, Config{BackendURL: server.URL, LogOrderHistory: true, EmitStructuredMetadata: true, LabelFilterRefillMaxPages: tc.pages})
+				w := httptest.NewRecorder()
+				r := httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range?limit=2&direction="+direction+"&query="+url.QueryEscape(orderSelector), nil)
+				r.Header.Set("X-Loki-Response-Encoding-Flags", "categorize-labels")
+				p.proxyLogQuery(w, r, orderSelector)
+				if got := pageMessages(t, w); got != tc.want || int(calls.Load()) != tc.calls || w.Code != 200 {
+					t.Fatalf("got %q status %d calls %d", got, w.Code, calls.Load())
+				}
+			})
+		}
+	}
+}
+
+// conformance: log-order-observation
+func TestLogOrderHistoryBudgetAndCache(t *testing.T) {
+	var calls atomic.Int32
+	a, b := orderFixture("0", "a"), orderFixture("1", "b")
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		switch r.FormValue("limit") {
+		case "1":
+			_, _ = io.WriteString(w, b)
+		case "3":
+			_, _ = io.WriteString(w, b+a)
+		default:
+			t.Error("read escaped the three-row cap")
+		}
+	}))
+	defer backend.Close()
+	r := httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range?limit=1&query="+url.QueryEscape(orderSelector), nil)
+	r.Header.Set("X-Loki-Response-Encoding-Flags", "categorize-labels")
+	profiles := map[string]bool{}
+	for _, cfg := range []Config{{}, {LogOrderMetadata: true}, {LogOrderHistory: true}} {
+		cfg.BackendURL = backend.URL
+		cfg.EmitStructuredMetadata = true
+		cfg.ExecutionLimits.MaxEntriesLimitPerQuery = 3
+		cfg.LabelFilterRefillMaxPages = 8
+		p := newGuardTestProxy(t, cfg)
+		key := p.queryRangeCacheKey(r, orderSelector)
+		if profiles[key] {
+			t.Fatal("shared response key across order modes")
+		}
+		profiles[key] = true
+		calls.Store(0)
+		w := httptest.NewRecorder()
+		p.proxyLogQuery(w, r, orderSelector)
+		want, reads := "b", int32(1)
+		if cfg.LogOrderHistory {
+			want, reads = "a", 2
+			if p.logOrder.historical.Load() != 1 {
+				t.Error("missing deterministic selection")
+			}
+		}
+		if got := pageMessages(t, w); got != want || calls.Load() != reads || w.Code != 200 {
+			t.Fatalf("mode %t got %q calls %d status %d", cfg.LogOrderHistory, got, calls.Load(), w.Code)
+		}
+	}
+}

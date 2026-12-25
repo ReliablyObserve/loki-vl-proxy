@@ -254,6 +254,7 @@ type proxyRuntimeConfig struct {
 	extraLabelFieldsCSV                 string
 	logOrderIndexField                  string
 	logOrderMetadata                    bool
+	logOrderHistory                     bool
 	labelValuesIndexedCache             bool
 	labelValuesHotLimit                 int
 	labelValuesIndexMaxEntries          int
@@ -995,6 +996,7 @@ func run(
 	streamFieldsCSV := fs.String("stream-fields", "", `Comma-separated VL _stream_fields labels for stream selector optimization (e.g., "app,env,namespace")`)
 	extraLabelFieldsCSV := fs.String("extra-label-fields", "", `Comma-separated additional VL field names exposed on /labels and eligible for alias resolution (for example "host.id,custom.stage.name")`)
 	logOrderMetadata := fs.Bool("log-order-metadata", false, "Order complete categorized ties by their distinct full labels and cache validated permutations")
+	logOrderHistory := fs.Bool("log-order-history", false, "Select a deterministic page from verified complete historical log ties (implies log-order-metadata)")
 	logOrderIndexField := fs.String("log-order-index-field", "", "Observe numeric log order for complete ties in the index store without changing responses")
 	labelValuesIndexedCache := fs.Bool("label-values-indexed-cache", false, "Enable indexed browse cache for /loki/api/v1/label/{name}/values (hot subset first for empty-query requests)")
 	labelValuesHotLimit := fs.Int("label-values-hot-limit", 200, "Default number of label values returned for empty-query browse requests when indexed cache is enabled")
@@ -1392,6 +1394,7 @@ func run(
 			extraLabelFieldsCSV:                 envCfg.extraLabelFields,
 			logOrderIndexField:                  *logOrderIndexField,
 			logOrderMetadata:                    *logOrderMetadata,
+			logOrderHistory:                     *logOrderHistory,
 			labelValuesIndexedCache:             *labelValuesIndexedCache,
 			labelValuesHotLimit:                 *labelValuesHotLimit,
 			labelValuesIndexMaxEntries:          *labelValuesIndexMaxEntries,
@@ -3035,6 +3038,7 @@ func buildProxyConfig(cfg proxyRuntimeConfig) (proxy.Config, error) {
 		ExtraLabelFields:                   parseCSV(cfg.extraLabelFieldsCSV),
 		LogOrderIndexField:                 cfg.logOrderIndexField,
 		LogOrderMetadata:                   cfg.logOrderMetadata,
+		LogOrderHistory:                    cfg.logOrderHistory,
 		LabelValuesIndexedCache:            cfg.labelValuesIndexedCache,
 		LabelValuesHotLimit:                cfg.labelValuesHotLimit,
 		LabelValuesIndexMaxEntries:         cfg.labelValuesIndexMaxEntries,
