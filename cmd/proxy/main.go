@@ -255,6 +255,7 @@ type proxyRuntimeConfig struct {
 	logOrderIndexField                  string
 	logOrderMetadata                    bool
 	logOrderHistory                     bool
+	logOrderHistoryMaxPages             int
 	labelValuesIndexedCache             bool
 	labelValuesHotLimit                 int
 	labelValuesIndexMaxEntries          int
@@ -996,6 +997,7 @@ func run(
 	streamFieldsCSV := fs.String("stream-fields", "", `Comma-separated VL _stream_fields labels for stream selector optimization (e.g., "app,env,namespace")`)
 	extraLabelFieldsCSV := fs.String("extra-label-fields", "", `Comma-separated additional VL field names exposed on /labels and eligible for alias resolution (for example "host.id,custom.stage.name")`)
 	logOrderMetadata := fs.Bool("log-order-metadata", false, "Order complete categorized ties by their distinct full labels and cache validated permutations")
+	logOrderHistoryMaxPages := fs.Int("log-order-history-max-pages", 16, "Maximum page equivalents in one historical log verification read, subject to row and tenant caps (0 or 1 disables the read)")
 	logOrderHistory := fs.Bool("log-order-history", false, "Select a deterministic page from verified complete historical log ties (implies log-order-metadata)")
 	logOrderIndexField := fs.String("log-order-index-field", "", "Observe numeric log order for complete ties in the index store without changing responses")
 	labelValuesIndexedCache := fs.Bool("label-values-indexed-cache", false, "Enable indexed browse cache for /loki/api/v1/label/{name}/values (hot subset first for empty-query requests)")
@@ -1395,6 +1397,7 @@ func run(
 			logOrderIndexField:                  *logOrderIndexField,
 			logOrderMetadata:                    *logOrderMetadata,
 			logOrderHistory:                     *logOrderHistory,
+			logOrderHistoryMaxPages:             *logOrderHistoryMaxPages,
 			labelValuesIndexedCache:             *labelValuesIndexedCache,
 			labelValuesHotLimit:                 *labelValuesHotLimit,
 			labelValuesIndexMaxEntries:          *labelValuesIndexMaxEntries,
@@ -3039,6 +3042,7 @@ func buildProxyConfig(cfg proxyRuntimeConfig) (proxy.Config, error) {
 		LogOrderIndexField:                 cfg.logOrderIndexField,
 		LogOrderMetadata:                   cfg.logOrderMetadata,
 		LogOrderHistory:                    cfg.logOrderHistory,
+		LogOrderHistoryMaxPages:            cfg.logOrderHistoryMaxPages,
 		LabelValuesIndexedCache:            cfg.labelValuesIndexedCache,
 		LabelValuesHotLimit:                cfg.labelValuesHotLimit,
 		LabelValuesIndexMaxEntries:         cfg.labelValuesIndexMaxEntries,
@@ -3320,6 +3324,9 @@ func inventoryParallelismConfig(flagValue int) int {
 }
 
 func validateHeavyQueryLimits(cfg proxyRuntimeConfig) error {
+	if cfg.logOrderHistoryMaxPages < 0 {
+		return fmt.Errorf("invalid -log-order-history-max-pages: %d (must be >= 0)", cfg.logOrderHistoryMaxPages)
+	}
 	if cfg.labelFilterRefillMaxPages < 0 {
 		return fmt.Errorf("invalid -label-filter-refill-max-pages: %d (must be >= 0; 0 reads no further page)", cfg.labelFilterRefillMaxPages)
 	}

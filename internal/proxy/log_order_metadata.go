@@ -200,11 +200,15 @@ func (o *logOrderObservation) orderedPage(p *Proxy, r *http.Request, params url.
 		o.applyMetadata(p, r, streams)
 		return streams
 	}
-	if p.labelFilterRefillMaxPages <= 0 || o.limit > o.rowsAllowed {
+	pages := p.labelFilterRefillMaxPages
+	if o.index.history {
+		pages = o.index.historyPages
+	}
+	if pages <= 1 || o.limit > o.rowsAllowed {
 		return streams
 	}
 	// Bound the extra read by both the remaining page budget and tenant cap.
-	n := min(o.rowsAllowed+1, o.limit*min(p.labelFilterRefillMaxPages, o.rowsAllowed))
+	n := min(o.rowsAllowed+1, o.limit*min(pages, o.rowsAllowed))
 	if capRows := p.requestQueryLimits(r.Context()).MaxEntriesLimitPerQuery; capRows > 0 {
 		n = min(n, capRows)
 	}

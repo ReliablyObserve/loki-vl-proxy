@@ -38,7 +38,11 @@ proxy: |
   Select its prefix in label and then message order. Keep the original
   page on insufficient budget, saturation, inconsistency or error. This
   policy defines a stable local order and cannot recover lost writes.
-  Separate response cache keys across all three modes.
+  Separate response cache keys across all three modes and history budgets.
+  In history mode only, log-order-history-max-pages (default 16) bounds
+  one verification request in page equivalents. Zero or one prevents it.
+  Keep tenant and observation limits and normal admission. Label filtering
+  and metadata-only ordering retain their existing refill budget.
 
 implementation:
   - internal/proxy/log_order_metadata.go

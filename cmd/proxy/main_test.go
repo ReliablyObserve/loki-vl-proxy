@@ -2576,6 +2576,16 @@ func TestValidateExecutionLimits_RejectsNegativeAndRaisesFreely(t *testing.T) {
 	}
 }
 
+// conformance: log-order-observation
+func TestLogOrderHistoryMaxPages(t *testing.T) {
+	for _, pages := range []int{-1, 0, 1, 16} {
+		err := validateHeavyQueryLimits(proxyRuntimeConfig{logOrderHistoryMaxPages: pages})
+		if (err != nil) != (pages < 0) || (err != nil && !strings.Contains(err.Error(), "-log-order-history-max-pages")) {
+			t.Fatalf("pages %d: %v", pages, err)
+		}
+	}
+}
+
 func TestValidateLabelFilterRefillMaxPages(t *testing.T) {
 	for pages, ok := range map[int]bool{0: true, 8: true, 32: true, -1: false} {
 		err := validateHeavyQueryLimits(proxyRuntimeConfig{labelFilterRefillMaxPages: pages})

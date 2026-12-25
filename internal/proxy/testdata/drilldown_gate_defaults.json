@@ -177,6 +177,7 @@
     "LogFieldSchema": "legacy",
     "LogLevel": "info",
     "LogOrderHistory": false,
+    "LogOrderHistoryMaxPages": 16,
     "LogOrderIndexField": "",
     "LogOrderMetadata": false,
     "LogQLDottedNames": "auto",

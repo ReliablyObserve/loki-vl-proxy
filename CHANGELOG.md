@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- `-log-order-history` optionally selects a stable page from a complete group of tied log entries. It can add one bounded verification read and does not infer ingestion order.
+- `-log-order-history` optionally selects a stable page from a complete group of tied log entries. It can add one verification read bounded by `-log-order-history-max-pages` (default 16) and does not infer ingestion order.
 - `-log-order-metadata` removes exact duplicate rows and groups categorized log ties by their full labels on buffered reads. A bounded verification read can replace exact copies with missing entries even if the result exactly fills the page. It is off by default.
 - With the disk index enabled, `-log-order-index-field` can compare the order of tied log messages across
   direct buffered reads using an existing numeric source field. It is off by default and leaves responses unchanged.

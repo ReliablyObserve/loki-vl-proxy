@@ -455,7 +455,7 @@ func TestLogOrderHistoricalPage(t *testing.T) {
 					_, _ = io.WriteString(w, tc.full)
 				}))
 				defer server.Close()
-				p := newGuardTestProxy(t, Config{BackendURL: server.URL, LogOrderHistory: true, EmitStructuredMetadata: true, LabelFilterRefillMaxPages: tc.pages})
+				p := newGuardTestProxy(t, Config{BackendURL: server.URL, LogOrderHistory: true, EmitStructuredMetadata: true, LogOrderHistoryMaxPages: tc.pages})
 				w := httptest.NewRecorder()
 				r := httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range?limit=2&direction="+direction+"&query="+url.QueryEscape(orderSelector), nil)
 				r.Header.Set("X-Loki-Response-Encoding-Flags", "categorize-labels")
@@ -487,7 +487,7 @@ func TestLogOrderHistoryBudgetAndCache(t *testing.T) {
 	r := httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range?limit=1&query="+url.QueryEscape(orderSelector), nil)
 	r.Header.Set("X-Loki-Response-Encoding-Flags", "categorize-labels")
 	profiles := map[string]bool{}
-	for _, cfg := range []Config{{}, {LogOrderMetadata: true}, {LogOrderHistory: true}} {
+	for _, cfg := range []Config{{}, {LogOrderMetadata: true}, {LogOrderHistory: true}, {LogOrderHistory: true, LogOrderHistoryMaxPages: 1}, {LogOrderHistory: true, LogOrderHistoryMaxPages: 16}} {
 		cfg.BackendURL = backend.URL
 		cfg.EmitStructuredMetadata = true
 		cfg.ExecutionLimits.MaxEntriesLimitPerQuery = 3
@@ -502,7 +502,7 @@ func TestLogOrderHistoryBudgetAndCache(t *testing.T) {
 		w := httptest.NewRecorder()
 		p.proxyLogQuery(w, r, orderSelector)
 		want, reads := "b", int32(1)
-		if cfg.LogOrderHistory {
+		if cfg.LogOrderHistory && cfg.LogOrderHistoryMaxPages > 1 {
 			want, reads = "a", 2
 			if p.logOrder.historical.Load() != 1 {
 				t.Error("missing deterministic selection")

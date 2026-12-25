@@ -23,6 +23,7 @@ import (
 type logOrderIndex struct {
 	refills, completed                         atomic.Uint64
 	historical                                 atomic.Uint64
+	historyPages                               int
 	metadata, history                          bool
 	reused, sorted, unresolved, duplicates     atomic.Uint64
 	slots                                      [64]sync.Mutex

@@ -174,9 +174,10 @@ type Config struct {
 	// IndexStore is the index layer's store (index_store.go), nil when off.
 	IndexStore *cache.Cache
 	// LogOrderIndexField selects an existing numeric VL field for shadow observations only.
-	LogOrderIndexField string
-	LogOrderMetadata   bool
-	LogOrderHistory    bool
+	LogOrderIndexField      string
+	LogOrderMetadata        bool
+	LogOrderHistory         bool
+	LogOrderHistoryMaxPages int
 	// IndexStoreTenantMaxBytes caps the index store bytes one tenant may
 	// take on a replica (DefaultIndexStoreTenantMaxBytes when 0).
 	IndexStoreTenantMaxBytes int64
@@ -1526,6 +1527,7 @@ func New(cfg Config) (*Proxy, error) {
 		}
 		order.metadata = true
 		order.history = cfg.LogOrderHistory
+		order.historyPages = cfg.LogOrderHistoryMaxPages
 	}
 	if cfg.BasicQueryAnalytics && cfg.EnableQueryAnalytics {
 		return nil, errors.New("basic and detailed query analytics are mutually exclusive")
@@ -3917,7 +3919,8 @@ func (p *Proxy) appendResponseProfileCacheKey(dst []byte, r *http.Request, endpo
 	if query && p.logOrder != nil && p.logOrder.metadata {
 		dst = append(dst, "/meta-order-v1"...)
 		if p.logOrder.history {
-			dst = append(dst, "/history-v1"...)
+			dst = append(dst, "/history-v2-"...)
+			dst = strconv.AppendInt(dst, int64(p.logOrder.historyPages), 10)
 		}
 	}
 	// The profile already classified the Source tag; do not parse it twice.
