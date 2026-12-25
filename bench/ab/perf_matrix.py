@@ -865,7 +865,7 @@ def first_window_correctness(responses, shape, rng, query, secs, step, end, targ
             parsed = body.decode(errors="replace") if status != 200 else None
         if not answer or parsed is None or isinstance(parsed, dict) and parsed.get("warnings"):
             return {**proof, "problem": "measured proxy answer incomplete"}
-        facets = differ.diff(endpoint, ref["status"], decoded, status, parsed,
+        facets = answer_diff(endpoint, ref["status"], decoded, status, parsed, (end, step),
                              limit=shape.get("limit", 0), direction=shape.get("direction", "backward"), query=query,
                              documented_values=shape.get("documented_values"))
         reread_inputs[name] = parsed
@@ -892,7 +892,7 @@ def first_window_correctness(responses, shape, rng, query, secs, step, end, targ
                 targets, shape, query, secs, step, end, tenant, timeout, decoded, builds)
             if reread_gate:
                 reread_facets = {
-                    name: differ.diff(endpoint, again["status"], again["decoded"], responses[name]["reply"][0], parsed,
+                    name: answer_diff(endpoint, again["status"], again["decoded"], responses[name]["reply"][0], parsed, (end, step),
                                       limit=shape.get("limit", 0), direction=shape.get("direction", "backward"),
                                       query=query, documented_values=shape.get("documented_values"))
                     for name, parsed in reread_inputs.items()} if again["complete"] else None
@@ -1166,6 +1166,13 @@ def pattern_fingerprint(data, edge=None):
     request = {"data": data}
     if edge:
         request["end"], request["step"] = int(edge[0]), max(1, int(edge[1] or 1))
+    return patternsig_call(request)
+
+
+def patternsig_call(request):
+    """One request line to the kept patternsig process, its one answer line."""
+    if not _PATTERNSIG:
+        pattern_fingerprint([])
     proc = _PATTERNSIG[0]
     proc.stdin.write(json.dumps(request) + "\n")
     proc.stdin.flush()
@@ -1173,6 +1180,18 @@ def pattern_fingerprint(data, edge=None):
     if not answer or answer.startswith("error:"):
         raise RuntimeError(f"patternsig failed: {answer or 'no answer'}")
     return answer
+
+
+def answer_diff(endpoint, loki_status, loki, status, proxy, edge=None, **kwargs):
+    """The facets of the difference between Loki's answer and a proxy's: parity/differ.diff, except that two /patterns
+    answers are compared by the Go command test/registry/cmd/patternsig with the request's edge (end seconds, step
+    seconds) left out as the fingerprint leaves it, since what Loki answers there follows its own push timeline."""
+    if (endpoint == "patterns" and edge and loki_status == 200 and status == 200
+            and isinstance(loki, dict) and isinstance(proxy, dict)):
+        reply = patternsig_call({"loki": loki.get("data"), "proxy": proxy.get("data"),
+                                 "end": int(edge[0]), "step": max(1, int(edge[1] or 1))})
+        return json.loads(reply)
+    return differ.diff(endpoint, loki_status, loki, status, proxy, **kwargs)
 
 
 def signature(status, body, logs, ranked=False, shape=None, pattern_edge=None):

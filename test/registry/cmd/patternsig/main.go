@@ -15,8 +15,11 @@ import (
 
 type request struct {
 	Data json.RawMessage `json:"data"`
-	End  int64           `json:"end"`
-	Step int64           `json:"step"`
+	// Loki and Proxy, when set, ask for the facets of the difference between the two "data" lists instead of a fingerprint.
+	Loki  json.RawMessage `json:"loki"`
+	Proxy json.RawMessage `json:"proxy"`
+	End   int64           `json:"end"`
+	Step  int64           `json:"step"`
 }
 
 // main answers one request per input line, one fingerprint per output line: the harness keeps one process for a
@@ -46,6 +49,17 @@ func answer(line []byte) string {
 	var cut int64
 	if req.End > 0 {
 		cut = patternsig.EdgeCut(req.End, patternsig.LokiRetainFor, patternsig.LokiMaxChunkAge, req.Step)
+	}
+	if req.Loki != nil || req.Proxy != nil {
+		facets := patternsig.Diff(req.Loki, req.Proxy, cut)
+		if facets == nil {
+			facets = []patternsig.Facet{}
+		}
+		out, err := json.Marshal(facets)
+		if err != nil {
+			return "error: " + err.Error()
+		}
+		return string(out)
 	}
 	sig, err := patternsig.Fingerprint(req.Data, cut)
 	if err != nil {
