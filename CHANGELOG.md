@@ -24,6 +24,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   near now keeps the settled part of its newest hour the same way, so a refresh reads only the rows since the last
   verdict and the rows after the settled edge, and a query the last request found free of such lines is read beside
   its checks on the next request, so a repeat costs one round of reads.
+
+## [2.496.0] - 2026-12-25
+
+### Fixed
+
 - A log query over a range the proxy reads in windows (`-query-range-split-interval`, 1h by default) no longer drops
   the lines at each window's last nanosecond (`hh:59:59.999999999` with hourly windows). Each window ended 1 ns before
   the next one started and was read from VictoriaLogs with that nanosecond as the end, which VictoriaLogs leaves out, so
