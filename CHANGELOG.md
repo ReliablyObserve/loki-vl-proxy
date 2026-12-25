@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - With the disk index enabled, `-log-order-index-field` can compare the order of tied log messages across
   direct buffered reads using an existing numeric source field. It is off by default and leaves responses unchanged.
 
+## [2.496.0] - 2026-12-25
+
 ### Fixed
 
 - A log query over a range the proxy reads in windows (`-query-range-split-interval`, 1h by default) no longer drops
