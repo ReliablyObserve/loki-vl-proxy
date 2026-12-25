@@ -27,8 +27,8 @@ func TestFleet_LogfmtLineBoundEdgeHourReachesPeers(t *testing.T) {
 	rf := fleetReplicationFactor(t)
 	t.Run(fmt.Sprintf("rf=%d", rf), func(t *testing.T) {
 		now := time.Now().UTC()
-		if edge := now.Add(-10 * time.Minute); edge.Sub(edge.Truncate(time.Hour)) < 5*time.Minute {
-			t.Skip("the settled edge is in the first minutes of its hour: no part of it to keep")
+		if edge := now.Add(-10 * time.Minute); edge.Sub(edge.Truncate(time.Hour)) < 2*time.Minute {
+			t.Skip("the settled edge is in the first two minutes of its hour: no part of it to keep")
 		}
 		app := fmt.Sprintf("line-bound-edge-%d", now.UnixNano())
 		s0 := now.Truncate(time.Second).Add(-2*time.Hour - time.Minute)
