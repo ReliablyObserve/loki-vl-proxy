@@ -1065,5 +1065,28 @@
         "case": "drilldown/patterns-mined-differently"
       }
     ]
+  },
+  {
+    "mechanism": "verified-log-order",
+    "package": "internal/proxy",
+    "helper": "verifiedPositions",
+    "uses": [
+      {
+        "family": "query_range",
+        "callers": [
+          "log_order_evidence.go#evidencePage"
+        ],
+        "case": "semantics/verified-log-order",
+        "test": "TestLogOrderVerifiedPeer"
+      }
+    ],
+    "reviews": [
+      {
+        "family": "first and last",
+        "status": "candidate",
+        "reason": "Require full stream identity and writer order before a metric pipeline drops fields.",
+        "case": "semantics/unwrap-first-last-same-nanosecond-ties"
+      }
+    ]
   }
 ]

@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Historical log reads can reuse verified archive or JSON positions across memory, disk and peers when the index store is enabled. Every reuse checks the current group.
+
 - `-log-order-history` optionally selects a stable page from a complete group of tied log entries. It can add one verification read bounded by `-log-order-history-max-pages` (default 16, or 65 with archive or JSON verification) and does not infer ingestion order.
 - Historical log pages can use a trusted writer position in structured metadata with `-log-order-source-field`. The default remains empty.
 - Historical reads can verify tied entries against an ordered JSONL export or a position in the JSON message. The archive requires an independently supplied `-log-order-archive-sha256`. Both options are off by default.

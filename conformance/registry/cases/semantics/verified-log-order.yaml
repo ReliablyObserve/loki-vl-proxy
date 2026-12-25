@@ -1,0 +1,44 @@
+id: semantics/verified-log-order
+title: Verify the order of tied log entries before selecting and displaying a page
+proves:
+  - log-order-observation
+  - loki_api_v1_query_range
+consumer: explore
+why: |
+  At one nanosecond a limit can select different messages even when the
+  complete row sets agree. A peer can carry a position hint only while
+  the current rows and independent writer evidence still confirm it.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: '{app="plain1"}'
+    start: now-6h
+    end: now
+    direction: backward
+    limit: '13'
+  headers:
+    X-Loki-Response-Encoding-Flags: categorize-labels
+  precondition: |
+    A single settled publication of 64 distinct lines in one stream at
+    one nanosecond with three repeated metadata values. Run both directions
+    with and without a matching ordered source export.
+  verify:
+    blocked_by: fixture
+    reason: Requires a controlled single publication and an independent sender export.
+compare:
+  mode: exact
+  fields: [status, data.result]
+  expect: |
+    Compare the selected entries in order, including messages, labels and
+    timestamps. Repeat after disk restart, tenant invalidation and peer fill.
+gap:
+  status: open
+  impact: edge
+  effort: L
+  area: internal/proxy/log_order_evidence.go
+  loki: The published order affects the result.
+  proxy: A missing source position cannot be recovered from equal timestamps.
+  planned_test: TestLogOrderVerifiedIndex, TestLogOrderVerifiedPeer and TestLogOrderVerifiedPageRanks (internal/proxy)
+  note: The index validates hints against a complete current read. It never certifies a missing publication history.
+  clusters: []

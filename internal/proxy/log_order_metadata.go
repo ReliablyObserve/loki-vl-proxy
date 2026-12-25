@@ -197,7 +197,7 @@ func (o *logOrderObservation) orderedPage(p *Proxy, r *http.Request, params url.
 		return streams
 	}
 	if o.count < o.limit {
-		if o.evidencePage(r, streams, o.limit) {
+		if o.evidencePage(p, r, streams, o.limit) {
 			return streams
 		}
 		o.applyMetadata(p, r, streams)
@@ -257,7 +257,7 @@ func (o *logOrderObservation) orderedPage(p *Proxy, r *http.Request, params url.
 }
 
 func (o *logOrderObservation) verifiedPage(p *Proxy, r *http.Request, candidate *logOrderObservation, full []map[string]any) []map[string]any {
-	if candidate.evidencePage(r, full, o.limit) {
+	if candidate.evidencePage(p, r, full, o.limit) {
 		if candidate.count > o.limit {
 			o.index.historical.Add(1)
 		}

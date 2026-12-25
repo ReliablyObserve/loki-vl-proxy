@@ -171,7 +171,7 @@ func messagePosition(msg, field string) (uint64, bool) {
 	return pos, err == nil && found && valid
 }
 
-func (o *logOrderObservation) evidencePage(r *http.Request, streams []map[string]any, limit int) bool {
+func (o *logOrderObservation) evidencePage(p *Proxy, r *http.Request, streams []map[string]any, limit int) bool {
 	e := o.index.evidence
 	if e == nil || o.count < 2 || o.count >= o.limit || len(streams) != 1 || r.Context().Err() != nil {
 		return false
@@ -189,7 +189,7 @@ func (o *logOrderObservation) evidencePage(r *http.Request, streams []map[string
 	if e.groups != nil {
 		archive = e.groups[orderGroup(getOrgID(r.Context()), o.stamp, base)]
 	}
-	pos := e.positions(values, archive)
+	pos := o.verifiedPositions(p, r, values, archive)
 	if pos == nil || r.Context().Err() != nil {
 		o.index.unproven.Add(1)
 		return false
@@ -265,4 +265,74 @@ func (e *orderEvidence) positions(values []any, archive [][32]byte) []byte {
 		}
 	}
 	return pos
+}
+
+const verifiedOrderKind = "verified-log-order-v1"
+
+// Only the permutation is shared. Its scope includes the evidence profile
+// and the ordered raw rows, so replacing a row or changing its slot misses.
+func (o *logOrderObservation) proofKey(p *Proxy, r *http.Request) string {
+	h := sha256.New()
+	h.Write([]byte(o.metadataKey(p, r)))
+	h.Write([]byte(o.index.evidence.profile))
+	h.Write([]byte{0})
+	for _, digest := range o.raw {
+		h.Write(digest[:])
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+func (o *logOrderObservation) verifiedPositions(p *Proxy, r *http.Request, values []any, archive [][32]byte) []byte {
+	e := o.index.evidence
+	if p.indexStore == nil || len(o.raw) != len(values) || len(values) >= len(tiedPageRanks) || (archive == nil && e.field == "") {
+		return e.positions(values, archive)
+	}
+	org := getOrgID(r.Context())
+	key := o.proofKey(p, r)
+	if saved, ok := p.indexStore.get(verifiedOrderKind, org, key, true); ok {
+		if e.confirms(saved, values, archive) {
+			o.index.proofHit.Add(1)
+			// Direction reversal and label ordering mutate the request's slice.
+			return slices.Clone(saved)
+		}
+		o.index.proofInvalid.Add(1)
+	}
+	pos := e.positions(values, archive)
+	if pos != nil && r.Context().Err() == nil && p.indexStore.put(verifiedOrderKind, org, key, slices.Clone(pos), MetadataInventoryEntryTTL) {
+		o.index.proofStored.Add(1)
+	}
+	return pos
+}
+
+// A cached order is only a hint. Prove a bijection against the current
+// archive and/or strictly increasing JSON positions in a single pass.
+func (e *orderEvidence) confirms(saved []byte, values []any, archive [][32]byte) bool {
+	if len(saved) != len(values) || archive != nil && len(archive) != len(values) || archive == nil && e.field == "" {
+		return false
+	}
+	var prev uint64
+	for i, j := range saved {
+		if int(j) >= len(values) {
+			return false
+		}
+		tuple := values[j].([]any)
+		line, ok := tuple[1].(string)
+		if !ok || !utf8.ValidString(line) {
+			return false
+		}
+		if archive != nil {
+			fields := tuple[2].(map[string]any)["structuredMetadata"].(map[string]string)
+			if (archivedLog{line, fields}).fingerprint() != archive[i] {
+				return false
+			}
+		}
+		if e.field != "" {
+			n, ok := messagePosition(line, e.field)
+			if !ok || i > 0 && n <= prev {
+				return false
+			}
+			prev = n
+		}
+	}
+	return true
 }

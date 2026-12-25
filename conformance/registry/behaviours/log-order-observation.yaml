@@ -70,6 +70,11 @@ proxy: |
   equal-timestamp ranks to the selected rows only. Count the sentinel
   against the page budget and tenant cap. Never expose source data from the archive.
 
+  Store only confirmed forward positions in the tiered index. Bind them to
+  the tenant, authorization, source profile and current ordered row digests.
+  Recheck every position on reuse, including after a restart or peer fetch.
+  A stale hint cannot substitute for missing evidence or a complete read.
+
 implementation:
   - internal/proxy/log_order_ranks.go
   - internal/proxy/log_order_evidence.go

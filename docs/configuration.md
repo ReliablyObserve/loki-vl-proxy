@@ -807,6 +807,14 @@ tenant budget. The proxy retains fingerprints in memory. An invalid or
 duplicate group prevents startup. Protect the file like the original logs.
 This is a local export reader. It does not connect to Kafka.
 
+When the index store is enabled, the first verified read saves one byte
+per entry for the forward positions, plus the key and cache overhead. A
+later read can reuse the positions from memory, disk or peers. The proxy
+still checks the complete current group and its source evidence. A cache
+hit cannot restore missing writer information or skip the verification
+read. Monitor `loki_vl_proxy_log_order_groups_total` with result values
+`verified_stored`, `verified_reused` and `verified_invalid`.
+
 For verified archive and JSON pages, the proxy selects entries in the
 requested direction, groups them by full labels and applies the measured
 Loki 3.7.10 ordering for that page size. This last step can change the

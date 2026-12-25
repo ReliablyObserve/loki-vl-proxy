@@ -3,6 +3,7 @@ package proxy
 import (
 	"crypto/sha256"
 	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -40,7 +41,7 @@ func TestLogOrderEvidencePages(t *testing.T) {
 			e := &orderEvidence{field: tc.field, groups: map[[32]byte][][32]byte{orderGroup("x", "123", base): tc.archive}}
 			o := logOrderObservation{index: &logOrderIndex{evidence: e}, count: 3, limit: 4, stamp: "123", keyBytes: 512}
 			streams := []map[string]any{{"stream": base, "values": []any{row(a), row(c), row(b)}}}
-			if used := o.evidencePage(withOrgID(r), streams, tc.limit); used != (tc.want != nil) {
+			if used := o.evidencePage(&Proxy{}, withOrgID(r), streams, tc.limit); used != (tc.want != nil) {
 				t.Fatalf("used=%t", used)
 			}
 			want := tc.want
@@ -132,7 +133,7 @@ func BenchmarkLogOrderEvidence(b *testing.B) {
 	}
 }
 
-// conformance: log-order-observation
+// conformance: log-order-observation, semantics/verified-log-order
 func TestLogOrderVerifiedPageRanks(t *testing.T) {
 	if len(tiedPageRanks) != 65 {
 		t.Fatal("missing verified page sizes")
@@ -159,7 +160,7 @@ func TestLogOrderVerifiedPageRanks(t *testing.T) {
 		}
 		streams := []map[string]any{{"stream": map[string]string{"app": "api"}, "values": rows}}
 		o := logOrderObservation{index: &logOrderIndex{evidence: &orderEvidence{field: "seq"}}, count: 14, limit: 15, stamp: "123", keyBytes: 512}
-		if !o.evidencePage(r, streams, 13) {
+		if !o.evidencePage(&Proxy{}, r, streams, 13) {
 			t.Fatal("verified page rejected")
 		}
 		got := streams[0]["values"].([]any)
@@ -216,5 +217,93 @@ func TestLogOrderArchivePin(t *testing.T) {
 				t.Fatalf("evidence returned=%t err=%v", e != nil, err)
 			}
 		})
+	}
+}
+
+// conformance: log-order-observation, semantics/verified-log-order
+func TestLogOrderVerifiedIndex(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "proof")
+	c, closeDisk := openTestIndexCacheClosable(t, path)
+	cfg := Config{BackendURL: "http://localhost:9428", IndexStore: c, LogOrderHistory: true, LogOrderJSONField: "seq"}
+	p := newGuardTestProxy(t, cfg)
+	r := httptest.NewRequest("GET", "/?direction=backward", nil)
+	r.Header.Set("X-Scope-OrgID", "one")
+	r = withOrgID(r)
+	o := &logOrderObservation{stream: "stored", stamp: "1", count: 2, limit: 3, keyBytes: 512, raw: [][32]byte{{1}, {2}}}
+	run := func(p *Proxy, r *http.Request) {
+		t.Helper()
+		o.index = p.logOrder
+		rows := []any{buildStreamValue("1", `{"seq":1}`, map[string]string{"a": "x"}, nil, true, true), buildStreamValue("1", `{"seq":2}`, map[string]string{"a": "x"}, nil, true, true)}
+		streams := []map[string]any{{"stream": map[string]string{"app": "api"}, "values": rows}}
+		if !o.evidencePage(p, r, streams, 1) || streams[0]["values"].([]any)[0].([]any)[1] != `{"seq":2}` {
+			t.Fatal("wrong verified page")
+		}
+	}
+	run(p, r)
+	run(p, r)
+	if p.logOrder.proofStored.Load() != 1 || p.logOrder.proofHit.Load() != 1 {
+		t.Fatal("memory reuse")
+	}
+	closeDisk()
+	cfg.IndexStore = openTestIndexCache(t, path)
+	p = newGuardTestProxy(t, cfg)
+	run(p, r)
+	if p.logOrder.proofHit.Load() != 1 {
+		t.Fatal("disk reuse")
+	}
+	key := o.proofKey(p, r)
+	for _, bad := range [][]byte{{1, 0}, {0, 0}, {0, 3}, {1}} {
+		if !p.indexStore.put(verifiedOrderKind, "one", key, bad, MetadataInventoryEntryTTL) {
+			t.Fatal("seed invalid")
+		}
+		run(p, r)
+	}
+	if p.logOrder.proofInvalid.Load() != 4 {
+		t.Fatal("invalid index not rejected")
+	}
+	o.raw[0][0]++
+	run(p, r)
+	p.indexStore.dropTenantScopes("one")
+	run(p, r)
+	other := httptest.NewRequest("GET", "/?direction=backward", nil)
+	other.Header.Set("X-Scope-OrgID", "two")
+	run(p, withOrgID(other))
+	if p.logOrder.proofHit.Load() != 1 {
+		t.Fatal("unexpected reuse after replacement, purge or tenant change")
+	}
+}
+
+// conformance: log-order-observation, semantics/verified-log-order
+func TestLogOrderVerifiedPeer(t *testing.T) {
+	pair := indexPeerPair(t, "http://localhost:9428", true)
+	r := httptest.NewRequest("GET", "/", nil)
+	r.Header.Set("X-Scope-OrgID", "team")
+	r = withOrgID(r)
+	o := &logOrderObservation{stream: "stored", stamp: "1", count: 2, limit: 3, raw: [][32]byte{{1}, {2}}}
+	a := archivedLog{"a", map[string]string{"k": "1"}}
+	b := archivedLog{"b", map[string]string{"k": "1"}}
+	archive := [][32]byte{a.fingerprint(), b.fingerprint()}
+	rows := []any{buildStreamValue("1", b.Line, b.Metadata, nil, true, true), buildStreamValue("1", a.Line, a.Metadata, nil, true, true)}
+	for _, p := range pair {
+		p.logOrder.evidence = &orderEvidence{profile: "sender-A"}
+	}
+	o.index = pair[0].logOrder
+	key := pair[0].indexStore.key(verifiedOrderKind, "team", o.proofKey(pair[0], r))
+	if !pair[0].peerCache.IsOwner(key) {
+		pair[0], pair[1] = pair[1], pair[0]
+	}
+	for i, p := range pair {
+		o.index = p.logOrder
+		if got := o.verifiedPositions(p, r, rows, archive); !reflect.DeepEqual(got, []byte{1, 0}) || o.index.proofHit.Load() != uint64(i) {
+			t.Fatalf("replica %d got %v", i, got)
+		}
+	}
+	o.index.evidence.profile = "sender-B"
+	if got := o.verifiedPositions(pair[1], r, rows, archive); got == nil || o.index.proofHit.Load() != 1 {
+		t.Fatal("profile isolation")
+	}
+	rows[0] = buildStreamValue("1", "changed", b.Metadata, nil, true, true)
+	if o.verifiedPositions(pair[1], r, rows, archive) != nil {
+		t.Fatal("changed entry accepted")
 	}
 }

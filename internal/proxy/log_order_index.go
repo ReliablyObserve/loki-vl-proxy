@@ -23,6 +23,7 @@ import (
 type logOrderIndex struct {
 	evidence                                   *orderEvidence
 	source                                     string
+	proofStored, proofHit, proofInvalid        atomic.Uint64
 	selected, unproven                         atomic.Uint64
 	refills, completed                         atomic.Uint64
 	historical                                 atomic.Uint64
@@ -43,6 +44,9 @@ func (idx *logOrderIndex) writeMetrics(w io.Writer) {
 		fmt.Fprintf(w, "# TYPE %s counter\n", key)
 		if idx.source != "" || idx.evidence != nil {
 			fmt.Fprintf(w, "%s{result=\"source_selected\"} %d\n%s{result=\"source_unproven\"} %d\n", key, idx.selected.Load(), key, idx.unproven.Load())
+		}
+		if idx.evidence != nil {
+			fmt.Fprintf(w, "%s{result=\"verified_stored\"} %d\n%s{result=\"verified_reused\"} %d\n%s{result=\"verified_invalid\"} %d\n", key, idx.proofStored.Load(), key, idx.proofHit.Load(), key, idx.proofInvalid.Load())
 		}
 		if idx.history {
 			fmt.Fprintf(w, "%s{result=\"historical\"} %d\n", key, idx.historical.Load())
