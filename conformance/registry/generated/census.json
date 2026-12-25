@@ -1401,6 +1401,9 @@
     "semantics/query-range-window-grid-pieces | compare:exact",
     "semantics/query-range-window-grid-pieces | gap:fixed",
     "semantics/query-range-window-grid-pieces | query",
+    "semantics/query-range-window-last-nanosecond | compare:exact",
+    "semantics/query-range-window-last-nanosecond | gap:fixed",
+    "semantics/query-range-window-last-nanosecond | query",
     "semantics/query-range-window-lead-window | compare:exact",
     "semantics/query-range-window-lead-window | gap:fixed",
     "semantics/query-range-window-lead-window | perf",
@@ -3449,6 +3452,7 @@
     "internal/proxy/patterns_state_test.go | loki_api_v1_patterns",
     "internal/proxy/patterns_state_test.go | patterns-loki-mining",
     "internal/proxy/patterns_state_test.go | peer-cache-patterns",
+    "internal/proxy/patterns_window_last_ns_test.go | semantics/query-range-window-last-nanosecond",
     "internal/proxy/peer_push_buffer_test.go | peer-cache-push-replay",
     "internal/proxy/peer_push_buffer_test.go | shutdown-releases-background-work",
     "internal/proxy/peer_push_identity_test.go | peer-cache-replication",
@@ -3548,8 +3552,10 @@
     "internal/proxy/query_range_steps_test.go | semantics/unwrap-conversion-error",
     "internal/proxy/query_range_steps_test.go | semantics/unwrap-over-time-range-windows",
     "internal/proxy/query_range_steps_test.go | tenant-numeric-routing",
+    "internal/proxy/query_range_window_bounds_test.go | semantics/query-range-window-last-nanosecond",
     "internal/proxy/query_range_window_full_limit_test.go | semantics/query-range-window-full-limit-reads",
     "internal/proxy/query_range_window_grid_test.go | semantics/query-range-window-grid-pieces",
+    "internal/proxy/query_range_window_last_ns_test.go | semantics/query-range-window-last-nanosecond",
     "internal/proxy/query_range_window_lead_test.go | semantics/query-range-window-lead-window",
     "internal/proxy/query_range_windowing_prefilter_bench_test.go | peer-cache-query-range-windows",
     "internal/proxy/query_range_windowing_test.go | peer-cache-query-range-windows",
@@ -5396,12 +5402,12 @@
       "any": 66,
       "api": 134,
       "drilldown": 89,
-      "explore": 397,
+      "explore": 398,
       "grafana-datasource": 5,
       "operator": 29
     },
     "claiming_tests": {
-      "go": 1297,
+      "go": 1300,
       "playwright": 3
     },
     "page_kinds": {
@@ -5425,7 +5431,7 @@
     "shape_covers_distinct": 182,
     "shapes_path_only": 10,
     "unwired_items": 175,
-    "wired_items": 705
+    "wired_items": 706
   },
   "gates": [
     "A/B shape selection",
