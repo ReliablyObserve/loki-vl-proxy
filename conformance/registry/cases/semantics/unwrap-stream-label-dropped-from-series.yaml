@@ -62,7 +62,7 @@ gap:
   area: 'internal/translate/unwrap_gate.go (UnwrapStreamLabelDrop, DropsUnwrapStreamLabel); internal/translator/translator.go (buildStatsQueryGated); internal/queryplan/lower/unwrap.go; internal/proxy/quantile_histogram.go, range_metric_compat.go'
   loki: 'series without the unwrapped label; streams that differ only in it are one series'
   proxy: 'the same'
-  planned_test: 'TestUnwrapDroppedMatchesLoki (internal/querycorpus); TestUnwrapStreamLabelDropWritten (internal/translate)'
+  planned_test: 'TestUnwrapDroppedMatchesLoki (internal/querycorpus); TestUnwrapStreamLabelDropWritten (internal/translate); TestFleet_RankedRootsRepeatAndMovedWindowsReadLittle (test/e2e-fleet, RF1 and RF2)'
   note: 'Planner/AST: in plan for the text (the plan and the translator write one text through one shared helper); the routes that read the text are the handlers. Oracle differential: yes, internal/querycorpus.'
   clusters: []
   visual: none
