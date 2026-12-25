@@ -70,4 +70,6 @@ perf:
   modes: [cold, warm, refresh]
   locked: false
   locked_since: null
-  effort_exception: null
+  effort_exception:
+    reason: 'owner decision 2026-12-25, performance-only: the cold 6h rows (DP1, DP2, DP3) run 2.1 to 2.4x Loki cold (1.65 s, 1.19 s and 0.17 s on a quiet host against Loki 0.54, 0.38 and 0.07 s) because the first ask reads the retention''s lines from VictoriaLogs (about 1M lines, direct read 1.3 to 2.0 s) and mines them in the request; answers equal Loki edge-aware; repeats and warm are at or below 1x Loki; bounds first_ask_max_s 3.5 s (DP2 6h) and 2.5 s (DP3 6h)'
+    follow_up: 'build the state ahead of the first ask from a proven lead time (proxy index layer); re-open when VictoriaLogs reads of a million lines get faster'
