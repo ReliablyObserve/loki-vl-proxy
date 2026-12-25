@@ -180,6 +180,7 @@ newest weekly run did not re-measure (listed apart in performance.md).
 | `performance/patterns-owner-wait` | 2 | 2.22s (DP3 patterns on a broad level selector, 1h) | 0.43s | 0.03s | 0.16s | — |
 | `performance/patterns-probe-timeout` | 2 | 2.22s (DP3 patterns on a broad level selector, 1h) | 0.43s | 0.03s | 0.16s | — |
 | `semantics/two-parsers-keep-one` | 4 | 2.67s (logfmt then JSON grouped count, 24h) | 1.42s | 0.02s | 0.02s | — |
+| `drilldown/patterns-cold-wide-ask` | 1 | 1.02s (DP2 patterns of an environment, 1h) | 0.18s | 0.09s | 0.20s | — |
 | `drilldown/patterns-dp-environment` | 1 | 1.02s (DP2 patterns of an environment, 1h) | 0.18s | 0.09s | 0.20s | — |
 | `drilldown/patterns-full-range-counts` | 2 | 1.02s (DP2 patterns of an environment, 1h) | 0.18s | 0.09s | 0.20s | — |
 | `drilldown/patterns-one-series-per-level` | 2 | 1.02s (DP2 patterns of an environment, 1h) | 0.18s | 0.09s | 0.20s | — |
