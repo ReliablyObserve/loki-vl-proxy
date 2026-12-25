@@ -49,6 +49,13 @@ proxy: |
   an aligned grid boundary. Exclude cold routing, pipelines, streaming,
   flat output and longer ranges. Keep older response profiles separate.
 
+  In history mode only, an explicit log-order-source-field selects the
+  lowest writer positions forward or highest backward before presenting
+  the page in metadata order. Require a verified complete group, distinct
+  canonical unsigned positions and a trusted single publication order.
+  Keep history selection if positions are absent or invalid. Isolate
+  response profiles by source field. Never infer publication from VL.
+
 implementation:
   - internal/proxy/query_range_windowing.go
   - internal/proxy/log_order_metadata.go

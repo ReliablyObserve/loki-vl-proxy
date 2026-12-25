@@ -251,7 +251,7 @@ func (o *logOrderObservation) orderedPage(p *Proxy, r *http.Request, params url.
 		if !ordered {
 			return streams
 		}
-		full[0]["values"] = values[:o.limit]
+		full[0]["values"] = candidate.historicalPage(values, o.limit, r.FormValue("direction") != "forward")
 		o.index.historical.Add(1)
 	}
 	o.index.completed.Add(1)
@@ -289,4 +289,47 @@ func localOrder(keys []string) []byte {
 	}
 	slices.SortFunc(pos, func(a, b byte) int { return cmp.Or(cmp.Compare(keys[a], keys[b]), cmp.Compare(a, b)) })
 	return pos
+}
+
+func (o *logOrderObservation) historicalPage(values []any, limit int, backward bool) []any {
+	if o.index.source != "" {
+		if selected := o.sourcePage(values, limit, backward); selected != nil {
+			o.index.selected.Add(1)
+			return selected
+		}
+		o.index.unproven.Add(1)
+	}
+	return values[:limit]
+}
+
+// sourcePage selects membership in trusted writer order. The complete group
+// is already in display order. Preserve that order for the selected subset.
+func (o *logOrderObservation) sourcePage(values []any, limit int, backward bool) []any {
+	if o.sourceMissing {
+		return nil
+	}
+	ordinals := make([]uint64, len(values))
+	for i, value := range values {
+		tuple, _ := value.([]any)
+		if len(tuple) != 3 {
+			return nil
+		}
+		extra, _ := tuple[2].(map[string]any)
+		fields, _ := extra["structuredMetadata"].(map[string]string)
+		raw := fields[o.index.source]
+		n, err := strconv.ParseUint(raw, 10, 64)
+		if err != nil || strconv.FormatUint(n, 10) != raw || slices.Contains(ordinals[:i], n) {
+			return nil
+		}
+		ordinals[i] = n
+	}
+	ranks := slices.Clone(ordinals)
+	slices.Sort(ranks)
+	out := make([]any, 0, limit)
+	for i, n := range ordinals {
+		if (!backward && n <= ranks[limit-1]) || (backward && n >= ranks[len(ranks)-limit]) {
+			out = append(out, values[i])
+		}
+	}
+	return out
 }

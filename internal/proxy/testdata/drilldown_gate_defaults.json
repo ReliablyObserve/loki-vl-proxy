@@ -180,6 +180,7 @@
     "LogOrderHistoryMaxPages": 16,
     "LogOrderIndexField": "",
     "LogOrderMetadata": false,
+    "LogOrderSourceField": "",
     "LogQLDottedNames": "auto",
     "LogRateThreshold": 10,
     "LogRequestSampleRate": 0,

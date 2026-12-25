@@ -175,6 +175,7 @@ type Config struct {
 	IndexStore *cache.Cache
 	// LogOrderIndexField selects an existing numeric VL field for shadow observations only.
 	LogOrderIndexField      string
+	LogOrderSourceField     string
 	LogOrderMetadata        bool
 	LogOrderHistory         bool
 	LogOrderHistoryMaxPages int
@@ -1521,12 +1522,16 @@ func New(cfg Config) (*Proxy, error) {
 		}
 		order = &logOrderIndex{field: name}
 	}
+	if name := cfg.LogOrderSourceField; name != "" && (!cfg.LogOrderHistory || !logOrderKeyFits(name) || strings.HasPrefix(name, "_") || !isValidLabelName(name)) {
+		return nil, errors.New("log-order-source-field requires log-order-history and a non-reserved field name")
+	}
 	if cfg.LogOrderMetadata || cfg.LogOrderHistory {
 		if order == nil {
 			order = &logOrderIndex{}
 		}
 		order.metadata = true
 		order.history = cfg.LogOrderHistory
+		order.source = cfg.LogOrderSourceField
 		order.historyPages = cfg.LogOrderHistoryMaxPages
 	}
 	if cfg.BasicQueryAnalytics && cfg.EnableQueryAnalytics {
@@ -3921,6 +3926,10 @@ func (p *Proxy) appendResponseProfileCacheKey(dst []byte, r *http.Request, endpo
 		if p.logOrder.history {
 			dst = append(dst, "/history-v3-"...)
 			dst = strconv.AppendInt(dst, int64(p.logOrder.historyPages), 10)
+			if p.logOrder.source != "" {
+				dst = append(dst, "/source-v1-"...)
+				dst = append(dst, p.logOrder.source...)
+			}
 		}
 	}
 	// The profile already classified the Source tag; do not parse it twice.

@@ -380,6 +380,7 @@ extraArgs:
   # log-order-metadata: "true"  # Use distinct categorized metadata to order complete ties.
   # log-order-history: "true"   # Allow a bounded reread to select a stable historical page.
   # log-order-history-max-pages: "16"   # Page equivalents in one verification read. 0 or 1 disables that read.
+  # log-order-source-field: "event_seq"   # Trusted writer position for settled historical reads only. Requires log-order-history.
   # index-store-memory-bytes: "67108864"       # in-memory tier; one segment holds at most a tenth
   # index-store-tenant-max-bytes: "67108864"   # 64Mi per tenant and replica
   # Restart hand-over of the response cache (needs disk-cache-path; off by default).

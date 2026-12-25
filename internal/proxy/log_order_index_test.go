@@ -580,3 +580,92 @@ func TestLogOrderHistoryKeepsOtherWindowRoutes(t *testing.T) {
 		})
 	}
 }
+
+// conformance: log-order-observation
+func TestLogOrderSourcePage(t *testing.T) {
+	for _, tc := range []struct{ name, dir, mid, want string }{
+		{"forward", "forward", "2", "bc"},
+		{"backward", "backward", "2", "ac"},
+		{"duplicate", "forward", "1", "bc"},
+		{"malformed", "forward", "02", "cb"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, b, c := orderFixture("10", "a"), orderFixture("1", "b"), orderFixture(tc.mid, "c")
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.FormValue("limit") == "2" {
+					_, _ = io.WriteString(w, a+b)
+					return
+				}
+				_, _ = io.WriteString(w, a+c+b)
+			}))
+			defer srv.Close()
+			p := newGuardTestProxy(t, Config{BackendURL: srv.URL, LogOrderHistory: true, LogOrderHistoryMaxPages: 16, EmitStructuredMetadata: true, LogOrderSourceField: "offset"})
+			r := httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range?limit=2&direction="+tc.dir+"&query="+url.QueryEscape(orderSelector), nil)
+			r.Header.Set("X-Loki-Response-Encoding-Flags", "categorize-labels")
+			w := httptest.NewRecorder()
+			p.proxyLogQuery(w, r, orderSelector)
+			if got := pageMessages(t, w); got != tc.want {
+				t.Fatalf("got %q want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// conformance: log-order-observation
+func TestLogOrderSourceProfiles(t *testing.T) {
+	for _, cfg := range []Config{{LogOrderSourceField: "offset"}, {LogOrderHistory: true, LogOrderSourceField: "_stream_id"}, {LogOrderHistory: true, LogOrderSourceField: "a.b"}} {
+		if _, err := New(cfg); err == nil || !strings.Contains(err.Error(), "log-order-source-field") {
+			t.Fatalf("invalid source accepted: %v", err)
+		}
+	}
+	r := httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range?limit=1&query="+url.QueryEscape(orderSelector), nil)
+	r.Header.Set("X-Loki-Response-Encoding-Flags", "categorize-labels")
+	profiles := map[string]bool{}
+	for _, name := range []string{"", "offset", "event_seq"} {
+		p := newGuardTestProxy(t, Config{BackendURL: "http://unused", LogOrderSourceField: name, LogOrderHistory: true, LogOrderHistoryMaxPages: 16, EmitStructuredMetadata: true})
+		key := p.queryRangeCacheKey(r, orderSelector)
+		if profiles[key] {
+			t.Fatal("shared response key across source fields")
+		}
+		profiles[key] = true
+	}
+}
+
+// conformance: log-order-observation
+func TestLogOrderSourceLimits(t *testing.T) {
+	o := logOrderObservation{index: &logOrderIndex{source: "offset"}}
+	row := func(pos string) any {
+		return []any{"1", "line", map[string]any{"structuredMetadata": map[string]string{"offset": pos}}}
+	}
+	for _, bad := range []string{"", "01", "-1", "+1", "1", "18446744073709551616"} {
+		if o.sourcePage([]any{row("1"), row(bad)}, 1, false) != nil {
+			t.Fatalf("accepted %q", bad)
+		}
+	}
+	values := []any{row("18446744073709551615"), row("0"), row("9007199254740993")}
+	if !reflect.DeepEqual(o.sourcePage(values, 2, true), []any{values[0], values[2]}) {
+		t.Fatal("lost 64 bit position or display order")
+	}
+	o.sourceMissing = true
+	if o.sourcePage(values, 2, true) != nil {
+		t.Fatal("used unverified metadata")
+	}
+}
+
+func BenchmarkLogOrderSourcePage(b *testing.B) {
+	o := logOrderObservation{index: &logOrderIndex{source: "offset"}}
+	for _, size := range []int{12, 64} {
+		values := make([]any, size)
+		for i := range values {
+			values[i] = []any{"1", "line", map[string]any{"structuredMetadata": map[string]string{"offset": fmt.Sprint(i)}}}
+		}
+		b.Run(fmt.Sprint(size), func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				if len(o.sourcePage(values, 5, true)) != 5 {
+					b.Fatal("incomplete page")
+				}
+			}
+		})
+	}
+}
