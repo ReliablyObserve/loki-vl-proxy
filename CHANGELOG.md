@@ -102,9 +102,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `bench/go.sum`, used only by this tool, not part of the proxy module, binary or image); Dependabot now covers
   `bench/go.mod`.
 
-### Fixed
-
-
 ## [2.495.3] - 2026-12-24
 
 ### Security
