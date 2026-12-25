@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `-patterns-loki-retain-for` and `-patterns-loki-max-chunk-age` set the pattern retention and chunk age the proxy's
+  pattern state follows, for a Loki whose pattern ingester is configured with other values than its defaults (3h and
+  1h). Both default to Loki's own values, so a proxy without them answers as before. The state, its snapshot and the
+  peers' state key carry the model, so a fleet never mixes the bytes of two models.
+
+### Changed
+
+- `-patterns-full-range` now defaults to `false`: a `/loki/api/v1/patterns` range longer than Loki's pattern retention
+  (3h) is answered with the retention's samples alone, as Loki answers it, instead of being charted over the whole
+  range with samples Loki no longer holds. Set `-patterns-full-range=true` to keep the previous whole-range chart; it
+  stays an opt-in difference from Loki. With the default, a cold ask for a selector within
+  `-patterns-state-max-build-lines` builds its state in the request (the cold floor is the VictoriaLogs read plus the
+  mining time) instead of answering from a tier that mines differently.
+
 ### Fixed
 
 - A sum by labels over `| logfmt` (also with `--strict` or `--keep-empty`) reads a label whose key a line writes twice,
@@ -24,6 +40,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   near now keeps the settled part of its newest hour the same way, so a refresh reads only the rows since the last
   verdict and the rows after the settled edge, and a query the last request found free of such lines is read beside
   its checks on the next request, so a repeat costs one round of reads.
+- A `/loki/api/v1/patterns` ask over a range wider than Loki's pattern retention, made to a proxy with no state for the
+  selector yet (a restart, a new selector), answered with the patterns of the whole range, several times Loki's set,
+  and kept that answer for a repeat. With `-patterns-full-range=false` the proxy now builds the state in the request
+  when the retention's lines are within `-patterns-state-max-build-lines`, and a read without the state mines only the
+  lines from the hour the retention starts at, as Loki's pattern ingester holds them; an answer read that way while a
+  state exists is not kept for a repeat.
+
+### Performance
+
+- A cold `/loki/api/v1/patterns` ask that builds the pattern state no longer waits for the state's snapshot: it is
+  written after the answer, and only its JSON is made under the tenant's lock; the compression and the cache writes
+  follow it, at gzip's fastest level (any reader reads it, the snapshot format is unchanged). The answer from a state
+  keeps a pattern's steps as pairs until the answer keeps the pattern, so the many patterns under Loki's 30-line
+  minimum no longer each take a row of steps (a state of a million lines and 48,000 streams answers in 42 ms, not
+  131 ms).
 
 ## [2.496.0] - 2026-12-25
 

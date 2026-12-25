@@ -1079,7 +1079,7 @@
   ,{
     "mechanism": "pattern-chunk-model",
     "package": "internal/proxy",
-    "helper": "patternChunks",
+    "helper": "chunks",
     "uses": [
       {
         "family": "pattern answer from the state",
