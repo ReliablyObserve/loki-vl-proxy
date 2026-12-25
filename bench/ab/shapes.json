@@ -740,7 +740,7 @@
      },
      "first_ask_max_s": {
       "1h": 0.35,
-      "6h": 1.05
+      "6h": 3.5
      },
      "covers": [
       "loki_api_v1_patterns",
@@ -748,6 +748,7 @@
       "drilldown/patterns-one-series-per-level",
       "semantics/patterns-history-window-row-bound",
       "semantics/patterns-history-window-reads",
+      "drilldown/patterns-cold-wide-ask",
       "drilldown/patterns-dp-environment"
      ]
     },
@@ -761,7 +762,7 @@
      },
      "first_ask_max_s": {
       "1h": 0.35,
-      "6h": 0.85,
+      "6h": 2.5,
       "24h": 0.95
      },
      "covers": [

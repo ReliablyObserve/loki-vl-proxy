@@ -61,6 +61,7 @@ import math
 import os
 import re
 import subprocess
+import tempfile
 import sys
 import threading
 import time
@@ -421,7 +422,7 @@ def correctness_reference(base, shape, query, secs, step, end, tenant, timeout, 
                   original_query=query, actual_query=actual, correctness_query_mode=mode, url=url,
                   correctness_cache_control=None if measured is not None else "no-cache", cache_raw=raw, cache=cache,
                   reference_kind="metadata-api-response" if observation else "computed-query", cache_status="unavailable" if observation else "observed", cache_absent=cache_absent,
-                  signature=signature(status, body, shape.get("logs", False), query.lstrip().startswith(("topk", "bottomk")), shape) if proof else "unavailable",
+                  signature=signature(status, body, shape.get("logs", False), query.lstrip().startswith(("topk", "bottomk")), shape, pattern_edge=(end, step)) if proof else "unavailable",
                   ranked_max_points=ranked_max_points(query, secs, step, shape.get("instant", False)))
     record["reference_skip"] = "" if rejection or observation else report.reference_skip(record) if cache is not None else "cache-status-invalid-or-hit"
     record["complete"] = bool(proof and decoded is not None and math.isfinite(dt) and dt >= 0
@@ -542,7 +543,7 @@ def stitched_answer(base, shape, query, secs, step, end, tenant, timeout, spelli
                      answer_proof=answer_proof(status, body, shape) if len(body) <= CORRECTNESS_BODY_CAP else None,
                      warnings=bool(isinstance(decoded, dict) and decoded.get("warnings")), cache_raw=raw,
                      cache=report.correctness_cache_projection(raw),
-                     signature=signature(status, body, False, query.lstrip().startswith(("topk", "bottomk")), shape))
+                     signature=signature(status, body, False, query.lstrip().startswith(("topk", "bottomk")), shape, pattern_edge=(end, step)))
         piece["reference_skip"] = report.reference_skip(piece) if piece["cache"] is not None else "cache-status-invalid-or-hit"
         record["partitions"].append(piece)
         if status != 200 or piece["answer_proof"] != "answer" or piece["warnings"] or decoded is None:
@@ -556,7 +557,7 @@ def stitched_answer(base, shape, query, secs, step, end, tenant, timeout, spelli
     cache = report.sum_cache([{"cache": p["cache"]} for p in record["partitions"]])
     record.update(complete=True, status=200, response_bytes=len(body), body_sha256=hashlib.sha256(body).hexdigest(),
                   answer_proof=answer_proof(200, body, shape), cache=cache,
-                  signature=signature(200, body, False, query.lstrip().startswith(("topk", "bottomk")), shape),
+                  signature=signature(200, body, False, query.lstrip().startswith(("topk", "bottomk")), shape, pattern_edge=(end, step)),
                   seconds=round(sum(p["seconds"] for p in record["partitions"]), 3))
     if record["answer_proof"] != "answer" or len(body) > CORRECTNESS_BODY_CAP:
         return {**record, "complete": False, "problem": "joined answer unusable"}, None
@@ -710,7 +711,7 @@ def bounded_reference(base, shape, query, secs, step, end, tenant, timeout, top_
         summary = bounded_summary(status, body, top_n)
         size, digest, dt = len(body), hashlib.sha256(body).hexdigest(), round(dt, 3)
         proof = answer_proof(status, body, shape) if summary is not None else None
-        signature_text = signature(status, body, False, query.lstrip().startswith(("topk", "bottomk")), shape)
+        signature_text = signature(status, body, False, query.lstrip().startswith(("topk", "bottomk")), shape, pattern_edge=(end, step))
         del body
     raw = summary.get("cache_raw") if summary else None
     cache = report.correctness_cache_projection(raw)
@@ -864,7 +865,7 @@ def first_window_correctness(responses, shape, rng, query, secs, step, end, targ
             parsed = body.decode(errors="replace") if status != 200 else None
         if not answer or parsed is None or isinstance(parsed, dict) and parsed.get("warnings"):
             return {**proof, "problem": "measured proxy answer incomplete"}
-        facets = differ.diff(endpoint, ref["status"], decoded, status, parsed,
+        facets = answer_diff(endpoint, ref["status"], decoded, status, parsed, (end, step),
                              limit=shape.get("limit", 0), direction=shape.get("direction", "backward"), query=query,
                              documented_values=shape.get("documented_values"))
         reread_inputs[name] = parsed
@@ -891,7 +892,7 @@ def first_window_correctness(responses, shape, rng, query, secs, step, end, targ
                 targets, shape, query, secs, step, end, tenant, timeout, decoded, builds)
             if reread_gate:
                 reread_facets = {
-                    name: differ.diff(endpoint, again["status"], again["decoded"], responses[name]["reply"][0], parsed,
+                    name: answer_diff(endpoint, again["status"], again["decoded"], responses[name]["reply"][0], parsed, (end, step),
                                       limit=shape.get("limit", 0), direction=shape.get("direction", "backward"),
                                       query=query, documented_values=shape.get("documented_values"))
                     for name, parsed in reread_inputs.items()} if again["complete"] else None
@@ -1148,7 +1149,52 @@ def ranked_max_points(query, secs, step, instant=False):
     return k * (int(secs / step + 1e-9) + 1)
 
 
-def signature(status, body, logs, ranked=False, shape=None):
+_PATTERNSIG = []
+
+
+def pattern_fingerprint(data, edge=None):
+    """The patterns fingerprint of an answer's data list: the Go command test/registry/cmd/patternsig, built once and
+    kept as one process for the run (a line of JSON in, a line out). edge is (end seconds, step seconds) of the
+    request to leave out the retention edge, None to keep every sample."""
+    if not _PATTERNSIG:
+        root = os.path.join(HERE, "..", "..")
+        tool = os.path.join(tempfile.mkdtemp(prefix="patternsig-"), "patternsig")
+        built = subprocess.run(["go", "build", "-o", tool, "./test/registry/cmd/patternsig"], capture_output=True, text=True, cwd=root)
+        if built.returncode:
+            raise RuntimeError(f"patternsig build failed: {built.stderr.strip()}")
+        _PATTERNSIG.append(subprocess.Popen([tool], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1))
+    request = {"data": data}
+    if edge:
+        request["end"], request["step"] = int(edge[0]), max(1, int(edge[1] or 1))
+    return patternsig_call(request)
+
+
+def patternsig_call(request):
+    """One request line to the kept patternsig process, its one answer line."""
+    if not _PATTERNSIG:
+        pattern_fingerprint([])
+    proc = _PATTERNSIG[0]
+    proc.stdin.write(json.dumps(request) + "\n")
+    proc.stdin.flush()
+    answer = proc.stdout.readline().strip()
+    if not answer or answer.startswith("error:"):
+        raise RuntimeError(f"patternsig failed: {answer or 'no answer'}")
+    return answer
+
+
+def answer_diff(endpoint, loki_status, loki, status, proxy, edge=None, **kwargs):
+    """The facets of the difference between Loki's answer and a proxy's: parity/differ.diff, except that two /patterns
+    answers are compared by the Go command test/registry/cmd/patternsig with the request's edge (end seconds, step
+    seconds) left out as the fingerprint leaves it, since what Loki answers there follows its own push timeline."""
+    if (endpoint == "patterns" and edge and loki_status == 200 and status == 200
+            and isinstance(loki, dict) and isinstance(proxy, dict)):
+        reply = patternsig_call({"loki": loki.get("data"), "proxy": proxy.get("data"),
+                                 "end": int(edge[0]), "step": max(1, int(edge[1] or 1))})
+        return json.loads(reply)
+    return differ.diff(endpoint, loki_status, loki, status, proxy, **kwargs)
+
+
+def signature(status, body, logs, ranked=False, shape=None, pattern_edge=None):
     """A result fingerprint: equal signatures mean equal answers.
 
     A topk or bottomk answer (ranked) names no series count: when several series tie at a step,
@@ -1181,9 +1227,9 @@ def signature(status, body, logs, ranked=False, shape=None):
     if isinstance(data, list) and data and isinstance(data[0], dict) and "pattern" in data[0]:
         # /patterns: Loki and the proxy mine different patterns (registry drilldown/patterns-mined-differently);
         # what both answer is how many lines they counted, per step.
-        lines = sum(int(s[1]) for p in data for s in p.get("samples") or [] if len(s) > 1)
-        steps = len({s[0] for p in data for s in p.get("samples") or [] if s})
-        return f"patterns lines={lines} steps={steps}"
+        # The fingerprint is the Go command test/registry/cmd/patternsig (this is its thin adapter); with the request's
+        # end and step it leaves out the start of Loki's retention, which follows Loki's push timeline.
+        return pattern_fingerprint(data, pattern_edge)
     if isinstance(data, list):
         # /labels, /label/<name>/values: the sorted set of names is the answer. /series rows are label maps whose key
         # order Loki leaves to a Go map: a row is its keys sorted.
@@ -1233,7 +1279,7 @@ def exact_repeat_pass(targets, shape, rname, query, secs, step, end, args):
                 cost = reuse.with_request_calls(cost, calls)
             asks.append({"status": status, "seconds": round(dt, 3), "reuse": cost, "vl_calls_header": calls,
                          "signature": signature(status, body, shape.get("logs", False),
-                                                query.lstrip().startswith(("topk", "bottomk")), shape)})
+                                                query.lstrip().startswith(("topk", "bottomk")), shape, pattern_edge=(end, step))})
         fill, repeat = asks
         row = {"target": tname, "shape": shape["name"], "range": rname, "end": run_end,
                "fill": {k: v for k, v in fill.items() if k != "signature"},
@@ -1442,7 +1488,7 @@ def main():
                     # vl_cpu_max / vl_cpu_avg are filled from the sampler's samples after the loop.
                     row = {"shape": shape["name"], "range": rname, "run": run, "end": run_end, "target": tname, "status": status,
                            "seconds": round(dt, 3), "signature": signature(status, body, shape.get("logs", False),
-                                                  query.lstrip().startswith(("topk", "bottomk")), shape),
+                                                  query.lstrip().startswith(("topk", "bottomk")), shape, pattern_edge=(run_end, step)),
                            "vl_cpu_max": None, "vl_cpu_avg": None, "at": int(t0)}
                     row["response_bytes"] = len(body)
                     if capture:

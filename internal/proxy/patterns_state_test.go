@@ -460,8 +460,13 @@ func TestPatternStateDroppedAndBuiltAgainAnswersTheSame(t *testing.T) {
 	vl := &fakeStateVL{}
 	vl.add(stateLines("api/a", "info", "order %d shipped to berlin", stateNow.Add(-30*time.Minute), 100)...)
 	now := stateNow
-	tiny := newStateProxy(t, vl, &now, 1)
+	tiny := newStateProxy(t, vl, &now, 1<<30)
 	_, first := statePatterns(t, tiny, "", `{app="api"}`, now.Add(-time.Hour), now)
+	tiny.patternState.wg.Wait() // the snapshot is written after the first answer
+	// The store drops the state (past -patterns-state-max-bytes).
+	tiny.patternState.mu.Lock()
+	tiny.patternState.tenants = map[string]*patternTenantState{}
+	tiny.patternState.mu.Unlock()
 	reads, counts := len(vl.lineRanges), vl.counts
 	_, second := statePatterns(t, tiny, "", `{app="api"}`, now.Add(-time.Hour+time.Second), now)
 	if len(vl.lineRanges) != reads || vl.counts != counts {
@@ -552,6 +557,7 @@ func TestPatternStateBuiltInTheBackgroundForBusySelectors(t *testing.T) {
 	now := stateNow
 	p := newStateProxy(t, vl, &now, 1<<30)
 	p.patternState.maxBuildLines = 10_000
+	p.patternsFullRange = true // the background build is that of a range charted whole; with false the cold ask builds in the request
 	scope, _ := p.patternScope(p.labelTranslator, `{app="api"}`, strconv.FormatInt(now.Add(-time.Hour).UnixNano(), 10), strconv.FormatInt(now.UnixNano(), 10), "")
 	ctx, answer := context.WithCancel(context.Background())
 	req := httptest.NewRequest(http.MethodGet, "/", nil).WithContext(ctx)

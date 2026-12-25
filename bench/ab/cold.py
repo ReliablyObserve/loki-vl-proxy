@@ -185,7 +185,7 @@ def resample(proxies, shape, rng, ranges, cold_end, n, base, cand, tenant="0", t
             if not valid or reference["reference_skip"]:
                 return None
             for target in (base, cand):
-                facets = differ.diff(endpoint, reference["status"], decoded, 200, replies[target],
+                facets = perf_matrix.answer_diff(endpoint, reference["status"], decoded, 200, replies[target], (end, step),
                                      limit=shape.get("limit", 0), direction=shape.get("direction", "backward"), query=query,
                                      documented_values=shape.get("documented_values"))
                 if evidence is not None:
