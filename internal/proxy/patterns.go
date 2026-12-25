@@ -352,7 +352,6 @@ func (p *Proxy) handlePatterns(w http.ResponseWriter, r *http.Request) {
 			// The lines of the range mined as Loki mines them when the range is small enough, counted by
 			// VictoriaLogs over the whole range when it can be; a sample of lines otherwise.
 			entries, answered, read, noState := p.patternsFromLines(r, query, startParam, endParam, stepParam, patternLimit)
-			p.log.Debug("patterns exact tier", "answered", answered, "read", read, "patterns", len(entries), "no_state", noState.set, "lines", noState.lines)
 			if answered {
 				perStreamFilled, exactAnswered, exactRead = true, true, read
 				diag.reduced = diag.reduced || p.patternReadClamped(r, query, startParam, endParam, stepParam)
@@ -378,7 +377,6 @@ func (p *Proxy) handlePatterns(w http.ResponseWriter, r *http.Request) {
 			}
 			if entries, ok := p.patternsFromCounts(r, query, startParam, endParam, stepParam, patternLimit); ok {
 				countsAnswered = true
-				p.log.Debug("patterns counts tier answered", "patterns", len(entries))
 				diag.reduced = diag.reduced || p.patternReadClamped(r, query, startParam, endParam, stepParam)
 				return entries, true
 			}

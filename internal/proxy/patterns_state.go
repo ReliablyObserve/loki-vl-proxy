@@ -392,9 +392,7 @@ func (p *Proxy) patternsFromState(r *http.Request, scope patternQueryScope, maxL
 	readLimit := maxLines
 	if s == nil {
 		var retained int
-		countStart := time.Now()
 		lines, retained, ok, timeout = p.countPatternBuild(ctx, scope, trainFrom, retainFrom, max(maxLines, store.maxBuildLines))
-		p.log.Debug("patterns state count", "ms", time.Since(countStart).Milliseconds(), "retained", retained)
 		if !ok {
 			return nil, 0, lines, false, timeout
 		}
@@ -455,17 +453,12 @@ func (p *Proxy) patternsFromState(r *http.Request, scope patternQueryScope, maxL
 			answered.startNs = fromNs
 		}
 	}
-	answerStart := time.Now()
 	if answered.startNs < answered.endNs {
 		entries = t.answer(s, answered, patternLimit, now)
 	}
-	answerDone := time.Now()
 	if built || retainFrom != t.agedFrom || now.Sub(t.agedAt) >= patternStateAgeEvery {
 		store.age(t, now, now, retainFrom)
 		t.agedAt, t.agedFrom = now, retainFrom
-	}
-	if built {
-		p.log.Debug("patterns state answer split", "answer_ms", answerDone.Sub(answerStart).Milliseconds(), "age_ms", time.Since(answerDone).Milliseconds())
 	}
 	if p.patternsFullRange && !s.building && now.Sub(t.prewarmedAt) >= patternHistoryPrewarmEvery {
 		t.prewarmedAt = now
@@ -579,19 +572,6 @@ func (p *Proxy) countPatternLines(ctx context.Context, scope patternQueryScope, 
 // first, and trains each stream's clusterers on the lines newer than the newest it read. lines is how many lines
 // the read holds when the caller counted them (-1 otherwise): a state built from many is mined on workers.
 func (p *Proxy) readPatternStateLines(ctx context.Context, t *patternTenantState, s *patternSelectorState, scope patternQueryScope, fromNs, toNs int64, maxLines, lines int) error {
-	began := time.Now()
-	var firstByte, scanned time.Time
-	nDecoders := 0
-	defer func() {
-		// Where a cold build's time goes: the backend until its first byte (its sort and stream), the proxy's read
-		// and decode of the body with the lines fed to the miners, and the miners' last work after it.
-		if firstByte.IsZero() || scanned.IsZero() {
-			return
-		}
-		p.log.Debug("patterns state build split", "backend_to_first_byte_ms", firstByte.Sub(began).Milliseconds(),
-			"read_and_feed_ms", scanned.Sub(firstByte).Milliseconds(), "mining_tail_ms", time.Since(scanned).Milliseconds(),
-			"decoders", nDecoders)
-	}()
 	levels := p.newLogRowLevels()
 	// unread is, per stream, the lines at its newest time this read has not met again yet.
 	unread := map[string]map[uint64]int{}
@@ -614,10 +594,7 @@ func (p *Proxy) readPatternStateLines(ctx context.Context, t *patternTenantState
 	if pm != nil {
 		decoders = len(pm.workers)
 	}
-	nDecoders = decoders
 	return p.readPatternAnswer(ctx, patternExactLinesQuery(scope.filter), fromNs, toNs, func(body io.Reader) error {
-		firstByte = time.Now()
-		defer func() { scanned = time.Now() }()
 		return scanPatternLineRows(body, maxLines, levels, decoders, func(row *patternLineRow) bool {
 			if row.missing || !row.timeOK {
 				return false

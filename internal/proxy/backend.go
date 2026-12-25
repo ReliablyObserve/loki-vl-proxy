@@ -171,9 +171,6 @@ func (p *Proxy) observeInternalOperation(ctx context.Context, operation, outcome
 	if duration < 0 {
 		duration = 0
 	}
-	if p != nil && p.log != nil && operation == "patterns_state" {
-		p.log.Debug("patterns state outcome", "outcome", outcome)
-	}
 	recordInternalOperation(ctx, operation, outcome, duration)
 	if p != nil && p.metrics != nil {
 		p.metrics.RecordInternalOperation(operation, outcome, duration)
