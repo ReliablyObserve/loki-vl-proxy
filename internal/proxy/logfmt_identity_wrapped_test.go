@@ -830,6 +830,8 @@ func TestLineBoundCountsOtherWindows(t *testing.T) {
 func TestLogfmtIdentityWrappedReadsAreDeterministic(t *testing.T) {
 	for _, clean := range []bool{true, false} {
 		t.Run(fmt.Sprintf("neutral=%v", clean), func(t *testing.T) {
+			// One window for every run: a clock that crosses a minute between two runs would move the whole answer.
+			end := time.Now().Add(-3 * time.Hour).Truncate(time.Minute)
 			var firstCalls string
 			var firstBody string
 			for run := 0; run < 50; run++ {
@@ -852,7 +854,6 @@ func TestLogfmtIdentityWrappedReadsAreDeterministic(t *testing.T) {
 					t.Fatal(err)
 				}
 				const q = `sum without (app) (count_over_time({app="a"} | logfmt --keep-empty [1m]))`
-				end := time.Now().Add(-3 * time.Hour).Truncate(time.Minute)
 				params := url.Values{"query": {q}, "start": {fmt.Sprint(end.Add(-time.Hour).UnixNano())}, "end": {fmt.Sprint(end.UnixNano())}, "step": {"60"}}
 				rec := httptest.NewRecorder()
 				p.lowercaseQueryKeywords(p.handleQueryRange)(rec, httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range?"+params.Encode(), nil))
