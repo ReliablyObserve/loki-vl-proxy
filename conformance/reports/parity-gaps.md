@@ -406,6 +406,7 @@ Last run: 2026-12-05T14:28:37Z on `80dba6e0`, window [1796474820, 1796478420].
 | `semantics/query-range-step-alignment` — A metric query_range is answered on Loki's step grid by default (-align-queries-with-step) and a refresh inside one step is served from t... | #989 | 0 | 0 |
 | `semantics/query-range-window-budget` — A shifted log range does not reuse a window truncated by an earlier request's remaining limit | #929 | 0 | 0 |
 | `semantics/query-range-window-full-limit-reads` — A moved, longer or shorter log range reuses every history window an earlier range read (fixed) | #1063 | 0 | 0 |
+| `semantics/query-range-window-last-nanosecond` — A log query or /patterns range read in windows keeps the lines at each window's last nanosecond (fixed) | #2465 | 0 | 0 |
 | `semantics/query-range-window-lead-window` — A windowed log query reads its first window alone and stops there when it holds the limit (fixed) | #1074 | 0 | 0 |
 | `semantics/rank-binary-operand-label-replace-once` — a label_replace inside the binary operand of topk, bottomk, sort, stddev or stdvar is applied once (fixed) | #1614 | 0 | 0 |
 | `semantics/rank-over-binary-operation` — topk, bottomk, sort, sort_desc, stddev and stdvar over a binary operation answer Loki's range on query_range (fixed) | #1541 | 0 | 0 |

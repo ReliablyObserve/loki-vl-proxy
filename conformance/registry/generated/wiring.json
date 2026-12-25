@@ -3370,6 +3370,11 @@
     "semantics/query-range-window-grid-pieces": [
       "internal/proxy/query_range_window_grid_test.go"
     ],
+    "semantics/query-range-window-last-nanosecond": [
+      "internal/proxy/patterns_window_last_ns_test.go",
+      "internal/proxy/query_range_window_bounds_test.go",
+      "internal/proxy/query_range_window_last_ns_test.go"
+    ],
     "semantics/query-range-window-lead-window": [
       "internal/proxy/query_range_window_lead_test.go",
       "test/e2e-compat/query_range_lead_window_test.go"
@@ -4740,7 +4745,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 995,
+  "registry_items": 996,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -7254,6 +7259,9 @@
       "patterns-loki-mining",
       "peer-cache-patterns"
     ],
+    "internal/proxy/patterns_window_last_ns_test.go": [
+      "semantics/query-range-window-last-nanosecond"
+    ],
     "internal/proxy/peer_push_buffer_test.go": [
       "peer-cache-push-replay",
       "shutdown-releases-background-work"
@@ -7435,11 +7443,17 @@
       "semantics/unwrap-over-time-range-windows",
       "tenant-numeric-routing"
     ],
+    "internal/proxy/query_range_window_bounds_test.go": [
+      "semantics/query-range-window-last-nanosecond"
+    ],
     "internal/proxy/query_range_window_full_limit_test.go": [
       "semantics/query-range-window-full-limit-reads"
     ],
     "internal/proxy/query_range_window_grid_test.go": [
       "semantics/query-range-window-grid-pieces"
+    ],
+    "internal/proxy/query_range_window_last_ns_test.go": [
+      "semantics/query-range-window-last-nanosecond"
     ],
     "internal/proxy/query_range_window_lead_test.go": [
       "semantics/query-range-window-lead-window"
@@ -10672,7 +10686,7 @@
       "vl-surface-scan"
     ]
   },
-  "tests_with_markers": 1300,
+  "tests_with_markers": 1303,
   "unknown_ids": {},
   "unwired_items": [
     "ab-over-base-gate",
@@ -10851,5 +10865,5 @@
     "versions/capabilities-floor-vs-matrix",
     "versions/rejected-stats-query-wording-vl-1.47"
   ],
-  "wired_items": 705
+  "wired_items": 706
 }
