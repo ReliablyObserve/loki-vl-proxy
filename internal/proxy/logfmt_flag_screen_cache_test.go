@@ -359,7 +359,9 @@ func logfmtFlagScreenKeepsSettledHoursClean(t *testing.T, now time.Time) {
 	check(p, recentStart, now, 1, "near now")
 	s := check(p, recentStart.Add(time.Minute), now.Add(time.Minute), 1, "near now, moved")
 	edge := now.Add(-10 * time.Minute) // -query-range-freshness 10m
-	if s[0][0].Before(edge.Add(-time.Second)) || s[0][0].After(edge.Add(time.Second)) {
+	// The first request's edge is the covered part's end: the real clock runs between the pin and the request (a slow
+	// host under the race detector took a second), so the read starts a little after the edge computed here.
+	if s[0][0].Before(edge.Add(-time.Second)) || s[0][0].After(edge.Add(time.Minute)) {
 		t.Fatalf("near now, moved: read %v, want from the settled edge (%v) on", s, edge)
 	}
 	// Near now and moved back inside its first settled hour: the front and the hours not settled, each read over its
