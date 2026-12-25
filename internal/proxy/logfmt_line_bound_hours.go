@@ -91,6 +91,12 @@ func (p *Proxy) lineBoundByHours(ctx context.Context, text, byHour string, from,
 		return within, true
 	}
 	parts, reads := p.lineBoundPartsOf(ctx, base, from, to, budget)
+	// A kept count of a span the window holds that is past the budget settles the window past it: no read.
+	if lineBoundKnownOver(parts, from, to, budget) {
+		counts.putHoursMemo(base, from, to, parts)
+		p.recordLineBoundHours("hour_over")
+		return false, true
+	}
 	if !p.fillLineBoundParts(ctx, base, byHour, parts, reads, budget) {
 		return false, false
 	}
@@ -158,10 +164,12 @@ func (p *Proxy) lineBoundPartsOf(ctx context.Context, base string, from, to time
 			settledEnd := edge.Add(-time.Nanosecond)
 			if n, c, upTo, ok := p.lineBoundPartialGet(ctx, base, h); ok && !upTo.Before(h) && !upTo.After(settledEnd) {
 				p.recordLineBoundHours("partial_hit")
-				parts = append(parts, lineBoundHourPart{hour: h, from: h, to: upTo, n: n, cap: c, known: true, settled: true, upper: true})
-				if settledEnd.Sub(upTo) < lineBoundDeltaMin {
+				capped := n >= c // counted to its cap: at least that many distinct lines in [h, upTo], a lower bound
+				parts = append(parts, lineBoundHourPart{hour: h, from: h, to: upTo, n: n, cap: c, known: true, settled: true, upper: !capped})
+				// A count at its cap needs no read since: at least cap distinct lines are held already.
+				if !capped && settledEnd.Sub(upTo) < lineBoundDeltaMin {
 					tailFrom = upTo.Add(time.Nanosecond) // a few rows since the count: read with the tail, in the same read
-				} else if upTo.Before(settledEnd) { // the rows since the last count
+				} else if !capped && upTo.Before(settledEnd) { // the rows since the last count
 					pt := lineBoundHourPart{hour: h, from: upTo.Add(time.Nanosecond), to: settledEnd, cap: cap1, settled: true, src: lineBoundReadDelta, prior: n, priorTo: upTo, priorCap: c}
 					deltaRead.add(pt.from, pt.to)
 					parts = append(parts, pt)
@@ -290,6 +298,17 @@ type lineBoundHoursMemo struct {
 	parts    []lineBoundHourPart
 }
 
+// lineBoundKnownOver reports whether a part whose count is kept proves the window past the budget (the same rule as
+// lineBoundHoursDecide, over the parts already counted).
+func lineBoundKnownOver(parts []lineBoundHourPart, from, to time.Time, budget int) bool {
+	for _, pt := range parts {
+		if pt.known && pt.n > int64(budget) && !pt.upper && !pt.from.Before(from) && !pt.to.After(to) {
+			return true
+		}
+	}
+	return false
+}
+
 // lineBoundHoursDecide decides whether the window [from, to] holds at most budget distinct lines from its parts: a part
 // whose counted span lies in the window and holds more than the budget settles it past the budget; the parts' sum
 // within the budget settles it within; a part counted only to a cap that is within the budget leaves it open.
@@ -379,15 +398,15 @@ func (p *Proxy) lineBoundPartialGet(ctx context.Context, text string, hour time.
 	n, err1 := strconv.ParseInt(f[0], 10, 64)
 	cap, err2 := strconv.ParseInt(f[1], 10, 64)
 	ns, err3 := strconv.ParseInt(f[2], 10, 64)
-	if err1 != nil || err2 != nil || err3 != nil || n < 0 || n >= cap {
+	if err1 != nil || err2 != nil || err3 != nil || n < 0 || n > cap {
 		return 0, 0, time.Time{}, false
 	}
 	return n, cap, time.Unix(0, ns), true
 }
 
-// storeLineBoundPartial keeps the bound n of the settled part [hour, upTo] of the edge hour, while it is within cap.
+// storeLineBoundPartial keeps the bound n of the settled part [hour, upTo] of the edge hour, or its cap when the count reached it (at least cap).
 func (p *Proxy) storeLineBoundPartial(ctx context.Context, base string, hour time.Time, n, cap int64, upTo time.Time) {
-	if p.cache == nil || n >= cap {
+	if p.cache == nil || n > cap {
 		return
 	}
 	value := strconv.FormatInt(n, 10) + " " + strconv.FormatInt(cap, 10) + " " + strconv.FormatInt(upTo.UnixNano(), 10)

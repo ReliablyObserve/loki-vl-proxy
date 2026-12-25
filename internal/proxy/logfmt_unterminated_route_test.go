@@ -395,3 +395,48 @@ func TestLineBoundByHoursReadsOnlyTheRowsSinceTheEdgeHourCount(t *testing.T) {
 		t.Fatalf("repeat: reads %v, want the tail only", reads)
 	}
 }
+
+// TestLineBoundByHoursKeepsACappedEdgeHourCount: a settled part of the hour that holds the edge that holds more distinct
+// lines than the budget settles a window that holds it past the budget; that count is kept at its cap, and the repeat
+// reads nothing.
+//
+// conformance: semantics/logfmt-duplicate-key-first-wins
+func TestLineBoundByHoursKeepsACappedEdgeHourCount(t *testing.T) {
+	var mu sync.Mutex
+	reads := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		if !strings.Contains(r.Form.Get("query"), "by (_time:1h)") {
+			return
+		}
+		a, _ := strconv.ParseInt(r.Form.Get("start"), 10, 64)
+		b, _ := strconv.ParseInt(r.Form.Get("end"), 10, 64)
+		mu.Lock()
+		reads++
+		mu.Unlock()
+		for h := time.Unix(0, a).Truncate(time.Hour); h.Before(time.Unix(0, b)); h = h.Add(time.Hour) {
+			fmt.Fprintf(w, `{"_time":%q,"n":"1001"}`+"\n", h.UTC().Format(time.RFC3339Nano))
+		}
+	}))
+	defer srv.Close()
+	p := flagScreenProxy(t, srv.URL, time.Hour)
+	hour, edge := edgeClock(t, p)
+	text := fmt.Sprintf(`{app="a"} stats count_uniq(_stream, level, detected_level, _msg) limit %d as n`, 1001)
+	from, to := hour, edge.Add(5*time.Minute) // starts with the edge hour: the kept span lies in the window
+	ask := func() {
+		t.Helper()
+		within, decided := p.lineBoundByHours(context.Background(), text, byHourOf(text), from, to, 1000)
+		if !decided || within {
+			t.Fatalf("within %v decided %v, want the window past the budget", within, decided)
+		}
+	}
+	ask()
+	cold := reads
+	if cold == 0 {
+		t.Fatal("the cold request read nothing")
+	}
+	ask()
+	if reads != cold {
+		t.Fatalf("the repeat read %d more times, want none: the capped count of the edge hour is kept", reads-cold)
+	}
+}
