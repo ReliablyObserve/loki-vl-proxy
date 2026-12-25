@@ -223,6 +223,14 @@ func (p *Proxy) proxyLogQueryWindowed(w http.ResponseWriter, r *http.Request, lo
 
 	categorizedLabels := requestWantsCategorizedLabels(r)
 	emitStructuredMetadata := p.shouldEmitStructuredMetadata(r)
+	// Alignment can split even a two-second request. Keep a short historical
+	// selector on the same bounded decoder on either side of the grid.
+	if p.logOrder != nil && p.logOrder.history && categorizedLabels && emitStructuredMetadata &&
+		p.coldRouter == nil && endNs-startNs > 0 && endNs-startNs <= int64(p.queryRangeSplitInterval) {
+		if order := p.orderObservation(r.FormValue("query"), limitValue); order != nil && limitValue > 0 && limitValue <= order.rowsAllowed {
+			return false
+		}
+	}
 	p.metrics.RecordTupleMode(tupleModeForRequest(categorizedLabels, emitStructuredMetadata))
 	shape := p.newLogQueryShape(r.FormValue("query"))
 

@@ -44,7 +44,13 @@ proxy: |
   Keep tenant and observation limits and normal admission. Label filtering
   and metadata-only ordering retain their existing refill budget.
 
+  For a categorized historical bare selector within the observation row
+  cap and a single split interval, keep the direct buffered route across
+  an aligned grid boundary. Exclude cold routing, pipelines, streaming,
+  flat output and longer ranges. Keep older response profiles separate.
+
 implementation:
+  - internal/proxy/query_range_windowing.go
   - internal/proxy/log_order_metadata.go
   - internal/proxy/log_order_index.go
   - internal/proxy/stream_processing.go

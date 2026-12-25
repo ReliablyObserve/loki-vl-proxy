@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 const orderSelector = `{app="api"}`
@@ -511,5 +512,71 @@ func TestLogOrderHistoryBudgetAndCache(t *testing.T) {
 		if got := pageMessages(t, w); got != want || calls.Load() != reads || w.Code != 200 {
 			t.Fatalf("mode %t got %q calls %d status %d", cfg.LogOrderHistory, got, calls.Load(), w.Code)
 		}
+	}
+}
+
+// conformance: log-order-observation
+func TestLogOrderHistoryWindowBoundary(t *testing.T) {
+	ts := time.Date(2026, 12, 24, 5, 30, 0, 1, time.UTC).UnixNano()
+	for _, direction := range []string{"forward", "backward"} {
+		t.Run(direction, func(t *testing.T) {
+			var calls atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls.Add(1)
+				start, end, ok := parseLokiTimeRangeToUnixNano(r.FormValue("start"), r.FormValue("end"))
+				if !ok {
+					t.Error("missing range")
+					return
+				}
+				if start <= ts && ts < end {
+					_, _ = io.WriteString(w, strings.Repeat(orderFixture("0", "a"), 3))
+				}
+			}))
+			defer srv.Close()
+			p := newGuardTestProxy(t, Config{BackendURL: srv.URL, LogOrderHistory: true, LogOrderHistoryMaxPages: 16, EmitStructuredMetadata: true, QueryRangeWindowingEnabled: true, QueryRangeSplitInterval: time.Minute, QueryRangeAlignWindows: true})
+			for _, shift := range []int64{0, int64(time.Second)} {
+				calls.Store(0)
+				r := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/loki/api/v1/query_range?start=%d&end=%d&limit=5&direction=%s&query=%s", ts-int64(time.Second)+shift, ts+int64(time.Second)+shift, direction, url.QueryEscape(orderSelector)), nil)
+				r.Header.Set("X-Loki-Response-Encoding-Flags", "categorize-labels")
+				w := httptest.NewRecorder()
+				if !p.proxyLogQueryWindowed(w, r, "*") {
+					p.proxyLogQuery(w, r, "*")
+				}
+				if got := pageMessages(t, w); got != "a" || calls.Load() != 1 || w.Code != 200 {
+					t.Fatalf("shift %d: got %q with %d calls status %d", shift, got, calls.Load(), w.Code)
+				}
+			}
+		})
+	}
+}
+
+// conformance: log-order-observation
+func TestLogOrderHistoryKeepsOtherWindowRoutes(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	defer srv.Close()
+	for _, tc := range []struct {
+		name, query          string
+		limit                int
+		span                 time.Duration
+		history, categorized bool
+	}{
+		{"metadata only", orderSelector, 5, time.Second, false, true},
+		{"flat", orderSelector, 5, time.Second, true, false},
+		{"pipeline", orderSelector + " | json", 5, time.Second, true, true},
+		{"large", orderSelector, 65, time.Second, true, true},
+		{"long", orderSelector, 5, time.Minute + 1, true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := newGuardTestProxy(t, Config{BackendURL: srv.URL, LogOrderMetadata: true, LogOrderHistory: tc.history, LogOrderHistoryMaxPages: 16, EmitStructuredMetadata: true, QueryRangeWindowingEnabled: true, QueryRangeSplitInterval: time.Minute, QueryRangeAlignWindows: true})
+			start := time.Date(2026, 12, 24, 5, 29, 59, 1, time.UTC).UnixNano()
+			r := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/loki/api/v1/query_range?start=%d&end=%d&limit=%d&query=%s", start, start+int64(tc.span), tc.limit, url.QueryEscape(tc.query)), nil)
+			if tc.categorized {
+				r.Header.Set("X-Loki-Response-Encoding-Flags", "categorize-labels")
+			}
+			w := httptest.NewRecorder()
+			if !p.proxyLogQueryWindowed(w, r, "*") || w.Code != http.StatusOK {
+				t.Fatalf("expected windowed HTTP 200, got %d %s", w.Code, w.Body.String())
+			}
+		})
 	}
 }

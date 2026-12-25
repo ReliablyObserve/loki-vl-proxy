@@ -3919,7 +3919,7 @@ func (p *Proxy) appendResponseProfileCacheKey(dst []byte, r *http.Request, endpo
 	if query && p.logOrder != nil && p.logOrder.metadata {
 		dst = append(dst, "/meta-order-v1"...)
 		if p.logOrder.history {
-			dst = append(dst, "/history-v2-"...)
+			dst = append(dst, "/history-v3-"...)
 			dst = strconv.AppendInt(dst, int64(p.logOrder.historyPages), 10)
 		}
 	}
