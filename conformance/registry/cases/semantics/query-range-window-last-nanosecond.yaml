@@ -1,0 +1,79 @@
+id: semantics/query-range-window-last-nanosecond
+title: A log query or /patterns range read in windows keeps the lines at each window's last nanosecond (fixed)
+proves:
+  - window-bounds-and-step-alignment
+  - loki_api_v1_query_range
+  - loki_api_v1_patterns
+consumer: explore
+why: |
+  Loki reads a log query's range from its start up to its end left out, and
+  so does VictoriaLogs for every read (measured with the Loki engine and with
+  VictoriaLogs v1.49.0 and v1.56.0: a row at the end is not read, a row 1 ns
+  before it is).
+
+  The proxy split a long range into windows that each ended 1 ns before the
+  next one started ([start, boundary-1ns]) and read every window from
+  VictoriaLogs with that last nanosecond as the end, which VictoriaLogs leaves
+  out. A row at an interior window's last nanosecond (hh:59:59.999999999 with
+  the default 1h aligned windows) was read by no window: a 3h query answered
+  306 lines where Loki answers 307 (fuzz-smoke, FuzzQueryRangeWindowLeadWindow,
+  2026-12-24, reproduced on main 242e09dcb and on real VictoriaLogs). The two
+  windowed /patterns flows had the same windows: the counts flow
+  (patternsFromCounts) and the sampled flow (fetchPatternsFromWindows) counted
+  178 of 181 lines over 3h on real VictoriaLogs. The sampled flow also read
+  the request's last step whole from the oldest window instead of the newest
+  one (the windows come newest first), so the newest window's last step was
+  cut at the request's end.
+
+  The test fakes read a window's end as included, which hid the loss: each
+  window's [start, end] then held the rows VictoriaLogs reads for
+  [start, end + 1ns).
+
+  Fixed: every window but the last ends where the next one starts
+  (halfOpenQueryRangeWindows) and is read [start, end); the last one ends at
+  the request's end, left out as Loki leaves it out. The span read, the head
+  window's split window, the tail-grid pieces and the /hits prefilter read the
+  same bounds. The sampled /patterns flow extends the newest window by a step.
+  Other readers checked and unchanged: the ordered-JSON metric spans, the
+  stream-grouped and parsed-key clean reads (end + 1 ns), the flag screen
+  (an inclusive _time filter) and the patterns history windows (end + 1 ns).
+
+  Caches (decision 2026-12-24): an entry of the window cache, the counts and
+  sampled pattern window caches and the /hits estimates holds the rows of
+  [start, end) of the bounds in its key, before and after the change; the
+  interior windows now name other bounds, so no such entry answers wrongly
+  and their keys are kept (TestQueryRangeWindowEntriesKeptBeforeTheBoundsChangeAreNotRead).
+  The answers of a whole request are fenced: query_range answers of a log
+  query (compat answer cache, memory, disk and peers: 5m, settled answers up
+  to 168h with -cache-answer-settled-ttl-query-range; the handler's own cache:
+  5m) take @window-bounds-v1:, and /patterns answers (kept for years and in
+  the pattern snapshot) move to patterns:v8: and patterns:v7-selector:. The
+  multi-tenant merge (10s) is bounded by its TTL. Metric extent and steps
+  caches, the pattern state and its snapshot read no windows of this split
+  and keep their keys.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: '{service_name="api-gateway"}'
+    start: 'now-3h'
+    end: 'now'
+    limit: '5000'
+compare:
+  mode: exact
+  fields: [data.result]
+  expect: |
+    Every line of the range that Loki answers, those at each window's last
+    nanosecond included; /patterns over the same range counts every line once.
+gap:
+  status: fixed
+  fixed_by: '#2465'
+  impact: explore-visible
+  visual: none
+  visual_reason: 'one line per interior window boundary, only when a line sits at its last nanosecond: no page shows it apart from the line count; the answers are proven against the Loki engine and real VictoriaLogs (v1.49.0, v1.56.0) by the recorded tests'
+  effort: S
+  area: 'internal/proxy/query_range_windowing.go halfOpenQueryRangeWindows and its readers; internal/proxy/patterns.go fetchPatternsFromWindows; internal/proxy/patterns_counts.go patternsFromCounts'
+  loki: 'a log query reads [start, end); every line sent is counted in /patterns'
+  proxy: 'windows end where the next one starts and are read [start, end); the last ends at the request end'
+  planned_test: 'TestQueryRangeWindowLastNanosecondMatchesLoki (recorded Loki engine answers and real VictoriaLogs v1.49.0/v1.56.0 probes, testdata/query_range_window_last_ns.json.gz), TestPatternsWindowsCountTheLastNanosecond (recorded VictoriaLogs v1.56.0 answers), TestHalfOpenQueryRangeWindowsTile, FuzzHalfOpenQueryRangeWindows, FuzzQueryRangeWindowLeadWindow (seed head-window-last-nanosecond), TestQueryRangeWindowEntriesKeptBeforeTheBoundsChangeAreNotRead, TestWindowBoundsResponseFence (internal/proxy)'
+  clusters: []

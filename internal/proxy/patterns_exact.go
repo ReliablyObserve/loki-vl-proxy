@@ -112,7 +112,7 @@ func (p *Proxy) patternsFromLines(r *http.Request, query, startParam, endParam, 
 				// Loki's pruning takes a chunk whole, so the state's part holds none of a pruned chunk's samples
 				// that lie in its first hour; that hour is counted from VictoriaLogs with the part before it
 				// (the series stays what the whole range always showed, not zero there).
-				countedTo := patternHistoryEndNs(fromNs)
+				countedTo := patternHistoryEndNs(fromNs, p.patternsModel.chunkSpan())
 				if countedTo > scope.endNs {
 					countedTo = scope.endNs
 				}
@@ -139,9 +139,13 @@ func (p *Proxy) patternsFromLines(r *http.Request, query, startParam, endParam, 
 		}
 	}
 	ctx := r.Context()
+	if scope.readFromNs > scope.startNs {
+		// The state counted the range's lines, but this read mines only the retention's: counted again below.
+		lines = -1
+	}
 	if lines < 0 { // not counted by the state
 		var err error
-		if lines, err = p.countPatternLines(ctx, scope, scope.startNs, patternSamplesEndNs(scope.endNs)); err != nil {
+		if lines, err = p.countPatternLines(ctx, scope, scope.readStart(), patternSamplesEndNs(scope.endNs)); err != nil {
 			if patternProbeDeadline(err) {
 				p.patternProbeHolds.remember(ctx, key)
 				noState.timeout = err
@@ -190,7 +194,7 @@ func (p *Proxy) minePatternLines(ctx context.Context, scope patternQueryScope, m
 	mine := patternLineConsumer(miner, patternLineSink(miner, pm))
 	// The samples starting inside the range are counted whole, as Loki counts them: the last one's lines after the
 	// range's end are read too.
-	err := p.readPatternAnswer(ctx, patternExactLinesQuery(scope.filter), scope.startNs, patternSamplesEndNs(scope.endNs), func(body io.Reader) error {
+	err := p.readPatternAnswer(ctx, patternExactLinesQuery(scope.filter), scope.readStart(), patternSamplesEndNs(scope.endNs), func(body io.Reader) error {
 		return scanPatternLineRows(body, maxLines, levels, decoders, mine)
 	})
 	return miner, err

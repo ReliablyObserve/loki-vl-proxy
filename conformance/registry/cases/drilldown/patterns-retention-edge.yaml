@@ -18,6 +18,12 @@ why: |
   Accepted by the owner as the one remaining difference of
   drilldown/patterns-dp-service-plain, drilldown/patterns-dp-environment and
   drilldown/patterns-dp-level-selector.
+
+  Open, named and not an exception: a stack Loki seeded in bulk cannot be made
+  to hold a chunk phase the proxy reproduces (its prune follows the flush
+  ticks of the push), at Loki's default retention; a Loki given another
+  retention or chunk age is followed with -patterns-loki-retain-for and
+  -patterns-loki-max-chunk-age. The sample interval stays at Loki's 10 s.
 request:
   method: GET
   path: /loki/api/v1/patterns

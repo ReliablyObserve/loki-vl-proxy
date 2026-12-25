@@ -406,6 +406,7 @@ Last run: 2026-12-05T14:28:37Z on `80dba6e0`, window [1796474820, 1796478420].
 | `semantics/query-range-step-alignment` — A metric query_range is answered on Loki's step grid by default (-align-queries-with-step) and a refresh inside one step is served from t... | #989 | 0 | 0 |
 | `semantics/query-range-window-budget` — A shifted log range does not reuse a window truncated by an earlier request's remaining limit | #929 | 0 | 0 |
 | `semantics/query-range-window-full-limit-reads` — A moved, longer or shorter log range reuses every history window an earlier range read (fixed) | #1063 | 0 | 0 |
+| `semantics/query-range-window-last-nanosecond` — A log query or /patterns range read in windows keeps the lines at each window's last nanosecond (fixed) | #2465 | 0 | 0 |
 | `semantics/query-range-window-lead-window` — A windowed log query reads its first window alone and stops there when it holds the limit (fixed) | #1074 | 0 | 0 |
 | `semantics/rank-binary-operand-label-replace-once` — a label_replace inside the binary operand of topk, bottomk, sort, stddev or stdvar is applied once (fixed) | #1614 | 0 | 0 |
 | `semantics/rank-over-binary-operation` — topk, bottomk, sort, sort_desc, stddev and stdvar over a binary operation answer Loki's range on query_range (fixed) | #1541 | 0 | 0 |
@@ -574,6 +575,7 @@ Last run: 2026-12-05T14:28:37Z on `80dba6e0`, window [1796474820, 1796478420].
 | `quality/matrix-link-go` — The Go matrix report writes the same compatibility report and JSON as the script it replaced | pending | 0 | 0 |
 | `quality/metric-recording-scheduler-independent` — A recorded metric row replays with the same VictoriaLogs requests on one thread as on many | this branch (fix/outer-by-level-label); the PR number once it is opened | 0 | 0 |
 | `quality/metrics-duration-buckets-and-endpoint-label` — Duration histograms tell a slow request from a timeout, and the endpoint label survives a ServiceMonitor scrape | #1773 | 0 | 0 |
+| `quality/perf-gate-over-base-go` — A cold or warm row above 2x Loki that is also slower than the base build beyond noise fails perf-smoke even under the 50 ms floor (LI6 24... | pending | 0 | 0 |
 | `quality/plan-coverage-ratchet` — The Loki differential compares every metric row, and its coverage counts only move toward full plan coverage | pending | 0 | 0 |
 | `quality/secrets-outside-process-arguments` — The proxy reads its secrets from files or the environment, so none is in the process command line | #1790 | 0 | 0 |
 | `quality/settle-patterns-go` — The Go pattern-history wait gives the script's receipts and errors, and does not wait for history a proxy without -patterns-full-range ne... | pending | 0 | 0 |
