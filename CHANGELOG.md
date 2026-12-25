@@ -45,8 +45,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `patterns:v7-selector:`. Window cache entries keep their keys: each holds the rows of the bounds in its key, which
   differ for the windows whose reads changed.
 
-### Security
-
 ## [2.495.5] - 2026-12-24
 
 ### Changed
@@ -89,7 +87,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [2.495.2] - 2026-12-24
 
 ### Fixed
-
 
 - A range query that unwraps a stream label (`| unwrap pod`) under a proxy-evaluated root such as `stddev` or `stdvar`
   is written with the same conversion check as the other routes: a stream label is extracted as text, so its value is
