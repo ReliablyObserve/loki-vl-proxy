@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -13,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -868,6 +870,67 @@ func TestLogfmtIdentityWrappedReadsAreDeterministic(t *testing.T) {
 				if got != firstCalls || body != firstBody {
 					t.Fatalf("run %d: calls %s, want %s (or the answer changed)", run, got, firstCalls)
 				}
+			}
+		})
+	}
+}
+
+// A query the proxy found neutral is read beside the bound and the list on its next request (flagsNeutralHinted): the
+// answer of that read is used only when the two prove the window neutral. A window that stopped being neutral gets the
+// answer a request without the hint gets, and so does a neutral one.
+//
+// conformance: semantics/logfmt-strict-parser-error-not-raised, semantics/logfmt-flags-bare-metric-identity
+func TestLogfmtIdentityWrappedNeutralHintKeepsTheAnswer(t *testing.T) {
+	const q = `sum without (app) (count_over_time({app="a"} | logfmt --strict [1m]))`
+	end := time.Now().Add(-3 * time.Hour).Truncate(time.Minute)
+	ask := func(p *Proxy, at time.Time) (int, string) {
+		params := url.Values{"query": {q}, "start": {fmt.Sprint(at.Add(-time.Hour).UnixNano())}, "end": {fmt.Sprint(at.UnixNano())}, "step": {"60"}}
+		rec := httptest.NewRecorder()
+		p.lowercaseQueryKeywords(p.handleQueryRange)(rec, httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range?"+params.Encode(), nil))
+		return rec.Code, rec.Body.String()
+	}
+	for _, malformedLater := range []bool{false, true} {
+		t.Run(fmt.Sprintf("malformed later=%v", malformedLater), func(t *testing.T) {
+			var malformed atomic.Bool
+			newProxy := func() (*Proxy, func()) {
+				srv, _ := logfmtIdentityRepeatBackend(t, 20, 5*time.Second)
+				target, _ := url.Parse(srv.URL)
+				forward := httputil.NewSingleHostReverseProxy(target)
+				front := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					body, _ := io.ReadAll(r.Body)
+					r.Body = io.NopCloser(bytes.NewReader(body))
+					form, _ := url.ParseQuery(string(body))
+					if malformed.Load() && strings.Contains(form.Get("query")+r.URL.Query().Get("query"), "| stats by (_msg) count() as c") {
+						_, _ = w.Write([]byte(`{"_msg":"b= n=000","c":"1"}` + "\n" + `{"_msg":"b=x\"y","c":"1"}` + "\n"))
+						return
+					}
+					forward.ServeHTTP(w, r)
+				}))
+				p, err := New(Config{BackendURL: front.URL, Cache: cache.New(60*time.Second, 1000), LogLevel: "error",
+					LabelStyle: LabelStyleUnderscores, MetadataFieldMode: MetadataFieldModeTranslated, MaxStatsQuerySeries: 60})
+				if err != nil {
+					t.Fatal(err)
+				}
+				return p, func() { closeTestProxy(p); front.Close(); srv.Close() }
+			}
+			hinted, closeHinted := newProxy()
+			defer closeHinted()
+			malformed.Store(false)
+			if code, body := ask(hinted, end); code != http.StatusOK {
+				t.Fatalf("first request %d %.200s", code, body)
+			}
+			hintKey := hinted.flagsNeutralHintKey(context.Background(), `count_over_time({app="a"} | logfmt[1m])`, time.Minute)
+			if !hinted.flagsNeutralHinted(context.Background(), hintKey) {
+				t.Fatalf("a neutral window left no hint")
+			}
+			malformed.Store(malformedLater)
+			later := end.Add(-2 * time.Minute)
+			gotCode, got := ask(hinted, later)
+			plain, closePlain := newProxy()
+			defer closePlain()
+			wantCode, want := ask(plain, later)
+			if gotCode != wantCode || got != want {
+				t.Fatalf("hinted answer %d %.300s, want the answer without the hint %d %.300s", gotCode, got, wantCode, want)
 			}
 		})
 	}

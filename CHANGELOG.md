@@ -20,7 +20,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   kept. A window the check finds with such lines is remembered by the time of its newest line (a dirty index shared
   with the other replicas), the distinct-line bound of a moved window is decided from the kept counts of its settled
   hours, and the check that every line reads alike with and without `--strict` keeps a verdict per settled hour, so a
-  moved or repeated window reads only the part no kept answer covers instead of the whole window again.
+  moved or repeated window reads only the part no kept answer covers instead of the whole window again. A window
+  near now keeps the settled part of its newest hour the same way, so a refresh reads only the rows since the last
+  verdict and the rows after the settled edge, and a query the last request found free of such lines is read beside
+  its checks on the next request, so a repeat costs one round of reads.
 
 ### Security
 
