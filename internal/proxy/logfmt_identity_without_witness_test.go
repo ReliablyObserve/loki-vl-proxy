@@ -158,6 +158,46 @@ func TestLogfmtIdentityWithoutWitnessKeepsCleanHours(t *testing.T) {
 	}
 }
 
+// A moved window of a witnessed query whose earlier answer the settled steps keep is the answer of the moved window
+// asked alone: the steps it does not hold are read as the whole window is (every parsed key a label), never as a
+// missing range the handlers answer with the stream labels alone.
+//
+// conformance: semantics/logfmt-identity-without-busy-service
+func TestLogfmtIdentityWithoutMovedWindowWitnessed(t *testing.T) {
+	const q = `sum without (app) (count_over_time({app="a"} | logfmt [1m]))`
+	distinct := int64(identityWithoutLineCeiling + 5)
+	end := time.Now().Add(-3 * time.Hour).Truncate(time.Minute)
+	ask := func(p *Proxy, at time.Time) string {
+		t.Helper()
+		params := url.Values{"query": {q}, "start": {fmt.Sprint(at.Add(-time.Hour).UnixNano())}, "end": {fmt.Sprint(at.UnixNano())}, "step": {"60"}}
+		rec := httptest.NewRecorder()
+		p.lowercaseQueryKeywords(p.handleQueryRange)(rec, httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range?"+params.Encode(), nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%v: %d %.300s", at, rec.Code, rec.Body.String())
+		}
+		return withoutResultOf(t, rec.Body.String())
+	}
+	proxy := func() *Proxy {
+		srv, _ := flaggedWindowBackend(t, func(k int64) string { return fmt.Sprintf("id=%d path=/x", k%distinct) }, distinct, time.Minute, 0)
+		t.Cleanup(srv.Close)
+		p, err := New(Config{BackendURL: srv.URL, Cache: cache.New(60*time.Second, 1000), LogLevel: "error",
+			LabelStyle: LabelStyleUnderscores, MetadataFieldMode: MetadataFieldModeTranslated, MaxStatsQuerySeries: 100,
+			QueryRangeFreshness: 10 * time.Minute, QueryRangeHistoryCacheTTL: 24 * time.Hour})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { closeTestProxy(p) })
+		return p
+	}
+	kept := proxy()
+	ask(kept, end)
+	moved := ask(kept, end.Add(time.Minute))
+	alone := ask(proxy(), end.Add(time.Minute))
+	if moved != alone || !strings.Contains(alone, `"id":"`) {
+		t.Fatalf("the moved window:\n%.400s\nasked alone:\n%.400s", moved, alone)
+	}
+}
+
 // withoutResultOf is an answer's status, result type and result bytes (its statistics hold timings).
 func withoutResultOf(t *testing.T, body string) string {
 	t.Helper()
