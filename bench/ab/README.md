@@ -1013,6 +1013,14 @@ base) was "known, within noise of base", because the gate's slowdown test needs 
   means nothing), and the PR is slower than the base beyond the relative noise (`--noise`, 30%) and by at least 10 ms
   (`OverBaseMinDelta`). `OverBaseVariant` is `B`; `A` asks for more than twice the base instead (tested, not default).
 
+**Closing judgement (`final`).** The first pass only names the shape (`over_base_pending`: not failing, it asks
+`pr_smoke` to re-measure it). The merged comment and verdict (`comment.py`, after the re-measure) judge with `final`:
+a finding that is still pending there, because no re-measure repeated it (a warm row the confirm pass did not replace,
+a cold row without flushed samples), fails as `worsened` with `unconfirmed: true` and the note "not re-measured, so
+not confirmed", so a missing re-measure never lets a row pass silently. `over2x.py replay --final` shows it on recorded
+summaries. The gate is one `bench/cmd/gate2x -serve` process per run (the adapter starts it on first use); it also
+answers `merge` (the failing findings of all profiles as one record per row, with the PR ÷ Loki ratio table) and
+`cold_vs_base`. A missing Go toolchain, a failing binary or a bad answer stops the merge with state `error` (exit 3).
 A row that did not get slower than the base build keeps its known/listed meaning. The refresh pass is not judged
 (it has no re-measure). The rule never fails a row on its first measurement: the finding is `over_base_pending`
 (it names the shape for the re-measure and fails nothing), the shape is re-measured (`pr_smoke.confirm` for a warm row,

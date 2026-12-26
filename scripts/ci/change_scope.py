@@ -682,6 +682,14 @@ JOB_MAP = [
     ), STACK_JOBS),
     ("J12", ("bench/visual/**",), VISUAL_JOBS),
     ("J13", ("bench/ab/**",), PERF_AB_JOBS),
+    # The A/B gate's Go process and its registry items stay product-lane files (lint builds the bench module and
+    # the conformance gate reads the registry), but the adapter and the fan-in's Go setup are proved only by a
+    # perf-smoke run: with them the jobs are those two readers and perf-smoke, so a change to them selects it.
+    ("J13g", (
+        "bench/cmd/gate2x/**",
+        "conformance/registry/behaviours/ab-over-base-gate.yaml",
+        "conformance/registry/cases/quality/perf-gate-over-base-go.yaml",
+    ), PERF_AB_JOBS | UNIT_JOBS | CONFORMANCE_JOBS),
 ]
 
 
