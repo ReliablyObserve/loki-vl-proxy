@@ -9,6 +9,9 @@ consumer: explore
 why: |
   Tied numeric samples need writer order even when their full labels agree.
   Selecting a page by display order can return the wrong metric value.
+  TestLogOrderMetricHTTP replays the Loki 3.7.10 status and ordered results
+  in internal/proxy/testdata/log_order_metric_http.json through both lowering
+  modes for one archived stream. The live fixture still needs an ordered writer.
 request:
   method: GET
   path: /loki/api/v1/query_range
@@ -40,6 +43,6 @@ gap:
   area: internal/proxy/log_order_metric.go
   loki: Ordered values follow the source publication.
   proxy: Multiple timestamps and missing source evidence use the existing evaluator.
-  planned_test: TestLogOrderMetricPair, TestLogOrderMetricProjection and TestLogOrderMetricWindow (internal/proxy)
+  planned_test: TestLogOrderMetricHTTP, TestLogOrderMetricPair, TestLogOrderMetricProjection and TestLogOrderMetricWindow (internal/proxy)
   note: The archive is optional and cannot be inferred from equal timestamps.
   clusters: []
