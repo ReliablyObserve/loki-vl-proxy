@@ -175,6 +175,4 @@ gap:
   loki: 'a filter after an unwrap runs on a sample marked SampleExtractionErr: a string filter on __error__ compares the error text, a comparison drops a sample whose label is missing (captured on Loki 3.7.7, in this case)'
   proxy: 'no detection; 200 without the rows that do not convert'
   planned_test: 'TestUnwrapErrorProbePlans and TestUnwrapConversionErrorDifferential (internal/proxy) assert the detection stays off for these forms; flip them to compare. TestUnwrapReadFromMissesFirstWindow, TestUnwrapHitStepRows, TestTumblingLeadHoldsTheFirstWindow (internal/proxy), TestPlanMatchesLokiOnMetricQueries and TestUnwrapNamedSeriesEachMatchesLoki (internal/querycorpus, q-9de25e32cebd) hold the closed row'
-  clusters:
-    - 92b24c6c
-    - b8486866
+  clusters: []

@@ -111,12 +111,10 @@ gap:
   planned_test: Extend the existing query-semantics matrix and recorded parser metric fixtures with stream/metadata/body
     level controls before and after logfmt and the outer fold
   clusters:
-    - 08bfab39
     - 19e8f424
     - 35e2a101
     - 37898b71
     - 5bd75aed
-    - e3b89503
     - e7da85bf
     - 'a9373aa8'
     - 'b95652d1'
