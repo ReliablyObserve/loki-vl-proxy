@@ -19,3 +19,5 @@ b771f5396bc231f5f10334e71e1a500a37dcebd4:internal/proxy/testdata/loki_engine/met
 # Only these lines in this historical commit are excluded.
 b55e71cd12c66f1e2120e578c8bccb622fa5bfe2:CHANGELOG.md:generic-api-key:15
 b55e71cd12c66f1e2120e578c8bccb622fa5bfe2:conformance/registry/cases/semantics/unwrap-conversion-error-keep-and-pattern.yaml:generic-api-key:15
+# The version string hashed into the fuzz smoke skip keys (a constant named "...key..."), not a credential.
+10dafeed4c0e52fd2af1cdd2de5052ee695bc1d1:test/fuzzsmoke/main.go:generic-api-key:36

@@ -162,11 +162,11 @@ func TestPeerPushReplay_CoalescesLatestValueWins(t *testing.T) {
 	b := newPushBuffer(10, 1<<20, nil)
 	now := time.Now().UnixNano()
 	exp := now + int64(time.Minute)
-	b.add("p", &bufferedPush{key: "k", value: []byte("v1"), seq: 1, expiresAt: exp}, now)
-	if c, _, _ := b.add("p", &bufferedPush{key: "k", value: []byte("v2-longer"), seq: 3, expiresAt: exp}, now); !c {
+	b.add("p", &bufferedPush{key: "k", value: []byte("v1"), seq: 1, expiresAt: exp}, now, nil)
+	if c, _, _ := b.add("p", &bufferedPush{key: "k", value: []byte("v2-longer"), seq: 3, expiresAt: exp}, now, nil); !c {
 		t.Fatal("a newer value of a buffered key is not coalesced")
 	}
-	if c, _, _ := b.add("p", &bufferedPush{key: "k", value: []byte("v0"), seq: 2, expiresAt: exp}, now); !c {
+	if c, _, _ := b.add("p", &bufferedPush{key: "k", value: []byte("v0"), seq: 2, expiresAt: exp}, now, nil); !c {
 		t.Fatal("an older value of a buffered key is not coalesced")
 	}
 	if entries, bytes := b.size(); entries != 1 || bytes != int64(len("v2-longer")) {
@@ -206,22 +206,22 @@ func TestPeerPushBuffer_FullDropsOldestOfLargest(t *testing.T) {
 	now := time.Now().UnixNano()
 	exp := now + int64(time.Minute)
 	for i, a := range []string{"a1", "a2", "a3"} {
-		b.add("A", &bufferedPush{key: a, value: []byte("x"), seq: uint64(i), expiresAt: exp}, now)
+		b.add("A", &bufferedPush{key: a, value: []byte("x"), seq: uint64(i), expiresAt: exp}, now, nil)
 	}
-	b.add("B", &bufferedPush{key: "b1", value: []byte("x"), seq: 10, expiresAt: exp}, now)
-	_, _, drops := b.add("B", &bufferedPush{key: "b2", value: []byte("x"), seq: 11, expiresAt: exp}, now)
+	b.add("B", &bufferedPush{key: "b1", value: []byte("x"), seq: 10, expiresAt: exp}, now, nil)
+	_, _, drops := b.add("B", &bufferedPush{key: "b2", value: []byte("x"), seq: 11, expiresAt: exp}, now, nil)
 	if len(drops) != 1 || drops[0].entry.key != "a1" || drops[0].reason != droppedFull {
 		t.Fatalf("dropped %+v, want a1 (oldest of the largest backlog)", drops)
 	}
 	// An expired entry is counted as expired, not as a full buffer.
-	_, _, drops = b.add("A", &bufferedPush{key: "a4", value: []byte("x"), seq: 12, expiresAt: exp}, exp)
+	_, _, drops = b.add("A", &bufferedPush{key: "a4", value: []byte("x"), seq: 12, expiresAt: exp}, exp, nil)
 	if len(drops) != 1 || drops[0].entry.key != "a2" || drops[0].reason != droppedExpired {
 		t.Fatalf("dropped %+v, want a2 as expired", drops)
 	}
 	// The byte bound holds as well.
 	bb := newPushBuffer(100, 10, nil)
 	for i := 0; i < 5; i++ {
-		bb.add("A", &bufferedPush{key: fmt.Sprint(i), value: []byte("abcd"), seq: uint64(i), expiresAt: exp}, now)
+		bb.add("A", &bufferedPush{key: fmt.Sprint(i), value: []byte("abcd"), seq: uint64(i), expiresAt: exp}, now, nil)
 		if _, bytes := bb.size(); bytes > 10 {
 			t.Fatalf("%d bytes buffered, bound 10", bytes)
 		}
@@ -255,8 +255,8 @@ func TestPeerPushBuffer_FullDropsOldestOfLargest(t *testing.T) {
 func TestPeerPushBuffer_ExpiredEntriesAreNotSent(t *testing.T) {
 	b := newPushBuffer(10, 1<<20, nil)
 	now := time.Now().UnixNano()
-	b.add("p", &bufferedPush{key: "old", value: []byte("x"), seq: 1, expiresAt: now + int64(2*time.Second)}, now)
-	b.add("p", &bufferedPush{key: "new", value: []byte("x"), seq: 2, expiresAt: now + int64(time.Minute)}, now)
+	b.add("p", &bufferedPush{key: "old", value: []byte("x"), seq: 1, expiresAt: now + int64(2*time.Second)}, now, nil)
+	b.add("p", &bufferedPush{key: "new", value: []byte("x"), seq: 2, expiresAt: now + int64(time.Minute)}, now, nil)
 	batch, drops := b.take("p", 10, now)
 	if len(batch) != 1 || batch[0].key != "new" || len(drops) != 1 || drops[0].reason != droppedExpired {
 		t.Fatalf("took %v, dropped %v", batch, drops)
@@ -322,7 +322,7 @@ func TestPeerPushReplay_QueuedPushToOpenPeerIsBufferedWithoutACall(t *testing.T)
 	pb := pc.breaker(addr)
 	pb.seenUp.Store(true)
 	pb.suspendedUntil.Store(time.Now().Add(time.Hour).UnixNano())
-	pc.sendJob(pushJob{addr: addr, key: "k", value: []byte("v"), ttl: time.Minute, seq: 1})
+	pc.sendJob(pushJob{addr: addr, key: "k", value: []byte("v"), ttl: time.Minute, seq: 1}, func() {})
 	if calls.Load() != 0 || pc.PushBuffered[bufferedPeerUnavailable].Load() != 1 || pb.buffered.Load() != 1 {
 		t.Fatalf("calls %d, buffered %d", calls.Load(), pc.PushBuffered[bufferedPeerUnavailable].Load())
 	}
@@ -535,7 +535,7 @@ func BenchmarkPeerPushBuffer_AddTakeRequeue(b *testing.B) {
 	b.ReportAllocs()
 	n := 0
 	for b.Loop() {
-		buf.add("p", &bufferedPush{key: keys[n%len(keys)], value: value, seq: uint64(n), expiresAt: now + int64(time.Hour)}, now)
+		buf.add("p", &bufferedPush{key: keys[n%len(keys)], value: value, seq: uint64(n), expiresAt: now + int64(time.Hour)}, now, nil)
 		if n%32 == 31 {
 			items, _ := buf.take("p", 32, now)
 			buf.requeue("p", items, now)

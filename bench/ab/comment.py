@@ -234,7 +234,8 @@ def over_2x_failing_table(merged):
         shown = {p: ("not run" if p not in m["ratios"] else over2x.times(m["ratios"][p])) for p in stack.PROFILES}
         for p in m["profiles"]:
             shown[p] = f"**{shown[p]}**"
-        out.append(f"| {m['kind']} | {m['mode']} | {cell(m['shape'])} | {cell(m['range'])} | {shown['aligned']} | "
+        unconfirmed = " (not re-measured)" if any(x.get("unconfirmed") for x in m["profiles"].values()) else ""
+        out.append(f"| {m['kind']}{unconfirmed} | {m['mode']} | {cell(m['shape'])} | {cell(m['range'])} | {shown['aligned']} | "
                    f"{shown['loki-defaults']} | {secs(f['proxy_s'])}{mark} | {secs(f['loki_s'])} | "
                    f"{base_cell(f)} | {over2x.times(f['baseline_ratio'])} |")
     return out
@@ -294,7 +295,11 @@ def over_2x_section(bad, mode):
             "defaults: Loki with its own defaults). These rows are above 2× on this PR and either are "
             "not in the list and not as slow on the base build, or are worse than both the list and the base build "
             f"beyond noise. {text} How to clear one: `bench/ab/README.md`.", "",
-            *over_2x_failing_table(bad), ""]
+            *over_2x_failing_table(bad), "",
+            *([("A row marked *(not re-measured)* was above 2× Loki and slower than the base build on the first pass, and "
+                + "the re-measure that repeats a finding did not run for it: an unrepeated finding fails, so re-run the "
+                + "job to confirm or clear it."), ""]
+              if any(x.get("unconfirmed") for m in bad for x in m["profiles"].values()) else [])]
 
 
 def first_measurement_section(first):
@@ -394,7 +399,7 @@ def render(summaries, selection, meta, baseline=None, bounds=None):
     failed = bool(counts.get("broken") or counts.get("slower") or new_diffs or cold_slow)
     mode = meta.get("over_2x_loki", over2x.DEFAULT_GATE)
     findings = ([f for s in summaries for f in over2x.gate(s, baseline, meta.get("noise", 0.30),
-                                                            meta.get("min_delta", 0.10), bounds, summaries)]
+                                                            meta.get("min_delta", 0.10), bounds, summaries, final=True)]
                 if baseline is not None else [])
     bad = over2x.merge_failing(findings, summaries)  # one record per row, above 2× in either profile
     locked = over2x.locked_failing(bad)

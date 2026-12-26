@@ -67,3 +67,22 @@ func TestAdapterDefaultVariantMatches(t *testing.T) {
 		t.Fatalf("over2x.py OVER_BASE_VARIANT = %q, gate.OverBaseVariant = %q", m, gate.OverBaseVariant)
 	}
 }
+
+// TestServeAnswersOneLinePerRequest pins the process the adapter keeps open for a run: one answer line per input
+// line, a bad line answered with an error line and the loop going on, the same findings as a single run.
+// conformance: quality/perf-gate-over-base-go, ab-over-base-gate
+func TestServeAnswersOneLinePerRequest(t *testing.T) {
+	good := `{"summary":{"set":"s","baseline":"base","candidate":"pr","reference":"loki","rows":[]},"baseline":[],"noise":0.3,"min_delta":0.1}`
+	var out bytes.Buffer
+	if err := serve(strings.NewReader(good+"\nnot json\n"+good+"\n"), &out); err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	if len(lines) != 3 || !strings.Contains(lines[1], `"error"`) || lines[0] != lines[2] {
+		t.Fatalf("lines %q", lines)
+	}
+	var single bytes.Buffer
+	if err := run(strings.NewReader(good), &single); err != nil || strings.TrimSpace(single.String()) != lines[0] {
+		t.Fatalf("single %q vs serve %q (%v)", single.String(), lines[0], err)
+	}
+}

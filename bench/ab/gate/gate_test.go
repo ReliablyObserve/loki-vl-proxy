@@ -293,3 +293,158 @@ func TestOverBaseFailsOnlyOnARepeatedMeasurement(t *testing.T) {
 		}
 	}
 }
+
+// TestFinalFailsAnUnconfirmedFinding pins the closing judgement: a finding still on a first measurement fails as
+// unconfirmed, a repeated one fails as before, and nothing else moves.
+// conformance: quality/perf-gate-over-base-go, ab-over-base-gate
+func TestFinalFailsAnUnconfirmedFinding(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		edit        func(*Row)
+		mode        string
+		want        string
+		unconfirmed bool
+	}{
+		{"warm first pass", func(r *Row) { r.Confirmed = false }, "warm", "worsened", true},
+		{"cold samples could not be taken", func(r *Row) { r.ColdSamples = map[string]any{} }, "cold", "worsened", true},
+		{"warm confirmed", func(r *Row) {}, "warm", "worsened", false},
+	} {
+		in := oneRow(0.024, 0.072, 0.005, "")
+		in.Final = true
+		tc.edit(&in.Summary.Rows[0])
+		var got *Finding
+		for _, f := range Gate(in) {
+			if f.Mode == tc.mode {
+				f := f
+				got = &f
+			}
+		}
+		if got == nil || got.Kind != tc.want || got.Unconfirmed != tc.unconfirmed {
+			t.Errorf("%s: %+v, want kind %q unconfirmed %v", tc.name, got, tc.want, tc.unconfirmed)
+		}
+	}
+	// Rows the rule does not judge never fail unconfirmed under Final: the refresh mode, jitter under the
+	// 10 ms floor, the rule off.
+	for name, in := range map[string]*Input{"refresh": oneRow(0.024, 0.072, 0.005, "refresh"),
+		"jitter": oneRow(0.001, 0.003, 0.001, ""), "off": oneRow(0.024, 0.072, 0.005, "")} {
+		in.Final = true
+		in.Summary.Rows[0].Confirmed = false
+		if name == "off" {
+			in.OverBase = ""
+		}
+		for _, f := range Gate(in) {
+			if f.Unconfirmed && (name != "refresh" || f.Mode == "refresh") {
+				t.Errorf("%s: %s must not fail unconfirmed", name, f.Mode)
+			}
+		}
+	}
+}
+
+type mergeCase struct {
+	Name     string          `json:"name"`
+	Op       string          `json:"op"`
+	Input    json.RawMessage `json:"input"`
+	Expected string          `json:"expected"`
+}
+
+func loadMergeReplay(t testing.TB) []mergeCase {
+	t.Helper()
+	fh, err := os.Open("testdata/merge-replay.json.gz")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer fh.Close()
+	zr, err := gzip.NewReader(fh)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := io.ReadAll(zr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var f struct {
+		Cases []mergeCase `json:"cases"`
+	}
+	if err := json.Unmarshal(raw, &f); err != nil {
+		t.Fatal(err)
+	}
+	return f.Cases
+}
+
+// request is the line gate2x reads for a recorded case: its input object plus the op.
+func (c mergeCase) request(t testing.TB) []byte {
+	t.Helper()
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(c.Input, &m); err != nil {
+		t.Fatal(err)
+	}
+	m["op"], _ = json.Marshal(c.Op)
+	b, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+// TestMergeAndColdReplayByteForByte: merge (over2x.merge_failing with the ratio table it reads) and cold_vs_base
+// answer, as text, exactly what the Python functions answered on the recorded summaries (the replay's cases, with
+// their findings as recorded and with kinds, locks and bounds forced, and the cold-held shapes all or half, at two
+// noise levels).
+// conformance: quality/perf-gate-over-base-go, ab-over-base-gate
+func TestMergeAndColdReplayByteForByte(t *testing.T) {
+	nonEmpty := map[string]int{}
+	for _, c := range loadMergeReplay(t) {
+		out, err := Handle(c.request(t))
+		if err != nil {
+			t.Fatalf("%s: %v", c.Name, err)
+		}
+		var v any
+		dec := json.NewDecoder(bytes.NewReader(out))
+		dec.UseNumber()
+		if err := dec.Decode(&v); err != nil {
+			t.Fatal(err)
+		}
+		if got := canonical(t, v); got != c.Expected {
+			t.Fatalf("%s:\n go: %s\n py: %s", c.Name, got, c.Expected)
+		}
+		if c.Expected != "[]" {
+			nonEmpty[c.Op]++
+		}
+	}
+	if nonEmpty["merge"] < 100 || nonEmpty["cold_vs_base"] < 100 {
+		t.Errorf("the replay holds too few non-empty answers: %v", nonEmpty)
+	}
+}
+
+func BenchmarkMergeReplay(b *testing.B) {
+	cases := loadMergeReplay(b)
+	reqs := make([][]byte, len(cases))
+	for i, c := range cases {
+		reqs[i] = c.request(b)
+	}
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		for _, r := range reqs {
+			if _, err := Handle(r); err != nil {
+				b.Fatal(err)
+			}
+		}
+	}
+}
+
+// TestNoResampleColdIsNotJudged: a cold row of a shape the harness cannot re-sample is never judged by the
+// over-base rule (nothing could repeat it), while its warm row is.
+// conformance: quality/perf-gate-over-base-go, ab-over-base-gate
+func TestNoResampleColdIsNotJudged(t *testing.T) {
+	in := oneRow(0.024, 0.072, 0.005, "")
+	in.Final = true
+	in.Summary.Rows[0].ColdSamples = nil
+	in.Summary.Rows[0].Confirmed = true
+	if got := kindsOf(in); got["cold"] != "worsened" || got["warm"] != "worsened" {
+		t.Fatalf("without the list: %v", got)
+	}
+	in.NoResample = [][2]string{{"logfmt-identity", "LI6"}}
+	if got := kindsOf(in); got["cold"] == "worsened" || got["warm"] != "worsened" {
+		t.Fatalf("with the list: %v", got)
+	}
+}

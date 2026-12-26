@@ -81,9 +81,7 @@ gap:
   loki: HTTP 200, each range vector of the ratio read at its own offset, the answer sorted.
   proxy: 'HTTP 200, each side of the ratio sent as a query of its own (the binary route), the answer sorted as before.'
   planned_test: 'TestRankedBinaryOffsetsMatchLoki and TestRankOverBinaryMatchesLoki (internal/querycorpus, recorded Loki engine differentials); TestEvaluatesSidesApart (internal/proxy)'
-  clusters:
-    - a35a9c8c
-    - 55befb0a
+  clusters: []
 perf:
   max_ratio: 2.0
   target_ratio: 1.0

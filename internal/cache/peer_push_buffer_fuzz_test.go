@@ -62,7 +62,7 @@ func FuzzPeerPushBufferInvariants(f *testing.F) {
 				}
 				ttl := time.Duration(next(&i)%60+1) * time.Second
 				prev, had := model[peer][key]
-				coalesced, _, drops := b.add(peer, &bufferedPush{key: key, value: make([]byte, size), seq: s, expiresAt: now + int64(ttl)}, now)
+				coalesced, _, drops := b.add(peer, &bufferedPush{key: key, value: make([]byte, size), seq: s, expiresAt: now + int64(ttl)}, now, nil)
 				if coalesced != had {
 					t.Fatalf("add %s/%s: coalesced %v, buffered before %v", peer, key, coalesced, had)
 				}

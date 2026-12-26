@@ -143,6 +143,7 @@ A path no rule recognises counts as product, and so does an empty file list. Add
 - One path that no entry maps (a shipped path, a shared script such as `scripts/ci/pr_evidence.py`, the classifier and its workflow, or a new file) keeps the forced run of everything. Only an explicit entry can narrow.
 - Lint, helm, Security / static and CodeQL run on every change. A required check of a job that was not selected reports as skipped, which GitHub counts as a pass.
 - Add the label when opening the pull request (`gh pr create --label ci-full`): the workflows do not start again when a label is added later.
+- A pull request that changes only the above-2x gate (`bench/ab/gate/**`, `bench/cmd/gate2x/**`, their registry files) selects no Perf A/B smoke by itself: `selection.py` finds no product code to measure. Open it with `ci-full`; the forced run then selects `perf-ab/perf-smoke`, builds the adapter and runs the fan-in with the gate. The label has a cost: the `bench` job then runs the full benchmark suite, so use it for gate changes only. A pull request that also edits `change_scope.py`, `selection.py` or `stack.py` is not narrowed and cannot prove the smoke on itself.
 
 ### Baseline run
 

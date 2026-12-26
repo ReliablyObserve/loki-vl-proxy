@@ -1,0 +1,48 @@
+id: semantics/template-metric-internal-error
+title: Aggregations over composed templates fail on accepted queries
+pending: true
+evidence: needs recording
+proves:
+  - loki_api_v1_query
+  - loki_api_v1_query_range
+consumer: explore
+why: |
+  The proxy returns HTTP 500 for a metric pipeline accepted by Loki.
+  The discovery run at ea15cb2c records excerpts. Replay each linked shape
+  against identical seeded rows before claiming equality.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: "count by (level) (min_over_time({namespace=\"prod\"} | line_format \"{{ .a | b64dec }}\" | detected_level=\"error\" |> \"x\" | unwrap duration_ms [5m]))"
+    start: "1798289160"
+    end: "1798292760"
+    step: "60"
+  headers:
+    X-Scope-OrgID: '0'
+    X-Loki-Response-Encoding-Flags: categorize-labels
+compare:
+  mode: exact
+  fields: [status, data.result]
+  expect: HTTP 200 and the complete ordered result from Loki 3.7.10 for the same input.
+gap:
+  status: open
+  impact: explore-visible
+  effort: M
+  area: /loki/api/v1/query_range
+  loki: HTTP 200 and the complete ordered result
+  proxy: The proxy returns HTTP 500 for a metric pipeline accepted by Loki.
+  planned_test: Replay every linked discovery request with lowering on and off and compare status, data.result against Loki.
+  clusters:
+    - '045fc096'
+    - 'ae292732'
+    - '68505e30'
+    - 'f863c8a6'
+    - '2ff967ae'
+    - 'c4849941'
+    - '62b9a032'
+    - '08523409'
+    - 'e3fe89b3'
+    - 'a1a19e1b'
+    - 'd82b86f6'
+    - '9ef723c5'

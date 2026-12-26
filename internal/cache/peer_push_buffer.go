@@ -114,6 +114,9 @@ type pushBuffer struct {
 	// counter returns the atomic mirroring a peer's backlog length (the
 	// peer's breaker); nil gives each backlog its own.
 	counter func(addr string) *atomic.Int64
+	// held, when set (tests only), runs under the lock the moment the buffer holds a push add was given, after
+	// add's caller was told (handOff): what it reads is what any reader of the buffer sees next.
+	held func()
 }
 
 type pushDrop struct {
@@ -142,8 +145,10 @@ func (b *pushBuffer) backlog(addr string) *pushBacklog {
 
 // add buffers p for addr. It reports whether p replaced or lost to an entry
 // of the same key (coalesced), whether the caller must start the peer's
-// replayer, and the entries dropped to stay within the budget.
-func (b *pushBuffer) add(addr string, p *bufferedPush, now int64) (coalesced, startReplay bool, drops []pushDrop) {
+// replayer, and the entries dropped to stay within the budget. handOff, when
+// set, runs under the lock once the buffer holds p, before any reader of the
+// buffer can see it: a push leaves the caller's pending count there.
+func (b *pushBuffer) add(addr string, p *bufferedPush, now int64, handOff func()) (coalesced, startReplay bool, drops []pushDrop) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	bl := b.backlog(addr)
@@ -170,6 +175,12 @@ func (b *pushBuffer) add(addr string, p *bufferedPush, now int64) (coalesced, st
 	}
 	drops = b.evict(now, nil)
 	bl.setCount()
+	if handOff != nil {
+		handOff()
+	}
+	if b.held != nil {
+		b.held()
+	}
 	return coalesced, startReplay, drops
 }
 
@@ -311,16 +322,25 @@ func (b *pushBuffer) size() (entries int, bytes int64) {
 
 // bufferPush keeps a push addr could not take; it never blocks on the peer.
 func (pc *PeerCache) bufferPush(addr string, job pushJob, reason int) {
+	pc.bufferPushHandingOff(addr, job, reason, nil)
+}
+
+// bufferPushHandingOff is bufferPush for a push still counted as pending: handOff, when set, runs exactly once,
+// under the buffer's lock as the buffer takes the push (so the push is in the buffer or pending, never seen in both
+// and never in neither), or at once when the push is dropped instead.
+func (pc *PeerCache) bufferPushHandingOff(addr string, job pushJob, reason int, handOff func()) {
 	// A push to a peer that never answered since this process started counts
 	// in PushPeerNotUp when it is dropped, whatever sent it here.
 	p := &bufferedPush{key: job.key, value: job.value, seq: job.seq, notUp: reason == bufferedPeerNotUp || !pc.breaker(addr).seenUp.Load()}
 	if pc.pushBuf == nil {
 		pc.countDrops([]pushDrop{{addr, p, droppedDisabled}})
+		runHandOff(handOff)
 		return
 	}
 	select {
 	case <-pc.done:
 		pc.countDrops([]pushDrop{{addr, p, droppedClosed}})
+		runHandOff(handOff)
 		return
 	default:
 	}
@@ -330,7 +350,7 @@ func (pc *PeerCache) bufferPush(addr string, job pushJob, reason int) {
 		ttl = replicaDefaultTTL
 	}
 	p.expiresAt = now.Add(ttl).UnixNano()
-	coalesced, start, drops := pc.pushBuf.add(addr, p, now.UnixNano())
+	coalesced, start, drops := pc.pushBuf.add(addr, p, now.UnixNano(), handOff)
 	pc.PushBuffered[reason].Add(1)
 	if coalesced {
 		pc.PushCoalesced.Add(1)
@@ -339,6 +359,12 @@ func (pc *PeerCache) bufferPush(addr string, job pushJob, reason int) {
 	if start {
 		pc.replayers.Add(1)
 		go pc.replay(addr)
+	}
+}
+
+func runHandOff(handOff func()) {
+	if handOff != nil {
+		handOff()
 	}
 }
 

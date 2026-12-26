@@ -125,6 +125,13 @@ type Input struct {
 	MinDelta float64             `json:"min_delta"`
 	// OverBase turns the over-base rule on: "" (off, the legacy gate), VariantA or VariantB.
 	OverBase string `json:"over_base"`
+	// Final marks the run's closing judgement (the merged comment and verdict, after pr_smoke's re-measure): an
+	// over-base finding that is still a first measurement then fails as unconfirmed instead of passing.
+	Final bool `json:"final,omitempty"`
+	// NoResample lists the (set, shape) pairs whose cold the harness cannot re-sample (a historical window: the
+	// spare region of fresh windows is not under it). No re-measure can ever repeat their cold finding, so the
+	// over-base rule does not judge their cold mode (their warm mode is re-measured by the confirm pass).
+	NoResample [][2]string `json:"no_resample,omitempty"`
 }
 
 // Pair is (target seconds, Loki seconds, target status, Loki status, Loki's cache answered the cold run).
@@ -162,6 +169,9 @@ type Finding struct {
 	Kind          string   `json:"kind"`
 	Note          *string  `json:"note,omitempty"`
 	BaseVia       *BaseVia `json:"base_via,omitempty"`
+	// Unconfirmed: an over-base finding that fails because the closing judgement (Input.Final) found it on a
+	// first measurement only: the re-measure that should have repeated it did not run for it.
+	Unconfirmed bool `json:"unconfirmed,omitempty"`
 }
 
 // Num is a JSON number that keeps its text: a time the gate echoes (proxy_s) is written back as it was read, so
@@ -534,6 +544,13 @@ func (in *Input) overBase(sm *Summary, r *Row, mode string, found Finding, pr, b
 	if in.OverBase == "" || mode == "refresh" || !likeForLike(sm, sm.Baseline) {
 		return found, false
 	}
+	if mode == "cold" {
+		for _, ns := range in.NoResample {
+			if ns[0] == sm.Set && ns[1] == r.Shape {
+				return found, false
+			}
+		}
+	}
 	if pr.LokiStatus != "200" || pr.Status != "200" || pr.Served || pr.Proxy == nil || pr.Loki == nil ||
 		base.Proxy == nil || base.Status != "200" {
 		return found, false
@@ -556,11 +573,17 @@ func (in *Input) overBase(sm *Summary, r *Row, mode string, found Finding, pr, b
 	}
 	// A finding fails only on a measurement that was repeated: a warm row the confirm pass replaced, a cold row
 	// whose flushed samples were taken. Before that it is "over_base_pending": it makes pr_smoke re-measure the
-	// shape and fails nothing (a cold whose samples could not be taken, or a run without them, never fails).
+	// shape and fails nothing until the closing judgement (Input.Final): a finding still pending then fails as
+	// unconfirmed, so a missing re-measure never lets it pass silently.
 	found.Kind = OverBasePending
 	if (mode == "warm" && r.Confirmed) || (mode == "cold" && len(r.ColdSamples) > 0) {
 		found.Kind = "worsened"
 	}
 	found.Note = s(OverBaseNote)
+	if found.Kind == OverBasePending && in.Final {
+		found.Kind = "worsened"
+		found.Unconfirmed = true
+		found.Note = s(OverBaseNote + "; not re-measured, so not confirmed")
+	}
 	return found, true
 }

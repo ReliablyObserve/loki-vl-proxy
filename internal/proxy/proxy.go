@@ -1116,8 +1116,10 @@ type Proxy struct {
 	patternsExactMaxLines             int
 	patternProbeHolds                 patternProbeHolds
 	patternState                      *patternStateStore
-	patternsOwnerForwardTimeout       time.Duration
-	patternsOwnerForwardMargin        time.Duration
+	// patternSnapshotPart is the most bytes of a pattern state snapshot cached under one key; 0 is the default.
+	patternSnapshotPart         int
+	patternsOwnerForwardTimeout time.Duration
+	patternsOwnerForwardMargin  time.Duration
 	// fleetFlight is the fleet single flight for cold keys (fleet_flight.go).
 	fleetFlight               fleetFlight
 	patternsFullRange         bool
