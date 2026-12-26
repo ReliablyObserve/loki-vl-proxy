@@ -1,13 +1,16 @@
 package proxy
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httputil"
 	"net/url"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -177,10 +180,27 @@ func TestLogfmtIdentityWithoutMovedWindowWitnessed(t *testing.T) {
 		}
 		return withoutResultOf(t, rec.Body.String())
 	}
+	// reads notes the span of each line read (the leaf's distinct lines) the proxy sends.
+	var mu sync.Mutex
+	var reads []string
 	proxy := func() *Proxy {
 		srv, _ := flaggedWindowBackend(t, func(k int64) string { return fmt.Sprintf("id=%d path=/x", k%distinct) }, distinct, time.Minute, 0)
 		t.Cleanup(srv.Close)
-		p, err := New(Config{BackendURL: srv.URL, Cache: cache.New(60*time.Second, 1000), LogLevel: "error",
+		target, _ := url.Parse(srv.URL)
+		forward := httputil.NewSingleHostReverseProxy(target)
+		front := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			body, _ := io.ReadAll(r.Body)
+			r.Body = io.NopCloser(bytes.NewReader(body))
+			form, _ := url.ParseQuery(string(body))
+			if r.URL.Path == "/select/logsql/stats_query_range" && strings.Contains(form.Get("query"), "_msg) count() as c") {
+				mu.Lock()
+				reads = append(reads, form.Get("start")+" "+form.Get("end"))
+				mu.Unlock()
+			}
+			forward.ServeHTTP(w, r)
+		}))
+		t.Cleanup(front.Close)
+		p, err := New(Config{BackendURL: front.URL, Cache: cache.New(60*time.Second, 1000), LogLevel: "error",
 			LabelStyle: LabelStyleUnderscores, MetadataFieldMode: MetadataFieldModeTranslated, MaxStatsQuerySeries: 100,
 			QueryRangeFreshness: 10 * time.Minute, QueryRangeHistoryCacheTTL: 24 * time.Hour})
 		if err != nil {
@@ -191,10 +211,22 @@ func TestLogfmtIdentityWithoutMovedWindowWitnessed(t *testing.T) {
 	}
 	kept := proxy()
 	ask(kept, end)
+	mu.Lock()
+	reads = nil
+	mu.Unlock()
 	moved := ask(kept, end.Add(time.Minute))
+	mu.Lock()
+	movedReads := reads
+	reads = nil
+	mu.Unlock()
 	alone := ask(proxy(), end.Add(time.Minute))
 	if moved != alone || !strings.Contains(alone, `"id":"`) {
 		t.Fatalf("the moved window:\n%.400s\nasked alone:\n%.400s", moved, alone)
+	}
+	// The moved window's leaf is read over its whole fetch range, as the window asked alone reads it: nothing of the
+	// earlier answer was kept as settled steps.
+	if len(movedReads) != 1 || fmt.Sprint(movedReads) != fmt.Sprint(reads) {
+		t.Fatalf("line reads of the moved window %v, of the window asked alone %v", movedReads, reads)
 	}
 }
 

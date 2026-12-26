@@ -29,8 +29,9 @@ why: |
   Measured on the A/B stack (payment-service `sum without (pod) (bytes_rate(... | logfmt [5m]))`, every row equal to
   Loki's series, labels, values and order): 1h cold 0.41-0.48 s against Loki's 2.0-2.5 s; 6h cold 1.8-2.2 s against
   3.5-4.5 s; 24h cold 6.9-7.4 s against 4.6 s (the VictoriaLogs line read alone is 2.2-2.6 s for 225 MB; the rest is
-  naming, the fold and writing a 274 MB answer). An answer past the buffered bound is not kept as settled steps, so a
-  repeat of a 6h or 24h window reads the lines again (one VictoriaLogs call).
+  naming, the fold and writing a 274 MB answer). A witnessed answer is never kept as settled steps, so a refresh of a
+  busy window reads its whole window again and a repeat of a 6h or 24h window (an answer past the response cache's
+  bound) reads the lines again (one VictoriaLogs call).
 request:
   method: GET
   path: /loki/api/v1/query_range
@@ -66,4 +67,4 @@ perf:
   locked_since: null
   effort_exception:
     reason: 'At 24h the answer is 521,000 series (274 MB): the VictoriaLogs line read alone takes 2.2-2.6 s for 225 MB and the proxy names, folds and writes the answer after it, 6.9-7.4 s against Loki''s 4.6 s (1.5x); 1h and 6h are below Loki cold. Going lower needs the line read split by hour and kept (each settled hour''s folded groups reused by a moved window) or a smaller label map per series, both larger changes.'
-    follow_up: 'semantics/logfmt-identity-without-busy-nested'
+    follow_up: 'keep the folded groups of each settled hour of a witnessed window (bucket sums add across hours), so a repeat reads nothing and a refresh reads the newest hour; coalesce identical requests in flight'
