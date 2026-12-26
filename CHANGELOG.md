@@ -7,13 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The offline archive builder accepts a sealed original writer file with a confirmed publication order, digest and row count when collector offsets are unavailable.
+- Historical log verification can check a constant metadata field before a single bare `drop` removes it.
+- Build a historical order archive offline from sealed Vector, Fluent Bit or OpenTelemetry file exports. Verified log pages can use literal filters and the JSON parser.
+- Historical log reads can reuse verified archive or JSON positions across memory, disk and peers when the index store is enabled. Every reuse checks the current group.
+- `-log-order-history` optionally selects a stable page from a complete group of tied log entries. It can add one verification read bounded by `-log-order-history-max-pages` (default 16, or 65 with archive or JSON verification) and does not infer ingestion order.
+- Historical log pages can use a trusted writer position in structured metadata with `-log-order-source-field`. The default remains empty.
+- Historical reads can verify tied entries against an ordered JSONL export or a position in the JSON message. The archive requires an independently supplied `-log-order-archive-sha256`. Both options are off by default.
+- `-log-order-metadata` removes exact duplicate rows and groups categorized log ties by their full labels on buffered reads. A bounded verification read can replace exact copies with missing entries even if the result exactly fills the page. It is off by default.
+- With the disk index enabled, `-log-order-index-field` can compare the order of tied log messages across
+  direct buffered reads using an existing numeric source field. It is off by default and leaves responses unchanged.
+
 ### Performance
 
 - A unique historical archive hint can combine the log page and its verification into one bounded read.
 
 ### Changed
-
-- The pull request perf gate no longer lets an over-base finding pass silently: in the closing judgement (the merged comment and verdict) a cold or warm row above 2x Loki that is slower than the base build beyond noise but was never repeated by the re-measure (a warm row the confirm pass did not replace, a cold row without flushed samples) fails as `worsened` with the note "not re-measured, so not confirmed" (`unconfirmed: true`); before, it stayed `over_base_pending` and disappeared from the comment. On the recorded shards of run 51534751820 the LI6 6h and 24h and LI7 24h rows (both Loki profiles, 24 -> 72 ms against Loki 5 ms) and a P4 3h row are caught from first-pass data alone. `bench/cmd/gate2x -serve` is one process per run (the adapter keeps it open) instead of one per call, and the cold-versus-base check and the merge of the failing findings (`over2x.cold_vs_base`, `merge_failing` with its ratio table) are now Go (`bench/ab/gate`), equal to the Python functions byte for byte on 10266 recorded and forced inputs. A change to the gate's Go command or its registry items now selects `perf-smoke` (`scripts/ci/change_scope.py` rule `J13g`), and `bench/ab/gate/**` and `bench/cmd/gate2x/**` are harness paths for `bench/ab/selection.py`; `over2x.py replay` prints `over_base_pending` and takes `--final`. A cold row of a shape that cannot be re-sampled (`end_offset`: a historical window, two control shapes today) is not judged by the over-base rule, since no re-measure could repeat it. A gate-only pull request needs the `ci-full` label to select perf-smoke (documented in CONTRIBUTING.md and AGENTS.md).
 
 - The startup log identifies enabled log order modes and their page budget.
   The setup guide covers collector choices and archive verification.
@@ -23,6 +34,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A pinned historical archive can now resolve first and last numeric JSON samples tied at one timestamp.
   Matching settled reads can share the verified values.
 - The compatibility registry now tracks 74 differences from the December 26 comparison with Loki as open cases. Query responses are unchanged.
+
+## [2.498.0] - 2026-12-26
+
+### Fixed
+
 - The size of the parts a pattern state snapshot is cached in is a setting of the proxy instead of a package variable, so a test that changes it no longer races with a snapshot written in the background. The answers and the size used by default (4 MiB) are unchanged.
 - A peer-cache push that goes to the push buffer now leaves the pending count (`PushesPending`) inside the buffer's
   own lock, as the buffer takes it. For a moment a reader could see every push in the buffer while one of them was
@@ -44,18 +60,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   verdict and the rows after the settled edge, and a query the last request found free of such lines is read beside
   its checks on the next request, so a repeat costs one round of reads.
 
-### Added
+### Changed
 
-- The offline archive builder accepts a sealed original writer file with a confirmed publication order, digest and row count when collector offsets are unavailable.
-- Historical log verification can check a constant metadata field before a single bare `drop` removes it.
-- Build a historical order archive offline from sealed Vector, Fluent Bit or OpenTelemetry file exports. Verified log pages can use literal filters and the JSON parser.
-- Historical log reads can reuse verified archive or JSON positions across memory, disk and peers when the index store is enabled. Every reuse checks the current group.
-- `-log-order-history` optionally selects a stable page from a complete group of tied log entries. It can add one verification read bounded by `-log-order-history-max-pages` (default 16, or 65 with archive or JSON verification) and does not infer ingestion order.
-- Historical log pages can use a trusted writer position in structured metadata with `-log-order-source-field`. The default remains empty.
-- Historical reads can verify tied entries against an ordered JSONL export or a position in the JSON message. The archive requires an independently supplied `-log-order-archive-sha256`. Both options are off by default.
-- `-log-order-metadata` removes exact duplicate rows and groups categorized log ties by their full labels on buffered reads. A bounded verification read can replace exact copies with missing entries even if the result exactly fills the page. It is off by default.
-- With the disk index enabled, `-log-order-index-field` can compare the order of tied log messages across
-  direct buffered reads using an existing numeric source field. It is off by default and leaves responses unchanged.
+- The pull request perf gate no longer lets an over-base finding pass silently: in the closing judgement (the merged comment and verdict) a cold or warm row above 2x Loki that is slower than the base build beyond noise but was never repeated by the re-measure (a warm row the confirm pass did not replace, a cold row without flushed samples) fails as `worsened` with the note "not re-measured, so not confirmed" (`unconfirmed: true`); before, it stayed `over_base_pending` and disappeared from the comment. On the recorded shards of run 51534751820 the LI6 6h and 24h and LI7 24h rows (both Loki profiles, 24 -> 72 ms against Loki 5 ms) and a P4 3h row are caught from first-pass data alone. `bench/cmd/gate2x -serve` is one process per run (the adapter keeps it open) instead of one per call, and the cold-versus-base check and the merge of the failing findings (`over2x.cold_vs_base`, `merge_failing` with its ratio table) are now Go (`bench/ab/gate`), equal to the Python functions byte for byte on 10266 recorded and forced inputs. A change to the gate's Go command or its registry items now selects `perf-smoke` (`scripts/ci/change_scope.py` rule `J13g`), and `bench/ab/gate/**` and `bench/cmd/gate2x/**` are harness paths for `bench/ab/selection.py`; `over2x.py replay` prints `over_base_pending` and takes `--final`. A cold row of a shape that cannot be re-sampled (`end_offset`: a historical window, two control shapes today) is not judged by the over-base rule, since no re-measure could repeat it. A gate-only pull request needs the `ci-full` label to select perf-smoke (documented in CONTRIBUTING.md and AGENTS.md).
 
 ## [2.497.0] - 2026-12-25
 
