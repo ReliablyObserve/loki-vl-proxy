@@ -195,7 +195,7 @@ func (k *Keyer) packageDirs(pkg string) ([]string, error) {
 			switch {
 			case isPathUnder(d, k.root):
 				set[d] = true
-			case !(d != mod && isPathUnder(d, mod)):
+			case d == mod || !isPathUnder(d, mod):
 				return nil, nil
 			}
 		}

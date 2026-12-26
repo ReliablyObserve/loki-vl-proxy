@@ -348,7 +348,7 @@ func replayCheck(t *testing.T, name string, s scenario) {
 		if g == nil {
 			g = [][]string{}
 		}
-		if !reflect.DeepEqual(g, rows) && !(len(g) == 0 && len(rows) == 0) {
+		if !reflect.DeepEqual(g, rows) && (len(g) != 0 || len(rows) != 0) {
 			t.Errorf("%s: shard %s got %v want %v", name, sh, g, rows)
 		}
 	}
@@ -371,9 +371,10 @@ func replayShardCount(t *testing.T, name string, s scenario) {
 	}
 	n, err := shardCount(text, "/x/w.yaml")
 	if err != nil {
-		if a.Error == "" {
+		switch a.Error {
+		case "":
 			t.Errorf("%s: want %s, got error %v", name, a.OK, err)
-		} else if a.Error == "ValueError" {
+		case "ValueError":
 			if g, w := wfPath.ReplaceAllString(err.Error(), "in {W}"), wfPath.ReplaceAllString(a.Msg, "in {W}"); g != w {
 				t.Errorf("%s: error\n got  %q\n want %q", name, g, w)
 			}

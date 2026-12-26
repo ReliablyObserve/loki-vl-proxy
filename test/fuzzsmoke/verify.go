@@ -274,7 +274,7 @@ func (k *Keyer) verifyPackage(pkg string, targets []Target, checkSites bool) ([]
 	if err != nil {
 		return nil, err
 	}
-	defer os.RemoveAll(tmp)
+	defer func() { _ = os.RemoveAll(tmp) }()
 	binary, log, profile := filepath.Join(tmp, "pkg.test"), filepath.Join(tmp, "read.log"), filepath.Join(tmp, "cover.out")
 	build := []string{"test", "-c", "-o", binary, "./" + pkg}
 	run := []string{"-test.run=^(" + strings.Join(names, "|") + ")$", "-test.count=1", "-test.testlogfile=" + log}
