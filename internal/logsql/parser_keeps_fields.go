@@ -2,12 +2,20 @@ package logsql
 
 import "strings"
 
+// CaptureMarkerPrefix starts the marker fields a parsed-label stage writes beside its captures: `format if (...) "1"
+// as __lvp_rm_<hash>_<k>` tells a capture a stage matched empty from one it did not set, and an `extract if (...)`
+// conditioned on a marker repairs the capture (the translate package writes them, the proxy leaves every __lvp_ field
+// out of its answers).
+const CaptureMarkerPrefix = "__lvp_rm_"
+
 // ParserKeepsFields is query with its one parser pipe (unpack_json, unpack_logfmt, extract or extract_regexp) told to
 // keep the fields a row already has (keep_original_fields), the rest of the text as written: a field the parser would
 // set that a stream label or another stored field already holds keeps the row's own value, as Loki keeps the label
 // and names the parsed one name_extracted. ok is false when the query does not parse, holds no parser pipe or more
 // than one, or its parser pipe skips empty results (VictoriaLogs takes one of the two options). With logfmtOnly the
-// parser pipe must be unpack_logfmt.
+// parser pipe must be unpack_logfmt. An extract conditioned on a capture marker (CaptureMarkerPrefix) after the parser
+// pipe is that pipe's repair, part of the one stage: it runs only on a capture the stage left empty, so it is left as
+// written.
 func ParserKeepsFields(query string, logfmtOnly bool) (string, bool) {
 	q, err := Parse(query)
 	if err != nil {
@@ -31,6 +39,9 @@ func ParserKeepsFields(query string, logfmtOnly bool) (string, bool) {
 		case PipeUnpackLogfmt:
 			k, s = v.KeepOriginalFields, v.SkipEmptyResults
 		case PipeExtract:
+			if at >= 0 && v.If != nil && namesCaptureMarker(v.If) {
+				continue
+			}
 			k, s = v.KeepOriginalFields, v.SkipEmptyResults
 		case PipeExtractRegexp:
 			k, s = v.KeepOriginalFields, v.SkipEmptyResults
@@ -79,6 +90,27 @@ func keepsOriginal(p Pipe) bool {
 		return v.KeepOriginalFields
 	case PipeExtractRegexp:
 		return v.KeepOriginalFields
+	}
+	return false
+}
+
+// namesCaptureMarker reports whether a field filter under f names a capture marker (CaptureMarkerPrefix).
+func namesCaptureMarker(f FilterExpr) bool {
+	switch v := f.(type) {
+	case FieldFilter:
+		return strings.HasPrefix(v.Field, CaptureMarkerPrefix)
+	case AndExpr:
+		return namesCaptureMarker(v.Left) || namesCaptureMarker(v.Right)
+	case OrExpr:
+		return namesCaptureMarker(v.Left) || namesCaptureMarker(v.Right)
+	case NotExpr:
+		return namesCaptureMarker(v.Expr)
+	case Bang:
+		return namesCaptureMarker(v.Expr)
+	case Exclude:
+		return namesCaptureMarker(v.Expr)
+	case Group:
+		return namesCaptureMarker(v.Expr)
 	}
 	return false
 }

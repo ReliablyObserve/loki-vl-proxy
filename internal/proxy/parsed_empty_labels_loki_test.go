@@ -135,12 +135,18 @@ func TestPatternEmptyCaptureLabelsMatchLoki(t *testing.T) {
 		{"rate-by-env", "sum by (env, g) (rate({app=\"a\"} | pattern `<_>\"owner\":\"<g>\"<_>` [5m]))"},
 		{"drop", "sum by (g) (count_over_time({app=\"a\"} | pattern `<_>\"owner\":\"<g>\"<_>` | drop g [5m]))"},
 		{"rename-tail", "sum by (oid, h) (count_over_time({app=\"a\"} | pattern `orderId: <oid>, reason: <g>` | label_format h=g [5m]))"},
+		// A literal after the last placeholder: the placeholder takes the text up to its first occurrence (the extract
+		// pipe writes the literal), empty between the quotes of `"owner":""`; where the line lacks it, the rest of the
+		// line, as in Loki.
+		{"trailing-literal", "sum by (g) (count_over_time({app=\"a\"} | pattern `<_>\"owner\":\"<g>\"` [5m]))"},
+		{"trailing-literal-missing", "sum by (oid, g) (count_over_time({app=\"a\"} | pattern `<_>: <oid>, reason: <g>!` [5m]))"},
 	})
 	logs := emptyLabelLogRequests(categorizedCaptures, []struct{ id, q string }{
 		{"log-empty-between-quotes", "{app=\"a\"} | pattern `<_>\"owner\":\"<g>\"<_>`"},
 		{"log-missing-tail-literal", "{app=\"a\"} | pattern `orderId: <oid>, reason: <g>`"},
 		{"log-two-placeholders", "{app=\"a\"} | pattern `<a>:<b>`"},
 		{"log-filter-empty", "{app=\"a\"} | pattern `<_>\"owner\":\"<g>\"<_>` | g=\"\""},
+		{"log-trailing-literal", "{app=\"a\"} | pattern `<_>\"owner\":\"<g>\"`"},
 	})
 	compareRowsWithLoki(t, "pattern_empty_capture", patternEmptyCaptureVLAnswers, emptyLabelRows, append(metrics, logs...))
 }

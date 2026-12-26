@@ -159,6 +159,24 @@ func TestExtractPatternStage(t *testing.T) {
 	if got := texts(pipes); !reflect.DeepEqual(got, want) {
 		t.Errorf("named head pipes:\n got %q\nwant %q", got, want)
 	}
+	// A literal after the last placeholder is written in the extract pipe: the placeholder takes the text up to its
+	// first occurrence, as in Loki (`<_>"version": "v1"<rest>}` on `{"version": "v1", "error": "x"}` gives rest
+	// `, "error": "x"`, and the empty string on `{"version": "v1"}`); the repair alone leaves it out, where the line
+	// lacks the literal and Loki fills the placeholder with the rest of the line.
+	pipes, set, ok = ExtractPatternStage(`<_>"version": "v1"<rest>}`)
+	if !ok || !reflect.DeepEqual(set.Names, []string{"rest"}) || len(set.Tails) != 1 {
+		t.Errorf("trailing literal: %+v %v", set, ok)
+	}
+	tailBase := captureMarker(`<_>"version": "v1"<rest>}`)
+	want = []string{
+		`| extract "<plain:>\"version\": \"v1\"<plain:rest>}"`,
+		`| format if (rest:"" AND seq("\"version\": \"v1\"")) "1" as ` + tailBase + `_1`,
+		`| format if (rest:"" AND seq("\"version\": \"v1\"","}")) "1" as ` + tailBase + `_1r`,
+		`| extract if (rest:"" AND ` + tailBase + `_1:="1" AND NOT ` + tailBase + `_1r:="1") "<plain:>\"version\": \"v1\"<plain:rest>"`,
+	}
+	if got := texts(pipes); !reflect.DeepEqual(got, want) {
+		t.Errorf("trailing literal pipes:\n got %q\nwant %q", got, want)
+	}
 	// A named placeholder at the end takes the rest of the line on both sides: a marker, no repair.
 	pipes, set, ok = ExtractPatternStage(`<_>: <g>`)
 	if !ok || len(set.Tails) != 1 || len(pipes) != 2 || pipes[1].String() != `| format if (g:"" AND seq(": ")) "1" as `+set.Tails[0].Marker {

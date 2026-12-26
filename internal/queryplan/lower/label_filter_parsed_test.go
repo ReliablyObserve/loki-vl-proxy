@@ -22,7 +22,7 @@ func parsedLowering(t testing.TB, q string, prof parserProfile) (lowered, legacy
 }
 
 // parsedLoweringSame is parsedLowering with same, the lowering's and the translator's queries read alike
-// (parserLowering): the text of a `| pattern` stage is the lowering's own (patternTextsCompared).
+// (parserLowering): the text of a `| pattern` stage is the lowering's own (capturemarkers.Stages.Compared).
 func parsedLoweringSame(t testing.TB, q string, prof parserProfile) (lowered, legacy, construct string, same, delegated, ok bool) {
 	t.Helper()
 	lowered, legacy, construct, same, delegated, ok = parserLowering(t, q, prof)

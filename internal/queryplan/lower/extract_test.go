@@ -102,6 +102,10 @@ func FuzzExtractLowering(f *testing.F) {
 	f.Add("a", "b", "k8s_pod_name", "x", uint8(0), uint8(0), uint8(0))
 	f.Add("app", "(.*)", "pod", "é\n", uint8(77), uint8(200), uint8(9))
 	f.Add("status_code", "<_>", "level", "a|b", uint8(255), uint8(3), uint8(31))
+	// A regexp whose named group can be empty: anchored, sent with the marker's format pipe; optional under a
+	// character, wrapped in the marker group (translate.ExtractRegexpStage).
+	f.Add("x", "$", "a000aa0a", "1", uint8(0), uint8(0), uint8(0))
+	f.Add("x", "(?P<x>a?)b", "k", "z", uint8(1), uint8(0), uint8(1))
 	profiles := parserProfiles()
 	f.Fuzz(func(t *testing.T, n1, v1, n2, v2 string, stages, shape, which uint8) {
 		ident := func(s string) string {

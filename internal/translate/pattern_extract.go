@@ -32,6 +32,16 @@ type patternParts struct {
 // both).
 func parsePatternParts(text string) (patternParts, bool) {
 	var p patternParts
+	// At most one placeholder per `<`: the slices are sized once.
+	n := 0
+	for i := 0; i < len(text); i++ {
+		if text[i] == '<' {
+			n++
+		}
+	}
+	if n > 0 {
+		p.names, p.lits = make([]string, 0, n), make([]string, 0, n)
+	}
 	i := 0
 	p.lead, i = patternLiteral(text, 0)
 	for i < len(text) {
@@ -86,8 +96,20 @@ func (p patternParts) extractPipes(base string) ([]logsql.Pipe, CaptureSet) {
 		n-- // a placeholder at the end: no literal after it
 	}
 	named := func(i int) bool { return i < len(p.names) && p.names[i] != "" }
+	// empty is the filter on the placeholder i being empty, boxed once: the marker, the repair marker and the repair
+	// of a placeholder share it.
+	var emptyBuf [8]logsql.FilterExpr
+	emptyFilters := emptyBuf[:0]
+	if len(p.names) > len(emptyBuf) {
+		emptyFilters = make([]logsql.FilterExpr, len(p.names))
+	} else {
+		emptyFilters = emptyBuf[:len(p.names)]
+	}
 	empty := func(i int) logsql.FilterExpr {
-		return logsql.FieldFilter{Field: p.names[i], Op: logsql.FieldOpEmpty}
+		if emptyFilters[i] == nil {
+			emptyFilters[i] = logsql.FieldFilter{Field: p.names[i], Op: logsql.FieldOpEmpty}
+		}
+		return emptyFilters[i]
 	}
 	held := func(marker string) logsql.FilterExpr {
 		return logsql.FieldFilter{Field: marker, Op: logsql.FieldOpExact, Value: "1"}
@@ -96,17 +118,20 @@ func (p patternParts) extractPipes(base string) ([]logsql.Pipe, CaptureSet) {
 	markerPipe := func(marker string, i, count int) logsql.Pipe {
 		return logsql.PipeFormat{Template: "1", ResultField: marker, If: logsql.AndExpr{Left: empty(i), Right: logsql.Sequence{Parts: p.lits[:count]}}}
 	}
-	set := CaptureSet{Always: true}
+	set := CaptureSet{Always: true, Names: make([]string, 0, len(p.names)), Tails: make([]CaptureTail, 0, n)}
 	if named(0) {
 		set.Names = append(set.Names, p.names[0])
 	}
-	pipes := []logsql.Pipe{logsql.PipeExtract{Pattern: p.extractText(len(p.names), p.names)}}
-	var repairs []logsql.Pipe
+	// The extract pipe, up to two marker pipes per named placeholder, then the repairs: one slice for all of them.
+	pipes := make([]logsql.Pipe, 0, 1+3*len(p.names))
+	pipes = append(pipes, logsql.PipeExtract{Pattern: p.extractText(len(p.names), p.names, true)})
+	var repairBuf [8]logsql.Pipe
+	repairs := repairBuf[:0]
 	if named(0) && n >= 1 {
 		// The first literal missing: the head placeholder takes the whole line.
-		repair := repairMarker(base, 0)
+		repair := repairMarker(tailMarker(base, 0))
 		pipes = append(pipes, markerPipe(repair, 0, 1))
-		repairs = append(repairs, logsql.PipeExtract{If: logsql.AndExpr{Left: empty(0), Right: logsql.NotExpr{Expr: held(repair)}}, Pattern: p.extractText(1, p.names[:1])})
+		repairs = append(repairs, logsql.PipeExtract{If: logsql.AndExpr{Left: empty(0), Right: logsql.NotExpr{Expr: held(repair)}}, Pattern: p.extractText(1, p.names[:1], false)})
 	}
 	for i := 1; i <= n; i++ {
 		if !named(i) {
@@ -114,35 +139,44 @@ func (p patternParts) extractPipes(base string) ([]logsql.Pipe, CaptureSet) {
 		}
 		marker := tailMarker(base, i)
 		pipes = append(pipes, markerPipe(marker, i, i))
-		set.Tails = append(set.Tails, CaptureTail{Marker: marker, Names: []string{p.names[i]}})
+		set.Tails = append(set.Tails, CaptureTail{Marker: marker, Names: p.names[i : i+1 : i+1]})
 		set.Names = append(set.Names, p.names[i])
 		if i < n {
 			// The literal after the placeholder missing, the one before it found: the placeholder takes the rest of
 			// the line after the literal before it.
-			repair := repairMarker(base, i)
+			repair := repairMarker(marker)
 			pipes = append(pipes, markerPipe(repair, i, i+1))
 			cond := logsql.AndExpr{Left: logsql.AndExpr{Left: empty(i), Right: held(marker)}, Right: logsql.NotExpr{Expr: held(repair)}}
-			repairs = append(repairs, logsql.PipeExtract{If: cond, Pattern: p.extractText(i+1, p.names[:i+1])})
+			repairs = append(repairs, logsql.PipeExtract{If: cond, Pattern: p.extractText(i+1, p.names[:i+1], false)})
 		}
 	}
 	return append(pipes, repairs...), set
 }
 
-// repairMarker is the field that tells the repair of the i-th placeholder (0 the head) that the literal after it was
-// found; a capture marker (IsCaptureMarker), never answered.
-func repairMarker(base string, i int) string { return tailMarker(base, i) + "r" }
+// repairMarker is the field that tells the repair of a placeholder that the literal after it was found, from the
+// placeholder's tail marker (the head's is tail 0); a capture marker (IsCaptureMarker), never answered.
+func repairMarker(marker string) string { return marker + "r" }
 
 // extractText is the extract pipe's pattern over the first count placeholders, named as names (an anonymous one
-// `<plain:>`), each but the last followed by its literal, HTML-escaped as VictoriaLogs reads a literal.
-func (p patternParts) extractText(count int, names []string) string {
+// `<plain:>`), each followed by its literal, HTML-escaped as VictoriaLogs reads a literal; with last false the last
+// placeholder is written without its literal, so it takes the rest of the line (a repair's extract).
+func (p patternParts) extractText(count int, names []string, last bool) string {
+	size := 0
+	for i := 0; i < count; i++ {
+		size += len("<plain:>") + len(names[i])
+		if i+1 < count || last {
+			size += len(p.lits[i]) + 8
+		}
+	}
 	var b strings.Builder
+	b.Grow(size)
 	for i := 0; i < count; i++ {
 		// An anonymous placeholder is `<plain:>`: VictoriaLogs discards a placeholder whose name is empty after its
 		// options, where `<plain:_>` is a field called `_` (`<_>` alone is anonymous, but reads a quoted string).
 		b.WriteString("<plain:")
 		b.WriteString(names[i])
 		b.WriteByte('>')
-		if i+1 < count {
+		if i+1 < count || last {
 			b.WriteString(htmlEscapeLiteral(p.lits[i]))
 		}
 	}
@@ -152,6 +186,13 @@ func (p patternParts) extractText(count int, names []string) string {
 // htmlEscapeLiteral escapes a pattern literal for VictoriaLogs' extract pipe, which unescapes HTML entities in a
 // literal and reads `<` and `>` as a placeholder's.
 func htmlEscapeLiteral(lit string) string {
+	plain := true
+	for i := 0; plain && i < len(lit); i++ {
+		plain = lit[i] != '&' && lit[i] != '<' && lit[i] != '>'
+	}
+	if plain {
+		return lit
+	}
 	var b strings.Builder
 	for i := 0; i < len(lit); i++ {
 		switch c := lit[i]; c {

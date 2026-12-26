@@ -1,8 +1,8 @@
 package translate
 
 import (
+	"encoding/binary"
 	"encoding/hex"
-	"hash/fnv"
 	"regexp/syntax"
 	"strconv"
 
@@ -231,16 +231,26 @@ func matchesEmpty(matchers []logql.DropMatcher, name string) bool {
 	return false
 }
 
-// captureMarkerPrefix starts the marker field of a stage; the proxy leaves every __lvp_ field out of its answers.
-const captureMarkerPrefix = "__lvp_rm_"
+// captureMarkerPrefix starts the marker field of a stage (logsql.CaptureMarkerPrefix, which the window-grid gate
+// reads a repair pipe by); the proxy leaves every __lvp_ field out of its answers.
+const captureMarkerPrefix = logsql.CaptureMarkerPrefix
 
 // captureMarker is the marker field of a stage, from the text of its regexp or pattern: two stages with one text
 // share it, and set the same labels.
 func captureMarker(pattern string) string {
-	h := fnv.New64a()
-	h.Write([]byte(pattern))
+	// FNV-1a over the pattern's bytes (hash/fnv's New64a, inlined: one allocation for the field's name, none for
+	// the hash), the eight bytes big-endian in hex after the prefix.
+	h := uint64(14695981039346656037)
+	for i := 0; i < len(pattern); i++ {
+		h ^= uint64(pattern[i])
+		h *= 1099511628211
+	}
 	var sum [8]byte
-	return captureMarkerPrefix + hex.EncodeToString(h.Sum(sum[:0]))
+	binary.BigEndian.PutUint64(sum[:], h)
+	var buf [len(captureMarkerPrefix) + 2*len(sum)]byte
+	copy(buf[:], captureMarkerPrefix)
+	hex.Encode(buf[len(captureMarkerPrefix):], sum[:])
+	return string(buf[:])
 }
 
 // tailMarker is the marker field of the k-th tail of a stage whose marker base is base.

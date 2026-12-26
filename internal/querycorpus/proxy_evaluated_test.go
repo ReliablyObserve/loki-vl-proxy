@@ -165,10 +165,10 @@ func (p planProfile) operandReference(q string) (string, error) {
 		if plan, err := queryplan.Build(expr, queryplan.Inputs{}); err == nil {
 			queryplan.Resolve(plan)
 			if re, pat := lower.WritesParsedEmptyLabels(plan); re || pat {
-				if op, err := lower.PlanQuery(q, plan, p.lowerProfile()); err == nil {
-					if vq, ok := op.(physical.VLQuery); ok {
-						return vq.Text, nil
-					}
+				// The operand's text with its own post-processing markers (a label_replace around it, a without fold),
+				// as the translator writes them: never a level the proxy evaluates, which has no text.
+				if op, err := lower.PlanQuery(q, plan, p.lowerProfile()); err == nil && !physical.Evaluated(op) {
+					return physical.Encode(op), nil
 				}
 			}
 		}

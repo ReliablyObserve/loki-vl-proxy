@@ -282,10 +282,11 @@ func runShadowSlices(t *testing.T, lowerFn lowering, served servedText, limit in
 				caseID, ok = knownUnspacedParser, true
 			}
 			emptyRegexp, emptyPattern := lower.WritesParsedEmptyLabels(plan)
-			if !ok && !routed && (emptyRegexp || emptyPattern) && !sameAsTranslator(got, legacy) {
+			if !ok && !routed && (emptyRegexp || emptyPattern) && !sameAsTranslator(got, legacy) && sameModuloMarkers(plan, got, legacy) {
 				// A regexp whose named group can be empty, or a pattern with a named placeholder: the plan sends the
 				// stage with its capture markers (a pattern as the extract pipe with plain placeholders), the translator
-				// as written, and the proxy serves the plan's text (lowerMetric, lowerLogSelect).
+				// as written, and the proxy serves the plan's text (lowerMetric, lowerLogSelect). The rest of the text
+				// is held (sameModuloMarkers): a lowering that differs there is a mismatch.
 				caseID, ok = knownRegexpEmptyGroup, true
 				if emptyPattern {
 					caseID = knownPatternEmptyCapture
