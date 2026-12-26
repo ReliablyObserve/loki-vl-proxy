@@ -2031,13 +2031,13 @@ func tryTranslateMetricQueryWithout(logql string, labelFn LabelTranslateFunc, ha
 			// stdvar_over_time uses stddev + square, since VL doesn't have stdvar().
 			if funcName == "stdvar_over_time" {
 				if outerAgg != "" && byLabels == "" {
-					innerAliased := buildStatsQueryGated(logsqlQuery, statsExpr, innerBy, "__lvp_inner", gate, gateConv)
+					innerAliased := buildStatsQueryGated(logsqlQuery, statsExpr, innerBy, "__lvp_inner", gate, gateConv, dropsUnwrapStreamLabel(query, innerBy, outerAgg))
 					withVariance := innerAliased + " " + logsql.PipeMath{Alias: "__lvp_inner_var", Expr: "__lvp_inner*__lvp_inner"}.String()
 					if outerResult, ok := applyOuterAggregation(withVariance, outerAgg, "__lvp_inner_var"); ok {
 						return keepWithoutSeries(outerResult, innerBy, outerAgg, foldWithout), true
 					}
 				}
-				baseStddev := buildStatsQueryGated(logsqlQuery, statsExpr, innerBy, "", gate, gateConv)
+				baseStddev := buildStatsQueryGated(logsqlQuery, statsExpr, innerBy, "", gate, gateConv, dropsUnwrapStreamLabel(query, innerBy, outerAgg))
 				return fmt.Sprintf("%s^:%s|||2", BinaryMetricPrefix, baseStddev), true
 			}
 
@@ -2049,7 +2049,7 @@ func tryTranslateMetricQueryWithout(logql string, labelFn LabelTranslateFunc, ha
 				if by == "" {
 					by = defaultRateInnerGrouping(query, foldWithout)
 				}
-				return buildStatsQueryGated(logsqlQuery, seriesExpr, by, "__lvp_inner", gate, gateConv) + seriesUnpack +
+				return buildStatsQueryGated(logsqlQuery, seriesExpr, by, "__lvp_inner", gate, gateConv, dropsUnwrapStreamLabel(query, by, outerAgg)) + seriesUnpack +
 					" | stats by (" + strings.ReplaceAll(by, emptyByGrouping, "") + ") max(__lvp_inner)"
 			}
 
@@ -2067,24 +2067,24 @@ func tryTranslateMetricQueryWithout(logql string, labelFn LabelTranslateFunc, ha
 					// The same series identity as the ungrouped aggregation.
 					identity = unwrapInnerGrouping(query, "", outerAgg, labelFn, false, "", false)
 				}
-				innerAliased := buildStatsQueryGated(logsqlQuery, seriesExpr, joinByLabels(innerBy, identity), "__lvp_inner", gate, gateConv) + seriesUnpack
+				innerAliased := buildStatsQueryGated(logsqlQuery, seriesExpr, joinByLabels(innerBy, identity), "__lvp_inner", gate, gateConv, dropsUnwrapStreamLabel(query, joinByLabels(innerBy, identity), outerAgg)) + seriesUnpack
 				result = addByClauseLast(innerAliased+" "+logsql.PipeStats{Funcs: []logsql.StatsFuncAlias{{Func: logsql.DeferredExpr{Raw: seriesAgg}}}}.String(), byLabels, labelFn)
 				unwrapByLabelsEmbedded = true
 			} else if outerAgg != "" && byLabels == "" {
-				innerAliased := buildStatsQueryGated(logsqlQuery, seriesExpr, innerBy, "__lvp_inner", gate, gateConv) + seriesUnpack
+				innerAliased := buildStatsQueryGated(logsqlQuery, seriesExpr, innerBy, "__lvp_inner", gate, gateConv, dropsUnwrapStreamLabel(query, innerBy, outerAgg)) + seriesUnpack
 				if outerResult, ok := applyOuterAggregation(innerAliased, outerAgg, "__lvp_inner"); ok {
 					result = keepWithoutSeries(outerResult, innerBy, outerAgg, foldWithout)
 				} else if firstLast {
 					result = seriesValues(innerBy)
 				} else {
-					result = buildStatsQueryGated(logsqlQuery, statsExpr, innerBy, "", gate, gateConv)
+					result = buildStatsQueryGated(logsqlQuery, statsExpr, innerBy, "", gate, gateConv, dropsUnwrapStreamLabel(query, innerBy, outerAgg))
 				}
 			} else if firstLast && outerAgg == "" {
 				// A bare function or a range-level by (...): the series' values.
 				result = seriesValues(innerBy)
 				unwrapByLabelsEmbedded = true
 			} else {
-				result = buildStatsQueryGated(logsqlQuery, statsExpr, innerBy, "", gate, gateConv)
+				result = buildStatsQueryGated(logsqlQuery, statsExpr, innerBy, "", gate, gateConv, dropsUnwrapStreamLabel(query, innerBy, outerAgg))
 				// buildStatsQuery already embedded byLabels via innerBy
 				unwrapByLabelsEmbedded = byLabels != ""
 			}
@@ -2269,7 +2269,7 @@ func buildRateLikeQuery(logsqlQuery, originalQuery, statsExpr, duration, outerAg
 		innerBy = normalizeByLabels(byLabels, labelFn)
 	}
 
-	innerAliased := buildStatsQueryGated(logsqlQuery, statsExpr, innerBy, "__lvp_inner", gateField, gateConv)
+	innerAliased := buildStatsQueryGated(logsqlQuery, statsExpr, innerBy, "__lvp_inner", gateField, gateConv, dropsUnwrapStreamLabel(originalQuery, innerBy, outerAgg))
 	if seriesLevel && seriesAgg == "count()" {
 		// Counting series does not read the per-second value, so the rate
 		// division is left out.
@@ -2305,7 +2305,7 @@ func buildRateLikeQuery(logsqlQuery, originalQuery, statsExpr, duration, outerAg
 }
 
 func buildStatsQuery(baseQuery, statsExpr, byLabels, alias string) string {
-	return buildStatsQueryGated(baseQuery, statsExpr, byLabels, alias, "", "")
+	return buildStatsQueryGated(baseQuery, statsExpr, byLabels, alias, "", "", false)
 }
 
 // buildStatsQueryGated is buildStatsQuery over an unwrapped label: gateField is
@@ -2313,7 +2313,7 @@ func buildStatsQuery(baseQuery, statsExpr, byLabels, alias string) string {
 // label). The rows are first reduced to the ones that make a Loki sample, and
 // the label's value converted (UnwrapGate), once the pipes that resolve the label
 // have run, and statsExpr then aggregates the converted value.
-func buildStatsQueryGated(baseQuery, statsExpr, byLabels, alias, gateField, gateConv string) string {
+func buildStatsQueryGated(baseQuery, statsExpr, byLabels, alias, gateField, gateConv string, dropStream bool) string {
 	query := strings.TrimSpace(baseQuery)
 	if query == "" {
 		query = "*"
@@ -2323,7 +2323,12 @@ func buildStatsQueryGated(baseQuery, statsExpr, byLabels, alias, gateField, gate
 	}
 	query = resolveStatsKeys(query, byLabels, statsExpr)
 	if gateField != "" {
-		query += UnwrapGateForBase(query, gateField, gateConv)
+		// The gate's form follows the last pipe of the query, so it is chosen before the drop is written.
+		gate := UnwrapGateForBase(query, gateField, gateConv)
+		if dropStream {
+			query += " " + translate.UnwrapStreamLabelDrop(gateField)
+		}
+		query += gate
 		if i := strings.LastIndex(statsExpr, gateField+")"); i >= 0 {
 			statsExpr = statsExpr[:i] + UnwrapValueAlias + ")" + statsExpr[i+len(gateField)+1:]
 		}
@@ -2509,6 +2514,34 @@ func extractRangeByClause(suffix string) (labels string, explicit bool) {
 // foldWithout marks the `<op> without (...)` the proxy folds itself
 // (foldingWithoutOp): only there a series is told apart by the labels an
 // extraction list names. Every other query groups a parser's lines by `_msg`.
+// dropsUnwrapStreamLabel reports a metric over an unwrapped label with no parser whose stats group by the stream (the
+// grouping names it, or names no label so the handlers add it): the series of such a query are the stream less the
+// unwrapped label, which UnwrapStreamLabelDrop writes (semantics/unwrap-stream-label-dropped-from-series).
+func dropsUnwrapStreamLabel(query, by, outerAgg string) bool {
+	if hasParserPipeline(query) {
+		return false
+	}
+	if by == "" {
+		// No grouping: a function alone is grouped by the stream by the handlers; under an outer aggregation the
+		// rows are folded (a pushed-down group), with no series to name.
+		return outerAgg == ""
+	}
+	start := 0
+	for i := 0; i <= len(by); i++ {
+		if i < len(by) && by[i] != ',' {
+			continue
+		}
+		for start < i && by[start] == ' ' {
+			start++
+		}
+		if by[start:i] == "_stream" {
+			return true
+		}
+		start = i + 1
+	}
+	return false
+}
+
 func unwrapInnerGrouping(query, byLabels, outerAgg string, labelFn LabelTranslateFunc, rangeByExplicit bool, rangeByLabels string, foldWithout bool) string {
 	// Explicit range-level by (...) takes precedence over all heuristics.
 	// by () means aggregate all entries into one series (no label grouping).
@@ -3009,13 +3042,13 @@ func tryTranslateQuantileOverTime(innerExpr, outerAgg, byLabels string, labelFn 
 	innerBy := unwrapInnerGrouping(query, byLabels, outerAgg, labelFn, rangeByExplicit, rangeByLabels, false)
 
 	if outerAgg != "" && byLabels == "" {
-		innerAliased := buildStatsQueryGated(logsqlQuery, statsExpr, innerBy, "__lvp_inner", gate, gateConv)
+		innerAliased := buildStatsQueryGated(logsqlQuery, statsExpr, innerBy, "__lvp_inner", gate, gateConv, dropsUnwrapStreamLabel(query, innerBy, outerAgg))
 		if outerResult, ok := applyOuterAggregation(innerAliased, outerAgg, "__lvp_inner"); ok {
 			return outerResult, true
 		}
 	}
 
-	return buildStatsQueryGated(logsqlQuery, statsExpr, innerBy, "", gate, gateConv), true
+	return buildStatsQueryGated(logsqlQuery, statsExpr, innerBy, "", gate, gateConv, dropsUnwrapStreamLabel(query, innerBy, outerAgg)), true
 }
 
 func addByClause(query, labels string, labelFn LabelTranslateFunc) string {

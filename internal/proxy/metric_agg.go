@@ -1023,7 +1023,12 @@ func (postAgg instantMetricPostAgg) rankRangeOperand(body []byte, parsedInner lo
 	// Its instant value ordering does not rank or remove matrix series.
 	mixedSort := binaryOperand && (postAgg.name == "sort" || postAgg.name == "sort_desc") && containsMixedParserMetric(parsedInner)
 	result := body
-	if !mixedSort {
+	switch {
+	case mixedSort:
+	case postAgg.name == "sort" || postAgg.name == "sort_desc":
+		// sort and sort_desc rank the elements of a step's vector, so they never reorder a range answer's series.
+		result = keepMatrixSeriesOrder(result)
+	default:
 		result = applyMatrixPostAggregation(result, postAgg)
 	}
 	if rankFirst {
@@ -1510,6 +1515,29 @@ func applyMatrixSortTopkAgg(body []byte, postAgg instantMetricPostAgg) []byte {
 	}
 	resp.Data.Result = selected[:resultCount]
 
+	out, err := json.Marshal(resp)
+	if err != nil {
+		return body
+	}
+	return out
+}
+
+// keepMatrixSeriesOrder writes a matrix answer's series in the order they come, each with its labels in key order, as
+// the answer of every other range query is written.
+func keepMatrixSeriesOrder(body []byte) []byte {
+	var resp struct {
+		Status string `json:"status"`
+		Data   struct {
+			ResultType string `json:"resultType"`
+			Result     []struct {
+				Metric map[string]interface{} `json:"metric"`
+				Values [][]interface{}        `json:"values"`
+			} `json:"result"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(body, &resp); err != nil || resp.Status != "success" || resp.Data.ResultType != "matrix" {
+		return body
+	}
 	out, err := json.Marshal(resp)
 	if err != nil {
 		return body

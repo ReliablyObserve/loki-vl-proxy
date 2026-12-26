@@ -355,9 +355,56 @@ func queryRangeRequests(t testing.TB, p *Proxy, code int) int {
 	return 0
 }
 
+// TestQueryRangeStepsKeepSortedRangeAnswers: sort and sort_desc rank the elements of one step's vector and never
+// reorder a range answer's series (as Loki answers), so the answer is a function of each step's window and its steps are
+// kept and merged: every window equals the uncached answer, and a moved window merges the steps it holds.
+//
+// conformance: quality/query-range-settled-steps, loki_api_v1_query_range
+func TestQueryRangeStepsKeepSortedRangeAnswers(t *testing.T) {
+	s0 := time.Unix(1_700_001_000, 0).UTC()
+	rows := queryStepsRows(s0, 4*time.Hour, nil)
+	for _, query := range []string{
+		`sort_desc(sum by (app) (count_over_time({env="production"}[2m])))`,
+		`sort(sum by (app) (rate({env="production"}[2m])))`,
+	} {
+		onSrv, _ := newExtentShim(t, (&vlemu.Emulator{T: t, Rows: rows, Field: "amount", Version: "v1.50.0"}).Handler())
+		offSrv, _ := newExtentShim(t, (&vlemu.Emulator{T: t, Rows: rows, Field: "amount", Version: "v1.50.0"}).Handler())
+		on := newExtentTestProxy(t, onSrv.URL, true, 256<<20)
+		off := newExtentTestProxy(t, offSrv.URL, false, 256<<20)
+		start := s0.Add(90 * time.Minute)
+		for i := 0; i < 4; i++ {
+			from := start.Add(time.Duration(i) * 10 * time.Second)
+			wantCode, want := extentQueryRange(t, off, query, from, from.Add(time.Hour), 10*time.Second, nil)
+			gotCode, got := extentQueryRange(t, on, query, from, from.Add(time.Hour), 10*time.Second, nil)
+			if gotCode != wantCode || !sameQueryStepsAnswer(got, want) {
+				t.Fatalf("%s window %d: %d %s\nwithout: %d %s", query, i, gotCode, got, wantCode, want)
+			}
+		}
+		if o := queryStepsOutcomes(t, on); o["partial"]+o["hit"] == 0 {
+			t.Fatalf("%s: no step was merged: %v", query, o)
+		}
+		// the series keep the label order (a sort ranks one step's vector, not the series of a range answer)
+		_, body := extentQueryRange(t, on, query, start, start.Add(time.Hour), 10*time.Second, nil)
+		var resp struct {
+			Data struct {
+				Result []struct {
+					Metric map[string]string `json:"metric"`
+				} `json:"result"`
+			} `json:"data"`
+		}
+		if err := json.Unmarshal([]byte(body), &resp); err != nil || len(resp.Data.Result) < 2 {
+			t.Fatalf("%s: %v %s", query, err, body)
+		}
+		for i := 1; i < len(resp.Data.Result); i++ {
+			if resp.Data.Result[i-1].Metric["app"] >= resp.Data.Result[i].Metric["app"] {
+				t.Fatalf("%s: series not in label order: %s", query, body)
+			}
+		}
+	}
+}
+
 // TestQueryRangeStepsOnlyPerStepAnswers: an answer that is not a function of
-// each step's window alone is never kept or merged: sort_desc orders series
-// by their last value over the whole window, a Logs Drilldown request may
+// each step's window alone is never kept or merged: a Logs Drilldown request may
 // keep the busiest series of the whole window, and a query holding both
 // parsers is translated after a probe of the window. Every
 // answer is the uncached one, and each request is counted once.
@@ -372,7 +419,6 @@ func TestQueryRangeStepsOnlyPerStepAnswers(t *testing.T) {
 		query  string
 		header http.Header
 	}{
-		{"sort_desc", `sort_desc(sum by (app) (count_over_time({env="production"}[2m])))`, nil},
 		{"drilldown", `sum by (app) (count_over_time({env="production"}[2m]))`, drilldown},
 		{"both parsers", `sum by (app) (sum_over_time({env="production"} | json | logfmt | unwrap amount [2m]))`, nil},
 	} {

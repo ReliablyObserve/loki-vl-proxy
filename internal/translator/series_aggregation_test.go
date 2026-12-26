@@ -1,6 +1,10 @@
 package translator
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translate"
+)
 
 // conformance: metric-series-identity
 // count/min/max/avg of a range aggregation read one value per Loki series, so
@@ -62,7 +66,7 @@ func TestSeriesLevelOuterAggregationsKeepSeriesIdentity(t *testing.T) {
 		},
 		{
 			`max by (pod) (max_over_time({app="x"} | unwrap d [1m]))`,
-			`app:="x"` + UnwrapGateForStored("d", "") + ` | stats by (pod, _stream, level) max(__lvp_v) as __lvp_inner | stats by (pod) max(__lvp_inner)`,
+			`app:="x" ` + translate.UnwrapStreamLabelDrop("d") + UnwrapGateForStored("d", "") + ` | stats by (pod, _stream, level) max(__lvp_v) as __lvp_inner | stats by (pod) max(__lvp_inner)`,
 		},
 		{
 			// sum aggregates rows, so it keeps the single stats pipe.
@@ -87,6 +91,27 @@ func TestJoinByLabels(t *testing.T) {
 	} {
 		if got := joinByLabels(tc.by, tc.identity); got != tc.want {
 			t.Errorf("joinByLabels(%q, %q) = %q, want %q", tc.by, tc.identity, got, tc.want)
+		}
+	}
+}
+
+// conformance: semantics/unwrap-stream-label-dropped-from-series
+func TestDropsUnwrapStreamLabel(t *testing.T) {
+	for _, tc := range []struct {
+		query, by, outer string
+		want             bool
+	}{
+		{`sum_over_time({app="a"} | unwrap n [5m])`, "", "", true},
+		{`max(max_over_time({app="a"} | unwrap n [5m]))`, "", "max", false},
+		{`sum_over_time({app="a"} | unwrap n [5m])`, "_stream", "", true},
+		{`sum_over_time({app="a"} | unwrap n [5m])`, "pod, _stream, level", "", true},
+		{`sum_over_time({app="a"} | unwrap n [5m])`, "pod", "", false},
+		{`sum_over_time({app="a"} | unwrap n [5m])`, emptyByGrouping, "", false},
+		{`sum_over_time({app="a"} | json | unwrap n [5m])`, "", "", false},
+		{`sum_over_time({app="a"} | logfmt | unwrap n [5m])`, "_stream", "", false},
+	} {
+		if got := dropsUnwrapStreamLabel(tc.query, tc.by, tc.outer); got != tc.want {
+			t.Errorf("dropsUnwrapStreamLabel(%q, %q) = %v, want %v", tc.query, tc.by, got, tc.want)
 		}
 	}
 }

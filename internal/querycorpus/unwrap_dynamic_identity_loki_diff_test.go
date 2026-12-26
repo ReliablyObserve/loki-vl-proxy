@@ -142,6 +142,9 @@ var dynamicIdentityKnown = func() map[string]map[string]string {
 		case strings.Contains(q, `"dk"`) || strings.Contains(q, `"de"`):
 		case strings.HasPrefix(q, "sum by (app) ("):
 			add("semantics/unwrap-quantile-sum-by-group-quantile", all, q)
+		case q == `sum(quantile_over_time(0.9, {job="dm"} | json | unwrap duration_ms [5m]))`:
+			// A stream without a level label keeps its stored level (semantics/unwrap-stream-label-dropped-from-series),
+			// so the group's samples fold into Loki's one series.
 		default:
 			add(perSeries, all, q)
 		}
