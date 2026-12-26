@@ -10,6 +10,39 @@ which of two different messages was sent first. If the original files and
 positions are gone, leave archive verification disabled. A newly generated
 digest cannot restore that history.
 
+## Choose an order mode
+
+The default configuration reads VictoriaLogs directly. No collector
+adapter is required for the metadata index, normal queries or caching.
+These options apply to log entries tied within a stream. They cannot
+reconstruct a separate Loki instance's flush history, chunk boundaries
+or index visibility. Use the same settings on every replica.
+
+| Goal | CLI options | What to preserve on the write path |
+| --- | --- | --- |
+| Ordinary reads | None | Existing timestamps, messages and stream labels. No writer-order guarantee for ambiguous ties. |
+| Observe without changing results | `-log-order-index-field=event_seq` with the disk index enabled | A distinct unsigned decimal field outside the stream labels. |
+| Order by visible labels | `-log-order-metadata=true` | Distinct full labels. Equal labels cannot identify the writer order. |
+| Verify a complete historical page | `-log-order-history=true` | Settled data. This enables metadata ordering but supplies no writer positions. |
+| Select page members by position | History plus `-log-order-source-field=event_seq` | A trusted, visible structured metadata field. Display order still follows labels. |
+| Verify using original JSON | History plus `-log-order-json-field=seq` | An existing top-level unique unsigned integer or canonical decimal string. Adding it changes the message. |
+| Verify without changing messages | History plus `-log-order-archive` and `-log-order-archive-sha256` | An independently sealed ordered export. See the collector settings below. |
+| Limit the verification read | `-log-order-history-max-pages` | No write change. Defaults to 16 page equivalents, or 65 with JSON or archive evidence. Set 0 or 1 to disable the extra read. |
+
+Use JSON and archive evidence together only when their order agrees.
+Neither can be combined with the structured metadata source option.
+Use buffered reads (`-stream-response=false`), keep
+`-emit-structured-metadata=true` and request categorized labels.
+The [first query check](getting-started.md#check-tied-log-entries)
+shows how to test both directions. Keep position fields out of stream
+labels to avoid creating a stream per record. A byte offset is meaningful
+only within its generation. Never merge independent offsets as one sequence.
+
+Verification may increase cold latency and transfer. Compare backend calls,
+bytes and latency for first, repeated and shifted reads. Reusing verified
+positions cannot replace checking the current rows. See the
+[limits and fallback rules](configuration.md#historical-order-evidence).
+
 ## Capture positions
 
 | Collector tested | Source options | Event fields consumed by the adapter |
@@ -144,11 +177,25 @@ Mount the same read-only archive on each replica and supply its expected
 digest independently. Helm example:
 
 ```yaml
+# The existing claim contains order.jsonl at its root.
+extraVolumes:
+  - name: writer-order
+    persistentVolumeClaim:
+      claimName: sealed-log-order
+      readOnly: true
+extraVolumeMounts:
+  - name: writer-order
+    mountPath: /etc/proxy/order
+    readOnly: true
 extraArgs:
   log-order-history: "true"
-  log-order-archive: /etc/proxy/order.jsonl
+  log-order-archive: /etc/proxy/order/order.jsonl
   log-order-archive-sha256: "<archive digest from the deployment record>"
 ```
+
+When an order mode is enabled, check the `log order settings` startup
+record on every replica. Compare the source booleans and page budget.
+This reports configuration only. It cannot certify the writer order.
 
 The matching CLI flags use the same names with a leading dash. Rotate all
 replicas together. A mismatched digest prevents startup. A matching digest

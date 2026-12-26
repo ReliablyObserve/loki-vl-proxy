@@ -12,6 +12,10 @@ description: Install and run loki-vl-proxy in minutes — binary, Docker, or Hel
 - Grafana using a Loki datasource
 - Go `1.27.5+` if running from source, or Docker for containerized runs
 
+If different messages share a timestamp in one stream, read the
+[collector guide](log-order-archives.md) before discarding the original
+source positions. You can start with ordinary reads and no pipeline changes.
+
 :::tip Latest release
 Replace `<release>` throughout this page with the current version tag (no `v` prefix), as listed on [GitHub Releases](https://github.com/ReliablyObserve/loki-vl-proxy/releases).
 :::
@@ -278,3 +282,42 @@ If `/ready` is not `ok`, check backend connectivity and proxy logs first.
 - [Operations](operations.md)
 - [Testing](testing.md)
 - [Compatibility Matrix](compatibility-matrix.md)
+
+## Check tied log entries
+
+Use a settled test stream with a known writer order and several different
+messages at the same nanosecond. First run the default configuration.
+If the original JSON messages already carry a trusted integer position
+called `seq`, restart with the following additional CLI arguments.
+
+```sh
+-log-order-history=true -log-order-json-field=seq
+```
+
+The same settings in Helm values are
+
+```yaml
+extraArgs:
+  log-order-history: "true"
+  log-order-json-field: seq
+```
+
+Use a narrow interval containing only that group. Set START_NS and END_NS
+to Unix nanoseconds bracketing the timestamp. Adjust the selector and
+supply the same tenant and credentials on each request.
+
+```sh
+for direction in forward backward; do
+  curl -fsSG http://localhost:3100/loki/api/v1/query_range \
+    -H 'X-Loki-Response-Encoding-Flags: categorize-labels' \
+    --data-urlencode 'query={app="api"}' \
+    --data-urlencode "start=$START_NS" --data-urlencode "end=$END_NS" \
+    --data-urlencode "direction=$direction" --data-urlencode 'limit=1'
+done
+```
+
+Check the first and last message against the source. Repeat with a larger
+limit and compare ordered values with the reference Loki if available.
+Check the [verification counters and budget](configuration.md#historical-order-evidence).
+HTTP 200 alone does not establish that the group was verified. If you have
+no trusted sequence, see [other order modes](log-order-archives.md#choose-an-order-mode).

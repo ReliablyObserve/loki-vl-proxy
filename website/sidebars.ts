@@ -7,7 +7,7 @@ const sidebars: SidebarsConfig = {
       type: 'category',
       label: '🚀 Start Here',
       collapsible: false,
-      items: ['getting-started'],
+      items: ['getting-started', 'log-order-archives'],
     },
 
     // ── Architecture ─────────────────────────────────────────────────

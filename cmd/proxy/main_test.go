@@ -2193,6 +2193,27 @@ func TestWatchReloadSignals(t *testing.T) {
 	}
 }
 
+// conformance: log-order-observation
+func TestLogOrderStartupSummary(t *testing.T) {
+	var buf bytes.Buffer
+	logger := slog.New(slog.NewJSONHandler(&buf, nil))
+	c := cache.New(time.Second, 10)
+	defer c.Close()
+	cfg := proxy.Config{}
+	logProxyStartup(logger, cfg, "", "", c, c)
+	if strings.Contains(buf.String(), "log order settings") {
+		t.Fatal("disabled by default")
+	}
+	cfg.LogOrderHistory = true
+	cfg.LogOrderArchive = "/private/writer"
+	cfg.LogOrderArchiveSHA256 = strings.Repeat("a", 64)
+	cfg.LogOrderHistoryMaxPages = 65
+	logProxyStartup(logger, cfg, "", "", c, c)
+	if !strings.Contains(buf.String(), `"archive":true`) || !strings.Contains(buf.String(), `"max_pages":65`) || strings.Contains(buf.String(), cfg.LogOrderArchive) || strings.Contains(buf.String(), cfg.LogOrderArchiveSHA256) {
+		t.Fatal("missing or sensitive order settings")
+	}
+}
+
 func TestLogProxyStartup(t *testing.T) {
 	buf := &bytes.Buffer{}
 	logger := slog.New(slog.NewJSONHandler(buf, nil))

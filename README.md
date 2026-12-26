@@ -56,6 +56,11 @@ Both parsers are hand-written recursive descent. The LogQL side handles the full
 
 ## Production readiness
 
+**Before collecting logs:** If different messages can share a stream and
+nanosecond and their order matters, preserve writer order before compaction.
+The read-only proxy cannot reconstruct it from unordered rows. See the
+[collector and archive guide](docs/log-order-archives.md) before rollout.
+
 The aim is a production workhorse for the whole query path: Grafana Explore, Logs Drilldown, dashboards and Loki API clients, with Loki's tenancy and auth behaviour, Loki's default limits and Loki's error answers, on one proxy or a fleet of them in front of VictoriaLogs. "Production-ready" means one thing here: a team points Grafana at the proxy instead of Loki and notices nothing except that it is faster and cheaper, and runs it as a fleet without risk to VictoriaLogs.
 
 **Where it stands.** The query path is in production use and close to fully production-ready; it is not finished. The tables generated below are the evidence and the authority: [Readiness by client](#quality-and-performance-vs-loki-current) (Explore, Logs Drilldown, the Loki datasource and API clients), the open differences and their impact on Grafana, and the speed distribution against Loki. This text does not repeat their numbers; what they still show open is the remaining work.
@@ -393,6 +398,12 @@ The proxy refuses to start against a VictoriaLogs older than the floor unless `-
 ---
 
 ## Quick Start
+
+Start with the existing VictoriaLogs write pipeline. Ordinary reads need no
+archive or sequence field. For tied historical logs, [choose an order
+mode](docs/log-order-archives.md#choose-an-order-mode) before enabling
+verification. It can add a bounded VictoriaLogs read. The [first query
+check](docs/getting-started.md#check-tied-log-entries) covers CLI and Helm.
 
 ### Docker
 

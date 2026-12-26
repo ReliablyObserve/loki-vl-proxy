@@ -9,6 +9,10 @@ helm upgrade --install loki-vl-proxy oci://ghcr.io/reliablyobserve/charts/loki-v
   --set extraArgs.backend=http://victorialogs:9428
 ```
 
+For historical logs with identical timestamps, [choose an order mode](../../docs/log-order-archives.md#choose-an-order-mode)
+before changing the collector. The [deployment example](../../docs/log-order-archives.md#deploy-and-verify)
+shows the read-only mount and the required digest. Normal reads need neither.
+
 ## Configuration
 
 | Value | Default | Description |

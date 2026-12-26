@@ -70,15 +70,16 @@ func dropKeepFromPipeline(pipeline []logqlpkg.Stage) (
 // proxyLogQuery fetches log lines from VictoriaLogs.
 func (p *Proxy) proxyLogQuery(w http.ResponseWriter, r *http.Request, logsqlQuery string) {
 	// Loki direction param: "forward" = oldest first, "backward" (default) = newest first
+	var sortPipe string
 	direction := r.FormValue("direction")
 	if direction == "forward" {
-		logsqlQuery += " | sort by (_time)"
+		sortPipe = " | sort by (_time)"
 	} else {
-		logsqlQuery += " | sort by (_time desc)"
+		sortPipe = " | sort by (_time desc)"
 	}
 
 	params := url.Values{}
-	params.Set("query", logsqlQuery)
+
 	if s := r.FormValue("start"); s != "" {
 		params.Set("start", formatVLTimestamp(s))
 	}
@@ -96,6 +97,11 @@ func (p *Proxy) proxyLogQuery(w http.ResponseWriter, r *http.Request, logsqlQuer
 	// refill budget up front (refillFirstPageLimit).
 	exposure := p.lineFieldExposure(r.FormValue("query"))
 	limitValue, _ := strconv.Atoi(params.Get("limit"))
+	var order *logOrderObservation
+	if p.logOrder != nil && !p.streamResponse && !exposure.filtersLineFields() {
+		order, logsqlQuery = p.prepareLogOrderRead(r, limitValue, logsqlQuery)
+	}
+	params.Set("query", logsqlQuery+sortPipe)
 	if exposure.filtersHiddenStoredLevel() {
 		params.Set("limit", strconv.Itoa(p.refillFirstPageLimit(limitValue)))
 	}
@@ -137,9 +143,8 @@ func (p *Proxy) proxyLogQuery(w http.ResponseWriter, r *http.Request, logsqlQuer
 	}
 
 	collectPatterns := p.patternsEnabled && p.patternsAutodetectFromQueries
-	var order *logOrderObservation
-	if p.logOrder != nil && resp.StatusCode == http.StatusOK && !exposure.filtersLineFields() {
-		order = p.orderObservation(r.FormValue("query"), limitValue)
+	if resp.StatusCode != http.StatusOK {
+		order = nil
 	}
 	streams, patterns, err := p.readStreamsWithOrder(order,
 		r.Context(),
@@ -887,6 +892,14 @@ func (p *Proxy) readStreamsWithOrder(order *logOrderObservation, ctx context.Con
 			}
 			if len(dropConditions) > 0 {
 				applyDropConditions(dropConditions, structuredMetadata, parsedFields)
+			}
+			if order != nil && order.drop != "" {
+				v := structuredMetadata[order.drop]
+				if v == "" || len(v) > order.keyBytes || (order.dropped != "" && order.dropped != v) {
+					order.invalid = true
+				} else {
+					order.dropped = v
+				}
 			}
 			dropEntryFields(bareDropFields, structuredMetadata, parsedFields)
 			keeps.entry(structuredMetadata, parsedFields, lt)

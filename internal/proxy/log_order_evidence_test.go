@@ -5,9 +5,11 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -354,5 +356,67 @@ func TestLogOrderFilteredArchive(t *testing.T) {
 	}
 	if len(archive) != 3 || archive[1] != entries[1].fingerprint() {
 		t.Fatal("mutated archive")
+	}
+}
+
+// conformance: log-order-observation, semantics/verified-log-order
+func TestLogOrderDropConstraints(t *testing.T) {
+	p := newGuardTestProxy(t, Config{BackendURL: "http://localhost:9428", LogOrderHistory: true, EmitStructuredMetadata: true})
+	p.logOrder.evidence = &orderEvidence{groups: map[[32]byte][][32]byte{}}
+	for _, stage := range []string{" | drop key,extra", ` | drop key="fixed"`, " | drop detected_level", " | json | drop key", " | drop key | json"} {
+		if p.orderObservation(orderSelector+stage, 5) != nil {
+			t.Errorf("accepted %q", stage)
+		}
+	}
+	query := orderSelector + " | drop key"
+	r := httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range?query="+url.QueryEscape(query), nil)
+	vl, err := p.translateQueryWithContext(r.Context(), query)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if o, got := p.prepareLogOrderRead(r, 5, vl); o != nil || got != vl {
+		t.Fatal("changed flat response")
+	}
+	r.Header.Set("X-Loki-Response-Encoding-Flags", "categorize-labels")
+	constrained := vl + " | limit 3"
+	if o, got := p.prepareLogOrderRead(r, 5, constrained); o != nil || got != constrained {
+		t.Fatal("removed backend constraint")
+	}
+}
+
+// conformance: log-order-observation, semantics/verified-log-order
+func TestLogOrderDropArchive(t *testing.T) {
+	for _, tc := range []struct{ a, b, direction, want string }{
+		{"fixed", "fixed", "forward", "za"}, {"fixed", "fixed", "backward", "az"},
+		{"wrong", "wrong", "forward", "az"}, {"fixed", "other", "forward", "az"},
+	} {
+		t.Run(tc.a+tc.b+tc.direction, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if strings.Contains(r.FormValue("query"), "| delete") {
+					t.Error("original field unavailable")
+				}
+				_, _ = fmt.Fprint(w, strings.ReplaceAll(orderFixture(tc.a, "a")+orderFixture(tc.b, "z"), "offset", "key"))
+			}))
+			defer srv.Close()
+			p := newGuardTestProxy(t, Config{BackendURL: srv.URL, LogOrderHistory: true, LogOrderHistoryMaxPages: 16, EmitStructuredMetadata: true})
+			base := map[string]string{"app": "api", "service_name": "api"}
+			k := orderGroup("", "1798090200000000001", base)
+			digest := func(line string) [32]byte {
+				return archivedLog{line, map[string]string{"detected_level": "unknown", "key": "fixed"}}.fingerprint()
+			}
+			p.logOrder.evidence = &orderEvidence{groups: map[[32]byte][][32]byte{k: {digest("z"), digest("a")}}}
+			query := orderSelector + " | drop key"
+			r := httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range?limit=5&direction="+tc.direction+"&query="+url.QueryEscape(query), nil)
+			r.Header.Set("X-Loki-Response-Encoding-Flags", "categorize-labels")
+			vl, err := p.translateQueryWithContext(r.Context(), query)
+			if err != nil {
+				t.Fatal(err)
+			}
+			w := httptest.NewRecorder()
+			p.proxyLogQuery(w, r, vl)
+			if got := pageMessages(t, w); got != tc.want || strings.Contains(w.Body.String(), `"key"`) {
+				t.Fatalf("got %q want %q: %.450s", got, tc.want, w.Body.String())
+			}
+		})
 	}
 }

@@ -30,7 +30,7 @@ The sections below stay hand-written: they explain how the pieces fit together.
 | `-backend-version-strict` | — | `false` | Promote the existing soft backend version check to a hard startup failure. When `true`, a `/health` failure, non-`2xx` response, or sub-minimum semver causes the proxy to exit during startup instead of logging a warning. Mirrors the upstream `vmselect` strict-version pattern. |
 | `-metadata-default-lookback` | — | `12h` | Default lookback bound applied to `/labels`, `/label/{name}/values`, and `/series` when the client omits both `start` and `end`. Bounds the backend time window so an unbounded Grafana label-discovery query cannot fan out across all retention. `0` disables (prior unbounded behavior). |
 | `-ruler-backend` | `RULER_BACKEND_URL` | — | Optional rules backend for legacy Loki YAML rules routes and Prometheus-style `/prometheus/api/v1/rules` passthrough |
-| `-alerts-backend` | `ALERTS_BACKEND_URL` | — | Optional alerts backend for Loki and Prometheus-style alerts endpoints (defaults to `-ruler-backend`). With `-tenant-label`, rules and alerts are shown to an org only when their `labels` carry `<tenant-label>=<org>`; see [Label-based tenant routing](operations.md#3-label-based--tenant-label) |
+| `-alerts-backend` | `ALERTS_BACKEND_URL` | — | Optional alerts backend for Loki and Prometheus-style alerts endpoints (defaults to `-ruler-backend`). With `-tenant-label`, rules and alerts are shown to an org only when their `labels` carry `<tenant-label>=<org>`; see [Label-based tenant routing](operations.md#multi-tenancy) |
 | `-log-level` | — | `info` | Log level: debug, info, warn, error |
 | `-tls-cert-file` | — | — | TLS certificate file for HTTPS |
 | `-tls-key-file` | — | — | TLS key file for HTTPS |
@@ -764,6 +764,11 @@ The proxy keeps its own index store next to the disk cache: the label inventory'
 
 ### Historical order evidence
 
+Start with the [order mode comparison](log-order-archives.md#choose-an-order-mode)
+and the [first query check](getting-started.md#check-tied-log-entries).
+The [generated flag reference](reference/configuration-reference.md#compatibility)
+lists CLI names, defaults and Helm keys.
+
 Enable `-log-order-history=true` only for settled data with one known writer
 order per stream and timestamp. Use either or both options below. Leave
 `-log-order-source-field` empty when using these options. The shadow index
@@ -794,7 +799,10 @@ rotation, replay protection and the offline archive builder. Categorized
 buffered reads with verified positions also support literal line filters
 and a single bare JSON parser. A filter may remove entries from a verified
 group. A parser can add display labels without changing the source identity.
-Label changes and metric aggregation remain outside this path.
+A single bare `| drop key` can verify a constant metadata field against
+the archive before omitting it from the response. The backend must supply
+the field. Changing values, conditional drops and combinations with parsers
+do not qualify. Other label changes and metric aggregation remain outside this path.
 
 An archive contains one JSON object per line. Each object lists a complete
 group in original forward order after removal of identical repeats. Use

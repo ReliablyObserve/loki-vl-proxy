@@ -2,7 +2,7 @@
 
 # Configuration reference
 
-Every command-line flag of the proxy (414), grouped by category, with the Helm value that sets it. Narrative guidance lives in [configuration.md](../configuration.md); the bounds on work are collected in [limits-registry.md](limits-registry.md).
+Every command-line flag of the proxy (422), grouped by category, with the Helm value that sets it. Narrative guidance lives in [configuration.md](../configuration.md); the bounds on work are collected in [limits-registry.md](limits-registry.md).
 
 Helm passes any flag through `extraArgs.<flag>`; the chart sets a few of them from dedicated values, marked chart-managed.
 
@@ -163,6 +163,14 @@ Helm passes any flag through `extraArgs.<flag>`; the chart sets a few of them fr
 | `-json-line-fields-as-line-keys` | bool | `false` | `extraArgs.json-line-fields-as-line-keys` | Read every stored field of a row whose _msg is VictoriaLogs' missing-message placeholder (its -defaultMsgValue, or -backend-default-msg-value) as a key of the row's JSON line, as Loki holds a JSON line pushed to VictoriaLogs' Loki push route without disable_message_parsing=1: the fields are no labels until `\| json` (structured metadata without a parser, parsed labels after `\| logfmt` otherwise), and a query that reads a label no stage can give such a line (an unwrap or a label filter after `\| logfmt` or without a parser) leaves those rows out, in VictoriaLogs. VictoriaLogs cannot tell such a line's keys from structured metadata pushed beside it, so with this on that structured metadata is hidden too, and so are the fields of any other row stored without a message (jsonline rows and OpenTelemetry map bodies without one, attributes included): leave it off when such rows carry structured metadata or attributes, and prefer pushing with disable_message_parsing=1, which keeps the line and needs no flag. Acts in the Loki-compatible profile only (-label-style=underscores with -metadata-field-mode=translated, the defaults) and needs a non-empty VictoriaLogs -defaultMsgValue |
 | `-label-browse-extensions` | string | `"auto"` | `extraArgs.label-browse-extensions` | error-response-message-field |
 | `-label-style` | string | `"underscores"` | `extraArgs.label-style` | metadata-field-mode |
+| `-log-order-archive` | string | (empty) | `extraArgs.log-order-archive` | Read-only ordered JSONL export for verified historical groups |
+| `-log-order-archive-sha256` | string | (empty) | `extraArgs.log-order-archive-sha256` | Required SHA-256 from the sender manifest when using -log-order-archive |
+| `-log-order-history` | bool | `false` | `extraArgs.log-order-history` | Select a deterministic page from verified complete historical log ties (implies log-order-metadata) |
+| `-log-order-history-max-pages` | int | `16` | `extraArgs.log-order-history-max-pages` | Maximum page equivalents in one historical verification read (defaults to 65 for archive or JSON positions, subject to row and tenant caps, 0 or 1 disables the read) |
+| `-log-order-index-field` | string | (empty) | `extraArgs.log-order-index-field` | Observe numeric log order for complete ties in the index store without changing responses |
+| `-log-order-json-field` | string | (empty) | `extraArgs.log-order-json-field` | Trusted position key in historical JSON log messages |
+| `-log-order-metadata` | bool | `false` | `extraArgs.log-order-metadata` | Order complete categorized ties by their distinct full labels and cache validated permutations |
+| `-log-order-source-field` | string | (empty) | `extraArgs.log-order-source-field` | Trusted source position in structured metadata for historical page membership (requires log-order-history) |
 | `-logql-dotted-names` | string | `"auto"` | `extraArgs.logql-dotted-names` | label-browse-extensions |
 | `-metadata-default-lookback` | duration | `12h0m0s` | `extraArgs.metadata-default-lookback` | Default time window for /labels, /label/&#123;name&#125;/values, and /series when the client omits start/end. 0 disables (unbounded scan). |
 | `-metadata-field-mode` | string | `"translated"` | `extraArgs.metadata-field-mode` | translate-otel-attributes |

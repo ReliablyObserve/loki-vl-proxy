@@ -75,6 +75,10 @@ proxy: |
   Parsed display labels must never alter the source fingerprint. Reject
   ambiguous or transformed identities and keep the original page.
 
+  A single bare drop can verify constant structured metadata against the
+  original archive. Omit the field from the response and display keys.
+  Reject changed values, conditional drops and mixed stages.
+
   Store only confirmed forward positions in the tiered index. Bind them to
   the tenant, authorization, source profile and current ordered row digests.
   Recheck every position on reuse, including after a restart or peer fetch.

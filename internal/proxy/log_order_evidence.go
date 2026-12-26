@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	"slices"
@@ -74,7 +75,7 @@ func loadOrderEvidence(cfg Config) (*orderEvidence, error) {
 	if !cfg.LogOrderHistory || cfg.LogOrderSourceField != "" || (field != "" && (!logOrderKeyFits(field) || !isValidLabelName(field))) {
 		return nil, errors.New("log-order evidence requires history mode, a valid optional JSON key and no log-order-source-field")
 	}
-	e := &orderEvidence{field: field, profile: "/evidence-v3-" + field}
+	e := &orderEvidence{field: field, profile: "/evidence-v4-" + field}
 	if cfg.LogOrderArchive == "" {
 		if cfg.LogOrderArchiveSHA256 != "" {
 			return nil, errors.New("log-order-archive-sha256 requires log-order-archive")
@@ -199,7 +200,20 @@ func (o *logOrderObservation) evidencePage(p *Proxy, r *http.Request, streams []
 			return false
 		}
 	}
-	pos := o.verifiedPositions(p, r, values, archive)
+	source := values
+	if o.drop != "" {
+		if archive == nil || o.dropped == "" || len(archive) != len(values) {
+			return false
+		}
+		source = make([]any, len(values))
+		for i, v := range values {
+			tuple := v.([]any)
+			fields := maps.Clone(tuple[2].(map[string]any)["structuredMetadata"].(map[string]string))
+			fields[o.drop] = o.dropped
+			source[i] = []any{tuple[0], tuple[1], map[string]any{"structuredMetadata": fields}}
+		}
+	}
+	pos := o.verifiedPositions(p, r, source, archive)
 	if pos == nil || r.Context().Err() != nil {
 		o.index.unproven.Add(1)
 		return false

@@ -3565,6 +3565,14 @@ func logProxyStartup(logger *slog.Logger, proxyCfg proxy.Config, peerSelf, peerD
 		"go_version", runtime.Version(),
 	)
 	logTenantRouting(logger, proxyCfg)
+	if proxyCfg.LogOrderHistory || proxyCfg.LogOrderMetadata || proxyCfg.LogOrderIndexField != "" {
+		logger.Info("log order settings",
+			"observe", proxyCfg.LogOrderIndexField != "", "metadata", proxyCfg.LogOrderMetadata || proxyCfg.LogOrderHistory,
+			"history", proxyCfg.LogOrderHistory, "max_pages", proxyCfg.LogOrderHistoryMaxPages,
+			"archive", proxyCfg.LogOrderArchive != "", "json_position", proxyCfg.LogOrderJSONField != "", "metadata_position", proxyCfg.LogOrderSourceField != "",
+			"buffered", !proxyCfg.StreamResponse, "emit_metadata", proxyCfg.EmitStructuredMetadata,
+			"guide", "docs/log-order-archives.md")
+	}
 	if proxyCfg.TenantMap != nil {
 		logger.Info("loaded tenant mappings", "count", len(proxyCfg.TenantMap))
 	}

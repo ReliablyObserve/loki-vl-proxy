@@ -23,7 +23,9 @@ request:
     A single settled publication of 64 distinct lines in one stream at
     one nanosecond with three repeated metadata values. Run both directions
     with and without a matching ordered source export. Repeat with literal
-    line filters, a strict subset and a bare JSON parser.
+    line filters, a strict subset and a bare JSON parser. Drop one constant
+    metadata field and compare both directions. Change the field to check
+    rejection of stale evidence and verify it never appears in the response.
   verify:
     blocked_by: fixture
     reason: Requires a controlled single publication and an independent sender export.

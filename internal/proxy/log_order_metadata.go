@@ -197,7 +197,7 @@ func (o *logOrderObservation) orderedPage(p *Proxy, r *http.Request, params url.
 		return streams
 	}
 	if o.count < o.limit {
-		if o.evidencePage(p, r, streams, o.limit) || o.filtered || o.parsed {
+		if o.evidencePage(p, r, streams, o.limit) || o.requiresEvidence() {
 			return streams
 		}
 		o.applyMetadata(p, r, streams)
@@ -239,7 +239,7 @@ func (o *logOrderObservation) orderedPage(p *Proxy, r *http.Request, params url.
 	if resp.StatusCode != http.StatusOK {
 		return streams
 	}
-	candidate := &logOrderObservation{filtered: o.filtered, parsed: o.parsed, index: o.index, limit: n, keyBytes: o.keyBytes, rowsAllowed: o.rowsAllowed}
+	candidate := &logOrderObservation{filtered: o.filtered, parsed: o.parsed, drop: o.drop, index: o.index, limit: n, keyBytes: o.keyBytes, rowsAllowed: o.rowsAllowed}
 	full, _, err := p.readStreamsWithOrder(candidate, r.Context(), resp.Body, r.FormValue("query"), r.FormValue("step"), true, true, false)
 	if err != nil || !candidate.coversPage(o) || len(full) != 1 || r.Context().Err() != nil {
 		return streams
@@ -263,7 +263,7 @@ func (o *logOrderObservation) verifiedPage(p *Proxy, r *http.Request, candidate 
 		}
 		return full
 	}
-	if o.filtered || o.parsed {
+	if o.requiresEvidence() {
 		return nil
 	}
 	ordered := candidate.applyMetadata(p, r, full)

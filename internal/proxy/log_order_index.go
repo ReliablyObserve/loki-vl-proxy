@@ -16,6 +16,8 @@ import (
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/limitspec"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translate"
 	fj "github.com/valyala/fastjson"
 )
 
@@ -83,6 +85,7 @@ type orderRecord struct {
 type logOrderObservation struct {
 	sourceMissing                bool
 	filtered, parsed             bool
+	drop, dropped, bareSelector  string
 	raw                          [][sha256.Size]byte
 	count                        int
 	missing                      bool
@@ -91,6 +94,28 @@ type logOrderObservation struct {
 	stamp, stream                string
 	rows                         []orderRecord
 	invalid                      bool
+}
+
+// Only move a projection to dropEntryFields when the entire backend
+// selector matches. Never discard backend constraints or a mapped field.
+func (p *Proxy) prepareLogOrderRead(r *http.Request, limit int, translated string) (*logOrderObservation, string) {
+	o := p.orderObservation(r.FormValue("query"), limit)
+	if o == nil || o.drop == "" {
+		return o, translated
+	}
+	if !requestWantsCategorizedLabels(r) || !p.shouldEmitStructuredMetadata(r) {
+		return nil, translated
+	}
+	src, err := p.translateQueryWithContext(r.Context(), o.bareSelector)
+	projection := logsql.PipeDelete{Labels: []string{o.drop}}
+	if err != nil || src == "" || translated != src+" "+projection.String() {
+		return nil, translated
+	}
+	return o, src
+}
+
+func (o *logOrderObservation) requiresEvidence() bool {
+	return o.filtered || o.parsed || o.drop != ""
 }
 
 func (p *Proxy) orderObservation(query string, limit int) *logOrderObservation {
@@ -110,6 +135,18 @@ func (p *Proxy) orderObservation(query string, limit int) *logOrderObservation {
 				return nil
 			}
 			o.filtered = true
+		case *logql.DropStage:
+			if len(q.Pipeline) != 1 || len(f.Labels) != 1 || len(f.Matchers) != 0 || p.logOrder.evidence.groups == nil {
+				return nil
+			}
+			name := f.Labels[0]
+			if name == "" || name[0] == '_' || slices.Contains(translate.DetectedLevelFieldNames, name) || !isValidLabelName(name) || !logOrderKeyFits(name) {
+				return nil
+			}
+			o.drop = name
+			bare := *q
+			bare.Pipeline = nil
+			o.bareSelector = bare.String()
 		case *logql.ParserStage:
 			if o.parsed || f.Type != logql.ParserJSON || len(f.Fields) > 0 {
 				return nil
