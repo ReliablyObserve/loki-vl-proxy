@@ -85,8 +85,10 @@ proxy: |
   file requires an explicit attestation, independent count and digest.
 
   For first and last over a bare JSON numeric field, a single matching
-  stream and timestamp can share the verified pair. Check membership
-  before selecting either endpoint. A metric never uses page display order.
+  stream and timestamp can share the verified pair when grouped by the
+  matcher label. Otherwise project JSON and metadata into separate series
+  before choosing each endpoint in verified writer order. Respect the byte
+  bound per identity and the page row cap. A metric never uses display order.
   Keep the original bounds in the cache identity when step alignment moves
   the end. Reject unsupported pipelines and cross-tenant reuse.
 

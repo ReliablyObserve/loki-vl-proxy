@@ -648,6 +648,14 @@
     "helper": "unwrapParseLine",
     "uses": [
       {
+        "family": "project verified tied samples after JSON extraction",
+        "callers": [
+          "log_order_metric.go#project"
+        ],
+        "case": "semantics/verified-first-last",
+        "test": "TestLogOrderMetricProjection"
+      },
+      {
         "family": "json and logfmt extraction list of plain keys and json alias",
         "callers": [
           "unwrap_conversion_error.go#unwrapLokiLabels"

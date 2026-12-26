@@ -73,7 +73,7 @@ func TestLogOrderMetricLimits(t *testing.T) {
 			t.Errorf("unexpected route %s", q)
 		}
 	}
-	for _, part := range [][2]string{{"first", "avg"}, {"by (app)", "by (other)"}, {"unwrap ms", "unwrap duration(ms)"}, {"| json", "| logfmt"}, {"| json", "| json | drop key"}, {`app="api"`, `app=~"api"`}} {
+	for _, part := range [][2]string{{"first", "avg"}, {"by (app)", "without (other)"}, {"by (app)", "by (ms)"}, {"by (app)", "by (offset)"}, {"unwrap ms", "unwrap duration(ms)"}, {"| json", "| logfmt"}, {"| json", "| json | drop key"}, {`app="api"`, `app=~"api"`}} {
 		skip(r, strings.Replace(query, part[0], part[1], 1))
 	}
 	other := r.Clone(r.Context())
@@ -96,5 +96,50 @@ func TestLogOrderMetricWindow(t *testing.T) {
 	w := httptest.NewRecorder()
 	if !p.serveOrderMetric(w, r, q, false) || reads.Load() != 1 || strings.Contains(w.Body.String(), "1798090140") || !strings.Contains(w.Body.String(), `[1798090260,"9"]`) {
 		t.Fatalf("partial %s", w.Body.String())
+	}
+}
+
+// conformance: log-order-observation, semantics/verified-first-last
+func TestLogOrderMetricProjection(t *testing.T) {
+	p, reads := tiedMetricProxy(t, http.StatusOK)
+	for _, tc := range []struct{ fn, by, metric, value string }{
+		{"first", "by (other)", `"metric":{}`, "9"},
+		{"last", "by (detected_level)", `"detected_level":"unknown"`, "2"},
+		{"first", "", `"service_name":"api"`, "9"},
+	} {
+		q := strings.Replace(tiedMetricRequest(tc.fn).FormValue("query"), "by (app)", tc.by, 1)
+		r := httptest.NewRequest(http.MethodGet, "/loki/api/v1/query?time=1798090260&query="+url.QueryEscape(q), nil)
+		w := httptest.NewRecorder()
+		p.handleQuery(w, r)
+		if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), tc.metric) || !strings.Contains(w.Body.String(), `[1798090260,"`+tc.value+`"]`) {
+			t.Errorf("%s: %s", q, w.Body.String())
+		}
+	}
+	if reads.Load() != 3 {
+		t.Error("unexpected pair reuse", reads.Load())
+	}
+}
+
+// conformance: log-order-observation, semantics/verified-first-last
+func TestLogOrderMetricKeyLimit(t *testing.T) {
+	m := orderMetric{field: "ms", fn: "first"}
+	rows := []any{}
+	for _, line := range []string{`{"ms":2,"bucket":"a"}`, `{"ms":9,"bucket":"b"}`, `{"ms":5,"bucket":"a"}`} {
+		rows = append(rows, []any{"1", line, map[string]any{"structuredMetadata": map[string]string{}}})
+	}
+	project := func(limit int) *verifiedMetricSamples {
+		return m.project(map[string]string{}, rows, []byte{2, 1, 0}, []uint64{2, 9, 5}, limit)
+	}
+	key := canonicalLabelsKey(map[string]string{"bucket": "a"})
+	if project(len(key)-1) != nil {
+		t.Fatal("oversized identity accepted")
+	}
+	got := project(len(key))
+	if got == nil || len(got.series) != 2 || got.series[key].Samples[0].value != 5 {
+		t.Fatalf("first: %+v", got)
+	}
+	m.fn = "last"
+	if got := project(len(key)); got == nil || len(got.series) != 2 || got.series[key].Samples[0].value != 2 {
+		t.Fatalf("last: %+v", got)
 	}
 }

@@ -4,9 +4,11 @@ import (
 	"encoding/binary"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
@@ -16,10 +18,10 @@ import (
 // Its writer order, not the presentation order of a log page, selects
 // both samples. No raw messages or metadata are stored in the pair cache.
 type orderMetric struct {
-	selector, group, value, field, fn string
-	from, to                          time.Time
-	step, window                      time.Duration
-	hint                              orderReadHint
+	selector, group, value, field, fn, source string
+	from, to                                  time.Time
+	step, window                              time.Duration
+	hint                                      orderReadHint
 }
 
 func (p *Proxy) orderMetricFor(r *http.Request, query string, instant bool) (orderMetric, bool) {
@@ -29,7 +31,7 @@ func (p *Proxy) orderMetricFor(r *http.Request, query string, instant bool) (ord
 		return m, false
 	}
 	a, ok := x.(*logql.RangeAggregation)
-	if !ok || a.Grouping == nil || a.Grouping.Without || len(a.Grouping.Labels) != 1 || a.Offset != "" || a.HasParam || a.RangeDuration <= 0 {
+	if !ok || a.Offset != "" || a.HasParam || a.RangeDuration <= 0 {
 		return m, false
 	}
 	switch a.Op {
@@ -45,7 +47,7 @@ func (p *Proxy) orderMetricFor(r *http.Request, query string, instant bool) (ord
 		return m, false
 	}
 	label := l.Selector.Matchers[0]
-	if label.Op != logql.MatchEq || label.Value == "" || label.Name != a.Grouping.Labels[0] {
+	if label.Op != logql.MatchEq || label.Value == "" {
 		return m, false
 	}
 	n := len(l.Pipeline)
@@ -59,14 +61,30 @@ func (p *Proxy) orderMetricFor(r *http.Request, query string, instant bool) (ord
 	}
 	base := *l
 	base.Pipeline = l.Pipeline[:n-2]
-	for _, stage := range base.Pipeline {
-		if _, ok := stage.(*logql.LineFilterStage); !ok {
+	if !orderMetricFilters(base.Pipeline) {
+		return m, false
+	}
+	if a.Grouping != nil {
+		if a.Grouping.Without || len(a.Grouping.Labels) != 1 {
+			return m, false
+		}
+		m.group = a.Grouping.Labels[0]
+		if m.group == u.Label || strings.HasPrefix(m.group, "__") {
 			return m, false
 		}
 	}
-	m.selector, m.group, m.value, m.field, m.window = base.String(), label.Name, label.Value, u.Label, a.RangeDuration
+	m.selector, m.source, m.value, m.field, m.window = base.String(), label.Name, label.Value, u.Label, a.RangeDuration
 	m.hint = p.logOrder.evidence.hints[orderDigest([3]string{getOrgID(r.Context()), label.Name, label.Value})]
 	return m, m.hint.rows >= 2 && m.bounds(r, instant)
+}
+
+func orderMetricFilters(stages []logql.Stage) bool {
+	for _, stage := range stages {
+		if _, ok := stage.(*logql.LineFilterStage); !ok {
+			return false
+		}
+	}
+	return true
 }
 
 func orderMetricExtraStep(r *http.Request) bool {
@@ -126,14 +144,41 @@ func (p *Proxy) orderIndependentSteps(r *http.Request, query string, step time.D
 	return !eligible
 }
 
-func (p *Proxy) serveOrderMetric(w http.ResponseWriter, r *http.Request, query string, instant bool) bool {
+// Ungrouped JSON metrics may finish before the grouped stats route.
+// Capture the same request accounting as the ordered evaluator.
+func (p *Proxy) handleUngroupedOrderMetric(w http.ResponseWriter, r *http.Request, start time.Time, query string, isRange bool) bool {
+	m, ok := p.eligibleOrderMetric(r, query, !isRange)
+	if !ok || m.group != "" {
+		return false
+	}
+	sc := &statusCapture{ResponseWriter: w, code: http.StatusOK}
+	if !p.serveVerifiedSamples(sc, r, m) {
+		return false
+	}
+	endpoint := "query"
+	if isRange {
+		endpoint = "query_range"
+	}
+	status := unwrapRecordedStatus(r.Context(), sc.code)
+	p.recordRangeRequest(r.Context(), endpoint, status, time.Since(start))
+	p.queryTracker.Record(endpoint, query, time.Since(start), status >= 400)
+	return true
+}
+
+func (p *Proxy) eligibleOrderMetric(r *http.Request, query string, instant bool) (orderMetric, bool) {
 	if p.logOrder == nil || p.logOrder.evidence == nil || len(p.logOrder.evidence.hints) == 0 || p.streamResponse || statsNative(r.Context()) || p.coldRouter != nil || queryStepsRunFor(r) != nil {
-		return false
+		return orderMetric{}, false
 	}
-	m, ok := p.orderMetricFor(r, query, instant)
-	if !ok {
-		return false
-	}
+	return p.orderMetricFor(r, query, instant)
+}
+
+func (p *Proxy) serveOrderMetric(w http.ResponseWriter, r *http.Request, query string, instant bool) bool {
+	m, ok := p.eligibleOrderMetric(r, query, instant)
+	// Ungrouped requests have already had their one verification attempt.
+	return ok && m.group != "" && p.serveVerifiedSamples(w, r, m)
+}
+
+func (p *Proxy) serveVerifiedSamples(w http.ResponseWriter, r *http.Request, m orderMetric) bool {
 	limit := m.hint.rows + 1
 	o := p.orderObservation(m.selector, limit)
 	budget, err := p.manualMetricRowBudget()
@@ -144,10 +189,10 @@ func (p *Proxy) serveOrderMetric(w http.ResponseWriter, r *http.Request, query s
 		return false
 	}
 	key, ttl := m.pairKey(p, r)
-	var pair []byte
+	var pair *verifiedMetricSamples
 	if key != "" {
 		if b, _, _, ok := p.cacheGetWithAge(r.Context(), p.cache, key); ok && len(b) == 16 {
-			pair = b
+			pair = &verifiedMetricSamples{pair: b}
 		}
 	}
 	hit := pair != nil
@@ -161,17 +206,13 @@ func (p *Proxy) serveOrderMetric(w http.ResponseWriter, r *http.Request, query s
 			return false
 		}
 	}
-	selected := pair
-	if m.fn == "last" {
-		selected = pair[8:]
-	}
-	b, err := m.answer(p, r, float64(binary.BigEndian.Uint64(selected)))
+	b, err := m.answer(p, r, pair)
 	if err != nil {
 		p.writeErr(w, r.Context(), err)
 		return true
 	}
 	if !hit && key != "" && r.Context().Err() == nil {
-		p.setLocalReadCacheWithTTL(key, pair, ttl)
+		p.setLocalReadCacheWithTTL(key, pair.pair, ttl)
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_, _ = w.Write(b)
@@ -183,7 +224,7 @@ func (m orderMetric) pairKey(p *Proxy, r *http.Request) (string, time.Duration) 
 	if m.step == 0 {
 		endpoint = "query"
 	}
-	if r.Method != http.MethodGet || p.cache == nil || requestEndsWithin(r, endpoint, max(p.queryRangeFreshness, p.recentTailRefreshWindow)) {
+	if m.source != m.group || r.Method != http.MethodGet || p.cache == nil || requestEndsWithin(r, endpoint, max(p.queryRangeFreshness, p.recentTailRefreshWindow)) {
 		return "", 0
 	}
 	org := getOrgID(r.Context())
@@ -192,7 +233,7 @@ func (m orderMetric) pairKey(p *Proxy, r *http.Request) (string, time.Duration) 
 	return fmt.Sprintf("order-pair:v1:%x", scope), p.compatAnswerTTL(endpoint)
 }
 
-func (m orderMetric) readPair(p *Proxy, r *http.Request, o *logOrderObservation, budget int) ([]byte, error) {
+func (m orderMetric) readPair(p *Proxy, r *http.Request, o *logOrderObservation, budget int) (*verifiedMetricSamples, error) {
 	ctx := r.Context()
 	q, err := p.translateQueryWithContext(ctx, m.selector)
 	if err != nil {
@@ -226,10 +267,10 @@ func (m orderMetric) readPair(p *Proxy, r *http.Request, o *logOrderObservation,
 	return m.verifyPair(p, r, o, streams[0]), nil
 }
 
-func (m orderMetric) verifyPair(p *Proxy, r *http.Request, o *logOrderObservation, stream map[string]any) []byte {
+func (m orderMetric) verifyPair(p *Proxy, r *http.Request, o *logOrderObservation, stream map[string]any) *verifiedMetricSamples {
 	labels, _ := stream["stream"].(map[string]string)
 	rows, _ := stream["values"].([]any)
-	if labels[m.group] != m.value || labels[m.field] != "" || len(rows) != o.count {
+	if _, exists := labels[m.field]; labels[m.source] != m.value || exists || len(rows) != o.count {
 		return nil
 	}
 	if keys, _ := fullOrderKeys(labels, rows, o.stamp, o.keyBytes); keys == nil {
@@ -263,15 +304,69 @@ func (m orderMetric) verifyPair(p *Proxy, r *http.Request, o *logOrderObservatio
 	if len(pos) != len(rows) {
 		return nil
 	}
+	if m.source != m.group {
+		return m.project(labels, rows, pos, numbers, o.keyBytes)
+	}
 	pair := make([]byte, 16)
 	binary.BigEndian.PutUint64(pair, numbers[pos[0]])
 	binary.BigEndian.PutUint64(pair[8:], numbers[pos[len(pos)-1]])
-	return pair
+	return &verifiedMetricSamples{pair: pair}
 }
 
-func (m orderMetric) answer(p *Proxy, r *http.Request, v float64) ([]byte, error) {
+type verifiedMetricSamples struct {
+	pair   []byte
+	series map[string]manualSeriesSamples
+}
+
+func (m orderMetric) sample(labels map[string]string, v uint64) manualSeriesSamples {
+	return manualSeriesSamples{Metric: labels, Samples: []rangeMetricSample{{ts: m.hint.stamp, value: float64(v)}}}
+}
+
+// Traverse the proven writer permutation before projecting the metric.
+// An absent grouping label yields a single empty label set. With no by
+// clause all labels except the unwrapped value identify a sample.
+func (m orderMetric) project(base map[string]string, rows []any, pos []byte, numbers []uint64, budget int) *verifiedMetricSamples {
+	series := make(map[string]manualSeriesSamples)
+	for _, i := range pos {
+		tuple := rows[i].([]any)
+		fields := tuple[2].(map[string]any)["structuredMetadata"].(map[string]string)
+		labels := maps.Clone(base)
+		maps.Copy(labels, fields)
+		if !unwrapParseLine(&logql.ParserStage{Type: logql.ParserJSON}, tuple[1].(string), labels, map[string]bool{}, false, false, nil) || labels[errorLabel] != "" || labels[m.field] != strconv.FormatUint(numbers[i], 10) {
+			return nil
+		}
+		delete(labels, m.field)
+		if m.group != "" {
+			v, found := labels[m.group]
+			labels = map[string]string{}
+			if found {
+				labels[m.group] = v
+			}
+		}
+		key := canonicalLabelsKey(labels)
+		// LogOrderKeyBytes bounds one identity. LogOrderRows already
+		// bounds the total number of projected identities on this page.
+		if len(key) > budget {
+			return nil
+		}
+		if _, found := series[key]; found && m.fn == "first" {
+			continue
+		}
+		series[key] = m.sample(labels, numbers[i])
+	}
+	return &verifiedMetricSamples{series: series}
+}
+
+func (m orderMetric) answer(p *Proxy, r *http.Request, samples *verifiedMetricSamples) ([]byte, error) {
 	ctx := r.Context()
-	series := map[string]manualSeriesSamples{"one": {Metric: map[string]string{m.group: m.value}, Samples: []rangeMetricSample{{ts: m.hint.stamp, value: v}}}}
+	series := samples.series
+	if series == nil {
+		selected := samples.pair
+		if m.fn == "last" {
+			selected = selected[8:]
+		}
+		series = map[string]manualSeriesSamples{"one": m.sample(map[string]string{m.group: m.value}, binary.BigEndian.Uint64(selected))}
+	}
 	if m.step == 0 {
 		return buildManualRangeMetricVectorContext(ctx, m.fn, 0, series, m.from, m.window, p.manualSeriesLimit(ctx))
 	}

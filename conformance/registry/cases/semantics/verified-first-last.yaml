@@ -22,6 +22,8 @@ request:
     JSON integer values at one nanosecond in reverse numeric order. Shuffle
     the VictoriaLogs insert. Repeat with last_over_time, an instant request,
     an initial empty step, both lowering modes and a literal filter.
+    Alternate a second JSON field across tied entries. Compare ungrouped
+    samples and groups by a missing label, metadata and the stream name.
   verify:
     blocked_by: fixture
     reason: Requires a single ordered source and a matching pinned archive.
@@ -38,6 +40,6 @@ gap:
   area: internal/proxy/log_order_metric.go
   loki: Ordered values follow the source publication.
   proxy: Multiple timestamps and missing source evidence use the existing evaluator.
-  planned_test: TestLogOrderMetricPair and TestLogOrderMetricWindow (internal/proxy)
+  planned_test: TestLogOrderMetricPair, TestLogOrderMetricProjection and TestLogOrderMetricWindow (internal/proxy)
   note: The archive is optional and cannot be inferred from equal timestamps.
   clusters: []

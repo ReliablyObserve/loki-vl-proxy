@@ -1053,7 +1053,7 @@
       "message": null,
       "status": null,
       "status_token": null,
-      "where": "internal/proxy/log_order_metric.go serveOrderMetric",
+      "where": "internal/proxy/log_order_metric.go serveVerifiedSamples",
       "writer": "writeErr"
     },
     {
@@ -1065,7 +1065,7 @@
       "message": null,
       "status": null,
       "status_token": null,
-      "where": "internal/proxy/log_order_metric.go serveOrderMetric",
+      "where": "internal/proxy/log_order_metric.go serveVerifiedSamples",
       "writer": "writeErr"
     },
     {

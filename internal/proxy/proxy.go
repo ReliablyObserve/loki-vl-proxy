@@ -3640,7 +3640,7 @@ func (p *Proxy) handleQueryRange(w http.ResponseWriter, r *http.Request) {
 		orderedCapture = newCompatCacheCaptureWriter(w, p.cache.MaxEntrySizeBytes())
 		orderedWriter = orderedCapture
 	}
-	orderedHandled := p.handleOrderedJSONMetric(orderedWriter, r, start, logqlQuery, true)
+	orderedHandled := p.handleUngroupedOrderMetric(orderedWriter, r, start, logqlQuery, true) || p.handleOrderedJSONMetric(orderedWriter, r, start, logqlQuery, true)
 	if orderedCapture != nil {
 		if orderedHandled && r.Context().Err() == nil && !unwrapAnswerFailed(r.Context(), unwrapLookup) && !unwrapAnswerUncertain(r.Context(), unwrapLookup) && compatCacheCaptureAllowed(orderedCapture.code, orderedCapture.flushed, orderedCapture.Header()) {
 			if body := orderedCapture.CapturedBody(); len(body) > 0 {
@@ -4166,7 +4166,7 @@ func (p *Proxy) handleQuery(w http.ResponseWriter, r *http.Request) {
 		defer unwrapLookup.finish("query", logqlQuery, start)
 	}
 
-	if p.handleOrderedJSONMetric(w, r, start, logqlQuery, false) {
+	if p.handleUngroupedOrderMetric(w, r, start, logqlQuery, false) || p.handleOrderedJSONMetric(w, r, start, logqlQuery, false) {
 		return
 	}
 	if checked, jsonLookup := p.startJSONParserErrorCheck(w, r, logqlQuery, false); jsonLookup != nil {
