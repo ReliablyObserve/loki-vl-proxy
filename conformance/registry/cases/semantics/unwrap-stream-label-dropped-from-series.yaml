@@ -67,3 +67,10 @@ gap:
   clusters: []
   visual: none
   visual_reason: 'series labels and values of a metric query, compared byte for byte by the recorded differential'
+perf:
+  max_ratio: 2.0
+  target_ratio: 1.0
+  modes: [cold, warm, refresh]
+  locked: false
+  locked_since: null
+  effort_exception: null
