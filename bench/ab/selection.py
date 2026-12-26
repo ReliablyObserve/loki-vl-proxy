@@ -74,6 +74,8 @@ HARNESS = (
     "test/e2e-compat/docker-compose.yml", "test/e2e-compat/loki-local-config.yaml",
     "test/e2e-compat/log-generator.py", ".github/workflows/perf-ab.yaml",
 )
+# The gate's Go decision core and its process: a change to either is a harness change (their tests included).
+HARNESS_PREFIXES = ("bench/ab/gate/", "bench/cmd/gate2x/")
 
 RUNTIME_PROOF_PREFIXES = ("internal/logql/", "internal/logsql/", "internal/queryplan/", "internal/translate/")
 RUNTIME_PROOF_FILES = {"internal/proxy/query_translation.go", "internal/proxy/query_lowering.go",
@@ -257,7 +259,8 @@ def changed_shapes(base, head=None):
 
 
 def classify(path):
-    if path in HARNESS or path.startswith("bench/ab/") and path.endswith(".py") and "/tests/" not in path:
+    if (path in HARNESS or path.startswith(HARNESS_PREFIXES)
+            or path.startswith("bench/ab/") and path.endswith(".py") and "/tests/" not in path):
         return "harness"
     if path == SHAPES:
         return "shapes"
