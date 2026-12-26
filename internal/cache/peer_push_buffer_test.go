@@ -172,7 +172,7 @@ func TestPeerPushReplay_CoalescesLatestValueWins(t *testing.T) {
 	if entries, bytes := b.size(); entries != 1 || bytes != int64(len("v2-longer")) {
 		t.Fatalf("%d entries, %d bytes after coalescing", entries, bytes)
 	}
-	batch, _ := b.take("p", 10, now)
+	batch, _ := b.take("p", 10, now, nil)
 	if len(batch) != 1 || string(batch[0].value) != "v2-longer" {
 		t.Fatalf("took %v", batch)
 	}
@@ -257,7 +257,7 @@ func TestPeerPushBuffer_ExpiredEntriesAreNotSent(t *testing.T) {
 	now := time.Now().UnixNano()
 	b.add("p", &bufferedPush{key: "old", value: []byte("x"), seq: 1, expiresAt: now + int64(2*time.Second)}, now, nil)
 	b.add("p", &bufferedPush{key: "new", value: []byte("x"), seq: 2, expiresAt: now + int64(time.Minute)}, now, nil)
-	batch, drops := b.take("p", 10, now)
+	batch, drops := b.take("p", 10, now, nil)
 	if len(batch) != 1 || batch[0].key != "new" || len(drops) != 1 || drops[0].reason != droppedExpired {
 		t.Fatalf("took %v, dropped %v", batch, drops)
 	}
@@ -537,8 +537,8 @@ func BenchmarkPeerPushBuffer_AddTakeRequeue(b *testing.B) {
 	for b.Loop() {
 		buf.add("p", &bufferedPush{key: keys[n%len(keys)], value: value, seq: uint64(n), expiresAt: now + int64(time.Hour)}, now, nil)
 		if n%32 == 31 {
-			items, _ := buf.take("p", 32, now)
-			buf.requeue("p", items, now)
+			items, _ := buf.take("p", 32, now, nil)
+			buf.requeue("p", items, now, nil)
 		}
 		n++
 	}

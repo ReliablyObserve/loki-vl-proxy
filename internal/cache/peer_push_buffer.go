@@ -117,6 +117,9 @@ type pushBuffer struct {
 	// held, when set (tests only), runs under the lock the moment the buffer holds a push add was given, after
 	// add's caller was told (handOff): what it reads is what any reader of the buffer sees next.
 	held func()
+	// moved, when set (tests only), runs under the lock as take hands pushes to a replay and as requeue takes them
+	// back, after the caller was told (taken, handOff).
+	moved func()
 }
 
 type pushDrop struct {
@@ -221,8 +224,10 @@ func (b *pushBuffer) remove(bl *pushBacklog, el *list.Element) *bufferedPush {
 }
 
 // take removes up to n of addr's oldest entries that are still worth sending
-// and returns them, with the expired ones it removed on the way.
-func (b *pushBuffer) take(addr string, n int, now int64) (batch []*bufferedPush, drops []pushDrop) {
+// and returns them, with the expired ones it removed on the way. taken, when
+// set, runs under the lock with how many it returns, before any reader of the
+// buffer can see them gone: a replayed push enters the pending count there.
+func (b *pushBuffer) take(addr string, n int, now int64, taken func(int)) (batch []*bufferedPush, drops []pushDrop) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	bl := b.peers[addr]
@@ -238,12 +243,20 @@ func (b *pushBuffer) take(addr string, n int, now int64) (batch []*bufferedPush,
 		batch = append(batch, p)
 	}
 	bl.setCount()
+	if taken != nil && len(batch) > 0 {
+		taken(len(batch))
+	}
+	if b.moved != nil && len(batch) > 0 {
+		b.moved()
+	}
 	return batch, drops
 }
 
 // requeue puts pushes that could not be sent back at the front of addr's
-// backlog, in their order; a key keeps whichever value is newer.
-func (b *pushBuffer) requeue(addr string, items []*bufferedPush, now int64) (drops []pushDrop) {
+// backlog, in their order; a key keeps whichever value is newer. handOff, when
+// set, runs under the lock once the buffer holds them again: the replay's
+// pushes leave the pending count there.
+func (b *pushBuffer) requeue(addr string, items []*bufferedPush, now int64, handOff func()) (drops []pushDrop) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	bl := b.backlog(addr)
@@ -262,6 +275,10 @@ func (b *pushBuffer) requeue(addr string, items []*bufferedPush, now int64) (dro
 	}
 	drops = b.evict(now, nil)
 	bl.setCount()
+	runHandOff(handOff)
+	if b.moved != nil {
+		b.moved()
+	}
 	return drops
 }
 
@@ -362,6 +379,11 @@ func (pc *PeerCache) bufferPushHandingOff(addr string, job pushJob, reason int, 
 	}
 }
 
+// replayTaken counts pushes a replay took from the push buffer as pending (pushBuffer.take runs it under its lock).
+func (pc *PeerCache) replayTaken(n int) {
+	pc.pushPending.Add(int64(n))
+}
+
 func runHandOff(handOff func()) {
 	if handOff != nil {
 		handOff()
@@ -453,7 +475,7 @@ func (pc *PeerCache) replay(addr string) {
 		if halfOpen {
 			batch = 1 // this round is the probe
 		}
-		items, drops := pc.pushBuf.take(addr, batch, now.UnixNano())
+		items, drops := pc.pushBuf.take(addr, batch, now.UnixNano(), pc.replayTaken)
 		pc.countDrops(drops)
 		if len(items) == 0 {
 			if halfOpen {
@@ -469,13 +491,16 @@ func (pc *PeerCache) replay(addr string) {
 			continue
 		}
 		sent, retry, called := pc.sendReplay(addr, items)
+		// The pushes that landed or were dropped leave the pending count now; the ones to try again leave it as
+		// the buffer holds them again (requeue).
+		pc.pushPending.Add(-int64(len(items) - len(retry)))
 		if halfOpen && !called {
 			pb.releaseProbe()
 		}
 		replayed += sent
 		pc.PushReplayed.Add(int64(sent))
 		if len(retry) > 0 {
-			pc.countDrops(pc.pushBuf.requeue(addr, retry, time.Now().UnixNano()))
+			pc.countDrops(pc.pushBuf.requeue(addr, retry, time.Now().UnixNano(), func() { pc.pushPending.Add(-int64(len(retry))) }))
 			outage = true
 			failed()
 			continue
@@ -488,11 +513,8 @@ func (pc *PeerCache) replay(addr string) {
 
 // sendReplay pushes items to addr, at most replayMaxInFlight at once, and
 // returns how many landed, the ones to try again and whether any call was
-// made.
+// made. The items count as pending from take until replay settles them.
 func (pc *PeerCache) sendReplay(addr string, items []*bufferedPush) (sent int, retry []*bufferedPush, called bool) {
-	// Taken from the buffer, the items are pushes being sent until their outcomes are in.
-	pc.pushPending.Add(int64(len(items)))
-	defer pc.pushPending.Add(-int64(len(items)))
 	outcomes := make([]pushOutcome, len(items))
 	send := func(i int) {
 		p := items[i]
