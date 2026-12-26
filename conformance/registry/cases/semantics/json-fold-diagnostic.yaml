@@ -1,0 +1,40 @@
+id: semantics/json-fold-diagnostic
+title: Aggregating JSON pipelines changes parser diagnostics
+pending: true
+evidence: needs recording
+proves:
+  - loki_api_v1_query
+  - loki_api_v1_query_range
+consumer: explore
+why: |
+  The full HTTP 400 JSONParserErr text differs.
+  The discovery run at ea15cb2c records excerpts. Replay each linked shape
+  against identical seeded rows before claiming equality.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: "sort(count_over_time({service_name=\"nginx-ingress\"} | pattern `<ip> - <_>` | line_format \"{{ .a | float64 }}\" | unpack [5m]))"
+    start: "1798289160"
+    end: "1798292760"
+    step: "60"
+  headers:
+    X-Scope-OrgID: '0'
+    X-Loki-Response-Encoding-Flags: categorize-labels
+compare:
+  mode: exact
+  fields: [status, error_text]
+  expect: HTTP 400 and the full pipeline error from Loki 3.7.10 for the same input.
+gap:
+  status: open
+  impact: explore-visible
+  effort: M
+  area: /loki/api/v1/query_range
+  loki: HTTP 400 and the full pipeline error
+  proxy: The full HTTP 400 JSONParserErr text differs.
+  planned_test: Replay every linked discovery request with lowering on and off and compare status, error_text against Loki.
+  clusters:
+    - '20299eaa'
+    - '9071625a'
+    - 'bebc9927'
+    - '4bd0a4da'

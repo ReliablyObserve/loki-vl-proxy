@@ -1,0 +1,45 @@
+id: semantics/auth-trace-id-max-error
+title: Grouped maxima report different conversion diagnostics
+pending: true
+evidence: needs recording
+proves:
+  - loki_api_v1_grafana:ds_query
+  - loki_api_v1_query
+  - loki_api_v1_query_range
+consumer: explore
+why: |
+  Both responses fail with SampleExtractionErr but identify the failure differently.
+  The discovery run at ea15cb2c records excerpts. Replay each linked shape
+  against identical seeded rows before claiming equality.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: "max by (service_name) (max_over_time({service_name=\"auth-service\"} | json | unwrap trace_id [1m]))"
+    start: "1798289160"
+    end: "1798292760"
+    step: "60"
+  headers:
+    X-Scope-OrgID: '0'
+    X-Loki-Response-Encoding-Flags: categorize-labels
+compare:
+  mode: exact
+  fields: [status, error_text]
+  expect: HTTP 400 and the full pipeline error from Loki 3.7.10 for the same input.
+gap:
+  status: open
+  impact: explore-visible
+  effort: M
+  area: /loki/api/v1/query_range
+  loki: HTTP 400 and the full pipeline error
+  proxy: Both responses fail with SampleExtractionErr but identify the failure differently.
+  planned_test: Replay every linked discovery request with lowering on and off and compare status, error_text against Loki.
+  clusters:
+    - '685c7fd3'
+    - 'e5fd3c55'
+    - '2f752395'
+    - '31587418'
+    - '77bf8dd5'
+    - '5a3d1be5'
+    - '8687ac7e'
+    - 'ba125e32'
