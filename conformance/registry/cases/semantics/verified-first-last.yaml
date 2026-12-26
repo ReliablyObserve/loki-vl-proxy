@@ -1,0 +1,43 @@
+id: semantics/verified-first-last
+title: Select first and last numeric samples from a verified tied JSON group
+proves:
+  - log-order-observation
+  - metric-series-identity
+  - loki_api_v1_query_range
+  - loki_api_v1_query
+consumer: explore
+why: |
+  Tied numeric samples need writer order even when their full labels agree.
+  Selecting a page by display order can return the wrong metric value.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'first_over_time({app="api"} | json | unwrap ms [5m]) by (app)'
+    start: now-5m
+    end: now
+    step: '60'
+  precondition: |
+    Use a single settled publication and a pinned archive. Write different
+    JSON integer values at one nanosecond in reverse numeric order. Shuffle
+    the VictoriaLogs insert. Repeat with last_over_time, an instant request,
+    an initial empty step, both lowering modes and a literal filter.
+  verify:
+    blocked_by: fixture
+    reason: Requires a single ordered source and a matching pinned archive.
+compare:
+  mode: exact
+  fields: [status, data.result]
+  expect: |
+    Compare every value, label and timestamp. Reverse the request order,
+    change tenant, delete data, lower the read cap and exercise backend refusal.
+gap:
+  status: open
+  impact: edge
+  effort: L
+  area: internal/proxy/log_order_metric.go
+  loki: Ordered values follow the source publication.
+  proxy: Multiple timestamps and missing source evidence use the existing evaluator.
+  planned_test: TestLogOrderMetricPair and TestLogOrderMetricWindow (internal/proxy)
+  note: The archive is optional and cannot be inferred from equal timestamps.
+  clusters: []

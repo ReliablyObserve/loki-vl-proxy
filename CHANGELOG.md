@@ -20,6 +20,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A pinned historical archive can now resolve first and last numeric JSON samples tied at one timestamp.
+  Matching settled reads can share the verified values.
 - The size of the parts a pattern state snapshot is cached in is a setting of the proxy instead of a package variable, so a test that changes it no longer races with a snapshot written in the background. The answers and the size used by default (4 MiB) are unchanged.
 - A peer-cache push that goes to the push buffer now leaves the pending count (`PushesPending`) inside the buffer's
   own lock, as the buffer takes it. For a moment a reader could see every push in the buffer while one of them was

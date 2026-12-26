@@ -59,6 +59,9 @@ func (p *Proxy) proxyStatsQueryRange(w http.ResponseWriter, r *http.Request, sta
 		out = topKBuf
 	}
 
+	if p.serveOrderMetric(out, r, originalLogql, false) {
+		return
+	}
 	if p.handleStatsCompatRange(out, r, originalLogql, stats) {
 		if hasTopK {
 			writeTopKFiltered(w, topKBuf, topK, topKDesc, topKGroup, "matrix")
@@ -1876,6 +1879,9 @@ func (p *Proxy) proxyStatsQuery(w http.ResponseWriter, r *http.Request, stats ph
 	}
 	logsqlQuery := stats.Text
 	originalLogql := resolveGrafanaRangeTemplateTokens(r.FormValue("query"), r.FormValue("start"), r.FormValue("end"), r.FormValue("step"))
+	if p.serveOrderMetric(w, r, originalLogql, true) {
+		return
+	}
 	if p.handleStatsCompatInstant(w, r, originalLogql, stats) {
 		return
 	}

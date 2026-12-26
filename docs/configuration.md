@@ -802,7 +802,22 @@ group. A parser can add display labels without changing the source identity.
 A single bare `| drop key` can verify a constant metadata field against
 the archive before omitting it from the response. The backend must supply
 the field. Changing values, conditional drops and combinations with parsers
-do not qualify. Other label changes and metric aggregation remain outside this path.
+do not qualify. Other label changes remain outside this path.
+
+For example, `first_over_time({app="api"} | json | unwrap ms [5m]) by (app)`
+and the equivalent `last_over_time` can use a pinned archive to resolve a
+tie. This requires a single exact stream label matcher, grouping by that
+label, one timestamp and a distinct verified publication. Literal line
+filters can precede JSON parsing. The numeric field must be an unambiguous
+unsigned decimal integer. Empty steps stay empty. A range whose end was
+aligned down can include the following step on the split metric grid.
+
+For settled GET requests the local cache can share the two numeric values
+between matching first and last requests. It stores 16 bytes of values
+plus the key and cache overhead. It does not cache raw log messages for
+this purpose. Unsupported shapes and failed identity checks keep the
+existing evaluator. An unsuccessful verification may cost an extra read.
+A backend refusal ends the request.
 
 An archive contains one JSON object per line. Each object lists a complete
 group in original forward order after removal of identical repeats. Use

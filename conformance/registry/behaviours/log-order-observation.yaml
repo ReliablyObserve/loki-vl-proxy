@@ -84,6 +84,12 @@ proxy: |
   exceed one archive line, retain the original prefix. A sealed writer
   file requires an explicit attestation, independent count and digest.
 
+  For first and last over a bare JSON numeric field, a single matching
+  stream and timestamp can share the verified pair. Check membership
+  before selecting either endpoint. A metric never uses page display order.
+  Keep the original bounds in the cache identity when step alignment moves
+  the end. Reject unsupported pipelines and cross-tenant reuse.
+
   Store only confirmed forward positions in the tiered index. Bind them to
   the tenant, authorization, source profile and current ordered row digests.
   Recheck every position on reuse, including after a restart or peer fetch.
@@ -95,4 +101,6 @@ implementation:
   - internal/proxy/query_range_windowing.go
   - internal/proxy/log_order_metadata.go
   - internal/proxy/log_order_index.go
+  - internal/proxy/log_order_read.go
+  - internal/proxy/log_order_metric.go
   - internal/proxy/stream_processing.go

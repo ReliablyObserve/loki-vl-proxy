@@ -112,7 +112,7 @@
       {
         "family": "window functions including quantile and rate_counter",
         "callers": [
-          "query_range_steps.go#queryStepsFor"
+          "log_order_metric.go#orderIndependentSteps"
         ],
         "case": "quality/query-range-settled-steps",
         "test": "TestQueryRangeStepsOnlyPerStepAnswers"
@@ -1125,13 +1125,21 @@
         ],
         "case": "semantics/verified-log-order",
         "test": "TestLogOrderVerifiedPeer"
+      },
+      {
+        "family": "first and last",
+        "callers": [
+          "log_order_metric.go#verifyPair"
+        ],
+        "case": "semantics/verified-first-last",
+        "test": "TestLogOrderMetricPair"
       }
     ],
     "reviews": [
       {
-        "family": "first and last",
+        "family": "multiple timestamps",
         "status": "candidate",
-        "reason": "Require full stream identity and writer order before a metric pipeline drops fields.",
+        "reason": "Require a verified group at each window edge before combining partitions.",
         "case": "semantics/unwrap-first-last-same-nanosecond-ties"
       }
     ]

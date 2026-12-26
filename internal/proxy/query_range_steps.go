@@ -225,7 +225,7 @@ func (p *Proxy) queryStepsFor(r *http.Request, logqlQuery string) (queryStepsGri
 		return skip("mixed_parsers")
 	}
 	step, ok := parsePositiveStepDuration(r.FormValue("step"))
-	if !ok || !queryStepsShape(logqlQuery, step) {
+	if !ok || !p.orderIndependentSteps(r, logqlQuery, step) {
 		return skip("shape")
 	}
 	startNs, okS := parseLokiTimeToUnixNano(r.FormValue("start"))
