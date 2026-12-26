@@ -43,6 +43,40 @@ bytes and latency for first, repeated and shifted reads. Reusing verified
 positions cannot replace checking the current rows. See the
 [limits and fallback rules](configuration.md#historical-order-evidence).
 
+## Check first and last samples
+
+This check requires historical reads and a pinned archive. A sequence field
+alone does not enable this metric path. Use one stream selected by
+`{app="api"}`, one timestamp in the window and three JSON messages in this
+writer order. Keep all other labels and metadata identical.
+
+```json
+{"ms":9,"bucket":"a"}
+{"ms":2,"bucket":"b"}
+{"ms":5,"bucket":"a"}
+```
+
+Evaluate the following instant query one minute after that timestamp.
+Append each grouping clause in the table, then repeat with
+`last_over_time` in place of `first_over_time`.
+
+```logql
+first_over_time({app="api"} | json | unwrap ms [5m])
+```
+
+| Grouping clause | First | Last |
+| --- | --- | --- |
+| `by (app)` | api = 9 | api = 5 |
+| `by (bucket)` | a = 9, b = 2 | a = 5, b = 2 |
+| `by (missing)` | `{}` = 9 | `{}` = 5 |
+
+Without a grouping clause, compare every remaining label including
+`bucket`. The unwrapped field does not identify a series. Only the
+matcher-label grouping can reuse the compact first/last pair. Other
+eligible projections verify the rows before selecting a sample per series.
+If the archive cannot establish the complete group, the normal evaluator
+handles the request without a writer-order guarantee.
+
 ## Recover from the original writer file
 
 If collector offsets were never exported, use `sealed-writer` only when

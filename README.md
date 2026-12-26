@@ -62,6 +62,7 @@ The read-only proxy cannot reconstruct it from unordered rows. If collector
 offsets are missing, an [attested original writer file](docs/log-order-archives.md#recover-from-the-original-writer-file)
 can supply the order. See the
 [collector and archive guide](docs/log-order-archives.md) before rollout.
+For tied numeric JSON samples, check the [first and last metric examples](docs/log-order-archives.md#check-first-and-last-samples).
 
 The aim is a production workhorse for the whole query path: Grafana Explore, Logs Drilldown, dashboards and Loki API clients, with Loki's tenancy and auth behaviour, Loki's default limits and Loki's error answers, on one proxy or a fleet of them in front of VictoriaLogs. "Production-ready" means one thing here: a team points Grafana at the proxy instead of Loki and notices nothing except that it is faster and cheaper, and runs it as a fleet without risk to VictoriaLogs.
 

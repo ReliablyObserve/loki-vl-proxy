@@ -285,6 +285,10 @@ If `/ready` is not `ok`, check backend connectivity and proxy logs first.
 
 ## Check tied log entries
 
+For `first_over_time` and `last_over_time` on tied JSON samples, follow the
+[pinned archive check](log-order-archives.md#check-first-and-last-samples).
+The sequence setting below applies to log reads.
+
 Use a settled test stream with a known writer order and several different
 messages at the same nanosecond. First run the default configuration.
 If the original JSON messages already carry a trusted integer position
