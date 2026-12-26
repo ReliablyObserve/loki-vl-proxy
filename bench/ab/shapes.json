@@ -144,6 +144,7 @@
     },
     {
      "name": "LI7 sum without, bare logfmt, a series per line",
+     "bounded_compare": {"top_n": 100, "order": "value-desc-labels-asc"},
      "query": "sum without (pod) (bytes_rate({app=\"payment-service\"} | logfmt [5m]))",
      "covers": [
       "semantics/logfmt-identity-without-busy-service",

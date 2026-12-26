@@ -308,9 +308,9 @@ type logfmtIdentityLineCollector struct {
 	prefold *foldLevel
 	// groupsBy, when set, is the level of an aggregation whose series are folded later: the series limit is held on
 	// its groups (groups, the kept labels' keys seen), not on the series named.
-	groupsBy *foldLevel
-	groups   map[string]struct{}
-	kept     map[string]string
+	groupsBy    *foldLevel
+	groups      map[string]struct{}
+	groupLabels map[string]string
 }
 
 func newLogfmtIdentityLineCollector(ctx context.Context, namer *rootNamer, stage *logqlpkg.ParserStage, rowLevels logRowLevels, grid logfmtIdentityGrid, fetchStart time.Time, bucket time.Duration, bytesFunc bool, limit int) *logfmtIdentityLineCollector {
@@ -418,16 +418,16 @@ func (c *logfmtIdentityLineCollector) holdLimit(labels map[string]string) error 
 	if c.groupsBy == nil {
 		return seriesLimitCollecting(c.ctx, len(c.series), c.limit)
 	}
-	if c.kept == nil {
-		c.kept, c.groups = make(map[string]string, len(labels)), make(map[string]struct{})
+	if c.groupLabels == nil {
+		c.groupLabels, c.groups = make(map[string]string, len(labels)), make(map[string]struct{})
 	}
-	clear(c.kept)
+	clear(c.groupLabels)
 	for name, value := range labels {
 		if c.groupsBy.keeps(name) {
-			c.kept[name] = value
+			c.groupLabels[name] = value
 		}
 	}
-	group := canonicalLabelsKey(c.kept)
+	group := canonicalLabelsKey(c.groupLabels)
 	if _, seen := c.groups[group]; seen {
 		return nil
 	}
