@@ -791,13 +791,25 @@ jobs:
         env:
           FULL_BENCH: ${{ github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ci-full') }}
         run: |
+          # BenchmarkLabelsShiftedWindow builds and fills a proxy outside the timer on
+          # every iteration, and the timed part is under a millisecond, so at the
+          # default benchtime it runs thousands of untimed setups (about 130 s per
+          # sub-benchmark, 36 of them, three times): with it, the full run exceeded
+          # the job's six hours. The full run leaves it out and runs it at a fixed
+          # count of iterations instead (go test -timeout does not bound benchmarks).
+          # pipefail: a failing benchmark fails the step instead of hiding behind tee.
+          set -o pipefail
           if [ "$FULL_BENCH" = "true" ]; then
-            bench_args=(-bench .)
+            bench_args=(-bench . -skip '^BenchmarkLabelsShiftedWindow$')
           else
             bench_args=(-bench "$(python3 scripts/ci/pr_evidence.py --handler-bench-regex)" -benchtime=200ms)
           fi
           go test ./internal/proxy/ "${bench_args[@]}" -benchmem -run "^$" -count=3 -timeout=120s \
             | tee bench-results.txt
+          if [ "$FULL_BENCH" = "true" ]; then
+            go test ./internal/proxy/ -bench '^BenchmarkLabelsShiftedWindow$' -benchtime=20x -benchmem -run "^$" -count=3 \
+              | tee -a bench-results.txt
+          fi
 
       - name: Run label/field scale benchmarks (regression guard)
         shell: bash
@@ -1682,7 +1694,7 @@ jobs:
           export FLEET_PROOF_REPORT="$RUNNER_TEMP/fleet-peer-cache-proof-rf$rf.json"
           docker compose -f test/e2e-fleet/docker-compose.yml --profile edge --profile handover --profile labelmode --profile warmhorizon --profile ddlast --profile settled down -v
           docker compose -f test/e2e-fleet/docker-compose.yml up -d --no-build --wait --wait-timeout 180
-          go test -v -count=1 -tags=e2e -timeout=20m -run '^(TestFleetSmoke_QueryRangeWarmHitIncrementsCacheMetrics|TestFleetPeerCacheProof|TestFleet_QueryRangeSettledStepsReachPeers|TestFleet_StatsExtentKeepsAnswersLargerThanOneEntry|TestFleet_QueryRangeWindowsServeMovedRangesOnPeers|TestFleet_PushesBufferedForAPausedReplicaReachItWhenItAnswers|TestFleet_VLRefusalHeldAcrossReplicas|TestFleet_RestartHandoverKeepsTheResponseCacheWarm|TestFleet_FieldMappingLabelModesShareOnlyTheirOwnAnswers|TestFleet_PeerRestoreRefillsAWipedDisk|TestFleet_ServiceNameRouteViolationReachesPeers|TestFleet_InventoryWarmHorizonSharedThroughPeers|TestFleet_LabelValuesIndexServedFromPeerSegments|TestFleet_InventoryWarmTenantAndProbeRestoredFromPeer|TestFleet_DrilldownLastAnswerServesMovedWindowsOnPeers|TestFleet_DrilldownShorterRangeServesANewRangeOnPeers|TestFleet_DrilldownChartPartialFromPeers|TestFleet_SettledAnswersReachPeersWithTheirTTL|TestFleet_BareRootVerdictsReachPeers|TestFleet_DeleteTombstonesReachEveryReplica|TestFleet_LogfmtFlagScreenVerdictsReachPeers|TestFleet_LogfmtUnterminatedVerdictsReachPeers|TestFleet_LogfmtWithoutFoldedStepsReachPeers|TestFleet_AlikeKeysRootAnswerReachesPeers|TestFleet_StreamLabelNamesVerbatimAcrossReplicas)$' ./test/e2e-fleet/
+          go test -v -count=1 -tags=e2e -timeout=20m -run '^(TestFleetSmoke_QueryRangeWarmHitIncrementsCacheMetrics|TestFleetPeerCacheProof|TestFleet_QueryRangeSettledStepsReachPeers|TestFleet_StatsExtentKeepsAnswersLargerThanOneEntry|TestFleet_QueryRangeWindowsServeMovedRangesOnPeers|TestFleet_PushesBufferedForAPausedReplicaReachItWhenItAnswers|TestFleet_VLRefusalHeldAcrossReplicas|TestFleet_RestartHandoverKeepsTheResponseCacheWarm|TestFleet_FieldMappingLabelModesShareOnlyTheirOwnAnswers|TestFleet_PeerRestoreRefillsAWipedDisk|TestFleet_ServiceNameRouteViolationReachesPeers|TestFleet_InventoryWarmHorizonSharedThroughPeers|TestFleet_LabelValuesIndexServedFromPeerSegments|TestFleet_InventoryWarmTenantAndProbeRestoredFromPeer|TestFleet_DrilldownLastAnswerServesMovedWindowsOnPeers|TestFleet_DrilldownShorterRangeServesANewRangeOnPeers|TestFleet_DrilldownChartPartialFromPeers|TestFleet_SettledAnswersReachPeersWithTheirTTL|TestFleet_BareRootVerdictsReachPeers|TestFleet_DeleteTombstonesReachEveryReplica|TestFleet_LogfmtFlagScreenVerdictsReachPeers|TestFleet_LogfmtUnterminatedVerdictsReachPeers|TestFleet_LogfmtDirtyIndexReachesPeers|TestFleet_LogfmtLineBoundEdgeHourReachesPeers|TestFleet_LogfmtWithoutFoldedStepsReachPeers|TestFleet_AlikeKeysRootAnswerReachesPeers|TestFleet_StreamLabelNamesVerbatimAcrossReplicas)$' ./test/e2e-fleet/
           docker compose -f test/e2e-fleet/docker-compose.yml --profile edge --profile handover --profile labelmode --profile warmhorizon --profile ddlast --profile settled down -v
           # The fleet flight is off by default: its own test runs on a fleet that has it on, fresh for each RF.
           export FLEET_FLIGHT_ARG="-fleet-flight=true"

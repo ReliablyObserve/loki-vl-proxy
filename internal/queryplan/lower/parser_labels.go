@@ -87,6 +87,11 @@ func (m metricLog) keyPipes(by []string, fn logsql.StatsFunc, arg, owner string,
 	var bases, extracted []string
 	for _, l := range labels {
 		translate.ParsedKeyPipesText(&b, l)
+		if m.firstWins && m.unpacks == 1 && m.logfmtMask == 1 && !strings.HasSuffix(l, translate.ExtractedSuffix) {
+			if pipes, ok := FirstWinsPipes(l); ok {
+				b.WriteString(pipes)
+			}
+		}
 		if base, ok := strings.CutSuffix(l, translate.ExtractedSuffix); ok && base != "" {
 			bases, extracted = append(bases, base), append(extracted, l)
 		}
