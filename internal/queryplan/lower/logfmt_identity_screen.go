@@ -69,11 +69,30 @@ func LogfmtIdentityLineBound(budget int) []logsql.Pipe {
 	}}}}
 }
 
+// LogfmtIdentityLineBoundByHour are the pipes of LogfmtIdentityLineBound read per hour of _time: one count a hour, each
+// counted no further than budget+1.
+func LogfmtIdentityLineBoundByHour(budget int) []logsql.Pipe {
+	return []logsql.Pipe{logsql.PipeStats{
+		By: []logsql.GroupKey{{Field: "_time", Bucket: "1h"}},
+		Funcs: []logsql.StatsFuncAlias{{
+			Func:  logsql.CountUniq{Field: strings.Join(LogfmtIdentityLineFields, ", "), Limit: budget + 1},
+			Alias: LogfmtIdentityLineBoundAlias,
+		}},
+	}}
+}
+
 // LogfmtIdentityDistinctLines are the pipes that list the distinct lines of a window, one row each: a --strict
 // query whose lines Loki's strict reader rejects none of is read as the query without the flag. Read after the line
 // bound, so it lists no more lines than the line read has groups.
 func LogfmtIdentityDistinctLines() []logsql.Pipe {
 	return []logsql.Pipe{logsql.PipeStats{By: []logsql.GroupKey{{Field: "_msg"}}, Funcs: []logsql.StatsFuncAlias{{Func: logsql.Count{}, Alias: "c"}}}}
+}
+
+// LogfmtIdentityDistinctLinesBounded is LogfmtIdentityDistinctLines read beside the line bound, not after it: it lists
+// no more than limit+1 lines, so a window past the limit costs a list of limit+1 rows (which the bound decides over), not
+// the window's distinct lines.
+func LogfmtIdentityDistinctLinesBounded(limit int) []logsql.Pipe {
+	return append(LogfmtIdentityDistinctLines(), logsql.PipeLimit{N: limit + 1})
 }
 
 // The flag screen of a window past the line bound. A line Loki's `| logfmt` reads alike with its flags and without
@@ -138,6 +157,24 @@ func LogfmtFlagCandidateBound(budget int) []logsql.Pipe {
 	}}}}
 }
 
+// LogfmtFlagCandidateFirstAlias names the time of the newest candidate row, read beside the bound's count.
+const LogfmtFlagCandidateFirstAlias = "t"
+
+// LogfmtFlagCandidateOldestAlias names the time of the oldest candidate row, read beside it: a window that ends before the
+// newest row and starts after the oldest still holds one of the two ends only when it holds that end, so both are kept.
+const LogfmtFlagCandidateOldestAlias = "t0"
+
+// LogfmtFlagCandidateBoundFirst is LogfmtFlagCandidateBound that also reads the time of the window's newest candidate
+// row in the same read: a window that holds one is read by the exact routes, and that time lets a later window that
+// holds the same row know it without counting again.
+func LogfmtFlagCandidateBoundFirst(budget int) []logsql.Pipe {
+	return []logsql.Pipe{logsql.PipeStats{Funcs: []logsql.StatsFuncAlias{
+		{Func: logsql.CountUniq{Field: strings.Join(LogfmtIdentityLineFields, ", "), Limit: budget + 1}, Alias: LogfmtFlagCandidateAlias},
+		{Func: logsql.Max{Field: "_time"}, Alias: LogfmtFlagCandidateFirstAlias},
+		{Func: logsql.Min{Field: "_time"}, Alias: LogfmtFlagCandidateOldestAlias},
+	}}}
+}
+
 // LogfmtFlagCandidateLines lists the distinct candidate groups of a window with the time of each one's first row.
 func LogfmtFlagCandidateLines() []logsql.Pipe {
 	by := make([]logsql.GroupKey, len(LogfmtIdentityLineFields))
@@ -146,7 +183,7 @@ func LogfmtFlagCandidateLines() []logsql.Pipe {
 	}
 	return []logsql.Pipe{logsql.PipeStats{By: by, Funcs: []logsql.StatsFuncAlias{{
 		Func: logsql.Min{Field: "_time"}, Alias: LogfmtFlagCandidateAlias,
-	}}}}
+	}, {Func: logsql.Max{Field: "_time"}, Alias: LogfmtFlagCandidateFirstAlias}}}}
 }
 
 // LogfmtFlagCandidateRows are a window's first n candidate rows in time order, with the fields a row's labels are

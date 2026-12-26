@@ -139389,6 +139389,7 @@
       "warm_p50": 0.248
     }
   ],
+  "semantics/logfmt-duplicate-key-first-wins": [],
   "semantics/logfmt-filter-native-guards": [
     {
       "baseline": "release",

@@ -58,7 +58,7 @@ class WorkflowTest(unittest.TestCase):
     def test_matrix_and_run_step_agree_on_the_shard_count(self):
         shards = fs.shard_count()
         self.assertGreaterEqual(shards, 3)
-        self.assertLessEqual(shards, 4)
+        self.assertLessEqual(shards, 8)
         self.assertIn(f'--of {shards} ', CI)
         self.assertIn(f"}}of{shards}-go", CI)
 

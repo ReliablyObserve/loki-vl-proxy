@@ -65,6 +65,8 @@ Semantics, severity, identity and data-quality behaviour the proxy must reproduc
 
 | Track | Item | Cases named | Wired | State |
 |---|---|---:|---:|---|
+| architecture | `ab-over-base-gate` — The pull request perf gate fails a cold or warm row above 2x Loki that is also slower than the base build beyond noise, with no 50 ms floor | 4 | 0 | unknown |
+| architecture | `ab-reference-slow-read` — The A/B harness treats a Loki query_range read answered after Loki's query timeout as an unavailable reference and stitches it | 4 | 1 | unknown |
 | architecture | `architecture-syntax-package-layering` — The LogQL and LogsQL syntax packages depend on nothing but the standard library | 4 | 118 | unknown |
 | limits | `backend-admission-and-heavy-query-queueing` — Heavy backend work is admitted, queued, then refused like Loki's scheduler | 15 | 10 | proven |
 | resource_control | `backend-deadlines-and-cancellation` — Work the client has given up on stops in the backend too | 20 | 11 | proven |
@@ -109,7 +111,7 @@ Semantics, severity, identity and data-quality behaviour the proxy must reproduc
 | identity | `parsed-label-series-identity` — Labels a parser extracts are part of a metric series | 6 | 5 | partial |
 | semantics | `parser-error-and-label-collision` — Parser errors, __error__ and _extracted collisions | 23 | 17 | partial |
 | semantics | `patterns-loki-mining` — /loki/api/v1/patterns answers the patterns Loki's pattern ingester mines, from the lines VictoriaLogs holds | 9 | 13 | partial |
-| resource_control | `peer-cache-fleet-recovery` — With a ring owner down or every cache lost, the fleet answers like Loki from VictoriaLogs | 2 | 11 | partial |
+| resource_control | `peer-cache-fleet-recovery` — With a ring owner down or every cache lost, the fleet answers like Loki from VictoriaLogs | 2 | 13 | partial |
 | resource_control | `peer-cache-fleet-single-flight` — A cold query or query_range key is read from VictoriaLogs once for the fleet, by the key's owner | 5 | 7 | partial |
 | resource_control | `peer-cache-label-values-index` — A replica that lost its disk restores the label-values index from its peers | 1 | 1 | partial |
 | resource_control | `peer-cache-metadata` — Label and detected-field answers are read from the ring owner and the disk tier | 4 | 1 | partial |
@@ -126,6 +128,7 @@ Semantics, severity, identity and data-quality behaviour the proxy must reproduc
 | semantics | `secrets-outside-process-arguments` — The proxy's secrets need no process argument, and never reach logs or admin answers | 4 | 3 | unknown |
 | limits | `series-limits-and-partial-results` — Series limits: error, or partial result with a warning | 13 | 13 | partial |
 | identity | `service-name-derivation` — service_name follows Loki's discovery order | 20 | 1 | partial |
+| architecture | `settle-patterns-history` — The A/B harness waits for a selector's pattern state and history work in a Go command, and skips the history wait where none is counted ahead | 4 | 1 | unknown |
 | severity | `severity-detected-level-derivation` — detected_level is derived on the read path | 12 | 24 | partial |
 | severity | `severity-exposure-surfaces` — Where detected_level and level must appear | 7 | 5 | partial |
 | resource_control | `shutdown-releases-background-work` — Shutting a proxy down stops every goroutine it started | 3 | 8 | unknown |
@@ -177,6 +180,7 @@ newest weekly run did not re-measure (listed apart in performance.md).
 | `performance/patterns-owner-wait` | 2 | 2.22s (DP3 patterns on a broad level selector, 1h) | 0.43s | 0.03s | 0.16s | — |
 | `performance/patterns-probe-timeout` | 2 | 2.22s (DP3 patterns on a broad level selector, 1h) | 0.43s | 0.03s | 0.16s | — |
 | `semantics/two-parsers-keep-one` | 4 | 2.67s (logfmt then JSON grouped count, 24h) | 1.42s | 0.02s | 0.02s | — |
+| `drilldown/patterns-cold-wide-ask` | 1 | 1.02s (DP2 patterns of an environment, 1h) | 0.18s | 0.09s | 0.20s | — |
 | `drilldown/patterns-dp-environment` | 1 | 1.02s (DP2 patterns of an environment, 1h) | 0.18s | 0.09s | 0.20s | — |
 | `drilldown/patterns-full-range-counts` | 2 | 1.02s (DP2 patterns of an environment, 1h) | 0.18s | 0.09s | 0.20s | — |
 | `drilldown/patterns-one-series-per-level` | 2 | 1.02s (DP2 patterns of an environment, 1h) | 0.18s | 0.09s | 0.20s | — |

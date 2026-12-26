@@ -48,9 +48,11 @@ type leadWindowCall struct {
 	returned   int
 }
 
+// between is the rows VictoriaLogs reads for [start, end): the end left out, as
+// VictoriaLogs (v1.49.0 and v1.56.0, measured) leaves it out.
 func (f *leadWindowFakeVL) between(start, end int64) []int64 {
 	lo := sort.Search(len(f.rows), func(i int) bool { return f.rows[i] >= start })
-	hi := sort.Search(len(f.rows), func(i int) bool { return f.rows[i] > end })
+	hi := sort.Search(len(f.rows), func(i int) bool { return f.rows[i] >= end })
 	return f.rows[lo:hi]
 }
 
@@ -257,7 +259,7 @@ func leadWindowQuery(t testing.TB, p *Proxy, start, end time.Time, limit int, di
 func lokiNewestOrOldest(rows []int64, skip map[int64]bool, start, end int64, limit int, direction string) []int64 {
 	var in []int64
 	for _, ts := range rows {
-		if ts >= start && ts <= end && !skip[ts] {
+		if ts >= start && ts < end && !skip[ts] { // Loki reads [start, end)
 			in = append(in, ts)
 		}
 	}

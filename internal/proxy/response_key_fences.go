@@ -80,6 +80,7 @@ func responseKeyFencesForMode(r *http.Request, query string, site responseKeySit
 	b.add(orderedJSONVectorFence(r, query, other, jsonWord))
 	b.add(bareJSONMetricFence(r, query, jsonWord))
 	b.add(sentParserFlagsFence(r, logfmtWord))
+	b.add(logfmtFirstWinsFence(r, logfmtWord))
 	if site == responseKeyInnerQueryRange {
 		b.add(logfmtPresenceFence(r, query, logfmtWord))
 	}
@@ -159,6 +160,8 @@ func responseKeyFencesForMode(r *http.Request, query string, site responseKeySit
 	b.add(listedLogfmtRowResponseKeyVersion(query, other, logfmtWord))
 	// The parsed empty label fence (semantics/regexp-empty-group-label) ends every chain.
 	b.add(parsedEmptyLabelResponseKeyVersion(query))
+	// A log query's range answer read in windows (semantics/query-range-window-last-nanosecond): the range sites.
+	b.add(windowBoundsSiteFence(r, query, site))
 	return b.String()
 }
 

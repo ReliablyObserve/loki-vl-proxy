@@ -209,9 +209,23 @@ func restorePatternNode(ns patternNodeSnapshot, clusters []*patternBucket) *patt
 
 // encodePatternStateSnapshot is the snapshot gzipped JSON, as it is cached.
 func encodePatternStateSnapshot(snap patternStateSnapshot) ([]byte, error) {
+	raw, err := json.Marshal(snap)
+	if err != nil {
+		return nil, err
+	}
+	return compressPatternStateSnapshot(raw)
+}
+
+// compressPatternStateSnapshot gzips the snapshot's JSON at the fastest level: the state's JSON is mostly numbers
+// and repeated keys, so the fastest level costs ~10% more bytes for half the time (measured on a real state of a
+// million lines: 62 ms against 124 ms for 5.9 MB against 5.4 MB), and any gzip reader reads it.
+func compressPatternStateSnapshot(raw []byte) ([]byte, error) {
 	var buf bytes.Buffer
-	zw := gzip.NewWriter(&buf)
-	if err := json.NewEncoder(zw).Encode(snap); err != nil {
+	zw, err := gzip.NewWriterLevel(&buf, gzip.BestSpeed)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := zw.Write(raw); err != nil {
 		return nil, err
 	}
 	if err := zw.Close(); err != nil {
@@ -233,9 +247,9 @@ func decodePatternStateSnapshot(data []byte, maxBytes int64) (patternStateSnapsh
 	return snap, true
 }
 
-// patternStateSnapshotTTL keeps a snapshot as long as the samples it holds matter: Loki's retention and the hour
+// p.patternsModel.snapshotTTL() keeps a snapshot as long as the samples it holds matter: Loki's retention and the hour
 // the state starts at.
-const patternStateSnapshotTTL = lokiPatternRetention + time.Hour
+func (m patternModel) snapshotTTL() time.Duration { return m.retention() + time.Hour }
 
 // writePatternStateSnapshot writes the selector's state to the cache under its key (memory, disk and its replicas
 // on the peers), at most every patternStateSnapshotEvery unless now. The caller holds the state's lock. A
@@ -255,18 +269,65 @@ func (p *Proxy) writePatternStateSnapshot(ctx context.Context, key string, t *pa
 	go func() {
 		defer store.wg.Done()
 		t.mu.Lock()
-		defer t.mu.Unlock()
 		if store.ctx.Err() != nil || t.selectors[s.key()] != s {
+			t.mu.Unlock()
 			return
 		}
-		p.encodeAndWritePatternStateSnapshot(ctx, key, t, s)
+		p.encodeAndWritePatternStateSnapshotReleasing(ctx, key, t, s)
+	}()
+}
+
+// writePatternStateSnapshotAfterAnswer writes the snapshot as writePatternStateSnapshot does, but after the request
+// that built the state is answered, also a first one (cold): encoding a state of a million lines took 2.7 s of a
+// 5.3 s cold ask, and a peer needs the snapshot a moment later, not before the client has its answer. A state
+// dropped for the store's byte cap before the write is rebuilt by the next request, not continued.
+func (p *Proxy) writePatternStateSnapshotAfterAnswer(ctx context.Context, key string, t *patternTenantState, s *patternSelectorState, cold bool) {
+	if p.patternState == nil || !cold {
+		p.writePatternStateSnapshot(ctx, key, t, s, cold)
+		return
+	}
+	if p.cache == nil || key == "" {
+		return
+	}
+	t.snapshotAt = time.Now()
+	store := p.patternState
+	store.wg.Add(1)
+	go func() {
+		defer store.wg.Done()
+		t.mu.Lock()
+		if store.ctx.Err() != nil || t.selectors[s.key()] != s {
+			t.mu.Unlock()
+			return
+		}
+		p.encodeAndWritePatternStateSnapshotReleasing(ctx, key, t, s)
 	}()
 }
 
 // encodeAndWritePatternStateSnapshot encodes the state and caches it, in parts when large; the caller holds the
-// state's lock.
+// state's lock for all of it.
 func (p *Proxy) encodeAndWritePatternStateSnapshot(ctx context.Context, key string, t *patternTenantState, s *patternSelectorState) {
-	data, err := encodePatternStateSnapshot(t.snapshot(s))
+	raw, err := json.Marshal(t.snapshot(s))
+	if err != nil {
+		return
+	}
+	p.compressAndStorePatternStateSnapshot(ctx, key, raw)
+}
+
+// encodeAndWritePatternStateSnapshotReleasing is encodeAndWritePatternStateSnapshot for a caller that holds the
+// state's lock and wants it back as soon as the state is read: the JSON reads the state's maps, so it is made
+// under the lock (about a third of the time), and the compression and the cache writes, the rest, run after the
+// lock is released, so the asks of the tenant wait for the first part only.
+func (p *Proxy) encodeAndWritePatternStateSnapshotReleasing(ctx context.Context, key string, t *patternTenantState, s *patternSelectorState) {
+	raw, err := json.Marshal(t.snapshot(s))
+	t.mu.Unlock()
+	if err != nil {
+		return
+	}
+	p.compressAndStorePatternStateSnapshot(ctx, key, raw)
+}
+
+func (p *Proxy) compressAndStorePatternStateSnapshot(ctx context.Context, key string, raw []byte) {
+	data, err := compressPatternStateSnapshot(raw)
 	if err != nil {
 		return
 	}
@@ -275,10 +336,10 @@ func (p *Proxy) encodeAndWritePatternStateSnapshot(ctx context.Context, key stri
 	parts := (len(data) + patternStateSnapshotPart - 1) / patternStateSnapshotPart
 	for i := 0; i < parts; i++ {
 		end := min((i+1)*patternStateSnapshotPart, len(data))
-		p.cache.SetWithTTL(key+"#"+strconv.Itoa(i), data[i*patternStateSnapshotPart:end], patternStateSnapshotTTL)
+		p.cache.SetWithTTL(key+"#"+strconv.Itoa(i), data[i*patternStateSnapshotPart:end], p.patternsModel.snapshotTTL())
 	}
 	manifest, _ := json.Marshal(patternStateSnapshotManifest{Parts: parts, Bytes: len(data)})
-	p.cache.SetWithTTL(key, manifest, patternStateSnapshotTTL)
+	p.cache.SetWithTTL(key, manifest, p.patternsModel.snapshotTTL())
 	p.observeInternalOperation(ctx, "patterns_state_snapshot", "written", 0)
 }
 

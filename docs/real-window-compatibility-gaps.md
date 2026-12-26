@@ -18,15 +18,15 @@ mdx:
 
 <!-- verified-numbers:start -->
 
-Verified 2026-12-23 on `91209b9c9bed` (Loki 3.7.10, VictoriaLogs v1.49.0 and v1.56.0), 64 check(s) red; see the [daily summary](https://github.com/ReliablyObserve/loki-vl-proxy/blob/main/conformance/registry/generated/verification/summary.json).
+Verified 2026-12-26 on `c9380c2d4246` (Loki 3.7.10, VictoriaLogs v1.49.0 and v1.56.0), 69 check(s) red; see the [daily summary](https://github.com/ReliablyObserve/loki-vl-proxy/blob/main/conformance/registry/generated/verification/summary.json).
 
-- Registry: 242 open, 303 fixed, 20 documented, 9 owner-kept, 8 upstream; open by impact: 124 explore-visible, 17 drilldown-visible, 3 grafana-datasource, 35 api-only, 63 edge.
-- Registry cases sent to Loki and the proxy, per VictoriaLogs version: v1.49.0: 224 match, 98 differ on equal data, 55 not comparable on that day's data, 214 blocked; v1.56.0: 224 match, 98 differ on equal data, 55 not comparable on that day's data, 214 blocked.
+- Registry: 242 open, 311 fixed, 22 documented, 9 owner-kept, 8 upstream; open by impact: 124 explore-visible, 17 drilldown-visible, 3 grafana-datasource, 35 api-only, 63 edge.
+- Registry cases sent to Loki and the proxy, per VictoriaLogs version: v1.49.0: 224 match, 103 differ on equal data, 56 not comparable on that day's data, 214 blocked; v1.56.0: 222 match, 104 differ on equal data, 56 not comparable on that day's data, 215 blocked.
 - Errors: 242 of 248 recorded Loki answers match, 6 known differences, 0 known leaks; 0 of 0 rows answered as recorded by the live Loki.
-- Grammar sweep of 25824 queries, re-verified live by `query-corpus.yaml` on 2026-12-23 (failure): 383 VictoriaLogs rejects the translator text, 32 accepted, translation fails, 24 error text differs, 23 proxy accepts, Loki rejects, 17 tree fact differs: binary operation, 12 error text differs, rejected at translation, 10 proxy rejects, Loki accepts, 4 tree fact differs: offsets, 4 tree fact differs: outermost operation, 3 tree fact differs: has a log pipeline.
+- Grammar sweep of 25824 queries, re-verified live by `query-corpus.yaml` on 2026-12-26 (success): 383 VictoriaLogs rejects the translator text, 32 accepted, translation fails, 24 error text differs, 23 proxy accepts, Loki rejects, 17 tree fact differs: binary operation, 12 error text differs, rejected at translation, 10 proxy rejects, Loki accepts, 4 tree fact differs: offsets, 4 tree fact differs: outermost operation, 3 tree fact differs: has a log pipeline.
 - Performance, weekly full run verified 2026-12-21 (Loki 3.7.10): 701 comparable shape x range pairs, 402 faster, 272 on par, 27 slower; 6 rows above 2x Loki.
-- Performance, daily smoke verified 2026-12-23: 353 rows, 2 above 2x Loki, 8 weekly ratchet rows lost.
-- Cache reuse, verified 2026-12-23: registry cases on v1.49.0: 314 repeats served from the cache, 1 not (2 VictoriaLogs calls on the repeats); registry cases on v1.56.0: 314 repeats served from the cache, 1 not (2 VictoriaLogs calls on the repeats); perf smoke: 24 of 353 rows repeat without calling VictoriaLogs.
+- Performance, daily smoke verified 2026-12-26: 353 rows, 7 above 2x Loki, 8 weekly ratchet rows lost.
+- Cache reuse, verified 2026-12-26: registry cases on v1.49.0: 319 repeats served from the cache, 1 not (2 VictoriaLogs calls on the repeats); registry cases on v1.56.0: 319 repeats served from the cache, 1 not (2 VictoriaLogs calls on the repeats); perf smoke: 29 of 353 rows repeat without calling VictoriaLogs.
 
 <!-- verified-numbers:end -->
 
@@ -44,13 +44,13 @@ Loki profile shown: `loki-defaults`, Loki with its own defaults (align_queries_w
 - Drilldown and Explore pages: **85 of 132** faster (64%); median first request **0.07 s** against Loki's **0.22 s**.
 - Metric queries: **286 of 504** faster (57%); median first request **0.05 s** against **0.17 s**.
 - Label and label-value calls: median repeat **0.00 s** against Loki's **0.03 s**, over 57 pairs (57 of them answered by Loki's results cache).
-- Share of rows below Loki, first request: **54.3%** (414 of 763 rows); repeat: **14.9%** (159 of 1070). The target is most queries below Loki (above 50%).
+- Share of rows below Loki, first request: **54.6%** (413 of 757 rows); repeat: **14.9%** (159 of 1070). The target is most queries below Loki (above 50%).
 
 **🟡 Where it is on par**
 
 - First request: **320 of 765** pairs are within noise (42%).
 - Log queries: **78 of 119** on par; metric queries: **195 of 504**; Drilldown and Explore pages: **43 of 132**.
-- Rows close to Loki (within the same noise): **320** on the first request, **906** on a repeat.
+- Rows close to Loki (within the same noise): **317** on the first request, **906** on a repeat.
 - Repeat of the same query, median p50: Drilldown and Explore pages **0.01 s** against **0.03 s**; metric queries **0.01 s** against **0.01 s**; log queries **0.01 s** against **0.04 s**.
 - Answers: **1070 of 1108** pairs return the same result as Loki (97%).
 - `sum_over_time`, `avg_over_time`, `max_over_time` and `min_over_time` over an unwrapped field answer Loki's window on `query_range` for a range longer or shorter than the step (some outer aggregations of them are still listed as open differences).
@@ -62,8 +62,8 @@ Loki profile shown: `loki-defaults`, Loki with its own defaults (align_queries_w
 **🔴 Where it is worse**
 
 - First request: **31 of 765** pairs are slower (4%): log queries **0 of 119**, Drilldown and Explore pages **4 of 132**, metric queries **23 of 504**.
-- Between 1× and 2× Loki: **23** rows on the first request, **2** on a repeat; above 2× Loki: **6** on the first request and **3** on a repeat (the 2026-12-21 distribution).
-- **3 shape, range and mode rows are on the above-2× list for the `loki-defaults` profile** (more than 2× Loki and more than 50 ms slower): **2** on the first request, **1** on a repeat, **0** on a refresh. Each is a defect being fixed: a row joins the list after two consecutive weekly runs above 2× and leaves it after two within 2×, so it can hold more or fewer rows than the day's distribution above; a change that adds or worsens a row is flagged. 35 of 182 covered registry items are locked at their bound (34 at 2×, 1 at 1×).
+- Between 1× and 2× Loki: **23** rows on the first request, **2** on a repeat; above 2× Loki: **4** on the first request and **3** on a repeat (the 2026-12-21 distribution).
+- **3 shape, range and mode rows are on the above-2× list for the `loki-defaults` profile** (more than 2× Loki and more than 50 ms slower): **2** on the first request, **1** on a repeat, **0** on a refresh. Each is a defect being fixed: a row joins the list after two consecutive weekly runs above 2× and leaves it after two within 2×, so it can hold more or fewer rows than the day's distribution above; a change that adds or worsens a row is flagged. 36 of 184 covered registry items are locked at their bound (35 at 2×, 1 at 1×).
 - Largest gaps on that list in the run shown, first request: `LS8 json count by level_extracted, collision` over 6h, **0.35 s** against **0.13 s**; `FA2 breakdown of a renamed key, json rate` over 6h, **0.35 s** against **0.16 s**.
 - Largest gaps on that list in the run shown, repeat: `K level count, logfmt exact filter, no drop` over 24h, **0.18 s** against **0.01 s**.
 - Answers: **22 of 1108** pairs return a different result from Loki, and **16** could not be compared.
@@ -74,7 +74,7 @@ Rows compared: both sides answered 200 and, on a first request, Loki's results c
 
 | Loki profile | Request | Rows compared | 🟢 Below Loki | 🟡 Close to Loki | 🟠 1–2× Loki | 🔴 Above 2× Loki | Not judged: Loki not 200 / proxy not 200 / first request from Loki's cache |
 |---|---|---:|---:|---:|---:|---:|---|
-| `loki-defaults` | first | 763 | 414 (54.3%) | 320 (41.9%) | 23 (3.0%) | **6 (0.8%)** | 38 / 0 / 305 |
+| `loki-defaults` | first | 757 | 413 (54.6%) | 317 (41.9%) | 23 (3.0%) | **4 (0.5%)** | 38 / 0 / 305 |
 | `loki-defaults` | repeat | 1070 | 159 (14.9%) | 906 (84.7%) | 2 (0.2%) | **3 (0.3%)** | 38 / 0 / — |
 | `aligned` | first | 591 | 365 (61.8%) | 192 (32.5%) | 27 (4.6%) | **7 (1.2%)** | 37 / 0 / 148 |
 | `aligned` | repeat | 739 | 15 (2.0%) | 715 (96.8%) | 3 (0.4%) | **6 (0.8%)** | 37 / 0 / — |
@@ -158,7 +158,7 @@ Label browser and Drilldown metadata calls: every pair both sides answered with 
 | Endpoints whose registry state is `proven` | **12 of 27** (44%) |
 | Routed endpoints answered natively by VictoriaLogs | 14 of 25 |
 | Behaviour and feature items | 12 proven, 31 partial, 3 gaps |
-| Known differences from Loki (ranked) | **280**: 242 open, 21 documented, 9 owner-kept, 8 upstream |
+| Known differences from Loki (ranked) | **281**: 242 open, 22 documented, 9 owner-kept, 8 upstream |
 | Open differences visible in Grafana (registry impact) | **144 of 242**: 124 Explore, 17 Logs Drilldown, 3 Grafana datasource; 35 API only, 63 edge cases |
 
 **Readiness by client**

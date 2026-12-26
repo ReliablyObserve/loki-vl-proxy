@@ -45,7 +45,7 @@ MERGE_COMMIT_PREFIXES = (
 )
 
 # Manifests a dependency bump rewrites, matched by file name in any directory.
-# Some of them (bench/visual/requirements.txt) are product for CI but a bump of
+# Some of them (bench/visual/package.json) are product for CI but a bump of
 # them is still not a release.
 DEPENDENCY_MANIFEST_PATTERNS = (
     "go.mod",

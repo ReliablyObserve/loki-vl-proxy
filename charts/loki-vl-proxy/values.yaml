@@ -282,6 +282,8 @@ extraArgs:
   # patterns-state-stream-idle: "5m"                      # a stream idle this long keeps only its patterns and samples in the /patterns state
   # patterns-state-max-build-lines: "2000000"            # selectors with more lines than -patterns-exact-max-lines over 3h get their /patterns state built in the background, up to this; "0" builds none
   # patterns-train-horizon: "6h"                           # how far back a selector's /patterns state starts training its clusters (at least Loki's 3h retention), so its retention edge follows Loki's chunk starts; longer reads more lines per selector
+  # patterns-loki-retain-for: "3h"                        # Loki's pattern_ingester retain_for the /patterns answers follow (0 = Loki's 3h)
+  # patterns-loki-max-chunk-age: "1h"                      # Loki's pattern_ingester max_chunk_age (0 = Loki's 1h)
   # patterns-owner-forward-timeout: "5s"                # longest a replica waits for the /patterns answer of the peer holding the selector's pattern state (one peer per request) before answering itself
   # patterns-owner-forward-margin: "2s"                 # part of a /patterns request's deadline kept for answering locally; only for requests with a deadline (client /patterns requests carry none today)
   # fleet-flight: "false"                                # a replica that misses a query or query_range key in every cache tier asks the key's owner in the peer ring to run or join the VictoriaLogs call (needs the peer cache); false reads every cold key on its own replica

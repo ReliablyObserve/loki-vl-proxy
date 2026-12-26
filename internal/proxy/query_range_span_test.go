@@ -376,12 +376,13 @@ func TestQueryRangeSpanSkipsLabelFilterRefill(t *testing.T) {
 }
 
 func TestQueryRangeSpanWindowIndex(t *testing.T) {
-	asc := []queryRangeWindow{{0, 9}, {10, 19}, {20, 29}}
-	desc := []queryRangeWindow{{20, 29}, {10, 19}, {0, 9}}
+	// Windows are read from their start up to their end left out (halfOpenQueryRangeWindows).
+	asc := []queryRangeWindow{{0, 10}, {10, 20}, {20, 30}}
+	desc := []queryRangeWindow{{20, 30}, {10, 20}, {0, 10}}
 	for _, c := range []struct {
 		ts        int64
 		asc, desc int
-	}{{-1, -1, -1}, {0, 0, 2}, {9, 0, 2}, {10, 1, 1}, {29, 2, 0}, {30, -1, -1}} {
+	}{{-1, -1, -1}, {0, 0, 2}, {9, 0, 2}, {10, 1, 1}, {19, 1, 1}, {20, 2, 0}, {29, 2, 0}, {30, -1, -1}} {
 		if got := queryRangeSpanWindowIndex(asc, c.ts); got != c.asc {
 			t.Errorf("asc ts %d: got %d want %d", c.ts, got, c.asc)
 		}

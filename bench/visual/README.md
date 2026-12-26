@@ -32,7 +32,7 @@ the e2e stack):
   - the answer equals the reference exactly (series, timestamps, values to the same tolerance, the frame schema without the warning).
 
   The base's rejection of the request is then recorded as a corrected base rejection. A missing or failed reference, another step in the header, timestamps off the grid, a page that does not declare the case, or any difference still fails. Patterns are *history-dependent* (mined from the queries the proxy served) and listed apart. The bodies of resource requests that differ (main vs PR, PR vs Loki) are kept in `compare.json` (`main_pr_bodies`, `loki_bodies`: at most 12 per page and range, 2000 characters each), because the run's artifact holds no raw captures. Writes `compare.md` / `compare.json`. |
-| `montage.py` | `montage/<page>-<range>.png` (main, PR, Loki side by side, downscaled, at most 300 KB each) and `pixeldiff.json` (share of pixels that differ main vs PR). |
+| `montage/` (Go, `go run ./visual/montage $OUT` from the bench module) | `montage/<page>-<range>.png` (main, PR, Loki side by side, downscaled, at most 300 KB each) and `pixeldiff.json` (share of pixels that differ main vs PR). |
 | `plan.py`, `ci_run.py`, `visual_comment.py`, `publish.py` | the per-PR CI run, see [In CI](#in-ci). |
 
 ## Run
@@ -48,7 +48,7 @@ python3 stack.py live-start --out $OUT                       # Live tail: ~25 s 
 GRAFANA_URL=http://127.0.0.1:33002 VP_OUT=$OUT VP_PAGES=tail-env,tail-json-filter VP_RANGES=live npx playwright test
 python3 stack.py live-stop --out $OUT
 python3 compare.py $OUT          # exit 1 when main and PR differ
-python3 montage.py $OUT
+(cd .. && go run ./visual/montage $OUT)   # from the bench module
 python3 stack.py down --out $OUT
 ```
 

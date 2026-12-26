@@ -138,6 +138,7 @@
      "query": "sum by (zone_code) (count_over_time({job=\"kf\"} | logfmt --strict [5m]))",
      "covers": [
       "semantics/logfmt-strict-parser-error-not-raised",
+      "semantics/logfmt-duplicate-key-first-wins",
       "loki_api_v1_query_range"
      ]
     }
@@ -718,7 +719,9 @@
       "User-Agent": "Grafana/13.3.0"
      },
      "first_ask_max_s": {
-      "1h": 0.6
+      "1h": 0.35,
+      "6h": 0.3,
+      "24h": 0.3
      },
      "covers": [
       "loki_api_v1_patterns",
@@ -737,7 +740,8 @@
       "User-Agent": "Grafana/13.3.0"
      },
      "first_ask_max_s": {
-      "1h": 1.6
+      "1h": 0.35,
+      "6h": 3.5
      },
      "covers": [
       "loki_api_v1_patterns",
@@ -745,6 +749,7 @@
       "drilldown/patterns-one-series-per-level",
       "semantics/patterns-history-window-row-bound",
       "semantics/patterns-history-window-reads",
+      "drilldown/patterns-cold-wide-ask",
       "drilldown/patterns-dp-environment"
      ]
     },
@@ -755,6 +760,11 @@
      "headers": {
       "X-Query-Tags": "Source=grafana-lokiexplore-app",
       "User-Agent": "Grafana/13.3.0"
+     },
+     "first_ask_max_s": {
+      "1h": 0.35,
+      "6h": 2.5,
+      "24h": 0.95
      },
      "covers": [
       "loki_api_v1_patterns",

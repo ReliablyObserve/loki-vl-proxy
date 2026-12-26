@@ -1,0 +1,43 @@
+id: ab-reference-slow-read
+kind: architecture
+title: The A/B harness treats a Loki query_range read answered after Loki's query timeout as an unavailable reference and stitches it
+
+loki: |
+  Not a Loki surface: the proxy's own A/B harness. The harness reads one fact about Loki's behaviour: a range query
+  that runs past its query timeout is not stopped with an error; the work that missed the deadline is cancelled and the
+  read is still answered 200, with holes and wrong sums, while an unconstrained read of the same window answers every
+  point.
+
+victorialogs: |
+  Not a VictoriaLogs surface. The decision reads one request's row (status, seconds) and sends no query.
+
+proxy: |
+  bench/ab/perf_matrix.py asks the Go command test/registry/cmd/refvalid (the function is a thin adapter) about each
+  Loki read of a required runtime proof that was answered 200 after at least the Loki query timeout (--loki-query-timeout,
+  Loki's default 60 s; 0 turns the rule off). A read it names is marked on the row and handled exactly as a timed-out
+  whole request: the next runs of that shape and range are not sent, and Loki's reference is the same window asked in
+  hour pieces, with the whole-request check across the middle cut kept. The slow read's own status, seconds and size stay
+  on the row. Every other row is decided as before: a whole request that timed out or was closed without an answer is
+  unavailable, a 200 under the timeout and every other status is Loki's answer.
+
+implementation:
+  - test/registry/refvalid/refvalid.go
+  - test/registry/cmd/refvalid/main.go
+  - bench/ab/perf_matrix.py
+  - bench/ab/report.py
+
+decisions:
+  - id: ab-reference-slow-read-is-stitched
+    chosen: 'a query_range read answered 200 after the Loki query timeout is an unavailable reference, decided in Go, and its reference is the stitched answer'
+    over: [raising the Loki timeout of the stack, a base-differences entry for the row, comparing the proxy with the incomplete answer]
+    why: |
+      The F1 row (a sum over a ratio of two per-stream metrics at a 20 s step over 24 h) failed the required runtime proof
+      on every pull request that selected it: Loki's reference answer was incomplete under load (a read of 79.0 s answered
+      19,678 points where the pieces hold 64,815, with querier calls cancelled at the deadline), so a correct proxy answer
+      differed from it. The harness already stitches the reference of a read that timed out; a read that ran past the
+      deadline and was answered anyway is the same failure. The decision is a function of the row, so it was ported to Go
+      with the old Python rule replayed on 437 recorded rows: equal on every row except the named slow 200 reads.
+    evidence: '437 recorded rows: 401 equal to the script, 36 slow query_range 200 reads decided differently by design; in-process Python 0.07 us, Go 34 ns per row; the adapter runs only for a read of at least the timeout (go run 55 ms) (2026-12-24)'
+    code: [test/registry/refvalid/refvalid.go]
+    tests: [TestMatchesTheScriptsRecordedAnswers, TestTheRuleFiresOnlyOnASlowQueryRange200, TestCommandAnswersOverJSON]
+    quality: 'Every recorded row gives the script''s answer with the rule off, and with it on differs only on a 200 query_range read of at least the timeout, which each such case names.'

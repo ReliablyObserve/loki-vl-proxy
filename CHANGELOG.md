@@ -7,20 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Changed
-
-- `/loki/api/v1/patterns` over a range longer than the pattern retention is answered as Loki's pattern ingester
-  answers it. The pattern state now trains from `-patterns-train-horizon` back (default 6h, never under the
-  retention) instead of the retention's hour boundary, keeps a cluster's 10 s samples in chunks of one hour from its
-  first sample, drops a chunk whole once its last sample is older than the retention, and zero-fills the steps inside a
-  chunk only. With `-patterns-full-range=false`, a 6h range over a service, an environment or a level returns the
-  patterns, samples and counts Loki returns from its first step on, in the recorded comparison; the start of Loki's
-  retention, which follows when its bulk pushes were pruned, is the one named difference. `-patterns-full-range` keeps
-  its default (the whole range is charted). A longer horizon reads more lines on the first request of a selector and
-  holds more state; the new limit is in the limits registry. Snapshots written by the earlier version are not read.
-
 ### Fixed
 
+- A sum by labels over `| logfmt` (also with `--strict` or `--keep-empty`) reads a label whose key a line writes twice,
+  in any spelling Loki turns into the same label (`zone.code=east zone_code=west`), as Loki does: its first non-empty
+  value in line order. The answer had put every such line under one spelling, so a series carried another series'
+  count with the same total (`east 90 / west 30` was `east 60 / west 60`). A line of plain logfmt (bare keys and values)
+  is now read by the one stats read, which takes the label from the line's first non-empty key of the label; a window
+  with another such line (a quoted value or key, an escape, a multibyte key, an unterminated quote) is read line by
+  line with Loki's reader, or, past the distinct-line bound, split into the lines without them (the unchanged fast
+  answer) and the lines with them. The check is one count read per settled hour of the window; its clean verdict is
+  kept. A window the check finds with such lines is remembered by the time of its newest line (a dirty index shared
+  with the other replicas), the distinct-line bound of a moved window is decided from the kept counts of its settled
+  hours, and the check that every line reads alike with and without `--strict` keeps a verdict per settled hour, so a
+  moved or repeated window reads only the part no kept answer covers instead of the whole window again. A window
+  near now keeps the settled part of its newest hour the same way, so a refresh reads only the rows since the last
+  verdict and the rows after the settled edge, and a query the last request found free of such lines is read beside
+  its checks on the next request, so a repeat costs one round of reads.
 - A `| regexp` named group that matched nothing, or took no part in the match (an optional group, a branch of an
   alternation not taken), is again a label with an empty value on every line the regexp matched, as in Loki.
   `sum by (g) (count_over_time({app="a"} | regexp "\"owner\":\"(?P<g>[^\"]*)\"" [5m]))` answered the lines
@@ -63,6 +66,133 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   routes and the log routes (`{app="a"} | logfmt | label_format x="{{.key}}"` carries `x=""` where the key is
   missing). A rename (`label_format x=src`) writes its label only where the source is, as before, and a template
   that calls a function was already answered so.
+
+
+## [2.497.0] - 2026-12-25
+
+### Added
+
+- `-patterns-loki-retain-for` and `-patterns-loki-max-chunk-age` set the pattern retention and chunk age the proxy's
+  pattern state follows, for a Loki whose pattern ingester is configured with other values than its defaults (3h and
+  1h). Both default to Loki's own values, so a proxy without them answers as before. The state, its snapshot and the
+  peers' state key carry the model, so a fleet never mixes the bytes of two models.
+
+### Changed
+
+- `-patterns-full-range` now defaults to `false`: a `/loki/api/v1/patterns` range longer than Loki's pattern retention
+  (3h) is answered with the retention's samples alone, as Loki answers it, instead of being charted over the whole
+  range with samples Loki no longer holds. Set `-patterns-full-range=true` to keep the previous whole-range chart; it
+  stays an opt-in difference from Loki. With the default, a cold ask for a selector within
+  `-patterns-state-max-build-lines` builds its state in the request (the cold floor is the VictoriaLogs read plus the
+  mining time) instead of answering from a tier that mines differently.
+
+### Fixed
+
+- A `/loki/api/v1/patterns` ask over a range wider than Loki's pattern retention, made to a proxy with no state for the
+  selector yet (a restart, a new selector), answered with the patterns of the whole range, several times Loki's set,
+  and kept that answer for a repeat. With `-patterns-full-range=false` the proxy now builds the state in the request
+  when the retention's lines are within `-patterns-state-max-build-lines`, and a read without the state mines only the
+  lines from the hour the retention starts at, as Loki's pattern ingester holds them; an answer read that way while a
+  state exists is not kept for a repeat.
+
+### Performance
+
+- A cold `/loki/api/v1/patterns` ask that builds the pattern state no longer waits for the state's snapshot: it is
+  written after the answer, and only its JSON is made under the tenant's lock; the compression and the cache writes
+  follow it, at gzip's fastest level (any reader reads it, the snapshot format is unchanged). The answer from a state
+  keeps a pattern's steps as pairs until the answer keeps the pattern, so the many patterns under Loki's 30-line
+  minimum no longer each take a row of steps (a state of a million lines and 48,000 streams answers in 42 ms, not
+  131 ms).
+
+## [2.496.0] - 2026-12-25
+
+### Fixed
+
+- A log query over a range the proxy reads in windows (`-query-range-split-interval`, 1h by default) no longer drops
+  the lines at each window's last nanosecond (`hh:59:59.999999999` with hourly windows). Each window ended 1 ns before
+  the next one started and was read from VictoriaLogs with that nanosecond as the end, which VictoriaLogs leaves out, so
+  no window read it: a 3h query answered 306 lines where Loki answers 307. Windows now end where the next one starts,
+  the last one at the request's end, left out as Loki leaves it out. Proven against the Loki engine and real
+  VictoriaLogs v1.49.0 and v1.56.0 (recorded, replayed in CI) for both directions, limits that cut at a window's edge
+  and ranges from 1h to 25h.
+- `/patterns` over a range counted in windows (the counts flow and the sampled flow) counts the lines at each window's
+  last nanosecond too: 181 of 181 lines over 3h on real VictoriaLogs, 178 before. The sampled flow also reads the
+  request's last step whole from the newest window; it extended the oldest window by that step before, so the newest
+  window's last step was cut at the request's end.
+- Answers cached before the fix are not served: `query_range` answers of a log query carry a new key fence
+  (`@window-bounds-v1:`, one cold answer per cached request) and `/patterns` answers move to `patterns:v8:` and
+  `patterns:v7-selector:`. Window cache entries keep their keys: each holds the rows of the bounds in its key, which
+  differ for the windows whose reads changed.
+
+## [2.495.5] - 2026-12-24
+
+### Changed
+
+- The pull request perf gate (`perf-smoke`, `--over-2x-loki fail`) also fails a cold or warm row that is above 2x Loki
+  with no 50 ms floor and slower than the base build beyond noise (30%) and by at least 10 ms, with the PR time at least
+  10 ms (the one guard against 1-3 ms jitter), only after the shape's re-measure repeated it (a warm row the confirm pass replaced, a cold row whose flushed samples were taken); the refresh pass is not judged. Before, a row
+  such as a 24 ms base, a 72 ms PR and a 5 ms Loki (14x Loki, 3x the base) passed as "known, within noise of base",
+  because the gate's slowdown test needed 100 ms and the above-2x test 50 ms. The decision core of `bench/ab/over2x.py`'s
+  `gate` is now a Go package (`bench/ab/gate`, run through `bench/cmd/gate2x` behind a thin Python adapter); with the
+  new rule off it returns byte-for-byte what the Python function returned on 1711 recorded and hostile inputs (six
+  perf-smoke runs, the daily run of 2026-12-21, the committed result and profile fixtures, mutated and random
+  two-profile summaries). The `perf-smoke` fan-in job gets a `setup-go` step for it. Variant A
+  (PR above twice the base) stays behind `OverBaseVariant`, tested.
+
+## [2.495.4] - 2026-12-24
+
+### Security
+- The visual-proof montage step no longer uses Pillow. Its Python script (`bench/visual/montage.py`) is replaced by a Go
+  command in the benchmark module (`bench/visual/montage`), so `bench/visual/requirements.txt` and the hash-locked
+  `pip install` of the visual-smoke job are gone, which closes the open Pillow advisory (GHSA-rr9w-vmjp-9cg9, no
+  patched Pillow release exists). `pixeldiff.json` and the printed scores are byte-identical to the Python tool's on
+  recorded screenshots and hostile inputs (different sizes, alpha, grey and palette PNGs, 1x1, no Loki capture). The
+  montage images keep their layout, size and 300 KB cap; their PNG bytes differ (another encoder, quantizer and font),
+  held to a measured colour error. The one new dependency is `golang.org/x/image` (BSD-3-Clause, checksum-pinned in
+  `bench/go.sum`, used only by this tool, not part of the proxy module, binary or image); Dependabot now covers
+  `bench/go.mod`.
+
+## [2.495.3] - 2026-12-24
+
+### Security
+
+- The static-analysis tool lock (`security/requirements-semgrep.txt`) resolves `wcmatch` 13.0, which fixes the
+  polynomial-time ReDoS on patterns holding several `**` (GHSA-5fhc-4v76-7q52); `bracex` moves to 3.2.4 with it. The
+  proxy binary, image and chart do not contain this dependency.
+- The logfmt identity route reads the request context once, before it tests whether the first step decided the answer,
+  instead of inside that branch. Answers are unchanged; the static analysis (Semgrep) finding on the earlier form is
+  closed by the code, not by a suppression.
+
+## [2.495.2] - 2026-12-24
+
+### Fixed
+
+- A range query that unwraps a stream label (`| unwrap pod`) under a proxy-evaluated root such as `stddev` or `stdvar`
+  is written with the same conversion check as the other routes: a stream label is extracted as text, so its value is
+  checked in place and no text copy of it is made first. The query asks VictoriaLogs for the same rows and gives the same
+  answer; the lowered text no longer differs from the one the proxy sends.
+
+## [2.495.1] - 2026-12-23
+
+### Security
+
+- The documentation site's build tooling resolves `domutils` 4.1.2, which fixes six denial-of-service advisories
+  (deeply nested or wide documents) in the HTML parsing libraries the site build pulls in. The proxy binary, image and
+  chart do not contain this dependency; the site builds as before.
+
+## [2.495.0] - 2026-12-23
+
+### Changed
+
+- `/loki/api/v1/patterns` over a range longer than the pattern retention is answered as Loki's pattern ingester
+  answers it. The pattern state now trains from `-patterns-train-horizon` back (default 6h, never under the
+  retention) instead of the retention's hour boundary, keeps a cluster's 10 s samples in chunks of one hour from its
+  first sample, drops a chunk whole once its last sample is older than the retention, and zero-fills the steps inside a
+  chunk only. With `-patterns-full-range=false`, a 6h range over a service, an environment or a level returns the
+  patterns, samples and counts Loki returns from its first step on, in the recorded comparison; the start of Loki's
+  retention, which follows when its bulk pushes were pruned, is the one named difference. `-patterns-full-range` keeps
+  its default (the whole range is charted). A longer horizon reads more lines on the first request of a selector and
+  holds more state; the new limit is in the limits registry. Snapshots written by the earlier version are not read.
 
 ## [2.494.3] - 2026-12-22
 

@@ -61,6 +61,7 @@ import math
 import os
 import re
 import subprocess
+import tempfile
 import sys
 import threading
 import time
@@ -238,49 +239,25 @@ def target_order(targets, k):
     return list(targets)
 
 
-def settle_pattern_history(targets, initial, stage, timeout=120):
+def settle_pattern_history(targets, initial, stage, timeout=120, history_off=()):
     """Wait outside timed requests for the work started by this selector's short window.
 
-    Never send a query to force a hit. An older selector's completed work
-    is already present in initial and cannot satisfy this check.
+    Never send a query to force a hit. An older selector's completed work is already present in initial and cannot
+    satisfy this check. The wait is the Go command test/registry/cmd/settlepatterns (this is its thin adapter): it
+    reads each proxy's /metrics, and skips the history stage for a proxy in history_off (run with
+    -patterns-full-range=false, which counts no history ahead). Raises RuntimeError with the command's error text.
     """
-    started = time.monotonic()
-    evidence, work = {}, {}
-    for name, url in targets:
-        if name == REFERENCE_TARGET:
-            continue
-        before = initial.get(name)
-        if before is None:
-            raise RuntimeError(f"{name} missing initial patterns counters")
-        while True:
-            current = reuse.scrape(url)
-            if current is None:
-                raise RuntimeError(f"{name} missing patterns counters during {stage}")
-            changes = reuse.delta(before, current)
-            if any(current.get(key, 0) < value for key, value in before.items() if key.startswith("patterns_")):
-                raise RuntimeError(f"{name} patterns counters reset during {stage}")
-            if any(changes.get(key) for key in ("patterns_state:build_failed", "patterns_history:prewarm_failed",
-                                                "patterns_state:error", "patterns_history:error")):
-                raise RuntimeError(f"{name} failed to prepare pattern history")
-            if changes.get("patterns_state:over_cap"):
-                state = "over_cap"
-            elif stage == "build" and (changes.get("patterns_state:read") or changes.get("patterns_state:built")):
-                state = "built"
-            elif stage == "history" and changes.get("patterns_history:prewarmed"):
-                state = "prewarmed"
-            else:
-                if time.monotonic() - started >= timeout:
-                    raise RuntimeError(f"{name} timed out waiting for patterns {stage}")
-                time.sleep(0.25)
-                continue
-            evidence[name] = state
-            work[name] = changes
-            break
-    if len(set(evidence.values())) != 1:
-        raise RuntimeError(f"unmatched patterns {stage}: {evidence}")
-    elapsed = round(time.monotonic() - started, 3)
-    print(f"patterns {stage} after 1h: {evidence}, waited {elapsed}s", flush=True)
-    return {"stage": stage, "states": evidence, "wait_s": elapsed, "since_start": work}
+    request = {"stage": stage, "timeout": timeout, "initial": initial,
+               "targets": [{"name": n, "url": u, "full_range": n not in history_off} for n, u in targets]}
+    done = subprocess.run(["go", "run", "./test/registry/cmd/settlepatterns"], input=json.dumps(request),
+                          capture_output=True, text=True, cwd=os.path.join(HERE, "..", ".."))
+    if done.returncode:
+        raise RuntimeError(f"settlepatterns failed: {done.stderr.strip() or done.stdout.strip()}")
+    answer = json.loads(done.stdout)
+    if not answer["ok"]:
+        raise RuntimeError(answer["error"])
+    print(answer["line"], flush=True)
+    return answer["receipt"]
 
 
 def quiet_before(targets, tname, logs, quiet, cap):
@@ -445,7 +422,7 @@ def correctness_reference(base, shape, query, secs, step, end, tenant, timeout, 
                   original_query=query, actual_query=actual, correctness_query_mode=mode, url=url,
                   correctness_cache_control=None if measured is not None else "no-cache", cache_raw=raw, cache=cache,
                   reference_kind="metadata-api-response" if observation else "computed-query", cache_status="unavailable" if observation else "observed", cache_absent=cache_absent,
-                  signature=signature(status, body, shape.get("logs", False), query.lstrip().startswith(("topk", "bottomk")), shape) if proof else "unavailable",
+                  signature=signature(status, body, shape.get("logs", False), query.lstrip().startswith(("topk", "bottomk")), shape, pattern_edge=(end, step)) if proof else "unavailable",
                   ranked_max_points=ranked_max_points(query, secs, step, shape.get("instant", False)))
     record["reference_skip"] = "" if rejection or observation else report.reference_skip(record) if cache is not None else "cache-status-invalid-or-hit"
     record["complete"] = bool(proof and decoded is not None and math.isfinite(dt) and dt >= 0
@@ -566,7 +543,7 @@ def stitched_answer(base, shape, query, secs, step, end, tenant, timeout, spelli
                      answer_proof=answer_proof(status, body, shape) if len(body) <= CORRECTNESS_BODY_CAP else None,
                      warnings=bool(isinstance(decoded, dict) and decoded.get("warnings")), cache_raw=raw,
                      cache=report.correctness_cache_projection(raw),
-                     signature=signature(status, body, False, query.lstrip().startswith(("topk", "bottomk")), shape))
+                     signature=signature(status, body, False, query.lstrip().startswith(("topk", "bottomk")), shape, pattern_edge=(end, step)))
         piece["reference_skip"] = report.reference_skip(piece) if piece["cache"] is not None else "cache-status-invalid-or-hit"
         record["partitions"].append(piece)
         if status != 200 or piece["answer_proof"] != "answer" or piece["warnings"] or decoded is None:
@@ -580,7 +557,7 @@ def stitched_answer(base, shape, query, secs, step, end, tenant, timeout, spelli
     cache = report.sum_cache([{"cache": p["cache"]} for p in record["partitions"]])
     record.update(complete=True, status=200, response_bytes=len(body), body_sha256=hashlib.sha256(body).hexdigest(),
                   answer_proof=answer_proof(200, body, shape), cache=cache,
-                  signature=signature(200, body, False, query.lstrip().startswith(("topk", "bottomk")), shape),
+                  signature=signature(200, body, False, query.lstrip().startswith(("topk", "bottomk")), shape, pattern_edge=(end, step)),
                   seconds=round(sum(p["seconds"] for p in record["partitions"]), 3))
     if record["answer_proof"] != "answer" or len(body) > CORRECTNESS_BODY_CAP:
         return {**record, "complete": False, "problem": "joined answer unusable"}, None
@@ -734,7 +711,7 @@ def bounded_reference(base, shape, query, secs, step, end, tenant, timeout, top_
         summary = bounded_summary(status, body, top_n)
         size, digest, dt = len(body), hashlib.sha256(body).hexdigest(), round(dt, 3)
         proof = answer_proof(status, body, shape) if summary is not None else None
-        signature_text = signature(status, body, False, query.lstrip().startswith(("topk", "bottomk")), shape)
+        signature_text = signature(status, body, False, query.lstrip().startswith(("topk", "bottomk")), shape, pattern_edge=(end, step))
         del body
     raw = summary.get("cache_raw") if summary else None
     cache = report.correctness_cache_projection(raw)
@@ -850,7 +827,7 @@ def first_window_correctness(responses, shape, rng, query, secs, step, end, targ
     if unavailable:
         row = loki["row"]
         proof["measured_reference"] = {k: row.get(k) for k in ("status", "seconds", "signature", "response_bytes",
-                                                               "body_sha256", "answer_proof", "skipped")}
+                                                               "body_sha256", "answer_proof", "skipped", "reference_incomplete")}
         proof["measured_reference"].update(phase="original-window", end=end, history_start=proof["history_start"],
                                            url=request_url(targets["loki"], shape, query, secs, step, end))
         ref, decoded = stitched_reference(targets, shape, query, secs, step, end, tenant, timeout, stitched)
@@ -888,7 +865,7 @@ def first_window_correctness(responses, shape, rng, query, secs, step, end, targ
             parsed = body.decode(errors="replace") if status != 200 else None
         if not answer or parsed is None or isinstance(parsed, dict) and parsed.get("warnings"):
             return {**proof, "problem": "measured proxy answer incomplete"}
-        facets = differ.diff(endpoint, ref["status"], decoded, status, parsed,
+        facets = answer_diff(endpoint, ref["status"], decoded, status, parsed, (end, step),
                              limit=shape.get("limit", 0), direction=shape.get("direction", "backward"), query=query,
                              documented_values=shape.get("documented_values"))
         reread_inputs[name] = parsed
@@ -915,7 +892,7 @@ def first_window_correctness(responses, shape, rng, query, secs, step, end, targ
                 targets, shape, query, secs, step, end, tenant, timeout, decoded, builds)
             if reread_gate:
                 reread_facets = {
-                    name: differ.diff(endpoint, again["status"], again["decoded"], responses[name]["reply"][0], parsed,
+                    name: answer_diff(endpoint, again["status"], again["decoded"], responses[name]["reply"][0], parsed, (end, step),
                                       limit=shape.get("limit", 0), direction=shape.get("direction", "backward"),
                                       query=query, documented_values=shape.get("documented_values"))
                     for name, parsed in reread_inputs.items()} if again["complete"] else None
@@ -1071,7 +1048,35 @@ def skipped_row(first, shape, rname, run, run_end, tname):
     """
     return {"shape": shape, "range": rname, "run": run, "end": run_end, "target": tname, "status": first["status"],
             "seconds": first["seconds"], "signature": first["signature"], "vl_cpu_max": None, "vl_cpu_avg": None,
-            "skipped": report.reference_failure(first)}
+            "skipped": report.reference_failure(first),
+            **({"reference_incomplete": first["reference_incomplete"]} if first.get("reference_incomplete") else {})}
+
+
+def mark_incomplete_reference(row, shape, timeout):
+    """Mark a Loki query_range read that was answered after Loki's query timeout as an unavailable reference.
+
+    Loki cancels the querier work of a read that runs past its query timeout and still answers 200, with holes and
+    wrong sums, so the answer is no reference: the row is then handled as a timed-out request (report.reference_failure
+    reads the mark) and its answer is stitched from pieces. The decision is the Go command test/registry/cmd/refvalid
+    (this is its thin adapter); it is asked only for a 200 that ran at least `timeout` seconds, so a normal read costs
+    no process. The measured answer stays on the row under "incomplete_answer_proof". timeout <= 0 turns the rule off.
+    """
+    seconds = row.get("seconds")
+    if timeout <= 0 or row.get("status") != 200 or type(seconds) not in (int, float) or seconds < timeout:
+        return
+    request = {"timeout": timeout, "rows": [{"row": {k: row.get(k) for k in ("status", "seconds", "signature")},
+                                             "endpoint": "query" if shape.get("instant") else "query_range"}]}
+    done = subprocess.run(["go", "run", "./test/registry/cmd/refvalid"], input=json.dumps(request),
+                          capture_output=True, text=True, cwd=os.path.join(HERE, "..", ".."))
+    if done.returncode:
+        raise RuntimeError(f"refvalid failed: {done.stderr.strip() or done.stdout.strip()}")
+    failure = json.loads(done.stdout)["failures"][0]
+    if failure:
+        row["reference_incomplete"] = failure
+        row["incomplete_answer_proof"] = row.get("answer_proof")
+        row["answer_proof"] = None
+        print(f"{row['shape'][:44]:44} {row['range']:>7} run{row['run']} loki     answered 200 after {seconds:.1f}s, "
+              f"past its query timeout ({timeout:g}s): the answer is incomplete, its reference is stitched", flush=True)
 
 
 def stitch_row(row, base, shape, query, secs, step, run_end, args, failed):
@@ -1144,7 +1149,52 @@ def ranked_max_points(query, secs, step, instant=False):
     return k * (int(secs / step + 1e-9) + 1)
 
 
-def signature(status, body, logs, ranked=False, shape=None):
+_PATTERNSIG = []
+
+
+def pattern_fingerprint(data, edge=None):
+    """The patterns fingerprint of an answer's data list: the Go command test/registry/cmd/patternsig, built once and
+    kept as one process for the run (a line of JSON in, a line out). edge is (end seconds, step seconds) of the
+    request to leave out the retention edge, None to keep every sample."""
+    if not _PATTERNSIG:
+        root = os.path.join(HERE, "..", "..")
+        tool = os.path.join(tempfile.mkdtemp(prefix="patternsig-"), "patternsig")
+        built = subprocess.run(["go", "build", "-o", tool, "./test/registry/cmd/patternsig"], capture_output=True, text=True, cwd=root)
+        if built.returncode:
+            raise RuntimeError(f"patternsig build failed: {built.stderr.strip()}")
+        _PATTERNSIG.append(subprocess.Popen([tool], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1))
+    request = {"data": data}
+    if edge:
+        request["end"], request["step"] = int(edge[0]), max(1, int(edge[1] or 1))
+    return patternsig_call(request)
+
+
+def patternsig_call(request):
+    """One request line to the kept patternsig process, its one answer line."""
+    if not _PATTERNSIG:
+        pattern_fingerprint([])
+    proc = _PATTERNSIG[0]
+    proc.stdin.write(json.dumps(request) + "\n")
+    proc.stdin.flush()
+    answer = proc.stdout.readline().strip()
+    if not answer or answer.startswith("error:"):
+        raise RuntimeError(f"patternsig failed: {answer or 'no answer'}")
+    return answer
+
+
+def answer_diff(endpoint, loki_status, loki, status, proxy, edge=None, **kwargs):
+    """The facets of the difference between Loki's answer and a proxy's: parity/differ.diff, except that two /patterns
+    answers are compared by the Go command test/registry/cmd/patternsig with the request's edge (end seconds, step
+    seconds) left out as the fingerprint leaves it, since what Loki answers there follows its own push timeline."""
+    if (endpoint == "patterns" and edge and loki_status == 200 and status == 200
+            and isinstance(loki, dict) and isinstance(proxy, dict)):
+        reply = patternsig_call({"loki": loki.get("data"), "proxy": proxy.get("data"),
+                                 "end": int(edge[0]), "step": max(1, int(edge[1] or 1))})
+        return json.loads(reply)
+    return differ.diff(endpoint, loki_status, loki, status, proxy, **kwargs)
+
+
+def signature(status, body, logs, ranked=False, shape=None, pattern_edge=None):
     """A result fingerprint: equal signatures mean equal answers.
 
     A topk or bottomk answer (ranked) names no series count: when several series tie at a step,
@@ -1177,9 +1227,9 @@ def signature(status, body, logs, ranked=False, shape=None):
     if isinstance(data, list) and data and isinstance(data[0], dict) and "pattern" in data[0]:
         # /patterns: Loki and the proxy mine different patterns (registry drilldown/patterns-mined-differently);
         # what both answer is how many lines they counted, per step.
-        lines = sum(int(s[1]) for p in data for s in p.get("samples") or [] if len(s) > 1)
-        steps = len({s[0] for p in data for s in p.get("samples") or [] if s})
-        return f"patterns lines={lines} steps={steps}"
+        # The fingerprint is the Go command test/registry/cmd/patternsig (this is its thin adapter); with the request's
+        # end and step it leaves out the start of Loki's retention, which follows Loki's push timeline.
+        return pattern_fingerprint(data, pattern_edge)
     if isinstance(data, list):
         # /labels, /label/<name>/values: the sorted set of names is the answer. /series rows are label maps whose key
         # order Loki leaves to a Go map: a row is its keys sorted.
@@ -1229,7 +1279,7 @@ def exact_repeat_pass(targets, shape, rname, query, secs, step, end, args):
                 cost = reuse.with_request_calls(cost, calls)
             asks.append({"status": status, "seconds": round(dt, 3), "reuse": cost, "vl_calls_header": calls,
                          "signature": signature(status, body, shape.get("logs", False),
-                                                query.lstrip().startswith(("topk", "bottomk")), shape)})
+                                                query.lstrip().startswith(("topk", "bottomk")), shape, pattern_edge=(end, step))})
         fill, repeat = asks
         row = {"target": tname, "shape": shape["name"], "range": rname, "end": run_end,
                "fill": {k: v for k, v in fill.items() if k != "signature"},
@@ -1254,6 +1304,8 @@ def main():
     ap.add_argument("--runs", type=int, default=5)
     ap.add_argument("--settle-pattern-history", action="store_true",
                     help="check the initial pattern build and prewarm before measuring longer windows")
+    ap.add_argument("--patterns-full-range-off", action="append", default=[], metavar="NAME",
+                    help="repeatable: a target run with -patterns-full-range=false, whose history is not waited for")
     ap.add_argument("--ranges", default="", help="comma-separated override of the set's ranges")
     ap.add_argument("--shapes", default="", help="comma-separated shape name prefixes (default all)")
     ap.add_argument("--shape", action="append", default=[], metavar="NAME",
@@ -1263,6 +1315,10 @@ def main():
     ap.add_argument("--shapes-file", default=os.path.join(HERE, "shapes.json"))
     ap.add_argument("--tenant", default="0")
     ap.add_argument("--timeout", type=int, default=180)
+    ap.add_argument("--loki-query-timeout", type=float, default=60.0, metavar="SECONDS",
+                    help="Loki's query timeout (its default is 60 s): with --range-plan, a query_range read it answered with "
+                         "200 after at least this long is incomplete (Loki cancels the work at its deadline and still answers) "
+                         "and is handled as a timed-out request, its reference stitched from pieces; 0 turns this off")
     ap.add_argument("--container", default="e2e-victorialogs")
     ap.add_argument("--vl-health", default="http://127.0.0.1:19428/health")
     ap.add_argument("--refresh-s", type=int, default=0, metavar="N",
@@ -1432,7 +1488,7 @@ def main():
                     # vl_cpu_max / vl_cpu_avg are filled from the sampler's samples after the loop.
                     row = {"shape": shape["name"], "range": rname, "run": run, "end": run_end, "target": tname, "status": status,
                            "seconds": round(dt, 3), "signature": signature(status, body, shape.get("logs", False),
-                                                  query.lstrip().startswith(("topk", "bottomk")), shape),
+                                                  query.lstrip().startswith(("topk", "bottomk")), shape, pattern_edge=(run_end, step)),
                            "vl_cpu_max": None, "vl_cpu_avg": None, "at": int(t0)}
                     row["response_bytes"] = len(body)
                     if capture:
@@ -1471,9 +1527,12 @@ def main():
                         row["cache"] = cache
                     rows.append(row)
                     print(f"{shape['name'][:44]:44} {rname:>7} run{run} {tname:8} {status} {dt:7.2f}s {row['signature'][:70]}", flush=True)
+                    if tname == REFERENCE_TARGET and args.range_plan:
+                        mark_incomplete_reference(row, shape, args.loki_query_timeout)
                     if tname == REFERENCE_TARGET and (is_timeout(status, body) or args.range_plan and unavailable_reference_row(row)):
                         timed_out[key] = row
-                        timeouts.append({k: row[k] for k in ("target", "shape", "range", "run", "status", "seconds", "signature")})
+                        timeouts.append({k: row[k] for k in ("target", "shape", "range", "run", "status", "seconds", "signature",
+                                                             "reference_incomplete") if k in row})
                         if args.range_plan:
                             stitched = stitch_row(row, base, shape, query, secs, step, run_end, args, stitch_failed)
                             if tname in source_bodies:
@@ -1486,7 +1545,7 @@ def main():
                     break
                 if settle and rname == "1h" and run in (0, args.runs - 1):
                     stage = "build" if run == 0 else "history"
-                    receipt = settle_pattern_history(targets, initial, stage)
+                    receipt = settle_pattern_history(targets, initial, stage, history_off=args.patterns_full_range_off)
                     pattern_waits.append({"shape": shape["name"], **receipt})
                 if verify_series:
                     verify_series_window(source_bodies, shape, query, run_end, secs, step, dict(targets),

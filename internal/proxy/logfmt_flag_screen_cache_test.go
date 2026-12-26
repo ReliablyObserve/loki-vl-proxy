@@ -63,6 +63,7 @@ type flagScreenBackend struct {
 	calls       map[string]int
 	screened    [][2]time.Time
 	screenTexts []string
+	statsTexts  []string // the stats reads' query text
 	overlap     bool
 	statsSeen   chan struct{}
 	screenSeen  chan struct{}
@@ -130,6 +131,7 @@ func (b *flagScreenBackend) server(t *testing.T) *httptest.Server {
 		case "/select/logsql/stats_query_range":
 			b.mu.Lock()
 			b.calls["stats"]++
+			b.statsTexts = append(b.statsTexts, query)
 			seen, screenSeen, wait := b.statsSeen, b.screenSeen, b.overlap
 			b.mu.Unlock()
 			once(seen)
@@ -146,6 +148,14 @@ func (b *flagScreenBackend) server(t *testing.T) *httptest.Server {
 			_, _ = w.Write([]byte(`{"status":"success","data":{"resultType":"matrix","result":[]}}`))
 		case "/select/logsql/query":
 			switch {
+			case b.unterminated != nil && strings.Contains(query, `method\"?=.*`) && !strings.Contains(query, `=\"(?:[^`) && strings.Contains(query, "count_uniq("):
+				// the alike-key screen alone (no line writes method twice here)
+				b.mu.Lock()
+				b.calls["screen"]++
+				b.screened = append(b.screened, [2]time.Time{from, to})
+				b.screenTexts = append(b.screenTexts, query)
+				b.mu.Unlock()
+				_, _ = w.Write([]byte(`{"n":"0"}` + "\n"))
 			case strings.Contains(query, "NOT _msg:~") && strings.Contains(query, "count_uniq("):
 				b.mu.Lock()
 				b.calls["screen"]++
@@ -168,12 +178,14 @@ func (b *flagScreenBackend) server(t *testing.T) *httptest.Server {
 					return
 				}
 				groups := map[string]bool{}
+				var newest time.Time
 				lines(func(at time.Time) {
 					if l := b.line(at); !plain.MatchString(l) {
 						groups[l] = true
+						newest = at
 					}
 				})
-				fmt.Fprintf(w, `{"n":"%d"}`+"\n", len(groups))
+				writeScreenCount(w, query, len(groups), newest)
 			case b.unterminated != nil && strings.Contains(query, "_msg:~") && strings.Contains(query, "count_uniq("):
 				b.mu.Lock()
 				b.calls["screen"]++
@@ -181,12 +193,14 @@ func (b *flagScreenBackend) server(t *testing.T) *httptest.Server {
 				b.screenTexts = append(b.screenTexts, query)
 				b.mu.Unlock()
 				groups := map[string]bool{}
+				var newest time.Time
 				lines(func(at time.Time) {
 					if l := b.line(at); b.unterminated.MatchString(l) {
 						groups[l] = true
+						newest = at
 					}
 				})
-				fmt.Fprintf(w, `{"n":"%d"}`+"\n", len(groups))
+				writeScreenCount(w, query, len(groups), newest)
 			case strings.Contains(query, "NOT _msg:~") && strings.Contains(query, "min(_time)"):
 				b.mu.Lock()
 				b.calls["list"]++
@@ -335,7 +349,8 @@ func logfmtFlagScreenKeepsSettledHoursClean(t *testing.T, now time.Time) {
 	}
 	check(p, start.Add(-5*time.Minute), end, 0, "the moved-back window again")
 
-	// Near now: the hours that have not settled are read on every request, and never kept.
+	// Near now: the rows after the settled edge are read on every request and never kept; the part of the hour that holds
+	// the edge before it is kept (flagScreenEdge), so a moved window reads from the edge on, not from the hour's start.
 	// Its start is 20 minutes into an hour whatever the minute of now: the front the moved-back window adds (two
 	// minutes before the covered part) then stays inside that hour. At minutes 30 to 32 of the real clock, 90 minutes
 	// before now left it in the minute or two after an hour's start, the front crossed the boundary into an hour with
@@ -343,9 +358,11 @@ func logfmtFlagScreenKeepsSettledHoursClean(t *testing.T, now time.Time) {
 	recentStart := now.Add(-90 * time.Minute).Truncate(time.Hour).Add(20 * time.Minute)
 	check(p, recentStart, now, 1, "near now")
 	s := check(p, recentStart.Add(time.Minute), now.Add(time.Minute), 1, "near now, moved")
-	settled := now.Add(-10 * time.Minute).Truncate(time.Hour) // -query-range-freshness 10m
-	if !s[0][0].Before(settled.Add(time.Nanosecond)) || s[0][0].Before(settled.Add(-time.Hour)) {
-		t.Fatalf("near now, moved: read %v, want from the first hour not settled (%v) on", s, settled)
+	edge := now.Add(-10 * time.Minute) // -query-range-freshness 10m
+	// The first request's edge is the covered part's end: the real clock runs between the pin and the request (a slow
+	// host under the race detector took a second), so the read starts a little after the edge computed here.
+	if s[0][0].Before(edge.Add(-time.Second)) || s[0][0].After(edge.Add(time.Minute)) {
+		t.Fatalf("near now, moved: read %v, want from the settled edge (%v) on", s, edge)
 	}
 	// Near now and moved back inside its first settled hour: the front and the hours not settled, each read over its
 	// own span (two reads in flight at once), the covered hours between them not read again.
@@ -366,8 +383,8 @@ func logfmtFlagScreenKeepsSettledHoursClean(t *testing.T, now time.Time) {
 		t.Fatalf("near now, moved back: %d reads %v %q, want the front from %v and the hours not settled, each alone", calls["screen"],
 			screened, texts, frontFrom)
 	}
-	if _, _, ok := p.flagScreenCovered(context.Background(), "", now.Truncate(time.Hour)); ok {
-		t.Fatal("an hour near now holds a verdict")
+	if _, to, ok := p.flagScreenCovered(context.Background(), "", now.Truncate(time.Hour)); ok && !to.Before(edge) {
+		t.Fatalf("an hour near now holds a verdict up to %v, past the settled edge %v", to, edge)
 	}
 
 	// Without the history TTL nothing is kept.
@@ -440,5 +457,38 @@ func TestLogfmtFlagScreenAsksUnflaggedBeside(t *testing.T) {
 	calls, _, overlapped := b.snapshot()
 	if got.Code != http.StatusOK || calls["screen"] != 1 || !overlapped {
 		t.Fatalf("%d %.200s, calls %v, the unflagged read beside the screen: %v", got.Code, got.Body.String(), calls, overlapped)
+	}
+}
+
+// writeScreenCount answers a screen's count read: the distinct groups and, when the read asks for it (max(_time)), the
+// time of the newest row it counted.
+func writeScreenCount(w http.ResponseWriter, query string, n int, newest time.Time) {
+	if strings.Contains(query, "max(_time)") && !newest.IsZero() {
+		fmt.Fprintf(w, `{"n":"%d","t":%q,"t0":%q}`+"\n", n, newest.UTC().Format(time.RFC3339Nano), newest.UTC().Format(time.RFC3339Nano))
+		return
+	}
+	fmt.Fprintf(w, `{"n":"%d"}`+"\n", n)
+}
+
+// TestFlagScreenDirtyIndexKeepsBothEnds holds the dirty index's lookup: a window holds a kept time at either end of the
+// candidate rows (the oldest and the newest), and misses between them.
+//
+// conformance: semantics/logfmt-duplicate-key-first-wins
+func TestFlagScreenDirtyIndexKeepsBothEnds(t *testing.T) {
+	p := flagScreenProxy(t, "http://127.0.0.1:1", time.Hour)
+	ctx := context.Background()
+	base := time.Unix(1_700_000_000, 0)
+	p.storeFlagScreenDirty(ctx, "f", base.Add(10*time.Minute).UnixNano())
+	p.storeFlagScreenDirty(ctx, "f", base.Add(50*time.Minute).UnixNano())
+	for _, c := range []struct {
+		from, to int
+		want     bool
+	}{{5, 12, true}, {20, 40, false}, {45, 60, true}, {0, 100, true}} {
+		if got := p.flagScreenDirtyKnown(ctx, "f", base.Add(time.Duration(c.from)*time.Minute), base.Add(time.Duration(c.to)*time.Minute)); got != c.want {
+			t.Fatalf("window %d..%d min: known %v, want %v", c.from, c.to, got, c.want)
+		}
+	}
+	if p.flagScreenDirtyKnown(ctx, "other", base, base.Add(100*time.Minute)) {
+		t.Fatal("another filter's index answered")
 	}
 }

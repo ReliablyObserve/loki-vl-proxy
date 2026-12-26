@@ -192,6 +192,9 @@ def run_matrix(set_name, shapes, targets, args, end, st, out, runs, tag="", rang
         extra = [*extra, "--not-like-for-like", name]
     raw = os.path.join(out, f"raw-{set_name}{tag}.json")
     initial_extra = [*extra, "--settle-pattern-history"] if initial_patterns else extra
+    if initial_patterns:  # no history is counted ahead where the proxy runs -patterns-full-range=false
+        for name in getattr(args, "patterns_history_off", ()):
+            initial_extra = [*initial_extra, "--patterns-full-range-off", name]
     subprocess.run(matrix_cmd(set_name, shapes, targets, args, end, st, runs, ranges, raw, initial_extra),
                    cwd=ROOT, check=True, stdout=sys.stderr)
     summary = os.path.join(out, f"summary-{set_name}{tag}.json")
@@ -1599,6 +1602,7 @@ def measure(args, sel, out, base_sha, meta=None, baseline=None, bounds=None):
             lap(f"{profile}:proxies")
             by_name = {p.name: p for p in here}
             args.quiet_logs = {p.name: p.log_path for p in here}
+            args.patterns_history_off = [p.name for p in here if "-patterns-full-range=false" in getattr(p, "args", ())]
             track = getattr(args, "step_matrix", False) and meta is not None
             if track:
                 initial = reuse.inventory_snapshot(by_name)

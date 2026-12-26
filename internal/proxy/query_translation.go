@@ -636,6 +636,7 @@ func (p *Proxy) translateQueryOpts(ctx context.Context, logql string, keepLine b
 		cacheKey = "\x00identity-ahead\x00" + cacheKey
 	}
 	cacheKey, rootIdentity := rootIdentityCacheKey(ctx, baseIdentity || ahead, cacheKey)
+	cacheKey, firstWins := logfmtFirstWinsCacheKey(ctx, cacheKey)
 	streamLabels := p.plainStreamLabelNames(ctx, normalized)
 	if len(streamLabels) > 0 {
 		cacheKey += streamLabelsCacheKey(streamLabels)
@@ -687,6 +688,7 @@ func (p *Proxy) translateQueryOpts(ctx context.Context, logql string, keepLine b
 			// A root identity over a range longer than the step writes its series hash ahead of the gate.
 			prof.IdentityAhead = ahead
 			prof.RootIdentity = rootIdentity
+			prof.LogfmtFirstWins = firstWins
 			// Only the text served here: the delete filter, the shadows and the verdicts keep the derivation alone.
 			prof.ServiceNameStreamLabelOnly = p.serviceNameStreamLabelOnly
 			// The planning budget (query_budget.go) stops the lowering at a node; a stopped lowering must not fall back

@@ -67,6 +67,24 @@ decisions:
     evidence: 'oracle table in the patterns PR; internal/proxy/testdata/loki_pattern_answers.json.gz'
     code: [internal/proxy/pattern_cluster.go, internal/proxy/postprocess.go]
     tests: [TestPatternMinerMatchesLokisRecordedPatterns, TestDrilldown_Patterns_TextsMatchLokisOnTheSameLines]
+  - id: patterns-cold-wide-ask-first-ask-bound
+    chosen: 'Accept the first-ask bounds first_ask_max_s DP2 6h 3.5 s and DP3 6h 2.5 s as a performance-only exception for the cold 6h /patterns rows (DP1/DP2/DP3 run 2.1 to 2.4x Loki cold); the answers equal Loki (edge-aware); repeats and warm stay at or below 1x Loki'
+    over: [answering a cold wide ask from the stateless tiers (fast, but several times Loki's set and kept for a repeat), a wrong-but-fast cold answer, a bound at the quiet-host floor (fails on a loaded runner)]
+    why: |
+      Decided by the owner on 2026-12-25 as a performance-only exception (no answer difference). A cold ask wider than
+      Loki's pattern retention has to read the retention's lines from VictoriaLogs and mine them in the request, because
+      Loki holds them at ingest and the proxy does not. Measured on a quiet host: DP2 6h cold 1.65 s, DP3 6h 1.19 s,
+      DP1 0.17 s (3.8 to 4.95 s for DP2 on a loaded host), against Loki's 0.54, 0.38 and 0.07 s. The floor is the
+      VictoriaLogs read of about a million lines (direct VictoriaLogs reads of the same lines take 1.3 to 2.0 s). Cheaper
+      options tried: the state's snapshot written after the answer (2.7 s of contention, not codec cost), a fastest-level
+      gzip, sparse answer sums (131 to 42 ms), the answer's text reused by the age pass, mining in parallel (10 ms); gob,
+      binary and delta snapshots were measured and not adopted (no gain over the fastest gzip). Before the change the
+      same cold ask took 5.3 s and answered four times Loki's set. Re-open when the proxy can build the state ahead of
+      the first ask from a proven lead time (the proxy index layer), or when VictoriaLogs reads of a million lines get
+      faster.
+    evidence: 'stack run of 2026-12-24 at cb4416c69: cold 6h rows 1.65 s, 1.19 s and 0.17 s quiet; A/B cold 6h PR against Loki 2.42x, 2.14x and 2.25x; warm p50 DP2 50 ms (Loki 395), DP3 40 (271), DP1 3 (46)'
+    code: [internal/proxy/patterns.go, internal/proxy/patterns_state.go, bench/ab/shapes.json]
+    tests: [TestColdWideAskBuildsTheStateInTheRequestAndMatchesLokisRecordedHistory, TestPatternFleetFollowsTheLokiModelAtEveryReplicationFactor]
   - id: patterns-state-per-tenant
     chosen: Keep a pattern state per tenant (each stream's clusters and 10 s samples), refreshed with new lines only
     over: [mining each request's range from scratch (exact read per request), VictoriaLogs counts mined across streams]
@@ -195,7 +213,7 @@ decisions:
     quality: |
       stream scope answers equal Loki's (the 27 recorded answers); selector scope
       answers each selector from its own lines only, every line once, and its
-      answers are cached under their own key (patterns:v6-selector:).
+      answers are cached under their own key (patterns:v7-selector:).
     performance:
       tracked: ['patterns DP2 (stream scope)']
       bound: 'selector scope reads the same lines as stream scope; no extra VictoriaLogs call'

@@ -1057,4 +1057,20 @@ that starts the Go command. The first move is the surface inventory scan (`test/
 and the error registry (`test/registry/errorregistry`, with its 12.8 s of unit tests) followed; the Python-layout JSON writer they share
 is `test/registry/pyjson`. The census (`test/registry/census`) and the error call-site scan
 (`test/registry/syncerrors`) came next; the helpers they share are `test/registry/pyre` (patterns that read text the way Python does)
-and `test/registry/replay` (the harness that replays a script's recorded answers).
+and `test/registry/replay` (the harness that replays a script's recorded answers). The A/B harness's pattern-history wait
+(`bench/ab/perf_matrix.py` `settle_pattern_history`) is the Go command `test/registry/cmd/settlepatterns` behind a thin
+Python adapter: the wait's own work is 0.9 ms against the script's 11.8 ms per poll of two 3000-line bodies (the call
+through `go run` costs about 115 ms, a built binary about 26 ms, twice per patterns shape); the answers equal the
+script's on 334 recorded cases, and the history wait is skipped for a proxy run with `-patterns-full-range=false`.
+The harness's reference validity decision (`perf_matrix.py` `mark_incomplete_reference`) is the Go command
+`test/registry/cmd/refvalid` behind a thin adapter, asked only for a Loki 200 of at least the query timeout (`go run`
+about 55 ms): a `query_range` read answered after Loki's query timeout holds holes, so it is an unavailable reference
+and is stitched like a timed-out read; 437 recorded rows equal the old function's, but the 36 slow reads named as the
+intended difference.
+The perf gate's decision (`bench/ab/over2x.py` `gate`, with its base-elsewhere and kind rules) is the Go package
+`bench/ab/gate` behind a thin adapter (`bench/cmd/gate2x`, built once per source state, a process per call about
+7.9 ms against the Python function's 0.10 ms; the Go function itself is about 5x faster than Python over the replay). With
+the over-base rule off it equals the Python function byte for byte on 1711 recorded and hostile inputs
+(`bench/ab/gate/testdata/gate-replay.json.gz`, 1711 inputs); the rule (owner 2026-12-24, variant B, constant `OverBaseVariant`)
+fails a cold or warm row above 2x Loki with no 50 ms floor that is slower than the base beyond noise and by 10 ms,
+after the shape's re-measure.

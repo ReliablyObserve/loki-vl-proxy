@@ -1,0 +1,33 @@
+id: quality/ab-reference-slow-read-go
+title: 'A Loki query_range read answered 200 after its query timeout is no reference: the harness stitches it as it does a timed-out read, and every other row is decided as before'
+pending: true
+proves:
+  - ab-reference-slow-read
+consumer: operator
+why: |
+  The F1 row of the series-level-fine-step set failed the required runtime proof on every pull request that selected it:
+  Loki answered the whole 24 h read with 200 after 79.0 s, past its 60 s query timeout, with holes (19,678 of 64,815
+  points) and wrong sums, and the proxies' complete answer was reported as the difference. A read that ran past the
+  deadline is now an unavailable reference like one that timed out, so its reference is the stitched answer.
+request:
+  scope: build
+  entry: 'go test ./test/registry/refvalid'
+compare:
+  mode: exact
+  expect: |
+    Every recorded row (a failed whole request, a disconnection, every status, missing and hostile fields) gives the
+    script's answer with the rule off. With it on the answer differs only for a 200 query_range read of at least the
+    timeout, which answers loki_timeout. The Python adapter marks such a read and the stitched reference is used
+    (bench/ab/tests: the slow read with holes, the slow read that is complete, under the timeout, and a proxy that
+    differs from the stitched answer, which still fails).
+gap:
+  status: fixed
+  fixed_by: "pending"
+  impact: edge
+  effort: S
+  area: 'A/B harness, series-level-fine-step set'
+  loki: 'n/a (the project A/B tooling)'
+  proxy: 'the row failed the runtime proof against an incomplete Loki answer'
+  planned_test: 'TestMatchesTheScriptsRecordedAnswers (test/registry/refvalid, unit shard rest)'
+  note: 'Harness only; no proxy answer changes.'
+  clusters: []

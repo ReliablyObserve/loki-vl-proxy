@@ -18,7 +18,7 @@ Steps (stack.py does the stack, shared with the manual tooling):
      the captures whose only finding is a first-pass runtime regression measured again cold (repeat_runtime);
   3. the Live tail pages with the mirrored live generator (after the recapture: the generator
      writes into the streams the static windows read), compare.py again over everything,
-     montage.py (images, at most 300 KB each);
+     bench/visual/montage (Go; images, at most 300 KB each);
   4. the stack is torn down, whatever happened.
 
 Outputs in --out: plan.json, meta.json, compare.json/.md, pixeldiff.json,
@@ -55,6 +55,11 @@ _spec.loader.exec_module(ab_stack)
 
 PY = sys.executable
 REGRESSION = "runtime regression:"
+
+
+def run_montage(out, log, check=True):
+    """The montages and pixeldiff.json of a capture directory (the Go tool of the bench module)."""
+    return run(["go", "run", "./visual/montage", os.path.abspath(out)], cwd=os.path.join(HERE, ".."), log=log, check=check)
 
 
 def run(cmd, cwd=None, env=None, log=None, check=True):
@@ -158,7 +163,7 @@ def keep_first_pass(out, again, montages=True):
             if os.path.isdir(src):
                 shutil.copytree(src, os.path.join(first, tree, page, rng), dirs_exist_ok=True)
     if montages:
-        run([PY, os.path.join(HERE, "montage.py"), first], log=os.path.join(out, "montage.log"), check=False)
+        run_montage(first, log=os.path.join(out, "montage.log"), check=False)
 
 
 def needs_second_look(r):
@@ -660,7 +665,7 @@ def main():
             meta["flipped"], meta["late_requests"] = recapture_flips(first, second)
         if repeats and os.path.exists(compared):
             dump_json(compared, apply_runtime_repeats(load_json(compared), repeats, a.runtime_repeats))
-        run([PY, os.path.join(HERE, "montage.py"), out], log=os.path.join(out, "montage.log"))
+        run_montage(out, log=os.path.join(out, "montage.log"))
         phase(meta, "compare", t0)
         ok = True
     except Exception as e:  # noqa: BLE001 - any failure must still produce a comment and tear down

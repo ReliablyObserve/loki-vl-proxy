@@ -524,6 +524,15 @@ and `-probes.json`.
   each piece in its own correctness spelling: pieces of one split interval
   under a shared spelling would be answered from the results-cache entry the
   first of them stored, and the stitch would rightly fail as not computed.
+- A Loki `query_range` read answered 200 after at least Loki's query timeout
+  (`--loki-query-timeout`, default 60 s, 0 turns it off) is an unavailable
+  reference, handled as a read that timed out: Loki cancels the querier work
+  that missed its deadline and still answers 200, with holes and wrong sums
+  (a 79.0 s read of the F1 row answered 19,678 of 64,815 points), so its
+  reference is stitched from pieces. The decision is the Go command
+  `test/registry/cmd/refvalid` (`perf_matrix.mark_incomplete_reference` is its
+  adapter, asked only for a 200 of at least the timeout); the row keeps the
+  read's status, seconds and size and says `reference_incomplete`.
 - A Loki reference lower than every build at the same points (a point Loki
   leaves out counts as 0), where the builds differ from it in values or points
   only, is read once more with a fresh spelling
@@ -991,6 +1000,27 @@ definition the pull request smoke, the weekly run and `perf_evidence.py` share:
   compared as measured. A Loki error or timeout is not a proxy defect: it is
   recorded apart ("Loki failed") and never counted.
 
+**Above 2× Loki and slower than the base build (owner 2026-12-24, decision 49 B).** The 50 ms floor above also let a
+row of a few milliseconds through the pull request gate: a 24 ms base, a 72 ms PR and a 5 ms Loki (14× Loki, 3× the
+base) was "known, within noise of base", because the gate's slowdown test needs 100 ms. The pull request gate
+(`bench/ab/gate`, Go; `over2x.gate` is its adapter) now also fails a **cold or warm** row, as `worsened` with the note
+"above 2× Loki and slower than the base build beyond noise (no 50 ms floor)", when:
+
+- both builds and Loki answered 200 in the same run, Loki's cache did not answer a cold run, and the base build ran the
+  profile's setting (the comparability rules above);
+- the PR time is above 2× Loki's, with no 50 ms floor (a locked row: above its own bound);
+- the PR time is at least 10 ms (`OverBaseMinAbs`, the one guard against 1-3 ms jitter: 1 → 3 ms is "3× slower" and
+  means nothing), and the PR is slower than the base beyond the relative noise (`--noise`, 30%) and by at least 10 ms
+  (`OverBaseMinDelta`). `OverBaseVariant` is `B`; `A` asks for more than twice the base instead (tested, not default).
+
+A row that did not get slower than the base build keeps its known/listed meaning. The refresh pass is not judged
+(it has no re-measure). The rule never fails a row on its first measurement: the finding is `over_base_pending`
+(it names the shape for the re-measure and fails nothing), the shape is re-measured (`pr_smoke.confirm` for a warm row,
+the flushed samples of `cold.recold` for a cold one) and the gate runs again on the re-measured rows, in each Loki
+profile on its own; only then it is `worsened`. A cold whose samples could not be taken stays pending. The
+`perf-smoke` fan-in job runs `setup-go` because the merge calls the gate. Replayed on six recorded perf-smoke runs and the daily run of 2026-12-21 it flags 23 rows (variant A: 8); the pull
+request that introduced it lists them with the other profile's ratio. `over2x.gate(..., over_base="")` is the old gate.
+
 `history/over-2x-loki.json` is the list of rows above 2× Loki, one per profile × set × shape × range × mode.
 It was seeded from the daily results of 2026-10-27 (`over2x.py seed`): 165 rows, 55 cold and 110 warm,
 measured against the stack's Loki with an unaligned proxy side. The `aligned` profile needs a proxy build with
@@ -1137,6 +1167,11 @@ If both builds report the selector above the build cap, the test keeps that
 path. Failed work, a timeout, missing evidence or inconsistent states stop
 the comparison. The check polls proxy metrics only. It adds no query to
 Loki or VictoriaLogs and leaves confirmation and refresh requests unchanged.
+A build run with `-patterns-full-range=false` (the stack's setting) counts no
+history ahead and never emits the prewarm counter, so the history wait skips
+it (`--patterns-full-range-off`, set by `pr_smoke.py` from the build's flags);
+its build wait stays. The wait is the Go command `test/registry/cmd/settlepatterns`;
+`settle_pattern_history` in `perf_matrix.py` only starts it.
 
 The raw and summary JSON field `pattern_waits` records the states, time
 waiting outside requests and cumulative process counter changes from the

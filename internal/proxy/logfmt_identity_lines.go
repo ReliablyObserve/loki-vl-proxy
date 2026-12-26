@@ -118,6 +118,7 @@ func (p *Proxy) fetchLogfmtIdentityLines(ctx context.Context, plan *queryplan.Pl
 		started := time.Now()
 		budget := limit - heldGroups
 		boundText := logfmtIdentityLineText(selector, lower.LogfmtIdentityLineBound(budget)...)
+		boundByHour := logfmtIdentityLineText(selector, lower.LogfmtIdentityLineBoundByHour(budget)...)
 		// A cold window starts its read beside them (logfmt_identity_early.go), kept only on their verdict: nothing of
 		// it is held, so the count is the window's own and its verdict is final (no recount below).
 		if none {
@@ -126,7 +127,7 @@ func (p *Proxy) fetchLogfmtIdentityLines(ctx context.Context, plan *queryplan.Pl
 		type bound struct{ within, known bool }
 		bounded := make(chan bound, 1)
 		go func() {
-			within, known := p.logfmtIdentityLinesWithin(ctx, boundText, from, to, budget)
+			within, known := p.logfmtIdentityLinesWithin(ctx, boundText, boundByHour, from, to, budget)
 			if !within || !known {
 				early.stop()
 			}
@@ -150,7 +151,7 @@ func (p *Proxy) fetchLogfmtIdentityLines(ctx context.Context, plan *queryplan.Pl
 			// the limit, more than it summed) keeps the line read.
 			p.recordLogfmtIdentityLine("recount", time.Time{})
 			wholeFrom, wholeTo := p.logfmtIdentityWholeSpan(ctx, params, fetchStart, fetchEnd)
-			within, known = p.logfmtIdentityLinesWithin(ctx, logfmtIdentityLineText(selector, lower.LogfmtIdentityLineBound(limit)...), wholeFrom, wholeTo, limit)
+			within, known = p.logfmtIdentityLinesWithin(ctx, logfmtIdentityLineText(selector, lower.LogfmtIdentityLineBound(limit)...), logfmtIdentityLineText(selector, lower.LogfmtIdentityLineBoundByHour(limit)...), wholeFrom, wholeTo, limit)
 		}
 		switch {
 		case !known:
@@ -444,7 +445,7 @@ func uniqueSortedBuckets(buckets []int64) []int64 {
 // read, counted with the bounded count text (lower.LogfmtIdentityLineBound) as the bare root's series count is read
 // (rateCounterStatsRow: the window's start is read too, which can only count more); known is false when the count
 // could not be read.
-func (p *Proxy) logfmtIdentityLinesWithin(ctx context.Context, text string, from, to time.Time, budget int) (within, known bool) {
+func (p *Proxy) logfmtIdentityLinesWithin(ctx context.Context, text, byHour string, from, to time.Time, budget int) (within, known bool) {
 	counts, key := lineBoundCountOf(ctx, text, from, to, budget)
 	if within, ok := counts.within(key, int64(budget)); ok {
 		return within, true
@@ -458,6 +459,9 @@ func (p *Proxy) logfmtIdentityLinesWithin(ctx context.Context, text string, from
 		}
 	}
 	defer counts.startRead(key)()
+	if within, decided := p.lineBoundByHours(ctx, text, byHour, from, to, budget); decided {
+		return within, true
+	}
 	row, ok := p.rateCounterStatsRow(ctx, text, from, to)
 	if !ok {
 		return false, false
@@ -511,13 +515,15 @@ type lineBoundCounts struct {
 	// reading holds the counts being read now, closed when the read ends: a count of the same lines over a window the
 	// held read could answer waits for it instead of reading the same lines again (awaitRead).
 	reading map[lineBoundKey]chan struct{}
+	// hours is what the by-hour rule learned of the windows of a text (lineBoundByHours): the counts it read per hour.
+	hours map[string]*lineBoundHoursMemo
 }
 
 func withLineBoundCounts(ctx context.Context) context.Context {
 	if _, ok := ctx.Value(lineBoundCountsKey{}).(*lineBoundCounts); ok {
 		return ctx
 	}
-	return context.WithValue(ctx, lineBoundCountsKey{}, &lineBoundCounts{n: map[lineBoundKey]lineBoundCount{}, reading: map[lineBoundKey]chan struct{}{}})
+	return context.WithValue(ctx, lineBoundCountsKey{}, &lineBoundCounts{n: map[lineBoundKey]lineBoundCount{}, reading: map[lineBoundKey]chan struct{}{}, hours: map[string]*lineBoundHoursMemo{}})
 }
 
 // within answers budget from a held count: an exact one always, a capped one (more groups than its budget) when
@@ -638,10 +644,24 @@ func (c *lineBoundCounts) put(k lineBoundKey, count lineBoundCount) {
 // caller bounded the window's distinct lines before (no more than the series limit), so the list is small: a part of
 // the line read, which groups each line again in every bucket. false when a line is not neutral or the list could
 // not be read.
-func (p *Proxy) logfmtLinesNeutral(ctx context.Context, selector logsql.FilterExpr, from, to time.Time, stage *logqlpkg.ParserStage) bool {
+func (p *Proxy) logfmtLinesNeutral(ctx context.Context, selector logsql.FilterExpr, from, to time.Time, stage *logqlpkg.ParserStage, limit int) bool {
 	started := time.Now()
+	// Whether every line of an hour is read alike with and without the flags is a fact about the hour's rows and the
+	// flags: each settled hour that was is kept as a clean verdict (the flag screen's store, a text of its own), so a
+	// moved window lists only the part no verdict covers and a window every verdict covers lists nothing.
+	listText := logfmtIdentityLineText(selector, lower.LogfmtIdentityDistinctLines()...)
+	verdict := listText + " /*neutral strict=" + strconv.FormatBool(stage.Strict) + " keep_empty=" + strconv.FormatBool(stage.KeepEmpty) + "*/"
+	front, lo, hi, read := p.flagScreenSpan(ctx, verdict, from, to)
+	if !read {
+		p.recordLogfmtIdentityLine("flags_neutral", started)
+		return true
+	}
+	if !front[0].IsZero() {
+		lo = front[0]
+	}
+	from, to = lo, hi
 	list := url.Values{
-		"query": {logfmtIdentityLineText(selector, lower.LogfmtIdentityDistinctLines()...)},
+		"query": {logfmtIdentityLineText(selector, lower.LogfmtIdentityDistinctLinesBounded(limit)...)},
 		"start": {from.UTC().Format(time.RFC3339Nano)},
 		"end":   {to.UTC().Format(time.RFC3339Nano)},
 	}
@@ -659,6 +679,7 @@ func (p *Proxy) logfmtLinesNeutral(ctx context.Context, selector logsql.FilterEx
 		return false
 	}
 	var parser fj.Parser
+	rows := 0
 	for len(body) > 0 {
 		row := body
 		if i := bytes.IndexByte(body, '\n'); i >= 0 {
@@ -673,11 +694,18 @@ func (p *Proxy) logfmtLinesNeutral(ctx context.Context, selector logsql.FilterEx
 		if err != nil {
 			return false
 		}
+		if rows++; rows > limit {
+			// More lines than the limit: the window is past the bound that decides it, and a list cut at the limit proves
+			// nothing of the lines beyond it, so no verdict is kept.
+			p.recordLogfmtIdentityLine("flags_over", started)
+			return false
+		}
 		if !logfmtLineNeutral(string(v.GetStringBytes("_msg")), stage) {
 			p.recordLogfmtIdentityLine("flags_read", started)
 			return false
 		}
 	}
+	p.storeFlagScreenClean(ctx, verdict, from, to)
 	p.recordLogfmtIdentityLine("flags_neutral", started)
 	return true
 }

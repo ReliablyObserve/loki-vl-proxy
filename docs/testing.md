@@ -175,7 +175,8 @@ Test, security and quality jobs defined under `.github/workflows/` (release, doc
 | `ci.yaml` | `helm` | `helm lint`, template regressions, `scripts/ci/validate_helm_flags.sh` |
 | `ci.yaml` | `e2e-compat (core, drilldown, otel-edge, tail-multitenancy, tail-template, error-flights, semantics, delete)` | one fresh compose stack per group, `go test -tags=e2e -run '<group pattern>' ./test/e2e-compat/` |
 | `ci.yaml` | `e2e-compat` | aggregates the five grouped jobs into one result |
-| `ci.yaml` | `e2e-fleet` | `test/e2e-fleet` 3-proxy stack, `TestFleetSmoke_QueryRangeWarmHitIncrementsCacheMetrics` only |
+| `ci.yaml` | `e2e-fleet (rf1, rf2)` | `test/e2e-fleet` 3-proxy stack, one job per `-peer-replication-factor`: the cache proof tests of the fleet package and the single-flight test, each on a fresh stack; the RF1 job also runs the pooled-capacity proof and the 15 s `FuzzPeerCapacitySequences` run |
+| `ci.yaml` | `e2e-fleet` | aggregates the two replication-factor jobs into one result |
 | `ci.yaml` | `e2e-ui (5 shards)` | compose stack with `--profile ui`, one group of Playwright tags per job (see [CI Shards](#ci-shards)) |
 | `compat-loki.yaml` | `loki-pinned` | Loki 3.7.10, VictoriaLogs v1.56.0, Grafana 13.3.1: `TestLokiTrackScore` (must be 100%), `TestQuerySemantics*`, `TestLabelCache_*` |
 | `compat-loki.yaml` | `loki-matrix` | weekly: the same checks for every `stack.loki.matrix_versions` entry |
@@ -436,7 +437,7 @@ Stack startup now uses [`wait_e2e_stack.sh`](../scripts/ci/wait_e2e_stack.sh) in
 
 The GitHub-hosted Docker jobs now also prebuild the proxy image once per job through BuildKit cache and start compose stacks with `--no-build`. That keeps the grouped compat shards and UI shards parallel without paying the full Docker rebuild cost every time a stack starts inside the same job.
 
-Compose-backed fleet cache smoke runs on pull requests and post-merge `main` in CI (`e2e-fleet`). The job runs only `TestFleetSmoke_QueryRangeWarmHitIncrementsCacheMetrics` against `test/e2e-fleet/docker-compose.yml`; the other `TestFleet_*`, `TestFleetSmoke_*` and `TestPeerDiscovery_*` tests in `test/e2e-fleet` are run locally.
+Compose-backed fleet cache proof runs on pull requests and post-merge `main` in CI (`e2e-fleet`): one job per replication factor (`e2e-fleet (rf1)`, `e2e-fleet (rf2)`), each on a fresh stack from `test/e2e-fleet/docker-compose.yml`, aggregated by the `e2e-fleet` check. The tests are the list in the `e2e-fleet-group` job of `ci.yaml`; the other `TestFleet_*`, `TestFleetSmoke_*` and `TestPeerDiscovery_*` tests in `test/e2e-fleet` are run locally.
 Tuple smoke contract canary also runs automatically in CI (`tuple-smoke`) by seeding e2e data then executing `scripts/smoke-test.sh`.
 
 ## Query Plan Shadow
