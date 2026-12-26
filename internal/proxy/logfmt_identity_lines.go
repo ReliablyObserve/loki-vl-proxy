@@ -84,6 +84,19 @@ func (p *Proxy) fetchLogfmtIdentityLines(ctx context.Context, plan *queryplan.Pl
 	// flagged: the screened read cannot answer the query, so every outcome but the line read declines the window.
 	flagged := stage != logfmtIdentityStage
 	limit := p.resolvedMaxStatsQuerySeries(ctx)
+	// level: the leaf of a without aggregation past the line ceiling (identityLeafFold.streams) is named as its read
+	// arrives, its series limit the request's own, held on the aggregation's groups (Loki holds it on the answer's
+	// series), so the window's distinct lines may pass it. prefold: a sum's series are folded into those groups as
+	// they are named (its windows add up), any other aggregation's are kept apart and folded as the answer is built.
+	var level *foldLevel
+	prefold := false
+	run, _ := ctx.Value(queryStepsRunKey{}).(*queryStepsRun)
+	if fold := identityLeafFoldOf(ctx); fold != nil && fold.streams && (run == nil || !run.inner) {
+		l := foldLevelOf(fold.agg)
+		level = &l
+		prefold = fold.agg.Op == logqlpkg.VectorSum && (spec.funcName == "count_over_time" || spec.funcName == "bytes_over_time")
+		limit = p.requestQueryLimits(ctx).MaxQuerySeries
+	}
 	if limit <= 0 {
 		p.recordLogfmtIdentityLine("unbounded", time.Time{})
 		return nil, false, flagged, held, nil
@@ -104,7 +117,7 @@ func (p *Proxy) fetchLogfmtIdentityLines(ctx context.Context, plan *queryplan.Pl
 	// The groups the extent cache holds in the window count against the limit with the uncovered span's: tails each
 	// within it cannot grow the assembled read past it. A window held whole was bounded when its buckets were read, by
 	// windows of their own: held past the limit together, it is the screened read's.
-	if heldGroups > limit {
+	if heldGroups > limit && level == nil {
 		p.recordLogfmtIdentityLine("screened", time.Time{})
 		if err := p.logfmtIdentityFlaggedSeriesProbe(ctx, plan, stage, spec, grid, fetchStart, fetchEnd, limit); err != nil {
 			return nil, true, true, held, err
@@ -117,6 +130,9 @@ func (p *Proxy) fetchLogfmtIdentityLines(ctx context.Context, plan *queryplan.Pl
 		// listings turn away is a count that stops at the limit.
 		started := time.Now()
 		budget := limit - heldGroups
+		if level != nil {
+			budget = max(budget, 1)
+		}
 		boundText := logfmtIdentityLineText(selector, lower.LogfmtIdentityLineBound(budget)...)
 		boundByHour := logfmtIdentityLineText(selector, lower.LogfmtIdentityLineBoundByHour(budget)...)
 		// A cold window starts its read beside them (logfmt_identity_early.go), kept only on their verdict: nothing of
@@ -128,7 +144,7 @@ func (p *Proxy) fetchLogfmtIdentityLines(ctx context.Context, plan *queryplan.Pl
 		bounded := make(chan bound, 1)
 		go func() {
 			within, known := p.logfmtIdentityLinesWithin(ctx, boundText, boundByHour, from, to, budget)
-			if !within || !known {
+			if !known || !within && level == nil {
 				early.stop()
 			}
 			bounded <- bound{within, known}
@@ -144,6 +160,9 @@ func (p *Proxy) fetchLogfmtIdentityLines(ctx context.Context, plan *queryplan.Pl
 		}
 		held = logfmtIdentityHeld{from, to}
 		within, known := b.within, b.known
+		if level != nil {
+			within = known // the limit is held on the aggregation's groups as the lines are named
+		}
 		if known && !within && heldGroups > 0 {
 			// The held groups and the span's were counted apart, so their sum counts a line both hold twice: over the
 			// limit together, the window's own distinct groups decide, counted at once over the whole window (a count
@@ -185,15 +204,24 @@ func (p *Proxy) fetchLogfmtIdentityLines(ctx context.Context, plan *queryplan.Pl
 		body, _ := readBodyLimited(resp.Body, maxUpstreamErrorBodyBytes)
 		return nil, true, true, held, p.redactedBackendStatusError("stats_query_range", resp.StatusCode, body)
 	}
-	body, err := p.readBufferedBackendBody(resp.Body)
+	namer := p.newRootNamer(ctx, nil, spec)
+	defer namer.close()
+	if level != nil {
+		// The read is named as it arrives, a sum's series folded into its groups (logfmt_identity_line_stream.go).
+		series, err = logfmtIdentityLineSeriesRead(ctx, namer, stage, p.newLogRowLevels(), resp.Body, grid, fetchStart, bucket, bytesFunc, limit, p.limits().BufferedBackendBodyBytes, level, prefold)
+		identityLeafFoldOf(ctx).prefolded = err == nil && prefold
+	} else {
+		var body []byte
+		if body, err = p.readBufferedBackendBody(resp.Body); err != nil {
+			return nil, true, true, held, err
+		}
+		series, err = logfmtIdentityLineSeriesOf(ctx, namer, stage, p.newLogRowLevels(), body, grid, fetchStart, bucket, bytesFunc, limit)
+	}
 	if err != nil {
 		return nil, true, true, held, err
 	}
-	namer := p.newRootNamer(ctx, nil, spec)
-	defer namer.close()
-	series, err = logfmtIdentityLineSeriesOf(ctx, namer, stage, p.newLogRowLevels(), body, grid, fetchStart, bucket, bytesFunc, limit)
-	if err != nil {
-		return nil, true, true, held, err
+	if level != nil && !prefold {
+		return series, true, true, held, nil // the limit was held on the aggregation's groups
 	}
 	series, err = capBucketSeriesForRequest(ctx, series, limit)
 	return series, true, true, held, err
@@ -270,6 +298,19 @@ type logfmtIdentityLineCollector struct {
 	erroredAt  int64
 	// buckets is the current group's buckets that a step reads, reused from group to group.
 	buckets []rangeMetricSample
+	// samples counts the buckets kept over every series.
+	samples int64
+	// at indexes a prefolded series' samples by their bucket, so a line whose series another line named adds its
+	// buckets into those samples: what is held grows with the sum's answer, not with the lines read.
+	at map[string]map[int64]int
+	// prefold, when set, is a sum's without level the series are folded by as they are named: each line's labels lose
+	// the level's excluded ones, so lines whose series meet then add their buckets into one (identityLeafFold.prefolded).
+	prefold *foldLevel
+	// groupsBy, when set, is the level of an aggregation whose series are folded later: the series limit is held on
+	// its groups (groups, the kept labels' keys seen), not on the series named.
+	groupsBy *foldLevel
+	groups   map[string]struct{}
+	kept     map[string]string
 }
 
 func newLogfmtIdentityLineCollector(ctx context.Context, namer *rootNamer, stage *logqlpkg.ParserStage, rowLevels logRowLevels, grid logfmtIdentityGrid, fetchStart time.Time, bucket time.Duration, bytesFunc bool, limit int) *logfmtIdentityLineCollector {
@@ -311,15 +352,28 @@ func (c *logfmtIdentityLineCollector) add(res *fj.Value) error {
 		}
 		return nil
 	}
+	if c.prefold != nil {
+		for name := range labels {
+			if !c.prefold.keeps(name) {
+				delete(labels, name)
+			}
+		}
+	}
 	key := canonicalLabelsKey(labels)
 	s, seen := c.series[key]
 	if !seen {
-		if err := seriesLimitCollecting(c.ctx, len(c.series), c.limit); err != nil {
+		if err := c.holdLimit(labels); err != nil {
 			return err
 		}
 		s.Metric = labels
 	}
 	lineBytes := float64(len(line))
+	if c.prefold != nil {
+		c.addFolded(key, &s, lineBytes)
+		c.series[key] = s
+		return nil
+	}
+	c.samples += int64(len(c.buckets))
 	for _, b := range c.buckets {
 		if c.bytesFunc {
 			b.value *= lineBytes
@@ -328,6 +382,59 @@ func (c *logfmtIdentityLineCollector) add(res *fj.Value) error {
 		s.Samples = append(s.Samples, b)
 	}
 	c.series[key] = s
+	return nil
+}
+
+// addFolded adds the current group's buckets into s, the prefolded series named key: a bucket s holds gains the
+// group's value, any other is a new sample.
+func (c *logfmtIdentityLineCollector) addFolded(key string, s *manualSeriesSamples, lineBytes float64) {
+	if c.at == nil {
+		c.at = make(map[string]map[int64]int)
+	}
+	at := c.at[key]
+	if at == nil {
+		at = make(map[int64]int, len(c.buckets))
+		c.at[key] = at
+	}
+	for _, b := range c.buckets {
+		if c.bytesFunc {
+			b.value *= lineBytes
+		}
+		if i, held := at[b.ts]; held {
+			s.Samples[i].value += b.value
+			continue
+		}
+		at[b.ts] = len(s.Samples)
+		s.Samples = append(s.Samples, b)
+		if c.bytesFunc {
+			s.PresentBuckets = append(s.PresentBuckets, b.ts)
+		}
+		c.samples++
+	}
+}
+
+// holdLimit holds the series limit before a new series is kept: on the series named, or on the groups of groupsBy.
+func (c *logfmtIdentityLineCollector) holdLimit(labels map[string]string) error {
+	if c.groupsBy == nil {
+		return seriesLimitCollecting(c.ctx, len(c.series), c.limit)
+	}
+	if c.kept == nil {
+		c.kept, c.groups = make(map[string]string, len(labels)), make(map[string]struct{})
+	}
+	clear(c.kept)
+	for name, value := range labels {
+		if c.groupsBy.keeps(name) {
+			c.kept[name] = value
+		}
+	}
+	group := canonicalLabelsKey(c.kept)
+	if _, seen := c.groups[group]; seen {
+		return nil
+	}
+	if err := seriesLimitCollecting(c.ctx, len(c.groups), c.limit); err != nil {
+		return err
+	}
+	c.groups[group] = struct{}{}
 	return nil
 }
 

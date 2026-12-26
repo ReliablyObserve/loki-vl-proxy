@@ -28,7 +28,19 @@ type identityLeafFold struct {
 	// body is the folded answer, set when folded: the leaf's writer is given no body then.
 	body   []byte
 	folded bool
+	// streams: the leaf of a without aggregation past the line ceiling (serveLogfmtIdentityWithout): its line read is
+	// named as it arrives (a sum's series folded into its groups at once, logfmtIdentityLineCollector.prefold), and the
+	// answer is built where the query's answer is written (pending), so that it may stream.
+	streams bool
+	pending identityLeafFoldBuild
+	// prefolded: the leaf's line read folded a sum's series as it named them (logfmtIdentityLineCollector.prefold),
+	// so its series are the answer's: never the leaf's own answer, never kept as the leaf's steps.
+	prefolded bool
 }
+
+// identityLeafFoldBuild builds a folded answer, streamed through stream when it is not nil and the answer passes the
+// buffered bound, the series limit held by check on the answer's series before any of it is written (matrixFold.streamCheck).
+type identityLeafFoldBuild func(stream *answerStream, check func(series int) error) ([]byte, error)
 
 // identityLeafFoldFor returns the fold of tp's first aggregation for a leaf of r, nil where the leaf is written as
 // JSON: an instant query, a first aggregation that is not a without (a sum by is screened for unterminated quotes and
@@ -94,9 +106,51 @@ func (p *Proxy) serveFoldedIdentityLeaf(w http.ResponseWriter, r *http.Request, 
 		return false
 	}
 	maxBytes := p.limits().BufferedBackendBodyBytes
+	if fold.prefolded {
+		// The series are the sum's groups: the answer is their matrix, each window's summed counts or bytes divided once
+		// by the range for a rate (the range function's own division, countingLeaf).
+		fn := manualFunc
+		if fold.divide != 0 {
+			fn = map[string]string{"count_over_time": "rate", "bytes_over_time": "bytes_rate"}[manualFunc]
+		}
+		if fn == "" {
+			return false
+		}
+		fold.pending = func(stream *answerStream, check func(series int) error) ([]byte, error) {
+			if err := check(len(series)); err != nil {
+				return nil, err
+			}
+			return buildHitsRangeMetricMatrixStreamed(fn, series, start, end, step, window, maxBytes, nil, stream, context.Background())
+		}
+		fold.folded = true
+		if run != nil {
+			run.lazyBody = func() []byte { return nil } // the sum's groups are not the leaf's answer: nothing is kept
+		}
+		p.recordLogfmtIdentityLine("leaf_prefolded", time.Time{})
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		return true
+	}
 	if !identityLeafFits(series, start, end, step, window, maxBytes) {
-		p.recordLogfmtIdentityLine("leaf_fold_past_bound", time.Time{})
-		return false
+		if !fold.streams {
+			p.recordLogfmtIdentityLine("leaf_fold_past_bound", time.Time{})
+			return false
+		}
+		// The leaf's matrix is never written: its series are folded where the answer is written, the series limit
+		// held on the folded groups.
+		levels := []foldLevel{foldLevelOf(fold.agg)}
+		fold.pending = func(stream *answerStream, check func(series int) error) ([]byte, error) {
+			return buildHitsRangeMetricMatrixStreamed(manualFunc, series, start, end, step, window, maxBytes,
+				&matrixFold{levels: levels, divide: fold.divide, streamCheck: check}, stream, context.Background())
+		}
+		fold.folded = true
+		if run != nil {
+			run.lazyBody = func() []byte { return nil } // past the bound the leaf's steps are not kept
+		}
+		p.recordLogfmtIdentityLine("leaf_fold_streamed", time.Time{})
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		return true
 	}
 	began := time.Now()
 	body, err := buildHitsRangeMetricMatrixStreamed(manualFunc, series, start, end, step, window, maxBytes,

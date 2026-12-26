@@ -28,6 +28,10 @@ type bufferedResponseWriter struct {
 	// did: callers that retry a failure read it with errors.Is instead of
 	// reading the client text.
 	failure error
+	// foldPending, when set, builds the answer the writer was given no body for: a without aggregation's fold of an
+	// identity leaf whose matrix passes the buffered bound (identityLeafFold.pending), run where the query's answer
+	// is written so that it may stream.
+	foldPending identityLeafFoldBuild
 }
 
 func (w *bufferedResponseWriter) recordFailure(err error) { w.failure = err }

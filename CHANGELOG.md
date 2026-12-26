@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A `sum`, `count`, `min`, `max` or `avg` `without (...)` over `count_over_time`, `rate`, `bytes_over_time` or
+  `bytes_rate` of a bare `| logfmt` now keeps every parsed key, as Loki does, on a window of more than 2,000 distinct
+  lines (a busy service whose lines carry their own ids). Such a window answered the stream labels alone. For
+  `sum without (pod) (bytes_rate({app="payment-service"} | logfmt [5m]))` that was 3 series where Loki answers about
+  23,000 at 1h and 520,000 at 24h. The proxy first counts whether the window holds a line with `=`, the only lines
+  Loki's logfmt reader takes a key from. A window without one keeps the previous answer, and its settled hours are
+  remembered with the flag screens' verdicts. A window with one reads its distinct lines and names them as the answer
+  arrives. A sum adds them into its groups at once, so the memory held grows with the answer, not with the lines read.
+  The series limit is held on the aggregation's groups, where Loki holds it, so past the limit the answer is Loki's
+  400. An answer past `-backend-max-buffered-response-bytes` streams to the client. An aggregation over such a `without`,
+  an instant query and a Logs Drilldown request keep the previous answer; the registry tracks them as an open case.
 - The compatibility registry now tracks 74 differences from the December 26 comparison with Loki as open cases. Query responses are unchanged.
 - The size of the parts a pattern state snapshot is cached in is a setting of the proxy instead of a package variable, so a test that changes it no longer races with a snapshot written in the background. The answers and the size used by default (4 MiB) are unchanged.
 - A peer-cache push that goes to the push buffer now leaves the pending count (`PushesPending`) inside the buffer's

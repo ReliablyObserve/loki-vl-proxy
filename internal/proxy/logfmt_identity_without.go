@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"net/http"
+	"slices"
 	"strconv"
 	"time"
 
@@ -83,11 +84,26 @@ func (p *Proxy) serveLogfmtIdentityWithout(w http.ResponseWriter, r *http.Reques
 	memo := p.identityWithoutMemoKey(ctx, text, end.Sub(from))
 	folded := wrappedReducesSeries(tp)
 	leafText, perSecond := countingLeaf(tp, ra, text)
-	answerOn := func(rr *http.Request, endNs int64) *bufferedResponseWriter {
+	// One without aggregation (sum, count, min, max, avg) over a count, a rate or their byte forms is the shape the
+	// identity route answers past the line ceiling, for a window holding a line the parser may name a label from
+	// (witnessed): its leaf's line read is named as it arrives (a sum's groups folded at once, the series limit held on
+	// them) and the answer streams (identityLeafFold.streams). Any other window past the ceiling is the handlers'
+	// answer, as before; so is a missing range the settled steps evaluate (queryStepsRun.inner), whose leaf is never
+	// read folded (fetchLogfmtIdentityLines).
+	run, _ := ctx.Value(queryStepsRunKey{}).(*queryStepsRun)
+	foldable := (run == nil || !run.inner) && without && len(tp.aggs) == 1 && !templateKeepsEmpty(tp.stages) && identityLeafFoldFor(r, tp, instant, perSecond) != nil &&
+		slices.Contains([]logqlpkg.RangeOp{logqlpkg.RangeRate, logqlpkg.RangeBytesRate, logqlpkg.RangeCountOverTime, logqlpkg.RangeBytesOverTime}, ra.Op)
+	witnessed := false
+	answerOn := func(rr *http.Request, endNs int64, streams bool) *bufferedResponseWriter {
 		typed := identityLeafFoldFor(rr, tp, instant, perSecond)
+		if typed != nil {
+			typed.streams = streams && endNs == 0
+		}
 		child := p.askIdentityLeaf(withIdentityLeafFold(rr, typed), leafText, instant, endNs, folded)
 		switch {
 		case child.code != http.StatusOK:
+		case typed != nil && typed.pending != nil:
+			child.foldPending = typed.pending
 		case typed != nil && typed.folded:
 			child.body = aggregateFoldedLeaf(typed.body, tp, !instant, perSecond)
 		default:
@@ -95,7 +111,7 @@ func (p *Proxy) serveLogfmtIdentityWithout(w http.ResponseWriter, r *http.Reques
 		}
 		return child
 	}
-	answer := func(endNs int64) *bufferedResponseWriter { return answerOn(r, endNs) }
+	answer := func(endNs int64) *bufferedResponseWriter { return answerOn(r, endNs, false) }
 	var lead *identityWithoutLead
 	switch verdict := p.identityWithoutVerdict(ctx, memo); verdict {
 	case identityWithoutPast:
@@ -104,8 +120,12 @@ func (p *Proxy) serveLogfmtIdentityWithout(w http.ResponseWriter, r *http.Reques
 				return status, true
 			}
 		}
-		p.recordLogfmtIdentityLine("wrapped_without_past_memo", started)
-		return 0, false
+		if !foldable || !p.identityWithoutWitnessed(ctx, plan, from, end) {
+			p.recordLogfmtIdentityLine("wrapped_without_past_memo", started)
+			return 0, false
+		}
+		p.recordLogfmtIdentityLine("wrapped_without_past_witnessed", time.Time{})
+		witnessed = true
 	case identityWithoutUnknown:
 		var outcome sumByScreen
 		var status int
@@ -113,12 +133,14 @@ func (p *Proxy) serveLogfmtIdentityWithout(w http.ResponseWriter, r *http.Reques
 		if !without {
 			split = func() (int, bool) { return p.serveSumByAlikeSplit(w, r, query, instant, tp, from, end) }
 		}
-		status, outcome, lead = p.serveWithoutPastBound(w, r, query, instant, plan, memo, text, from, end, step, started, split, func(rr *http.Request) *bufferedResponseWriter { return answerOn(rr, 0) })
+		status, outcome, lead = p.serveWithoutPastBound(w, r, query, instant, plan, memo, text, from, end, step, started, split, foldable, func(rr *http.Request) *bufferedResponseWriter { return answerOn(rr, 0, false) })
 		switch outcome {
 		case sumByScreenServed:
 			return status, true
 		case sumByScreenDeclined:
 			return 0, false
+		case sumByScreenWitnessed:
+			witnessed = true
 		}
 	}
 	var res *bufferedResponseWriter
@@ -126,18 +148,26 @@ func (p *Proxy) serveLogfmtIdentityWithout(w http.ResponseWriter, r *http.Reques
 		res = lead.wait()
 	}
 	if res == nil {
-		res = answer(0)
+		res = answerOn(r, 0, witnessed)
 	}
 	switch {
 	case res.code == http.StatusOK:
 	case !folded && res.code == http.StatusBadRequest:
 		// The range function's own error (its series limit) is the query's: nothing above it reduces its series.
+	case witnessed && res.code != http.StatusServiceUnavailable:
+		// Past the ceiling the leaf held the series limit on the sum's own groups and its samples to their bound: its
+		// error is the query's, never the handlers' answer, which drops the labels the lines name.
 	default:
 		p.rememberIdentityWithout(ctx, memo, identityWithoutPast)
 		p.recordLogfmtIdentityLine("wrapped_without_refused", started)
 		return 0, false
 	}
 	p.recordLogfmtIdentityLine("wrapped_without", started)
+	if res.foldPending != nil {
+		if status, done := p.writeIdentityLeafFold(w, r, res); done {
+			return status, true
+		}
+	}
 	if folded {
 		res = p.holdWrappedSeriesLimit(r, res, answer, instant)
 	}
@@ -174,7 +204,7 @@ func (p *Proxy) identityWithoutShape(r *http.Request, query string, phase identi
 // function over this window length is not known): past the line ceiling the handlers' answer is the
 // query's and is written (sumByScreenServed), the verdict is kept either way; within it the request goes on to the
 // identity route (sumByScreenDirty), and sumByScreenDeclined leaves it to the handlers.
-func (p *Proxy) serveWithoutPastBound(w http.ResponseWriter, r *http.Request, query string, instant bool, plan *queryplan.Plan, memo, text string, from, end time.Time, step time.Duration, started time.Time, split func() (int, bool), ask func(*http.Request) *bufferedResponseWriter) (int, sumByScreen, *identityWithoutLead) {
+func (p *Proxy) serveWithoutPastBound(w http.ResponseWriter, r *http.Request, query string, instant bool, plan *queryplan.Plan, memo, text string, from, end time.Time, step time.Duration, started time.Time, split func() (int, bool), witness bool, ask func(*http.Request) *bufferedResponseWriter) (int, sumByScreen, *identityWithoutLead) {
 	ctx := r.Context()
 	selector, err := p.logfmtIdentitySelector(ctx, plan)
 	if err != nil {
@@ -190,6 +220,10 @@ func (p *Proxy) serveWithoutPastBound(w http.ResponseWriter, r *http.Request, qu
 		w, k := p.logfmtIdentityLinesWithin(ctx, lineText, lineByHour, sliceFrom, end, identityWithoutLineCeiling)
 		if k && !w {
 			p.rememberIdentityWithout(ctx, memo, identityWithoutPast)
+			if witness && p.identityWithoutWitnessed(ctx, plan, from, end) {
+				p.recordLogfmtIdentityLine("wrapped_without_past_witnessed", time.Time{})
+				return 0, sumByScreenWitnessed, nil
+			}
 			if split != nil {
 				if status, ok := split(); ok {
 					return status, sumByScreenServed, nil
@@ -221,6 +255,14 @@ func (p *Proxy) serveWithoutPastBound(w http.ResponseWriter, r *http.Request, qu
 	within, known := p.logfmtIdentityLinesWithin(ctx, lineText, lineByHour, from.Add(-max(step, 0)), end, identityWithoutLineCeiling)
 	if known && !within {
 		p.rememberIdentityWithout(ctx, memo, identityWithoutPast)
+		if witness && p.identityWithoutWitnessed(ctx, plan, from, end) {
+			// The lead read the leaf as a window within the ceiling: the witnessed window's leaf is read again folded.
+			lead.drop()
+			stop()
+			release()
+			p.recordLogfmtIdentityLine("wrapped_without_past_witnessed", time.Time{})
+			return 0, sumByScreenWitnessed, nil
+		}
 		lead.drop()
 		res := wait()
 		release()
@@ -243,6 +285,58 @@ func (p *Proxy) serveWithoutPastBound(w http.ResponseWriter, r *http.Request, qu
 		p.rememberIdentityWithout(ctx, memo, identityWithoutWithin)
 	}
 	return 0, sumByScreenDirty, lead
+}
+
+// writeIdentityLeafFold builds res's pending fold (identityLeafFold.pending) where the query's answer is written: an
+// answer past the buffered bound streams to the client once the request's series limit, held on the answer's own
+// series as Loki holds it, lets it, and is not kept as settled steps (the steps keep no answer past the bound). done
+// is true when the answer or its error was written; otherwise res holds the answer, within the bound, for the caller
+// to write as any other.
+func (p *Proxy) writeIdentityLeafFold(w http.ResponseWriter, r *http.Request, res *bufferedResponseWriter) (int, bool) {
+	ctx := r.Context()
+	build := res.foldPending
+	res.foldPending = nil
+	if finish := p.armAnswerStreamNow(ctx, w, r.Header.Get("X-Scope-OrgID")); finish != nil {
+		defer finish()
+	}
+	limit := p.resolvedMaxStatsQuerySeries(ctx)
+	check := func(series int) error {
+		if limit > 0 && series > limit {
+			return newSeriesLimitError(ctx, limit)
+		}
+		return nil
+	}
+	stream := p.answerStreamForFold(ctx, w)
+	body, err := build(stream, check)
+	if stream != nil && stream.started {
+		if err == nil {
+			err = stream.finish()
+		}
+		if err != nil {
+			stream.abort(err)
+		}
+		p.recordLogfmtIdentityLine("wrapped_without_streamed", time.Time{})
+		return http.StatusOK, true
+	}
+	if err != nil {
+		return p.fail(w, r, err), true
+	}
+	res.body = body
+	return 0, false
+}
+
+// identityWithoutWitnessed reports a window past the line ceiling that holds a line the parser may name a label from
+// (lower.LogfmtKeyWitness), or that cannot be told to hold none: the handlers' answer groups by the stream alone, which is
+// the query's only for a window whose parser adds no label, so such a window is the identity route's whatever its
+// lines. A window's settled hours found clean are kept and shared as the flag screen keeps its verdicts.
+func (p *Proxy) identityWithoutWitnessed(ctx context.Context, plan *queryplan.Plan, from, end time.Time) bool {
+	selector, err := p.logfmtIdentitySelector(ctx, plan)
+	if err != nil {
+		return true
+	}
+	screen := flagScreen{candidates: lower.LogfmtKeyWitness(), alike: func(map[string]interface{}) bool { return false }}
+	found, ok := p.logfmtFlagCandidates(ctx, selector, from, end, screen, 0)
+	return !ok || !found.clean
 }
 
 // identityWithoutLead is the identity route's answer of the range function asked while the window's distinct lines are
@@ -400,9 +494,10 @@ func (p *Proxy) rememberIdentityWithout(_ context.Context, key string, verdict i
 type sumByScreen int
 
 const (
-	sumByScreenDirty    sumByScreen = iota // a line's quote never closes: read each line as Loki does
-	sumByScreenServed                      // no such line: the handlers' answer was written
-	sumByScreenDeclined                    // the handlers' answer is not there: the request goes on as it was
+	sumByScreenDirty     sumByScreen = iota // a line's quote never closes: read each line as Loki does
+	sumByScreenServed                       // no such line: the handlers' answer was written
+	sumByScreenDeclined                     // the handlers' answer is not there: the request goes on as it was
+	sumByScreenWitnessed                    // past the line ceiling, a line names a label: the identity route reads the leaf folded
 )
 
 // serveSumByUnterminatedScreen answers a sum by over the range function when no line's quoted value in the window
