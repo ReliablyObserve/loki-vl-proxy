@@ -885,6 +885,45 @@
     ]
   },
   {
+    "mechanism": "logfmt-line-bound-hours",
+    "package": "internal/proxy",
+    "helper": "lineBoundHourGet",
+    "uses": [
+      {
+        "family": "distinct line bound of the identity route, its without aggregation and the flagged windows past the held steps: a settled hour's bounded count kept in the shared tiers; a window whose hours' counts sum within the ceiling is within it (a line two hours hold counts twice, so the sum bounds the union), one hour past it settles the window past it, and a window the sums leave open is counted whole; a window near now keeps the settled part of the hour that holds the settled edge as an upper bound grown by the rows read since it, so a moved window reads the rows since that count and the rows after the edge, never the hour from its start (the rows after the edge are never kept)",
+        "callers": [
+          "logfmt_line_bound_hours.go#lineBoundPartsOf"
+        ],
+        "case": "semantics/logfmt-duplicate-key-first-wins",
+        "test": "TestLineBoundByHoursKeepsSettledHourCounts"
+      }
+    ],
+    "reviews": [
+      {
+        "family": "series probe and delta row read of the identity route",
+        "status": "excluded",
+        "reason": "The delta row read already covers only the steps the extent cache does not hold (its bytes grow with the shift, measured 1.1 / 2.2 / 5.5 KB at 60 / 120 / 600 s); the series probe reads the window's first rows only when the held steps are over the series limit.",
+        "case": "semantics/logfmt-duplicate-key-first-wins"
+      }
+    ]
+  },
+  {
+    "mechanism": "logfmt-flag-screen-dirty-index",
+    "package": "internal/proxy",
+    "helper": "flagScreenDirtyKnown",
+    "uses": [
+      {
+        "family": "dirty index of the logfmt screen: the time of the newest candidate row per filter (memory, disk, peers); a moved or repeated window that holds the row goes to the exact routes with no count",
+        "callers": [
+          "logfmt_flag_candidates.go#logfmtFlagCandidates"
+        ],
+        "case": "semantics/logfmt-duplicate-key-first-wins",
+        "test": "TestLogfmtUnterminatedScreenCosts"
+      }
+    ],
+    "reviews": []
+  },
+  {
     "mechanism": "logfmt-flag-screen-verdicts",
     "package": "internal/proxy",
     "helper": "flagScreenSpan",
@@ -896,6 +935,14 @@
         ],
         "case": "quality/logfmt-flag-screen-clean-verdicts",
         "test": "TestLogfmtFlagScreenKeepsSettledHoursClean"
+      },
+      {
+        "family": "flagged neutrality of a window's distinct lines (every line read alike with and without --strict or --keep-empty), kept per settled hour as the screen's clean verdicts under a text of its own; for a window near now the hour that holds the settled edge keeps a clean verdict for its settled part, so a moved window reads from the end of the covered part, not the hour start (rows after the edge are never kept)",
+        "callers": [
+          "logfmt_identity_lines.go#logfmtLinesNeutral"
+        ],
+        "case": "semantics/logfmt-flags-bare-metric-identity",
+        "test": "TestLogfmtLinesNeutralKeepsSettledHours"
       }
     ],
     "reviews": [
