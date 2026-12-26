@@ -893,8 +893,7 @@ func (pc *PeerCache) pushWorker() {
 			return
 		case job := <-pc.pushQueue:
 			pc.pushQueued.Add(-int64(len(job.value)))
-			pc.sendJob(job)
-			pc.pushPending.Add(-1)
+			pc.sendJob(job, pc.pushSettled)
 			continue
 		default:
 		}
@@ -924,23 +923,30 @@ func (pc *PeerCache) queueFull(job pushJob) {
 // (order), and one to a peer whose breaker holds calls back is buffered
 // instead of tying up a worker for -peer-timeout; a push that fails in a way
 // worth retrying is buffered too.
-func (pc *PeerCache) sendJob(job pushJob) {
+func (pc *PeerCache) sendJob(job pushJob, settled func()) {
 	pb := pc.breaker(job.addr)
 	if pb.buffered.Load() > 0 {
-		pc.bufferPush(job.addr, job, bufferedBacklog)
+		pc.bufferPushHandingOff(job.addr, job, bufferedBacklog, settled)
 		pb.releaseProbe() // had this push the half-open probe, no call was made
 		return
 	}
 	if pb.blockedFor(time.Now().UnixNano()) > 0 {
-		pc.bufferPush(job.addr, job, bufferedPeerUnavailable)
+		pc.bufferPushHandingOff(job.addr, job, bufferedPeerUnavailable, settled)
 		return
 	}
 	switch pc.pushOnce(job.addr, job.key, job.value, job.ttl) {
 	case pushPeerNotUp:
-		pc.bufferPush(job.addr, job, bufferedPeerNotUp)
+		pc.bufferPushHandingOff(job.addr, job, bufferedPeerNotUp, settled)
 	case pushRetry:
-		pc.bufferPush(job.addr, job, bufferedPushFailed)
+		pc.bufferPushHandingOff(job.addr, job, bufferedPushFailed, settled)
+	default:
+		settled()
 	}
+}
+
+// pushSettled takes a queued push out of the pending count: it landed, was dropped, or is in the push buffer.
+func (pc *PeerCache) pushSettled() {
+	pc.pushPending.Add(-1)
 }
 
 // PushesPending is the number of pushes queued or being sent to peers, replayed ones included; a push waiting in the
