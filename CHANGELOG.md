@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The compatibility registry now tracks 74 differences from the December 26 comparison with Loki as open cases. Query responses are unchanged.
+- The size of the parts a pattern state snapshot is cached in is a setting of the proxy instead of a package variable, so a test that changes it no longer races with a snapshot written in the background. The answers and the size used by default (4 MiB) are unchanged.
 - A peer-cache push that goes to the push buffer now leaves the pending count (`PushesPending`) inside the buffer's
   own lock, as the buffer takes it. For a moment a reader could see every push in the buffer while one of them was
   still counted as pending.
@@ -32,6 +34,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   near now keeps the settled part of its newest hour the same way, so a refresh reads only the rows since the last
   verdict and the rows after the settled edge, and a query the last request found free of such lines is read beside
   its checks on the next request, so a repeat costs one round of reads.
+
+### Changed
+
+- The pull request perf gate no longer lets an over-base finding pass silently: in the closing judgement (the merged comment and verdict) a cold or warm row above 2x Loki that is slower than the base build beyond noise but was never repeated by the re-measure (a warm row the confirm pass did not replace, a cold row without flushed samples) fails as `worsened` with the note "not re-measured, so not confirmed" (`unconfirmed: true`); before, it stayed `over_base_pending` and disappeared from the comment. On the recorded shards of run 51534751820 the LI6 6h and 24h and LI7 24h rows (both Loki profiles, 24 -> 72 ms against Loki 5 ms) and a P4 3h row are caught from first-pass data alone. `bench/cmd/gate2x -serve` is one process per run (the adapter keeps it open) instead of one per call, and the cold-versus-base check and the merge of the failing findings (`over2x.cold_vs_base`, `merge_failing` with its ratio table) are now Go (`bench/ab/gate`), equal to the Python functions byte for byte on 10266 recorded and forced inputs. A change to the gate's Go command or its registry items now selects `perf-smoke` (`scripts/ci/change_scope.py` rule `J13g`), and `bench/ab/gate/**` and `bench/cmd/gate2x/**` are harness paths for `bench/ab/selection.py`; `over2x.py replay` prints `over_base_pending` and takes `--final`. A cold row of a shape that cannot be re-sampled (`end_offset`: a historical window, two control shapes today) is not judged by the over-base rule, since no re-measure could repeat it. A gate-only pull request needs the `ci-full` label to select perf-smoke (documented in CONTRIBUTING.md and AGENTS.md).
 
 ## [2.497.0] - 2026-12-25
 

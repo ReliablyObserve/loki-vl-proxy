@@ -1,0 +1,40 @@
+id: semantics/payment-unwrap-msg-error
+title: Payment message conversion reports different failing samples
+pending: true
+evidence: needs recording
+proves:
+  - loki_api_v1_query
+  - loki_api_v1_query_range
+consumer: explore
+why: |
+  The HTTP 400 SampleExtractionErr text differs after logfmt and unwrap.
+  The discovery run at ea15cb2c records excerpts. Replay each linked shape
+  against identical seeded rows before claiming equality.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: "sum_over_time({service_name=\"payment-service\"} | logfmt | unwrap msg | __error__!=\"\" [5m])"
+    start: "1798289160"
+    end: "1798292760"
+    step: "60"
+  headers:
+    X-Scope-OrgID: '0'
+    X-Loki-Response-Encoding-Flags: categorize-labels
+compare:
+  mode: exact
+  fields: [status, error_text]
+  expect: HTTP 400 and the full pipeline error from Loki 3.7.10 for the same input.
+gap:
+  status: open
+  impact: explore-visible
+  effort: M
+  area: /loki/api/v1/query_range
+  loki: HTTP 400 and the full pipeline error
+  proxy: The HTTP 400 SampleExtractionErr text differs after logfmt and unwrap.
+  planned_test: Replay every linked discovery request with lowering on and off and compare status, error_text against Loki.
+  clusters:
+    - '3d2ffb47'
+    - 'c7a6974a'
+    - 'd85fadaf'
+    - 'f30a63d2'
