@@ -7,8 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- A range query over `sort` or `sort_desc` now answers its series in label order, as Loki does, not ordered by their
+  last value: `sort` and `sort_desc` rank the elements of one step's vector and never reorder a range answer's series.
+  Instant queries still rank by value.
+
 ### Fixed
 
+- A range function over an unwrapped stream label (`sum_over_time({app="a"} | unwrap pod [5m])` and `rate`, `avg`,
+  `max`, `min`, `quantile` and `first_over_time`) answers series without that label, as Loki does, and two streams that
+  differ only in it are one series whose samples are merged. Before, every series kept the label and the pair was two
+  series. The streams are merged in VictoriaLogs by one pipe ahead of the stats, so the answer is smaller: on 500k rows
+  over 40 streams the read took 17 ms against 16 ms and the response 11.5 KB against 55 KB. A function alone, a `by`
+  over the stream, an outer `count` or `avg` and `quantile_over_time` over a stream without a level label (whose
+  detected level was `unknown`) answer as Loki on every window, step and moved range.
+- An exact repeat of a `sort`, `sort_desc`, `stddev` or `stdvar` over a range function no longer asks VictoriaLogs
+  again (it sent two requests, now none), and a moved window under a step shorter than the range reads only the steps it
+  does not hold; a window moved by whole steps under a step equal to or over the range reads only the new buckets.
 - A sum by labels over `| logfmt` (also with `--strict` or `--keep-empty`) reads a label whose key a line writes twice,
   in any spelling Loki turns into the same label (`zone.code=east zone_code=west`), as Loki does: its first non-empty
   value in line order. The answer had put every such line under one spelling, so a series carried another series'
@@ -36,9 +52,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- A range query over `sort` or `sort_desc` now answers its series in label order, as Loki does, not ordered by their
-  last value: `sort` and `sort_desc` rank the elements of one step's vector and never reorder a range answer's series.
-  Instant queries still rank by value.
 - `-patterns-full-range` now defaults to `false`: a `/loki/api/v1/patterns` range longer than Loki's pattern retention
   (3h) is answered with the retention's samples alone, as Loki answers it, instead of being charted over the whole
   range with samples Loki no longer holds. Set `-patterns-full-range=true` to keep the previous whole-range chart; it
@@ -48,16 +61,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- A range function over an unwrapped stream label (`sum_over_time({app="a"} | unwrap pod [5m])` and `rate`, `avg`,
-  `max`, `min`, `quantile` and `first_over_time`) answers series without that label, as Loki does, and two streams that
-  differ only in it are one series whose samples are merged. Before, every series kept the label and the pair was two
-  series. The streams are merged in VictoriaLogs by one pipe ahead of the stats, so the answer is smaller: on 500k rows
-  over 40 streams the read took 17 ms against 16 ms and the response 11.5 KB against 55 KB. A function alone, a `by`
-  over the stream, an outer `count` or `avg` and `quantile_over_time` over a stream without a level label (whose
-  detected level was `unknown`) answer as Loki on every window, step and moved range.
-- An exact repeat of a `sort`, `sort_desc`, `stddev` or `stdvar` over a range function no longer asks VictoriaLogs
-  again (it sent two requests, now none), and a moved window under a step shorter than the range reads only the steps it
-  does not hold; a window moved by whole steps under a step equal to or over the range reads only the new buckets.
 - A `/loki/api/v1/patterns` ask over a range wider than Loki's pattern retention, made to a proxy with no state for the
   selector yet (a restart, a new selector), answered with the patterns of the whole range, several times Loki's set,
   and kept that answer for a repeat. With `-patterns-full-range=false` the proxy now builds the state in the request
