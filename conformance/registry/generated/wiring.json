@@ -1521,6 +1521,7 @@
       "cmd/proxy/peer_config_test.go",
       "internal/cache/peer_push_buffer_fuzz_test.go",
       "internal/cache/peer_push_buffer_test.go",
+      "internal/cache/peer_push_pending_order_test.go",
       "internal/cache/peer_push_pending_test.go",
       "internal/cache/peer_replication_test.go",
       "internal/proxy/peer_push_buffer_test.go",
@@ -1665,6 +1666,7 @@
       "internal/proxy/stored_fields_metadata_loki_test.go"
     ],
     "profiles/stream-selector-regexp-anchoring": [
+      "internal/logql/error_phase_calls_test.go",
       "internal/proxy/label_matcher_regexp_routes_test.go",
       "internal/proxy/tenant_matcher_anchor_test.go",
       "internal/translator/label_matcher_anchoring_test.go",
@@ -4757,7 +4759,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 998,
+  "registry_items": 1019,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -4883,6 +4885,9 @@
       "cache-key-credential-digest",
       "peer-cache-replication"
     ],
+    "internal/cache/peer_push_pending_order_test.go": [
+      "peer-cache-push-replay"
+    ],
     "internal/cache/peer_push_pending_test.go": [
       "peer-cache-push-replay",
       "peer-cache-replication"
@@ -5006,6 +5011,7 @@
       "semantics/loki-error-phases"
     ],
     "internal/logql/error_phase_calls_test.go": [
+      "profiles/stream-selector-regexp-anchoring",
       "semantics/loki-error-phase-order"
     ],
     "internal/logql/error_phase_fuzz_test.go": [
@@ -10716,7 +10722,7 @@
       "vl-surface-scan"
     ]
   },
-  "tests_with_markers": 1307,
+  "tests_with_markers": 1308,
   "unknown_ids": {},
   "unwired_items": [
     "ab-over-base-gate",
@@ -10732,6 +10738,7 @@
     "drilldown/detected-fields-response-limit",
     "drilldown/detected-labels-empty-for-visible-stream",
     "drilldown/detected-labels-lists-stored-field",
+    "drilldown/detected-labels-missing-stream-names",
     "drilldown/fields-overview-heavy-fanout",
     "drilldown/pattern-response-set-residual",
     "drilldown/plugin-legend-sync-race",
@@ -10792,6 +10799,8 @@
     "quality/sorted-count-composition-cardinality-unverified",
     "quality/stats-volume-freshness",
     "quality/unwrap-multi-contract-cluster-attribution",
+    "semantics/auth-trace-id-max-error",
+    "semantics/average-first-by-level",
     "semantics/bare-selector-fixture-level-metadata",
     "semantics/binary-step-grid",
     "semantics/composed-parser-count-rate-bytes-vector-fold-values",
@@ -10804,12 +10813,15 @@
     "semantics/drop-read-remaining-shapes",
     "semantics/eager-pipeline-validation",
     "semantics/empty-line-format-unpack-content",
+    "semantics/epoch-template-entry-count",
+    "semantics/explicit-json-keep-sort-labels",
     "semantics/extracted-derived-labels-raw-evaluator",
     "semantics/extracted-ungrouped-metric-raw-rows",
     "semantics/field-mapping-both-grouping-two-names",
     "semantics/format-query-canonical-form-like-loki",
     "semantics/ip-filter-keeps-parser-error-lines",
     "semantics/json-empty-value-label-series",
+    "semantics/json-fold-diagnostic",
     "semantics/json-parse-error-unwrap-stored-field",
     "semantics/keep-composition-retains-discarded-identity-in-count-metrics",
     "semantics/keep-derived-matcher-behind-parser",
@@ -10825,12 +10837,14 @@
     "semantics/listed-parser-metric-sort-labels",
     "semantics/log-entries-differ-same-count",
     "semantics/log-line-format-function-catalog-rejections",
+    "semantics/logfmt-count-without-pod",
     "semantics/logfmt-drop-error-offset-count-failure",
     "semantics/logfmt-duplicate-key-residuals",
     "semantics/logfmt-filter-class-route-outside-plan",
     "semantics/logfmt-identity-plan-delegated",
     "semantics/logfmt-keep-empty-json-token-labels",
     "semantics/logfmt-level-filter-extra-entries",
+    "semantics/logfmt-level-instant-folds",
     "semantics/logfmt-level-projection-sum-count-values",
     "semantics/logfmt-malformed-lines",
     "semantics/logfmt-over-json-line-reads-stored-fields",
@@ -10852,6 +10866,9 @@
     "semantics/parsed-value-restriction-listing-admitted-at-once",
     "semantics/pattern-capture-before-bracket-text",
     "semantics/pattern-capture-label-residual",
+    "semantics/payment-amount-series-count",
+    "semantics/payment-filtered-unwrap-status",
+    "semantics/payment-unwrap-msg-error",
     "semantics/plan-first-parser-route-open",
     "semantics/rank-label-replace-plain-stream-label",
     "semantics/ranked-parser-metric-identity-residual",
@@ -10864,12 +10881,20 @@
     "semantics/ruler-rules-unknown-type-like-loki",
     "semantics/ruler-store-failure-status",
     "semantics/set-union-parserless-unwrap-average-values",
+    "semantics/shadow-detected-level-filter",
+    "semantics/shadow-detected-level-grouping",
+    "semantics/shadow-logfmt-extracted-level",
     "semantics/sort-over-keep-read-as-log-query",
     "semantics/stddev-stdvar-parsed-label-series-identity",
     "semantics/stream-label-selector-shadowed-by-ingest-json-key",
     "semantics/stream-label-shadowed-after-json-parser",
     "semantics/stream-level-shadowed-by-ingest-json-key",
     "semantics/tail-history-limit-above-max-entries",
+    "semantics/template-count-diagnostic",
+    "semantics/template-log-internal-error",
+    "semantics/template-log-selection",
+    "semantics/template-metric-internal-error",
+    "semantics/template-parser-label-set",
     "semantics/translator-folds-binary-by-operand-without",
     "semantics/translator-reads-vector-operand-as-text",
     "semantics/typed-negative-filter-stage-composition-extra-entries",
@@ -10889,8 +10914,10 @@
     "semantics/unwrap-token-in-parenthesized-range-expected-list",
     "semantics/unwrap-unlisted-field-after-json-extraction",
     "semantics/unwrap-wrapper-internal-line-series-identity",
+    "semantics/uppercase-level-count-identity",
     "semantics/uppercase-topk-ranks-once",
     "semantics/without-fold-detected-level-unknown",
+    "semantics/zone-code-parser-provenance",
     "severity/otlp-severity-before-vl-1.50",
     "severity/stored-log-dot-level-in-metric-chain",
     "versions/capabilities-floor-vs-matrix",

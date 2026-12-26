@@ -264,7 +264,7 @@
       "compared_with_loki": 10,
       "endpoints": 10,
       "name": "Grafana Explore",
-      "open_differences": 124,
+      "open_differences": 144,
       "proven": 8,
       "routed": 10
     },
@@ -273,7 +273,7 @@
       "compared_with_loki": 11,
       "endpoints": 11,
       "name": "Logs Drilldown",
-      "open_differences": 17,
+      "open_differences": 18,
       "proven": 9,
       "routed": 11
     },
@@ -301,15 +301,15 @@
   ],
   "date": "2026-12-21",
   "differences": {
-    "open": 242,
+    "open": 263,
     "open_by_impact": {
       "api-only": 35,
-      "drilldown-visible": 17,
+      "drilldown-visible": 18,
       "edge": 63,
-      "explore-visible": 124,
+      "explore-visible": 144,
       "grafana-datasource": 3
     },
-    "ranked": 281
+    "ranked": 302
   },
   "distribution": [
     {
