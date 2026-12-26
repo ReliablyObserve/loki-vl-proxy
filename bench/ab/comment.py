@@ -296,9 +296,9 @@ def over_2x_section(bad, mode):
             "not in the list and not as slow on the base build, or are worse than both the list and the base build "
             f"beyond noise. {text} How to clear one: `bench/ab/README.md`.", "",
             *over_2x_failing_table(bad), "",
-            *(["A row marked *(not re-measured)* was above 2× Loki and slower than the base build on the first pass, and "
-               "the re-measure that repeats a finding did not run for it: an unrepeated finding fails, so re-run the "
-               "job to confirm or clear it.", ""]
+            *([("A row marked *(not re-measured)* was above 2× Loki and slower than the base build on the first pass, and "
+                + "the re-measure that repeats a finding did not run for it: an unrepeated finding fails, so re-run the "
+                + "job to confirm or clear it."), ""]
               if any(x.get("unconfirmed") for m in bad for x in m["profiles"].values()) else [])]
 
 
