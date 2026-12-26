@@ -703,6 +703,7 @@ func TestPatternStateContinuesFromItsSnapshot(t *testing.T) {
 	now := stateNow
 	holder := newStateProxy(t, vl, &now, 1<<30)
 	statePatterns(t, holder, "", `{app="api"}`, now.Add(-time.Hour), now)
+	holder.patternState.wg.Wait() // the snapshot is written after the first answer, not before it
 
 	for i := 0; i < 60; i++ {
 		vl.add(stateRow{stream: "api/a", level: "info", msg: fmt.Sprintf("order %d shipped to lisbon via dhl", i), at: stateNow.Add(time.Duration(i) * time.Second)})
