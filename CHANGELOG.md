@@ -25,6 +25,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A peer-cache push that goes to the push buffer now leaves the pending count (`PushesPending`) inside the buffer's
+  own lock, as the buffer takes it. For a moment a reader could see every push in the buffer while one of them was
+  still counted as pending.
+
 - A sum by labels over `| logfmt` (also with `--strict` or `--keep-empty`) reads a label whose key a line writes twice,
   in any spelling Loki turns into the same label (`zone.code=east zone_code=west`), as Loki does: its first non-empty
   value in line order. The answer had put every such line under one spelling, so a series carried another series'
