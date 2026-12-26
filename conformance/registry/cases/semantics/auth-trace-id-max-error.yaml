@@ -3,12 +3,12 @@ title: Grouped maxima report different conversion diagnostics
 pending: true
 evidence: needs recording
 proves:
-  - loki_api_v1_grafana:ds_query
   - loki_api_v1_query
   - loki_api_v1_query_range
 consumer: explore
 why: |
   Both responses fail with SampleExtractionErr but identify the failure differently.
+  Four observations come through Grafana /api/ds/query with the same LogQL.
   The discovery run at ea15cb2c records excerpts. Replay each linked shape
   against identical seeded rows before claiming equality.
 request:
