@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A peer-cache push that goes to the push buffer now leaves the pending count (`PushesPending`) inside the buffer's
+  own lock, as the buffer takes it. For a moment a reader could see every push in the buffer while one of them was
+  still counted as pending.
+
 - A sum by labels over `| logfmt` (also with `--strict` or `--keep-empty`) reads a label whose key a line writes twice,
   in any spelling Loki turns into the same label (`zone.code=east zone_code=west`), as Loki does: its first non-empty
   value in line order. The answer had put every such line under one spelling, so a series carried another series'
@@ -44,10 +48,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   mining time) instead of answering from a tier that mines differently.
 
 ### Fixed
-
-- A peer-cache push that goes to the push buffer now leaves the pending count (`PushesPending`) inside the buffer's
-  own lock, as the buffer takes it. For a moment a reader could see every push in the buffer while one of them was
-  still counted as pending.
 
 - A `/loki/api/v1/patterns` ask over a range wider than Loki's pattern retention, made to a proxy with no state for the
   selector yet (a restart, a new selector), answered with the patterns of the whole range, several times Loki's set,
