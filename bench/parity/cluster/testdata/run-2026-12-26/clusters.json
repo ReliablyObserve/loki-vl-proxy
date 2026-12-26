@@ -1163,7 +1163,7 @@
      "query": "count by (level) (count_over_time({service_name=\"api-gateway\"} | drop __error__ | line_format \"{{ .a | mod 2 }}\" | json a [5m]))"
     }
    ],
-   "id": "202ed14c",
+   "id": "ca6651a9",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -1178,7 +1178,7 @@
     "query_range",
     "count[json,line_format,drop]",
     "error-text",
-    "400 with different text: pipeline error: Q for series: '{__error__=Q, __error_details__=Qline\\\" at <mod N"
+    "400 with different text: pipeline error: Q for series: S"
    ],
    "sources": {
     "sweep": 2
@@ -1607,7 +1607,7 @@
      "query": "sort(count_over_time({service_name=\"nginx-ingress\"} | pattern `<ip> - <_>` | line_format \"{{ .a | float64 }}\" | unpack [5m]))"
     }
    ],
-   "id": "20299eaa",
+   "id": "5b73721f",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -1622,7 +1622,7 @@
     "query_range",
     "sort[pattern,unpack,line_format]",
     "error-text",
-    "400 with different text: pipeline error: Q for series: '{__error__=Q, __error_details__=Q, app=Q, cl..."
+    "400 with different text: pipeline error: Q for series: S"
    ],
    "sources": {
     "sweep": 2
@@ -2051,7 +2051,7 @@
      "query": "rate({env=\"production\"} | json | __error__!=\"\" [5m])"
     }
    ],
-   "id": "15273179",
+   "id": "1d9fb292",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -2066,7 +2066,7 @@
     "query_range",
     "rate[json,label-filter]",
     "error-text",
-    "400 with different text: pipeline error: Q for series: Qt find closing Q symbol\", app=..."
+    "400 with different text: pipeline error: Q for series: S"
    ],
    "sources": {
     "repo": 2
@@ -2088,7 +2088,7 @@
      "query": "sum by (level) (count_over_time({namespace=\"prod\"}|json|level!=\"\"[2m]))"
     }
    ],
-   "id": "9e2e6496",
+   "id": "4dd03dc7",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -2103,7 +2103,7 @@
     "query_range",
     "sum[json,label-filter]",
     "error-text",
-    "400 with different text: pipeline error: Q for series: Qt find closing Q symbol\", app=..."
+    "400 with different text: pipeline error: Q for series: S"
    ],
    "sources": {
     "repo": 2
@@ -2125,7 +2125,7 @@
      "query": "topk(3, rate({cluster=\"us-east-1\"} | json [5m]))"
     }
    ],
-   "id": "7fc3e71e",
+   "id": "05edff89",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -2140,7 +2140,7 @@
     "query_range",
     "topk[json]",
     "error-text",
-    "400 with different text: pipeline error: Q for series: Qt find closing Q symbol\", app=..."
+    "400 with different text: pipeline error: Q for series: S"
    ],
    "sources": {
     "repo": 2
@@ -2199,7 +2199,7 @@
      "query": "rate({app=\"payment-service\",env=\"production\"} | json [5m])"
     }
    ],
-   "id": "7d313786",
+   "id": "c8511849",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -2214,7 +2214,7 @@
     "query_range",
     "rate[json]",
     "error-text",
-    "400 with different text: pipeline error: Q for series: Qt find closing Q symbol\", app=..."
+    "400 with different text: pipeline error: Q for series: S"
    ],
    "sources": {
     "repo": 2
@@ -2273,7 +2273,7 @@
      "query": "sum by (level) (rate({env=\"production\"} | json [5m]))"
     }
    ],
-   "id": "e4fdf6d3",
+   "id": "e4e397d6",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -2288,7 +2288,7 @@
     "query_range",
     "sum[json]",
     "error-text",
-    "400 with different text: pipeline error: Q for series: Qt find closing Q symbol\", app=..."
+    "400 with different text: pipeline error: Q for series: S"
    ],
    "sources": {
     "repo": 2
@@ -2310,7 +2310,7 @@
      "query": "max by (service_name) (max_over_time({service_name=\"cache-redis\"} | logfmt | unwrap ttl [1m]))"
     }
    ],
-   "id": "8a28e9cd",
+   "id": "cb3477ef",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -2325,7 +2325,7 @@
     "query_range",
     "max[logfmt,unwrap]",
     "error-text",
-    "400 with different text: pipeline error: Q for series: '{__error__=Q, __error_details__=QNs\\\": invalid sy"
+    "400 with different text: pipeline error: Q for series: S"
    ],
    "sources": {
     "repo": 2
@@ -2347,7 +2347,7 @@
      "query": "max by (service_name) (max_over_time({service_name=\"auth-service\"} | json | unwrap trace_id [1m]))"
     }
    ],
-   "id": "685c7fd3",
+   "id": "018b8e6e",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -2362,7 +2362,7 @@
     "query_range",
     "max[json,unwrap]",
     "error-text",
-    "400 with different text: pipeline error: Q for series: '{__error__=Q, __error_details__=QeeNfNfNaN\\\": inv"
+    "400 with different text: pipeline error: Q for series: S"
    ],
    "sources": {
     "repo": 2
@@ -2384,7 +2384,7 @@
      "query": "max by (service_name) (max_over_time({service_name=\"auth-service\"} | json | keep service_name, trace_id | unwrap trace_id [1m]))"
     }
    ],
-   "id": "e5fd3c55",
+   "id": "e5cc5246",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -2399,7 +2399,7 @@
     "query_range",
     "max[json,keep,unwrap]",
     "error-text",
-    "400 with different text: pipeline error: Q for series: '{__error__=Q, __error_details__=QeeNfNfNaN\\\": inv"
+    "400 with different text: pipeline error: Q for series: S"
    ],
    "sources": {
     "repo": 2
@@ -2421,7 +2421,7 @@
      "query": "sum by (app) (count_over_time({env=\"production\"} | json | line_format \"{{.method}}\" [5m]))"
     }
    ],
-   "id": "0c1cfe6d",
+   "id": "45028ac5",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -2436,7 +2436,7 @@
     "query_range",
     "sum[json,line_format]",
     "error-text",
-    "400 with different text: pipeline error: Q for series: Qt find closing Q symbol\", app=..."
+    "400 with different text: pipeline error: Q for series: S"
    ],
    "sources": {
     "repo": 2
@@ -2458,7 +2458,7 @@
      "query": "sum by (x) (bytes_over_time({env=\"production\"} | json | label_format x=\"{{.app}}\" [5m]))"
     }
    ],
-   "id": "a858bec7",
+   "id": "b7e9b25f",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -2473,7 +2473,7 @@
     "query_range",
     "sum[json,label_format]",
     "error-text",
-    "400 with different text: pipeline error: Q for series: Qt find closing Q symbol\", app=..."
+    "400 with different text: pipeline error: Q for series: S"
    ],
    "sources": {
     "repo": 2
@@ -2495,7 +2495,7 @@
      "query": "stddev(count_over_time({env=\"production\"} | json [5m]))"
     }
    ],
-   "id": "a6b7cd98",
+   "id": "635ef618",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -2510,7 +2510,7 @@
     "query_range",
     "stddev[json]",
     "error-text",
-    "400 with different text: pipeline error: Q for series: Qt find closing Q symbol\", app=..."
+    "400 with different text: pipeline error: Q for series: S"
    ],
    "sources": {
     "repo": 2
@@ -2532,7 +2532,7 @@
      "query": "sort(rate({service_name=\"payment-service\"} | json [1m]))"
     }
    ],
-   "id": "88232a18",
+   "id": "f213757e",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -2547,7 +2547,7 @@
     "query_range",
     "sort[json]",
     "error-text",
-    "400 with different text: pipeline error: Q for series: Qt find closing Q symbol\", app=..."
+    "400 with different text: pipeline error: Q for series: S"
    ],
    "sources": {
     "repo": 2
@@ -2569,7 +2569,7 @@
      "query": "sum by (x) (count_over_time({env=\"production\"} | json | label_format x=\"{{.app}}\" | x=\"db-postgres\" [5m]))"
     }
    ],
-   "id": "bebc9927",
+   "id": "3d77fea7",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -2584,7 +2584,7 @@
     "query_range",
     "sum[json,label_format,label-filter]",
     "error-text",
-    "400 with different text: pipeline error: Q for series: Qt find closing Q symbol\", app=..."
+    "400 with different text: pipeline error: Q for series: S"
    ],
    "sources": {
     "repo": 2
@@ -2717,7 +2717,7 @@
      "query": "sum_over_time({service_name=\"payment-service\"} | logfmt | unwrap msg | __error__!=\"\" [5m])"
     }
    ],
-   "id": "3d2ffb47",
+   "id": "c42055d6",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -2732,7 +2732,7 @@
     "query_range",
     "sum_over_time[logfmt,unwrap,label-filter]",
     "error-text",
-    "400 with different text: pipeline error: Q for series: '{__error__=Q, __error_details__=Qpayment processe"
+    "400 with different text: pipeline error: Q for series: S"
    ],
    "sources": {
     "repo": 2
@@ -2754,7 +2754,7 @@
      "query": "sum_over_time({service_name=\"payment-service\"} | logfmt | unwrap msg [5m])"
     }
    ],
-   "id": "c7a6974a",
+   "id": "58612108",
    "impact": "explore-visible",
    "impacts": {
     "explore-visible": 2
@@ -2769,7 +2769,7 @@
     "query_range",
     "sum_over_time[logfmt,unwrap]",
     "error-text",
-    "400 with different text: pipeline error: Q for series: '{__error__=Q, __error_details__=Qpayment retry\\\":"
+    "400 with different text: pipeline error: Q for series: S"
    ],
    "sources": {
     "repo": 2
@@ -2850,6 +2850,78 @@
    }
   },
   {
+   "also": {},
+   "documented": null,
+   "encodings": {
+    "categorize": 2
+   },
+   "examples": [
+    {
+     "encoding": "categorize",
+     "endpoint": "ds_query",
+     "excerpt": "loki pipeline error: 'SampleExtractionErr' for series: '{__error__=\"SampleExtractionErr\", __error_details__=\"strconv.ParseFloat: parsing \\\"46c375f4a0f4\\\": invalid... | proxy pipeline error: 'SampleExtractionErr' for series: '{__error__=\"SampleExtractionErr\", __error_details__=\"strconv.ParseFloat: parsing \\\"74a5c67d2af3\\\": invalid...",
+     "origin": "explore-unwrap-conversion-error-keep 15m",
+     "query": "max by (service_name) (max_over_time({service_name=\"auth-service\"} | json | keep service_name, trace_id | unwrap trace_id [1m]))"
+    }
+   ],
+   "id": "b52e32a4",
+   "impact": "explore-visible",
+   "impacts": {
+    "explore-visible": 2
+   },
+   "queries": 1,
+   "rank": 78,
+   "requests": 2,
+   "shapes": {
+    "max[json,keep,unwrap]": 2
+   },
+   "signature": [
+    "grafana:ds_query",
+    "max[json,keep,unwrap]",
+    "error-text",
+    "400 with different text: pipeline error: Q for series: S"
+   ],
+   "sources": {
+    "grafana": 2
+   }
+  },
+  {
+   "also": {},
+   "documented": null,
+   "encodings": {
+    "categorize": 2
+   },
+   "examples": [
+    {
+     "encoding": "categorize",
+     "endpoint": "ds_query",
+     "excerpt": "loki pipeline error: 'SampleExtractionErr' for series: '{__error__=\"SampleExtractionErr\", __error_details__=\"strconv.ParseFloat: parsing \\\"30eb49fc3ad5\\\": invalid... | proxy pipeline error: 'SampleExtractionErr' for series: '{__error__=\"SampleExtractionErr\", __error_details__=\"strconv.ParseFloat: parsing \\\"74a5c67d2af3\\\": invalid...",
+     "origin": "explore-unwrap-conversion-error 15m",
+     "query": "max by (service_name) (max_over_time({service_name=\"auth-service\"} | json | unwrap trace_id [1m]))"
+    }
+   ],
+   "id": "4b286b36",
+   "impact": "explore-visible",
+   "impacts": {
+    "explore-visible": 2
+   },
+   "queries": 1,
+   "rank": 79,
+   "requests": 2,
+   "shapes": {
+    "max[json,unwrap]": 2
+   },
+   "signature": [
+    "grafana:ds_query",
+    "max[json,unwrap]",
+    "error-text",
+    "400 with different text: pipeline error: Q for series: S"
+   ],
+   "sources": {
+    "grafana": 2
+   }
+  },
+  {
    "also": {
     "labels: loki-only *_extracted,<line-or-metadata-key>": 1
    },
@@ -2872,7 +2944,7 @@
     "explore-visible": 1
    },
    "queries": 1,
-   "rank": 78,
+   "rank": 80,
    "requests": 1,
    "shapes": {
     "count_over_time": 1
@@ -2910,7 +2982,7 @@
     "explore-visible": 1
    },
    "queries": 1,
-   "rank": 79,
+   "rank": 81,
    "requests": 1,
    "shapes": {
     "label_replace[line-filter]": 1
@@ -2949,7 +3021,7 @@
     "explore-visible": 1
    },
    "queries": 1,
-   "rank": 80,
+   "rank": 82,
    "requests": 1,
    "shapes": {
     "logs[logfmt,unpack,label_format]": 1
@@ -2988,7 +3060,7 @@
     "explore-visible": 1
    },
    "queries": 1,
-   "rank": 81,
+   "rank": 83,
    "requests": 1,
    "shapes": {
     "logs[regexp]": 1
@@ -3026,7 +3098,7 @@
     "explore-visible": 1
    },
    "queries": 1,
-   "rank": 82,
+   "rank": 84,
    "requests": 1,
    "shapes": {
     "logs[json,label_format]": 1
@@ -3064,7 +3136,7 @@
     "explore-visible": 1
    },
    "queries": 1,
-   "rank": 83,
+   "rank": 85,
    "requests": 1,
    "shapes": {
     "logs[unpack,label_format,drop]": 1
@@ -3102,7 +3174,7 @@
     "explore-visible": 1
    },
    "queries": 1,
-   "rank": 84,
+   "rank": 86,
    "requests": 1,
    "shapes": {
     "logs[json,line_format]": 1
@@ -3140,7 +3212,7 @@
     "explore-visible": 1
    },
    "queries": 1,
-   "rank": 85,
+   "rank": 87,
    "requests": 1,
    "shapes": {
     "logs[regexp,drop,decolorize]": 1
@@ -3176,7 +3248,7 @@
     "explore-visible": 1
    },
    "queries": 1,
-   "rank": 86,
+   "rank": 88,
    "requests": 1,
    "shapes": {
     "logs[json,regexp,decolorize]": 1
@@ -3216,7 +3288,7 @@
     "explore-visible": 1
    },
    "queries": 1,
-   "rank": 87,
+   "rank": 89,
    "requests": 1,
    "shapes": {
     "logs[json,label_format,drop]": 1
@@ -3254,7 +3326,7 @@
     "explore-visible": 1
    },
    "queries": 1,
-   "rank": 88,
+   "rank": 90,
    "requests": 1,
    "shapes": {
     "logs[logfmt,pattern,unpack]": 1
@@ -3290,7 +3362,7 @@
     "explore-visible": 1
    },
    "queries": 1,
-   "rank": 89,
+   "rank": 91,
    "requests": 1,
    "shapes": {
     "logs[json,pattern,decolorize]": 1
@@ -3328,7 +3400,7 @@
     "explore-visible": 1
    },
    "queries": 1,
-   "rank": 90,
+   "rank": 92,
    "requests": 1,
    "shapes": {
     "logs[regexp,line_format,label_format]": 1
@@ -3366,7 +3438,7 @@
     "explore-visible": 1
    },
    "queries": 1,
-   "rank": 91,
+   "rank": 93,
    "requests": 1,
    "shapes": {
     "logs[logfmt,unpack,keep]": 1
@@ -3404,7 +3476,7 @@
     "explore-visible": 1
    },
    "queries": 1,
-   "rank": 92,
+   "rank": 94,
    "requests": 1,
    "shapes": {
     "logs[regexp,unpack,label-filter,line-filter]": 1
@@ -3442,7 +3514,7 @@
     "explore-visible": 1
    },
    "queries": 1,
-   "rank": 93,
+   "rank": 95,
    "requests": 1,
    "shapes": {
     "count_over_time[keep,drop]": 1
@@ -3480,7 +3552,7 @@
     "explore-visible": 1
    },
    "queries": 1,
-   "rank": 94,
+   "rank": 96,
    "requests": 1,
    "shapes": {
     "stddev[json,drop,unwrap,decolorize]": 1
@@ -3516,7 +3588,7 @@
     "explore-visible": 1
    },
    "queries": 1,
-   "rank": 95,
+   "rank": 97,
    "requests": 1,
    "shapes": {
     "sort[json,label_format,keep]": 1
@@ -3554,7 +3626,7 @@
     "explore-visible": 1
    },
    "queries": 1,
-   "rank": 96,
+   "rank": 98,
    "requests": 1,
    "shapes": {
     "sum[json,line_format,unwrap]": 1
@@ -3592,7 +3664,7 @@
     "explore-visible": 1
    },
    "queries": 1,
-   "rank": 97,
+   "rank": 99,
    "requests": 1,
    "shapes": {
     "max[json,regexp,line_format,unwrap]": 1
@@ -3628,7 +3700,7 @@
     "explore-visible": 1
    },
    "queries": 1,
-   "rank": 98,
+   "rank": 100,
    "requests": 1,
    "shapes": {
     "sort[json]": 1
@@ -3666,7 +3738,7 @@
     "explore-visible": 1
    },
    "queries": 1,
-   "rank": 99,
+   "rank": 101,
    "requests": 1,
    "shapes": {
     "sum[logfmt,keep]": 1
@@ -3702,7 +3774,7 @@
     "explore-visible": 1
    },
    "queries": 1,
-   "rank": 100,
+   "rank": 102,
    "requests": 1,
    "shapes": {
     "count[logfmt,pattern,decolorize]": 1
@@ -3738,7 +3810,7 @@
     "explore-visible": 1
    },
    "queries": 1,
-   "rank": 101,
+   "rank": 103,
    "requests": 1,
    "shapes": {
     "sort[logfmt]": 1
@@ -3776,7 +3848,7 @@
     "explore-visible": 1
    },
    "queries": 1,
-   "rank": 102,
+   "rank": 104,
    "requests": 1,
    "shapes": {
     "topk[json,unwrap]": 1
@@ -3814,7 +3886,7 @@
     "explore-visible": 1
    },
    "queries": 1,
-   "rank": 103,
+   "rank": 105,
    "requests": 1,
    "shapes": {
     "sort_desc[json,unwrap]": 1
@@ -3850,7 +3922,7 @@
     "explore-visible": 1
    },
    "queries": 1,
-   "rank": 104,
+   "rank": 106,
    "requests": 1,
    "shapes": {
     "min[logfmt]": 1
@@ -3888,7 +3960,7 @@
     "explore-visible": 1
    },
    "queries": 1,
-   "rank": 105,
+   "rank": 107,
    "requests": 1,
    "shapes": {
     "topk[logfmt]": 1
@@ -3926,7 +3998,7 @@
     "explore-visible": 1
    },
    "queries": 1,
-   "rank": 106,
+   "rank": 108,
    "requests": 1,
    "shapes": {
     "label_replace[logfmt]": 1
@@ -3962,7 +4034,7 @@
     "explore-visible": 1
    },
    "queries": 1,
-   "rank": 107,
+   "rank": 109,
    "requests": 1,
    "shapes": {
     "avg[line-filter]": 1
@@ -3998,7 +4070,7 @@
     "explore-visible": 1
    },
    "queries": 1,
-   "rank": 108,
+   "rank": 110,
    "requests": 1,
    "shapes": {
     "stddev[line-filter]": 1
@@ -4034,7 +4106,7 @@
     "explore-visible": 1
    },
    "queries": 1,
-   "rank": 109,
+   "rank": 111,
    "requests": 1,
    "shapes": {
     "avg[json,line-filter]": 1
@@ -4073,7 +4145,7 @@
     "explore-visible": 1
    },
    "queries": 1,
-   "rank": 110,
+   "rank": 112,
    "requests": 1,
    "shapes": {
     "topk[json,unwrap,line-filter]": 1
@@ -4112,7 +4184,7 @@
     "explore-visible": 1
    },
    "queries": 1,
-   "rank": 111,
+   "rank": 113,
    "requests": 1,
    "shapes": {
     "sort_desc[json,unwrap,line-filter]": 1
@@ -4148,7 +4220,7 @@
     "explore-visible": 1
    },
    "queries": 1,
-   "rank": 112,
+   "rank": 114,
    "requests": 1,
    "shapes": {
     "avg[json,label-filter]": 1
@@ -4184,7 +4256,7 @@
     "explore-visible": 1
    },
    "queries": 1,
-   "rank": 113,
+   "rank": 115,
    "requests": 1,
    "shapes": {
     "stddev[json,label-filter,line-filter]": 1
@@ -4220,7 +4292,7 @@
     "explore-visible": 1
    },
    "queries": 1,
-   "rank": 114,
+   "rank": 116,
    "requests": 1,
    "shapes": {
     "count[json,label_format,unwrap,label-filter]": 1
@@ -4258,7 +4330,7 @@
     "explore-visible": 1
    },
    "queries": 1,
-   "rank": 115,
+   "rank": 117,
    "requests": 1,
    "shapes": {
     "stdvar": 1
@@ -4294,7 +4366,7 @@
     "explore-visible": 1
    },
    "queries": 1,
-   "rank": 116,
+   "rank": 118,
    "requests": 1,
    "shapes": {
     "sum": 1
@@ -4330,7 +4402,7 @@
     "explore-visible": 1
    },
    "queries": 1,
-   "rank": 117,
+   "rank": 119,
    "requests": 1,
    "shapes": {
     "count_over_time[json]": 1
@@ -4368,7 +4440,7 @@
     "explore-visible": 1
    },
    "queries": 1,
-   "rank": 118,
+   "rank": 120,
    "requests": 1,
    "shapes": {
     "first_over_time[json,drop,unwrap]": 1
@@ -4404,7 +4476,7 @@
     "explore-visible": 1
    },
    "queries": 1,
-   "rank": 119,
+   "rank": 121,
    "requests": 1,
    "shapes": {
     "sum[json,keep,unwrap]": 1
@@ -4440,7 +4512,7 @@
     "explore-visible": 1
    },
    "queries": 1,
-   "rank": 120,
+   "rank": 122,
    "requests": 1,
    "shapes": {
     "count[logfmt,unwrap]": 1
@@ -4476,7 +4548,7 @@
     "explore-visible": 1
    },
    "queries": 1,
-   "rank": 121,
+   "rank": 123,
    "requests": 1,
    "shapes": {
     "logs[logfmt,drop]": 1
@@ -4512,7 +4584,7 @@
     "explore-visible": 1
    },
    "queries": 1,
-   "rank": 122,
+   "rank": 124,
    "requests": 1,
    "shapes": {
     "sum[logfmt,unwrap,label-filter]": 1
@@ -4551,7 +4623,7 @@
     "explore-visible": 1
    },
    "queries": 1,
-   "rank": 123,
+   "rank": 125,
    "requests": 1,
    "shapes": {
     "logs[logfmt]": 1
@@ -4589,7 +4661,7 @@
     "explore-visible": 1
    },
    "queries": 1,
-   "rank": 124,
+   "rank": 126,
    "requests": 1,
    "shapes": {
     "logs[drop]": 1
@@ -4625,7 +4697,7 @@
     "explore-visible": 1
    },
    "queries": 1,
-   "rank": 125,
+   "rank": 127,
    "requests": 1,
    "shapes": {
     "sum[logfmt,unwrap,label-filter]": 1
@@ -4638,150 +4710,6 @@
    ],
    "sources": {
     "seeded": 1
-   }
-  },
-  {
-   "also": {},
-   "documented": null,
-   "encodings": {
-    "categorize": 1
-   },
-   "examples": [
-    {
-     "encoding": "categorize",
-     "endpoint": "ds_query",
-     "excerpt": "loki pipeline error: 'SampleExtractionErr' for series: '{__error__=\"SampleExtractionErr\", __error_details__=\"strconv.ParseFloat: parsing \\\"46c375f4a0f4\\\": invalid... | proxy pipeline error: 'SampleExtractionErr' for series: '{__error__=\"SampleExtractionErr\", __error_details__=\"strconv.ParseFloat: parsing \\\"74a5c67d2af3\\\": invalid...",
-     "origin": "explore-unwrap-conversion-error-keep 15m",
-     "query": "max by (service_name) (max_over_time({service_name=\"auth-service\"} | json | keep service_name, trace_id | unwrap trace_id [1m]))"
-    }
-   ],
-   "id": "2f752395",
-   "impact": "explore-visible",
-   "impacts": {
-    "explore-visible": 1
-   },
-   "queries": 1,
-   "rank": 126,
-   "requests": 1,
-   "shapes": {
-    "max[json,keep,unwrap]": 1
-   },
-   "signature": [
-    "grafana:ds_query",
-    "max[json,keep,unwrap]",
-    "error-text",
-    "400 with different text: pipeline error: Q for series: '{__error__=Q, __error_details__=QNaNcNdNafN\\\": in"
-   ],
-   "sources": {
-    "grafana": 1
-   }
-  },
-  {
-   "also": {},
-   "documented": null,
-   "encodings": {
-    "categorize": 1
-   },
-   "examples": [
-    {
-     "encoding": "categorize",
-     "endpoint": "ds_query",
-     "excerpt": "loki pipeline error: 'SampleExtractionErr' for series: '{__error__=\"SampleExtractionErr\", __error_details__=\"strconv.ParseFloat: parsing \\\"a5358e73c7ed\\\": invalid... | proxy pipeline error: 'SampleExtractionErr' for series: '{__error__=\"SampleExtractionErr\", __error_details__=\"strconv.ParseFloat: parsing \\\"3e7267e913be\\\": invalid...",
-     "origin": "explore-unwrap-conversion-error-keep 1h",
-     "query": "max by (service_name) (max_over_time({service_name=\"auth-service\"} | json | keep service_name, trace_id | unwrap trace_id [1m]))"
-    }
-   ],
-   "id": "31587418",
-   "impact": "explore-visible",
-   "impacts": {
-    "explore-visible": 1
-   },
-   "queries": 1,
-   "rank": 127,
-   "requests": 1,
-   "shapes": {
-    "max[json,keep,unwrap]": 1
-   },
-   "signature": [
-    "grafana:ds_query",
-    "max[json,keep,unwrap]",
-    "error-text",
-    "400 with different text: pipeline error: Q for series: '{__error__=Q, __error_details__=QNeNeNbe\\\": inval"
-   ],
-   "sources": {
-    "grafana": 1
-   }
-  },
-  {
-   "also": {},
-   "documented": null,
-   "encodings": {
-    "categorize": 1
-   },
-   "examples": [
-    {
-     "encoding": "categorize",
-     "endpoint": "ds_query",
-     "excerpt": "loki pipeline error: 'SampleExtractionErr' for series: '{__error__=\"SampleExtractionErr\", __error_details__=\"strconv.ParseFloat: parsing \\\"30eb49fc3ad5\\\": invalid... | proxy pipeline error: 'SampleExtractionErr' for series: '{__error__=\"SampleExtractionErr\", __error_details__=\"strconv.ParseFloat: parsing \\\"74a5c67d2af3\\\": invalid...",
-     "origin": "explore-unwrap-conversion-error 15m",
-     "query": "max by (service_name) (max_over_time({service_name=\"auth-service\"} | json | unwrap trace_id [1m]))"
-    }
-   ],
-   "id": "77bf8dd5",
-   "impact": "explore-visible",
-   "impacts": {
-    "explore-visible": 1
-   },
-   "queries": 1,
-   "rank": 128,
-   "requests": 1,
-   "shapes": {
-    "max[json,unwrap]": 1
-   },
-   "signature": [
-    "grafana:ds_query",
-    "max[json,unwrap]",
-    "error-text",
-    "400 with different text: pipeline error: Q for series: '{__error__=Q, __error_details__=QNaNcNdNafN\\\": in"
-   ],
-   "sources": {
-    "grafana": 1
-   }
-  },
-  {
-   "also": {},
-   "documented": null,
-   "encodings": {
-    "categorize": 1
-   },
-   "examples": [
-    {
-     "encoding": "categorize",
-     "endpoint": "ds_query",
-     "excerpt": "loki pipeline error: 'SampleExtractionErr' for series: '{__error__=\"SampleExtractionErr\", __error_details__=\"strconv.ParseFloat: parsing \\\"dd2bb54aa21b\\\": invalid... | proxy pipeline error: 'SampleExtractionErr' for series: '{__error__=\"SampleExtractionErr\", __error_details__=\"strconv.ParseFloat: parsing \\\"3e7267e913be\\\": invalid...",
-     "origin": "explore-unwrap-conversion-error 1h",
-     "query": "max by (service_name) (max_over_time({service_name=\"auth-service\"} | json | unwrap trace_id [1m]))"
-    }
-   ],
-   "id": "5a3d1be5",
-   "impact": "explore-visible",
-   "impacts": {
-    "explore-visible": 1
-   },
-   "queries": 1,
-   "rank": 129,
-   "requests": 1,
-   "shapes": {
-    "max[json,unwrap]": 1
-   },
-   "signature": [
-    "grafana:ds_query",
-    "max[json,unwrap]",
-    "error-text",
-    "400 with different text: pipeline error: Q for series: '{__error__=Q, __error_details__=QNeNeNbe\\\": inval"
-   ],
-   "sources": {
-    "grafana": 1
    }
   },
   {
@@ -4807,7 +4735,7 @@
     "drilldown-visible": 1
    },
    "queries": 1,
-   "rank": 130,
+   "rank": 128,
    "requests": 1,
    "shapes": {
     "logs": 1
@@ -4846,7 +4774,7 @@
     "drilldown-visible": 1
    },
    "queries": 1,
-   "rank": 131,
+   "rank": 129,
    "requests": 1,
    "shapes": {
     "-": 1
@@ -4883,7 +4811,7 @@
     "grafana-datasource": 2
    },
    "queries": 1,
-   "rank": 132,
+   "rank": 130,
    "requests": 2,
    "shapes": {
     "label_replace": 2
@@ -4920,7 +4848,7 @@
     "grafana-datasource": 2
    },
    "queries": 1,
-   "rank": 133,
+   "rank": 131,
    "requests": 2,
    "shapes": {
     "topk": 2
@@ -4957,7 +4885,7 @@
     "grafana-datasource": 2
    },
    "queries": 1,
-   "rank": 134,
+   "rank": 132,
    "requests": 2,
    "shapes": {
     "logs[unwrap]": 2
@@ -4994,7 +4922,7 @@
     "grafana-datasource": 2
    },
    "queries": 1,
-   "rank": 135,
+   "rank": 133,
    "requests": 2,
    "shapes": {
     "bytes_rate[pattern,label-filter]": 2
@@ -5031,7 +4959,7 @@
     "grafana-datasource": 2
    },
    "queries": 1,
-   "rank": 136,
+   "rank": 134,
    "requests": 2,
    "shapes": {
     "logs[json]": 2
@@ -5068,7 +4996,7 @@
     "grafana-datasource": 2
    },
    "queries": 1,
-   "rank": 137,
+   "rank": 135,
    "requests": 2,
    "shapes": {
     "rate[pattern,label-filter]": 2
@@ -5105,7 +5033,7 @@
     "grafana-datasource": 2
    },
    "queries": 1,
-   "rank": 138,
+   "rank": 136,
    "requests": 2,
    "shapes": {
     "sum_over_time": 2
@@ -5142,7 +5070,7 @@
     "grafana-datasource": 2
    },
    "queries": 1,
-   "rank": 139,
+   "rank": 137,
    "requests": 2,
    "shapes": {
     "max[json,label-filter]": 2
@@ -5173,13 +5101,13 @@
      "query": "count by (level) (count_over_time({service_name=\"api-gateway\"} | drop __error__ | line_format \"{{ .a | mod 2 }}\" | json a [5m]))"
     }
    ],
-   "id": "73deb137",
+   "id": "4faf37b9",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 2
    },
    "queries": 1,
-   "rank": 140,
+   "rank": 138,
    "requests": 2,
    "shapes": {
     "count[json,line_format,drop]": 2
@@ -5188,7 +5116,7 @@
     "query",
     "count[json,line_format,drop]",
     "error-text",
-    "400 with different text: pipeline error: Q for series: '{__error__=Q, __error_details__=Qline\\\" at <mod N"
+    "400 with different text: pipeline error: Q for series: S"
    ],
    "sources": {
     "sweep": 2
@@ -5216,7 +5144,7 @@
     "grafana-datasource": 2
    },
    "queries": 1,
-   "rank": 141,
+   "rank": 139,
    "requests": 2,
    "shapes": {
     "count[json,pattern,unwrap]": 2
@@ -5253,7 +5181,7 @@
     "grafana-datasource": 2
    },
    "queries": 1,
-   "rank": 142,
+   "rank": 140,
    "requests": 2,
    "shapes": {
     "count[line_format,unwrap,detected_level,label-filter,pattern-filter]": 2
@@ -5290,7 +5218,7 @@
     "grafana-datasource": 2
    },
    "queries": 1,
-   "rank": 143,
+   "rank": 141,
    "requests": 2,
    "shapes": {
     "sum[line_format,drop,pattern-filter]": 2
@@ -5327,7 +5255,7 @@
     "grafana-datasource": 2
    },
    "queries": 1,
-   "rank": 144,
+   "rank": 142,
    "requests": 2,
    "shapes": {
     "max[logfmt,line_format,unwrap,label-filter,pattern-filter]": 2
@@ -5364,7 +5292,7 @@
     "grafana-datasource": 2
    },
    "queries": 1,
-   "rank": 145,
+   "rank": 143,
    "requests": 2,
    "shapes": {
     "stddev[logfmt,unpack,drop]": 2
@@ -5401,7 +5329,7 @@
     "grafana-datasource": 2
    },
    "queries": 1,
-   "rank": 146,
+   "rank": 144,
    "requests": 2,
    "shapes": {
     "max[logfmt,unpack,line-filter]": 2
@@ -5438,7 +5366,7 @@
     "grafana-datasource": 2
    },
    "queries": 1,
-   "rank": 147,
+   "rank": 145,
    "requests": 2,
    "shapes": {
     "stddev[pattern,unpack,decolorize]": 2
@@ -5475,7 +5403,7 @@
     "grafana-datasource": 2
    },
    "queries": 1,
-   "rank": 148,
+   "rank": 146,
    "requests": 2,
    "shapes": {
     "max[pattern,unpack,label-filter,line-filter]": 2
@@ -5512,7 +5440,7 @@
     "grafana-datasource": 2
    },
    "queries": 1,
-   "rank": 149,
+   "rank": 147,
    "requests": 2,
    "shapes": {
     "count[pattern,unpack,label_format,unwrap]": 2
@@ -5543,13 +5471,13 @@
      "query": "sort(count_over_time({service_name=\"nginx-ingress\"} | pattern `<ip> - <_>` | line_format \"{{ .a | float64 }}\" | unpack [5m]))"
     }
    ],
-   "id": "9071625a",
+   "id": "bdfa90bc",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 2
    },
    "queries": 1,
-   "rank": 150,
+   "rank": 148,
    "requests": 2,
    "shapes": {
     "sort[pattern,unpack,line_format]": 2
@@ -5558,7 +5486,7 @@
     "query",
     "sort[pattern,unpack,line_format]",
     "error-text",
-    "400 with different text: pipeline error: Q for series: '{__error__=Q, __error_details__=Q, app=Q, cl..."
+    "400 with different text: pipeline error: Q for series: S"
    ],
    "sources": {
     "sweep": 2
@@ -5586,7 +5514,7 @@
     "grafana-datasource": 2
    },
    "queries": 1,
-   "rank": 151,
+   "rank": 149,
    "requests": 2,
    "shapes": {
     "sort[regexp,unwrap,detected_level,label-filter,line-filter]": 2
@@ -5623,7 +5551,7 @@
     "grafana-datasource": 2
    },
    "queries": 1,
-   "rank": 152,
+   "rank": 150,
    "requests": 2,
    "shapes": {
     "max[regexp,line-filter,pattern-filter]": 2
@@ -5660,7 +5588,7 @@
     "grafana-datasource": 2
    },
    "queries": 1,
-   "rank": 153,
+   "rank": 151,
    "requests": 2,
    "shapes": {
     "sum[regexp,line_format,line-filter]": 2
@@ -5697,7 +5625,7 @@
     "grafana-datasource": 2
    },
    "queries": 1,
-   "rank": 154,
+   "rank": 152,
    "requests": 2,
    "shapes": {
     "count[regexp,unpack,decolorize]": 2
@@ -5734,7 +5662,7 @@
     "grafana-datasource": 2
    },
    "queries": 1,
-   "rank": 155,
+   "rank": 153,
    "requests": 2,
    "shapes": {
     "stddev[regexp,unpack,label-filter,line-filter]": 2
@@ -5771,7 +5699,7 @@
     "grafana-datasource": 2
    },
    "queries": 1,
-   "rank": 156,
+   "rank": 154,
    "requests": 2,
    "shapes": {
     "max[regexp,unpack,line_format]": 2
@@ -5808,7 +5736,7 @@
     "grafana-datasource": 2
    },
    "queries": 1,
-   "rank": 157,
+   "rank": 155,
    "requests": 2,
    "shapes": {
     "sort[unpack,label_format,unwrap,label-filter,pattern-filter]": 2
@@ -5845,7 +5773,7 @@
     "grafana-datasource": 2
    },
    "queries": 1,
-   "rank": 158,
+   "rank": 156,
    "requests": 2,
    "shapes": {
     "sort[unpack,line_format,pattern-filter]": 2
@@ -5876,13 +5804,13 @@
      "query": "rate({env=\"production\"} | json | __error__!=\"\" [5m])"
     }
    ],
-   "id": "c44d6ae3",
+   "id": "5771cf4d",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 2
    },
    "queries": 1,
-   "rank": 159,
+   "rank": 157,
    "requests": 2,
    "shapes": {
     "rate[json,label-filter]": 2
@@ -5891,7 +5819,7 @@
     "query",
     "rate[json,label-filter]",
     "error-text",
-    "400 with different text: pipeline error: Q for series: Qt find closing Q symbol\", app=..."
+    "400 with different text: pipeline error: Q for series: S"
    ],
    "sources": {
     "repo": 2
@@ -5913,13 +5841,13 @@
      "query": "sum by (level) (count_over_time({namespace=\"prod\"}|json|level!=\"\"[2m]))"
     }
    ],
-   "id": "1597db8f",
+   "id": "7685e76f",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 2
    },
    "queries": 1,
-   "rank": 160,
+   "rank": 158,
    "requests": 2,
    "shapes": {
     "sum[json,label-filter]": 2
@@ -5928,7 +5856,7 @@
     "query",
     "sum[json,label-filter]",
     "error-text",
-    "400 with different text: pipeline error: Q for series: Qt find closing Q symbol\", app=..."
+    "400 with different text: pipeline error: Q for series: S"
    ],
    "sources": {
     "repo": 2
@@ -5950,13 +5878,13 @@
      "query": "topk(3, rate({cluster=\"us-east-1\"} | json [5m]))"
     }
    ],
-   "id": "d86f9503",
+   "id": "09882861",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 2
    },
    "queries": 1,
-   "rank": 161,
+   "rank": 159,
    "requests": 2,
    "shapes": {
     "topk[json]": 2
@@ -5965,7 +5893,7 @@
     "query",
     "topk[json]",
     "error-text",
-    "400 with different text: pipeline error: Q for series: Qt find closing Q symbol\", app=..."
+    "400 with different text: pipeline error: Q for series: S"
    ],
    "sources": {
     "repo": 2
@@ -5987,13 +5915,13 @@
      "query": "rate({app=\"payment-service\",env=\"production\"} | json [5m])"
     }
    ],
-   "id": "74f704b7",
+   "id": "ce0663e5",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 2
    },
    "queries": 1,
-   "rank": 162,
+   "rank": 160,
    "requests": 2,
    "shapes": {
     "rate[json]": 2
@@ -6002,7 +5930,7 @@
     "query",
     "rate[json]",
     "error-text",
-    "400 with different text: pipeline error: Q for series: Qt find closing Q symbol\", app=..."
+    "400 with different text: pipeline error: Q for series: S"
    ],
    "sources": {
     "repo": 2
@@ -6030,7 +5958,7 @@
     "grafana-datasource": 2
    },
    "queries": 1,
-   "rank": 163,
+   "rank": 161,
    "requests": 2,
    "shapes": {
     "sum[json,label-filter]": 2
@@ -6061,13 +5989,13 @@
      "query": "sum by (level) (rate({env=\"production\"} | json [5m]))"
     }
    ],
-   "id": "19bb4804",
+   "id": "21ae399e",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 2
    },
    "queries": 1,
-   "rank": 164,
+   "rank": 162,
    "requests": 2,
    "shapes": {
     "sum[json]": 2
@@ -6076,7 +6004,7 @@
     "query",
     "sum[json]",
     "error-text",
-    "400 with different text: pipeline error: Q for series: Qt find closing Q symbol\", app=..."
+    "400 with different text: pipeline error: Q for series: S"
    ],
    "sources": {
     "repo": 2
@@ -6098,13 +6026,13 @@
      "query": "max by (service_name) (max_over_time({service_name=\"cache-redis\"} | logfmt | unwrap ttl [1m]))"
     }
    ],
-   "id": "ee58e663",
+   "id": "6990d80c",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 2
    },
    "queries": 1,
-   "rank": 165,
+   "rank": 163,
    "requests": 2,
    "shapes": {
     "max[logfmt,unwrap]": 2
@@ -6113,7 +6041,7 @@
     "query",
     "max[logfmt,unwrap]",
     "error-text",
-    "400 with different text: pipeline error: Q for series: '{__error__=Q, __error_details__=QNs\\\": invalid sy"
+    "400 with different text: pipeline error: Q for series: S"
    ],
    "sources": {
     "repo": 2
@@ -6135,13 +6063,13 @@
      "query": "max by (service_name) (max_over_time({service_name=\"auth-service\"} | json | unwrap trace_id [1m]))"
     }
    ],
-   "id": "8687ac7e",
+   "id": "789ba698",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 2
    },
    "queries": 1,
-   "rank": 166,
+   "rank": 164,
    "requests": 2,
    "shapes": {
     "max[json,unwrap]": 2
@@ -6150,7 +6078,7 @@
     "query",
     "max[json,unwrap]",
     "error-text",
-    "400 with different text: pipeline error: Q for series: '{__error__=Q, __error_details__=QNeNaN\\\": invalid"
+    "400 with different text: pipeline error: Q for series: S"
    ],
    "sources": {
     "repo": 2
@@ -6172,13 +6100,13 @@
      "query": "max by (service_name) (max_over_time({service_name=\"auth-service\"} | json | keep service_name, trace_id | unwrap trace_id [1m]))"
     }
    ],
-   "id": "ba125e32",
+   "id": "e0d23d40",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 2
    },
    "queries": 1,
-   "rank": 167,
+   "rank": 165,
    "requests": 2,
    "shapes": {
     "max[json,keep,unwrap]": 2
@@ -6187,7 +6115,7 @@
     "query",
     "max[json,keep,unwrap]",
     "error-text",
-    "400 with different text: pipeline error: Q for series: '{__error__=Q, __error_details__=QNeNaN\\\": invalid"
+    "400 with different text: pipeline error: Q for series: S"
    ],
    "sources": {
     "repo": 2
@@ -6209,13 +6137,13 @@
      "query": "sum by (app) (count_over_time({env=\"production\"} | json | line_format \"{{.method}}\" [5m]))"
     }
    ],
-   "id": "2d2e2fdc",
+   "id": "8e85461b",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 2
    },
    "queries": 1,
-   "rank": 168,
+   "rank": 166,
    "requests": 2,
    "shapes": {
     "sum[json,line_format]": 2
@@ -6224,7 +6152,7 @@
     "query",
     "sum[json,line_format]",
     "error-text",
-    "400 with different text: pipeline error: Q for series: Qt find closing Q symbol\", app=..."
+    "400 with different text: pipeline error: Q for series: S"
    ],
    "sources": {
     "repo": 2
@@ -6246,13 +6174,13 @@
      "query": "sum by (x) (bytes_over_time({env=\"production\"} | json | label_format x=\"{{.app}}\" [5m]))"
     }
    ],
-   "id": "d63105ca",
+   "id": "eed805c3",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 2
    },
    "queries": 1,
-   "rank": 169,
+   "rank": 167,
    "requests": 2,
    "shapes": {
     "sum[json,label_format]": 2
@@ -6261,7 +6189,7 @@
     "query",
     "sum[json,label_format]",
     "error-text",
-    "400 with different text: pipeline error: Q for series: Qt find closing Q symbol\", app=..."
+    "400 with different text: pipeline error: Q for series: S"
    ],
    "sources": {
     "repo": 2
@@ -6283,13 +6211,13 @@
      "query": "stddev(count_over_time({env=\"production\"} | json [5m]))"
     }
    ],
-   "id": "a3a6f6ca",
+   "id": "3f97656a",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 2
    },
    "queries": 1,
-   "rank": 170,
+   "rank": 168,
    "requests": 2,
    "shapes": {
     "stddev[json]": 2
@@ -6298,7 +6226,7 @@
     "query",
     "stddev[json]",
     "error-text",
-    "400 with different text: pipeline error: Q for series: Qt find closing Q symbol\", app=..."
+    "400 with different text: pipeline error: Q for series: S"
    ],
    "sources": {
     "repo": 2
@@ -6320,13 +6248,13 @@
      "query": "sort(rate({service_name=\"payment-service\"} | json [1m]))"
     }
    ],
-   "id": "a84865e8",
+   "id": "7f8ea6f4",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 2
    },
    "queries": 1,
-   "rank": 171,
+   "rank": 169,
    "requests": 2,
    "shapes": {
     "sort[json]": 2
@@ -6335,7 +6263,7 @@
     "query",
     "sort[json]",
     "error-text",
-    "400 with different text: pipeline error: Q for series: Qt find closing Q symbol\", app=..."
+    "400 with different text: pipeline error: Q for series: S"
    ],
    "sources": {
     "repo": 2
@@ -6357,13 +6285,13 @@
      "query": "sum by (x) (count_over_time({env=\"production\"} | json | label_format x=\"{{.app}}\" | x=\"db-postgres\" [5m]))"
     }
    ],
-   "id": "4bd0a4da",
+   "id": "4af67d5b",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 2
    },
    "queries": 1,
-   "rank": 172,
+   "rank": 170,
    "requests": 2,
    "shapes": {
     "sum[json,label_format,label-filter]": 2
@@ -6372,7 +6300,7 @@
     "query",
     "sum[json,label_format,label-filter]",
     "error-text",
-    "400 with different text: pipeline error: Q for series: Qt find closing Q symbol\", app=..."
+    "400 with different text: pipeline error: Q for series: S"
    ],
    "sources": {
     "repo": 2
@@ -6400,7 +6328,7 @@
     "grafana-datasource": 2
    },
    "queries": 1,
-   "rank": 173,
+   "rank": 171,
    "requests": 2,
    "shapes": {
     "count_over_time": 2
@@ -6431,13 +6359,13 @@
      "query": "sum_over_time({service_name=\"payment-service\"} | logfmt | unwrap msg | __error__!=\"\" [5m])"
     }
    ],
-   "id": "d85fadaf",
+   "id": "a6cc2b83",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 2
    },
    "queries": 1,
-   "rank": 174,
+   "rank": 172,
    "requests": 2,
    "shapes": {
     "sum_over_time[logfmt,unwrap,label-filter]": 2
@@ -6446,7 +6374,7 @@
     "query",
     "sum_over_time[logfmt,unwrap,label-filter]",
     "error-text",
-    "400 with different text: pipeline error: Q for series: '{__error__=Q, __error_details__=Qpayment retry\\\":"
+    "400 with different text: pipeline error: Q for series: S"
    ],
    "sources": {
     "repo": 2
@@ -6468,13 +6396,13 @@
      "query": "sum_over_time({service_name=\"payment-service\"} | logfmt | unwrap msg [5m])"
     }
    ],
-   "id": "f30a63d2",
+   "id": "c2284cfe",
    "impact": "grafana-datasource",
    "impacts": {
     "grafana-datasource": 2
    },
    "queries": 1,
-   "rank": 175,
+   "rank": 173,
    "requests": 2,
    "shapes": {
     "sum_over_time[logfmt,unwrap]": 2
@@ -6483,7 +6411,7 @@
     "query",
     "sum_over_time[logfmt,unwrap]",
     "error-text",
-    "400 with different text: pipeline error: Q for series: '{__error__=Q, __error_details__=Qpayment processe"
+    "400 with different text: pipeline error: Q for series: S"
    ],
    "sources": {
     "repo": 2
@@ -6511,7 +6439,7 @@
     "grafana-datasource": 2
    },
    "queries": 1,
-   "rank": 176,
+   "rank": 174,
    "requests": 2,
    "shapes": {
     "sum_over_time[logfmt,unwrap,detected_level,label-filter]": 2
@@ -6548,7 +6476,7 @@
     "grafana-datasource": 2
    },
    "queries": 1,
-   "rank": 177,
+   "rank": 175,
    "requests": 2,
    "shapes": {
     "sum[json,label-filter]": 2
@@ -6586,7 +6514,7 @@
     "grafana-datasource": 1
    },
    "queries": 1,
-   "rank": 178,
+   "rank": 176,
    "requests": 1,
    "shapes": {
     "bytes_rate": 1
@@ -6622,7 +6550,7 @@
     "grafana-datasource": 1
    },
    "queries": 1,
-   "rank": 179,
+   "rank": 177,
    "requests": 1,
    "shapes": {
     "count": 1
@@ -6660,7 +6588,7 @@
     "grafana-datasource": 1
    },
    "queries": 1,
-   "rank": 180,
+   "rank": 178,
    "requests": 1,
    "shapes": {
     "count_over_time[label_format]": 1
@@ -6696,7 +6624,7 @@
     "grafana-datasource": 1
    },
    "queries": 1,
-   "rank": 181,
+   "rank": 179,
    "requests": 1,
    "shapes": {
     "sum[pattern,regexp,keep]": 1
@@ -6734,7 +6662,7 @@
     "grafana-datasource": 1
    },
    "queries": 1,
-   "rank": 182,
+   "rank": 180,
    "requests": 1,
    "shapes": {
     "sort_desc": 1
@@ -6770,7 +6698,7 @@
     "grafana-datasource": 1
    },
    "queries": 1,
-   "rank": 183,
+   "rank": 181,
    "requests": 1,
    "shapes": {
     "max[json]": 1
@@ -6806,7 +6734,7 @@
     "grafana-datasource": 1
    },
    "queries": 1,
-   "rank": 184,
+   "rank": 182,
    "requests": 1,
    "shapes": {
     "min[logfmt,line-filter]": 1
@@ -6844,7 +6772,7 @@
     "grafana-datasource": 1
    },
    "queries": 1,
-   "rank": 185,
+   "rank": 183,
    "requests": 1,
    "shapes": {
     "topk[logfmt,line-filter]": 1
@@ -6882,7 +6810,7 @@
     "grafana-datasource": 1
    },
    "queries": 1,
-   "rank": 186,
+   "rank": 184,
    "requests": 1,
    "shapes": {
     "label_replace[logfmt,line-filter]": 1
@@ -6920,7 +6848,7 @@
     "grafana-datasource": 1
    },
    "queries": 1,
-   "rank": 187,
+   "rank": 185,
    "requests": 1,
    "shapes": {
     "topk[json,label-filter]": 1
@@ -6958,7 +6886,7 @@
     "grafana-datasource": 1
    },
    "queries": 1,
-   "rank": 188,
+   "rank": 186,
    "requests": 1,
    "shapes": {
     "sort_desc[json,unwrap,label-filter]": 1
@@ -6996,7 +6924,7 @@
     "grafana-datasource": 1
    },
    "queries": 1,
-   "rank": 189,
+   "rank": 187,
    "requests": 1,
    "shapes": {
     "label_replace[json,unwrap,label-filter]": 1
@@ -7032,7 +6960,7 @@
     "grafana-datasource": 1
    },
    "queries": 1,
-   "rank": 190,
+   "rank": 188,
    "requests": 1,
    "shapes": {
     "count[logfmt,label-filter]": 1
@@ -7068,7 +6996,7 @@
     "grafana-datasource": 1
    },
    "queries": 1,
-   "rank": 191,
+   "rank": 189,
    "requests": 1,
    "shapes": {
     "stddev[logfmt,label-filter]": 1
@@ -7104,7 +7032,7 @@
     "grafana-datasource": 1
    },
    "queries": 1,
-   "rank": 192,
+   "rank": 190,
    "requests": 1,
    "shapes": {
     "max[json,label-filter,line-filter]": 1
@@ -7142,7 +7070,7 @@
     "grafana-datasource": 1
    },
    "queries": 1,
-   "rank": 193,
+   "rank": 191,
    "requests": 1,
    "shapes": {
     "topk[json,unwrap,label-filter,line-filter]": 1
@@ -7178,7 +7106,7 @@
     "grafana-datasource": 1
    },
    "queries": 1,
-   "rank": 194,
+   "rank": 192,
    "requests": 1,
    "shapes": {
     "min[logfmt,label-filter,line-filter]": 1
@@ -7216,7 +7144,7 @@
     "grafana-datasource": 1
    },
    "queries": 1,
-   "rank": 195,
+   "rank": 193,
    "requests": 1,
    "shapes": {
     "topk[logfmt,label-filter,line-filter]": 1
@@ -7254,7 +7182,7 @@
     "grafana-datasource": 1
    },
    "queries": 1,
-   "rank": 196,
+   "rank": 194,
    "requests": 1,
    "shapes": {
     "label_replace[logfmt,label-filter,line-filter]": 1
@@ -7290,7 +7218,7 @@
     "grafana-datasource": 1
    },
    "queries": 1,
-   "rank": 197,
+   "rank": 195,
    "requests": 1,
    "shapes": {
     "max[json,label_format]": 1
@@ -7326,7 +7254,7 @@
     "grafana-datasource": 1
    },
    "queries": 1,
-   "rank": 198,
+   "rank": 196,
    "requests": 1,
    "shapes": {
     "avg[logfmt,label_format]": 1
@@ -7362,7 +7290,7 @@
     "grafana-datasource": 1
    },
    "queries": 1,
-   "rank": 199,
+   "rank": 197,
    "requests": 1,
    "shapes": {
     "rate[json,line_format]": 1
@@ -7398,7 +7326,7 @@
     "grafana-datasource": 1
    },
    "queries": 1,
-   "rank": 200,
+   "rank": 198,
    "requests": 1,
    "shapes": {
     "avg_over_time[json,line_format,unwrap]": 1
@@ -7434,7 +7362,7 @@
     "grafana-datasource": 1
    },
    "queries": 1,
-   "rank": 201,
+   "rank": 199,
    "requests": 1,
    "shapes": {
     "last_over_time[json,line_format,unwrap]": 1
@@ -7470,7 +7398,7 @@
     "grafana-datasource": 1
    },
    "queries": 1,
-   "rank": 202,
+   "rank": 200,
    "requests": 1,
    "shapes": {
     "sum[json,line_format,unwrap,label-filter]": 1
@@ -7506,7 +7434,7 @@
     "grafana-datasource": 1
    },
    "queries": 1,
-   "rank": 203,
+   "rank": 201,
    "requests": 1,
    "shapes": {
     "avg[json,line_format,unwrap]": 1
@@ -7544,7 +7472,7 @@
     "grafana-datasource": 1
    },
    "queries": 1,
-   "rank": 204,
+   "rank": 202,
    "requests": 1,
    "shapes": {
     "topk[json,line_format,unwrap]": 1
@@ -7582,7 +7510,7 @@
     "grafana-datasource": 1
    },
    "queries": 1,
-   "rank": 205,
+   "rank": 203,
    "requests": 1,
    "shapes": {
     "sort_desc[json,line_format,unwrap]": 1
@@ -7620,7 +7548,7 @@
     "grafana-datasource": 1
    },
    "queries": 1,
-   "rank": 206,
+   "rank": 204,
    "requests": 1,
    "shapes": {
     "label_replace[json,line_format,unwrap]": 1
@@ -7656,7 +7584,7 @@
     "grafana-datasource": 1
    },
    "queries": 1,
-   "rank": 207,
+   "rank": 205,
    "requests": 1,
    "shapes": {
     "max[json,label_format,unwrap,label-filter,line-filter]": 1
@@ -7692,7 +7620,7 @@
     "grafana-datasource": 1
    },
    "queries": 1,
-   "rank": 208,
+   "rank": 206,
    "requests": 1,
    "shapes": {
     "count[json,label_format,unwrap,label-filter,line-filter]": 1
@@ -7730,7 +7658,7 @@
     "grafana-datasource": 1
    },
    "queries": 1,
-   "rank": 209,
+   "rank": 207,
    "requests": 1,
    "shapes": {
     "avg": 1
@@ -7766,7 +7694,7 @@
     "grafana-datasource": 1
    },
    "queries": 1,
-   "rank": 210,
+   "rank": 208,
    "requests": 1,
    "shapes": {
     "sum[logfmt,label-filter]": 1
@@ -7804,7 +7732,7 @@
     "grafana-datasource": 1
    },
    "queries": 1,
-   "rank": 211,
+   "rank": 209,
    "requests": 1,
    "shapes": {
     "sum[label-filter]": 1

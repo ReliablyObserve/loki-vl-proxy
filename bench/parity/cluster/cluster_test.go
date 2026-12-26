@@ -13,8 +13,10 @@ import (
 
 // The golden files of testdata/run-2026-12-26 hold 369 rows of the recorded differential run of 2026-12-26 (every
 // error-text and status cluster, every eighth other cluster, the non-differing rows of each source and verdict, rows
-// with escaped non-ASCII text) and what the Python cluster.py of main wrote for them: clusters.json, report.md and
-// each row's cluster id. The rows are the parity stack's generated data.
+// with escaped non-ASCII text) and what this package writes for them: clusters.json, report.md and each row's cluster
+// id. The Python cluster.py wrote the same files byte for byte before the error templates masked generated values
+// and named series; every id that masking changed is one of the claims the registry moved with it. The rows are the
+// parity stack's generated data.
 const goldenRun = "testdata/run-2026-12-26"
 
 func readFile(t *testing.T, path string) []byte {
@@ -35,7 +37,7 @@ func goldenRows(t *testing.T) []Row {
 	return rows
 }
 
-func TestClustersMatchTheRecordedPythonOutput(t *testing.T) {
+func TestClustersMatchTheGoldenRun(t *testing.T) {
 	rows := goldenRows(t)
 	health, err := Decode(readFile(t, filepath.Join(goldenRun, "health.json")))
 	if err != nil {
@@ -85,6 +87,72 @@ func facet(kind, detail, example, documented string) any {
 func row(query, endpoint string, facets ...any) Row {
 	return Row{"id": query, "source": "seeded", "endpoint": endpoint, "encoding": "categorize",
 		"params": map[string]any{"query": query}, "verdict": "diff", "facets": facets}
+}
+
+func pipelineErrorRow(loki, proxy string) Row {
+	return Row{
+		"endpoint": "query_range", "query": `sum(rate({app="a"} | logfmt | unwrap v [1m]))`, "verdict": "diff",
+		"facets": []any{Facet{"kind": "error-text", "detail": "error text differs", "example": "loki " + loki + " | proxy " + proxy}},
+	}
+}
+
+// Loki names one of the failing series, chosen at random (quality/pipeline-error-series-chosen-at-random), so two
+// runs with the same error name different series. The series is masked only when it is all that differs: the same
+// error type and the same text up to the series on both sides. Anything else keeps its own cluster.
+func TestSeriesIsMaskedOnlyWhenTheTemplatesAgree(t *testing.T) {
+	id := func(r Row) string { return SignatureID(SignatureOf(r)) }
+	const lokiText = `pipeline error: 'SampleExtractionErr' for series: '{app="a", pod="p-1"}'.`
+	sameButSeries := []Row{
+		pipelineErrorRow(lokiText, `pipeline error: 'SampleExtractionErr' for series: '{app="a", pod="p-7"}'.`),
+		pipelineErrorRow(`pipeline error: 'SampleExtractionErr' for series: '{app="a", pod="p-2"}'.`,
+			`pipeline error: 'SampleExtractionErr' for series: '{app="a", pod="p-9", zone="z"}'.`),
+	}
+	if a, b := id(sameButSeries[0]), id(sameButSeries[1]); a != b {
+		t.Errorf("rows that differ only in the named series have ids %s and %s, want one cluster", a, b)
+	}
+	if d := SignatureOf(sameButSeries[0])[3]; !strings.HasSuffix(d, "for series: S") {
+		t.Errorf("detail %q does not mask the series", d)
+	}
+	otherTemplate := []Row{
+		// another error type on the proxy's side
+		pipelineErrorRow(lokiText, `pipeline error: 'LabelFilterErr' for series: '{app="a", pod="p-7"}'.`),
+		// the proxy names no series
+		pipelineErrorRow(lokiText, `pipeline error: 'SampleExtractionErr'.`),
+		// Loki names no series
+		pipelineErrorRow(`pipeline error: 'SampleExtractionErr'.`, `pipeline error: 'SampleExtractionErr' for series: '{app="a", pod="p-7"}'.`),
+		// another text before the series
+		pipelineErrorRow(lokiText, `stats error: 'SampleExtractionErr' for series: '{app="a", pod="p-7"}'.`),
+	}
+	for _, r := range otherTemplate {
+		if a, b := id(r), id(sameButSeries[0]); a == b {
+			t.Errorf("%v merged with the series-only pair (id %s)", r["facets"], a)
+		}
+		if d := SignatureOf(r)[3]; strings.Contains(d, "for series: S") {
+			t.Errorf("detail %q masks a series whose templates differ", d)
+		}
+	}
+	if a, b := id(otherTemplate[0]), id(otherTemplate[3]); a == b {
+		t.Errorf("two different templates share id %s", a)
+	}
+}
+
+func TestDetailMasksGeneratedHexValues(t *testing.T) {
+	for in, want := range map[string]string{
+		"trace 4bf92f3577b34da6 not found":     "trace H not found",
+		"value 1a2b3c":                         "value H",
+		"value 123456 abcdef":                  "value N abcdef", // a digit and a letter, both needed
+		"key deadbeefcafe":                     "key deadbeefcafe",
+		"id 1a2b3":                             "id NaNbN",     // shorter than six: only the number mask
+		"zz4bf92f3577 'ab12cd34' a1b2c3d4e5f6": "zzNbfNfN Q H", // a word holding a non-hex letter is not one
+	} {
+		if got := detailTemplate(in, false); got != want {
+			t.Errorf("detailTemplate(%q) = %q, want %q", in, got, want)
+		}
+	}
+	// The sweep corpus groups by ErrorTemplate, which keeps its masks (quotes and numbers) and no other.
+	if got := ErrorTemplate("trace 4bf92f3577b34da6 not found"); got != "trace NbfNfNbNdaN not found" {
+		t.Errorf("ErrorTemplate masked a hex value: %q", got)
+	}
 }
 
 func TestSameSignatureClustersAndRanksByImpactThenQueries(t *testing.T) {

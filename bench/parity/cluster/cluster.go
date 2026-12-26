@@ -224,17 +224,63 @@ func Primary(fs []Facet) (Facet, []Facet) {
 func detailOf(item Facet) string {
 	detail := pyStr(item["detail"])
 	if k := str(item, "kind"); k == "status" || k == "error-text" {
-		example := pyStr(item["example"])
-		proxyText := example
-		if i := strings.Index(example, " | proxy "); i >= 0 {
-			proxyText = example[i+len(" | proxy "):]
-		}
-		detail = detail + ": " + ErrorTemplate(proxyText)
+		lokiText, proxyText := sides(pyStr(item["example"]))
+		detail = detail + ": " + detailTemplate(proxyText, sameApartFromSeries(lokiText, proxyText))
 	}
 	if truthy(item["documented"]) {
 		detail = detail + " [" + pyStr(item["documented"]) + "]"
 	}
 	return detail
+}
+
+// sides splits a status or error-text facet's example, "loki <text> | proxy <text>", into its two texts (the
+// whole example is the proxy's when it has no " | proxy ").
+func sides(example string) (loki, proxy string) {
+	i := strings.Index(example, " | proxy ")
+	if i < 0 {
+		return "", example
+	}
+	return strings.TrimPrefix(example[:i], "loki "), example[i+len(" | proxy "):]
+}
+
+// seriesMarker opens the series a pipeline error names: "pipeline error: '<type>' for series: '{...}'".
+const seriesMarker = "for series: '{"
+
+// sameApartFromSeries reports whether both sides fail with a pipeline error that names a series, and their texts are
+// the same up to that series: the same error type and template, so only which series is named differs. Loki names
+// one series of those that fail, chosen at random (quality/pipeline-error-series-chosen-at-random), so that part
+// says nothing about the proxy; any other difference keeps its own cluster.
+func sameApartFromSeries(loki, proxy string) bool {
+	l, p := pyLower(loki), pyLower(proxy)
+	i, j := strings.Index(l, seriesMarker), strings.Index(p, seriesMarker)
+	return i >= 0 && j >= 0 && l[:i] == p[:j]
+}
+
+var wordRun = regexp.MustCompile(pyWord + `+`)
+
+// maskHex replaces each word (Python's \b on both sides) of six or more hexadecimal digits holding a letter and a
+// digit with H: a trace id or another generated value that differs on every run.
+func maskHex(text string) string {
+	return wordRun.ReplaceAllStringFunc(text, func(w string) string {
+		if len(w) < 6 || strings.Trim(w, "0123456789abcdef") != "" || !strings.ContainsAny(w, "abcdef") ||
+			!strings.ContainsAny(w, "0123456789") {
+			return w
+		}
+		return "H"
+	})
+}
+
+// detailTemplate is the template of an error text in a cluster's detail: ErrorTemplate with the generated values
+// masked too (maskHex), and with the named series masked (to S) when maskSeries says that series is all the two
+// sides' texts differ in. The sweep corpus groups texts by ErrorTemplate, which stays as it was.
+func detailTemplate(text string, maskSeries bool) string {
+	t := pyLower(text)
+	if maskSeries {
+		t = t[:strings.Index(t, seriesMarker)] + "for series: S"
+	}
+	t = quoted.ReplaceAllLiteralString(maskHex(t), "Q")
+	t = number.ReplaceAllLiteralString(t, "N")
+	return runes(strings.Join(strings.FieldsFunc(t, isPySpace), " "), 80)
 }
 
 // SignatureOf is a differing request's signature: endpoint class, query shape, primary facet kind and detail.

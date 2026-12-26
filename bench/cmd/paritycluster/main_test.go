@@ -53,7 +53,7 @@ func TestRunWritesTheRunFiles(t *testing.T) {
 	}
 	same(t, filepath.Join(dir, "clusters.json"), filepath.Join(golden, "clusters.json"))
 	same(t, filepath.Join(dir, "report.md"), filepath.Join(golden, "report.md"))
-	if want := "369 requests, 211 gap signatures, 1 documented; "; !strings.HasPrefix(out.String(), want) {
+	if want := "369 requests, 209 gap signatures, 1 documented; "; !strings.HasPrefix(out.String(), want) {
 		t.Errorf("stdout %q, want prefix %q", out.String(), want)
 	}
 }

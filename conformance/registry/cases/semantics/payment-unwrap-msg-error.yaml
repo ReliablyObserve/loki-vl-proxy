@@ -34,7 +34,7 @@ gap:
   proxy: The HTTP 400 SampleExtractionErr text differs after logfmt and unwrap.
   planned_test: Replay every linked discovery request with lowering on and off and compare status, error_text against Loki.
   clusters:
-    - '3d2ffb47'
-    - 'c7a6974a'
-    - 'd85fadaf'
-    - 'f30a63d2'
+    - 'c42055d6'
+    - '58612108'
+    - 'a6cc2b83'
+    - 'c2284cfe'
