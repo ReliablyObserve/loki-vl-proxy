@@ -333,18 +333,23 @@ func (p *Proxy) compressAndStorePatternStateSnapshot(ctx context.Context, key st
 	}
 	// A peer takes a value of at most a few MB: a larger snapshot is cached in parts, each under its own key
 	// (spread across the ring), with the key holding how many there are.
-	parts := (len(data) + patternStateSnapshotPart - 1) / patternStateSnapshotPart
+	size := p.patternSnapshotPart
+	if size <= 0 {
+		size = patternStateSnapshotPart
+	}
+	parts := (len(data) + size - 1) / size
 	for i := 0; i < parts; i++ {
-		end := min((i+1)*patternStateSnapshotPart, len(data))
-		p.cache.SetWithTTL(key+"#"+strconv.Itoa(i), data[i*patternStateSnapshotPart:end], p.patternsModel.snapshotTTL())
+		end := min((i+1)*size, len(data))
+		p.cache.SetWithTTL(key+"#"+strconv.Itoa(i), data[i*size:end], p.patternsModel.snapshotTTL())
 	}
 	manifest, _ := json.Marshal(patternStateSnapshotManifest{Parts: parts, Bytes: len(data)})
 	p.cache.SetWithTTL(key, manifest, p.patternsModel.snapshotTTL())
 	p.observeInternalOperation(ctx, "patterns_state_snapshot", "written", 0)
 }
 
-// patternStateSnapshotPart is the most bytes of a snapshot cached under one key (a variable for tests).
-var patternStateSnapshotPart = 4 << 20
+// patternStateSnapshotPart is the most bytes of a snapshot cached under one key; a proxy's own patternSnapshotPart
+// replaces it (a test sets that, never this).
+const patternStateSnapshotPart = 4 << 20
 
 // patternStateSnapshotManifest is what a snapshot's key holds: how many parts the snapshot was cached in, under
 // the key followed by #0, #1 and so on, and its size.
