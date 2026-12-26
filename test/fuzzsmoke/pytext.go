@@ -3,7 +3,6 @@ package main
 import (
 	"errors"
 	"math/big"
-	"os"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -15,8 +14,11 @@ import (
 // so every other file reads text the way the script did.
 
 // readText is Path.read_text(errors="replace"): universal newlines (a lone CR and CRLF become LF).
-func readText(path string) (string, error) {
-	b, err := os.ReadFile(path)
+func readText(path string) (string, error) { return readTextIn("", path) }
+
+// readTextIn is readText for a file below base; a link inside base may point anywhere inside base.
+func readTextIn(base, path string) (string, error) {
+	b, err := readAt(base, path)
 	if err != nil {
 		return "", err
 	}
@@ -79,7 +81,7 @@ func invalidPrefix(b []byte) int {
 
 // readStrict is Path.read_text() with the default strict decoding: invalid UTF-8 is an error.
 func readStrict(path string) (string, error) {
-	b, err := os.ReadFile(path)
+	b, err := readAt("", path)
 	if err != nil {
 		return "", err
 	}

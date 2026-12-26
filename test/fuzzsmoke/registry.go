@@ -82,7 +82,7 @@ func discover(root string) (map[[2]string]bool, error) {
 			full := filepath.Join(dir, e.Name())
 			isDir, isLink := e.IsDir(), e.Type()&fs.ModeSymlink != 0
 			if isLink {
-				if st, err := os.Stat(full); err == nil && st.IsDir() {
+				if st, err := statAt(root, full); err == nil && st.IsDir() {
 					continue // a link to a directory is listed with the directories, never entered
 				}
 			}
@@ -97,7 +97,7 @@ func discover(root string) (map[[2]string]bool, error) {
 			if !strings.HasSuffix(e.Name(), "_test.go") {
 				continue
 			}
-			text, err := readText(full)
+			text, err := readTextIn(root, full)
 			if err != nil {
 				return err
 			}

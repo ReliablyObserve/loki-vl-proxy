@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"fmt"
 	"os"
-	"os/exec"
 	"path"
 	"path/filepath"
 	"sort"
@@ -262,7 +261,7 @@ func (k *Keyer) verifyPackage(pkg string, targets []Target, checkSites bool) ([]
 		}
 	}
 	for _, d := range declared {
-		if _, err := os.Stat(filepath.Join(root, d)); err != nil {
+		if _, err := statAt(root, filepath.Join(root, d)); err != nil {
 			problems = append(problems, fmt.Sprintf("%s: declared input %s does not exist", pkg, d))
 		}
 	}
@@ -291,15 +290,19 @@ func (k *Keyer) verifyPackage(pkg string, targets []Target, checkSites bool) ([]
 		build = append(build, "-cover", "-covermode=count", "-coverpkg="+strings.Join(covered, ","))
 		run = append(run, "-test.coverprofile="+profile)
 	}
-	cmd := exec.Command("go", build...)
-	cmd.Dir = root
+	cmd, err := goCmd(root, build...)
+	if err != nil {
+		return nil, err
+	}
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errb
 	if err := cmd.Run(); err != nil {
 		return append(problems, fmt.Sprintf("%s: the test binary does not build: %s", pkg, tail400(errb.String()))), nil
 	}
-	cmd = exec.Command(binary, run...)
-	cmd.Dir = own
+	cmd, err = testBinaryCmd(tmp, binary, own, run...)
+	if err != nil {
+		return nil, err
+	}
 	out.Reset()
 	errb.Reset()
 	cmd.Stdout, cmd.Stderr = &out, &errb

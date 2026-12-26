@@ -31,9 +31,9 @@ import (
 	"time"
 )
 
-// keyVersion is hashed into every key. The tool's own source is hashed too (self), so a change to it keys every
+// hashScheme is hashed into every key. The tool's own source is hashed too (self), so a change to it keys every
 // target again.
-const keyVersion = "fuzz-smoke-key-go-v1"
+const hashScheme = "fuzz-smoke-go-v1"
 
 //go:embed main.go pytext.go registry.go key.go verify.go run.go
 var sources embed.FS

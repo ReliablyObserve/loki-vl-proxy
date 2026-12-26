@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"math/big"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -91,10 +90,12 @@ type Env struct {
 // DefaultEnv runs the real go and git commands.
 func DefaultEnv(root string, self []byte) Env {
 	return Env{
-		Root: root, KeyVersion: keyVersion, Self: self,
+		Root: root, KeyVersion: hashScheme, Self: self,
 		Go: func(root string, args ...string) (string, error) {
-			cmd := exec.Command("go", args...)
-			cmd.Dir = root
+			cmd, err := goCmd(root, args...)
+			if err != nil {
+				return "", err
+			}
 			var out, errb bytes.Buffer
 			cmd.Stdout, cmd.Stderr = &out, &errb
 			if err := cmd.Run(); err != nil {
@@ -103,8 +104,10 @@ func DefaultEnv(root string, self []byte) Env {
 			return out.String(), nil
 		},
 		Tracked: func(root string) ([]byte, error) {
-			cmd := exec.Command("git", "ls-files", "-z")
-			cmd.Dir = root
+			cmd, err := gitCmd(root, "ls-files", "-z")
+			if err != nil {
+				return nil, err
+			}
 			return cmd.Output()
 		},
 	}
@@ -220,11 +223,11 @@ func (k *Keyer) relUnder(p string) (string, error) {
 }
 
 // entryKind reports how os.walk sorts one directory entry: its directories (a link to one included) and files.
-func entryKind(dir string, e os.DirEntry) (isDir, isLink bool) {
+func entryKind(root, dir string, e os.DirEntry) (isDir, isLink bool) {
 	full := filepath.Join(dir, e.Name())
 	isLink = e.Type()&os.ModeSymlink != 0
 	if isLink {
-		st, err := os.Stat(full)
+		st, err := statAt(root, full)
 		return err == nil && st.IsDir(), true
 	}
 	return e.IsDir(), false
@@ -243,7 +246,8 @@ func (k *Keyer) treeDigest(dir string) (string, error) {
 			}
 			var files, subdirs []string
 			for _, e := range entries {
-				isDir, isLink := entryKind(d, e)
+				isDir, isLink := entryKind(k.root, d, e)
+
 				switch {
 				case isDir && isLink:
 				case isDir:
@@ -268,7 +272,7 @@ func (k *Keyer) treeDigest(dir string) (string, error) {
 						return errDoubt
 					}
 					data = []byte(target)
-				} else if data, err = os.ReadFile(full); err != nil {
+				} else if data, err = readAt(k.root, full); err != nil {
 					return err
 				}
 				h.Write([]byte(rel + "\x00"))
@@ -310,14 +314,14 @@ func (k *Keyer) trackedDigest() (string, error) {
 			}
 			h.Write(raw)
 			h.Write([]byte{0})
-			st, err := os.Stat(filepath.Join(k.root, string(raw)))
+			st, err := statAt(k.root, filepath.Join(k.root, string(raw)))
 			switch {
 			case err != nil:
 				h.Write([]byte("<missing>"))
 			case st.IsDir():
 				return "", errors.New("is a directory")
 			default:
-				data, err := os.ReadFile(filepath.Join(k.root, string(raw)))
+				data, err := readAt(k.root, filepath.Join(k.root, string(raw)))
 				if err != nil {
 					return "", err
 				}
@@ -422,12 +426,12 @@ func (k *Keyer) narrowProblems(dirs []string, own string, sites map[string]*big.
 
 func (k *Keyer) inputDigest(rel string) (any, error) {
 	path := filepath.Join(k.root, rel)
-	st, err := os.Stat(path)
+	st, err := statAt(k.root, path)
 	if err == nil && st.IsDir() {
 		return k.treeDigest(path)
 	}
 	if err == nil && st.Mode().IsRegular() {
-		data, err := os.ReadFile(path)
+		data, err := readAt(k.root, path)
 		if err != nil {
 			return nil, err
 		}

@@ -4,8 +4,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
-	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -34,8 +32,15 @@ type Runner func(cmd []string, dir string) int
 
 // ExecRunner runs the command with the process's own output.
 func ExecRunner(cmd []string, dir string) int {
-	c := exec.Command(cmd[0], cmd[1:]...)
-	c.Dir = dir
+	if len(cmd) == 0 || cmd[0] != "go" {
+		fmt.Fprintln(os.Stderr, "only the go tool runs here:", cmd)
+		return 127
+	}
+	c, err := goCmd(dir, cmd[1:]...)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 127
+	}
 	c.Stdout, c.Stderr = os.Stdout, os.Stderr
 	if err := c.Run(); err != nil {
 		if c.ProcessState != nil {
@@ -94,13 +99,7 @@ func RunShard(w io.Writer, targets []Target, shard, shards int, allowSkip bool, 
 			keys = append(keys, k)
 		}
 		sort.Strings(keys)
-		if err := os.MkdirAll(filepath.Dir(ledgerOut), 0o755); err == nil {
-			err = os.WriteFile(ledgerOut, []byte(strings.Join(keys, "\n")+"\n"), 0o644)
-			if err != nil {
-				fmt.Fprintln(os.Stderr, err)
-				return 1
-			}
-		} else {
+		if err := writeFileAt(ledgerOut, []byte(strings.Join(keys, "\n")+"\n"), 0o644); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			return 1
 		}
