@@ -1,0 +1,37 @@
+id: semantics/shadow-detected-level-grouping
+title: Grouping by detected_level selects a different Redis series
+pending: true
+evidence: needs recording
+proves:
+  - loki_api_v1_query_range
+consumer: explore
+why: |
+  The number of groups agrees but their level labels differ.
+  The discovery run at ea15cb2c records excerpts. Replay each linked shape
+  against identical seeded rows before claiming equality.
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: "sum by (detected_level) (count_over_time({service_name=\"cache-redis-shadow\"}[5m]))"
+    start: "1798289160"
+    end: "1798292760"
+    step: "60"
+  headers:
+    X-Scope-OrgID: '0'
+    X-Loki-Response-Encoding-Flags: categorize-labels
+compare:
+  mode: exact
+  fields: [status, data.result]
+  expect: HTTP 200 and the complete ordered result from Loki 3.7.10 for the same input.
+gap:
+  status: open
+  impact: explore-visible
+  effort: M
+  area: /loki/api/v1/query_range
+  loki: HTTP 200 and the complete ordered result
+  proxy: The number of groups agrees but their level labels differ.
+  planned_test: Replay every linked discovery request with lowering on and off and compare status, data.result against Loki.
+  clusters:
+    - '17ad27df'
+    - 'e4906fc8'

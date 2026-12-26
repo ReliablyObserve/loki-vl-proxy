@@ -47,4 +47,5 @@ gap:
   proxy: 'bare zero is int, zero with a duration unit is duration'
   planned_test: 'TestInferDetectedTypeVariants and TestDetectedFieldsIntegerZeroCacheKeys (internal/proxy), TestVLCapability_DetectedFieldsTypes and TestQuerySemanticsMatrix (test/e2e-compat, VL and semantics groups)'
   clusters:
+    - '47ce9cfd'
     - '5cf9d51c'
