@@ -91,6 +91,7 @@ smoke	internal/proxy	FuzzProxyLifecycleNoGoroutineLeak	12s	-	proxy lifecycle lea
 smoke	internal/proxy	FuzzTopKPerStep	20s	60s	topk and bottomk per step
 smoke	internal/proxy	FuzzQueryRangeWindowLeadWindow	20s	60s	windowed log query first-window read plan
 smoke	internal/proxy	FuzzQueryRangeWindowGridPieces	20s	60s	windowed log query head split window and tail pieces against a cold proxy
+smoke	internal/proxy	FuzzHalfOpenQueryRangeWindows	10s	-	windowed log query windows tile the range from its start up to its end left out
 smoke	internal/proxy	FuzzQueryStepsRoundTrip	12s	-	settled steps parse, merge and write-back
 smoke	internal/proxy	FuzzSlidingWithoutCut	12s	-	sliding sum without cut vs per-stream fold
 smoke	internal/proxy	FuzzQuantileSlider	12s	-	sliding quantile vs window sort
@@ -273,6 +274,8 @@ smoke	internal/cache	FuzzSizingGhostLRU	12s	-	cache sizing ghost LRU bounds
 smoke	internal/proxy	FuzzBuildMetricSeriesEntryMatchesReference	12s	-	labels and key of a stream-grouped stats series against the copying form
 smoke	internal/proxy	FuzzEffectiveStep	12s	-	the effective step of a range metric query past a read bound: anchored as Loki anchors it, every window within the bucket bound, the smallest multiple within twice the finest fitting step
 smoke	internal/queryplan/lower	FuzzParserSkipLowering	12s	-	a sum that needs no label over bare json and logfmt parsers lowers with no stage from its first parser on, to the text of the query without them
+smoke	internal/queryplan/lower	FuzzLogfmtAlikeKeyPattern	12s	-	the repeated-key pattern of a grouping label compiles, stays bounded and matches every spelling Loki reads as the label
+smoke	internal/queryplan/lower	FuzzLogfmtFirstWinsRead	12s	-	the label's read of a plain line that writes its key twice is the first non-empty value of the keys Loki reads as the label
 smoke	internal/proxy	FuzzCompareNatural	12s	-	label value three-way natural order vs the two-way comparison
 smoke	internal/proxy	FuzzLabelValuesEncoding	12s	-	label values answer encoding equals json.Marshal; the decode capacity hint never changes a decoded entry and stays within a fifth of the input
 smoke	internal/proxy	FuzzOperandKeyFilter	12s	-	binary operand key filter: chunking-invariant, keeps exactly the listed series

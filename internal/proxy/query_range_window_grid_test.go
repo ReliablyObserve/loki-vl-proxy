@@ -186,7 +186,7 @@ func gridKept(p *Proxy, key string) bool {
 func gridHeadKeys(t *testing.T, p *Proxy, start time.Time, limit int, direction string) (head, cell string) {
 	t.Helper()
 	req := httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range?query=%7Bapp%3D%22svc%22%7D&direction="+direction, nil)
-	headEnd := start.Truncate(time.Hour).Add(time.Hour).UnixNano() - 1
+	headEnd := start.Truncate(time.Hour).Add(time.Hour).UnixNano() // windows leave their end out
 	view := queryRangeWindow{startNs: start.UnixNano(), endNs: headEnd}
 	c, ok := p.queryRangeHeadCell(view, p.newLogQueryShape(`{app="svc"}`))
 	if !ok {
@@ -581,10 +581,10 @@ func TestQueryRangeWindow_GridPieceBounds(t *testing.T) {
 		head, keep   bool
 		pieces, last int
 	}{
-		{w: queryRangeWindow{h, h + hour - 1}, keep: true},                                      // a split window
-		{w: queryRangeWindow{h, h + hour}, keep: true},                                          // the last one of a whole number of them
-		{w: queryRangeWindow{h + 7, h + hour - 1}, head: true},                                  // a head
-		{w: queryRangeWindow{h + g, h + hour - 1}, head: true, keep: true},                      // a head on the tail grid
+		{w: queryRangeWindow{h, h + hour}, keep: true},                                          // a split window (its end left out)
+		{w: queryRangeWindow{h, h + hour - 1}, keep: true, pieces: 11, last: 1},                 // a tail ending 1 ns before the grid
+		{w: queryRangeWindow{h + 7, h + hour}, head: true},                                      // a head
+		{w: queryRangeWindow{h + g, h + hour}, head: true, keep: true},                          // a head on the tail grid
 		{w: queryRangeWindow{h, h + 23*int64(time.Minute) + 5}, keep: true, pieces: 4, last: 1}, // a tail: 4 pieces and the rest
 		{w: queryRangeWindow{h, h + 20*int64(time.Minute)}, keep: true, pieces: 4},              // a tail ending on the tail grid
 		{w: queryRangeWindow{h, h + 3*int64(time.Minute)}, keep: true},                          // a tail shorter than a piece

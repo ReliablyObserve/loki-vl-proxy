@@ -7,9 +7,76 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `-patterns-loki-retain-for` and `-patterns-loki-max-chunk-age` set the pattern retention and chunk age the proxy's
+  pattern state follows, for a Loki whose pattern ingester is configured with other values than its defaults (3h and
+  1h). Both default to Loki's own values, so a proxy without them answers as before. The state, its snapshot and the
+  peers' state key carry the model, so a fleet never mixes the bytes of two models.
+
 ### Changed
 
 - The pull request perf gate no longer lets an over-base finding pass silently: in the closing judgement (the merged comment and verdict) a cold or warm row above 2x Loki that is slower than the base build beyond noise but was never repeated by the re-measure (a warm row the confirm pass did not replace, a cold row without flushed samples) fails as `worsened` with the note "not re-measured, so not confirmed" (`unconfirmed: true`); before, it stayed `over_base_pending` and disappeared from the comment. On the recorded shards of run 51534751820 the LI6 6h and 24h and LI7 24h rows (both Loki profiles, 24 -> 72 ms against Loki 5 ms) and a P4 3h row are caught from first-pass data alone. `bench/cmd/gate2x -serve` is one process per run (the adapter keeps it open) instead of one per call, and the cold-versus-base check and the merge of the failing findings (`over2x.cold_vs_base`, `merge_failing` with its ratio table) are now Go (`bench/ab/gate`), equal to the Python functions byte for byte on 10266 recorded and forced inputs. A change to the gate's Go command or its registry items now selects `perf-smoke` (`scripts/ci/change_scope.py` rule `J13g`), and `bench/ab/gate/**` and `bench/cmd/gate2x/**` are harness paths for `bench/ab/selection.py`; `over2x.py replay` prints `over_base_pending` and takes `--final`. A cold row of a shape that cannot be re-sampled (`end_offset`: a historical window, two control shapes today) is not judged by the over-base rule, since no re-measure could repeat it. A gate-only pull request needs the `ci-full` label to select perf-smoke (documented in CONTRIBUTING.md and AGENTS.md).
+
+- `-patterns-full-range` now defaults to `false`: a `/loki/api/v1/patterns` range longer than Loki's pattern retention
+  (3h) is answered with the retention's samples alone, as Loki answers it, instead of being charted over the whole
+  range with samples Loki no longer holds. Set `-patterns-full-range=true` to keep the previous whole-range chart; it
+  stays an opt-in difference from Loki. With the default, a cold ask for a selector within
+  `-patterns-state-max-build-lines` builds its state in the request (the cold floor is the VictoriaLogs read plus the
+  mining time) instead of answering from a tier that mines differently.
+
+### Fixed
+
+- A sum by labels over `| logfmt` (also with `--strict` or `--keep-empty`) reads a label whose key a line writes twice,
+  in any spelling Loki turns into the same label (`zone.code=east zone_code=west`), as Loki does: its first non-empty
+  value in line order. The answer had put every such line under one spelling, so a series carried another series'
+  count with the same total (`east 90 / west 30` was `east 60 / west 60`). A line of plain logfmt (bare keys and values)
+  is now read by the one stats read, which takes the label from the line's first non-empty key of the label; a window
+  with another such line (a quoted value or key, an escape, a multibyte key, an unterminated quote) is read line by
+  line with Loki's reader, or, past the distinct-line bound, split into the lines without them (the unchanged fast
+  answer) and the lines with them. The check is one count read per settled hour of the window; its clean verdict is
+  kept. A window the check finds with such lines is remembered by the time of its newest line (a dirty index shared
+  with the other replicas), the distinct-line bound of a moved window is decided from the kept counts of its settled
+  hours, and the check that every line reads alike with and without `--strict` keeps a verdict per settled hour, so a
+  moved or repeated window reads only the part no kept answer covers instead of the whole window again. A window
+  near now keeps the settled part of its newest hour the same way, so a refresh reads only the rows since the last
+  verdict and the rows after the settled edge, and a query the last request found free of such lines is read beside
+  its checks on the next request, so a repeat costs one round of reads.
+- A `/loki/api/v1/patterns` ask over a range wider than Loki's pattern retention, made to a proxy with no state for the
+  selector yet (a restart, a new selector), answered with the patterns of the whole range, several times Loki's set,
+  and kept that answer for a repeat. With `-patterns-full-range=false` the proxy now builds the state in the request
+  when the retention's lines are within `-patterns-state-max-build-lines`, and a read without the state mines only the
+  lines from the hour the retention starts at, as Loki's pattern ingester holds them; an answer read that way while a
+  state exists is not kept for a repeat.
+
+### Performance
+
+- A cold `/loki/api/v1/patterns` ask that builds the pattern state no longer waits for the state's snapshot: it is
+  written after the answer, and only its JSON is made under the tenant's lock; the compression and the cache writes
+  follow it, at gzip's fastest level (any reader reads it, the snapshot format is unchanged). The answer from a state
+  keeps a pattern's steps as pairs until the answer keeps the pattern, so the many patterns under Loki's 30-line
+  minimum no longer each take a row of steps (a state of a million lines and 48,000 streams answers in 42 ms, not
+  131 ms).
+
+## [2.496.0] - 2026-12-25
+
+### Fixed
+
+- A log query over a range the proxy reads in windows (`-query-range-split-interval`, 1h by default) no longer drops
+  the lines at each window's last nanosecond (`hh:59:59.999999999` with hourly windows). Each window ended 1 ns before
+  the next one started and was read from VictoriaLogs with that nanosecond as the end, which VictoriaLogs leaves out, so
+  no window read it: a 3h query answered 306 lines where Loki answers 307. Windows now end where the next one starts,
+  the last one at the request's end, left out as Loki leaves it out. Proven against the Loki engine and real
+  VictoriaLogs v1.49.0 and v1.56.0 (recorded, replayed in CI) for both directions, limits that cut at a window's edge
+  and ranges from 1h to 25h.
+- `/patterns` over a range counted in windows (the counts flow and the sampled flow) counts the lines at each window's
+  last nanosecond too: 181 of 181 lines over 3h on real VictoriaLogs, 178 before. The sampled flow also reads the
+  request's last step whole from the newest window; it extended the oldest window by that step before, so the newest
+  window's last step was cut at the request's end.
+- Answers cached before the fix are not served: `query_range` answers of a log query carry a new key fence
+  (`@window-bounds-v1:`, one cold answer per cached request) and `/patterns` answers move to `patterns:v8:` and
+  `patterns:v7-selector:`. Window cache entries keep their keys: each holds the rows of the bounds in its key, which
+  differ for the windows whose reads changed.
 
 ## [2.495.5] - 2026-12-24
 

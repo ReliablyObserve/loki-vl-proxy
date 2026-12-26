@@ -111,7 +111,7 @@ Semantics, severity, identity and data-quality behaviour the proxy must reproduc
 | identity | `parsed-label-series-identity` — Labels a parser extracts are part of a metric series | 6 | 5 | partial |
 | semantics | `parser-error-and-label-collision` — Parser errors, __error__ and _extracted collisions | 23 | 17 | partial |
 | semantics | `patterns-loki-mining` — /loki/api/v1/patterns answers the patterns Loki's pattern ingester mines, from the lines VictoriaLogs holds | 9 | 13 | partial |
-| resource_control | `peer-cache-fleet-recovery` — With a ring owner down or every cache lost, the fleet answers like Loki from VictoriaLogs | 2 | 11 | partial |
+| resource_control | `peer-cache-fleet-recovery` — With a ring owner down or every cache lost, the fleet answers like Loki from VictoriaLogs | 2 | 13 | partial |
 | resource_control | `peer-cache-fleet-single-flight` — A cold query or query_range key is read from VictoriaLogs once for the fleet, by the key's owner | 5 | 7 | partial |
 | resource_control | `peer-cache-label-values-index` — A replica that lost its disk restores the label-values index from its peers | 1 | 1 | partial |
 | resource_control | `peer-cache-metadata` — Label and detected-field answers are read from the ring owner and the disk tier | 4 | 1 | partial |
@@ -180,6 +180,7 @@ newest weekly run did not re-measure (listed apart in performance.md).
 | `performance/patterns-owner-wait` | 2 | 2.22s (DP3 patterns on a broad level selector, 1h) | 0.43s | 0.03s | 0.16s | — |
 | `performance/patterns-probe-timeout` | 2 | 2.22s (DP3 patterns on a broad level selector, 1h) | 0.43s | 0.03s | 0.16s | — |
 | `semantics/two-parsers-keep-one` | 4 | 2.67s (logfmt then JSON grouped count, 24h) | 1.42s | 0.02s | 0.02s | — |
+| `drilldown/patterns-cold-wide-ask` | 1 | 1.02s (DP2 patterns of an environment, 1h) | 0.18s | 0.09s | 0.20s | — |
 | `drilldown/patterns-dp-environment` | 1 | 1.02s (DP2 patterns of an environment, 1h) | 0.18s | 0.09s | 0.20s | — |
 | `drilldown/patterns-full-range-counts` | 2 | 1.02s (DP2 patterns of an environment, 1h) | 0.18s | 0.09s | 0.20s | — |
 | `drilldown/patterns-one-series-per-level` | 2 | 1.02s (DP2 patterns of an environment, 1h) | 0.18s | 0.09s | 0.20s | — |
