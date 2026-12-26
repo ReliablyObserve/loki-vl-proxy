@@ -5073,7 +5073,7 @@
    ]
   },
   "unwrap-stream-label-ranked": {
-   "description": "A range function over a stream label unwrapped with no parser (`| unwrap version`), alone and under the ranked roots sort, sort_desc, stddev, stdvar, topk and bottomk, bare and wrapped in a sum or max by app (PR for semantics/unwrap-stream-label-dropped-from-series): Loki takes the unwrapped label out of the series, the proxy writes one pipe that does the same, and the ranked roots keep their settled steps and their answer in the cache, so an exact repeat reads nothing from VictoriaLogs and a window moved by a step reads only the new steps. The matrix's cold, repeat and shifted-window rows give those three costs against the base and Loki. The selector is the db-postgres stream, the one stream of the generator's data whose `version` label is a number (15.3); the streams that differ only in the unwrapped label, whose series merge, are pinned by the recorded differential TestUnwrapDroppedMatchesLoki and the fleet test. Run with the control set.",
+   "description": "A range function over a stream label unwrapped with no parser (`| unwrap db`), alone and under the ranked roots sort, sort_desc, stddev, stdvar, topk and bottomk, bare and wrapped in a sum or max by app (PR for semantics/unwrap-stream-label-dropped-from-series): Loki takes the unwrapped label out of the series, the proxy writes one pipe that does the same, and the ranked roots keep their settled steps and their answer in the cache, so an exact repeat reads nothing from VictoriaLogs and a window moved by a step reads only the new steps. The matrix's cold, repeat and shifted-window rows give those three costs against the base and Loki. The selector is the cache-redis stream, the one stream of the generator's data whose `db` label is a number (0, so every sum is 0 and the rows measure the read, the pipe and the cache, not the values); the streams that differ only in the unwrapped label, whose series merge, are pinned by the recorded differential TestUnwrapDroppedMatchesLoki and the fleet test. Run with the control set.",
    "ranges": [
     "1h",
     "6h",
@@ -5082,7 +5082,7 @@
    "shapes": [
     {
      "name": "UR1 sort_desc over a stream label unwrap",
-     "query": "sort_desc(sum_over_time({app=\\\"db-postgres\\\"} | unwrap version [5m]))",
+     "query": "sort_desc(sum_over_time({app=\"cache-redis\"} | unwrap db [5m]))",
      "covers": [
       "semantics/unwrap-stream-label-dropped-from-series",
       "quality/query-range-settled-steps",
@@ -5091,7 +5091,7 @@
     },
     {
      "name": "UR2 sort over a stream label unwrap",
-     "query": "sort(sum_over_time({app=\\\"db-postgres\\\"} | unwrap version [5m]))",
+     "query": "sort(sum_over_time({app=\"cache-redis\"} | unwrap db [5m]))",
      "covers": [
       "semantics/unwrap-stream-label-dropped-from-series",
       "quality/query-range-settled-steps",
@@ -5100,7 +5100,7 @@
     },
     {
      "name": "UR3 stddev over a stream label unwrap",
-     "query": "stddev(sum_over_time({app=\\\"db-postgres\\\"} | unwrap version [5m]))",
+     "query": "stddev(sum_over_time({app=\"cache-redis\"} | unwrap db [5m]))",
      "covers": [
       "semantics/unwrap-stream-label-dropped-from-series",
       "quality/query-range-settled-steps",
@@ -5109,7 +5109,7 @@
     },
     {
      "name": "UR4 stdvar over a stream label unwrap",
-     "query": "stdvar(sum_over_time({app=\\\"db-postgres\\\"} | unwrap version [5m]))",
+     "query": "stdvar(sum_over_time({app=\"cache-redis\"} | unwrap db [5m]))",
      "covers": [
       "semantics/unwrap-stream-label-dropped-from-series",
       "quality/query-range-settled-steps",
@@ -5118,7 +5118,7 @@
     },
     {
      "name": "UR5 topk over a stream label unwrap",
-     "query": "topk(3, sum_over_time({app=\\\"db-postgres\\\"} | unwrap version [5m]))",
+     "query": "topk(3, sum_over_time({app=\"cache-redis\"} | unwrap db [5m]))",
      "covers": [
       "semantics/unwrap-stream-label-dropped-from-series",
       "quality/query-range-settled-steps",
@@ -5127,7 +5127,7 @@
     },
     {
      "name": "UR6 bottomk over a stream label unwrap",
-     "query": "bottomk(3, sum_over_time({app=\\\"db-postgres\\\"} | unwrap version [5m]))",
+     "query": "bottomk(3, sum_over_time({app=\"cache-redis\"} | unwrap db [5m]))",
      "covers": [
       "semantics/unwrap-stream-label-dropped-from-series",
       "quality/query-range-settled-steps",
@@ -5136,7 +5136,7 @@
     },
     {
      "name": "UR7 sort_desc over a sum by app of a stream label unwrap",
-     "query": "sort_desc(sum by (app) (sum_over_time({app=\\\"db-postgres\\\"} | unwrap version [5m])))",
+     "query": "sort_desc(sum by (app) (sum_over_time({app=\"cache-redis\"} | unwrap db [5m])))",
      "covers": [
       "semantics/unwrap-stream-label-dropped-from-series",
       "quality/query-range-settled-steps",
@@ -5145,7 +5145,7 @@
     },
     {
      "name": "UR8 stddev over a max by app of a stream label unwrap",
-     "query": "stddev(max by (app) (max_over_time({app=\\\"db-postgres\\\"} | unwrap version [5m])))",
+     "query": "stddev(max by (app) (max_over_time({app=\"cache-redis\"} | unwrap db [5m])))",
      "covers": [
       "semantics/unwrap-stream-label-dropped-from-series",
       "quality/query-range-settled-steps",
@@ -5154,7 +5154,7 @@
     },
     {
      "name": "UR9 sum_over_time of a stream label unwrap, no ranking",
-     "query": "sum_over_time({app=\\\"db-postgres\\\"} | unwrap version [5m])",
+     "query": "sum_over_time({app=\"cache-redis\"} | unwrap db [5m])",
      "covers": [
       "semantics/unwrap-stream-label-dropped-from-series",
       "quality/query-range-settled-steps",
