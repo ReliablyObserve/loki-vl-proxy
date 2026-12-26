@@ -1,12 +1,12 @@
 # Repository inputs of the fuzz smoke targets beyond their package closure.
 #
-# scripts/ci/fuzz_smoke.py keys each target on the in-module directories its test
+# test/fuzzsmoke keys each target on the in-module directories its test
 # binary is built from. A package whose code shows an escape (a "../ path,
 # runtime.Caller, os.Getwd, os.Executable, exec.Command) is keyed on the whole
 # tracked tree, unless it is listed here: then its key is those directories plus
 # the inputs below and this file.
 #
-# `python3 scripts/ci/fuzz_smoke.py verify` (run by the lint job's unit tests)
+# `go run ./test/fuzzsmoke verify` (a lint job step)
 # runs the seed corpus of every listed package's smoke targets with
 # -test.testlogfile and fails when a run reads a repository path outside the
 # package's directories and its inputs, when an input is not read, or when a

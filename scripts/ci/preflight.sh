@@ -326,7 +326,7 @@ race_shard() {
   capped go test -race -timeout=12m -run "$regex" ./internal/proxy/
 }
 
-# One smoke target as scripts/ci/fuzz_smoke.py runs it (Target.command).
+# One smoke target as test/fuzzsmoke runs it (Target.Command).
 fuzz_target() {
   local extra=""
   if [ "$4" != "-" ]; then extra="-timeout=$4"; fi
@@ -338,7 +338,7 @@ fuzz_target() {
 step "gofmt -s" check_gofmt
 step "sync observability assets" ./scripts/ci/sync_observability_assets.sh --check
 step "changelog gate (vs $BASE)" gate_changelog
-step "fuzz target list" python3 scripts/ci/fuzz_smoke.py check
+step "fuzz target list" go run ./test/fuzzsmoke check
 
 $HELPER unittests > "$WORK/unittests.txt"
 while IFS= read -r line; do
@@ -362,6 +362,9 @@ if [ "$PLAN_COMPOSE" -eq 1 ]; then
 fi
 if [ "$PLAN_BENCH" -eq 1 ] || [ "$MODE" = full ]; then
   step "bench module vet + race tests" sh -c 'cd bench && go vet ./... && go test ./... -count=1 -race'
+fi
+if [ "$MODE" = full ]; then
+  step "fuzz smoke inputs" go run ./test/fuzzsmoke verify
 fi
 
 if [ "$MODE" != quick ]; then
@@ -410,7 +413,7 @@ if [ "$FUZZ" -eq 1 ]; then
   fuzz_pkgs=""
   if [ "$MODE" != full ]; then fuzz_pkgs="$(for p in $PLAN_PKGS; do printf '%s ' "${p#./}"; done)"; fi
   # shellcheck disable=SC2086
-  $HELPER fuzz-targets --packages $fuzz_pkgs > "$WORK/fuzz.tsv"
+  go run ./test/fuzzsmoke targets $fuzz_pkgs > "$WORK/fuzz.tsv"
   if [ ! -s "$WORK/fuzz.tsv" ]; then
     skip "fuzz" "no smoke target in the packages touched"
   fi

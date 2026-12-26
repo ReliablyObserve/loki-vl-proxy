@@ -668,7 +668,10 @@ JOB_MAP = [
     # the same script and weights.
     ("J6s", ("scripts/ci/test_shards.py", "scripts/ci/test-shard-weights.tsv"),
      UNIT_JOBS | CONFORMANCE_JOBS | REPORT_JOBS | _qualified("ci", ("race-stress-shard", "race-stress"))),
-    ("J7", ("scripts/ci/fuzz_smoke.py", "scripts/ci/fuzz_smoke_targets.tsv", "scripts/ci/fuzz_smoke_inputs.tsv"), FUZZ_JOBS),
+    ("J7", ("scripts/ci/fuzz_smoke_targets.tsv", "scripts/ci/fuzz_smoke_inputs.tsv"), FUZZ_JOBS),
+    # The command is Go: its own tests run with the unit tests, its checks and shards with the fuzz jobs, and the
+    # conformance gate reads the `// conformance:` ids of its tests.
+    ("J7g", ("test/fuzzsmoke/**",), FUZZ_JOBS | UNIT_JOBS | CONFORMANCE_JOBS),
     ("J8", ("scripts/ci/race_sensitive_tests.sh", "scripts/ci/check_local_proof_pr.py"), CONFORMANCE_JOBS),
     ("J9", ("scripts/ci/pr_quality_report.py", "scripts/ci/quality_scope.py",
             "scripts/ci/quality_comparison.py", "scripts/ci/query_semantics_comment.py"), REPORT_JOBS),
