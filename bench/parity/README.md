@@ -69,6 +69,12 @@ markdown); an open, owner-kept, documented or upstream case left with no cluster
 status is never changed by the script. It refuses a run with no cluster, a partial run or a corpus source that sent
 no request.
 
+The same ownership rule runs with the unit tests: `TestParityDiscoveryClustersHaveOneOwner` (`test/registry`) fails
+while a cluster of `parity-discovery.json` is claimed by no case or by more than one, or a case claims a cluster the
+run does not hold. It reports the same problems as `parity_gaps.py --check`. The refresh pull request therefore fails
+the required `test` check until every new cluster has a case. The conformance job also checks this, but it runs
+after the unit tests and is not a required check.
+
 ## Corpus breadth
 
 The corpus is the same size or larger than the one that read Loki's test files (the run of 2026-11-07, kept as
