@@ -25,6 +25,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A sum by labels over `| logfmt` (also with `--strict` or `--keep-empty`) reads a label whose key a line writes twice,
+  in any spelling Loki turns into the same label (`zone.code=east zone_code=west`), as Loki does: its first non-empty
+  value in line order. The answer had put every such line under one spelling, so a series carried another series'
+  count with the same total (`east 90 / west 30` was `east 60 / west 60`). A line of plain logfmt (bare keys and values)
+  is now read by the one stats read, which takes the label from the line's first non-empty key of the label; a window
+  with another such line (a quoted value or key, an escape, a multibyte key, an unterminated quote) is read line by
+  line with Loki's reader, or, past the distinct-line bound, split into the lines without them (the unchanged fast
+  answer) and the lines with them. The check is one count read per settled hour of the window; its clean verdict is
+  kept. A window the check finds with such lines is remembered by the time of its newest line (a dirty index shared
+  with the other replicas), the distinct-line bound of a moved window is decided from the kept counts of its settled
+  hours, and the check that every line reads alike with and without `--strict` keeps a verdict per settled hour, so a
+  moved or repeated window reads only the part no kept answer covers instead of the whole window again. A window
+  near now keeps the settled part of its newest hour the same way, so a refresh reads only the rows since the last
+  verdict and the rows after the settled edge, and a query the last request found free of such lines is read beside
+  its checks on the next request, so a repeat costs one round of reads.
 - A `/loki/api/v1/patterns` ask over a range wider than Loki's pattern retention, made to a proxy with no state for the
   selector yet (a restart, a new selector), answered with the patterns of the whole range, several times Loki's set,
   and kept that answer for a repeat. With `-patterns-full-range=false` the proxy now builds the state in the request
