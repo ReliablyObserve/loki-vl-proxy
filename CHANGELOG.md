@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The size of the parts a pattern state snapshot is cached in is a setting of the proxy instead of a package variable, so a test that changes it no longer races with a snapshot written in the background. The answers and the size used by default (4 MiB) are unchanged.
 - A `/loki/api/v1/patterns` ask over a range wider than Loki's pattern retention, made to a proxy with no state for the
   selector yet (a restart, a new selector), answered with the patterns of the whole range, several times Loki's set,
   and kept that answer for a repeat. With `-patterns-full-range=false` the proxy now builds the state in the request
