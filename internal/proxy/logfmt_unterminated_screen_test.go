@@ -110,10 +110,10 @@ func logfmtOtherOpenClass(line string) string {
 		case seen[key]:
 			return "repeated_key"
 		}
-		seen[key] = true
 		if i >= len(line) || line[i] != '=' {
-			continue
+			continue // a bare key: a valued one after it is read alike by both readers
 		}
+		seen[key] = true
 		i++
 		if i < len(line) && line[i] == '"' {
 			j, closed := i+1, false
@@ -268,7 +268,7 @@ func TestLogfmtUnterminatedQuoteScreenCoversEveryDifference(t *testing.T) {
 				matched[i] = true
 			}
 			var missed []string
-			differing, covered, falsePositives := 0, 0, 0
+			differing, covered, alike, falsePositives := 0, 0, 0, 0
 			others := map[string]int{}
 			for i, line := range lines {
 				loki := logfmtUnterminatedRead{}
@@ -288,6 +288,10 @@ func TestLogfmtUnterminatedQuoteScreenCoversEveryDifference(t *testing.T) {
 				switch class := logfmtOtherOpenClass(line); {
 				case matched[i]:
 					covered++
+				case class == "repeated_key" && alikeScreenMatches(line):
+					// the grouping label's key written twice: the alike-key screen's lines (logfmt_alike_split.go), asked
+					// beside this one for a sum by that label
+					alike++
 				case class != "":
 					others[class]++
 				default:
@@ -312,7 +316,7 @@ func TestLogfmtUnterminatedQuoteScreenCoversEveryDifference(t *testing.T) {
 			if covered < 500 {
 				t.Fatalf("%d covered differences: the table no longer holds unterminated quotes", covered)
 			}
-			t.Logf("%s: %d lines, %d differ: %d matched by the candidates, others of an open class %v; %d matched lines are read alike", version.name, len(lines), differing, covered, others, falsePositives)
+			t.Logf("%s: %d lines, %d differ: %d matched by the candidates, %d by the alike-key screen, others of an open class %v; %d matched lines are read alike", version.name, len(lines), differing, covered, alike, others, falsePositives)
 		})
 	}
 }
@@ -351,4 +355,38 @@ func writeLogfmtUnterminatedRecording(t *testing.T, rec logfmtVLRecording) {
 	if err := os.WriteFile(logfmtUnterminatedVLRecordingPath, buf.Bytes(), 0o644); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// writtenKeys are the keys a logfmt line writes: the name at the start of each space-separated token, before its `=`
+// or bare.
+func writtenKeys(line string) []string {
+	var keys []string
+	for _, tok := range strings.Fields(line) {
+		name, _, _ := strings.Cut(tok, "=")
+		if name != "" && groupableName.MatchString(name) {
+			keys = append(keys, name)
+		}
+	}
+	return keys
+}
+
+// alikeScreenMatches reports whether the alike-key screen (lower.LogfmtAlikeKeyPattern) of every key line writes twice
+// matches line: the line's repeated key is the screen's, whatever else of the line is another open class's.
+func alikeScreenMatches(line string) bool {
+	seen := map[string]int{}
+	for _, name := range writtenKeys(line) {
+		seen[name]++
+	}
+	repeated := 0
+	for name, n := range seen {
+		if n < 2 {
+			continue
+		}
+		repeated++
+		pattern, ok := lower.LogfmtAlikeKeyPattern([]string{name})
+		if !ok || !regexp.MustCompile(pattern).MatchString(line) {
+			return false
+		}
+	}
+	return repeated > 0
 }

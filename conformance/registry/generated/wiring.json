@@ -327,6 +327,9 @@
       "internal/proxy/drilldown_budget_gates_test.go",
       "internal/proxy/drilldown_budget_harness_test.go"
     ],
+    "drilldown/patterns-cold-wide-ask": [
+      "internal/proxy/patterns_chunks_test.go"
+    ],
     "drilldown/patterns-counts-tier-step-buckets": [
       "internal/proxy/patterns_multitenant_version_test.go",
       "internal/proxy/patterns_sample_end_test.go",
@@ -1480,6 +1483,8 @@
       "test/e2e-fleet/inventory_warm_tenant_restore_test.go",
       "test/e2e-fleet/logfmt_flag_screen_test.go",
       "test/e2e-fleet/peer_cache_proof_test.go",
+      "test/e2e-fleet/peer_logfmt_dirty_index_test.go",
+      "test/e2e-fleet/peer_logfmt_line_bound_edge_test.go",
       "test/e2e-fleet/peer_push_replay_test.go",
       "test/e2e-fleet/stream_label_names_test.go"
     ],
@@ -1793,7 +1798,8 @@
     ],
     "quality/logfmt-flag-screen-clean-verdicts": [
       "internal/proxy/logfmt_flag_screen_cache_test.go",
-      "test/e2e-fleet/logfmt_flag_screen_test.go"
+      "test/e2e-fleet/logfmt_flag_screen_test.go",
+      "test/e2e-fleet/peer_logfmt_dirty_index_test.go"
     ],
     "quality/logfmt-line-read-early-start": [
       "internal/proxy/logfmt_identity_early_test.go",
@@ -2952,7 +2958,13 @@
       "internal/querycorpus/numeric_filter_error_metric_loki_diff_test.go"
     ],
     "semantics/logfmt-duplicate-key-first-wins": [
-      "internal/querycorpus/logfmt_duplicate_keys_loki_diff_test.go"
+      "internal/proxy/logfmt_alike_split_test.go",
+      "internal/proxy/logfmt_flag_screen_cache_test.go",
+      "internal/proxy/logfmt_unterminated_route_test.go",
+      "internal/querycorpus/logfmt_duplicate_keys_loki_diff_test.go",
+      "internal/queryplan/lower/logfmt_alike_keys_test.go",
+      "test/e2e-fleet/peer_logfmt_dirty_index_test.go",
+      "test/e2e-fleet/peer_logfmt_line_bound_edge_test.go"
     ],
     "semantics/logfmt-existence-filter-ungrouped-sum": [
       "internal/proxy/ordered_json_vector_cache_test.go",
@@ -4745,7 +4757,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 996,
+  "registry_items": 998,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -6509,6 +6521,9 @@
     "internal/proxy/log_sites_test.go": [
       "observability-slow-query-log"
     ],
+    "internal/proxy/logfmt_alike_split_test.go": [
+      "semantics/logfmt-duplicate-key-first-wins"
+    ],
     "internal/proxy/logfmt_filter_class_test.go": [
       "semantics/logfmt-filter-native-guards"
     ],
@@ -6523,7 +6538,8 @@
       "semantics/logfmt-strict-parser-error-not-raised"
     ],
     "internal/proxy/logfmt_flag_screen_cache_test.go": [
-      "quality/logfmt-flag-screen-clean-verdicts"
+      "quality/logfmt-flag-screen-clean-verdicts",
+      "semantics/logfmt-duplicate-key-first-wins"
     ],
     "internal/proxy/logfmt_identity_early_test.go": [
       "quality/logfmt-line-read-early-start",
@@ -6585,6 +6601,7 @@
       "quality/logfmt-parse-risk-candidates"
     ],
     "internal/proxy/logfmt_unterminated_route_test.go": [
+      "semantics/logfmt-duplicate-key-first-wins",
       "semantics/logfmt-unterminated-quote-ends-line"
     ],
     "internal/proxy/logfmt_unterminated_screen_test.go": [
@@ -7148,6 +7165,7 @@
       "semantics/patterns-stop-when-the-client-leaves"
     ],
     "internal/proxy/patterns_chunks_test.go": [
+      "drilldown/patterns-cold-wide-ask",
       "drilldown/patterns-dp-environment",
       "drilldown/patterns-dp-level-selector",
       "drilldown/patterns-dp-service-plain",
@@ -9114,6 +9132,9 @@
     "internal/queryplan/lower/log_screen_test.go": [
       "architecture-syntax-package-layering"
     ],
+    "internal/queryplan/lower/logfmt_alike_keys_test.go": [
+      "semantics/logfmt-duplicate-key-first-wins"
+    ],
     "internal/queryplan/lower/logfmt_identity_screen_test.go": [
       "semantics/logfmt-unterminated-quote-ends-line",
       "semantics/logfmt-without-parsed-labels-dropped",
@@ -10549,6 +10570,15 @@
       "quality/index-volume-settled-segments",
       "quality/query-range-settled-steps"
     ],
+    "test/e2e-fleet/peer_logfmt_dirty_index_test.go": [
+      "peer-cache-fleet-recovery",
+      "quality/logfmt-flag-screen-clean-verdicts",
+      "semantics/logfmt-duplicate-key-first-wins"
+    ],
+    "test/e2e-fleet/peer_logfmt_line_bound_edge_test.go": [
+      "peer-cache-fleet-recovery",
+      "semantics/logfmt-duplicate-key-first-wins"
+    ],
     "test/e2e-fleet/peer_push_replay_test.go": [
       "peer-cache-fleet-recovery",
       "peer-cache-push-replay"
@@ -10686,7 +10716,7 @@
       "vl-surface-scan"
     ]
   },
-  "tests_with_markers": 1303,
+  "tests_with_markers": 1307,
   "unknown_ids": {},
   "unwired_items": [
     "ab-over-base-gate",
@@ -10796,6 +10826,7 @@
     "semantics/log-entries-differ-same-count",
     "semantics/log-line-format-function-catalog-rejections",
     "semantics/logfmt-drop-error-offset-count-failure",
+    "semantics/logfmt-duplicate-key-residuals",
     "semantics/logfmt-filter-class-route-outside-plan",
     "semantics/logfmt-identity-plan-delegated",
     "semantics/logfmt-keep-empty-json-token-labels",
@@ -10865,5 +10896,5 @@
     "versions/capabilities-floor-vs-matrix",
     "versions/rejected-stats-query-wording-vl-1.47"
   ],
-  "wired_items": 706
+  "wired_items": 707
 }
