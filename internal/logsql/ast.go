@@ -261,12 +261,20 @@ type Sequence struct {
 	Parts []string
 }
 
-func (s Sequence) String() string {
-	quoted := make([]string, len(s.Parts))
-	for i, p := range s.Parts {
-		quoted[i] = quoteLogsQL(p)
+func (s Sequence) String() string { return string(s.appendTo(make([]byte, 0, 64))) }
+
+func (s Sequence) appendTo(b []byte) []byte {
+	if s.Field != "" {
+		b = append(append(b, s.Field...), ':')
 	}
-	return fieldPrefix(s.Field) + "seq(" + strings.Join(quoted, ",") + ")"
+	b = append(b, "seq("...)
+	for i, p := range s.Parts {
+		if i > 0 {
+			b = append(b, ',')
+		}
+		b = appendQuoteLogsQL(b, p)
+	}
+	return append(b, ')')
 }
 func (s Sequence) filterExpr() {}
 
@@ -1360,6 +1368,10 @@ func appendStatsFunc(b []byte, f StatsFunc) []byte {
 		name, field = "max(", f.Field
 	case Avg:
 		name, field = "avg(", f.Field
+	case SumLen:
+		name, field = "sum_len(", f.Field
+	case CountEmpty:
+		name, field = "count_empty(", f.Field
 	default:
 		return append(b, f.String()...)
 	}

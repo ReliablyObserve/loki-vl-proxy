@@ -147,7 +147,7 @@ var evaluatedShadowQueries = []struct{ query, want string }{
 	{`stddev by (route) (count_over_time({app=~".+"} | regexp "route=(?P<route>\\S+)" [1m]))`, "native_proxy_evaluated VectorAgg stddev"},
 	// A pattern with a named placeholder: the plan's operand carries the capture markers the route's text does not
 	// (semantics/pattern-empty-capture-label), so the route is the one that differs.
-	{`stdvar(count_over_time({app=~".+"} | pattern "<_> route=<route> <_>" [1m])) by (route)`, "known_divergence VectorAgg stdvar"},
+	{`stdvar(count_over_time({app=~".+"} | pattern "<_> route=<route> <_>" [1m])) by (route)`, "not_lowered VectorAgg stddev parsed label cost"},
 	{`stddev by (route) (sum by (route, pod) (rate({app=~".+"} | logfmt [1m])))`, "native_proxy_evaluated VectorAgg stddev"},
 	// An unwrapped value under the rewrite stays with the translator.
 	{`stddev by (route) (last_over_time({app=~".+"} | logfmt | unwrap n [1m]))`, "not_lowered VectorAgg stddev parsed label operand"},

@@ -238,8 +238,17 @@ const captureMarkerPrefix = logsql.CaptureMarkerPrefix
 // captureMarker is the marker field of a stage, from the text of its regexp or pattern: two stages with one text
 // share it, and set the same labels.
 func captureMarker(pattern string) string {
-	// FNV-1a over the pattern's bytes (hash/fnv's New64a, inlined: one allocation for the field's name, none for
-	// the hash), the eight bytes big-endian in hex after the prefix.
+	buf := captureMarkerBuf(pattern)
+	return string(buf[:])
+}
+
+// captureMarkerLen is the length of a stage's marker field: the prefix and sixteen hex digits.
+const captureMarkerLen = len(captureMarkerPrefix) + 16
+
+// captureMarkerBuf is captureMarker's text in a fixed buffer, with no allocation.
+func captureMarkerBuf(pattern string) [captureMarkerLen]byte {
+	// FNV-1a over the pattern's bytes (hash/fnv's New64a, inlined), the eight bytes big-endian in hex after the
+	// prefix.
 	h := uint64(14695981039346656037)
 	for i := 0; i < len(pattern); i++ {
 		h ^= uint64(pattern[i])
@@ -247,10 +256,10 @@ func captureMarker(pattern string) string {
 	}
 	var sum [8]byte
 	binary.BigEndian.PutUint64(sum[:], h)
-	var buf [len(captureMarkerPrefix) + 2*len(sum)]byte
+	var buf [captureMarkerLen]byte
 	copy(buf[:], captureMarkerPrefix)
 	hex.Encode(buf[len(captureMarkerPrefix):], sum[:])
-	return string(buf[:])
+	return buf
 }
 
 // tailMarker is the marker field of the k-th tail of a stage whose marker base is base.

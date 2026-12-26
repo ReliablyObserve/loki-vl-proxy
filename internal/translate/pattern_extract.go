@@ -1,6 +1,7 @@
 package translate
 
 import (
+	"strconv"
 	"strings"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
@@ -28,6 +29,16 @@ type patternParts struct {
 	lits  []string
 }
 
+// named reports whether a placeholder has a name.
+func (p patternParts) named() bool {
+	for _, n := range p.names {
+		if n != "" {
+			return true
+		}
+	}
+	return false
+}
+
 // parsePatternParts reads a pattern; ok is false for a text with no placeholder or with two in a row (Loki rejects
 // both).
 func parsePatternParts(text string) (patternParts, bool) {
@@ -40,7 +51,8 @@ func parsePatternParts(text string) (patternParts, bool) {
 		}
 	}
 	if n > 0 {
-		p.names, p.lits = make([]string, 0, n), make([]string, 0, n)
+		buf := make([]string, 2*n)
+		p.names, p.lits = buf[:0:n], buf[n:n:2*n]
 	}
 	i := 0
 	p.lead, i = patternLiteral(text, 0)
@@ -90,7 +102,7 @@ func isTokenByte(c byte) bool {
 // VictoriaLogs runs the text searches of the condition only on the rows the first filter keeps, so the markers cost
 // a text search on the rows whose placeholder is empty alone (measured at 8-10% of the extract pipe on a corpus
 // where none is, against 70-190% for a search over every row).
-func (p patternParts) extractPipes(base string) ([]logsql.Pipe, CaptureSet) {
+func (p patternParts) extractPipes(baseBuf [captureMarkerLen]byte) ([]logsql.Pipe, CaptureSet) {
 	n := len(p.lits)
 	if p.lits[n-1] == "" {
 		n-- // a placeholder at the end: no literal after it
@@ -114,48 +126,137 @@ func (p patternParts) extractPipes(base string) ([]logsql.Pipe, CaptureSet) {
 	held := func(marker string) logsql.FilterExpr {
 		return logsql.FieldFilter{Field: marker, Op: logsql.FieldOpExact, Value: "1"}
 	}
+	// notHeld is NOT held(marker) as one node (FieldFilter.Negate prints the NOT).
+	notHeld := func(marker string) logsql.FilterExpr {
+		return logsql.FieldFilter{Field: marker, Op: logsql.FieldOpExact, Value: "1", Negate: true}
+	}
+	// seq is the filter on the line holding the first count literals in order, boxed once per count: a repair marker
+	// and the next placeholder's marker share it.
+	var seqBuf [8]logsql.FilterExpr
+	seqFilters := seqBuf[:0]
+	if n+1 > len(seqBuf) {
+		seqFilters = make([]logsql.FilterExpr, n+1)
+	} else {
+		seqFilters = seqBuf[:n+1]
+	}
+	seq := func(count int) logsql.FilterExpr {
+		if seqFilters[count] == nil {
+			seqFilters[count] = logsql.Sequence{Parts: p.lits[:count]}
+		}
+		return seqFilters[count]
+	}
 	// markerPipe writes marker where the placeholder i is empty and the line holds the first count literals in order.
 	markerPipe := func(marker string, i, count int) logsql.Pipe {
-		return logsql.PipeFormat{Template: "1", ResultField: marker, If: logsql.AndExpr{Left: empty(i), Right: logsql.Sequence{Parts: p.lits[:count]}}}
+		return logsql.PipeFormat{Template: "1", ResultField: marker, If: logsql.AndExpr{Left: empty(i), Right: seq(count)}}
 	}
-	set := CaptureSet{Always: true, Names: make([]string, 0, len(p.names)), Tails: make([]CaptureTail, 0, n)}
-	if named(0) {
+	// The marker fields of the stage in one string: the repair marker of a placeholder (its tail marker and an r)
+	// for a repaired one, the tail marker alone for the last; markers is the text, at the offsets of markerAt.
+	markers := p.markerText(baseBuf, n, named)
+	base := markers[:captureMarkerLen]
+	markerAt := func(i int) (tail, repair string) {
+		for k, off := 0, captureMarkerLen; off < len(markers); k++ {
+			if !named(k) {
+				continue
+			}
+			end := off + len(base) + 1 + digits(k)
+			if k == i {
+				if end < len(markers) && markers[end] == 'r' {
+					return markers[off:end], markers[off : end+1]
+				}
+				return markers[off:end], ""
+			}
+			if end < len(markers) && markers[end] == 'r' {
+				end++
+			}
+			off = end
+		}
+		return "", ""
+	}
+	// The set's names are the placeholders' when every one is named (the names slice as it is), else the named ones.
+	set := CaptureSet{Always: true, Names: p.names, Tails: make([]CaptureTail, 0, n)}
+	for i := range p.names {
+		if !named(i) {
+			set.Names = make([]string, 0, len(p.names))
+			break
+		}
+	}
+	if len(set.Names) == 0 && named(0) {
 		set.Names = append(set.Names, p.names[0])
 	}
+	allNamed := len(set.Names) == len(p.names)
 	// The extract pipe, up to two marker pipes per named placeholder, then the repairs: one slice for all of them.
 	pipes := make([]logsql.Pipe, 0, 1+3*len(p.names))
-	pipes = append(pipes, logsql.PipeExtract{Pattern: p.extractText(len(p.names), p.names, true)})
+	// The repair of a placeholder reads the pattern up to the placeholder: a prefix of the main extract's text.
+	text := p.extractText(len(p.names), p.names, true)
+	prefix := func(i int) string { return text[:p.extractPrefixLen(i)] }
+	pipes = append(pipes, logsql.PipeExtract{Pattern: text})
 	var repairBuf [8]logsql.Pipe
 	repairs := repairBuf[:0]
 	if named(0) && n >= 1 {
 		// The first literal missing: the head placeholder takes the whole line.
-		repair := repairMarker(tailMarker(base, 0))
+		_, repair := markerAt(0)
 		pipes = append(pipes, markerPipe(repair, 0, 1))
-		repairs = append(repairs, logsql.PipeExtract{If: logsql.AndExpr{Left: empty(0), Right: logsql.NotExpr{Expr: held(repair)}}, Pattern: p.extractText(1, p.names[:1], false)})
+		repairs = append(repairs, logsql.PipeExtract{If: logsql.AndExpr{Left: empty(0), Right: notHeld(repair)}, Pattern: prefix(0)})
 	}
 	for i := 1; i <= n; i++ {
 		if !named(i) {
 			continue
 		}
-		marker := tailMarker(base, i)
+		marker, repair := markerAt(i)
 		pipes = append(pipes, markerPipe(marker, i, i))
 		set.Tails = append(set.Tails, CaptureTail{Marker: marker, Names: p.names[i : i+1 : i+1]})
-		set.Names = append(set.Names, p.names[i])
+		if !allNamed {
+			set.Names = append(set.Names, p.names[i])
+		}
 		if i < n {
 			// The literal after the placeholder missing, the one before it found: the placeholder takes the rest of
 			// the line after the literal before it.
-			repair := repairMarker(marker)
 			pipes = append(pipes, markerPipe(repair, i, i+1))
-			cond := logsql.AndExpr{Left: logsql.AndExpr{Left: empty(i), Right: held(marker)}, Right: logsql.NotExpr{Expr: held(repair)}}
-			repairs = append(repairs, logsql.PipeExtract{If: cond, Pattern: p.extractText(i+1, p.names[:i+1], false)})
+			cond := logsql.AndExpr{Left: logsql.AndExpr{Left: empty(i), Right: held(marker)}, Right: notHeld(repair)}
+			repairs = append(repairs, logsql.PipeExtract{If: cond, Pattern: prefix(i)})
 		}
 	}
 	return append(pipes, repairs...), set
 }
 
-// repairMarker is the field that tells the repair of a placeholder that the literal after it was found, from the
-// placeholder's tail marker (the head's is tail 0); a capture marker (IsCaptureMarker), never answered.
-func repairMarker(marker string) string { return marker + "r" }
+// markerText is the marker fields of the stage's named placeholders in one string, in placeholder order: for the
+// head (when named) and every repaired placeholder its repair marker (the tail marker, then an r: the field that
+// tells the repair that the literal after the placeholder was found, a capture marker never answered), for the last
+// its tail marker; an anonymous placeholder writes nothing. The stage's base marker starts it. Every marker is a
+// substring of it (extractPipes' markerAt), one allocation for all of them.
+func (p patternParts) markerText(base [captureMarkerLen]byte, n int, named func(int) bool) string {
+	size := len(base)
+	for i := 0; i <= n && i < len(p.names); i++ {
+		if named(i) {
+			size += len(base) + 1 + digits(i) + 1
+		}
+	}
+	var b strings.Builder
+	b.Grow(size)
+	b.Write(base[:])
+	for i := 0; i <= n && i < len(p.names); i++ {
+		if !named(i) {
+			continue
+		}
+		b.Write(base[:])
+		b.WriteByte('_')
+		b.WriteString(strconv.Itoa(i))
+		if i < n {
+			b.WriteByte('r')
+		}
+	}
+	return b.String()
+}
+
+// digits is the length of k in decimal.
+func digits(k int) int {
+	d := 1
+	for k >= 10 {
+		k /= 10
+		d++
+	}
+	return d
+}
 
 // extractText is the extract pipe's pattern over the first count placeholders, named as names (an anonymous one
 // `<plain:>`), each followed by its literal, HTML-escaped as VictoriaLogs reads a literal; with last false the last
@@ -181,6 +282,20 @@ func (p patternParts) extractText(count int, names []string, last bool) string {
 		}
 	}
 	return b.String()
+}
+
+// extractPrefixLen is the length of the main extract text (extractText over every placeholder) up to and including
+// the placeholder i: the text of the repair extract of i, which reads the placeholders up to i and the literals
+// between them.
+func (p patternParts) extractPrefixLen(i int) int {
+	size := 0
+	for k := 0; k <= i; k++ {
+		size += len("<plain:>") + len(p.names[k])
+		if k < i {
+			size += len(htmlEscapeLiteral(p.lits[k]))
+		}
+	}
+	return size
 }
 
 // htmlEscapeLiteral escapes a pattern literal for VictoriaLogs' extract pipe, which unescapes HTML entities in a

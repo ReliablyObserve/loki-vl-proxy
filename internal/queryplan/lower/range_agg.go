@@ -114,10 +114,14 @@ func rangeAgg(ra *queryplan.RangeAgg, prof Profile) (physical.Op, error) {
 		ratePipes, _ := translate.RateStatsPipes(ra.Op, ra.Range.Seconds())
 		return physical.VLQuery{Text: log.text(translate.RateDetectedLevelChain(), "", "", ratePipes[:]...)}, nil
 	}
+	// The stats pipe printed first, so the text is sized once (one allocation).
+	bp := pipeBufPool.Get().(*[]byte)
+	buf := logsql.AppendPipe((*bp)[:0], stats)
 	var b strings.Builder
-	log.write(&b, "", "", 80)
+	log.write(&b, "", "", 1+len(buf))
 	b.WriteByte(' ')
-	writePipe(&b, stats)
+	b.Write(buf)
+	releasePipeBuf(bp, buf)
 	return physical.VLQuery{Text: b.String()}, nil
 }
 
@@ -127,15 +131,20 @@ var pipeBufPool = sync.Pool{New: func() any { b := make([]byte, 0, 256); return 
 // maxPooledPipeBuf bounds the buffers pipeBufPool keeps.
 const maxPooledPipeBuf = 4 << 10
 
+// releasePipeBuf returns buf, taken from pipeBufPool as bp, to the pool unless it grew past maxPooledPipeBuf.
+func releasePipeBuf(bp *[]byte, buf []byte) {
+	if cap(buf) <= maxPooledPipeBuf {
+		*bp = buf[:0]
+		pipeBufPool.Put(bp)
+	}
+}
+
 // pipeText is the text of p, as its String writes it, in one allocation (logsql.AppendPipe on a pooled buffer).
 func pipeText(p logsql.Pipe) string {
 	bp := pipeBufPool.Get().(*[]byte)
 	buf := logsql.AppendPipe((*bp)[:0], p)
 	s := string(buf)
-	if cap(buf) <= maxPooledPipeBuf {
-		*bp = buf[:0]
-		pipeBufPool.Put(bp)
-	}
+	releasePipeBuf(bp, buf)
 	return s
 }
 
@@ -144,10 +153,7 @@ func statsText(p logsql.PipeStats) string {
 	bp := pipeBufPool.Get().(*[]byte)
 	buf := logsql.AppendStats((*bp)[:0], p)
 	s := string(buf)
-	if cap(buf) <= maxPooledPipeBuf {
-		*bp = buf[:0]
-		pipeBufPool.Put(bp)
-	}
+	releasePipeBuf(bp, buf)
 	return s
 }
 
@@ -157,10 +163,7 @@ func writePipe(b *strings.Builder, p logsql.Pipe) {
 	bp := pipeBufPool.Get().(*[]byte)
 	buf := logsql.AppendPipe((*bp)[:0], p)
 	b.Write(buf)
-	if cap(buf) <= maxPooledPipeBuf {
-		*bp = buf[:0]
-		pipeBufPool.Put(bp)
-	}
+	releasePipeBuf(bp, buf)
 }
 
 // metricLog is the log query of a metric row, split where a range or vector aggregation inserts its derivations:

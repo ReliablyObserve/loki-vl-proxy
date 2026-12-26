@@ -156,13 +156,18 @@ func ExtractPatternStage(text string) ([]logsql.Pipe, CaptureSet, bool) {
 	if NoopPattern(text) {
 		return nil, CaptureSet{}, false
 	}
+	if parts, ok := parsePatternParts(text); ok {
+		if !parts.named() {
+			return nil, CaptureSet{}, false
+		}
+		if parts.extractable() {
+			pipes, set := parts.extractPipes(captureMarkerBuf(text))
+			return pipes, set, true
+		}
+	}
 	names := PatternCaptureNames(text)
 	if len(names) == 0 {
 		return nil, CaptureSet{}, false
-	}
-	if parts, ok := parsePatternParts(text); ok && parts.extractable() {
-		pipes, set := parts.extractPipes(captureMarker(text))
-		return pipes, set, true
 	}
 	return patternRegexpStage(text, names)
 }

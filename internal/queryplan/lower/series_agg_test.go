@@ -176,7 +176,6 @@ func TestPlanRebuildsParsedLabelOperand(t *testing.T) {
 		`stdvar by (route) (rate({app="a"} | logfmt [5m]))`:                                `app:="a" | unpack_logfmt | stats by (route, _stream) count() as __lvp_inner | math __lvp_inner/300 as __lvp_rate | stats by (route, _stream) sum(__lvp_rate)`,
 		`stddev by (route) (bytes_rate({app="a"} | json [5m]))`:                            `app:="a" | unpack_json | stats by (route, _stream) sum_len(_msg) as __lvp_inner | math __lvp_inner/300 as __lvp_rate | stats by (route, _stream) sum(__lvp_rate)`,
 		`stddev by (route) (count_over_time({app="a"} | regexp "(?P<route>\\w+)" [5m]))`:   `app:="a" | extract_regexp "(?P<route>\\w+)" | stats by (route, _stream) count()`,
-		`stddev by (route) (count_over_time({app="a"} | pattern "<route> <_>" [5m]))`:      `app:="a" ` + patternPipeWithMarker(`<route> <_>`, "route, _stream") + ` count()`,
 		`stddev by (route) (sum by (route, pod) (count_over_time({app="a"} | json [5m])))`: `app:="a" | unpack_json | stats by (route, pod) count()`,
 	} {
 		got, err := PlanQuery(q, rangeAggPlan(q), Profile{})
@@ -192,6 +191,12 @@ func TestPlanRebuildsParsedLabelOperand(t *testing.T) {
 		if text := physical.Encode(agg.In); text != want {
 			t.Errorf("%s:\n got %s\nwant %s", q, text, want)
 		}
+	}
+	// A pattern stage with a named placeholder writes a marker and a repair per placeholder: the rewrite allocates
+	// more than the route's (parsedLabelCostsMore), so the shape stays with the translator.
+	q := `stddev by (route) (count_over_time({app="a"} | pattern "<route> <_>" [5m]))`
+	if _, err := PlanQuery(q, rangeAggPlan(q), Profile{}); !errors.Is(err, errSeriesParsedLabelCost) {
+		t.Errorf("%s: err %v, want %v", q, err, errSeriesParsedLabelCost)
 	}
 }
 

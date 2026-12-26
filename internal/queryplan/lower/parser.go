@@ -16,7 +16,20 @@ import (
 //   - a parser and a stream label the string translator copies aside because the pipeline reads it;
 //   - a stage whose text the string translator reads differently from the typed stage (translate.JSONAliasCopies,
 //     a keep that mixes names and matchers, a matcher value holding the characters its splitting trips on).
-func stagePipes(sel *queryplan.LogSelect, prof Profile, defs stageDefs) (built [][]logsql.Pipe, read []string, restore []logsql.Pipe, sets []translate.CaptureSet, err error) {
+//
+// stageBufLen is the number of stages the caller's buffer of stagePipes holds (lower.go, logSelectQuery).
+const stageBufLen = 8
+
+// stageBuilt is the slice of n stages' pipes: the caller's buffer where it holds them (no allocation for the usual
+// pipeline), else a new one.
+func stageBuilt(buf *[stageBufLen][]logsql.Pipe, n int) [][]logsql.Pipe {
+	if n <= len(buf) {
+		return buf[:n]
+	}
+	return make([][]logsql.Pipe, n)
+}
+
+func stagePipes(sel *queryplan.LogSelect, prof Profile, defs stageDefs, builtBuf *[stageBufLen][]logsql.Pipe) (built [][]logsql.Pipe, read []string, restore []logsql.Pipe, sets []translate.CaptureSet, err error) {
 	parsed := false
 	// keepLine is whether the first line_format still has to keep the stored line aside.
 	keepLine := prof.KeepLine
@@ -93,7 +106,7 @@ func stagePipes(sel *queryplan.LogSelect, prof Profile, defs stageDefs) (built [
 		}
 		if len(ps) > 0 {
 			if built == nil {
-				built = make([][]logsql.Pipe, len(sel.Stages))
+				built = stageBuilt(builtBuf, len(sel.Stages))
 			}
 			built[i] = ps
 		}

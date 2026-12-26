@@ -231,7 +231,8 @@ func logSelectQueryForm(sel *queryplan.LogSelect, prof Profile) (_ logsql.Query,
 		return logsql.Query{}, nil, false, false, &NotLoweredError{Construct: c}
 	}
 	defs := definitions(sel)
-	staged, read, restore, sets, err := stagePipes(sel, prof, defs)
+	var builtBuf [stageBufLen][]logsql.Pipe
+	staged, read, restore, sets, err := stagePipes(sel, prof, defs, &builtBuf)
 	if err != nil {
 		return logsql.Query{}, nil, false, false, err
 	}

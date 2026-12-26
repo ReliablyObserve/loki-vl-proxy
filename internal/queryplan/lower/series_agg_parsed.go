@@ -7,6 +7,7 @@ import (
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logsql"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan"
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/queryplan/physical"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/translate"
 )
 
 // parsedLabelOperand lowers the operand of a stddev or stdvar by labels over a query with a parser, the way the
@@ -131,14 +132,41 @@ func routeOperandCut(stats []logsql.Pipe) ([]logsql.Pipe, bool) {
 // parsedLabelCostsMore reports whether the rewrite of x allocates more than the proxy's route for it (measured over
 // the grids, TestRankLoweringAllocatesNoMoreThanTheProxyRoute): a sum with no clause over a rate or bytes_rate, whose
 // max by form the lowering builds through two levels of rate pipes (67 allocations against 65 and 66 for the route's
-// translation and cut). The route is the comparator, so the shape is left to the translator.
+// translation and cut), and an operand whose log query holds a `| pattern` stage with a named placeholder, whose
+// extract form writes a marker and a repair per placeholder (translate.ExtractPatternStage: 46 to 57 allocations
+// against the route's 45 to 60 over the grids' `<route> <code> <_>`). The route is the comparator, so the shape is
+// left to the translator.
 func parsedLabelCostsMore(x queryplan.Node) bool {
+	if patternStageCaptures(x) {
+		return true
+	}
 	va, ok := x.(*queryplan.VectorAgg)
 	if !ok || va.Op != logql.VectorSum || va.By != nil {
 		return false
 	}
 	ra, ok := va.In.(*queryplan.RangeAgg)
 	return ok && (ra.Op == logql.RangeRate || ra.Op == logql.RangeBytesRate)
+}
+
+// patternStageCaptures reports whether the range aggregation under x (through the vector aggregations over it) has
+// a `| pattern` stage the extract form writes with capture markers (a named placeholder).
+func patternStageCaptures(x queryplan.Node) bool {
+	for {
+		switch n := x.(type) {
+		case *queryplan.VectorAgg:
+			x = n.In
+			continue
+		case *queryplan.RangeAgg:
+			for _, st := range n.In.Stages {
+				if p, ok := st.(*queryplan.Parse); ok && p.Type == logql.ParserPattern {
+					if _, _, ok := translate.ExtractPatternStage(p.Param); ok {
+						return true
+					}
+				}
+			}
+		}
+		return false
+	}
 }
 
 // reservedFieldCase reports whether a label name differs from _time, _stream or _stream_id only by letter case: a
