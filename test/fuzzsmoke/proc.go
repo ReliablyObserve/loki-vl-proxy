@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os/exec"
 	"path/filepath"
@@ -20,7 +21,7 @@ var gitSubcommands = map[string]bool{"ls-files": true}
 func checkArgs(args []string) error {
 	for _, a := range args {
 		if strings.ContainsRune(a, 0) {
-			return fmt.Errorf("argument with a NUL byte")
+			return errors.New("argument with a NUL byte")
 		}
 	}
 	return nil

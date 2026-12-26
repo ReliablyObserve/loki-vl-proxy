@@ -35,11 +35,11 @@ import (
 // target again.
 const hashScheme = "fuzz-smoke-go-v1"
 
-//go:embed main.go pytext.go registry.go key.go verify.go run.go
+//go:embed main.go pytext.go registry.go key.go verify.go run.go rootio.go proc.go
 var sources embed.FS
 
 func selfBytes() []byte {
-	names := []string{"key.go", "main.go", "pytext.go", "registry.go", "run.go", "verify.go"}
+	names := []string{"key.go", "main.go", "proc.go", "pytext.go", "registry.go", "rootio.go", "run.go", "verify.go"}
 	sort.Strings(names)
 	var all []byte
 	for _, n := range names {
