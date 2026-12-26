@@ -26,6 +26,8 @@ request:
     line filters, a strict subset and a bare JSON parser. Drop one constant
     metadata field and compare both directions. Change the field to check
     rejection of stale evidence and verify it never appears in the response.
+    Compare one combined read against separate reads. Exercise a late row,
+    an oversized response, multiple archive timestamps and page caps.
   verify:
     blocked_by: fixture
     reason: Requires a controlled single publication and an independent sender export.

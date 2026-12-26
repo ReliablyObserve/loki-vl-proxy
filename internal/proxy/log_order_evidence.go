@@ -34,6 +34,7 @@ func LogOrderVerificationPages() int {
 type orderEvidence struct {
 	field, profile string
 	groups         map[[32]byte][][32]byte
+	hints          map[[32]byte]orderReadHint
 }
 
 type archivedLog struct {
@@ -144,6 +145,7 @@ func (e *orderEvidence) addGroup(raw []byte) bool {
 		rows = append(rows, digest)
 	}
 	e.groups[key] = rows
+	e.rememberReadSize(*group.Tenant, group.Timestamp, group.Stream, len(rows))
 	return true
 }
 

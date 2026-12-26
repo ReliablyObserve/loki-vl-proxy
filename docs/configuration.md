@@ -836,6 +836,15 @@ Loki 3.7.10 ordering for that page size. This last step can change the
 order from 13 entries onward. It assumes a single publication order.
 Recheck the ordering when changing the reference version or query topology.
 
+For a single exact label selector with one archived timestamp in scope,
+the proxy can request the complete group and a sentinel in the first
+read. The hint covers a single stream label and an optional matching
+`service_name`. A second archived timestamp disables the hint. The proxy
+still checks the current rows, tenant and complete archive. If the combined
+read fills the sentinel or exceeds 64 KiB of buffered rows, it keeps the
+original page. More data may be fetched for an outdated hint. Observation
+mode and pattern autodetection skip this optimization.
+
 The verification read must have room for one more row than the complete
 group. With either option enabled, an omitted `-log-order-history-max-pages`
 allows 65 page equivalents. At client limit 1 this can verify 64 rows if

@@ -58,7 +58,9 @@ Both parsers are hand-written recursive descent. The LogQL side handles the full
 
 **Before collecting logs:** If different messages can share a stream and
 nanosecond and their order matters, preserve writer order before compaction.
-The read-only proxy cannot reconstruct it from unordered rows. See the
+The read-only proxy cannot reconstruct it from unordered rows. If collector
+offsets are missing, an [attested original writer file](docs/log-order-archives.md#recover-from-the-original-writer-file)
+can supply the order. See the
 [collector and archive guide](docs/log-order-archives.md) before rollout.
 
 The aim is a production workhorse for the whole query path: Grafana Explore, Logs Drilldown, dashboards and Loki API clients, with Loki's tenancy and auth behaviour, Loki's default limits and Loki's error answers, on one proxy or a fleet of them in front of VictoriaLogs. "Production-ready" means one thing here: a team points Grafana at the proxy instead of Loki and notices nothing except that it is faster and cheaper, and runs it as a fleet without risk to VictoriaLogs.

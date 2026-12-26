@@ -203,22 +203,7 @@ func (o *logOrderObservation) orderedPage(p *Proxy, r *http.Request, params url.
 		o.applyMetadata(p, r, streams)
 		return streams
 	}
-	pages := p.labelFilterRefillMaxPages
-	if o.index.history {
-		pages = o.index.historyPages
-	}
-	if pages <= 1 || o.limit > o.rowsAllowed {
-		return streams
-	}
-	// Bound the extra read by both the remaining page budget and tenant cap.
-	pageCap := o.rowsAllowed
-	if o.index.evidence != nil {
-		pageCap++
-	} // Allow the completeness sentinel for a one-row page.
-	n := min(o.rowsAllowed+1, o.limit*min(pages, pageCap))
-	if capRows := p.requestQueryLimits(r.Context()).MaxEntriesLimitPerQuery; capRows > 0 {
-		n = min(n, capRows)
-	}
+	n := o.verificationLimit(p, r)
 	if n <= o.limit || len(o.raw) != o.limit {
 		return streams
 	}
@@ -228,19 +213,16 @@ func (o *logOrderObservation) orderedPage(p *Proxy, r *http.Request, params url.
 		o.applyMetadata(p, r, streams)
 		return streams
 	}
-	o.index.refills.Add(1)
-	next := cloneURLValues(params)
-	next.Set("limit", strconv.Itoa(n))
-	resp, err := p.vlPost(r.Context(), "/select/logsql/query", next)
-	if err != nil {
+	body := o.verificationBody(p, r, params, n)
+	if body == nil {
 		return streams
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return streams
+	defer body.Close()
+	if o.combined != nil {
+		n = o.combined.limit
 	}
 	candidate := &logOrderObservation{filtered: o.filtered, parsed: o.parsed, drop: o.drop, index: o.index, limit: n, keyBytes: o.keyBytes, rowsAllowed: o.rowsAllowed}
-	full, _, err := p.readStreamsWithOrder(candidate, r.Context(), resp.Body, r.FormValue("query"), r.FormValue("step"), true, true, false)
+	full, _, err := p.readStreamsWithOrder(candidate, r.Context(), body, r.FormValue("query"), r.FormValue("step"), true, true, false)
 	if err != nil || !candidate.coversPage(o) || len(full) != 1 || r.Context().Err() != nil {
 		return streams
 	}

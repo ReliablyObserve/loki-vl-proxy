@@ -43,6 +43,35 @@ bytes and latency for first, repeated and shifted reads. Reusing verified
 positions cannot replace checking the current rows. See the
 [limits and fallback rules](configuration.md#historical-order-evidence).
 
+## Recover from the original writer file
+
+If collector offsets were never exported, use `sealed-writer` only when
+the sender independently confirms that the immutable file is the complete
+accepted publication in writer order. Obtain the expected SHA-256 and
+accepted record count from that publication record. A count and checksum
+computed from an unknown file cannot establish its origin or order.
+
+In the [manifest below](#build-a-sealed-archive), replace one generation
+with the following object. The same source format, rotation rules and
+limits apply. Omit `events` entirely. Missing collector events never
+trigger this mode automatically.
+
+```json
+{
+  "sequence": 0,
+  "format": "sealed-writer",
+  "source": "app.0.log",
+  "sha256": "<source digest from the publication record>",
+  "published_records": 456,
+  "writer_order_confirmed": true
+}
+```
+
+This bypasses the independent collector delivery check. Use collector
+events when available. Never use a VictoriaLogs export, file modification
+time or an inferred sort order as proof of publication. Lost positions
+remain unknown when the original ordered source is unavailable.
+
 ## Capture positions
 
 | Collector tested | Source options | Event fields consumed by the adapter |

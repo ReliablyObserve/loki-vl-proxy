@@ -79,6 +79,11 @@ proxy: |
   original archive. Omit the field from the response and display keys.
   Reject changed values, conditional drops and mixed stages.
 
+  A unique scoped archive hint can size one combined read. Respect the
+  configured page and tenant caps. If the sentinel fills or buffered rows
+  exceed one archive line, retain the original prefix. A sealed writer
+  file requires an explicit attestation, independent count and digest.
+
   Store only confirmed forward positions in the tiered index. Bind them to
   the tenant, authorization, source profile and current ordered row digests.
   Recheck every position on reuse, including after a restart or peer fetch.

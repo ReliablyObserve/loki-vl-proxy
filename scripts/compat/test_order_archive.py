@@ -46,6 +46,20 @@ class ArchiveTests(unittest.TestCase):
         self.assertEqual([x["line"] for x in json.loads(data)["entries"]],
                          ["żółć0", "中0", "żółć1", "中1"])
 
+    def test_sealed_writer_matches_offset_export(self):
+        expected = self.publish()
+        for generation in self.spec["generations"]:
+            generation.update(format="sealed-writer", writer_order_confirmed=True, published_records=2)
+            generation.pop("events")
+        self.assertEqual(self.publish("sealed"), expected)
+        original = self.spec["generations"][0]
+        for override in ({"writer_order_confirmed": False}, {"published_records": 1},
+                         {"published_records": True}, {"events": "0.events"},
+                         {"sha256": "0" * 64}):
+            with self.subTest(override=override), self.assertRaises(ValueError):
+                self.spec["generations"][0] = original | override
+                self.publish("bad")
+
     def test_generations(self):
         self.spec["generations"].reverse()
         with self.assertRaises(ValueError):

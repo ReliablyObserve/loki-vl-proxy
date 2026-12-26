@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Performance
+
+- A unique historical archive hint can combine the log page and its verification into one bounded read.
+
 ### Changed
 
 - The startup log identifies enabled log order modes and their page budget.
@@ -32,6 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The offline archive builder accepts a sealed original writer file with a confirmed publication order, digest and row count when collector offsets are unavailable.
 - Historical log verification can check a constant metadata field before a single bare `drop` removes it.
 - Build a historical order archive offline from sealed Vector, Fluent Bit or OpenTelemetry file exports. Verified log pages can use literal filters and the JSON parser.
 - Historical log reads can reuse verified archive or JSON positions across memory, disk and peers when the index store is enabled. Every reuse checks the current group.

@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -416,6 +417,56 @@ func TestLogOrderDropArchive(t *testing.T) {
 			p.proxyLogQuery(w, r, vl)
 			if got := pageMessages(t, w); got != tc.want || strings.Contains(w.Body.String(), `"key"`) {
 				t.Fatalf("got %q want %q: %.450s", got, tc.want, w.Body.String())
+			}
+		})
+	}
+}
+
+// conformance: log-order-observation, semantics/verified-log-order
+func TestLogOrderCombinedRead(t *testing.T) {
+	for _, tc := range []struct{ name, extra, want string }{
+		{"complete", "", "z"},
+		{"late", orderFixture("fixed", "b"), "a"},
+		{"oversize", orderFixture("fixed", strings.Repeat("x", 70000)), "a"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var calls atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls.Add(1)
+				if got := r.FormValue("limit"); got != "3" {
+					t.Errorf("verification limit %q", got)
+				}
+				_, _ = fmt.Fprint(w, strings.ReplaceAll(orderFixture("fixed", "a")+orderFixture("fixed", "z")+tc.extra, "offset", "key"))
+			}))
+			defer srv.Close()
+			p := newGuardTestProxy(t, Config{BackendURL: srv.URL, LogOrderHistory: true, LogOrderHistoryMaxPages: 3, EmitStructuredMetadata: true})
+			e := &orderEvidence{groups: map[[32]byte][][32]byte{}}
+			if !e.addGroup([]byte(`{"tenant":"","timestamp":"1798090200000000001","stream":{"app":"api","service_name":"api"},"entries":[{"line":"z","metadata":{"key":"fixed","detected_level":"unknown"}},{"line":"a","metadata":{"key":"fixed","detected_level":"unknown"}}]}`)) {
+				t.Fatal("bad group")
+			}
+			p.logOrder.evidence = e
+			query := orderSelector + " | drop key"
+			r := httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range?start=1798090200000000000&end=1798090200000000010&limit=1&direction=forward&query="+url.QueryEscape(query), nil)
+			r.Header.Set("X-Loki-Response-Encoding-Flags", "categorize-labels")
+			vl, err := p.translateQueryWithContext(r.Context(), query)
+			if err != nil {
+				t.Fatal(err)
+			}
+			w := httptest.NewRecorder()
+			p.proxyLogQuery(w, r, vl)
+			if got := pageMessages(t, w); got != tc.want || calls.Load() != 1 || strings.Contains(w.Body.String(), `"key"`) {
+				t.Fatalf("got %q want %q calls %d", got, tc.want, calls.Load())
+			}
+			for _, budget := range []int{0, 1, 2} {
+				p.logOrder.historyPages = budget
+				if o, _ := p.prepareLogOrderRead(r, 1, vl); o == nil || o.combined != nil {
+					t.Fatalf("exceeded %d pages", budget)
+				}
+			}
+			p.logOrder.historyPages = 3
+			e.rememberReadSize("", "1798090200000000002", map[string]string{"app": "api"}, 2)
+			if o, _ := p.prepareLogOrderRead(r, 1, vl); o == nil || o.combined != nil {
+				t.Fatal("ambiguous timestamp")
 			}
 		})
 	}

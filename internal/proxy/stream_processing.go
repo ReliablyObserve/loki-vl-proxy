@@ -100,6 +100,9 @@ func (p *Proxy) proxyLogQuery(w http.ResponseWriter, r *http.Request, logsqlQuer
 	var order *logOrderObservation
 	if p.logOrder != nil && !p.streamResponse && !exposure.filtersLineFields() {
 		order, logsqlQuery = p.prepareLogOrderRead(r, limitValue, logsqlQuery)
+		if order != nil && order.combined != nil {
+			params.Set("limit", strconv.Itoa(order.combined.limit))
+		}
 	}
 	params.Set("query", logsqlQuery+sortPipe)
 	if exposure.filtersHiddenStoredLevel() {
@@ -815,6 +818,9 @@ func (p *Proxy) readStreamsWithOrder(order *logOrderObservation, ctx context.Con
 			continue
 		}
 
+		if order != nil && order.combined != nil && order.combined.capture(line, order.limit) {
+			continue
+		}
 		fjParser := vlFJParserPool.Get()
 		fjVal, err := fjParser.ParseBytes(line)
 		if err != nil {

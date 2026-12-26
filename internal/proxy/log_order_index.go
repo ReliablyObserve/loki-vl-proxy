@@ -86,6 +86,7 @@ type logOrderObservation struct {
 	sourceMissing                bool
 	filtered, parsed             bool
 	drop, dropped, bareSelector  string
+	combined                     *combinedOrderRead
 	raw                          [][sha256.Size]byte
 	count                        int
 	missing                      bool
@@ -100,11 +101,20 @@ type logOrderObservation struct {
 // selector matches. Never discard backend constraints or a mapped field.
 func (p *Proxy) prepareLogOrderRead(r *http.Request, limit int, translated string) (*logOrderObservation, string) {
 	o := p.orderObservation(r.FormValue("query"), limit)
-	if o == nil || o.drop == "" {
-		return o, translated
+	if o == nil {
+		return nil, translated
 	}
 	if !requestWantsCategorizedLabels(r) || !p.shouldEmitStructuredMetadata(r) {
-		return nil, translated
+		if o.drop != "" {
+			return nil, translated
+		}
+		return o, translated
+	}
+	if o.index.history && o.index.evidence != nil && !p.patternsAutodetectFromQueries && o.index.field == "" {
+		o.combined = o.combinedRead(p, r)
+	}
+	if o.drop == "" {
+		return o, translated
 	}
 	src, err := p.translateQueryWithContext(r.Context(), o.bareSelector)
 	projection := logsql.PipeDelete{Labels: []string{o.drop}}

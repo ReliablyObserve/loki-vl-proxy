@@ -51,11 +51,26 @@ def offsets(kind, path):
 def verified_lines(root, generation):
     """Match every event to its exact byte range, including duplicate deliveries."""
     source = root / generation["source"]
-    require(generation["format"] in ("otel", "vector", "fluent-bit"), "unknown sender")
+    sealed = generation["format"] == "sealed-writer"
+    require(sealed or generation["format"] in ("otel", "vector", "fluent-bit"), "unknown sender")
     with source.open("rb") as f:
         data = f.read(MAX_BYTES + 1)
     require(0 < len(data) <= MAX_BYTES and data.endswith(b"\n"), "not a sealed LF generation")
     require(hashlib.sha256(data).hexdigest() == generation["sha256"], "wrong generation")
+    if sealed:
+        # File order is evidence only for an independently attested publication.
+        # Never choose this path because a collector export is missing.
+        require("events" not in generation and generation.get("writer_order_confirmed") is True,
+                "expected an attested writer file without collector events")
+        count = generation.get("published_records")
+        require(type(count) is int and 0 < count <= 1000000 and count == data.count(b"\n"),
+                "publication count mismatch")
+        cursor = 0
+        while cursor < len(data):
+            end = data.index(b"\n", cursor)
+            yield decode(data[cursor:end])
+            cursor = end + 1
+        return
     seen = set()
     for name, pos, message in offsets(generation["format"], root / generation["events"]):
         require(name == generation["path"], "unexpected source path")
