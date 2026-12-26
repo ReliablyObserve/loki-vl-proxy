@@ -307,3 +307,52 @@ func TestLogOrderVerifiedPeer(t *testing.T) {
 		t.Fatal("changed entry accepted")
 	}
 }
+
+// conformance: log-order-observation, semantics/verified-log-order
+func TestLogOrderPipelineScope(t *testing.T) {
+	p := newGuardTestProxy(t, Config{BackendURL: "http://localhost:9428", LogOrderHistory: true, LogOrderJSONField: "seq"})
+	for _, tc := range []struct {
+		stage string
+		ok    bool
+	}{
+		{` |= "a"`, true}, {` != "a"`, true}, {` | json`, true}, {` |= "ok" | json`, true},
+		{` | drop key`, false}, {` | label_format app="new"`, false}, {` | json | json`, false},
+		{` | json foo="x"`, false}, {` | line_format "changed"`, false}, {` |~ "foo"`, false},
+	} {
+		if (p.orderObservation(orderSelector+tc.stage, 4) != nil) != tc.ok {
+			t.Fatal(tc.stage)
+		}
+	}
+}
+
+// conformance: log-order-observation, semantics/verified-log-order
+func TestLogOrderFilteredArchive(t *testing.T) {
+	fields := map[string]string{"key": "fixed"}
+	entries := []archivedLog{{"a", fields}, {"b", fields}, {"c", fields}}
+	stream := map[string]string{"app": "api"}
+	group := orderGroup("", "123", stream)
+	archive := [][32]byte{entries[0].fingerprint(), entries[1].fingerprint(), entries[2].fingerprint()}
+	e := &orderEvidence{groups: map[[32]byte][][32]byte{group: archive}}
+	o := logOrderObservation{index: &logOrderIndex{evidence: e}, count: 2, limit: 3, stamp: "123", keyBytes: 512, filtered: true}
+	row := func(line string) any { return buildStreamValue("123", line, fields, nil, true, true) }
+	r := httptest.NewRequest("GET", "/?direction=forward", nil)
+	for _, tc := range []struct {
+		line string
+		ok   bool
+	}{{"a", true}, {"c", false}, {"new", false}} {
+		rows := []any{row("c"), row(tc.line)}
+		streams := []map[string]any{{"stream": stream, "values": rows}}
+		if o.evidencePage(&Proxy{}, r, streams, 1) != tc.ok {
+			t.Fatal(tc.line)
+		}
+		if tc.ok && !reflect.DeepEqual(streams[0]["values"], []any{row("a")}) {
+			t.Fatal("wrong subset order")
+		}
+		if !tc.ok && !reflect.DeepEqual(streams[0]["values"], rows) {
+			t.Fatal("modified rejected group")
+		}
+	}
+	if len(archive) != 3 || archive[1] != entries[1].fingerprint() {
+		t.Fatal("mutated archive")
+	}
+}

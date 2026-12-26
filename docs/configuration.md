@@ -789,6 +789,13 @@ field alone never changes results.
   original message. Each position must be a distinct unsigned 64-bit integer
   or its canonical decimal string. Gaps are allowed. The message stays intact.
 
+See [Preserving writer order](log-order-archives.md) for collector setup,
+rotation, replay protection and the offline archive builder. Categorized
+buffered reads with verified positions also support literal line filters
+and a single bare JSON parser. A filter may remove entries from a verified
+group. A parser can add display labels without changing the source identity.
+Label changes and metric aggregation remain outside this path.
+
 An archive contains one JSON object per line. Each object lists a complete
 group in original forward order after removal of identical repeats. Use
 the exact stream labels and structured metadata returned in categorized

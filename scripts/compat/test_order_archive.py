@@ -1,0 +1,70 @@
+import hashlib
+import json
+from pathlib import Path
+import tempfile
+import unittest
+
+from order_archive import build
+
+
+class ArchiveTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.spec = dict(publication="sealed-A", tenant="team", stream_fields=["app"],
+                         generation_count=2, generations=[])
+        for seq in range(2):
+            records, events = [], []
+            offset = 0
+            for line in ["żółć", "中"]:
+                msg = json.dumps(dict(_time="2026-12-01T10:00:00.000000001Z",
+                                      _msg=line+str(seq), app="demo", level="info"),
+                                 ensure_ascii=False)
+                records.append(msg)
+                events.append(json.dumps(dict(file="app.log", position=offset, message=msg)))
+                offset += len(msg.encode())+1
+            blob = ("\n".join(records)+"\n").encode()
+            (self.root / str(seq)).write_bytes(blob)
+            (self.root / f"{seq}.events").write_text("\n".join([events[1], *events]))
+            self.spec["generations"].append(dict(sequence=seq, path="app.log", format="vector",
+                                                 source=str(seq), events=f"{seq}.events",
+                                                 sha256=hashlib.sha256(blob).hexdigest()))
+
+    def publish(self, target="archive"):
+        manifest = self.root / "manifest"
+        manifest.write_text(json.dumps(self.spec))
+        return build(manifest, self.root / target)
+
+    def test_rotation_duplicates_and_restart(self):
+        digest = self.publish()
+        self.assertEqual(self.publish("replay"), digest)
+        with self.assertRaises(FileExistsError):
+            self.publish()
+        data = (self.root / "archive").read_bytes()
+        self.assertEqual(hashlib.sha256(data).hexdigest(), digest)
+        self.assertEqual([x["line"] for x in json.loads(data)["entries"]],
+                         ["żółć0", "中0", "żółć1", "中1"])
+
+    def test_generations(self):
+        self.spec["generations"].reverse()
+        with self.assertRaises(ValueError):
+            self.publish()
+        self.spec["generations"].reverse()
+        self.spec["generations"].pop()
+        with self.assertRaises(ValueError):
+            self.publish()
+
+    def test_changed_source(self):
+        (self.root / "1").write_bytes((self.root / "0").read_bytes())
+        with self.assertRaises(ValueError):
+            self.publish()
+
+    def test_missing_and_conflicting_replay(self):
+        path = self.root / "1.events"
+        lines = path.read_text().splitlines()
+        for bad in [lines[:1], [lines[1]], lines + [lines[0].replace('demo', 'oops')]]:
+            path.write_text("\n".join(bad))
+            with self.assertRaises(ValueError):
+                self.publish()
+            self.assertFalse((self.root / "archive").exists())

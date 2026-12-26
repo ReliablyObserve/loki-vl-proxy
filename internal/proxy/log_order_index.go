@@ -15,6 +15,7 @@ import (
 	"sync/atomic"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/limitspec"
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
 	fj "github.com/valyala/fastjson"
 )
 
@@ -81,6 +82,7 @@ type orderRecord struct {
 
 type logOrderObservation struct {
 	sourceMissing                bool
+	filtered, parsed             bool
 	raw                          [][sha256.Size]byte
 	count                        int
 	missing                      bool
@@ -96,11 +98,28 @@ func (p *Proxy) orderObservation(query string, limit int) *logOrderObservation {
 		return nil
 	}
 	q, err := parsedLogQuery(query)
-	if err != nil || q == nil || len(q.Pipeline) != 0 {
+	if err != nil || q == nil || (len(q.Pipeline) != 0 && p.logOrder.evidence == nil) {
 		return nil
 	}
 	b := boundsOf(p.limits())
-	return &logOrderObservation{index: p.logOrder, limit: limit, rowsAllowed: int(b.Value(limitspec.LogOrderRows)), keyBytes: int(b.Value(limitspec.LogOrderKeyBytes))}
+	o := &logOrderObservation{index: p.logOrder, limit: limit, rowsAllowed: int(b.Value(limitspec.LogOrderRows)), keyBytes: int(b.Value(limitspec.LogOrderKeyBytes))}
+	for _, stage := range q.Pipeline {
+		switch f := stage.(type) {
+		case *logql.LineFilterStage:
+			if f.IP || len(f.Or) > 0 || (f.Op != logql.LineFilterContains && f.Op != logql.LineFilterExcludes) {
+				return nil
+			}
+			o.filtered = true
+		case *logql.ParserStage:
+			if o.parsed || f.Type != logql.ParserJSON || len(f.Fields) > 0 {
+				return nil
+			}
+			o.parsed = true
+		default:
+			return nil
+		}
+	}
+	return o
 }
 
 // Only one complete stream and timestamp per bounded response. Read the

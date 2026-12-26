@@ -25,18 +25,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   verdict and the rows after the settled edge, and a query the last request found free of such lines is read beside
   its checks on the next request, so a repeat costs one round of reads.
 
-## [2.497.0] - 2026-12-25
-
 ### Added
 
+- Build a historical order archive offline from sealed Vector, Fluent Bit or OpenTelemetry file exports. Verified log pages can use literal filters and the JSON parser.
 - Historical log reads can reuse verified archive or JSON positions across memory, disk and peers when the index store is enabled. Every reuse checks the current group.
-
 - `-log-order-history` optionally selects a stable page from a complete group of tied log entries. It can add one verification read bounded by `-log-order-history-max-pages` (default 16, or 65 with archive or JSON verification) and does not infer ingestion order.
 - Historical log pages can use a trusted writer position in structured metadata with `-log-order-source-field`. The default remains empty.
 - Historical reads can verify tied entries against an ordered JSONL export or a position in the JSON message. The archive requires an independently supplied `-log-order-archive-sha256`. Both options are off by default.
 - `-log-order-metadata` removes exact duplicate rows and groups categorized log ties by their full labels on buffered reads. A bounded verification read can replace exact copies with missing entries even if the result exactly fills the page. It is off by default.
 - With the disk index enabled, `-log-order-index-field` can compare the order of tied log messages across
   direct buffered reads using an existing numeric source field. It is off by default and leaves responses unchanged.
+
+## [2.497.0] - 2026-12-25
+
+### Added
+
 - `-patterns-loki-retain-for` and `-patterns-loki-max-chunk-age` set the pattern retention and chunk age the proxy's
   pattern state follows, for a Loki whose pattern ingester is configured with other values than its defaults (3h and
   1h). Both default to Loki's own values, so a proxy without them answers as before. The state, its snapshot and the

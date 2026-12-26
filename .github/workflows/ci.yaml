@@ -1301,6 +1301,9 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
+      - name: Verify sender archive generation, rotation and replay
+        run: python3 -m unittest discover -s scripts/compat
+
       - name: Differential parity harness unit tests (corpus, diff, clusters)
         run: python3 -m unittest discover -s bench/parity/tests
 

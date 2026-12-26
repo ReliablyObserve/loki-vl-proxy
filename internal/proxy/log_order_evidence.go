@@ -74,7 +74,7 @@ func loadOrderEvidence(cfg Config) (*orderEvidence, error) {
 	if !cfg.LogOrderHistory || cfg.LogOrderSourceField != "" || (field != "" && (!logOrderKeyFits(field) || !isValidLabelName(field))) {
 		return nil, errors.New("log-order evidence requires history mode, a valid optional JSON key and no log-order-source-field")
 	}
-	e := &orderEvidence{field: field, profile: "/evidence-v2-" + field}
+	e := &orderEvidence{field: field, profile: "/evidence-v3-" + field}
 	if cfg.LogOrderArchive == "" {
 		if cfg.LogOrderArchiveSHA256 != "" {
 			return nil, errors.New("log-order-archive-sha256 requires log-order-archive")
@@ -181,13 +181,23 @@ func (o *logOrderObservation) evidencePage(p *Proxy, r *http.Request, streams []
 	if len(values) != o.count {
 		return false
 	}
-	keys, _ := fullOrderKeys(base, values, o.stamp, o.keyBytes)
-	if keys == nil {
+	display := values
+	if o.parsed {
+		display = parsedOrderRows(values)
+	}
+	keys, _ := fullOrderKeys(base, display, o.stamp, o.keyBytes)
+	if keys == nil || len(keys) != len(values) {
 		return false
 	}
 	var archive [][32]byte
 	if e.groups != nil {
 		archive = e.groups[orderGroup(getOrgID(r.Context()), o.stamp, base)]
+	}
+	if o.filtered && archive != nil && len(archive) > len(values) {
+		archive = filteredArchive(values, archive)
+		if len(archive) != len(values) {
+			return false
+		}
 	}
 	pos := o.verifiedPositions(p, r, values, archive)
 	if pos == nil || r.Context().Err() != nil {
@@ -335,4 +345,60 @@ func (e *orderEvidence) confirms(saved []byte, values []any, archive [][32]byte)
 		}
 	}
 	return true
+}
+
+// Filters remove entries without changing their relative source order.
+// Only rows present in the complete filtered read may participate.
+func filteredArchive(values []any, archive [][32]byte) [][32]byte {
+	var present [len(tiedPageRanks) - 1]bool
+	for _, v := range values {
+		tuple := v.([]any)
+		line, ok := tuple[1].(string)
+		if !ok {
+			return nil
+		}
+		fields := tuple[2].(map[string]any)["structuredMetadata"].(map[string]string)
+		i := slices.Index(archive, archivedLog{line, fields}.fingerprint())
+		if i < 0 || present[i] {
+			return nil
+		}
+		present[i] = true
+	}
+	subset := make([][32]byte, 0, len(values))
+	for i, key := range archive {
+		if present[i] {
+			subset = append(subset, key)
+		}
+	}
+	return subset
+}
+
+// Use parsed fields for display only. Keep the original tuple for checking
+// the sender fingerprint and for returning the categorized response.
+func parsedOrderRows(values []any) []any {
+	out := make([]any, len(values))
+	for i, v := range values {
+		tuple, _ := v.([]any)
+		if len(tuple) != 3 {
+			return nil
+		}
+		extra, _ := tuple[2].(map[string]any)
+		fields, _ := extra["structuredMetadata"].(map[string]string)
+		parsed, _ := extra["parsed"].(map[string]string)
+		if len(extra) != 2 || len(fields) == 0 || len(parsed) == 0 {
+			return nil
+		}
+		merged := make(map[string]string, len(fields)+len(parsed))
+		for k, v := range fields {
+			merged[k] = v
+		}
+		for k, v := range parsed {
+			if _, ok := merged[k]; ok || k == "__error__" || k == "__error_details__" {
+				return nil
+			}
+			merged[k] = v
+		}
+		out[i] = []any{tuple[0], tuple[1], map[string]any{"structuredMetadata": merged}}
+	}
+	return out
 }
