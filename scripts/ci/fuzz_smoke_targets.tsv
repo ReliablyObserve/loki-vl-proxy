@@ -1,6 +1,6 @@
 # Fuzz targets the CI `fuzz-smoke` job runs, and the ones it does not.
 #
-# scripts/ci/fuzz_smoke.py reads this file: it shards the `smoke` rows across the
+# test/fuzzsmoke (go run ./test/fuzzsmoke) reads this file: it shards the `smoke` rows across the
 # `fuzz-smoke-shard` matrix (row N goes to shard N mod shards, so shards differ by
 # at most one target), runs each as `go test ./<package> -run '^$' -fuzz='^<target>$'
 # -fuzztime=<fuzztime>`, and fails the check when a Fuzz function in the tree is in
