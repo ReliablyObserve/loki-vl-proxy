@@ -5136,7 +5136,7 @@
     },
     {
      "name": "UR7 sort_desc over a sum by app of a stream label unwrap",
-     "query": "sort_desc(sum by (app) (sum_over_time({app=\"cache-redis\"} | unwrap db [5m])))",
+     "query": "sort_desc (sum by (app) (sum_over_time({app=\"cache-redis\"} | unwrap db[5m])))",
      "covers": [
       "semantics/unwrap-stream-label-dropped-from-series",
       "quality/query-range-settled-steps",
