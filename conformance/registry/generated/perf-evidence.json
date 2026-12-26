@@ -2373,6 +2373,68 @@
       "warm_p50": 0.005
     }
   ],
+  "drilldown/patterns-cold-wide-ask": [
+    {
+      "baseline": "release",
+      "baseline_status": "200",
+      "cold": 1.021,
+      "date": "2026-12-21",
+      "label": "daily-drilldown-patterns-loki-defaults",
+      "loki_cache_served": false,
+      "loki_cold": 0.185,
+      "loki_warm_p50": 0.204,
+      "parity_vs_loki": "same",
+      "profile": "loki-defaults",
+      "range": "1h",
+      "set": "drilldown-patterns",
+      "shape": "DP2 patterns of an environment",
+      "slower_than_loki_cold": true,
+      "status": "200",
+      "valid": true,
+      "verdict_vs_baseline": "same",
+      "warm_p50": 0.094
+    },
+    {
+      "baseline": "release",
+      "baseline_status": "200",
+      "cold": 0.163,
+      "date": "2026-12-21",
+      "label": "daily-drilldown-patterns-loki-defaults",
+      "loki_cache_served": false,
+      "loki_cold": 0.153,
+      "loki_warm_p50": 0.153,
+      "parity_vs_loki": "differs",
+      "profile": "loki-defaults",
+      "range": "24h",
+      "set": "drilldown-patterns",
+      "shape": "DP2 patterns of an environment",
+      "slower_than_loki_cold": false,
+      "status": "200",
+      "valid": true,
+      "verdict_vs_baseline": "same",
+      "warm_p50": 0.157
+    },
+    {
+      "baseline": "release",
+      "baseline_status": "200",
+      "cold": 0.296,
+      "date": "2026-12-21",
+      "label": "daily-drilldown-patterns-loki-defaults",
+      "loki_cache_served": false,
+      "loki_cold": 0.508,
+      "loki_warm_p50": 0.153,
+      "parity_vs_loki": "differs",
+      "profile": "loki-defaults",
+      "range": "6h",
+      "set": "drilldown-patterns",
+      "shape": "DP2 patterns of an environment",
+      "slower_than_loki_cold": false,
+      "status": "200",
+      "valid": true,
+      "verdict_vs_baseline": "same",
+      "warm_p50": 0.104
+    }
+  ],
   "drilldown/patterns-counts-tier-step-buckets": [
     {
       "baseline": "release",
