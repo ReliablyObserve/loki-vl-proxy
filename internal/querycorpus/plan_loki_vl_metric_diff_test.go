@@ -936,6 +936,13 @@ func recordVLAnswers(t *testing.T, path string, queries []metricQuery, recs []*m
 					// Twice: a probe a sibling's answer cancels in one run may be sent in another.
 					runMetricHandler(t, prof, r, front)
 					runMetricHandler(t, prof, r, front)
+					if rootSumEarlierJSON(mq.id) {
+						// Both modes have the same Loki request, but issue different VL reads.
+						off := r
+						off.loweringOff = true
+						runMetricHandler(t, prof, off, front)
+						runMetricHandler(t, prof, off, front)
+					}
 					if path == alikeKeysAnswersPath {
 						runAlikeKeysLegacy(t, prof, r, front, nil)
 					}

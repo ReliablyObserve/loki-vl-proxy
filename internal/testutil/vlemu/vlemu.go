@@ -177,7 +177,8 @@ func (e *Emulator) Handler() http.Handler {
 				e.serveSeriesFold(w, r)
 				return
 			}
-			if strings.Contains(r.FormValue("query"), "| stats count_uniq_hash("+seriesHashField+") as u, count() as n") {
+			if strings.Contains(r.FormValue("query"), "| stats count_uniq_hash("+seriesHashField+") as u, count() as n") ||
+				strings.Contains(r.FormValue("query"), "| "+seriesCountRejected) {
 				e.serveSeriesCount(w, r)
 				return
 			}
@@ -311,6 +312,12 @@ func (e *Emulator) serveRaw(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		rows = kept
+	}
+	if at := strings.LastIndex(r.FormValue("query"), " | limit "); at >= 0 {
+		// A trailing limit keeps N rows (VictoriaLogs any N; here the first in time order).
+		if n, err := strconv.Atoi(r.FormValue("query")[at+len(" | limit "):]); err == nil && n >= 0 && len(rows) > n {
+			rows = rows[:n]
+		}
 	}
 	// The extract_regexp pipes of the query (a `| regexp` stage): their named groups are fields of the row.
 	var extracts []*regexp.Regexp
@@ -503,6 +510,7 @@ var (
 	emuUnpackJSONRE = regexp.MustCompile(`^unpack_json from (\w+) fields \((\w+(?:, \w+)*)\)$`)
 	// filter <field>:*: the rows whose field is not empty.
 	emuFilterAnyRE = regexp.MustCompile(`^filter (\w+):\*$`)
+	emuCountNotRE  = regexp.MustCompile(`^count\(\) if \(([\w.]+):!~("(?:[^"\\]|\\.)*")\) as (\w+)$`)
 	emuFuncRE      = regexp.MustCompile(`^(\w+)\(([^)]*)\)(?: as (\w+))?$`)
 	// replace_regexp(`<expression>`, "<replacement>") at <field>: Go regexp, as VictoriaLogs runs it.
 	emuReplaceRegexpRE = regexp.MustCompile("^replace_regexp\\(`(.*)`, \"(.*)\"\\) at (\\w+)$")
@@ -663,6 +671,10 @@ func (e *Emulator) ServeStats(w http.ResponseWriter, r *http.Request) {
 		}
 		var fns []struct{ kind, alias string }
 		for _, expr := range splitStatsFuncs(m[2]) {
+			if c := emuCountNotRE.FindStringSubmatch(strings.TrimSpace(expr)); c != nil {
+				fns = append(fns, struct{ kind, alias string }{"count_not", c[3]})
+				continue
+			}
 			fm := emuFuncRE.FindStringSubmatch(strings.TrimSpace(expr))
 			if fm == nil {
 				e.T.Fatalf("emulator: unknown stats function %q in %s", expr, r.FormValue("query"))
@@ -943,9 +955,20 @@ func (e *Emulator) statsGroups(query string, by []string, funcs string, recs []e
 		}
 		g.recs = append(g.recs, rec)
 	}
-	type fn struct{ kind, arg, alias string }
+	type fn struct {
+		kind, arg, alias string
+		not              *regexp.Regexp
+	}
 	var fns []fn
 	for _, expr := range splitStatsFuncs(m[2]) {
+		if c := emuCountNotRE.FindStringSubmatch(strings.TrimSpace(expr)); c != nil {
+			pattern, err := strconv.Unquote(c[2])
+			if err != nil {
+				e.T.Fatalf("emulator: pattern %s in %s", c[2], query)
+			}
+			fns = append(fns, fn{kind: "count_not", arg: c[1], alias: c[3], not: regexp.MustCompile(pattern)})
+			continue
+		}
 		fm := emuFuncRE.FindStringSubmatch(strings.TrimSpace(expr))
 		if fm == nil {
 			e.T.Fatalf("emulator: unknown stats function %q in %s", expr, query)
@@ -954,7 +977,7 @@ func (e *Emulator) statsGroups(query string, by []string, funcs string, recs []e
 		if alias == "" {
 			alias = fm[1] + "(" + fm[2] + ")"
 		}
-		fns = append(fns, fn{fm[1], fm[2], alias})
+		fns = append(fns, fn{kind: fm[1], arg: fm[2], alias: alias})
 	}
 	var next []emuRec
 	for _, id := range order {
@@ -964,6 +987,27 @@ func (e *Emulator) statsGroups(query string, by []string, funcs string, recs []e
 			f[k] = v
 		}
 		for _, fx := range fns {
+			if fx.kind == "count_not" {
+				n := 0
+				for _, rec := range g.recs {
+					if !fx.not.MatchString(rec.f[fx.arg]) {
+						n++
+					}
+				}
+				f[fx.alias] = strconv.Itoa(n)
+				continue
+			}
+			if fx.kind == "json_values" {
+				// json_values(_time, f) lists each row's time and f, in no promised order.
+				_, field, _ := strings.Cut(fx.arg, ", ")
+				rows := make([]map[string]string, 0, len(g.recs))
+				for _, rec := range g.recs {
+					rows = append(rows, map[string]string{"_time": time.Unix(0, rec.t).UTC().Format(time.RFC3339Nano), field: rec.f[field]})
+				}
+				enc, _ := json.Marshal(rows)
+				f[fx.alias] = string(enc)
+				continue
+			}
 			if fx.kind == "row_min" || fx.kind == "row_max" {
 				// row_min(_time, f) is the row of the earliest sample (row_max the
 				// latest; the first row met wins a tie) as a JSON object of f;
@@ -1229,9 +1273,14 @@ func (e *Emulator) answerCapabilityProbe(w http.ResponseWriter, r *http.Request)
 	return false
 }
 
+// seriesCountRejected is the count of serveSeriesCount through the counting gate: the series and rows of the rows
+// with a value (flag 0), and the rows whose value the conversion rejects (flag 1) as b.
+const seriesCountRejected = `stats count_uniq_hash(` + seriesHashField + `) if (__lvp_bad:="0") as u, count() if (__lvp_bad:="0") as n, count() if (__lvp_bad:="1") as b`
+
 // serveSeriesCount answers the bare root merge's count of the canonical series and their rows
 // (`<base> [| limit N] | stats count_uniq_hash(__lvp_sid) as u, count() as n`) as VictoriaLogs' one row. A limit pipe
-// keeps the first N rows in time order (VictoriaLogs keeps any N; the count is a lower bound either way).
+// keeps the first N rows in time order (VictoriaLogs keeps any N; the count is a lower bound either way). Through the
+// counting gate (seriesCountRejected) the limit keeps the first N rows of every flag, and the row adds b.
 func (e *Emulator) serveSeriesCount(w http.ResponseWriter, r *http.Request) {
 	pipes := strings.Split(r.FormValue("query"), " | ")
 	first := firstStatsPipe(pipes)
@@ -1253,6 +1302,20 @@ func (e *Emulator) serveSeriesCount(w http.ResponseWriter, r *http.Request) {
 	sort.SliceStable(recs, func(i, j int) bool { return recs[i].t < recs[j].t })
 	if limit >= 0 && len(recs) > limit {
 		recs = recs[:limit]
+	}
+	if pipes[first] == seriesCountRejected {
+		seen, n, bad := map[string]bool{}, 0, 0
+		for _, rec := range recs {
+			switch rec.f["__lvp_bad"] {
+			case "0":
+				seen[rec.f[seriesHashField]] = true
+				n++
+			case "1":
+				bad++
+			}
+		}
+		_, _ = fmt.Fprintf(w, `{"u":"%d","n":"%d","b":"%d"}`+"\n", len(seen), n, bad)
+		return
 	}
 	seen := make(map[string]bool, len(recs))
 	for _, rec := range recs {

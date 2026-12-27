@@ -1,0 +1,1912 @@
+{
+ "v1.49.0": {
+  "json-alias-avg": {
+   "{app=\"stored\", cur=\"USD\", currency=\"USD\", detected_level=\"unknown\", id=\"10\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000000000": "2",
+    "1700000010000": "2",
+    "1700000020000": "2",
+    "1700000030000": "2",
+    "1700000040000": "2",
+    "1700000050000": "2"
+   },
+   "{app=\"stored\", cur=\"USD\", currency=\"USD\", detected_level=\"unknown\", id=\"11\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000010000": "5",
+    "1700000020000": "5",
+    "1700000030000": "5",
+    "1700000040000": "5",
+    "1700000050000": "5",
+    "1700000060000": "5"
+   },
+   "{app=\"stored\", cur=\"USD\", currency=\"USD\", detected_level=\"unknown\", id=\"12\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000020000": "1",
+    "1700000030000": "1",
+    "1700000040000": "1",
+    "1700000050000": "1",
+    "1700000060000": "1",
+    "1700000070000": "1"
+   },
+   "{app=\"stored\", cur=\"USD\", currency=\"USD\", detected_level=\"unknown\", id=\"13\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000030000": "2",
+    "1700000040000": "2",
+    "1700000050000": "2",
+    "1700000060000": "2",
+    "1700000070000": "2",
+    "1700000080000": "2"
+   },
+   "{app=\"stored\", cur=\"USD\", currency=\"USD\", detected_level=\"unknown\", id=\"14\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000030000": "5",
+    "1700000040000": "5",
+    "1700000050000": "5",
+    "1700000060000": "5",
+    "1700000070000": "5",
+    "1700000080000": "5"
+   },
+   "{app=\"stored\", cur=\"USD\", currency=\"USD\", detected_level=\"unknown\", id=\"15\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000040000": "1",
+    "1700000050000": "1",
+    "1700000060000": "1",
+    "1700000070000": "1",
+    "1700000080000": "1",
+    "1700000090000": "1"
+   },
+   "{app=\"stored\", cur=\"USD\", currency=\"USD\", detected_level=\"unknown\", id=\"16\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000050000": "2",
+    "1700000060000": "2",
+    "1700000070000": "2",
+    "1700000080000": "2",
+    "1700000090000": "2",
+    "1700000100000": "2"
+   },
+   "{app=\"stored\", cur=\"USD\", currency=\"USD\", detected_level=\"unknown\", id=\"17\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000050000": "5",
+    "1700000060000": "5",
+    "1700000070000": "5",
+    "1700000080000": "5",
+    "1700000090000": "5",
+    "1700000100000": "5"
+   },
+   "{app=\"stored\", cur=\"USD\", currency=\"USD\", detected_level=\"unknown\", id=\"18\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000060000": "1",
+    "1700000070000": "1",
+    "1700000080000": "1",
+    "1700000090000": "1",
+    "1700000100000": "1",
+    "1700000110000": "1"
+   },
+   "{app=\"stored\", cur=\"USD\", currency=\"USD\", detected_level=\"unknown\", id=\"19\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000070000": "2",
+    "1700000080000": "2",
+    "1700000090000": "2",
+    "1700000100000": "2",
+    "1700000110000": "2",
+    "1700000120000": "2"
+   },
+   "{app=\"stored\", cur=\"USD\", currency=\"USD\", detected_level=\"unknown\", id=\"2\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000000000": "5"
+   },
+   "{app=\"stored\", cur=\"USD\", currency=\"USD\", detected_level=\"unknown\", id=\"20\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000070000": "5",
+    "1700000080000": "5",
+    "1700000090000": "5",
+    "1700000100000": "5",
+    "1700000110000": "5",
+    "1700000120000": "5"
+   },
+   "{app=\"stored\", cur=\"USD\", currency=\"USD\", detected_level=\"unknown\", id=\"21\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000080000": "1",
+    "1700000090000": "1",
+    "1700000100000": "1",
+    "1700000110000": "1",
+    "1700000120000": "1"
+   },
+   "{app=\"stored\", cur=\"USD\", currency=\"USD\", detected_level=\"unknown\", id=\"22\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000090000": "2",
+    "1700000100000": "2",
+    "1700000110000": "2",
+    "1700000120000": "2"
+   },
+   "{app=\"stored\", cur=\"USD\", currency=\"USD\", detected_level=\"unknown\", id=\"23\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000100000": "5",
+    "1700000110000": "5",
+    "1700000120000": "5"
+   },
+   "{app=\"stored\", cur=\"USD\", currency=\"USD\", detected_level=\"unknown\", id=\"24\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000100000": "1",
+    "1700000110000": "1",
+    "1700000120000": "1"
+   },
+   "{app=\"stored\", cur=\"USD\", currency=\"USD\", detected_level=\"unknown\", id=\"25\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000110000": "2",
+    "1700000120000": "2"
+   },
+   "{app=\"stored\", cur=\"USD\", currency=\"USD\", detected_level=\"unknown\", id=\"26\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000120000": "5"
+   },
+   "{app=\"stored\", cur=\"USD\", currency=\"USD\", detected_level=\"unknown\", id=\"27\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000120000": "1"
+   },
+   "{app=\"stored\", cur=\"USD\", currency=\"USD\", detected_level=\"unknown\", id=\"3\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000000000": "1",
+    "1700000010000": "1"
+   },
+   "{app=\"stored\", cur=\"USD\", currency=\"USD\", detected_level=\"unknown\", id=\"4\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000000000": "2",
+    "1700000010000": "2"
+   },
+   "{app=\"stored\", cur=\"USD\", currency=\"USD\", detected_level=\"unknown\", id=\"5\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000000000": "5",
+    "1700000010000": "5",
+    "1700000020000": "5"
+   },
+   "{app=\"stored\", cur=\"USD\", currency=\"USD\", detected_level=\"unknown\", id=\"6\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000000000": "1",
+    "1700000010000": "1",
+    "1700000020000": "1",
+    "1700000030000": "1"
+   },
+   "{app=\"stored\", cur=\"USD\", currency=\"USD\", detected_level=\"unknown\", id=\"7\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000000000": "2",
+    "1700000010000": "2",
+    "1700000020000": "2",
+    "1700000030000": "2"
+   },
+   "{app=\"stored\", cur=\"USD\", currency=\"USD\", detected_level=\"unknown\", id=\"8\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000000000": "5",
+    "1700000010000": "5",
+    "1700000020000": "5",
+    "1700000030000": "5",
+    "1700000040000": "5"
+   },
+   "{app=\"stored\", cur=\"USD\", currency=\"USD\", detected_level=\"unknown\", id=\"9\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000000000": "1",
+    "1700000010000": "1",
+    "1700000020000": "1",
+    "1700000030000": "1",
+    "1700000040000": "1",
+    "1700000050000": "1"
+   }
+  },
+  "json-alias-max": {
+   "{app=\"stored\", detected_level=\"unknown\", service_name=\"stored\"}": {
+    "1700000000000": "5",
+    "1700000010000": "5",
+    "1700000020000": "5",
+    "1700000030000": "5",
+    "1700000040000": "5",
+    "1700000050000": "5",
+    "1700000060000": "5",
+    "1700000070000": "5",
+    "1700000080000": "5",
+    "1700000090000": "5",
+    "1700000100000": "5",
+    "1700000110000": "5",
+    "1700000120000": "5"
+   }
+  },
+  "json-alias-min": {
+   "{app=\"stored\", detected_level=\"unknown\", service_name=\"stored\"}": {
+    "1700000000000": "1",
+    "1700000010000": "1",
+    "1700000020000": "1",
+    "1700000030000": "1",
+    "1700000040000": "1",
+    "1700000050000": "1",
+    "1700000060000": "1",
+    "1700000070000": "1",
+    "1700000080000": "1",
+    "1700000090000": "1",
+    "1700000100000": "1",
+    "1700000110000": "1",
+    "1700000120000": "1"
+   }
+  },
+  "json-alias-sum": {
+   "{app=\"stored\", detected_level=\"unknown\", service_name=\"stored\"}": {
+    "1700000000000": "24",
+    "1700000010000": "24",
+    "1700000020000": "22",
+    "1700000030000": "24",
+    "1700000040000": "22",
+    "1700000050000": "24",
+    "1700000060000": "22",
+    "1700000070000": "24",
+    "1700000080000": "24",
+    "1700000090000": "19",
+    "1700000100000": "24",
+    "1700000110000": "19",
+    "1700000120000": "24"
+   }
+  },
+  "json-list-avg": {
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"10\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000000000": "2",
+    "1700000010000": "2",
+    "1700000020000": "2",
+    "1700000030000": "2",
+    "1700000040000": "2",
+    "1700000050000": "2"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"11\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000010000": "5",
+    "1700000020000": "5",
+    "1700000030000": "5",
+    "1700000040000": "5",
+    "1700000050000": "5",
+    "1700000060000": "5"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"12\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000020000": "1",
+    "1700000030000": "1",
+    "1700000040000": "1",
+    "1700000050000": "1",
+    "1700000060000": "1",
+    "1700000070000": "1"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"13\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000030000": "2",
+    "1700000040000": "2",
+    "1700000050000": "2",
+    "1700000060000": "2",
+    "1700000070000": "2",
+    "1700000080000": "2"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"14\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000030000": "5",
+    "1700000040000": "5",
+    "1700000050000": "5",
+    "1700000060000": "5",
+    "1700000070000": "5",
+    "1700000080000": "5"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"15\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000040000": "1",
+    "1700000050000": "1",
+    "1700000060000": "1",
+    "1700000070000": "1",
+    "1700000080000": "1",
+    "1700000090000": "1"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"16\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000050000": "2",
+    "1700000060000": "2",
+    "1700000070000": "2",
+    "1700000080000": "2",
+    "1700000090000": "2",
+    "1700000100000": "2"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"17\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000050000": "5",
+    "1700000060000": "5",
+    "1700000070000": "5",
+    "1700000080000": "5",
+    "1700000090000": "5",
+    "1700000100000": "5"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"18\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000060000": "1",
+    "1700000070000": "1",
+    "1700000080000": "1",
+    "1700000090000": "1",
+    "1700000100000": "1",
+    "1700000110000": "1"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"19\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000070000": "2",
+    "1700000080000": "2",
+    "1700000090000": "2",
+    "1700000100000": "2",
+    "1700000110000": "2",
+    "1700000120000": "2"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"2\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000000000": "5"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"20\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000070000": "5",
+    "1700000080000": "5",
+    "1700000090000": "5",
+    "1700000100000": "5",
+    "1700000110000": "5",
+    "1700000120000": "5"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"21\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000080000": "1",
+    "1700000090000": "1",
+    "1700000100000": "1",
+    "1700000110000": "1",
+    "1700000120000": "1"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"22\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000090000": "2",
+    "1700000100000": "2",
+    "1700000110000": "2",
+    "1700000120000": "2"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"23\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000100000": "5",
+    "1700000110000": "5",
+    "1700000120000": "5"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"24\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000100000": "1",
+    "1700000110000": "1",
+    "1700000120000": "1"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"25\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000110000": "2",
+    "1700000120000": "2"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"26\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000120000": "5"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"27\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000120000": "1"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"3\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000000000": "1",
+    "1700000010000": "1"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"4\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000000000": "2",
+    "1700000010000": "2"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"5\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000000000": "5",
+    "1700000010000": "5",
+    "1700000020000": "5"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"6\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000000000": "1",
+    "1700000010000": "1",
+    "1700000020000": "1",
+    "1700000030000": "1"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"7\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000000000": "2",
+    "1700000010000": "2",
+    "1700000020000": "2",
+    "1700000030000": "2"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"8\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000000000": "5",
+    "1700000010000": "5",
+    "1700000020000": "5",
+    "1700000030000": "5",
+    "1700000040000": "5"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"9\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000000000": "1",
+    "1700000010000": "1",
+    "1700000020000": "1",
+    "1700000030000": "1",
+    "1700000040000": "1",
+    "1700000050000": "1"
+   }
+  },
+  "json-list-max": {
+   "{app=\"stored\", detected_level=\"unknown\", service_name=\"stored\"}": {
+    "1700000000000": "5",
+    "1700000010000": "5",
+    "1700000020000": "5",
+    "1700000030000": "5",
+    "1700000040000": "5",
+    "1700000050000": "5",
+    "1700000060000": "5",
+    "1700000070000": "5",
+    "1700000080000": "5",
+    "1700000090000": "5",
+    "1700000100000": "5",
+    "1700000110000": "5",
+    "1700000120000": "5"
+   }
+  },
+  "json-list-min": {
+   "{app=\"stored\", detected_level=\"unknown\", service_name=\"stored\"}": {
+    "1700000000000": "1",
+    "1700000010000": "1",
+    "1700000020000": "1",
+    "1700000030000": "1",
+    "1700000040000": "1",
+    "1700000050000": "1",
+    "1700000060000": "1",
+    "1700000070000": "1",
+    "1700000080000": "1",
+    "1700000090000": "1",
+    "1700000100000": "1",
+    "1700000110000": "1",
+    "1700000120000": "1"
+   }
+  },
+  "json-list-sum": {
+   "{app=\"stored\", detected_level=\"unknown\", service_name=\"stored\"}": {
+    "1700000000000": "24",
+    "1700000010000": "24",
+    "1700000020000": "22",
+    "1700000030000": "24",
+    "1700000040000": "22",
+    "1700000050000": "24",
+    "1700000060000": "22",
+    "1700000070000": "24",
+    "1700000080000": "24",
+    "1700000090000": "19",
+    "1700000100000": "24",
+    "1700000110000": "19",
+    "1700000120000": "24"
+   }
+  },
+  "logfmt-alias-avg": {
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"10\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000000000": "2",
+    "1700000010000": "2",
+    "1700000020000": "2",
+    "1700000030000": "2",
+    "1700000040000": "2",
+    "1700000050000": "2"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"11\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000010000": "5",
+    "1700000020000": "5",
+    "1700000030000": "5",
+    "1700000040000": "5",
+    "1700000050000": "5",
+    "1700000060000": "5"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"12\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000020000": "1",
+    "1700000030000": "1",
+    "1700000040000": "1",
+    "1700000050000": "1",
+    "1700000060000": "1",
+    "1700000070000": "1"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"13\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000030000": "2",
+    "1700000040000": "2",
+    "1700000050000": "2",
+    "1700000060000": "2",
+    "1700000070000": "2",
+    "1700000080000": "2"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"14\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000030000": "5",
+    "1700000040000": "5",
+    "1700000050000": "5",
+    "1700000060000": "5",
+    "1700000070000": "5",
+    "1700000080000": "5"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"15\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000040000": "1",
+    "1700000050000": "1",
+    "1700000060000": "1",
+    "1700000070000": "1",
+    "1700000080000": "1",
+    "1700000090000": "1"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"16\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000050000": "2",
+    "1700000060000": "2",
+    "1700000070000": "2",
+    "1700000080000": "2",
+    "1700000090000": "2",
+    "1700000100000": "2"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"17\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000050000": "5",
+    "1700000060000": "5",
+    "1700000070000": "5",
+    "1700000080000": "5",
+    "1700000090000": "5",
+    "1700000100000": "5"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"18\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000060000": "1",
+    "1700000070000": "1",
+    "1700000080000": "1",
+    "1700000090000": "1",
+    "1700000100000": "1",
+    "1700000110000": "1"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"19\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000070000": "2",
+    "1700000080000": "2",
+    "1700000090000": "2",
+    "1700000100000": "2",
+    "1700000110000": "2",
+    "1700000120000": "2"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"2\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000000000": "5"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"20\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000070000": "5",
+    "1700000080000": "5",
+    "1700000090000": "5",
+    "1700000100000": "5",
+    "1700000110000": "5",
+    "1700000120000": "5"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"21\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000080000": "1",
+    "1700000090000": "1",
+    "1700000100000": "1",
+    "1700000110000": "1",
+    "1700000120000": "1"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"22\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000090000": "2",
+    "1700000100000": "2",
+    "1700000110000": "2",
+    "1700000120000": "2"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"23\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000100000": "5",
+    "1700000110000": "5",
+    "1700000120000": "5"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"24\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000100000": "1",
+    "1700000110000": "1",
+    "1700000120000": "1"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"25\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000110000": "2",
+    "1700000120000": "2"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"26\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000120000": "5"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"27\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000120000": "1"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"3\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000000000": "1",
+    "1700000010000": "1"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"4\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000000000": "2",
+    "1700000010000": "2"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"5\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000000000": "5",
+    "1700000010000": "5",
+    "1700000020000": "5"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"6\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000000000": "1",
+    "1700000010000": "1",
+    "1700000020000": "1",
+    "1700000030000": "1"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"7\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000000000": "2",
+    "1700000010000": "2",
+    "1700000020000": "2",
+    "1700000030000": "2"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"8\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000000000": "5",
+    "1700000010000": "5",
+    "1700000020000": "5",
+    "1700000030000": "5",
+    "1700000040000": "5"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"9\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000000000": "1",
+    "1700000010000": "1",
+    "1700000020000": "1",
+    "1700000030000": "1",
+    "1700000040000": "1",
+    "1700000050000": "1"
+   }
+  },
+  "logfmt-alias-max": {
+   "{app=\"stored\", detected_level=\"unknown\", service_name=\"stored\"}": {
+    "1700000000000": "5",
+    "1700000010000": "5",
+    "1700000020000": "5",
+    "1700000030000": "5",
+    "1700000040000": "5",
+    "1700000050000": "5",
+    "1700000060000": "5",
+    "1700000070000": "5",
+    "1700000080000": "5",
+    "1700000090000": "5",
+    "1700000100000": "5",
+    "1700000110000": "5",
+    "1700000120000": "5"
+   }
+  },
+  "logfmt-alias-min": {
+   "{app=\"stored\", detected_level=\"unknown\", service_name=\"stored\"}": {
+    "1700000000000": "1",
+    "1700000010000": "1",
+    "1700000020000": "1",
+    "1700000030000": "1",
+    "1700000040000": "1",
+    "1700000050000": "1",
+    "1700000060000": "1",
+    "1700000070000": "1",
+    "1700000080000": "1",
+    "1700000090000": "1",
+    "1700000100000": "1",
+    "1700000110000": "1",
+    "1700000120000": "1"
+   }
+  },
+  "logfmt-alias-sum": {
+   "{app=\"stored\", detected_level=\"unknown\", service_name=\"stored\"}": {
+    "1700000000000": "24",
+    "1700000010000": "24",
+    "1700000020000": "22",
+    "1700000030000": "24",
+    "1700000040000": "22",
+    "1700000050000": "24",
+    "1700000060000": "22",
+    "1700000070000": "24",
+    "1700000080000": "24",
+    "1700000090000": "19",
+    "1700000100000": "24",
+    "1700000110000": "19",
+    "1700000120000": "24"
+   }
+  },
+  "logfmt-full-operand": {
+   "{app=\"stored\", detected_level=\"unknown\", service_name=\"stored\"}": {
+    "1700000000000": "48",
+    "1700000010000": "48",
+    "1700000020000": "44",
+    "1700000030000": "48",
+    "1700000040000": "44",
+    "1700000050000": "48",
+    "1700000060000": "44",
+    "1700000070000": "48",
+    "1700000080000": "48",
+    "1700000090000": "38",
+    "1700000100000": "48",
+    "1700000110000": "38",
+    "1700000120000": "48"
+   }
+  },
+  "logfmt-full-ranked": {
+   "{app=\"stored\", detected_level=\"unknown\", service_name=\"stored\"}": {
+    "1700000000000": "3",
+    "1700000010000": "5",
+    "1700000020000": "1",
+    "1700000030000": "7",
+    "1700000040000": "1",
+    "1700000050000": "7",
+    "1700000060000": "1",
+    "1700000070000": "7",
+    "1700000080000": "1",
+    "1700000090000": "2",
+    "1700000100000": "6",
+    "1700000110000": "2",
+    "1700000120000": "6"
+   }
+  },
+  "logfmt-full-sum": {
+   "{app=\"stored\", detected_level=\"unknown\", service_name=\"stored\"}": {
+    "1700000000000": "24",
+    "1700000010000": "24",
+    "1700000020000": "22",
+    "1700000030000": "24",
+    "1700000040000": "22",
+    "1700000050000": "24",
+    "1700000060000": "22",
+    "1700000070000": "24",
+    "1700000080000": "24",
+    "1700000090000": "19",
+    "1700000100000": "24",
+    "1700000110000": "19",
+    "1700000120000": "24"
+   }
+  },
+  "logfmt-list-avg": {
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"10\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000000000": "2",
+    "1700000010000": "2",
+    "1700000020000": "2",
+    "1700000030000": "2",
+    "1700000040000": "2",
+    "1700000050000": "2"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"11\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000010000": "5",
+    "1700000020000": "5",
+    "1700000030000": "5",
+    "1700000040000": "5",
+    "1700000050000": "5",
+    "1700000060000": "5"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"12\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000020000": "1",
+    "1700000030000": "1",
+    "1700000040000": "1",
+    "1700000050000": "1",
+    "1700000060000": "1",
+    "1700000070000": "1"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"13\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000030000": "2",
+    "1700000040000": "2",
+    "1700000050000": "2",
+    "1700000060000": "2",
+    "1700000070000": "2",
+    "1700000080000": "2"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"14\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000030000": "5",
+    "1700000040000": "5",
+    "1700000050000": "5",
+    "1700000060000": "5",
+    "1700000070000": "5",
+    "1700000080000": "5"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"15\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000040000": "1",
+    "1700000050000": "1",
+    "1700000060000": "1",
+    "1700000070000": "1",
+    "1700000080000": "1",
+    "1700000090000": "1"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"16\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000050000": "2",
+    "1700000060000": "2",
+    "1700000070000": "2",
+    "1700000080000": "2",
+    "1700000090000": "2",
+    "1700000100000": "2"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"17\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000050000": "5",
+    "1700000060000": "5",
+    "1700000070000": "5",
+    "1700000080000": "5",
+    "1700000090000": "5",
+    "1700000100000": "5"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"18\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000060000": "1",
+    "1700000070000": "1",
+    "1700000080000": "1",
+    "1700000090000": "1",
+    "1700000100000": "1",
+    "1700000110000": "1"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"19\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000070000": "2",
+    "1700000080000": "2",
+    "1700000090000": "2",
+    "1700000100000": "2",
+    "1700000110000": "2",
+    "1700000120000": "2"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"2\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000000000": "5"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"20\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000070000": "5",
+    "1700000080000": "5",
+    "1700000090000": "5",
+    "1700000100000": "5",
+    "1700000110000": "5",
+    "1700000120000": "5"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"21\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000080000": "1",
+    "1700000090000": "1",
+    "1700000100000": "1",
+    "1700000110000": "1",
+    "1700000120000": "1"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"22\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000090000": "2",
+    "1700000100000": "2",
+    "1700000110000": "2",
+    "1700000120000": "2"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"23\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000100000": "5",
+    "1700000110000": "5",
+    "1700000120000": "5"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"24\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000100000": "1",
+    "1700000110000": "1",
+    "1700000120000": "1"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"25\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000110000": "2",
+    "1700000120000": "2"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"26\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000120000": "5"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"27\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000120000": "1"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"3\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000000000": "1",
+    "1700000010000": "1"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"4\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000000000": "2",
+    "1700000010000": "2"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"5\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000000000": "5",
+    "1700000010000": "5",
+    "1700000020000": "5"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"6\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000000000": "1",
+    "1700000010000": "1",
+    "1700000020000": "1",
+    "1700000030000": "1"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"7\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000000000": "2",
+    "1700000010000": "2",
+    "1700000020000": "2",
+    "1700000030000": "2"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"8\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000000000": "5",
+    "1700000010000": "5",
+    "1700000020000": "5",
+    "1700000030000": "5",
+    "1700000040000": "5"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"9\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000000000": "1",
+    "1700000010000": "1",
+    "1700000020000": "1",
+    "1700000030000": "1",
+    "1700000040000": "1",
+    "1700000050000": "1"
+   }
+  },
+  "logfmt-list-max": {
+   "{app=\"stored\", detected_level=\"unknown\", service_name=\"stored\"}": {
+    "1700000000000": "5",
+    "1700000010000": "5",
+    "1700000020000": "5",
+    "1700000030000": "5",
+    "1700000040000": "5",
+    "1700000050000": "5",
+    "1700000060000": "5",
+    "1700000070000": "5",
+    "1700000080000": "5",
+    "1700000090000": "5",
+    "1700000100000": "5",
+    "1700000110000": "5",
+    "1700000120000": "5"
+   }
+  },
+  "logfmt-list-min": {
+   "{app=\"stored\", detected_level=\"unknown\", service_name=\"stored\"}": {
+    "1700000000000": "1",
+    "1700000010000": "1",
+    "1700000020000": "1",
+    "1700000030000": "1",
+    "1700000040000": "1",
+    "1700000050000": "1",
+    "1700000060000": "1",
+    "1700000070000": "1",
+    "1700000080000": "1",
+    "1700000090000": "1",
+    "1700000100000": "1",
+    "1700000110000": "1",
+    "1700000120000": "1"
+   }
+  },
+  "logfmt-list-sum": {
+   "{app=\"stored\", detected_level=\"unknown\", service_name=\"stored\"}": {
+    "1700000000000": "24",
+    "1700000010000": "24",
+    "1700000020000": "22",
+    "1700000030000": "24",
+    "1700000040000": "22",
+    "1700000050000": "24",
+    "1700000060000": "22",
+    "1700000070000": "24",
+    "1700000080000": "24",
+    "1700000090000": "19",
+    "1700000100000": "24",
+    "1700000110000": "19",
+    "1700000120000": "24"
+   }
+  },
+  "operand": {
+   "{app=\"stored\", detected_level=\"unknown\", service_name=\"stored\"}": {
+    "1700000000000": "48",
+    "1700000010000": "48",
+    "1700000020000": "44",
+    "1700000030000": "48",
+    "1700000040000": "44",
+    "1700000050000": "48",
+    "1700000060000": "44",
+    "1700000070000": "48",
+    "1700000080000": "48",
+    "1700000090000": "38",
+    "1700000100000": "48",
+    "1700000110000": "38",
+    "1700000120000": "48"
+   }
+  },
+  "ranked": {
+   "{_msg=\"missing _msg field\", app=\"stored\", detected_level=\"unknown\", service_name=\"stored\"}": {
+    "1700000000000": "3",
+    "1700000010000": "5",
+    "1700000020000": "1",
+    "1700000030000": "7",
+    "1700000040000": "1",
+    "1700000050000": "7",
+    "1700000060000": "1",
+    "1700000070000": "7",
+    "1700000080000": "1",
+    "1700000090000": "2",
+    "1700000100000": "6",
+    "1700000110000": "2",
+    "1700000120000": "6"
+   }
+  }
+ },
+ "v1.54.0": {
+  "json-alias-avg": {
+   "{app=\"stored\", cur=\"USD\", currency=\"USD\", detected_level=\"unknown\", id=\"10\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000000000": "2",
+    "1700000010000": "2",
+    "1700000020000": "2",
+    "1700000030000": "2",
+    "1700000040000": "2",
+    "1700000050000": "2"
+   },
+   "{app=\"stored\", cur=\"USD\", currency=\"USD\", detected_level=\"unknown\", id=\"11\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000010000": "5",
+    "1700000020000": "5",
+    "1700000030000": "5",
+    "1700000040000": "5",
+    "1700000050000": "5",
+    "1700000060000": "5"
+   },
+   "{app=\"stored\", cur=\"USD\", currency=\"USD\", detected_level=\"unknown\", id=\"12\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000020000": "1",
+    "1700000030000": "1",
+    "1700000040000": "1",
+    "1700000050000": "1",
+    "1700000060000": "1",
+    "1700000070000": "1"
+   },
+   "{app=\"stored\", cur=\"USD\", currency=\"USD\", detected_level=\"unknown\", id=\"13\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000030000": "2",
+    "1700000040000": "2",
+    "1700000050000": "2",
+    "1700000060000": "2",
+    "1700000070000": "2",
+    "1700000080000": "2"
+   },
+   "{app=\"stored\", cur=\"USD\", currency=\"USD\", detected_level=\"unknown\", id=\"14\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000030000": "5",
+    "1700000040000": "5",
+    "1700000050000": "5",
+    "1700000060000": "5",
+    "1700000070000": "5",
+    "1700000080000": "5"
+   },
+   "{app=\"stored\", cur=\"USD\", currency=\"USD\", detected_level=\"unknown\", id=\"15\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000040000": "1",
+    "1700000050000": "1",
+    "1700000060000": "1",
+    "1700000070000": "1",
+    "1700000080000": "1",
+    "1700000090000": "1"
+   },
+   "{app=\"stored\", cur=\"USD\", currency=\"USD\", detected_level=\"unknown\", id=\"16\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000050000": "2",
+    "1700000060000": "2",
+    "1700000070000": "2",
+    "1700000080000": "2",
+    "1700000090000": "2",
+    "1700000100000": "2"
+   },
+   "{app=\"stored\", cur=\"USD\", currency=\"USD\", detected_level=\"unknown\", id=\"17\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000050000": "5",
+    "1700000060000": "5",
+    "1700000070000": "5",
+    "1700000080000": "5",
+    "1700000090000": "5",
+    "1700000100000": "5"
+   },
+   "{app=\"stored\", cur=\"USD\", currency=\"USD\", detected_level=\"unknown\", id=\"18\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000060000": "1",
+    "1700000070000": "1",
+    "1700000080000": "1",
+    "1700000090000": "1",
+    "1700000100000": "1",
+    "1700000110000": "1"
+   },
+   "{app=\"stored\", cur=\"USD\", currency=\"USD\", detected_level=\"unknown\", id=\"19\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000070000": "2",
+    "1700000080000": "2",
+    "1700000090000": "2",
+    "1700000100000": "2",
+    "1700000110000": "2",
+    "1700000120000": "2"
+   },
+   "{app=\"stored\", cur=\"USD\", currency=\"USD\", detected_level=\"unknown\", id=\"2\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000000000": "5"
+   },
+   "{app=\"stored\", cur=\"USD\", currency=\"USD\", detected_level=\"unknown\", id=\"20\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000070000": "5",
+    "1700000080000": "5",
+    "1700000090000": "5",
+    "1700000100000": "5",
+    "1700000110000": "5",
+    "1700000120000": "5"
+   },
+   "{app=\"stored\", cur=\"USD\", currency=\"USD\", detected_level=\"unknown\", id=\"21\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000080000": "1",
+    "1700000090000": "1",
+    "1700000100000": "1",
+    "1700000110000": "1",
+    "1700000120000": "1"
+   },
+   "{app=\"stored\", cur=\"USD\", currency=\"USD\", detected_level=\"unknown\", id=\"22\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000090000": "2",
+    "1700000100000": "2",
+    "1700000110000": "2",
+    "1700000120000": "2"
+   },
+   "{app=\"stored\", cur=\"USD\", currency=\"USD\", detected_level=\"unknown\", id=\"23\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000100000": "5",
+    "1700000110000": "5",
+    "1700000120000": "5"
+   },
+   "{app=\"stored\", cur=\"USD\", currency=\"USD\", detected_level=\"unknown\", id=\"24\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000100000": "1",
+    "1700000110000": "1",
+    "1700000120000": "1"
+   },
+   "{app=\"stored\", cur=\"USD\", currency=\"USD\", detected_level=\"unknown\", id=\"25\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000110000": "2",
+    "1700000120000": "2"
+   },
+   "{app=\"stored\", cur=\"USD\", currency=\"USD\", detected_level=\"unknown\", id=\"26\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000120000": "5"
+   },
+   "{app=\"stored\", cur=\"USD\", currency=\"USD\", detected_level=\"unknown\", id=\"27\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000120000": "1"
+   },
+   "{app=\"stored\", cur=\"USD\", currency=\"USD\", detected_level=\"unknown\", id=\"3\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000000000": "1",
+    "1700000010000": "1"
+   },
+   "{app=\"stored\", cur=\"USD\", currency=\"USD\", detected_level=\"unknown\", id=\"4\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000000000": "2",
+    "1700000010000": "2"
+   },
+   "{app=\"stored\", cur=\"USD\", currency=\"USD\", detected_level=\"unknown\", id=\"5\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000000000": "5",
+    "1700000010000": "5",
+    "1700000020000": "5"
+   },
+   "{app=\"stored\", cur=\"USD\", currency=\"USD\", detected_level=\"unknown\", id=\"6\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000000000": "1",
+    "1700000010000": "1",
+    "1700000020000": "1",
+    "1700000030000": "1"
+   },
+   "{app=\"stored\", cur=\"USD\", currency=\"USD\", detected_level=\"unknown\", id=\"7\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000000000": "2",
+    "1700000010000": "2",
+    "1700000020000": "2",
+    "1700000030000": "2"
+   },
+   "{app=\"stored\", cur=\"USD\", currency=\"USD\", detected_level=\"unknown\", id=\"8\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000000000": "5",
+    "1700000010000": "5",
+    "1700000020000": "5",
+    "1700000030000": "5",
+    "1700000040000": "5"
+   },
+   "{app=\"stored\", cur=\"USD\", currency=\"USD\", detected_level=\"unknown\", id=\"9\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000000000": "1",
+    "1700000010000": "1",
+    "1700000020000": "1",
+    "1700000030000": "1",
+    "1700000040000": "1",
+    "1700000050000": "1"
+   }
+  },
+  "json-alias-max": {
+   "{app=\"stored\", detected_level=\"unknown\", service_name=\"stored\"}": {
+    "1700000000000": "5",
+    "1700000010000": "5",
+    "1700000020000": "5",
+    "1700000030000": "5",
+    "1700000040000": "5",
+    "1700000050000": "5",
+    "1700000060000": "5",
+    "1700000070000": "5",
+    "1700000080000": "5",
+    "1700000090000": "5",
+    "1700000100000": "5",
+    "1700000110000": "5",
+    "1700000120000": "5"
+   }
+  },
+  "json-alias-min": {
+   "{app=\"stored\", detected_level=\"unknown\", service_name=\"stored\"}": {
+    "1700000000000": "1",
+    "1700000010000": "1",
+    "1700000020000": "1",
+    "1700000030000": "1",
+    "1700000040000": "1",
+    "1700000050000": "1",
+    "1700000060000": "1",
+    "1700000070000": "1",
+    "1700000080000": "1",
+    "1700000090000": "1",
+    "1700000100000": "1",
+    "1700000110000": "1",
+    "1700000120000": "1"
+   }
+  },
+  "json-alias-sum": {
+   "{app=\"stored\", detected_level=\"unknown\", service_name=\"stored\"}": {
+    "1700000000000": "24",
+    "1700000010000": "24",
+    "1700000020000": "22",
+    "1700000030000": "24",
+    "1700000040000": "22",
+    "1700000050000": "24",
+    "1700000060000": "22",
+    "1700000070000": "24",
+    "1700000080000": "24",
+    "1700000090000": "19",
+    "1700000100000": "24",
+    "1700000110000": "19",
+    "1700000120000": "24"
+   }
+  },
+  "json-list-avg": {
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"10\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000000000": "2",
+    "1700000010000": "2",
+    "1700000020000": "2",
+    "1700000030000": "2",
+    "1700000040000": "2",
+    "1700000050000": "2"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"11\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000010000": "5",
+    "1700000020000": "5",
+    "1700000030000": "5",
+    "1700000040000": "5",
+    "1700000050000": "5",
+    "1700000060000": "5"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"12\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000020000": "1",
+    "1700000030000": "1",
+    "1700000040000": "1",
+    "1700000050000": "1",
+    "1700000060000": "1",
+    "1700000070000": "1"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"13\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000030000": "2",
+    "1700000040000": "2",
+    "1700000050000": "2",
+    "1700000060000": "2",
+    "1700000070000": "2",
+    "1700000080000": "2"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"14\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000030000": "5",
+    "1700000040000": "5",
+    "1700000050000": "5",
+    "1700000060000": "5",
+    "1700000070000": "5",
+    "1700000080000": "5"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"15\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000040000": "1",
+    "1700000050000": "1",
+    "1700000060000": "1",
+    "1700000070000": "1",
+    "1700000080000": "1",
+    "1700000090000": "1"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"16\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000050000": "2",
+    "1700000060000": "2",
+    "1700000070000": "2",
+    "1700000080000": "2",
+    "1700000090000": "2",
+    "1700000100000": "2"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"17\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000050000": "5",
+    "1700000060000": "5",
+    "1700000070000": "5",
+    "1700000080000": "5",
+    "1700000090000": "5",
+    "1700000100000": "5"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"18\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000060000": "1",
+    "1700000070000": "1",
+    "1700000080000": "1",
+    "1700000090000": "1",
+    "1700000100000": "1",
+    "1700000110000": "1"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"19\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000070000": "2",
+    "1700000080000": "2",
+    "1700000090000": "2",
+    "1700000100000": "2",
+    "1700000110000": "2",
+    "1700000120000": "2"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"2\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000000000": "5"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"20\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000070000": "5",
+    "1700000080000": "5",
+    "1700000090000": "5",
+    "1700000100000": "5",
+    "1700000110000": "5",
+    "1700000120000": "5"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"21\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000080000": "1",
+    "1700000090000": "1",
+    "1700000100000": "1",
+    "1700000110000": "1",
+    "1700000120000": "1"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"22\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000090000": "2",
+    "1700000100000": "2",
+    "1700000110000": "2",
+    "1700000120000": "2"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"23\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000100000": "5",
+    "1700000110000": "5",
+    "1700000120000": "5"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"24\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000100000": "1",
+    "1700000110000": "1",
+    "1700000120000": "1"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"25\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000110000": "2",
+    "1700000120000": "2"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"26\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000120000": "5"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"27\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000120000": "1"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"3\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000000000": "1",
+    "1700000010000": "1"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"4\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000000000": "2",
+    "1700000010000": "2"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"5\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000000000": "5",
+    "1700000010000": "5",
+    "1700000020000": "5"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"6\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000000000": "1",
+    "1700000010000": "1",
+    "1700000020000": "1",
+    "1700000030000": "1"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"7\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000000000": "2",
+    "1700000010000": "2",
+    "1700000020000": "2",
+    "1700000030000": "2"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"8\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000000000": "5",
+    "1700000010000": "5",
+    "1700000020000": "5",
+    "1700000030000": "5",
+    "1700000040000": "5"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"9\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000000000": "1",
+    "1700000010000": "1",
+    "1700000020000": "1",
+    "1700000030000": "1",
+    "1700000040000": "1",
+    "1700000050000": "1"
+   }
+  },
+  "json-list-max": {
+   "{app=\"stored\", detected_level=\"unknown\", service_name=\"stored\"}": {
+    "1700000000000": "5",
+    "1700000010000": "5",
+    "1700000020000": "5",
+    "1700000030000": "5",
+    "1700000040000": "5",
+    "1700000050000": "5",
+    "1700000060000": "5",
+    "1700000070000": "5",
+    "1700000080000": "5",
+    "1700000090000": "5",
+    "1700000100000": "5",
+    "1700000110000": "5",
+    "1700000120000": "5"
+   }
+  },
+  "json-list-min": {
+   "{app=\"stored\", detected_level=\"unknown\", service_name=\"stored\"}": {
+    "1700000000000": "1",
+    "1700000010000": "1",
+    "1700000020000": "1",
+    "1700000030000": "1",
+    "1700000040000": "1",
+    "1700000050000": "1",
+    "1700000060000": "1",
+    "1700000070000": "1",
+    "1700000080000": "1",
+    "1700000090000": "1",
+    "1700000100000": "1",
+    "1700000110000": "1",
+    "1700000120000": "1"
+   }
+  },
+  "json-list-sum": {
+   "{app=\"stored\", detected_level=\"unknown\", service_name=\"stored\"}": {
+    "1700000000000": "24",
+    "1700000010000": "24",
+    "1700000020000": "22",
+    "1700000030000": "24",
+    "1700000040000": "22",
+    "1700000050000": "24",
+    "1700000060000": "22",
+    "1700000070000": "24",
+    "1700000080000": "24",
+    "1700000090000": "19",
+    "1700000100000": "24",
+    "1700000110000": "19",
+    "1700000120000": "24"
+   }
+  },
+  "logfmt-alias-avg": {
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"10\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000000000": "2",
+    "1700000010000": "2",
+    "1700000020000": "2",
+    "1700000030000": "2",
+    "1700000040000": "2",
+    "1700000050000": "2"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"11\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000010000": "5",
+    "1700000020000": "5",
+    "1700000030000": "5",
+    "1700000040000": "5",
+    "1700000050000": "5",
+    "1700000060000": "5"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"12\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000020000": "1",
+    "1700000030000": "1",
+    "1700000040000": "1",
+    "1700000050000": "1",
+    "1700000060000": "1",
+    "1700000070000": "1"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"13\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000030000": "2",
+    "1700000040000": "2",
+    "1700000050000": "2",
+    "1700000060000": "2",
+    "1700000070000": "2",
+    "1700000080000": "2"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"14\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000030000": "5",
+    "1700000040000": "5",
+    "1700000050000": "5",
+    "1700000060000": "5",
+    "1700000070000": "5",
+    "1700000080000": "5"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"15\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000040000": "1",
+    "1700000050000": "1",
+    "1700000060000": "1",
+    "1700000070000": "1",
+    "1700000080000": "1",
+    "1700000090000": "1"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"16\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000050000": "2",
+    "1700000060000": "2",
+    "1700000070000": "2",
+    "1700000080000": "2",
+    "1700000090000": "2",
+    "1700000100000": "2"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"17\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000050000": "5",
+    "1700000060000": "5",
+    "1700000070000": "5",
+    "1700000080000": "5",
+    "1700000090000": "5",
+    "1700000100000": "5"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"18\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000060000": "1",
+    "1700000070000": "1",
+    "1700000080000": "1",
+    "1700000090000": "1",
+    "1700000100000": "1",
+    "1700000110000": "1"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"19\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000070000": "2",
+    "1700000080000": "2",
+    "1700000090000": "2",
+    "1700000100000": "2",
+    "1700000110000": "2",
+    "1700000120000": "2"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"2\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000000000": "5"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"20\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000070000": "5",
+    "1700000080000": "5",
+    "1700000090000": "5",
+    "1700000100000": "5",
+    "1700000110000": "5",
+    "1700000120000": "5"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"21\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000080000": "1",
+    "1700000090000": "1",
+    "1700000100000": "1",
+    "1700000110000": "1",
+    "1700000120000": "1"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"22\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000090000": "2",
+    "1700000100000": "2",
+    "1700000110000": "2",
+    "1700000120000": "2"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"23\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000100000": "5",
+    "1700000110000": "5",
+    "1700000120000": "5"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"24\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000100000": "1",
+    "1700000110000": "1",
+    "1700000120000": "1"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"25\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000110000": "2",
+    "1700000120000": "2"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"26\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000120000": "5"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"27\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000120000": "1"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"3\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000000000": "1",
+    "1700000010000": "1"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"4\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000000000": "2",
+    "1700000010000": "2"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"5\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000000000": "5",
+    "1700000010000": "5",
+    "1700000020000": "5"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"6\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000000000": "1",
+    "1700000010000": "1",
+    "1700000020000": "1",
+    "1700000030000": "1"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"7\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000000000": "2",
+    "1700000010000": "2",
+    "1700000020000": "2",
+    "1700000030000": "2"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"8\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000000000": "5",
+    "1700000010000": "5",
+    "1700000020000": "5",
+    "1700000030000": "5",
+    "1700000040000": "5"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"9\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000000000": "1",
+    "1700000010000": "1",
+    "1700000020000": "1",
+    "1700000030000": "1",
+    "1700000040000": "1",
+    "1700000050000": "1"
+   }
+  },
+  "logfmt-alias-max": {
+   "{app=\"stored\", detected_level=\"unknown\", service_name=\"stored\"}": {
+    "1700000000000": "5",
+    "1700000010000": "5",
+    "1700000020000": "5",
+    "1700000030000": "5",
+    "1700000040000": "5",
+    "1700000050000": "5",
+    "1700000060000": "5",
+    "1700000070000": "5",
+    "1700000080000": "5",
+    "1700000090000": "5",
+    "1700000100000": "5",
+    "1700000110000": "5",
+    "1700000120000": "5"
+   }
+  },
+  "logfmt-alias-min": {
+   "{app=\"stored\", detected_level=\"unknown\", service_name=\"stored\"}": {
+    "1700000000000": "1",
+    "1700000010000": "1",
+    "1700000020000": "1",
+    "1700000030000": "1",
+    "1700000040000": "1",
+    "1700000050000": "1",
+    "1700000060000": "1",
+    "1700000070000": "1",
+    "1700000080000": "1",
+    "1700000090000": "1",
+    "1700000100000": "1",
+    "1700000110000": "1",
+    "1700000120000": "1"
+   }
+  },
+  "logfmt-alias-sum": {
+   "{app=\"stored\", detected_level=\"unknown\", service_name=\"stored\"}": {
+    "1700000000000": "24",
+    "1700000010000": "24",
+    "1700000020000": "22",
+    "1700000030000": "24",
+    "1700000040000": "22",
+    "1700000050000": "24",
+    "1700000060000": "22",
+    "1700000070000": "24",
+    "1700000080000": "24",
+    "1700000090000": "19",
+    "1700000100000": "24",
+    "1700000110000": "19",
+    "1700000120000": "24"
+   }
+  },
+  "logfmt-full-operand": {
+   "{app=\"stored\", detected_level=\"unknown\", service_name=\"stored\"}": {
+    "1700000000000": "48",
+    "1700000010000": "48",
+    "1700000020000": "44",
+    "1700000030000": "48",
+    "1700000040000": "44",
+    "1700000050000": "48",
+    "1700000060000": "44",
+    "1700000070000": "48",
+    "1700000080000": "48",
+    "1700000090000": "38",
+    "1700000100000": "48",
+    "1700000110000": "38",
+    "1700000120000": "48"
+   }
+  },
+  "logfmt-full-ranked": {
+   "{app=\"stored\", detected_level=\"unknown\", service_name=\"stored\"}": {
+    "1700000000000": "3",
+    "1700000010000": "5",
+    "1700000020000": "1",
+    "1700000030000": "7",
+    "1700000040000": "1",
+    "1700000050000": "7",
+    "1700000060000": "1",
+    "1700000070000": "7",
+    "1700000080000": "1",
+    "1700000090000": "2",
+    "1700000100000": "6",
+    "1700000110000": "2",
+    "1700000120000": "6"
+   }
+  },
+  "logfmt-full-sum": {
+   "{app=\"stored\", detected_level=\"unknown\", service_name=\"stored\"}": {
+    "1700000000000": "24",
+    "1700000010000": "24",
+    "1700000020000": "22",
+    "1700000030000": "24",
+    "1700000040000": "22",
+    "1700000050000": "24",
+    "1700000060000": "22",
+    "1700000070000": "24",
+    "1700000080000": "24",
+    "1700000090000": "19",
+    "1700000100000": "24",
+    "1700000110000": "19",
+    "1700000120000": "24"
+   }
+  },
+  "logfmt-list-avg": {
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"10\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000000000": "2",
+    "1700000010000": "2",
+    "1700000020000": "2",
+    "1700000030000": "2",
+    "1700000040000": "2",
+    "1700000050000": "2"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"11\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000010000": "5",
+    "1700000020000": "5",
+    "1700000030000": "5",
+    "1700000040000": "5",
+    "1700000050000": "5",
+    "1700000060000": "5"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"12\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000020000": "1",
+    "1700000030000": "1",
+    "1700000040000": "1",
+    "1700000050000": "1",
+    "1700000060000": "1",
+    "1700000070000": "1"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"13\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000030000": "2",
+    "1700000040000": "2",
+    "1700000050000": "2",
+    "1700000060000": "2",
+    "1700000070000": "2",
+    "1700000080000": "2"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"14\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000030000": "5",
+    "1700000040000": "5",
+    "1700000050000": "5",
+    "1700000060000": "5",
+    "1700000070000": "5",
+    "1700000080000": "5"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"15\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000040000": "1",
+    "1700000050000": "1",
+    "1700000060000": "1",
+    "1700000070000": "1",
+    "1700000080000": "1",
+    "1700000090000": "1"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"16\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000050000": "2",
+    "1700000060000": "2",
+    "1700000070000": "2",
+    "1700000080000": "2",
+    "1700000090000": "2",
+    "1700000100000": "2"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"17\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000050000": "5",
+    "1700000060000": "5",
+    "1700000070000": "5",
+    "1700000080000": "5",
+    "1700000090000": "5",
+    "1700000100000": "5"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"18\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000060000": "1",
+    "1700000070000": "1",
+    "1700000080000": "1",
+    "1700000090000": "1",
+    "1700000100000": "1",
+    "1700000110000": "1"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"19\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000070000": "2",
+    "1700000080000": "2",
+    "1700000090000": "2",
+    "1700000100000": "2",
+    "1700000110000": "2",
+    "1700000120000": "2"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"2\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000000000": "5"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"20\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000070000": "5",
+    "1700000080000": "5",
+    "1700000090000": "5",
+    "1700000100000": "5",
+    "1700000110000": "5",
+    "1700000120000": "5"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"21\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000080000": "1",
+    "1700000090000": "1",
+    "1700000100000": "1",
+    "1700000110000": "1",
+    "1700000120000": "1"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"22\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000090000": "2",
+    "1700000100000": "2",
+    "1700000110000": "2",
+    "1700000120000": "2"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"23\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000100000": "5",
+    "1700000110000": "5",
+    "1700000120000": "5"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"24\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000100000": "1",
+    "1700000110000": "1",
+    "1700000120000": "1"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"25\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000110000": "2",
+    "1700000120000": "2"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"26\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000120000": "5"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"27\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000120000": "1"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"3\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000000000": "1",
+    "1700000010000": "1"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"4\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000000000": "2",
+    "1700000010000": "2"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"5\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000000000": "5",
+    "1700000010000": "5",
+    "1700000020000": "5"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"6\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000000000": "1",
+    "1700000010000": "1",
+    "1700000020000": "1",
+    "1700000030000": "1"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"7\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000000000": "2",
+    "1700000010000": "2",
+    "1700000020000": "2",
+    "1700000030000": "2"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"8\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000000000": "5",
+    "1700000010000": "5",
+    "1700000020000": "5",
+    "1700000030000": "5",
+    "1700000040000": "5"
+   },
+   "{app=\"stored\", currency=\"USD\", detected_level=\"unknown\", id=\"9\", provider=\"acme\", service_name=\"stored\"}": {
+    "1700000000000": "1",
+    "1700000010000": "1",
+    "1700000020000": "1",
+    "1700000030000": "1",
+    "1700000040000": "1",
+    "1700000050000": "1"
+   }
+  },
+  "logfmt-list-max": {
+   "{app=\"stored\", detected_level=\"unknown\", service_name=\"stored\"}": {
+    "1700000000000": "5",
+    "1700000010000": "5",
+    "1700000020000": "5",
+    "1700000030000": "5",
+    "1700000040000": "5",
+    "1700000050000": "5",
+    "1700000060000": "5",
+    "1700000070000": "5",
+    "1700000080000": "5",
+    "1700000090000": "5",
+    "1700000100000": "5",
+    "1700000110000": "5",
+    "1700000120000": "5"
+   }
+  },
+  "logfmt-list-min": {
+   "{app=\"stored\", detected_level=\"unknown\", service_name=\"stored\"}": {
+    "1700000000000": "1",
+    "1700000010000": "1",
+    "1700000020000": "1",
+    "1700000030000": "1",
+    "1700000040000": "1",
+    "1700000050000": "1",
+    "1700000060000": "1",
+    "1700000070000": "1",
+    "1700000080000": "1",
+    "1700000090000": "1",
+    "1700000100000": "1",
+    "1700000110000": "1",
+    "1700000120000": "1"
+   }
+  },
+  "logfmt-list-sum": {
+   "{app=\"stored\", detected_level=\"unknown\", service_name=\"stored\"}": {
+    "1700000000000": "24",
+    "1700000010000": "24",
+    "1700000020000": "22",
+    "1700000030000": "24",
+    "1700000040000": "22",
+    "1700000050000": "24",
+    "1700000060000": "22",
+    "1700000070000": "24",
+    "1700000080000": "24",
+    "1700000090000": "19",
+    "1700000100000": "24",
+    "1700000110000": "19",
+    "1700000120000": "24"
+   }
+  },
+  "operand": {
+   "{app=\"stored\", detected_level=\"unknown\", service_name=\"stored\"}": {
+    "1700000000000": "48",
+    "1700000010000": "48",
+    "1700000020000": "44",
+    "1700000030000": "48",
+    "1700000040000": "44",
+    "1700000050000": "48",
+    "1700000060000": "44",
+    "1700000070000": "48",
+    "1700000080000": "48",
+    "1700000090000": "38",
+    "1700000100000": "48",
+    "1700000110000": "38",
+    "1700000120000": "48"
+   }
+  },
+  "ranked": {
+   "{_msg=\"missing _msg field\", app=\"stored\", detected_level=\"unknown\", service_name=\"stored\"}": {
+    "1700000000000": "3",
+    "1700000010000": "5",
+    "1700000020000": "1",
+    "1700000030000": "7",
+    "1700000040000": "1",
+    "1700000050000": "7",
+    "1700000060000": "1",
+    "1700000070000": "7",
+    "1700000080000": "1",
+    "1700000090000": "2",
+    "1700000100000": "6",
+    "1700000110000": "2",
+    "1700000120000": "6"
+   }
+  }
+ }
+}
