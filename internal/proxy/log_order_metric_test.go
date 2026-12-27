@@ -667,3 +667,63 @@ func TestLogOrderMetricSplitWindow(t *testing.T) {
 		})
 	}
 }
+
+func BenchmarkLogOrderGroupedProjection(b *testing.B) {
+	for _, groups := range []int{1, 4, 64} {
+		b.Run(fmt.Sprint(groups), func(b *testing.B) {
+			m := orderMetric{field: "ms", group: "tag", fn: "last"}
+			base := map[string]string{"app": "api", "service_name": "api"}
+			var rows []any
+			var pos []byte
+			var numbers []uint64
+			for i := range 64 {
+				rows = append(rows, []any{"1", fmt.Sprintf(`{"ms":%d,"tag":"%d","seq":%d}`, i, i%groups, i), map[string]any{"structuredMetadata": map[string]string{"key": "fixed"}}})
+				pos = append(pos, byte(i))
+				numbers = append(numbers, uint64(i))
+			}
+			b.ReportAllocs()
+			for b.Loop() {
+				got := m.project(base, rows, pos, numbers, 128)
+				if got == nil || len(got.series) != groups {
+					b.Fatal("invalid projection")
+				}
+			}
+		})
+	}
+}
+
+// conformance: semantics/verified-first-last, log-order-observation
+func TestLogOrderGroupedProjectionIsolation(t *testing.T) {
+	m := orderMetric{field: "ms", group: "tag", fn: "first"}
+	base := map[string]string{"app": "api"}
+	var rows []any
+	var pos []byte
+	var numbers []uint64
+	for i, extra := range []string{`,"tag":"a"`, `,"tag":"a"`, `,"tag":"a"`, "", `,"tag":""`, `,"tag":"b"`, `,"tag":"a"`} {
+		rows = append(rows, []any{"1", fmt.Sprintf(`{"ms":%d%s}`, i, extra), map[string]any{"structuredMetadata": map[string]string{"key": "fixed"}}})
+		pos = append(pos, byte(i))
+		numbers = append(numbers, uint64(i))
+	}
+	for fn, winner := range map[string]int{"first": 0, "last": 6} {
+		m.fn = fn
+		got := m.project(base, rows, pos, numbers, 128)
+		if got == nil || len(got.series) != 4 {
+			t.Fatalf("%s: %+v", fn, got)
+		}
+		for _, idx := range []int{winner, 3, 4, 5} {
+			want := map[string]string{}
+			if idx != 3 {
+				want["tag"] = map[int]string{0: "a", 4: "", 5: "b", 6: "a"}[idx]
+			}
+			k := canonicalLabelsKey(want)
+			s, ok := got.series[k]
+			if !ok || canonicalLabelsKey(s.Metric) != k || s.Samples[0].value != float64(idx) {
+				t.Fatalf("%s %q %+v", fn, k, s)
+			}
+		}
+	}
+	numbers[1] = 999
+	if m.project(base, rows, pos, numbers, 128) != nil {
+		t.Fatal("skipped validation on a repeated label")
+	}
+}

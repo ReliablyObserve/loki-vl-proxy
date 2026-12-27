@@ -555,6 +555,11 @@ func (m orderMetric) projectInto(series map[string]manualSeriesSamples, base map
 	if len(numbers) != len(rows) || len(pos) != 0 && len(pos) != len(rows) {
 		return false
 	}
+	// Only grouped rows can reuse parsed labels. Full identities escape
+	// into the output and must remain independent.
+	var scratch map[string]string
+	var previous string
+	var present bool
 	for j := range rows {
 		i := j
 		if len(pos) > 0 {
@@ -564,18 +569,27 @@ func (m orderMetric) projectInto(series map[string]manualSeriesSamples, base map
 			}
 			i = int(pos[k])
 		}
-		labels := m.rowLabels(base, rows[i], numbers[i])
+		labels := m.rowLabels(base, rows[i], numbers[i], scratch)
 		if labels == nil {
 			return false
 		}
+		var key string
 		if m.group != "" {
+			scratch = labels
 			v, found := labels[m.group]
-			labels = map[string]string{}
-			if found {
-				labels[m.group] = v
+			// The preceding row already proved this exact identity, including
+			// the difference between a missing label and the empty value.
+			if j > 0 && v == previous && found == present {
+				continue
 			}
+			previous, present = v, found
+			key = "{}"
+			if found {
+				key = canonicalLabelsKeyOfSorted([][2]string{{m.group, v}})
+			}
+		} else {
+			key = canonicalLabelsKey(labels)
 		}
-		key := canonicalLabelsKey(labels)
 		// LogOrderKeyBytes bounds one identity. LogOrderRows already
 		// bounds the total number of projected identities on this page.
 		if len(key) > budget {
@@ -586,6 +600,12 @@ func (m orderMetric) projectInto(series map[string]manualSeriesSamples, base map
 		}
 		if len(pos) == 0 {
 			return false
+		}
+		if m.group != "" {
+			labels = map[string]string{}
+			if present {
+				labels[m.group] = previous
+			}
 		}
 		series[key] = m.sample(labels, numbers[i])
 	}
@@ -693,10 +713,15 @@ func (m orderMetric) projectTimes(groups []*orderMetricGroup, budget int) *verif
 	return out
 }
 
-func (m orderMetric) rowLabels(base map[string]string, row any, number uint64) map[string]string {
+func (m orderMetric) rowLabels(base map[string]string, row any, number uint64, labels map[string]string) map[string]string {
 	tuple := row.([]any)
 	fields := tuple[2].(map[string]any)["structuredMetadata"].(map[string]string)
-	labels := maps.Clone(base)
+	if labels == nil {
+		labels = maps.Clone(base)
+	} else {
+		clear(labels)
+		maps.Copy(labels, base)
+	}
 	maps.Copy(labels, fields)
 	if !unwrapParseLine(&logql.ParserStage{Type: logql.ParserJSON}, tuple[1].(string), labels, map[string]bool{}, false, false, nil) || labels[errorLabel] != "" || labels[m.field] != strconv.FormatUint(number, 10) {
 		return nil
@@ -735,7 +760,7 @@ func (m orderMetric) orderedProjection(groups []*orderMetricGroup, budget int) *
 				idx = len(g.pos) - 1 - k
 			}
 			n := g.pos[idx]
-			metric := m.rowLabels(g.labels, g.rows[n], g.numbers[n])
+			metric := m.rowLabels(g.labels, g.rows[n], g.numbers[n], nil)
 			// Match the ordered JSON evaluator’s field count ceiling.
 			if metric == nil || len(metric) > 1024 {
 				return nil

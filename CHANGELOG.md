@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Reuse temporary labels when projecting grouped first and last samples.
 - Verify first and last samples across two bounded timestamp partitions and check sealed archive groups independently for instant queries.
 - Share in-flight row counts for concurrent first/last verification reads with identical scope and row limits.
 - Read numeric samples and writer positions together when checking several timestamps in a JSON metric window.
