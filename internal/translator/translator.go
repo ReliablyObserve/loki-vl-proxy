@@ -2526,18 +2526,10 @@ func dropsUnwrapStreamLabel(query, by, outerAgg string) bool {
 		// rows are folded (a pushed-down group), with no series to name.
 		return outerAgg == ""
 	}
-	start := 0
-	for i := 0; i <= len(by); i++ {
-		if i < len(by) && by[i] != ',' {
-			continue
-		}
-		for start < i && by[start] == ' ' {
-			start++
-		}
-		if by[start:i] == "_stream" {
+	for _, name := range strings.Split(by, ",") {
+		if strings.TrimLeft(name, " ") == "_stream" {
 			return true
 		}
-		start = i + 1
 	}
 	return false
 }

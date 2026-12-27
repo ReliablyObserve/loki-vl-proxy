@@ -109,6 +109,15 @@ func TestDropsUnwrapStreamLabel(t *testing.T) {
 		{`sum_over_time({app="a"} | unwrap n [5m])`, emptyByGrouping, "", false},
 		{`sum_over_time({app="a"} | json | unwrap n [5m])`, "", "", false},
 		{`sum_over_time({app="a"} | logfmt | unwrap n [5m])`, "_stream", "", false},
+		// The names of the grouping: the last one, leading spaces, and what is not exactly the stream.
+		{`sum_over_time({app="a"} | unwrap n [5m])`, "pod,_stream", "", true},
+		{`sum_over_time({app="a"} | unwrap n [5m])`, "_stream,pod", "", true},
+		{`sum_over_time({app="a"} | unwrap n [5m])`, "pod,   _stream", "", true},
+		{`sum_over_time({app="a"} | unwrap n [5m])`, "pod, _stream ", "", false},
+		{`sum_over_time({app="a"} | unwrap n [5m])`, "_streams", "", false},
+		{`sum_over_time({app="a"} | unwrap n [5m])`, "pod,", "", false},
+		{`sum_over_time({app="a"} | unwrap n [5m])`, ",_stream", "", true},
+		{`sum_over_time({app="a"} | unwrap n [5m])`, `"_stream"`, "", false},
 	} {
 		if got := dropsUnwrapStreamLabel(tc.query, tc.by, tc.outer); got != tc.want {
 			t.Errorf("dropsUnwrapStreamLabel(%q, %q) = %v, want %v", tc.query, tc.by, got, tc.want)
