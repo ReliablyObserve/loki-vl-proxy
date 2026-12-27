@@ -44,11 +44,24 @@ why: |
   one call more than the translator's text that dropped the level). A binary
   operation over such a nest is served through its operand's request, and the
   response key fence (nestedEvaluatedResponseKeyVersion) moves every key with
-  a nest anywhere in the plan (lower.HoldsNestedEvaluated). The rankings of
-  raw series under a stddev by labels and fractional operands such as rate are
-  served the same way but not held by a recorded differential: Loki itself
-  answers them by chance (a tie at the cut, the order it adds a group's values
-  in), which two recordings showed.
+  a nest anywhere in the plan (lower.HoldsNestedEvaluated).
+
+  Loki counts max_query_series on the nest's final answer alone, never on the
+  deepest level or one between (recorded with each of them over the limit), and
+  so does the route: the expression asked alone is read under the raw-row
+  budget and the answer takes the tenant's limit, Loki's error for a plain
+  client and its partial answer for Logs Drilldown (limits/series-limit-error).
+
+  Loki answers two kinds of nest otherwise when it is asked again: a ranking of
+  raw series with a tie at its cut under a stddev or stdvar by labels, and
+  fractional operands such as rate, whose deviation differs in the last digits
+  with the order a group's values are folded in. Both orders come from a map.
+  A fold right above a ranking has one order, the ranking's, and so has the
+  proxy's (inRankOrder).
+  The set of answers Loki can give at a step is computed from its own answer to
+  the raw operand, over every choice of the tied series and every order of each
+  fold; 128 identical requests to Loki stay inside it, and every step the proxy
+  answers is held to it to the last digit.
 corpus:
   size: 15
   dimensions:
@@ -91,7 +104,7 @@ gap:
   area: 'internal/queryplan/lower/evaluated_nest.go (NestedEvaluated); internal/proxy/nested_evaluated_route.go (serveNestedEvaluated, NestedEvaluatedPhysical), internal/proxy/nested_evaluated_fence.go (nestedEvaluatedResponseKeyVersion)'
   loki: 'stddev and stdvar fold per group at each step, at any depth under another aggregation or binary'
   proxy: 'the deepest evaluated level asked alone, the levels above it applied to its answer per step, as Loki evaluates the chain'
-  planned_test: 'TestNestedEvaluatedLevelsMatchLoki and TestPlanMatchesLokiOnMetricQueries (internal/querycorpus, Loki engine and VictoriaLogs oracles); TestNestedEvaluated, TestHoldsNestedEvaluated (internal/queryplan/lower); TestNestedEvaluationCaseRowsAreInTheCorpus, TestPlanShadow (internal/querycorpus); TestResponseKeyFencesFireOnTheSpellingsTheParserReads, TestNestedEvaluatedRouteKeepsTheLevelCaches, TestNestedEvaluatedRouteAnswersTheLevelsFailure, TestNestedEvaluatedResponseKeyVersion, TestFleetNestedEvaluatedAnswerIsShared (internal/proxy)'
+  planned_test: 'TestNestedEvaluatedLevelsMatchLoki, TestNestedEvaluatedSeriesLimitMatchesLoki, TestNestedEvaluatedRandomChoicesAreLokis and TestPlanMatchesLokiOnMetricQueries (internal/querycorpus, Loki engine and VictoriaLogs oracles); TestNestedEvaluatedDrilldownSeriesLimitMatchesLoki, TestSeriesLimit_OperandAnswersStayOutOfThePlainQuerysCache, TestInRankOrder (internal/proxy); TestNestedEvaluated, TestHoldsNestedEvaluated (internal/queryplan/lower); TestNestedEvaluationCaseRowsAreInTheCorpus, TestPlanShadow (internal/querycorpus); TestResponseKeyFencesFireOnTheSpellingsTheParserReads, TestNestedEvaluatedRouteKeepsTheLevelCaches, TestNestedEvaluatedRouteAnswersTheLevelsFailure, TestNestedEvaluatedResponseKeyVersion, TestFleetNestedEvaluatedAnswerIsShared (internal/proxy)'
   clusters:
     - "be6066e1"
 perf:

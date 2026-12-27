@@ -200,6 +200,47 @@ func (p *Proxy) withReducedOperandBudget(r *http.Request) *http.Request {
 	return r.WithContext(context.WithValue(r.Context(), foldedSumKey{}, true))
 }
 
+// operandRequestKey marks a request that is, for all of its evaluation, the operand of the query that asks it
+// (withOperandRequest). reducedOperandKey alone does not tell: a route marks its own request with it for the operand
+// it reads, then clears it to limit its own answer (finalSeriesLimitContext).
+type operandRequestKey struct{}
+
+// withOperandRequest is withReducedOperandBudget for a query asked on its own whose whole answer the caller reduces
+// (serveNestedEvaluated): the answer is the answer of no client's query, so no route below holds it to the tenant's
+// series limit (wholeAnswerLimitContext); the caller limits the answer it makes of it.
+func (p *Proxy) withOperandRequest(r *http.Request) *http.Request {
+	r = p.withReducedOperandBudget(r)
+	return r.WithContext(context.WithValue(r.Context(), operandRequestKey{}, true))
+}
+
+// wholeAnswerLimitContext is ctx for the series limit check a route makes on the answer it has reduced:
+// finalSeriesLimitContext, unless the request is an operand itself (withOperandRequest), whose answer stays under the
+// raw-row budget it is read under.
+func wholeAnswerLimitContext(ctx context.Context) context.Context {
+	if operand, _ := ctx.Value(operandRequestKey{}).(bool); operand {
+		return ctx
+	}
+	return finalSeriesLimitContext(ctx)
+}
+
+// withinOperandBudget reports an answer of series series, to a request that is an operand itself
+// (withOperandRequest), within the raw-row budget it is read under: the tenant's series limit does not bound it.
+func (p *Proxy) withinOperandBudget(ctx context.Context, series int) bool {
+	if operand, _ := ctx.Value(operandRequestKey{}).(bool); !operand {
+		return false
+	}
+	budget, err := p.manualMetricRowBudget()
+	return err == nil && series <= budget
+}
+
+// answerKeepsPlainKey reports whether a complete answer of r may be kept under the response key of its query. The
+// key says nothing of the operand's budget, so an operand's answer (reducedOperand) past the tenant's series limit
+// is not kept: the same query sent by a client is Loki's error.
+func (p *Proxy) answerKeepsPlainKey(ctx context.Context, body []byte) bool {
+	limit := p.requestQueryLimits(ctx).MaxQuerySeries
+	return !reducedOperand(ctx) || limit <= 0 || lokiResultSeriesCount(body) <= limit
+}
+
 func (e *seriesLimitError) Error() string {
 	if e.rowBudget {
 		return "metric result over the raw-row budget of a request that folds its series; narrow the query or increase -manual-range-metric-row-limit"

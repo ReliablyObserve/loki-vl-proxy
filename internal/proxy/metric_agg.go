@@ -1113,7 +1113,7 @@ func (p *Proxy) applyOuterPostAggregation(w http.ResponseWriter, r *http.Request
 		}
 	}
 	// The request was marked for the layer below (withFoldedSeries): this is the answer of the whole query.
-	ctx := finalSeriesLimitContext(r.Context())
+	ctx := wholeAnswerLimitContext(r.Context())
 	capped, err := capSeriesToLimit(ctx, body, p.resolvedMaxStatsQuerySeries(ctx))
 	if err != nil {
 		p.writeErr(w, r.Context(), err)

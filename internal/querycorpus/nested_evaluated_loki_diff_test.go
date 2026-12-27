@@ -25,10 +25,10 @@ import (
 //     and three times it.
 //   - Shapes: every nest the route serves (lower.NestedEvaluated), over count_over_time (on a five-minute and, with a
 //     line filter, a ten-minute range) and bytes_over_time; and the controls the evaluated route takes as one
-//     evaluation (a lone stddev, a stddev over a sum), which the route must leave alone. Two kinds of nest are left
-//     out because Loki itself answers them by chance: a ranking of the series under a stddev or stdvar by labels
-//     (the series tied at the cut differ from run to run, and the level above reads them), and fractional operands
-//     such as rate (Loki adds a group's values in map order, so the last digits of a stddev differ from run to run).
+//     evaluation (a lone stddev, a stddev over a sum), which the route must leave alone. The nests Loki
+//     answers otherwise from one request to the next (a tie at a ranking's cut under a stddev by labels, fractional
+//     operands) are held by TestNestedEvaluatedRandomChoicesAreLokis, the series limit by
+//     TestNestedEvaluatedSeriesLimitMatchesLoki.
 //
 // The answers are recorded (nestedAnswersPath; LVP_RUN_ORACLES=1 records them again). Every run must match Loki.
 

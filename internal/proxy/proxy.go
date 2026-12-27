@@ -3447,6 +3447,10 @@ func (p *Proxy) handleQueryRange(w http.ResponseWriter, r *http.Request) {
 	// Skip inner p.cache when compatCacheMiddleware is active — it handles the
 	// outer response capture and store, making a nested inner cache redundant.
 	cacheable := !p.streamResponse && !compatCacheIsActive(r.Context()) && stepsRun == nil && !queryCallsNow(logqlQuery)
+	if cacheable && reducedOperand(r.Context()) && isGrafanaDrilldownRequest(r) {
+		// Logs Drilldown's answer over the series limit is kept cut under this key: an operand is read whole.
+		cacheable = false
+	}
 	if cacheable {
 		cacheKey = p.queryRangeCacheKey(r, logqlQuery)
 		if cached, remaining, age, ok := p.cacheGetWithAge(r.Context(), p.cache, cacheKey); ok {
@@ -3573,7 +3577,9 @@ func (p *Proxy) handleQueryRange(w http.ResponseWriter, r *http.Request) {
 	// answer byte for byte.
 	storeRangeAnswer := func(body []byte) {
 		rangeRewriter.storeAnswer(body, seriesScope, func(answer []byte) {
-			p.setLocalReadCacheWithTTL(cacheKey, answer, queryRangeResponseCacheTTL)
+			if p.answerKeepsPlainKey(r.Context(), answer) {
+				p.setLocalReadCacheWithTTL(cacheKey, answer, queryRangeResponseCacheTTL)
+			}
 		})
 	}
 

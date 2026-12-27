@@ -20,8 +20,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   deepest level it evaluates as its own request. It then applies each level above it to that answer at every step,
   innermost first. VictoriaLogs gets the same requests as for that deepest level asked alone, which on a range
   query is one more than the dropped level took: the `detected_level` presence check the series of a `stddev` by
-  labels need. Answers cached before this change are not served for these queries, also under a binary operation:
-  their response cache key carries a new version.
+  labels need. The series limit (`-max-stats-query-series`) counts the final answer alone, as Loki does. Answers
+  cached before this change are not served for these queries, also under a binary operation: their response cache key
+  carries a new version.
 
 ## [2.498.0] - 2026-12-26
 

@@ -39,7 +39,13 @@ why: |
   operation under an aggregation that is itself the operand of a ranking
   (`topk(2, sum by (id) (sum by (id) (...) >= 1))`) folds under the raw-row
   budget too, and the ranked answer takes the limit
-  (TestSeriesLimit_RankingOverANestedFoldCountsTheRankedAnswer). Where a route
+  (TestSeriesLimit_RankingOverANestedFoldCountsTheRankedAnswer), and so does
+  the deepest level of a nest of a stddev or stdvar with other aggregations
+  (`sum(stddev by (app) (...))`), the nest's answer taking the limit
+  (TestNestedEvaluatedSeriesLimitMatchesLoki). An operand's answer past the
+  limit is not kept under the response key of the operand's own query, which
+  is Loki's error when a client sends it
+  (TestSeriesLimit_OperandAnswersStayOutOfThePlainQuerysCache). Where a route
   still meets the limit on such an intermediate vector (the operand of the
   layers around a ranking) the answer is a limit only the proxy has (`limit
   reached while evaluating the query`, `X-Loki-VL-Own-Limit: true`, the status

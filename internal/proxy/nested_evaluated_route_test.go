@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/cache"
+	logqlpkg "github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
 )
 
 // A nest of evaluated levels is served level by level: the deepest level the evaluated route takes is the ranking's
@@ -309,5 +311,67 @@ func TestFleetNestedEvaluatedAnswerIsShared(t *testing.T) {
 				t.Fatalf("team-b: HTTP %d, VictoriaLogs calls %d (team-a's %d): another tenant read the cached answer", other.code, fp.vl.total.Load(), calls)
 			}
 		})
+	}
+}
+
+// The values a ranking hands to a fold are folded in rank order at each step, whatever order the matrix holds its
+// series in: per group, at the steps where a series is ranked. Series, times and the set of values at a step stay, and
+// a fold whose result no order changes, a level over no ranking and an instant answer are returned as they are.
+//
+// conformance: semantics/stddev-stdvar-nested-or-binary
+func TestInRankOrder(t *testing.T) {
+	body := []byte(`{"status":"success","data":{"resultType":"matrix","result":[` +
+		`{"metric":{"app":"a","pod":"1"},"values":[[60,"0.1"],[120,"0.7"]]},` +
+		`{"metric":{"app":"a","pod":"2"},"values":[[60,"0.3"]]},` +
+		`{"metric":{"app":"a","pod":"3"},"values":[[60,"0.2"],[120,"0.9"]]},` +
+		`{"metric":{"app":"b","pod":"4"},"values":[[60,"0.9"],[120,"0.1"]]}]}}`)
+	fold := func(op logqlpkg.VectorOp, by ...string) *logqlpkg.VectorAggregation {
+		agg := &logqlpkg.VectorAggregation{Op: op}
+		if len(by) > 0 {
+			agg.Grouping = &logqlpkg.Grouping{Labels: by}
+		}
+		return agg
+	}
+	values := func(body []byte) string {
+		var resp struct {
+			Data struct {
+				Result []struct {
+					Metric map[string]string `json:"metric"`
+					Values [][2]any          `json:"values"`
+				} `json:"result"`
+			} `json:"data"`
+		}
+		if err := json.Unmarshal(body, &resp); err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, s := range resp.Data.Result {
+			out = append(out, fmt.Sprint(s.Metric["pod"], s.Values))
+		}
+		return strings.Join(out, " ")
+	}
+	for _, tc := range []struct {
+		name  string
+		agg   *logqlpkg.VectorAggregation
+		below logqlpkg.VectorOp
+		want  string
+	}{
+		{"highest first by group", fold(logqlpkg.VectorStddev, "app"), logqlpkg.VectorTopK, "1[[60 0.3] [120 0.9]] 2[[60 0.2]] 3[[60 0.1] [120 0.7]] 4[[60 0.9] [120 0.1]]"},
+		{"highest first over all", fold(logqlpkg.VectorSum), logqlpkg.VectorSortDesc, "1[[60 0.9] [120 0.9]] 2[[60 0.3]] 3[[60 0.2] [120 0.7]] 4[[60 0.1] [120 0.1]]"},
+		{"lowest first over all", fold(logqlpkg.VectorStdvar), logqlpkg.VectorBottomK, "1[[60 0.1] [120 0.1]] 2[[60 0.2]] 3[[60 0.3] [120 0.7]] 4[[60 0.9] [120 0.9]]"},
+		{"lowest first by group", fold(logqlpkg.VectorAvg, "app"), logqlpkg.VectorSort, "1[[60 0.1] [120 0.7]] 2[[60 0.2]] 3[[60 0.3] [120 0.9]] 4[[60 0.9] [120 0.1]]"},
+	} {
+		if got := values(inRankOrder(bytes.Clone(body), tc.agg, tc.below)); got != tc.want {
+			t.Errorf("%s: %s, want %s", tc.name, got, tc.want)
+		}
+	}
+	for name, got := range map[string][]byte{
+		"max":                inRankOrder(bytes.Clone(body), fold(logqlpkg.VectorMax), logqlpkg.VectorTopK),
+		"over a sum":         inRankOrder(bytes.Clone(body), fold(logqlpkg.VectorStddev), logqlpkg.VectorSum),
+		"over a range level": inRankOrder(bytes.Clone(body), fold(logqlpkg.VectorStddev), ""),
+	} {
+		if !bytes.Equal(got, body) {
+			t.Errorf("%s: changed to %s", name, got)
+		}
 	}
 }

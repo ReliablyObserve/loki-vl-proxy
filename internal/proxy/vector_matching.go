@@ -157,7 +157,10 @@ func (p *Proxy) withWithoutBuilderFold(r *http.Request, query string, labels []s
 	ctx, fold := withMatrixFold(r.Context(), []foldLevel{withoutFoldLevel(labels, op)})
 	// Its groups keep a series per line, so the request holds them and a read: the read is one time chunk's.
 	fold.chunkRows = true
-	limitCtx := context.WithValue(ctx, foldedSumKey{}, false) // as capWithoutFold reads it
+	limitCtx := ctx // as capWithoutFold reads it
+	if operand, _ := ctx.Value(operandRequestKey{}).(bool); !operand {
+		limitCtx = tenantSeriesLimitContext(ctx)
+	}
 	limit := p.resolvedMaxStatsQuerySeries(limitCtx)
 	fold.streamCheck = func(series int) error {
 		if limit <= 0 || series <= limit {
@@ -194,7 +197,7 @@ type withoutFoldKey struct{}
 // a vector an outer construct reduces (reducedOperandKey): Loki's error for a
 // plain client, the busiest series with Loki's warning for Logs Drilldown.
 func (p *Proxy) capWithoutFold(ctx context.Context, body []byte) ([]byte, error) {
-	ctx = finalSeriesLimitContext(ctx)
+	ctx = wholeAnswerLimitContext(ctx)
 	return capSeriesToLimit(ctx, body, p.resolvedMaxStatsQuerySeries(ctx))
 }
 
