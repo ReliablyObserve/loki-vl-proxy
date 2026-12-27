@@ -162130,6 +162130,7 @@
       "warm_p50": 0.044
     }
   ],
+  "semantics/unwrap-bare-root-sum-series": [],
   "semantics/unwrap-conversion-error": [
     {
       "baseline": "release",
