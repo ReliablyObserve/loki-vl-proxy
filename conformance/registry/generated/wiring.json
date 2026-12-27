@@ -1523,6 +1523,7 @@
       "internal/cache/peer_push_buffer_test.go",
       "internal/cache/peer_push_pending_order_test.go",
       "internal/cache/peer_push_pending_test.go",
+      "internal/cache/peer_replay_pending_test.go",
       "internal/cache/peer_replication_test.go",
       "internal/proxy/peer_push_buffer_test.go",
       "test/e2e-fleet/peer_push_replay_test.go"
@@ -4891,6 +4892,9 @@
     "internal/cache/peer_push_pending_test.go": [
       "peer-cache-push-replay",
       "peer-cache-replication"
+    ],
+    "internal/cache/peer_replay_pending_test.go": [
+      "peer-cache-push-replay"
     ],
     "internal/cache/peer_replication_test.go": [
       "peer-cache-push-replay",
@@ -10722,7 +10726,7 @@
       "vl-surface-scan"
     ]
   },
-  "tests_with_markers": 1308,
+  "tests_with_markers": 1309,
   "unknown_ids": {},
   "unwired_items": [
     "ab-over-base-gate",
