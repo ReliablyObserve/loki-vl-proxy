@@ -2281,7 +2281,9 @@ func (p *Proxy) collectRangeMetricSamples(ctx context.Context, baseQuery string,
 	// A stream-identity grouping reads detected_level from the rows: the query
 	// carries the derivation pipes, which filter nothing, so the pipe-free row
 	// count precheck runs on the query without them.
-	streamIdentity := slices.Contains(groupBy, "_stream") && slices.Contains(groupBy, "level") && slices.Contains(groupBy, "detected_level")
+	// A function alone, with no grouping clause, is the same identity: its series are the stream and its level.
+	streamIdentity := slices.Contains(groupBy, "_stream") && slices.Contains(groupBy, "level") && slices.Contains(groupBy, "detected_level") ||
+		len(groupBy) == 0 && !byExplicit
 	// A filter after the unwrap that keeps only the rejected samples reads the rows the counting gate flags.
 	baseQuery = unwrapRejectedOnlyRows(baseQuery)
 	precheckQuery := baseQuery
