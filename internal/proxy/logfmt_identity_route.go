@@ -329,9 +329,11 @@ func (p *Proxy) serveFlagsNeutral(r *http.Request, expr logqlpkg.Expr, tp *templ
 	hint := p.flagsNeutralHintKey(ctx, bare, ra.Range)
 	speculate := p.flagsNeutralHinted(ctx, hint)
 	var early *bufferedResponseWriter
+	// The leaf bounds a window inside the bound's, so it starts once the bound is registered and waits for it.
+	bound := newCountRegistration()
 	reads := []func(context.Context) error{
 		func(ctx context.Context) error {
-			within, known = p.logfmtIdentityLinesWithin(ctx, logfmtIdentityLineText(selector, lower.LogfmtIdentityLineBound(limit)...), logfmtIdentityLineText(selector, lower.LogfmtIdentityLineBoundByHour(limit)...), from.Add(-max(step, 0)), end, limit)
+			within, known = p.logfmtIdentityLinesWithinFirst(ctx, bound.done, logfmtIdentityLineText(selector, lower.LogfmtIdentityLineBound(limit)...), logfmtIdentityLineText(selector, lower.LogfmtIdentityLineBoundByHour(limit)...), from.Add(-max(step, 0)), end, limit)
 			return nil
 		},
 		func(ctx context.Context) error {
@@ -340,7 +342,8 @@ func (p *Proxy) serveFlagsNeutral(r *http.Request, expr logqlpkg.Expr, tp *templ
 		},
 	}
 	if speculate {
-		reads = append(reads, func(context.Context) error {
+		reads = append(reads, func(ctx context.Context) error {
+			bound.wait(ctx)
 			early = leafAnswer(0)
 			return nil
 		})

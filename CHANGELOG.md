@@ -15,6 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A repeated or moved range query over `| logfmt --strict` or `--keep-empty` under an aggregation, and `sum without`
+  over `| logfmt`, no longer counts its lines twice in VictoriaLogs when the proxy's processors are busy. A read asked
+  beside the window's line count could start before that count was registered and sent a narrower count of its own.
+  Answers are unchanged.
 - The LogsQL parser keeps a field named like a keyword (`or`, `and`, `not`, `in`, `options` and the filter functions)
   quoted when it reads it bare as the first filter's field (`or:~"0.00"`, which VictoriaLogs accepts there). Before,
   the regexp guard wrote such a filter back bare after the `NOT` it adds, and the result did not parse. No query the
