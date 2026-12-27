@@ -156,6 +156,7 @@ func responseKeyFencesForMode(r *http.Request, query string, site responseKeySit
 	b.add(templateLineFiltersResponseKeyVersion(query))
 	b.add(unwrapLabelFormatTemplateResponseKeyVersion(query))
 	b.add(templateUnpackPrefixResponseKeyVersion(query))
+	b.add(templateEmptyLabelsResponseKeyVersion(query))
 	b.add(regexpExactResponseKeyVersion(query))
 	// The listed logfmt row fence (semantics/unwrap-extraction-list-grouped-and-wide) ends the metric chains.
 	b.add(listedLogfmtRowResponseKeyVersion(query, other, logfmtWord))
@@ -213,6 +214,68 @@ func templateUnpackPrefixResponseKeyVersion(query string) string {
 		return ""
 	}
 	return templateUnpackPrefixResponseVersion
+}
+
+// templateEmptyLabelsResponseVersion fences a metric query whose template stages the proxy evaluates and that groups
+// the series by labels, relabels them or joins two vectors (a vector aggregation with by or without, label_replace, a
+// binary operation; registry semantics/template-empty-label-grouping): the evaluator dropped a label a stage wrote
+// empty before it grouped, where Loki's sum by writes it (`{m=""}`), its sum without keeps the group apart, and
+// label_replace and a binary operation write the result without it, so an answer cached before groups those entries
+// otherwise.
+const templateEmptyLabelsResponseVersion = "@template-empty-labels-v1:"
+
+// templateEmptyLabelsResponseKeyVersion reads the memoised parsed tree, as templateFunctionResponseKeyVersion does. A
+// binary operation over a `logfmt --keep-empty` operand is fenced too: its operands hold the empty labels the stage
+// wrote, which the result now drops as Loki's does.
+func templateEmptyLabelsResponseKeyVersion(query string) string {
+	if containsFormatKeyword(query) {
+		if facts := queryTemplateFacts(fenceVariablesResolved(query)); facts.groupsLabels && facts.answerChanged {
+			return templateEmptyLabelsResponseVersion
+		}
+	}
+	if !strings.Contains(query, "keep-empty") {
+		return ""
+	}
+	if expr, ok := sharedLogQLExpr(fenceVariablesResolved(query)); ok && exprJoinsKeepEmptyLogfmt(expr) {
+		return templateEmptyLabelsResponseVersion
+	}
+	return ""
+}
+
+// exprJoinsKeepEmptyLogfmt is whether e holds a binary operation between two metric expressions, one of which reads a
+// `logfmt --keep-empty` stage.
+func exprJoinsKeepEmptyLogfmt(e logqlpkg.Expr) bool {
+	switch v := e.(type) {
+	case *logqlpkg.VectorAggregation:
+		return exprJoinsKeepEmptyLogfmt(v.Inner)
+	case *logqlpkg.OpaqueMetricExpr:
+		return v.Inner != nil && exprJoinsKeepEmptyLogfmt(v.Inner)
+	case *logqlpkg.BinOpExpr:
+		_, leftScalar := v.Left.(*logqlpkg.LiteralExpr)
+		_, rightScalar := v.Right.(*logqlpkg.LiteralExpr)
+		if !leftScalar && !rightScalar && (exprReadsKeepEmptyLogfmt(v.Left) || exprReadsKeepEmptyLogfmt(v.Right)) {
+			return true
+		}
+		return exprJoinsKeepEmptyLogfmt(v.Left) || exprJoinsKeepEmptyLogfmt(v.Right)
+	}
+	return false
+}
+
+// exprReadsKeepEmptyLogfmt is whether a log query of e holds a `logfmt --keep-empty` stage.
+func exprReadsKeepEmptyLogfmt(e logqlpkg.Expr) bool {
+	switch v := e.(type) {
+	case *logqlpkg.LogQuery:
+		return templateKeepsEmpty(v.Pipeline)
+	case *logqlpkg.RangeAggregation:
+		return exprReadsKeepEmptyLogfmt(v.Inner)
+	case *logqlpkg.VectorAggregation:
+		return exprReadsKeepEmptyLogfmt(v.Inner)
+	case *logqlpkg.OpaqueMetricExpr:
+		return v.Inner != nil && exprReadsKeepEmptyLogfmt(v.Inner)
+	case *logqlpkg.BinOpExpr:
+		return exprReadsKeepEmptyLogfmt(v.Left) || exprReadsKeepEmptyLogfmt(v.Right)
+	}
+	return false
 }
 
 // unwrapLabelFormatTemplateResponseVersion fences a metric over an unwrapped label whose label_format before the unwrap

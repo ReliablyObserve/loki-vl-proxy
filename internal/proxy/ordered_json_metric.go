@@ -109,9 +109,10 @@ type orderedJSONMetricPlan struct {
 	stages     []orderedJSONStage
 	grouping   *logqlpkg.Grouping
 	aggregated bool
-	// keepsEmpty marks a sum over a `| logfmt --keep-empty` stage (the template evaluator's): a label the stage wrote
-	// with an empty value keeps its entries a group of their own, apart from the entries without it, as Loki groups.
-	// `by` writes the empty label; `without` writes the group without it (templatePipelineMetric).
+	// keepsEmpty marks a sum over labels a stage can write empty (the template evaluator's, or a `| logfmt
+	// --keep-empty` leaf): a label with an empty value keeps its entries a group of their own, apart from the entries
+	// without it, as Loki groups. `by` writes the empty label; `without` writes the group without it
+	// (templatePipelineMetric).
 	keepsEmpty            bool
 	mixedParsers          bool
 	mixedErrorsCanSurvive bool

@@ -1629,6 +1629,9 @@ func (p *Proxy) serveTemplateLabelReplace(w http.ResponseWriter, r *http.Request
 		return 0, false
 	}
 	markQueryStepsRoute(r.Context(), "template-pipeline-label-replace")
+	// Loki's label_replace writes each series without its empty labels (semantics/template-empty-label-grouping): the
+	// evaluator's answer under it holds the labels a stage wrote empty.
+	transforms.dropsEmpty = true
 	buffered := &bufferedResponseWriter{header: make(http.Header)}
 	child := cloneMetricQueryRequest(r, inner.String())
 	if instant {
@@ -1952,7 +1955,10 @@ func (p *Proxy) templatePipelineMetric(r *http.Request, plan *templatePipelinePl
 		}
 		return body, nil
 	}
-	builder := &orderedJSONMetricPlan{function: string(plan.rangeOp), window: plan.window, keepsEmpty: templateKeepsEmpty(plan.stages)}
+	// The evaluator's labels are Loki's: a label a stage wrote empty (a template that reads a missing label, a constant
+	// "", a JSON value "", `logfmt --keep-empty`) is a label, which Loki's sum by writes (`{m=""}`) and its sum without
+	// writes without (semantics/template-empty-label-grouping).
+	builder := &orderedJSONMetricPlan{function: string(plan.rangeOp), window: plan.window, keepsEmpty: true}
 	aggs := plan.aggs
 	if len(aggs) > 0 && aggs[0].Op == logqlpkg.VectorSum {
 		builder.aggregated, builder.grouping, aggs = true, aggs[0].Grouping, aggs[1:]
@@ -1973,6 +1979,7 @@ func (p *Proxy) templatePipelineMetric(r *http.Request, plan *templatePipelinePl
 		if err != nil {
 			return nil, err
 		}
+		body = templateWithoutEmptyLabels(body, builder)
 		for _, agg := range aggs {
 			body = applyTemplateAggregation(body, agg, isRange)
 		}
@@ -1995,15 +2002,20 @@ func (p *Proxy) templatePipelineMetric(r *http.Request, plan *templatePipelinePl
 	if err != nil {
 		return nil, err
 	}
-	if builder.keepsEmpty && builder.aggregated && builder.grouping != nil && builder.grouping.Without {
-		// Loki's sum without writes each group without its empty labels: the group of the entries with an empty
-		// value and the group of those without the label are then one series holding the points of both.
-		body = sortSeriesByLabels(dropEmptySeriesLabels(body), false)
-	}
+	body = templateWithoutEmptyLabels(body, builder)
 	for _, agg := range aggs {
 		body = applyTemplateAggregation(body, agg, isRange)
 	}
 	return body, nil
+}
+
+// templateWithoutEmptyLabels writes a sum without as Loki's does: each group without its empty labels, so the group of
+// the entries with an empty value and the group of those without the label are one series holding the points of both.
+func templateWithoutEmptyLabels(body []byte, builder *orderedJSONMetricPlan) []byte {
+	if builder.keepsEmpty && builder.aggregated && builder.grouping != nil && builder.grouping.Without {
+		return sortSeriesByLabels(dropEmptySeriesLabels(body), false)
+	}
+	return body
 }
 
 // templateSeriesMetric answers a range aggregation whose stages from the split read and write labels only: every

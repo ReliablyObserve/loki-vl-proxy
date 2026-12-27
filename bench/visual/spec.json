@@ -1587,6 +1587,9 @@
    "covers": [
     "semantics/template-prefix-unpack-error-labels",
     "loki_api_v1_query_range"
+   ],
+   "fixes": [
+    "semantics/template-empty-label-grouping"
    ]
   },
   {

@@ -89,7 +89,7 @@ func TestTemplateStagesDeclarationMatchesTheEvaluator(t *testing.T) {
 		queries = append(queries, r.query)
 	}
 	queries = append(queries, templateStagesGrid()...)
-	declared, compared, widened, fenced, movedToUnpack := 0, 0, 0, 0, 0
+	declared, compared, widened, fenced, movedToUnpack, grouped := 0, 0, 0, 0, 0, 0
 	var problems []string
 	for _, raw := range queries {
 		if _, msg := logqlpkg.ValidateLogQLExpr(raw); msg != "" {
@@ -106,6 +106,14 @@ func TestTemplateStagesDeclarationMatchesTheEvaluator(t *testing.T) {
 			after := templatePipelinePlanOf(q, instant)
 			if after != nil {
 				declared++
+				// An answer that groups or relabels the series the evaluator yields now holds the labels a stage wrote
+				// empty as Loki does, and is never served from a key cached before (templateEmptyLabelsResponseVersion).
+				if exprGroupsLabels(expr) && lower.TemplateStagesReach(resolvedPlan(q)) {
+					grouped++
+					if templateEmptyLabelsResponseKeyVersion(q) == "" {
+						problems = append(problems, fmt.Sprintf("instant=%v %q: an evaluated grouping, not fenced", instant, raw))
+					}
+				}
 				// An answer the evaluator now gives from every `or` alternative (a declaration whose output the answer
 				// reads, so the handlers evaluate it) is never served from a key cached before
 				// (templateLineFiltersResponseVersion).
@@ -137,7 +145,7 @@ func TestTemplateStagesDeclarationMatchesTheEvaluator(t *testing.T) {
 			}
 		}
 	}
-	t.Logf("%d query requests compared, %d declared, %d of them for a pattern filter or `or` alternatives, %d evaluated `or` filters fenced, %d split at an unpack", compared, declared, widened, fenced, movedToUnpack)
+	t.Logf("%d query requests compared, %d declared, %d of them for a pattern filter or `or` alternatives, %d evaluated `or` filters fenced, %d split at an unpack, %d evaluated groupings fenced", compared, declared, widened, fenced, movedToUnpack, grouped)
 	if movedToUnpack == 0 {
 		t.Error("no request splits at an unpack before its template: the grid lost them")
 	}

@@ -5245,6 +5245,7 @@
      "covers": [
       "semantics/template-prefix-unpack-error-labels",
       "semantics/template-metric-internal-error",
+      "semantics/template-empty-label-grouping",
       "loki_api_v1_query_range"
      ]
     },

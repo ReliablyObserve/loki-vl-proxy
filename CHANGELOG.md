@@ -30,6 +30,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `avg by (level) (first_over_time(... | json | label_format code="{{.status}}" | unwrap ... [5m]))` and other unwrap queries whose template reads a missing label now keep the empty label as Loki does, so the series Loki keeps apart are no longer merged. Cached answers of these queries are keyed apart from earlier ones.
 - Queries whose `unpack` runs before a `line_format` or `label_format` template that calls a function now mark the lines that are not a JSON object as Loki does: log answers carry `__error__="JSONParserErr"` and `__error_details__` on them, and a metric over them answers Loki's HTTP 400 pipeline error instead of a count. The proxy now runs such an unpack itself, with the template; with a pattern filter or `or` alternatives after the template these queries answered HTTP 500 before. Cached answers of these queries are keyed apart from earlier ones.
 
+- `sum by (m)` over a `label_format` template that calls a function and writes `m` empty (it reads a label the line
+  lacks, e.g. `label_format m="{{ .method | lower }}"` over lines without `method`) now answers `{m=""}` for those
+  entries, as Loki does, instead of `{}`; `topk` and `sum by (m, other)` over it follow, an empty value written over a
+  stream label is kept the same way, and `label_replace` over such a query writes each series without its empty
+  labels as Loki does. Answers cached before are not reused. A constant empty value (`label_format m=""`) is not
+  changed here.
 - A push the peer-cache replay takes from the push buffer now enters the pending count as the buffer gives it up, and
   one it puts back leaves the count as the buffer holds it again, both under the buffer's lock. For a moment a replayed
   push was counted nowhere, so a fleet waiting for the count to reach 0 could go on while it was still being sent.

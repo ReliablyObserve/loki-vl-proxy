@@ -1,0 +1,67 @@
+id: semantics/template-empty-label-grouping
+title: A label a function template writes empty is a group of its own under `sum by`, as Loki writes it
+pending: true
+proves:
+  - loki_api_v1_query
+  - loki_api_v1_query_range
+consumer: explore
+why: |
+  A label_format template that reads a missing label writes the label with an empty value
+  (`label_format m="{{ .method | lower }}"` over lines without `method`). Loki keeps that label:
+  `sum by (m)` answers `{m=""}` for those entries, apart from the entries that hold a value; `topk`
+  over that sum keeps it; `sum by (m, env)` writes both; `sum without (...)` keeps the group apart
+  and writes it without its empty labels; `label_replace` writes every series without its empty
+  labels (Loki's engine, Loki 3.7.10, recorded in TestTemplateEmptyLabelsMatchLoki). The same holds
+  for an empty value written over a stream label (`label_format env="{{ .missing | lower }}"` under
+  `sum by (env)` answers `{env=""}`) and for a JSON value "" that a parser reads from the
+  template's output.
+
+  Before, the proxy's template evaluator dropped an empty label before it grouped (only a
+  `logfmt --keep-empty` stage kept it), so `sum by (m)` answered `{}` where Loki answers `{m=""}`,
+  and label_replace kept `m=""` where Loki drops it. Fixed: the evaluator groups the labels it
+  holds as Loki holds them (template_pipeline.go templatePipelineMetric: keepsEmpty), and
+  label_replace over its answer drops the empty labels first (serveTemplateLabelReplace:
+  labelTransforms.dropsEmpty), and a binary operation without on or ignoring writes its result
+  without empty labels as under them (binary_matching.go binaryResultLabels). Answers cached before carry the earlier grouping and are fenced
+  (response_key_fences.go templateEmptyLabelsResponseVersion).
+
+  Not covered here: a constant empty value (`label_format m=""`), which does not go through the
+  template evaluator and loses the label Loki keeps (semantics/label-format-constant-empty-label,
+  open). A rename of a missing label (`label_format m=missing`) and `logfmt` without
+  `--keep-empty` answer as Loki.
+corpus:
+  size: 2
+  dimensions:
+    shapes:
+      - query: 'sum by (m) (count_over_time({service_name="api-gateway"} | json | label_format m="{{ .nosuch | lower }}" [5m]))'
+      - query: 'label_replace(sum without (level) (count_over_time({service_name=~"api-gateway|payment-service"} | unpack | label_format m="{{ .method | lower }}" | __error__="" [5m])), "x", "$1", "m", "(.*)")'
+request:
+  method: GET
+  path: /loki/api/v1/query_range
+  params:
+    query: 'sum by (m) (count_over_time({service_name=~"api-gateway|payment-service"} | unpack |= "timeout" | label_format m="{{ .method | lower }}" | __error__="" [5m]))'
+    start: "1798289160"
+    end: "1798292760"
+    step: "60"
+  headers:
+    X-Scope-OrgID: '0'
+compare:
+  mode: exact
+  fields: [status, data.result]
+  expect: HTTP 200 and the complete ordered result from Loki 3.7.10 for the same input, `{m=""}` included.
+gap:
+  status: fixed
+  fixed_by: '#2494'
+  impact: explore-visible
+  effort: S
+  area: 'internal/proxy/template_pipeline.go (templatePipelineMetric, serveTemplateLabelReplace), internal/proxy/response_key_fences.go (templateEmptyLabelsResponseVersion), internal/proxy/line_format_funcs.go (exprGroupsLabels), internal/proxy/binary_matching.go (binaryResultLabels)'
+  loki: 'HTTP 200; `sum by (m)` writes `{m=""}` for the entries whose template wrote m empty'
+  proxy: 'HTTP 200 and the same series and values as Loki on every request kind and VictoriaLogs version'
+  planned_test: 'TestTemplateEmptyLabelsMatchLoki (internal/proxy), TestPlanMatchesLokiOnMetricQueries (internal/querycorpus), TestTemplateStagesDeclarationMatchesTheEvaluator (fence)'
+perf:
+  max_ratio: 2.0
+  target_ratio: 1.0
+  modes: [cold, warm, refresh]
+  locked: false
+  locked_since: null
+  effort_exception: null

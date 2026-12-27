@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -397,6 +398,9 @@ func fenceWants(query string) map[string]bool {
 	// A log query whose unpack runs before a line_format that calls a function and a later line filter, read from the
 	// tree: the evaluator now runs the unpack.
 	want["template-unpack-prefix"] = logUnpackThenTemplateFilter(expr)
+	// A vector aggregation grouped by a label that the last stage of its range writes with a template that calls a
+	// function, read from the tree: the evaluator keeps the group whose label the template wrote empty.
+	want["template-empty-labels"] = groupsByTemplateLabel(expr)
 	// An unwrap after a label_format that writes one label reference, read from the tree.
 	want["unwrap-label-format-template"] = unwrapReadsLabelFormatTemplate(expr)
 	want["two-parser-metric"] = metricOverBothParsers(expr)
@@ -914,6 +918,7 @@ func fenceFires(name, query string) bool {
 		"template-line-filters":        func() string { return templateLineFiltersResponseKeyVersion(query) },
 		"unwrap-label-format-template": func() string { return unwrapLabelFormatTemplateResponseKeyVersion(query) },
 		"template-unpack-prefix":       func() string { return templateUnpackPrefixResponseKeyVersion(query) },
+		"template-empty-labels":        func() string { return templateEmptyLabelsResponseKeyVersion(query) },
 	}[name]() != ""
 }
 
@@ -968,6 +973,18 @@ func TestResponseKeyFencesFireOnTheSpellingsTheParserReads(t *testing.T) {
 		{"template-unpack-prefix", `{a="b"} | json | line_format "{{ .y | upper }}" |= "A"`, false},
 		{"template-unpack-prefix", `{a="b"} | line_format "{{ .y | upper }}" |= "A" | unpack`, false},
 		{"template-unpack-prefix", `{a="b"} | unpack | line_format "{{ .y }}" |= "A"`, false},
+		{"template-empty-labels", `sum by (x) (count_over_time({a="b"} | label_format x="{{ .y | upper }}" [1m]))`, true},
+		{"template-empty-labels", "SUM BY (x) (COUNT_OVER_TIME({a=\"b\"} | # c \"\n Label_Format x=\"{{ .y | upper }}\" [1m]))", true},
+		{"template-empty-labels", `sum without (a) (count_over_time({a="b"} | label_format x="{{ .y | upper }}" [1m]))`, true},
+		{"template-empty-labels", `topk(1, sum by (x) (count_over_time({a="b"} | label_format x="{{ .y | upper }}" [1m])))`, true},
+		{"template-empty-labels", `label_replace(count_over_time({a="b"} | label_format x="{{ .y | upper }}" [1m]), "z", "$1", "x", "(.*)")`, true},
+		{"template-empty-labels", `count_over_time({a="b"} | label_format x="{{ .y | upper }}" [1m]) / count_over_time({a="b"} | label_format x="{{ .y | upper }}" [1m])`, true},
+		{"template-empty-labels", `count_over_time({a="b"} | logfmt --keep-empty [1m]) / count_over_time({a="b"} | logfmt --keep-empty [1m])`, true},
+		{"template-empty-labels", `count_over_time({a="b"} | label_format x="{{ .y | upper }}" [1m])`, false},
+		{"template-empty-labels", `count_over_time({a="b"} | label_format x="{{ .y | upper }}" [1m]) * 2`, false},
+		{"template-empty-labels", `sum by (x) (count_over_time({a="b"} | logfmt --keep-empty [1m]))`, false},
+		{"template-empty-labels", `sum by (x) (count_over_time({a="b"} | json [1m]))`, false},
+		{"template-empty-labels", `{a="b"} | label_format x="{{ .y | upper }}"`, false},
 		{"template-line-filters", `sum by (foo) (rate({a="b"} | label_format foo="{{ .y }}" |~ "A" or "B" [1m]))`, false},
 		{"template-line-filters", `{a="b"} | line_format "{{ .y | upper }}" |> "<_>A"`, false},
 		{"template-line-filters", `{a="b"} |= "A" or "B" | line_format "{{ .y | upper }}"`, false},
@@ -1580,6 +1597,34 @@ func treeTemplateChanged(query string, e logqlpkg.Expr) bool {
 		}
 	}
 	return templateOutputReaches(e, keepAll)
+}
+
+// groupsByTemplateLabel is whether e is a vector aggregation by a label that the last stage of the range under it, a
+// label_format, writes with a template that calls a function.
+func groupsByTemplateLabel(e logqlpkg.Expr) bool {
+	va, ok := e.(*logqlpkg.VectorAggregation)
+	if !ok || va.Grouping == nil || va.Grouping.Without {
+		return false
+	}
+	ra, ok := va.Inner.(*logqlpkg.RangeAggregation)
+	if !ok {
+		return false
+	}
+	q, ok := ra.Inner.(*logqlpkg.LogQuery)
+	if !ok || len(q.Pipeline) == 0 {
+		return false
+	}
+	lf, ok := q.Pipeline[len(q.Pipeline)-1].(*logqlpkg.LabelFormatStage)
+	if !ok {
+		return false
+	}
+	for _, f := range lf.Formats {
+		t := logqlpkg.ParseLineTemplate(f.Value)
+		if !f.Rename && t != nil && len(t.Funcs) > 0 && slices.Contains(va.Grouping.Labels, f.Name) {
+			return true
+		}
+	}
+	return false
 }
 
 // logTemplateThenOrFilter is whether a log query's pipeline holds a line_format whose template calls a function and,

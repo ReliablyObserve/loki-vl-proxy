@@ -1,9 +1,9 @@
 {
   "description": "Ratchets of the query plan (internal/queryplan), one section per gate; a count may only fall, and LVP_QUERY_PLAN_UPDATE=1 rewrites the section of the test that ran. `logical` is the logical plan built from every query of the plan corpus (the curated sources and the capture sample): how many rows parse and build (all of them), and the spots the plan still holds as text, per construct (typing them lowers the count). `logical_key_sound` is, per profile, how the logical keys group the corpus and what the string translator wrote for the queries of a group: no group may differ in structure. `predicate_parity` is, per attribute of the resolver (queryplan.Resolve), the text predicate it replaces and every corpus row where the two differ, each with its reason (internal/proxy TestPlanPredicateParity: an unexplained or stale row fails).",
   "logical": {
-    "rows": 3183,
-    "parsed": 3094,
-    "built": 3094,
+    "rows": 3197,
+    "parsed": 3108,
+    "built": 3108,
     "untyped_by_construct": {
       "labelfilter_untyped": 0,
       "line_format_raw": 3,
@@ -16,8 +16,8 @@
   },
   "logical_key_sound": {
     "v1.49 identity": {
-      "rows": 3094,
-      "keys": 3039,
+      "rows": 3108,
+      "keys": 3053,
       "shared_texts": 55,
       "text_only": 0,
       "phrase_text": 5,
@@ -25,8 +25,8 @@
       "unsound": 0
     },
     "v1.49 stream fields": {
-      "rows": 3094,
-      "keys": 3039,
+      "rows": 3108,
+      "keys": 3053,
       "shared_texts": 55,
       "text_only": 0,
       "phrase_text": 5,
@@ -34,8 +34,8 @@
       "unsound": 0
     },
     "v1.49 underscores": {
-      "rows": 3094,
-      "keys": 3039,
+      "rows": 3108,
+      "keys": 3053,
       "shared_texts": 55,
       "text_only": 0,
       "phrase_text": 5,
@@ -43,8 +43,8 @@
       "unsound": 0
     },
     "v1.54 identity": {
-      "rows": 3094,
-      "keys": 3039,
+      "rows": 3108,
+      "keys": 3053,
       "shared_texts": 55,
       "text_only": 0,
       "phrase_text": 5,
@@ -52,8 +52,8 @@
       "unsound": 0
     },
     "v1.54 no body scan": {
-      "rows": 3094,
-      "keys": 3039,
+      "rows": 3108,
+      "keys": 3053,
       "shared_texts": 55,
       "text_only": 0,
       "phrase_text": 5,
@@ -61,8 +61,8 @@
       "unsound": 0
     },
     "v1.54 no body scan, stream fields, keepLine": {
-      "rows": 3094,
-      "keys": 3039,
+      "rows": 3108,
+      "keys": 3053,
       "shared_texts": 55,
       "text_only": 0,
       "phrase_text": 0,
@@ -70,8 +70,8 @@
       "unsound": 0
     },
     "v1.54 stream fields": {
-      "rows": 3094,
-      "keys": 3039,
+      "rows": 3108,
+      "keys": 3053,
       "shared_texts": 55,
       "text_only": 0,
       "phrase_text": 5,
@@ -79,8 +79,8 @@
       "unsound": 0
     },
     "v1.54 stream fields and labels": {
-      "rows": 3094,
-      "keys": 3039,
+      "rows": 3108,
+      "keys": 3053,
       "shared_texts": 55,
       "text_only": 0,
       "phrase_text": 5,
@@ -88,8 +88,8 @@
       "unsound": 0
     },
     "v1.54 stream labels": {
-      "rows": 3094,
-      "keys": 3039,
+      "rows": 3108,
+      "keys": 3053,
       "shared_texts": 55,
       "text_only": 0,
       "phrase_text": 5,
@@ -97,8 +97,8 @@
       "unsound": 0
     },
     "v1.54 stream labels keepLine": {
-      "rows": 3094,
-      "keys": 3039,
+      "rows": 3108,
+      "keys": 3053,
       "shared_texts": 55,
       "text_only": 0,
       "phrase_text": 0,
@@ -106,8 +106,8 @@
       "unsound": 0
     },
     "v1.54 underscores": {
-      "rows": 3094,
-      "keys": 3039,
+      "rows": 3108,
+      "keys": 3053,
       "shared_texts": 55,
       "text_only": 0,
       "phrase_text": 5,
@@ -115,8 +115,8 @@
       "unsound": 0
     },
     "v1.54 underscores keepLine": {
-      "rows": 3094,
-      "keys": 3039,
+      "rows": 3108,
+      "keys": 3053,
       "shared_texts": 55,
       "text_only": 0,
       "phrase_text": 0,
@@ -125,20 +125,20 @@
     }
   },
   "loki_differential": {
-    "queries": 355,
-    "lines": 13497,
+    "queries": 356,
+    "lines": 13534,
     "profiles": {
       "v1.49 loki profile": {
-        "compared": 314,
+        "compared": 315,
         "not_comparable": {
           "Loki rejects the query": 6,
           "reads detected_level, which Loki derives at ingest": 28,
           "the handler's options are not reproduced": 7
         },
-        "plan_matches_loki": 238,
-        "plan_matches_loki_plain": 240,
-        "plan_matches_loki_categorized": 238,
-        "translator_matches_loki": 217,
+        "plan_matches_loki": 239,
+        "plan_matches_loki_plain": 241,
+        "plan_matches_loki_categorized": 239,
+        "translator_matches_loki": 218,
         "vl_rejects_plan": 1,
         "vl_rejects_translator": 10,
         "weak_fixture": 31,
@@ -193,22 +193,22 @@
           "writes another value of an _extracted label": 1
         },
         "handler_serves": {
-          "both": 271,
+          "both": 272,
           "plan": 42,
           "translator": 1
         }
       },
       "v1.56 loki profile": {
-        "compared": 314,
+        "compared": 315,
         "not_comparable": {
           "Loki rejects the query": 6,
           "reads detected_level, which Loki derives at ingest": 28,
           "the handler's options are not reproduced": 7
         },
-        "plan_matches_loki": 238,
-        "plan_matches_loki_plain": 240,
-        "plan_matches_loki_categorized": 238,
-        "translator_matches_loki": 217,
+        "plan_matches_loki": 239,
+        "plan_matches_loki_plain": 241,
+        "plan_matches_loki_categorized": 239,
+        "translator_matches_loki": 218,
         "vl_rejects_plan": 1,
         "vl_rejects_translator": 10,
         "weak_fixture": 31,
@@ -263,7 +263,7 @@
           "writes another value of an _extracted label": 1
         },
         "handler_serves": {
-          "both": 271,
+          "both": 272,
           "plan": 42,
           "translator": 1
         }
@@ -271,15 +271,15 @@
     }
   },
   "loki_metric_differential": {
-    "queries": 2661,
-    "entries": 110767,
+    "queries": 2670,
+    "entries": 111115,
     "excluded": {
       "the query selects no line, so its fixture compares nothing": 15
     },
-    "compared": 2661,
+    "compared": 2670,
     "plan_routed": 1167,
-    "plan_proxy_evaluated": 14,
-    "plan_delegated": 1480,
+    "plan_proxy_evaluated": 20,
+    "plan_delegated": 1483,
     "plan_delegated_by_reason": {
       "BinOp bool": 7,
       "BinOp operand BinOp": 14,
@@ -299,7 +299,7 @@
       "LabelReplace operand BinOp": 3,
       "LabelReplace operand RangeAgg route pipeline": 1,
       "LabelReplace operand RangeAgg route unwrap pipeline": 2,
-      "LabelReplace operand VectorAgg": 6,
+      "LabelReplace operand VectorAgg": 7,
       "LabelReplace operand VectorAgg route evaluated level": 1,
       "LabelReplace operand VectorAgg route pipeline": 6,
       "LabelReplace operand VectorAgg route unwrap pipeline": 1,
@@ -349,10 +349,10 @@
       "VectorAgg route evaluated level": 177,
       "VectorAgg route level filter": 12,
       "VectorAgg route operand": 8,
-      "VectorAgg route pipeline": 331,
+      "VectorAgg route pipeline": 332,
       "VectorAgg route rewrite": 6,
       "VectorAgg route unwrap filter": 1,
-      "VectorAgg route unwrap pipeline": 131,
+      "VectorAgg route unwrap pipeline": 132,
       "VectorAgg route unwrap quantile": 9,
       "VectorAgg route unwrap rate": 22,
       "VectorAgg route unwrap rate_counter": 3,
@@ -360,35 +360,35 @@
       "VectorAgg stddev parsed label operand": 2,
       "VectorAgg without empty": 2
     },
-    "delegated_differ_rows": 134,
+    "delegated_differ_rows": 133,
     "profiles": {
       "v1.49 loki profile": {
         "instant": {
-          "runs": 2661,
+          "runs": 2670,
           "plan_runs": 1167,
           "not_plan": {
-            "the route rule delegates the request": 1480
+            "the route rule delegates the request": 1483
           },
-          "proxy_evaluated_runs": 14,
+          "proxy_evaluated_runs": 20,
           "plan_matches_loki": 1167,
           "plan_matches_loki_empty": 541,
-          "translator_matches_loki": 2614,
+          "translator_matches_loki": 2624,
           "float_tolerance": 1,
           "loki_choices": {
-            "error series": 22
+            "error series": 23
           },
           "rank_cut_ties": 2,
-          "pipeline_error_runs": 387,
-          "pipeline_error_paired_equal": 365,
-          "pipeline_error_first_step_member": 387,
-          "pipeline_error_same_series_equal": 387,
+          "pipeline_error_runs": 392,
+          "pipeline_error_paired_equal": 369,
+          "pipeline_error_first_step_member": 392,
+          "pipeline_error_same_series_equal": 392,
           "translator_differs_by_class": {
             "adds a series Loki does not have": 5,
             "answers status 200 where Loki answers 400": 13,
             "answers status 400 where Loki answers 200": 1,
             "misses a series Loki has": 11,
             "series: adds a label": 3,
-            "series: misses a label": 5,
+            "series: misses a label": 4,
             "series: misses an _extracted label": 1,
             "series: writes another value of detected_level": 1,
             "writes another value": 11,
@@ -396,25 +396,25 @@
           }
         },
         "step\u003crange": {
-          "runs": 2661,
+          "runs": 2670,
           "plan_runs": 1117,
           "not_plan": {
-            "the route rule delegates the request": 1530
+            "the route rule delegates the request": 1533
           },
-          "proxy_evaluated_runs": 14,
+          "proxy_evaluated_runs": 20,
           "plan_matches_loki": 1117,
           "plan_matches_loki_empty": 356,
-          "translator_matches_loki": 2541,
+          "translator_matches_loki": 2551,
           "float_tolerance": 0,
           "loki_choices": {
             "error series": 3,
             "float order": 8
           },
           "rank_cut_ties": 13,
-          "pipeline_error_runs": 492,
-          "pipeline_error_paired_equal": 485,
-          "pipeline_error_first_step_member": 488,
-          "pipeline_error_same_series_equal": 488,
+          "pipeline_error_runs": 498,
+          "pipeline_error_paired_equal": 491,
+          "pipeline_error_first_step_member": 494,
+          "pipeline_error_same_series_equal": 494,
           "translator_differs_by_class": {
             "adds a point Loki does not have": 5,
             "adds a series Loki does not have": 25,
@@ -424,7 +424,7 @@
             "misses a series Loki has": 12,
             "series: adds a label": 11,
             "series: adds detected_level": 1,
-            "series: misses a label": 24,
+            "series: misses a label": 23,
             "series: misses an _extracted label": 1,
             "series: writes another value of a label": 3,
             "series: writes another value of detected_level": 1,
@@ -433,25 +433,25 @@
           }
         },
         "step=range": {
-          "runs": 2661,
+          "runs": 2670,
           "plan_runs": 1156,
           "not_plan": {
-            "the route rule delegates the request": 1491
+            "the route rule delegates the request": 1494
           },
-          "proxy_evaluated_runs": 14,
+          "proxy_evaluated_runs": 20,
           "plan_matches_loki": 1156,
           "plan_matches_loki_empty": 380,
-          "translator_matches_loki": 2546,
+          "translator_matches_loki": 2556,
           "float_tolerance": 3,
           "loki_choices": {
             "error series": 8,
             "float order": 8
           },
           "rank_cut_ties": 11,
-          "pipeline_error_runs": 492,
-          "pipeline_error_paired_equal": 480,
-          "pipeline_error_first_step_member": 488,
-          "pipeline_error_same_series_equal": 488,
+          "pipeline_error_runs": 498,
+          "pipeline_error_paired_equal": 486,
+          "pipeline_error_first_step_member": 494,
+          "pipeline_error_same_series_equal": 494,
           "translator_differs_by_class": {
             "adds a point Loki does not have": 6,
             "adds a series Loki does not have": 21,
@@ -460,7 +460,7 @@
             "misses a point Loki has": 5,
             "misses a series Loki has": 12,
             "series: adds a label": 9,
-            "series: misses a label": 25,
+            "series: misses a label": 24,
             "series: misses an _extracted label": 1,
             "series: writes another value of a label": 3,
             "series: writes another value of detected_level": 2,
@@ -470,25 +470,25 @@
           }
         },
         "step\u003erange": {
-          "runs": 2661,
+          "runs": 2670,
           "plan_runs": 1063,
           "not_plan": {
-            "the route rule delegates the request": 1584
+            "the route rule delegates the request": 1587
           },
-          "proxy_evaluated_runs": 14,
+          "proxy_evaluated_runs": 20,
           "plan_matches_loki": 1063,
           "plan_matches_loki_empty": 318,
-          "translator_matches_loki": 2575,
+          "translator_matches_loki": 2585,
           "float_tolerance": 0,
           "loki_choices": {
             "error series": 11,
             "float order": 4
           },
           "rank_cut_ties": 9,
-          "pipeline_error_runs": 419,
-          "pipeline_error_paired_equal": 407,
-          "pipeline_error_first_step_member": 418,
-          "pipeline_error_same_series_equal": 418,
+          "pipeline_error_runs": 425,
+          "pipeline_error_paired_equal": 413,
+          "pipeline_error_first_step_member": 424,
+          "pipeline_error_same_series_equal": 424,
           "translator_differs_by_class": {
             "adds a point Loki does not have": 4,
             "adds a series Loki does not have": 16,
@@ -498,7 +498,7 @@
             "misses a series Loki has": 12,
             "series: adds a label": 5,
             "series: adds detected_level": 1,
-            "series: misses a label": 27,
+            "series: misses a label": 26,
             "series: misses an _extracted label": 1,
             "series: writes another value of detected_level": 1,
             "writes another error text": 1,
@@ -508,31 +508,31 @@
       },
       "v1.56 loki profile": {
         "instant": {
-          "runs": 2661,
+          "runs": 2670,
           "plan_runs": 1167,
           "not_plan": {
-            "the route rule delegates the request": 1480
+            "the route rule delegates the request": 1483
           },
-          "proxy_evaluated_runs": 14,
+          "proxy_evaluated_runs": 20,
           "plan_matches_loki": 1167,
           "plan_matches_loki_empty": 541,
-          "translator_matches_loki": 2614,
+          "translator_matches_loki": 2624,
           "float_tolerance": 1,
           "loki_choices": {
             "error series": 22
           },
           "rank_cut_ties": 2,
-          "pipeline_error_runs": 387,
-          "pipeline_error_paired_equal": 365,
-          "pipeline_error_first_step_member": 387,
-          "pipeline_error_same_series_equal": 387,
+          "pipeline_error_runs": 392,
+          "pipeline_error_paired_equal": 370,
+          "pipeline_error_first_step_member": 392,
+          "pipeline_error_same_series_equal": 392,
           "translator_differs_by_class": {
             "adds a series Loki does not have": 5,
             "answers status 200 where Loki answers 400": 13,
             "answers status 400 where Loki answers 200": 1,
             "misses a series Loki has": 11,
             "series: adds a label": 3,
-            "series: misses a label": 5,
+            "series: misses a label": 4,
             "series: misses an _extracted label": 1,
             "series: writes another value of detected_level": 1,
             "writes another value": 11,
@@ -540,25 +540,25 @@
           }
         },
         "step\u003crange": {
-          "runs": 2661,
+          "runs": 2670,
           "plan_runs": 1117,
           "not_plan": {
-            "the route rule delegates the request": 1530
+            "the route rule delegates the request": 1533
           },
-          "proxy_evaluated_runs": 14,
+          "proxy_evaluated_runs": 20,
           "plan_matches_loki": 1117,
           "plan_matches_loki_empty": 356,
-          "translator_matches_loki": 2541,
+          "translator_matches_loki": 2551,
           "float_tolerance": 0,
           "loki_choices": {
             "error series": 3,
             "float order": 8
           },
           "rank_cut_ties": 13,
-          "pipeline_error_runs": 492,
-          "pipeline_error_paired_equal": 485,
-          "pipeline_error_first_step_member": 488,
-          "pipeline_error_same_series_equal": 488,
+          "pipeline_error_runs": 498,
+          "pipeline_error_paired_equal": 491,
+          "pipeline_error_first_step_member": 494,
+          "pipeline_error_same_series_equal": 494,
           "translator_differs_by_class": {
             "adds a point Loki does not have": 5,
             "adds a series Loki does not have": 25,
@@ -568,7 +568,7 @@
             "misses a series Loki has": 12,
             "series: adds a label": 11,
             "series: adds detected_level": 1,
-            "series: misses a label": 24,
+            "series: misses a label": 23,
             "series: misses an _extracted label": 1,
             "series: writes another value of a label": 3,
             "series: writes another value of detected_level": 1,
@@ -577,25 +577,25 @@
           }
         },
         "step=range": {
-          "runs": 2661,
+          "runs": 2670,
           "plan_runs": 1156,
           "not_plan": {
-            "the route rule delegates the request": 1491
+            "the route rule delegates the request": 1494
           },
-          "proxy_evaluated_runs": 14,
+          "proxy_evaluated_runs": 20,
           "plan_matches_loki": 1156,
           "plan_matches_loki_empty": 380,
-          "translator_matches_loki": 2546,
+          "translator_matches_loki": 2556,
           "float_tolerance": 3,
           "loki_choices": {
             "error series": 8,
             "float order": 8
           },
           "rank_cut_ties": 11,
-          "pipeline_error_runs": 492,
-          "pipeline_error_paired_equal": 480,
-          "pipeline_error_first_step_member": 488,
-          "pipeline_error_same_series_equal": 488,
+          "pipeline_error_runs": 498,
+          "pipeline_error_paired_equal": 486,
+          "pipeline_error_first_step_member": 494,
+          "pipeline_error_same_series_equal": 494,
           "translator_differs_by_class": {
             "adds a point Loki does not have": 6,
             "adds a series Loki does not have": 21,
@@ -604,7 +604,7 @@
             "misses a point Loki has": 5,
             "misses a series Loki has": 12,
             "series: adds a label": 9,
-            "series: misses a label": 25,
+            "series: misses a label": 24,
             "series: misses an _extracted label": 1,
             "series: writes another value of a label": 3,
             "series: writes another value of detected_level": 2,
@@ -614,25 +614,25 @@
           }
         },
         "step\u003erange": {
-          "runs": 2661,
+          "runs": 2670,
           "plan_runs": 1063,
           "not_plan": {
-            "the route rule delegates the request": 1584
+            "the route rule delegates the request": 1587
           },
-          "proxy_evaluated_runs": 14,
+          "proxy_evaluated_runs": 20,
           "plan_matches_loki": 1063,
           "plan_matches_loki_empty": 318,
-          "translator_matches_loki": 2575,
+          "translator_matches_loki": 2585,
           "float_tolerance": 0,
           "loki_choices": {
             "error series": 11,
             "float order": 4
           },
           "rank_cut_ties": 9,
-          "pipeline_error_runs": 419,
-          "pipeline_error_paired_equal": 407,
-          "pipeline_error_first_step_member": 418,
-          "pipeline_error_same_series_equal": 418,
+          "pipeline_error_runs": 425,
+          "pipeline_error_paired_equal": 413,
+          "pipeline_error_first_step_member": 424,
+          "pipeline_error_same_series_equal": 424,
           "translator_differs_by_class": {
             "adds a point Loki does not have": 4,
             "adds a series Loki does not have": 16,
@@ -642,7 +642,7 @@
             "misses a series Loki has": 12,
             "series: adds a label": 5,
             "series: adds detected_level": 1,
-            "series: misses a label": 27,
+            "series: misses a label": 26,
             "series: misses an _extracted label": 1,
             "series: writes another value of detected_level": 1,
             "writes another error text": 1,
@@ -664,8 +664,8 @@
     }
   },
   "route_parity": {
-    "rows": 3053,
-    "runs": 31710,
+    "rows": 3067,
+    "runs": 31850,
     "profiles": [
       "instant",
       "step=range",
@@ -673,7 +673,7 @@
       "step\u003erange",
       "24h chunk"
     ],
-    "native": 14414,
+    "native": 14424,
     "mismatches": 0,
     "delegated_by_construct": {
       "BinOp bool": 90,
@@ -699,7 +699,7 @@
       "LabelReplace operand BinOp": 30,
       "LabelReplace operand RangeAgg route pipeline": 10,
       "LabelReplace operand RangeAgg route unwrap pipeline": 20,
-      "LabelReplace operand VectorAgg": 60,
+      "LabelReplace operand VectorAgg": 70,
       "LabelReplace operand VectorAgg route evaluated level": 10,
       "LabelReplace operand VectorAgg route pipeline": 60,
       "LabelReplace operand VectorAgg route unwrap pipeline": 10,
@@ -757,9 +757,9 @@
       "VectorAgg route level filter": 120,
       "VectorAgg route no bucket grid": 8,
       "VectorAgg route operand": 80,
-      "VectorAgg route pipeline": 3360,
+      "VectorAgg route pipeline": 3370,
       "VectorAgg route unwrap filter": 10,
-      "VectorAgg route unwrap pipeline": 1310,
+      "VectorAgg route unwrap pipeline": 1320,
       "VectorAgg route unwrap quantile": 90,
       "VectorAgg route unwrap rate": 220,
       "VectorAgg route unwrap rate_counter": 30,
@@ -767,125 +767,125 @@
       "VectorAgg stddev parsed label operand": 20,
       "VectorAgg without empty": 20,
       "VectorLit": 10,
-      "proxy-evaluated template stages": 250
+      "proxy-evaluated template stages": 350
     },
     "statuses": {
-      "200": 30861,
-      "400": 849
+      "200": 30991,
+      "400": 859
     },
     "routes": {
       "24h chunk/BinOp": "9472e45302718728",
       "24h chunk/BinOp (loki profile)": "3c09af572adfb628",
-      "24h chunk/LabelReplace": "e1d2e2ccced0ffd0",
-      "24h chunk/LogSelect": "1a6add0b698b19ce",
+      "24h chunk/LabelReplace": "4e1956fb93527e80",
+      "24h chunk/LogSelect": "40a72d1c5e353284",
       "24h chunk/RangeAgg": "4be0133f2a74cfb7",
       "24h chunk/RangeAgg (loki profile)": "571a0246ba81a732",
       "24h chunk/Rank": "80101fa0a1985c4e",
       "24h chunk/Scalar": "b01ddfee0a162681",
-      "24h chunk/VectorAgg": "2b35d9c22e991356",
+      "24h chunk/VectorAgg": "13fbe2fafbb9b951",
       "24h chunk/VectorLit": "fafe78111335aec9",
-      "24h chunk/proxy-evaluated template stages": "064a9ae81b1dd214",
+      "24h chunk/proxy-evaluated template stages": "0bfb51548bd2d1c5",
       "instant/BinOp": "9369d5cc578ac350",
       "instant/BinOp (loki profile)": "8c2219b84ab639af",
-      "instant/LabelReplace": "4bdf8df7d5a54043",
-      "instant/LogSelect": "937f4be5967909a3",
+      "instant/LabelReplace": "0f6bc9c9ada6265e",
+      "instant/LogSelect": "77db7d229df25e23",
       "instant/RangeAgg": "498a1d7d9ed1d763",
       "instant/RangeAgg (loki profile)": "e620fd0bddfa986b",
       "instant/Rank": "2d186223a7b70f67",
       "instant/Scalar": "058ee94c303a0c46",
-      "instant/VectorAgg": "a6d6830d7e56377b",
+      "instant/VectorAgg": "b526525e7a905d98",
       "instant/VectorLit": "29ac61516bcfbcbb",
-      "instant/proxy-evaluated template stages": "cae9144c79884ff5",
+      "instant/proxy-evaluated template stages": "0cdbbda0e0341dfb",
       "step\u003crange/BinOp": "f1940f313e9102a4",
       "step\u003crange/BinOp (loki profile)": "3c09af572adfb628",
-      "step\u003crange/LabelReplace": "8db1373703dc82aa",
-      "step\u003crange/LogSelect": "1a6add0b698b19ce",
+      "step\u003crange/LabelReplace": "295612a9e949aca4",
+      "step\u003crange/LogSelect": "40a72d1c5e353284",
       "step\u003crange/RangeAgg": "c747569ba8abde52",
       "step\u003crange/RangeAgg (loki profile)": "571a0246ba81a732",
       "step\u003crange/Rank": "89e6b8a9af73467e",
       "step\u003crange/Scalar": "b01ddfee0a162681",
-      "step\u003crange/VectorAgg": "ee8ab12b4d7ddc63",
+      "step\u003crange/VectorAgg": "81a76e0ceefd2e64",
       "step\u003crange/VectorLit": "fafe78111335aec9",
-      "step\u003crange/proxy-evaluated template stages": "064a9ae81b1dd214",
+      "step\u003crange/proxy-evaluated template stages": "0bfb51548bd2d1c5",
       "step=range/BinOp": "6b71638137b189de",
       "step=range/BinOp (loki profile)": "3c09af572adfb628",
-      "step=range/LabelReplace": "e4a9424c7d9d9593",
-      "step=range/LogSelect": "1a6add0b698b19ce",
+      "step=range/LabelReplace": "4f5820a2b1ecd455",
+      "step=range/LogSelect": "40a72d1c5e353284",
       "step=range/RangeAgg": "5b4a4fb49e9fca30",
       "step=range/RangeAgg (loki profile)": "571a0246ba81a732",
       "step=range/Rank": "2ceb9e8cf8950b84",
       "step=range/Scalar": "b01ddfee0a162681",
-      "step=range/VectorAgg": "29afb36e87242fc9",
+      "step=range/VectorAgg": "45f5b16c05964ecb",
       "step=range/VectorLit": "fafe78111335aec9",
-      "step=range/proxy-evaluated template stages": "5fe850f224490847",
+      "step=range/proxy-evaluated template stages": "b7be5c5978f73f35",
       "step\u003erange/BinOp": "009d598535b1dd4b",
       "step\u003erange/BinOp (loki profile)": "3c09af572adfb628",
-      "step\u003erange/LabelReplace": "6fa0df17fa07d058",
-      "step\u003erange/LogSelect": "1a6add0b698b19ce",
+      "step\u003erange/LabelReplace": "2837289375448005",
+      "step\u003erange/LogSelect": "40a72d1c5e353284",
       "step\u003erange/RangeAgg": "554b2d52194ea353",
       "step\u003erange/RangeAgg (loki profile)": "571a0246ba81a732",
       "step\u003erange/Rank": "f865e890de26275d",
       "step\u003erange/Scalar": "b01ddfee0a162681",
-      "step\u003erange/VectorAgg": "36069d942be001fc",
+      "step\u003erange/VectorAgg": "c0db05d871ccc042",
       "step\u003erange/VectorLit": "fafe78111335aec9",
-      "step\u003erange/proxy-evaluated template stages": "064a9ae81b1dd214"
+      "step\u003erange/proxy-evaluated template stages": "0bfb51548bd2d1c5"
     },
     "calls": {
       "24h chunk/BinOp": "972b8fe001d52824",
       "24h chunk/BinOp (loki profile)": "f2da7441d52ed102",
-      "24h chunk/LabelReplace": "8eb2b66b0e34e1f8",
-      "24h chunk/LogSelect": "4869f2b3c9aaca94",
+      "24h chunk/LabelReplace": "9188d45f01d24b9c",
+      "24h chunk/LogSelect": "ab6472e0ceb3d190",
       "24h chunk/RangeAgg": "c0647f72fd5f5cd7",
       "24h chunk/RangeAgg (loki profile)": "2baeb11a971759a3",
       "24h chunk/Rank": "99c424498095b03f",
       "24h chunk/Scalar": "2c7012c3274c662d",
-      "24h chunk/VectorAgg": "4bab92d6966a29e9",
+      "24h chunk/VectorAgg": "8e0f63aa0478f758",
       "24h chunk/VectorLit": "7aa978e4ba5a3f44",
-      "24h chunk/proxy-evaluated template stages": "73efb9ace1445296",
+      "24h chunk/proxy-evaluated template stages": "e1869ae045e8b2ca",
       "instant/BinOp": "0d50fc4c875c0001",
       "instant/BinOp (loki profile)": "154696102dfb173a",
-      "instant/LabelReplace": "8a1192b1dc982273",
-      "instant/LogSelect": "2482bb3668af1a41",
+      "instant/LabelReplace": "129840925f2e757d",
+      "instant/LogSelect": "29dc240ac852ee40",
       "instant/RangeAgg": "561b4c187e676632",
       "instant/RangeAgg (loki profile)": "5d4081b1f82be519",
       "instant/Rank": "b0465ec9857c8173",
       "instant/Scalar": "4989874b8a3c42dc",
-      "instant/VectorAgg": "35bf4b7828f86419",
+      "instant/VectorAgg": "27ddcb434b8b428d",
       "instant/VectorLit": "0dc325c3d1510308",
-      "instant/proxy-evaluated template stages": "a963da12fc71510f",
+      "instant/proxy-evaluated template stages": "4cc8b3cba22dd0bc",
       "step\u003crange/BinOp": "2adb745f78cd5fd4",
       "step\u003crange/BinOp (loki profile)": "f145fa47716e79ac",
-      "step\u003crange/LabelReplace": "a341d4633e0d2914",
-      "step\u003crange/LogSelect": "632cbd90c4556b87",
+      "step\u003crange/LabelReplace": "b6075744fbf088e5",
+      "step\u003crange/LogSelect": "5f7af58afdebdf3e",
       "step\u003crange/RangeAgg": "6e6788f011915117",
       "step\u003crange/RangeAgg (loki profile)": "230726703fa9a2c8",
       "step\u003crange/Rank": "0b2ca5a5f14d88af",
       "step\u003crange/Scalar": "6db69b6718a0b07a",
-      "step\u003crange/VectorAgg": "57d3df3d3a0a9029",
+      "step\u003crange/VectorAgg": "0bc3f3306ac9a178",
       "step\u003crange/VectorLit": "58ad28055f0b3615",
-      "step\u003crange/proxy-evaluated template stages": "6cd7d31a35913548",
+      "step\u003crange/proxy-evaluated template stages": "3066fd354e2ab084",
       "step=range/BinOp": "2e6e7da41fd0d1b1",
       "step=range/BinOp (loki profile)": "1cfb25a8b5530f5b",
-      "step=range/LabelReplace": "e48dc9a117550422",
-      "step=range/LogSelect": "632cbd90c4556b87",
+      "step=range/LabelReplace": "5b8dd4080a31f671",
+      "step=range/LogSelect": "5f7af58afdebdf3e",
       "step=range/RangeAgg": "6fbdbb2079cdb9fa",
       "step=range/RangeAgg (loki profile)": "ef4d695379e123b1",
       "step=range/Rank": "54d3bb4700070399",
       "step=range/Scalar": "6db69b6718a0b07a",
-      "step=range/VectorAgg": "be2ae1f09ab6967c",
+      "step=range/VectorAgg": "54fb259552b93b8b",
       "step=range/VectorLit": "58ad28055f0b3615",
-      "step=range/proxy-evaluated template stages": "523aae841eb4731e",
+      "step=range/proxy-evaluated template stages": "46b935e0a3e232e0",
       "step\u003erange/BinOp": "1710e833441d88ed",
       "step\u003erange/BinOp (loki profile)": "937ef9ac287eb053",
-      "step\u003erange/LabelReplace": "949cac77db679ae2",
-      "step\u003erange/LogSelect": "632cbd90c4556b87",
+      "step\u003erange/LabelReplace": "726d360413045f31",
+      "step\u003erange/LogSelect": "5f7af58afdebdf3e",
       "step\u003erange/RangeAgg": "ca36b499ea2a5b41",
       "step\u003erange/RangeAgg (loki profile)": "83a7152f6cd2a6dc",
       "step\u003erange/Rank": "67d8ea82fd0401b6",
       "step\u003erange/Scalar": "6db69b6718a0b07a",
-      "step\u003erange/VectorAgg": "d25d5886286306cd",
+      "step\u003erange/VectorAgg": "9e48cf6e8789a48c",
       "step\u003erange/VectorLit": "58ad28055f0b3615",
-      "step\u003erange/proxy-evaluated template stages": "ea0eff2eadcb31f3"
+      "step\u003erange/proxy-evaluated template stages": "b8c4d720735115e0"
     },
     "vl_calls": {
       "24h chunk/BinOp": {
@@ -901,14 +901,14 @@
         "repeat_runs": 0
       },
       "24h chunk/LabelReplace": {
-        "runs": 290,
-        "cold": 405,
+        "runs": 292,
+        "cold": 407,
         "repeat": 0,
         "repeat_runs": 0
       },
       "24h chunk/LogSelect": {
-        "runs": 726,
-        "cold": 742,
+        "runs": 728,
+        "cold": 744,
         "repeat": 0,
         "repeat_runs": 0
       },
@@ -937,8 +937,8 @@
         "repeat_runs": 0
       },
       "24h chunk/VectorAgg": {
-        "runs": 2578,
-        "cold": 4325,
+        "runs": 2582,
+        "cold": 4333,
         "repeat": 0,
         "repeat_runs": 0
       },
@@ -949,8 +949,8 @@
         "repeat_runs": 0
       },
       "24h chunk/proxy-evaluated template stages": {
-        "runs": 50,
-        "cold": 61,
+        "runs": 70,
+        "cold": 88,
         "repeat": 1,
         "repeat_runs": 1
       },
@@ -967,13 +967,13 @@
         "repeat_runs": 0
       },
       "instant/LabelReplace": {
-        "runs": 290,
-        "cold": 308,
+        "runs": 292,
+        "cold": 310,
         "repeat": 0,
         "repeat_runs": 0
       },
       "instant/LogSelect": {
-        "runs": 726,
+        "runs": 728,
         "cold": 0,
         "repeat": 0,
         "repeat_runs": 0
@@ -1003,8 +1003,8 @@
         "repeat_runs": 0
       },
       "instant/VectorAgg": {
-        "runs": 2578,
-        "cold": 2995,
+        "runs": 2582,
+        "cold": 3001,
         "repeat": 0,
         "repeat_runs": 0
       },
@@ -1015,8 +1015,8 @@
         "repeat_runs": 0
       },
       "instant/proxy-evaluated template stages": {
-        "runs": 50,
-        "cold": 30,
+        "runs": 70,
+        "cold": 44,
         "repeat": 1,
         "repeat_runs": 1
       },
@@ -1033,14 +1033,14 @@
         "repeat_runs": 0
       },
       "step\u003crange/LabelReplace": {
-        "runs": 290,
-        "cold": 405,
+        "runs": 292,
+        "cold": 407,
         "repeat": 0,
         "repeat_runs": 0
       },
       "step\u003crange/LogSelect": {
-        "runs": 726,
-        "cold": 742,
+        "runs": 728,
+        "cold": 744,
         "repeat": 0,
         "repeat_runs": 0
       },
@@ -1069,8 +1069,8 @@
         "repeat_runs": 0
       },
       "step\u003crange/VectorAgg": {
-        "runs": 2578,
-        "cold": 4327,
+        "runs": 2582,
+        "cold": 4335,
         "repeat": 0,
         "repeat_runs": 0
       },
@@ -1081,8 +1081,8 @@
         "repeat_runs": 0
       },
       "step\u003crange/proxy-evaluated template stages": {
-        "runs": 50,
-        "cold": 61,
+        "runs": 70,
+        "cold": 88,
         "repeat": 1,
         "repeat_runs": 1
       },
@@ -1099,14 +1099,14 @@
         "repeat_runs": 0
       },
       "step=range/LabelReplace": {
-        "runs": 290,
-        "cold": 405,
+        "runs": 292,
+        "cold": 407,
         "repeat": 0,
         "repeat_runs": 0
       },
       "step=range/LogSelect": {
-        "runs": 726,
-        "cold": 742,
+        "runs": 728,
+        "cold": 744,
         "repeat": 0,
         "repeat_runs": 0
       },
@@ -1135,8 +1135,8 @@
         "repeat_runs": 0
       },
       "step=range/VectorAgg": {
-        "runs": 2578,
-        "cold": 4314,
+        "runs": 2582,
+        "cold": 4322,
         "repeat": 0,
         "repeat_runs": 0
       },
@@ -1147,8 +1147,8 @@
         "repeat_runs": 0
       },
       "step=range/proxy-evaluated template stages": {
-        "runs": 50,
-        "cold": 61,
+        "runs": 70,
+        "cold": 88,
         "repeat": 1,
         "repeat_runs": 1
       },
@@ -1165,14 +1165,14 @@
         "repeat_runs": 0
       },
       "step\u003erange/LabelReplace": {
-        "runs": 290,
-        "cold": 403,
+        "runs": 292,
+        "cold": 405,
         "repeat": 0,
         "repeat_runs": 0
       },
       "step\u003erange/LogSelect": {
-        "runs": 726,
-        "cold": 742,
+        "runs": 728,
+        "cold": 744,
         "repeat": 0,
         "repeat_runs": 0
       },
@@ -1201,8 +1201,8 @@
         "repeat_runs": 0
       },
       "step\u003erange/VectorAgg": {
-        "runs": 2578,
-        "cold": 4316,
+        "runs": 2582,
+        "cold": 4322,
         "repeat": 0,
         "repeat_runs": 0
       },
@@ -1213,17 +1213,17 @@
         "repeat_runs": 0
       },
       "step\u003erange/proxy-evaluated template stages": {
-        "runs": 50,
-        "cold": 61,
+        "runs": 70,
+        "cold": 88,
         "repeat": 1,
         "repeat_runs": 1
       }
     }
   },
   "shadow": {
-    "rows": 28599,
+    "rows": 28740,
     "profiles": 12,
-    "native": 26201,
+    "native": 26231,
     "native_proxy_evaluated": 4752,
     "native_loki_held": 2054,
     "mismatches": 0,
@@ -1239,7 +1239,7 @@
       "BinOp scalar operands": 18,
       "BinOp set operator": 18,
       "LabelReplace operand BinOp": 27,
-      "LabelReplace operand VectorAgg": 54,
+      "LabelReplace operand VectorAgg": 63,
       "LabelReplace operand VectorLit": 9,
       "LabelReplace service_name grouping": 36,
       "LogSelect level filter after stage": 2,
@@ -1272,7 +1272,7 @@
       "known divergence semantics/pattern-capture-before-bracket-text": 12,
       "known divergence semantics/stddev-stdvar-nested-or-binary": 90,
       "known divergence semantics/unwrap-per-series-identity-raw-rows": 360,
-      "proxy-evaluated template stages": 213
+      "proxy-evaluated template stages": 315
     },
     "flipped": [
       "LogSelect",

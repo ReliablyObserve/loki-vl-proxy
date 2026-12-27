@@ -1269,6 +1269,11 @@ type templateFacts struct {
 	// unpackBeforeTemplate is whether an unpack runs before a template that calls a function, which the evaluator runs
 	// since the plan splits at it (templateUnpackPrefixResponseVersion).
 	unpackBeforeTemplate bool
+	// groupsLabels is whether a metric query groups its series by labels, relabels them or joins two vectors (a vector
+	// aggregation with by or without, label_replace, a binary operation), whose answer reads the labels a stage wrote
+	// empty
+	// (templateEmptyLabelsResponseVersion).
+	groupsLabels bool
 }
 
 // queryTemplateFacts is the template facts of query, computed once per memoised parse (the plan memo entry keeps
@@ -1294,6 +1299,7 @@ func queryTemplateFacts(query string) templateFacts {
 		seriesLabelFormat:    labelFormatSeriesReaches(e.expr, keepAll, true),
 		orLineFilter:         exprHasOrLineFilter(e.expr),
 		unpackBeforeTemplate: exprUnpacksBeforeTemplate(e.expr),
+		groupsLabels:         exprGroupsLabels(e.expr),
 	}
 	e.templates.Store(f)
 	return *f
@@ -1414,6 +1420,23 @@ func exprHasOrLineFilter(e logqlpkg.Expr) bool {
 		return exprHasOrLineFilter(v.Left) || exprHasOrLineFilter(v.Right)
 	case *logqlpkg.OpaqueMetricExpr:
 		return v.Inner != nil && exprHasOrLineFilter(v.Inner)
+	}
+	return false
+}
+
+// exprGroupsLabels is whether a metric expression of e groups series by labels (a vector aggregation with a by or
+// without clause), relabels them (label_replace) or joins two vectors (a binary operation between two metric
+// expressions, whose result Loki writes without empty labels).
+func exprGroupsLabels(e logqlpkg.Expr) bool {
+	switch v := e.(type) {
+	case *logqlpkg.VectorAggregation:
+		return v.Grouping != nil || exprGroupsLabels(v.Inner)
+	case *logqlpkg.BinOpExpr:
+		_, leftScalar := v.Left.(*logqlpkg.LiteralExpr)
+		_, rightScalar := v.Right.(*logqlpkg.LiteralExpr)
+		return !leftScalar && !rightScalar || exprGroupsLabels(v.Left) || exprGroupsLabels(v.Right)
+	case *logqlpkg.OpaqueMetricExpr:
+		return v.Func == "label_replace" || v.Inner != nil && exprGroupsLabels(v.Inner)
 	}
 	return false
 }
