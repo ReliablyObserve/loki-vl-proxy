@@ -37,7 +37,7 @@ func (p *Proxy) precheckRawMetricRows(ctx context.Context, baseQuery string, fet
 	if !p.breaker.Allow() {
 		return errBreakerOpen
 	}
-	return p.checkRawMetricCount(ctx, baseQuery, fetchParams, rowLimit)
+	return p.checkRawMetricCount(ctx, baseQuery, fetchParams, rowLimit, nil)
 }
 
 func (p *Proxy) needsRawMetricCount(query string, span time.Duration) bool {
@@ -45,9 +45,13 @@ func (p *Proxy) needsRawMetricCount(query string, span time.Duration) bool {
 }
 
 // The caller has acquired the breaker guard for this count.
-func (p *Proxy) checkRawMetricCount(ctx context.Context, baseQuery string, fetchParams url.Values, rowLimit int) error {
+func (p *Proxy) checkRawMetricCount(ctx context.Context, baseQuery string, fetchParams url.Values, rowLimit int, edge *metricWindowEdge) error {
+	query := baseQuery + " | stats count() as rows"
+	if edge != nil {
+		query += ", max(_time) as newest"
+	}
 	params := url.Values{
-		"query": {baseQuery + " | stats count() as rows"},
+		"query": {query},
 		"start": {fetchParams.Get("start")},
 		"end":   {fetchParams.Get("end")},
 	}
@@ -62,13 +66,19 @@ func (p *Proxy) checkRawMetricCount(ctx context.Context, baseQuery string, fetch
 		return nil
 	}
 	var row struct {
-		Rows string `json:"rows"`
+		Rows   string `json:"rows"`
+		Newest string `json:"newest"`
 	}
 	if json.Unmarshal(bytes.TrimSpace(body), &row) != nil {
 		return nil
 	}
-	if rows, convErr := strconv.ParseInt(row.Rows, 10, 64); convErr == nil && rows > int64(rowLimit) {
+	rows, convErr := strconv.ParseInt(row.Rows, 10, 64)
+	if convErr == nil && rows > int64(rowLimit) {
 		return newRowLimitError(rowLimit, "", rows)
+	}
+	if edge != nil && convErr == nil {
+		edge.rows = int(rows)
+		edge.newest, _ = time.Parse(time.RFC3339Nano, row.Newest)
 	}
 	return nil
 }

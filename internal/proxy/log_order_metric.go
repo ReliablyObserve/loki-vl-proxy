@@ -45,7 +45,14 @@ func (p *Proxy) orderMetricFor(r *http.Request, query string, instant bool) (ord
 		// Never infer a bound from an earlier missing position or a cache miss.
 		return m, e.metricSince.IsZero() || !m.to.Before(e.metricSince)
 	}
-	m.hint = e.hints[orderDigest([3]string{getOrgID(r.Context()), m.source, m.value})]
+	hint, known := e.hints[orderDigest([3]string{getOrgID(r.Context()), m.source, m.value})]
+	if instant && known && hint.rows == 0 && e.field == "" {
+		// Multiple archived timestamps disable the single-group size hint.
+		// Verify each timestamp against its own sealed group instead.
+		m.discover = true
+		return m, m.bounds(r, instant)
+	}
+	m.hint = hint
 	return m, m.hint.rows >= 2 && m.bounds(r, instant)
 }
 
@@ -265,8 +272,9 @@ func (m orderMetric) readPair(p *Proxy, r *http.Request, o *logOrderObservation,
 	// Only concurrent, identically scoped reads may share the decoded group.
 	// Verify the same field once. Each caller projects independently.
 	org := getOrgID(ctx)
+	tenantLimit := p.requestQueryLimits(ctx).MaxEntriesLimitPerQuery
 	count := p.needsRawMetricCount(q, m.to.Sub(start))
-	key := fmt.Sprintf("order-read:v2:%x", orderDigest([]any{org, count, budget, p.contextScopeFingerprint(ctx), p.answerEpochs.epoch(org).gen, m.selector, m.field, params.Encode(), o.allowTimes, o.keyBytes, o.rowsAllowed, p.limits().BufferedBackendBodyBytes}))
+	key := fmt.Sprintf("order-read:v3:%x", orderDigest([]any{org, count, budget, tenantLimit, p.contextScopeFingerprint(ctx), p.answerEpochs.epoch(org).gen, m.selector, m.field, params.Encode(), o.allowTimes, o.keyBytes, o.rowsAllowed, p.limits().BufferedBackendBodyBytes}))
 	// A complete historical selector with no position field cannot prove
 	// either end of a tie. Share this observation across projections only
 	// for one burst, never as writer order or as an answer.
@@ -295,15 +303,19 @@ func (m orderMetric) readPair(p *Proxy, r *http.Request, o *logOrderObservation,
 	// covers the first call, so acquire it again before a second call.
 	proofRequest := &http.Request{Header: r.Header}
 	_, _, _, v, err := p.coalescer.DoValueWithGuardCtx(ctx, key, p.breaker.Allow, func(callCtx context.Context) (*http.Response, error) {
+		var edge *metricWindowEdge
 		if count {
-			if err := p.checkRawMetricCount(callCtx, q, params, budget); err != nil {
+			if o.canSplitMetricWindow(budget, tenantLimit) {
+				edge = &metricWindowEdge{}
+			}
+			if err := p.checkRawMetricCount(callCtx, q, params, budget, edge); err != nil {
 				return nil, err
 			}
 			if !p.breaker.Allow() {
 				return nil, errBreakerOpen
 			}
 		}
-		g, err := m.readGroup(p, proofRequest.WithContext(callCtx), o, params)
+		g, err := m.readWindow(p, proofRequest.WithContext(callCtx), o, params, edge)
 		if err != nil {
 			return nil, err
 		}
@@ -355,7 +367,48 @@ func (g *orderMetricGroup) SharedValue() any         { return g }
 func (g *orderMetricGroup) Read([]byte) (int, error) { return 0, io.EOF }
 func (g *orderMetricGroup) Close() error             { return nil }
 
-func (m orderMetric) readGroup(p *Proxy, r *http.Request, o *logOrderObservation, params url.Values) (*orderMetricGroup, error) {
+func (o *logOrderObservation) canSplitMetricWindow(budget, tenantLimit int) bool {
+	return o.allowTimes && o.limit == o.rowsAllowed+1 && budget >= 2*o.rowsAllowed && (tenantLimit <= 0 || tenantLimit >= 2*o.rowsAllowed)
+}
+
+type metricWindowEdge struct {
+	rows   int
+	newest time.Time
+}
+
+// A count can suggest a cut, never a result. Both halves must independently
+// fit a complete observation. Keep a single byte budget across both reads.
+func (m orderMetric) readWindow(p *Proxy, r *http.Request, o *logOrderObservation, params url.Values, edge *metricWindowEdge) (*orderMetricGroup, error) {
+	remaining := int64(p.limits().BufferedBackendBodyBytes) + 1
+	if edge == nil || edge.rows <= o.rowsAllowed || edge.rows > 2*o.rowsAllowed || !edge.newest.After(m.from.Add(-m.window+1)) || edge.newest.After(m.to) {
+		return m.readGroup(p, r, o, params, &remaining)
+	}
+	cut := edge.newest.UTC().Format(time.RFC3339Nano)
+	left, right := maps.Clone(params), maps.Clone(params)
+	left.Set("end", cut)
+	right.Set("start", cut)
+	a, b := *o, *o
+	a.multipleTimes, b.multipleTimes = true, true
+	newer, err := m.readGroup(p, r, &b, right, &remaining)
+	if err != nil || newer == nil || len(newer.groups) != 1 || newer.groups[0].stamp != edge.newest.UnixNano() || len(newer.groups[0].pos) == 0 || edge.rows-b.count > o.rowsAllowed {
+		return nil, err
+	}
+	if !p.breaker.Allow() {
+		return nil, errBreakerOpen
+	}
+	older, err := m.readGroup(p, r, &a, left, &remaining)
+	if err != nil || older == nil || len(older.groups) == 0 || a.stream != b.stream || a.count+b.count != edge.rows {
+		return nil, err
+	}
+	last := older.groups[len(older.groups)-1]
+	if last.stamp/int64(time.Millisecond) >= edge.newest.UnixMilli() || !maps.Equal(last.labels, newer.groups[0].labels) {
+		return nil, nil
+	}
+	older.groups = append(older.groups, newer.groups...)
+	return older, nil
+}
+
+func (m orderMetric) readGroup(p *Proxy, r *http.Request, o *logOrderObservation, params url.Values, remaining *int64) (*orderMetricGroup, error) {
 	ctx := r.Context()
 	resp, err := p.vlPostInner(ctx, "/select/logsql/query", params)
 	if err != nil {
@@ -366,9 +419,10 @@ func (m orderMetric) readGroup(p *Proxy, r *http.Request, o *logOrderObservation
 		body, _ := readBodyLimited(resp.Body, maxUpstreamErrorBodyBytes)
 		return nil, p.redactedBackendStatusError("backend returned", resp.StatusCode, body)
 	}
-	limited := &io.LimitedReader{R: resp.Body, N: int64(p.limits().BufferedBackendBodyBytes) + 1}
+	limited := &io.LimitedReader{R: resp.Body, N: *remaining}
 	initial := limited.N
 	streams, _, err := p.readStreamsWithOrder(o, ctx, limited, m.selector, "", true, true, false)
+	*remaining = limited.N
 	if e := checkManualMetricRead(ctx, limited); e != nil {
 		return nil, e
 	}
@@ -408,13 +462,13 @@ func (m orderMetric) verifyPair(p *Proxy, r *http.Request, o *logOrderObservatio
 		return nil
 	}
 	archive := o.index.evidence.groups[orderGroup(getOrgID(r.Context()), o.stamp, labels)]
-	if len(archive) != m.hint.rows {
+	if !m.discover && len(archive) != m.hint.rows {
 		return nil
 	}
 	if o.filtered && len(rows) < len(archive) {
 		archive = filteredArchive(rows, archive)
 	}
-	if !m.discover && len(archive) != len(rows) {
+	if o.index.evidence.groups != nil && len(archive) != len(rows) {
 		return nil
 	}
 	var rankStorage [len(tiedPageRanks) - 1]uint64
@@ -445,20 +499,22 @@ func (m orderMetric) verifyPair(p *Proxy, r *http.Request, o *logOrderObservatio
 			}
 		}
 	}
-	if m.discover && !o.multipleTimes && positionsAbsent(rows, o.index.evidence.field) {
+	if m.discover && !o.multipleTimes && archive == nil && positionsAbsent(rows, o.index.evidence.field) {
 		return &orderMetricGroup{absent: true}
 	}
-	var pos []byte
-	if o.multipleTimes && len(rows) == 1 {
-		// A singleton has no permutation worth storing or fetching from a peer.
-		pos = orderRanks(ranks)
-	} else {
-		pos = o.verifiedPositions(p, r, rows, archive, ranks)
-	}
-	if len(pos) != len(rows) && !o.multipleTimes {
+	pos := o.metricPositions(p, r, rows, archive, ranks)
+	if len(pos) != len(rows) && (!o.multipleTimes || archive != nil) {
 		return nil
 	}
 	return &orderMetricGroup{stamp: m.hint.stamp, labels: labels, rows: rows, pos: pos, numbers: numbers}
+}
+
+func (o *logOrderObservation) metricPositions(p *Proxy, r *http.Request, rows []any, archive [][32]byte, ranks []uint64) []byte {
+	// A singleton needs no permutation, but its archive identity still matters.
+	if o.multipleTimes && len(rows) == 1 && archive == nil {
+		return orderRanks(ranks)
+	}
+	return o.verifiedPositions(p, r, rows, archive, ranks)
 }
 
 func positionsAbsent(rows []any, field string) bool {
@@ -610,7 +666,7 @@ func (m orderMetric) verifyTimes(p *Proxy, r *http.Request, o *logOrderObservati
 		verifiedTie = verifiedTie || len(g.pos) > 1
 		out.groups = append(out.groups, g)
 	}
-	if !verifiedTie {
+	if !verifiedTie && len(times) > 1 {
 		return nil
 	}
 	return out

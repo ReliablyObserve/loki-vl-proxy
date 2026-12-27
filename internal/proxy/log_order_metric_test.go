@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -586,4 +587,83 @@ func TestLogOrderMetricAdmissionWaiters(t *testing.T) {
 			t.Fatalf("count calls %d", calls.Load())
 		}
 	})
+}
+
+// conformance: semantics/verified-first-last, log-order-observation
+func TestLogOrderMetricSplitWindow(t *testing.T) {
+	const cut = "2026-12-24T05:30:00.000000001Z"
+	for _, tc := range []struct {
+		name            string
+		older, estimate int
+		accept          bool
+	}{
+		{"exact", 30, 94, true},
+		{"at limit", 64, 128, true},
+		{"singleton", 1, 65, true},
+		{"removed", 29, 94, false},
+		{"added", 31, 94, false},
+		{"different stream", 30, 94, false},
+		{"changed message", 30, 94, false},
+		{"overflow", 65, 128, false},
+		{"bad conversion", 30, 94, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := &orderEvidence{groups: make(map[[32]byte][][32]byte)}
+			batch := func(n, base int, when string) string {
+				var entries []archivedLog
+				var data string
+				for i := 0; i < n; i++ {
+					msg := fmt.Sprintf(`{"ms":%d}`, base+i)
+					entries = append(entries, archivedLog{msg, map[string]string{"offset": "fixed", "detected_level": "unknown"}})
+					data = strings.Replace(orderFixture("fixed", msg), cut, when, 1) + data
+				}
+				ts, err := time.Parse(time.RFC3339Nano, when)
+				if err != nil {
+					t.Fatal(err)
+				}
+				b, err := json.Marshal(map[string]any{"tenant": "", "timestamp": fmt.Sprint(ts.UnixNano()), "stream": map[string]string{"app": "api", "service_name": "api"}, "entries": entries[:min(64, len(entries))]})
+				if err != nil || !e.addGroup(b) {
+					t.Fatal("archive", err)
+				}
+				return data
+			}
+			newer := batch(64, 100, cut)
+			older := batch(tc.older, 1, strings.Replace(cut, "05:30", "05:29", 1))
+			switch tc.name {
+			case "different stream":
+				older = strings.ReplaceAll(older, "stream-1", "stream-2")
+			case "changed message":
+				older = strings.Replace(older, "30", "90", 1)
+			case "bad conversion":
+				older = strings.ReplaceAll(older, "ms", "bad")
+			}
+			p := newGuardTestProxy(t, Config{BackendURL: "http://backend", LogOrderHistory: true, LogOrderHistoryMaxPages: 65, EmitStructuredMetadata: true})
+			p.backendHeavyQueryMinRange = time.Minute
+			p.logOrder.evidence = e
+			p.client.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				var data string
+				switch {
+				case strings.HasSuffix(r.FormValue("query"), " | stats count() as rows, max(_time) as newest"):
+					data = fmt.Sprintf(`{"rows":"%d","newest":%q}`, tc.estimate, cut)
+				case r.FormValue("limit") != "65":
+					return nil, fmt.Errorf("wrong limit %q", r.FormValue("limit"))
+				case r.FormValue("start") == cut:
+					data = newer
+				case r.FormValue("end") == cut:
+					data = older
+				default:
+					return nil, fmt.Errorf("unexpected bounds %v", r.Form)
+				}
+				return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(data)), Header: make(http.Header)}, nil
+			})
+			for fn, want := range map[string]string{"first": "1", "last": "163"} {
+				r := tiedMetricRequest(fn)
+				w := httptest.NewRecorder()
+				ok := p.serveOrderMetric(w, r, r.FormValue("query"), true)
+				if ok != tc.accept || ok && (w.Code != 200 || !strings.Contains(w.Body.String(), `[1798090260,"`+want+`"]`)) {
+					t.Fatalf("%s served=%t %d %q", fn, ok, w.Code, w.Body.String())
+				}
+			}
+		})
+	}
 }

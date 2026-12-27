@@ -1268,7 +1268,7 @@
       {
         "family": "first and last, including concurrent archived picks and JSON positions without an archive",
         "callers": [
-          "log_order_metric.go#verifyPair"
+          "log_order_metric.go#metricPositions"
         ],
         "case": "semantics/verified-first-last",
         "test": "TestLogOrderMetricSharedRead"

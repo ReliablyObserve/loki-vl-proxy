@@ -78,7 +78,7 @@ func loadOrderEvidence(cfg Config) (*orderEvidence, error) {
 	if !cfg.LogOrderHistory || cfg.LogOrderSourceField != "" || (field != "" && (!logOrderKeyFits(field) || !isValidLabelName(field))) {
 		return nil, errors.New("log-order evidence requires history mode, a valid optional JSON key and no log-order-source-field")
 	}
-	e := &orderEvidence{field: field, profile: "/evidence-v6-" + field}
+	e := &orderEvidence{field: field, profile: "/evidence-v7-" + field}
 	if raw := cfg.LogOrderMetricSince; raw != "" {
 		since, err := time.Parse(time.RFC3339Nano, raw)
 		if err != nil || since.IsZero() || field == "" || cfg.LogOrderArchive != "" {

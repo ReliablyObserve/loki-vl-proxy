@@ -833,6 +833,7 @@
       "used_in": [
         "internal/proxy/backend_response_guard.go",
         "internal/proxy/bare_root_alike_keys.go",
+        "internal/proxy/manual_metric_budget.go",
         "internal/proxy/ordered_json_mixed_stats.go",
         "internal/proxy/patterns_counts.go",
         "internal/proxy/series_fold_read.go",

@@ -239,7 +239,7 @@ func replayPositionHTTP(t *testing.T, file string, count, limit int, batches []p
 	var reads atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		reads.Add(1)
-		estimate := strings.HasSuffix(r.FormValue("query"), " | stats count() as rows")
+		estimate := strings.HasSuffix(strings.TrimSuffix(r.FormValue("query"), ", max(_time) as newest"), " | stats count() as rows")
 		if r.URL.Path != "/select/logsql/query" || !estimate && r.FormValue("limit") != fmt.Sprint(limit) {
 			t.Errorf("unexpected %s limit %s", r.URL.Path, r.FormValue("limit"))
 		}

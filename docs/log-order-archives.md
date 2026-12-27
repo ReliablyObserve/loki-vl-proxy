@@ -347,6 +347,25 @@ evaluator can still be selected until the observation expires. A request
 with Cache-Control bypasses this observation. Normal response caching
 has its own lifetime. Absent positions cannot recover the writer order.
 
+## Long instant first and last queries
+
+For eligible JSON unwrap queries the proxy can verify several timestamps
+from one stream. Each timestamp in a multi-group archive must match the
+current tenant, labels, messages and metadata. Use an empty tenant string
+for single-tenant mode when the proxy does not resolve an organization.
+Archive-only verification uses the sender order. A JSON field alone
+cannot prove order where that field is missing, invalid or duplicated.
+
+With the full 65-page verification setting and sufficient tenant and
+manual row budgets, a long selector count also requests the latest
+timestamp. For 65–128 rows the proxy can split immediately before that
+timestamp. Each read must fit 64 rows plus an overflow check. Both reads
+share one response byte budget. The count alone never proves order.
+If either read is incomplete, the stream changes or totals disagree,
+the ordinary evaluator handles the query. A changed population with
+the same count cannot be detected by the count alone. These reads
+do not provide snapshot isolation across concurrent writes.
+
 ## Skip probes before positions existed
 
 Leave `-log-order-metric-since` unset unless you know a lower bound on
