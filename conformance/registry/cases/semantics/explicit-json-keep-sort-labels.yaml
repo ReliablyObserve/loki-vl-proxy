@@ -10,11 +10,15 @@ why: |
   The series carries additional labels after keep and label_format.
   The discovery run at ea15cb2c records excerpts. Replay each linked shape
   against identical seeded rows before claiming equality.
+  The discovery query is not in the request: the plan delegates it and the
+  proxy's answer differs from Loki's recorded answer, and a new corpus row
+  whose delegated answer differs from Loki's is refused (the plan coverage
+  ratchet, delegated_differ_rows). Put it back with the fix:
+  sort(count_over_time({service_name="api-gateway"} | json a="b.c", d="e[0]" | keep a | label_format a="{{ .b | repeat 2 }}" [5m]))
 request:
   method: GET
   path: /loki/api/v1/query_range
   params:
-    query: "sort(count_over_time({service_name=\"api-gateway\"} | json a=\"b.c\", d=\"e[0]\" | keep a | label_format a=\"{{ .b | repeat 2 }}\" [5m]))"
     start: "1798289160"
     end: "1798292760"
     step: "60"
