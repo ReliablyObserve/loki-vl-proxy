@@ -2,6 +2,7 @@ package translator
 
 import (
 	"regexp"
+	"regexp/syntax"
 	"slices"
 	"strconv"
 	"strings"
@@ -288,6 +289,12 @@ func FuzzSelectorRegexpFilter(f *testing.F) {
 		}
 	}
 	f.Fuzz(func(t *testing.T, pattern, value string) {
+		// Loki reads the pattern's own syntax before it anchors it (logql.ValidateLogQL answers a parse error, and
+		// the query never reaches this filter): a pattern such as ").(" that parses only inside ^(?s:...)$ is
+		// rejected, not matched.
+		if _, err := syntax.Parse(pattern, syntax.Perl|syntax.DotNL); err != nil {
+			t.Skip("not a regexp Loki accepts")
+		}
 		reference, err := regexp.Compile(logsql.AnchorLabelMatcherRegex(pattern))
 		if err != nil {
 			t.Skip("not a regexp Loki accepts")

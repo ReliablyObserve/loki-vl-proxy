@@ -304,20 +304,10 @@ func (p *Proxy) serveFlagsNeutral(r *http.Request, expr logqlpkg.Expr, tp *templ
 	// grid, which can start a bucket (no longer than the step) earlier, and answers its bound from this count when the
 	// count is within the limit (lineBoundCounts), instead of counting again. A count past the limit over the wider span
 	// sends the window to the flag screen, which reads it as a window past the limit is read.
-	within, known := p.logfmtIdentityLinesWithin(ctx, logfmtIdentityLineText(selector, lower.LogfmtIdentityLineBound(limit)...), from.Add(-max(step, 0)), end, limit)
-	if known && !within && ctx.Value(flagCandidatesReadKey{}) == nil {
-		// More distinct lines than the limit: the flag screen reads the lines the flags may read otherwise alone.
-		if answer := p.serveFlagsByCandidates(r, expr, tp, instant, selector, stage, ra.Range, limit); answer != nil {
-			return answer, r
-		}
-	}
-	if !known || !within {
-		p.recordLogfmtIdentityLine("wrapped_unscreened", started)
-		return nil, r
-	}
-	if !p.logfmtLinesNeutral(ctx, selector, from, end, stage) {
-		return nil, r.WithContext(context.WithValue(ctx, flagsScreenedKey{}, true))
-	}
+	// The bound and the list of the window's distinct lines (the flags' neutrality) are independent reads, asked at once
+	// and both joined: the list is cut at the limit, so a window past the bound costs a short list, and no read cancels
+	// the other (joinReads), so the calls of a request are the same on every run.
+	var within, known, neutral bool
 	// The range function without the flags, asked as a client sends it: no flags in the query as sent.
 	unflagged := r.WithContext(context.WithValue(context.WithValue(ctx, sentParserFlagsKey{}, ""), flagScreenAnswerKey{}, true))
 	plain := *tp
@@ -332,7 +322,50 @@ func (p *Proxy) serveFlagsNeutral(r *http.Request, expr logqlpkg.Expr, tp *templ
 		}
 		return child
 	}
-	first := leafAnswer(0)
+	// A query this proxy found neutral on its last request is read beside the bound and the list: its answer is the one
+	// the next step reads when both prove the window neutral, and is dropped otherwise (the leaf only reads, and keeps
+	// what it read in the caches a later request shares). The calls of the leaf start with the two reads, not after
+	// them, so a repeat of the window costs one round, not three.
+	hint := p.flagsNeutralHintKey(ctx, bare, ra.Range)
+	speculate := p.flagsNeutralHinted(ctx, hint)
+	var early *bufferedResponseWriter
+	reads := []func(context.Context) error{
+		func(ctx context.Context) error {
+			within, known = p.logfmtIdentityLinesWithin(ctx, logfmtIdentityLineText(selector, lower.LogfmtIdentityLineBound(limit)...), logfmtIdentityLineText(selector, lower.LogfmtIdentityLineBoundByHour(limit)...), from.Add(-max(step, 0)), end, limit)
+			return nil
+		},
+		func(ctx context.Context) error {
+			neutral = p.logfmtLinesNeutral(ctx, selector, from, end, stage, limit)
+			return nil
+		},
+	}
+	if speculate {
+		reads = append(reads, func(context.Context) error {
+			early = leafAnswer(0)
+			return nil
+		})
+	}
+	_ = joinReads(ctx, reads...)
+	if known && within {
+		p.storeFlagsNeutralHint(ctx, hint, neutral)
+	}
+	if known && !within && ctx.Value(flagCandidatesReadKey{}) == nil {
+		// More distinct lines than the limit: the flag screen reads the lines the flags may read otherwise alone.
+		if answer := p.serveFlagsByCandidates(r, expr, tp, instant, selector, stage, ra.Range, limit); answer != nil {
+			return answer, r
+		}
+	}
+	if !known || !within {
+		p.recordLogfmtIdentityLine("wrapped_unscreened", started)
+		return nil, r
+	}
+	if !neutral {
+		return nil, r.WithContext(context.WithValue(ctx, flagsScreenedKey{}, true))
+	}
+	first := early
+	if first == nil {
+		first = leafAnswer(0)
+	}
 	switch {
 	case first.code == http.StatusOK:
 	case !folded && first.code == http.StatusBadRequest:
@@ -1496,4 +1529,34 @@ func (r *logfmtIdentityRowRead) dedupePresence() {
 		s.PresentBuckets = out
 		r.series[key] = s
 	}
+}
+
+// flagsNeutralHintTTL is how long a replica remembers that a wrapped flagged query's window was neutral.
+const flagsNeutralHintTTL = 10 * time.Minute
+
+// flagsNeutralHintKey is the key of the hint of the query bare over a range: kept in this replica's memory alone (a
+// start-up reads without it), per tenant and auth scope.
+func (p *Proxy) flagsNeutralHintKey(ctx context.Context, bare string, rng time.Duration) string {
+	return p.metadataFieldNamesCacheKey(ctx, "flags_neutral_hint:v1:", url.Values{"query": {bare}, "range": {rng.String()}})
+}
+
+// flagsNeutralHinted reports whether the last request of the query found its window neutral.
+func (p *Proxy) flagsNeutralHinted(ctx context.Context, key string) bool {
+	if p.cache == nil {
+		return false
+	}
+	v, ok := p.cachePeek(ctx, p.cache, key)
+	return ok && len(v) == 1 && v[0] == 1
+}
+
+// storeFlagsNeutralHint keeps the verdict of a window the bound and the list both decided.
+func (p *Proxy) storeFlagsNeutralHint(ctx context.Context, key string, neutral bool) {
+	if p.cache == nil {
+		return
+	}
+	b := byte(0)
+	if neutral {
+		b = 1
+	}
+	p.cache.SetLocalOnlyWithTTL(key, []byte{b}, flagsNeutralHintTTL)
 }

@@ -592,7 +592,7 @@ def run_main(raw, extra=(), shapes=(W8, W9)):
         with mock.patch.object(sys, "argv", argv), \
                 mock.patch.object(perf_matrix, "request_full", lambda *a: (*replay.request(*a), replay.calls)), \
                 mock.patch.object(perf_matrix, "CPUSampler", FakeSampler), \
-                mock.patch.object(perf_matrix, "signature", lambda status, body, logs, ranked=False, shape=None: json.loads(body)["signature"]), \
+                mock.patch.object(perf_matrix, "signature", lambda status, body, logs, ranked=False, shape=None, pattern_edge=None: json.loads(body)["signature"]), \
                 mock.patch.object(perf_matrix, "loki_cache_stats", lambda body: json.loads(body)["cache"]), \
                 mock.patch.object(perf_matrix.subprocess, "check_output", return_value="0\n"), \
                 mock.patch.object(perf_matrix.urllib.request, "urlopen") as urlopen, \
@@ -901,7 +901,7 @@ class ExactRepeatTest(unittest.TestCase):
         raw, _ = self.run_matrix(lambda url, n: 0, ["--exact-repeat"])
         self.assertNotIn("problem", raw["exact_repeats"][0])
         answers = iter(f"answer {i}" for i in range(100))
-        with mock.patch.object(perf_matrix, "signature", side_effect=lambda *a: next(answers)):
+        with mock.patch.object(perf_matrix, "signature", side_effect=lambda *a, **kw: next(answers)):
             raw, _ = self.run_matrix(lambda url, n: 0, ["--exact-repeat"])
         (e,) = raw["exact_repeats"]
         self.assertEqual(e["problem"], "the repeat answered differently")

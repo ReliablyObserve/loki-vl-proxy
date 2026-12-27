@@ -62,7 +62,7 @@ func FuzzPeerPushBufferInvariants(f *testing.F) {
 				}
 				ttl := time.Duration(next(&i)%60+1) * time.Second
 				prev, had := model[peer][key]
-				coalesced, _, drops := b.add(peer, &bufferedPush{key: key, value: make([]byte, size), seq: s, expiresAt: now + int64(ttl)}, now)
+				coalesced, _, drops := b.add(peer, &bufferedPush{key: key, value: make([]byte, size), seq: s, expiresAt: now + int64(ttl)}, now, nil)
 				if coalesced != had {
 					t.Fatalf("add %s/%s: coalesced %v, buffered before %v", peer, key, coalesced, had)
 				}
@@ -72,7 +72,7 @@ func FuzzPeerPushBufferInvariants(f *testing.F) {
 				drop(drops)
 			case 1: // take
 				n := int(next(&i)%5) + 1
-				batch, drops := b.take(peer, n, now)
+				batch, drops := b.take(peer, n, now, nil)
 				for _, d := range drops {
 					if d.reason != droppedExpired {
 						t.Fatalf("take dropped for %d", d.reason)
@@ -94,7 +94,7 @@ func FuzzPeerPushBufferInvariants(f *testing.F) {
 						model[peer][p.key] = p.seq
 					}
 				}
-				drop(b.requeue(peer, items, now))
+				drop(b.requeue(peer, items, now, nil))
 			case 3: // finish
 				empty := len(model[peer]) == 0
 				if done := b.finish(peer); done != empty {

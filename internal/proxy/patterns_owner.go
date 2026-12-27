@@ -130,7 +130,7 @@ func (p *Proxy) patternsForwardedKeyMark(endpoint string, r *http.Request) strin
 // replica in the peers' ring hold the state, so every peer answers the selector with the same patterns.
 func (p *Proxy) patternStateKey(r *http.Request, scope patternQueryScope) string {
 	// The horizon is in the key: a state trained from further back holds other clusters and samples.
-	sum := sha256.Sum256([]byte(p.patternStateTenantKey(r) + "\x00" + scope.filter.String() + "\x00" + strconv.FormatInt(int64(p.patternsTrainHorizon/time.Second), 10)))
+	sum := sha256.Sum256([]byte(p.patternStateTenantKey(r) + "\x00" + scope.filter.String() + "\x00" + strconv.FormatInt(int64(p.patternsTrainHorizon/time.Second), 10) + p.patternsModel.keyMark()))
 	return "patterns_state:" + hex.EncodeToString(sum[:]) + credentialScopeMark(p.fingerprintFromCtx(r.Context(), r))
 }
 
@@ -230,7 +230,7 @@ func (p *Proxy) localPatternCoverage(r *http.Request, scope patternQueryScope) b
 	default:
 		return false
 	}
-	from := st.now().Add(-lokiPatternRetention)
+	from := st.now().Add(-st.model.retention())
 	if p.patternsFullRange {
 		from = from.Truncate(time.Hour)
 	}

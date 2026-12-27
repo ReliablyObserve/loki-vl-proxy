@@ -668,7 +668,10 @@ JOB_MAP = [
     # the same script and weights.
     ("J6s", ("scripts/ci/test_shards.py", "scripts/ci/test-shard-weights.tsv"),
      UNIT_JOBS | CONFORMANCE_JOBS | REPORT_JOBS | _qualified("ci", ("race-stress-shard", "race-stress"))),
-    ("J7", ("scripts/ci/fuzz_smoke.py", "scripts/ci/fuzz_smoke_targets.tsv", "scripts/ci/fuzz_smoke_inputs.tsv"), FUZZ_JOBS),
+    ("J7", ("scripts/ci/fuzz_smoke_targets.tsv", "scripts/ci/fuzz_smoke_inputs.tsv"), FUZZ_JOBS),
+    # The command is Go: its own tests run with the unit tests, its checks and shards with the fuzz jobs, and the
+    # conformance gate reads the `// conformance:` ids of its tests.
+    ("J7g", ("test/fuzzsmoke/**",), FUZZ_JOBS | UNIT_JOBS | CONFORMANCE_JOBS),
     ("J8", ("scripts/ci/race_sensitive_tests.sh", "scripts/ci/check_local_proof_pr.py"), CONFORMANCE_JOBS),
     ("J9", ("scripts/ci/pr_quality_report.py", "scripts/ci/quality_scope.py",
             "scripts/ci/quality_comparison.py", "scripts/ci/query_semantics_comment.py"), REPORT_JOBS),
@@ -682,6 +685,14 @@ JOB_MAP = [
     ), STACK_JOBS),
     ("J12", ("bench/visual/**",), VISUAL_JOBS),
     ("J13", ("bench/ab/**",), PERF_AB_JOBS),
+    # The A/B gate's Go process and its registry items stay product-lane files (lint builds the bench module and
+    # the conformance gate reads the registry), but the adapter and the fan-in's Go setup are proved only by a
+    # perf-smoke run: with them the jobs are those two readers and perf-smoke, so a change to them selects it.
+    ("J13g", (
+        "bench/cmd/gate2x/**",
+        "conformance/registry/behaviours/ab-over-base-gate.yaml",
+        "conformance/registry/cases/quality/perf-gate-over-base-go.yaml",
+    ), PERF_AB_JOBS | UNIT_JOBS | CONFORMANCE_JOBS),
 ]
 
 

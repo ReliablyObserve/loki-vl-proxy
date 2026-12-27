@@ -255,6 +255,9 @@ func TestLogfmtFlagScreenPastTheLimit(t *testing.T) {
 					case strings.Contains(query, `_msg:~"method`) && strings.Contains(query, "count_uniq("):
 						calls["candidates"]++ // --keep-empty under a sum by method: no line writes method without a value
 						_, _ = w.Write([]byte(`{"n":"0"}` + "\n"))
+					case strings.Contains(query, `method\"?=.*`) && !strings.Contains(query, `[!#-<>-~]+`) && !strings.Contains(query, `=\"(?:[^`) && strings.Contains(query, "count_uniq("):
+						calls["alike"]++ // no line writes method twice
+						_, _ = w.Write([]byte(`{"n":"0"}` + "\n"))
 					case strings.Contains(query, "NOT _msg:~") && strings.Contains(query, "count_uniq("):
 						calls["candidates"]++
 						if !screen {
@@ -322,7 +325,9 @@ func TestLogfmtFlagScreenPastTheLimit(t *testing.T) {
 				}
 				return
 			}
-			if reads["candidates"] != 1 || total > 12 {
+			// The screen reads the window's candidate rows first (a page of at most the series limit plus one): a window with
+			// no more is answered by that read alone; one with more goes on to the count (and the page or the list).
+			if reads["candidates"] > 1 || reads["candidates"]+reads["page"] < 1 || total > 12 {
 				t.Fatalf("reads %v: want the screen once and a bounded answer", reads)
 			}
 			if !c.bad {
@@ -338,7 +343,11 @@ func TestLogfmtFlagScreenPastTheLimit(t *testing.T) {
 			}
 			// The failing step's window, and under the parser hints the first step's, read beside the screen
 			// (screenFlagsOrFirstStep).
-			if reads["list"]+reads["page"] != 1 || c.paged != (reads["page"] == 1) || reads["rows"] < 1 || reads["rows"] > 2 || wide > 2*time.Minute {
+			wantPages := 1
+			if c.paged {
+				wantPages = 2
+			}
+			if reads["list"] != 0 || reads["page"] != wantPages || c.paged != (reads["candidates"] == 1) || reads["rows"] < 1 || reads["rows"] > 2 || wide > 2*time.Minute {
 				t.Fatalf("reads %v, widest entry read %v: want the failing step's window alone", reads, wide)
 			}
 			// With FlagScreenAskAfter the first window is read before the screen, and the screen starts only when

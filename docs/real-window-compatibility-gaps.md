@@ -18,15 +18,15 @@ mdx:
 
 <!-- verified-numbers:start -->
 
-Verified 2026-12-24 on `53a4406d0ddc` (Loki 3.7.10, VictoriaLogs v1.49.0 and v1.56.0), 71 check(s) red; see the [daily summary](https://github.com/ReliablyObserve/loki-vl-proxy/blob/main/conformance/registry/generated/verification/summary.json).
+Verified 2026-12-27 on `a694a361b6d0` (Loki 3.7.10, VictoriaLogs v1.49.0 and v1.56.0), 69 check(s) red; see the [daily summary](https://github.com/ReliablyObserve/loki-vl-proxy/blob/main/conformance/registry/generated/verification/summary.json).
 
-- Registry: 242 open, 309 fixed, 21 documented, 9 owner-kept, 8 upstream; open by impact: 124 explore-visible, 17 drilldown-visible, 3 grafana-datasource, 35 api-only, 63 edge.
-- Registry cases sent to Loki and the proxy, per VictoriaLogs version: v1.49.0: 224 match, 102 differ on equal data, 56 not comparable on that day's data, 213 blocked; v1.56.0: 221 match, 102 differ on equal data, 58 not comparable on that day's data, 214 blocked.
+- Registry: 263 open, 312 fixed, 22 documented, 9 owner-kept, 8 upstream; open by impact: 144 explore-visible, 18 drilldown-visible, 3 grafana-datasource, 35 api-only, 63 edge.
+- Registry cases sent to Loki and the proxy, per VictoriaLogs version: v1.49.0: 223 match, 103 differ on equal data, 72 not comparable on that day's data, 220 blocked; v1.56.0: 225 match, 100 differ on equal data, 73 not comparable on that day's data, 220 blocked.
 - Errors: 242 of 248 recorded Loki answers match, 6 known differences, 0 known leaks; 0 of 0 rows answered as recorded by the live Loki.
-- Grammar sweep of 25824 queries, re-verified live by `query-corpus.yaml` on 2026-12-24 (cancelled): 383 VictoriaLogs rejects the translator text, 32 accepted, translation fails, 24 error text differs, 23 proxy accepts, Loki rejects, 17 tree fact differs: binary operation, 12 error text differs, rejected at translation, 10 proxy rejects, Loki accepts, 4 tree fact differs: offsets, 4 tree fact differs: outermost operation, 3 tree fact differs: has a log pipeline.
+- Grammar sweep of 25824 queries, re-verified live by `query-corpus.yaml` on 2026-12-27 (failure): 383 VictoriaLogs rejects the translator text, 32 accepted, translation fails, 24 error text differs, 23 proxy accepts, Loki rejects, 17 tree fact differs: binary operation, 12 error text differs, rejected at translation, 10 proxy rejects, Loki accepts, 4 tree fact differs: offsets, 4 tree fact differs: outermost operation, 3 tree fact differs: has a log pipeline.
 - Performance, weekly full run verified 2026-12-21 (Loki 3.7.10): 701 comparable shape x range pairs, 402 faster, 272 on par, 27 slower; 6 rows above 2x Loki.
-- Performance, daily smoke verified 2026-12-24: 353 rows, 8 above 2x Loki, 6 weekly ratchet rows lost.
-- Cache reuse, verified 2026-12-24: registry cases on v1.49.0: 317 repeats served from the cache, 2 not (3 VictoriaLogs calls on the repeats); registry cases on v1.56.0: 317 repeats served from the cache, 2 not (3 VictoriaLogs calls on the repeats); perf smoke: 26 of 353 rows repeat without calling VictoriaLogs.
+- Performance, daily smoke verified 2026-12-27: 353 rows, 12 above 2x Loki, 7 weekly ratchet rows lost.
+- Cache reuse, verified 2026-12-27: registry cases on v1.49.0: 334 repeats served from the cache, 1 not (2 VictoriaLogs calls on the repeats); registry cases on v1.56.0: 333 repeats served from the cache, 1 not (2 VictoriaLogs calls on the repeats); perf smoke: 25 of 353 rows repeat without calling VictoriaLogs.
 
 <!-- verified-numbers:end -->
 
@@ -63,7 +63,7 @@ Loki profile shown: `loki-defaults`, Loki with its own defaults (align_queries_w
 
 - First request: **31 of 765** pairs are slower (4%): log queries **0 of 119**, Drilldown and Explore pages **4 of 132**, metric queries **23 of 504**.
 - Between 1× and 2× Loki: **23** rows on the first request, **2** on a repeat; above 2× Loki: **4** on the first request and **3** on a repeat (the 2026-12-21 distribution).
-- **3 shape, range and mode rows are on the above-2× list for the `loki-defaults` profile** (more than 2× Loki and more than 50 ms slower): **2** on the first request, **1** on a repeat, **0** on a refresh. Each is a defect being fixed: a row joins the list after two consecutive weekly runs above 2× and leaves it after two within 2×, so it can hold more or fewer rows than the day's distribution above; a change that adds or worsens a row is flagged. 35 of 182 covered registry items are locked at their bound (34 at 2×, 1 at 1×).
+- **3 shape, range and mode rows are on the above-2× list for the `loki-defaults` profile** (more than 2× Loki and more than 50 ms slower): **2** on the first request, **1** on a repeat, **0** on a refresh. Each is a defect being fixed: a row joins the list after two consecutive weekly runs above 2× and leaves it after two within 2×, so it can hold more or fewer rows than the day's distribution above; a change that adds or worsens a row is flagged. 36 of 184 covered registry items are locked at their bound (35 at 2×, 1 at 1×).
 - Largest gaps on that list in the run shown, first request: `LS8 json count by level_extracted, collision` over 6h, **0.35 s** against **0.13 s**; `FA2 breakdown of a renamed key, json rate` over 6h, **0.35 s** against **0.16 s**.
 - Largest gaps on that list in the run shown, repeat: `K level count, logfmt exact filter, no drop` over 24h, **0.18 s** against **0.01 s**.
 - Answers: **22 of 1108** pairs return a different result from Loki, and **16** could not be compared.
@@ -158,8 +158,8 @@ Label browser and Drilldown metadata calls: every pair both sides answered with 
 | Endpoints whose registry state is `proven` | **12 of 27** (44%) |
 | Routed endpoints answered natively by VictoriaLogs | 14 of 25 |
 | Behaviour and feature items | 12 proven, 31 partial, 3 gaps |
-| Known differences from Loki (ranked) | **280**: 242 open, 21 documented, 9 owner-kept, 8 upstream |
-| Open differences visible in Grafana (registry impact) | **144 of 242**: 124 Explore, 17 Logs Drilldown, 3 Grafana datasource; 35 API only, 63 edge cases |
+| Known differences from Loki (ranked) | **302**: 263 open, 22 documented, 9 owner-kept, 8 upstream |
+| Open differences visible in Grafana (registry impact) | **165 of 263**: 144 Explore, 18 Logs Drilldown, 3 Grafana datasource; 35 API only, 63 edge cases |
 
 **Readiness by client**
 
@@ -167,8 +167,8 @@ The Loki endpoints each client calls (registry `consumers`), with the same evide
 
 | Client | Loki endpoints it calls | Routed | Compared with Loki in tests | Proven | Open differences it shows |
 |---|---:|---:|---:|---:|---:|
-| Grafana Explore | 10 | 10 (100%) | 10 (100%) | 8 (80%) | 124 |
-| Logs Drilldown | 11 | 11 (100%) | 11 (100%) | 9 (82%) | 17 |
+| Grafana Explore | 10 | 10 (100%) | 10 (100%) | 8 (80%) | 144 |
+| Logs Drilldown | 11 | 11 (100%) | 11 (100%) | 9 (82%) | 18 |
 | Grafana Loki datasource | 6 | 6 (100%) | 6 (100%) | 4 (67%) | 3 |
 | Loki API clients | 27 | 25 (93%) | 19 (70%) | 12 (44%) | 35 |
 
@@ -176,7 +176,7 @@ Read routes not implemented: `/loki/api/v1/cache/generation_numbers`, `/loki/api
 
 These are registry evidence counts, not a full runtime compatibility percentage. Optional deletion management is excluded from the read totals; deprecated aliases and write-only APIs are outside this score.
 
-The 5 open differences with the most impact (all explore-visible): `quality/series-identity-projection-unverified` (metric identity-policy projection lacks full source, point, window and limit proof), `semantics/log-line-format-function-catalog-rejections` (log line_format rejects template functions accepted by Loki), `semantics/composed-parser-count-rate-bytes-vector-fold-values` (vector folds after parser and format compositions return different values), `semantics/parsed-unwrap-vector-fold-values-residual` (vector folds over parsed unwrap functions retain numeric differences), `quality/bare-parser-fold-projection-unverified` (bare-parser metric folds lack a source-controlled identity-projection proof). Differences kept on purpose are listed as documented or owner-kept.
+The 5 open differences with the most impact (all explore-visible): `quality/series-identity-projection-unverified` (metric identity-policy projection lacks full source, point, window and limit proof), `semantics/composed-parser-count-rate-bytes-vector-fold-values` (vector folds after parser and format compositions return different values), `quality/bare-parser-fold-projection-unverified` (bare-parser metric folds lack a source-controlled identity-projection proof), `semantics/parsed-unwrap-vector-fold-values-residual` (vector folds over parsed unwrap functions retain numeric differences), `semantics/stddev-stdvar-parsed-label-series-identity` (stddev and stdvar over a parser operand fold series that lack the parsed labels). Differences kept on purpose are listed as documented or owner-kept.
 
 Details, the per-workload tables and the method: [performance summary](https://github.com/ReliablyObserve/loki-vl-proxy/blob/main/conformance/reports/performance.md#summary-versus-loki) · [performance guide](performance.md#current-position-versus-loki) · [ranked differences](https://github.com/ReliablyObserve/loki-vl-proxy/blob/main/conformance/reports/parity-gaps.md) · [coverage map](compatibility-coverage.md) · [Known Issues](KNOWN_ISSUES.md).
 

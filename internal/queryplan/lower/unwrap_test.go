@@ -27,6 +27,11 @@ func unwrapText(t *testing.T, q string, prof Profile) string {
 		t.Fatalf("%s: %v", q, err)
 	}
 	text := physical.Encode(op)
+	// The drop of the unwrapped label from the stream text is held by TestUnwrapStreamLabelDropWritten; the texts
+	// below are the rest of the query.
+	for _, field := range []string{"n", "max", "a_b"} {
+		text = strings.ReplaceAll(text, " "+translate.UnwrapStreamLabelDrop(field), "")
+	}
 	for _, conv := range []string{"", "duration", "bytes"} {
 		for _, field := range []string{"n", "max", "a_b"} {
 			text = strings.ReplaceAll(text, translate.UnwrapGateForStored(field, conv), " <gate "+field+" "+conv+">")

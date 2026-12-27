@@ -16,7 +16,10 @@ proxy: |
   bound) with no absolute floor, the PR is at least 10 ms, and the PR is slower than the base beyond the relative noise
   (30%) and by at least 10 ms. A row that did not get slower than the base keeps its known or listed meaning, the
   refresh pass is not judged, and a finding is only pending (it names the shape for pr_smoke's re-measure, fails nothing) until the re-measure repeated it: a warm row the confirm pass replaced, a cold row whose flushed samples were taken (per Loki profile). With the rule
-  off (over_base="") the decision is the function the Python script held.
+  off (over_base="") the decision is the function the Python script held. In the closing judgement (final: the
+  merged comment and verdict after the re-measure) a finding still pending, because no re-measure repeated it, fails as
+  worsened with unconfirmed=true, so it never passes silently. The process is bench/cmd/gate2x -serve, one per run;
+  merge (merge_failing with its ratio table) and cold_vs_base are Go as well.
 
 implementation:
   - bench/ab/gate/gate.go
@@ -34,7 +37,7 @@ decisions:
       runs, the variant that also stops 1.8x slowdowns (LI7 24h, 12x Loki). The one guard against 1-3 ms jitter is the
       10 ms minimum on the PR time; every finding goes through the existing re-measure before it fails, because most rows
       only B stops (1.3-1.9x the base) show in one Loki profile only.
-    evidence: 'six perf-smoke runs (51417447660, 51444597288, 51486557967, 51534751820, 51535588547, 51545399531) and the daily run of 2026-12-21: variant A flags 8 rows, B 23 (4 in both Loki profiles); 1711 replayed inputs equal the Python gate with the rule off; Go 33 ms against Python 174 ms over the replay (p50 of 7), adapter 7.9 ms per call (2026-12-24)'
+    evidence: 'six perf-smoke runs (51417447660, 51444597288, 51486557967, 51534751820, 51535588547, 51545399531) and the daily run of 2026-12-21: variant A flags 8 rows, B 23 (4 in both Loki profiles); 1711 replayed inputs equal the Python gate with the rule off; Go 33 ms against Python 174 ms over the replay (p50 of 7), adapter 7.9 ms per call as a process per call, 0.53 ms through one -serve process (2026-12-24); merge and cold_vs_base: 10266 recorded and forced inputs equal the Python functions of the base (bench/ab/gate/testdata/merge-replay.json.gz), 0.095 ms per call through the pipe against 0.019 ms in Python (2026-12-24)'
     code: [bench/ab/gate/gate.go]
-    tests: [TestLegacyRulesReplayByteForByte, TestOverBaseRows, TestOverBaseGuards, TestOverBaseOnlyAddsWorsened, TestRunFailsTheLI6Row]
+    tests: [TestLegacyRulesReplayByteForByte, TestOverBaseRows, TestOverBaseGuards, TestOverBaseOnlyAddsWorsened, TestRunFailsTheLI6Row, TestFinalFailsAnUnconfirmedFinding, TestMergeAndColdReplayByteForByte, TestServeAnswersOneLinePerRequest]
     quality: 'With the rule off the findings equal the Python gate byte for byte; the rule only adds worsened findings on cold or warm rows, never moves another finding, and never judges a row with a non-200 status, a cache-served Loki cold or a base that did not run the profile.'

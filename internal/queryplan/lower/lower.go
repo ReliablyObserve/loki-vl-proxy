@@ -45,6 +45,10 @@ type Profile struct {
 	// hashed: each series is an answer of its own, so the proxy reads its labels back from the value). The text is the
 	// one the bare root's bucket merge reads (the proxy's bare_root_bucket_merge.go).
 	RootIdentity bool
+	// LogfmtFirstWins reads a grouping label of a metric over one `| logfmt` on a line that writes its key twice (in a
+	// simple line, FirstWinsPipes) as Loki's reader does, the first non-empty value in line order, after the pipes that
+	// fold the spellings in a fixed order. Off (the default) writes the pipes it wrote before.
+	LogfmtFirstWins bool
 	// AliasField returns the stored field whose stream label a label is under an alias (-field-mapping-label-mode
 	// alias and both), "" for any other label, and FieldAlias the alias of such a field: after a parser such a label
 	// is read as Loki reads a stream label a parsed key collides with. Nil (the default mode) writes the text the

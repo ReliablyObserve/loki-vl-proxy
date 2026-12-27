@@ -22,8 +22,6 @@ import (
 // "<workflow>/<job>/<step>": each one fails on main today, so adding pipefail would turn it red until its
 // failures are fixed. Remove an entry together with that fix.
 var maskedPipeAllowlist = map[string]string{
-	"ci.yaml/bench/Run benchmarks": "main's full benchmark run fails BenchmarkBareParserRangeMetric " +
-		"(expected one series, got 0) and BenchmarkSuccessPathFlights (max entries limit 10001 > 10000)",
 	"e2e-pipeline.yml/e2e-pipeline/Run pipeline e2e tests": "TestQueryRange_LogfmtUnwrap answers 400 " +
 		"(maximum number of series (1000) reached) on main",
 }

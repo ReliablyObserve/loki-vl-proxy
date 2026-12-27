@@ -460,8 +460,13 @@ func TestPatternStateDroppedAndBuiltAgainAnswersTheSame(t *testing.T) {
 	vl := &fakeStateVL{}
 	vl.add(stateLines("api/a", "info", "order %d shipped to berlin", stateNow.Add(-30*time.Minute), 100)...)
 	now := stateNow
-	tiny := newStateProxy(t, vl, &now, 1)
+	tiny := newStateProxy(t, vl, &now, 1<<30)
 	_, first := statePatterns(t, tiny, "", `{app="api"}`, now.Add(-time.Hour), now)
+	tiny.patternState.wg.Wait() // the snapshot is written after the first answer
+	// The store drops the state (past -patterns-state-max-bytes).
+	tiny.patternState.mu.Lock()
+	tiny.patternState.tenants = map[string]*patternTenantState{}
+	tiny.patternState.mu.Unlock()
 	reads, counts := len(vl.lineRanges), vl.counts
 	_, second := statePatterns(t, tiny, "", `{app="api"}`, now.Add(-time.Hour+time.Second), now)
 	if len(vl.lineRanges) != reads || vl.counts != counts {
@@ -552,6 +557,7 @@ func TestPatternStateBuiltInTheBackgroundForBusySelectors(t *testing.T) {
 	now := stateNow
 	p := newStateProxy(t, vl, &now, 1<<30)
 	p.patternState.maxBuildLines = 10_000
+	p.patternsFullRange = true // the background build is that of a range charted whole; with false the cold ask builds in the request
 	scope, _ := p.patternScope(p.labelTranslator, `{app="api"}`, strconv.FormatInt(now.Add(-time.Hour).UnixNano(), 10), strconv.FormatInt(now.UnixNano(), 10), "")
 	ctx, answer := context.WithCancel(context.Background())
 	req := httptest.NewRequest(http.MethodGet, "/", nil).WithContext(ctx)
@@ -697,6 +703,7 @@ func TestPatternStateContinuesFromItsSnapshot(t *testing.T) {
 	now := stateNow
 	holder := newStateProxy(t, vl, &now, 1<<30)
 	statePatterns(t, holder, "", `{app="api"}`, now.Add(-time.Hour), now)
+	holder.patternState.wg.Wait() // the snapshot is written after the first answer, not before it
 
 	for i := 0; i < 60; i++ {
 		vl.add(stateRow{stream: "api/a", level: "info", msg: fmt.Sprintf("order %d shipped to lisbon via dhl", i), at: stateNow.Add(time.Duration(i) * time.Second)})
@@ -779,9 +786,7 @@ func TestPatternStateSnapshotIsCachedInParts(t *testing.T) {
 		tenant.folded[stream] = []patternFoldedCluster{{level: "info", pattern: fmt.Sprintf("job %d of %x finished <_>", i, i*104729), samples: map[int64]int{int64(i): i}}}
 	}
 	tenant.selectors["sel"] = s
-	part := patternStateSnapshotPart
-	patternStateSnapshotPart = 256 << 10
-	t.Cleanup(func() { patternStateSnapshotPart = part })
+	p.patternSnapshotPart = 256 << 10
 	p.writePatternStateSnapshot(context.Background(), "patterns_state:test", tenant, s, true)
 	raw, ok := p.cache.Get("patterns_state:test")
 	var manifest patternStateSnapshotManifest
@@ -822,5 +827,33 @@ func TestPatternHistoryIsCountedAhead(t *testing.T) {
 	}
 	if !strings.Contains(got, "berlin=4100") {
 		t.Fatalf("24h answer %q", got)
+	}
+}
+
+// The size of a snapshot's parts is the proxy's own: another proxy of the process cutting its parts small while a
+// background snapshot write of this one runs shares nothing with it (it was a package variable, which a test
+// changed under the write).
+//
+// conformance: peer-cache-patterns, patterns-loki-mining
+func TestPatternStateSnapshotPartSizeRacesWithNothing(t *testing.T) {
+	vl := &fakeStateVL{}
+	now := stateNow
+	p := newStateProxy(t, vl, &now, 1<<30)
+	tenant := &patternTenantState{miner: newPatternMiner(), newest: map[string]int64{}, atNewest: map[string]map[uint64]int{}, folded: map[string][]patternFoldedCluster{}, selectors: map[string]*patternSelectorState{}}
+	s := &patternSelectorState{fromNs: 1, toNs: 2, streams: map[string]struct{}{}}
+	for i := 0; i < 2000; i++ {
+		stream := fmt.Sprintf("stream-%06d", i)
+		s.streams[stream] = struct{}{}
+		tenant.folded[stream] = []patternFoldedCluster{{level: "info", pattern: fmt.Sprintf("job %d finished <_>", i), samples: map[int64]int{int64(i): i}}}
+	}
+	tenant.selectors[s.key()] = s
+	p.writePatternStateSnapshotAfterAnswer(context.Background(), "patterns_state:race", tenant, s, true)
+	// Another proxy of the process, in another test, cuts its parts small while this one's write still runs.
+	other := newStateProxy(t, vl, &now, 1<<30)
+	other.patternSnapshotPart = 64 << 10
+	other.writePatternStateSnapshot(context.Background(), "patterns_state:other", tenant, s, true)
+	p.patternState.wg.Wait()
+	if _, ok := p.cache.Get("patterns_state:race"); !ok {
+		t.Fatal("the snapshot of the first proxy was not cached")
 	}
 }

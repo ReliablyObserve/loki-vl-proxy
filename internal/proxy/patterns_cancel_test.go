@@ -162,6 +162,7 @@ func TestPatternsAreNotHeldByABackgroundBuild(t *testing.T) {
 	now := stateNow
 	p := newStateProxy(t, vl, &now, 1<<30)
 	p.patternsExactMaxLines = 100 // the retention holds 600 lines: built in the background
+	p.patternsFullRange = true    // the background build is that of a range charted whole; with false the cold ask builds in the request
 	p.patternState.maxBuildLines = 10_000
 
 	building, release := make(chan struct{}), make(chan struct{})

@@ -22,12 +22,12 @@ compare:
     (1 to 3 ms, under 10 ms) are pinned.
 gap:
   status: fixed
-  fixed_by: "pending"
+  fixed_by: "#2459"
   impact: edge
   effort: M
   area: 'A/B harness, perf-smoke gate'
   loki: 'n/a (the project A/B tooling)'
   proxy: 'rows several times slower than the base and above 2x Loki passed under the absolute floors'
-  planned_test: 'TestLegacyRulesReplayByteForByte, TestOverBaseRows (bench/ab/gate, the bench module step of the lint job)'
+  planned_test: 'TestLegacyRulesReplayByteForByte, TestMergeAndColdReplayByteForByte, TestFinalFailsAnUnconfirmedFinding, TestOverBaseRows (bench/ab/gate, the bench module step of the lint job)'
   note: 'Harness only; no proxy answer changes. LI7 24h (1.8x base) is stopped by variant B, not A.'
   clusters: []

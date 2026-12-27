@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -10,8 +11,10 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -512,6 +515,23 @@ func flaggedWindowBackend(t *testing.T, line func(k int64) string, distinct int6
 				for k := int64(0); k < distinct; k++ {
 					fmt.Fprintf(w, `{"_msg":%q,"c":"1"}`+"\n", line(k))
 				}
+			case strings.Contains(query, "| sort by (_time) limit "):
+				// the flag screen's candidate rows in time order, at most the limit (every line is a candidate): one row
+				// for each distinct line here, at its first time
+				note("candidates")
+				wait(r)
+				limit, _ := strconv.Atoi(strings.Fields(query[strings.LastIndex(query, " limit ")+7:])[0])
+				from, _ := parseVLStatsTime(r.Form.Get("start"))
+				to, _ := parseVLStatsTime(r.Form.Get("end"))
+				seen := map[string]bool{}
+				for k := statsExtentFloorDiv(from+int64(bucket)-1, int64(bucket)); k*int64(bucket) < to && limit > 0; k++ {
+					if l := line(k); !seen[l] {
+						seen[l] = true
+						limit--
+						ts := time.Unix(0, k*int64(bucket)).UTC().Format(time.RFC3339Nano)
+						fmt.Fprintf(w, `{"_time":%q,"_stream":"{app=\"a\"}","_msg":%q}`+"\n", ts, l)
+					}
+				}
 			case strings.Contains(query, "min(_time)"):
 				// the flag screen's candidate lines, each with its first row's time (every line is a candidate)
 				note("candidates")
@@ -612,11 +632,12 @@ func TestLogfmtIdentityWrappedFirstStepBeforeScreen(t *testing.T) {
 			t.Fatalf("answer %d %.300s", got.Code, got.Body.String())
 		}
 		// The reads of the unflagged answer asked beside the count ("other") start in no fixed order beside it; the
-		// order that matters is the screen's (its count, then its candidates) before the failing step's rows.
+		// order that matters is the screen's candidate rows (one read, the window holds fewer than the limit) before the
+		// failing step's rows.
 		seen := slices.DeleteFunc(calls(), func(c string) bool { return c == "other" })
-		if len(seen) < 3 || !strings.HasPrefix(seen[0], "bound ") || slices.Index(seen, "candidates") < 0 ||
+		if len(seen) < 2 || slices.Index(seen, "candidates") < 0 ||
 			slices.Index(seen, "rows 5m0s") < slices.Index(seen, "candidates") {
-			t.Fatalf("calls %v: want the screen (its count and its candidates) before the failing step's read", seen)
+			t.Fatalf("calls %v: want the screen (its candidate rows) before the failing step's read", seen)
 		}
 	})
 	t.Run("first step decides nothing", func(t *testing.T) {
@@ -710,9 +731,9 @@ func TestLogfmtIdentityHintedSumScreenOnly(t *testing.T) {
 	}{
 		// --strict: the candidates' count (none) and the query without the flags
 		{`sum by (b) (count_over_time({app="a"} | logfmt --strict [1m]))`, map[string]int{"blind": 1, "candidates": 1}},
-		// --keep-empty: the grouping's candidates counted and their first rows listed (both read as the fake's
-		// "bound" and "rows"), and the query without the flags
-		{`sum by (n) (rate({app="a"} | logfmt --keep-empty [1m]))`, map[string]int{"blind": 1, "bound": 1, "rows": 1}},
+		// --keep-empty: the grouping's candidates and the lines that write the key twice counted in one read (the
+		// fake reads it as the candidates' count: none), and the query without the flags
+		{`sum by (n) (rate({app="a"} | logfmt --keep-empty [1m]))`, map[string]int{"blind": 1, "candidates": 1}},
 	} {
 		q := c.q
 		t.Run(q, func(t *testing.T) {
@@ -798,5 +819,120 @@ func TestLineBoundCountsOtherWindows(t *testing.T) {
 		if within, ok := c.within(x.k, x.budget); within != x.within || ok != x.ok {
 			t.Fatalf("%+v budget %d: %v %v, want %v %v", x.k, x.budget, within, ok, x.within, x.ok)
 		}
+	}
+}
+
+// A wrapped flagged query asks its independent reads at once (the bound and the list of distinct lines), and none cancels
+// another: fifty runs of the same request make the same calls and answer the same bytes, whether the window is neutral
+// (answered as the query without the flags) or not (read entry by entry). Run under -race.
+//
+// conformance: semantics/logfmt-flags-bare-metric-identity
+func TestLogfmtIdentityWrappedReadsAreDeterministic(t *testing.T) {
+	for _, clean := range []bool{true, false} {
+		t.Run(fmt.Sprintf("neutral=%v", clean), func(t *testing.T) {
+			// One window for every run: a clock that crosses a minute between two runs would move the whole answer.
+			end := time.Now().Add(-3 * time.Hour).Truncate(time.Minute)
+			var firstCalls string
+			var firstBody string
+			for run := 0; run < 50; run++ {
+				srv, calls := logfmtIdentityRepeatBackend(t, 20, 5*time.Second)
+				target, _ := url.Parse(srv.URL)
+				forward := httputil.NewSingleHostReverseProxy(target)
+				front := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					body, _ := io.ReadAll(r.Body)
+					r.Body = io.NopCloser(bytes.NewReader(body))
+					form, _ := url.ParseQuery(string(body))
+					if clean && strings.Contains(form.Get("query")+r.URL.Query().Get("query"), "| stats by (_msg) count() as c") {
+						_, _ = w.Write([]byte(`{"_msg":"b=1 n=000","c":"1"}` + "\n" + `{"_msg":"n=001","c":"1"}` + "\n"))
+						return
+					}
+					forward.ServeHTTP(w, r)
+				}))
+				p, err := New(Config{BackendURL: front.URL, Cache: cache.New(60*time.Second, 1000), LogLevel: "error",
+					LabelStyle: LabelStyleUnderscores, MetadataFieldMode: MetadataFieldModeTranslated, MaxStatsQuerySeries: 60})
+				if err != nil {
+					t.Fatal(err)
+				}
+				const q = `sum without (app) (count_over_time({app="a"} | logfmt --keep-empty [1m]))`
+				params := url.Values{"query": {q}, "start": {fmt.Sprint(end.Add(-time.Hour).UnixNano())}, "end": {fmt.Sprint(end.UnixNano())}, "step": {"60"}}
+				rec := httptest.NewRecorder()
+				p.lowercaseQueryKeywords(p.handleQueryRange)(rec, httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range?"+params.Encode(), nil))
+				got, body := fmt.Sprint(calls()), rec.Body.String()
+				closeTestProxy(p)
+				front.Close()
+				srv.Close()
+				if rec.Code != http.StatusOK {
+					t.Fatalf("run %d: answer %d %.300s", run, rec.Code, body)
+				}
+				if run == 0 {
+					firstCalls, firstBody = got, body
+					continue
+				}
+				if got != firstCalls || body != firstBody {
+					t.Fatalf("run %d: calls %s, want %s (or the answer changed)", run, got, firstCalls)
+				}
+			}
+		})
+	}
+}
+
+// A query the proxy found neutral is read beside the bound and the list on its next request (flagsNeutralHinted): the
+// answer of that read is used only when the two prove the window neutral. A window that stopped being neutral gets the
+// answer a request without the hint gets, and so does a neutral one.
+//
+// conformance: semantics/logfmt-strict-parser-error-not-raised, semantics/logfmt-flags-bare-metric-identity
+func TestLogfmtIdentityWrappedNeutralHintKeepsTheAnswer(t *testing.T) {
+	const q = `sum without (app) (count_over_time({app="a"} | logfmt --strict [1m]))`
+	end := time.Now().Add(-3 * time.Hour).Truncate(time.Minute)
+	ask := func(p *Proxy, at time.Time) (int, string) {
+		params := url.Values{"query": {q}, "start": {fmt.Sprint(at.Add(-time.Hour).UnixNano())}, "end": {fmt.Sprint(at.UnixNano())}, "step": {"60"}}
+		rec := httptest.NewRecorder()
+		p.lowercaseQueryKeywords(p.handleQueryRange)(rec, httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range?"+params.Encode(), nil))
+		return rec.Code, rec.Body.String()
+	}
+	for _, malformedLater := range []bool{false, true} {
+		t.Run(fmt.Sprintf("malformed later=%v", malformedLater), func(t *testing.T) {
+			var malformed atomic.Bool
+			newProxy := func() (*Proxy, func()) {
+				srv, _ := logfmtIdentityRepeatBackend(t, 20, 5*time.Second)
+				target, _ := url.Parse(srv.URL)
+				forward := httputil.NewSingleHostReverseProxy(target)
+				front := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					body, _ := io.ReadAll(r.Body)
+					r.Body = io.NopCloser(bytes.NewReader(body))
+					form, _ := url.ParseQuery(string(body))
+					if malformed.Load() && strings.Contains(form.Get("query")+r.URL.Query().Get("query"), "| stats by (_msg) count() as c") {
+						_, _ = w.Write([]byte(`{"_msg":"b= n=000","c":"1"}` + "\n" + `{"_msg":"b=x\"y","c":"1"}` + "\n"))
+						return
+					}
+					forward.ServeHTTP(w, r)
+				}))
+				p, err := New(Config{BackendURL: front.URL, Cache: cache.New(60*time.Second, 1000), LogLevel: "error",
+					LabelStyle: LabelStyleUnderscores, MetadataFieldMode: MetadataFieldModeTranslated, MaxStatsQuerySeries: 60})
+				if err != nil {
+					t.Fatal(err)
+				}
+				return p, func() { closeTestProxy(p); front.Close(); srv.Close() }
+			}
+			hinted, closeHinted := newProxy()
+			defer closeHinted()
+			malformed.Store(false)
+			if code, body := ask(hinted, end); code != http.StatusOK {
+				t.Fatalf("first request %d %.200s", code, body)
+			}
+			hintKey := hinted.flagsNeutralHintKey(context.Background(), `count_over_time({app="a"} | logfmt[1m])`, time.Minute)
+			if !hinted.flagsNeutralHinted(context.Background(), hintKey) {
+				t.Fatalf("a neutral window left no hint")
+			}
+			malformed.Store(malformedLater)
+			later := end.Add(-2 * time.Minute)
+			gotCode, got := ask(hinted, later)
+			plain, closePlain := newProxy()
+			defer closePlain()
+			wantCode, want := ask(plain, later)
+			if gotCode != wantCode || got != want {
+				t.Fatalf("hinted answer %d %.300s, want the answer without the hint %d %.300s", gotCode, got, wantCode, want)
+			}
+		})
 	}
 }

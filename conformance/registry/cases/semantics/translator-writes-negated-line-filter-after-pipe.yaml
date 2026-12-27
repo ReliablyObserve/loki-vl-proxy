@@ -30,7 +30,6 @@ gap:
   visual: none
   visual_reason: 'a grammar corner no Grafana panel sends, found by the grammar sweep'
   clusters:
-    - "068bf75d"
     - "32ede53d"
     - "38abbb68"
     - "47ddd1a4"
@@ -39,10 +38,8 @@ gap:
     - "8263c1bd"
     - "8a50ef36"
     - "b206eef4"
-    - "bad7316e"
     - "bfe8f6cc"
     - "d202e336"
     - "d70a89be"
     - "d94ea09d"
     - "f3fa789c"
-    - "f4733727"

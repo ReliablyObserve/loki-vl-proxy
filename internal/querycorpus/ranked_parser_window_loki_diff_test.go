@@ -285,7 +285,10 @@ func TestRankedParserWindowMatchesLoki(t *testing.T) {
 				}
 				// A parser window metric at a step no bucket grid of the bound holds is ranked from the window grids,
 				// never from stats_query_range buckets or raw rows; a chunked run reads more than the three grids.
-				if mr.route.Step < time.Second && !strings.Contains(mq.q, "| json") && run.status == 200 {
+				// The window of "edge-collide-logfmt" holds lines that write one key in two spellings: Loki keeps the first, which
+				// no window grid tells, so the screen sends it to the one-read exact route (the lines' rows, the first spelling
+				// read in VictoriaLogs), not to the grids; its answer is compared with Loki's below like every other.
+				if mr.route.Step < time.Second && !strings.Contains(mq.q, "| json") && !strings.Contains(mq.q, "edge-collide-logfmt") && run.status == 200 {
 					grids, ranges := windowGridReads(run.sent), statsRangeCalls(run.sent)
 					switch {
 					case ranges != 0 || grids < 3:
