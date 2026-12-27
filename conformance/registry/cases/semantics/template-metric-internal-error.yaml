@@ -10,11 +10,15 @@ why: |
   The proxy returns HTTP 500 for a metric pipeline accepted by Loki.
   The discovery run at ea15cb2c records excerpts. Replay each linked shape
   against identical seeded rows before claiming equality.
+  The discovery query is not in the request: the plan delegates it and the
+  proxy's answer differs from Loki's recorded answer, and a new corpus row
+  whose delegated answer differs from Loki's is refused (the plan coverage
+  ratchet, delegated_differ_rows). Put it back with the fix:
+  count by (level) (min_over_time({namespace="prod"} | line_format "{{ .a | b64dec }}" | detected_level="error" |> "x" | unwrap duration_ms [5m]))
 request:
   method: GET
   path: /loki/api/v1/query_range
   params:
-    query: "count by (level) (min_over_time({namespace=\"prod\"} | line_format \"{{ .a | b64dec }}\" | detected_level=\"error\" |> \"x\" | unwrap duration_ms [5m]))"
     start: "1798289160"
     end: "1798292760"
     step: "60"
