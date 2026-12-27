@@ -394,6 +394,8 @@ func fenceWants(query string) map[string]bool {
 	// A log query whose line_format calls a function and whose later line filter has `or` alternatives, read from
 	// the tree: the template stages the proxy evaluates with a filter the evaluator now runs whole.
 	want["template-line-filters"] = logTemplateThenOrFilter(expr)
+	// An unwrap after a label_format that writes one label reference, read from the tree.
+	want["unwrap-label-format-template"] = unwrapReadsLabelFormatTemplate(expr)
 	want["two-parser-metric"] = metricOverBothParsers(expr)
 	// A regexp line filter the outbound regexp guard rewrites, a pattern line filter with two captures, a selector
 	// regexp on a reserved name of such a shape, read from the tree.
@@ -905,8 +907,9 @@ func fenceFires(name, query string) bool {
 		"ordered-logfmt-evaluator": func() string {
 			return orderedLogfmtEvaluatorResponseKeyVersion(query, containsWord(query, "logfmt", spelledOtherwise(query)))
 		},
-		"template-functions":    func() string { return templateFunctionResponseKeyVersion(query) },
-		"template-line-filters": func() string { return templateLineFiltersResponseKeyVersion(query) },
+		"template-functions":           func() string { return templateFunctionResponseKeyVersion(query) },
+		"template-line-filters":        func() string { return templateLineFiltersResponseKeyVersion(query) },
+		"unwrap-label-format-template": func() string { return unwrapLabelFormatTemplateResponseKeyVersion(query) },
 	}[name]() != ""
 }
 
@@ -943,6 +946,16 @@ func TestResponseKeyFencesFireOnTheSpellingsTheParserReads(t *testing.T) {
 		{"template-line-filters", "{a=\"b\"} | line_format \"{{ .y | upper }}\" # c \"\n |~ \"A\" Or \"B\"", true},
 		{"template-line-filters", `{a="b"} | Line_Format "{{ .y | trunc 3 }}" != "A" or "B"`, true},
 		{"template-line-filters", `sum by (x) (count_over_time({a="b"} | label_format x="{{ .y | upper }}" |= "A" or "B" [1m]))`, true},
+		{"template-line-filters", `count_over_time({a="b"} | logfmt | label_format foo=bar |= "A" or "B" [1m])`, true},
+		{"template-line-filters", `sum by (x) (count_over_time({a="b"} | label_format x="{{ .y | upper }}" |= "A" or "B" [1m])) / sum by (x) (count_over_time({a="b"}[1m]))`, true},
+		{"unwrap-label-format-template", `avg by (level) (first_over_time({a="b"} | json | label_format code="{{.status}}" | unwrap duration_ms [5m]))`, true},
+		{"unwrap-label-format-template", `AVG BY (level) (FIRST_OVER_TIME({a="b"} | JSON | LABEL_FORMAT code="{{ .status }}" | UNWRAP duration_ms [5m]))`, true},
+		{"unwrap-label-format-template", "sum(sum_over_time({a=\"b\"} | logfmt # c \"\n | Label_Format code=\"{{- .status -}}\" | unwrap n [1m])) / 2", true},
+		{"unwrap-label-format-template", `avg by (level) (first_over_time({a="b"} | json | label_format code=status | unwrap duration_ms [5m]))`, false},
+		{"unwrap-label-format-template", `avg by (level) (first_over_time({a="b"} | json | unwrap duration_ms | label_format code="{{.status}}" [5m]))`, false},
+		{"unwrap-label-format-template", `count_over_time({a="b"} | json | label_format code="{{.status}}" [5m])`, false},
+		// A label_format with one label reference and no function: the native route answers it.
+		{"template-line-filters", `sum by (foo) (rate({a="b"} | label_format foo="{{ .y }}" |~ "A" or "B" [1m]))`, false},
 		{"template-line-filters", `{a="b"} | line_format "{{ .y | upper }}" |> "<_>A"`, false},
 		{"template-line-filters", `{a="b"} |= "A" or "B" | line_format "{{ .y | upper }}"`, false},
 		{"template-line-filters", `{a="b"} | json |= "A" or "B"`, false},

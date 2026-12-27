@@ -2,6 +2,7 @@ package lower
 
 import (
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -187,5 +188,37 @@ func walkLogSelects(n queryplan.Node, f func(*queryplan.LogSelect)) {
 		walkLogSelects(v.R, f)
 	case *queryplan.LabelReplace:
 		walkLogSelects(v.In, f)
+	}
+}
+
+// The decision replaces only a delegation: a lowered query, an exhausted budget and an error that is not a delegation
+// pass through, a delegation wrapped in another error is found, and a plan without a format stage or a nil plan
+// declares nothing.
+func TestTemplateStagesDecisionPassesOtherErrors(t *testing.T) {
+	declared := planOf(t, `{app="x"} | line_format "{{ .a | upper }}" |= "A"`)
+	other := errors.New("other")
+	for _, err := range []error{nil, ErrBudgetExhausted, other, &TemplateStagesError{}} {
+		if got := templateStagesDecision(declared, err); got != err {
+			t.Errorf("%v: replaced by %v", err, got)
+		}
+	}
+	wrapped := fmt.Errorf("wrapped: %w", &NotLoweredError{Construct: "x"})
+	var ts *TemplateStagesError
+	if !errors.As(templateStagesDecision(declared, wrapped), &ts) {
+		t.Error("a wrapped delegation of a declared plan is not replaced by the declaration")
+	}
+	var nl *NotLoweredError
+	if asNotLowered(fmt.Errorf("plain %s", "text"), &nl) {
+		t.Error("a plain error read as a delegation")
+	}
+	plain := planOf(t, `sum(count_over_time({app="x"} | json [5m]))`)
+	if got := templateStagesDecision(plain, wrapped); got != wrapped {
+		t.Errorf("a plan without a format stage: %v", got)
+	}
+	if holdsFormatStage(&queryplan.RangeAgg{}) || holdsFormatStage(&queryplan.Scalar{}) {
+		t.Error("a node without a pipeline holds a format stage")
+	}
+	if _, ok := DeclareTemplateStages(nil); ok {
+		t.Error("a nil plan declares template stages")
 	}
 }

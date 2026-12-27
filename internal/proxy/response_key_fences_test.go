@@ -272,6 +272,9 @@ func TestResponseKeyFencesByteIdentical(t *testing.T) {
 			added += bareLevelCountFence(query, containsWord(query, "logfmt", spelledOtherwise(query)))
 			// The template function fence (semantics/line-format-template-functions) ends the query chains.
 			added += templateFunctionResponseKeyVersion(query)
+			// The template line filters fence (semantics/template-metric-internal-error) and the unwrap label_format
+			// template fence (semantics/average-first-by-level) follow it.
+			added += templateLineFiltersResponseKeyVersion(query) + unwrapLabelFormatTemplateResponseKeyVersion(query)
 			// The regexp exact fence (semantics/regexp-line-filter-exact-below-vl-1-56) ends every chain.
 			added += regexpExactResponseKeyVersion(query)
 			// The listed logfmt row fence (semantics/unwrap-extraction-list-grouped-and-wide) ends the metric chains.
@@ -299,7 +302,7 @@ func TestResponseKeyFencesByteIdentical(t *testing.T) {
 				detectedLevelMutationResponseVersion, keepMetadataProjectionResponseVersion, ipLabelFilterResponseVersion, repeatedLabelFilterResponseVersion, keywordLabelResponseVersion,
 				streamLevelSeriesResponseVersion, rankOverBinaryResponseVersion, rankOverBinaryLabelReplaceResponseVersion, unpackMetricResponseVersion,
 				markerBytesLabelValueResponseVersion, numericEqualityResponseVersion, numericSumStatsResponseVersion, skippedParsersResponseVersion,
-				levelAfterStageResponseVersion, otelLabelAfterParserResponseVersion, orderedLogfmtEvaluatorResponseVersion, templateFunctionResponseVersion, templateLineFiltersResponseVersion, storedSpellingResponseVersion, regexpExactResponseVersion,
+				levelAfterStageResponseVersion, otelLabelAfterParserResponseVersion, orderedLogfmtEvaluatorResponseVersion, templateFunctionResponseVersion, templateLineFiltersResponseVersion, unwrapLabelFormatTemplateResponseVersion, storedSpellingResponseVersion, regexpExactResponseVersion,
 				listedLogfmtRowResponseVersion, windowBoundsResponseVersion,
 			} {
 				if strings.Contains(oldInner, f) {

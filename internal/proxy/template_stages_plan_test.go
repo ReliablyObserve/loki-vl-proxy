@@ -89,7 +89,7 @@ func TestTemplateStagesDeclarationMatchesTheEvaluator(t *testing.T) {
 		queries = append(queries, r.query)
 	}
 	queries = append(queries, templateStagesGrid()...)
-	declared, compared, widened := 0, 0, 0
+	declared, compared, widened, fenced := 0, 0, 0, 0
 	var problems []string
 	for _, raw := range queries {
 		if _, msg := logqlpkg.ValidateLogQLExpr(raw); msg != "" {
@@ -106,6 +106,15 @@ func TestTemplateStagesDeclarationMatchesTheEvaluator(t *testing.T) {
 			after := templatePipelinePlanOf(q, instant)
 			if after != nil {
 				declared++
+				// An answer the evaluator now gives from every `or` alternative (a declaration whose output the answer
+				// reads, so the handlers evaluate it) is never served from a key cached before
+				// (templateLineFiltersResponseVersion).
+				if before != nil && orAlternatives(after.stages) && lower.TemplateStagesReach(resolvedPlan(q)) {
+					fenced++
+					if templateLineFiltersResponseKeyVersion(q) == "" {
+						problems = append(problems, fmt.Sprintf("instant=%v %q: an `or` filter the evaluator runs, not fenced", instant, raw))
+					}
+				}
 			}
 			switch {
 			case before == nil && after != nil && widenedLineFilter(after.stages):
@@ -120,7 +129,10 @@ func TestTemplateStagesDeclarationMatchesTheEvaluator(t *testing.T) {
 			}
 		}
 	}
-	t.Logf("%d query requests compared, %d declared, %d of them for a pattern filter or `or` alternatives", compared, declared, widened)
+	t.Logf("%d query requests compared, %d declared, %d of them for a pattern filter or `or` alternatives, %d evaluated `or` filters fenced", compared, declared, widened, fenced)
+	if fenced == 0 {
+		t.Error("no request the evaluator answers holds an `or` filter: the fence check checks nothing")
+	}
 	if widened == 0 {
 		t.Error("no request declares a pattern filter or `or` alternatives: the grid lost them")
 	}
@@ -224,6 +236,14 @@ func widenedLineFilter(stages []logqlpkg.Stage) bool {
 	return slices.ContainsFunc(stages, func(stage logqlpkg.Stage) bool {
 		s, ok := stage.(*logqlpkg.LineFilterStage)
 		return ok && (len(s.Or) > 0 || s.Op == logqlpkg.LineFilterContainsPat || s.Op == logqlpkg.LineFilterExcludePat)
+	})
+}
+
+// orAlternatives is whether stages hold a line filter with `or` alternatives.
+func orAlternatives(stages []logqlpkg.Stage) bool {
+	return slices.ContainsFunc(stages, func(stage logqlpkg.Stage) bool {
+		s, ok := stage.(*logqlpkg.LineFilterStage)
+		return ok && len(s.Or) > 0
 	})
 }
 

@@ -154,6 +154,7 @@ func responseKeyFencesForMode(r *http.Request, query string, site responseKeySit
 	b.add(bareLevelCountFence(query, logfmtWord))
 	b.add(templateFunctionResponseKeyVersion(query))
 	b.add(templateLineFiltersResponseKeyVersion(query))
+	b.add(unwrapLabelFormatTemplateResponseKeyVersion(query))
 	b.add(regexpExactResponseKeyVersion(query))
 	// The listed logfmt row fence (semantics/unwrap-extraction-list-grouped-and-wide) ends the metric chains.
 	b.add(listedLogfmtRowResponseKeyVersion(query, other, logfmtWord))
@@ -194,6 +195,55 @@ func templateLineFiltersResponseKeyVersion(query string) string {
 		return ""
 	}
 	return templateLineFiltersResponseVersion
+}
+
+// unwrapLabelFormatTemplateResponseVersion fences a metric over an unwrapped label whose label_format before the unwrap
+// writes a template of one label reference (registry semantics/average-first-by-level): the unwrap conversion check
+// wrote no label where the label read is missing, and now writes it empty as Loki's series do, so an answer cached
+// before groups those series apart from Loki.
+const unwrapLabelFormatTemplateResponseVersion = "@unwrap-label-format-template-v1:"
+
+// unwrapLabelFormatTemplateResponseKeyVersion reads the memoised parsed tree of a query with `_format` in any letter
+// case, as templateFunctionResponseKeyVersion does, and allocates nothing.
+func unwrapLabelFormatTemplateResponseKeyVersion(query string) string {
+	if !containsFormatKeyword(query) {
+		return ""
+	}
+	expr, ok := sharedLogQLExpr(fenceVariablesResolved(query))
+	if !ok || !unwrapReadsLabelFormatTemplate(expr) {
+		return ""
+	}
+	return unwrapLabelFormatTemplateResponseVersion
+}
+
+// unwrapReadsLabelFormatTemplate is whether a range aggregation of e unwraps a label after a label_format that writes
+// a template of one label reference ({{.name}}, what the unwrap conversion check reproduces).
+func unwrapReadsLabelFormatTemplate(e logqlpkg.Expr) bool {
+	switch n := e.(type) {
+	case *logqlpkg.RangeAggregation:
+		q, ok := n.Inner.(*logqlpkg.LogQuery)
+		if !ok {
+			return false
+		}
+		template := false
+		for _, stage := range q.Pipeline {
+			switch s := stage.(type) {
+			case *logqlpkg.LabelFormatStage:
+				for _, f := range s.Formats {
+					template = template || !f.Rename && unwrapLabelFormatRefRE.MatchString(f.Value)
+				}
+			case *logqlpkg.UnwrapStage:
+				return template
+			}
+		}
+	case *logqlpkg.VectorAggregation:
+		return unwrapReadsLabelFormatTemplate(n.Inner)
+	case *logqlpkg.BinOpExpr:
+		return unwrapReadsLabelFormatTemplate(n.Left) || unwrapReadsLabelFormatTemplate(n.Right)
+	case *logqlpkg.OpaqueMetricExpr:
+		return n.Inner != nil && unwrapReadsLabelFormatTemplate(n.Inner)
+	}
+	return false
 }
 
 // jsonLineErrorLabelsResponseKeyVersion fences a log query whose | json stage now marks the lines it cannot parse
