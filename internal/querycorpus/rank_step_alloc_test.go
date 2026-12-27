@@ -98,6 +98,11 @@ func TestRankLoweringAllocatesNoMoreThanTheProxyRoute(t *testing.T) {
 			}
 			queryplan.Resolve(plan)
 			routed, divergence := evaluatedRoot(plan)
+			if _, nest := lower.NestedEvaluated(plan.Root); nest {
+				// A nest the proxy serves level by level does not run the lowering: measured as the shapes the route
+				// does not take as one evaluation.
+				routed, divergence = false, knownNestedEvaluation
+			}
 			if !routed && divergence == "" {
 				continue
 			}

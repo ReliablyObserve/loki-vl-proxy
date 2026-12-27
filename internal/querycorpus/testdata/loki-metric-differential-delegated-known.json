@@ -120,14 +120,6 @@
     "delegation": "VectorAgg route pipeline",
     "q": "max by (route) (count_over_time({app=\"probe-window\"} | json | logfmt | drop __error__, __error_details__ [1h]))"
   },
-  "q-192a1513fec3": {
-    "case": "semantics/stddev-stdvar-nested-or-binary",
-    "classes": {
-      "writes another value": "a value differs from Loki's"
-    },
-    "delegation": "Rank operand VectorAgg route evaluated level",
-    "q": "sort_desc(stddev by (app) (count_over_time({env=\"production\"}[5m])))"
-  },
   "q-195e9fd2f455": {
     "case": "semantics/delegated-evaluated-level-values-differ",
     "classes": {
@@ -160,14 +152,6 @@
     },
     "delegation": "RangeAgg route rewrite",
     "q": "count_over_time({app=\"matrix-mixed-keep\"} | logfmt --keep-empty | json | keep x [5m])"
-  },
-  "q-1f04a6508af8": {
-    "case": "semantics/stddev-stdvar-nested-or-binary",
-    "classes": {
-      "writes another value": "a value differs from Loki's"
-    },
-    "delegation": "LabelReplace operand VectorAgg route evaluated level",
-    "q": "label_replace(stddev by (app) (count_over_time({env=\"production\"}[5m])), \"a\", \"$1\", \"app\", \"(.*)\")"
   },
   "q-20e91c12ead5": {
     "case": "semantics/delegated-metric-values-differ",
@@ -514,14 +498,6 @@
     "delegation": "Rank operand RangeAgg route pipeline",
     "q": "topk(3, bytes_rate({service_name=\"payment-service\"} | logfmt [5m]))"
   },
-  "q-5b8eb37c9c7f": {
-    "case": "semantics/stddev-stdvar-nested-or-binary",
-    "classes": {
-      "writes another value": "a value differs from Loki's"
-    },
-    "delegation": "VectorAgg route evaluated level",
-    "q": "sum(stddev by (app) (count_over_time({env=\"production\"}[5m])))"
-  },
   "q-5be592ca1ca0": {
     "case": "semantics/delegated-unwrap-series-labels-differ",
     "classes": {
@@ -733,14 +709,6 @@
     "delegation": "VectorAgg route pipeline",
     "q": "avg by (zone) (sum by (pod, svc) (max by (pod, zone, svc) (count_over_time({app=\"uw\"} | logfmt [5m]))))"
   },
-  "q-9d36824c6a15": {
-    "case": "semantics/stddev-stdvar-nested-or-binary",
-    "classes": {
-      "writes another value": "a value differs from Loki's"
-    },
-    "delegation": "VectorAgg route evaluated level",
-    "q": "avg(stdvar by (app) (count_over_time({env=\"production\"}[5m])))"
-  },
   "q-9e39a93c675b": {
     "case": "semantics/keep-composition-retains-discarded-identity-in-count-metrics",
     "classes": {
@@ -773,17 +741,6 @@
     },
     "delegation": "RangeAgg LogSelect level filter unwrap",
     "q": "sum_over_time({service_name=\"payment-service\"} | logfmt | detected_level=\"error\" | unwrap msg | __error__!=\"\" [5m])"
-  },
-  "q-a304be857aeb": {
-    "case": "semantics/stddev-stdvar-nested-or-binary",
-    "classes": {
-      "adds a series Loki does not have": "a series Loki does not return is added",
-      "series: adds a label": "a label Loki does not return is added to the series",
-      "series: adds detected_level": "a label Loki does not return is added to the series",
-      "writes another value": "a value differs from Loki's"
-    },
-    "delegation": "VectorAgg route evaluated level",
-    "q": "max by (app) (stddev without (pod) (count_over_time({env=\"production\"}[5m])))"
   },
   "q-a53f3307b16e": {
     "case": "semantics/delegated-metric-status-differs",
@@ -818,14 +775,6 @@
     "delegation": "VectorAgg route evaluated level",
     "q": "stddev by (app, route) (bytes_rate({env=\"production\"} | logfmt [5m]))"
   },
-  "q-adbce24ec37a": {
-    "case": "semantics/stddev-stdvar-nested-or-binary",
-    "classes": {
-      "writes another value": "a value differs from Loki's"
-    },
-    "delegation": "VectorAgg route evaluated level",
-    "q": "stddev(topk(3, count_over_time({env=\"production\"}[5m])))"
-  },
   "q-ae4b2640a58d": {
     "case": "semantics/delegated-metric-series-set-differs",
     "classes": {
@@ -857,14 +806,6 @@
     },
     "delegation": "VectorAgg route pipeline",
     "q": "sum by (level) (bytes_over_time({env=\"production\"} | json | level_extracted=~\"err.*|warn\" [5m]))"
-  },
-  "q-b6a81f9dec50": {
-    "case": "semantics/stddev-stdvar-nested-or-binary",
-    "classes": {
-      "writes another value": "a value differs from Loki's"
-    },
-    "delegation": "Rank operand VectorAgg route evaluated level",
-    "q": "topk(2, stddev by (app) (count_over_time({env=\"production\"}[5m])))"
   },
   "q-b9cbf9cb22aa": {
     "case": "semantics/delegated-metric-values-differ",
@@ -959,14 +900,6 @@
     "delegation": "RangeAgg route pipeline",
     "q": "count_over_time({app=\"uw\"} | json | logfmt [5m])"
   },
-  "q-d40774534a26": {
-    "case": "semantics/stddev-stdvar-nested-or-binary",
-    "classes": {
-      "writes another value": "a value differs from Loki's"
-    },
-    "delegation": "BinOp operand VectorAgg",
-    "q": "sum(stddev by (app) (count_over_time({env=\"production\"}[5m]))) / 2"
-  },
   "q-d5d895596b43": {
     "case": "semantics/delegated-metric-status-differs",
     "classes": {
@@ -1050,14 +983,6 @@
     "delegation": "Rank operand VectorAgg route pipeline",
     "q": "sort(sum(rate({env=\"production\", app=\"api-gateway\"} | unpack | keep level [1h])))"
   },
-  "q-e7214b357f4e": {
-    "case": "semantics/stddev-stdvar-nested-or-binary",
-    "classes": {
-      "writes another value": "a value differs from Loki's"
-    },
-    "delegation": "VectorAgg route evaluated level",
-    "q": "count(stddev by (app) (count_over_time({env=\"production\"}[5m])))"
-  },
   "q-e890caab13f5": {
     "case": "semantics/delegated-metric-status-differs",
     "classes": {
@@ -1065,14 +990,6 @@
     },
     "delegation": "VectorAgg route rewrite",
     "q": "max by (level) (count_over_time({service_name=\"payment-service\"} | logfmt --strict | label_format a=b | label_format a=b [5m]))"
-  },
-  "q-e9b9e791c569": {
-    "case": "semantics/stddev-stdvar-nested-or-binary",
-    "classes": {
-      "writes another value": "a value differs from Loki's"
-    },
-    "delegation": "VectorAgg route operand",
-    "q": "sum(topk(2, stddev by (app) (count_over_time({env=\"production\"}[5m]))))"
   },
   "q-ea7a9a7df241": {
     "case": "semantics/delegated-metric-values-differ",

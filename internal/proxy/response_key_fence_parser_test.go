@@ -408,6 +408,8 @@ func fenceWants(query string) map[string]bool {
 			}
 		}
 		want["count-stdvar-series"] = lower.WritesCountVarianceSeries(plan)
+		// A nest of evaluated levels the proxy serves level by level under the lowering (the request's default).
+		want["nested-evaluated"] = lower.HoldsNestedEvaluated(plan.Root)
 		// A listed logfmt read the row evaluator answers (Loki's parser over the list: keys sanitized, invalid UTF-8 empty).
 		want["unwrap-list-row"] = lower.ListedLogfmtRowRead(plan)
 		// A numeric, duration or bytes equality after a json or logfmt parser, which the plan compares as a number.
@@ -431,6 +433,7 @@ func fenceWants(query string) map[string]bool {
 				queryplan.Resolve(plan)
 				want["unwrap-dynamic-identity"] = want["unwrap-dynamic-identity"] || dynamicIdentityAnswer(plan)
 				want["count-stdvar-series"] = want["count-stdvar-series"] || lower.WritesCountVarianceSeries(plan)
+				want["nested-evaluated"] = want["nested-evaluated"] || lower.HoldsNestedEvaluated(plan.Root)
 			}
 		}
 	}
@@ -891,6 +894,7 @@ func fenceFires(name, query string) bool {
 		"unwrap-conversion-blank":  func() string { return unwrapConversionBlankResponseKeyVersion(query) },
 		"extraction-list-windows":  func() string { return listedWindowsResponseKeyVersion(r, query) },
 		"count-stdvar-series":      func() string { return countVarianceResponseKeyVersion(query) },
+		"nested-evaluated":         func() string { return nestedEvaluatedResponseKeyVersion(query, scanFenceWords(query).stddev, true) },
 		"regexp-exact":             func() string { return regexpExactResponseKeyVersion(query) },
 		"marker-bytes-label-value": func() string { return markerBytesLabelValueResponseKeyVersion(query) },
 		"numeric-equality":         func() string { return numericEqualityResponseKeyVersion(query) },
@@ -1123,6 +1127,18 @@ func TestResponseKeyFencesFireOnTheSpellingsTheParserReads(t *testing.T) {
 		{"count-stdvar-series", `count by (x) (stdvar_over_time({a="b"} | unwrap n [5m])) / 2`, true},
 		{"count-stdvar-series", `topk(1, count by (x) (stdvar_over_time({a="b"} | unwrap n [5m])))`, true},
 		{"count-stdvar-series", `count by (x) (stddev_over_time({a="b"} | unwrap n [5m]))`, false},
+		{"nested-evaluated", `sum(stddev by (app) (count_over_time({a="b"}[5m])))`, true},
+		{"nested-evaluated", `SUM(STDDEV BY (app) (COUNT_OVER_TIME({a="b"}[5m])))`, true},
+		{"nested-evaluated", "sum(Stdvar by (app) # c\n (count_over_time({a=\"b\"}[5m])))", true},
+		{"nested-evaluated", `label_replace(stdvar by (app) (count_over_time({a="b"}[5m])), "x", "$1", "app", "(.*)")`, true},
+		{"nested-evaluated", `stddev(topk(3, rate({a="b"}[1m])))`, true},
+		{"nested-evaluated", `topk(2, stddev by (app) (count_over_time({a="b"}[5m])))`, true},
+		{"nested-evaluated", `stddev by (app) (count_over_time({a="b"}[5m]))`, false},
+		{"nested-evaluated", `stddev(sum by (app) (count_over_time({a="b"}[5m])))`, false},
+		{"nested-evaluated", `sum(stddev by (app) (count_over_time({a="b"}[5m]))) / 2`, true},
+		{"nested-evaluated", `topk(2, 2 * sum(stddev by (app) (count_over_time({a="b"}[5m]))))`, true},
+		{"nested-evaluated", `stddev by (app) (count_over_time({a="b"}[5m])) / 2`, false},
+		{"nested-evaluated", `sum(count_over_time({a="b"} |= "stddev(topk(3," [5m]))`, false},
 		{"count-stdvar-series", `sum by (x) (stdvar_over_time({a="b"} | unwrap n [5m]))`, false},
 		{"count-stdvar-series", `count(stdvar_over_time({a="b"} | unwrap n [5m]))`, false},
 		{"count-stdvar-series", `count without (x) (stdvar_over_time({a="b"} | unwrap n [5m]))`, false},

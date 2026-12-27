@@ -1783,6 +1783,18 @@
    ]
   },
   {
+   "id": "explore-sum-over-stddev-by-app",
+   "kind": "explore",
+   "query": "sum(stddev by (service_name) (count_over_time({service_name=~\"api-gateway|payment-service\"}[$__auto])))",
+   "covers": [
+    "semantics/stddev-stdvar-nested-or-binary",
+    "loki_api_v1_query_range"
+   ],
+   "fixes": [
+    "semantics/stddev-stdvar-nested-or-binary"
+   ]
+  },
+  {
    "id": "explore-stdvar-without-pod",
    "kind": "explore",
    "query": "stdvar without (pod) (count_over_time({service_name=~\"api-gateway|payment-service\"}[$__auto]))",

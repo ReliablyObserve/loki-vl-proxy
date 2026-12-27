@@ -154466,6 +154466,7 @@
       "warm_p50": 0.098
     }
   ],
+  "semantics/stddev-stdvar-nested-or-binary": [],
   "semantics/stream-grouped-sum-skips-parsers": [
     {
       "baseline": "release",

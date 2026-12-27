@@ -5071,6 +5071,57 @@
      ]
     }
    ]
+  },
+  "nested-evaluated": {
+   "description": "A stddev or stdvar nested under another aggregation, a ranking or label_replace, and a ranking under a stddev (semantics/stddev-stdvar-nested-or-binary): the proxy asks the deepest level it evaluates alone and applies each level above it to that answer at every step. NEC is the deepest level alone, the control: a nest sends VictoriaLogs the same requests.",
+   "ranges": [
+    "1h",
+    "6h",
+    "24h"
+   ],
+   "shapes": [
+    {
+     "name": "NE1 sum over stddev by app",
+     "query": "sum(stddev by (app) (count_over_time({env=\"production\"}[5m])))",
+     "covers": [
+      "semantics/stddev-stdvar-nested-or-binary",
+      "loki_api_v1_query_range"
+     ]
+    },
+    {
+     "name": "NE2 topk over stddev by app",
+     "query": "topk(2, stddev by (app) (count_over_time({env=\"production\"}[5m])))",
+     "covers": [
+      "semantics/stddev-stdvar-nested-or-binary",
+      "loki_api_v1_query_range"
+     ]
+    },
+    {
+     "name": "NE3 sum over topk of stddev by app",
+     "query": "sum(topk(2, stddev by (app) (count_over_time({env=\"production\"}[5m]))))",
+     "covers": [
+      "semantics/stddev-stdvar-nested-or-binary",
+      "loki_api_v1_query_range"
+     ]
+    },
+    {
+     "name": "NE4 label_replace over stddev by app, instant",
+     "query": "label_replace(stddev by (app) (count_over_time({env=\"production\"}[5m])), \"a\", \"$1\", \"app\", \"(.*)\")",
+     "covers": [
+      "semantics/stddev-stdvar-nested-or-binary",
+      "loki_api_v1_query"
+     ],
+     "instant": true
+    },
+    {
+     "name": "NEC stddev by app, the deepest level alone",
+     "query": "stddev by (app) (count_over_time({env=\"production\"}[5m]))",
+     "covers": [
+      "semantics/stddev-stdvar-nested-or-binary",
+      "loki_api_v1_query_range"
+     ]
+    }
+   ]
   }
  }
 }

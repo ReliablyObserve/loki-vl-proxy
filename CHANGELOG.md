@@ -10,6 +10,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - The compatibility registry now tracks 74 differences from the December 26 comparison with Loki as open cases. Query responses are unchanged.
+- A `stddev` or `stdvar` nested under another aggregation, a ranking or `label_replace` now answers as Loki does,
+  and so does a ranking nested under a `stddev` or `stdvar`. Examples are `sum(stddev by (app) (...))`,
+  `topk(2, stddev by (app) (...))`, `sort_desc(stddev by (app) (...))`, `stddev(topk(3, ...))`,
+  `max by (app) (stddev without (pod) (...))` and `label_replace(stddev by (app) (...), ...)`, also as the operand
+  of a binary operation. These queries had dropped the nested level. They answered the total or per-group line
+  counts, ranked the group counts, or returned 0 where the ranking was lost (registry case
+  `semantics/stddev-stdvar-nested-or-binary`). With `-query-plan-lowering` on, its default, the proxy now asks the
+  deepest level it evaluates as its own request. It then applies each level above it to that answer at every step,
+  innermost first. VictoriaLogs gets the same requests as for that deepest level asked alone, which on a range
+  query is one more than the dropped level took: the `detected_level` presence check the series of a `stddev` by
+  labels need. Answers cached before this change are not served for these queries, also under a binary operation:
+  their response cache key carries a new version.
 
 ## [2.498.0] - 2026-12-26
 

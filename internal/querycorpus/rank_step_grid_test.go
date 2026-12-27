@@ -251,7 +251,8 @@ func TestRankStepGridShadow(t *testing.T) {
 // The operand the lowering screens is the text the proxy slices and translates: for every ranking, stddev and stdvar
 // of the corpus and the grids that the plan reads as one evaluation, the lowering's slice equals the route's operand
 // when the proxy routes the query, and the lowering does not answer a query the proxy does not route as one
-// evaluation (the shapes the proxy sends as the translator's text are counted apart).
+// evaluation (the shapes the proxy sends as the translator's text or serves as a nest of evaluated levels are counted
+// apart).
 // conformance: architecture-syntax-package-layering
 func TestEvaluatedOperandSpanIsTheProxysOperand(t *testing.T) {
 	t.Cleanup(querycorpus.PauseRecording())
@@ -283,8 +284,9 @@ func TestEvaluatedOperandSpanIsTheProxysOperand(t *testing.T) {
 		if lerr == nil {
 			lowered++
 		}
-		if !shape {
-			// The proxy sends the translator's text for these: the plan holds the chain Loki evaluates.
+		if _, nest := lower.NestedEvaluated(plan.Root); !shape || nest {
+			// The proxy sends the translator's text for these, or serves them level by level (a nest of evaluated
+			// levels, held to that route by the shadow): the plan holds the chain Loki evaluates.
 			if lerr == nil {
 				nested++
 			}
@@ -305,7 +307,7 @@ func TestEvaluatedOperandSpanIsTheProxysOperand(t *testing.T) {
 	if compared < 5000 || routedRows == 0 || lowered < 1000 || nested == 0 || stddevs == 0 {
 		t.Fatalf("compared %d evaluations, %d routed, %d lowered, %d nested, %d stddev roots", compared, routedRows, lowered, nested, stddevs)
 	}
-	t.Logf("%d evaluations: %d routed by the proxy, %d lowered (%d of them stddev or stdvar roots, %d the proxy sends as text)", compared, routedRows, lowered, stddevs, nested)
+	t.Logf("%d evaluations: %d routed by the proxy, %d lowered (%d of them stddev or stdvar roots, %d the proxy sends as text or as a nest)", compared, routedRows, lowered, stddevs, nested)
 }
 
 // FuzzProxyEvaluatedLowering holds the lowering of rankings, stddev and stdvar to the proxy's route on any selector

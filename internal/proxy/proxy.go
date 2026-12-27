@@ -3374,6 +3374,11 @@ func (p *Proxy) handleQueryRange(w http.ResponseWriter, r *http.Request) {
 			p.recordRangeRequest(r.Context(), "query_range", status, time.Since(start))
 			return
 		}
+		// A nest of levels the proxy evaluates: the deepest one asked alone, the levels above applied to its answer.
+		if status, served := p.serveNestedEvaluated(w, r, logqlQuery, false); served {
+			p.recordRangeRequest(r.Context(), "query_range", status, time.Since(start))
+			return
+		}
 		// A vector aggregation, a ranking or label_replace over one flagged `| logfmt` leaf of the identity's class
 		// (--strict, --keep-empty): the stage runs on each entry, as Loki runs it (logfmt_identity_route.go).
 		if status, served := p.serveWrappedFlaggedLogfmt(w, r, logqlQuery, false); served {
@@ -3992,6 +3997,11 @@ func (p *Proxy) handleQuery(w http.ResponseWriter, r *http.Request) {
 	if !multiTenantRequest(r) {
 		// Vector aggregations over a label_replace call: the call is asked alone, then aggregated.
 		if status, served := p.serveAggregatedLabelReplace(w, r, logqlQuery, true); served {
+			p.metrics.RecordRequest("query", status, time.Since(start))
+			return
+		}
+		// A nest of levels the proxy evaluates: the deepest one asked alone, the levels above applied to its answer.
+		if status, served := p.serveNestedEvaluated(w, r, logqlQuery, true); served {
 			p.metrics.RecordRequest("query", status, time.Since(start))
 			return
 		}

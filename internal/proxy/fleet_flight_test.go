@@ -98,6 +98,10 @@ type fleetPeers struct {
 	frozen []atomic.Bool
 }
 
+// fleetPeersReplicationFactor is the peer tier's replication factor of the replicas newFleetPeers starts; a test
+// that proves a key at both factors sets it.
+var fleetPeersReplicationFactor = 1
+
 // fleetPeersWriteTimeout is the write deadline the owner route's requests start with (0: none), as the server's
 // write timeout gives them; set by a test that needs one.
 var fleetPeersWriteTimeout time.Duration
@@ -117,7 +121,7 @@ func newFleetPeers(t testing.TB, n int, mutate func(i int, cfg *Config)) *fleetP
 	}
 	for i, l := range listeners {
 		pc := cache.NewPeerCache(cache.PeerConfig{SelfAddr: fp.addrs[i], DiscoveryType: "static", StaticPeers: strings.Join(fp.addrs, ","),
-			AuthToken: "peer-secret", ReplicationFactor: 1, Timeout: 500 * time.Millisecond})
+			AuthToken: "peer-secret", ReplicationFactor: fleetPeersReplicationFactor, Timeout: 500 * time.Millisecond})
 		t.Cleanup(pc.Close)
 		primary, compat := cache.New(60*time.Second, 1000), cache.New(60*time.Second, 1000)
 		t.Cleanup(primary.Close) // after the proxy's Shutdown: the caches are the caller's

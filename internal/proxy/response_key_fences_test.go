@@ -276,6 +276,8 @@ func TestResponseKeyFencesByteIdentical(t *testing.T) {
 			added += regexpExactResponseKeyVersion(query)
 			// The listed logfmt row fence (semantics/unwrap-extraction-list-grouped-and-wide) ends the metric chains.
 			added += listedLogfmtRowResponseKeyVersion(query, spelledOtherwise(query), containsWord(query, "logfmt", spelledOtherwise(query)))
+			// The nested evaluated levels fence (semantics/stddev-stdvar-nested-or-binary) follows it.
+			added += nestedEvaluatedResponseKeyVersion(query, scanFenceWords(query).stddev, true)
 			oldCompatQuery += added
 			oldCompatRange += added
 			oldInner += added
@@ -300,7 +302,7 @@ func TestResponseKeyFencesByteIdentical(t *testing.T) {
 				streamLevelSeriesResponseVersion, rankOverBinaryResponseVersion, rankOverBinaryLabelReplaceResponseVersion, unpackMetricResponseVersion,
 				markerBytesLabelValueResponseVersion, numericEqualityResponseVersion, numericSumStatsResponseVersion, skippedParsersResponseVersion,
 				levelAfterStageResponseVersion, otelLabelAfterParserResponseVersion, orderedLogfmtEvaluatorResponseVersion, templateFunctionResponseVersion, storedSpellingResponseVersion, regexpExactResponseVersion,
-				listedLogfmtRowResponseVersion, windowBoundsResponseVersion,
+				listedLogfmtRowResponseVersion, nestedEvaluatedResponseVersion, windowBoundsResponseVersion,
 			} {
 				if strings.Contains(oldInner, f) {
 					fired[f] = true
