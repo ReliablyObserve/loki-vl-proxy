@@ -177,3 +177,57 @@ func TestAddSeriesLimitWarning(t *testing.T) {
 		})
 	}
 }
+
+// conformance: semantics/verified-first-last
+func TestBareParserMetricSeriesOrder(t *testing.T) {
+	stamp := int64(time.Second)
+	for _, n := range []int{10, 11, 100, 101} {
+		series := make([]bareParserMetricSeries, n)
+		for i := range series {
+			series[i] = bareParserMetricSeries{metric: map[string]string{"app": fmt.Sprintf("api%03d", i)}, samples: []bareParserMetricSample{{tsNanos: stamp, value: float64(i)}}}
+		}
+		for _, matrix := range []bool{false, true} {
+			for _, fn := range []string{"first_over_time", "last_over_time", "avg_over_time"} {
+				spec := bareParserMetricCompatSpec{funcName: fn, rangeWindow: time.Minute}
+				body, err := buildBoundedBareParserMetric(t.Context(), series, stamp, stamp, stamp, spec, matrix)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var got struct {
+					Data struct {
+						Result []struct{ Metric map[string]string }
+					}
+				}
+				if err := json.Unmarshal(body, &got); err != nil || len(got.Data.Result) != n {
+					t.Fatalf("%v: %s", err, body)
+				}
+				for i, r := range got.Data.Result {
+					if r.Metric["app"] != series[i].metric["app"] {
+						t.Fatalf("%s matrix=%t n=%d at %d: %v", fn, matrix, n, i, r.Metric)
+					}
+				}
+			}
+		}
+	}
+}
+
+// conformance: semantics/verified-first-last
+func TestBareParserEmptyJSONLabels(t *testing.T) {
+	var e emptyJSONLabels
+	for _, tc := range []struct {
+		line string
+		want map[string]string
+	}{
+		{`{"ms":"","err":"","flag":false,"n":null,"app":"","meta":{"reason":""}}`, map[string]string{"app": "api", "err": "", "meta_reason": ""}},
+		{`{"err":"x","err":"","__error__":""}`, map[string]string{"app": "api"}},
+		{`{"x":"","y":`, map[string]string{"app": "api"}},
+		{`{"x":" "}`, map[string]string{"app": "api"}},
+		{`{"other":""}`, map[string]string{"app": "api", "other": ""}},
+	} {
+		m := map[string]string{"app": "api"}
+		e.restore(m, tc.line, "ms")
+		if !reflect.DeepEqual(m, tc.want) {
+			t.Fatalf("%s: got %v want %v", tc.line, m, tc.want)
+		}
+	}
+}

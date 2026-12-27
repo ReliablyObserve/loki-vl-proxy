@@ -1168,3 +1168,51 @@ func (p *Proxy) rootNameExtrema(ctx context.Context, n *rootNamer, c rootChunkRe
 	}
 	return out, p.rootAlikeSeriesBound(ctx, len(out))
 }
+
+// A JSON string can be empty even when VL omitted its extracted field.
+// Never infer a parsed label from an absent field alone.
+type emptyJSONLabels struct {
+	fields    map[string]string
+	extracted map[string]bool
+}
+
+func newEmptyJSONLabels(query string, spec bareParserMetricCompatSpec, includeParsed bool) *emptyJSONLabels {
+	if !includeParsed || (spec.funcName != "first_over_time" && spec.funcName != "last_over_time") {
+		return nil
+	}
+	if pick, ok := jsonPickShape(query); !ok || pick.group != "" {
+		return nil
+	}
+	return &emptyJSONLabels{}
+}
+
+func (e *emptyJSONLabels) restoreEntry(metric map[string]string, entry map[string]any, unwrap string) {
+	if e != nil {
+		e.restore(metric, asString(entry["_msg"]), unwrap)
+	}
+}
+
+func (e *emptyJSONLabels) restore(metric map[string]string, line, unwrap string) {
+	if len(line) > 1<<20 || !strings.Contains(line, `""`) || !stdjson.Valid([]byte(line)) {
+		return
+	}
+	if e.fields == nil {
+		e.fields = make(map[string]string)
+		e.extracted = make(map[string]bool)
+	} else {
+		clear(e.fields)
+		clear(e.extracted)
+	}
+	var plan orderedJSONMetricPlan
+	if plan.parseJSON(line, nil, nil, true, e.fields, e.extracted) != nil {
+		return
+	}
+	for name, v := range e.fields {
+		if v != "" || name == unwrap || strings.HasPrefix(name, "__") {
+			continue
+		}
+		if _, exists := metric[name]; !exists {
+			metric[name] = ""
+		}
+	}
+}

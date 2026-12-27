@@ -76,7 +76,7 @@ func responseKeyFencesForMode(r *http.Request, query string, site responseKeySit
 	jsonWord, logfmtWord := containsWord(query, "json", other), containsWord(query, "logfmt", other)
 	var b fenceChain
 	b.add(orderedJSONVectorFence(r, query, other, jsonWord))
-	b.add(bareJSONMetricFence(r, query, jsonWord))
+	b.add(bareMetricFence(r, query, jsonWord))
 	b.add(sentParserFlagsFence(r, logfmtWord))
 	b.add(logfmtFirstWinsFence(r, logfmtWord))
 	if site == responseKeyInnerQueryRange {
@@ -786,4 +786,21 @@ func sentParserFlagsFence(r *http.Request, logfmtWord bool) string {
 		return ""
 	}
 	return ":lfpf" + strconv.Itoa(len(sent)) + ":" + sent
+}
+
+// Bare JSON answers already carry their own version. Other parser
+// answers also used decimal series indices before the ordered writer.
+func bareMetricFence(r *http.Request, query string, jsonWord bool) string {
+	if !strings.Contains(query, "|") || !strings.Contains(query, "[") {
+		return ""
+	}
+	query = resolveGrafanaRangeTemplateTokens(query, r.FormValue("start"), r.FormValue("end"), r.FormValue("step"))
+	spec, ok := parseBareParserMetricCompatSpec(query)
+	if !ok {
+		return ""
+	}
+	if jsonWord && pipeWordFold(spec.baseQuery, "json", false) {
+		return bareJSONMetricResponseVersion
+	}
+	return "@bare-parser-order-v1:"
 }

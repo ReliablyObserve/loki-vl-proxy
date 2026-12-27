@@ -1323,8 +1323,9 @@ func buildBoundedBareParserMetricStream(ctx context.Context, series []bareParser
 	}
 	ctx = binaryEvaluationContext(ctx)
 	budget := binaryOutputBudget(ctx)
-	result := make(map[string]*binaryMatchedSeries, len(series))
-	for index, entry := range series {
+	result := make([]*binaryMatchedSeries, 0, len(series))
+	var samples int64
+	for _, entry := range series {
 		if err := checkBinaryOutputLabels(ctx, entry.metric); err != nil { // checks cancellation too
 			return nil, err
 		}
@@ -1356,14 +1357,19 @@ func buildBoundedBareParserMetricStream(ctx context.Context, series []bareParser
 			evaluation += step
 		}
 		if len(out.points) > 0 {
-			result[strconv.Itoa(index)] = out
+			result = append(result, out)
+			samples += int64(len(out.points))
 		}
 	}
 	resultType := "vector"
 	if isRange {
 		resultType = "matrix"
 	}
-	return encodeBinarySeries(ctx, result, resultType, executionLimitsFrom(ctx).BufferedBackendBodyBytes, stream)
+	if err := requestBoundsFrom(ctx).Check(limitspec.BinaryOutputSamples, samples); err != nil {
+		return nil, err
+	}
+	body, err := encodeOrderedSeriesBody(ctx, len(result), func(i int) *binaryMatchedSeries { return result[i] }, resultType, executionLimitsFrom(ctx).BufferedBackendBodyBytes, stream)
+	return body, heldWholeError(ctx, err, samples)
 }
 
 // rawEvaluatorAnswer reports a query whose answer the proxy evaluates from a parser's rows (the raw evaluator,

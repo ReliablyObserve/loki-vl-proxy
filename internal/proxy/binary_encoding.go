@@ -280,6 +280,29 @@ func heldWholeError(ctx context.Context, err error, samples int64) error {
 
 // encodeBinarySeriesBody is encodeBinarySeries before heldWholeError.
 func encodeBinarySeriesBody(ctx context.Context, series map[string]*binaryMatchedSeries, resultType string, limit int, stream *answerStream) ([]byte, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	keys := make([]string, 0, len(series))
+	samples := 0
+	for key, s := range series {
+		keys = append(keys, key)
+		if resultType == "matrix" {
+			samples += s.samples()
+		} else if s.samples() > 0 {
+			samples++ // a vector writes a series' first sample
+		}
+	}
+	if err := requestBoundsFrom(ctx).Check(limitspec.BinaryOutputSamples, int64(samples)); err != nil {
+		return nil, err
+	}
+	sort.Strings(keys)
+	return encodeOrderedSeriesBody(ctx, len(keys), func(i int) *binaryMatchedSeries { return series[keys[i]] }, resultType, limit, stream)
+}
+
+// encodeOrderedSeriesBody preserves the caller's order. Already ordered
+// parser results need neither a map of decimal indices nor another sort.
+func encodeOrderedSeriesBody(ctx context.Context, count int, at func(int) *binaryMatchedSeries, resultType string, limit int, stream *answerStream) ([]byte, error) {
 	ctx = binaryEvaluationContext(ctx)
 	state := ctx.Value(binaryEvaluationKey{}).(binaryEvaluationState)
 	if resultType != "matrix" {
@@ -297,24 +320,11 @@ func encodeBinarySeriesBody(ctx context.Context, series map[string]*binaryMatche
 		return nil, err
 	}
 	e := binaryJSONEncoder{w: w, ctx: ctx}
-	keys := make([]string, 0, len(series))
-	samples := 0
-	for key, s := range series {
-		keys = append(keys, key)
-		if resultType == "matrix" {
-			samples += s.samples()
-		} else if s.samples() > 0 {
-			samples++ // a vector writes a series' first sample
-		}
-	}
-	if err := requestBoundsFrom(ctx).Check(limitspec.BinaryOutputSamples, int64(samples)); err != nil {
-		return nil, err
-	}
-	sort.Strings(keys)
+
 	e.raw(`{"status":"success","data":{"resultType":`)
 	e.quoted(resultType)
 	e.raw(`,"result":[`)
-	for i, key := range keys {
+	for i := range count {
 		if w.err != nil {
 			return nil, w.err
 		}
@@ -324,7 +334,7 @@ func encodeBinarySeriesBody(ctx context.Context, series map[string]*binaryMatche
 		if i > 0 && (stream == nil || !stream.started) {
 			e.raw(",")
 		}
-		s := series[key]
+		s := at(i)
 		if err := writeBinarySeries(&e, w, s, resultType); err != nil {
 			return nil, err
 		}

@@ -643,6 +643,26 @@
     ]
   },
   {
+    "mechanism": "ordered-series-encoding",
+    "package": "internal/proxy",
+    "helper": "encodeOrderedSeriesBody",
+    "uses": [
+      {
+        "family": "bounded binary answers",
+        "callers": ["binary_encoding.go#encodeBinarySeriesBody"],
+        "case": "semantics/metric-answer-samples-loki-maximum",
+        "test": "TestBinaryEncoderMatchesLegacy"
+      },
+      {
+        "family": "ordered parser results",
+        "callers": ["manual_metric_budget.go#buildBoundedBareParserMetricStream"],
+        "case": "semantics/verified-first-last",
+        "test": "TestBareParserMetricSeriesOrder"
+      }
+    ],
+    "reviews": []
+  },
+  {
     "mechanism": "verified-sample-projection",
     "package": "internal/proxy",
     "helper": "projectInto",

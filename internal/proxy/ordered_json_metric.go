@@ -50,7 +50,7 @@ const (
 // VictoriaLogs work; retained memory is bounded by the row limit.
 const defaultOrderedJSONMetricMaxBytes = 1 << 30
 
-const bareJSONMetricResponseVersion = "@bare-json-metric-labels-v1:"
+const bareJSONMetricResponseVersion = "@bare-json-metric-labels-v2:"
 
 // Fence cached bare JSON metric replies produced before stored JSON body
 // fields were distinguished from parser label collisions.

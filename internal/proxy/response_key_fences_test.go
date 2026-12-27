@@ -22,6 +22,7 @@ import (
 func oldCompatQueryFences(r *http.Request, query string) string {
 	return orderedJSONVectorResponseKeyVersion(r, query) +
 		bareJSONMetricResponseKeyVersion(r, query) +
+		referenceParserOrderFence(r, query) +
 		detectedLevelMutationResponseKeyVersion(query) +
 		levelAfterStageResponseKeyVersion(query) +
 		keepMetadataProjectionResponseKeyVersion(query) +
@@ -83,6 +84,7 @@ func oldInnerQueryRangeFences(r *http.Request, query string) string {
 	var key strings.Builder
 	key.WriteString(orderedJSONVectorResponseKeyVersion(r, query))
 	key.WriteString(bareJSONMetricResponseKeyVersion(r, query))
+	key.WriteString(referenceParserOrderFence(r, query))
 	key.WriteString(logfmtPresenceResponseKeyVersion(r, query))
 	key.WriteString(detectedLevelMutationResponseKeyVersion(query))
 	key.WriteString(levelAfterStageResponseKeyVersion(query))
@@ -512,4 +514,14 @@ func TestKeywordLabelFenceDoesNotServeAnOldCachedAnswer(t *testing.T) {
 		}
 		backend.Close()
 	}
+}
+
+func referenceParserOrderFence(r *http.Request, query string) string {
+	if bareJSONMetricResponseKeyVersion(r, query) != "" {
+		return ""
+	}
+	if _, ok := parseBareParserMetricCompatSpec(resolveGrafanaRangeTemplateTokens(query, r.FormValue("start"), r.FormValue("end"), r.FormValue("step"))); ok {
+		return "@bare-parser-order-v1:"
+	}
+	return ""
 }

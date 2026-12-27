@@ -1771,6 +1771,7 @@ func (p *Proxy) fetchBareParserMetricSeries(ctx context.Context, originalQuery s
 	// the parser, so they are kept whatever the pipeline looks like.
 	captureLabels := logqlpkg.ParserCaptureLabels(spec.baseQuery)
 	alikeLogfmt, alikeLineOrder := p.rawLineOrderAlikeKeys(originalQuery, spec, includeParsedInMetric)
+	emptyJSON := newEmptyJSONLabels(originalQuery, spec, includeParsedInMetric)
 
 	rows, badRows := 0, 0
 	for scanner.Scan() {
@@ -1824,6 +1825,7 @@ func (p *Proxy) fetchBareParserMetricSeries(ctx context.Context, originalQuery s
 			emptyLabels = lineOrderAlikeKeys(lt, entry, desc.rawLabels, alikeLogfmt)
 		}
 		p.addBareParserMetricFields(metric, entry, desc, spec.unwrapField, exposure, captureLabels, includeParsedInMetric, exposureCache, smBuf, pfBuf)
+		emptyJSON.restoreEntry(metric, entry, spec.unwrapField)
 		for _, label := range emptyLabels {
 			metric[label] = "" // Loki's json parser keeps a first key's empty value
 		}
