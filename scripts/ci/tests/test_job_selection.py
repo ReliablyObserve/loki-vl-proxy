@@ -173,7 +173,7 @@ class ExampleChanges(unittest.TestCase):
                 self.assertEqual(select_jobs([path]), frozenset(jobs))
 
     def test_scripts_run_the_jobs_that_use_them(self):
-        self.assertEqual(select_jobs(["scripts/ci/fuzz_smoke.py"]), ci("fuzz-smoke-shard", "fuzz-smoke"))
+        self.assertEqual(select_jobs(["test/fuzzsmoke/key.go"]), ci("fuzz-smoke-shard", "fuzz-smoke", "test-shard", "test", "conformance", "race-sensitive", "generators-stable"))
         self.assertEqual(select_jobs(["scripts/ci/fuzz_smoke_targets.tsv"]), ci("fuzz-smoke-shard", "fuzz-smoke"))
         self.assertEqual(select_jobs(["scripts/ci/fuzz_smoke_inputs.tsv"]), ci("fuzz-smoke-shard", "fuzz-smoke"))
         # the PR quality report runs its tests through the same runner and shard merge

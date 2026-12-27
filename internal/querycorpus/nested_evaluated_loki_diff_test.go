@@ -69,7 +69,24 @@ var nestedOperands = []string{
 	`bytes_over_time({env="nest"}[5m])`,
 }
 
-// nestedQueries are the differential's queries over nestedFixture.
+// Nests over an unwrapped stream label, which Loki takes out of the series: the ranked and folded level below reads
+// one series per stream without it (semantics/unwrap-stream-label-dropped-from-series), over unwrapDroppedFixture.
+var (
+	nestedUnwrapOperands = []string{
+		`sum_over_time({app=~"us|uscol"} | unwrap pod [5m])`,
+		`max_over_time({app=~"us|uscol"} | unwrap pod [5m])`,
+	}
+	nestedUnwrapShapes = []string{
+		`sum(stddev by (app) (X))`,
+		`topk(2, stdvar by (app) (X))`,
+		`stddev(topk(3, X))`,
+		`sum(sort_desc(stddev by (app) (X)))`,
+		`max(stddev without (host) (X))`,
+		`label_replace(stddev by (app) (X), "a", "$1", "app", "(.*)")`,
+	}
+)
+
+// nestedQueries are the differential's queries over nestedFixture and the unwraps over theirs.
 func nestedQueries(t *testing.T) []metricQuery {
 	t.Helper()
 	fix := nestedFixture()
@@ -87,6 +104,20 @@ func nestedQueries(t *testing.T) []metricQuery {
 				}
 				out = append(out, metricQuery{q: q, id: queryID("logql", q), plan: p, fix: fix, reqs: metricRequests(q, firstRangeOf(p.Root))})
 			}
+		}
+	}
+	unwrapped := unwrapDroppedFixture()
+	for _, x := range nestedUnwrapOperands {
+		for _, shape := range nestedUnwrapShapes {
+			q := strings.ReplaceAll(shape, "X", x)
+			p, err := planOfText(q)
+			if err != nil {
+				t.Fatalf("%s: %v", q, err)
+			}
+			if _, nest := lower.NestedEvaluated(p.Root); !nest {
+				t.Fatalf("%s: not a nest the route serves", q)
+			}
+			out = append(out, metricQuery{q: q, id: queryID("logql", q), plan: p, fix: unwrapped, reqs: metricRequests(q, firstRangeOf(p.Root))})
 		}
 	}
 	return out
