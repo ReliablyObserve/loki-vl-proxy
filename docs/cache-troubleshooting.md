@@ -50,7 +50,13 @@ sum by (outcome) (
 
 Eligibility exclusions are `disabled`, `drilldown_profile`, `mixed_parsers`,
 `shape`, `bounds` and `phase`. An exclusion is not a lookup miss. Admission
-rejections are `canceled`, `error`, `oversize`, `headers` or `evaluator`.
+rejections are `canceled`, `error`, `oversize`, `budget`, `headers` or `evaluator`.
+`oversize` is an answer above `-backend-max-buffered-response-bytes` plus
+`-query-range-steps-oversize-bytes`; `budget` is an answer that would fit but
+found that budget (answer bytes above the buffered limit, held at once on the
+replica) taken by other requests. Both write the answer as always and keep no
+steps; `-query-range-steps-oversize-bytes=1` restores the earlier behaviour of
+keeping nothing above the buffered limit.
 `evaluator` means the route did not certify a complete per-step answer: native
 stats/field routes and truncated Drilldown results can use other caches, but
 must not be treated as complete retained points. These fixed labels are

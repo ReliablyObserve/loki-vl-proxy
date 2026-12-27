@@ -1313,6 +1313,31 @@ func buildBoundedBareParserMetric(ctx context.Context, series []bareParserMetric
 
 // buildBoundedBareParserMetricStream is buildBoundedBareParserMetric whose matrix past the buffered bound streams
 // (encodeBinarySeries): every limit is checked as the points are built, before the first byte.
+// bareParserSeriesRank is the place of each series in Prometheus' label order, the order Loki writes a matrix in (label
+// by label, name then value; a shorter prefix first), ties in reading order. The answer then lists its series the same
+// whichever window read them, so the settled steps of one request merge into another's (root-sum-rows).
+func bareParserSeriesRank(series []bareParserMetricSeries) []int {
+	pairs := make([][][2]string, len(series))
+	for i, s := range series {
+		ps := make([][2]string, 0, len(s.metric))
+		for name, value := range s.metric {
+			ps = append(ps, [2]string{name, value})
+		}
+		slices.SortFunc(ps, func(a, b [2]string) int { return strings.Compare(a[0], b[0]) })
+		pairs[i] = ps
+	}
+	order := make([]int, len(series))
+	for i := range order {
+		order[i] = i
+	}
+	slices.SortStableFunc(order, func(a, b int) int { return compareQueryStepsLabels(pairs[a], pairs[b]) })
+	rank := make([]int, len(series))
+	for r, i := range order {
+		rank[i] = r
+	}
+	return rank
+}
+
 func buildBoundedBareParserMetricStream(ctx context.Context, series []bareParserMetricSeries, start, end, step int64, spec bareParserMetricCompatSpec, isRange bool, stream *answerStream) ([]byte, error) {
 	distance := time.Unix(0, end).Sub(time.Unix(0, start))
 	if step <= 0 || end < start || distance == time.Duration(math.MaxInt64) {
@@ -1324,6 +1349,7 @@ func buildBoundedBareParserMetricStream(ctx context.Context, series []bareParser
 	ctx = binaryEvaluationContext(ctx)
 	budget := binaryOutputBudget(ctx)
 	result := make(map[string]*binaryMatchedSeries, len(series))
+	rank := bareParserSeriesRank(series)
 	for index, entry := range series {
 		if err := checkBinaryOutputLabels(ctx, entry.metric); err != nil { // checks cancellation too
 			return nil, err
@@ -1356,7 +1382,7 @@ func buildBoundedBareParserMetricStream(ctx context.Context, series []bareParser
 			evaluation += step
 		}
 		if len(out.points) > 0 {
-			result[strconv.Itoa(index)] = out
+			result[fmt.Sprintf("%010d", rank[index])] = out
 		}
 	}
 	resultType := "vector"

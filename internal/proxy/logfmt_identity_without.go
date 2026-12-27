@@ -339,7 +339,7 @@ func (p *Proxy) serveWithoutPastBound(w http.ResponseWriter, r *http.Request, qu
 
 // writeIdentityLeafFold builds res's pending fold (identityLeafFold.pending) where the query's answer is written: an
 // answer past the buffered bound streams to the client once the request's series limit, held on the answer's own
-// series as Loki holds it, lets it, and is not kept as settled steps (the steps keep no answer past the bound). done
+// series as Loki holds it, lets it, and is not kept as settled steps (its route is armed for an answer held whole only). done
 // is true when the answer or its error was written; otherwise res holds the answer, within the bound, for the caller
 // to write as any other.
 func (p *Proxy) writeIdentityLeafFold(w http.ResponseWriter, r *http.Request, res *bufferedResponseWriter) (int, bool) {

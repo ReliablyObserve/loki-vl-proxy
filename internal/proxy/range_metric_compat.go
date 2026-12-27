@@ -2306,6 +2306,7 @@ func (p *Proxy) collectRangeMetricSamples(ctx context.Context, baseQuery string,
 	// A metric checked for JSON parser errors marks the lines VictoriaLogs
 	// cannot vouch for in the same read; the mark is taken off each row below.
 	jsonCheck := jsonErrorCheckFrom(ctx)
+	baseQuery = unwrapCheckFrom(ctx).legacyNumericSumRows(baseQuery)
 	params.Set("query", jsonCheck.rawRowsQuery(baseQuery)+" | limit "+strconv.Itoa(rowLimit+1))
 	if err := p.precheckRawMetricRows(ctx, precheckQuery, params, end.Sub(start), rowLimit); err != nil {
 		return nil, err
@@ -3309,20 +3310,31 @@ func hitsRangeMetricSeriesBounded(manualFunc string, series map[string]manualSer
 	return hitsRangeMetricSeriesStreamed(manualFunc, series, start, end, step, window, maxBytes, sink, ctx, maxPoints, nil, ctx)
 }
 
+// hitsMatrixOutput reserves space only for series the builder will keep.
+// An active stream writes each series immediately. A fold keeps its own groups.
+func hitsMatrixOutput(ctx context.Context, stream *answerStream, sink *matrixFoldSink, maxBytes, series int) (answerBudget, []map[string]interface{}) {
+	budget := answerBudget{max: stream.threshold(maxBytes), stream: stream, ctx: ctx}
+	if stream != nil && stream.started {
+		budget.max = math.MaxInt
+		return budget, nil
+	}
+	if sink != nil {
+		return budget, nil
+	}
+	return budget, make([]map[string]interface{}, 0, series)
+}
+
 // hitsRangeMetricSeriesStreamed is hitsRangeMetricSeriesBounded; with stream (and no sink), an answer whose
 // encoding passes maxBytes is not refused: the series encoded so far are written to the stream, and every further
 // series is written to it as it is encoded (answer_stream.go).
 func hitsRangeMetricSeriesStreamed(manualFunc string, series map[string]manualSeriesSamples, start, end time.Time, step, window time.Duration, maxBytes int, sink *matrixFoldSink, ctx context.Context, maxPoints int, stream *answerStream, held context.Context) ([]map[string]interface{}, error) {
-	w, err := newHitsSeriesWriter(manualFunc, start, end, step, window, maxBytes, sink, ctx, maxPoints, stream, held)
-	if err != nil {
-		return nil, err
-	}
 	keys := hitsSeriesKeysInOrder(series)
 	// The folded rows of a parser's series identity join each group after its series one by one: a mean over the
 	// series is NaN when a finite series follows an infinite one, and the folded series are finite.
 	keys, foldedKeys := splitFoldedKeys(keys, series)
-	if sink == nil {
-		w.results = make([]map[string]interface{}, 0, len(keys))
+	w, err := newHitsSeriesWriter(manualFunc, start, end, step, window, maxBytes, sink, ctx, maxPoints, stream, held, len(keys))
+	if err != nil {
+		return nil, err
 	}
 	for _, key := range keys {
 		if err := w.write(key, series[key]); err != nil {
@@ -3356,9 +3368,9 @@ type hitsSeriesWriter struct {
 	results []map[string]interface{}
 }
 
-func newHitsSeriesWriter(manualFunc string, start, end time.Time, step, window time.Duration, maxBytes int, sink *matrixFoldSink, ctx context.Context, maxPoints int, stream *answerStream, held context.Context) (*hitsSeriesWriter, error) {
-	w := &hitsSeriesWriter{budget: answerBudget{max: stream.threshold(maxBytes), stream: stream, ctx: held}, stream: stream,
-		sink: sink, ctx: ctx, maxPoints: maxPoints, step: step, window: window, windowNS: window.Nanoseconds(), windowSec: window.Seconds(),
+// newHitsSeriesWriter writes about series series (hitsMatrixOutput reserves room for them where the answer keeps them).
+func newHitsSeriesWriter(manualFunc string, start, end time.Time, step, window time.Duration, maxBytes int, sink *matrixFoldSink, ctx context.Context, maxPoints int, stream *answerStream, held context.Context, series int) (*hitsSeriesWriter, error) {
+	w := &hitsSeriesWriter{stream: stream, sink: sink, ctx: ctx, maxPoints: maxPoints, step: step, window: window, windowNS: window.Nanoseconds(), windowSec: window.Seconds(),
 		startNS: start.UnixNano(), endNS: end.UnixNano(), stepNS: step.Nanoseconds()}
 	if ctx != nil {
 		if err := ctx.Err(); err != nil {
@@ -3370,6 +3382,7 @@ func newHitsSeriesWriter(manualFunc string, start, end time.Time, step, window t
 	w.manualFunc, w.zero = hitsWindowFunction(manualFunc)
 	w.mergedUnwrap = unwrapBucketAgg(w.manualFunc) != ""
 	w.expectedBuckets = min(int(end.Sub(start)/step)+1, 32768) // pre-size cap; appends grow beyond it
+	w.budget, w.results = hitsMatrixOutput(held, stream, sink, maxBytes, series)
 	return w, nil
 }
 

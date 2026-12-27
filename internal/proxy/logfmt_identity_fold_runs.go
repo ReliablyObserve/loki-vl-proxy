@@ -204,7 +204,7 @@ func writeIdentityFoldRuns(fn string, runs *identityFoldRuns, start, end time.Ti
 	if err := check(groups); err != nil {
 		return nil, err
 	}
-	w, err := newHitsSeriesWriter(fn, start, end, step, window, maxBytes, nil, nil, 0, stream, context.Background())
+	w, err := newHitsSeriesWriter(fn, start, end, step, window, maxBytes, nil, nil, 0, stream, context.Background(), groups)
 	if err != nil {
 		return nil, err
 	}

@@ -83,6 +83,20 @@ func newJSONVolumeRouteProxyWithLimits(t *testing.T, rowLimit, seriesLimit int) 
 // configuration adjusted by set (a series limit, a row limit).
 func newJSONVolumeRouteProxyWithConfig(t *testing.T, set func(*proxy.Config)) (string, *vlQueryRecorder) {
 	t.Helper()
+	return newJSONVolumeRouteProxyServing(t, set, false)
+}
+
+// newJSONVolumeRouteProxyDeterministic is newJSONVolumeRouteProxy with every request marked
+// proxy.WithDeterministicProbes: the probes of a request all run out, so the recorder counts each of them. Unmarked, the
+// first risky verdict cancels the probes beside it, and a probe cancelled before it reached the recorder is not counted
+// (1 in 25 requests on v1.49.0 and on v1.56.0, main included).
+func newJSONVolumeRouteProxyDeterministic(t *testing.T) (string, *vlQueryRecorder) {
+	t.Helper()
+	return newJSONVolumeRouteProxyServing(t, func(*proxy.Config) {}, true)
+}
+
+func newJSONVolumeRouteProxyServing(t *testing.T, set func(*proxy.Config), deterministic bool) (string, *vlQueryRecorder) {
+	t.Helper()
 	target, err := url.Parse(vlURL)
 	if err != nil {
 		t.Fatal(err)
@@ -136,7 +150,13 @@ func newJSONVolumeRouteProxyWithConfig(t *testing.T, set func(*proxy.Config)) (s
 	mux := http.NewServeMux()
 	p.RegisterProxyRoutes(mux)
 	p.RegisterMetricsRoute(mux)
-	server := httptest.NewServer(mux)
+	var handler http.Handler = mux
+	if deterministic {
+		handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			mux.ServeHTTP(w, r.WithContext(proxy.WithDeterministicProbes(r.Context())))
+		})
+	}
+	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
 	return server.URL, rec
 }
