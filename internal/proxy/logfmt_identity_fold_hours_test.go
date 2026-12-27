@@ -22,6 +22,7 @@ type foldHoursFixture struct {
 	front *httptest.Server
 	mu    sync.Mutex
 	reads []string
+	all   int // every request VictoriaLogs answered
 }
 
 func newFoldHoursFixture(t *testing.T, line func(k int64) string, distinct int64) *foldHoursFixture {
@@ -35,6 +36,17 @@ func newFoldHoursFixture(t *testing.T, line func(k int64) string, distinct int64
 		body, _ := io.ReadAll(r.Body)
 		r.Body = io.NopCloser(bytes.NewReader(body))
 		form, _ := url.ParseQuery(string(body))
+		f.mu.Lock()
+		f.all++
+		f.mu.Unlock()
+		if q := form.Get("query"); r.URL.Path == "/select/logsql/query" && strings.Contains(q, `_msg:~"="`) && strings.Contains(q, " limit 1 ") {
+			// The key witness, answered as VictoriaLogs does: a line with "=" and the times of the rows it found, so the
+			// verdict is kept and a repeat does not ask it again (every line of these fixtures but the empty ones has one).
+			from, _ := parseVLStatsTime(form.Get("start"))
+			to, _ := parseVLStatsTime(form.Get("end"))
+			fmt.Fprintf(w, `{"n":"1","t":%q,"t0":%q}`+"\n", time.Unix(0, to-1).UTC().Format(time.RFC3339Nano), time.Unix(0, from).UTC().Format(time.RFC3339Nano))
+			return
+		}
 		if r.URL.Path == "/select/logsql/stats_query_range" && strings.Contains(form.Get("query"), "_msg) count() as c") {
 			from, _ := parseVLStatsTime(form.Get("start"))
 			to, _ := parseVLStatsTime(form.Get("end"))
@@ -48,13 +60,15 @@ func newFoldHoursFixture(t *testing.T, line func(k int64) string, distinct int64
 	return f
 }
 
-// proxy is a proxy on the front, its extent cache (and so the kept buckets) on or off.
-func (f *foldHoursFixture) proxy(extents bool) *Proxy {
+// proxy is a proxy on the front, its extent cache (and so the kept buckets) on or off; a buffered bound above zero
+// streams an answer past it (one neither the response cache nor the settled steps keep).
+func (f *foldHoursFixture) proxy(extents bool, buffered int) *Proxy {
 	f.t.Helper()
 	p, err := New(Config{BackendURL: f.front.URL, Cache: cache.New(60*time.Second, 1000), LogLevel: "error",
 		LabelStyle: LabelStyleUnderscores, MetadataFieldMode: MetadataFieldModeTranslated, MaxStatsQuerySeries: 100,
 		QueryRangeFreshness: 10 * time.Minute, QueryRangeHistoryCacheTTL: 24 * time.Hour,
-		QueryRangeExtentCache: extents, QueryRangeExtentCacheTTL: time.Hour})
+		QueryRangeExtentCache: extents, QueryRangeExtentCacheTTL: time.Hour,
+		ExecutionLimits: ExecutionLimitsConfig{BackendMaxBufferedResponseBytes: buffered}})
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -66,7 +80,7 @@ func (f *foldHoursFixture) proxy(extents bool) *Proxy {
 func (f *foldHoursFixture) ask(p *Proxy, q, tenant string, end time.Time) (int, string, []string) {
 	f.t.Helper()
 	f.mu.Lock()
-	f.reads = nil
+	f.reads, f.all = nil, 0
 	f.mu.Unlock()
 	params := url.Values{"query": {q}, "start": {fmt.Sprint(end.Add(-time.Hour).UnixNano())}, "end": {fmt.Sprint(end.UnixNano())}, "step": {"60"}}
 	req := httptest.NewRequest(http.MethodGet, "/loki/api/v1/query_range?"+params.Encode(), nil)
@@ -87,8 +101,9 @@ func (f *foldHoursFixture) ask(p *Proxy, q, tenant string, end time.Time) (int, 
 
 // A busy sum without keeps its settled buckets: a repeated window sends no line read, a window moved forward or back
 // reads only the minutes no earlier read holds, and every answer is the one a proxy without kept buckets gives the
-// same window, for a count and for a byte rate (whose buckets of empty lines are kept too). Another tenant reads its
-// own window whole.
+// same window, for a count and for a byte rate (whose buckets of empty lines are kept too), its answer held or
+// streamed. A repeat once the stored-fields proof is gone asks VictoriaLogs nothing; streamed, it is answered from the
+// kept buckets. Another tenant reads its own window whole.
 //
 // conformance: semantics/logfmt-identity-without-busy-service
 func TestLogfmtIdentityWithoutKeepsSettledBuckets(t *testing.T) {
@@ -100,15 +115,21 @@ func TestLogfmtIdentityWithoutKeepsSettledBuckets(t *testing.T) {
 		return fmt.Sprintf("id=%d path=/x", k%distinct)
 	}
 	end := time.Now().Add(-3 * time.Hour).Truncate(time.Hour)
-	for _, q := range []string{
-		`sum without (app) (count_over_time({app="a"} | logfmt [5m]))`,
-		`sum without (app) (bytes_rate({app="a"} | logfmt [5m]))`,
+	for _, c := range []struct {
+		q        string
+		buffered int
+	}{
+		{`sum without (app) (count_over_time({app="a"} | logfmt [5m]))`, 0},
+		{`sum without (app) (bytes_rate({app="a"} | logfmt [5m]))`, 0},
+		{`sum without (app) (count_over_time({app="a"} | logfmt [5m]))`, 64 << 10},
+		{`sum without (app) (bytes_rate({app="a"} | logfmt [5m]))`, 64 << 10},
 	} {
-		t.Run(q, func(t *testing.T) {
+		q := c.q
+		t.Run(fmt.Sprintf("%s buffered %d", q, c.buffered), func(t *testing.T) {
 			f := newFoldHoursFixture(t, line, distinct)
-			kept := f.proxy(true)
+			kept := f.proxy(true, c.buffered)
 			alone := func(at time.Time) string {
-				code, body, _ := f.ask(f.proxy(false), q, "", at)
+				code, body, _ := f.ask(f.proxy(false, c.buffered), q, "", at)
 				if code != http.StatusOK || !strings.Contains(body, `"id":"`) {
 					t.Fatalf("asked alone at %v: %d %.300s", at, code, body)
 				}
@@ -120,12 +141,25 @@ func TestLogfmtIdentityWithoutKeepsSettledBuckets(t *testing.T) {
 				reads int
 			}{
 				{"cold", end, 1},
+				{"repeat without the stored-fields proof", end, 0},
 				{"repeat", end, 0},
 				{"moved forward", end.Add(3 * time.Minute), 1},
 				{"moved back", end.Add(-2 * time.Minute), 1},
 				{"repeat moved", end.Add(3 * time.Minute), 0},
 			} {
+				hits := internalOperationCount(kept, "identity_fold_hours", "hit")
+				if step.name == "repeat without the stored-fields proof" {
+					// The proof lives two minutes; a repeat once it is gone still asks VictoriaLogs nothing.
+					kept.cache.InvalidatePrefix("identity_stored_held:")
+				}
 				code, body, reads := f.ask(kept, q, "", step.at)
+				sent := f.all
+				if step.reads == 0 && sent != 0 {
+					t.Fatalf("%s: %d requests to VictoriaLogs, want none", step.name, sent)
+				}
+				if got := internalOperationCount(kept, "identity_fold_hours", "hit"); step.name == "repeat without the stored-fields proof" && got != hits+1 {
+					t.Fatalf("%s: identity_fold_hours hits %v -> %v, want the answer from the kept buckets", step.name, hits, got)
+				}
 				if code != http.StatusOK || body != alone(step.at) {
 					t.Fatalf("%s: %d\n%.400s\nasked alone:\n%.400s", step.name, code, body, alone(step.at))
 				}
@@ -158,9 +192,9 @@ func TestLogfmtIdentityWithoutKeepsNoBucketsOfAnError(t *testing.T) {
 	const q = `sum without (app) (count_over_time({app="a"} | logfmt [5m]))`
 	end := time.Now().Add(-3 * time.Hour).Truncate(time.Hour)
 	f := newFoldHoursFixture(t, line, distinct)
-	kept := f.proxy(true)
+	kept := f.proxy(true, 0)
 	code, first, reads := f.ask(kept, q, "", end)
-	_, alone, _ := f.ask(f.proxy(false), q, "", end)
+	_, alone, _ := f.ask(f.proxy(false, 0), q, "", end)
 	if code != http.StatusBadRequest || first != alone || len(reads) == 0 {
 		t.Fatalf("first: %d %.300s, asked alone %.300s, reads %v", code, first, alone, reads)
 	}

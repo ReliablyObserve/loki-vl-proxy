@@ -122,7 +122,7 @@ func (p *Proxy) fetchLogfmtIdentityLines(ctx context.Context, plan *queryplan.Pl
 		hours = p.identityFoldHoursFor(ctx, identityLeafFoldOf(ctx), params, grid, fetchStart)
 	}
 	var early *logfmtIdentityEarlyRead
-	if read {
+	if read && !hours.heldAll() {
 		b := identityLineBound{selector: selector, params: params, from: from, to: to, heldGroups: heldGroups, early: none && hours.whole()}
 		verdict := p.boundIdentityLines(ctx, lim, b, fetchStart, fetchEnd)
 		early, held = verdict.early, verdict.held

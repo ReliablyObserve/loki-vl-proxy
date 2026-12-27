@@ -122,6 +122,13 @@ func (h *identityFoldHours) whole() bool {
 	return h == nil || h.read && h.span == [2]int64{h.first, h.last}
 }
 
+// heldAll reports whether the stored buckets hold the whole window: nothing is read, so neither the bound nor the
+// stored-fields proof is asked again. Every stored bucket was read under both, is older than the freshness horizon
+// and keeps the series limit as it is folded in (addStored), so the answer is the one those reads gave.
+func (h *identityFoldHours) heldAll() bool {
+	return h != nil && !h.read
+}
+
 // readParams are the line read's arguments for the span (params when it is the whole window).
 func (h *identityFoldHours) readParams(params url.Values) url.Values {
 	if h.whole() {
