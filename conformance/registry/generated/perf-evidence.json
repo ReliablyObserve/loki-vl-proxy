@@ -173576,6 +173576,7 @@
       "warm_p50": 0.005
     }
   ],
+  "semantics/unwrap-stream-label-dropped-from-series": [],
   "semantics/unwrap-sum-without-collapses": [
     {
       "baseline": "release",
