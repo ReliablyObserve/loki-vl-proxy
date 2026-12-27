@@ -69,6 +69,12 @@ markdown); an open, owner-kept, documented or upstream case left with no cluster
 status is never changed by the script. It refuses a run with no cluster, a partial run or a corpus source that sent
 no request.
 
+The same ownership rule runs with the unit tests: `TestParityDiscoveryClustersHaveOneOwner` (`test/registry`) fails
+while a cluster of `parity-discovery.json` is claimed by no case or by more than one, or a case claims a cluster the
+run does not hold. It reports the same problems as `parity_gaps.py --check`. The refresh pull request therefore fails
+the required `test` check until every new cluster has a case. The conformance job also checks this, but it runs
+after the unit tests and is not a required check.
+
 ## Corpus breadth
 
 The corpus is the same size or larger than the one that read Loki's test files (the run of 2026-11-07, kept as
@@ -80,7 +86,7 @@ The corpus is the same size or larger than the one that read Loki's test files (
 | Loki's test files (retired) | 3,592 | 0 |
 | Loki's documentation examples | 0 | 162 (81 entries) |
 | grammar sweep | 0 | 4,946 (2,473 entries) |
-| repository cases | 3,362 | 4,970 (2,485 entries) |
+| repository cases | 3,362 | 5,010 (2,505 entries) |
 | seeded sweep from Loki's own labels, fields and metadata | 5,484 | built live, the same code |
 | Grafana's own requests | 493 | captured live, the same code |
 

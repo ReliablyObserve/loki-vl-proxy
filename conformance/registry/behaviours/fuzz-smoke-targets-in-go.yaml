@@ -1,0 +1,42 @@
+id: fuzz-smoke-targets-in-go
+kind: architecture
+title: The fuzz smoke target list, its shards, its skip keys and the check of its inputs list are a Go command
+
+loki: |
+  Not a Loki surface: the proxy's own CI tooling.
+
+victorialogs: |
+  Not a VictoriaLogs surface.
+
+proxy: |
+  The fuzz targets are listed in scripts/ci/fuzz_smoke_targets.tsv and split over the fuzz-smoke-shard matrix. The Go
+  command test/fuzzsmoke checks that every Fuzz function of the tree is accounted for and sharded once (`check`), runs
+  one shard and skips a target whose content key a green run recorded (`run --allow-skip`), checks the inputs list
+  against the files a seed run of each listed package reads (`verify`), and prints the rows of some packages for
+  scripts/ci/preflight.sh (`targets`). A target's key covers the Go version and platform, go.mod and go.sum, the
+  directories the test binary is built from, the tool's own source and the target's row; a package whose code can read
+  outside its directories is keyed on the whole tracked tree unless the inputs list names it.
+
+implementation:
+  - test/fuzzsmoke/main.go
+  - test/fuzzsmoke/registry.go
+  - test/fuzzsmoke/key.go
+  - test/fuzzsmoke/verify.go
+  - test/fuzzsmoke/run.go
+  - test/fuzzsmoke/pytext.go
+
+decisions:
+  - id: fuzz-smoke-in-go
+    chosen: 'the fuzz smoke tool is a Go command; the keys share the answers of the go tool and of each directory'
+    over: [the Python script that computed every key from scratch, one go list and three go env calls per target]
+    why: |
+      On a pull request each of the eight shards computes a key for each of its targets before it may skip one. The
+      script read the whole closure of a package for every target, again and again, and asked the go tool three
+      questions per target. The Go command asks each question once per package or per run and hashes each directory
+      once, and gives every key the script gave, byte for byte, on recorded and hostile inputs. Tests and tooling in
+      Go, not Python: the script's unit tests (28.7 s of the lint job, 21 s of them the inputs-list check) became Go
+      tests and a lint step that builds four packages at a time (12.1 s).
+    evidence: 'p50 of 7 on one macOS arm64 laptop, go1.27.5, Python 3.14.4, 2026-12-26: keys of shard 7 (35 targets) 26.14 s script, 5.75 s Go command; inputs-list check 21.0 s script, 12.1 s Go; script unit tests 28.7 s removed from the lint job, Go tests of the command 11 s added to a unit shard (replay 1.1 s); CI measured 17.2 s of key time on shard 7 of run 51787646652'
+    code: [test/fuzzsmoke/key.go]
+    tests: [TestReplayAgainstTheRecordedPython, TestLiveKeysEqualThePythonKeys]
+    quality: 'Every key, printed line, ledger byte and check message equals what the script gave on each recorded input; the keys of all 285 targets of the repository equal the script keys (live proof).'

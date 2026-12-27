@@ -7,9 +7,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- A range query over `sort` or `sort_desc` now answers its series in label order, as Loki does, not ordered by their
+  last value: `sort` and `sort_desc` rank the elements of one step's vector and never reorder a range answer's series.
+  Instant queries still rank by value.
+
 ### Fixed
 
+- A range function over an unwrapped stream label (`sum_over_time({app="a"} | unwrap pod [5m])` and `rate`, `avg`,
+  `max`, `min`, `quantile` and `first_over_time`) answers series without that label, as Loki does, and two streams that
+  differ only in it are one series whose samples are merged. Before, every series kept the label and the pair was two
+  series. The streams are merged in VictoriaLogs by one pipe ahead of the stats, so the answer is smaller: on 500k rows
+  over 40 streams the read took 17 ms against 16 ms and the response 11.5 KB against 55 KB. A function alone, a `by`
+  over the stream, an outer `count` or `avg` and `quantile_over_time` over a stream without a level label (whose
+  detected level was `unknown`) answer as Loki on every window, step and moved range.
+- An exact repeat of a `sort`, `sort_desc`, `stddev` or `stdvar` over a range function no longer asks VictoriaLogs
+  again (it sent two requests, now none), and a moved window under a step shorter than the range reads only the steps it
+  does not hold; a window moved by whole steps under a step equal to or over the range reads only the new buckets.
 - The compatibility registry now tracks 74 differences from the December 26 comparison with Loki as open cases. Query responses are unchanged.
+
+- A push the peer-cache replay takes from the push buffer now enters the pending count as the buffer gives it up, and
+  one it puts back leaves the count as the buffer holds it again, both under the buffer's lock. For a moment a replayed
+  push was counted nowhere, so a fleet waiting for the count to reach 0 could go on while it was still being sent.
+
+## [2.498.0] - 2026-12-26
+
+### Fixed
+
 - The size of the parts a pattern state snapshot is cached in is a setting of the proxy instead of a package variable, so a test that changes it no longer races with a snapshot written in the background. The answers and the size used by default (4 MiB) are unchanged.
 - A peer-cache push that goes to the push buffer now leaves the pending count (`PushesPending`) inside the buffer's
   own lock, as the buffer takes it. For a moment a reader could see every push in the buffer while one of them was
