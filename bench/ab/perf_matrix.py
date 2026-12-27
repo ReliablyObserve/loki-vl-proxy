@@ -73,6 +73,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from answers import DETECTED_LISTS, correctness_endpoint, correctness_spelling, metadata_endpoint, metadata_schema, query_rejection, strict_json, strict_options  # noqa: E402
 import report  # noqa: E402
+import over2x  # noqa: E402  (after report: it puts conformance/scripts first on the path)
 from bench.parity import differ  # noqa: E402
 from selection import load_shapes, query_lookback  # noqa: E402
 from bench.visual.vio import error_text  # noqa: E402
@@ -972,6 +973,10 @@ def first_window_correctness(responses, shape, rng, query, secs, step, end, targ
         if reread_gate or lower_points(decoded, builds):
             proof["lower_reference_reread"], again = lower_reference_reread(
                 targets, shape, query, secs, step, end, tenant, timeout, decoded, builds)
+            if not reread_gate:
+                rule = read_again_replaces(ref.get("body_sha256"), proof["lower_reference_reread"])
+                proof["lower_reference_reread"]["replaces_first_read"] = rule
+                reread_gate = rule["replace"]
             if reread_gate:
                 reread_facets = {
                     name: answer_diff(endpoint, again["status"], again["decoded"], responses[name]["reply"][0], parsed, (end, step),
@@ -989,17 +994,19 @@ def first_window_correctness(responses, shape, rng, query, secs, step, end, targ
 # verdict, equal to the second the row says "same" and the proof carries "reference_unstable" with both digests; equal to
 # neither (including a Loki that never settles on what the builds answer) the first-read verdict and facets stay.
 def reread_verdict(first_digest, again_digest, first_facets, again_facets):
-    """(state, facets) for one build. state: "stable" (the two reads are the same bytes), "matches-reread",
-    "differs" (equals neither read) or "unavailable" (no second read). facets: the facets the build is held to."""
-    if again_facets is None or again_digest is None:
-        return "unavailable", first_facets
-    if first_digest == again_digest:
-        return "stable", first_facets
-    if not first_facets:
-        return "matches-first", first_facets
-    if not again_facets:
-        return "matches-reread", again_facets
-    return "differs", first_facets
+    """(state, facets) for one build. state: "stable" (the two reads are the same bytes), "matches-first",
+    "matches-reread", "differs" (equals neither read) or "unavailable" (no second read). facets: the facets the build
+    is held to. The decision is Go (bench/ab/gate.RereadVerdict); this is its adapter."""
+    out = over2x.gate_op({"op": "reread_verdict", "first_digest": first_digest, "again_digest": again_digest,
+                          "first_facets": first_facets, "again_facets": again_facets})
+    return out["state"], out["facets"]
+
+
+def read_again_replaces(first_digest, evidence):
+    """The Go rule (bench/ab/gate.ReadAgainReplaces) for a shape without "reference_reread": Loki's second read stands in
+    for the first only when Loki's own statistics show the first read processed fewer lines and the second equals both
+    builds where the first was lower. {"replace": bool, "reason": str}."""
+    return over2x.gate_op({"op": "reread_replaces", "first_digest": first_digest, "evidence": evidence})
 
 
 def apply_reference_reread(proof, first_ref, again, reread_facets, shape):

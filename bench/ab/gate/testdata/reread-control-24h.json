@@ -1,0 +1,983 @@
+{
+ "builds": {
+  "base": {
+   "kinds": [
+    "points",
+    "values"
+   ],
+   "parity_vs_reference": "differs"
+  },
+  "pr": {
+   "kinds": [
+    "points",
+    "values"
+   ],
+   "parity_vs_reference": "differs"
+  }
+ },
+ "evidence": {
+  "first_points": [
+   [
+    "{\"detected_level\": \"debug\"}",
+    "1798261320",
+    "46",
+    {
+     "base": "374",
+     "pr": "374"
+    }
+   ],
+   [
+    "{\"detected_level\": \"error\"}",
+    "1798261320",
+    "46",
+    {
+     "base": "177",
+     "pr": "177"
+    }
+   ],
+   [
+    "{\"detected_level\": \"info\"}",
+    "1798261320",
+    "856",
+    {
+     "base": "3471",
+     "pr": "3471"
+    }
+   ],
+   [
+    "{\"detected_level\": \"warn\"}",
+    "1798261320",
+    "167",
+    {
+     "base": "954",
+     "pr": "954"
+    }
+   ],
+   [
+    "{\"detected_level\": \"debug\"}",
+    "1798261380",
+    null,
+    {
+     "base": "289",
+     "pr": "289"
+    }
+   ],
+   [
+    "{\"detected_level\": \"error\"}",
+    "1798261380",
+    null,
+    {
+     "base": "128",
+     "pr": "128"
+    }
+   ],
+   [
+    "{\"detected_level\": \"info\"}",
+    "1798261380",
+    null,
+    {
+     "base": "2646",
+     "pr": "2646"
+    }
+   ],
+   [
+    "{\"detected_level\": \"warn\"}",
+    "1798261380",
+    null,
+    {
+     "base": "777",
+     "pr": "777"
+    }
+   ],
+   [
+    "{\"detected_level\": \"debug\"}",
+    "1798261440",
+    null,
+    {
+     "base": "359",
+     "pr": "359"
+    }
+   ],
+   [
+    "{\"detected_level\": \"error\"}",
+    "1798261440",
+    null,
+    {
+     "base": "150",
+     "pr": "150"
+    }
+   ],
+   [
+    "{\"detected_level\": \"info\"}",
+    "1798261440",
+    null,
+    {
+     "base": "3295",
+     "pr": "3295"
+    }
+   ],
+   [
+    "{\"detected_level\": \"warn\"}",
+    "1798261440",
+    null,
+    {
+     "base": "960",
+     "pr": "960"
+    }
+   ],
+   [
+    "{\"detected_level\": \"debug\"}",
+    "1798261500",
+    null,
+    {
+     "base": "387",
+     "pr": "387"
+    }
+   ],
+   [
+    "{\"detected_level\": \"error\"}",
+    "1798261500",
+    null,
+    {
+     "base": "176",
+     "pr": "176"
+    }
+   ],
+   [
+    "{\"detected_level\": \"info\"}",
+    "1798261500",
+    null,
+    {
+     "base": "3550",
+     "pr": "3550"
+    }
+   ],
+   [
+    "{\"detected_level\": \"warn\"}",
+    "1798261500",
+    null,
+    {
+     "base": "1025",
+     "pr": "1025"
+    }
+   ],
+   [
+    "{\"detected_level\": \"debug\"}",
+    "1798261560",
+    null,
+    {
+     "base": "362",
+     "pr": "362"
+    }
+   ],
+   [
+    "{\"detected_level\": \"error\"}",
+    "1798261560",
+    null,
+    {
+     "base": "172",
+     "pr": "172"
+    }
+   ],
+   [
+    "{\"detected_level\": \"info\"}",
+    "1798261560",
+    null,
+    {
+     "base": "3354",
+     "pr": "3354"
+    }
+   ],
+   [
+    "{\"detected_level\": \"warn\"}",
+    "1798261560",
+    null,
+    {
+     "base": "929",
+     "pr": "929"
+    }
+   ],
+   [
+    "{\"detected_level\": \"debug\"}",
+    "1798261620",
+    null,
+    {
+     "base": "374",
+     "pr": "374"
+    }
+   ],
+   [
+    "{\"detected_level\": \"error\"}",
+    "1798261620",
+    null,
+    {
+     "base": "191",
+     "pr": "191"
+    }
+   ],
+   [
+    "{\"detected_level\": \"info\"}",
+    "1798261620",
+    null,
+    {
+     "base": "3455",
+     "pr": "3455"
+    }
+   ],
+   [
+    "{\"detected_level\": \"warn\"}",
+    "1798261620",
+    null,
+    {
+     "base": "956",
+     "pr": "956"
+    }
+   ],
+   [
+    "{\"detected_level\": \"debug\"}",
+    "1798261680",
+    null,
+    {
+     "base": "383",
+     "pr": "383"
+    }
+   ],
+   [
+    "{\"detected_level\": \"error\"}",
+    "1798261680",
+    null,
+    {
+     "base": "171",
+     "pr": "171"
+    }
+   ],
+   [
+    "{\"detected_level\": \"info\"}",
+    "1798261680",
+    null,
+    {
+     "base": "3562",
+     "pr": "3562"
+    }
+   ],
+   [
+    "{\"detected_level\": \"warn\"}",
+    "1798261680",
+    null,
+    {
+     "base": "976",
+     "pr": "976"
+    }
+   ],
+   [
+    "{\"detected_level\": \"debug\"}",
+    "1798261740",
+    null,
+    {
+     "base": "337",
+     "pr": "337"
+    }
+   ],
+   [
+    "{\"detected_level\": \"error\"}",
+    "1798261740",
+    null,
+    {
+     "base": "158",
+     "pr": "158"
+    }
+   ],
+   [
+    "{\"detected_level\": \"info\"}",
+    "1798261740",
+    null,
+    {
+     "base": "3070",
+     "pr": "3070"
+    }
+   ],
+   [
+    "{\"detected_level\": \"warn\"}",
+    "1798261740",
+    null,
+    {
+     "base": "914",
+     "pr": "914"
+    }
+   ],
+   [
+    "{\"detected_level\": \"debug\"}",
+    "1798261800",
+    null,
+    {
+     "base": "381",
+     "pr": "381"
+    }
+   ],
+   [
+    "{\"detected_level\": \"error\"}",
+    "1798261800",
+    null,
+    {
+     "base": "172",
+     "pr": "172"
+    }
+   ],
+   [
+    "{\"detected_level\": \"info\"}",
+    "1798261800",
+    null,
+    {
+     "base": "3530",
+     "pr": "3530"
+    }
+   ],
+   [
+    "{\"detected_level\": \"warn\"}",
+    "1798261800",
+    null,
+    {
+     "base": "983",
+     "pr": "983"
+    }
+   ],
+   [
+    "{\"detected_level\": \"debug\"}",
+    "1798261860",
+    null,
+    {
+     "base": "344",
+     "pr": "344"
+    }
+   ],
+   [
+    "{\"detected_level\": \"error\"}",
+    "1798261860",
+    null,
+    {
+     "base": "161",
+     "pr": "161"
+    }
+   ],
+   [
+    "{\"detected_level\": \"info\"}",
+    "1798261860",
+    null,
+    {
+     "base": "3162",
+     "pr": "3162"
+    }
+   ],
+   [
+    "{\"detected_level\": \"warn\"}",
+    "1798261860",
+    null,
+    {
+     "base": "903",
+     "pr": "903"
+    }
+   ],
+   [
+    "{\"detected_level\": \"debug\"}",
+    "1798261920",
+    null,
+    {
+     "base": "359",
+     "pr": "359"
+    }
+   ],
+   [
+    "{\"detected_level\": \"error\"}",
+    "1798261920",
+    null,
+    {
+     "base": "153",
+     "pr": "153"
+    }
+   ],
+   [
+    "{\"detected_level\": \"info\"}",
+    "1798261920",
+    null,
+    {
+     "base": "3315",
+     "pr": "3315"
+    }
+   ],
+   [
+    "{\"detected_level\": \"warn\"}",
+    "1798261920",
+    null,
+    {
+     "base": "953",
+     "pr": "953"
+    }
+   ],
+   [
+    "{\"detected_level\": \"debug\"}",
+    "1798261980",
+    null,
+    {
+     "base": "304",
+     "pr": "304"
+    }
+   ],
+   [
+    "{\"detected_level\": \"error\"}",
+    "1798261980",
+    null,
+    {
+     "base": "153",
+     "pr": "153"
+    }
+   ],
+   [
+    "{\"detected_level\": \"info\"}",
+    "1798261980",
+    null,
+    {
+     "base": "2818",
+     "pr": "2818"
+    }
+   ],
+   [
+    "{\"detected_level\": \"warn\"}",
+    "1798261980",
+    null,
+    {
+     "base": "770",
+     "pr": "770"
+    }
+   ],
+   [
+    "{\"detected_level\": \"debug\"}",
+    "1798262040",
+    null,
+    {
+     "base": "363",
+     "pr": "363"
+    }
+   ],
+   [
+    "{\"detected_level\": \"error\"}",
+    "1798262040",
+    null,
+    {
+     "base": "164",
+     "pr": "164"
+    }
+   ]
+  ],
+  "first_stats": {
+   "index": {
+    "bloomFilterTime": 0,
+    "chunkRefsLookupTime": 0,
+    "postFilterChunks": 0,
+    "shardsDuration": 0,
+    "totalChunks": 0,
+    "totalStreams": 0,
+    "usedBloomFilters": false
+   },
+   "ingester": {
+    "recvWaitTime": 216.796667824,
+    "store": {
+     "chunk": {
+      "compressedBytes": 224395711,
+      "decompressedBytes": 1282939452,
+      "decompressedLines": 4893067,
+      "decompressedStructuredMetadataBytes": 292729610,
+      "headChunkBytes": 0,
+      "headChunkLines": 0,
+      "headChunkStructuredMetadataBytes": 0,
+      "postFilterLines": 4893067,
+      "totalDuplicates": 0
+     },
+     "chunkRefsFetchTime": 42368130333,
+     "chunksDownloadTime": 137625453850,
+     "congestionControlLatency": 0,
+     "dataobj": {
+      "pageBatches": 0,
+      "pagesDownloaded": 0,
+      "pagesDownloadedBytes": 0,
+      "pagesScanned": 0,
+      "postFilterRows": 0,
+      "postPredicateDecompressedBytes": 0,
+      "postPredicateRows": 0,
+      "postPredicateStructuredMetadataBytes": 0,
+      "prePredicateDecompressedBytes": 0,
+      "prePredicateDecompressedRows": 0,
+      "prePredicateDecompressedStructuredMetadataBytes": 0,
+      "totalPageDownloadTime": 0,
+      "totalRowsAvailable": 0
+     },
+     "pipelineWrapperFilteredLines": 0,
+     "queryReferencedStructuredMetadata": true,
+     "queryUsedV2Engine": false,
+     "totalChunksDownloaded": 219744,
+     "totalChunksRef": 324166
+    },
+    "totalBatches": 9581,
+    "totalChunksMatched": 0,
+    "totalLinesSent": 4892555,
+    "totalReached": 25
+   },
+   "querier": {
+    "querierExecTime": 494.90648369400003,
+    "store": {
+     "chunk": {
+      "compressedBytes": 0,
+      "decompressedBytes": 0,
+      "decompressedLines": 0,
+      "decompressedStructuredMetadataBytes": 0,
+      "headChunkBytes": 0,
+      "headChunkLines": 0,
+      "headChunkStructuredMetadataBytes": 0,
+      "postFilterLines": 0,
+      "totalDuplicates": 0
+     },
+     "chunkRefsFetchTime": 0,
+     "chunksDownloadTime": 0,
+     "congestionControlLatency": 0,
+     "dataobj": {
+      "pageBatches": 0,
+      "pagesDownloaded": 0,
+      "pagesDownloadedBytes": 0,
+      "pagesScanned": 0,
+      "postFilterRows": 0,
+      "postPredicateDecompressedBytes": 0,
+      "postPredicateRows": 0,
+      "postPredicateStructuredMetadataBytes": 0,
+      "prePredicateDecompressedBytes": 0,
+      "prePredicateDecompressedRows": 0,
+      "prePredicateDecompressedStructuredMetadataBytes": 0,
+      "totalPageDownloadTime": 0,
+      "totalRowsAvailable": 0
+     },
+     "pipelineWrapperFilteredLines": 0,
+     "queryReferencedStructuredMetadata": false,
+     "queryUsedV2Engine": false,
+     "totalChunksDownloaded": 0,
+     "totalChunksRef": 0
+    }
+   },
+   "summary": {
+    "bytesProcessedPerSecond": 72005785,
+    "execTime": 17.817171755,
+    "linesProcessedPerSecond": 274626,
+    "queueTime": 0.218646984,
+    "shards": 25,
+    "splits": 25,
+    "subqueries": 0,
+    "totalBytesProcessed": 1282939452,
+    "totalEntriesReturned": 4,
+    "totalLinesProcessed": 4893067,
+    "totalPostFilterLines": 4893067,
+    "totalStructuredMetadataBytesProcessed": 292729610
+   }
+  },
+  "points": 1670,
+  "reread": {
+   "at": 1798388230.6784124,
+   "body_sha256": "93cc6037a55e910b4ac74c724859d6d2f8832048ece3840eb03afc24b590f52f",
+   "cache": {
+    "instantMetricResult": {
+     "bytesReceived": 0,
+     "entriesFound": 0,
+     "entriesRequested": 0
+    },
+    "labelResult": {
+     "bytesReceived": 0,
+     "entriesFound": 0,
+     "entriesRequested": 0
+    },
+    "result": {
+     "bytesReceived": 0,
+     "entriesFound": 0,
+     "entriesRequested": 25
+    },
+    "seriesResult": {
+     "bytesReceived": 0,
+     "entriesFound": 0,
+     "entriesRequested": 0
+    },
+    "statsResult": {
+     "bytesReceived": 18228,
+     "entriesFound": 26,
+     "entriesRequested": 26
+    },
+    "volumeResult": {
+     "bytesReceived": 0,
+     "entriesFound": 0,
+     "entriesRequested": 0
+    }
+   },
+   "complete": true,
+   "seconds": 18.023,
+   "signature": "series=4 points=5764 sum=6.8865e+06",
+   "status": 200
+  },
+  "reread_equals_builds_at_points": true,
+  "reread_lower_points": 0,
+  "reread_points": [
+   [
+    "{\"detected_level\": \"debug\"}",
+    "1798261320",
+    "374"
+   ],
+   [
+    "{\"detected_level\": \"error\"}",
+    "1798261320",
+    "177"
+   ],
+   [
+    "{\"detected_level\": \"info\"}",
+    "1798261320",
+    "3471"
+   ],
+   [
+    "{\"detected_level\": \"warn\"}",
+    "1798261320",
+    "954"
+   ],
+   [
+    "{\"detected_level\": \"debug\"}",
+    "1798261380",
+    "289"
+   ],
+   [
+    "{\"detected_level\": \"error\"}",
+    "1798261380",
+    "128"
+   ],
+   [
+    "{\"detected_level\": \"info\"}",
+    "1798261380",
+    "2646"
+   ],
+   [
+    "{\"detected_level\": \"warn\"}",
+    "1798261380",
+    "777"
+   ],
+   [
+    "{\"detected_level\": \"debug\"}",
+    "1798261440",
+    "359"
+   ],
+   [
+    "{\"detected_level\": \"error\"}",
+    "1798261440",
+    "150"
+   ],
+   [
+    "{\"detected_level\": \"info\"}",
+    "1798261440",
+    "3295"
+   ],
+   [
+    "{\"detected_level\": \"warn\"}",
+    "1798261440",
+    "960"
+   ],
+   [
+    "{\"detected_level\": \"debug\"}",
+    "1798261500",
+    "387"
+   ],
+   [
+    "{\"detected_level\": \"error\"}",
+    "1798261500",
+    "176"
+   ],
+   [
+    "{\"detected_level\": \"info\"}",
+    "1798261500",
+    "3550"
+   ],
+   [
+    "{\"detected_level\": \"warn\"}",
+    "1798261500",
+    "1025"
+   ],
+   [
+    "{\"detected_level\": \"debug\"}",
+    "1798261560",
+    "362"
+   ],
+   [
+    "{\"detected_level\": \"error\"}",
+    "1798261560",
+    "172"
+   ],
+   [
+    "{\"detected_level\": \"info\"}",
+    "1798261560",
+    "3354"
+   ],
+   [
+    "{\"detected_level\": \"warn\"}",
+    "1798261560",
+    "929"
+   ],
+   [
+    "{\"detected_level\": \"debug\"}",
+    "1798261620",
+    "374"
+   ],
+   [
+    "{\"detected_level\": \"error\"}",
+    "1798261620",
+    "191"
+   ],
+   [
+    "{\"detected_level\": \"info\"}",
+    "1798261620",
+    "3455"
+   ],
+   [
+    "{\"detected_level\": \"warn\"}",
+    "1798261620",
+    "956"
+   ],
+   [
+    "{\"detected_level\": \"debug\"}",
+    "1798261680",
+    "383"
+   ],
+   [
+    "{\"detected_level\": \"error\"}",
+    "1798261680",
+    "171"
+   ],
+   [
+    "{\"detected_level\": \"info\"}",
+    "1798261680",
+    "3562"
+   ],
+   [
+    "{\"detected_level\": \"warn\"}",
+    "1798261680",
+    "976"
+   ],
+   [
+    "{\"detected_level\": \"debug\"}",
+    "1798261740",
+    "337"
+   ],
+   [
+    "{\"detected_level\": \"error\"}",
+    "1798261740",
+    "158"
+   ],
+   [
+    "{\"detected_level\": \"info\"}",
+    "1798261740",
+    "3070"
+   ],
+   [
+    "{\"detected_level\": \"warn\"}",
+    "1798261740",
+    "914"
+   ],
+   [
+    "{\"detected_level\": \"debug\"}",
+    "1798261800",
+    "381"
+   ],
+   [
+    "{\"detected_level\": \"error\"}",
+    "1798261800",
+    "172"
+   ],
+   [
+    "{\"detected_level\": \"info\"}",
+    "1798261800",
+    "3530"
+   ],
+   [
+    "{\"detected_level\": \"warn\"}",
+    "1798261800",
+    "983"
+   ],
+   [
+    "{\"detected_level\": \"debug\"}",
+    "1798261860",
+    "344"
+   ],
+   [
+    "{\"detected_level\": \"error\"}",
+    "1798261860",
+    "161"
+   ],
+   [
+    "{\"detected_level\": \"info\"}",
+    "1798261860",
+    "3162"
+   ],
+   [
+    "{\"detected_level\": \"warn\"}",
+    "1798261860",
+    "903"
+   ],
+   [
+    "{\"detected_level\": \"debug\"}",
+    "1798261920",
+    "359"
+   ],
+   [
+    "{\"detected_level\": \"error\"}",
+    "1798261920",
+    "153"
+   ],
+   [
+    "{\"detected_level\": \"info\"}",
+    "1798261920",
+    "3315"
+   ],
+   [
+    "{\"detected_level\": \"warn\"}",
+    "1798261920",
+    "953"
+   ],
+   [
+    "{\"detected_level\": \"debug\"}",
+    "1798261980",
+    "304"
+   ],
+   [
+    "{\"detected_level\": \"error\"}",
+    "1798261980",
+    "153"
+   ],
+   [
+    "{\"detected_level\": \"info\"}",
+    "1798261980",
+    "2818"
+   ],
+   [
+    "{\"detected_level\": \"warn\"}",
+    "1798261980",
+    "770"
+   ],
+   [
+    "{\"detected_level\": \"debug\"}",
+    "1798262040",
+    "363"
+   ],
+   [
+    "{\"detected_level\": \"error\"}",
+    "1798262040",
+    "164"
+   ]
+  ],
+  "reread_stats": {
+   "index": {
+    "bloomFilterTime": 0,
+    "chunkRefsLookupTime": 0,
+    "postFilterChunks": 0,
+    "shardsDuration": 0,
+    "totalChunks": 0,
+    "totalStreams": 0,
+    "usedBloomFilters": false
+   },
+   "ingester": {
+    "recvWaitTime": 347.693009235,
+    "store": {
+     "chunk": {
+      "compressedBytes": 315297165,
+      "decompressedBytes": 1805593894,
+      "decompressedLines": 6886505,
+      "decompressedStructuredMetadataBytes": 412106350,
+      "headChunkBytes": 0,
+      "headChunkLines": 0,
+      "headChunkStructuredMetadataBytes": 0,
+      "postFilterLines": 6886505,
+      "totalDuplicates": 0
+     },
+     "chunkRefsFetchTime": 27191283210,
+     "chunksDownloadTime": 303801122318,
+     "congestionControlLatency": 0,
+     "dataobj": {
+      "pageBatches": 0,
+      "pagesDownloaded": 0,
+      "pagesDownloadedBytes": 0,
+      "pagesScanned": 0,
+      "postFilterRows": 0,
+      "postPredicateDecompressedBytes": 0,
+      "postPredicateRows": 0,
+      "postPredicateStructuredMetadataBytes": 0,
+      "prePredicateDecompressedBytes": 0,
+      "prePredicateDecompressedRows": 0,
+      "prePredicateDecompressedStructuredMetadataBytes": 0,
+      "totalPageDownloadTime": 0,
+      "totalRowsAvailable": 0
+     },
+     "pipelineWrapperFilteredLines": 0,
+     "queryReferencedStructuredMetadata": true,
+     "queryUsedV2Engine": false,
+     "totalChunksDownloaded": 317516,
+     "totalChunksRef": 324166
+    },
+    "totalBatches": 13488,
+    "totalChunksMatched": 0,
+    "totalLinesSent": 6886505,
+    "totalReached": 25
+   },
+   "querier": {
+    "querierExecTime": 712.9612144259999,
+    "store": {
+     "chunk": {
+      "compressedBytes": 0,
+      "decompressedBytes": 0,
+      "decompressedLines": 0,
+      "decompressedStructuredMetadataBytes": 0,
+      "headChunkBytes": 0,
+      "headChunkLines": 0,
+      "headChunkStructuredMetadataBytes": 0,
+      "postFilterLines": 0,
+      "totalDuplicates": 0
+     },
+     "chunkRefsFetchTime": 0,
+     "chunksDownloadTime": 0,
+     "congestionControlLatency": 0,
+     "dataobj": {
+      "pageBatches": 0,
+      "pagesDownloaded": 0,
+      "pagesDownloadedBytes": 0,
+      "pagesScanned": 0,
+      "postFilterRows": 0,
+      "postPredicateDecompressedBytes": 0,
+      "postPredicateRows": 0,
+      "postPredicateStructuredMetadataBytes": 0,
+      "prePredicateDecompressedBytes": 0,
+      "prePredicateDecompressedRows": 0,
+      "prePredicateDecompressedStructuredMetadataBytes": 0,
+      "totalPageDownloadTime": 0,
+      "totalRowsAvailable": 0
+     },
+     "pipelineWrapperFilteredLines": 0,
+     "queryReferencedStructuredMetadata": false,
+     "queryUsedV2Engine": false,
+     "totalChunksDownloaded": 0,
+     "totalChunksRef": 0
+    }
+   },
+   "summary": {
+    "bytesProcessedPerSecond": 100198886,
+    "execTime": 18.020099476,
+    "linesProcessedPerSecond": 382156,
+    "queueTime": 1.117786145,
+    "shards": 25,
+    "splits": 25,
+    "subqueries": 0,
+    "totalBytesProcessed": 1805593894,
+    "totalEntriesReturned": 4,
+    "totalLinesProcessed": 6886505,
+    "totalPostFilterLines": 6886505,
+    "totalStructuredMetadataBytesProcessed": 412106350
+   }
+  }
+ },
+ "first_digest": "acaf02b2ea610ec3609ded255bb489f55461313b3205b0c811ec52b7338a181e",
+ "source": "perf-smoke run 52132281673 attempt 1, shard 7, control / detected_level volume / 24h, aligned profile (the first Loki read answered 4,124 points, its reread 5,764, equal to both builds)"
+}

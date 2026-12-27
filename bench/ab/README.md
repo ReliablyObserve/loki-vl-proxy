@@ -539,8 +539,17 @@ and `-probes.json`.
   (`perf_matrix.lower_reference_reread`): the row keeps
   `lower_reference_reread` with those points (up to 50), Loki's second answer
   at them, whether it now equals the builds, and Loki's own statistics of both
-  reads (`data.stats` without the cache block). Evidence only: the verdict is
-  the first reference's, and the read is not one of the row's `extra_reads`.
+  reads (`data.stats` without the cache block). The read is not one of the
+  row's `extra_reads`. For a shape without `reference_reread` the verdict is
+  the first reference's, unless Loki's own statistics prove that read
+  incomplete (`bench/ab/gate.ReadAgainReplaces`, asked through
+  `over2x.gate_op`; the row keeps its answer as `replaces_first_read`): the
+  first read processed fewer lines (`totalLinesProcessed`) than the second,
+  the second is a complete 200 of other bytes, it equals both builds at every
+  point where the first was lower and leaves no point lower. The builds are
+  then held to the second read in a full comparison, as for a
+  `reference_reread` shape (`reference_unstable` carries both digests); any
+  condition missing keeps the first read's verdict and the row red.
   A shape with `"reference_reread": true` (the unwrap-gate set) is read again
   whenever the builds differ from Loki in values or points only, and judged on
   both reads: a build equal to the second read gets `same` (its first-read

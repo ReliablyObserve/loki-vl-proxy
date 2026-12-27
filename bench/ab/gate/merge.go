@@ -161,7 +161,7 @@ func ColdVsBase(in *ColdInput) []ColdFinding {
 	return out
 }
 
-// Handle answers one request line of the gate2x process: {"op":"merge"|"cold_vs_base", ...}, or a gate.Input
+// Handle answers one request line of the gate2x process: {"op":"merge"|"cold_vs_base"|"reread_verdict"|"reread_replaces", ...}, or a gate.Input
 // (no op) for the gate itself. The answer is one JSON value.
 func Handle(line []byte) ([]byte, error) {
 	var env struct {
@@ -183,6 +183,18 @@ func Handle(line []byte) ([]byte, error) {
 			return nil, err
 		}
 		return json.Marshal(MergeFailing(&in))
+	case "reread_verdict":
+		var in VerdictInput
+		if err := json.Unmarshal(line, &in); err != nil {
+			return nil, err
+		}
+		return json.Marshal(RereadVerdict(&in))
+	case "reread_replaces":
+		var in ReplaceInput
+		if err := json.Unmarshal(line, &in); err != nil {
+			return nil, err
+		}
+		return json.Marshal(ReadAgainReplaces(in.FirstDigest, in.Evidence))
 	case "cold_vs_base":
 		var in ColdInput
 		if err := json.Unmarshal(line, &in); err != nil {
