@@ -663,6 +663,26 @@
     "reviews": []
   },
   {
+    "mechanism": "bounded-order-group-read",
+    "package": "internal/proxy",
+    "helper": "readGroup",
+    "uses": [
+      {
+        "family": "complete instant windows and older partitions",
+        "callers": ["log_order_metric.go#readWindow"],
+        "case": "semantics/verified-first-last",
+        "test": "TestLogOrderMetricSplitWindow"
+      },
+      {
+        "family": "overlapping lookbacks at a common newest timestamp",
+        "callers": ["log_order_metric.go#sharedNewest"],
+        "case": "semantics/verified-first-last",
+        "test": "TestLogOrderMetricSharedNewest"
+      }
+    ],
+    "reviews": []
+  },
+  {
     "mechanism": "bounded-raw-row-count",
     "package": "internal/proxy",
     "helper": "checkRawMetricCount",

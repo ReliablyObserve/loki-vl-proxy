@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -725,5 +726,123 @@ func TestLogOrderGroupedProjectionIsolation(t *testing.T) {
 	numbers[1] = 999
 	if m.project(base, rows, pos, numbers, 128) != nil {
 		t.Fatal("skipped validation on a repeated label")
+	}
+}
+
+// conformance: semantics/verified-first-last, log-order-observation
+func TestLogOrderMetricSharedNewest(t *testing.T) {
+	const cut = "2026-12-24T05:30:00.000000001Z"
+	p := newGuardTestProxy(t, Config{BackendURL: "http://backend", LogOrderHistory: true, LogOrderJSONField: "seq", LogOrderHistoryMaxPages: 65, EmitStructuredMetadata: true})
+	p.backendHeavyQueryMinRange = time.Minute
+	var batch strings.Builder
+	for i := range 64 {
+		batch.WriteString(orderFixture("fixed", fmt.Sprintf(`{"ms":%d,"seq":%d}`, i, i)))
+	}
+	synctest.Test(t, func(t *testing.T) {
+		gate := make(chan struct{})
+		var counts, newest, older atomic.Int32
+		p.client.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			var data string
+			switch {
+			case strings.HasSuffix(r.FormValue("query"), " | stats count() as rows, max(_time) as newest"):
+				counts.Add(1)
+				data = fmt.Sprintf(`{"rows":"66","newest":%q}`, cut)
+			case r.FormValue("start") == cut:
+				newest.Add(1)
+				select {
+				case <-gate:
+				case <-r.Context().Done():
+					return nil, r.Context().Err()
+				}
+				data = batch.String()
+			case r.FormValue("end") == cut:
+				older.Add(1)
+				data = strings.ReplaceAll(orderFixture("fixed", `{"ms":91,"seq":1}`)+orderFixture("fixed", `{"ms":90,"seq":0}`), cut, "2026-12-24T05:29:00.000000001Z")
+			default:
+				return nil, fmt.Errorf("unexpected bounds %v", r.Form)
+			}
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(data)), Header: make(http.Header)}, nil
+		})
+		run := func(ctx context.Context, minutes int, fn string, budget int) <-chan string {
+			done := make(chan string, 1)
+			go func() {
+				r := tiedMetricRequest(fn).WithContext(ctx)
+				m, ok := p.orderMetricFor(r, r.FormValue("query"), true)
+				if !ok {
+					done <- "ineligible"
+					return
+				}
+				m.window = time.Duration(minutes) * time.Minute
+				pair, err := m.readPair(p, r, p.orderObservation(m.selector, 65), budget)
+				if err != nil {
+					done <- err.Error()
+					return
+				}
+				if pair == nil || len(pair.series) != 1 {
+					done <- "missing"
+					return
+				}
+				for _, s := range pair.series {
+					done <- fmt.Sprint(s.Samples[0].value)
+				}
+			}()
+			synctest.Wait()
+			return done
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		leader := run(ctx, 5, "last", 256)
+		first := run(t.Context(), 6, "first", 256)
+		last := run(t.Context(), 7, "last", 256)
+		separate := run(t.Context(), 8, "first", 512)
+		cancel()
+		if got := <-leader; got != context.Canceled.Error() {
+			t.Fatal(got)
+		}
+		close(gate)
+		if a, b, c := <-first, <-last, <-separate; a != "90" || b != "63" || c != "90" {
+			t.Fatalf("first %s last %s separate %s", a, b, c)
+		}
+		if counts.Load() != 4 || newest.Load() != 2 || older.Load() != 3 {
+			t.Fatalf("counts=%d newest=%d older=%d", counts.Load(), newest.Load(), older.Load())
+		}
+		if got := <-run(t.Context(), 7, "last", 256); got != "63" || newest.Load() != 3 {
+			t.Fatal("reused a completed read", got, newest.Load())
+		}
+	})
+}
+
+// conformance: semantics/verified-first-last, log-order-observation
+func TestLogOrderMetricStreamProjection(t *testing.T) {
+	m := orderMetric{field: "ms", source: "app", group: "app", value: "api", discover: true}
+	batch := func(ts int64, line string) *orderMetricGroup {
+		row := func(s string) any {
+			return []any{"1", s, map[string]any{"structuredMetadata": map[string]string{"key": "fixed"}}}
+		}
+		return &orderMetricGroup{labels: map[string]string{"app": "api"}, stamp: ts, rows: []any{row(line), row(`{"ms":2}`)}, numbers: []uint64{1, 2}, pos: []byte{1, 0}}
+	}
+	for _, fn := range []string{"first", "last"} {
+		m.fn = fn
+		for _, line := range []string{`{"ms":1}`, `{"app":"other","ms":"1"}`, `{" ms ":9,"ms":1}`, `{"ms":1," ms ":9}`, `{" ms ":"","ms":1}`, `{"ms":1,broken}`, `{"ms":1,"__error__":"shadow"}`} {
+			groups := []*orderMetricGroup{batch(1, line), batch(2, `{"ms":1}`)}
+			for _, budget := range []int{1, 128} {
+				got := m.projectTimes(groups, budget)
+				general := m
+				general.source = ""
+				ref := general.projectTimes(groups, budget)
+				if !reflect.DeepEqual(got, ref) {
+					t.Fatalf("%s %q budget %d: %+v vs %+v", fn, line, budget, got, ref)
+				}
+			}
+		}
+		a, b := batch(1, `{"ms":1}`), batch(2, `{"ms":1}`)
+		a.pos = nil
+		if got := m.projectTimes([]*orderMetricGroup{a, b}, 128); (got == nil) != (fn == "first") {
+			t.Fatal("unproven edge", fn)
+		}
+		a.rows[1].([]any)[2].(map[string]any)["structuredMetadata"].(map[string]string)[errorLabel] = "failure"
+		if m.projectTimes([]*orderMetricGroup{a, b}, 128) != nil {
+			t.Fatal("ignored metadata error", fn)
+		}
 	}
 }

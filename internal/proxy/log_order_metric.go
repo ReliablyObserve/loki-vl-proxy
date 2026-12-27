@@ -274,7 +274,8 @@ func (m orderMetric) readPair(p *Proxy, r *http.Request, o *logOrderObservation,
 	org := getOrgID(ctx)
 	tenantLimit := p.requestQueryLimits(ctx).MaxEntriesLimitPerQuery
 	count := p.needsRawMetricCount(q, m.to.Sub(start))
-	key := fmt.Sprintf("order-read:v3:%x", orderDigest([]any{org, count, budget, tenantLimit, p.contextScopeFingerprint(ctx), p.answerEpochs.epoch(org).gen, m.selector, m.field, params.Encode(), o.allowTimes, o.keyBytes, o.rowsAllowed, p.limits().BufferedBackendBodyBytes}))
+	scope := orderDigest([]any{org, count, budget, tenantLimit, p.contextScopeFingerprint(ctx), p.answerEpochs.epoch(org).gen, m.selector, m.field, o.allowTimes, o.keyBytes, o.rowsAllowed, p.limits().BufferedBackendBodyBytes})
+	key := fmt.Sprintf("order-read:v4:%x", orderDigest([]any{scope, params.Encode()}))
 	// A complete historical selector with no position field cannot prove
 	// either end of a tie. Share this observation across projections only
 	// for one burst, never as writer order or as an answer.
@@ -311,11 +312,8 @@ func (m orderMetric) readPair(p *Proxy, r *http.Request, o *logOrderObservation,
 			if err := p.checkRawMetricCount(callCtx, q, params, budget, edge); err != nil {
 				return nil, err
 			}
-			if !p.breaker.Allow() {
-				return nil, errBreakerOpen
-			}
 		}
-		g, err := m.readWindow(p, proofRequest.WithContext(callCtx), o, params, edge)
+		g, err := m.readWindow(p, proofRequest.WithContext(callCtx), o, params, edge, scope, count)
 		if err != nil {
 			return nil, err
 		}
@@ -378,37 +376,72 @@ type metricWindowEdge struct {
 
 // A count can suggest a cut, never a result. Both halves must independently
 // fit a complete observation. Keep a single byte budget across both reads.
-func (m orderMetric) readWindow(p *Proxy, r *http.Request, o *logOrderObservation, params url.Values, edge *metricWindowEdge) (*orderMetricGroup, error) {
+func (m orderMetric) readWindow(p *Proxy, r *http.Request, o *logOrderObservation, params url.Values, edge *metricWindowEdge, scope [32]byte, counted bool) (*orderMetricGroup, error) {
 	remaining := int64(p.limits().BufferedBackendBodyBytes) + 1
 	if edge == nil || edge.rows <= o.rowsAllowed || edge.rows > 2*o.rowsAllowed || !edge.newest.After(m.from.Add(-m.window+1)) || edge.newest.After(m.to) {
-		return m.readGroup(p, r, o, params, &remaining)
+		if counted && !p.breaker.Allow() {
+			return nil, errBreakerOpen
+		}
+		return m.readGroup(p, r, o, params, &remaining, false)
 	}
 	cut := edge.newest.UTC().Format(time.RFC3339Nano)
 	left, right := maps.Clone(params), maps.Clone(params)
 	left.Set("end", cut)
 	right.Set("start", cut)
-	a, b := *o, *o
-	a.multipleTimes, b.multipleTimes = true, true
-	newer, err := m.readGroup(p, r, &b, right, &remaining)
-	if err != nil || newer == nil || len(newer.groups) != 1 || newer.groups[0].stamp != edge.newest.UnixNano() || len(newer.groups[0].pos) == 0 || edge.rows-b.count > o.rowsAllowed {
+	a := *o
+	a.multipleTimes = true
+	newest, err := m.sharedNewest(p, r, *o, right, scope, remaining)
+	if err != nil || newest == nil || newest.group.stamp != edge.newest.UnixNano() || edge.rows-len(newest.group.rows) > o.rowsAllowed {
 		return nil, err
 	}
+	remaining = newest.remaining
 	if !p.breaker.Allow() {
 		return nil, errBreakerOpen
 	}
-	older, err := m.readGroup(p, r, &a, left, &remaining)
-	if err != nil || older == nil || len(older.groups) == 0 || a.stream != b.stream || a.count+b.count != edge.rows {
+	older, err := m.readGroup(p, r, &a, left, &remaining, false)
+	if err != nil || older == nil || len(older.groups) == 0 || a.stream != newest.stream || a.count+len(newest.group.rows) != edge.rows {
 		return nil, err
 	}
 	last := older.groups[len(older.groups)-1]
-	if last.stamp/int64(time.Millisecond) >= edge.newest.UnixMilli() || !maps.Equal(last.labels, newer.groups[0].labels) {
+	if last.stamp/int64(time.Millisecond) >= edge.newest.UnixMilli() || !maps.Equal(last.labels, newest.group.labels) {
 		return nil, nil
 	}
-	older.groups = append(older.groups, newer.groups...)
+	older.groups = append(older.groups, newest.group)
 	return older, nil
 }
 
-func (m orderMetric) readGroup(p *Proxy, r *http.Request, o *logOrderObservation, params url.Values, remaining *int64) (*orderMetricGroup, error) {
+// Different lookbacks can overlap on the same newest timestamp. Share
+// only the live read. The caller still checks its own total, seam, stream
+// and remaining byte budget before reading the rest of the window.
+type newestMetricRead struct {
+	group     *orderMetricGroup
+	stream    string
+	remaining int64
+}
+
+func (g *newestMetricRead) SharedValue() any         { return g }
+func (g *newestMetricRead) Read([]byte) (int, error) { return 0, io.EOF }
+func (g *newestMetricRead) Close() error             { return nil }
+
+func (m orderMetric) sharedNewest(p *Proxy, r *http.Request, o logOrderObservation, params url.Values, scope [32]byte, remaining int64) (*newestMetricRead, error) {
+	key := fmt.Sprintf("order-newest:v1:%x", orderDigest([]any{scope, params.Encode()}))
+	_, _, _, v, err := p.coalescer.DoValueWithGuardCtx(r.Context(), key, p.breaker.Allow, func(ctx context.Context) (*http.Response, error) {
+		o.multipleTimes = true
+		g, err := m.readGroup(p, r.WithContext(ctx), &o, params, &remaining, true)
+		if err != nil {
+			return nil, err
+		}
+		var page *newestMetricRead
+		if g != nil && len(g.pos) > 0 {
+			page = &newestMetricRead{g, o.stream, remaining}
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: page}, nil
+	})
+	page, _ := v.(*newestMetricRead)
+	return page, err
+}
+
+func (m orderMetric) readGroup(p *Proxy, r *http.Request, o *logOrderObservation, params url.Values, remaining *int64, single bool) (*orderMetricGroup, error) {
 	ctx := r.Context()
 	resp, err := p.vlPostInner(ctx, "/select/logsql/query", params)
 	if err != nil {
@@ -436,6 +469,16 @@ func (m orderMetric) readGroup(p *Proxy, r *http.Request, o *logOrderObservation
 	}
 	if o.invalid || o.count < 1 || o.count >= o.limit || len(streams) != 1 {
 		return nil, nil
+	}
+	if single {
+		// fullOrderKeys checks the timestamp on every tuple. An insertion
+		// after the cut must invalidate the entire newest partition.
+		stamp, err := strconv.ParseInt(o.stamp, 10, 64)
+		if err != nil || len(o.raw) != o.count {
+			return nil, nil
+		}
+		m.hint.stamp = stamp
+		return m.verifyPair(p, r, o, streams[0]), nil
 	}
 	if o.multipleTimes {
 		return m.verifyTimes(p, r, o, streams[0]), nil
@@ -698,6 +741,9 @@ func (m orderMetric) projectTimes(groups []*orderMetricGroup, budget int) *verif
 	if m.discover && m.group == "" && m.step == 0 && !slices.ContainsFunc(groups, func(g *orderMetricGroup) bool { return len(g.pos) != len(g.rows) }) {
 		return m.orderedProjection(groups, budget)
 	}
+	if m.source != "" && m.group == m.source && !strings.HasSuffix(m.field, extractedSuffix) && !strings.HasSuffix(m.source, extractedSuffix) {
+		return m.projectStream(groups, budget)
+	}
 	out := &verifiedMetricSamples{series: make(map[string]manualSeriesSamples)}
 	for i := range groups {
 		j := i
@@ -711,6 +757,54 @@ func (m orderMetric) projectTimes(groups []*orderMetricGroup, budget int) *verif
 		}
 	}
 	return out
+}
+
+// A selector equality fixes the only output label. verifyPair has
+// already excluded the numeric field from both stream and metadata.
+// Still walk every JSON document: sanitized names can shadow that field
+// and an error in an older row must invalidate the entire projection.
+func (m orderMetric) projectStream(groups []*orderMetricGroup, budget int) *verifiedMetricSamples {
+	labels := map[string]string{m.group: m.value}
+	key := canonicalLabelsKey(labels)
+	if len(key) > budget || len(groups) == 0 {
+		return nil
+	}
+	for _, g := range groups {
+		if g.labels[m.source] != m.value || g.labels[errorLabel] != "" || len(g.numbers) != len(g.rows) {
+			return nil
+		}
+		for i, row := range g.rows {
+			tuple := row.([]any)
+			fields := tuple[2].(map[string]any)["structuredMetadata"].(map[string]string)
+			if fields[errorLabel] != "" || !m.validStreamSample(tuple[1].(string), g.numbers[i]) {
+				return nil
+			}
+		}
+	}
+	winner := groups[0]
+	if m.fn == "last" {
+		winner = groups[len(groups)-1]
+	}
+	if len(winner.pos) == 0 || len(winner.pos) != len(winner.rows) {
+		return nil
+	}
+	idx := winner.pos[0]
+	if m.fn == "last" {
+		idx = winner.pos[len(winner.pos)-1]
+	}
+	m.hint.stamp = winner.stamp
+	return &verifiedMetricSamples{series: map[string]manualSeriesSamples{key: m.sample(labels, winner.numbers[idx])}}
+}
+
+func (m orderMetric) validStreamSample(line string, number uint64) bool {
+	var first string
+	var found bool
+	err := unwrapWalkJSON([]byte(line), "", 0, func(name, value string) {
+		if !found && name == m.field {
+			first, found = value, true
+		}
+	})
+	return err == nil && found && first == strconv.FormatUint(number, 10)
 }
 
 func (m orderMetric) rowLabels(base map[string]string, row any, number uint64, labels map[string]string) map[string]string {

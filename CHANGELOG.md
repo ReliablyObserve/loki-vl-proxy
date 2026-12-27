@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Share a concurrent read of the same newest timestamp across compatible first and last query windows.
 - Reuse temporary labels when projecting grouped first and last samples.
 - Verify first and last samples across two bounded timestamp partitions and check sealed archive groups independently for instant queries.
 - Share in-flight row counts for concurrent first/last verification reads with identical scope and row limits.

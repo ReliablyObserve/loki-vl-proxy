@@ -360,7 +360,10 @@ With the full 65-page verification setting and sufficient tenant and
 manual row budgets, a long selector count also requests the latest
 timestamp. For 65–128 rows the proxy can split immediately before that
 timestamp. Each read must fit 64 rows plus an overflow check. Both reads
-share one response byte budget. The count alone never proves order.
+share one response byte budget. Concurrent lookbacks can share
+the newest read when the exact partition, scope and budgets match.
+Each lookback counts independently and reads its own older interval.
+A completed read cannot authorize reuse by a later request. The count alone never proves order.
 If either read is incomplete, the stream changes or totals disagree,
 the ordinary evaluator handles the query. A changed population with
 the same count cannot be detected by the count alone. These reads
