@@ -57,11 +57,14 @@ why: |
   fractional operands such as rate, whose deviation differs in the last digits
   with the order a group's values are folded in. Both orders come from a map.
   A fold right above a ranking has one order, the ranking's, and so has the
-  proxy's (inRankOrder).
-  The set of answers Loki can give at a step is computed from its own answer to
-  the raw operand, over every choice of the tied series and every order of each
-  fold; 128 identical requests to Loki stay inside it, and every step the proxy
-  answers is held to it to the last digit.
+  proxy's (inRankOrder). The set of answers Loki can give at a step is computed
+  from its own answer to the raw operand, over every choice of the tied series
+  and every order of each fold; 128 requests to Loki stay inside it, and every
+  step the proxy answers is held to it to the last digit.
+
+  A stddev or stdvar over an operand with a parser keeps the route it had: its
+  series lack parsed labels, so the level alone differs from Loki already
+  (semantics/stddev-stdvar-parsed-label-series-identity, open).
 corpus:
   size: 15
   dimensions:

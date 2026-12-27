@@ -2,7 +2,6 @@ package querycorpus_test
 
 import (
 	"os"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -47,18 +46,15 @@ var nestedLimitShapes = []struct{ over, query string }{
 	{"deepest", `stddev(sum by (app) (X))`},
 }
 
-// nestedLimitOperands are deepest levels other routes read, each asked with the first shape of every level.
+// nestedLimitOperands are deepest levels other routes read, each asked with the first shape of every level. An operand
+// with a parser is not among them: the route leaves it (lower.NestedEvaluated).
 var nestedLimitOperands = []string{
 	`rate({env="nest"}[5m])`,
 	`bytes_over_time({env="nest"}[5m])`,
-	`count_over_time({env="nest"} | logfmt [5m])`,
-	`count_over_time({env="nest"} | logfmt | n > 1 [5m])`,
-	`sum_over_time({env="nest"} | logfmt | unwrap n [5m])`,
-	`max_over_time({env="nest"} | logfmt n="n" | unwrap n [5m])`,
-	`quantile_over_time(0.5, {env="nest"} | logfmt | unwrap n [5m])`,
-	`count_over_time({env="nest"} | pattern "n=<n> user=<user>" [5m])`,
+	`bytes_rate({env="nest"} |= "tick" [5m])`,
+	`rate({env="nest"} |~ "tick|tock" [5m])`,
 	`sum by (app, pod) (count_over_time({env="nest"}[5m]))`,
-	`sum by (app, pod, user) (count_over_time({env="nest"} | logfmt [5m]))`,
+	`max by (app, pod) (rate({env="nest"}[5m]))`,
 }
 
 type nestedLimitRow struct{ over, query string }
@@ -82,18 +78,9 @@ func nestedLimitRows() []nestedLimitRow {
 	return out
 }
 
-// nestedLimitFixture is nestedFixture with lines a parser reads: a number and one of three users.
-func nestedLimitFixture() metricFixture {
-	f := nestedFixture()
-	for i := range f.Entries {
-		f.Entries[i].Line = "n=" + strconv.Itoa(i%5) + " user=u" + strconv.Itoa(i%3)
-	}
-	return f
-}
-
 func nestedLimitQueries(t *testing.T) []metricQuery {
 	t.Helper()
-	fix := nestedLimitFixture()
+	fix := nestedFixture()
 	var out []metricQuery
 	for _, s := range nestedLimitRows() {
 		q := s.query

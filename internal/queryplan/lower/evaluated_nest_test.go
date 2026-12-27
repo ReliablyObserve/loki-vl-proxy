@@ -42,6 +42,10 @@ func TestNestedEvaluated(t *testing.T) {
 		{`sum(stddev by (app) (` + x + `)) / 2`, 0, false},
 		// A stddev by a label over a parser: the route rewrites the operand.
 		{`sum(stddev by (level) (count_over_time({env="production"} | json [5m])))`, 0, false},
+		{`sum(stddev(count_over_time({env="production"} | logfmt [5m])))`, 0, false},
+		{`sum(stddev without (pod) (sum by (app, pod, user) (count_over_time({env="production"} | logfmt [5m]))))`, 0, false},
+		{`stddev(topk(3, count_over_time({env="production"} | pattern "<a> <b>" [5m])))`, 0, false},
+		{`label_replace(stddev(sum_over_time({env="production"} | logfmt | unwrap n [5m])), "a", "x", "", "")`, 0, false},
 	}
 	for _, c := range cases {
 		above, ok := NestedEvaluated(planOf(t, c.q).Root)

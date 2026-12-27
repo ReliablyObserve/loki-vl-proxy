@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"runtime"
 	"slices"
 	"sort"
 	"strconv"
@@ -29,8 +30,9 @@ import (
 // and every order of the values of each fold (a ranking hands its values on in rank order, so a fold right above one
 // has that order alone), with and without the fused multiply-add of arm64. Two things are held:
 //
-//   - the set is Loki's: every step of every one of nestedRandomDraws identical requests to Loki's engine is in it;
-//   - every step the proxy answers is in it, to the last digit.
+//   - the set is Loki's: every step of every one of nestedRandomDraws requests to Loki's engine is in it;
+//   - every step the proxy answers is in it, to the last digit, and on arm64, where the draws were recorded, equals an
+//     answer Loki gave.
 
 const (
 	nestedRandomAnswersPath = "testdata/nested-evaluated-random-loki-diff.jsonl.gz"
@@ -47,7 +49,7 @@ var nestedRandomQueries = []struct {
 	{`sum(stddev by (app) (topk(2, C)))`, true},
 	{`count(stdvar by (app) (topk(2, C)))`, true},
 	{`stddev by (app) (topk(2, R))`, true},
-	{`stddev by (app) (topk(5, R))`, true},
+	{`stddev by (app) (topk(5, R))`, false},
 	{`stddev(topk(3, R))`, false},
 	{`stdvar(bottomk(4, R))`, true},
 	{`sum(sort(stddev by (app) (R)))`, false},
@@ -340,6 +342,31 @@ func rawOperandOf(e logql.Expr) logql.Expr {
 // nestedRandomRecords asks Loki's engine for the raw operand of every request once and for the request itself
 // nestedRandomDraws times, and VictoriaLogs for what the proxy asks it. A record keeps, per request, the operand's
 // answer and the distinct answers of each step.
+// drawForm is the request of draw d. The first half repeats the request. Loki reads a small map in the order its series
+// entered it, from a random place on, and that order is set where the request starts: the second half of a range
+// request's draws start earlier, on a grid that holds the request's own steps.
+func drawForm(t *testing.T, r metricRequest, d int) url.Values {
+	t.Helper()
+	if r.instant || d < nestedRandomDraws/2 {
+		return r.form
+	}
+	form := url.Values{}
+	for k, v := range r.form {
+		form[k] = v
+	}
+	step := r.route.Step
+	if step%time.Minute == 0 {
+		step = time.Minute
+		form.Set("step", "60")
+	}
+	start, err := time.Parse(time.RFC3339Nano, r.form.Get("start"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	form.Set("start", start.Add(-time.Duration(d%16)*step).Format(time.RFC3339Nano))
+	return form
+}
+
 func nestedRandomRecords(t *testing.T, queries []metricQuery) []*metricRecord {
 	t.Helper()
 	recs := make([]*metricRecord, len(queries))
@@ -360,7 +387,7 @@ func nestedRandomRecords(t *testing.T, queries []metricQuery) []*metricRecord {
 		operand.Set("query", rawOperandOf(expr).String())
 		reqs := []oraclerun.EngineRequest{{ID: name(i, "operand", 0), Instant: c.req.instant, Form: operand.Encode()}}
 		for d := 0; d < nestedRandomDraws; d++ {
-			reqs = append(reqs, oraclerun.EngineRequest{ID: name(i, "draw", d), Instant: c.req.instant, Form: c.req.form.Encode()})
+			reqs = append(reqs, oraclerun.EngineRequest{ID: name(i, "draw", d), Instant: c.req.instant, Form: drawForm(t, c.req, d).Encode()})
 		}
 		return reqs
 	})
@@ -369,13 +396,16 @@ func nestedRandomRecords(t *testing.T, queries []metricQuery) []*metricRecord {
 		if operand.Status != http.StatusOK {
 			t.Fatalf("%s %s: Loki answers the operand %d %s", queries[c.q].q, c.req.kind, operand.Status, operand.Error)
 		}
-		steps := map[string][]string{}
+		steps, operandSteps := map[string][]string{}, vectorsByStep(t, operand.Body)
 		for d := 0; d < nestedRandomDraws; d++ {
 			a := answers[name(i, "draw", d)]
 			if a.Status != http.StatusOK {
 				t.Fatalf("%s %s: Loki answers %d %s", queries[c.q].q, c.req.kind, a.Status, a.Error)
 			}
 			for ts, v := range vectorsByStep(t, a.Body) {
+				if _, asked := operandSteps[ts]; !asked {
+					continue // a step of a wider or finer draw (drawForm)
+				}
 				if k := v.key(); !slices.Contains(steps[ts], k) {
 					steps[ts] = append(steps[ts], k)
 				}
@@ -488,6 +518,11 @@ func TestNestedEvaluatedRandomChoicesAreLokis(t *testing.T) {
 	}
 	t.Logf("%d proxy steps, all possible answers of Loki; %d equal an answer Loki was seen to give; %d recorded steps have more than one", steps, drawn, several)
 	t.Logf("steps answered with a possible answer Loki was not seen to give: %v", undrawn)
+	// The recordings are drawn on arm64, whose fused multiply-add moves last digits: on another architecture the
+	// computed set, which holds both, is the bound.
+	if len(undrawn) > 0 && runtime.GOARCH == "arm64" {
+		t.Error("the proxy gives an answer Loki was not seen to give")
+	}
 	if several == 0 {
 		t.Error("Loki answered every step one way: the fixture shows no random choice")
 	}

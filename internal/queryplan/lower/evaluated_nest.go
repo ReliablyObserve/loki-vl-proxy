@@ -22,8 +22,9 @@ import (
 // Left to the routes they have, and false here: a chain the route takes whole, a label_replace around a chain with
 // no stddev or stdvar (the ranking route applies the calls), a sort or sort_desc with a clause, an operand under the
 // deepest level that is not a range aggregation, a vector aggregation or a label_replace (a binary operation keeps the
-// route of its own operands), and a stddev or stdvar by labels over an operand with a parser, whose route rewrites the
-// operand (semantics/stddev-stdvar-parsed-label-series-identity).
+// route of its own operands), and a stddev or stdvar over an operand with a parser: the series that operand's route
+// answers lack parsed labels Loki's have, so the level asked alone differs from Loki already
+// (semantics/stddev-stdvar-parsed-label-series-identity).
 func NestedEvaluated(n queryplan.Node) (above int, ok bool) {
 	calls := 0
 	for {
@@ -71,11 +72,7 @@ func NestedEvaluated(n queryplan.Node) (above int, ok bool) {
 		return 0, false
 	}
 	if hasParserStage(operand) {
-		for _, layer := range chain[:deepest+1] {
-			if parsedLabelFold(layer) {
-				return 0, false
-			}
-		}
+		return 0, false
 	}
 	if calls > 0 {
 		return calls, true
