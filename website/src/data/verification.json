@@ -1,6 +1,6 @@
 {
- "commit": "c9380c2d4246",
- "date": "2026-12-26",
+ "commit": "a694a361b6d0",
+ "date": "2026-12-27",
  "errors": {
   "recorded": {
    "comparable_rows": 248,
@@ -66,20 +66,20 @@
  },
  "red": true,
  "registry": {
-  "cases": 722,
+  "cases": 744,
   "by_status": {
    "documented": 22,
-   "fixed": 311,
+   "fixed": 312,
    "no gap": 130,
-   "open": 242,
+   "open": 263,
    "owner-kept": 9,
    "upstream": 8
   },
   "open_by_impact": {
    "api-only": 35,
-   "drilldown-visible": 17,
+   "drilldown-visible": 18,
    "edge": 63,
-   "explore-visible": 124,
+   "explore-visible": 144,
    "grafana-datasource": 3
   }
  },
@@ -102,9 +102,9 @@
    "tree fact differs: outermost operation": 4
   },
   "live_check": {
-   "conclusion": "success",
-   "date": "2026-12-26",
-   "url": "https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/51883857954",
+   "conclusion": "failure",
+   "date": "2026-12-27",
+   "url": "https://github.com/ReliablyObserve/loki-vl-proxy/actions/runs/52044366254",
    "workflow": "query-corpus.yaml"
   },
   "recorded_file": "conformance/registry/grammar-sweep.json"
