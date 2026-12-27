@@ -10,6 +10,7 @@ returns its answer. $PARITY_CLUSTER_BIN names a built binary; without it the bin
 temporary directory.
 """
 import atexit
+import functools
 import json
 import os
 import shutil
@@ -19,24 +20,23 @@ import tempfile
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 BIN_ENV = "PARITY_CLUSTER_BIN"
-_BIN = None
 _PROC = None
 
 
 def binary():
-    """The paritycluster binary: $PARITY_CLUSTER_BIN, else built once per process into a private temporary directory
-    (removed at exit; a fixed shared path could be planted)."""
-    global _BIN
-    if os.environ.get(BIN_ENV):
-        return os.environ[BIN_ENV]
-    if _BIN and os.path.exists(_BIN):
-        return _BIN
+    """The paritycluster binary: $PARITY_CLUSTER_BIN, else the one _build makes."""
+    return os.environ.get(BIN_ENV) or _build()
+
+
+@functools.cache
+def _build():
+    """Builds the binary once per process into a private temporary directory (removed at exit; a fixed shared path
+    could be planted)."""
     tmp = tempfile.mkdtemp(prefix="paritycluster-")  # mode 0700
     atexit.register(shutil.rmtree, tmp, ignore_errors=True)
     out = os.path.join(tmp, "paritycluster")
     subprocess.run(["go", "build", "-o", out, "./cmd/paritycluster"], cwd=os.path.join(ROOT, "bench"), check=True,
                    capture_output=True)
-    _BIN = out
     return out
 
 
