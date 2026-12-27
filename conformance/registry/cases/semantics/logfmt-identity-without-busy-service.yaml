@@ -72,7 +72,7 @@ compare:
     Loki's series (the stream labels and every parsed key, without pod), its values and order; Loki's series-limit 400 past the request's limit.
 gap:
   status: fixed
-  fixed_by: "#PENDING-PR-NUMBER"
+  fixed_by: "#2496"
   impact: explore-visible
   effort: L
   area: 'internal/proxy/logfmt_identity_without.go (identityWithoutWitnessed), internal/proxy/logfmt_identity_line_stream.go, internal/proxy/logfmt_identity_lines.go, internal/proxy/logfmt_identity_leaf_fold.go, internal/proxy/logfmt_identity_fold_hours.go, internal/proxy/label_order_key.go; internal/queryplan/lower/logfmt_identity_screen.go (LogfmtKeyWitness)'
