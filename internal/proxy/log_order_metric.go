@@ -38,7 +38,12 @@ func (p *Proxy) orderMetricFor(r *http.Request, query string, instant bool) (ord
 		// Without a manifest the timestamp and population are unknown until
 		// the bounded VL response has proved a single complete group.
 		m.discover = true
-		return m, m.bounds(r, instant)
+		if !m.bounds(r, instant) {
+			return m, false
+		}
+		// Only skip windows wholly before the sender's event-time bound.
+		// Never infer a bound from an earlier missing position or a cache miss.
+		return m, e.metricSince.IsZero() || !m.to.Before(e.metricSince)
 	}
 	m.hint = e.hints[orderDigest([3]string{getOrgID(r.Context()), m.source, m.value})]
 	return m, m.hint.rows >= 2 && m.bounds(r, instant)

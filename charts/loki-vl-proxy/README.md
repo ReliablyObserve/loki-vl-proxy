@@ -49,6 +49,7 @@ shows the read-only mount and the required digest. Normal reads need neither.
 | `extraArgs.log-order-archive` | empty | Path to an ordered JSONL export mounted read-only. Requires history mode and the expected digest below. |
 | `extraArgs.log-order-archive-sha256` | empty | Required SHA-256 of the exact archive bytes from the trusted sender manifest. Rotate both together. |
 | `extraArgs.log-order-json-field` | empty | Existing top-level JSON message position. Requires history mode. See [the archive format](../../docs/configuration.md#historical-order-evidence). |
+| `extraArgs.log-order-metric-since` | empty | Earliest possible JSON position event time across tenants (RFC3339). [Check late writes first](../../docs/log-order-archives.md#skip-probes-before-positions-existed). |
 | `extraArgs.rate-limit-per-second` / `extraArgs.rate-limit-burst` | `50` / `100` | Per-client (source IP) token bucket; `rate-limit-per-second=0` disables it |
 | `extraArgs.server.register-instrumentation` | `true` | Serve `/metrics` (the binary default is `false`) |
 | `extraArgs.metrics-listen` | `:9091` | Dedicated `/metrics` listener, exposed as the `metrics` Service port |

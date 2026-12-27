@@ -52,6 +52,6 @@ gap:
   area: internal/proxy/log_order_metric.go
   loki: Ordered values follow the source publication.
   proxy: Multiple timestamps and missing source evidence use the existing evaluator.
-  planned_test: TestLogOrderMetricPositionPair, TestLogOrderMetricPositionHTTP, TestLogOrderMetricSharedRead, TestLogOrderMetricInstantBuckets, TestLogOrderMetricHTTP, TestLogOrderMetricPair, TestLogOrderMetricProjection and TestLogOrderMetricWindow (internal/proxy)
+  planned_test: TestLogOrderMetricSince, TestLogOrderMetricPositionPair, TestLogOrderMetricPositionHTTP, TestLogOrderMetricSharedRead, TestLogOrderMetricInstantBuckets, TestLogOrderMetricHTTP, TestLogOrderMetricPair, TestLogOrderMetricProjection and TestLogOrderMetricWindow (internal/proxy)
   note: The archive is optional and cannot be inferred from equal timestamps.
   clusters: []

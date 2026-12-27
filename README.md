@@ -65,6 +65,7 @@ can supply the order. See the
 If the original JSON already contains a trusted writer position, use
 `-log-order-history=true -log-order-json-field=seq` with that field name.
 For tied numeric JSON samples, check the [first and last metric examples](docs/log-order-archives.md#check-first-and-last-samples).
+If only newer events carry positions, see the [optional event-time boundary](docs/log-order-archives.md#skip-probes-before-positions-existed).
 
 The aim is a production workhorse for the whole query path: Grafana Explore, Logs Drilldown, dashboards and Loki API clients, with Loki's tenancy and auth behaviour, Loki's default limits and Loki's error answers, on one proxy or a fleet of them in front of VictoriaLogs. "Production-ready" means one thing here: a team points Grafana at the proxy instead of Loki and notices nothing except that it is faster and cheaper, and runs it as a fleet without risk to VictoriaLogs.
 

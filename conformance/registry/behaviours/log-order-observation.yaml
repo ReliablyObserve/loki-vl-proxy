@@ -96,6 +96,9 @@ proxy: |
   group inside the read bound. Reserve a sentinel and verify positions
   after every index hit. For two distinct samples in one group, assert
   both endpoints against the ordered writer even after a disk restart.
+  Skip JSON metric discovery only when the evaluation ends strictly before
+  a configured event-time boundary. Equality and crossing windows still
+  require proof. Keep the boundary in the response profile.
 
   Store only confirmed forward positions in the tiered index. Bind them to
   the tenant, authorization, source profile and current ordered row digests.

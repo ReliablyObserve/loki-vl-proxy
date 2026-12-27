@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Skip historical first/last position probes before a configured event-time boundary with `-log-order-metric-since`. The default keeps probing all eligible windows.
+
 - The offline archive builder accepts a sealed original writer file with a confirmed publication order, digest and row count when collector offsets are unavailable.
 - Historical log verification can check a constant metadata field before a single bare `drop` removes it.
 - Build a historical order archive offline from sealed Vector, Fluent Bit or OpenTelemetry file exports. Verified log pages can use literal filters and the JSON parser.

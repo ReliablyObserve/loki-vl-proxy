@@ -259,6 +259,7 @@ type proxyRuntimeConfig struct {
 	logOrderArchive                     string
 	logOrderArchiveSHA256               string
 	logOrderJSONField                   string
+	logOrderMetricSince                 string
 	logOrderMetadata                    bool
 	logOrderHistory                     bool
 	logOrderHistoryMaxPages             int
@@ -1010,6 +1011,7 @@ func run(
 	logOrderArchive := fs.String("log-order-archive", "", "Read-only ordered JSONL export for verified historical groups")
 	logOrderArchiveSHA256 := fs.String("log-order-archive-sha256", "", "Required SHA-256 from the sender manifest when using -log-order-archive")
 	logOrderJSONField := fs.String("log-order-json-field", "", "Trusted position key in historical JSON log messages")
+	logOrderMetricSince := fs.String("log-order-metric-since", "", "Earliest possible event time of JSON positions for first/last metric probes (RFC3339, inclusive)")
 	logOrderSourceField := fs.String("log-order-source-field", "", "Trusted source position in structured metadata for historical page membership (requires log-order-history)")
 	logOrderIndexField := fs.String("log-order-index-field", "", "Observe numeric log order for complete ties in the index store without changing responses")
 	labelValuesIndexedCache := fs.Bool("label-values-indexed-cache", false, "Enable indexed browse cache for /loki/api/v1/label/{name}/values (hot subset first for empty-query requests)")
@@ -1415,6 +1417,7 @@ func run(
 			logOrderArchive:                     *logOrderArchive,
 			logOrderArchiveSHA256:               *logOrderArchiveSHA256,
 			logOrderJSONField:                   *logOrderJSONField,
+			logOrderMetricSince:                 *logOrderMetricSince,
 			logOrderMetadata:                    *logOrderMetadata,
 			logOrderHistory:                     *logOrderHistory,
 			logOrderHistoryMaxPages:             *logOrderHistoryMaxPages,
@@ -3066,6 +3069,7 @@ func buildProxyConfig(cfg proxyRuntimeConfig) (proxy.Config, error) {
 		LogOrderArchive:                    cfg.logOrderArchive,
 		LogOrderArchiveSHA256:              cfg.logOrderArchiveSHA256,
 		LogOrderJSONField:                  cfg.logOrderJSONField,
+		LogOrderMetricSince:                cfg.logOrderMetricSince,
 		LogOrderMetadata:                   cfg.logOrderMetadata,
 		LogOrderHistory:                    cfg.logOrderHistory,
 		LogOrderHistoryMaxPages:            cfg.logOrderHistoryMaxPages,
@@ -3569,7 +3573,7 @@ func logProxyStartup(logger *slog.Logger, proxyCfg proxy.Config, peerSelf, peerD
 		logger.Info("log order settings",
 			"observe", proxyCfg.LogOrderIndexField != "", "metadata", proxyCfg.LogOrderMetadata || proxyCfg.LogOrderHistory,
 			"history", proxyCfg.LogOrderHistory, "max_pages", proxyCfg.LogOrderHistoryMaxPages,
-			"archive", proxyCfg.LogOrderArchive != "", "json_position", proxyCfg.LogOrderJSONField != "", "metadata_position", proxyCfg.LogOrderSourceField != "",
+			"archive", proxyCfg.LogOrderArchive != "", "json_position", proxyCfg.LogOrderJSONField != "", "metric_since", proxyCfg.LogOrderMetricSince, "metadata_position", proxyCfg.LogOrderSourceField != "",
 			"buffered", !proxyCfg.StreamResponse, "emit_metadata", proxyCfg.EmitStructuredMetadata,
 			"guide", "docs/log-order-archives.md")
 	}

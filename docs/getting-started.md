@@ -289,6 +289,7 @@ For `first_over_time` and `last_over_time` on tied JSON samples, follow the
 [metric order check](log-order-archives.md#check-first-and-last-samples).
 The JSON position setting below works for log reads and supported first
 and last queries. A pinned archive is an alternative when positions are absent.
+For mixed datasets, review the [event-time boundary](log-order-archives.md#skip-probes-before-positions-existed) before enabling probes.
 
 Use a settled test stream with a known writer order and several different
 messages at the same nanosecond. First run the default configuration.

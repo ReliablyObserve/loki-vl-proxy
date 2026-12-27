@@ -304,3 +304,29 @@ messages, timestamps and metadata to the source before rollout. Inspect
 `loki_vl_proxy_log_order_groups_total` for `source_selected` and
 `source_unproven`. Test a small page and a shifted window. See the
 [configuration guide](configuration.md) for budgets and index reuse.
+
+## Skip probes before positions existed
+
+Leave `-log-order-metric-since` unset unless you know a lower bound on
+the **event timestamp** of every positioned entry across all tenants.
+A deployment date alone is unsafe. A replay, backfill, delayed shipment
+or clock skew can put an older timestamp on a newly positioned event.
+A boundary set too late bypasses valid evidence and can change first or
+last values. When in doubt, omit it.
+
+For example, if no positioned event can precede midnight UTC on January
+1, 2026, apply the same settings on every replica.
+
+```yaml
+extraArgs:
+  log-order-history: "true"
+  log-order-json-field: "seq"
+  log-order-metric-since: "2026-01-01T00:00:00Z"
+```
+
+For supported first/last metrics, an instant or effective range end
+strictly before this timestamp uses ordinary evaluation. Historical ties
+remain ambiguous. At the boundary and across it, the proxy still checks
+the entire eligible window. No absence is learned from a missing field.
+This option leaves log reads unchanged and cannot be combined with an
+archive. Remove the setting to resume probing every eligible window.

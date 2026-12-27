@@ -179,6 +179,7 @@ type Config struct {
 	LogOrderArchive         string
 	LogOrderArchiveSHA256   string
 	LogOrderJSONField       string
+	LogOrderMetricSince     string
 	LogOrderMetadata        bool
 	LogOrderHistory         bool
 	LogOrderHistoryMaxPages int
@@ -1544,7 +1545,7 @@ func New(cfg Config) (*Proxy, error) {
 		order.source = cfg.LogOrderSourceField
 		order.historyPages = cfg.LogOrderHistoryMaxPages
 	}
-	if cfg.LogOrderArchive != "" || cfg.LogOrderArchiveSHA256 != "" || cfg.LogOrderJSONField != "" {
+	if cfg.LogOrderArchive != "" || cfg.LogOrderArchiveSHA256 != "" || cfg.LogOrderJSONField != "" || cfg.LogOrderMetricSince != "" {
 		evidence, err := loadOrderEvidence(cfg)
 		if err != nil {
 			return nil, err

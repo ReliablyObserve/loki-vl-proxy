@@ -16,6 +16,7 @@ import (
 	"os"
 	"slices"
 	"strconv"
+	"time"
 	"unicode/utf8"
 
 	"github.com/grafana/jsonparser"
@@ -33,6 +34,7 @@ func LogOrderVerificationPages() int {
 // row fingerprints, never lines. File order across groups has no meaning.
 type orderEvidence struct {
 	field, profile string
+	metricSince    time.Time
 	groups         map[[32]byte][][32]byte
 	hints          map[[32]byte]orderReadHint
 }
@@ -77,6 +79,14 @@ func loadOrderEvidence(cfg Config) (*orderEvidence, error) {
 		return nil, errors.New("log-order evidence requires history mode, a valid optional JSON key and no log-order-source-field")
 	}
 	e := &orderEvidence{field: field, profile: "/evidence-v6-" + field}
+	if raw := cfg.LogOrderMetricSince; raw != "" {
+		since, err := time.Parse(time.RFC3339Nano, raw)
+		if err != nil || since.IsZero() || field == "" || cfg.LogOrderArchive != "" {
+			return nil, errors.New("log-order-metric-since requires an RFC3339 timestamp, log-order-json-field and no archive")
+		}
+		e.metricSince = since
+		e.profile += "/metric-since-" + since.UTC().Format(time.RFC3339Nano)
+	}
 	if cfg.LogOrderArchive == "" {
 		if cfg.LogOrderArchiveSHA256 != "" {
 			return nil, errors.New("log-order-archive-sha256 requires log-order-archive")

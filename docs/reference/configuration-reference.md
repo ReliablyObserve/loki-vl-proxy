@@ -2,7 +2,7 @@
 
 # Configuration reference
 
-Every command-line flag of the proxy (422), grouped by category, with the Helm value that sets it. Narrative guidance lives in [configuration.md](../configuration.md); the bounds on work are collected in [limits-registry.md](limits-registry.md).
+Every command-line flag of the proxy (423), grouped by category, with the Helm value that sets it. Narrative guidance lives in [configuration.md](../configuration.md); the bounds on work are collected in [limits-registry.md](limits-registry.md).
 
 Helm passes any flag through `extraArgs.<flag>`; the chart sets a few of them from dedicated values, marked chart-managed.
 
@@ -170,6 +170,7 @@ Helm passes any flag through `extraArgs.<flag>`; the chart sets a few of them fr
 | `-log-order-index-field` | string | (empty) | `extraArgs.log-order-index-field` | Observe numeric log order for complete ties in the index store without changing responses |
 | `-log-order-json-field` | string | (empty) | `extraArgs.log-order-json-field` | Trusted position key in historical JSON log messages |
 | `-log-order-metadata` | bool | `false` | `extraArgs.log-order-metadata` | Order complete categorized ties by their distinct full labels and cache validated permutations |
+| `-log-order-metric-since` | string | (empty) | `extraArgs.log-order-metric-since` | Earliest possible event time of JSON positions for first/last metric probes (RFC3339, inclusive) |
 | `-log-order-source-field` | string | (empty) | `extraArgs.log-order-source-field` | Trusted source position in structured metadata for historical page membership (requires log-order-history) |
 | `-logql-dotted-names` | string | `"auto"` | `extraArgs.logql-dotted-names` | label-browse-extensions |
 | `-metadata-default-lookback` | duration | `12h0m0s` | `extraArgs.metadata-default-lookback` | Default time window for /labels, /label/&#123;name&#125;/values, and /series when the client omits start/end. 0 disables (unbounded scan). |

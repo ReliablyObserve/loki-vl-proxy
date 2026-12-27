@@ -386,6 +386,7 @@ extraArgs:
   # log-order-archive: "/etc/proxy/order.jsonl"   # Requires history mode and the sender digest below.
   # log-order-archive-sha256: "<64 hex digits from the trusted sender manifest>"
   # log-order-json-field: "seq"   # Existing top-level position in JSON messages. Requires history mode.
+  # log-order-metric-since: "2026-01-01T00:00:00Z"  # Optional earliest positioned event across tenants. Omit if uncertain.
   # index-store-memory-bytes: "67108864"       # in-memory tier; one segment holds at most a tenth
   # index-store-tenant-max-bytes: "67108864"   # 64Mi per tenant and replica
   # Restart hand-over of the response cache (needs disk-cache-path; off by default).

@@ -239,3 +239,46 @@ func TestLogOrderMetricPositionPair(t *testing.T) {
 		check("last", "")
 	}
 }
+
+// conformance: semantics/verified-first-last, log-order-observation
+func TestLogOrderMetricSince(t *testing.T) {
+	const cut = "2026-12-24T05:31:00Z"
+	cfg := Config{LogOrderHistory: true, LogOrderJSONField: "seq", LogOrderMetricSince: cut}
+	e, err := loadOrderEvidence(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := cfg
+	old.LogOrderMetricSince = ""
+	base, err := loadOrderEvidence(old)
+	if err != nil || e.profile == base.profile {
+		t.Fatal("missing cache profile boundary")
+	}
+	for _, bad := range []Config{
+		{LogOrderHistory: true, LogOrderMetricSince: cut},
+		{LogOrderHistory: true, LogOrderMetricSince: "today", LogOrderJSONField: "seq"},
+		{LogOrderHistory: true, LogOrderMetricSince: cut, LogOrderJSONField: "seq", LogOrderArchive: "unused"},
+	} {
+		if _, err := loadOrderEvidence(bad); err == nil {
+			t.Fatal("accepted invalid evidence configuration")
+		}
+	}
+	p := &Proxy{logOrder: &logOrderIndex{evidence: e}}
+	boundary, err := time.Parse(time.RFC3339, cut)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, fn := range []string{"first", "last"} {
+		query := tiedMetricRequest(fn).FormValue("query")
+		for _, instant := range []bool{true, false} {
+			for _, delta := range []time.Duration{-time.Minute, 0, time.Minute} {
+				end := boundary.Add(delta)
+				params := url.Values{"time": {end.Format(time.RFC3339)}, "start": {end.Add(-2 * time.Minute).Format(time.RFC3339)}, "end": {end.Format(time.RFC3339)}, "step": {"60"}}
+				r := httptest.NewRequest(http.MethodGet, "/?"+params.Encode(), nil)
+				if _, ok := p.orderMetricFor(r, query, instant); ok != (delta >= 0) {
+					t.Fatalf("%s instant=%t delta=%v eligible=%t", fn, instant, delta, ok)
+				}
+			}
+		}
+	}
+}

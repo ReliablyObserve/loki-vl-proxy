@@ -793,6 +793,9 @@ field alone never changes results.
 * `-log-order-json-field=seq` reads an existing top-level JSON key in the
   original message. Each position must be a distinct unsigned 64-bit integer
   or its canonical decimal string. Gaps are allowed. The message stays intact.
+* `-log-order-metric-since` optionally sets the earliest event time that
+  could carry JSON positions, inclusive, in RFC3339. Requires JSON positions
+  without an archive. See [migration guidance](log-order-archives.md#skip-probes-before-positions-existed).
 
 See [Preserving writer order](log-order-archives.md) for collector setup,
 rotation, replay protection and the offline archive builder. Categorized
