@@ -52,8 +52,9 @@ why: |
   3.1-3.8 s, a repeat 0.50-0.53 s with none, a moved window 0.53-0.65 s with one; 24h cold 3.9-4.8 s against 4.3-5.5 s,
   a repeat 1.1-1.4 s with none, a moved window 1.07-1.28 s against 4.0-5.0 s with one (the line read of the missing
   minutes). A refresh of a window ending now one step later: 3-5 requests at 1h, 6h and 24h, its line read the last
-  10-15 minutes. Peak RSS of a fresh replica over one cold request: 1h 463 MB (alloc 273 MB), 6h 417 MB (710 MB), 24h
-  547 MB (2.5 GB) against 2,099 MB before; three 24h requests at once 819 MB against 2,574 MB.
+  10-15 minutes. Peak RSS of a fresh replica over one cold request and the 30 s after it, while the kept splits are
+  stored (two runs): 1h 406-471 MB, 6h 348-379 MB, 24h 495-567 MB against 2,099 MB before; three 24h requests at once
+  903-947 MB against 2,574 MB.
 request:
   method: GET
   path: /loki/api/v1/query_range
