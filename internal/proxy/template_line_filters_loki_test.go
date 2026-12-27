@@ -9,6 +9,7 @@ import (
 // or a line filter with `or` alternatives: log queries with each limit, direction and encoding, and range and instant
 // metric queries over them.
 func templateLineFilterRequests() []templatePipelineRequest {
+	const prefixUnpack = "semantics/template-prefix-unpack-error-labels"
 	logs := []struct{ id, q string }{
 		{"pattern-empty", `{app="lf"} | label_format a="{{ .env | substr 0 3 }}" | label_format a="{{ .env | trim }}" |> ""`},
 		{"pattern-keep", `{app="lf"} | label_format x="{{ .env | upper }}" |> "<_> /api/<_>"`},
@@ -31,11 +32,15 @@ func templateLineFilterRequests() []templatePipelineRequest {
 		// (The case's detected_level filter is a label Loki writes at ingest, which the engine's lines do not carry; a
 		// stream label filter takes its place.)
 		{"case-label-before", `{app="lf"} | line_format "{{ __line__ | upper }}" | env="dev" |> "GET<_>"`},
+		// The same parser before the split with a json parser, and with a filter main's evaluator already ran.
+		{"prefix-json-pattern", `{app="lf"} | json | label_format a="{{ .env | trim }}" !> "<_> /api/<_>"`},
+		{"prefix-unpack-contains", `{app="lf"} | unpack | label_format a="{{ .env | trim }}" != "/api/"`},
+		{"prefix-json-contains", `{app="lf"} | json | label_format a="{{ .env | trim }}" != "/api/"`},
 		{"case-drop-after", `{app="lf"} | line_format "{{ __line__ | lower }}" |> "<_>ms" | drop env!="dev"`},
 	}
 	// An unpack before the split, on lines that are not JSON: Loki labels them with its JSONParserErr, the evaluator's
 	// prefix does not (a difference this change does not touch).
-	known := map[string]string{"case-unpack-before": "semantics/template-prefix-unpack-error-labels"}
+	known := map[string]string{"case-unpack-before": prefixUnpack, "prefix-unpack-contains": prefixUnpack}
 	var out []templatePipelineRequest
 	for _, l := range logs {
 		k := known[l.id]
@@ -55,12 +60,19 @@ func templateLineFilterRequests() []templatePipelineRequest {
 		{"case-sum-drop", `sum by (level) (count_over_time({app="lf"} | line_format "{{ __line__ | upper }}" |> "<_>MS" | drop env!="dev" [2m]))`},
 		{"case-sort-unpack", `sort(count_over_time({app="lf"} | line_format "{{ .env | upper }}" |> "<_>V" | unpack [2m]))`},
 		{"case-max-logfmt", `max by (a) (count_over_time({app="lf"} | line_format "a={{ .env | b64enc }}" !> "a=<_>==" | logfmt --strict --keep-empty a [2m]))`},
+		// A parser before the split in a metric, without an error filter.
+		{"prefix-unpack-metric", `sum by (a) (count_over_time({app="lf"} | unpack | label_format a="{{ .env | trim }}" !> "<_> /api/<_>" [2m]))`},
+		{"prefix-json-metric", `sum by (a) (count_over_time({app="lf"} | json | label_format a="{{ .env | trim }}" !> "<_> /api/<_>" [2m]))`},
+		{"prefix-unpack-metric-contains", `sum by (a) (count_over_time({app="lf"} | unpack | label_format a="{{ .env | trim }}" != "/api/" [2m]))`},
 		{"or-bytes", `sum by (x) (bytes_over_time({app="lf"} | label_format x="{{ .env | upper }}" |= "users" or "orders" [3m]))`},
 	}
+	// The metric over such a prefix answers 200 where Loki fails it with its JSONParserErr (400).
+	knownMetric := map[string]string{"prefix-unpack-metric": prefixUnpack, "prefix-unpack-metric-contains": prefixUnpack}
 	for _, m := range metrics {
+		k := knownMetric[m.id]
 		out = append(out,
-			templatePipelineRequest{id: m.id, query: m.q, step: time.Minute, metric: true},
-			templatePipelineRequest{id: m.id + "/instant", query: m.q, metric: true},
+			templatePipelineRequest{id: m.id, query: m.q, step: time.Minute, metric: true, known: k},
+			templatePipelineRequest{id: m.id + "/instant", query: m.q, metric: true, known: k},
 		)
 	}
 	return out

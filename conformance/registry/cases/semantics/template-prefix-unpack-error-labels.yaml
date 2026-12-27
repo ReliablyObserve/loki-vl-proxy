@@ -6,7 +6,7 @@ proves:
   - loki_api_v1_query_range
 consumer: explore
 why: |
-  A log query whose `| unpack` runs before a line_format or label_format template
+  A log or metric query whose `| unpack` runs before a line_format or label_format template
   that calls a function, which the proxy's template evaluator answers, returns the
   lines that are not a JSON object without the __error__="JSONParserErr" and
   __error_details__ labels Loki writes on them, so they fall into another stream.
@@ -17,8 +17,17 @@ why: |
   held there as a known difference): Loki's engine answers
   {__error__="JSONParserErr", __error_details__="expecting json object(6), but it is not", a="dev", ...}
   where the proxy answers {a="dev", ...} with the same lines.
-  The query stays out of the corpus while it differs from Loki:
+  A metric over such a prefix answers 200 where Loki fails the query with HTTP 400
+  (JSONParserErr), and a log query loses the error labels. Measured with
+  TestTemplateLineFiltersMatchLoki (requests case-unpack-before,
+  prefix-unpack-contains, prefix-unpack-metric, prefix-unpack-metric-contains, held
+  there as known differences); the same shapes with `| json` in place of the
+  unpack answer as Loki. A filter main's evaluator already ran after the split
+  (`!= "/api/"`) shows the difference on main; with a pattern filter after the
+  split the query answered 500 on main and answers this 200 now.
+  The queries stay out of the corpus while they differ from Loki:
   {app="lf"} | unpack | label_format a="{{ .env | trim }}" !> "<_> /api/<_>"
+  sum by (a) (count_over_time({app="lf"} | unpack | label_format a="{{ .env | trim }}" != "/api/" [2m]))
 request:
   method: GET
   path: /loki/api/v1/query_range
@@ -39,6 +48,7 @@ gap:
   effort: M
   area: internal/proxy/template_pipeline.go (the prefix before the split)
   loki: 'lines that are not a JSON object carry __error__="JSONParserErr" and __error_details__'
-  proxy: 'the same lines without the error labels'
+  proxy: 'the same lines without the error labels; a metric answers 200 where Loki answers 400'
   planned_test: 'TestTemplateLineFiltersMatchLoki (internal/proxy), request case-unpack-before: drop it from the known differences with the fix'
-  clusters: []
+  clusters:
+    - '320fe25c'

@@ -954,6 +954,8 @@ func TestResponseKeyFencesFireOnTheSpellingsTheParserReads(t *testing.T) {
 		{"unwrap-label-format-template", `avg by (level) (first_over_time({a="b"} | json | label_format code=status | unwrap duration_ms [5m]))`, false},
 		{"unwrap-label-format-template", `avg by (level) (first_over_time({a="b"} | json | unwrap duration_ms | label_format code="{{.status}}" [5m]))`, false},
 		{"unwrap-label-format-template", `count_over_time({a="b"} | json | label_format code="{{.status}}" [5m])`, false},
+		// The numeric equality filter's conversion check reads no pipeline with a label_format (numericEqualityPipeline).
+		{"unwrap-label-format-template", `count_over_time({a="b"} | json | label_format code="{{.status}}" | n == 2 [5m])`, false},
 		// A label_format with one label reference and no function: the native route answers it.
 		{"template-line-filters", `sum by (foo) (rate({a="b"} | label_format foo="{{ .y }}" |~ "A" or "B" [1m]))`, false},
 		{"template-line-filters", `{a="b"} | line_format "{{ .y | upper }}" |> "<_>A"`, false},
