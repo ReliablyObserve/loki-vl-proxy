@@ -361,7 +361,7 @@
       "VectorAgg stddev parsed label operand": 2,
       "VectorAgg without empty": 2
     },
-    "delegated_differ_rows": 134,
+    "delegated_differ_rows": 124,
     "profiles": {
       "v1.49 loki profile": {
         "instant": {
@@ -372,7 +372,7 @@
           },
           "plan_matches_loki": 1167,
           "plan_matches_loki_empty": 541,
-          "translator_matches_loki": 2608,
+          "translator_matches_loki": 2616,
           "float_tolerance": 1,
           "loki_choices": {
             "error series": 22
@@ -391,7 +391,7 @@
             "series: misses a label": 5,
             "series: misses an _extracted label": 1,
             "series: writes another value of detected_level": 1,
-            "writes another value": 11,
+            "writes another value": 3,
             "writes another value in the last digits": 2
           }
         },
@@ -403,7 +403,7 @@
           },
           "plan_matches_loki": 1117,
           "plan_matches_loki_empty": 356,
-          "translator_matches_loki": 2535,
+          "translator_matches_loki": 2544,
           "float_tolerance": 0,
           "loki_choices": {
             "error series": 3,
@@ -416,19 +416,18 @@
           "pipeline_error_same_series_equal": 485,
           "translator_differs_by_class": {
             "adds a point Loki does not have": 5,
-            "adds a series Loki does not have": 25,
+            "adds a series Loki does not have": 24,
             "answers status 200 where Loki answers 400": 18,
             "answers status 400 where Loki answers 200": 1,
             "misses a point Loki has": 11,
             "misses a series Loki has": 12,
-            "series: adds a label": 11,
-            "series: adds detected_level": 1,
+            "series: adds a label": 10,
             "series: misses a label": 24,
             "series: misses an _extracted label": 1,
             "series: writes another value of a label": 3,
             "series: writes another value of detected_level": 1,
             "writes another error text": 4,
-            "writes another value": 42
+            "writes another value": 34
           }
         },
         "step=range": {
@@ -439,7 +438,7 @@
           },
           "plan_matches_loki": 1156,
           "plan_matches_loki_empty": 380,
-          "translator_matches_loki": 2540,
+          "translator_matches_loki": 2549,
           "float_tolerance": 3,
           "loki_choices": {
             "error series": 8,
@@ -463,7 +462,7 @@
             "series: writes another value of a label": 3,
             "series: writes another value of detected_level": 2,
             "writes another error text": 4,
-            "writes another value": 36,
+            "writes another value": 27,
             "writes another value in the last digits": 3
           }
         },
@@ -475,7 +474,7 @@
           },
           "plan_matches_loki": 1063,
           "plan_matches_loki_empty": 318,
-          "translator_matches_loki": 2569,
+          "translator_matches_loki": 2578,
           "float_tolerance": 0,
           "loki_choices": {
             "error series": 11,
@@ -488,18 +487,17 @@
           "pipeline_error_same_series_equal": 417,
           "translator_differs_by_class": {
             "adds a point Loki does not have": 4,
-            "adds a series Loki does not have": 16,
+            "adds a series Loki does not have": 15,
             "answers status 200 where Loki answers 400": 20,
             "answers status 400 where Loki answers 200": 1,
             "misses a point Loki has": 3,
             "misses a series Loki has": 12,
-            "series: adds a label": 5,
-            "series: adds detected_level": 1,
+            "series: adds a label": 4,
             "series: misses a label": 27,
             "series: misses an _extracted label": 1,
             "series: writes another value of detected_level": 1,
             "writes another error text": 1,
-            "writes another value": 11
+            "writes another value": 3
           }
         }
       },
@@ -512,7 +510,7 @@
           },
           "plan_matches_loki": 1167,
           "plan_matches_loki_empty": 541,
-          "translator_matches_loki": 2608,
+          "translator_matches_loki": 2616,
           "float_tolerance": 1,
           "loki_choices": {
             "error series": 22
@@ -531,7 +529,7 @@
             "series: misses a label": 5,
             "series: misses an _extracted label": 1,
             "series: writes another value of detected_level": 1,
-            "writes another value": 11,
+            "writes another value": 3,
             "writes another value in the last digits": 2
           }
         },
@@ -543,7 +541,7 @@
           },
           "plan_matches_loki": 1117,
           "plan_matches_loki_empty": 356,
-          "translator_matches_loki": 2535,
+          "translator_matches_loki": 2544,
           "float_tolerance": 0,
           "loki_choices": {
             "error series": 3,
@@ -556,19 +554,18 @@
           "pipeline_error_same_series_equal": 485,
           "translator_differs_by_class": {
             "adds a point Loki does not have": 5,
-            "adds a series Loki does not have": 25,
+            "adds a series Loki does not have": 24,
             "answers status 200 where Loki answers 400": 18,
             "answers status 400 where Loki answers 200": 1,
             "misses a point Loki has": 11,
             "misses a series Loki has": 12,
-            "series: adds a label": 11,
-            "series: adds detected_level": 1,
+            "series: adds a label": 10,
             "series: misses a label": 24,
             "series: misses an _extracted label": 1,
             "series: writes another value of a label": 3,
             "series: writes another value of detected_level": 1,
             "writes another error text": 4,
-            "writes another value": 42
+            "writes another value": 34
           }
         },
         "step=range": {
@@ -579,7 +576,7 @@
           },
           "plan_matches_loki": 1156,
           "plan_matches_loki_empty": 380,
-          "translator_matches_loki": 2540,
+          "translator_matches_loki": 2549,
           "float_tolerance": 3,
           "loki_choices": {
             "error series": 8,
@@ -603,7 +600,7 @@
             "series: writes another value of a label": 3,
             "series: writes another value of detected_level": 2,
             "writes another error text": 4,
-            "writes another value": 36,
+            "writes another value": 27,
             "writes another value in the last digits": 3
           }
         },
@@ -615,7 +612,7 @@
           },
           "plan_matches_loki": 1063,
           "plan_matches_loki_empty": 318,
-          "translator_matches_loki": 2569,
+          "translator_matches_loki": 2578,
           "float_tolerance": 0,
           "loki_choices": {
             "error series": 11,
@@ -628,18 +625,17 @@
           "pipeline_error_same_series_equal": 417,
           "translator_differs_by_class": {
             "adds a point Loki does not have": 4,
-            "adds a series Loki does not have": 16,
+            "adds a series Loki does not have": 15,
             "answers status 200 where Loki answers 400": 20,
             "answers status 400 where Loki answers 200": 1,
             "misses a point Loki has": 3,
             "misses a series Loki has": 12,
-            "series: adds a label": 5,
-            "series: adds detected_level": 1,
+            "series: adds a label": 4,
             "series: misses a label": 27,
             "series: misses an _extracted label": 1,
             "series: writes another value of detected_level": 1,
             "writes another error text": 1,
-            "writes another value": 11
+            "writes another value": 3
           }
         }
       }
@@ -771,7 +767,7 @@
       "500": 8
     },
     "routes": {
-      "24h chunk/BinOp": "9472e45302718728",
+      "24h chunk/BinOp": "e651382a77a98162",
       "24h chunk/BinOp (loki profile)": "3c09af572adfb628",
       "24h chunk/LabelReplace": "e1d2e2ccced0ffd0",
       "24h chunk/LogSelect": "4623a35d63956202",
@@ -781,7 +777,7 @@
       "24h chunk/Scalar": "b01ddfee0a162681",
       "24h chunk/VectorAgg": "ca11809c973bec1e",
       "24h chunk/VectorLit": "fafe78111335aec9",
-      "instant/BinOp": "9369d5cc578ac350",
+      "instant/BinOp": "caf7e9a591e1c140",
       "instant/BinOp (loki profile)": "8c2219b84ab639af",
       "instant/LabelReplace": "4bdf8df7d5a54043",
       "instant/LogSelect": "5ec9442ab36b57e8",
@@ -791,7 +787,7 @@
       "instant/Scalar": "058ee94c303a0c46",
       "instant/VectorAgg": "9629dfbacf39bad3",
       "instant/VectorLit": "29ac61516bcfbcbb",
-      "step\u003crange/BinOp": "f1940f313e9102a4",
+      "step\u003crange/BinOp": "8d8393dc0100545e",
       "step\u003crange/BinOp (loki profile)": "3c09af572adfb628",
       "step\u003crange/LabelReplace": "8db1373703dc82aa",
       "step\u003crange/LogSelect": "4623a35d63956202",
@@ -801,17 +797,17 @@
       "step\u003crange/Scalar": "b01ddfee0a162681",
       "step\u003crange/VectorAgg": "0a9c1e5d11a564b6",
       "step\u003crange/VectorLit": "fafe78111335aec9",
-      "step=range/BinOp": "6b71638137b189de",
+      "step=range/BinOp": "862c81c50adef271",
       "step=range/BinOp (loki profile)": "3c09af572adfb628",
       "step=range/LabelReplace": "e4a9424c7d9d9593",
       "step=range/LogSelect": "4623a35d63956202",
       "step=range/RangeAgg": "cb8a4536a3d5acc7",
       "step=range/RangeAgg (loki profile)": "571a0246ba81a732",
-      "step=range/Rank": "2ceb9e8cf8950b84",
+      "step=range/Rank": "e7fd2a018d78e61e",
       "step=range/Scalar": "b01ddfee0a162681",
-      "step=range/VectorAgg": "f97b0646ee649c17",
+      "step=range/VectorAgg": "b60b8d1396806822",
       "step=range/VectorLit": "fafe78111335aec9",
-      "step\u003erange/BinOp": "009d598535b1dd4b",
+      "step\u003erange/BinOp": "05bd79cd8f881756",
       "step\u003erange/BinOp (loki profile)": "3c09af572adfb628",
       "step\u003erange/LabelReplace": "6fa0df17fa07d058",
       "step\u003erange/LogSelect": "4623a35d63956202",
@@ -823,61 +819,61 @@
       "step\u003erange/VectorLit": "fafe78111335aec9"
     },
     "calls": {
-      "24h chunk/BinOp": "972b8fe001d52824",
+      "24h chunk/BinOp": "c9e494b446199778",
       "24h chunk/BinOp (loki profile)": "f2da7441d52ed102",
-      "24h chunk/LabelReplace": "8eb2b66b0e34e1f8",
+      "24h chunk/LabelReplace": "715ae73a15df43bc",
       "24h chunk/LogSelect": "e2cc8d958bd98938",
       "24h chunk/RangeAgg": "a0bc106b7403a52f",
       "24h chunk/RangeAgg (loki profile)": "2baeb11a971759a3",
-      "24h chunk/Rank": "99c424498095b03f",
+      "24h chunk/Rank": "4b7964a50858dcb8",
       "24h chunk/Scalar": "2c7012c3274c662d",
-      "24h chunk/VectorAgg": "270bb3d6081f603e",
+      "24h chunk/VectorAgg": "0cf5c7caeea60676",
       "24h chunk/VectorLit": "7aa978e4ba5a3f44",
-      "instant/BinOp": "0d50fc4c875c0001",
+      "instant/BinOp": "350792ed89a0672e",
       "instant/BinOp (loki profile)": "154696102dfb173a",
-      "instant/LabelReplace": "8a1192b1dc982273",
+      "instant/LabelReplace": "c58ede396bdaea15",
       "instant/LogSelect": "b018f04e7e21bde1",
       "instant/RangeAgg": "fb5ffd942a284466",
       "instant/RangeAgg (loki profile)": "5d4081b1f82be519",
-      "instant/Rank": "b0465ec9857c8173",
+      "instant/Rank": "c98eb4bd0aeb277e",
       "instant/Scalar": "4989874b8a3c42dc",
-      "instant/VectorAgg": "799cf9a0a8fa518b",
+      "instant/VectorAgg": "cf917444826b922c",
       "instant/VectorLit": "0dc325c3d1510308",
-      "step\u003crange/BinOp": "2adb745f78cd5fd4",
+      "step\u003crange/BinOp": "9b9c946089ffef09",
       "step\u003crange/BinOp (loki profile)": "f145fa47716e79ac",
-      "step\u003crange/LabelReplace": "a341d4633e0d2914",
+      "step\u003crange/LabelReplace": "bc473a4b68f07f86",
       "step\u003crange/LogSelect": "19c68619ddb9b31a",
       "step\u003crange/RangeAgg": "e261d04896b16be8",
       "step\u003crange/RangeAgg (loki profile)": "230726703fa9a2c8",
-      "step\u003crange/Rank": "0b2ca5a5f14d88af",
+      "step\u003crange/Rank": "77e82373e11d659e",
       "step\u003crange/Scalar": "6db69b6718a0b07a",
-      "step\u003crange/VectorAgg": "5921c42b927db884",
+      "step\u003crange/VectorAgg": "372eb287a7f4ce10",
       "step\u003crange/VectorLit": "58ad28055f0b3615",
-      "step=range/BinOp": "2e6e7da41fd0d1b1",
+      "step=range/BinOp": "b9741080c4daf99c",
       "step=range/BinOp (loki profile)": "1cfb25a8b5530f5b",
-      "step=range/LabelReplace": "e48dc9a117550422",
+      "step=range/LabelReplace": "a46a4c62ade6b06a",
       "step=range/LogSelect": "19c68619ddb9b31a",
       "step=range/RangeAgg": "d3eb85ebde8410df",
       "step=range/RangeAgg (loki profile)": "ef4d695379e123b1",
-      "step=range/Rank": "54d3bb4700070399",
+      "step=range/Rank": "dfeff2833608b9c0",
       "step=range/Scalar": "6db69b6718a0b07a",
-      "step=range/VectorAgg": "002e0b3c1beb1512",
+      "step=range/VectorAgg": "28a457b8dedd4a09",
       "step=range/VectorLit": "58ad28055f0b3615",
-      "step\u003erange/BinOp": "1710e833441d88ed",
+      "step\u003erange/BinOp": "ee4b4931b377cd34",
       "step\u003erange/BinOp (loki profile)": "937ef9ac287eb053",
-      "step\u003erange/LabelReplace": "949cac77db679ae2",
+      "step\u003erange/LabelReplace": "b211f86602bfb45a",
       "step\u003erange/LogSelect": "19c68619ddb9b31a",
       "step\u003erange/RangeAgg": "33e0b73b7a0efa76",
       "step\u003erange/RangeAgg (loki profile)": "83a7152f6cd2a6dc",
-      "step\u003erange/Rank": "67d8ea82fd0401b6",
+      "step\u003erange/Rank": "8124a15ca9c80ed4",
       "step\u003erange/Scalar": "6db69b6718a0b07a",
-      "step\u003erange/VectorAgg": "30b76ed76af6a38a",
+      "step\u003erange/VectorAgg": "ca0c48b4c09c09a4",
       "step\u003erange/VectorLit": "58ad28055f0b3615"
     },
     "vl_calls": {
       "24h chunk/BinOp": {
         "runs": 644,
-        "cold": 1251,
+        "cold": 1253,
         "repeat": 0,
         "repeat_runs": 0
       },
@@ -889,7 +885,7 @@
       },
       "24h chunk/LabelReplace": {
         "runs": 290,
-        "cold": 405,
+        "cold": 407,
         "repeat": 0,
         "repeat_runs": 0
       },
@@ -913,7 +909,7 @@
       },
       "24h chunk/Rank": {
         "runs": 456,
-        "cold": 600,
+        "cold": 604,
         "repeat": 0,
         "repeat_runs": 0
       },
@@ -925,7 +921,7 @@
       },
       "24h chunk/VectorAgg": {
         "runs": 2584,
-        "cold": 4336,
+        "cold": 4346,
         "repeat": 1,
         "repeat_runs": 1
       },
@@ -997,7 +993,7 @@
       },
       "step\u003crange/BinOp": {
         "runs": 644,
-        "cold": 1251,
+        "cold": 1253,
         "repeat": 0,
         "repeat_runs": 0
       },
@@ -1009,7 +1005,7 @@
       },
       "step\u003crange/LabelReplace": {
         "runs": 290,
-        "cold": 405,
+        "cold": 407,
         "repeat": 0,
         "repeat_runs": 0
       },
@@ -1033,7 +1029,7 @@
       },
       "step\u003crange/Rank": {
         "runs": 456,
-        "cold": 600,
+        "cold": 604,
         "repeat": 0,
         "repeat_runs": 0
       },
@@ -1045,7 +1041,7 @@
       },
       "step\u003crange/VectorAgg": {
         "runs": 2584,
-        "cold": 4338,
+        "cold": 4350,
         "repeat": 1,
         "repeat_runs": 1
       },
@@ -1057,7 +1053,7 @@
       },
       "step=range/BinOp": {
         "runs": 644,
-        "cold": 1251,
+        "cold": 1253,
         "repeat": 0,
         "repeat_runs": 0
       },
@@ -1069,7 +1065,7 @@
       },
       "step=range/LabelReplace": {
         "runs": 290,
-        "cold": 405,
+        "cold": 407,
         "repeat": 0,
         "repeat_runs": 0
       },
@@ -1093,7 +1089,7 @@
       },
       "step=range/Rank": {
         "runs": 456,
-        "cold": 580,
+        "cold": 584,
         "repeat": 0,
         "repeat_runs": 0
       },
@@ -1105,7 +1101,7 @@
       },
       "step=range/VectorAgg": {
         "runs": 2584,
-        "cold": 4325,
+        "cold": 4335,
         "repeat": 1,
         "repeat_runs": 1
       },
@@ -1117,7 +1113,7 @@
       },
       "step\u003erange/BinOp": {
         "runs": 644,
-        "cold": 1249,
+        "cold": 1251,
         "repeat": 0,
         "repeat_runs": 0
       },
@@ -1129,7 +1125,7 @@
       },
       "step\u003erange/LabelReplace": {
         "runs": 290,
-        "cold": 403,
+        "cold": 405,
         "repeat": 0,
         "repeat_runs": 0
       },
@@ -1153,7 +1149,7 @@
       },
       "step\u003erange/Rank": {
         "runs": 456,
-        "cold": 600,
+        "cold": 604,
         "repeat": 0,
         "repeat_runs": 0
       },
@@ -1165,7 +1161,7 @@
       },
       "step\u003erange/VectorAgg": {
         "runs": 2584,
-        "cold": 4327,
+        "cold": 4339,
         "repeat": 1,
         "repeat_runs": 1
       },
@@ -1180,8 +1176,8 @@
   "shadow": {
     "rows": 28545,
     "profiles": 12,
-    "native": 26192,
-    "native_proxy_evaluated": 4752,
+    "native": 26282,
+    "native_proxy_evaluated": 4842,
     "native_loki_held": 2054,
     "mismatches": 0,
     "rejected": 345,
@@ -1231,7 +1227,6 @@
       "known divergence semantics/label-filter-numeric-equality": 12,
       "known divergence semantics/level-filter-after-stage": 18,
       "known divergence semantics/pattern-capture-before-bracket-text": 12,
-      "known divergence semantics/stddev-stdvar-nested-or-binary": 90,
       "known divergence semantics/unwrap-per-series-identity-raw-rows": 360
     },
     "flipped": [
