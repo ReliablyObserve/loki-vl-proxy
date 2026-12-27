@@ -1,7 +1,6 @@
 package proxy
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/binary"
@@ -256,46 +255,69 @@ func (h *identityFoldHours) store(p *Proxy, series map[string]manualSeriesSample
 	})
 }
 
-// fragment is the groups' buckets lo to hi as a read of them (nil when lo > hi). Its series, points, values and metric
-// texts are each one array, counted first: a split of a busy window holds tens of thousands of groups of a bucket or
-// two each, whose small arrays would cost more than their contents.
+// identityFoldArena hands out the points, raw values and metric texts of a fragment's series from blocks: a split of a
+// busy window holds tens of thousands of groups of a bucket or two each, whose small arrays would cost more than their
+// contents. A series larger than a block gets one of its own size.
+type identityFoldArena struct {
+	series []statsExtentSeries
+	points []statsExtentPoint
+	values [][8]byte
+	text   []byte
+}
+
+const (
+	identityFoldArenaSeries = 1024
+	identityFoldArenaPoints = 4096
+	identityFoldArenaText   = 64 << 10
+)
+
+// identityFoldSeries is the series of key's samples in buckets lo to hi, nil when there are none.
+func identityFoldSeries[K string | []byte](a *identityFoldArena, h *identityFoldHours, key K, samples []rangeMetricSample, lo, hi int64) *statsExtentSeries {
+	n := 0
+	for _, sample := range samples {
+		if k := h.bucketOf(sample.ts); k >= lo && k <= hi {
+			n++
+		}
+	}
+	if n == 0 {
+		return nil
+	}
+	if n > len(a.points) {
+		size := max(n, identityFoldArenaPoints)
+		a.points, a.values = make([]statsExtentPoint, size), make([][8]byte, size)
+	}
+	points, values := a.points[:n:n], a.values[:n]
+	a.points, a.values = a.points[n:], a.values[n:]
+	at := 0
+	for _, sample := range samples {
+		if k := h.bucketOf(sample.ts); k >= lo && k <= hi {
+			binary.BigEndian.PutUint64(values[at][:], math.Float64bits(sample.value))
+			points[at] = statsExtentPoint{k: k, raw: values[at][:]}
+			at++
+		}
+	}
+	if len(key) > cap(a.text)-len(a.text) {
+		a.text = make([]byte, 0, max(len(key), identityFoldArenaText))
+	}
+	from := len(a.text)
+	a.text = append(a.text, key...)
+	if len(a.series) == cap(a.series) {
+		a.series = make([]statsExtentSeries, 0, identityFoldArenaSeries)
+	}
+	a.series = append(a.series, statsExtentSeries{name: identityFoldValueName, metric: a.text[from:len(a.text):len(a.text)], points: points})
+	return &a.series[len(a.series)-1]
+}
+
+// fragment is the groups' buckets lo to hi as a read of them (nil when lo > hi).
 func (h *identityFoldHours) fragment(series map[string]manualSeriesSamples, lo, hi, readAt int64) *statsExtentFragment {
 	if lo > hi {
 		return nil
 	}
-	within := func(sample rangeMetricSample) bool {
-		k := h.bucketOf(sample.ts)
-		return k >= lo && k <= hi
-	}
-	var groups, points, text int
+	f := &statsExtentFragment{from: lo, to: hi, names: []string{identityFoldValueName}, readAt: readAt}
+	var arena identityFoldArena
 	for key, entry := range series {
-		n := 0
-		for _, sample := range entry.Samples {
-			if within(sample) {
-				n++
-			}
-		}
-		if n > 0 {
-			groups, points, text = groups+1, points+n, text+len(key)
-		}
-	}
-	f := &statsExtentFragment{from: lo, to: hi, names: []string{identityFoldValueName}, readAt: readAt, series: make([]*statsExtentSeries, 0, groups)}
-	held := make([]statsExtentSeries, 0, groups)
-	pointArr := make([]statsExtentPoint, 0, points)
-	raw := make([]byte, 0, 8*points)
-	metrics := make([]byte, 0, text)
-	for key, entry := range series {
-		first := len(pointArr)
-		for _, sample := range entry.Samples {
-			if within(sample) {
-				raw = binary.BigEndian.AppendUint64(raw, math.Float64bits(sample.value))
-				pointArr = append(pointArr, statsExtentPoint{k: h.bucketOf(sample.ts), raw: raw[len(raw)-8 : len(raw) : len(raw)]})
-			}
-		}
-		if len(pointArr) > first {
-			metrics = append(metrics, key...)
-			held = append(held, statsExtentSeries{name: identityFoldValueName, metric: metrics[len(metrics)-len(key) : len(metrics) : len(metrics)], points: pointArr[first:len(pointArr):len(pointArr)]})
-			f.series = append(f.series, &held[len(held)-1])
+		if s := identityFoldSeries(&arena, h, key, entry.Samples, lo, hi); s != nil {
+			f.series = append(f.series, s)
 		}
 	}
 	return f
@@ -307,32 +329,15 @@ func (h *identityFoldHours) fragmentOfRuns(runs *identityFoldRuns, lo, hi, readA
 		return nil
 	}
 	f := &statsExtentFragment{from: lo, to: hi, names: []string{identityFoldValueName}, readAt: readAt}
-	var held []*statsExtentSeries
-	err := runs.merge(func(key []byte, entry manualSeriesSamples) error {
-		n := 0
-		for _, sample := range entry.Samples {
-			if k := h.bucketOf(sample.ts); k >= lo && k <= hi {
-				n++
-			}
+	var arena identityFoldArena
+	if err := runs.merge(func(key []byte, entry manualSeriesSamples) error {
+		if s := identityFoldSeries(&arena, h, key, entry.Samples, lo, hi); s != nil {
+			f.series = append(f.series, s)
 		}
-		if n == 0 {
-			return nil
-		}
-		// One array for the series' points and their raw values, and its key copied (the merge reuses it).
-		points, raw := make([]statsExtentPoint, 0, n), make([]byte, 0, 8*n)
-		for _, sample := range entry.Samples {
-			if k := h.bucketOf(sample.ts); k >= lo && k <= hi {
-				raw = binary.BigEndian.AppendUint64(raw, math.Float64bits(sample.value))
-				points = append(points, statsExtentPoint{k: k, raw: raw[len(raw)-8:]})
-			}
-		}
-		held = append(held, &statsExtentSeries{name: identityFoldValueName, metric: bytes.Clone(key), points: points})
 		return nil
-	})
-	if err != nil {
+	}); err != nil {
 		return nil
 	}
-	f.series = held
 	return f
 }
 

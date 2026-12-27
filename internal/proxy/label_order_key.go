@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"bytes"
 	stdjson "encoding/json"
 	"slices"
 )
@@ -94,8 +95,8 @@ func labelOrderKeyPairs(key string) (pairs [][2]string, ok bool) {
 // labelOrderKeyMetric is the metric a series kept under a label-order key is written with, as the answer's encoder
 // writes the label map (sorted names, encoding/json's escaping).
 func labelOrderKeyMetric(key string) stdjson.RawMessage {
-	out := make([]byte, 0, len(key)+len(key)/4+2)
-	out = append(out, '{')
+	var held [512]byte // most metrics fit: the text is written here, then copied at its own size
+	out := append(held[:0], '{')
 	first := true
 	if !labelOrderKeyFields(key, func(text string, value bool) {
 		switch {
@@ -109,7 +110,7 @@ func labelOrderKeyMetric(key string) stdjson.RawMessage {
 	}) {
 		return stdjson.RawMessage("{}")
 	}
-	return append(out, '}')
+	return bytes.Clone(append(out, '}'))
 }
 
 func appendLabelOrderKeyJSONString(dst []byte, s string) []byte {
