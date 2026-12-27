@@ -123,6 +123,11 @@ earlier batch for first, or a later batch for last. The proxy still checks
 all labels and numeric conversions. Distinct timestamps within the same
 millisecond, excessive identity components, incomplete pages and unproven winners
 use the ordinary evaluator. It cannot guarantee writer order in a tie.
+Overlapping first and last requests for the same scoped selector, field
+and window can share the in-flight count and data read when their row
+limits agree. A completed count is never cached as permission for
+another read. A single long request still counts before fetching data.
+
 When every group is verified, an ungrouped instant query compares label
 sets directly in the request. Wide labels do not require a second read
 just because their combined text exceeds the index key limit. Each

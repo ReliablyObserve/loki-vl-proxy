@@ -31,15 +31,27 @@ import (
 // pipe-free queries are checked: their count is exact, whereas filtering pipes
 // could shrink the result below the limit.
 func (p *Proxy) precheckRawMetricRows(ctx context.Context, baseQuery string, fetchParams url.Values, span time.Duration, rowLimit int) error {
-	if strings.Contains(baseQuery, "|") || span < p.backendHeavyQueryMinRange {
+	if !p.needsRawMetricCount(baseQuery, span) {
 		return nil
 	}
+	if !p.breaker.Allow() {
+		return errBreakerOpen
+	}
+	return p.checkRawMetricCount(ctx, baseQuery, fetchParams, rowLimit)
+}
+
+func (p *Proxy) needsRawMetricCount(query string, span time.Duration) bool {
+	return span >= p.backendHeavyQueryMinRange && !strings.Contains(query, "|")
+}
+
+// The caller has acquired the breaker guard for this count.
+func (p *Proxy) checkRawMetricCount(ctx context.Context, baseQuery string, fetchParams url.Values, rowLimit int) error {
 	params := url.Values{
 		"query": {baseQuery + " | stats count() as rows"},
 		"start": {fetchParams.Get("start")},
 		"end":   {fetchParams.Get("end")},
 	}
-	resp, err := p.vlPost(ctx, "/select/logsql/query", params)
+	resp, err := p.vlPostInner(ctx, "/select/logsql/query", params)
 	if err != nil {
 		return err
 	}

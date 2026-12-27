@@ -663,6 +663,26 @@
     "reviews": []
   },
   {
+    "mechanism": "bounded-raw-row-count",
+    "package": "internal/proxy",
+    "helper": "checkRawMetricCount",
+    "uses": [
+      {
+        "family": "raw metric admission",
+        "callers": ["manual_metric_budget.go#precheckRawMetricRows"],
+        "case": "limits/raw-metric-row-precheck",
+        "test": "TestRawMetricRowPrecheck_RejectsBeforeFetchingRows"
+      },
+      {
+        "family": "concurrent verified first and last reads",
+        "callers": ["log_order_metric.go#readPair"],
+        "case": "semantics/verified-first-last",
+        "test": "TestLogOrderMetricSharedAdmission"
+      }
+    ],
+    "reviews": []
+  },
+  {
     "mechanism": "validated-json-order-fields",
     "package": "internal/proxy",
     "helper": "inspectOrderFields",

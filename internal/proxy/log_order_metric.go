@@ -261,14 +261,12 @@ func (m orderMetric) readPair(p *Proxy, r *http.Request, o *logOrderObservation,
 	}
 	start := m.from.Add(-m.window + 1)
 	params := url.Values{"query": {q}, "limit": {strconv.Itoa(o.limit)}, "start": {start.UTC().Format(time.RFC3339Nano)}, "end": {m.to.Add(1).UTC().Format(time.RFC3339Nano)}}
-	if err = p.precheckRawMetricRows(ctx, q, params, m.to.Sub(start), budget); err != nil {
-		return nil, err
-	}
 	o.allowTimes = m.discover && m.step == 0
 	// Only concurrent, identically scoped reads may share the decoded group.
 	// Verify the same field once. Each caller projects independently.
 	org := getOrgID(ctx)
-	key := fmt.Sprintf("order-read:v1:%x", orderDigest([]any{org, p.contextScopeFingerprint(ctx), p.answerEpochs.epoch(org).gen, m.selector, m.field, params.Encode(), o.allowTimes, o.keyBytes, o.rowsAllowed, p.limits().BufferedBackendBodyBytes}))
+	count := p.needsRawMetricCount(q, m.to.Sub(start))
+	key := fmt.Sprintf("order-read:v2:%x", orderDigest([]any{org, count, budget, p.contextScopeFingerprint(ctx), p.answerEpochs.epoch(org).gen, m.selector, m.field, params.Encode(), o.allowTimes, o.keyBytes, o.rowsAllowed, p.limits().BufferedBackendBodyBytes}))
 	// A complete historical selector with no position field cannot prove
 	// either end of a tie. Share this observation across projections only
 	// for one burst, never as writer order or as an answer.
@@ -287,15 +285,24 @@ func (m orderMetric) readPair(p *Proxy, r *http.Request, o *logOrderObservation,
 			if ttl > 0 {
 				absenceKey = fmt.Sprintf("order-absent:v1:%x", orderDigest([]any{key, p.queryRangeCacheKey(r, m.selector), int64(ttl)}))
 				if _, ok := p.cache.Peek(absenceKey); ok {
-					return nil, nil
+					return nil, p.precheckRawMetricRows(ctx, q, params, m.to.Sub(start), budget)
 				}
 			}
 		}
 	}
-	// This is a raw selector read only. The JSON and unwrap counters are
-	// installed on stats requests, which remain separate for each caller.
+	// Both calls use the raw selector endpoint. Request-specific parser
+	// and unwrap counters run on the separate stats endpoints. The guard
+	// covers the first call, so acquire it again before a second call.
 	proofRequest := &http.Request{Header: r.Header}
 	_, _, _, v, err := p.coalescer.DoValueWithGuardCtx(ctx, key, p.breaker.Allow, func(callCtx context.Context) (*http.Response, error) {
+		if count {
+			if err := p.checkRawMetricCount(callCtx, q, params, budget); err != nil {
+				return nil, err
+			}
+			if !p.breaker.Allow() {
+				return nil, errBreakerOpen
+			}
+		}
 		g, err := m.readGroup(p, proofRequest.WithContext(callCtx), o, params)
 		if err != nil {
 			return nil, err

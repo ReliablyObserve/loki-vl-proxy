@@ -1,6 +1,8 @@
 package proxy
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -462,4 +464,126 @@ func TestLogOrderMetricOrderedProjection(t *testing.T) {
 	if m.projectTimes(groups, 128) != nil {
 		t.Fatal("missing winning position accepted")
 	}
+}
+
+// conformance: semantics/verified-first-last, log-order-observation
+func TestLogOrderMetricSharedAdmission(t *testing.T) {
+	p := newGuardTestProxy(t, Config{BackendURL: "http://backend", LogOrderHistory: true, LogOrderJSONField: "seq", LogOrderHistoryMaxPages: 5, RangeMetricRowLimit: 5, EmitStructuredMetadata: true})
+	p.backendHeavyQueryMinRange = time.Minute
+	synctest.Test(t, func(t *testing.T) {
+		var counts, reads atomic.Int32
+		var total atomic.Int32
+		p.client.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			text := r.FormValue("query")
+			var body string
+			if strings.HasSuffix(text, " | stats count() as rows") {
+				counts.Add(1)
+				body = fmt.Sprintf(`{"rows":"%d"}`, total.Load())
+			} else {
+				reads.Add(1)
+				body = orderFixture("fixed", `{"ms":2,"seq":1}`) + orderFixture("fixed", `{"ms":9,"seq":0}`)
+			}
+			time.Sleep(time.Second)
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}, nil
+		})
+		run := func(split bool, rows int32) {
+			total.Store(rows)
+			counts.Store(0)
+			reads.Store(0)
+			done := make(chan string, 2)
+			for fn, want := range map[string]string{"first": "9", "last": "2"} {
+				go func() {
+					r := tiedMetricRequest(fn)
+					if split {
+						r.Header.Set("X-Scope-OrgID", fn)
+						r = withOrgID(r)
+					}
+					w := httptest.NewRecorder()
+					ok := p.serveOrderMetric(w, r, r.FormValue("query"), true)
+					if rows > 5 {
+						ok = ok && w.Code == 400 && w.Body.String() == "limit reached while evaluating the query" && w.Header().Get("X-Loki-VL-Own-Limit") == "true"
+					} else {
+						ok = ok && w.Code == 200 && strings.Contains(w.Body.String(), `[1798090260,"`+want+`"]`)
+					}
+					if !ok {
+						done <- fmt.Sprintf("%s %d %q", fn, w.Code, w.Body.String())
+						return
+					}
+					done <- ""
+				}()
+			}
+			a, b := <-done, <-done
+			wantCount := int32(1)
+			if split {
+				wantCount = 2
+			}
+			wantReads := wantCount
+			if rows > 5 {
+				wantReads = 0
+			}
+			if a != "" || b != "" || counts.Load() != wantCount || reads.Load() != wantReads {
+				t.Fatalf("split=%t rows=%d %s %s counts=%d reads=%d", split, rows, a, b, counts.Load(), reads.Load())
+			}
+		}
+		run(false, 6)
+		run(false, 2)
+		run(true, 2)
+		run(true, 6)
+	})
+}
+
+// conformance: semantics/verified-first-last, log-order-observation
+func TestLogOrderMetricAdmissionWaiters(t *testing.T) {
+	p := newGuardTestProxy(t, Config{BackendURL: "http://backend", LogOrderHistory: true, LogOrderJSONField: "seq", LogOrderHistoryMaxPages: 5, EmitStructuredMetadata: true})
+	p.backendHeavyQueryMinRange = time.Minute
+	synctest.Test(t, func(t *testing.T) {
+		gate := make(chan struct{})
+		var calls atomic.Int32
+		p.client.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			if !strings.HasSuffix(r.FormValue("query"), " | stats count() as rows") {
+				return &http.Response{StatusCode: 200, Body: http.NoBody, Header: make(http.Header)}, nil
+			}
+			calls.Add(1)
+			select {
+			case <-r.Context().Done():
+				return nil, r.Context().Err()
+			case <-gate:
+			}
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"rows":"6"}`)), Header: make(http.Header)}, nil
+		})
+		run := func(ctx context.Context, n int) <-chan error {
+			done := make(chan error, 1)
+			go func() {
+				r := tiedMetricRequest("first").WithContext(ctx)
+				m, ok := p.orderMetricFor(r, r.FormValue("query"), true)
+				if !ok {
+					done <- errors.New("not eligible")
+					return
+				}
+				_, err := m.readPair(p, r, p.orderObservation(m.selector, 5), n)
+				done <- err
+			}()
+			synctest.Wait()
+			return done
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		leader := run(ctx, 6)
+		equal := run(t.Context(), 6)
+		strict := run(t.Context(), 5)
+		cancel()
+		if err := <-leader; !errors.Is(err, context.Canceled) {
+			t.Fatalf("leader: %v", err)
+		}
+		close(gate)
+		if err := <-equal; err != nil {
+			t.Fatalf("at limit: %v", err)
+		}
+		if err := <-strict; !isRowLimitError(err) || err.Error() != newRowLimitError(5, "", 6).Error() {
+			t.Fatalf("over limit: %v", err)
+		}
+		if calls.Load() != 2 {
+			t.Fatalf("count calls %d", calls.Load())
+		}
+	})
 }

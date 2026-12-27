@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Share in-flight row counts for concurrent first/last verification reads with identical scope and row limits.
 - Read numeric samples and writer positions together when checking several timestamps in a JSON metric window.
 - Reuse complete verified pages for wide ungrouped instant first/last vectors without a second raw read.
 - Verify JSON positions separately at each timestamp for eligible instant first/last queries. Concurrent projections can share one bounded read.
