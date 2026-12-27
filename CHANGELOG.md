@@ -15,6 +15,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The LogsQL parser keeps a field named like a keyword (`or`, `and`, `not`, `in`, `options` and the filter functions)
+  quoted when it reads it bare as the first filter's field (`or:~"0.00"`, which VictoriaLogs accepts there). Before,
+  the regexp guard wrote such a filter back bare after the `NOT` it adds, and the result did not parse. No query the
+  proxy builds reaches it: its texts begin with a stream filter, after which a bare `or` reads as the operator, and the
+  plan writes these names quoted. Found by the regexp guard fuzz target. A side effect, on the string translator's
+  path only: a bare `in` or filter-function field that the regexp guard writes again is now quoted, which VictoriaLogs
+  reads as the field (it rejects the bare name).
+
 - A range function over an unwrapped stream label (`sum_over_time({app="a"} | unwrap pod [5m])` and `rate`, `avg`,
   `max`, `min`, `quantile` and `first_over_time`) answers series without that label, as Loki does, and two streams that
   differ only in it are one series whose samples are merged. Before, every series kept the label and the pair was two
