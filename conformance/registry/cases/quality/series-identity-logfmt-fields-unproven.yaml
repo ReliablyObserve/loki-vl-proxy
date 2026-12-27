@@ -4,7 +4,6 @@ title: Metric series over logfmt fields, Loki keeps labels and series the proxy 
 proves:
   - metric-series-identity
 consumer: explore
-evidence: needs recording
 why: |
   The full differential run on 2026-11-21 (source ref 4a63b99e) recorded these 24 series clusters over 48 encoded
   requests whose metric operand reads a `logfmt` stage; outer operations: label_replace, sort, sort_desc. Both
@@ -19,10 +18,11 @@ why: |
   complete answer is not proven to be Loki's: a missing series, changed point, wrong bound or hidden limit is not
   excused by counting fewer labels. Verification uses identical source rows: record source-count controls, every
   retained label and timestamp/value, duplicate multiplicity, lookback boundaries, step alignment, empty/error
-  outcomes, warnings and effective caps, plain and categorize-labels, range and instant. This request joins the plan
-  corpus with this case: its Loki and VictoriaLogs answers over the synthetic fixture are recorded and equal under
-  TestPlanMatchesLokiOnMetricQueries, which shows the shape answers alike on the rows the fixture builds, not on the rows these
-  clusters were observed over.
+  outcomes, warnings and effective caps, plain and categorize-labels, range and instant. The request below is
+  not one of the scoped ones: it is a row of the plan corpus over the same selection, delegated for the same reason as
+  the scoped sort and sort_desc (a rank over the bare logfmt range function). Its recorded Loki and VictoriaLogs
+  answers reproduce the gap: the handler's answer misses series and labels Loki names
+  (loki-metric-differential-delegated-known.json, listed under semantics/ranked-parser-metric-identity-residual).
 
   These clusters were owned by quality/series-identity-projection-unverified until it was split by the parser stage
   the metric operand reads (json, logfmt, none), the mechanism that names the labels Loki keeps.
@@ -30,7 +30,7 @@ request:
   method: GET
   path: /loki/api/v1/query_range
   params:
-    query: 'sort(count_over_time({service_name="payment-service"} | logfmt [5m]))'
+    query: 'topk(3, bytes_rate({service_name="payment-service"} | logfmt [5m]))'
     start: '1795265520'
     end: '1795269120'
     step: '60'
@@ -56,7 +56,7 @@ gap:
   effort: L
   area: series identity of metric queries over a `logfmt` stage; metric differential fixtures
   loki: full source labels and metric points are the reference
-  proxy: 24 historical series clusters with fewer labels and series than Loki, not yet proven or reassigned
+  proxy: 24 historical series clusters with fewer labels and series than Loki, the gap reproduced by the recorded request
   planned_test: TestPlanMatchesLokiOnMetricQueries (internal/querycorpus, recorded Loki and VictoriaLogs answers) with a
     fixture holding the observed label sets; replay every scoped request
   clusters:

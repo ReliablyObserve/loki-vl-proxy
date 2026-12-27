@@ -421,6 +421,13 @@
     },
     "q": "{service_name=\"api-gateway\"} | json"
   },
+  "q-a01104921c84": {
+    "classes": {
+      "categorized: parsed: writes another value of a parsed label": "semantics/shadow-logfmt-extracted-level",
+      "writes another value of a parsed label": "semantics/shadow-logfmt-extracted-level"
+    },
+    "q": "{service_name=\"cache-redis-shadow\"} | logfmt msg"
+  },
   "q-a477b34fcb50": {
     "classes": {
       "categorized: parsed: misses a parsed label with an empty value": "semantics/json-empty-value-label-series",
