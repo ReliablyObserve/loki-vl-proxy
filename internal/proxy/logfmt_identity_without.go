@@ -78,7 +78,7 @@ func (p *Proxy) serveLogfmtIdentityWithout(w http.ResponseWriter, r *http.Reques
 		switch {
 		case child.code != http.StatusOK:
 		case typed != nil && typed.pending != nil:
-			child.foldPending = typed.pending
+			child.foldPending, child.foldLines = typed.pending, typed.prefolded && typed.hoursRead
 		case typed != nil && typed.folded:
 			child.body = aggregateFoldedLeaf(typed.body, q.tp, !instant, perSecond)
 		default:
@@ -117,7 +117,11 @@ func (p *Proxy) serveLogfmtIdentityWithout(w http.ResponseWriter, r *http.Reques
 	if !instant && res.code == http.StatusOK {
 		// Each step of the folded answer is a function of its own window's lines, so the steps are kept for a moved
 		// or refreshed window (query_range_steps.go).
-		armCompleteQuerySteps(r, logfmtIdentityWithoutStepsRoute, started.UnixNano())
+		route := logfmtIdentityWithoutStepsRoute
+		if res.foldLines {
+			route = logfmtIdentityWithoutLinesStepsRoute
+		}
+		armCompleteQuerySteps(r, route, started.UnixNano())
 	}
 	return writeLabelReplaced(w, res, labelTransforms{}), true
 }
@@ -454,6 +458,11 @@ const identityWithoutLineCeiling = 2000
 // logfmtIdentityWithoutStepsRoute names the route of the settled steps this route's folded answers are kept under: a
 // step folded here is never merged with one another route evaluated.
 const logfmtIdentityWithoutStepsRoute = "logfmt-identity-without"
+
+// logfmtIdentityWithoutLinesStepsRoute names the steps of a busy sum's answer, folded from its line read past the
+// line ceiling: the missing steps of a moved window take another route under the ceiling, so they are never evaluated
+// apart to merge with these (serveQueryRangeSteps); the window's kept buckets serve it (identity_fold_hours).
+const logfmtIdentityWithoutLinesStepsRoute = "logfmt-identity-without-lines"
 
 // screenUnterminatedQuotes screens the window [from, end] of a sum by over a bare logfmt range function for the lines
 // whose quoted value never closes (lower.LogfmtUnterminatedQuoteCandidates) and the lines that write a grouping

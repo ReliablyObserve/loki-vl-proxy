@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/binary"
 	"fmt"
+	"hash/maphash"
 	"io"
 	"math"
 	"net/http"
@@ -103,7 +104,10 @@ func (p *Proxy) fetchLogfmtIdentityLines(ctx context.Context, plan *queryplan.Pl
 	// hold are read.
 	var hours *identityFoldHours
 	if lim.prefold {
-		hours = p.identityFoldHoursFor(ctx, identityLeafFoldOf(ctx), params, grid, fetchStart)
+		fold := identityLeafFoldOf(ctx)
+		if hours = p.identityFoldHoursFor(ctx, fold, params, grid, fetchStart); hours != nil {
+			fold.hoursRead = true
+		}
 	}
 	// As the screened read: the listings and the bound read only what the stats extent cache does not hold; a sum whose
 	// buckets are kept folded reads the span they do not hold, and its line read is neither assembled nor kept by the
@@ -435,6 +439,11 @@ type logfmtIdentityLineCollector struct {
 	prefoldBytes int
 	runs         *identityFoldRuns
 	runsTo       *identityLeafFold
+	// seen holds, once groups were written as runs, a digest of every group's key (written or held): the series limit
+	// is held on their count as the groups are named, so the runs never hold more than the limit's groups. A digest
+	// two keys share counts them once: a count past the limit is past it, one within it is checked exactly at the end.
+	seen     map[uint64]struct{}
+	seenSeed maphash.Seed
 	// prefold, when set, is a sum's without level the series are folded by as they are named: each line's labels lose
 	// the level's excluded ones, so lines whose series meet then add their buckets into one (identityLeafFold.prefolded).
 	prefold *foldLevel
@@ -563,6 +572,10 @@ func (c *logfmtIdentityLineCollector) spillPrefolded() error {
 	}
 	if c.runs == nil {
 		c.runs = &identityFoldRuns{bytesFunc: c.bytesFunc}
+		c.seen, c.seenSeed = make(map[uint64]struct{}, len(c.prefolded)), maphash.MakeSeed()
+		for key := range c.prefolded {
+			c.seen[maphash.String(c.seenSeed, key)] = struct{}{}
+		}
 	}
 	if err := c.runs.writeRun(c.prefolded); err != nil {
 		return err
@@ -618,6 +631,17 @@ func (c *logfmtIdentityLineCollector) sampleIndex(s *manualSeriesSamples, ts int
 
 // holdLimit holds the series limit before a new series is kept: on the series named, or on the groups of groupsBy.
 func (c *logfmtIdentityLineCollector) holdLimit(labels map[string]string) error {
+	if c.seen != nil {
+		d := maphash.Bytes(c.seenSeed, c.orderKey)
+		if _, ok := c.seen[d]; ok {
+			return nil // a group a run holds already
+		}
+		if err := seriesLimitCollecting(c.ctx, len(c.seen), c.limit); err != nil {
+			return err
+		}
+		c.seen[d] = struct{}{}
+		return nil
+	}
 	if c.groupsBy == nil {
 		return seriesLimitCollecting(c.ctx, len(c.series)+len(c.prefolded), c.limit)
 	}

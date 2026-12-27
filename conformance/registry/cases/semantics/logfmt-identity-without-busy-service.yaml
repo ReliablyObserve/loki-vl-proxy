@@ -26,19 +26,31 @@ why: |
   - A `sum`'s prefolded groups are kept per bucket with the stats extent cache (one entry per split, under the query's
     answer key without its range, the tenant's credential scope in the key; only buckets older than the freshness
     horizon). A repeated window reads nothing from VictoriaLogs; a moved or wider one reads one line read from the
-    first bucket no entry holds to the last. A window whose read names `__error__` keeps nothing. A group is keyed by
-    its label-order key (names in byte order with their values), not a label map, so what is held per group is one
-    string and its points.
+    first bucket no entry holds to the last, straight from VictoriaLogs (the stats extent cache neither buffers nor
+    keeps it). A window whose read names `__error__` keeps nothing. A group is keyed by its label-order key (names in
+    byte order with their values), not a label map, so what is held per group is one string and its points. The
+    entries are keyed without the stream label names the query was translated with (the line read's own key names
+    its translation), so a selection's first answer is found by the next.
+  - Memory is bounded by construction: past 32 MB of groups the collector writes them as one s2-compressed run sorted
+    by key and starts again; the answer, its series count (the series limit) and the kept buckets merge the runs in
+    key order, a group several runs hold added into one (counts and byte sums are integers: exact in any order). Kept
+    entries are held encoded and decoded one split at a time; each split's entry is built, encoded and stored alone.
+  - A window ending now reads only the minutes past its kept buckets on every refresh (the freshness horizon, 10
+    minutes by default), with the same few requests at 1h, 6h and 24h. An answer within the buffered bound whose
+    buckets are kept keeps its steps under a route of its own: the missing steps of a moved or refreshed window are not evaluated apart (a few
+    steps take the stats route under the ceiling, whose steps never merge with these), the window reads past its kept
+    buckets instead. A grid with gaps (a step past the range) keeps no buckets, and its steps are reused as before.
   - Every other shape past the ceiling (a nested aggregation, an instant query, a Logs Drilldown request) is the
     handlers' answer as before: semantics/logfmt-identity-without-busy-nested.
 
   Measured on the A/B stack (payment-service `sum without (pod) (bytes_rate(... | logfmt [5m]))`, every answer equal to
-  Loki's series, labels, values and order, cold, repeated and moved): 1h cold 0.38-0.42 s against Loki's 1.9-2.2 s, a
-  repeat 0.19-0.30 s with no VictoriaLogs call; 6h cold 1.6-1.7 s against 4.0 s, a repeat 0.52 s with none, a window
-  moved 300 s 0.48-0.51 s with one; 24h cold 6.2-6.6 s against 4.0-7.8 s, a repeat 1.2-1.3 s against 3.9 s with none, a
-  moved window 1.2-1.4 s against 4.2-5.3 s with one (the line read of the missing minutes). A window ending at now reads
-  its last 10 minutes again on every refresh. A 24h cold holds 2.15-2.36 GB at its peak (521k groups until they are
-  sorted into Loki's order).
+  Loki's series, labels, values and order, cold, repeated and moved): 1h cold 0.34-0.36 s against Loki's 1.8-2.5 s, a
+  repeat 0.16-0.18 s with no VictoriaLogs call, a window moved 300 s 0.21 s with three; 6h cold 1.30-1.37 s against
+  3.1-3.8 s, a repeat 0.50-0.53 s with none, a moved window 0.53-0.65 s with one; 24h cold 3.9-4.8 s against 4.3-5.5 s,
+  a repeat 1.1-1.4 s with none, a moved window 1.07-1.28 s against 4.0-5.0 s with one (the line read of the missing
+  minutes). A refresh of a window ending now one step later: 3-5 requests at 1h, 6h and 24h, its line read the last
+  10-15 minutes. Peak RSS of a fresh replica over one cold request: 1h 463 MB (alloc 273 MB), 6h 417 MB (710 MB), 24h
+  547 MB (2.5 GB) against 2,099 MB before; three 24h requests at once 819 MB against 2,574 MB.
 request:
   method: GET
   path: /loki/api/v1/query_range
@@ -64,7 +76,7 @@ gap:
   area: 'internal/proxy/logfmt_identity_without.go (identityWithoutWitnessed), internal/proxy/logfmt_identity_line_stream.go, internal/proxy/logfmt_identity_lines.go, internal/proxy/logfmt_identity_leaf_fold.go, internal/proxy/logfmt_identity_fold_hours.go, internal/proxy/label_order_key.go; internal/queryplan/lower/logfmt_identity_screen.go (LogfmtKeyWitness)'
   loki: 'groups by every operand label but the excluded ones, the parsed keys included (payment-service 6h: 131,586 series)'
   proxy: 'the same past 2,000 distinct lines for one without aggregation over a count, a rate or a byte count; the series limit held on its groups'
-  planned_test: 'TestLogfmtWithoutBusyMatchesLoki (internal/querycorpus, recorded Loki engine answers, its streamed sums moved onto the buckets their prior kept); TestLogfmtIdentityWithoutKeepsSettledBuckets, TestLogfmtIdentityWithoutKeepsNoBucketsOfAnError, TestLabelOrderKeyOrdersAndWritesAsTheLabelMap, FuzzLabelOrderKey, TestLogfmtIdentityWithoutPastTheCeilingWitnessed, TestLogfmtIdentityWithoutPastTheCeilingStreams, TestLogfmtIdentityLineSeriesReadMatchesTheWholeRead and FuzzLineReadScanner (internal/proxy)'
+  planned_test: 'TestLogfmtWithoutBusyMatchesLoki (internal/querycorpus, recorded Loki engine answers, its streamed sums moved onto the buckets their prior kept); TestLogfmtIdentityWithoutKeepsSettledBuckets, TestLogfmtIdentityWithoutKeepsNoBucketsOfAnError, TestLogfmtIdentityWithoutRunsAnswerAsHeldGroups, TestIdentityFoldRunsMergeGroups, TestLogfmtIdentityWithoutLiveRefreshReadsTheFreshPart, TestLabelOrderKeyOrdersAndWritesAsTheLabelMap, FuzzLabelOrderKey, TestLogfmtIdentityWithoutPastTheCeilingWitnessed, TestLogfmtIdentityWithoutPastTheCeilingStreams, TestLogfmtIdentityLineSeriesReadMatchesTheWholeRead and FuzzLineReadScanner (internal/proxy); TestFleet_IdentityFoldHoursReachPeers (test/e2e-fleet, -peer-replication-factor 1 and 2: the kept splits read from a peer, the owners down, a replica that lost its disk)'
   clusters: []
 perf:
   max_ratio: 2.0
@@ -73,5 +85,5 @@ perf:
   locked: false
   locked_since: null
   effort_exception:
-    reason: 'At 24h the answer is 521,000 series (274 MB): the VictoriaLogs line read alone takes 2.2-2.6 s for 225 MB and the proxy names and folds the lines, then sorts and writes the groups, 6.2-6.6 s cold against Loki''s 4.0-7.8 s (0.8-1.6x); 1h and 6h, and every repeat and moved window, are below Loki. A 24h cold holds its 521k groups until they are sorted (2.15-2.36 GB peak; Loki''s container grows 2.9 GiB for the same query).'
-    follow_up: 'hold the groups'' points in one arena and write sorted runs per kept chunk, so only the keys are held at once; coalesce identical requests in flight; fold count, min, max and avg past the ceiling into per-bucket accumulators and keep their buckets as a sum''s'
+    reason: 'At 24h the answer is 440,000-520,000 series (240-274 MB): the VictoriaLogs line read alone takes 2.2-2.6 s for 225 MB and the proxy names and folds the lines, then merges and writes the groups, 3.9-4.8 s cold against Loki''s 4.3-5.5 s; 1h and 6h, and every repeat and moved window, are below Loki.'
+    follow_up: 'keep the stored-fields proof of a moved window''s uncovered span per settled hour (16-34 ms at 6h, 59-133 ms at 24h; optimization-reuse candidate under identity-stored-fields-proof); share the without route''s verdict over a window length with the peers (a moved window''s first visit on another replica counts its newest slice beside the handlers'' answer: 9-11 requests on the fleet); with -align-queries-with-step=false an off-grid refresh reads its window whole (its buckets are of another phase; reusing them needs buckets at the two phases'' common divisor); coalesce identical requests in flight; fold count, min, max and avg past the ceiling into per-bucket accumulators and keep their buckets as a sum''s'

@@ -659,7 +659,7 @@
       {
         "family": "logfmt identity without aggregation past the line ceiling (witnessed: its answer streams past the buffered bound)",
         "status": "excluded",
-        "reason": "A streamed answer is not held, so its steps are not kept; a sum's prefolded buckets are kept instead (extent-storage, TestLogfmtIdentityWithoutKeepsSettledBuckets). count, min, max and avg without past the ceiling keep neither: their per-line series are folded only as the answer is built.",
+        "reason": "A streamed answer is not held, so its steps are not kept; a sum's prefolded buckets are kept instead (extent-storage, TestLogfmtIdentityWithoutKeepsSettledBuckets). count, min, max and avg without past the ceiling keep neither: their per-line series are folded only as the answer is built. An answer within the bound whose buckets are kept (a grid without gaps) keeps its steps under a route of its own (logfmt-identity-without-lines): the missing steps of a moved or refreshed window take the stats route under the ceiling and never merge with them, so they are not evaluated apart (query_steps_cache fallback route_pinned) and the window reads past its kept buckets instead (TestLogfmtIdentityWithoutLiveRefreshReadsTheFreshPart).",
         "case": "semantics/logfmt-identity-without-busy-service"
       }
     ]
@@ -1094,6 +1094,12 @@
         "family": "bare root bucket merge and alike keys",
         "status": "excluded",
         "reason": "They read the listings over their own windows for the rows they hold; a proof kept across windows would answer them for rows it never listed.",
+        "case": "semantics/logfmt-identity-without-busy-service"
+      },
+      {
+        "family": "busy sum without: the stored-fields proof of a moved window's uncovered span, kept per settled hour",
+        "status": "candidate",
+        "reason": "A moved window lists the stored fields of the minutes no proof holds (field_names and stream_field_names over its uncovered front span): measured 16-34 ms at 6h and 59-133 ms at 24h on the A/B stack. A proof kept per settled hour (as the line bound's hours) would answer the settled part of that span from the shared tiers; to be proven against the per-window listing before it is served.",
         "case": "semantics/logfmt-identity-without-busy-service"
       }
     ]

@@ -2,12 +2,14 @@ package proxy
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/http/httputil"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -377,5 +379,33 @@ func TestLogfmtIdentityWithoutLiveRefreshReadsTheFreshPart(t *testing.T) {
 		if code != http.StatusOK || len(reads) > 1 || len(reads) == 1 && reads[0][:5] < horizon || f.all > 6 {
 			t.Fatalf("%s: %d, %d requests, line reads %v (want at most one, from %s on)\n  %s", step.name, code, f.all, reads, horizon, strings.Join(f.sent, "\n  "))
 		}
+	}
+}
+
+// Once the groups are written as runs, the series limit is held on every group named so far, written or held: the
+// read stops at the group past the limit, not at the end, and a group a run holds already counts once.
+func TestIdentityFoldRunsHoldTheSeriesLimitAcrossRuns(t *testing.T) {
+	held := identityFoldRunBytes
+	t.Cleanup(func() { identityFoldRunBytes = held })
+	identityFoldRunBytes = 1 // every group is written as a run of its own
+	level := withoutFoldLevel([]string{"pod"}, "sum")
+	c := &logfmtIdentityLineCollector{ctx: context.Background(), limit: 5, prefold: &level, runsTo: &identityLeafFold{},
+		buckets: []rangeMetricSample{{ts: 60, value: 1}}}
+	add := func(id int) error {
+		return c.addPrefolded(map[string]string{"id": strconv.Itoa(id), "pod": "p" + strconv.Itoa(id)}, 1)
+	}
+	for id := range 5 {
+		if err := add(id); err != nil {
+			t.Fatalf("group %d of 5: %v", id, err)
+		}
+	}
+	if c.runs == nil || len(c.runs.runs) < 4 {
+		t.Fatalf("runs written: %v, want one per group", c.runs)
+	}
+	if err := add(0); err != nil {
+		t.Fatalf("a group a run holds named again: %v", err)
+	}
+	if err := add(5); err == nil || !strings.Contains(err.Error(), "maximum") {
+		t.Fatalf("the sixth group under a limit of 5: %v, want the series limit error", err)
 	}
 }

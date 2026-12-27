@@ -32,6 +32,8 @@ type bufferedResponseWriter struct {
 	// identity leaf whose matrix passes the buffered bound (identityLeafFold.pending), run where the query's answer
 	// is written so that it may stream.
 	foldPending identityLeafFoldBuild
+	// foldLines: the answer is a busy sum's, folded from its line read (identityLeafFold.prefolded).
+	foldLines bool
 }
 
 func (w *bufferedResponseWriter) recordFailure(err error) { w.failure = err }

@@ -39,6 +39,9 @@ type identityLeafFold struct {
 	// hoursKey is the query's answer key without its range (queryStepsBaseKey) for a leaf that streams: its prefolded
 	// buckets are kept per split under it (logfmt_identity_fold_hours.go).
 	hoursKey string
+	// hoursRead: the line read kept or read the buckets under hoursKey (identityFoldHoursFor), so a moved window reads
+	// past them; a grid with gaps (step past the range) keeps none and its steps are reused as any other answer's.
+	hoursRead bool
 	// runs: the prefolded groups were written as sorted runs (logfmt_identity_fold_runs.go), which the answer merges.
 	runs *identityFoldRuns
 }

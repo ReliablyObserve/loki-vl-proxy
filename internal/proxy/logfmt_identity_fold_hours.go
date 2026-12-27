@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
+	"hash/maphash"
 	"math"
 	"net/url"
 	"sync"
@@ -199,6 +200,9 @@ func (h *identityFoldHours) addStored(c *logfmtIdentityLineCollector) error {
 						}
 						s.OrderKey = true
 						c.prefoldBytes += len(key) + identityFoldGroupBytes
+						if c.seen != nil {
+							c.seen[maphash.String(c.seenSeed, key)] = struct{}{}
+						}
 					}
 				}
 				c.appendPrefolded(&s, key, rangeMetricSample{ts: h.bucketTime(point.k), value: math.Float64frombits(binary.BigEndian.Uint64(point.raw))})

@@ -20,8 +20,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The series limit is held on the aggregation's groups, where Loki holds it, so past the limit the answer is Loki's
   400. An answer past `-backend-max-buffered-response-bytes` streams to the client. A sum keeps its settled buckets
   with the stats extent cache (`-query-range-extent-cache-ttl`, never the buckets newer than `-query-range-freshness`):
-  a repeated window reads nothing from VictoriaLogs and a moved one reads only the minutes no earlier read holds. An
-  aggregation over such a `without`,
+  a repeated window reads nothing from VictoriaLogs and a moved one reads only the minutes no earlier read holds, also
+  on another replica that reads the kept buckets from a peer. Past 32 MB of groups a sum writes them as compressed runs
+  sorted by key and merges the runs as the answer is written, so a 24h window of 520,000 series holds about 550 MB at
+  its peak while answering (2.1 GB before) and three such requests at once about 820 MB (2.6 GB before); the series limit
+  counts the groups of every run as they are named. A window ending at now reads only the minutes past its kept
+  buckets on each refresh. An aggregation over such a `without`,
   an instant query and a Logs Drilldown request keep the previous answer; the registry tracks them as an open case.
 - The compatibility registry now tracks 74 differences from the December 26 comparison with Loki as open cases. Query responses are unchanged.
 

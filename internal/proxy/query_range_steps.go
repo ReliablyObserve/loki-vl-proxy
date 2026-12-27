@@ -409,7 +409,7 @@ func (p *Proxy) serveQueryRangeSteps(w http.ResponseWriter, r *http.Request, log
 		p.logQueryStepsDecision(r.Context(), "miss", grid, gaps, 0)
 		return whole("miss", "")
 	}
-	if queryStepsChunksRoute(chunks) == logfmtIdentityWithoutStepsRoute {
+	if queryStepsChunksRoute(chunks) == logfmtIdentityWithoutLinesStepsRoute {
 		// A busy sum without's steps merge only with steps of its own route, which the window of a few missing steps
 		// does not take (under the line ceiling it takes the stats route), so they are not evaluated apart: the
 		// window's line read reads the same missing minutes past its kept buckets (identity_fold_hours).
