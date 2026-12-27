@@ -39,7 +39,7 @@ compare:
   expect: HTTP 200 and the complete ordered result from Loki 3.7.10 for the same input.
 gap:
   status: fixed
-  fixed_by: 'this branch (fix/template-stages-plan); the PR number once it is opened'
+  fixed_by: '#2494'
   impact: explore-visible
   effort: M
   area: 'internal/queryplan/lower template_stages.go (TemplateLineFilterRuns, TemplateStagesError), internal/proxy/template_pipeline.go templateLineFilter, internal/logql/pattern_filter.go PatternLineFilterKeeps'
