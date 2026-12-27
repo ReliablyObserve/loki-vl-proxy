@@ -5265,8 +5265,8 @@
      ]
     },
     {
-     "name": "TS12 control, logs of the same lines with unpack and no template",
-     "query": "{service_name=~\"api-gateway|payment-service\"} | unpack != \"GET\"",
+     "name": "TS12 control, logs of the same lines with no parser and no template",
+     "query": "{service_name=~\"api-gateway|payment-service\"} != \"GET\"",
      "logs": true,
      "covers": [
       "semantics/template-prefix-unpack-error-labels",
