@@ -101,7 +101,7 @@ func (p *Proxy) serveLogfmtIdentityWithout(w http.ResponseWriter, r *http.Reques
 		res = answerOn(r, 0, witnessed)
 	}
 	if !identityWithoutAnswerStands(res, folded, witnessed) {
-		p.rememberIdentityWithout(ctx, memo, identityWithoutPast)
+		p.rememberIdentityWithoutHere(memo, identityWithoutPast) // no count: a failed read is this replica's alone
 		p.recordLogfmtIdentityLine("wrapped_without_refused", started)
 		return 0, false
 	}
@@ -508,8 +508,8 @@ func (p *Proxy) screenUnterminatedQuotes(r *http.Request, query string, instant 
 // (serveLogfmtIdentityWithout): the handlers answer it, not the identity's operand.
 type identityWithoutHandlersKey struct{}
 
-// identityWithoutMemo is how long a replica keeps a range function's verdict over a window length: past the folded
-// operands' ceiling or within it.
+// identityWithoutMemo is how long a range function's verdict over a window length is kept: past the folded operands'
+// ceiling or within it.
 const identityWithoutMemo = 10 * time.Minute
 
 const (
@@ -518,28 +518,40 @@ const (
 	identityWithoutPast
 )
 
-// identityWithoutMemoKey names text's verdict over a window of span on this replica, in the request's scope.
+// identityWithoutMemoKey names text's verdict over a window of span in the request's scope. The key holds the ceiling
+// the verdict was counted against: replicas of builds that count against another never read each other's.
 func (p *Proxy) identityWithoutMemoKey(ctx context.Context, text string, span time.Duration) string {
 	in := appendField(nil, p.caps.Backend().Digest())
 	in = appendField(in, p.contextScopeFingerprint(ctx))
 	in = appendField(in, text)
 	in = appendField(in, strconv.FormatInt(int64(span/time.Minute), 10))
+	in = appendField(in, strconv.Itoa(identityWithoutLineCeiling))
 	sum := sha256.Sum256(in)
-	return "logfmt_identity_without:v1:" + hex.EncodeToString(sum[:])
+	return "logfmt_identity_without:v2:" + hex.EncodeToString(sum[:])
 }
 
+// identityWithoutVerdict is the verdict kept under key, by this replica or by a peer; any other value is none.
 func (p *Proxy) identityWithoutVerdict(ctx context.Context, key string) int {
 	if p.cache == nil {
 		return identityWithoutUnknown
 	}
-	if v, hit := p.cachePeek(ctx, p.cache, key); hit && len(v) == 1 {
+	v, _, hit := p.cacheGetWithTier(ctx, p.cache, key)
+	if hit && len(v) == 1 && (v[0] == identityWithoutWithin || v[0] == identityWithoutPast) {
 		return int(v[0])
 	}
 	return identityWithoutUnknown
 }
 
-// rememberIdentityWithout keeps a verdict on this replica alone (memory only, never the shared tiers).
+// rememberIdentityWithout keeps a counted verdict for every replica: one byte, pushed to the key's owners. It chooses
+// the route alone; each route holds its own bounds on the window it reads.
 func (p *Proxy) rememberIdentityWithout(_ context.Context, key string, verdict int) {
+	if p.cache != nil {
+		p.cache.SetReplicatedWithTTL(key, []byte{byte(verdict)}, identityWithoutMemo)
+	}
+}
+
+// rememberIdentityWithoutHere keeps a verdict no count gave in this replica's memory alone.
+func (p *Proxy) rememberIdentityWithoutHere(key string, verdict int) {
 	if p.cache != nil {
 		p.cache.SetLocalOnlyWithTTL(key, []byte{byte(verdict)}, identityWithoutMemo)
 	}

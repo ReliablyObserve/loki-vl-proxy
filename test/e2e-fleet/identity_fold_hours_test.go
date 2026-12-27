@@ -18,8 +18,11 @@ import (
 // keeps its folded buckets per split (identity_fold_hours, logfmt_identity_fold_hours.go), and its splits reach the
 // other replicas through the peer tier like the stats extents. On a fleet of three:
 //   - replica a reads the window and keeps its splits;
-//   - b answers the window moved on by one step from a's splits (identity_fold_hours partial): one line read, of
-//     the new minutes alone;
+//   - a answers the window moved on by one step from its own splits, the calls a moved window costs;
+//   - b answers the window moved on by one step more from a's splits (identity_fold_hours partial): one line read, of
+//     the new minutes alone, and no more reads of lines than a made: the splits and the verdict that the window is past
+//     the ceiling come from its peers. The new minutes' stored fields and the tenant's stream label names it lists
+//     for itself;
 //   - a and c down: b answers a window moved on again from its own copy (two copies a key) or by reading it;
 //   - a loses its memory and its disk: it answers the window moved on again from its peers (a split it alone owned
 //     is read again) and keeps its splits again;
@@ -52,6 +55,14 @@ func TestFleet_IdentityFoldHoursReachPeers(t *testing.T) {
 		lineReads := func(idx int) float64 {
 			return scrapeMetrics(t, proxyAddrs[idx]).sum("loki_vl_proxy_internal_operation_total",
 				map[string]string{"operation": "logfmt_identity_line_read", "outcome": "line"})
+		}
+		// VictoriaLogs calls that read lines, and the listings.
+		calls := func(idx int) (reads, listings float64) {
+			m := scrapeMetrics(t, proxyAddrs[idx])
+			for _, route := range []string{"query", "stats_query", "stats_query_range"} {
+				reads += m.sum("loki_vl_proxy_requests_total", map[string]string{"system": "vl", "route": "/select/logsql/" + route})
+			}
+			return reads, readCounters(t, proxyAddrs[idx]).vlSelect - reads
 		}
 		hours := func(idx int, outcome string) float64 {
 			return scrapeMetrics(t, proxyAddrs[idx]).sum("loki_vl_proxy_internal_operation_total",
@@ -95,11 +106,19 @@ func TestFleet_IdentityFoldHoursReachPeers(t *testing.T) {
 		sameAsLoki("replica a", first, 0)
 		settleFleet(t, fleetReplicas())
 
-		// 2. b answers the window moved on by one step from a's splits: one line read, of the new minutes alone.
+		// 2. The window moved on by one step on a, then by one more on b, which never saw the query.
+		storedBefore = hours(0, "stored")
+		ownBefore, ownListed := calls(0)
+		own := ask(0, 1)
+		ownReads, ownListings := calls(0)
+		ownReads, ownListings = ownReads-ownBefore, ownListings-ownListed
+		waitStored(0, storedBefore)
+		sameAsLoki("replica a moved", own, 1)
+		settleFleet(t, fleetReplicas())
 		partialBefore, missBefore := hours(1, "partial")+hours(1, "hit"), hours(1, "miss")
 		linesBefore := lineReads(1)
-		callsBefore := readCounters(t, proxyAddrs[1]).vlSelect
-		resp, err := fleetHTTP.Get(proxyAddrs[1] + "/loki/api/v1/query_range?" + form(1))
+		readsBefore, listedBefore := calls(1)
+		resp, err := fleetHTTP.Get(proxyAddrs[1] + "/loki/api/v1/query_range?" + form(2))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -114,30 +133,33 @@ func TestFleet_IdentityFoldHoursReachPeers(t *testing.T) {
 		if made := lineReads(1) - linesBefore; made > 1 {
 			t.Fatalf("replica b made %v line reads, want at most the new minutes' (%s)", made, said)
 		}
-		// The window's verdict over its length is this replica's own (identityWithoutMemo): its first visit on b counts
-		// the newest slice beside the handlers' answer, which the witness then drops.
-		t.Logf("replica b: %v VictoriaLogs calls for the moved window (%s)", readCounters(t, proxyAddrs[1]).vlSelect-callsBefore, said)
-		sameAsLoki("replica b", moved, 1)
+		reads, listings := calls(1)
+		reads, listings = reads-readsBefore, listings-listedBefore
+		t.Logf("VictoriaLogs calls for a window moved one step: replica a %v reads and %v listings, replica b %v and %v (%s)", ownReads, ownListings, reads, listings, said)
+		if reads > ownReads {
+			t.Errorf("replica b read lines %v times for a window moved one step, replica a %v (%s)", reads, ownReads, said)
+		}
+		sameAsLoki("replica b", moved, 2)
 
 		// 3. a and c down: b answers the window moved on again, from its own copy or by reading it.
 		fleetCompose(t, "stop", fleetServices[0], fleetServices[2])
-		alone := ask(1, 2)
+		alone := ask(1, 3)
 		fleetCompose(t, "start", fleetServices[0], fleetServices[2])
 		waitProxyReady(t, proxyAddrs[0])
 		waitProxyReady(t, proxyAddrs[2])
-		sameAsLoki("replica b alone", alone, 2)
+		sameAsLoki("replica b alone", alone, 3)
 
 		// 4. a loses its memory and its disk: it answers from its peers and keeps its splits again.
 		recreateWithoutDisk(t, 0)
 		settleFleet(t, fleetReplicas())
 		storedBefore = hours(0, "stored")
 		peerBefore := hours(0, "partial") + hours(0, "hit")
-		refilled := ask(0, 3)
+		refilled := ask(0, 4)
 		if got := hours(0, "partial") + hours(0, "hit"); got <= peerBefore && rf >= 2 {
 			t.Fatalf("replica a after losing its disk: identity_fold_hours partial+hit %v -> %v, want its peers' splits", peerBefore, got)
 		}
 		waitStored(0, storedBefore)
-		sameAsLoki("replica a refilled", refilled, 3)
+		sameAsLoki("replica a refilled", refilled, 4)
 		settleFleet(t, fleetReplicas())
 	})
 }

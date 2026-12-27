@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -407,5 +408,95 @@ func TestIdentityFoldRunsHoldTheSeriesLimitAcrossRuns(t *testing.T) {
 	}
 	if err := add(5); err == nil || !strings.Contains(err.Error(), "maximum") {
 		t.Fatalf("the sixth group under a limit of 5: %v, want the series limit error", err)
+	}
+}
+
+// A counted verdict of a window's lines is read by every replica: a replica that never saw the query answers a moved
+// window with no more reads of its lines than the one that did. A verdict no count gave (a leaf that
+// failed) stays on its replica, and a value that names no verdict is none.
+//
+// conformance: semantics/logfmt-identity-without-busy-service, peer-cache-fleet-recovery
+func TestLogfmtIdentityWithoutVerdictReachesPeers(t *testing.T) {
+	distinct := int64(identityWithoutLineCeiling + 5)
+	f := newFoldHoursFixture(t, func(k int64) string { return fmt.Sprintf("id=%d path=/x", k%distinct) }, distinct)
+	owner := cache.New(time.Minute, 1000)
+	t.Cleanup(owner.Close)
+	server := cache.NewPeerCache(cache.PeerConfig{})
+	t.Cleanup(server.Close)
+	var pushes atomic.Int64
+	peer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			pushes.Add(1)
+		}
+		server.ServeHTTP(w, r, owner)
+	}))
+	t.Cleanup(peer.Close)
+	replica := func(name string) *Proxy {
+		pc := cache.NewPeerCache(cache.PeerConfig{SelfAddr: name + ":3100", DiscoveryType: "static", StaticPeers: strings.TrimPrefix(peer.URL, "http://"),
+			Timeout: 5 * time.Second, WriteThrough: true, WriteThroughMinTTL: time.Second})
+		t.Cleanup(pc.Close)
+		p := f.proxy(true, 0)
+		p.cache.SetL3(pc)
+		return p
+	}
+	a, b := replica("a"), replica("b")
+	q := `sum without (app) (count_over_time({app="a"} | logfmt [5m]))`
+	end := time.Now().Add(-3 * time.Hour).Truncate(time.Hour)
+	// The requests that read lines: the stored fields' listings (a proof each replica keeps for itself,
+	// identityStoredHeldTTL) and the tenant's stream label names are listed apart.
+	ask := func(p *Proxy, at time.Time) (string, int, string) {
+		t.Helper()
+		code, body, _ := f.ask(p, q, "", at)
+		if code != http.StatusOK {
+			t.Fatalf("%d %.300s", code, body)
+		}
+		read := 0
+		for _, s := range f.sent {
+			if !strings.Contains(s, "field_names ") {
+				read++
+			}
+		}
+		return body, read, strings.Join(f.sent, "\n  ")
+	}
+	ask(a, end)
+	settle := func() { // until the owner took no push for a while
+		t.Helper()
+		last, since := int64(-1), time.Now()
+		for deadline := time.Now().Add(10 * time.Second); last < 1 || time.Since(since) < 300*time.Millisecond; time.Sleep(10 * time.Millisecond) {
+			if n := pushes.Load(); n != last {
+				last, since = n, time.Now()
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("the owner took %d pushes and never settled", last)
+			}
+		}
+	}
+	settle()
+	_, own, _ := ask(a, end.Add(time.Minute))
+	settle()
+	body, made, sent := ask(b, end.Add(2*time.Minute))
+	if made > own {
+		t.Errorf("a replica that never saw the query read lines %d times for a window moved one step, the one that did %d:\n  %s", made, own, sent)
+	}
+	if alone, _, _ := ask(f.proxy(false, 0), end.Add(2*time.Minute)); body != alone {
+		t.Errorf("answer from the peers' entries:\n%.300s\nasked alone:\n%.300s", body, alone)
+	}
+
+	ctx := context.Background()
+	a.rememberIdentityWithoutHere("local", identityWithoutPast)
+	a.rememberIdentityWithout(ctx, "shared", identityWithoutWithin)
+	for deadline := time.Now().Add(5 * time.Second); b.identityWithoutVerdict(ctx, "shared") != identityWithoutWithin; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("a counted verdict did not reach the other replica")
+		}
+	}
+	if got := b.identityWithoutVerdict(ctx, "local"); got != identityWithoutUnknown {
+		t.Errorf("a verdict no count gave reached another replica: %d", got)
+	}
+	for _, v := range [][]byte{{0}, {3}, {}, {1, 2}} {
+		b.cache.SetLocalOnlyWithTTL("bad", v, time.Minute)
+		if got := b.identityWithoutVerdict(ctx, "bad"); got != identityWithoutUnknown {
+			t.Errorf("value %v read as verdict %d", v, got)
+		}
 	}
 }
