@@ -161,9 +161,15 @@ func (e *orderEvidence) addGroup(raw []byte) bool {
 
 // Only a unique top-level unsigned decimal or its canonical string qualifies.
 func messagePosition(msg, field string) (uint64, bool) {
+	n, valid, _ := inspectMessagePosition(msg, field)
+	return n, valid
+}
+
+// A malformed value is not proof that the key was absent.
+func inspectMessagePosition(msg, field string) (uint64, bool, bool) {
 	data := []byte(msg)
 	if !stdjson.Valid(data) || !utf8.Valid(data) {
-		return 0, false
+		return 0, false, false
 	}
 	var pos uint64
 	found, valid := false, true
@@ -181,7 +187,7 @@ func messagePosition(msg, field string) (uint64, bool) {
 		valid = valid && parseErr == nil
 		return nil
 	})
-	return pos, err == nil && found && valid
+	return pos, err == nil && found && valid, err == nil && !found && valid
 }
 
 func (o *logOrderObservation) evidencePage(p *Proxy, r *http.Request, streams []map[string]any, limit int) bool {

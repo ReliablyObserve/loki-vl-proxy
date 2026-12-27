@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Skip historical first/last position probes before a configured event-time boundary with `-log-order-metric-since`. The default keeps probing all eligible windows.
+- Skip historical first/last position probes before a configured event-time boundary with `-log-order-metric-since`. By default, first and last queries share automatic checks for a missing position field in the same historical window for up to one second.
 
 - The offline archive builder accepts a sealed original writer file with a confirmed publication order, digest and row count when collector offsets are unavailable.
 - Historical log verification can check a constant metadata field before a single bare `drop` removes it.

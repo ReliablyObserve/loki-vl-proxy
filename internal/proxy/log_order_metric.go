@@ -268,6 +268,29 @@ func (m orderMetric) readPair(p *Proxy, r *http.Request, o *logOrderObservation,
 	// Verify the same field once. Each caller projects independently.
 	org := getOrgID(ctx)
 	key := fmt.Sprintf("order-read:v1:%x", orderDigest([]any{org, p.contextScopeFingerprint(ctx), p.answerEpochs.epoch(org).gen, m.selector, m.field, params.Encode(), o.keyBytes, o.rowsAllowed, p.limits().BufferedBackendBodyBytes}))
+	// A complete historical selector with no position field cannot prove
+	// either end of a tie. Share this observation across projections only
+	// for one burst, never as writer order or as an answer.
+	var absenceKey string
+	var ttl time.Duration
+	if m.discover && p.cache != nil && r.Method == http.MethodGet && r.Header.Get("Cache-Control") == "" && r.Header.Get("Pragma") == "" {
+		endpoint := "query_range"
+		if m.step == 0 {
+			endpoint = "query"
+		}
+		if !requestEndsWithin(r, endpoint, max(time.Second, p.queryRangeFreshness, p.recentTailRefreshWindow)) {
+			ttl = p.compatAnswerTTL(endpoint)
+			if ttl > time.Second {
+				ttl = time.Second
+			}
+			if ttl > 0 {
+				absenceKey = fmt.Sprintf("order-absent:v1:%x", orderDigest([]any{key, p.queryRangeCacheKey(r, m.selector), int64(ttl)}))
+				if _, ok := p.cache.Peek(absenceKey); ok {
+					return nil, nil
+				}
+			}
+		}
+	}
 	// This is a raw selector read only. The JSON and unwrap counters are
 	// installed on stats requests, which remain separate for each caller.
 	proofRequest := &http.Request{Header: r.Header}
@@ -288,6 +311,12 @@ func (m orderMetric) readPair(p *Proxy, r *http.Request, o *logOrderObservation,
 	if g == nil {
 		return nil, nil
 	}
+	if g.absent {
+		if absenceKey != "" && ctx.Err() == nil {
+			p.setLocalReadCacheWithTTL(absenceKey, []byte{1}, ttl)
+		}
+		return nil, nil
+	}
 	if m.discover && len(g.rows) == 0 {
 		return &verifiedMetricSamples{series: map[string]manualSeriesSamples{}}, nil
 	}
@@ -302,6 +331,7 @@ func (m orderMetric) readPair(p *Proxy, r *http.Request, o *logOrderObservation,
 }
 
 type orderMetricGroup struct {
+	absent  bool
 	stamp   int64
 	labels  map[string]string
 	rows    []any
@@ -386,11 +416,24 @@ func (m orderMetric) verifyPair(p *Proxy, r *http.Request, o *logOrderObservatio
 		}
 		numbers[i] = v
 	}
+	if m.discover && positionsAbsent(rows, o.index.evidence.field) {
+		return &orderMetricGroup{absent: true}
+	}
 	pos := o.verifiedPositions(p, r, rows, archive)
 	if len(pos) != len(rows) {
 		return nil
 	}
 	return &orderMetricGroup{stamp: m.hint.stamp, labels: labels, rows: rows, pos: pos, numbers: numbers}
+}
+
+func positionsAbsent(rows []any, field string) bool {
+	for _, row := range rows {
+		_, _, absent := inspectMessagePosition(row.([]any)[1].(string), field)
+		if !absent {
+			return false
+		}
+	}
+	return len(rows) > 0
 }
 
 type verifiedMetricSamples struct {

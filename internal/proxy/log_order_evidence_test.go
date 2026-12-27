@@ -91,7 +91,7 @@ func TestLogOrderEvidenceArchive(t *testing.T) {
 	}
 }
 
-// conformance: log-order-observation
+// conformance: log-order-observation, semantics/verified-log-order
 func TestLogOrderMessagePosition(t *testing.T) {
 	for _, msg := range []string{`{"s\u0065q":"0"}`, `{"seq":0}`, `{"seq":"0"}`, `{"obj":{"seq":1},"seq":0}`} {
 		if pos, ok := messagePosition(msg, "seq"); !ok || pos != 0 {

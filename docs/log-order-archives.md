@@ -305,6 +305,23 @@ messages, timestamps and metadata to the source before rollout. Inspect
 `source_unproven`. Test a small page and a shifted window. See the
 [configuration guide](configuration.md) for budgets and index reuse.
 
+## Automatic checks for historical windows
+
+No cutover date is required. With a trusted JSON field configured, the
+first eligible read checks the requested window only. For a complete
+historical group of tied samples where every message lacks the field,
+the proxy remembers that observation in local memory for up to one
+second. Other first and last projections of the same selector and window
+can go straight to ordinary evaluation. The proxy stores no messages or
+sample values in this entry. Different tenants, windows and deletion
+generations are isolated. Recent windows, incomplete pages, mixed field
+presence and invalid positions cannot create this entry.
+
+If data is replaced outside the proxy during that second, the ordinary
+evaluator can still be selected until the observation expires. A request
+with Cache-Control bypasses this observation. Normal response caching
+has its own lifetime. Absent positions cannot recover the writer order.
+
 ## Skip probes before positions existed
 
 Leave `-log-order-metric-since` unset unless you know a lower bound on

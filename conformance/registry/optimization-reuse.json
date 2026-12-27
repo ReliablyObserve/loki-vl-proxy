@@ -1122,6 +1122,37 @@
     ]
   },
   {
+    "mechanism": "json-position-presence",
+    "package": "internal/proxy",
+    "helper": "inspectMessagePosition",
+    "uses": [
+      {
+        "family": "JSON writer position checks",
+        "callers": [
+          "log_order_evidence.go#messagePosition"
+        ],
+        "case": "semantics/verified-log-order",
+        "test": "TestLogOrderMessagePosition"
+      },
+      {
+        "family": "first and last metric projections without JSON positions",
+        "callers": [
+          "log_order_metric.go#positionsAbsent"
+        ],
+        "case": "semantics/verified-first-last",
+        "test": "TestLogOrderMetricAbsentWindow"
+      }
+    ],
+    "reviews": [
+      {
+        "family": "mixed groups",
+        "status": "candidate",
+        "reason": "A partial set of positions cannot establish order for the full selection.",
+        "case": "semantics/verified-first-last"
+      }
+    ]
+  },
+  {
     "mechanism": "verified-log-order",
     "package": "internal/proxy",
     "helper": "verifiedPositions",

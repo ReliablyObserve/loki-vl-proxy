@@ -12,6 +12,8 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/ReliablyObserve/Loki-VL-proxy/internal/cache"
 )
 
 func tiedMetricProxy(t *testing.T, status int) (*Proxy, *atomic.Int32) {
@@ -280,5 +282,50 @@ func TestLogOrderMetricSince(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// conformance: semantics/verified-first-last, log-order-observation
+func TestLogOrderMetricAbsentWindow(t *testing.T) {
+	var body atomic.Value
+	var reads atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		reads.Add(1)
+		_, _ = io.WriteString(w, body.Load().(string))
+	}))
+	defer server.Close()
+	p := newGuardTestProxy(t, Config{BackendURL: server.URL, IndexStore: openTestIndexCache(t, filepath.Join(t.TempDir(), "order")), LogOrderHistory: true, LogOrderJSONField: "seq", LogOrderHistoryMaxPages: 4, EmitStructuredMetadata: true})
+	check := func(fn, tenant, control string, want int32, served bool) {
+		t.Helper()
+		r := tiedMetricRequest(fn)
+		r.Header.Set("X-Scope-OrgID", tenant)
+		r.Header.Set("Cache-Control", control)
+		r = withOrgID(r)
+		w := httptest.NewRecorder()
+		before := reads.Load()
+		ok := p.serveOrderMetric(w, r, r.FormValue("query"), true)
+		if ok != served || reads.Load()-before != want || ok && !strings.Contains(w.Body.String(), `[1798090260,"64"]`) {
+			t.Fatalf("%s tenant=%s cache=%s served=%t reads=%d body=%s", fn, tenant, control, ok, reads.Load()-before, w.Body.String())
+		}
+	}
+	a := orderFixture("fixed", `{"ms":41}`)
+	b := orderFixture("fixed", `{"ms":64}`)
+	c := orderFixture("fixed", `{"ms":64,"seq":2}`)
+	body.Store(a + b)
+	check("first", "a", "", 1, false)
+	check("last", "a", "", 0, false)
+	check("last", "a", "no-cache", 1, false)
+	check("last", "b", "", 1, false)
+	p.answerEpochs.bump("a")
+	body.Store(c + orderFixture("fixed", `{"ms":41,"seq":1}`))
+	check("last", "a", "", 1, true)
+	restore := cache.AdvanceClockForTesting(2 * time.Second)
+	defer restore()
+	check("last", "b", "", 1, true)
+	for i, lines := range []string{a + c, a + b + a + b, a + orderFixture("fixed", `{"ms":64,"seq":null}`), c + c, a + orderFixture("fixed", `{"ms":64,"s\u0065q":"2"}`)} {
+		body.Store(lines)
+		tenant := fmt.Sprint(i)
+		check("first", tenant, "", 1, false)
+		check("last", tenant, "", 1, false)
 	}
 }
