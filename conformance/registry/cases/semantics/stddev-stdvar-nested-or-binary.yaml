@@ -101,7 +101,7 @@ compare:
     Loki's series and values.
 gap:
   status: fixed
-  fixed_by: "this change"
+  fixed_by: "#2495"
   impact: explore-visible
   effort: M
   area: 'internal/queryplan/lower/evaluated_nest.go (NestedEvaluated); internal/proxy/nested_evaluated_route.go (serveNestedEvaluated, NestedEvaluatedPhysical), internal/proxy/nested_evaluated_fence.go (nestedEvaluatedResponseKeyVersion)'
