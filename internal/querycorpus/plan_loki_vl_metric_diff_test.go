@@ -969,6 +969,9 @@ func recordVLAnswers(t *testing.T, path string, queries []metricQuery, recs []*m
 					}
 				}
 			}
+			if path == logfmtFlagsAnswersPath {
+				recordLogfmtSuffix(t, mq.q, front)
+			}
 			recs[i].VL[version] = front.recorded
 			if recs[i].VLText == nil {
 				recs[i].VLText = map[string]map[string]string{}

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"slices"
@@ -423,4 +424,33 @@ func compareValueRuns(want, got orderedResult) (exact, same bool, diff string) {
 		j = k
 	}
 	return exact, true, ""
+}
+
+// Record the observed suffix probes on the same tenant as each wrapper.
+// A moved window can ask for the last five steps plus one lookback even
+// when a fresh recording answers from the prior window. Do not infer the
+// answer from a different query, version or tenant.
+func recordLogfmtSuffix(t *testing.T, q string, front *metricFront) {
+	t.Helper()
+	var limit string
+	switch q {
+	case `sum without (app) (count_over_time({app="lfc"} | logfmt --keep-empty [1m]))`:
+		limit = "20001"
+	case `label_replace(count_over_time({app="lfc"} | logfmt --strict --keep-empty [1m]), "dst", "$1", "n", "(.*)")`:
+		limit = "501"
+	default:
+		return
+	}
+	form := url.Values{}
+	form.Set("query", `app:="lfc" | stats count_uniq(_stream, level, detected_level, _msg) limit `+limit+" as n")
+	form.Set("start", strconv.FormatInt(metricEnd.Add(-6*time.Minute).UnixNano(), 10))
+	form.Set("end", strconv.FormatInt(metricEnd.UnixNano()+1, 10))
+	form.Set("timeout", "120000ms")
+	req := httptest.NewRequest("POST", "/select/logsql/query", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	w := httptest.NewRecorder()
+	front.ServeHTTP(w, req)
+	if w.Code != 200 {
+		t.Fatalf("suffix probe %s: %d %s", q, w.Code, w.Body.String())
+	}
 }

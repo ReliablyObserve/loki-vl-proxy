@@ -32,6 +32,11 @@ why: |
   lfc and lfe rows. Answers read with flags are keyed apart from the bare query's (the response key carries the
   query as sent).
 
+  TestLogfmtIdentityFlagsMatchLoki replays a five-step shift under sum without and label_replace.
+  With a one-minute lookback the uncovered suffix can trigger a six-minute distinct-line probe.
+  Record each observed probe on its own query tenant and VictoriaLogs version. A missing backend
+  request still fails replay even when the final answer matches Loki.
+
   A moved window of a cached one is answered as the window asked cold is: the line read's bound added the distinct
   lines of the cached buckets to those of the new buckets, so a line in both counted twice and a window of lines that
   repeat (Explore's 1 h window at a 5 s step over 264 series) crossed the series limit and was declined to the reads
