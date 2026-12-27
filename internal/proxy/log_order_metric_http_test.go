@@ -281,7 +281,7 @@ func replayPositionHTTP(t *testing.T, file string, count, limit int, batches []p
 					mux.ServeHTTP(w, r)
 					var got struct{ Data struct{ Result []any } }
 					wantReads := int32(1)
-					if q := r.FormValue("query"); strings.Contains(q, "[24h]") || strings.Contains(q, "[7d]") {
+					if q := r.FormValue("query"); strings.Contains(q, "[24h]") || strings.Contains(q, "[2d]") || strings.Contains(q, "[7d]") {
 						wantReads++
 					}
 					if warm {
@@ -294,4 +294,30 @@ func replayPositionHTTP(t *testing.T, file string, count, limit int, batches []p
 			}
 		}
 	}
+}
+
+// Loki 3.7.10 and VL 1.56, two timestamps with repeated sequence
+// numbers across days. Replay the same raw page for both endpoints.
+//
+// conformance: log-order-observation, semantics/verified-first-last
+func TestLogOrderMetricWideHTTP(t *testing.T) {
+	raw, err := os.ReadFile("testdata/log_order_metric_wide_vl.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
+	if len(lines) != 16 {
+		t.Fatalf("expected 16 rows, got %d", len(lines))
+	}
+	batches := make([]positionBatch, 0, len(lines))
+	for _, line := range lines {
+		var v struct {
+			At time.Time `json:"_time"`
+		}
+		if err := json.Unmarshal([]byte(line), &v); err != nil {
+			t.Fatal(err)
+		}
+		batches = append(batches, positionBatch{at: v.At, lines: []string{line}})
+	}
+	replayPositionHTTP(t, "log_order_metric_wide_http.json", 4, 65, batches)
 }

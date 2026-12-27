@@ -7,6 +7,11 @@ proves:
   - loki_api_v1_query
 consumer: explore
 why: |
+  TestLogOrderMetricWideHTTP replays log_order_metric_wide_http.json
+  against log_order_metric_wide_vl.jsonl (Loki 3.7.10 and VL 1.56).
+  Check both first and last with alignment and lowering on and off,
+  with two days of repeated positions and 16 wide series. Require one
+  admission count and one page cold and zero reads warm.
   TestBareParserMetricSeriesOrder checks the ordered fallback at 10, 11,
   100 and 101 series for instant and range queries. TestBareParserEmptyJSONLabels
   distinguishes absent fields from parsed empty strings across reused buffers.
@@ -66,6 +71,6 @@ gap:
   area: internal/proxy/log_order_metric.go
   loki: Ordered values follow the source publication.
   proxy: Unverified winners and multiple timestamps on range grids use the existing evaluator.
-  planned_test: TestBareParserMetricSeriesOrder, TestBareParserEmptyJSONLabels, TestLogOrderMetricMultipleTimesSharedRead, TestLogOrderMetricMultipleTimesHTTP, TestLogOrderMetricCalendarHTTP, TestLogOrderMetricReuseScopes, TestLogOrderMetricAbsentWindow, TestLogOrderMetricSince, TestLogOrderMetricPositionPair, TestLogOrderMetricPositionHTTP, TestLogOrderMetricSharedRead, TestLogOrderMetricInstantBuckets, TestLogOrderMetricHTTP, TestLogOrderMetricPair, TestLogOrderMetricProjection and TestLogOrderMetricWindow (internal/proxy)
+  planned_test: TestLogOrderMetricWideHTTP, TestLogOrderMetricOrderedProjection, TestBareParserMetricSeriesOrder, TestBareParserEmptyJSONLabels, TestLogOrderMetricMultipleTimesSharedRead, TestLogOrderMetricMultipleTimesHTTP, TestLogOrderMetricCalendarHTTP, TestLogOrderMetricReuseScopes, TestLogOrderMetricAbsentWindow, TestLogOrderMetricSince, TestLogOrderMetricPositionPair, TestLogOrderMetricPositionHTTP, TestLogOrderMetricSharedRead, TestLogOrderMetricInstantBuckets, TestLogOrderMetricHTTP, TestLogOrderMetricPair, TestLogOrderMetricProjection and TestLogOrderMetricWindow (internal/proxy)
   note: The archive is optional and cannot be inferred from equal timestamps.
   clusters: []

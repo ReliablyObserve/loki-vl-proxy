@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Reuse complete verified pages for wide ungrouped instant first/last vectors without a second raw read.
 - Verify JSON positions separately at each timestamp for eligible instant first/last queries. Concurrent projections can share one bounded read.
 - Skip historical first/last position probes before a configured event-time boundary with `-log-order-metric-since`. By default, first and last queries share automatic checks for a missing position field in the same historical window for up to one second.
 

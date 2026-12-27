@@ -434,3 +434,32 @@ func TestLogOrderMetricReuseScopes(t *testing.T) {
 		}
 	}
 }
+
+// conformance: semantics/verified-first-last, log-order-observation
+func TestLogOrderMetricOrderedProjection(t *testing.T) {
+	row := func(n int, tag string) any {
+		return []any{"1", fmt.Sprintf(`{"ms":%d,"tag":%q,"err":""}`, n, tag), map[string]any{"structuredMetadata": map[string]string{}}}
+	}
+	group := func(at int64, n int) *orderMetricGroup {
+		return &orderMetricGroup{labels: map[string]string{"app": "api"}, stamp: at, rows: []any{row(n, "a"), row(n+1, "a")}, numbers: []uint64{uint64(n), uint64(n + 1)}, pos: []byte{1, 0}}
+	}
+	groups := []*orderMetricGroup{group(1, 10), group(2, 20)}
+	m := orderMetric{field: "ms", discover: true}
+	for fn, want := range map[string]float64{"first": 11, "last": 20} {
+		m.fn = fn
+		got := m.projectTimes(groups, 128)
+		if got == nil || len(got.ordered) != 1 || got.ordered[0].samples[0].value != want {
+			t.Fatalf("%s: %+v", fn, got)
+		}
+	}
+	groups[1].rows[0] = row(20, strings.Repeat("x", 128))
+	if m.projectTimes(groups, 128) != nil {
+		t.Fatal("oversized label component accepted")
+	}
+	groups[1] = group(2, 20)
+	groups[1].pos = nil
+	m.fn = "last"
+	if m.projectTimes(groups, 128) != nil {
+		t.Fatal("missing winning position accepted")
+	}
+}

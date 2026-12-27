@@ -663,6 +663,26 @@
     "reviews": []
   },
   {
+    "mechanism": "verified-json-labels",
+    "package": "internal/proxy",
+    "helper": "rowLabels",
+    "uses": [
+      {
+        "family": "keyed projections",
+        "callers": ["log_order_metric.go#projectInto"],
+        "case": "semantics/verified-first-last",
+        "test": "TestLogOrderMetricProjection"
+      },
+      {
+        "family": "ordered instant vector",
+        "callers": ["log_order_metric.go#orderedProjection"],
+        "case": "semantics/verified-first-last",
+        "test": "TestLogOrderMetricWideHTTP"
+      }
+    ],
+    "reviews": []
+  },
+  {
     "mechanism": "verified-sample-projection",
     "package": "internal/proxy",
     "helper": "projectInto",
@@ -690,7 +710,7 @@
       {
         "family": "project verified tied samples after JSON extraction",
         "callers": [
-          "log_order_metric.go#projectInto"
+          "log_order_metric.go#rowLabels"
         ],
         "case": "semantics/verified-first-last",
         "test": "TestLogOrderMetricProjection"

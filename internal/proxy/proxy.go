@@ -3951,7 +3951,7 @@ func (p *Proxy) appendResponseProfileCacheKey(dst []byte, r *http.Request, endpo
 			if e := p.logOrder.evidence; e != nil {
 				dst = append(dst, e.profile...)
 				if e.groups == nil && e.field != "" {
-					dst = append(dst, "/pick-position-v2"...)
+					dst = append(dst, "/pick-position-v3"...)
 				}
 				if len(e.hints) > 0 && endpoint == "query_range" {
 					dst = append(dst, "/pick-grid-v2"...)

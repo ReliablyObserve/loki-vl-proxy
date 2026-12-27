@@ -18,9 +18,8 @@ import (
 	mw "github.com/ReliablyObserve/Loki-VL-proxy/internal/middleware"
 )
 
-// Only a single complete group within the requested read qualifies.
-// Its writer order, not the presentation order of a log page, selects
-// both samples. No raw messages or metadata are stored in the pair cache.
+// A complete read proves the writer order of contributing groups.
+// Only one timestamp qualifies for the compact pair cache.
 type orderMetric struct {
 	selector, group, value, field, fn, source string
 	from, to                                  time.Time
@@ -37,7 +36,7 @@ func (p *Proxy) orderMetricFor(r *http.Request, query string, instant bool) (ord
 	e := p.logOrder.evidence
 	if e.groups == nil && e.field != "" {
 		// Without a manifest the timestamp and population are unknown until
-		// the bounded VL response has proved a single complete group.
+		// the bounded VL response has proved a complete page.
 		m.discover = true
 		if !m.bounds(r, instant) {
 			return m, false
@@ -452,9 +451,10 @@ func positionsAbsent(rows []any, field string) bool {
 }
 
 type verifiedMetricSamples struct {
-	stamp  int64
-	pair   []byte
-	series map[string]manualSeriesSamples
+	stamp   int64
+	pair    []byte
+	series  map[string]manualSeriesSamples
+	ordered []bareParserMetricSeries
 }
 
 func (m orderMetric) sample(labels map[string]string, v uint64) manualSeriesSamples {
@@ -487,14 +487,10 @@ func (m orderMetric) projectInto(series map[string]manualSeriesSamples, base map
 			}
 			i = int(pos[k])
 		}
-		tuple := rows[i].([]any)
-		fields := tuple[2].(map[string]any)["structuredMetadata"].(map[string]string)
-		labels := maps.Clone(base)
-		maps.Copy(labels, fields)
-		if !unwrapParseLine(&logql.ParserStage{Type: logql.ParserJSON}, tuple[1].(string), labels, map[string]bool{}, false, false, nil) || labels[errorLabel] != "" || labels[m.field] != strconv.FormatUint(numbers[i], 10) {
+		labels := m.rowLabels(base, rows[i], numbers[i])
+		if labels == nil {
 			return false
 		}
-		delete(labels, m.field)
 		if m.group != "" {
 			v, found := labels[m.group]
 			labels = map[string]string{}
@@ -521,6 +517,14 @@ func (m orderMetric) projectInto(series map[string]manualSeriesSamples, base map
 
 func (m orderMetric) answer(p *Proxy, r *http.Request, samples *verifiedMetricSamples) ([]byte, error) {
 	ctx := r.Context()
+	if samples.ordered != nil {
+		if limit := p.manualSeriesLimit(ctx); limit > 0 && len(samples.ordered) > limit {
+			return nil, newSeriesLimitError(ctx, limit)
+		}
+		spec := bareParserMetricCompatSpec{funcName: m.fn + "_over_time", rangeWindow: m.window}
+		at := m.from.UnixNano()
+		return buildBoundedBareParserMetric(ctx, samples.ordered, at, at, int64(time.Second), spec, false)
+	}
 	series := samples.series
 	if series == nil {
 		selected := samples.pair
@@ -594,6 +598,9 @@ func (m orderMetric) verifyTimes(p *Proxy, r *http.Request, o *logOrderObservati
 // Process the winning edge first. A group without trusted positions may
 // validate labels and conversions but cannot contribute a new series.
 func (m orderMetric) projectTimes(groups []*orderMetricGroup, budget int) *verifiedMetricSamples {
+	if m.discover && m.group == "" && m.step == 0 && !slices.ContainsFunc(groups, func(g *orderMetricGroup) bool { return len(g.pos) != len(g.rows) }) {
+		return m.orderedProjection(groups, budget)
+	}
 	out := &verifiedMetricSamples{series: make(map[string]manualSeriesSamples)}
 	for i := range groups {
 		j := i
@@ -605,6 +612,73 @@ func (m orderMetric) projectTimes(groups []*orderMetricGroup, budget int) *verif
 		if !m.projectInto(out.series, g.labels, g.rows, g.pos, g.numbers, budget) {
 			return nil
 		}
+	}
+	return out
+}
+
+func (m orderMetric) rowLabels(base map[string]string, row any, number uint64) map[string]string {
+	tuple := row.([]any)
+	fields := tuple[2].(map[string]any)["structuredMetadata"].(map[string]string)
+	labels := maps.Clone(base)
+	maps.Copy(labels, fields)
+	if !unwrapParseLine(&logql.ParserStage{Type: logql.ParserJSON}, tuple[1].(string), labels, map[string]bool{}, false, false, nil) || labels[errorLabel] != "" || labels[m.field] != strconv.FormatUint(number, 10) {
+		return nil
+	}
+	delete(labels, m.field)
+	return labels
+}
+
+// For an instant vector, equal label sets are adjacent after sorting.
+// Keep no concatenated keys. Equal sets retain the first row visited
+// from the requested edge. Only fully verified groups enter this path.
+func (m orderMetric) orderedProjection(groups []*orderMetricGroup, budget int) *verifiedMetricSamples {
+	type point struct {
+		labels orderedLabelSet
+		metric map[string]string
+		stamp  int64
+		number uint64
+	}
+	count := 0
+	for _, g := range groups {
+		count += len(g.rows)
+	}
+	points := make([]point, 0, count)
+	for i := range groups {
+		j := i
+		if m.fn == "last" {
+			j = len(groups) - 1 - i
+		}
+		g := groups[j]
+		if len(g.numbers) != len(g.rows) {
+			return nil
+		}
+		for k := range g.pos {
+			idx := k
+			if m.fn == "last" {
+				idx = len(g.pos) - 1 - k
+			}
+			n := g.pos[idx]
+			metric := m.rowLabels(g.labels, g.rows[n], g.numbers[n])
+			// Match the ordered JSON evaluator’s field count ceiling.
+			if metric == nil || len(metric) > 1024 {
+				return nil
+			}
+			// Only individual components are compared. No composite identity is stored.
+			for name, v := range metric {
+				if len(name)+len(v) > budget {
+					return nil
+				}
+			}
+			points = append(points, point{prepareLabelOrder(metric), metric, g.stamp, g.numbers[n]})
+		}
+	}
+	slices.SortStableFunc(points, func(a, b point) int { return a.labels.compare(b.labels) })
+	out := &verifiedMetricSamples{ordered: make([]bareParserMetricSeries, 0, len(points))}
+	for i, row := range points {
+		if i > 0 && points[i-1].labels.compare(row.labels) == 0 {
+			continue
+		}
+		out.ordered = append(out.ordered, bareParserMetricSeries{metric: row.metric, samples: []bareParserMetricSample{{tsNanos: row.stamp, value: float64(row.number)}}})
 	}
 	return out
 }

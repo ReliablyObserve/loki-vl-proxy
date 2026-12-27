@@ -121,9 +121,14 @@ At least one tie must have verified positions. A batch with missing or
 invalid positions may only repeat series already decided by a verified
 earlier batch for first, or a later batch for last. The proxy still checks
 all labels and numeric conversions. Distinct timestamps within the same
-millisecond, excessive key sizes, incomplete pages and unproven winners
+millisecond, excessive identity components, incomplete pages and unproven winners
 use the ordinary evaluator. It cannot guarantee writer order in a tie.
-Range queries still require one timestamp for this optimization.
+When every group is verified, an ungrouped instant query compares label
+sets directly in the request. Wide labels do not require a second read
+just because their combined text exceeds the index key limit. Each
+name and value together must still fit the component budget. The proxy
+stores no combined key for these vectors. Range queries still require
+one timestamp for this optimization.
 
 ## Recover from the original writer file
 
