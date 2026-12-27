@@ -1486,6 +1486,7 @@
       "test/e2e-fleet/peer_logfmt_dirty_index_test.go",
       "test/e2e-fleet/peer_logfmt_line_bound_edge_test.go",
       "test/e2e-fleet/peer_push_replay_test.go",
+      "test/e2e-fleet/ranked_root_repeat_test.go",
       "test/e2e-fleet/stream_label_names_test.go"
     ],
     "peer-cache-fleet-single-flight": [
@@ -1764,6 +1765,10 @@
     "quality/field-value-translation-aliases": [
       "internal/proxy/field_value_translation_test.go"
     ],
+    "quality/fuzz-smoke-go": [
+      "test/fuzzsmoke/fuzzsmoke_test.go",
+      "test/fuzzsmoke/replay_test.go"
+    ],
     "quality/index-stats-default-window": [
       "internal/proxy/index_stats_window_test.go",
       "test/e2e-compat/index_stats_like_loki_test.go"
@@ -1904,6 +1909,7 @@
       "internal/proxy/query_range_steps_keys_test.go",
       "internal/proxy/query_range_steps_middleware_test.go",
       "internal/proxy/query_range_steps_test.go",
+      "internal/proxy/ranked_root_repeat_bench_test.go",
       "internal/proxy/stream_label_names_concurrency_test.go",
       "internal/proxy/stream_label_names_cost_test.go",
       "internal/proxy/unpack_split_test.go",
@@ -1911,6 +1917,7 @@
       "test/e2e-compat/ordered_json_steps_cache_test.go",
       "test/e2e-compat/query_range_settled_steps_test.go",
       "test/e2e-fleet/peer_cache_proof_test.go",
+      "test/e2e-fleet/ranked_root_repeat_test.go",
       "test/e2e-fleet/settled_steps_test.go",
       "test/registry/reuse_test.go"
     ],
@@ -4303,6 +4310,13 @@
       "internal/translator/unwrap_gate_form_test.go",
       "test/e2e-compat/unwrap_conversion_error_test.go"
     ],
+    "semantics/unwrap-stream-label-dropped-from-series": [
+      "internal/proxy/ranked_root_repeat_bench_test.go",
+      "internal/querycorpus/unwrap_label_dropped_loki_diff_test.go",
+      "internal/translate/unwrap_gate_test.go",
+      "internal/translator/series_aggregation_test.go",
+      "test/e2e-fleet/ranked_root_repeat_test.go"
+    ],
     "semantics/unwrap-sum-without-collapses": [
       "internal/proxy/detected_level_stream_series_test.go",
       "internal/proxy/sum_without_differential_test.go",
@@ -4760,7 +4774,7 @@
       "test/e2e-compat/unwrap_ungrouped_sum_test.go"
     ]
   },
-  "registry_items": 1019,
+  "registry_items": 1022,
   "routes_without_registry_item": [],
   "test_to_items": {
     "cmd/proxy/answer_cache_ttl_test.go": [
@@ -7560,6 +7574,10 @@
     "internal/proxy/rank_stream_first_test.go": [
       "semantics/rank-over-stream-first-aggregation-range"
     ],
+    "internal/proxy/ranked_root_repeat_bench_test.go": [
+      "quality/query-range-settled-steps",
+      "semantics/unwrap-stream-label-dropped-from-series"
+    ],
     "internal/proxy/ranked_topk_cached_route_test.go": [
       "limits/top-n-ranking-not-silent",
       "loki_api_v1_query_range",
@@ -9009,6 +9027,9 @@
       "semantics/unwrap-identity-nan-partials",
       "semantics/unwrap-per-series-identity-raw-rows"
     ],
+    "internal/querycorpus/unwrap_label_dropped_loki_diff_test.go": [
+      "semantics/unwrap-stream-label-dropped-from-series"
+    ],
     "internal/querycorpus/unwrap_named_series_each_loki_diff_test.go": [
       "semantics/unwrap-conversion-error-postfilter-forms"
     ],
@@ -9405,6 +9426,9 @@
     "internal/translate/unwrap_gate_syntax_test.go": [
       "semantics/unwrap-gate-parsefloat-divergences"
     ],
+    "internal/translate/unwrap_gate_test.go": [
+      "semantics/unwrap-stream-label-dropped-from-series"
+    ],
     "internal/translate/vector_test.go": [
       "architecture-syntax-package-layering"
     ],
@@ -9486,7 +9510,8 @@
       "semantics/repeated-label-filter-replaced-across-label-format"
     ],
     "internal/translator/series_aggregation_test.go": [
-      "metric-series-identity"
+      "metric-series-identity",
+      "semantics/unwrap-stream-label-dropped-from-series"
     ],
     "internal/translator/stream_tag_restore_test.go": [
       "semantics/stream-label-shadowed-by-ingest-json-key"
@@ -10603,6 +10628,11 @@
     "test/e2e-fleet/query_range_window_moved_reuse_test.go": [
       "semantics/query-range-window-full-limit-reads"
     ],
+    "test/e2e-fleet/ranked_root_repeat_test.go": [
+      "peer-cache-fleet-recovery",
+      "quality/query-range-settled-steps",
+      "semantics/unwrap-stream-label-dropped-from-series"
+    ],
     "test/e2e-fleet/restart_handover_test.go": [
       "cache-restart-handover",
       "quality/cache-restart-warm-handover"
@@ -10641,6 +10671,12 @@
     ],
     "test/e2e-ui/tests/explore-long-range-pieces.spec.ts": [
       "drilldown/long-range-pieces-answer-like-loki"
+    ],
+    "test/fuzzsmoke/fuzzsmoke_test.go": [
+      "quality/fuzz-smoke-go"
+    ],
+    "test/fuzzsmoke/replay_test.go": [
+      "quality/fuzz-smoke-go"
     ],
     "test/helm/cache_handover_test.go": [
       "cache-restart-handover",
@@ -10726,7 +10762,7 @@
       "vl-surface-scan"
     ]
   },
-  "tests_with_markers": 1309,
+  "tests_with_markers": 1315,
   "unknown_ids": {},
   "unwired_items": [
     "ab-over-base-gate",
@@ -10748,6 +10784,7 @@
     "drilldown/plugin-legend-sync-race",
     "drilldown/volume-detected-level-not-normalised",
     "error-coalescing-and-error-cache",
+    "fuzz-smoke-targets-in-go",
     "limits/drilldown-7d-breakdown-response-limit",
     "limits/drilldown-series-limit-or-operand-past-trip-step",
     "limits/metric-grpc-send-message-cap",
@@ -10927,5 +10964,5 @@
     "versions/capabilities-floor-vs-matrix",
     "versions/rejected-stats-query-wording-vl-1.47"
   ],
-  "wired_items": 707
+  "wired_items": 709
 }
