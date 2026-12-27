@@ -1975,9 +1975,9 @@ func (p *Proxy) proxyStatsQuery(w http.ResponseWriter, r *http.Request, stats ph
 	if topK, topKDesc, topKGroup, hasTopK := parseTopKWrapper(r.FormValue("query")); hasTopK {
 		body = applyTopKToVector(body, topK, topKDesc, topKGroup)
 	}
-	// Stats may return level groups in completion order. Loki orders the
+	// Stats may return groups in completion order. Loki orders the
 	// unranked instant result by its final labels, before a partial response.
-	if isBareLevelCount(originalLogql) {
+	if isBareLevelCount(originalLogql) || groupedInstantPick(originalLogql) {
 		body = sortSeriesByLabels(body, false)
 	}
 	// Loki applies max_query_series to instant queries as well: an error for a
@@ -2866,4 +2866,18 @@ func abs64(f float64) float64 {
 		return -f
 	}
 	return f
+}
+
+// groupedInstantPick excludes wrappers that impose their own vector order.
+func groupedInstantPick(query string) bool {
+	if !strings.Contains(query, "first_over_time") && !strings.Contains(query, "last_over_time") {
+		return false
+	}
+	x, ok := sharedLogQLExpr(query)
+	if !ok {
+		return false
+	}
+	a, ok := x.(*logqlpkg.RangeAggregation)
+	return ok && (a.Op == logqlpkg.RangeFirstOverTime || a.Op == logqlpkg.RangeLastOverTime) &&
+		a.Grouping != nil && !a.Grouping.Without && len(a.Grouping.Labels) > 0
 }

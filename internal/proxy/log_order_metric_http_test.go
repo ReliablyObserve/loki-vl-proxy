@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -102,4 +103,47 @@ func orderMetricHTTPInputs(t *testing.T) ([]byte, string) {
 		t.Fatal(err)
 	}
 	return append(archive, '\n'), strings.Join(reverse, "\n") + "\n"
+}
+
+// Loki 3.7.10 returns buckets 0,1 for both picks on two distinct buckets.
+// Supply the observed reverse stats order. No archive or extra read is needed.
+//
+// conformance: semantics/verified-first-last, metric-series-identity
+func TestLogOrderMetricInstantBuckets(t *testing.T) {
+	const result = `[{"metric":{"bucket":"0"},"value":[1798372063,"41"]},{"metric":{"bucket":"1"},"value":[1798372063,"64"]}]`
+	var want []any
+	if err := json.Unmarshal([]byte(result), &want); err != nil {
+		t.Fatal(err)
+	}
+	var reads atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		reads.Add(1)
+		if r.URL.Path != "/select/logsql/stats_query" {
+			t.Errorf("unexpected path %s", r.URL.Path)
+		}
+		_, _ = w.Write([]byte(`{"status":"success","data":{"resultType":"vector","result":[{"metric":{"bucket":"1"},"value":[1798372062,"64"]},{"metric":{"bucket":"0"},"value":[1798372062,"41"]}]}}`))
+	}))
+	defer server.Close()
+	for _, off := range []bool{false, true} {
+		p := newGuardTestProxy(t, Config{BackendURL: server.URL, StreamFields: []string{"app"}, DisableQueryPlanLowering: off})
+		mux := http.NewServeMux()
+		p.RegisterProxyRoutes(mux)
+		for _, fn := range []string{"first_over_time", "last_over_time"} {
+			query := fn + `({app="tie0"} | json | unwrap ms [5m]) by (bucket)`
+			for _, wrapper := range []string{"sort_desc(" + query + ")", "topk(2," + query + ")", strings.Replace(query, "by (bucket)", "without (bucket)", 1)} {
+				if groupedInstantPick(wrapper) {
+					t.Fatalf("unexpected ordering for %s", wrapper)
+				}
+			}
+			req := httptest.NewRequest(http.MethodGet, "/loki/api/v1/query?time=1798372063&query="+url.QueryEscape(query), nil)
+			req.Header.Set("X-Scope-OrgID", "1")
+			rec := httptest.NewRecorder()
+			before := reads.Load()
+			mux.ServeHTTP(rec, req)
+			var got struct{ Data struct{ Result []any } }
+			if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || rec.Code != 200 || !reflect.DeepEqual(got.Data.Result, want) || reads.Load() != before+1 {
+				t.Fatalf("lowering=%v %s: %d %s, reads %d", !off, fn, rec.Code, rec.Body.String(), reads.Load()-before)
+			}
+		}
+	}
 }

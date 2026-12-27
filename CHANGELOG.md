@@ -31,6 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Instant `first_over_time` and `last_over_time` grouped by labels return stats groups in label order before applying a partial response limit.
 - A pinned historical archive can now resolve first and last numeric JSON samples tied at one timestamp.
   Matching settled reads can share the verified values.
 - The compatibility registry now tracks 74 differences from the December 26 comparison with Loki as open cases. Query responses are unchanged.
