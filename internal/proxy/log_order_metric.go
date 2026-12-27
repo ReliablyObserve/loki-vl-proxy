@@ -410,6 +410,13 @@ func (m orderMetric) verifyPair(p *Proxy, r *http.Request, o *logOrderObservatio
 	if !m.discover && len(archive) != len(rows) {
 		return nil
 	}
+	var rankStorage [len(tiedPageRanks) - 1]uint64
+	var ranks []uint64
+	position := ""
+	if m.discover && o.multipleTimes && len(rows) <= len(rankStorage) {
+		position = o.index.evidence.field
+		ranks = rankStorage[:len(rows)]
+	}
 	numbers := make([]uint64, len(rows))
 	for i, row := range rows {
 		tuple := row.([]any)
@@ -418,11 +425,18 @@ func (m orderMetric) verifyPair(p *Proxy, r *http.Request, o *logOrderObservatio
 		if _, collision := extra["structuredMetadata"].(map[string]string)[m.field]; !ok || collision {
 			return nil
 		}
-		v, valid := messagePosition(line, m.field)
-		if !valid {
+		v, rank := inspectOrderFields(line, m.field, position)
+		if !v.valid() {
 			return nil
 		}
-		numbers[i] = v
+		numbers[i] = v.number
+		if ranks != nil {
+			if !rank.valid() {
+				ranks = nil
+			} else {
+				ranks[i] = rank.number
+			}
+		}
 	}
 	if m.discover && !o.multipleTimes && positionsAbsent(rows, o.index.evidence.field) {
 		return &orderMetricGroup{absent: true}
@@ -430,9 +444,9 @@ func (m orderMetric) verifyPair(p *Proxy, r *http.Request, o *logOrderObservatio
 	var pos []byte
 	if o.multipleTimes && len(rows) == 1 {
 		// A singleton has no permutation worth storing or fetching from a peer.
-		pos = o.index.evidence.positions(rows, archive)
+		pos = orderRanks(ranks)
 	} else {
-		pos = o.verifiedPositions(p, r, rows, archive)
+		pos = o.verifiedPositions(p, r, rows, archive, ranks)
 	}
 	if len(pos) != len(rows) && !o.multipleTimes {
 		return nil

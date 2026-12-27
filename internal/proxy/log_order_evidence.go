@@ -167,27 +167,49 @@ func messagePosition(msg, field string) (uint64, bool) {
 
 // A malformed value is not proof that the key was absent.
 func inspectMessagePosition(msg, field string) (uint64, bool, bool) {
+	v, _ := inspectOrderFields(msg, field, "")
+	return v.number, v.valid(), !v.invalid && !v.found
+}
+
+type orderNumber struct {
+	number         uint64
+	found, invalid bool
+}
+
+func (v orderNumber) valid() bool { return v.found && !v.invalid }
+
+func (v *orderNumber) take(value []byte, kind jsonparser.ValueType) {
+	if v.found || (kind != jsonparser.Number && kind != jsonparser.String) || len(value) == 0 || len(value) > 20 || (len(value) > 1 && value[0] == '0') {
+		v.invalid = true
+		return
+	}
+	v.found = true
+	var err error
+	v.number, err = strconv.ParseUint(string(value), 10, 64)
+	v.invalid = v.invalid || err != nil
+}
+
+// Check both top-level fields on the same validated message. A missing
+// or invalid position does not invalidate a separate numeric sample.
+func inspectOrderFields(msg, field, position string) (value, rank orderNumber) {
 	data := []byte(msg)
 	if !stdjson.Valid(data) || !utf8.Valid(data) {
-		return 0, false, false
+		return orderNumber{invalid: true}, orderNumber{invalid: true}
 	}
-	var pos uint64
-	found, valid := false, true
-	err := jsonparser.ObjectEach(data, func(key, value []byte, kind jsonparser.ValueType, _ int) error {
-		if string(key) != field {
-			return nil
+	err := jsonparser.ObjectEach(data, func(key, val []byte, kind jsonparser.ValueType, _ int) error {
+		if string(key) == field {
+			value.take(val, kind)
 		}
-		if found || (kind != jsonparser.Number && kind != jsonparser.String) || len(value) == 0 || len(value) > 20 || (len(value) > 1 && value[0] == '0') {
-			valid = false
-			return nil
+		if position != "" && string(key) == position {
+			rank.take(val, kind)
 		}
-		found = true
-		var parseErr error
-		pos, parseErr = strconv.ParseUint(string(value), 10, 64)
-		valid = valid && parseErr == nil
 		return nil
 	})
-	return pos, err == nil && found && valid, err == nil && !found && valid
+	if err != nil {
+		value.invalid = true
+		rank.invalid = true
+	}
+	return value, rank
 }
 
 func (o *logOrderObservation) evidencePage(p *Proxy, r *http.Request, streams []map[string]any, limit int) bool {
@@ -231,7 +253,7 @@ func (o *logOrderObservation) evidencePage(p *Proxy, r *http.Request, streams []
 			source[i] = []any{tuple[0], tuple[1], map[string]any{"structuredMetadata": fields}}
 		}
 	}
-	pos := o.verifiedPositions(p, r, source, archive)
+	pos := o.verifiedPositions(p, r, source, archive, nil)
 	if pos == nil || r.Context().Err() != nil {
 		o.index.unproven.Add(1)
 		return false
@@ -259,7 +281,6 @@ func (e *orderEvidence) positions(values []any, archive [][32]byte) []byte {
 	if archive != nil && len(archive) != len(values) || archive == nil && e.field == "" {
 		return nil
 	}
-	pos := make([]byte, len(values))
 	var storage [len(tiedPageRanks) - 1]uint64
 	ranks := storage[:0]
 	var archiveOrder []byte
@@ -292,13 +313,12 @@ func (e *orderEvidence) positions(values []any, archive [][32]byte) []byte {
 				archiveOrder[i] = byte(idx)
 			}
 		}
-		if slices.Contains(ranks, rank) {
-			return nil
-		}
 		ranks = append(ranks, rank)
-		pos[i] = byte(i)
 	}
-	slices.SortFunc(pos, func(a, b byte) int { return cmp.Compare(ranks[a], ranks[b]) })
+	pos := orderRanks(ranks)
+	if pos == nil {
+		return nil
+	}
 	if archiveOrder != nil {
 		for j, i := range pos {
 			if archiveOrder[i] != byte(j) {
@@ -324,10 +344,16 @@ func (o *logOrderObservation) proofKey(p *Proxy, r *http.Request) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-func (o *logOrderObservation) verifiedPositions(p *Proxy, r *http.Request, values []any, archive [][32]byte) []byte {
+func (o *logOrderObservation) verifiedPositions(p *Proxy, r *http.Request, values []any, archive [][32]byte, ranks []uint64) []byte {
 	e := o.index.evidence
-	if p.indexStore == nil || len(o.raw) != len(values) || len(values) >= len(tiedPageRanks) || (archive == nil && e.field == "") {
+	current := func() []byte {
+		if archive == nil && e.field != "" && ranks != nil && len(ranks) == len(values) {
+			return orderRanks(ranks)
+		}
 		return e.positions(values, archive)
+	}
+	if p.indexStore == nil || len(o.raw) != len(values) || len(values) >= len(tiedPageRanks) || (archive == nil && e.field == "") {
+		return current()
 	}
 	org := getOrgID(r.Context())
 	key := o.proofKey(p, r)
@@ -339,7 +365,7 @@ func (o *logOrderObservation) verifiedPositions(p *Proxy, r *http.Request, value
 		}
 		o.index.proofInvalid.Add(1)
 	}
-	pos := e.positions(values, archive)
+	pos := current()
 	if pos != nil && r.Context().Err() == nil && p.indexStore.put(verifiedOrderKind, org, key, slices.Clone(pos), MetadataInventoryEntryTTL) {
 		o.index.proofStored.Add(1)
 	}
@@ -433,4 +459,21 @@ func parsedOrderRows(values []any) []any {
 		out[i] = []any{tuple[0], tuple[1], map[string]any{"structuredMetadata": merged}}
 	}
 	return out
+}
+
+func orderRanks(ranks []uint64) []byte {
+	if len(ranks) >= len(tiedPageRanks) {
+		return nil
+	}
+	pos := make([]byte, len(ranks))
+	for i := range ranks {
+		pos[i] = byte(i)
+	}
+	slices.SortFunc(pos, func(a, b byte) int { return cmp.Compare(ranks[a], ranks[b]) })
+	for i := 1; i < len(pos); i++ {
+		if ranks[pos[i]] == ranks[pos[i-1]] {
+			return nil
+		}
+	}
+	return pos
 }

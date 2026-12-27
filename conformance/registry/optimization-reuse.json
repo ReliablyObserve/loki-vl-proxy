@@ -663,6 +663,26 @@
     "reviews": []
   },
   {
+    "mechanism": "validated-json-order-fields",
+    "package": "internal/proxy",
+    "helper": "inspectOrderFields",
+    "uses": [
+      {
+        "family": "single writer field",
+        "callers": ["log_order_evidence.go#inspectMessagePosition"],
+        "case": "semantics/verified-log-order",
+        "test": "TestLogOrderMessagePosition"
+      },
+      {
+        "family": "numeric sample and writer position from the same raw row",
+        "callers": ["log_order_metric.go#verifyPair"],
+        "case": "semantics/verified-first-last",
+        "test": "TestLogOrderMetricOrderFields"
+      }
+    ],
+    "reviews": []
+  },
+  {
     "mechanism": "verified-json-labels",
     "package": "internal/proxy",
     "helper": "rowLabels",

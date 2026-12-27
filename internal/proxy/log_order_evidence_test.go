@@ -297,16 +297,16 @@ func TestLogOrderVerifiedPeer(t *testing.T) {
 	}
 	for i, p := range pair {
 		o.index = p.logOrder
-		if got := o.verifiedPositions(p, r, rows, archive); !reflect.DeepEqual(got, []byte{1, 0}) || o.index.proofHit.Load() != uint64(i) {
+		if got := o.verifiedPositions(p, r, rows, archive, nil); !reflect.DeepEqual(got, []byte{1, 0}) || o.index.proofHit.Load() != uint64(i) {
 			t.Fatalf("replica %d got %v", i, got)
 		}
 	}
 	o.index.evidence.profile = "sender-B"
-	if got := o.verifiedPositions(pair[1], r, rows, archive); got == nil || o.index.proofHit.Load() != 1 {
+	if got := o.verifiedPositions(pair[1], r, rows, archive, nil); got == nil || o.index.proofHit.Load() != 1 {
 		t.Fatal("profile isolation")
 	}
 	rows[0] = buildStreamValue("1", "changed", b.Metadata, nil, true, true)
-	if o.verifiedPositions(pair[1], r, rows, archive) != nil {
+	if o.verifiedPositions(pair[1], r, rows, archive, nil) != nil {
 		t.Fatal("changed entry accepted")
 	}
 }
@@ -470,4 +470,54 @@ func TestLogOrderCombinedRead(t *testing.T) {
 			}
 		})
 	}
+}
+
+// conformance: semantics/verified-first-last, log-order-observation
+func TestLogOrderMetricOrderFields(t *testing.T) {
+	for _, tc := range []struct {
+		line             string
+		sample, position bool
+	}{
+		{`{"ms":12,"seq":"18446744073709551615"}`, true, true},
+		{`{"ms":"0","s\u0065q":"9007199254740993"}`, true, true},
+		{`{"ms":1,"seq":1,"s\u0065q":2}`, true, false},
+		{`{"ms":1,"ms":2,"seq":1}`, false, true},
+		{`{"ms":1,"seq":"01"}`, true, false},
+		{`{"ms":1,"seq":18446744073709551616}`, true, false},
+		{`{"ms":1,"a":{"seq":1}}`, true, false},
+		{`{"ms":1,"seq":1}{}`, false, false},
+		{"{\"ms\":1,\"seq\":1,\"str\":\"\xff\"}", false, false},
+	} {
+		v, r := inspectOrderFields(tc.line, "ms", "seq")
+		if v.valid() != tc.sample || r.valid() != tc.position {
+			t.Fatalf("%q: %+v %+v", tc.line, v, r)
+		}
+	}
+	v, r := inspectOrderFields(`{"seq":"9007199254740993"}`, "seq", "seq")
+	if !v.valid() || v.number != 9007199254740993 || v != r {
+		t.Fatal(v, r)
+	}
+	if orderRanks([]uint64{3, 1, 3}) != nil {
+		t.Fatal("duplicate ranks accepted")
+	}
+	if got := orderRanks([]uint64{1<<53 + 1, 1 << 53, 0}); !reflect.DeepEqual(got, []byte{2, 1, 0}) {
+		t.Fatal(got)
+	}
+}
+
+func BenchmarkLogOrderMetricFields(b *testing.B) {
+	line := `{"caller":"loop/step.go:100","msg":"example","job":"worker","lane":"0","seq":"9007199254740993","zone":"東京","ms":46}`
+	b.Run("separate", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			messagePosition(line, "ms")
+			messagePosition(line, "seq")
+		}
+	})
+	b.Run("together", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			inspectOrderFields(line, "ms", "seq")
+		}
+	})
 }
