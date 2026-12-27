@@ -32,12 +32,13 @@ why: |
   - Every other shape past the ceiling (a nested aggregation, an instant query, a Logs Drilldown request) is the
     handlers' answer as before: semantics/logfmt-identity-without-busy-nested.
 
-  Measured on the A/B stack (payment-service `sum without (pod) (bytes_rate(... | logfmt [5m]))`, every row equal to
-  Loki's series, labels, values and order): 1h cold 0.41-0.48 s against Loki's 2.0-2.5 s; 6h cold 1.8-2.2 s against
-  3.5-4.5 s; 24h cold 6.9-7.4 s against 4.6 s (the VictoriaLogs line read alone is 2.2-2.6 s for 225 MB; the rest is
-  naming, the fold and writing a 274 MB answer). A witnessed answer is never kept as settled steps, so a refresh of a
-  busy window reads its whole window again and a repeat of a 6h or 24h window (an answer past the response cache's
-  bound) reads the lines again (one VictoriaLogs call).
+  Measured on the A/B stack (payment-service `sum without (pod) (bytes_rate(... | logfmt [5m]))`, every answer equal to
+  Loki's series, labels, values and order, cold, repeated and moved): 1h cold 0.38-0.42 s against Loki's 1.9-2.2 s, a
+  repeat 0.19-0.30 s with no VictoriaLogs call; 6h cold 1.6-1.7 s against 4.0 s, a repeat 0.52 s with none, a window
+  moved 300 s 0.48-0.51 s with one; 24h cold 6.2-6.6 s against 4.0-7.8 s, a repeat 1.2-1.3 s against 3.9 s with none, a
+  moved window 1.2-1.4 s against 4.2-5.3 s with one (the line read of the missing minutes). A window ending at now reads
+  its last 10 minutes again on every refresh. A 24h cold holds 2.15-2.36 GB at its peak (521k groups until they are
+  sorted into Loki's order).
 request:
   method: GET
   path: /loki/api/v1/query_range
@@ -72,5 +73,5 @@ perf:
   locked: false
   locked_since: null
   effort_exception:
-    reason: 'At 24h the answer is 521,000 series (274 MB): the VictoriaLogs line read alone takes 2.2-2.6 s for 225 MB and the proxy names, folds and writes the answer after it, 6.9-7.4 s against Loki''s 4.6 s (1.5x); 1h and 6h are below Loki cold. Going lower needs the line read split by hour and kept (each settled hour''s folded groups reused by a moved window) or a smaller label map per series, both larger changes.'
-    follow_up: 'keep the folded groups of each settled hour of a witnessed window (bucket sums add across hours), so a repeat reads nothing and a refresh reads the newest hour; coalesce identical requests in flight'
+    reason: 'At 24h the answer is 521,000 series (274 MB): the VictoriaLogs line read alone takes 2.2-2.6 s for 225 MB and the proxy names and folds the lines, then sorts and writes the groups, 6.2-6.6 s cold against Loki''s 4.0-7.8 s (0.8-1.6x); 1h and 6h, and every repeat and moved window, are below Loki. A 24h cold holds its 521k groups until they are sorted (2.15-2.36 GB peak; Loki''s container grows 2.9 GiB for the same query).'
+    follow_up: 'hold the groups'' points in one arena and write sorted runs per kept chunk, so only the keys are held at once; coalesce identical requests in flight; fold count, min, max and avg past the ceiling into per-bucket accumulators and keep their buckets as a sum''s'
