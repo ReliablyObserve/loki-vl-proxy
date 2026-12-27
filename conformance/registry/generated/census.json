@@ -2193,6 +2193,7 @@
     "internal/cache/peer_push_pending_order_test.go | peer-cache-push-replay",
     "internal/cache/peer_push_pending_test.go | peer-cache-push-replay",
     "internal/cache/peer_push_pending_test.go | peer-cache-replication",
+    "internal/cache/peer_replay_pending_test.go | peer-cache-push-replay",
     "internal/cache/peer_replication_test.go | peer-cache-push-replay",
     "internal/cache/peer_replication_test.go | peer-cache-read-hedge",
     "internal/cache/peer_replication_test.go | peer-cache-replication",
@@ -5485,7 +5486,7 @@
       "operator": 29
     },
     "claiming_tests": {
-      "go": 1305,
+      "go": 1306,
       "playwright": 3
     },
     "page_kinds": {
