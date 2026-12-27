@@ -489,6 +489,7 @@ Last run: 2026-12-26T14:29:28Z on `ea15cb2c`, window [1798289160, 1798292760].
 | `semantics/unwrap-rate-ungrouped-sum-per-stream` — An ungrouped sum over rate with unwrap is one series on query_range, like Loki (fixed) | #716 | 0 | 0 |
 | `semantics/unwrap-sample-validity` — unwrap emits no sample for a missing label or a value that does not convert, and converts like Loki (fixed) | #680 | 0 | 0 |
 | `semantics/unwrap-stored-integer-field-gate` — An unwrap over a field VictoriaLogs stores as whole numbers reads every row, the gate classifying a text copy of a stored value (fixed) | #2231 | 0 | 0 |
+| `semantics/unwrap-stream-label-dropped-from-series` — A range function over an unwrapped stream label answers series without that label, as Loki does (fixed) | this branch (fix/unwrap-label-dropped-from-series); the PR number once it is opened | 0 | 0 |
 | `semantics/unwrap-sum-without-collapses` — sum without over an unwrap range function keeps a series per remaining stream label set, like Loki (fixed) | #739 | 0 | 0 |
 | `semantics/vector-aggregation-over-log-selector-status` — topk, bottomk, sort, sort_desc and stddev over a bare log selector answer 500 where Loki answers a 400 parse error (fixed) | #1106 | 0 | 0 |
 | `semantics/without-comparison-inside-ignored` — sum without over a range function filtered by a comparison inside the aggregation sums only the series that pass, like Loki (fixed) | #741 | 0 | 0 |
@@ -595,6 +596,7 @@ Last run: 2026-12-26T14:29:28Z on `ea15cb2c`, window [1798289160, 1798292760].
 | `quality/docs-site-base-url` — The documentation site is built for the path GitHub Pages serves it at | 09d3730b8 | 0 | 0 |
 | `quality/error-registry-go` — The Go error registry writes the same items, matrix, scores and page as the script it replaced | pending | 0 | 0 |
 | `quality/field-value-translation-aliases` — A query with an alias of a field value reads the canonical value the operator named (-field-value-translation) | #1954 | 0 | 0 |
+| `quality/fuzz-smoke-go` — The Go fuzz smoke command gives the keys, the shard lists, the printed lines and the ledger the Python script gave | pending | 0 | 0 |
 | `quality/matrix-link-go` — The Go matrix report writes the same compatibility report and JSON as the script it replaced | pending | 0 | 0 |
 | `quality/metric-recording-scheduler-independent` — A recorded metric row replays with the same VictoriaLogs requests on one thread as on many | this branch (fix/outer-by-level-label); the PR number once it is opened | 0 | 0 |
 | `quality/metrics-duration-buckets-and-endpoint-label` — Duration histograms tell a slow request from a timeout, and the endpoint label survives a ServiceMonitor scrape | #1773 | 0 | 0 |
