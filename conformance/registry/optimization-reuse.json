@@ -643,6 +643,26 @@
     ]
   },
   {
+    "mechanism": "verified-sample-projection",
+    "package": "internal/proxy",
+    "helper": "projectInto",
+    "uses": [
+      {
+        "family": "single tied group",
+        "callers": ["log_order_metric.go#project"],
+        "case": "semantics/verified-first-last",
+        "test": "TestLogOrderMetricProjection"
+      },
+      {
+        "family": "multiple groups in an instant window",
+        "callers": ["log_order_metric.go#projectTimes"],
+        "case": "semantics/verified-first-last",
+        "test": "TestLogOrderMetricMultipleTimesHTTP"
+      }
+    ],
+    "reviews": []
+  },
+  {
     "mechanism": "extraction-list-replay",
     "package": "internal/proxy",
     "helper": "unwrapParseLine",
@@ -650,7 +670,7 @@
       {
         "family": "project verified tied samples after JSON extraction",
         "callers": [
-          "log_order_metric.go#project"
+          "log_order_metric.go#projectInto"
         ],
         "case": "semantics/verified-first-last",
         "test": "TestLogOrderMetricProjection"
@@ -1176,9 +1196,9 @@
     ],
     "reviews": [
       {
-        "family": "multiple timestamps",
+        "family": "multiple timestamps on range grids",
         "status": "candidate",
-        "reason": "Require a verified group at each window edge before combining partitions.",
+        "reason": "Instant JSON projections verify each contributing timestamp. Range grids still need per-step proofs.",
         "case": "semantics/unwrap-first-last-same-nanosecond-ties"
       }
     ]

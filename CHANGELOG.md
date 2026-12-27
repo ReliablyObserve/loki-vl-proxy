@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Verify JSON positions separately at each timestamp for eligible instant first/last queries. Concurrent projections can share one bounded read.
 - Skip historical first/last position probes before a configured event-time boundary with `-log-order-metric-since`. By default, first and last queries share automatic checks for a missing position field in the same historical window for up to one second.
 
 - The offline archive builder accepts a sealed original writer file with a confirmed publication order, digest and row count when collector offsets are unavailable.

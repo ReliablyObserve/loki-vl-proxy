@@ -96,6 +96,10 @@ proxy: |
   group inside the read bound. Reserve a sentinel and verify positions
   after every index hit. For two distinct samples in one group, assert
   both endpoints against the ordered writer even after a disk restart.
+  Instant JSON reads can span distinct milliseconds in one complete page.
+  Verify each timestamp independently and require at least one verified tie.
+  Check all conversions and projected identities. A group without positions
+  cannot supply any winner. Keep range grids on the single-group path.
   Skip JSON metric discovery only when the evaluation ends strictly before
   a configured event-time boundary. Equality and crossing windows still
   require proof. Keep the boundary in the response profile.

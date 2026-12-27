@@ -963,7 +963,7 @@ func (p *Proxy) readStreamsWithOrder(order *logOrderObservation, ctx context.Con
 		// Only tie-break entries with identical nanosecond timestamps by message
 		// content. Different-timestamp entries are left in VL's returned order
 		// (which already reflects the requested direction: ascending/descending).
-		if se.hasDupTs {
+		if se.hasDupTs && (order == nil || !order.multipleTimes) {
 			sort.SliceStable(se.Values, func(i, j int) bool {
 				vi, _ := se.Values[i].([]interface{})
 				vj, _ := se.Values[j].([]interface{})

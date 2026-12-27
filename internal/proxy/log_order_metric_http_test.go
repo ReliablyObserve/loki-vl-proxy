@@ -185,8 +185,23 @@ type positionBatch struct {
 //
 // conformance: semantics/verified-first-last, log-order-observation
 func TestLogOrderMetricCalendarHTTP(t *testing.T) {
+	batches := calendarBatches([][2]int{{30, 5}, {14, 13}, {7, 2}, {5, 12}, {2, 30}, {1, 64}})
+	replayPositionHTTP(t, "log_order_metric_calendar_http.json", 828, 65, batches)
+}
+
+// Loki 3.7.10, 7d windows. The middle batch lacks one position.
+// Only the verified edge can supply a series. A missing grouping
+// label (foo) also needs a verified winner.
+//
+// conformance: semantics/verified-first-last, log-order-observation
+func TestLogOrderMetricMultipleTimesHTTP(t *testing.T) {
+	batches := calendarBatches([][2]int{{7, 2}, {14, 13}, {10, 3}})
+	replayPositionHTTP(t, "log_order_metric_times_http.json", 18, 65, batches)
+}
+
+func calendarBatches(specs [][2]int) []positionBatch {
 	var batches []positionBatch
-	for _, spec := range [][2]int{{30, 5}, {14, 13}, {7, 2}, {5, 12}, {2, 30}, {1, 64}} {
+	for _, spec := range specs {
 		age, n := spec[0], spec[1]
 		at := time.Unix(1798329600-int64(age)*86400, 1).UTC()
 		batch := positionBatch{at: at}
@@ -196,11 +211,14 @@ func TestLogOrderMetricCalendarHTTP(t *testing.T) {
 				seq = fmt.Sprintf(`"%d"`, int64(1)<<53+int64(age*100+j))
 			}
 			msg := fmt.Sprintf(`{"ms":%d,"bucket":"%s","zone":"%s","seq":%s}`, (41+23*j+age)%97, []string{"a", "b", "c"}[j%3], []string{"東京", "Łódź"}[j%2], seq)
+			if age == 10 && j == 0 {
+				msg = strings.Replace(msg, `,"seq":0`, "", 1)
+			}
 			batch.lines = append(batch.lines, fmt.Sprintf(`{"_time":"%s","_stream":"{app=\"calendar\"}","_stream_id":"stream-1","_msg":%q,"key":"fixed"}`, at.Format(time.RFC3339Nano), msg))
 		}
 		batches = append(batches, batch)
 	}
-	replayPositionHTTP(t, "log_order_metric_calendar_http.json", 828, 65, batches)
+	return batches
 }
 
 func replayPositionHTTP(t *testing.T, file string, count, limit int, batches []positionBatch) {

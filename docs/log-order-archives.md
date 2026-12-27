@@ -110,6 +110,21 @@ eligible projections verify the rows before selecting a sample per series.
 If the archive cannot establish the complete group, the normal evaluator
 handles the request without a writer-order guarantee.
 
+### Several timestamps in one instant query
+
+With history enabled, a JSON position field and no archive, one complete
+page for a single stream can contain several ties. Positions may restart
+at each timestamp. Concurrent first and last queries over the same read
+can share verification. Each query selects its own winner per output series.
+
+At least one tie must have verified positions. A batch with missing or
+invalid positions may only repeat series already decided by a verified
+earlier batch for first, or a later batch for last. The proxy still checks
+all labels and numeric conversions. Distinct timestamps within the same
+millisecond, excessive key sizes, incomplete pages and unproven winners
+use the ordinary evaluator. It cannot guarantee writer order in a tie.
+Range queries still require one timestamp for this optimization.
+
 ## Recover from the original writer file
 
 If collector offsets were never exported, use `sealed-writer` only when

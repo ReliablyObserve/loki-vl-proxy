@@ -9,6 +9,7 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -264,10 +265,11 @@ func (m orderMetric) readPair(p *Proxy, r *http.Request, o *logOrderObservation,
 	if err = p.precheckRawMetricRows(ctx, q, params, m.to.Sub(start), budget); err != nil {
 		return nil, err
 	}
+	o.allowTimes = m.discover && m.step == 0
 	// Only concurrent, identically scoped reads may share the decoded group.
 	// Verify the same field once. Each caller projects independently.
 	org := getOrgID(ctx)
-	key := fmt.Sprintf("order-read:v1:%x", orderDigest([]any{org, p.contextScopeFingerprint(ctx), p.answerEpochs.epoch(org).gen, m.selector, m.field, params.Encode(), o.keyBytes, o.rowsAllowed, p.limits().BufferedBackendBodyBytes}))
+	key := fmt.Sprintf("order-read:v1:%x", orderDigest([]any{org, p.contextScopeFingerprint(ctx), p.answerEpochs.epoch(org).gen, m.selector, m.field, params.Encode(), o.allowTimes, o.keyBytes, o.rowsAllowed, p.limits().BufferedBackendBodyBytes}))
 	// A complete historical selector with no position field cannot prove
 	// either end of a tie. Share this observation across projections only
 	// for one burst, never as writer order or as an answer.
@@ -311,6 +313,9 @@ func (m orderMetric) readPair(p *Proxy, r *http.Request, o *logOrderObservation,
 	if g == nil {
 		return nil, nil
 	}
+	if len(g.groups) > 0 {
+		return m.projectTimes(g.groups, o.keyBytes), nil
+	}
 	if g.absent {
 		if absenceKey != "" && ctx.Err() == nil {
 			p.setLocalReadCacheWithTTL(absenceKey, []byte{1}, ttl)
@@ -331,6 +336,7 @@ func (m orderMetric) readPair(p *Proxy, r *http.Request, o *logOrderObservation,
 }
 
 type orderMetricGroup struct {
+	groups  []*orderMetricGroup
 	absent  bool
 	stamp   int64
 	labels  map[string]string
@@ -370,6 +376,9 @@ func (m orderMetric) readGroup(p *Proxy, r *http.Request, o *logOrderObservation
 	}
 	if o.invalid || o.count < 1 || o.count >= o.limit || len(streams) != 1 {
 		return nil, nil
+	}
+	if o.multipleTimes {
+		return m.verifyTimes(p, r, o, streams[0]), nil
 	}
 	if m.discover {
 		stamp, err := strconv.ParseInt(o.stamp, 10, 64)
@@ -416,11 +425,17 @@ func (m orderMetric) verifyPair(p *Proxy, r *http.Request, o *logOrderObservatio
 		}
 		numbers[i] = v
 	}
-	if m.discover && positionsAbsent(rows, o.index.evidence.field) {
+	if m.discover && !o.multipleTimes && positionsAbsent(rows, o.index.evidence.field) {
 		return &orderMetricGroup{absent: true}
 	}
-	pos := o.verifiedPositions(p, r, rows, archive)
-	if len(pos) != len(rows) {
+	var pos []byte
+	if o.multipleTimes && len(rows) == 1 {
+		// A singleton has no permutation worth storing or fetching from a peer.
+		pos = o.index.evidence.positions(rows, archive)
+	} else {
+		pos = o.verifiedPositions(p, r, rows, archive)
+	}
+	if len(pos) != len(rows) && !o.multipleTimes {
 		return nil
 	}
 	return &orderMetricGroup{stamp: m.hint.stamp, labels: labels, rows: rows, pos: pos, numbers: numbers}
@@ -451,13 +466,33 @@ func (m orderMetric) sample(labels map[string]string, v uint64) manualSeriesSamp
 // clause all labels except the unwrapped value identify a sample.
 func (m orderMetric) project(base map[string]string, rows []any, pos []byte, numbers []uint64, budget int) *verifiedMetricSamples {
 	series := make(map[string]manualSeriesSamples)
-	for _, i := range pos {
+	if !m.projectInto(series, base, rows, pos, numbers, budget) {
+		return nil
+	}
+	return &verifiedMetricSamples{stamp: m.hint.stamp, series: series}
+}
+
+// Visit verified rows from the requested end. Without positions check every
+// label and conversion but never add a sample to the result.
+func (m orderMetric) projectInto(series map[string]manualSeriesSamples, base map[string]string, rows []any, pos []byte, numbers []uint64, budget int) bool {
+	if len(numbers) != len(rows) || len(pos) != 0 && len(pos) != len(rows) {
+		return false
+	}
+	for j := range rows {
+		i := j
+		if len(pos) > 0 {
+			k := j
+			if m.fn == "last" {
+				k = len(pos) - 1 - j
+			}
+			i = int(pos[k])
+		}
 		tuple := rows[i].([]any)
 		fields := tuple[2].(map[string]any)["structuredMetadata"].(map[string]string)
 		labels := maps.Clone(base)
 		maps.Copy(labels, fields)
 		if !unwrapParseLine(&logql.ParserStage{Type: logql.ParserJSON}, tuple[1].(string), labels, map[string]bool{}, false, false, nil) || labels[errorLabel] != "" || labels[m.field] != strconv.FormatUint(numbers[i], 10) {
-			return nil
+			return false
 		}
 		delete(labels, m.field)
 		if m.group != "" {
@@ -471,14 +506,17 @@ func (m orderMetric) project(base map[string]string, rows []any, pos []byte, num
 		// LogOrderKeyBytes bounds one identity. LogOrderRows already
 		// bounds the total number of projected identities on this page.
 		if len(key) > budget {
-			return nil
+			return false
 		}
-		if _, found := series[key]; found && m.fn == "first" {
+		if _, found := series[key]; found {
 			continue
+		}
+		if len(pos) == 0 {
+			return false
 		}
 		series[key] = m.sample(labels, numbers[i])
 	}
-	return &verifiedMetricSamples{stamp: m.hint.stamp, series: series}
+	return true
 }
 
 func (m orderMetric) answer(p *Proxy, r *http.Request, samples *verifiedMetricSamples) ([]byte, error) {
@@ -495,4 +533,78 @@ func (m orderMetric) answer(p *Proxy, r *http.Request, samples *verifiedMetricSa
 		return buildManualRangeMetricVectorContext(ctx, m.fn, 0, series, m.from, m.window, p.manualSeriesLimit(ctx))
 	}
 	return buildManualRangeMetricMatrixContext(ctx, m.fn, 0, series, m.from, m.to, m.step, m.window, p.manualSeriesLimit(ctx))
+}
+
+// Partition a complete instant selector. Presentation sorting is skipped
+// for this read so every raw digest still belongs to the corresponding tuple.
+func (m orderMetric) verifyTimes(p *Proxy, r *http.Request, o *logOrderObservation, stream map[string]any) *orderMetricGroup {
+	rows, _ := stream["values"].([]any)
+	if !o.allowTimes || len(rows) != o.count || len(o.raw) != len(rows) {
+		return nil
+	}
+	type batch struct {
+		rows []any
+		raw  [][32]byte
+	}
+	byTime := make(map[int64]*batch)
+	var times []int64
+	for i, row := range rows {
+		tuple, _ := row.([]any)
+		if len(tuple) != 3 {
+			return nil
+		}
+		s, _ := tuple[0].(string)
+		ns, err := strconv.ParseInt(s, 10, 64)
+		if err != nil || ns <= m.from.Add(-m.window).UnixNano() || ns > m.to.UnixNano() {
+			return nil
+		}
+		b := byTime[ns]
+		if b == nil {
+			b = &batch{}
+			byTime[ns] = b
+			times = append(times, ns)
+		}
+		b.rows = append(b.rows, row)
+		b.raw = append(b.raw, o.raw[i])
+	}
+	slices.Sort(times)
+	out := &orderMetricGroup{}
+	verifiedTie := false
+	for i, ns := range times {
+		if i > 0 && ns/int64(time.Millisecond) == times[i-1]/int64(time.Millisecond) {
+			return nil
+		}
+		b := byTime[ns]
+		part := *o
+		part.stamp, part.count, part.raw = strconv.FormatInt(ns, 10), len(b.rows), b.raw
+		m.hint.stamp = ns
+		g := m.verifyPair(p, r, &part, map[string]any{"stream": stream["stream"], "values": b.rows})
+		if g == nil {
+			return nil
+		}
+		verifiedTie = verifiedTie || len(g.pos) > 1
+		out.groups = append(out.groups, g)
+	}
+	if !verifiedTie {
+		return nil
+	}
+	return out
+}
+
+// Process the winning edge first. A group without trusted positions may
+// validate labels and conversions but cannot contribute a new series.
+func (m orderMetric) projectTimes(groups []*orderMetricGroup, budget int) *verifiedMetricSamples {
+	out := &verifiedMetricSamples{series: make(map[string]manualSeriesSamples)}
+	for i := range groups {
+		j := i
+		if m.fn == "last" {
+			j = len(groups) - 1 - i
+		}
+		g := groups[j]
+		m.hint.stamp = g.stamp
+		if !m.projectInto(out.series, g.labels, g.rows, g.pos, g.numbers, budget) {
+			return nil
+		}
+	}
+	return out
 }

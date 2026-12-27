@@ -93,6 +93,7 @@ type logOrderObservation struct {
 	index                        *logOrderIndex
 	limit, rowsAllowed, keyBytes int
 	stamp, stream                string
+	allowTimes, multipleTimes    bool
 	rows                         []orderRecord
 	invalid                      bool
 }
@@ -175,7 +176,7 @@ func (o *logOrderObservation) add(row *fj.Value, stamp string) {
 	if o.invalid {
 		return
 	}
-	if o.count >= o.limit || o.count >= o.rowsAllowed || (o.stamp != "" && stamp != o.stamp) {
+	if o.count >= o.limit || o.count >= o.rowsAllowed || (!o.allowTimes && o.stamp != "" && stamp != o.stamp) {
 		o.invalid = true
 		return
 	}
@@ -186,6 +187,8 @@ func (o *logOrderObservation) add(row *fj.Value, stamp string) {
 	}
 	if o.count == 0 {
 		o.stamp, o.stream = stamp, string(stream)
+	} else if stamp != o.stamp {
+		o.multipleTimes = true
 	}
 	o.count++
 	if o.index.source != "" && len(row.GetStringBytes(o.index.source)) == 0 {

@@ -190,6 +190,38 @@ func TestLogOrderMetricSharedRead(t *testing.T) {
 }
 
 // conformance: semantics/verified-first-last, log-order-observation
+func TestLogOrderMetricMultipleTimesSharedRead(t *testing.T) {
+	p := newGuardTestProxy(t, Config{BackendURL: "http://backend", LogOrderHistory: true, LogOrderJSONField: "seq", LogOrderHistoryMaxPages: 5, EmitStructuredMetadata: true})
+	synctest.Test(t, func(t *testing.T) {
+		var reads atomic.Int32
+		p.client.Transport = roundTripFunc(func(*http.Request) (*http.Response, error) {
+			reads.Add(1)
+			time.Sleep(time.Second)
+			older := orderFixture("fixed", `{"ms":8,"seq":1}`) + orderFixture("fixed", `{"ms":9,"seq":0}`)
+			newer := orderFixture("fixed", `{"ms":2,"seq":1}`) + orderFixture("fixed", `{"ms":3,"seq":0}`)
+			body := newer + strings.ReplaceAll(older, "05:30:", "05:29:")
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}, nil
+		})
+		done := make(chan string, 2)
+		for fn, want := range map[string]string{"first": "9", "last": "2"} {
+			go func() {
+				r := tiedMetricRequest(fn)
+				w := httptest.NewRecorder()
+				if !p.serveOrderMetric(w, r, r.FormValue("query"), true) || w.Code != 200 || !strings.Contains(w.Body.String(), `[1798090260,"`+want+`"]`) {
+					done <- fn + " failed: " + w.Body.String()
+					return
+				}
+				done <- ""
+			}()
+		}
+		a, b := <-done, <-done
+		if a != "" || b != "" || reads.Load() != 1 {
+			t.Fatalf("%s %s reads=%d", a, b, reads.Load())
+		}
+	})
+}
+
+// conformance: semantics/verified-first-last, log-order-observation
 func TestLogOrderMetricPositionPair(t *testing.T) {
 	var body atomic.Value
 	var reads atomic.Int32
@@ -385,6 +417,17 @@ func TestLogOrderMetricReuseScopes(t *testing.T) {
 		check(last, end.Add(time.Minute), true, 1, `,"2"]`)
 		check(strings.Replace(first, "[5m]", "[1h]", 1), end, true, 1, `,"8"]`)
 		check(strings.Replace(first, "| json", `|= "ms" | json`, 1), end, true, 1, `,"8"]`)
+		earlier := at.Add(-time.Hour)
+		left := row(earlier, `{"ms":3,"seq":12}`) + row(earlier, `{"ms":4,"seq":3}`)
+		// Positions may repeat across timestamps. VL can interleave them.
+		page.Store(row(earlier, `{"ms":3,"seq":12}`) + positioned + row(earlier, `{"ms":4,"seq":3}`))
+		week := func(q string) string { return strings.Replace(q, "[5m]", "[7d]", 1) }
+		check(week(first), end, true, 1, `,"4"]`)
+		check(week(last), end, true, 1, `,"2"]`)
+		page.Store(left + missing)
+		check(week(first), end, true, 1, `,"4"]`)
+		check(week(last), end, true, 1, "")
+		check(week(strings.Replace(first, "(app)", "(other)", 1)), end, true, 1, "")
 		page.Store(missing + row(at.Add(-time.Hour), `{"ms":42,"seq":4}`))
 		for _, q := range []string{first, last} {
 			check(strings.Replace(q, "[5m]", "[7d]", 1), end, true, 1, "")
