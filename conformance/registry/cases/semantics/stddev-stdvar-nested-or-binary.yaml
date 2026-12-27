@@ -46,8 +46,9 @@ why: |
   response key fence (nestedEvaluatedResponseKeyVersion) moves every key with
   a nest anywhere in the plan (lower.HoldsNestedEvaluated). The rankings of
   raw series under a stddev by labels and fractional operands such as rate are
-  measured on the stack only: Loki itself answers them by chance (a tie at the
-  cut, the order it adds a group's values in).
+  served the same way but not held by a recorded differential: Loki itself
+  answers them by chance (a tie at the cut, the order it adds a group's values
+  in), which two recordings showed.
 corpus:
   size: 15
   dimensions:
