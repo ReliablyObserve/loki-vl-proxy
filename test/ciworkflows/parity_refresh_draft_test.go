@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/ReliablyObserve/Loki-VL-proxy/test/ciworkflows/stepscript"
 )
 
 // The parity refresh opens its report pull request as a draft while the conformance gate does not pass against the
@@ -92,7 +94,6 @@ func TestParityRefreshDraftsAPullRequestTheGateDoesNotPass(t *testing.T) {
 			files := map[string]string{
 				filepath.Join(out, "summary.md"):    "## run\n",
 				filepath.Join(dir, "state"):         tc.open + "\n",
-				filepath.Join(dir, "script.sh"):     script,
 				filepath.Join(dir, "github-output"): "",
 			}
 			if tc.result != "" {
@@ -103,15 +104,13 @@ func TestParityRefreshDraftsAPullRequestTheGateDoesNotPass(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			cmd := exec.Command("bash", "-e", filepath.Join(dir, "script.sh")) // #nosec G204 -- the workflow step under test
-			cmd.Dir = dir
-			cmd.Env = append(os.Environ(),
+			b, err := stepscript.Run(dir, script,
 				"PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"),
 				"OUT="+out, "BRANCH=bench/parity-refresh", "GITHUB_REPOSITORY=owner/repo",
 				"GITHUB_OUTPUT="+filepath.Join(dir, "github-output"), "GITHUB_SERVER_URL=https://github.example",
 				"GITHUB_RUN_ID=1", "GH_TOKEN=x", "PUSH_TOKEN=x",
 				"STUB_LOG="+filepath.Join(dir, "log"), "STUB_STATE="+filepath.Join(dir, "state"), "STUB_IS_DRAFT="+tc.isDraft)
-			if b, err := cmd.CombinedOutput(); err != nil {
+			if err != nil {
 				t.Fatalf("the step failed: %v\n%s", err, b)
 			}
 			logged, err := os.ReadFile(filepath.Join(dir, "log"))
