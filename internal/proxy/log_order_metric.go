@@ -1,7 +1,9 @@
 package proxy
 
 import (
+	"context"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -12,6 +14,7 @@ import (
 	"time"
 
 	"github.com/ReliablyObserve/Loki-VL-proxy/internal/logql"
+	mw "github.com/ReliablyObserve/Loki-VL-proxy/internal/middleware"
 )
 
 // Only a single archived group within the requested read qualifies.
@@ -25,6 +28,15 @@ type orderMetric struct {
 }
 
 func (p *Proxy) orderMetricFor(r *http.Request, query string, instant bool) (orderMetric, bool) {
+	m, ok := jsonPickShape(query)
+	if !ok {
+		return m, false
+	}
+	m.hint = p.logOrder.evidence.hints[orderDigest([3]string{getOrgID(r.Context()), m.source, m.value})]
+	return m, m.hint.rows >= 2 && m.bounds(r, instant)
+}
+
+func jsonPickShape(query string) (orderMetric, bool) {
 	var m orderMetric
 	x, ok := sharedLogQLExpr(query)
 	if !ok {
@@ -74,8 +86,7 @@ func (p *Proxy) orderMetricFor(r *http.Request, query string, instant bool) (ord
 		}
 	}
 	m.selector, m.source, m.value, m.field, m.window = base.String(), label.Name, label.Value, u.Label, a.RangeDuration
-	m.hint = p.logOrder.evidence.hints[orderDigest([3]string{getOrgID(r.Context()), label.Name, label.Value})]
-	return m, m.hint.rows >= 2 && m.bounds(r, instant)
+	return m, true
 }
 
 func orderMetricFilters(stages []logql.Stage) bool {
@@ -85,16 +96,6 @@ func orderMetricFilters(stages []logql.Stage) bool {
 		}
 	}
 	return true
-}
-
-func orderMetricExtraStep(r *http.Request) bool {
-	raw, moved := stepAlignedRawEnd(r)
-	if !moved {
-		return false
-	}
-	end, ok := parseLokiTimeToUnixNano(raw)
-	aligned, valid := parseLokiTimeToUnixNano(r.FormValue("end"))
-	return ok && valid && end > aligned
 }
 
 func (m *orderMetric) bounds(r *http.Request, instant bool) bool {
@@ -118,9 +119,6 @@ func (m *orderMetric) bounds(r *http.Request, instant bool) bool {
 		m.step, ok = parsePositiveStepDuration(r.FormValue("step"))
 		if !ok || m.step <= 0 || m.step%time.Millisecond != 0 || m.from.UnixNano()%int64(m.step) != 0 || m.to.UnixNano()%int64(m.step) != 0 {
 			return false
-		}
-		if orderMetricExtraStep(r) {
-			m.to = m.to.Add(m.step)
 		}
 	}
 	ts := time.Unix(0, m.hint.stamp)
@@ -244,7 +242,53 @@ func (m orderMetric) readPair(p *Proxy, r *http.Request, o *logOrderObservation,
 	if err = p.precheckRawMetricRows(ctx, q, params, m.to.Sub(start), budget); err != nil {
 		return nil, err
 	}
-	resp, err := p.vlPost(ctx, "/select/logsql/query", params)
+	// Only concurrent, identically scoped reads may share the decoded group.
+	// Verify the same field once. Each caller projects independently.
+	org := getOrgID(ctx)
+	key := fmt.Sprintf("order-read:v1:%x", orderDigest([]any{org, p.contextScopeFingerprint(ctx), p.answerEpochs.epoch(org).gen, m.selector, m.field, params.Encode(), o.keyBytes, o.rowsAllowed, p.limits().BufferedBackendBodyBytes}))
+	// This is a raw selector read only. The JSON and unwrap counters are
+	// installed on stats requests, which remain separate for each caller.
+	proofRequest := &http.Request{Header: r.Header}
+	_, _, _, v, err := p.coalescer.DoValueWithGuardCtx(ctx, key, p.breaker.Allow, func(callCtx context.Context) (*http.Response, error) {
+		g, err := m.readGroup(p, proofRequest.WithContext(callCtx), o, params)
+		if err != nil {
+			return nil, err
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: g}, nil
+	})
+	if errors.Is(err, mw.ErrGuardRejected) {
+		return nil, errBreakerOpen
+	}
+	if err != nil {
+		return nil, err
+	}
+	g, _ := v.(*orderMetricGroup)
+	if g == nil {
+		return nil, nil
+	}
+	if m.source != m.group {
+		return m.project(g.labels, g.rows, g.pos, g.numbers, o.keyBytes), nil
+	}
+	pair := make([]byte, 16)
+	binary.BigEndian.PutUint64(pair, g.numbers[g.pos[0]])
+	binary.BigEndian.PutUint64(pair[8:], g.numbers[g.pos[len(g.pos)-1]])
+	return &verifiedMetricSamples{pair: pair}, nil
+}
+
+type orderMetricGroup struct {
+	labels  map[string]string
+	rows    []any
+	pos     []byte
+	numbers []uint64
+}
+
+func (g *orderMetricGroup) SharedValue() any         { return g }
+func (g *orderMetricGroup) Read([]byte) (int, error) { return 0, io.EOF }
+func (g *orderMetricGroup) Close() error             { return nil }
+
+func (m orderMetric) readGroup(p *Proxy, r *http.Request, o *logOrderObservation, params url.Values) (*orderMetricGroup, error) {
+	ctx := r.Context()
+	resp, err := p.vlPostInner(ctx, "/select/logsql/query", params)
 	if err != nil {
 		return nil, err
 	}
@@ -267,7 +311,7 @@ func (m orderMetric) readPair(p *Proxy, r *http.Request, o *logOrderObservation,
 	return m.verifyPair(p, r, o, streams[0]), nil
 }
 
-func (m orderMetric) verifyPair(p *Proxy, r *http.Request, o *logOrderObservation, stream map[string]any) *verifiedMetricSamples {
+func (m orderMetric) verifyPair(p *Proxy, r *http.Request, o *logOrderObservation, stream map[string]any) *orderMetricGroup {
 	labels, _ := stream["stream"].(map[string]string)
 	rows, _ := stream["values"].([]any)
 	if _, exists := labels[m.field]; labels[m.source] != m.value || exists || len(rows) != o.count {
@@ -304,13 +348,7 @@ func (m orderMetric) verifyPair(p *Proxy, r *http.Request, o *logOrderObservatio
 	if len(pos) != len(rows) {
 		return nil
 	}
-	if m.source != m.group {
-		return m.project(labels, rows, pos, numbers, o.keyBytes)
-	}
-	pair := make([]byte, 16)
-	binary.BigEndian.PutUint64(pair, numbers[pos[0]])
-	binary.BigEndian.PutUint64(pair[8:], numbers[pos[len(pos)-1]])
-	return &verifiedMetricSamples{pair: pair}
+	return &orderMetricGroup{labels: labels, rows: rows, pos: pos, numbers: numbers}
 }
 
 type verifiedMetricSamples struct {

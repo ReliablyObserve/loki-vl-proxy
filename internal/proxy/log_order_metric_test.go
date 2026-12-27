@@ -2,12 +2,14 @@ package proxy
 
 import (
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -142,4 +144,44 @@ func TestLogOrderMetricKeyLimit(t *testing.T) {
 	if got := project(len(key)); got == nil || len(got.series) != 2 || got.series[key].Samples[0].value != 2 {
 		t.Fatalf("last: %+v", got)
 	}
+}
+
+// conformance: semantics/verified-first-last, log-order-observation
+func TestLogOrderMetricSharedRead(t *testing.T) {
+	p, _ := tiedMetricProxy(t, http.StatusOK)
+	synctest.Test(t, func(t *testing.T) {
+		var reads atomic.Int32
+		var stale atomic.Bool
+		stale.Store(true)
+		p.client.Transport = roundTripFunc(func(*http.Request) (*http.Response, error) {
+			reads.Add(1)
+			time.Sleep(time.Second)
+			line := `{"ms":9}`
+			if stale.Load() {
+				line = `{"ms":7}`
+			}
+			body := orderFixture("fixed", `{"ms":2}`) + orderFixture("fixed", line)
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}, nil
+		})
+		for round := 1; round <= 2; round++ {
+			done := make(chan bool, 2)
+			for _, fn := range []string{"first", "last"} {
+				go func() {
+					r := tiedMetricRequest(fn)
+					w := httptest.NewRecorder()
+					served := p.serveOrderMetric(w, r, r.FormValue("query"), true)
+					want := "9"
+					if fn == "last" {
+						want = "2"
+					}
+					done <- served == !stale.Load() && (!served || w.Code == 200 && strings.Contains(w.Body.String(), `[1798090260,"`+want+`"]`))
+				}()
+			}
+			a, b := <-done, <-done
+			if !a || !b || reads.Load() != int32(round) {
+				t.Fatalf("round %d results %v %v, reads %d", round, a, b, reads.Load())
+			}
+			stale.Store(false)
+		}
+	})
 }

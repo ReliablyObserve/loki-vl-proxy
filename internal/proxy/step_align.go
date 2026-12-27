@@ -48,12 +48,13 @@ func stepAlignedRawEnd(r *http.Request) (string, bool) {
 // window by less than a step becomes the same request and is answered from
 // the caches, as Loki's results cache answers it.
 func (p *Proxy) alignToStepMiddleware(endpoint string, next http.HandlerFunc) http.HandlerFunc {
-	if endpoint != "query_range" || !p.alignQueriesWithStep {
+	if endpoint != "query_range" {
 		return next
 	}
 	return func(w http.ResponseWriter, r *http.Request) {
-		if !boundsOnStepGrid(r) {
-			if aligned, ok := alignQueryRangeToStep(r, time.Now()); ok {
+		split := !p.alignQueriesWithStep
+		if (!split || splitJSONPick(r)) && !boundsOnStepGrid(r) {
+			if aligned, ok := metricStepBounds(r, time.Now(), split); ok {
 				r = aligned
 			}
 		}
@@ -110,6 +111,26 @@ func boundsOnStepGrid(r *http.Request) bool {
 //   - a Grafana query-split residual chunk (isQuerySplitResidual), which the
 //     handler answers on its raw bounds.
 func alignQueryRangeToStep(r *http.Request, now time.Time) (*http.Request, bool) {
+	return metricStepBounds(r, now, false)
+}
+
+// Without frontend alignment, Loki's metric splitter can include the
+// following grid point. Limit this to direct JSON picks with a verified
+// grid shape, independently of whether writer evidence is available.
+func splitJSONPick(r *http.Request) bool {
+	q := r.FormValue("query")
+	if !strings.Contains(q, "first_over_time") && !strings.Contains(q, "last_over_time") {
+		return false
+	}
+	step, ok := parsePositiveStepDuration(r.FormValue("step"))
+	if !ok || step%time.Millisecond != 0 || r.FormValue("start") == "" || r.FormValue("end") == "" {
+		return false
+	}
+	m, ok := jsonPickShape(q)
+	return ok && m.window >= step
+}
+
+func metricStepBounds(r *http.Request, now time.Time, split bool) (*http.Request, bool) {
 	step, ok := parsePositiveStepDuration(r.FormValue("step"))
 	stepMs := step.Milliseconds()
 	if !ok || stepMs <= 0 {
@@ -139,6 +160,15 @@ func alignQueryRangeToStep(r *http.Request, now time.Time) (*http.Request, bool)
 	}
 	alignedStartMs := start.UnixMilli() / stepMs * stepMs
 	alignedEndMs := end.UnixMilli() / stepMs * stepMs
+	if split && end.After(time.UnixMilli(alignedEndMs)) {
+		if alignedEndMs > math.MaxInt64-stepMs || alignedStartMs < 0 {
+			return r, false
+		}
+		alignedEndMs += stepMs
+		if (alignedEndMs-alignedStartMs)/stepMs > 11000 {
+			return r, false
+		}
+	}
 	// Loki aligns on time.Time in milliseconds; the proxy writes the moved
 	// bounds as int64 nanoseconds, which hold 1677-09-21 to 2262-04-11 only.
 	// A bound outside that (an end near either limit, or the start Loki

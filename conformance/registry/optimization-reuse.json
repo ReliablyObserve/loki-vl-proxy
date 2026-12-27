@@ -1135,12 +1135,12 @@
         "test": "TestLogOrderVerifiedPeer"
       },
       {
-        "family": "first and last",
+        "family": "first and last, including concurrent picks over the same archived field",
         "callers": [
           "log_order_metric.go#verifyPair"
         ],
         "case": "semantics/verified-first-last",
-        "test": "TestLogOrderMetricPair"
+        "test": "TestLogOrderMetricSharedRead"
       }
     ],
     "reviews": [

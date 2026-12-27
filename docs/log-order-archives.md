@@ -45,6 +45,21 @@ positions cannot replace checking the current rows. See the
 
 ## Check first and last samples
 
+Match the proxy's `-align-queries-with-step` to Loki's
+`-querier.align-querier-with-step` before comparing range results. With
+alignment enabled, both ends round down. Without frontend alignment,
+the metric splitter rounds the start down and the end up for the direct
+JSON picks below with explicit bounds and a lookback at least one step.
+For example, at a 60-second step, an end of 12:02:01 produces a last
+evaluation at 12:02:00 when aligned and 12:03:00 otherwise.
+This grid applies even when the archive cannot verify a group.
+
+Concurrent picks of the same field can share a bounded VictoriaLogs read
+within a replica. Each caller still applies its own grouping and series
+limit. A failed verification is not cached. Sequential requests can
+therefore each pay for verification and fallback. To check the actual
+savings, compare VictoriaLogs request counters over the entire burst.
+
 This check requires historical reads and a pinned archive. A sequence field
 alone does not enable this metric path. Use one stream selected by
 `{app="api"}`, one timestamp in the window and three JSON messages in this

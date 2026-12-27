@@ -3949,8 +3949,8 @@ func (p *Proxy) appendResponseProfileCacheKey(dst []byte, r *http.Request, endpo
 			dst = strconv.AppendInt(dst, int64(p.logOrder.historyPages), 10)
 			if e := p.logOrder.evidence; e != nil {
 				dst = append(dst, e.profile...)
-				if len(e.hints) > 0 && endpoint == "query_range" && orderMetricExtraStep(r) {
-					dst = append(dst, "/caller-extra-step"...)
+				if len(e.hints) > 0 && endpoint == "query_range" {
+					dst = append(dst, "/pick-grid-v2"...)
 				}
 			}
 			if p.logOrder.source != "" {

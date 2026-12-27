@@ -21,12 +21,22 @@ import (
 
 // Recorded via Loki 3.7.10 HTTP after one push and flush. One stream,
 // five messages at the same nanosecond. Replay the VL rows backwards to
-// distinguish writer order from display order. Keep the unaligned end:
-// the HTTP range grid includes a step past the requested end.
+// distinguish writer order from display order. The unaligned end separates
+// the frontend alignment profile from the default metric splitter.
 //
 // conformance: log-order-observation, semantics/verified-first-last
 func TestLogOrderMetricHTTP(t *testing.T) {
-	raw, err := os.ReadFile("testdata/log_order_metric_http.json")
+	for _, aligned := range []bool{false, true} {
+		t.Run(fmt.Sprintf("aligned=%v", aligned), func(t *testing.T) { checkLogOrderMetricHTTP(t, aligned) })
+	}
+}
+
+func checkLogOrderMetricHTTP(t *testing.T, aligned bool) {
+	pathName := "testdata/log_order_metric_http.json"
+	if aligned {
+		pathName = "testdata/log_order_metric_aligned_http.json"
+	}
+	raw, err := os.ReadFile(pathName)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +67,7 @@ func TestLogOrderMetricHTTP(t *testing.T) {
 			p := newGuardTestProxy(t, Config{
 				CompatCache: cache.New(time.Minute, 128),
 				BackendURL:  server.URL, StreamFields: []string{"app"}, EmitStructuredMetadata: true,
-				DisableQueryPlanLowering: off, AlignQueriesWithStep: true,
+				DisableQueryPlanLowering: off, AlignQueriesWithStep: aligned,
 				LogOrderHistory: true, LogOrderHistoryMaxPages: 6,
 				LogOrderArchive: path, LogOrderArchiveSHA256: fmt.Sprintf("%x", sha256.Sum256(archive)),
 			})
