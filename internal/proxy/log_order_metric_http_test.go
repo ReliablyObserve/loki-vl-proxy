@@ -157,3 +157,69 @@ func TestLogOrderMetricInstantBuckets(t *testing.T) {
 		}
 	}
 }
+
+// Replay Loki 3.7.10 over five tied rows. The VL page is in reverse
+// writer order. No archive is mounted. Positions exceed float64 precision.
+//
+// conformance: semantics/verified-first-last, log-order-observation
+func TestLogOrderMetricPositionHTTP(t *testing.T) {
+	raw, err := os.ReadFile("testdata/log_order_metric_position_http.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases []struct {
+		Aligned bool
+		Path    string
+		Status  int
+		Result  []any
+	}
+	if err = json.Unmarshal(raw, &cases); err != nil || len(cases) != 80 {
+		t.Fatalf("position cases %d: %v", len(cases), err)
+	}
+	stamp := time.Unix(1798376785, 1).UTC()
+	var lines []string
+	for i, v := range []int{41, 64, 87, 13, 36} {
+		msg := fmt.Sprintf(`{"ms":%d,"bucket":%d,"seq":"%d"}`, v, i%3, 10000000000000001+7*i)
+		lines = append(lines, fmt.Sprintf(`{"_time":"%s","_stream":"{app=\"tie1\"}","_stream_id":"stream-1","_msg":%q,"key":"fixed"}`, stamp.Format(time.RFC3339Nano), msg))
+	}
+	slices.Reverse(lines)
+	var reads atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		reads.Add(1)
+		if r.URL.Path != "/select/logsql/query" || r.FormValue("limit") != "6" {
+			t.Errorf("unexpected %s limit %s", r.URL.Path, r.FormValue("limit"))
+		}
+		start, e1 := time.Parse(time.RFC3339Nano, r.FormValue("start"))
+		end, e2 := time.Parse(time.RFC3339Nano, r.FormValue("end"))
+		if e1 != nil || e2 != nil {
+			t.Errorf("bounds %v %v", e1, e2)
+		}
+		if !stamp.Before(start) && stamp.Before(end) {
+			_, _ = fmt.Fprintln(w, strings.Join(lines, "\n"))
+		}
+	}))
+	defer server.Close()
+	for _, aligned := range []bool{false, true} {
+		for _, off := range []bool{false, true} {
+			p := newGuardTestProxy(t, Config{BackendURL: server.URL, StreamFields: []string{"app"}, EmitStructuredMetadata: true, DisableQueryPlanLowering: off, AlignQueriesWithStep: aligned, LogOrderHistory: true, LogOrderJSONField: "seq", LogOrderHistoryMaxPages: 6})
+			p.backendHeavyQueryMinRange = 24 * time.Hour
+			mux := http.NewServeMux()
+			p.RegisterProxyRoutes(mux)
+			for _, tc := range cases {
+				if tc.Aligned != aligned {
+					continue
+				}
+				r := httptest.NewRequest(http.MethodGet, tc.Path, nil)
+				r.Header.Set("X-Scope-OrgID", "1")
+				r.Header.Set("X-Loki-Response-Encoding-Flags", "categorize-labels")
+				w := httptest.NewRecorder()
+				before := reads.Load()
+				mux.ServeHTTP(w, r)
+				var got struct{ Data struct{ Result []any } }
+				if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || w.Code != tc.Status || !reflect.DeepEqual(got.Data.Result, tc.Result) || reads.Load() != before+1 {
+					t.Fatalf("aligned=%t off=%t %s: %d %v want %v reads %d", aligned, off, tc.Path, w.Code, got.Data.Result, tc.Result, reads.Load()-before)
+				}
+			}
+		}
+	}
+}

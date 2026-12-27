@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -184,4 +185,57 @@ func TestLogOrderMetricSharedRead(t *testing.T) {
 			stale.Store(false)
 		}
 	})
+}
+
+// conformance: semantics/verified-first-last, log-order-observation
+func TestLogOrderMetricPositionPair(t *testing.T) {
+	var body atomic.Value
+	var reads atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		reads.Add(1)
+		if r.URL.Path != "/select/logsql/query" || r.FormValue("limit") != "4" {
+			t.Errorf("unexpected read %s limit %s", r.URL.Path, r.FormValue("limit"))
+		}
+		_, _ = io.WriteString(w, body.Load().(string))
+	}))
+	defer server.Close()
+	disk := filepath.Join(t.TempDir(), "index")
+	c, closeDisk := openTestIndexCacheClosable(t, disk)
+	cfg := Config{BackendURL: server.URL, IndexStore: c, LogOrderHistory: true, LogOrderJSONField: "seq", LogOrderHistoryMaxPages: 4, EmitStructuredMetadata: true}
+	p := newGuardTestProxy(t, cfg)
+	a := orderFixture("fixed", `{"ms":41,"seq":"9007199254740992"}`)
+	b := orderFixture("fixed", `{"ms":64,"seq":"9007199254740993"}`)
+	check := func(fn, expected string) {
+		t.Helper()
+		r := tiedMetricRequest(fn)
+		w := httptest.NewRecorder()
+		before := reads.Load()
+		ok := p.serveOrderMetric(w, r, r.FormValue("query"), true)
+		if reads.Load() != before+1 || ok != (expected != "") || ok && (w.Code != 200 || !strings.Contains(w.Body.String(), expected)) {
+			t.Fatalf("%s served=%t want %q got %s", fn, ok, expected, w.Body.String())
+		}
+	}
+	body.Store(b + a)
+	check("first", `[1798090260,"41"]`)
+	check("last", `[1798090260,"64"]`)
+	if p.logOrder.proofHit.Load() != 1 {
+		t.Fatal("missing memory hit")
+	}
+	closeDisk()
+	cfg.IndexStore = openTestIndexCache(t, disk)
+	p = newGuardTestProxy(t, cfg)
+	check("last", `[1798090260,"64"]`)
+	if p.logOrder.proofHit.Load() != 1 {
+		t.Fatal("missing disk hit")
+	}
+	body.Store(strings.Replace(b, "0993", "0992", 1) + strings.Replace(a, "0992", "0993", 1))
+	check("first", `[1798090260,"64"]`)
+	check("last", `[1798090260,"41"]`)
+	body.Store(strings.Replace(b, "64", "77", 1) + a)
+	check("last", `[1798090260,"77"]`)
+	for _, unproven := range []string{a + orderFixture("fixed", `{"ms":64}`), a + strings.Replace(b, "0993", "0992", 1), a + strings.Replace(b, "000000001Z", "000000002Z", 1), a + b + a + b} {
+		body.Store(unproven)
+		check("first", "")
+		check("last", "")
+	}
 }

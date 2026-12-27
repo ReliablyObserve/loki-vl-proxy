@@ -17,7 +17,7 @@ import (
 	mw "github.com/ReliablyObserve/Loki-VL-proxy/internal/middleware"
 )
 
-// Only a single archived group within the requested read qualifies.
+// Only a single complete group within the requested read qualifies.
 // Its writer order, not the presentation order of a log page, selects
 // both samples. No raw messages or metadata are stored in the pair cache.
 type orderMetric struct {
@@ -25,6 +25,7 @@ type orderMetric struct {
 	from, to                                  time.Time
 	step, window                              time.Duration
 	hint                                      orderReadHint
+	discover                                  bool
 }
 
 func (p *Proxy) orderMetricFor(r *http.Request, query string, instant bool) (orderMetric, bool) {
@@ -32,7 +33,14 @@ func (p *Proxy) orderMetricFor(r *http.Request, query string, instant bool) (ord
 	if !ok {
 		return m, false
 	}
-	m.hint = p.logOrder.evidence.hints[orderDigest([3]string{getOrgID(r.Context()), m.source, m.value})]
+	e := p.logOrder.evidence
+	if e.groups == nil && e.field != "" {
+		// Without a manifest the timestamp and population are unknown until
+		// the bounded VL response has proved a single complete group.
+		m.discover = true
+		return m, m.bounds(r, instant)
+	}
+	m.hint = e.hints[orderDigest([3]string{getOrgID(r.Context()), m.source, m.value})]
 	return m, m.hint.rows >= 2 && m.bounds(r, instant)
 }
 
@@ -127,7 +135,7 @@ func (m *orderMetric) bounds(r *http.Request, instant bool) bool {
 			return false
 		}
 	}
-	return err == nil && !m.to.Before(m.from) && ts.After(m.from.Add(-m.window)) && !ts.After(m.to)
+	return err == nil && !m.to.Before(m.from) && (m.discover || (ts.After(m.from.Add(-m.window)) && !ts.After(m.to)))
 }
 
 // A verified tie needs the complete group and the caller's final step.
@@ -135,7 +143,7 @@ func (p *Proxy) orderIndependentSteps(r *http.Request, query string, step time.D
 	if !queryStepsShape(query, step) {
 		return false
 	}
-	if p.logOrder == nil || p.logOrder.evidence == nil || len(p.logOrder.evidence.hints) == 0 {
+	if p.logOrder == nil || p.logOrder.evidence == nil {
 		return true
 	}
 	_, eligible := p.orderMetricFor(r, query, false)
@@ -164,7 +172,7 @@ func (p *Proxy) handleUngroupedOrderMetric(w http.ResponseWriter, r *http.Reques
 }
 
 func (p *Proxy) eligibleOrderMetric(r *http.Request, query string, instant bool) (orderMetric, bool) {
-	if p.logOrder == nil || p.logOrder.evidence == nil || len(p.logOrder.evidence.hints) == 0 || p.streamResponse || statsNative(r.Context()) || p.coldRouter != nil || queryStepsRunFor(r) != nil {
+	if p.logOrder == nil || p.logOrder.evidence == nil || p.streamResponse || statsNative(r.Context()) || p.coldRouter != nil || queryStepsRunFor(r) != nil {
 		return orderMetric{}, false
 	}
 	return p.orderMetricFor(r, query, instant)
@@ -178,6 +186,12 @@ func (p *Proxy) serveOrderMetric(w http.ResponseWriter, r *http.Request, query s
 
 func (p *Proxy) serveVerifiedSamples(w http.ResponseWriter, r *http.Request, m orderMetric) bool {
 	limit := m.hint.rows + 1
+	if m.discover {
+		limit = min(p.logOrder.historyPages, LogOrderVerificationPages())
+		if limit < 3 {
+			return false
+		}
+	}
 	o := p.orderObservation(m.selector, limit)
 	budget, err := p.manualMetricRowBudget()
 	if o == nil || o.parsed || o.drop != "" || err != nil || limit > budget || limit > p.logOrder.historyPages || limit > o.rowsAllowed+1 {
@@ -204,6 +218,9 @@ func (p *Proxy) serveVerifiedSamples(w http.ResponseWriter, r *http.Request, m o
 			return false
 		}
 	}
+	if m.discover {
+		m.hint.stamp = pair.stamp
+	}
 	b, err := m.answer(p, r, pair)
 	if err != nil {
 		p.writeErr(w, r.Context(), err)
@@ -222,7 +239,7 @@ func (m orderMetric) pairKey(p *Proxy, r *http.Request) (string, time.Duration) 
 	if m.step == 0 {
 		endpoint = "query"
 	}
-	if m.source != m.group || r.Method != http.MethodGet || p.cache == nil || requestEndsWithin(r, endpoint, max(p.queryRangeFreshness, p.recentTailRefreshWindow)) {
+	if m.discover || m.source != m.group || r.Method != http.MethodGet || p.cache == nil || requestEndsWithin(r, endpoint, max(p.queryRangeFreshness, p.recentTailRefreshWindow)) {
 		return "", 0
 	}
 	org := getOrgID(r.Context())
@@ -266,16 +283,21 @@ func (m orderMetric) readPair(p *Proxy, r *http.Request, o *logOrderObservation,
 	if g == nil {
 		return nil, nil
 	}
+	if m.discover && len(g.rows) == 0 {
+		return &verifiedMetricSamples{series: map[string]manualSeriesSamples{}}, nil
+	}
+	m.hint.stamp = g.stamp
 	if m.source != m.group {
 		return m.project(g.labels, g.rows, g.pos, g.numbers, o.keyBytes), nil
 	}
 	pair := make([]byte, 16)
 	binary.BigEndian.PutUint64(pair, g.numbers[g.pos[0]])
 	binary.BigEndian.PutUint64(pair[8:], g.numbers[g.pos[len(g.pos)-1]])
-	return &verifiedMetricSamples{pair: pair}, nil
+	return &verifiedMetricSamples{stamp: g.stamp, pair: pair}, nil
 }
 
 type orderMetricGroup struct {
+	stamp   int64
 	labels  map[string]string
 	rows    []any
 	pos     []byte
@@ -298,6 +320,7 @@ func (m orderMetric) readGroup(p *Proxy, r *http.Request, o *logOrderObservation
 		return nil, p.redactedBackendStatusError("backend returned", resp.StatusCode, body)
 	}
 	limited := &io.LimitedReader{R: resp.Body, N: int64(p.limits().BufferedBackendBodyBytes) + 1}
+	initial := limited.N
 	streams, _, err := p.readStreamsWithOrder(o, ctx, limited, m.selector, "", true, true, false)
 	if e := checkManualMetricRead(ctx, limited); e != nil {
 		return nil, e
@@ -305,7 +328,21 @@ func (m orderMetric) readGroup(p *Proxy, r *http.Request, o *logOrderObservation
 	if err != nil {
 		return nil, err
 	}
-	if o.invalid || o.count < 1 || o.count >= o.limit || len(streams) != 1 || o.stamp != strconv.FormatInt(m.hint.stamp, 10) {
+	// An empty successful VL body proves the complete selector window
+	// empty. A nonempty body that decoded to no rows is not evidence.
+	if m.discover && limited.N == initial && ctx.Err() == nil {
+		return &orderMetricGroup{}, nil
+	}
+	if o.invalid || o.count < 1 || o.count >= o.limit || len(streams) != 1 {
+		return nil, nil
+	}
+	if m.discover {
+		stamp, err := strconv.ParseInt(o.stamp, 10, 64)
+		if err != nil || o.count < 2 || !time.Unix(0, stamp).After(m.from.Add(-m.window)) || time.Unix(0, stamp).After(m.to) {
+			return nil, nil
+		}
+		m.hint.stamp = stamp
+	} else if o.stamp != strconv.FormatInt(m.hint.stamp, 10) {
 		return nil, nil
 	}
 	return m.verifyPair(p, r, o, streams[0]), nil
@@ -327,7 +364,7 @@ func (m orderMetric) verifyPair(p *Proxy, r *http.Request, o *logOrderObservatio
 	if o.filtered && len(rows) < len(archive) {
 		archive = filteredArchive(rows, archive)
 	}
-	if len(archive) != len(rows) {
+	if !m.discover && len(archive) != len(rows) {
 		return nil
 	}
 	numbers := make([]uint64, len(rows))
@@ -348,10 +385,11 @@ func (m orderMetric) verifyPair(p *Proxy, r *http.Request, o *logOrderObservatio
 	if len(pos) != len(rows) {
 		return nil
 	}
-	return &orderMetricGroup{labels: labels, rows: rows, pos: pos, numbers: numbers}
+	return &orderMetricGroup{stamp: m.hint.stamp, labels: labels, rows: rows, pos: pos, numbers: numbers}
 }
 
 type verifiedMetricSamples struct {
+	stamp  int64
 	pair   []byte
 	series map[string]manualSeriesSamples
 }
@@ -392,7 +430,7 @@ func (m orderMetric) project(base map[string]string, rows []any, pos []byte, num
 		}
 		series[key] = m.sample(labels, numbers[i])
 	}
-	return &verifiedMetricSamples{series: series}
+	return &verifiedMetricSamples{stamp: m.hint.stamp, series: series}
 }
 
 func (m orderMetric) answer(p *Proxy, r *http.Request, samples *verifiedMetricSamples) ([]byte, error) {

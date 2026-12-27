@@ -60,8 +60,26 @@ limit. A failed verification is not cached. Sequential requests can
 therefore each pay for verification and fallback. To check the actual
 savings, compare VictoriaLogs request counters over the entire burst.
 
-This check requires historical reads and a pinned archive. A sequence field
-alone does not enable this metric path. Use one stream selected by
+Enable historical reads with a pinned archive or an existing trusted JSON
+position. For example, set `-log-order-history=true -log-order-json-field=seq`
+and add `"seq":"1"`, `"seq":"2"`, `"seq":"3"` respectively to the example
+messages **before ingestion**. Positions must be unique unsigned integers
+in accepted writer order within each stream and nanosecond. The proxy
+cannot validate the sender’s ordering contract. Do not assign positions
+from a VictoriaLogs read. If both sources are configured, the archive
+checks still apply. Group by a label to keep the extracted position out
+of the result identity. Without grouping, `seq` can create more series.
+
+With JSON positions alone, the proxy reads up to the configured page
+budget including a spare row to detect truncation. It accepts a single
+complete tied group. It rechecks current rows before using positions
+from memory, disk or peers. Multiple times, duplicate positions, missing
+positions and full pages fall back to normal evaluation, which may cost
+another read and cannot guarantee writer order. Leave the JSON position
+setting unset for datasets that lack this field. Configuring a missing
+field adds verification work without recovering historical positions.
+
+Use one stream selected by
 `{app="api"}`, one timestamp in the window and three JSON messages in this
 writer order. Keep all other labels and metadata identical.
 
@@ -87,7 +105,7 @@ first_over_time({app="api"} | json | unwrap ms [5m])
 
 Without a grouping clause, compare every remaining label including
 `bucket`. The unwrapped field does not identify a series. Only the
-matcher-label grouping can reuse the compact first/last pair. Other
+matcher-label grouping with an archive can reuse the compact first/last pair. Other
 eligible projections verify the rows before selecting a sample per series.
 If the archive cannot establish the complete group, the normal evaluator
 handles the request without a writer-order guarantee.

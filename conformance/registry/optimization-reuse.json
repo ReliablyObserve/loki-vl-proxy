@@ -1135,7 +1135,7 @@
         "test": "TestLogOrderVerifiedPeer"
       },
       {
-        "family": "first and last, including concurrent picks over the same archived field",
+        "family": "first and last, including concurrent archived picks and JSON positions without an archive",
         "callers": [
           "log_order_metric.go#verifyPair"
         ],
