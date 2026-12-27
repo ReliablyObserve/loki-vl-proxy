@@ -148,6 +148,14 @@
         ],
         "case": "quality/query-range-extent-cache",
         "test": "TestLogfmtIdentityExtentHitReadsNothing"
+      },
+      {
+        "family": "busy logfmt sum without past the line ceiling: the buckets of the window its kept splits do not hold, read in one line read from the first to the last",
+        "callers": [
+          "logfmt_identity_fold_hours.go#identityFoldHoursFor"
+        ],
+        "case": "semantics/logfmt-identity-without-busy-service",
+        "test": "TestLogfmtIdentityWithoutKeepsSettledBuckets"
       }
     ],
     "reviews": [
@@ -180,6 +188,14 @@
         ],
         "case": "quality/query-range-extent-cache",
         "test": "TestStatsExtentCacheTenantIsolation"
+      },
+      {
+        "family": "busy logfmt sum without past the line ceiling: the sum's prefolded groups per bucket, one entry per split under the query's answer key without its range (a repeat reads nothing, a moved window only the buckets no entry holds; a window whose read names __error__ keeps nothing)",
+        "callers": [
+          "logfmt_identity_fold_hours.go#store"
+        ],
+        "case": "semantics/logfmt-identity-without-busy-service",
+        "test": "TestLogfmtIdentityWithoutKeepsSettledBuckets"
       }
     ],
     "reviews": []
@@ -639,6 +655,12 @@
         "status": "candidate",
         "reason": "Marks root-buckets but its dispatch does not arm the steps; needs per-step independence proof with the raw-evaluator fallback. Bare JSON min and max are admitted on their own (rootStepsExtrema).",
         "case": "quality/query-range-settled-steps"
+      },
+      {
+        "family": "logfmt identity without aggregation past the line ceiling (witnessed: its answer streams past the buffered bound)",
+        "status": "excluded",
+        "reason": "A streamed answer is not held, so its steps are not kept; a sum's prefolded buckets are kept instead (extent-storage, TestLogfmtIdentityWithoutKeepsSettledBuckets). count, min, max and avg without past the ceiling keep neither: their per-line series are folded only as the answer is built.",
+        "case": "semantics/logfmt-identity-without-busy-service"
       }
     ]
   },
@@ -1062,7 +1084,7 @@
     "uses": [
       {
         "family": "logfmt identity line read: stored fields of the selection",
-        "callers": ["logfmt_identity_lines.go#fetchLogfmtIdentityLines", "logfmt_identity_route.go#fetchLogfmtIdentityBuckets"],
+        "callers": ["logfmt_identity_lines.go#boundIdentityLines", "logfmt_identity_route.go#fetchLogfmtIdentityBuckets"],
         "case": "semantics/logfmt-identity-without-busy-service",
         "test": "TestLogfmtIdentityStoredFieldsProofKeptAcrossMovedWindows"
       }

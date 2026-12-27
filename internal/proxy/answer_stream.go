@@ -537,6 +537,15 @@ func (s *answerStream) addEncoded(item []byte) error {
 
 // add writes one series of the answer.
 func (s *answerStream) add(metric any, values []byte) error {
+	if raw, ok := metric.(json.RawMessage); ok {
+		// As appendItem writes the item {"metric": raw, "values": values}, with no map built for it.
+		if s.items > 0 {
+			s.buf = append(s.buf, ',')
+		}
+		s.items++
+		s.buf = append(append(append(append(append(s.buf, `{"metric":`...), raw...), `,"values":`...), values...), '}')
+		return s.flushFull()
+	}
 	s.appendItem(map[string]interface{}{"metric": metric, "values": json.RawMessage(values)})
 	return s.flushFull()
 }

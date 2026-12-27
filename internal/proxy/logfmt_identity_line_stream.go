@@ -37,83 +37,112 @@ var errLineReadShape = errors.New("parse stats_query_range: unexpected answer")
 // otherwise kept apart. Once the answer passed maxBytes its samples are held to -binary-metric-max-output-samples
 // (requestBoundsFrom).
 func logfmtIdentityLineSeriesRead(ctx context.Context, namer *rootNamer, stage *logqlpkg.ParserStage, rowLevels logRowLevels, r io.Reader, grid logfmtIdentityGrid, fetchStart time.Time, bucket time.Duration, bytesFunc bool, limit, maxBytes int, level *foldLevel, prefold bool) (map[string]manualSeriesSamples, error) {
+	return logfmtIdentityLineSeriesReadHeld(ctx, namer, stage, rowLevels, r, grid, fetchStart, bucket, bytesFunc, limit, maxBytes, level, prefold, nil)
+}
+
+// logfmtIdentityLineSeriesReadHeld is logfmtIdentityLineSeriesRead with a sum's stored buckets (held, prefold only)
+// folded into its groups after the read; r is nil when they hold the whole window.
+func logfmtIdentityLineSeriesReadHeld(ctx context.Context, namer *rootNamer, stage *logqlpkg.ParserStage, rowLevels logRowLevels, r io.Reader, grid logfmtIdentityGrid, fetchStart time.Time, bucket time.Duration, bytesFunc bool, limit, maxBytes int, level *foldLevel, prefold bool, held *identityFoldHours) (map[string]manualSeriesSamples, error) {
 	c := newLogfmtIdentityLineCollector(ctx, namer, stage, rowLevels, grid, fetchStart, bucket, bytesFunc, limit)
 	if prefold {
 		c.prefold = level
 	} else {
 		c.groupsBy = level
 	}
+	if held != nil && held.read && !held.whole() {
+		c.within = &[2]int64{held.bucketTime(held.span[0]), held.bucketTime(held.span[1])}
+	}
+	if r != nil {
+		if err := c.readAnswer(r, maxBytes); err != nil {
+			return nil, err
+		}
+	}
+	if err := held.addStored(c); err != nil {
+		return nil, err
+	}
+	return c.finish()
+}
+
+// readAnswer names the groups of the answer read from r as its bytes arrive; an answer opened otherwise than
+// lineReadOpenings is read whole within maxBytes (readWholeAnswer). Once the answer passed maxBytes its samples are
+// held to -binary-metric-max-output-samples.
+func (c *logfmtIdentityLineCollector) readAnswer(r io.Reader, maxBytes int) error {
 	s := &lineReadScanner{r: r, buf: make([]byte, 0, 256<<10)}
 	shape := slices.IndexFunc(lineReadOpenings, s.opens)
 	if shape < 0 {
-		body, err := readBackendBody(io.MultiReader(bytes.NewReader(s.buf[s.pos:]), r), int64(maxBytes))
-		if err != nil {
-			return nil, err
-		}
-		v, err := fj.ParseBytes(body)
-		if err != nil {
-			return nil, fmt.Errorf("parse stats_query_range: %w", err)
-		}
-		if status := string(v.GetStringBytes("status")); status != "success" {
-			return nil, fmt.Errorf("stats_query_range non-success status: %s", status)
-		}
-		for _, res := range v.GetArray("data", "result") {
-			if err := c.add(res); err != nil {
-				return nil, err
-			}
-		}
-		return c.finish()
+		return c.readWholeAnswer(io.MultiReader(bytes.NewReader(s.buf[s.pos:]), r), maxBytes)
 	}
 	parser := statsTranslateFJPool.Get()
 	largest := 0
 	defer func() { releaseFJParser(&statsTranslateFJPool, parser, largest) }()
-	bounds := requestBoundsFrom(ctx)
+	bounds := requestBoundsFrom(c.ctx)
 	var item []byte
 	for first := true; ; first = false {
 		b, ok := s.nextNonSpace()
 		if !ok {
-			return nil, s.failure()
+			return s.failure()
 		}
 		if b == ']' {
 			break
 		}
 		if !first {
 			if b != ',' {
-				return nil, errLineReadShape
+				return errLineReadShape
 			}
 			if b, ok = s.nextNonSpace(); !ok {
-				return nil, s.failure()
+				return s.failure()
 			}
 		}
 		if b != '{' {
-			return nil, errLineReadShape
+			return errLineReadShape
 		}
 		if item, ok = s.object(item[:0]); !ok {
-			return nil, s.failure()
+			return s.failure()
 		}
 		largest = max(largest, len(item))
 		value, err := parser.ParseBytes(item)
 		if err != nil {
-			return nil, fmt.Errorf("parse stats_query_range: %w", err)
+			return fmt.Errorf("parse stats_query_range: %w", err)
 		}
 		if err := c.add(value); err != nil {
-			return nil, err
+			return err
 		}
 		if s.read > int64(maxBytes) {
 			if err := bounds.Check(limitspec.BinaryOutputSamples, c.samples); err != nil {
-				return nil, err
+				return err
 			}
 		}
 	}
 	for _, want := range lineReadClosings[shape] {
 		if b, ok := s.nextNonSpace(); !ok || b != want {
-			return nil, errLineReadShape
+			return errLineReadShape
 		}
 	}
 	if _, ok := s.nextNonSpace(); ok || s.err != nil && !errors.Is(s.err, io.EOF) {
-		return nil, errLineReadShape
+		return errLineReadShape
 	}
-	return c.finish()
+	return nil
+}
+
+// readWholeAnswer reads an answer whole within maxBytes and names its groups (a failure's status is its error).
+func (c *logfmtIdentityLineCollector) readWholeAnswer(r io.Reader, maxBytes int) error {
+	body, err := readBackendBody(r, int64(maxBytes))
+	if err != nil {
+		return err
+	}
+	v, err := fj.ParseBytes(body)
+	if err != nil {
+		return fmt.Errorf("parse stats_query_range: %w", err)
+	}
+	if status := string(v.GetStringBytes("status")); status != "success" {
+		return fmt.Errorf("stats_query_range non-success status: %s", status)
+	}
+	for _, res := range v.GetArray("data", "result") {
+		if err := c.add(res); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // lineReadScanner reads an answer's bytes through one buffer, refilled as it is consumed.

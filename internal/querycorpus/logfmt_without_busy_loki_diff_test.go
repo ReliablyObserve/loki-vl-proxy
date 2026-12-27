@@ -137,6 +137,17 @@ func logfmtWithoutBusyRows(t *testing.T) []metricQuery {
 				r.bufLimit = logfmtWithoutBusySmallBuffer
 				reqs = append(reqs, r)
 			}
+			// A streamed answer keeps no settled steps: a sum's moved window reads only the buckets its prior's kept
+			// buckets do not hold (identity_fold_hours).
+			for _, r := range base {
+				if r.instant || r.loweringOff {
+					continue
+				}
+				r.kind += " small buffer moved"
+				r.bufLimit = logfmtWithoutBusySmallBuffer
+				r.prior = movedFrom(t, r.form, 5)
+				reqs = append(reqs, r)
+			}
 		}
 		out = append(out, metricQuery{q: row.q, id: queryID("logql", row.q), plan: p, fix: fix, reqs: reqs, httpReceipts: true, maxSeries: row.limit})
 	}
@@ -163,7 +174,7 @@ func TestLogfmtWithoutBusyMatchesLoki(t *testing.T) {
 		t.Fatal("want answers with values and error answers compared")
 	}
 	answers := readMetricAnswersFrom(t, logfmtWithoutBusyAnswersPath)
-	inOrder, sameTimeOrder, perLine, smallRuns := 0, 0, 0, 0
+	inOrder, sameTimeOrder, perLine, smallRuns, movedStreamed, movedKept := 0, 0, 0, 0, 0, 0
 	for _, mq := range queries {
 		for _, prof := range diffProfiles() {
 			for _, mr := range mq.reqs {
@@ -189,11 +200,21 @@ func TestLogfmtWithoutBusyMatchesLoki(t *testing.T) {
 				if mr.bufLimit > 0 {
 					smallRuns++
 				}
+				if mr.bufLimit > 0 && mr.prior != nil && run.priorStatus == 200 && strings.HasPrefix(mq.q, "sum without") {
+					movedStreamed++
+					if run.reuse > 0 {
+						movedKept++
+					}
+				}
 			}
 		}
 	}
 	t.Logf("%d answers with values in Loki's order, %d of them in another order of the points of one time only; %d name a key of its own per line; %d under the small buffer", inOrder+sameTimeOrder, sameTimeOrder, perLine, smallRuns)
 	if perLine == 0 || smallRuns == 0 {
 		t.Fatal("no answer names a key of its own per line, or none was compared under the small buffer")
+	}
+	t.Logf("%d streamed sums moved after a prior answered 200, %d of them read from the prior's kept buckets", movedStreamed, movedKept)
+	if movedStreamed == 0 || movedKept != movedStreamed {
+		t.Fatal("a streamed sum's moved window did not read from the buckets its prior kept")
 	}
 }

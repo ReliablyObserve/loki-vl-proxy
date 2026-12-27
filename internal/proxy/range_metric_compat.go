@@ -2935,7 +2935,10 @@ type manualSeriesSamples struct {
 	// MetricKey marks a series whose key in its map is its metric as the answer writes it (rawMetricJSON), with no
 	// label map kept (Metric nil): the bucket merge's named series (rootSeriesLabels).
 	MetricKey bool
-	Samples   []rangeMetricSample
+	// OrderKey marks a series whose key in its map is its label-order key (label_order_key.go), with no label map
+	// kept (Metric nil): a busy sum's prefolded groups (logfmtIdentityLineCollector.prefold).
+	OrderKey bool
+	Samples  []rangeMetricSample
 	// PresentBuckets distinguishes real zero-byte lines from absent buckets: the
 	// ascending left edges of buckets holding lines. Non-nil (possibly empty) only
 	// for byte sums; raw log samples retain their compact shape.
@@ -3497,10 +3500,11 @@ func sortedHitsSamples(samples []rangeMetricSample) []rangeMetricSample {
 // hitsSeriesKeysInOrder are the keys of series in Loki's order of the series: by label set, label by label (a set
 // that is a prefix of another first), which the order of canonicalLabelsKey's text is not where a label name is a
 // prefix of another. Series kept under their written metric (MetricKey: the bucket merge's, without a label map) are
-// in the order of that JSON text, which is the label order but for the set without labels.
+// in the order of that JSON text, which is the label order but for the set without labels; series kept under their
+// label-order key (OrderKey) in the order of that key, which is the label order.
 func hitsSeriesKeysInOrder(series map[string]manualSeriesSamples) []string {
 	for _, entry := range series {
-		if entry.MetricKey {
+		if entry.MetricKey || entry.OrderKey {
 			keys := make([]string, 0, len(series))
 			for key := range series {
 				keys = append(keys, key)
@@ -3518,6 +3522,10 @@ func hitsSeriesKeysInOrder(series map[string]manualSeriesSamples) []string {
 func hitsSeriesMetric(key string, entry manualSeriesSamples) (any, int) {
 	if entry.MetricKey {
 		return json.RawMessage(key), len(key)
+	}
+	if entry.OrderKey {
+		metric := labelOrderKeyMetric(key)
+		return metric, len(metric)
 	}
 	return entry.Metric, hitsSeriesLabelBytes(entry.Metric)
 }

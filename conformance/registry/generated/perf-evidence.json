@@ -139923,6 +139923,7 @@
     }
   ],
   "semantics/logfmt-flags-bare-metric-identity": [],
+  "semantics/logfmt-identity-without-busy-service": [],
   "semantics/logfmt-level-group-membership-residual": [
     {
       "baseline": "release",

@@ -23,6 +23,12 @@ why: |
     is held grows with the answer, not with the lines read; any other aggregation keeps its series apart and folds them
     as the answer is built. The request's series limit is held on the aggregation's groups, where Loki holds it, so
     Loki's 400 text comes before any byte of the answer; the answer itself streams past the buffered bound.
+  - A `sum`'s prefolded groups are kept per bucket with the stats extent cache (one entry per split, under the query's
+    answer key without its range, the tenant's credential scope in the key; only buckets older than the freshness
+    horizon). A repeated window reads nothing from VictoriaLogs; a moved or wider one reads one line read from the
+    first bucket no entry holds to the last. A window whose read names `__error__` keeps nothing. A group is keyed by
+    its label-order key (names in byte order with their values), not a label map, so what is held per group is one
+    string and its points.
   - Every other shape past the ceiling (a nested aggregation, an instant query, a Logs Drilldown request) is the
     handlers' answer as before: semantics/logfmt-identity-without-busy-nested.
 
@@ -54,10 +60,10 @@ gap:
   visual: none
   visual_reason: 'series labels of a metric query; the API answer is compared series by series, the panel legend follows it'
   effort: L
-  area: 'internal/proxy/logfmt_identity_without.go (identityWithoutWitnessed), internal/proxy/logfmt_identity_line_stream.go, internal/proxy/logfmt_identity_lines.go, internal/proxy/logfmt_identity_leaf_fold.go; internal/queryplan/lower/logfmt_identity_screen.go (LogfmtKeyWitness)'
+  area: 'internal/proxy/logfmt_identity_without.go (identityWithoutWitnessed), internal/proxy/logfmt_identity_line_stream.go, internal/proxy/logfmt_identity_lines.go, internal/proxy/logfmt_identity_leaf_fold.go, internal/proxy/logfmt_identity_fold_hours.go, internal/proxy/label_order_key.go; internal/queryplan/lower/logfmt_identity_screen.go (LogfmtKeyWitness)'
   loki: 'groups by every operand label but the excluded ones, the parsed keys included (payment-service 6h: 131,586 series)'
   proxy: 'the same past 2,000 distinct lines for one without aggregation over a count, a rate or a byte count; the series limit held on its groups'
-  planned_test: 'TestLogfmtWithoutBusyMatchesLoki (internal/querycorpus, recorded Loki engine answers); TestLogfmtIdentityWithoutPastTheCeilingWitnessed, TestLogfmtIdentityWithoutPastTheCeilingStreams, TestLogfmtIdentityLineSeriesReadMatchesTheWholeRead and FuzzLineReadScanner (internal/proxy)'
+  planned_test: 'TestLogfmtWithoutBusyMatchesLoki (internal/querycorpus, recorded Loki engine answers, its streamed sums moved onto the buckets their prior kept); TestLogfmtIdentityWithoutKeepsSettledBuckets, TestLogfmtIdentityWithoutKeepsNoBucketsOfAnError, TestLabelOrderKeyOrdersAndWritesAsTheLabelMap, FuzzLabelOrderKey, TestLogfmtIdentityWithoutPastTheCeilingWitnessed, TestLogfmtIdentityWithoutPastTheCeilingStreams, TestLogfmtIdentityLineSeriesReadMatchesTheWholeRead and FuzzLineReadScanner (internal/proxy)'
   clusters: []
 perf:
   max_ratio: 2.0

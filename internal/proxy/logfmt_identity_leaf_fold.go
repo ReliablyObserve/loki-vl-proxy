@@ -36,6 +36,9 @@ type identityLeafFold struct {
 	// prefolded: the leaf's line read folded a sum's series as it named them (logfmtIdentityLineCollector.prefold),
 	// so its series are the answer's: never the leaf's own answer, never kept as the leaf's steps.
 	prefolded bool
+	// hoursKey is the query's answer key without its range (queryStepsBaseKey) for a leaf that streams: its prefolded
+	// buckets are kept per split under it (logfmt_identity_fold_hours.go).
+	hoursKey string
 }
 
 // identityLeafFoldBuild builds a folded answer, streamed through stream when it is not nil and the answer passes the
@@ -83,7 +86,7 @@ func identityLeafFits(series map[string]manualSeriesSamples, start, end time.Tim
 	perSample := int(window/step) + 2
 	room := maxBytes
 	for _, entry := range series {
-		if entry.MetricKey || entry.Folded {
+		if entry.MetricKey || entry.OrderKey || entry.Folded {
 			return false
 		}
 		points := steps

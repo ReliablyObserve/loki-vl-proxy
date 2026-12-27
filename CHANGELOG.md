@@ -18,7 +18,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   remembered with the flag screens' verdicts. A window with one reads its distinct lines and names them as the answer
   arrives. A sum adds them into its groups at once, so the memory held grows with the answer, not with the lines read.
   The series limit is held on the aggregation's groups, where Loki holds it, so past the limit the answer is Loki's
-  400. An answer past `-backend-max-buffered-response-bytes` streams to the client. An aggregation over such a `without`,
+  400. An answer past `-backend-max-buffered-response-bytes` streams to the client. A sum keeps its settled buckets
+  with the stats extent cache (`-query-range-extent-cache-ttl`, never the buckets newer than `-query-range-freshness`):
+  a repeated window reads nothing from VictoriaLogs and a moved one reads only the minutes no earlier read holds. An
+  aggregation over such a `without`,
   an instant query and a Logs Drilldown request keep the previous answer; the registry tracks them as an open case.
 - The compatibility registry now tracks 74 differences from the December 26 comparison with Loki as open cases. Query responses are unchanged.
 - The size of the parts a pattern state snapshot is cached in is a setting of the proxy instead of a package variable, so a test that changes it no longer races with a snapshot written in the background. The answers and the size used by default (4 MiB) are unchanged.
