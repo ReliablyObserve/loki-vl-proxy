@@ -160,6 +160,9 @@ func TestFleet_IdentityFoldHoursReachPeers(t *testing.T) {
 		}
 		waitStored(0, storedBefore)
 		sameAsLoki("replica a refilled", refilled, 4)
+		// The peers of a replica that was down suspend it for 10 s (the peer breaker's cooldown): with one copy a key,
+		// the next test's entries would not reach their owner before that.
+		time.Sleep(11 * time.Second)
 		settleFleet(t, fleetReplicas())
 	})
 }
