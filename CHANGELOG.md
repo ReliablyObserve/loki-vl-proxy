@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The compatibility registry now tracks 74 differences from the December 26 comparison with Loki as open cases. Query responses are unchanged.
 
+- A push the peer-cache replay takes from the push buffer now enters the pending count as the buffer gives it up, and
+  one it puts back leaves the count as the buffer holds it again, both under the buffer's lock. For a moment a replayed
+  push was counted nowhere, so a fleet waiting for the count to reach 0 could go on while it was still being sent.
+
 ## [2.498.0] - 2026-12-26
 
 ### Fixed
